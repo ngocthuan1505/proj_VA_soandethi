@@ -333,13 +333,19 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
             (answer_unknown and answer is None)
             or (type(answer) is int and 0 <= answer < len(options))
         )
+        short_answer_ok = kind == "short" and (
+            isinstance(answer, str)
+            or (answer_unknown and answer is None)
+            or (
+                isinstance(q.get("answerText"), str)
+                and (answer is None or (type(answer) is int and answer == 0))
+            )
+        )
         legacy = type(answer) is int and 0 <= answer < len(options)
         if (
             not mcq_answer_ok
             and not legacy
-            and not (
-                kind == "short" and (isinstance(answer, str) or (answer_unknown and answer is None))
-            )
+            and not short_answer_ok
             and not (
                 kind == "truefalse"
                 and (
