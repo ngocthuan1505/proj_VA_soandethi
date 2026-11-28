@@ -425,3 +425,112 @@ def test_batch_restore_checks_trash_uuids_to_prevent_collision_on_redelete(works
     assert skipped.status_code == 200, skipped.text
     assert skipped.json()["importedExams"] == 0
     assert skipped.json()["skippedExams"] == 1
+
+
+def test_short_answer_zero_with_formula_answer_text_roundtrips_full_and_batch(workspace):  # noqa: F811
+    client, _, _ = workspace
+    base = backup_fixture()
+    exam = base["state"]["exams"][0]
+    short_id = str(uuid4())
+    formula_stem = r"Tính giá trị biểu thức $A = \sqrt{49}$."
+    formula_answer = r"$\sqrt{49}$"
+    exam["questions"].append(
+        {
+            "id": short_id,
+            "v": 1,
+            "stem": formula_stem,
+            "type": "short",
+            "level": 1,
+            "options": [],
+            "answer": 0,
+            "answerKnown": True,
+            "answerText": formula_answer,
+            "explanation": r"Vì $7^2 = 49$ nên $\sqrt{49} = 7$.",
+            "points": 1.5,
+        }
+    )
+
+    rev = client.get("/api/kv?key=state").json()["revision"]
+    saved = client.put(
+        "/api/kv",
+        json={"key": "state", "value": base["state"]},
+        headers={"If-Match": str(rev)},
+    )
+    assert saved.status_code == 200, saved.text
+    for fid, data_url in base["files"].items():
+        saved_file = client.put(
+            "/api/kv",
+            json={"key": f"file:{fid}", "value": data_url},
+            headers={"If-Match": "0"},
+        )
+        assert saved_file.status_code == 200, saved_file.text
+
+    # 1. Xuất–nhập toàn kho giữ nguyên công thức trong answerText.
+    exported = client.get("/api/workspace/backup")
+    assert exported.status_code == 200, exported.text
+    full_backup = exported.json()
+    preview_full = client.post("/api/workspace/restore/preview", json=full_backup)
+    assert preview_full.status_code == 200, preview_full.text
+    restored_full = client.post(
+        "/api/workspace/restore",
+        json=full_backup,
+        headers={"If-Match": str(preview_full.json()["revision"])},
+    )
+    assert restored_full.status_code == 200, restored_full.text
+    restored_state = client.get("/api/kv?key=state").json()["value"]
+    restored_short = next(q for q in restored_state["exams"][0]["questions"] if q["id"] == short_id)
+    assert restored_short["type"] == "short"
+    assert restored_short["options"] == []
+    assert restored_short["answer"] == 0
+    assert restored_short["answerKnown"] is True
+    assert restored_short["stem"] == formula_stem
+    assert restored_short["answerText"] == formula_answer
+
+    # 2. Xuất–nhập JSON lô (tro-ly-soan-de-batch) cũng chấp nhận và giữ nguyên công thức.
+    batch_exam = {**exam, "id": str(uuid4()), "title": "Đề lô có câu short công thức"}
+    batch_payload = {
+        "format": "tro-ly-soan-de-batch",
+        "version": 1,
+        "exams": [batch_exam],
+        "files": base["files"],
+    }
+    preview_batch = client.post("/api/workspace/restore/preview", json=batch_payload)
+    assert preview_batch.status_code == 200, preview_batch.text
+    restored_batch = client.post(
+        "/api/workspace/restore",
+        json=batch_payload,
+        headers={"If-Match": str(preview_batch.json()["revision"])},
+    )
+    assert restored_batch.status_code == 200, restored_batch.text
+    merged_exam = next(
+        e for e in restored_batch.json()["state"]["exams"] if e["id"] == batch_exam["id"]
+    )
+    merged_short = next(q for q in merged_exam["questions"] if q["id"] == short_id)
+    assert merged_short["options"] == []
+    assert merged_short["answer"] == 0
+    assert merged_short["answerText"] == formula_answer
+
+
+@pytest.mark.parametrize(
+    "bad_fields",
+    [
+        {"answer": 1, "answerText": r"$\sqrt{49}$"},
+        {"answer": False, "answerText": r"$\sqrt{49}$"},
+        {"answer": 0, "answerKnown": True},
+    ],
+)
+def test_short_answer_invalid_shapes_still_rejected(workspace, bad_fields):  # noqa: F811
+    client, _, _ = workspace
+    backup = backup_fixture()
+    q = {
+        "id": str(uuid4()),
+        "v": 1,
+        "stem": "Câu trả lời ngắn sai dạng",
+        "type": "short",
+        "level": 0,
+        "options": [],
+        **bad_fields,
+    }
+    backup["state"]["exams"][0]["questions"] = [q]
+    rejected = client.post("/api/workspace/restore/preview", json=backup)
+    assert rejected.status_code == 409 and rejected.json()["code"] == "invalid_backup"

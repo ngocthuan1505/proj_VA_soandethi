@@ -4,6 +4,11 @@ Cập nhật: 28/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)
+
+- **Sửa [`workspace_backup.py`](../../backend/src/mach_backend/workspace_backup.py):** Tại `_validate_exam_entry`, bổ sung điều kiện `short_answer_ok` cho câu `type="short"` khi `answerText` là chuỗi hợp lệ và `answer` là `0` (kiểu `int`, loại trừ `bool`) hoặc `None`, giúp cả JSON lô (`tro-ly-soan-de-batch`) và toàn kho (`tro-ly-soan-de`) không báo `invalid_backup` với dạng câu `short` chuẩn của trình soạn đề/xuất Word (`test_word_export.py:437`), đồng thời vẫn chặn các dạng sai (`answer=1`, `answer=False`, hoặc `answer=0` thiếu `answerText`). Không chạm vùng Soạn đề của Tú.
+- **Kiểm chứng (thiếu skill `webapp-testing`/`frontend-design`/`emil-design-eng`/`web-design-guidelines`):** Bổ sung ca pytest xuất–nhập toàn kho và JSON lô giữ nguyên công thức `$\sqrt{49}$` trong `answerText` kèm ca kiểm dạng sai tại [`test_workspace_backup.py`](../../backend/tests/test_workspace_backup.py). Kết quả: `ruff check`, `ruff format --check` (`145` tệp), `ty check src` đạt; `pytest tests/test_workspace_backup.py tests/test_word_export.py` **`60/60`** (riêng `test_workspace_backup.py` + `test_uv64_sources_backup.py` + `test_p1p2_uv61_fixes.py` **`47/47`**); `tests/storage.test.mjs` **`26/26`**; `check:team` **`14/14` + `Team plan OK`**. Tác động: cần đóng lại ZIP Workshop ở t10 để gom bản vá này.
+
 ### 28/11/2026 · Vá khóa form Chấm lại `#er-regrade-form` khi chuyển phòng A→B và đối chiếu `roomId` trước `POST` (t4 vòng 2)
 
 - **Sửa [`exam-rooms.js`](../../exam-rooms.js):** Gắn `data-room-id` và `aria-busy`/`disabled` cho `#er-regrade-form` + nút `Lưu khóa & Chấm lại toàn phòng`, mở rộng `setRoomMutationControlsDisabled` để khóa đồng thời nút submit và mọi `input`/`select`/`textarea` của `#er-regrade-form` khi `state.switchingRoom`, và tại nhánh submit `#er-regrade-form` kiểm tra `state.switchingRoom`, `submitBtn?.disabled`, đối chiếu `form.dataset.roomId === selectedRoom(c).id`, `state.roomDetail` khớp `room.id` và có `answerKeys` trước khi phát `POST /api/rooms/{id}/regrade`. Không chạm vùng Soạn đề của Tú.
