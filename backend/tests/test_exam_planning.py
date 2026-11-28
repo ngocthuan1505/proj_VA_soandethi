@@ -314,3 +314,228 @@ def test_generation_preview_confirm_preserves_custom_instructions(
                 for label in ("nhiều lựa chọn", "đúng/sai", "trả lời ngắn", "tự luận")
             )
         assert len(saved["docs"]) == int(with_source)
+
+
+def test_reverse_matrix_endpoint_preserves_mixed_types_points_and_unique_choice_slots(tmp_path):
+    exam_id = str(uuid4())
+    exam = {
+        "id": exam_id,
+        "revision": 2,
+        "title": "Đề Tin học 2 định hướng",
+        "subject": "Tin học",
+        "grade": "12",
+        "minutes": 50,
+        "docs": [],
+        "chat": [],
+        "history": [],
+        "undo": [],
+        "redo": [],
+        "matrix": [],
+        "appliedPrefs": [],
+        "quote": {"text": "", "versions": []},
+        "questions": [
+            {"id": str(uuid4()), "v": 1, "type": "mcq", "topic": "Mạng", "level": 0, "points": 0.2},
+            {
+                "id": str(uuid4()),
+                "v": 1,
+                "type": "truefalse",
+                "topic": "CSDL",
+                "level": 1,
+                "points": 1.6,
+            },
+            {
+                "id": str(uuid4()),
+                "v": 1,
+                "type": "short",
+                "topic": "SQL",
+                "level": 2,
+                "points": 0.2,
+            },
+            {
+                "id": str(uuid4()),
+                "v": 1,
+                "type": "essay",
+                "topic": "Thuật toán",
+                "level": 2,
+                "points": 2.0,
+                "choiceGroup": "KHMT",
+            },
+            {
+                "id": str(uuid4()),
+                "v": 1,
+                "type": "essay",
+                "topic": "Ứng dụng",
+                "level": 2,
+                "points": 2.0,
+                "choiceGroup": "THUD",
+            },
+            {"id": str(uuid4()), "v": 1, "type": "mcq", "topic": "", "level": 0, "points": None},
+        ],
+    }
+    state = {"exams": [exam], "prefs": [], "current": exam_id}
+    with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
+        client.put("/api/kv", json={"key": "state", "value": state}).raise_for_status()
+        stale = client.post(f"/api/exams/{exam_id}/reverse-matrix", json={"baseRevision": 1})
+        assert stale.status_code == 409
+        res = client.post(f"/api/exams/{exam_id}/reverse-matrix", json={"baseRevision": 2})
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["sentToAI"] is False
+        slot_ids = [s["slotId"] for s in data["slots"]]
+        assert len(set(slot_ids)) == len(slot_ids) == 6
+        assert [s["type"] for s in data["slots"][:5]] == [
+            "mcq",
+            "truefalse",
+            "short",
+            "essay",
+            "essay",
+        ]
+        assert data["missingPointsOrdinals"] == [6]
+        assert data["totalPoints"] == pytest.approx(4.0)
+        assert any("chưa có điểm" in w for w in data["warnings"])
+
+
+def test_matrix_approve_preserves_decimal_points_040_and_960(tmp_path):
+    from mach_backend.ai_questions import GenerateJob, points_p100, validate_generation_plan
+
+    exam_id = str(uuid4())
+    exam = {
+        "id": exam_id,
+        "revision": 1,
+        "title": "Đề điểm thập phân",
+        "subject": "Toán",
+        "grade": "9",
+        "minutes": 45,
+        "docs": [],
+        "chat": [],
+        "history": [],
+        "undo": [],
+        "redo": [],
+        "matrixConfirmed": True,
+        "matrix": [
+            {"topic": "Nhận biết ngắn", "type": "mcq", "targets": [1, 0, 0, 0], "points": 0.4},
+            {"topic": "Vận dụng lớn", "type": "essay", "targets": [0, 0, 1, 0], "points": 9.6},
+        ],
+        "appliedPrefs": [],
+        "quote": {"text": "", "versions": []},
+        "questions": [],
+    }
+    state = {"exams": [exam], "prefs": [], "current": exam_id}
+    with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
+        client.put("/api/kv", json={"key": "state", "value": state}).raise_for_status()
+        res = client.post(
+            f"/api/exams/{exam_id}/matrix/approve",
+            json={
+                "baseRevision": 1,
+                "sourceMode": "general",
+                "sourceText": "",
+                "sourceName": "Kiến thức chung",
+            },
+        )
+        assert res.status_code == 200, res.text
+        slots = res.json()["plan"]["slots"]
+        assert [s["points"] for s in slots] == [0.4, 9.6]
+
+        # Dòng 1 cố định 0,40 + dòng 2 tự chia -> tự chia đúng 9,60 còn lại
+        exam2 = {
+            **exam,
+            "revision": 2,
+            "matrix": [
+                {"topic": "Nhận biết ngắn", "type": "mcq", "targets": [1, 0, 0, 0], "points": 0.4},
+                {"topic": "Vận dụng lớn", "type": "essay", "targets": [0, 0, 1, 0]},
+            ],
+        }
+        client.put(
+            "/api/kv",
+            json={"key": "state", "value": {"exams": [exam2], "prefs": [], "current": exam_id}},
+        ).raise_for_status()
+        res2 = client.post(
+            f"/api/exams/{exam_id}/matrix/approve",
+            json={
+                "baseRevision": 2,
+                "sourceMode": "general",
+                "sourceText": "",
+                "sourceName": "Kiến thức chung",
+            },
+        )
+        assert res2.status_code == 200, res2.text
+        slots2 = res2.json()["plan"]["slots"]
+        assert [s["points"] for s in slots2] == [0.4, 9.6]
+
+        job = GenerateJob(
+            jobId=uuid4(),
+            examId=uuid4(),
+            baseRevision=2,
+            ownerId="local",
+            requireEvidence=False,
+            **res2.json()["plan"],
+            sources=(),
+        )
+        validate_generation_plan(job)
+        assert [points_p100(s) for s in job.slots] == [40, 960]
+
+
+def test_reverse_matrix_does_not_average_1_2_3_4_points_at_same_type_topic_and_level():
+    from mach_backend.exam_planning import reverse_matrix
+    from mach_backend.matrix_import import checked_matrix
+
+    exam = {
+        "subject": "Toán",
+        "grade": "9",
+        "questions": [
+            {
+                "id": f"q{i}",
+                "type": "essay",
+                "topic": "Hình học",
+                "level": 1,
+                "points": float(pt),
+            }
+            for i, pt in enumerate((1, 2, 3, 4), 1)
+        ],
+    }
+    res = reverse_matrix(exam)
+    assert res["totalPoints"] == pytest.approx(10.0)
+    assert res["reviewRequired"] is True
+    assert len(res["pointConflicts"]) == 1
+    assert res["pointConflicts"][0]["action"] == "split_by_points"
+    assert all(
+        slot["needsReview"] is True and slot["pointConflict"] is True for slot in res["slots"]
+    )
+    assert any("khác điểm" in w and "xem lại" in w for w in res["warnings"])
+
+    # Không âm thầm gộp thành 2,50: giữ nguyên điểm 1/2/3/4 qua checked_matrix & plan_from_exam
+    assert len(res["matrix"]) == 4
+    row_points = [r.get("points") or (r["pointsQ4"] / 4) for r in res["matrix"]]
+    assert row_points == [1.0, 2.0, 3.0, 4.0]
+    assert 2.5 not in row_points
+
+    preview = checked_matrix({"matrix": res["matrix"], "notes": ""})
+    plan = plan_from_exam({"subject": "Toán", "matrixConfirmed": True, "matrix": preview["matrix"]})
+    assert [slot.pointsQ4 / 4 for slot in plan.slots] == [1.0, 2.0, 3.0, 4.0]
+
+
+def test_reverse_matrix_keeps_single_row_across_different_levels_and_separates_missing_points():
+    from mach_backend.exam_planning import reverse_matrix
+
+    across_levels = {
+        "questions": [
+            {"id": f"l{lvl}", "type": "essay", "topic": "Đại số", "level": lvl, "points": float(pt)}
+            for lvl, pt in enumerate((1, 2, 3, 4))
+        ]
+    }
+    res_levels = reverse_matrix(across_levels)
+    assert res_levels["pointConflicts"] == []
+    assert len(res_levels["matrix"]) == 1
+    assert res_levels["matrix"][0]["pointsByLevelQ4"] == [4, 8, 12, 16]
+
+    mixed_missing = {
+        "questions": [
+            {"id": "m1", "type": "essay", "topic": "Hàm số", "level": 1, "points": 2.0},
+            {"id": "m2", "type": "essay", "topic": "Hàm số", "level": 1, "points": None},
+        ]
+    }
+    res_missing = reverse_matrix(mixed_missing)
+    assert res_missing["reviewRequired"] is True
+    assert len(res_missing["matrix"]) == 2
+    assert res_missing["matrix"][0].get("pointsQ4") == 8
+    assert "points" not in res_missing["matrix"][1] and "pointsQ4" not in res_missing["matrix"][1]
