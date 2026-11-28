@@ -5,14 +5,17 @@ import binascii
 import html
 import io
 import json
+import math
+import os
 import posixpath
 import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import zipfile
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
@@ -22,16 +25,26 @@ from pypdf.errors import PyPdfError
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer, saved_answer_label
 from mach_backend.export_assets import render_assets
+from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
 from mach_backend.presentation import PRESENTATION_CONTROLS, PRESENTATION_CSS, PRESENTATION_SCRIPT
 from mach_backend.word_export import (
+    DRAFT_BANNER_TITLE,
+    build_choice_track_plan,
+    build_passages_catalog,
     export_docx,
     export_inputs,
     field_document,
+    format_draft_warning,
+    format_points_vi,
     image_bytes,
+    match_question_warnings,
     math_parts,
+    normalize_draft_warnings,
     recipient_line,
+    resolve_question_passage,
     uses_table,
+    watermark_image_bytes,
 )
 from mach_backend.word_math_read import paragraph_text
 
@@ -125,18 +138,64 @@ def pptx_slides(archive):
     return slides
 
 
+def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str]]) -> list[dict]:
+    warnings: list[dict] = []
+    if ext == ".docx":
+        ole_count = sum(
+            1
+            for _, root, _ in slide_roots
+            for obj in root.iter(W + "object")
+            if any(
+                "Equation" in str(el.attrib) or el.tag.endswith("OLEObject") for el in obj.iter()
+            )
+        )
+        if ole_count:
+            warnings.append(
+                {
+                    "code": "mathtype_ole_formulas",
+                    "count": ole_count,
+                    "message": (
+                        f"Phát hiện {ole_count} công thức MathType OLE (Equation.DSMT4) dạng đối "
+                        "tượng nhúng nên chữ đọc trực tiếp có thể thiếu; "
+                        "hãy kiểm tra hoặc dùng OCR ảnh."
+                    ),
+                }
+            )
+    elif ext == ".pptx":
+        image_only_slides = [
+            number
+            for number, root, text in slide_roots
+            if not text.strip()
+            and any(el.tag in {PRESENTATION + "pic", DRAWING + "blip"} for el in root.iter())
+        ]
+        if image_only_slides:
+            warnings.append(
+                {
+                    "code": "image_only_slides",
+                    "slides": image_only_slides,
+                    "message": (
+                        "Slide chỉ có ảnh, không đọc được chữ trực tiếp: "
+                        + ", ".join(str(number) for number in image_only_slides)
+                        + ". Hãy đối chiếu bản gốc hoặc đọc bằng OCR."
+                    ),
+                }
+            )
+    return warnings
+
+
 def extract_text(name, data_url):
     if not isinstance(name, str) or not isinstance(data_url, str):
         raise AIError("invalid_document", "Tệp nguồn chưa hợp lệ.")
     if len(data_url) > MAX_DOCUMENT * 4 // 3 + 200:
-        raise AIError("invalid_document", "Tệp nguồn vượt15MB.")
+        raise AIError("invalid_document", "Tệp nguồn vượt giới hạn 15 MB.")
+    warnings: list[dict] = []
     try:
         header, encoded = data_url.split(",", 1)
         if not header.startswith("data:") or not header.endswith(";base64"):
             raise ValueError
         data = base64.b64decode(encoded, validate=True)
         if len(data) > MAX_DOCUMENT:
-            raise ValueError
+            raise AIError("invalid_document", "Tệp nguồn vượt giới hạn 15 MB.")
         ext = Path(name).suffix.lower()
         pages: list[Page]
         if ext in {".txt", ".md"}:
@@ -155,27 +214,55 @@ def extract_text(name, data_url):
                 "document_ai_consent",
                 "Ảnh cần được nhận dạng. Cần cho phép gửi tới Gemini để đọc; chưa gửi tệp.",
             )
+        elif ext == ".xlsx":
+            raise AIError(
+                "unsupported_document",
+                "Tệp Excel (.xlsx) dùng để nhập bảng ma trận. "
+                "Hãy mở Ma trận → Nhập ma trận từ file để nạp tệp này.",
+            )
         elif ext in {".docx", ".pptx"}:
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                parts = pptx_slides(archive) if ext == ".pptx" else [(1, "word/document.xml")]
-                if (
-                    not parts
-                    or sum(archive.getinfo(name).file_size for _, name in parts) > MAX_DOCUMENT
-                ):
-                    raise ValueError
-                pages = [
-                    {
-                        "number": number,
-                        "text": "\n".join(
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    parts = pptx_slides(archive) if ext == ".pptx" else [(1, "word/document.xml")]
+                    if not parts:
+                        raise KeyError("missing_parts")
+                    if sum(archive.getinfo(part_name).file_size for _, part_name in parts) > (
+                        MAX_DOCUMENT
+                    ):
+                        raise AIError(
+                            "invalid_document",
+                            "Nội dung giải nén của tệp vượt giới hạn 15 MB.",
+                        )
+                    parsed_parts = [
+                        (number, ET.fromstring(archive.read(part_name)))
+                        for number, part_name in parts
+                    ]
+                    pages = []
+                    slide_roots: list[tuple[int, ET.Element, str]] = []
+                    for number, root in parsed_parts:
+                        text = "\n".join(
                             paragraph_text(p)
                             if ext == ".docx"
                             else "".join(t.text or "" for t in p.iter(DRAWING + "t"))
-                            for p in ET.fromstring(archive.read(name)).iter()
+                            for p in root.iter()
                             if p.tag in {W + "p", DRAWING + "p"}
-                        ),
-                    }
-                    for number, name in parts
-                ]
+                        )
+                        pages.append({"number": number, "text": text})
+                        slide_roots.append((number, root, text))
+                    warnings = _extract_zip_warnings(ext, slide_roots)
+            except AIError:
+                raise
+            except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError):
+                if ext == ".docx":
+                    raise AIError(
+                        "invalid_document",
+                        "Tệp Word (.docx) bị hỏng hoặc không đúng định dạng Word hiện đại. "
+                        "Hãy mở tệp trong Word và lưu lại dạng .docx rồi thử lại.",
+                    ) from None
+                raise AIError(
+                    "invalid_document",
+                    "Tệp trình chiếu (.pptx) bị hỏng hoặc thiếu cấu trúc slide hợp lệ.",
+                ) from None
         else:
             raise AIError(
                 "unsupported_document",
@@ -184,17 +271,18 @@ def extract_text(name, data_url):
     except AIError:
         raise
     except (ValueError, UnicodeError, binascii.Error, zipfile.BadZipFile, ET.ParseError, KeyError):
-        raise AIError(
-            "invalid_document", "Không đọc được tệp hoặc tệp vượt giới hạn 15 MB."
-        ) from None
+        raise AIError("invalid_document", "Không đọc được nội dung tệp nguồn.") from None
     if not any(page["text"].strip() for page in pages):
+        if warnings:
+            raise AIError("empty_document", warnings[0]["message"])
         raise AIError("empty_document", "Không tìm thấy chữ trong tệp. Hãy dán nội dung nguồn.")
     if sum(len(page["text"]) for page in pages) > 200000:
-        raise AIError("document_limit", "Văn bản vượt200.000ký tự. Hãy tách phần cần dùng.")
+        raise AIError("document_limit", "Văn bản vượt 200.000 ký tự. Hãy tách phần cần dùng.")
     return {
         "pages": pages,
         "method": "pypdf_local_text" if ext == ".pdf" else "python_local_text",
         "sentToAI": False,
+        "warnings": warnings,
     }
 
 
@@ -210,6 +298,29 @@ def inline_html(text):
     return "".join(
         '<span class="math">' + plain(value) + "</span>" if is_math else plain(value)
         for is_math, value in math_parts(str(text or ""))
+    )
+
+
+def _image_html(data: Any, caption: Any = "", *, in_cell: bool = False) -> str:
+    if (
+        not isinstance(data, str)
+        or len(data) > MAX_DOCUMENT * 2
+        or not re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
+    ):
+        raise AIError("invalid_image", "Hình trong câu chưa có dữ liệu hợp lệ để xuất.")
+    binary, _, _ = image_bytes(data)
+    encoded = "data:image/png;base64," + base64.b64encode(binary).decode()
+    alt = html.escape(str(caption or "Hình câu hỏi"), quote=True)
+    if in_cell:
+        caption_text = str(caption or "").strip()
+        caption_html = (
+            f'<small class="cell-caption">{plain(caption_text)}</small>' if caption_text else ""
+        )
+        return f'<img src="{html.escape(encoded, quote=True)}" alt="{alt}">{caption_html}'
+    return (
+        f'<figure><img style="max-width:100%;max-height:250px" '
+        f'src="{html.escape(encoded, quote=True)}" alt="{alt}">'
+        f"<figcaption>{plain(caption)}</figcaption></figure>"
     )
 
 
@@ -260,6 +371,19 @@ def rich(node, depth=0):
         return "<br>"
     if kind == "horizontalRule":
         return "<hr>"
+    if kind == "image":
+        attrs = node.get("attrs", {})
+        return _image_html(
+            attrs.get("src") or attrs.get("data"),
+            attrs.get("alt") or attrs.get("caption") or "",
+            in_cell=True,
+        )
+    if kind == "codeBlock":
+        parts = [
+            "<br>" if child.get("type") == "hardBreak" else plain(child.get("text"))
+            for child in node.get("content", [])
+        ]
+        return f'<pre class="code-block"><code>{"".join(parts)}</code></pre>'
     children = "".join(rich(n, depth + 1) for n in node.get("content", []))
     tag = {
         "paragraph": "p",
@@ -307,7 +431,51 @@ def field(text, document=None, runs=None):
     return rich(field_document(text, document, runs))
 
 
-def exam_html(exam, teacher, origin, figures=None, *, rendered_math=None):
+def _audio_html(
+    audio: Any, *, scope: str, label: str, audio_urls: dict[str, str] | None = None
+) -> str:
+    items = audio if isinstance(audio, list) else [audio]
+    parts: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        fid = str(item.get("fileId") or "").strip()
+        src = (audio_urls or {}).get(fid, "") if fid else ""
+        if not src:
+            raw_url = str(item.get("url") or "").strip()
+            if raw_url.startswith("/api/"):
+                src = raw_url
+        if not src:
+            continue
+        title = str(item.get("title") or item.get("filename") or "Bài nghe")
+        max_plays = item.get("maxPlays")
+        plays_note = (
+            f" · Tối đa {int(max_plays)} lượt nghe"
+            if isinstance(max_plays, (int, float)) and not isinstance(max_plays, bool)
+            else ""
+        )
+        cls = "exam-audio-bar" if scope == "exam" else "question-audio-card"
+        parts.append(
+            f'<div class="{cls}" data-audio-scope="{html.escape(scope, quote=True)}">'
+            f"<div><b>🔊 {plain(label)}: {plain(title)}</b>"
+            f"<span>{plain(plays_note)}</span></div>"
+            f'<audio controls preload="metadata" src="{html.escape(src, quote=True)}"></audio>'
+            "</div>"
+        )
+    return "".join(parts)
+
+
+def exam_html(
+    exam,
+    teacher,
+    origin,
+    figures=None,
+    *,
+    rendered_math=None,
+    is_draft: bool = False,
+    draft_warnings: list[dict[str, Any]] | None = None,
+    audio_urls: dict[str, str] | None = None,
+):
     figures = list(figures or [])
     if (
         not isinstance(exam, dict)
@@ -315,12 +483,44 @@ def exam_html(exam, teacher, origin, figures=None, *, rendered_math=None):
         or any(not isinstance(question, dict) for question in exam["questions"])
     ):
         raise AIError("invalid_exam", "Đề xuất chưa hợp lệ.")
+    normalized_warnings = normalize_draft_warnings(draft_warnings)
+    show_draft_banner = bool(teacher) and (bool(is_draft) or bool(normalized_warnings))
+    banner_html = ""
+    if show_draft_banner:
+        if normalized_warnings:
+            items_html_parts: list[str] = []
+            for w in normalized_warnings:
+                raw_code = str(w.get("code") or "").strip()
+                w_attr = (
+                    f' data-warning-code="{html.escape(raw_code, quote=True)}"' if raw_code else ""
+                )
+                items_html_parts.append(f"<li{w_attr}>{plain(format_draft_warning(w))}</li>")
+            items_html = "".join(items_html_parts)
+            summary_html = (
+                f"<p>Phát hiện {len(normalized_warnings)} cảnh báo cần kiểm tra trước khi phát:</p>"
+                f"<ul>{items_html}</ul>"
+            )
+        else:
+            summary_html = (
+                "<p>Đề thi đang ở trạng thái bản nháp; cần rà soát nội dung và đáp án "
+                "trước khi phát.</p>"
+            )
+        banner_html = (
+            '<div class="draft-banner" role="alert">'
+            f'<p class="draft-banner-title">{plain(DRAFT_BANNER_TITLE)}</p>'
+            f"{summary_html}</div>"
+        )
     body = (
-        f"<h1>{inline_html(exam.get('title'))}</h1><p>{inline_html(exam.get('school'))}</p>"
+        banner_html
+        + f"<h1>{inline_html(exam.get('title'))}</h1><p>{inline_html(exam.get('school'))}</p>"
         f"<p>Môn {plain(exam.get('subject'))} · Lớp {plain(exam.get('grade'))}"
         f" · {plain(exam.get('minutes'))} phút</p>"
     )
     body += f"<p>{plain(recipient_line(teacher))}</p><p>{inline_html(exam.get('instructions'))}</p>"
+    if exam.get("audio"):
+        body += _audio_html(
+            exam["audio"], scope="exam", label="Audio đề thi", audio_urls=audio_urls
+        )
     presenting = not teacher and rendered_math is not None and bool(exam["questions"])
     has_table = any(uses_table(q) for q in exam["questions"])
     has_passage = bool(exam.get("quote", {}).get("text"))
@@ -351,49 +551,103 @@ def exam_html(exam, teacher, origin, figures=None, *, rendered_math=None):
             + figures.pop(0)["svg"]
             + "<figcaption>Biểu đồ dữ kiện Bảng 1</figcaption></figure></section>"
         )
+    layout = exam.get("layout") or {}
+    mcq_two_cols = layout.get("mcqColumns") == 2
     if presenting and has_reference:
         body += "</div>"
+    passages_catalog = build_passages_catalog(exam)
+    rendered_passages: set[str] = set()
+    track_plan = build_choice_track_plan(exam["questions"])
+    rendered_common = False
+    rendered_elective_box = False
+    current_track_key: str | None = None
     for i, q in enumerate(exam["questions"]):
         if q.get("figure") and not figures:
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
-        score = " (" + plain(points(q["points"])) + ")" if "points" in q else ""
+        if track_plan is not None:
+            grp = str(q.get("choiceGroup") or "").strip()
+            grp_key = grp.casefold() if grp else ""
+            if not grp_key:
+                if not rendered_common:
+                    rendered_common = True
+                    pts_suffix = (
+                        f" ({format_points_vi(track_plan['common_p100'])})"
+                        if track_plan["common_p100"] > 0
+                        else ""
+                    )
+                    body += f'<h2 class="exam-part-heading">PHẦN CHUNG{plain(pts_suffix)}</h2>'
+            else:
+                if not rendered_elective_box:
+                    rendered_elective_box = True
+                    track_labels = " / ".join(
+                        f"Hướng {idx}: {name}"
+                        for idx, (_, name) in enumerate(track_plan["tracks"], 1)
+                    )
+                    body += (
+                        '<div class="choice-track-banner" role="note">'
+                        "<strong>PHẦN RIÊNG — Thí sinh chỉ chọn làm MỘT "
+                        "trong các hướng sau:</strong> "
+                        f"{plain(track_labels)}.</div>"
+                    )
+                if grp_key != current_track_key:
+                    current_track_key = grp_key
+                    t_idx = track_plan["track_index"][grp_key]
+                    t_name = track_plan["track_names"][grp_key]
+                    t_pts = track_plan["track_p100"].get(grp_key, 0)
+                    pts_suffix = f" ({format_points_vi(t_pts)})" if t_pts > 0 else ""
+                    body += (
+                        f'<h3 class="choice-track-heading">'
+                        f"Hướng {t_idx}: {plain(t_name)}{plain(pts_suffix)}</h3>"
+                    )
+
+        passage = resolve_question_passage(q, passages_catalog, rendered_passages)
+        if passage is not None:
+            body += '<div class="passage">'
+            if passage["title"]:
+                body += f"<b>{inline_html(passage['title'])}</b>"
+            if passage["lead"]:
+                body += f'<p class="passage-lead"><em>{inline_html(passage["lead"])}</em></p>'
+            if passage["richDoc"] is not None:
+                body += f"<div>{rich(passage['richDoc'])}</div>"
+            elif passage["text"]:
+                body += f"<p>{inline_html(passage['text'])}</p>"
+            body += "</div>"
+        score = " (" + plain(points(q["points"])) + ")" if q.get("points") is not None else ""
         page_class = ' class="page-break"' if q.get("pageBreak") else ""
         slide_attr = " data-exam-question" if presenting else ""
         body += f"<section{page_class}{slide_attr}><b>Câu {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
+        if q.get("audio"):
+            body += _audio_html(
+                q["audio"], scope="question", label=f"Audio câu {i + 1}", audio_urls=audio_urls
+            )
         for formula in q.get("formulas", []):
             body += (
                 '<div class="math" data-display="true">' + plain(formula.get("latex")) + "</div>"
             )
+
+        def table_cell_html(val: Any) -> str:
+            if isinstance(val, dict):
+                if val.get("type") == "doc":
+                    return rich(val)
+                if "data" in val or "src" in val:
+                    return _image_html(
+                        val.get("data") or val.get("src"), val.get("caption", ""), in_cell=True
+                    )
+            return inline_html(val)
+
         for table in q.get("tables", []):
             body += (
                 "<table>"
                 + "".join(
-                    "<tr>" + "".join("<td>" + inline_html(v) + "</td>" for v in row) + "</tr>"
+                    "<tr>" + "".join("<td>" + table_cell_html(v) + "</td>" for v in row) + "</tr>"
                     for row in table.get("rows", [])
                 )
                 + "</table>"
             )
         for image in q.get("images", []):
-            data = image.get("data", "")
-            if (
-                not isinstance(data, str)
-                or len(data) > MAX_DOCUMENT * 2
-                or not re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
-            ):
-                raise AIError("invalid_image", "Hình trong câu chưa có dữ liệu hợp lệ để xuất.")
-            binary, _, _ = image_bytes(data)
-            data = "data:image/png;base64," + base64.b64encode(binary).decode()
-            body += (
-                '<figure><img style="max-width:100%;max-height:250px" src="'
-                + html.escape(data, quote=True)
-                + '" alt="'
-                + html.escape(str(image.get("caption") or "Hình câu hỏi"), quote=True)
-                + '"><figcaption>'
-                + plain(image.get("caption"))
-                + "</figcaption></figure>"
-            )
+            body += _image_html(image.get("data", ""), image.get("caption", ""))
         if q.get("figure"):
             body += (
                 '<figure style="text-align:center">'
@@ -404,8 +658,13 @@ def exam_html(exam, teacher, origin, figures=None, *, rendered_math=None):
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
+            opt_class = (
+                ' class="mcq-cols-2"'
+                if mcq_two_cols and q.get("type", "mcq") == "mcq" and len(q["options"]) == 4
+                else ""
+            )
             body += (
-                '<ol type="A">'
+                f'<ol type="A"{opt_class}>'
                 + "".join(
                     "<li>" + field(o, docs[j] if j < len(docs) else None) + "</li>"
                     for j, o in enumerate(q["options"])
@@ -457,6 +716,15 @@ def exam_html(exam, teacher, origin, figures=None, *, rendered_math=None):
                 )
                 + "</small>"
             )
+            if show_draft_banner:
+                for warn in match_question_warnings(q, i + 1, normalized_warnings):
+                    w_code = html.escape(str(warn.get("code") or "").strip(), quote=True)
+                    code_attr = f' data-warning-code="{w_code}"' if w_code else ""
+                    body += (
+                        f'<div class="question-draft-note"{code_attr}>'
+                        f"<strong>Lưu ý rà soát:</strong> {plain(format_draft_warning(warn))}"
+                        "</div>"
+                    )
         body += "</section>"
     origin = html.escape(origin.rstrip("/"), quote=True)
     math_css, math_script = "", ""
@@ -486,13 +754,30 @@ def exam_html(exam, teacher, origin, figures=None, *, rendered_math=None):
             embed_math,
             body,
         )
-    layout = exam.get("layout") or {}
     font = (
         layout.get("font")
         if layout.get("font") in {"Times New Roman", "Arial", "Calibri"}
         else "Times New Roman"
     )
     size = min(22, max(10, float(layout.get("fontSize") or 15)))
+    raw_line_height = layout.get("lineHeight")
+    line_height_css = ""
+    if (
+        not isinstance(raw_line_height, bool)
+        and isinstance(raw_line_height, (int, float))
+        and math.isfinite(raw_line_height)
+    ):
+        lh = min(2.5, max(1.0, float(raw_line_height)))
+        line_height_css = f"line-height:{lh:g};"
+    watermark_html = ""
+    raw_wm_img = layout.get("watermarkImage")
+    if isinstance(raw_wm_img, str) and raw_wm_img.strip():
+        wm_png, _, _ = watermark_image_bytes(raw_wm_img, fade_alpha=1.0)
+        wm_src = "data:image/png;base64," + base64.b64encode(wm_png).decode()
+        watermark_html = (
+            '<div class="watermark-img" aria-hidden="true">'
+            f'<img src="{html.escape(wm_src, quote=True)}" alt=""></div>'
+        )
     return (
         '<!doctype html><html lang="vi"><meta charset="utf-8"><title>'
         + plain(exam.get("title"))
@@ -504,19 +789,55 @@ def exam_html(exam, teacher, origin, figures=None, *, rendered_math=None):
         )
         + math_css
         + "<style>"
-        f'body{{font:{size}pt "{font}",serif;max-width:760px;margin:30px auto;color:#111}}'
+        f'body{{font:{size}pt "{font}",serif;{line_height_css}'
+        "max-width:760px;margin:30px auto;color:#111}"
         "h1{font-size:18pt;text-align:center}section{margin:20px 0}"
         "section>b{display:block;break-after:avoid}"
+        ".mcq-cols-2{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;padding-left:20px}"
+        ".watermark-img{position:fixed;inset:0;display:flex;align-items:center;"
+        "justify-content:center;pointer-events:none;z-index:-1;opacity:0.12}"
+        ".watermark-img img{max-width:65%;max-height:65%;object-fit:contain}"
         "table{border-collapse:collapse;width:100%}td,th{border:1px solid;padding:6px}"
+        "table{table-layout:auto}td,th{vertical-align:top}"
         "figure svg{max-width:100%;height:auto}"
         "figure{break-inside:avoid;text-align:center;margin:12px 0}"
-        "figure img{display:block;margin:auto}li>p,td>p,th>p{margin:0}tr{break-inside:avoid}"
+        "figure img{display:block;margin:auto}"
+        "td img{max-width:100%;max-height:180px;display:block;margin:4px auto}"
+        ".cell-caption{display:block;text-align:center;margin-top:4px}"
+        ".code-block,pre{background:#f4f6f5;padding:10px 12px;border-radius:6px;"
+        'border:1px solid #d7e0dc;font-family:Consolas,"Courier New",monospace;font-size:9.5pt;'
+        "line-height:1.45;white-space:pre-wrap;tab-size:4;-moz-tab-size:4;"
+        "overflow-wrap:normal;word-break:normal;margin:8px 0}"
+        ".code-block code,pre code{font-family:inherit;font-size:inherit;"
+        "white-space:inherit;tab-size:inherit;overflow-wrap:normal;word-break:normal}"
+        "td .code-block,th .code-block{margin:2px 0;padding:6px 8px;font-size:9.5pt;"
+        "white-space:pre-wrap;tab-size:4;overflow-wrap:normal;word-break:normal}"
+        ".passage{border:1px solid #cbd5e1;border-left:4px solid #0f4c81;background:#f8fafc;"
+        "padding:10px 14px;border-radius:6px;margin:12px 0}"
+        ".passage-lead{margin:4px 0}"
+        ".exam-part-heading,.choice-track-heading{font-size:1.08em;font-weight:700;"
+        "color:#0f4c81;margin:16px 0 8px;break-after:avoid}"
+        ".choice-track-banner{border:2px solid #0f4c81;background:#eff6ff;color:#0f172a;"
+        "padding:10px 14px;border-radius:6px;margin:16px 0 10px;"
+        "break-inside:avoid;break-after:avoid}"
+        "li>p,td>p,th>p{margin:0}tr{break-inside:avoid}"
         "blockquote,small{font-size:11pt;color:#444}@page{size:A4;margin:18mm}"
         ".page-break{break-before:page}"
         "@media print{body{margin:0}section,ol,ul{break-inside:avoid}"
         ".rubric-title{break-after:avoid}}"
+        + (
+            ".draft-banner{border:2px solid #b45309;background:#fffbeb;color:#78350f;"
+            "padding:10px 14px;margin:12px 0;border-radius:6px}"
+            ".draft-banner-title{font-weight:700;margin:0 0 6px}"
+            ".draft-banner ul{margin:4px 0 0 18px;padding:0}"
+            ".question-draft-note{border-left:3px solid #d97706;background:#fffbeb;"
+            "color:#78350f;padding:6px 10px;margin:8px 0;font-size:11pt}"
+            if show_draft_banner
+            else ""
+        )
         + (PRESENTATION_CSS if presenting else "")
         + "</style><body>"
+        + watermark_html
         + body
         + math_script
         + (PRESENTATION_SCRIPT if presenting else "")
@@ -539,11 +860,117 @@ def chrome_path():
 
 # shortcut: recognize common positional wording until the editor can mark an option as fixed.
 _POSITION_DEPENDENT = re.compile(
-    r"\b[A-D]\b|(?i:cả (?:hai|ba|bốn)|(?:tất cả|không có).{0,30}(?:trên|sau)|"
-    r"phương án (?:trên|dưới|[a-d]\b)|(?:chọn|đáp án)\s*\(?[a-d]\b|all of|none of|both)",
+    r"\b[A-D]\b|(?i:(?:cả|hai|ba|bốn|tất cả|mọi|một trong (?:hai|ba))\s*"
+    r"(?:hai|ba|bốn|ý|đáp án|phương án|lựa chọn|câu)|"
+    r"(?:tất cả|không có).{0,30}(?:trên|sau|đầu|cuối)|"
+    r"phương án (?:đầu|cuối|trên|dưới|[a-d]\b)|(?:chọn|đáp án)\s*\(?[a-d]\b|"
+    r"(?:câu|bài|hình|bảng)\s*(?:trước|sau|trên|dưới)|all of|none of|both)",
 )
 _QUESTION_REFERENCE = re.compile(r"\b(?:câu|bài)\s*(?:số\s*)?(\d+)\b", re.IGNORECASE)
+_RELATIVE_BACKWARD_REF = re.compile(
+    r"\b(?:câu|bài)\s*(?:trước|trên|kế\s*trước|vừa\s*rồi)\b",
+    re.IGNORECASE,
+)
+_RELATIVE_FORWARD_REF = re.compile(
+    r"\b(?:câu|bài)\s*(?:sau|dưới)\b",
+    re.IGNORECASE,
+)
+_PLURAL_RELATIVE_BACKWARD_REF = re.compile(
+    r"\b(?:các|những|tất\s+cả(?:\s+(?:các|những))?)\s+(?:câu|bài)\s*"
+    r"(?:trước|trên|kế\s*trước|vừa\s*rồi)\b",
+    re.IGNORECASE,
+)
+_PLURAL_RELATIVE_FORWARD_REF = re.compile(
+    r"\b(?:các|những|tất\s+cả(?:\s+(?:các|những))?)\s+(?:câu|bài)\s*(?:sau|dưới)\b",
+    re.IGNORECASE,
+)
+_RELATIVE_QUESTION_REF = re.compile(
+    r"\b(?:câu|bài)\s*(?:trước|sau|trên|dưới|kế\s*trước|vừa\s*rồi)\b",
+    re.IGNORECASE,
+)
 _OPTION_LABELS = ("A", "B", "C", "D")
+
+
+def _extract_rich_doc_text(node: Any, depth: int = 0) -> str:
+    if not isinstance(node, dict) or depth > 64:
+        return ""
+    kind = node.get("type")
+    if kind == "text":
+        text = node.get("text")
+        return text if isinstance(text, str) else ""
+    if kind == "hardBreak":
+        return "\n"
+    if kind == "mathInline":
+        attrs = node.get("attrs")
+        if isinstance(attrs, dict):
+            latex = attrs.get("latex")
+            if isinstance(latex, str) and latex:
+                return f"${latex}$"
+        return ""
+    children = node.get("content")
+    if not isinstance(children, list):
+        return ""
+    parts = [_extract_rich_doc_text(child, depth + 1) for child in children]
+    sep = (
+        " | "
+        if kind == "tableRow"
+        else (
+            "\n"
+            if kind
+            in {
+                "doc",
+                "bulletList",
+                "orderedList",
+                "listItem",
+                "blockquote",
+                "table",
+                "tableCell",
+                "tableHeader",
+            }
+            else ""
+        )
+    )
+    return sep.join(part for part in parts if part)
+
+
+def _question_reference_texts(question: Any) -> list[str]:
+    """Thu thập văn bản câu hỏi phục vụ phát hiện tham chiếu vị trí khi trộn mã đề."""
+    if not isinstance(question, dict):
+        return []
+    texts: list[str] = []
+    for key in ("stem", "answerText", "explanation", "solution"):
+        val = question.get(key)
+        if isinstance(val, str) and val:
+            texts.append(val)
+    options = question.get("options")
+    if isinstance(options, list):
+        for opt in options:
+            if isinstance(opt, str) and opt:
+                texts.append(opt)
+    for doc_key in ("richDoc", "explanationDoc"):
+        doc_text = _extract_rich_doc_text(question.get(doc_key))
+        if doc_text:
+            texts.append(doc_text)
+    option_docs = question.get("optionDocs")
+    if isinstance(option_docs, list):
+        for doc in option_docs:
+            doc_text = _extract_rich_doc_text(doc)
+            if doc_text:
+                texts.append(doc_text)
+    rubric = question.get("rubric")
+    if isinstance(rubric, list):
+        for step in rubric:
+            if isinstance(step, str) and step:
+                texts.append(step)
+            elif isinstance(step, dict):
+                for rkey in ("text", "criterion", "content", "step"):
+                    rval = step.get(rkey)
+                    if isinstance(rval, str) and rval:
+                        texts.append(rval)
+                rdoc_text = _extract_rich_doc_text(step.get("richDoc"))
+                if rdoc_text:
+                    texts.append(rdoc_text)
+    return texts
 
 
 def _normalize_block_token(value):
@@ -565,6 +992,65 @@ def _block_identity(question):
     if passage_id is None and group_id is None:
         return None
     return (passage_id, group_id)
+
+
+def _singular_q_word(word: str) -> str:
+    if word.lower().startswith("questions"):
+        return word[:-1]
+    return word
+
+
+def _update_range_in_text(text: str, start: int, end: int) -> str:
+    if not isinstance(text, str) or not text.strip():
+        return text
+
+    range_pattern = re.compile(
+        r"(?i)\b(từ\s+|from\s+)?(questions?|câu(?:\s+hỏi)?(?:\s+số)?)\s+\d+"
+        r"(\s*(?:–|—|-|−|\.\.|đến|tới|to)\s*)"
+        r"((?:questions?|câu(?:\s+hỏi)?(?:\s+số)?)\s+)?\d+\b"
+    )
+    list_pattern = re.compile(
+        r"(?i)\b(questions?|câu(?:\s+hỏi)?(?:\s+số)?)\s+\d+"
+        r"((?:\s*(?:,|và|and)\s*(?:(?:questions?|câu(?:\s+hỏi)?(?:\s+số)?)\s+)?\d+)+)\b"
+    )
+    tail_item_pattern = re.compile(
+        r"(\s*(?:,|và|and)\s*)((?:questions?|câu(?:\s+hỏi)?(?:\s+số)?)\s+)?(\d+)",
+        re.IGNORECASE,
+    )
+
+    def _repl_range(m: re.Match[str]) -> str:
+        prefix = m.group(1) or ""
+        word1 = m.group(2)
+        sep = m.group(3)
+        word2 = m.group(4) or ""
+        if start == end:
+            head = _singular_q_word(word1)
+            if prefix and prefix.strip()[0].isupper() and head[0].islower():
+                head = head[0].upper() + head[1:]
+            return f"{head} {start}"
+        return f"{prefix}{word1} {start}{sep}{word2}{end}"
+
+    def _repl_list(m: re.Match[str]) -> str:
+        word1 = m.group(1)
+        tail = m.group(2)
+        items = tail_item_pattern.findall(tail)
+        if start == end:
+            return f"{_singular_q_word(word1)} {start}"
+        if not items:
+            return m.group(0)
+        count = 1 + len(items)
+        if end - start + 1 == count:
+            out = f"{word1} {start}"
+            for idx, (sep, word2, _) in enumerate(items, 1):
+                out += f"{sep}{word2}{start + idx}"
+            return out
+        if len(items) == 1 and end - start > 1:
+            sep_char = " to " if word1.lower().startswith("question") else "–"
+            return f"{word1} {start}{sep_char}{end}"
+        return f"{word1} {start}–{end}"
+
+    updated = range_pattern.sub(_repl_range, text)
+    return list_pattern.sub(_repl_list, updated)
 
 
 def _block_display_label(block_key, title=None):
@@ -674,6 +1160,79 @@ def _summarize_passage_groups(original_questions, variant_questions):
     return groups
 
 
+def _validate_relative_question_refs(
+    questions: list[dict[str, Any]],
+    plan: dict[str, Any],
+) -> None:
+    mode = plan["mode"]
+    positions = plan["positions"]
+    units = plan["units"]
+    unit_of: dict[int, int] = {}
+    if mode in ("standalone", "intra_block"):
+        unlocked = [i for i in positions if questions[i].get("lockPosition") is not True]
+        moving = set(unlocked) if len(unlocked) >= 2 else set()
+    else:
+        locked_flags = [
+            any(questions[idx].get("lockPosition") is True for idx in unit) for unit in units
+        ]
+        unlocked_units = [
+            unit for unit, is_locked in zip(units, locked_flags, strict=True) if not is_locked
+        ]
+        if any(locked_flags) and len({len(u) for u in unlocked_units}) != 1:
+            moving = set()
+        elif len(unlocked_units) >= 2:
+            moving = {idx for unit in unlocked_units for idx in unit}
+        else:
+            moving = set()
+        for unit_idx, unit in enumerate(units):
+            for idx in unit:
+                unit_of[idx] = unit_idx
+
+    if not moving:
+        return
+
+    def _pair_broken(a: int, b: int) -> bool:
+        if a not in moving and b not in moving:
+            return False
+        if a in moving and b in moving:
+            return not (mode == "multi_block" and a in unit_of and unit_of.get(a) == unit_of.get(b))
+        return True
+
+    for idx in range(len(questions)):
+        texts = _question_reference_texts(questions[idx])
+        if not texts:
+            continue
+        has_plural_backward = any(_PLURAL_RELATIVE_BACKWARD_REF.search(text) for text in texts)
+        has_plural_forward = any(_PLURAL_RELATIVE_FORWARD_REF.search(text) for text in texts)
+        has_backward = any(_RELATIVE_BACKWARD_REF.search(text) for text in texts)
+        has_forward = any(_RELATIVE_FORWARD_REF.search(text) for text in texts)
+        if not (has_plural_backward or has_plural_forward or has_backward or has_forward):
+            continue
+
+        broken = False
+        if has_plural_backward and (any(m < idx for m in moving) or idx in moving):
+            broken = True
+        if has_plural_forward and (any(m > idx for m in moving) or idx in moving):
+            broken = True
+        if has_backward and (
+            (idx == 0 and idx in moving) or (idx > 0 and _pair_broken(idx - 1, idx))
+        ):
+            broken = True
+        if has_forward and (
+            (idx == len(questions) - 1 and idx in moving)
+            or (idx + 1 < len(questions) and _pair_broken(idx, idx + 1))
+        ):
+            broken = True
+
+        if broken:
+            raise AIError(
+                "invalid_variant",
+                f"Câu {idx + 1} có tham chiếu tương đối tới câu liền kề trước/sau trong vùng trộn. "
+                "Hãy giữ cố định hoặc bỏ chọn câu liên quan.",
+                http_status=400,
+            )
+
+
 def _plan_variant_units(questions, ids):
     selected = set(ids)
     positions = [i for i, q in enumerate(questions) if q.get("id") in selected]
@@ -687,16 +1246,11 @@ def _plan_variant_units(questions, ids):
     if any(
         selected_numbers.intersection(_QUESTION_REFERENCE.findall(text))
         for question in questions
-        for text in (
-            question.get("stem"),
-            *(question["options"] if isinstance(question.get("options"), list) else []),
-            question.get("explanation"),
-        )
-        if isinstance(text, str)
+        for text in _question_reference_texts(question)
     ):
         raise AIError(
             "invalid_variant",
-            "Có câu được nhắc theo số trong đề. Hãy bỏ chọn câu đó.",
+            "Có câu được nhắc theo số hoặc vị trí trước/sau trong đề. Hãy bỏ chọn câu đó.",
             http_status=400,
         )
     first = questions[positions[0]]
@@ -716,13 +1270,15 @@ def _plan_variant_units(questions, ids):
     unique_span_keys = set(span_keys)
     if len(unique_span_keys) == 1:
         single_key = next(iter(unique_span_keys))
-        return {
+        plan = {
             "mode": "intra_block" if single_key is not None else "standalone",
             "positions": positions,
             "units": [[i] for i in positions],
             "block_key": single_key,
             "contiguous_span": positions == span_indices,
         }
+        _validate_relative_question_refs(questions, plan)
+        return plan
 
     # Khi chọn qua nhiều khối: mỗi khối ngữ liệu/nhóm phải đầy đủ 100% và đứng liên tiếp.
     pos_set = set(positions)
@@ -793,13 +1349,15 @@ def _plan_variant_units(questions, ids):
             "Chọn các khối ngữ liệu liền nhau khi kích thước các khối khác nhau.",
             http_status=400,
         )
-    return {
+    plan = {
         "mode": "multi_block",
         "positions": positions,
         "units": units,
         "block_key": None,
         "contiguous_span": contiguous_span,
     }
+    _validate_relative_question_refs(questions, plan)
+    return plan
 
 
 def shuffle_variant_question(question, offset):
@@ -829,6 +1387,41 @@ def shuffle_variant_question(question, offset):
 
 def exam_variant(exam, variant):
     questions = exam["questions"]
+    if (
+        isinstance(variant, dict)
+        and isinstance(variant.get("sections"), list)
+        and variant["sections"]
+    ):
+        offset = variant.get("offset")
+        if type(offset) is not int or offset < 0:
+            raise AIError(
+                "invalid_variant", "Chọn ít nhất hai câu và một mã đề hợp lệ.", http_status=400
+            )
+        seen_ids: set[str] = set()
+        current_exam = {**exam, "questions": list(questions)}
+        for sec in variant["sections"]:
+            sec_ids = sec.get("questionIds") if isinstance(sec, dict) else None
+            if (
+                not isinstance(sec_ids, list)
+                or len(sec_ids) < 2
+                or any(i in seen_ids for i in sec_ids)
+            ):
+                raise AIError(
+                    "invalid_variant",
+                    "Mỗi phần trộn phải có ít nhất hai câu và không trùng câu giữa các phần.",
+                    http_status=400,
+                )
+            seen_ids.update(sec_ids)
+            current_exam = exam_variant(
+                current_exam,
+                {
+                    "questionIds": sec_ids,
+                    "shuffleOptions": bool(sec.get("shuffleOptions", False)),
+                    "offset": offset % len(sec_ids),
+                },
+            )
+        code = str(101 + offset)
+        return {**current_exam, "title": f"{exam.get('title') or 'Đề thi'} · Mã đề {code}"}
     ids = variant.get("questionIds") if isinstance(variant, dict) else None
     offset = variant.get("offset") if isinstance(variant, dict) else None
     shuffle = variant.get("shuffleOptions", False) if isinstance(variant, dict) else False
@@ -856,13 +1449,25 @@ def exam_variant(exam, variant):
     mode = plan["mode"]
     positions = plan["positions"]
     if mode in ("standalone", "intra_block"):
-        group = [questions[i] for i in positions]
-        for index, question in zip(positions, group[offset:] + group[:offset], strict=True):
+        locked_positions = [i for i in positions if questions[i].get("lockPosition") is True]
+        unlocked_positions = [i for i in positions if questions[i].get("lockPosition") is not True]
+        for pos in locked_positions:
+            question = questions[pos]
             candidate = shuffle_variant_question(question, offset) if shuffle else question
-            reordered[index] = {
+            reordered[pos] = {
                 **candidate,
-                "pageBreak": questions[index].get("pageBreak", False),
+                "pageBreak": questions[pos].get("pageBreak", False),
             }
+        if unlocked_positions:
+            group = [questions[i] for i in unlocked_positions]
+            shift = offset % len(group) if len(group) >= 2 else 0
+            rotated_group = group[shift:] + group[:shift]
+            for index, question in zip(unlocked_positions, rotated_group, strict=True):
+                candidate = shuffle_variant_question(question, offset) if shuffle else question
+                reordered[index] = {
+                    **candidate,
+                    "pageBreak": questions[index].get("pageBreak", False),
+                }
         if mode == "intra_block":
             block_key = plan["block_key"]
             block_indices = [i for i, q in enumerate(questions) if _block_identity(q) == block_key]
@@ -897,57 +1502,229 @@ def exam_variant(exam, variant):
                             moved_copy.pop(header_field, None)
                             reordered[moved_idx] = moved_copy
     else:
-        rotated_units = units[offset:] + units[:offset]
-        if plan["contiguous_span"]:
-            cursor = positions[0]
-            for unit_pos, src_unit in enumerate(rotated_units):
-                orig_start_break = questions[units[unit_pos][0]].get("pageBreak", False)
-                for local_idx, src_idx in enumerate(src_unit):
-                    question = questions[src_idx]
+        locked_flags = [
+            any(questions[idx].get("lockPosition") is True for idx in unit) for unit in units
+        ]
+        if any(locked_flags):
+            unlocked_slot_units = [
+                unit for unit, is_locked in zip(units, locked_flags, strict=True) if not is_locked
+            ]
+            for unit, is_locked in zip(units, locked_flags, strict=True):
+                if not is_locked:
+                    continue
+                for idx in unit:
+                    question = questions[idx]
                     candidate = shuffle_variant_question(question, offset) if shuffle else question
-                    page_break = (
-                        orig_start_break if local_idx == 0 else candidate.get("pageBreak", False)
-                    )
-                    reordered[cursor] = {**candidate, "pageBreak": page_break}
-                    cursor += 1
+                    reordered[idx] = {
+                        **candidate,
+                        "pageBreak": questions[idx].get("pageBreak", False),
+                    }
+            if unlocked_slot_units:
+                shift = offset % len(unlocked_slot_units) if len(unlocked_slot_units) >= 2 else 0
+                rotated_unlocked = unlocked_slot_units[shift:] + unlocked_slot_units[:shift]
+                same_sizes = len({len(u) for u in unlocked_slot_units}) == 1
+                if same_sizes:
+                    for dest_unit, src_unit in zip(
+                        unlocked_slot_units, rotated_unlocked, strict=True
+                    ):
+                        orig_start_break = questions[dest_unit[0]].get("pageBreak", False)
+                        for local_idx, (dest_idx, src_idx) in enumerate(
+                            zip(dest_unit, src_unit, strict=True)
+                        ):
+                            question = questions[src_idx]
+                            candidate = (
+                                shuffle_variant_question(question, offset) if shuffle else question
+                            )
+                            page_break = (
+                                orig_start_break
+                                if local_idx == 0
+                                else candidate.get("pageBreak", False)
+                            )
+                            reordered[dest_idx] = {**candidate, "pageBreak": page_break}
+                else:
+                    # Khối tự do có kích thước khác nhau quanh khối khóa: giữ nguyên vị trí mỗi khối
+                    for unit in unlocked_slot_units:
+                        for idx in unit:
+                            question = questions[idx]
+                            candidate = (
+                                shuffle_variant_question(question, offset) if shuffle else question
+                            )
+                            reordered[idx] = {
+                                **candidate,
+                                "pageBreak": questions[idx].get("pageBreak", False),
+                            }
         else:
-            for dest_unit, src_unit in zip(units, rotated_units, strict=True):
-                orig_start_break = questions[dest_unit[0]].get("pageBreak", False)
-                for local_idx, (dest_idx, src_idx) in enumerate(
-                    zip(dest_unit, src_unit, strict=True)
-                ):
-                    question = questions[src_idx]
-                    candidate = shuffle_variant_question(question, offset) if shuffle else question
-                    page_break = (
-                        orig_start_break if local_idx == 0 else candidate.get("pageBreak", False)
-                    )
-                    reordered[dest_idx] = {**candidate, "pageBreak": page_break}
+            rotated_units = units[offset:] + units[:offset]
+            if plan["contiguous_span"]:
+                cursor = positions[0]
+                for unit_pos, src_unit in enumerate(rotated_units):
+                    orig_start_break = questions[units[unit_pos][0]].get("pageBreak", False)
+                    for local_idx, src_idx in enumerate(src_unit):
+                        question = questions[src_idx]
+                        candidate = (
+                            shuffle_variant_question(question, offset) if shuffle else question
+                        )
+                        page_break = (
+                            orig_start_break
+                            if local_idx == 0
+                            else candidate.get("pageBreak", False)
+                        )
+                        reordered[cursor] = {**candidate, "pageBreak": page_break}
+                        cursor += 1
+            else:
+                for dest_unit, src_unit in zip(units, rotated_units, strict=True):
+                    orig_start_break = questions[dest_unit[0]].get("pageBreak", False)
+                    for local_idx, (dest_idx, src_idx) in enumerate(
+                        zip(dest_unit, src_unit, strict=True)
+                    ):
+                        question = questions[src_idx]
+                        candidate = (
+                            shuffle_variant_question(question, offset) if shuffle else question
+                        )
+                        page_break = (
+                            orig_start_break
+                            if local_idx == 0
+                            else candidate.get("pageBreak", False)
+                        )
+                        reordered[dest_idx] = {**candidate, "pageBreak": page_break}
+
+    block_map: dict[tuple[Any, Any], list[int]] = {}
+    for idx, q in enumerate(reordered):
+        key = _block_identity(q)
+        if key is not None:
+            block_map.setdefault(key, []).append(idx)
+
+    for _key, indices in block_map.items():
+        if not indices:
+            continue
+        start_num = indices[0] + 1
+        end_num = indices[-1] + 1
+        for q_idx in indices:
+            q_item = reordered[q_idx]
+            updates = {}
+            for header_field in (
+                "passageTitle",
+                "passageText",
+                "passageLead",
+                "lead",
+                "groupLead",
+                "groupTitle",
+            ):
+                val = q_item.get(header_field)
+                if isinstance(val, str) and val.strip():
+                    new_val = _update_range_in_text(val, start_num, end_num)
+                    if new_val != val:
+                        updates[header_field] = new_val
+            if updates:
+                reordered[q_idx] = {**q_item, **updates}
 
     code = str(101 + offset)
-    return {
+    res_exam = {
         **exam,
         "title": f"{exam.get('title') or 'Đề thi'} · Mã đề {code}",
         "questions": reordered,
     }
+    raw_passages = exam.get("passages")
+    passage_fields = (
+        "title",
+        "text",
+        "lead",
+        "description",
+        "passageTitle",
+        "passageText",
+        "passageLead",
+        "groupTitle",
+        "groupLead",
+    )
+
+    def _passage_range(pid_candidates: list[str]) -> tuple[int, int] | None:
+        matched_indices = [
+            idx
+            for idx, q in enumerate(reordered)
+            if q.get("passageId") is not None and str(q.get("passageId")).strip() in pid_candidates
+        ]
+        if not matched_indices:
+            return None
+        return matched_indices[0] + 1, matched_indices[-1] + 1
+
+    if isinstance(raw_passages, list):
+        updated_passages = []
+        for p in raw_passages:
+            if not isinstance(p, dict):
+                updated_passages.append(p)
+                continue
+            p_copy = dict(p)
+            pid = p_copy.get("id") if p_copy.get("id") is not None else p_copy.get("passageId")
+            if pid is not None and str(pid).strip():
+                span = _passage_range([str(pid).strip()])
+                if span is not None:
+                    p_start, p_end = span
+                    for k in passage_fields:
+                        if isinstance(p_copy.get(k), str):
+                            p_copy[k] = _update_range_in_text(p_copy[k], p_start, p_end)
+            updated_passages.append(p_copy)
+        res_exam["passages"] = updated_passages
+    elif isinstance(raw_passages, dict):
+        updated_passages_dict: dict[Any, Any] = {}
+        for key, p in raw_passages.items():
+            key_str = str(key).strip()
+            if isinstance(p, dict):
+                p_copy = dict(p)
+                pid_val = (
+                    p_copy.get("id") if p_copy.get("id") is not None else p_copy.get("passageId")
+                )
+                candidates = [
+                    c for c in (key_str, str(pid_val).strip() if pid_val is not None else "") if c
+                ]
+                span = _passage_range(candidates) if candidates else None
+                if span is not None:
+                    p_start, p_end = span
+                    for k in passage_fields:
+                        if isinstance(p_copy.get(k), str):
+                            p_copy[k] = _update_range_in_text(p_copy[k], p_start, p_end)
+                updated_passages_dict[key] = p_copy
+            elif isinstance(p, str):
+                span = _passage_range([key_str]) if key_str else None
+                if span is not None:
+                    updated_passages_dict[key] = _update_range_in_text(p, span[0], span[1])
+                else:
+                    updated_passages_dict[key] = p
+            else:
+                updated_passages_dict[key] = p
+        res_exam["passages"] = updated_passages_dict
+    return res_exam
 
 
 def preview_exam_variant(payload):
     exam = payload.get("exam")
     if not isinstance(exam, dict) or not isinstance(exam.get("questions"), list):
         raise AIError("invalid_exam", "Đề cần danh sách câu để xem trước.")
-    variant = exam_variant(exam, payload.get("variant"))
-    raw_variant = payload.get("variant")
-    selected_ids = set(
-        raw_variant["questionIds"]
-        if isinstance(raw_variant, dict) and isinstance(raw_variant.get("questionIds"), list)
-        else []
-    )
+    variant_cfg = payload.get("variant")
+    variant = exam_variant(exam, variant_cfg)
+    max_variants = 1
+    if isinstance(variant_cfg, dict) and isinstance(variant_cfg.get("questionIds"), list):
+        max_variants = min(
+            6, len(_plan_variant_units(exam["questions"], variant_cfg["questionIds"])["units"])
+        )
+    elif (
+        isinstance(variant_cfg, dict)
+        and isinstance(variant_cfg.get("sections"), list)
+        and variant_cfg["sections"]
+    ):
+        sec_counts = [
+            len(_plan_variant_units(exam["questions"], sec["questionIds"])["units"])
+            for sec in variant_cfg["sections"]
+            if isinstance(sec, dict) and isinstance(sec.get("questionIds"), list)
+        ]
+        max_variants = min(6, max(sec_counts, default=1))
+
+    variant_passages_catalog = build_passages_catalog(variant)
+    seen_catalog_passages: set[str] = set()
     original_by_id = {
-        q["id"]: (i + 1, q)
-        for i, q in enumerate(exam["questions"])
-        if isinstance(q.get("id"), str) and q["id"] in selected_ids
+        q["id"]: (i + 1, q) for i, q in enumerate(exam["questions"]) if isinstance(q.get("id"), str)
     }
     questions_out = []
+    question_passages = []
     question_mappings = []
     for i, q in enumerate(variant["questions"]):
         qid = q.get("id")
@@ -963,10 +1740,30 @@ def preview_exam_variant(payload):
                 "options": q.get("options", []),
             }
         )
+        passage_meta = {
+            field: q[field]
+            for field in ("passageTitle", "passageText", "passageId", "groupId")
+            if field in q
+        }
+        raw_pid = q.get("passageId")
+        pid_str = str(raw_pid).strip() if raw_pid is not None and str(raw_pid).strip() else None
+        if pid_str and pid_str in variant_passages_catalog and pid_str not in seen_catalog_passages:
+            seen_catalog_passages.add(pid_str)
+            p_cat = variant_passages_catalog[pid_str]
+            if not passage_meta.get("passageTitle"):
+                cat_title = p_cat.get("title") or p_cat.get("passageTitle")
+                if isinstance(cat_title, str) and cat_title.strip():
+                    passage_meta["passageTitle"] = cat_title
+            if not passage_meta.get("passageText"):
+                cat_text = p_cat.get("text") or p_cat.get("passageText") or p_cat.get("description")
+                if isinstance(cat_text, str) and cat_text.strip():
+                    passage_meta["passageText"] = cat_text
+        question_passages.append(passage_meta)
         question_mappings.append(
             {
                 "questionNumber": i + 1,
                 "originalNumber": orig_num,
+                "locked": bool(q.get("lockPosition") is True),
                 "passageId": q.get("passageId"),
                 "groupId": q.get("groupId"),
                 "optionsShuffled": mapping["optionsShuffled"],
@@ -975,12 +1772,56 @@ def preview_exam_variant(payload):
                 "variantAnswer": mapping["variantAnswer"],
             }
         )
-    return {
+    draft_warnings = _collect_uc8_uc9_draft_warnings(exam)
+    result = {
         "title": variant["title"],
+        "maxVariants": max_variants,
         "questions": questions_out,
+        "questionPassages": question_passages,
         "questionMappings": question_mappings,
         "passageGroups": _summarize_passage_groups(exam["questions"], variant["questions"]),
     }
+    if draft_warnings:
+        result["preflightWarnings"] = draft_warnings
+    return result
+
+
+def _ascii_slug(value: Any, *, max_len: int = 24) -> str:
+    nfd = unicodedata.normalize("NFD", str(value or ""))
+    no_marks = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+    ascii_text = no_marks.replace("đ", "d").replace("Đ", "D")
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", ascii_text).strip("_")
+    return cleaned[:max_len].strip("_")
+
+
+def build_export_filename(
+    exam: dict[str, Any] | None,
+    *,
+    teacher: bool = False,
+    class_label: str = "",
+    ext: str = "html",
+    suffix_tag: str = "",
+) -> str:
+    """Tạo tên tệp xuất an toàn, có nghĩa, luôn bắt đầu bằng `De_thi_`."""
+    hex8 = uuid4().hex[:8]
+    if not isinstance(exam, dict):
+        tag = _ascii_slug(suffix_tag, max_len=24) or "Sao_luu"
+        return f"De_thi_{tag}_{hex8}.{ext}"
+    subj = _ascii_slug(exam.get("subject"), max_len=24)
+    grade = _ascii_slug(exam.get("grade"), max_len=12)
+    subj_grade = "_".join(part for part in (subj, grade) if part) or "Chung"
+    class_slug = _ascii_slug(class_label, max_len=20)
+    rev = exam.get("revision")
+    rev_part = f"v{rev}" if type(rev) is int and rev >= 1 else ""
+    aud_part = suffix_tag or ("GV" if teacher else "HS")
+    parts = ["De_thi", subj_grade]
+    if class_slug:
+        parts.append(class_slug)
+    if rev_part:
+        parts.append(rev_part)
+    parts.append(aud_part)
+    stem = "_".join(parts)[:118].strip("_")
+    return f"{stem}_{hex8}.{ext}"
 
 
 def export_variant_pack(payload, directory, origin):
@@ -1001,11 +1842,10 @@ def export_variant_pack(payload, directory, origin):
         *[exam_variant(exam, {**settings, "offset": offset}) for offset in range(1, variant_count)],
     ]
     headings = "".join(f"<th scope='col'>Mã {101 + i}</th>" for i in range(len(variants)))
-    selected_ids = set(ids)
     original_by_id = {
         question["id"]: (i + 1, question)
         for i, question in enumerate(exam["questions"])
-        if isinstance(question.get("id"), str) and question["id"] in selected_ids
+        if isinstance(question.get("id"), str)
     }
     block_titles = {}
     for q in exam["questions"]:
@@ -1089,6 +1929,27 @@ def export_variant_pack(payload, directory, origin):
             "</section>"
         )
 
+    raw_warnings = (
+        payload.get("draftWarnings")
+        if "draftWarnings" in payload
+        else payload.get("draft_warnings")
+    )
+    if raw_warnings is not None:
+        pack_warnings = normalize_draft_warnings(raw_warnings)
+    else:
+        pack_warnings = _collect_uc8_uc9_draft_warnings(exam)
+    draft_banner_html = ""
+    if pack_warnings:
+        warn_items = "".join(
+            f"<li>{html.escape(str(w.get('message') or ''))}</li>" for w in pack_warnings
+        )
+        draft_banner_html = (
+            '<div class="draft-banner" role="alert" '
+            'style="border:1px solid #b45309;background:#fffbeb;padding:10px 12px;margin:10px 0">'
+            "<strong>BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT</strong>"
+            f"<ul>{warn_items}</ul></div>"
+        )
+
     title = html.escape(str(exam.get("title") or "Đề thi"))
     answer_key = (
         '<!doctype html><html lang="vi"><meta charset="utf-8">'
@@ -1096,13 +1957,20 @@ def export_variant_pack(payload, directory, origin):
         "<style>@page{size:A4;margin:18mm}body{font:16px system-ui}"
         "table{border-collapse:collapse}th,td{border:1px solid;padding:8px}"
         ".option-mapping,.passage-tag{color:#444;display:inline-block}</style>"
-        f"<h1>Đối chiếu đáp án · Bản giáo viên</h1><p>{title}</p>"
+        f"<h1>Đối chiếu đáp án · Bản giáo viên</h1><p>{title}</p>{draft_banner_html}"
         "<p>Số trong ngoặc chỉ câu tương ứng trên đề gốc; dùng số này để tra hướng dẫn chấm.</p>"
         f'<table><thead><tr><th scope="col">Câu</th>{headings}</tr></thead>'
         f"<tbody>{''.join(rows)}</tbody></table>{passage_summary_html}</html>"
     )
     directory.mkdir(parents=True, exist_ok=True)
-    name = "De_thi_" + str(uuid4()) + ".zip"
+    class_label = str(payload.get("classLabel") or payload.get("class_label") or "")
+    name = build_export_filename(
+        exam,
+        teacher=True,
+        class_label=class_label,
+        ext="zip",
+        suffix_tag="BoMa",
+    )
     target = directory / name
     with tempfile.TemporaryDirectory(prefix="ma-de-", dir=directory) as temp:
         staging = Path(temp)
@@ -1118,9 +1986,33 @@ def export_variant_pack(payload, directory, origin):
     return {"filename": name, "bytes": target.stat().st_size, "url": "/api/exports/" + name}
 
 
+_DRAFT_PREFLIGHT_CODES = frozenset(
+    {
+        "linked_data_explanation_stale",
+        "linked_data_mismatch",
+        "stale_quote_evidence",
+    }
+)
+
+
+def _collect_uc8_uc9_draft_warnings(exam: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        report = audit_export_preflight(exam)
+    except AIError:
+        return []
+    return [
+        dict(item)
+        for item in (*report.get("blockingIssues", []), *report.get("warnings", []))
+        if isinstance(item, dict) and item.get("code") in _DRAFT_PREFLIGHT_CODES
+    ]
+
+
 def export_file(payload, directory, origin):
     kind = payload.get("type")
     format_ = payload.get("format", "html")
+    is_teacher = payload.get("teacher") is True
+    is_draft = False
+    draft_warnings: list[dict[str, Any]] | None = None
     if kind == "variant-pack":
         return export_variant_pack(payload, directory, origin)
     if kind == "exam":
@@ -1131,17 +2023,39 @@ def export_file(payload, directory, origin):
             raise AIError("invalid_exam", "Đề cần danh sách câu để xuất.")
         if "variant" in payload:
             exam = exam_variant(exam, payload["variant"])
+        raw_is_draft = payload.get("isDraft") if "isDraft" in payload else payload.get("is_draft")
+        is_draft = (
+            bool(raw_is_draft)
+            if raw_is_draft is not None
+            else bool(exam.get("isDraft") is True or exam.get("saved") is False)
+        )
+        raw_warnings = (
+            payload.get("draftWarnings")
+            if "draftWarnings" in payload
+            else payload.get("draft_warnings")
+        )
+        if raw_warnings is None and isinstance(exam.get("draftWarnings"), list):
+            raw_warnings = exam.get("draftWarnings")
+        if raw_warnings is not None:
+            draft_warnings = normalize_draft_warnings(raw_warnings)
+        elif is_teacher:
+            draft_warnings = _collect_uc8_uc9_draft_warnings(exam)
         rendered = {"figures": [], "math": {}}
         if format_ != "docx":
-            formulas, figures = export_inputs(exam, payload.get("teacher") is True)
+            formulas, figures = export_inputs(exam, is_teacher)
             rendered = render_assets(formulas, figures, chrome_path())
         content = (
             exam_html(
                 exam,
-                payload.get("teacher") is True,
+                is_teacher,
                 Path(__file__).resolve().parents[3].as_uri() if format_ == "pdf" else origin,
                 rendered["figures"],
                 rendered_math=rendered["math"] if format_ == "html" else None,
+                is_draft=is_draft,
+                draft_warnings=draft_warnings,
+                audio_urls=payload.get("audioUrls")
+                if isinstance(payload.get("audioUrls"), dict)
+                else None,
             )
             if format_ != "docx"
             else ""
@@ -1158,7 +2072,14 @@ def export_file(payload, directory, origin):
     else:
         raise AIError("unsupported_export", "Chọn xuất đề hoặc sao lưu JSON.")
     directory.mkdir(parents=True, exist_ok=True)
-    name = "De_thi_" + str(uuid4()) + "." + format_
+    class_label = str(payload.get("classLabel") or payload.get("class_label") or "")
+    name = build_export_filename(
+        exam if kind == "exam" else None,
+        teacher=payload.get("teacher") is True,
+        class_label=class_label,
+        ext=format_,
+        suffix_tag="Sao_luu" if kind in {"backup", "json"} else "",
+    )
     target = directory / name
     if format_ == "html" or format_ == "json":
         target.write_text(content, encoding="utf-8")
@@ -1171,26 +2092,45 @@ def export_file(payload, directory, origin):
         with tempfile.TemporaryDirectory(prefix="exam-pdf-") as temp:
             source = target.with_suffix(".html")
             source.write_text(content, encoding="utf-8")
+            base_args = [
+                chrome,
+                "--headless",
+                "--disable-gpu",
+                "--allow-file-access-from-files",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+                "--no-proxy-server",
+                "--no-pdf-header-footer",
+                "--user-data-dir=" + str(Path(temp) / "profile"),
+                "--print-to-pdf=" + str(target.resolve()),
+                "--virtual-time-budget=3000",
+                source.resolve().as_uri(),
+            ]
             try:
-                subprocess.run(
-                    [
+                try:
+                    subprocess.run(
+                        base_args,
+                        check=True,
+                        timeout=45,
+                        capture_output=True,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                except subprocess.SubprocessError:
+                    if os.name == "nt":
+                        raise
+                    retry_args = [
                         chrome,
                         "--headless",
-                        "--disable-gpu",
-                        "--allow-file-access-from-files",
-                        "--host-resolver-rules=MAP * ~NOTFOUND",
-                        "--no-proxy-server",
-                        "--no-pdf-header-footer",
-                        "--user-data-dir=" + str(Path(temp) / "profile"),
-                        "--print-to-pdf=" + str(target.resolve()),
-                        "--virtual-time-budget=3000",
-                        source.resolve().as_uri(),
-                    ],
-                    check=True,
-                    timeout=45,
-                    capture_output=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                        *base_args[2:],
+                    ]
+                    subprocess.run(
+                        retry_args,
+                        check=True,
+                        timeout=45,
+                        capture_output=True,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
             except (OSError, subprocess.SubprocessError):
                 raise AIError(
                     "export_failed", "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML."
@@ -1200,7 +2140,15 @@ def export_file(payload, directory, origin):
         if not target.is_file() or not target.read_bytes().startswith(b"%PDF-"):
             raise AIError("export_failed", "Chưa tạo được PDF. Bản đề được giữ nguyên.")
     elif format_ == "docx":
-        target.write_bytes(export_docx(exam, payload.get("teacher") is True, chrome_path()))
+        target.write_bytes(
+            export_docx(
+                exam,
+                is_teacher,
+                chrome_path(),
+                is_draft=is_draft,
+                draft_warnings=draft_warnings,
+            )
+        )
     else:
         raise AIError("unsupported_export", "Định dạng xuất chưa được hỗ trợ.")
     return {"filename": name, "bytes": target.stat().st_size, "url": "/api/exports/" + name}

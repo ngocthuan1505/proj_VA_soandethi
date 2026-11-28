@@ -3,22 +3,54 @@
 import asyncio
 import copy
 import hashlib
+import inspect
 import json
+import os
 import platform
 import re
 import time
 import unicodedata
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import httpx
 
+from mach_backend.agy_cli_model import (
+    DEFAULT_AGY_FAST_MODEL,
+    DEFAULT_AGY_ORCHESTRATOR_MODEL,
+    AgyCliModel,
+    detect_agy_cli,
+    resolve_agy_effort,
+)
 from mach_backend.ai_contract import AIError
-from mach_backend.gemini_model import GEMINI_MODEL, GeminiKeyPool, GeminiModel
+from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
+from mach_backend.ai_safety import CostTracker
+from mach_backend.deepseek_model import DEEPSEEK_BASE_URL, DeepSeekModel
+from mach_backend.gemini_model import (
+    GEMINI_MODEL,
+    GeminiKeyPool,
+    GeminiModel,
+    clean_api_key,
+    is_vertex_express_key,
+)
 from mach_backend.matrix_agent import run_matrix_agent, sha256_json
 from mach_backend.mixed_questions import TRUEFALSE_ANSWER_GUIDE
+from mach_backend.patch_jobs import emit_patch_progress
 from mach_backend.poc_matrix import LocalModel, RunLog
-from mach_backend.poc_policy import CallBudget, RunPolicy
+from mach_backend.poc_policy import CallBudget, ExtendedCallBudget, ExtendedRunPolicy, RunPolicy
+
+
+def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, Any]:
+    try:
+        sig = inspect.signature(callable_obj)
+    except (ValueError, TypeError):
+        return candidate
+    params = sig.parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return candidate
+    return {k: v for k, v in candidate.items() if k in params}
+
 
 LEVEL_NAMES = ("nhan_biet", "thong_hieu", "van_dung", "van_dung_cao")
 LEVEL_DESCRIPTION = (
@@ -284,6 +316,78 @@ async def propose_repair_stem(model, body, assignment, ordinals, previous):
     return stem
 
 
+async def apply_surgical_repair(
+    call_fn: Any,
+    purpose: str,
+    body: dict[str, Any],
+    *,
+    enable_stem_proposal: bool = True,
+) -> dict[str, Any]:
+    """Áp dụng sửa phẫu thuật (scope_mixed_repair) cho MỌI họ model (AGY/DeepSeek/Gemini/Ollama)."""
+    worked = copy.deepcopy(body)
+    if purpose != "agent" or not any(
+        isinstance(t, dict)
+        and isinstance(t.get("function"), dict)
+        and t["function"].get("name") == "check_exam"
+        for t in worked.get("tools", [])
+    ):
+        return await call_fn(purpose, worked)
+
+    try:
+        assignment = json.loads(worked["messages"][1]["content"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return await call_fn(purpose, worked)
+
+    slots = assignment.get("matrix", {}).get("slots")
+    if not isinstance(slots, list) or not slots:
+        return await call_fn(purpose, worked)
+
+    repair = scope_mixed_repair(worked, assignment)
+    if not repair:
+        return await call_fn(purpose, worked)
+
+    ordinals, previous = repair
+    emit_patch_progress("repair", repairOrdinals=ordinals, totalSlots=len(slots))
+    if enable_stem_proposal:
+        stem = await propose_repair_stem(call_fn, worked, assignment, ordinals, previous)
+        if stem:
+            assignment["suggestedStem"] = stem
+            worked["messages"][0]["content"] += (
+                " Giải câu suggestedStem dựa vào nguồn trước khi nộp. Nếu tiền đề sai hoặc "
+                "câu chưa đúng mức yêu cầu, hãy sửa thân câu rồi viết đáp án và lời giải khớp."
+            )
+    assignment["matrix"]["slots"] = [{**slots[index], "ordinal": index} for index in ordinals]
+    worked["messages"][1]["content"] = json.dumps(assignment, ensure_ascii=False)
+    for tool in worked.get("tools", []):
+        if isinstance(tool, dict) and tool.get("function", {}).get("name") == "check_exam":
+            q_schema = tool["function"].get("parameters", {}).get("properties", {}).get("questions")
+            if isinstance(q_schema, dict):
+                q_schema["minItems"] = len(ordinals)
+                q_schema["maxItems"] = len(ordinals)
+
+    response = await call_fn(purpose, worked)
+    if isinstance(response, dict):
+        for tool in response.get("tool_calls", []):
+            function = tool.get("function") if isinstance(tool, dict) else None
+            if not isinstance(function, dict) or function.get("name") != "check_exam":
+                continue
+            arguments = function.get("arguments")
+            if not isinstance(arguments, dict):
+                continue
+            patch = arguments.get("questions")
+            if not isinstance(patch, list):
+                arguments.clear()
+                continue
+            if set(arguments) == {"questions"} and len(patch) == len(ordinals):
+                complete = previous.copy()
+                for index, question in zip(ordinals, patch, strict=True):
+                    complete[index] = question
+                arguments["questions"] = complete
+            elif len(patch) != len(slots):
+                arguments.clear()
+    return response
+
+
 async def local_model_call(model, purpose, body):
     """Chia lượt rà thành từng câu để model local không lẫn đáp án giữa các câu."""
     body = copy.deepcopy(body)
@@ -293,8 +397,17 @@ async def local_model_call(model, purpose, body):
     ):
         assignment = json.loads(body["messages"][1]["content"])
         slots = assignment["matrix"]["slots"]
-        repair = scope_mixed_repair(body, assignment)
-        ordinals = repair[0] if repair else range(len(slots))
+        already_scoped = (
+            isinstance(assignment.get("repairOrdinals"), list)
+            and len(slots) == len(assignment["repairOrdinals"])
+            and all(isinstance(s, dict) and type(s.get("ordinal")) is int for s in slots)
+        )
+        repair = None if already_scoped else scope_mixed_repair(body, assignment)
+        ordinals = (
+            [s["ordinal"] for s in slots]
+            if already_scoped
+            else (repair[0] if repair else list(range(len(slots))))
+        )
         stem = (
             await propose_repair_stem(model, body, assignment, ordinals, repair[1])
             if repair
@@ -327,33 +440,70 @@ async def local_model_call(model, purpose, body):
             }
             questions["items"] = []
             for position, index in enumerate(ordinals):
-                ordinal, slot = index + 1, slots[index]
+                slot_idx = position if already_scoped else index
+                ordinal, slot = index + 1, slots[slot_idx]
                 kind = slot["type"]
-                points = slot["pointsQ4"]
-                rubric_name = f"RubricQ4_{points}"
-                if rubric_name not in definitions:
-                    step_fields = rubric_step["properties"]
-                    single_step = {
-                        **rubric_step,
-                        "properties": {**step_fields, "pointsQ4": {"const": points}},
-                    }
-                    single = {"type": "array", "items": [single_step]}
-                    definitions[rubric_name] = single
-                    if points > 1:
-                        bounded_step = {
+                if slot.get("pointsQ4") is not None:
+                    points = slot["pointsQ4"]
+                    rubric_name = f"RubricQ4_{points}"
+                    if rubric_name not in definitions:
+                        step_fields = rubric_step["properties"]
+                        single_step = {
                             **rubric_step,
-                            "properties": {
-                                **step_fields,
-                                "pointsQ4": {**step_fields["pointsQ4"], "maximum": points - 1},
-                            },
+                            "properties": {**step_fields, "pointsQ4": {"const": points}},
                         }
-                        multiple = {
-                            "type": "array",
-                            "minItems": 2,
-                            "maxItems": points,
-                            "items": bounded_step,
+                        single = {"type": "array", "items": [single_step]}
+                        definitions[rubric_name] = single
+                        if points > 1:
+                            bounded_step = {
+                                **rubric_step,
+                                "properties": {
+                                    **step_fields,
+                                    "pointsQ4": {**step_fields["pointsQ4"], "maximum": points - 1},
+                                },
+                            }
+                            multiple = {
+                                "type": "array",
+                                "minItems": 2,
+                                "maxItems": points,
+                                "items": bounded_step,
+                            }
+                            definitions[rubric_name] = {"oneOf": [single, multiple]}
+                else:
+                    pts_dec = round(float(slot["points"]), 2)
+                    p100 = round(pts_dec * 100)
+                    rubric_name = f"RubricP100_{p100}"
+                    if rubric_name not in definitions:
+                        step_fields = {
+                            k: v for k, v in rubric_step["properties"].items() if k != "pointsQ4"
                         }
-                        definitions[rubric_name] = {"oneOf": [single, multiple]}
+                        single_step = {
+                            **rubric_step,
+                            "required": ["text", "points"],
+                            "properties": {**step_fields, "points": {"const": pts_dec}},
+                        }
+                        single = {"type": "array", "items": [single_step]}
+                        definitions[rubric_name] = single
+                        if p100 > 5:
+                            bounded_step = {
+                                **rubric_step,
+                                "required": ["text", "points"],
+                                "properties": {
+                                    **step_fields,
+                                    "points": {
+                                        "type": "number",
+                                        "minimum": 0.05,
+                                        "maximum": round((p100 - 5) / 100, 2),
+                                    },
+                                },
+                            }
+                            multiple = {
+                                "type": "array",
+                                "minItems": 2,
+                                "maxItems": min(40, p100 // 5),
+                                "items": bounded_step,
+                            }
+                            definitions[rubric_name] = {"oneOf": [single, multiple]}
                 count = 4 if kind in ("mcq", "truefalse") else 0
                 properties = {
                     **common["properties"],
@@ -412,9 +562,8 @@ async def local_model_call(model, purpose, body):
         for message in body["messages"]:
             convert_truefalse_statements(message, slots, to_ollama=True)
         response = await model(purpose, body)
-        convert_truefalse_statements(
-            response, [slots[index] for index in ordinals], to_ollama=False
-        )
+        narrowed_slots = slots if already_scoped else [slots[index] for index in ordinals]
+        convert_truefalse_statements(response, narrowed_slots, to_ollama=False)
         if repair:
             for tool in response.get("tool_calls", []):
                 function = tool["function"]
@@ -695,14 +844,58 @@ async def local_model_call(model, purpose, body):
     return {"role": "assistant", "content": json.dumps({"reviews": combined}, ensure_ascii=False)}
 
 
+def _make_gemini_key_pool(
+    api_key: str, backup_key: str = "", extra_keys: tuple[str, ...] = ()
+) -> GeminiKeyPool:
+    if extra_keys:
+        try:
+            return GeminiKeyPool(api_key, backup_key, *extra_keys)  # type: ignore[call-arg]
+        except TypeError:
+            pool = GeminiKeyPool(api_key, backup_key)
+            cleaned = [clean_api_key(k) for k in (api_key, backup_key, *extra_keys) if k]
+            pool.keys = tuple(dict.fromkeys(cleaned))[:8]
+            return pool
+    return GeminiKeyPool(api_key, backup_key)
+
+
 class AgentGeneration:
-    def __init__(self, store, model: str, directory: Path, *, job_status, call=None):
+    def __init__(
+        self,
+        store,
+        model: str,
+        directory: Path,
+        *,
+        job_status,
+        call=None,
+        chunked: bool | None = None,
+    ):
         self.job_status = job_status
         self.store, self.model, self.directory, self.call = store, model, directory, call
+        self.chunked = chunked
         self.provider_name, self.gemini_key, self.gemini_free_tier = "ollama", "", False
         self.gemini_backup_key = ""
+        self.gemini_extra_keys: tuple[str, ...] = ()
         self.gemini_auto_fallback = True
         self.gemini_model = GEMINI_MODEL
+        self.deepseek_url: str = DEEPSEEK_BASE_URL
+        self.deepseek_key: str = ""
+        self.deepseek_model: str = "deepseek-chat"
+        self.deepseek_reasoner_model: str = "deepseek-reasoner"
+        self.deepseek_cross_model: str = ""
+        self.deepseek_backup_models: tuple[str, ...] = ()
+        self.deepseek_session_limit_usd: float = 0.5
+        self.deepseek_total_limit_usd: float = 5.0
+        self.deepseek_spent_session_usd: float = 0.0
+        self.deepseek_spent_total_usd: float = 0.0
+        self.fixed_router_enabled: bool = True
+        self.extended_policy: ExtendedRunPolicy = ExtendedRunPolicy()
+        self.agy_custom_path: str = ""
+        self.agy_model: str = DEFAULT_AGY_ORCHESTRATOR_MODEL
+        self.agy_fast_model: str = DEFAULT_AGY_FAST_MODEL
+        self.agy_effort: str = "medium"
+        self.auto_pilot: bool = True
+        self.workspace_ai_consent: bool = False
+        self.early_stop_jobs: set[str] = set()
         self.review_provider_name = None
         self.review_gemini_model = GEMINI_MODEL
         self.review_model = model
@@ -738,6 +931,100 @@ class AgentGeneration:
         }
 
     @property
+    def all_gemini_keys(self) -> tuple[str, ...]:
+        raw = (self.gemini_key, self.gemini_backup_key, *self.gemini_extra_keys)
+        return tuple(dict.fromkeys(k for k in raw if k))
+
+    @property
+    def agy_available(self) -> bool:
+        if self.agy_custom_path.strip():
+            return bool(detect_agy_cli(self.agy_custom_path))
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return False
+        return bool(detect_agy_cli(""))
+
+    def build_cost_tracker(self) -> CostTracker:
+        return CostTracker(
+            session_limit_usd=self.deepseek_session_limit_usd,
+            total_limit_usd=self.deepseek_total_limit_usd,
+            initial_total_usd=self.deepseek_spent_total_usd,
+        )
+
+    def sync_cost_tracker(self, tracker: CostTracker | None) -> None:
+        if tracker is None:
+            return
+        self.deepseek_spent_session_usd = round(
+            self.deepseek_spent_session_usd + tracker.session_spent_usd, 6
+        )
+        self.deepseek_spent_total_usd = round(tracker.total_spent_usd, 6)
+
+    def _checkpoint_path(self, job_id: str) -> Path:
+        safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(job_id).strip()) or "unknown"
+        return self.directory / "job-checkpoints" / f"{safe_id}.json"
+
+    def save_job_checkpoint(
+        self,
+        job_id: str,
+        *,
+        exam_id: str,
+        stage: str,
+        micro_task: str,
+        passed_questions: list[dict],
+        total_slots: int,
+        elapsed_seconds: float,
+    ) -> dict:
+        target = self._checkpoint_path(job_id)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        early_stop = str(job_id) in self.early_stop_jobs
+        payload = {
+            "jobId": str(job_id),
+            "examId": str(exam_id),
+            "status": "early_stopped" if early_stop else "checkpointed",
+            "stage": str(stage),
+            "microTask": str(micro_task),
+            "passedQuestions": list(passed_questions),
+            "passedCount": len(passed_questions),
+            "totalSlots": int(total_slots),
+            "elapsedSeconds": round(float(elapsed_seconds), 3),
+            "earlyStopRequested": early_stop,
+        }
+        tmp_path = target.with_suffix(f".{os.getpid()}.tmp")
+        tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp_path, target)
+        return payload
+
+    def get_job_checkpoint(self, job_id: str) -> dict | None:
+        target = self._checkpoint_path(job_id)
+        if not target.is_file():
+            return None
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        if str(job_id) in self.early_stop_jobs:
+            data["earlyStopRequested"] = True
+            data["status"] = "early_stopped"
+        return data
+
+    def request_early_stop(self, job_id: str) -> dict:
+        job_key = str(job_id)
+        self.early_stop_jobs.add(job_key)
+        existing = self.get_job_checkpoint(job_key)
+        if existing is not None:
+            self.save_job_checkpoint(
+                job_key,
+                exam_id=str(existing.get("examId", "")),
+                stage=str(existing.get("stage", "early_stop")),
+                micro_task=str(existing.get("microTask", "M04_GEN_STANDARD")),
+                passed_questions=list(existing.get("passedQuestions", [])),
+                total_slots=int(existing.get("totalSlots", 0)),
+                elapsed_seconds=float(existing.get("elapsedSeconds", 0.0)),
+            )
+        return {"ok": True, "jobId": job_key, "earlyStopRequested": True}
+
+    @property
     def active_model(self):
         return self.gemini_model if self.provider_name == "gemini" else self.model
 
@@ -753,6 +1040,11 @@ class AgentGeneration:
 
     @property
     def connection_stamp(self):
+        cred_items: list[str] = [self.gemini_key, self.gemini_backup_key]
+        if self.gemini_extra_keys:
+            cred_items.extend(self.gemini_extra_keys)
+        if self.deepseek_key:
+            cred_items.append(self.deepseek_key)
         return sha256_json(
             {
                 "generator": {"provider": self.provider_name, "model": self.active_model},
@@ -760,7 +1052,15 @@ class AgentGeneration:
                 "budget": self.run_policy.model_dump(),
                 "geminiReady": bool(self.gemini_key) and self.gemini_free_tier,
                 "geminiAutoFallback": self.gemini_auto_fallback,
-                "credentialHash": sha256_json([self.gemini_key, self.gemini_backup_key]),
+                "deepseekUrl": self.deepseek_url,
+                "deepseekModel": self.deepseek_model,
+                "deepseekReasonerModel": self.deepseek_reasoner_model,
+                "deepseekCrossModel": self.deepseek_cross_model,
+                "deepseekBackupModels": list(self.deepseek_backup_models),
+                "agyModel": self.agy_model,
+                "agyFastModel": self.agy_fast_model,
+                "agyEffort": self.agy_effort,
+                "credentialHash": sha256_json(cred_items),
             }
         )
 
@@ -769,25 +1069,53 @@ class AgentGeneration:
         free_tier = self.gemini_free_tier
         review_provider, review_model = self.reviewer_config.values()
         policy = self.run_policy.model_copy(deep=True)
-        budget = CallBudget(policy.maxModelCalls, policy.timeoutSeconds)
+        has_vertex_keys = any(is_vertex_express_key(k) for k in self.all_gemini_keys)
+        use_fixed_router = (
+            not self.call
+            and self.fixed_router_enabled
+            and (
+                self.agy_available
+                or bool(self.deepseek_key)
+                or (bool(api_key) and free_tier and has_vertex_keys)
+            )
+        )
+        budget = (
+            ExtendedCallBudget(
+                self.extended_policy.maxModelCalls, self.extended_policy.timeoutSeconds
+            )
+            if use_fixed_router
+            else CallBudget(policy.maxModelCalls, policy.timeoutSeconds)
+        )
         mode = (
             "fixture"
             if self.call
+            else "fixed_task_router"
+            if use_fixed_router
             else "real_gemini_api"
             if provider_name == "gemini"
             else "real_local_model"
         )
-        protocol = "native" if provider_name == "gemini" else "structured"
+        protocol = "native" if (use_fixed_router or provider_name == "gemini") else "structured"
         log = RunLog(
             self.directory / str(job.jobId),
             on_event=lambda row: (
                 self.store.trace(job.jobId, row)
                 if row["event"].startswith("provider_")
+                or row["event"].startswith("router_")
                 or row["event"] in {"model_start", "model_end"}
                 else None
             ),
         )
-        key_pool = GeminiKeyPool(api_key, self.gemini_backup_key) if api_key else None
+        key_pool = (
+            GeminiKeyPool.from_keys(self.all_gemini_keys, cooldown_seconds=60.0)
+            if use_fixed_router and api_key
+            else _make_gemini_key_pool(api_key, self.gemini_backup_key, self.gemini_extra_keys)
+            if api_key
+            else None
+        )
+        cost_tracker = (
+            self.build_cost_tracker() if (use_fixed_router and self.deepseek_key) else None
+        )
         log.write("input.json", job.model_dump(mode="json"))
         snapshot = log.directory / "source-snapshot"
         snapshot.mkdir()
@@ -804,7 +1132,9 @@ class AgentGeneration:
                 "approval": {
                     "baseRevision": job.baseRevision,
                     "plan": job.model_dump(
-                        mode="json", include={"subject", "grade", "instructions", "slots"}
+                        mode="json",
+                        include={"subject", "grade", "instructions", "slots"},
+                        exclude_none=True,
                     ),
                     "sources": [
                         s.model_dump(mode="json", exclude={"ownerId", "text"}) for s in job.sources
@@ -840,14 +1170,154 @@ class AgentGeneration:
                     )
                 return LocalModel(client, selected_model, log, protocol="structured", budget=budget)
 
-            model = self.call or make_model(provider_name, model_name)
-            reviewer = self.call or make_model(review_provider, review_model)
+            model = (
+                None if use_fixed_router else (self.call or make_model(provider_name, model_name))
+            )
+            reviewer = (
+                None
+                if use_fixed_router
+                else (self.call or make_model(review_provider, review_model))
+            )
+            router: FixedTaskRouter | None = None
+            last_generator_family = ""
+            if use_fixed_router:
+                router_providers: dict[str, Any] = {}
+                if self.agy_available:
+                    orch_model = self.agy_model or DEFAULT_AGY_ORCHESTRATOR_MODEL
+                    fast_model = self.agy_fast_model or DEFAULT_AGY_FAST_MODEL
+                    time_preset_val = self.extended_policy.timePreset
+                    base_effort = getattr(self, "agy_effort", "medium") or "medium"
+
+                    def _make_agy_caller(target_model: str, tier: str):
+                        async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                            eff = resolve_agy_effort(
+                                p,
+                                tier=tier,
+                                time_preset=time_preset_val,
+                                default_effort=base_effort,
+                            )
+                            agy_kwargs = _accepted_kwargs(
+                                AgyCliModel,
+                                {
+                                    "custom_path": self.agy_custom_path,
+                                    "budget": budget,
+                                    "model": target_model,
+                                    "effort": eff,
+                                },
+                            )
+                            return await AgyCliModel(log, **agy_kwargs)(p, b)
+
+                        return _caller
+
+                    call_agy_orch = _make_agy_caller(orch_model, "orchestrator")
+                    call_agy_fast = _make_agy_caller(fast_model, "fast")
+                    router_providers["agy_orchestrator"] = call_agy_orch
+                    router_providers["agy_fast"] = call_agy_fast
+                if api_key and free_tier and key_pool is not None:
+
+                    def _make_router_gemini(target_model: str):
+                        async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                            return await GeminiModel(
+                                client,
+                                api_key,
+                                log,
+                                model=target_model,
+                                budget=budget,
+                                key_pool=key_pool,
+                                auto_fallback=self.gemini_auto_fallback,
+                            )(p, b)
+
+                        return _caller
+
+                    router_providers["gemini_flash"] = _make_router_gemini("gemini-3.8-flash")
+                    router_providers["gemini_hydrogen"] = _make_router_gemini("gemini-4-hydrogen")
+                    router_providers["gemini_pro"] = _make_router_gemini("gemini-2.5-pro")
+                if self.deepseek_key:
+
+                    def _make_router_ds(target_model: str):
+                        async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                            ds_kwargs = _accepted_kwargs(
+                                DeepSeekModel,
+                                {
+                                    "model": target_model,
+                                    "base_url": self.deepseek_url,
+                                    "backup_models": self.deepseek_backup_models,
+                                    "budget": budget,
+                                    "cost_tracker": cost_tracker,
+                                },
+                            )
+                            return await DeepSeekModel(
+                                client,
+                                self.deepseek_key,
+                                log,
+                                **ds_kwargs,
+                            )(p, b)
+
+                        return _caller
+
+                    router_providers["deepseek_chat"] = _make_router_ds(self.deepseek_model)
+                    router_providers["deepseek_reasoner"] = _make_router_ds(
+                        self.deepseek_reasoner_model
+                    )
+                    if self.deepseek_cross_model:
+                        router_providers["gateway_cross"] = _make_router_ds(
+                            self.deepseek_cross_model
+                        )
+
+                async def _call_router_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                    local = LocalModel(
+                        client, self.model, log, protocol="structured", budget=budget
+                    )
+                    return await local_model_call(local, p, b)
+
+                router_providers["ollama"] = _call_router_ollama
+                router = FixedTaskRouter(
+                    router_providers,
+                    log,
+                    circuit_breaker=get_shared_circuit_breaker(),
+                    time_preset=self.extended_policy.timePreset,
+                )
 
             async def current_call(purpose, body):
+                nonlocal last_generator_family
                 if not await self.store.is_current(job):
                     raise AIError("stale_snapshot", "Đề hoặc nguồn đã đổi; dừng vòng tự xử lý.")
                 generation = purpose in {"agent", "repair_stem"}
+                if router is not None:
+                    emit(
+                        "model_call_start",
+                        purpose=purpose,
+                        model="fixed_task_router",
+                        provider="fixed_router",
+                    )
+                    async with asyncio.timeout(budget.remaining()):
+                        if purpose == "agent":
+
+                            async def _router_exec(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                                return await router(
+                                    p,
+                                    b,
+                                    generator_family="",
+                                )
+
+                            result = await apply_surgical_repair(
+                                _router_exec,
+                                purpose,
+                                body,
+                                enable_stem_proposal=False,
+                            )
+                        else:
+                            result = await router(
+                                purpose,
+                                body,
+                                generator_family="" if generation else last_generator_family,
+                            )
+                    if generation and isinstance(result, dict):
+                        last_generator_family = str(result.get("providerFamily") or "")
+                    emit("model_call_end", purpose=purpose)
+                    return result
                 selected = model if generation else reviewer
+                assert selected is not None
                 selected_provider = provider_name if generation else review_provider
                 emit(
                     "model_call_start",
@@ -858,11 +1328,21 @@ class AgentGeneration:
                 if self.call:
                     budget.spend()
                 async with asyncio.timeout(budget.remaining()):
-                    result = await (
-                        selected(purpose, body)
-                        if self.call or selected_provider == "gemini"
-                        else local_model_call(selected, purpose, body)
-                    )
+                    if self.call:
+                        result = await selected(purpose, body)
+                    elif selected_provider == "gemini":
+                        result = (
+                            await apply_surgical_repair(
+                                selected,
+                                purpose,
+                                body,
+                                enable_stem_proposal=False,
+                            )
+                            if purpose == "agent"
+                            else await selected(purpose, body)
+                        )
+                    else:
+                        result = await local_model_call(selected, purpose, body)
                 emit("model_call_end", purpose=purpose)
                 return result
 
@@ -900,7 +1380,11 @@ class AgentGeneration:
                         n: hashlib.sha256(s.encode()).hexdigest() for n, s in self.code.items()
                     },
                 }
-                if not self.call and "ollama" in {provider_name, review_provider}:
+                if (
+                    not self.call
+                    and not use_fixed_router
+                    and "ollama" in {provider_name, review_provider}
+                ):
                     tags = await client.get("http://127.0.0.1:11434/api/tags", timeout=5)
                     tags.raise_for_status()
                     local_names = ({model_name} if provider_name == "ollama" else set()) | (
@@ -918,16 +1402,48 @@ class AgentGeneration:
                         )
                     environment["installedModel"] = installed
                 log.write("environment.json", environment)
-                real_ollama_review = not self.call and review_provider == "ollama"
+                real_provider = not self.call
+                max_turns = (
+                    (self.extended_policy.maxModelCalls + 2)
+                    if use_fixed_router
+                    else (policy.maxModelCalls + 2)
+                )
+                use_chunked = (
+                    self.chunked
+                    if self.chunked is not None
+                    else (real_provider and len(job.slots) > 6)
+                )
+
+                def _save_batch_checkpoint(
+                    passed_questions: list[dict],
+                    *,
+                    stage: str,
+                    micro_task: str,
+                    batch_index: int = 0,
+                    total_batches: int = 1,
+                ) -> None:
+                    self.save_job_checkpoint(
+                        str(job.jobId),
+                        exam_id=str(job.examId),
+                        stage=stage,
+                        micro_task=micro_task,
+                        passed_questions=passed_questions,
+                        total_slots=len(job.slots),
+                        elapsed_seconds=time.perf_counter() - log.at,
+                    )
+
                 result = await run_matrix_agent(
                     job,
                     current_call,
                     emit,
                     max_attempts=None,
-                    max_turns=policy.maxModelCalls + 2,
-                    recheck_level_drift=review_provider == "ollama",
-                    reuse_passed_reviews=real_ollama_review,
-                    skip_explanation_on_blind_fail=real_ollama_review,
+                    max_turns=max_turns,
+                    recheck_level_drift=(not use_fixed_router and review_provider == "ollama"),
+                    reuse_passed_reviews=real_provider,
+                    skip_explanation_on_blind_fail=real_provider,
+                    chunked=use_chunked,
+                    should_stop=lambda: str(job.jobId) in self.early_stop_jobs,
+                    on_batch_verified=_save_batch_checkpoint,
                 )
             except asyncio.CancelledError:
                 # HTTP transport có thể bỏ thông tin gắn với CancelledError.
@@ -967,9 +1483,39 @@ class AgentGeneration:
                         code, "Dịch vụ AI chưa trả kết quả. Bản đề giữ nguyên; có thể thử lại sau."
                     ) from None
                 raise
+            finally:
+                self.sync_cost_tracker(cost_tracker)
             result.update(metrics())
             log.write("result.json", result)
             emit("run_end", status=result["status"], saved=False)
+            if result["status"] == "early_stopped":
+                partial_questions = list(
+                    result.get("partialQuestions")
+                    or result.get("proposal", {}).get("questions", [])
+                )
+                self.save_job_checkpoint(
+                    str(job.jobId),
+                    exam_id=str(job.examId),
+                    stage="early_stopped",
+                    micro_task="M04_GEN_STANDARD",
+                    passed_questions=partial_questions,
+                    total_slots=len(job.slots),
+                    elapsed_seconds=time.perf_counter() - log.at,
+                )
+                self.store.put(
+                    "matrix-agent-result:" + str(job.jobId),
+                    {**result, "proposalSha256": sha256_json(result.get("proposal", {}))},
+                )
+                return json.dumps(
+                    {
+                        "status": "early_stopped",
+                        **result.get("proposal", {}),
+                        "questions": partial_questions,
+                        "passedCount": len(partial_questions),
+                        "totalSlots": len(job.slots),
+                    },
+                    ensure_ascii=False,
+                )
             if result["status"] != "ready_for_teacher_review":
                 raise AIError(result["status"], "Trợ lý chưa hoàn thành bộ câu; bản đề giữ nguyên.")
             self.store.put(

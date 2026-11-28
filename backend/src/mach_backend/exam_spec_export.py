@@ -13,6 +13,7 @@ from typing import Any, Literal, NoReturn
 from xml.etree import ElementTree as ET
 
 from docx import Document
+from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
@@ -23,10 +24,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import QuestionType, saved_answer_label
-from mach_backend.local_documents import points as format_points_vi
 from mach_backend.math_word import omml
 from mach_backend.ocr_structured import structure_ocr_reading
 from mach_backend.word_export import math_parts
+
+
+def format_points_vi(value: int | float | None) -> str:
+    """Định dạng điểm số tiếng Việt chuẩn 2 chữ số thập phân (ví dụ: 0,40 điểm; 10,00 điểm)."""
+    if value is None:
+        return ""
+    return f"{float(value):.2f}".replace(".", ",") + " điểm"
+
 
 MATHML_NS = "http://www.w3.org/1998/Math/MathML"
 LEVEL_NAMES: tuple[str, str, str, str] = (
@@ -755,11 +763,28 @@ def _inline_html_safe(value: Any) -> str:
     return "".join(parts)
 
 
-def _to_quarter_points(value: Any, *, field_name: str) -> int:
+def _valid_q4(value: Any) -> bool:
+    return (
+        type(value) in (int, float)
+        and math.isfinite(value)
+        and value >= 0
+        and abs(value * 25 - round(value * 25)) < 1e-9
+    )
+
+
+def _q4_from_p100(p100: int) -> int | float:
+    return p100 // 25 if p100 % 25 == 0 else p100 / 25
+
+
+def _add_q4(a: int | float, b: int | float) -> int | float:
+    return _q4_from_p100(round(a * 25) + round(b * 25))
+
+
+def _to_quarter_points(value: Any, *, field_name: str) -> int | float:
     if isinstance(value, bool) or value is None:
         raise AIError(
             "invalid_points",
-            f"Trường {field_name} phải là số điểm hợp lệ theo bước 0,25.",
+            f"Trường {field_name} phải là số điểm hợp lệ (tối đa 2 chữ số thập phân).",
             http_status=422,
         )
     if isinstance(value, float) and not math.isfinite(value):
@@ -778,33 +803,37 @@ def _to_quarter_points(value: Any, *, field_name: str) -> int:
             f"Trường {field_name} không được âm.",
             http_status=422,
         )
-    scaled = dec * Decimal("4")
-    if scaled != scaled.to_integral_value():
+    scaled_p100 = dec * Decimal("100")
+    if scaled_p100 != scaled_p100.to_integral_value():
         raise AIError(
             "invalid_points",
-            f"Điểm ở {field_name} ({value}) phải là bội số của 0,25.",
+            f"Điểm ở {field_name} ({value}) chỉ được có tối đa 2 chữ số thập phân (bước 0,01).",
             http_status=422,
         )
-    return int(scaled)
+    return _q4_from_p100(int(scaled_p100))
 
 
-def _question_quarter_points(question: dict[str, Any], index: int) -> int:
+def _question_quarter_points(question: dict[str, Any], index: int) -> int | float:
     has_points = "points" in question and question["points"] is not None
     has_q4 = "pointsQ4" in question and question["pointsQ4"] is not None
-    q4_from_points: int | None = None
+    q4_from_points: int | float | None = None
     if has_points:
         q4_from_points = _to_quarter_points(question["points"], field_name=f"câu {index}")
-    q4_from_field: int | None = None
+    q4_from_field: int | float | None = None
     if has_q4:
         raw_q4 = question["pointsQ4"]
-        if type(raw_q4) is not int or raw_q4 < 0:
+        if not _valid_q4(raw_q4):
             raise AIError(
                 "invalid_points",
-                f"Trường pointsQ4 ở câu {index} phải là số nguyên không âm.",
+                f"Trường pointsQ4 ở câu {index} phải là số không âm, chính xác đến 0,01 điểm.",
                 http_status=422,
             )
-        q4_from_field = raw_q4
-    if q4_from_points is not None and q4_from_field is not None and q4_from_points != q4_from_field:
+        q4_from_field = _q4_from_p100(round(raw_q4 * 25))
+    if (
+        q4_from_points is not None
+        and q4_from_field is not None
+        and round(q4_from_points * 25) != round(q4_from_field * 25)
+    ):
         raise AIError(
             "invalid_points",
             f"Câu {index} có points và pointsQ4 không khớp nhau.",
@@ -820,7 +849,7 @@ def _question_quarter_points(question: dict[str, Any], index: int) -> int:
             http_status=422,
         )
     if raw_rubric:
-        rubric_total_q4 = 0
+        rubric_p100 = 0
         for step_idx, step in enumerate(raw_rubric, 1):
             if not isinstance(step, dict):
                 raise AIError(
@@ -830,13 +859,13 @@ def _question_quarter_points(question: dict[str, Any], index: int) -> int:
                 )
             if "pointsQ4" in step and step["pointsQ4"] is not None:
                 raw_step_q4 = step["pointsQ4"]
-                if type(raw_step_q4) is not int or raw_step_q4 < 0:
+                if not _valid_q4(raw_step_q4):
                     raise AIError(
                         "invalid_points",
                         f"Điểm thành phần ý {step_idx} câu {index} không hợp lệ.",
                         http_status=422,
                     )
-                step_q4 = raw_step_q4
+                step_q4: int | float = _q4_from_p100(round(raw_step_q4 * 25))
             elif "points" in step and step["points"] is not None:
                 step_q4 = _to_quarter_points(
                     step["points"], field_name=f"barem câu {index} ý {step_idx}"
@@ -847,21 +876,21 @@ def _question_quarter_points(question: dict[str, Any], index: int) -> int:
                     f"Ý {step_idx} trong barem câu {index} thiếu điểm thành phần.",
                     http_status=422,
                 )
-            rubric_total_q4 += step_q4
-        if explicit_q4 is not None and rubric_total_q4 != explicit_q4:
+            rubric_p100 += round(step_q4 * 25)
+        if explicit_q4 is not None and rubric_p100 != round(explicit_q4 * 25):
             raise AIError(
                 "invalid_rubric",
-                f"Câu {index}: tổng điểm barem ({rubric_total_q4 / 4:.2f}) "
-                f"không khớp tổng điểm câu ({explicit_q4 / 4:.2f}).",
+                f"Câu {index}: tổng điểm barem ({rubric_p100 / 100:.2f}) "
+                f"không khớp tổng điểm câu ({_q4_to_float(explicit_q4):.2f}).",
                 http_status=422,
             )
-        return explicit_q4 if explicit_q4 is not None else rubric_total_q4
+        return explicit_q4 if explicit_q4 is not None else _q4_from_p100(rubric_p100)
 
     return explicit_q4 if explicit_q4 is not None else 0
 
 
-def _q4_to_float(q4: int) -> float:
-    return float(Decimal(q4) / Decimal("4"))
+def _q4_to_float(q4: int | float) -> float:
+    return round(round(q4 * 25) / 100, 2)
 
 
 def _normalize_type(raw_type: Any, index: int) -> QuestionType:
@@ -904,19 +933,62 @@ def _normalize_level(raw_level: Any, index: int) -> int:
     )
 
 
+def _choice_group_name(question: dict[str, Any]) -> str:
+    raw_group = question.get("choiceGroup")
+    return raw_group.strip() if isinstance(raw_group, str) and raw_group.strip() else ""
+
+
+def _effective_totals_by_choice_group(
+    entries: list[tuple[str, int | float]],
+) -> dict[str, Any]:
+    """Tính tổng câu và tổng điểm hiệu lực theo nhánh choiceGroup (chung + nhánh lớn nhất)."""
+    common_q4: int | float = 0
+    common_count = 0
+    track_q4: dict[str, int | float] = {}
+    track_counts: dict[str, int] = {}
+    for grp_raw, q4 in entries:
+        grp_key = grp_raw.strip().casefold() if grp_raw.strip() else ""
+        if grp_key:
+            track_q4[grp_key] = _add_q4(track_q4.get(grp_key, 0), q4)
+            track_counts[grp_key] = track_counts.get(grp_key, 0) + 1
+        else:
+            common_q4 = _add_q4(common_q4, q4)
+            common_count += 1
+    if not track_counts:
+        return {
+            "primary_track": None,
+            "effective_q4": common_q4,
+            "effective_questions": common_count,
+        }
+    primary_track = max(
+        track_counts.keys(),
+        key=lambda k: (float(track_q4.get(k, 0)), track_counts[k]),
+    )
+    return {
+        "primary_track": primary_track,
+        "effective_q4": _add_q4(common_q4, track_q4.get(primary_track, 0)),
+        "effective_questions": common_count + track_counts[primary_track],
+    }
+
+
 def _normalize_objective_question_for_label(question: dict[str, Any], kind: QuestionType) -> dict:
     copied = dict(question)
     copied["type"] = kind
     if kind == "mcq":
+        raw_options = copied.get("options")
+        opt_count = len(raw_options) if isinstance(raw_options, list) else 4
+        max_opts = max(4, min(opt_count, 8))
+        letters = "ABCDEFGH"[:max_opts]
         ans = copied.get("answer")
         if isinstance(ans, str):
             letter = ans.strip().upper()
-            if letter in {"A", "B", "C", "D"}:
-                copied["answer"] = "ABCD".index(letter)
+            if letter in letters:
+                copied["answer"] = letters.index(letter)
             else:
+                allowed = "A/B/C/D" if max_opts == 4 else f"A..{letters[-1]}"
                 raise AIError(
                     "invalid_answer",
-                    "Đáp án trắc nghiệm phải là A/B/C/D hoặc chỉ số 0..3.",
+                    f"Đáp án trắc nghiệm phải là {allowed} hoặc chỉ số 0..{max_opts - 1}.",
                     http_status=422,
                 )
     elif kind == "truefalse":
@@ -955,16 +1027,24 @@ def _normalize_objective_question_for_label(question: dict[str, Any], kind: Ques
 
 
 def _extract_rubric_steps(
-    question: dict[str, Any], index: int, total_q4: int
+    question: dict[str, Any], index: int, total_q4: int | float
 ) -> list[dict[str, Any]]:
     raw_rubric = question.get("rubric") or []
     steps: list[dict[str, Any]] = []
     for step_idx, step in enumerate(raw_rubric, 1):
-        step_q4 = (
-            int(step["pointsQ4"])
-            if "pointsQ4" in step and step["pointsQ4"] is not None
-            else _to_quarter_points(step["points"], field_name=f"barem câu {index} ý {step_idx}")
-        )
+        if "pointsQ4" in step and step["pointsQ4"] is not None:
+            raw_step_q4 = step["pointsQ4"]
+            if not _valid_q4(raw_step_q4):
+                raise AIError(
+                    "invalid_points",
+                    f"Điểm thành phần ý {step_idx} câu {index} không hợp lệ.",
+                    http_status=422,
+                )
+            step_q4: int | float = _q4_from_p100(round(raw_step_q4 * 25))
+        else:
+            step_q4 = _to_quarter_points(
+                step["points"], field_name=f"barem câu {index} ý {step_idx}"
+            )
         text = str(
             step.get("text")
             or step.get("criterion")
@@ -1066,14 +1146,17 @@ def validate_and_normalize_answer_key(
 
     objective_answers: list[dict[str, Any]] = []
     essay_rubrics: list[dict[str, Any]] = []
-    objective_q4 = 0
-    essay_q4 = 0
+    objective_entries: list[tuple[str, int | float]] = []
+    essay_entries: list[tuple[str, int | float]] = []
+    all_entries: list[tuple[str, int | float]] = []
 
     for idx, raw_q in enumerate(questions, 1):
         q_type = _normalize_type(raw_q.get("type"), idx)
         level_idx = _normalize_level(raw_q.get("level"), idx)
         q4 = _question_quarter_points(raw_q, idx)
         pts = _q4_to_float(q4)
+        choice_group = _choice_group_name(raw_q)
+        all_entries.append((choice_group, q4))
         topic = str(raw_q.get("topic") or raw_q.get("chapter") or "Chủ đề chung").strip()
         lesson = str(
             raw_q.get("lesson") or raw_q.get("unit") or raw_q.get("subtopic") or ""
@@ -1093,8 +1176,24 @@ def validate_and_normalize_answer_key(
                     f"Câu {idx} chưa có đáp án; không xuất bản đáp án rỗng cho giáo viên.",
                     http_status=422,
                 )
+            if q_type == "mcq":
+                ans = normalized_q.get("answer")
+                options = raw_q.get("options")
+                if isinstance(options, list) and type(ans) is int and ans >= 0:
+                    if (
+                        ans >= len(options)
+                        or not isinstance(options[ans], str)
+                        or not options[ans].strip()
+                    ):
+                        raise AIError(
+                            "empty_selected_option",
+                            f"Câu {idx} đang chọn đáp án "
+                            f"{chr(65 + ans) if ans < 8 else ans + 1} "
+                            "nhưng phương án bị trống.",
+                            http_status=400,
+                        )
             rubric_steps = _extract_rubric_steps(raw_q, idx, q4) if raw_q.get("rubric") else []
-            objective_q4 += q4
+            objective_entries.append((choice_group, q4))
             objective_answers.append(
                 {
                     "index": idx,
@@ -1121,7 +1220,7 @@ def validate_and_normalize_answer_key(
                     f"Câu tự luận {idx} chưa có barem chấm hoặc lời giải tham khảo.",
                     http_status=422,
                 )
-            essay_q4 += q4
+            essay_entries.append((choice_group, q4))
             essay_rubrics.append(
                 {
                     "index": idx,
@@ -1140,7 +1239,13 @@ def validate_and_normalize_answer_key(
                 }
             )
 
-    total_q4 = objective_q4 + essay_q4
+    objective_q4 = _effective_totals_by_choice_group(objective_entries)["effective_q4"]
+    essay_q4 = _effective_totals_by_choice_group(essay_entries)["effective_q4"]
+    total_info = _effective_totals_by_choice_group(all_entries)
+    total_q4 = total_info["effective_q4"]
+    total_pts = _q4_to_float(total_q4)
+    obj_pts = _q4_to_float(objective_q4)
+    ess_pts = _q4_to_float(essay_q4)
     return {
         "audience": "teacher",
         "title": str(exam_obj.get("title") or "Đề kiểm tra").strip(),
@@ -1149,10 +1254,14 @@ def validate_and_normalize_answer_key(
         "grade": str(exam_obj.get("grade") or "").strip(),
         "minutes": exam_obj.get("minutes"),
         "total_questions": len(questions),
-        "total_points": _q4_to_float(total_q4),
+        "effective_questions": total_info["effective_questions"],
+        "total_points": total_pts,
         "total_points_q4": total_q4,
-        "objective_points": _q4_to_float(objective_q4),
-        "essay_points": _q4_to_float(essay_q4),
+        "total_points_label": format_points_vi(total_pts),
+        "objective_points": obj_pts,
+        "objective_points_label": format_points_vi(obj_pts),
+        "essay_points": ess_pts,
+        "essay_points_label": format_points_vi(ess_pts),
         "objective_answers": objective_answers,
         "essay_rubrics": essay_rubrics,
     }
@@ -1176,28 +1285,60 @@ def _extract_competency(question: dict[str, Any], topic: str, lesson: str, level
     return f"Đạt yêu cầu mức {level_name} đối với nội dung {target}"
 
 
+def _allocate_percentages(weights: list[int | float]) -> list[float]:
+    """Phân bổ phần trăm (bội 0.01%) theo largest-remainder sao cho tổng đúng 100.00%."""
+    scaled_weights = [max(0, round(w * 25)) for w in weights]
+    total_w = sum(scaled_weights)
+    if total_w <= 0:
+        return [0.0] * len(weights)
+    floors: list[int] = []
+    remainders: list[tuple[int, int]] = []
+    for idx, w in enumerate(scaled_weights):
+        exact = w * 10000
+        floors.append(exact // total_w)
+        if w > 0:
+            remainders.append((exact % total_w, -idx))
+    remainders.sort(reverse=True)
+    needed = 10000 - sum(floors)
+    for _, neg_idx in remainders[:needed]:
+        floors[-neg_idx] += 1
+    return [round(fp / 100.0, 2) for fp in floors]
+
+
 def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
     """Lập bảng Ma trận & Đặc tả cả đề theo chủ đề/bài học, 4 mức nhận thức và tỷ lệ %."""
     exam_obj, questions = _validate_exam_base(exam)
 
-    groups: dict[tuple[str, str], dict[str, Any]] = {}
-    level_counts = [0, 0, 0, 0]
-    level_q4 = [0, 0, 0, 0]
-    type_counts: dict[QuestionType, int] = {"mcq": 0, "truefalse": 0, "short": 0, "essay": 0}
-    type_q4: dict[QuestionType, int] = {"mcq": 0, "truefalse": 0, "short": 0, "essay": 0}
-    total_q4 = 0
-
+    parsed_items: list[tuple[dict[str, Any], QuestionType, int, int | float, str]] = []
+    entries: list[tuple[str, int | float]] = []
     for idx, raw_q in enumerate(questions, 1):
         q_type = _normalize_type(raw_q.get("type"), idx)
         level_idx = _normalize_level(raw_q.get("level"), idx)
         q4 = _question_quarter_points(raw_q, idx)
+        choice_group = _choice_group_name(raw_q)
+        parsed_items.append((raw_q, q_type, level_idx, q4, choice_group))
+        entries.append((choice_group, q4))
+
+    total_info = _effective_totals_by_choice_group(entries)
+    primary_track: str | None = total_info["primary_track"]
+    total_q4: int | float = total_info["effective_q4"]
+    total_questions: int = total_info["effective_questions"]
+
+    groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+    level_counts = [0, 0, 0, 0]
+    level_q4: list[int | float] = [0, 0, 0, 0]
+    type_counts: dict[QuestionType, int] = {"mcq": 0, "truefalse": 0, "short": 0, "essay": 0}
+    type_q4: dict[QuestionType, int | float] = {"mcq": 0, "truefalse": 0, "short": 0, "essay": 0}
+
+    for idx, (raw_q, q_type, level_idx, q4, choice_group) in enumerate(parsed_items, 1):
         topic = str(raw_q.get("topic") or raw_q.get("chapter") or "Chủ đề chung").strip()
         lesson = str(
             raw_q.get("lesson") or raw_q.get("unit") or raw_q.get("subtopic") or ""
         ).strip()
         competency = _extract_competency(raw_q, topic, lesson, LEVEL_NAMES[level_idx])
 
-        group_key = (topic.casefold(), lesson.casefold())
+        grp_key = choice_group.casefold()
+        group_key = (topic.casefold(), lesson.casefold(), grp_key)
         group: dict[str, Any] | None = groups.get(group_key)
         if group is None:
             levels_map: dict[str, dict[str, Any]] = {
@@ -1205,6 +1346,7 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
                     "count": 0,
                     "points_q4": 0,
                     "points": 0.0,
+                    "points_label": format_points_vi(0.0),
                     "question_indices": [],
                     "question_types": [],
                     "competencies": [],
@@ -1214,6 +1356,7 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
             group = {
                 "topic": topic,
                 "lesson": lesson,
+                "choice_group": choice_group,
                 "levels": levels_map,
                 "question_types": [],
                 "competencies": [],
@@ -1225,8 +1368,9 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
         level_name = LEVEL_NAMES[level_idx]
         cell: dict[str, Any] = group["levels"][level_name]
         cell["count"] += 1
-        cell["points_q4"] += q4
+        cell["points_q4"] = _add_q4(cell["points_q4"], q4)
         cell["points"] = _q4_to_float(cell["points_q4"])
+        cell["points_label"] = format_points_vi(cell["points"])
         cell["question_indices"].append(idx)
         if TYPE_LABELS[q_type] not in cell["question_types"]:
             cell["question_types"].append(TYPE_LABELS[q_type])
@@ -1239,19 +1383,18 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
             group["competencies"].append(competency)
 
         group["total_questions"] += 1
-        group["total_points_q4"] += q4
+        group["total_points_q4"] = _add_q4(group["total_points_q4"], q4)
 
-        level_counts[level_idx] += 1
-        level_q4[level_idx] += q4
-        type_counts[q_type] += 1
-        type_q4[q_type] += q4
-        total_q4 += q4
+        if primary_track is None or not grp_key or grp_key == primary_track:
+            level_counts[level_idx] += 1
+            level_q4[level_idx] = _add_q4(level_q4[level_idx], q4)
+            type_counts[q_type] += 1
+            type_q4[q_type] = _add_q4(type_q4[q_type], q4)
 
-    total_questions = len(questions)
     rows: list[dict[str, Any]] = []
     specification_rows: list[dict[str, Any]] = []
 
-    def calc_pct(part_q4: int, part_count: int) -> float:
+    def calc_pct(part_q4: int | float, part_count: int) -> float:
         if total_q4 > 0:
             return round(part_q4 * 100.0 / total_q4, 2)
         if total_questions > 0:
@@ -1266,6 +1409,7 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
                 "order": order,
                 "topic": group["topic"],
                 "lesson": group["lesson"],
+                "choice_group": group["choice_group"],
                 "levels": group["levels"],
                 "question_types": group["question_types"],
                 "question_type_labels": [TYPE_LABELS[t] for t in group["question_types"]],
@@ -1285,6 +1429,7 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
                         "order": len(specification_rows) + 1,
                         "topic": group["topic"],
                         "lesson": group["lesson"],
+                        "choice_group": group["choice_group"],
                         "level": level_name,
                         "question_types": cell["question_types"],
                         "competencies": cell["competencies"],
@@ -1313,11 +1458,54 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
             "count": type_counts[q_type],
             "points": _q4_to_float(type_q4[q_type]),
             "points_q4": type_q4[q_type],
+            "points_label": format_points_vi(_q4_to_float(type_q4[q_type])),
             "percentage": calc_pct(type_q4[q_type], type_counts[q_type]),
         }
         for q_type in ("mcq", "truefalse", "short", "essay")
         if type_counts[q_type] > 0
     }
+
+    for row, pct in zip(
+        rows,
+        _allocate_percentages(
+            [
+                g["total_points_q4"] if total_q4 > 0 else g["total_questions"]
+                for g in groups.values()
+            ]
+        ),
+        strict=True,
+    ):
+        row["percentage"] = pct
+    for row, pct in zip(
+        specification_rows,
+        _allocate_percentages(
+            [r["points_q4"] if total_q4 > 0 else r["count"] for r in specification_rows]
+        ),
+        strict=True,
+    ):
+        row["percentage"] = pct
+    for name, pct in zip(
+        LEVEL_NAMES,
+        _allocate_percentages(
+            [
+                level_q4[idx] if total_q4 > 0 else level_counts[idx]
+                for idx in range(len(LEVEL_NAMES))
+            ]
+        ),
+        strict=True,
+    ):
+        by_level[name]["percentage"] = pct
+    active_types: list[QuestionType] = [
+        q_t for q_t in ("mcq", "truefalse", "short", "essay") if type_counts[q_t] > 0
+    ]
+    for qt, pct in zip(
+        active_types,
+        _allocate_percentages(
+            [type_q4[q_t] if total_q4 > 0 else type_counts[q_t] for q_t in active_types]
+        ),
+        strict=True,
+    ):
+        by_type[qt]["percentage"] = pct
 
     return {
         "title": str(exam_obj.get("title") or "Đề kiểm tra").strip(),
@@ -1451,7 +1639,12 @@ def export_answer_key_rubric_html(exam: dict[str, Any], *, teacher: bool = True)
 def export_student_exam_html(exam: dict[str, Any]) -> str:
     """Xuất HTML in A4 bản học sinh: ẩn hoàn toàn đáp án, lời giải và barem."""
     _, questions = _validate_exam_base(exam)
-    total_q4 = sum(_question_quarter_points(q, idx) for idx, q in enumerate(questions, 1))
+    total_q4 = _effective_totals_by_choice_group(
+        [
+            (_choice_group_name(q), _question_quarter_points(q, idx))
+            for idx, q in enumerate(questions, 1)
+        ]
+    )["effective_q4"]
     redacted = redact_exam_for_student(exam)
     header_data = {
         "title": str(redacted.get("title") or "Đề kiểm tra").strip(),
@@ -1484,17 +1677,22 @@ def export_student_exam_html(exam: dict[str, Any]) -> str:
     return _html_shell(f"Đề kiểm tra — {header_data['title']}", sheet)
 
 
-def export_matrix_specification_html(exam: dict[str, Any]) -> str:
+def export_matrix_specification_html(
+    exam: dict[str, Any], *, orientation: Literal["portrait", "landscape"] = "portrait"
+) -> str:
     """Xuất HTML in A4 cho Bảng Ma trận & Bảng Đặc tả cả đề (chống rách bảng, escape XSS)."""
     data = build_matrix_and_specification(exam)
 
     matrix_rows_html = []
     for row in data["rows"]:
+        grp_badge = (
+            f" <small>[{_esc(row['choice_group'])}]</small>" if row.get("choice_group") else ""
+        )
         topic_cell = (
-            f"<strong>{_inline_html_safe(row['topic'])}</strong><br>"
+            f"<strong>{_inline_html_safe(row['topic'])}</strong>{grp_badge}<br>"
             f"<small>{_inline_html_safe(row['lesson'])}</small>"
             if row["lesson"]
-            else f"<strong>{_inline_html_safe(row['topic'])}</strong>"
+            else f"<strong>{_inline_html_safe(row['topic'])}</strong>{grp_badge}"
         )
         level_cells = []
         for level_name in LEVEL_NAMES:
@@ -1558,11 +1756,14 @@ def export_matrix_specification_html(exam: dict[str, Any]) -> str:
 
     spec_rows_html = []
     for row in data["specification_rows"]:
+        grp_badge = (
+            f" <small>[{_esc(row['choice_group'])}]</small>" if row.get("choice_group") else ""
+        )
         topic_cell = (
-            f"<strong>{_inline_html_safe(row['topic'])}</strong><br>"
+            f"<strong>{_inline_html_safe(row['topic'])}</strong>{grp_badge}<br>"
             f"<small>{_inline_html_safe(row['lesson'])}</small>"
             if row["lesson"]
-            else f"<strong>{_inline_html_safe(row['topic'])}</strong>"
+            else f"<strong>{_inline_html_safe(row['topic'])}</strong>{grp_badge}"
         )
         competencies_html = "<br>".join(_inline_html_safe(c) for c in row["competencies"])
         q_indices = ", ".join(f"Câu {i}" for i in row["question_indices"])
@@ -1599,20 +1800,28 @@ def export_matrix_specification_html(exam: dict[str, Any]) -> str:
         + "</table>"
         + "</section>"
     )
-    return _html_shell(f"Ma trận & Đặc tả — {data['title']}", matrix_sheet + spec_sheet)
+    html_out = _html_shell(f"Ma trận & Đặc tả — {data['title']}", matrix_sheet + spec_sheet)
+    if orientation == "landscape":
+        html_out = html_out.replace("</style>", "@page{size:A4 landscape;}</style>", 1)
+    return html_out
 
 
 class _DocxSpecBuilder:
     """Tạo tệp DOCX khổ A4 giữ công thức m:oMath qua mach_backend.math_word.omml."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, orientation: Literal["portrait", "landscape"] = "portrait") -> None:
         self.doc = Document()
         zoom = self.doc.settings.element.find(qn("w:zoom"))
         if zoom is not None:
             zoom.set(qn("w:percent"), "100")
         section = self.doc.sections[0]
-        section.page_width = Mm(210)
-        section.page_height = Mm(297)
+        if orientation == "landscape":
+            section.orientation = WD_ORIENT.LANDSCAPE
+            section.page_width = Mm(297)
+            section.page_height = Mm(210)
+        else:
+            section.page_width = Mm(210)
+            section.page_height = Mm(297)
         section.top_margin = Mm(18)
         section.right_margin = Mm(18)
         section.bottom_margin = Mm(20)
@@ -1800,10 +2009,13 @@ def export_answer_key_rubric_docx(exam: dict[str, Any], *, teacher: bool = True)
     return builder.to_bytes()
 
 
-def export_matrix_specification_docx(exam: dict[str, Any]) -> bytes:
+def export_matrix_specification_docx(
+    exam: dict[str, Any], *, orientation: Literal["portrait", "landscape"] = "portrait"
+) -> bytes:
     """Xuất DOCX chuẩn OOXML (w:tbl + m:oMath) cho Bảng Ma trận & Bảng Đặc tả cả đề."""
     data = build_matrix_and_specification(exam)
-    builder = _DocxSpecBuilder()
+    builder = _DocxSpecBuilder(orientation=orientation)
+    is_landscape = orientation == "landscape"
     if data["school"]:
         builder.add_rich_paragraph(data["school"], bold=True, align=WD_ALIGN_PARAGRAPH.CENTER)
     builder.add_rich_paragraph(
@@ -1826,7 +2038,10 @@ def export_matrix_specification_docx(exam: dict[str, Any]) -> bytes:
     builder.add_rich_paragraph("I. Bảng ma trận đề kiểm tra", bold=True, style="Heading 2")
     matrix_rows: list[list[str]] = []
     for row in data["rows"]:
-        topic_cell = f"{row['topic']}\n{row['lesson']}" if row["lesson"] else row["topic"]
+        title = (
+            f"{row['topic']} [{row['choice_group']}]" if row.get("choice_group") else row["topic"]
+        )
+        topic_cell = f"{title}\n{row['lesson']}" if row["lesson"] else title
         level_cells = [
             f"{row['levels'][name]['count']} câu\n"
             f"({format_points_vi(row['levels'][name]['points'])})"
@@ -1862,7 +2077,11 @@ def export_matrix_specification_docx(exam: dict[str, Any]) -> bytes:
             "Tỷ lệ %",
         ],
         matrix_rows,
-        [10, 32, 24, 17, 17, 17, 17, 12, 14, 12],
+        (
+            [12, 52, 35, 25, 25, 25, 25, 18, 22, 20]
+            if is_landscape
+            else [10, 32, 24, 17, 17, 17, 17, 12, 14, 12]
+        ),
         footer_rows=[
             [
                 "Tổng",
@@ -1882,7 +2101,15 @@ def export_matrix_specification_docx(exam: dict[str, Any]) -> bytes:
     spec_rows = [
         [
             str(row["order"]),
-            f"{row['topic']}\n{row['lesson']}" if row["lesson"] else row["topic"],
+            (
+                f"{row['topic']} [{row['choice_group']}]\n{row['lesson']}"
+                if row.get("choice_group") and row["lesson"]
+                else f"{row['topic']} [{row['choice_group']}]"
+                if row.get("choice_group")
+                else f"{row['topic']}\n{row['lesson']}"
+                if row["lesson"]
+                else row["topic"]
+            ),
             row["level"],
             ", ".join(row["question_types"]),
             "\n".join(row["competencies"]),
@@ -1904,7 +2131,7 @@ def export_matrix_specification_docx(exam: dict[str, Any]) -> bytes:
             "Tỷ lệ %",
         ],
         spec_rows,
-        [10, 28, 18, 22, 48, 18, 14, 14],
+        [12, 42, 26, 30, 81, 26, 21, 21] if is_landscape else [10, 28, 18, 22, 48, 18, 14, 14],
         footer_rows=[
             [
                 "Tổng",
@@ -1964,6 +2191,7 @@ class MatrixSpecificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     exam: dict[str, Any]
     format: Literal["html", "docx"] | None = None
+    orientation: Literal["portrait", "landscape"] = "portrait"
 
 
 def _raise_http_for_ai_error(err: AIError) -> NoReturn:
@@ -2074,7 +2302,7 @@ def install_extended_exports(
         fmt = _resolve_export_format(body.format, format)
         try:
             if fmt == "html":
-                content = export_matrix_specification_html(body.exam)
+                content = export_matrix_specification_html(body.exam, orientation=body.orientation)
                 return HTMLResponse(
                     content,
                     headers={
@@ -2082,7 +2310,7 @@ def install_extended_exports(
                         "X-Content-Type-Options": "nosniff",
                     },
                 )
-            binary = export_matrix_specification_docx(body.exam)
+            binary = export_matrix_specification_docx(body.exam, orientation=body.orientation)
             return Response(
                 content=binary,
                 media_type=(

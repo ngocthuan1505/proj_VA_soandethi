@@ -133,6 +133,7 @@ def renderer(monkeypatch):
         return {"math": {latex: MATHML for latex in math}, "figures": []}
 
     monkeypatch.setattr("mach_backend.word_export.render_assets", render)
+    monkeypatch.setattr("mach_backend.local_documents.render_assets", render)
     return calls
 
 
@@ -440,3 +441,174 @@ def test_short_answer_formula_is_rendered_as_editable_math_only_in_teacher_copy(
     student, _, _ = xml_from(export_docx(rich_exam, False, None))
     assert len(teacher.findall(".//" + M + "oMath")) > len(student.findall(".//" + M + "oMath"))
     assert r'<span class="math">\sqrt{49}</span>' in exam_html(rich_exam, True, "http://localhost")
+
+
+def test_b4_default_15pt_chrome_page_numbers_watermark_codeblock_table_image_and_zero_leak(
+    rich_exam, renderer
+):
+    # 1. Cỡ chữ mặc định phải là 15pt (30 half-points)
+    with zipfile.ZipFile(io.BytesIO(export_docx(rich_exam, False, None))) as default_zf:
+        styles_xml = ET.fromstring(default_zf.read("word/styles.xml"))
+    normal_sz = styles_xml.find(f".//{W}style[@{W}styleId='Normal']//{W}sz")
+    assert normal_sz is not None and normal_sz.get(W + "val") == "30"
+
+    # 2. Header/Footer/Số trang PAGE-NUMPAGES/Watermark/codeBlock monospace/ảnh trong ô bảng
+    exam = deepcopy(rich_exam)
+    exam["layout"] = {
+        "headerText": "ĐỀ THI THỬ TOÁN 10",
+        "footerText": "Tổ Toán - Tin",
+        "showPageNumbers": True,
+        "watermarkText": "BẢN CHÍNH THỨC",
+    }
+    exam["questions"][0]["tables"] = [
+        {"rows": [["STT", "Hình minh họa"], ["1", {"data": data_image("PNG", "blue")}]]}
+    ]
+    code_text = "def solve(x):\n    return x * 2"
+    # Cập nhật stem theo codeBlock để project khớp tuyệt đối
+    exam["questions"].append(
+        {
+            "id": "q-code",
+            "v": 1,
+            "type": "essay",
+            "stem": code_text,
+            "options": [],
+            "answer": 0,
+            "explanation": "LOI_GIAI_CODE_BI_MAT",
+            "rubric": [{"text": "BAREM_CODE_BI_MAT", "points": 1.0}],
+            "richDoc": {
+                "type": "doc",
+                "content": [
+                    {
+                        "type": "codeBlock",
+                        "content": [{"type": "text", "text": code_text}],
+                    }
+                ],
+            },
+        }
+    )
+
+    student_bytes = export_docx(exam, False, None)
+    with zipfile.ZipFile(io.BytesIO(student_bytes)) as zf:
+        files = zf.namelist()
+        doc_bytes = zf.read("word/document.xml")
+        root = ET.fromstring(doc_bytes)
+        doc_xml = doc_bytes.decode("utf-8")
+        header_xml = zf.read("word/header1.xml").decode("utf-8")
+        footer_xml = zf.read("word/footer1.xml").decode("utf-8")
+
+    # Header, Watermark, Footer, PAGE/NUMPAGES
+    assert "ĐỀ THI THỬ TOÁN 10" in header_xml
+    assert "BẢN CHÍNH THỨC" in header_xml
+    assert "Tổ Toán - Tin" in footer_xml
+    assert "PAGE" in footer_xml and "NUMPAGES" in footer_xml
+
+    # CodeBlock monospace + shading
+    assert "Consolas" in doc_xml
+    assert "def solve(x):" in doc_xml
+
+    # Ảnh nằm thực sự bên trong ô bảng <w:tbl>...<w:tc>...<w:drawing>
+    tbl_drawings = root.findall(f".//{W}tbl//{W}tc//{W}drawing")
+    assert len(tbl_drawings) == 1
+    assert any(name.startswith("word/media/") for name in files)
+
+    # Bất biến 0 rò đáp án/lời giải trên toàn bộ XML bản học sinh
+    all_xml_text = doc_xml + header_xml + footer_xml
+    assert "LOI_GIAI_CODE_BI_MAT" not in all_xml_text
+    assert "BAREM_CODE_BI_MAT" not in all_xml_text
+    assert "Đáp án đúng" not in all_xml_text
+
+
+def test_pdf_export_keeps_table_cell_images_and_separates_student_solutions(
+    rich_exam, renderer, tmp_path
+):
+    from pypdf import PdfReader
+
+    from mach_backend.local_documents import chrome_path
+
+    if not chrome_path():
+        pytest.skip("Cần Chrome/Edge để chạy ca PDF thật")
+
+    cell_img = data_image("PNG", "navy")
+    doc_img = data_image("PNG", "purple")
+    exam = deepcopy(rich_exam)
+    exam["questions"][0]["tables"] = [
+        {"rows": [["Cot_Bang_A", "Cot_Hinh_B"], ["Dong_1", {"data": cell_img, "caption": "Anh ô"}]]}
+    ]
+    exam["questions"][0]["explanation"] = "LOI_GIAI_PDF_BI_MAT_991"
+    exam["questions"][0]["rubric"] = [{"text": "BAREM_PDF_BI_MAT_992", "points": 2.0}]
+    exam["questions"].append(
+        {
+            "id": "q-rich-cell-img",
+            "v": 1,
+            "type": "essay",
+            "stem": "O_Rich_Text | \nminh_hoa_code",
+            "options": [],
+            "answer": 0,
+            "explanation": "LOI_GIAI_ESSAY_BI_MAT_993",
+            "rubric": [{"text": "BAREM_ESSAY_BI_MAT_994", "points": 1.0}],
+            "richDoc": {
+                "type": "doc",
+                "content": [
+                    {
+                        "type": "table",
+                        "content": [
+                            {
+                                "type": "tableRow",
+                                "content": [
+                                    {
+                                        "type": "tableCell",
+                                        "content": [p("O_Rich_Text")],
+                                    },
+                                    {
+                                        "type": "tableCell",
+                                        "content": [{"type": "image", "attrs": {"src": doc_img}}],
+                                    },
+                                ],
+                            }
+                        ],
+                    },
+                    {"type": "codeBlock", "content": [{"type": "text", "text": "minh_hoa_code"}]},
+                ],
+            },
+        }
+    )
+
+    student_html = exam_html(exam, False, "http://127.0.0.1")
+    assert "<td><img " in student_html
+    assert "{'data':" not in student_html
+    assert '<pre class="code-block">' in student_html
+    for secret in (
+        "LOI_GIAI_PDF_BI_MAT_991",
+        "BAREM_PDF_BI_MAT_992",
+        "LOI_GIAI_ESSAY_BI_MAT_993",
+        "BAREM_ESSAY_BI_MAT_994",
+        "Hướng dẫn chấm",
+        "Lời giải tham khảo",
+    ):
+        assert secret not in student_html
+
+    pdf_res = export_file(
+        {"type": "exam", "exam": exam, "format": "pdf", "teacher": False},
+        tmp_path,
+        "http://127.0.0.1",
+    )
+    reader = PdfReader(str(tmp_path / pdf_res["filename"]))
+    pdf_images = sum(len(page.images) for page in reader.pages)
+    pdf_text = "\n".join((page.extract_text() or "") for page in reader.pages)
+    assert pdf_images >= 2
+    assert "Cot_Bang_A" in pdf_text and "O_Rich_Text" in pdf_text and "minh_hoa_code" in pdf_text
+    assert "LOI_GIAI_PDF_BI_MAT_991" not in pdf_text
+    assert "BAREM_ESSAY_BI_MAT_994" not in pdf_text
+    assert "Lời giải tham khảo" not in pdf_text
+
+    teacher_res = export_file(
+        {"type": "exam", "exam": exam, "format": "pdf", "teacher": True},
+        tmp_path,
+        "http://127.0.0.1",
+    )
+    teacher_text = "\n".join(
+        (page.extract_text() or "")
+        for page in PdfReader(str(tmp_path / teacher_res["filename"])).pages
+    )
+    assert "LOI_GIAI_PDF_BI_MAT_991" in teacher_text
+    assert "BAREM_ESSAY_BI_MAT_994" in teacher_text

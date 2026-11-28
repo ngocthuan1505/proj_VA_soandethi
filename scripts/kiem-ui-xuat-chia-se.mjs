@@ -27,6 +27,7 @@ exam.questions = [{
 exam.questions.push({
   id: uid(), type: 'essay', v: 1, points: 1, options: [],
   stem: 'Tính diện tích hình vuông cạnh 3 cm.', explanation: 'Diện tích là 9 cm vuông.',
+  rubric: [{text: 'Tính đúng 3 x 3 = 9 cm vuông.', points: 1}],
 });
 ensureBlocks(exam);
 const saved = await fetch(kv, {
@@ -363,7 +364,7 @@ try {
   await dialog.locator('[data-action=share]').click();
   await dialog.getByRole('button', {name: 'Mở kho đề cộng đồng'}).click();
   const filter = dialog.locator('#community-filter');
-  await filter.getByLabel('Tìm tên đề').fill('de thu xuat');
+  await filter.locator('input[name="q"]').fill('de thu xuat');
   await filter.getByLabel('Môn').fill('toan');
   await filter.getByLabel('Bộ sách').fill('ket noi');
   await filter.getByLabel('Chương').fill('chuong 1');
@@ -393,7 +394,7 @@ try {
   await action('share').click();
   await dialog.getByRole('button', {name: 'Mở kho đề cộng đồng'}).click();
   const cloneFilter = dialog.locator('#community-filter');
-  await cloneFilter.getByLabel('Tìm tên đề').fill('de thu xuat');
+  await cloneFilter.locator('input[name="q"]').fill('de thu xuat');
   await cloneFilter.getByRole('button', {name: 'Tìm đề'}).click();
   const cloneListing = cloneFilter.getByRole('article').filter({hasText: exam.title});
   await cloneListing.waitFor();

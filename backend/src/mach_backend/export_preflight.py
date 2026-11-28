@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 from collections.abc import Callable
@@ -14,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from mach_backend.ai_contract import AIError, validate_math_markers, validate_math_structure
 from mach_backend.ai_questions import saved_answer_label
 from mach_backend.exam_spec_export import (
+    _add_q4,
     _normalize_objective_question_for_label,
     _normalize_type,
     _q4_to_float,
@@ -334,6 +337,516 @@ def _is_question_approved(question: dict[str, Any]) -> bool:
         if version is None or verification.get("version") == version:
             return True
     return False
+
+
+def data_snapshot_hash(data: Any) -> str:
+    """Tính mã băm chuẩn cho bảng dữ kiện liên kết (UC8)."""
+    canonical = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _data_hash_matches(given_hash: str, data: Any) -> bool:
+    if given_hash == data_snapshot_hash(data):
+        return True
+    alt = json.dumps(data, ensure_ascii=False, sort_keys=True)
+    return given_hash == hashlib.sha256(alt.encode("utf-8")).hexdigest()
+
+
+def _extract_explanation_numbers(text: str) -> list[float]:
+    if not text:
+        return []
+    cleaned = re.sub(r"\b(?:Bảng|Câu|Bài|Hình|Mục)\s+\d+\b", " ", text, flags=re.IGNORECASE)
+    nums: list[float] = []
+    for raw in re.findall(r"(?<![A-Za-zÀ-ỹ0-9_])(-?\d+(?:[.,]\d+)?)", cleaned):
+        try:
+            val = float(raw.replace(",", "."))
+        except ValueError:
+            continue
+        if math.isfinite(val):
+            nums.append(val)
+    return nums
+
+
+def _parse_numeric_option(option: Any) -> float | None:
+    if not isinstance(option, str):
+        return None
+    m = re.fullmatch(
+        r"\s*(-?\d+(?:[.,]\d+)?)\s*(?:[A-Za-zÀ-ỹ%/°]+(?:\s+[A-Za-zÀ-ỹ%/°]+)*)?\s*",
+        option.replace("−", "-"),
+    )
+    if not m:
+        return None
+    try:
+        val = float(m.group(1).replace(",", "."))
+    except ValueError:
+        return None
+    return val if math.isfinite(val) else None
+
+
+def _audit_linked_data_question(
+    question: dict[str, Any],
+    ordinal: int,
+    q_id: str,
+    exam: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """UC8: đối chiếu câu hỏi liên kết Bảng 1 về giá trị tính lại, đáp án, hash và giải thích."""
+    rule = question.get("rule")
+    is_linked = question.get("dataLinked") is True or rule in {"max", "difference"}
+    if not is_linked:
+        return []
+
+    issues: list[dict[str, Any]] = []
+    raw_data = exam.get("data")
+    data_rows: list[tuple[str, float]] = []
+    if isinstance(raw_data, list):
+        for row in raw_data:
+            if not isinstance(row, dict):
+                continue
+            val = row.get("value")
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
+                data_rows.append((str(row.get("label") or "").strip(), float(val)))
+
+    if not data_rows:
+        issues.append(
+            {
+                "code": "linked_data_mismatch",
+                "severity": "blocking",
+                "questionId": q_id,
+                "ordinal": ordinal,
+                "field": "data",
+                "message": f"Câu {ordinal} liên kết bảng dữ kiện nhưng bảng dữ liệu đang trống.",
+            }
+        )
+        return issues
+
+    snap_hash = question.get("dataSnapshotHash")
+    if (
+        isinstance(snap_hash, str)
+        and snap_hash.strip()
+        and not _data_hash_matches(snap_hash.strip(), raw_data)
+    ):
+        issues.append(
+            {
+                "code": "linked_data_mismatch",
+                "severity": "blocking",
+                "questionId": q_id,
+                "ordinal": ordinal,
+                "field": "dataSnapshotHash",
+                "message": (
+                    f"Câu {ordinal} có mã đối chiếu dữ liệu (dataSnapshotHash) đã cũ so với "
+                    "Bảng 1 hiện tại."
+                ),
+            }
+        )
+
+    check_obj = question.get("check")
+    if isinstance(check_obj, dict) and check_obj.get("status") == "review":
+        issues.append(
+            {
+                "code": "linked_data_mismatch",
+                "severity": "blocking",
+                "questionId": q_id,
+                "ordinal": ordinal,
+                "field": "check",
+                "message": (
+                    f"Câu {ordinal} liên kết dữ liệu đang ở trạng thái cần rà soát "
+                    "(check.status='review')."
+                ),
+            }
+        )
+
+    raw_options = question.get("options")
+    options: list[Any] = raw_options if isinstance(raw_options, list) else []
+    ans = question.get("answer")
+    explanation = str(question.get("explanation") or "")
+    exp_nums = _extract_explanation_numbers(explanation)
+    valid_data_vals = [v for _, v in data_rows]
+
+    def _in_vals(target: float, pool: list[float]) -> bool:
+        return any(math.isclose(target, item, rel_tol=0.0, abs_tol=1e-6) for item in pool)
+
+    if rule == "max":
+        max_val = max(valid_data_vals)
+        max_indices = [
+            i
+            for i, (_, v) in enumerate(data_rows)
+            if math.isclose(v, max_val, rel_tol=0.0, abs_tol=1e-6)
+        ]
+        if len(max_indices) != 1:
+            issues.append(
+                {
+                    "code": "linked_data_mismatch",
+                    "severity": "blocking",
+                    "questionId": q_id,
+                    "ordinal": ordinal,
+                    "field": "options",
+                    "message": f"Câu {ordinal}: có nhiều mục cùng giá trị lớn nhất trong Bảng 1.",
+                }
+            )
+        else:
+            expected_label = data_rows[max_indices[0]][0]
+            opt_matches = [
+                i
+                for i, opt in enumerate(options)
+                if isinstance(opt, str) and opt.strip().casefold() == expected_label.casefold()
+            ]
+            if len(opt_matches) != 1 or (type(ans) is int and ans != opt_matches[0]):
+                issues.append(
+                    {
+                        "code": "linked_data_mismatch",
+                        "severity": "blocking",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "answer",
+                        "message": (
+                            f"Câu {ordinal}: đáp án/phương án chưa khớp mục lớn nhất "
+                            f"({expected_label}) theo Bảng 1."
+                        ),
+                    }
+                )
+        if exp_nums:
+            stale = not _in_vals(max_val, exp_nums) or any(
+                not _in_vals(n, valid_data_vals)
+                and not math.isclose(n, len(data_rows), abs_tol=1e-6)
+                for n in exp_nums
+            )
+            if stale:
+                issues.append(
+                    {
+                        "code": "linked_data_explanation_stale",
+                        "severity": "blocking",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "explanation",
+                        "message": (
+                            f"Câu {ordinal}: lời giải chứa số liệu cũ chưa khớp giá trị lớn nhất "
+                            f"({max_val:g}) của Bảng 1."
+                        ),
+                    }
+                )
+
+    elif rule == "difference":
+        if len(data_rows) < 2:
+            issues.append(
+                {
+                    "code": "linked_data_mismatch",
+                    "severity": "blocking",
+                    "questionId": q_id,
+                    "ordinal": ordinal,
+                    "field": "data",
+                    "message": f"Câu {ordinal}: Bảng 1 thiếu hai dòng dữ kiện để so sánh hiệu số.",
+                }
+            )
+        else:
+            stem_cf = _question_stem_text(question).casefold()
+            mentioned: list[tuple[int, float]] = []
+            for label, val in data_rows:
+                if label and label.casefold() in stem_cf:
+                    mentioned.append((stem_cf.index(label.casefold()), val))
+            mentioned.sort(key=lambda pair: pair[0])
+            if len(mentioned) >= 2:
+                val1, val2 = mentioned[0][1], mentioned[1][1]
+                expected_diff = (val2 - val1) if "ít hơn" in stem_cf else (val1 - val2)
+                operands = [val1, val2]
+            else:
+                val_a, val_b = data_rows[0][1], data_rows[1][1]
+                expected_diff = val_b - val_a
+                operands = [val_a, val_b]
+
+            if expected_diff <= 0:
+                issues.append(
+                    {
+                        "code": "linked_data_mismatch",
+                        "severity": "blocking",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "data",
+                        "message": (
+                            f"Câu {ordinal}: hiệu số Bảng 1 không dương ({expected_diff:g})."
+                        ),
+                    }
+                )
+            else:
+                opt_matches = [
+                    i
+                    for i, opt in enumerate(options)
+                    if (num := _parse_numeric_option(opt)) is not None
+                    and math.isclose(num, expected_diff, rel_tol=0.0, abs_tol=1e-6)
+                ]
+                if len(opt_matches) != 1 or (type(ans) is int and ans != opt_matches[0]):
+                    issues.append(
+                        {
+                            "code": "linked_data_mismatch",
+                            "severity": "blocking",
+                            "questionId": q_id,
+                            "ordinal": ordinal,
+                            "field": "answer",
+                            "message": (
+                                f"Câu {ordinal}: đáp án/phương án chưa khớp hiệu số "
+                                f"{expected_diff:g} từ Bảng 1."
+                            ),
+                        }
+                    )
+                if exp_nums:
+                    allowed = [*operands, expected_diff, *valid_data_vals]
+                    stale = not _in_vals(expected_diff, exp_nums) or any(
+                        not _in_vals(n, allowed)
+                        and not math.isclose(n, len(data_rows), abs_tol=1e-6)
+                        for n in exp_nums
+                    )
+                    if stale:
+                        issues.append(
+                            {
+                                "code": "linked_data_explanation_stale",
+                                "severity": "blocking",
+                                "questionId": q_id,
+                                "ordinal": ordinal,
+                                "field": "explanation",
+                                "message": (
+                                    f"Câu {ordinal}: lời giải chứa số liệu cũ chưa khớp hiệu "
+                                    f"({expected_diff:g}) của Bảng 1."
+                                ),
+                            }
+                        )
+    elif explanation:
+        eq_match = re.search(
+            r"(-?\d+(?:[.,]\d+)?)\s*[-−+]\s*(-?\d+(?:[.,]\d+)?)\s*=\s*(-?\d+(?:[.,]\d+)?)",
+            explanation,
+        )
+        if eq_match:
+            lhs = float(eq_match.group(1).replace(",", "."))
+            rhs = float(eq_match.group(2).replace(",", "."))
+            if not _in_vals(lhs, valid_data_vals) or not _in_vals(rhs, valid_data_vals):
+                issues.append(
+                    {
+                        "code": "linked_data_explanation_stale",
+                        "severity": "blocking",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "explanation",
+                        "message": (
+                            f"Câu {ordinal}: phép tính trong lời giải không khớp số liệu Bảng 1."
+                        ),
+                    }
+                )
+
+    return issues
+
+
+def _audit_question_evidence_staleness(
+    question: dict[str, Any],
+    ordinal: int,
+    q_id: str,
+    exam: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """UC9: kiểm tra chứng cứ bị đánh dấu stale hoặc lệch nguồn/trang/phiên bản/ngữ liệu."""
+    evidence_list = question.get("evidence")
+    has_evidence = isinstance(evidence_list, list) and len(evidence_list) > 0
+
+    has_exam_docs_list = isinstance(exam, dict) and isinstance(exam.get("docs"), list)
+    docs_by_id: dict[str, dict[str, Any]] = {}
+    if has_exam_docs_list:
+        assert isinstance(exam, dict)
+        for doc in exam["docs"]:
+            if not isinstance(doc, dict):
+                continue
+            for id_field in ("id", "sourceId"):
+                raw_id = doc.get(id_field)
+                if raw_id is not None and str(raw_id).strip():
+                    docs_by_id[str(raw_id).strip()] = doc
+
+    src_obj = question.get("source")
+    src_doc_id = (
+        src_obj["docId"].strip()
+        if isinstance(src_obj, dict)
+        and isinstance(src_obj.get("docId"), str)
+        and src_obj["docId"].strip()
+        else None
+    )
+    src_obj_ver = (
+        (
+            src_obj.get("version")
+            if src_obj.get("version") is not None
+            else src_obj.get("sourceVersion")
+        )
+        if isinstance(src_obj, dict)
+        else None
+    )
+    src_page: int | None = None
+    if isinstance(src_obj, dict):
+        for pkey in ("page", "pageNumber"):
+            cand = src_obj.get(pkey)
+            if type(cand) is int and cand >= 1:
+                src_page = cand
+                break
+        if src_page is None and isinstance(src_obj.get("location"), str):
+            loc_match = _LOCATION_PAGE_RE.search(src_obj["location"])
+            if loc_match:
+                parsed = int(loc_match.group(1))
+                if parsed >= 1:
+                    src_page = parsed
+    if src_page is None and type(question.get("sourcePage")) is int and question["sourcePage"] >= 1:
+        src_page = question["sourcePage"]
+
+    reasons: list[str] = []
+
+    if not has_evidence:
+        if has_exam_docs_list and src_doc_id is not None:
+            if src_doc_id not in docs_by_id:
+                _add_unique(reasons, "tài liệu nguồn không còn trong đề (đã bị gỡ hoặc thay thế)")
+            else:
+                doc = docs_by_id[src_doc_id]
+                doc_ver = (
+                    doc.get("version")
+                    if doc.get("version") is not None
+                    else doc.get("sourceVersion")
+                )
+                if (
+                    doc_ver is not None
+                    and src_obj_ver is not None
+                    and str(doc_ver) != str(src_obj_ver)
+                ):
+                    _add_unique(
+                        reasons,
+                        f"nguồn câu hỏi thuộc phiên bản v{src_obj_ver} "
+                        f"(tài liệu hiện tại v{doc_ver})",
+                    )
+        if not reasons:
+            return None
+        return {
+            "code": "stale_quote_evidence",
+            "severity": "warning",
+            "questionId": q_id,
+            "ordinal": ordinal,
+            "field": "evidence",
+            "requiresReverification": True,
+            "message": f"Câu {ordinal} có trích dẫn nguồn cần rà lại: {'; '.join(reasons)}.",
+        }
+
+    q_version = question.get("v")
+    is_quote_question = question.get("quote") is True
+    exam_quote_obj = exam.get("quote") if isinstance(exam, dict) else None
+    raw_exam_quote = exam_quote_obj.get("text") if isinstance(exam_quote_obj, dict) else None
+    norm_exam_quote = " ".join(raw_exam_quote.split()) if isinstance(raw_exam_quote, str) else ""
+
+    for ev in evidence_list:
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("stale") is True:
+            _add_unique(reasons, "trích dẫn được đánh dấu đã cũ (stale)")
+        raw_ev_doc = ev.get("sourceId") if ev.get("sourceId") is not None else ev.get("docId")
+        ev_doc_id = (
+            str(raw_ev_doc).strip() if raw_ev_doc is not None and str(raw_ev_doc).strip() else None
+        )
+        ev_page: int | None = None
+        ev_loc = ev.get("locator")
+        if isinstance(ev_loc, dict) and ev_loc.get("kind") == "page":
+            idx_val = ev_loc.get("index")
+            if type(idx_val) is int and idx_val >= 1:
+                ev_page = idx_val
+        elif type(ev.get("page")) is int and ev["page"] >= 1:
+            ev_page = ev["page"]
+
+        if ev_doc_id != src_doc_id:
+            if src_doc_id is None:
+                _add_unique(
+                    reasons,
+                    "tài liệu nguồn đã gỡ hoặc chuyển sang bản nhập tay",
+                )
+            else:
+                _add_unique(
+                    reasons,
+                    f"nguồn trích dẫn ({ev_doc_id or 'không rõ'}) "
+                    f"lệch với tài liệu nguồn ({src_doc_id})",
+                )
+        elif (
+            src_doc_id is not None
+            and src_page is not None
+            and ev_page is not None
+            and ev_page != src_page
+        ):
+            _add_unique(
+                reasons,
+                f"trang trích dẫn ({ev_page}) lệch với trang nguồn ({src_page})",
+            )
+
+        ev_src_ver = ev.get("sourceVersion")
+        if (
+            src_obj_ver is not None
+            and ev_src_ver is not None
+            and str(src_obj_ver) != str(ev_src_ver)
+        ):
+            _add_unique(
+                reasons,
+                f"trích dẫn thuộc phiên bản nguồn v{ev_src_ver} (nguồn câu hỏi v{src_obj_ver})",
+            )
+
+        citation_doc_id = ev_doc_id or src_doc_id
+        citation_version = ev_src_ver
+        if citation_version is None and citation_doc_id == src_doc_id:
+            citation_version = src_obj_ver
+        if has_exam_docs_list and citation_doc_id is not None:
+            if citation_doc_id not in docs_by_id:
+                _add_unique(reasons, "tài liệu nguồn không còn trong đề (đã bị gỡ hoặc thay thế)")
+            else:
+                doc = docs_by_id[citation_doc_id]
+                doc_ver = (
+                    doc.get("version")
+                    if doc.get("version") is not None
+                    else doc.get("sourceVersion")
+                )
+                if (
+                    doc_ver is not None
+                    and citation_version is not None
+                    and str(doc_ver) != str(citation_version)
+                ):
+                    _add_unique(
+                        reasons,
+                        f"trích dẫn thuộc phiên bản nguồn v{citation_version} "
+                        f"(tài liệu hiện tại v{doc_ver})",
+                    )
+                doc_pages = doc.get("pages")
+                if ev_page is not None and isinstance(doc_pages, list) and doc_pages:
+                    doc_page_nums = {
+                        p.get("number")
+                        if type(p.get("number")) is int
+                        else (p.get("page") if type(p.get("page")) is int else idx)
+                        for idx, p in enumerate(doc_pages, 1)
+                        if isinstance(p, dict)
+                    }
+                    if ev_page not in doc_page_nums:
+                        _add_unique(
+                            reasons,
+                            f"trang trích dẫn ({ev_page}) không còn trong tài liệu nguồn",
+                        )
+
+        ev_q_ver = ev.get("questionVersion")
+        if ev_q_ver is not None and q_version is not None and ev_q_ver != q_version:
+            _add_unique(
+                reasons,
+                f"trích dẫn thuộc phiên bản v{ev_q_ver} (câu hiện tại v{q_version})",
+            )
+
+        if is_quote_question and isinstance(exam, dict):
+            raw_ev_quote = ev.get("quote")
+            norm_ev_quote = " ".join(raw_ev_quote.split()) if isinstance(raw_ev_quote, str) else ""
+            if norm_ev_quote and (not norm_exam_quote or norm_ev_quote not in norm_exam_quote):
+                _add_unique(
+                    reasons,
+                    "đoạn trích dẫn không còn xuất hiện trong ngữ liệu hiện tại của đề",
+                )
+
+    if not reasons:
+        return None
+    return {
+        "code": "stale_quote_evidence",
+        "severity": "warning",
+        "questionId": q_id,
+        "ordinal": ordinal,
+        "field": "evidence",
+        "requiresReverification": True,
+        "message": f"Câu {ordinal} có trích dẫn nguồn cần rà lại: {'; '.join(reasons)}.",
+    }
 
 
 def _extract_source_ref(question: dict[str, Any]) -> tuple[str | None, int | None]:
@@ -811,11 +1324,19 @@ def audit_export_preflight(
 
     approved_count = 0
     unapproved_count = 0
-    total_points_q4 = 0
+    raw_total_points_q4: int | float = 0
+    common_points_q4: int | float = 0
+    common_count = 0
+    track_points_q4: dict[str, int | float] = {}
+    track_counts: dict[str, int] = {}
 
     for ordinal, q in enumerate(questions, 1):
         raw_id = q.get("id")
         q_id = str(raw_id).strip() if isinstance(raw_id, str) and raw_id.strip() else f"q-{ordinal}"
+        raw_group = q.get("choiceGroup")
+        group_key = (
+            raw_group.strip().casefold() if isinstance(raw_group, str) and raw_group.strip() else ""
+        )
 
         # 2a. Chuẩn hóa dạng câu.
         try:
@@ -863,11 +1384,21 @@ def audit_export_preflight(
                 }
             )
 
-        # 2d. Kiểm tra điểm bước 0,25 và tổng barem bằng logic chuẩn từ exam_spec_export.
+        # 2d. Kiểm tra điểm hợp lệ (tối đa 2 chữ số thập phân) và tổng barem.
         try:
             q4 = _question_quarter_points(q, ordinal)
-            total_points_q4 += q4
+            raw_total_points_q4 = _add_q4(raw_total_points_q4, q4)
+            if group_key:
+                track_points_q4[group_key] = _add_q4(track_points_q4.get(group_key, 0), q4)
+                track_counts[group_key] = track_counts.get(group_key, 0) + 1
+            else:
+                common_points_q4 = _add_q4(common_points_q4, q4)
+                common_count += 1
         except AIError as err:
+            if group_key:
+                track_counts[group_key] = track_counts.get(group_key, 0) + 1
+            else:
+                common_count += 1
             blocking_issues.append(
                 {
                     "code": err.code,
@@ -882,11 +1413,17 @@ def audit_export_preflight(
         # 2e. Kiểm tra phương án / đáp án / barem theo dạng câu.
         if q_type in {"mcq", "truefalse"}:
             raw_options = q.get("options")
+            min_opts, max_opts = (4, 8) if q_type == "mcq" else (4, 4)
             if (
                 not isinstance(raw_options, list)
-                or len(raw_options) != 4
+                or not (min_opts <= len(raw_options) <= max_opts)
                 or any(not isinstance(opt, str) or not opt.strip() for opt in raw_options)
             ):
+                opt_msg = (
+                    f"Câu {ordinal} cần đủ 4 phương án có nội dung rõ ràng trước khi in."
+                    if q_type == "truefalse"
+                    else f"Câu {ordinal} cần từ 4 đến 8 phương án có nội dung rõ ràng trước khi in."
+                )
                 blocking_issues.append(
                     {
                         "code": "missing_options",
@@ -894,9 +1431,7 @@ def audit_export_preflight(
                         "questionId": q_id,
                         "ordinal": ordinal,
                         "field": "options",
-                        "message": (
-                            f"Câu {ordinal} cần đủ 4 phương án có nội dung rõ ràng trước khi in."
-                        ),
+                        "message": opt_msg,
                     }
                 )
             else:
@@ -998,6 +1533,12 @@ def audit_export_preflight(
             standalone_invalid_count,
         ) = _validate_question_math(q, ordinal, q_id)
         blocking_issues.extend(math_errors)
+
+        # 2f-bis. UC8 (dữ kiện liên kết Bảng 1) và UC9 (trích dẫn nguồn cũ/lệch trang).
+        blocking_issues.extend(_audit_linked_data_question(q, ordinal, q_id, exam))
+        stale_evidence_warn = _audit_question_evidence_staleness(q, ordinal, q_id, exam)
+        if stale_evidence_warn is not None:
+            warnings.append(stale_evidence_warn)
 
         # 2g. Quét thành phần OCR cần duyệt trên câu hỏi và liên kết nguồn.
         q_scan_text = _collect_question_scan_text(q)
@@ -1217,12 +1758,25 @@ def audit_export_preflight(
         "pageMap": page_map,
     }
 
+    if track_counts:
+        primary_key = max(
+            track_counts.keys(),
+            key=lambda k: (float(track_points_q4.get(k, 0)), track_counts[k]),
+        )
+        effective_points_q4 = _add_q4(common_points_q4, track_points_q4.get(primary_key, 0))
+        effective_questions = common_count + track_counts[primary_key]
+    else:
+        effective_points_q4 = common_points_q4
+        effective_questions = common_count
+
     summary = {
         "totalQuestions": len(questions),
+        "effectiveQuestions": effective_questions,
         "approvedCount": approved_count,
         "unapprovedCount": unapproved_count,
-        "totalPoints": _q4_to_float(total_points_q4),
-        "totalPointsQ4": total_points_q4,
+        "totalPoints": _q4_to_float(effective_points_q4),
+        "totalPointsQ4": effective_points_q4,
+        "rawTotalPoints": _q4_to_float(raw_total_points_q4),
         "blockingCount": len(blocking_issues),
         "warningCount": len(warnings),
         "ocrReviewCount": len(ocr_review_items),

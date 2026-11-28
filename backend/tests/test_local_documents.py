@@ -456,3 +456,246 @@ def test_chat_uses_selected_gemini_and_never_falls_back_to_ollama(tmp_path, monk
         assert response.status_code == 200 and "giả lập Gemini" in response.json()["message"]
         assert calls == ["chat"]
         assert client.get("/api/kv?key=state").json()["value"] is None
+
+
+def test_extract_warns_on_docx_mathtype_ole_and_pptx_image_only_slides():
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, "w") as z:
+        z.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+            'xmlns:o="urn:schemas-microsoft-com:office:office"><w:body>'
+            "<w:p><w:r><w:t>Câu 1. Giải phương trình:</w:t></w:r>"
+            '<w:r><w:object><o:OLEObject ProgID="Equation.DSMT4"/></w:object></w:r></w:p>'
+            "</w:body></w:document>",
+        )
+    docx_b64 = base64.b64encode(docx_buf.getvalue()).decode()
+    docx_res = extract_text("ole.docx", "data:application/octet-stream;base64," + docx_b64)
+    assert docx_res["sentToAI"] is False
+    assert docx_res["warnings"][0]["code"] == "mathtype_ole_formulas"
+    assert docx_res["warnings"][0]["count"] == 1
+
+    pptx_buf = io.BytesIO()
+    with zipfile.ZipFile(pptx_buf, "w") as z:
+        z.writestr(
+            "ppt/slides/slide1.xml",
+            '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            "<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Bài 1. Phân số</a:t></a:r></a:p>"
+            "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+        )
+        z.writestr(
+            "ppt/slides/slide2.xml",
+            '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            "<p:cSld><p:spTree><p:pic/></p:spTree></p:cSld></p:sld>",
+        )
+    pptx_b64 = base64.b64encode(pptx_buf.getvalue()).decode()
+    pptx_res = extract_text("slides.pptx", "data:application/octet-stream;base64," + pptx_b64)
+    assert pptx_res["warnings"][0]["code"] == "image_only_slides"
+    assert pptx_res["warnings"][0]["slides"] == [2]
+
+
+def test_b4_variant_hardened_positional_phrases_and_multi_section_shuffle():
+    from mach_backend.local_documents import exam_variant, shuffle_variant_question
+
+    # Câu chứa "hai phương án đầu" hoặc "câu trước" không bị xáo
+    q_pos = {
+        "id": "q1",
+        "type": "mcq",
+        "stem": "Chọn nhận định đúng về hai phương án đầu:",
+        "options": ["Phương án 1", "Phương án 2", "Sai hết", "Khác"],
+        "answer": 0,
+    }
+    assert shuffle_variant_question(q_pos, 1)["options"] == q_pos["options"]
+
+    exam = {
+        "title": "Đề hỗn hợp",
+        "questions": [
+            {
+                "id": "m1",
+                "type": "mcq",
+                "stem": "MCQ 1",
+                "options": ["1", "2", "3", "4"],
+                "answer": 0,
+            },
+            {
+                "id": "m2",
+                "type": "mcq",
+                "stem": "MCQ 2",
+                "options": ["5", "6", "7", "8"],
+                "answer": 1,
+            },
+            {
+                "id": "m3",
+                "type": "mcq",
+                "stem": "MCQ 3 câu trước",
+                "options": ["a", "b", "c", "d"],
+                "answer": 0,
+            },
+            {"id": "t1", "type": "truefalse", "stem": "TF 1", "truthValues": [True, False] * 2},
+            {"id": "t2", "type": "truefalse", "stem": "TF 2", "truthValues": [False, True] * 2},
+        ],
+    }
+    with pytest.raises(AIError, match="trước/sau"):
+        exam_variant(exam, {"questionIds": ["m1", "m3"], "offset": 1})
+    # P1-3: Câu ngoài vùng trộn (m3 "câu trước") vẫn phải bị chặn nếu phần trước nó hoán đổi.
+    with pytest.raises(AIError, match="liền kề|trước/sau"):
+        exam_variant(
+            exam,
+            {
+                "offset": 1,
+                "sections": [
+                    {"questionIds": ["m1", "m2"], "shuffleOptions": True},
+                    {"questionIds": ["t1", "t2"], "shuffleOptions": False},
+                ],
+            },
+        )
+
+    safe_exam = {
+        "questions": [
+            *exam["questions"][:2],
+            {
+                "id": "m3",
+                "type": "mcq",
+                "stem": "MCQ 3 độc lập",
+                "options": ["a", "b", "c", "d"],
+                "answer": 0,
+            },
+            *exam["questions"][3:],
+        ]
+    }
+    multi = exam_variant(
+        safe_exam,
+        {
+            "offset": 1,
+            "sections": [
+                {"questionIds": ["m1", "m2"], "shuffleOptions": True},
+                {"questionIds": ["t1", "t2"], "shuffleOptions": False},
+            ],
+        },
+    )
+    assert [q["id"] for q in multi["questions"]] == ["m2", "m1", "m3", "t2", "t1"]
+
+
+def test_m07_04_extended_reference_fields_and_uc8_uc9_draft_banners(exam, tmp_path):
+    from mach_backend.local_documents import shuffle_variant_question
+    from mach_backend.word_export import export_docx
+
+    # 1. M07-04: answerText / solution / optionDocs / rubric kích hoạt phát hiện tham chiếu vị trí.
+    opt_doc_exam = {
+        "title": "Kiểm tra optionDocs và solution",
+        "questions": [
+            {**exam["questions"][0], "id": "q1"},
+            {
+                **exam["questions"][0],
+                "id": "q2",
+                "solution": "Xem đáp án câu 1.",
+            },
+            {
+                **exam["questions"][0],
+                "id": "q3",
+                "optionDocs": [
+                    {
+                        "type": "doc",
+                        "content": [
+                            {
+                                "type": "paragraph",
+                                "content": [{"type": "text", "text": "Theo câu sau"}],
+                            }
+                        ],
+                    }
+                ],
+            },
+            {**exam["questions"][0], "id": "q4"},
+        ],
+    }
+    with pytest.raises(AIError, match="số hoặc vị trí"):
+        exam_variant(opt_doc_exam, {"questionIds": ["q1", "q2"], "offset": 1})
+    with pytest.raises(AIError, match="liền kề"):
+        exam_variant(opt_doc_exam, {"questionIds": ["q3", "q4"], "offset": 1})
+
+    # Rubric chứa chữ cái A/B/C/D không khóa nhầm shuffle_variant_question.
+    q_rubric = {
+        **exam["questions"][0],
+        "id": "q-mcq",
+        "rubric": [{"text": "Chọn A được đủ điểm; lưu ý hai ý đầu.", "points": 1.0}],
+    }
+    assert shuffle_variant_question(q_rubric, 1)["options"] != q_rubric["options"]
+
+    # 2. Banner bản nháp HTML & DOCX cho GV (kể cả cảnh báo có công thức $...$ và không có message).
+    warnings = [
+        {
+            "code": "linked_data_mismatch",
+            "questionId": "q1",
+            "ordinal": 1,
+            "message": "Câu 1: giá trị $x = 5$ chưa khớp Bảng 1.",
+        },
+        {
+            "code": "stale_quote_evidence",
+            "ordinal": 1,
+        },
+    ]
+    draft_exam = {
+        "title": "Đề kiểm tra bản nháp",
+        "subject": "Toán",
+        "grade": "9",
+        "questions": [{**exam["questions"][0], "id": "q1"}],
+    }
+
+    teacher_html = exam_html(
+        draft_exam,
+        True,
+        "http://localhost",
+        is_draft=True,
+        draft_warnings=warnings,
+    )
+    assert "BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT" in teacher_html
+    assert "question-draft-note" in teacher_html
+    assert 'data-warning-code="linked_data_mismatch"' in teacher_html
+    assert 'data-warning-code="stale_quote_evidence"' in teacher_html
+    assert "Lưu ý rà soát:" in teacher_html
+
+    teacher_docx = export_docx(
+        draft_exam,
+        True,
+        None,
+        is_draft=True,
+        draft_warnings=warnings,
+    )
+    with zipfile.ZipFile(io.BytesIO(teacher_docx)) as zf:
+        doc_xml = zf.read("word/document.xml").decode("utf-8")
+    assert "BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT" in doc_xml
+    assert "Lưu ý rà soát:" in doc_xml
+    assert "Trích dẫn nguồn cần rà lại" in doc_xml
+
+    # Bản học sinh không bao giờ chứa banner bản nháp dù is_draft=True.
+    student_docx = export_docx(
+        draft_exam,
+        False,
+        None,
+        is_draft=True,
+        draft_warnings=warnings,
+    )
+    with zipfile.ZipFile(io.BytesIO(student_docx)) as zf:
+        student_xml = zf.read("word/document.xml").decode("utf-8")
+    assert "BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT" not in student_xml
+    assert "Lưu ý rà soát:" not in student_xml
+
+    # export_file truyền isDraft & draftWarnings sang DOCX GV an toàn.
+    exported = export_file(
+        {
+            "type": "exam",
+            "format": "docx",
+            "teacher": True,
+            "exam": draft_exam,
+            "isDraft": True,
+            "draftWarnings": warnings,
+        },
+        tmp_path,
+        "http://localhost",
+    )
+    with zipfile.ZipFile(tmp_path / exported["filename"]) as zf:
+        exported_xml = zf.read("word/document.xml").decode("utf-8")
+    assert "BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT" in exported_xml
+    assert "Lưu ý rà soát:" in exported_xml
