@@ -1468,13 +1468,13 @@ function buildAnswerKeysTabHTML(room) {
     return `<div class="er-empty">Phòng thi chưa có câu hỏi để cập nhật khóa đáp án.</div>`;
   }
   return `
-    <form id="er-regrade-form" style="display:flex;flex-direction:column;gap:12px;">
+    <form id="er-regrade-form" data-room-id="${esc(room.id)}"${state.switchingRoom ? ' aria-busy="true"' : ''} style="display:flex;flex-direction:column;gap:12px;">
       <div class="er-card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
         <div>
           <strong>Sửa khóa đáp án &amp; Chấm lại bài đã nộp (${esc(room.roomCode)})</strong>
           <div style="font-size:12.5px;color:var(--er-muted);">Chỉnh đáp án hoặc điểm từng câu trong phòng đã phát và tự động chấm lại toàn bộ bài đã nộp (vẫn giữ điểm tự luận và điều chỉnh toàn bài).</div>
         </div>
-        <button type="submit" class="er-btn er-btn-primary">Lưu khóa &amp; Chấm lại toàn phòng</button>
+        <button type="submit" class="er-btn er-btn-primary" data-room-id="${esc(room.id)}" ${state.switchingRoom ? 'disabled aria-disabled="true"' : ''}>Lưu khóa &amp; Chấm lại toàn phòng</button>
       </div>
       <div style="display:flex;flex-direction:column;gap:10px;">
         ${keys
@@ -2330,17 +2330,18 @@ function setRoomMutationControlsDisabled(shell, disabled) {
   const isDisabled = Boolean(disabled);
   shell
     .querySelectorAll(
-      '[data-er-action="delete-room"], [data-er-action="toggle-room-status"], #er-update-form button[type="submit"], #er-update-form input, #er-update-form select, #er-update-form textarea',
+      '[data-er-action="delete-room"], [data-er-action="toggle-room-status"], #er-update-form button[type="submit"], #er-update-form input, #er-update-form select, #er-update-form textarea, #er-regrade-form button[type="submit"], #er-regrade-form input, #er-regrade-form select, #er-regrade-form textarea',
     )
     .forEach((el) => {
       el.disabled = isDisabled;
       if (isDisabled) el.setAttribute?.('aria-disabled', 'true');
       else el.removeAttribute?.('aria-disabled');
     });
-  const updateForm = shell.querySelector?.('#er-update-form');
-  if (updateForm) {
-    if (isDisabled) updateForm.setAttribute?.('aria-busy', 'true');
-    else updateForm.removeAttribute?.('aria-busy');
+  for (const formSel of ['#er-update-form', '#er-regrade-form']) {
+    const formEl = shell.querySelector?.(formSel);
+    if (!formEl) continue;
+    if (isDisabled) formEl.setAttribute?.('aria-busy', 'true');
+    else formEl.removeAttribute?.('aria-busy');
   }
 }
 
@@ -2732,9 +2733,15 @@ function bindShellEvents(c) {
       }
 
       if (form.id === 'er-regrade-form') {
-        const room = selectedRoom();
+        const submitBtn = form.querySelector?.('button[type="submit"]');
+        if (state.switchingRoom || submitBtn?.disabled) return;
+        const room = selectedRoom(c);
         if (!room) return;
+        if (form.dataset?.roomId !== room.id) return;
+        const detailRoomId = state.roomDetail?.room?.id || '';
+        if (!state.roomDetail || (detailRoomId && detailRoomId !== room.id)) return;
         const keys = Array.isArray(state.roomDetail?.answerKeys) ? state.roomDetail.answerKeys : [];
+        if (!keys.length) return;
         const updates = [];
         for (const k of keys) {
           const ptsInput = form.querySelector(`[name="key_pts_${CSS?.escape ? CSS.escape(k.questionId) : k.questionId}"]`);

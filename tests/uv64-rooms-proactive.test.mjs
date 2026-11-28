@@ -2116,3 +2116,287 @@ test('t4 Phòng thi · Chrome: khóa nút Đóng/Mở và form Lưu khi chuyển
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('t4 Phòng thi · Chrome: khóa form Chấm lại khi chuyển phòng A→B đang tải và đối chiếu roomId trước POST', async (t) => {
+  let browser = await launchChromeForTest();
+  if (!browser) {
+    t.skip('Không tìm thấy Chrome/Chromium trên máy kiểm thử');
+    return;
+  }
+
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const rooms = [
+    {
+      id: 'room-a',
+      examId: 'ex-1',
+      roomCode: 'AAA111',
+      title: 'Phòng A',
+      status: 'open',
+      mode: 'exam',
+      resultPolicy: 'score_only',
+      joinPath: '/exam-room.html?code=AAA111',
+      attemptCount: 1,
+      needsManualCount: 0,
+      questionCount: 1,
+      totalPointsP100: 1000,
+    },
+    {
+      id: 'room-b',
+      examId: 'ex-1',
+      roomCode: 'BBB222',
+      title: 'Phòng B',
+      status: 'open',
+      mode: 'exam',
+      resultPolicy: 'score_only',
+      joinPath: '/exam-room.html?code=BBB222',
+      attemptCount: 1,
+      needsManualCount: 0,
+      questionCount: 1,
+      totalPointsP100: 1000,
+    },
+  ];
+
+  const roomDetails = {
+    'room-a': {
+      room: rooms[0],
+      attempts: [],
+      answerKeys: [
+        {
+          questionId: 'q-a1',
+          order: 1,
+          type: 'mcq',
+          stem: 'Câu hỏi phòng A',
+          options: ['Phương án A1', 'Phương án A2', 'Phương án A3'],
+          answer: 0,
+          points: 10,
+        },
+      ],
+    },
+    'room-b': {
+      room: rooms[1],
+      attempts: [],
+      answerKeys: [
+        {
+          questionId: 'q-b1',
+          order: 1,
+          type: 'mcq',
+          stem: 'Câu hỏi phòng B',
+          options: ['Phương án B1', 'Phương án B2', 'Phương án B3'],
+          answer: 1,
+          points: 10,
+        },
+      ],
+    },
+  };
+
+  const regradeCalls = [];
+  let releaseRoomBDetail = null;
+  let roomBDetailStartedResolve = null;
+  const roomBDetailStarted = new Promise((resolve) => {
+    roomBDetailStartedResolve = resolve;
+  });
+
+  const harnessHtml = `<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>t4 regrade guard test</title></head>
+<body>
+  <dialog id="dialog"><div class="modal-head"><h2></h2></div><div class="modal-body"></div></dialog>
+  <dialog id="dialog-layer2"><div class="modal-head"><h2></h2></div><div class="modal-body"></div></dialog>
+  <script type="module">
+    import { openExamRooms } from '/exam-rooms.js';
+    const ctx = {
+      exam: () => ({ id: 'ex-1', title: 'Đề Toán 9', subject: 'Toán', grade: '9', minutes: 45, questions: [{}] }),
+      workspaceHeaders: () => ({}),
+      toast: () => {},
+      modal: (title, body, _subtitle, opts) => {
+        const dlg = document.getElementById(opts?.layer === 2 ? 'dialog-layer2' : 'dialog');
+        dlg.querySelector('h2').textContent = title;
+        dlg.querySelector('.modal-body').innerHTML = body;
+        if (!dlg.open) dlg.showModal();
+      },
+    };
+    window.__roomsReady = openExamRooms(ctx, { tab: 'keys' });
+  </script>
+</body>
+</html>`;
+
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    const pathname = reqUrl.pathname;
+
+    if (pathname === '/__t4-regrade-harness.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(harnessHtml);
+      return;
+    }
+    if (pathname === '/api/rooms' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ rooms }));
+      return;
+    }
+    if (pathname === '/api/exports/preflight') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ready: true, blockingIssues: [] }));
+      return;
+    }
+    if (pathname === '/api/rooms/room-a' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(roomDetails['room-a']));
+      return;
+    }
+    if (pathname === '/api/rooms/room-b' && req.method === 'GET') {
+      if (releaseRoomBDetail === null) {
+        roomBDetailStartedResolve();
+        new Promise((resolve) => {
+          releaseRoomBDetail = resolve;
+        }).then(() => {
+          if (!res.writableEnded) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(roomDetails['room-b']));
+          }
+        });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(roomDetails['room-b']));
+      return;
+    }
+    if (pathname.startsWith('/api/rooms/') && pathname.endsWith('/regrade') && req.method === 'POST') {
+      const roomId = decodeURIComponent(
+        pathname.slice('/api/rooms/'.length, -'/regrade'.length),
+      );
+      const chunks = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        regradeCalls.push({ pathname, roomId, body });
+        if (roomDetails[roomId] && Array.isArray(body.questions)) {
+          for (const upd of body.questions) {
+            const key = roomDetails[roomId].answerKeys.find((k) => k.questionId === upd.questionId);
+            if (key) {
+              if (typeof upd.answer === 'number') key.answer = upd.answer;
+              if (typeof upd.points === 'number') key.points = upd.points;
+            }
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ regradedCount: 1 }));
+      });
+      return;
+    }
+
+    const rel = pathname.replace(/^\/+/, '');
+    const fullPath = path.resolve(repoRoot, rel);
+    if (
+      rel &&
+      fullPath.startsWith(repoRoot) &&
+      fs.existsSync(fullPath) &&
+      fs.statSync(fullPath).isFile()
+    ) {
+      const ext = path.extname(fullPath).toLowerCase();
+      const contentType =
+        ext === '.js' || ext === '.mjs'
+          ? 'application/javascript; charset=utf-8'
+          : ext === '.css'
+            ? 'text/css; charset=utf-8'
+            : 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': contentType });
+      fs.createReadStream(fullPath).pipe(res);
+      return;
+    }
+
+    res.writeHead(404);
+    res.end('Not found');
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto(`${baseUrl}/__t4-regrade-harness.html`, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => window.__roomsReady);
+
+    const regradeForm = page.locator('#er-regrade-form');
+    const regradeBtn = page.locator('#er-regrade-form button[type="submit"]');
+    await regradeForm.waitFor({ state: 'visible' });
+    assert.equal(await regradeForm.getAttribute('data-room-id'), 'room-a');
+    assert.equal(await regradeBtn.isDisabled(), false);
+    assert.equal(await page.locator('[name="key_mcq_q-a1"]').isDisabled(), false);
+
+    // Chuyển từ phòng A sang phòng B khi chi tiết khóa đáp án phòng B còn đang tải
+    await page.locator('[data-er-action="select-room"][data-room-id="room-b"]').click();
+    await roomBDetailStarted;
+
+    // Trong lúc chờ phòng B tải: form Chấm lại của phòng A phải bị khóa hoàn toàn
+    assert.equal(await regradeForm.getAttribute('aria-busy'), 'true');
+    assert.equal(
+      await regradeBtn.isDisabled(),
+      true,
+      'Nút Lưu khóa & Chấm lại phải bị khóa trong lúc chuyển phòng',
+    );
+    assert.equal(await regradeBtn.getAttribute('aria-disabled'), 'true');
+    assert.equal(await page.locator('[name="key_mcq_q-a1"]').isDisabled(), true);
+    assert.equal(await page.locator('[name="key_pts_q-a1"]').isDisabled(), true);
+
+    // Bấm cưỡng bức hoặc kích hoạt submit trên form A khi B còn tải: tuyệt đối không phát POST /regrade
+    await regradeBtn.click({ force: true });
+    await page.evaluate(() => {
+      const form = document.getElementById('er-regrade-form');
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await page.waitForTimeout(50);
+    assert.equal(
+      regradeCalls.length,
+      0,
+      'Không được gửi POST /api/rooms/room-b/regrade khi đang chuyển phòng A→B',
+    );
+
+    // Cho phép chi tiết phòng B tải xong -> form chuyển sang phòng B và mở khóa đúng dữ liệu phòng B
+    releaseRoomBDetail();
+    await page.waitForFunction(
+      () =>
+        document.getElementById('er-regrade-form')?.dataset?.roomId === 'room-b' &&
+        Boolean(document.querySelector('[name="key_mcq_q-b1"]')),
+    );
+    assert.equal(await regradeForm.getAttribute('aria-busy'), null);
+    assert.equal(await regradeBtn.isDisabled(), false);
+    assert.equal(await page.locator('[name="key_mcq_q-b1"]').isDisabled(), false);
+
+    // Kiểm tra chốt đối chiếu roomId: nếu data-room-id trên form lệch phòng đang chọn thì không gửi POST
+    await page.evaluate(() => {
+      document.getElementById('er-regrade-form').dataset.roomId = 'room-a';
+    });
+    await regradeBtn.click();
+    await page.waitForTimeout(50);
+    assert.equal(
+      regradeCalls.length,
+      0,
+      'Không được gửi POST /regrade khi data-room-id lệch với phòng đang chọn',
+    );
+
+    // Khôi phục đúng roomId phòng B -> gửi POST đúng phòng B với danh sách câu hỏi đầy đủ
+    await page.evaluate(() => {
+      document.getElementById('er-regrade-form').dataset.roomId = 'room-b';
+    });
+    await page.locator('[name="key_mcq_q-b1"]').selectOption('2');
+    await regradeBtn.click();
+    await page.waitForFunction(
+      () => document.querySelector('[name="key_mcq_q-b1"]')?.value === '2' && !document.querySelector('#er-regrade-form button[type="submit"]')?.disabled,
+    );
+    assert.equal(regradeCalls.length, 1);
+    assert.equal(regradeCalls[0].pathname, '/api/rooms/room-b/regrade');
+    assert.deepEqual(regradeCalls[0].body, {
+      questions: [{ questionId: 'q-b1', points: 10, answer: 2 }],
+    });
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    if (releaseRoomBDetail) releaseRoomBDetail();
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
