@@ -2225,6 +2225,10 @@ def install_extended_exports(
     def resolve_owner(request: Request) -> str:
         return owner_resolver(request) if owner_resolver is not None else "local"
 
+    from mach_backend.teaching_matrix_export import install_teaching_matrix_export
+
+    install_teaching_matrix_export(app, resolve_owner)
+
     @app.post("/api/ocr/structure")
     def ocr_structure_endpoint(body: OCRStructureRequest, request: Request) -> dict[str, Any]:
         owner_id = resolve_owner(request)

@@ -1,6 +1,7 @@
 """Cấu hình PoC; lưu mã hóa theo tài khoản Windows khi người dùng chọn lưu cục bộ."""
 
 import asyncio
+import os
 import re
 import subprocess
 import time
@@ -30,7 +31,7 @@ from mach_backend.ai_safety import (
     redact_secrets,
 )
 from mach_backend.ai_service import OllamaProvider
-from mach_backend.deepseek_model import is_valid_gateway_model
+from mach_backend.deepseek_model import current_official_model, is_valid_gateway_model
 from mach_backend.gemini_model import (
     _VERTEX_DISABLED_KEY_HASHES,
     GEMINI_MODEL,
@@ -71,6 +72,7 @@ def hydrate_provider_from_secrets_env(
     path: Path | None = None,
     *,
     allow_in_pytest: bool = True,
+    override: bool = False,
 ) -> bool:
     """Nạp mặc định khóa Gemini và cổng API từ api-keys.env vào RAM (không ghi ra đĩa)."""
     loaded = load_local_secrets_env(path, allow_in_pytest=allow_in_pytest)
@@ -78,7 +80,7 @@ def hydrate_provider_from_secrets_env(
         return False
     hydrated = False
     gemini_keys = loaded.get("geminiKeys")
-    if isinstance(gemini_keys, tuple) and gemini_keys and not provider.gemini_key:
+    if isinstance(gemini_keys, tuple) and gemini_keys and (override or not provider.gemini_key):
         provider.gemini_key = gemini_keys[0]
         provider.gemini_backup_key = gemini_keys[1] if len(gemini_keys) > 1 else ""
         provider.gemini_extra_keys = tuple(gemini_keys[2:8])
@@ -86,10 +88,17 @@ def hydrate_provider_from_secrets_env(
         hydrated = True
 
     gateway_key = loaded.get("gatewayApiKey")
-    if isinstance(gateway_key, str) and gateway_key and not provider.deepseek_key:
+    if isinstance(gateway_key, str) and gateway_key and (override or not provider.deepseek_key):
         provider.deepseek_key = gateway_key
-        if isinstance(loaded.get("gatewayBaseUrl"), str):
+        if override:
+            provider.deepseek_url = loaded.get("gatewayBaseUrl") or DEEPSEEK_BASE
+        elif isinstance(loaded.get("gatewayBaseUrl"), str):
             provider.deepseek_url = loaded["gatewayBaseUrl"]
+        if provider.deepseek_url == DEEPSEEK_BASE:
+            provider.deepseek_model = "deepseek-flash"
+            provider.deepseek_reasoner_model = "deepseek-v4-pro"
+            provider.deepseek_cross_model = ""
+            provider.deepseek_backup_models = ()
         if isinstance(loaded.get("gatewayFastModel"), str) and is_valid_gateway_model(
             loaded["gatewayFastModel"]
         ):
@@ -113,7 +122,14 @@ def hydrate_provider_from_secrets_env(
             provider.deepseek_total_limit_usd = total_limit
         if isinstance(sess_limit, float) and sess_limit <= provider.deepseek_total_limit_usd:
             provider.deepseek_session_limit_usd = sess_limit
+        provider.deepseek_model = current_official_model(
+            provider.deepseek_model, provider.deepseek_url
+        )
+        provider.deepseek_reasoner_model = current_official_model(
+            provider.deepseek_reasoner_model, provider.deepseek_url
+        )
         hydrated = True
+        provider.fixed_router_enabled = True
     return hydrated
 
 
@@ -233,8 +249,13 @@ def install_poc_connections(app: FastAPI, provider: AgentGeneration):
         provider.persistence_error = (
             "Không mở được cấu hình mã hóa. Nhập lại khóa trong app nếu cần."
         )
-    if not loaded_saved:
-        hydrate_provider_from_secrets_env(provider, allow_in_pytest=False)
+    explicit_secrets = bool(os.environ.get("MACH_SECRETS_FILE"))
+    if not loaded_saved or explicit_secrets or os.environ.get("AI_GATEWAY_API_KEY"):
+        hydrate_provider_from_secrets_env(
+            provider,
+            allow_in_pytest=False,
+            override=explicit_secrets or bool(os.environ.get("AI_GATEWAY_API_KEY")),
+        )
 
     @app.get("/api/config")
     def config():
@@ -408,8 +429,8 @@ def _parse_deepseek_config(
     return (
         ds_url,
         deepseek_key,
-        ds_model,
-        ds_reasoner,
+        current_official_model(ds_model, ds_url),
+        current_official_model(ds_reasoner, ds_url),
         ds_cross,
         ds_backups,
         round(float(session_limit), 4),
@@ -1106,15 +1127,20 @@ async def _probe_deepseek_health(
                 json={
                     "model": str(payload.get("model") or state["dsModel"]),
                     "messages": [{"role": "user", "content": str(payload.get("prompt") or "OK")}],
-                    "max_tokens": 8,
+                    "max_tokens": 32,
                     "stream": False,
+                    **({"thinking": {"type": "disabled"}} if ds_url == DEEPSEEK_BASE else {}),
                 },
                 headers=headers,
                 timeout=8.0,
             )
         else:
             resp = await http_client.get(f"{ds_url}/models", headers=headers, timeout=5.0)
-        if resp.status_code == 404 and ds_url != DEEPSEEK_BASE:
+        if (
+            resp.status_code == 404
+            and ds_url != DEEPSEEK_BASE
+            and not (payload and payload.get("testChat"))
+        ):
             return {
                 **base_info,
                 "ok": True,
@@ -1132,6 +1158,21 @@ async def _probe_deepseek_health(
                 "httpStatus": resp.status_code,
                 "message": str(redact_secrets(err_msg, secret_list)),
             }
+        if payload and payload.get("testChat"):
+            try:
+                message = resp.json()["choices"][0]["message"]
+                content = message.get("content") or message.get("reasoning_content")
+                valid = isinstance(content, str) and bool(content.strip())
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                valid = False
+            if not valid:
+                return {
+                    **base_info,
+                    "ok": False,
+                    "reachable": True,
+                    "status": "invalid_response",
+                    "message": "Model chưa trả lời hợp lệ. Kiểm tra tên model trong cấu hình.",
+                }
         return {
             **base_info,
             "ok": True,

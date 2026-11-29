@@ -66,9 +66,10 @@ test('UV63 Home & Proactive Intent: parsePromptIntent nhận diện đúng môn,
       pendingRoomGrading: { count: 0, rooms: [] },
     },
   );
-  for (const needle of ['id="home-view"', 'id="home-prompt-form"', 'id="home-prompt-input"', 'id="home-prompt-submit"', '3/10']) {
+  for (const needle of ['id="home-view"', 'id="home-prompt-form"', 'id="home-prompt-input"', 'id="home-prompt-submit"']) {
     assert.ok(html.includes(needle), `renderHomeViewHTML thiếu ${needle}`);
   }
+  assert.ok(!html.includes('id="home-proactive-body"'));
 });
 
 test('UV63 Voice Input & Auto-Create UI: xuất module giọng nói, phân tích SSE 4 pha và trạng thái Auto-Pilot', () => {

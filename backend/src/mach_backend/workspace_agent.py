@@ -192,6 +192,7 @@ def scope_mixed_repair(body, assignment):
         " Đây là lượt sửa. Hãy nộp chỉ các câu tương ứng repairOrdinals (đếm từ 0), "
         "đúng thứ tự danh sách. matrix.slots chỉ gồm các ô đang sửa, theo cùng thứ tự. "
         "Python giữ các câu còn lại và kiểm lại cả bộ."
+        " Tin nhắn cuối là báo cáo kiểm tra của Python cho bản nộp trước."
         + guidance
         + " Mỗi câu trắc nghiệm hỏi một giá trị hoặc kết luận cụ thể, "
         "với đúng một phương án trả lời câu hỏi."
@@ -365,6 +366,9 @@ async def apply_surgical_repair(
                 q_schema["minItems"] = len(ordinals)
                 q_schema["maxItems"] = len(ordinals)
 
+    # Thu gọn đã bỏ lời gọi assistant cũ; native tool history không được giữ
+    # một role=tool mồ côi. JSON nhận xét vẫn nguyên để model sửa đúng câu lỗi.
+    worked["messages"][-1] = {"role": "user", "content": worked["messages"][-1]["content"]}
     response = await call_fn(purpose, worked)
     if isinstance(response, dict):
         for tool in response.get("tool_calls", []):

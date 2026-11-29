@@ -3,6 +3,7 @@ import {esc, LEVELS, QUESTION_TYPES} from './core.js';
 import * as db from './storage.js';
 import {selectedDocumentPages,sourcePageLabel} from './assistant-sources.js';
 import {citationContextHTML} from './citation-context.js';
+import {requireMatrixJob,serverAiSummary} from './server-ai.js';
 
 let cachedAutoPilot=null;
 
@@ -370,25 +371,40 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
  }
 }
 
-async function api(url, body, headers={}){
- const response=await fetch(url,{
+export function matrixFailureMessage(error){
+ const text=String(error?.message||'Chưa hoàn tất yêu cầu.');
+ return /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(text)?'Mất kết nối với máy chủ. Kiểm tra cửa sổ backend còn chạy rồi thử lại; bản đề đã lưu được giữ nguyên.':text;
+}
+
+export function matrixTraceEventLabel(event){
+ const reasons={provider_auth:'khóa hoặc quyền truy cập chưa hợp lệ',provider_quota:'dịch vụ hết hạn mức',unsupported_model:'tên model chưa được hỗ trợ',provider_timeout:'dịch vụ phản hồi quá lâu',invalid_history:'lịch sử lượt sửa chưa hợp lệ'};
+ const labels={batch_started:'Bắt đầu soạn một nhóm câu hỏi',batch_completed:'Đã kiểm xong một nhóm câu hỏi',router_decision:'Đã chọn kênh AI xử lý',router_fallback:'Chuyển sang kênh AI dự phòng'+(reasons[event.reason]?' — '+reasons[event.reason]:''),router_error:'Kênh AI chưa xử lý được yêu cầu'+(reasons[event.reason]?' — '+reasons[event.reason]:'')};
+ return labels[event.event]||'Đang cập nhật tiến độ kiểm tra';
+}
+
+export async function matrixApi(url, body, headers={},fetchImpl=globalThis.fetch){
+ let response;
+ try{response=await fetchImpl(url,{
   headers:{...db.workspaceHeaders(),...headers,...(body===undefined?{}:{'Content-Type':'application/json'})},
   ...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)}),
- });
- const result=await response.json();
- if(!response.ok)throw Error(result.error||result.detail?.message||JSON.stringify(result.detail||result));
+ });}catch(error){const failure=Error(matrixFailureMessage(error));failure.code='network_unavailable';throw failure;}
+ let result;
+ try{result=await response.json();}catch{const failure=Error('Máy chủ trả dữ liệu chưa hợp lệ. Tải lại trạng thái để tiếp tục theo dõi.');failure.code='invalid_server_response';throw failure;}
+ if(!response.ok){const failure=Error(result?.error||result?.detail?.message||'Máy chủ chưa xử lý được yêu cầu soạn đề.');failure.code=result?.code||result?.detail?.code||'server_error';failure.status=response.status;throw failure;}
  return result;
 }
+const api=matrixApi;
 
 export async function openMatrixSynthesis(c, options={}){
  const inline=!!options.host;
  const examId=options.examId||c.exam().id;
  const status=await api('/api/status');
+ if(options.compact&&status.managedAi&&!serverAiSummary(status).configured)throw Error('Máy chủ chưa cấu hình API soạn đề. Vui lòng báo quản trị viên mở “AI của hệ thống” để thiết lập. Bạn không cần nhập khóa API.');
  const engine=describeActiveEngine(status);
  const destination=engine.destination;
  const checkNames={validate_schema:'Cấu trúc',check_matrix_and_scoring:'Ma trận và điểm',retrieve_evidence:'Đoạn nguồn',check_evidence:'Căn cứ nguồn',solve_blind:'Giải lại',verify_options:'Bốn phương án',review_level:'Mức nhận thức',check_duplicates:'Trùng ý',check_explanation:'Lời giải',aggregate_checks:'Tổng hợp'};
  const budget=status.runBudget||{maxModelCalls:24,timeoutSeconds:900};
- if(!status.matrixPython){c.toast('Mở bản Python cục bộ để dùng luồng sinh theo ma trận.');return;}
+ if(!status.matrixPython){if(options.compact)throw Error('Mở bản Python cục bộ để dùng luồng sinh theo ma trận.');c.toast('Mở bản Python cục bộ để dùng luồng sinh theo ma trận.');return;}
  await c.persist();
  if(c.exam().id!==examId)throw Error('Đã chuyển đề trong lúc mở tác vụ. Mở lại ở đúng đề cần soạn.');
  const exam=c.exam(),baseRevision=exam.revision;
@@ -405,10 +421,11 @@ export async function openMatrixSynthesis(c, options={}){
  }));
  const attachedPreview=attachedPages.map(({doc,page})=>doc.name+' · '+sourcePageLabel(doc,page.number)+'\n'+page.text).join('\n\n');
  let source=attachedPreview;
- let job=null,lastCandidate=null,approval=null,closed=false,reviews={},polling=false,deciding=false;
+ let job=null,lastCandidate=null,approval=null,closed=false,reviews={},polling=false,deciding=false,pendingSubmission=null;
  const errorNames={incomplete_response:'AI bị ngắt trước khi trả đủ bộ câu; bản đề giữ nguyên. Có thể giảm số câu hoặc thử lại; tải log để xem chi tiết',duplicate_question:'Câu hỏi bị trùng',invalid_options:'Phương án chưa hợp lệ',answer_disagreement:'Đáp án chưa khớp lượt giải lại',level_disagreement:'Mức thực tế chưa khớp ma trận',explanation_disagreement:'Lời giải chưa khớp',uncertain_answer:'Lượt giải chưa đủ chắc chắn',unsupported_answer:'Chưa đủ căn cứ',topic_disagreement:'Chưa đúng chủ đề',invalid_review:'Lượt rà trả dữ liệu chưa hợp lệ',attempt_limit:'Đã hết giới hạn của lượt thử cũ',call_budget:'Đã hết ngân sách gọi AI',timeout:'Hết thời gian xử lý — thử giảm số câu, đổi chế độ thời gian dài hơn hoặc bấm Thử lại',provider_http_error:'Dịch vụ AI đang trả lỗi',provider_quota:'Đã hết hạn mức dịch vụ AI',provider_auth:'Khóa Gemini chưa hợp lệ; mở Kết nối để thay khóa',provider_timeout:'Dịch vụ AI quá thời gian chờ; bản đề giữ nguyên',check_not_completed:'Một số phép kiểm chưa hoàn tất',option_verdicts_failed:'Có nhiều đáp án đúng hoặc phương án chưa rõ',semantic_duplicate:'Câu hỏi trùng ý',uncertain_duplicate:'Chưa kết luận được trùng ý',interrupted:'App đã khởi động lại khi tác vụ chưa hoàn tất',stale_snapshot:'Đề hoặc nguồn đã thay đổi',provider_unavailable:'Chưa kết nối được AI đã chọn'};
+ Object.assign(errorNames,{invalid_history:'Lịch sử lượt sửa chưa hợp lệ. Khởi động lại backend sau khi cập nhật rồi thử lại',no_tool_call:'AI chưa gửi bộ câu để kiểm tra; hãy thử lại',invalid_tool_call:'AI trả lời chưa đúng cấu trúc công cụ',provider_auth:'Dịch vụ AI từ chối khóa hoặc quyền truy cập; quản trị viên cần kiểm tra kết nối',provider_unconfigured:'Máy chủ chưa có kênh AI phù hợp; quản trị viên cần kiểm tra cấu hình'});
  const errorText=e=>(e.ordinal!==undefined?'Câu '+(e.ordinal+1)+': ':'')+(errorNames[e.code]||e.code)+(e.reason?' — '+e.reason:'')+(e.details?.length?' · '+e.details.map(d=>d.message).join('; '):'');
- const markup=`${inline?'<p>Trợ lý soạn, tự kiểm và sửa bộ câu. Xem lại trên trang đề rồi chọn chấp nhận hoặc bỏ.</p><details><summary>Kết nối và giới hạn</summary>':''}<p>Sinh bằng <b>${esc(engine.genModel)}</b> · kiểm bằng <b>${esc(engine.revModel)}</b>. Nguồn được gửi tới ${esc(destination)}. ${status.matrixAgent?`Trợ lý tự soạn, gọi công cụ kiểm và sửa theo lỗi trong ngân sách ${budget.maxModelCalls} lần gọi AI, tối đa ${budget.timeoutSeconds} giây. Thầy cô không cần xử lý từng vòng.`:'Bản thử cũ sinh từng ô, mỗi ô có giới hạn lượt riêng.'} Chỉ trả bản cuối đã qua bộ kiểm; thầy cô xem lại trước khi xác nhận lưu.</p>${inline?'</details>':''}
+ const markup=`${inline?'<p>Trợ lý soạn, tự kiểm và sửa bộ câu. Xem lại trên trang đề rồi chọn chấp nhận hoặc bỏ.</p><details><summary>AI của hệ thống</summary>':''}<p>${status.managedAi?'Kết nối do máy chủ quản lý; bạn không cần nhập khóa API. ':''}Sinh bằng <b>${esc(engine.genModel)}</b> · kiểm bằng <b>${esc(engine.revModel)}</b>. Nguồn được gửi tới ${esc(destination)}. ${options.compact?'AI sẽ soạn và kiểm tra theo ma trận.':status.matrixAgent?`Trợ lý tự soạn, gọi công cụ kiểm và sửa theo lỗi trong ngân sách ${budget.maxModelCalls} lần gọi AI, tối đa ${budget.timeoutSeconds} giây. Thầy cô không cần xử lý từng vòng.`:'Bản thử cũ sinh từng ô, mỗi ô có giới hạn lượt riêng.'} Thầy cô xem lại trước khi xác nhận lưu.</p>${inline?'</details>':''}
  <details class="matrix-chat-summary"><summary>Ma trận đã xác nhận · ${count} câu</summary><table class="matrix-full"><thead><tr><th>Chủ đề / loại câu</th>${LEVELS.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr><td>'+esc(r.topic)+' · '+esc(QUESTION_TYPES[r.type||'mcq'])+'</td>'+r.targets.map(n=>'<td>'+n+'</td>').join('')+'</tr>').join('')}</tbody></table></details>
  ${inline?'<button type="button" id="matrix-edit-plan">Chỉnh / tải file ma trận</button>':''}<p>${count} / tối đa 30 câu, bốn dạng · tổng 10 điểm. Chia điểm theo bước 0,25; phần dư phân theo thứ tự ô.</p>
  <label>Cách soạn<select id="matrix-source-mode">${sourceRefs.length?'<option value="attached" selected>Theo trang đã chọn trong kho</option>':''}<option value="provided">Theo ngữ liệu dán</option><option value="general" ${source?'':'selected'}>Theo kiến thức môn/lớp · không có tài liệu đối chiếu</option></select></label><p class="hint" id="matrix-general-note">Soạn không nguồn vẫn giải lại và rà lời giải, nhưng chưa xác minh với SGK/tài liệu. Giáo viên cần kiểm tra kiến thức và phạm vi.</p><details id="matrix-inputs" ${source?'open':''}><summary>Thêm tài liệu nguồn (tùy chọn)</summary><label>Tên nguồn<input id="matrix-source-name" maxlength="200" value="${esc(currentDocs.map(d=>d.name).join('; ').slice(0,200))}" placeholder="Ghi đúng tên hoặc ghi ngữ liệu tự viết"></label>
@@ -436,12 +453,12 @@ export async function openMatrixSynthesis(c, options={}){
   startActions.append($('matrix-start'));request.append(startActions);
   const later=document.createElement('button');later.type='button';later.textContent='Để sau';later.id='matrix-dismiss';startActions.append(later);
   headWrap.querySelector('.matrix-close-x').onclick=()=>later.click();
-  const details=document.createElement('details');details.id='matrix-result-details';details.innerHTML='<summary>Chi tiết kỹ thuật</summary>';
+  const details=document.createElement('details');details.id='matrix-result-details';details.innerHTML=options.compact?'<summary>Chi tiết lượt soạn</summary>':'<summary>Chi tiết kỹ thuật</summary>';
   const retry=document.createElement('button');retry.type='button';retry.id='matrix-retry';retry.className='primary';retry.textContent='Thử lại';retry.hidden=true;
   const errClose=document.createElement('button');errClose.type='button';errClose.className='matrix-error-close';errClose.textContent='Đóng';errClose.hidden=true;
   const errActions=document.createElement('div');errActions.className='matrix-error-actions';errActions.hidden=true;
   errActions.append(retry,errClose);
-  retry.onclick=()=>{$('matrix-request-settings').open=true;$('matrix-inputs').open=true;$('matrix-start').focus();};
+  retry.onclick=()=>{if(options.compact){$('matrix-start').click();return;}$('matrix-request-settings').open=true;$('matrix-inputs').open=true;$('matrix-start').focus();};
   errClose.onclick=()=>later.click();
   $('matrix-status').after(errActions);
   const utilities=document.createElement('div');utilities.className='matrix-utilities';utilities.append($('matrix-download'),$('matrix-review-pack'));
@@ -459,9 +476,10 @@ export async function openMatrixSynthesis(c, options={}){
   const el=$('matrix-live-steps');if(!el)return;
   lastTrace=Array.isArray(trace)?trace:[];
   const steps=['Chuẩn bị ma trận & nguồn','Sinh bộ câu hỏi','Tự kiểm & giải độc lập','Chờ giáo viên duyệt'];
-  const activeRun=preparing||job?.status==='running';
+  const hasError=!!$('matrix-status').dataset.error;
+  const activeRun=!hasError&&(preparing||job?.status==='running');
   const complete=job?.status==='complete';
-  const failed=!!job&&!activeRun&&!complete;
+  const failed=hasError||!!job&&!activeRun&&!complete;
   const hidden=inline?(dialog.dataset.phase==='setup'&&!preparing):(!activeRun&&!complete&&!failed);
   el.hidden=hidden;if(hidden)return;
   let active=0;
@@ -475,10 +493,10 @@ export async function openMatrixSynthesis(c, options={}){
  }
  function syncPhase(){
   if(!inline){renderLiveSteps();return;}
-  const phase=job?.status==='running'||preparing?'running':job?.status==='complete'&&!job.saved&&lastCandidate?.jobId===job.jobId&&$('matrix-poll-retry').hidden?'review':job?'error':'setup';
+  const phase=$('matrix-status').dataset.error?'error':job?.status==='running'||preparing?'running':job?.status==='complete'&&!job.saved&&lastCandidate?.jobId===job.jobId&&$('matrix-poll-retry').hidden?'review':job?'error':'setup';
   const changed=dialog.dataset.phase!==phase;dialog.dataset.phase=phase;
   if(changed){$('matrix-request-settings').open=phase==='setup';$('matrix-result-details').open=false;$('matrix-progress').open=false;}
-  $('matrix-result-details').hidden=phase==='setup';$('matrix-status').hidden=phase==='setup'&&!$('matrix-status').dataset.error;
+  $('matrix-result-details').hidden=phase==='setup'||(options.compact&&phase==='running');$('matrix-status').hidden=phase==='setup'&&!$('matrix-status').dataset.error;
   const showRetry=phase==='error'&&$('matrix-poll-retry').hidden;
   const errActions=dialog.querySelector('.matrix-error-actions'),errClose=dialog.querySelector('.matrix-error-close'),closeX=dialog.querySelector('.matrix-close-x');
   if(errActions)errActions.hidden=!showRetry;
@@ -488,9 +506,10 @@ export async function openMatrixSynthesis(c, options={}){
   renderLiveSteps();
   options.phase?.({phase,cancellable:!$('matrix-stop').disabled,decisions:dialog.querySelector('.matrix-decisions')||options.find?.('matrix-confirm-save')?.parentElement,stop:()=>{$('matrix-stop').click();}});
  }
- const guard=fn=>async event=>{event?.preventDefault();event?.stopPropagation();try{await fn();}catch(error){preparing=false;$('matrix-status').dataset.error='true';setStatus(error.message);$('matrix-start').disabled=job?.status==='running';syncPhase();}};
+ const guard=fn=>async event=>{event?.preventDefault();event?.stopPropagation();try{await fn();}catch(error){preparing=false;$('matrix-status').dataset.error='true';setStatus(matrixFailureMessage(error));if(job?.status!=='running')lockSources(false);$('matrix-start').disabled=job?.status==='running';syncPhase();}};
  const lockSources=locked=>{for(const id of ['matrix-source-name','matrix-source-text','matrix-consent','matrix-source-mode'])$(id).disabled=locked;};
  const sourceInput=$('matrix-source-text');
+ for(const id of ['matrix-source-name','matrix-source-text','matrix-source-mode'])$(id).addEventListener('input',()=>{pendingSubmission=null;});
  sourceInput.readOnly=sourceRefs.length>0;
  let pastedSource='';
  $('matrix-source-mode').addEventListener('change',()=>{
@@ -501,13 +520,13 @@ export async function openMatrixSynthesis(c, options={}){
  const decide=fn=>guard(async()=>{if(deciding)return;deciding=true;lockSources(true);for(const id of ['matrix-confirm-save','matrix-discard','matrix-start'])if($(id))$(id).disabled=true;try{await fn();}finally{deciding=false;if(dialog.isConnected){lockSources(job?.status==='running');if($('matrix-discard'))$('matrix-discard').disabled=false;$('matrix-start').disabled=job?.status==='running';updateConfirm();}}});
  const discardCandidate=async()=>{const candidate=job?.status==='complete'?job:lastCandidate;if(candidate){await api('/api/exams/'+exam.id+'/proposals/'+candidate.jobId+'/discard',{});lastCandidate=null;}};
  for(const id of ['matrix-source-name','matrix-source-text','matrix-source-mode'])$(id).addEventListener('input',()=>{if(job?.status==='running')return;job=null;reviews={};$('matrix-review-pack').disabled=true;$('matrix-audit').textContent='';$('matrix-download').disabled=true;options.clearPreview?.();$('matrix-preview').innerHTML='';$('matrix-checks').innerHTML='';$('matrix-metrics').textContent='';$('matrix-final-check').checked=false;updateConfirm();setStatus('Nguồn đã đổi. Bấm sinh để tạo và kiểm bộ câu theo nguồn mới.');});
- const cancel=async()=>{if(job?.status==='running'){job=await api(base()+'/cancel',{});setStatus(job.status==='cancelled'?'Đã dừng. Bản đề đang lưu được giữ nguyên.':'Tác vụ đã hoàn tất trước khi yêu cầu dừng tới nơi. Hãy xem kết quả trước khi lưu.');}};
+ const cancel=async()=>{if(job?.status==='running'){job=requireMatrixJob(await api(base()+'/cancel',{}),job.jobId);setStatus(job.status==='cancelled'?'Đã dừng. Bản đề đang lưu được giữ nguyên.':'Tác vụ đã hoàn tất trước khi yêu cầu dừng tới nơi. Hãy xem kết quả trước khi lưu.');}};
  if(!inline)dialog.addEventListener('close',()=>{closed=true;cancel().catch(()=>{});},{once:true});
  if(inline)$('matrix-discard').onclick=decide(async()=>{await cancel();await discardCandidate();closed=true;await options.finish('discarded');});
  if(inline)$('matrix-dismiss').onclick=$('matrix-discard').onclick;
  if(inline)$('matrix-view-proposal').onclick=options.viewPreview;
  if(inline)$('matrix-edit-plan').onclick=guard(async()=>{if(job?.status==='running')throw Error('Dừng tác vụ trước khi chỉnh ma trận.');await discardCandidate();closed=true;options.clearPreview();options.editMatrix();});
- function base(){return '/api/exams/'+exam.id+'/proposals/'+job.jobId;}
+ function base(){requireMatrixJob(job);return '/api/exams/'+exam.id+'/proposals/'+encodeURIComponent(job.jobId);}
  function updateConfirm(){
   const questions=job?.proposal?.questions||[];
   const unresolved=status.matrixAgent?Object.entries(reviews).some(([i,r])=>r.observed!==questions[Number(i)]?.level||!r.contentOk):questions.some((q,i)=>reviews[String(i)]?.observed!==q.level||!reviews[String(i)]?.contentOk);
@@ -559,14 +578,16 @@ export async function openMatrixSynthesis(c, options={}){
  }
  async function poll(){
   if(polling)return;polling=true;
+  delete $('matrix-status').dataset.error;
   const retry=$('matrix-poll-retry');
   retry.hidden=true;
+  syncPhase();
   try{while(!closed){
-   const savedReviews=job.reviews;job=await api(base()+'/status');if(savedReviews)job.reviews=savedReviews;
+   const jobId=requireMatrixJob(job).jobId,savedReviews=job.reviews;const nextJob=requireMatrixJob(await api(base()+'/status'),jobId);job=nextJob;if(savedReviews)job.reviews=savedReviews;
    const trace=await api(base()+'/trace');
    renderLiveSteps(trace);
    const latestCheck=trace.findLast(t=>t.event==='generation_result');if(latestCheck)showChecks(latestCheck);
-   $('matrix-trace').innerHTML=trace.map(t=>t.event?'<p>'+esc({run_start:'Trợ lý bắt đầu',provider_model_switch:'Hết quota: chuyển từ '+(t.fromModel||'')+' sang '+(t.toModel||''),provider_key_switch:'Đổi sang key dự phòng (ẩn khóa)',provider_retry:'Thử lại sau lỗi dịch vụ tạm thời',model_start:'Đang gọi '+(t.model||''),model_end:(t.ok?'Đã nhận kết quả từ ':'Lượt gọi chưa đạt: ')+(t.model||''),model_call_start:({agent:'AI đang soạn hoặc sửa bộ câu',repair_stem:'AI đang đặt lại thân câu',level_recheck:'AI đang rà riêng câu có mức mâu thuẫn',blind_content_check:'AI đang giải lại và rà mức',explanation_check:'AI đang đối chiếu lời giải'}[t.purpose]||'Đang gọi AI'),model_call_end:'AI đã trả kết quả lượt xử lý',tool_call:'Trợ lý gọi công cụ '+(t.tool||''),structure_check:'Kiểm cấu trúc',blind_content_check:'Giải lại, rà mức và căn cứ',level_recheck:'Đã rà riêng mức của câu '+(t.ordinal+1),candidate_check:'Tổng hợp kiểm nội dung',generation_result:'Kết quả lần nộp '+t.generationAttempt+(t.reusedFromAttempt?' · Trùng lần '+t.reusedFromAttempt+', chờ sửa bộ câu':''),run_end:'Kết thúc: '+t.status}[t.event]||t.event)+(typeof t.ok==='boolean'?' · '+(t.ok?'Qua bộ kiểm':'Còn vấn đề'):'')+(t.errors?.length?' · '+esc(t.errors.map(errorText).join(' · ')):'')+(t.seconds!==undefined?' · '+Number(t.seconds).toFixed(2)+' giây':'')+'</p>':'<p>Câu '+t.question+' · lượt '+t.attempt+' · '+esc(t.status)+(t.message?' · '+esc(t.message):'')+'</p>').join('');
+   $('matrix-trace').innerHTML=trace.filter(t=>t.event!=='check_report').map(t=>t.event?'<p>'+esc({run_start:'Trợ lý bắt đầu',provider_model_switch:'Hết quota: chuyển từ '+(t.fromModel||'')+' sang '+(t.toModel||''),provider_key_switch:'Đổi sang key dự phòng (ẩn khóa)',provider_retry:'Thử lại sau lỗi dịch vụ tạm thời',model_start:'Đang gọi '+(t.model||''),model_end:(t.ok?'Đã nhận kết quả từ ':'Lượt gọi chưa đạt: ')+(t.model||''),model_call_start:({agent:'AI đang soạn hoặc sửa bộ câu',repair_stem:'AI đang đặt lại thân câu',level_recheck:'AI đang rà riêng câu có mức mâu thuẫn',blind_content_check:'AI đang giải lại và rà mức',explanation_check:'AI đang đối chiếu lời giải'}[t.purpose]||'Đang gọi AI'),model_call_end:'AI đã trả kết quả lượt xử lý',tool_call:'Trợ lý gọi công cụ '+(t.tool||''),structure_check:'Kiểm cấu trúc',blind_content_check:'Giải lại, rà mức và căn cứ',level_recheck:'Đã rà riêng mức của câu '+(t.ordinal+1),candidate_check:'Tổng hợp kiểm nội dung',generation_result:'Kết quả lần nộp '+t.generationAttempt+(t.reusedFromAttempt?' · Trùng lần '+t.reusedFromAttempt+', chờ sửa bộ câu':''),run_end:'Kết thúc: '+t.status}[t.event]||matrixTraceEventLabel(t))+(typeof t.ok==='boolean'?' · '+(t.ok?'Qua bộ kiểm':'Còn vấn đề'):'')+(t.errors?.length?' · '+esc(t.errors.map(errorText).join(' · ')):'')+(t.seconds!==undefined?' · '+Number(t.seconds).toFixed(2)+' giây':'')+'</p>':'<p>Câu '+t.question+' · lượt '+t.attempt+' · '+esc(t.status)+(t.message?' · '+esc(t.message):'')+'</p>').join('');
    const last=trace.at(-1);if(job.status==='running'&&last)setStatus('Đang '+({model_call_start:({agent:'soạn hoặc sửa bộ câu',repair_stem:'đặt lại thân câu',level_recheck:'rà riêng câu có mức mâu thuẫn',blind_content_check:'giải độc lập và rà mức',explanation_check:'đối chiếu lời giải'}[last.purpose]||'gọi model'),model_call_end:'đã nhận kết quả lượt AI',generation_result:last.reusedFromAttempt?'chờ AI sửa bộ câu bị nộp trùng':'xử lý kết quả lần nộp '+last.generationAttempt}[last.event]||'kiểm tra và chờ kết quả AI')+'…');
    if(job.status!=='running')break;
    await new Promise(resolve=>setTimeout(resolve,1000));
@@ -581,6 +602,7 @@ export async function openMatrixSynthesis(c, options={}){
   else {setStatus(job.status==='cancelled'?'Đã dừng. Đề được giữ nguyên.':'Chưa hoàn tất. '+(errorNames[job.errorCode]||job.errorCode)+'. Đề được giữ nguyên.');syncPhase();}
   }catch{
    if(!closed){
+    $('matrix-status').dataset.error='true';
     $('matrix-start').disabled=true;
     retry.hidden=false;
     setStatus('Chưa tải được trạng thái tác vụ. Bấm “Tải lại trạng thái” để tiếp tục theo dõi lượt này.');
@@ -591,24 +613,31 @@ export async function openMatrixSynthesis(c, options={}){
  $('matrix-poll-retry').onclick=()=>poll();
  $('matrix-start').onclick=guard(async()=>{
   if(job?.saved)throw Error('Bộ câu đã lưu. Tải lại trang để đồng bộ trước khi soạn tiếp.');
-  if(job?.status==='running')return;
+  if(preparing||job?.status==='running')return;
   if(count<1||count>30)throw Error('Nhận từ1đến30câu theo ma trận. Hãy chỉnh ma trận.');
   const mode=$('matrix-source-mode').value,useSource=mode!=='general';
   if(mode==='provided'&&(!$('matrix-source-name').value.trim()||sourceInput.value.trim().length<20))throw Error('Điền tên nguồn và ít nhất 20 ký tự nội dung nguồn.');
   if(mode==='attached'&&pendingPages.length)throw Error('Đối chiếu các trang nguồn đã chọn hoặc chọn lại trang trước khi sinh.');
   if(!$('matrix-consent').checked)throw Error('Cần cho phép gửi nguồn tới '+destination+' trước khi sinh.');
   preparing=true;delete $('matrix-status').dataset.error;setStatus('Đang chuẩn bị yêu cầu…');syncPhase();
-  $('matrix-start').disabled=true;$('matrix-confirm-save').disabled=true;$('matrix-progress').open=true;
+  $('matrix-start').disabled=true;$('matrix-confirm-save').disabled=true;$('matrix-progress').open=true;lockSources(true);
   $('matrix-final-check').checked=false;reviews={};
   if(!sameExam())throw Error('Đề đã đổi. Đóng tác vụ này rồi mở lại để dùng phiên bản mới.');
   await c.persist();
   options.clearPreview?.();
+  if(job)pendingSubmission=null;
   job=null;
   source=mode==='provided'?sourceInput.value.trim():'';
-  approval=await api('/api/exams/'+exam.id+'/matrix/approve',{baseRevision,sourceText:source,sourceName:useSource?$('matrix-source-name').value.trim()||'Trang đã chọn trong kho':'Kiến thức chung · không có nguồn đối chiếu',sourceMode:useSource?'provided':'general',...(mode==='attached'?{sources:sourceRefs}:{})});
+  if(!pendingSubmission){
+   approval=await api('/api/exams/'+exam.id+'/matrix/approve',{baseRevision,sourceText:source,sourceName:useSource?$('matrix-source-name').value.trim()||'Trang đã chọn trong kho':'Kiến thức chung · không có nguồn đối chiếu',sourceMode:useSource?'provided':'general',...(mode==='attached'?{sources:sourceRefs}:{})});
+   if(!approval?.plan||!Array.isArray(approval.sources))throw Error('Máy chủ chưa xác nhận được ma trận. Kiểm tra backend rồi thử lại.');
+  }
   setStatus('Trợ lý đang tự sinh và kiểm. Chưa thay câu nào trong đề.');
   $('matrix-preview').innerHTML='';$('matrix-checks').innerHTML='';$('matrix-metrics').textContent='';$('matrix-audit').textContent='';$('matrix-review-pack').disabled=true;
-  job=await api('/api/exams/'+exam.id+'/proposals/generate',{requestId:crypto.randomUUID(),baseRevision,consent:true,requireEvidence:useSource,plan:approval.plan,sources:approval.sources},{'X-PoC-Config':status.config?.fingerprint||'legacy'});
+  const submission={baseRevision,consent:true,requireEvidence:useSource,plan:approval.plan,sources:approval.sources},signature=JSON.stringify(submission);
+  if(pendingSubmission?.signature!==signature)pendingSubmission={signature,requestId:crypto.randomUUID()};
+  job=requireMatrixJob(await api('/api/exams/'+exam.id+'/proposals/generate',{requestId:pendingSubmission.requestId,...submission},{'X-PoC-Config':status.config?.fingerprint||'legacy'}));
+  pendingSubmission=null;
   preparing=false;lockSources(true);$('matrix-inputs').open=false;$('matrix-stop').disabled=false;syncPhase();await poll();
  });
  $('matrix-stop').onclick=guard(async()=>{await cancel();await poll();});
@@ -661,5 +690,6 @@ export async function openMatrixSynthesis(c, options={}){
  syncPhase();
  const latest=await api('/api/exams/'+exam.id+'/proposals/latest');
  if(latest&&latest.baseRevision===baseRevision&&!latest.saved&&!latest.discarded){job=latest;if(latest.input){source=latest.input.sourceText||'';$('matrix-source-text').value=source;$('matrix-source-name').value=latest.input.sourceName||'';approval=latest.input.approval;$('matrix-source-mode').value=approval?.sources?.some(s=>s.locator.kind==='page')&&sourceRefs.length?'attached':approval?.sources?.length?'provided':'general';sourceInput.readOnly=$('matrix-source-mode').value==='attached';if(sourceInput.readOnly)sourceInput.value=attachedPreview;}lockSources(job.status==='running');$('matrix-start').disabled=job.status==='running';$('matrix-stop').disabled=job.status!=='running';syncPhase();await poll();}
+ if(options.autoStart&&!job){$('matrix-consent').checked=true;if(!sourceRefs.length)$('matrix-source-mode').value='general';void $('matrix-start').onclick();}
  return {refresh:updateConfirm};
 }

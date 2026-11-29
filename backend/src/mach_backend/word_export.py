@@ -22,10 +22,24 @@ from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer_label
 from mach_backend.export_assets import render_assets
 from mach_backend.math_word import omml
+from mach_backend.page_geometry import page_geometry
 from mach_backend.rich_patch import project
 
 MATH = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.S)
-FONTS = {"Times New Roman", "Arial", "Calibri"}
+FONTS = {
+    "Times New Roman",
+    "Arial",
+    "Calibri",
+    "Cambria",
+    "Georgia",
+    "Verdana",
+    "Tahoma",
+    "Trebuchet MS",
+    "Arial Narrow",
+    "Courier New",
+    "Garamond",
+    "Palatino Linotype",
+}
 ALIGN = {
     "left": WD_ALIGN_PARAGRAPH.LEFT,
     "center": WD_ALIGN_PARAGRAPH.CENTER,
@@ -416,6 +430,16 @@ class WordWriter:
             Mm(18)
         )
         layout = exam.get("layout") or {}
+        width, height, margins, page_color = page_geometry(layout)
+        section.page_width, section.page_height = Mm(width), Mm(height)
+        section.top_margin, section.right_margin, section.bottom_margin, section.left_margin = map(
+            Mm, margins
+        )
+        if page_color.lower() != "#ffffff":
+            background = OxmlElement("w:background")
+            background.set(qn("w:color"), page_color[1:])
+            self.doc._element.insert(0, background)
+            self.doc.settings.element.append(OxmlElement("w:displayBackgroundShape"))
         font = layout.get("font") if layout.get("font") in FONTS else "Times New Roman"
         size = min(22, max(10, float(layout.get("fontSize") or 15)))
         raw_line_height = layout.get("lineHeight")
@@ -629,7 +653,7 @@ class WordWriter:
             if kind in {"paragraph", "heading"}:
                 p = (
                     container.add_paragraph(
-                        style="Heading " + str(min(3, max(1, int(attrs.get("level", 2)))))
+                        style="Heading " + str(min(6, max(1, int(attrs.get("level", 2)))))
                     )
                     if kind == "heading"
                     else container.add_paragraph()
@@ -637,6 +661,33 @@ class WordWriter:
                 p.alignment = ALIGN.get(attrs.get("textAlign"), WD_ALIGN_PARAGRAPH.LEFT)
                 if indent:
                     p.paragraph_format.left_indent = Mm(7 * indent)
+                for key, prop in (
+                    ("indentLeft", "left_indent"),
+                    ("indentRight", "right_indent"),
+                    ("firstLine", "first_line_indent"),
+                ):
+                    value = attrs.get(key)
+                    if (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(value)
+                    ):
+                        setattr(p.paragraph_format, prop, Pt(max(-120, min(240, value)) * 0.75))
+                for key, prop in (("spaceBefore", "space_before"), ("spaceAfter", "space_after")):
+                    value = attrs.get(key)
+                    if type(value) in (int, float) and math.isfinite(value):
+                        setattr(p.paragraph_format, prop, Pt(max(0, min(96, value)) * 0.75))
+                value = attrs.get("lineHeight")
+                if type(value) in (int, float) and math.isfinite(value):
+                    p.paragraph_format.line_spacing = max(1, min(3, value))
+                for key, prop in (
+                    ("keepNext", "keep_with_next"),
+                    ("keepLines", "keep_together"),
+                    ("widowControl", "widow_control"),
+                    ("breakBefore", "page_break_before"),
+                ):
+                    if key in attrs:
+                        setattr(p.paragraph_format, prop, bool(attrs[key]))
                 if first and prefix:
                     p.add_run(prefix).bold = True
                 if list_id is not None and first:
