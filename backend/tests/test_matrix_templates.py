@@ -135,7 +135,7 @@ def test_matrix_templates_validation_rejects_invalid_inputs(tmp_path: Path):
         cases = [
             _sample_template(rows=[{"topic": "Trống", "type": "mcq", "targets": [0, 0, 0, 0]}]),
             _sample_template(
-                rows=[{"topic": "Quá nhiều", "type": "mcq", "targets": [15, 16, 0, 0]}]
+                rows=[{"topic": "Quá nhiều", "type": "mcq", "targets": [30, 31, 0, 0]}]
             ),
             _sample_template(rows=[{"topic": "Sai loại", "type": "fill", "targets": [1, 0, 0]}]),
             _sample_template(rows=[{"topic": "Bool", "type": "mcq", "targets": [True, 0, 0]}]),

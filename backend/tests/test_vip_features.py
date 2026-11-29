@@ -86,7 +86,8 @@ def _clean_10_point_exam() -> dict:
                 "type": "mcq",
                 "level": i % 4,
                 "points": 1.0,
-                "approved": True,
+                "v": 1,
+                "approval": {"status": "approved", "version": 1},
                 "topic": f"Chủ đề {i + 1}",
                 "stem": stems[i],
                 "options": [

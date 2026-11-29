@@ -35,6 +35,7 @@ TYPE_ALIASES: dict[str, str] = {
     "short_answer": "short",
     "essay": "essay",
 }
+MCQ_LETTERS = "ABCDEF"
 
 # Thời lượng ước lượng (phút) theo (dạng câu, mức nhận thức 0..3).
 ESTIMATED_MINUTES_BY_TYPE_LEVEL: dict[str, tuple[float, float, float, float]] = {
@@ -46,6 +47,7 @@ ESTIMATED_MINUTES_BY_TYPE_LEVEL: dict[str, tuple[float, float, float, float]] = 
 
 _VN_TOKEN_RE = re.compile(r"[0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+")
 _MINUTES_RE = re.compile(r"(\d+(?:[.,]\d+)?)")
+_MATRIX_POINT_SUFFIX_RE = re.compile(r"\s*\((?:[\d.,]+\s*đ|chưa có điểm)(?:\s*·\s*#\d+)?\)$")
 
 
 class ExamAnalyticsInput(BaseModel):
@@ -54,6 +56,7 @@ class ExamAnalyticsInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     questions: list[dict[str, Any]] = Field(default_factory=list)
+    matrix: list[Any] | None = None
     minutes: int | float | str | None = None
     timeMinutes: int | float | str | None = None
     duration: int | float | str | None = None
@@ -129,6 +132,36 @@ def _normalize_level(question: dict[str, Any]) -> int:
     return 0
 
 
+def exam_choice_groups(questions: list[dict[str, Any]], matrix: Any) -> list[str]:
+    """Lấy nhánh từ câu hoặc suy ra từ ô ma trận khi chỉ có một nhánh khớp."""
+    groups_by_cell: dict[tuple[str, str, int], dict[str, str]] = {}
+    for row in matrix if isinstance(matrix, list) else []:
+        if not isinstance(row, dict):
+            continue
+        topic = str(row.get("topic") or "").strip().casefold()
+        topic = _MATRIX_POINT_SUFFIX_RE.sub("", topic) or topic
+        targets = row.get("targets")
+        if not topic or not isinstance(targets, list):
+            continue
+        qtype = _normalize_qtype(row)
+        group = str(row.get("choiceGroup") or "").strip()
+        for level, count in enumerate(targets[:4]):
+            if type(count) is int and count > 0:
+                groups_by_cell.setdefault((topic, qtype, level), {})[group.casefold()] = group
+
+    result: list[str] = []
+    for question in questions:
+        group = str(question.get("choiceGroup") or "").strip()
+        if not group:
+            topic = str(question.get("topic") or question.get("chapter") or "").strip().casefold()
+            cell = (topic, _normalize_qtype(question), _normalize_level(question))
+            candidates = groups_by_cell.get(cell, {})
+            if len(candidates) == 1:
+                group = next(iter(candidates.values()))
+        result.append(group)
+    return result
+
+
 def _parse_points(question: dict[str, Any]) -> float:
     raw = question.get("points")
     if not isinstance(raw, bool) and raw is not None:
@@ -168,14 +201,19 @@ def _parse_exam_minutes(exam: dict[str, Any]) -> float:
 
 
 def _is_approved(question: dict[str, Any]) -> bool:
-    if question.get("approved") is True:
-        return True
     version = question.get("v")
+    if not isinstance(version, (str, int, float, bool)):
+        return False
     for field in ("approval", "check"):
         info = question.get(field)
-        if isinstance(info, dict) and info.get("status") == "approved":
-            if version is None or info.get("version") == version:
-                return True
+        if not isinstance(info, dict) or info.get("status") != "approved":
+            continue
+        checked = info.get("version")
+        if checked == version and (
+            type(checked) is type(version)
+            or (type(checked) in (int, float) and type(version) in (int, float))
+        ):
+            return True
     return False
 
 
@@ -183,24 +221,29 @@ def _mcq_selected_index(question: dict[str, Any]) -> int | None:
     ans = question.get("answer")
     if isinstance(ans, bool):
         return None
-    if isinstance(ans, int) and 0 <= ans < 4:
-        return ans
+    if isinstance(ans, (int, float)) and 0 <= ans < len(MCQ_LETTERS) and ans == int(ans):
+        return int(ans)
     if isinstance(ans, str):
         clean = ans.strip().upper()
-        if clean in {"A", "B", "C", "D"}:
-            return ord(clean) - 65
+        if len(clean) == 1 and clean in MCQ_LETTERS:
+            return MCQ_LETTERS.index(clean)
     return None
 
 
 def _has_valid_answer(question: dict[str, Any], qtype: str) -> tuple[bool, int | None]:
-    """Trả về `(có_đáp_án_hợp_lệ, chỉ_số_mcq_0_3_hoặc_None)`."""
+    """Trả về trạng thái hợp lệ và chỉ số đáp án MCQ nếu có."""
     if question.get("answerKnown") is False:
         return False, None
 
     if qtype == "mcq":
         options = question.get("options")
         idx = _mcq_selected_index(question)
-        if idx is None or not isinstance(options, list) or idx >= len(options):
+        if (
+            idx is None
+            or not isinstance(options, list)
+            or not 2 <= len(options) <= len(MCQ_LETTERS)
+            or idx >= len(options)
+        ):
             return False, None
         if str(options[idx] or "").strip() == "":
             return False, None
@@ -344,6 +387,17 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
         else 10.0
     )
     exam_minutes = _parse_exam_minutes(exam)
+    groups = [group.casefold() for group in exam_choice_groups(questions, exam.get("matrix"))]
+    points = [_parse_points(question) for question in questions]
+    track_points: dict[str, list[float]] = {}
+    for group, pts in zip(groups, points, strict=True):
+        if group:
+            track_points.setdefault(group, []).append(pts)
+    primary_track = max(
+        track_points,
+        key=lambda group: (round(math.fsum(track_points[group]), 4), len(track_points[group])),
+        default=None,
+    )
 
     level_counts = [0, 0, 0, 0]
     level_points = [0.0, 0.0, 0.0, 0.0]
@@ -353,31 +407,22 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
     answer_counts = {"A": 0, "B": 0, "C": 0, "D": 0}
     mcq_letter_sequence: list[tuple[int, str]] = []
 
-    total_points = 0.0
-    common_points = 0.0
-    track_points: dict[str, float] = {}
+    effective_points: list[float] = []
     estimated_minutes = 0.0
     approved_count = 0
     issues: list[dict[str, Any]] = []
     token_sets: list[set[str]] = []
 
-    for idx, q in enumerate(questions):
+    for idx, (q, group, pts) in enumerate(zip(questions, groups, points, strict=True)):
         qtype = _normalize_qtype(q)
         level = _normalize_level(q)
-        pts = _parse_points(q)
-
-        total_points += pts
-        grp = str(q.get("choiceGroup") or "").strip()
-        if not grp:
-            common_points += pts
-        else:
-            grp_key = grp.casefold()
-            track_points[grp_key] = track_points.get(grp_key, 0.0) + pts
-        level_counts[level] += 1
-        level_points[level] += pts
-        type_counts[qtype] += 1
-        type_points[qtype] += pts
-        estimated_minutes += ESTIMATED_MINUTES_BY_TYPE_LEVEL[qtype][level]
+        if not group or group == primary_track:
+            effective_points.append(pts)
+            level_counts[level] += 1
+            level_points[level] += pts
+            type_counts[qtype] += 1
+            type_points[qtype] += pts
+            estimated_minutes += ESTIMATED_MINUTES_BY_TYPE_LEVEL[qtype][level]
 
         if _is_approved(q):
             approved_count += 1
@@ -386,6 +431,8 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
         if qtype == "mcq":
             raw_options = q.get("options")
             opt_list = raw_options if isinstance(raw_options, list) else []
+            for letter in MCQ_LETTERS[4 : len(opt_list)]:
+                answer_counts.setdefault(letter, 0)
             selected_idx = _mcq_selected_index(q)
             selected_is_empty = (
                 q.get("answerKnown") is not False
@@ -416,18 +463,20 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                         }
                     )
             elif mcq_idx is not None:
-                letter = "ABCD"[mcq_idx]
+                letter = MCQ_LETTERS[mcq_idx]
                 answer_counts[letter] += 1
                 mcq_letter_sequence.append((idx, letter))
 
-            non_empty_opts = sum(1 for opt in opt_list[:4] if str(opt or "").strip() != "")
-            if non_empty_opts < 4:
+            non_empty_opts = sum(1 for opt in opt_list if str(opt or "").strip())
+            expected_opts = max(2, len(opt_list))
+            if non_empty_opts < expected_opts:
                 issues.append(
                     {
                         "severity": "warn",
                         "code": "incomplete_options",
                         "message": (
-                            f"Câu {idx + 1} mới có {non_empty_opts}/4 phương án có nội dung."
+                            f"Câu {idx + 1} mới có {non_empty_opts}/{expected_opts} "
+                            "phương án có nội dung."
                         ),
                         "questionIndex": idx,
                     }
@@ -469,10 +518,8 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
 
         token_sets.append(_normalize_vietnamese_tokens(_stem_text(q)))
 
-    effective_total_points = (
-        common_points + max(track_points.values()) if track_points else total_points
-    )
-    total_points_rounded = round(effective_total_points, 4)
+    effective_question_count = len(effective_points)
+    total_points_rounded = round(math.fsum(effective_points), 4)
     points_delta = round(total_points_rounded - target_points, 4)
     estimated_minutes_rounded = round(estimated_minutes, 1)
 
@@ -600,8 +647,8 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             "label": LEVEL_LABELS[lv],
             "count": level_counts[lv],
             "points": round(level_points[lv], 4),
-            "percent": round((level_counts[lv] / total_questions) * 100, 1)
-            if total_questions
+            "percent": round((level_counts[lv] / effective_question_count) * 100, 1)
+            if effective_question_count
             else 0.0,
         }
         for lv in range(4)
@@ -613,18 +660,15 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             "label": label,
             "count": type_counts[qtype],
             "points": round(type_points[qtype], 4),
-            "percent": round((type_counts[qtype] / total_questions) * 100, 1)
-            if total_questions
+            "percent": round((type_counts[qtype] / effective_question_count) * 100, 1)
+            if effective_question_count
             else 0.0,
         }
         for qtype, label in TYPE_LABELS.items()
     ]
 
     answer_distribution = {
-        "A": answer_counts["A"],
-        "B": answer_counts["B"],
-        "C": answer_counts["C"],
-        "D": answer_counts["D"],
+        **answer_counts,
         "totalMcq": total_mcq,
         "maxStreak": max_streak,
         "streakQuestions": streak_questions,
