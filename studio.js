@@ -93,15 +93,41 @@ function menuItem(action,label,icon='',extra=''){return b(action,`<span class="s
 function insertMenu(anchor){showDropdown(anchor,`<div class="menu-list studio-insert-menu" role="menu">${menuItem('formula','Công thức toán','∑')}${menuItem('chemistry','Công thức hoá học','⚗')}<hr>${menuItem('studio-table','Bảng','▦','<span class="menu-chevron">›</span>')}${menuItem('insert-image','Hình','▧')}${menuItem('studio-sketch','Vẽ phác','✎')}${menuItem('geometry','Hình minh họa SVG','◇','<span class="menu-chevron">›</span>')}<hr>${menuItem('metadata','Đầu đề','▤')}${menuItem('studio-question','Câu hỏi','▱','<span class="menu-chevron">›</span>')}${menuItem('studio-paragraph','Nội dung','≡')}${menuItem('studio-layout','Bố cục','▥')}<hr>${menuItem('studio-link','Liên kết','↗')}${menuItem('page-break','Ngắt trang','▯','<kbd>Ctrl+↵</kbd>')}${menuItem('studio-rule','Đường kẻ ngang','—')}</div>`,'document-menu');}
 function tablePicker(anchor){showDropdown(anchor,`<div class="table-picker"><strong id="table-size-label">Chèn bảng</strong><div class="table-grid">${Array.from({length:64},(_,i)=>b('studio-table-size','',`data-rows="${Math.floor(i/8)+1}" data-cols="${i%8+1}" aria-label="Bảng ${Math.floor(i/8)+1} hàng ${i%8+1} cột"`)).join('')}</div><small>Chọn số hàng và cột</small></div>`,'table-picker-panel');$('.table-grid').addEventListener('pointerover',ev=>{const cell=ev.target.closest('button');if(!cell)return;$('#table-size-label').textContent=cell.dataset.rows+' × '+cell.dataset.cols;document.querySelectorAll('.table-grid button').forEach(n=>n.classList.toggle('hover-cell',Number(n.dataset.rows)<=Number(cell.dataset.rows)&&Number(n.dataset.cols)<=Number(cell.dataset.cols)));});}
 let findIndex=0,lastFindMatches=[],findReturnFocus=null;
+export function protectedMathCommandRanges(text){
+ const s=String(text||'');
+ if(!s.includes('\\'))return [];
+ const ranges=[];
+ const mathRe=/\$\$([\s\S]+?)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g;
+ let m;
+ while((m=mathRe.exec(s))){
+  const inner=m[1]??m[2]??m[3]??m[4]??'';
+  const openLen=m[1]!==undefined||m[3]!==undefined||m[4]!==undefined?2:1;
+  const base=m.index+openLen;
+  const cmdRe=/(?:\\{2})+|\\(?:begin|end)\{[A-Za-z*]+\}|\\[A-Za-z]+/g;
+  let cmd;
+  while((cmd=cmdRe.exec(inner))){
+   if(cmd[0].startsWith('\\\\'))continue;
+   ranges.push({start:base+cmd.index,end:base+cmd.index+cmd[0].length});
+  }
+ }
+ return ranges;
+}
+function overlapsProtectedRange(ranges,start,end){
+ return ranges.some(r=>start<r.end&&end>r.start);
+}
 export function collectFindMatches(exam,query,sensitive=false){
  if(!query||!exam?.questions?.length)return [];
+ const protectMath=!String(query).startsWith('\\');
  const needle=sensitive?query:query.toLocaleLowerCase('vi-VN'),matches=[];
  const scan=(q,qIndex,field,subIndex,text,editable=true)=>{
   if(!text)return;
+  const protectedRanges=protectMath?(field==='formula'?protectedMathCommandRanges('$'+text+'$').map(r=>({start:r.start-1,end:r.end-1})):protectedMathCommandRanges(text)):[];
   const hay=sensitive?text:text.toLocaleLowerCase('vi-VN');
   let pos=0;
   while((pos=hay.indexOf(needle,pos))!==-1){
-   matches.push({qId:q.id,qIndex,field,subIndex,start:pos,end:pos+needle.length,editable,snippet:text.slice(Math.max(0,pos-20),pos+needle.length+35)});
+   const end=pos+needle.length;
+   if(protectMath&&overlapsProtectedRange(protectedRanges,pos,end)){pos+=1;continue;}
+   matches.push({qId:q.id,qIndex,field,subIndex,start:pos,end,editable,snippet:text.slice(Math.max(0,pos-20),pos+needle.length+35)});
    pos+=Math.max(1,needle.length);
   }
  };
@@ -118,13 +144,17 @@ export function collectFindMatches(exam,query,sensitive=false){
  }
  return matches;
 }
+function safePatternMatches(text,pattern,protectMath=true){
+ if(!pattern.global)return [];
+ const protectedRanges=protectMath?protectedMathCommandRanges(text):[];
+ return [...text.matchAll(pattern)].filter(m=>!protectMath||!overlapsProtectedRange(protectedRanges,m.index,m.index+m[0].length));
+}
 function preserveRich(doc,before,after){
  if(!doc)return null;
  try{return reconcileEditorRich(doc,before,after);}catch{return null;}
 }
-function replaceStringPreservingRich(text,doc,pattern,replacement){
- if(!pattern.global)return {text,doc};
- const hits=[...text.matchAll(pattern)];
+function replaceStringPreservingRich(text,doc,pattern,replacement,protectMath=true){
+ const hits=safePatternMatches(text,pattern,protectMath);
  if(!hits.length)return {text,doc};
  let cur=text,curDoc=doc;
  for(let i=hits.length-1;i>=0;i--){
@@ -133,6 +163,16 @@ function replaceStringPreservingRich(text,doc,pattern,replacement){
   cur=next;
  }
  return {text:cur,doc:curDoc};
+}
+function replaceCellPreservingMath(text,pattern,replacement,protectMath=true){
+ const hits=safePatternMatches(text,pattern,protectMath);
+ if(!hits.length)return text;
+ let cur=text;
+ for(let i=hits.length-1;i>=0;i--){
+  const m=hits[i];
+  cur=cur.slice(0,m.index)+replacement+cur.slice(m.index+m[0].length);
+ }
+ return cur;
 }
 export function applySingleFindReplacement(exam,match,replacement){
  if(!match?.editable)return false;
@@ -170,10 +210,11 @@ function captureFindState(){const panel=$('.studio-find'),rRow=panel?.querySelec
 function restoreFindAfterChange(state,nextIndex=0){if(!$('.studio-find')){showFind(state.showReplace);findReturnFocus=state.returnFocus;}const qEl=$('#find-query'),rEl=$('#replace-query'),cEl=$('#find-case');if(qEl)qEl.value=state.query;if(rEl)rEl.value=state.replacement;if(cEl)cEl.checked=state.sensitive;findIndex=nextIndex;findMatches();}
 function findMatches(){const query=$('#find-query')?.value||'',sensitive=$('#find-case')?.checked;lastFindMatches=collectFindMatches(c.exam(),query,sensitive);if(findIndex>=lastFindMatches.length)findIndex=0;renderFindMatches();return {query,sensitive,count:lastFindMatches.length};}
 function replaceOne(){flushEditor();if(!lastFindMatches.length)return;const idx=findIndex,match=lastFindMatches[idx];if(!match.editable){c.toast('Công thức tách riêng cần sửa trực tiếp trong khung công thức.');return;}const state=captureFindState();c.change('Thay 1 vị trí trong tài liệu',e=>{applySingleFindReplacement(e,match,state.replacement);});restoreFindAfterChange(state,idx);c.toast('Đã thay 1 vị trí. Có thể hoàn tác.');}
-function replaceAll(){flushEditor();const state=captureFindState(),{query,sensitive,count}=findMatches(),replacement=state.replacement;if(!query||!count)return;const pattern=new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),sensitive?'gu':'giu');c.change('Thay '+count+' vị trí trong tài liệu',e=>{for(const q of e.questions){let changed=false;for(const field of ['stem','explanation']){const docKey=field==='stem'?'richDoc':field+'Doc';const res=replaceStringPreservingRich(q[field],q[docKey],pattern,replacement);if(res.text!==q[field]){q[field]=res.text;q[docKey]=res.doc;if(field==='stem')q.runs=null;changed=true;}}q.options=q.options.map((t,oi)=>{const res=replaceStringPreservingRich(t,Array.isArray(q.optionDocs)?q.optionDocs[oi]:null,pattern,replacement);if(res.text!==t){changed=true;if(Array.isArray(q.optionDocs))q.optionDocs[oi]=res.doc;}return res.text;});for(const r of q.rubric||[]){const res=replaceStringPreservingRich(r.text,r.richDoc,pattern,replacement);if(res.text!==r.text){r.text=res.text;r.richDoc=res.doc;changed=true;}}for(const t of q.tables||[]){for(const row of t?.rows||[]){for(let ci=0;ci<(row?.length||0);ci++){const cell=row[ci];if(typeof cell==='string'){const next=cell.replace(pattern,()=>replacement);if(next!==cell){row[ci]=next;changed=true;}}else if(cell&&typeof cell==='object'&&cell.text!=null){const oldT=String(cell.text),next=oldT.replace(pattern,()=>replacement);if(next!==oldT){cell.text=next;changed=true;}}}}}if(changed){touch(q);check(e,q);}}});restoreFindAfterChange(state,0);c.toast('Đã thay '+count+' vị trí. Có thể hoàn tác cả lần thay.');}
+export function applyAllFindReplacements(e,query,replacement,sensitive=false){if(!query||!e?.questions?.length)return 0;const protectMath=!String(query).startsWith('\\');const pattern=new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),sensitive?'gu':'giu');let replaced=0;for(const q of e.questions){let changed=false;for(const field of ['stem','explanation']){const docKey=field==='stem'?'richDoc':field+'Doc';const hits=safePatternMatches(String(q[field]||''),pattern,protectMath);if(hits.length){const res=replaceStringPreservingRich(q[field],q[docKey],pattern,replacement,protectMath);if(res.text!==q[field]){q[field]=res.text;q[docKey]=res.doc;if(field==='stem')q.runs=null;changed=true;replaced+=hits.length;}}}q.options=(q.options||[]).map((t,oi)=>{const hits=safePatternMatches(String(t||''),pattern,protectMath);if(!hits.length)return t;const res=replaceStringPreservingRich(t,Array.isArray(q.optionDocs)?q.optionDocs[oi]:null,pattern,replacement,protectMath);if(res.text!==t){changed=true;replaced+=hits.length;if(Array.isArray(q.optionDocs))q.optionDocs[oi]=res.doc;}return res.text;});for(const r of q.rubric||[]){const hits=safePatternMatches(String(r.text||''),pattern,protectMath);if(!hits.length)continue;const res=replaceStringPreservingRich(r.text,r.richDoc,pattern,replacement,protectMath);if(res.text!==r.text){r.text=res.text;r.richDoc=res.doc;changed=true;replaced+=hits.length;}}for(const t of q.tables||[]){for(const row of t?.rows||[]){for(let ci=0;ci<(row?.length||0);ci++){const cell=row[ci];if(typeof cell==='string'){const hits=safePatternMatches(cell,pattern,protectMath);if(hits.length){const next=replaceCellPreservingMath(cell,pattern,replacement,protectMath);if(next!==cell){row[ci]=next;changed=true;replaced+=hits.length;}}}else if(cell&&typeof cell==='object'&&cell.text!=null){const oldT=String(cell.text),hits=safePatternMatches(oldT,pattern,protectMath);if(hits.length){const next=replaceCellPreservingMath(oldT,pattern,replacement,protectMath);if(next!==oldT){cell.text=next;changed=true;replaced+=hits.length;}}}}}}if(changed){touch(q);check(e,q);}}return replaced;}
+function replaceAll(){flushEditor();const state=captureFindState(),{query,sensitive,count}=findMatches(),replacement=state.replacement;if(!query||!count)return;let replaced=0;c.change('Thay '+count+' vị trí trong tài liệu',e=>{replaced=applyAllFindReplacements(e,query,replacement,sensitive);});restoreFindAfterChange(state,0);c.toast('Đã thay '+replaced+' vị trí. Có thể hoàn tác cả lần thay.');}
 function showLayout(){const e=c.exam();c.modal('Thiết lập trang',`<form id="studio-layout-form"><div class="layout-preview"><span>A4</span><small>210 × 297 mm</small></div><div class="grid2"><div><label>Phông chữ mặc định</label><select name="font"><option>Times New Roman</option><option>Arial</option><option>Calibri</option></select></div><div><label>Cỡ chữ (pt)</label><input name="size" type="number" min="10" max="22" value="${e.layout?.fontSize||15}"></div></div><label>Lề trang (px trên bản soạn)</label><input name="margin" type="range" min="45" max="110" value="${e.layout?.pageMargin||78}"><p>Giấy A4, các trang và bảng chấm tự sắp theo nội dung. Word/PDF có phân trang riêng khi xuất.</p><div class="modal-foot"><button class="primary" type="submit">Áp dụng</button></div></form>`);$('#studio-layout-form select').value=e.layout?.font||'Times New Roman';}
 function showQuestion(anchor){anchor?.scrollIntoView?.({block:'nearest'});showDropdown(anchor,`<div class="menu-list">${[['mcq','Trắc nghiệm · 4 lựa chọn'],['truefalse','Đúng–sai · 4 nhận định'],['short','Trả lời ngắn'],['essay','Tự luận · đáp án và barem']].map(([type,label])=>b('studio-add-question',label,`class="menu-item" data-type="${type}"`)).join('')}</div>`,'document-menu studio-question-menu');}
-function addQuestion(type){c.change('Thêm câu hỏi '+type,e=>{e.questions.push({id:uid(),v:1,type,stem:'',options:['mcq','truefalse'].includes(type)?['','','','']:[],answer:0,answerKnown:false,answerText:'',truthValues:[false,false,false,false],explanation:'',rubric:[],points:1,topic:'Nội dung mới',level:1,source:null});});const q=c.exam().questions.at(-1);c.setSelected(q.id);document.getElementById('q-'+q.id)?.scrollIntoView({block:'center'});document.querySelector('[data-rich-id="'+q.id+'"] .tiptap')?.focus();}
+function addQuestion(type){const isChoice=['mcq','truefalse'].includes(type);c.change('Thêm câu hỏi '+type,e=>{e.questions.push({id:uid(),v:1,type,stem:'',options:isChoice?['','','','']:[],answer:null,answerKnown:false,answerText:'',truthValues:type==='truefalse'?[null,null,null,null]:[],explanation:'',rubric:[],points:1,topic:'Nội dung mới',level:1,source:null,check:null});});const q=c.exam().questions.at(-1);c.setSelected(q.id);document.getElementById('q-'+q.id)?.scrollIntoView({block:'center'});document.querySelector('[data-rich-id="'+q.id+'"] .tiptap')?.focus();}
 export function figureEditor(q){figureState=clone(q.figure||triangleFigure());const solved=solveFigure(figureState);for(const name of Object.keys(figureState.points))figureState.points[name]=solved.points[name];c.modal('Sửa hình minh họa',`<form id="figure-form" class="visual-figure-form" data-id="${q.id}" data-version="${q.v}"><div class="visual-figure-layout"><div><div class="figure-preview-toolbar"><span>Kéo các điểm màu xanh để điều chỉnh</span>${b('studio-reset-figure','Đặt lại')}</div><div id="figure-preview">${renderFigure(figureState)}</div><p id="figure-error" role="alert"></p></div><aside><h3>Điểm tự do</h3>${Object.entries(figureState.points).map(([name,p])=>`<div class="point-controls"><b>${esc(name)}</b><label>x <input type="number" step="any" value="${p.x}" data-point-name="${name}" data-point-axis="x" aria-label="Tọa độ x điểm ${name}"></label><label>y <input type="number" step="any" value="${p.y}" data-point-name="${name}" data-point-axis="y" aria-label="Tọa độ y điểm ${name}"></label></div>`).join('')}<h3>Hiển thị</h3>${['circle(O,A)',{type:'segment',points:['A','D'],dashed:true}].filter(o=>typeof o!=='string'||solved.points.O).map(o=>`<label class="source-choice"><input type="checkbox" data-figure-object='${JSON.stringify(o)}' ${figureState.objects.some(v=>JSON.stringify(v)===JSON.stringify(o))?'checked':''}> ${typeof o==='string'?'Đường tròn ngoại tiếp':'Đường cao AD'}</label>`).join('')}<label>Chú thích</label><input id="figure-caption" value="${esc(figureState.caption||'')}"><label>Độ rộng hình (px)</label><input name="width" type="number" min="180" max="700" value="${figureState.width||480}"></aside></div><details class="figure-advanced"><summary>Mô tả hình và ràng buộc</summary><textarea id="figure-spec" name="spec" rows="9" spellcheck="false">${esc(JSON.stringify(figureState,null,2))}</textarea></details><div class="modal-foot"><span>Các điểm phụ thuộc được tính lại theo ràng buộc.</span><button class="primary" type="submit">Lưu hình</button></div></form>`);decoratePoints();}
 function previewFigure(next){try{solveFigure(next);figureState=next;syncFigure();$('#figure-error').textContent='';}catch(e){$('#figure-error').textContent=e.message;}}
 function syncFigure(){if(!figureState)return;$('#figure-spec').value=JSON.stringify(figureState,null,2);$('#figure-preview').innerHTML=renderFigure(figureState);decoratePoints();for(const n of document.querySelectorAll('[data-point-axis]'))if(n!==document.activeElement)n.value=Number(figureState.points[n.dataset.pointName][n.dataset.pointAxis].toFixed(2));}

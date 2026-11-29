@@ -380,8 +380,12 @@ function ensureHomeStyles() {
     }
     .header-actions .proactive-bell-btn {
       position: relative;
-      padding: 4px 8px;
-      min-width: 34px;
+      width: 32px;
+      min-width: 32px;
+      height: 32px;
+      min-height: 32px;
+      padding: 0;
+      flex-shrink: 0;
     }
     .proactive-center-head {
       display: flex;
@@ -392,20 +396,22 @@ function ensureHomeStyles() {
     }
     .proactive-bell-badge {
       position: absolute;
-      top: -3px;
-      right: -3px;
+      top: -4px;
+      right: -4px;
       min-width: 17px;
       height: 17px;
       padding: 0 4px;
       border-radius: 999px;
       background: var(--danger, #b91c1c);
       color: #fff;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       line-height: 1;
+      pointer-events: none;
+      box-shadow: 0 0 0 2px var(--bg-surface, #fff);
     }
     @media (max-width: 960px) {
       .home-hero { grid-template-columns: 1fr; }
@@ -413,6 +419,7 @@ function ensureHomeStyles() {
     }
     @media (max-width: 760px) {
       .header-actions .proactive-bell-btn {
+        width: auto;
         min-width: var(--touch-min, 44px);
         min-height: var(--touch-min, 44px);
         padding: 6px;
@@ -435,7 +442,7 @@ function ensureHomeStyles() {
   document.head.appendChild(style);
 }
 
-function formatDateShort(ts) {
+export function formatDateShort(ts) {
   if (!ts) return '';
   try {
     return new Date(ts).toLocaleString('vi-VN', {
@@ -443,10 +450,18 @@ function formatDateShort(ts) {
       minute: '2-digit',
       day: '2-digit',
       month: '2-digit',
+      year: 'numeric',
     });
   } catch {
     return '';
   }
+}
+
+export function formatLocalDateTimeInput(ts) {
+  const d = new Date(ts);
+  if (!Number.isFinite(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export function renderProactiveCardsHTML(digest, state = null) {
@@ -776,19 +791,76 @@ export function openNewReminderModal(ctx) {
         `<option value="${esc(ex.id)}" ${ex.id === cur.id ? 'selected' : ''}>${esc(ex.title || 'Đề chưa đặt tên')}</option>`,
     )
     .join('');
+  const nowMs = Date.now();
+  const minRemindAt = formatLocalDateTimeInput(nowMs);
+  const defaultRemindAt = formatLocalDateTimeInput(nowMs + 24 * 3600 * 1000);
   ctx.modal(
     'Tạo nhắc lịch giáo viên',
     `<form id="new-reminder-form" style="display:flex;flex-direction:column;gap:10px">
       <label>Nội dung nhắc<input name="title" required maxlength="240" placeholder="Ví dụ: Rà lại đáp án đề Toán 11 trước khi in"></label>
       <div class="grid2">
         <label>Loại nhắc<select name="kind"><option value="review">Rà soát đề</option><option value="deadline">Hạn nộp / in đề</option><option value="grading">Chấm bài</option><option value="general">Khác</option></select></label>
-        <label>Thời điểm nhắc<input name="remindAtLocal" type="datetime-local"></label>
+        <label>Thời điểm nhắc<input name="remindAtLocal" type="datetime-local" min="${esc(minRemindAt)}" value="${esc(defaultRemindAt)}"></label>
       </div>
+      <p class="alert" data-reminder-warning role="alert" hidden></p>
       <label>Gắn với đề thi (tùy chọn)<select name="targetId"><option value="">— Không gắn đề cụ thể —</option>${examOptions}</select></label>
       <input type="hidden" name="targetType" value="exam">
       <div class="modal-foot"><button type="button" data-action="close">Hủy</button><button type="submit" class="primary">Lưu nhắc lịch</button></div>
     </form>`,
   );
+  if (typeof document !== 'undefined') {
+    const form = document.getElementById('new-reminder-form');
+    const remindInput = form?.querySelector?.('input[name="remindAtLocal"]');
+    const warnEl = form?.querySelector?.('[data-reminder-warning]');
+    const syncReminderValidity = () => {
+      if (!remindInput) return true;
+      const raw = String(remindInput.value || '').trim();
+      if (!raw) {
+        remindInput.setCustomValidity?.('');
+        if (warnEl) {
+          warnEl.textContent = '';
+          warnEl.hidden = true;
+        }
+        return true;
+      }
+      const ts = new Date(raw).getTime();
+      if (!Number.isFinite(ts) || ts <= Date.now()) {
+        const msg = 'Thời điểm nhắc phải ở tương lai, không thể chọn ngày trong quá khứ.';
+        remindInput.setCustomValidity?.(msg);
+        if (warnEl) {
+          warnEl.textContent = msg;
+          warnEl.hidden = false;
+        }
+        return false;
+      }
+      remindInput.setCustomValidity?.('');
+      if (warnEl) {
+        warnEl.textContent = '';
+        warnEl.hidden = true;
+      }
+      return true;
+    };
+    remindInput?.addEventListener?.('input', syncReminderValidity);
+    remindInput?.addEventListener?.('change', syncReminderValidity);
+    form?.addEventListener?.(
+      'invalid',
+      (ev) => {
+        if (ev.target === remindInput) {
+          syncReminderValidity();
+          const msg =
+            remindInput.validationMessage || 'Thời điểm nhắc phải ở tương lai, không thể chọn ngày trong quá khứ.';
+          if (warnEl) {
+            warnEl.textContent = msg;
+            warnEl.hidden = false;
+          }
+          ctx?.toast?.(msg);
+        } else if (ev.target?.name === 'title') {
+          ctx?.toast?.('Nhập nội dung nhắc lịch.');
+        }
+      },
+      true,
+    );
+  }
 }
 
 async function patchCampaignAction(cid, payload, successMessage, ctx) {
@@ -1080,6 +1152,9 @@ export async function handleHomeSubmit(form, ctx) {
     const remindStr = String(fd.get('remindAtLocal') || '').trim();
     const remindAt = remindStr ? new Date(remindStr).getTime() : Date.now() + 24 * 3600 * 1000;
     if (remindStr && !Number.isFinite(remindAt)) throw Error('Thời điểm nhắc chưa hợp lệ.');
+    if (remindStr && remindAt <= Date.now()) {
+      throw Error('Thời điểm nhắc phải ở tương lai, không thể chọn ngày trong quá khứ.');
+    }
     const targetId = String(fd.get('targetId') || '').trim();
     const targetType = targetId ? String(fd.get('targetType') || 'exam').trim() || 'exam' : '';
     let res;

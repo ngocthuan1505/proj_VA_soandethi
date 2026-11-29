@@ -539,7 +539,8 @@ def exam_html(
         if not figures:
             raise AIError("unsupported_export", "Thiếu bản dựng biểu đồ Bảng 1; không bỏ dữ kiện.")
         body += (
-            '<section class="linked-data"><p><b>Bảng 1. Dữ kiện liên kết</b></p>'
+            '<section class="linked-data" data-exam-linked-data>'
+            "<p><b>Bảng 1. Dữ kiện liên kết</b></p>"
             "<table><tr><th>Mục</th><th>Giá trị</th></tr>"
         )
         body += "".join(
@@ -562,12 +563,15 @@ def exam_html(
     rendered_elective_box = False
     current_track_key: str | None = None
     for i, q in enumerate(exam["questions"]):
+        section_id = ""
         if q.get("figure") and not figures:
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
         if track_plan is not None:
             grp = str(q.get("choiceGroup") or "").strip()
             grp_key = grp.casefold() if grp else ""
             if not grp_key:
+                section_id = "common"
+                current_track_key = None
                 if not rendered_common:
                     rendered_common = True
                     pts_suffix = (
@@ -575,8 +579,13 @@ def exam_html(
                         if track_plan["common_p100"] > 0
                         else ""
                     )
-                    body += f'<h2 class="exam-part-heading">PHẦN CHUNG{plain(pts_suffix)}</h2>'
+                    body += (
+                        '<h2 class="exam-part-heading" data-exam-section-header '
+                        f'data-section-id="common">PHẦN CHUNG{plain(pts_suffix)}</h2>'
+                    )
             else:
+                t_idx = track_plan["track_index"][grp_key]
+                section_id = f"elective track-{t_idx}"
                 if not rendered_elective_box:
                     rendered_elective_box = True
                     track_labels = " / ".join(
@@ -584,25 +593,29 @@ def exam_html(
                         for idx, (_, name) in enumerate(track_plan["tracks"], 1)
                     )
                     body += (
-                        '<div class="choice-track-banner" role="note">'
+                        '<div class="choice-track-banner" role="note" '
+                        'data-exam-section-header data-section-id="elective">'
                         "<strong>PHẦN RIÊNG — Thí sinh chỉ chọn làm MỘT "
                         "trong các hướng sau:</strong> "
-                        f"{plain(track_labels)}.</div>"
+                        f'<span class="choice-track-list">{plain(track_labels)}.</span></div>'
                     )
                 if grp_key != current_track_key:
                     current_track_key = grp_key
-                    t_idx = track_plan["track_index"][grp_key]
                     t_name = track_plan["track_names"][grp_key]
                     t_pts = track_plan["track_p100"].get(grp_key, 0)
                     pts_suffix = f" ({format_points_vi(t_pts)})" if t_pts > 0 else ""
                     body += (
-                        f'<h3 class="choice-track-heading">'
+                        '<h3 class="choice-track-heading" data-exam-section-header '
+                        f'data-section-id="track-{t_idx}">'
                         f"Hướng {t_idx}: {plain(t_name)}{plain(pts_suffix)}</h3>"
                     )
 
+        pid = str(q.get("passageId") if q.get("passageId") is not None else "").strip()
+        gid = str(q.get("groupId") if q.get("groupId") is not None else "").strip()
+        passage_key = html.escape(f"p:{pid}" if pid else f"g:{gid}" if gid else f"q:{i}")
         passage = resolve_question_passage(q, passages_catalog, rendered_passages)
         if passage is not None:
-            body += '<div class="passage">'
+            body += f'<div class="passage" data-exam-passage="{passage_key}">'
             if passage["title"]:
                 body += f"<b>{inline_html(passage['title'])}</b>"
             if passage["lead"]:
@@ -614,7 +627,14 @@ def exam_html(
             body += "</div>"
         score = " (" + plain(points(q["points"])) + ")" if q.get("points") is not None else ""
         page_class = ' class="page-break"' if q.get("pageBreak") else ""
-        slide_attr = " data-exam-question" if presenting else ""
+        slide_attr = ""
+        if presenting:
+            slide_attr = (
+                f' data-exam-question data-section-id="{section_id}"'
+                f' data-passage-id="{passage_key}"'
+            )
+            if uses_table(q):
+                slide_attr += " data-uses-linked-data"
         body += f"<section{page_class}{slide_attr}><b>Câu {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
@@ -638,13 +658,24 @@ def exam_html(
             return inline_html(val)
 
         for table in q.get("tables", []):
+            caption = table.get("caption") or table.get("title")
+            headers = table.get("headers")
             body += (
                 "<table>"
+                + (f"<caption>{inline_html(caption)}</caption>" if caption else "")
+                + (
+                    "<thead><tr>"
+                    + "".join(f'<th scope="col">{inline_html(str(v))}</th>' for v in headers)
+                    + "</tr></thead>"
+                    if isinstance(headers, list) and headers
+                    else ""
+                )
+                + "<tbody>"
                 + "".join(
                     "<tr>" + "".join("<td>" + table_cell_html(v) + "</td>" for v in row) + "</tr>"
                     for row in table.get("rows", [])
                 )
-                + "</table>"
+                + "</tbody></table>"
             )
         for image in q.get("images", []):
             body += _image_html(image.get("data", ""), image.get("caption", ""))
@@ -863,7 +894,7 @@ _POSITION_DEPENDENT = re.compile(
     r"\b[A-D]\b|(?i:(?:cả|hai|ba|bốn|tất cả|mọi|một trong (?:hai|ba))\s*"
     r"(?:hai|ba|bốn|ý|đáp án|phương án|lựa chọn|câu)|"
     r"(?:tất cả|không có).{0,30}(?:trên|sau|đầu|cuối)|"
-    r"phương án (?:đầu|cuối|trên|dưới|[a-d]\b)|(?:chọn|đáp án)\s*\(?[a-d]\b|"
+    r"phương án (?:đầu|cuối|trên|dưới|[a-f]\b)|(?:chọn|đáp án)\s*\(?[a-f]\b|"
     r"(?:câu|bài|hình|bảng)\s*(?:trước|sau|trên|dưới)|all of|none of|both)",
 )
 _QUESTION_REFERENCE = re.compile(r"\b(?:câu|bài)\s*(?:số\s*)?(\d+)\b", re.IGNORECASE)
@@ -888,7 +919,7 @@ _RELATIVE_QUESTION_REF = re.compile(
     r"\b(?:câu|bài)\s*(?:trước|sau|trên|dưới|kế\s*trước|vừa\s*rồi)\b",
     re.IGNORECASE,
 )
-_OPTION_LABELS = ("A", "B", "C", "D")
+_OPTION_LABELS = "ABCDEF"
 
 
 def _extract_rich_doc_text(node: Any, depth: int = 0) -> str:
@@ -1096,11 +1127,11 @@ def describe_variant_option_mapping(original_question, variant_question):
     if (
         not isinstance(original_options, list)
         or not isinstance(variant_options, list)
-        or len(original_options) != 4
-        or len(variant_options) != 4
+        or not 2 <= len(original_options) <= len(_OPTION_LABELS)
+        or len(variant_options) != len(original_options)
         or any(not isinstance(opt, str) or not opt.strip() for opt in original_options)
         or any(not isinstance(opt, str) or not opt.strip() for opt in variant_options)
-        or len(set(original_options)) != 4
+        or len(set(original_options)) != len(original_options)
         or set(original_options) != set(variant_options)
     ):
         return {
@@ -1259,6 +1290,8 @@ def _plan_variant_units(questions, ids):
         questions[i].get("type", "mcq") != first.get("type", "mcq")
         or uses_table(questions[i]) != uses_table(first)
         or questions[i].get("sectionId") != first.get("sectionId")
+        or str(questions[i].get("choiceGroup") or "").strip().casefold()
+        != str(first.get("choiceGroup") or "").strip().casefold()
         for i in span_indices
     ):
         raise AIError(
@@ -1366,16 +1399,17 @@ def shuffle_variant_question(question, offset):
     if (
         question.get("type", "mcq") != "mcq"
         or not isinstance(options, list)
-        or len(options) != 4
+        or not 2 <= len(options) <= len(_OPTION_LABELS)
         or any(not isinstance(option, str) or not option.strip() for option in options)
-        or len(set(options)) != 4
-        or (docs is not None and (not isinstance(docs, list) or len(docs) > 4))
+        or len(set(options)) != len(options)
+        or (docs is not None and (not isinstance(docs, list) or len(docs) > len(options)))
     ):
         return question
     texts = [question.get("stem"), question.get("explanation"), *options]
     if any(_POSITION_DEPENDENT.search(text) for text in texts if isinstance(text, str)):
         return question
-    order = [(i + offset % 3 + 1) % 4 for i in range(4)]
+    size = len(options)
+    order = [(i + offset % (size - 1) + 1) % size for i in range(size)]
     answer = saved_answer(question)
     result = {**question, "options": [options[i] for i in order]}
     if docs is not None:
@@ -1383,6 +1417,28 @@ def shuffle_variant_question(question, offset):
     if type(answer) is int:
         result["answer"] = order.index(answer)
     return result
+
+
+def variant_section_unit_counts(questions, sections):
+    if any(not isinstance(question, dict) for question in questions):
+        raise AIError("invalid_variant", "Danh sách câu hỏi không hợp lệ.", http_status=400)
+    counts = []
+    seen_ids: set[str] = set()
+    for section in sections:
+        ids = section.get("questionIds") if isinstance(section, dict) else None
+        if (
+            not isinstance(ids, list)
+            or not 2 <= len(ids) <= 300
+            or any(not isinstance(value, str) or not value or value in seen_ids for value in ids)
+        ):
+            raise AIError(
+                "invalid_variant",
+                "Mỗi phần trộn phải có ít nhất hai câu và không trùng câu giữa các phần.",
+                http_status=400,
+            )
+        counts.append(len(_plan_variant_units(questions, ids)["units"]))
+        seen_ids.update(ids)
+    return counts
 
 
 def exam_variant(exam, variant):
@@ -1397,27 +1453,16 @@ def exam_variant(exam, variant):
             raise AIError(
                 "invalid_variant", "Chọn ít nhất hai câu và một mã đề hợp lệ.", http_status=400
             )
-        seen_ids: set[str] = set()
+        sections = variant["sections"]
+        unit_counts = variant_section_unit_counts(questions, sections)
         current_exam = {**exam, "questions": list(questions)}
-        for sec in variant["sections"]:
-            sec_ids = sec.get("questionIds") if isinstance(sec, dict) else None
-            if (
-                not isinstance(sec_ids, list)
-                or len(sec_ids) < 2
-                or any(i in seen_ids for i in sec_ids)
-            ):
-                raise AIError(
-                    "invalid_variant",
-                    "Mỗi phần trộn phải có ít nhất hai câu và không trùng câu giữa các phần.",
-                    http_status=400,
-                )
-            seen_ids.update(sec_ids)
+        for sec, unit_count in zip(sections, unit_counts, strict=True):
             current_exam = exam_variant(
                 current_exam,
                 {
-                    "questionIds": sec_ids,
+                    "questionIds": sec["questionIds"],
                     "shuffleOptions": bool(sec.get("shuffleOptions", False)),
-                    "offset": offset % len(sec_ids),
+                    "offset": offset % min(6, unit_count),
                 },
             )
         code = str(101 + offset)
@@ -1480,7 +1525,7 @@ def exam_variant(exam, variant):
                     head_idx,
                 )
                 if moved_idx != head_idx:
-                    for header_field in ("passageTitle", "passageText"):
+                    for header_field in ("passageTitle", "passageLead", "passageText"):
                         header_value = orig_head.get(header_field)
                         if not (isinstance(header_value, str) and header_value.strip()):
                             continue
@@ -1702,21 +1747,18 @@ def preview_exam_variant(payload):
     variant_cfg = payload.get("variant")
     variant = exam_variant(exam, variant_cfg)
     max_variants = 1
-    if isinstance(variant_cfg, dict) and isinstance(variant_cfg.get("questionIds"), list):
-        max_variants = min(
-            6, len(_plan_variant_units(exam["questions"], variant_cfg["questionIds"])["units"])
-        )
-    elif (
+    if (
         isinstance(variant_cfg, dict)
         and isinstance(variant_cfg.get("sections"), list)
         and variant_cfg["sections"]
     ):
-        sec_counts = [
-            len(_plan_variant_units(exam["questions"], sec["questionIds"])["units"])
-            for sec in variant_cfg["sections"]
-            if isinstance(sec, dict) and isinstance(sec.get("questionIds"), list)
-        ]
-        max_variants = min(6, max(sec_counts, default=1))
+        max_variants = min(
+            6, max(variant_section_unit_counts(exam["questions"], variant_cfg["sections"]))
+        )
+    elif isinstance(variant_cfg, dict) and isinstance(variant_cfg.get("questionIds"), list):
+        max_variants = min(
+            6, len(_plan_variant_units(exam["questions"], variant_cfg["questionIds"])["units"])
+        )
 
     variant_passages_catalog = build_passages_catalog(variant)
     seen_catalog_passages: set[str] = set()
@@ -1834,9 +1876,17 @@ def export_variant_pack(payload, directory, origin):
         raise AIError("unsupported_export", "Chọn Word, PDF hoặc HTML để xuất bộ mã.")
     shuffle_options = payload.get("shuffleOptions", False)
     settings = {"questionIds": ids, "shuffleOptions": shuffle_options}
+    sections = payload.get("sections")
+    if isinstance(sections, list) and sections:
+        settings["sections"] = sections
+        shuffle_options = any(
+            isinstance(section, dict) and section.get("shuffleOptions") for section in sections
+        )
     first = exam_variant(exam, {**settings, "offset": 0})
-    plan = _plan_variant_units(exam["questions"], ids)
-    variant_count = min(6, len(plan["units"]))
+    if isinstance(sections, list) and sections:
+        variant_count = min(6, max(variant_section_unit_counts(exam["questions"], sections)))
+    else:
+        variant_count = min(6, len(_plan_variant_units(exam["questions"], ids)["units"]))
     variants = [
         first,
         *[exam_variant(exam, {**settings, "offset": offset}) for offset in range(1, variant_count)],
@@ -2043,6 +2093,17 @@ def export_file(payload, directory, origin):
         rendered = {"figures": [], "math": {}}
         if format_ != "docx":
             formulas, figures = export_inputs(exam, is_teacher)
+            if format_ == "html":
+                for question in exam["questions"]:
+                    for table in question.get("tables", []):
+                        headers = table.get("headers")
+                        labels = [table.get("caption") or table.get("title") or ""]
+                        if isinstance(headers, list):
+                            labels.extend(headers)
+                        for label in labels:
+                            formulas.extend(
+                                value for is_math, value in math_parts(str(label)) if is_math
+                            )
             rendered = render_assets(formulas, figures, chrome_path())
         content = (
             exam_html(

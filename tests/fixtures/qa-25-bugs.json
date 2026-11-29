@@ -1,0 +1,305 @@
+{
+  "mixedExam": {
+    "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065200",
+    "title": "Đề kiểm thử nhiều dạng câu",
+    "subject": "Toán",
+    "grade": "10",
+    "minutes": 45,
+    "questions": [
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065201",
+        "v": 1,
+        "sectionId": "mcq",
+        "type": "mcq",
+        "level": 0,
+        "points": 0.4,
+        "stem": "Số nào là số chẵn?",
+        "options": ["2", "3"],
+        "answer": 0,
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065202",
+        "v": 1,
+        "sectionId": "mcq",
+        "type": "mcq",
+        "level": 0,
+        "points": 0.4,
+        "stem": "Tính $3+4$.",
+        "options": ["6", "7", "8"],
+        "answer": 1,
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065203",
+        "v": 1,
+        "sectionId": "mcq",
+        "type": "mcq",
+        "level": 0,
+        "points": 0.4,
+        "stem": "Tính $3^2$.",
+        "options": ["3", "6", "8", "9"],
+        "answer": 3,
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065204",
+        "v": 1,
+        "sectionId": "mcq",
+        "type": "mcq",
+        "level": 1,
+        "points": 0.4,
+        "stem": "Số nào là nghiệm của $x+4=15$?",
+        "options": ["7", "8", "9", "10", "11"],
+        "answer": 4,
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065205",
+        "v": 1,
+        "sectionId": "mcq",
+        "type": "mcq",
+        "level": 1,
+        "points": 0.4,
+        "stem": "Tính $\\frac{3}{4}$ của 24.",
+        "options": ["4", "6", "8", "12", "16", "18"],
+        "answer": 5,
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065206",
+        "v": 1,
+        "sectionId": "truefalse",
+        "type": "truefalse",
+        "level": 1,
+        "points": 2,
+        "stem": "Xét số nguyên 12. Đánh dấu đúng hoặc sai cho từng nhận định.",
+        "options": ["12 chia hết cho 3.", "12 là số lẻ.", "12 là số nguyên tố.", "12 chia hết cho 4."],
+        "answer": null,
+        "truthValues": [true, false, false, true],
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065207",
+        "v": 1,
+        "sectionId": "truefalse",
+        "type": "truefalse",
+        "level": 1,
+        "points": 2,
+        "stem": "Xét số nguyên 9. Đánh dấu đúng hoặc sai cho từng nhận định.",
+        "options": ["9 chia hết cho 2.", "9 là bình phương của 3.", "9 chia hết cho 3.", "9 là số nguyên tố."],
+        "answer": null,
+        "truthValues": [false, true, true, false],
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065208",
+        "v": 1,
+        "sectionId": "short",
+        "type": "short",
+        "level": 1,
+        "points": 1,
+        "stem": "Rút gọn phân số $\\frac{6}{8}$.",
+        "options": [],
+        "answer": "3/4",
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065209",
+        "v": 1,
+        "sectionId": "short",
+        "type": "short",
+        "level": 1,
+        "points": 1,
+        "stem": "Đổi $-\\frac{25}{2}$ sang số thập phân.",
+        "options": [],
+        "answer": "-12,5",
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065210",
+        "v": 1,
+        "sectionId": "essay",
+        "type": "essay",
+        "level": 2,
+        "points": 2,
+        "stem": "Giải phương trình $2x+1=7$ và trình bày các bước biến đổi.",
+        "options": [],
+        "answer": null,
+        "answerKnown": false,
+        "truthValues": [],
+        "rule": null,
+        "explanation": "Trừ hai vế cho 1 được $2x=6$. Chia hai vế cho 2 được $x=3$."
+      }
+    ]
+  },
+  "variant": {
+    "offset": 1,
+    "sections": [
+      {
+        "questionIds": [
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065201",
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065202",
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065203",
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065204",
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065205"
+        ],
+        "shuffleOptions": true
+      },
+      {
+        "questionIds": [
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065206",
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065207"
+        ],
+        "shuffleOptions": false
+      },
+      {
+        "questionIds": [
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065208",
+          "31ac65fc-2a95-49ca-bfc8-94a7d1065209"
+        ],
+        "shuffleOptions": false
+      }
+    ]
+  },
+  "draftQuestions": [
+    {
+      "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065211",
+      "v": 1,
+      "type": "mcq",
+      "level": 0,
+      "stem": "Số nào lớn hơn 3?",
+      "options": ["4", "2"],
+      "answer": null,
+      "answerKnown": false
+    },
+    {
+      "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065212",
+      "v": 1,
+      "type": "truefalse",
+      "level": 0,
+      "stem": "Xét các tính chất của số 10.",
+      "options": ["10 là số chẵn.", "10 chia hết cho 3.", "10 chia hết cho 5.", "10 là số nguyên tố."],
+      "answer": null,
+      "truthValues": [null, null, null, null],
+      "answerKnown": false
+    },
+    {
+      "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065213",
+      "v": 1,
+      "type": "short",
+      "level": 0,
+      "stem": "Tính $2+5$.",
+      "options": [],
+      "answer": null,
+      "truthValues": [],
+      "answerKnown": false,
+      "rule": null
+    }
+  ],
+  "twoTrackExam": {
+    "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065220",
+    "title": "Đề kiểm thử hai hướng tự chọn",
+    "subject": "Toán",
+    "grade": "10",
+    "minutes": 45,
+    "instructions": "Làm phần chung và chọn một trong hai hướng A hoặc B.",
+    "matrix": [
+      {"topic": "Số học", "type": "mcq", "targets": [1, 0, 0, 0], "points": 2},
+      {"topic": "Phương trình", "type": "essay", "targets": [0, 0, 1, 0], "points": 8, "choiceGroup": "A"},
+      {"topic": "Phân số", "type": "short", "targets": [0, 2, 0, 0], "points": 4, "choiceGroup": "B"}
+    ],
+    "questions": [
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065221",
+        "v": 1,
+        "type": "mcq",
+        "topic": "Số học",
+        "level": 0,
+        "points": 2,
+        "stem": "Số nào chia hết cho 5?",
+        "options": ["15", "16"],
+        "answer": 0,
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065222",
+        "v": 1,
+        "type": "essay",
+        "topic": "Phương trình",
+        "level": 2,
+        "points": 8,
+        "choiceGroup": "A",
+        "stem": "Giải và nêu điều kiện xác định của phương trình $\\frac{x+2}{x-1}=2$.",
+        "options": [],
+        "answer": null,
+        "answerKnown": false,
+        "explanation": "Điều kiện $x\\ne 1$. Nhân hai vế với $x-1$, được $x+2=2x-2$, suy ra $x=4$, thỏa điều kiện."
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065223",
+        "v": 1,
+        "type": "short",
+        "topic": "Phân số",
+        "level": 1,
+        "points": 4,
+        "choiceGroup": "B",
+        "stem": "Rút gọn phân số $\\frac{6}{10}$.",
+        "options": [],
+        "answer": "3/5",
+        "answerKnown": true
+      },
+      {
+        "id": "31ac65fc-2a95-49ca-bfc8-94a7d1065224",
+        "v": 1,
+        "type": "short",
+        "topic": "Phân số",
+        "level": 1,
+        "points": 4,
+        "choiceGroup": "B",
+        "stem": "Tính $\\frac{1}{2}+\\frac{1}{3}$.",
+        "options": [],
+        "answer": "5/6",
+        "answerKnown": true
+      }
+    ]
+  },
+  "expected": {
+    "answersByQuestionId": {
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065201": {"index": 0, "letter": "A", "text": "2"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065202": {"index": 1, "letter": "B", "text": "7"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065203": {"index": 3, "letter": "D", "text": "9"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065204": {"index": 4, "letter": "E", "text": "11"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065205": {"index": 5, "letter": "F", "text": "18"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065206": {
+        "truthValues": [true, false, false, true],
+        "trueStatements": ["12 chia hết cho 3.", "12 chia hết cho 4."]
+      },
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065207": {
+        "truthValues": [false, true, true, false],
+        "trueStatements": ["9 là bình phương của 3.", "9 chia hết cho 3."]
+      },
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065208": {
+        "text": "3/4",
+        "acceptedResponses": ["3/4", "75%", "$\\frac{3}{4}$", "$75\\%$"]
+      },
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065209": {"text": "-12,5"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065210": {"answer": null, "solutionContains": "$x=3$"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065211": {"answer": null},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065212": {"answer": null, "truthValues": [null, null, null, null]},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065213": {"answer": null},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065221": {"index": 0, "letter": "A", "text": "15"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065222": {"answer": null, "solutionContains": "$x=4$"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065223": {"text": "3/5"},
+      "31ac65fc-2a95-49ca-bfc8-94a7d1065224": {"text": "5/6"}
+    },
+    "mixedExamPoints": 10,
+    "twoTrackPoints": {
+      "common": 2,
+      "byChoiceGroup": {"A": 8, "B": 8},
+      "effectiveByChoiceGroup": {"A": 10, "B": 10},
+      "listedTotal": 18,
+      "matrixPercentages": {"common": 20, "A": 80, "B": 80}
+    }
+  }
+}

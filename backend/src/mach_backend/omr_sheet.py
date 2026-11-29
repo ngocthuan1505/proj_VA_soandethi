@@ -180,6 +180,7 @@ body {
   display: flex;
   gap: 1.6mm;
 }
+.mcq-bubbles-wide { gap: 0.65mm; }
 .tf-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -252,9 +253,11 @@ body {
 }
 """.strip()
 
+SHORT_MAX_COLUMNS = 6
 SHORT_ROW_SYMBOLS: tuple[str, ...] = (
     "-",
     ",",
+    "/",
     "0",
     "1",
     "2",
@@ -300,18 +303,17 @@ def _bubble(label: str, *, filled: bool = False) -> str:
     return f'<span class="{cls}"{extra}>{_esc(label)}</span>'
 
 
-def _extract_mcq_answer_index(question: dict[str, Any]) -> int | None:
+def _extract_mcq_answer_index(question: dict[str, Any], option_count: int) -> int | None:
     if question.get("answerKnown") is False:
         return None
     ans = question.get("answer")
     if isinstance(ans, bool):
         return None
-    if isinstance(ans, int) and 0 <= ans < 4:
-        return ans
     if isinstance(ans, str):
-        clean = ans.strip().upper()
-        if clean in {"A", "B", "C", "D"}:
-            return ord(clean) - 65
+        letter = ans.strip().upper()
+        ans = ord(letter) - ord("A") if len(letter) == 1 else None
+    if isinstance(ans, int) and 0 <= ans < option_count:
+        return ans
     return None
 
 
@@ -341,16 +343,13 @@ def _extract_truefalse_values(question: dict[str, Any]) -> list[bool | None]:
 
 def _extract_short_chars(question: dict[str, Any]) -> list[str]:
     if question.get("answerKnown") is False:
-        return ["", "", "", ""]
+        return []
     raw = question.get("answerText")
     if not isinstance(raw, str) or not raw.strip():
         ans = question.get("answer")
         raw = str(ans) if isinstance(ans, (str, int, float)) and not isinstance(ans, bool) else ""
     cleaned = raw.strip().replace(" ", "").replace(".", ",")
-    valid_chars = [ch for ch in cleaned if ch in SHORT_ROW_SYMBOLS][:4]
-    while len(valid_chars) < 4:
-        valid_chars.append("")
-    return valid_chars
+    return [ch for ch in cleaned if ch in SHORT_ROW_SYMBOLS][:SHORT_MAX_COLUMNS]
 
 
 def _render_digit_grid(title: str, cols: int, filled_digits: list[str] | None = None) -> str:
@@ -395,15 +394,18 @@ def _render_part1_mcq(questions: list[dict[str, Any]], *, teacher: bool) -> str:
         rows: list[str] = []
         for offset, q in enumerate(chunk):
             q_num = start + offset + 1
-            correct_idx = _extract_mcq_answer_index(q) if teacher else None
+            options = q.get("options")
+            option_count = min(6, len(options)) if isinstance(options, list) and options else 4
+            correct_idx = _extract_mcq_answer_index(q, option_count) if teacher else None
+            bubble_class = "mcq-bubbles mcq-bubbles-wide" if option_count > 4 else "mcq-bubbles"
             bubbles = "".join(
                 _bubble(letter, filled=(correct_idx == opt_idx))
-                for opt_idx, letter in enumerate(("A", "B", "C", "D"))
+                for opt_idx, letter in enumerate("ABCDEF"[: max(4, option_count)])
             )
             rows.append(
                 f'<div class="mcq-row" data-q="{q_num}">'
                 f'<span class="mcq-num">{q_num}.</span>'
-                f'<span class="mcq-bubbles">{bubbles}</span>'
+                f'<span class="{bubble_class}">{bubbles}</span>'
                 f"</div>"
             )
         cols_html.append(f'<div class="mcq-col">{"".join(rows)}</div>')
@@ -465,13 +467,13 @@ def _render_part3_short(questions: list[dict[str, Any]], *, teacher: bool) -> st
         )
     cards: list[str] = []
     for idx, q in enumerate(questions, 1):
-        chars = _extract_short_chars(q) if teacher else ["", "", "", ""]
+        # Phiếu học sinh đủ ô mà không lộ độ dài đáp án.
+        chars = _extract_short_chars(q) if teacher else [""] * SHORT_MAX_COLUMNS
+        chars += [""] * max(0, 4 - len(chars))
         write_row = "".join(f'<td class="write-cell">{_esc(ch)}</td>' for ch in chars)
         body_rows = [f"<tr>{write_row}</tr>"]
         for sym in SHORT_ROW_SYMBOLS:
-            cells = "".join(
-                f"<td>{_bubble(sym, filled=(teacher and chars[c] == sym))}</td>" for c in range(4)
-            )
+            cells = "".join(f"<td>{_bubble(sym, filled=(ch == sym))}</td>" for ch in chars)
             body_rows.append(f"<tr>{cells}</tr>")
         cards.append(
             f'<div class="short-card" data-short-q="{idx}">'

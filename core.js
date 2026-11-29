@@ -2,21 +2,25 @@ import {renderRichDocument,documentPlain} from './rich-document.js';
 import {richTextHTML} from './math-content.js';
 export const LEVELS=['Nhận biết','Thông hiểu','Vận dụng','Vận dụng cao'];
 export const QUESTION_TYPES={mcq:'Nhiều lựa chọn',truefalse:'Đúng–sai',short:'Trả lời ngắn',essay:'Tự luận'};
+export const MAX_MATRIX_QUESTIONS=60;
 export function validateMatrixRows(rows){
- if(!Array.isArray(rows)||!rows.length||rows.length>30)throw Error('Ma trận cần 1–30 dòng.');
+ if(!Array.isArray(rows)||!rows.length||rows.length>MAX_MATRIX_QUESTIONS)throw Error(`Ma trận cần 1–${MAX_MATRIX_QUESTIONS} dòng.`);
  const usesExtended=rows.some(r=>r?.points!=null||r?.pointsByLevel!=null||r?.choiceGroup);
  if(!usesExtended){
   const keys=new Set();let count=0,fixed=0,automatic=0;
   for(const row of rows){
    const type=row.type||'mcq',topic=row.topic?.trim(),key=topic?.toLocaleLowerCase()+'|'+type;
-   if(!topic||!QUESTION_TYPES[type]||keys.has(key)||!Array.isArray(row.targets)||![3,4].includes(row.targets.length)||row.targets.some(n=>!Number.isInteger(n)||n<0||n>30))throw Error('Chủ đề/loại câu cần riêng biệt, các mức có số câu nguyên 0..30.');
+   if(!topic||!QUESTION_TYPES[type]||keys.has(key)||!Array.isArray(row.targets)||![3,4].includes(row.targets.length)||row.targets.some(n=>!Number.isInteger(n)||n<0||n>MAX_MATRIX_QUESTIONS))throw Error(`Chủ đề/loại câu cần riêng biệt, các mức có số câu nguyên 0..${MAX_MATRIX_QUESTIONS}.`);
    keys.add(key);const total=row.targets.reduce((n,x)=>n+x,0);count+=total;
    const perLevel=row.pointsByLevelQ4;
    if(perLevel&&(!Array.isArray(perLevel)||perLevel.length!==4||row.pointsQ4!=null))throw Error('Chọn điểm chung hoặc điểm theo mức.');
    row.targets.forEach((n,i)=>{const points=perLevel?perLevel[i]:row.pointsQ4;if(points==null)automatic+=n;else{if(!Number.isInteger(points)||points<1||points>40)throw Error('Điểm mỗi câu theo bước 0,25, từ 0,25 đến 10.');fixed+=n*points;}});
   }
-  if(count<1||count>30)throw Error('Nhận tổng 1–30 câu.');
-  if((automatic&&40-fixed<automatic)||(!automatic&&fixed!==40))throw Error('Tổng điểm cần đúng 10; mỗi câu ít nhất 0,25.');
+  if(count<1||count>MAX_MATRIX_QUESTIONS)throw Error(`Nhận tổng 1–${MAX_MATRIX_QUESTIONS} câu.`);
+  if(count>40){
+   const fixedP20=fixed*5;
+   if((automatic&&200-fixedP20<automatic)||(!automatic&&fixedP20!==200))throw Error('Tổng điểm cần đúng 10; mỗi câu ít nhất 0,05.');
+  }else if((automatic&&40-fixed<automatic)||(!automatic&&fixed!==40))throw Error('Tổng điểm cần đúng 10; mỗi câu ít nhất 0,25.');
   return rows;
  }
  const keys=new Set();let commonQ=0,commonFixed=0,commonAuto=0;
@@ -24,7 +28,7 @@ export function validateMatrixRows(rows){
  for(const row of rows){
   const type=row.type||'mcq',topic=row.topic?.trim(),grp=(row.choiceGroup||'').trim();
   const key=topic?.toLocaleLowerCase()+'|'+type+'|'+grp.toLocaleLowerCase();
-  if(!topic||!QUESTION_TYPES[type]||keys.has(key)||!Array.isArray(row.targets)||![3,4].includes(row.targets.length)||row.targets.some(n=>!Number.isInteger(n)||n<0||n>30))throw Error('Chủ đề/loại câu/nhóm chọn cần riêng biệt, số câu nguyên 0..30.');
+  if(!topic||!QUESTION_TYPES[type]||keys.has(key)||!Array.isArray(row.targets)||![3,4].includes(row.targets.length)||row.targets.some(n=>!Number.isInteger(n)||n<0||n>MAX_MATRIX_QUESTIONS))throw Error(`Chủ đề/loại câu/nhóm chọn cần riêng biệt, số câu nguyên 0..${MAX_MATRIX_QUESTIONS}.`);
   keys.add(key);
   const perLevelQ4=row.pointsByLevelQ4,perLevelDec=row.pointsByLevel;
   if([row.pointsQ4!=null,perLevelQ4!=null,row.points!=null,perLevelDec!=null].filter(Boolean).length>1)throw Error('Chỉ chọn một cách ghi điểm trên mỗi dòng.');
@@ -46,7 +50,7 @@ export function validateMatrixRows(rows){
   });
  }
  const activeCount=commonQ+(trackQ.size?Math.max(...trackQ.values()):0);
- if(activeCount<1||activeCount>30)throw Error('Nhận tổng hiệu lực 1–30 câu.');
+ if(activeCount<1||activeCount>MAX_MATRIX_QUESTIONS)throw Error(`Nhận tổng hiệu lực 1–${MAX_MATRIX_QUESTIONS} câu.`);
  const tracks=trackQ.size?[...trackQ.keys()]:[''];
  for(const grp of tracks){
   const fixed=commonFixed+(grp?trackFixed.get(grp)||0:0);
@@ -151,7 +155,7 @@ export function rebalanceMatrixRowsToTen(rows){
  const trackMaxQ=groups.length?Math.max(...groups.map(g=>next.filter(r=>(r.choiceGroup||'').trim()===g).reduce((s,r)=>s+rowCount(r),0))):0;
  const commonQ=commonRows.reduce((s,r)=>s+rowCount(r),0);
  const effTotal=commonQ+trackMaxQ;
- if(effTotal<1||effTotal>30)throw Error('Cần tổng hiệu lực từ 1 đến 30 câu để phân bổ 10,00 điểm.');
+ if(effTotal<1||effTotal>MAX_MATRIX_QUESTIONS)throw Error(`Cần tổng hiệu lực từ 1 đến ${MAX_MATRIX_QUESTIONS} câu để phân bổ 10,00 điểm.`);
  const allocateSubset=(subset,targetUnits,{allowAuto=true,maxBudget=targetUnits}={})=>{
   const active=subset.filter(r=>rowCount(r)>0);
   if(!active.length)return 0;
@@ -263,8 +267,82 @@ export function duplicateExam(original){
 }
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const isConfirmedPreference=pref=>Number.isSafeInteger(pref?.confirmedAt)&&pref.confirmedAt>0;
-const normScope=s=>String(s??'').trim().toLocaleLowerCase('vi-VN').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\s+/g,' ');
-const subjectScopeKey=s=>{const k=normScope(s);return (k==='tieng viet'||k==='ngu van')?'ngu van':k;};
+export const normScope=s=>String(s??'').trim().toLocaleLowerCase('vi-VN').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\bquy/g,'qui').replace(/([bcdfghklmnpqrstvwxz])y(?![aeiou])/g,'$1i').replace(/\s+/g,' ');
+export const subjectScopeKey=s=>{const k=normScope(s);return (k==='tieng viet'||k==='ngu van')?'ngu van':k;};
+export const THPT_DEFAULT_SUBJECTS=new Set(['dia li','hoa hoc','sinh hoc','vat li','lich su','giao duc kinh te va phap luat','kinh te phap luat']);
+export function normalizeQuestionTypeTransition(q,formValues={}){
+ const prevType=q.type||'mcq';
+ const nextType=['mcq','truefalse','short','essay'].includes(formValues.type)?formValues.type:'mcq';
+ const changedType=prevType!==nextType;
+ q.type=nextType;
+ if(nextType==='essay'){
+  q.options=[];
+  if(Array.isArray(q.optionDocs))q.optionDocs=[];
+  q.answer=null;
+  q.truthValues=[];
+  q.answerKnown=false;
+  q.rule=null;
+ }else if(nextType==='short'){
+  q.options=[];
+  if(Array.isArray(q.optionDocs))q.optionDocs=[];
+  q.answer=null;
+  q.truthValues=[];
+  q.rule=null;
+  if(changedType){
+   q.answerText='';
+   q.answerKnown=false;
+  }else{
+   q.answerKnown=Boolean(String(q.answerText||'').trim());
+  }
+ }else if(nextType==='truefalse'){
+  const kept=Array.isArray(q.options)?q.options.slice(0,4).map(x=>String(x??'')):[];
+  while(kept.length<4)kept.push('');
+  q.options=kept;
+  if(Array.isArray(q.optionDocs))q.optionDocs=q.optionDocs.slice(0,4);
+  q.answer=null;
+  if(changedType||!Array.isArray(q.truthValues)||q.truthValues.length!==4){
+   q.truthValues=[null,null,null,null];
+   q.answerKnown=false;
+  }else{
+   q.truthValues=q.truthValues.map(x=>typeof x==='boolean'?x:null);
+   q.answerKnown=q.truthValues.every(x=>typeof x==='boolean');
+  }
+  if(changedType)q.rule=null;
+ }else{
+  const kept=Array.isArray(q.options)?q.options.slice(0,6).map(x=>String(x??'')):[];
+  if(kept.length<2||(changedType&&(prevType==='essay'||prevType==='short'))){
+   q.options=['','','',''];
+   if(Array.isArray(q.optionDocs))q.optionDocs=[];
+  }else{
+   q.options=kept;
+   if(Array.isArray(q.optionDocs))q.optionDocs=q.optionDocs.slice(0,q.options.length);
+  }
+  q.truthValues=[];
+  if(changedType){
+   q.answer=null;
+   q.answerKnown=false;
+   q.rule=null;
+  }else if(formValues.answer!==undefined){
+   if(formValues.answer===''||formValues.answer===null){
+    q.answer=null;
+    q.answerKnown=false;
+   }else{
+    const idx=Number(formValues.answer);
+    if(Number.isInteger(idx)&&idx>=0&&idx<q.options.length){
+     q.answer=idx;
+     q.answerKnown=true;
+    }else{
+     q.answer=null;
+     q.answerKnown=false;
+    }
+   }
+  }else if(!Number.isInteger(q.answer)||q.answer<0||q.answer>=q.options.length){
+   q.answer=null;
+   q.answerKnown=false;
+  }
+ }
+ return q;
+}
 export function prefMatchesExamScope(pref,subject='',grade=''){
  if(!isConfirmedPreference(pref))return false;
  const scope=pref?.scopeType||'all';
@@ -282,8 +360,9 @@ export function filterPrefsForExam(prefs=[],subject='',grade=''){
  return (Array.isArray(prefs)?prefs:[]).filter(pref=>prefMatchesExamScope(pref,subject,grade));
 }
 export function sample(subject='Địa lí',prefs=[]){
- if(subject==='Toán')return mathSample(prefs);
- const geo=subject==='Địa lí',grade=geo?'10':'9';
+ const sKey=subjectScopeKey(subject);
+ if(sKey==='toan')return mathSample(prefs);
+ const geo=sKey==='dia li',grade=THPT_DEFAULT_SUBJECTS.has(sKey)?'10':'9';
  const doc={id:uid(),name:geo?'Tư liệu đô thị • Nhóm tự soạn':'Một buổi sáng ở thư viện • Nhóm tự soạn',kind:'text',sample:true,text:geo?'TƯ LIỆU MINH HỌA — KHÔNG PHẢI SỐ LIỆU THỐNG KÊ THỰC\n\n[Đoạn 1] Đô thị hóa là quá trình gia tăng tỉ lệ dân thành thị và phổ biến lối sống đô thị.\n\n[Đoạn 2] Phát triển giao thông công cộng góp phần giảm áp lực giao thông trong đô thị.\n\n[Bảng 1] Số người sử dụng thư viện tại ba khu vực A, B, C là dữ liệu tự tạo để luyện đọc biểu đồ. Bảng và biểu đồ trong đề lấy từ dữ kiện đang chỉnh sửa.':'NGỮ LIỆU MINH HỌA DO NHÓM TỰ SOẠN\n\n[Đoạn 1 • Bản A]\nBuổi sáng, nắng khẽ chạm vào ô cửa thư viện. Mai mở cuốn sách cũ, nghe tiếng giấy xào xạc như lời chào của một người bạn. Ngoài sân, cây bàng đứng yên trong gió nhẹ.\n\n[Đoạn 2 • Bản B, biên tập minh họa]\nBuổi sáng nắng khẽ chạm ô cửa thư viện. Mai mở cuốn sách cũ, nghe tiếng giấy xào xạc như lời chào của một người bạn. Ngoài sân, cây bàng khẽ lay trong gió nhẹ.'};
  const q=(stem,options,answer,topic,level,extra={})=>({id:uid(),v:1,stem,options,answer,explanation:'Thầy cô đối chiếu tư liệu và duyệt lại trước khi dùng.',topic,level,source:{docId:doc.id,location:'Đoạn 1'},check:null,...extra});
  const questions=geo?[
@@ -351,7 +430,7 @@ export function isApproved(q){if(!q||q.v==null)return false;return Boolean((q.ap
 export function approveQuestion(q,at=Date.now()){q.approval={version:q.v,status:'approved',at,method:'Giáo viên duyệt thủ công'};}
 export function recordCheck(q,result){if(q.check?.version===q.v&&q.check.status==='approved'&&!q.approval)approveQuestion(q,q.check.at);q.check=result;return result;}
 export function derive(e,q){if(q.rule?.startsWith('math-'))return deriveMath(q);if(q.rule==='max'){const max=Math.max(...e.data.map(x=>x.value));const matches=e.data.map((x,i)=>x.value===max?i:-1).filter(i=>i>=0);if(matches.length!==1)return {error:'Có nhiều khu vực cùng giá trị lớn nhất. Cần sửa phương án để có đáp án duy nhất.'};const label=e.data[matches[0]].label;const opts=q.options.map((o,i)=>o.trim().toLocaleLowerCase()===label.toLocaleLowerCase()?i:-1).filter(i=>i>=0);return {answer:opts.length===1?opts[0]:null,explanation:`${label} có ${max} người, lớn nhất trong bảng.`,error:opts.length!==1?'Không có duy nhất phương án đúng với tên khu vực lớn nhất.':null};}if(q.rule==='difference'){const a=e.data[0],b=e.data[1];if(!a||!b)return {error:'Bảng thiếu dữ kiện của hai khu vực cần so sánh.'};const result=b.value-a.value;if(result<=0)return {error:'Khu vực B không nhiều hơn khu vực A. Sửa tiền đề trong thân câu trước khi duyệt.'};const matches=q.options.map((x,i)=>/^\s*-?\d+\s*(người)?\s*$/iu.test(x)&&Number(x.replace(/[^\d-]/g,''))===result?i:-1).filter(i=>i>=0);return {answer:matches.length===1?matches[0]:null,result,explanation:`${e.data[1].value} − ${e.data[0].value} = ${result} người.`,error:matches.length!==1?'Phương án chưa chứa duy nhất một kết quả đúng.':null};}return null;}
-export function check(e,q){const doc=e.docs.find(d=>d.id===q.source?.docId);const d=derive(e,q);const problems=[];if(q.type!=='essay'&&q.answerKnown===false)problems.push('Chưa nhập hoặc xác nhận đáp án sau khi rút trích.');if(!['essay','short'].includes(q.type)&&(q.options.length!==4||q.options.some(x=>!x.trim())))problems.push('Cần đủ bốn phương án có nội dung.');if(!['essay','short'].includes(q.type)&&new Set(q.options.map(s=>s.trim().toLocaleLowerCase())).size!==q.options.length)problems.push('Có phương án trùng nhau.');if(q.type==='essay'&&q.rubric?.length&&Math.abs(q.rubric.reduce((n,r)=>n+Number(r.points),0)-Number(q.points))>0.001)problems.push('Tổng thang điểm chưa bằng điểm của bài.');if(!doc)problems.push('Chưa gắn tài liệu nguồn.');if(!q.stem.trim())problems.push('Câu hỏi còn trống.');for(const pref of e.appliedPrefs||[]){if(isConfirmedPreference(pref)&&pref.kind==='short'){const words=q.stem.trim().split(/\s+/u).filter(Boolean).length;if(words>(pref.maxWords||30))problems.push(`Thân câu có ${words} từ, vượt ${pref.maxWords||30} từ theo yêu cầu thầy cô đã xác nhận.`);}}if(d?.error)problems.push(d.error);if(d&&d.answer!==null&&d.answer!==undefined&&d.answer!==q.answer)problems.push(`Bất đồng: đáp án lưu ${String.fromCharCode(65+q.answer)}, phép tính cho ${String.fromCharCode(65+d.answer)}.`);recordCheck(q,{version:q.v,status:problems.length?'review':d?'consistent':'unverified',problems,evidence:d?.explanation||'Đã kiểm tra cấu trúc và liên kết nguồn. Chưa giải lại nội dung bằng AI.',at:Date.now(),method:d?(q.rule?.startsWith('math-')?'Phép tính theo dạng toán hỗ trợ, không đọc đáp án lưu để giải':'Phép tính từ bảng dữ kiện, không đọc đáp án lưu để giải'):'Rà soát cấu trúc tại máy'});return q.check;}
+export function check(e,q){const doc=e.docs.find(d=>d.id===q.source?.docId);const d=derive(e,q);const qType=q.type||'mcq';const opts=Array.isArray(q.options)?q.options:[];const problems=[];if(qType!=='essay'&&q.answerKnown===false)problems.push('Chưa nhập hoặc xác nhận đáp án sau khi rút trích.');if(qType==='truefalse'&&(opts.length!==4||opts.some(x=>!String(x??'').trim())))problems.push('Cần đủ bốn phương án có nội dung.');else if(qType==='mcq'&&(opts.length<2||opts.length>6||opts.some(x=>!String(x??'').trim())))problems.push('Cần 2–6 phương án có nội dung.');if(!['essay','short'].includes(qType)&&new Set(opts.map(s=>String(s??'').trim().toLocaleLowerCase())).size!==opts.length)problems.push('Có phương án trùng nhau.');if(qType==='essay'&&q.rubric?.length&&Math.abs(q.rubric.reduce((n,r)=>n+Number(r.points),0)-Number(q.points))>0.001)problems.push('Tổng thang điểm chưa bằng điểm của bài.');if(!doc)problems.push('Chưa gắn tài liệu nguồn.');if(!q.stem.trim())problems.push('Câu hỏi còn trống.');for(const pref of e.appliedPrefs||[]){if(isConfirmedPreference(pref)&&pref.kind==='short'){const words=q.stem.trim().split(/\s+/u).filter(Boolean).length;if(words>(pref.maxWords||30))problems.push(`Thân câu có ${words} từ, vượt ${pref.maxWords||30} từ theo yêu cầu thầy cô đã xác nhận.`);}}if(d?.error)problems.push(d.error);if(d&&d.answer!==null&&d.answer!==undefined&&d.answer!==q.answer){const savedLabel=Number.isInteger(q.answer)&&q.answer>=0?String.fromCharCode(65+q.answer):'chưa xác nhận';problems.push(`Bất đồng: đáp án lưu ${savedLabel}, phép tính cho ${String.fromCharCode(65+d.answer)}.`);}recordCheck(q,{version:q.v,status:problems.length?'review':d?'consistent':'unverified',problems,evidence:d?.explanation||'Đã kiểm tra cấu trúc và liên kết nguồn. Chưa giải lại nội dung bằng AI.',at:Date.now(),method:d?(q.rule?.startsWith('math-')?'Phép tính theo dạng toán hỗ trợ, không đọc đáp án lưu để giải':'Phép tính từ bảng dữ kiện, không đọc đáp án lưu để giải'):'Rà soát cấu trúc tại máy'});return q.check;}
 export function planDataUpdate(exam,values){
  if(values.length!==exam.data.length||values.some(value=>!Number.isSafeInteger(value)||value<0||value>1e6)){
   throw Error('Dữ kiện cần là số nguyên từ 0 đến 1.000.000 trong mỗi ô.');
@@ -444,7 +523,7 @@ export function matrix(e){
  });
 }
 const fieldHTML=(text,doc)=>doc&&documentPlain(doc)===text?renderRichDocument(doc):richTextHTML(text);
-export function exportHTML(e,teacher=false){return `<!doctype html><html lang="vi"><meta charset="utf-8"><title>${esc(e.title)}${teacher?' — Giáo viên':''}</title><style>body{max-width:780px;margin:36px auto;font:16px/1.6 Georgia,serif;color:#111}h1{text-align:center;font-size:23px}header{text-align:center}section{break-inside:avoid;margin:24px 0}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:7px}.options{display:grid;grid-template-columns:1fr 1fr;gap:8px}aside{background:#f4f4f4;padding:12px}svg{max-width:100%}@media print{body{margin:0}button{display:none}}.chart{display:flex;align-items:end;height:140px;gap:20px;margin:10px 0 50px}.bar{background:#536f66;text-align:center;width:100px;position:relative}.bar span{position:absolute;top:100%;left:0;width:100%;font-size:12px}</style><body><header>${esc(e.school)}<h1>${esc(e.title)}</h1><p>Môn ${esc(e.subject)} · Lớp ${esc(e.grade)} · ${esc(e.minutes)} phút</p><p>${teacher?'BẢN GIÁO VIÊN • ĐÁP ÁN VÀ GIẢI THÍCH':'Họ và tên: ........................................ Lớp: ............'}</p></header><p>${esc(e.instructions)}</p>${teacher&&e.appliedPrefs.length?'<p>Yêu cầu áp dụng: '+e.appliedPrefs.map(p=>esc(p.text)).join(' · ')+'</p>':''}${(e.subject==='Ngữ văn'||e.quote.chosen)&&e.quote.text?`<aside><p>${esc(e.quote.text).replace(/\n/g,'<br>')}</p><small>${e.quote.chosen?'Ngữ liệu đã được giáo viên chọn':'Ngữ liệu chưa duyệt'}${e.sample?' • Ngữ liệu tự soạn minh họa':''}</small></aside>`:''}${e.questions.some(usesTable)?`<p><b>Bảng 1. Số người sử dụng thư viện (người)</b> — dữ liệu minh họa tự tạo</p><table><tr>${e.data.map(d=>`<th>${esc(d.label)}</th>`).join('')}</tr><tr>${e.data.map(d=>`<td>${d.value}</td>`).join('')}</tr></table><div class="chart">${e.data.map(d=>`<div class="bar" style="height:${d.value/Math.max(...e.data.map(x=>x.value),1)*130}px"><span>${esc(d.label)}<br>${d.value}</span></div>`).join('')}</div>`:''}${e.questions.map((q,i)=>`<section><b>${q.type==='essay'?'Bài':'Câu'} ${i+1}${q.points?' ('+q.points+' điểm)':''}.</b> ${esc(q.stem).replace(/\n/g,'<br>')}<div class="options">${q.options.map((o,j)=>`<div>${String.fromCharCode(65+j)}. ${fieldHTML(o,q.optionDocs?.[j])}</div>`).join('')}</div>${teacher&&!e.fullExam?`<aside><b>${q.type==='essay'?'Hướng dẫn giải':q.answerKnown===false?'Chưa nhập đáp án':'Đáp án lưu: '+String.fromCharCode(65+q.answer)}</b><p>${fieldHTML(q.explanation,q.explanationDoc)}</p>${q.type==='essay'&&q.rubric?.length?`<table><tr><th>Nội dung</th><th>Điểm</th></tr>${q.rubric.map(r=>`<tr><td>${fieldHTML(r.text,r.richDoc)}</td><td>${r.points}</td></tr>`).join('')}</table>`:''}<small>${esc(q.check?.version===q.v?q.check.status==='approved'?'Giáo viên đã duyệt':q.check.problems.join(' ')||q.check.evidence:'Chưa kiểm tra bản hiện tại')} · Câu v${q.v}</small><p>Nguồn: ${esc(e.docs.find(d=>d.id===q.source?.docId)?.name||'Chưa có')} · ${esc(q.source?.location||'')}</p></aside>`:''}</section>`).join('')}${teacher&&e.fullExam?`<section style="break-before:page"><h1>HƯỚNG DẪN CHẤM VÀ BIỂU ĐIỂM</h1><h2>A. HƯỚNG DẪN CHUNG</h2><p>${esc(e.markingGuidance||'Học sinh có cách giải khác đúng được điểm tương ứng. Chấm theo từng bước, đơn vị điểm 0,25.')}</p><h2>B. ĐÁP ÁN VÀ THANG ĐIỂM</h2><table><tr><th>Bài</th><th>Nội dung / lời giải</th><th>Điểm</th></tr>${e.questions.map((q,i)=>`<tr><td>Bài ${i+1} (${q.points} điểm)</td><td>${fieldHTML(q.explanation,q.explanationDoc)}</td><td></td></tr>${(q.rubric||[]).map(r=>`<tr><td></td><td>${fieldHTML(r.text,r.richDoc)}</td><td>${r.points}</td></tr>`).join('')}`).join('')}</table></section>`:''}<footer>— Hết —${e.sample?' · Đề mẫu dùng để trải nghiệm':''}</footer><button onclick="window.print()">In / Lưu PDF</button></body></html>`;}
+export function exportHTML(e,teacher=false){return `<!doctype html><html lang="vi"><meta charset="utf-8"><title>${esc(e.title)}${teacher?' — Giáo viên':''}</title><style>body{max-width:780px;margin:36px auto;font:16px/1.6 Georgia,serif;color:#111}h1{text-align:center;font-size:23px}header{text-align:center}section{break-inside:avoid;margin:24px 0}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:7px}.options{display:grid;grid-template-columns:1fr 1fr;gap:8px}aside{background:#f4f4f4;padding:12px}svg{max-width:100%}@media print{body{margin:0}button{display:none}}.chart{display:flex;align-items:end;height:140px;gap:20px;margin:10px 0 50px}.bar{background:#536f66;text-align:center;width:100px;position:relative}.bar span{position:absolute;top:100%;left:0;width:100%;font-size:12px}</style><body><header>${esc(e.school)}<h1>${esc(e.title)}</h1><p>Môn ${esc(e.subject)} · Lớp ${esc(e.grade)} · ${esc(e.minutes)} phút</p><p>${teacher?'BẢN GIÁO VIÊN • ĐÁP ÁN VÀ GIẢI THÍCH':'Họ và tên: ........................................ Lớp: ............'}</p></header><p>${esc(e.instructions)}</p>${teacher&&e.appliedPrefs.length?'<p>Yêu cầu áp dụng: '+e.appliedPrefs.map(p=>esc(p.text)).join(' · ')+'</p>':''}${(e.subject==='Ngữ văn'||e.quote.chosen)&&e.quote.text?`<aside><p>${esc(e.quote.text).replace(/\n/g,'<br>')}</p><small>${e.quote.chosen?'Ngữ liệu đã được giáo viên chọn':'Ngữ liệu chưa duyệt'}${e.sample?' • Ngữ liệu tự soạn minh họa':''}</small></aside>`:''}${e.questions.some(usesTable)?`<p><b>Bảng 1. Số người sử dụng thư viện (người)</b> — dữ liệu minh họa tự tạo</p><table><tr>${e.data.map(d=>`<th>${esc(d.label)}</th>`).join('')}</tr><tr>${e.data.map(d=>`<td>${d.value}</td>`).join('')}</tr></table><div class="chart">${e.data.map(d=>`<div class="bar" style="height:${d.value/Math.max(...e.data.map(x=>x.value),1)*130}px"><span>${esc(d.label)}<br>${d.value}</span></div>`).join('')}</div>`:''}${e.questions.map((q,i)=>`<section><b>${q.type==='essay'?'Bài':'Câu'} ${i+1}${q.points?' ('+q.points+' điểm)':''}.</b> ${esc(q.stem).replace(/\n/g,'<br>')}<div class="options">${q.options.map((o,j)=>`<div>${String.fromCharCode(65+j)}. ${fieldHTML(o,q.optionDocs?.[j])}</div>`).join('')}</div>${teacher&&!e.fullExam?`<aside><b>${q.type==='essay'?'Hướng dẫn giải':q.answerKnown===false?'Chưa nhập đáp án':q.type==='short'?'Đáp án lưu: '+esc(q.answerText||q.answer||''):q.type==='truefalse'?'Đáp án lưu: '+((q.truthValues||[]).map((v,j)=>`${j+1}. ${v===true?'Đúng':v===false?'Sai':'?'}`).join(' · ')):'Đáp án lưu: '+(Number.isInteger(q.answer)&&q.answer>=0?String.fromCharCode(65+q.answer):'Chưa nhập')}</b><p>${fieldHTML(q.explanation,q.explanationDoc)}</p>${q.type==='essay'&&q.rubric?.length?`<table><tr><th>Nội dung</th><th>Điểm</th></tr>${q.rubric.map(r=>`<tr><td>${fieldHTML(r.text,r.richDoc)}</td><td>${r.points}</td></tr>`).join('')}</table>`:''}<small>${esc(q.check?.version===q.v?q.check.status==='approved'?'Giáo viên đã duyệt':q.check.problems.join(' ')||q.check.evidence:'Chưa kiểm tra bản hiện tại')} · Câu v${q.v}</small><p>Nguồn: ${esc(e.docs.find(d=>d.id===q.source?.docId)?.name||'Chưa có')} · ${esc(q.source?.location||'')}</p></aside>`:''}</section>`).join('')}${teacher&&e.fullExam?`<section style="break-before:page"><h1>HƯỚNG DẪN CHẤM VÀ BIỂU ĐIỂM</h1><h2>A. HƯỚNG DẪN CHUNG</h2><p>${esc(e.markingGuidance||'Học sinh có cách giải khác đúng được điểm tương ứng. Chấm theo từng bước, đơn vị điểm 0,25.')}</p><h2>B. ĐÁP ÁN VÀ THANG ĐIỂM</h2><table><tr><th>Bài</th><th>Nội dung / lời giải</th><th>Điểm</th></tr>${e.questions.map((q,i)=>`<tr><td>Bài ${i+1} (${q.points} điểm)</td><td>${fieldHTML(q.explanation,q.explanationDoc)}</td><td></td></tr>${(q.rubric||[]).map(r=>`<tr><td></td><td>${fieldHTML(r.text,r.richDoc)}</td><td>${r.points}</td></tr>`).join('')}`).join('')}</table></section>`:''}<footer>— Hết —${e.sample?' · Đề mẫu dùng để trải nghiệm':''}</footer><button onclick="window.print()">In / Lưu PDF</button></body></html>`;}
 
 const typingGroups=new WeakMap();
 export function commitTyping(e,label,fn,key){const previous=typingGroups.get(e),now=Date.now();if(previous?.key===key&&now-previous.at<2000&&previous.revision===e.revision&&e.undo.length){fn(e);e.revision++;e.updated=now;e.redo=[];const history=e.history.at(-1);if(history){history.revision=e.revision;history.at=now;history.state=snapshot(e);}typingGroups.set(e,{key,at:now,revision:e.revision});return e;}commit(e,label,fn);typingGroups.set(e,{key,at:now,revision:e.revision});return e;}

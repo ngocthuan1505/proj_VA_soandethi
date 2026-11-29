@@ -31,7 +31,7 @@ def _decode_qr_png_and_verify_ecc(png_bytes: bytes, box_size: int = 8, border: i
     ]
 
     spec = next(s for s in _QR_SPECS if s[1] == size)
-    version, _, aligns, n_blocks, block_data, block_ec = spec
+    version, _, aligns, short_blocks, short_data, long_blocks, block_ec = spec
 
     # Đọc Format Info trên cạnh trái-trên (tổng 15 bit) và chọn mask khớp BCH hợp lệ nhất
     raw_fmt = 0
@@ -49,6 +49,9 @@ def _decode_qr_png_and_verify_ecc(png_bytes: bytes, box_size: int = 8, border: i
         raw_fmt = (raw_fmt << 1) | int(bit)
 
     mask_id = next(m for m in range(8) if _format_bits(m) == raw_fmt)
+    second_fmt = sum(int(mat[8][size - i - 1]) << i for i in range(8))
+    second_fmt |= sum(int(mat[size - 15 + i][8]) << i for i in range(8, 15))
+    assert second_fmt == raw_fmt
 
     fixed = [[False] * size for _ in range(size)]
     for r0, c0 in ((0, 0), (0, size - 7), (size - 7, 0)):
@@ -61,7 +64,7 @@ def _decode_qr_png_and_verify_ecc(png_bytes: bytes, box_size: int = 8, border: i
         fixed[i][6] = True
     for ar in aligns:
         for ac in aligns:
-            if not fixed[ar][ac]:
+            if (ar, ac) not in {(6, 6), (6, size - 7), (size - 7, 6)}:
                 for dr in range(-2, 3):
                     for dc in range(-2, 3):
                         fixed[ar + dr][ac + dc] = True
@@ -104,20 +107,22 @@ def _decode_qr_png_and_verify_ecc(png_bytes: bytes, box_size: int = 8, border: i
         upward = not upward
         col -= 2
 
-    total_cw = n_blocks * (block_data + block_ec)
+    block_lengths = [short_data] * short_blocks + [short_data + 1] * long_blocks
+    total_cw = sum(block_lengths) + len(block_lengths) * block_ec
     cws = [sum(bits[i * 8 + k] << (7 - k) for k in range(8)) for i in range(total_cw)]
 
     # Tái lập từng block data + ECC và kiểm tra toàn bộ RS syndrome == 0
-    blocks = [[0] * block_data for _ in range(n_blocks)]
-    ec_blocks = [[0] * block_ec for _ in range(n_blocks)]
+    blocks = [[0] * length for length in block_lengths]
+    ec_blocks = [[0] * block_ec for _ in block_lengths]
     pos = 0
-    for i in range(block_data):
-        for b in range(n_blocks):
-            blocks[b][i] = cws[pos]
-            pos += 1
+    for i in range(max(block_lengths)):
+        for block in blocks:
+            if i < len(block):
+                block[i] = cws[pos]
+                pos += 1
     for i in range(block_ec):
-        for b in range(n_blocks):
-            ec_blocks[b][i] = cws[pos]
+        for ec in ec_blocks:
+            ec[i] = cws[pos]
             pos += 1
 
     from mach_backend.tnmaker_export import _GF_EXP
@@ -133,9 +138,11 @@ def _decode_qr_png_and_verify_ecc(png_bytes: bytes, box_size: int = 8, border: i
 
     data_bits = [(cw >> s) & 1 for blk in blocks for cw in blk for s in range(7, -1, -1)]
     assert data_bits[:4] == [0, 1, 0, 0]
-    length = sum(data_bits[4 + k] << (7 - k) for k in range(8))
+    count_bits = 8 if version < 10 else 16
+    length = sum(data_bits[4 + k] << (count_bits - 1 - k) for k in range(count_bits))
+    start = 4 + count_bits
     out_bytes = bytes(
-        sum(data_bits[12 + i * 8 + k] << (7 - k) for k in range(8)) for i in range(length)
+        sum(data_bits[start + i * 8 + k] << (7 - k) for k in range(8)) for i in range(length)
     )
     return out_bytes.decode("utf-8")
 

@@ -613,7 +613,7 @@ def _build_student_delivery(
                 _normalize_qtype(q.get("type")) == "mcq"
                 and q.get("options") == orig_q.get("options")
                 and isinstance(q.get("options"), list)
-                and len(q["options"]) == 4
+                and 2 <= len(q["options"]) <= 6
             ):
                 updated_qs.append(shuffle_variant_question(q, variant_offset))
             else:
@@ -788,6 +788,7 @@ def _parse_truefalse_key(question: dict[str, Any]) -> tuple[bool, bool, bool, bo
 
 
 _SHORT_DECIMAL_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
+_SHORT_LATEX_FRACTION_RE = re.compile(r"([+-]?)\s*\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
 _MAX_SHORT_NUMERIC_LEN = 32
 
 
@@ -799,6 +800,20 @@ def _parse_short_decimal(text: str) -> Fraction | None:
     normalized = _normalize_short_raw(text)
     if not normalized or len(normalized) > _MAX_SHORT_NUMERIC_LEN:
         return None
+    for delimiter in ("$$", "$"):
+        if normalized.startswith(delimiter) and normalized.endswith(delimiter):
+            normalized = normalized[len(delimiter) : -len(delimiter)].strip()
+            break
+    unit = 1
+    if normalized.endswith("%"):
+        normalized = normalized[:-1].removesuffix("\\").rstrip()
+        unit = 100
+    latex_fraction = _SHORT_LATEX_FRACTION_RE.fullmatch(normalized)
+    if latex_fraction is not None:
+        sign, numerator, denominator = latex_fraction.groups()
+        normalized = f"{numerator.strip()}/{denominator.strip()}"
+        if sign == "-":
+            unit = -unit
     compact = re.sub(r"\s*/\s*", "/", normalized)
     compact = re.sub(r"^([+-])\s+", r"\1", compact)
     compact = re.sub(r"/\s*([+-])\s*", r"/\1", compact)
@@ -817,14 +832,14 @@ def _parse_short_decimal(text: str) -> Fraction | None:
             den = Fraction(den_str)
             if den == 0:
                 return None
-            return Fraction(num_str) / den
+            return Fraction(num_str) / (den * unit)
         except (ValueError, ZeroDivisionError):
             return None
 
     if not _SHORT_DECIMAL_RE.fullmatch(compact):
         return None
     try:
-        return Fraction(compact)
+        return Fraction(compact) / unit
     except ValueError:
         return None
 

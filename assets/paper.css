@@ -250,7 +250,7 @@
   border-radius: 6px;
   border: 1px solid transparent;
 }
-.option.is-correct-option {
+body.view-teacher .option.is-correct-option {
   background: #f0fdf4;
   border-color: #86efac;
 }
@@ -268,7 +268,7 @@
   margin-top: 2px;
 }
 .option-answer-btn:hover { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
-.option-answer-btn.is-correct {
+body.view-teacher .option-answer-btn.is-correct {
   background: var(--ok);
   border-color: var(--ok);
   color: #ffffff;
@@ -327,6 +327,7 @@
   border: 1px solid var(--accent-border);
   font: 12.5px var(--font-ui);
 }
+.answer-area .row { flex-wrap: wrap; }
 .answer-area textarea { width: 100%; margin-top: 8px; font-size: 13px; }
 .essay-answer { margin-top: 12px; font: 13pt/1.6 var(--font-paper); }
 .rubric-table, .full-rubric-table { width: 100%; border-collapse: collapse; margin: 10px 0; font: 13pt/1.55 var(--font-paper); }
@@ -335,7 +336,8 @@
 .full-rubric-table th:first-child, .full-rubric-table td.rubric-label, .rubric-label { width: 70px; text-align: center; font-weight: 700; }
 .full-rubric-table .continuation-label, .continuation-label { font-size: 11pt; font-weight: 400; color: var(--ink-muted); }
 .page-rubric-table th { color: #111111; }
-.answer-select { width: 72px; padding: 4px 6px; font-size: 12px; }
+.answer-area select,
+.answer-select { width: auto; min-width: 120px; max-width: 175px; padding: 4px 6px; font-size: 12px; }
 .paper-school { font-weight: 700; text-transform: uppercase; }
 .section-heading { font: 700 13.5pt/1.5 var(--font-paper); margin: 18px 0 10px; color: #111111; }
 .stem { font: var(--doc-size, 15pt)/var(--doc-line-height, 1.55) var(--doc-font, "Times New Roman"), serif; }

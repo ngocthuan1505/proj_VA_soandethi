@@ -1,0 +1,525 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {chromium} from 'playwright-core';
+
+import {
+  formatDateShort,
+  formatLocalDateTimeInput,
+  handleHomeSubmit,
+  openNewReminderModal,
+} from '../home.js';
+import {chromePath} from '../runtime.mjs';
+
+const ROOT = process.cwd();
+const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
+const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+test('t10 · formatDateShort hiện đủ năm, nhắc lịch mặc định tương lai và chặn ngày quá khứ', async () => {
+  const sampleTs = new Date(2026, 10, 29, 9, 30, 0).getTime();
+  const formatted = formatDateShort(sampleTs);
+  assert.match(formatted, /2026/);
+  assert.match(formatted, /29/);
+  assert.match(formatted, /11/);
+
+  const localStr = formatLocalDateTimeInput(sampleTs);
+  assert.equal(localStr, '2026-11-29T09:30');
+
+  let modalBody = '';
+  openNewReminderModal({
+    exam: () => ({id: 'ex-1', title: 'Đề Toán 10'}),
+    getState: () => ({exams: [{id: 'ex-1', title: 'Đề Toán 10'}]}),
+    modal: (_title, body) => {
+      modalBody = body;
+    },
+  });
+  const minMatch = modalBody.match(/name="remindAtLocal"[^>]*min="([^"]+)"/);
+  const valMatch = modalBody.match(/name="remindAtLocal"[^>]*value="([^"]+)"/);
+  assert.ok(minMatch, 'Input remindAtLocal phải có thuộc tính min');
+  assert.ok(valMatch, 'Input remindAtLocal phải có giá trị mặc định tương lai');
+  assert.ok(new Date(valMatch[1]).getTime() > Date.now(), 'Giá trị mặc định nhắc lịch phải ở tương lai');
+  assert.ok(valMatch[1] >= minMatch[1], 'Giá trị mặc định phải >= min');
+
+  const origFormData = globalThis.FormData;
+  globalThis.FormData = class {
+    constructor(form) {
+      this._data = form._fields;
+    }
+    get(k) {
+      return this._data[k] ?? '';
+    }
+  };
+  try {
+    await assert.rejects(
+      () =>
+        handleHomeSubmit(
+          {
+            id: 'new-reminder-form',
+            _fields: {
+              title: 'Nhắc lịch quá khứ',
+              kind: 'review',
+              remindAtLocal: '2020-01-01T08:00',
+              targetId: '',
+            },
+          },
+          {},
+        ),
+      /quá khứ|tương lai/i,
+    );
+  } finally {
+    globalThis.FormData = origFormData;
+  }
+});
+
+test('t10 · CSS layout.css và paper.css giữ ngưỡng !important < 30 và đủ quy tắc sửa lỗi desktop', () => {
+  const tokensCss = readText('assets/tokens.css');
+  const layoutCss = readText('assets/layout.css');
+  const paperCss = readText('assets/paper.css');
+
+  const totalImportant = [tokensCss, layoutCss, paperCss]
+    .map((css) => (css.match(/!\s*important\b/gi) || []).length)
+    .reduce((a, b) => a + b, 0);
+  assert.ok(totalImportant < 30, `Tổng !important=${totalImportant}, yêu cầu < 30`);
+
+  assert.match(layoutCss, /\.saved\[data-save-state="conflict"\]::before\s*\{[^}]*content:\s*'⚠'/);
+  assert.match(layoutCss, /\.proactive-bell-badge\s*\{[^}]*position:\s*absolute;[^}]*top:\s*-4px;[^}]*right:\s*-4px;/);
+  assert.match(layoutCss, /#toast\s*\{[^}]*top:\s*calc\(var\(--header-h\)\s*\+\s*12px\);[^}]*right:\s*16px;/);
+  assert.match(layoutCss, /#toast\.show\s*\{[^}]*transform:\s*none;/);
+  assert.match(layoutCss, /\.catalog-thumb\s*\{[^}]*min-width:\s*78px;[^}]*max-width:\s*140px;[^}]*padding:\s*4px 8px;/);
+
+  assert.match(paperCss, /body\.view-teacher\s+\.option\.is-correct-option/);
+  assert.match(paperCss, /body\.view-teacher\s+\.option-answer-btn\.is-correct/);
+  assert.match(paperCss, /\.answer-select\s*\{[^}]*width:\s*auto;[^}]*min-width:\s*120px;[^}]*max-width:\s*175px;/);
+});
+
+async function freePort() {
+  return await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+async function startBackend(port, dataDir) {
+  const proc = spawn(
+    PYTHON_EXE,
+    [
+      '-m',
+      'uvicorn',
+      'mach_backend.local_workspace:app',
+      '--app-dir',
+      path.join(ROOT, 'backend', 'src'),
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+    ],
+    {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        MACH_DATA_DIR: dataDir,
+        PYTHONPATH: [path.join(ROOT, 'backend', 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
+        NO_PROXY: '127.0.0.1,localhost',
+        PYTHONIOENCODING: 'utf-8',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let logs = '';
+  proc.stdout?.on('data', (c) => (logs += c.toString()));
+  proc.stderr?.on('data', (c) => (logs += c.toString()));
+  const base = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) throw new Error(`Uvicorn exited (${proc.exitCode}): ${logs}`);
+    try {
+      const r = await fetch(`${base}/api/status`);
+      if (r.ok) return {proc, base};
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  proc.kill();
+  throw new Error(`Uvicorn timeout: ${logs}`);
+}
+
+test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/I/U, toast không che Tải bản nháp, xung đột ⚠, Chưa xác nhận & chặn 01/01/2020', async (t) => {
+  if (!fs.existsSync(PYTHON_EXE)) {
+    t.skip('Thiếu backend/.venv/Scripts/python.exe');
+    return;
+  }
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't10-e2e-'));
+  const port = await freePort();
+  const {proc, base} = await startBackend(port, dataDir);
+  let browser;
+
+  try {
+    const examId = crypto.randomUUID();
+    const q1Id = crypto.randomUUID();
+    const q2Id = crypto.randomUUID();
+    const now = Date.now();
+    const initialState = {
+      version: 1,
+      current: examId,
+      prefs: [],
+      exams: [
+        {
+          id: examId,
+          title: 'Đề kiểm tra học kỳ I môn Toán lớp 10 năm học 2026-2027',
+          subject: 'Toán',
+          grade: '10',
+          minutes: 90,
+          school: 'TRƯỜNG THPT',
+          department: 'SỞ GD&ĐT',
+          workflowStatus: 'draft',
+          instructions: 'Chọn đáp án đúng nhất.',
+          sample: false,
+          revision: 1,
+          updated: now,
+          docs: [],
+          data: [],
+          matrix: [{topic: 'Hàm số', targets: [2, 0, 0, 0]}],
+          matrixConfirmed: true,
+          quote: {text: '', chosen: null, versions: []},
+          appliedPrefs: [],
+          chat: [],
+          history: [],
+          undo: [],
+          redo: [],
+          questions: [
+            {
+              id: q1Id,
+              v: 1,
+              type: 'mcq',
+              stem: 'Câu 1 chưa xác nhận đáp án?',
+              options: ['A1', 'B1', 'C1', 'D1'],
+              answer: null,
+              answerKnown: false,
+              truthValues: [],
+              explanation: '',
+              topic: 'Hàm số',
+              level: 0,
+              points: 1,
+              source: null,
+              check: null,
+            },
+            {
+              id: q2Id,
+              v: 1,
+              type: 'mcq',
+              stem: 'Câu 2 đã có đáp án đúng?',
+              options: ['1', '2', '3', '4'],
+              answer: 1,
+              answerKnown: true,
+              truthValues: [],
+              explanation: 'Chọn B',
+              topic: 'Hàm số',
+              level: 0,
+              points: 1,
+              source: null,
+              check: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    const kvRes = await fetch(`${base}/api/kv`, {
+      method: 'PUT',
+      headers: {Origin: base, 'Content-Type': 'application/json'},
+      body: JSON.stringify({key: 'state', value: initialState}),
+    });
+    assert.equal(kvRes.status, 200);
+
+    const remRes = await fetch(`${base}/api/reminders`, {
+      method: 'POST',
+      headers: {Origin: base, 'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        title: 'Rà soát đề Toán 10',
+        kind: 'review',
+        targetType: 'exam',
+        targetId: examId,
+        remindAt: now + 1800_000,
+      }),
+    });
+    assert.equal(remRes.status, 201);
+
+    browser = await chromium.launch({headless: true, executablePath: chromePath()});
+    const context = await browser.newContext({viewport: {width: 1280, height: 720}});
+
+    // Mock tài khoản tên "Minh Anh" để kiểm chữ Avatar "M" + nút credits-button
+    await context.route('**/api/account/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          user: {id: 'u-m', name: 'Minh Anh', email: 'minh@example.test'},
+          localPoC: false,
+          teamMode: false,
+          credits: {balance: 1000, ledger: []},
+        }),
+      });
+    });
+
+    let conflictActive = false;
+    let reminderPostCount = 0;
+    await context.route('**/api/kv', async (route) => {
+      if (conflictActive && route.request().method() === 'PUT') {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({error: 'Đề đã đổi ở cửa sổ khác', code: 'stale_snapshot'}),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await context.route('**/api/reminders', async (route) => {
+      if (route.request().method() === 'POST') reminderPostCount += 1;
+      await route.continue();
+    });
+
+    for (const vp of [{width: 1280, height: 720}, {width: 1440, height: 900}]) {
+      conflictActive = false;
+      const page = await context.newPage();
+      await page.setViewportSize(vp);
+      const pageErrors = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+
+      // A. Kiểm tra Trang chủ (#home): badge chuông, Avatar M, năm đủ 4 chữ số, chặn lịch 01/01/2020
+      await page.goto(`${base}/#home`, {waitUntil: 'networkidle'});
+      await page.waitForSelector('.proactive-bell-badge', {state: 'visible', timeout: 10000});
+      await page.waitForSelector('.studio-avatar', {state: 'visible', timeout: 10000});
+
+      const homeMetrics = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const bell = document.querySelector('.proactive-bell-btn')?.getBoundingClientRect();
+        const badge = document.querySelector('.proactive-bell-badge');
+        const badgeRect = badge?.getBoundingClientRect();
+        const badgePos = badge ? getComputedStyle(badge).position : '';
+        const avatar = document.querySelector('.studio-avatar');
+        const avatarRect = avatar?.getBoundingClientRect();
+        const recentMeta = document.querySelector('.home-recent-meta')?.textContent || '';
+        const deadlineMsg = document.querySelector('.proactive-card-msg')?.textContent || '';
+        return {
+          vw,
+          scrollW: document.documentElement.scrollWidth,
+          bellW: bell?.width || 0,
+          badgeText: badge?.textContent?.trim(),
+          badgePos,
+          badgeVisible: Boolean(badgeRect && badgeRect.width >= 14 && badgeRect.right <= vw + 4),
+          avatarText: avatar?.textContent?.trim(),
+          avatarRect: avatarRect ? {left: avatarRect.left, right: avatarRect.right, width: avatarRect.width} : null,
+          recentMeta,
+          deadlineMsg,
+        };
+      });
+      assert.equal(homeMetrics.scrollW <= homeMetrics.vw + 1, true, `Home ${vp.width} không tràn ngang`);
+      assert.equal(homeMetrics.badgeText, '1');
+      assert.equal(homeMetrics.badgePos, 'absolute');
+      assert.equal(homeMetrics.badgeVisible, true);
+      assert.ok(homeMetrics.bellW <= 36, `Nút chuông bị phình (${homeMetrics.bellW}px)`);
+      assert.equal(homeMetrics.avatarText, 'M');
+      assert.ok(
+        homeMetrics.avatarRect && homeMetrics.avatarRect.left >= 0 && homeMetrics.avatarRect.right <= vp.width && homeMetrics.avatarRect.width >= 24,
+        `Avatar M bị cắt/đẩy ở Home ${vp.width}: ${JSON.stringify(homeMetrics.avatarRect)}`,
+      );
+      assert.match(homeMetrics.recentMeta, /\b2026\b/, 'Trang chủ đề gần đây phải hiện đủ năm');
+      assert.match(homeMetrics.deadlineMsg, /\b2026\b/, 'Trang chủ nhắc lịch phải hiện đủ năm');
+
+      // Mở + Nhắc lịch -> kiểm mặc định ngày tương lai, min và chặn 01/01/2020
+      await page.locator('[data-action="open-new-reminder"]').first().click();
+      await page.locator('#new-reminder-form').waitFor({state: 'visible'});
+      const remInputMeta = await page.locator('#new-reminder-form input[name="remindAtLocal"]').evaluate((el) => ({
+        min: el.getAttribute('min') || '',
+        value: el.value || '',
+      }));
+      assert.ok(remInputMeta.min && remInputMeta.value && remInputMeta.value >= remInputMeta.min);
+      assert.ok(new Date(remInputMeta.value).getTime() > Date.now());
+
+      const postsBefore = reminderPostCount;
+      await page.locator('#new-reminder-form input[name="title"]').fill('Kiểm tra lịch cũ');
+      await page.locator('#new-reminder-form input[name="remindAtLocal"]').fill('2020-01-01T08:00');
+      await page.locator('#new-reminder-form button[type="submit"]').click();
+      await page.waitForTimeout(200);
+      assert.equal(reminderPostCount, postsBefore, 'Không được gửi POST /api/reminders khi chọn ngày 01/01/2020');
+      assert.equal(await page.locator('#dialog').evaluate((d) => d.open), true, 'Modal nhắc lịch phải giữ mở kèm cảnh báo');
+      const pastWarn = await page.locator('#new-reminder-form [data-reminder-warning]').textContent();
+      assert.match(pastWarn || '', /quá khứ|tương lai/i);
+      await page.locator('#dialog [data-action="close"]').first().click();
+
+      // B. Kiểm tra trực tiếp Bàn soạn (Workspace): badge chuông, Avatar M, B/I/U, CSS giáo viên/học sinh, Chưa xác nhận, Composer & xung đột/toast
+      await page.goto(`${base}/`, {waitUntil: 'networkidle'});
+      await page.waitForSelector('.editor-toolbar [data-command="bold"]', {state: 'visible', timeout: 10000});
+      await page.waitForSelector('.proactive-bell-badge', {state: 'visible', timeout: 10000});
+      await page.waitForSelector('.studio-avatar', {state: 'visible', timeout: 10000});
+
+      const wsMetrics = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const avatar = document.querySelector('.studio-avatar')?.getBoundingClientRect();
+        const badge = document.querySelector('.proactive-bell-badge');
+        const bell = document.querySelector('.proactive-bell-btn')?.getBoundingClientRect();
+        const tb = document.querySelector('.editor-toolbar')?.getBoundingClientRect();
+        const bold = document.querySelector('.editor-toolbar [data-command="bold"]')?.getBoundingClientRect();
+        const italic = document.querySelector('.editor-toolbar [data-command="italic"]')?.getBoundingClientRect();
+        const underline = document.querySelector('.editor-toolbar [data-command="underline"]')?.getBoundingClientRect();
+        const saved = document.querySelector('.saved')?.getBoundingClientRect();
+        return {
+          vw,
+          scrollW: document.documentElement.scrollWidth,
+          badgePos: badge ? getComputedStyle(badge).position : '',
+          bellW: bell?.width || 0,
+          avatar: avatar ? {left: avatar.left, right: avatar.right, width: avatar.width} : null,
+          savedW: saved?.width || 0,
+          tb: tb ? {left: tb.left, right: tb.right} : null,
+          bold: bold ? {left: bold.left, right: bold.right, width: bold.width} : null,
+          italic: italic ? {left: italic.left, right: italic.right, width: italic.width} : null,
+          underline: underline ? {left: underline.left, right: underline.right, width: underline.width} : null,
+        };
+      });
+      assert.equal(wsMetrics.scrollW <= wsMetrics.vw + 1, true, `Workspace ${vp.width} không tràn ngang`);
+      assert.equal(wsMetrics.badgePos, 'absolute');
+      assert.ok(wsMetrics.bellW <= 36);
+      assert.ok(wsMetrics.savedW > 20, '.saved phải hiển thị trên desktop');
+      assert.ok(
+        wsMetrics.avatar && wsMetrics.avatar.left >= 0 && wsMetrics.avatar.right <= vp.width && wsMetrics.avatar.width >= 24,
+        `Avatar M bị cắt/đẩy ở Workspace ${vp.width}: ${JSON.stringify(wsMetrics.avatar)}`,
+      );
+      for (const [k, r] of [['B', wsMetrics.bold], ['I', wsMetrics.italic], ['U', wsMetrics.underline]]) {
+        assert.ok(
+          r && wsMetrics.tb && r.left >= wsMetrics.tb.left - 1 && r.right <= wsMetrics.tb.right + 1 && r.right <= vp.width,
+          `Nút ${k} bị cắt ở ${vp.width}: ${JSON.stringify(r)} vs toolbar ${JSON.stringify(wsMetrics.tb)}`,
+        );
+      }
+
+      // Chuyển sang chế độ Đáp án (view-teacher) -> kiểm CSS tô xanh & đọc đủ "Chưa xác nhận"
+      await page.locator('.view-tab[data-action="view-teacher"]').click();
+      await page.waitForFunction(() => document.body.classList.contains('view-teacher'));
+      const teacherUi = await page.evaluate((id1) => {
+        const sel = document.querySelector(`#q-${id1} .answer-select`);
+        const selRect = sel?.getBoundingClientRect();
+        const selCss = sel ? getComputedStyle(sel) : null;
+        const opt = document.querySelector('.option.is-correct-option');
+        const btn = document.querySelector('.option-answer-btn.is-correct');
+        const teacherOptBg = opt ? getComputedStyle(opt).backgroundColor : '';
+        const teacherBtnBg = btn ? getComputedStyle(btn).backgroundColor : '';
+        document.body.classList.remove('view-teacher');
+        const noTeacherOptBg = opt ? getComputedStyle(opt).backgroundColor : '';
+        document.body.classList.add('view-teacher');
+        return {
+          selectedText: sel?.selectedOptions?.[0]?.textContent?.trim() || '',
+          selOffsetWidth: sel?.offsetWidth || 0,
+          selClientWidth: sel?.clientWidth || 0,
+          selScrollWidth: sel?.scrollWidth || 0,
+          selMinWidth: selCss?.minWidth || '',
+          selMaxWidth: selCss?.maxWidth || '',
+          selRectWidth: selRect?.width || 0,
+          teacherOptBg,
+          teacherBtnBg,
+          noTeacherOptBg,
+        };
+      }, q1Id);
+      assert.equal(teacherUi.selectedText, 'Chưa xác nhận');
+      assert.equal(teacherUi.selMinWidth, '120px');
+      assert.equal(teacherUi.selMaxWidth, '175px');
+      assert.ok(teacherUi.selOffsetWidth >= 120, `Ô chọn đáp án quá hẹp (${teacherUi.selOffsetWidth}px)`);
+      assert.ok(
+        teacherUi.selScrollWidth <= teacherUi.selClientWidth + 1,
+        `Chữ trong .answer-select bị cắt: scrollWidth=${teacherUi.selScrollWidth} > clientWidth=${teacherUi.selClientWidth}`,
+      );
+      assert.notEqual(teacherUi.teacherOptBg, teacherUi.noTeacherOptBg, 'CSS tô xanh chỉ được áp dụng khi body.view-teacher');
+
+      // Kiểm Composer .catalog-thumb rộng linh hoạt và không cắt công thức trên mọi mẫu hiển thị
+      await page.locator('.editor-toolbar [data-action="subject-library"]').click();
+      await page.locator('.composer-shell .catalog-thumb').first().waitFor({state: 'visible', timeout: 10000});
+      const thumbCheck = await page.evaluate(() => {
+        const thumbs = [...document.querySelectorAll('.composer-shell .catalog-thumb')];
+        const firstCs = getComputedStyle(thumbs[0]);
+        const clipped = [];
+        for (const thumb of thumbs) {
+          const tRect = thumb.getBoundingClientRect();
+          const k = thumb.querySelector('.katex');
+          if (!k) continue;
+          const kRect = k.getBoundingClientRect();
+          if (kRect.left < tRect.left - 1.5 || kRect.right > tRect.right + 1.5) {
+            clipped.push({
+              text: thumb.closest('.catalog-item')?.querySelector('b')?.textContent || '',
+              tLeft: Math.round(tRect.left),
+              tRight: Math.round(tRect.right),
+              kLeft: Math.round(kRect.left),
+              kRight: Math.round(kRect.right),
+            });
+          }
+        }
+        return {
+          count: thumbs.length,
+          minWidth: firstCs.minWidth,
+          maxWidth: firstCs.maxWidth,
+          padding: `${firstCs.paddingTop} ${firstCs.paddingRight}`,
+          clipped,
+        };
+      });
+      assert.ok(thumbCheck.count >= 5);
+      assert.equal(thumbCheck.minWidth, '78px');
+      assert.equal(thumbCheck.maxWidth, '140px');
+      assert.deepEqual(thumbCheck.clipped, []);
+      await page.locator('.composer-shell .composer-close').click();
+
+      // Kiểm xung đột 409 hiện ⚠ và #toast không che nút Tải bản nháp
+      conflictActive = true;
+      await page.locator('.header-title').fill(`Xung đột ${vp.width}`);
+      await page.locator('.header-title').dispatchEvent('change');
+      await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'conflict', {timeout: 10000});
+      await page.locator('[data-save-warning] [data-action="backup"]').waitFor({state: 'visible', timeout: 5000});
+
+      const conflictAndToast = await page.evaluate(() => {
+        const saved = document.querySelector('.saved');
+        const beforeContent = getComputedStyle(saved, '::before').content;
+        const savedBg = getComputedStyle(saved).backgroundColor;
+        const toastEl = document.getElementById('toast');
+        toastEl.textContent = 'Thông báo kiểm chứng góc trên phải';
+        toastEl.classList.add('show');
+        const tRect = toastEl.getBoundingClientRect();
+        const warnBtn = document.querySelector('[data-save-warning] [data-action="backup"]');
+        const wRect = warnBtn.getBoundingClientRect();
+        const cx = (wRect.left + wRect.right) / 2;
+        const cy = (wRect.top + wRect.bottom) / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        const overlaps =
+          Math.min(tRect.right, wRect.right) > Math.max(tRect.left, wRect.left) &&
+          Math.min(tRect.bottom, wRect.bottom) > Math.max(tRect.top, wRect.top);
+        toastEl.classList.remove('show');
+        return {
+          beforeContent,
+          savedBg,
+          toastTop: tRect.top,
+          toastRight: tRect.right,
+          vw: window.innerWidth,
+          overlaps,
+          hitIsBackupBtn: hit === warnBtn || warnBtn.contains(hit),
+        };
+      });
+      assert.ok(conflictAndToast.beforeContent.includes('⚠'), `::before phải là ⚠, nhận ${conflictAndToast.beforeContent}`);
+      assert.ok(!conflictAndToast.beforeContent.includes('✓'));
+      assert.equal(conflictAndToast.overlaps, false, 'Toast không được che nút Tải bản nháp');
+      assert.equal(conflictAndToast.hitIsBackupBtn, true, 'Nút Tải bản nháp phải bấm được khi có toast');
+      assert.ok(conflictAndToast.toastTop >= 56 && conflictAndToast.toastRight <= vp.width);
+
+      assert.deepEqual(pageErrors, []);
+      await page.close();
+    }
+  } finally {
+    if (browser) await browser.close();
+    proc.kill();
+    fs.rmSync(dataDir, {recursive: true, force: true});
+  }
+});
