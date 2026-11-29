@@ -32,6 +32,10 @@ PRESENTATION_CSS = """
  .exam-presenting .exam-presentation-toolbar{position:sticky;top:0;padding:.65rem 0;
    background:#edf3ee;z-index:1}
  .exam-presenting [data-exam-intro],.exam-presenting [data-exam-question]:not(.is-current),
+ .exam-presenting [data-exam-section-header]:not(.is-current),
+ .exam-presenting [data-exam-passage]:not(.is-current),
+ .exam-presenting [data-exam-linked-data]:not(.is-current),
+ .exam-presenting .choice-track-list,
  .exam-presenting #exam-reading:not(.is-open){display:none}
  .exam-presenting [data-exam-question],.exam-presenting #exam-reading{background:#fff;
    padding:clamp(18px,4vw,44px);border:1px solid #d7e4db;border-radius:14px;
@@ -52,6 +56,9 @@ PRESENTATION_SCRIPT = """
  const root = document.documentElement;
  const toolbar = document.querySelector('.exam-presentation-toolbar');
  const questions = [...document.querySelectorAll('[data-exam-question]')];
+ const headings = document.querySelectorAll('[data-exam-section-header]');
+ const passages = document.querySelectorAll('[data-exam-passage]');
+ const linkedData = document.querySelector('[data-exam-linked-data]');
  const start = document.querySelector('#exam-present');
  const nav = document.querySelector('#exam-navigation');
  const previous = document.querySelector('#exam-prev');
@@ -65,6 +72,22 @@ PRESENTATION_SCRIPT = """
  function goTo(nextIndex) {
   index = Math.max(0, Math.min(questions.length - 1, nextIndex));
   questions.forEach((question, i) => question.classList.toggle('is-current', i === index));
+  const current = questions[index];
+  const sections = new Set(current.dataset.sectionId.split(' '));
+  headings.forEach(heading => {
+   heading.classList.toggle('is-current', sections.delete(heading.dataset.sectionId));
+  });
+  passages.forEach(passage => {
+   const relevant = passage.dataset.examPassage === current.dataset.passageId;
+   passage.classList.toggle('is-current', relevant);
+  });
+  const usesTable = current.hasAttribute('data-uses-linked-data');
+  linkedData?.classList.toggle('is-current', usesTable);
+  reference.hidden = !reading || (!usesTable && !reading.querySelector('.passage'));
+  if (reference.hidden) {
+   reading?.classList.remove('is-open');
+   reference.setAttribute('aria-expanded', 'false');
+  }
   progress.value = 'Câu ' + (index + 1) + ' / ' + questions.length;
   previous.disabled = index === 0;
   next.disabled = index === questions.length - 1;
@@ -80,7 +103,6 @@ PRESENTATION_SCRIPT = """
  }
  if (!questions.length) return;
  toolbar.hidden = false;
- reference.hidden = !reading;
  start.addEventListener('click', () => {
   root.classList.add('exam-presenting');
   start.hidden = true;

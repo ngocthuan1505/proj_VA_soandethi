@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 import re
 import zipfile
@@ -17,19 +18,44 @@ from PIL import Image
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer
 
-# Tham số ISO 18004 ECC mức L (Versions 1–9: tới 230 byte payload UTF-8)
-# (version, size, align_centers, num_blocks, data_per_block, ec_per_block)
-_QR_SPECS: tuple[tuple[int, int, tuple[int, ...], int, int, int], ...] = (
-    (1, 21, (), 1, 19, 7),
-    (2, 25, (6, 18), 1, 34, 10),
-    (3, 29, (6, 22), 1, 55, 15),
-    (4, 33, (6, 26), 1, 80, 20),
-    (5, 37, (6, 30), 1, 108, 26),
-    (6, 41, (6, 34), 2, 68, 18),
-    (7, 45, (6, 22, 38), 2, 78, 20),
-    (8, 49, (6, 24, 42), 2, 97, 24),
-    (9, 53, (6, 26, 46), 2, 116, 30),
+# ISO 18004, ECC L. Khối dài có thêm một codeword dữ liệu so với khối ngắn.
+# (version, size, align_centers, short_blocks, short_data, long_blocks, ecc)
+_QR_SPECS: tuple[tuple[int, int, tuple[int, ...], int, int, int, int], ...] = (
+    (1, 21, (), 1, 19, 0, 7),
+    (2, 25, (6, 18), 1, 34, 0, 10),
+    (3, 29, (6, 22), 1, 55, 0, 15),
+    (4, 33, (6, 26), 1, 80, 0, 20),
+    (5, 37, (6, 30), 1, 108, 0, 26),
+    (6, 41, (6, 34), 2, 68, 0, 18),
+    (7, 45, (6, 22, 38), 2, 78, 0, 20),
+    (8, 49, (6, 24, 42), 2, 97, 0, 24),
+    (9, 53, (6, 26, 46), 2, 116, 0, 30),
+    (10, 57, (6, 28, 50), 2, 68, 2, 18),
+    (11, 61, (6, 30, 54), 4, 81, 0, 20),
+    (12, 65, (6, 32, 58), 2, 92, 2, 24),
+    (13, 69, (6, 34, 62), 4, 107, 0, 26),
+    (14, 73, (6, 26, 46, 66), 3, 115, 1, 30),
+    (15, 77, (6, 26, 48, 70), 5, 87, 1, 22),
+    (16, 81, (6, 26, 50, 74), 5, 98, 1, 24),
+    (17, 85, (6, 30, 54, 78), 1, 107, 5, 28),
+    (18, 89, (6, 30, 56, 82), 5, 120, 1, 30),
+    (19, 93, (6, 30, 58, 86), 3, 113, 4, 28),
+    (20, 97, (6, 34, 62, 90), 3, 107, 5, 28),
+    (21, 101, (6, 28, 50, 72, 94), 4, 116, 4, 28),
+    (22, 105, (6, 26, 50, 74, 98), 2, 111, 7, 28),
+    (23, 109, (6, 30, 54, 78, 102), 4, 121, 5, 30),
+    (24, 113, (6, 28, 54, 80, 106), 6, 117, 4, 30),
+    (25, 117, (6, 32, 58, 84, 110), 8, 106, 4, 26),
+    (26, 121, (6, 30, 58, 86, 114), 10, 114, 2, 28),
 )
+
+
+def _qr_byte_capacity(version: int, short_blocks: int, short_data: int, long_blocks: int) -> int:
+    header_bytes = 2 if version < 10 else 3
+    return short_blocks * short_data + long_blocks * (short_data + 1) - header_bytes
+
+
+_QR_MAX_BYTES = _qr_byte_capacity(_QR_SPECS[-1][0], *_QR_SPECS[-1][3:6])
 
 _GF_EXP = [1] * 512
 _GF_LOG = [0] * 256
@@ -84,20 +110,22 @@ def _version_bits(version: int) -> int:
 
 def _build_qr_matrix(payload: str) -> tuple[list[list[bool]], int]:
     raw = payload.encode("utf-8")
-    spec = next((s for s in _QR_SPECS if len(raw) <= s[3] * s[4] - 2), None)
-    if spec is None:
-        raw = raw[: _QR_SPECS[-1][3] * _QR_SPECS[-1][4] - 2]
-        spec = _QR_SPECS[-1]
-    version, size, aligns, n_blocks, block_data, block_ec = spec
+    if len(raw) > _QR_MAX_BYTES:
+        raise ValueError(f"Dữ liệu vượt dung lượng QR Version 26 ({_QR_MAX_BYTES} byte).")
+    version, size, aligns, short_blocks, short_data, long_blocks, block_ec = next(
+        spec for spec in _QR_SPECS if len(raw) <= _qr_byte_capacity(spec[0], *spec[3:6])
+    )
 
     bits: list[int] = [0, 1, 0, 0]  # Byte mode
-    for shift in range(7, -1, -1):
+    count_bits = 8 if version < 10 else 16
+    for shift in range(count_bits - 1, -1, -1):
         bits.append((len(raw) >> shift) & 1)
     for b in raw:
         for shift in range(7, -1, -1):
             bits.append((b >> shift) & 1)
 
-    total_data_bytes = n_blocks * block_data
+    block_lengths = [short_data] * short_blocks + [short_data + 1] * long_blocks
+    total_data_bytes = sum(block_lengths)
     max_bits = total_data_bytes * 8
     for _ in range(min(4, max_bits - len(bits))):
         bits.append(0)
@@ -110,15 +138,14 @@ def _build_qr_matrix(payload: str) -> tuple[list[list[bool]], int]:
         codewords.append(pad[pad_idx])
         pad_idx ^= 1
 
-    blocks = [codewords[b * block_data : (b + 1) * block_data] for b in range(n_blocks)]
+    blocks = []
+    start = 0
+    for length in block_lengths:
+        blocks.append(codewords[start : start + length])
+        start += length
     ec_blocks = [_rs_encode(blk, block_ec) for blk in blocks]
-    stream: list[int] = []
-    for i in range(block_data):
-        for blk in blocks:
-            stream.append(blk[i])
-    for i in range(block_ec):
-        for ec in ec_blocks:
-            stream.append(ec[i])
+    stream = [blk[i] for i in range(max(block_lengths)) for blk in blocks if i < len(blk)]
+    stream.extend(word for column in zip(*ec_blocks, strict=True) for word in column)
 
     stream_bits = [(cw >> shift) & 1 for cw in stream for shift in range(7, -1, -1)]
     grid: list[list[bool | None]] = [[None] * size for _ in range(size)]
@@ -146,7 +173,7 @@ def _build_qr_matrix(payload: str) -> tuple[list[list[bool]], int]:
 
     for ar in aligns:
         for ac in aligns:
-            if fixed[ar][ac]:
+            if (ar, ac) in {(6, 6), (6, size - 7), (size - 7, 6)}:
                 continue
             for dr in range(-2, 3):
                 for dc in range(-2, 3):
@@ -447,25 +474,32 @@ def _mcq_keys_for_exam(exam_obj: dict[str, Any]) -> list[tuple[int, str]]:
 
 def export_tnmaker_pack(payload: dict[str, Any], directory: Path) -> dict[str, Any]:
     """Xuất gói .zip gồm DapAn.xlsx (1 sheet DapAn) + QR PNG chuẩn chung; chặn nếu thiếu đáp án."""
-    from mach_backend.local_documents import _plan_variant_units, exam_variant
+    from mach_backend.local_documents import (
+        _plan_variant_units,
+        exam_variant,
+        variant_section_unit_counts,
+    )
 
     exam = payload.get("exam")
     if not isinstance(exam, dict) or not isinstance(exam.get("questions"), list):
         raise AIError("invalid_exam", "Đề cần danh sách câu hỏi hợp lệ.")
 
     ids = payload.get("questionIds")
-    shuffle_options = bool(payload.get("shuffleOptions", False))
-    variant_pairs: list[tuple[str, dict[str, Any]]]
-    if isinstance(ids, list) and len(ids) >= 2:
+    sections = payload.get("sections")
+    if isinstance(sections, list) and sections:
+        settings = {"sections": sections}
+        count = min(6, max(variant_section_unit_counts(exam["questions"], sections)))
+    elif isinstance(ids, list) and len(ids) >= 2:
+        settings = {"questionIds": ids, "shuffleOptions": bool(payload.get("shuffleOptions"))}
         plan = _plan_variant_units(exam["questions"], ids)
         count = min(6, len(plan["units"]))
+    else:
+        settings = {}
+        count = 1
+
+    if settings:
         variant_pairs = [
-            (
-                str(101 + offset),
-                exam_variant(
-                    exam, {"questionIds": ids, "shuffleOptions": shuffle_options, "offset": offset}
-                ),
-            )
+            (str(101 + offset), exam_variant(exam, {**settings, "offset": offset}))
             for offset in range(count)
         ]
     else:
@@ -485,34 +519,69 @@ def export_tnmaker_pack(payload: dict[str, Any], directory: Path) -> dict[str, A
     )
     if is_contiguous:
         qr_format = "V1_contiguous"
+        prefix = "KEY|V1|"
         qr_chunks = [
             f"{code}:{''.join(letter for _, letter in keys)}" for code, keys in keys_per_variant
         ]
-        qr_payload = "KEY|V1|" + "|".join(qr_chunks)
     else:
         qr_format = "V2_indexed"
+        prefix = "KEY|V2|"
         qr_chunks = [
             f"{code}:{','.join(f'{q_num}{letter}' for q_num, letter in keys)}"
             for code, keys in keys_per_variant
         ]
-        qr_payload = "KEY|V2|" + "|".join(qr_chunks)
+    qr_payload = prefix + "|".join(qr_chunks)
+    codes = [code for code, _ in variant_pairs]
+    warnings: list[str] = []
+    if len(qr_payload.encode("utf-8")) <= _QR_MAX_BYTES:
+        qr_files = [("QR_DapAn.png", qr_payload, codes)]
+    else:
+        warnings.append(
+            f"Khóa đáp án vượt dung lượng một QR Version 26 ({_QR_MAX_BYTES} byte). "
+            "Đã tách ảnh QR theo từng mã đề. DapAn.xlsx chứa đầy đủ khóa đáp án."
+        )
+        qr_files = []
+        for code, chunk in zip(codes, qr_chunks, strict=True):
+            single_payload = prefix + chunk
+            if len(single_payload.encode("utf-8")) > _QR_MAX_BYTES:
+                raise AIError(
+                    "answer_key_qr_too_large",
+                    f"Khóa đáp án mã {code} vượt dung lượng QR Version 26 "
+                    f"({_QR_MAX_BYTES} byte) ngay cả khi xuất riêng.",
+                    http_status=400,
+                )
+            qr_files.append((f"QR_DapAn_Ma{code}.png", single_payload, [code]))
 
     xlsx_bytes = _build_dapan_xlsx(excel_rows)
-    qr_png = encode_qr_png(qr_payload)
+    qr_images = [(filename, encode_qr_png(data)) for filename, data, _ in qr_files]
+    qr_metadata = [{"filename": filename, "codes": codes} for filename, _, codes in qr_files]
 
     directory.mkdir(parents=True, exist_ok=True)
     name = "De_thi_" + str(uuid4()) + ".zip"
     target = directory / name
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("DapAn.xlsx", xlsx_bytes)
-        archive.writestr("QR_DapAn.png", qr_png)
+        for filename, image in qr_images:
+            archive.writestr(filename, image)
+        if warnings:
+            archive.writestr(
+                "QR_DapAn.json",
+                json.dumps(
+                    {"qrFormat": qr_format, "qrFiles": qr_metadata, "warnings": warnings},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+            )
+            archive.writestr("README.txt", "\n".join([*warnings, "", *(f for f, _ in qr_images)]))
     return {
         "filename": name,
         "bytes": target.stat().st_size,
         "url": "/api/exports/" + name,
-        "codes": [c for c, _ in variant_pairs],
+        "codes": codes,
         "qrPayload": qr_payload,
         "qrFormat": qr_format,
+        "qrFiles": qr_metadata,
+        "warnings": warnings,
         "label": "Gói khóa đáp án & QR chuẩn chung",
         "formatId": "generic_answer_key_qr_v1",
         "tnmakerVerified": False,

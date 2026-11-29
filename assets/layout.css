@@ -130,7 +130,7 @@ header.top {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0;
 }
 .mach-logo {
   width: 32px;
@@ -152,9 +152,10 @@ header.top {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink-strong);
-  width: clamp(120px, 15vw, 230px);
-  min-width: 90px;
-  max-width: 100%;
+  width: auto;
+  flex: 1 1 140px;
+  min-width: 56px;
+  max-width: 230px;
   border-radius: 6px;
   text-overflow: ellipsis;
 }
@@ -175,6 +176,25 @@ header.top {
   flex-shrink: 0;
 }
 .saved::before { content: '✓'; font-weight: 700; }
+.saved[data-save-state="saving"] {
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+  border-color: var(--line-strong);
+}
+.saved[data-save-state="saving"]::before { content: '…'; }
+.saved[data-save-state="pending"] {
+  color: #92400e;
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.saved[data-save-state="pending"]::before { content: '!'; }
+.saved[data-save-state="conflict"] {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  font-weight: 600;
+}
+.saved[data-save-state="conflict"]::before { content: '⚠'; }
 .workflow-status-select {
   height: 26px;
   min-height: 26px;
@@ -555,6 +575,9 @@ header.top {
   font-size: 12px;
 }
 .editor-toolbar #doc-font { max-width: 148px; }
+.editor-toolbar #zoom { max-width: 96px; }
+.editor-toolbar .reference-toolbar-extra { display: inline-flex; align-items: center; flex-shrink: 0; }
+.editor-toolbar .reference-toolbar-extra select { max-width: 114px; }
 .editor-toolbar .formula-tool, .formula-tool { font-family: Georgia, serif; }
 .studio-word-count { display: none; }
 .editor-toolbar #doc-fontsize {
@@ -2669,8 +2692,9 @@ dialog#dialog:has(.er-shell) .modal-body { background: var(--bg-canvas); }
   color: var(--ink-muted);
 }
 .catalog-thumb {
-  width: 68px;
-  min-width: 68px;
+  width: auto;
+  min-width: 78px;
+  max-width: 140px;
   height: 46px;
   display: flex;
   align-items: center;
@@ -2681,9 +2705,9 @@ dialog#dialog:has(.er-shell) .modal-body { background: var(--bg-canvas); }
   font-size: 11.5px;
   flex-shrink: 0;
   overflow: hidden;
-  padding: 3px;
+  padding: 4px 8px;
 }
-.catalog-thumb .katex { font-size: 14px; white-space: nowrap; max-width: none; }
+.catalog-thumb .katex { font-size: 14px; white-space: nowrap; max-width: none; transform-origin: center center; }
 .catalog-thumb .katex-display { margin: 0; }
 .catalog-fallback { font-size: 11px; color: var(--brand); font-weight: 600; }
 .catalog-load-more {
@@ -2855,9 +2879,11 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
 
 #toast {
   position: fixed;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%) translateY(16px);
+  top: calc(var(--header-h) + 12px);
+  right: 16px;
+  left: auto;
+  bottom: auto;
+  transform: translateY(-8px);
   opacity: 0;
   pointer-events: none;
   background: var(--ink-strong);
@@ -2865,12 +2891,12 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
   padding: 9px 16px;
   border-radius: var(--radius-pill);
   font-size: 13px;
-  max-width: 88vw;
+  max-width: min(440px, calc(100vw - 32px));
   z-index: var(--z-toast);
   box-shadow: var(--shadow-md);
   transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
 }
-#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+#toast.show { opacity: 1; transform: none; }
 
 .new-subject-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
 .new-subject-grid button {
@@ -3045,8 +3071,31 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
 }
 .header-actions .proactive-bell-btn {
   position: relative;
-  padding: 4px 8px;
-  min-width: 34px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  flex-shrink: 0;
+}
+.proactive-bell-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--bg-surface);
 }
 .proactive-center-head {
   display: flex;
@@ -3503,14 +3552,23 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
 
 /* ==================== RESPONSIVE: 1480 / 1380 / 1120 / 760 / 390 ==================== */
 @media (max-width: 1480px) {
-  header.top.home-top { gap: 6px; padding: 0 10px; }
-  .home-top .header-title { flex: 1 1 140px; width: auto; min-width: 72px; max-width: 170px; font-size: 13px; }
-  .home-top .design-rail button { padding: 4px 7px; font-size: 12px; gap: 4px; }
-  .home-top .header-actions { gap: 4px; }
-  .home-top .header-actions button { padding: 4px 8px; font-size: 12px; }
-  .home-top .header-actions .quiet:not(.proactive-bell-btn) > span,
+  header.top { gap: 6px; padding: 0 10px; }
+  .header-title { flex: 1 1 120px; width: auto; min-width: 56px; max-width: 170px; font-size: 13px; }
+  .design-rail button { padding: 4px 7px; font-size: 12px; gap: 4px; }
+  .header-actions { gap: 4px; }
+  .header-actions button:not(.proactive-bell-btn):not(.account-button):not(.credits-button) { padding: 4px 8px; font-size: 12px; }
+  .header-actions .quiet:not(.proactive-bell-btn) > span,
   .home-top .account-control .studio-account-text { display: none; }
-  .home-top .account-control { padding-left: 5px; margin-left: 1px; }
+  .account-control { padding-left: 5px; margin-left: 1px; }
+  .editing-bar { padding: 4px 10px; gap: 6px; }
+  .editor-toolbar { padding: 0 6px; }
+  .editor-toolbar select { max-width: 102px; font-size: 11.5px; }
+  .editor-toolbar #zoom { max-width: 82px; }
+  .editor-toolbar .reference-toolbar-extra select { max-width: 96px; }
+  .editor-toolbar #doc-font { max-width: 116px; }
+  .editor-toolbar #doc-fontsize { width: 34px; padding: 2px; }
+  .editor-toolbar button { min-width: 24px; padding: 2px 4px; }
+  .editor-toolbar .toolbar-divider { margin: 0 2px; }
   .footer-legacy-meta { display: none; }
   .main-footer { padding: 0 10px; gap: 6px; }
   .workflow-strip { gap: 6px; }
@@ -3521,16 +3579,25 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
 }
 
 @media (max-width: 1380px) {
-  :root { --sidebar-w: 204px; --assistant-w: 332px; }
-  header.top { gap: 6px; padding: 0 10px; }
-  .header-title { width: clamp(100px, 11vw, 155px); font-size: 13px; }
+  :root { --sidebar-w: 196px; --assistant-w: 320px; }
+  header.top { gap: 5px; padding: 0 8px; }
+  .header-title { flex: 1 1 90px; width: auto; min-width: 52px; max-width: 150px; font-size: 13px; }
+  .saved { font-size: 10.5px; padding: 2px 7px; }
   .header-actions .quiet:not(.proactive-bell-btn) > span,
   .account-control .studio-account-text { display: none; }
   .design-rail { gap: 1px; }
   .design-rail button { padding: 4px 6px; font-size: 11.5px; gap: 4px; }
   .design-rail .ico { width: 14px; height: 14px; }
-  .header-actions button { padding: 4px 8px; font-size: 12px; }
+  .header-actions { gap: 3px; }
+  .header-actions button:not(.proactive-bell-btn):not(.account-button):not(.credits-button) { padding: 4px 7px; font-size: 11.5px; }
   .workflow-status-select { display: none; }
+  .editing-bar { padding: 4px 8px; gap: 6px; }
+  .editor-toolbar select { max-width: 92px; }
+  .editor-toolbar #zoom { max-width: 76px; }
+  .editor-toolbar .reference-toolbar-extra select { max-width: 88px; }
+  .editor-toolbar #doc-font { max-width: 100px; }
+  .editor-toolbar #doc-fontsize { width: 32px; }
+  .ux-view-tabs .view-tab { padding: 3px 9px; }
 }
 
 @media (max-width: 1120px) {
@@ -3562,6 +3629,7 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
   .header-title { width: auto; min-width: 80px; flex: 1 1 auto; font-size: 13.5px; }
   .header-actions { order: 2; gap: 4px; }
   .header-actions button { min-height: var(--touch-min); min-width: var(--touch-min); padding: 6px 10px; }
+  .header-actions .proactive-bell-btn { width: auto; min-width: var(--touch-min); min-height: var(--touch-min); padding: 6px; }
   .header-actions .quiet:not(.proactive-bell-btn) { display: none; }
   .home-top .mach-logo { width: 40px; height: 40px; }
   .home-top .header-title { min-width: 80px; min-height: 40px; flex: 1 1 auto; font-size: 13.5px; padding: 6px 8px; }

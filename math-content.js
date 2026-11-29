@@ -1,12 +1,41 @@
 import katex from './assets/katex/katex.mjs';
 import {esc} from './core.js';
-export function mathParts(text){const result=[],s=String(text||'').replace(/\\\[([\s\S]*?)\\\]/g,'$$$$$1$$$$').replace(/\\\(([\s\S]*?)\\\)/g,'$$$1$$');const re=/\$\$([\s\S]+?)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$/g;let last=0,m;while((m=re.exec(s))){if(m.index>last)result.push({text:s.slice(last,m.index)});result.push({latex:m[1]||m[2],display:!!m[1]});last=re.lastIndex;}if(last<s.length)result.push({text:s.slice(last)});return result;}
+function pushPlainText(result,chunk){
+ if(!chunk)return;
+ const prev=result[result.length-1];
+ if(prev&&prev.text!==undefined)prev.text+=chunk;
+ else result.push({text:chunk});
+}
+function plainSegmentHTML(text){
+ const s=String(text||''),re=/(?<!`)`([^`\n]+?)`(?!`)/g;
+ let out='',last=0,m;
+ while((m=re.exec(s))){
+  if(m.index>last)out+=esc(s.slice(last,m.index)).replace(/\n/g,'<br>');
+  out+=`<code class="inline-code">${esc(m[1])}</code>`;
+  last=re.lastIndex;
+ }
+ if(last<s.length)out+=esc(s.slice(last)).replace(/\n/g,'<br>');
+ return out;
+}
+export function mathParts(text){
+ const result=[],s=String(text||'').replace(/\\\[([\s\S]*?)\\\]/g,'$$$$$1$$$$').replace(/\\\(([\s\S]*?)\\\)/g,'$$$1$$');
+ const re=/\$\$([\s\S]+?)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$|(?<!`)`([^`\n]+?)`(?!`)/g;
+ let last=0,m;
+ while((m=re.exec(s))){
+  if(m.index>last)pushPlainText(result,s.slice(last,m.index));
+  if(m[3]!==undefined)pushPlainText(result,m[0]);
+  else result.push({latex:m[1]||m[2],display:!!m[1]});
+  last=re.lastIndex;
+ }
+ if(last<s.length)pushPlainText(result,s.slice(last));
+ return result;
+}
 export function validateMath(text){if(/\\\\[_]/.test(text))throw Error('Công thức có ký tự gạch chéo thừa.');if(/```/.test(text))throw Error('Nội dung còn chứa khối mã.');for(const part of mathParts(text))if(part.latex)katex.renderToString(part.latex,{throwOnError:true,trust:false,displayMode:part.display,strict:'ignore'});const dollars=String(text).replace(/\\\$/g,'').split('$').length-1;if(dollars%2)throw Error('Công thức còn thiếu dấu đóng.');}
-export function richTextHTML(text){return mathParts(text).map(p=>p.latex?katex.renderToString(p.latex,{throwOnError:false,trust:false,displayMode:p.display,strict:'ignore'}):esc(p.text).replace(/\n/g,'<br>')).join('');}
+export function richTextHTML(text){return mathParts(text).map(p=>p.latex?katex.renderToString(p.latex,{throwOnError:false,trust:false,displayMode:p.display,strict:'ignore'}):plainSegmentHTML(p.text)).join('');}
 export function diffContentHTML(field,value){
  if(field==='rubric'&&Array.isArray(value))return value.map((r,i)=>`<p><b>Bước ${i+1}.</b> ${richTextHTML(r.text)} <span class="diff-points">(${esc(r.points)} điểm)</span></p>`).join('');
- if(field==='options'&&Array.isArray(value))return value.map((text,i)=>`<p><b>${esc('ABCD'[i]||i+1)}.</b> ${richTextHTML(text)}</p>`).join('');
- if(field==='answer'&&Number.isInteger(value)&&value>=0&&value<4)return 'ABCD'[value];
+ if(field==='options'&&Array.isArray(value))return value.map((text,i)=>`<p><b>${esc('ABCDEF'[i]||i+1)}.</b> ${richTextHTML(text)}</p>`).join('');
+ if(field==='answer'&&Number.isInteger(value)&&value>=0&&value<6)return 'ABCDEF'[value];
  if(field==='truthValues'&&Array.isArray(value))return value.map((v,i)=>`${i+1}. ${v?'Đúng':'Sai'}`).join(' · ');
  return typeof value==='string'?richTextHTML(value):esc(JSON.stringify(value,null,2));
 }

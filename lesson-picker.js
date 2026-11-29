@@ -56,11 +56,70 @@ export function lessonMatchesSearch(collection,lesson,query){
   return toks.length>=2&&toks.every(t=>hayWords.includes(t)||(t.length>=4&&hayWords.some(w=>w.startsWith(t))));
  });
 }
-const isLiteratureSubject=v=>['ngu van','tieng viet'].includes(normSubject(v));
+const foldSubject=v=>foldVietnameseOrthography(normSubject(v));
+const isLiteratureSubject=v=>['ngu van','tieng viet'].includes(foldSubject(v));
 export function lessonSubjectMatches(selected,candidate){
  if(!selected)return true;
- if(selected===candidate)return true;
+ const a=foldSubject(selected),b=foldSubject(candidate);
+ if(a===b)return true;
  return isLiteratureSubject(selected)&&isLiteratureSubject(candidate);
+}
+const VOLUME_ALIASES=new Map([
+ ['tap 1','Tập 1'],
+ ['tap mot','Tập 1'],
+ ['tap 2','Tập 2'],
+ ['tap hai','Tập 2'],
+]);
+export function canonicalVolumeKey(volume){
+ const raw=String(volume??'').replace(/\s+/g,' ').trim();
+ if(!raw)return '';
+ const norm=foldSubject(raw);
+ return VOLUME_ALIASES.get(norm)||raw;
+}
+function preferredVolumeLabel(labels){
+ const list=[...labels];
+ return list.find(v=>/^tập\s+(?:một|hai)$/i.test(v.trim()))||list[0];
+}
+function groupVolumeLabels(books){
+ const groups=new Map();
+ for(const c of books){
+  const key=canonicalVolumeKey(c.volume);
+  if(!key)continue;
+  let entry=groups.get(key);
+  if(!entry){entry={key,labels:[],count:0};groups.set(key,entry);}
+  if(c.volume&&!entry.labels.includes(c.volume))entry.labels.push(c.volume);
+  entry.count+=c.lessons.length;
+ }
+ const order=['Tập 1','Tập 2','Cả năm','Chuyên đề học tập'];
+ return [...groups.values()]
+  .sort((a,b)=>{
+   const ia=order.indexOf(a.key),ib=order.indexOf(b.key);
+   if(ia>=0||ib>=0)return (ia<0?99:ia)-(ib<0?99:ib);
+   return 0;
+  })
+  .map(entry=>({key:entry.key,label:preferredVolumeLabel(entry.labels),count:entry.count}));
+}
+export function pickGradeWithLessons(collections,subjectValue,preferredGrade,libraryValue=''){
+ const raw=String(preferredGrade??'').trim();
+ if(!raw)return '';
+ const bySubject=collections.filter(c=>(!libraryValue||(libraryValue==='personal')===Boolean(c.record))&&lessonSubjectMatches(subjectValue,c.subject));
+ if(!bySubject.length)return raw;
+ const normalized=bySubject.some(c=>c.grade===raw)?raw:(raw.match(/^(1[0-2]|[1-9])/)?.[1]||raw);
+ if(bySubject.some(c=>c.grade===normalized))return normalized;
+ const available=[...new Set(bySubject.map(c=>c.grade))].sort((a,b)=>Number(a)-Number(b));
+ const prefNum=Number(normalized);
+ if(Number.isFinite(prefNum)){
+  available.sort((a,b)=>Math.abs(Number(a)-prefNum)-Math.abs(Number(b)-prefNum)||Number(a)-Number(b));
+ }
+ return available[0]||'';
+}
+function uniqueSubjects(collections){
+ const seen=new Map();
+ for(const c of collections){
+  const key=foldSubject(c.subject);
+  if(key&&!seen.has(key))seen.set(key,c.subject);
+ }
+ return [...seen.values()];
 }
 const asCollection=record=>({
  id:record.id,version:record.updated_at,grade:String(record.grade),subject:record.subject,
@@ -116,8 +175,9 @@ export async function openLessonPicker(context) {
  }
  const select=(label,name,values,selected)=>`<label>${label}<select name="${name}"><option value="">Tất cả</option>${values.map(value=>`<option ${value===selected?'selected':''}>${esc(value)}</option>`).join('')}</select></label>`;
  const grades=[...new Set(collections.map(c=>c.grade))].sort((a,b)=>Number(a)-Number(b));
- const subjects=[...new Set(collections.map(c=>c.subject))];
- const initialSubject=subjects.find(s=>lessonSubjectMatches(exam.subject,s))||'';
+ const subjects=uniqueSubjects(collections);
+ const initialSubject=subjects.find(s=>foldSubject(s)===foldSubject(exam.subject))||subjects.find(s=>lessonSubjectMatches(exam.subject,s))||'';
+ const initialGrade=pickGradeWithLessons(collections,initialSubject,exam.grade);
  context.modal('Kho học liệu & SGK theo bài',`
  <div class="sgk-modal">
   <div class="sgk-tabs" role="tablist" aria-label="Nguồn học liệu">
@@ -154,7 +214,7 @@ export async function openLessonPicker(context) {
    <form id="lesson-picker">
     <div class="sgk-filters">
      <div class="sgk-filter-row">
-      ${select('Lớp','grade',grades,String(exam.grade))}
+      ${select('Lớp','grade',grades,initialGrade)}
       ${select('Môn','subject',subjects,initialSubject)}
       <label class="sgk-search-field">Tìm bài hoặc chương<input type="search" name="query" placeholder="Ví dụ: phép thế, mệnh đề, tập hợp…"></label>
      </div>
@@ -324,8 +384,10 @@ export async function openLessonPicker(context) {
    }
    form.elements.library.value='personal';
    form.elements.query.value='';
+   const nextSubjects=uniqueSubjects(collections);
+   const matchedSubject=nextSubjects.find(s=>foldSubject(s)===foldSubject(collection.subject))||collection.subject;
    updateFilter(form.elements.grade,[...new Set(collections.map(c=>c.grade))].sort((a,b)=>Number(a)-Number(b)),collection.grade);
-   updateFilter(form.elements.subject,[...new Set(collections.map(c=>c.subject))],collection.subject);
+   updateFilter(form.elements.subject,nextSubjects,matchedSubject);
    form.elements.book.value='';
    form.elements.volume.value='';
    editor.open=false;
@@ -450,22 +512,25 @@ export async function openLessonPicker(context) {
   control.replaceChildren(new Option('Tất cả',''),...[...new Set(values)].map(value=>new Option(value)));
   control.value=values.includes(selected)?selected:'';
  }
+ function updateVolumeFilter(control,groups,selected=control.value){
+  const values=groups.map(g=>g.label);
+  const selectedKey=canonicalVolumeKey(selected);
+  const matched=values.find(v=>canonicalVolumeKey(v)===selectedKey)||'';
+  control.replaceChildren(new Option('Tất cả',''),...values.map(value=>new Option(value)));
+  control.value=matched;
+ }
 
  function renderVolumePills(books,selectedVolume){
   if(!volumePillsHost)return;
-  const counts=new Map();
-  for(const c of books){
-   counts.set(c.volume,(counts.get(c.volume)||0)+c.lessons.length);
-  }
-  const volumes=[...counts.keys()];
-  if(!volumes.length){
+  const groups=groupVolumeLabels(books);
+  if(!groups.length){
    volumePillsHost.innerHTML='';
    return;
   }
   const totalLessons=books.reduce((s,c)=>s+c.lessons.length,0);
   const pills=[
    `<button type="button" class="sgk-vol-pill${!selectedVolume?' is-active':''}" data-sgk-volume="" aria-pressed="${!selectedVolume?'true':'false'}">Tất cả · ${totalLessons}</button>`,
-   ...volumes.map(v=>`<button type="button" class="sgk-vol-pill${selectedVolume===v?' is-active':''}" data-sgk-volume="${esc(v)}" aria-pressed="${selectedVolume===v?'true':'false'}">${esc(v)} · ${counts.get(v)}</button>`),
+   ...groups.map(({label:v,count})=>`<button type="button" class="sgk-vol-pill${selectedVolume===v?' is-active':''}" data-sgk-volume="${esc(v)}" aria-pressed="${selectedVolume===v?'true':'false'}">${esc(v)} · ${count}</button>`),
   ];
   volumePillsHost.innerHTML=pills.join('');
  }
@@ -476,7 +541,7 @@ export async function openLessonPicker(context) {
    &&(!grade.value||grade.value===c.grade)&&lessonSubjectMatches(subject.value,c.subject));
   updateFilter(book,eligible.map(c=>c.book));
   const books=eligible.filter(c=>!book.value||book.value===c.book);
-  updateFilter(volume,books.map(c=>c.volume));
+  updateVolumeFilter(volume,groupVolumeLabels(books));
   renderVolumePills(books,volume.value);
   if(seriesBadge){
    const hasGlobalSuccess=books.some(c=>c.subject==='Tiếng Anh'&&c.series===KNTT_SERIES);
@@ -499,7 +564,8 @@ export async function openLessonPicker(context) {
    return 0;
   };
   const visibleItems=[];
-  list.innerHTML=books.filter(c=>!volume.value||volume.value===c.volume).map(c=>{
+  const selectedVolumeKey=canonicalVolumeKey(volume.value);
+  list.innerHTML=books.filter(c=>!selectedVolumeKey||canonicalVolumeKey(c.volume)===selectedVolumeKey).map(c=>{
    const matched=c.lessons.filter(l=>lessonMatchesSearch(c,l,rawQuery));
    const lessons=hasSearch?[...matched].sort((a,b)=>matchScore(b)-matchScore(a)||a.number-b.number):matched;
    if(!lessons.length)return '';
@@ -710,6 +776,9 @@ export async function openLessonPicker(context) {
   if(focusTab)tabBtn.focus();
   if(nextTab==='sgk'){
    form.elements.library.value='sample';
+   if(form.elements.grade.value){
+    form.elements.grade.value=pickGradeWithLessons(collections,form.elements.subject.value,form.elements.grade.value,'sample');
+   }
    render();
    if([...form.elements.book.options].some(o=>o.value===KNTT_SERIES)){
     form.elements.book.value=KNTT_SERIES;
@@ -899,7 +968,13 @@ export async function openLessonPicker(context) {
  });
  form.addEventListener('input',event=>{if(event.target.type==='search')render();});
  form.addEventListener('change',event=>{
-  if(event.target.tagName==='SELECT'){render();return;}
+  if(event.target.tagName==='SELECT'){
+   if(event.target.name==='subject'&&form.elements.grade.value){
+    form.elements.grade.value=pickGradeWithLessons(collections,form.elements.subject.value,form.elements.grade.value,form.elements.library.value);
+   }
+   render();
+   return;
+  }
   const collection=event.target.closest('[data-lesson-collection]');
   if(!collection)return;
   const id=collection.dataset.lessonCollection, selected=choices.get(id);

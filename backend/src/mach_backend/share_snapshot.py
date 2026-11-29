@@ -7,7 +7,7 @@ import re
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer
-from mach_backend.word_export import field_document, image_bytes, uses_table
+from mach_backend.word_export import build_passages_catalog, field_document, image_bytes, uses_table
 
 
 def fields(value, names):
@@ -163,21 +163,27 @@ def snapshot(exam, answers):
         )
         if exam.get("audio"):
             result["audio"] = audio_copy(exam["audio"])
-        if isinstance(exam.get("passages"), list) and exam["passages"]:
-            copied_passages = []
-            for p in exam["passages"]:
-                if not isinstance(p, dict):
-                    continue
-                entry = fields(p, "id title lead text")
+        passages = build_passages_catalog(exam)
+        if passages:
+            result["passages"] = []
+            for passage_id, p in passages.items():
+                entry = fields(
+                    p, "title lead text passageTitle passageLead groupLead passageText description"
+                )
+                entry["id"] = passage_id
+                if p.get("richDoc"):
+                    entry["richDoc"] = rich_copy(p["richDoc"])
                 if p.get("audio"):
                     entry["audio"] = audio_copy(p["audio"])
-                copied_passages.append(entry)
-            if copied_passages:
-                result["passages"] = copied_passages
+                result["passages"].append(entry)
         if len(exam["questions"]) > 300:
             raise AIError("export_limit", "Đề vượt giới hạn 300 câu.")
         for original in exam["questions"]:
-            q = fields(original, "id v type stem points topic level pageBreak")
+            q = fields(
+                original,
+                "id v type stem points topic level pageBreak choiceGroup sectionId "
+                "passageId groupId passageTitle passageText passageLead groupTitle groupLead lead",
+            )
             q.update(answer=None, answerKnown=False, explanation="", rubric=[], check=None)
             if uses_table(original):
                 q["dataLinked"] = True
@@ -199,7 +205,15 @@ def snapshot(exam, answers):
                     if any(type(cell) not in {str, float, int} for cell in row):
                         raise AIError("invalid_table", "Ô bảng cần là chữ hoặc số.")
                     rows.append([str(cell) for cell in row])
-                q["tables"].append({"rows": rows})
+                entry = {**fields(table, "caption title"), "rows": rows}
+                headers = table.get("headers")
+                if headers is not None:
+                    if not isinstance(headers, list) or any(
+                        type(cell) not in {str, float, int} for cell in headers
+                    ):
+                        raise AIError("invalid_table", "Tiêu đề cột cần là chữ hoặc số.")
+                    entry["headers"] = headers[:]
+                q["tables"].append(entry)
             q["images"] = []
             for image in original.get("images", []):
                 binary, _, _ = image_bytes(image.get("data"))

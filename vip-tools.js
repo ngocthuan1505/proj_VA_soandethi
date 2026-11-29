@@ -4,6 +4,14 @@ import {richTextHTML} from './math-content.js';
 const LEVEL_COLORS = ['#0f4c81', '#1e78c8', '#d97706', '#dc2626'];
 const LEVEL_SHORT = ['NB', 'TH', 'VD', 'VDC'];
 const ESTIMATED_MINUTES_BY_TYPE = {mcq: 1.5, truefalse: 2.5, short: 2.5, essay: 10};
+const ESTIMATED_MINUTES_BY_TYPE_LEVEL = {
+  mcq: [1.0, 1.5, 2.5, 3.5],
+  truefalse: [2.0, 3.0, 4.0, 5.0],
+  short: [2.0, 2.5, 3.5, 4.5],
+  essay: [5.0, 8.0, 12.0, 15.0],
+};
+const MCQ_LETTERS = 'ABCDEF';
+const MATRIX_POINT_SUFFIX_RE = /\s*\((?:[\d.,]+\s*đ|chưa có điểm)(?:\s*·\s*#\d+)?\)$/u;
 const SAFE_CELL_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i;
 
 let activeCtx = null;
@@ -111,15 +119,111 @@ export function filterQuestionBankItems(items, filters = {}) {
   });
 }
 
+function normalizeAnalyticsType(rawType) {
+  const raw = String(rawType || 'mcq').trim().toLowerCase();
+  return (
+    {
+      mcq: 'mcq',
+      multiple_choice: 'mcq',
+      truefalse: 'truefalse',
+      true_false: 'truefalse',
+      short: 'short',
+      short_answer: 'short',
+      essay: 'essay',
+    }[raw] || 'mcq'
+  );
+}
+
+function resolveQuestionChoiceGroups(questions, matrixRows) {
+  const byCell = new Map();
+  const byTopicType = new Map();
+  for (const row of Array.isArray(matrixRows) ? matrixRows : []) {
+    if (!row || typeof row !== 'object') continue;
+    const rawTopic = String(row.topic || '').trim().toLocaleLowerCase('vi-VN');
+    const topic = rawTopic.replace(MATRIX_POINT_SUFFIX_RE, '').trim() || rawTopic;
+    const targets = Array.isArray(row.targets) ? row.targets : null;
+    if (!topic || !targets) continue;
+    const qtype = normalizeAnalyticsType(row.type);
+    const group = String(row.choiceGroup || '').trim();
+    const groupKey = group.toLocaleLowerCase('vi-VN');
+    const ttKey = `${topic}\0${qtype}`;
+    if (!byTopicType.has(ttKey)) byTopicType.set(ttKey, new Map());
+    byTopicType.get(ttKey).set(groupKey, group);
+    for (let lvl = 0; lvl < Math.min(4, targets.length); lvl += 1) {
+      const cnt = targets[lvl];
+      if (Number.isInteger(cnt) && cnt > 0) {
+        const cellKey = `${topic}\0${qtype}\0${lvl}`;
+        if (!byCell.has(cellKey)) byCell.set(cellKey, new Map());
+        byCell.get(cellKey).set(groupKey, group);
+      }
+    }
+  }
+  return questions.map((q) => {
+    const direct = String(q?.choiceGroup || q?.track || '').trim();
+    if (direct) return direct;
+    const topic = String(q?.topic || q?.chapter || '').trim().toLocaleLowerCase('vi-VN');
+    if (!topic) return '';
+    const qtype = normalizeAnalyticsType(q?.type);
+    const lvl = Number.isInteger(q?.level) && q.level >= 0 && q.level <= 3 ? q.level : 0;
+    const cellCandidates = byCell.get(`${topic}\0${qtype}\0${lvl}`);
+    if (cellCandidates && cellCandidates.size === 1) {
+      return [...cellCandidates.values()][0];
+    }
+    if (!cellCandidates) {
+      const ttCandidates = byTopicType.get(`${topic}\0${qtype}`);
+      if (ttCandidates && ttCandidates.size === 1) {
+        return [...ttCandidates.values()][0];
+      }
+    }
+    return '';
+  });
+}
+
+function mcqSelectedIndex(question) {
+  const ans = question?.answer;
+  if (typeof ans === 'boolean') return null;
+  if (Number.isInteger(ans) && ans >= 0 && ans < MCQ_LETTERS.length) return ans;
+  if (typeof ans === 'number' && Number.isFinite(ans) && Number.isInteger(ans) && ans >= 0 && ans < MCQ_LETTERS.length) {
+    return ans;
+  }
+  if (typeof ans === 'string') {
+    const clean = ans.trim().toUpperCase();
+    if (clean.length === 1 && MCQ_LETTERS.includes(clean)) {
+      return MCQ_LETTERS.indexOf(clean);
+    }
+  }
+  return null;
+}
+
 export function computeClientAnalyticsSummary(exam) {
   const questions = Array.isArray(exam?.questions) ? exam.questions : [];
   const totalQuestions = questions.length;
   const targetPoints = 10;
   const examMinutes = Number(exam?.minutes) > 0 ? Number(exam.minutes) : 45;
 
-  let totalPointsRaw = 0;
-  let commonPointsRaw = 0;
-  const trackPoints = new Map();
+  const choiceGroups = resolveQuestionChoiceGroups(questions, exam?.matrix);
+  const groupKeys = choiceGroups.map((g) => g.toLocaleLowerCase('vi-VN'));
+  const trackStats = new Map();
+  questions.forEach((q, idx) => {
+    const grpKey = groupKeys[idx];
+    if (!grpKey) return;
+    const cur = trackStats.get(grpKey) || {points: 0, count: 0};
+    cur.points += questionPoints(q);
+    cur.count += 1;
+    trackStats.set(grpKey, cur);
+  });
+  let primaryTrackKey = null;
+  let bestScore = [-1, -1];
+  for (const [grpKey, stat] of trackStats.entries()) {
+    const roundedPts = Math.round(stat.points * 10000);
+    if (roundedPts > bestScore[0] || (roundedPts === bestScore[0] && stat.count > bestScore[1])) {
+      bestScore = [roundedPts, stat.count];
+      primaryTrackKey = grpKey;
+    }
+  }
+
+  let effectiveCount = 0;
+  let effectivePointsRaw = 0;
   let estimatedMinutesRaw = 0;
   let approvedCount = 0;
 
@@ -132,29 +236,28 @@ export function computeClientAnalyticsSummary(exam) {
   const tokenSets = [];
 
   questions.forEach((q, idx) => {
-    const qType = q?.type || 'mcq';
+    const qType = normalizeAnalyticsType(q?.type);
     const qPts = questionPoints(q);
-    totalPointsRaw += qPts;
-    const grp = String(q?.choiceGroup || '').trim();
-    if (!grp) {
-      commonPointsRaw += qPts;
-    } else {
-      const grpKey = grp.toLocaleLowerCase('vi-VN');
-      trackPoints.set(grpKey, (trackPoints.get(grpKey) || 0) + qPts);
-    }
-    estimatedMinutesRaw += ESTIMATED_MINUTES_BY_TYPE[qType] ?? 2;
-    if (isApproved(q)) approvedCount += 1;
-
     const lvl = Number.isInteger(q?.level) && q.level >= 0 && q.level <= 3 ? q.level : 0;
-    levelCounts[lvl] += 1;
-    levelPoints[lvl] += qPts;
+    const grpKey = groupKeys[idx];
+    const isEffective = !grpKey || grpKey === primaryTrackKey;
 
-    if (!typeBuckets.has(qType)) {
-      typeBuckets.set(qType, {type: qType, label: QUESTION_TYPES[qType] || qType, count: 0, points: 0});
+    if (isEffective) {
+      effectiveCount += 1;
+      effectivePointsRaw += qPts;
+      estimatedMinutesRaw += ESTIMATED_MINUTES_BY_TYPE_LEVEL[qType]?.[lvl] ?? ESTIMATED_MINUTES_BY_TYPE[qType] ?? 2;
+      levelCounts[lvl] += 1;
+      levelPoints[lvl] += qPts;
+
+      if (!typeBuckets.has(qType)) {
+        typeBuckets.set(qType, {type: qType, label: QUESTION_TYPES[qType] || qType, count: 0, points: 0});
+      }
+      const bucket = typeBuckets.get(qType);
+      bucket.count += 1;
+      bucket.points = round2(bucket.points + qPts);
     }
-    const bucket = typeBuckets.get(qType);
-    bucket.count += 1;
-    bucket.points = round2(bucket.points + qPts);
+
+    if (isApproved(q)) approvedCount += 1;
 
     const stemText = String(q?.stem || '').trim();
     tokenSets.push(normalizedTokens(stemText));
@@ -170,12 +273,18 @@ export function computeClientAnalyticsSummary(exam) {
 
     if (qType === 'mcq') {
       const opts = Array.isArray(q?.options) ? q.options : [];
+      for (const letter of MCQ_LETTERS.slice(4, Math.min(MCQ_LETTERS.length, opts.length))) {
+        if (!Object.prototype.hasOwnProperty.call(answerCounts, letter)) {
+          answerCounts[letter] = 0;
+        }
+      }
       const filled = opts.map((o) => String(o || '').trim()).filter(Boolean);
-      if (filled.length < 4) {
+      const expectedOpts = opts.length ? Math.max(2, Math.min(MCQ_LETTERS.length, opts.length)) : 4;
+      if (filled.length < expectedOpts) {
         issues.push({
           severity: 'warning',
           code: 'incomplete_options',
-          message: `Câu ${idx + 1} mới có ${filled.length}/4 phương án trả lời.`,
+          message: `Câu ${idx + 1} mới có ${filled.length}/${expectedOpts} phương án trả lời.`,
           questionIndex: idx,
         });
       } else {
@@ -189,17 +298,21 @@ export function computeClientAnalyticsSummary(exam) {
           });
         }
       }
-      if (q?.answerKnown !== false && Number.isInteger(q?.answer) && q.answer >= 0 && q.answer < 4) {
-        const selectedOptText = String(opts[q.answer] || '').trim();
+      const selectedIdx = mcqSelectedIndex(q);
+      if (q?.answerKnown !== false && selectedIdx !== null && selectedIdx < opts.length && opts.length >= 2) {
+        const selectedOptText = String(opts[selectedIdx] || '').trim();
+        const letter = MCQ_LETTERS[selectedIdx];
         if (!selectedOptText) {
           issues.push({
             severity: 'error',
             code: 'empty_selected_option',
-            message: `Câu ${idx + 1} đang chọn đáp án ${'ABCD'[q.answer]} nhưng nội dung phương án đó còn trống.`,
+            message: `Câu ${idx + 1} đang chọn đáp án ${letter} nhưng nội dung phương án đó còn trống.`,
             questionIndex: idx,
           });
         }
-        const letter = 'ABCD'[q.answer];
+        if (!Object.prototype.hasOwnProperty.call(answerCounts, letter)) {
+          answerCounts[letter] = 0;
+        }
         answerCounts[letter] += 1;
         mcqAnswers.push({letter, index: idx});
       }
@@ -233,9 +346,7 @@ export function computeClientAnalyticsSummary(exam) {
     }
   });
 
-  const maxTrackPts = trackPoints.size ? Math.max(...trackPoints.values()) : 0;
-  const effectivePoints = trackPoints.size ? commonPointsRaw + maxTrackPts : totalPointsRaw;
-  const totalPoints = round2(effectivePoints);
+  const totalPoints = round2(effectivePointsRaw);
   const pointsDelta = round2(totalPoints - targetPoints);
   const estimatedMinutes = Math.round(estimatedMinutesRaw);
 
@@ -276,7 +387,7 @@ export function computeClientAnalyticsSummary(exam) {
   }
 
   const totalMcq = mcqAnswers.length;
-  const maxLetterCount = Math.max(answerCounts.A, answerCounts.B, answerCounts.C, answerCounts.D);
+  const maxLetterCount = Math.max(...Object.values(answerCounts));
   const imbalanced = totalMcq >= 4 && (maxLetterCount / totalMcq > 0.5 || maxStreak >= 4);
 
   if (imbalanced) {
@@ -286,7 +397,7 @@ export function computeClientAnalyticsSummary(exam) {
       message:
         maxStreak >= 4
           ? `Có chuỗi ${maxStreak} câu trắc nghiệm liên tiếp trùng một đáp án.`
-          : 'Phân bố đáp án A/B/C/D đang lệch nhiều về một lựa chọn.',
+          : `Phân bố đáp án ${Object.keys(answerCounts).join('/')} đang lệch nhiều về một lựa chọn.`,
       questionIndex: streakQuestions[0] ?? null,
     });
   }
@@ -315,7 +426,7 @@ export function computeClientAnalyticsSummary(exam) {
     label,
     count: levelCounts[level],
     points: round2(levelPoints[level]),
-    percent: totalQuestions ? Math.round((levelCounts[level] / totalQuestions) * 100) : 0,
+    percent: effectiveCount ? Math.round((levelCounts[level] / effectiveCount) * 1000) / 10 : 0,
   }));
 
   const typeDistribution = [...typeBuckets.values()];
@@ -449,8 +560,22 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
     })
     .join('');
 
+  const hasF =
+    Object.prototype.hasOwnProperty.call(ans, 'F') ||
+    (Array.isArray(exam?.questions) &&
+      exam.questions.some(
+        (q) => normalizeAnalyticsType(q?.type) === 'mcq' && Array.isArray(q.options) && q.options.length >= 6,
+      ));
+  const hasE =
+    hasF ||
+    Object.prototype.hasOwnProperty.call(ans, 'E') ||
+    (Array.isArray(exam?.questions) &&
+      exam.questions.some(
+        (q) => normalizeAnalyticsType(q?.type) === 'mcq' && Array.isArray(q.options) && q.options.length >= 5,
+      ));
+  const answerLetters = ['A', 'B', 'C', 'D', ...(hasE ? ['E'] : []), ...(hasF ? ['F'] : [])];
   const ansTotal = Math.max(1, Number(ans.totalMcq) || 0);
-  const answerBars = ['A', 'B', 'C', 'D']
+  const answerBars = answerLetters
     .map((letter) => {
       const count = Number(ans[letter]) || 0;
       const pct = ans.totalMcq ? Math.round((count / ansTotal) * 100) : 0;
@@ -461,6 +586,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       </div>`;
     })
     .join('');
+  const visibleTypes = types.filter((t) => Number(t?.count) > 0);
 
   const issueItems = issues.length
     ? issues
@@ -544,12 +670,12 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
           })
           .join('')}
       </div>
-      ${types.length ? `<div class="analytics-type-chips">${types.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(String(round2(t.points)))}đ` : ''}</span>`).join('')}</div>` : ''}
+      ${visibleTypes.length ? `<div class="analytics-type-chips">${visibleTypes.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(String(round2(t.points)))}đ` : ''}</span>`).join('')}</div>` : ''}
     </section>
 
     <section class="analytics-section">
       <div class="analytics-sec-head">
-        <h3>Phân bố đáp án trắc nghiệm (A / B / C / D)</h3>
+        <h3>Phân bố đáp án trắc nghiệm (${answerLetters.join(' / ')})</h3>
         <span class="hint">${ans.totalMcq ? `${ans.totalMcq} câu trắc nghiệm · Chuỗi dài nhất: ${ans.maxStreak || 0}` : 'Chưa có câu trắc nghiệm đã xác nhận đáp án'}</span>
       </div>
       <div class="analytics-ans-grid">${answerBars}</div>
