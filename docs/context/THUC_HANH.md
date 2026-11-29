@@ -10,6 +10,11 @@ Cập nhật: 29/11/2026.
 - pytest 1.104 đạt, 5 bỏ qua. Ruff, format, ty đạt. `npm test` 269/269. `check:team` 14/14. `kiem-ui-redesign.mjs` đạt khi có vá `.mjs`.
 - Lỗi chặn L01: trên Windows có registry `HKCR\.mjs = text/plain`, `local_workspace.py` trả `katex.mjs` dạng `text/plain` nên bàn soạn không tải. Lỗi có từ Bản thử 59 và vẫn còn. Cần sửa trước khi phát hành ZIP tiếp theo.
 - Góp ý L02–L04: chữ gợi ý câu mới là nội dung thật, Ctrl+Z hoàn tác cả cụm và mất focus, bố cục ô cỡ chữ và trang A4 ở khổ hẹp. Chưa kiểm T04 với AI thật.
+- Lượt 2 (tối 29/11): chụp lại L01–L03 trên dữ liệu trống và lưu 15 ảnh vào `docs/testing/minh-chung-ban-thu-13/`. Đã xem bằng mắt 4 tệp xuất từ đề mẫu Địa lí 10: bản học sinh không lộ đáp án. Thêm 3 lỗi:
+  - L05: `mo-app-local.py` vẫn đòi `style.css`, nên luôn coi server là bản cũ.
+  - L06: bảng trong bản xuất bị viết cứng "Dữ kiện liên kết", "Mục / Giá trị", khác với bàn soạn.
+  - L07: bản giáo viên in chuỗi `check.status='review'`.
+  - Ngân hàng câu hỏi và Phòng thi mở được. Chưa thử luồng đầy đủ của hai phần này.
 
 ### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)
 
