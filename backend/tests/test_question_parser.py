@@ -64,6 +64,7 @@ def test_parse_legacy_compatibility_mcq_essay_images_and_answer_key_cutoff():
     assert q2["type"] == "essay"
     assert q2["points"] == 2.0
     assert q2["options"] == []
+    assert q2["answer"] is None
     assert q2["rubric"] == []
     assert "HƯỚNG DẪN CHẤM" not in q2["stem"]
     assert "Hết" not in q2["stem"]
@@ -73,7 +74,7 @@ def test_parse_multipage_diagnostics_reports_page_and_question_numbers():
     pages = [
         {
             "number": 1,
-            "text": ("Câu 1: (0,3 điểm) Tìm $x biết [không rõ] số học.\nA. 1\nB. 2\n\nCâu 2:\n"),
+            "text": ("Câu 1: (0,31 điểm) Tìm $x biết [không rõ] số học.\nA. 1\nC. 2\n\nCâu 2:\n"),
             "images": [],
         },
         {

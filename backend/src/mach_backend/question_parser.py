@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from math import isfinite
 from typing import Any
 
 from fastapi import FastAPI
@@ -23,8 +24,10 @@ _BLOCK_START_RE = re.compile(r"^\s*(Câu|Bài)\s+(\d+)\s*[:.(]")
 _HEADER_STRIP_RE = re.compile(r"^\s*(?:Câu|Bài)\s+\d+\s*[.:)]?\s*")
 _ANY_MARKER_RE = re.compile(r"\[\[HINH:[\w-]+\]\]")
 _END_MARKER_RE = re.compile(r"[—-]\s*Hết\s*[—-][\s\S]*$", re.IGNORECASE)
-_POINTS_RE = re.compile(r"^\((-?\d+(?:[.,]\d+)?)\s*điểm\)[.:]?\s*")
-_OPTION_SPLIT_RE = re.compile(r"(?:^|\n|\t+|\s{2,})([ABCD])[.)]\s*")
+_POINTS_RE = re.compile(r"^\((-?\d+(?:[.,]\d+)?)\s*(?:điểm|đ)\)[.:]?\s*")
+_OPTION_BOUNDARY = r"(?:^|\n[^\S\r\n]*|\t+|[^\S\r\n]{2,})"
+_OPTION_SPLIT_RE = re.compile(rf"{_OPTION_BOUNDARY}([A-F])[.)][^\S\r\n]*")
+_TRUEFALSE_SPLIT_RE = re.compile(rf"{_OPTION_BOUNDARY}([a-d])[.)][^\S\r\n]*")
 _OCR_UNCERTAIN_RE = re.compile(r"\[(?:không|chưa)\s+rõ[^\]]*\]|\ufffd", re.IGNORECASE)
 
 
@@ -207,7 +210,8 @@ def _parse_single_text(
         if points_match:
             points = float(points_match.group(1).replace(",", "."))
             body = body[points_match.end() :].strip()
-            if points <= 0 or abs(round(points * 4) - points * 4) > 1e-6:
+            units = points * 20
+            if not isfinite(units) or units <= 0 or abs(round(units) - units) > 1e-6:
                 _add_issue(
                     issues,
                     warnings,
@@ -216,7 +220,7 @@ def _parse_single_text(
                     page=page,
                     question_number=q_number,
                     label=source_label,
-                    message=f"{loc}: Điểm ({points:g}) phải dương và là bội của 0,25.",
+                    message=f"{loc}: Điểm ({points:g}) phải dương và là bội của 0,05.",
                 )
                 needs_review = True
 
@@ -234,18 +238,23 @@ def _parse_single_text(
             )
 
         option_matches = list(_OPTION_SPLIT_RE.finditer(body))
-        has_abcd = (
-            len(option_matches) == 4 and "".join(m.group(1) for m in option_matches) == "ABCD"
-        )
+        labels = "".join(match[1] for match in option_matches)
+        is_mcq = 2 <= len(labels) <= 6 and labels == "ABCDEF"[: len(labels)]
+        is_truefalse = False
+        if not is_mcq and not essay:
+            statements = list(_TRUEFALSE_SPLIT_RE.finditer(body))
+            is_truefalse = "".join(match[1] for match in statements) == "abcd"
+            if is_truefalse:
+                option_matches = statements
         item: dict[str, Any]
-        if not has_abcd:
+        if not (is_mcq or is_truefalse):
             stem = body
             if essay:
                 item: dict[str, Any] = {
                     "stem": stem,
                     "type": "essay",
                     "options": [],
-                    "answer": 0,
+                    "answer": None,
                     "rubric": [],
                     "incomplete": False,
                 }
@@ -265,7 +274,7 @@ def _parse_single_text(
                     page=page,
                     question_number=q_number,
                     label=source_label,
-                    message=f"{loc}: Trắc nghiệm chưa đủ 4 phương án A, B, C, D.",
+                    message=f"{loc}: Cần 2–6 phương án liên tiếp từ A hoặc đủ bốn ý a–d.",
                 )
         else:
             stem = body[: option_matches[0].start()].strip()
@@ -277,15 +286,17 @@ def _parse_single_text(
                         else len(body)
                     )
                 ].strip()
-                for idx in range(4)
+                for idx in range(len(option_matches))
             ]
             item = {
                 "stem": stem,
-                "type": "mcq",
+                "type": "truefalse" if is_truefalse else "mcq",
                 "options": options,
-                "answer": 0,
+                "answer": None if is_truefalse else 0,
                 "incomplete": False,
             }
+            if is_truefalse:
+                item.update(truthValues=[None] * 4, answerKnown=False)
 
         if not stem.strip():
             needs_review = True
@@ -315,7 +326,7 @@ def _parse_single_text(
 
         if attached:
             item["images"] = attached
-        if points is not None and points > 0:
+        if points is not None and isfinite(points) and points > 0:
             item["points"] = points
         if page is not None:
             item["sourcePage"] = page

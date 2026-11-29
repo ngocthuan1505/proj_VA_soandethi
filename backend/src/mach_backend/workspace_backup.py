@@ -275,6 +275,14 @@ def insert_curriculum_records(db, owner, records, *, dry_run=False):
             )
 
 
+def _valid_truth_values(values: Any, *, allow_unanswered: bool) -> bool:
+    return (
+        isinstance(values, list)
+        and len(values) == 4
+        and all(type(value) is bool or (allow_unanswered and value is None) for value in values)
+    )
+
+
 def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool) -> dict[str, Any]:
     if not isinstance(exam, dict) or not isinstance(exam.get("id"), str) or exam["id"] in ids:
         invalid()
@@ -307,6 +315,7 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
         invalid()
 
     question_ids = set()
+    normalized_questions = []
     for q in exam["questions"]:
         if not isinstance(q, dict) or not isinstance(q.get("id"), str) or q["id"] in question_ids:
             invalid("Mã câu bị thiếu hoặc trùng trong cùng đề.")
@@ -329,36 +338,42 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
         answer_unknown = q.get("answerKnown") is False or (
             answer is None and q.get("answerKnown") is not True
         )
-        mcq_answer_ok = kind == "mcq" and (
-            (answer_unknown and answer is None)
-            or (type(answer) is int and 0 <= answer < len(options))
-        )
-        short_answer_ok = kind == "short" and (
-            isinstance(answer, str)
-            or (answer_unknown and answer is None)
-            or (
-                isinstance(q.get("answerText"), str)
-                and (answer is None or (type(answer) is int and answer == 0))
+        if kind == "mcq":
+            answer_ok = (answer_unknown and answer is None) or (
+                type(answer) is int and 0 <= answer < len(options)
             )
-        )
-        legacy = type(answer) is int and 0 <= answer < len(options)
-        if (
-            not mcq_answer_ok
-            and not legacy
-            and not short_answer_ok
-            and not (
-                kind == "truefalse"
-                and (
-                    (answer_unknown and answer is None)
-                    or (
-                        isinstance(answer, list)
-                        and len(answer) == 4
-                        and all(type(v) is bool or (answer_unknown and v is None) for v in answer)
-                    )
+        elif kind == "short":
+            answer_ok = (
+                isinstance(answer, str)
+                or (answer_unknown and answer is None)
+                or (
+                    isinstance(q.get("answerText"), str)
+                    and (answer is None or (type(answer) is int and answer == 0))
                 )
             )
-            and not (kind == "essay" and answer in (None, ""))
-        ):
+        elif kind == "essay":
+            answer_ok = answer in (None, "") or (type(answer) is int and answer == 0)
+            q = {**q, "answer": None}
+        else:
+            truth_values = q.get("truthValues")
+            blank_answer = answer in (None, "", [])
+            answer_unknown = answer_unknown or (blank_answer and q.get("answerKnown") is not True)
+            truth_values_ok = _valid_truth_values(truth_values, allow_unanswered=answer_unknown)
+            if (
+                "truthValues" in q
+                and not truth_values_ok
+                and not (answer_unknown and truth_values in (None, []))
+            ):
+                invalid("Đáp án đúng–sai cần đủ bốn giá trị.")
+            answer_ok = (
+                (blank_answer and (answer_unknown or truth_values_ok))
+                or (truth_values_ok and type(answer) is int and answer == 0)
+                or _valid_truth_values(answer, allow_unanswered=answer_unknown)
+            )
+            # Các đề cũ dùng 0 làm giá trị giữ chỗ khi đáp án nằm trong truthValues.
+            if answer_ok and (type(answer) is int or (blank_answer and answer is not None)):
+                q = {**q, "answer": None}
+        if not answer_ok:
             invalid("Đáp án trong bản sao không đúng dạng câu.")
         if (
             "answerText" in q
@@ -366,20 +381,7 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
             and not isinstance(q["answerText"], str)
         ):
             invalid("Đáp án trả lời ngắn cần là văn bản.")
-        if (
-            kind == "truefalse"
-            and "truthValues" in q
-            and not (answer_unknown and q["truthValues"] in (None, []))
-            and (
-                not isinstance(q["truthValues"], list)
-                or len(q["truthValues"]) != 4
-                or any(
-                    type(v) is not bool and not (answer_unknown and v is None)
-                    for v in q["truthValues"]
-                )
-            )
-        ):
-            invalid("Đáp án đúng–sai cần đủ bốn giá trị.")
+        normalized_questions.append(q)
     for row in exam.get("matrix") or []:
         targets = row.get("targets") if isinstance(row, dict) else None
         if (
@@ -389,9 +391,10 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
         ):
             invalid("Ma trận trong bản sao không hợp lệ.")
 
+    normalized_exam = {**exam, "questions": normalized_questions}
     if require_full_fields:
-        return exam
-    normalized_exam = deepcopy(exam)
+        return normalized_exam
+    normalized_exam = deepcopy(normalized_exam)
     for k in ("docs", "matrix", "history", "undo", "redo", "chat", "data"):
         if not isinstance(normalized_exam.get(k), list):
             normalized_exam[k] = []
@@ -464,8 +467,10 @@ def validate_backup(backup):
     if not isinstance(exams, list) or not exams or len(exams) > 1000:
         invalid()
     ids = set()
-    for exam in exams:
-        _validate_exam_entry(exam, ids, require_full_fields=True)
+    state = {
+        **state,
+        "exams": [_validate_exam_entry(exam, ids, require_full_fields=True) for exam in exams],
+    }
     current = state.get("current")
     if not isinstance(current, str) or current not in ids:
         invalid("Bản sao thiếu đề đang mở.")
