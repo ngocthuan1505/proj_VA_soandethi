@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +89,45 @@ _DOMAIN_PAYLOAD_KEYS = {
     "action",
     "arguments",
 }
+_CLI_ERROR_PATTERNS = (
+    (
+        re.compile(r"\b(?:429|resource[_ -]exhausted|quota|rate[_ -]limit(?:ed)?)\b", re.I),
+        "provider_quota",
+        "AGY CLI đã chạm giới hạn sử dụng.",
+    ),
+    (
+        re.compile(
+            r"\b(?:unsupported|unknown|invalid|unrecognized)\s+model\b"
+            r"|\b(?:unsupported_model|model_not_found)\b"
+            r"|\bmodel\b[^\r\n]*\b(?:not supported|unsupported|not found|does not exist)\b",
+            re.I,
+        ),
+        "unsupported_model",
+        "AGY CLI không hỗ trợ mô hình đã chọn.",
+    ),
+    (
+        re.compile(
+            r"\b(?:401|403|log[ -]?in|logged in|sign[ -]?in|auth(?:entication|orization)?"
+            r"|unauthenticated|unauthori[sz]ed|forbidden|permission[_ -]denied)\b",
+            re.I,
+        ),
+        "provider_auth",
+        "AGY CLI cần đăng nhập hoặc cấp quyền truy cập.",
+    ),
+)
+
+
+def _agy_process_error(
+    stderr: bytes | str | None = None, stdout: bytes | str | None = None
+) -> AIError:
+    # Chỉ dùng nội dung CLI để phân loại vì nó có thể chứa prompt hoặc thông tin đăng nhập.
+    for output in (stderr, stdout):
+        detail = output.decode("utf-8", errors="replace") if isinstance(output, bytes) else output
+        if detail:
+            for pattern, code, message in _CLI_ERROR_PATTERNS:
+                if pattern.search(detail):
+                    return AIError(code, message)
+    return AIError("provider_unavailable", "AGY CLI tạm thời không phản hồi.")
 
 
 def _is_windows() -> bool:
@@ -548,60 +588,79 @@ class AgyCliModel:
         timeout: int,
         on_delta: Callable[[str], Any] | None,
     ) -> str:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=cwd,
+                env=env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError:
+            raise _agy_process_error() from None
+        stdin, stdout, stderr = proc.stdin, proc.stdout, proc.stderr
+        assert stdin is not None and stdout is not None and stderr is not None
         raw_lines: list[str] = []
         deltas: list[str] = []
         final_payload: str | None = None
+
+        async def write_prompt() -> None:
+            try:
+                if stdin_bytes:
+                    stdin.write(stdin_bytes)
+                    await stdin.drain()
+            except (BrokenPipeError, ConnectionResetError):
+                # CLI có thể từ chối yêu cầu trước khi đọc hết prompt.
+                pass
+            finally:
+                stdin.close()
+
+        async def read_stdout() -> None:
+            nonlocal final_payload
+            while line_bytes := await stdout.readline():
+                line_str = line_bytes.decode("utf-8", errors="replace")
+                raw_lines.append(line_str)
+                delta_txt, final_txt = _parse_stream_json_event(line_str)
+                if delta_txt:
+                    deltas.append(delta_txt)
+                    await self._dispatch_delta(on_delta, delta_txt)
+                if final_txt:
+                    final_payload = final_txt
+
+        tasks = (
+            asyncio.create_task(write_prompt()),
+            asyncio.create_task(read_stdout()),
+            asyncio.create_task(stderr.read()),
+        )
         try:
             async with asyncio.timeout(timeout):
-                if stdin_bytes:
-                    proc.stdin.write(stdin_bytes)
-                    await proc.stdin.drain()
-                proc.stdin.close()
-                while True:
-                    line_bytes = await proc.stdout.readline()
-                    if not line_bytes:
-                        break
-                    line_str = line_bytes.decode("utf-8", errors="replace")
-                    raw_lines.append(line_str)
-                    delta_txt, final_txt = _parse_stream_json_event(line_str)
-                    if delta_txt:
-                        deltas.append(delta_txt)
-                        await self._dispatch_delta(on_delta, delta_txt)
-                    if final_txt:
-                        final_payload = final_txt
-                stderr_bytes = await proc.stderr.read()
+                _, _, stderr_bytes = await asyncio.gather(*tasks)
                 returncode = await proc.wait()
         except TimeoutError:
-            pid = proc.pid
-            if _is_windows() and pid is not None:
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(pid)],
-                    capture_output=True,
-                    check=False,
-                )
-            else:
-                proc.kill()
-                await proc.wait()
             raise AIError(
                 "provider_timeout",
                 "AGY CLI quá thời gian xử lý; chuyển sang kênh dự phòng.",
             ) from None
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if proc.returncode is None:
+                if _is_windows() and proc.pid is not None:
+                    with suppress(OSError):
+                        await asyncio.to_thread(
+                            subprocess.run,
+                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                            capture_output=True,
+                            check=False,
+                        )
+                with suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.communicate()
         if returncode != 0:
-            err_text = stderr_bytes.decode("utf-8", errors="replace")[:240]
-            raise AIError(
-                "provider_unavailable",
-                "AGY CLI tạm thời không phản hồi: " + str(redact_secrets(err_text)),
-            )
+            raise _agy_process_error(stderr_bytes, "".join(raw_lines))
         if final_payload:
             return final_payload
         if deltas:
@@ -680,7 +739,7 @@ class AgyCliModel:
             with tempfile.TemporaryDirectory(
                 prefix="mach-agy-sandbox-", ignore_cleanup_errors=True
             ) as sandbox_dir:
-                if len(prompt_text) > 5500:
+                if len(prompt_bytes) > 5500:
                     cli_prompt = (
                         "Xử lý yêu cầu đầy đủ được truyền qua stdin và trả đúng định dạng yêu cầu."
                     )
@@ -701,6 +760,8 @@ class AgyCliModel:
                     "--print-timeout",
                     f"{eff_timeout}s",
                 ]
+                if stdin_bytes:
+                    cmd.extend(["--input-format", "text"])
                 if self.effort in VALID_EFFORT_LEVELS and model_supports_effort_flag(
                     effective_model
                 ):
@@ -758,21 +819,10 @@ class AgyCliModel:
                             "provider_timeout",
                             "AGY CLI quá thời gian xử lý; chuyển sang kênh dự phòng.",
                         ) from None
-                    except (OSError, subprocess.SubprocessError) as exc:
-                        raw_stderr = getattr(exc, "stderr", b"")
-                        if isinstance(raw_stderr, bytes):
-                            detail_msg = raw_stderr.decode("utf-8", errors="replace").strip()
-                        elif isinstance(raw_stderr, str):
-                            detail_msg = raw_stderr.strip()
-                        else:
-                            detail_msg = ""
-                        if not detail_msg:
-                            detail_msg = str(exc)
-                        raise AIError(
-                            "provider_unavailable",
-                            "AGY CLI tạm thời không phản hồi: "
-                            + str(redact_secrets(detail_msg))[:240],
-                        ) from None
+                    except subprocess.CalledProcessError as exc:
+                        raise _agy_process_error(exc.stderr, exc.stdout) from None
+                    except (OSError, subprocess.SubprocessError):
+                        raise _agy_process_error() from None
 
                     stdout_raw = getattr(completed, "stdout", b"")
                     if isinstance(stdout_raw, bytes):
