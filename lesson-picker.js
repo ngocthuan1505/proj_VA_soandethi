@@ -33,6 +33,10 @@ export function expandLessonSearchVariants(query){
  }
  return [...out].filter(Boolean);
 }
+const escapeSearchRegex=value=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function hasBoundedPhrase(hay,phrase){
+ return new RegExp(`(?:^|\\s)${escapeSearchRegex(phrase)}(?=$|\\s)`).test(hay);
+}
 export function lessonMatchesSearch(collection,lesson,query){
  const variants=expandLessonSearchVariants(query);
  if(!variants.length)return true;
@@ -45,7 +49,9 @@ export function lessonMatchesSearch(collection,lesson,query){
  if(!hay)return false;
  const hayWords=hay.split(' ');
  return variants.some(v=>{
-  if(hay.includes(v))return true;
+  const numberedRefs=[...v.matchAll(/\b(bai|unit|chuong|chuyen de|tap)\s+(\d+[a-z]?)\b/g)].map(m=>`${m[1]} ${m[2]}`);
+  if(numberedRefs.length&&!numberedRefs.every(ref=>hasBoundedPhrase(hay,ref)))return false;
+  if(/\d/.test(v)?hasBoundedPhrase(hay,v):hay.includes(v))return true;
   const toks=v.split(' ').filter(Boolean);
   return toks.length>=2&&toks.every(t=>hayWords.includes(t)||(t.length>=4&&hayWords.some(w=>w.startsWith(t))));
  });

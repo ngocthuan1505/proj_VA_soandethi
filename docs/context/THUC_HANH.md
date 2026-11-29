@@ -1,8 +1,13 @@
 # Bàn giao: xây app và kiểm thử
 
-Cập nhật: 28/11/2026.
+Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
+
+### 29/11/2026 · Vá `lessonMatchesSearch` khớp chính xác số bài trong Kho SGK và thêm test hồi quy 390px (t6 vòng 2)
+
+- **Sửa [`lesson-picker.js`](../../lesson-picker.js):** Bổ sung `hasBoundedPhrase` (khớp ranh giới từ cho cụm chứa chữ số) và ràng buộc các cụm số bài/chương/tập (`bai|unit|chuong|chuyen de|tap` + số) trong `lessonMatchesSearch`, giúp tìm `"Bài 1"` trong SGK Toán 9 Tập một không còn trả nhầm `Bài 11` và `Bài 15` (cũng như không ghép nhầm chữ `"bài"` với số `"1"` từ `"Tập 1"`), đồng thời vẫn khớp đúng `Bài 1`, `Bài 11`, `Bài 2 giải hệ`, `Unit 1` và các truy vấn không số. Không chạm vùng Soạn đề của Tú.
+- **Kiểm chứng (thiếu skill `webapp-testing`/`frontend-design`/`emil-design-eng`/`web-design-guidelines`, kiểm Chrome trực tiếp bằng `playwright-core`):** Bổ sung ca unit test trong [`tests/t6-nav-a11y.test.mjs`](../../tests/t6-nav-a11y.test.mjs) (`8/8`, cùng `tests/reference.test.mjs` `22/22`) và ca Chrome 390px tìm `"Bài 1"` (trả `[]`, hiện trạng thái trống) / `"Bài 11"` (trả đúng `Bài 11:`) trong [`scripts/kiem-ui-redesign.mjs`](../../scripts/kiem-ui-redesign.mjs). Kết quả: toàn bộ JS `tests/*.test.mjs` **`270/270`**, `check:team` **`14/14` + `Team plan OK`**, `node scripts/kiem-ui-redesign.mjs` **`ok: true`** (`0` bugs/failures/consoleErrors/pageErrors/unexpectedHttpErrors) trên cả 3 viewport (`1440×900`, `1280×720`, `390×844`). Tác động: cần đóng lại ZIP Workshop ở t10 để gom bản vá này.
 
 ### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)
 

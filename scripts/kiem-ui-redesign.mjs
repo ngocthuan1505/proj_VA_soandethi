@@ -473,6 +473,26 @@ async function checkLessonPickerKeyboard390(page, baseUrl) {
   assert.equal(reopenedState.bodyHidden, false, 'Thân chương phải hiện lại khi mở rộng');
   assert.equal(reopenedState.focused, true, 'Focus phải giữ trên nút sau khi mở rộng lại');
 
+  // 3b. Tìm "Bài 1" trong SGK Toán 9 · Kết nối tri thức với cuộc sống · Tập một ở 390px không được trả nhầm Bài 11 và 15
+  await page.locator('#lesson-picker select[name="grade"]').selectOption('9');
+  await page.locator('#lesson-picker select[name="subject"]').selectOption('Toán');
+  await page.locator('#lesson-picker select[name="book"]').selectOption('Kết nối tri thức với cuộc sống');
+  await page.locator('#lesson-picker select[name="volume"]').selectOption('Tập một');
+  await page.locator('#lesson-picker input[name="query"]').fill('Bài 1');
+  await page.waitForTimeout(150);
+  const bai1Titles = await page.locator('#lesson-picker .sgk-lesson-title').allTextContents();
+  assert.deepEqual(bai1Titles, [], `Tìm "Bài 1" trong Toán 9 Tập một không được trả nhầm Bài 11/15, nhận: ${JSON.stringify(bai1Titles)}`);
+  assert.equal(await page.locator('#lesson-picker .sgk-empty-state').isVisible(), true, 'Tìm "Bài 1" không khớp phải hiện trạng thái trống rõ ràng ở 390px');
+
+  await page.locator('#lesson-picker input[name="query"]').fill('Bài 11');
+  await page.waitForTimeout(150);
+  const bai11Titles = await page.locator('#lesson-picker .sgk-lesson-title').allTextContents();
+  assert.equal(bai11Titles.length, 1, `Tìm "Bài 11" trong Toán 9 Tập một phải trả đúng 1 bài, nhận: ${JSON.stringify(bai11Titles)}`);
+  assert.match(bai11Titles[0], /^Bài 11:/, 'Kết quả tìm "Bài 11" phải là Bài 11');
+
+  await page.locator('#lesson-picker input[name="query"]').fill('');
+  await page.waitForTimeout(120);
+
   // 4. Không tràn ngang ở 390px
   const overflowX = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   assert.equal(overflowX, false, 'Kho SGK ở 390x844 không được tràn ngang');
