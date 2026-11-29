@@ -1,5 +1,6 @@
 import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, uid} from './core.js';
 import {richTextHTML} from './math-content.js';
+import {documentPlain} from './rich-document.js';
 
 const LEVEL_COLORS = ['#0f4c81', '#1e78c8', '#d97706', '#dc2626'];
 const LEVEL_SHORT = ['NB', 'TH', 'VD', 'VDC'];
@@ -13,6 +14,27 @@ const ESTIMATED_MINUTES_BY_TYPE_LEVEL = {
 const MCQ_LETTERS = 'ABCDEF';
 const MATRIX_POINT_SUFFIX_RE = /\s*\((?:[\d.,]+\s*đ|chưa có điểm)(?:\s*·\s*#\d+)?\)$/u;
 const SAFE_CELL_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const ANSWER_ISSUE_CODES = new Set([
+  'empty_selected_option',
+  'missing_answer',
+  'unconfirmed_answer',
+  'missing_explanation',
+  'missing_rubric',
+  'answer_imbalance',
+]);
+const BANK_MODAL_ACTIONS = new Set([
+  'save-all-to-bank',
+  'preview-bank-item',
+  'close-bank-preview',
+  'insert-from-bank',
+  'delete-bank-item',
+  'load-more-bank',
+  'reset-bank-filters',
+  'bank-select-all',
+  'bank-clear-selection',
+  'bank-batch-insert',
+  'bank-batch-delete',
+]);
 
 let activeCtx = null;
 let bankCache = [];
@@ -20,6 +42,7 @@ let bankTotal = 0;
 let bankHasMore = false;
 let bankFacets = null;
 let bankFilters = {q: '', subject: '', grade: '', topic: '', qtype: '', level: ''};
+let bankSelectedIds = new Set();
 let bankSearchTimer = null;
 let bankRequestSeq = 0;
 let previewedBankId = null;
@@ -176,6 +199,85 @@ function ensureVipStyles() {
       display: flex;
       gap: 8px;
       justify-content: flex-end;
+    }
+    .qbank-batch-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      border-radius: 10px;
+      background: var(--bg-elevated, #fafcff);
+    }
+    .qbank-batch-left,
+    .qbank-batch-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .qbank-selected-count {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-muted, #4b6075);
+    }
+    .qbank-card-lead {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 220px;
+    }
+    .qbank-select-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      min-height: 24px;
+      padding: 2px;
+      margin-top: -1px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .qbank-select {
+      width: 17px;
+      height: 17px;
+      margin: 0;
+      accent-color: var(--brand, #0f4c81);
+      cursor: pointer;
+    }
+    .qbank-card.is-selected {
+      border-color: var(--brand, #0f4c81);
+      background: var(--brand-soft, #eef5fc);
+    }
+    .analytics-issue.is-dup-row {
+      cursor: default;
+    }
+    .analytics-issue.is-dup-row:hover {
+      border-color: var(--line, #dbe6f2);
+      background: var(--bg-elevated, #fafcff);
+    }
+    .analytics-dup-actions {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+    .analytics-jump-btn {
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      background: var(--bg-surface, #ffffff);
+      border-radius: 7px;
+      padding: 4px 8px;
+      min-height: 28px;
+      cursor: pointer;
+    }
+    .analytics-jump-btn:hover {
+      border-color: var(--brand, #0f4c81);
+      background: var(--brand-soft, #eef5fc);
     }
     @media (max-width: 820px) {
       .analytics-level-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -461,22 +563,55 @@ export function computeClientAnalyticsSummary(exam) {
         }
       }
       const selectedIdx = mcqSelectedIndex(q);
-      if (q?.answerKnown !== false && selectedIdx !== null && selectedIdx < opts.length && opts.length >= 2) {
-        const selectedOptText = String(opts[selectedIdx] || '').trim();
-        const letter = MCQ_LETTERS[selectedIdx];
-        if (!selectedOptText) {
+      if (q?.answerKnown !== false) {
+        if (selectedIdx === null || opts.length < 2 || selectedIdx >= opts.length) {
           issues.push({
             severity: 'error',
-            code: 'empty_selected_option',
-            message: `Câu ${idx + 1} đang chọn đáp án ${letter} nhưng nội dung phương án đó còn trống.`,
+            code: 'missing_answer',
+            message: `Câu ${idx + 1} chưa có đáp án đúng.`,
+            questionIndex: idx,
+          });
+        } else {
+          const selectedOptText = String(opts[selectedIdx] || '').trim();
+          const letter = MCQ_LETTERS[selectedIdx];
+          if (!selectedOptText) {
+            issues.push({
+              severity: 'error',
+              code: 'empty_selected_option',
+              message: `Câu ${idx + 1} đang chọn đáp án ${letter} nhưng nội dung phương án đó còn trống.`,
+              questionIndex: idx,
+            });
+          }
+          if (!Object.prototype.hasOwnProperty.call(answerCounts, letter)) {
+            answerCounts[letter] = 0;
+          }
+          answerCounts[letter] += 1;
+          mcqAnswers.push({letter, index: idx});
+        }
+      }
+    } else if (q?.answerKnown !== false) {
+      if (qType === 'truefalse') {
+        const tf = Array.isArray(q?.truthValues) ? q.truthValues : null;
+        if (!tf || tf.length !== 4 || tf.some((v) => typeof v !== 'boolean')) {
+          issues.push({
+            severity: 'error',
+            code: 'missing_answer',
+            message: `Câu ${idx + 1} chưa đủ 4 đáp án Đúng / Sai.`,
             questionIndex: idx,
           });
         }
-        if (!Object.prototype.hasOwnProperty.call(answerCounts, letter)) {
-          answerCounts[letter] = 0;
+      } else if (qType === 'short') {
+        const hasShort =
+          String(q?.answerText ?? '').trim() !== '' ||
+          (q?.answer !== null && q?.answer !== undefined && typeof q?.answer !== 'boolean' && String(q.answer).trim() !== '');
+        if (!hasShort) {
+          issues.push({
+            severity: 'error',
+            code: 'missing_answer',
+            message: `Câu ${idx + 1} chưa có đáp án trả lời ngắn.`,
+            questionIndex: idx,
+          });
         }
-        answerCounts[letter] += 1;
-        mcqAnswers.push({letter, index: idx});
       }
     }
 
@@ -641,8 +776,29 @@ export function reorderQuestionsByIds(questions, draggedId, targetId, position =
   return next;
 }
 
-export function renderQuestionBankItemsHTML(items) {
+function normalizeSelectedIdSet(selectedIds) {
+  if (selectedIds instanceof Set) return selectedIds;
+  if (Array.isArray(selectedIds)) return new Set(selectedIds.filter(Boolean).map(String));
+  return bankSelectedIds;
+}
+
+export function resolveSelectedBankIds(selectedIds, availableItems = null) {
+  const unique = [];
+  const seen = new Set();
+  for (const raw of selectedIds || []) {
+    const id = raw == null ? '' : String(raw).trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    unique.push(id);
+  }
+  if (!Array.isArray(availableItems)) return unique;
+  const availableSet = new Set(availableItems.map((it) => it?.id).filter(Boolean));
+  return unique.filter((id) => availableSet.has(id));
+}
+
+export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds) {
   const list = Array.isArray(items) ? items : [];
+  const selectedSet = normalizeSelectedIdSet(selectedIds);
   if (!list.length) {
     return '<div class="qbank-empty">Chưa có câu hỏi nào khớp bộ lọc. Bấm biểu tượng <b>★</b> trên câu hỏi hoặc <b>★ Lưu cả đề vào kho</b> để tái sử dụng nhanh.</div>';
   }
@@ -669,18 +825,26 @@ export function renderQuestionBankItemsHTML(items) {
       const thumbImg = Array.isArray(q.images)
         ? q.images.find((im) => typeof im?.data === 'string' && SAFE_CELL_IMAGE_RE.test(im.data))
         : null;
-      return `<article class="qbank-card" data-bank-id="${esc(item.id)}">
+      const itemId = String(item.id ?? '');
+      const isSelected = Boolean(itemId && selectedSet.has(itemId));
+      const selectLabel = `Chọn câu hỏi ${topic || subject || itemId}`;
+      return `<article class="qbank-card${isSelected ? ' is-selected' : ''}" data-bank-id="${esc(itemId)}">
         <div class="qbank-card-head">
-          <div class="qbank-meta">
-            <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
-            <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
-            <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelLabel)}</span>
-            ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
+          <div class="qbank-card-lead">
+            <label class="qbank-select-label" title="Chọn câu để thao tác theo lô">
+              <input type="checkbox" class="qbank-select" data-bank-select="${esc(itemId)}" value="${esc(itemId)}" aria-label="${esc(selectLabel)}" ${isSelected ? 'checked' : ''}>
+            </label>
+            <div class="qbank-meta">
+              <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
+              <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
+              <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelLabel)}</span>
+              ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
+            </div>
           </div>
           <div class="qbank-card-actions">
-            <button type="button" class="tiny-btn qb-preview-btn" data-action="preview-bank-item" data-id="${esc(item.id)}">Xem nhanh</button>
-            <button type="button" class="primary qbank-insert-btn" data-action="insert-from-bank" data-id="${esc(item.id)}">＋ Chèn vào đề</button>
-            <button type="button" class="danger tiny-btn" data-action="delete-bank-item" data-id="${esc(item.id)}" aria-label="Xóa câu khỏi ngân hàng">Xóa</button>
+            <button type="button" class="tiny-btn qb-preview-btn" data-action="preview-bank-item" data-id="${esc(itemId)}">Xem nhanh</button>
+            <button type="button" class="primary qbank-insert-btn" data-action="insert-from-bank" data-id="${esc(itemId)}">＋ Chèn vào đề</button>
+            <button type="button" class="danger tiny-btn" data-action="delete-bank-item" data-id="${esc(itemId)}" aria-label="Xóa câu khỏi ngân hàng">Xóa</button>
           </div>
         </div>
         ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
@@ -691,6 +855,33 @@ export function renderQuestionBankItemsHTML(items) {
       </article>`;
     })
     .join('');
+}
+
+export function resolveAnalyticsIssueTarget(issue, exam = null, report = null) {
+  const questions = Array.isArray(exam?.questions) ? exam.questions : [];
+  const rawQId = issue?.questionId || issue?.qId || '';
+  if (rawQId && questions.length) {
+    const byIdIdx = questions.findIndex((q) => q && q.id === rawQId);
+    if (byIdIdx >= 0) {
+      return {questionIndex: byIdIdx, questionId: questions[byIdIdx].id};
+    }
+  }
+  const rawIdx = issue?.questionIndex;
+  if (Number.isInteger(rawIdx) && rawIdx >= 0) {
+    if (!questions.length || rawIdx < questions.length) {
+      return {questionIndex: rawIdx, questionId: questions[rawIdx]?.id || null};
+    }
+  }
+  if (issue?.code === 'answer_imbalance') {
+    const streak = report?.answerDistribution?.streakQuestions;
+    if (Array.isArray(streak) && streak.length > 0) {
+      const firstIdx = Number(streak[0]);
+      if (Number.isInteger(firstIdx) && firstIdx >= 0 && (!questions.length || firstIdx < questions.length)) {
+        return {questionIndex: firstIdx, questionId: questions[firstIdx]?.id || null};
+      }
+    }
+  }
+  return null;
 }
 
 export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = false} = {}) {
@@ -773,16 +964,20 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
                 ? 'warning'
                 : 'info';
           const sevLabel = sev === 'error' ? 'Lỗi' : sev === 'warning' ? 'Cảnh báo' : 'Gợi ý';
-          const hasIdx = Number.isInteger(issue.questionIndex) && issue.questionIndex >= 0;
-          const qObj = hasIdx && Array.isArray(exam?.questions) ? exam.questions[issue.questionIndex] : null;
-          const attrs = hasIdx
-            ? `data-action="jump-issue-question" data-q-index="${issue.questionIndex}"${qObj?.id ? ` data-q-id="${esc(qObj.id)}"` : ''}`
-            : '';
-          if (hasIdx) {
+          const target = resolveAnalyticsIssueTarget(issue, exam, r);
+          if (target) {
+            const attrs = [
+              'data-action="jump-issue-question"',
+              `data-q-index="${target.questionIndex}"`,
+              target.questionId ? `data-q-id="${esc(target.questionId)}"` : '',
+              issue.code ? `data-issue-code="${esc(issue.code)}"` : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
             return `<button type="button" class="analytics-issue is-${sev}" ${attrs}>
               <span class="analytics-sev">${sevLabel}</span>
               <span class="analytics-issue-msg">${esc(issue.message)}</span>
-              <span class="analytics-jump">Đến Câu ${issue.questionIndex + 1} →</span>
+              <span class="analytics-jump">Đến Câu ${target.questionIndex + 1} →</span>
             </button>`;
           }
           return `<div class="analytics-issue is-${sev} is-static">
@@ -801,12 +996,16 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
             const q1 = Number(d.q1Index);
             const q2 = Number(d.q2Index);
             const pct = Math.round((Number(d.similarity) || 0) * 100);
+            const q1Obj = Array.isArray(exam?.questions) ? exam.questions[q1] : null;
             const q2Obj = Array.isArray(exam?.questions) ? exam.questions[q2] : null;
-            return `<button type="button" class="analytics-issue is-warning" data-action="jump-issue-question" data-q-index="${q2}"${q2Obj?.id ? ` data-q-id="${esc(q2Obj.id)}"` : ''}>
+            return `<div class="analytics-issue is-warning is-dup-row">
               <span class="analytics-sev">${pct}%</span>
               <span class="analytics-issue-msg">Câu ${q1 + 1} và Câu ${q2 + 1} có nội dung tương đồng cao</span>
-              <span class="analytics-jump">Xem Câu ${q2 + 1} →</span>
-            </button>`;
+              <div class="analytics-dup-actions">
+                <button type="button" class="analytics-jump analytics-jump-btn" data-action="jump-issue-question" data-q-index="${q1}"${q1Obj?.id ? ` data-q-id="${esc(q1Obj.id)}"` : ''} data-issue-code="duplicate_question">Xem Câu ${q1 + 1} →</button>
+                <button type="button" class="analytics-jump analytics-jump-btn" data-action="jump-issue-question" data-q-index="${q2}"${q2Obj?.id ? ` data-q-id="${esc(q2Obj.id)}"` : ''} data-issue-code="duplicate_question">Xem Câu ${q2 + 1} →</button>
+              </div>
+            </div>`;
           })
           .join('')}</div>
       </section>`
@@ -947,15 +1146,17 @@ export async function saveQuestionToBank(c, questionId) {
   return res?.item || null;
 }
 
-export async function saveAllQuestionsToBank(c) {
+export async function saveSelectedQuestionsToBank(c, questionIds = []) {
   const e = c.exam();
-  if (!e.questions.length) {
-    c.toast('Đề hiện tại chưa có câu hỏi nào để lưu vào Ngân hàng.');
+  const wanted = new Set(resolveSelectedBankIds(questionIds));
+  const targets = e.questions.filter((q) => q && wanted.has(q.id));
+  if (!targets.length) {
+    c.toast('Chọn ít nhất một câu hỏi hợp lệ trong đề để lưu vào Ngân hàng.');
     return 0;
   }
   let saved = 0;
   let dupCount = 0;
-  for (const q of e.questions) {
+  for (const q of targets) {
     const res = await vipApi('/api/question-bank', {method: 'POST', body: buildBankPayload(e, q)});
     if (res?.duplicateOf) dupCount += 1;
     else saved += 1;
@@ -963,12 +1164,24 @@ export async function saveAllQuestionsToBank(c) {
   c.toast(
     dupCount
       ? `Đã lưu ${saved} câu mới vào Ngân hàng (${dupCount} câu đã có/trùng lặp).`
-      : `Đã lưu ${saved}/${e.questions.length} câu vào Ngân hàng câu hỏi`,
+      : `Đã lưu ${saved}/${targets.length} câu đã chọn vào Ngân hàng câu hỏi`,
   );
-  if (document.querySelector('#qbank-list')) {
+  if (typeof document !== 'undefined' && document.querySelector('#qbank-list')) {
     await refreshQuestionBankList(c);
   }
   return saved + dupCount;
+}
+
+export async function saveAllQuestionsToBank(c) {
+  const e = c.exam();
+  if (!e.questions.length) {
+    c.toast('Đề hiện tại chưa có câu hỏi nào để lưu vào Ngân hàng.');
+    return 0;
+  }
+  return saveSelectedQuestionsToBank(
+    c,
+    e.questions.map((q) => q.id),
+  );
 }
 
 function hasActiveBankFilters() {
@@ -982,7 +1195,79 @@ function hasActiveBankFilters() {
   );
 }
 
+function syncBankSelectionUI() {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('#qbank-list .qbank-card').forEach((card) => {
+    const id = card.dataset.bankId || '';
+    const checked = Boolean(id && bankSelectedIds.has(id));
+    card.classList.toggle('is-selected', checked);
+    const box = card.querySelector('.qbank-select');
+    if (box) box.checked = checked;
+  });
+
+  const totalSelected = bankSelectedIds.size;
+  const visibleSelected = bankCache.filter((it) => it?.id && bankSelectedIds.has(it.id)).length;
+  const countLabel = document.querySelector('#qbank-selected-count');
+  if (countLabel) {
+    if (totalSelected === 0) {
+      countLabel.textContent = 'Chưa chọn câu nào';
+    } else if (visibleSelected < totalSelected) {
+      countLabel.textContent = `Đã chọn ${totalSelected} câu (${visibleSelected} đang hiển thị)`;
+    } else {
+      countLabel.textContent = `Đã chọn ${totalSelected} câu`;
+    }
+  }
+
+  const selectAllBtn = document.querySelector('#qbank-select-all');
+  if (selectAllBtn) {
+    const allVisibleSelected =
+      bankCache.length > 0 && bankCache.every((it) => it?.id && bankSelectedIds.has(it.id));
+    selectAllBtn.disabled = bankCache.length === 0;
+    selectAllBtn.textContent = allVisibleSelected ? 'Bỏ chọn trang này' : 'Chọn tất cả';
+    selectAllBtn.setAttribute('aria-pressed', String(allVisibleSelected));
+  }
+
+  const clearBtn = document.querySelector('#qbank-clear-selection');
+  if (clearBtn) {
+    clearBtn.hidden = totalSelected === 0;
+    clearBtn.disabled = totalSelected === 0;
+  }
+
+  const batchInsertBtn = document.querySelector('#qbank-batch-insert');
+  if (batchInsertBtn) {
+    batchInsertBtn.disabled = totalSelected === 0;
+    batchInsertBtn.textContent = totalSelected ? `＋ Chèn đã chọn (${totalSelected})` : '＋ Chèn đã chọn';
+  }
+
+  const batchDeleteBtn = document.querySelector('#qbank-batch-delete');
+  if (batchDeleteBtn) {
+    batchDeleteBtn.disabled = totalSelected === 0;
+    batchDeleteBtn.textContent = totalSelected ? `Xóa đã chọn (${totalSelected})` : 'Xóa đã chọn';
+  }
+}
+
+function toggleSelectAllBankItems() {
+  const visibleIds = bankCache.map((it) => it?.id).filter(Boolean);
+  if (!visibleIds.length) {
+    syncBankSelectionUI();
+    return;
+  }
+  const allVisibleSelected = visibleIds.every((id) => bankSelectedIds.has(id));
+  if (allVisibleSelected) {
+    for (const id of visibleIds) bankSelectedIds.delete(id);
+  } else {
+    for (const id of visibleIds) bankSelectedIds.add(id);
+  }
+  syncBankSelectionUI();
+}
+
+function clearBankSelection() {
+  bankSelectedIds.clear();
+  syncBankSelectionUI();
+}
+
 function paintQuestionBankList() {
+  if (typeof document === 'undefined') return;
   const listEl = document.querySelector('#qbank-list');
   const countEl = document.querySelector('#qbank-count');
   const resetBtn = document.querySelector('#qbank-reset');
@@ -995,11 +1280,12 @@ function paintQuestionBankList() {
   if (resetBtn) {
     resetBtn.hidden = !hasActiveBankFilters();
   }
-  listEl.innerHTML = renderQuestionBankItemsHTML(bankCache);
+  listEl.innerHTML = renderQuestionBankItemsHTML(bankCache, bankSelectedIds);
   if (loadMoreBtn) {
     loadMoreBtn.hidden = !bankHasMore;
     loadMoreBtn.disabled = false;
   }
+  syncBankSelectionUI();
 }
 
 function populateQuestionBankFilterOptions(e) {
@@ -1222,6 +1508,7 @@ export async function openQuestionBank(c) {
   ensureVipStyles();
   clearTimeout(bankSearchTimer);
   bankFilters = {q: '', subject: '', grade: '', topic: '', qtype: '', level: ''};
+  bankSelectedIds.clear();
   bankCache = [];
   bankTotal = 0;
   bankHasMore = false;
@@ -1251,6 +1538,17 @@ export async function openQuestionBank(c) {
         <div id="qbank-count" class="qbank-count">Đang tải…</div>
         <button type="button" id="qbank-reset" class="tiny-btn ghost" data-action="reset-bank-filters" hidden>Xóa bộ lọc</button>
       </div>
+      <div class="qbank-batch-bar" role="region" aria-label="Thao tác hàng loạt với câu hỏi đã chọn">
+        <div class="qbank-batch-left">
+          <button type="button" id="qbank-select-all" class="tiny-btn" data-action="bank-select-all" aria-pressed="false" disabled>Chọn tất cả</button>
+          <button type="button" id="qbank-clear-selection" class="tiny-btn ghost" data-action="bank-clear-selection" hidden disabled>Bỏ chọn</button>
+          <span id="qbank-selected-count" class="qbank-selected-count" aria-live="polite">Chưa chọn câu nào</span>
+        </div>
+        <div class="qbank-batch-actions">
+          <button type="button" id="qbank-batch-insert" class="primary tiny-btn" data-action="bank-batch-insert" disabled>＋ Chèn đã chọn</button>
+          <button type="button" id="qbank-batch-delete" class="danger tiny-btn" data-action="bank-batch-delete" disabled>Xóa đã chọn</button>
+        </div>
+      </div>
       <div class="qbank-workspace">
         <div class="qbank-main-col">
           <div id="qbank-list" class="qbank-list"></div>
@@ -1274,49 +1572,177 @@ export async function openQuestionBank(c) {
       }
     });
     modalRoot.addEventListener('change', (ev) => {
-      const id = ev.target.id;
-      if (id === 'qbank-subject') bankFilters.subject = ev.target.value;
-      else if (id === 'qbank-grade') bankFilters.grade = ev.target.value;
-      else if (id === 'qbank-topic') bankFilters.topic = ev.target.value;
-      else if (id === 'qbank-qtype') bankFilters.qtype = ev.target.value;
-      else if (id === 'qbank-level') bankFilters.level = ev.target.value;
+      const target = ev.target;
+      if (target?.matches?.('.qbank-select, [data-bank-select]')) {
+        const itemId = target.dataset.bankSelect || target.value;
+        if (itemId) {
+          if (target.checked) bankSelectedIds.add(itemId);
+          else bankSelectedIds.delete(itemId);
+          syncBankSelectionUI();
+        }
+        return;
+      }
+      const id = target?.id;
+      if (id === 'qbank-subject') bankFilters.subject = target.value;
+      else if (id === 'qbank-grade') bankFilters.grade = target.value;
+      else if (id === 'qbank-topic') bankFilters.topic = target.value;
+      else if (id === 'qbank-qtype') bankFilters.qtype = target.value;
+      else if (id === 'qbank-level') bankFilters.level = target.value;
       else return;
       refreshQuestionBankList(c);
+    });
+    modalRoot.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-action]');
+      const action = btn?.dataset?.action;
+      if (!btn || !action || !BANK_MODAL_ACTIONS.has(action)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      Promise.resolve(handleVipAction(action, btn, c)).catch((err) => {
+        c.toast?.(err?.message || 'Chưa thực hiện được thao tác ngân hàng câu hỏi.');
+      });
     });
   }
 
   await refreshQuestionBankList(c);
 }
 
-async function insertFromBank(c, itemId) {
-  if (!itemId) return;
-  const res = await vipApi(`/api/question-bank/${encodeURIComponent(itemId)}/clone`, {method: 'POST'});
-  const cloned = res?.question ? clone(res.question) : null;
-  if (!cloned) throw new Error('Không lấy được bản sao câu hỏi từ Ngân hàng.');
+function normalizeClonedBankQuestion(rawQuestion) {
+  const cloned = rawQuestion ? clone(rawQuestion) : null;
+  if (!cloned) return null;
   if (!cloned.id) cloned.id = uid();
   cloned.v = 1;
   cloned.check = null;
   if (!Array.isArray(cloned.options)) {
     cloned.options = ['mcq', 'truefalse'].includes(cloned.type || 'mcq') ? ['', '', '', ''] : [];
   }
+  return cloned;
+}
+
+async function insertFromBank(c, itemId) {
+  if (!itemId) return null;
+  const res = await vipApi(`/api/question-bank/${encodeURIComponent(itemId)}/clone`, {method: 'POST'});
+  const cloned = normalizeClonedBankQuestion(res?.question);
+  if (!cloned) throw new Error('Không lấy được bản sao câu hỏi từ Ngân hàng.');
   c.change('Chèn câu từ Ngân hàng câu hỏi', (e) => {
+    if (!Array.isArray(e.docs)) e.docs = [];
     e.questions.push(cloned);
     check(e, cloned);
   });
-  if (c.getViewMode?.() === 'home') {
+  if (typeof c.getViewMode === 'function' && c.getViewMode() !== 'workspace') {
     c.setViewMode?.('workspace');
   }
   c.setSelected?.(cloned.id);
   c.toast('Đã chèn câu hỏi từ Ngân hàng vào đề (Ctrl+Z để hoàn tác).');
+  return cloned;
+}
+
+export async function insertSelectedFromBank(c, explicitIds = null) {
+  const targetIds = resolveSelectedBankIds(explicitIds ?? [...bankSelectedIds]);
+  if (!targetIds.length) {
+    c.toast('Chọn ít nhất một câu hỏi trong Ngân hàng để chèn vào đề.');
+    return [];
+  }
+
+  const clonedQuestions = [];
+  const succeededIds = [];
+  let firstError = null;
+  for (const id of targetIds) {
+    try {
+      const res = await vipApi(`/api/question-bank/${encodeURIComponent(id)}/clone`, {method: 'POST'});
+      const cloned = normalizeClonedBankQuestion(res?.question);
+      if (!cloned) throw new Error('Không lấy được bản sao câu hỏi từ Ngân hàng.');
+      clonedQuestions.push(cloned);
+      succeededIds.push(id);
+    } catch (err) {
+      if (!firstError) firstError = err;
+    }
+  }
+
+  if (!clonedQuestions.length) {
+    throw firstError || new Error('Không chèn được các câu hỏi đã chọn từ Ngân hàng.');
+  }
+
+  c.change(`Chèn ${clonedQuestions.length} câu từ Ngân hàng câu hỏi`, (e) => {
+    if (!Array.isArray(e.docs)) e.docs = [];
+    for (const q of clonedQuestions) {
+      e.questions.push(q);
+      check(e, q);
+    }
+  });
+  if (typeof c.getViewMode === 'function' && c.getViewMode() !== 'workspace') {
+    c.setViewMode?.('workspace');
+  }
+  c.setSelected?.(clonedQuestions[0].id);
+
+  for (const id of succeededIds) {
+    bankSelectedIds.delete(id);
+  }
+  syncBankSelectionUI();
+
+  const failedCount = targetIds.length - succeededIds.length;
+  c.toast(
+    failedCount
+      ? `Đã chèn ${clonedQuestions.length} câu vào đề (${failedCount} câu chưa lấy được · Ctrl+Z để hoàn tác).`
+      : `Đã chèn ${clonedQuestions.length} câu hỏi từ Ngân hàng vào đề (Ctrl+Z để hoàn tác).`,
+  );
+  return clonedQuestions;
 }
 
 async function deleteBankItem(c, itemId) {
   if (!itemId) return;
   await vipApi(`/api/question-bank/${encodeURIComponent(itemId)}`, {method: 'DELETE'});
   bankCache = bankCache.filter((it) => it.id !== itemId);
+  bankSelectedIds.delete(itemId);
+  if (previewedBankId === itemId) closeBankPreviewDrawer();
   bankTotal = Math.max(bankCache.length, bankTotal - 1);
   paintQuestionBankList();
   c.toast('Đã xóa câu hỏi khỏi Ngân hàng.');
+}
+
+export async function deleteSelectedFromBank(c, explicitIds = null) {
+  const targetIds = resolveSelectedBankIds(explicitIds ?? [...bankSelectedIds]);
+  if (!targetIds.length) {
+    c.toast('Chọn ít nhất một câu hỏi trong Ngân hàng để xóa.');
+    return [];
+  }
+
+  const deletedIds = [];
+  let firstError = null;
+  for (const id of targetIds) {
+    try {
+      await vipApi(`/api/question-bank/${encodeURIComponent(id)}`, {method: 'DELETE'});
+      deletedIds.push(id);
+    } catch (err) {
+      if (err?.status === 404) {
+        deletedIds.push(id);
+      } else if (!firstError) {
+        firstError = err;
+      }
+    }
+  }
+
+  if (!deletedIds.length) {
+    throw firstError || new Error('Không xóa được các câu hỏi đã chọn khỏi Ngân hàng.');
+  }
+
+  const deletedSet = new Set(deletedIds);
+  bankCache = bankCache.filter((it) => !deletedSet.has(it.id));
+  for (const id of deletedIds) {
+    bankSelectedIds.delete(id);
+  }
+  if (previewedBankId && deletedSet.has(previewedBankId)) {
+    closeBankPreviewDrawer();
+  }
+  bankTotal = Math.max(bankCache.length, bankTotal - deletedIds.length);
+  paintQuestionBankList();
+
+  const failedCount = targetIds.length - deletedIds.length;
+  c.toast(
+    failedCount
+      ? `Đã xóa ${deletedIds.length} câu khỏi Ngân hàng (${failedCount} câu lỗi chưa xóa).`
+      : `Đã xóa ${deletedIds.length} câu hỏi đã chọn khỏi Ngân hàng.`,
+  );
+  return deletedIds;
 }
 
 export async function openExamAnalytics(c) {
@@ -1343,40 +1769,392 @@ export async function openExamAnalytics(c) {
   }
 }
 
-function jumpToIssueQuestion(c, node) {
+function normalizeAuditText(value) {
+  return String(value ?? '')
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('vi-VN');
+}
+
+function decodeHtmlEntities(text) {
+  return String(text ?? '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : '';
+    });
+}
+
+function htmlToAuditPlainText(htmlContent) {
+  const withoutBlocks = String(htmlContent ?? '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<\/?(?:p|div|li|tr|h[1-6]|br|section|article|blockquote|aside|td|th|header|footer)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+  return decodeHtmlEntities(withoutBlocks);
+}
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function collectStudentAllowlistCorpus(exam) {
+  if (!exam || typeof exam !== 'object') return '';
+  const chunks = [];
+  const pushText = (val) => {
+    const clean = normalizeAuditText(val);
+    if (clean) chunks.push(clean);
+  };
+  const pushDoc = (doc) => {
+    if (!doc || typeof doc !== 'object') return;
+    try {
+      pushText(documentPlain(doc));
+    } catch {
+      // ignore malformed doc
+    }
+  };
+  for (const key of ['title', 'school', 'department', 'subject', 'grade', 'instructions']) {
+    pushText(exam[key]);
+  }
+  if (exam.quote?.text) pushText(exam.quote.text);
+  if (Array.isArray(exam.data)) {
+    for (const row of exam.data) pushText(row?.label);
+  }
+  const rawPassages = exam.passages;
+  const passageList = Array.isArray(rawPassages)
+    ? rawPassages
+    : rawPassages && typeof rawPassages === 'object'
+      ? Object.values(rawPassages)
+      : [];
+  for (const p of passageList) {
+    if (typeof p === 'string') pushText(p);
+    else if (p && typeof p === 'object') {
+      for (const k of ['title', 'lead', 'text', 'description', 'passageTitle', 'passageLead', 'passageText']) {
+        pushText(p[k]);
+      }
+      if (p.richDoc) pushDoc(p.richDoc);
+    }
+  }
+  for (const q of Array.isArray(exam.questions) ? exam.questions : []) {
+    if (!q || typeof q !== 'object') continue;
+    for (const k of ['stem', 'passageTitle', 'passageLead', 'passageText', 'groupTitle', 'groupLead', 'lead']) {
+      pushText(q[k]);
+    }
+    if (q.richDoc) pushDoc(q.richDoc);
+    for (const opt of Array.isArray(q.options) ? q.options : []) pushText(opt);
+    for (const doc of Array.isArray(q.optionDocs) ? q.optionDocs : []) pushDoc(doc);
+    for (const tbl of Array.isArray(q.tables) ? q.tables : []) {
+      pushText(tbl?.caption || tbl?.title);
+      for (const h of Array.isArray(tbl?.headers) ? tbl.headers : []) pushText(h);
+      for (const row of Array.isArray(tbl?.rows) ? tbl.rows : []) {
+        for (const cell of Array.isArray(row) ? row : []) {
+          if (cell && typeof cell === 'object') {
+            if (cell.type === 'doc') pushDoc(cell);
+            else pushText(cell.text || cell.caption);
+          } else {
+            pushText(cell);
+          }
+        }
+      }
+    }
+    for (const im of Array.isArray(q.images) ? q.images : []) pushText(im?.caption);
+    if (q.figure?.caption) pushText(q.figure.caption);
+    for (const f of Array.isArray(q.formulas) ? q.formulas : []) pushText(f?.latex);
+  }
+  return chunks.join(' \n ');
+}
+
+export function redactExamForStudent(exam) {
+  if (!exam || typeof exam !== 'object') return {questions: []};
+  const cleaned = clone(exam);
+  for (const secretKey of [
+    'chat',
+    'history',
+    'undo',
+    'redo',
+    'appliedPrefs',
+    'aiConfig',
+    'apiKey',
+    'secret',
+    'token',
+    'notes',
+    'draftWarnings',
+    'activeAIJob',
+    'aiPlan',
+    'aiClarification',
+    'markingGuidance',
+  ]) {
+    delete cleaned[secretKey];
+  }
+  if (Array.isArray(cleaned.questions)) {
+    for (const q of cleaned.questions) {
+      if (!q || typeof q !== 'object') continue;
+      q.answer = null;
+      q.answerKnown = false;
+      for (const key of [
+        'answerText',
+        'truthValues',
+        'explanation',
+        'explanationDoc',
+        'rubric',
+        'solution',
+        'evidence',
+        'check',
+        'approval',
+        'verification',
+        'generated',
+        'notes',
+        'aiNotes',
+      ]) {
+        delete q[key];
+      }
+    }
+  }
+  return cleaned;
+}
+
+export function auditExportOutputByRole(htmlContent, exam = null, {role = 'student', kind = 'exam'} = {}) {
+  const raw = String(htmlContent ?? '');
+  const normRole = role === 'teacher' ? 'teacher' : 'student';
+  const violations = [];
+  const plainText = htmlToAuditPlainText(raw);
+  const plainNorm = normalizeAuditText(plainText);
+
+  if (normRole === 'student') {
+    if (kind === 'answer-key-rubric') {
+      violations.push('Bản Đáp án & Barem chỉ dành cho vai trò Giáo viên.');
+      return {ok: false, role: normRole, kind, violations};
+    }
+
+    if (
+      /class\s*=\s*["'][^"']*\b(?:is-correct-option|is-correct|question-draft-note|draft-banner|rubric-title|rubric-table|teacher-badge|is-filled)\b/i.test(
+        raw,
+      )
+    ) {
+      violations.push('Phát hiện đánh dấu giao diện đáp án hoặc ghi chú giáo viên trong bản học sinh.');
+    }
+    if (/data-filled\s*=\s*["']true["']/i.test(raw)) {
+      violations.push('Phát hiện ô tô sẵn đáp án trong bản học sinh.');
+    }
+    if (
+      /<b[^>]*>\s*(?:Lời giải tham khảo|Hướng dẫn giải|Hướng dẫn chấm|Đáp án lưu:|Đáp án\s+(?:[A-F]\b|Đúng|Sai|Chưa nhập đáp án|[0-9]+(?:[.,/][0-9]+)?))/i.test(
+        raw,
+      )
+    ) {
+      violations.push('Phát hiện thẻ nhãn đáp án hoặc lời giải trong bản học sinh.');
+    }
+
+    const forbiddenPhrases = [
+      'BẢN GIÁO VIÊN',
+      'BẢN DÀNH CHO GIÁO VIÊN',
+      'Bản đáp án giáo viên',
+      'Đối chiếu đáp án · Bản giáo viên',
+      'ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM',
+      'HƯỚNG DẪN CHẤM VÀ BIỂU ĐIỂM',
+      'BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT',
+      'Giáo viên đã duyệt bản hiện tại.',
+      'Chưa được giáo viên duyệt bản hiện tại.',
+    ];
+    for (const phrase of forbiddenPhrases) {
+      if (plainNorm.includes(normalizeAuditText(phrase))) {
+        violations.push(`Xuất hiện nhãn dành riêng cho giáo viên: "${phrase}".`);
+      }
+    }
+
+    if (
+      /(?:^|\n)\s*(?:Lời giải tham khảo|Hướng dẫn chấm|Hướng dẫn giải|Đáp án lưu:)/im.test(plainText) ||
+      /(?:^|\n)\s*Đáp án\s+(?:[A-F]\b(?:\s*\(|[.:]|$)|Đúng\b|Sai\b|lưu:|chưa nhập)/im.test(plainText)
+    ) {
+      violations.push('Xuất hiện dòng đáp án hoặc hướng dẫn chấm trong bản học sinh.');
+    }
+
+    if (exam && Array.isArray(exam.questions)) {
+      const allowCorpus = collectStudentAllowlistCorpus(exam);
+      exam.questions.forEach((q, idx) => {
+        if (!q || typeof q !== 'object') return;
+        const expText = q.explanation || (q.explanationDoc ? documentPlain(q.explanationDoc) : '');
+        const expNorm = normalizeAuditText(expText);
+        if (expNorm.length >= 6 && !allowCorpus.includes(expNorm) && plainNorm.includes(expNorm)) {
+          violations.push(`Lộ lời giải của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        const solNorm = normalizeAuditText(q.solution || '');
+        if (solNorm.length >= 6 && !allowCorpus.includes(solNorm) && plainNorm.includes(solNorm)) {
+          violations.push(`Lộ lời giải của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        for (const step of Array.isArray(q.rubric) ? q.rubric : []) {
+          const stepRaw =
+            typeof step === 'string'
+              ? step
+              : step?.text || step?.criterion || step?.content || step?.step || (step?.richDoc ? documentPlain(step.richDoc) : '');
+          const stepNorm = normalizeAuditText(stepRaw);
+          if (stepNorm.length >= 6 && !allowCorpus.includes(stepNorm) && plainNorm.includes(stepNorm)) {
+            violations.push(`Lộ tiêu chí barem của Câu ${idx + 1} trong bản xuất học sinh.`);
+            break;
+          }
+        }
+        if (normalizeAnalyticsType(q.type) === 'short' && q.answerText != null) {
+          const ansNorm = normalizeAuditText(q.answerText);
+          if (ansNorm.length >= 2 && !allowCorpus.includes(ansNorm)) {
+            const longTextLeak = ansNorm.length >= 8 && /[a-zà-ỹ]/i.test(ansNorm) && plainNorm.includes(ansNorm);
+            const keyedLeak = new RegExp(`(?:đáp\\s*án|lời\\s*giải)[^\\n]{0,24}${escapeRegExp(ansNorm)}`, 'i').test(plainText);
+            if (longTextLeak || keyedLeak) {
+              violations.push(`Lộ đáp án trả lời ngắn của Câu ${idx + 1} trong bản xuất học sinh.`);
+            }
+          }
+        }
+        for (const ev of Array.isArray(q.evidence) ? q.evidence : []) {
+          const evNorm = normalizeAuditText(ev?.quote || '');
+          if (evNorm.length >= 10 && !allowCorpus.includes(evNorm) && plainNorm.includes(evNorm)) {
+            violations.push(`Lộ trích dẫn lời giải của Câu ${idx + 1} trong bản xuất học sinh.`);
+            break;
+          }
+        }
+      });
+
+      for (const msg of Array.isArray(exam.chat) ? exam.chat : []) {
+        const msgNorm = normalizeAuditText(msg?.text || '');
+        if (msgNorm.length >= 12 && !allowCorpus.includes(msgNorm) && plainNorm.includes(msgNorm)) {
+          violations.push('Lộ nội dung hội thoại trợ lý trong bản xuất học sinh.');
+          break;
+        }
+      }
+    }
+  } else {
+    if (kind === 'exam') {
+      if (plainNorm.includes('bản học sinh') && plainNorm.includes('không kèm đáp án')) {
+        violations.push('Đầu ra bản giáo viên đang mang nhãn của bản học sinh.');
+      }
+      if (Array.isArray(exam?.questions) && exam.questions.length > 0) {
+        const hasTeacherSignal =
+          plainNorm.includes('bản giáo viên') ||
+          plainNorm.includes('đáp án') ||
+          plainNorm.includes('lời giải tham khảo') ||
+          plainNorm.includes('hướng dẫn chấm') ||
+          plainNorm.includes('hướng dẫn giải');
+        if (!hasTeacherSignal) {
+          violations.push('Bản xuất giáo viên thiếu phần hiển thị đáp án hoặc hướng dẫn chấm.');
+        }
+      }
+    } else if (kind === 'answer-key-rubric') {
+      if (!plainNorm.includes('giáo viên') && !plainNorm.includes('đáp án')) {
+        violations.push('Bản Đáp án & Barem thiếu nhận diện bản dành cho giáo viên.');
+      }
+    } else if (kind === 'omr') {
+      if (!/teacher-badge/i.test(raw) && !plainNorm.includes('bản đáp án giáo viên')) {
+        violations.push('Phiếu OMR giáo viên thiếu nhãn nhận diện bản đáp án giáo viên.');
+      }
+    }
+  }
+
+  return {ok: violations.length === 0, role: normRole, kind, violations};
+}
+
+export function auditOmrOutputByRole(htmlContent, {teacher = false} = {}) {
+  const raw = String(htmlContent ?? '');
+  const base = auditExportOutputByRole(raw, null, {role: teacher ? 'teacher' : 'student', kind: 'omr'});
+  const violations = [...base.violations];
+  if (!teacher) {
+    if (/<td[^>]*class\s*=\s*["'][^"']*\bwrite-cell\b[^"']*["'][^>]*>[^<\s]+<\/td>/i.test(raw)) {
+      violations.push('Phiếu OMR học sinh có ô điền sẵn đáp án hoặc mã đề.');
+    }
+  }
+  return {ok: violations.length === 0, role: base.role, kind: 'omr', violations};
+}
+
+function getIssueFocusTarget(cardEl, issueCode) {
+  if (!cardEl) return null;
+  if (issueCode === 'missing_explanation') {
+    const exp = cardEl.querySelector('textarea[data-q-field="explanation"]');
+    if (exp) return exp;
+  }
+  if (ANSWER_ISSUE_CODES.has(issueCode)) {
+    const ans = cardEl.querySelector(
+      '.answer-area [data-q-field="answer"], .answer-area [data-q-field="answerText"], .answer-area [data-q-field="truthValue"], .option-answer-btn',
+    );
+    if (ans) return ans;
+  }
+  return cardEl.querySelector('.stem-editor .tiptap, textarea.stem, [contenteditable="true"]') || cardEl;
+}
+
+export async function jumpToIssueQuestion(c, node) {
   const e = c.exam();
-  const qIdAttr = node?.dataset?.qId;
-  const qIdx = Number(node?.dataset?.qIndex);
+  const qIdAttr = node?.dataset?.qId || '';
+  const rawIdx = node?.dataset?.qIndex;
+  const qIdx = rawIdx !== undefined && rawIdx !== null && String(rawIdx).trim() !== '' ? Number(rawIdx) : NaN;
+  const issueCode = node?.dataset?.issueCode || '';
   const target =
-    (qIdAttr ? e.questions.find((q) => q.id === qIdAttr) : null) ||
-    (Number.isInteger(qIdx) && qIdx >= 0 ? e.questions[qIdx] : null);
+    (qIdAttr ? e.questions.find((q) => q && q.id === qIdAttr) : null) ||
+    (Number.isInteger(qIdx) && qIdx >= 0 && qIdx < e.questions.length ? e.questions[qIdx] : null);
   if (!target) {
     c.toast('Không tìm thấy câu hỏi tương ứng trên trang đề.');
-    return;
+    return false;
   }
-  const dialog = document.querySelector('#dialog');
-  if (dialog?.open) dialog.close();
-  if (c.getViewMode?.() === 'home') {
+
+  if (typeof c.getViewMode === 'function' && c.getViewMode() !== 'workspace') {
     c.setViewMode?.('workspace');
   }
+  if (ANSWER_ISSUE_CODES.has(issueCode) && typeof c.isTeacher === 'function' && !c.isTeacher() && typeof c.act === 'function') {
+    await c.act('view-teacher');
+  }
   c.setSelected?.(target.id);
-  const el = document.getElementById('q-' + target.id);
-  if (el) {
-    el.scrollIntoView({block: 'center', behavior: 'smooth'});
+  if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+    document.dispatchEvent(new CustomEvent('question-selected', {detail: {id: target.id}}));
+  }
+
+  const focusAndHighlight = () => {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('.outline-item').forEach((item) => {
+      item.classList.toggle('active', item.dataset.id === target.id);
+    });
+    const el = document.getElementById('q-' + target.id);
+    if (!el) return;
+    el.scrollIntoView?.({block: 'center', behavior: 'smooth'});
     el.classList.add('is-jump-highlight');
     setTimeout(() => el.classList.remove('is-jump-highlight'), 1400);
+    const focusEl = getIssueFocusTarget(el, issueCode);
+    if (focusEl === el && !el.hasAttribute('tabindex')) {
+      el.setAttribute('tabindex', '-1');
+    }
+    focusEl?.focus?.({preventScroll: true});
+  };
+
+  if (typeof document !== 'undefined') {
+    const layer2 = document.querySelector('#dialog-layer2');
+    if (layer2?.open) layer2.close();
+    const dialog = document.querySelector('#dialog');
+    if (dialog?.open) {
+      dialog.addEventListener('close', () => setTimeout(focusAndHighlight, 0), {once: true});
+      dialog.close();
+      return true;
+    }
   }
+
+  focusAndHighlight();
+  return true;
 }
 
 export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {}) {
-  const e = clone(c.exam());
-  const codeSelect = document.querySelector('#export-variant-code');
+  const isTeacher = Boolean(teacher);
+  const rawExam = clone(c.exam());
+  const payloadExam = isTeacher ? rawExam : redactExamForStudent(rawExam);
+  const codeSelect = typeof document !== 'undefined' ? document.querySelector('#export-variant-code') : null;
   const rawCode = codeSelect?.value;
-  const variantCode = rawCode !== undefined && rawCode !== '' ? String(101 + Number(rawCode)) : '101';
+  const parsedCode = rawCode !== undefined && rawCode !== '' ? Number(rawCode) : NaN;
+  const variantCode = Number.isFinite(parsedCode) ? String(101 + parsedCode) : '101';
 
   const result = await vipApi('/api/exports/omr-sheet', {
     method: 'POST',
-    body: {exam: e, teacher: Boolean(teacher), variantCode, format},
+    body: {exam: payloadExam, teacher: isTeacher, variantCode, format},
   });
 
   if (format === 'pdf') {
@@ -1392,11 +2170,15 @@ export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {})
   }
 
   if (result?.html) {
+    const audit = auditOmrOutputByRole(result.html, {teacher: isTeacher});
+    if (!audit.ok) {
+      throw new Error(`Kiểm tra đầu ra phiếu OMR thất bại: ${audit.violations[0]}`);
+    }
     const win = window.open('about:blank', '_blank');
     if (win) {
       win.document.write(result.html);
       win.document.close();
-      c.toast(teacher ? 'Đã mở Phiếu OMR đáp án giáo viên (Bộ GD&ĐT 2025).' : 'Đã mở Phiếu tô OMR học sinh A4 (Bộ GD&ĐT 2025).');
+      c.toast(isTeacher ? 'Đã mở Phiếu OMR đáp án giáo viên (Bộ GD&ĐT 2025).' : 'Đã mở Phiếu tô OMR học sinh A4 (Bộ GD&ĐT 2025).');
       return result;
     }
   }
@@ -1515,17 +2297,44 @@ export function mountVipTools(c) {
   bindOutlineDragReorder(c);
 }
 
+function parseActionIds(node) {
+  const raw = node?.dataset?.ids || '';
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+    return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  }
+  return null;
+}
+
 export async function handleVipAction(action, node, c) {
-  activeCtx = c;
+  if (c) activeCtx = c;
   switch (action) {
     case 'save-to-bank':
       await saveQuestionToBank(c, node?.dataset?.id);
+      return true;
+    case 'save-selected-to-bank':
+      await saveSelectedQuestionsToBank(c, parseActionIds(node) || []);
       return true;
     case 'save-all-to-bank':
       await saveAllQuestionsToBank(c);
       return true;
     case 'question-bank':
       await openQuestionBank(c);
+      return true;
+    case 'bank-select-all':
+      toggleSelectAllBankItems();
+      return true;
+    case 'bank-clear-selection':
+      clearBankSelection();
+      return true;
+    case 'bank-batch-insert':
+      await insertSelectedFromBank(c, parseActionIds(node));
+      return true;
+    case 'bank-batch-delete':
+      await deleteSelectedFromBank(c, parseActionIds(node));
       return true;
     case 'preview-bank-item':
       openBankPreviewDrawer(node?.dataset?.id);
@@ -1562,7 +2371,7 @@ export async function handleVipAction(action, node, c) {
       await openExamAnalytics(c);
       return true;
     case 'jump-issue-question':
-      jumpToIssueQuestion(c, node);
+      await jumpToIssueQuestion(c, node);
       return true;
     case 'export-omr-student':
       await exportOmrSheet(c, {teacher: false, format: 'html'});
