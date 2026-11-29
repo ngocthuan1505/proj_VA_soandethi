@@ -26,7 +26,7 @@ from mach_backend.agy_cli_model import (
     resolve_agy_effort,
 )
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import ExamSlot, points_p100
+from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS, ExamSlot, points_p100
 from mach_backend.ai_router import (
     FALLBACK_ERROR_CODES,
     M03_EXAM_BLUEPRINT,
@@ -60,6 +60,7 @@ AUTO_CREATE_MAX_CONCURRENCY = 3
 AUTO_CREATE_MAX_REPAIR_ROUNDS = 2
 AUTO_BATCH_MIN_SIZE = 3
 AUTO_BATCH_MAX_SIZE = 5
+AUTO_AI_PLANNING_MAX_QUESTIONS = 30
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 _SUBJECT_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -76,6 +77,10 @@ _SUBJECT_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\bgdcd\b|\bgi[aá]o\s*d[uụ]c\s*c[oô]ng\s*d[aâ]n\b", "GDCD"),
 )
 _LEVEL_LABELS = ("Nhận biết", "Thông hiểu", "Vận dụng", "Vận dụng cao")
+
+
+class AutoPlanRequest(PlanRequest):
+    count: int | None = Field(default=None, ge=1, le=MAX_MATRIX_QUESTIONS)
 
 
 @dataclass(slots=True)
@@ -205,11 +210,16 @@ def infer_exam_request_params(
         minutes = 40 if inferred_grade <= 5 else (45 if inferred_grade <= 9 else 60)
 
     count: int | None = None
-    m_cnt = re.search(r"\b(\d{1,2})\s*(?:c[aâ]u|b[aà]i)\b", lower)
+    m_cnt = re.search(r"\b(\d+)\s*(?:c[aâ]u|b[aà]i)\b", lower)
     if m_cnt:
         c_val = int(m_cnt.group(1))
-        if 1 <= c_val <= 30:
-            count = c_val
+        if not 1 <= c_val <= MAX_MATRIX_QUESTIONS:
+            raise AIError(
+                "invalid_question_count",
+                f"Số câu phải từ 1 đến {MAX_MATRIX_QUESTIONS}.",
+                http_status=422,
+            )
+        count = c_val
 
     types: list[str] | None = None
     for phrase, kind in (
@@ -1336,18 +1346,21 @@ def register_auto_create_routes(
                 status_code=409,
             )
 
+        try:
+            inferred = infer_exam_request_params(
+                body.prompt,
+                subject=body.subject,
+                grade=body.grade,
+                duration_minutes=body.durationMinutes,
+                exam=stored_exam,
+            )
+        except AIError as err:
+            return JSONResponse({"code": err.code, "error": str(err)}, status_code=422)
         if active_store is not None and hasattr(active_store, "connect"):
             with active_store.connect() as policy_db:
                 sources = _collect_sources_for_request(body, stored_exam, db=policy_db)
         else:
             sources = _collect_sources_for_request(body, stored_exam)
-        inferred = infer_exam_request_params(
-            body.prompt,
-            subject=body.subject,
-            grade=body.grade,
-            duration_minutes=body.durationMinutes,
-            exam=stored_exam,
-        )
         orch_model = getattr(active_provider, "agy_model", None) or DEFAULT_AGY_ORCHESTRATOR_MODEL
         fast_model = getattr(active_provider, "agy_fast_model", None) or DEFAULT_AGY_FAST_MODEL
         log_root = (
@@ -1433,7 +1446,7 @@ def register_auto_create_routes(
                                 "message": "Đang lập kế hoạch & ma trận chuẩn GDPT 2018…",
                             },
                         )
-                        plan_req = PlanRequest(
+                        plan_req = AutoPlanRequest(
                             request=body.prompt,
                             subject=inferred["subject"],
                             grade=inferred["grade"],
@@ -1443,28 +1456,28 @@ def register_auto_create_routes(
                             types=inferred["types"],
                             consent=True,
                         )
-                        plan_fallback = False
-                        try:
-                            async with asyncio.timeout(60):
-                                plan = await propose_structure(
-                                    plan_req,
-                                    lambda _p, b: invoke_ai(M03_EXAM_BLUEPRINT, b),
-                                )
-                        except (TimeoutError, httpx.HTTPError, OSError):
+                        plan = None
+                        # Hợp đồng đề xuất cơ cấu qua AI chỉ nhận tối đa 30 câu.
+                        if (plan_req.count or 0) <= AUTO_AI_PLANNING_MAX_QUESTIONS:
+                            try:
+                                async with asyncio.timeout(60):
+                                    plan = await propose_structure(
+                                        plan_req,
+                                        lambda _p, b: invoke_ai(M03_EXAM_BLUEPRINT, b),
+                                    )
+                            except (TimeoutError, httpx.HTTPError, OSError):
+                                pass
+                            except AIError as err:
+                                if err.code not in FALLBACK_ERROR_CODES and err.code not in {
+                                    "invalid_plan",
+                                    "invalid_matrix",
+                                    "ollama_unavailable",
+                                    "connection_error",
+                                }:
+                                    raise
+                        plan_fallback = plan is None
+                        if plan is None:
                             plan = deterministic_exam_blueprint(plan_req)
-                            plan_fallback = True
-                        except AIError as err:
-                            if err.code in FALLBACK_ERROR_CODES or err.code in {
-                                "invalid_plan",
-                                "invalid_matrix",
-                                "ollama_unavailable",
-                                "connection_error",
-                            }:
-                                plan = deterministic_exam_blueprint(plan_req)
-                                plan_fallback = True
-                            else:
-                                raise
-                        if plan_fallback:
                             fallback_used = True
                             _record_model(orch_model)
 

@@ -17,12 +17,13 @@ from fastapi import FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS
 
 type ConnectCallable = Callable[[], AbstractContextManager[sqlite3.Connection]]
 type OwnerResolver = Callable[[Request], str]
 
-MAX_TEMPLATE_QUESTIONS = 30
-MAX_TEMPLATE_ROWS = 50
+MAX_TEMPLATE_QUESTIONS = MAX_MATRIX_QUESTIONS
+MAX_TEMPLATE_ROWS = MAX_MATRIX_QUESTIONS
 MAX_RESTORE_TEMPLATES = 1000
 
 _CREATE_TABLE_SQL = """
@@ -114,10 +115,11 @@ class MatrixTemplateRow(BaseModel):
     def validate_targets(cls, value: Any) -> Any:
         if not isinstance(value, list) or len(value) not in {3, 4}:
             raise ValueError("Mỗi dòng ma trận phải có 3 hoặc 4 mức nhận thức.")
+        message = f"Số câu mỗi mức phải là số nguyên từ 0 đến {MAX_TEMPLATE_QUESTIONS}."
         for item in value:
-            num = _strict_int(item, "Số câu mỗi mức phải là số nguyên từ 0 đến 30.")
-            if not 0 <= num <= 30:
-                raise ValueError("Số câu mỗi mức phải nằm trong khoảng 0 đến 30.")
+            num = _strict_int(item, message)
+            if not 0 <= num <= MAX_TEMPLATE_QUESTIONS:
+                raise ValueError(message)
         return value
 
     @field_validator("pointsQ4", mode="before")

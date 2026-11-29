@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import QuestionType, saved_answer_label
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.math_word import omml
 from mach_backend.ocr_structured import structure_ocr_reading
 from mach_backend.word_export import math_parts
@@ -1311,11 +1312,11 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
 
     parsed_items: list[tuple[dict[str, Any], QuestionType, int, int | float, str]] = []
     entries: list[tuple[str, int | float]] = []
-    for idx, raw_q in enumerate(questions, 1):
+    choice_groups = exam_choice_groups(questions, exam_obj.get("matrix"))
+    for idx, (raw_q, choice_group) in enumerate(zip(questions, choice_groups, strict=True), 1):
         q_type = _normalize_type(raw_q.get("type"), idx)
         level_idx = _normalize_level(raw_q.get("level"), idx)
         q4 = _question_quarter_points(raw_q, idx)
-        choice_group = _choice_group_name(raw_q)
         parsed_items.append((raw_q, q_type, level_idx, q4, choice_group))
         entries.append((choice_group, q4))
 
@@ -1465,25 +1466,23 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
         if type_counts[q_type] > 0
     }
 
-    for row, pct in zip(
-        rows,
-        _allocate_percentages(
-            [
-                g["total_points_q4"] if total_q4 > 0 else g["total_questions"]
-                for g in groups.values()
-            ]
-        ),
-        strict=True,
-    ):
-        row["percentage"] = pct
-    for row, pct in zip(
-        specification_rows,
-        _allocate_percentages(
-            [r["points_q4"] if total_q4 > 0 else r["count"] for r in specification_rows]
-        ),
-        strict=True,
-    ):
-        row["percentage"] = pct
+    if primary_track is None:
+        for row, pct in zip(
+            rows,
+            _allocate_percentages(
+                [r["total_points_q4"] if total_q4 > 0 else r["total_questions"] for r in rows]
+            ),
+            strict=True,
+        ):
+            row["percentage"] = pct
+        for row, pct in zip(
+            specification_rows,
+            _allocate_percentages(
+                [r["points_q4"] if total_q4 > 0 else r["count"] for r in specification_rows]
+            ),
+            strict=True,
+        ):
+            row["percentage"] = pct
     for name, pct in zip(
         LEVEL_NAMES,
         _allocate_percentages(
