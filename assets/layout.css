@@ -4329,7 +4329,7 @@ html[data-theme="dark"] .home-view {
   header.top .design-rail button { flex: 0 0 auto; }
   header.top .header-actions { flex: 0 0 auto; }
 }
-@media (max-width: 1280px) and (min-width: 761px) {
+@media (max-width: 1270px) and (min-width: 761px) {
   .workspace, .workspace.outline-collapsed { grid-template-columns: 0 minmax(0, 1fr) var(--assistant-w); }
   .workspace.chat-hidden, .workspace.outline-collapsed.chat-hidden { grid-template-columns: 0 minmax(0, 1fr) 0; }
   .workspace.chat-hidden > aside.assistant { display: none; }
@@ -4432,8 +4432,7 @@ html[data-theme="dark"] .home-view {
 
 .menu-item-icon { display:inline-flex; width:24px; justify-content:center; margin-right:8px; font-size:16px; }
 
-.composer-shell .catalog-filters { grid-template-columns:1fr; }
-.composer-shell .catalog-filters > label:not(:first-child), .composer-shell .catalog-tip, .composer-shell .composer-template-note, .composer-shell #composer-template-meta { display:none; }
+.composer-shell .catalog-tip, .composer-shell .composer-template-note, .composer-shell #composer-template-meta { display:none; }
 .composer-shell .composer-heading p { margin:2px 0 0; }
 .composer-shell .composer-library { max-width:260px; }
 .composer-shell .composer-preview-label { font-size:11px; }

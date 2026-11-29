@@ -481,7 +481,7 @@ function getToolbarCandidates(toolbar) {
   const lastToHide = [];
   const children = [...toolbar.children].reverse();
   for (const el of children) {
-    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav')) {
+    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav, [data-action="formula"], .formula-tool')) {
       continue;
     }
     if (el.hidden) continue;

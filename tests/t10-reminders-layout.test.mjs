@@ -439,7 +439,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       assert.notEqual(teacherUi.teacherOptBg, teacherUi.noTeacherOptBg, 'CSS tô xanh chỉ được áp dụng khi body.view-teacher');
 
       // Kiểm Composer .catalog-thumb rộng linh hoạt và không cắt công thức trên mọi mẫu hiển thị
-      await page.locator('.editor-toolbar [data-action="subject-library"]').click();
+      await page.locator('.editor-toolbar [data-action="subject-library"], .editor-toolbar [data-action="formula"]').first().click();
       await page.locator('.composer-shell .catalog-thumb').first().waitFor({state: 'visible', timeout: 10000});
       const thumbCheck = await page.evaluate(() => {
         const thumbs = [...document.querySelectorAll('.composer-shell .catalog-thumb')];

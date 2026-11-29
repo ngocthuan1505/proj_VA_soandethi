@@ -587,7 +587,7 @@ async function handleAction(a,n){
  case 'jump-first-review':{const target=qget(n.dataset.id)||e.questions.find(q=>q.check?.version===q.v&&q.check.status==='review')||e.questions.find(q=>!isApproved(q))||e.questions[0];if(!target)return toast('Chưa có câu hỏi trong đề.');selectQ(target.id);document.dispatchEvent(new CustomEvent('question-selected'));refreshInline();document.querySelector(`#q-${target.id} textarea.stem, #q-${target.id} .tiptap`)?.focus();break;}
  case 'toggle-ai':case 'toggle-chat':setAssistantVisibility(!assistantOpen);break;
  case 'show-editor':setAssistantVisibility(false);break;
- case 'toggle-left':{const workspace=$('.workspace');if(innerWidth>1280){workspace.classList.toggle('outline-collapsed');sidebarOpen=false;$('.sidebar').classList.remove('open');}else{workspace.classList.remove('outline-collapsed');sidebarOpen=!$('.sidebar').classList.contains('open');$('.sidebar').classList.toggle('open',sidebarOpen);}break;}
+ case 'toggle-left':{const workspace=$('.workspace');if(innerWidth>1270){workspace.classList.toggle('outline-collapsed');sidebarOpen=false;$('.sidebar').classList.remove('open');}else{workspace.classList.remove('outline-collapsed');sidebarOpen=!$('.sidebar').classList.contains('open');$('.sidebar').classList.toggle('open',sidebarOpen);}break;}
  case 'view-student':teacher=false;render();break;
  case 'view-teacher':teacher=true;render();break;
  case 'metadata':showMetadata();break;
