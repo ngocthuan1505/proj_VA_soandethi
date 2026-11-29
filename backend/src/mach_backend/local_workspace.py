@@ -828,6 +828,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "teamMode": bool((account_info or {}).get("teamMode")),
             "matrixPython": True,
             "matrixAgent": agent_mode,
+            "managedAi": agent_mode
+            and agent_call is None
+            and os.environ.get("MACH_AI_MANAGED", "1") != "0",
             "aiBusy": runner.active or chat_lock.locked(),
             "fixture": isinstance(provider, AgentGeneration) and provider.call is not None,
             "reviewer": provider.reviewer_config if isinstance(provider, AgentGeneration) else {},

@@ -3,6 +3,7 @@
  */
 
 import {esc} from './core.js';
+import {richTextHTML} from './math-content.js';
 import {mountVoiceButton} from './voice-input.js';
 
 const WHALE_BADGE_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 13c0-4.2 3.8-7 8.8-7 3.6 0 6.2 1.8 6.8 4.4l2.9-1.7c.3-.2.7.1.6.4-.5 2-1.4 3.4-2.8 4.2-.8 2.4-3.7 3.7-7.7 3.7C6.6 17 3 15.6 3 13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11.8" r="1" fill="currentColor"/><path d="M4 19.2c2.2 1.1 4.4 1.1 6.6 0s4.4-1.1 6.6 0c1.1.5 2 .7 2.8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
@@ -22,6 +23,7 @@ const WF_LABELS = {
 };
 
 let cachedDigest = null;
+let homeDemoCleanup = () => {};
 
 function emptyDigest() {
   return {
@@ -108,6 +110,25 @@ function ensureHomeStyles() {
       flex-direction: column;
       gap: 24px;
     }
+    .teaching-tools-view { flex:1 1 auto; min-height:0; overflow:auto; background:#fff; color:var(--ink-strong,#1d2a36); }
+    .teaching-tools-shell { max-width:1500px; margin:0 auto; padding:38px 40px 52px; }
+    .teaching-tools-tabs { display:flex; gap:8px; margin-bottom:24px; border-bottom:1px solid var(--line,#e1e6ec); }
+    .teaching-tools-tabs button { min-height:40px; padding:0 14px; border:0; border-bottom:2px solid var(--brand,#0f4c81); background:transparent; color:var(--brand,#0f4c81); font-weight:650; }
+    .teaching-matrix-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:28px; }
+    .teaching-matrix-heading h1 { margin:0; color:#625e55; font:500 clamp(30px,3.4vw,44px)/1.15 Georgia,"Times New Roman",serif; letter-spacing:-.025em; }
+    .teaching-matrix-heading p { margin:10px 0 0; color:var(--ink-muted,#718092); font-size:14px; line-height:1.55; }
+    .teaching-matrix-create { flex:none; min-height:44px; padding:0 16px; border:0; border-radius:7px; background:#625f56; color:#fff; font-weight:650; }
+    .teaching-matrix-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:24px; }
+    .teaching-matrix-card { display:flex; flex-direction:column; gap:10px; padding:8px 8px 12px; border:1px solid transparent; border-radius:10px; background:#fff; text-align:left; color:var(--ink,#233345); }
+    .teaching-matrix-card:hover { border-color:var(--line-strong,#d9e1e9); box-shadow:0 4px 14px rgba(25,40,55,.08); }
+    .teaching-matrix-preview { display:flex; flex-direction:column; gap:7px; min-height:148px; padding:16px 14px; border:1px solid #e1e5e9; border-radius:3px; background:linear-gradient(#fff,#fdfdfd); box-shadow:0 2px 6px rgba(20,30,40,.05); color:#596473; font:9px/1.35 Arial,sans-serif; overflow:hidden; }
+    .teaching-matrix-preview b { align-self:center; margin-bottom:3px; color:#59616c; font-size:8px; }
+    .teaching-matrix-preview-row { display:grid; grid-template-columns:minmax(0,1fr) 24px 24px 24px 24px; gap:4px; align-items:center; white-space:nowrap; }
+    .teaching-matrix-preview-row span { overflow:hidden; text-overflow:ellipsis; }
+    .teaching-matrix-preview-row span:not(:first-child) { text-align:center; color:#7b8793; }
+    .teaching-matrix-card-title { font-size:15px; font-weight:550; }
+    .teaching-matrix-card-meta { color:var(--ink-muted,#8190a0); font-size:12px; }
+    .teaching-matrix-empty { padding:24px; border:1px dashed var(--line-strong,#d7e0e9); border-radius:10px; color:var(--ink-muted,#718092); }
     .home-hero {
       display: grid;
       grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
@@ -191,6 +212,25 @@ function ensureHomeStyles() {
       flex-direction: column;
       gap: 12px;
     }
+    .home-demo-shell { display:flex; flex-direction:column; gap:10px; min-height:312px; padding:14px; border:1px solid var(--line,#dbe6f2); border-radius:14px; background:linear-gradient(160deg,#f8fbff,#eef5fc); }
+    .home-demo-label { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--ink-muted,#4b6075); font-size:11px; }
+    .home-demo-label strong { color:var(--brand,#0f4c81); font-size:12px; }
+    .home-demo-paper { flex:1; min-height:172px; padding:16px; border:1px solid #dce3ea; border-radius:9px; background:#fff; box-shadow:0 3px 12px rgba(20,40,60,.07); color:var(--ink-strong,#172b42); font-family:var(--font-paper,Georgia,serif); }
+    .home-demo-paper-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding-bottom:10px; border-bottom:1px solid #e6ebf0; }
+    .home-demo-paper-head b { font-size:12px; }
+    .home-demo-paper-head small { color:#758496; font:10px/1.4 Arial,sans-serif; }
+    .home-demo-placeholder { display:grid; place-items:center; min-height:116px; color:#8b98a7; font:12px/1.5 Arial,sans-serif; text-align:center; }
+    .home-demo-question { margin-top:12px; font-size:13px; line-height:1.55; }
+    .home-demo-options { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin-top:8px; font-size:12px; }
+    .home-demo-chat { display:flex; flex-direction:column; gap:7px; font-family:Arial,"Segoe UI",sans-serif; }
+    .home-demo-status { display:flex; align-items:center; gap:6px; min-height:17px; color:var(--ink-muted,#65778a); font-size:11px; }
+    .home-demo-status i { width:7px; height:7px; flex:none; border-radius:50%; background:#26a27b; box-shadow:0 0 0 3px rgba(38,162,123,.12); }
+    .home-demo-bubble { align-self:flex-end; max-width:92%; min-height:36px; padding:9px 11px; border-radius:12px 12px 3px 12px; background:#eaf3ff; color:#173f69; font-size:12px; line-height:1.45; }
+    .home-demo-caret { display:inline-block; width:1px; height:13px; margin-left:2px; vertical-align:-2px; background:currentColor; animation:home-demo-blink 1s steps(2,start) infinite; }
+    .home-demo-composer { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:35px; padding:5px 7px 5px 10px; border:1px solid #dfe6ed; border-radius:9px; background:#fff; color:#9aa5b0; font-size:11px; }
+    .home-demo-send { display:grid; place-items:center; width:25px; height:25px; border-radius:7px; background:var(--brand,#0f4c81); color:#fff; font:16px/1 Arial,sans-serif; }
+    @keyframes home-demo-blink { to { visibility:hidden; } }
+    @media (prefers-reduced-motion: reduce) { .home-demo-caret { animation:none; } }
     .home-a4-preview {
       display: grid;
       grid-template-columns: 76px minmax(0, 1fr);
@@ -412,6 +452,13 @@ function ensureHomeStyles() {
       .home-recent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 760px) {
+      .teaching-tools-shell { padding:22px 14px 36px; }
+      .teaching-matrix-heading { flex-direction:column; }
+      .teaching-matrix-grid { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; }
+      .home-demo-shell { min-height:0; padding:10px; }
+      .home-demo-paper { min-height:150px; padding:12px; }
+      .home-demo-options { grid-template-columns:1fr; gap:4px; }
+      .home-demo-label { align-items:flex-start; flex-direction:column; gap:2px; }
       .header-actions .proactive-bell-btn {
         min-width: var(--touch-min, 44px);
         min-height: var(--touch-min, 44px);
@@ -432,6 +479,37 @@ function ensureHomeStyles() {
       .home-prompt-chip { min-height: 40px; }
     }
   `;
+  style.textContent+=`
+    .home-hero{align-items:center;gap:34px}
+    .home-prompt-card{position:relative;display:flex;flex-direction:column;gap:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;min-width:0}
+    .home-demo-shell{display:block;min-height:0;padding:0;border:0;border-radius:0;background:transparent}
+    .home-demo-paper{height:470px;min-height:0;box-sizing:border-box;overflow:hidden;padding:30px 34px;border:1px solid #e1e1de;border-radius:5px;background:white;box-shadow:0 3px 6px #2637440b;color:#202c35;transition:opacity .4s ease;flex:none}
+    .home-demo-paper-head{display:grid;grid-template-columns:1fr 1fr;text-align:center;align-items:start;gap:14px;padding:8px 0 20px;border-bottom:1px solid #777;font:600 14px/1.5 Georgia,"Times New Roman",serif}
+    .home-demo-paper-head b{font-size:14px}.home-demo-paper-head small{display:block;font:400 13px/1.6 Georgia,"Times New Roman",serif;color:inherit;margin-top:3px}
+    .home-demo-placeholder{min-height:225px;text-align:left;place-items:start;padding-top:32px;font-size:14px;color:#a2a7ab}
+    .home-demo-question{margin-top:18px;font:15.5px/1.65 Georgia,"Times New Roman",serif;opacity:0;transform:translateY(7px);transition:opacity .55s ease,transform .55s cubic-bezier(.2,.7,.3,1)}
+    .home-demo-question.is-revealed{opacity:1;transform:translateY(0)}.home-demo-options{grid-template-columns:1fr 1fr;font:15px/1.55 Georgia,"Times New Roman",serif;gap:6px 20px;margin-top:8px}
+    .home-demo-question .katex{font-size:1.04em}.home-demo-skeleton{display:flex;flex-direction:column;gap:7px;margin-top:18px;opacity:.6;transition:opacity .4s}
+    .home-demo-skeleton i{display:block;height:7px;border-radius:6px;background:linear-gradient(90deg,#e5e4e0,#f3f2ee,#e5e4e0);background-size:200% 100%;animation:home-demo-shimmer 2.4s ease infinite}
+    .home-demo-skeleton i:nth-child(1){width:90%}.home-demo-skeleton i:nth-child(2){width:73%}.home-demo-skeleton i:nth-child(3){width:85%}
+    #home-prompt-form.home-floating-composer{position:relative;z-index:1;box-sizing:border-box;width:83%;margin:-85px 0 0 auto;padding:14px;border:1px solid #e2e2df;border-radius:13px;background:#f8f7f3;box-shadow:0 10px 26px #34332a14;gap:8px}
+    .home-demo-chat{min-height:120px;justify-content:center;gap:10px}.home-demo-bubble{align-self:flex-end;max-width:94%;box-sizing:border-box;min-height:0;padding:12px 15px;border-radius:11px 11px 4px 11px;background:#37372f;color:#fff;font-size:15px;line-height:1.5;animation:home-demo-bubble-in .4s ease both}
+    .home-demo-bubble[hidden]{display:none}.home-demo-status{min-height:22px;color:#7b8888;font-size:13px;line-height:1.5}
+    .home-composer-input{position:relative;border:1px solid #dedfda;border-radius:9px;background:white;overflow:hidden}
+    #home-prompt-input{display:block;position:relative;z-index:1;width:100%;min-height:65px;box-sizing:border-box;padding:10px 12px;border:0;border-radius:9px;background:transparent;font:15px/1.5 Arial,sans-serif;resize:none;box-shadow:none}
+    #home-prompt-input:focus{box-shadow:none}.home-composer-input:focus-within{border-color:#7ca6cb;box-shadow:0 0 0 2px #dfebf7}
+    .home-demo-input-overlay{position:absolute;inset:0;z-index:2;padding:10px 12px;pointer-events:none;font:15px/1.5 Arial,sans-serif;color:#40535c;white-space:pre-wrap;overflow:hidden}
+    .home-demo-input-overlay[hidden]{display:none}.home-demo-caret{height:16px;vertical-align:-3px;background:#57686b}
+    .home-prompt-bar{gap:6px;flex-wrap:nowrap}.home-prompt-left-actions button{display:grid;place-items:center;width:31px;height:31px;padding:4px;border:0;background:transparent;color:#8b9697}.home-prompt-bar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+    #home-prompt-submit{display:grid;place-items:center;width:33px;height:33px;min-height:33px;padding:6px;border:0;border-radius:9px;background:#37372f;color:white}
+    .home-prompt-chips{margin:14px 0 4px 17%;gap:6px}.home-prompt-chip{font-size:11px}
+    [data-demo-phase=typing] .home-demo-skeleton{opacity:0}
+    [data-home-demo].demo-fading .home-demo-paper,[data-home-demo].demo-fading .home-demo-chat{opacity:0}.home-demo-chat{transition:opacity .4s ease}
+    @keyframes home-demo-shimmer{to{background-position:-200% 0}}@keyframes home-demo-bubble-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+    @media(max-width:760px){.home-demo-paper{height:455px;padding:22px 24px}.home-demo-paper-head{font-size:12px}.home-demo-paper-head b{font-size:12px}.home-demo-options{grid-template-columns:1fr 1fr;font-size:13px;gap:5px 10px}.home-demo-question{font-size:14px}#home-prompt-form.home-floating-composer{width:92%;padding:12px;margin-top:-70px}.home-prompt-chips{margin-left:8%}.home-prompt-bar button{min-height:33px}}
+    @media(prefers-reduced-motion:reduce){.home-demo-question,.home-demo-paper,.home-demo-chat,.home-demo-skeleton{transition:none}.home-demo-caret,.home-demo-bubble,.home-demo-skeleton i{animation:none}}
+  `;
+  style.textContent+='.home-demo-placeholder[hidden],[data-demo-question][hidden]{display:none}';
   document.head.appendChild(style);
 }
 
@@ -597,54 +675,39 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
           </div>
 
-          <div class="home-prompt-card">
-            <div class="home-a4-preview">
-              <div class="home-a4-sheet" aria-hidden="true">
-                <i class="h"></i>
-                <i></i>
-                <i class="s"></i>
-                <i class="m"></i>
-                <i></i>
-                <i class="s"></i>
-                <i class="m"></i>
-              </div>
-              <div class="home-a4-meta">
-                <b>Tạo đề AI nhanh trên tờ A4 chuẩn</b>
-                <small>Gõ yêu cầu hoặc bấm Micro nói tiếng Việt. Gõ “Bộ 10 đề…” để tự mở Chiến dịch theo dõi tiến độ.</small>
+          <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
+            <div class="home-demo-shell">
+              <div class="home-demo-paper">
+                <div class="home-demo-paper-head"><div>TRƯỜNG THPT MẪU</div><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
+                <div class="home-demo-placeholder" data-demo-placeholder>Đề trống. Nhờ trợ lý soạn giúp bạn…</div>
+                <div data-demo-question hidden></div>
+                <div class="home-demo-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
               </div>
             </div>
-
-            <form id="home-prompt-form">
-              <textarea id="home-prompt-input" rows="3" placeholder="Ví dụ: Soạn đề Toán 11 cuối kì 1 chuẩn GDPT 2018 gồm 12 câu trắc nghiệm, 4 đúng-sai, 2 tự luận…" aria-label="Mô tả đề thi cần tạo"></textarea>
+            <form id="home-prompt-form" class="home-floating-composer">
+              <div class="home-demo-chat" aria-hidden="true">
+                <div class="home-demo-bubble" data-demo-bubble hidden><span data-demo-prompt></span></div>
+                <div class="home-demo-status"><span data-demo-status></span></div>
+              </div>
+              <div class="home-composer-input">
+                <textarea id="home-prompt-input" rows="2" placeholder="Nhắn cho trợ lý…" aria-label="Mô tả đề thi cần tạo"></textarea>
+                <div class="home-demo-input-overlay" aria-hidden="true"><span data-demo-input-text></span><i class="home-demo-caret"></i></div>
+              </div>
               <div class="home-prompt-bar">
                 <div class="home-prompt-left-actions">
-                  <button type="button" class="tiny-btn" data-action="home-go-sources" title="Đính kèm tài liệu nguồn">Đính kèm nguồn</button>
-                  <button type="button" class="tiny-btn" data-action="home-go-lessons" title="Chọn bài học SGK">Bài học SGK</button>
+                  <button type="button" class="tiny-btn" data-action="home-go-sources" title="Đính kèm tài liệu nguồn" aria-label="Đính kèm tài liệu nguồn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2m-8 14 10-10"/></svg></button>
+                  <button type="button" class="tiny-btn" data-action="home-go-lessons" title="Chọn bài học SGK" aria-label="Chọn bài học SGK"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Z"/></svg></button>
                 </div>
                 <div class="home-prompt-right-actions" id="home-prompt-voice-slot">
-                  <button type="submit" id="home-prompt-submit" class="primary">Tạo đề ngay</button>
+                  <button type="submit" id="home-prompt-submit" class="primary" aria-label="Tạo đề ngay" title="Tạo đề ngay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
                 </div>
               </div>
-              <div class="home-prompt-chips" aria-label="Ví dụ nhanh">
-                ${EXAMPLE_PROMPTS.map((p) => `<button type="button" class="home-prompt-chip" data-action="home-pick-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}
-              </div>
             </form>
+            <div class="home-prompt-chips" aria-label="Ví dụ nhanh">
+              ${EXAMPLE_PROMPTS.map((p) => `<button type="button" class="home-prompt-chip" data-action="home-pick-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}
+            </div>
           </div>
         </div>
-
-        <section class="home-proactive-strip" aria-label="Trợ lý Chủ động">
-          <div class="home-section-head">
-            <div>
-              <h2>${esc(digest.greeting || 'Chào thầy cô')} · Trợ lý Chủ động</h2>
-              <p>Theo dõi chiến dịch nhiều đề, nhắc rà soát đề hôm qua và hạn nộp sắp tới.</p>
-            </div>
-            <div class="buttons">
-              <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
-              <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
-            </div>
-          </div>
-          <div id="home-proactive-body">${renderProactiveCardsHTML(digest, state)}</div>
-        </section>
 
         <section aria-label="Đề gần đây">
           <div class="home-section-head">
@@ -661,8 +724,27 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
   `;
 }
 
+export function renderTeachingToolsHTML(state) {
+  const exams = [...(state?.exams || [])].sort((a,b)=>Number(b.updated||0)-Number(a.updated||0));
+  const cards = exams.map((exam) => {
+    const rows = Array.isArray(exam.matrix) ? exam.matrix : [];
+    const previewRows = rows.slice(0,6).map((row) => {
+      const targets = Array.isArray(row.targets) ? row.targets : [];
+      return `<div class="teaching-matrix-preview-row"><span>${esc(row.topic||'Chủ đề')}</span>${[0,1,2,3].map(i=>`<span>${Number(targets[i]||0)||'·'}</span>`).join('')}</div>`;
+    }).join('');
+    const requested = rows.reduce((sum,row)=>sum+(Array.isArray(row.targets)?row.targets.reduce((a,n)=>a+(Number(n)||0),0):0),0);
+    return `<button type="button" class="teaching-matrix-card" data-action="teaching-matrix-open" data-id="${esc(exam.id)}" aria-label="Mở ma trận ${esc(exam.title||'đề chưa đặt tên')}"><span class="teaching-matrix-preview"><b>MA TRẬN ĐỀ KIỂM TRA</b>${previewRows||'<span>Chưa có chủ đề trong ma trận</span>'}</span><span class="teaching-matrix-card-title">${esc(exam.matrixTitle||`Ma trận ${exam.subject||'đề'}${exam.grade?` ${exam.grade}`:''} · ${exam.title||''}`)}</span><span class="teaching-matrix-card-meta">${esc(exam.subject||'Môn học')} · Lớp ${esc(exam.grade||'—')} · ${rows.length} chủ đề · ${requested} câu</span></button>`;
+  }).join('');
+  return `<section class="teaching-tools-view" aria-label="Công cụ giảng dạy"><div class="teaching-tools-shell"><div class="teaching-tools-tabs" role="tablist" aria-label="Công cụ giảng dạy"><button type="button" role="tab" aria-selected="true">Soạn ma trận</button></div><header class="teaching-matrix-heading"><div><h1>Ma trận &amp; đặc tả</h1><p>Lập ma trận và bản đặc tả đề kiểm tra theo chương trình học.</p></div><button type="button" class="teaching-matrix-create" data-action="teaching-matrix-new">＋ Tạo ma trận mới</button></header><div class="teaching-matrix-grid">${cards||'<div class="teaching-matrix-empty">Chưa có đề để hiển thị ma trận. Tạo đề trước hoặc bắt đầu soạn đề mới.</div>'}</div></div></section>`;
+}
+
+export function mountTeachingToolsView() {
+  ensureHomeStyles();
+}
+
 export function mountHomeView(ctx) {
   ensureHomeStyles();
+  mountPromptDemo();
   const slot = document.getElementById('home-prompt-voice-slot');
   const submitBtn = document.getElementById('home-prompt-submit');
   const input = document.getElementById('home-prompt-input');
@@ -686,6 +768,37 @@ export function mountHomeView(ctx) {
     });
   }
   void refreshProactiveUI(ctx);
+}
+
+function mountPromptDemo() {
+  homeDemoCleanup();
+  const root=document.querySelector('[data-home-demo]');
+  if(!root)return;
+  const input=root.querySelector('#home-prompt-input'),form=input.form,overlay=root.querySelector('.home-demo-input-overlay'),typed=root.querySelector('[data-demo-input-text]'),bubble=root.querySelector('[data-demo-bubble]'),prompt=root.querySelector('[data-demo-prompt]'),status=root.querySelector('[data-demo-status]'),questions=root.querySelector('[data-demo-question]'),placeholder=root.querySelector('[data-demo-placeholder]');
+  const examples=[
+    {subject:'Toán 12',prompt:'Tạo đề kiểm tra Toán 12 về hàm số, gồm câu trắc nghiệm và tự luận.',questions:[{text:'Cho hàm số $y=\\dfrac{2x+1}{x-3}$. Đường tiệm cận ngang của đồ thị hàm số là',options:['$y=2$','$x=3$','$y=3$','$x=2$']},{text:'Giá trị của $\\int_0^1 (2x+1)\\,dx$ bằng',options:['1','2','3','4']}]},
+    {subject:'Sinh học 10',prompt:'Soạn câu hỏi Sinh học 10 về vận chuyển các chất qua màng, có bốn lựa chọn.',questions:[{text:'Nước di chuyển qua màng bán thấm theo chiều nào?',options:['Từ nơi loãng sang nơi đậm đặc','Từ nơi đậm đặc sang nơi loãng','Chỉ di chuyển khi có ATP','Không di chuyển qua màng']},{text:'Hình thức vận chuyển nào cần năng lượng của tế bào?',options:['Khuếch tán đơn giản','Thẩm thấu','Vận chuyển chủ động','Khuếch tán qua kênh']}]},
+    {subject:'Địa lí 10',prompt:'Tạo câu hỏi Địa lí 10 về địa hình và khí hậu, kèm các phương án trả lời.',questions:[{text:'Sườn đón gió thường có đặc điểm nào sau đây?',options:['Mưa nhiều hơn sườn khuất gió','Khô hạn quanh năm','Nhiệt độ luôn cao hơn','Không chịu ảnh hưởng của gió']},{text:'Trong tầng đối lưu, nhiệt độ không khí nhìn chung thay đổi thế nào theo độ cao?',options:['Giảm khi độ cao tăng','Tăng khi độ cao tăng','Luôn không đổi','Chỉ phụ thuộc kinh độ']}]},
+  ];
+  let frame=0,stopped=false,visible=true,index=0,phase='typing',elapsed=0,last=0,characters=-1;
+  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const render=example=>{root.querySelector('[data-demo-subject]').textContent='Môn: '+example.subject;questions.innerHTML=example.questions.map((q,i)=>`<div class="home-demo-question" data-demo-question-index="${i}"><b>Câu ${i+1}.</b> ${richTextHTML(q.text)}<div class="home-demo-options">${q.options.map((text,k)=>`<span><b>${'ABCD'[k]}.</b> ${richTextHTML(text)}</span>`).join('')}</div>`).join('');};
+  const begin=()=>{const example=examples[index%examples.length];phase='typing';elapsed=0;characters=-1;root.dataset.demoPhase=phase;root.dataset.demoCycle=String(index);root.classList.remove('demo-fading');typed.textContent='';prompt.textContent='';status.textContent='';bubble.hidden=true;placeholder.hidden=false;questions.hidden=true;render(example);questions.querySelectorAll('.home-demo-question').forEach(n=>n.classList.remove('is-revealed'));};
+  const stop=()=>{if(stopped)return;stopped=true;cancelAnimationFrame(frame);observer?.disconnect();root.dataset.demoPhase='paused';root.classList.remove('demo-fading');overlay.hidden=true;input.placeholder='Nhắn cho trợ lý…';bubble.hidden=true;status.textContent='';};
+  form.addEventListener('pointerdown',stop,{capture:true});input.addEventListener('focus',stop);input.addEventListener('input',stop);
+  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;}):null;observer?.observe(root);
+  const cleanup=()=>{stopped=true;cancelAnimationFrame(frame);observer?.disconnect();form.removeEventListener('pointerdown',stop,true);input.removeEventListener('focus',stop);input.removeEventListener('input',stop);};homeDemoCleanup=cleanup;
+  const transition=next=>{phase=next;elapsed=0;root.dataset.demoPhase=next;};
+  const tick=time=>{if(!root.isConnected){cleanup();return;}if(stopped)return;const delta=last?Math.min(time-last,64):0;last=time;if(!document.hidden&&visible){elapsed+=delta;const example=examples[index%examples.length];
+    if(phase==='typing'){const count=Math.min(example.prompt.length,Math.floor(elapsed/27));if(count!==characters){characters=count;typed.textContent=example.prompt.slice(0,count);}if(count===example.prompt.length&&elapsed>example.prompt.length*27+420)transition('sending');}
+    else if(phase==='sending'){if(elapsed>260){prompt.textContent=example.prompt;bubble.hidden=false;typed.textContent='';status.textContent='Đang soạn câu hỏi…';transition('generating');}}
+    else if(phase==='generating'){placeholder.hidden=true;questions.hidden=false;questions.querySelectorAll('.home-demo-question').forEach((n,i)=>{if(elapsed>200+i*700)n.classList.add('is-revealed');});if(elapsed>1800){status.textContent='✓ Bản xem trước đã sẵn sàng. Bạn có thể chỉnh tiếp.';transition('complete');}}
+    else if(phase==='complete'&&elapsed>3600){root.classList.add('demo-fading');transition('resetting');}
+    else if(phase==='resetting'&&elapsed>450){index++;begin();}
+  }frame=requestAnimationFrame(tick);};
+  input.placeholder='';begin();
+  if(motion.matches){root.dataset.demoPhase='static';typed.textContent=examples[0].prompt;placeholder.hidden=true;questions.hidden=false;questions.querySelectorAll('.home-demo-question').forEach(n=>n.classList.add('is-revealed'));status.textContent='Bản xem trước';}
+  else frame=requestAnimationFrame(tick);
 }
 
 export async function refreshProactiveUI(ctx) {

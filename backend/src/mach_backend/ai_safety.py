@@ -160,12 +160,12 @@ def load_local_secrets_env(
         target = Path(os.environ["MACH_SECRETS_FILE"])
     else:
         target = Path.home() / ".mach-secrets" / "api-keys.env"
-    if not target.is_file():
-        return {}
-    try:
-        raw_text = target.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return {}
+    raw_text = ""
+    if target.is_file():
+        try:
+            raw_text = target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            pass
 
     entries: dict[str, str] = {}
     for raw_line in raw_text.splitlines():
@@ -181,6 +181,14 @@ def load_local_secrets_env(
         if not env_key:
             continue
         entries[env_key] = _strip_wrapping_quotes(val_part)
+
+    # Biến môi trường của tiến trình backend ưu tiên hơn tệp cấu hình cục bộ.
+    for env_key, value in os.environ.items():
+        if env_key.startswith("AI_GATEWAY_") or env_key in {
+            "GEMINI_API_KEYS",
+            *(f"GEMINI_KEY_{idx}" for idx in range(1, 9)),
+        }:
+            entries[env_key] = value
 
     result: dict[str, Any] = {}
 

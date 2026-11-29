@@ -33,7 +33,11 @@ def rich_copy(node, *, depth=0, budget=None):
     result = fields(node, "type text")
     attrs = node.get("attrs")
     if attrs:
-        result["attrs"] = fields(attrs, "textAlign level start colspan rowspan latex display")
+        result["attrs"] = fields(
+            attrs,
+            "textAlign level start colspan rowspan latex display indentLeft indentRight firstLine "
+            "lineHeight spaceBefore spaceAfter keepNext keepLines widowControl breakBefore",
+        )
         if "colwidth" in attrs and attrs["colwidth"] is not None:
             widths = attrs["colwidth"]
             if (

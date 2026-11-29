@@ -476,3 +476,6 @@
   .paper, .document-page { border: 0; box-shadow: none; width: 100%; padding: 0; margin: 0; }
   .q-actions, .add-question, .source-link, .essay-rubric-link, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
 }
+
+.paper.paginated-paper { width:var(--page-width,920px); }
+.document-page { width:var(--page-width,920px); min-height:var(--page-height,1301px); padding:var(--page-margin-top,78px) var(--page-margin-right,78px) calc(var(--page-margin-bottom,78px) + 30px) var(--page-margin-left,78px); background:var(--page-color,#fff); }

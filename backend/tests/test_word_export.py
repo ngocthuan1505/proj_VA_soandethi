@@ -612,3 +612,43 @@ def test_pdf_export_keeps_table_cell_images_and_separates_student_solutions(
     )
     assert "LOI_GIAI_PDF_BI_MAT_991" in teacher_text
     assert "BAREM_ESSAY_BI_MAT_994" in teacher_text
+
+
+def test_page_geometry_and_paragraph_spacing_exports(rich_exam, renderer):
+    rich_exam["layout"] = {
+        "paperSize": "A5",
+        "orientation": "landscape",
+        "marginLeft": 24,
+        "marginRight": 16,
+        "marginTop": 12,
+        "marginBottom": 14,
+        "pageColor": "#fff9ed",
+    }
+    paragraph = rich_exam["questions"][0]["richDoc"]["content"][0]
+    paragraph["attrs"].update(
+        {
+            "lineHeight": 2,
+            "spaceBefore": 8,
+            "spaceAfter": 16,
+            "keepNext": True,
+            "keepLines": True,
+            "widowControl": True,
+            "breakBefore": True,
+        }
+    )
+    html = exam_html(rich_exam, False, "http://127.0.0.1")
+    assert "size:210mm 148mm" in html
+    assert "margin:12mm 16mm 14mm 24mm" in html
+    assert "line-height:2" in html and "margin-bottom:16px" in html
+    assert "break-before:page" in html
+    with zipfile.ZipFile(io.BytesIO(export_docx(rich_exam, False, None))) as archive:
+        root = ET.fromstring(archive.read("word/document.xml"))
+        page = root.find(".//" + W + "pgSz")
+        assert abs(int(page.get(W + "w")) - 210 / 25.4 * 1440) < 3
+        assert abs(int(page.get(W + "h")) - 148 / 25.4 * 1440) < 3
+        margins = root.find(".//" + W + "pgMar")
+        assert abs(int(margins.get(W + "left")) - 24 / 25.4 * 1440) < 3
+        assert root.find(".//" + W + "keepNext") is not None
+        assert root.find(".//" + W + "keepLines") is not None
+        assert root.find(".//" + W + "pageBreakBefore") is not None
+        assert root.find(W + "background").get(W + "color") == "fff9ed"

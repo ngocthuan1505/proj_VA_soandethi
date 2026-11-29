@@ -25,8 +25,23 @@ from mach_backend.gemini_model import gemini_messages
 
 DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
 DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions"
-DEEPSEEK_MODELS = ("deepseek-chat", "deepseek-reasoner")
+DEEPSEEK_MODELS = (
+    "deepseek-flash",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash",
+    "deepseek-chat",
+    "deepseek-reasoner",
+)
 _VALID_MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{2,80}$")
+
+
+def current_official_model(model: str, base_url: str) -> str:
+    """Chuyển tên đã nghỉ của DeepSeek chính thức; giữ nguyên tên của cổng riêng."""
+    if base_url.rstrip("/") != DEEPSEEK_BASE_URL:
+        return model
+    return {"deepseek-chat": "deepseek-flash", "deepseek-reasoner": "deepseek-v4-pro"}.get(
+        model, model
+    )
 
 
 def is_valid_gateway_model(model: str) -> bool:
@@ -72,7 +87,7 @@ class DeepSeekModel:
             if cleaned_model not in DEEPSEEK_MODELS:
                 raise AIError(
                     "unsupported_model",
-                    "Chọn model DeepSeek hợp lệ (deepseek-chat hoặc deepseek-reasoner).",
+                    "Chọn model DeepSeek hợp lệ: deepseek-flash hoặc deepseek-v4-pro.",
                 )
         elif not is_valid_gateway_model(cleaned_model):
             raise AIError(

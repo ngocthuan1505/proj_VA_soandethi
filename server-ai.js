@@ -1,0 +1,69 @@
+import {esc} from './core.js';
+import {workspaceHeaders} from './storage.js';
+
+export function serverAiSummary(status={}){
+ const config=status.config||{},router=config.fixedRouter||{};
+ const remote=router.enabled!==false;
+ if(remote&&router.agyAvailable)return {configured:true,provider:'AI do máy chủ điều phối',model:router.agyModel,reviewModel:config.deepseek?.hasKey?config.deepseek.reasonerModel:router.agyFastModel};
+ if(remote&&config.deepseek?.hasKey)return {configured:true,provider:'DeepSeek / API của hệ thống',model:config.deepseek.model,reviewModel:config.deepseek.reasonerModel};
+ if((remote||config.routes?.generate==='gemini')&&config.gemini?.hasKey&&config.gemini?.freeTierConfirmed)return {configured:true,provider:'Gemini của hệ thống',model:config.gemini.model,reviewModel:config.gemini.checkModel};
+ return {configured:false,provider:'Chưa cấu hình API của hệ thống',model:'',reviewModel:''};
+}
+
+export function managedAiSettings(status={}){
+ const summary=serverAiSummary(status),admin=status.admin===true;
+ const ds=status.config?.deepseek||{};
+ return `<section class="server-ai-panel"><div class="server-ai-banner ${summary.configured?'is-configured':''}"><span class="server-ai-dot" aria-hidden="true"></span><div><strong>${summary.configured?'Đã có cấu hình AI trên máy chủ':'Máy chủ chưa có kết nối API'}</strong><p>${summary.configured?'Giáo viên bấm “Soạn đề theo ma trận” để bắt đầu. Không cần nhập khóa API.':'Quản trị viên cần cấu hình dịch vụ AI một lần trên máy chủ.'}</p><small>Có cấu hình chưa đồng nghĩa dịch vụ đã phản hồi. ${admin?'Dùng nút kiểm tra để xác nhận.':'Quản trị viên có thể kiểm tra kết nối khi cần.'}</small></div></div>
+ <div class="server-ai-flow"><span>Ma trận</span><b>→</b><span>Máy chủ</span><b>→</b><span>Dịch vụ AI</span><b>→</b><span>Bản đề xem trước</span></div>
+ <dl class="server-ai-facts"><div><dt>Dịch vụ</dt><dd>${esc(summary.provider)}</dd></div><div><dt>Model soạn đề</dt><dd>${esc(summary.model||'Chưa chọn')}</dd></div><div><dt>Model kiểm tra</dt><dd>${esc(summary.reviewModel||'Chưa chọn')}</dd></div><div><dt>Khóa truy cập</dt><dd>${summary.configured?'Được giữ trên máy chủ':'Chờ quản trị viên cấu hình'}</dd></div></dl>
+ <p class="hint">AI soạn và tự kiểm theo ma trận. Bạn xem lại bản đề trước khi chấp nhận lưu.</p>
+ ${admin?`<form id="server-ai-form"><h3>Cấu hình dành cho quản trị viên</h3><p class="hint">Chỉ thiết lập một lần cho hệ thống. Thành viên dùng chung kết nối và không nhìn thấy khóa.</p>
+ <label>Dịch vụ<select name="service"><option value="deepseek" ${!ds.customGatewayConfigured?'selected':''}>DeepSeek chính thức</option><option value="gateway" ${ds.customGatewayConfigured?'selected':''}>Cổng API tương thích OpenAI</option></select></label>
+ <label>Địa chỉ API<input name="url" type="url" required value="${esc(ds.customGatewayConfigured?'':ds.url||'https://api.deepseek.com/v1')}" placeholder="https://api.example.com/v1" spellcheck="false"><small data-api-url-help>${ds.customGatewayConfigured?'Địa chỉ cổng riêng đang được ẩn. Nhập lại để thay cấu hình.':'Dùng địa chỉ do nhà cung cấp API công bố.'}</small></label>
+ <div class="grid2"><label>Model soạn đề<input name="model" required value="${esc(ds.hasKey?ds.model:'deepseek-v4-pro')}" spellcheck="false"></label><label>Model kiểm tra<input name="reviewModel" required value="${esc(ds.hasKey?ds.reasonerModel:'deepseek-v4-pro')}" spellcheck="false"></label></div>
+ <label>Khóa API<input name="key" type="password" autocomplete="off" placeholder="${ds.hasKey?'Đã có khóa ở backend — để trống để giữ':'Dán khóa API của hệ thống'}" ${ds.hasKey?'':'required'}></label>
+ <label class="consent"><input name="remember" type="checkbox" ${status.config?.saveLocally?'checked':''} ${status.config?.persistence?.available?'':'disabled'}> Ghi nhớ mã hóa trên máy chủ Windows này</label>
+ <p class="hint">Trên Linux hoặc dịch vụ hosting, cấu hình biến môi trường ở backend theo tài liệu hướng dẫn. Khóa không được gửi lại về trình duyệt.</p>
+ <div class="server-ai-actions"><button type="submit" class="primary">Lưu kết nối hệ thống</button><button type="button" data-server-ai-test ${ds.hasKey?'':'disabled'}>Kiểm tra kết nối</button><button type="button" data-server-ai-advanced>Thiết lập nâng cao</button></div>
+ <p class="server-ai-result" role="status" aria-live="polite"></p></form>`:'<p class="server-ai-member-note">Kết nối này do quản trị viên quản lý. Nếu không soạn được đề, hãy báo quản trị viên kiểm tra dịch vụ AI.</p>'}</section>`;
+}
+
+export function serverAiPayload(form){
+ const data=new FormData(form),official=data.get('service')==='deepseek';
+ const url=String(data.get('url')||'').trim();
+ if(official&&new URL(url).hostname!=='api.deepseek.com')throw Error('DeepSeek chính thức dùng địa chỉ https://api.deepseek.com/v1. Với nhà cung cấp khác, chọn Cổng API tương thích OpenAI.');
+ return {saveLocally:data.has('remember'),deepseek:{url,model:String(data.get('model')||'').trim(),reasonerModel:String(data.get('reviewModel')||'').trim(),key:String(data.get('key')||'').trim(),crossModel:'',backupModels:[]},fixedRouter:{enabled:true}};
+}
+
+export function mountManagedAiSettings({status,onAdvanced,onSaved}){
+ if(!document.getElementById('server-ai-style')){
+  const style=document.createElement('style');style.id='server-ai-style';style.textContent=`.server-ai-panel{max-width:700px;margin:auto;font:15px/1.6 system-ui,sans-serif}.server-ai-banner{display:flex;gap:12px;background:#fff7e8;border:1px solid #eddbb9;border-radius:14px;padding:18px}.server-ai-banner.is-configured{background:#edf8f3;border-color:#c6e5d7}.server-ai-banner p{margin:4px 0}.server-ai-banner small{color:#657587}.server-ai-dot{width:11px;height:11px;flex:none;background:#c8851b;border-radius:50%;margin-top:8px}.is-configured .server-ai-dot{background:#228361}.server-ai-flow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:20px 0;color:#526b83;font-size:13px}.server-ai-flow span{padding:5px 10px;background:#f1f5fa;border-radius:8px}.server-ai-facts{display:grid;grid-template-columns:1fr 1fr;gap:12px}.server-ai-facts>div{padding:12px;border:1px solid #dce5ef;border-radius:10px}.server-ai-facts dt{font-size:12px;color:#697c8c}.server-ai-facts dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}#server-ai-form{border-top:1px solid #dde6f0;margin-top:20px;padding-top:6px}#server-ai-form label{display:flex;flex-direction:column;gap:5px;margin:12px 0;font-weight:600}#server-ai-form label.consent{flex-direction:row;align-items:center;font-weight:400}#server-ai-form label small{font-weight:400;color:#647788}#server-ai-form input,#server-ai-form select{box-sizing:border-box;width:100%;padding:10px 12px;min-width:0;font:inherit;border:1px solid #cbd9e7;border-radius:9px}#server-ai-form input[type=checkbox]{width:auto}.server-ai-actions{display:flex;gap:8px;flex-wrap:wrap}.server-ai-result[data-error=true]{color:#b24228}.server-ai-result[data-error=false]{color:#137759}@media(max-width:500px){.server-ai-facts{grid-template-columns:1fr}}`;
+  document.head.append(style);
+ }
+ const form=document.getElementById('server-ai-form');if(!form)return;
+ const result=form.querySelector('[role=status]'),test=form.querySelector('[data-server-ai-test]');
+ const show=(message,error=false)=>{result.textContent=message;result.dataset.error=String(error);};
+ const request=async(url,body)=>{
+  const response=await fetch(url,{method:'POST',headers:{...workspaceHeaders(),'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await response.json();if(!response.ok)throw Error(data?.error||data?.detail?.message||'Máy chủ chưa xử lý được yêu cầu.');return data;
+ };
+ form.elements.service.onchange=()=>{
+  if(form.elements.service.value==='deepseek'){form.elements.url.value='https://api.deepseek.com/v1';form.elements.model.value='deepseek-v4-pro';form.elements.reviewModel.value='deepseek-v4-pro';}
+  else{form.elements.url.value='';form.elements.url.focus();}
+ };
+ form.onsubmit=async event=>{event.preventDefault();event.stopPropagation();const button=form.querySelector('[type=submit]');button.disabled=true;test.disabled=true;show('Đang lưu cấu hình ở backend…');try{
+  await request('/api/config',serverAiPayload(form));form.elements.key.value='';form.elements.key.required=false;test.disabled=false;await onSaved?.();show('Đã lưu. Bấm Kiểm tra kết nối để xác nhận dịch vụ phản hồi.');
+ }catch(error){test.disabled=!status.config?.deepseek?.hasKey;show(error.message,true);}finally{button.disabled=false;}};
+ test.onclick=async()=>{test.disabled=true;show('Backend đang gửi yêu cầu thử tới dịch vụ AI…');try{
+  const response=await request('/api/providers/deepseek/test',{testChat:true});
+  show(response.ok?'Kết nối thành công. Dịch vụ AI đã phản hồi yêu cầu thử.':response.message||response.error||'Dịch vụ chưa phản hồi hợp lệ.',!response.ok);
+ }catch(error){show(error.message,true);}finally{test.disabled=false;}};
+ form.querySelector('[data-server-ai-advanced]').onclick=onAdvanced;
+}
+
+export function requireMatrixJob(value,expectedId){
+ if(!value||typeof value!=='object'||typeof value.jobId!=='string'||!value.jobId.trim()||!['running','complete','failed','cancelled','early_stopped'].includes(value.status)||expectedId&&value.jobId!==expectedId){
+  throw Error('Máy chủ chưa trả về mã tác vụ soạn đề hợp lệ. Tải lại trạng thái; không cần nhập khóa API.');
+ }
+ return value;
+}
