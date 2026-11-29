@@ -53,6 +53,7 @@ let state = {
   switchingRoom: false,
   pendingDeleteRoomId: '',
   confirmDeleteRoomId: '',
+  activeGradeKey: '',
   error: '',
   qrBaseOrigin: '',
 };
@@ -70,7 +71,7 @@ function injectStyles() {
     }
     dialog:has(.er-shell) .modal-body {
       padding: 16px 20px 22px;
-      background: var(--surface-subtle, #f6f9fd);
+      background: var(--bg-subtle, var(--surface-subtle, #f6f9fd));
       overflow-x: hidden;
     }
     .er-shell {
@@ -78,15 +79,19 @@ function injectStyles() {
       --er-teal-dark: var(--brand-hover, #0b3a63);
       --er-teal-soft: var(--brand-soft, #e8f2fc);
       --er-accent: var(--accent, #1e78c8);
-      --er-border: var(--line, #d5e2ef);
+      --er-surface: var(--bg-surface, #ffffff);
+      --er-elevated: var(--bg-elevated, #fafcff);
+      --er-subtle: var(--bg-subtle, #eef5fc);
+      --er-border: var(--border, var(--line, #d5e2ef));
       --er-ink: var(--ink, #17283a);
+      --er-ink-strong: var(--ink-strong, #0f1e2e);
       --er-muted: var(--ink-muted, #4b6178);
-      --er-warn: #92400e;
-      --er-warn-bg: #fef3c7;
-      --er-danger: #991b1b;
-      --er-danger-bg: #fee2e2;
-      --er-ok: #065f46;
-      --er-ok-bg: #d1fae5;
+      --er-warn: var(--warn, #92400e);
+      --er-warn-bg: var(--warn-bg, #fef3c7);
+      --er-danger: var(--danger, #991b1b);
+      --er-danger-bg: var(--danger-bg, #fee2e2);
+      --er-ok: var(--ok, #065f46);
+      --er-ok-bg: var(--ok-bg, #d1fae5);
       color: var(--er-ink);
       display: flex;
       flex-direction: column;
@@ -97,7 +102,7 @@ function injectStyles() {
       box-sizing: border-box;
     }
     .er-card {
-      background: #ffffff;
+      background: var(--er-surface);
       border: 1px solid var(--er-border);
       border-radius: 10px;
       padding: 14px 16px;
@@ -111,7 +116,7 @@ function injectStyles() {
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      background: linear-gradient(135deg, var(--er-teal-soft) 0%, #ffffff 72%);
+      background: linear-gradient(135deg, var(--er-teal-soft) 0%, var(--er-surface) 72%);
       border: 1px solid var(--er-border);
       border-radius: 10px;
       padding: 14px 16px;
@@ -571,9 +576,81 @@ function injectStyles() {
       padding: 24px;
       text-align: center;
       color: var(--er-muted);
-      background: #ffffff;
+      background: var(--er-surface);
       border: 1px dashed var(--er-border);
       border-radius: 10px;
+    }
+    .er-shortcut-hint {
+      font-size: 12px;
+      color: var(--er-muted);
+      background: var(--er-elevated);
+      border: 1px solid var(--er-border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .er-shortcut-hint kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--er-surface);
+      border: 1px solid var(--er-border);
+      color: var(--er-ink-strong);
+    }
+    .er-grade-item {
+      background: var(--er-surface);
+    }
+    .er-grade-item.is-active-grade {
+      border-color: var(--er-accent);
+      box-shadow: 0 0 0 2px var(--brand-glow, rgba(30, 120, 200, 0.16));
+    }
+    .er-charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .er-svg-chart {
+      width: 100%;
+      height: auto;
+      display: block;
+      overflow: visible;
+    }
+    html[data-theme="dark"] .er-btn,
+    html[data-theme="dark"] .er-field input,
+    html[data-theme="dark"] .er-field select,
+    html[data-theme="dark"] .er-field textarea,
+    html[data-theme="dark"] .er-room-pill,
+    html[data-theme="dark"] .er-qr-card,
+    html[data-theme="dark"] .er-table-wrap,
+    html[data-theme="dark"] .er-kpi,
+    html[data-theme="dark"] .er-hist,
+    html[data-theme="dark"] .er-rubric-row,
+    html[data-theme="dark"] .er-student-answer,
+    html[data-theme="dark"] .er-rubric-box,
+    html[data-theme="dark"] .er-link-box,
+    html[data-theme="dark"] .er-adjust-form {
+      background: var(--er-surface);
+      color: var(--er-ink);
+      border-color: var(--er-border);
+    }
+    html[data-theme="dark"] .er-table th {
+      background: var(--er-subtle);
+      color: var(--er-ink-strong);
+    }
+    html[data-theme="dark"] .er-table td {
+      border-color: var(--er-border);
+    }
+    html[data-theme="dark"] .er-exam-title,
+    html[data-theme="dark"] .er-kpi-value,
+    html[data-theme="dark"] .er-hist-cnt,
+    html[data-theme="dark"] .er-big-code,
+    html[data-theme="dark"] .er-code {
+      color: var(--er-ink-strong);
     }
     .er-error {
       padding: 10px 12px;
@@ -591,7 +668,7 @@ function injectStyles() {
       dialog:has(.er-shell) .modal-body {
         padding: 12px;
       }
-      .er-grid-2, .er-grid-3, .er-share-layout, .er-grade-split {
+      .er-grid-2, .er-grid-3, .er-share-layout, .er-grade-split, .er-charts-grid {
         grid-template-columns: minmax(0, 1fr);
       }
       .er-room-pill {
@@ -1164,6 +1241,7 @@ function buildMonitorTabHTML(room) {
             <input type="checkbox" id="er-autorefresh-chk" ${state.autoRefresh ? 'checked' : ''}>
             Tự động làm mới (5 giây)
           </label>
+          <button type="button" class="er-btn er-btn-sm" data-er-action="export-csv">Xuất CSV (UTF-8 BOM)</button>
           <button type="button" class="er-btn er-btn-sm" data-er-action="refresh-room">Làm mới ngay</button>
         </div>
       </div>
@@ -1214,6 +1292,13 @@ export function buildGradingTabHTML(
           </label>
           <button type="button" class="er-btn er-btn-sm" data-er-action="refresh-grading">Làm mới</button>
         </div>
+      </div>
+
+      <div class="er-shortcut-hint" role="note" aria-label="Phím tắt chấm bài">
+        <span><strong>Phím tắt chấm bài:</strong></span>
+        <span><kbd>J</kbd> Xuống bài</span>
+        <span><kbd>K</kbd> Lên bài</span>
+        <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> Lưu điểm &amp; chuyển bài chờ chấm tiếp theo</span>
       </div>
 
       ${
@@ -1276,8 +1361,11 @@ export function buildGradingTabHTML(
                     : '';
                 const rubric = Array.isArray(it.rubric) ? it.rubric : [];
                 const formKey = `${it.attemptId}__${it.questionId}`;
+                const isActiveCard = state.activeGradeKey
+                  ? state.activeGradeKey === formKey
+                  : items[0] === it;
                 return `
-                  <div class="er-grade-item" data-grade-card="${esc(formKey)}">
+                  <div class="er-grade-item ${isActiveCard ? 'is-active-grade' : ''}" data-grade-card="${esc(formKey)}">
                     <div class="er-grade-head">
                       <div>
                         <strong>Câu ${esc(it.questionNumber)}</strong> ·
@@ -1367,6 +1455,139 @@ export function buildGradingTabHTML(
   `;
 }
 
+function computeScoreBuckets5(an, room) {
+  const specs = [
+    { label: '0–2', min: 0, max: 2 },
+    { label: '2–4', min: 2, max: 4 },
+    { label: '4–6', min: 4, max: 6 },
+    { label: '6–8', min: 6, max: 8 },
+    { label: '8–10', min: 8, max: 10.1 },
+  ];
+  const counts = [0, 0, 0, 0, 0];
+  const totalPts = Number(an?.totalPointsP100 || room?.totalPointsP100 || 0);
+  const denom = totalPts > 0 ? totalPts : 1000;
+  const rawAttempts = Array.isArray(an?.attempts) ? an.attempts : [];
+
+  if (rawAttempts.length) {
+    let usedAttempts = 0;
+    for (const row of rawAttempts) {
+      const status = Array.isArray(row) ? row[4] : row?.status;
+      const gradingStatus = Array.isArray(row) ? row[8] : row?.gradingStatus;
+      const totalScore = Array.isArray(row) ? Number(row[7] || 0) : Number(row?.totalScoreP100 || 0);
+      if (status === 'in_progress') continue;
+      if (gradingStatus && gradingStatus !== 'auto_graded' && gradingStatus !== 'graded') continue;
+      usedAttempts += 1;
+      const norm10 = Math.max(0, Math.min(10, (totalScore / denom) * 10));
+      for (let i = 0; i < specs.length; i += 1) {
+        if (norm10 >= specs[i].min && norm10 < specs[i].max) {
+          counts[i] += 1;
+          break;
+        }
+      }
+    }
+    if (usedAttempts > 0 || (an?.gradedCount ?? 0) === 0) {
+      return specs.map((s, i) => ({ label: s.label, count: counts[i] }));
+    }
+  }
+
+  const hist = Array.isArray(an?.histogram) ? an.histogram : [];
+  const h = (idx) => Number(hist[idx]?.count || 0);
+  counts[0] = h(0);
+  counts[1] = h(1);
+  counts[2] = h(2) + Math.ceil(h(3) * 0.5);
+  counts[3] = Math.floor(h(3) * 0.5) + h(4);
+  counts[4] = h(5) + h(6);
+  return specs.map((s, i) => ({ label: s.label, count: counts[i] }));
+}
+
+function buildScoreDistributionSvg(an, room) {
+  const buckets = computeScoreBuckets5(an, room);
+  const maxVal = Math.max(1, ...buckets.map((b) => b.count));
+  const w = 440;
+  const h = 185;
+  const padL = 32;
+  const padB = 30;
+  const padT = 22;
+  const plotW = w - padL - 16;
+  const plotH = h - padT - padB;
+  const colW = plotW / buckets.length;
+  const barW = Math.min(48, colW * 0.58);
+
+  const gridLines = [0, 0.5, 1]
+    .map((ratio) => {
+      const y = padT + plotH * (1 - ratio);
+      const val = Math.round(maxVal * ratio);
+      return `<line x1="${padL}" y1="${y}" x2="${w - 10}" y2="${y}" stroke="var(--er-border, #d5e2ef)" stroke-dasharray="${ratio === 0 ? 'none' : '3 3'}" />
+        <text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="var(--er-muted, #4b6178)">${val}</text>`;
+    })
+    .join('');
+
+  const bars = buckets
+    .map((b, i) => {
+      const barH = b.count > 0 ? Math.max(6, (b.count / maxVal) * plotH) : 2;
+      const x = padL + i * colW + (colW - barW) / 2;
+      const y = padT + plotH - barH;
+      const cx = x + barW / 2;
+      const fill = i >= 3 ? 'var(--er-teal, #0f4c81)' : i === 2 ? 'var(--er-accent, #1e78c8)' : 'var(--er-warn, #d97706)';
+      return `
+        <g>
+          <title>${esc(b.label)} điểm: ${b.count} bài</title>
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="5" fill="${fill}" opacity="0.9"/>
+          <text x="${cx.toFixed(1)}" y="${Math.max(12, y - 5).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--er-ink-strong, #0f1e2e)">${b.count}</text>
+          <text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--er-muted, #4b6178)">${esc(b.label)}</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  return `<svg class="er-svg-chart er-svg-histogram" viewBox="0 0 ${w} ${h}" role="img" aria-label="Biểu đồ phổ điểm 0 đến 10">
+    ${gridLines}
+    ${bars}
+  </svg>`;
+}
+
+function buildHardestQuestionsSvg(qStats) {
+  const list = (Array.isArray(qStats) ? qStats : [])
+    .filter((q) => Number(q?.gradedCount || q?.attemptCount || 0) > 0)
+    .slice()
+    .sort((a, b) => Number(a.correctRate || 0) - Number(b.correctRate || 0))
+    .slice(0, 6);
+
+  if (!list.length) {
+    return `<div class="er-empty" style="padding:18px">Chưa đủ dữ liệu bài nộp để xếp hạng câu khó nhất.</div>`;
+  }
+
+  const w = 440;
+  const rowH = 30;
+  const padT = 10;
+  const h = padT + list.length * rowH + 8;
+  const labelW = 68;
+  const rightPad = 56;
+  const barMaxW = w - labelW - rightPad;
+
+  const rows = list
+    .map((q, idx) => {
+      const rate = Math.max(0, Math.min(100, Number(q.correctRate || 0)));
+      const y = padT + idx * rowH;
+      const fillW = Math.max(4, (rate / 100) * barMaxW);
+      const color = rate < 40 ? 'var(--er-danger, #b91c1c)' : rate < 70 ? 'var(--er-warn, #d97706)' : 'var(--er-ok, #15803d)';
+      return `
+        <g>
+          <title>Câu ${esc(q.order)}: đúng hoàn toàn ${rate}% (${esc(q.correctCount)}/${esc(q.gradedCount || q.attemptCount)})</title>
+          <text x="4" y="${y + 16}" font-size="12" font-weight="700" fill="var(--er-ink-strong, #0f1e2e)">Câu ${esc(q.order)}</text>
+          <rect x="${labelW}" y="${y + 4}" width="${barMaxW}" height="16" rx="5" fill="var(--er-subtle, #eef5fc)"/>
+          <rect x="${labelW}" y="${y + 4}" width="${fillW.toFixed(1)}" height="16" rx="5" fill="${color}" opacity="0.88"/>
+          <text x="${labelW + barMaxW + 8}" y="${y + 16}" font-size="11.5" font-weight="700" fill="var(--er-ink-strong, #0f1e2e)">${rate}%</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  return `<svg class="er-svg-chart er-svg-hardest" viewBox="0 0 ${w} ${h}" role="img" aria-label="Biểu đồ top câu hỏi có tỷ lệ đúng thấp nhất">
+    ${rows}
+  </svg>`;
+}
+
 function buildAnalyticsTabHTML(room) {
   const an = state.analytics;
   if (!an) {
@@ -1388,6 +1609,7 @@ function buildAnalyticsTabHTML(room) {
         </div>
         <div class="er-btn-row">
           <button type="button" class="er-btn er-btn-sm" data-er-action="refresh-analytics">Cập nhật số liệu</button>
+          <button type="button" class="er-btn er-btn-sm" data-er-action="export-csv">Xuất CSV (UTF-8 BOM)</button>
           <button type="button" class="er-btn er-btn-primary" data-er-action="export-xlsx">Tải bảng điểm Excel (.xlsx)</button>
         </div>
       </div>
@@ -1400,8 +1622,19 @@ function buildAnalyticsTabHTML(room) {
         <div class="er-kpi"><div class="er-kpi-label">Đạt từ 50% trở lên</div><div class="er-kpi-value">${gradedCnt > 0 ? `${esc(an.passRate)}%` : '—'}</div></div>
       </div>
 
+      <div class="er-charts-grid">
+        <div class="er-card">
+          <div style="font-weight:700;margin-bottom:8px;">Phổ điểm theo 5 mốc (0–2 · 2–4 · 4–6 · 6–8 · 8–10)</div>
+          ${buildScoreDistributionSvg(an, room)}
+        </div>
+        <div class="er-card">
+          <div style="font-weight:700;margin-bottom:8px;">Top câu hỏi khó nhất (% đúng thấp nhất)</div>
+          ${buildHardestQuestionsSvg(qStats)}
+        </div>
+      </div>
+
       <div class="er-card">
-        <div style="font-weight:700;margin-bottom:8px;">Phổ điểm (quy đổi thang 10)</div>
+        <div style="font-weight:700;margin-bottom:8px;">Phổ điểm chi tiết 7 khoảng (quy đổi thang 10)</div>
         <div class="er-hist">
           ${hist
             .map((b) => {
@@ -2345,9 +2578,89 @@ function setRoomMutationControlsDisabled(shell, disabled) {
   }
 }
 
+function csvEscapeCell(val) {
+  const s = String(val ?? '');
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+export function buildRoomCsvUTF8Bom(room, attempts = []) {
+  const header = [
+    'Họ và tên',
+    'Lớp',
+    'SBD',
+    'Mã đề',
+    'Trạng thái',
+    'Chuyển tab',
+    'Điểm',
+    'Điểm tối đa',
+    'Trạng thái chấm',
+    'Thời gian nộp',
+  ];
+  const rows = [header.map(csvEscapeCell).join(',')];
+  for (const raw of Array.isArray(attempts) ? attempts : []) {
+    const isArr = Array.isArray(raw);
+    const name = isArr ? raw[1] : raw?.studentName;
+    const code = isArr ? raw[2] : raw?.studentCode;
+    const cls = isArr ? raw[3] : raw?.studentClass;
+    const status = isArr ? raw[4] : raw?.status;
+    const totalScoreP100 = isArr ? Number(raw[7] || 0) : Number(raw?.totalScoreP100 || 0);
+    const gradingStatus = isArr ? raw[8] : raw?.gradingStatus;
+    const tabCnt = isArr ? Number(raw[9] || 0) : Number(raw?.tabSwitchCount || 0);
+    const submittedAt = isArr ? raw[12] : raw?.submittedAt;
+    const variantCode = isArr ? raw[13] : raw?.variantCode;
+    const totalPointsP100 = Number(raw?.totalPointsP100 ?? room?.totalPointsP100 ?? 0);
+    const scoreStr = status === 'in_progress' ? '' : formatPointsVi(totalScoreP100);
+    const maxStr = formatPointsVi(totalPointsP100);
+    rows.push(
+      [
+        name || '',
+        cls || '',
+        code || '',
+        variantCode || 'Gốc',
+        ATTEMPT_STATUS_LABELS[status] || status || '',
+        String(tabCnt),
+        scoreStr,
+        maxStr,
+        GRADING_STATUS_LABELS[gradingStatus] || gradingStatus || '',
+        submittedAt ? formatDateTimeVi(submittedAt) : '',
+      ]
+        .map(csvEscapeCell)
+        .join(','),
+    );
+  }
+  return '\uFEFF' + rows.join('\r\n');
+}
+
+function focusGradeCard(shell, card) {
+  if (!shell || !card) return;
+  shell.querySelectorAll('.er-grade-item.is-active-grade').forEach((el) => el.classList.remove('is-active-grade'));
+  card.classList.add('is-active-grade');
+  state.activeGradeKey = card.dataset.gradeCard || '';
+  card.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  const scoreInp = card.querySelector('.er-score-input');
+  if (scoreInp) {
+    scoreInp.focus?.({ preventScroll: true });
+    scoreInp.select?.();
+  }
+}
+
+let pendingAdvanceGrading = false;
+
 function bindShellEvents(c) {
   const shell = document.getElementById('exam-rooms-shell');
   if (!shell) return;
+
+  shell.addEventListener('focusin', (ev) => {
+    const card = ev.target?.closest?.('.er-grade-item[data-grade-card]');
+    if (card) {
+      shell.querySelectorAll('.er-grade-item.is-active-grade').forEach((el) => {
+        if (el !== card) el.classList.remove('is-active-grade');
+      });
+      card.classList.add('is-active-grade');
+      state.activeGradeKey = card.dataset.gradeCard || '';
+    }
+  });
 
   shell.addEventListener('keydown', (ev) => {
     const tabBtn = ev.target?.closest?.('.er-tabs [role="tab"][data-er-action="switch-tab"]');
@@ -2373,6 +2686,50 @@ function bindShellEvents(c) {
         }
       }
       return;
+    }
+
+    if (state.activeTab === 'grading') {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && !ev.isComposing) {
+        const activeCard =
+          ev.target?.closest?.('.er-grade-item') ||
+          shell.querySelector('.er-grade-item.is-active-grade') ||
+          shell.querySelector('.er-grade-item');
+        const gradeForm = activeCard?.querySelector('.er-grade-form');
+        if (gradeForm) {
+          ev.preventDefault();
+          pendingAdvanceGrading = true;
+          if (typeof gradeForm.requestSubmit === 'function') gradeForm.requestSubmit();
+          else gradeForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          return;
+        }
+      }
+
+      const isTypingTarget = Boolean(
+        ev.target?.closest?.('input, textarea, select, [contenteditable]'),
+      );
+      if (!isTypingTarget && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.isComposing) {
+        const keyLower = ev.key.toLowerCase();
+        if (keyLower === 'j' || keyLower === 'k') {
+          const cards = Array.from(shell.querySelectorAll('.er-grade-item[data-grade-card]'));
+          if (cards.length) {
+            ev.preventDefault();
+            const curIdx = cards.findIndex(
+              (el) =>
+                el.classList.contains('is-active-grade') ||
+                el.dataset.gradeCard === state.activeGradeKey,
+            );
+            const delta = keyLower === 'j' ? 1 : -1;
+            const nextIdx =
+              curIdx < 0
+                ? keyLower === 'j'
+                  ? 0
+                  : cards.length - 1
+                : (curIdx + delta + cards.length) % cards.length;
+            focusGradeCard(shell, cards[nextIdx]);
+            return;
+          }
+        }
+      }
     }
 
     if (ev.key === 'Escape' && state.confirmDeleteRoomId) {
@@ -2579,6 +2936,30 @@ function bindShellEvents(c) {
         notify(c, 'Đã tải bảng điểm Excel (.xlsx).');
         return;
       }
+      if (action === 'export-csv') {
+        const room = selectedRoom();
+        if (!room) return;
+        let attempts =
+          state.roomDetail?.room?.id === room.id && Array.isArray(state.roomDetail?.attempts)
+            ? state.roomDetail.attempts
+            : Array.isArray(state.analytics?.attempts)
+              ? state.analytics.attempts
+              : null;
+        if (!attempts) {
+          const detail = await roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}`);
+          attempts = Array.isArray(detail?.attempts) ? detail.attempts : [];
+        }
+        const csvContent = buildRoomCsvUTF8Bom(room, attempts);
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `BangDiem_${room.roomCode}.csv`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        notify(c, 'Đã xuất bảng điểm CSV (UTF-8 BOM) chuẩn Excel.');
+        return;
+      }
     } catch (err) {
       state.error = err.message || 'Thao tác chưa thành công.';
       renderShell(c);
@@ -2701,7 +3082,31 @@ function bindShellEvents(c) {
         );
         await loadRooms(c, { preferredRoomId: room.id });
         await loadActiveTabData(c);
+        const shouldAdvance = pendingAdvanceGrading;
+        pendingAdvanceGrading = false;
+        const prevKey = `${attemptId}__${questionId}`;
+        if (shouldAdvance && Array.isArray(state.gradingQueue?.items)) {
+          const pendingNext = state.gradingQueue.items.find(
+            (it) =>
+              `${it.attemptId}__${it.questionId}` !== prevKey &&
+              (it.earnedPointsP100 === null || it.earnedPointsP100 === undefined),
+          );
+          const fallbackNext = state.gradingQueue.items.find(
+            (it) => `${it.attemptId}__${it.questionId}` !== prevKey,
+          );
+          const chosenNext = pendingNext || fallbackNext || null;
+          state.activeGradeKey = chosenNext
+            ? `${chosenNext.attemptId}__${chosenNext.questionId}`
+            : '';
+        }
         renderShell(c);
+        if (shouldAdvance && state.activeGradeKey) {
+          const freshShell = document.getElementById('exam-rooms-shell');
+          const nextCard = freshShell?.querySelector(
+            `.er-grade-item[data-grade-card="${escapeAttrValue(state.activeGradeKey)}"]`,
+          );
+          if (nextCard) focusGradeCard(freshShell, nextCard);
+        }
         notify(c, 'Đã lưu điểm câu tự luận.');
         return;
       }

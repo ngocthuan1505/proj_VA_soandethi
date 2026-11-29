@@ -118,6 +118,11 @@ from mach_backend.source_policy import (
 )
 from mach_backend.tnmaker_export import export_tnmaker_pack
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
+from mach_backend.workshop_seed import (
+    WORKSHOP_SEEDED_KEY,
+    get_workshop_seed_status,
+    seed_workshop_demo_data,
+)
 from mach_backend.workspace_agent import AgentGeneration, _make_gemini_key_pool
 from mach_backend.workspace_backup import BACKUP_PATHS, MAX_BACKUP, install_backup
 from mach_backend.workspace_check import install_workspace_check
@@ -2977,6 +2982,17 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 else None
             ),
         )
+
+    @app.get("/api/workshop/seed-status")
+    def workshop_seed_status() -> dict[str, Any]:
+        return get_workshop_seed_status(store, owner_id=owner_id)
+
+    @app.post("/api/workshop/seed-demo")
+    def workshop_seed_demo() -> dict[str, Any]:
+        return seed_workshop_demo_data(store, owner_id=owner_id)
+
+    if os.environ.get("MACH_DEMO_SEED") == "1" and not store.get(WORKSHOP_SEEDED_KEY)["value"]:
+        seed_workshop_demo_data(store, owner_id=owner_id)
 
     class SearchWebInput(BaseModel):
         query: str = ""

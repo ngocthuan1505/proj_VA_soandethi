@@ -6,7 +6,10 @@ import json
 import mimetypes
 import re
 import socket
+import sqlite3
+import time
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 from xml.etree import ElementTree as ET
@@ -954,3 +957,245 @@ def test_t5_large_qr_pack(local_client, question_count, indexed, split):
             ],
         ]
     _t5_assert_answers_match_preview(local_client, exam, sections, keys)
+
+
+def _is_future_reminder_timestamp(raw_value: object, now_ms: int) -> bool:
+    if isinstance(raw_value, (int, float)):
+        # Support epoch milliseconds or epoch seconds.
+        ts_ms = int(raw_value * 1000) if raw_value < 10_000_000_000 else int(raw_value)
+        return ts_ms > now_ms
+    if isinstance(raw_value, str) and raw_value.strip():
+        text = raw_value.strip()
+        if text.isdigit():
+            val = int(text)
+            ts_ms = val * 1000 if val < 10_000_000_000 else val
+            return ts_ms > now_ms
+        try:
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            return int(dt.timestamp() * 1000) > now_ms
+        except ValueError:
+            return False
+    return False
+
+
+def _has_three_quarter_75pct_submission(
+    db_path: Path, room_id: str, answer_keys: list[dict]
+) -> bool:
+    """Verify seeded room contains an attempt demonstrating 3/4 = 75% (true/false or short)."""
+    key_by_qid = {str(item["questionId"]): item for item in answer_keys}
+    with sqlite3.connect(db_path) as db:
+        rows = db.execute(
+            """
+            SELECT ans.question_id, ans.question_type, ans.response_json,
+                   ans.earned_points_p100, ans.max_points_p100
+            FROM attempt_answers ans
+            JOIN room_attempts a ON a.id = ans.attempt_id
+            WHERE a.room_id = ?
+            """,
+            (room_id,),
+        ).fetchall()
+    for qid, qtype, resp_json, earned_p100, max_p100 in rows:
+        resp = json.loads(resp_json) if resp_json else None
+        key = key_by_qid.get(str(qid), {})
+        if qtype == "short":
+            ans_text = str(key.get("answerText") or "").strip()
+            resp_text = str(resp or "").strip()
+            if (ans_text == "3/4" and "75%" in resp_text) or (
+                resp_text == "3/4" and "75%" in ans_text
+            ):
+                return True
+        if qtype == "truefalse" and isinstance(resp, list):
+            truth = key.get("truthValues")
+            if isinstance(truth, list) and len(truth) == 4 and len(resp) == 4:
+                matches = sum(1 for a, b in zip(resp, truth, strict=True) if a is b)
+                if matches == 3:
+                    return True
+            if earned_p100 is not None and max_p100 and abs((earned_p100 / max_p100) - 0.75) < 0.01:
+                return True
+    return False
+
+
+def test_workshop_empty_db_without_demo_seed_env(tmp_path, monkeypatch):
+    """DB mới tạo khi MACH_DEMO_SEED không được set phải hoàn toàn trống rỗng."""
+    monkeypatch.delenv("MACH_DEMO_SEED", raising=False)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        state_kv = client.get("/api/kv?key=state").raise_for_status().json()
+        assert state_kv["value"] is None
+        assert state_kv["revision"] == 0
+
+        bank = client.get("/api/question-bank").raise_for_status().json()
+        assert bank["items"] == []
+        assert bank["total"] == 0
+
+        matrices = client.get("/api/matrix-templates").raise_for_status().json()
+        assert matrices["templates"] == []
+        assert matrices["total"] == 0
+
+        rooms = client.get("/api/rooms").raise_for_status().json()
+        assert rooms["rooms"] == []
+
+        reminders = client.get("/api/reminders").raise_for_status().json()
+        assert reminders["reminders"] == []
+
+        community = client.get("/api/community-exams").raise_for_status().json()
+        assert community["exams"] == []
+
+
+def test_workshop_seed_demo_populates_complete_dataset(tmp_path, monkeypatch):
+    """POST /api/workshop/seed-demo phải nạp đầy đủ dữ liệu mẫu Workshop."""
+    monkeypatch.delenv("MACH_DEMO_SEED", raising=False)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        seed_res = client.post("/api/workshop/seed-demo")
+        assert seed_res.status_code == 200, seed_res.text
+        body = seed_res.json()
+        assert body["ok"] is True
+        assert isinstance(body.get("seeded"), dict)
+
+        status_res = client.get("/api/workshop/seed-status")
+        assert status_res.status_code == 200, status_res.text
+
+        # >= 6 đề mẫu trong KV state
+        state_kv = client.get("/api/kv?key=state").raise_for_status().json()
+        state = state_kv["value"]
+        assert isinstance(state, dict)
+        assert len(state.get("exams") or []) >= 6
+
+        # >= 30 câu ngân hàng đủ 4 mức độ nhận thức
+        bank = client.get("/api/question-bank?limit=500").raise_for_status().json()
+        assert bank["total"] >= 30
+        assert {item["level"] for item in bank["items"]} == {0, 1, 2, 3}
+
+        # >= 6 mẫu ma trận
+        matrices = client.get("/api/matrix-templates").raise_for_status().json()
+        assert matrices["total"] >= 6
+
+        # >= 1 phòng thi với >= 6 bài nộp (có bài chờ chấm tự luận & bài có câu 3/4 = 75%)
+        rooms = client.get("/api/rooms").raise_for_status().json()["rooms"]
+        assert len(rooms) >= 1
+        qualifying_room = None
+        for room in rooms:
+            detail = client.get(f"/api/rooms/{room['id']}").raise_for_status().json()
+            if len(detail["attempts"]) >= 6:
+                qualifying_room = (room, detail)
+                break
+        assert qualifying_room is not None, f"Không có phòng thi nào có >= 6 bài nộp: {rooms}"
+        room, detail = qualifying_room
+        queue = client.get(f"/api/rooms/{room['id']}/grading-queue").raise_for_status().json()
+        assert queue["pendingCount"] >= 1, "Phòng thi demo phải có ít nhất 1 bài chờ chấm tự luận"
+        assert _has_three_quarter_75pct_submission(
+            tmp_path / "workspace.sqlite",
+            room["id"],
+            detail["answerKeys"],
+        ), "Phòng thi demo phải có bài nộp chứa câu 3/4 = 75%"
+
+        # >= 2 nhắc việc tương lai
+        now_ms = int(time.time() * 1000)
+        reminders = client.get("/api/reminders").raise_for_status().json()["reminders"]
+        future_reminders = [
+            r for r in reminders if _is_future_reminder_timestamp(r.get("remindAt"), now_ms)
+        ]
+        assert len(future_reminders) >= 2, f"Cần >= 2 nhắc việc tương lai, nhận: {reminders}"
+
+        # >= 3 đề cộng đồng
+        community = client.get("/api/community-exams").raise_for_status().json()["exams"]
+        assert len(community) >= 3
+
+
+def test_workshop_seed_demo_preserves_existing_user_exams(tmp_path, monkeypatch):
+    """Seed Workshop tuyệt đối không xóa hay ghi đè đề riêng đã có của giáo viên."""
+    monkeypatch.delenv("MACH_DEMO_SEED", raising=False)
+    custom_exam = {
+        "id": "user-custom-exam-001",
+        "title": "Đề kiểm tra riêng của giáo viên",
+        "subject": "Toán",
+        "grade": "10",
+        "minutes": 45,
+        "revision": 1,
+        "questions": [
+            {
+                "id": "user-q-1",
+                "type": "mcq",
+                "stem": "Giá trị của 2 + 3 là bao nhiêu?",
+                "options": ["4", "5", "6", "7"],
+                "answer": 1,
+                "answerKnown": True,
+                "level": 0,
+                "points": 10,
+                "topic": "Số học",
+            }
+        ],
+        "docs": [],
+        "matrix": [],
+        "undo": [],
+        "redo": [],
+    }
+    custom_prefs = ["Luôn giữ ngữ cảnh bài toán thực tế địa phương"]
+
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        before_rev = client.get("/api/kv?key=state").raise_for_status().json()["revision"]
+        put_res = client.put(
+            "/api/kv",
+            json={
+                "key": "state",
+                "value": {
+                    "version": 1,
+                    "current": custom_exam["id"],
+                    "exams": [custom_exam],
+                    "prefs": custom_prefs,
+                },
+            },
+            headers={"If-Match": str(before_rev)},
+        )
+        assert put_res.status_code == 200, put_res.text
+
+        seed_res = client.post("/api/workshop/seed-demo")
+        assert seed_res.status_code == 200, seed_res.text
+
+        after_state = client.get("/api/kv?key=state").raise_for_status().json()["value"]
+        exams_by_id = {ex["id"]: ex for ex in after_state["exams"]}
+        assert custom_exam["id"] in exams_by_id
+        preserved = exams_by_id[custom_exam["id"]]
+        assert preserved["title"] == custom_exam["title"]
+        assert preserved["questions"] == custom_exam["questions"]
+        assert after_state.get("prefs") == custom_prefs
+        assert len(after_state["exams"]) >= 7
+
+
+def test_workshop_seed_demo_is_idempotent(tmp_path, monkeypatch):
+    """Gọi POST /api/workshop/seed-demo lần thứ 2 không được nhân đôi dữ liệu demo."""
+    monkeypatch.delenv("MACH_DEMO_SEED", raising=False)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        first = client.post("/api/workshop/seed-demo").raise_for_status().json()
+        assert first["ok"] is True
+
+        def snapshot_counts() -> dict[str, int]:
+            state = client.get("/api/kv?key=state").raise_for_status().json()["value"]
+            bank = client.get("/api/question-bank?limit=500").raise_for_status().json()
+            matrices = client.get("/api/matrix-templates").raise_for_status().json()
+            rooms = client.get("/api/rooms").raise_for_status().json()["rooms"]
+            total_attempts = sum(
+                len(client.get(f"/api/rooms/{r['id']}").raise_for_status().json()["attempts"])
+                for r in rooms
+            )
+            reminders = client.get("/api/reminders").raise_for_status().json()["reminders"]
+            community = client.get("/api/community-exams").raise_for_status().json()["exams"]
+            return {
+                "exams": len(state.get("exams") or []),
+                "question_bank": bank["total"],
+                "matrix_templates": matrices["total"],
+                "exam_rooms": len(rooms),
+                "submissions": total_attempts,
+                "reminders": len(reminders),
+                "community_shares": len(community),
+            }
+
+        counts_after_first = snapshot_counts()
+
+        second = client.post("/api/workshop/seed-demo").raise_for_status().json()
+        assert second["ok"] is True
+        assert second.get("already_present") is True
+
+        counts_after_second = snapshot_counts()
+        assert counts_after_second == counts_after_first

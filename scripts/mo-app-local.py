@@ -25,6 +25,9 @@ PRIORITY_UI_FILES = (
     "index.html",
     "style.css",
     "assets/usability.css",
+    "assets/responsive-shell.js",
+    "assets/command-palette.js",
+    "assets/workshop-samples.js",
     "app.js",
     "mvp.js",
     "reference.js",
@@ -384,6 +387,7 @@ def main():
         "MACH_MODEL": os.environ.get("MACH_MODEL", config.get("model", MODEL)),
         "MACH_DATA_DIR": str(root_path / "outputs" / "local-demo" / "data"),
     }
+    env.setdefault("MACH_DEMO_SEED", "1")
     tags = read("http://127.0.0.1:11434/api/tags")
     if tags is None:
         exe = (

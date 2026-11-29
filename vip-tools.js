@@ -22,7 +22,169 @@ let bankFacets = null;
 let bankFilters = {q: '', subject: '', grade: '', topic: '', qtype: '', level: ''};
 let bankSearchTimer = null;
 let bankRequestSeq = 0;
+let previewedBankId = null;
 let dragState = {draggedId: null, listenersBound: false, refreshBound: false};
+
+function ensureVipStyles() {
+  if (typeof document === 'undefined' || document.getElementById('vip-tools-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'vip-tools-styles';
+  style.textContent = `
+    .analytics-level-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .analytics-level-svg {
+      width: 100%;
+      height: 18px;
+      display: block;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--bg-subtle, #edf3fa);
+    }
+    .analytics-level-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .analytics-level-tile {
+      background: var(--bg-elevated, #fafcff);
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      border-radius: 9px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .analytics-level-tile-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-strong, #0f1e2e);
+    }
+    .analytics-level-tile-head i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .analytics-level-tile-val {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink, #1a2b3c);
+    }
+    .analytics-level-tile-sub {
+      font-size: 11.5px;
+      color: var(--ink-muted, #4b6075);
+    }
+    .qbank-workspace {
+      display: flex;
+      gap: 14px;
+      align-items: stretch;
+      min-width: 0;
+      position: relative;
+    }
+    .qbank-main-col {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .qbank-card.is-previewing {
+      border-color: var(--brand, #0f4c81);
+      box-shadow: 0 0 0 2px var(--brand-glow, rgba(15, 76, 129, 0.14));
+    }
+    .qb-preview-drawer {
+      flex: 0 0 360px;
+      width: 360px;
+      max-width: 100%;
+      background: var(--bg-surface, #ffffff);
+      color: var(--ink, #1a2b3c);
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      border-radius: 12px;
+      box-shadow: var(--shadow-lg, 0 18px 42px rgba(15, 30, 46, 0.16));
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 62vh;
+      overflow-y: auto;
+      animation: qbDrawerSlideIn 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+    }
+    .qb-preview-drawer[hidden] {
+      display: none !important;
+    }
+    @keyframes qbDrawerSlideIn {
+      from { opacity: 0; transform: translateX(14px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .qb-preview-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border, var(--line, #dbe6f2));
+    }
+    .qb-preview-head strong {
+      font-size: 14px;
+      color: var(--ink-strong, #0f1e2e);
+    }
+    .qb-preview-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+    .qb-preview-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted, #4b6075);
+    }
+    .qb-preview-opt {
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      background: var(--bg-elevated, #fafcff);
+      font-size: 13px;
+    }
+    .qb-preview-opt.is-answer {
+      border-color: var(--ok, #15803d);
+      background: var(--ok-bg, #f0fdf4);
+      color: var(--ink-strong, #0f1e2e);
+      font-weight: 600;
+    }
+    .qb-preview-solution {
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: var(--bg-subtle, #edf3fa);
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      font-size: 13px;
+    }
+    .qb-preview-foot {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border, var(--line, #dbe6f2));
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    @media (max-width: 820px) {
+      .analytics-level-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .qbank-workspace { flex-direction: column; }
+      .qb-preview-drawer { width: 100%; flex: 0 0 auto; max-height: none; }
+    }
+  `;
+  document.head.appendChild(style);
+}
 
 export function stripVietnameseDiacritics(value) {
   return String(value ?? '')
@@ -516,6 +678,7 @@ export function renderQuestionBankItemsHTML(items) {
             ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
           </div>
           <div class="qbank-card-actions">
+            <button type="button" class="tiny-btn qb-preview-btn" data-action="preview-bank-item" data-id="${esc(item.id)}">Xem nhanh</button>
             <button type="button" class="primary qbank-insert-btn" data-action="insert-from-bank" data-id="${esc(item.id)}">＋ Chèn vào đề</button>
             <button type="button" class="danger tiny-btn" data-action="delete-bank-item" data-id="${esc(item.id)}" aria-label="Xóa câu khỏi ngân hàng">Xóa</button>
           </div>
@@ -557,6 +720,18 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       if (!pct) return '';
       const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
       return `<span class="analytics-bar-seg" style="width:${pct}%;background:${color}" title="${esc(item.label)}: ${item.count} câu (${pct}%)"></span>`;
+    })
+    .join('');
+
+  let svgOffset = 0;
+  const levelSvgRects = levels
+    .map((item, idx) => {
+      const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
+      if (!pct) return '';
+      const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
+      const rect = `<rect x="${svgOffset.toFixed(2)}%" y="0" width="${pct.toFixed(2)}%" height="18" fill="${color}"><title>${esc(item.label)}: ${item.count} câu (${pct}%)</title></rect>`;
+      svgOffset += pct;
+      return rect;
     })
     .join('');
 
@@ -659,8 +834,24 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
     </div>
 
     <section class="analytics-section">
-      <h3>Phân bố 4 mức độ nhận thức</h3>
-      <div class="analytics-level-bar" role="img" aria-label="Biểu đồ 4 mức độ nhận thức">${levelBarSegments || '<span class="analytics-bar-empty"></span>'}</div>
+      <h3>Phân bố 4 mức độ nhận thức (NB / TH / VD / VDC)</h3>
+      <div class="analytics-level-stack">
+        <svg class="analytics-level-svg" viewBox="0 0 400 18" preserveAspectRatio="none" role="img" aria-label="Thanh phân bổ nhận thức NB TH VD VDC">${levelSvgRects}</svg>
+        <div class="analytics-level-bar" role="presentation">${levelBarSegments || '<span class="analytics-bar-empty"></span>'}</div>
+        <div class="analytics-level-grid">
+          ${levels
+            .map((item, idx) => {
+              const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
+              const code = LEVEL_SHORT[item.level ?? idx] || '';
+              return `<div class="analytics-level-tile">
+                <div class="analytics-level-tile-head"><i style="background:${color}"></i><span>${esc(code)} · ${esc(item.label)}</span></div>
+                <div class="analytics-level-tile-val">${item.count} câu (${item.percent}%)</div>
+                <div class="analytics-level-tile-sub">${esc(String(round2(item.points ?? 0)))} điểm</div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+      </div>
       <div class="analytics-level-legend">
         ${levels
           .map((item, idx) => {
@@ -900,13 +1091,142 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
   }
 }
 
+export function renderBankPreviewDrawerHTML(item) {
+  if (!item || typeof item !== 'object') return '';
+  const q = item.question && typeof item.question === 'object' ? item.question : {};
+  const qType = item.qtype || q.type || 'mcq';
+  const typeLabel = QUESTION_TYPES[qType] || qType;
+  const lvl = Number.isInteger(item.level) ? item.level : Number(q.level ?? 0);
+  const levelLabel = LEVELS[lvl] || LEVELS[0];
+  const levelShort = LEVEL_SHORT[lvl] || 'NB';
+  const pts =
+    item.points_real ??
+    (item.points != null && item.points !== '' ? item.points : null) ??
+    (q.points != null && q.points !== '' ? q.points : null) ??
+    (questionPoints(item) || questionPoints(q));
+  const subject = item.subject || q.subject || 'Chưa rõ môn';
+  const grade = item.grade || q.grade ? `Lớp ${item.grade || q.grade}` : '';
+  const topic = item.topic || q.topic || '';
+  const opts = Array.isArray(q.options) ? q.options : [];
+  const thumbImg = Array.isArray(q.images)
+    ? q.images.find((im) => typeof im?.data === 'string' && SAFE_CELL_IMAGE_RE.test(im.data))
+    : null;
+  const ansIdx = mcqSelectedIndex(q);
+
+  let answerBlockHTML = '';
+  if (qType === 'mcq' && opts.length) {
+    answerBlockHTML = `<div class="qb-preview-section">
+      <div class="qb-preview-label">Phương án &amp; Đáp án</div>
+      ${opts
+        .map((opt, idx) => {
+          const isAns = q.answerKnown !== false && ansIdx === idx;
+          return `<div class="qb-preview-opt ${isAns ? 'is-answer' : ''}">
+            <b>${String.fromCharCode(65 + idx)}.</b> ${richTextHTML(opt)}${isAns ? ' <span>✓ Đúng</span>' : ''}
+          </div>`;
+        })
+        .join('')}
+    </div>`;
+  } else if (qType === 'truefalse') {
+    const tv = Array.isArray(q.truthValues) ? q.truthValues : [];
+    answerBlockHTML = `<div class="qb-preview-section">
+      <div class="qb-preview-label">Các ý Đúng / Sai</div>
+      ${opts
+        .slice(0, 4)
+        .map((opt, idx) => {
+          const val = tv[idx];
+          const tag = val === true ? 'Đúng' : val === false ? 'Sai' : 'Chưa xác nhận';
+          return `<div class="qb-preview-opt ${val === true || val === false ? 'is-answer' : ''}">
+            <b>${String.fromCharCode(97 + idx)})</b> ${richTextHTML(opt)} — <b>${tag}</b>
+          </div>`;
+        })
+        .join('')}
+    </div>`;
+  } else if (qType === 'short') {
+    answerBlockHTML = `<div class="qb-preview-section">
+      <div class="qb-preview-label">Đáp án ngắn</div>
+      <div class="qb-preview-opt is-answer">${esc(q.answerText || q.answer || 'Chưa xác nhận')}</div>
+    </div>`;
+  } else if (qType === 'essay' && Array.isArray(q.rubric) && q.rubric.length) {
+    answerBlockHTML = `<div class="qb-preview-section">
+      <div class="qb-preview-label">Thang điểm tự luận</div>
+      ${q.rubric
+        .map(
+          (r, i) =>
+            `<div class="qb-preview-opt"><b>Ý ${i + 1}:</b> ${richTextHTML(r.text || '')} (${esc(String(r.points ?? ''))} đ)</div>`,
+        )
+        .join('')}
+    </div>`;
+  }
+
+  return `
+    <div class="qb-preview-head">
+      <strong>Chi tiết câu hỏi</strong>
+      <button type="button" class="tiny-btn ghost" data-action="close-bank-preview" aria-label="Đóng xem nhanh">✕</button>
+    </div>
+    <div class="qbank-meta">
+      <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
+      <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
+      <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelShort)} · ${esc(levelLabel)}</span>
+      ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
+    </div>
+    ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
+    <div class="qb-preview-section">
+      <div class="qb-preview-label">Đề bài</div>
+      <div class="read-formula">${richTextHTML(q.stem || '(Chưa có nội dung)')}</div>
+      ${thumbImg ? `<div class="qbank-thumb-wrap"><img class="qbank-thumb" src="${esc(thumbImg.data)}" alt="${esc(thumbImg.caption || 'Hình câu hỏi')}"></div>` : ''}
+    </div>
+    ${answerBlockHTML}
+    ${
+      q.explanation
+        ? `<div class="qb-preview-section">
+            <div class="qb-preview-label">Lời giải / Hướng dẫn</div>
+            <div class="qb-preview-solution read-formula">${richTextHTML(q.explanation)}</div>
+          </div>`
+        : ''
+    }
+    <div class="qb-preview-foot">
+      <button type="button" class="tiny-btn ghost" data-action="close-bank-preview">Đóng</button>
+      <button type="button" class="primary" data-action="insert-from-bank" data-id="${esc(item.id)}">＋ Chèn vào đề hiện tại</button>
+    </div>
+  `;
+}
+
+function openBankPreviewDrawer(itemId) {
+  if (typeof document === 'undefined') return;
+  const drawer = document.getElementById('qb-preview-drawer');
+  if (!drawer) return;
+  const item = bankCache.find((it) => it && it.id === itemId);
+  if (!item) return;
+  previewedBankId = itemId;
+  drawer.innerHTML = renderBankPreviewDrawerHTML(item);
+  drawer.hidden = false;
+  document.querySelectorAll('#qbank-list .qbank-card').forEach((card) => {
+    card.classList.toggle('is-previewing', card.dataset.bankId === itemId);
+  });
+}
+
+function closeBankPreviewDrawer() {
+  previewedBankId = null;
+  if (typeof document === 'undefined') return;
+  const drawer = document.getElementById('qb-preview-drawer');
+  if (drawer) {
+    drawer.hidden = true;
+    drawer.innerHTML = '';
+  }
+  document.querySelectorAll('#qbank-list .qbank-card.is-previewing').forEach((card) => {
+    card.classList.remove('is-previewing');
+  });
+}
+
 export async function openQuestionBank(c) {
+  ensureVipStyles();
   clearTimeout(bankSearchTimer);
   bankFilters = {q: '', subject: '', grade: '', topic: '', qtype: '', level: ''};
   bankCache = [];
   bankTotal = 0;
   bankHasMore = false;
   bankFacets = null;
+  previewedBankId = null;
   c.modal(
     'Ngân hàng câu hỏi thông minh',
     `<div class="qbank-modal">
@@ -931,8 +1251,13 @@ export async function openQuestionBank(c) {
         <div id="qbank-count" class="qbank-count">Đang tải…</div>
         <button type="button" id="qbank-reset" class="tiny-btn ghost" data-action="reset-bank-filters" hidden>Xóa bộ lọc</button>
       </div>
-      <div id="qbank-list" class="qbank-list"></div>
-      <div class="qbank-more-wrap"><button type="button" id="qbank-load-more" data-action="load-more-bank" hidden>Tải thêm</button></div>
+      <div class="qbank-workspace">
+        <div class="qbank-main-col">
+          <div id="qbank-list" class="qbank-list"></div>
+          <div class="qbank-more-wrap"><button type="button" id="qbank-load-more" data-action="load-more-bank" hidden>Tải thêm</button></div>
+        </div>
+        <aside id="qb-preview-drawer" class="qb-preview-drawer" aria-label="Xem nhanh câu hỏi" hidden></aside>
+      </div>
     </div>`,
     'Lưu câu hỏi hay từ mọi đề thi, tìm không dấu tiếng Việt và chèn lại kèm hoàn tác Ctrl+Z.',
   );
@@ -995,6 +1320,7 @@ async function deleteBankItem(c, itemId) {
 }
 
 export async function openExamAnalytics(c) {
+  ensureVipStyles();
   const e = clone(c.exam());
   c.modal(
     'Phân tích chất lượng & Ma trận đề',
@@ -1185,6 +1511,7 @@ export function bindOutlineDragReorder(c) {
 
 export function mountVipTools(c) {
   activeCtx = c;
+  ensureVipStyles();
   bindOutlineDragReorder(c);
 }
 
@@ -1199,6 +1526,12 @@ export async function handleVipAction(action, node, c) {
       return true;
     case 'question-bank':
       await openQuestionBank(c);
+      return true;
+    case 'preview-bank-item':
+      openBankPreviewDrawer(node?.dataset?.id);
+      return true;
+    case 'close-bank-preview':
+      closeBankPreviewDrawer();
       return true;
     case 'insert-from-bank':
       await insertFromBank(c, node?.dataset?.id);

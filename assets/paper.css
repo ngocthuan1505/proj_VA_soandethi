@@ -447,6 +447,71 @@ body.view-teacher .option-answer-btn.is-correct {
 .paper-footer { margin-top: 26px; text-align: center; font: 12.5pt var(--font-paper); color: var(--ink-muted); }
 .page-break { border-top: 2px dashed var(--line-strong); margin-top: 22px; padding-top: 18px; }
 
+/* Giữ trang giấy A4 luôn nền trắng mực đậm WYSIWYG cả khi bật Dark Mode */
+html[data-theme="dark"] .paper-scroll {
+  background: var(--bg-canvas);
+}
+html[data-theme="dark"] .paper,
+html[data-theme="dark"] .document-page {
+  --bg-surface: #ffffff;
+  --bg-subtle: #edf3fa;
+  --bg-elevated: #fafcff;
+  --bg-tint: #e5eff9;
+  --bg-hover: #edf3fa;
+  --ink: #1a2b3c;
+  --ink-strong: #0f1e2e;
+  --ink-muted: #4b6075;
+  --ink-faint: #687c91;
+  --brand: #0f4c81;
+  --brand-strong: #0b3a63;
+  --brand-hover: #0b3a63;
+  --brand-deep: #093256;
+  --brand-soft: #e8f2fc;
+  --brand-border: #b6d4f0;
+  --accent: #1e78c8;
+  --accent-soft: #edf6ff;
+  --accent-border: #bedbfd;
+  --ok: #15803d;
+  --ok-bg: #f0fdf4;
+  --ok-border: #bbf7d0;
+  --warn: #b45309;
+  --warn-bg: #fffbeb;
+  --warn-border: #f59e0b;
+  --danger: #b91c1c;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
+  --border: #dbe6f2;
+  --border-strong: #c2d4e8;
+  --line: #dbe6f2;
+  --line-soft: #ecf2f8;
+  --line-strong: #c2d4e8;
+  color-scheme: light;
+  color: #1a2b3c;
+}
+html[data-theme="dark"] .paper:not(.paginated-paper),
+html[data-theme="dark"] .document-page {
+  background: #ffffff;
+  border-color: #334663;
+  box-shadow: 0 10px 32px rgba(2, 6, 15, 0.52);
+}
+html[data-theme="dark"] .paper.paginated-paper {
+  background: transparent;
+}
+html[data-theme="dark"] .paper input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+html[data-theme="dark"] .paper select,
+html[data-theme="dark"] .paper textarea {
+  background: #ffffff;
+  color: #1a2b3c;
+  border-color: #c2d4e8;
+}
+html[data-theme="dark"] .paper .title-input,
+html[data-theme="dark"] .paper .instructions,
+html[data-theme="dark"] .paper .option input,
+html[data-theme="dark"] .paper .rubric-point-input {
+  background: transparent;
+  color: #1a2b3c;
+}
+
 @media (max-width: 1120px) {
   .paper { width: 100%; min-height: auto; padding: 36px 32px; }
   .paper.paginated-paper, .document-page { width: 100%; min-height: auto; }

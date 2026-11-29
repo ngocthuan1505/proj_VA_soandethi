@@ -1,4 +1,5 @@
 import {separateMarking,approveQuestion,isApproved,QUESTION_TYPES,clone,subjectScopeKey,THPT_DEFAULT_SUBJECTS} from './core.js';
+import {WORKSHOP_SUBJECT_TEMPLATES} from './assets/workshop-samples.js';
 import {documentPages,selectedDocumentPages,sourcePageLabel} from './assistant-sources.js';
 import {documentPlain,renderRichDocument} from './rich-document.js';
 import {composerHTML,mountComposer,cleanupComposer,handleComposerAction,submitComposerText,refreshComposerPreview} from './composer.js';
@@ -421,13 +422,15 @@ export function referenceSide(e,selected,tab){
    if(subjectScopeKey(item.subject)!==curKey)return 0;
    return String(item.grade)===curGrade?2:1;
   };
+  const workshopSorted=WORKSHOP_SUBJECT_TEMPLATES.map((tpl,idx)=>({tpl,idx,r:rank(tpl)})).sort((a,b)=>b.r-a.r||a.idx-b.idx).map(x=>x.tpl);
+  const workshopHTML=workshopSorted.map(tpl=>`<button class="template-card workshop-template-card${subjectScopeKey(tpl.subject)===curKey?' reference-featured':''}" data-action="load-workshop-sample" data-template-id="${esc(tpl.id)}" data-subject="${esc(tpl.subject)}" data-grade="${esc(tpl.grade)}"><strong>${esc(tpl.shortTitle||tpl.title)}${tpl.badge?` <span class="pill">${esc(tpl.badge)}</span>`:''}</strong><small>${esc(tpl.desc)}</small></button>`).join('');
   const sorted=samples.map((item,idx)=>({item,idx,r:rank(item)})).sort((a,b)=>b.r-a.r||a.idx-b.idx).map(x=>x.item);
-  const hasSubjectSample=sorted.some(item=>subjectScopeKey(item.subject)===curKey);
+  const hasSubjectSample=sorted.some(item=>subjectScopeKey(item.subject)===curKey)||workshopSorted.some(item=>subjectScopeKey(item.subject)===curKey);
   const extraSubjectCard=hasSubjectSample?'':`<button class="template-card reference-featured" data-action="create-sample" data-subject="${esc(curSubject)}"><div class="mini-sheet">${Array.from({length:5},()=>'<i></i>').join('')}</div><strong>${esc(curSubject)} ${esc(curGrade)} · Mẫu khởi tạo</strong><small>Khởi tạo đề ${esc(curSubject)} lớp ${esc(curGrade)} theo cấu hình môn</small></button>`;
   const sampleHTML=sorted.map(item=>`<button class="template-card${item.featured?' reference-featured':''}" data-action="${item.action}"${item.action==='create-sample'||item.action==='essay-sample'?` data-subject="${esc(item.subject)}"`:''}>${item.mini?`<div class="mini-sheet">${Array.from({length:5},()=>'<i></i>').join('')}</div>`:''}<strong>${esc(item.title)}</strong><small>${esc(item.desc)}</small></button>`).join('');
   return hasSubjectSample
-   ?`<div class="template-intro">Mẫu phù hợp (${esc(curSubject)} ${esc(curGrade)})</div>${sampleHTML}<div class="template-intro">Tạo khung nhanh theo môn đang soạn</div>${frameHTML}`
-   :`<div class="template-intro">Khung &amp; mẫu cho ${esc(curSubject)} ${esc(curGrade)}</div>${extraSubjectCard}${frameHTML}<div class="template-intro">Mẫu tham khảo các môn khác</div>${sampleHTML}`;
+   ?`<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu minh họa bổ sung (${esc(curSubject)} ${esc(curGrade)})</div>${sampleHTML}<div class="template-intro">Tạo khung nhanh theo môn đang soạn</div>${frameHTML}`
+   :`<div class="template-intro">Khung &amp; mẫu cho ${esc(curSubject)} ${esc(curGrade)}</div>${extraSubjectCard}${frameHTML}<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu tham khảo khác</div>${sampleHTML}`;
  }
  if(tab!=='outline')return null;
  if(!e.questions.length)return '<p class="outline-empty">Các tiêu đề và câu hỏi trong tài liệu sẽ xuất hiện ở đây.</p>';
@@ -671,7 +674,14 @@ export function tableCellHTML(cell){
  return richTextHTML(String(cell??''));
 }
 export function questionTablesHTML(q,actionBtn=b){
- return (q.tables||[]).map(t=>`<div class="asset-tools">${actionBtn('edit-table','Sửa bảng','tiny-btn',`data-id="${q.id}" data-table="${t.id}"`)}</div><table class="inserted-table">${(t.rows||[]).map(row=>`<tr>${row.map(cell=>`<td>${tableCellHTML(cell)}</td>`).join('')}</tr>`).join('')}</table>`).join('');
+ return (q.tables||[]).map(t=>{
+  const rows=Array.isArray(t.rows)?t.rows:[];
+  const caption=t.caption?`<caption>${esc(t.caption)}</caption>`:'';
+  const bodyHTML=t.hasHeader&&rows.length>1
+   ?`<thead><tr>${rows[0].map(cell=>`<th scope="col">${tableCellHTML(cell)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(row=>`<tr>${row.map(cell=>`<td>${tableCellHTML(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`
+   :rows.map(row=>`<tr>${row.map(cell=>`<td>${tableCellHTML(cell)}</td>`).join('')}</tr>`).join('');
+  return `<div class="asset-tools">${actionBtn('edit-table','Sửa bảng','tiny-btn',`data-id="${q.id}" data-table="${t.id}"`)}</div><table class="inserted-table">${caption}${bodyHTML}</table>`;
+ }).join('');
 }
 
 const normMatrixKey=v=>String(v||'').trim().toLocaleLowerCase('vi-VN');
