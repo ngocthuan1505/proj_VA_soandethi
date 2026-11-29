@@ -14,9 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from mach_backend.ai_contract import AIError
 from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path
 from mach_backend.local_credentials import LocalConnectionStore
-from mach_backend.local_workspace import ROOT, create_app
+from mach_backend.local_workspace import EXPLICIT_MEDIA_TYPES, ROOT, create_app
 from mach_backend.poc_connections import apply_config
 from mach_backend.team_accounts import SESSION_SECONDS, TeamAccounts, digest, identity
+from mach_backend.web_sources import DEFAULT_SEARCH
 from mach_backend.workspace_backup import BACKUP_PATHS, MAX_BACKUP
 from mach_backend.workspace_shares import install_shares
 from mach_backend.workspace_store import WorkspaceStore
@@ -291,7 +292,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                     or relative.as_posix() == "assets/exam-room.html"
                 )
                 response = (
-                    FileResponse(candidate)
+                    FileResponse(candidate, media_type=EXPLICIT_MEDIA_TYPES.get(candidate.suffix))
                     if allowed and candidate.is_file()
                     else JSONResponse({"error": "Không tìm thấy."}, 404)
                 )
@@ -413,6 +414,8 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                             LocalConnectionStore(directory / "users" / current["id"]),
                             persist=False,
                         )
+                    if master:
+                        provider.search_config = getattr(master, "search_config", DEFAULT_SEARCH)
 
                 await child(scope, receive, send)
 

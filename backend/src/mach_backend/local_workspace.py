@@ -8,6 +8,7 @@ import importlib
 import inspect
 import io
 import json
+import mimetypes
 import os
 import re
 import sqlite3
@@ -23,7 +24,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -116,6 +117,7 @@ from mach_backend.source_policy import (
     require_citable_source,
 )
 from mach_backend.tnmaker_export import export_tnmaker_pack
+from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
 from mach_backend.workspace_agent import AgentGeneration, _make_gemini_key_pool
 from mach_backend.workspace_backup import BACKUP_PATHS, MAX_BACKUP, install_backup
 from mach_backend.workspace_check import install_workspace_check
@@ -126,6 +128,9 @@ OWNER = "local"
 ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_REVALIDATE = "public, no-cache"
 PUBLIC_ASSET_SUFFIXES = {".js", ".mjs", ".css", ".svg", ".json"}
+EXPLICIT_MEDIA_TYPES = {".js": "text/javascript", ".mjs": "text/javascript"}
+for suffix, media_type in EXPLICIT_MEDIA_TYPES.items():
+    mimetypes.add_type(media_type, suffix)
 RETRYABLE = {
     "invalid_result",
     "wrong_job",
@@ -2973,6 +2978,30 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             ),
         )
 
+    class SearchWebInput(BaseModel):
+        query: str = ""
+        consent: StrictBool = False
+
+    class ReadWebInput(BaseModel):
+        url: str = Field(default="", max_length=8192)
+        consent: StrictBool = False
+
+    @app.post("/api/search")
+    async def search_web_route(body: SearchWebInput):
+        try:
+            return await search_web(
+                getattr(provider, "search_config", DEFAULT_SEARCH), body.query, body.consent
+            )
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/read-web")
+    async def read_web_route(body: ReadWebInput):
+        try:
+            return await read_web(body.url, body.consent)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
     @app.api_route(
         "/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False
     )
@@ -3012,11 +3041,14 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             return Response(
                 ui_entry(), media_type="text/html", headers={"Cache-Control": "no-store"}
             )
+        media_type = EXPLICIT_MEDIA_TYPES.get(candidate.suffix)
         if relative.parts[0] == "assets" and candidate.suffix in PUBLIC_ASSET_SUFFIXES:
-            file = FileResponse(candidate, stat_result=candidate.stat())
+            file = FileResponse(candidate, stat_result=candidate.stat(), media_type=media_type)
             variants = _asset_variants(candidate.read_bytes())
-            return _public_response(request, variants, file.headers["content-type"], file=file)
-        return FileResponse(candidate, headers={"Cache-Control": "no-store"})
+            return _public_response(
+                request, variants, media_type or file.headers["content-type"], file=file
+            )
+        return FileResponse(candidate, media_type=media_type, headers={"Cache-Control": "no-store"})
 
     return app
 
