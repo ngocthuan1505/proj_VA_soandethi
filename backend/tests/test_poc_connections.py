@@ -1,11 +1,103 @@
 """Chỉ kiểm cấu hình local bằng khóa giả; không gọi Google."""
 
+import asyncio
+import json
+
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
-from mach_backend.gemini_model import GEMINI_MODEL
+from mach_backend.gemini_model import (
+    GEMINI_ENDPOINT,
+    GEMINI_MODEL,
+    GEMINI_NATIVE_MODELS,
+    VERTEX_EXPRESS_BASE,
+)
 from mach_backend.local_workspace import create_app
+from mach_backend.poc_connections import test_single_provider as probe_provider
 
 KEY = "fake-secret-only-for-test"
+
+
+@pytest.mark.parametrize("chat", [False, True])
+def test_gemini_probe_uses_backup_and_extra_keys_for_configured_model(chat):
+    primary = "AIza.fixture-primary-probe"
+    backup = "AQ.fixture-backup-probe"
+    extra = "AIza.fixture-extra-probe"
+    configured = "gemini-2.5-pro"
+    seen = []
+
+    def respond(request):
+        key = request.headers.get("x-goog-api-key") or request.headers["authorization"][7:]
+        seen.append(key)
+        assert request.url.query == b""
+        if key == backup:
+            assert str(request.url) == f"{VERTEX_EXPRESS_BASE}/{configured}:generateContent"
+            assert request.method == "POST"
+        elif chat:
+            assert str(request.url) == GEMINI_ENDPOINT and request.method == "POST"
+            assert json.loads(request.content)["model"] == configured
+        else:
+            assert str(request.url) == f"{GEMINI_NATIVE_MODELS}/{configured}"
+            assert request.method == "GET"
+        status = {primary: 403, backup: 429, extra: 200}[key]
+        return httpx.Response(status, json={"error": {"message": primary + backup + extra}})
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(respond), follow_redirects=True
+        ) as client:
+            return await probe_provider(
+                "gemini",
+                {
+                    "gemini": {
+                        "model": configured,
+                        "key": primary,
+                        "backupKey": backup,
+                        "extraKeys": [extra],
+                    }
+                },
+                None,
+                {"testChat": chat},
+                client=client,
+            )
+
+    result = asyncio.run(run())
+    assert seen == [primary, backup, extra]
+    assert result["ok"] and result["keySlot"] == 3
+    assert result["requestedModel"] == result["checkedModel"] == configured
+    assert all(key not in json.dumps(result) for key in seen)
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_gemini_probe_distinguishes_configured_model_from_404_fallback(fallback):
+    fallback_model = "gemini-2.5-flash"
+    checked = []
+
+    def respond(request):
+        actual = request.url.path.rsplit("/", 1)[-1]
+        checked.append(actual)
+        return httpx.Response(
+            200 if actual == fallback_model else 404,
+            json={"error": {"message": KEY}},
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            return await probe_provider(
+                "gemini",
+                {"gemini": {"model": GEMINI_MODEL, "key": KEY, "autoFallback": fallback}},
+                None,
+                client=client,
+            )
+
+    result = asyncio.run(run())
+    assert checked[0] == result["requestedModel"] == GEMINI_MODEL
+    if fallback:
+        assert result["ok"] and checked[-1] == result["checkedModel"] == fallback_model
+    else:
+        assert not result["ok"] and result["httpStatus"] == 404 and checked == [GEMINI_MODEL]
+    assert KEY not in json.dumps(result)
 
 
 def test_key_is_ram_only_and_updates_are_atomic(tmp_path):
