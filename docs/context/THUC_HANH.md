@@ -4,6 +4,13 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 30/11/2026 · t1 · Bốn ma trận và hợp đồng Python–UI
+
+- [Fixture Workshop](../../tests/fixtures/gdpt-2018-workshop.json) ghi nguồn, vị trí đối chiếu và số liệu kỳ vọng. Phụ lục CV 7991 cung cấp tỉ lệ điểm 3–2–2–3 và Biết/Hiểu/Vận dụng 40/30/30. Mẫu Workshop dùng 21 câu. Quyết định 764/QĐ-BGDĐT cung cấp cơ cấu Toán 12+4+6, Ngoại ngữ 40×0,25 điểm và Tin học có 24 câu nhiều lựa chọn cùng 2 câu đúng/sai bắt buộc. Hai câu đúng/sai tự chọn bổ sung 2 điểm cho từng hướng. YCCĐ trong fixture là nội dung minh họa biên soạn từ các nguồn dẫn.
+- Kiểm trực tiếp bằng `ExamSlot` và `validate_generation_plan` khớp 29 ô trong bốn mẫu, lần lượt 21, 22, 40 và 30 slot lưu. Chung+A và Chung+B đều 28 câu, mỗi hướng đạt 8+2 điểm. Thử giảm điểm riêng của từng hướng và backend trả `invalid_plan`. Node v24 nạp cả bốn mẫu qua `compareMatrix` và `specificationData`. Biến thể 50 câu giữ thứ tự toàn đề và tăng đến 50 câu đã kiểm qua 9 batch với model giả lập. Mock `FixedTaskRouter` khớp trường công khai của trace chuyển kênh khi gặp 429. Bộ đọc SSE của UI đọc đúng sáu frame mẫu khi dữ liệu bị cắt giữa frame.
+- Hồi quy đạt 126 pytest, 3 ca bỏ qua và 20/20 test Node. `uv sync --frozen`, Ruff check/format và ty đạt. Skill đã dùng gồm `modern-python`, `python-testing-patterns` và `security-best-practices`.
+- Bên lý thuyết có thể dẫn nguồn và phép kiểm cơ cấu làm bằng chứng hợp đồng dữ liệu. Bước tích hợp dùng fixture để nối định danh ô, `ordinal`, `chapter`, `requirement`, phiên bản câu và SSE provider. `batch_started`/`batch_done` đã có trong SSE của job. Hai sự kiện `router_fallback`/`router_decision` được kiểm ở trace, còn ánh xạ sang SSE là hợp đồng cho bước tích hợp. Chưa có bằng chứng kiểm định nội dung câu sinh theo YCCĐ hoặc chạy provider thật trong t1.
+
 ### 30/11/2026 · t3 · Luồng AGY CLI trên Windows
 
 - Đã đối chiếu `agy --help` trên Windows với AGY CLI 1.5.20. [Adapter AGY](../../backend/src/mach_backend/agy_cli_model.py) gửi prompt dài dạng UTF-8 qua `stdin`, đồng thời đọc `stdout` và `stderr` để tiếp tục phát delta. Khi CLI thoát lỗi, adapter trả thông báo cố định và ánh xạ sang `provider_quota`, `provider_auth` hoặc `unsupported_model` để bộ định tuyến có thể chuyển kênh.

@@ -1,0 +1,472 @@
+{
+  "schemaVersion": 1,
+  "contract": {
+    "slot": {
+      "identity": "cellId ổn định trong fixture. slotId = fixtureId/cellId/indexInCell, với indexInCell bắt đầu từ 0. Thay thứ tự ô chỉ đổi ordinal. ID không được sinh từ nhãn hiển thị.",
+      "expansion": "Mỗi ô nở thành count slot. Slot giữ cellId, chapter, topic, requirement, type, level, points và choiceGroup/scoringMode nếu có. ordinal = firstOrdinal + indexInCell, bắt đầu từ 0 trong toàn bộ đề, kể cả A và B.",
+      "batchMapping": "Bảng ánh xạ của từng batch giữ slotId và ordinal toàn đề. Chỉ số review cục bộ được ánh xạ lại trước khi báo thiếu, sửa ô hoặc ghép kết quả. Số hiển thị có thể bắt đầu từ 1 hoặc đánh lại theo phần.",
+      "approval": "Giữ nguyên chapter, topic và requirement đã duyệt khi sinh hoặc bù câu. Kiểm nội dung theo YCCĐ cần kiểm định riêng bên cạnh đối chiếu metadata.",
+      "transport": "Ở mốc 17c409e, ExamSlot nhận topic, type, level, points/pointsQ4, choiceGroup, subLevels và scoringMode. cellId, slotId, ordinal, chapter và requirement là hợp đồng bàn giao cho bước tích hợp. Khi kiểm backend hiện hành, chỉ chiếu các trường được ExamSlot hỗ trợ."
+    },
+    "scoring": {
+      "points": "points là điểm tối đa của một slot. Tính tổng bằng pointsP100 = round(points × 100). Nếu có pointsQ4 thì pointsQ4 × 25 phải bằng pointsP100.",
+      "levels": [
+        "Biết",
+        "Hiểu",
+        "Vận dụng",
+        "Vận dụng cao"
+      ],
+      "optionalTracks": "Slot chung bỏ choiceGroup. Mỗi hướng tính slot chung cộng đúng nhóm A hoặc B. Dùng số slot toàn kho để theo dõi sinh batch và số slot theo hướng để chấm.",
+      "truefalsePointsP100ByCorrectStatements": {
+        "uniform": [
+          0,
+          25,
+          50,
+          75,
+          100
+        ],
+        "cv7991_graduated": [
+          0,
+          10,
+          25,
+          50,
+          100
+        ]
+      }
+    },
+    "questionVersion": {
+      "rule": "Câu mới có UUID và v=1 sau khi lưu. Sửa câu giữ UUID, tăng v khi áp dụng, đối chiếu cả questionVersion và baseRevision. slotId quy chiếu ô cần sửa.",
+      "example": {
+        "slotId": "cv7991-21/don-dieu-b/0",
+        "ordinal": 0,
+        "baseRevision": 7,
+        "stored": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "v": 2
+        },
+        "target": {
+          "questionId": "11111111-1111-4111-8111-111111111111",
+          "questionVersion": 2
+        },
+        "expectedApplied": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "v": 3
+        },
+        "staleTargetVersion": 1,
+        "expectedStale": {
+          "httpStatus": 409,
+          "code": "stale_snapshot"
+        }
+      }
+    },
+    "sse": {
+      "endpoint": "GET /api/exams/{exam_id}/proposals/{job_id}/events",
+      "contentType": "text/event-stream",
+      "framing": "UTF-8. Mỗi frame có event và data JSON, kết thúc bằng một dòng trống. id: 1/2 chỉ dành cho trạng thái patch; progress không có id.",
+      "batch": "event: progress với data.type là batch_started hoặc batch_done. batchIndex bắt đầu từ 1. passedCount tăng khi batch đã kiểm xong và tối đa bằng totalSlots. batch_done dùng batchPassed.",
+      "provider": "Ở mốc 17c409e, router_fallback và router_decision nằm trong trace với khóa event. Hợp đồng SSE cho bước tích hợp giữ tên và trường công khai, đổi khóa phân loại thành data.type trong event: progress. Chỉ gửi lý do đã chuẩn hóa và danh tính kênh công khai.",
+      "terminal": "event: patch với status complete, failed, cancelled hoặc early_stopped. complete báo đề xuất đã sẵn sàng để duyệt. early_stopped chỉ tính câu đã qua kiểm định.",
+      "otherEndpoint": "POST /api/exams/{exam_id}/agent/auto-create có giao thức riêng. event: batch dùng batchIndex, totalBatches, providerFamily, slotCount, completedCount và totalSlots."
+    }
+  },
+  "fixtures": [
+    {
+      "id": "cv7991-21",
+      "title": "Toán 12 · Kiểm tra định kỳ theo phụ lục CV 7991",
+      "subject": "Toán",
+      "grade": "12",
+      "sources": [
+        {
+          "title": "Công văn 7991/BGDĐT-GDTrH ngày 17/12/2024",
+          "url": "https://quantrinamtuliem.hanoi.edu.vn/data/doc/2024/thcsnamtuliem/2024_12/20/20241210-cong-van-7991-huong-dan-ktdgdk_2012202422.pdf",
+          "locator": "Phụ lục mục 1–2, cơ cấu điểm 3–2–2–3 và Biết/Hiểu/Vận dụng 40/30/30."
+        },
+        {
+          "title": "Chương trình môn Toán",
+          "url": "https://storage-vnportal.vnpt.vn/lci-ubnd-responsive/sitefolders/sgddt/2318/2019/2020/van-ban/thong-tu/thong-tu-32-2018.pdf",
+          "locator": "Nội dung và yêu cầu cần đạt lớp 12, phần ứng dụng đạo hàm và tọa độ trong không gian."
+        },
+        {
+          "title": "Cơ cấu mixed của Bàn soạn",
+          "path": "assets/teaching-matrix.js",
+          "locator": "presetParts: 12 nhiều lựa chọn, 2 đúng/sai, 4 trả lời ngắn, 3 tự luận."
+        }
+      ],
+      "notes": "21 câu là cấu hình Workshop. Hai câu đúng/sai trong mẫu định kỳ chấm đều, mỗi ý 0,25 điểm.",
+      "cells": [
+        {"cellId": "don-dieu-b", "chapter": "Hàm số và đồ thị", "topic": "Tính đơn điệu", "requirement": "Đọc được khoảng đồng biến hoặc nghịch biến từ bảng biến thiên.", "type": "mcq", "level": 0, "count": 8, "points": 0.25, "firstOrdinal": 0},
+        {"cellId": "cuc-tri-h", "chapter": "Hàm số và đồ thị", "topic": "Cực trị", "requirement": "Giải thích điều kiện đổi dấu đạo hàm tại một điểm cực trị.", "type": "mcq", "level": 1, "count": 4, "points": 0.25, "firstOrdinal": 8},
+        {"cellId": "vec-to-b", "chapter": "Phương pháp tọa độ trong không gian", "topic": "Tọa độ vectơ", "requirement": "Xác định được tọa độ vectơ từ tọa độ hai đầu mút.", "type": "truefalse", "level": 0, "count": 1, "points": 1, "firstOrdinal": 12, "scoringMode": "uniform"},
+        {"cellId": "tich-vo-huong-h", "chapter": "Phương pháp tọa độ trong không gian", "topic": "Tích vô hướng", "requirement": "Đối chiếu giá trị tích vô hướng với điều kiện hai vectơ vuông góc.", "type": "truefalse", "level": 1, "count": 1, "points": 1, "firstOrdinal": 13, "scoringMode": "uniform"},
+        {"cellId": "dao-ham-b", "chapter": "Hàm số và đồ thị", "topic": "Đạo hàm", "requirement": "Tính giá trị đạo hàm của hàm đa thức tại một điểm cho trước.", "type": "short", "level": 0, "count": 2, "points": 0.5, "firstOrdinal": 14},
+        {"cellId": "khoang-cach-h", "chapter": "Phương pháp tọa độ trong không gian", "topic": "Khoảng cách trong Oxyz", "requirement": "Tính khoảng cách từ điểm đến mặt phẳng bằng biểu thức tọa độ.", "type": "short", "level": 1, "count": 2, "points": 0.5, "firstOrdinal": 16},
+        {"cellId": "toi-uu-v", "chapter": "Hàm số và đồ thị", "topic": "Giá trị lớn nhất, nhỏ nhất", "requirement": "Lập hàm mục tiêu và dùng đạo hàm để tìm phương án tối ưu trong miền cho trước.", "type": "essay", "level": 2, "count": 3, "points": 1, "firstOrdinal": 18}
+      ],
+      "expected": {
+        "storedSlots": 21,
+        "countsByType": {
+          "mcq": 12,
+          "truefalse": 2,
+          "short": 4,
+          "essay": 3
+        },
+        "pointsP100ByType": {
+          "mcq": 300,
+          "truefalse": 200,
+          "short": 200,
+          "essay": 300
+        },
+        "pointsP100ByLevel": [
+          400,
+          300,
+          300,
+          0
+        ],
+        "effective": {
+          "all": {
+            "slots": 21,
+            "pointsP100": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "thpt-2025-toan",
+      "title": "Toán 12 · Tốt nghiệp THPT 2025",
+      "subject": "Toán",
+      "grade": "12",
+      "minutes": 90,
+      "sources": [
+        {
+          "title": "Quyết định 764/QĐ-BGDĐT ngày 08/03/2024",
+          "url": "https://thptkrongana.edu.vn/wp-content/uploads/quyet-dinh-764-qd-bgddt-2024-cau-truc-de-thi-ky-thi-tot-nghiep-thpt-tu-2025.pdf",
+          "locator": "Phụ lục I–II, dòng Toán và cách tính điểm."
+        },
+        {
+          "title": "Chương trình môn Toán",
+          "url": "https://storage-vnportal.vnpt.vn/lci-ubnd-responsive/sitefolders/sgddt/2318/2019/2020/van-ban/thong-tu/thong-tu-32-2018.pdf",
+          "locator": "Nội dung và yêu cầu cần đạt lớp 12."
+        }
+      ],
+      "notes": "22 câu tương ứng 34 lệnh hỏi vì mỗi câu đúng/sai có bốn ý. Phân bổ nội dung và mức độ dùng cho Workshop.",
+      "cells": [
+        {"cellId": "don-dieu-b", "chapter": "Hàm số và đồ thị", "topic": "Tính đơn điệu", "requirement": "Xác định được khoảng đơn điệu từ dấu đạo hàm.", "type": "mcq", "level": 0, "count": 4, "points": 0.25, "firstOrdinal": 0},
+        {"cellId": "phuong-trinh-mat-phang-h", "chapter": "Phương pháp tọa độ trong không gian", "topic": "Phương trình mặt phẳng", "requirement": "Xác định được phương trình mặt phẳng từ một điểm và một vectơ pháp tuyến.", "type": "mcq", "level": 1, "count": 4, "points": 0.25, "firstOrdinal": 4},
+        {"cellId": "nguyen-ham-b", "chapter": "Nguyên hàm và tích phân", "topic": "Nguyên hàm", "requirement": "Nhận ra nguyên hàm của một hàm số đơn giản.", "type": "mcq", "level": 0, "count": 4, "points": 0.25, "firstOrdinal": 8},
+        {"cellId": "bien-thien-h", "chapter": "Hàm số và đồ thị", "topic": "Bảng biến thiên", "requirement": "Đối chiếu nhận định về chiều biến thiên và cực trị với bảng biến thiên.", "type": "truefalse", "level": 1, "count": 2, "points": 1, "firstOrdinal": 12, "scoringMode": "cv7991_graduated"},
+        {"cellId": "xac-suat-v", "chapter": "Xác suất và thống kê", "topic": "Xác suất có điều kiện", "requirement": "Dùng dữ kiện theo nhóm để kiểm tra các nhận định về xác suất có điều kiện.", "type": "truefalse", "level": 2, "count": 2, "points": 1, "firstOrdinal": 14, "scoringMode": "cv7991_graduated"},
+        {"cellId": "dien-tich-v", "chapter": "Nguyên hàm và tích phân", "topic": "Diện tích hình phẳng", "requirement": "Tính diện tích miền giới hạn bởi đồ thị bằng tích phân xác định.", "type": "short", "level": 2, "count": 3, "points": 0.5, "firstOrdinal": 16},
+        {"cellId": "khoang-cach-v", "chapter": "Phương pháp tọa độ trong không gian", "topic": "Khoảng cách trong Oxyz", "requirement": "Dùng tọa độ để tính khoảng cách trong một tình huống hình học không gian.", "type": "short", "level": 2, "count": 3, "points": 0.5, "firstOrdinal": 19}
+      ],
+      "expected": {
+        "storedSlots": 22,
+        "countsByType": {
+          "mcq": 12,
+          "truefalse": 4,
+          "short": 6
+        },
+        "pointsP100ByType": {
+          "mcq": 300,
+          "truefalse": 400,
+          "short": 300
+        },
+        "effective": {
+          "all": {
+            "slots": 22,
+            "pointsP100": 1000,
+            "commands": 34
+          }
+        }
+      }
+    },
+    {
+      "id": "thpt-2025-tieng-anh-40",
+      "title": "Tiếng Anh 12 · 40 × 0,25 điểm",
+      "subject": "Tiếng Anh",
+      "grade": "12",
+      "minutes": 50,
+      "sources": [
+        {
+          "title": "Quyết định 764/QĐ-BGDĐT ngày 08/03/2024",
+          "url": "https://thptkrongana.edu.vn/wp-content/uploads/quyet-dinh-764-qd-bgddt-2024-cau-truc-de-thi-ky-thi-tot-nghiep-thpt-tu-2025.pdf",
+          "locator": "Phụ lục I–II, dòng Ngoại ngữ và điểm Phần I."
+        },
+        {
+          "title": "Đề minh họa được đối chiếu tại THPT Lê Lợi",
+          "url": "https://c3leloi.quangngai.edu.vn/tong-quan-ve-de-thi-tot-nghiep-thpt-mon-tieng-anh-nam-2025.html",
+          "locator": "Các dạng đọc hiểu, điền khuyết và sắp xếp văn bản dùng để soạn YCCĐ minh họa."
+        }
+      ],
+      "notes": "Phân bổ 5 ô là dữ liệu Workshop. Biến thể 50 câu chỉ dùng kiểm tải và giữ tổng 10 điểm.",
+      "cells": [
+        {"cellId": "thong-bao-b", "chapter": "Đọc và sử dụng ngôn ngữ", "topic": "Thông báo và quảng cáo", "requirement": "Chọn được từ hoặc cụm từ phù hợp với ngữ cảnh thông báo.", "type": "mcq", "level": 0, "count": 8, "points": 0.25, "firstOrdinal": 0},
+        {"cellId": "lien-ket-h", "chapter": "Đọc và sử dụng ngôn ngữ", "topic": "Điền khuyết đoạn văn", "requirement": "Chọn được câu hoàn chỉnh để duy trì mạch liên kết của đoạn văn.", "type": "mcq", "level": 1, "count": 8, "points": 0.25, "firstOrdinal": 8},
+        {"cellId": "sap-xep-h", "chapter": "Tổ chức văn bản", "topic": "Sắp xếp hội thoại và thư", "requirement": "Sắp xếp được các lượt lời hoặc câu văn theo diễn tiến hợp lý.", "type": "mcq", "level": 1, "count": 8, "points": 0.25, "firstOrdinal": 16},
+        {"cellId": "chi-tiet-h", "chapter": "Đọc hiểu", "topic": "Thông tin tường minh", "requirement": "Xác định được ý chính, chi tiết và từ quy chiếu trong bài đọc.", "type": "mcq", "level": 1, "count": 8, "points": 0.25, "firstOrdinal": 24},
+        {"cellId": "suy-luan-v", "chapter": "Đọc hiểu", "topic": "Thông tin hàm ẩn", "requirement": "Suy ra được thái độ hoặc kết luận có căn cứ từ văn bản.", "type": "mcq", "level": 2, "count": 8, "points": 0.25, "firstOrdinal": 32}
+      ],
+      "expected": {
+        "storedSlots": 40,
+        "countsByType": {
+          "mcq": 40
+        },
+        "pointsP100ByType": {
+          "mcq": 1000
+        },
+        "effective": {
+          "all": {
+            "slots": 40,
+            "pointsP100": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "thpt-2025-tin-hoc-chung-ab",
+      "title": "Tin học 12 · Chung + A hoặc Chung + B",
+      "subject": "Tin học",
+      "grade": "12",
+      "minutes": 50,
+      "choiceGroups": {
+        "A": "Khoa học máy tính",
+        "B": "Tin học ứng dụng"
+      },
+      "sources": [
+        {
+          "title": "Quyết định 764/QĐ-BGDĐT ngày 08/03/2024",
+          "url": "https://thptkrongana.edu.vn/wp-content/uploads/quyet-dinh-764-qd-bgddt-2024-cau-truc-de-thi-ky-thi-tot-nghiep-thpt-tu-2025.pdf",
+          "locator": "Phụ lục I, dòng Tin học và chú thích 1. Phụ lục II, điểm Phần I–II."
+        },
+        {
+          "title": "Đề tham khảo Tin học của Bộ GDĐT",
+          "url": "https://quangngai.edu.vn/wp-content/uploads/2025/03/09_Tinhoc.pdf",
+          "locator": "Phần I và Phần II mục A–B, hướng dẫn chỉ làm một hướng tự chọn."
+        },
+        {
+          "title": "Chương trình môn Tin học",
+          "url": "https://thcsvotruongtoanvc.edu.vn/image/catalog/THONG%20TU%2032%20CTR%20GDPT%202018/16--CT_Tin-hoc.pdf",
+          "locator": "Nội dung lớp 12 và hai định hướng."
+        }
+      ],
+      "notes": "Chung có 24 câu nhiều lựa chọn và 2 câu đúng/sai. Mỗi hướng có thêm 2 câu đúng/sai.",
+      "cells": [
+        {"cellId": "ai-b", "chapter": "Phần chung", "topic": "Trí tuệ nhân tạo", "requirement": "Nhận biết được ứng dụng của trí tuệ nhân tạo trong đời sống.", "type": "mcq", "level": 0, "count": 6, "points": 0.25, "firstOrdinal": 0},
+        {"cellId": "mang-h", "chapter": "Phần chung", "topic": "Mạng máy tính", "requirement": "Phân biệt được vai trò các thiết bị kết nối trong mạng máy tính.", "type": "mcq", "level": 1, "count": 6, "points": 0.25, "firstOrdinal": 6},
+        {"cellId": "html-h", "chapter": "Phần chung", "topic": "Tạo trang web", "requirement": "Xác định được thẻ và thuộc tính thích hợp để trình bày nội dung HTML.", "type": "mcq", "level": 1, "count": 6, "points": 0.25, "firstOrdinal": 12},
+        {"cellId": "ung-xu-v", "chapter": "Phần chung", "topic": "Ứng xử trên môi trường số", "requirement": "Chọn được cách ứng xử tôn trọng quyền riêng tư trong tình huống cụ thể.", "type": "mcq", "level": 2, "count": 6, "points": 0.25, "firstOrdinal": 18},
+        {"cellId": "css-h", "chapter": "Phần chung", "topic": "Định dạng CSS", "requirement": "Đối chiếu nhận định về phạm vi tác động của các bộ chọn CSS.", "type": "truefalse", "level": 1, "count": 1, "points": 1, "firstOrdinal": 24, "scoringMode": "cv7991_graduated"},
+        {"cellId": "csdl-v", "chapter": "Phần chung", "topic": "Cơ sở dữ liệu", "requirement": "Đọc cấu trúc bảng để kiểm tra nhận định về khóa và truy vấn dữ liệu.", "type": "truefalse", "level": 2, "count": 1, "points": 1, "firstOrdinal": 25, "scoringMode": "cv7991_graduated"},
+        {"cellId": "hoc-may-h", "chapter": "Khoa học máy tính", "topic": "Học máy", "requirement": "Phân biệt học có giám sát và học không giám sát trong ví dụ phân loại.", "type": "truefalse", "level": 1, "count": 1, "points": 1, "firstOrdinal": 26, "choiceGroup": "A", "scoringMode": "cv7991_graduated"},
+        {"cellId": "thuat-toan-v", "chapter": "Khoa học máy tính", "topic": "Phân tích thuật toán", "requirement": "Mô phỏng từng bước của một thuật toán tìm kiếm để kiểm tra kết quả.", "type": "truefalse", "level": 2, "count": 1, "points": 1, "firstOrdinal": 27, "choiceGroup": "A", "scoringMode": "cv7991_graduated"},
+        {"cellId": "da-phuong-tien-h", "chapter": "Tin học ứng dụng", "topic": "Trang web đa phương tiện", "requirement": "Giải thích cách chèn hình ảnh và liên kết trong bố cục trang web.", "type": "truefalse", "level": 1, "count": 1, "points": 1, "firstOrdinal": 28, "choiceGroup": "B", "scoringMode": "cv7991_graduated"},
+        {"cellId": "bao-ve-du-lieu-v", "chapter": "Tin học ứng dụng", "topic": "Bảo vệ dữ liệu", "requirement": "Chọn cách sao lưu hoặc phục hồi phù hợp với tình huống mất dữ liệu.", "type": "truefalse", "level": 2, "count": 1, "points": 1, "firstOrdinal": 29, "choiceGroup": "B", "scoringMode": "cv7991_graduated"}
+      ],
+      "expected": {
+        "storedSlots": 30,
+        "countsByType": {
+          "mcq": 24,
+          "truefalse": 6
+        },
+        "pointsP100ByType": {
+          "mcq": 600,
+          "truefalse": 600
+        },
+        "bankPointsP100": 1200,
+        "common": {
+          "slots": 26,
+          "pointsP100": 800
+        },
+        "choiceGroups": {
+          "A": {
+            "slots": 2,
+            "pointsP100": 200
+          },
+          "B": {
+            "slots": 2,
+            "pointsP100": 200
+          }
+        },
+        "effective": {
+          "A": {
+            "slots": 28,
+            "pointsP100": 1000,
+            "commands": 40
+          },
+          "B": {
+            "slots": 28,
+            "pointsP100": 1000,
+            "commands": 40
+          }
+        }
+      }
+    }
+  ],
+  "regressions": {
+    "alignment": {
+      "fixtureId": "cv7991-21",
+      "cases": [
+        {
+          "name": "Thiếu câu trong ô",
+          "slotId": "cv7991-21/don-dieu-b/0",
+          "ordinal": 0,
+          "expected": {
+            "cellId": "don-dieu-b",
+            "missingCount": 1,
+            "pointsP100Delta": -25
+          }
+        },
+        {
+          "name": "Câu sai điểm",
+          "slotId": "cv7991-21/cuc-tri-h/0",
+          "ordinal": 8,
+          "actualPoints": 0.5,
+          "expected": {
+            "cellId": "cuc-tri-h",
+            "missingCount": 0,
+            "pointsP100Delta": 25
+          }
+        },
+        {
+          "name": "Mất YCCĐ của câu",
+          "slotId": "cv7991-21/vec-to-b/0",
+          "ordinal": 12,
+          "actualRequirement": "",
+          "expected": {
+            "cellId": "vec-to-b",
+            "requirementMatches": false
+          }
+        }
+      ]
+    },
+    "sse50": {
+      "fixtureId": "thpt-2025-tieng-anh-40",
+      "overrideEachCell": {
+        "count": 10,
+        "points": 0.2
+      },
+      "expansion": "Tính lại firstOrdinal từ count mới. Năm ô giữ nguyên định danh, chủ đề và YCCĐ.",
+      "expected": {
+        "storedSlots": 50,
+        "pointsP100": 1000,
+        "batchSizes": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          2
+        ],
+        "passedCounts": [
+          6,
+          12,
+          18,
+          24,
+          30,
+          36,
+          42,
+          48,
+          50
+        ],
+        "lastOrdinal": 49
+      },
+      "firstFrames": [
+        {
+          "event": "progress",
+          "data": {
+            "type": "batch_started",
+            "batchIndex": 1,
+            "totalBatches": 9,
+            "questionType": "mcq",
+            "slotCount": 6,
+            "passedCount": 0,
+            "totalSlots": 50,
+            "timestamp": 1795996800,
+            "utc": "2026-11-30T00:00:00+00:00"
+          }
+        },
+        {
+          "event": "progress",
+          "data": {
+            "type": "batch_done",
+            "batchIndex": 1,
+            "totalBatches": 9,
+            "batchPassed": 6,
+            "passedCount": 6,
+            "totalSlots": 50,
+            "timestamp": 1795996800,
+            "utc": "2026-11-30T00:00:00+00:00"
+          }
+        }
+      ],
+      "lastFrames": [
+        {
+          "event": "progress",
+          "data": {
+            "type": "batch_started",
+            "batchIndex": 9,
+            "totalBatches": 9,
+            "questionType": "mcq",
+            "slotCount": 2,
+            "passedCount": 48,
+            "totalSlots": 50,
+            "timestamp": 1795996800,
+            "utc": "2026-11-30T00:00:00+00:00"
+          }
+        },
+        {
+          "event": "progress",
+          "data": {
+            "type": "batch_done",
+            "batchIndex": 9,
+            "totalBatches": 9,
+            "batchPassed": 2,
+            "passedCount": 50,
+            "totalSlots": 50,
+            "timestamp": 1795996800,
+            "utc": "2026-11-30T00:00:00+00:00"
+          }
+        }
+      ],
+      "providerExample": {
+        "expectedSse": [
+          {
+            "event": "progress",
+            "data": {
+              "type": "router_fallback",
+              "purpose": "agent",
+              "taskCode": "M04_GEN_STANDARD",
+              "fromFamily": "deepseek_chat",
+              "toFamily": "gemini_flash",
+              "reason": "provider_quota",
+              "httpStatus": 429,
+              "timestamp": 1795996800,
+              "utc": "2026-11-30T00:00:00+00:00"
+            }
+          },
+          {
+            "event": "progress",
+            "data": {
+              "type": "router_decision",
+              "purpose": "agent",
+              "taskCode": "M04_GEN_STANDARD",
+              "providerFamily": "gemini_flash",
+              "attempt": 2,
+              "fallbackFrom": "deepseek_chat",
+              "timestamp": 1795996800,
+              "utc": "2026-11-30T00:00:00+00:00"
+            }
+          }
+        ],
+        "expectedUi": {
+          "providerFamily": "gemini_flash",
+          "fallbackFrom": "deepseek_chat",
+          "fallbackReason": "provider_quota",
+          "passedCount": 0
+        }
+      }
+    }
+  }
+}
