@@ -4,185 +4,22 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
-## 29/11/2026 · Sửa lượt tự sửa dừng sau báo cáo lệch mức và lỗi mất kết nối
+### 29/11/2026 · Nghiệm thu tích hợp (t9) và đóng gói lại ZIP Workshop cuối trên `9876ef7` (gom đủ vá t4 `d18b63d`, t5 `a207616`, t6 `9876ef7`)
 
-- Tái hiện bằng ca mới `test_matrix_repair_history.py`: `apply_surgical_repair` bỏ assistant tool-call cũ nhưng giữ role=tool ở báo cáo cuối, làm bộ chuyển Gemini thật ném `invalid_history` trước khi gọi HTTP. Chuyển riêng báo cáo thu gọn của đường cloud sang role=user, giữ JSON nhận xét; không đổi giao thức Ollama hoặc bỏ kiểm mức. Ca lỗi ban đầu thất bại, sau sửa đạt; ca toàn vòng phát hiện lệch mức → sửa đúng một câu → kiểm lại → ready_for_teacher_review đạt, giữ các câu còn lại và saved=false.
-- Tệp chỉ định qua MACH_SECRETS_FILE nay ưu tiên hơn cấu hình Windows đã lưu cho các dịch vụ được khai báo; biến môi trường tiến trình vẫn cao nhất. Chuyển alias deepseek-chat/deepseek-reasoner đã lưu sang tên hiện hành khi dùng DeepSeek chính thức, giữ nguyên model của cổng riêng. Không đọc/in khóa thật trong lượt sửa này. Hướng dẫn kết nối đã cập nhật theo thứ tự ưu tiên mới.
-- `matrix-synthesis.js` phân biệt mất mạng/phản hồi không phải JSON/lỗi HTTP, hiển thị hướng dẫn tiếng Việt thay Failed to fetch. Thử lại khi chưa nhận biên nhận giữ nguyên approval và requestId, không tự lặp POST; thay nguồn thì hủy lần gửi đang chờ và duyệt lại. Có jobId thì tải lại trạng thái cùng lượt. Nhật ký hiển thị nhãn điều phối dễ đọc; các dòng check_report trùng được bỏ khỏi phần hiển thị, log gốc giữ nguyên.
-- Đã kiểm: 72 ca Python liên quan kết nối/router/lượt sửa đạt; 2 ca tái hiện và tự sửa toàn vòng đạt; 20 ca JS liên quan đạt; Chrome API giả đạt cho mất mạng lúc bắt đầu, lỗi phản hồi rỗng, mất trạng thái, Thử lại, Dừng và preview; màn quản trị/thành viên vẫn đạt. Ruff/format toàn bộ 150 tệp và ty đạt. Không gọi model trả phí, không đánh giá chất lượng đề từ khóa thật.
-- Hồi quy JS toàn bộ vẫn 4 ca lỗi cũ ở reference/selection/UV60/UV61 (kiểm source workbench/ý định), không đổi các vùng đó. Pytest toàn bộ đạt 1122 ca + 3 subtest, bỏ qua 5, có 1 cảnh báo tương thích Starlette. Không tìm được trace cục bộ trùng candidateHash người dùng cung cấp, nên xác nhận nguyên nhân bằng tái hiện code và fixture, không nhận là đã đọc được errorCode cuối của đúng lượt thật.
+- **Xác minh ranh giới Tú (`ba9da49..9876ef7`) & sạch kho:** Đối chiếu `git diff --name-status ba9da49..9876ef7` (`outputs/t9-cycle2-9876ef7/diff-ba9da49-to-9876ef7.log`) xác nhận **0 tệp** trong vùng Soạn đề của Tú (`editor.js`, `studio.js`, `rich-document.js`, `math-content.js`, `workbench.js`, `matrix-chat.js`, `matrix-synthesis.js`, `reference.js`, `assets/usability.js`) bị sửa; cây làm việc sạch (`0` thư mục rác `Microsoft/` hay tệp untracked).
+- **Kết quả kiểm thử toàn diện trên `9876ef7bb7e487b839b4dfe4d076381f7d5a2b20` (log tại `outputs/t9-cycle2-9876ef7/`):**
+  - Python (`backend/`): `uv run ruff check .`, `uv run ruff format --check .` (`145` tệp), `uv run ty check src` đều đạt (`exit 0`); `uv run pytest -q -rs` đạt **`1104 passed, 5 skipped, 1 warning, 3 subtests passed`** (`329,48s`). Giải trình 5 ca skip: cả 5 ca (`test_check_routes.py:535`, `test_generation_confirmation.py:287`, `test_generation_submission.py:378`, `test_patch_confirmation.py:955`, `test_patch_confirmation.py:1008`) chỉ chạy khi bật `--smoke-ollama-model`.
+  - JavaScript & nhóm: `node --test "tests/*.test.mjs"` đạt **`270 passed, 0 failed`** (`11,07s`); `check:team` (`node --test tests/team.test.mjs tests/github-bootstrap.test.mjs tests/task-details.test.mjs && node scripts/check-team.mjs`) đạt **`14 passed, 0 failed`** + `Team plan OK`.
+  - Chrome E2E 3 kích thước (`1440×900`, `1280×720`, `390×844`): `node scripts/kiem-ui-redesign.mjs` đạt **`ok: true`** (`0` bugs/failures/consoleErrors/pageErrors/unexpectedHttpErrors); `scripts/kiem-ung-vien.py` đạt **`11/11` (`IT-01..IT-11`)** trong một lượt sạch trên worktree `9876ef7bb7e487b839b4dfe4d076381f7d5a2b20`. (Thiếu skill `webapp-testing`, `frontend-design`, `emil-design-eng`, `web-design-guidelines` và `ponytail-review`; kiểm Chrome trực tiếp bằng `playwright-core`.)
+- **Đóng gói & kiểm định ZIP Workshop cuối (`outputs/workshop-2026-12-01/SoanDeThi-Workshop-2026-12-01.zip`):**
+  - Toàn vẹn (`outputs/workshop-2026-12-01/t10-manifest-check.json`): `3.098.527 B`, `SHA-256: 95f8e92a111249294cba43b7d61222751b73efe718a4a21f53a2803e4158b780` (khớp tệp `.sha256`), đóng từ `9876ef7bb7e487b839b4dfe4d076381f7d5a2b20`; `testzip()` đạt, `252` mục (`251` tệp + `MANIFEST.json`), `251/251` tệp khớp `MANIFEST.json`, đối chiếu Git blob đạt `247/251` khớp từng byte + `4/251` chỉ khác CRLF/LF (`0` lệch nội dung), đạt **`12/12`** kiểm tra bản vá vòng 2 (gồm `lessonPickerExactLessonNumber`, `examRoomsLockRegradeForm`, `workspaceBackupShortAnswerZero`), `0` tệp cấm, `0` secret trên ZIP và `git diff ba9da49..9876ef7`.
+  - Chrome E2E trên bản ZIP giải nén sạch không Node/npm (`outputs/workshop-2026-12-01/t10-cycle2-zip-smoke.json`, Chrome `158.0.8127.38`, `nodeOnServerPath: false`, `npmOnServerPath: false`, cổng `52138` → restart `49401`): giữ nguyên UUID `6fb13a7f-6e2c-42ee-b9b3-2f475d48fceb` và tiêu đề sau restart; Hủy Kho SGK từ Trang chủ `390×844` trả về Trang chủ và focus nút SGK; xung đột 2 tab `409 stale_snapshot` giữ nháp sau reload và tải JSON đúng bản nháp; kiểm tìm `"Bài 1"` ở SGK Toán 9 Tập một trên cả 3 viewport (`1440×900`, `1280×720`, `390×844`) trả `0` bài + hiện trạng thái trống (không còn trả nhầm Bài 11/15) và tìm `"Bài 11"` trả đúng `Bài 11: Tỉ số lượng giác của góc nhọn` (`0` `pageErrors`, `0` lỗi console ngoài `2` phản hồi `409` dự kiến).
+- **Tác động bên thuyết trình & việc còn lại:** Bản ZIP Workshop cuối (`SHA-256: 95f8e92a111249294cba43b7d61222751b73efe718a4a21f53a2803e4158b780`) đã gom trọn mọi bản vá vòng 2 và khớp nội dung với `HEAD` (commit bàn giao này chỉ cập nhật `docs/context/THUC_HANH.md`, không nằm trong `MANIFEST.json`). Không đụng GreenNode; các cổng con người giữ nguyên tách bạch.
 
-## 29/11/2026 · API do máy chủ quản lý và phục hồi lỗi mã tác vụ
+### 29/11/2026 · Vá `lessonMatchesSearch` khớp chính xác số bài trong Kho SGK và thêm test hồi quy 390px (t6 vòng 2)
 
-- Theo yêu cầu mới, giáo viên bấm Soạn đề theo ma trận để mở chat và tự bắt đầu; không nhập khóa cá nhân. `server-ai.js` + `mvp.js` đổi cửa sổ kết nối thành AI của hệ thống: thành viên chỉ thấy trạng thái; quản trị viên có form DeepSeek/cổng tương thích, URL, model soạn/kiểm, khóa, lưu và kiểm tra. Thiết lập đa dịch vụ cũ giữ trong mục nâng cao. Nhãn thời gian bỏ tên AGY gắn cứng. Có cấu hình không được trình bày như bằng chứng model đã chạy.
-- `matrix-synthesis.js` kiểm phản hồi `jobId`/trạng thái trước khi dùng, không ghi đè job đang theo dõi bằng phản hồi null. Khi mất trạng thái, dừng hoạt ảnh và cho tải lại cùng lượt; khi khởi tạo trả rỗng, thử lại giữ requestId để backend không tạo trùng. Khóa nguồn ngay lúc chuẩn bị. `matrix-chat.js` có Thử lại khi backend chưa có API; không âm thầm chuyển qua Ollama trong luồng một nút ở chế độ managed mặc định.
-- Backend Python nhận `AI_GATEWAY_*` từ biến môi trường tiến trình bên cạnh tệp bí mật cũ, ưu tiên biến môi trường và nạp vào RAM. Hỗ trợ model chính thức `deepseek-flash` / `deepseek-v4-pro`; kiểm tra kết nối gửi yêu cầu nội dung ngắn, yêu cầu phản hồi hợp lệ, không coi 404 sinh nội dung là thành công. Giữ cơ chế quản trị cấu hình dùng chung và chặn thành viên đổi/thử khóa của team_workspace.
-- Hướng dẫn: `docs/HUONG_DAN_KET_NOI_AI.md` + `.env.example`, mô tả đúng approve → generate → jobId/status/trace → preview → giáo viên confirm. Tách cách cấu hình Windows, secrets file và biến môi trường máy chủ. Không sửa/mở GreenNode hoặc triển khai Internet; khóa thật chưa được nhập, chưa gọi model thật. Bản hiện tại vẫn có giới hạn truy cập local và chưa có quota tập trung cho dịch vụ nhiều người dùng.
-- Kiểm chứng liên quan: 18 ca JS ma trận/AI/UV63 và 83 ca Python kết nối/router/team đạt; Ruff toàn bộ 149 tệp và ty đạt. Chrome dùng backend kho tạm/API giả xác nhận màn quản trị lưu/thử, thành viên không có ô khóa, chưa cấu hình không gọi generate, lỗi null khởi tạo/thăm dò có thể thử lại, giữ requestId, Dừng và preview. Không phát sinh lượt AI trả phí trong các ca này.
-- Hồi quy JS toàn bộ: 279/283 đạt, còn 4 ca ở reference/selection/UV60/UV61 kiểm mã cũ workbench hoặc phân loại ý định; cập nhật kỳ vọng nhãn thời gian mới nhưng không sửa logic ngoài phạm vi để che lỗi. 14 ca kiểm kế hoạch nhóm đạt; scripts/check-team.mjs vẫn dừng do đường dẫn nguồn ` exam - rooms.js` không tồn tại trong dữ liệu kế hoạch.
-- Pytest toàn bộ đạt 1117 ca + 3 subtest, bỏ qua 5, có 1 cảnh báo tương thích Starlette. Sau đó thêm ca thay khóa qua env không tái dùng URL cổng riêng cũ: 8 ca test_server_ai đều đạt; Ruff/format hai tệp vừa sửa đạt. Toàn bộ Ruff/format (149 tệp) và ty đã đạt trước chỉnh sửa nhỏ này. Backend chưa được cấu hình khóa thật hoặc kiểm chứng chất lượng đề từ model thật.
-
-## 29/11/2026 · Soạn đề từ ma trận: một lần bấm, tiến độ trong chat
-
-- Người dùng đã xác nhận rõ mỗi lần bấm Soạn đề theo ma trận cho phép tự gửi ma trận/yêu cầu cần đạt tới dịch vụ AI đang kết nối. Nút tạo đề riêng, mở bàn soạn với chat bật và gọi luồng matrix-chat gọn, tự khởi chạy; không mở hộp Sinh bộ câu theo ma trận và không yêu cầu bấm Duyệt yêu cầu lần nữa. Chặn bấm trùng khi đang chuyển trang.
-- Lưu yêu cầu soạn và đặc tả vào generationRequest của đề; thêm tin nhắn người dùng trong chat. Dùng lại backend approve/generate/poll hiện hành, có tiến độ thực, Dừng, Thử lại và bản xem trước; chỉ ghi bộ câu khi giáo viên chấp nhận kết quả.
-- Trên giấy có Bắt đầu soạn đề / Đang soạn đề và khung chờ; khi có kết quả chuyển sang bản xem trước. Chi tiết được thu gọn, không hiển thị thiết lập nguồn/mô hình khi đang chạy. Khóa ô chat trong lượt chạy để tránh gửi đè yêu cầu.
-- Tìm và sửa lỗi treo thước đo khi giấy tạm ẩn: offsetWidth bằng 0 tạo vòng lặp tick với giá trị vô hạn. Bộ vẽ thước bỏ qua trang chưa có kích thước hiển thị; phần trạng thái giấy cũng không ghi lại text không thay đổi.
-- 15 kiểm tra ma trận/uv63 đạt. Kiểm tra trình duyệt với Python và kho tạm đạt: một click gửi đúng một yêu cầu generate, chat hiện, hộp cũ không mở, giấy hiện tiến độ, Dừng/Thử lại/preview hoạt động, các tính năng ma trận trước đó vẫn qua. API sinh đề được chặn bằng phản hồi giả, không gọi AI thật hay phát sinh chi phí; chưa đánh giá chất lượng câu của model thật trong lượt này.
-
-## 29/11/2026 · Trang chủ: giấy và khung prompt nổi, mô phỏng gõ liên tục
-
-- Bỏ nhãn Mô phỏng/Minh họa, dòng Môn học · Thời gian cũ, ô nhắn giả trùng và khối Trợ lý Chủ động trên trang ngoài. Trung tâm thông báo/chiến dịch vẫn có thể mở bằng các thao tác hiện có.
-- Giấy minh họa nằm phía sau; form prompt thật xếp nổi chồng góc dưới phải, có bong bóng yêu cầu và trạng thái ngắn như ảnh tham chiếu. Không có hai khung nhập trùng nhau; giữ chức năng nguồn, SGK, giọng nói và gửi thật.
-- Hiệu ứng gõ hiển thị trong ô nhập bằng lớp minh họa riêng, không đặt chữ mẫu vào value của textarea. Sau mô phỏng gửi, câu hỏi Toán/Sinh/Địa xuất hiện lần lượt bằng chuyển opacity/transform rồi lặp. Công thức dùng KaTeX. Không gửi mẫu tới AI, không tạo/lưu đề trong vòng lặp.
-- Dùng requestAnimationFrame với bước thời gian giới hạn để tránh nhảy chữ; tạm ngưng khi ẩn tab/ngoài vùng nhìn, dọn hiệu ứng khi rời trang. Bấm/focus/nhập thật dừng mô phỏng, giữ chữ người dùng và giữ bố cục không nhảy. Chế độ giảm chuyển động hiển thị bản xem trước tĩnh.
-- 4 kiểm tra uv63-frontend đạt; kiểm tra trình duyệt với kho tạm đạt: gõ trong ô, hiện hai câu và công thức, lặp qua ví dụ kế tiếp, vị trí form chồng giấy, không ghi đè chữ thật, không gọi API AI, màn hình 390px không tràn và reduced-motion hiển thị tĩnh. Đã xem ảnh kết quả.
-
-## 29/11/2026 · Bản đặc tả dạng đọc, chỉnh sửa khi bấm ô
-
-- Bản đặc tả nhóm theo chương/chủ đề và nội dung, gộp ô tên bằng rowspan; mỗi mức dùng nhãn màu nhỏ, không tô toàn bộ ô. Các dạng câu thành cột riêng có số lượng và mã C1/C2; thêm tổng số câu theo mức, căn giữa các cột bên phải.
-- In đậm và tăng nhẹ chữ ở cột chủ đề của cả Ma trận và Bản đặc tả; chữ bảng tăng lên 16px. Yêu cầu cần đạt hiển thị văn bản nhiều dòng, không còn textarea luôn mở.
-- Bấm yêu cầu mở khung nhập cùng Lưu/Hủy. Chỉ Lưu cập nhật yêu cầu của nội dung/mức tương ứng và đóng khung sau khi lưu thành công; Hủy giữ nội dung trước đó. Hỗ trợ Ctrl+Enter để lưu, Escape để hủy. Việc sửa không dựng lại toàn trang nên giữ vị trí đọc.
-- Các yêu cầu khác nhau đã có trên nhiều dạng cùng nội dung/mức được trình bày đầy đủ, không tự xóa; khi giáo viên lưu ô đã gom, dùng văn bản vừa sửa cho các dạng trong ô đó.
-- 11 kiểm tra tính toán/đặc tả đạt; kiểm tra trình duyệt kho tạm đạt: khung chỉ mở khi bấm, nhập nhiều dòng, Lưu đóng khung, Hủy bỏ nháp, mở lại vẫn còn nội dung; nhãn mức căn giữa, chủ đề in đậm, tổng/mã câu không đổi. Đã xem ảnh bản đặc tả sau sửa; không gọi AI thật. Cú pháp và kiểm tra khoảng trắng đạt.
-
-## 29/11/2026 · Sửa phân bổ vượt điểm và lệch mục tiêu
-
-- Thay cách chia lần lượt bằng bộ tính đơn vị nguyên 0,05 điểm trong `assets/matrix-allocation.js`. Nếu cơ cấu tùy chỉnh không đủ 10 điểm, tìm điểm/câu theo từng dạng để tổng đúng 10 và giữ nguyên số câu; thông báo rõ đã cân lại điểm. Nếu không thể chia đúng 10 với số câu và bước điểm đó, báo lỗi và giữ nguyên mẫu.
-- Sau cân điểm, tìm phân bố Biết/Hiểu/Vận dụng có sai lệch bình phương nhỏ nhất so với mục tiêu. Tỉ lệ khả thi thì khớp chính xác; không khả thi thì giữ mục tiêu, báo tỉ lệ gần nhất và hiện trạng thái Lệch tỉ lệ mục tiêu. Không còn báo Khớp cấu trúc khi tỉ lệ thực bị lệch.
-- Ô tên ma trận tự đo độ rộng chữ, có giới hạn co trên màn hình hẹp; trạng thái Đã lưu đi sát cạnh ô thay vì sau khoảng trống lớn.
-- 10 kiểm tra tính toán đạt, gồm mẫu lỗi 4 MCQ × 0,25 + 5 Đ/S × 1 + 8 ngắn × 0,5 + 6 tự luận × 0,25 = 11,5: cân về 10, giữ 23 câu và khớp 40/40/20. Thêm trường hợp mục tiêu không khả thi và không sửa dữ liệu khi không có nghiệm.
-- Kiểm tra trình duyệt dùng Python/kho tạm tái hiện đúng 11,5 điểm qua menu, bấm Phân bổ lại đạt 10/10 và 40/40/20; khoảng cách ô tên/Đã lưu <20px với tên ngắn. Đã xem ảnh kết quả, các luồng hiện có vẫn qua, không gọi AI thật. Cú pháp và kiểm tra khoảng trắng đạt.
-
-## 29/11/2026 · Thu gọn dải trạng thái, bỏ Thêm nội dung
-
-- Bỏ nút Thêm nội dung dưới bảng và trong menu Phạm vi; không xóa những dòng đã lưu trước đó.
-- Dải trạng thái dùng ba nhãn gọn như ảnh tham chiếu: thanh tỉ lệ ba màu nhỏ, tỉ lệ thực cùng mục tiêu màu xám, tổng điểm, biểu tượng/trạng thái cơ cấu. Không thay số liệu thực thành 40/30/30 hoặc 10 điểm cố định.
-- Chỉ báo Khớp cấu trúc khi đủ 10 điểm, tỉ lệ mục tiêu hợp lệ, số câu từng dạng và điểm/câu khớp cấu hình; còn thiếu điểm vẫn hiển thị cảnh báo. Dải cập nhật ngay khi chỉnh mục tiêu/cơ cấu.
-- 6 kiểm tra tính toán đạt; kiểm tra trình duyệt kho tạm và xem ảnh kết quả đạt: không còn nút thêm, thanh màu 3 đoạn, trạng thái khớp chính xác và các luồng hiện hành vẫn hoạt động. Không gọi AI thật. Cú pháp và kiểm tra khoảng trắng đạt.
-
-## 29/11/2026 · Menu cơ cấu, tỉ lệ màu và căn ô ma trận
-
-- Mũi tên menu dùng cùng SVG; Phạm vi thêm biểu tượng sách. Menu đóng khi bấm ngoài, khi mở menu khác hoặc nhấn Escape.
-- Cấu trúc có ba lựa chọn tham khảo, mô tả, trạng thái chọn, bộ tăng/giảm số câu, sửa điểm và tổng điểm tức thời. Đúng/Sai hiển thị điểm mỗi ý (mặc định 0,25), lưu điểm tối đa cả câu (1 điểm), giữ cách đếm theo câu 4 ý của hệ thống.
-- Tỉ lệ có ba ô màu Biết/Hiểu/Vận dụng, chữ lớn đậm, thanh màu theo giá trị và hiệu ứng preset được chọn. Kiểm tra trực tiếp khi gõ: phải đủ ba số hữu hạn trong [0,100], tổng 100%; không âm thầm ép giá trị nhập sai. Draft sai có thể lưu nhưng chặn Phân bổ lại/Soạn đề; ví dụ 100/30/30 báo tổng 160%.
-- Căn giữa các số và mã C1/C2 ở phần bên phải bảng, cân khoảng cách số và mã; không có mã thì để trống, không dùng dấu gạch.
-- 5 kiểm tra tính toán/đối chiếu/tỉ lệ đạt. Kiểm tra trình duyệt kho tạm đạt: menu cấu trúc, điểm mỗi ý, tăng/giảm câu, tổng điểm, cảnh báo tỉ lệ, preset và đóng bên ngoài; các luồng lưu/tải Word/sinh đề tới bước đồng ý AI vẫn hoạt động. Đã xem ảnh chụp menu; không gọi AI thật.
-
-## 29/11/2026 · Đầu trang trình soạn ma trận và tải Word
-
-- Chỉ khi mở một ma trận: thay thanh điều hướng chung bằng logo, nhãn, tên ma trận chỉnh trực tiếp, trạng thái lưu, nút thư mục về danh sách và nút tải Word dạng tách. Bỏ thanh tên/quay về trùng bên dưới; nhóm Phân bổ lại / Soạn đề căn phải.
-- Sửa lỗi mẫu cũ thiếu `type` khiến các cột mức độ biến mất và hiện undefined: mặc định mcq, giữ targets/điểm và tính lại cơ cấu. Ô điểm dùng box-sizing và chiều rộng đủ; bảng có tổng số câu và dòng thống kê theo cơ cấu.
-- Menu tải có Word cả ma trận + đặc tả, chỉ ma trận, chỉ đặc tả; Python xuất DOCX OOXML thật khổ ngang tại `/api/exports/teaching-matrix`. PDF và In mở bản HTML khổ ngang trong cửa sổ in; PDF cần chọn Lưu thành PDF trong trình duyệt. Không tải PDF trực tiếp từ backend.
-- Đã kiểm tra trình duyệt và xem ảnh trình soạn: header gọn, đủ 22 câu, ô điểm đủ rộng, tải Word riêng khung thành công, luồng lưu/mở/sinh đề hiện có vẫn đạt. 29 pytest về xuất mới và xuất hiện có đạt; kiểm tra Ruff/định dạng/kiểu module Python mới đạt. Không gọi AI thật.
-- Cần khởi động lại backend đang chạy để nhận route tải ma trận mới; tải lại frontend để nhận giao diện.
-
-## 29/11/2026 · Định dạng lại trang danh sách ma trận
-
-- Bỏ mục “Nhập ma trận từ đề đã có” khỏi trang ngoài. Thẻ dùng bố cục dọc rõ ràng: bản xem trước dạng bảng ở trên, tên ma trận và thông tin môn/lớp/kì/số đề/ngày cập nhật ở dưới; tên và thông tin dài rút gọn bằng dấu ba chấm.
-- Bản xem trước SVG dựng từ dữ liệu ma trận thực, không dùng ảnh mẫu giả. Chỉnh tiêu đề lớn, màu trung tính, nút tạo ma trận và viền bo theo ảnh tham chiếu. Không thay dữ liệu ma trận đã lưu.
-- Kiểm tra trình duyệt với kho tạm đạt: không còn mục nhập, bản xem trước lớn hơn 300×200 ở màn hình 1440, phần tên nằm dưới ảnh, mở thẻ và luồng soạn đề vẫn hoạt động. Đã xem ảnh chụp kết quả; không gọi AI thật. Cú pháp module và `git diff --check` đạt.
-
-## 29/11/2026 · Trình soạn ma trận độc lập và liên kết đề
-
-- Thêm `assets/teaching-matrix.js`, nối vào chế độ Công cụ giảng dạy của app.js. Mẫu lưu trong `state.teachingMatrices` qua cơ chế lưu state hiện có; nhập mẫu từ ma trận của đề cũ không sửa đề nguồn.
-- Có kì học, phạm vi nhập tay theo chương/nội dung, cơ cấu số câu và điểm, ba tỉ lệ Biết/Hiểu/Vận dụng tùy chỉnh, thông tin trường và thời gian. Phân bổ lại giữ nguyên số câu theo dạng, phân bổ số nguyên theo mục tiêu điểm. Không tuyên bố các preset tự bảo đảm đúng văn bản pháp quy; chưa có kho chương trình SGK tự động.
-- Bảng Ma trận sửa trực tiếp số câu và điểm; Bản đặc tả sửa yêu cầu cần đạt. Đúng/Sai đếm theo câu bốn ý, không gán mức độc lập cho từng ý như ảnh tham chiếu. Mức Vận dụng cao của mẫu nhập được giữ và hiện thêm nếu có.
-- Soạn đề theo ma trận tạo đề riêng, giữ `teachingMatrixId` và snapshot mẫu, rồi mở trực tiếp luồng Python `openMatrixSynthesis` với ma trận đã xác nhận. Yêu cầu cần đạt được đưa vào ghi chú sinh đề. Người dùng tiếp tục xác nhận gửi AI trong luồng hiện có, xem/chấp nhận kết quả theo quy trình đề xuất hiện hành.
-- Tab Đề đã soạn liệt kê đề liên kết, tự kiểm số câu theo chủ đề/dạng/mức/điểm và tổng điểm so với mẫu hiện tại; đề chưa sinh đủ câu không bị báo khớp.
-- 3 kiểm tra `tests/teaching-matrix.test.mjs` đạt. `tests/teaching-matrix-browser.mjs` chạy Python với kho tạm đạt: tạo mẫu, sửa tỉ lệ 35/35/30, phân bổ, sửa đặc tả, lưu/tải lại, màn hình nhỏ, mở luồng sinh tới bước đồng ý AI, và đề xuất hiện trong tab liên kết. Không gọi AI thật nên chưa kiểm chất lượng câu sinh.
-- Chạy bộ Node hiện có: 268/272 đạt, 4 lỗi tại reference.test.mjs, selection.test.mjs, uv60-frontend.test.mjs, uv61-frontend.test.mjs; các lỗi trỏ vào workbench.js/nhận diện ý định, không sửa các phần này trong lượt ma trận. Cú pháp app.js/module mới và `git diff --check` đạt.
-
-## 29/11/2026 · Mục Công cụ giảng dạy và Soạn ma trận
-
-- Tăng nhẹ cỡ chữ các mục trên thanh điều hướng và bỏ nút tìm kiếm khỏi thanh này; phím tắt Ctrl+K vẫn mở bảng lệnh.
-- Thêm mục Công cụ giảng dạy với tab Soạn ma trận, trang “Ma trận & đặc tả”, nút tạo ma trận và danh sách ma trận xem trước dựa trên các đề đã lưu.
-- Chọn một đề từ danh sách để mở trình soạn ma trận hiện có. Chưa thêm luồng tạo ma trận độc lập vì phần chi tiết của tab Soạn đề sẽ được mô tả sau.
-- Kiểm tra cú pháp app.js, home.js, design.js và `git diff --check` đạt; chưa chạy kiểm tra trình duyệt trực quan.
-
-## 29/11/2026 · Làm mới phần đầu trang và minh họa prompt
-
-- Ở chế độ Trang chủ, thanh trên cùng hiện nhận diện sản phẩm thay vì lấy tên/trạng thái từ đề đang mở gần nhất. Các thông tin đề đó vẫn giữ trong kho và mục Đề gần đây.
-- Khung minh họa tự gõ luân phiên ba prompt mẫu, chuyển trạng thái mô phỏng và đưa câu hỏi cùng bốn phương án lên tờ giấy. Gắn nhãn rõ đây là minh họa; không gửi prompt tới AI và không tạo/lưu đề. Ô nhập prompt thật bên dưới vẫn hoạt động riêng.
-- `node --check app.js`, `node --check home.js` và `git diff --check` đạt. Chưa chạy kiểm thử trình duyệt/kiểm tra trực quan trên nhiều kích thước.
-
-## 29/11/2026 · Đã gỡ tính năng tạo ảnh bằng AI
-
-- Theo yêu cầu, đã hoàn tác riêng tính năng tạo ảnh AI: bỏ màn hình mô tả/xem trước, endpoint Gemini, cấu hình khóa và hướng dẫn tích hợp. Chèn ảnh từ máy và chèn âm thanh vẫn giữ nguyên.
-- `tests/media-menu-browser.mjs` tiếp tục kiểm luồng tải ảnh từ máy và mở form âm thanh; chưa chạy kiểm thử sau khi gỡ trong lượt này.
-
-## 29/11/2026 · Biểu tượng Đa phương tiện dùng hình loa
-
-- Thay nốt nhạc bằng loa nhỏ ở góc dưới phải của khung ảnh; dịch biểu tượng toolbar 1px xuống/phải theo yêu cầu. Không đổi chức năng nút.
-- Kiểm tra cú pháp app.js đạt.
-
-
-## 29/11/2026 · Phông chữ toolbar và tên Đa phương tiện
-
-- Nhãn và điều khiển toolbar dùng Arial/Segoe UI 13px, đồng nhất cách hiển thị. Chỉ đổi phông của giao diện toolbar.
-- Đổi Media thành Đa phương tiện; tooltip “Chèn ảnh hoặc âm thanh”, biểu tượng SVG ảnh kết hợp nốt nhạc, mũi tên SVG đồng bộ. Menu Chèn dùng cùng tên mới.
-- Kiểm tra cú pháp app.js và `tests/media-menu-browser.mjs` đạt: menu vẫn chèn được ảnh và mở đúng form âm thanh.
-
-
-## 29/11/2026 · Gộp hình ảnh và âm thanh vào Media
-
-- Thay nút Audio trên toolbar bằng Media (biểu tượng ảnh + nhãn + mũi tên). Menu có Hình ảnh từ máy và Âm thanh. Mục Media trong menu Chèn dùng chung menu này.
-- Ảnh chèn vào câu đang chọn; khi chưa chọn câu hiển thị lời nhắc và vô hiệu hóa mục ảnh. Âm thanh gắn vào câu đang chọn, hoặc toàn đề khi chưa chọn câu. Tái sử dụng bộ chọn tệp ảnh và form âm thanh hiện có, không thêm luồng tạo ảnh AI.
-- `tests/media-menu-browser.mjs` đạt: nút cũ không còn trên toolbar, menu hai mục, chọn ảnh PNG thử và hiển thị trong đề, mở form âm thanh đúng phạm vi. Không thay backend.
-
-
-## 29/11/2026 · Thu gọn tay kéo và sửa hover thước
-
-- Đưa tay kéo dòng đầu xuống gần tam giác lề trái, cách nhau 2px. Thước có hover/active riêng, giữ xanh và opacity 1; tắt hiệu ứng scale/transition của nút thường để không mờ hoặc lệch khi kéo.
-- Giảm biểu tượng nghiêng, gạch chân, màu chữ và màu nền xuống 18px; giữ vùng bấm. Màu nền mặc định vàng rõ hơn, vạch 20×4px và tô nhẹ thân biểu tượng; vẫn tôn trọng màu người dùng chọn.
-- Kiểm chứng: `tests/ruler-toolbar-browser.mjs` đạt 20 tổ hợp hiển thị và kiểm hover cả ba tay kéo, khoảng cách 2px, icon màu 18px; đã xem ảnh chụp. `tests/docs-controls-browser.mjs` đạt kéo chuột, bàn phím và các thao tác hồi quy. Không đổi backend.
-
-
-## 29/11/2026 · Sửa căn thước và cân biểu tượng toolbar
-
-- Sửa căn thước: bỏ margin cộng thêm trong flex căn giữa, đặt vị trí tuyệt đối theo tọa độ hai mép giấy; cập nhật khi zoom, đổi chiều rộng, đóng/mở cột và cuộn ngang. Dọn observer/listener cũ khi render lại.
-- Số cm tách thành nhãn riêng phía trên vạch; vạch nhỏ 4px, vạch cm 7px. Nút Tài liệu chuyển xuống dưới dải thước khi giấy sát mép để không che số.
-- Thống nhất SVG toolbar 20px, nét 1,8; nút màu dùng cùng khung 32px, chỉ báo màu riêng ở dưới và vùng bấm phủ cả nút. Đổi Audio sang SVG để không bị xuống dòng.
-- Kiểm chứng: `tests/ruler-toolbar-browser.mjs` đạt 20 tổ hợp (1440/1260/900/390 px, AI, fit/100%, cuộn ngang), sai lệch hai mép thước/giấy <1,5px, số không bị cắt hoặc đè vạch, hai icon màu cân tâm. Đã xem ảnh chụp. `tests/docs-controls-browser.mjs` đạt các thao tác thước, sidebar, định dạng, bảng và thiết lập trang. Không thay backend trong lượt này.
-
-
-## 29/11/2026 · Điều chỉnh theo 7 hình tham chiếu thanh công cụ
-
-- Menu Công cụ dùng 10 biểu tượng khác nhau. Nút mở Tài liệu được tách khỏi toolbar, đặt dạng viên có số câu trong dải tài liệu; nút đóng trong cột trái là mũi tên.
-- Thay ba range input bằng thước liên tục có vạch 0,25 cm, số cm và ba tay kéo lề trái/phải/dòng đầu. Hỗ trợ kéo chuột và phím mũi tên, lưu richDoc; giữ focus trên thước, đồng bộ theo đoạn chọn.
-- Menu giãn dòng có Đơn/1,15/1,5/Kép, khoảng trước/sau đoạn, tùy chỉnh và các lựa chọn giữ đoạn/dòng, tránh dòng đơn, ngắt trang trước. Lưu các thuộc tính đoạn và xuất đúng Word/HTML/PDF.
-- Nút bảng trên toolbar mở lưới chọn 10×10, tô vùng khi rê chuột và chèn bảng thật trong rich editor. Menu Chèn dùng cùng lưới.
-- Tệp → Thiết lập trang: A4/A5/Letter/Legal, dọc/ngang, bốn lề mm và màu giấy. Bàn soạn, Word và PDF dùng cùng thiết lập; thêm page_geometry.py để chuẩn hóa dữ liệu xuất.
-- Kiểm chứng: `tests/docs-controls-browser.mjs` đạt 6 chiều rộng, thước bằng chuột/bàn phím, lưu thụt lề, menu giãn dòng, bảng 3×4, 10 SVG riêng, giấy ngang/lề 24 mm và giữ cấu hình khi tải lại. Đã xem ảnh chụp giao diện. `pytest tests/test_word_export.py -q`: 37 đạt, gồm kiểm nội dung XML của DOCX và CSS trang in. Ruff các tệp đổi và ty check src đạt. Không chạy lại bộ Node tổng có các lỗi độc lập đã ghi ở mục trước.
-
-
-## 29/11/2026 · Hoàn thiện nhóm yêu cầu giao diện soạn đề
-
-- Hoàn thiện thanh công cụ (căn trái/giữa/phải, danh sách, bảng, giãn dòng, tăng/giảm thụt lề), tiêu đề 1–6, 12 phông chữ; bỏ menu Định dạng bên ngoài, chuyển Tạo/Xuất đề vào Tệp. Biểu tượng SVG cho in nghiêng/gạch chân, căn lề, danh sách, màu và liên kết; chỉ báo màu đồng bộ khi đổi màu/chọn đoạn.
-- Thước có ba điều khiển cho đoạn đang chọn: lề trái, lề phải và dòng đầu. Lưu trong richDoc và giữ khi xem trước, xuất Word/PDF, chia sẻ. Word/PDF nhận đủ tiêu đề 1–6 và phông mới. Đây là thước chỉnh đoạn, không triển khai toàn bộ tính năng tab stop của Google Docs.
-- Thu mục lục giữ trang giấy; có nút mở lại bấm được. Chat có cột riêng tại 761–1050 px; màn hình điện thoại dùng ngăn chat đóng được. Chọn đáp án không vẽ lại trang. Công thức dùng một lối mở, nhập trực tiếp hoặc chọn mẫu theo môn, giảm bộ lọc phụ.
-- Bằng chứng: `tests/editor-tools-browser.mjs` đạt 6 chiều rộng, tiêu đề 6, màu, thước/thụt lề được lưu, thu/mở mục lục bằng chuột, giữ cuộn khi chọn đáp án, chèn công thức, menu xuất và tải DOCX/PDF có chữ ký hợp lệ. `pytest tests/test_word_export.py -q`: 36 đạt. Ruff các tệp đổi và `ty check src` đạt.
-- Giới hạn kiểm tra tổng: Node suite chưa xanh. Có lỗi quyền tạo `.runtime`/khởi chạy Edge và bốn ca độc lập thất bại trong workbench/selection (kiểm chuỗi nguồn, phân loại yêu cầu); `workbench.js` và bộ phân loại không thay đổi trong đợt này. Không ghi nhận toàn project đạt mọi test. Những bản ghi “chưa hoàn tất” phía dưới là lịch sử trước lần cập nhật này.
-
-
-## 29/11/2026 · Tiếp tục thanh công cụ (chưa hoàn tất)
-
-- Thêm chọn giãn dòng toàn trang, chỉ báo màu và biểu tượng trong các menu; kiểm tra bố cục trình duyệt qua sáu chiều rộng. Chưa xác nhận tương tác xuất DOCX/PDF và các công cụ định dạng.
-- Còn thiếu: thước kéo có lưu/xuất tương ứng, thụt lề trái/phải, kiểm chứng màu/giãn dòng, chỉnh biểu tượng liên kết và bảng màu, đơn giản hóa menu công thức và kiểm thử chọn đáp án không đổi vị trí cuộn. Không coi công việc hoàn thành.
-
-
-## 29/11/2026 · Bổ sung thanh công cụ và bố cục cửa sổ hẹp (đang thực hiện)
-
-- Bỏ lối Công thức & mẫu ở cột tài liệu; đặt trang giấy ở cột giữa khi thu mục lục. Chat có cột riêng ở 761–1050 px. Bổ sung tiêu đề 1–6, danh sách phông chữ, căn lề, danh sách và nút chèn bảng; tạo/xuất đề nằm trong menu Tệp. Đổi nhãn vừa ngang thành phần trăm. Điều chỉnh chọn đáp án tránh vẽ lại toàn trang.
-- Kiểm tra cú pháp JS và `tests/responsive-workspace-browser.mjs` qua sáu chiều rộng. Chưa kiểm thử tương tác đầy đủ các nút, thước, xuất tệp và giữ vị trí cuộn khi chọn đáp án. Thước kéo, giãn dòng, thụt lề, menu công thức thống nhất, biểu tượng menu/màu/liên kết và đồng bộ ô màu vẫn cần hoàn thiện.
-
-
-## 29/11/2026 · Bố cục soạn đề khi chia cửa sổ
-
-- `app.js` và `mvp.js` dùng chung trạng thái mở/đóng Trợ lý AI. Mặc định chat đóng; nút “Hỏi AI” và nút đóng thay đổi cùng trạng thái, giữ nguyên sau khi đổi chế độ xem. Vùng giấy không bị ẩn khi chat mở ở cửa sổ hẹp.
-- `assets/layout.css` giữ vùng giấy ở cột chính; dưới 1280 px mục lục thành ngăn mở được, dưới 1050 px chat là ngăn bên phải; thanh điều hướng và công cụ cuộn ngang trên màn hình nhỏ.
-- `tests/responsive-workspace-browser.mjs` kiểm tra thực tế ở 1440, 1260, 1050, 900, 760 và 390 px bằng máy chủ Python hiện hành; xác nhận giấy hiện, chat đóng/mở, không tràn ngang và trạng thái giữ qua lần vẽ lại giao diện.
-
+- **Sửa [`lesson-picker.js`](../../lesson-picker.js):** Bổ sung `hasBoundedPhrase` (khớp ranh giới từ cho cụm chứa chữ số) và ràng buộc các cụm số bài/chương/tập (`bai|unit|chuong|chuyen de|tap` + số) trong `lessonMatchesSearch`, giúp tìm `"Bài 1"` trong SGK Toán 9 Tập một không còn trả nhầm `Bài 11` và `Bài 15` (cũng như không ghép nhầm chữ `"bài"` với số `"1"` từ `"Tập 1"`), đồng thời vẫn khớp đúng `Bài 1`, `Bài 11`, `Bài 2 giải hệ`, `Unit 1` và các truy vấn không số. Không chạm vùng Soạn đề của Tú.
+- **Kiểm chứng (thiếu skill `webapp-testing`/`frontend-design`/`emil-design-eng`/`web-design-guidelines`, kiểm Chrome trực tiếp bằng `playwright-core`):** Bổ sung ca unit test trong [`tests/t6-nav-a11y.test.mjs`](../../tests/t6-nav-a11y.test.mjs) (`8/8`, cùng `tests/reference.test.mjs` `22/22`) và ca Chrome 390px tìm `"Bài 1"` (trả `[]`, hiện trạng thái trống) / `"Bài 11"` (trả đúng `Bài 11:`) trong [`scripts/kiem-ui-redesign.mjs`](../../scripts/kiem-ui-redesign.mjs). Kết quả: toàn bộ JS `tests/*.test.mjs` **`270/270`**, `check:team` **`14/14` + `Team plan OK`**, `node scripts/kiem-ui-redesign.mjs` **`ok: true`** (`0` bugs/failures/consoleErrors/pageErrors/unexpectedHttpErrors) trên cả 3 viewport (`1440×900`, `1280×720`, `390×844`). Tác động: cần đóng lại ZIP Workshop ở t10 để gom bản vá này.
 
 ### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)
 

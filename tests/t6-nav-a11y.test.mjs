@@ -118,3 +118,50 @@ test('t6 · Tìm giải hệ phương trình giữ từ khóa phương pháp, lo
     true,
   );
 });
+
+test('t6 · Tìm theo số bài (Bài 1, Bài 11, Unit 1) khớp chính xác, không trả nhầm Bài 11/15 trong Toán 9 Tập một', () => {
+  const kntt9Tap1 = {
+    name: 'Toán 9 · Kết nối tri thức với cuộc sống · Tập một',
+    subject: 'Toán',
+    book: 'Kết nối tri thức với cuộc sống',
+    series: 'Kết nối tri thức với cuộc sống',
+    volume: 'Tập một',
+  };
+  const lessons = [
+    {chapter: 'Chương I: Phương trình và hệ hai phương trình bậc nhất hai ẩn', title: 'Bài 2: Giải hệ hai phương trình bậc nhất hai ẩn', pageRange: 'tr. 11-18'},
+    {chapter: 'Chương II: Phương trình và bất phương trình bậc nhất một ẩn', title: 'Bài 6: Bất phương trình bậc nhất một ẩn', pageRange: 'tr. 36-41'},
+    {chapter: 'Chương III: Căn bậc hai và căn bậc ba', title: 'Bài 9: Biến đổi đơn giản và rút gọn biểu thức chứa căn thức bậc hai', pageRange: 'tr. 56-64'},
+    {chapter: 'Chương IV: Hệ thức lượng trong tam giác vuông', title: 'Bài 11: Tỉ số lượng giác của góc nhọn', pageRange: 'tr. 69-75'},
+    {chapter: 'Chương V: Đường tròn', title: 'Bài 15: Độ dài của cung tròn, diện tích hình quạt tròn và vị trí tương đối', pageRange: 'tr. 92-102'},
+  ];
+
+  for (const lesson of lessons) {
+    assert.equal(lessonMatchesSearch(kntt9Tap1, lesson, 'Bài 1'), false, `Không được khớp nhầm "${lesson.title}" khi tìm "Bài 1"`);
+  }
+  assert.equal(lessonMatchesSearch(kntt9Tap1, lessons[3], 'Bài 11'), true);
+  assert.equal(lessonMatchesSearch(kntt9Tap1, lessons[4], 'Bài 11'), false);
+  assert.equal(lessonMatchesSearch(kntt9Tap1, lessons[0], 'Bài 2 giải hệ'), true);
+
+  // Không ghép nhầm token "bài" trong tiêu đề với số "1" từ "Tập 1"
+  const tap1Sample = {name: 'Toán 9 · Đại số THCS · Tập 1', subject: 'Toán', volume: 'Tập 1'};
+  assert.equal(lessonMatchesSearch(tap1Sample, {chapter: 'Phương trình', title: 'Lập hệ từ bài toán thực tế'}, 'Bài 1'), false);
+  assert.equal(lessonMatchesSearch(tap1Sample, {chapter: 'Chương I', title: 'Bài 2: Giải hệ'}, 'Bài 1'), false);
+
+  // Khớp đúng khi thật sự có Bài 1 (ở title hoặc chapter) và phân biệt Unit 1 với Unit 11
+  assert.equal(
+    lessonMatchesSearch({name: 'Chuyên đề Toán 10', subject: 'Toán'}, {chapter: 'Chuyên đề 1', title: 'Bài 1: Hệ phương trình bậc nhất ba ẩn'}, 'Bài 1'),
+    true,
+  );
+  assert.equal(
+    lessonMatchesSearch({name: 'Ngữ văn 9 · Tập một', subject: 'Ngữ văn'}, {chapter: 'Bài 1: Thế giới kì ảo', title: 'Đọc hiểu truyện truyền kì'}, 'Bài 1'),
+    true,
+  );
+  assert.equal(
+    lessonMatchesSearch({name: 'Tiếng Anh 9 · Global Success', subject: 'Tiếng Anh'}, {chapter: 'Unit 1', title: 'Unit 1: Local community'}, 'Unit 1'),
+    true,
+  );
+  assert.equal(
+    lessonMatchesSearch({name: 'Tiếng Anh 9 · Global Success', subject: 'Tiếng Anh'}, {chapter: 'Unit 11', title: 'Unit 11: Electronic devices'}, 'Unit 1'),
+    false,
+  );
+});
