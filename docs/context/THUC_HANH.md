@@ -1,8 +1,15 @@
 # Bàn giao: xây app và kiểm thử
 
-Cập nhật: 28/11/2026.
+Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
+
+### 29/11/2026 · Kiểm thử `codex/ban-thu-13` tại `a207616` và ghi lỗi
+
+- Kiểm trên worktree sạch, nhánh `codex/kiem-thu-ban-thu-13`. Báo cáo chi tiết: [KIEM_THU_BAN_THU_13_29_11.md](../testing/KIEM_THU_BAN_THU_13_29_11.md). Chỉ thêm tài liệu, không sửa code.
+- pytest 1.104 đạt, 5 bỏ qua. Ruff, format, ty đạt. `npm test` 269/269. `check:team` 14/14. `kiem-ui-redesign.mjs` đạt khi có vá `.mjs`.
+- Lỗi chặn L01: trên Windows có registry `HKCR\.mjs = text/plain`, `local_workspace.py` trả `katex.mjs` dạng `text/plain` nên bàn soạn không tải. Lỗi có từ Bản thử 59 và vẫn còn. Cần sửa trước khi phát hành ZIP tiếp theo.
+- Góp ý L02–L04: chữ gợi ý câu mới là nội dung thật, Ctrl+Z hoàn tác cả cụm và mất focus, bố cục ô cỡ chữ và trang A4 ở khổ hẹp. Chưa kiểm T04 với AI thật.
 
 ### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)
 
