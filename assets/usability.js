@@ -1,3 +1,4 @@
+import {mountEditorTools} from './editor-tools.js';
 // Trạng thái trình bày giữ tách biệt khỏi dữ liệu đề, lịch sử hoàn tác và phạm vi trợ lý.
 let ctx,body,observer,layoutObserver,initialized=false,expanded=false,fitZoom=true,workspaceObserver;
 const positions=new Map(),$=s=>document.querySelector(s);
@@ -10,7 +11,7 @@ function goLatest(){if(!body)return;if(isShowingWelcome()){body.scrollTop=0;pain
 function closeOptions(focus=false){const panel=$('.ux-chat-options');if(!panel||panel.hidden)return;panel.hidden=true;const button=$('[data-ux-action=options]');button?.setAttribute('aria-expanded','false');if(focus)button?.focus();}
 function closeAttachments(focus=false){const panel=$('.ux-attach-menu');if(!panel||panel.hidden)return;panel.hidden=true;const button=$('[data-ux-action=attach]');button?.setAttribute('aria-expanded','false');if(focus)button?.focus();}
 function setExpanded(value){expanded=value;$('.assistant')?.classList.toggle('ux-expanded',value);const button=$('[data-ux-action=expand]');if(button){button.setAttribute('aria-pressed',String(value));button.setAttribute('aria-label',value?'Thu gọn trò chuyện':'Mở rộng trò chuyện');button.title=button.getAttribute('aria-label');button.textContent=value?'⤡':'⤢';}}
-function fitPaper(){if(!fitZoom)return;const paper=$('.paper'),scroll=$('.paper-scroll'),select=$('#zoom');if(!paper||!scroll||!select)return;const style=getComputedStyle(scroll),available=scroll.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-4,width=paper.querySelector('.document-page')?.offsetWidth||paper.offsetWidth||920,scale=Math.max(.2,Math.min(1,available/width));if(Math.abs((Number(paper.style.zoom)||1)-scale)>.001)paper.style.zoom=String(scale);const fitOpt=select.querySelector('[value=fit]');if(fitOpt)fitOpt.textContent='Vừa ngang ('+Math.round(scale*100)+'%)';}
+function fitPaper(){if(!fitZoom)return;const paper=$('.paper'),scroll=$('.paper-scroll'),select=$('#zoom');if(!paper||!scroll||!select)return;const style=getComputedStyle(scroll),available=scroll.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-4,width=paper.querySelector('.document-page')?.offsetWidth||paper.offsetWidth||920,scale=Math.max(.2,Math.min(1,available/width));if(Math.abs((Number(paper.style.zoom)||1)-scale)>.001)paper.style.zoom=String(scale);const fitOpt=select.querySelector('[value=fit]');if(fitOpt)fitOpt.textContent=Math.round(scale*100)+'%';}
 function updateViewport(){const viewport=window.visualViewport;if(!viewport||viewport.scale===1)document.documentElement.style.setProperty('--chat-viewport-height',(viewport?.height||innerHeight)+'px');resizeInput();fitPaper();}
 function syncTimePresetSelect(){
  const compose=$('.chat-compose');
@@ -30,7 +31,7 @@ function syncTimePresetSelect(){
   select.setAttribute('data-ux-time-select','');
   select.setAttribute('aria-label','Thời gian chạy AI');
   select.title='Thời gian chạy AI';
-  select.innerHTML='<option value="fast">Thời gian: Nhanh (2p · API nhanh)</option><option value="standard">Thời gian: Chuẩn (5p · AGY)</option><option value="deep">Thời gian: Kỹ sâu (20p · AGY)</option><option value="extended">Thời gian: Sâu (60p · AGY)</option>';
+  select.innerHTML='<option value="fast">Thời gian: Nhanh (2 phút)</option><option value="standard">Thời gian: Chuẩn (5 phút)</option><option value="deep">Thời gian: Kỹ sâu (20 phút)</option><option value="extended">Thời gian: Sâu (60 phút)</option>';
   const send=bottom.querySelector('button[type=submit]');
   if(send)send.before(select);else bottom.append(select);
  }
@@ -39,6 +40,7 @@ function syncTimePresetSelect(){
  if(select.value!==activePreset)select.value=activePreset;
 }
 export function mountUsability(context){
+ mountEditorTools(context);
  ctx=context;
  const assistant=$('.assistant'),head=$('.assistant-head .row');
  if(!assistant||!head)return;
@@ -50,7 +52,7 @@ export function mountUsability(context){
   panel.innerHTML='<strong>Cài đặt trò chuyện</strong><p>Áp dụng cho đề đang mở</p><div class="ux-mode-slot"></div>';
   const options=$('.studio-ai-options');if(options)panel.append(options);
   const actions=document.createElement('div');actions.className='ux-option-actions';
-  for(const action of ['connections','reset-chat']){const button=head.querySelector('[data-action='+action+']');if(button){button.textContent=action==='connections'?'Kết nối mô hình AI':'Xóa hội thoại…';actions.append(button);}}
+  for(const action of ['connections','reset-chat']){const button=head.querySelector('[data-action='+action+']');if(button){button.textContent=action==='connections'?'Trạng thái AI của hệ thống':'Xóa hội thoại…';actions.append(button);}}
   panel.append(actions);assistant.append(panel);
  }
  if(!head.querySelector('[data-ux-action="expand"]')){

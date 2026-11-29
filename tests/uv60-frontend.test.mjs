@@ -55,12 +55,12 @@ test('UV60 BUG-P1-01 & BUG-P1-02: buildBankPayload gửi top-level subject/grade
   assert.ok(studioSrc.includes('Math.abs(value*20-Math.round(value*20))>0.001'));
 });
 
-test('UV60 BUG-P1-05: Nhãn preset AGY đồng nhất và CSS matrix-live-steps tắt đánh số mặc định <ol>', () => {
+test('UV60 BUG-P1-05: Nhãn thời gian đồng nhất, không gắn cứng nhà cung cấp và CSS tắt đánh số mặc định', () => {
   const expected = new Map([
-    ['fast', 'Thời gian: Nhanh (2p · API nhanh)'],
-    ['standard', 'Thời gian: Chuẩn (5p · AGY)'],
-    ['deep', 'Thời gian: Kỹ sâu (20p · AGY)'],
-    ['extended', 'Thời gian: Sâu (60p · AGY)'],
+    ['fast', 'Thời gian: Nhanh (2 phút)'],
+    ['standard', 'Thời gian: Chuẩn (5 phút)'],
+    ['deep', 'Thời gian: Kỹ sâu (20 phút)'],
+    ['extended', 'Thời gian: Sâu (60 phút)'],
   ]);
   for (const [id, label] of CHAT_TIME_PRESETS) {
     assert.equal(label, expected.get(id));
