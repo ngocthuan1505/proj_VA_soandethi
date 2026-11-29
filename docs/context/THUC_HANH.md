@@ -4,6 +4,12 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 30/11/2026 · t3 · Luồng AGY CLI trên Windows
+
+- Đã đối chiếu `agy --help` trên Windows với AGY CLI 1.5.20. [Adapter AGY](../../backend/src/mach_backend/agy_cli_model.py) gửi prompt dài dạng UTF-8 qua `stdin`, đồng thời đọc `stdout` và `stderr` để tiếp tục phát delta. Khi CLI thoát lỗi, adapter trả thông báo cố định và ánh xạ sang `provider_quota`, `provider_auth` hoặc `unsupported_model` để bộ định tuyến có thể chuyển kênh.
+- [Ca hồi quy](../../backend/tests/test_agy_cli_pipes.py) chạy tiến trình Python con thật trên Windows và kiểm tra 1 MiB trên `stderr`, prompt dài, delta trước EOF, timeout và mã lỗi đã che dữ liệu. Nhóm kiểm AGY đạt 33 ca. `uv sync --frozen`, Ruff trên hai tệp t3 và `ty check src` đạt.
+- Bên báo cáo có thể dùng kết quả này làm bằng chứng adapter giải phóng pipe và giữ hợp đồng mã lỗi. Đã kiểm CLI thật ở mức trợ giúp và kiểm luồng bằng fixture. Còn cần smoke sinh đề qua tài khoản AGY thật nếu nghiệm thu tích hợp yêu cầu.
+
 ### 29/11/2026 · QA 25 lỗi · t12 hồi quy JavaScript và nghiệm thu Chrome
 
 - Hoàn tất kiểm tra và nghiệm thu [`tests/qa-25-bugs.test.mjs`](../../tests/qa-25-bugs.test.mjs) (**6/6 ca**, 0 ca bỏ qua khi chạy với `QA_EVIDENCE_DIR=outputs/qa-25-bugs-t12`), giữ nguyên bộ E2E trình chiếu `t6` hiện hành:
