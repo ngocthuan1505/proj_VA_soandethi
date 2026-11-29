@@ -34,12 +34,15 @@ from mach_backend.ai_service import OllamaProvider
 from mach_backend.deepseek_model import current_official_model, is_valid_gateway_model
 from mach_backend.gemini_model import (
     _VERTEX_DISABLED_KEY_HASHES,
+    GEMINI_ENDPOINT,
     GEMINI_MODEL,
     GEMINI_MODELS,
+    GEMINI_NATIVE_MODELS,
     VERTEX_EXPRESS_BASE,
     GeminiKeyPool,
     _vertex_key_hash,
     clean_api_key,
+    gemini_model_candidates,
     is_vertex_express_key,
 )
 from mach_backend.local_credentials import LocalConnectionStore
@@ -851,6 +854,7 @@ def _resolve_health_inputs(
         ds_spent_session = float(ds_cfg.get("spentSessionUsd") or 0.0)
         ds_spent_total = float(ds_cfg.get("spentTotalUsd") or 0.0)
         gemini_free_tier = bool(gemini_cfg.get("freeTierConfirmed", True))
+        gemini_auto_fallback = bool(gemini_cfg.get("autoFallback", True))
         gemini_model = str(gemini_cfg.get("model") or GEMINI_MODEL)
         raw_g_keys: list[str] = []
         for source in (secret_map, secret_map.get("gemini") or {}, gemini_cfg):
@@ -893,6 +897,7 @@ def _resolve_health_inputs(
         ds_spent_session = float(getattr(config, "deepseek_spent_session_usd", 0.0) or 0.0)
         ds_spent_total = float(getattr(config, "deepseek_spent_total_usd", 0.0) or 0.0)
         gemini_free_tier = bool(getattr(config, "gemini_free_tier", False))
+        gemini_auto_fallback = bool(getattr(config, "gemini_auto_fallback", True))
         gemini_model = str(getattr(config, "gemini_model", GEMINI_MODEL) or GEMINI_MODEL)
         raw_g_keys = list(getattr(config, "all_gemini_keys", ()) or ())
         if not raw_g_keys:
@@ -924,6 +929,7 @@ def _resolve_health_inputs(
             "dsSpentSession": round(ds_spent_session, 4),
             "dsSpentTotal": round(ds_spent_total, 4),
             "geminiFreeTier": gemini_free_tier,
+            "geminiAutoFallback": gemini_auto_fallback,
             "geminiModel": gemini_model,
             "geminiKeys": raw_g_keys,
             "keyPool": key_pool,
@@ -1288,6 +1294,106 @@ async def probe_providers_health(
             await http_client.aclose()
 
 
+async def _probe_gemini(
+    state: dict[str, Any],
+    client: httpx.AsyncClient,
+    model: str,
+    payload: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if model not in GEMINI_MODELS:
+        return {
+            "ok": False,
+            "status": "unsupported_model",
+            "message": "Model kiểm tra Gemini chưa được cho phép.",
+        }
+
+    keys: dict[str, int] = {}
+    for slot, raw in enumerate(state["geminiKeys"][:8], start=1):
+        try:
+            keys.setdefault(clean_api_key(raw), slot)
+        except AIError:
+            continue
+    chat = bool(payload and payload.get("testChat"))
+    candidates = gemini_model_candidates(model, auto_fallback=state["geminiAutoFallback"])
+    result: dict[str, Any] = {
+        "ok": False,
+        "status": "unconfigured",
+        "message": "Chưa có khóa Gemini hợp lệ để kiểm tra.",
+    }
+    for candidate in candidates:
+        unavailable: dict[str, int] = {}
+        for key, slot in keys.items():
+            vertex = is_vertex_express_key(key) and _vertex_key_hash(key) not in (
+                _VERTEX_DISABLED_KEY_HASHES
+            )
+            try:
+                if vertex:
+                    response = await client.post(
+                        f"{VERTEX_EXPRESS_BASE}/{candidate}:generateContent",
+                        json={
+                            "contents": [{"role": "user", "parts": [{"text": "OK"}]}],
+                            "generationConfig": {"maxOutputTokens": 16},
+                        },
+                        headers={"x-goog-api-key": key},
+                        timeout=8.0,
+                        follow_redirects=False,
+                    )
+                elif chat:
+                    response = await client.post(
+                        GEMINI_ENDPOINT,
+                        json={
+                            "model": candidate,
+                            "messages": [{"role": "user", "content": "OK"}],
+                            "max_tokens": 16,
+                        },
+                        headers={"Authorization": "Bearer " + key},
+                        timeout=8.0,
+                        follow_redirects=False,
+                    )
+                else:
+                    response = await client.get(
+                        f"{GEMINI_NATIVE_MODELS}/{candidate}",
+                        headers={"x-goog-api-key": key},
+                        timeout=5.0,
+                        follow_redirects=False,
+                    )
+            except httpx.HTTPError:
+                result = {
+                    "ok": False,
+                    "status": "unreachable",
+                    "message": "Không kết nối được Gemini.",
+                }
+                continue
+            status = response.status_code
+            if response.is_success:
+                return {
+                    "ok": True,
+                    "status": "ready",
+                    "message": f"Khóa Gemini số {slot} sẵn sàng với model {candidate}.",
+                    "requestedModel": model,
+                    "checkedModel": candidate,
+                    "keySlot": slot,
+                }
+            failure, message = {
+                401: ("auth_error", "Khóa Gemini bị từ chối."),
+                403: ("auth_error", "Khóa Gemini bị từ chối."),
+                404: ("model_not_found", "Model Gemini chưa khả dụng."),
+                429: ("rate_limited", "Khóa Gemini đang chạm hạn mức."),
+            }.get(status, ("http_error", "Gemini trả lỗi."))
+            result = {
+                "ok": False,
+                "status": failure,
+                "httpStatus": status,
+                "message": f"{message} HTTP {status}.",
+            }
+            if status == 404:
+                unavailable[key] = slot
+        if not unavailable:
+            break
+        keys = unavailable
+    return {"requestedModel": model, **result}
+
+
 async def test_single_provider(
     provider: str,
     config: Any,
@@ -1342,85 +1448,9 @@ async def test_single_provider(
                     },
                     secret_list,
                 )
-            first_key = extract_api_key_token(state["geminiKeys"][0])
             test_model = str((payload or {}).get("model") or state["geminiModel"] or GEMINI_MODEL)
-            try:
-                if is_vertex_express_key(first_key):
-                    resp = await http_client.post(
-                        f"{VERTEX_EXPRESS_BASE}/{test_model}:generateContent",
-                        json={
-                            "contents": [{"role": "user", "parts": [{"text": "OK"}]}],
-                            "generationConfig": {"maxOutputTokens": 4},
-                        },
-                        headers={"Content-Type": "application/json", "x-goog-api-key": first_key},
-                        timeout=8.0,
-                    )
-                else:
-                    resp = await http_client.get(
-                        f"{GEMINI_BASE}/models?pageSize=1",
-                        headers={"x-goog-api-key": first_key},
-                        timeout=5.0,
-                    )
-                if resp.status_code in {401, 403}:
-                    return redact_secrets(
-                        {
-                            "provider": "gemini",
-                            "ok": False,
-                            "status": "auth_error",
-                            "httpStatus": resp.status_code,
-                            "message": f"Khóa Gemini bị từ chối (HTTP {resp.status_code}).",
-                            **summary,
-                        },
-                        secret_list,
-                    )
-                if resp.status_code == 429:
-                    return redact_secrets(
-                        {
-                            "provider": "gemini",
-                            "ok": False,
-                            "status": "rate_limited",
-                            "httpStatus": 429,
-                            "message": (
-                                "Khóa Gemini đang chạm hạn mức 429; thử khóa dự phòng "
-                                "hoặc chờ phục hồi."
-                            ),
-                            **summary,
-                        },
-                        secret_list,
-                    )
-                if resp.status_code >= 300:
-                    return redact_secrets(
-                        {
-                            "provider": "gemini",
-                            "ok": False,
-                            "status": "http_error",
-                            "httpStatus": resp.status_code,
-                            "message": f"Gemini trả HTTP {resp.status_code}.",
-                            **summary,
-                        },
-                        secret_list,
-                    )
-                return redact_secrets(
-                    {
-                        "provider": "gemini",
-                        "ok": True,
-                        "status": "ready",
-                        "message": "Khóa Gemini sẵn sàng.",
-                        **summary,
-                    },
-                    secret_list,
-                )
-            except httpx.HTTPError as exc:
-                return redact_secrets(
-                    {
-                        "provider": "gemini",
-                        "ok": False,
-                        "status": "unreachable",
-                        "message": f"Không kết nối được Gemini: {exc}",
-                        **summary,
-                    },
-                    secret_list,
-                )
+            result = await _probe_gemini(state, http_client, test_model, payload)
+            return redact_secrets({"provider": "gemini", **summary, **result}, secret_list)
         return {
             "provider": target,
             "ok": False,

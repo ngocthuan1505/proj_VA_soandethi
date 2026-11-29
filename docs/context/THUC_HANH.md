@@ -4,6 +4,13 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 30/11/2026 · t2 · Gemini và probe khóa dự phòng
+
+- [Adapter Gemini](../../backend/src/mach_backend/gemini_model.py) dùng `json_object` với JSON Schema trong prompt cho schema có union hoặc tham chiếu. Python tiếp tục kiểm cấu trúc, công cụ và đáp án theo hợp đồng hiện hành. Log lưu phản hồi đã che khóa và action chuẩn hóa để audit đối chiếu quá trình sửa. Adapter tự cấp `CallBudget` tối đa 64 lượt khi bên gọi chưa truyền ngân sách.
+- [Probe Gemini](../../backend/src/mach_backend/poc_connections.py) kiểm model cấu hình theo từng loại khóa, thử khóa dự phòng khi bị từ chối hoặc chạm hạn mức và kiểm model khác khi gặp 404 nếu bật `autoFallback`. Kết quả nêu `requestedModel`, `checkedModel` và `keySlot` khi tìm được kết nối. [Gemini Models API](https://aistudio.google.com/api-reference/models) · [Vertex Express REST](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/express-mode/api-reference).
+- Nhóm kiểm Gemini, probe, router và SSE đạt **90 ca pytest**. Mock kiểm schema hỗn hợp, lượt thứ chín, trần ngân sách, xoay khóa 403/429, đổi model 404, che khóa và audit sửa đề trước khi giáo viên xác nhận. `uv sync --frozen`, Ruff check/format và ty đạt.
+- Bên lý thuyết có thể dùng kết quả làm bằng chứng hợp đồng sinh đề và chuyển dự phòng trong fixture. Còn cần smoke bằng tài khoản Gemini được phép để xác nhận độ khả dụng và chất lượng trên model thật.
+
 ### 30/11/2026 · t1 · Bốn ma trận và hợp đồng Python–UI
 
 - [Fixture Workshop](../../tests/fixtures/gdpt-2018-workshop.json) ghi nguồn, vị trí đối chiếu và số liệu kỳ vọng. Phụ lục CV 7991 cung cấp tỉ lệ điểm 3–2–2–3 và Biết/Hiểu/Vận dụng 40/30/30. Mẫu Workshop dùng 21 câu. Quyết định 764/QĐ-BGDĐT cung cấp cơ cấu Toán 12+4+6, Ngoại ngữ 40×0,25 điểm và Tin học có 24 câu nhiều lựa chọn cùng 2 câu đúng/sai bắt buộc. Hai câu đúng/sai tự chọn bổ sung 2 điểm cho từng hướng. YCCĐ trong fixture là nội dung minh họa biên soạn từ các nguồn dẫn.

@@ -10,8 +10,18 @@ from test_local_workspace import AgentModelFixture, generate
 from test_local_workspace import workspace as workspace
 
 from mach_backend.ai_contract import AIError
-from mach_backend.gemini_model import GEMINI_MODEL, GEMINI_MODELS, GeminiKeyPool, GeminiModel
+from mach_backend.gemini_model import (
+    DEFAULT_MAX_CALLS,
+    GEMINI_ENDPOINT,
+    GEMINI_MODEL,
+    GEMINI_MODELS,
+    VERTEX_EXPRESS_BASE,
+    GeminiKeyPool,
+    GeminiModel,
+)
 from mach_backend.local_workspace import create_app
+from mach_backend.matrix_agent import MixedContentReviews
+from mach_backend.mixed_questions import MixedDraftBatch
 from mach_backend.poc_matrix import RunLog
 from mach_backend.poc_policy import CallBudget
 
@@ -24,7 +34,8 @@ def response(status=200):
         json={
             "choices": [
                 {"finish_reason": "stop", "message": {"role": "assistant", "content": "Fixture"}}
-            ]
+            ],
+            "usage": {KEY: BACKUP},
         }
         if status == 200
         else {"error": {"message": "Fixture " + KEY + " " + BACKUP}},
@@ -114,13 +125,14 @@ def test_other_failures_do_not_switch_models(tmp_path, status):
     assert seen == [GEMINI_MODEL]
 
 
-def test_invalid_key_tries_backup_and_is_not_retried_on_other_models(tmp_path):
+@pytest.mark.parametrize("status", [401, 403])
+def test_invalid_key_tries_backup_and_is_not_retried_on_other_models(tmp_path, status):
     pool, seen = GeminiKeyPool(KEY, BACKUP), []
 
     def respond(request):
         key = request.headers["authorization"][7:]
         seen.append(key)
-        return response(401 if key == KEY else 200)
+        return response(status if key == KEY else 200)
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
@@ -130,6 +142,107 @@ def test_invalid_key_tries_backup_and_is_not_retried_on_other_models(tmp_path):
 
     asyncio.run(run())
     assert seen == [KEY, BACKUP, BACKUP]
+
+
+def test_default_budget_allows_ninth_call_and_stops_at_limit(tmp_path):
+    seen = []
+
+    def respond(request):
+        seen.append(request)
+        return response()
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            model = GeminiModel(client, KEY, RunLog(tmp_path / "budget"))
+            for _ in range(DEFAULT_MAX_CALLS):
+                assert (await model("agent", {"messages": []}))["content"] == "Fixture"
+            with pytest.raises(AIError) as error:
+                await model("agent", {"messages": []})
+            assert error.value.code == "call_budget"
+
+    asyncio.run(run())
+    assert len(seen) == DEFAULT_MAX_CALLS > 9
+
+
+def test_mixed_schemas_use_json_object_and_python_checks_arguments(tmp_path):
+    draft_schema = MixedDraftBatch.model_json_schema()
+    review_schema = MixedContentReviews.model_json_schema()
+
+    def respond(request):
+        payload = json.loads(request.content)
+        prompt = payload["messages"][0]["content"]
+        if payload["response_format"] != {"type": "json_object"} or "tools" in payload:
+            return response(400)
+        if "MixedDraftQuestion" in prompt:
+            assert '"oneOf"' in prompt and '"$defs"' in prompt
+            result = {"action": "check_exam", "arguments": {"questions": []}}
+        else:
+            assert "MixedContentReview" in prompt and '"$defs"' in prompt
+            result = {"reviews": []}
+        reply = response().json()
+        reply["choices"][0]["message"]["content"] = json.dumps(result)
+        return httpx.Response(200, json=reply)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            model = GeminiModel(client, KEY, RunLog(tmp_path / "mixed"))
+            messages = [{"role": "user", "content": "Ma trận hỗn hợp."}]
+            draft = await model(
+                "agent",
+                {
+                    "messages": messages,
+                    "tools": [{"function": {"name": "check_exam", "parameters": draft_schema}}],
+                },
+            )
+            call = draft["tool_calls"][0]
+            assert call["id"] and call["function"]["name"] == "check_exam"
+            with pytest.raises(ValueError):
+                MixedDraftBatch.model_validate(call["function"]["arguments"])
+            review = await model(
+                "blind_content_check", {"messages": messages, "format": review_schema}
+            )
+            with pytest.raises(ValueError):
+                MixedContentReviews.model_validate_json(review["content"])
+
+    asyncio.run(run())
+
+
+def test_vertex_quota_rotates_to_developer_key_then_404_finds_available_model(tmp_path):
+    vertex_key = "AQ.fixture-vertex-quota"
+    developer_key = "AIza.fixture-developer-backup"
+    seen = []
+    log = RunLog(tmp_path / "mixed-endpoints")
+
+    def respond(request):
+        url = str(request.url)
+        if url.startswith(VERTEX_EXPRESS_BASE):
+            assert request.headers["x-goog-api-key"] == vertex_key
+            assert "authorization" not in request.headers
+            seen.append(("vertex", url.split("/")[-1].split(":")[0]))
+            return httpx.Response(429, json={"error": {"message": vertex_key + developer_key}})
+        assert url == GEMINI_ENDPOINT
+        assert request.headers["authorization"] == "Bearer " + developer_key
+        model = json.loads(request.content)["model"]
+        seen.append(("developer", model))
+        return response(200 if model == "gemini-2.5-pro" else 404)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            pool = GeminiKeyPool(vertex_key, developer_key)
+            model = GeminiModel(client, vertex_key, log, key_pool=pool)
+            assert (await model("agent", {"messages": []}))["content"] == "Fixture"
+            previous = len(seen)
+            assert (await model("agent", {"messages": []}))["content"] == "Fixture"
+            assert [call for call in seen[previous:] if call[0] == "developer"] == [
+                ("developer", "gemini-2.5-pro")
+            ]
+
+    asyncio.run(run())
+    assert seen[:2] == [("vertex", GEMINI_MODEL), ("developer", GEMINI_MODEL)]
+    assert seen[-1] == ("developer", "gemini-2.5-pro")
+    for path in log.directory.iterdir():
+        content = path.read_text(encoding="utf-8")
+        assert vertex_key not in content and developer_key not in content
 
 
 def test_native_document_request_uses_actual_fallback_model(tmp_path):
@@ -207,25 +320,36 @@ def test_fallback_keeps_agent_checks_audit_preview_and_teacher_confirmation(
         seen.append(payload["model"])
         if payload["model"] == GEMINI_MODEL:
             return response(429)
-        schema = json.dumps(payload.get("response_format", {}))
+        messages = payload["messages"]
+        schema = messages[0]["content"] + json.dumps(payload.get("response_format", {}))
         purpose = (
             "agent"
-            if "tools" in payload
+            if "Giao thức lượt này là JSON action" in schema
             else "blind_content_check"
             if "observedLevel" in schema
             else "explanation_check"
         )
-        message = await fixture(purpose, {"messages": payload["messages"]})
+        if purpose == "agent":
+            assert payload["response_format"] == {"type": "json_object"}
+            last_content = messages[-1]["content"]
+            if last_content.startswith('{"toolResult":'):
+                feedback = json.loads(last_content)
+                messages[-1] = {"role": "tool", "content": json.dumps(feedback["result"])}
+        message = await fixture(purpose, {"messages": messages})
+        if purpose == "agent":
+            function = message["tool_calls"][0]["function"]
+            message = {
+                "content": json.dumps(
+                    {"action": function["name"], "arguments": function["arguments"]}
+                )
+            }
         message["role"] = "assistant"
-        for call in message.get("tool_calls", []):
-            call["id"] = "fixture-call-" + str(len(seen))
-            call["function"]["arguments"] = json.dumps(call["function"]["arguments"])
         return httpx.Response(
             200,
             json={
                 "choices": [
                     {
-                        "finish_reason": "tool_calls" if message.get("tool_calls") else "stop",
+                        "finish_reason": "stop",
                         "message": message,
                     }
                 ]

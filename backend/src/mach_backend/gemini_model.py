@@ -18,19 +18,41 @@ from mach_backend.ai_safety import (
     sanitize_json_latex_escapes,
 )
 from mach_backend.ai_service import MAX_RESPONSE_BYTES
+from mach_backend.poc_policy import CallBudget
 
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+GEMINI_NATIVE_MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
 VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models"
 VERTEX_FALLBACK_MODEL = "gemini-2.5-flash"
 GEMINI_MODEL = "gemini-3.6-flash"
 GEMINI_FALLBACK_MODELS = (GEMINI_MODEL, "gemini-3.8-flash", "gemini-4-hydrogen")
 GEMINI_MODELS = (
-    GEMINI_MODEL,
-    "gemini-3.8-flash",
-    "gemini-4-hydrogen",
-    "gemini-2.5-flash",
+    *GEMINI_FALLBACK_MODELS,
+    VERTEX_FALLBACK_MODEL,
     "gemini-2.5-pro",
 )
+DEFAULT_MAX_CALLS = 64
+
+
+def _needs_json_prompt(schema: Any) -> bool:
+    if isinstance(schema, dict):
+        return any(key in schema for key in ("oneOf", "anyOf", "allOf", "$defs", "$ref")) or any(
+            _needs_json_prompt(value) for value in schema.values()
+        )
+    return isinstance(schema, list) and any(_needs_json_prompt(value) for value in schema)
+
+
+def gemini_model_candidates(model: str, *, auto_fallback: bool = True) -> tuple[str, ...]:
+    return (model, *(m for m in GEMINI_MODELS if m != model)) if auto_fallback else (model,)
+
+
+def _redact_log(value: Any, keys: Sequence[str]) -> Any:
+    if isinstance(value, dict):
+        return {redact_secrets(k, keys): _redact_log(v, keys) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_log(item, keys) for item in value]
+    return redact_secrets(value, keys)
+
 
 # Chỉ lưu sha256(key) trong RAM cho các khóa AQ. đã bị Vertex AI từ chối 403, không lưu khóa thô.
 _VERTEX_DISABLED_KEY_HASHES: set[str] = set()
@@ -106,6 +128,7 @@ class GeminiKeyPool:
             clean_api_key("")
         self.index, self.exhausted = 0, set()
         self.invalid = set()
+        self.unavailable_models: set[tuple[str, int, str]] = set()
         self.vertex_disabled_slots: set[int] = set()
         self.cooldown_seconds = cooldown_seconds
         self.cooldown_until: dict[tuple[str, int], float] = {}
@@ -145,14 +168,27 @@ class GeminiKeyPool:
             self.cooldown_until.pop(pair, None)
             self.exhausted.discard(pair)
 
-    def next_slot(self, model=GEMINI_MODEL):
+    def next_slot(self, model=GEMINI_MODEL, *, route="chat"):
         for _ in self.keys:
             slot = self.index
             self.index = (self.index + 1) % len(self.keys)
-            if slot not in self.invalid and (model, slot) not in self.exhausted:
+            if (
+                slot not in self.invalid
+                and (model, slot) not in self.exhausted
+                and (model, slot, route) not in self.unavailable_models
+            ):
                 return slot
         if len(self.invalid) == len(self.keys):
             raise AIError("provider_auth", "Các key Gemini chưa hợp lệ. Mở Kết nối để thay khóa.")
+        if all(
+            slot in self.invalid or (model, slot, route) in self.unavailable_models
+            for slot in range(len(self.keys))
+        ):
+            raise AIError(
+                "provider_model_not_found",
+                f"Model {model} chưa khả dụng trên endpoint Gemini (HTTP 404).",
+                http_status=404,
+            )
         raise AIError(
             "provider_quota", "Các key Gemini đã gặp giới hạn 429. Chờ quota phục hồi rồi thử lại."
         )
@@ -176,41 +212,40 @@ class GeminiModel:
                 "unsupported_model", "Chọn model Gemini trong danh sách Free tier đã kiểm."
             )
         self.client, self.log, self.model = client, log, model
-        self.budget = budget
+        self.budget = budget if budget is not None else CallBudget(max_calls=DEFAULT_MAX_CALLS)
+        self._retry_transient = budget is not None
         self.key_pool = key_pool or GeminiKeyPool(key)
         self.auto_fallback = auto_fallback
 
     async def __call__(self, purpose, body):
         self.key_pool.refresh_cooldowns()
+        route = "document" if "document" in body else "chat"
         has_vertex_key = any(
             is_vertex_express_key(k) and _vertex_key_hash(k) not in _VERTEX_DISABLED_KEY_HASHES
             for k in self.key_pool.keys
         )
-        if self.auto_fallback:
-            candidate_list = [
-                self.model,
-                *(m for m in GEMINI_FALLBACK_MODELS if m != self.model),
-            ]
-            if has_vertex_key and VERTEX_FALLBACK_MODEL not in candidate_list:
-                candidate_list.append(VERTEX_FALLBACK_MODEL)
-            candidates = tuple(candidate_list)
-        else:
-            candidates = (self.model,)
+        candidates = gemini_model_candidates(self.model, auto_fallback=self.auto_fallback)
         previous_model = self.model
         last_switch_status = 429
         last_switch_reason = "quota"
         last_not_found: AIError | None = None
         for actual_model in candidates:
-            try:
-                slot = self.key_pool.next_slot(actual_model)
-            except AIError as error:
-                if error.code != "provider_quota":
-                    raise
-                continue
-            if actual_model == VERTEX_FALLBACK_MODEL and (
-                not is_vertex_express_key(self.key_pool.keys[slot])
-                or _vertex_key_hash(self.key_pool.keys[slot]) in _VERTEX_DISABLED_KEY_HASHES
+            # Giữ thứ tự fallback của quota; thêm model 2.5 khi endpoint báo model không tồn tại.
+            if (
+                actual_model != self.model
+                and actual_model not in GEMINI_FALLBACK_MODELS
+                and not any(r == route for _, _, r in self.key_pool.unavailable_models)
+                and not (has_vertex_key and actual_model == VERTEX_FALLBACK_MODEL)
             ):
+                continue
+            try:
+                slot = self.key_pool.next_slot(actual_model, route=route)
+            except AIError as error:
+                if error.http_status == 404 and self.auto_fallback:
+                    last_not_found = error
+                    last_switch_status, last_switch_reason = 404, "not_found"
+                elif error.code != "provider_quota":
+                    raise
                 continue
             if actual_model != previous_model:
                 self.log.emit(
@@ -227,18 +262,31 @@ class GeminiModel:
                 try:
                     return await self._call_once(purpose, body, slot, actual_model)
                 except AIError as error:
-                    if error.http_status == 429 or error.code == "provider_auth":
+                    if error.http_status in {404, 429} or error.code == "provider_auth":
                         if error.code == "provider_auth":
                             self.key_pool.invalid.add(slot)
+                        elif error.http_status == 404:
+                            self.key_pool.unavailable_models.add((actual_model, slot, route))
+                            if not self.auto_fallback:
+                                raise
+                            last_not_found = error
                         else:
                             self.key_pool.mark_rate_limited(actual_model, slot)
                         try:
-                            previous, slot = slot, self.key_pool.next_slot(actual_model)
+                            previous, slot = (
+                                slot,
+                                self.key_pool.next_slot(actual_model, route=route),
+                            )
                         except AIError as exhausted:
-                            if exhausted.code != "provider_quota":
+                            if exhausted.code == "provider_auth" and error.code == "provider_auth":
+                                raise error from None
+                            if exhausted.code not in {"provider_quota", "provider_model_not_found"}:
                                 raise
-                            last_switch_status = 429
-                            last_switch_reason = "quota"
+                            last_switch_status, last_switch_reason = (
+                                (404, "not_found")
+                                if exhausted.http_status == 404
+                                else (429, "quota")
+                            )
                             break
                         self.log.emit(
                             "provider_key_switch",
@@ -262,14 +310,9 @@ class GeminiModel:
                             toEndpoint="generativelanguage",
                         )
                         continue
-                    elif error.code == "provider_model_not_found" and self.auto_fallback:
-                        last_not_found = error
-                        last_switch_status = 404
-                        last_switch_reason = "not_found"
-                        break
                     elif (
                         not retried
-                        and self.budget is not None
+                        and self._retry_transient
                         and error.http_status in {502, 503, 504}
                     ):
                         retried = True
@@ -361,10 +404,7 @@ class GeminiModel:
         return payload
 
     async def _call_once(self, purpose, body, slot, actual_model):
-        if self.budget:
-            self.budget.spend()
-        elif self.log.index >= 8:
-            raise AIError("model_call_limit", "Đã hết tám lần gọi API của tác vụ thử.")
+        self.budget.spend()
         batch_size = 0
         for tool in body.get("tools", []):
             questions = (
@@ -388,6 +428,10 @@ class GeminiModel:
             and _vertex_key_hash(active_key) not in _VERTEX_DISABLED_KEY_HASHES
         )
 
+        tools = body.get("tools") or []
+        json_tools = bool(tools) and (
+            is_vertex or any(_needs_json_prompt(tool["function"]["parameters"]) for tool in tools)
+        )
         if is_vertex:
             endpoint = f"{VERTEX_EXPRESS_BASE}/{actual_model}:generateContent"
             headers = {
@@ -396,35 +440,46 @@ class GeminiModel:
             }
             payload = self._build_vertex_express_payload(body, output_limit, actual_model)
         else:
+            request_body = structured_tool_request(body) if json_tools else body
             payload = {
                 "model": actual_model,
                 "stream": False,
                 "temperature": 0,
                 "max_tokens": output_limit,
-                "messages": gemini_messages(body["messages"]),
+                "messages": gemini_messages(request_body["messages"]),
             }
             if actual_model == "gemini-4-hydrogen":
                 # Hydrogen tính cả thinking trong trần token; 4096 có thể hết trước lời gọi tool.
                 payload.update(max_tokens=max(16384, output_limit), reasoning_effort="low")
-            if "tools" in body:
+            if "tools" in body and not json_tools:
                 payload["tools"] = body["tools"]
-            if "format" in body:
-                payload["response_format"] = {
-                    "type": "json_schema",
-                    "json_schema": {"name": "review", "strict": True, "schema": body["format"]},
-                }
-                if purpose.startswith("scoped_patch") or purpose == "question_check":
-                    # Union mảng phương án/barem bị API từ chối; Python vẫn kiểm toàn bộ schema.
+            if "format" in request_body:
+                schema = request_body["format"]
+                if (
+                    _needs_json_prompt(schema)
+                    or purpose.startswith("scoped_patch")
+                    or purpose == "question_check"
+                ):
                     payload["response_format"] = {"type": "json_object"}
-                    payload["messages"][0]["content"] += (
-                        " Trả JSON đúng schema sau, không dùng markdown: "
-                        + json.dumps(body["format"], ensure_ascii=False)
-                    )
+                    if not json_tools:
+                        messages = payload["messages"]
+                        if not messages or messages[0]["role"] != "system":
+                            messages.insert(0, {"role": "system", "content": ""})
+                        if "Trả đúng JSON theo schema:" not in messages[0]["content"]:
+                            messages[0]["content"] += (
+                                "\nTrả JSON đúng schema sau, không dùng markdown: "
+                                + json.dumps(schema, ensure_ascii=False)
+                            )
+                else:
+                    payload["response_format"] = {
+                        "type": "json_schema",
+                        "json_schema": {"name": "review", "strict": True, "schema": schema},
+                    }
             endpoint = GEMINI_ENDPOINT
             headers = {"Authorization": "Bearer " + active_key}
             if "document" in body:
                 # PDF/ảnh dùng inlineData của API native; không coi nhị phân là văn bản.
-                endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{actual_model}:generateContent"
+                endpoint = f"{GEMINI_NATIVE_MODELS}/{actual_model}:generateContent"
                 headers = {"x-goog-api-key": active_key}
                 payload = {
                     "contents": [
@@ -445,7 +500,7 @@ class GeminiModel:
                 }
         self.log.index += 1
         index, started = self.log.index, time.perf_counter()
-        self.log.write(f"call-{index:02}-request.json", redact_secrets(payload, self.key_pool.keys))
+        self.log.write(f"call-{index:02}-request.json", _redact_log(payload, self.key_pool.keys))
         self.log.emit(
             "model_start", modelCall=index, purpose=purpose, model=actual_model, keySlot=slot + 1
         )
@@ -456,7 +511,7 @@ class GeminiModel:
                 endpoint,
                 json=payload,
                 headers=headers,
-                timeout=180,
+                timeout=min(180, self.budget.remaining()),
                 follow_redirects=False,
             ) as response:
                 async for chunk in response.aiter_bytes():
@@ -482,8 +537,7 @@ class GeminiModel:
                     if is_vertex and response.status_code == 403:
                         err_msg_lower = str(details.get("message", "")).casefold()
                         if (
-                            "aiplatform.googleapis.com" in err_msg_lower
-                            or "has not been used in project" in err_msg_lower
+                            "has not been used in project" in err_msg_lower
                             or "or it is disabled" in err_msg_lower
                         ):
                             raise AIError(
@@ -497,13 +551,13 @@ class GeminiModel:
                             "Khóa Vertex AI Express chưa hợp lệ hoặc bị từ chối.",
                             http_status=response.status_code,
                         )
-                    if is_vertex and response.status_code == 404:
+                    if response.status_code == 404:
                         raise AIError(
                             "provider_model_not_found",
-                            f"Model {actual_model} chưa mở trên Vertex AI Express (HTTP 404).",
+                            f"Model {actual_model} chưa khả dụng trên endpoint Gemini (HTTP 404).",
                             http_status=404,
                         )
-                    if response.status_code == 401 or (
+                    if response.status_code in {401, 403} or (
                         response.status_code == 400
                         and "valid api key" in str(details.get("message", "")).casefold()
                     ):
@@ -522,9 +576,8 @@ class GeminiModel:
                         http_status=response.status_code,
                     )
             raw = json.loads(data)
-            self.log.write(
-                f"call-{index:02}-response.json", redact_secrets(raw, self.key_pool.keys)
-            )
+            response_file = f"call-{index:02}-response.json"
+            self.log.write(response_file, _redact_log(raw, self.key_pool.keys))
             if is_vertex:
                 candidates_resp = raw.get("candidates", [])
                 if not candidates_resp or candidates_resp[0].get("finishReason") not in {
@@ -551,7 +604,7 @@ class GeminiModel:
                     ok=True,
                     seconds=round(time.perf_counter() - started, 6),
                     keySlot=slot + 1,
-                    metrics=raw.get("usageMetadata", {}),
+                    metrics=_redact_log(raw.get("usageMetadata", {}), self.key_pool.keys),
                 )
                 if body.get("tools"):
                     allowed_tools = [
@@ -561,7 +614,7 @@ class GeminiModel:
                         and isinstance(t.get("function"), dict)
                         and t["function"].get("name")
                     ]
-                    return structured_tool_response(
+                    message = structured_tool_response(
                         {
                             "content": content,
                             "model": actual_model,
@@ -571,6 +624,10 @@ class GeminiModel:
                         include_call_id=True,
                         raise_code="invalid_response",
                     )
+                    self.log.write(
+                        response_file, _redact_log({**raw, "message": message}, self.key_pool.keys)
+                    )
+                    return message
                 return {
                     "role": "assistant",
                     "content": content,
@@ -626,6 +683,17 @@ class GeminiModel:
                     raise AIError("invalid_response", "Tham số công cụ Gemini không hợp lệ.")
                 call["function"]["arguments"] = arguments
             message["content"] = message.get("content") or ""
+            if json_tools:
+                message = structured_tool_response(
+                    {"content": message["content"], "model": actual_model, "provider": "gemini"},
+                    allowed_tools=[tool["function"]["name"] for tool in tools],
+                    include_call_id=True,
+                    raise_code="invalid_response",
+                )
+                # Giữ phản hồi HTTP và action đã chuẩn hóa để audit đối chiếu tool call.
+                self.log.write(
+                    response_file, _redact_log({**raw, "message": message}, self.key_pool.keys)
+                )
             self.log.emit(
                 "model_end",
                 modelCall=index,
@@ -634,7 +702,7 @@ class GeminiModel:
                 ok=True,
                 seconds=round(time.perf_counter() - started, 6),
                 keySlot=slot + 1,
-                metrics=raw.get("usage", {}),
+                metrics=_redact_log(raw.get("usage", {}), self.key_pool.keys),
             )
             return message
         except httpx.TimeoutException:
@@ -682,20 +750,9 @@ class GeminiModel:
         """Phát luồng văn bản Gemini / Vertex Express qua SSE (:streamGenerateContent?alt=sse)."""
         self.key_pool.refresh_cooldowns()
         requested_model = str(kwargs.get("model") or self.model).strip() or self.model
-        if self.auto_fallback:
-            candidate_list = [
-                requested_model,
-                *(m for m in GEMINI_FALLBACK_MODELS if m != requested_model),
-            ]
-            has_vertex = any(
-                is_vertex_express_key(k) and _vertex_key_hash(k) not in _VERTEX_DISABLED_KEY_HASHES
-                for k in self.key_pool.keys
-            )
-            if has_vertex and VERTEX_FALLBACK_MODEL not in candidate_list:
-                candidate_list.append(VERTEX_FALLBACK_MODEL)
-            candidates = tuple(candidate_list)
-        else:
-            candidates = (requested_model,)
+        if requested_model not in GEMINI_MODELS:
+            raise AIError("unsupported_model", "Chọn model Gemini trong danh sách cấu hình.")
+        candidates = gemini_model_candidates(requested_model, auto_fallback=self.auto_fallback)
 
         body: dict[str, Any] = {
             "messages": list(messages),
@@ -703,29 +760,25 @@ class GeminiModel:
         }
         output_limit = int(kwargs.get("max_tokens", 4096))
 
+        last_not_found = None
         for actual_model in candidates:
             try:
-                slot = self.key_pool.next_slot(actual_model)
+                slot = self.key_pool.next_slot(actual_model, route="stream")
             except AIError as error:
-                if error.code != "provider_quota":
+                if error.http_status == 404 and self.auto_fallback:
+                    last_not_found = error
+                elif error.code != "provider_quota":
                     raise
                 continue
             while True:
-                if self.budget:
-                    self.budget.spend()
+                self.budget.spend()
                 active_key = self.key_pool.keys[slot]
                 is_vertex = (
                     is_vertex_express_key(active_key)
                     and slot not in self.key_pool.vertex_disabled_slots
                     and _vertex_key_hash(active_key) not in _VERTEX_DISABLED_KEY_HASHES
                 )
-                if actual_model == VERTEX_FALLBACK_MODEL and not is_vertex:
-                    break
-                base = (
-                    VERTEX_EXPRESS_BASE
-                    if is_vertex
-                    else "https://generativelanguage.googleapis.com/v1beta/models"
-                )
+                base = VERTEX_EXPRESS_BASE if is_vertex else GEMINI_NATIVE_MODELS
                 endpoint = f"{base}/{actual_model}:streamGenerateContent?alt=sse"
                 headers = {"Content-Type": "application/json", "x-goog-api-key": active_key}
                 payload = self._build_vertex_express_payload(body, output_limit, actual_model)
@@ -737,7 +790,7 @@ class GeminiModel:
                         endpoint,
                         json=payload,
                         headers=headers,
-                        timeout=180,
+                        timeout=min(180, self.budget.remaining()),
                         follow_redirects=False,
                     ) as response:
                         if response.status_code >= 300:
@@ -753,31 +806,42 @@ class GeminiModel:
                             if is_vertex and response.status_code == 403:
                                 lower_msg = err_msg.casefold()
                                 if (
-                                    "aiplatform.googleapis.com" in lower_msg
-                                    or "has not been used in project" in lower_msg
+                                    "has not been used in project" in lower_msg
                                     or "or it is disabled" in lower_msg
                                 ):
                                     self.key_pool.vertex_disabled_slots.add(slot)
                                     _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(active_key))
                                     continue
-                            if response.status_code in {401, 403, 429}:
-                                if response.status_code == 429:
+                            if response.status_code in {401, 403, 404, 429}:
+                                if response.status_code == 404:
+                                    self.key_pool.unavailable_models.add(
+                                        (actual_model, slot, "stream")
+                                    )
+                                    last_not_found = AIError(
+                                        "provider_model_not_found",
+                                        f"Model {actual_model} chưa khả dụng (HTTP 404).",
+                                        http_status=404,
+                                    )
+                                    if not self.auto_fallback:
+                                        raise last_not_found
+                                elif response.status_code == 429:
                                     self.key_pool.mark_rate_limited(actual_model, slot)
                                 else:
                                     self.key_pool.invalid.add(slot)
                                 try:
-                                    slot = self.key_pool.next_slot(actual_model)
+                                    slot = self.key_pool.next_slot(actual_model, route="stream")
                                     continue
                                 except AIError as exhausted:
-                                    if exhausted.code != "provider_quota":
+                                    if exhausted.code not in {
+                                        "provider_quota",
+                                        "provider_model_not_found",
+                                    }:
                                         raise
                                     break
-                            if response.status_code == 404 and self.auto_fallback:
-                                break
                             raise AIError(
                                 "provider_http_error",
                                 f"Gemini stream trả HTTP {response.status_code}: "
-                                + str(redact_secrets(err_msg[:400], self.key_pool.keys)),
+                                + str(redact_secrets(err_msg, self.key_pool.keys))[:400],
                                 http_status=response.status_code,
                             )
 
@@ -812,7 +876,7 @@ class GeminiModel:
                             "text": "".join(full_parts),
                             "provider": "vertex-express" if is_vertex else "gemini",
                             "model": actual_model,
-                            "usage": usage,
+                            "usage": _redact_log(usage, self.key_pool.keys),
                         }
                         return
                 except httpx.TimeoutException:
@@ -826,4 +890,6 @@ class GeminiModel:
                         + str(redact_secrets(str(exc), self.key_pool.keys)),
                     ) from None
 
+        if last_not_found is not None and not self.key_pool.exhausted:
+            raise last_not_found
         raise AIError("provider_quota", "Các key/model Gemini đã hết quota cho luồng stream.")

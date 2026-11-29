@@ -149,15 +149,12 @@ def test_api_boundaries_and_logs_do_not_include_key(tmp_path, status, finish):
     assert all(KEY not in p.read_text(encoding="utf8") for p in (tmp_path / "log").glob("*"))
 
 
-def test_key_and_model_are_explicit_and_calls_are_bounded(tmp_path):
+def test_key_and_model_are_explicit(tmp_path):
     log = RunLog(tmp_path / "log")
     with pytest.raises(ValueError):
         GeminiModel(None, "", log)
     with pytest.raises(ValueError):
         GeminiModel(None, KEY, log, model="https://other-host.invalid")
-    log.index = 8
-    with pytest.raises(ValueError, match="tám"):
-        asyncio.run(GeminiModel(None, KEY, log)("agent", {"messages": []}))
 
 
 def test_invalid_key_has_actionable_error_and_is_not_echoed(tmp_path):
@@ -260,7 +257,7 @@ def test_retry_cannot_go_past_remaining_call_budget(tmp_path, monkeypatch):
         ([429, 200, 200], [1, 2, 2], None),
         ([429, 429], [1, 2], "provider_quota"),
         ([401, 401], [1, 2], "provider_auth"),
-        ([403], [1], "provider_http_error"),
+        ([403, 403], [1, 2], "provider_auth"),
     ],
 )
 def test_shared_key_pool_alternates_and_skips_quota_without_leaking_keys(
