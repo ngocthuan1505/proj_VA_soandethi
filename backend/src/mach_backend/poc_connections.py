@@ -43,6 +43,7 @@ from mach_backend.gemini_model import (
 )
 from mach_backend.local_credentials import LocalConnectionStore
 from mach_backend.poc_policy import TIME_PRESET_POLICIES, ExtendedRunPolicy, RunPolicy
+from mach_backend.web_sources import DEFAULT_SEARCH, SearchConfig, public_url
 from mach_backend.workspace_agent import AgentGeneration
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -117,6 +118,7 @@ def hydrate_provider_from_secrets_env(
 
 
 def connection_config(provider: AgentGeneration, *, mask_gateway_url: bool = False):
+    search = getattr(provider, "search_config", DEFAULT_SEARCH)
     extra_keys = getattr(provider, "gemini_extra_keys", ())
     extended = getattr(provider, "extended_policy", None) or ExtendedRunPolicy()
     ds_url = getattr(provider, "deepseek_url", DEEPSEEK_BASE)
@@ -189,6 +191,11 @@ def connection_config(provider: AgentGeneration, *, mask_gateway_url: bool = Fal
             "check": provider.review_provider_name or provider.provider_name,
         },
         "runBudget": provider.run_policy.model_dump(),
+        "search": {
+            "provider": search.provider,
+            "url": "" if mask_gateway_url else search.url,
+            "hasKey": bool(search.key),
+        },
         "fingerprint": provider.connection_stamp,
         "saveLocally": provider.persist_locally,
         "persistence": {
@@ -554,9 +561,34 @@ def _parse_fixed_router_config(
     )
 
 
+def _parse_search_config(current: SearchConfig, payload: object) -> SearchConfig:
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Cấu hình tìm kiếm không hợp lệ.")
+    selected = payload.get("provider", current.provider)
+    if selected not in ("none", "bing", "brave", "searxng"):
+        raise HTTPException(400, "Dịch vụ tìm kiếm chưa hỗ trợ.")
+    url, key = payload.get("url", current.url), payload.get("key", "")
+    if not isinstance(url, str) or not isinstance(key, str):
+        raise HTTPException(400, "Cấu hình tìm kiếm không hợp lệ.")
+    url, key = url.strip(), key.strip()
+    if url:
+        parsed = public_url(url)
+        if parsed.query or parsed.fragment:
+            raise HTTPException(400, "Địa chỉ SearXNG không được chứa truy vấn hoặc fragment.")
+        url = str(parsed).rstrip("/")
+    if len(key) > 512 or any(not 33 <= ord(char) <= 126 for char in key):
+        raise HTTPException(400, "Khóa tìm kiếm Brave không hợp lệ.")
+    return SearchConfig(
+        selected, url, "" if payload.get("clearKey") is True else key or current.key
+    )
+
+
 def apply_config(provider, body, store, *, persist=True):
     if not isinstance(body, dict):
         raise HTTPException(400, "Cấu hình kết nối không hợp lệ.")
+    search = _parse_search_config(
+        getattr(provider, "search_config", DEFAULT_SEARCH), body.get("search", {})
+    )
     gemini, ollama, routes = (
         body.get("gemini", {}),
         body.get("ollama", {}),
@@ -682,6 +714,11 @@ def apply_config(provider, body, store, *, persist=True):
                         },
                         "ollama": {"model": local_model, "checkModel": check_local_model},
                         "runBudget": policy.model_dump(),
+                        "search": {
+                            "provider": search.provider,
+                            "url": search.url,
+                            "key": search.key,
+                        },
                     }
                 )
             else:
@@ -723,6 +760,7 @@ def apply_config(provider, body, store, *, persist=True):
     provider.review_gemini_model = check_gemini_model
     provider.review_model = check_local_model
     provider.run_policy = policy
+    provider.search_config = search
     reset_shared_circuit_breaker()
     return connection_config(provider)
 
