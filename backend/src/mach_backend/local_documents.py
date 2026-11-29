@@ -27,6 +27,7 @@ from mach_backend.ai_questions import saved_answer, saved_answer_label
 from mach_backend.export_assets import render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
+from mach_backend.page_geometry import page_geometry
 from mach_backend.presentation import PRESENTATION_CONTROLS, PRESENTATION_CSS, PRESENTATION_SCRIPT
 from mach_backend.word_export import (
     DRAFT_BANNER_TITLE,
@@ -344,7 +345,20 @@ def rich(node, depth=0):
                         ("background-color:" if mark["type"] == "highlight" else "color:")
                         + attrs["color"]
                     )
-                if attrs.get("fontFamily") in {"Times New Roman", "Arial", "Calibri"}:
+                if attrs.get("fontFamily") in {
+                    "Times New Roman",
+                    "Arial",
+                    "Calibri",
+                    "Cambria",
+                    "Georgia",
+                    "Verdana",
+                    "Tahoma",
+                    "Trebuchet MS",
+                    "Arial Narrow",
+                    "Courier New",
+                    "Garamond",
+                    "Palatino Linotype",
+                }:
                     styles.append("font-family:" + attrs["fontFamily"])
                 if re.fullmatch(r"\d{1,2}(?:\.\d)?(?:px|pt)", str(attrs.get("fontSize", ""))):
                     styles.append("font-size:" + attrs["fontSize"])
@@ -404,7 +418,7 @@ def rich(node, depth=0):
         raise AIError("unsupported_document", "Cấu trúc chưa xuất được: " + str(kind))
     if kind == "heading":
         level = attrs.get("level", 2)
-        if type(level) is not int or not 1 <= level <= 3:
+        if type(level) is not int or not 1 <= level <= 6:
             raise AIError("invalid_document", "Cấp tiêu đề chưa hợp lệ.")
         tag = "h" + str(level)
     style = (
@@ -412,6 +426,35 @@ def rich(node, depth=0):
         if attrs.get("textAlign") in {"left", "center", "right", "justify"}
         else ""
     )
+    if kind in {"paragraph", "heading"}:
+        extra = []
+        for key, css in (
+            ("indentLeft", "margin-left"),
+            ("indentRight", "margin-right"),
+            ("firstLine", "text-indent"),
+        ):
+            value = attrs.get(key)
+            if type(value) in (int, float) and -120 <= value <= 240:
+                extra.append(f"{css}:{value}px")
+        for key, css in (
+            ("spaceBefore", "margin-top"),
+            ("spaceAfter", "margin-bottom"),
+            ("lineHeight", "line-height"),
+        ):
+            value = attrs.get(key)
+            if type(value) in (int, float) and 0 <= value <= 96:
+                extra.append(f"{css}:{value}" + ("" if key == "lineHeight" else "px"))
+        for key, css in (
+            ("keepNext", "break-after"),
+            ("keepLines", "break-inside"),
+            ("breakBefore", "break-before"),
+        ):
+            if attrs.get(key):
+                extra.append(css + (":page" if key == "breakBefore" else ":avoid"))
+        if "widowControl" in attrs:
+            extra.append("orphans:2;widows:2" if attrs["widowControl"] else "orphans:1;widows:1")
+        if extra:
+            style = (style[:-1] + ";" if style else ' style="') + ";".join(extra) + '"'
     spans = ""
     if kind == "orderedList":
         start = attrs.get("start", 1)
@@ -787,7 +830,21 @@ def exam_html(
         )
     font = (
         layout.get("font")
-        if layout.get("font") in {"Times New Roman", "Arial", "Calibri"}
+        if layout.get("font")
+        in {
+            "Times New Roman",
+            "Arial",
+            "Calibri",
+            "Cambria",
+            "Georgia",
+            "Verdana",
+            "Tahoma",
+            "Trebuchet MS",
+            "Arial Narrow",
+            "Courier New",
+            "Garamond",
+            "Palatino Linotype",
+        }
         else "Times New Roman"
     )
     size = min(22, max(10, float(layout.get("fontSize") or 15)))
@@ -800,6 +857,7 @@ def exam_html(
     ):
         lh = min(2.5, max(1.0, float(raw_line_height)))
         line_height_css = f"line-height:{lh:g};"
+    page_width, page_height, page_margins, page_color = page_geometry(layout)
     watermark_html = ""
     raw_wm_img = layout.get("watermarkImage")
     if isinstance(raw_wm_img, str) and raw_wm_img.strip():
@@ -852,9 +910,12 @@ def exam_html(
         "padding:10px 14px;border-radius:6px;margin:16px 0 10px;"
         "break-inside:avoid;break-after:avoid}"
         "li>p,td>p,th>p{margin:0}tr{break-inside:avoid}"
-        "blockquote,small{font-size:11pt;color:#444}@page{size:A4;margin:18mm}"
+        "blockquote,small{font-size:11pt;color:#444}"
+        f"body{{background:{page_color}}}@page{{size:{page_width:g}mm {page_height:g}mm;margin:"
+        + " ".join(f"{m:g}mm" for m in page_margins)
+        + "}"
         ".page-break{break-before:page}"
-        "@media print{body{margin:0}section,ol,ul{break-inside:avoid}"
+        "@media print{body{margin:0;max-width:none}section,ol,ul{break-inside:avoid}"
         ".rubric-title{break-after:avoid}}"
         + (
             ".draft-banner{border:2px solid #b45309;background:#fffbeb;color:#78350f;"

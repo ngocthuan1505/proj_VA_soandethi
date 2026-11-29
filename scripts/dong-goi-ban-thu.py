@@ -33,7 +33,13 @@ def build(name=NAME, out=OUT, guide="HUONG_DAN_BAN_THU_18_11.md"):
         "assets/responsive-shell.js",
         "assets/command-palette.js",
         "assets/workshop-samples.js",
+        "assets/editor-tools.js",
+        "assets/matrix-allocation.js",
+        "assets/teaching-matrix.js",
+        "server-ai.js",
         "backend/src/mach_backend/workshop_seed.py",
+        "backend/src/mach_backend/page_geometry.py",
+        "backend/src/mach_backend/teaching_matrix_export.py",
     )
     paths = {name: ROOT / name for name in explicit}
     missing = [rel for rel, path in paths.items() if not path.is_file()]

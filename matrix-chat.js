@@ -9,6 +9,7 @@ import {
  renderAutoCreateCardHTML,
  streamAutoCreateExam,
  runAutoCreateExam as runAutoCreateExamCore,
+ matrixFailureMessage,
 } from './matrix-synthesis.js';
 import {flushEditor} from './editor.js';
 import {workspaceHeaders} from './storage.js';
@@ -98,7 +99,23 @@ export function matrixRowsFromForm(form){
  return selected;
 }
 
+function clearPendingPaper(flow){
+ const scroll=flow.pendingPaper?.parentElement;flow.pendingPaper?.remove();flow.pendingPaper=null;
+ if(!flow.paper)scroll?.classList.remove('matrix-preview-active');
+}
+function showPendingPaper(c,flow,phase){
+ const scroll=document.querySelector('.paper-scroll');if(!scroll)return;
+ if(!document.getElementById('matrix-quick-style')){const style=document.createElement('style');style.id='matrix-quick-style';style.textContent=`
+.matrix-quick-session .matrix-session-head,.matrix-quick-session #matrix-request-settings{display:none!important}.matrix-quick-session{border:0;background:transparent;padding:8px 0}.matrix-quick-session #matrix-result-details>summary{font-size:12px;color:#7b878b}.matrix-quick-session #matrix-status{font-size:14px;line-height:1.55;color:#667d82;background:transparent;border:0;padding:8px 0}.matrix-quick-session .matrix-live-steps{padding:0;list-style:none}.matrix-quick-session .matrix-step{font-size:14px;line-height:1.5;padding:6px 0;color:#7d8589}.matrix-quick-session .matrix-step-num{font-size:0!important;border:0!important;background:transparent!important}.matrix-quick-session .is-done .matrix-step-num:after{content:'✓';font-size:16px;color:#078e80}.matrix-quick-session .is-active .matrix-step-num:after{content:'';display:block;width:14px;height:14px;border:2px solid #c7daf0;border-top-color:#3986df;border-radius:50%;animation:matrix-writing-spin 1s linear infinite}.matrix-writing-paper{min-height:850px;box-sizing:border-box;max-width:100%;background:#fff}.matrix-writing-message{display:flex;align-items:center;gap:10px;color:#98a0a7;font:16px/1.6 Georgia,serif;margin:30px 0}.matrix-writing-dot{height:8px;width:8px;border-radius:50%;background:#8faec8;animation:matrix-writing-pulse 1.6s ease-in-out infinite}.matrix-writing-lines{display:grid;gap:12px;max-width:70%;opacity:.4;margin-top:26px}.matrix-writing-lines i{height:8px;background:#e2e8ed;border-radius:6px;animation:matrix-writing-pulse 1.6s ease-in-out infinite}.matrix-writing-lines i:nth-child(2){width:85%}.matrix-writing-lines i:nth-child(3){width:62%}.matrix-writing-paper[data-phase=error] .matrix-writing-dot,.matrix-writing-paper[data-phase=error] .matrix-writing-lines{display:none}@keyframes matrix-writing-spin{to{transform:rotate(360deg)}}@keyframes matrix-writing-pulse{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.matrix-writing-dot,.matrix-writing-lines i,.matrix-quick-session .is-active .matrix-step-num:after{animation:none}}`;
+ style.textContent+='.matrix-chat-session.matrix-quick-session{border:0!important;background:transparent!important;box-shadow:none;padding:8px 0!important}.matrix-chat-session.matrix-quick-session .matrix-step{border:0!important;background:transparent!important;box-shadow:none;padding:5px 0!important;margin:0}.matrix-quick-session .matrix-live-steps{gap:3px!important}.matrix-quick-session #matrix-status{margin:8px 0!important}';
+ document.head.append(style);}
+ if(!flow.pendingPaper){const paper=document.createElement('article');paper.className='matrix-document-preview matrix-writing-paper';paper.setAttribute('aria-label','Đề đang được soạn');paper.innerHTML='<p class="matrix-writing-message" role="status"><i class="matrix-writing-dot" aria-hidden="true"></i><span></span></p><div class="matrix-writing-lines" aria-hidden="true"><i></i><i></i><i></i></div>';flow.pendingPaper=paper;}
+ if(flow.pendingPaper.dataset.phase!==phase)flow.pendingPaper.dataset.phase=phase;
+ const message=phase==='error'?'Chưa soạn xong. Xem thông báo trong trợ lý.':phase==='running'?'Đang soạn đề theo ma trận…':'Bắt đầu soạn đề…',label=flow.pendingPaper.querySelector('.matrix-writing-message span');if(label.textContent!==message)label.textContent=message;
+ scroll.classList.add('matrix-preview-active');if(!scroll.contains(flow.pendingPaper))scroll.append(flow.pendingPaper);
+}
 function clearPreview(flow){
+ clearPendingPaper(flow);
  flow.paper?.parentElement?.classList.remove('matrix-preview-active');
  const node=flow.paper?.querySelector('#matrix-preview');
  if(node){flow.root.append(node);node.innerHTML='';}
@@ -106,6 +123,7 @@ function clearPreview(flow){
 }
 
 function presentPreview(c,flow,node){
+ clearPendingPaper(flow);
  const exam=c.getState().exams.find(e=>e.id===flow.examId);
  if(!flow.paper){
   const paper=document.createElement('article');paper.className='matrix-document-preview';
@@ -252,16 +270,30 @@ async function finish(c,flow,kind){
 
 async function startSession(c,flow){
  flow.controller=await openMatrixSynthesis(c,{
+  compact:flow.compact,
+  autoStart:flow.autoStart,
   host:flow.root,
   examId:flow.examId,
-  phase:state=>{Object.assign(flow,state,{dock:state.decisions||flow.dock});if(c.exam().id===flow.examId)placeChatControls(c,flow);},
+  phase:state=>{Object.assign(flow,state,{dock:state.decisions||flow.dock});if(c.exam().id===flow.examId){if(flow.compact&&state.phase!=='review')showPendingPaper(c,flow,state.phase);placeChatControls(c,flow);}},
   preview:node=>presentPreview(c,flow,node),
-  clearPreview:()=>clearPreview(flow),
+  clearPreview:()=>{clearPreview(flow);if(flow.compact&&flow.phase==='running')showPendingPaper(c,flow,'running');},
   find:id=>flow.paper?.querySelector('#'+id)||flow.dock?.querySelector('#'+id),
   editMatrix:()=>matrixForm(c,flow),
   viewPreview:()=>{if(innerWidth<=760){document.querySelector('.workspace')?.classList.remove('mobile-ai-view');document.querySelector('.assistant')?.classList.remove('open');document.querySelector('[data-ux-action="mobile-show-editor"]')?.classList.add('active');document.querySelector('.ux-view-tabs [data-action="toggle-ai"]')?.classList.remove('active');}document.querySelector('.paper-scroll')?.scrollTo({top:0});},
   finish:kind=>finish(c,flow,kind),
  });
+}
+
+function showStartError(c,flow,error){
+ flow.phase='error';flow.cancellable=false;flow.root.dataset.phase='error';
+ if(flow.compact)showPendingPaper(c,flow,'error');
+ flow.root.innerHTML=`<h3>Chưa bắt đầu được lượt soạn</h3><p role="alert">${esc(matrixFailureMessage(error))}</p><div class="buttons"><button type="button" class="primary" data-matrix-start-retry>Thử lại</button><button type="button" data-matrix-start-close>Đóng</button></div>`;
+ placeChatControls(c,flow);
+ flow.root.querySelector('[data-matrix-start-close]').onclick=()=>finish(c,flow,'dismissed');
+ flow.root.querySelector('[data-matrix-start-retry]').onclick=async event=>{
+  event.currentTarget.disabled=true;
+  try{await startSession(c,flow);}catch(nextError){showStartError(c,flow,nextError);}
+ };
 }
 
 export async function openMatrixChat(c,options={}){
@@ -273,15 +305,16 @@ export async function openMatrixChat(c,options={}){
  if(innerWidth<=760){document.querySelector('.workspace')?.classList.add('mobile-ai-view');document.querySelector('[data-ux-action="mobile-show-editor"]')?.classList.remove('active');document.querySelector('.ux-view-tabs [data-action="toggle-ai"]')?.classList.add('active');}
  if(flows.has(exam.id)){mountMatrixChat(c);flows.get(exam.id).root.scrollIntoView({block:'nearest'});return;}
  const root=document.createElement('section');root.className='matrix-chat-session';root.setAttribute('aria-label','Soạn theo ma trận');
- const flow={examId:exam.id,root,paper:null,controller:null,request:options.request||''};flows.set(exam.id,flow);
+ const flow={examId:exam.id,root,paper:null,controller:null,request:options.request||'',compact:!!options.compact,autoStart:!!options.autoStart};flows.set(exam.id,flow);
+ if(flow.compact){root.classList.add('matrix-quick-session');showPendingPaper(c,flow,'setup');}
  c.getState().matrixChatExamId=exam.id;
  try{await c.persist();}
- catch(error){flows.delete(exam.id);root.remove();if(c.getState().matrixChatExamId===exam.id)c.getState().matrixChatExamId=null;throw error;}
- if(c.exam().id!==exam.id){flows.delete(exam.id);root.remove();if(c.getState().matrixChatExamId===exam.id)c.getState().matrixChatExamId=null;return;}
+ catch(error){clearPendingPaper(flow);flows.delete(exam.id);root.remove();if(c.getState().matrixChatExamId===exam.id)c.getState().matrixChatExamId=null;throw error;}
+ if(c.exam().id!==exam.id){clearPendingPaper(flow);flows.delete(exam.id);root.remove();if(c.getState().matrixChatExamId===exam.id)c.getState().matrixChatExamId=null;return;}
  mountMatrixChat(c);
  const count=(exam.matrix||[]).flatMap(row=>row.targets).reduce((n,x)=>n+x,0);
  try{if(options.manual)matrixForm(c,flow);else if(options.request&&!/ma\s*trận/iu.test(options.request))quickPlanForm(c,flow);else if(!exam.matrixConfirmed||count<1||count>30)matrixForm(c,flow);else await startSession(c,flow);}
- catch(error){root.innerHTML=`<h3>Chưa mở được tác vụ</h3><p role="alert">${esc(error.message)}</p><button type="button">Đóng</button>`;root.querySelector('button').onclick=()=>finish(c,flow,'dismissed');}
+ catch(error){showStartError(c,flow,error);}
  root.scrollIntoView({block:'nearest'});
 }
 
@@ -311,6 +344,7 @@ export function mountMatrixChat(c){
  if(flow){
   if(body&&!body.contains(flow.root))body.append(flow.root);
   if(flow.paper&&scroll){scroll.classList.add('matrix-preview-active');if(!scroll.contains(flow.paper))scroll.append(flow.paper);}
+  if(flow.pendingPaper&&scroll){scroll.classList.add('matrix-preview-active');if(!scroll.contains(flow.pendingPaper))scroll.append(flow.pendingPaper);}
   flow.controller?.refresh();
  }else if(c.getState().matrixChatExamId===c.exam().id&&!restoring.has(c.exam().id)){
   const examId=c.exam().id;restoring.add(examId);queueMicrotask(async()=>{try{if(c.exam().id===examId)await openMatrixChat(c);}catch(error){c.toast(error.message);}finally{restoring.delete(examId);}});
@@ -327,6 +361,7 @@ function placeChatControls(c,flow){
   if(flow.phase==='review')compose.before(flow.dock);else if(!flow.root.contains(flow.dock))flow.root.append(flow.dock);
  }
  const running=flow?.phase==='running',send=compose.querySelector('button[type=submit]');
+ const input=compose.querySelector('#chat-input');if(input){if(running&&input.dataset.matrixHeld===undefined){input.dataset.matrixHeld=String(input.disabled);input.disabled=true;}else if(!running&&input.dataset.matrixHeld!==undefined){input.disabled=input.dataset.matrixHeld==='true';delete input.dataset.matrixHeld;}}
  let stop=compose.querySelector('#matrix-composer-stop');
  if(running&&!stop){stop=document.createElement('button');stop.type='button';stop.id='matrix-composer-stop';stop.textContent='■';stop.setAttribute('aria-label','Dừng tác vụ');stop.title='Dừng tác vụ';send.after(stop);}
  if(stop){stop.hidden=!running;stop.disabled=!flow?.cancellable;stop.onclick=()=>flow?.stop?.();}
