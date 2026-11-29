@@ -4,6 +4,15 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 29/11/2026 · QA 25 lỗi · t3 tách câu và khôi phục đáp án JSON
+
+- `POST /api/parse-questions` tách phương án A–F, nhận nhóm Đúng–Sai a)–d) và a.–d., giữ các mức 0,20 và 0,40 theo bước 0,05. Câu tự luận và câu Đúng–Sai mới tách có `answer: null`. Câu Đúng–Sai mới tách có bốn ô chưa xác nhận.
+- Nhập JSON toàn kho và theo lô chuẩn hóa đáp án tự luận cũ và ô đáp án Đúng–Sai trống về `null`. Giá trị giữ chỗ `0` của câu Đúng–Sai chỉ được chuẩn hóa khi `truthValues` hợp lệ. Đáp án MCQ được kiểm theo số phương án thực tế.
+- [Hồi quy t3](../../backend/tests/test_qa_25_bugs_regression.py) kiểm API khôi phục trên hai kho thử độc lập. UUID, nội dung có LaTeX, rich document và đáp án F giữ nguyên. API trả `409 invalid_backup` với bool giả số, đáp án ngắn sai kiểu, đáp án MCQ vượt chỉ số và số đứng riêng làm đáp án Đúng–Sai. Pytest trong phạm vi parser và sao lưu đạt 54 ca. Ruff, định dạng và ty đạt. Node đạt 270 ca, kiểm tra nhóm đạt 14 ca và `Team plan OK`, Chrome `kiem-ui-redesign.mjs` trả `ok: true`. Máy chạy trực tiếp lệnh Node trong `package.json` vì thiếu npm.
+- Bộ ca t3 có thể dùng làm bằng chứng kiểm thử trong báo cáo lý thuyết. Nghiệm thu đủ 25 lỗi vẫn thuộc lượt tích hợp.
+- Lượt kiểm lại bổ sung ca sao chép văn bản dùng khoảng trắng không ngắt giữa A–E và trước a–d. Bộ tách câu giữ riêng `D. POP3` và `E. HTTPS`, giữ bốn ý Đúng–Sai và hai mức điểm 0,20/0,40.
+- Lượt kiểm lại đạt 68 ca pytest cho parser, sao lưu và tệp hồi quy chung. `uv sync --frozen`, Ruff, kiểm tra định dạng, ty, 278 ca Node, 14 ca kiểm tra nhóm kèm `Team plan OK` và `kiem-ui-redesign.mjs` đều đạt. Lần đầu chạy Node, ca Chrome t7 hết thời gian chờ trạng thái lưu. Ca này đạt khi chạy riêng và khi chạy lại cả bộ. Máy dùng các lệnh Node trong `package.json` vì thiếu npm.
+
 ### 29/11/2026 · Nghiệm thu tích hợp (t9) và đóng gói lại ZIP Workshop cuối trên `9876ef7` (gom đủ vá t4 `d18b63d`, t5 `a207616`, t6 `9876ef7`)
 
 - **Xác minh ranh giới Tú (`ba9da49..9876ef7`) & sạch kho:** Đối chiếu `git diff --name-status ba9da49..9876ef7` (`outputs/t9-cycle2-9876ef7/diff-ba9da49-to-9876ef7.log`) xác nhận **0 tệp** trong vùng Soạn đề của Tú (`editor.js`, `studio.js`, `rich-document.js`, `math-content.js`, `workbench.js`, `matrix-chat.js`, `matrix-synthesis.js`, `reference.js`, `assets/usability.js`) bị sửa; cây làm việc sạch (`0` thư mục rác `Microsoft/` hay tệp untracked).
