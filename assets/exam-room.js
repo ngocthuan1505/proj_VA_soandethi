@@ -848,23 +848,44 @@ function formatCountdown(msRemaining) {
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
+function renderNavMapButtonsHTML(questions, indices) {
+  return indices
+    .map(({ q, idx }) => {
+      const answered = isQuestionAnswered(q);
+      const flagged = appState.flagged.has(q.id);
+      const current = appState.currentIndex === idx;
+      const statusParts = [
+        current ? 'Đang xem' : '',
+        answered ? 'Đã làm' : 'Chưa làm',
+        flagged ? 'Xem lại' : '',
+      ].filter(Boolean);
+      return `
+        <button type="button" class="sr-qnum-btn ${answered ? 'is-answered' : ''} ${flagged ? 'is-flagged' : ''} ${current ? 'is-current' : ''}" data-sr-action="jump-q" data-idx="${idx}" data-qid="${esc(q.id)}" title="Câu ${idx + 1} · ${esc(statusParts.join(' · '))}" aria-label="Câu ${idx + 1} · ${esc(statusParts.join(' · '))}" aria-current="${current ? 'step' : 'false'}">
+          ${idx + 1}
+        </button>
+      `;
+    })
+    .join('');
+}
+
 function renderNavGridHTML(questions) {
   const groups = getExamChoiceGroups(questions);
+  const legendHTML = `
+    <div class="sr-nav-legend" aria-label="Chú giải trạng thái câu hỏi">
+      <span class="sr-legend-item"><i class="sr-legend-dot is-current"></i>Đang xem</span>
+      <span class="sr-legend-item"><i class="sr-legend-dot is-answered"></i>Đã làm</span>
+      <span class="sr-legend-item"><i class="sr-legend-dot"></i>Chưa làm</span>
+      <span class="sr-legend-item"><i class="sr-legend-dot is-flagged"></i>Xem lại</span>
+    </div>
+  `;
   if (!groups.length) {
+    const indexed = questions.map((q, idx) => ({ q, idx }));
     return `
-      <div class="sr-nav-grid">
-        ${questions
-          .map((q, idx) => {
-            const answered = isQuestionAnswered(q);
-            const flagged = appState.flagged.has(q.id);
-            const current = appState.viewMode === 'single' && appState.currentIndex === idx;
-            return `
-              <button type="button" class="sr-qnum-btn ${answered ? 'is-answered' : ''} ${flagged ? 'is-flagged' : ''} ${current ? 'is-current' : ''}" data-sr-action="jump-q" data-idx="${idx}" aria-label="Câu ${idx + 1}">
-                ${idx + 1}
-              </button>
-            `;
-          })
-          .join('')}
+      <div class="sr-nav-map" data-question-nav-map aria-label="Bản đồ câu hỏi">
+        <div class="sr-nav-grid">
+          ${renderNavMapButtonsHTML(questions, indexed)}
+        </div>
+        ${legendHTML}
       </div>
     `;
   }
@@ -874,29 +895,23 @@ function renderNavGridHTML(questions) {
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push({ q, idx });
   });
-  return Array.from(buckets.entries())
-    .map(
-      ([grp, items]) => `
-        <div style="margin-top:6px;">
-          <div style="font-size:11.5px;font-weight:700;color:var(--sr-muted);margin-bottom:4px;">${esc(formatChoiceGroupLabel(grp))}</div>
-          <div class="sr-nav-grid">
-            ${items
-              .map(({ q, idx }) => {
-                const answered = isQuestionAnswered(q);
-                const flagged = appState.flagged.has(q.id);
-                const current = appState.viewMode === 'single' && appState.currentIndex === idx;
-                return `
-                  <button type="button" class="sr-qnum-btn ${answered ? 'is-answered' : ''} ${flagged ? 'is-flagged' : ''} ${current ? 'is-current' : ''}" data-sr-action="jump-q" data-idx="${idx}" aria-label="Câu ${idx + 1}">
-                    ${idx + 1}
-                  </button>
-                `;
-              })
-              .join('')}
-          </div>
-        </div>
-      `,
-    )
-    .join('');
+  return `
+    <div class="sr-nav-map" data-question-nav-map aria-label="Bản đồ câu hỏi">
+      ${Array.from(buckets.entries())
+        .map(
+          ([grp, items]) => `
+            <div style="margin-top:6px;">
+              <div style="font-size:11.5px;font-weight:700;color:var(--sr-muted);margin-bottom:4px;">${esc(formatChoiceGroupLabel(grp))}</div>
+              <div class="sr-nav-grid">
+                ${renderNavMapButtonsHTML(questions, items)}
+              </div>
+            </div>
+          `,
+        )
+        .join('')}
+      ${legendHTML}
+    </div>
+  `;
 }
 
 export function renderExamScreenHTML() {
@@ -965,6 +980,9 @@ export function renderExamScreenHTML() {
         <div class="sr-header-controls">
           <span id="sr-save-pill" class="sr-save-pill ${saveCls}">${esc(appState.saveLabel)}</span>
           <div id="sr-timer" class="sr-timer ${timerCls}">${esc(formatCountdown(remMs))}</div>
+          <button type="button" class="sr-btn sr-btn-sm" data-sr-action="toggle-theme" aria-pressed="${typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'dark' ? 'true' : 'false'}" title="Đổi giao diện Sáng / Tối">
+            ${typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'dark' ? 'Sáng' : 'Tối'}
+          </button>
           ${
             room.requireFullscreen && (typeof document === 'undefined' || !document.fullscreenElement)
               ? `<button type="button" class="sr-btn sr-btn-soft sr-btn-sm" data-sr-action="enter-fullscreen">Toàn màn hình</button>`
@@ -1058,9 +1076,6 @@ export function renderExamScreenHTML() {
           <span class="sr-muted">${answeredCount}/${total}</span>
         </div>
         ${renderNavGridHTML(questions)}
-        <div class="sr-muted" style="font-size:12px;">
-          Màu xanh: đã trả lời · Chấm cam: đánh dấu xem lại
-        </div>
         ${answeredCount < total ? `<button type="button" class="sr-btn sr-btn-soft sr-btn-sm" data-sr-action="jump-first-unanswered" style="width:100%;margin-bottom:8px;">Chuyển tới câu chưa làm</button>` : ''}
         <button type="button" class="sr-btn sr-btn-primary" data-sr-action="ask-submit" ${appState.submitting ? 'disabled' : ''}>
           Nộp bài ngay
@@ -1703,9 +1718,12 @@ function syncExamProgressUI(qid) {
     const q = questions[qIdx];
     const answered = isQuestionAnswered(q);
     const flagged = appState.flagged.has(q.id);
+    const current = appState.currentIndex === qIdx;
     document.querySelectorAll(`[data-sr-action="jump-q"][data-idx="${qIdx}"]`).forEach((el) => {
       el.classList.toggle('is-answered', answered);
       el.classList.toggle('is-flagged', flagged);
+      el.classList.toggle('is-current', current);
+      el.setAttribute('aria-current', current ? 'step' : 'false');
     });
   }
 }
@@ -1720,6 +1738,22 @@ function bindGlobalListeners() {
     const btn = ev.target.closest('[data-sr-action]');
     if (!btn) return;
     const action = btn.dataset.srAction;
+
+    if (action === 'toggle-theme') {
+      const curTheme = document.documentElement?.dataset?.theme === 'dark' ? 'dark' : 'light';
+      const nextTheme = curTheme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = nextTheme;
+      try {
+        localStorage.setItem('mach_theme', nextTheme);
+      } catch {
+        // Ignore restricted storage contexts
+      }
+      document.querySelectorAll('[data-sr-action="toggle-theme"]').forEach((tBtn) => {
+        tBtn.setAttribute('aria-pressed', String(nextTheme === 'dark'));
+        tBtn.textContent = nextTheme === 'dark' ? 'Sáng' : 'Tối';
+      });
+      return;
+    }
 
     if (action === 'switch-code') {
       appState.roomMeta = null;
@@ -2157,6 +2191,14 @@ function bindGlobalListeners() {
 }
 
 async function bootstrap() {
+  try {
+    const savedTheme = localStorage.getItem('mach_theme');
+    if (savedTheme === 'dark' || savedTheme === 'light') {
+      document.documentElement.dataset.theme = savedTheme;
+    }
+  } catch {
+    // Ignore restricted storage contexts
+  }
   bindGlobalListeners();
   const code = extractRoomCodeFromPath();
   if (code) {

@@ -1,20 +1,26 @@
+@import url("/assets/tokens.css");
+
 :root {
-  --sr-teal: #0f4c81;
-  --sr-teal-dark: #0b3a63;
-  --sr-teal-soft: #e8f2fc;
-  --sr-accent: #1e78c8;
-  --sr-bg: #f3f7fb;
-  --sr-card: #ffffff;
-  --sr-border: #dbe6f2;
-  --sr-ink: #1a2b3c;
-  --sr-muted: #4b6075;
-  --sr-warn: #92400e;
-  --sr-warn-bg: #fef3c7;
-  --sr-danger: #991b1b;
-  --sr-danger-bg: #fee2e2;
-  --sr-ok: #065f46;
-  --sr-ok-bg: #d1fae5;
-  --sr-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sr-teal: var(--brand, #0f4c81);
+  --sr-teal-dark: var(--brand-hover, #0b3a63);
+  --sr-teal-soft: var(--brand-soft, #e8f2fc);
+  --sr-accent: var(--accent, #1e78c8);
+  --sr-bg: var(--bg-canvas, #f3f7fb);
+  --sr-card: var(--bg-surface, #ffffff);
+  --sr-subtle: var(--bg-subtle, #edf3fa);
+  --sr-elevated: var(--bg-elevated, #fafcff);
+  --sr-border: var(--border, var(--line, #dbe6f2));
+  --sr-border-strong: var(--border-strong, var(--line-strong, #c2d4e8));
+  --sr-ink: var(--ink, #1a2b3c);
+  --sr-ink-strong: var(--ink-strong, #0f1e2e);
+  --sr-muted: var(--ink-muted, #4b6075);
+  --sr-warn: var(--warn, #92400e);
+  --sr-warn-bg: var(--warn-bg, #fef3c7);
+  --sr-danger: var(--danger, #991b1b);
+  --sr-danger-bg: var(--danger-bg, #fee2e2);
+  --sr-ok: var(--ok, #065f46);
+  --sr-ok-bg: var(--ok-bg, #d1fae5);
+  --sr-ease-out: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 *,
@@ -362,10 +368,63 @@ body {
   gap: 12px;
 }
 
+.sr-nav-map {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .sr-nav-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 7px;
+}
+
+.sr-nav-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sr-border);
+  font-size: 11.5px;
+  color: var(--sr-muted);
+}
+
+.sr-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sr-legend-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--sr-border-strong);
+  background: var(--sr-card);
+  flex-shrink: 0;
+  position: relative;
+}
+
+.sr-legend-dot.is-answered {
+  background: var(--sr-teal);
+  border-color: var(--sr-teal);
+}
+
+.sr-legend-dot.is-current {
+  box-shadow: 0 0 0 2px var(--sr-accent);
+  border-color: var(--sr-teal);
+}
+
+.sr-legend-dot.is-flagged::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
 }
 
 .sr-qnum-btn {
@@ -800,4 +859,76 @@ body {
     transition: none !important;
     animation: none !important;
   }
+}
+
+html[data-theme="dark"] .sr-exam-header {
+  background: rgba(19, 28, 46, 0.94);
+}
+html[data-theme="dark"] .sr-join-hero {
+  background: linear-gradient(135deg, var(--bg-subtle, #1a263d) 0%, var(--bg-surface, #131c2e) 78%);
+  border-color: var(--border, #2a3a58);
+}
+html[data-theme="dark"] .sr-room-code-pill,
+html[data-theme="dark"] .sr-input,
+html[data-theme="dark"] .sr-btn,
+html[data-theme="dark"] .sr-qnum-btn,
+html[data-theme="dark"] .sr-flag-btn,
+html[data-theme="dark"] .sr-opt-card,
+html[data-theme="dark"] .sr-tf-btn,
+html[data-theme="dark"] .sr-textarea,
+html[data-theme="dark"] .sr-drawer-panel,
+html[data-theme="dark"] .sr-rev-item,
+html[data-theme="dark"] .sr-unanswered-pill {
+  background: var(--bg-surface, #131c2e);
+  color: var(--ink, #e8eef7);
+  border-color: var(--border, #2a3a58);
+}
+html[data-theme="dark"] .sr-title,
+html[data-theme="dark"] .sr-header-title,
+html[data-theme="dark"] .sr-q-badge,
+html[data-theme="dark"] .sr-brand-row,
+html[data-theme="dark"] .sr-room-code-pill {
+  color: var(--ink-strong, #ffffff);
+}
+html[data-theme="dark"] .sr-btn:hover:not(:disabled),
+html[data-theme="dark"] .sr-opt-card:hover,
+html[data-theme="dark"] .sr-qnum-btn:hover {
+  background: var(--bg-hover, #243656);
+  border-color: var(--brand, #4d9cff);
+}
+html[data-theme="dark"] .sr-btn-primary,
+html[data-theme="dark"] .sr-qnum-btn.is-answered,
+html[data-theme="dark"] .sr-opt-card.is-selected .sr-opt-key {
+  background: var(--brand, #4d9cff);
+  border-color: var(--brand, #4d9cff);
+  color: #0b1220;
+}
+html[data-theme="dark"] .sr-btn-soft,
+html[data-theme="dark"] .sr-opt-card.is-selected,
+html[data-theme="dark"] .sr-timer,
+html[data-theme="dark"] .sr-audio-card,
+html[data-theme="dark"] .sr-passage-box {
+  background: var(--bg-subtle, #1a263d);
+  border-color: var(--brand, #4d9cff);
+  color: var(--ink, #e8eef7);
+}
+html[data-theme="dark"] .sr-tf-row,
+html[data-theme="dark"] .sr-formula-block,
+html[data-theme="dark"] .sr-save-pill,
+html[data-theme="dark"] .sr-q-pts,
+html[data-theme="dark"] .sr-opt-key {
+  background: var(--bg-elevated, #1e2c46);
+  border-color: var(--border, #2a3a58);
+  color: var(--ink, #e8eef7);
+}
+html[data-theme="dark"] .sr-table th {
+  background: var(--bg-subtle, #1a263d);
+  color: var(--ink-strong, #ffffff);
+  border-color: var(--border, #2a3a58);
+}
+html[data-theme="dark"] .sr-table td {
+  border-color: var(--border, #2a3a58);
+}
+html[data-theme="dark"] .sr-mobile-bottom {
+  background: rgba(19, 28, 46, 0.96);
 }

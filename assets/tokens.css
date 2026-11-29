@@ -1,5 +1,7 @@
-/* Hệ thống biến thiết kế dùng chung (tokens) — Blue Whale Academic Ocean. */
+/* Hệ thống biến thiết kế dùng chung (tokens) — Blue Whale Pro (Light & WCAG AA Dark Mode). */
 :root {
+  color-scheme: light;
+
   /* Màu nền & bề mặt */
   --bg-canvas: #f3f7fb;
   --bg-surface: #ffffff;
@@ -16,6 +18,7 @@
 
   /* Màu chủ đạo & ngữ nghĩa */
   --brand: #0f4c81;
+  --brand-strong: #0b3a63;
   --brand-hover: #0b3a63;
   --brand-deep: #093256;
   --brand-soft: #e8f2fc;
@@ -39,15 +42,17 @@
   --danger-border: #fecaca;
 
   /* Đường viền & bóng đổ */
-  --line: #dbe6f2;
+  --border: #dbe6f2;
+  --border-strong: #c2d4e8;
+  --line: var(--border);
   --line-soft: #ecf2f8;
-  --line-strong: #c2d4e8;
+  --line-strong: var(--border-strong);
   --shadow-xs: 0 1px 2px rgba(15, 30, 46, 0.05);
   --shadow-sm: 0 2px 8px rgba(15, 30, 46, 0.07);
   --shadow-md: 0 10px 28px rgba(15, 30, 46, 0.12);
   --shadow-lg: 0 24px 64px rgba(15, 30, 46, 0.18);
 
-  /* Phông chữ & chuyển động */
+  /* Phông chữ & chuyển động (Emil Kowalski micro-polish) */
   --font-ui: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   --font-paper: "Times New Roman", Times, serif;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -76,7 +81,9 @@
   --z-drawer: 40;
   --z-floating: 60;
   --z-composer: 100;
+  --z-popover: 130;
   --z-toast: 140;
+  --z-palette: 160;
 
   /* Tương thích biến cũ cho một số phần mở rộng */
   --ui-accent: var(--brand);
@@ -94,4 +101,59 @@
   --doc-size: 15pt;
   --doc-line-height: 1.5;
   --chat-viewport-height: 100dvh;
+}
+
+/* Blue Whale Pro Dark Mode — WCAG AA trên mọi bề mặt */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Màu nền & bề mặt */
+  --bg-canvas: #0b1220;
+  --bg-surface: #131c2e;
+  --bg-subtle: #1a263d;
+  --bg-elevated: #1e2c46;
+  --bg-tint: #223454;
+  --bg-hover: #243656;
+
+  /* Chữ & độ tương phản (>= 4.5:1 WCAG AA) */
+  --ink: #e8eef7;
+  --ink-strong: #ffffff;
+  --ink-muted: #a9bacf;
+  --ink-faint: #7d92ad;
+
+  /* Màu chủ đạo & ngữ nghĩa */
+  --brand: #4d9cff;
+  --brand-strong: #3288ff;
+  --brand-hover: #3288ff;
+  --brand-deep: #bfdbfe;
+  --brand-soft: rgba(77, 156, 255, 0.16);
+  --brand-border: #2e5b99;
+  --brand-glow: rgba(77, 156, 255, 0.28);
+
+  --accent: #60a5fa;
+  --accent-soft: rgba(96, 165, 250, 0.16);
+  --accent-border: #365f96;
+
+  --ok: #4ade80;
+  --ok-bg: rgba(34, 197, 94, 0.16);
+  --ok-border: rgba(74, 222, 128, 0.38);
+
+  --warn: #fbbf24;
+  --warn-bg: rgba(245, 158, 11, 0.16);
+  --warn-border: rgba(251, 191, 36, 0.42);
+
+  --danger: #f87171;
+  --danger-bg: rgba(239, 68, 68, 0.16);
+  --danger-border: rgba(248, 113, 113, 0.42);
+
+  /* Đường viền & bóng đổ */
+  --border: #2a3a58;
+  --border-strong: #3c5076;
+  --line: var(--border);
+  --line-soft: #1f2e47;
+  --line-strong: var(--border-strong);
+  --shadow-xs: 0 1px 2px rgba(2, 6, 15, 0.4);
+  --shadow-sm: 0 2px 10px rgba(2, 6, 15, 0.48);
+  --shadow-md: 0 12px 30px rgba(2, 6, 15, 0.58);
+  --shadow-lg: 0 24px 64px rgba(2, 6, 15, 0.74);
 }

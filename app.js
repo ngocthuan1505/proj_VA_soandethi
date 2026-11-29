@@ -12,6 +12,8 @@ import {mountDesign,setActiveWorkspaceNav} from './design.js';
 import {renderHomeViewHTML,mountHomeView,refreshProactiveUI,handleHomeAction,handleHomeSubmit} from './home.js';
 import {mountVoiceButton} from './voice-input.js';
 import {citationContextHTML} from './citation-context.js';
+import {initCommandPalette,openCommandPalette} from './assets/command-palette.js';
+import {mountResponsiveShell,toggleTheme,getTheme} from './assets/responsive-shell.js';
 import {approveQuestion,isApproved,isConfirmedPreference,filterPrefsForExam,rebalanceMatrixRowsToTen,LEVELS,clone,uid,esc,sample,blank,commit,commitTyping,undo,redo,touch,derive,check,planDataUpdate,matrix,exportHTML,snapshot,usesTable,dataChartSVG,QUESTION_TYPES,validateMatrixRows,MAX_MATRIX_QUESTIONS,normalizeQuestionTypeTransition} from './core.js';
 import * as db from './storage.js';
 const paths={home:'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0',search:'M21 21l-5-5 M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14',print:'M6 9V3h12v6 M6 18H3V9h18v9h-3 M6 14h12v8H6z M17 12h1',image:'M4 5h16v15H4z M4 16l5-5 5 5 3-3 3 3 M8 8h1',paperclip:'M9 13l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8 M7 15l8-8',chemistry:'M9 3h6 M10 3v7L5 19q-1 2 2 2h10q3 0 2-2l-5-9V3 M8 15h8',globe:'M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0 M3 12h18 M12 3c-5 5-5 13 0 18c5-5 5-13 0-18',book:'M4 4h6c2 0 2 2 2 2s0-2 2-2h6v15h-6c-2 0-2 1-2 1s0-1-2-1H4z M12 6v14',plus:'M12 5v14 M5 12h14',folder:'M3 6h7l2 3h9v11H3z',save:'M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-7h8v7',download:'M12 3v12 M7 10l5 5 5-5 M4 17v4h16v-4',undo:'M8 4L3 9l5 5 M3 9h10a7 7 0 0 1 0 14',redo:'M16 4l5 5-5 5 M21 9h-10a7 7 0 0 0 0 14',spark:'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3z',check:'M4 12l5 5L20 6',alert:'M12 3l10 18H2z M12 9v5 M12 17v1',link:'M9 15l6-6 M8 17H6a4 4 0 0 1 0-8h4 M14 7h4a4 4 0 0 1 0 8h-4',file:'M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8 M8 16h8',grid:'M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18',clock:'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M12 7v5l4 2',settings:'M4 7h16 M4 17h16 M8 4v6 M16 14v6',close:'M6 6l12 12 M18 6L6 18',arrow:'M5 12h14 M14 7l5 5-5 5',send:'M12 20V4 M5 11l7-7 7 7',trash:'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',chat:'M3 3h18v14H8l-5 4z',list:'M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1',memory:'M12 3a7 7 0 0 0-5 12v4h10v-4A7 7 0 0 0 12 3 M9 22h6 M10 10l2 2 3-3',eye:'M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6',edit:'M4 16L16 4l4 4L8 20H4z M13 7l4 4'};
@@ -252,8 +254,9 @@ function render(){const e=ensureBlocks(exam());if(!['outline','templates'].inclu
   ['exam-rooms','grid','Phòng thi','Phòng thi'],
   ['exam-analytics','spark','Phân tích','Phân tích chất lượng đề'],
  ].map(([act,ic,lbl,aria])=>`<button type="button" data-action="${act}" class="${activeRailNav===act?'rail-active':''}" aria-label="${esc(aria)}" title="${esc(aria)}">${icon(ic)}<span class="rail-label">${esc(lbl)}</span></button>`).join('')
- +`<button type="button" data-action="design-command" class="rail-icon-only" aria-label="Tìm nhanh công cụ (Ctrl+K)" title="Tìm nhanh công cụ (Ctrl+K)">${icon('search')}</button>`;
+ +`<button type="button" data-action="design-command" data-command-palette-trigger class="rail-icon-only" aria-label="Tìm nhanh công cụ (Ctrl+K)" title="Tìm nhanh công cụ (Ctrl+K)">${icon('search')}</button>`;
  const summaryText=examFooterSummaryText(e);
+ const isDark=getTheme()==='dark';
  const headerHTML=`<header class="top${viewMode==='home'?' home-top':''}" data-unified-header="1">
   <div class="mvp-document">
    <a class="mach-logo" href="#home" data-action="design-home" aria-label="Soạn đề thi · Bàn soạn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13c0-4.2 3.8-7 8.8-7 3.6 0 6.2 1.8 6.8 4.4l2.9-1.7c.3-.2.7.1.6.4-.5 2-1.4 3.4-2.8 4.2-.8 2.4-3.7 3.7-7.7 3.7C6.6 17 3 15.6 3 13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11.8" r="1" fill="currentColor"/><path d="M4 19.2c2.2 1.1 4.4 1.1 6.6 0s4.4-1.1 6.6 0c1.1.5 2 .7 2.8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></a>
@@ -262,7 +265,7 @@ function render(){const e=ensureBlocks(exam());if(!['outline','templates'].inclu
    <select id="workflow-status-select" class="workflow-status-select" data-wf="${esc(wf)}" aria-label="Trạng thái quy trình đề">${Object.entries(WORKFLOW_STATUS_LABELS).map(([k,lbl])=>`<option value="${k}" ${wf===k?'selected':''}>${lbl}</option>`).join('')}</select>
   </div>
   <nav class="design-rail" aria-label="Không gian làm việc">${railItems}</nav>
-  <div class="header-actions">${button('open-proactive-center',icon('bell'),'proactive-bell-btn','aria-label="Thông báo Trợ lý Chủ động" title="Trợ lý Chủ động · Chiến dịch & nhắc lịch"')}${button('new',icon('plus')+'<span>Tạo đề mới</span>','header-new-btn','aria-label="Tạo đề mới"')}${button('export',icon('download')+'<span>Xuất đề</span>','header-export-btn primary','aria-label="Xuất đề"')}${button('share',icon('globe')+'<span>Chia sẻ</span>','quiet','aria-label="Chia sẻ"')}${button('toggle-ai',icon('chat')+'<span>Hỏi AI</span>','ai-button','aria-label="Hỏi AI"')}</div>
+  <div class="header-actions"><button type="button" class="ghost sm cmd-trigger-btn" id="btn-command-palette" data-command-palette-trigger title="Mở bảng lệnh nhanh (Ctrl+K)">Lệnh nhanh <kbd>Ctrl+K</kbd></button><button type="button" class="ghost sm theme-toggle-btn" id="btn-theme-toggle" data-theme-toggle aria-pressed="${isDark?'true':'false'}" title="Đổi giao diện Sáng / Tối">${isDark?'Sáng':'Tối'}</button>${button('open-proactive-center',icon('bell'),'proactive-bell-btn','aria-label="Thông báo Trợ lý Chủ động" title="Trợ lý Chủ động · Chiến dịch & nhắc lịch"')}${button('new',icon('plus')+'<span>Tạo đề mới</span>','header-new-btn','aria-label="Tạo đề mới"')}${button('export',icon('download')+'<span>Xuất đề</span>','header-export-btn primary','aria-label="Xuất đề"')}${button('share',icon('globe')+'<span>Chia sẻ</span>','quiet','aria-label="Chia sẻ"')}${button('toggle-ai',icon('chat')+'<span>Hỏi AI</span>','ai-button','aria-label="Hỏi AI"')}</div>
  </header>`;
  if(viewMode==='home'){
   app.innerHTML=headerHTML+renderHomeViewHTML(state);
@@ -270,6 +273,7 @@ function render(){const e=ensureBlocks(exam());if(!['outline','templates'].inclu
   setActiveWorkspaceNav('design-home');
   mountHomeView(mvpContext);
   updateSaveBadges(saveLabel,saveStateKey());
+  mountResponsiveShell();
   return;
  }
  app.innerHTML=headerHTML+`
@@ -288,6 +292,7 @@ function render(){const e=ensureBlocks(exam());if(!['outline','templates'].inclu
  void hydratePaperAudioPlayers();
  if(Date.now()-lastDigestFetchAt>30000){lastDigestFetchAt=Date.now();void refreshProactiveUI(mvpContext);}
  updateSaveBadges(saveLabel,saveStateKey());
+ mountResponsiveShell();
 }
 function autosize(){document.querySelectorAll('textarea.stem,textarea.instructions').forEach(t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px';});}
 function refreshInline(){const e=exam();const outlineHTML=sideHTML();if($('.side-content')&&$('.side-content')._markup!==outlineHTML){$('.side-content').innerHTML=outlineHTML;$('.side-content')._markup=outlineHTML;}refreshReferenceScope(mvpContext);ensureWorkspaceVoiceButton();refreshWorkbench();refreshStudio();syncDocumentSummary(e);if($('.breadcrumb b'))$('.breadcrumb b').textContent=e.title;if($('.header-title')&&document.activeElement!==$('.header-title'))$('.header-title').value=e.title;const wfSel=$('#workflow-status-select');if(wfSel){const wf=normalizeWorkflowStatus(e.workflowStatus);wfSel.value=wf;wfSel.dataset.wf=wf;}const metaSpan=$('.main-footer .footer-legacy-meta')||$('.main-footer span');if(metaSpan)metaSpan.textContent=examFooterSummaryText(e);for(const [idx,q] of e.questions.entries()){const card=document.querySelector(`[data-q="${q.id}"]`),el=card?.querySelector('.q-status');if(el){const sc=statusClass(q,e);el.className='q-status '+sc;el.innerHTML=`<span class="dot ${sc}"></span>${esc(statusText(q,e))}`;}const appBtn=card?.querySelector('.q-approve-btn');if(appBtn){const approved=isApproved(q),needsReview=q.check?.version===q.v&&q.check.status==='review';appBtn.className='q-quick-btn q-approve-btn'+(approved?' is-approved':needsReview?' is-review':'');appBtn.setAttribute('aria-pressed',String(approved));appBtn.setAttribute('aria-label',`${approved?'Bỏ duyệt':'Duyệt'} câu ${idx+1}`);appBtn.title=approved?'Bấm để bỏ duyệt câu':'Đánh dấu giáo viên đã duyệt';const span=appBtn.querySelector('span');if(span)span.textContent=approved?'Đã duyệt':'Duyệt';}}document.querySelectorAll('[data-action="undo"]').forEach(n=>n.disabled=!e.undo.length&&!hasPendingEditorChanges());document.querySelectorAll('[data-action="redo"]').forEach(n=>n.disabled=!e.redo.length);}
@@ -523,6 +528,7 @@ const commitBeforeAction=new Set(['ai-check','approve-question','toggle-approve-
 async function handleAction(a,n){
  if(commitBeforeAction.has(a)&&!flushEditor()){toast('Gõ xong chữ đang nhập rồi thử lại.');return;}
  if(['design-home','design-workspace','library','question-bank','exam-rooms','exam-analytics'].includes(a)){activeRailNav=a;setActiveWorkspaceNav(a);}
+ if(a==='design-command'){openCommandPalette();return;}
  if(a==='design-home'){viewMode='home';activeRailNav='design-home';syncHomeUrl('home');render();return;}
  if(a==='design-workspace'){viewMode='workspace';activeRailNav='design-workspace';syncHomeUrl('workspace');assistantOpen=false;render();$('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');$('aside.assistant')?.classList.remove('open');return;}
  if(await handleHomeAction(a,n,mvpContext))return;
@@ -819,5 +825,48 @@ for(const [dlg,getFocus,clearFocus] of [[dialog,()=>modalReturnFocus,()=>{modalR
 }
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&dialogLayer2?.open){event.preventDefault();event.stopPropagation();dialogLayer2.close();return;}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'&&!event.isComposing){event.preventDefault();if(!flushEditor())return;document.activeElement?.blur();persist().then(()=>toast('Đã lưu đề trên máy')).catch(err=>toast(friendlyClientMessage(err)));}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='y'&&!event.shiftKey&&!event.isComposing&&!event.target.closest('.tiptap,input,textarea,math-field,.composer-shell')){event.preventDefault();void handleAction('redo');}},true);
 window.addEventListener('hashchange',()=>{const next=detectInitialViewMode();if(next!==viewMode){viewMode=next;activeRailNav=viewMode==='home'?'design-home':'design-workspace';if(state)render();}});
-async function init(){try{await bootstrapWorkbench();state=await db.get('state');showSaveWarning(db.hasPendingWrites());if(!state){const e=sample();e.questions.forEach(q=>check(e,q));state={version:1,current:e.id,exams:[e],prefs:[]};await persist();}const copyToken=new URLSearchParams(location.search).get('copy');if(copyToken){try{const shareRes=await fetch('/api/share/read/'+encodeURIComponent(copyToken),{headers:db.workspaceHeaders()});if(shareRes.ok){const shareData=await shareRes.json();if(shareData?.allowCopy&&shareData.files&&typeof shareData.files==='object'){for(const [fid,dataUri] of Object.entries(shareData.files)){if(typeof dataUri==='string'&&dataUri)await db.put('file:'+fid,dataUri);}}}}catch{}}if(new URLSearchParams(location.search).get('demo')==='toan'){let target=state.exams.find(e=>e.subject==='Toán'&&e.sample);if(!target){target=sample('Toán',state.prefs);target.questions.forEach(q=>check(target,q));state.exams.push(target);}state.current=target.id;await persist();history.replaceState({},'',location.pathname);}viewMode=detectInitialViewMode();activeRailNav=viewMode==='home'?'design-home':'design-workspace';render();await initMVP(mvpContext);await initWorkbench(mvpContext);}catch(err){app.innerHTML=`<div style="padding:40px"><h1>Chưa mở được dữ liệu tại máy</h1><p>${esc(friendlyClientMessage(err))}</p><p>Mở trang trong cửa sổ trình duyệt thông thường có hỗ trợ lưu trữ cục bộ.</p></div>`;}}
+async function reloadStateAfterWorkshopSeed(){
+ try{
+  await saveChain.catch(()=>{});
+  const localExams=Array.isArray(state?.exams)?state.exams:[];
+  const prevCurrent=state?.current;
+  let fresh=await db.get('state').catch(()=>null);
+  if(!fresh||!Array.isArray(fresh.exams)){
+   const res=await fetch('/api/kv?key=state',{headers:db.workspaceHeaders()}).catch(()=>null);
+   const kvJson=res?.ok?await res.json().catch(()=>null):null;
+   if(kvJson?.value&&Array.isArray(kvJson.value.exams))fresh=kvJson.value;
+  }
+  if(fresh&&Array.isArray(fresh.exams)){
+   const existingIds=new Set(fresh.exams.map(ex=>ex?.id).filter(Boolean));
+   const localOnly=localExams.filter(ex=>ex?.id&&!existingIds.has(ex.id));
+   if(localOnly.length){
+    fresh.exams=[...localOnly,...fresh.exams];
+   }
+   state=fresh;
+   if(prevCurrent&&state.exams.some(ex=>ex?.id===prevCurrent))state.current=prevCurrent;
+   else if(!state.exams.some(ex=>ex?.id===state.current))state.current=state.exams[0]?.id||null;
+   updateSaveBadges();
+   showSaveWarning(db.hasPendingWrites());
+   render();
+  }
+ }catch(err){
+  console.warn('Không đồng bộ lại được state sau khi nạp Workshop:',err);
+ }
+}
+
+let shellGlobalEventsBound=false;
+function bindShellGlobalEvents(){
+ if(shellGlobalEventsBound)return;
+ shellGlobalEventsBound=true;
+ document.addEventListener('click',event=>{
+  const themeBtn=event.target?.closest?.('[data-theme-toggle]');
+  if(themeBtn){
+   event.preventDefault();
+   toggleTheme();
+  }
+ });
+ window.addEventListener('mach:workshop-seeded',()=>{void reloadStateAfterWorkshopSeed();});
+}
+
+async function init(){try{await bootstrapWorkbench();state=await db.get('state');showSaveWarning(db.hasPendingWrites());if(!state){const e=sample();e.questions.forEach(q=>check(e,q));state={version:1,current:e.id,exams:[e],prefs:[]};await persist();}const copyToken=new URLSearchParams(location.search).get('copy');if(copyToken){try{const shareRes=await fetch('/api/share/read/'+encodeURIComponent(copyToken),{headers:db.workspaceHeaders()});if(shareRes.ok){const shareData=await shareRes.json();if(shareData?.allowCopy&&shareData.files&&typeof shareData.files==='object'){for(const [fid,dataUri] of Object.entries(shareData.files)){if(typeof dataUri==='string'&&dataUri)await db.put('file:'+fid,dataUri);}}}}catch{}}if(new URLSearchParams(location.search).get('demo')==='toan'){let target=state.exams.find(e=>e.subject==='Toán'&&e.sample);if(!target){target=sample('Toán',state.prefs);target.questions.forEach(q=>check(target,q));state.exams.push(target);}state.current=target.id;await persist();history.replaceState({},'',location.pathname);}viewMode=detectInitialViewMode();activeRailNav=viewMode==='home'?'design-home':'design-workspace';bindShellGlobalEvents();initCommandPalette(mvpContext);render();await initMVP(mvpContext);await initWorkbench(mvpContext);}catch(err){app.innerHTML=`<div style="padding:40px"><h1>Chưa mở được dữ liệu tại máy</h1><p>${esc(friendlyClientMessage(err))}</p><p>Mở trang trong cửa sổ trình duyệt thông thường có hỗ trợ lưu trữ cục bộ.</p></div>`;}}
 init();

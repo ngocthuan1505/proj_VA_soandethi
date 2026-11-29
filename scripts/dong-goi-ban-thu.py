@@ -30,8 +30,17 @@ def build(name=NAME, out=OUT, guide="HUONG_DAN_BAN_THU_18_11.md"):
         "assets/demo-ai-exam.json",
         "assets/reference-exam.json",
         "assets/editor-engine.js.LEGAL.txt",
+        "assets/responsive-shell.js",
+        "assets/command-palette.js",
+        "assets/workshop-samples.js",
+        "backend/src/mach_backend/workshop_seed.py",
     )
     paths = {name: ROOT / name for name in explicit}
+    missing = [rel for rel, path in paths.items() if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(
+            "Thiếu tệp bắt buộc khi đóng gói bản Workshop offline: " + ", ".join(sorted(missing))
+        )
     for pattern in (
         "*.js",
         "*.css",

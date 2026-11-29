@@ -1,5 +1,7 @@
 import {renderRichDocument,documentPlain} from './rich-document.js';
 import {richTextHTML} from './math-content.js';
+import {WORKSHOP_SUBJECT_TEMPLATES,getWorkshopTemplateById,findWorkshopTemplatesBySubject,buildWorkshopExam} from './assets/workshop-samples.js';
+export {WORKSHOP_SUBJECT_TEMPLATES,getWorkshopTemplateById,findWorkshopTemplatesBySubject};
 export const LEVELS=['Nhận biết','Thông hiểu','Vận dụng','Vận dụng cao'];
 export const QUESTION_TYPES={mcq:'Nhiều lựa chọn',truefalse:'Đúng–sai',short:'Trả lời ngắn',essay:'Tự luận'};
 export const MAX_MATRIX_QUESTIONS=60;
@@ -358,6 +360,12 @@ export function prefMatchesExamScope(pref,subject='',grade=''){
 }
 export function filterPrefsForExam(prefs=[],subject='',grade=''){
  return (Array.isArray(prefs)?prefs:[]).filter(pref=>prefMatchesExamScope(pref,subject,grade));
+}
+export function workshopSample(templateIdOrSubject,prefs=[],profile=null){
+ const e=buildWorkshopExam(templateIdOrSubject,[],profile);
+ e.appliedPrefs=clone(filterPrefsForExam(prefs,e.subject,e.grade));
+ e.questions.forEach(q=>check(e,q));
+ return e;
 }
 export function sample(subject='Địa lí',prefs=[]){
  const sKey=subjectScopeKey(subject);
