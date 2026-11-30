@@ -193,6 +193,26 @@ function buildPopoverItemsForNode(node) {
       });
       row.append(title, mirror);
       items.push(row);
+    } else if (ctrl.matches('input[type="color"]')) {
+      const row = document.createElement('label');
+      row.className = 'priority-more-select-row';
+      const title = document.createElement('span');
+      title.textContent = ctrl.getAttribute('aria-label') || ctrl.closest('label')?.getAttribute('title') || 'Màu sắc';
+      const mirror = document.createElement('input');
+      mirror.type = 'color';
+      mirror.value = ctrl.value || '#111111';
+      mirror.setAttribute('aria-label', title.textContent);
+      mirror.addEventListener('input', () => {
+        ctrl.value = mirror.value;
+        ctrl.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      mirror.addEventListener('change', () => {
+        ctrl.value = mirror.value;
+        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
+        closePriorityPopover();
+      });
+      row.append(title, mirror);
+      items.push(row);
     }
   }
   return items;
@@ -276,7 +296,7 @@ function isHeaderProtected(el) {
   if (!el) return true;
   if (el.closest('.mvp-document')) return true;
   if (el.closest('.account-control')) return true;
-  if (el.matches('.account-control, .priority-more-btn, .proactive-bell-btn, [data-theme-toggle], [data-command-palette-trigger]')) {
+  if (el.matches('.account-control, .priority-more-btn, .proactive-bell-btn, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
     return true;
   }
   return false;
@@ -287,13 +307,13 @@ function getHeaderCandidates(header) {
   const actions = header.querySelector('.header-actions');
   const orderedSelectors = [
     '.design-rail button[data-action="design-command"]',
-    '.header-actions button[data-action="share"]',
+    '.design-rail button[data-action="design-teaching-tools"]',
     '.header-actions button[data-action="new"]',
+    '.header-actions button[data-action="share"]',
     '.design-rail button[data-action="exam-analytics"]',
     '.design-rail button[data-action="exam-rooms"]',
     '.design-rail button[data-action="question-bank"]',
     '.design-rail button[data-action="library"]',
-    '.header-actions button[data-action="toggle-ai"]',
     '.design-rail button[data-action="design-workspace"]',
     '.design-rail button[data-action="design-home"]',
     '.header-actions button[data-action="export"]',
@@ -366,6 +386,25 @@ function ensureHeaderMoreButton(header) {
   return btn;
 }
 
+function sameRowVertically(a, b) {
+  return Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+}
+
+function getVisibleRect(el) {
+  if (!el || el.hidden || el.dataset.priorityHidden) return null;
+  const style = window.getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') return null;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return rect;
+}
+
+function setHeaderMoreCount(moreBtn, count) {
+  moreBtn.setAttribute('aria-label', `Thêm công cụ (${count})`);
+  moreBtn.setAttribute('title', `Thêm ${count} công cụ ẩn`);
+  moreBtn.innerHTML = `<span class="priority-more-dots" aria-hidden="true">⋯</span><span class="priority-more-count">${count}</span>`;
+}
+
 function isHeaderOverflowing(header) {
   const vw = Math.min(window.innerWidth || 0, document.documentElement?.clientWidth || window.innerWidth || 0);
   if (!vw) return false;
@@ -373,14 +412,16 @@ function isHeaderOverflowing(header) {
   const hRect = header.getBoundingClientRect();
   if (hRect.right > vw + 1) return true;
 
-  const actions = header.querySelector('.header-actions');
-  if (actions) {
-    const aRect = actions.getBoundingClientRect();
-    if (aRect.right > vw - 1 || actions.scrollWidth > actions.clientWidth + 1) return true;
-    for (const child of actions.children) {
-      if (child.hidden || child.dataset.priorityHidden) continue;
-      const r = child.getBoundingClientRect();
-      if (r.width > 0 && (r.right > vw - 1 || r.left < 0)) return true;
+  const mvpDoc = header.querySelector('.mvp-document');
+  const mvpRect = getVisibleRect(mvpDoc);
+  if (mvpDoc && mvpRect) {
+    if (mvpDoc.scrollWidth > mvpDoc.clientWidth + 1) return true;
+    if (mvpRect.right > vw - 1 || mvpRect.left < -0.5) return true;
+    const saved = mvpDoc.querySelector('.saved');
+    const savedRect = getVisibleRect(saved);
+    if (saved && savedRect) {
+      if (saved.scrollWidth > saved.clientWidth + 1) return true;
+      if (savedRect.right > mvpRect.right + 1 || savedRect.right > vw - 1) return true;
     }
   }
 
@@ -388,6 +429,39 @@ function isHeaderOverflowing(header) {
   if (title && title.offsetParent !== null) {
     const tRect = title.getBoundingClientRect();
     if (tRect.width < 52) return true;
+  }
+
+  const rail = header.querySelector('.design-rail');
+  const railRect = getVisibleRect(rail);
+  if (rail && railRect) {
+    if (rail.scrollWidth > rail.clientWidth + 1) return true;
+    if (railRect.right > vw - 1 || railRect.left < -0.5) return true;
+    for (const child of rail.children) {
+      const cr = getVisibleRect(child);
+      if (cr && (cr.right > railRect.right + 1 || cr.left < railRect.left - 1 || cr.right > vw - 1)) {
+        return true;
+      }
+    }
+  }
+
+  const actions = header.querySelector('.header-actions');
+  const actionsRect = getVisibleRect(actions);
+  if (actions && actionsRect) {
+    if (actionsRect.right > vw - 1 || actions.scrollWidth > actions.clientWidth + 1) return true;
+    for (const child of actions.children) {
+      const r = getVisibleRect(child);
+      if (r && (r.right > vw - 1 || r.left < 0)) return true;
+    }
+  }
+
+  if (mvpRect && railRect && sameRowVertically(mvpRect, railRect) && mvpRect.right > railRect.left - 4) {
+    return true;
+  }
+  if (railRect && actionsRect && sameRowVertically(railRect, actionsRect) && railRect.right > actionsRect.left - 4) {
+    return true;
+  }
+  if (mvpRect && actionsRect && sameRowVertically(mvpRect, actionsRect) && mvpRect.right > actionsRect.left - 4) {
+    return true;
   }
 
   return false;
@@ -429,21 +503,21 @@ function relayoutHeader(header) {
   }
 
   moreBtn.hidden = false;
+  setHeaderMoreCount(moreBtn, 1);
   let hiddenCount = 0;
 
   for (const el of candidates) {
     if (!isHeaderOverflowing(header)) break;
     el.dataset.priorityHidden = 'header';
     hiddenCount += 1;
+    setHeaderMoreCount(moreBtn, hiddenCount);
   }
 
   if (hiddenCount === 0) {
     moreBtn.hidden = true;
   } else {
     moreBtn.hidden = false;
-    moreBtn.setAttribute('aria-label', `Thêm công cụ (${hiddenCount})`);
-    moreBtn.setAttribute('title', `Thêm ${hiddenCount} công cụ ẩn`);
-    moreBtn.innerHTML = `<span class="priority-more-dots" aria-hidden="true">⋯</span><span class="priority-more-count">${hiddenCount}</span>`;
+    setHeaderMoreCount(moreBtn, hiddenCount);
   }
 }
 
@@ -481,13 +555,13 @@ function getToolbarCandidates(toolbar) {
   const lastToHide = [];
   const children = [...toolbar.children].reverse();
   for (const el of children) {
-    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav, [data-action="formula"], .formula-tool')) {
+    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav, [data-action="formula"], .formula-tool, .color-tools')) {
       continue;
     }
     if (el.hidden) continue;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
-    if (el.matches('[data-action="subject-library"], .design-library-open')) {
+    if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-editor-indent], [data-editor-spacing], [data-action="studio-table"]')) {
       lastToHide.push(el);
     } else {
       candidates.push(el);
@@ -517,10 +591,16 @@ function cleanupToolbarDividers(toolbar) {
   }
 }
 
+function setToolbarMoreCount(moreBtn, count) {
+  moreBtn.setAttribute('aria-label', `Thêm công cụ (${count})`);
+  moreBtn.setAttribute('title', `Thêm ${count} công cụ định dạng`);
+  moreBtn.innerHTML = `<span class="priority-more-dots" aria-hidden="true">⋯</span><span>Thêm</span><span class="priority-more-count">${count}</span>`;
+}
+
 function isToolbarOverflowing(toolbar) {
   if (!toolbar?.isConnected) return false;
   if (toolbar.clientWidth <= 0) return false;
-  return toolbar.scrollWidth > toolbar.clientWidth + 2;
+  return toolbar.scrollWidth > toolbar.clientWidth + 1;
 }
 
 function relayoutToolbar(toolbar) {
@@ -550,12 +630,14 @@ function relayoutToolbar(toolbar) {
   }
 
   moreBtn.hidden = false;
+  setToolbarMoreCount(moreBtn, 1);
   let hiddenCount = 0;
 
   for (const el of candidates) {
     if (!isToolbarOverflowing(toolbar)) break;
     el.dataset.priorityHidden = 'toolbar';
     hiddenCount += 1;
+    setToolbarMoreCount(moreBtn, hiddenCount);
   }
 
   cleanupToolbarDividers(toolbar);
@@ -564,9 +646,7 @@ function relayoutToolbar(toolbar) {
     moreBtn.hidden = true;
   } else {
     moreBtn.hidden = false;
-    moreBtn.setAttribute('aria-label', `Thêm công cụ (${hiddenCount})`);
-    moreBtn.setAttribute('title', `Thêm ${hiddenCount} công cụ định dạng`);
-    moreBtn.innerHTML = `<span class="priority-more-dots" aria-hidden="true">⋯</span><span>Thêm</span><span class="priority-more-count">${hiddenCount}</span>`;
+    setToolbarMoreCount(moreBtn, hiddenCount);
   }
 }
 
@@ -676,11 +756,13 @@ export function mountResponsiveShell() {
 
     if (typeof MutationObserver === 'function') {
       const actions = header?.querySelector('.header-actions');
-      if (actions) {
+      const saveStatus = header?.querySelector('[data-save-status]');
+      if (actions || saveStatus) {
         headerMutObs = new MutationObserver(() => {
           if (!isRelayouting) scheduleRelayout();
         });
-        headerMutObs.observe(actions, { childList: true });
+        if (actions) headerMutObs.observe(actions, { childList: true });
+        if (saveStatus) headerMutObs.observe(saveStatus, { childList: true, characterData: true, subtree: true });
       }
       if (toolbar) {
         toolbarMutObs = new MutationObserver(() => {

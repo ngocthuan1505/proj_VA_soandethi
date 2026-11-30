@@ -191,6 +191,32 @@ def test_unapproved_and_stale_approval_questions_trigger_attention_only():
     assert unapproved_ordinals == [1, 2]
 
 
+def test_page_break_alignment_uses_letter_landscape_and_print_margins():
+    exam = _make_clean_exam()
+    exam["questions"] = [
+        {"id": f"q-{index}", "stem": f"Tính số {index}.", "type": "short", "answerText": "1"}
+        for index in range(10)
+    ]
+    exam["layout"] = {"paperSize": "Letter", "orientation": "portrait"}
+    portrait = audit_export_preflight(exam)["pageBreakAlignment"]
+    assert portrait["paperLabel"] == "Letter dọc"
+    assert portrait["estimatedPageCount"] == 1
+
+    exam["layout"]["orientation"] = "landscape"
+    editor = [
+        {"page": 1, "questionIds": [f"q-{index}" for index in range(8)]},
+        {"page": 2, "questionIds": ["q-8", "q-9"]},
+    ]
+    landscape = audit_export_preflight(exam, editor)["pageBreakAlignment"]
+    assert landscape["paperLabel"] == "Letter ngang"
+    assert landscape["estimatedPageCount"] == 2
+    assert not landscape["pageMismatches"]
+
+    exam["layout"].update(marginTop=50, marginBottom=50)
+    narrow = audit_export_preflight(exam)["pageBreakAlignment"]
+    assert narrow["pageMap"][5]["estimatedA4Page"] == 2
+
+
 def test_page_break_alignment_detects_mismatches_manual_breaks_and_oversize_pages():
     exam = _make_clean_exam()
     # Thêm bảng lớn + nhiều ảnh + hình + công thức + barem vào câu 4 để vượt chiều cao 1 trang A4.

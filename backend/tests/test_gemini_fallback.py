@@ -1,11 +1,14 @@
 """429 giả lập: đổi key trước model, vẫn cùng ngân sách và không đổi bộ kiểm."""
 
 import asyncio
+import base64
+import io
 import json
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from test_local_workspace import AgentModelFixture, generate
 from test_local_workspace import workspace as workspace
 
@@ -13,6 +16,7 @@ from mach_backend.ai_contract import AIError
 from mach_backend.gemini_model import (
     DEFAULT_MAX_CALLS,
     GEMINI_ENDPOINT,
+    GEMINI_FALLBACK_MODELS,
     GEMINI_MODEL,
     GEMINI_MODELS,
     VERTEX_EXPRESS_BASE,
@@ -21,11 +25,13 @@ from mach_backend.gemini_model import (
 )
 from mach_backend.local_workspace import create_app
 from mach_backend.matrix_agent import MixedContentReviews
+from mach_backend.matrix_import import read_matrix
 from mach_backend.mixed_questions import MixedDraftBatch
 from mach_backend.poc_matrix import RunLog
 from mach_backend.poc_policy import CallBudget
 
 KEY, BACKUP = "fake-primary-model-fallback", "fake-backup-model-fallback"
+TOP, MIDDLE, FLOOR = GEMINI_FALLBACK_MODELS
 
 
 def response(status=200):
@@ -49,28 +55,27 @@ def test_quota_is_per_model_and_shared_by_generator_and_reviewer(tmp_path):
     def respond(request):
         model = json.loads(request.content)["model"]
         seen.append((model, pool.keys.index(request.headers["authorization"][7:])))
-        return response(429 if model == GEMINI_MODEL else 200)
+        return response(429 if model == TOP else 200)
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            generator = GeminiModel(client, KEY, log, key_pool=pool, budget=budget)
-            reviewer = GeminiModel(client, KEY, log, key_pool=pool, budget=budget)
+            generator = GeminiModel(client, KEY, log, key_pool=pool, budget=budget, model=TOP)
+            reviewer = GeminiModel(client, KEY, log, key_pool=pool, budget=budget, model=TOP)
             for model in (generator, reviewer):
                 assert (await model("agent", {"messages": []}))["content"] == "Fixture"
 
     asyncio.run(run())
     assert [model for model, _ in seen] == [
-        GEMINI_MODEL,
-        GEMINI_MODEL,
-        "gemini-3.8-flash",
-        "gemini-3.8-flash",
+        TOP,
+        TOP,
+        MIDDLE,
+        MIDDLE,
     ]
     assert seen[0][1] != seen[1][1] and budget.calls == 4
     assert any(
-        row["event"] == "provider_model_switch" and row["toModel"] == "gemini-3.8-flash"
-        for row in observed
+        row["event"] == "provider_model_switch" and row["toModel"] == MIDDLE for row in observed
     )
-    assert log.calls[-1]["model"] == "gemini-3.8-flash"
+    assert log.calls[-1]["model"] == MIDDLE
     assert all(
         KEY not in file.read_text(encoding="utf-8")
         and BACKUP not in file.read_text(encoding="utf-8")
@@ -99,13 +104,42 @@ def test_all_models_exhausted_or_budget_stops_without_looping(
                 RunLog(tmp_path / "run"),
                 key_pool=GeminiKeyPool(KEY, BACKUP),
                 budget=budget,
+                model=TOP,
                 auto_fallback=auto,
             )("agent", {"messages": []})
 
     with pytest.raises(AIError) as error:
         asyncio.run(run())
     assert error.value.code == code and len(seen) == expected and budget.calls == expected
-    assert "gemini-3.5-flash-lite" not in seen
+    if budget_limit == 2:
+        assert seen == [TOP, MIDDLE]
+    else:
+        assert seen == [model for model in GEMINI_FALLBACK_MODELS for _ in range(2)][:expected]
+
+
+def test_many_keys_do_not_use_the_calls_reserved_for_lower_tiers(tmp_path):
+    seen = []
+
+    def respond(request):
+        model = json.loads(request.content)["model"]
+        seen.append(model)
+        return response(200 if model == FLOOR else 429)
+
+    async def run():
+        keys = [f"AIza.fixture-budget-slot-{number}" for number in range(6)]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            model = GeminiModel(
+                client,
+                keys[0],
+                RunLog(tmp_path / "run"),
+                model=TOP,
+                key_pool=GeminiKeyPool.from_keys(keys),
+                budget=CallBudget(4, 30),
+            )
+            return await model("agent", {"messages": []})
+
+    assert asyncio.run(run())["model"] == FLOOR
+    assert seen == [TOP, TOP, MIDDLE, FLOOR]
 
 
 @pytest.mark.parametrize("status", [400, 403, 503])
@@ -224,22 +258,22 @@ def test_vertex_quota_rotates_to_developer_key_then_404_finds_available_model(tm
         assert request.headers["authorization"] == "Bearer " + developer_key
         model = json.loads(request.content)["model"]
         seen.append(("developer", model))
-        return response(200 if model == "gemini-2.5-pro" else 404)
+        return response(200 if model == FLOOR else 404)
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             pool = GeminiKeyPool(vertex_key, developer_key)
-            model = GeminiModel(client, vertex_key, log, key_pool=pool)
+            model = GeminiModel(client, vertex_key, log, key_pool=pool, model=TOP)
             assert (await model("agent", {"messages": []}))["content"] == "Fixture"
             previous = len(seen)
             assert (await model("agent", {"messages": []}))["content"] == "Fixture"
             assert [call for call in seen[previous:] if call[0] == "developer"] == [
-                ("developer", "gemini-2.5-pro")
+                ("developer", FLOOR)
             ]
 
     asyncio.run(run())
-    assert seen[:2] == [("vertex", GEMINI_MODEL), ("developer", GEMINI_MODEL)]
-    assert seen[-1] == ("developer", "gemini-2.5-pro")
+    assert seen[:2] == [("vertex", TOP), ("developer", TOP)]
+    assert seen[-1] == ("developer", FLOOR)
     for path in log.directory.iterdir():
         content = path.read_text(encoding="utf-8")
         assert vertex_key not in content and developer_key not in content
@@ -250,8 +284,10 @@ def test_native_document_request_uses_actual_fallback_model(tmp_path):
 
     def respond(request):
         seen.append(str(request.url))
-        if "gemini-3.6-flash:" in str(request.url):
+        if f"{TOP}:" in str(request.url):
             return response(429)
+        if f"{MIDDLE}:" in str(request.url):
+            return response(503)
         return httpx.Response(
             200,
             json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "{}"}]}}]},
@@ -259,7 +295,7 @@ def test_native_document_request_uses_actual_fallback_model(tmp_path):
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            return await GeminiModel(client, KEY, RunLog(tmp_path / "native"))(
+            return await GeminiModel(client, KEY, RunLog(tmp_path / "native"), model=TOP)(
                 "matrix_read",
                 {
                     "messages": [{"role": "user", "content": "Fixture"}],
@@ -268,8 +304,66 @@ def test_native_document_request_uses_actual_fallback_model(tmp_path):
                 },
             )
 
-    assert asyncio.run(run())["content"] == "{}"
-    assert len(seen) == 2 and "gemini-3.8-flash:" in seen[1]
+    result = asyncio.run(run())
+    assert (result["content"], result["model"]) == ("{}", FLOOR)
+    assert [url.rsplit("/", 1)[-1].split(":")[0] for url in seen] == [TOP, MIDDLE, FLOOR]
+
+
+@pytest.mark.parametrize("target", [5, 1.5])
+def test_read_jpeg_uses_native_json_mode_and_validates_matrix(tmp_path, target):
+    image = io.BytesIO()
+    Image.new("RGB", (20, 10), "white").save(image, format="JPEG")
+    data = base64.b64encode(image.getvalue()).decode("ascii")
+    calls = []
+
+    def respond(request):
+        payload = json.loads(request.content)
+        calls.append(request)
+        config = payload["generationConfig"]
+        assert config["responseMimeType"] == "application/json"
+        if "responseJsonSchema" in config or "responseSchema" in config:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {"message": "The specified schema has too many states for serving."}
+                },
+            )
+        assert payload["contents"][0]["parts"][-1]["inlineData"]["mimeType"] == "image/jpeg"
+        instruction = payload["systemInstruction"]["parts"][0]["text"]
+        assert "JSON Schema" in instruction and "targets" in instruction
+        result = {"matrix": [{"topic": "Phân số", "targets": [target, 0, 0, 0]}], "notes": ""}
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {"parts": [{"text": json.dumps(result, ensure_ascii=False)}]},
+                    }
+                ]
+            },
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            model = GeminiModel(client, KEY, RunLog(tmp_path / "jpeg"))
+            request = {"name": "ma-tran.jpg", "data": f"data:image/jpeg;base64,{data}"}
+            with pytest.raises(AIError) as exc:
+                await read_matrix(request, model)
+            assert exc.value.code == "matrix_ai_consent"
+            assert not calls
+            return await read_matrix({**request, "consent": True}, model)
+
+    if target == 5:
+        result = asyncio.run(run())
+        assert result["method"] == "gemini_document"
+        assert result["matrix"][0]["targets"] == [5, 0, 0, 0]
+    else:
+        with pytest.raises(AIError) as exc:
+            asyncio.run(run())
+        assert exc.value.code == "invalid_matrix"
+    assert len(calls) == 1
+    assert str(calls[0].url).endswith(f"/{GEMINI_MODEL}:generateContent")
 
 
 def test_config_defaults_fallback_on_can_disable_and_never_offers_lite(tmp_path):
@@ -318,7 +412,7 @@ def test_fallback_keeps_agent_checks_audit_preview_and_teacher_confirmation(
     async def respond(request):
         payload = json.loads(request.content)
         seen.append(payload["model"])
-        if payload["model"] == GEMINI_MODEL:
+        if payload["model"] == TOP:
             return response(429)
         messages = payload["messages"]
         schema = messages[0]["content"] + json.dumps(payload.get("response_format", {}))
@@ -369,7 +463,13 @@ def test_fallback_keeps_agent_checks_audit_preview_and_teacher_confirmation(
             json={
                 "saveLocally": False,
                 "routes": {"generate": "gemini", "check": "gemini"},
-                "gemini": {"key": KEY, "backupKey": BACKUP, "freeTierConfirmed": True},
+                "gemini": {
+                    "key": KEY,
+                    "backupKey": BACKUP,
+                    "freeTierConfirmed": True,
+                    "model": TOP,
+                    "checkModel": TOP,
+                },
                 "runBudget": {"maxModelCalls": 16, "timeoutSeconds": 60},
             },
         ).raise_for_status()
@@ -395,3 +495,59 @@ def test_fallback_keeps_agent_checks_audit_preview_and_teacher_confirmation(
             == 200
         )
         assert client.get("/api/kv?key=state").json()["value"]["exams"][0]["revision"] == 2
+
+
+def test_stream_switches_on_timeout_then_quota_and_reports_actual_model(tmp_path):
+    seen = []
+
+    def respond(request):
+        model = request.url.path.rsplit("/", 1)[-1].split(":")[0]
+        seen.append(model)
+        if model == TOP:
+            raise httpx.ReadTimeout("fixture", request=request)
+        if model == MIDDLE:
+            return response(429)
+        delta = {"candidates": [{"content": {"parts": [{"text": "Fixture"}]}}]}
+        return httpx.Response(200, text=f"data: {json.dumps(delta)}\n\n")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            gemini = GeminiModel(client, KEY, RunLog(tmp_path / "stream"), model=TOP)
+            return [
+                event async for event in gemini.stream_chat([{"role": "user", "content": "OK"}])
+            ]
+
+    events = asyncio.run(run())
+    assert seen == [TOP, MIDDLE, FLOOR]
+    assert events[0] == {"type": "delta", "text": "Fixture"}
+    assert events[-1]["model"] == FLOOR
+
+
+def test_document_uses_backup_key_when_floor_model_is_overloaded(tmp_path):
+    slots = []
+
+    def respond(request):
+        key = request.headers["x-goog-api-key"]
+        slots.append(key)
+        if key == KEY:
+            return response(503)
+        return httpx.Response(
+            200,
+            json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "{}"}]}}]},
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            gemini = GeminiModel(
+                client, KEY, RunLog(tmp_path / "document"), key_pool=GeminiKeyPool(KEY, BACKUP)
+            )
+            return await gemini(
+                "matrix_import",
+                {
+                    "messages": [{"role": "user", "content": "Đọc bảng"}],
+                    "document": {"mimeType": "image/jpeg", "data": "fake"},
+                },
+            )
+
+    assert asyncio.run(run())["model"] == FLOOR
+    assert slots == [KEY, BACKUP]

@@ -171,6 +171,11 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       version: 1,
       current: examId,
       prefs: [],
+      teachingMatrices: [{
+        id: crypto.randomUUID(), title: 'Ma trận kiểm giao diện', subject: 'Toán', grade: '10',
+        minutes: 45, ratio: [100, 0, 0], structure: 'custom',
+        rows: [{chapter: 'Đại số', topic: 'Phép tính', type: 'mcq', points: 2.5, targets: [4, 0, 0, 0]}],
+      }],
       exams: [
         {
           id: examId,
@@ -191,7 +196,10 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
           matrixConfirmed: true,
           quote: {text: '', chosen: null, versions: []},
           appliedPrefs: [],
-          chat: [],
+          chat: [{
+            role: 'assistant', text: 'Câu trả lời kiểm giao diện.',
+            providerUsed: 'ollama', modelUsed: 'fixture-local-model', latencyMs: 1200,
+          }],
           history: [],
           undo: [],
           redo: [],
@@ -255,6 +263,18 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
 
     browser = await chromium.launch({headless: true, executablePath: chromePath()});
     const context = await browser.newContext({viewport: {width: 1280, height: 720}});
+
+    await context.addInitScript(() => {
+      window.SpeechRecognition = class {
+        start() {
+          this.onstart?.();
+          setTimeout(() => {
+            this.onerror?.({error: 'audio-capture'});
+            this.onend?.();
+          }, 0);
+        }
+      };
+    });
 
     // Mock tài khoản tên "Minh Anh" để kiểm chữ Avatar "M" + nút credits-button
     await context.route('**/api/account/me', async (route) => {
@@ -336,6 +356,23 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       assert.match(homeMetrics.recentMeta, /\b2026\b/, 'Trang chủ đề gần đây phải hiện đủ năm');
       assert.match(homeMetrics.deadlineMsg, /\b2026\b/, 'Trang chủ nhắc lịch phải hiện đủ năm');
 
+      await page.locator('.proactive-bell-btn').click();
+      await page.locator('#dialog[open] .proactive-center-head').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#dialog').waitFor({state: 'hidden'});
+
+      if (vp.width === 1280) {
+        await page.locator('[data-home-demo][data-demo-cycle="1"][data-demo-phase="complete"]')
+          .waitFor({timeout: 21000});
+        const demoText = await page.locator('.home-demo-paper').innerText();
+        assert.equal(demoText, demoText.normalize('NFC'), 'Văn bản tiếng Việt trong mẫu soạn sẵn phải là NFC');
+        assert.match(demoText, /ĐỀ KIỂM TRA/);
+        assert.match(demoText, /màng bán thấm theo chiều nào/);
+        assert.match(demoText, /Khuếch tán đơn giản/);
+      }
+      await page.locator('#home-prompt-voice-slot .voice-mic-btn').click();
+      await page.getByText('Không tìm thấy micro đang hoạt động trên thiết bị.', {exact: true}).waitFor();
+
       // Mở + Nhắc lịch -> kiểm mặc định ngày tương lai, min và chặn 01/01/2020
       await page.locator('[data-action="open-new-reminder"]').first().click();
       await page.locator('#new-reminder-form').waitFor({state: 'visible'});
@@ -356,6 +393,24 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       const pastWarn = await page.locator('#new-reminder-form [data-reminder-warning]').textContent();
       assert.match(pastWarn || '', /quá khứ|tương lai/i);
       await page.locator('#dialog [data-action="close"]').first().click();
+
+      await page.goto(`${base}/#teaching-tools`, {waitUntil: 'networkidle'});
+      await page.locator('.studio-avatar').waitFor();
+      assert.equal(await page.evaluate(() => {
+        const avatar = document.querySelector('.studio-avatar').getBoundingClientRect();
+        return avatar.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1;
+      }), true, 'Công cụ giảng dạy phải hiện đủ nút tài khoản trong viewport');
+
+      if (vp.width === 1280) {
+        const matrixCard = page.locator('[data-action="tm-open"]').first();
+        if (await matrixCard.count()) {
+          await matrixCard.click();
+        } else {
+          await page.locator('[data-action="tm-new"]').click();
+        }
+        await page.locator('.tm-header-tag').click();
+        await page.locator('.tm-library-page').waitFor();
+      }
 
       // B. Kiểm tra trực tiếp Bàn soạn (Workspace): badge chuông, Avatar M, B/I/U, CSS giáo viên/học sinh, Chưa xác nhận, Composer & xung đột/toast
       await page.goto(`${base}/`, {waitUntil: 'networkidle'});
@@ -399,6 +454,56 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
           r && wsMetrics.tb && r.left >= wsMetrics.tb.left - 1 && r.right <= wsMetrics.tb.right + 1 && r.right <= vp.width,
           `Nút ${k} bị cắt ở ${vp.width}: ${JSON.stringify(r)} vs toolbar ${JSON.stringify(wsMetrics.tb)}`,
         );
+      }
+
+      const assistant = page.locator('.assistant.open');
+      if (!(await assistant.isVisible())) {
+        await page.locator('header [data-action="toggle-ai"]:visible').click();
+      }
+      await page.locator('.assistant.open').waitFor();
+      await page.locator('.editor-toolbar .priority-more-btn:visible').waitFor();
+      const fit = await page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+        const toolbar = box('.editor-toolbar');
+        const font = box('#doc-font');
+        const more = box('.editor-toolbar .priority-more-btn');
+        const pageJump = box('#page-jump');
+        const ruler = box('.docs-ruler');
+        return {
+          fontFits: font?.width >= 95 && font.left >= toolbar.left && font.right <= toolbar.right,
+          moreFits: more?.width > 20 && more.right <= toolbar.right + 1,
+          separated: pageJump?.top >= ruler?.bottom,
+          exportLabel: (() => {
+            const label = document.querySelector('.main-footer [data-action="workflow-export"] b');
+            const rect = label?.getBoundingClientRect();
+            const footer = box('.main-footer');
+            return label?.textContent === 'Tạo mã đề' && rect.width > 35 && rect.right <= footer.right;
+          })(),
+        };
+      });
+      assert.deepEqual(fit, {fontFits: true, moreFits: true, separated: true, exportLabel: true});
+      await page.locator('.editor-toolbar .priority-more-btn:visible').click();
+      await page.getByText('Chèn liên kết', {exact: true}).first().waitFor({timeout: 5000});
+      await page.keyboard.press('Escape');
+
+      if (vp.width === 1280) {
+        const details = page.locator('.assistant-body .chat-processing-details').first();
+        await details.waitFor();
+        assert.equal(await details.getByText('Chi tiết xử lý', {exact: true}).isVisible(), true);
+        assert.equal(await details.locator('.chat-provider-meta').isVisible(), false);
+        await details.locator('summary').click();
+        assert.match(await details.locator('.chat-provider-meta').innerText(), /Ollama · fixture-local-model/);
+        await details.locator('summary').click();
+
+        await page.locator('.main-footer [data-action="workflow-matrix"]').click();
+        const matrixDialog = page.locator('#dialog[open]');
+        assert.doesNotMatch(await matrixDialog.innerText(), /JSON|Python/);
+        assert.equal(await matrixDialog.getByRole('button', {name: 'Tải bản sao ma trận'}).isVisible(), false);
+        await matrixDialog.getByRole('button', {name: 'Đọc ma trận từ tệp'}).click();
+        const filePicker = page.locator('.matrix-chat-session .matrix-file-import[open] [data-matrix-file]');
+        await filePicker.waitFor();
+        assert.match(await filePicker.getAttribute('accept'), /\.xlsx/);
+        await page.locator('.matrix-chat-session [data-close-plan]').click();
       }
 
       // Chuyển sang chế độ Đáp án (view-teacher) -> kiểm CSS tô xanh & đọc đủ "Chưa xác nhận"
@@ -517,6 +622,48 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       assert.deepEqual(pageErrors, []);
       await page.close();
     }
+    conflictActive = false;
+    const quickPage = await context.newPage();
+    const questions = Array.from({length: 4}, (_, index) => ({
+      id: crypto.randomUUID(), v: 1, type: 'mcq', level: 0, topic: 'Đại số',
+      stem: 'Tính ' + index + ' + 1.', points: 2.5,
+      options: ['1', '2', '3', '4'], answer: index, answerKnown: true,
+    }));
+    await quickPage.route('**/api/exams/*/agent/auto-create', route => route.fulfill({json: {
+      title: 'Đề Toán 10', subject: 'Toán', grade: '10', questions, totalPoints: 10,
+    }}));
+    await quickPage.goto(`${base}/#home`, {waitUntil: 'networkidle'});
+    await quickPage.locator('#home-prompt-input').fill('Tạo đề Toán lớp 10 gồm 4 câu trắc nghiệm');
+    await quickPage.locator('#home-prompt-submit').click();
+    await quickPage.locator('.paper-section').filter({hasText: /10(?:,0+)?\s+điểm/}).waitFor();
+    assert.equal(await quickPage.locator('.paper .question').count(), 4);
+    assert.match(await quickPage.locator('.paper').innerText(), /TRƯỜNG THPT/);
+    const toast = quickPage.locator('#toast');
+    await toast.filter({hasText: 'Đã tự động soạn đề xong'}).waitFor();
+    const unobstructed = await quickPage.locator('.main-footer .wf-mode-pill').evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    });
+    assert.ok(unobstructed, 'Thông báo hoàn tất không che nút Học sinh');
+    await quickPage.goto(`${base}/#teaching-tools`, {waitUntil: 'networkidle'});
+    await quickPage.getByRole('button', {name: 'Mở Ma trận kiểm giao diện'}).click();
+    let releaseMatrix;
+    const matrixHold = new Promise(resolve => { releaseMatrix = resolve; });
+    await quickPage.route('**/api/exams/*/matrix/approve', async route => {
+      await matrixHold;
+      await route.fulfill({status: 503, json: {error: 'Kiểm hiển thị trạng thái chờ.'}});
+    });
+    try {
+      await quickPage.locator('[data-action="tm-generate"]').click();
+      const status = quickPage.locator('.matrix-writing-paper[data-phase="running"] .matrix-writing-message span');
+      await status.waitFor({timeout: 6000});
+      assert.equal(await status.textContent(), 'Đang soạn đề theo ma trận…');
+      assert.match(await status.evaluate(node => getComputedStyle(node).fontFamily), /Segoe UI/);
+    } finally {
+      releaseMatrix();
+    }
+    await quickPage.locator('.matrix-writing-paper[data-phase="error"]').waitFor();
+    await quickPage.close();
   } finally {
     if (browser) await browser.close();
     proc.kill();

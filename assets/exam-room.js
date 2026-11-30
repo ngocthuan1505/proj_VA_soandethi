@@ -1077,9 +1077,6 @@ export function renderExamScreenHTML() {
         </div>
         ${renderNavGridHTML(questions)}
         ${answeredCount < total ? `<button type="button" class="sr-btn sr-btn-soft sr-btn-sm" data-sr-action="jump-first-unanswered" style="width:100%;margin-bottom:8px;">Chuyển tới câu chưa làm</button>` : ''}
-        <button type="button" class="sr-btn sr-btn-primary" data-sr-action="ask-submit" ${appState.submitting ? 'disabled' : ''}>
-          Nộp bài ngay
-        </button>
       </aside>
     </div>
 

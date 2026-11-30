@@ -361,6 +361,7 @@ def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path):
                 "sk-deepseek-fake-123",
                 RunLog(tmp_path / "ds-r"),
                 model="deepseek-reasoner",
+                base_url="https://gateway.example.test/v1",
                 auto_fallback=False,
             )
             ds_chat = DeepSeekModel(
@@ -368,6 +369,7 @@ def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path):
                 "sk-deepseek-fake-123",
                 RunLog(tmp_path / "ds-c"),
                 model="deepseek-chat",
+                base_url="https://gateway.example.test/v1",
                 auto_fallback=False,
             )
             # Plain chat -> 4096; chat with tools -> 8192
@@ -818,8 +820,14 @@ def test_chunked_28q_and_40q_checkpoint_surgical_repair_and_early_stop(tmp_path)
             reviews = []
             for i, q in enumerate(data["questions"]):
                 q_type = q.get("type", "mcq")
+                correct_index = None
                 if q_type == "mcq":
-                    ans: object = "0" if is_mixed else 0
+                    correct_index = next(
+                        option["index"]
+                        for option in q["options"]
+                        if option["text"].startswith("Giá trị chuẩn")
+                    )
+                    ans: object = str(correct_index) if is_mixed else correct_index
                 elif q_type == "truefalse":
                     ans = "1010"
                 else:
@@ -832,7 +840,10 @@ def test_chunked_28q_and_40q_checkpoint_surgical_repair_and_early_stop(tmp_path)
                     "topicMatches": True,
                     "uncertain": False,
                     "optionVerdicts": (
-                        ["correct", "incorrect", "incorrect", "incorrect"]
+                        [
+                            "correct" if position == correct_index else "incorrect"
+                            for position in range(4)
+                        ]
                         if q_type == "mcq"
                         else (
                             ["correct", "incorrect", "correct", "incorrect"]

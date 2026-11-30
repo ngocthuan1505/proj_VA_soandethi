@@ -28,10 +28,11 @@ try{
  page.on('request',r=>{if(new URL(r.url()).pathname==='/api/assistant/job')legacyJobRequests.push(r.method());});
  page.on('pageerror',e=>errors.push(e.message));
  page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/proposals/generate'))generations++;if(r.method()==='POST'&&r.url().endsWith('/confirm'))confirmations++;if(r.url().endsWith('/api/assistant/chat'))chats++;});
- const send=async()=>{await page.locator('#chat-input').fill('Soạn đề theo ma trận này');await page.locator('#chat-form button[type=submit]').click();};
+ const send=async()=>{if(!(await page.locator('#chat-input').isVisible()))await page.locator('header [data-action="toggle-ai"]').click();await page.locator('#chat-input').fill('Soạn đề theo ma trận này');await page.locator('#chat-form button[type=submit]').click();};
  const generate=async()=>{await page.locator('#matrix-request-settings').evaluate(n=>n.open=true);await page.locator('#matrix-inputs').evaluate(n=>n.open=true);await page.locator('#matrix-consent').check();await page.locator('#matrix-start').click();const previewHiddenMobile=await page.evaluate(()=>Boolean(document.querySelector('.workspace')?.classList.contains('mobile-ai-view')));await page.locator('.matrix-document-preview [data-matrix-question]').first().waitFor({state:previewHiddenMobile?'attached':'visible'});await page.waitForFunction(()=>!document.querySelector('#matrix-confirm-save')?.disabled);};
  const state=async()=>(await api('/api/kv?key=state')).value.exams.find(e=>e.id===exam.id);
  await page.goto(base);await page.waitForLoadState('networkidle');
+ if(!(await page.locator('[data-ux-action="attach"]').isVisible()))await page.locator('header [data-action="toggle-ai"]').click();
  const attached=page.locator('[data-ux-action="attach"]');
  await attached.click();
  await page.locator('.ux-attach-menu [data-action="assistant-sources"]').click();
@@ -50,12 +51,15 @@ try{
  await page.locator('#matrix-start').click();await page.waitForFunction(()=>document.querySelector('#matrix-status').textContent.includes('Cần cho phép'));
  assert.equal(generations,0);
  let droppedStatus=false;
+ await page.route(/\/proposals\/[^/]+\/events$/,route=>route.abort('failed'));
  const pollRoute=/\/proposals\/[^/]+\/status$/;
  await page.route(pollRoute,route=>{
   if(droppedStatus)return route.continue();
   droppedStatus=true;
   return route.abort('failed');
  });
+ await page.locator('#matrix-request-settings').evaluate(n=>n.open=true);
+ await page.locator('#matrix-inputs').evaluate(n=>n.open=true);
  await page.locator('#matrix-consent').check();
  const approvedPages=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/matrix/approve'));
  await page.locator('#matrix-start').click();

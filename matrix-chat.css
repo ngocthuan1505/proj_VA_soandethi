@@ -49,3 +49,41 @@
 .quick-exam-plan label{display:block;margin:10px 0}.quick-exam-plan input:not([type=checkbox]),.quick-exam-plan select,.quick-exam-plan textarea{box-sizing:border-box;width:100%;padding:10px;border:1px solid #cfddd6;border-radius:8px;font:inherit}.quick-exam-plan input[type=checkbox]{width:auto}.quick-plan-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.quick-plan-fields label:nth-child(3){grid-column:1/-1}.matrix-plan-overview h4{margin:12px 0}.matrix-overview-scroll{overflow:auto;max-height:350px;border:1px solid #dce5df;border-radius:8px}.matrix-overview-scroll table{border-collapse:collapse;width:100%;font-size:12px}.matrix-overview-scroll th,.matrix-overview-scroll td{padding:9px;border-bottom:1px solid #e6ece8;vertical-align:top;min-width:60px}.matrix-overview-scroll td:first-child{min-width:140px}.matrix-overview-scroll small{display:block;color:#5d7567}.matrix-plan-advanced{margin:12px 0}.matrix-plan-metadata{font-weight:600;color:#245e49}.matrix-chat-counts{grid-template-columns:repeat(4,minmax(0,1fr))}.matrix-chat-counts label{min-width:0}.matrix-chat-counts input{min-width:0}.matrix-chat-counts span{font-size:11px;display:block;margin-top:6px}
 
 .matrix-overview-scroll table{table-layout:fixed}.matrix-overview-scroll th,.matrix-overview-scroll td{min-width:0;width:14%;padding:8px 4px;overflow-wrap:anywhere;text-align:center}.matrix-overview-scroll th:first-child,.matrix-overview-scroll td:first-child{min-width:0;width:44%;text-align:left;padding-left:8px}.matrix-overview-scroll td small{font-size:10px}.matrix-overview-scroll thead{position:sticky;top:0;background:#f6faf7;z-index:1}
+
+/* Tiến độ kênh AI theo batch, Khớp ma trận & YCCĐ và bản xem trước duyệt trên Bàn soạn */
+.matrix-telemetry-strip{margin:10px 0 6px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#0f172a}
+.matrix-telemetry-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.matrix-provider-chip{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-size:12px}
+.matrix-provider-chip i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.matrix-fallback-chip{padding:2px 9px;border-radius:999px;background:#fffbeb;color:#92400e;border:1px solid #fde68a;font-size:12px;font-weight:600}
+.matrix-batch-chip{margin-left:auto;font-size:12px;font-weight:600;color:#0f172a}
+.matrix-telemetry-progress{height:6px;border-radius:999px;background:#e2e8f0;overflow:hidden;margin-top:8px}
+.matrix-telemetry-progress>span{display:block;height:100%;background:#1d4ed8;transition:width .2s ease}
+.matrix-telemetry-note{margin:6px 0 0;font-size:12px;color:#475569}
+
+.matrix-approval-modal{display:flex;flex-direction:column;gap:12px;color:#0f172a}
+.matrix-approval-pills{display:flex;flex-wrap:wrap;gap:6px}
+.matrix-approval-pills .pill.is-ok{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
+.matrix-approval-pills .pill.is-danger{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
+.matrix-approval-yccd{margin:0;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#0f172a}
+.matrix-action-diff-card{border:1px solid #d7e1ea;border-radius:10px;padding:12px;background:#ffffff;color:#0f172a}
+.matrix-action-diff-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.matrix-action-kept-stem,.matrix-action-exp{margin-top:8px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0}
+
+html[data-theme="dark"] .matrix-chat-session,
+html[data-theme="dark"] .matrix-action-diff-card{background:#131c2e;color:#e8eef7;border-color:#2d3f5e}
+html[data-theme="dark"] .matrix-telemetry-strip,
+html[data-theme="dark"] .matrix-approval-yccd,
+html[data-theme="dark"] .matrix-action-kept-stem,
+html[data-theme="dark"] .matrix-action-exp{background:#1a263d;color:#e8eef7;border-color:#334666}
+html[data-theme="dark"] .matrix-telemetry-note,
+html[data-theme="dark"] .matrix-chat-session summary,
+html[data-theme="dark"] .matrix-chat-session .hint{color:#cbd5e1}
+html[data-theme="dark"] .matrix-provider-chip{background:#172554;border-color:#2563eb;color:#bfdbfe}
+html[data-theme="dark"] .matrix-fallback-chip{background:#78350f;border-color:#d97706;color:#fef3c7}
+html[data-theme="dark"] .matrix-approval-pills .pill.is-ok{background:#064e3b;border-color:#059669;color:#d1fae5}
+html[data-theme="dark"] .matrix-approval-pills .pill.is-danger{background:#7f1d1d;border-color:#dc2626;color:#fee2e2}
+html[data-theme="dark"] .matrix-document-preview,
+html[data-theme="dark"] .matrix-writing-paper,
+html[data-theme="dark"] .paper,
+html[data-theme="dark"] .document-page{background:#ffffff!important;color:#1a2b3c!important}

@@ -34,7 +34,11 @@ let tabLoadEpoch = 0;
 let detailLoadEpoch = 0;
 let roomSwitchEpoch = 0;
 let deleteInFlight = false;
+let gradeSubmitInFlight = false;
+let pendingAdvanceKey = '';
 let visibilityHandler = null;
+let documentKeydownHandler = null;
+const handledKeyEvents = new WeakSet();
 let qrObjectUrl = '';
 let state = {
   rooms: [],
@@ -1263,6 +1267,69 @@ function formatEssayStudentResponse(resp) {
   return String(resp);
 }
 
+export function gradeItemKey(item) {
+  return item ? `${item.attemptId}__${item.questionId}` : '';
+}
+
+export function getDisplayedGradingItems(
+  queue = state.gradingQueue,
+  onlyPending = state.onlyPendingGrading,
+) {
+  const allItems = Array.isArray(queue?.items) ? queue.items : [];
+  return onlyPending
+    ? allItems.filter((it) => it.earnedPointsP100 === null || it.earnedPointsP100 === undefined)
+    : allItems;
+}
+
+function syncActiveGradeKey(
+  queue = state.gradingQueue,
+  onlyPending = state.onlyPendingGrading,
+) {
+  const items = getDisplayedGradingItems(queue, onlyPending);
+  const keys = items.map(gradeItemKey);
+  if (!keys.length) {
+    state.activeGradeKey = '';
+    return '';
+  }
+  if (state.activeGradeKey && keys.includes(state.activeGradeKey)) {
+    return state.activeGradeKey;
+  }
+  state.activeGradeKey = keys[0];
+  return state.activeGradeKey;
+}
+
+function pickNextDisplayedGradeKey(prevKey, prevItems, nextItems, onlyPending) {
+  if (!Array.isArray(nextItems) || !nextItems.length) return '';
+  const nextKeys = nextItems.map(gradeItemKey);
+  const isPending = (it) => it.earnedPointsP100 === null || it.earnedPointsP100 === undefined;
+  const prevIdx = Array.isArray(prevItems)
+    ? prevItems.findIndex((it) => gradeItemKey(it) === prevKey)
+    : -1;
+  const curIdxInNext = nextKeys.indexOf(prevKey);
+
+  // Preserve visual order starting after the just-graded item when looking for the next pending item.
+  if (curIdxInNext >= 0) {
+    for (let offset = 1; offset < nextItems.length; offset += 1) {
+      const cand = nextItems[(curIdxInNext + offset) % nextItems.length];
+      if (isPending(cand)) return gradeItemKey(cand);
+    }
+  } else if (prevIdx >= 0) {
+    const afterPrev = new Set(prevItems.slice(prevIdx + 1).map(gradeItemKey));
+    const nextAfter = nextItems.find((it) => afterPrev.has(gradeItemKey(it)) && isPending(it));
+    if (nextAfter) return gradeItemKey(nextAfter);
+  }
+
+  const firstPending = nextItems.find((it) => gradeItemKey(it) !== prevKey && isPending(it));
+  if (firstPending) return gradeItemKey(firstPending);
+
+  if (onlyPending) return '';
+  if (curIdxInNext >= 0 && nextItems.length > 1) {
+    return gradeItemKey(nextItems[(curIdxInNext + 1) % nextItems.length]);
+  }
+  const fallback = nextItems.find((it) => gradeItemKey(it) !== prevKey);
+  return gradeItemKey(fallback || nextItems[0]);
+}
+
 export function buildGradingTabHTML(
   queue = state.gradingQueue,
   room = selectedRoom(),
@@ -1271,10 +1338,13 @@ export function buildGradingTabHTML(
   if (!queue) {
     return `<div class="er-empty">Đang tải danh sách chấm tự luận…</div>`;
   }
-  const allItems = queue.items || [];
-  const items = onlyPending
-    ? allItems.filter((it) => it.earnedPointsP100 === null || it.earnedPointsP100 === undefined)
-    : allItems;
+  const allItems = Array.isArray(queue.items) ? queue.items : [];
+  const items = getDisplayedGradingItems(queue, onlyPending);
+  const displayedKeys = items.map(gradeItemKey);
+  const resolvedActiveKey =
+    state.activeGradeKey && displayedKeys.includes(state.activeGradeKey)
+      ? state.activeGradeKey
+      : displayedKeys[0] || '';
   const markingGuidance = String(queue.markingGuidance || room?.markingGuidance || '').trim();
   const attemptSummaries = Array.isArray(queue.attempts) ? queue.attempts : [];
 
@@ -1360,12 +1430,10 @@ export function buildGradingTabHTML(
                     ? (Number(it.earnedPointsP100) / 100).toFixed(2).replace(/\.?0+$/, '')
                     : '';
                 const rubric = Array.isArray(it.rubric) ? it.rubric : [];
-                const formKey = `${it.attemptId}__${it.questionId}`;
-                const isActiveCard = state.activeGradeKey
-                  ? state.activeGradeKey === formKey
-                  : items[0] === it;
+                const formKey = gradeItemKey(it);
+                const isActiveCard = formKey === resolvedActiveKey;
                 return `
-                  <div class="er-grade-item ${isActiveCard ? 'is-active-grade' : ''}" data-grade-card="${esc(formKey)}">
+                  <div class="er-grade-item ${isActiveCard ? 'is-active-grade' : ''}" data-grade-card="${esc(formKey)}" tabindex="-1">
                     <div class="er-grade-head">
                       <div>
                         <strong>Câu ${esc(it.questionNumber)}</strong> ·
@@ -1560,11 +1628,21 @@ export function buildScoreDistributionSvg(an, room, fallbackAttempts = null) {
   </svg>`;
 }
 
-function buildHardestQuestionsSvg(qStats) {
+export function buildHardestQuestionsSvg(qStats) {
   const list = (Array.isArray(qStats) ? qStats : [])
-    .filter((q) => Number(q?.gradedCount || q?.attemptCount || 0) > 0)
+    .filter((q) => {
+      const cnt =
+        q?.gradedCount !== undefined && q?.gradedCount !== null
+          ? Number(q.gradedCount)
+          : Number(q?.attemptCount || 0);
+      return Number.isFinite(cnt) && cnt > 0;
+    })
     .slice()
-    .sort((a, b) => Number(a.correctRate || 0) - Number(b.correctRate || 0))
+    .sort(
+      (a, b) =>
+        Number(a.correctRate || 0) - Number(b.correctRate || 0) ||
+        Number(a.order || 0) - Number(b.order || 0),
+    )
     .slice(0, 6);
 
   if (!list.length) {
@@ -1583,11 +1661,11 @@ function buildHardestQuestionsSvg(qStats) {
     .map((q, idx) => {
       const rate = Math.max(0, Math.min(100, Number(q.correctRate || 0)));
       const y = padT + idx * rowH;
-      const fillW = Math.max(4, (rate / 100) * barMaxW);
+      const fillW = rate > 0 ? Math.max(4, (rate / 100) * barMaxW) : 0;
       const color = rate < 40 ? 'var(--er-danger, #b91c1c)' : rate < 70 ? 'var(--er-warn, #d97706)' : 'var(--er-ok, #15803d)';
       return `
-        <g>
-          <title>Câu ${esc(q.order)}: đúng hoàn toàn ${rate}% (${esc(q.correctCount)}/${esc(q.gradedCount || q.attemptCount)})</title>
+        <g data-question-order="${esc(q.order)}" data-correct-rate="${rate}">
+          <title>Câu ${esc(q.order)}: đúng hoàn toàn ${rate}% (${esc(q.correctCount)}/${esc(q.gradedCount ?? q.attemptCount)})</title>
           <text x="4" y="${y + 16}" font-size="12" font-weight="700" fill="var(--er-ink-strong, #0f1e2e)">Câu ${esc(q.order)}</text>
           <rect x="${labelW}" y="${y + 4}" width="${barMaxW}" height="16" rx="5" fill="var(--er-subtle, #eef5fc)"/>
           <rect x="${labelW}" y="${y + 4}" width="${fillW.toFixed(1)}" height="16" rx="5" fill="${color}" opacity="0.88"/>
@@ -2113,11 +2191,19 @@ async function refreshQrImage(c) {
   }
 }
 
-async function loadRooms(c, { preferredRoomId = '' } = {}) {
+async function loadRooms(c, { preferredRoomId = '', revealPreferredRoom = false } = {}) {
   const res = await roomApi(c, '/api/rooms');
   state.rooms = Array.isArray(res?.rooms) ? res.rooms : [];
-  const visible = getVisibleRooms(c);
   const curId = c?.exam?.()?.id;
+  if (
+    revealPreferredRoom &&
+    preferredRoomId &&
+    state.scopeFilter === 'exam' &&
+    state.rooms.some((r) => r.id === preferredRoomId && r.examId !== curId)
+  ) {
+    state.scopeFilter = 'all';
+  }
+  const visible = getVisibleRooms(c);
   if (preferredRoomId && visible.some((r) => r.id === preferredRoomId)) {
     state.selectedRoomId = preferredRoomId;
   } else if (!visible.some((r) => r.id === state.selectedRoomId)) {
@@ -2142,6 +2228,7 @@ async function loadActiveTabData(c) {
     );
     if (state !== session || state.activeTab !== tab || state.selectedRoomId !== room.id) return;
     state.gradingQueue = queue;
+    syncActiveGradeKey(state.gradingQueue, state.onlyPendingGrading);
     const idx = state.rooms.findIndex((r) => r.id === room.id);
     if (idx >= 0 && state.gradingQueue) {
       if (state.gradingQueue.pendingCount != null) {
@@ -2154,15 +2241,27 @@ async function loadActiveTabData(c) {
     }
   } else if (state.activeTab === 'analytics') {
     const session = state;
-    const analytics = await roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}/analytics`);
+    const [analytics, detail] = await Promise.all([
+      roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}/analytics`),
+      roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}`).catch(() => null),
+    ]);
     if (state !== session || state.activeTab !== tab || state.selectedRoomId !== room.id) return;
     state.analytics = analytics;
+    if (detail?.room?.id === room.id && Array.isArray(detail?.attempts)) {
+      state.roomDetail = detail;
+    } else if (state.roomDetail?.room?.id === room.id) {
+      state.roomDetail = null;
+    }
     const idx = state.rooms.findIndex((r) => r.id === room.id);
     if (idx >= 0 && state.analytics) {
       const nextAttempts =
         state.analytics.totalAttempts ??
         state.analytics.attemptCount ??
-        (Array.isArray(state.analytics.attempts) ? state.analytics.attempts.length : state.analytics.submittedCount);
+        (Array.isArray(state.analytics.attempts)
+          ? state.analytics.attempts.length
+          : Array.isArray(detail?.attempts)
+            ? detail.attempts.length
+            : state.analytics.submittedCount);
       if (nextAttempts != null) {
         state.rooms[idx].attemptCount = Number(nextAttempts);
       }
@@ -2409,6 +2508,8 @@ async function createRoomFromPayload(c, payload) {
 async function switchTab(c, nextTab, { focusTab = false } = {}) {
   const targetTab = VALID_TABS.includes(nextTab) ? nextTab : 'share';
   const epoch = ++tabLoadEpoch;
+  pendingAdvanceKey = '';
+  gradeSubmitInFlight = false;
   state.error = '';
   state.confirmDeleteRoomId = '';
   state.activeTab = targetTab;
@@ -2618,13 +2719,16 @@ export function buildRoomCsvUTF8Bom(room, attempts = []) {
     const code = isArr ? raw[2] : raw?.studentCode;
     const cls = isArr ? raw[3] : raw?.studentClass;
     const status = isArr ? raw[4] : raw?.status;
-    const totalScoreP100 = isArr ? Number(raw[7] || 0) : Number(raw?.totalScoreP100 || 0);
+    const rawScore = isArr ? raw[7] : raw?.totalScoreP100;
     const gradingStatus = isArr ? raw[8] : raw?.gradingStatus;
     const tabCnt = isArr ? Number(raw[9] || 0) : Number(raw?.tabSwitchCount || 0);
     const submittedAt = isArr ? raw[12] : raw?.submittedAt;
     const variantCode = isArr ? raw[13] : raw?.variantCode;
     const totalPointsP100 = Number(raw?.totalPointsP100 ?? room?.totalPointsP100 ?? 0);
-    const scoreStr = status === 'in_progress' ? '' : formatPointsVi(totalScoreP100);
+    const scoreStr =
+      status === 'in_progress' || rawScore === null || rawScore === undefined
+        ? ''
+        : formatPointsVi(Number(rawScore));
     const maxStr = formatPointsVi(totalPointsP100);
     rows.push(
       [
@@ -2646,37 +2750,179 @@ export function buildRoomCsvUTF8Bom(room, attempts = []) {
   return '\uFEFF' + rows.join('\r\n');
 }
 
-function focusGradeCard(shell, card) {
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  if (typeof document !== 'undefined' && typeof document.body?.appendChild === 'function') {
+    if (a.style) a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove?.();
+  } else {
+    a.click();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function setActiveGradeCard(shell, card) {
   if (!shell || !card) return;
-  shell.querySelectorAll('.er-grade-item.is-active-grade').forEach((el) => el.classList.remove('is-active-grade'));
+  shell.querySelectorAll('.er-grade-item.is-active-grade').forEach((el) => {
+    if (el !== card) el.classList.remove('is-active-grade');
+  });
   card.classList.add('is-active-grade');
   state.activeGradeKey = card.dataset.gradeCard || '';
+}
+
+function focusGradeCard(shell, card) {
+  if (!shell || !card) return;
+  setActiveGradeCard(shell, card);
   card.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   const scoreInp = card.querySelector('.er-score-input');
   if (scoreInp) {
     scoreInp.focus?.({ preventScroll: true });
-    scoreInp.select?.();
+    try {
+      scoreInp.select?.();
+    } catch {
+      // Ignore select failures on input types that disallow selection
+    }
+  } else {
+    card.focus?.({ preventScroll: true });
   }
 }
 
-let pendingAdvanceGrading = false;
+function isTextInputTargetForShortcuts(target) {
+  if (!target) return false;
+  if (target.closest?.('textarea, select, [contenteditable]')) return true;
+  const input = target.closest?.('input');
+  if (!input) return false;
+  const inputType = String(input.type || 'text').toLowerCase();
+  return !['checkbox', 'radio', 'button', 'submit', 'reset', 'number'].includes(inputType);
+}
+
+function handleGradingShortcutKey(ev, shell) {
+  if (!shell || state.activeTab !== 'grading') return false;
+  if (ev.isComposing || ev.altKey || ev.repeat) return false;
+
+  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key === 'Enter') {
+    if (ev.target?.closest?.('form') && !ev.target.closest('.er-grade-form')) return false;
+    const activeCard =
+      ev.target?.closest?.('.er-grade-item[data-grade-card]') ||
+      (state.activeGradeKey
+        ? shell.querySelector(
+            `.er-grade-item[data-grade-card="${escapeAttrValue(state.activeGradeKey)}"]`,
+          )
+        : null) ||
+      shell.querySelector('.er-grade-item.is-active-grade') ||
+      shell.querySelector('.er-grade-item[data-grade-card]');
+    const gradeForm = activeCard?.querySelector?.('.er-grade-form');
+    if (!gradeForm) return false;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (gradeSubmitInFlight || gradeForm.dataset?.submitting === '1') return true;
+    const submitBtn = gradeForm.querySelector?.('button[type="submit"]');
+    if (submitBtn?.disabled) return true;
+    const cardKey =
+      activeCard?.dataset?.gradeCard ||
+      `${gradeForm.dataset?.attemptId || ''}__${gradeForm.dataset?.questionId || ''}`;
+    pendingAdvanceKey = cardKey;
+    if (gradeForm.dataset) gradeForm.dataset.advanceAfterSave = '1';
+    if (typeof gradeForm.requestSubmit === 'function') gradeForm.requestSubmit();
+    else gradeForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    if (!gradeSubmitInFlight) {
+      if (pendingAdvanceKey === cardKey) pendingAdvanceKey = '';
+      if (gradeForm.dataset) delete gradeForm.dataset.advanceAfterSave;
+    }
+    return true;
+  }
+
+  if (
+    !ev.ctrlKey &&
+    !ev.metaKey &&
+    !ev.target?.closest?.('#er-create-form, .er-adjust-form') &&
+    !isTextInputTargetForShortcuts(ev.target)
+  ) {
+    const keyLower = String(ev.key || '').toLowerCase();
+    if (keyLower === 'j' || keyLower === 'k') {
+      const cards = Array.from(shell.querySelectorAll('.er-grade-item[data-grade-card]'));
+      if (!cards.length) return false;
+      ev.preventDefault();
+      ev.stopPropagation();
+      let curIdx = state.activeGradeKey
+        ? cards.findIndex((el) => el.dataset.gradeCard === state.activeGradeKey)
+        : -1;
+      if (curIdx < 0) {
+        curIdx = cards.findIndex((el) => el.classList.contains('is-active-grade'));
+      }
+      const delta = keyLower === 'j' ? 1 : -1;
+      const nextIdx =
+        curIdx < 0
+          ? keyLower === 'j'
+            ? 0
+            : cards.length - 1
+          : (curIdx + delta + cards.length) % cards.length;
+      focusGradeCard(shell, cards[nextIdx]);
+      return true;
+    }
+  }
+  return false;
+}
+
+function detachDocumentKeydownListener() {
+  if (typeof document !== 'undefined' && documentKeydownHandler) {
+    document.removeEventListener('keydown', documentKeydownHandler);
+  }
+  documentKeydownHandler = null;
+}
+
+function ensureDocumentKeydownListener(c) {
+  if (typeof document === 'undefined' || documentKeydownHandler) return;
+  documentKeydownHandler = (ev) => {
+    if (!ev || handledKeyEvents.has(ev)) return;
+    const dialog = document.getElementById('dialog');
+    const shell = document.getElementById('exam-rooms-shell');
+    const dlg2 = document.getElementById('dialog-layer2');
+    const cmdPalette = document.getElementById('mach-command-palette');
+    if (
+      !dialog?.open ||
+      !shell ||
+      dlg2?.open ||
+      (cmdPalette && !cmdPalette.hidden) ||
+      state.activeTab !== 'grading'
+    ) {
+      return;
+    }
+    if (
+      ev.target &&
+      ev.target !== document.body &&
+      typeof dialog.contains === 'function' &&
+      !dialog.contains(ev.target)
+    ) {
+      return;
+    }
+    handledKeyEvents.add(ev);
+    handleGradingShortcutKey(ev, shell);
+  };
+  document.addEventListener('keydown', documentKeydownHandler);
+}
 
 function bindShellEvents(c) {
   const shell = document.getElementById('exam-rooms-shell');
   if (!shell) return;
+  ensureDocumentKeydownListener(c);
 
   shell.addEventListener('focusin', (ev) => {
     const card = ev.target?.closest?.('.er-grade-item[data-grade-card]');
     if (card) {
-      shell.querySelectorAll('.er-grade-item.is-active-grade').forEach((el) => {
-        if (el !== card) el.classList.remove('is-active-grade');
-      });
-      card.classList.add('is-active-grade');
-      state.activeGradeKey = card.dataset.gradeCard || '';
+      setActiveGradeCard(shell, card);
     }
   });
 
   shell.addEventListener('keydown', (ev) => {
+    if (!ev || handledKeyEvents.has(ev)) return;
+    handledKeyEvents.add(ev);
+
     const tabBtn = ev.target?.closest?.('.er-tabs [role="tab"][data-er-action="switch-tab"]');
     if (
       tabBtn &&
@@ -2702,48 +2948,8 @@ function bindShellEvents(c) {
       return;
     }
 
-    if (state.activeTab === 'grading') {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && !ev.isComposing) {
-        const activeCard =
-          ev.target?.closest?.('.er-grade-item') ||
-          shell.querySelector('.er-grade-item.is-active-grade') ||
-          shell.querySelector('.er-grade-item');
-        const gradeForm = activeCard?.querySelector('.er-grade-form');
-        if (gradeForm) {
-          ev.preventDefault();
-          pendingAdvanceGrading = true;
-          if (typeof gradeForm.requestSubmit === 'function') gradeForm.requestSubmit();
-          else gradeForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-          return;
-        }
-      }
-
-      const isTypingTarget = Boolean(
-        ev.target?.closest?.('input, textarea, select, [contenteditable]'),
-      );
-      if (!isTypingTarget && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.isComposing) {
-        const keyLower = ev.key.toLowerCase();
-        if (keyLower === 'j' || keyLower === 'k') {
-          const cards = Array.from(shell.querySelectorAll('.er-grade-item[data-grade-card]'));
-          if (cards.length) {
-            ev.preventDefault();
-            const curIdx = cards.findIndex(
-              (el) =>
-                el.classList.contains('is-active-grade') ||
-                el.dataset.gradeCard === state.activeGradeKey,
-            );
-            const delta = keyLower === 'j' ? 1 : -1;
-            const nextIdx =
-              curIdx < 0
-                ? keyLower === 'j'
-                  ? 0
-                  : cards.length - 1
-                : (curIdx + delta + cards.length) % cards.length;
-            focusGradeCard(shell, cards[nextIdx]);
-            return;
-          }
-        }
-      }
+    if (handleGradingShortcutKey(ev, shell)) {
+      return;
     }
 
     if (ev.key === 'Escape' && state.confirmDeleteRoomId) {
@@ -2755,6 +2961,12 @@ function bindShellEvents(c) {
   });
 
   shell.addEventListener('click', async (ev) => {
+    if (state.activeTab === 'grading') {
+      const gradeCard = ev.target?.closest?.('.er-grade-item[data-grade-card]');
+      if (gradeCard) {
+        setActiveGradeCard(shell, gradeCard);
+      }
+    }
     const btn = ev.target.closest('[data-er-action]');
     if (!btn) return;
     ev.preventDefault();
@@ -2795,6 +3007,9 @@ function bindShellEvents(c) {
           state.roomDetail = null;
           state.gradingQueue = null;
           state.analytics = null;
+          state.activeGradeKey = '';
+          pendingAdvanceKey = '';
+          gradeSubmitInFlight = false;
           try {
             if (state.selectedRoomId) {
               await loadActiveTabData(c);
@@ -2821,6 +3036,9 @@ function bindShellEvents(c) {
         state.roomDetail = null;
         state.gradingQueue = null;
         state.analytics = null;
+        state.activeGradeKey = '';
+        pendingAdvanceKey = '';
+        gradeSubmitInFlight = false;
         state.qrBaseOrigin = typeof location !== 'undefined' ? location.origin : '';
         try {
           await loadActiveTabData(c);
@@ -2856,12 +3074,7 @@ function bindShellEvents(c) {
           c,
           `/api/rooms/${encodeURIComponent(room.id)}/qr.svg?baseUrl=${encodeURIComponent(baseUrl)}`,
         );
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `MaQR_${room.roomCode}.svg`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        triggerBlobDownload(blob, `MaQR_${room.roomCode}.svg`);
         return;
       }
       if (action === 'toggle-room-status') {
@@ -2916,6 +3129,9 @@ function bindShellEvents(c) {
           `/api/rooms/${encodeURIComponent(room.id)}/attempts/${encodeURIComponent(attemptId)}/lock`,
           { method: 'POST', body: { reason: 'teacher_lock' } },
         );
+        state.analytics = null;
+        state.gradingQueue = null;
+        await loadRooms(c, { preferredRoomId: room.id });
         await loadActiveTabData(c);
         renderShell(c);
         notify(c, 'Đã khóa phiên và thu bài học sinh.');
@@ -2941,18 +3157,14 @@ function bindShellEvents(c) {
         const room = selectedRoom();
         if (!room) return;
         const blob = await fetchAuthBlob(c, `/api/rooms/${encodeURIComponent(room.id)}/export.xlsx`);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `BangDiem_${room.roomCode}.xlsx`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        triggerBlobDownload(blob, `BangDiem_${room.roomCode}.xlsx`);
         notify(c, 'Đã tải bảng điểm Excel (.xlsx).');
         return;
       }
       if (action === 'export-csv') {
         const room = selectedRoom();
         if (!room) return;
+        let exportRoom = room;
         let attempts =
           state.roomDetail?.room?.id === room.id && Array.isArray(state.roomDetail?.attempts)
             ? state.roomDetail.attempts
@@ -2961,16 +3173,17 @@ function bindShellEvents(c) {
               : null;
         if (!attempts) {
           const detail = await roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}`);
+          if (detail?.room?.id === room.id) {
+            state.roomDetail = detail;
+            exportRoom = detail.room;
+          }
           attempts = Array.isArray(detail?.attempts) ? detail.attempts : [];
+        } else if (state.roomDetail?.room?.id === room.id && state.roomDetail.room) {
+          exportRoom = state.roomDetail.room;
         }
-        const csvContent = buildRoomCsvUTF8Bom(room, attempts);
+        const csvContent = buildRoomCsvUTF8Bom(exportRoom, attempts);
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `BangDiem_${room.roomCode}.csv`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        triggerBlobDownload(blob, `BangDiem_${exportRoom.roomCode || room.roomCode}.csv`);
         notify(c, 'Đã xuất bảng điểm CSV (UTF-8 BOM) chuẩn Excel.');
         return;
       }
@@ -2989,6 +3202,7 @@ function bindShellEvents(c) {
     }
     if (t.id === 'er-pending-only-chk') {
       state.onlyPendingGrading = t.checked;
+      syncActiveGradeKey(state.gradingQueue, state.onlyPendingGrading);
       renderShell(c);
       return;
     }
@@ -3071,13 +3285,25 @@ function bindShellEvents(c) {
       }
 
       if (form.classList.contains('er-grade-form')) {
+        if (gradeSubmitInFlight || form.dataset?.submitting === '1') return;
         const room = selectedRoom();
         if (!room) return;
         const attemptId = form.dataset.attemptId;
         const questionId = form.dataset.questionId;
+        const prevKey = `${attemptId}__${questionId}`;
+        const shouldAdvance = Boolean(
+          pendingAdvanceKey === prevKey || form.dataset?.advanceAfterSave === '1',
+        );
+        pendingAdvanceKey = '';
+        if (form.dataset) delete form.dataset.advanceAfterSave;
+
         const maxP100 = Number(form.dataset.maxP100 || 0);
         const fd = new FormData(form);
-        const rawNum = Number(String(fd.get('earnedPoints') || '0').replace(',', '.'));
+        const rawStr = String(fd.get('earnedPoints') ?? '').trim();
+        if (!rawStr) {
+          throw new Error('Vui lòng nhập điểm chấm.');
+        }
+        const rawNum = Number(rawStr.replace(',', '.'));
         if (!Number.isFinite(rawNum) || rawNum < 0) {
           throw new Error('Điểm chấm không hợp lệ.');
         }
@@ -3086,35 +3312,76 @@ function bindShellEvents(c) {
           throw new Error(`Điểm chấm vượt quá mức tối đa (${formatPointsVi(maxP100)} điểm).`);
         }
         const graderNote = String(fd.get('graderNote') || '').trim();
-        await roomApi(
-          c,
-          `/api/rooms/${encodeURIComponent(room.id)}/attempts/${encodeURIComponent(attemptId)}/grades/${encodeURIComponent(questionId)}`,
-          {
-            method: 'PUT',
-            body: { earnedPointsP100, graderNote },
-          },
+        const prevDisplayed = getDisplayedGradingItems(
+          state.gradingQueue,
+          state.onlyPendingGrading,
         );
-        await loadRooms(c, { preferredRoomId: room.id });
-        await loadActiveTabData(c);
-        const shouldAdvance = pendingAdvanceGrading;
-        pendingAdvanceGrading = false;
-        const prevKey = `${attemptId}__${questionId}`;
-        if (shouldAdvance && Array.isArray(state.gradingQueue?.items)) {
-          const pendingNext = state.gradingQueue.items.find(
-            (it) =>
-              `${it.attemptId}__${it.questionId}` !== prevKey &&
-              (it.earnedPointsP100 === null || it.earnedPointsP100 === undefined),
-          );
-          const fallbackNext = state.gradingQueue.items.find(
-            (it) => `${it.attemptId}__${it.questionId}` !== prevKey,
-          );
-          const chosenNext = pendingNext || fallbackNext || null;
-          state.activeGradeKey = chosenNext
-            ? `${chosenNext.attemptId}__${chosenNext.questionId}`
-            : '';
+        const submitBtn = form.querySelector?.('button[type="submit"]');
+        const session = state;
+        gradeSubmitInFlight = true;
+        if (form.dataset) form.dataset.submitting = '1';
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.setAttribute?.('aria-busy', 'true');
         }
-        renderShell(c);
-        if (shouldAdvance && state.activeGradeKey) {
+        try {
+          await roomApi(
+            c,
+            `/api/rooms/${encodeURIComponent(room.id)}/attempts/${encodeURIComponent(attemptId)}/grades/${encodeURIComponent(questionId)}`,
+            {
+              method: 'PUT',
+              body: { earnedPointsP100, graderNote },
+            },
+          );
+          if (state !== session) return;
+          const sameRoom = state.selectedRoomId === room.id;
+          const sameTab = state.activeTab === 'grading';
+          if (sameRoom) {
+            state.roomDetail = null;
+            state.analytics = null;
+          }
+          await loadRooms(c, { preferredRoomId: state.selectedRoomId || room.id });
+          if (state !== session) return;
+          await loadActiveTabData(c);
+          if (state !== session) return;
+          if (sameRoom && sameTab) {
+            const nextDisplayed = getDisplayedGradingItems(
+              state.gradingQueue,
+              state.onlyPendingGrading,
+            );
+            if (shouldAdvance) {
+              state.activeGradeKey = pickNextDisplayedGradeKey(
+                prevKey,
+                prevDisplayed,
+                nextDisplayed,
+                state.onlyPendingGrading,
+              );
+            } else {
+              syncActiveGradeKey(state.gradingQueue, state.onlyPendingGrading);
+            }
+          }
+        } finally {
+          gradeSubmitInFlight = false;
+          if (form.dataset) delete form.dataset.submitting;
+          if (submitBtn?.isConnected) {
+            submitBtn.disabled = false;
+            submitBtn.removeAttribute?.('aria-busy');
+          }
+        }
+        const dialog = typeof document !== 'undefined' ? document.getElementById('dialog') : null;
+        if (state !== session || (dialog && !dialog.open)) return;
+        renderShell(
+          c,
+          shouldAdvance && !state.activeGradeKey && state.activeTab === 'grading' && state.selectedRoomId === room.id
+            ? { focusTargetSelector: '#er-pending-only-chk', fallbackSelector: '#er-tab-grading' }
+            : {},
+        );
+        if (
+          shouldAdvance &&
+          state.activeGradeKey &&
+          state.activeTab === 'grading' &&
+          state.selectedRoomId === room.id
+        ) {
           const freshShell = document.getElementById('exam-rooms-shell');
           const nextCard = freshShell?.querySelector(
             `.er-grade-item[data-grade-card="${escapeAttrValue(state.activeGradeKey)}"]`,
@@ -3144,6 +3411,8 @@ function bindShellEvents(c) {
             body: { adjustmentPointsP100, adjustmentNote },
           },
         );
+        state.roomDetail = null;
+        state.analytics = null;
         await loadRooms(c, { preferredRoomId: room.id });
         await loadActiveTabData(c);
         renderShell(c);
@@ -3188,6 +3457,8 @@ function bindShellEvents(c) {
           method: 'POST',
           body: { questions: updates },
         });
+        state.analytics = null;
+        state.gradingQueue = null;
         await loadRooms(c, { preferredRoomId: room.id });
         await loadActiveTabData(c);
         renderShell(c);
@@ -3202,13 +3473,16 @@ function bindShellEvents(c) {
 
 let dialogCloseHandler = null;
 
-export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate = false } = {}) {
+export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate = false, preferredRoomId = '' } = {}) {
   if (c) activeCtx = c;
   injectStyles();
   tabLoadEpoch += 1;
   roomSwitchEpoch += 1;
+  gradeSubmitInFlight = false;
+  pendingAdvanceKey = '';
   stopPolling();
   detachVisibilityListener();
+  detachDocumentKeydownListener();
   revokeQrUrl();
 
   state = {
@@ -3228,6 +3502,7 @@ export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate =
     switchingRoom: false,
     pendingDeleteRoomId: '',
     confirmDeleteRoomId: '',
+    activeGradeKey: '',
     error: '',
     qrBaseOrigin: typeof location !== 'undefined' ? location.origin : '',
   };
@@ -3246,17 +3521,24 @@ export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate =
     dialogCloseHandler = () => {
       tabLoadEpoch += 1;
       roomSwitchEpoch += 1;
+      gradeSubmitInFlight = false;
+      pendingAdvanceKey = '';
       stopPolling();
       detachVisibilityListener();
+      detachDocumentKeydownListener();
       revokeQrUrl();
       dialog.removeEventListener('close', dialogCloseHandler);
       dialogCloseHandler = null;
     };
     dialog.addEventListener('close', dialogCloseHandler);
   }
+  ensureDocumentKeydownListener(c);
 
   try {
-    await Promise.all([loadRooms(c), loadRoomPreflight(c, c?.exam?.())]);
+    await Promise.all([
+      loadRooms(c, { preferredRoomId, revealPreferredRoom: true }),
+      loadRoomPreflight(c, c?.exam?.()),
+    ]);
     if (selectedRoom()) {
       await loadActiveTabData(c);
     }
@@ -3308,4 +3590,4 @@ export async function handleExamRoomSubmit() {
   return false;
 }
 
-export { buildShellHTML, renderShell, syncPolling };
+export { buildAnalyticsTabHTML, buildMonitorTabHTML, buildShellHTML, renderShell, syncPolling };

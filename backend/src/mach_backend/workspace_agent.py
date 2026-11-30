@@ -1046,6 +1046,8 @@ class AgentGeneration:
 
     @property
     def active_model(self):
+        if self.provider_name == "deepseek":
+            return self.deepseek_model
         return self.gemini_model if self.provider_name == "gemini" else self.model
 
     @property
@@ -1056,7 +1058,7 @@ class AgentGeneration:
             if self.review_provider_name
             else self.active_model
         )
-        return {"provider": name, "model": model}
+        return {"provider": name, "model": self.deepseek_model if name == "deepseek" else model}
 
     @property
     def connection_stamp(self):
@@ -1122,7 +1124,11 @@ class AgentGeneration:
             if provider_name == "gemini"
             else "real_local_model"
         )
-        protocol = "native" if (use_fixed_router or provider_name == "gemini") else "structured"
+        protocol = (
+            "native"
+            if use_fixed_router or provider_name in {"gemini", "deepseek"}
+            else "structured"
+        )
 
         def record_model_event(row):
             event = row["event"]
@@ -1154,7 +1160,10 @@ class AgentGeneration:
             else None
         )
         cost_tracker = (
-            self.build_cost_tracker() if (use_fixed_router and self.deepseek_key) else None
+            self.build_cost_tracker()
+            if self.deepseek_key
+            and (use_fixed_router or "deepseek" in {provider_name, review_provider})
+            else None
         )
         log.write("input.json", job.model_dump(mode="json"))
         snapshot = log.directory / "source-snapshot"
@@ -1208,6 +1217,17 @@ class AgentGeneration:
                         key_pool=key_pool,
                         auto_fallback=self.gemini_auto_fallback,
                     )
+                if name == "deepseek":
+                    return DeepSeekModel(
+                        client,
+                        self.deepseek_key,
+                        log,
+                        model=selected_model,
+                        base_url=self.deepseek_url,
+                        budget=budget,
+                        backup_models=self.deepseek_backup_models,
+                        cost_tracker=cost_tracker,
+                    )
                 return LocalModel(client, selected_model, log, protocol="structured", budget=budget)
 
             model = (
@@ -1255,23 +1275,24 @@ class AgentGeneration:
                     router_providers["agy_fast"] = call_agy_fast
                 if api_key and free_tier and key_pool is not None:
 
-                    def _make_router_gemini(target_model: str):
-                        async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
-                            return await GeminiModel(
-                                client,
-                                api_key,
-                                log,
-                                model=target_model,
-                                budget=budget,
-                                key_pool=key_pool,
-                                auto_fallback=self.gemini_auto_fallback,
-                            )(p, b)
+                    async def _call_router_gemini(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                        assert key_pool is not None
+                        target_model = (
+                            review_model
+                            if review_provider == "gemini" and p not in {"agent", "repair_stem"}
+                            else self.gemini_model
+                        )
+                        return await GeminiModel(
+                            client,
+                            api_key,
+                            log,
+                            model=target_model,
+                            budget=budget,
+                            key_pool=key_pool,
+                            auto_fallback=self.gemini_auto_fallback,
+                        )(p, b)
 
-                        return _caller
-
-                    router_providers["gemini_flash"] = _make_router_gemini("gemini-3.8-flash")
-                    router_providers["gemini_hydrogen"] = _make_router_gemini("gemini-4-hydrogen")
-                    router_providers["gemini_pro"] = _make_router_gemini("gemini-2.5-pro")
+                    router_providers["gemini_flash"] = _call_router_gemini
                 if self.deepseek_key:
 
                     def _make_router_ds(target_model: str):
@@ -1330,6 +1351,16 @@ class AgentGeneration:
                         model="fixed_task_router",
                         provider="fixed_router",
                     )
+                    explicit_deepseek = (
+                        provider_name if generation else review_provider
+                    ) == "deepseek"
+                    order = (
+                        ("deepseek_chat",)
+                        if explicit_deepseek
+                        else MANAGED_GENERATION_ORDER
+                        if managed and generation
+                        else ()
+                    )
                     async with asyncio.timeout(budget.remaining()):
                         if purpose == "agent":
 
@@ -1337,7 +1368,7 @@ class AgentGeneration:
                                 return await router(
                                     p,
                                     b,
-                                    provider_order=MANAGED_GENERATION_ORDER if managed else (),
+                                    provider_order=order,
                                     remaining_time=budget.remaining if managed else None,
                                 )
 
@@ -1352,9 +1383,7 @@ class AgentGeneration:
                                 purpose,
                                 body,
                                 generator_family="" if generation else last_generator_family,
-                                provider_order=(
-                                    MANAGED_GENERATION_ORDER if managed and generation else ()
-                                ),
+                                provider_order=order,
                                 remaining_time=budget.remaining if managed else None,
                             )
                     if generation and isinstance(result, dict):
@@ -1375,7 +1404,7 @@ class AgentGeneration:
                 async with asyncio.timeout(budget.remaining()):
                     if self.call:
                         result = await selected(purpose, body)
-                    elif selected_provider == "gemini":
+                    elif selected_provider in {"gemini", "deepseek"}:
                         result = (
                             await apply_surgical_repair(
                                 selected,

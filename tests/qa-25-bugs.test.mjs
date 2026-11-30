@@ -1331,6 +1331,7 @@ test('t12 · ExamRoom-5opt & V2#9: Phòng thi online trộn 5-6 phương án và
     assert.equal(fiveOptShuffledMoved, true, 'Phương án câu 5/6 lựa chọn phải thực sự được trộn trong phòng thi');
     await saveShot(studentPage, 'exam-room-5opt-student-1280x720.png');
 
+    assert.equal(await studentPage.locator('[data-sr-action="ask-submit"]:visible').count(), 1);
     await studentPage.locator('.sr-exam-header [data-sr-action="ask-submit"]').click();
     await studentPage.locator('[data-sr-action="confirm-submit"]').click();
     await studentPage.locator('.sr-score-banner .sr-score-big').waitFor({state: 'visible', timeout: 10000});
@@ -1365,7 +1366,7 @@ test('t12 · Nghiệm thu Desktop 1280x720 & 1440x900 (V1#11a/b, V2#4/5/6a/6b/8/
   const exam = hydrateExam(fixture.mixedExam, {approvedIndices: [0, 1, 2]});
   exam.questions[0].answer = null;
   exam.questions[0].answerKnown = false;
-  exam.updated = new Date(2026, 10, 29, 10, 0).getTime();
+  exam.updated = Date.now() - 2 * 3600_000;
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't12-s4-'));
   const port = await freePort();

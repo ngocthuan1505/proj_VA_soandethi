@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from mach_backend.ai_contract import AIError
 from mach_backend.gemini_model import (
     GEMINI_ENDPOINT,
     GEMINI_MODEL,
@@ -17,6 +18,50 @@ from mach_backend.local_workspace import create_app
 from mach_backend.poc_connections import test_single_provider as probe_provider
 
 KEY = "fake-secret-only-for-test"
+
+
+def test_explicit_deepseek_preserves_configured_models_and_reports_auth_error(
+    tmp_path, monkeypatch
+):
+    from mach_backend import local_workspace
+
+    attempted = []
+
+    class RejectingDeepSeek:
+        def __init__(self, *_args, **kwargs):
+            attempted.append(kwargs["model"])
+
+        async def __call__(self, *_args):
+            raise AIError("provider_auth", "Khóa DeepSeek chưa hợp lệ.", http_status=401)
+
+        async def stream_chat(self, *_args, **_kwargs):
+            await self(None)
+            yield {}
+
+    monkeypatch.setattr(local_workspace, "DeepSeekModel", RejectingDeepSeek)
+    with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
+        saved = client.post(
+            "/api/config",
+            json={
+                "saveLocally": False,
+                "routes": {"generate": "deepseek", "check": "deepseek"},
+                "deepseek": {
+                    "key": KEY,
+                    "model": "deepseek-chat",
+                    "reasonerModel": "deepseek-reasoner",
+                },
+                "fixedRouter": {"enabled": False},
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        config = client.get("/api/config").json()
+        assert config["routes"]["generate"] == config["routes"]["check"] == "deepseek"
+        assert config["deepseek"]["model"] == "deepseek-chat"
+        assert config["deepseek"]["reasonerModel"] == "deepseek-reasoner"
+        for endpoint in ("/api/assistant/chat", "/api/assistant/chat/stream"):
+            response = client.post(endpoint, json={"text": "Chào trợ lý", "consent": True})
+            assert "DeepSeek" in response.text and "Ollama" not in response.text
+        assert attempted == ["deepseek-chat", "deepseek-chat"]
 
 
 @pytest.mark.parametrize("chat", [False, True])
@@ -71,7 +116,8 @@ def test_gemini_probe_uses_backup_and_extra_keys_for_configured_model(chat):
 
 @pytest.mark.parametrize("fallback", [True, False])
 def test_gemini_probe_distinguishes_configured_model_from_404_fallback(fallback):
-    fallback_model = "gemini-2.5-flash"
+    start_model = "gemini-4-hydrogen"
+    fallback_model = GEMINI_MODEL
     checked = []
 
     def respond(request):
@@ -86,18 +132,36 @@ def test_gemini_probe_distinguishes_configured_model_from_404_fallback(fallback)
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             return await probe_provider(
                 "gemini",
-                {"gemini": {"model": GEMINI_MODEL, "key": KEY, "autoFallback": fallback}},
+                {"gemini": {"model": start_model, "key": KEY, "autoFallback": fallback}},
                 None,
                 client=client,
             )
 
     result = asyncio.run(run())
-    assert checked[0] == result["requestedModel"] == GEMINI_MODEL
+    assert checked[0] == result["requestedModel"] == start_model
     if fallback:
         assert result["ok"] and checked[-1] == result["checkedModel"] == fallback_model
     else:
-        assert not result["ok"] and result["httpStatus"] == 404 and checked == [GEMINI_MODEL]
+        assert not result["ok"] and result["httpStatus"] == 404 and checked == [start_model]
     assert KEY not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        ({"message": "Invalid argument", "details": [{"reason": "API_KEY_INVALID"}]}, "auth_error"),
+        ({"message": "The specified schema has too many states"}, "http_error"),
+    ],
+)
+def test_gemini_probe_distinguishes_http_400_key_failure(error, expected):
+    async def run():
+        transport = httpx.MockTransport(lambda _: httpx.Response(400, json={"error": error}))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await probe_provider("gemini", {"gemini": {"key": KEY}}, None, client=client)
+
+    result = asyncio.run(run())
+    assert result["httpStatus"] == 400
+    assert result["status"] == expected
 
 
 def test_key_is_ram_only_and_updates_are_atomic(tmp_path):

@@ -220,7 +220,7 @@ try {
   await dialog.locator('[data-action="export-file"][data-teacher="false"][data-format="html"]').click();
   assert.equal(await exportReady.promise, 200);
   await page.keyboard.press('Escape');
-  await page.locator('[data-menu="format"]:visible').first().click();
+  await page.locator('[data-menu="insert"]:visible').first().click();
   await action('metadata').click();
   await dialog.getByRole('heading', {name: 'Thông tin đề'}).waitFor();
   releaseExport.resolve();
@@ -439,7 +439,7 @@ try {
   await preflightPanel.waitFor();
   await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset.preflightLoaded === 'true');
   const preflightText = await preflightPanel.innerText();
-  assert.match(preflightText, /Dự kiến A4:/);
+  assert.match(preflightText, /Dự kiến A4 dọc:/);
   await variants.locator('summary').click();
   for (const checkbox of await variants.locator('input[data-kind]').all()) await checkbox.check();
   await variants.getByLabel(/Trộn phương án/).check();

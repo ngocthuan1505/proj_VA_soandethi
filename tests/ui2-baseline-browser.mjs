@@ -413,12 +413,12 @@ try {
     assert.equal(rejected.status(), 409);
     assert.equal((await rejected.json()).code, 'stale_snapshot');
     const warning = first.locator('[data-save-warning]');
-    await warning.getByText('Xung đột lưu').waitFor({ timeout: 5000 });
+    await warning.getByText('Có bản mới ở cửa sổ khác', { exact: false }).waitFor({ timeout: 5000 });
     await first.reload();
-    await warning.getByText('Xung đột lưu').waitFor({ timeout: 5000 });
+    await warning.getByText('Có bản mới ở cửa sổ khác', { exact: false }).waitFor({ timeout: 5000 });
     assert.equal(await first.locator('.title-input').first().inputValue(), draft);
     const downloadReady = first.waitForEvent('download');
-    await warning.getByRole('button', { name: 'Tải bản nháp' }).click();
+    await warning.getByRole('button', { name: 'Tải bản đang soạn' }).click();
     const download = await downloadReady;
     const snapshot = JSON.parse(await readFile(await download.path(), 'utf8'));
     assert.equal(snapshot.state.exams.find(exam => exam.id === snapshot.state.current).title, draft);
@@ -530,9 +530,10 @@ try {
       const libraryPage = await browser.newPage({ viewport: { width,height } });
       libraryPage.on('pageerror', error => errors.push(error.message));
       await libraryPage.goto(base);
-      const subjectAction = libraryPage.locator('[data-action="subject-library"]:visible').first();
+      await libraryPage.locator('.paper-scroll .paper').waitFor();
+      const subjectAction = libraryPage.locator('[data-action="subject-library"]:visible, .editor-toolbar [data-action="formula"]:visible').first();
       if (width === 390 && !(await subjectAction.isVisible())) {
-        await libraryPage.getByRole('button',{name:'Mở mục lục',exact:true}).click();
+        await libraryPage.locator('[data-action="toggle-left"]').first().click();
       }
       await subjectAction.click();
       const subject = libraryPage.getByRole('combobox',{name:'Chọn môn trong thư viện'});

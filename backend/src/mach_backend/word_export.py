@@ -11,6 +11,7 @@ from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 
 from docx import Document
+from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement, parse_xml
@@ -425,12 +426,9 @@ class WordWriter:
         if zoom is not None:
             zoom.set(qn("w:percent"), "100")
         section = self.doc.sections[0]
-        section.page_width, section.page_height = Mm(210), Mm(297)
-        section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = (
-            Mm(18)
-        )
         layout = exam.get("layout") or {}
         width, height, margins, page_color = page_geometry(layout)
+        section.orientation = WD_ORIENT.LANDSCAPE if width > height else WD_ORIENT.PORTRAIT
         section.page_width, section.page_height = Mm(width), Mm(height)
         section.top_margin, section.right_margin, section.bottom_margin, section.left_margin = map(
             Mm, margins
@@ -1058,8 +1056,16 @@ class WordWriter:
                 if q.get("points") is not None
                 else ""
             )
+            stem = str(q.get("stem") or "")
+            if not q.get("richDoc") and not q.get("runs"):
+                stem = re.sub(
+                    r"^(?:Câu|Bài)\s+\d+(?:\s*\([^()\n]* · [^()\n]*\))?\s*[:.]\s+",
+                    "",
+                    stem,
+                    flags=re.IGNORECASE,
+                )
             self.field(
-                q.get("stem", ""),
+                stem,
                 q.get("richDoc"),
                 q.get("runs"),
                 prefix=f"{'Bài' if q.get('type') == 'essay' else 'Câu'} {i}{score}. ",

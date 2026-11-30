@@ -321,6 +321,157 @@ async function auditLayout(page, {checkPaperWhite = false, checkAnswerSelect = f
       }
     }
 
+    // Check header geometry: .mvp-document overflow/minWidth, .design-rail scroll, same-row >=4px gaps, .saved & toggle-ai
+    const sameRowVertically = (a, b) => Boolean(a && b && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2);
+    const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
+    const mvpDoc = document.querySelector('header.top .mvp-document');
+    const railEl = document.querySelector('header.top .design-rail');
+    const actionsEl = document.querySelector('header.top .header-actions');
+    const savedEl = document.querySelector('header.top .mvp-document .saved');
+    const toggleAiEl = document.querySelector('header.top [data-action="toggle-ai"]');
+    const headerMoreBtn = document.querySelector('header.top .priority-more-btn[data-priority-more="header"]');
+
+    const mvpRect = visibleRect(mvpDoc);
+    const railRect = visibleRect(railEl);
+    const actionsRect = visibleRect(actionsEl);
+    const savedRect = visibleRect(savedEl);
+    const toggleAiRect = visibleRect(toggleAiEl);
+    const mvpCs = mvpDoc ? getComputedStyle(mvpDoc) : null;
+
+    const clippedRailButtons = [];
+    let visibleRailButtonsCount = 0;
+    if (railEl && railRect) {
+      for (const btn of railEl.querySelectorAll('button')) {
+        const br = visibleRect(btn);
+        if (!br) continue;
+        visibleRailButtonsCount += 1;
+        if (br.left < railRect.left - 1 || br.right > railRect.right + 1 || br.right > vw + 1) {
+          clippedRailButtons.push({
+            action: btn.dataset.action || '',
+            left: Math.round(br.left * 10) / 10,
+            right: Math.round(br.right * 10) / 10,
+            railLeft: Math.round(railRect.left * 10) / 10,
+            railRight: Math.round(railRect.right * 10) / 10,
+          });
+        }
+      }
+    }
+
+    const pairGap = (leftRect, rightRect) => {
+      if (!leftRect || !rightRect) return {sameRow: false, gap: null, overlap: false, ok: true};
+      const sameRow = sameRowVertically(leftRect, rightRect);
+      const gap = Math.round((rightRect.left - leftRect.right) * 10) / 10;
+      const overlap = sameRow && leftRect.right > rightRect.left - 0.5;
+      return {
+        sameRow,
+        gap,
+        overlap,
+        ok: !sameRow || gap >= 4,
+      };
+    };
+
+    let toggleAiObscuredBy = null;
+    let toggleAiAccessible = false;
+    if (toggleAiEl && toggleAiRect && !toggleAiEl.disabled && !toggleAiEl.dataset.priorityHidden) {
+      const withinVp =
+        toggleAiRect.left >= -0.5 &&
+        toggleAiRect.right <= vw + 1 &&
+        toggleAiRect.top >= -0.5 &&
+        toggleAiRect.bottom <= vh + 1;
+      if (withinVp) {
+        if (hasOpenDialog) {
+          toggleAiAccessible = true;
+        } else {
+          const cx = Math.min(vw - 1, Math.max(1, (toggleAiRect.left + toggleAiRect.right) / 2));
+          const cy = Math.min(vh - 1, Math.max(1, (toggleAiRect.top + toggleAiRect.bottom) / 2));
+          const hit = document.elementFromPoint(cx, cy);
+          if (hit && (hit === toggleAiEl || toggleAiEl.contains(hit) || hit.contains(toggleAiEl))) {
+            toggleAiAccessible = true;
+          } else {
+            toggleAiObscuredBy = hit
+              ? `${hit.tagName.toLowerCase()}${hit.id ? '#' + hit.id : ''}.${String(hit.className || '').trim().split(/\s+/).slice(0, 2).join('.')}`
+              : 'none';
+          }
+        }
+      }
+    }
+
+    const headerGeometry = {
+      mvpDoc: mvpDoc
+        ? {
+            present: true,
+            width: mvpRect ? Math.round(mvpRect.width * 10) / 10 : 0,
+            clientWidth: mvpDoc.clientWidth,
+            scrollWidth: mvpDoc.scrollWidth,
+            overflowContent: mvpDoc.scrollWidth > mvpDoc.clientWidth + 1,
+            computedOverflow: mvpCs?.overflow || mvpCs?.overflowX || '',
+            computedMinWidth: mvpCs?.minWidth || '',
+            rect: mvpRect
+              ? {
+                  left: Math.round(mvpRect.left * 10) / 10,
+                  right: Math.round(mvpRect.right * 10) / 10,
+                  top: Math.round(mvpRect.top * 10) / 10,
+                  bottom: Math.round(mvpRect.bottom * 10) / 10,
+                }
+              : null,
+          }
+        : {present: false, overflowContent: false},
+      saved: savedEl
+        ? {
+            present: true,
+            visible: Boolean(savedRect),
+            text: (savedEl.textContent || '').trim(),
+            width: savedRect ? Math.round(savedRect.width * 10) / 10 : 0,
+            clientWidth: savedEl.clientWidth,
+            scrollWidth: savedEl.scrollWidth,
+            readable: Boolean(
+              savedRect &&
+                savedRect.width >= 48 &&
+                savedEl.scrollWidth <= savedEl.clientWidth + 1 &&
+                (!mvpRect || savedRect.right <= mvpRect.right + 1) &&
+                savedRect.right <= vw + 1,
+            ),
+          }
+        : {present: false, visible: false, readable: false},
+      designRail: railEl
+        ? {
+            present: true,
+            totalButtonsCount: railEl.querySelectorAll('button').length,
+            visibleButtonsCount: visibleRailButtonsCount,
+            clientWidth: railEl.clientWidth,
+            scrollWidth: railEl.scrollWidth,
+            overflowContent: railEl.scrollWidth > railEl.clientWidth + 1,
+            clippedButtons: clippedRailButtons,
+            rect: railRect
+              ? {
+                  left: Math.round(railRect.left * 10) / 10,
+                  right: Math.round(railRect.right * 10) / 10,
+                  top: Math.round(railRect.top * 10) / 10,
+                  bottom: Math.round(railRect.bottom * 10) / 10,
+                }
+              : null,
+          }
+        : {present: false, overflowContent: false, clippedButtons: []},
+      headerActions: actionsEl
+        ? {
+            present: true,
+            clientWidth: actionsEl.clientWidth,
+            scrollWidth: actionsEl.scrollWidth,
+            overflowContent: actionsEl.scrollWidth > actionsEl.clientWidth + 1,
+          }
+        : {present: false, overflowContent: false},
+      mvpToRail: pairGap(mvpRect, railRect),
+      railToActions: pairGap(railRect, actionsRect),
+      mvpToActions: pairGap(mvpRect, actionsRect),
+      toggleAi: {
+        present: Boolean(toggleAiEl),
+        accessible: toggleAiAccessible,
+        hiddenByPriority: Boolean(toggleAiEl?.dataset?.priorityHidden),
+        obscuredBy: toggleAiObscuredBy,
+      },
+      priorityMoreHeaderVisible: Boolean(visibleRect(headerMoreBtn)),
+    };
+
     // Check .paper (or .document-page when paginated) background color stays white in dark mode
     let paperBg = null;
     let paperWhiteOk = true;
@@ -343,6 +494,7 @@ async function auditLayout(page, {checkPaperWhite = false, checkAnswerSelect = f
       scrollWidth,
       overflowX,
       clippedHeaderControls,
+      headerGeometry,
       avatarFound: avatarStatus.length > 0,
       avatarWithinViewport: avatarStatus.every((a) => a.withinViewport),
       avatarStatus,
@@ -621,6 +773,132 @@ async function checkCatalogThumbInEditor(page) {
   return audit;
 }
 
+function collectHeaderGeometryIssues(audit, label, {requireSaved = false} = {}) {
+  const issues = [];
+  const hg = audit?.headerGeometry;
+  if (!hg) return [`${label} thiếu headerGeometry`];
+  if (hg.mvpDoc?.present && hg.mvpDoc.overflowContent) {
+    issues.push(`${label} .mvp-document tràn nội dung (${hg.mvpDoc.scrollWidth} > ${hg.mvpDoc.clientWidth})`);
+  }
+  if (hg.designRail?.present && hg.designRail.overflowContent) {
+    issues.push(`${label} .design-rail tràn nội dung (${hg.designRail.scrollWidth} > ${hg.designRail.clientWidth})`);
+  }
+  if (hg.designRail?.clippedButtons?.length > 0) {
+    issues.push(`${label} nút .design-rail bị cắt mép: ${JSON.stringify(hg.designRail.clippedButtons)}`);
+  }
+  if (hg.headerActions?.present && hg.headerActions.overflowContent) {
+    issues.push(`${label} .header-actions tràn nội dung (${hg.headerActions.scrollWidth} > ${hg.headerActions.clientWidth})`);
+  }
+  if (hg.mvpToRail && !hg.mvpToRail.ok) {
+    issues.push(`${label} .mvp-document ↔ .design-rail chồng lấn hoặc hở <4px (gap=${hg.mvpToRail.gap})`);
+  }
+  if (hg.railToActions && !hg.railToActions.ok) {
+    issues.push(`${label} .design-rail ↔ .header-actions chồng lấn hoặc hở <4px (gap=${hg.railToActions.gap})`);
+  }
+  if (hg.mvpToActions && !hg.mvpToActions.ok) {
+    issues.push(`${label} .mvp-document ↔ .header-actions chồng lấn hoặc hở <4px (gap=${hg.mvpToActions.gap})`);
+  }
+  if (hg.toggleAi?.present && !hg.toggleAi.accessible) {
+    issues.push(`${label} toggle-ai không truy cập được: ${JSON.stringify(hg.toggleAi)}`);
+  }
+  if (requireSaved && (!hg.saved?.present || !hg.saved?.readable)) {
+    issues.push(`${label} .saved không đọc được: ${JSON.stringify(hg.saved)}`);
+  }
+  return issues;
+}
+
+async function checkHeaderBoundaryCases(page, baseUrl) {
+  const boundarySpecs = [
+    {name: '1024x720-min190', width: 1024, height: 720, expectedMinWidth: '190px', expectedOverflow: 'hidden', expectWrapped: false},
+    {name: '1023x720-min150', width: 1023, height: 720, expectedMinWidth: '150px', expectedOverflow: 'hidden', expectWrapped: false},
+    {name: '961x720-min150', width: 961, height: 720, expectedMinWidth: '150px', expectedOverflow: 'hidden', expectWrapped: false},
+    {name: '960x720-min140', width: 960, height: 720, expectedMinWidth: '140px', expectedOverflow: 'hidden', expectWrapped: false},
+    {name: '760x844-wrap', width: 760, height: 844, expectedMinWidth: '140px', expectedOverflow: 'hidden', expectWrapped: true},
+  ];
+  const longTitle = 'Đề kiểm tra cuối học kì I môn Toán lớp 10 năm học 2026-2027 · Trường THPT Chuyên Lê Quý Đôn';
+  const cases = [];
+
+  await closeAnyDialogs(page);
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.goto(`${baseUrl}/?view=workspace`, {waitUntil: 'networkidle'});
+  await page.waitForSelector('header.top .header-title', {timeout: 12000});
+
+  const titleInput = page.locator('header.top .header-title');
+  await titleInput.fill(longTitle);
+  await titleInput.dispatchEvent('change');
+  await page.waitForTimeout(260);
+
+  for (const spec of boundarySpecs) {
+    await closeAnyDialogs(page);
+    await page.setViewportSize({width: spec.width, height: spec.height});
+    await page.waitForTimeout(240);
+
+    const audit = await auditLayout(page);
+    const priorityCheck = await checkPriorityPlus(page);
+    const issues = [];
+
+    if (audit.overflowX) {
+      issues.push(`Tràn ngang (${audit.scrollWidth} > ${audit.vw})`);
+    }
+    if (audit.clippedHeaderControls.length > 0) {
+      issues.push(`Header control bị cắt: ${JSON.stringify(audit.clippedHeaderControls)}`);
+    }
+    issues.push(...collectHeaderGeometryIssues(audit, spec.name, {requireSaved: true}));
+
+    const hg = audit.headerGeometry;
+    if (hg.mvpDoc.computedOverflow !== spec.expectedOverflow) {
+      issues.push(`overflow kỳ vọng ${spec.expectedOverflow}, nhận ${hg.mvpDoc.computedOverflow}`);
+    }
+    if (hg.mvpDoc.computedMinWidth !== spec.expectedMinWidth) {
+      issues.push(`min-width kỳ vọng ${spec.expectedMinWidth}, nhận ${hg.mvpDoc.computedMinWidth}`);
+    }
+    if ((hg.designRail?.totalButtonsCount || 0) < 8) {
+      issues.push(`Thiếu nút .design-rail thực tế (${hg.designRail?.totalButtonsCount})`);
+    }
+    if (spec.expectWrapped) {
+      if (hg.mvpToRail.sameRow) {
+        issues.push(`760px phải xuống hàng nhưng mvpToRail.sameRow=true`);
+      }
+      if (hg.priorityMoreHeaderVisible) {
+        issues.push(`760px xuống hàng nhưng header Priority+ vẫn bật`);
+      }
+      if ((hg.designRail?.visibleButtonsCount || 0) < 8) {
+        issues.push(`760px xuống hàng phải hiện đủ nút rail (${hg.designRail?.visibleButtonsCount})`);
+      }
+    } else {
+      if (!hg.mvpToRail.sameRow) {
+        issues.push(`${spec.name} phải cùng hàng nhưng mvpToRail.sameRow=false`);
+      }
+      if (!priorityCheck.ok) {
+        issues.push(`Priority+ popover lỗi: ${JSON.stringify(priorityCheck)}`);
+      }
+    }
+
+    cases.push({
+      name: spec.name,
+      width: spec.width,
+      height: spec.height,
+      ok: issues.length === 0,
+      issues,
+      mvpDoc: hg.mvpDoc,
+      saved: hg.saved,
+      designRail: {
+        totalButtonsCount: hg.designRail.totalButtonsCount,
+        visibleButtonsCount: hg.designRail.visibleButtonsCount,
+        clientWidth: hg.designRail.clientWidth,
+        scrollWidth: hg.designRail.scrollWidth,
+      },
+      mvpToRail: hg.mvpToRail,
+      railToActions: hg.railToActions,
+      mvpToActions: hg.mvpToActions,
+      toggleAi: hg.toggleAi,
+      priorityMoreHeaderVisible: hg.priorityMoreHeaderVisible,
+    });
+  }
+
+  return cases;
+}
+
 async function openAssistantMatrixWide(page) {
   // Close any open modal first
   await closeAnyDialogs(page);
@@ -686,6 +964,7 @@ async function main() {
   const consoleErrors = [];
   const pageErrors = [];
   const results = [];
+  let headerBoundaryChecks = [];
   let seedReport = null;
   let browser;
 
@@ -775,6 +1054,7 @@ async function main() {
         if (homeAudit.overlayCollisions.length > 0) {
           addIssue(`Home toast/warning đè control: ${JSON.stringify(homeAudit.overlayCollisions)}`);
         }
+        for (const msg of collectHeaderGeometryIssues(homeAudit, 'Home')) addIssue(msg);
 
         const homePriority = await checkPriorityPlus(page);
         entry.checks.homePriorityPlus = homePriority;
@@ -830,6 +1110,7 @@ async function main() {
         if (theme === 'dark' && !editorAudit.paperWhiteOk) {
           addIssue(`Dark Mode nhưng .paper không còn nền trắng rgb(255, 255, 255): nhận ${editorAudit.paperBg}`);
         }
+        for (const msg of collectHeaderGeometryIssues(editorAudit, 'Bàn soạn', {requireSaved: true})) addIssue(msg);
 
         const editorPriority = await checkPriorityPlus(page);
         entry.checks.editorPriorityPlus = editorPriority;
@@ -862,6 +1143,7 @@ async function main() {
         if (!matrixAudit.avatarWithinViewport) {
           addIssue(`Assistant Matrix Wide Avatar bị cắt mép: ${JSON.stringify(matrixAudit.avatarStatus)}`);
         }
+        for (const msg of collectHeaderGeometryIssues(matrixAudit, 'Assistant Matrix Wide', {requireSaved: true})) addIssue(msg);
         // Close matrix wide plan so it doesn't linger
         const closePlanBtn = page.locator('[data-close-plan]:visible').first();
         if ((await closePlanBtn.count()) > 0) {
@@ -878,6 +1160,37 @@ async function main() {
           await page.waitForSelector('dialog[open]', {timeout: 8000}).catch(() => {});
           await page.waitForTimeout(250);
           roomsOpened = (await page.locator('dialog[open]').count()) > 0;
+        }
+        if (!roomsOpened) {
+          const headerMore = page.locator('header.top .priority-more-btn[data-priority-more="header"]:visible').first();
+          if ((await headerMore.count()) > 0) {
+            await headerMore.click();
+            const menuRoomBtn = page.locator('.priority-more-popover .priority-more-item', {hasText: /Phòng thi/i}).first();
+            if ((await menuRoomBtn.count()) > 0) {
+              await menuRoomBtn.click();
+              await page.waitForSelector('dialog[open]', {timeout: 8000}).catch(() => {});
+              await page.waitForTimeout(250);
+              roomsOpened = (await page.locator('dialog[open]').count()) > 0;
+            } else {
+              await page.keyboard.press('Escape').catch(() => {});
+            }
+          }
+        }
+        if (!roomsOpened) {
+          await page.keyboard.press('Control+k');
+          await page.waitForSelector('#mach-command-palette-input', {timeout: 3000}).catch(() => {});
+          const cmdInput = page.locator('#mach-command-palette-input');
+          if (await cmdInput.isVisible().catch(() => false)) {
+            await cmdInput.fill('phong thi');
+            await page.waitForTimeout(100);
+            const item = page.locator('#mach-command-palette [data-cmd-item]:visible').first();
+            if ((await item.count()) > 0) {
+              await item.click().catch(() => {});
+              await page.waitForSelector('dialog[open]', {timeout: 8000}).catch(() => {});
+              await page.waitForTimeout(250);
+              roomsOpened = (await page.locator('dialog[open]').count()) > 0;
+            }
+          }
         }
         const roomsAudit = await auditLayout(page);
         const roomsDialogBounds = await page.evaluate(() => {
@@ -910,12 +1223,14 @@ async function main() {
         if (roomsAudit.clippedHeaderControls.length > 0) {
           addIssue(`Phòng thi header bị cắt mép: ${JSON.stringify(roomsAudit.clippedHeaderControls)}`);
         }
+        for (const msg of collectHeaderGeometryIssues(roomsAudit, 'Phòng thi', {requireSaved: true})) addIssue(msg);
         await closeAnyDialogs(page);
 
         results.push(entry);
       }
     }
 
+    headerBoundaryChecks = await checkHeaderBoundaryCases(page, baseUrl);
     await context.close();
   } finally {
     if (browser) await browser.close();
@@ -926,6 +1241,8 @@ async function main() {
   const ok =
     results.length === VIEWPORTS.length * THEMES.length &&
     results.every((r) => r.ok) &&
+    headerBoundaryChecks.length === 5 &&
+    headerBoundaryChecks.every((c) => c.ok) &&
     consoleErrors.length === 0 &&
     pageErrors.length === 0;
 
@@ -936,8 +1253,11 @@ async function main() {
         seeded: seedReport?.seeded ?? null,
         totalRuns: results.length,
         passedRuns: results.filter((r) => r.ok).length,
+        boundaryTotal: headerBoundaryChecks.length,
+        boundaryPassed: headerBoundaryChecks.filter((c) => c.ok).length,
         consoleErrors,
         pageErrors,
+        headerBoundaryChecks,
         results,
       },
       null,

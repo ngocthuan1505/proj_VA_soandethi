@@ -116,6 +116,123 @@ class ImportedMatrix(ContractModel):
     notes: Annotated[str, Field(max_length=2000)]
 
 
+MatrixCellCount = Annotated[int, Field(ge=0, le=MAX_MATRIX_QUESTIONS)]
+SectionCells = tuple[
+    MatrixCellCount,
+    MatrixCellCount,
+    MatrixCellCount,
+    MatrixCellCount,
+    MatrixCellCount,
+    MatrixCellCount,
+    MatrixCellCount,
+    MatrixCellCount,
+    MatrixCellCount,
+]
+
+
+class SectionMatrixRow(ContractModel):
+    topic: Annotated[str, Field(min_length=1, max_length=160)]
+    counts: SectionCells
+
+
+class SectionMatrix(ContractModel):
+    rows: Annotated[list[SectionMatrixRow], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS)]
+    totals: SectionCells
+    partPoints: tuple[float, float, float]
+
+
+class AIMatrixReading(ContractModel):
+    matrix: Annotated[tuple[MatrixRow, ...], Field(max_length=MAX_MATRIX_QUESTIONS)] = ()
+    sections: SectionMatrix | None = None
+    notes: Annotated[str, Field(max_length=2000)]
+
+
+def _matrix_from_sections(value: Any, notes: str) -> dict[str, Any]:
+    try:
+        table = SectionMatrix.model_validate_json(json.dumps(value, ensure_ascii=False))
+    except (ValidationError, TypeError, ValueError):
+        raise AIError("invalid_matrix", "Chưa đọc đủ chín cột và điểm của ba phần.") from None
+
+    if tuple(map(sum, zip(*(row.counts for row in table.rows), strict=True))) != table.totals:
+        raise AIError(
+            "invalid_matrix",
+            "Tổng theo từng cột AI đọc được lệch dòng Tổng trong ảnh. Kiểm tra lại ảnh ma trận.",
+        )
+    mcq, statements, short = (sum(table.totals[i : i + 3]) for i in (0, 3, 6))
+    if not all((mcq, statements, short)) or statements % 4:
+        raise AIError("invalid_matrix", "Phần II phải có đủ bốn ý cho mỗi câu Đúng/Sai.")
+    tf = statements // 4
+    counts = (mcq, tf, short)
+    try:
+        scores = [_decimal_hundredths(p) for p in table.partPoints]
+    except AIError as err:
+        raise AIError("invalid_matrix", str(err)) from None
+    if sum(scores) != 1000 or any(
+        score < 5 * count or score % count for score, count in zip(scores, counts, strict=True)
+    ):
+        raise AIError(
+            "invalid_matrix", "Điểm tối đa ba phần chưa chia được thành điểm mỗi câu trên thang 10."
+        )
+
+    result: list[dict[str, Any]] = []
+    remaining: list[tuple[str, int]] = []
+    tf_groups: dict[str, list[list[int]]] = {}
+
+    def add_tf_group(group: list[tuple[str, int]]) -> None:
+        label = " + ".join(dict.fromkeys(topic for topic, _ in group))
+        if len(label) > 160:
+            raise AIError("invalid_matrix", "Tên chủ đề nhóm ý Đúng/Sai vượt 160 ký tự.")
+        tf_groups.setdefault(label, []).append(sorted(level for _, level in group))
+
+    for row in table.rows:
+        topic = row.topic.strip()
+        for idx, q_type in ((0, "mcq"), (2, "short")):
+            targets = list(row.counts[3 * idx : 3 * idx + 3])
+            if any(targets):
+                result.append(
+                    {
+                        "topic": topic,
+                        "type": q_type,
+                        "targets": targets,
+                        **_p100_to_slot_kwargs(scores[idx] // counts[idx]),
+                    }
+                )
+        items = [(topic, level) for level, n in enumerate(row.counts[3:6]) for _ in range(n)]
+        full = len(items) // 4 * 4
+        for offset in range(0, full, 4):
+            add_tf_group(items[offset : offset + 4])
+        remaining.extend(items[full:])
+    for offset in range(0, len(remaining), 4):
+        add_tf_group(remaining[offset : offset + 4])
+
+    for topic, groups in tf_groups.items():
+        # Bộ sinh đi theo thứ tự mức của câu; giữ bốn mức của từng ý đi cùng câu đó.
+        groups.sort(key=lambda group: round(sum(group) / 4))
+        targets = [0, 0, 0]
+        for group in groups:
+            targets[round(sum(group) / 4)] += 1
+        result.append(
+            {
+                "topic": topic,
+                "type": "truefalse",
+                "targets": targets,
+                "subLevels": groups,
+                "scoringMode": "cv7991_graduated",
+                **_p100_to_slot_kwargs(scores[1] // tf),
+            }
+        )
+    summary = (
+        f"Phần I: {mcq} câu ({scores[0] / 100:g} điểm). "
+        f"Phần II: {statements} ý trong {tf} câu Đúng/Sai ({scores[1] / 100:g} điểm). "
+        f"Phần III: {short} câu ({scores[2] / 100:g} điểm). "
+        "Bảng chỉ cho biết số ý theo chủ đề và mức. Cách ghép bốn ý thành câu "
+        "và chấm điểm Đúng/Sai là đề xuất để giáo viên duyệt."
+    )
+    section_order = {"mcq": 0, "truefalse": 1, "short": 2}
+    result.sort(key=lambda row: section_order[row["type"]])
+    return checked_matrix({"matrix": result, "notes": f"{summary} {notes}".strip()[:2000]})
+
+
 def _decimal_hundredths(value: float) -> int:
     try:
         scaled = Decimal(str(value)) * 100
@@ -1775,7 +1892,7 @@ async def read_matrix(request, call):
             "này tới Gemini rồi bấm Đọc lại.",
         )
     body = {
-        "format": ImportedMatrix.model_json_schema(),
+        "format": AIMatrixReading.model_json_schema(),
         "messages": [
             {
                 "role": "system",
@@ -1788,6 +1905,13 @@ async def read_matrix(request, call):
                 "khi ô có nhiều câu. "
                 "Giữ chủ đề/đơn vị kiến thức chi tiết, không cộng lặp ma trận với "
                 "đặc tả của cùng đề. "
+                "Riêng bảng Toán có chín cột Biết/Hiểu/VD lặp trong Phần I/II/III, "
+                "và có dòng Tổng, Điểm tối đa: trả sections với rows (topic, counts gồm "
+                "đúng chín ô số từ trái sang phải), totals (chín ô đúng dòng Tổng), "
+                "partPoints (ba điểm tối đa của ba phần), matrix=[]. Ô trống trong vùng "
+                "đếm là 0. Không chép cột Tổng và Tỉ lệ vào counts. "
+                "Phần II ghi số ý Đúng/Sai, hãy chép nguyên số ý, đừng tự chia bốn. "
+                "Không đổi chủ đề, giữ nguyên dấu tiếng Việt và không lặp lại số liệu trong notes. "
                 "Nếu mơ hồ trả matrix=[] và notes giải thích. Không đoán số hoặc sinh câu hỏi. "
                 f"Nhận 1–{MAX_MATRIX_QUESTIONS} câu, tổng 10 điểm; "
                 "notes ghi thời gian, môn/lớp và chỗ cần đối chiếu.",
@@ -1804,13 +1928,17 @@ async def read_matrix(request, call):
         raise AIError(
             "invalid_matrix", "AI chưa đọc được ma trận. Không đổi ma trận hiện tại."
         ) from None
-    if isinstance(raw, dict) and raw.get("matrix") == []:
-        raise AIError(
-            "invalid_matrix",
-            str(raw.get("notes") or "Ma trận chưa rõ số câu theo ba hoặc bốn mức.")[:1000],
-        )
+    if isinstance(raw, dict) and raw.get("sections") is not None:
+        checked = _matrix_from_sections(raw["sections"], str(raw.get("notes") or ""))
+    else:
+        if isinstance(raw, dict) and raw.get("matrix") == []:
+            raise AIError(
+                "invalid_matrix",
+                str(raw.get("notes") or "Ma trận chưa rõ số câu theo ba hoặc bốn mức.")[:1000],
+            )
+        checked = checked_matrix(raw)
     return {
-        **checked_matrix(raw),
+        **checked,
         "method": "gemini_document" if document else "ai_table",
         "sentToAI": True,
     }

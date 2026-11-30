@@ -603,9 +603,7 @@ def _build_default_patch_router(
 
                 return _caller
 
-            providers["gemini_flash"] = _make_gemini("gemini-3.8-flash")
-            providers["gemini_hydrogen"] = _make_gemini("gemini-4-hydrogen")
-            providers["gemini_pro"] = _make_gemini("gemini-2.5-pro")
+            providers["gemini_flash"] = _make_gemini(provider.gemini_model)
     if getattr(provider, "deepseek_key", ""):
 
         def _make_ds(target_model: str):
@@ -731,7 +729,7 @@ def install_scoped_patch(
         )
         cost_tracker = (
             provider.build_cost_tracker()
-            if use_fixed_router
+            if not fixture_call
             and getattr(provider, "deepseek_key", "")
             and hasattr(provider, "build_cost_tracker")
             else None
@@ -778,6 +776,17 @@ def install_scoped_patch(
                         key_pool=pool,
                         auto_fallback=provider.gemini_auto_fallback,
                     )
+                if name == "deepseek":
+                    return DeepSeekModel(
+                        client,
+                        provider.deepseek_key,
+                        log,
+                        model=model_name,
+                        base_url=provider.deepseek_url,
+                        budget=budget,
+                        backup_models=provider.deepseek_backup_models,
+                        cost_tracker=cost_tracker,
+                    )
                 return LocalModel(client, model_name, log, protocol="structured", budget=budget)
 
             last_provider_family = ""
@@ -804,7 +813,8 @@ def install_scoped_patch(
                         {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
                     ],
                 }
-                if router is not None:
+                channel = provider.reviewer_config["provider"] if review else provider.provider_name
+                if router is not None and channel != "deepseek":
                     response = await router(
                         router_task or purpose,
                         payload,

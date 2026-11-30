@@ -24,6 +24,12 @@ test('PoC only shows supported connections and never embeds a saved key',()=>{
  assert.ok(!pool.includes('backup-secret-must-not-render'));
 });
 
+test('Chọn DeepSeek cho soạn và kiểm đề, giữ đúng tên đã nhập',()=>{
+ const html=connectionSettings({localPoC:true,deepseek:{model:'deepseek-chat',reasonerModel:'deepseek-reasoner'},routes:{generate:'deepseek',check:'deepseek'}});
+ assert.equal((html.match(/value="deepseek" selected/g)||[]).length,2);
+ assert.match(html,/name="deepseek-model" value="deepseek-chat"/);
+ assert.match(html,/name="deepseek-reasoner-model" value="deepseek-reasoner"/);
+});
 test('Đổi dịch vụ chỉ hiện cấu hình đang dùng, không xóa giá trị form',()=>{
  const values={'poc-connection':{value:'1'},'route-generate':{value:'ollama'},'route-check':{value:'ollama'},'gemini-key':{value:'fixture-key'}};
  const nodes=['ollama','gemini','gemini'].map(name=>({dataset:{pocProvider:name},hidden:false}));

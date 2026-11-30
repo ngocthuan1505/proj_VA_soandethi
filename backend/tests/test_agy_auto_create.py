@@ -432,6 +432,12 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
     ]
     assert (
         tiered.candidate_chain(M06_BLIND_SOLVE, generator_family="agy_orchestrator")[0]
+        == "deepseek_chat"
+    )
+    assert (
+        tiered.candidate_chain(
+            M06_BLIND_SOLVE, generator_family="agy_orchestrator", time_preset="deep"
+        )[0]
         == "deepseek_reasoner"
     )
 
@@ -558,15 +564,31 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
             for i, q in enumerate(q_list):
                 is_mcq = q.get("type", "mcq") == "mcq"
                 num = q["stem"].split("#")[1].rstrip("?")
+                correct_index = (
+                    next(
+                        option["index"]
+                        for option in q["options"]
+                        if option["text"] == f"Đúng {num}"
+                    )
+                    if is_mcq
+                    else None
+                )
                 review: dict[str, object] = {
                     "ordinal": i,
-                    "answer": ("0" if is_mixed else 0) if is_mcq else num,
+                    "answer": (str(correct_index) if is_mixed else correct_index)
+                    if is_mcq
+                    else num,
                     "observedLevel": 0 if is_mcq else 1,
                     "supported": True,
                     "topicMatches": True,
                     "uncertain": False,
                     "optionVerdicts": (
-                        ["correct", "incorrect", "incorrect", "incorrect"] if is_mcq else []
+                        [
+                            "correct" if position == correct_index else "incorrect"
+                            for position in range(4)
+                        ]
+                        if is_mcq
+                        else []
                     ),
                     "duplicateWith": [],
                     "duplicateUncertain": False,

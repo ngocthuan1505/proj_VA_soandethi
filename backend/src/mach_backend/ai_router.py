@@ -769,6 +769,22 @@ class FixedTaskRouter:
                 "ollama",
             ]
 
+        if task_code == M06_BLIND_SOLVE and eff_preset in {"fast", "standard"}:
+            if "deepseek_chat" in base and base.index("deepseek_chat") > base.index(
+                "deepseek_reasoner"
+            ):
+                base.remove("deepseek_chat")
+                base.insert(base.index("deepseek_reasoner"), "deepseek_chat")
+
+        gemini_aliases = {"gemini_pro", "gemini_hydrogen"}
+        if "gemini_flash" in self.providers and not gemini_aliases.intersection(self.providers):
+            # Một kênh Gemini tự hạ model, ở đúng vị trí Gemini đầu tiên của đầu việc.
+            base = list(
+                dict.fromkeys(
+                    "gemini_flash" if family in gemini_aliases else family for family in base
+                )
+            )
+
         for extra in self.providers:
             if extra not in base and not (has_tiered_agy and extra == "agy"):
                 base.append(extra)

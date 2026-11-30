@@ -248,6 +248,8 @@ export function mountVoiceButton(
       if (activeSession === controller) activeSession = null;
       if (wasListening && finalizedSegment && inputEl) {
         applyValue(joinTranscript(baseSnapshot, finalizedSegment), true);
+      } else if (wasListening && !finalizedSegment) {
+        notify('Chưa thu được âm thanh. Hãy kiểm tra micro hoặc nhập trực tiếp.');
       }
       renderBtn();
     };

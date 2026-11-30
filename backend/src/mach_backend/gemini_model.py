@@ -23,14 +23,11 @@ from mach_backend.poc_policy import CallBudget
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 GEMINI_NATIVE_MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
 VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models"
-VERTEX_FALLBACK_MODEL = "gemini-2.5-flash"
 GEMINI_MODEL = "gemini-3.6-flash"
-GEMINI_FALLBACK_MODELS = (GEMINI_MODEL, "gemini-3.8-flash", "gemini-4-hydrogen")
-GEMINI_MODELS = (
-    *GEMINI_FALLBACK_MODELS,
-    VERTEX_FALLBACK_MODEL,
-    "gemini-2.5-pro",
-)
+GEMINI_FALLBACK_MODELS = ("gemini-4-hydrogen", "gemini-3.8-flash", GEMINI_MODEL)
+# Giữ khả năng đọc cấu hình cũ, không đưa các model 2.5 vào luồng tự đổi.
+GEMINI_MODELS = (*GEMINI_FALLBACK_MODELS, "gemini-2.5-flash", "gemini-2.5-pro")
+GEMINI_TRANSIENT_STATUSES = {502, 503, 504}
 DEFAULT_MAX_CALLS = 64
 
 
@@ -42,8 +39,47 @@ def _needs_json_prompt(schema: Any) -> bool:
     return isinstance(schema, list) and any(_needs_json_prompt(value) for value in schema)
 
 
+def gemini_error_details(raw: bytes | bytearray) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            parsed = parsed[0] if parsed else None
+        error = parsed.get("error") if isinstance(parsed, dict) else None
+        return error if isinstance(error, dict) else {}
+    except ValueError:
+        return {}
+
+
+def is_gemini_auth_error(status: int, error: dict[str, Any]) -> bool:
+    if status in {401, 403}:
+        return True
+    if status != 400:
+        return False
+    message = str(error.get("message", "")).casefold()
+    details = error.get("details")
+    return (
+        "valid api key" in message
+        or "api key not valid" in message
+        or (
+            isinstance(details, list)
+            and any(
+                isinstance(info, dict)
+                and info.get("reason") in {"API_KEY_INVALID", "API_KEY_EXPIRED"}
+                for info in details
+            )
+        )
+    )
+
+
+def is_vertex_api_disabled(error: dict[str, Any]) -> bool:
+    message = str(error.get("message", "")).casefold()
+    return "has not been used in project" in message or "or it is disabled" in message
+
+
 def gemini_model_candidates(model: str, *, auto_fallback: bool = True) -> tuple[str, ...]:
-    return (model, *(m for m in GEMINI_MODELS if m != model)) if auto_fallback else (model,)
+    if not auto_fallback or model not in GEMINI_FALLBACK_MODELS:
+        return (model,)
+    return GEMINI_FALLBACK_MODELS[GEMINI_FALLBACK_MODELS.index(model) :]
 
 
 def _redact_log(value: Any, keys: Sequence[str]) -> Any:
@@ -168,12 +204,13 @@ class GeminiKeyPool:
             self.cooldown_until.pop(pair, None)
             self.exhausted.discard(pair)
 
-    def next_slot(self, model=GEMINI_MODEL, *, route="chat"):
+    def next_slot(self, model=GEMINI_MODEL, *, route="chat", skipped=()):
         for _ in self.keys:
             slot = self.index
             self.index = (self.index + 1) % len(self.keys)
             if (
                 slot not in self.invalid
+                and slot not in skipped
                 and (model, slot) not in self.exhausted
                 and (model, slot, route) not in self.unavailable_models
             ):
@@ -217,27 +254,22 @@ class GeminiModel:
         self.key_pool = key_pool or GeminiKeyPool(key)
         self.auto_fallback = auto_fallback
 
+    def _reserve_calls_for_lower_tiers(self, tiers_left: int) -> bool:
+        return tiers_left > 1 and self.budget.max_calls - self.budget.calls < tiers_left
+
+    def _request_timeout(self, tiers_left: int) -> float:
+        return min(60 if tiers_left > 1 else 180, self.budget.remaining() / tiers_left)
+
     async def __call__(self, purpose, body):
         self.key_pool.refresh_cooldowns()
         route = "document" if "document" in body else "chat"
-        has_vertex_key = any(
-            is_vertex_express_key(k) and _vertex_key_hash(k) not in _VERTEX_DISABLED_KEY_HASHES
-            for k in self.key_pool.keys
-        )
         candidates = gemini_model_candidates(self.model, auto_fallback=self.auto_fallback)
         previous_model = self.model
         last_switch_status = 429
         last_switch_reason = "quota"
         last_not_found: AIError | None = None
-        for actual_model in candidates:
-            # Giữ thứ tự fallback của quota; thêm model 2.5 khi endpoint báo model không tồn tại.
-            if (
-                actual_model != self.model
-                and actual_model not in GEMINI_FALLBACK_MODELS
-                and not any(r == route for _, _, r in self.key_pool.unavailable_models)
-                and not (has_vertex_key and actual_model == VERTEX_FALLBACK_MODEL)
-            ):
-                continue
+        for index, actual_model in enumerate(candidates):
+            tiers_left = len(candidates) - index
             try:
                 slot = self.key_pool.next_slot(actual_model, route=route)
             except AIError as error:
@@ -258,9 +290,12 @@ class GeminiModel:
                 )
             previous_model = actual_model
             retried = False
+            transient_slots: set[int] = set()
             while True:
                 try:
-                    return await self._call_once(purpose, body, slot, actual_model)
+                    return await self._call_once(
+                        purpose, body, slot, actual_model, tiers_left=tiers_left
+                    )
                 except AIError as error:
                     if error.http_status in {404, 429} or error.code == "provider_auth":
                         if error.code == "provider_auth":
@@ -272,10 +307,20 @@ class GeminiModel:
                             last_not_found = error
                         else:
                             self.key_pool.mark_rate_limited(actual_model, slot)
+                        if error.http_status in {404, 429} and self._reserve_calls_for_lower_tiers(
+                            tiers_left
+                        ):
+                            last_switch_status = error.http_status
+                            last_switch_reason = (
+                                "quota" if error.http_status == 429 else "not_found"
+                            )
+                            break
                         try:
                             previous, slot = (
                                 slot,
-                                self.key_pool.next_slot(actual_model, route=route),
+                                self.key_pool.next_slot(
+                                    actual_model, route=route, skipped=transient_slots
+                                ),
                             )
                         except AIError as exhausted:
                             if exhausted.code == "provider_auth" and error.code == "provider_auth":
@@ -310,10 +355,41 @@ class GeminiModel:
                             toEndpoint="generativelanguage",
                         )
                         continue
+                    elif tiers_left > 1 and (
+                        error.http_status in GEMINI_TRANSIENT_STATUSES
+                        or error.code in {"provider_timeout", "provider_unavailable"}
+                    ):
+                        last_switch_status, last_switch_reason = error.http_status, error.code
+                        break
+                    elif (
+                        route == "document"
+                        and len(transient_slots) < 2
+                        and (
+                            error.http_status in GEMINI_TRANSIENT_STATUSES
+                            or error.code in {"provider_timeout", "provider_unavailable"}
+                        )
+                    ):
+                        transient_slots.add(slot)
+                        try:
+                            next_slot = self.key_pool.next_slot(
+                                actual_model, route=route, skipped=transient_slots
+                            )
+                        except AIError:
+                            raise error from None
+                        self.log.emit(
+                            "provider_key_switch",
+                            purpose=purpose,
+                            model=actual_model,
+                            fromKeySlot=slot + 1,
+                            toKeySlot=next_slot + 1,
+                            httpStatus=error.http_status,
+                            reason=error.code,
+                        )
+                        slot = next_slot
                     elif (
                         not retried
                         and self._retry_transient
-                        and error.http_status in {502, 503, 504}
+                        and error.http_status in GEMINI_TRANSIENT_STATUSES
                     ):
                         retried = True
                         self.log.emit(
@@ -333,7 +409,7 @@ class GeminiModel:
             "Chờ quota phục hồi; đề cũ được giữ nguyên.",
         )
 
-    def _build_vertex_express_payload(self, body, output_limit: int, actual_model: str) -> dict:
+    def _build_native_payload(self, body, output_limit: int, actual_model: str) -> dict:
         if body.get("tools"):
             body = structured_tool_request(body)
         system_texts: list[str] = []
@@ -403,7 +479,7 @@ class GeminiModel:
             payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_texts)}]}
         return payload
 
-    async def _call_once(self, purpose, body, slot, actual_model):
+    async def _call_once(self, purpose, body, slot, actual_model, *, tiers_left=1):
         self.budget.spend()
         batch_size = 0
         for tool in body.get("tools", []):
@@ -432,13 +508,12 @@ class GeminiModel:
         json_tools = bool(tools) and (
             is_vertex or any(_needs_json_prompt(tool["function"]["parameters"]) for tool in tools)
         )
-        if is_vertex:
-            endpoint = f"{VERTEX_EXPRESS_BASE}/{actual_model}:generateContent"
-            headers = {
-                "Content-Type": "application/json",
-                "x-goog-api-key": active_key,
-            }
-            payload = self._build_vertex_express_payload(body, output_limit, actual_model)
+        if is_vertex or "document" in body:
+            base = VERTEX_EXPRESS_BASE if is_vertex else GEMINI_NATIVE_MODELS
+            endpoint = f"{base}/{actual_model}:generateContent"
+            headers = {"x-goog-api-key": active_key}
+            # Schema tài liệu nhiều ràng buộc có thể vượt giới hạn Gemini. Python kiểm JSON trả về.
+            payload = self._build_native_payload(body, output_limit, actual_model)
         else:
             request_body = structured_tool_request(body) if json_tools else body
             payload = {
@@ -477,27 +552,6 @@ class GeminiModel:
                     }
             endpoint = GEMINI_ENDPOINT
             headers = {"Authorization": "Bearer " + active_key}
-            if "document" in body:
-                # PDF/ảnh dùng inlineData của API native; không coi nhị phân là văn bản.
-                endpoint = f"{GEMINI_NATIVE_MODELS}/{actual_model}:generateContent"
-                headers = {"x-goog-api-key": active_key}
-                payload = {
-                    "contents": [
-                        {
-                            "role": "user",
-                            "parts": [
-                                {"text": "\n".join(m["content"] for m in body["messages"])},
-                                {"inlineData": body["document"]},
-                            ],
-                        }
-                    ],
-                    "generationConfig": {
-                        "temperature": 0,
-                        "maxOutputTokens": max(8192, payload["max_tokens"]),
-                        "responseMimeType": "application/json",
-                        "responseJsonSchema": body["format"],
-                    },
-                }
         self.log.index += 1
         index, started = self.log.index, time.perf_counter()
         self.log.write(f"call-{index:02}-request.json", _redact_log(payload, self.key_pool.keys))
@@ -511,7 +565,7 @@ class GeminiModel:
                 endpoint,
                 json=payload,
                 headers=headers,
-                timeout=min(180, self.budget.remaining()),
+                timeout=self._request_timeout(tiers_left),
                 follow_redirects=False,
             ) as response:
                 async for chunk in response.aiter_bytes():
@@ -520,31 +574,23 @@ class GeminiModel:
                     data.extend(chunk)
                 if response.status_code >= 300:
                     # Không giữ headers/body lỗi gốc; bỏ khóa khỏi lời báo trước khi ghi.
-                    details = {"httpStatus": response.status_code}
-                    try:
-                        failure = json.loads(data)
-                        if isinstance(failure, list):
-                            failure = failure[0]
-                        error = failure["error"]
-                        message = str(redact_secrets(str(error["message"]), self.key_pool.keys))
-                        details["message"] = message[:600]
-                    except (ValueError, KeyError, TypeError, IndexError):
-                        pass
+                    error = gemini_error_details(data)
+                    details = {
+                        "httpStatus": response.status_code,
+                        "message": str(
+                            redact_secrets(str(error.get("message", "")), self.key_pool.keys)
+                        )[:600],
+                    }
                     self.log.write(
                         f"call-{index:02}-error.json",
                         redact_secrets(details, self.key_pool.keys),
                     )
-                    if is_vertex and response.status_code == 403:
-                        err_msg_lower = str(details.get("message", "")).casefold()
-                        if (
-                            "has not been used in project" in err_msg_lower
-                            or "or it is disabled" in err_msg_lower
-                        ):
-                            raise AIError(
-                                "vertex_api_disabled",
-                                "Dự án của khóa AQ. chưa bật Vertex AI; chuyển sang Gemini API.",
-                                http_status=403,
-                            )
+                    if is_vertex and response.status_code == 403 and is_vertex_api_disabled(error):
+                        raise AIError(
+                            "vertex_api_disabled",
+                            "Dự án của khóa AQ. chưa bật Vertex AI; chuyển sang Gemini API.",
+                            http_status=403,
+                        )
                     if is_vertex and response.status_code in {401, 403}:
                         raise AIError(
                             "provider_auth",
@@ -557,13 +603,20 @@ class GeminiModel:
                             f"Model {actual_model} chưa khả dụng trên endpoint Gemini (HTTP 404).",
                             http_status=404,
                         )
-                    if response.status_code in {401, 403} or (
-                        response.status_code == 400
-                        and "valid api key" in str(details.get("message", "")).casefold()
-                    ):
+                    if is_gemini_auth_error(response.status_code, error):
                         raise AIError(
                             "provider_auth",
                             "Khóa Gemini chưa hợp lệ. Mở Kết nối để thay khóa; bản đề giữ nguyên.",
+                            http_status=response.status_code,
+                        )
+                    if (
+                        purpose == "matrix_import"
+                        and response.status_code in GEMINI_TRANSIENT_STATUSES
+                    ):
+                        raise AIError(
+                            "provider_unavailable",
+                            "Gemini đang quá tải khi đọc ảnh ma trận. "
+                            "Thử lại sau hoặc dùng Nhập ma trận JSON.",
                             http_status=response.status_code,
                         )
                     code = (
@@ -683,6 +736,7 @@ class GeminiModel:
                     raise AIError("invalid_response", "Tham số công cụ Gemini không hợp lệ.")
                 call["function"]["arguments"] = arguments
             message["content"] = message.get("content") or ""
+            message.update(model=actual_model, provider="gemini")
             if json_tools:
                 message = structured_tool_response(
                     {"content": message["content"], "model": actual_model, "provider": "gemini"},
@@ -760,8 +814,10 @@ class GeminiModel:
         }
         output_limit = int(kwargs.get("max_tokens", 4096))
 
+        self.key_pool.refresh_cooldowns()
         last_not_found = None
-        for actual_model in candidates:
+        for index, actual_model in enumerate(candidates):
+            tiers_left = len(candidates) - index
             try:
                 slot = self.key_pool.next_slot(actual_model, route="stream")
             except AIError as error:
@@ -781,7 +837,7 @@ class GeminiModel:
                 base = VERTEX_EXPRESS_BASE if is_vertex else GEMINI_NATIVE_MODELS
                 endpoint = f"{base}/{actual_model}:streamGenerateContent?alt=sse"
                 headers = {"Content-Type": "application/json", "x-goog-api-key": active_key}
-                payload = self._build_vertex_express_payload(body, output_limit, actual_model)
+                payload = self._build_native_payload(body, output_limit, actual_model)
                 full_parts: list[str] = []
                 usage: dict[str, Any] = {}
                 try:
@@ -790,29 +846,24 @@ class GeminiModel:
                         endpoint,
                         json=payload,
                         headers=headers,
-                        timeout=min(180, self.budget.remaining()),
+                        timeout=self._request_timeout(tiers_left),
                         follow_redirects=False,
                     ) as response:
                         if response.status_code >= 300:
                             raw_err = await response.aread()
-                            err_msg = ""
-                            try:
-                                parsed_err = json.loads(raw_err)
-                                if isinstance(parsed_err, list) and parsed_err:
-                                    parsed_err = parsed_err[0]
-                                err_msg = str(parsed_err.get("error", {}).get("message", ""))
-                            except (ValueError, KeyError, TypeError):
-                                pass
-                            if is_vertex and response.status_code == 403:
-                                lower_msg = err_msg.casefold()
-                                if (
-                                    "has not been used in project" in lower_msg
-                                    or "or it is disabled" in lower_msg
-                                ):
-                                    self.key_pool.vertex_disabled_slots.add(slot)
-                                    _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(active_key))
-                                    continue
-                            if response.status_code in {401, 403, 404, 429}:
+                            error = gemini_error_details(raw_err)
+                            err_msg = str(error.get("message", ""))
+                            if (
+                                is_vertex
+                                and response.status_code == 403
+                                and is_vertex_api_disabled(error)
+                            ):
+                                self.key_pool.vertex_disabled_slots.add(slot)
+                                _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(active_key))
+                                continue
+                            if response.status_code in {404, 429} or is_gemini_auth_error(
+                                response.status_code, error
+                            ):
                                 if response.status_code == 404:
                                     self.key_pool.unavailable_models.add(
                                         (actual_model, slot, "stream")
@@ -828,6 +879,11 @@ class GeminiModel:
                                     self.key_pool.mark_rate_limited(actual_model, slot)
                                 else:
                                     self.key_pool.invalid.add(slot)
+                                if response.status_code in {
+                                    404,
+                                    429,
+                                } and self._reserve_calls_for_lower_tiers(tiers_left):
+                                    break
                                 try:
                                     slot = self.key_pool.next_slot(actual_model, route="stream")
                                     continue
@@ -838,6 +894,8 @@ class GeminiModel:
                                     }:
                                         raise
                                     break
+                            if tiers_left > 1 and response.status_code in GEMINI_TRANSIENT_STATUSES:
+                                break
                             raise AIError(
                                 "provider_http_error",
                                 f"Gemini stream trả HTTP {response.status_code}: "
@@ -880,10 +938,14 @@ class GeminiModel:
                         }
                         return
                 except httpx.TimeoutException:
+                    if tiers_left > 1 and not full_parts:
+                        break
                     raise AIError(
                         "provider_timeout", "Gemini stream quá thời gian phản hồi."
                     ) from None
                 except httpx.HTTPError as exc:
+                    if tiers_left > 1 and not full_parts:
+                        break
                     raise AIError(
                         "provider_unavailable",
                         "Lỗi kết nối stream Gemini: "

@@ -1,6 +1,6 @@
 ## Bàn giao: xây app và kiểm thử
 
-Cập nhật: 29/11/2026.
+Cập nhật: 30/11/2026.
 
 ## Hiện trạng đã kiểm
 
@@ -8,6 +8,41 @@ Cập nhật: 29/11/2026.
 
 - SVG giữ nguyên nhãn, thứ tự và số bài của bảy khoảng API khi danh sách bài thiếu hoặc chưa đủ. Với đầy đủ chi tiết, fixture WS2025 vẫn cho năm cột `[1,1,1,1,2]`.
 - [Bộ kiểm t7](../../tests/t7-exam-room-cockpit.test.mjs) đạt 4/4, gồm đối chiếu từng cột cho hai trường hợp thiếu dữ liệu và Chrome với FastAPI. Khi dùng bằng chứng cho báo cáo, ghi rõ biểu đồ lấy điểm từng bài hay histogram tổng hợp.
+
+### t4 · Giữ sàn tiêu đề khi header xuống hàng
+
+- Bỏ dòng ghi đè ở ngưỡng `760px` trong [CSS](../../assets/layout.css) để `.mvp-document` giữ sàn `140px` khi xuống hàng. Ca `760x844-wrap` trong [Resize Matrix](../../scripts/kiem-resize-matrix.mjs) tái hiện giá trị `0px` trước khi sửa CSS và xác nhận `140px` sau khi sửa.
+- Chrome với FastAPI cục bộ và dữ liệu mẫu đạt **10/10 lượt, 5/5 ca biên**, không có lỗi console hay page. Các ca cùng hàng có khoảng cách 5px. `toggle-ai` truy cập được ở cả năm ca biên và `.saved` đọc được ở 1280×720 trong cả hai giao diện màu. `check:team` đạt **14/14** và `Team plan OK`.
+- Node v24 chạy toàn bộ JavaScript đạt **319/323**. Bốn ca hết thời gian chờ máy chủ cục bộ ở lượt chạy song song. Chạy lại tuần tự bốn tệp liên quan đạt **17/17**, gồm cả bốn ca này.
+- Bên lý thuyết có thể dùng kết quả Chrome làm bằng chứng hồi quy Priority+. Điều phối viên ngoài phụ trách tổng hợp và push.
+
+### 30/11/2026 · t12 · Nghiệm thu trải nghiệm tích hợp (Node v24 & Chrome)
+
+- **Bản kiểm.** Windows, Node `v24.22.1`, nhánh `codex/ban-thu-13` (working tree tích hợp); thiếu 4 skill `frontend-design`, `ui-ux-pro-max`, `a11y-debugging`, `webapp-testing` nên kiểm Chrome trực tiếp bằng `playwright-core` trên FastAPI thật. Không chạm `ops/greennode/*`, không dùng `argon`, chưa `git push` theo quy ước phòng.
+- **Kết quả kiểm thử toàn diện:**
+  - `scripts/kiem-ung-vien.py --working-tree`: **11/11 đạt** (`IT-01`..`IT-11`, gồm hoàn tất `IT-04`, `IT-07`, `IT-09`, `IT-10`; log tại `outputs/t12-kiem-ung-vien-full-20261130-125858/`).
+  - `node --test "tests/*.test.mjs"`: **322/322 đạt**, `0` lỗi, `0` bỏ qua.
+  - `check:team` (`tests/team.test.mjs`, `github-bootstrap.test.mjs`, `task-details.test.mjs` + `scripts/check-team.mjs`): **14/14 đạt** + `Team plan OK`.
+  - `scripts/kiem-resize-matrix.mjs`: **`ok: true`**, **10/10 lượt** + **5/5 ca biên header** (`1024`/`1023`/`961`/`960`/`760px`, giữ sàn `190px`/`150px`/`140px`, `overflow: hidden`, `0` đè `.design-rail`, nút `Hỏi AI` luôn mở được), `0` console/pageErrors.
+  - `scripts/kiem-ui-redesign.mjs`: **`ok: true`**, `0` bugs/failures/consoleErrors/pageErrors/unexpectedHttpErrors.
+  - Bộ **8/8 bài kiểm trình duyệt của Tú** (`teaching-matrix`, `editor-tools`, `server-ai`, `home-animation`, `responsive-workspace`, `ruler-toolbar`, `media-menu`, `docs-controls`): **8/8 đạt**.
+  - Đối chiếu Chrome E2E liên hoàn **Trang chủ → Ma trận GDPT 2018 (`#teaching-tools`, 4 mẫu) → Bàn soạn (7 ô khớp ma trận CV 7991) → Bù ô & duyệt lên giấy A4 → Xuất đề HTML Học sinh (`hasSolution: false`, không rò lời giải) & Giáo viên (`hasSolution: true`)**: **đạt**, `0` pageErrors/consoleErrors.
+- **Bàn giao.** Đủ bằng chứng nghiệm thu tích hợp UI/Chrome/Node v24 cho báo cáo; sẵn sàng để điều phối viên ngoài kiểm tổng thể và đẩy lên remote.
+
+### 30/11/2026 · t11 · Nghiệm thu Python trên bản tích hợp
+
+- **Bản kiểm.** Windows, Python 3.12.16, nhánh `codex/ban-thu-13` tại `a7baa4a` cùng các thay đổi backend đã có trong working tree, gồm phần sửa API AI riêng. `uv sync --frozen`, `uv run pytest -rs`, `uv run ruff check .`, `uv run ruff format --check .` và `uv run ty check src` đều thoát mã 0. Pytest đạt **1.229 ca**, bỏ qua **5 ca** cần `--smoke-ollama-model`, có một cảnh báo deprecation của Starlette TestClient. Ruff xác nhận định dạng 154 tệp.
+- **Hợp đồng AI.** Mock Gemini chỉ chấp nhận schema hỗn hợp qua `json_object` và Python tiếp tục xác thực payload. Các ca xoay khóa, chuyển model và che khóa đạt. Ca AGY trên Windows dùng tiến trình Python con để kiểm prompt qua `stdin`, đọc đồng thời hai pipe, phân loại lỗi và che dữ liệu. Ca HTTP Managed AI phát SSE chuyển kênh Gemini → Gateway → AGY → Ollama khi giả lập lỗi, hoàn tất **9/9 lô, 50/50 câu**, giữ YCCĐ và chỉ lưu sau khi giáo viên xác nhận. Ca này kiểm khóa giả không xuất hiện trong trạng thái, SSE hoặc trace. [Gemini](../../backend/tests/test_gemini_fallback.py) · [Probe khóa](../../backend/tests/test_poc_connections.py) · [AGY](../../backend/tests/test_agy_cli_pipes.py) · [Managed AI](../../backend/tests/test_workspace_agent.py).
+- **Ma trận.** Kiểm trực tiếp `ExamSlot` và `validate_generation_plan` thấy đúng mã ô/slot, thứ tự, chương và YCCĐ cho **29/29 ô** Workshop. Từng mẫu đạt **7/7 ô, 21/21 slot** (CV 7991), **7/7 ô, 22/22 slot** (Toán), **5/5 ô, 40/40 slot** (Tiếng Anh), **10/10 ô, 30/30 slot lưu** (Tin học). Dạng câu và điểm khớp fixture. Chung+A và Chung+B đều đủ 28 câu, 10 điểm. Ca sinh/lưu qua HTTP với model giả lập khớp lần lượt **20/20, 21/21, 22/22, 40/40 và 50/50 slot**, gồm chương, chủ đề, YCCĐ, dạng, mức, điểm và barem. Ca sửa giữ UUID, tăng phiên bản và trả 409 khi đích sai hoặc phiên bản cũ. [Fixture Workshop](../../tests/fixtures/gdpt-2018-workshop.json) · [Ca HTTP](../../backend/tests/test_matrix_sizes.py).
+- **Bàn giao.** Bên lý thuyết có thể dẫn bằng chứng hợp đồng Python cho CT-04/05/06 trong phạm vi fixture. Độ khả dụng, hạn mức và chất lượng câu sinh theo YCCĐ vẫn cần kiểm bằng provider thật. Góp ý rút gọn Bàn soạn thuộc phần UI/UX. Đã dùng `modern-python`, `python-testing-patterns` và `security-best-practices`.
+
+### 30/11/2026 · t10 · Đưa Khớp ma trận & YCCĐ lên Bàn soạn
+
+- Nối đủ 4 mẫu ma trận GDPT 2018 (`cv7991-21`, `thpt-2025-toan`, `thpt-2025-tieng-anh-40`, `thpt-2025-tin-2huong`) qua `#teaching-tools` lên Bàn soạn ([app.js](../../app.js), [design.js](../../design.js), [matrix-chat.js](../../matrix-chat.js), [matrix-synthesis.js](../../matrix-synthesis.js), [matrix-chat.css](../../matrix-chat.css), [design.css](../../design.css)): hiển thị bảng đối chiếu `#workbench-alignment-panel` tách rõ ô thiếu, ô lệch điểm (`pointIssueCount` tách riêng khỏi ô thiếu) và ô lệch YCCĐ, kênh AI/failover và tiến độ batch theo hợp đồng SSE (`streamProposalEvents`, `reduceProposalSseState`, `renderLiveTelemetryHTML`).
+- Các thao tác bù ô (`fill-cell`), tạo câu tương đương (`equivalent-question`), đổi mức nhận thức (`change-level`) và sinh lời giải (`generate-solution`) đều mở hộp thoại xem trước duyệt (`renderMatrixActionApprovalModalHTML` bọc an toàn `safeMathPreviewHTML`, `validateQuestionFormulas` bắt lỗi KaTeX an toàn), kiểm phiên bản `409 stale_snapshot`, bảo toàn công thức và cập nhật lại ngay trang A4 (`render()`) sau khi duyệt.
+- Kiểm chứng với Node `v24.22.1` (thiếu 4 skill `frontend-design`, `ui-ux-pro-max`, `a11y-debugging`, `webapp-testing`; kiểm Chrome trực tiếp bằng `playwright-core` trên FastAPI thật):
+  - [`tests/t10-matrix-yccd-workbench.test.mjs`](../../tests/t10-matrix-yccd-workbench.test.mjs): **4/4** ca đạt (4 mẫu GDPT 2018 khớp fixture Workshop; SSE 50 câu cắt chunk 19B khớp `providerFamily`/`fallbackFrom`/`fallbackReason`/9 lô; 4 thao tác giữ UUID/tăng `v`/giữ công thức/chặn `409` & LaTeX hỏng; Chrome E2E `1280×720` từ `#teaching-tools` → Bàn soạn → SSE bù ô → duyệt lên A4, Dark Mode đạt tương phản WCAG AA `>= 4.5:1` và `.paper` giữ nền `rgb(255, 255, 255)`, `0` pageErrors/consoleErrors).
+  - Bộ mục tiêu (`t10-matrix-yccd-workbench`, `teaching-matrix`, `chat-overhaul`, `uv64-exports-matrix`, `reference`, `workbench`): **68/68** đạt; `check:team`: **14/14** + `Team plan OK`; toàn bộ `tests/*.test.mjs` trước khi thêm `t10-matrix-yccd-workbench` đạt **317/318** (chỉ 1 ca ngoài phạm vi `t10` tại `tests/qa-25-bugs.test.mjs:1432` lệch số badge chuông Trang chủ `'2' !== '1'`).
 
 ### 30/11/2026 · t6 · Hai ca hồi quy sau phản biện
 
@@ -21,6 +56,32 @@ Cập nhật: 29/11/2026.
 - Endpoint `POST /api/exams/{exam_id}/proposals/generate` nhận thêm `repairTarget` gồm `ordinal` bắt đầu từ 0 trên toàn ma trận, `questionId` và `questionVersion`, cùng `baseRevision` hiện có. Khi giáo viên xác nhận, backend chỉ thay nội dung câu đích, giữ UUID và tăng phiên bản. Sai vị trí hoặc phiên bản trả 409. [Xác nhận đề xuất](../../backend/src/mach_backend/patch_confirmation.py).
 - [Ca kiểm t8](../../backend/tests/test_matrix_sizes.py) qua HTTP với model giả lập khớp từng ô, chương, YCCĐ, dạng, mức và barem trên 20/21/22/40/50 câu. Ca 50 chạy 17 batch và 51 lượt model. Lượt sửa một ô giữ UUID đích và bảo toàn các câu ngoài ô, gồm rich document và nguồn đã gắn. Toàn bộ pytest đạt 1.225 ca và 3 ca con, bỏ qua 5 ca. Node v24 đạt 15 ca ma trận và `check:team` 14/14. `uv sync --frozen`, Ruff và ty đạt. Skill sử dụng gồm `modern-python`, `python-testing-patterns` và `security-best-practices`.
 - Bên lý thuyết có thể dẫn kết quả làm bằng chứng về hợp đồng ma trận và tính nguyên vẹn khi sửa. Tích hợp nút sửa trên giao diện và kiểm định nội dung bằng provider thật là các bước còn lại.
+
+### 30/11/2026 · t7 · Hoàn thiện Exam Room Cockpit
+
+- [Exam Room Cockpit](../../exam-rooms.js) nối hoàn chỉnh phím tắt `J`/`K` (kể cả từ ô điểm `<input type="number">` và khi focus nằm trong `#dialog`, trừ ô nhập chữ và `#er-create-form`/`.er-adjust-form`) và `Ctrl+Enter` (`handledKeyEvents` + `gradeSubmitInFlight` + `data-submitting`, bỏ qua form không phải `.er-grade-form`, đồng bộ `session` sau `await`, `pickNextDisplayedGradeKey`) với danh sách bài đang hiển thị theo bộ lọc `#er-pending-only-chk` (`getDisplayedGradingItems`, `syncActiveGradeKey`); đồng thời đồng bộ biểu đồ SVG 5 mốc (`computeScoreBuckets5`, `buildScoreDistributionSvg`), top câu khó nhất (`buildHardestQuestionsSvg` loại câu `gradedCount === 0`) và xuất CSV UTF-8 BOM (`buildRoomCsvUTF8Bom`, `export-csv`) với dữ liệu `roomDetail.attempts` đang hiển thị (tải đồng bộ `/api/rooms/{id}` khi mở tab `analytics`, xóa cache `roomDetail` cũ nếu tải lỗi).
+- Kiểm chứng với Node `v24.22.1` (thiếu 4 skill `frontend-design`, `ui-ux-pro-max`, `a11y-debugging`, `webapp-testing`; kiểm Chrome trực tiếp bằng `playwright-core` trên FastAPI thật với dữ liệu `WS2025`):
+  - [`tests/t7-exam-room-cockpit.test.mjs`](../../tests/t7-exam-room-cockpit.test.mjs): **3/3** ca đạt (Unit SVG 5 mốc `[1,1,1,1,2]` + câu khó nhất + CSV UTF-8 BOM + kiểm fallback khi lệch `gradedCount`; Chrome `J`/`K` và `Ctrl+Enter` tác động đúng 1 lần kể cả khi gõ lặp lúc `PUT` đang chạy hoặc đang bật lọc/tạo phòng/điều chỉnh; Chrome + FastAPI thật trên phòng `WS2025` khớp 5 mốc `[1,1,1,1,2]` -> `[1,1,1,2,2]` sau khi chấm Lê Thảo Nguyên `1,5` bằng `Ctrl+Enter` và xuất CSV tab Giám sát/Thống kê khớp bảng `7` bài).
+  - Các bộ liên quan (`t7-exam-room-cockpit`, `uv64-rooms-proactive`, `uv60-frontend`, `uv61-frontend`, `t9-modules-variants-analytics`): **44/44** ca đạt; `scripts/kiem-resize-matrix.mjs`: **`ok: true`** (`10/10` lượt + `5/5` biên header, `0` console/pageErrors); `check:team`: **14/14** + `Team plan OK`.
+
+### 30/11/2026 · t6 · Hoàn thiện ngân hàng, phân tích và xuất đề
+
+- [Ngân hàng câu hỏi & phân tích](../../vip-tools.js) và [luồng xuất đề](../../mvp.js) hoàn tất nối chọn nhiều câu theo lô (`resolveSelectedBankIds`, `saveSelectedQuestionsToBank`, `insertSelectedFromBank`, `deleteSelectedFromBank`, gộp 1 bước hoàn tác `Ctrl+Z`, bảo vệ `e.docs` trước `check(e, q)` và giữ nguyên Trang chủ khi xóa lô), mở đúng câu đích từ kết quả phân tích (`resolveAnalyticsIssueTarget`, `jumpToIssueQuestion`, hỗ trợ cả cặp trùng lặp và `answer_imbalance`, tự bật chế độ Giáo viên và focus vùng đáp án khi thiếu đáp án), và kiểm tra đầu ra theo vai trò nhận đề (`redactExamForStudent`, `auditExportOutputByRole`, `auditOmrOutputByRole`, `verifySavedExportRole`, chặn tải khi phát hiện bản học sinh rò đáp án/lời giải/barem).
+- Kiểm chứng với Node `v24.22.1` (thiếu 4 skill `frontend-design`, `ui-ux-pro-max`, `a11y-debugging`, `webapp-testing`; kiểm Chrome trực tiếp bằng `playwright-core` trên FastAPI thật):
+  - [`tests/t6-bank-analytics-export.test.mjs`](../../tests/t6-bank-analytics-export.test.mjs): **4/4** ca đạt (gồm Chrome E2E nối thao tác lô đúng ID đã chọn, mở đúng câu từ phân tích, xuất HTML Học sinh/Giáo viên, OMR Học sinh/Giáo viên, ZIP mã đề `HOC_SINH/` chứa `0` đáp án/lời giải và cơ chế chặn khi rò đáp án, `0` `pageErrors`).
+  - `node --test "tests/*.test.mjs"`: **315/315** ca đạt; `check:team`: **14/14** + `Team plan OK`.
+
+### 30/11/2026 · t5 · Nối hành động Command Center trên Trang chủ
+
+- [Trang chủ](../../home.js) chuyển toàn bộ 4 thẻ KPI (`home-kpi-strip`) từ `<div>` sang `<button type="button">` (`library`, `question-bank`, `home-open-active-room`, `open-proactive-center`), bổ sung lối tắt trực tiếp tới **Ma trận GDPT 2018** (`design-teaching-tools`), **Rút trích PDF / OCR** (`home-go-extract`, bảo vệ khi đề trống), **Phòng thi đang mở** (`home-open-active-room`, ưu tiên chọn đúng phòng `open` kể cả khi nằm ở đề khác qua `scope-filter`/`select-room`), và **Ngân hàng câu hỏi** (`question-bank`), đồng thời giữ nguyên `home-demo` và `Ctrl+K`.
+- Kiểm chứng sau chỉnh sửa cuối với Node `v24.22.1` (thiếu 4 skill `frontend-design`, `ui-ux-pro-max`, `a11y-debugging`, `webapp-testing`; kiểm Chrome trực tiếp bằng `playwright-core`):
+  - Chrome E2E kịch bản Command Center (`1440×900`, `1280×720`, `390×844`, Light & Dark Mode): 1 chạm từng KPI và lối tắt mở đúng màn hình/phòng (`Kho đề của tôi`, `Ngân hàng câu hỏi`, `#exam-rooms-shell` và chọn thẳng phòng `WS2025` đang mở dù đang đứng ở đề khác/có phòng đóng, `Trợ lý Chủ động`, `#teaching-tools`, `Rút trích đề thi`), hoạt động sạch kể cả khi kho trống (`0` pageErrors, `0` consoleErrors).
+  - `node --test "tests/*.test.mjs"`: **311/311** ca đạt; `check:team`: **14/14** + `Team plan OK`; `node tests/home-animation-browser.mjs`: **PASS**; `node scripts/kiem-resize-matrix.mjs`: **`ok: true`** (`10/10` lượt + `5/5` kiểm biên header, `0` console/pageErrors).
+  - Ghi nhận ngoài phạm vi `home.js`: `node scripts/kiem-ui-redesign.mjs` đạt Pillar 3, 5, 6 (`0` console/page/HTTP errors), lỗi tại Pillar 1 trên `390×844` do `.assistant.open` (`assets/layout.css` có sẵn trước lượt) che nút `Bàn soạn` dẫn tới Pillar 2/4 timeout.
+
+- Sau review, [KPI Phòng thi](../../home.js) truyền `preferredRoomId` vào [hộp thoại Phòng thi](../../exam-rooms.js). Hộp thoại mở phạm vi tất cả phòng nếu phòng đích thuộc đề khác, rồi chọn phòng trước khi tải QR. [Ca Chrome trên FastAPI cục bộ](../../tests/home-animation-browser.mjs) dùng đề hiện tại chưa có phòng và hai phòng của đề khác, phòng đóng đứng trước. Với QR trễ 4 giây, một lần bấm trước sửa chọn `room-closed`. Sau sửa, ca đạt với `room-open`, đúng ảnh QR và duy nhất một yêu cầu QR. Kiểm tra `home-demo` cũng đạt. Bên lý thuyết có thể dẫn ca này làm bằng chứng cho thao tác mở phòng từ Trang chủ khi QR phản hồi chậm. Bản thay đổi cục bộ chờ reviewer.
+- Hồi quy trên working tree với Node `v24.22.1` đạt 324/324 ca (`UV_NO_SYNC=1`, `--test-concurrency=3`) và `check:team` đạt 14/14. `uv run pytest -q tests/test_uv64_rooms_proactive.py` đạt 6/6 ca. `uv sync --frozen`, Ruff check/format và ty đạt.
+- Pytest toàn repo đạt 1.228 ca, bỏ qua 5 ca smoke Ollama và có một timeout ngoài t5 ở `test_generation_drops_late_or_stale_result_before_storing_preview[plan]`. Chạy riêng nhóm ca này đạt 5/5, gồm ca `[plan]`.
 
 ### 30/11/2026 · t2 · Gemini và probe khóa dự phòng
 
@@ -1220,3 +1281,64 @@ uv run --frozen python benchmark_fastapi.py
 
 - **Sửa tệp dùng chung [`app.js`](../../app.js) (ngoài vùng Soạn đề của Tú):** Trong `case 'import-backup'`, kiểm tra `preview.mode === 'merge_batch'` (do [`workspace_backup.py`](../../backend/src/mach_backend/workspace_backup.py) trả về cho tệp JSON lô `tro-ly-soan-de-batch`) để hiển thị tiêu đề, cảnh báo và nút xác nhận **`Ghép đề vào kho hiện tại`** (kèm ghi chú số đề trùng tên nếu có, không cảnh báo thay toàn bộ kho). Với bản sao toàn kho vẫn giữ nguyên cảnh báo thay kho và nút **`Khôi phục kho này`**.
 - **Kiểm chứng Chrome & hồi quy:** Bổ sung ca Chrome trong [`tests/storage.test.mjs`](../../tests/storage.test.mjs) kiểm trực tiếp nội dung hộp thoại xác nhận cho cả hai chế độ nhập JSON lô (`merge_batch`) và khôi phục toàn kho (`0` `pageerror`). Thiếu các skill `webapp-testing`, `frontend-design`, `emil-design-eng`, `web-design-guidelines` trong phiên này nên dùng trực tiếp `playwright-core` với Chrome thật.
+
+
+## 30/11/2026 — Sửa Gemini HTTP 400 khi nhập ảnh ma trận
+
+- Nhánh Gemini native cho PDF/ảnh gửi schema như hướng dẫn văn bản ở chế độ JSON, dùng chung bộ dựng yêu cầu với Vertex. Python vẫn kiểm cấu trúc ma trận và chặn dữ liệu sai. Màn Kết nối, lời gọi thường và stream phân biệt HTTP 400 do key không hợp lệ với lỗi yêu cầu.
+- Bản local cổng 4182 đã khởi động lại. Một ảnh JPEG Toán 5 tự tạo qua đúng endpoint nhập ma trận và kết nối Gemini đã lưu trả HTTP 200, đúng 5 câu, mức 2/2/1/0 và tổng 10 điểm. Log ghi slot 1, Gemini 3.6 Flash. Vertex chưa bật trên dự án đó nên tự chuyển endpoint sang Gemini Developer API bằng cùng key. Không dùng ảnh của Thuận và chưa kiểm độc lập các slot dự phòng thật.
+- Hồi quy Gemini/kết nối/ma trận đạt 113 ca. Ruff và ty đạt. Bên lý thuyết có thể dẫn ca này làm bằng chứng nhập ảnh thật bằng Gemini, phạm vi là ma trận tổng hợp vừa nêu.
+
+
+## 30/11/2026 — Kiểm từng kết nối Gemini và DeepSeek đã cấu hình
+
+- Gemini: kiểm sáu key riêng bằng ảnh JPEG và câu chữ tổng hợp. 6/6 trả HTTP 200 ở danh sách model của Gemini Developer API, cả 6 dự án trả 403 chưa bật Vertex AI. Với Gemini 3.6 Flash, key #4 đạt cả ảnh và chat, #2 và #6 đạt chat nhưng ảnh timeout, #1/#3/#5 timeout cả hai trong lượt này. Lượt thử nhập ma trận ở mục trước dùng #1 và đã đạt. Các lượt dự phòng 3.8 Flash cho #1/#5 trả 503, #3 timeout. Hydrogen trên #2 timeout. 2.5 Flash/Pro trả 404 ở các slot đã thử dù danh sách có tên. Chưa xác nhận toàn bộ tổ hợp key và model. Không đổi cấu hình hay thứ tự key.
+- Cổng DeepSeek: một key chạy thật thành công với deepseek-v4.1-flash và deepseek-v4-pro. Ba model qwen3.8-max, qwen3.8-flash, gemini-3.8-flash đều trả 503 không có kênh khả dụng ở hai lượt. gemini-3.6-flash qua cổng trả 403 cả hai lượt. Phân biệt kết quả qua cổng với Google trực tiếp. Chỉ dùng dữ liệu QA, không lưu khóa hay URL cổng.
+
+
+## 30/11/2026 — Ưu tiên tầng Gemini và thu gọn cổng DeepSeek
+
+- Bản local đã lưu cấu hình Windows mã hóa, giữ 6 key Gemini. Sinh đề và kiểm đề mặc định dùng Gemini 4 Hydrogen. Chuỗi tự đổi trong Gemini là 4 Hydrogen → 3.8 Flash → 3.6 Flash. Quota được xử lý theo cặp key/model và chừa ngân sách gọi cho tầng sau. Lỗi 502/503/504 hoặc mất kết nối có thể hạ tầng. Stream đã gửi nội dung thì báo lỗi nếu đứt, tránh ghép hai câu trả lời của hai model.
+- Các luồng gọi Gemini qua điều phối, chat, kiểm đề và sửa vùng chọn đọc model đã cấu hình. Giao diện chỉ đưa ba model trong chuỗi. Cấu hình cổng DeepSeek trên máy giữ đúng deepseek-v4.1-flash và deepseek-v4-pro, danh sách chéo/dự phòng trống.
+- Kiểm kết nối qua app thật: Hydrogen được endpoint chat chấp nhận, phép thử 3.8 Flash trả sẵn sàng ở 3.6 Flash sau khi tự hạ tầng, phép thử 3.6 Flash trực tiếp và cả hai model DeepSeek đều sẵn sàng. Hồi quy tập trung đã qua 95 ca, rồi 82 ca trên lượt xác minh cuối sau khi giới hạn thời gian chờ. Ruff và ty đạt.
+- Cho phần lý thuyết: có thể dẫn việc hạ tầng theo log kết nối và ca mô phỏng quota; chất lượng sinh đề của từng model là tiêu chí đánh giá riêng.
+- Ảnh JPEG Toán 5 tổng hợp: log chạy thật ghi Hydrogen trả 503, 3.8 Flash timeout và 3.6 Flash trả đúng 5 câu theo mức 2/2/1/0. Trình gọi đã hết thời gian trước khi backend trả xong lượt này. Sau đó hạ giới hạn chờ mỗi tầng trên xuống tối đa 60 giây (trước đó 180 giây), mở lại app và xác minh cấu hình đã lưu.
+- Bộ backend toàn phần tại lượt kiểm trước khi sửa fixture chat nhanh đạt 1.225 ca, bỏ qua 5 và vướng đúng 1 ca còn đòi model gán cứng 3.8 Flash. Đã cập nhật ca đó để xác nhận model do cấu hình quyết định. Lượt hồi quy cuối gồm cả ca vừa sửa đạt 128 ca.
+
+## 30/11/2026 — Kiểm ảnh ma trận Toán ba phần
+
+- Đã chạy đúng ảnh JPEG Thuận cung cấp trên app cổng 4182. Gemini quá tải (HTTP 503) hoặc quá hạn chờ dù đã hạ model. Lượt chẩn đoán trực tiếp bằng Gemini 3.6 Flash cũng timeout. Lượt này chưa có kết quả OCR thật từ Gemini.
+- Đường nhập ảnh yêu cầu chép bảng ba phần thành chín cột và kiểm lại từng cột với dòng tổng. Cấu trúc được duyệt giữ điểm 3/4/3 và các mức của 16 ý Đúng/Sai khi lưu ma trận. Cách ghép ý thành câu là đề xuất cần giáo viên rà. Khi tầng Gemini cuối quá tải, thử khóa dự phòng thêm tối đa hai lần và hiện lỗi tiếng Việt nếu vẫn không đọc được.
+- Đối chiếu tại máy có 12 câu nhiều lựa chọn, 4 câu Đúng/Sai và 6 câu trả lời ngắn. Đã thử Chrome nhập bản JSON đối chiếu, lưu, duyệt đủ 22 câu và 10 điểm, 0 lỗi JavaScript. Luồng sinh với model giả lập tạo đủ 22 câu ở bản xem trước, chưa lưu thay người dùng. Kết quả này là bằng chứng kiểm luồng app, chưa đo chất lượng OCR hoặc sinh đề của Gemini với ảnh này.
+
+## 30/11/2026 — Rà phản hồi nhóm trên bản PC
+
+- Phạm vi hiện tại là 43 mục PC và góp ý UX trong ảnh. Thuận yêu cầu bỏ qua bảng mobile. Bảng theo dõi là tab PC trong Docs Proposal. Đã ghi và đọc lại 18 dòng đạt: 1, 6, 7, 8, 9, 11, 18, 19, 20, 22, 23, 24, 28, 30, 31, 35, 41 và 43.
+- Bản sửa mới: menu Tệp/Chèn đóng khi mở hộp thoại (7/31); tab dàn ma trận ghi rõ dạng câu và cập nhật ngay nội dung, tổng và nhãn câu (8/41); mục lục PC thu gọn không làm mất bàn soạn (43). Nút ở đầu trang ma trận quay về danh sách, còn nhánh chuông và micro của 34 cần rà tiếp.
+- Màn hình có bản lưu mới cho mở bản đã lưu hoặc chủ động lưu lại đề đang soạn vào kho, chỉ thay đúng đề và giữ revision trên máy chủ. Kiểm Chrome hai cửa sổ mở bản mới rồi sửa/lưu tiếp, kiểm hồi quy nhánh lưu lại và lần ghi đồng thời tiếp theo. Các lỗi thân thiện hơn, thao tác trùng trên đề trống được thu gọn; cài đặt chuyên sâu vẫn cần rà.
+- Đề Địa lí mẫu mới đặt đáp án C cho câu 2; nội dung cảnh báo kiểm bản in dùng tiếng Việt thay tên trường kỹ thuật. Đã xuất Word thật từ đề mẫu mới ở Chrome 1280×720 và tải được tệp. Đề đã được người dùng chỉnh từ trước cần được rà theo dữ liệu hiện tại.
+- Kiểm chứng bằng Chrome trên các app dữ liệu tách riêng; 11 ca JS nhóm QA/biên tập, 82 ca Python và 60 ca JS nhóm lưu/trình bày/lõi. Chrome cũng xác nhận trình chiếu chỉ hiển thị đúng phần (23) và kiểm nhắc lịch trên PC (30). Ruff/ty đạt cho phần backend liên quan. Các dòng đã đạt không đồng nghĩa đã phát hành. Chưa đưa thay đổi lên GitHub.
+- Còn 25 mục PC chưa đánh dấu: 2, 3, 4, 5, 10, 12–17, 21, 25–27, 29, 32–34, 36–40, 42. Một số có bản vá trước đó nhưng cần xác nhận đúng hành vi ghi trong Docs. Ưu tiên tiếp theo: kiểm thực tế bàn soạn 1280×720, sao lưu/khôi phục câu, xuất Word/PDF, cuối cùng định tuyến và phản hồi AI theo các ca nhiều điều kiện. Dùng nội dung tab Docs làm tiêu chí, không suy diễn từ tên kịch bản.
+### Kiểm lại từ Trang chủ tới bản xuất
+
+- Rà lại Chrome ở 1280×720 và 1440×900. Trang Công cụ giảng dạy hiện nút tài khoản. Ô chuyển trang nằm ở thanh đáy, tách khỏi thước và mục lục. Bảng Hỏi AI vẫn mở được các lệnh định dạng qua nút Thêm công cụ. Đã bấm quay về thư viện ma trận và đóng Chuông bằng Escape. Thiếu micro được mô phỏng, có thông báo tiếng Việt trên Trang chủ.
+- Kiểm Chrome giữ đáp án E/F sau khi lưu, đổi dạng rồi sao lưu/khôi phục, tìm và thay thế vẫn giữ LaTeX, bộ lọc SGK theo tập/môn và mẫu Tiếng Anh. Kết quả t7 là 8 ca, t8 là 4 ca, t9 là 4 ca, t10 là 3 ca. Kiểm luồng tìm web với dịch vụ mô phỏng.
+- Đối chiếu bản in dùng đúng khổ và lề đang đặt. Ca Letter ngang được kiểm qua hộp thoại trình duyệt và bộ tính Python. Xuất Word ghi đúng hướng ngang trong XML, bỏ số câu lặp ở đầu thân câu của bản cũ và lấy đúng cấp trường khi tạo đề trống theo lớp. Kiểm 63 ca Python thuộc các bộ xuất đề và tạo đề tự động.
+- Chat gửi số liệu thực của Bảng 1 và xử lý được dòng in đậm chứa công thức. Yêu cầu thêm câu gọi luồng có hành động xem trước để chèn vào đề. Đã kiểm 13 ca tích hợp FastAPI với model mô phỏng và 27 ca JS về hiển thị; chưa đo chất lượng model thật. Ruff và ty đạt cho phần đã sửa.
+- Bên lý thuyết có thể dùng kết quả làm bằng chứng hồi quy cho trải nghiệm PC, khả năng khôi phục và định dạng xuất. Kết quả mô phỏng AI chỉ chứng minh luồng dữ liệu và hành động duyệt. Tài liệu chính thức của DeepSeek xác nhận hai model hiện hành là deepseek-flash và deepseek-v4-pro; kiểm tiếp phần hiển thị lựa chọn, lỗi xác thực và cấu hình kênh trong mục 42.
+### Hoàn tất sửa các mục PC còn lại, chờ cập nhật bảng Docs
+
+- Mục 32 đã chạy qua Chrome từ Trang chủ với phản hồi AI mô phỏng. Đề Toán 10 có bốn câu 2,5 điểm, tên phần ghi đúng 10 điểm, mặc định cấp trường THPT và bấm được nút Học sinh khi hiện thông báo hoàn tất.
+- Mục 40 cân lại vị trí đáp án trắc nghiệm trước khi kiểm độc lập. Ca bốn câu cùng ở A phân bố thành A/B/C/D, giữ nội dung đáp án. Giữ nguyên các câu có lời giải hoặc phương án phụ thuộc vị trí. Chrome kiểm dòng “Đang soạn đề theo ma trận…” trên tờ đề. Cấu hình Nhanh và Tiêu chuẩn ưu tiên DeepSeek Flash hơn DeepSeek Pro khi DeepSeek là kênh đối chiếu, còn chế độ Kỹ sâu giữ thứ tự ưu tiên cũ. Đã kiểm cấu hình bằng mô phỏng, chưa đo thời gian của model thật.
+- Mục 42 đã có lựa chọn DeepSeek / Cổng API riêng cho soạn, sửa và kiểm. Khi chọn DeepSeek, thử lỗi xác thực ở hai API chat thì đều báo DeepSeek. Tên model nhập vẫn giữ trong cấu hình. Với endpoint chính thức, tên cũ đã ngừng phục vụ được ánh xạ ở lúc gọi và có giải thích trong cài đặt. Cổng riêng nhận nguyên tên. Phòng thi được kiểm qua API với năm phương án, đáp án đúng được đảo và chấm theo vị trí mới.
+- Góp ý giao diện: menu và kho đề dùng “Tải bản sao” và “Khôi phục từ bản sao”, bỏ nút sao lưu trùng trên hộp thoại. Chi tiết dành cho người cấu hình nằm trong cài đặt nâng cao. Lỗi lưu cạnh tranh và lỗi kiểm dữ liệu dùng thông báo chỉ ra bước tiếp theo.
+- Đã đọc lại 40/43 dấu xác nhận PC trên Docs. Ba dòng 32, 40 và 42 còn chờ ghi; lần ghi dòng 32 bị công cụ từ chối do giới hạn ở bước duyệt tự động, sau đó kết nối Google Drive không khả dụng. Khi kết nối được khôi phục, đọc lại revision và điền ba ô còn trống của từng dòng, giữ nguyên ghi chú của nhóm. Phạm vi mobile được bỏ qua theo yêu cầu. Chưa phát hành lên GitHub.
+- Kiểm cuối: 101 ca về định tuyến, sinh đề theo lô, kết nối và phòng thi đạt. Lượt pytest toàn repo ghi 1.221 ca đạt, 5 ca bỏ qua và 16 ca thất bại do fixture giả định đáp án đúng luôn ở vị trí cũ hoặc giả định thứ tự model cũ. Sau khi sửa fixture đọc đúng phương án ở đầu vào kiểm độc lập, chạy lại toàn bộ ba tệp có lỗi đạt 36/36. Bộ Node toàn repo có một ca xuất HTML học sinh hết thời gian chờ; chạy riêng bộ đó đạt cả 6 ca. Các ca Chrome cho mục 32 và 40 cùng bộ kết nối đạt 9/9. Ruff, kiểm định dạng, ty, kiểm kế hoạch nhóm và git diff --check đều đạt. Chưa chạy lại toàn repo sau lượt sửa fixture cuối.
+- Kiểm toàn repo lần cuối sau khi cập nhật fixture: pytest đạt 1.237 ca, bỏ qua 5 ca theo cấu hình, 3 ca con đạt. Bộ Node/Chrome cũng đạt toàn bộ khi chạy với tối đa hai tác vụ song song. Việc còn thiếu là ghi và đọc lại ba dòng PC 32, 40, 42 trong Docs.
+
+### 30/11/2026 — Chốt bảng phản hồi PC và rà lại góp ý Discord
+
+- Đã kết nối lại Google Drive, cập nhật đúng ba dòng 32, 40, 42 trên bảng PC trong Docs Proposal, rồi đọc lại đủ 43/43 dấu xác nhận. Bảng mobile nằm ngoài phạm vi.
+- Từ Ma trận trên thanh đáy, nút Đọc ma trận từ tệp mở thẳng chỗ chọn Word, Excel, PDF hoặc ảnh. Phần tải và khôi phục bản sao được gom trong mục có thể mở khi cần. Hộp thoại thông thường nêu bước tiếp theo bằng tiếng Việt.
+- Câu trả lời của Trợ lý gom tên model, dịch vụ và lý do đổi kênh vào Chi tiết xử lý. Học sinh trên PC có một nút Nộp bài cố định ở đầu màn hình. Hộp xác nhận nộp và chấm điểm vẫn chạy bình thường.
+- Chrome kiểm hộp thoại ma trận và chi tiết AI ở 1280×720, rồi kiểm luồng nộp bài và chấm với câu 5–6 phương án. Bộ Node/Chrome chạy lại toàn bộ đã đạt. Đây là bằng chứng hành vi trên máy tính để dùng trong hồ sơ nghiệm thu. Các thay đổi khảo sát giao diện vẫn ở checkout cục bộ.

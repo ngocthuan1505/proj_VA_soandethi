@@ -49,7 +49,12 @@ from mach_backend.exam_planning import (
     deterministic_exam_blueprint,
     propose_structure,
 )
-from mach_backend.gemini_model import GeminiKeyPool, GeminiModel, is_vertex_express_key
+from mach_backend.gemini_model import (
+    GEMINI_MODEL,
+    GeminiKeyPool,
+    GeminiModel,
+    is_vertex_express_key,
+)
 from mach_backend.matrix_import import matrix_slots
 from mach_backend.mixed_questions import decode_answer
 from mach_backend.poc_matrix import LocalModel, RunLog
@@ -623,10 +628,7 @@ def _deterministic_question_for_slot(
 
     if slot.type == "mcq":
         raw: dict[str, Any] = {
-            "stem": (
-                f"Câu {ordinal + 1} ({subject} {grade} · {level_label}): "
-                f"Nội dung trọng tâm nào đúng nhất về chủ đề {slot.topic}{src_hint}?"
-            ),
+            "stem": (f"Nội dung trọng tâm nào đúng nhất về chủ đề {slot.topic}{src_hint}?"),
             "options": [
                 f"Khái niệm và quy tắc trọng tâm của {slot.topic} (mục {ordinal + 1})",
                 f"Nhận định đảo ngược điều kiện của {slot.topic} (nhiễu {ordinal + 1}.B)",
@@ -642,10 +644,7 @@ def _deterministic_question_for_slot(
         }
     elif slot.type == "truefalse":
         raw = {
-            "stem": (
-                f"Câu {ordinal + 1} ({subject} {grade} · {level_label}): "
-                f"Xét tính Đúng/Sai của các nhận định sau về {slot.topic}{src_hint}."
-            ),
+            "stem": (f"Xét tính Đúng/Sai của các nhận định sau về {slot.topic}{src_hint}."),
             "options": [
                 f"Nhận định a) phản ánh đúng bản chất của {slot.topic} (ý {ordinal + 1}.1).",
                 f"Nhận định b) sai do bỏ qua điều kiện cần của {slot.topic} (ý {ordinal + 1}.2).",
@@ -660,10 +659,7 @@ def _deterministic_question_for_slot(
         }
     elif slot.type == "short":
         raw = {
-            "stem": (
-                f"Câu {ordinal + 1} ({subject} {grade} · {level_label}): "
-                f"Điền kết quả ngắn gọn cho bài tập chủ đề {slot.topic}{src_hint}."
-            ),
+            "stem": (f"Điền kết quả ngắn gọn cho bài tập chủ đề {slot.topic}{src_hint}."),
             "options": [],
             "answerText": f"Kết quả mẫu {ordinal + 1}",
             "explanation": f"Áp dụng trực tiếp công thức/quy tắc chủ đề {slot.topic}.",
@@ -682,7 +678,6 @@ def _deterministic_question_for_slot(
         )
         raw = {
             "stem": (
-                f"Bài {ordinal + 1} ({subject} {grade} · {level_label}): "
                 f"Trình bày lời giải chi tiết cho yêu cầu vận dụng chủ đề {slot.topic}{src_hint}."
             ),
             "options": [],
@@ -1056,9 +1051,9 @@ def _build_auto_router(
                 getattr(provider, "active_model", "gemini-3.8-flash")
             )
         else:
-            providers["gemini_flash"] = _make_gemini("gemini-3.8-flash")
-            providers["gemini_hydrogen"] = _make_gemini("gemini-4-hydrogen")
-            providers["gemini_pro"] = _make_gemini("gemini-2.5-pro")
+            providers["gemini_flash"] = _make_gemini(
+                getattr(provider, "gemini_model", GEMINI_MODEL)
+            )
 
     if has_ds:
 

@@ -430,6 +430,17 @@ body.view-teacher .marking-guide{border-top:2px solid var(--ui-accent);padding-t
 }
 .mach .main-footer .studio-page-controls span{display:inline!important;color:inherit}
 .mach .main-footer .footer-sep{color:#cbd5e1!important}
+@media(min-width:1100px){
+ .mach .main-footer .studio-page-controls .studio-page-status{display:none!important}
+ .mach .main-footer .page-navigation{
+  display:inline-flex!important;position:static;align-items:center;gap:3px;
+ }
+ .mach .main-footer #page-jump{
+  width:27px;height:22px;border:1px solid var(--line);border-radius:4px;background:var(--bg-surface);
+ }
+ .mach .main-footer :is(.studio-q-count,.studio-word-count):empty,
+ .mach .main-footer .footer-sep:has(+ :is(.studio-q-count,.studio-word-count):empty){display:none!important}
+}
 
 /* 5. Cột phải: Trợ lý AI sạch phẳng chuẩn soandethi, thẻ gợi ý & dropdown thời gian 1 dòng */
 .mach .assistant{

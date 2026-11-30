@@ -152,6 +152,9 @@ class DeepSeekModel:
             candidates = tuple(ordered)
         else:
             candidates = (self.model,)
+        candidates = tuple(
+            dict.fromkeys(current_official_model(m, self.base_url) for m in candidates)
+        )
         last_status = 429
         for idx, actual_model in enumerate(candidates):
             if idx > 0 and self.log is not None:
@@ -229,7 +232,7 @@ class DeepSeekModel:
             or "v4" in lower_model
             or bool(body.get("tools"))
             or (
-                actual_model == "deepseek-chat"
+                actual_model in {"deepseek-chat", "deepseek-flash"}
                 and (
                     purpose.startswith(("batch", "generate", "matrix", "M03", "M04", "M05"))
                     or any(k in schema_props for k in ("questions", "slots"))
@@ -242,6 +245,8 @@ class DeepSeekModel:
             "messages": messages,
             "max_tokens": 8192 if needs_8k else 4096,
         }
+        if self.base_url == DEEPSEEK_BASE_URL and actual_model == "deepseek-flash":
+            payload["thinking"] = {"type": "disabled"}
         if actual_model != "deepseek-reasoner":
             payload["temperature"] = 0
         if "tools" in effective_body and not use_structured_tools:
@@ -470,7 +475,9 @@ class DeepSeekModel:
         if self.budget is not None:
             self.budget.spend()
 
-        actual_model = str(kwargs.get("model") or self.model).strip() or self.model
+        actual_model = current_official_model(
+            str(kwargs.get("model") or self.model).strip() or self.model, self.base_url
+        )
         lower_model = actual_model.lower()
         prepared_messages = self._merge_system_messages_for_gateway(gemini_messages(list(messages)))
         payload: dict[str, Any] = {
@@ -484,6 +491,8 @@ class DeepSeekModel:
                 )
             ),
         }
+        if self.base_url == DEEPSEEK_BASE_URL and actual_model == "deepseek-flash":
+            payload["thinking"] = {"type": "disabled"}
         if actual_model != "deepseek-reasoner":
             payload["temperature"] = kwargs.get("temperature", 0)
         headers = {"Authorization": "Bearer " + self.key}

@@ -136,3 +136,26 @@ body.mach{background:var(--mach-canvas);font-family:"Segoe UI",system-ui,-apple-
 .mach .chat-consent-card{border-radius:12px;border:1px solid #a9d8c6;background:linear-gradient(180deg,#effaf5,#e5f5ee);padding:12px 14px}
 .mach .chat-consent-card.is-attention{border-color:var(--mach-teal);animation:consentPulse .9s ease-out 2}
 .mach .chat-msg-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:6px;border-top:1px solid #eef2f0;font-size:11px;color:#5f6368}
+
+/* 4 mẫu GDPT 2018 và bảng Khớp ma trận & YCCĐ trên Bàn soạn (WCAG AA + giữ nền giấy #ffffff) */
+.gdpt-presets-section{max-width:1500px;margin:28px auto 8px;padding:20px 22px;border:1px solid #d7e1ea;border-radius:16px;background:#ffffff;color:#0f172a}
+.gdpt-presets-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.gdpt-preset-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid #dbe3ec;border-radius:12px;background:#f8fafc;color:#0f172a}
+.gdpt-preset-badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}
+.workbench-alignment-panel{max-width:794px;width:100%;margin:0 auto 14px;padding:14px 16px;border:1px solid #d7e1ea;border-radius:14px;background:#ffffff;color:#0f172a;box-sizing:border-box}
+.alignment-table-wrap{margin-top:10px;overflow-x:auto;border:1px solid #e2e8f0;border-radius:10px}
+.alignment-table{width:100%;border-collapse:collapse;font-size:12px;min-width:620px}
+.alignment-table th,.alignment-table td{padding:8px 9px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}
+.alignment-chip,.alignment-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid #cbd5e1;background:#f1f5f9;color:#1e293b}
+.alignment-chip.is-ok,.alignment-badge.is-ok{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+.alignment-chip.is-warn,.alignment-badge.is-warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
+.alignment-badge.is-danger{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+.q-matrix-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin:8px 0 4px;padding-top:6px;border-top:1px dashed #e2e8f0}
+.q-matrix-actions{display:flex;flex-wrap:wrap;gap:4px}
+@media print{.workbench-alignment-panel,.q-matrix-bar{display:none!important}}
+html[data-theme="dark"] .gdpt-presets-section,
+html[data-theme="dark"] .workbench-alignment-panel{background:#131c2e;color:#f8fafc;border-color:#2d3f5e}
+html[data-theme="dark"] .gdpt-preset-card,
+html[data-theme="dark"] .alignment-table th{background:#1a263d;color:#f8fafc;border-color:#334666}
+html[data-theme="dark"] .paper,
+html[data-theme="dark"] .document-page{background:#ffffff!important;color:#1a2b3c!important}

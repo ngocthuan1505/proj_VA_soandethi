@@ -614,6 +614,29 @@ def test_pdf_export_keeps_table_cell_images_and_separates_student_solutions(
     assert "BAREM_ESSAY_BI_MAT_994" in teacher_text
 
 
+def test_word_export_does_not_repeat_saved_quick_create_number(renderer):
+    exam = {
+        "title": "Đề Toán 10",
+        "school": "TRƯỜNG THPT",
+        "grade": "10",
+        "questions": [
+            {
+                "stem": "Câu 1 (Toán 10 · Nhận biết): Tính giá trị của $2x$.",
+                "points": 2.5,
+                "type": "mcq",
+                "options": ["1", "2", "3", "4"],
+                "answer": 0,
+            }
+        ],
+    }
+    with zipfile.ZipFile(io.BytesIO(export_docx(exam, False, "chrome.exe"))) as archive:
+        root = ET.fromstring(archive.read("word/document.xml"))
+    text = " ".join(root.itertext())
+    assert text.count("Câu 1") == 1
+    assert "Tính giá trị của" in text
+    assert "TRƯỜNG THPT" in text
+
+
 def test_page_geometry_and_paragraph_spacing_exports(rich_exam, renderer):
     rich_exam["layout"] = {
         "paperSize": "A5",
@@ -644,6 +667,7 @@ def test_page_geometry_and_paragraph_spacing_exports(rich_exam, renderer):
     with zipfile.ZipFile(io.BytesIO(export_docx(rich_exam, False, None))) as archive:
         root = ET.fromstring(archive.read("word/document.xml"))
         page = root.find(".//" + W + "pgSz")
+        assert page.get(W + "orient") == "landscape"
         assert abs(int(page.get(W + "w")) - 210 / 25.4 * 1440) < 3
         assert abs(int(page.get(W + "h")) - 148 / 25.4 * 1440) < 3
         margins = root.find(".//" + W + "pgMar")

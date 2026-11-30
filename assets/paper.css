@@ -174,8 +174,18 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font: 500 11px/1.3 var(--font-ui);
-  color: var(--ink-muted);
+  font: 500 10.5px/1.3 var(--font-ui);
+  color: var(--ink-faint);
+  opacity: 0.72;
+  transition: opacity 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+.question:hover .q-status,
+.question:focus-within .q-status,
+.question.selected .q-status,
+.q-status.approved,
+.q-status.review,
+.q-status.is-stale-source {
+  opacity: 1;
 }
 .q-status .dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; }
 .q-status.approved .dot, .dot.consistent { background: var(--ok); }

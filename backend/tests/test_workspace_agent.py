@@ -67,12 +67,17 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
             review = {"ordinal": question["ordinal"], "reason": "Đối chiếu fixture."}
             if purpose == "blind_content_check":
                 review.update(
-                    answer=0,
+                    answer=next(
+                        opt["index"] for opt in question["options"] if opt["text"] == "Niutơn"
+                    ),
                     observedLevel=0,
                     supported=True,
                     topicMatches=True,
                     uncertain=False,
-                    optionVerdicts=["correct", "incorrect", "incorrect", "incorrect"],
+                    optionVerdicts=[
+                        "correct" if option["text"] == "Niutơn" else "incorrect"
+                        for option in question["options"]
+                    ],
                     duplicateWith=[],
                     duplicateUncertain=False,
                 )
@@ -189,6 +194,8 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
     assert accepted == list(range(50))
     assert all(q["requirement"] == requirement and q["points"] == 0.2 for q in questions)
     assert len({q["id"] for q in questions}) == 50
+    assert {q["answer"] for q in questions} == {0, 1, 2, 3}
+    assert all(q["options"][q["answer"]] == "Niutơn" for q in questions)
     assert [family for ordinal, family in calls if ordinal == 6] == [
         "gemini",
         "gateway",

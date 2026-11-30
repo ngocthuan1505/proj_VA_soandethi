@@ -57,15 +57,25 @@ def test_changed_matrix_size_repairs_previews_and_saves_exact_count(workspace, t
                     }
                 ]
             }
+        if purpose == "blind_content_check":
+            questions = json.loads(body["messages"][1]["content"])["questions"]
+            positions = [
+                next(option["index"] for option in q["options"] if option["text"] == "Mai")
+                for q in questions
+            ]
+        else:
+            positions = []
         reviews = [
             {
                 "ordinal": i,
-                "answer": 0,
+                "answer": positions[i],
                 "observedLevel": levels[i],
                 "supported": True,
                 "topicMatches": True,
                 "uncertain": False,
-                "optionVerdicts": ["correct", "incorrect", "incorrect", "incorrect"],
+                "optionVerdicts": [
+                    "correct" if idx == positions[i] else "incorrect" for idx in range(4)
+                ],
                 "duplicateWith": [],
                 "duplicateUncertain": False,
                 "reason": "Fixture kiểm cơ chế.",
@@ -226,15 +236,21 @@ def test_workshop_matrix_generation_and_targeted_repair(workspace, tmp_path, cou
             ordinal = row["ordinal"]
             kind = cell["type"]
             if purpose == "blind_content_check":
-                answer = {"mcq": "0", "truefalse": "1010", "short": "42", "essay": ""}[kind]
-                verdicts = {
-                    "mcq": ["correct", "incorrect", "incorrect", "incorrect"],
-                    "truefalse": ["correct", "incorrect", "correct", "incorrect"],
-                }.get(kind, [])
+                if kind == "mcq":
+                    position = next(opt["index"] for opt in row["options"] if opt["text"] == "Mai")
+                    answer = str(position) if mixed else position
+                    verdicts = ["correct" if idx == position else "incorrect" for idx in range(4)]
+                else:
+                    answer = {"truefalse": "1010", "short": "42", "essay": ""}[kind]
+                    verdicts = (
+                        ["correct", "incorrect", "correct", "incorrect"]
+                        if kind == "truefalse"
+                        else []
+                    )
                 reviews.append(
                     {
                         "ordinal": ordinal,
-                        "answer": answer if mixed else 0,
+                        "answer": answer,
                         "observedLevel": cell["level"],
                         "supported": True,
                         "topicMatches": not repair or failed_review,

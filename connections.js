@@ -168,7 +168,8 @@ function pocConnectionSettings(config){
  const agyList=Array.isArray(fr.agyRecommendedModels)&&fr.agyRecommendedModels.length?fr.agyRecommendedModels:AGY_RECOMMENDED_MODELS;
  const extraCount=Array.isArray(g.extraKeys)?g.extraKeys.length:Number(g.extraKeysCount||0);
  const totalGeminiKeys=g.totalKeysCount||((g.hasKey?1:0)+(g.hasBackupKey?1:0)+extraCount);
- const providers=value=>['ollama','gemini'].map(p=>`<option value="${p}" ${value===p?'selected':''}>${p==='ollama'?'Ollama trên máy':'Gemini · Google'}</option>`).join('');
+ const providerNames={ollama:'Ollama trên máy',gemini:'Gemini · Google',deepseek:'DeepSeek / Cổng API riêng'};
+ const providers=value=>Object.keys(providerNames).map(p=>`<option value="${p}" ${value===p?'selected':''}>${providerNames[p]}</option>`).join('');
  const models=value=>(g.models||['gemini-3.6-flash']).map(m=>`<option value="${esc(m)}" ${value===m?'selected':''}>${esc(m)}</option>`).join('');
  const presets=[
   ['fast','Nhanh · 2 phút (120s · 12 lượt)','Hỏi đáp nhanh, sửa 1 câu, tạo 1–5 câu'],
@@ -221,8 +222,9 @@ function pocConnectionSettings(config){
     <label>Khóa API Cổng / DeepSeek<input type="password" name="deepseek-key" autocomplete="off" placeholder="${d.hasKey?'Đã có khóa DeepSeek — để trống để giữ':'Nhập khóa cổng API / DeepSeek…'}"></label>
    </div>
    <div class="grid2">
-    <label>Mô hình chính (soạn / nhanh)<input name="deepseek-model" value="${esc(d.model||'deepseek-v4.1-flash')}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4.1-flash / deepseek-chat"></label>
-    <label>Mô hình suy luận<input name="deepseek-reasoner-model" value="${esc(d.reasonerModel||'deepseek-v4-pro')}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4-pro / deepseek-reasoner"></label>
+    <p class="hint">Với địa chỉ DeepSeek chính thức, nếu đã lưu deepseek-chat hoặc deepseek-reasoner, yêu cầu dùng model tương ứng đang được hỗ trợ là deepseek-flash hoặc deepseek-v4-pro. Cổng riêng nhận nguyên tên đã nhập.</p>
+    <label>Mô hình chính (soạn / nhanh)<input name="deepseek-model" value="${esc(d.model||'deepseek-flash')}" spellcheck="false" autocomplete="off" placeholder="deepseek-flash"></label>
+    <label>Mô hình suy luận<input name="deepseek-reasoner-model" value="${esc(d.reasonerModel||'deepseek-v4-pro')}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4-pro"></label>
    </div>
    <div class="grid2">
     <label>Mô hình đối chiếu chéo<input name="deepseek-cross-model" value="${esc(d.crossModel||'qwen3.8-max')}" spellcheck="false" autocomplete="off" placeholder="qwen3.8-max"></label>

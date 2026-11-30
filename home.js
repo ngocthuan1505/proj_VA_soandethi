@@ -36,6 +36,8 @@ const WF_LABELS = {
 
 let cachedDigest = null;
 let cachedSeedStatus = null;
+let cachedRooms = null;
+let homeRefreshCtx = null;
 let homeDemoCleanup = () => {};
 
 function emptyDigest() {
@@ -466,15 +468,53 @@ function ensureHomeStyles() {
       gap: 12px;
     }
     .home-kpi-card {
+      width: 100%;
       background: var(--bg-surface, #fff);
       border: 1px solid var(--border, var(--line, #dbe6f2));
       border-radius: var(--radius-lg, 14px);
       padding: 13px 15px;
       display: flex;
       flex-direction: column;
+      align-items: stretch;
+      justify-content: flex-start;
       gap: 4px;
       min-width: 0;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
       box-shadow: var(--shadow-xs, 0 1px 2px rgba(15, 30, 46, 0.05));
+    }
+    .home-kpi-card:hover:not(:disabled) {
+      border-color: var(--brand-border, #b6d4f0);
+      background: var(--bg-elevated, #fafcff);
+      box-shadow: var(--shadow-sm, 0 2px 8px rgba(15, 30, 46, 0.07));
+      transform: translateY(-1px);
+    }
+    .home-kpi-card:focus-visible {
+      outline: 2px solid var(--accent, #1e78c8);
+      outline-offset: 2px;
+      border-color: var(--brand, #0f4c81);
+    }
+    .home-kpi-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+    }
+    .home-kpi-arrow {
+      flex: 0 0 auto;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--brand, #0f4c81);
+      opacity: 0.78;
+      transition: transform 150ms ease, opacity 150ms ease;
+    }
+    .home-kpi-card:hover .home-kpi-arrow,
+    .home-kpi-card:focus-visible .home-kpi-arrow {
+      opacity: 1;
+      transform: translateX(2px);
     }
     .home-kpi-label {
       font-size: 12px;
@@ -490,7 +530,8 @@ function ensureHomeStyles() {
     }
     .home-kpi-sub {
       font-size: 11.5px;
-      color: var(--ink-faint, var(--ink-muted, #687c91));
+      color: var(--ink-muted, #4b6075);
+      max-width: 100%;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -796,29 +837,71 @@ export function renderProactiveCardsHTML(digest, state = null) {
   return `<div class="home-proactive-grid">${cards.join('')}</div>`;
 }
 
-function computeHomeKpiSnapshot(state, digest = getCachedProactiveDigest(), seedStatus = cachedSeedStatus) {
+async function fetchHomeRoomsList(headers = {}) {
+  try {
+    const res = await fetch('/api/rooms', {headers});
+    if (!res.ok) return cachedRooms || [];
+    const data = await res.json();
+    cachedRooms = Array.isArray(data?.rooms) ? data.rooms : [];
+    return cachedRooms;
+  } catch {
+    return cachedRooms || [];
+  }
+}
+
+function pickPreferredActiveRoom(rooms, currentExamId = '') {
+  const list = Array.isArray(rooms) ? rooms.filter((r) => r && r.id) : [];
+  if (!list.length) return null;
+  const openRooms = list.filter((r) => r.status === 'open');
+  const pool = openRooms.length ? openRooms : list;
+  return (
+    (currentExamId ? pool.find((r) => r.examId === currentExamId) : null) ||
+    pool.find((r) => Number(r.needsManualCount || 0) > 0) ||
+    pool.find((r) => Number(r.attemptCount || 0) > 0) ||
+    pool[0]
+  );
+}
+
+function computeHomeKpiSnapshot(
+  state,
+  digest = getCachedProactiveDigest(),
+  seedStatus = cachedSeedStatus,
+  rooms = cachedRooms,
+) {
   const localExamsCount = Array.isArray(state?.exams) ? state.exams.length : 0;
   const serverCounts = seedStatus?.counts || seedStatus?.seeded || seedStatus || {};
   const examCount = Math.max(localExamsCount, Number(serverCounts.exams || 0));
   const bankCount = serverCounts.question_bank ?? serverCounts.questionBank ?? null;
-  const roomCount = serverCounts.exam_rooms ?? serverCounts.examRooms ?? digest?.pendingRoomGrading?.rooms?.length ?? 0;
+  const liveRoomsCount = Array.isArray(rooms) ? rooms.length : null;
+  const roomCount = Math.max(
+    Number(serverCounts.exam_rooms ?? serverCounts.examRooms ?? digest?.pendingRoomGrading?.rooms?.length ?? 0),
+    liveRoomsCount ?? 0,
+  );
   const submissionCount = serverCounts.submissions ?? digest?.pendingRoomGrading?.count ?? 0;
+  const openRoom = pickPreferredActiveRoom(rooms, state?.current || '');
+  const activeOpenRoom = openRoom && openRoom.status === 'open' ? openRoom : null;
   const reminderCount =
     (digest?.urgentDeadlines?.length || 0) +
     (digest?.nextDayReviewNudges?.length || 0) +
     (digest?.activeCampaigns?.length || 0);
-  return {examCount, bankCount, roomCount, submissionCount, reminderCount};
+  return {examCount, bankCount, roomCount, submissionCount, reminderCount, activeOpenRoom};
 }
 
-function updateHomeKpiDom(state, digest, seedStatus) {
+function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
   if (typeof document === 'undefined') return;
-  const kpi = computeHomeKpiSnapshot(state, digest, seedStatus);
+  const kpi = computeHomeKpiSnapshot(state, digest, seedStatus, rooms);
   const examsEl = document.querySelector('[data-home-kpi="exams"]');
   if (examsEl) examsEl.textContent = String(kpi.examCount);
   const bankEl = document.querySelector('[data-home-kpi="bank"]');
   if (bankEl && kpi.bankCount != null) bankEl.textContent = String(kpi.bankCount);
   const roomsEl = document.querySelector('[data-home-kpi="rooms"]');
   if (roomsEl) roomsEl.textContent = `${kpi.roomCount} / ${kpi.submissionCount}`;
+  const roomsSubEl = document.querySelector('[data-home-kpi-sub="rooms"]');
+  if (roomsSubEl) {
+    roomsSubEl.textContent = kpi.activeOpenRoom
+      ? `Đang mở phòng ${kpi.activeOpenRoom.roomCode} · Bấm vào ngay`
+      : 'Mở phòng thi đang chạy & chấm bài';
+  }
   const remEl = document.querySelector('[data-home-kpi="reminders"]');
   if (remEl) remEl.textContent = String(kpi.reminderCount);
 }
@@ -867,12 +950,14 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <p class="home-hero-lead">Soạn nhanh đề kiểm tra, bám sát SGK và ma trận 4 mức độ nhận thức, kiểm tra đáp án tự động và giao phòng thi trực tuyến ngay trên một không gian duy nhất.</p>
             <div class="home-cta-row">
               <button type="button" class="primary" data-action="design-workspace">Bắt đầu soạn đề</button>
+              <button type="button" data-action="design-teaching-tools">Ma trận GDPT 2018</button>
               <button type="button" data-action="home-go-extract">Chuyển ảnh, PDF sang đề</button>
             </div>
             <div class="home-tools-strip" aria-label="Lối tắt công cụ">
+              <button type="button" data-action="design-teaching-tools">Ma trận CV 7991 / THPT 2025</button>
               <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
               <button type="button" data-action="home-go-extract">Rút trích PDF / OCR</button>
-              <button type="button" data-action="exam-rooms">Phòng thi online</button>
+              <button type="button" data-action="home-open-active-room">Phòng thi đang mở</button>
               <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
               <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
             </div>
@@ -913,26 +998,26 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
         </div>
 
         <section class="home-kpi-strip" aria-label="Tổng quan nhanh Command Center">
-          <div class="home-kpi-card">
-            <span class="home-kpi-label">Đề thi hiện có</span>
+          <button type="button" class="home-kpi-card" data-action="library" data-kpi-card="exams" aria-label="Đề thi hiện có — Mở kho đề của tôi">
+            <span class="home-kpi-head"><span class="home-kpi-label">Đề thi hiện có</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
             <strong class="home-kpi-val" data-home-kpi="exams">${kpi.examCount}</strong>
-            <span class="home-kpi-sub">Lưu cục bộ &amp; đồng bộ máy chủ</span>
-          </div>
-          <div class="home-kpi-card">
-            <span class="home-kpi-label">Câu hỏi ngân hàng</span>
+            <span class="home-kpi-sub">Mở kho đề · Lưu cục bộ &amp; máy chủ</span>
+          </button>
+          <button type="button" class="home-kpi-card" data-action="question-bank" data-kpi-card="bank" aria-label="Câu hỏi ngân hàng — Mở ngân hàng câu hỏi">
+            <span class="home-kpi-head"><span class="home-kpi-label">Câu hỏi ngân hàng</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
             <strong class="home-kpi-val" data-home-kpi="bank">${kpi.bankCount != null ? kpi.bankCount : '—'}</strong>
             <span class="home-kpi-sub">Tìm không dấu · Chèn nhanh 1 chạm</span>
-          </div>
-          <div class="home-kpi-card">
-            <span class="home-kpi-label">Phòng thi / Bài nộp</span>
+          </button>
+          <button type="button" class="home-kpi-card" data-action="home-open-active-room" data-kpi-card="rooms" aria-label="Phòng thi / Bài nộp — Mở phòng thi đang mở">
+            <span class="home-kpi-head"><span class="home-kpi-label">Phòng thi / Bài nộp</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
             <strong class="home-kpi-val" data-home-kpi="rooms">${kpi.roomCount} / ${kpi.submissionCount}</strong>
-            <span class="home-kpi-sub">Giám sát QR &amp; chấm tự luận</span>
-          </div>
-          <div class="home-kpi-card">
-            <span class="home-kpi-label">Nhắc việc sắp tới</span>
+            <span class="home-kpi-sub" data-home-kpi-sub="rooms">${kpi.activeOpenRoom ? `Đang mở phòng ${esc(kpi.activeOpenRoom.roomCode)} · Bấm vào ngay` : 'Mở phòng thi đang chạy &amp; chấm bài'}</span>
+          </button>
+          <button type="button" class="home-kpi-card" data-action="open-proactive-center" data-kpi-card="reminders" aria-label="Nhắc việc sắp tới — Mở Trợ lý Chủ động">
+            <span class="home-kpi-head"><span class="home-kpi-label">Nhắc việc sắp tới</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
             <strong class="home-kpi-val" data-home-kpi="reminders">${kpi.reminderCount}</strong>
             <span class="home-kpi-sub">Rà soát đề, hạn nộp &amp; chiến dịch</span>
-          </div>
+          </button>
         </section>
 
         <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Dữ liệu Workshop">
@@ -942,7 +1027,10 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
                 <h2>Tạo nhanh 9 môn · Chuẩn BGD 2025</h2>
                 <p>Mở ngay cấu trúc mẫu BGD 2025 hoặc tạo đề mới theo môn học.</p>
               </div>
-              <button type="button" class="tiny-btn" data-action="new">+ Tùy chọn môn khác</button>
+              <div class="buttons">
+                <button type="button" class="tiny-btn" data-action="design-teaching-tools">Ma trận GDPT 2018</button>
+                <button type="button" class="tiny-btn" data-action="new">+ Tùy chọn môn khác</button>
+              </div>
             </div>
             <div class="home-quick-subjects">${quickSubjectCards}</div>
           </div>
@@ -958,7 +1046,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
             <div class="home-workshop-actions">
               <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Nạp bộ dữ liệu Workshop</button>
-              <button type="button" class="tiny-btn" data-action="exam-rooms">Mở Phòng thi</button>
+              <button type="button" class="tiny-btn" data-action="home-open-active-room">Mở Phòng thi</button>
               <button type="button" class="tiny-btn" data-command-palette-trigger>Bảng lệnh (Ctrl+K)</button>
             </div>
           </div>
@@ -1012,6 +1100,7 @@ export function mountTeachingToolsView() {
 }
 
 export function mountHomeView(ctx) {
+  homeRefreshCtx = ctx;
   ensureHomeStyles();
   mountPromptDemo();
   const slot = document.getElementById('home-prompt-voice-slot');
@@ -1036,9 +1125,28 @@ export function mountHomeView(ctx) {
       }
     });
   }
+  if (typeof document !== 'undefined') {
+    const dlg = document.getElementById('dialog');
+    if (dlg && !dlg.dataset?.homeKpiRefreshBound) {
+      if (dlg.dataset) dlg.dataset.homeKpiRefreshBound = '1';
+      dlg.addEventListener('close', () => {
+        if (!document.getElementById('home-view')?.isConnected) return;
+        const active = homeRefreshCtx || ctx;
+        const hdrs = active?.workspaceHeaders?.() || {};
+        void Promise.all([
+          refreshProactiveUI(active),
+          fetchWorkshopSeedStatus(hdrs),
+          fetchHomeRoomsList(hdrs),
+        ]).then(([, st, rms]) => {
+          updateHomeKpiDom(active?.getState?.(), getCachedProactiveDigest(), st, rms);
+        });
+      });
+    }
+  }
+  const headers = ctx?.workspaceHeaders?.() || {};
   void refreshProactiveUI(ctx);
-  void fetchWorkshopSeedStatus(ctx?.workspaceHeaders?.() || {}).then((st) => {
-    updateHomeKpiDom(ctx?.getState?.(), getCachedProactiveDigest(), st);
+  void Promise.all([fetchWorkshopSeedStatus(headers), fetchHomeRoomsList(headers)]).then(([st, rms]) => {
+    updateHomeKpiDom(ctx?.getState?.(), getCachedProactiveDigest(), st, rms);
   });
 }
 
@@ -1422,8 +1530,11 @@ export async function handleHomeAction(action, node, ctx) {
         window.dispatchEvent(new CustomEvent('mach:workshop-seeded', {detail: data}));
       }
       void refreshProactiveUI(ctx);
-      void fetchWorkshopSeedStatus(ctx.workspaceHeaders?.() || {}).then((st) => {
-        updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st);
+      void Promise.all([
+        fetchWorkshopSeedStatus(ctx.workspaceHeaders?.() || {}),
+        fetchHomeRoomsList(ctx.workspaceHeaders?.() || {}),
+      ]).then(([st, rms]) => {
+        updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st, rms);
       });
     } catch (err) {
       ctx.toast?.(err?.message || 'Chưa nạp được dữ liệu Workshop.');
@@ -1456,14 +1567,31 @@ export async function handleHomeAction(action, node, ctx) {
     }
     return true;
   }
+  if (action === 'home-open-active-room') {
+    const headers = ctx?.workspaceHeaders?.() || {};
+    const [{openExamRooms}, rooms] = await Promise.all([
+      import('./exam-rooms.js'),
+      fetchHomeRoomsList(headers),
+    ]);
+    const currentExamId = ctx?.exam?.()?.id || '';
+    const targetRoom = pickPreferredActiveRoom(rooms, currentExamId);
+    await openExamRooms(ctx, {preferredRoomId: targetRoom?.id});
+    return true;
+  }
   if (action === 'home-go-extract') {
+    if (!ctx?.exam?.()) {
+      ctx?.createBlankExamForHome?.({subject: 'Toán', grade: '10', title: 'Đề mới (Rút trích PDF / OCR)'});
+    }
     ctx.setViewMode?.('workspace');
-    await ctx.act('extract');
+    await ctx.act?.('extract');
     return true;
   }
   if (action === 'home-go-sources') {
+    if (!ctx?.exam?.()) {
+      ctx?.createBlankExamForHome?.({subject: 'Toán', grade: '10', title: 'Đề mới (Tài liệu nguồn)'});
+    }
     ctx.setViewMode?.('workspace');
-    await ctx.act('assistant-sources');
+    await ctx.act?.('assistant-sources');
     return true;
   }
   if (action === 'home-go-lessons') {
