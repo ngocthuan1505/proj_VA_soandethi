@@ -1157,6 +1157,14 @@ uv run --frozen python benchmark_fastapi.py
 - `uv sync --frozen`, Ruff check/format và ty đạt. Pytest toàn bộ đạt 1.098 ca, bỏ qua 5 ca, có một cảnh báo deprecation của Starlette TestClient. Cả 5 ca t7 chạy riêng đều đạt.
 - Bên lý thuyết có thể dùng bảng làm bằng chứng giảm byte truyền và p95 đọc danh mục trên loopback. Phép đo t7 chạy rảnh, số liệu tải song song OCR/xuất PDF nằm ở mục t2. Phạm vi t7 là FastAPI cục bộ. Chế độ nhóm đặt `no-store` ở lớp ngoài. Bản ZIP cần được dựng lại ở lượt phát hành.
 
+## 28/11/2026 — t9 · Managed Server AI và tiến độ sinh đề qua SSE
+
+- [Bộ điều phối](../../backend/src/mach_backend/ai_router.py) và [luồng sinh đề](../../backend/src/mach_backend/workspace_agent.py) ưu tiên Gemini, Gateway/DeepSeek, AGY CLI rồi Ollama khi sinh/sửa câu ở chế độ Managed. Các lượt giải mù tiếp tục dùng chính sách kiểm tra chéo. Python chia thời gian còn lại cho các kênh dự phòng và dùng chung ngân sách gọi của job. Khi hết kênh và có lỗi hạn mức, trạng thái giữ mã `provider_quota`.
+- Cùng luồng `GET /api/exams/{exam_id}/proposals/{job_id}/events` phát `router_fallback` và `router_decision` giữa các sự kiện lô. Thông báo chạm hạn mức bằng tiếng Việt. SSE chỉ gửi trường trạng thái. Giao diện có thể đọc `reason`, `providerFamily` và `fallbackFrom` theo hợp đồng đang dùng.
+- [Ca HTTP Managed AI](../../backend/tests/test_workspace_agent.py) dùng khóa giả ở backend, chuyển kênh ở lô 2, hoàn tất 9 lô với 50/50 câu khớp YCCĐ và 10 điểm. Gửi lại cùng `requestId` trả về job cũ. Bản đề chỉ đổi khi giáo viên xác nhận. Ca riêng kiểm timeout và lỗi hạn mức khi cạn kênh. Bên lý thuyết có thể dẫn kết quả này cho CT-04/05 làm bằng chứng điều phối và kiểm soát lưu phiên bản. Kiểm nghiệm độ ổn định và chất lượng sinh đề bằng provider thật vẫn để mở.
+- Hồi quy có phạm vi AI/ma trận đạt 192 ca, gồm ca Gemini HTTP 400, hai pipe AGY và sửa câu theo phiên bản. Hai ca Managed AI được kiểm lại sau khi thêm xác nhận che khóa ở trace. Hai ca Node v24 về SSE của t10, gồm một ca Chrome, đạt. Kiểm tra nhóm đạt 14/14. `uv sync --frozen`, Ruff và ty đạt.
+- Các lượt pytest toàn bộ đã thu thập phiên bản cũ của một ca ở `test_vip_features.py`. Ca này kỳ vọng Gemini 3.8 Flash trong khi Chat dùng Gemini 3.6 Flash. Sau khi phần sửa API riêng cập nhật ca kiểm, chạy lại riêng ca này đạt. Skill đã dùng gồm `modern-python`, `python-testing-patterns` và `security-best-practices`.
+
 ## 28/11/2026 — t9 · Nghiệm thu tích hợp
 
 - **Mốc kiểm.** `763ffebb59fa17afdd9475f3ea5c1e2c07c09f0c` trên `codex/ban-thu-13`. IT chạy trên worktree sạch, còn JavaScript và Chrome chạy từ bản xuất của Git. Hai tệp Phòng thi đang sửa cạnh checkout nên nằm ngoài SHA kiểm. Log và ảnh cục bộ ở `outputs/t9-763ffeb/`. FastAPI dùng fixture, dữ liệu tạm và cổng loopback tự cấp.

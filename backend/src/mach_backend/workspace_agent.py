@@ -59,6 +59,15 @@ def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, 
 
 
 LEVEL_NAMES = ("nhan_biet", "thong_hieu", "van_dung", "van_dung_cao")
+MANAGED_GENERATION_ORDER = (
+    "gemini_flash",
+    "gateway_cross",
+    "deepseek_chat",
+    "deepseek_reasoner",
+    "agy_fast",
+    "agy_orchestrator",
+    "ollama",
+)
 LEVEL_DESCRIPTION = (
     "nhan_biet: chỉ tìm lại điều đã viết rõ trong nguồn. "
     "thong_hieu: suy ra, giải thích hoặc kết nối chi tiết mà nguồn chưa nói nguyên văn. "
@@ -1078,6 +1087,7 @@ class AgentGeneration:
     async def __call__(self, job):
         provider_name, model_name, api_key = self.provider_name, self.active_model, self.gemini_key
         free_tier = self.gemini_free_tier
+        managed = os.environ.get("MACH_AI_MANAGED", "1") != "0"
         review_provider, review_model = self.reviewer_config.values()
         has_vertex_keys = any(is_vertex_express_key(k) for k in self.all_gemini_keys)
         use_fixed_router = (
@@ -1086,7 +1096,11 @@ class AgentGeneration:
             and (
                 self.agy_available
                 or bool(self.deepseek_key)
-                or (bool(api_key) and free_tier and has_vertex_keys)
+                or (
+                    bool(api_key)
+                    and free_tier
+                    and (has_vertex_keys or (managed and provider_name != "gemini"))
+                )
             )
         )
         slots = job.generation_slots
@@ -1109,16 +1123,29 @@ class AgentGeneration:
             else "real_local_model"
         )
         protocol = "native" if (use_fixed_router or provider_name == "gemini") else "structured"
-        log = RunLog(
-            self.directory / str(job.jobId),
-            on_event=lambda row: (
+
+        def record_model_event(row):
+            event = row["event"]
+            if event.startswith(("provider_", "router_")) or event in {"model_start", "model_end"}:
                 self.store.trace(job.jobId, row)
-                if row["event"].startswith("provider_")
-                or row["event"].startswith("router_")
-                or row["event"] in {"model_start", "model_end"}
-                else None
-            ),
-        )
+            if event in {"router_decision", "router_fallback"}:
+                # Chỉ đưa trường trạng thái vào SSE. Chẩn đoán provider giữ ở trace.
+                fields = (
+                    "purpose",
+                    "taskCode",
+                    "providerFamily",
+                    "attempt",
+                    "fallbackFrom",
+                    "fromFamily",
+                    "toFamily",
+                    "reason",
+                )
+                progress = {field: row.get(field) for field in fields}
+                if progress["reason"] in {"provider_quota", "rate_limited"}:
+                    progress["message"] = "Kênh AI đã chạm hạn mức. Có thể thử lại sau."
+                emit_patch_progress(event, **progress)
+
+        log = RunLog(self.directory / str(job.jobId), on_event=record_model_event)
         key_pool = (
             GeminiKeyPool.from_keys(self.all_gemini_keys, cooldown_seconds=60.0)
             if use_fixed_router and api_key
@@ -1310,7 +1337,8 @@ class AgentGeneration:
                                 return await router(
                                     p,
                                     b,
-                                    generator_family="",
+                                    provider_order=MANAGED_GENERATION_ORDER if managed else (),
+                                    remaining_time=budget.remaining if managed else None,
                                 )
 
                             result = await apply_surgical_repair(
@@ -1324,6 +1352,10 @@ class AgentGeneration:
                                 purpose,
                                 body,
                                 generator_family="" if generation else last_generator_family,
+                                provider_order=(
+                                    MANAGED_GENERATION_ORDER if managed and generation else ()
+                                ),
+                                remaining_time=budget.remaining if managed else None,
                             )
                     if generation and isinstance(result, dict):
                         last_generator_family = str(result.get("providerFamily") or "")
@@ -1356,6 +1388,13 @@ class AgentGeneration:
                         )
                     else:
                         result = await local_model_call(selected, purpose, body)
+                if managed and not self.call:
+                    emit_patch_progress(
+                        "router_decision",
+                        purpose=purpose,
+                        providerFamily=selected_provider,
+                        attempt=1,
+                    )
                 emit("model_call_end", purpose=purpose)
                 return result
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import re
@@ -371,6 +372,7 @@ FALLBACK_ERROR_CODES = {
     "provider_unconfigured",
     "provider_auth",
     "provider_http_error",
+    "provider_model_not_found",
     "invalid_response",
     "invalid_result",
     "result_limit",
@@ -782,6 +784,8 @@ class FixedTaskRouter:
         repair_round: int = 0,
         fast_chat: bool | None = None,
         time_preset: str | None = None,
+        provider_order: tuple[str, ...] = (),
+        remaining_time: Callable[[], float] | None = None,
     ) -> dict[str, Any]:
         forwarded_body = body
         use_fast_chat = fast_chat
@@ -805,7 +809,7 @@ class FixedTaskRouter:
             hard_hint=hard_hint,
             repair_round=repair_round,
         )
-        chain = self.candidate_chain(
+        chain = provider_order or self.candidate_chain(
             task_code,
             generator_family=generator_family,
             fast_chat=use_fast_chat,
@@ -826,6 +830,7 @@ class FixedTaskRouter:
             )
 
         last_error: AIError | None = None
+        quota_error: AIError | None = None
         attempted_providers: list[str] = []
         fallback_from: str | None = None
         fallback_reason: str | None = None
@@ -833,11 +838,18 @@ class FixedTaskRouter:
             attempted_providers.append(family)
             provider_fn = self.providers[family]
             try:
-                outcome = provider_fn(purpose, forwarded_body)
-                if inspect.isawaitable(outcome):
-                    result = await outcome
-                else:
-                    result = outcome
+                seconds = remaining_time() / (len(available) - idx) if remaining_time else None
+                deadline = asyncio.timeout(seconds)
+                try:
+                    async with deadline:
+                        outcome = provider_fn(purpose, forwarded_body)
+                        result = await outcome if inspect.isawaitable(outcome) else outcome
+                except TimeoutError:
+                    if not deadline.expired():
+                        raise
+                    raise AIError(
+                        "provider_timeout", "Kênh AI chưa trả kết quả trong thời gian chờ."
+                    ) from None
                 self.circuit_breaker.record_success(family)
                 if isinstance(result, dict):
                     result = dict(result)
@@ -879,6 +891,13 @@ class FixedTaskRouter:
                     raise sanitized_error from None
                 self.circuit_breaker.record_failure(family)
                 last_error = sanitized_error
+                if remaining_time and error.code in {"provider_quota", "rate_limited"}:
+                    quota_error = AIError(
+                        "provider_quota",
+                        "Kênh AI đã chạm hạn mức và các kênh dự phòng chưa xử lý được. "
+                        "Vui lòng thử lại sau.",
+                        http_status=429,
+                    )
                 if fallback_from is None:
                     fallback_from = family
                     fallback_reason = safe_msg
@@ -904,6 +923,8 @@ class FixedTaskRouter:
                     )
                 continue
 
+        if quota_error is not None:
+            raise quota_error
         if last_error is not None:
             raise last_error
         raise AIError("provider_unavailable", "Tất cả kênh AI trong chuỗi điều phối đều thất bại.")
