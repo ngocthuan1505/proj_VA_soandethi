@@ -4,6 +4,11 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 30/11/2026 · t7 · Phổ điểm khi thiếu danh sách bài
+
+- SVG giữ nguyên nhãn, thứ tự và số bài của bảy khoảng API khi danh sách bài thiếu hoặc chưa đủ. Với đầy đủ chi tiết, fixture WS2025 vẫn cho năm cột `[1,1,1,1,2]`.
+- [Bộ kiểm t7](../../tests/t7-exam-room-cockpit.test.mjs) đạt 4/4, gồm đối chiếu từng cột cho hai trường hợp thiếu dữ liệu và Chrome với FastAPI. Khi dùng bằng chứng cho báo cáo, ghi rõ biểu đồ lấy điểm từng bài hay histogram tổng hợp.
+
 ### 30/11/2026 · t6 · Hai ca hồi quy sau phản biện
 
 - Kết quả phân tích có ID trỏ tới câu đã xóa sẽ báo thiếu câu. Kết quả cũ thiếu ID vẫn mở được câu theo chỉ mục.

@@ -1455,7 +1455,7 @@ export function buildGradingTabHTML(
   `;
 }
 
-function computeScoreBuckets5(an, room) {
+export function computeScoreBuckets5(an, room, fallbackAttempts = null) {
   const specs = [
     { label: '0–2', min: 0, max: 2 },
     { label: '2–4', min: 2, max: 4 },
@@ -1466,18 +1466,32 @@ function computeScoreBuckets5(an, room) {
   const counts = [0, 0, 0, 0, 0];
   const totalPts = Number(an?.totalPointsP100 || room?.totalPointsP100 || 0);
   const denom = totalPts > 0 ? totalPts : 1000;
-  const rawAttempts = Array.isArray(an?.attempts) ? an.attempts : [];
+  const targetRoomId = an?.roomId || room?.id || '';
+  const detailMatchesRoom = Boolean(
+    state.roomDetail?.room?.id &&
+      (!targetRoomId || state.roomDetail.room.id === targetRoomId),
+  );
+  const rawAttempts = Array.isArray(an?.attempts)
+    ? an.attempts
+    : Array.isArray(fallbackAttempts)
+      ? fallbackAttempts
+      : detailMatchesRoom && Array.isArray(state.roomDetail?.attempts)
+        ? state.roomDetail.attempts
+        : [];
 
+  const hist = Array.isArray(an?.histogram) ? an.histogram : [];
   if (rawAttempts.length) {
     let usedAttempts = 0;
     for (const row of rawAttempts) {
-      const status = Array.isArray(row) ? row[4] : row?.status;
-      const gradingStatus = Array.isArray(row) ? row[8] : row?.gradingStatus;
-      const totalScore = Array.isArray(row) ? Number(row[7] || 0) : Number(row?.totalScoreP100 || 0);
+      const isArr = Array.isArray(row);
+      const status = isArr ? row[4] : row?.status;
+      const gradingStatus = isArr ? row[8] : row?.gradingStatus;
+      const totalScore = isArr ? Number(row[7] || 0) : Number(row?.totalScoreP100 || 0);
+      const rowDenom = !isArr && Number(row?.totalPointsP100) > 0 ? Number(row.totalPointsP100) : denom;
       if (status === 'in_progress') continue;
       if (gradingStatus && gradingStatus !== 'auto_graded' && gradingStatus !== 'graded') continue;
       usedAttempts += 1;
-      const norm10 = Math.max(0, Math.min(10, (totalScore / denom) * 10));
+      const norm10 = Math.max(0, Math.min(10, (totalScore * 10) / rowDenom));
       for (let i = 0; i < specs.length; i += 1) {
         if (norm10 >= specs[i].min && norm10 < specs[i].max) {
           counts[i] += 1;
@@ -1485,23 +1499,21 @@ function computeScoreBuckets5(an, room) {
         }
       }
     }
-    if (usedAttempts > 0 || (an?.gradedCount ?? 0) === 0) {
+    const expectedCount = an?.gradedCount ?? (hist.length
+      ? hist.reduce((sum, bucket) => sum + Number(bucket.count), 0)
+      : usedAttempts);
+    if (usedAttempts === Number(expectedCount)) {
       return specs.map((s, i) => ({ label: s.label, count: counts[i] }));
     }
   }
 
-  const hist = Array.isArray(an?.histogram) ? an.histogram : [];
-  const h = (idx) => Number(hist[idx]?.count || 0);
-  counts[0] = h(0);
-  counts[1] = h(1);
-  counts[2] = h(2) + Math.ceil(h(3) * 0.5);
-  counts[3] = Math.floor(h(3) * 0.5) + h(4);
-  counts[4] = h(5) + h(6);
-  return specs.map((s, i) => ({ label: s.label, count: counts[i] }));
+  // Khoảng 5 – <6,5 đi qua mốc 6. Chỉ điểm từng bài mới tách được khoảng này.
+  if (hist.length) return hist.map(({ label, count }) => ({ label, count: Number(count) }));
+  return specs.map(({ label }) => ({ label, count: 0 }));
 }
 
-function buildScoreDistributionSvg(an, room) {
-  const buckets = computeScoreBuckets5(an, room);
+export function buildScoreDistributionSvg(an, room, fallbackAttempts = null) {
+  const buckets = computeScoreBuckets5(an, room, fallbackAttempts);
   const maxVal = Math.max(1, ...buckets.map((b) => b.count));
   const w = 440;
   const h = 185;
@@ -1513,10 +1525,12 @@ function buildScoreDistributionSvg(an, room) {
   const colW = plotW / buckets.length;
   const barW = Math.min(48, colW * 0.58);
 
-  const gridLines = [0, 0.5, 1]
+  const gridRatios = maxVal >= 2 && maxVal % 2 === 0 ? [0, 0.5, 1] : [0, 1];
+  const gridLines = gridRatios
     .map((ratio) => {
       const y = padT + plotH * (1 - ratio);
-      const val = Math.round(maxVal * ratio);
+      const rawVal = maxVal * ratio;
+      const val = Number.isInteger(rawVal) ? String(rawVal) : rawVal.toFixed(1).replace('.', ',');
       return `<line x1="${padL}" y1="${y}" x2="${w - 10}" y2="${y}" stroke="var(--er-border, #d5e2ef)" stroke-dasharray="${ratio === 0 ? 'none' : '3 3'}" />
         <text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="var(--er-muted, #4b6178)">${val}</text>`;
     })
@@ -1530,7 +1544,7 @@ function buildScoreDistributionSvg(an, room) {
       const cx = x + barW / 2;
       const fill = i >= 3 ? 'var(--er-teal, #0f4c81)' : i === 2 ? 'var(--er-accent, #1e78c8)' : 'var(--er-warn, #d97706)';
       return `
-        <g>
+        <g data-bucket="${esc(b.label)}" data-count="${b.count}">
           <title>${esc(b.label)} điểm: ${b.count} bài</title>
           <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="5" fill="${fill}" opacity="0.9"/>
           <text x="${cx.toFixed(1)}" y="${Math.max(12, y - 5).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--er-ink-strong, #0f1e2e)">${b.count}</text>
@@ -1624,7 +1638,7 @@ function buildAnalyticsTabHTML(room) {
 
       <div class="er-charts-grid">
         <div class="er-card">
-          <div style="font-weight:700;margin-bottom:8px;">Phổ điểm theo 5 mốc (0–2 · 2–4 · 4–6 · 6–8 · 8–10)</div>
+          <div style="font-weight:700;margin-bottom:8px;">Phổ điểm (thang 10)</div>
           ${buildScoreDistributionSvg(an, room)}
         </div>
         <div class="er-card">
