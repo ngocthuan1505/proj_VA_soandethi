@@ -22,6 +22,10 @@ Cập nhật: 29/11/2026.
   - Đạt Word: mở trực tiếp, công thức OMML sửa được và giữ sau khi lưu.
   - Lỗi mới L08: Excel ghi thời gian dạng số mili-giây, trạng thái tiếng Anh.
   - Lỗi mới L09: thiếu model Ollama chỉ báo "HTTP 404".
+- Lượt 4 (30/11) trên `codex/ban-thu-13` mới nhất `1f1f3b9`: pytest 1.122 đạt, ruff, ty đạt. L01 đến L07 còn nguyên. Lỗi mới:
+  - M1: `npm test` có 4 ca không đạt sau khi viết lại `workbench.js`.
+  - M2: `npm run check:team` lỗi vì commit `bdfb789` làm hỏng định dạng `docs/context/THUC_HANH.md` (dòng 42).
+  - M3: "Tạo bằng AI theo ma trận" không chạy và không có đường thoát khi hệ thống chưa có khóa AI.
   - T04 với AI thật vẫn chưa chạy: máy chưa có model Ollama và khóa Gemini/DeepSeek. Cần người dùng đồng ý tải `qwen2.5:3b` hoặc tự nhập khóa được cấp.
 
 ### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)

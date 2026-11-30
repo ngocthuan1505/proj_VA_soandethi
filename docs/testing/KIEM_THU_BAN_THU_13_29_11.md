@@ -202,11 +202,70 @@ Ghi chú: sau khi B đăng nhập lần đầu, kho của B có sẵn đề mẫ
 - Ảnh trang: [`W1-word-hoc-sinh-cong-thuc.png`](minh-chung-ban-thu-13/W1-word-hoc-sinh-cong-thuc.png), [`W2-word-giao-vien-barem.png`](minh-chung-ban-thu-13/W2-word-giao-vien-barem.png), [`W3-word-sau-sua-cong-thuc.png`](minh-chung-ban-thu-13/W3-word-sau-sua-cong-thuc.png). Các trang này do Word xuất PDF rồi vẽ lại thành ảnh.
 - Tiêu đề đề và "Hướng dẫn chấm" dùng phông khác phần thân, giống ghi chú ở L06.
 
+## Kiểm lại trên bản mới `1f1f3b9` (30/11/2026)
+
+Nhánh `codex/ban-thu-13` có thêm hai commit ngày 29/11 (`bdfb789`, `1f1f3b9`, tin nhắn ghi "người dùng chỉ cần bấm tạo đề theo ma trận, không cần nối khóa API, hệ thống tự xử lý") cùng các commit nghiệm thu t9 và sửa t6 từ `a207616`. Kiểm trên worktree sạch mới, `uv sync --frozen`, `npm ci`.
+
+| Nhóm kiểm | Kết quả |
+| --- | --- |
+| `uv run pytest` | 1.122 ca đạt, 5 bỏ qua |
+| `ruff check`, `ruff format --check`, `ty check src` | Đạt |
+| `npm test` | **4 trong 286 ca không đạt** (M1) |
+| `npm run check:team` | **Lỗi**, dừng giữa chừng (M2) |
+| L01 đến L09 | **Cả 9 lỗi còn nguyên** (xem bảng dưới) |
+| Luồng "Tạo bằng AI theo ma trận" khi chưa có khóa hệ thống | Chưa dùng được, xem M3 |
+
+Trạng thái 9 lỗi cũ trên `1f1f3b9`:
+
+| Mã | Còn không | Cách kiểm |
+| --- | --- | --- |
+| L01 | Còn | `katex.mjs` vẫn trả `text/plain` trên server không vá, `local_workspace.py` không có `mimetypes` |
+| L02 | Còn | Chạy lại: chữ gõ thành `Nhập nội dung bài tự luận…Giải phương trình 2x + 3 = 11` |
+| L03 | Còn | Ctrl+Z lần 1 về chữ gợi ý, focus ở `BODY`; lần 2 mất câu |
+| L04 | Còn | Ô cỡ chữ ở 590 px và 390 px vẫn rộng 24 px, cần 28 px |
+| L05 | Còn | `scripts/mo-app-local.py` dòng 26 vẫn có `style.css`, `index.html` không dùng |
+| L06, L07 | Còn | Chuỗi cứng vẫn ở `word_export.py` dòng 989, `local_documents.py` dòng 585, `export_preflight.py` dòng 453 |
+| L08, L09 | Chưa chạy lại | Mã nguồn tạo Excel và thông báo Ollama không đổi trong hai commit mới |
+
+### M1 · `npm test`: 4 ca không đạt sau commit `bdfb789` (trung bình)
+
+`node --test "tests/*.test.mjs"` cho 282 đạt, 4 không đạt. Cả 4 là ca kiểm chuỗi trong mã nguồn `workbench.js` (commit `bdfb789` viết lại khoảng 1.400 dòng file này):
+
+- `tests/reference.test.mjs:220`: thiếu `ev.target.id==='chat-time-preset'` trong `workbench.js`.
+- `tests/selection.test.mjs:23`: câu "Tạo câu 5 về thẩm thấu" được nhận diện là `chat`, test mong đợi `edit`.
+- `tests/uv60-frontend.test.mjs:58`: thiếu `teacherFilesOnly:Boolean(e.strictTeacherOnly)`.
+- `tests/uv61-frontend.test.mjs:276`: thiếu `examId:e.id,text,effort:`.
+
+Ba ca là kiểm chuỗi nên chỉ cho biết đoạn mã đã đổi, chưa chứng minh chức năng hỏng. Ca `selection.test.mjs:23` kiểm hành vi nên đáng xem kỹ hơn. Người sửa `workbench.js` cần xem lại: khôi phục chỗ bị mất, hoặc cập nhật test nếu chủ ý đổi.
+
+### M2 · `npm run check:team` lỗi vì liên kết hỏng trong `docs/context/THUC_HANH.md` (trung bình)
+
+`scripts/check-team.mjs:26` dừng với `ENOENT: no such file or directory, stat '...\ exam - rooms.js'`. Nguyên nhân: commit `bdfb789` làm hỏng định dạng tệp bàn giao `docs/context/THUC_HANH.md`. Dòng 42 hiện là `- **Sửa[`exam - rooms.js`](../../ exam - rooms.js)`, xuống dòng giữa chữ in đậm, thụt lề sai và đường dẫn có khoảng trắng đầu. Commit đổi 155 dòng của tệp này. Cần dựng lại từ bản `a207616` rồi chỉ thêm phần mới. Mức độ trung bình vì CI của nhóm sẽ đỏ.
+
+### M3 · "Tạo bằng AI theo ma trận" không chạy khi chưa có khóa hệ thống, và không có đường thoát (trung bình)
+
+**Bước làm lại**: máy chưa có khóa DeepSeek, chưa có model Ollama (như máy kiểm). Tạo đề mới → "Tạo bằng AI theo ma trận" → "Soạn đề Toán theo ma trận" → "Dùng ma trận này" → "Hỏi AI" → "Bắt đầu soạn".
+
+**Thực tế**: các bước hiện nhưng không chạy. Thông báo: "Cần cho phép gửi nguồn tới Ollama trên máy trước khi sinh." kèm "Thử lại" và "Đóng". `GET /api/status` trả `managedAi: true`, `agyAvailable: false`, `deepseek.hasKey: false`, nên không có AI của hệ thống để dùng. Không có yêu cầu nào ra khỏi máy (đã kiểm các request mạng).
+
+**Vấn đề**: nội dung commit hứa "không cần nối khóa API". Nhưng khi hệ thống chưa cấu hình khóa, giáo viên chỉ thấy câu nhắc về Ollama, không thấy nút cho phép và không biết phải nhờ quản trị viên cấu hình.
+
+**Đề xuất**: khi `managedAi` bật nhưng chưa có dịch vụ AI nào của hệ thống, báo rõ "Hệ thống chưa được quản trị viên cấu hình AI", chỉ tới màn cấu hình (với quản trị viên) hoặc người quản trị (với thành viên). Nếu cần sự cho phép gửi dữ liệu thì hiện nút "Cho phép" ngay tại chỗ.
+
+**Minh chứng**: [`M2-ma-tran-can-ollama.png`](minh-chung-ban-thu-13/M2-ma-tran-can-ollama.png).
+
+### Thay đổi giao diện đáng ghi nhận (không phải lỗi)
+
+- Nút "Tạo đề mới" ở thanh đầu trang đã bỏ. Muốn tạo đề phải vào "Kho đề" rồi bấm "Tạo đề mới", hoặc dùng "Bắt đầu soạn đề" trên Trang chủ. Các script kiểm cũ gọi nút này sẽ hỏng.
+- Trang chủ mới có ô mô tả đề, nút gợi ý và danh sách "Đề gần đây". Ảnh: [`M1-trang-chu-ban-moi.png`](minh-chung-ban-thu-13/M1-trang-chu-ban-moi.png).
+- Thêm panel quản trị "AI do máy chủ điều phối" (`server-ai.js`) để quản trị viên nhập khóa DeepSeek. Chưa kiểm vì cần khóa thật.
+
 ## Chưa kiểm
 
 - T04 với AI thật. Ollama đã cài và đang chạy nhưng chưa có model. Cách làm tiếp, chọn một:
   - Tải model chạy tại máy, khoảng 2 GB: `ollama pull qwen2.5:3b`. Dữ liệu không ra khỏi máy.
   - Người được cấp khóa tự nhập khóa Gemini/DeepSeek trong Kết nối, rồi dùng ngữ liệu tự viết.
+- Panel quản trị "AI do máy chủ điều phối" và luồng soạn theo ma trận khi đã có khóa hệ thống (cần khóa được cấp phép).
 - Trang Phân tích, chế độ "Khóa & thu bài", chấm lại toàn phòng, và mở phòng qua mạng LAN.
 - Chế độ tài khoản khi chạy đúng `CHAY_NHOM_CO_TAI_KHOAN.cmd` không vá: theo L01, rất có thể cũng không tải được giao diện, chưa thử.
 - ZIP phát hành.
