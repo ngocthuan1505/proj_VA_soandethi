@@ -860,11 +860,12 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
 export function resolveAnalyticsIssueTarget(issue, exam = null, report = null) {
   const questions = Array.isArray(exam?.questions) ? exam.questions : [];
   const rawQId = issue?.questionId || issue?.qId || '';
-  if (rawQId && questions.length) {
+  if (rawQId) {
     const byIdIdx = questions.findIndex((q) => q && q.id === rawQId);
     if (byIdIdx >= 0) {
       return {questionIndex: byIdIdx, questionId: questions[byIdIdx].id};
     }
+    return null;
   }
   const rawIdx = issue?.questionIndex;
   if (Number.isInteger(rawIdx) && rawIdx >= 0) {
@@ -2092,9 +2093,8 @@ export async function jumpToIssueQuestion(c, node) {
   const rawIdx = node?.dataset?.qIndex;
   const qIdx = rawIdx !== undefined && rawIdx !== null && String(rawIdx).trim() !== '' ? Number(rawIdx) : NaN;
   const issueCode = node?.dataset?.issueCode || '';
-  const target =
-    (qIdAttr ? e.questions.find((q) => q && q.id === qIdAttr) : null) ||
-    (Number.isInteger(qIdx) && qIdx >= 0 && qIdx < e.questions.length ? e.questions[qIdx] : null);
+  const issueTarget = resolveAnalyticsIssueTarget({questionId: qIdAttr, questionIndex: qIdx}, e);
+  const target = issueTarget && e.questions[issueTarget.questionIndex];
   if (!target) {
     c.toast('Không tìm thấy câu hỏi tương ứng trên trang đề.');
     return false;

@@ -4,6 +4,12 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 30/11/2026 · t6 · Hai ca hồi quy sau phản biện
+
+- Kết quả phân tích có ID trỏ tới câu đã xóa sẽ báo thiếu câu. Kết quả cũ thiếu ID vẫn mở được câu theo chỉ mục.
+- Chỉ hiện liên kết tải HTML đề sau khi đọc và kiểm tra đạt theo vai trò. Ca Chrome với FastAPI mô phỏng HTTP 503 ở đúng lượt đọc tệp đã lưu, xác nhận có thông báo lỗi và số liên kết tải bằng 0.
+- Bên thuyết trình có thể dùng [hai ca hồi quy T6](../../tests/t6-bank-analytics-export.test.mjs) làm bằng chứng. Cả hai tái hiện lỗi trước khi sửa và đạt sau khi sửa. Nhóm T6, T9 và vip-tools đạt 17/17 ca Node. Hai bộ pytest về xuất đề và kiểm tra trước khi xuất đạt 26/26.
+
 ### 30/11/2026 · t8 · Sinh và sửa đúng ô ma trận
 
 - [Ngân sách t8](../../backend/src/mach_backend/poc_policy.py) dự trù lượt gọi và thời hạn chung theo số slot và batch thực tế, có tính đến lượt rà từng câu của Ollama. [Luồng ma trận](../../backend/src/mach_backend/matrix_agent.py) giữ chương, YCCĐ, dạng, mức và điểm của ô đã duyệt. Phản hồi kiểm có thể dùng `matrixOrdinal` để đối chiếu vị trí toàn đề khi sửa theo `ordinal` cục bộ của batch.
