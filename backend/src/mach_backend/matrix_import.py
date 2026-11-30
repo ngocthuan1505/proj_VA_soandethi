@@ -58,6 +58,10 @@ class MatrixRow(ContractModel):
     statementLevels: tuple[int, int, int, int] | tuple[tuple[int, int, int, int], ...] | None = None
     scoringMode: Literal["cv7991_graduated", "uniform"] | None = None
     topic: Annotated[str, Field(min_length=1, max_length=160)]
+    chapter: Annotated[str, Field(max_length=1000)] = Field(default="", exclude_if=lambda v: not v)
+    requirements: Annotated[
+        tuple[Annotated[str, Field(max_length=12000)], ...], Field(max_length=4)
+    ] = Field(default=(), exclude_if=lambda v: not v)
     targets: Annotated[
         tuple[Annotated[int, Field(ge=0, le=MAX_MATRIX_QUESTIONS)], ...],
         Field(min_length=3, max_length=4),
@@ -261,10 +265,18 @@ def matrix_slots(rows):
             f"Ma trận cần chủ đề, loại câu và ba hoặc bốn số nguyên 0..{MAX_MATRIX_QUESTIONS}.",
         ) from None
     keys = [
-        (r.topic.strip().casefold(), r.type, (r.choiceGroup or "").strip().casefold())
+        (
+            r.chapter.strip().casefold(),
+            r.topic.strip().casefold(),
+            r.type,
+            (r.choiceGroup or "").strip().casefold(),
+            level,
+        )
         for r in matrix
+        for level, count in enumerate(r.targets)
+        if count
     ]
-    if len(set(keys)) != len(keys) or any(not k[0] for k in keys):
+    if len(set(keys)) != len(keys) or any(not r.topic.strip() for r in matrix):
         raise AIError(
             "invalid_plan",
             f"Nhận 1–{MAX_MATRIX_QUESTIONS} câu, không lặp cùng chủ đề, loại câu và nhánh chọn.",
@@ -379,6 +391,12 @@ def matrix_slots(rows):
                     sub_cursor += 1
                 if row.scoringMode is not None:
                     kwargs["scoringMode"] = row.scoringMode
+                if row.chapter.strip():
+                    kwargs["chapter"] = row.chapter
+                if level < len(row.requirements) and row.requirements[level].strip():
+                    kwargs["requirement"] = row.requirements[level]
+                if "chapter" in kwargs or "requirement" in kwargs:
+                    kwargs["ordinal"] = len(slots)
                 slots.append(ExamSlot(**kwargs))
     return tuple(slots)
 

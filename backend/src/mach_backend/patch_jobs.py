@@ -335,7 +335,7 @@ class PatchJobRunner:
                 ),
                 "totalSlots": total_slots
                 if total_slots is not None
-                else (len(run.job.slots) if isinstance(run.job, GenerateJob) else None),
+                else (len(run.job.generation_slots) if isinstance(run.job, GenerateJob) else None),
             }
             compact = {k: v for k, v in terminal_progress.items() if v is not None}
             run.progress_history.append(compact)
@@ -462,7 +462,11 @@ class PatchJobRunner:
             total = (
                 int(raw_total)
                 if raw_total is not None
-                else (len(run.job.slots) if isinstance(run.job, GenerateJob) else len(partial))
+                else (
+                    len(run.job.generation_slots)
+                    if isinstance(run.job, GenerateJob)
+                    else len(partial)
+                )
             )
             raw_passed = payload.get("passedCount") if isinstance(payload, dict) else None
             passed = int(raw_passed) if raw_passed is not None else len(partial)

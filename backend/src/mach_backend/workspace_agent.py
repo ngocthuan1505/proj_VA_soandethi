@@ -34,11 +34,17 @@ from mach_backend.gemini_model import (
     clean_api_key,
     is_vertex_express_key,
 )
-from mach_backend.matrix_agent import run_matrix_agent, sha256_json
+from mach_backend.matrix_agent import partition_slots_into_batches, run_matrix_agent, sha256_json
 from mach_backend.mixed_questions import TRUEFALSE_ANSWER_GUIDE
 from mach_backend.patch_jobs import emit_patch_progress
 from mach_backend.poc_matrix import LocalModel, RunLog
-from mach_backend.poc_policy import CallBudget, ExtendedCallBudget, ExtendedRunPolicy, RunPolicy
+from mach_backend.poc_policy import (
+    CallBudget,
+    ExtendedCallBudget,
+    ExtendedRunPolicy,
+    RunPolicy,
+    matrix_run_policy,
+)
 
 
 def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, Any]:
@@ -786,7 +792,8 @@ async def local_model_call(model, purpose, body):
                 "Nếu không có đúng một phương án hoặc thiếu căn cứ, ghi uncertain=true, "
                 "answer=chua_ket_luan. Nếu có đúng một phương án, answer là chữ A/B/C/D "
                 "khớp vị trí correct và uncertain=false. supported chỉ đúng khi nguồn đủ căn cứ. "
-                "topicMatches kiểm chủ đề thật của câu. observedLevel là TÊN mức, "
+                "topicMatches kiểm chương, chủ đề và YCCĐ (requirement) nếu có. "
+                "observedLevel là TÊN mức, "
                 "duplicateWith liệt kê mã câu trong priorQuestions hỏi lại cùng kiến thức "
                 "và thao tác, không chỉ vì cùng chủ đề. Chưa rõ thì duplicateUncertain=true. "
                 "đánh giá thao tác học sinh phải làm: "
@@ -1072,7 +1079,6 @@ class AgentGeneration:
         provider_name, model_name, api_key = self.provider_name, self.active_model, self.gemini_key
         free_tier = self.gemini_free_tier
         review_provider, review_model = self.reviewer_config.values()
-        policy = self.run_policy.model_copy(deep=True)
         has_vertex_keys = any(is_vertex_express_key(k) for k in self.all_gemini_keys)
         use_fixed_router = (
             not self.call
@@ -1083,13 +1089,16 @@ class AgentGeneration:
                 or (bool(api_key) and free_tier and has_vertex_keys)
             )
         )
-        budget = (
-            ExtendedCallBudget(
-                self.extended_policy.maxModelCalls, self.extended_policy.timeoutSeconds
-            )
-            if use_fixed_router
-            else CallBudget(policy.maxModelCalls, policy.timeoutSeconds)
+        slots = job.generation_slots
+        use_chunked = self.chunked if self.chunked is not None else not self.call
+        batches = len(partition_slots_into_batches(slots)) if use_chunked and len(slots) > 6 else 1
+        policy = matrix_run_policy(
+            self.extended_policy if use_fixed_router else self.run_policy,
+            slot_count=len(slots),
+            batch_count=batches,
         )
+        budget_type = ExtendedCallBudget if isinstance(policy, ExtendedRunPolicy) else CallBudget
+        budget = budget_type(policy.maxModelCalls, policy.timeoutSeconds)
         mode = (
             "fixture"
             if self.call
@@ -1407,16 +1416,7 @@ class AgentGeneration:
                     environment["installedModel"] = installed
                 log.write("environment.json", environment)
                 real_provider = not self.call
-                max_turns = (
-                    (self.extended_policy.maxModelCalls + 2)
-                    if use_fixed_router
-                    else (policy.maxModelCalls + 2)
-                )
-                use_chunked = (
-                    self.chunked
-                    if self.chunked is not None
-                    else (real_provider and len(job.slots) > 6)
-                )
+                max_turns = policy.maxModelCalls + 2
 
                 def _save_batch_checkpoint(
                     passed_questions: list[dict],
@@ -1432,7 +1432,7 @@ class AgentGeneration:
                         stage=stage,
                         micro_task=micro_task,
                         passed_questions=passed_questions,
-                        total_slots=len(job.slots),
+                        total_slots=len(slots),
                         elapsed_seconds=time.perf_counter() - log.at,
                     )
 
@@ -1503,7 +1503,7 @@ class AgentGeneration:
                     stage="early_stopped",
                     micro_task="M04_GEN_STANDARD",
                     passed_questions=partial_questions,
-                    total_slots=len(job.slots),
+                    total_slots=len(slots),
                     elapsed_seconds=time.perf_counter() - log.at,
                 )
                 self.store.put(
@@ -1516,7 +1516,7 @@ class AgentGeneration:
                         **result.get("proposal", {}),
                         "questions": partial_questions,
                         "passedCount": len(partial_questions),
-                        "totalSlots": len(job.slots),
+                        "totalSlots": len(slots),
                     },
                     ensure_ascii=False,
                 )

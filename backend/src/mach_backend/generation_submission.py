@@ -4,16 +4,24 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from pydantic import Field
+
 from mach_backend.ai_contract import AIError, Revision, SourceFragment, validate_sources
-from mach_backend.ai_questions import GenerateJob, GenerationPlan, validate_generation_plan
+from mach_backend.ai_questions import (
+    GenerateJob,
+    GenerationPlan,
+    MatrixRepairTarget,
+    validate_generation_plan,
+)
 from mach_backend.ai_sources import SourceKey, SourceSelection, WireUUID, read_selected_sources
-from mach_backend.patch_confirmation import ExamSnapshot, changed_snapshot
+from mach_backend.patch_confirmation import ExamSnapshot, changed_snapshot, matrix_repair_question
 
 
 class GenerationSubmission(SourceSelection):
     requestId: WireUUID
     baseRevision: Revision
     plan: GenerationPlan
+    repairTarget: MatrixRepairTarget | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 @dataclass(frozen=True)
@@ -55,7 +63,10 @@ def build_generation_job(
         ownerId=owner_id,
         sources=sources,
         requireEvidence=bool(sources) or request.requireEvidence,
+        repairTarget=request.repairTarget,
     )
     validate_generation_plan(job)
+    if job.repairTarget is not None:
+        matrix_repair_question(job, exam)
     validate_sources(job)
     return job

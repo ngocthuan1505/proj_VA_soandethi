@@ -48,6 +48,11 @@ def points_p100(item: Any) -> int:
 class ExamSlot(ContractModel):
     type: QuestionType
     topic: Annotated[str, Field(min_length=1, max_length=200)]
+    chapter: Annotated[str, Field(max_length=1000)] | None = None
+    requirement: BlockText | None = None
+    cellId: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    slotId: Annotated[str, Field(min_length=1, max_length=300)] | None = None
+    ordinal: Annotated[int, Field(ge=0, lt=MAX_MATRIX_QUESTIONS * 2)] | None = None
     level: Annotated[int, Field(ge=0, le=3)]
     pointsQ4: PointsQ4 | None = None
     points: Annotated[float, Field(gt=0, le=10)] | None = None
@@ -79,7 +84,18 @@ class ExamSlot(ContractModel):
     @model_serializer(mode="wrap")
     def _omit_unset_points(self, handler):
         data = handler(self)
-        for key in ("pointsQ4", "points", "choiceGroup", "subLevels", "scoringMode"):
+        for key in (
+            "pointsQ4",
+            "points",
+            "choiceGroup",
+            "subLevels",
+            "scoringMode",
+            "chapter",
+            "requirement",
+            "cellId",
+            "slotId",
+            "ordinal",
+        ):
             if key in data and data[key] is None:
                 data.pop(key)
         return data
@@ -94,8 +110,23 @@ class GenerationPlan(ContractModel):
     ]
 
 
+class MatrixRepairTarget(ContractModel):
+    ordinal: Annotated[int, Field(ge=0, lt=MAX_MATRIX_QUESTIONS * 2)]
+    questionId: Annotated[UUID, Field(strict=False)]
+    questionVersion: Revision
+
+
 class GenerateJob(AIJob, GenerationPlan):
-    pass
+    repairTarget: MatrixRepairTarget | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @property
+    def generation_slots(self) -> tuple[ExamSlot, ...]:
+        if self.repairTarget is None:
+            return self.slots
+        ordinal = self.repairTarget.ordinal
+        if ordinal >= len(self.slots):
+            raise AIError("invalid_plan", "Ô cần sửa nằm ngoài ma trận đã duyệt.")
+        return (self.slots[ordinal],)
 
 
 class RubricStep(ContractModel):
@@ -188,6 +219,13 @@ def validate_generation_plan(job: GenerateJob) -> None:
         or not _plan_totals_ok(job.slots)
     ):
         raise AIError("invalid_plan", "Ma trận cần môn, lớp, chủ đề và tổng đúng 10 điểm.")
+    if any(slot.ordinal not in (None, i) for i, slot in enumerate(job.slots)):
+        raise AIError("invalid_plan", "Ordinal không khớp thứ tự của ma trận đã duyệt.")
+    ids = [slot.slotId for slot in job.slots if slot.slotId is not None]
+    if len(set(ids)) != len(ids):
+        raise AIError("invalid_plan", "Mã slot phải duy nhất trong ma trận đã duyệt.")
+    if job.repairTarget is not None:
+        _ = job.generation_slots
 
 
 def validate_options(question_type: QuestionType, options: tuple[str, ...]) -> None:
@@ -257,9 +295,10 @@ def saved_answer_label(question: dict) -> str:
 
 def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
     proposal = read_result(job, raw, GenerateProposal)
-    if len(proposal.questions) != len(job.slots):
+    slots = job.generation_slots
+    if len(proposal.questions) != len(slots):
         raise AIError("invalid_plan", "Số câu AI trả về chưa khớp ma trận đã duyệt.")
-    for index, (slot, question) in enumerate(zip(job.slots, proposal.questions, strict=True), 1):
+    for index, (slot, question) in enumerate(zip(slots, proposal.questions, strict=True), 1):
         if (slot.type, slot.topic, slot.level, points_p100(slot)) != (
             question.type,
             question.topic,
@@ -267,6 +306,14 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
             points_p100(question),
         ):
             raise AIError("invalid_plan", "Dạng, chủ đề, mức độ hoặc điểm không khớp ma trận.")
+        if (slot.chapter, slot.requirement, slot.cellId, slot.slotId, slot.ordinal) != (
+            question.chapter,
+            question.requirement,
+            question.cellId,
+            question.slotId,
+            question.ordinal,
+        ):
+            raise AIError("invalid_plan", "Chương, YCCĐ hoặc định danh ô không khớp ma trận.")
         validate_ai_text(question.stem)
         validate_options(question.type, question.options)
         validate_answer(question.type, question.answer)

@@ -561,7 +561,7 @@ class RetryingGeneration:
 
     async def __call__(self, job):
         questions = []
-        for index, slot in enumerate(job.slots):
+        for index, slot in enumerate(job.generation_slots):
             feedback = ""
             for attempt in range(1, 3):
                 if not await self.store.is_current(job):
@@ -585,7 +585,7 @@ class RetryingGeneration:
                     )
                     # Chia việc sinh thành từng ô; bộ đầy đủ vẫn phải qua kiểm toàn ma trận.
                     request_job = job.model_copy(
-                        update={"slots": (slot,), "instructions": instruction}
+                        update={"slots": (slot,), "instructions": instruction, "repairTarget": None}
                     )
                     raw = await self.provider(request_job)
                     question = validate_generation(request_job, raw).questions[0]

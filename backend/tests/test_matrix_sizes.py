@@ -1,6 +1,9 @@
 """Sinh/kiểm/xác nhận nhiều kích thước bằng model giả lập tường minh."""
 
 import json
+import time
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -136,3 +139,228 @@ def test_ambiguous_total_points_column_requires_clarification_instead_of_ignorin
         )
         is None
     )
+
+
+def workshop_cells(count):
+    if count in {21, 22, 40}:
+        source = Path(__file__).resolve().parents[2] / "tests/fixtures/gdpt-2018-workshop.json"
+        index = {21: 0, 22: 1, 40: 2}[count]
+        return json.loads(source.read_text(encoding="utf-8"))["fixtures"][index]["cells"]
+    cells = []
+    for start in range(0, count, 3):
+        index = len(cells)
+        cells.append(
+            {
+                "chapter": f"Chương {index // 4 + 1}",
+                "topic": f"Chủ đề {index + 1}",
+                "requirement": ("Giải thích và trình bày căn cứ của kết quả. " * 22).strip(),
+                "type": ("mcq", "truefalse", "short", "essay")[index % 4],
+                "level": (index // 4 + index) % 4,
+                "count": min(3, count - start),
+                "points": 10 / count,
+                "firstOrdinal": start,
+            }
+        )
+    return cells
+
+
+@pytest.mark.parametrize("count", [20, 21, 22, 40, 50])
+def test_workshop_matrix_generation_and_targeted_repair(workspace, tmp_path, count):
+    cells = workshop_cells(count)
+    by_ordinal = {cell["firstOrdinal"] + i: cell for cell in cells for i in range(cell["count"])}
+    generation_batches = []
+    repair = False
+    failed_review = False
+
+    def assert_cell(row, ordinal):
+        cell = by_ordinal[ordinal]
+        for field in ("chapter", "topic", "requirement"):
+            assert row[field] == cell[field]
+        return cell
+
+    async def model(purpose, body):
+        nonlocal failed_review
+        payload = json.loads(body["messages"][1]["content"])
+        if purpose == "agent":
+            slots = payload["matrix"]["slots"]
+            ordinals = [slot["matrixOrdinal"] for slot in slots]
+            generation_batches.append(ordinals)
+            mixed = any(slot["type"] != "mcq" for slot in slots)
+            questions = []
+            for slot, ordinal in zip(slots, ordinals, strict=True):
+                cell = assert_cell(slot, ordinal)
+                assert (slot["ordinal"], slot["type"], slot["level"]) == (
+                    ordinal,
+                    cell["type"],
+                    cell["level"],
+                )
+                kind = cell["type"]
+                answer = {"mcq": "0", "truefalse": "1010", "short": "42", "essay": ""}[kind]
+                options = ["Mai", "Nam", "Hà", "Lan"] if kind in {"mcq", "truefalse"} else []
+                question = {
+                    "stem": f"Câu {ordinal + 1} lượt {len(generation_batches)}? "
+                    + "Dữ kiện từ tình huống minh họa. " * 22,
+                    "options": options,
+                    "answer": answer if mixed else 0,
+                    "explanation": "Giải từng bước theo dữ kiện.",
+                    "evidenceIds": [],
+                }
+                if mixed:
+                    points = {key: slot[key] for key in ("pointsQ4", "points") if key in slot}
+                    question["rubric"] = [{"text": "Khớp đáp án theo yêu cầu.", **points}]
+                questions.append(question)
+            if repair and body["messages"][-1]["role"] == "tool":
+                errors = json.loads(body["messages"][-1]["content"])["errors"]
+                assert [(e["ordinal"], e["matrixOrdinal"]) for e in errors] == [(0, ordinals[0])]
+            return {
+                "tool_calls": [
+                    {"function": {"name": "check_exam", "arguments": {"questions": questions}}}
+                ]
+            }
+
+        questions = payload["questions"]
+        cells_for_review = [assert_cell(q, q["matrixOrdinal"]) for q in questions]
+        mixed = any(cell["type"] != "mcq" for cell in cells_for_review)
+        reviews = []
+        for row, cell in zip(questions, cells_for_review, strict=True):
+            ordinal = row["ordinal"]
+            kind = cell["type"]
+            if purpose == "blind_content_check":
+                answer = {"mcq": "0", "truefalse": "1010", "short": "42", "essay": ""}[kind]
+                verdicts = {
+                    "mcq": ["correct", "incorrect", "incorrect", "incorrect"],
+                    "truefalse": ["correct", "incorrect", "correct", "incorrect"],
+                }.get(kind, [])
+                reviews.append(
+                    {
+                        "ordinal": ordinal,
+                        "answer": answer if mixed else 0,
+                        "observedLevel": cell["level"],
+                        "supported": True,
+                        "topicMatches": not repair or failed_review,
+                        "uncertain": False,
+                        "optionVerdicts": verdicts,
+                        "duplicateWith": [],
+                        "duplicateUncertain": False,
+                        "reason": "Đối chiếu fixture.",
+                        **({"solution": "Lập luận minh họa."} if mixed else {}),
+                    }
+                )
+                if repair:
+                    failed_review = True
+            else:
+                assert purpose == "explanation_check"
+                reviews.append({"ordinal": ordinal, "consistent": True, "reason": "Fixture."})
+        return {"content": json.dumps({"reviews": reviews})}
+
+    app = create_app(tmp_path / "workshop", agent_call=model)
+    app.state.provider.chunked = True
+    original, exam, _ = workspace
+    state = original.get("/api/kv?key=state").json()["value"]
+    exam_id = exam["id"]
+    matrix = [
+        {
+            "chapter": cell["chapter"],
+            "topic": cell["topic"],
+            "type": cell["type"],
+            "requirements": [
+                cell["requirement"] if level == cell["level"] else "" for level in range(4)
+            ],
+            "targets": [cell["count"] if level == cell["level"] else 0 for level in range(4)],
+            "points": cell["points"],
+        }
+        for cell in cells
+    ]
+    exam.update(subject="Toán", grade="12", questions=[], matrix=matrix)
+    state["exams"] = [exam]
+    prefix = f"/api/exams/{exam_id}"
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        client.put("/api/kv", json={"key": "state", "value": state}).raise_for_status()
+        approved = (
+            client.post(
+                prefix + "/matrix/approve",
+                json={
+                    "baseRevision": 1,
+                    "sourceMode": "general",
+                    "sourceText": "",
+                    "sourceName": "Fixture",
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+
+        def submit(revision, **extra):
+            return client.post(
+                prefix + "/proposals/generate",
+                headers={"X-PoC-Config": client.get("/api/status").json()["config"]["fingerprint"]},
+                json={
+                    **approved,
+                    "baseRevision": revision,
+                    "requestId": str(uuid4()),
+                    "consent": True,
+                    "requireEvidence": False,
+                    **extra,
+                },
+            )
+
+        def confirm(submission, revision):
+            base = prefix + "/proposals/" + submission.raise_for_status().json()["jobId"]
+            for _ in range(200):
+                result = client.get(base + "/status").raise_for_status().json()
+                if result["status"] != "running":
+                    break
+                time.sleep(0.02)
+            assert result["status"] == "complete", result
+            response = client.post(
+                base + "/confirm", json={"baseRevision": revision, "teacherConfirmation": True}
+            )
+            return response.raise_for_status().json()
+
+        created = confirm(submit(1), 1)
+        snapshot = client.get("/api/kv?key=state").json()["value"]
+        saved = snapshot["exams"][0]["questions"]
+        assert [ordinal for batch in generation_batches for ordinal in batch] == list(range(count))
+        assert len(saved) == count
+        assert sum(round(q["points"] * 100) for q in saved) == 1000
+        for ordinal, question in enumerate(saved):
+            cell = assert_cell(question, ordinal)
+            assert (
+                question["ordinal"],
+                question["type"],
+                question["level"],
+                question["points"],
+            ) == (
+                ordinal,
+                cell["type"],
+                cell["level"],
+                cell["points"],
+            )
+            assert sum(round(step["points"] * 100) for step in question["rubric"]) == round(
+                cell["points"] * 100
+            )
+        if count == 50:
+            run = app.state.store.get("matrix-agent-result:" + created["jobId"])["value"]
+            assert run["modelCalls"] == 3 * len(generation_batches) > 30
+            assert run["budget"]["timeoutSeconds"] > 900
+            saved[0]["stemDoc"] = {
+                "type": "doc",
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a²"}]}],
+            }
+            saved[0]["source"] = {"quote": "Nguồn giáo viên đã gắn."}
+            app.state.store.put("state", snapshot)
+            ordinal = 16
+            target = {"ordinal": ordinal, "questionId": saved[ordinal]["id"], "questionVersion": 1}
+            assert submit(2, repairTarget={**target, "ordinal": ordinal + 1}).status_code == 409
+            repair = True
+            receipt = confirm(submit(2, repairTarget=target), 2)
+            revised = client.get("/api/kv?key=state").json()["value"]["exams"][0]["questions"]
+            assert receipt["changedQuestionIds"] == [target["questionId"]]
+            assert generation_batches[-2:] == [[ordinal], [ordinal]]
+            assert revised[:ordinal] == saved[:ordinal]
+            assert revised[ordinal + 1 :] == saved[ordinal + 1 :]
+            assert revised[ordinal]["id"] == target["questionId"]
+            assert revised[ordinal]["v"] == 2
+            assert revised[ordinal]["stem"] != saved[ordinal]["stem"]
+            assert_cell(revised[ordinal], ordinal)
+            assert submit(3, repairTarget=target).status_code == 409
