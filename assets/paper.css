@@ -141,21 +141,7 @@
 }
 .question .q-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .q-label { font: 700 var(--doc-size, 15pt)/1.65 var(--font-paper); color: #111111; }
-.q-top .q-actions {
-  margin-left: auto;
-  display: none;
-  align-items: center;
-  gap: 3px;
-  background: #ffffff;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 2px 4px;
-  box-shadow: var(--shadow-xs);
-}
-.question:hover .q-actions,
-.question:focus-within .q-actions,
-.question.selected .q-actions { display: inline-flex; flex-wrap: wrap; }
-.q-quick-btn, .q-actions button {
+.q-quick-btn {
   font: 500 11.5px var(--font-ui);
   height: 24px;
   min-height: 24px;
@@ -209,7 +195,7 @@
 .ProseMirror table { border-collapse: collapse; width: 100%; margin: 8px 0; }
 .ProseMirror th, .ProseMirror td { border: 1px solid #444; padding: 6px 8px; }
 .ProseMirror .selectedCell { background: var(--accent-soft); }
-.ProseMirror:has(> p:only-child > .ProseMirror-trailingBreak:only-child) { display: inline-block; min-width: 140px; min-height: 28px; }
+.ProseMirror:has(> p:only-child > .ProseMirror-trailingBreak:only-child) { display: block; width: 100%; min-height: 28px; }
 .math-atom { display: inline-block; cursor: pointer; padding: 0 2px; border-radius: 3px; }
 .math-atom:hover { background: var(--accent-soft); outline: 1px solid var(--accent-border); }
 .math-atom.math-display { display: block; text-align: center; margin: 8px 0; }
@@ -254,7 +240,7 @@
   background: #f0fdf4;
   border-color: #86efac;
 }
-.option-answer-btn {
+.option-answer-btn, .option-answer-label {
   flex-shrink: 0;
   min-width: 28px;
   height: 26px;
@@ -266,6 +252,9 @@
   color: var(--ink-strong);
   font: 700 12pt/1.2 var(--font-paper);
   margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .option-answer-btn:hover { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
 .option-answer-btn.is-correct {
@@ -456,25 +445,14 @@
   .paper.mcq-two-col .options { grid-template-columns: 1fr; }
   .data-card .data-body { grid-template-columns: 1fr; }
   .question .q-top { display: flex; flex-wrap: wrap; }
-  .question .q-actions,
-  .question:hover .q-actions,
-  .question:focus-within .q-actions,
-  .question.selected .q-actions {
-    width: 100%;
-    max-width: 100%;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    justify-content: flex-start;
-  }
-  .q-quick-btn, .q-actions button { min-height: 44px; height: auto; padding: 5px 9px; }
+  .q-quick-btn { min-height: 44px; height: auto; padding: 5px 9px; }
   .option-answer-btn { min-width: 44px; min-height: 44px; }
   .empty-canvas-actions button, .add-question, .audio-player-controls button, .source-link, .essay-rubric-link { min-height: 44px; }
 }
 @media print {
   .paper-scroll { overflow: visible; padding: 0; background: #fff; }
   .paper, .document-page { border: 0; box-shadow: none; width: 100%; padding: 0; margin: 0; }
-  .q-actions, .add-question, .source-link, .essay-rubric-link, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
+  .q-actions, .add-question, .source-link, .question-citations, .citation-popover, .essay-rubric-link, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
 }
 
 .paper.paginated-paper { width:var(--page-width,920px); }

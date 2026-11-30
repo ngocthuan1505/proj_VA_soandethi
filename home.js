@@ -172,16 +172,24 @@ function ensureHomeStyles() {
     .home-cta-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 4px;
+      gap: 14px;
+      margin-top: 14px;
     }
     .home-cta-row button {
-      height: 40px;
-      padding: 0 16px;
-      border-radius: 10px;
-      font-size: 13.5px;
-      font-weight: 600;
+      min-height: 56px;
+      height: auto;
+      padding: 15px 24px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.4;
+      transition: transform .16s, box-shadow .16s, background .16s;
     }
+    .home-cta-row button.primary { background:#14558b; box-shadow:0 6px 16px #14558b30; }
+    .home-cta-row button:not(.primary) { color:#14558b; border:2px solid #8eb7db; background:#fff; box-shadow:0 3px 10px #14558b12; }
+    .home-cta-row button:hover { transform:translateY(-2px); box-shadow:0 8px 20px #14558b30; }
+    .home-cta-row button:focus-visible { outline:3px solid #60a5fa; outline-offset:3px; }
+    @media(prefers-reduced-motion:reduce) { .home-cta-row button { transition:none; } .home-cta-row button:hover { transform:none; } }
     .home-tools-strip {
       display: flex;
       flex-wrap: wrap;
@@ -484,8 +492,8 @@ function ensureHomeStyles() {
     .home-prompt-card{position:relative;display:flex;flex-direction:column;gap:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;min-width:0}
     .home-demo-shell{display:block;min-height:0;padding:0;border:0;border-radius:0;background:transparent}
     .home-demo-paper{height:470px;min-height:0;box-sizing:border-box;overflow:hidden;padding:30px 34px;border:1px solid #e1e1de;border-radius:5px;background:white;box-shadow:0 3px 6px #2637440b;color:#202c35;transition:opacity .4s ease;flex:none}
-    .home-demo-paper-head{display:grid;grid-template-columns:1fr 1fr;text-align:center;align-items:start;gap:14px;padding:8px 0 20px;border-bottom:1px solid #777;font:600 14px/1.5 Georgia,"Times New Roman",serif}
-    .home-demo-paper-head b{font-size:14px}.home-demo-paper-head small{display:block;font:400 13px/1.6 Georgia,"Times New Roman",serif;color:inherit;margin-top:3px}
+    .home-demo-paper-head{display:grid;grid-template-columns:1fr 1fr;text-align:center;align-items:start;gap:14px;padding:8px 0 20px;border-bottom:1px solid #777;font:700 14px/1.65 "Times New Roman",Times,serif;letter-spacing:normal;font-synthesis:none}
+    .home-demo-paper-head b{font-size:14px}.home-demo-paper-head small{display:block;font:400 13px/1.6 "Times New Roman",Times,serif;color:inherit;margin-top:3px}
     .home-demo-placeholder{min-height:225px;text-align:left;place-items:start;padding-top:32px;font-size:14px;color:#a2a7ab}
     .home-demo-question{margin-top:18px;font:15.5px/1.65 Georgia,"Times New Roman",serif;opacity:0;transform:translateY(7px);transition:opacity .55s ease,transform .55s cubic-bezier(.2,.7,.3,1)}
     .home-demo-question.is-revealed{opacity:1;transform:translateY(0)}.home-demo-options{grid-template-columns:1fr 1fr;font:15px/1.55 Georgia,"Times New Roman",serif;gap:6px 20px;margin-top:8px}
@@ -659,20 +667,14 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
       <div class="home-shell">
         <div class="home-hero">
           <div class="home-hero-left">
-            <span class="home-whale-badge">${WHALE_BADGE_SVG}<span>Cá Voi Xanh Tri Thức · Trợ lý Soạn đề GDPT 2018</span></span>
+            <span class="home-whale-badge">${WHALE_BADGE_SVG}<span>Trợ lý soạn đề kiểm tra</span></span>
             <h1>Mô tả đề bạn cần, Trợ lý Cá Voi soạn bản đầu tiên</h1>
             <p class="home-hero-lead">Soạn nhanh đề kiểm tra, bám sát SGK và ma trận 4 mức độ nhận thức, kiểm tra đáp án tự động và giao phòng thi trực tuyến ngay trên một không gian duy nhất.</p>
             <div class="home-cta-row">
               <button type="button" class="primary" data-action="design-workspace">Bắt đầu soạn đề</button>
               <button type="button" data-action="home-go-extract">Chuyển ảnh, PDF sang đề</button>
             </div>
-            <div class="home-tools-strip" aria-label="Lối tắt công cụ">
-              <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
-              <button type="button" data-action="home-go-extract">Rút trích PDF / OCR</button>
-              <button type="button" data-action="exam-rooms">Phòng thi online</button>
-              <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
-              <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
-            </div>
+            
           </div>
 
           <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
@@ -703,9 +705,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
                 </div>
               </div>
             </form>
-            <div class="home-prompt-chips" aria-label="Ví dụ nhanh">
-              ${EXAMPLE_PROMPTS.map((p) => `<button type="button" class="home-prompt-chip" data-action="home-pick-chip" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}
-            </div>
+            
           </div>
         </div>
 
@@ -782,7 +782,7 @@ function mountPromptDemo() {
   ];
   let frame=0,stopped=false,visible=true,index=0,phase='typing',elapsed=0,last=0,characters=-1;
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const render=example=>{root.querySelector('[data-demo-subject]').textContent='Môn: '+example.subject;questions.innerHTML=example.questions.map((q,i)=>`<div class="home-demo-question" data-demo-question-index="${i}"><b>Câu ${i+1}.</b> ${richTextHTML(q.text)}<div class="home-demo-options">${q.options.map((text,k)=>`<span><b>${'ABCD'[k]}.</b> ${richTextHTML(text)}</span>`).join('')}</div>`).join('');};
+  const render=example=>{root.querySelector('[data-demo-subject]').textContent='Môn: '+example.subject;questions.innerHTML=example.questions.map((q,i)=>`<div class="home-demo-question" data-demo-question-index="${i}"><b>Câu ${i+1}.</b> ${richTextHTML(q.text.normalize('NFC'))}<div class="home-demo-options">${q.options.map((text,k)=>`<span><b>${'ABCD'[k]}.</b> ${richTextHTML(text.normalize('NFC'))}</span>`).join('')}</div>`).join('');};
   const begin=()=>{const example=examples[index%examples.length];phase='typing';elapsed=0;characters=-1;root.dataset.demoPhase=phase;root.dataset.demoCycle=String(index);root.classList.remove('demo-fading');typed.textContent='';prompt.textContent='';status.textContent='';bubble.hidden=true;placeholder.hidden=false;questions.hidden=true;render(example);questions.querySelectorAll('.home-demo-question').forEach(n=>n.classList.remove('is-revealed'));};
   const stop=()=>{if(stopped)return;stopped=true;cancelAnimationFrame(frame);observer?.disconnect();root.dataset.demoPhase='paused';root.classList.remove('demo-fading');overlay.hidden=true;input.placeholder='Nhắn cho trợ lý…';bubble.hidden=true;status.textContent='';};
   form.addEventListener('pointerdown',stop,{capture:true});input.addEventListener('focus',stop);input.addEventListener('input',stop);
@@ -850,8 +850,8 @@ export async function openProactiveCenterModal(ctx) {
       <div class="proactive-center-head">
         <p class="hint" style="margin:0">${esc(digest.greeting)} · ${digest.badgeCount} mục cần chú ý</p>
         <div class="buttons">
-          <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
-          <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
+
+
         </div>
       </div>
       ${renderProactiveCardsHTML(digest, ctx?.getState?.())}

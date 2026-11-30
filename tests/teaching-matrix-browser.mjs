@@ -16,6 +16,8 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  page.setDefaultTimeout(15000);
  await page.goto(base+'/#teaching-tools');
+ await page.locator('.tm-library-page').waitFor();
+ assert.equal(await page.locator('.tm-library-page [data-action="exam-rooms"]').count(),0);
  assert.equal(await page.getByText('Nhập ma trận từ đề đã có',{exact:true}).count(),0);
  await page.locator('[data-action="tm-new"]').click();
  await page.locator('.tm-table').waitFor();
@@ -117,8 +119,7 @@ try{
  await page.route('**/proposals/matrix-ui-fixture/cancel',route=>{cancelled=true;return route.fulfill({json:{jobId:'matrix-ui-fixture',status:'cancelled'}});});
  await page.locator('[data-action="tm-generate"]').click();
  await page.locator('[data-matrix-start-retry]').waitFor({state:'visible'});
- assert((await page.locator('.matrix-quick-session [role=alert]').innerText()).includes('Máy chủ chưa cấu hình API'));
- assert.equal(generated,0);
+ assert.equal(generated,1,'Nút soạn phải gửi yêu cầu để backend tự chọn model dù trình duyệt chưa thấy key');
  assert.equal(await page.locator('.matrix-quick-session input[type=password]').count(),0);
  serverConnected=true;
  await page.locator('[data-matrix-start-retry]').click();
@@ -137,6 +138,8 @@ try{
  assert.equal(await page.locator('#matrix-consent').isChecked(),true);
  assert.equal(await page.locator('#matrix-request-settings').isVisible(),false);
  assert.equal(await page.locator('.matrix-writing-paper').isVisible(),true);
+ const a4=await page.locator('.matrix-writing-paper').evaluate(n=>({width:n.offsetWidth,height:n.offsetHeight,visual:n.getBoundingClientRect().width,available:n.parentElement.clientWidth}));
+ assert.ok(Math.abs(a4.width-794)<=1);assert.ok(a4.height>=1122);assert.ok(a4.visual<=a4.available);
  await page.locator('#matrix-poll-retry').waitFor({state:'visible'});
  assert.equal(await page.locator('.matrix-step.is-active').count(),0);
  await page.locator('#matrix-poll-retry').click();
@@ -156,6 +159,8 @@ try{
  assert.equal(approvalCount,2);
  assert.equal(await page.locator('.matrix-writing-paper').count(),0);
  await page.locator('.matrix-document-preview').getByText('Câu hỏi kiểm tra giao diện',{exact:true}).waitFor();
+ assert.equal(await page.locator('#matrix-view-proposal').isVisible(),false);
+ assert.equal(await page.locator('#matrix-confirm-save').isVisible(),true);
  await page.setViewportSize({width:1440,height:1000});
  await page.locator('[data-action="design-teaching-tools"]').click();
  await page.locator('.tm-page').waitFor();

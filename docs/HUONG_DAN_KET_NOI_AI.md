@@ -2,6 +2,54 @@
 
 Giáo viên chỉ bấm **Soạn đề theo ma trận**. Khóa API được quản trị viên cấu hình một lần ở backend; trình duyệt của thành viên không phải nhập khóa.
 
+## Ưu tiên kênh và tự phát hiện AGY
+
+Thứ tự cho tác vụ văn bản: **AGY → DeepSeek → Gemini (pool khóa/model dự phòng) → Ollama**.
+AGY có model nhanh cho câu phổ thông/chat và model sâu cho lập khung/câu khó/sửa câu.
+Tên model lấy từ cấu hình backend và quyền của tài khoản; các tên trong tài liệu tham khảo
+không chứng minh tài khoản đã có quyền truy cập model đó.
+
+Riêng giải mù M06 phải khác họ model sinh câu: AGY chạy Gemini và Gemini API được xem là
+cùng họ. Nếu Gemini/AGY sinh thì chọn DeepSeek hoặc kênh khác họ; nếu DeepSeek sinh thì
+chọn AGY/Gemini hoặc kênh khác họ. Không lùi về cùng họ chỉ để báo kiểm thành công.
+Không có kênh kiểm phù hợp thì báo chưa hoàn tất. Ollama là phương án cuối, không đứng
+trước kênh online còn được cấu hình. Python vẫn kiểm cấu trúc, điểm, phạm vi và phiên bản.
+Đọc ảnh/PDF scan dùng luồng nhập tài liệu có khả năng thị giác; không suy ra rằng AGY
+văn bản hoặc mọi model Ollama đều đọc được ảnh.
+
+**Máy chạy backend là nơi tìm AGY.** Khi chạy app cục bộ, đây là máy giáo viên. Khi triển
+khai web lên máy chủ, AGY và khóa API nằm ở máy chủ; trình duyệt không tự dò chương trình
+trên máy khách. Muốn dùng AGY của từng máy khách cần cài backend/ứng dụng đồng hành cục bộ.
+
+Backend tự tìm bằng đường dẫn quản trị đã đặt (nếu có), `AGY_CLI_PATH` hoặc
+`ANTIGRAVITY_CLI_PATH`, PATH của tiến trình, các thư mục cài đặt phổ biến và Registry
+App Paths/PATH trên Windows. Có bộ nhớ đệm 30 giây, kiểm tra tệp còn tồn tại trước khi dùng.
+Đổi biến đường dẫn ưu tiên có hiệu lực ngay; launcher bị di chuyển/xóa sẽ được tìm lại.
+Không quét toàn bộ ổ đĩa, không tải/cài CLI tự động và không tự đăng nhập hộ người dùng.
+
+Quản trị viên kiểm tra đường dẫn tại thư mục gốc dự án:
+
+```powershell
+uv run --project backend --frozen --no-dev --python 3.12 python -c "import sys; sys.path.insert(0, 'backend/src'); from mach_backend.agy_cli_model import detect_agy_cli; print(detect_agy_cli() or 'Chua tim thay AGY')"
+```
+
+Nếu chưa thấy AGY, cài và đăng nhập CLI trước. Mở PowerShell mới, chạy `agy --version`
+để kiểm tra launcher, sau đó mở `agy` và hoàn tất đăng nhập theo hướng dẫn của CLI.
+Có thể đặt đường dẫn thủ công ở Thiết lập nâng cao hoặc đặt biến môi trường tiến trình:
+
+```powershell
+$env:AGY_CLI_PATH = 'C:\duong-dan-cai-dat\agy.exe'
+```
+
+Thay bằng tệp thật (`agy.exe`/`agy.cmd`); không nhập khóa API vào ô đường dẫn.
+Tìm thấy tệp hoặc chạy được `--version` chưa có nghĩa phiên đăng nhập/model/quota đã hợp lệ.
+Nếu AGY không gọi được, bộ điều phối thử các kênh dự phòng trong ngân sách đã đặt.
+DeepSeek và Gemini dự phòng vẫn cần khóa của quản trị viên ở backend; ứng dụng không
+tự tạo khóa hay tài khoản dịch vụ. Thành viên không phải làm bước này.
+
+Sau thay đổi mã, khởi động lại backend. Khi thêm AGY vào PATH bằng bộ cài, nên mở lại
+cửa sổ chạy backend để tiến trình nhận PATH mới; Windows còn có dò Registry bổ sung.
+
 ## Luồng đang dùng
 
 1. `assets/teaching-matrix.js` và `app.js` tạo bản đề riêng từ ma trận, mở bàn soạn và chat.
@@ -24,7 +72,7 @@ Luồng này dùng `mach_backend.local_workspace:app`; bản nhiều tài khoả
 
 Nếu mua khóa qua cổng trung gian, chọn **Cổng API tương thích OpenAI** và dùng URL/model do bên bán cung cấp. Không dùng URL DeepSeek chính thức cho khóa của bên bán khác.
 
-**Thiết lập nâng cao** giữ cấu hình Gemini, Ollama, AGY và giới hạn đang có. Khi cấu hình nhiều dịch vụ, bộ điều phối hiện tại vẫn chọn dịch vụ theo loại tác vụ; form đơn giản không ép mọi lượt gọi vào cùng một model. Muốn chỉ dùng DeepSeek thì không bật thêm AGY/Gemini. Dùng cùng một model cho sinh và kiểm không bảo đảm hai lượt kiểm độc lập về họ mô hình.
+**Thiết lập nâng cao** giữ cấu hình Gemini, Ollama, AGY và giới hạn đang có. Bộ điều phối chọn model nhanh/sâu theo loại tác vụ, giữ AGY trước API và Ollama cuối. Cần ít nhất một kênh khác họ cho giải mù M06; chỉ cấu hình DeepSeek thì không thể dùng một model DeepSeek khác để thay cho kiểm chéo khác họ.
 
 ## Cách 2 — Cấu hình bằng tệp ở backend
 

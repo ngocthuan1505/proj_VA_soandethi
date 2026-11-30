@@ -620,31 +620,31 @@ class FixedTaskRouter:
             }:
                 base = [
                     "agy",
+                    "deepseek_reasoner",
+                    "deepseek_chat",
                     "gemini_hydrogen",
                     "gemini_pro",
-                    "deepseek_reasoner",
                     "gemini_flash",
-                    "deepseek_chat",
                     "ollama",
                 ]
             elif task_code == M04_GEN_STANDARD:
                 base = [
+                    "agy",
                     "deepseek_chat",
                     "gemini_flash",
-                    "agy",
-                    "gemini_pro",
                     "gemini_hydrogen",
+                    "gemini_pro",
                     "deepseek_reasoner",
                     "ollama",
                 ]
             else:
                 # M01_OCR, M02_SOURCE_INDEX, M07, M08, M10_SCOPED_PATCH
                 base = [
-                    "gemini_flash",
-                    "deepseek_chat",
                     "agy",
-                    "gemini_pro",
+                    "deepseek_chat",
+                    "gemini_flash",
                     "gemini_hydrogen",
+                    "gemini_pro",
                     "deepseek_reasoner",
                     "ollama",
                 ]
@@ -735,22 +735,22 @@ class FixedTaskRouter:
         }:
             base = [
                 "agy_orchestrator",
+                "agy_fast",
+                "deepseek_reasoner",
+                "deepseek_chat",
                 "gemini_hydrogen",
                 "gemini_pro",
-                "deepseek_reasoner",
-                "agy_fast",
                 "gemini_flash",
-                "deepseek_chat",
                 "ollama",
             ]
         elif task_code == M04_GEN_STANDARD:
             base = [
                 "agy_fast",
+                "agy_orchestrator",
                 "deepseek_chat",
                 "gemini_flash",
-                "agy_orchestrator",
-                "gemini_pro",
                 "gemini_hydrogen",
+                "gemini_pro",
                 "deepseek_reasoner",
                 "ollama",
             ]
@@ -758,11 +758,11 @@ class FixedTaskRouter:
             # M08_DUPLICATE_SCOPE_CHECK, M10_SCOPED_PATCH
             base = [
                 "agy_fast",
-                "gemini_flash",
-                "deepseek_chat",
                 "agy_orchestrator",
-                "gemini_pro",
+                "deepseek_chat",
+                "gemini_flash",
                 "gemini_hydrogen",
+                "gemini_pro",
                 "deepseek_reasoner",
                 "ollama",
             ]
@@ -770,6 +770,32 @@ class FixedTaskRouter:
         for extra in self.providers:
             if extra not in base and not (has_tiered_agy and extra == "agy"):
                 base.append(extra)
+
+        # Chính sách chung: AGY → DeepSeek → Gemini/pool → kênh chéo → Ollama.
+        # Giữ thứ tự model nhanh/sâu bên trong mỗi tầng theo đầu việc.
+        def tier(family: str) -> int:
+            if family.startswith("agy"):
+                return 0
+            if family.startswith("deepseek"):
+                return 1
+            if family.startswith("gemini"):
+                return 2
+            return 4 if family == "ollama" else 3
+
+        def model_family(family: str) -> str:
+            if family.startswith(("agy", "gemini")):
+                return "gemini"
+            if family.startswith("deepseek"):
+                return "deepseek"
+            return family
+
+        if task_code == M06_BLIND_SOLVE and gen:
+            # AGY chạy Gemini vẫn là cùng họ Gemini; đổi key/model không thành kiểm chéo.
+            base = [name for name in base if model_family(name) != model_family(gen)]
+        else:
+            base.sort(key=tier)
+        # Provider mở rộng cũng không được đứng sau phương án offline cuối cùng.
+        base = [name for name in base if name != "ollama"] + ["ollama"]
         return base
 
     async def __call__(

@@ -868,13 +868,23 @@ async function deleteBankItem(c, itemId) {
   c.toast('Đã xóa câu hỏi khỏi Ngân hàng.');
 }
 
+let analyticsRequest = 0;
 export async function openExamAnalytics(c) {
+  const request = ++analyticsRequest;
   const e = clone(c.exam());
+  if (!e?.questions?.some(q => String(q.stem || '').trim())) {
+    c.toast('Đề chưa có nội dung để phân tích.');
+    return;
+  }
+  const signature = JSON.stringify(e);
   c.modal(
     'Phân tích chất lượng & Ma trận đề',
     '<div class="busy"><span class="spinner"></span>Đang phân tích cấu trúc, mức độ nhận thức và đáp án của đề…</div>',
     `${esc(e.title)} · ${e.questions.length} câu`,
   );
+  const openedDialog = document.querySelector('#dialog');
+  const openedBody = openedDialog?.querySelector('.modal-body');
+  const pendingHTML = openedBody?.innerHTML;
   let report = null;
   let clientFallback = false;
   try {
@@ -884,7 +894,10 @@ export async function openExamAnalytics(c) {
     clientFallback = true;
   }
   const dialog = document.querySelector('#dialog');
-  if (!dialog?.open) return;
+  if (request !== analyticsRequest || !dialog?.open || dialog !== openedDialog
+      || dialog.querySelector('.modal-body') !== openedBody
+      || openedBody?.innerHTML !== pendingHTML
+      || JSON.stringify(c.exam()) !== signature) return;
   const body = dialog.querySelector('.modal-body');
   if (body) {
     body.innerHTML = renderAnalyticsModalHTML(report, e, {clientFallback});

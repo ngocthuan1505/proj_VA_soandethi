@@ -113,8 +113,15 @@ function showPendingPaper(c,flow,phase){
  if(flow.pendingPaper.dataset.phase!==phase)flow.pendingPaper.dataset.phase=phase;
  const message=phase==='error'?'Chưa soạn xong. Xem thông báo trong trợ lý.':phase==='running'?'Đang soạn đề theo ma trận…':'Bắt đầu soạn đề…',label=flow.pendingPaper.querySelector('.matrix-writing-message span');if(label.textContent!==message)label.textContent=message;
  scroll.classList.add('matrix-preview-active');if(!scroll.contains(flow.pendingPaper))scroll.append(flow.pendingPaper);
+ fitPreviewPaper(flow,scroll);
+}
+function fitPreviewPaper(flow,scroll){
+ const fit=()=>{const paper=flow.paper||flow.pendingPaper;if(!paper?.isConnected)return;const css=getComputedStyle(scroll),available=scroll.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)-4;paper.style.zoom=String(Math.max(.2,Math.min(1,available/(210*96/25.4))));};
+ if(flow.previewScroll!==scroll){flow.previewObserver?.disconnect();flow.previewScroll=scroll;flow.previewObserver=new ResizeObserver(fit);flow.previewObserver.observe(scroll);}
+ fit();
 }
 function clearPreview(flow){
+ flow.previewObserver?.disconnect();flow.previewScroll=null;
  clearPendingPaper(flow);
  flow.paper?.parentElement?.classList.remove('matrix-preview-active');
  const node=flow.paper?.querySelector('#matrix-preview');
@@ -345,6 +352,7 @@ export function mountMatrixChat(c){
   if(body&&!body.contains(flow.root))body.append(flow.root);
   if(flow.paper&&scroll){scroll.classList.add('matrix-preview-active');if(!scroll.contains(flow.paper))scroll.append(flow.paper);}
   if(flow.pendingPaper&&scroll){scroll.classList.add('matrix-preview-active');if(!scroll.contains(flow.pendingPaper))scroll.append(flow.pendingPaper);}
+  if(scroll&&(flow.paper||flow.pendingPaper))fitPreviewPaper(flow,scroll);
   flow.controller?.refresh();
  }else if(c.getState().matrixChatExamId===c.exam().id&&!restoring.has(c.exam().id)){
   const examId=c.exam().id;restoring.add(examId);queueMicrotask(async()=>{try{if(c.exam().id===examId)await openMatrixChat(c);}catch(error){c.toast(error.message);}finally{restoring.delete(examId);}});

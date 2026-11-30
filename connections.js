@@ -149,7 +149,7 @@ export function renderProvidersHealthHTML(health,fallback={config:{}}){
 }
 
 export function formatProviderTestResultHTML(provider,result){
- const ok=Boolean(result?.ok||result?.reachable||result?.available);
+ const ok=typeof result?.ok==='boolean'?result.ok:Boolean(result?.available||result?.reachable);
  const rawMsg=String(result?.message||result?.error||(ok?'Kết nối thành công':'Chưa kết nối được'));
  const msg=ok?rawMsg:(translateProviderErrorMessage(provider,rawMsg)||rawMsg);
  const models=Array.isArray(result?.models)?result.models.map(m=>typeof m==='string'?m:m?.name).filter(Boolean):(Array.isArray(result?.chatModels)?result.chatModels:[]);

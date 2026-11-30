@@ -239,25 +239,139 @@ def normalize_agy_json_schema(schema: dict[str, Any] | None) -> dict[str, Any] |
     return normalized
 
 
+_AGY_DETECT_CACHE: tuple[str, float] | None = None
+_AGY_DETECT_CACHE_TTL_SEC = 30.0
+
+
+def _is_valid_agy_exe(path: Path) -> bool:
+    return path.is_file() and path.name.lower() in _ALLOWED_EXE_NAMES
+
+
+def _windows_registry_agy_candidates() -> list[Path]:
+    """Đọc các đường dẫn cài đặt AGY / PATH từ Windows Registry khi process thiếu PATH mới."""
+    if not _is_windows():
+        return []
+    try:
+        import winreg
+    except ImportError:
+        return []
+    candidates: list[Path] = []
+    app_path_keys = (
+        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\App Paths\agy.exe"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\App Paths\agy.exe"),
+    )
+    for hive, subkey in app_path_keys:
+        try:
+            with winreg.OpenKey(hive, subkey) as key:
+                val, _ = winreg.QueryValueEx(key, "")
+                if isinstance(val, str) and val.strip():
+                    candidates.append(Path(val.strip().strip('"')))
+        except OSError:
+            pass
+    env_keys = (
+        (winreg.HKEY_CURRENT_USER, r"Environment"),
+        (
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        ),
+    )
+    for hive, subkey in env_keys:
+        try:
+            with winreg.OpenKey(hive, subkey) as key:
+                raw_path, _ = winreg.QueryValueEx(key, "Path")
+                if isinstance(raw_path, str):
+                    for entry in raw_path.split(os.pathsep):
+                        expanded = os.path.expandvars(entry.strip().strip('"'))
+                        if expanded:
+                            base = Path(expanded)
+                            for exe_name in ("agy.exe", "agy.cmd", "agy"):
+                                candidates.append(base / exe_name)
+        except OSError:
+            pass
+    return candidates
+
+
 def detect_agy_cli(custom_path: str = "") -> str | None:
-    """Phát hiện đường dẫn thực thi AGY CLI hợp lệ trên máy."""
-    cleaned = str(custom_path or "").strip()
+    """Tự động phát hiện đường dẫn thực thi AGY CLI hợp lệ trên máy người dùng."""
+    global _AGY_DETECT_CACHE
+    cleaned = str(custom_path or "").strip().strip('"')
     if cleaned:
-        candidate = Path(cleaned)
-        if candidate.is_file() and candidate.name.lower() in _ALLOWED_EXE_NAMES:
+        candidate = Path(os.path.expandvars(cleaned)).expanduser()
+        if _is_valid_agy_exe(candidate):
             return str(candidate.resolve())
         return None
-    found = shutil.which("agy")
-    if found:
-        return found
-    local_app = os.environ.get("LOCALAPPDATA", "").strip()
-    if local_app:
-        local_candidate = Path(local_app) / "agy" / "bin" / "agy.exe"
-        if local_candidate.is_file():
-            return str(local_candidate.resolve())
-    home_candidate = Path.home() / "AppData" / "Local" / "agy" / "bin" / "agy.exe"
-    if home_candidate.is_file():
-        return str(home_candidate.resolve())
+
+    now = time.monotonic()
+    env_override = (
+        os.environ.get("AGY_CLI_PATH", "").strip()
+        or os.environ.get("ANTIGRAVITY_CLI_PATH", "").strip()
+    )
+    if env_override:
+        candidate = Path(os.path.expandvars(env_override.strip('"'))).expanduser()
+        if _is_valid_agy_exe(candidate):
+            resolved = str(candidate.resolve())
+            _AGY_DETECT_CACHE = (resolved, now)
+            return resolved
+
+    if _AGY_DETECT_CACHE is not None:
+        cached_path, cached_at = _AGY_DETECT_CACHE
+        if now - cached_at < _AGY_DETECT_CACHE_TTL_SEC and _is_valid_agy_exe(Path(cached_path)):
+            return cached_path
+
+    for cmd_name in ("agy", "agy.exe", "agy.cmd"):
+        found = shutil.which(cmd_name)
+        if found and _is_valid_agy_exe(Path(found)):
+            resolved = str(Path(found).resolve())
+            _AGY_DETECT_CACHE = (resolved, now)
+            return resolved
+
+    candidates: list[Path] = []
+    home = Path.home()
+    if _is_windows():
+        local_app = Path(os.environ.get("LOCALAPPDATA", "").strip() or (home / "AppData" / "Local"))
+        roaming_app = Path(os.environ.get("APPDATA", "").strip() or (home / "AppData" / "Roaming"))
+        prog_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+        prog_x86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+        search_dirs = [
+            local_app / "agy" / "bin",
+            local_app / "Programs" / "antigravity" / "bin",
+            local_app / "Programs" / "antigravity" / "resources" / "app" / "bin",
+            local_app / "Programs" / "Antigravity" / "bin",
+            local_app / "Programs" / "Antigravity" / "resources" / "app" / "bin",
+            roaming_app / "Antigravity" / "bin",
+            roaming_app / "npm",
+            home / ".agy" / "bin",
+            home / ".antigravity" / "bin",
+            home / ".local" / "bin",
+            home / ".bun" / "bin",
+            home / ".volta" / "bin",
+            local_app / "Microsoft" / "WinGet" / "Links",
+            prog_files / "Antigravity" / "bin",
+            prog_x86 / "Antigravity" / "bin",
+        ]
+        for directory in search_dirs:
+            for exe_name in ("agy.exe", "agy.cmd", "agy.bat", "agy"):
+                candidates.append(directory / exe_name)
+        candidates.extend(_windows_registry_agy_candidates())
+    else:
+        search_dirs = [
+            Path("/usr/local/bin"),
+            Path("/opt/homebrew/bin"),
+            home / ".local" / "bin",
+            home / ".agy" / "bin",
+            home / ".antigravity" / "bin",
+        ]
+        for directory in search_dirs:
+            candidates.append(directory / "agy")
+
+    for candidate in candidates:
+        try:
+            if _is_valid_agy_exe(candidate):
+                resolved = str(candidate.resolve())
+                _AGY_DETECT_CACHE = (resolved, now)
+                return resolved
+        except OSError:
+            continue
     return None
 
 

@@ -1,13 +1,22 @@
 import katex from './assets/katex/katex.mjs';
 import {esc} from './core.js';
+import {canonicalMathLatex,proseMathNotation,parenthesizeMathUnits} from './math-notation.js';
 export function mathParts(text){const result=[],s=String(text||'').replace(/\\\[([\s\S]*?)\\\]/g,'$$$$$1$$$$').replace(/\\\(([\s\S]*?)\\\)/g,'$$$1$$');const re=/\$\$([\s\S]+?)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$/g;let last=0,m;while((m=re.exec(s))){if(m.index>last)result.push({text:s.slice(last,m.index)});result.push({latex:m[1]||m[2],display:!!m[1]});last=re.lastIndex;}if(last<s.length)result.push({text:s.slice(last)});return result;}
 export function validateMath(text){if(/\\\\[_]/.test(text))throw Error('Công thức có ký tự gạch chéo thừa.');if(/```/.test(text))throw Error('Nội dung còn chứa khối mã.');for(const part of mathParts(text))if(part.latex)katex.renderToString(part.latex,{throwOnError:true,trust:false,displayMode:part.display,strict:'ignore'});const dollars=String(text).replace(/\\\$/g,'').split('$').length-1;if(dollars%2)throw Error('Công thức còn thiếu dấu đóng.');}
-export function richTextHTML(text){return mathParts(text).map(p=>p.latex?katex.renderToString(p.latex,{throwOnError:false,trust:false,displayMode:p.display,strict:'ignore'}):esc(p.text).replace(/\n/g,'<br>')).join('');}
+export function richTextHTML(text){return mathParts(explanationMathText(text)).map(p=>p.latex?katex.renderToString(p.latex,{throwOnError:false,trust:false,displayMode:p.display,strict:'ignore'}):esc(p.text).replace(/\n/g,'<br>')).join('');}
+// Chuẩn hóa ký hiệu ở lớp trình bày; không sửa giá trị hay tự giải lại bài.
+export function explanationMathText(text){
+ const raw=String(text||'');
+ const labeled=(raw.match(/(?:^|\s)[a-d][).]\s/gu)||[]).length>1?raw.replace(/(^|\s+)([a-d])[).]\s/gu,(_,space,label)=>(label==='a'?space:'\n')+label+'. '):raw;
+ const source=labeled.replace(/(?<=[A-Za-z0-9)}])\s*\\\*\s*(?=[A-Za-z0-9(√])/g,' * ').replace(/\$([A-Za-z0-9 +*/=−.-]+)\$(?=[(^_])/g,'$1');
+ const result=mathParts(source).map(part=>part.latex?(part.display?'$$':'$')+canonicalMathLatex(part.latex)+(part.display?'$$':'$'):part.text.split(/(https?:\/\/\S+|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|`[^`]*`)/g).map((chunk,index)=>index%2?chunk:proseMathNotation(parenthesizeMathUnits(chunk))).join('')).join('');
+ return result.split(/(https?:\/\/\S+|`[^`]*`)/g).map((chunk,index)=>index%2?chunk:parenthesizeMathUnits(chunk)).join('');
+}
 export function diffContentHTML(field,value){
  if(field==='rubric'&&Array.isArray(value))return value.map((r,i)=>`<p><b>Bước ${i+1}.</b> ${richTextHTML(r.text)} <span class="diff-points">(${esc(r.points)} điểm)</span></p>`).join('');
  if(field==='options'&&Array.isArray(value))return value.map((text,i)=>`<p><b>${esc('ABCD'[i]||i+1)}.</b> ${richTextHTML(text)}</p>`).join('');
  if(field==='answer'&&Number.isInteger(value)&&value>=0&&value<4)return 'ABCD'[value];
- if(field==='truthValues'&&Array.isArray(value))return value.map((v,i)=>`${i+1}. ${v?'Đúng':'Sai'}`).join(' · ');
+ if(field==='truthValues'&&Array.isArray(value))return value.map((v,i)=>`${String.fromCharCode(97+i)}. ${v?'Đúng':'Sai'}`).join('<br>');
  return typeof value==='string'?richTextHTML(value):esc(JSON.stringify(value,null,2));
 }
 // A restricted polynomial parser: no eval, function calls, property access or arbitrary symbols.

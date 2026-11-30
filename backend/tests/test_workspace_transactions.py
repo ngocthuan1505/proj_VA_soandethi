@@ -17,7 +17,7 @@ from mach_backend.ai_contract import AIError
 from mach_backend.local_workspace import create_app
 from mach_backend.matrix_agent import sha256_json
 from mach_backend.patch_confirmation import PendingGeneration, confirm_patch
-from mach_backend.workspace_store import WorkspaceTransaction
+from mach_backend.workspace_store import WorkspaceTransaction, system_report_passed
 
 
 @pytest.fixture
@@ -60,6 +60,38 @@ def test_discard_cannot_reverse_an_already_saved_proposal(ready):
     before = client.get("/api/kv?key=state").json()["value"]
     assert client.post(base + "/discard", json={}).status_code == 409
     assert client.get("/api/kv?key=state").json()["value"] == before
+
+
+def test_generated_questions_keep_system_check_for_current_version(ready):
+    client, exam, base, result = ready
+    client.post(
+        base + "/confirm", json={"baseRevision": 1, "teacherConfirmation": True}
+    ).raise_for_status()
+    saved = client.app.state.store.exam(exam["id"])[1]
+    for question in saved["questions"]:
+        assert question["check"]["version"] == question["v"]
+        assert question["check"]["status"] == "consistent"
+        assert question["check"]["jobId"] == result["jobId"]
+        assert question["check"]["problems"] == []
+        assert question.get("approval") is None
+
+
+def test_missing_or_unknown_system_check_cannot_be_overridden_by_teacher(ready):
+    client, exam, base, result = ready
+    store = client.app.state.store
+    key = "matrix-agent-result:" + result["jobId"]
+    metadata = store.get(key)["value"]
+    valid_report = deepcopy(metadata["report"])
+    assert system_report_passed(valid_report)
+    valid_report["checks"][0]["status"] = "UNKNOWN"
+    assert not system_report_passed(valid_report)
+    metadata["report"] = {"ok": True}
+    store.put(key, metadata)
+    before = store.exam(exam["id"])[1]
+    response = client.post(base + "/confirm", json={"baseRevision": 1, "teacherConfirmation": True})
+    assert response.status_code == 409
+    assert store.exam(exam["id"])[1] == before
+    assert not system_report_passed({"ok": True, "batches": []})
 
 
 def test_discard_cannot_target_a_different_exam(ready):

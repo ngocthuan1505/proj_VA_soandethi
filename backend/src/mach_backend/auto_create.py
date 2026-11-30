@@ -970,7 +970,8 @@ def _build_auto_router(
         getattr(provider, "gemini_key", "") and getattr(provider, "gemini_free_tier", False)
     )
     has_ds = bool(getattr(provider, "deepseek_key", ""))
-    has_live = has_agy or has_gemini or has_ds
+    local_model = getattr(provider, "model", "")
+    has_live = has_agy or has_ds or has_gemini or bool(local_model)
     if not has_live:
         return None, False
 
@@ -1421,10 +1422,31 @@ def register_auto_create_routes(
                                 )
                             raise AIError(
                                 "provider_unconfigured",
-                                "Chưa cấu hình kênh AI trực tuyến; dùng sinh dự phòng xác định.",
+                                "Hệ thống chưa bật dịch vụ AI dùng chung. Quản trị viên cần kết nối model ở backend; giáo viên không cần nhập API hay cài AGY.",
                             )
 
                         # ===== PHA 1: PLAN =====
+                        active_tier_label = (
+                            "AGY CLI (ưu tiên)"
+                            if getattr(active_provider, "agy_available", False)
+                            else "DeepSeek API"
+                            if getattr(active_provider, "deepseek_key", "")
+                            else "Gemini API"
+                            if getattr(active_provider, "gemini_key", "")
+                            else "Ollama cục bộ"
+                        )
+                        yield _sse_frame(
+                            "thought",
+                            {
+                                "id": "plan-start",
+                                "kind": "thinking",
+                                "title": "Phân tích yêu cầu & chọn tầng mô hình",
+                                "detail": (
+                                    f"Đang đọc ma trận/yêu cầu môn {inferred['subject']} "
+                                    f"lớp {inferred['grade']} và điều phối qua {active_tier_label}."
+                                ),
+                            },
+                        )
                         yield _sse_frame(
                             "step",
                             {
@@ -1481,6 +1503,22 @@ def register_auto_create_routes(
                         exam_minutes = int(meta.get("minutes") or inferred["minutes"])
 
                         yield _sse_frame(
+                            "thought",
+                            {
+                                "id": "plan-done",
+                                "kind": "tool" if sources else "thinking",
+                                "title": f"Hoàn tất khung đề {len(slots)} câu",
+                                "detail": (
+                                    f"Đã phân bổ {len(matrix_rows)} chủ đề"
+                                    + (
+                                        f" và đối chiếu {len(sources)} nguồn tài liệu."
+                                        if sources
+                                        else " theo chuẩn chương trình."
+                                    )
+                                ),
+                            },
+                        )
+                        yield _sse_frame(
                             "step",
                             {
                                 "phase": "plan",
@@ -1498,6 +1536,18 @@ def register_auto_create_routes(
 
                         # ===== PHA 2: SWARM (SONG SONG asyncio.gather + Semaphore(3)) =====
                         batches = partition_auto_batches(slots)
+                        yield _sse_frame(
+                            "thought",
+                            {
+                                "id": "swarm-start",
+                                "kind": "thinking",
+                                "title": f"Sinh song song {len(batches)} lô câu hỏi",
+                                "detail": (
+                                    f"Chia {len(slots)} câu thành {len(batches)} lô "
+                                    "theo mức độ Nhận biết → Vận dụng cao để tối ưu tốc độ và chất lượng."
+                                ),
+                            },
+                        )
                         yield _sse_frame(
                             "step",
                             {
@@ -1691,6 +1741,18 @@ def register_auto_create_routes(
                         )
 
                         # ===== PHA 3: GOAL (KIỂM ĐỊNH & TỰ SỬA TỐI ĐA 2 VÒNG) =====
+                        yield _sse_frame(
+                            "thought",
+                            {
+                                "id": "goal-start",
+                                "kind": "thinking",
+                                "title": "Kiểm định đáp án & thang điểm 10,00",
+                                "detail": (
+                                    f"Đang đối chiếu cấu trúc {len(ordered_questions)} câu, "
+                                    "kiểm tra trùng lặp ý và tính nhất quán của lời giải."
+                                ),
+                            },
+                        )
                         yield _sse_frame(
                             "step",
                             {

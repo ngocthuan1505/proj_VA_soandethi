@@ -86,6 +86,7 @@ from mach_backend.local_documents import (
     preview_exam_variant,
 )
 from mach_backend.matrix_import import matrix_slots, read_matrix
+from mach_backend.matrix_sources import automatic_matrix_sources
 from mach_backend.matrix_templates import install_matrix_templates
 from mach_backend.omr_sheet import OmrSheetRequest, export_omr_sheet
 from mach_backend.patch_confirmation import PendingGeneration, confirm_patch
@@ -253,7 +254,7 @@ class Approval(BaseModel):
     baseRevision: int = Field(ge=1)
     sourceText: str = Field(max_length=12000)
     sourceName: str = Field(min_length=1, max_length=200)
-    sourceMode: Literal["provided", "general"] = "provided"
+    sourceMode: Literal["provided", "general", "auto"] = "provided"
     sources: list[SelectedSource] = Field(default_factory=list, max_length=12)
 
 
@@ -704,7 +705,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     async def loopback_boundary(request: Request, call_next):
         host = request.headers.get("host", "").split(":")[0]
         origin = request.headers.get("origin")
-        if host not in {"127.0.0.1", "localhost", "testserver"}:
+        # Only account-isolated child apps may accept the explicitly allowed team hosts.
+        allowed = {item.strip().lower() for item in os.environ.get("MACH_TEAM_ALLOWED_HOSTS", "").split(",") if item.strip() and item.strip() != "*"} if (account_info or {}).get("teamMode") else set()
+        if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
             if not (is_public_room_path(request.url.path) and _lan_rooms_enabled()):
                 return JSONResponse({"error": "Bản này chỉ dùng tại máy."}, 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"} and origin != str(
@@ -2684,7 +2687,16 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     http_status=400,
                 )
             sources = ()
-            if attached:
+            source_name = request.sourceName
+            if request.sourceMode == "auto":
+                if attached or request.sourceText.strip():
+                    raise AIError("invalid_source", "Tự tìm nguồn không nhận nguồn nhập riêng.")
+                sources, source_name = automatic_matrix_sources(exam, owner_id, db)
+                if strict_teacher and not sources:
+                    raise AIError(
+                        "missing_source", "Chưa có tài liệu giáo viên phù hợp với ma trận."
+                    )
+            elif attached:
                 exam_docs_map = {
                     str(doc.get("id") or doc.get("sourceId") or "").strip(): doc
                     for doc in (exam.get("docs") or [])
@@ -2721,7 +2733,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 )
             source_text = "\n\n".join(s.text for s in sources)
             feedback = store.prior_feedback(exam_id, source_text, db)
-            plan = plan_from_exam(exam, general=request.sourceMode == "general", feedback=feedback)
+            plan = plan_from_exam(exam, general=not bool(sources), feedback=feedback)
             plan_dict = plan.model_dump(mode="json", exclude_none=True)
             store.put("matrix:" + str(exam_id), plan_dict, db=db)
             store.put(
@@ -2729,8 +2741,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 [source.model_dump(mode="json") for source in sources],
                 db=db,
             )
-            store.put("matrix-source-name:" + str(exam_id), request.sourceName, db=db)
+            store.put("matrix-source-name:" + str(exam_id), source_name or "Kiến thức chung", db=db)
             return {
+                "sourceMode": "provided" if sources else "general",
+                "sourceNotice": "Đã tự chọn nguồn phù hợp; AI sẽ gắn trích dẫn theo từng câu."
+                if sources
+                else "Chưa có nguồn phù hợp; câu sinh theo kiến thức chung chưa có nguồn đối chiếu.",
                 "baseRevision": exam["revision"],
                 "plan": plan_dict,
                 "sources": [
