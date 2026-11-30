@@ -132,6 +132,23 @@ class ExtendedCallBudget(CallBudget):
         return (self.seconds - (time.monotonic() - self.started)) <= reserve_seconds
 
 
+def matrix_run_policy(
+    policy: RunPolicy | ExtendedRunPolicy, *, slot_count: int, batch_count: int
+) -> RunPolicy | ExtendedRunPolicy:
+    """Tính ngân sách toàn lượt cho ma trận dài theo chi phí sinh, rà và sửa."""
+    if slot_count <= 6 or (
+        isinstance(policy, ExtendedRunPolicy) and policy.timePreset in {"fast", "custom"}
+    ):
+        return policy
+    # Dự trù rà riêng từng câu trên Ollama và chừa lượt sửa/chuyển kênh cho batch.
+    spec = policy.model_dump()
+    spec.update(
+        maxModelCalls=min(240, max(policy.maxModelCalls, 6 * batch_count + 3 * slot_count)),
+        timeoutSeconds=max(policy.timeoutSeconds, min(3600, 75 * batch_count + 6 * slot_count)),
+    )
+    return ExtendedRunPolicy.model_validate(spec)
+
+
 CHECK_NAMES = (
     "validate_schema",
     "check_matrix_and_scoring",

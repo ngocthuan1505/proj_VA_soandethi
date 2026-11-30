@@ -396,7 +396,10 @@ class WorkspaceTransaction:
                     for source in sources
                 ],
             }
+        changed_ids = {str(question_id) for question_id in receipt.changedQuestionIds}
         for q in exam["questions"]:
+            if q.get("id") not in changed_ids:
+                continue
             evidence = q.get("evidence", [])
             q["source"] = (
                 {

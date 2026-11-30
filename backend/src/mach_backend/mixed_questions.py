@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import Field
 
 from mach_backend.ai_contract import AIError, BlockText, ContractModel
-from mach_backend.ai_questions import Answer, RubricStep, validate_answer
+from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS, Answer, RubricStep, validate_answer
 
 TRUEFALSE_ANSWER_GUIDE = (
     "truefalse dùng đúng bốn ký tự 1/0 theo thứ tự nhận định (1010 là đúng,sai,đúng,sai); "
@@ -21,7 +21,9 @@ ANSWER_GUIDE = (
     "mcq và truefalse có bốn options khác nhau; short/essay có options=[]. "
     "Với truefalse, stem yêu cầu xét đúng/sai; mỗi option là một mệnh đề đầy đủ "
     "có thể đánh giá độc lập, không viết bốn phương án để chọn một. "
-    "Mỗi câu có rubric gồm text và pointsQ4 (đơn vị 0,25 điểm), tổng bằng pointsQ4 của slot. "
+    "Mỗi câu có rubric gồm text và điểm từng bước. Dùng pointsQ4 (đơn vị 0,25 điểm) "
+    "nếu slot có pointsQ4, hoặc points (điểm thập phân) nếu slot có points. "
+    "Tổng barem phải đúng điểm của slot. "
     "Tự luận có lời giải hoàn chỉnh và barem từng bước; không thay bằng 'chọn đúng'."
 )
 
@@ -36,7 +38,9 @@ class MixedDraftQuestion(ContractModel):
 
 
 class MixedDraftBatch(ContractModel):
-    questions: Annotated[tuple[MixedDraftQuestion, ...], Field(min_length=1, max_length=30)]
+    questions: Annotated[
+        tuple[MixedDraftQuestion, ...], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS)
+    ]
 
 
 def decode_answer(kind, value, *, uncertain=False) -> Answer:

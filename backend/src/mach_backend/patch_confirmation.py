@@ -266,6 +266,28 @@ def generated_question_snapshot(question: GeneratedQuestion) -> ExamSnapshot:
     return data
 
 
+def matrix_repair_question(job: GenerateJob, exam: ExamSnapshot) -> ExamSnapshot:
+    target = job.repairTarget
+    assert target is not None
+    questions = exam.get("questions")
+    if not isinstance(questions, list) or target.ordinal >= len(questions):
+        raise changed_snapshot()
+    question = questions[target.ordinal]
+    if (
+        not isinstance(question, dict)
+        or question.get("id") != str(target.questionId)
+        or type(question.get("v")) is not int
+        or question["v"] != target.questionVersion
+    ):
+        raise changed_snapshot()
+    slot = job.generation_slots[0]
+    if (question.get("slotId") is not None and question["slotId"] != slot.slotId) or (
+        question.get("ordinal") is not None and question["ordinal"] != target.ordinal
+    ):
+        raise changed_snapshot()
+    return question
+
+
 def apply_generation(state: ConfirmationState) -> tuple[ExamSnapshot, PatchReceipt]:
     if not isinstance(state.pending, PendingGeneration):
         raise AIError("invalid_result", "Đề xuất không thuộc thao tác sinh đề.")
@@ -278,8 +300,24 @@ def apply_generation(state: ConfirmationState) -> tuple[ExamSnapshot, PatchRecei
         include=set(GenerationPlan.model_fields)
     ):
         raise AIError("plan_not_approved", "Cấu trúc sinh đề chưa được duyệt hoặc đã thay đổi.")
-    questions = [generated_question_snapshot(question) for question in proposal.questions]
     revision = job.baseRevision + 1
+    if (target := job.repairTarget) is not None:
+        matrix_repair_question(job, exam)
+        existing = exam["questions"]
+        assert isinstance(existing, list)
+        replacement = generated_question_snapshot(proposal.questions[0])
+        replacement.update(id=str(target.questionId), v=target.questionVersion + 1)
+        existing[target.ordinal] = replacement
+        exam.update(revision=revision, draftStatus="draft")
+        return exam, PatchReceipt(
+            jobId=job.jobId,
+            examId=job.examId,
+            baseRevision=job.baseRevision,
+            revision=revision,
+            changedQuestionIds=(target.questionId,),
+        )
+
+    questions = [generated_question_snapshot(question) for question in proposal.questions]
     exam["questions"] = [question for question in questions]
     exam.update(
         revision=revision,

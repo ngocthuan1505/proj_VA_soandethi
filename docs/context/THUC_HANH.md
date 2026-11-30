@@ -4,6 +4,13 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+### 30/11/2026 · t8 · Sinh và sửa đúng ô ma trận
+
+- [Ngân sách t8](../../backend/src/mach_backend/poc_policy.py) dự trù lượt gọi và thời hạn chung theo số slot và batch thực tế, có tính đến lượt rà từng câu của Ollama. [Luồng ma trận](../../backend/src/mach_backend/matrix_agent.py) giữ chương, YCCĐ, dạng, mức và điểm của ô đã duyệt. Phản hồi kiểm có thể dùng `matrixOrdinal` để đối chiếu vị trí toàn đề khi sửa theo `ordinal` cục bộ của batch.
+- Endpoint `POST /api/exams/{exam_id}/proposals/generate` nhận thêm `repairTarget` gồm `ordinal` bắt đầu từ 0 trên toàn ma trận, `questionId` và `questionVersion`, cùng `baseRevision` hiện có. Khi giáo viên xác nhận, backend chỉ thay nội dung câu đích, giữ UUID và tăng phiên bản. Sai vị trí hoặc phiên bản trả 409. [Xác nhận đề xuất](../../backend/src/mach_backend/patch_confirmation.py).
+- [Ca kiểm t8](../../backend/tests/test_matrix_sizes.py) qua HTTP với model giả lập khớp từng ô, chương, YCCĐ, dạng, mức và barem trên 20/21/22/40/50 câu. Ca 50 chạy 17 batch và 51 lượt model. Lượt sửa một ô giữ UUID đích và bảo toàn các câu ngoài ô, gồm rich document và nguồn đã gắn. Toàn bộ pytest đạt 1.225 ca và 3 ca con, bỏ qua 5 ca. Node v24 đạt 15 ca ma trận và `check:team` 14/14. `uv sync --frozen`, Ruff và ty đạt. Skill sử dụng gồm `modern-python`, `python-testing-patterns` và `security-best-practices`.
+- Bên lý thuyết có thể dẫn kết quả làm bằng chứng về hợp đồng ma trận và tính nguyên vẹn khi sửa. Tích hợp nút sửa trên giao diện và kiểm định nội dung bằng provider thật là các bước còn lại.
+
 ### 30/11/2026 · t2 · Gemini và probe khóa dự phòng
 
 - [Adapter Gemini](../../backend/src/mach_backend/gemini_model.py) dùng `json_object` với JSON Schema trong prompt cho schema có union hoặc tham chiếu. Python tiếp tục kiểm cấu trúc, công cụ và đáp án theo hợp đồng hiện hành. Log lưu phản hồi đã che khóa và action chuẩn hóa để audit đối chiếu quá trình sửa. Adapter tự cấp `CallBudget` tối đa 64 lượt khi bên gọi chưa truyền ngân sách.
