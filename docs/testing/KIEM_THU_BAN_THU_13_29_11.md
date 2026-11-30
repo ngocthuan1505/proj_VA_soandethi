@@ -17,8 +17,11 @@ Máy kiểm: Windows 11, Chrome 158 (headless qua `playwright-core` của repo),
 | T01 · tạo đề, lưu, mở lại (Chrome, có vá `.mjs`) | Đạt. Nội dung gõ vào câu mới còn nguyên sau khi tải lại |
 | T02 · sửa một đoạn, hoàn tác | Đạt theo tiêu chí, có góp ý L03 |
 | T03 · xuất Word/PDF học sinh và giáo viên | Đạt về đáp án: bản học sinh không lộ đáp án, bản giáo viên có đáp án. Đã mở bằng mắt cả 4 tệp, có góp ý L06, L07 |
-| Ngân hàng câu hỏi, Phòng thi (mở hộp thoại) | Mở được, 0 lỗi console. Chưa thử luồng đầy đủ |
-| T04 · sinh đề bằng AI | Chưa kiểm (cần khóa AI được cấp phép) |
+| Phòng thi, luồng đầy đủ (30/11) | Đạt: mở phòng, học sinh vào làm trên khổ điện thoại, tự chấm trắc nghiệm, chấm tự luận tay, giám sát, thống kê, tải Excel. Góp ý L08 về Excel |
+| Ngân hàng câu hỏi: lưu rồi chèn lại (30/11) | Đạt: giữ barem, Ctrl+Z/Ctrl+Y được, còn sau khi tải lại |
+| Chế độ tài khoản cổng 4185 (30/11) | Đạt: tách kho theo tài khoản, mã mời dùng một lần, phân quyền quản trị, sai mật khẩu, đăng xuất |
+| Mở Word trực tiếp, sửa công thức (30/11) | Đạt: công thức là OMML thật, sửa được và giữ sau khi lưu, mở lại |
+| T04 · sinh đề bằng AI | **Chưa chạy được với AI thật**: máy có Ollama nhưng chưa có model, chưa có khóa Gemini/DeepSeek. Cổng xin phép và thông báo lỗi đã kiểm (L09) |
 | T05 · thử lại lỗi đã biết | Lỗi `.mjs` của Bản thử 59 vẫn còn (L01) |
 | `scripts/mo-app-local.py`, bước đối chiếu `?ui=` | **Lỗi** L05: luôn báo server là bản cũ |
 
@@ -129,12 +132,81 @@ backend\.venv\Scripts\python.exe -c "import mimetypes,sys,uvicorn; mimetypes.add
 
 - Hộp thoại xuất và cổng xác nhận: khi đề còn câu chưa duyệt hoặc câu tự luận chưa có barem, app hiện "Xác nhận xuất" với hai lựa chọn "Quay lại duyệt câu" và "Vẫn tải bản nháp". Ảnh: [`X-hop-thoai-xuat.png`](minh-chung-ban-thu-13/X-hop-thoai-xuat.png).
 - Bản học sinh không có đáp án (đã đọc chữ trong Word và xem PDF). Ảnh: [`X-pdf-hoc-sinh-trang2.png`](minh-chung-ban-thu-13/X-pdf-hoc-sinh-trang2.png).
-- Ngân hàng câu hỏi mở được, có bộ lọc môn, lớp, dạng, mức độ. Ảnh: [`N-ngan-hang-cau-hoi.png`](minh-chung-ban-thu-13/N-ngan-hang-cau-hoi.png).
-- Phòng thi mở được và chặn mở phòng khi đề có lỗi chặn ("Câu tự luận 1 chưa có barem chấm điểm"). Ảnh: [`P-phong-thi.png`](minh-chung-ban-thu-13/P-phong-thi.png).
+- Phòng thi chặn mở phòng khi đề có lỗi chặn ("Câu tự luận 1 chưa có barem chấm điểm"). Với đề mẫu Địa lí 10, hộp Phòng thi cũng hiện chuỗi `check.status='review'` như L07.
+
+### L08 · Bảng điểm Excel ghi thời gian dạng số mili-giây và trạng thái tiếng Anh (trung bình)
+
+**Bước làm lại**: Phòng thi → chọn phòng → "Thống kê & Excel" → "Tải bảng điểm Excel (.xlsx)".
+
+**Thực tế**: tệp `BangDiem_XBRKXU.xlsx` có điểm đúng với màn hình. Nhưng:
+
+- Cột `BatDau` và `NopBai` ghi số như `1796027469261`, không phải ngày giờ.
+- Cột `TrangThai` ghi `in_progress`, `submitted`; cột `TrangThaiCham` ghi `auto_graded`.
+- Tên cột không dấu (`HoTen`, `DiemTuDong`).
+- Bài đang làm dở cũng ghi `auto_graded` với 0 điểm.
+
+**Đề xuất**: ghi ngày giờ dạng Excel hiểu được theo giờ Việt Nam, dịch trạng thái sang tiếng Việt, đặt tên cột có dấu hoặc thêm một hàng tiêu đề có dấu. Nếu cần tên cột không dấu để nhập vào hệ thống khác thì ghi rõ trong tài liệu.
+
+**Minh chứng**: [`P7-thong-ke-excel.png`](minh-chung-ban-thu-13/P7-thong-ke-excel.png). Tệp Excel chứa tên học sinh thử nên chưa đưa vào repo.
+
+### L09 · Khi chưa có model AI, trợ lý chỉ báo "Ollama trả HTTP 404" (thấp)
+
+**Bước làm lại**: máy có Ollama đang chạy nhưng chưa tải model, app chưa có khóa Gemini/DeepSeek. Tạo đề mới → gõ yêu cầu vào ô Trợ lý → Enter → "Cho phép và gửi ngay".
+
+**Thực tế**: trợ lý trả lời "Ollama trả HTTP 404." App cấu hình mặc định model `qwen2.5:3b`, nhưng `GET /api/tags` của Ollama trả `{"models":[]}`. Thông báo không nói thiếu model nào và không chỉ cách sửa. Không có yêu cầu nào ra khỏi máy.
+
+**Đề xuất**: khi Ollama trả 404, báo "Chưa có model `qwen2.5:3b` trong Ollama. Chạy `ollama pull qwen2.5:3b` hoặc mở Kết nối để chọn nhà cung cấp khác."
+
+**Minh chứng**: [`AI0-khong-co-nha-cung-cap.png`](minh-chung-ban-thu-13/AI0-khong-co-nha-cung-cap.png) (cổng xin phép trước khi gửi), [`AI1-sau-cho-phep.png`](minh-chung-ban-thu-13/AI1-sau-cho-phep.png).
+
+### Phòng thi: luồng đầy đủ (đạt)
+
+Kiểm ngày 30/11 trên kho trống ở cổng 4192 (có vá `.mjs`). Học sinh dùng khổ 390×844, tên học sinh đều là tên thử.
+
+1. Đề mẫu Địa lí 10 bị chặn mở phòng vì Câu 2 cố tình sai đáp án. Sửa đáp án Câu 2 sang C thì mở phòng được, có mã `XBRKXU`, đường dẫn `/phong-thi/XBRKXU` và mã QR. Ảnh: [`P2-mo-phong-co-ma.png`](minh-chung-ban-thu-13/P2-mo-phong-co-ma.png).
+2. Học sinh nhập tên, lớp, bấm "Bắt đầu làm bài". Mỗi học sinh nhận mã đề khác nhau (101, 102, …), thứ tự câu và phương án được trộn. Ảnh: [`P3-hoc-sinh-dang-lam.png`](minh-chung-ban-thu-13/P3-hoc-sinh-dang-lam.png).
+3. Nộp bài: app hỏi lại khi còn câu chưa làm. Bài đúng cả 4 câu được 4/4, bài sai 2 câu được 2/4, khớp khóa đáp án. Ảnh: [`P4-hoc-sinh-dung-het-4-4.png`](minh-chung-ban-thu-13/P4-hoc-sinh-dung-het-4-4.png), [`P5-hoc-sinh-sai-2-2-4.png`](minh-chung-ban-thu-13/P5-hoc-sinh-sai-2-2-4.png).
+4. Giám sát hiển thị đúng trạng thái từng lượt (đang làm, đã nộp, số lần chuyển tab) và có nút "Khóa & thu bài". Ảnh: [`P6-giam-sat.png`](minh-chung-ban-thu-13/P6-giam-sat.png).
+5. Thống kê theo câu (tỷ lệ đúng, điểm trung bình) và tải Excel được. Ảnh: [`P7-thong-ke-excel.png`](minh-chung-ban-thu-13/P7-thong-ke-excel.png).
+6. Tự luận: tạo đề Toán có một bài tự luận kèm barem, mở phòng `UQVM5A`. Học sinh làm bài và nộp, trang kết quả báo "Điểm tạm (chờ chấm tự luận)". Giáo viên thấy bài làm cạnh barem và lời giải, chấm 1,5/2 điểm kèm nhận xét. API trả `gradingStatus=graded`, `totalScoreP100=150`. Trang kết quả của học sinh cần mã phiên `X-Attempt-Token`, không xem được nếu chỉ có mã lượt. Ảnh: [`P8-hoc-sinh-lam-tu-luan.png`](minh-chung-ban-thu-13/P8-hoc-sinh-lam-tu-luan.png), [`P9-cham-tu-luan.png`](minh-chung-ban-thu-13/P9-cham-tu-luan.png), [`P10-sau-luu-diem.png`](minh-chung-ban-thu-13/P10-sau-luu-diem.png).
+
+Ghi chú: ô "Điểm chấm" là `input type=number`, nên Playwright không gõ được `1,5` mà phải gõ `1.5`. Chưa thử bằng bàn phím trên Chrome tiếng Việt, nên chưa coi đây là lỗi.
+
+### Ngân hàng câu hỏi: lưu rồi chèn lại (đạt)
+
+1. Bấm ★ trên câu tự luận, app báo "Đã lưu Câu 1 vào Ngân hàng câu hỏi".
+2. Tạo đề mới trống → Ngân hàng: câu hiện với nhãn Toán · Lớp 9 · Tự luận · 2 điểm. Ảnh: [`N1-ngan-hang-co-cau.png`](minh-chung-ban-thu-13/N1-ngan-hang-co-cau.png).
+3. "Chèn vào đề": câu vào đề, giữ lời giải `2x = 8 nên x = 4.` và bước barem. Ảnh: [`N2-chen-tu-ngan-hang.png`](minh-chung-ban-thu-13/N2-chen-tu-ngan-hang.png).
+4. Ctrl+Z bỏ câu vừa chèn, Ctrl+Y đưa lại. Tải lại trang thì câu vẫn còn.
+
+### Chế độ tài khoản cổng 4185 (đạt)
+
+Chạy `scripts/chay-nhom-tai-khoan.py --data <thư mục thử> --no-browser`, có vá `.mjs` như L01. Tài khoản thử dùng email `@example.test`. Mật khẩu sinh ngẫu nhiên và chỉ lưu ngoài repo; mã mời không in và không chụp.
+
+- Chưa đăng nhập: `/` chuyển sang `/login`. Ảnh: [`TK1-trang-dang-nhap.png`](minh-chung-ban-thu-13/TK1-trang-dang-nhap.png).
+- Nhận mã mời khởi tạo thì tạo được quản trị viên (`role=admin`). Ảnh: [`TK2-A-sau-dang-ky.png`](minh-chung-ban-thu-13/TK2-A-sau-dang-ky.png).
+- Quản trị viên mở hộp Tài khoản → "Mời thành viên", và nhận liên kết dùng một lần trong 24 giờ. Ảnh: [`TK6-hop-tai-khoan.png`](minh-chung-ban-thu-13/TK6-hop-tai-khoan.png), [`TK3-A-tao-loi-moi.png`](minh-chung-ban-thu-13/TK3-A-tao-loi-moi.png) (đã che mã mời).
+- Giáo viên B nhận lời mời (`role=member`) và không thấy đề "DE RIENG CUA GV A" trong kho của mình. Ảnh: [`TK4-B-khong-thay-de-A.png`](minh-chung-ban-thu-13/TK4-B-khong-thay-de-A.png).
+- Dùng lại mã mời của B thì nhận HTTP 400. B tự tạo lời mời thì nhận HTTP 403.
+- Sai mật khẩu: báo "Email hoặc mật khẩu chưa đúng." Ảnh: [`TK5-sai-mat-khau.png`](minh-chung-ban-thu-13/TK5-sai-mat-khau.png).
+- Đăng xuất: quay về `/login`, gọi `/api/kv` nhận 401. Đăng nhập lại thì đề của A còn nguyên.
+
+Ghi chú: sau khi B đăng nhập lần đầu, kho của B có sẵn đề mẫu Địa lí 10. Đây là đề mẫu, không phải đề của A.
+
+### Mở Word trực tiếp và sửa công thức (đạt)
+
+Đề mẫu Toán 9 ("Mở đề mẫu hoàn chỉnh") có 43 công thức KaTeX trên bàn soạn. Xuất Word học sinh và giáo viên ("Vẫn tải bản nháp"), rồi mở bằng Microsoft Word qua COM:
+
+- Bản học sinh: 2 công thức OMML, 1 hình. Bản giáo viên: 43 công thức, 5 bảng barem. Word mở không báo lỗi hay hỏi sửa tệp.
+- Chuyển công thức `y = −2x + 4` sang dạng tuyến tính, sửa thành `y=-3x+5`, dựng lại rồi lưu. Mở lại: vẫn đủ 2 công thức, công thức 2 là `𝑦=−3𝑥+5`. Nghĩa là công thức sửa được trong Word, không phải ảnh.
+- Ảnh trang: [`W1-word-hoc-sinh-cong-thuc.png`](minh-chung-ban-thu-13/W1-word-hoc-sinh-cong-thuc.png), [`W2-word-giao-vien-barem.png`](minh-chung-ban-thu-13/W2-word-giao-vien-barem.png), [`W3-word-sau-sua-cong-thuc.png`](minh-chung-ban-thu-13/W3-word-sau-sua-cong-thuc.png). Các trang này do Word xuất PDF rồi vẽ lại thành ảnh.
+- Tiêu đề đề và "Hướng dẫn chấm" dùng phông khác phần thân, giống ghi chú ở L06.
 
 ## Chưa kiểm
 
-- T04 với AI thật (Gemini, DeepSeek, Ollama). Cần khóa được cấp phép và ngữ liệu tự viết.
-- Word được xem qua bản chuyển PDF của Microsoft Word, chưa mở trực tiếp trong Word để thử sửa công thức. Đề mẫu Địa lí 10 không có công thức nên phần công thức OMML chỉ có kết quả từ script nhóm.
-- Luồng đầy đủ của Phòng thi (mở phòng, học sinh vào làm, chấm, xuất Excel), lưu câu vào Ngân hàng rồi chèn lại, và trang Phân tích.
-- Chế độ tài khoản (`CHAY_NHOM_CO_TAI_KHOAN.cmd`, cổng 4185) và ZIP phát hành.
+- T04 với AI thật. Ollama đã cài và đang chạy nhưng chưa có model. Cách làm tiếp, chọn một:
+  - Tải model chạy tại máy, khoảng 2 GB: `ollama pull qwen2.5:3b`. Dữ liệu không ra khỏi máy.
+  - Người được cấp khóa tự nhập khóa Gemini/DeepSeek trong Kết nối, rồi dùng ngữ liệu tự viết.
+- Trang Phân tích, chế độ "Khóa & thu bài", chấm lại toàn phòng, và mở phòng qua mạng LAN.
+- Chế độ tài khoản khi chạy đúng `CHAY_NHOM_CO_TAI_KHOAN.cmd` không vá: theo L01, rất có thể cũng không tải được giao diện, chưa thử.
+- ZIP phát hành.

@@ -15,6 +15,14 @@ Cập nhật: 29/11/2026.
   - L06: bảng trong bản xuất bị viết cứng "Dữ kiện liên kết", "Mục / Giá trị", khác với bàn soạn.
   - L07: bản giáo viên in chuỗi `check.status='review'`.
   - Ngân hàng câu hỏi và Phòng thi mở được. Chưa thử luồng đầy đủ của hai phần này.
+- Lượt 3 (30/11), có thêm 20 ảnh:
+  - Đạt luồng đầy đủ Phòng thi: học sinh vào làm, tự chấm trắc nghiệm đúng, chấm tự luận tay, giám sát, thống kê, tải Excel.
+  - Đạt Ngân hàng: lưu, chèn lại giữ barem, Ctrl+Z/Ctrl+Y.
+  - Đạt chế độ tài khoản 4185: tách kho, mã mời một lần, 403 cho thành viên, sai mật khẩu, đăng xuất 401.
+  - Đạt Word: mở trực tiếp, công thức OMML sửa được và giữ sau khi lưu.
+  - Lỗi mới L08: Excel ghi thời gian dạng số mili-giây, trạng thái tiếng Anh.
+  - Lỗi mới L09: thiếu model Ollama chỉ báo "HTTP 404".
+  - T04 với AI thật vẫn chưa chạy: máy chưa có model Ollama và khóa Gemini/DeepSeek. Cần người dùng đồng ý tải `qwen2.5:3b` hoặc tự nhập khóa được cấp.
 
 ### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)
 
