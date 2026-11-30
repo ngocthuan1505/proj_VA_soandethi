@@ -26,6 +26,11 @@ Cập nhật: 29/11/2026.
   - M1: `npm test` có 4 ca không đạt sau khi viết lại `workbench.js`.
   - M2: `npm run check:team` lỗi vì commit `bdfb789` làm hỏng định dạng `docs/context/THUC_HANH.md` (dòng 42).
   - M3: "Tạo bằng AI theo ma trận" không chạy và không có đường thoát khi hệ thống chưa có khóa AI.
+- Lượt 5 (1/12) trên `codex/ban-thu-13` mới nhất `3657ed3`: pytest 1.237 đạt, ruff, ty, check:team đạt. Đã sửa: L01, L07, M1, M2, phần ô cỡ chữ của L04. Còn: L02, L03, L05, L06. Lỗi dễ thấy mới:
+  - V1: Trang chủ, chữ "ĐỀ KIỂM TRA" bị tách dấu huyền (phông Georgia).
+  - V2: thông báo "Đã tạo đề riêng" che thanh công cụ.
+  - V3: điện thoại 390 px, thanh đầu bị cắt.
+  - V6: một ca `t10-reminders-layout` trong `npm test` không đạt.
   - T04 với AI thật vẫn chưa chạy: máy chưa có model Ollama và khóa Gemini/DeepSeek. Cần người dùng đồng ý tải `qwen2.5:3b` hoặc tự nhập khóa được cấp.
 
 ### 28/11/2026 · Vá `workspace_backup.py` chấp nhận câu `short` có `answer=0`, `options=[]` và công thức trong `answerText` (t5 vòng 2)

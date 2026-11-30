@@ -260,6 +260,76 @@ Ba ca là kiểm chuỗi nên chỉ cho biết đoạn mã đã đổi, chưa ch
 - Trang chủ mới có ô mô tả đề, nút gợi ý và danh sách "Đề gần đây". Ảnh: [`M1-trang-chu-ban-moi.png`](minh-chung-ban-thu-13/M1-trang-chu-ban-moi.png).
 - Thêm panel quản trị "AI do máy chủ điều phối" (`server-ai.js`) để quản trị viên nhập khóa DeepSeek. Chưa kiểm vì cần khóa thật.
 
+## Kiểm lại trên bản mới nhất `3657ed3` (1/12/2026)
+
+Nhánh `codex/ban-thu-13` có thêm 17 commit sau `1f1f3b9`, gồm "Sửa MIME ES module", "Vá trọn bộ 25 lỗi QA" và "Sửa 43 lỗi PC". Kiểm trên worktree sạch mới, `uv sync --frozen`, `npm ci`, server chạy **không vá** `.mjs`.
+
+| Nhóm kiểm | Kết quả |
+| --- | --- |
+| `uv run pytest` | 1.237 ca đạt, 5 bỏ qua |
+| `ruff check`, `ruff format --check`, `ty check src` | Đạt |
+| `npm test` | 330 đạt, **1 không đạt** (V6) |
+| `npm run check:team` | Đạt (`Team plan OK`). M2 đã được sửa |
+| Duyệt 7 màn hình ở 1440, 768, 390 px | 0 lỗi console, 0 lỗi HTTP, không tràn ngang trang |
+
+Trạng thái các lỗi cũ trên `3657ed3`:
+
+| Mã | Còn không | Ghi chú |
+| --- | --- | --- |
+| L01 | **Đã sửa** | `katex.mjs` trả `text/javascript` trên server không vá; `local_workspace.py` có `mimetypes.add_type` |
+| L02 | Còn | Chữ gõ vẫn thành `Nhập nội dung câu hỏi…Giải phương trình 2x + 3 = 11` |
+| L03 | Còn | Ctrl+Z lần 1 về chữ gợi ý, focus ở `BODY`; lần 2 mất câu |
+| L04 | **Sửa một phần** | Ô cỡ chữ đã đủ rộng (28/28 ở 590 và 390 px). Các phần khác của L04 chưa kiểm lại, xem V3 |
+| L05 | Còn | `scripts/mo-app-local.py` dòng 26 vẫn có `style.css` |
+| L06 | Còn | `word_export.py` dòng 987 vẫn viết cứng "Dữ kiện liên kết" |
+| L07 | **Đã sửa** | Chuỗi `check.status='review'` không còn trong `export_preflight.py` |
+| M1, M2 | **Đã sửa** | `npm test` chỉ còn 1 ca không đạt (V6), `check:team` đạt |
+| L08, L09, M3 | Chưa chạy lại | Cần kiểm tiếp |
+
+### V1 · Trang chủ: chữ "ĐỀ KIỂM TRA" bị tách dấu huyền (thấp, dễ thấy)
+
+Ở khung xem trước đề trên Trang chủ, tiêu đề hiện "ĐÊ` KIỂM TRA": dấu huyền rời khỏi chữ Ê. Mã nguồn trong `home.js` dòng 969 viết đúng (`ĐỀ`). Nguyên nhân: `.home-demo-paper` dùng phông `Georgia` (`font-family:var(--font-paper,Georgia,serif)`), phông này không có chữ Ề dựng sẵn nên Chrome ghép dấu rời. Bàn soạn dùng Times New Roman nên không bị. Lỗi thấy ở cả máy tính và điện thoại.
+
+**Đề xuất**: đổi sang phông có đủ dấu tiếng Việt (Times New Roman, Cambria) hoặc thêm phông dự phòng.
+
+**Minh chứng**: [`V1-trang-chu-chu-de-bi-tach-dau.png`](minh-chung-ban-thu-13/V1-trang-chu-chu-de-bi-tach-dau.png).
+
+### V2 · Thông báo "Đã tạo đề riêng · 0 yêu cầu được áp dụng" che thanh công cụ (thấp, dễ thấy)
+
+Sau khi bấm "Tạo đề mới", thông báo đen ở góc phải phủ lên các nút "Thêm", "Đề", "Đáp án" của thanh công cụ trong vài giây. Nội dung thông báo cũng khó hiểu với giáo viên ("0 yêu cầu được áp dụng"). Bài kiểm `t10` của nhóm cũng có mục "toast không che Tải bản nháp", nên đây là chỗ nhóm đã quan tâm nhưng còn sót.
+
+**Đề xuất**: đặt thông báo ở góc dưới hoặc giữa phía trên, đổi chữ thành "Đã tạo đề mới".
+
+**Minh chứng**: [`V2-thong-bao-che-thanh-cong-cu.png`](minh-chung-ban-thu-13/V2-thong-bao-che-thanh-cong-cu.png).
+
+### V3 · Điện thoại 390 px: thanh đầu bị cắt, trang đề thu rất nhỏ (trung bình, dễ thấy)
+
+- Thanh đầu có "Lệnh nhanh Ctrl+K" (phím tắt không dùng trên điện thoại), nút "Xuất đề" bị cắt ở mép phải, nút "Hỏi AI" và tài khoản bị đẩy ra ngoài màn hình, phải vuốt ngang mới thấy.
+- Thanh công cụ chiếm chiều cao lớn, trang A4 thu còn 40%, chữ trong đề không đọc được.
+- Thanh dưới có nút thứ tư bị chip "Học sinh · Ẩn đáp án" che một phần (giống L04).
+
+**Đề xuất**: ẩn "Lệnh nhanh" và "Tối" vào menu trên khổ hẹp, gộp các nút còn lại, cho trang A4 vừa chiều ngang.
+
+**Minh chứng**: [`V3-dien-thoai-thanh-dau-bi-cat.png`](minh-chung-ban-thu-13/V3-dien-thoai-thanh-dau-bi-cat.png).
+
+### V4 · Ô chọn phông và cỡ chữ bị cắt chữ ở màn hình 1440 px (thấp)
+
+Trên thanh công cụ, các ô "Văn bản thường" và "Times New Roman" hiện thành "Văn bản thư" và "Times New Ror", chữ bị cắt ở giữa. Tên đề ở thanh đầu cũng bị rút thành "Kiểm tra …" dù còn chỗ trống. Ở màn hình 768 px, tên đề chỉ còn "Kiể…".
+
+### V5 · Tạo đề trống vẫn hiện khối "Khớp ma trận: Cần rà 4 câu thiếu" (thấp)
+
+Đề mới chưa có câu nào nhưng đã hiện cảnh báo vàng "Cần rà: 4 câu thiếu" và "0/4 câu". Giáo viên chưa tạo ma trận nên không biết "4 câu" từ đâu ra. Nên ẩn khối này đến khi có ma trận.
+
+### V6 · `npm test`: ca `t10-reminders-layout` không đạt (trung bình)
+
+`tests/t10-reminders-layout.test.mjs:155` chờ `.matrix-writing-paper[data-phase="running"] .matrix-writing-message span` hiện trong 6 giây và hết thời gian ở dòng 659. Chạy riêng ca này vẫn không đạt, nên không phải do máy bận. Có thể ca này cần dịch vụ AI chạy được (máy kiểm chưa có model hay khóa). Cần người viết ca kiểm tra xem ca có cần giả lập AI không.
+
+### Phần dễ thấy đã đạt
+
+- Chế độ tối (nút "Tối" ở thanh đầu): chuyển được sang giao diện tối, màu chữ và nền đủ rõ ở Soạn đề, Trang chủ, Phòng thi.
+- Trang chủ mới đọc rõ ở cả 3 khổ, nút bấm không tràn.
+- Không có lỗi console hay lỗi HTTP ở 7 màn hình.
+
 ## Chưa kiểm
 
 - T04 với AI thật. Ollama đã cài và đang chạy nhưng chưa có model. Cách làm tiếp, chọn một:
