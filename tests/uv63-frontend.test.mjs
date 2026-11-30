@@ -42,6 +42,18 @@ test('UV63 Chat Source Isolation: gỡ hết nguồn (assistantSources: []) khô
   assert.equal(sources.length, 0);
 });
 
+test('Chat gửi đủ cột và số liệu Bảng 1 kể cả khi đã bỏ chọn tài liệu nguồn', () => {
+  const ctx = buildFlexibleChatContext({
+    grade: '9',
+    subject: 'Toán',
+    assistantSources: [],
+    data: [{label: 'Khu vực A', value: 120}, {label: 'Khu vực B', value: 240}, {label: 'Khu vực C', value: 0}],
+  }, [], []);
+  const table = ctx.find((item) => item.kind === 'exam-table');
+  assert.match(table.text, /Khu vực \| Số người/);
+  assert.match(table.text, /Khu vực A \| 120\nKhu vực B \| 240\nKhu vực C \| 0/);
+});
+
 test('UV63 Home & Proactive Intent: parsePromptIntent nhận diện đúng môn, lớp và chiến dịch nhiều đề', () => {
   const multi = parsePromptIntent('Bộ 10 đề ôn tập Toán 9');
   assert.equal(multi.subject, 'Toán');

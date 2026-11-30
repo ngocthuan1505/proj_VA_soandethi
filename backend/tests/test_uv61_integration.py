@@ -128,6 +128,7 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
     reset_shared_circuit_breaker()
     calls: list[str] = []
     fail_mode = {"deepseek": False}
+    structured_calls: list[dict] = []
 
     class FakeDeepSeek:
         def __init__(
@@ -143,6 +144,33 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
             budget=None,
         ):
             self.model = model
+
+        async def __call__(self, purpose, body):
+            assert purpose == "chat"
+            structured_calls.append(body)
+            return {
+                "content": json.dumps(
+                    {
+                        "message": "Đã soạn một câu để thầy cô xem.",
+                        "suggestedActions": [
+                            {
+                                "kind": "propose_questions",
+                                "questions": [
+                                    {
+                                        "type": "mcq",
+                                        "stem": "Khu vực A có bao nhiêu người?",
+                                        "options": ["120", "160", "200", "240"],
+                                        "answer": 0,
+                                        "points": 1,
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                "model": self.model,
+            }
 
         async def stream_chat(self, messages, **_kwargs):
             calls.append(f"deepseek:{self.model}")
@@ -196,6 +224,23 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
         assert done["providerUsed"] == "deepseek_chat"
         assert done["attemptedProviders"] == ["deepseek_chat"]
         assert done["fallbackFrom"] is None
+
+        generated = client.post(
+            "/api/assistant/chat/stream",
+            json={
+                "text": "Tạo thêm một câu trắc nghiệm theo Bảng 1.",
+                "consent": True,
+                "timePreset": "fast",
+                "context": [
+                    {"kind": "exam-table", "text": "Bảng 1\nKhu vực | Số người\nKhu vực A | 120"}
+                ],
+            },
+        )
+        assert generated.status_code == 200
+        done_generated = next(data for event, data in _parse_sse(generated.text) if event == "done")
+        assert done_generated["suggestedActions"][0]["kind"] == "propose_questions"
+        assert done_generated["suggestedActions"][0]["autoSave"] is False
+        assert "Khu vực A | 120" in json.dumps(structured_calls[0], ensure_ascii=False)
 
         # 2. timePreset='standard' ưu tiên AGY đầu tiên khi khả dụng
         fake_agy = tmp_path / "agy.cmd"

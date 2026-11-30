@@ -596,3 +596,59 @@ def test_consent_true_not_blocked_by_spec_only_409():
     assert res["sentToAI"] is True
     assert res["count"] == 4
     assert calls == ["matrix_import"]
+
+
+@pytest.mark.parametrize("bad_total", [False, True])
+def test_section_image_keeps_statement_levels_and_points_in_generation_slots(bad_total):
+    counts = [
+        [10, 2, 0, 2, 2, 0, 0, 0, 1],
+        [0, 0, 0, 1, 1, 2, 0, 0, 2],
+        [0, 0, 0, 1, 6, 1, 0, 0, 3],
+    ]
+    totals = [10, 2, 0, 4, 9, 3, 0, 0, 6]
+    if bad_total:
+        totals[4] = 8
+
+    async def read_fixture(purpose, body):
+        assert purpose == "matrix_import" and "sections" in body["format"]["properties"]
+        assert body["document"]["mimeType"] == "image/jpeg"
+        return {
+            "content": json.dumps(
+                {
+                    "matrix": [],
+                    "notes": "Ma trận kiểm thử.",
+                    "sections": {
+                        "rows": [
+                            {"topic": topic, "counts": cols}
+                            for topic, cols in zip(["A", "B", "C"], counts, strict=True)
+                        ],
+                        "totals": totals,
+                        "partPoints": [3, 4, 3],
+                    },
+                }
+            )
+        }
+
+    from PIL import Image
+
+    from mach_backend.ai_questions import points_p100
+    from mach_backend.matrix_import import matrix_slots
+
+    image = io.BytesIO()
+    Image.new("RGB", (20, 10), "white").save(image, format="JPEG")
+    request = {"name": "matrix.jpg", "data": encoded(image.getvalue()), "consent": True}
+    if bad_total:
+        with pytest.raises(AIError, match="lệch dòng Tổng"):
+            asyncio.run(read_matrix(request, read_fixture))
+        return
+    result = asyncio.run(read_matrix(request, read_fixture))
+    slots = matrix_slots(result["matrix"])
+    assert result["count"] == len(slots) == 22
+    assert [slot.type for slot in slots] == ["mcq"] * 12 + ["truefalse"] * 4 + ["short"] * 6
+    assert "16 ý" in result["notes"]
+    for q_type, count, points in (("mcq", 12, 300), ("truefalse", 4, 400), ("short", 6, 300)):
+        group = [slot for slot in slots if slot.type == q_type]
+        assert len(group) == count
+        assert sum(points_p100(slot) for slot in group) == points
+    item_levels = [level for slot in slots if slot.subLevels for level in slot.subLevels]
+    assert [item_levels.count(i) for i in range(3)] == [4, 9, 3]

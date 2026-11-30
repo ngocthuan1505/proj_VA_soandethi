@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {dependency,chromePath} from '../runtime.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -40,4 +41,31 @@ try{
  await small.locator('#home-prompt-input').fill('Nội dung thật');assert.equal(await small.locator('#home-prompt-input').inputValue(),'Nội dung thật');
  assert.deepEqual(errors,[]);
  console.log('PASS: gõ tại ô nhập, hiện câu hỏi, lặp tự động, bố cục chồng giấy, dừng khi nhập thật, màn hình nhỏ và giảm chuyển động; không gọi AI.');
+
+ const stateResponse = await page.request.get(base + '/api/kv?key=state');
+ assert(stateResponse.ok());
+ const {value: {current}} = await stateResponse.json();
+ const rooms = [
+   {id: 'room-closed', examId: 'other-exam-closed', roomCode: 'CLOSED', title: 'Phòng đã đóng', status: 'closed'},
+   {id: 'room-open', examId: 'other-exam-open', roomCode: 'OPEN01', title: 'Phòng đang mở', status: 'open'},
+ ].map(room => ({...room, mode: 'exam', joinPath: `/exam-room.html?code=${room.roomCode}`}));
+ assert(current && rooms.every(room => room.examId !== current));
+
+ await page.route('**/api/rooms', route => route.fulfill({json: {rooms}}));
+ const qrRequests = [];
+ await page.route(/\/api\/rooms\/[^/]+\/qr\.svg\?/, async route => {
+   qrRequests.push(new URL(route.request().url()).pathname);
+   await delay(4000);
+   await route.fulfill({contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>'});
+ });
+
+ await page.locator('[data-kpi-card="rooms"]').click();
+ const shell = page.locator('#dialog[open] #exam-rooms-shell');
+ const qrImage = shell.locator('#er-qr-box img');
+ await qrImage.waitFor({timeout: 12000});
+ assert.equal(await shell.locator('.er-room-pill.is-active').getAttribute('data-room-id'), 'room-open');
+ assert.equal(await qrImage.getAttribute('alt'), 'Mã QR phòng OPEN01');
+ assert.deepEqual(qrRequests, ['/api/rooms/room-open/qr.svg']);
+ assert.deepEqual(errors, []);
+ console.log('PASS: bấm một lần KPI Phòng thi mở đúng phòng đang mở dù đề hiện tại chưa có phòng và QR trễ 4 giây.');
 }finally{await browser?.close();server.kill();}

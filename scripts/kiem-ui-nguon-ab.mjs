@@ -237,7 +237,7 @@ try {
  await page.locator('[data-action="import-doc"]:visible').first().click();
  const pasteForm=dialog.locator('#mvp-paste');
  await pasteForm.locator('[name="name"]').fill('Đề cũ thử chẩn đoán');
- await pasteForm.locator('[name="text"]').fill('Câu 1: (0,3 điểm) Tìm $x biết [không rõ].\nA. 1\nB. 2\nBài 1: Giải phương trình $2x=4$.');
+ await pasteForm.locator('[name="text"]').fill('Câu 1: (0,33 điểm) Tìm $x biết [không rõ].\nA. 1\nBài 1: Giải phương trình $2x=4$.');
  await pasteForm.locator('[type="submit"]').click();
  const parseReq=page.waitForResponse(r=>r.url()===base+'/api/parse-questions'&&r.request().method()==='POST');
  await dialog.locator('[data-action="parse-old"]').click();
@@ -246,7 +246,7 @@ try {
  await dialog.locator('#parse-issues').waitFor();
  const parseIssuesText=await dialog.locator('#parse-issues').innerText();
  assert.match(parseIssuesText,/Trang 1/);
- assert.match(parseIssuesText,/0,25/);
+ assert.match(parseIssuesText,/0,05/);
  assert.match(parseIssuesText,/LaTeX/);
  assert.match(parseIssuesText,/phương án/);
  await dialog.locator('[data-action="close"]').first().click();

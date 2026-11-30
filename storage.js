@@ -153,6 +153,7 @@ export function hasStateConflict(){return active.stateConflict;}
 export function hasPendingWrites(){return active.pending.size>0;}
 export async function retryPendingWrites(){
  const ctx=active;
+ if(ctx.restoring)return;
  let firstError=null;
  for(const [key,record] of [...ctx.pending]){
   sameIdentity(ctx);
@@ -160,6 +161,49 @@ export async function retryPendingWrites(){
   try{await send(ctx,key,record);}catch(error){firstError??=error;}
  }
  if(firstError)throw firstError;
+}
+export async function resolveStateConflict(mode, examId) {
+ const ctx=active;
+ if(ctx.restoring)throw Error('Đang mở bản đã chọn.');
+ ctx.restoring=true;
+ try{
+  await ctx.remote;await ctx.disk;sameIdentity(ctx);
+  const draft=ctx.pending.get('state');
+  if(!ctx.stateConflict||!draft)throw Error('Bản đang soạn đã đổi. Hãy thử lại.');
+  const response=await fetch('/api/kv?key=state',{headers:workspaceHeaders(ctx),cache:'no-store'});
+  if(!response.ok)throw Error('Chưa mở được bản đã lưu. Bản đang soạn vẫn còn trên máy.');
+  const {value,revision}=await response.json();sameIdentity(ctx);
+  if(!Array.isArray(value?.exams)||!Number.isSafeInteger(revision)||revision<ctx.revision)throw Error('Chưa đọc được bản đã lưu. Bản đang soạn vẫn còn trên máy.');
+  if(mode==='keep-exam'){
+   const edited=draft.value.exams.find(exam=>exam.id===examId);
+   const saved=value.exams.find(exam=>exam.id===examId);
+   if(!edited||!saved)throw Error('Đề này đã được chuyển hoặc xóa ở cửa sổ khác. Hãy tải bản đang soạn để giữ nội dung.');
+   const exam={...edited,revision:Math.max(edited.revision||0,saved.revision||0)+1};
+   const next={...value,current:examId,exams:value.exams.map(item=>item.id===examId?exam:item)};
+   const result=await fetch('/api/kv',{
+    method:'PUT',
+    headers:{...workspaceHeaders(ctx),'Content-Type':'application/json','If-Match':String(revision)},
+    body:JSON.stringify({key:'state',value:next}),
+   });
+   if(!result.ok)throw Error('Bản đã lưu vừa thay đổi hoặc chưa lưu được. Bản đang soạn vẫn còn trên máy.');
+   const receipt=await result.json();sameIdentity(ctx);
+   if(!Number.isSafeInteger(receipt.revision))throw Error('Chưa xác nhận được lần lưu. Bản đang soạn vẫn còn trên máy.');
+   await adopt(next,receipt.revision);
+   return next;
+  }
+  await adopt(value,revision);
+  return value;
+  async function adopt(workspace, workspaceRevision){
+   await disk(ctx,async()=>{
+    await localPut(ctx,'state',workspace,workspaceRevision);
+    await updatePending(ctx,'state',draft,null);
+   });
+   sameIdentity(ctx);
+   ctx.pending.delete('state');
+   ctx.revision=workspaceRevision;
+   ctx.stateConflict=false;
+  }
+ }finally{ctx.restoring=false;}
 }
 export async function get(key,{requireRemote=false}={}){
  const ctx=active;await ctx.remote;await ctx.disk;

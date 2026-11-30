@@ -19,7 +19,12 @@ from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
 from mach_backend.ai_sources import workspace_page_sources
 from mach_backend.check_routes import CheckInputs, build_check_router
 from mach_backend.deepseek_model import DeepSeekModel
-from mach_backend.gemini_model import GeminiKeyPool, GeminiModel, is_vertex_express_key
+from mach_backend.gemini_model import (
+    GEMINI_MODEL,
+    GeminiKeyPool,
+    GeminiModel,
+    is_vertex_express_key,
+)
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import CallBudget
 
@@ -129,9 +134,11 @@ def build_check_router_for_provider(
 
                 return _caller
 
-            providers["gemini_flash"] = _make_gemini("gemini-3.8-flash")
-            providers["gemini_hydrogen"] = _make_gemini("gemini-4-hydrogen")
-            providers["gemini_pro"] = _make_gemini("gemini-2.5-pro")
+            providers["gemini_flash"] = _make_gemini(
+                model_name
+                if name == "gemini" and model_name
+                else getattr(provider, "gemini_model", GEMINI_MODEL)
+            )
 
     deepseek_key = getattr(provider, "deepseek_key", "")
     if deepseek_key:
@@ -165,7 +172,16 @@ def build_check_router_for_provider(
     if name == "gemini" and not free_tier and not providers:
         raise AIError("provider_unconfigured", "Xác nhận project Free tier trong Kết nối.")
 
-    local_model = model_name if name != "gemini" and model_name else getattr(provider, "model", "")
+    if name == "deepseek":
+        if not deepseek_key:
+            raise AIError("provider_unconfigured", "Chưa cấu hình khóa DeepSeek / Cổng API riêng.")
+        providers = {"deepseek_chat": providers["deepseek_chat"]}
+
+    local_model = (
+        (model_name if name == "ollama" and model_name else getattr(provider, "model", ""))
+        if name != "deepseek"
+        else ""
+    )
     if local_model:
 
         async def _call_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:

@@ -100,7 +100,7 @@ try {
   await run();
   assert.equal(await pending.promise, 502);
   await page.keyboard.press('Escape');
-  await page.locator('[data-menu="format"]:visible').first().click();
+  await page.locator('[data-menu="insert"]:visible').first().click();
   await page.locator('[data-action="metadata"]:visible').first().click();
   await dialog.getByRole('heading', {name: 'Thông tin đề'}).waitFor();
   release.resolve();

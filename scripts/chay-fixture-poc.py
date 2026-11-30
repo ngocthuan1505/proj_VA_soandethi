@@ -198,16 +198,26 @@ class FixtureCase:
         else:
             value = json.loads(response["content"])
             template = value["reviews"][0]
-            value["reviews"] = [
-                {
-                    **template,
-                    "ordinal": i,
-                    **(
-                        {"observedLevel": slot["level"]} if purpose == "blind_content_check" else {}
-                    ),
-                }
-                for i, slot in enumerate(self.slots)
-            ]
+            questions = json.loads(body["messages"][1]["content"])["questions"]
+            reviews = []
+            for question in questions:
+                ordinal = question["ordinal"]
+                review = {**template, "ordinal": ordinal}
+                if purpose == "blind_content_check":
+                    answer = next(
+                        option["index"]
+                        for option in question["options"]
+                        if option["text"] == "Mai"
+                    )
+                    review.update(
+                        answer=answer,
+                        observedLevel=self.slots[ordinal]["level"],
+                        optionVerdicts=[
+                            "correct" if index == answer else "incorrect" for index in range(4)
+                        ],
+                    )
+                reviews.append(review)
+            value["reviews"] = reviews
             response["content"] = json.dumps(value)
         if purpose == "agent" and first:
             args = response["tool_calls"][0]["function"]["arguments"]

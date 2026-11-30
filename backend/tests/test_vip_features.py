@@ -163,7 +163,11 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
             "/api/config",
             json={
                 "saveLocally": False,
-                "gemini": {"key": "AQ.fake_fast_chat_key_0001", "freeTierConfirmed": True},
+                "gemini": {
+                    "key": "AQ.fake_fast_chat_key_0001",
+                    "freeTierConfirmed": True,
+                    "model": "gemini-4-hydrogen",
+                },
                 "deepseek": {
                     "url": "https://gateway.example.test",
                     "key": "sk-fake-fast-chat-key-0001",
@@ -231,7 +235,7 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
         assert data_fast["attemptedProviders"] == ["deepseek_chat", "gemini_flash"]
         assert data_fast["fallbackFrom"] == "deepseek_chat"
         assert "Fast gateway busy" in (data_fast["fallbackReason"] or "")
-        assert order == ["deepseek:deepseek-v4.1-flash", "gemini:gemini-3.8-flash"]
+        assert order == ["deepseek:deepseek-v4.1-flash", "gemini:gemini-4-hydrogen"]
 
         # 4. timePreset='deep' -> ưu tiên AGY đầu tiên với effort='medium'
         order.clear()

@@ -598,10 +598,18 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator(`#q-${q5Id} input[data-q-field="answerText"]`).dispatchEvent('change');
     await waitSaved();
 
-    // Chuyển câu essay mới tạo -> mcq
+    await openQuestionMeta(q5Id);
+    await page.locator('#q-meta-form select[name="type"]').selectOption('essay');
+    await page.locator('#q-meta-form button[type="submit"]').click();
+    await page.waitForFunction(() => !document.getElementById('dialog')?.open);
+    await waitSaved();
+
     st = await readKvState();
-    const addedEssay = st.exams[0].questions[3];
-    await openQuestionMeta(addedEssay.id);
+    const keptEssay = st.exams[0].questions[3];
+    const addedTrueFalse = st.exams[0].questions[5];
+    assert.equal(keptEssay.type, 'essay');
+    assert.equal(addedTrueFalse.type, 'truefalse');
+    await openQuestionMeta(addedTrueFalse.id);
     await page.locator('#q-meta-form select[name="type"]').selectOption('mcq');
     await page.locator('#q-meta-form button[type="submit"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
@@ -634,6 +642,36 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator(`#q-${qMathId}`).waitFor({state: 'visible', timeout: 15000});
     await waitSaved();
 
+    st = await readKvState();
+    const restoredQuestions = st.exams.find((exam) => exam.id === examId).questions;
+    assert.equal(restoredQuestions.find((q) => q.id === q5Id).type, 'essay');
+    assert.equal(restoredQuestions.find((q) => q.id === keptEssay.id).type, 'essay');
+    assert.equal(restoredQuestions.find((q) => q.id === q6Id).type, 'truefalse');
+    assert.equal(restoredQuestions.find((q) => q.id === addedTrueFalse.id).type, 'mcq');
+    if (!(await page.locator('body').evaluate((body) => body.classList.contains('view-teacher')))) {
+      await page.locator('.view-tab[data-action="view-teacher"]').click();
+    }
+    const unsetAnswer = page.locator('#q-' + addedTrueFalse.id + ' select[data-q-field="answer"]');
+    assert.equal(await unsetAnswer.inputValue(), '');
+    assert.equal(await unsetAnswer.locator('option:checked').textContent(), 'Chưa xác nhận');
+    assert.equal(await unsetAnswer.evaluate((node) => node.getBoundingClientRect().width >= 110), true);
+
+    await page.getByRole('button', {name: 'Tệp', exact: true}).click();
+    await page.locator('[data-action="studio-layout"]:visible').click();
+    await page.locator('#studio-layout-form select[name="paperSize"]').selectOption('Letter');
+    await page.locator('#studio-layout-form select[name="orientation"]').selectOption('landscape');
+    await page.locator('#studio-layout-form button[type="submit"]').click();
+    await waitSaved();
+    assert.equal(await page.locator('#page-jump').isVisible(), true);
+    assert.equal(await page.locator('#page-jump').evaluate((input) => Boolean(input.closest('.main-footer'))), true);
+    await page.locator('#page-jump').click();
+    assert.equal(await page.locator('#page-jump').evaluate((input) => input === document.activeElement), true);
+    await page.locator('header [data-action="export"]').click();
+    await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor();
+    assert.match(await page.locator('#export-preflight-panel').textContent(), /Dự kiến Letter ngang/);
+    await page.keyboard.press('Escape');
+    await page.locator('#dialog').waitFor({state: 'hidden'});
+
     // 5. Ctrl+H giữ lệnh LaTeX khi tìm chữ thường
     await page.keyboard.press('Control+h');
     await page.locator('.studio-find').waitFor({state: 'visible'});
@@ -665,6 +703,14 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     assert.equal(curFrame.grade, '10');
     assert.equal(curFrame.questions[0].answer, null);
 
+    await page.locator('.header-actions [data-action="new"]').click();
+    await page.locator('[data-action="design-new-subject"][data-subject="Tiếng Anh"]').click();
+    await page.locator('[data-action="create-blank"]').click();
+    await waitSaved();
+    await page.locator('[data-action="tab"][data-tab="templates"]').click();
+    const englishFrame = page.locator('[data-action="template-frame"][data-subject="Tiếng Anh"]').first();
+    await englishFrame.waitFor({state: 'visible'});
+
     // 7. Trạng thái lưu conflict không chứa dấu ✓
     await page.route('**/api/kv', async (route) => {
       if (route.request().method() === 'PUT') {
@@ -681,7 +727,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator('.header-title').dispatchEvent('change');
     await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'conflict', {timeout: 10000});
     const conflictText = await page.locator('.saved').textContent();
-    assert.ok(conflictText.includes('Xung đột lưu'));
+    assert.ok(conflictText.includes('Có bản mới ở cửa sổ khác'));
     assert.ok(!conflictText.includes('✓'));
 
     assert.deepEqual(pageErrors, []);

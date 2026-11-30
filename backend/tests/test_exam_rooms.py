@@ -427,6 +427,45 @@ def test_public_metadata_join_security_and_zero_leak(tmp_path: Path) -> None:
     assert late.status_code == 403
 
 
+def test_shuffle_options_reorders_five_choices_and_preserves_correct_answer(tmp_path: Path) -> None:
+    exam = _sample_exam()
+    question = next(q for q in exam["questions"] if q["id"] == "q-mcq-1")
+    original = ["3", "4", "1", "6", "5"]
+    question.update(options=original, answer=4)
+    harness = _build_test_harness(tmp_path, exams_by_owner={"teacher-a": {exam["id"]: exam}})
+    client = harness["client"]
+    created = client.post(
+        "/api/rooms",
+        headers=_teacher_headers(),
+        json={"examId": exam["id"], "shuffleOptions": True, "resultPolicy": "score_and_answers"},
+    )
+    assert created.status_code == 201, created.text
+    code = created.json()["roomCode"]
+    joined = client.post(
+        f"/api/rooms/public/{code}/join",
+        json={"studentName": "Kiểm phương án E"},
+    )
+    assert joined.status_code == 201, joined.text
+    attempt = joined.json()
+    delivered = next(q for q in attempt["exam"]["questions"] if q["id"] == question["id"])
+    assert sorted(delivered["options"]) == sorted(original)
+    assert delivered["options"] != original
+    answer = delivered["options"].index(original[4])
+    result = client.post(
+        f"/api/rooms/public/attempts/{attempt['attemptId']}/submit",
+        headers=_student_headers(attempt["attemptToken"]),
+        json={"answers": {question["id"]: answer}},
+    )
+    assert result.status_code == 200, result.text
+    graded = client.get(
+        f"/api/rooms/public/attempts/{attempt['attemptId']}/result",
+        headers=_student_headers(attempt["attemptToken"]),
+    )
+    card = next(q for q in graded.json()["questions"] if q["questionId"] == question["id"])
+    assert card["correctAnswer"] == answer
+    assert card["earnedPointsP100"] == 100
+
+
 def test_exact_p100_grading_mcq_shuffled_cv7991_tf_and_short(tmp_path: Path) -> None:
     harness = _build_test_harness(tmp_path)
     client: TestClient = harness["client"]

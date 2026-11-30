@@ -375,7 +375,7 @@ export function sample(subject='Địa lí',prefs=[]){
  const q=(stem,options,answer,topic,level,extra={})=>({id:uid(),v:1,stem,options,answer,explanation:'Thầy cô đối chiếu tư liệu và duyệt lại trước khi dùng.',topic,level,source:{docId:doc.id,location:'Đoạn 1'},check:null,...extra});
  const questions=geo?[
  q('Theo bảng số liệu, khu vực nào có số người sử dụng thư viện cao nhất?',['Khu vực A','Khu vực B','Khu vực C','Ba khu vực bằng nhau'],1,'Đọc biểu đồ',0,{rule:'max',source:{docId:doc.id,location:'Bảng 1'},explanation:'Khu vực B có 240 người, lớn nhất trong ba khu vực.'}),
- q('Số người sử dụng thư viện ở khu vực B nhiều hơn khu vực A bao nhiêu người?',['60 người','80 người','120 người','240 người'],1,'Đọc biểu đồ',2,{rule:'difference',source:{docId:doc.id,location:'Bảng 1'},explanation:'240 − 120 = 120 người. Đáp án lưu B đang lệch với phép tính; đây là ca thử có chủ đích.'}),
+ q('Số người sử dụng thư viện ở khu vực B nhiều hơn khu vực A bao nhiêu người?',['60 người','80 người','120 người','240 người'],2,'Đọc biểu đồ',2,{rule:'difference',source:{docId:doc.id,location:'Bảng 1'},explanation:'Khu vực B nhiều hơn khu vực A 240 − 120 = 120 người.'}),
  q('Đô thị hóa gắn với sự thay đổi nào sau đây?',['Giảm tỉ lệ dân thành thị','Tăng tỉ lệ dân thành thị','Xóa bỏ giao thông công cộng','Giảm mọi hoạt động dịch vụ'],1,'Đô thị hóa',0),
  q('Theo tư liệu, giải pháp nào góp phần giảm áp lực giao thông đô thị?',['Tăng xe cá nhân','Thu hẹp đường đi bộ','Phát triển giao thông công cộng','Giảm phương tiện công cộng'],2,'Đô thị hóa',1,{source:{docId:doc.id,location:'Đoạn 2'}})
  ]:[
@@ -411,12 +411,13 @@ export function deriveMath(q){
  const matches=q.options.map((o,i)=>mathKey(o)===mathKey(result)?i:-1).filter(i=>i>=0);
  return {answer:matches.length===1?matches[0]:null,result,replacement:result,explanation,error:matches.length===1?null:'Phương án chưa chứa duy nhất một kết quả đúng.'};
 }
-export function blank(subject,prefs=[],profile=null){
+export function blank(subject,prefs=[],profile=null,grade=null){
  const e=sample(subject,prefs);
  e.title='Đề thi mới';
  e.instructions='Đọc kỹ và làm theo yêu cầu của từng câu.';
- if(profile?.grade)e.grade=String(profile.grade);
- if(profile?.school)e.school=profile.school;
+ if(grade||profile?.grade)e.grade=String(grade||profile.grade);
+ const level=Number(e.grade);
+ e.school=profile?.school||(level>=10?'TRƯỜNG THPT':level>=6?'TRƯỜNG THCS':level>=1?'TRƯỜNG TIỂU HỌC':'');
  e.department=profile?.department||'';
  if(profile?.layout&&typeof profile.layout==='object')e.layout=clone(profile.layout);
  e.workflowStatus='draft';

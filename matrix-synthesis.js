@@ -1,5 +1,5 @@
-import {richTextHTML,diffContentHTML} from './math-content.js';
-import {esc, LEVELS, QUESTION_TYPES} from './core.js';
+import {richTextHTML,diffContentHTML,validateMath} from './math-content.js';
+import {esc, LEVELS, QUESTION_TYPES, MAX_MATRIX_QUESTIONS, clone, uid, touch, check} from './core.js';
 import * as db from './storage.js';
 import {selectedDocumentPages,sourcePageLabel} from './assistant-sources.js';
 import {citationContextHTML} from './citation-context.js';
@@ -49,6 +49,235 @@ export function parseAutoCreateSse(chunkBuffer){
   try{records.push({type,data:JSON.parse(dataLines.join('\n'))});}catch{}
  }
  return {records,rest:buffer};
+}
+
+export function parseProposalSse(chunkBuffer){
+ const records=[];
+ let buffer=String(chunkBuffer||'').replace(/\r\n/g,'\n');
+ let end;
+ while((end=buffer.indexOf('\n\n'))>=0){
+  const raw=buffer.slice(0,end);
+  buffer=buffer.slice(end+2);
+  const idMatch=raw.match(/^id:\s*(.+)$/m)?.[1]?.trim();
+  const type=raw.match(/^event:\s*(.+)$/m)?.[1]?.trim()||'message';
+  const dataLines=raw.split('\n').filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trim());
+  if(!dataLines.length)continue;
+  try{
+   const rec={type,data:JSON.parse(dataLines.join('\n'))};
+   if(idMatch!==undefined&&idMatch!==''){
+    const numId=Number(idMatch);
+    rec.id=Number.isFinite(numId)?numId:idMatch;
+   }
+   records.push(rec);
+  }catch{}
+ }
+ return {records,rest:buffer};
+}
+
+export function formatProviderDisplayLabel(family){
+ const key=String(family||'').trim().toLowerCase();
+ if(!key)return '';
+ if(key==='gemini_flash')return 'Gemini Flash';
+ if(key==='gemini_hydrogen')return 'Gemini 4 Hydrogen';
+ if(key==='gemini_pro')return 'Gemini Pro';
+ if(key==='gemini'||key.startsWith('gemini'))return 'Gemini API';
+ if(key==='deepseek_reasoner')return 'DeepSeek Reasoner';
+ if(key==='deepseek_chat'||key==='deepseek'||key.startsWith('deepseek'))return 'DeepSeek Chat';
+ if(key==='gateway_cross')return 'Cổng AI mở rộng';
+ if(key==='agy_orchestrator'||key==='agy_fast'||key==='agy'||key==='agy_cli'||key.startsWith('agy'))return 'AGY CLI';
+ if(key==='ollama')return 'Ollama trên máy';
+ if(key==='fixture')return 'Dữ liệu kiểm thử';
+ return String(family||'').trim();
+}
+
+export function formatFallbackReasonLabel(reason){
+ const map={
+  provider_quota:'hết hạn mức',
+  provider_auth:'lỗi khóa hoặc quyền truy cập',
+  unsupported_model:'mô hình chưa hỗ trợ',
+  provider_timeout:'quá thời gian chờ',
+  provider_http_error:'dịch vụ AI tạm lỗi',
+  provider_unavailable:'kênh tạm gián đoạn',
+  invalid_history:'lịch sử chưa hợp lệ',
+ };
+ return map[String(reason||'').trim()]||String(reason||'').trim();
+}
+
+export function createProposalTelemetryState(initial={}){
+ return {
+  examId:String(initial.examId||''),
+  jobId:String(initial.jobId||''),
+  status:String(initial.status||'idle'),
+  providerFamily:String(initial.providerFamily||''),
+  fallbackFrom:String(initial.fallbackFrom||''),
+  fallbackReason:String(initial.fallbackReason||''),
+  taskCode:String(initial.taskCode||''),
+  attempt:Number(initial.attempt||0),
+  batchIndex:Number(initial.batchIndex||0),
+  totalBatches:Number(initial.totalBatches||0),
+  completedBatches:Number(initial.completedBatches||0),
+  currentBatchType:String(initial.currentBatchType||''),
+  currentSlotCount:Number(initial.currentSlotCount||0),
+  passedCount:Number(initial.passedCount||0),
+  totalSlots:Number(initial.totalSlots||0),
+  lastEventType:String(initial.lastEventType||''),
+  statusText:String(initial.statusText||''),
+  events:Array.isArray(initial.events)?[...initial.events]:[],
+ };
+}
+
+export function reduceProposalSseState(prevState,frame){
+ const base=prevState&&typeof prevState==='object'?prevState:createProposalTelemetryState();
+ const next={...base,events:[...(base.events||[])]};
+ if(!frame||typeof frame!=='object')return next;
+ const frameType=String(frame.type||frame.event||'');
+ const data=frame.data&&typeof frame.data==='object'?frame.data:{};
+
+ if(frameType==='progress'){
+  const evType=String(data.type||data.event||'');
+  next.lastEventType=evType||next.lastEventType;
+  if(evType==='router_fallback'){
+   if(data.fromFamily)next.fallbackFrom=String(data.fromFamily);
+   if(data.toFamily)next.providerFamily=String(data.toFamily);
+   if(data.reason)next.fallbackReason=String(data.reason);
+   if(data.taskCode)next.taskCode=String(data.taskCode);
+   const fromLabel=formatProviderDisplayLabel(next.fallbackFrom)||'kênh cũ';
+   const toLabel=formatProviderDisplayLabel(next.providerFamily)||'kênh dự phòng';
+   const reasonLabel=formatFallbackReasonLabel(next.fallbackReason);
+   next.statusText=`Chuyển dự phòng ${fromLabel} → ${toLabel}${reasonLabel?' ('+reasonLabel+')':''}`;
+   next.events.push({type:evType,fromFamily:next.fallbackFrom,toFamily:next.providerFamily,reason:next.fallbackReason,timestamp:data.timestamp});
+   return next;
+  }
+  if(evType==='router_decision'){
+   if(data.providerFamily)next.providerFamily=String(data.providerFamily);
+   if(data.attempt!=null)next.attempt=Number(data.attempt)||next.attempt;
+   if(data.taskCode)next.taskCode=String(data.taskCode);
+   if(data.fallbackFrom)next.fallbackFrom=String(data.fallbackFrom);
+   next.events.push({type:evType,providerFamily:next.providerFamily,attempt:next.attempt,fallbackFrom:next.fallbackFrom,timestamp:data.timestamp});
+   return next;
+  }
+  if(evType==='batch_started'){
+   next.status='running';
+   if(data.batchIndex!=null)next.batchIndex=Number(data.batchIndex)||0;
+   if(data.totalBatches!=null)next.totalBatches=Number(data.totalBatches)||0;
+   if(data.questionType)next.currentBatchType=String(data.questionType);
+   if(data.slotCount!=null)next.currentSlotCount=Number(data.slotCount)||0;
+   if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
+   if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
+   const typeLabel=QUESTION_TYPES[next.currentBatchType]||next.currentBatchType||'câu hỏi';
+   next.statusText=`Đang soạn lô ${next.batchIndex}/${next.totalBatches||next.batchIndex} (${typeLabel} · ${next.currentSlotCount} câu) · Đạt ${next.passedCount}/${next.totalSlots||next.passedCount}`;
+   next.events.push({type:evType,batchIndex:next.batchIndex,totalBatches:next.totalBatches,passedCount:next.passedCount,totalSlots:next.totalSlots});
+   return next;
+  }
+  if(evType==='batch_done'){
+   next.status='running';
+   if(data.batchIndex!=null){
+    next.batchIndex=Number(data.batchIndex)||0;
+    next.completedBatches=Math.max(next.completedBatches,next.batchIndex);
+   }
+   if(data.totalBatches!=null)next.totalBatches=Number(data.totalBatches)||0;
+   if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
+   if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
+   next.statusText=`Đã xong lô ${next.batchIndex}/${next.totalBatches||next.batchIndex} · Đạt ${next.passedCount}/${next.totalSlots||next.passedCount} câu`;
+   next.events.push({type:evType,batchIndex:next.batchIndex,totalBatches:next.totalBatches,passedCount:next.passedCount,totalSlots:next.totalSlots});
+   return next;
+  }
+  if(evType==='blind_check'){
+   next.statusText=`Đang giải độc lập và kiểm tra ${data.questionCount||next.passedCount||''} câu…`.trim();
+   return next;
+  }
+  if(evType==='repair'){
+   const ords=Array.isArray(data.repairOrdinals)?data.repairOrdinals.map(x=>Number(x)+1).join(', '):'';
+   next.statusText=ords?`Đang tự sửa câu ${ords}…`:'Đang tự sửa câu chưa khớp kiểm định…';
+   return next;
+  }
+  if(evType==='early_stopped'||evType==='complete'){
+   if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
+   if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
+   if(evType==='early_stopped')next.status='early_stopped';
+   return next;
+  }
+ }
+
+ if(frameType==='patch'){
+  next.lastEventType='patch';
+  if(data.status)next.status=String(data.status);
+  if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
+  if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
+  if(data.status==='complete'&&Array.isArray(data.proposal?.questions)){
+   next.passedCount=data.proposal.questions.length;
+   if(!next.totalSlots)next.totalSlots=data.proposal.questions.length;
+   if(next.totalBatches>0)next.completedBatches=next.totalBatches;
+   next.statusText=`Hoàn tất ${next.passedCount}/${next.totalSlots||next.passedCount} câu · chờ duyệt`;
+  }
+ }
+ return next;
+}
+
+export function renderLiveTelemetryHTML(telemetry){
+ if(!telemetry||(!telemetry.providerFamily&&!telemetry.fallbackFrom&&!telemetry.totalBatches&&!telemetry.totalSlots&&telemetry.status==='idle'))return '';
+ const providerLabel=formatProviderDisplayLabel(telemetry.providerFamily)||'Chờ kết nối AI';
+ const fallbackLabel=telemetry.fallbackFrom?formatProviderDisplayLabel(telemetry.fallbackFrom):'';
+ const reasonLabel=telemetry.fallbackReason?formatFallbackReasonLabel(telemetry.fallbackReason):'';
+ const totalSlots=Number(telemetry.totalSlots||0);
+ const passed=Number(telemetry.passedCount||0);
+ const pct=totalSlots>0?Math.min(100,Math.max(0,Math.round((passed/totalSlots)*100))):(telemetry.status==='complete'?100:0);
+ const batchText=telemetry.totalBatches>0
+  ?`Lô ${telemetry.completedBatches||telemetry.batchIndex||0}/${telemetry.totalBatches}`
+  :'';
+ const countText=totalSlots>0?`${passed}/${totalSlots} câu (${pct}%)`:'';
+ const metaParts=[batchText,countText].filter(Boolean).join(' · ');
+ return `<div class="matrix-telemetry-strip" data-telemetry-status="${esc(telemetry.status||'idle')}">
+  <div class="matrix-telemetry-top">
+   <span class="matrix-provider-chip" data-provider-family="${esc(telemetry.providerFamily||'')}"><i></i>Kênh AI: <b>${esc(providerLabel)}</b></span>
+   ${fallbackLabel?`<span class="matrix-fallback-chip" data-fallback-from="${esc(telemetry.fallbackFrom)}">Dự phòng từ ${esc(fallbackLabel)}${reasonLabel?' · '+esc(reasonLabel):''}</span>`:''}
+   ${metaParts?`<span class="matrix-batch-chip">${esc(metaParts)}</span>`:''}
+  </div>
+  ${totalSlots>0?`<div class="matrix-telemetry-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${totalSlots}" aria-valuenow="${passed}" aria-label="Tiến độ sinh câu theo lô"><span style="width:${pct}%"></span></div>`:''}
+  ${telemetry.statusText?`<p class="matrix-telemetry-note">${esc(telemetry.statusText)}</p>`:''}
+ </div>`;
+}
+
+export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fetch,signal,headers={},after=0,onFrame}={}){
+ if(!examId||!jobId||typeof fetchImpl!=='function')return {supported:false,frames:[]};
+ const reqHeaders={...db.workspaceHeaders(),...headers,Accept:'text/event-stream'};
+ if(after>0)reqHeaders['Last-Event-ID']=String(after);
+ let response;
+ try{
+  response=await fetchImpl(`/api/exams/${encodeURIComponent(examId)}/proposals/${encodeURIComponent(jobId)}/events`,{
+   method:'GET',
+   signal,
+   headers:reqHeaders,
+  });
+ }catch(error){
+  if(error?.name==='AbortError')throw error;
+  return {supported:false,frames:[]};
+ }
+ const ct=String(response?.headers?.get?.('content-type')||'');
+ if(!response?.ok||!ct.includes('text/event-stream')||!response.body?.getReader){
+  return {supported:false,frames:[]};
+ }
+ const reader=response.body.getReader(),decoder=new TextDecoder(),frames=[];
+ let buffer='';
+ const emitBatch=records=>{
+  for(const rec of records){
+   frames.push(rec);
+   onFrame?.(rec);
+  }
+ };
+ while(true){
+  const {value,done}=await reader.read();
+  if(done)break;
+  buffer+=decoder.decode(value,{stream:true});
+  const parsed=parseProposalSse(buffer);
+  buffer=parsed.rest;
+  emitBatch(parsed.records);
+ }
+ if(buffer.trim()){
+  const parsed=parseProposalSse(buffer+'\n\n');
+  emitBatch(parsed.records);
+ }
+ return {supported:true,frames};
 }
 
  export function describeActiveEngine(status){
@@ -409,7 +638,19 @@ export async function openMatrixSynthesis(c, options={}){
  if(c.exam().id!==examId)throw Error('Đã chuyển đề trong lúc mở tác vụ. Mở lại ở đúng đề cần soạn.');
  const exam=c.exam(),baseRevision=exam.revision;
  if(!exam.matrixConfirmed){c.toast('Lưu và xác nhận ma trận trước khi sinh.');return;}
- const rows=exam.matrix||[],count=rows.flatMap(r=>r.targets).reduce((n,x)=>n+x,0);
+ function countEffectiveMatrixSlots(list){
+  const rowsList=Array.isArray(list)?list:[];
+  let common=0;
+  const tracks=new Map();
+  for(const row of rowsList){
+   const n=(row?.targets||[]).reduce((sum,x)=>sum+(Number(x)||0),0);
+   const g=String(row?.choiceGroup||'').trim();
+   if(!g)common+=n;
+   else tracks.set(g,(tracks.get(g)||0)+n);
+  }
+  return common+(tracks.size?Math.max(...tracks.values()):0);
+ }
+ const rows=exam.matrix||[],storedCount=rows.flatMap(r=>r.targets).reduce((n,x)=>n+x,0),count=countEffectiveMatrixSlots(rows);
  const currentDocs=exam.docs.filter(d=>exam.assistantSources?.includes(d.id));
  const pendingPages=currentDocs.flatMap(d=>selectedDocumentPages(exam,d)
   .filter(p=>p.needsOCR||(p.needsReview??(d.needsReview||p.uncertain===true||p.uncertain?.length)))
@@ -422,17 +663,19 @@ export async function openMatrixSynthesis(c, options={}){
  const attachedPreview=attachedPages.map(({doc,page})=>doc.name+' · '+sourcePageLabel(doc,page.number)+'\n'+page.text).join('\n\n');
  let source=attachedPreview;
  let job=null,lastCandidate=null,approval=null,closed=false,reviews={},polling=false,deciding=false,pendingSubmission=null;
+ let telemetryState=createProposalTelemetryState({providerFamily:status.aiProvider||engine.destination,totalSlots:count,status:'idle'});
  const errorNames={incomplete_response:'AI bị ngắt trước khi trả đủ bộ câu; bản đề giữ nguyên. Có thể giảm số câu hoặc thử lại; tải log để xem chi tiết',duplicate_question:'Câu hỏi bị trùng',invalid_options:'Phương án chưa hợp lệ',answer_disagreement:'Đáp án chưa khớp lượt giải lại',level_disagreement:'Mức thực tế chưa khớp ma trận',explanation_disagreement:'Lời giải chưa khớp',uncertain_answer:'Lượt giải chưa đủ chắc chắn',unsupported_answer:'Chưa đủ căn cứ',topic_disagreement:'Chưa đúng chủ đề',invalid_review:'Lượt rà trả dữ liệu chưa hợp lệ',attempt_limit:'Đã hết giới hạn của lượt thử cũ',call_budget:'Đã hết ngân sách gọi AI',timeout:'Hết thời gian xử lý — thử giảm số câu, đổi chế độ thời gian dài hơn hoặc bấm Thử lại',provider_http_error:'Dịch vụ AI đang trả lỗi',provider_quota:'Đã hết hạn mức dịch vụ AI',provider_auth:'Khóa Gemini chưa hợp lệ; mở Kết nối để thay khóa',provider_timeout:'Dịch vụ AI quá thời gian chờ; bản đề giữ nguyên',check_not_completed:'Một số phép kiểm chưa hoàn tất',option_verdicts_failed:'Có nhiều đáp án đúng hoặc phương án chưa rõ',semantic_duplicate:'Câu hỏi trùng ý',uncertain_duplicate:'Chưa kết luận được trùng ý',interrupted:'App đã khởi động lại khi tác vụ chưa hoàn tất',stale_snapshot:'Đề hoặc nguồn đã thay đổi',provider_unavailable:'Chưa kết nối được AI đã chọn'};
  Object.assign(errorNames,{invalid_history:'Lịch sử lượt sửa chưa hợp lệ. Khởi động lại backend sau khi cập nhật rồi thử lại',no_tool_call:'AI chưa gửi bộ câu để kiểm tra; hãy thử lại',invalid_tool_call:'AI trả lời chưa đúng cấu trúc công cụ',provider_auth:'Dịch vụ AI từ chối khóa hoặc quyền truy cập; quản trị viên cần kiểm tra kết nối',provider_unconfigured:'Máy chủ chưa có kênh AI phù hợp; quản trị viên cần kiểm tra cấu hình'});
  const errorText=e=>(e.ordinal!==undefined?'Câu '+(e.ordinal+1)+': ':'')+(errorNames[e.code]||e.code)+(e.reason?' — '+e.reason:'')+(e.details?.length?' · '+e.details.map(d=>d.message).join('; '):'');
  const markup=`${inline?'<p>Trợ lý soạn, tự kiểm và sửa bộ câu. Xem lại trên trang đề rồi chọn chấp nhận hoặc bỏ.</p><details><summary>AI của hệ thống</summary>':''}<p>${status.managedAi?'Kết nối do máy chủ quản lý; bạn không cần nhập khóa API. ':''}Sinh bằng <b>${esc(engine.genModel)}</b> · kiểm bằng <b>${esc(engine.revModel)}</b>. Nguồn được gửi tới ${esc(destination)}. ${options.compact?'AI sẽ soạn và kiểm tra theo ma trận.':status.matrixAgent?`Trợ lý tự soạn, gọi công cụ kiểm và sửa theo lỗi trong ngân sách ${budget.maxModelCalls} lần gọi AI, tối đa ${budget.timeoutSeconds} giây. Thầy cô không cần xử lý từng vòng.`:'Bản thử cũ sinh từng ô, mỗi ô có giới hạn lượt riêng.'} Thầy cô xem lại trước khi xác nhận lưu.</p>${inline?'</details>':''}
- <details class="matrix-chat-summary"><summary>Ma trận đã xác nhận · ${count} câu</summary><table class="matrix-full"><thead><tr><th>Chủ đề / loại câu</th>${LEVELS.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr><td>'+esc(r.topic)+' · '+esc(QUESTION_TYPES[r.type||'mcq'])+'</td>'+r.targets.map(n=>'<td>'+n+'</td>').join('')+'</tr>').join('')}</tbody></table></details>
- ${inline?'<button type="button" id="matrix-edit-plan">Chỉnh / tải file ma trận</button>':''}<p>${count} / tối đa 30 câu, bốn dạng · tổng 10 điểm. Chia điểm theo bước 0,25; phần dư phân theo thứ tự ô.</p>
+ <details class="matrix-chat-summary"><summary>Ma trận đã xác nhận · ${count} câu${storedCount!==count?` (${storedCount} ô cả hai nhánh)`:''}</summary><table class="matrix-full"><thead><tr><th>Chủ đề / loại câu</th>${LEVELS.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr><td>'+esc(r.topic)+' · '+esc(QUESTION_TYPES[r.type||'mcq'])+(r.choiceGroup?' · nhánh '+esc(r.choiceGroup):'')+'</td>'+r.targets.map(n=>'<td>'+n+'</td>').join('')+'</tr>').join('')}</tbody></table></details>
+ ${inline?'<button type="button" id="matrix-edit-plan">Chỉnh / tải file ma trận</button>':''}<p>${count} / tối đa ${MAX_MATRIX_QUESTIONS} câu, bốn dạng · tổng 10 điểm. Chia điểm theo bước 0,25; phần dư phân theo thứ tự ô.</p>
  <label>Cách soạn<select id="matrix-source-mode">${sourceRefs.length?'<option value="attached" selected>Theo trang đã chọn trong kho</option>':''}<option value="provided">Theo ngữ liệu dán</option><option value="general" ${source?'':'selected'}>Theo kiến thức môn/lớp · không có tài liệu đối chiếu</option></select></label><p class="hint" id="matrix-general-note">Soạn không nguồn vẫn giải lại và rà lời giải, nhưng chưa xác minh với SGK/tài liệu. Giáo viên cần kiểm tra kiến thức và phạm vi.</p><details id="matrix-inputs" ${source?'open':''}><summary>Thêm tài liệu nguồn (tùy chọn)</summary><label>Tên nguồn<input id="matrix-source-name" maxlength="200" value="${esc(currentDocs.map(d=>d.name).join('; ').slice(0,200))}" placeholder="Ghi đúng tên hoặc ghi ngữ liệu tự viết"></label>
  <label>Nội dung nguồn cho lượt sinh<textarea id="matrix-source-text" rows="4" maxlength="12000" placeholder="Dán ngữ liệu cần ra câu hỏi. Không tự coi đây là trích SGK nếu chưa có nguồn.">${esc(source)}</textarea></label>
  ${pendingPages.length?`<p id="matrix-source-warning" class="hint">Trang chưa đọc hoặc chưa đối chiếu: ${esc(pendingPages.slice(0,6).join('; '))}${pendingPages.length>6?' và '+(pendingPages.length-6)+' trang nữa':''}. Rà lại phần văn bản trước khi sinh.</p>`:''}
  <label><input type="checkbox" id="matrix-consent" style="width:auto"> Cho phép gửi yêu cầu và tài liệu đã chọn tới ${esc(destination)} để sinh và tự kiểm đề.</label></details>
  <div class="toolbar-row"><button type="button" id="matrix-start" class="primary">${inline?"Bắt đầu soạn":"Duyệt yêu cầu và sinh"}</button><button type="button" id="matrix-stop" disabled>Dừng tác vụ</button><button type="button" id="matrix-download" disabled>Tải log</button><button type="button" id="matrix-review-pack" disabled>Phiếu rà độc lập</button></div>
+ <div id="matrix-live-telemetry" class="matrix-live-telemetry" hidden></div>
  <ol id="matrix-live-steps" class="matrix-live-steps" aria-live="polite" hidden></ol>
  <p id="matrix-status" role="status">Chưa chạy. Bản đề hiện có ${exam.questions.length} câu.</p><button type="button" id="matrix-poll-retry" hidden>Tải lại trạng thái</button><p id="matrix-metrics" class="hint"></p>
  <label id="matrix-reviewer-field" hidden>Người rà (không bắt buộc)<input id="matrix-reviewer" maxlength="120" placeholder="Ghi đúng người rà nếu muốn lưu góp ý từng câu"></label>
@@ -519,7 +762,7 @@ export async function openMatrixSynthesis(c, options={}){
  });
  const decide=fn=>guard(async()=>{if(deciding)return;deciding=true;lockSources(true);for(const id of ['matrix-confirm-save','matrix-discard','matrix-start'])if($(id))$(id).disabled=true;try{await fn();}finally{deciding=false;if(dialog.isConnected){lockSources(job?.status==='running');if($('matrix-discard'))$('matrix-discard').disabled=false;$('matrix-start').disabled=job?.status==='running';updateConfirm();}}});
  const discardCandidate=async()=>{const candidate=job?.status==='complete'?job:lastCandidate;if(candidate){await api('/api/exams/'+exam.id+'/proposals/'+candidate.jobId+'/discard',{});lastCandidate=null;}};
- for(const id of ['matrix-source-name','matrix-source-text','matrix-source-mode'])$(id).addEventListener('input',()=>{if(job?.status==='running')return;job=null;reviews={};$('matrix-review-pack').disabled=true;$('matrix-audit').textContent='';$('matrix-download').disabled=true;options.clearPreview?.();$('matrix-preview').innerHTML='';$('matrix-checks').innerHTML='';$('matrix-metrics').textContent='';$('matrix-final-check').checked=false;updateConfirm();setStatus('Nguồn đã đổi. Bấm sinh để tạo và kiểm bộ câu theo nguồn mới.');});
+ for(const id of ['matrix-source-name','matrix-source-text','matrix-source-mode'])$(id).addEventListener('input',()=>{if(job?.status==='running')return;job=null;reviews={};$('matrix-review-pack').disabled=true;$('matrix-audit').textContent='';$('matrix-download').disabled=true;options.clearPreview?.();$('matrix-preview').innerHTML='';$('matrix-checks').innerHTML='';$('matrix-metrics').textContent='';$('matrix-final-check').checked=false;paintTelemetry(createProposalTelemetryState({providerFamily:status.aiProvider||engine.destination,totalSlots:count,status:'idle'}));updateConfirm();setStatus('Nguồn đã đổi. Bấm sinh để tạo và kiểm bộ câu theo nguồn mới.');});
  const cancel=async()=>{if(job?.status==='running'){job=requireMatrixJob(await api(base()+'/cancel',{}),job.jobId);setStatus(job.status==='cancelled'?'Đã dừng. Bản đề đang lưu được giữ nguyên.':'Tác vụ đã hoàn tất trước khi yêu cầu dừng tới nơi. Hãy xem kết quả trước khi lưu.');}};
  if(!inline)dialog.addEventListener('close',()=>{closed=true;cancel().catch(()=>{});},{once:true});
  if(inline)$('matrix-discard').onclick=decide(async()=>{await cancel();await discardCandidate();closed=true;await options.finish('discarded');});
@@ -576,45 +819,88 @@ export async function openMatrixSynthesis(c, options={}){
   if(inline){$('matrix-view-proposal').hidden=false;options.preview($('matrix-preview'));}
   updateConfirm();
  }
- async function poll(){
-  if(polling)return;polling=true;
-  delete $('matrix-status').dataset.error;
-  const retry=$('matrix-poll-retry');
-  retry.hidden=true;
-  syncPhase();
-  try{while(!closed){
-   const jobId=requireMatrixJob(job).jobId,savedReviews=job.reviews;const nextJob=requireMatrixJob(await api(base()+'/status'),jobId);job=nextJob;if(savedReviews)job.reviews=savedReviews;
-   const trace=await api(base()+'/trace');
-   renderLiveSteps(trace);
-   const latestCheck=trace.findLast(t=>t.event==='generation_result');if(latestCheck)showChecks(latestCheck);
-   $('matrix-trace').innerHTML=trace.filter(t=>t.event!=='check_report').map(t=>t.event?'<p>'+esc({run_start:'Trợ lý bắt đầu',provider_model_switch:'Hết quota: chuyển từ '+(t.fromModel||'')+' sang '+(t.toModel||''),provider_key_switch:'Đổi sang key dự phòng (ẩn khóa)',provider_retry:'Thử lại sau lỗi dịch vụ tạm thời',model_start:'Đang gọi '+(t.model||''),model_end:(t.ok?'Đã nhận kết quả từ ':'Lượt gọi chưa đạt: ')+(t.model||''),model_call_start:({agent:'AI đang soạn hoặc sửa bộ câu',repair_stem:'AI đang đặt lại thân câu',level_recheck:'AI đang rà riêng câu có mức mâu thuẫn',blind_content_check:'AI đang giải lại và rà mức',explanation_check:'AI đang đối chiếu lời giải'}[t.purpose]||'Đang gọi AI'),model_call_end:'AI đã trả kết quả lượt xử lý',tool_call:'Trợ lý gọi công cụ '+(t.tool||''),structure_check:'Kiểm cấu trúc',blind_content_check:'Giải lại, rà mức và căn cứ',level_recheck:'Đã rà riêng mức của câu '+(t.ordinal+1),candidate_check:'Tổng hợp kiểm nội dung',generation_result:'Kết quả lần nộp '+t.generationAttempt+(t.reusedFromAttempt?' · Trùng lần '+t.reusedFromAttempt+', chờ sửa bộ câu':''),run_end:'Kết thúc: '+t.status}[t.event]||matrixTraceEventLabel(t))+(typeof t.ok==='boolean'?' · '+(t.ok?'Qua bộ kiểm':'Còn vấn đề'):'')+(t.errors?.length?' · '+esc(t.errors.map(errorText).join(' · ')):'')+(t.seconds!==undefined?' · '+Number(t.seconds).toFixed(2)+' giây':'')+'</p>':'<p>Câu '+t.question+' · lượt '+t.attempt+' · '+esc(t.status)+(t.message?' · '+esc(t.message):'')+'</p>').join('');
-   const last=trace.at(-1);if(job.status==='running'&&last)setStatus('Đang '+({model_call_start:({agent:'soạn hoặc sửa bộ câu',repair_stem:'đặt lại thân câu',level_recheck:'rà riêng câu có mức mâu thuẫn',blind_content_check:'giải độc lập và rà mức',explanation_check:'đối chiếu lời giải'}[last.purpose]||'gọi model'),model_call_end:'đã nhận kết quả lượt AI',generation_result:last.reusedFromAttempt?'chờ AI sửa bộ câu bị nộp trùng':'xử lý kết quả lần nộp '+last.generationAttempt}[last.event]||'kiểm tra và chờ kết quả AI')+'…');
-   if(job.status!=='running')break;
-   await new Promise(resolve=>setTimeout(resolve,1000));
-  }
-  if(closed)return;
-  $('matrix-stop').disabled=true;
-  if(status.matrixAgent)showChecks(await api(base()+'/report'));
-  if(status.matrixAgent){const audit=await api(base()+'/audit');$('matrix-audit').textContent=audit.traceVerified?'Đã đối chiếu lời gọi công cụ với log thô'+(audit.successfulRepairObserved?' · có nhận lỗi, đổi nội dung và kiểm lại.':'.'):'Chưa xác minh đầy đủ log thô của lượt này.';}
-  lockSources(false);$('matrix-start').disabled=false;$('matrix-download').disabled=false;
-  $('matrix-review-pack').disabled=job.status!=='complete'||!status.matrixAgent;
-  if(job.status==='complete'){setStatus('Đã soạn '+job.proposal.questions.length+' câu và tự kiểm. Đề xuất đang ở trên trang; chưa thay đề đã lưu.');showProposal();}
-  else {setStatus(job.status==='cancelled'?'Đã dừng. Đề được giữ nguyên.':'Chưa hoàn tất. '+(errorNames[job.errorCode]||job.errorCode)+'. Đề được giữ nguyên.');syncPhase();}
-  }catch{
-   if(!closed){
-    $('matrix-status').dataset.error='true';
-    $('matrix-start').disabled=true;
-    retry.hidden=false;
-    setStatus('Chưa tải được trạng thái tác vụ. Bấm “Tải lại trạng thái” để tiếp tục theo dõi lượt này.');
-    updateConfirm();
+  function paintTelemetry(nextState){
+   telemetryState=nextState;
+   const host=$('matrix-live-telemetry');
+   if(host){
+    const markupText=renderLiveTelemetryHTML(telemetryState);
+    host.innerHTML=markupText;
+    host.hidden=!markupText;
    }
-  }finally{polling=false;}
- }
- $('matrix-poll-retry').onclick=()=>poll();
- $('matrix-start').onclick=guard(async()=>{
-  if(job?.saved)throw Error('Bộ câu đã lưu. Tải lại trang để đồng bộ trước khi soạn tiếp.');
-  if(preparing||job?.status==='running')return;
-  if(count<1||count>30)throw Error('Nhận từ1đến30câu theo ma trận. Hãy chỉnh ma trận.');
+   options.onTelemetry?.(telemetryState);
+  }
+  async function poll(){
+   if(polling)return;polling=true;
+   delete $('matrix-status').dataset.error;
+   const retry=$('matrix-poll-retry');
+   retry.hidden=true;
+   syncPhase();
+   paintTelemetry(createProposalTelemetryState({providerFamily:telemetryState.providerFamily||status.aiProvider||engine.destination,totalSlots:count,status:job?.status||'running',statusText:'Đang kết nối luồng tiến độ…'}));
+   try{
+    const savedReviews=job?.reviews;
+    const jobId=requireMatrixJob(job).jobId;
+    let sseHandledTerminal=false;
+    if(job.status==='running'){
+     const sseResult=await streamProposalEvents(exam.id,jobId,{
+      onFrame:rec=>{
+       if(closed)return;
+       paintTelemetry(reduceProposalSseState(telemetryState,rec));
+       if(telemetryState.statusText)$('matrix-status').textContent=telemetryState.statusText;
+       if(rec.type==='patch'&&rec.data){
+        job={...job,...rec.data,reviews:rec.data.reviews||job.reviews||savedReviews};
+        if(job.status!=='running')sseHandledTerminal=true;
+       }
+      },
+     }).catch(()=>({supported:false,frames:[]}));
+     if(sseResult?.supported&&!closed&&!sseHandledTerminal){
+      const refreshed=requireMatrixJob(await api(base()+'/status'),jobId);
+      job=refreshed;if(savedReviews&&!job.reviews)job.reviews=savedReviews;
+     }
+    }
+    while(!closed&&job.status==='running'){
+     const nextJob=requireMatrixJob(await api(base()+'/status'),jobId);job=nextJob;if(savedReviews)job.reviews=savedReviews;
+     const trace=await api(base()+'/trace');
+     for(const ev of trace){
+      if(ev?.event==='router_decision'||ev?.event==='router_fallback'||ev?.event==='batch_started'||ev?.event==='batch_completed'||ev?.event==='batch_done'||ev?.event==='model_start'){
+       telemetryState=reduceProposalSseState(telemetryState,{type:'progress',data:{type:ev.event,...ev}});
+      }
+     }
+     paintTelemetry(telemetryState);
+     renderLiveSteps(trace);
+     const latestCheck=trace.findLast(t=>t.event==='generation_result');if(latestCheck)showChecks(latestCheck);
+     $('matrix-trace').innerHTML=trace.filter(t=>t.event!=='check_report').map(t=>t.event?'<p>'+esc({run_start:'Trợ lý bắt đầu',provider_model_switch:'Hết quota: chuyển từ '+(t.fromModel||'')+' sang '+(t.toModel||''),provider_key_switch:'Đổi sang key dự phòng (ẩn khóa)',provider_retry:'Thử lại sau lỗi dịch vụ tạm thời',model_start:'Đang gọi '+(t.model||''),model_end:(t.ok?'Đã nhận kết quả từ ':'Lượt gọi chưa đạt: ')+(t.model||''),model_call_start:({agent:'AI đang soạn hoặc sửa bộ câu',repair_stem:'AI đang đặt lại thân câu',level_recheck:'AI đang rà riêng câu có mức mâu thuẫn',blind_content_check:'AI đang giải lại và rà mức',explanation_check:'AI đang đối chiếu lời giải'}[t.purpose]||'Đang gọi AI'),model_call_end:'AI đã trả kết quả lượt xử lý',tool_call:'Trợ lý gọi công cụ '+(t.tool||''),structure_check:'Kiểm cấu trúc',blind_content_check:'Giải lại, rà mức và căn cứ',level_recheck:'Đã rà riêng mức của câu '+(t.ordinal+1),candidate_check:'Tổng hợp kiểm nội dung',generation_result:'Kết quả lần nộp '+t.generationAttempt+(t.reusedFromAttempt?' · Trùng lần '+t.reusedFromAttempt+', chờ sửa bộ câu':''),run_end:'Kết thúc: '+t.status}[t.event]||matrixTraceEventLabel(t))+(typeof t.ok==='boolean'?' · '+(t.ok?'Qua bộ kiểm':'Còn vấn đề'):'')+(t.errors?.length?' · '+esc(t.errors.map(errorText).join(' · ')):'')+(t.seconds!==undefined?' · '+Number(t.seconds).toFixed(2)+' giây':'')+'</p>':'<p>Câu '+t.question+' · lượt '+t.attempt+' · '+esc(t.status)+(t.message?' · '+esc(t.message):'')+'</p>').join('');
+     const last=trace.at(-1);if(job.status==='running'&&last)setStatus('Đang '+({model_call_start:({agent:'soạn hoặc sửa bộ câu',repair_stem:'đặt lại thân câu',level_recheck:'rà riêng câu có mức mâu thuẫn',blind_content_check:'giải độc lập và rà mức',explanation_check:'đối chiếu lời giải'}[last.purpose]||'gọi model'),model_call_end:'đã nhận kết quả lượt AI',generation_result:last.reusedFromAttempt?'chờ AI sửa bộ câu bị nộp trùng':'xử lý kết quả lần nộp '+last.generationAttempt}[last.event]||'kiểm tra và chờ kết quả AI')+'…');
+     if(job.status!=='running')break;
+     await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    if(closed)return;
+    if(job.status==='complete'){
+     paintTelemetry(reduceProposalSseState(telemetryState,{type:'patch',data:job}));
+    }else{
+     paintTelemetry({...telemetryState,status:job.status||'error'});
+    }
+    $('matrix-stop').disabled=true;
+    if(status.matrixAgent)showChecks(await api(base()+'/report'));
+    if(status.matrixAgent){const audit=await api(base()+'/audit');$('matrix-audit').textContent=audit.traceVerified?'Đã đối chiếu lời gọi công cụ với log thô'+(audit.successfulRepairObserved?' · có nhận lỗi, đổi nội dung và kiểm lại.':'.'):'Chưa xác minh đầy đủ log thô của lượt này.';}
+    lockSources(false);$('matrix-start').disabled=false;$('matrix-download').disabled=false;
+    $('matrix-review-pack').disabled=job.status!=='complete'||!status.matrixAgent;
+    if(job.status==='complete'){setStatus('Đã soạn '+job.proposal.questions.length+' câu và tự kiểm. Đề xuất đang ở trên trang; chưa thay đề đã lưu.');showProposal();}
+    else {setStatus(job.status==='cancelled'?'Đã dừng. Đề được giữ nguyên.':'Chưa hoàn tất. '+(errorNames[job.errorCode]||job.errorCode)+'. Đề được giữ nguyên.');syncPhase();}
+   }catch{
+    if(!closed){
+     $('matrix-status').dataset.error='true';
+     $('matrix-start').disabled=true;
+     retry.hidden=false;
+     setStatus('Chưa tải được trạng thái tác vụ. Bấm “Tải lại trạng thái” để tiếp tục theo dõi lượt này.');
+     updateConfirm();
+    }
+   }finally{polling=false;}
+  }
+  $('matrix-poll-retry').onclick=()=>poll();
+  $('matrix-start').onclick=guard(async()=>{
+   if(job?.saved)throw Error('Bộ câu đã lưu. Tải lại trang để đồng bộ trước khi soạn tiếp.');
+   if(preparing||job?.status==='running')return;
+   if(count<1||count>MAX_MATRIX_QUESTIONS)throw Error('Nhận từ 1 đến '+MAX_MATRIX_QUESTIONS+' câu hiệu lực theo ma trận. Hãy chỉnh ma trận.');
   const mode=$('matrix-source-mode').value,useSource=mode!=='general';
   if(mode==='provided'&&(!$('matrix-source-name').value.trim()||sourceInput.value.trim().length<20))throw Error('Điền tên nguồn và ít nhất 20 ký tự nội dung nguồn.');
   if(mode==='attached'&&pendingPages.length)throw Error('Đối chiếu các trang nguồn đã chọn hoặc chọn lại trang trước khi sinh.');
@@ -692,4 +978,489 @@ export async function openMatrixSynthesis(c, options={}){
  if(latest&&latest.baseRevision===baseRevision&&!latest.saved&&!latest.discarded){job=latest;if(latest.input){source=latest.input.sourceText||'';$('matrix-source-text').value=source;$('matrix-source-name').value=latest.input.sourceName||'';approval=latest.input.approval;$('matrix-source-mode').value=approval?.sources?.some(s=>s.locator.kind==='page')&&sourceRefs.length?'attached':approval?.sources?.length?'provided':'general';sourceInput.readOnly=$('matrix-source-mode').value==='attached';if(sourceInput.readOnly)sourceInput.value=attachedPreview;}lockSources(job.status==='running');$('matrix-start').disabled=job.status==='running';$('matrix-stop').disabled=job.status!=='running';syncPhase();await poll();}
  if(options.autoStart&&!job){$('matrix-consent').checked=true;if(!sourceRefs.length)$('matrix-source-mode').value='general';void $('matrix-start').onclick();}
  return {refresh:updateConfirm};
+}
+
+const BACKEND_MATRIX_ROW_KEYS=[
+ 'type','pointsQ4','pointsByLevelQ4','points','pointsByLevel',
+ 'choiceGroup','subLevels','statementLevels','scoringMode',
+ 'topic','chapter','requirements','targets',
+];
+
+export function sanitizeMatrixRowForBackend(row){
+ const src=row&&typeof row==='object'?row:{};
+ const out={};
+ for(const key of BACKEND_MATRIX_ROW_KEYS){
+  if(src[key]!==undefined)out[key]=clone(src[key]);
+ }
+ out.topic=String(out.topic||'');
+ out.targets=Array.isArray(out.targets)?out.targets.map(x=>Number(x)||0):[0,0,0];
+ return out;
+}
+
+export function validateProposalTargetStillCurrent(exam,target){
+ if(!exam||!target||exam.id!==target.examId){
+  return {ok:false,status:409,code:'stale_snapshot',message:'Đã chuyển sang đề khác sau khi tạo đề xuất.'};
+ }
+ if(target.baseRevision!=null&&exam.revision!==target.baseRevision){
+  return {ok:false,status:409,code:'stale_snapshot',message:`Đề đã thay đổi (r${target.baseRevision} → r${exam.revision}). Hãy tạo lại đề xuất trước khi lưu.`};
+ }
+ if(!target.questionId)return {ok:true,question:null};
+ const question=(exam.questions||[]).find(item=>item.id===target.questionId);
+ if(!question){
+  return {ok:false,status:409,code:'stale_snapshot',message:'Câu hỏi đích không còn tồn tại trong đề.'};
+ }
+ const currentVersion=Number(question.v||1);
+ if(target.questionVersion!=null&&currentVersion!==Number(target.questionVersion)){
+  return {ok:false,status:409,code:'stale_snapshot',message:`Câu hỏi đã đổi phiên bản (v${target.questionVersion} → v${currentVersion}). Hãy tạo lại đề xuất để tránh ghi đè.`};
+ }
+ if(target.slotId&&question.slotId&&question.slotId!==target.slotId){
+  return {ok:false,status:409,code:'stale_snapshot',message:`Câu hỏi đã chuyển khỏi ô ${target.slotId}.`};
+ }
+ return {ok:true,question};
+}
+
+function validateQuestionFormulas(q){
+ const issues=[];
+ for(const field of [q?.stem,...(q?.options||[]),q?.answerText,q?.explanation,...((q?.rubric||[]).map(r=>r?.text))]){
+  if(typeof field!=='string'||!field.trim())continue;
+  try{
+   const res=validateMath(field);
+   if(res&&res.ok===false)issues.push(res.reason||'Công thức LaTeX chưa cân bằng dấu $ hoặc ngoặc');
+  }catch(err){
+   issues.push(err?.message||'Công thức LaTeX chưa hợp lệ');
+  }
+ }
+ return {ok:!issues.length,issues};
+}
+
+function normalizeQuestionPointsFields(slot,fallbackQuestion){
+ const p100=slot?.pointsP100!=null?Number(slot.pointsP100):null;
+ const points=p100!=null?Number((p100/100).toFixed(2)):Number(slot?.points??fallbackQuestion?.points??0.25);
+ const pointsQ4=slot?.pointsQ4!=null?Number(slot.pointsQ4):Math.max(1,Math.round(points*4));
+ return {points,pointsQ4,pointsP100:p100??Math.round(points*100)};
+}
+
+function runSseFramesLocally(sseText,initialTelemetry,onTelemetry){
+ let state=clone(initialTelemetry);
+ const parsed=parseProposalSse(String(sseText||''));
+ for(const rec of parsed.records){
+  state=reduceProposalSseState(state,rec);
+  onTelemetry?.(state);
+ }
+ const patchFrame=[...parsed.records].reverse().find(r=>r.type==='patch'&&r.data);
+ return {telemetry:state,job:patchFrame?.data||null,records:parsed.records};
+}
+
+async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
+ const fetchImpl=opts.fetchImpl||globalThis.fetch;
+ const apiHeaders={'Content-Type':'application/json',...db.workspaceHeaders()};
+ async function postJson(url,payload){
+  const res=await fetchImpl(url,{method:'POST',headers:apiHeaders,body:JSON.stringify(payload)});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok){
+   const err=Error(data?.error||data?.detail?.message||'Yêu cầu đề xuất AI chưa thành công.');
+   err.status=res.status;err.code=data?.code||data?.detail?.code||'server_error';
+   throw err;
+  }
+  return data;
+ }
+ async function getJson(url){
+  const res=await fetchImpl(url,{headers:db.workspaceHeaders()});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok){
+   const err=Error(data?.error||data?.detail?.message||'Không đọc được trạng thái tác vụ.');
+   err.status=res.status;err.code=data?.code||data?.detail?.code||'server_error';
+   throw err;
+  }
+  return data;
+ }
+ const approval=await postJson(`/api/exams/${encodeURIComponent(exam.id)}/matrix/approve`,{
+  baseRevision:exam.revision,
+  sourceText:opts.sourceText||'',
+  sourceName:opts.sourceName||'Ma trận GDPT 2018 · Bàn soạn',
+  sourceMode:opts.sourceText?.trim()?'provided':'general',
+  ...(opts.miniPlan?{plan:opts.miniPlan}:{}),
+ });
+ const submitBody={
+  requestId:opts.requestId||uid(),
+  baseRevision:exam.revision,
+  consent:true,
+  requireEvidence:Boolean(opts.sourceText?.trim()),
+  plan:approval.plan,
+  sources:approval.sources||[],
+  ...(question&&request.action!=='fill-cell'&&request.replaceMode!=='append'?{
+   repairTarget:{
+    ordinal:Number(slot?.ordinal??Math.max(0,(exam.questions||[]).findIndex(x=>x.id===question.id))),
+    questionId:question.id,
+    questionVersion:Number(question.v||1),
+   },
+  }:{}),
+ };
+ let job=await postJson(`/api/exams/${encodeURIComponent(exam.id)}/proposals/generate`,submitBody);
+ let telemetry=createProposalTelemetryState({providerFamily:job?.providerFamily||'',totalSlots:approval?.plan?.slots?.length||1,status:job?.status||'running'});
+ const emit=next=>{telemetry=next;opts.onTelemetry?.(telemetry);};
+ const sse=await streamProposalEvents(exam.id,job.jobId,{
+  fetchImpl,
+  onFrame:rec=>{
+   emit(reduceProposalSseState(telemetry,rec));
+   if(rec.type==='patch'&&rec.data)job={...job,...rec.data};
+  },
+ }).catch(()=>({supported:false,frames:[]}));
+ if(sse?.supported&&job.status==='running'){
+  job=await getJson(`/api/exams/${encodeURIComponent(exam.id)}/proposals/${encodeURIComponent(job.jobId)}/status`);
+ }
+ while(job.status==='running'){
+  await new Promise(r=>setTimeout(r,300));
+  job=await getJson(`/api/exams/${encodeURIComponent(exam.id)}/proposals/${encodeURIComponent(job.jobId)}/status`);
+ }
+ if(job.status==='complete')emit(reduceProposalSseState(telemetry,{type:'patch',data:job}));
+ const serverConfirmUrl=request.confirmOnServer?`/api/exams/${encodeURIComponent(exam.id)}/proposals/${encodeURIComponent(job.jobId)}/confirm`:null;
+ return {job,telemetry,serverConfirmUrl};
+}
+
+async function runScopedPatchForAction(exam,question,field,prompt,opts){
+ const fetchImpl=opts.fetchImpl||globalThis.fetch;
+ const targetField=field||(question.type==='mcq'?'stem':'stem');
+ const scope={id:question.id,blockId:question.blockIds?.[targetField]||`${question.id}:${targetField}`,field:targetField};
+ const res=await fetchImpl('/api/assistant/patch',{
+  method:'POST',
+  headers:{'Content-Type':'application/json',...db.workspaceHeaders()},
+  body:JSON.stringify({
+   exam:clone(exam),
+   effort:exam.aiEffort??1,
+   scopes:[scope],
+   request:prompt,
+   consent:opts.consent!==false,
+  }),
+ });
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok){
+  const err=Error(data?.error||data?.detail?.message||'Trợ lý AI chưa tạo được bản xem trước cho thao tác này.');
+  err.status=res.status;err.code=data?.code||data?.detail?.code||'server_error';
+  throw err;
+ }
+ return data;
+}
+
+export async function buildMatrixActionDraft(c,request={},opts={}){
+ const exam=request.exam||c.exam();
+ const action=String(request.action||'');
+ const slot=request.slot||{};
+ const questions=Array.isArray(exam?.questions)?exam.questions:[];
+ const qIndex=request.questionId?questions.findIndex(q=>q.id===request.questionId):-1;
+ const question=qIndex>=0?questions[qIndex]:null;
+ if((action==='equivalent-question'||action==='change-level'||action==='generate-solution')&&!question){
+  throw Error('Không tìm thấy câu hỏi cần thao tác trên đề.');
+ }
+ const actionTitles={
+  'fill-cell':'Bù câu còn thiếu theo ma trận & YCCĐ',
+  'equivalent-question':'Tạo câu tương đương',
+  'change-level':'Đổi mức nhận thức câu hỏi',
+  'generate-solution':'Sinh lời giải & hướng dẫn chấm',
+  'fix-cell-points':'Đồng bộ điểm ô về đúng ma trận',
+  'sync-cell-yccd':'Đồng bộ YCCĐ / chương của ô',
+ };
+ const draftId='draft_'+uid();
+ const baseRevision=exam.revision;
+ const targetLevel=request.targetLevel!=null?Number(request.targetLevel):Number(slot.level??question?.level??0);
+ const slotPoints=normalizeQuestionPointsFields(slot,question);
+
+ if(action==='fix-cell-points'){
+  const targets=Array.isArray(request.questions)&&request.questions.length?request.questions:(question?[question]:[]);
+  if(!targets.length)throw Error('Ô ma trận chưa có câu hỏi để đồng bộ điểm.');
+  const changes=targets.map(item=>({
+   id:item.id,
+   ordinal:questions.findIndex(x=>x.id===item.id),
+   before:{...clone(item)},
+   after:{...clone(item),...slotPoints,v:Number(item.v||1)+1},
+  }));
+  return {
+   draftId,action,title:actionTitles[action],summaryLabel:'Đồng bộ điểm ô ma trận trước khi lưu',
+   examId:exam.id,baseRevision,slot,cellId:slot.cellId||null,slotId:slot.slotId||null,
+   questionId:targets.length===1?targets[0].id:null,questionVersion:targets.length===1?Number(targets[0].v||1):null,
+   changes,telemetry:createProposalTelemetryState({providerFamily:'deterministic',status:'complete',statusText:'Điều chỉnh điểm chuẩn ma trận (chưa ghi đè nội dung câu)'}),
+   mathCheck:{ok:true,issues:[]},
+  };
+ }
+
+ if(action==='sync-cell-yccd'){
+  const targets=Array.isArray(request.questions)&&request.questions.length?request.questions:(question?[question]:[]);
+  if(!targets.length)throw Error('Ô ma trận chưa có câu hỏi để đồng bộ YCCĐ.');
+  const changes=targets.map(item=>({
+   id:item.id,
+   ordinal:questions.findIndex(x=>x.id===item.id),
+   before:{...clone(item)},
+   after:{
+    ...clone(item),
+    topic:slot.topic||item.topic,
+    chapter:slot.chapter||item.chapter||'',
+    requirement:slot.requirement||item.requirement||'',
+    cellId:slot.cellId||item.cellId||'',
+    ...(slot.slotId?{slotId:slot.slotId}:{}),
+    v:Number(item.v||1)+1,
+   },
+  }));
+  return {
+   draftId,action,title:actionTitles[action],summaryLabel:'Đồng bộ YCCĐ theo ma trận GDPT 2018',
+   examId:exam.id,baseRevision,slot,cellId:slot.cellId||null,slotId:slot.slotId||null,
+   questionId:targets.length===1?targets[0].id:null,questionVersion:targets.length===1?Number(targets[0].v||1):null,
+   changes,telemetry:createProposalTelemetryState({providerFamily:'deterministic',status:'complete',statusText:'Khớp chương, chủ đề và YCCĐ (chưa ghi đè câu hỏi)'}),
+   mathCheck:{ok:true,issues:[]},
+  };
+ }
+
+ let proposalJob=opts.proposalJob||null;
+ let telemetry=opts.telemetry||createProposalTelemetryState({providerFamily:opts.providerFamily||'',totalSlots:Math.max(1,Number(request.missingCount||1)),status:'running'});
+ let serverConfirmUrl=null;
+
+ if(opts.sseText){
+  const replayed=runSseFramesLocally(opts.sseText,telemetry,opts.onTelemetry);
+  telemetry=replayed.telemetry;
+  proposalJob=replayed.job||proposalJob;
+ }else if(!proposalJob){
+  const useProposals=opts.forceProposalRoute||(action==='equivalent-question'||action==='fill-cell'||action==='change-level'||action==='generate-solution');
+  if(useProposals){
+   try{
+    const res=await runProposalActionViaEndpoints(exam,slot,question,request,opts);
+    proposalJob=res.job;telemetry=res.telemetry;serverConfirmUrl=res.serverConfirmUrl;
+   }catch(err){
+    if(err?.status===409||err?.code==='stale_snapshot'||!question||action==='fill-cell')throw err;
+    const patchPrompt=action==='generate-solution'
+     ?`Chỉ sinh hoặc hoàn thiện lời giải chi tiết và barem chấm cho câu hỏi hiện tại. Giữ nguyên đề bài, phương án, đáp án và mọi công thức LaTeX.`
+     :action==='change-level'
+      ?`Viết lại câu hỏi sang mức ${LEVELS[targetLevel]||'mới'} nhưng giữ đúng chủ đề "${slot.topic||question.topic||''}", YCCĐ "${slot.requirement||question.requirement||''}" và bảo toàn công thức toán.`
+      :`Tạo một câu hỏi tương đương về cấu trúc, dạng câu, mức ${LEVELS[question.level||0]} và YCCĐ "${slot.requirement||question.requirement||''}", bảo toàn ký hiệu toán học.`;
+    const patchRes=await runScopedPatchForAction(exam,question,action==='generate-solution'?'explanation':'stem',patchPrompt,opts);
+    const updated=clone(question);
+    for(const edit of (patchRes.edits||[])){
+     if(edit.field==='stem')updated.stem=edit.content;
+     else if(edit.field==='options')updated.options=edit.content;
+     else if(edit.field==='explanation')updated.explanation=edit.content;
+     else if(edit.field==='rubric')updated.rubric=edit.content;
+     else if(edit.field==='answer')updated.answer=edit.content;
+     else if(edit.field==='answerText')updated.answerText=edit.content;
+     else if(edit.field==='truthValues')updated.truthValues=edit.content;
+    }
+    proposalJob={status:'complete',proposal:{questions:[updated]}};
+    telemetry=createProposalTelemetryState({providerFamily:patchRes.providerUsed||'managed',totalSlots:1,passedCount:1,status:'complete',statusText:'Đã tạo bản xem trước chờ duyệt'});
+   }
+  }
+ }
+
+ const rawCandidates=Array.isArray(proposalJob?.proposal?.questions)?proposalJob.proposal.questions:[];
+ if(!rawCandidates.length)throw Error('AI chưa trả về câu hỏi đề xuất cho thao tác này.');
+
+ const missingCount=action==='fill-cell'?Math.max(1,Number(request.missingCount||1)):1;
+ const slotMatched=rawCandidates.filter(cand=>
+  (slot.slotId&&cand?.slotId===slot.slotId)
+  ||(slot.cellId&&cand?.cellId===slot.cellId)
+  ||(question?.id&&cand?.id===question.id)
+  ||(cand?.type===slot.type&&Number(cand?.level)===Number(slot.level)&&String(cand?.topic||'')===String(slot.topic||''))
+ );
+ const picked=action==='fill-cell'
+  ?(slotMatched.length?slotMatched:Number.isInteger(slot.ordinal)&&rawCandidates.length>slot.ordinal?rawCandidates.slice(slot.ordinal):rawCandidates).slice(0,missingCount)
+  :[slotMatched[0]||(Number.isInteger(slot.ordinal)&&rawCandidates[slot.ordinal]?rawCandidates[slot.ordinal]:rawCandidates[0])];
+ const changes=[];
+ for(let i=0;i<picked.length;i++){
+  const cand=clone(picked[i]||{});
+  if(action==='fill-cell'){
+   const nextQ={
+    ...cand,
+    id:cand.id||uid(),
+    v:1,
+    approved:false,
+    createdBy:'ai',
+    type:slot.type||cand.type||'mcq',
+    level:Number(slot.level??cand.level??0),
+    topic:slot.topic||cand.topic||'',
+    chapter:slot.chapter||cand.chapter||'',
+    requirement:slot.requirement||cand.requirement||'',
+    cellId:slot.cellId||cand.cellId||'',
+    ...(slot.choiceGroup||cand.choiceGroup?{choiceGroup:slot.choiceGroup||cand.choiceGroup}:{}),
+    ...(slot.slotId||cand.slotId?{slotId:slot.slotId||cand.slotId}:{}),
+    ...(slot.scoringMode||cand.scoringMode?{scoringMode:slot.scoringMode||cand.scoringMode}:{}),
+    ...normalizeQuestionPointsFields(slot,cand),
+   };
+   changes.push({id:nextQ.id,ordinal:cand.ordinal??slot.ordinal??(questions.length+i),insertAfterQuestionId:request.insertAfterQuestionId||null,before:null,after:nextQ});
+  }else if(action==='generate-solution'){
+   const nextQ={
+    ...clone(question),
+    explanation:cand.explanation||question.explanation||'',
+    ...(Array.isArray(cand.rubric)?{rubric:cand.rubric}:{}),
+    v:Number(question.v||1)+1,
+    approved:false,
+   };
+   changes.push({id:question.id,ordinal:qIndex,before:clone(question),after:nextQ});
+  }else if(action==='change-level'){
+   const nextLevel=Number(request.targetLevel??cand.level??targetLevel);
+   const nextQ={
+    ...clone(question),
+    ...cand,
+    id:question.id,
+    v:Number(question.v||1)+1,
+    approved:false,
+    level:nextLevel,
+    type:question.type||cand.type||'mcq',
+    topic:cand.topic||question.topic||slot.topic||'',
+    chapter:cand.chapter||question.chapter||slot.chapter||'',
+    requirement:cand.requirement||question.requirement||slot.requirement||'',
+    ...(request.targetSlot?.cellId?{cellId:request.targetSlot.cellId}:question.cellId?{cellId:question.cellId}:{}),
+    ...(request.targetSlot?.slotId?{slotId:request.targetSlot.slotId}:question.slotId?{slotId:question.slotId}:{}),
+    ...normalizeQuestionPointsFields(request.targetSlot||slot,question),
+   };
+   changes.push({id:question.id,ordinal:qIndex,before:clone(question),after:nextQ});
+  }else{
+   const appendMode=request.replaceMode==='append';
+   const nextId=appendMode?(cand.id&&cand.id!==question.id?cand.id:uid()):question.id;
+   const nextV=appendMode?1:Number(question.v||1)+1;
+   const nextQ={
+    ...clone(question),
+    ...cand,
+    id:nextId,
+    v:nextV,
+    approved:false,
+    createdBy:'ai',
+    type:question.type||cand.type||'mcq',
+    level:Number(cand.level??question.level??slot.level??0),
+    topic:cand.topic||question.topic||slot.topic||'',
+    chapter:cand.chapter||question.chapter||slot.chapter||'',
+    requirement:cand.requirement||question.requirement||slot.requirement||'',
+    ...(slot.cellId||question.cellId?{cellId:slot.cellId||question.cellId}:{}),
+    ...(slot.slotId||question.slotId?{slotId:slot.slotId||question.slotId}:{}),
+    ...normalizeQuestionPointsFields(slot,question),
+   };
+   changes.push({id:nextId,ordinal:qIndex+(appendMode?1:0),insertAfterQuestionId:appendMode?question.id:null,before:appendMode?null:clone(question),after:nextQ});
+  }
+ }
+
+ const allIssues=[];
+ for(const item of changes){
+  const checkRes=validateQuestionFormulas(item.after);
+  if(!checkRes.ok)allIssues.push(...checkRes.issues);
+ }
+ return {
+  draftId,
+  action,
+  title:actionTitles[action]||'Duyệt thay đổi câu hỏi',
+  summaryLabel:actionTitles[action]||'Cập nhật câu hỏi theo ma trận',
+  examId:exam.id,
+  baseRevision,
+  slot,
+  cellId:slot.cellId||question?.cellId||null,
+  slotId:slot.slotId||question?.slotId||null,
+  questionId:request.action==='fill-cell'||request.replaceMode==='append'?null:(question?.id||null),
+  questionVersion:request.action==='fill-cell'||request.replaceMode==='append'?null:(question?Number(question.v||1):null),
+  targetLevel,
+  changes,
+  telemetry,
+  serverConfirmUrl,
+  mathCheck:{ok:!allIssues.length,issues:allIssues},
+ };
+}
+
+export async function applyApprovedMatrixAction(c,draft,opts={}){
+ if(!draft||!Array.isArray(draft.changes)||!draft.changes.length)throw Error('Không có đề xuất hợp lệ để áp dụng.');
+ const guardRes=validateProposalTargetStillCurrent(c.exam(),draft);
+ if(!guardRes.ok){
+  const err=Error(guardRes.message);err.code=guardRes.code;err.status=guardRes.status;throw err;
+ }
+ if(draft.mathCheck&&draft.mathCheck.ok===false){
+  throw Error('Đề xuất có lỗi công thức LaTeX ('+draft.mathCheck.issues[0]+'). Hãy tạo lại trước khi lưu.');
+ }
+ for(const item of draft.changes){
+  const checkRes=validateQuestionFormulas(item.after);
+  if(!checkRes.ok)throw Error('Công thức LaTeX chưa hợp lệ ở bản đề xuất: '+checkRes.issues[0]);
+ }
+ if(draft.serverConfirmUrl&&opts.confirmOnServer!==false){
+  const fetchImpl=opts.fetchImpl||globalThis.fetch;
+  const res=await fetchImpl(draft.serverConfirmUrl,{
+   method:'POST',
+   headers:{'Content-Type':'application/json',...db.workspaceHeaders()},
+   body:JSON.stringify({baseRevision:draft.baseRevision,teacherConfirmation:true}),
+  });
+  if(res.status===409){
+   const errPayload=await res.json().catch(()=>({}));
+   const err=Error(errPayload?.error||errPayload?.detail?.message||'Phiên bản đề đã thay đổi trên máy chủ.');
+   err.code='stale_snapshot';err.status=409;throw err;
+  }
+  if(!res.ok){
+   const errPayload=await res.json().catch(()=>({}));
+   throw Error(errPayload?.error||errPayload?.detail?.message||'Máy chủ từ chối xác nhận đề xuất.');
+  }
+ }
+ c.change(draft.summaryLabel||'Áp dụng thao tác ma trận đã duyệt',target=>{
+  target.questions=Array.isArray(target.questions)?target.questions:[];
+  for(const item of draft.changes){
+   if(item.before){
+    const idx=target.questions.findIndex(q=>q.id===item.before.id);
+    if(idx>=0){
+     target.questions[idx]=clone(item.after);
+    }else{
+     target.questions.push(clone(item.after));
+    }
+   }else{
+    if(item.insertAfterQuestionId){
+     const afterIdx=target.questions.findIndex(q=>q.id===item.insertAfterQuestionId);
+     if(afterIdx>=0){target.questions.splice(afterIdx+1,0,clone(item.after));continue;}
+    }
+    if(Number.isInteger(item.ordinal)&&item.ordinal>=0&&item.ordinal<=target.questions.length){
+     target.questions.splice(item.ordinal,0,clone(item.after));
+    }else{
+     target.questions.push(clone(item.after));
+    }
+   }
+  }
+ });
+ await c.persist();
+ return {ok:true,examRevision:c.exam().revision,appliedCount:draft.changes.length};
+}
+
+function safeMathPreviewHTML(text){
+ try{return richTextHTML(text||'');}
+ catch{return `<code>${esc(text||'')}</code>`;}
+}
+
+export function renderMatrixActionApprovalModalHTML(draft){
+ if(!draft)return '';
+ const telemetryMarkup=draft.telemetry?renderLiveTelemetryHTML(draft.telemetry):'';
+ const slot=draft.slot||{};
+ const formulaOk=draft.mathCheck?.ok!==false;
+ const metaPills=[
+  slot.slotId?`Ô ${slot.slotId}`:(slot.cellId?`Ô ${slot.cellId}`:''),
+  slot.topic?`Chủ đề: ${slot.topic}`:'',
+  slot.level!=null?`Mức: ${LEVELS[draft.targetLevel??slot.level]||'—'}`:'',
+  slot.points!=null?`${Number(slot.points).toLocaleString('vi-VN')}đ`:'',
+ ].filter(Boolean);
+ const rowsHTML=draft.changes.map(item=>{
+  const b=item.before,a=item.after;
+  const verText=b?`v${b.v||1} → v${a.v||1}`:`Thêm mới · v${a.v||1}`;
+  const stemChanged=!b||b.stem!==a.stem;
+  const expChanged=!b||(b.explanation||'')!==(a.explanation||'');
+  const levelChanged=b&&b.level!==a.level;
+  const ptsChanged=b&&(b.points!==a.points||b.pointsP100!==a.pointsP100);
+  return `<article class="matrix-action-diff-card">
+   <header class="matrix-action-diff-head">
+    <b>${b?`Câu ${(item.ordinal??0)+1}`:'Câu mới theo ma trận'} · ${esc(verText)}</b>
+    <span class="pill">${esc(QUESTION_TYPES[a.type||'mcq']||'Trắc nghiệm')}</span>
+   </header>
+   ${levelChanged?`<p class="matrix-action-meta-change">Mức nhận thức: <del>${esc(LEVELS[b.level]||'—')}</del> → <ins>${esc(LEVELS[a.level]||'—')}</ins></p>`:''}
+   ${ptsChanged?`<p class="matrix-action-meta-change">Điểm: <del>${Number(b.points||0).toLocaleString('vi-VN')}đ</del> → <ins>${Number(a.points||0).toLocaleString('vi-VN')}đ</ins></p>`:''}
+   ${stemChanged?`<div class="diff diff-side-by-side">
+    <div class="diff-col"><span class="diff-col-label">Hiện tại</span><div>${b?safeMathPreviewHTML(b.stem):'<i>Ô đang thiếu câu</i>'}</div></div>
+    <div class="diff-col"><span class="diff-col-label">Đề xuất sau duyệt</span><div>${safeMathPreviewHTML(a.stem)}</div></div>
+   </div>`:`<div class="matrix-action-kept-stem"><span class="diff-col-label">Giữ nguyên đề bài &amp; công thức</span><div>${safeMathPreviewHTML(a.stem)}</div></div>`}
+   ${Array.isArray(a.options)&&a.options.length&&stemChanged?`<ol class="matrix-action-opts" type="A">${a.options.map(opt=>`<li>${safeMathPreviewHTML(opt)}</li>`).join('')}</ol>`:''}
+   ${expChanged?`<div class="matrix-action-exp"><b>Lời giải đề xuất:</b><div>${safeMathPreviewHTML(a.explanation||'')}</div></div>`:''}
+  </article>`;
+ }).join('');
+ return `<div class="matrix-approval-modal" data-draft-id="${esc(draft.draftId)}">
+  ${telemetryMarkup}
+  <div class="matrix-approval-pills">${metaPills.map(p=>`<span class="pill">${esc(p)}</span>`).join('')}<span class="pill ${formulaOk?'is-ok':'is-danger'}">${formulaOk?'✓ Công thức LaTeX nguyên vẹn':'✕ Lỗi công thức LaTeX'}</span></div>
+  ${draft.slot?.requirement?`<p class="matrix-approval-yccd"><b>YCCĐ đối chiếu:</b> ${esc(draft.slot.requirement)}</p>`:''}
+  <div class="matrix-action-diff-list">${rowsHTML}</div>
+  <div class="modal-foot">
+   <button type="button" data-action="cancel-matrix-action">✕ Hủy, giữ nguyên đề</button>
+   <button type="button" class="primary" data-action="confirm-matrix-action" data-draft-id="${esc(draft.draftId)}"${formulaOk?'':' disabled'}>✓ Duyệt và áp dụng lên đề</button>
+  </div>
+ </div>`;
 }

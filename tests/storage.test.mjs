@@ -114,6 +114,45 @@ test('Conflict giữ bản mới offline và không ghi đè server khi tự ret
  }finally{h.restore();}
 });
 
+for(const mode of ['remote','keep-exam','concurrent']){
+ test('Chọn cách xử lý hai bản đề: '+mode,async()=>{
+  const browser=testBrowser();
+  const h=await browser.open();
+  let revision=1;
+  let state={exams:[{id:'edited',title:'Bản gốc',revision:1},{id:'another',title:'Đề khác'}],current:'edited'};
+  const writes=[];
+  globalThis.fetch=async(_url,options)=>{
+   if(!options?.body)return {ok:true,json:async()=>({value:structuredClone(state),revision})};
+   const {value}=JSON.parse(options.body);
+   writes.push(options.headers['If-Match']);
+   if(Number(options.headers['If-Match'])!==revision||mode==='concurrent'&&writes.length===2)return {ok:false,status:409,json:async()=>({code:'stale_snapshot',error:'Bản đã đổi.'})};
+   state=value;
+   return {ok:true,json:async()=>({revision:++revision})};
+  };
+  try{
+   const draft=await h.storage.get('state');
+   draft.exams[0].title='Bản đang soạn';
+   state.exams[0]={id:'edited',title:'Bản cửa sổ khác',revision:5};
+   state.exams[1].title='Đề khác đã được sửa';
+   revision=2;
+   await assert.rejects(h.storage.put('state',draft));
+   if(mode==='concurrent'){
+    await assert.rejects(h.storage.resolveStateConflict('keep-exam','edited'),/vừa thay đổi/);
+    assert.deepEqual(await h.storage.get('state'),draft);
+    assert(h.storage.hasStateConflict());
+   }else{
+    const resolved=await h.storage.resolveStateConflict(mode,'edited');
+    assert.equal(resolved.exams[0].title,mode==='remote'?'Bản cửa sổ khác':'Bản đang soạn');
+    assert.equal(resolved.exams[0].revision,mode==='remote'?5:6);
+    assert.equal(resolved.exams[1].title,'Đề khác đã được sửa');
+    assert.equal(h.storage.hasPendingWrites(),false);
+    assert.equal(h.storage.hasStateConflict(),false);
+   }
+   assert.deepEqual(writes,mode==='remote'?['1']:['1','2']);
+  }finally{browser.restore();}
+ });
+}
+
 test('Đọc bản nháp IndexedDB từ phiên bản cũ và giữ lại khi tải lại tab',async()=>{
  const h=await harness();try{
   const legacy={id:crypto.randomUUID(),base:1,conflict:true,value:{title:'Bản nháp cũ'}};

@@ -302,8 +302,9 @@ def test_deepseek_reasoner_captures_redacted_reasoning_and_auto_fallbacks_to_cha
     def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         called_models.append(body["model"])
-        if body["model"] == "deepseek-reasoner":
+        if body["model"] == "deepseek-v4-pro":
             return httpx.Response(503, json={"error": {"message": f"Overloaded {ds_key}"}})
+        assert body["thinking"] == {"type": "disabled"}
         return httpx.Response(
             200,
             json={
@@ -327,8 +328,8 @@ def test_deepseek_reasoner_captures_redacted_reasoning_and_auto_fallbacks_to_cha
             return await model("solve_blind", {"messages": [{"role": "user", "content": "Test"}]})
 
     res = asyncio.run(run())
-    assert called_models == ["deepseek-reasoner", "deepseek-chat"]
-    assert res["model"] == "deepseek-chat"
+    assert called_models == ["deepseek-v4-pro", "deepseek-flash"]
+    assert res["model"] == "deepseek-flash"
     assert ds_key not in res.get("reasoning_content", "")
     assert "[REDACTED]" in res.get("reasoning_content", "")
 
@@ -516,7 +517,11 @@ def test_fixed_task_router_cross_family_blind_solve_m06():
         }
     )
     chain_from_gemini = router.candidate_chain("M06_BLIND_SOLVE", generator_family="gemini_flash")
-    assert chain_from_gemini[:2] == ["deepseek_reasoner", "deepseek_chat"]
+    assert chain_from_gemini[:2] == ["deepseek_chat", "deepseek_reasoner"]
+    deep_chain = router.candidate_chain(
+        "M06_BLIND_SOLVE", generator_family="gemini_flash", time_preset="deep"
+    )
+    assert deep_chain[:2] == ["deepseek_reasoner", "deepseek_chat"]
 
     chain_from_deepseek = router.candidate_chain(
         "M06_BLIND_SOLVE", generator_family="deepseek_chat"
@@ -668,7 +673,7 @@ def test_load_local_secrets_env_is_inert_in_pytest_by_default_and_parses_fake_en
     assert parsed["gatewayTotalLimitUsd"] == 4.5
 
 
-def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_25_flash(tmp_path):
+def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_36_flash(tmp_path):
     k1 = "AQ.fake_vertex_key_slot_01_aaaa"
     k2 = "AQ.fake_vertex_key_slot_02_bbbb"
     k3 = "AQ.fake_vertex_key_slot_03_cccc"
@@ -685,7 +690,7 @@ def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_25_flash(
             return httpx.Response(429, json={"error": {"message": f"Quota exceeded for {k1}"}})
         if api_key == k2:
             return httpx.Response(403, json={"error": {"message": f"Permission denied {k2}"}})
-        if not str(request.url).endswith("/gemini-2.5-flash:generateContent"):
+        if not str(request.url).endswith("/gemini-3.6-flash:generateContent"):
             return httpx.Response(404, json={"error": {"message": "Model not found"}})
         return httpx.Response(
             200,
@@ -732,14 +737,14 @@ def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_25_flash(
 
     result = asyncio.run(run())
     assert result["provider"] == "vertex-express"
-    assert result["model"] == "gemini-2.5-flash"
+    assert result["model"] == "gemini-3.6-flash"
     parsed = json.loads(result["content"])
     assert r"\frac{1}{2}" in parsed["message"]
     assert seen[0][0] == f"{VERTEX_EXPRESS_BASE}/gemini-3.8-flash:generateContent"
     assert seen[0][1] == k1
     assert seen[1][1] == k2
     assert 1 in pool.invalid
-    assert seen[-1][0] == f"{VERTEX_EXPRESS_BASE}/gemini-2.5-flash:generateContent"
+    assert seen[-1][0] == f"{VERTEX_EXPRESS_BASE}/gemini-3.6-flash:generateContent"
     last_payload = seen[-1][2]
     assert "systemInstruction" in last_payload
     assert last_payload["generationConfig"]["responseMimeType"] == "application/json"

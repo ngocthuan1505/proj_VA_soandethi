@@ -12,6 +12,7 @@ from mach_backend.ai_questions import GenerateJob, validate_generation
 from mach_backend.ai_service import propose_exam
 from mach_backend.matrix_agent import (
     ContentReview,
+    balance_mcq_answers,
     candidate_hash,
     candidate_proposal,
     inspect_candidate,
@@ -68,6 +69,21 @@ def draft(answer=2):
             }
         ]
     }
+
+
+def test_balances_four_mcq_answers_before_review_and_keeps_position_references(job):
+    question = candidate_proposal(job, draft(answer=0)).questions[0]
+    fixed = question.model_copy(update={"explanation": "Xét phương án A theo nội dung."})
+    proposal = candidate_proposal(job, draft(answer=0)).model_copy(
+        update={"questions": (fixed, question, question, question)}
+    )
+
+    balanced = balance_mcq_answers(proposal, 0)
+    assert [q.answer for q in balanced.questions] == [0, 1, 2, 3]
+    assert balanced.questions[0] == fixed
+    assert all(q.options[q.answer] == "Lan" for q in balanced.questions)
+    assert balance_mcq_answers(balanced, 2) == balanced
+    assert [q.answer for q in proposal.questions] == [0, 0, 0, 0]
 
 
 def tool(name, arguments):

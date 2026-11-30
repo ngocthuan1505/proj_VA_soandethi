@@ -23,7 +23,8 @@ export function refreshDesign(){
 
 const commands=[
  ['design-home','Trang chủ Cá Voi Xanh','Tạo đề nhanh, chiến dịch nhiều đề và đề gần đây','⌂'],
- ['design-teaching-tools','Công cụ giảng dạy','Soạn ma trận và các công cụ dành cho giáo viên','▦'],
+ ['design-teaching-tools','Công cụ giảng dạy','4 mẫu ma trận GDPT 2018, soạn ma trận và công cụ giáo viên','▦'],
+ ['design-alignment','Khớp ma trận & YCCĐ','Đối chiếu ô thiếu, lệch điểm, bù ô và sinh lời giải trên Bàn soạn','▥'],
  ['question-bank','Ngân hàng câu hỏi','Tìm không dấu, lọc, lưu và chèn lại câu hỏi','★'],
  ['exam-analytics','Phân tích chất lượng đề','Điểm sẵn sàng, mức độ nhận thức, trùng lặp','◔'],
  ['exam-rooms','Phòng thi trực tuyến','Giao bài theo mã phòng/QR, chấm tự luận, xuất điểm','▤'],
@@ -75,6 +76,9 @@ export function handleDesignAction(action,node){
  }else if(action==='design-teaching-tools'){
   setActiveWorkspaceNav('design-teaching-tools');
   ctx.setViewMode?.('teaching-tools');
+ }else if(action==='design-alignment'){
+  if(ctx.openAlignmentPanel)ctx.openAlignmentPanel();
+  else return false;
  }else if(action==='design-workspace'){
   if(ctx.getViewMode?.()==='home')ctx.setViewMode?.('workspace');
   $('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');

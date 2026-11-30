@@ -56,5 +56,46 @@ try{
   }
   console.log(`PASS ${width}px: giấy hiện; chat mở/đóng; không tràn ngang`);
  }
+ await page.setViewportSize({width:1280,height:720});
+ const sidebar=page.locator('.sidebar');
+ const collapse=sidebar.getByRole('button',{name:'Thu gọn mục lục'});
+ const reopen=page.getByRole('button',{name:'Mở hoặc thu gọn Tài liệu'});
+ for(const chatOpen of [false,true]){
+  if(chatOpen) await ai.click();
+  await sidebar.waitFor({state:'visible'});
+  const before=await geometry();
+  await collapse.click();
+  await sidebar.waitFor({state:'hidden'});
+  await reopen.waitFor({state:'visible'});
+  const after=await geometry();
+  assert.ok(after.main.width>=before.main.width-1,'Closing the outline narrowed the editor');
+  assert.ok(after.main.right<=1281 && after.paper.height>300,'Closing the outline hid the editor');
+  assert.equal(await page.locator('.assistant').isVisible(),chatOpen);
+  await reopen.click();
+ }
+ console.log('PASS 1280×720: thu gọn/mở mục lục khi đóng và mở trợ lý');
+ await page.setViewportSize({width:1440,height:900});
+ const inspectState=async()=>await (await page.request.get(base+'/api/kv?key=state')).json();
+ const otherTab=await browser.newPage();
+ const remote=await inspectState();
+ remote.value.exams.find(e=>e.id===remote.value.current).title='Bản lưu từ cửa sổ khác';
+ const write=await otherTab.request.put(base+'/api/kv',{headers:{Origin:base,'If-Match':String(remote.revision)},data:{key:'state',value:remote.value}});
+ assert.ok(write.ok(),await write.text());
+ const title=page.getByRole('textbox',{name:'Tên tài liệu'});
+ await title.fill('Bản đang soạn khi có hai cửa sổ');
+ await title.press('Tab');
+ await page.getByRole('button',{name:'Chọn bản để tiếp tục'}).click();
+ await page.getByRole('button',{name:'Mở bản đã lưu',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('.header-title')?.value==='Bản lưu từ cửa sổ khác');
+ await title.fill('Bản mới lưu tiếp sau khi mở lại');
+ await title.press('Tab');
+ for(let i=0;i<30;i++){
+  const serverState=await inspectState();
+  if(serverState.value.exams.find(e=>e.id===serverState.value.current).title==='Bản mới lưu tiếp sau khi mở lại')break;
+  await page.waitForTimeout(100);
+ }
+ assert.equal((await inspectState()).value.exams.find(e=>e.id===remote.value.current).title,'Bản mới lưu tiếp sau khi mở lại');
+ await otherTab.close();
+ console.log('PASS hai cửa sổ: mở bản đã lưu rồi tiếp tục sửa và lưu');
  assert.deepEqual(errors,[]);
 }finally{await browser?.close();server.kill();}

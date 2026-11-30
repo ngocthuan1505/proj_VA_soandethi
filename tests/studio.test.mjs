@@ -8,6 +8,11 @@ import {assistantText,collectFindMatches,applySingleFindReplacement} from '../st
 test('Trang A4: giữ thứ tự, không rơi hoặc lặp block khi chia trang',()=>{const heights=[250,120,600,400,100,1100,80];const pages=packHeights(heights,1000);assert.deepEqual(pages.flat(),[0,1,2,3,4,5,6]);for(const page of pages)assert.ok(page.length===1||page.reduce((n,i)=>n+heights[i],0)<=1000);});
 test('Gộp các lần gõ cùng trường thành một undo, không gộp với giao dịch AI',()=>{const e=essaySample(),before=clone(e.questions[0]);commitTyping(e,'Gõ',()=>e.questions[0].stem='Lần 1','q:stem');commitTyping(e,'Gõ',()=>e.questions[0].stem='Lần 2','q:stem');assert.equal(e.undo.length,1);undo(e);assert.deepEqual(e.questions[0],before);commit(e,'AI',()=>e.questions[0].stem='Bản AI');commitTyping(e,'Gõ',()=>e.questions[0].stem='Sau AI','q:stem');undo(e);assert.equal(e.questions[0].stem,'Bản AI');});
 test('Chọn lời giải không được đổi đề bài; giữ chữ ngoài đoạn lời giải',()=>{const e=ensureBlocks(essaySample()),q=e.questions[0],scope={id:q.id,version:q.v,field:'explanation',start:3,end:8,text:q.explanation.slice(3,8)};assert.throws(()=>validateEdits(e,{edits:[{op:'replace',blockId:q.blockIds.stem,content:'Đổi cả đề'}]},[scope],validateMath));assert.throws(()=>validateEdits(e,{edits:[{op:'replace',blockId:q.blockIds.explanation,content:'Đổi cả lời giải'}]},[scope],validateMath),/ngoài/);});
+test('Chat hiển thị công thức KaTeX bên trong dòng in đậm',()=>{
+ const html=assistantText('**Đáp án đúng: B. $\\sqrt{4}$**');
+ assert.match(html,/<strong>Đáp án đúng: B\. <span class="katex"/);
+ assert.ok(!html.includes('**'));
+});
 test('Chat render công thức/đậm nhưng không chạy HTML hoặc link LaTeX nguy hiểm',()=>{const html=assistantText('**Kết quả** $x=4$\n<img src=x onerror=alert(1)>');assert.match(html,/<strong>Kết quả<\/strong>/);assert.match(html,/class="katex"/);assert.ok(!html.includes('<img'));assert.ok(html.includes('&lt;img'));});
 
 import {readFile} from 'node:fs/promises';import {makeDocx} from '../exports.mjs';import {extractFile,parseQuestions} from '../importers.mjs';import {solveFigure,distance} from '../geometry.js';

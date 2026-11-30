@@ -1,4 +1,4 @@
-"""Kiểm tra trước khi xuất/in A4: đối chiếu ngắt trang bàn soạn ↔ A4 và rà thành phần OCR."""
+"""Đối chiếu ngắt trang theo khổ in và rà thành phần OCR trước khi xuất."""
 
 from __future__ import annotations
 
@@ -23,11 +23,11 @@ from mach_backend.exam_spec_export import (
     _question_quarter_points,
 )
 from mach_backend.ocr_structured import structure_ocr_reading
+from mach_backend.page_geometry import SIZES, page_geometry
 
 type OwnerResolver = Callable[[Request], str | None]
 
-# Quy đổi chiều cao vùng in hữu ích khổ A4 (297mm - lề trên 18mm - lề dưới 20mm ≈ 255mm).
-A4_CONTENT_HEIGHT_MM = 255.0
+DEFAULT_CONTENT_WIDTH_MM = SIZES["A4"][0] - 36.0
 BASE_HEADER_HEIGHT_MM = 32.0
 QUESTION_BASE_HEIGHT_MM = 10.0
 LINE_HEIGHT_MM = 6.2
@@ -176,11 +176,12 @@ def _estimate_text_height_mm(
     *,
     chars_per_line: int = CHARS_PER_LINE,
     scale: float = 1.0,
+    width_ratio: float = 1.0,
 ) -> float:
     cleaned = text.strip()
     if not cleaned:
         return LINE_HEIGHT_MM * scale
-    effective_chars = max(24, int(chars_per_line / max(0.8, scale)))
+    effective_chars = max(24, int(chars_per_line * width_ratio / max(0.8, scale)))
     total_lines = 0
     for paragraph in cleaned.splitlines():
         line = paragraph.strip()
@@ -192,16 +193,18 @@ def _estimate_text_height_mm(
     return height
 
 
-def _estimate_header_height_mm(exam: dict[str, Any], *, scale: float) -> float:
+def _estimate_header_height_mm(exam: dict[str, Any], *, scale: float, width_ratio: float) -> float:
     height = BASE_HEADER_HEIGHT_MM * scale
     instructions = exam.get("instructions")
     if isinstance(instructions, str) and instructions.strip():
-        height += _estimate_text_height_mm(instructions, scale=scale) + 3.0
+        height += _estimate_text_height_mm(instructions, scale=scale, width_ratio=width_ratio) + 3.0
     quote = exam.get("quote")
     if isinstance(quote, dict):
         quote_text = quote.get("text")
         if isinstance(quote_text, str) and quote_text.strip():
-            height += 10.0 + _estimate_text_height_mm(quote_text, scale=scale)
+            height += 10.0 + _estimate_text_height_mm(
+                quote_text, scale=scale, width_ratio=width_ratio
+            )
     data_rows = exam.get("data")
     questions = exam.get("questions") or []
     uses_linked_table = any(
@@ -219,11 +222,12 @@ def _estimate_question_height_mm(
     q_type: str,
     *,
     scale: float,
+    width_ratio: float,
 ) -> float:
     height = QUESTION_BASE_HEIGHT_MM * scale
 
     stem_text = _question_stem_text(question)
-    height += _estimate_text_height_mm(stem_text, scale=scale)
+    height += _estimate_text_height_mm(stem_text, scale=scale, width_ratio=width_ratio)
 
     # Nếu richDoc chứa bảng hoặc công thức display nhúng thì tính thêm chiều cao tương ứng.
     rich_doc = question.get("richDoc")
@@ -264,7 +268,7 @@ def _estimate_question_height_mm(
                 if not isinstance(row, list) or not row:
                     height += TABLE_ROW_MIN_HEIGHT_MM * scale
                     continue
-                col_width = max(12, int(CHARS_PER_LINE / max(1, len(row))))
+                col_width = max(12, int(CHARS_PER_LINE * width_ratio / max(1, len(row))))
                 max_cell_lines = max(
                     max(1, math.ceil(len(str(cell or "").strip()) / col_width)) for cell in row
                 )
@@ -278,8 +282,9 @@ def _estimate_question_height_mm(
                 continue
             caption = str(image.get("caption") or "").strip()
             caption_extra = (
-                _estimate_text_height_mm(caption, scale=scale) - LINE_HEIGHT_MM * scale
-                if len(caption) > CHARS_PER_LINE
+                _estimate_text_height_mm(caption, scale=scale, width_ratio=width_ratio)
+                - LINE_HEIGHT_MM * scale
+                if caption
                 else 0.0
             )
             height += IMAGE_HEIGHT_MM + max(0.0, caption_extra)
@@ -294,7 +299,7 @@ def _estimate_question_height_mm(
         for opt in options:
             opt_text = str(opt or "")
             height += _estimate_text_height_mm(
-                opt_text, chars_per_line=OPTION_CHARS_PER_LINE, scale=scale
+                opt_text, chars_per_line=OPTION_CHARS_PER_LINE, scale=scale, width_ratio=width_ratio
             )
             height += 1.6 * scale
 
@@ -314,7 +319,10 @@ def _estimate_question_height_mm(
             )
             height += (
                 _estimate_text_height_mm(
-                    step_text, chars_per_line=RUBRIC_CHARS_PER_LINE, scale=scale
+                    step_text,
+                    chars_per_line=RUBRIC_CHARS_PER_LINE,
+                    scale=scale,
+                    width_ratio=width_ratio,
                 )
                 + 2.5 * scale
             )
@@ -433,8 +441,7 @@ def _audit_linked_data_question(
                 "ordinal": ordinal,
                 "field": "dataSnapshotHash",
                 "message": (
-                    f"Câu {ordinal} có mã đối chiếu dữ liệu (dataSnapshotHash) đã cũ so với "
-                    "Bảng 1 hiện tại."
+                    f"Bảng 1 đã thay đổi sau lần kiểm tra Câu {ordinal}. Hãy kiểm tra lại câu này."
                 ),
             }
         )
@@ -448,10 +455,7 @@ def _audit_linked_data_question(
                 "questionId": q_id,
                 "ordinal": ordinal,
                 "field": "check",
-                "message": (
-                    f"Câu {ordinal} liên kết dữ liệu đang ở trạng thái cần rà soát "
-                    "(check.status='review')."
-                ),
+                "message": (f"Câu {ordinal} cần được kiểm tra lại theo số liệu trong Bảng 1."),
             }
         )
 
@@ -1306,14 +1310,25 @@ def audit_export_preflight(
             }
         )
 
-    # 2. Ước lượng phân trang A4, rà câu hỏi về điểm/đáp án/barem/công thức/duyệt & OCR.
+    # 2. Dùng cùng khổ giấy và lề với Word/PDF khi ước lượng phân trang.
+    raw_layout = exam.get("layout")
+    layout = raw_layout if isinstance(raw_layout, dict) else {}
+    paper_size = layout.get("paperSize")
+    if not isinstance(paper_size, str) or paper_size not in SIZES:
+        paper_size = "A4"
+    width, height, margins, _ = page_geometry({**layout, "paperSize": paper_size})
+    top, right, bottom, left = margins
+    content_height = height - top - bottom
+    width_ratio = (width - left - right) / DEFAULT_CONTENT_WIDTH_MM
+    orientation_label = "ngang" if width > height else "dọc"
+    paper_label = f"{paper_size} {orientation_label}"
     scale = _font_scale(exam)
-    header_height = _estimate_header_height_mm(exam, scale=scale)
+    header_height = _estimate_header_height_mm(exam, scale=scale, width_ratio=width_ratio)
     current_page = 1 if questions else 0
     used_height = header_height
-    while used_height > A4_CONTENT_HEIGHT_MM and questions:
+    while used_height > content_height and questions:
         current_page += 1
-        used_height -= A4_CONTENT_HEIGHT_MM
+        used_height -= content_height
     page_has_questions = False
 
     explicit_page_break_ordinals: list[int] = []
@@ -1625,20 +1640,20 @@ def audit_export_preflight(
         if explicit_break:
             explicit_page_break_ordinals.append(ordinal)
 
-        q_height = _estimate_question_height_mm(q, q_type, scale=scale)
+        q_height = _estimate_question_height_mm(q, q_type, scale=scale, width_ratio=width_ratio)
         if explicit_break and (page_has_questions or used_height > 0.0):
             current_page += 1
             used_height = 0.0
             page_has_questions = False
-        elif page_has_questions and used_height + q_height > A4_CONTENT_HEIGHT_MM:
+        elif page_has_questions and used_height + q_height > content_height:
             current_page += 1
             used_height = 0.0
             page_has_questions = False
         elif (
             not page_has_questions
             and used_height > 0.0
-            and used_height + q_height > A4_CONTENT_HEIGHT_MM
-            and q_height <= A4_CONTENT_HEIGHT_MM
+            and used_height + q_height > content_height
+            and q_height <= content_height
         ):
             current_page += 1
             used_height = 0.0
@@ -1648,7 +1663,7 @@ def audit_export_preflight(
         used_height += q_height
         page_has_questions = True
 
-        estimated_oversize = q_height > A4_CONTENT_HEIGHT_MM
+        estimated_oversize = q_height > content_height
         editor_page = editor_page_by_qid.get(q_id)
         is_oversize = estimated_oversize or (q_id in editor_oversize_qids)
 
@@ -1679,10 +1694,11 @@ def audit_export_preflight(
         if mismatch_reasons:
             details: list[str] = []
             if "oversize_page" in mismatch_reasons:
-                details.append("vượt chiều cao một trang A4 (.oversize-page)")
+                details.append(f"vượt vùng in của một trang {paper_label}")
             if "page_number_mismatch" in mismatch_reasons:
                 details.append(
-                    f"bàn soạn đặt ở trang {editor_page}, bản A4 dự kiến trang {estimated_page}"
+                    f"bàn soạn đặt ở trang {editor_page}, "
+                    f"bản in {paper_label} dự kiến trang {estimated_page}"
                 )
             if "missing_from_editor_pages" in mismatch_reasons:
                 details.append("chưa có trong ảnh chụp phân trang bàn soạn")
@@ -1726,7 +1742,7 @@ def audit_export_preflight(
                 "questionId": None,
                 "ordinal": None,
                 "field": "pageBreak",
-                "message": f"Trang bàn soạn {pages_text} vượt chiều cao A4 (.oversize-page).",
+                "message": f"Trang bàn soạn {pages_text} vượt vùng in khổ {paper_label}.",
             }
         )
     if (
@@ -1742,13 +1758,15 @@ def audit_export_preflight(
                 "ordinal": None,
                 "field": "pageBreak",
                 "message": (
-                    f"Tổng số trang bàn soạn ({editor_page_count}) khác dự kiến bản A4 "
-                    f"({estimated_a4_page_count})."
+                    f"Tổng số trang bàn soạn ({editor_page_count}) "
+                    f"khác dự kiến bản in {paper_label} ({estimated_a4_page_count})."
                 ),
             }
         )
 
     page_break_alignment = {
+        "paperLabel": paper_label,
+        "estimatedPageCount": estimated_a4_page_count,
         "editorPageCount": editor_page_count,
         "estimatedA4PageCount": estimated_a4_page_count,
         "explicitPageBreakOrdinals": explicit_page_break_ordinals,

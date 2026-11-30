@@ -21,6 +21,13 @@ const cur=s=>s.exams.find(e=>e.id===s.current);
 try{
  await page.goto('http://127.0.0.1:4173');await page.locator('.paper').waitFor();assert.equal(await page.locator('.question').count(),4);await page.screenshot({path:path.join(output,'01-workspace.png')});
  let initial=cur(await read()),geoId=initial.id;
+ // Đề bàn giao đã sửa đáp án; chỉ tạo bất đồng trong ca thử tính năng sửa.
+ await page.evaluate(async()=>{
+  const db=await import('/storage.js'),state=await db.get('state');
+  state.exams.find(exam=>exam.id===state.current).questions[1].answer=1;
+  await db.put('state',state);
+ });
+ await page.reload();await page.locator('.paper').waitFor();initial=cur(await read());
  await page.locator('.question').first().locator('[data-action="source"]').click();await page.getByText('TƯ LIỆU MINH HỌA — KHÔNG PHẢI SỐ LIỆU THỐNG KÊ THỰC',{exact:false}).waitFor();await close();log('Mở nguồn thật của câu mẫu');
  await page.locator('.outline-item').nth(1).click();await act('check-one',page.locator('.assistant')).click();await page.getByText('Bất đồng: đáp án lưu B, phép tính cho C.',{exact:false}).first().waitFor();
  await act('repair-preview',page.locator('dialog')).click();await act('apply-repair',page.locator('dialog')).click();await saved();let e=cur(await read());assert.equal(e.questions[1].answer,2);assert.equal(e.questions[1].v,2);assert.equal(e.questions[1].check.status,'consistent');assert.deepEqual(e.questions[0],initial.questions[0]);await page.screenshot({path:path.join(output,'02-review.png')});await close();await act('undo').click();await saved();e=cur(await read());assert.equal(e.questions[1].answer,1);assert.equal(e.questions[1].check.status,'review');log('Bất đồng → xem đề xuất → sửa → kiểm tra v2 → hoàn tác đồng bộ');

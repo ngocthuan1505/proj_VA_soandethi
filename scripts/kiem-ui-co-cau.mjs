@@ -14,6 +14,7 @@ try {
  await page.goto(base);
  // Đợi bàn soạn dựng xong câu hỏi trước khi chờ initMVP tự lưu ID khối.
  await page.locator('.paper .question').first().waitFor({timeout:30000});
+ if(!(await page.locator('#chat-input').isVisible()))await page.locator('header [data-action="toggle-ai"]').click();
  await page.locator('#chat-input').waitFor({timeout:30000});
  const saved=async()=>{
   const response=await page.request.get(base+'/api/kv?key=state');

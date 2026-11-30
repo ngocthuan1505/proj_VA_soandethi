@@ -35,14 +35,19 @@ from mach_backend.deepseek_model import current_official_model, is_valid_gateway
 from mach_backend.gemini_model import (
     _VERTEX_DISABLED_KEY_HASHES,
     GEMINI_ENDPOINT,
+    GEMINI_FALLBACK_MODELS,
     GEMINI_MODEL,
     GEMINI_MODELS,
     GEMINI_NATIVE_MODELS,
+    GEMINI_TRANSIENT_STATUSES,
     VERTEX_EXPRESS_BASE,
     GeminiKeyPool,
     _vertex_key_hash,
     clean_api_key,
+    gemini_error_details,
     gemini_model_candidates,
+    is_gemini_auth_error,
+    is_vertex_api_disabled,
     is_vertex_express_key,
 )
 from mach_backend.local_credentials import LocalConnectionStore
@@ -125,12 +130,6 @@ def hydrate_provider_from_secrets_env(
             provider.deepseek_total_limit_usd = total_limit
         if isinstance(sess_limit, float) and sess_limit <= provider.deepseek_total_limit_usd:
             provider.deepseek_session_limit_usd = sess_limit
-        provider.deepseek_model = current_official_model(
-            provider.deepseek_model, provider.deepseek_url
-        )
-        provider.deepseek_reasoner_model = current_official_model(
-            provider.deepseek_reasoner_model, provider.deepseek_url
-        )
         hydrated = True
         provider.fixed_router_enabled = True
     return hydrated
@@ -159,7 +158,7 @@ def connection_config(provider: AgentGeneration, *, mask_gateway_url: bool = Fal
         "gemini": {
             "url": GEMINI_BASE,
             "model": provider.gemini_model,
-            "models": GEMINI_MODELS,
+            "models": GEMINI_FALLBACK_MODELS,
             "checkModel": provider.review_gemini_model
             if provider.review_provider_name
             else provider.gemini_model,
@@ -235,7 +234,11 @@ def install_poc_connections(app: FastAPI, provider: AgentGeneration):
         if saved:
             loaded_saved = True
             for field in ("model", "checkModel"):
-                if saved.get("gemini", {}).get(field) == "gemini-3.5-flash-lite":
+                if saved.get("gemini", {}).get(field) in {
+                    "gemini-3.5-flash-lite",
+                    "gemini-2.5-flash",
+                    "gemini-2.5-pro",
+                }:
                     saved["gemini"][field] = GEMINI_MODEL
             saved_fr = saved.get("fixedRouter")
             if isinstance(saved_fr, dict):
@@ -432,8 +435,8 @@ def _parse_deepseek_config(
     return (
         ds_url,
         deepseek_key,
-        current_official_model(ds_model, ds_url),
-        current_official_model(ds_reasoner, ds_url),
+        ds_model,
+        ds_reasoner,
         ds_cross,
         ds_backups,
         round(float(session_limit), 4),
@@ -621,13 +624,13 @@ def apply_config(provider, body, store, *, persist=True):
     if any(not isinstance(item, dict) for item in (gemini, ollama, routes)):
         raise HTTPException(400, "Cấu hình kết nối không hợp lệ.")
     selected = routes.get("generate", provider.provider_name)
-    if not isinstance(selected, str) or selected not in {"ollama", "gemini"}:
-        raise HTTPException(400, "PoC hiện hỗ trợ Ollama hoặc Gemini.")
+    if not isinstance(selected, str) or selected not in {"ollama", "gemini", "deepseek"}:
+        raise HTTPException(400, "Chọn kênh soạn đề trong danh sách được hỗ trợ.")
     check_provider = routes.get("check") or provider.review_provider_name or selected
     if (
         routes.get("check") is not None and not isinstance(routes["check"], str)
-    ) or check_provider not in {"ollama", "gemini"}:
-        raise HTTPException(400, "Chọn Ollama hoặc Gemini cho bộ kiểm.")
+    ) or check_provider not in {"ollama", "gemini", "deepseek"}:
+        raise HTTPException(400, "Chọn kênh kiểm đề trong danh sách được hỗ trợ.")
     if gemini.get("url", GEMINI_BASE) != GEMINI_BASE:
         raise HTTPException(400, "Chỉ gửi khóa tới endpoint Gemini chính thức.")
     gemini_model = gemini.get("model", provider.gemini_model)
@@ -680,6 +683,8 @@ def apply_config(provider, body, store, *, persist=True):
         raise HTTPException(400, "Lựa chọn tự đổi model cần bật hoặc tắt.")
     if "gemini" in {selected, check_provider} and (not new_key or not free_tier):
         raise HTTPException(400, "Nhập key và xác nhận project Gemini đang ở Free tier.")
+    if "deepseek" in {selected, check_provider} and not deepseek_key:
+        raise HTTPException(400, "Nhập khóa DeepSeek / Cổng API riêng để dùng kênh đã chọn.")
     local_model = ollama.get("model") or provider.model
     if not isinstance(local_model, str):
         raise HTTPException(400, "Tên model local không hợp lệ.")
@@ -1131,7 +1136,9 @@ async def _probe_deepseek_health(
             resp = await http_client.post(
                 f"{ds_url}/chat/completions",
                 json={
-                    "model": str(payload.get("model") or state["dsModel"]),
+                    "model": current_official_model(
+                        str(payload.get("model") or state["dsModel"]), ds_url
+                    ),
                     "messages": [{"role": "user", "content": str(payload.get("prompt") or "OK")}],
                     "max_tokens": 32,
                     "stream": False,
@@ -1321,7 +1328,7 @@ async def _probe_gemini(
         "message": "Chưa có khóa Gemini hợp lệ để kiểm tra.",
     }
     for candidate in candidates:
-        unavailable: dict[str, int] = {}
+        retry_keys: dict[str, int] = {}
         for key, slot in keys.items():
             vertex = is_vertex_express_key(key) and _vertex_key_hash(key) not in (
                 _VERTEX_DISABLED_KEY_HASHES
@@ -1338,7 +1345,12 @@ async def _probe_gemini(
                         timeout=8.0,
                         follow_redirects=False,
                     )
-                elif chat:
+                    if response.status_code == 403 and is_vertex_api_disabled(
+                        gemini_error_details(response.content)
+                    ):
+                        _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(key))
+                        vertex = False
+                if not vertex and chat:
                     response = await client.post(
                         GEMINI_ENDPOINT,
                         json={
@@ -1350,7 +1362,7 @@ async def _probe_gemini(
                         timeout=8.0,
                         follow_redirects=False,
                     )
-                else:
+                elif not vertex:
                     response = await client.get(
                         f"{GEMINI_NATIVE_MODELS}/{candidate}",
                         headers={"x-goog-api-key": key},
@@ -1358,6 +1370,7 @@ async def _probe_gemini(
                         follow_redirects=False,
                     )
             except httpx.HTTPError:
+                retry_keys[key] = slot
                 result = {
                     "ok": False,
                     "status": "unreachable",
@@ -1374,23 +1387,24 @@ async def _probe_gemini(
                     "checkedModel": candidate,
                     "keySlot": slot,
                 }
-            failure, message = {
-                401: ("auth_error", "Khóa Gemini bị từ chối."),
-                403: ("auth_error", "Khóa Gemini bị từ chối."),
-                404: ("model_not_found", "Model Gemini chưa khả dụng."),
-                429: ("rate_limited", "Khóa Gemini đang chạm hạn mức."),
-            }.get(status, ("http_error", "Gemini trả lỗi."))
+            if is_gemini_auth_error(status, gemini_error_details(response.content)):
+                failure, message = "auth_error", "Khóa Gemini bị từ chối."
+            else:
+                failure, message = {
+                    404: ("model_not_found", "Model Gemini chưa khả dụng."),
+                    429: ("rate_limited", "Khóa Gemini đang chạm hạn mức."),
+                }.get(status, ("http_error", "Gemini trả lỗi."))
             result = {
                 "ok": False,
                 "status": failure,
                 "httpStatus": status,
                 "message": f"{message} HTTP {status}.",
             }
-            if status == 404:
-                unavailable[key] = slot
-        if not unavailable:
+            if status in {404, 429} or status in GEMINI_TRANSIENT_STATUSES:
+                retry_keys[key] = slot
+        if not retry_keys:
             break
-        keys = unavailable
+        keys = retry_keys
     return {"requestedModel": model, **result}
 
 
