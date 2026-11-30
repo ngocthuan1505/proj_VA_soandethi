@@ -487,6 +487,19 @@ test('t6 · Phân tích đề: phân giải đúng câu đích (kể cả answer
   }
 });
 
+test('t6 · Phân tích chỉ dùng chỉ mục nếu kết quả thiếu ID câu hỏi', async () => {
+  const exam = {questions: [{id: 'B'}]};
+  const selected = [];
+  const messages = [];
+  const ctx = {exam: () => exam, setSelected: id => selected.push(id), toast: msg => messages.push(msg)};
+  assert.equal(await jumpToIssueQuestion(ctx, {dataset: {qId: 'A', qIndex: '0'}}), false);
+  assert.deepEqual(selected, []);
+  assert.match(messages[0], /Không tìm thấy câu hỏi/);
+  assert.equal(resolveAnalyticsIssueTarget({questionId: 'A', questionIndex: 0}, exam), null);
+  assert.equal(await jumpToIssueQuestion(ctx, {dataset: {qIndex: '0'}}), true);
+  assert.deepEqual(selected, ['B']);
+});
+
 test('t6 · Kiểm tra đầu ra theo vai trò: redactExamForStudent, auditExportOutputByRole và auditOmrOutputByRole', () => {
   const exam = makeRichSampleExam();
   const redacted = redactExamForStudent(exam);
@@ -824,6 +837,23 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
       await page.unroute('**/*', leakRouteHandler);
     }
 
+    await t.test('Đọc HTML học sinh gặp HTTP 503 thì không hiện liên kết tải', async () => {
+      await page.locator('#dialog [data-action="export"]').click();
+      const exportUrl = '**/api/exports/*.html';
+      await page.route(exportUrl, route => route.fulfill({status: 503, body: 'Service unavailable'}));
+      try {
+        const [response] = await Promise.all([
+          page.waitForResponse(exportUrl),
+          triggerExportWithDraftConfirm('#dialog [data-action="export-file"][data-teacher="false"][data-format="html"]'),
+        ]);
+        assert.equal(response.status(), 503);
+        await page.locator('#dialog .saved-export-link, #dialog .alert[role="alert"]').first().waitFor();
+        assert.equal(await page.locator('#dialog .saved-export-link').count(), 0);
+        assert.match(await page.locator('#dialog [role="alert"]').innerText(), /chưa thể kiểm tra/i);
+      } finally {
+        await page.unroute(exportUrl);
+      }
+    });
     assert.deepEqual(failedAssets, []);
     assert.deepEqual(pageErrors, []);
   } finally {

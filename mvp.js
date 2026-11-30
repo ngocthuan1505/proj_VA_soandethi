@@ -574,8 +574,8 @@ async function exportExtended(node){
  setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
 export async function verifySavedExportRole(result,exam,{role='student',kind='exam'}={}){
- let htmlText=typeof result?.html==='string'?result.html:'';
- if(!htmlText&&result?.url&&typeof fetch==='function'){
+ let htmlText='';
+ if(result?.url){
   try{
    const res=await fetch(result.url,{headers:db.workspaceHeaders()});
    if(res?.ok){
@@ -586,8 +586,10 @@ export async function verifySavedExportRole(result,exam,{role='student',kind='ex
     }
    }
   }catch{}
+ }else if(typeof result?.html==='string'){
+  htmlText=result.html;
  }
- if(!htmlText)return {checked:false,ok:true,role,kind,violations:[]};
+ if(!htmlText.trim())return {checked:false,ok:false,role,kind,violations:[]};
  const audit=auditExportOutputByRole(htmlText,exam,{role,kind});
  return {checked:true,...audit};
 }
@@ -651,7 +653,10 @@ async function exportFile(node,batch=false){
   let roleAudit=null;
   if(!isBatch&&format==='html'){
    roleAudit=await verifySavedExportRole(result,exam,{role,kind:'exam'});
-   if(roleAudit.checked&&!roleAudit.ok){
+   if(!roleAudit.checked){
+    throw Error('Chưa thể kiểm tra nội dung tệp HTML theo vai trò người nhận. Vui lòng thử xuất lại.');
+   }
+   if(!roleAudit.ok){
     throw Error('Phát hiện nội dung lệch vai trò người nhận: '+roleAudit.violations.join(' '));
    }
   }
