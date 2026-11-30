@@ -1,14 +1,245 @@
 import asyncio
 import copy
 import json
+from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
+from mach_backend import workspace_agent
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_router import CircuitBreaker, FixedTaskRouter
+from mach_backend.local_workspace import create_app
 from mach_backend.matrix_agent import ContentReviews, DraftBatch, MixedContentReviews, sha256_json
 from mach_backend.mixed_questions import MixedDraftBatch, MixedDraftQuestion
+from mach_backend.poc_connections import hydrate_provider_from_secrets_env
 from mach_backend.poc_matrix import structured_tool_request
 from mach_backend.workspace_agent import local_model_call
+
+
+def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_path, monkeypatch):
+    gemini_key = "fixture-gemini-key"
+    gateway_key = "fixture-gateway-key"
+    requirement = "Giải thích ý nghĩa của đơn vị lực trong hệ SI."
+    calls = []
+    accepted = []
+
+    async def answer(family, purpose, body):
+        if purpose == "repair_stem":
+            return {"content": "{}"}
+        payload = json.loads(body["messages"][1]["content"])
+        if purpose == "agent":
+            slots = payload["matrix"]["slots"]
+            ordinals = [slot["matrixOrdinal"] for slot in slots]
+            assert all(slot["requirement"] == requirement for slot in slots)
+            calls.append((ordinals[0], family))
+            if ordinals[0] == 6 and family != "ollama":
+                code = {
+                    "gemini": "provider_quota",
+                    "gateway": "provider_model_not_found",
+                    "agy": "provider_auth",
+                }[family]
+                raise AIError(code, f"api_key={gemini_key} or {gateway_key}")
+            accepted.extend(ordinals)
+            return {
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "check_exam",
+                            "arguments": {
+                                "questions": [
+                                    {
+                                        "stem": f"Câu {i + 1}: lực đo bằng đơn vị nào?",
+                                        "options": ["Niutơn", "Jun", "Oát", "Mét"],
+                                        "answer": 0,
+                                        "explanation": "Trong hệ SI, lực đo bằng niutơn.",
+                                        "evidenceIds": [],
+                                    }
+                                    for i in ordinals
+                                ]
+                            },
+                        }
+                    }
+                ]
+            }
+        reviews = []
+        for question in payload["questions"]:
+            review = {"ordinal": question["ordinal"], "reason": "Đối chiếu fixture."}
+            if purpose == "blind_content_check":
+                review.update(
+                    answer=0,
+                    observedLevel=0,
+                    supported=True,
+                    topicMatches=True,
+                    uncertain=False,
+                    optionVerdicts=["correct", "incorrect", "incorrect", "incorrect"],
+                    duplicateWith=[],
+                    duplicateUncertain=False,
+                )
+            else:
+                assert purpose == "explanation_check"
+                review["consistent"] = True
+            reviews.append(review)
+        return {"content": json.dumps({"reviews": reviews})}
+
+    def fake_adapter(family):
+        def factory(*args, budget, **kwargs):
+            async def generate(purpose, body):
+                budget.spend()
+                return await answer(family, purpose, body)
+
+            return generate
+
+        return factory
+
+    async def fake_local(model, purpose, body):
+        return await model(purpose, body)
+
+    monkeypatch.setenv("MACH_AI_MANAGED", "1")
+    monkeypatch.setenv("GEMINI_KEY_1", gemini_key)
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", gateway_key)
+    monkeypatch.setenv("AI_GATEWAY_BASE_URL", "https://gateway.example.test/v1")
+    monkeypatch.setattr(workspace_agent.AgentGeneration, "agy_available", True)
+    breaker = CircuitBreaker()
+    monkeypatch.setattr(workspace_agent, "get_shared_circuit_breaker", lambda: breaker)
+    monkeypatch.setattr(workspace_agent, "GeminiModel", fake_adapter("gemini"))
+    monkeypatch.setattr(workspace_agent, "DeepSeekModel", fake_adapter("gateway"))
+    monkeypatch.setattr(workspace_agent, "AgyCliModel", fake_adapter("agy"))
+    monkeypatch.setattr(workspace_agent, "LocalModel", fake_adapter("ollama"))
+    monkeypatch.setattr(workspace_agent, "local_model_call", fake_local)
+    app = create_app(tmp_path / "workspace")
+    assert hydrate_provider_from_secrets_env(app.state.provider, tmp_path / "fixture.env")
+
+    exam_id = str(uuid4())
+    exam = {
+        "id": exam_id,
+        "revision": 1,
+        "title": "Đề kiểm tra Vật lí",
+        "subject": "Vật lí",
+        "grade": "10",
+        "matrixConfirmed": True,
+        "matrix": [
+            {
+                "chapter": "Động lực học",
+                "topic": "Lực",
+                "type": "mcq",
+                "targets": [50, 0, 0, 0],
+                "requirements": [requirement, "", "", ""],
+                "points": 0.2,
+            }
+        ],
+        "questions": [],
+    }
+    prefix = f"/api/exams/{exam_id}"
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        config = client.get("/api/status").raise_for_status()
+        assert config.json()["managedAi"] is True
+        client.put(
+            "/api/kv",
+            json={"key": "state", "value": {"exams": [exam], "prefs": [], "current": exam_id}},
+            headers={"If-Match": "0"},
+        ).raise_for_status()
+        approved = (
+            client.post(
+                prefix + "/matrix/approve",
+                json={
+                    "baseRevision": 1,
+                    "sourceMode": "general",
+                    "sourceName": "Fixture",
+                    "sourceText": "",
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+        request = {
+            **approved,
+            "requestId": str(uuid4()),
+            "consent": True,
+            "requireEvidence": False,
+        }
+        headers = {"X-PoC-Config": config.json()["config"]["fingerprint"]}
+        job = (
+            client.post(prefix + "/proposals/generate", headers=headers, json=request)
+            .raise_for_status()
+            .json()
+        )
+        base = f"{prefix}/proposals/{job['jobId']}"
+        response = client.get(base + "/events").raise_for_status()
+        assert response.headers["content-type"].startswith("text/event-stream")
+        events = [
+            json.loads(line.removeprefix("data: "))
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        replay = (
+            client.post(prefix + "/proposals/generate", headers=headers, json=request)
+            .raise_for_status()
+            .json()
+        )
+        assert replay["jobId"] == job["jobId"]
+        assert events[-1]["status"] == "complete"
+        trace = client.get(base + "/trace").raise_for_status().text
+        assert client.get("/api/kv?key=state").json()["value"]["exams"][0]["questions"] == []
+        client.post(
+            base + "/confirm", json={"baseRevision": 1, "teacherConfirmation": True}
+        ).raise_for_status()
+        questions = client.get("/api/kv?key=state").json()["value"]["exams"][0]["questions"]
+
+    assert accepted == list(range(50))
+    assert all(q["requirement"] == requirement and q["points"] == 0.2 for q in questions)
+    assert len({q["id"] for q in questions}) == 50
+    assert [family for ordinal, family in calls if ordinal == 6] == [
+        "gemini",
+        "gateway",
+        "gateway",
+        "agy",
+        "agy",
+        "ollama",
+    ]
+    assert [e["batchIndex"] for e in events if e.get("type") == "batch_done"] == list(range(1, 10))
+    batch_start = next(
+        i for i, e in enumerate(events) if e.get("type") == "batch_started" and e["batchIndex"] == 2
+    )
+    batch_end = next(
+        i for i, e in enumerate(events) if e.get("type") == "batch_done" and e["batchIndex"] == 2
+    )
+    generation_events = [e for e in events[batch_start:batch_end] if e.get("purpose") == "agent"]
+    assert [e["type"] for e in generation_events] == ["router_fallback"] * 5 + ["router_decision"]
+    assert generation_events[0]["reason"] == "provider_quota"
+    assert "hạn mức" in generation_events[0]["message"]
+    assert generation_events[-1]["providerFamily"] == "ollama"
+    assert generation_events[-1]["fallbackFrom"] == "gemini_flash"
+    for key in (gemini_key, gateway_key):
+        assert all(key not in output for output in (config.text, response.text, trace))
+
+
+def test_managed_router_keeps_time_for_fallback_and_reports_quota():
+    async def slow(purpose, body):
+        await asyncio.Event().wait()
+
+    async def quota(purpose, body):
+        raise AIError("provider_quota", "Quota")
+
+    async def offline(purpose, body):
+        raise AIError("provider_unavailable", "Offline")
+
+    async def run():
+        router = FixedTaskRouter({"gemini_flash": slow, "deepseek_chat": quota, "ollama": offline})
+        with pytest.raises(AIError, match="hạn mức") as error:
+            await asyncio.wait_for(
+                router(
+                    "agent",
+                    {},
+                    provider_order=("gemini_flash", "deepseek_chat", "ollama"),
+                    remaining_time=lambda: 0,
+                ),
+                timeout=2,
+            )
+        assert error.value.code == "provider_quota"
+        assert error.value.http_status == 429
+
+    asyncio.run(run())
 
 
 def test_local_reviewer_receives_one_question_without_saved_answers():
