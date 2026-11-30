@@ -122,7 +122,8 @@ test('Ma trận30câu và nhiều loại giữ đúng cơ cấu, chặn thiếu/
  assert.doesNotThrow(()=>validateMatrixRows([{topic:'A',targets:[28,1,1]}]));
  const rows=[{topic:'A',type:'mcq',targets:[2,0,0],pointsQ4:2},{topic:'A',type:'essay',targets:[0,1,0]}];
  assert.equal(validateMatrixRows(rows),rows);
- for(const bad of [[{topic:'A',targets:[29,1,1]}],[{topic:'A',type:'unknown',targets:[1,0,0]}],[{topic:'A',targets:[1,0,0],pointsQ4:39}],[{topic:'A',targets:[2,0,0],pointsQ4:20},{topic:'B',targets:[1,0,0]}]])assert.throws(()=>validateMatrixRows(bad));
+ assert.doesNotThrow(()=>validateMatrixRows([{topic:'A',targets:[29,1,1]}]));
+ for(const bad of [[{topic:'A',type:'unknown',targets:[1,0,0]}],[{topic:'A',targets:[1,0,0],pointsQ4:39}],[{topic:'A',targets:[2,0,0],pointsQ4:20},{topic:'B',targets:[1,0,0]}]])assert.throws(()=>validateMatrixRows(bad));
 });
 test('Lát B2: validateMatrixRows hỗ trợ bước 0.10/0.20/0.40 và 2 nhánh choiceGroup tổng 10 điểm',()=>{
  const rows=[
@@ -179,4 +180,12 @@ test('Cảnh báo reverse_matrix P2 tổng hợp lệch điểm, missingPointsOr
  assert.ok(html.includes('Vượt giới hạn dòng — cần chốt tay'));
  assert.ok(html.includes('Câu 2 · lệch điểm'));
  assert.ok(html.includes('Câu 4'));
+});
+test('Ma trận 40, 50, 100 câu lưu được khi đủ 10 điểm',()=>{
+ for(const [count,points] of [[40,.25],[50,.20],[100,.10]]){
+  const rows=[{topic:'Đề chuẩn',type:'mcq',targets:[count,0,0,0],points}];
+  assert.doesNotThrow(()=>validateMatrixRows(rows));
+  assert.throws(()=>validateMatrixRows([{...rows[0],points:points*2}]));
+ }
+ assert.doesNotThrow(()=>validateMatrixRows([{topic:'40 câu bước 0,25',type:'mcq',targets:[40,0,0,0],pointsQ4:1}]));
 });

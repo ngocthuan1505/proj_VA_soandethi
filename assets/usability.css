@@ -315,7 +315,7 @@ html,body.mach{-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hi
 .mach .ruler span{color:#9ca3af!important;font-size:8.5px!important}
 .mach .page-navigation{display:none!important}
 
-/* Tờ giấy A4 trung tâm rộng rãi & .q-actions thẳng hàng trên .q-top không đè chữ */
+/* Tờ giấy A4 trung tâm rộng rãi, câu hỏi liền mạch như tài liệu */
 .mach .paper-scroll{grid-row:3!important;padding:12px 24px 48px!important;background:var(--bg)!important}
 .mach .paper.paginated-paper{gap:22px}
 .mach .document-page{
@@ -338,29 +338,11 @@ html,body.mach{-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hi
 .mach .question:is(.selected,:hover,:focus-within) .q-label{
  float:none!important;margin:0!important;flex-shrink:0;
 }
-.mach .question .q-top .q-actions,
-.mach .question .q-actions{
- position:static!important;top:auto!important;right:auto!important;left:auto!important;
- display:none;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:2px;
- max-width:100%;z-index:2;flex-shrink:1;overflow-x:auto;scrollbar-width:none;
- background:#ffffff;border:1px solid var(--ui-line);border-radius:7px;
- padding:1px 3px;box-shadow:0 1px 3px rgba(0,0,0,.05);
-}
-.mach .question:hover .q-top .q-actions,
-.mach .question:focus-within .q-top .q-actions,
-.mach .question.selected .q-top .q-actions,
-.mach .question:hover .q-actions,
-.mach .question:focus-within .q-actions,
-.mach .question.selected .q-actions{
- display:flex!important;opacity:1!important;
-}
-.mach .question .q-actions button,
 .mach .q-quick-btn{
  font-size:11px!important;height:24px!important;min-height:24px!important;min-width:24px;
  padding:0 6px!important;border-radius:5px!important;border:0!important;
  color:#4b5563!important;background:transparent!important;white-space:nowrap;flex-shrink:0;
 }
-.mach .question .q-actions button:hover,
 .mach .q-quick-btn:hover{background:#eef6f3!important;color:var(--ui-accent)!important}
 .mach .q-approve-btn.is-approved{background:#e3f3ec!important;color:#0e5847!important;font-weight:600}
 .mach .asset-tools{margin:6px 0 4px}
@@ -828,8 +810,7 @@ body.view-teacher .marking-guide{border-top:2px solid var(--ui-accent);padding-t
  .mach .question .options{grid-template-columns:1fr!important;gap:4px}
  .mach .question:is(.selected,:hover,:focus-within) .q-top{display:flex!important;flex-wrap:wrap!important;align-items:center;justify-content:space-between;gap:5px;margin-bottom:6px}
  .mach .question:is(.selected,:hover,:focus-within) .q-label{float:none!important;margin-right:0}
- .mach .question .q-top .q-actions,.mach .question .q-actions{position:static!important;width:100%;max-width:100%;flex-wrap:wrap!important;justify-content:flex-start;gap:3px;margin:2px 0 4px;padding:3px 4px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
- .mach .q-quick-btn,.mach .question .q-actions button{min-height:26px!important;height:auto!important;padding:3px 7px!important;font-size:11px!important;white-space:normal;max-width:100%}
+ .mach .q-quick-btn{min-height:26px!important;height:auto!important;padding:3px 7px!important;font-size:11px!important;white-space:normal;max-width:100%}
  .mach .main-footer{padding:0 6px!important;gap:4px}
  .mach .main-footer .workflow-strip{gap:4px;justify-content:space-between}
  .mach .main-footer .wf-steps{flex:1 1 0;min-width:0;overflow-x:auto;scrollbar-width:none;gap:2px;padding-right:10px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 10px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 10px),transparent 100%)}
@@ -919,3 +900,4 @@ body.view-teacher .marking-guide{border-top:2px solid var(--ui-accent);padding-t
 .review-citations{margin:12px 0;padding:10px 12px;border-radius:10px;background:#f8faf9;border:1px solid var(--ui-line)}
 .review-citations h3{margin:0 0 8px;font-size:13px}
 .mach #lesson-picker label>input,.mach #lesson-picker label>select,#lesson-picker label>input,#lesson-picker label>select{margin-top:6px}
+html[data-member-account] [data-action="connections"] { display: none !important; }

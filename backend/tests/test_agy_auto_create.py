@@ -401,7 +401,7 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
         }
     )
     assert legacy_router.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="standard")[0] == "agy"
-    assert legacy_router.candidate_chain(M04_GEN_STANDARD)[0] == "deepseek_chat"
+    assert legacy_router.candidate_chain(M04_GEN_STANDARD)[0] == "agy"
 
     # Tiered router (có agy_orchestrator + agy_fast)
     tiered = FixedTaskRouter(
@@ -425,10 +425,10 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
     ):
         assert tiered.candidate_chain(hard_task)[0] == "agy_orchestrator"
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="deep")[0] == "agy_orchestrator"
-    assert tiered.candidate_chain(M04_GEN_STANDARD)[:2] == ["agy_fast", "deepseek_chat"]
+    assert tiered.candidate_chain(M04_GEN_STANDARD)[:2] == ["agy_fast", "agy_orchestrator"]
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="standard")[:2] == [
         "agy_fast",
-        "deepseek_chat",
+        "agy_orchestrator",
     ]
     assert (
         tiered.candidate_chain(M06_BLIND_SOLVE, generator_family="agy_orchestrator")[0]

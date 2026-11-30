@@ -31,6 +31,7 @@ class SignIn(BaseModel):
 
 
 class Register(SignIn):
+    password: str = Field(min_length=10, max_length=200)
     name: str = Field(min_length=1, max_length=100)
     inviteCode: str = Field(min_length=20, max_length=100)
 
@@ -43,7 +44,29 @@ class Invitation(BaseModel):
 def create_team_app(directory: Path, *, agent_call=None, clock=None):
     app = FastAPI(title="Soạn đề thi · Chế độ nhóm tại máy")
     accounts = TeamAccounts(directory, **({"clock": clock} if clock else {}))
+    accounts.provision_developer()
     app.state.accounts = accounts
+    if os.environ.get("MACH_TEAM_BOOTSTRAP_ADMIN") == "1":
+        with accounts.connect() as db:
+            empty = db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
+        if empty:
+            invite_file = directory / "bootstrap-invite.txt"
+            token = invite_file.read_text(encoding="utf-8").strip() if invite_file.is_file() else ""
+            with accounts.connect() as db:
+                valid = db.execute(
+                    "SELECT 1 FROM invites WHERE token=? AND role='admin' AND used=0 AND expires>?",
+                    (digest(token), int(accounts.clock())),
+                ).fetchone() if token else None
+            if not valid:
+                token = accounts.invite(bootstrap=True)
+                invite_file.write_text(token, encoding="utf-8")
+                if os.name == "nt":
+                    from mach_backend.local_credentials import restrict_to_current_user
+
+                    restrict_to_current_user(invite_file)
+                else:
+                    invite_file.chmod(0o600)
+            print("Chưa có tài khoản quản trị. Mã mời quản trị được lưu riêng tại: " + str(invite_file))
     # shortcut: giữ app cho mỗi thành viên tới khi tắt; thêm eviction khi phục vụ nhiều nhóm.
     app.state.workspaces = workspaces = {}
     start_lock = asyncio.Lock()
@@ -100,7 +123,8 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     @app.middleware("http")
     async def boundary(request, call_next):
         host, origin = request.headers.get("host", "").split(":")[0], request.headers.get("origin")
-        if host not in {"127.0.0.1", "localhost", "testserver"}:
+        allowed = {item.strip().lower() for item in os.environ.get("MACH_TEAM_ALLOWED_HOSTS", "").split(",") if item.strip() and item.strip() != "*"}
+        if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
             if not (is_public_room_path(request.url.path) and _team_lan_rooms_enabled()):
                 return JSONResponse({"error": "Chế độ nhóm này chỉ dùng tại máy."}, 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"} and origin != str(
@@ -145,6 +169,16 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     def login_page():
         return FileResponse(ROOT / "assets/team-login.html")
 
+    @app.get("/api/account/bootstrap-status")
+    def bootstrap_status():
+        with accounts.connect() as db:
+            has_users = db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+            invitation = db.execute(
+                "SELECT 1 FROM invites WHERE role='admin' AND used=0 AND expires>? LIMIT 1",
+                (int(accounts.clock()),),
+            ).fetchone() is not None
+        return {"needsAdminSetup": not has_users, "adminInviteAvailable": invitation}
+
     @app.get("/api/team/health")
     def health():
         return {
@@ -169,7 +203,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             token,
             httponly=True,
             samesite="strict",
-            secure=False,
+            secure=os.environ.get("MACH_TEAM_HTTPS", "0") == "1",
             max_age=SESSION_SECONDS,
         )
         return response
@@ -299,9 +333,18 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 return
             child = workspace(current)
             if (
+                current["role"] != "admin"
+                and "/proposals/" in path
+                and path.rsplit("/", 1)[-1] in {"audit", "review-pack"}
+            ):
+                await JSONResponse(
+                    {"error": "Chỉ quản trị viên được tải log kỹ thuật."}, 403
+                )(scope, receive, send)
+                return
+            if (
                 (
                     path in {"/api/config", "/api/test-provider"}
-                    or (path.startswith("/api/providers/") and path.endswith("/test"))
+                    or path.startswith("/api/providers/")
                 )
                 and request.method != "GET"
                 and current["role"] != "admin"

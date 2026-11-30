@@ -22,6 +22,34 @@ from mach_backend.patch_confirmation import (
 from mach_backend.poc_policy import CHECK_NAMES
 
 
+def system_report_passed(report):
+    """Không chấp nhận cờ ok nếu thiếu các phép kiểm của bản sinh hoặc lô sinh."""
+    if not isinstance(report, dict) or report.get("ok") is not True:
+        return False
+    batches = report.get("batches")
+    if batches is not None:
+        return (
+            isinstance(batches, list)
+            and bool(batches)
+            and all(
+                isinstance(batch, dict) and system_report_passed(batch.get("report"))
+                for batch in batches
+            )
+        )
+    checks, digest = report.get("checks"), report.get("candidateHash")
+    return (
+        isinstance(checks, list)
+        and len(checks) == len(CHECK_NAMES)
+        and isinstance(digest, str)
+        and len(digest) == 64
+        and all(isinstance(row, dict) for row in checks)
+        and {row.get("toolName") for row in checks} == set(CHECK_NAMES)
+        and all(
+            row.get("status") == "PASS" and row.get("candidateHash") == digest for row in checks
+        )
+    )
+
+
 class WorkspaceStore:
     def __init__(self, directory: Path, *, owner="local"):
         directory.mkdir(parents=True, exist_ok=True)
@@ -303,11 +331,15 @@ class WorkspaceTransaction:
             agent_checked = (
                 isinstance(agent_result, dict)
                 and agent_result.get("status") == "ready_for_teacher_review"
-                and agent_result.get("report", {}).get("ok") is True
+                and system_report_passed(agent_result.get("report"))
                 and agent_result.get("proposalSha256")
                 == sha256_json(pending.proposal.model_dump(mode="json"))
             )
             reviews = json.loads(row[2])
+            if isinstance(agent_result, dict) and not agent_checked:
+                raise AIError(
+                    "needs_review", "Hệ thống chưa kiểm đạt bộ câu hiện tại. Hãy sinh và kiểm lại."
+                )
             manual_checked = len(reviews) == len(pending.proposal.questions) and all(
                 reviews.get(str(i), {}).get("observed") == q.level
                 and reviews.get(str(i), {}).get("contentOk", False)
@@ -337,6 +369,37 @@ class WorkspaceTransaction:
 
     def write(self, exam, receipt):
         state, before = self.store.exam(self.exam_id, self.db)
+        # Chỉ kế thừa kiểm chứng của đúng bộ câu đã qua tác vụ AI; duyệt tay
+        # không được biến thành chứng nhận kiểm nội dung của hệ thống.
+        result = self.store.get("matrix-agent-result:" + str(self.job_id), self.db)["value"]
+        pending_row = self.db.execute(
+            "SELECT payload FROM matrix_pending WHERE job_id=? AND owner=?",
+            (str(self.job_id), self.owner),
+        ).fetchone()
+        pending = PendingGeneration.model_validate_json(pending_row[0]) if pending_row else None
+        if (
+            isinstance(result, dict)
+            and result.get("status") == "ready_for_teacher_review"
+            and system_report_passed(result.get("report"))
+            and pending is not None
+            and result.get("proposalSha256")
+            == sha256_json(pending.proposal.model_dump(mode="json"))
+        ):
+            for question in exam["questions"]:
+                question["check"] = {
+                    "version": question["v"],
+                    "status": "consistent",
+                    "problems": [],
+                    "evidence": (
+                        "Bộ câu đã qua kiểm cấu trúc, giải độc lập, "
+                        "rà mức và lời giải trước khi trả kết quả."
+                    ),
+                    "method": "Kiểm nội dung trong luồng sinh đề theo ma trận",
+                    "at": int(time.time() * 1000),
+                    "jobId": str(self.job_id),
+                    "proposalSha256": result["proposalSha256"],
+                }
+                question["verificationStatus"] = "consistent"
         old = deepcopy({k: v for k, v in before.items() if k not in {"history", "undo", "redo"}})
         exam["undo"] = [*before.get("undo", []), {"label": "Sinh theo ma trận", "state": old}][-60:]
         exam["redo"] = []

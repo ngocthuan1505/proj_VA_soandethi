@@ -1,0 +1,46 @@
+# Máy chủ dùng chung trên Windows
+
+Giáo viên mở web và đăng nhập bằng tài khoản riêng. Backend dùng kết nối AI của chủ hệ thống; không cấu hình từng máy giáo viên. Máy chủ phải bật, có Internet và chạy bằng tài khoản Windows đã đăng nhập AGY. Khóa dự phòng nằm ngoài repo tại `~/.mach-secrets/api-keys.env`, hoặc truyền đường dẫn bằng `-SecretsFile`. Không cần chuyển khóa tới giáo viên.
+
+## Khởi động trong mạng nội bộ
+
+Tại thư mục dự án chạy lệnh sau. Script tự chọn IPv4 của mạng có gateway đang hoạt động, ưu tiên Wi-Fi/Ethernet thật trước adapter ảo:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\CHAY_MAY_CHU.ps1 -SecretsFile "C:\duong-dan-rieng\api-keys.env"
+```
+
+Script in ra link đúng để mở. Ví dụ với IP `172.20.10.2`, link là `http://172.20.10.2:8010`. Không mở `0.0.0.0`; đó chỉ là địa chỉ lắng nghe của Uvicorn.
+
+Dùng `-CheckOnly` để chỉ xem IP/link mà không chạy backend hoặc gọi model. Nếu nhiều kết nối cùng hoạt động và script chọn nhầm, truyền `-AllowedHost <IPv4>` để chọn thủ công. Khi đổi mạng/IP trong lúc server đang chạy, dừng bằng Ctrl+C rồi chạy lại và gửi link mới cho giáo viên. HTTPS qua proxy vẫn cần truyền tên miền bằng `-AllowedHost`.
+
+Backend tự khởi tạo tài khoản quản trị `dev_test`. Mở `/login`, nhập tên tài khoản này và mật khẩu do chủ hệ thống giữ. Không cần mã mời quản trị. Các tài khoản khác, kể cả lời mời cũ từng có quyền quản trị, đều là người dùng. Khi nâng cấp, tài khoản quản trị cũ chuyển thành người dùng và giữ dữ liệu riêng. Có thể đăng nhập quản trị đồng thời trên nhiều laptop. Không ghi mật khẩu thật vào tài liệu hoặc frontend.
+
+Nếu link mở được ở chính máy chủ nhưng không mở được từ thiết bị khác, cho phép cổng trong Windows Firewall. Với mạng được đặt là Private, mở PowerShell bằng quyền quản trị một lần và chạy:
+
+```powershell
+New-NetFirewallRule -DisplayName "Examaker backend 8010 (Private)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8010 -Profile Private
+```
+
+Giáo viên và máy chủ phải cùng Wi-Fi/mạng. Mạng khách hoặc hotspot có thể bật cô lập thiết bị; khi đó phải đổi cài đặt mạng hoặc dùng mạng khác. Không mở rule cho Public profile. Không dùng bản `local_workspace` cho nhiều người.
+
+AGY tự được dò trên máy chủ. Backend kế thừa kết nối từ workspace quản trị cho thành viên; nếu đã có cấu hình ở quản trị thì không cần nhập lại. Có API mua từ cổng trung gian phải dùng URL/model của đúng cổng đó. Việc mua dịch vụ chưa tự đưa khóa vào backend.
+
+## AGY trên máy chủ cá nhân
+
+1. Trên máy chạy backend, mở PowerShell bằng đúng tài khoản Windows sẽ chạy máy chủ, chạy `agy` và hoàn tất đăng nhập nếu được yêu cầu. Đây là thao tác của người vận hành một lần; giáo viên không cài AGY.
+2. Đóng phiên tương tác AGY bằng cách thoát thông thường sau khi đăng nhập. Backend tự khởi chạy CLI cho từng tác vụ; không cần giữ cửa sổ chat AGY mở.
+3. Chạy `CHAY_MAY_CHU.ps1` với `-AllowedHost` và `-SecretsFile` như trên. Script in tài khoản Windows đang chạy và kết quả tìm launcher. Tìm được launcher chưa chứng minh phiên đăng nhập/hạn mức còn hợp lệ.
+4. Giáo viên mở link máy chủ, đăng nhập tài khoản riêng rồi bấm soạn đề. Máy giáo viên chỉ cần trình duyệt, không cần API key hoặc AGY.
+
+Backend ưu tiên AGY trên máy chủ, chuyển DeepSeek, Gemini/pool dự phòng rồi Ollama khi có lỗi và kênh tương ứng đã được cấu hình. Riêng giải độc lập ưu tiên khác họ model với kênh sinh để giữ kiểm chéo. AGY hết phiên/hết hạn mức cũng được xử lý như lỗi kênh; nếu mọi kênh đều không dùng được thì tác vụ báo chưa hoàn tất. Máy chủ phải bật và không ngủ trong lúc phục vụ. Khi chạy lại dưới tài khoản Windows khác, cần đăng nhập AGY cho tài khoản đó.
+
+Quản trị viên chỉnh model/đường dẫn AGY và API dự phòng một lần trên máy chủ. Thay đổi này được đồng bộ cho yêu cầu tiếp theo của thành viên. Không cần chia sẻ phiên AGY hoặc tệp khóa xuống máy giáo viên.
+
+## Truy cập Internet
+
+Đặt HTTPS reverse proxy trước cổng 8010, giữ nguyên Host và Origin, dùng đúng tên miền đã khai báo. Khởi động với `-AllowedHost ten-mien-cua-ban -Https`. Chỉ proxy trên cùng máy được chuyển tiếp vào backend; script tắt tin cậy proxy headers để tránh giả địa chỉ. Cookie Secure khi bật Https nên không đăng nhập qua HTTP. Cần cấp chứng chỉ và thiết lập proxy trước khi dùng tùy chọn này. Chưa tự cài proxy, tên miền hoặc chứng chỉ.
+
+## Giới hạn vận hành
+
+Chạy một worker vì phiên điều phối và workspace đang được giữ trong tiến trình. Dữ liệu tài khoản/kho ở `.data/team-workspace`; sao lưu thư mục này khi dừng backend. Không dùng chung kho với bản local cũ bằng cách chép đè. Khởi động tự động cùng Windows và quota tổng cho nhiều người chưa được thiết lập bởi script này. Chưa nghiệm thu truy cập mạng hoặc sinh AI thật.

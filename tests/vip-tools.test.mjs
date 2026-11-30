@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {openExamAnalytics} from '../vip-tools.js';
+
+test('Đề rỗng không mở phân tích hoặc gọi API',async()=>{
+ let message='',opened=false;
+ await openExamAnalytics({exam:()=>({id:'empty',questions:[]}),toast:text=>message=text,modal:()=>opened=true});
+ assert.equal(opened,false);assert.ok(message.includes('chưa có nội dung'));
+});
+
+test('Phân tích mỗi đề chỉ tính trên câu của chính đề đó',()=>{
+ const a=computeClientAnalyticsSummary({questions:[{id:'a',v:1,check:null,stem:'Câu A',type:'mcq',options:['A','B','C','D'],answer:0,points:2}]}),b=computeClientAnalyticsSummary({questions:[]});
+ assert.equal(a.totalQuestions,1);assert.equal(b.totalQuestions,0);
+});
 import {approveQuestion, commit, undo} from '../core.js';
 import {
   computeClientAnalyticsSummary,

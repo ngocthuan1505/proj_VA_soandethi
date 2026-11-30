@@ -1008,7 +1008,7 @@ async function main() {
 
       await page.locator(`.question[data-q="${citationPrep.qid}"] .stem-editor`).first().click();
       await page.locator(`.question[data-q="${citationPrep.qid}"]`).hover();
-      await page.locator(`.question[data-q="${citationPrep.qid}"] [data-action="select"]`).click({force: true});
+      await page.waitForTimeout(150);
       await page.locator('[data-action="ai-check"]').first().click();
       await page.waitForSelector('#dialog[open] #question-check-form', {timeout: 8000});
       await page.locator('#question-check-consent').check();
@@ -1170,143 +1170,67 @@ async function main() {
       const firstQId = await page.locator('.paper .question').first().getAttribute('data-q');
       assert(firstQId, 'Phải có câu hỏi đầu tiên');
 
-      // Check .q-actions bounding geometry on Desktop 1440x900 AND Mobile 390x844
-      const checkQActionsAtViewport = async (w, h, vpName) => {
-        await page.setViewportSize({width: w, height: h});
-        await page.waitForTimeout(200);
-        const card = page.locator(`.question[data-q="${firstQId}"]`);
-        await card.locator('.stem-editor').first().click();
-        await card.hover();
-        await page.waitForTimeout(200);
-        return await page.evaluate(({qid, vp}) => {
-          const vw = window.innerWidth;
-          const cardEl = document.querySelector(`.question[data-q="${qid}"]`);
-          const qa = cardEl?.querySelector('.q-actions');
-          const statusEl = cardEl?.querySelector('.q-status');
-          if (!qa) return {vp, missing: true};
-          const qaStyle = getComputedStyle(qa);
-          const qaRect = qa.getBoundingClientRect();
-          const stRect = statusEl?.getBoundingClientRect();
-          const btns = [...qa.querySelectorAll('.q-quick-btn')];
-          const hiddenOrZero = btns.filter((b) => {
-            const r = b.getBoundingClientRect();
-            return r.width < 2 || r.height < 2;
-          }).length;
-          const clippedRight = qaRect.right > vw + 2 || btns.some((b) => b.getBoundingClientRect().right > vw + 2);
-          const clippedLeft = qaRect.left < -2 || btns.some((b) => b.getBoundingClientRect().left < -2);
-          const overlapsStatus =
-            stRect &&
-            Math.min(qaRect.right, stRect.right) - Math.max(qaRect.left, stRect.left) > 2 &&
-            Math.min(qaRect.bottom, stRect.bottom) - Math.max(qaRect.top, stRect.top) > 2;
-          return {
-            vp,
-            display: qaStyle.display,
-            btnCount: btns.length,
-            hiddenOrZero,
-            qaRect: {
-              left: Math.round(qaRect.left),
-              right: Math.round(qaRect.right),
-              top: Math.round(qaRect.top),
-              bottom: Math.round(qaRect.bottom),
-            },
-            vw,
-            clippedRight,
-            clippedLeft,
-            overlapsStatus: !!overlapsStatus,
-          };
-        }, {qid: firstQId, vp: vpName});
+      // Giấy kiểu Google Docs: câu hỏi không còn thanh .q-actions / nhãn .q-status; thao tác nằm trong menu Chỉnh sửa.
+      const selectQuestion = async (qid) => {
+        await page.locator(`.question[data-q="${qid}"] .stem-editor`).first().click();
+        await page.waitForTimeout(150);
       };
-
-      const qActionsMobile = await checkQActionsAtViewport(390, 844, '390x844');
-      const qActionsDesktop1280 = await checkQActionsAtViewport(1280, 720, '1280x720');
-      const qActionsDesktop1440 = await checkQActionsAtViewport(1440, 900, '1440x900');
-
-      for (const qaInfo of [qActionsDesktop1440, qActionsDesktop1280, qActionsMobile]) {
-        if (qaInfo.missing || qaInfo.display === 'none') {
-          recordBug('ui-architect', 'q-actions-visibility', `.q-actions không hiển thị khi focus/hover tại ${qaInfo.vp}`, qaInfo);
-        }
-        if (qaInfo.clippedRight || qaInfo.clippedLeft) {
-          recordBug('ui-architect', 'q-actions-clipping', `Thanh .q-actions bị tràn khung nhìn tại ${qaInfo.vp}`, qaInfo);
-        }
-        if (qaInfo.overlapsStatus) {
-          recordBug('ui-architect', 'q-actions-overlap', `Thanh .q-actions đè lên .q-status tại ${qaInfo.vp}`, qaInfo);
-        }
+      const editMenu = async (qid, action) => {
+        await selectQuestion(qid);
+        await page.locator('.menu-button[data-menu="edit"]').click();
+        await page.locator(`.document-menu [data-action="${action}"]`).click();
+        await page.waitForTimeout(250);
+      };
+      const questionIds = () => page.evaluate(() => [...document.querySelectorAll('.paper .question')].map((el) => el.dataset.q));
+      for (const [w, h, vp] of [[390, 844, '390x844'], [1280, 720, '1280x720'], [1440, 900, '1440x900']]) {
+        await page.setViewportSize({width: w, height: h});
+        await selectQuestion(firstQId);
+        await page.locator(`.question[data-q="${firstQId}"]`).hover();
+        const chrome = await page.evaluate((qid) => {
+          const card = document.querySelector(`.question[data-q="${qid}"]`);
+          const chips = card?.querySelector('.question-citations');
+          const r = chips?.getBoundingClientRect();
+          return {actions: !!card?.querySelector('.q-actions'), status: !!card?.querySelector('.q-status'), citations: !!chips, clipped: !!r && (r.left < -2 || r.right > window.innerWidth + 2)};
+        }, firstQId);
+        if (chrome.actions || chrome.status) recordBug('ui-architect', 'paper-chrome-leftover', `Câu hỏi còn thanh công cụ/nhãn trạng thái tại ${vp}`, chrome);
+        if (!chrome.citations) recordBug('ui-architect', 'citation-missing', `Câu hỏi thiếu vùng trích nguồn tại ${vp}`, chrome);
+        if (chrome.clipped) recordBug('ui-architect', 'citation-clipping', `Chip trích nguồn bị tràn khung nhìn tại ${vp}`, chrome);
       }
 
-      // Context bar verification across states (selected-question -> toggle-approve -> needs-review)
-      await page.locator(`.question[data-q="${firstQId}"] [data-action="select"]`).click({force: true});
-      await page.waitForTimeout(200);
+      // Context bar khi chọn câu bằng cách bấm vào đề bài
+      await selectQuestion(firstQId);
       const ctxSelectedBadge = (await page.locator('.assistant-context-badge').textContent())?.trim() || '';
       assert(/Đang chọn Câu 1/i.test(ctxSelectedBadge), `Expected selected-question context badge, got "${ctxSelectedBadge}"`);
 
-      // Toggle approve -> unapprove -> approve
+      // Toggle approve -> unapprove -> approve (nút duyệt trong dòng đáp án)
       const approveBtn = page.locator(`.question[data-q="${firstQId}"] [data-action="toggle-approve-question"]`);
       const wasApproved = (await approveBtn.getAttribute('aria-pressed')) === 'true';
       await approveBtn.click({force: true});
       await page.waitForTimeout(200);
-      const afterToggle1 = await approveBtn.getAttribute('aria-pressed');
-      assert.equal(afterToggle1, String(!wasApproved), 'Nút duyệt nhanh phải đảo aria-pressed');
-      await approveBtn.click({force: true});
-      await page.waitForTimeout(200);
-      const afterToggle2 = await approveBtn.getAttribute('aria-pressed');
-      assert.equal(afterToggle2, String(wasApproved), 'Bấm lần 2 phải khôi phục aria-pressed');
+      assert.equal(await approveBtn.getAttribute('aria-pressed'), String(!wasApproved), 'Nút duyệt nhanh phải đảo aria-pressed');
+      await editMenu(firstQId, 'toggle-approve-question');
+      assert.equal(await approveBtn.getAttribute('aria-pressed'), String(wasApproved), 'Duyệt qua menu Chỉnh sửa phải khôi phục aria-pressed');
 
-      // Quick formula button keeps .inline-math-panel open!
-      await page.locator(`.question[data-q="${firstQId}"] [data-action="quick-formula"]`).click({force: true});
-      await page.waitForSelector('.inline-math-panel', {timeout: 8000});
-      await page.waitForTimeout(350);
-      const mathPanelPersists = await page.locator('.inline-math-panel').isVisible();
-      assert(mathPanelPersists, '.inline-math-panel phải giữ mở sau khi bấm quick-formula');
-      await page.locator('.inline-math-panel [data-action="floating-close"]').first().click();
+      // Nút công thức trên thanh công cụ mở bảng công thức
+      await selectQuestion(firstQId);
+      await page.locator('.formula-tool').first().click();
+      await page.waitForSelector('.inline-math-panel:visible, #dialog[open]', {timeout: 8000});
+      await page.keyboard.press('Escape');
+      await page.locator('.inline-math-panel [data-action="floating-close"]').first().click({timeout: 1000}).catch(() => {});
       await page.waitForTimeout(200);
 
-      const qActionsAfterClose = await page.evaluate((qid) => {
-        const card = document.querySelector(`.question[data-q="${qid}"]`);
-        const qa = card?.querySelector('.q-actions');
-        return {
-          isSelected: card?.classList.contains('selected') || false,
-          hasFocusWithin: card?.matches(':focus-within') || false,
-          qaDisplay: qa ? getComputedStyle(qa).display : null,
-          activeTag: document.activeElement?.tagName || null,
-          activeClass: document.activeElement?.className || '',
-        };
-      }, firstQId);
-      if (qActionsAfterClose.isSelected && qActionsAfterClose.qaDisplay === 'none') {
-        recordBug(
-          'ui-architect',
-          'selected-q-actions-hidden',
-          'Câu hỏi đang .selected bị ẩn thanh .q-actions (reference.css:2 ghi đè style.css:632 bỏ rule .question.selected .q-actions)',
-          qActionsAfterClose,
-        );
-      }
-
-      // Duplicate question assigns a brand-new UUID (should work directly on .question.selected without re-hovering)
-      const idsBeforeDup = await page.evaluate(() =>
-        [...document.querySelectorAll('.paper .question')].map((el) => el.dataset.q),
-      );
-      await page.locator(`.question[data-q="${firstQId}"] [data-action="duplicate-question"]`).click();
-      await page.waitForTimeout(250);
-      const idsAfterDup = await page.evaluate(() =>
-        [...document.querySelectorAll('.paper .question')].map((el) => el.dataset.q),
-      );
+      // Nhân bản / di chuyển qua menu Chỉnh sửa
+      const idsBeforeDup = await questionIds();
+      await editMenu(firstQId, 'duplicate-question');
+      const idsAfterDup = await questionIds();
       assert.equal(idsAfterDup.length, idsBeforeDup.length + 1, 'Nhân bản phải tăng thêm 1 câu');
       const dupId = idsAfterDup[1];
       assert(dupId && !idsBeforeDup.includes(dupId), 'Câu nhân bản phải có UUID mới không trùng');
-
-      // After duplicate-question, the duplicated copy (dupId) becomes .selected — move it up to index 0 and back down to index 1 directly!
-      const qCountBeforeMove = idsAfterDup.length;
-      assert(qCountBeforeMove >= 2);
-      await page.locator(`.question[data-q="${dupId}"] [data-action="quick-move-up"]`).click();
-      await page.waitForTimeout(200);
-      const idsAfterMoveUp = await page.evaluate(() =>
-        [...document.querySelectorAll('.paper .question')].map((el) => el.dataset.q),
-      );
+      await editMenu(dupId, 'quick-move-up');
+      const idsAfterMoveUp = await questionIds();
       assert.equal(idsAfterMoveUp[0], dupId, 'quick-move-up phải đưa câu nhân bản lên vị trí đầu');
-      await page.locator(`.question[data-q="${dupId}"] [data-action="quick-move-down"]`).click();
-      await page.waitForTimeout(200);
-      const idsAfterMoveDown = await page.evaluate(() =>
-        [...document.querySelectorAll('.paper .question')].map((el) => el.dataset.q),
-      );
+      await editMenu(dupId, 'quick-move-down');
+      const idsAfterMoveDown = await questionIds();
       assert.equal(idsAfterMoveDown[1], dupId, 'quick-move-down phải đưa câu nhân bản về vị trí 2');
       assert.equal(idsAfterMoveDown[0], firstQId, 'Câu gốc phải trở lại vị trí đầu');
 
@@ -1352,7 +1276,6 @@ async function main() {
 
       await page.locator(`.question[data-q="${firstQId}"] .stem-editor`).first().click();
       await page.locator(`.question[data-q="${firstQId}"]`).hover();
-      await page.locator(`.question[data-q="${firstQId}"] [data-action="select"]`).click({force: true});
       await page.waitForTimeout(150);
 
       // Route /api/assistant/patch to test 2-column Diff accept, discard, and undo

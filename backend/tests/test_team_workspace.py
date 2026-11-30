@@ -16,14 +16,27 @@ PASSWORD = "mat-khau-chi-dung-test"
 ORIGIN = {"Origin": "http://testserver"}
 
 
+def test_single_admin_and_multiple_concurrent_sessions(team):
+    app, accounts, admin, _, _ = team
+    with signed_client(app, admin["email"]) as first, signed_client(app, admin["email"]) as second:
+        assert first.get("/api/account").json()["user"]["id"] == admin["id"]
+        assert second.get("/api/account").json()["user"]["id"] == admin["id"]
+    # A stale administrative invitation must not create a second administrator.
+    token = "stale-admin-invitation-for-test"
+    with accounts.connect() as db:
+        db.execute("INSERT INTO invites(token,role,expires) VALUES(?,?,?)", (digest(token), "admin", 999999))
+    created = accounts.create("second@example.test", PASSWORD, "Thành viên", token)
+    assert created["role"] == "member"
+
+
 @pytest.fixture
 def team(tmp_path):
     now = [1000]
     app = create_team_app(tmp_path, clock=lambda: now[0])
     accounts = app.state.accounts
-    admin = accounts.create(
-        "admin@example.test", PASSWORD, "Quản trị thử", accounts.invite(bootstrap=True)
-    )
+    admin = accounts.administrator()
+    assert admin["email"] == "dev_test"
+    accounts.reset_password("dev_test", PASSWORD)
     member = accounts.create(
         "member@example.test",
         PASSWORD,
@@ -38,6 +51,17 @@ def signed_client(app, email):
     response = client.post("/api/account/login", json={"email": email, "password": PASSWORD})
     assert response.status_code == 200, response.text
     return client
+
+
+def test_technical_log_download_is_admin_only(team):
+    app, _, admin, member, _ = team
+    path = f"/api/exams/{uuid4()}/proposals/{uuid4()}"
+    with signed_client(app, member["email"]) as client:
+        assert client.get(path + "/audit").status_code == 403
+        assert client.get(path + "/review-pack").status_code == 403
+    with signed_client(app, admin["email"]) as client:
+        # The admin reaches the job lookup; this job intentionally does not exist.
+        assert client.get(path + "/audit").status_code == 404
 
 
 def test_stale_tab_cannot_read_or_change_another_account_workspace(team):
@@ -323,6 +347,11 @@ def test_member_uses_shared_settings_without_seeing_or_persisting_key(team, tmp_
         assert config.json()["gemini"]["hasKey"]
         assert config.json()["routes"]["generate"] == "gemini"
         assert "fixture-key-no-network" not in config.text
+        # Changes to server-only orchestration must propagate without a key change.
+        master.auto_pilot = False
+        assert second.get("/api/config").json()["fixedRouter"]["autoPilot"] is False
+        master.auto_pilot = True
+        assert second.get("/api/config").json()["fixedRouter"]["autoPilot"] is True
         assert not (tmp_path / "users" / member["id"] / "ai-connection.dpapi").exists()
         master.gemini_key, master.gemini_free_tier, master.provider_name = "", False, "ollama"
         assert not second.get("/api/config").json()["gemini"]["hasKey"]

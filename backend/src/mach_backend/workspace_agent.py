@@ -32,7 +32,6 @@ from mach_backend.gemini_model import (
     GeminiKeyPool,
     GeminiModel,
     clean_api_key,
-    is_vertex_express_key,
 )
 from mach_backend.matrix_agent import run_matrix_agent, sha256_json
 from mach_backend.mixed_questions import TRUEFALSE_ANSWER_GUIDE
@@ -1064,6 +1063,12 @@ class AgentGeneration:
                 "agyModel": self.agy_model,
                 "agyFastModel": self.agy_fast_model,
                 "agyEffort": self.agy_effort,
+                "agyCustomPath": self.agy_custom_path,
+                "fixedRouterEnabled": self.fixed_router_enabled,
+                "extendedPolicy": self.extended_policy.model_dump(),
+                "autoPilot": self.auto_pilot,
+                "workspaceAiConsent": self.workspace_ai_consent,
+                "gatewayLimits": [self.deepseek_session_limit_usd, self.deepseek_total_limit_usd],
                 "credentialHash": sha256_json(cred_items),
             }
         )
@@ -1073,15 +1078,10 @@ class AgentGeneration:
         free_tier = self.gemini_free_tier
         review_provider, review_model = self.reviewer_config.values()
         policy = self.run_policy.model_copy(deep=True)
-        has_vertex_keys = any(is_vertex_express_key(k) for k in self.all_gemini_keys)
         use_fixed_router = (
             not self.call
             and self.fixed_router_enabled
-            and (
-                self.agy_available
-                or bool(self.deepseek_key)
-                or (bool(api_key) and free_tier and has_vertex_keys)
-            )
+            and (self.agy_available or bool(self.deepseek_key) or (bool(api_key) and free_tier))
         )
         budget = (
             ExtendedCallBudget(
