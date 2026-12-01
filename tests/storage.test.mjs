@@ -830,6 +830,7 @@ test('t5 Kho đề · Chrome: xác nhận nhập JSON lô hiện Ghép đề và
 
   const openLibraryAndChooseBackup=async(fileName,payloadObj)=>{
    await page.locator('[data-action="library"]').first().click();
+   await page.locator('#dialog .wb-library-backup summary').click();
    const importBtn=page.locator('#dialog [data-action="import-backup"]');
    await importBtn.waitFor({state:'visible',timeout:10000});
    const chooserPromise=page.waitForEvent('filechooser');

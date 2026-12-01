@@ -505,7 +505,9 @@ class FixedTaskRouter:
         *,
         fast_chat: bool | None = None,
         time_preset: str = "standard",
+        shared_server: bool = False,
     ) -> None:
+        self.shared_server = shared_server
         self.providers = dict(providers)
         self.log = log
         self.circuit_breaker = circuit_breaker if circuit_breaker is not None else CircuitBreaker()
@@ -788,6 +790,33 @@ class FixedTaskRouter:
         for extra in self.providers:
             if extra not in base and not (has_tiered_agy and extra == "agy"):
                 base.append(extra)
+
+        # Chính sách chung: AGY → DeepSeek → Gemini/pool → kênh chéo → Ollama.
+        # Giữ thứ tự model nhanh/sâu bên trong mỗi tầng theo đầu việc.
+        def tier(family: str) -> int:
+            if family.startswith("agy"):
+                return 0
+            if family.startswith("deepseek"):
+                return 1
+            if family.startswith("gemini"):
+                return 2
+            return 4 if family == "ollama" else 3
+
+        def model_family(family: str) -> str:
+            if family.startswith(("agy", "gemini")):
+                return "gemini"
+            if family.startswith("deepseek"):
+                return "deepseek"
+            return family
+
+        if task_code == M06_BLIND_SOLVE and gen:
+            # AGY chạy Gemini vẫn là cùng họ Gemini; đổi key/model không thành kiểm chéo.
+            base = [name for name in base if model_family(name) != model_family(gen)]
+        elif self.shared_server:
+            base.sort(key=tier)
+        if self.shared_server:
+            # Máy chủ dùng Ollama làm tầng dự phòng cuối.
+            base = [name for name in base if name != "ollama"] + ["ollama"]
         return base
 
     async def __call__(

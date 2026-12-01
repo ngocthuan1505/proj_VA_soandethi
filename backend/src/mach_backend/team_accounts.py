@@ -25,7 +25,10 @@ def password_hash(password, salt):
 
 def identity(email, password, name=None):
     email = email.strip().lower()
-    if not re.fullmatch(r"[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,50}", email):
+    developer_login = email == "dev_test" and name is None
+    if not developer_login and not re.fullmatch(
+        r"[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,50}", email
+    ):
         raise HTTPException(400, "Nhập email hợp lệ.")
     if not 10 <= len(password) <= 200:
         raise HTTPException(400, "Mật khẩu cần từ 10 đến 200 ký tự.")
@@ -64,6 +67,36 @@ class TeamAccounts:
         finally:
             db.close()
 
+    def provision_developer(self, password: str | None = None):
+        """Cấp quyền quản trị khi mật khẩu được cung cấp riêng lúc khởi động."""
+        if password is not None and not 10 <= len(password) <= 200:
+            raise RuntimeError("Mật khẩu quản trị máy chủ cần từ 10 đến 200 ký tự.")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT id,salt,password FROM users WHERE email='dev_test'").fetchone()
+            if password is None:
+                if row:
+                    raise RuntimeError("Hãy đặt MACH_TEAM_ADMIN_PASSWORD để mở máy chủ dùng chung.")
+                return
+            db.execute("UPDATE users SET role='member' WHERE email!='dev_test'")
+            if row:
+                db.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
+                if not hmac.compare_digest(row["password"], password_hash(password, row["salt"])):
+                    salt = secrets.token_bytes(16)
+                    hashed = password_hash(password, salt)
+                    db.execute(
+                        "UPDATE users SET salt=?,password=? WHERE id=?", (salt, hashed, row["id"])
+                    )
+                    db.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+            else:
+                salt = secrets.token_bytes(16)
+                hashed = password_hash(password, salt)
+                db.execute(
+                    "INSERT INTO users VALUES(?,?,?,?,?,?)",
+                    (uuid4().hex, "dev_test", "Quản trị viên", salt, hashed, "admin"),
+                )
+            db.execute("UPDATE invites SET role='member'")
+
     def invite(self, *, email=None, bootstrap=False):
         token = secrets.token_urlsafe(32)
         with self.connect() as db:
@@ -101,9 +134,13 @@ class TeamAccounts:
             if db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
                 raise HTTPException(409, "Email đã có tài khoản. Hãy đăng nhập.")
             hashed = password_hash(password, salt)
+            bootstrap = (
+                invitation["role"] == "admin"
+                and not db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+            )
             db.execute(
                 "INSERT INTO users VALUES(?,?,?,?,?,?)",
-                (user_id, email, name.strip(), salt, hashed, invitation["role"]),
+                (user_id, email, name.strip(), salt, hashed, "admin" if bootstrap else "member"),
             )
             db.execute("UPDATE invites SET used=1 WHERE token=?", (digest(invite),))
             current = self.public(

@@ -10,6 +10,7 @@ from pydantic import Field, ValidationError
 from mach_backend.ai_contract import AIError, ContractModel, Evidence
 from mach_backend.ai_questions import CheckJob, CheckProposal, GenerateJob, GenerateProposal
 from mach_backend.ai_service import MAX_RESPONSE_BYTES, OLLAMA_CHAT, OllamaProvider, OllamaResponse
+from mach_backend.math_presentation import MATH_PRESENTATION
 
 Text = Annotated[str, Field(min_length=1, max_length=600)]
 AnchorIds = Annotated[tuple[Annotated[int, Field(ge=0)], ...], Field(min_length=1, max_length=2)]
@@ -95,6 +96,7 @@ class MatrixProvider:
             )
         else:
             raise AIError("invalid_request", "Adapter chỉ hỗ trợ sinh và kiểm trắc nghiệm.")
+        instruction += MATH_PRESENTATION
         schema = wire.model_json_schema()
         schema["properties"]["evidenceIds"]["items"]["maximum"] = len(evidence) - 1
         try:

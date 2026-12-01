@@ -34,6 +34,8 @@ try{
  await page.waitForTimeout(1500);
  assert.equal(await page.locator('#home-prompt-input').inputValue(),'Đề của tôi, giữ nguyên nội dung này.');
  assert.deepEqual(aiRequests,[]);
+ assert.equal(await page.locator('.header-actions [data-action="account"]').count(),1);
+ assert.equal(await page.locator('.header-actions [data-action="share"]').count(),0);
  const small=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
  await small.goto(base+'/#home');await small.locator('[data-home-demo][data-demo-phase="static"]').waitFor();
  assert(await small.locator('#home-prompt-input').isVisible());

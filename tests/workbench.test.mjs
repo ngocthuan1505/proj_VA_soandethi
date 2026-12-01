@@ -49,7 +49,7 @@ $\Leftrightarrow 9x=720$`;
  const options=diffContentHTML('options',[String.raw`$\sqrt{49}$`,'<img src=x onerror=alert(1)>']);
  assert(options.includes('<b>A.</b>')&&options.includes('msqrt'));assert(!options.includes('<img'));
  assert(options.includes('&lt;img'));assert.equal(diffContentHTML('answer',2),'C');
- assert.equal(diffContentHTML('truthValues',[true,false]),'1. Đúng · 2. Sai');
+ assert.equal(diffContentHTML('truthValues',[true,false]),'a. Đúng<br>b. Sai');
  assert(!diffContentHTML('stem',String.raw`$\href{javascript:alert(1)}{x}$`).includes('href="javascript:'));
 });
 

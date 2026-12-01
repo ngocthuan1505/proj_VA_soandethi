@@ -1274,7 +1274,8 @@ test('t12 · ExamRoom-5opt & V2#9: Phòng thi online trộn 5-6 phương án và
     await teacherPage.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved');
 
     // Giáo viên mở Phòng thi & tạo phòng có trộn câu + trộn phương án
-    await teacherPage.locator('.design-rail [data-action="exam-rooms"]').click();
+    await teacherPage.locator('.design-rail .teaching-nav summary').click();
+    await teacherPage.locator('.teaching-nav-menu [data-action="exam-rooms"]').click();
     await teacherPage.locator('#dialog[open] #exam-rooms-shell').waitFor({state: 'visible'});
     if (!(await teacherPage.locator('#er-create-form').count())) {
       await teacherPage.locator('[data-er-action="toggle-create"]').click();

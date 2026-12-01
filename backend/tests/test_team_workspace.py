@@ -16,14 +16,54 @@ PASSWORD = "mat-khau-chi-dung-test"
 ORIGIN = {"Origin": "http://testserver"}
 
 
+def test_single_admin_and_multiple_concurrent_sessions(team):
+    app, accounts, admin, _, _ = team
+    with signed_client(app, admin["email"]) as first, signed_client(app, admin["email"]) as second:
+        assert first.get("/api/account").json()["user"]["id"] == admin["id"]
+        assert second.get("/api/account").json()["user"]["id"] == admin["id"]
+    # A stale administrative invitation must not create a second administrator.
+    token = "stale-admin-invitation-for-test"
+    with accounts.connect() as db:
+        db.execute(
+            "INSERT INTO invites(token,role,expires) VALUES(?,?,?)",
+            (digest(token), "admin", 999999),
+        )
+    created = accounts.create("second@example.test", PASSWORD, "Thành viên", token)
+    assert created["role"] == "member"
+
+
+def test_developer_provision_uses_private_password_and_rotates_sessions(tmp_path, monkeypatch):
+    monkeypatch.delenv("MACH_TEAM_ADMIN_PASSWORD", raising=False)
+    accounts = create_team_app(tmp_path).state.accounts
+    assert accounts.administrator() is None
+
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", PASSWORD)
+    app = create_team_app(tmp_path)
+    admin = app.state.accounts.administrator()
+    with signed_client(app, admin["email"]) as old_session:
+        monkeypatch.delenv("MACH_TEAM_ADMIN_PASSWORD")
+        with pytest.raises(RuntimeError, match="MACH_TEAM_ADMIN_PASSWORD"):
+            create_team_app(tmp_path)
+        new_password = "mat-khau-da-doi-test"
+        monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", new_password)
+        updated = create_team_app(tmp_path)
+        assert updated.state.accounts.administrator()["id"] == admin["id"]
+        assert old_session.get("/api/account").status_code == 401
+        with TestClient(updated, headers=ORIGIN) as client:
+            response = client.post(
+                "/api/account/login", json={"email": admin["email"], "password": new_password}
+            )
+            assert response.status_code == 200
+
+
 @pytest.fixture
-def team(tmp_path):
+def team(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", PASSWORD)
     now = [1000]
     app = create_team_app(tmp_path, clock=lambda: now[0])
     accounts = app.state.accounts
-    admin = accounts.create(
-        "admin@example.test", PASSWORD, "Quản trị thử", accounts.invite(bootstrap=True)
-    )
+    admin = accounts.administrator()
+    assert admin["email"] == "dev_test"
     member = accounts.create(
         "member@example.test",
         PASSWORD,
@@ -38,6 +78,17 @@ def signed_client(app, email):
     response = client.post("/api/account/login", json={"email": email, "password": PASSWORD})
     assert response.status_code == 200, response.text
     return client
+
+
+def test_technical_log_download_is_admin_only(team):
+    app, _, admin, member, _ = team
+    path = f"/api/exams/{uuid4()}/proposals/{uuid4()}"
+    with signed_client(app, member["email"]) as client:
+        assert client.get(path + "/audit").status_code == 403
+        assert client.get(path + "/review-pack").status_code == 403
+    with signed_client(app, admin["email"]) as client:
+        # The admin reaches the job lookup; this job intentionally does not exist.
+        assert client.get(path + "/audit").status_code == 404
 
 
 def test_stale_tab_cannot_read_or_change_another_account_workspace(team):
@@ -323,6 +374,11 @@ def test_member_uses_shared_settings_without_seeing_or_persisting_key(team, tmp_
         assert config.json()["gemini"]["hasKey"]
         assert config.json()["routes"]["generate"] == "gemini"
         assert "fixture-key-no-network" not in config.text
+        # Changes to server-only orchestration must propagate without a key change.
+        master.auto_pilot = False
+        assert second.get("/api/config").json()["fixedRouter"]["autoPilot"] is False
+        master.auto_pilot = True
+        assert second.get("/api/config").json()["fixedRouter"]["autoPilot"] is True
         assert not (tmp_path / "users" / member["id"] / "ai-connection.dpapi").exists()
         master.gemini_key, master.gemini_free_tier, master.provider_name = "", False, "ollama"
         assert not second.get("/api/config").json()["gemini"]["hasKey"]

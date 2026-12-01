@@ -679,7 +679,11 @@ def test_chat_endpoint_routes_via_fixed_task_router_agy_gemini_deepseek_ollama(
             assert r3.status_code == 200, r3.text
             assert r3.json()["providerUsed"] == "gemini_flash"
             assert r3.json()["modelUsed"] == "gemini-4-hydrogen"
-            assert order == ["agy", "gateway:deepseek-v4-pro", "gemini:gemini-4-hydrogen"]
+            assert order == [
+                "agy",
+                "gateway:deepseek-v4-pro",
+                "gemini:gemini-4-hydrogen",
+            ]
 
             # 4. AGY + Gateway + Gemini lỗi -> rơi xuống Ollama cuối cùng
             order.clear()

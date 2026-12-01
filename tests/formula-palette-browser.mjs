@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';import {spawn} from 'node:child_process';import {mkdtemp} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {dependency,chromePath} from '../runtime.mjs';
+const data=await mkdtemp(path.join(os.tmpdir(),'mach-formula-palette-')),port=48000+Math.floor(Math.random()*1000),base=`http://127.0.0.1:${port}`;
+const server=spawn('uv',['run','--project','backend','--frozen','--no-dev','--python','3.12','python','-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{env:{...process.env,MACH_DATA_DIR:data},stdio:'ignore',windowsHide:true});let browser;
+try{
+ for(let i=0;i<100;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base);await page.locator('.stem-editor .tiptap').first().focus();await page.keyboard.press('Control+End');await page.locator('.editor-toolbar [data-action="formula"]').click();
+ await page.waitForFunction(()=>document.querySelector('.fp-tabs')&&typeof document.querySelector('#visual-math-input')?.insert==='function');
+ const setValue=async value=>page.locator('#visual-math-input').evaluate((n,value)=>{n.value=value;n.dispatchEvent(new Event('input',{bubbles:true}));},value);
+ const names=['Cơ bản','So sánh','Hàm & giải tích','Chữ Hy Lạp','Hình học'];
+ for(const name of names){await page.getByRole('tab',{name,exact:true}).click();assert.equal(await page.locator('.fp-tabs [aria-selected="true"]').innerText(),name);assert.ok(await page.locator('.fp-symbols button').count()>=10);assert.equal(await page.locator('.fp-symbols .katex-error').count(),0);}
+ await page.getByRole('tab',{name:'Cơ bản',exact:true}).click();await page.locator('.fp-symbols button').first().click();assert.ok((await page.locator('#visual-math-input').evaluate(n=>n.value)).includes('frac'));await page.locator('#visual-math-input').press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.id),'visual-math-input');
+ await page.locator('.fp-controls [data-fp-command="deleteAll"]').click();assert.equal(await page.locator('#visual-math-input').evaluate(n=>n.value),'');
+ await page.locator('[data-fp-mode="chemistry"]').click();assert.ok(await page.locator('[data-fp-mode="chemistry"]').evaluate(n=>n.classList.contains('active')));await page.locator('[data-fp-mode="math"]').click();
+ await page.locator('[data-fp-display="block"]').click();assert.equal(await page.locator('#formula-display').inputValue(),'block');await page.locator('[data-fp-display="inline"]').click();
+ await setValue('2*\\sqrt{6}');assert.ok(!(await page.locator('#visual-math-input').evaluate(n=>n.value)).includes('*'));const compactBounds=await page.locator('.compact-formula').boundingBox();assert.ok(compactBounds.height<600);await page.screenshot({path:path.join(data,'formula-palette.png')});await page.locator('#composer-save').click();await page.locator('.compact-formula').waitFor({state:'hidden'});
+ const atom=page.locator('.stem-editor .math-atom').last();assert.ok((await atom.getAttribute('data-latex')).includes('\\cdot'));assert.ok(!(await atom.getAttribute('data-latex')).includes('*'));
+ await atom.click();await page.locator('.fp-tabs').waitFor();await page.locator('[data-action="inline-math-delete"]').click();await page.locator('.compact-formula').waitFor({state:'hidden'});assert.equal(await page.locator('.stem-editor .math-atom').count(),0);
+ await page.setViewportSize({width:390,height:844});await page.locator('.editor-toolbar [data-action="formula"]').click();await page.locator('.fp-tabs').waitFor();const bounds=await page.locator('.compact-formula').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=391);await page.locator('.math-editor-foot [data-action="floating-close"]').click();assert.deepEqual(errors,[]);
+ console.log('PASS 5 nhóm ký hiệu, chèn mẫu, AC, Toán/Hoá, Trong/Riêng dòng, Lưu không dấu *, sửa/xóa và màn hình nhỏ. Ảnh: '+path.join(data,'formula-palette.png'));
+}finally{await browser?.close();server.kill();}

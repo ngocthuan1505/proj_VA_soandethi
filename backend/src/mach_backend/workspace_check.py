@@ -197,6 +197,7 @@ def build_check_router_for_provider(
         log,
         circuit_breaker=get_shared_circuit_breaker(),
         time_preset=time_preset,
+        shared_server=bool(getattr(provider, "team_mode", False)),
     )
 
 

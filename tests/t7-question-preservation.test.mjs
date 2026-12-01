@@ -523,9 +523,9 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     const openQuestionMeta = async (qid) => {
       const card = page.locator(`#q-${qid}`);
       await card.scrollIntoViewIfNeeded();
-      await card.locator('.q-label').click();
-      await card.hover();
-      await card.locator('[data-action="question-meta"]').click();
+      await page.locator(`.outline-item[data-id="${qid}"]`).click();
+      await page.locator('.menu-button[data-menu="edit"]').click();
+      await page.locator('.document-menu [data-action="question-meta"]').click();
       await page.locator('#q-meta-form').waitFor({state: 'visible'});
     };
 
@@ -686,7 +686,8 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator('[data-action="studio-find-close"]').click();
 
     // 6. Mẫu theo môn/lớp (tạo đề Địa lí 10 -> tab Mẫu đề thi -> tạo khung đúng môn)
-    await page.locator('.header-actions [data-action="new"]').click();
+    await page.locator('.menu-button[data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="new"]').click();
     await page.locator('[data-action="design-new-subject"][data-subject="Hoá học"]').click();
     await page.locator('[data-action="create-blank"]').click();
     await waitSaved();
@@ -703,7 +704,8 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     assert.equal(curFrame.grade, '10');
     assert.equal(curFrame.questions[0].answer, null);
 
-    await page.locator('.header-actions [data-action="new"]').click();
+    await page.locator('.menu-button[data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="new"]').click();
     await page.locator('[data-action="design-new-subject"][data-subject="Tiếng Anh"]').click();
     await page.locator('[data-action="create-blank"]').click();
     await waitSaved();

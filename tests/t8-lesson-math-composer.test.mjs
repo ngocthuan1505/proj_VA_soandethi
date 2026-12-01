@@ -385,7 +385,8 @@ test('t8 · Chrome E2E: SGK Hóa/Lý/Địa, fallback lớp có bài, gộp Tậ
     // 6. Composer: Công thức dài trong catalog không bị cắt hai đầu ở cả 1280x720 và 1440x900
     for (const viewport of [{width: 1280, height: 720}, {width: 1440, height: 900}]) {
       await page.setViewportSize(viewport);
-      await page.locator('[data-action="subject-library"]:visible, .editor-toolbar [data-action="formula"]:visible').first().click();
+      await page.locator('.menu-button[data-menu="insert"]').click();
+      await page.locator('.studio-insert-menu [data-action="subject-library"]').click();
       await page.locator('.composer-shell').waitFor({state: 'visible', timeout: 10000});
       const checks = [
         {subject: 'math', q: 'Nghiệm phương trình bậc hai'},
