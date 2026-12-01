@@ -19,6 +19,14 @@ function buildFallbackQuote(doc,source){
  return source?.quote||snippet.slice(0,220)||source?.location||'';
 }
 
+function compactRefTag(location){
+ const raw=String(location||'').trim();
+ if(!raw)return '';
+ const m=raw.match(/(?:câu|bài|mục|đoạn|phần)\s*[\dA-Za-z.]+/i);
+ if(m)return m[0].slice(0,22);
+ return '';
+}
+
 export function questionCitationItems(e,q){
  if(!q)return [];
  const docs=Array.isArray(e?.docs)?e.docs:[];
@@ -28,6 +36,7 @@ export function questionCitationItems(e,q){
    const resolved=resolveCitationContext(ev,docs,opts);
    const doc=docs.find(d=>d.id===resolved.sourceId);
    const page=resolved.locator?.kind==='page'?Number(resolved.locator.index)||1:Number(q.source?.page)||1;
+   const refHint=compactRefTag(q.source?.location);
    const bodyHtml=resolved.contextHtml||(resolved.quote?`<p>${esc(resolved.quote)}</p>`:`<p>${esc(doc?.text?.slice(0,280)||resolved.label)}</p>`);
    return {
     index,
@@ -37,12 +46,15 @@ export function questionCitationItems(e,q){
     warning:resolved.status!=='matched'&&Boolean(resolved.notice),
     docId:resolved.sourceId||'',
     page,
+    quote:resolved.quote||ev.quote||'',
+    refHint,
    };
   });
  }
  if(q.source?.docId||q.source?.quote||q.source?.location){
   const doc=docs.find(d=>d.id===q.source?.docId);
   const page=Number(q.source?.page)||1;
+  const refHint=compactRefTag(q.source?.location);
   const parsedVer=Number(q.source?.version);
   const srcVer=Number.isFinite(parsedVer)&&parsedVer>=1?parsedVer:1;
   if(q.source?.docId||q.source?.quote){
@@ -63,6 +75,8 @@ export function questionCitationItems(e,q){
     warning:Boolean(resolved.notice)&&!(resolved.status==='quote_mismatch'&&!q.source?.quote),
     docId:q.source?.docId||'',
     page,
+    quote:resolved.quote||q.source?.quote||'',
+    refHint,
    }];
   }
   return [{
@@ -72,7 +86,9 @@ export function questionCitationItems(e,q){
    notice:'',
    warning:false,
    docId:'',
-   page:1,
+   page,
+   quote:'',
+   refHint,
   }];
  }
  return [];
@@ -84,7 +100,10 @@ export function questionCitationHTML(e,q,iconFn){
   const ico='<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.2.3l2-2a3 3 0 0 0-4.2-4.3L7.3 4.7"/><path d="M9.5 6.5a3 3 0 0 0-4.2-.3l-2 2a3 3 0 0 0 4.2 4.3l1.2-1.2"/></svg>';
   return `<div class="question-citations" data-q-citations="${esc(q.id)}"><button type="button" data-action="source" class="source-link source-link-empty" data-id="${esc(q.id)}">${ico}<span>Chưa gắn nguồn</span></button></div>`;
  }
- return `<div class="question-citations" data-q-citations="${esc(q.id)}">${items.map((item,idx)=>`<button type="button" class="source-link citation-chip${item.warning?' is-warning':''}" data-action="citation-popover" data-id="${esc(q.id)}" data-cit-index="${idx}" aria-haspopup="dialog" aria-expanded="false" aria-label="Trích dẫn ${idx+1}: ${esc(item.title)}" title="${esc(item.title)}">${idx+1}</button>`).join('')}</div>`;
+ return `<div class="question-citations" data-q-citations="${esc(q.id)}">${items.map((item,idx)=>{
+  const chipLabel=`Tr. ${item.page}${item.refHint?' · '+item.refHint:''}`;
+  return `<button type="button" class="source-link citation-chip${item.warning?' is-warning':''}" data-action="citation-popover" data-id="${esc(q.id)}" data-cit-index="${idx}" data-page="${item.page}" aria-haspopup="dialog" aria-expanded="false" aria-label="Trích dẫn ${idx+1}: ${esc(item.title)}" title="${esc(item.title)}">${esc(chipLabel)}</button>`;
+ }).join('')}</div>`;
 }
 
 function ensurePopover(){
@@ -156,7 +175,8 @@ export function openCitationPopover(chip,context,{pin=false}={}){
  chip.setAttribute('aria-expanded','true');
  chip.classList.add('is-open');
  const pop=ensurePopover();
- pop.innerHTML=`<div class="citation-popover-title">${esc(item.title)}</div><div class="citation-popover-body">${item.bodyHtml}${item.notice?`<p class="citation-popover-notice">${esc(item.notice)}</p>`:''}</div><div class="citation-popover-foot"><button type="button" class="citation-popover-action" data-action="citation-open-source" data-id="${esc(q.id)}" data-doc="${esc(item.docId)}" data-page="${item.page}">Xem nguồn</button></div>`;
+ const pageTag=`Trang ${item.page}${item.refHint?' · '+item.refHint:''}`;
+ pop.innerHTML=`<div class="citation-popover-title">${esc(item.title)}</div><div class="citation-popover-body">${item.bodyHtml}${item.notice?`<p class="citation-popover-notice">${esc(item.notice)}</p>`:''}</div><div class="citation-popover-foot"><span class="citation-popover-page">${esc(pageTag)}</span><button type="button" class="citation-popover-action" data-action="citation-open-source" data-id="${esc(q.id)}" data-doc="${esc(item.docId)}" data-page="${item.page}" data-quote="${esc(String(item.quote||'').slice(0,320))}">Xem nguồn</button></div>`;
  positionPopover(chip,pop);
  return true;
 }
@@ -174,12 +194,14 @@ export function handleCitationAction(action,node,context){
   const qid=node.dataset.id||'';
   const docId=node.dataset.doc||'';
   const page=Number(node.dataset.page)||1;
+  const quote=node.dataset.quote||'';
   closeCitationPopover(false);
   if(qid)context.setSelected?.(qid);
   const proxy=document.createElement('button');
   proxy.dataset.id=qid;
   if(docId)proxy.dataset.doc=docId;
   proxy.dataset.page=String(page);
+  if(quote)proxy.dataset.quote=quote;
   void context.act?.('source',proxy);
   return true;
  }

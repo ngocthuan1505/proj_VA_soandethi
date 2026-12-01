@@ -973,6 +973,44 @@ export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
   :`<span class="alignment-chip is-warn">Cần rà: ${alignment.missingTotal?`${alignment.missingTotal} câu thiếu`:''}${alignment.missingTotal&&(alignment.pointIssueCount||alignment.yccdIssueCount)?' · ':''}${alignment.pointIssueCount?`${alignment.pointIssueCount} ô lệch điểm`:''}${alignment.pointIssueCount&&alignment.yccdIssueCount?' · ':''}${alignment.yccdIssueCount?`${alignment.yccdIssueCount} ô lệch YCCĐ`:''}</span>`;
 
  const hasAnyYccd=alignment.cells.some(c=>String(c.requirement||'').trim());
+ const questionsList=Array.isArray(exam.questions)?exam.questions:[];
+ const selectedQIndex=opts.selectedId?questionsList.findIndex(q=>q.id===opts.selectedId):-1;
+ const activeQIndex=selectedQIndex>=0?selectedQIndex:(questionsList.length?0:-1);
+ const activeQ=activeQIndex>=0?questionsList[activeQIndex]:null;
+ const activeCell=activeQ?alignment.cells.find(cell=>cell.matchedQuestions.some(mq=>mq.question?.id===activeQ.id))||null:null;
+ const nextMissingCell=alignment.cells.find(cell=>cell.missingCount>0)||null;
+ const nextIssueCell=nextMissingCell||alignment.cells.find(cell=>cell.status!=='ok')||null;
+ const doneCellsCount=alignment.cells.filter(cell=>cell.status==='ok').length;
+ const totalCellsCount=alignment.cells.length;
+ const progressPct=alignment.totalExpectedSlots>0?Math.min(100,Math.round((alignment.totalActualQuestions/alignment.totalExpectedSlots)*100)):0;
+ const workPhase=alignment.ok
+  ?'Bước 3/3 · Sẵn sàng duyệt & xuất đề'
+  :alignment.missingTotal>0
+   ?'Bước 2/3 · Đang soạn theo ma trận'
+   :'Bước 2/3 · Đang rà điểm & YCCĐ';
+ const focusDesc=activeQ&&activeCell
+  ?`Đang ở Câu ${activeQIndex+1}/${questionsList.length} · Mục [${activeCell.topic} · ${activeCell.typeLabel} · ${activeCell.levelLabel}]`
+  :activeQ
+   ?`Đang ở Câu ${activeQIndex+1}/${questionsList.length} · Ngoài ô ma trận`
+   :nextIssueCell
+    ?`Chưa có câu nào · Mục đầu tiên: [${nextIssueCell.topic} · ${nextIssueCell.typeLabel} · ${nextIssueCell.levelLabel}]`
+    :'Đề đang bám sát ma trận';
+ const nextActionHTML=nextMissingCell
+  ?`<button type="button" class="primary matrix-context-next" data-action="matrix-fill-cell" data-cell-id="${esc(nextMissingCell.cellId)}">Bù mục thiếu: ${esc(nextMissingCell.topic.slice(0,22))}${nextMissingCell.topic.length>22?'…':''} (+${nextMissingCell.missingCount}) →</button>`
+  :alignment.ok
+   ?'<span class="alignment-badge is-ok">✓ Hoàn tất ma trận</span>'
+   :'';
+ const contextStripHTML=`<div class="matrix-context-strip" data-matrix-context-strip role="status" aria-label="Vị trí hiện tại trong ma trận">
+   <div class="matrix-context-main">
+    <span class="matrix-context-step">${esc(workPhase)}</span>
+    <span class="matrix-context-slot">${esc(focusDesc)}</span>
+   </div>
+   <div class="matrix-context-progress">
+    <span>Mục đạt: <b>${doneCellsCount}/${totalCellsCount}</b> (${progressPct}%)</span>
+    <span class="matrix-context-bar" aria-hidden="true"><i style="width:${progressPct}%"></i></span>
+    ${nextActionHTML}
+   </div>
+  </div>`;
 
  return `<section id="workbench-alignment-panel" class="workbench-alignment-panel ${collapsed?'is-collapsed':''}" aria-label="Bảng Khớp ma trận và YCCĐ">
   <div class="alignment-head">
@@ -990,6 +1028,7 @@ export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
     ${collapsed?'':'<button type="button" data-action="open-gdpt-presets">Đổi mẫu ma trận</button>'}
    </div>
   </div>
+  ${contextStripHTML}
   <div data-alignment-live-telemetry${telemetryHTML?'':' hidden'}>${telemetryHTML}</div>
   ${collapsed?'':`<div class="alignment-table-wrap">
    <table class="alignment-table">
@@ -1100,6 +1139,36 @@ export function ensureMatrixWorkbenchStyles(){
 .matrix-telemetry-progress{height:6px;border-radius:999px;background:#e2e8f0;overflow:hidden;margin-top:8px}
 .matrix-telemetry-progress>span{display:block;height:100%;background:#1d4ed8;transition:width .2s ease}
 .matrix-telemetry-note{margin:6px 0 0;font-size:12px;color:var(--ink-muted,#475569)}
+
+.matrix-context-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:8px 0 6px;padding:9px 12px;border-radius:10px;background:var(--brand-soft,#e8f2fc);border:1px solid var(--brand-border,#b6d4f0);font-size:12.5px;color:var(--ink-strong,#0f1e2e)}
+.matrix-context-main{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.matrix-context-step{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:var(--brand,#0f4c81);color:#ffffff;font-weight:700;font-size:11.5px;white-space:nowrap}
+.matrix-context-slot{color:var(--ink,#1a2b3c);font-weight:500}
+.matrix-context-progress{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
+.matrix-context-bar{display:inline-block;width:96px;height:7px;border-radius:999px;background:rgba(15,76,129,.16);overflow:hidden;vertical-align:middle}
+.matrix-context-bar>i{display:block;height:100%;background:var(--brand,#0f4c81);border-radius:999px;transition:width .2s ease}
+.matrix-context-next{min-height:30px;padding:4px 10px;font-size:12px;border-radius:7px}
+
+.telemetry-live-preview{margin-top:10px;border:1px solid var(--brand-border,#b6d4f0);border-radius:10px;background:var(--bg-surface,#ffffff);padding:10px 12px}
+.telemetry-live-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px;color:var(--brand,#0f4c81)}
+.telemetry-live-head span{color:var(--ink-muted,#4b6075);font-weight:500}
+.telemetry-live-list{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;padding-right:4px}
+.telemetry-live-card{border:1px solid var(--line,#dbe6f2);border-left:3px solid var(--brand,#0f4c81);border-radius:8px;padding:8px 10px;background:var(--bg-elevated,#fafcff)}
+.telemetry-live-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px;font-size:11.5px;color:var(--ink-muted,#4b6075)}
+.telemetry-live-meta b{color:var(--brand,#0f4c81);font-size:12px}
+.telemetry-live-card p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-strong,#0f1e2e)}
+.telemetry-live-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin-top:6px;font-size:12px;color:var(--ink,#1a2b3c)}
+.telemetry-live-opts b{color:var(--brand,#0f4c81)}
+html[data-theme="dark"] .matrix-context-strip{background:#172540;border-color:#2d4a78;color:#e8eef7}
+html[data-theme="dark"] .matrix-context-step{background:#3b82f6;color:#ffffff}
+html[data-theme="dark"] .matrix-context-slot{color:#e2e8f0}
+html[data-theme="dark"] .matrix-context-bar{background:#334155}
+html[data-theme="dark"] .matrix-context-bar>i{background:#60a5fa}
+html[data-theme="dark"] .telemetry-live-preview{background:#131c2e;border-color:#2d3f5e}
+html[data-theme="dark"] .telemetry-live-head{color:#93c5fd}
+html[data-theme="dark"] .telemetry-live-card{background:#1a263d;border-color:#334666;border-left-color:#60a5fa}
+html[data-theme="dark"] .telemetry-live-meta b,html[data-theme="dark"] .telemetry-live-opts b{color:#93c5fd}
+html[data-theme="dark"] .telemetry-live-card p,html[data-theme="dark"] .telemetry-live-opts{color:#e8eef7}
 
 .q-matrix-meta{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:6px;vertical-align:middle}
 .q-matrix-badge{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b}

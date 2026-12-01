@@ -1294,12 +1294,16 @@ async def probe_providers_health(
             _probe_agy_health(state, agy_runner=agy_runner),
             _probe_deepseek_health(state, http_client, secret_list),
         )
+        from mach_backend.ai_router import get_shared_circuit_breaker
+
         gemini_res = _summarize_gemini_pool(state)
+        cb_snapshot = get_shared_circuit_breaker().snapshot()
         result = {
             "ollama": ollama_res,
             "agy": agy_res,
             "deepseek": ds_res,
             "gemini": gemini_res,
+            "circuitBreaker": cb_snapshot,
             "checkedAt": int(time.time()),
         }
         return redact_secrets(result, secret_list)

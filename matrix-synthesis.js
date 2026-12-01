@@ -123,13 +123,14 @@ export function createProposalTelemetryState(initial={}){
   totalSlots:Number(initial.totalSlots||0),
   lastEventType:String(initial.lastEventType||''),
   statusText:String(initial.statusText||''),
+  previewQuestions:Array.isArray(initial.previewQuestions)?[...initial.previewQuestions]:[],
   events:Array.isArray(initial.events)?[...initial.events]:[],
  };
 }
 
 export function reduceProposalSseState(prevState,frame){
  const base=prevState&&typeof prevState==='object'?prevState:createProposalTelemetryState();
- const next={...base,events:[...(base.events||[])]};
+ const next={...base,events:[...(base.events||[])],previewQuestions:[...(base.previewQuestions||[])]};
  if(!frame||typeof frame!=='object')return next;
  const frameType=String(frame.type||frame.event||'');
  const data=frame.data&&typeof frame.data==='object'?frame.data:{};
@@ -179,6 +180,17 @@ export function reduceProposalSseState(prevState,frame){
    if(data.totalBatches!=null)next.totalBatches=Number(data.totalBatches)||0;
    if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
    if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
+   if(Array.isArray(data.previewQuestions)&&data.previewQuestions.length){
+    next.previewQuestions=data.previewQuestions.map((q,idx)=>({
+     ordinal:Number(q.ordinal)||idx+1,
+     type:String(q.type||'mcq'),
+     stem:String(q.stem||''),
+     options:Array.isArray(q.options)?q.options.slice(0,6).map(String):[],
+     topic:String(q.topic||''),
+     level:q.level,
+     points:q.points,
+    }));
+   }
    next.statusText=`Đã xong lô ${next.batchIndex}/${next.totalBatches||next.batchIndex} · Đạt ${next.passedCount}/${next.totalSlots||next.passedCount} câu`;
    next.events.push({type:evType,batchIndex:next.batchIndex,totalBatches:next.totalBatches,passedCount:next.passedCount,totalSlots:next.totalSlots});
    return next;
@@ -209,6 +221,15 @@ export function reduceProposalSseState(prevState,frame){
    next.passedCount=data.proposal.questions.length;
    if(!next.totalSlots)next.totalSlots=data.proposal.questions.length;
    if(next.totalBatches>0)next.completedBatches=next.totalBatches;
+   next.previewQuestions=data.proposal.questions.map((q,idx)=>({
+    ordinal:idx+1,
+    type:String(q.type||'mcq'),
+    stem:String(q.stem||'').slice(0,240),
+    options:Array.isArray(q.options)?q.options.slice(0,6).map(String):[],
+    topic:String(q.topic||''),
+    level:q.level,
+    points:q.points,
+   }));
    next.statusText=`Hoàn tất ${next.passedCount}/${next.totalSlots||next.passedCount} câu · chờ duyệt`;
   }
  }
@@ -228,6 +249,18 @@ export function renderLiveTelemetryHTML(telemetry){
   :'';
  const countText=totalSlots>0?`${passed}/${totalSlots} câu (${pct}%)`:'';
  const metaParts=[batchText,countText].filter(Boolean).join(' · ');
+ const liveQs=Array.isArray(telemetry.previewQuestions)?telemetry.previewQuestions:[];
+ const liveFeedHTML=liveQs.length
+  ?`<div class="telemetry-live-preview" data-live-questions-preview aria-live="polite">
+    <div class="telemetry-live-head"><strong>Câu hỏi vừa sinh (${liveQs.length}${totalSlots?'/'+totalSlots:''})</strong><span>${telemetry.status==='complete'?'Đã xong · chờ thầy cô duyệt':'Câu nào xong hiện ngay tại đây…'}</span></div>
+    <div class="telemetry-live-list">${liveQs.map((q,i)=>{
+     const typeLbl=QUESTION_TYPES[q.type]||q.type||'Trắc nghiệm';
+     const lvlLbl=Number.isInteger(q.level)?(LEVELS[q.level]||''):'';
+     const optsHTML=q.options?.length?`<div class="telemetry-live-opts">${q.options.map((o,oi)=>`<span><b>${String.fromCharCode(65+oi)}.</b> ${esc(o.slice(0,90))}</span>`).join('')}</div>`:'';
+     return `<article class="telemetry-live-card"><div class="telemetry-live-meta"><b>Câu ${q.ordinal||i+1}</b><span>${esc([q.topic,typeLbl,lvlLbl].filter(Boolean).join(' · '))}</span></div><p>${esc(q.stem)}</p>${optsHTML}</article>`;
+    }).join('')}</div>
+   </div>`
+  :'';
  return `<div class="matrix-telemetry-strip" data-telemetry-status="${esc(telemetry.status||'idle')}">
   <div class="matrix-telemetry-top">
    <span class="matrix-provider-chip" data-provider-family="${esc(telemetry.providerFamily||'')}"><i></i>Kênh AI: <b>${esc(providerLabel)}</b></span>
@@ -236,6 +269,7 @@ export function renderLiveTelemetryHTML(telemetry){
   </div>
   ${totalSlots>0?`<div class="matrix-telemetry-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${totalSlots}" aria-valuenow="${passed}" aria-label="Tiến độ sinh câu theo lô"><span style="width:${pct}%"></span></div>`:''}
   ${telemetry.statusText?`<p class="matrix-telemetry-note">${esc(telemetry.statusText)}</p>`:''}
+  ${liveFeedHTML}
  </div>`;
 }
 
@@ -1364,6 +1398,7 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
    const nextQ={
     ...clone(question),
     explanation:cand.explanation||question.explanation||'',
+    ...(Array.isArray(cand.solutionSteps)&&cand.solutionSteps.length?{solutionSteps:cand.solutionSteps}:{}),
     ...(Array.isArray(cand.rubric)?{rubric:cand.rubric}:{}),
     v:Number(question.v||1)+1,
     approved:false,
@@ -1528,7 +1563,7 @@ export function renderMatrixActionApprovalModalHTML(draft){
     <div class="diff-col"><span class="diff-col-label">Đề xuất sau duyệt</span><div>${safeMathPreviewHTML(a.stem)}</div></div>
    </div>`:`<div class="matrix-action-kept-stem"><span class="diff-col-label">Giữ nguyên đề bài &amp; công thức</span><div>${safeMathPreviewHTML(a.stem)}</div></div>`}
    ${Array.isArray(a.options)&&a.options.length&&stemChanged?`<ol class="matrix-action-opts" type="A">${a.options.map(opt=>`<li>${safeMathPreviewHTML(opt)}</li>`).join('')}</ol>`:''}
-   ${expChanged?`<div class="matrix-action-exp"><b>Lời giải đề xuất:</b><div>${safeMathPreviewHTML(a.explanation||'')}</div></div>`:''}
+   ${expChanged?`<div class="matrix-action-exp"><b>Lời giải ngắn gọn:</b><div>${safeMathPreviewHTML(a.explanation||'')}</div>${Array.isArray(a.solutionSteps)&&a.solutionSteps.length?`<div class="matrix-action-steps"><b>Giải từng bước (Step-by-step):</b><ol>${a.solutionSteps.map(step=>`<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>`:''}</div>`:''}
   </article>`;
  }).join('');
  return `<div class="matrix-approval-modal" data-draft-id="${esc(draft.draftId)}">

@@ -328,6 +328,7 @@ class ReminderCreate(BaseModel):
     targetType: str = Field(default="", max_length=40)
     targetId: str = Field(default="", max_length=128)
     remindAt: int | None = None
+    dueAt: int | str | None = None
 
 
 class ReminderPatch(BaseModel):
@@ -852,6 +853,22 @@ def install_campaign_routes(
         state = _load_state_safe(state_loader, request)
         exams_by_id, _ = _active_exams_map(state)
         now = _now_ms()
+        remind_at = payload.remindAt
+        if remind_at is None and payload.dueAt is not None:
+            if isinstance(payload.dueAt, int):
+                remind_at = payload.dueAt
+            elif isinstance(payload.dueAt, str) and payload.dueAt.strip():
+                try:
+                    raw_dt = payload.dueAt.strip().replace("Z", "+00:00")
+                    remind_at = int(datetime.fromisoformat(raw_dt).timestamp() * 1000)
+                except ValueError as exc:
+                    raise HTTPException(400, "Thời điểm nhắc lịch không hợp lệ.") from exc
+        if remind_at is not None and (
+            remind_at <= 0
+            or remind_at < 1_735_689_600_000
+            or (payload.dueAt is not None and remind_at < now - 24 * 3600 * 1000)
+        ):
+            raise HTTPException(400, "Không thể đặt lịch nhắc ở thời điểm quá khứ.")
         rid = str(uuid4())
         kind = payload.kind.strip() if payload.kind.strip() in ALLOWED_REMINDER_KINDS else "general"
         with connect_fn() as db:
@@ -870,7 +887,7 @@ def install_campaign_routes(
                     kind,
                     payload.targetType.strip(),
                     payload.targetId.strip(),
-                    payload.remindAt,
+                    remind_at,
                     now,
                 ),
             )

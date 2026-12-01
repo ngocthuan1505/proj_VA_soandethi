@@ -601,7 +601,8 @@ header.top.home-top .mvp-document {
 .editor-toolbar .reference-toolbar-extra { display: inline-flex; align-items: center; flex-shrink: 0; }
 .editor-toolbar .reference-toolbar-extra select { max-width: 114px; }
 .editor-toolbar .formula-tool, .formula-tool { font-family: Georgia, serif; }
-.studio-word-count { display: none; }
+.studio-word-count,
+.footer-sep:has(+ .studio-word-count) { display: none !important; }
 .editor-toolbar #doc-fontsize {
   width: 38px;
   height: 26px;
@@ -4617,7 +4618,7 @@ header.top.document-header{position:relative;height:76px;min-height:76px;align-i
 .document-header .header-document-menu{position:absolute;left:58px;bottom:5px;display:flex;max-width:calc(100% - 70px);overflow-x:auto;white-space:nowrap;scrollbar-width:none;gap:2px;}
 .document-header .header-document-menu .menu-button{font-size:14px;padding:4px 8px;}
 .workspace .menubar-row:has(:not(.menubar)){display:none;}
-.mach .workspace>.sidebar{background:#f7f9fc;border-right:0;}
+.mach .workspace>.sidebar{background:var(--bg-elevated,#f7f9fc);border-right:1px solid var(--border,#dbe6f2);}
 .mach .workspace .sidebar-top{padding:18px 18px 12px;}
 .mach .workspace .sidebar-title{font-size:16px;font-weight:500;}
 .mach .workspace .side-content{padding:12px 16px 20px;}
@@ -4777,7 +4778,8 @@ body.view-teacher .workspace .paper .option.is-correct-option.is-answer-changed{
 .citation-popover-body p{margin:0;}
 .citation-popover-body mark{background:rgba(250,204,21,.28);color:#fef08a;padding:0 3px;border-radius:4px;}
 .citation-popover-notice{margin-top:10px;padding:6px 9px;border-radius:8px;background:rgba(245,158,11,.16);color:#fcd34d;font-size:12px;line-height:1.4;}
-.citation-popover-foot{display:flex;justify-content:flex-end;margin-top:12px;}
+.citation-popover-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;}
+.citation-popover-page{font-size:11.5px;font-weight:600;color:#93c5fd;background:rgba(59,130,246,.16);border:1px solid rgba(147,197,253,.28);padding:2px 8px;border-radius:999px;}
 .citation-popover-action{
  border:0;background:transparent;padding:2px 0;
  color:#e8eaed;font-size:13px;font-weight:500;
