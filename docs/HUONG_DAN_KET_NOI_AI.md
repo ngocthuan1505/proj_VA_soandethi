@@ -120,4 +120,10 @@ Hai entrypoint này hiện chỉ chấp nhận truy cập tại máy theo kiểm
 - Chế độ API quản lý bởi backend được bật mặc định cho lượt soạn một nút. Nếu chưa có API, frontend báo quản trị viên thiết lập, không yêu cầu giáo viên nhập khóa và không âm thầm chuyển sang Ollama. Phát triển cục bộ cần Ollama có thể đặt `MACH_AI_MANAGED=0` trước khi chạy backend.
 - Giới hạn chi phí hiện tại là ước tính của bộ điều phối, không thay hạn mức tài khoản ở nhà cung cấp và chưa phải quota toàn dịch vụ cho nhiều người. Khi mở cho nhiều tài khoản cần bổ sung quota tập trung.
 
+## Thứ tự khóa Google AI Studio
+
+- Gemini Developer API là tuyến mặc định cho các khóa Google AI Studio, gồm cả dạng `AQ.`. Chat, đọc tài liệu và kiểm kết nối dùng máy chủ `generativelanguage.googleapis.com`. Chỉ môi trường cũ cấu hình chủ động `MACH_GEMINI_VERTEX_EXPRESS=1` mới dùng tuyến Vertex Express.
+- App thử khóa chính, khóa dự phòng rồi các khóa bổ sung trên model đang chọn. Lỗi xác thực, quota, 404 và lỗi kết nối tạm thời chuyển sang khóa đủ điều kiện kế tiếp. Khi đã hết khóa khả dụng cho model đó và bật tự hạ, thứ tự là Hydrogen → 3.8 Flash → 3.6 Flash. Cấu hình đã lưu giữ model người dùng chọn. Cấu hình mới ưu tiên Hydrogen.
+- Backend Windows dùng tối đa 4 lượt gọi mỗi 60 giây cho từng model Hydrogen và 3.8 Flash trong một tiến trình. Nếu cửa sổ chờ vượt thời hạn tác vụ, app báo giới hạn tốc độ hoặc thử model thấp hơn nếu được phép. Hai khóa thuộc cùng Google Cloud project dùng chung quota. Kiểm tra project cạnh từng khóa trong [Google AI Studio](https://aistudio.google.com/apikey) và xem [hạn mức theo project](https://aistudio.google.com/docs/rate-limits).
+
 Tham khảo model/API: [DeepSeek — Your First API Call](https://api-docs.deepseek.com/). Tên hiện tại gồm `deepseek-flash` và `deepseek-v4-pro`; cổng riêng có thể đặt tên khác.

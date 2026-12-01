@@ -28,6 +28,7 @@ from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
 from mach_backend.ai_safety import CostTracker
 from mach_backend.deepseek_model import DEEPSEEK_BASE_URL, DeepSeekModel
 from mach_backend.gemini_model import (
+    GEMINI_FALLBACK_MODELS,
     GEMINI_MODEL,
     GeminiKeyPool,
     GeminiModel,
@@ -896,7 +897,7 @@ class AgentGeneration:
         self.gemini_backup_key = ""
         self.gemini_extra_keys: tuple[str, ...] = ()
         self.gemini_auto_fallback = True
-        self.gemini_model = GEMINI_MODEL
+        self.gemini_model = GEMINI_FALLBACK_MODELS[0]
         self.deepseek_url: str = DEEPSEEK_BASE_URL
         self.deepseek_key: str = ""
         self.deepseek_model: str = "deepseek-chat"

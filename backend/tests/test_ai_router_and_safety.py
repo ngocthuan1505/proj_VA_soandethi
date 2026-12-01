@@ -688,7 +688,10 @@ def test_load_local_secrets_env_is_inert_in_pytest_by_default_and_parses_fake_en
     assert parsed["gatewayTotalLimitUsd"] == 4.5
 
 
-def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_36_flash(tmp_path):
+def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_36_flash(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     k1 = "AQ.fake_vertex_key_slot_01_aaaa"
     k2 = "AQ.fake_vertex_key_slot_02_bbbb"
     k3 = "AQ.fake_vertex_key_slot_03_cccc"
@@ -912,7 +915,8 @@ def test_fixed_task_router_includes_gateway_cross_in_m06_and_m11():
         assert "gateway_cross" in chain
 
 
-def test_vertex_api_disabled_403_falls_back_to_generativelanguage_for_aq_key(tmp_path):
+def test_vertex_api_disabled_403_falls_back_to_generativelanguage_for_aq_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     from mach_backend.gemini_model import GEMINI_ENDPOINT, reset_vertex_disabled_cache
 
     reset_vertex_disabled_cache()
@@ -972,7 +976,8 @@ def test_vertex_api_disabled_403_falls_back_to_generativelanguage_for_aq_key(tmp
         reset_vertex_disabled_cache()
 
 
-def test_vertex_disabled_aq_key_hash_cache_skips_403_across_fresh_pools(tmp_path):
+def test_vertex_disabled_aq_key_hash_cache_skips_403_across_fresh_pools(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     import hashlib
 
     from mach_backend.gemini_model import (

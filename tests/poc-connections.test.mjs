@@ -129,7 +129,7 @@ test('connectionFormData trích xuất đúng fixedRouter, deepseek và gemini.e
  });
 });
 
-test('Quản trị khóa hỗ trợ Base URL cổng OpenAI-compatible, đa model và khóa Vertex Express AQ. mà không lộ secret',()=>{
+test('Quản trị khóa Google AI Studio và cổng riêng giữ thứ tự và che kín khóa',()=>{
  const html=connectionSettings({
   localPoC:true,
   routes:{generate:'gemini',check:'gemini'},
@@ -150,10 +150,10 @@ test('Quản trị khóa hỗ trợ Base URL cổng OpenAI-compatible, đa model
    totalLimitUsd:8.0,
   },
  });
- assert.ok(html.includes('Vertex AI Express'));
- assert.ok(html.includes('AQ....'));
- assert.ok(html.includes('ten_acc : AQ....'));
- assert.ok(html.includes('AIza...'));
+ assert.ok(html.includes('Gemini Developer API'));
+ assert.ok(html.includes('App thử khóa chính, dự phòng rồi các khóa bổ sung ở cùng mô hình'));
+ assert.ok(html.includes('Nhiều khóa chung một project dùng chung hạn mức Google'));
+ assert.ok(!html.includes('Vertex AI Express'));
  assert.ok(html.includes('name="deepseek-url"'));
  assert.ok(html.includes('value="https://gateway.example.com/v1"'));
  assert.ok(html.includes('name="deepseek-model"'));
