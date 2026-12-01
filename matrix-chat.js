@@ -935,6 +935,8 @@ export function renderGdptPresetsSectionHTML(){
 }
 
 export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
+ // The paper workspace no longer displays the alignment/progress card.
+ if(!opts.showOnPaper)return '';
  ensureMatrixWorkbenchStyles();
  if(!exam)return '';
  const hasMatrix=Array.isArray(exam.matrix)&&exam.matrix.length>0;

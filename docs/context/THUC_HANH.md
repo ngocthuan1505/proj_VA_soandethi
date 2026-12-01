@@ -1,5 +1,27 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 01/12/2026 · Bỏ nút phòng thi trong thanh tài liệu
+
+- Bỏ markup Phòng thi & giao bài trong design-side-actions của app.js theo ảnh. Chỉ bỏ điểm truy cập dư ở sidebar.
+
+### 01/12/2026 · Bỏ hai thành phần dư trên bàn soạn
+
+- Không dựng khối Khớp ma trận & YCCĐ/tiến độ ở đầu paper-scroll (renderer yêu cầu showOnPaper explicit, các điểm gọi hiện tại không bật). Refresh inline không chèn lại khối này.
+- Bỏ nút chế độ Học sinh/Ẩn đáp án (và biến thể Giáo viên) trong workflow strip; vẫn chuyển Đề/Đáp án qua tab trên thanh công cụ.
+- Kiểm cú pháp matrix-chat.js/mvp.js; chưa chạy trình duyệt trực quan trong lượt này.
+
+### 01/12/2026 · Thu gọn thanh công cụ và neo menu
+
+- Summary Công cụ giảng dạy dùng font-family inherit, cỡ 13px/weight 500 rõ ràng thay shorthand phụ thuộc biến font. Nút overflow toolbar chỉ còn dấu ba chấm dọc, bỏ chữ Thêm/số đếm, đặt ngay sau nút bảng, bỏ margin-left:auto. Giữ nút bảng khỏi danh sách bị ẩn khi thiếu chỗ.
+- showDropdown lấy tọa độ nút overflow đang hiển thị khi nút gốc bị priority layout ẩn; sửa menu chèn nhảy góc trái do DOMRect của nút ẩn bằng 0.
+- node --check responsive-shell/reference đạt. Chạy media-menu-browser bị chặn ở bước khởi tạo Edge (pipe đóng), chưa có kiểm chứng trực quan; không ghi là E2E đạt.
+
+### 01/12/2026 · Ngân sách thời gian theo công việc trong luồng chung
+
+- Router bỏ chia remaining/số kênh; mỗi vi tác vụ có trần thời gian riêng, chừa 25% (tối đa 60 giây) thời gian còn lại ở lượt sinh/sửa cho bước kiểm, và dự phòng chuyển kênh. Đây là ngân sách mềm mỗi lượt, không cam kết mọi đề xong trong thời gian preset; trần ban đầu cần hiệu chỉnh bằng số đo thật.
+- workspace_agent truyền hạn tổng cho router ở mọi chế độ, không chỉ managed; auto_create truyền cùng remaining từ ngân sách chung vào invoke_ai. Router log router_attempt_budget để đối chiếu. Hết thời gian từng lượt hủy lời gọi trước khi dự phòng; vẫn giữ hạn tổng và kiểm định hiện có. Giữ chia nhóm/kiểm nhóm ở matrix_agent và Semaphore ở auto_create, không chạy song song shared state matrix_agent.
+- Bộ router/AGY/ma trận: 96 đạt, 1 lỗi early-stop trong test_ai_router_chunked_stream. Đã đối chiếu nạp ai_router/workspace_agent từ HEAD vào bộ nhớ, bài này vẫn lỗi giống trước chỉnh sửa. Chưa gọi model thật. Chưa thêm bộ đo hiệu năng tự học hoặc timeout phản hồi đầu tiên; không coi panel tiến trình là tăng tốc model.
+
 ### 01/12/2026 · Tự nhận IPv4 máy chủ
 
 - CHAY_MAY_CHU.ps1 cho phép bỏ AllowedHost; chọn IPv4 từ adapter Up có gateway, ưu tiên adapter vật lý rồi metric/index, loại loopback/link-local. Đọc qua NetTCPIP, dự phòng .NET khi CIM không khả dụng. Giữ tùy chọn AllowedHost thủ công; HTTPS yêu cầu domain cụ thể.

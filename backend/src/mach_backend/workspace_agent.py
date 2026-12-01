@@ -1379,7 +1379,7 @@ class AgentGeneration:
                                     p,
                                     b,
                                     provider_order=order,
-                                    remaining_time=budget.remaining if managed else None,
+                                    remaining_time=budget.remaining,
                                 )
 
                             result = await apply_surgical_repair(
@@ -1394,7 +1394,7 @@ class AgentGeneration:
                                 body,
                                 generator_family="" if generation else last_generator_family,
                                 provider_order=order,
-                                remaining_time=budget.remaining if managed else None,
+                                remaining_time=budget.remaining,
                             )
                     if generation and isinstance(result, dict):
                         last_generator_family = str(result.get("providerFamily") or "")
