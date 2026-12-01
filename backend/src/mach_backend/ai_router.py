@@ -436,7 +436,6 @@ IMMEDIATE_COOLDOWN_ERROR_CODES = frozenset(
         "provider_quota",
         "provider_auth",
         "provider_timeout",
-        "provider_unavailable",
         "unsupported_model",
     }
 )

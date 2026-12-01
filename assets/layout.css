@@ -4618,7 +4618,7 @@ header.top.document-header{position:relative;height:76px;min-height:76px;align-i
 .document-header .header-document-menu{position:absolute;left:58px;bottom:5px;display:flex;max-width:calc(100% - 70px);overflow-x:auto;white-space:nowrap;scrollbar-width:none;gap:2px;}
 .document-header .header-document-menu .menu-button{font-size:14px;padding:4px 8px;}
 .workspace .menubar-row:has(:not(.menubar)){display:none;}
-.mach .workspace>.sidebar{background:#f7f9fc;border-right:0;}
+.mach .workspace>.sidebar{background:var(--bg-elevated,#f7f9fc);border-right:1px solid var(--border,#dbe6f2);}
 .mach .workspace .sidebar-top{padding:18px 18px 12px;}
 .mach .workspace .sidebar-title{font-size:16px;font-weight:500;}
 .mach .workspace .side-content{padding:12px 16px 20px;}

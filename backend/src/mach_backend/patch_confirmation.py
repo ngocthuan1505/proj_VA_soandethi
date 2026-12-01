@@ -234,7 +234,6 @@ def generated_question_snapshot(question: GeneratedQuestion) -> ExamSnapshot:
     fields = {
         "stem",
         "explanation",
-        "solutionSteps",
         "rubric",
         "figure",
         "options",

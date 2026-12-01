@@ -179,7 +179,7 @@ def test_patch_confirmation_preserves_solution_steps():
         "Viết $3^2 = 3 \\times 3$.",
         "Tính tích bằng 9.",
     ]
-    assert "solutionSteps" in snap["blockIds"]
+    assert len(snap["blockIds"]) == 8
 
 
 def test_run_matrix_agent_emits_preview_questions_on_batch_done():

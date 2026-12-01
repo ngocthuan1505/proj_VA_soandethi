@@ -339,7 +339,7 @@ body.view-teacher .option-answer-btn.is-correct {
   border: 1px solid var(--brand-border, #b6d4f0);
 }
 .solution-mode-btn {
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--ink-muted, #4b6075);
   font: 600 11.5px/1.2 var(--font-ui);
@@ -349,7 +349,12 @@ body.view-teacher .option-answer-btn.is-correct {
   cursor: pointer;
 }
 .solution-mode-btn:hover { background: var(--brand-soft, #e8f2fc); color: var(--brand, #0f4c81); }
-.solution-mode-btn.is-active { background: var(--brand, #0f4c81); color: #ffffff; }
+.workspace .paper .solution-mode-btn.is-active,
+.solution-mode-btn.is-active {
+  background: var(--brand, #0f4c81) !important;
+  border-color: var(--brand, #0f4c81) !important;
+  color: #ffffff !important;
+}
 .solution-pane[hidden] { display: none !important; }
 .solution-steps-pane { margin-top: 8px; }
 .solution-steps-list {
