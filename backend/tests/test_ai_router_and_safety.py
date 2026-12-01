@@ -529,6 +529,21 @@ def test_fixed_task_router_cross_family_blind_solve_m06():
     assert chain_from_deepseek[:3] == ["agy", "gemini_hydrogen", "gemini_flash"]
 
 
+def test_blind_solve_explains_unavailable_independent_model():
+    def fail_local(*_args):
+        raise AIError("provider_unavailable", "Không kết nối được Ollama.")
+
+    def reject_same_family(*_args):
+        pytest.fail("Không gọi lại model cùng họ trong bước giải độc lập.")
+
+    router = FixedTaskRouter(
+        {"agy_fast": reject_same_family, "gemini_flash": reject_same_family, "ollama": fail_local}
+    )
+    with pytest.raises(AIError, match="giải độc lập") as failure:
+        asyncio.run(router("solve_blind", {}, generator_family="agy_fast"))
+    assert failure.value.code == "provider_unavailable"
+
+
 def test_fixed_task_router_prioritizes_agy_for_hard_tasks_and_fallbacks_on_error(tmp_path):
     events: list[dict] = []
     log = RunLog(tmp_path / "router", on_event=events.append)

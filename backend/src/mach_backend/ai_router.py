@@ -869,6 +869,12 @@ class FixedTaskRouter:
             # Nếu mọi provider đều đang mở circuit breaker, thử lại các provider có trong dict
             available = [family for family in chain if family in self.providers]
         if not available:
+            if task_code == M06_BLIND_SOLVE and generator_family:
+                raise AIError(
+                    "provider_unconfigured",
+                    "Chưa có kênh AI khác họ model để giải độc lập. "
+                    "Mở Kết nối để bổ sung rồi chạy lại.",
+                )
             raise AIError(
                 "provider_unconfigured",
                 "Chưa có kênh AI khả dụng trong bộ điều phối cố định.",
@@ -971,5 +977,20 @@ class FixedTaskRouter:
         if quota_error is not None:
             raise quota_error
         if last_error is not None:
+            if (
+                task_code == M06_BLIND_SOLVE
+                and generator_family
+                and last_error.code
+                in {
+                    "provider_unavailable",
+                    "provider_unconfigured",
+                }
+            ):
+                raise AIError(
+                    last_error.code,
+                    "Kênh AI dùng để giải độc lập chưa kết nối được. "
+                    "Đề vẫn cần kênh khác họ model để hoàn tất kiểm tra.",
+                    http_status=last_error.http_status,
+                )
             raise last_error
         raise AIError("provider_unavailable", "Tất cả kênh AI trong chuỗi điều phối đều thất bại.")

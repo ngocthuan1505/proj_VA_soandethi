@@ -11,6 +11,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
 
 from mach_backend.ai_contract import AIError, ContractModel
+from mach_backend.ai_safety import sanitize_json_latex_escapes
 from mach_backend.local_documents import pdf_pages
 from mach_backend.matrix_import import decode_file
 from mach_backend.ocr_structured import structure_ocr_reading
@@ -144,7 +145,8 @@ async def read_source(
                     "trong tệp đính kèm, bắt đầu từ 1, kể cả khi số in trên trang khác. "
                     "Trả mỗi trang đúng một lần theo thứ tự đính kèm. Giữ xuống dòng "
                     "và bảng theo hàng. Chỗ không đọc rõ ghi [không rõ], "
-                    "uncertain=true. Công thức dùng LaTeX trong$...$. Trả "
+                    "uncertain=true. Công thức dùng LaTeX trong $...$ và escape dấu "
+                    "gạch chéo ngược đúng chuẩn chuỗi JSON. Trả "
                     "pages(number,text,uncertain) và notes. Tối đa20trang; tệp "
                     "nhiều hơn hãy trả pages=[] và notes yêu cầu tách; không "
                     "cắt ngầm phần còn lại.",
@@ -158,7 +160,7 @@ async def read_source(
         },
     )
     try:
-        raw = json.loads(response["content"])
+        raw = json.loads(sanitize_json_latex_escapes(response["content"]))
         if isinstance(raw, dict) and raw.get("pages") == []:
             raise AIError(
                 "document_limit",
