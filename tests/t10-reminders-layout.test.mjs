@@ -656,11 +656,17 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
     assert.match(await quickPage.locator('.paper').innerText(), /TRƯỜNG THPT/);
     const toast = quickPage.locator('#toast');
     await toast.filter({hasText: 'Đã tự động soạn đề xong'}).waitFor();
-    const unobstructed = await quickPage.locator('.main-footer .wf-mode-pill').evaluate((node) => {
-      const rect = node.getBoundingClientRect();
-      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    const unobstructed = await quickPage.evaluate(() => {
+      const checkUnobstructed = (selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return false;
+        const rect = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return Boolean(hit && !hit.closest('#toast') && node.contains(hit));
+      };
+      return checkUnobstructed('.main-footer .workflow-strip') && checkUnobstructed('.editing-bar [data-action="view-student"]');
     });
-    assert.ok(unobstructed, 'Thông báo hoàn tất không che nút Học sinh');
+    assert.ok(unobstructed, 'Thông báo hoàn tất không che thanh quy trình đáy hay nút Đề (Học sinh)');
     await quickPage.goto(`${base}/#teaching-tools`, {waitUntil: 'networkidle'});
     await quickPage.getByRole('button', {name: 'Mở Ma trận kiểm giao diện'}).click();
     let releaseMatrix;

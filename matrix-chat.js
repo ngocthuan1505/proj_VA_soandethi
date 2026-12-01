@@ -935,8 +935,8 @@ export function renderGdptPresetsSectionHTML(){
 }
 
 export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
- // The paper workspace no longer displays the alignment/progress card.
- if(!opts.showOnPaper)return '';
+ // Chi dung khoi Khop ma tran & thanh ngu canh tren giay khi duoc kich hoat hoac dang phat SSE.
+ if(!opts.showOnPaper&&!opts.forceOpen&&!opts.telemetry)return '';
  ensureMatrixWorkbenchStyles();
  if(!exam)return '';
  const hasMatrix=Array.isArray(exam.matrix)&&exam.matrix.length>0;

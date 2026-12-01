@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -51,7 +51,7 @@ async function stopProcess(proc) {
     const timer = setTimeout(() => {
       try {
         if (process.platform === 'win32' && proc.pid) {
-          spawn('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
+          spawnSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
         } else {
           proc.kill('SIGKILL');
         }
@@ -215,7 +215,7 @@ test('t9 · mvp-server.mjs phục vụ đủ 8 root ES module với text/javascr
   } finally {
     await browser?.close();
     await stopProcess(proc);
-    fs.rmSync(dataDir, {recursive: true, force: true});
+    fs.rmSync(dataDir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
   }
 });
 
@@ -532,6 +532,6 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
   } finally {
     await browser?.close();
     await stopProcess(proc);
-    fs.rmSync(dataDir, {recursive: true, force: true});
+    fs.rmSync(dataDir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
   }
 });

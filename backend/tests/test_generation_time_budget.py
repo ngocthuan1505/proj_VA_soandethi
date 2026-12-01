@@ -40,8 +40,11 @@ def test_auth_failure_falls_back_and_recomputes_remaining_budget():
 
     remaining = iter([120.0, 90.0])
     router = FixedTaskRouter({"first": first, "second": second}, Log())
-    result = asyncio.run(router("agent", {}, provider_order=("first", "second"),
-                                remaining_time=lambda: next(remaining)))
+    result = asyncio.run(
+        router(
+            "agent", {}, provider_order=("first", "second"), remaining_time=lambda: next(remaining)
+        )
+    )
     assert calls == ["first", "second"]
     assert result["providerFamily"] == "second"
     budgets = [
@@ -64,8 +67,12 @@ def test_slow_provider_is_cancelled_before_fallback():
         return {"content": "{}"}
 
     remaining = iter([0.01, 0.1])
-    result = asyncio.run(FixedTaskRouter({"slow": slow, "backup": backup})(
-        "agent", {}, provider_order=("slow", "backup"),
-        remaining_time=lambda: next(remaining),
-    ))
+    result = asyncio.run(
+        FixedTaskRouter({"slow": slow, "backup": backup})(
+            "agent",
+            {},
+            provider_order=("slow", "backup"),
+            remaining_time=lambda: next(remaining),
+        )
+    )
     assert result["providerFamily"] == "backup"
