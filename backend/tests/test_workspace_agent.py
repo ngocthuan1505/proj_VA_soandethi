@@ -239,7 +239,7 @@ def test_managed_router_keeps_time_for_fallback_and_reports_quota():
                     "agent",
                     {},
                     provider_order=("gemini_flash", "deepseek_chat", "ollama"),
-                    remaining_time=lambda: 0,
+                    remaining_time=lambda: 0.05,
                 ),
                 timeout=2,
             )

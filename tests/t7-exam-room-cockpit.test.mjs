@@ -720,10 +720,14 @@ test('t7 Chrome + FastAPI thật (WS2025): đồng bộ SVG, xuất CSV, J/K và
 
     // Mở Phòng thi đang mở (WS2025)
     const homeRoomBtn = page.locator('[data-action="home-open-active-room"]');
+    const visibleRoomBtn = page.locator('[data-action="exam-rooms"]:visible');
     if ((await homeRoomBtn.count()) > 0 && (await homeRoomBtn.isVisible())) {
       await homeRoomBtn.click();
+    } else if ((await visibleRoomBtn.count()) > 0) {
+      await visibleRoomBtn.first().click();
     } else {
-      await page.locator('[data-action="exam-rooms"]:visible').first().click();
+      await page.locator('.design-rail .teaching-nav summary').click();
+      await page.locator('.teaching-nav-menu [data-action="exam-rooms"]').click();
     }
     await page.locator('#dialog[open] #exam-rooms-shell .er-tabs').waitFor();
 
