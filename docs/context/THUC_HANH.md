@@ -1635,3 +1635,9 @@ uv run --frozen python benchmark_fastapi.py
 - Sửa định dạng gửi prompt dài qua stdin và đọc sự kiện theo AGY CLI. Chạy lại model thật đã tạo nháp ma trận và qua kiểm cấu trúc/điểm. Cả AGY và Gemini vẫn thiếu họ model khác để giải độc lập vì Ollama chưa chạy. Thông báo giờ nêu rõ chỗ vướng, giữ nguyên tiêu chí kiểm chéo.
 - Sửa nhận dạng PDF/ảnh khi Gemini trả LaTeX chưa escape. Lần kiểm lại thật trên đề scan Bạc Liêu trả một trang có chữ, yêu cầu rà. Ảnh ma trận của Thuận được đối chiếu đúng 108 ô, từ 34 lượt đếm thành 22 câu trên 10 điểm. Chưa chạy sinh đề đủ 22 câu qua bước giải độc lập.
 - Có thể dùng các phép thử này làm bằng chứng CT-06 về sinh đề ngắn từ nguồn, nhận dạng ma trận, hạ model và xử lý lỗi thực tế. [Kết quả chi tiết](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md#kiểm-kết-nối-thật-trên-windows). Chưa xác nhận phiên thứ hai sau khi hạn mức phục hồi.
+
+## 01/12/2026 — Sửa thứ tự đổi khóa và endpoint Gemini
+
+- Gemini Developer API là mặc định cho khóa AI Studio, kể cả khóa dạng `AQ.`. Vertex Express cần cấu hình chủ động. Python dùng thứ tự khóa chính → dự phòng → các khóa bổ sung theo cấu hình cho từng model. Kết nối lỗi, 404 và 429 chuyển khóa cùng model trong ngân sách. Sau đó mới thử Hydrogen → 3.8 Flash → 3.6 Flash nếu bật tự hạ. Kết nối đang lưu vẫn dùng model người vận hành đã chọn.
+- Giới hạn 4 yêu cầu mỗi 60 giây theo model chung cho Hydrogen và 3.8 Flash trong một tiến trình. Giới hạn này áp dụng cả chat SSE, nhận dạng và nút thử kết nối. Hạn mức Google vẫn theo project. Từ dạng khóa chưa thể xác định project của sáu khóa đã lưu.
+- Mô phỏng kiểm đổi khóa trước khi hạ model cho cả trả kết quả thường và SSE, giữ giới hạn tác vụ và khóa nằm ngoài log. Đã kiểm thật Hydrogen trả lời một câu ngắn qua Developer API với khóa đã hoạt động trước đó. Kết quả này chưa chứng minh sáu khóa có quota riêng hay đã hoàn tất sinh đề ma trận. Xem [hướng dẫn cấu hình](../HUONG_DAN_KET_NOI_AI.md#thứ-tự-khóa-google-ai-studio).

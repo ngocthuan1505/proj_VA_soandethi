@@ -367,6 +367,8 @@ FALLBACK_ERROR_CODES = {
     "provider_quota",
     "provider_unavailable",
     "provider_timeout",
+    "provider_rate_wait",
+    "provider_empty_response",
     "incomplete_response",
     "cost_budget",
     "provider_unconfigured",
