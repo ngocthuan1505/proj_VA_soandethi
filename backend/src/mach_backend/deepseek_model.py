@@ -152,11 +152,17 @@ class DeepSeekModel:
             candidates = tuple(ordered)
         else:
             candidates = (self.model,)
-        candidates = tuple(
+        candidates = list(
             dict.fromkeys(current_official_model(m, self.base_url) for m in candidates)
         )
+        legacy_official_aliases = {
+            "deepseek-flash": "deepseek-chat",
+            "deepseek-v4-pro": "deepseek-reasoner",
+        }
         last_status = 429
-        for idx, actual_model in enumerate(candidates):
+        idx = 0
+        while idx < len(candidates):
+            actual_model = candidates[idx]
             if idx > 0 and self.log is not None:
                 self.log.emit(
                     "provider_model_switch",
@@ -169,18 +175,28 @@ class DeepSeekModel:
             try:
                 return await self._call_once(purpose, body, actual_model)
             except AIError as error:
+                if (
+                    self.auto_fallback
+                    and self.base_url == DEEPSEEK_BASE_URL
+                    and (error.http_status in {400, 404} or error.code == "unsupported_model")
+                ):
+                    legacy = legacy_official_aliases.get(actual_model)
+                    if legacy and legacy not in candidates:
+                        candidates.append(legacy)
                 has_next = idx + 1 < len(candidates)
                 can_fallback = (
                     has_next
                     and self.auto_fallback
                     and (
-                        error.http_status in {404, 429}
+                        error.http_status in {400, 404, 429}
                         or (error.http_status is not None and error.http_status >= 500)
-                        or error.code in {"provider_quota", "provider_unavailable"}
+                        or error.code
+                        in {"provider_quota", "provider_unavailable", "unsupported_model"}
                     )
                 )
                 if can_fallback:
                     last_status = error.http_status or 429
+                    idx += 1
                     continue
                 raise
         raise AIError("provider_unavailable", "Không thể gọi DeepSeek ở thời điểm hiện tại.")
