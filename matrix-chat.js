@@ -971,6 +971,44 @@ export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
   :`<span class="alignment-chip is-warn">Cần rà: ${alignment.missingTotal?`${alignment.missingTotal} câu thiếu`:''}${alignment.missingTotal&&(alignment.pointIssueCount||alignment.yccdIssueCount)?' · ':''}${alignment.pointIssueCount?`${alignment.pointIssueCount} ô lệch điểm`:''}${alignment.pointIssueCount&&alignment.yccdIssueCount?' · ':''}${alignment.yccdIssueCount?`${alignment.yccdIssueCount} ô lệch YCCĐ`:''}</span>`;
 
  const hasAnyYccd=alignment.cells.some(c=>String(c.requirement||'').trim());
+ const questionsList=Array.isArray(exam.questions)?exam.questions:[];
+ const selectedQIndex=opts.selectedId?questionsList.findIndex(q=>q.id===opts.selectedId):-1;
+ const activeQIndex=selectedQIndex>=0?selectedQIndex:(questionsList.length?0:-1);
+ const activeQ=activeQIndex>=0?questionsList[activeQIndex]:null;
+ const activeCell=activeQ?alignment.cells.find(cell=>cell.matchedQuestions.some(mq=>mq.question?.id===activeQ.id))||null:null;
+ const nextMissingCell=alignment.cells.find(cell=>cell.missingCount>0)||null;
+ const nextIssueCell=nextMissingCell||alignment.cells.find(cell=>cell.status!=='ok')||null;
+ const doneCellsCount=alignment.cells.filter(cell=>cell.status==='ok').length;
+ const totalCellsCount=alignment.cells.length;
+ const progressPct=alignment.totalExpectedSlots>0?Math.min(100,Math.round((alignment.totalActualQuestions/alignment.totalExpectedSlots)*100)):0;
+ const workPhase=alignment.ok
+  ?'Bước 3/3 · Sẵn sàng duyệt & xuất đề'
+  :alignment.missingTotal>0
+   ?'Bước 2/3 · Đang soạn theo ma trận'
+   :'Bước 2/3 · Đang rà điểm & YCCĐ';
+ const focusDesc=activeQ&&activeCell
+  ?`Đang ở Câu ${activeQIndex+1}/${questionsList.length} · Mục [${activeCell.topic} · ${activeCell.typeLabel} · ${activeCell.levelLabel}]`
+  :activeQ
+   ?`Đang ở Câu ${activeQIndex+1}/${questionsList.length} · Ngoài ô ma trận`
+   :nextIssueCell
+    ?`Chưa có câu nào · Mục đầu tiên: [${nextIssueCell.topic} · ${nextIssueCell.typeLabel} · ${nextIssueCell.levelLabel}]`
+    :'Đề đang bám sát ma trận';
+ const nextActionHTML=nextMissingCell
+  ?`<button type="button" class="primary matrix-context-next" data-action="matrix-fill-cell" data-cell-id="${esc(nextMissingCell.cellId)}">Bù mục thiếu: ${esc(nextMissingCell.topic.slice(0,22))}${nextMissingCell.topic.length>22?'…':''} (+${nextMissingCell.missingCount}) →</button>`
+  :alignment.ok
+   ?'<span class="alignment-badge is-ok">✓ Hoàn tất ma trận</span>'
+   :'';
+ const contextStripHTML=`<div class="matrix-context-strip" data-matrix-context-strip role="status" aria-label="Vị trí hiện tại trong ma trận">
+   <div class="matrix-context-main">
+    <span class="matrix-context-step">${esc(workPhase)}</span>
+    <span class="matrix-context-slot">${esc(focusDesc)}</span>
+   </div>
+   <div class="matrix-context-progress">
+    <span>Mục đạt: <b>${doneCellsCount}/${totalCellsCount}</b> (${progressPct}%)</span>
+    <span class="matrix-context-bar" aria-hidden="true"><i style="width:${progressPct}%"></i></span>
+    ${nextActionHTML}
+   </div>
+  </div>`;
 
  return `<section id="workbench-alignment-panel" class="workbench-alignment-panel ${collapsed?'is-collapsed':''}" aria-label="Bảng Khớp ma trận và YCCĐ">
   <div class="alignment-head">
@@ -988,6 +1026,7 @@ export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
     ${collapsed?'':'<button type="button" data-action="open-gdpt-presets">Đổi mẫu ma trận</button>'}
    </div>
   </div>
+  ${contextStripHTML}
   <div data-alignment-live-telemetry${telemetryHTML?'':' hidden'}>${telemetryHTML}</div>
   ${collapsed?'':`<div class="alignment-table-wrap">
    <table class="alignment-table">

@@ -601,7 +601,8 @@ header.top.home-top .mvp-document {
 .editor-toolbar .reference-toolbar-extra { display: inline-flex; align-items: center; flex-shrink: 0; }
 .editor-toolbar .reference-toolbar-extra select { max-width: 114px; }
 .editor-toolbar .formula-tool, .formula-tool { font-family: Georgia, serif; }
-.studio-word-count { display: none; }
+.studio-word-count,
+.footer-sep:has(+ .studio-word-count) { display: none !important; }
 .editor-toolbar #doc-fontsize {
   width: 38px;
   height: 26px;
