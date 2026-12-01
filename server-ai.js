@@ -1,5 +1,6 @@
 import {esc} from './core.js';
 import {markAiSettingsSaved} from './ai-settings-guard.js';
+import {renderRoleRoutingTableHTML} from './connections.js';
 import {workspaceHeaders} from './storage.js';
 
 export function serverAiSummary(status={}){
@@ -23,6 +24,7 @@ export function managedAiSettings(status={}){
  <p class="hint">Bạn chỉ cần bấm “Soạn đề theo ma trận”. Không cần nhập khóa API. Hệ thống tự chọn kênh và chuyển dự phòng khi lỗi. Giải mù dùng họ model khác với kênh sinh câu.</p>
  ${admin?`<p class="hint">AGY: ${status.config?.fixedRouter?.agyAvailable?'Đã tìm thấy tệp chạy':'Chưa tìm thấy tệp chạy'}. Backend dò PATH, thư mục cài đặt và Registry trên Windows; không dò được máy giáo viên qua trình duyệt khi backend chạy ở máy chủ khác. Tìm thấy tệp chưa có nghĩa đã đăng nhập hoặc còn quota.</p>`:''}
  <dl class="server-ai-facts"><div><dt>Dịch vụ</dt><dd>${esc(summary.provider)}</dd></div><div><dt>Model soạn đề</dt><dd>${esc(summary.model||'Tự chọn ở backend')}</dd></div><div><dt>Model kiểm tra</dt><dd>${esc(summary.reviewModel||'Tự chọn ở backend')}</dd></div><div><dt>Kết nối</dt><dd>${summary.available?'Backend tự điều phối':'Do quản trị viên thiết lập'}</dd></div></dl>
+ <div id="role-routing-host">${renderRoleRoutingTableHTML(status.config||{})}</div>
  <p class="hint">AI soạn và tự kiểm theo ma trận. Bạn xem lại bản đề trước khi chấp nhận lưu.</p>
  ${admin?`<form id="server-ai-form"><h3>Cấu hình dành cho quản trị viên</h3><p class="hint">Chỉ thiết lập một lần cho hệ thống. Thành viên dùng chung kết nối và không nhìn thấy khóa.</p>
  <label>Dịch vụ<select name="service"><option value="deepseek" ${!ds.customGatewayConfigured?'selected':''}>DeepSeek chính thức</option><option value="gateway" ${ds.customGatewayConfigured?'selected':''}>Cổng API tương thích OpenAI</option></select></label>

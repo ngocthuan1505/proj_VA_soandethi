@@ -110,6 +110,68 @@ export function translateProviderErrorMessage(provider,raw){
  return msg;
 }
 
+export function renderRoleRoutingTableHTML(config={},health=null){
+ const fr=config?.fixedRouter||{},d=config?.deepseek||{},g=config?.gemini||{},oll=config?.ollama||{};
+ const cb=health?.circuitBreaker||{};
+ const agyModel=fr.agyModel||DEFAULT_AGY_ORCHESTRATOR_MODEL;
+ const agyFast=fr.agyFastModel||DEFAULT_AGY_FAST_MODEL;
+ const dsMain=d.model||'deepseek-chat';
+ const dsReason=d.reasonerModel||'deepseek-reasoner';
+ const gemMain=g.model||'gemini-2.5-flash';
+ const ollMain=oll.model||'qwen3:4b';
+ const cooldownBadge=families=>{
+  for(const f of families){
+   const st=cb[f];
+   if(st?.open)return {cls:'warn',text:`Tạm nghỉ ${st.cooldownRemainingSeconds||60}s · đã chuyển dự phòng`};
+  }
+  return {cls:'ok',text:'Tự chuyển dự phòng (60s cooldown)'};
+ };
+ const rows=[
+  {
+   id:'gen-standard',
+   role:'Soạn câu chuẩn (NB / TH)',
+   code:'M04',
+   primary:`${agyFast} (AGY nhanh) / ${dsMain}`,
+   fallbacks:[`Gemini (${gemMain})`, `AGY (${agyModel})`, `Ollama (${ollMain})`],
+   families:['agy_fast','deepseek_chat','gemini_flash'],
+  },
+  {
+   id:'gen-hard-verify',
+   role:'Câu khó (VD/VDC) & Giải mù kiểm chéo',
+   code:'M05 · M06',
+   primary:`${agyModel} ↔ ${dsReason} (khác họ model)`,
+   fallbacks:[`Gemini (${gemMain})`, `DeepSeek (${dsMain})`, `Ollama (${ollMain})`],
+   families:['agy_orchestrator','deepseek_reasoner','gemini_pro'],
+  },
+  {
+   id:'ocr-sources',
+   role:'Đọc ảnh / PDF & Trích nguồn',
+   code:'M01 · M02',
+   primary:`${agyModel} / Gemini (${gemMain})`,
+   fallbacks:[`DeepSeek (${dsMain})`, `Ollama (${ollMain})`],
+   families:['agy_orchestrator','gemini_flash'],
+  },
+  {
+   id:'chat-patch',
+   role:'Chat trợ lý & Sửa cục bộ',
+   code:'M10 · M11',
+   primary:`${agyFast} / ${dsMain}`,
+   fallbacks:[`Gemini (${gemMain})`, `AGY (${agyModel})`, `Ollama (${ollMain})`],
+   families:['agy_fast','deepseek_chat','gemini_flash'],
+  },
+ ];
+ return `<section class="role-routing-panel" id="role-routing-table" data-role-routing="1" aria-label="Bảng phân vai model và chuỗi tự chuyển dự phòng" style="margin-top:12px;border:1px solid var(--brand-border,#b6d4f0);border-radius:10px;padding:10px 12px;background:var(--bg-surface,#ffffff)">
+  <div class="row space" style="margin-bottom:6px"><strong style="font-size:13px;color:var(--brand,#0f4c81)">Phân vai Model theo tính năng &amp; Tự chuyển dự phòng (Failover)</strong><span class="pill ok" style="font-size:11px">4 vai trò · tự nhảy kênh khi 429/lỗi</span></div>
+  <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
+   <thead><tr style="text-align:left;border-bottom:1px solid var(--line,#dbe6f2);color:var(--ink-muted,#4b6075)"><th style="padding:5px 6px">Vai trò tính năng</th><th style="padding:5px 6px">Model chính (Primary)</th><th style="padding:5px 6px">Dự phòng khi kênh lỗi (Fallback)</th><th style="padding:5px 6px">Trạng thái</th></tr></thead>
+   <tbody>${rows.map(r=>{
+    const badge=cooldownBadge(r.families);
+    return `<tr data-routing-role="${esc(r.id)}" style="border-bottom:1px solid var(--line-soft,#ecf2f8)"><td style="padding:6px"><b>${esc(r.role)}</b> <small class="hint" style="display:inline">(${esc(r.code)})</small></td><td style="padding:6px"><code>${esc(r.primary)}</code></td><td style="padding:6px">${r.fallbacks.map(esc).join(' → ')}</td><td style="padding:6px"><span class="pill ${badge.cls}" style="font-size:11px">${esc(badge.text)}</span></td></tr>`;
+   }).join('')}</tbody>
+  </table></div>
+ </section>`;
+}
+
 export function renderProvidersHealthHTML(health,fallback={config:{}}){
  if(!health||typeof health!=='object'){
   return '<p class="hint">Đang kiểm tra trạng thái các kênh AI trực tiếp…</p>';
@@ -195,6 +257,7 @@ function pocConnectionSettings(config){
    <div class="router-tier-badge"><b>DeepSeek / Cổng API riêng</b><span>${d.hasKey?'Đã nạp khóa':'Chưa nạp khóa'} · Trần $${d.sessionLimitUsd??0.50}/phiên · $${d.totalLimitUsd??5.00}/tổng</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="deepseek">Thử kênh</button><span id="provider-test-status-deepseek" class="hint"></span></div></div>
    <div class="router-tier-badge"><b>Ollama trên máy</b><span>Dự phòng ngoại tuyến (${esc(config.ollama?.model||'qwen3:4b')})</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="ollama">Khám phá &amp; thử</button><span id="provider-test-status-ollama" class="hint"></span></div></div>
   </div>
+  <div id="role-routing-host">${renderRoleRoutingTableHTML(config)}</div>
  </section>
  <details class="poc-key-vault" ${fr.vaultOpen?'open':''}><summary>Tầng 2 · Quản lý khóa xoay vòng, Cổng riêng, AGY CLI &amp; Ollama</summary>
   <p class="hint">Cài một lần, mã hóa an toàn trên Windows. Thầy cô có thể chọn kênh ưu tiên và thử từng kết nối riêng biệt.</p>

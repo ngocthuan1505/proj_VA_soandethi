@@ -40,11 +40,19 @@ function sanitizeClonedExam(cloned,answersIncluded){
  return cloned;
 }
 
+function classroomShareHref(url,title='Đề kiểm tra'){
+ const params=new URLSearchParams();
+ if(/^https?:\/\//i.test(String(url||'')))params.set('url',String(url));
+ if(title)params.set('title',String(title).slice(0,200));
+ return 'https://classroom.google.com/share?'+params.toString();
+}
+
 function linkRow(item){
  return '<article class="shared-link-row"><div><b>Bản '+item.revision+' · '+(item.answers?'Có đáp án':'Bản học sinh')+(item.community?' · Kho cộng đồng':'')+'</b><small>'+esc(new Date(item.created).toLocaleString('vi-VN'))+'</small></div>'+
  '<input readonly aria-label="Liên kết bản '+item.revision+'" value="'+esc(item.url)+'"><div class="row" style="flex-wrap:wrap;gap:8px">'+
  '<button type="button" data-action="copy-share" data-url="'+esc(item.url)+'">Sao chép</button>'+
  linkButton(item.url,'Mở bản chỉ xem')+
+ linkButton(classroomShareHref(item.url,item.title||'Đề thi'),'Giao lên Google Classroom')+
  '<button type="button" class="danger" data-action="revoke-share" data-token="'+esc(item.token)+'">Thu hồi</button></div></article>';
 }
 
@@ -105,6 +113,7 @@ export async function createSharing(c,api,form){
    '<label>Liên kết chỉ xem<input id="share-url" value="'+esc(result.url)+'" readonly></label>'+
    '<div class="modal-foot" style="flex-wrap:wrap;gap:8px"><button type="button" data-action="copy-share" class="primary">Sao chép liên kết</button>'+
    linkButton(result.url,'Mở bản chỉ xem')+
+   linkButton(classroomShareHref(result.url,latestExam?.title||'Đề thi'),'Giao lên Google Classroom')+
    '<button type="button" data-action="share">Quản lý liên kết</button></div>');
  }finally{
   form.dataset.creating='';submit.disabled=false;submit.textContent=form.elements.community?.checked?'Công bố bản học sinh':'Tạo liên kết chỉ xem';
