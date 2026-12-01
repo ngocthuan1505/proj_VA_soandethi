@@ -65,6 +65,22 @@ Chạy thử Tesseract tiếng Việt và tiếng Anh với tài nguyên đã c�
 - Đồng bộ uv.lock và package-lock thành công. Ruff, kiểm định dạng, ty và 14 ca kiểm kế hoạch nhóm đều đạt.
 - ZIP Windows đã giải nén vào thư mục mới, cài đúng uv.lock, mở FastAPI và kiểm bốn đường đọc gồm trang app, hai mô-đun kho học liệu và API SGK. Gói có 274 tệp nguồn và hướng dẫn. Tệp gốc dùng để thử, cơ sở dữ liệu và khóa được giữ ngoài gói.
 
+## Kiểm kết nối thật trên Windows
+
+Phiên thử dùng kho riêng, khóa đã có trên máy và tài liệu công khai hoặc ảnh ma trận Thuận cung cấp. Bỏ DeepSeek trong lượt này.
+
+| Ca | Kết quả |
+| --- | --- |
+| Hai hồ sơ AGY | Danh mục Bàn tròn của cả hai có `gemini-4-hydrogen-medium`. Hồ sơ đang hoạt động trả lời đúng phép tính thử. Hồ sơ bổ sung đã bật, nhưng yêu cầu thật trả `provider_quota`. |
+| AGY từ chat | Hydrogen Medium lưu đề Toán 9 gồm 2 câu, 10 điểm, 30 phút, đủ lời giải. Khoảng 34 giây. |
+| AGY từ tài liệu | Đọc trang 3 của đề tham khảo tuyển sinh TP.HCM tại máy, rồi Hydrogen Medium lưu 2 câu, đủ lời giải và hai đoạn trích gắn trang 3. Khoảng 59 giây. |
+| Sinh theo ma trận đã duyệt | AGY Hydrogen Medium và Gemini API Hydrogen đều tạo được Nháp, qua kiểm cấu trúc và điểm. Lượt AGY cần sửa cách gửi yêu cầu dài qua CLI. Bước giải độc lập dừng ở cả hai vì AGY và Gemini thuộc cùng họ, DeepSeek được bỏ qua và Ollama chưa chạy. Chưa có đề ma trận hoàn tất để duyệt. |
+| Gemini API độc lập | Sáu khóa đã lưu đều nhận `403 SERVICE_DISABLED` ở Vertex. Trên Gemini API gốc, một khóa trả lời được Hydrogen ở phép tính ngắn. Hydrogen và 3.8 Flash gặp 503 hoặc hết thời gian ở các lượt thực tế. Tuyến hạ xuống 3.6 Flash đã lưu 2 câu từ chat và 2 câu từ tài liệu, đủ lời giải. |
+| Gemini đọc đề scan | 3.6 Flash có lần gửi JSON với dấu LaTeX chưa escape hợp lệ. Sau sửa, API nhận dạng thật trả HTTP 200, một trang có chữ, vẫn gắn cờ cần đối chiếu. |
+| Gemini đọc ảnh ma trận | 3.6 Flash đọc đúng 108/108 ô đếm ở 12 dòng và điểm ba phần 3, 4, 3. App quy đổi 34 lượt đếm thành 22 câu gồm 12 trắc nghiệm, 4 câu đúng/sai có 16 ý và 6 câu trả lời ngắn. Cách ghép nhóm ý là đề xuất để giáo viên duyệt. |
+
+Kiểm thử này xác nhận luồng và kết quả lưu với đề ngắn. Chưa có phép đo độ chính xác qua nhiều lượt, khả năng phục vụ đồng thời hoặc một lần soạn và giải độc lập thành công với đủ 22 câu.
+
 ## Bàn giao
 
 Có thể đưa luồng mở app, chọn tài liệu có nguồn, chọn khoảng trang, xác nhận ma trận và xuất hai bản vào phần kiểm chứng CT-06. Các kết quả hiện tại là số đo kỹ thuật và quan sát của một người kiểm. Phỏng vấn giáo viên, vận hành qua một học kỳ hoặc thử tải lớp thực tế cần bằng chứng riêng. Chưa có cơ sở nhận xét thời gian tiết kiệm so với soạn thủ công.

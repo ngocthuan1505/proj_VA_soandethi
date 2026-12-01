@@ -223,7 +223,7 @@ def test_ocr_consent_preview_and_original_page_are_preserved(tmp_path, name):
                     "pages": [
                         {
                             "number": 1,
-                            "text": "Nguồn tự viết [không rõ] cần đối chiếu.",
+                            "text": r"Nguồn tự viết $\sqrt{49}$ [không rõ] cần đối chiếu.",
                             "uncertain": True,
                         },
                         *(
@@ -240,7 +240,7 @@ def test_ocr_consent_preview_and_original_page_are_preserved(tmp_path, name):
                     ],
                     "notes": "Đối chiếu chữ mờ.",
                 }
-            )
+            ).replace(r"\\sqrt", r"\sqrt")
         }
 
     with TestClient(
@@ -270,6 +270,7 @@ def test_ocr_consent_preview_and_original_page_are_preserved(tmp_path, name):
         assert result.status_code == 200, result.text
         assert result.json()["needsReview"] and result.json()["sentToAI"]
         assert result.json()["pages"][0]["uncertain"] and result.json()["pages"][0]["number"] == 1
+        assert r"$\sqrt{49}$" in result.json()["pages"][0]["text"]
         assert len(calls) == 1 and calls[0][0] == "source_ocr"
         assert client.get("/api/kv?key=state").json()["value"] is None
         if name.endswith("pdf"):
