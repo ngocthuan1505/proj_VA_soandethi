@@ -2,6 +2,18 @@
 
 ## Bàn giao: xây app và kiểm thử
 
+### 02/12/2026 · Chốt Gate 1 (sửa ổn định xuất đề t6, đóng sạch Chrome/FastAPI t7 & tối ưu render Chrome)
+
+- **Nguyên nhân & sửa tận gốc:**
+  - `tests/t6-bank-analytics-export.test.mjs` quá thời gian ở bước xuất HTML do 3 yếu tố cộng dồn: (1) [mvp.js](../../mvp.js) chưa giữ promise của `loadExportPreflight`, dễ xảy ra race khi bấm xuất ngay lúc `#dialog` vừa mở và `showDraftExportConfirmationModal` bỏ mất `data-official-header`/`data-solution-mode`; (2) [export_assets.py](../../backend/src/mach_backend/export_assets.py) và [local_documents.py](../../backend/src/mach_backend/local_documents.py) khởi chạy Chrome không đầu lặp lại cho từng mã đề/lượt xuất với `--virtual-time-budget=3000` (49s/lượt trên Windows tải cao) và `timeout=45` cho `--print-to-pdf` (tương tự [omr_sheet.py](../../backend/src/mach_backend/omr_sheet.py)); (3) `browser.close()` trên Windows Playwright treo 38–54s ở bước dọn dẹp sau khi test đã xong.
+  - Đã theo dõi `latestExportPreflightPromise`, chống bấm đúp `dataset.exportBusy` và giữ nguyên `data-official-header`/`data-solution-mode` trong [mvp.js](../../mvp.js) (bổ sung kiểm chứng trong [uv60-frontend.test.mjs](../../tests/uv60-frontend.test.mjs)); thêm bộ nhớ đệm LRU an toàn luồng cho công thức/hình ở [export_assets.py](../../backend/src/mach_backend/export_assets.py) kèm `--no-first-run --no-default-browser-check` và `--virtual-time-budget=500`, gộp một lượt `render_assets` cho `export_variant_pack` ở [local_documents.py](../../backend/src/mach_backend/local_documents.py), nâng `timeout=90` cho Chrome subprocess (bổ sung 2 ca hồi quy trong [test_local_documents.py](../../backend/tests/test_local_documents.py)).
+  - Trong [t6-bank-analytics-export.test.mjs](../../tests/t6-bank-analytics-export.test.mjs) và [t7-exam-room-cockpit.test.mjs](../../tests/t7-exam-room-cockpit.test.mjs): bổ sung `closeBrowserCleanly` (giới hạn chờ `browser.close()` rồi diệt cây tiến trình qua `taskkill /pid ... /f /t`), gắn `cleanup()` bất biến theo `try ... finally`, `t.after(cleanup)` và `t.signal` (`abort`), đảm bảo không còn tiến trình Chrome/Uvicorn mồ côi và không làm yếu bất kỳ assertion nào.
+- **Bằng chứng kiểm thử sau chỉnh sửa cuối (nhánh `codex/ban-thong-nhat-sau-workshop`):**
+  - Đích danh `t6` & `t7` (`node --test --test-timeout=120000 tests/t6-bank-analytics-export.test.mjs tests/t7-exam-room-cockpit.test.mjs`): **10/10 đạt**, 0 lỗi, 0 hủy (`t7` 9,8s + 17,0s).
+  - Toàn bộ bộ kiểm thử JS (`node --test --test-timeout=120000 "tests/*.test.mjs"`): **358/358 đạt**, 0 lỗi, 0 bỏ qua, 0 hủy (`377,6s`); `node scripts/check-team.mjs`: **`Team plan OK`**.
+  - Python (`backend/`): `uv sync --frozen`, `ruff check .` (0 lỗi), `ruff format --check .` (160 tệp đạt), `ty check src` (0 lỗi); nhóm pytest xuất đề/OMML/an toàn (`test_ai_router_and_safety`, `test_export_preflight`, `test_local_documents`, `test_uv64_exports_matrix`, `test_variant_passages`, `test_word_export`): **135/135 đạt** (`47,2s`), cộng các ca OMR liên quan xanh.
+- **Tác động tới bên lý thuyết & việc còn thiếu:** Gate 1 trên nhánh hợp nhất đã xanh hoàn toàn bộ JS/check-team và các nhóm Python đã chạm; chưa gọi dịch vụ AI trả phí thật và chưa thao tác GreenNode. Bước tiếp theo thuộc Chặng 3 (hợp nhất các nhánh worker).
+
 ### 01/12/2026 · Đợt cải tiến 4 Wave sau góp ý Workshop (nhánh `codex/cai-tien-sau-workshop`)
 
 - **Phạm vi & checkpoint.** Tách nhánh mới `codex/cai-tien-sau-workshop` từ `540a0ab` để xử lý đủ 11 góp ý workshop của giảng viên và 4 lỗi PC sót (`Lỗi 4, 5, 30, 42`), giữ nguyên nguyên tắc giáo viên duyệt trước khi lưu và 0% rò lời giải bản học sinh:

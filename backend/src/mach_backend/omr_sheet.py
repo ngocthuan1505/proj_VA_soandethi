@@ -613,6 +613,8 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
             "--allow-file-access-from-files",
             "--host-resolver-rules=MAP * ~NOTFOUND",
             "--no-proxy-server",
+            "--no-first-run",
+            "--no-default-browser-check",
             "--no-pdf-header-footer",
             "--user-data-dir=" + str(Path(temp) / "profile"),
             "--print-to-pdf=" + str(target_pdf.resolve()),
@@ -624,7 +626,7 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
                 subprocess.run(
                     base_args,
                     check=True,
-                    timeout=45,
+                    timeout=90,
                     capture_output=True,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
@@ -641,7 +643,7 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
                 subprocess.run(
                     retry_args,
                     check=True,
-                    timeout=45,
+                    timeout=90,
                     capture_output=True,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
