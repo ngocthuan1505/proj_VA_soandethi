@@ -1616,3 +1616,8 @@ uv run --frozen python benchmark_fastapi.py
 - Hồi quy trên Windows gồm 352 ca Node/Chrome, 1.250 ca Python đạt, 5 ca Python bỏ qua và 3 ca con đạt. Ruff, ty, kiểm kế hoạch nhóm và gói giải nén sạch đều đạt. Kết quả từng chức năng nằm trong [bản đánh giá](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md).
 - Kịch bản Chrome desktop đạt 8 nhóm thao tác bằng kho thử, từ quyền dùng nguồn đến phòng thi, nộp bài, chấm, XLSX và biên tập công thức. Lệnh kiểm dùng `QA_DESKTOP_ONLY=1` với `scripts/kiem-thuc-chien-uv64.mjs`.
 - Bên lý thuyết có thể dùng phần này cho CT-06 về chức năng và thao tác desktop. Chưa có đánh giá sử dụng qua học kỳ của giáo viên. Các thử nghiệm điện toán chưa xác nhận chất lượng sinh đề hoặc OCR scan trên model thật. Mobile nằm ngoài phạm vi.
+
+## 01/12/2026 — Tài liệu máy chủ và bàn giao của Tú
+
+- Đối chiếu hai tệp Tú gửi với bản tại `docs/`. Giữ nguồn `38b1bd4`, hướng dẫn nhập mật khẩu riêng và địa chỉ minh họa. README dẫn thẳng đến [hướng dẫn vận hành](../CHAY_MAY_CHU_DUNG_CHUNG.md) và [bàn giao của Tú](../BAN_GIAO_BAN_SUA_LOCAL.md). Phần đầu hướng dẫn máy chủ có ba bước dành cho giáo viên.
+- Windows PowerShell chạy `-CheckOnly` đúng link đăng nhập với HTTP sử dụng cổng khác mặc định và với HTTPS dùng tên miền minh họa. Chỉ kiểm tham số và link in ra. Nghiệm thu kết nối qua máy khác hoặc gọi AI thật vẫn cần thực hiện trên máy chủ của nhóm. Có thể dùng tài liệu làm hướng dẫn demo, chưa dùng làm bằng chứng nghiệm thu mạng hoặc model.
