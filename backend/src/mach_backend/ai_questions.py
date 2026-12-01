@@ -153,8 +153,21 @@ class GeneratedQuestion(ExamSlot):
     options: Annotated[tuple[BlockText, ...], Field(max_length=4)]
     answer: Answer
     explanation: BlockText
+    solutionSteps: Annotated[tuple[BlockText, ...], Field(max_length=12)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
     evidence: EvidenceList
+
+    @field_validator("solutionSteps", mode="before")
+    @classmethod
+    def _coerce_solution_steps(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, (list, tuple)):
+            cleaned = tuple(str(s).strip() for s in value if isinstance(s, str) and str(s).strip())
+            return cleaned or None
+        return value
 
 
 class GenerateProposal(JobIdentity):
@@ -318,6 +331,8 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
         validate_options(question.type, question.options)
         validate_answer(question.type, question.answer)
         validate_ai_text(question.explanation)
+        for step_text in question.solutionSteps or ():
+            validate_ai_text(step_text)
         total = sum(points_p100(step) for step in question.rubric)
         expected = points_p100(slot)
         if total != expected:

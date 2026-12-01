@@ -188,7 +188,14 @@ def snapshot(exam, answers):
                 "id v type stem points topic level pageBreak choiceGroup sectionId "
                 "passageId groupId passageTitle passageText passageLead groupTitle groupLead lead",
             )
-            q.update(answer=None, answerKnown=False, explanation="", rubric=[], check=None)
+            q.update(
+                answer=None,
+                answerKnown=False,
+                explanation="",
+                solutionSteps=[],
+                rubric=[],
+                check=None,
+            )
             if uses_table(original):
                 q["dataLinked"] = True
             q["options"] = original.get("options", [])[:]
@@ -234,6 +241,12 @@ def snapshot(exam, answers):
             if answers:
                 answer = saved_answer(original)
                 q.update(fields(original, "answerKnown explanation"))
+                if isinstance(original.get("solutionSteps"), list):
+                    q["solutionSteps"] = [
+                        str(step).strip()
+                        for step in original["solutionSteps"]
+                        if isinstance(step, str) and step.strip()
+                    ][:12]
                 q["answerKnown"] = answer is not None
                 q["answer"] = (
                     answer
