@@ -1422,7 +1422,9 @@ def register_auto_create_routes(
                                     return out
                                 raise AIError("invalid_response", "Phản hồi model không hợp lệ.")
                             if router is not None and has_live:
-                                out = await router(task_purpose, req_body)
+                                out = await router(
+                                    task_purpose, req_body, remaining_time=budget.remaining
+                                )
                                 if isinstance(out, dict):
                                     _record_model(out.get("model") or out.get("providerFamily"))
                                     return out

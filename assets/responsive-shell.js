@@ -534,7 +534,7 @@ function ensureToolbarMoreButton(toolbar) {
     btn.setAttribute('aria-expanded', 'false');
     btn.setAttribute('aria-label', 'Thêm công cụ định dạng');
     btn.setAttribute('title', 'Thêm công cụ định dạng');
-    btn.innerHTML = '<span class="priority-more-dots" aria-hidden="true">⋯</span><span>Thêm</span>';
+    btn.innerHTML = '<span class="priority-more-dots" aria-hidden="true">⋮</span>';
     btn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -544,9 +544,9 @@ function ensureToolbarMoreButton(toolbar) {
       openPriorityPopover(btn, hiddenNodes, 'toolbar');
     });
   }
-  if (btn.parentElement !== toolbar || toolbar.lastElementChild !== btn) {
-    toolbar.append(btn);
-  }
+  const table = toolbar.querySelector(':scope > [data-action="studio-table"], :scope > [data-action="insert-table"]');
+  if (table) { if (table.nextElementSibling !== btn) table.after(btn); }
+  else if (btn.parentElement !== toolbar) toolbar.append(btn);
   return btn;
 }
 
@@ -555,7 +555,7 @@ function getToolbarCandidates(toolbar) {
   const lastToHide = [];
   const children = [...toolbar.children].reverse();
   for (const el of children) {
-    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav, [data-action="formula"], .formula-tool, .color-tools')) {
+    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav, [data-action="formula"], [data-action="studio-table"], [data-action="insert-table"], .formula-tool, .color-tools')) {
       continue;
     }
     if (el.hidden) continue;
@@ -594,7 +594,7 @@ function cleanupToolbarDividers(toolbar) {
 function setToolbarMoreCount(moreBtn, count) {
   moreBtn.setAttribute('aria-label', `Thêm công cụ (${count})`);
   moreBtn.setAttribute('title', `Thêm ${count} công cụ định dạng`);
-  moreBtn.innerHTML = `<span class="priority-more-dots" aria-hidden="true">⋯</span><span>Thêm</span><span class="priority-more-count">${count}</span>`;
+  moreBtn.innerHTML = '<span class="priority-more-dots" aria-hidden="true">⋮</span>';
 }
 
 function isToolbarOverflowing(toolbar) {

@@ -4785,3 +4785,7 @@ body.view-teacher .workspace .paper .option.is-correct-option.is-answer-changed{
 }
 .citation-popover-action:hover{color:#ffffff;background:transparent;}
 @media print{.question-citations,.citation-popover{display:none;}}
+/* Keep teaching navigation and toolbar overflow aligned with adjacent controls. */
+header.top .design-rail .teaching-nav > summary{font-family:inherit;font-size:13px;font-weight:500;line-height:1.2;height:32px;gap:4px;padding:4px 6px;}
+.editor-toolbar > button.priority-more-toolbar-btn{width:30px;min-width:30px;height:30px;min-height:30px;margin-left:0;padding:0;gap:0;border:0;border-radius:50%;background:transparent;flex:none;}
+.editor-toolbar > .priority-more-toolbar-btn .priority-more-dots{font-size:20px;line-height:1;}

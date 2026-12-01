@@ -430,6 +430,28 @@ def classify_micro_task(
     return M04_GEN_STANDARD
 
 
+def call_time_limit(task_code: str, remaining: float | None, *, has_fallback: bool) -> float:
+    """Ngân sách mỗi lượt theo việc; chừa kiểm định và dự phòng trong hạn tổng."""
+    caps = {
+        M01_OCR: 120.0, M02_SOURCE_INDEX: 60.0, M03_EXAM_BLUEPRINT: 90.0,
+        M04_GEN_STANDARD: 120.0, M05_GEN_HARD: 180.0,
+        M06_BLIND_SOLVE: 120.0, M07_DISTRACTOR_CHECK: 90.0,
+        M08_DUPLICATE_SCOPE_CHECK: 60.0, M09_SURGICAL_REPAIR: 120.0,
+        M10_SCOPED_PATCH: 90.0, M11_FLEXIBLE_CHAT: 90.0,
+    }
+    cap = caps.get(task_code, 120.0)
+    if remaining is None:
+        return cap
+    if remaining <= 0:
+        raise AIError("timeout", "Đã hết thời gian toàn tác vụ; bản đề giữ nguyên.")
+    reserve = 0.0
+    if task_code in {M04_GEN_STANDARD, M05_GEN_HARD, M09_SURGICAL_REPAIR}:
+        reserve = min(60.0, remaining * 0.25)
+    if has_fallback:
+        reserve = max(reserve, min(20.0, remaining * 0.15))
+    return min(cap, remaining - reserve)
+
+
 class CircuitBreaker:
     """Ngắt mạch tạm thời họ provider gặp lỗi liên tiếp (an toàn đa luồng)."""
 
@@ -883,7 +905,13 @@ class FixedTaskRouter:
             attempted_providers.append(family)
             provider_fn = self.providers[family]
             try:
-                seconds = remaining_time() / (len(available) - idx) if remaining_time else None
+                seconds = call_time_limit(
+                    task_code, remaining_time() if remaining_time else None,
+                    has_fallback=idx + 1 < len(available),
+                )
+                if self.log is not None:
+                    self.log.emit("router_attempt_budget", purpose=purpose, taskCode=task_code,
+                                  providerFamily=family, timeoutSeconds=seconds)
                 deadline = asyncio.timeout(seconds)
                 try:
                     async with deadline:
@@ -893,7 +921,9 @@ class FixedTaskRouter:
                     if not deadline.expired():
                         raise
                     raise AIError(
-                        "provider_timeout", "Kênh AI chưa trả kết quả trong thời gian chờ."
+                        "provider_timeout",
+                        "Lượt gọi AI đã hết thời gian được cấp; "
+                        "chuyển kênh dự phòng nếu còn thời gian.",
                     ) from None
                 self.circuit_breaker.record_success(family)
                 if isinstance(result, dict):
