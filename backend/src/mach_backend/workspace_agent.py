@@ -1046,6 +1046,8 @@ class AgentGeneration:
 
     @property
     def active_model(self):
+        if self.provider_name == "agy":
+            return self.agy_model or DEFAULT_AGY_ORCHESTRATOR_MODEL
         if self.provider_name == "deepseek":
             return self.deepseek_model
         return self.gemini_model if self.provider_name == "gemini" else self.model
@@ -1053,6 +1055,11 @@ class AgentGeneration:
     @property
     def reviewer_config(self):
         name = self.review_provider_name or self.provider_name
+        if name == "agy":
+            return {
+                "provider": "agy",
+                "model": self.agy_fast_model or self.agy_model or DEFAULT_AGY_FAST_MODEL,
+            }
         model = (
             (self.review_gemini_model if name == "gemini" else self.review_model)
             if self.review_provider_name
@@ -1120,13 +1127,15 @@ class AgentGeneration:
             if self.call
             else "fixed_task_router"
             if use_fixed_router
+            else "real_agy_cli"
+            if provider_name == "agy"
             else "real_gemini_api"
             if provider_name == "gemini"
             else "real_local_model"
         )
         protocol = (
             "native"
-            if use_fixed_router or provider_name in {"gemini", "deepseek"}
+            if use_fixed_router or provider_name in {"agy", "gemini", "deepseek"}
             else "structured"
         )
 
@@ -1203,6 +1212,35 @@ class AgentGeneration:
         ) as client:
 
             def make_model(name, selected_model):
+                if name == "agy":
+                    if not self.agy_available:
+                        raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+                    tier = (
+                        "fast"
+                        if selected_model == (self.agy_fast_model or DEFAULT_AGY_FAST_MODEL)
+                        else "orchestrator"
+                    )
+                    base_effort = getattr(self, "agy_effort", "medium") or "medium"
+
+                    async def _call_direct_agy(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                        eff = resolve_agy_effort(
+                            p,
+                            tier=tier,
+                            time_preset=self.extended_policy.timePreset,
+                            default_effort=base_effort,
+                        )
+                        agy_kwargs = _accepted_kwargs(
+                            AgyCliModel,
+                            {
+                                "custom_path": self.agy_custom_path,
+                                "budget": budget,
+                                "model": selected_model or DEFAULT_AGY_ORCHESTRATOR_MODEL,
+                                "effort": eff,
+                            },
+                        )
+                        return await AgyCliModel(log, **agy_kwargs)(p, b)
+
+                    return _call_direct_agy
                 if name == "gemini":
                     if not api_key or not free_tier:
                         raise AIError(
@@ -1273,7 +1311,10 @@ class AgentGeneration:
                     call_agy_fast = _make_agy_caller(fast_model, "fast")
                     router_providers["agy_orchestrator"] = call_agy_orch
                     router_providers["agy_fast"] = call_agy_fast
-                if api_key and free_tier and key_pool is not None:
+                elif "agy" in {provider_name, review_provider}:
+                    raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+                agy_only_all = provider_name == "agy" and review_provider == "agy"
+                if not agy_only_all and api_key and free_tier and key_pool is not None:
 
                     async def _call_router_gemini(p: str, b: dict[str, Any]) -> dict[str, Any]:
                         assert key_pool is not None
@@ -1293,7 +1334,7 @@ class AgentGeneration:
                         )(p, b)
 
                     router_providers["gemini_flash"] = _call_router_gemini
-                if self.deepseek_key:
+                if not agy_only_all and self.deepseek_key:
 
                     def _make_router_ds(target_model: str):
                         async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
@@ -1325,13 +1366,15 @@ class AgentGeneration:
                             self.deepseek_cross_model
                         )
 
-                async def _call_router_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
-                    local = LocalModel(
-                        client, self.model, log, protocol="structured", budget=budget
-                    )
-                    return await local_model_call(local, p, b)
+                if not agy_only_all:
 
-                router_providers["ollama"] = _call_router_ollama
+                    async def _call_router_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                        local = LocalModel(
+                            client, self.model, log, protocol="structured", budget=budget
+                        )
+                        return await local_model_call(local, p, b)
+
+                    router_providers["ollama"] = _call_router_ollama
                 router = FixedTaskRouter(
                     router_providers,
                     log,
@@ -1354,9 +1397,16 @@ class AgentGeneration:
                     explicit_deepseek = (
                         provider_name if generation else review_provider
                     ) == "deepseek"
+                    explicit_agy = (provider_name if generation else review_provider) == "agy"
                     order = (
                         ("deepseek_chat",)
                         if explicit_deepseek
+                        else (
+                            ("agy_orchestrator", "agy_fast")
+                            if purpose == "repair_stem"
+                            else ("agy_fast", "agy_orchestrator")
+                        )
+                        if explicit_agy
                         else MANAGED_GENERATION_ORDER
                         if managed and generation
                         else ()
@@ -1404,7 +1454,7 @@ class AgentGeneration:
                 async with asyncio.timeout(budget.remaining()):
                     if self.call:
                         result = await selected(purpose, body)
-                    elif selected_provider in {"gemini", "deepseek"}:
+                    elif selected_provider in {"agy", "gemini", "deepseek"}:
                         result = (
                             await apply_surgical_repair(
                                 selected,

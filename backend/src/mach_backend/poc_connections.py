@@ -17,6 +17,7 @@ from mach_backend.agy_cli_model import (
     AGY_RECOMMENDED_MODELS,
     DEFAULT_AGY_FAST_MODEL,
     DEFAULT_AGY_ORCHESTRATOR_MODEL,
+    DEPRECATED_AGY_MODELS,
     VALID_EFFORT_LEVELS,
     build_sanitized_env,
     detect_agy_cli,
@@ -242,12 +243,18 @@ def install_poc_connections(app: FastAPI, provider: AgentGeneration):
                     saved["gemini"][field] = GEMINI_MODEL
             saved_fr = saved.get("fixedRouter")
             if isinstance(saved_fr, dict):
-                if not str(saved_fr.get("agyModel") or "").strip() or is_blocked_agy_model(
-                    saved_fr.get("agyModel")
+                raw_agy_model = str(saved_fr.get("agyModel") or "").strip()
+                if (
+                    not raw_agy_model
+                    or is_blocked_agy_model(raw_agy_model)
+                    or raw_agy_model in DEPRECATED_AGY_MODELS
                 ):
                     saved_fr["agyModel"] = DEFAULT_AGY_ORCHESTRATOR_MODEL
-                if not str(saved_fr.get("agyFastModel") or "").strip() or is_blocked_agy_model(
-                    saved_fr.get("agyFastModel")
+                raw_fast_model = str(saved_fr.get("agyFastModel") or "").strip()
+                if (
+                    not raw_fast_model
+                    or is_blocked_agy_model(raw_fast_model)
+                    or raw_fast_model in DEPRECATED_AGY_MODELS
                 ):
                     saved_fr["agyFastModel"] = DEFAULT_AGY_FAST_MODEL
             apply_config(provider, saved, store, persist=False)
@@ -262,6 +269,16 @@ def install_poc_connections(app: FastAPI, provider: AgentGeneration):
             allow_in_pytest=False,
             override=explicit_secrets or bool(os.environ.get("AI_GATEWAY_API_KEY")),
         )
+    if (
+        not loaded_saved
+        and not explicit_secrets
+        and not os.environ.get("AI_GATEWAY_API_KEY")
+        and not os.environ.get("PYTEST_CURRENT_TEST")
+        and provider.agy_available
+        and provider.provider_name == "ollama"
+    ):
+        provider.provider_name = "agy"
+        provider.review_provider_name = "agy"
 
     @app.get("/api/config")
     def config():
@@ -624,12 +641,12 @@ def apply_config(provider, body, store, *, persist=True):
     if any(not isinstance(item, dict) for item in (gemini, ollama, routes)):
         raise HTTPException(400, "Cấu hình kết nối không hợp lệ.")
     selected = routes.get("generate", provider.provider_name)
-    if not isinstance(selected, str) or selected not in {"ollama", "gemini", "deepseek"}:
+    if not isinstance(selected, str) or selected not in {"agy", "ollama", "gemini", "deepseek"}:
         raise HTTPException(400, "Chọn kênh soạn đề trong danh sách được hỗ trợ.")
     check_provider = routes.get("check") or provider.review_provider_name or selected
     if (
         routes.get("check") is not None and not isinstance(routes["check"], str)
-    ) or check_provider not in {"ollama", "gemini", "deepseek"}:
+    ) or check_provider not in {"agy", "ollama", "gemini", "deepseek"}:
         raise HTTPException(400, "Chọn kênh kiểm đề trong danh sách được hỗ trợ.")
     if gemini.get("url", GEMINI_BASE) != GEMINI_BASE:
         raise HTTPException(400, "Chỉ gửi khóa tới endpoint Gemini chính thức.")
@@ -685,6 +702,12 @@ def apply_config(provider, body, store, *, persist=True):
         raise HTTPException(400, "Nhập key và xác nhận project Gemini đang ở Free tier.")
     if "deepseek" in {selected, check_provider} and not deepseek_key:
         raise HTTPException(400, "Nhập khóa DeepSeek / Cổng API riêng để dùng kênh đã chọn.")
+    if "agy" in {selected, check_provider} and not detect_agy_cli(agy_custom_path):
+        raise HTTPException(
+            400,
+            "Chưa tìm thấy AGY CLI trên máy; cài AGY CLI hoặc nhập đường dẫn "
+            "hợp lệ trước khi chọn kênh AGY.",
+        )
     local_model = ollama.get("model") or provider.model
     if not isinstance(local_model, str):
         raise HTTPException(400, "Tên model local không hợp lệ.")

@@ -4,7 +4,8 @@ import {workspaceHeaders} from './storage.js';
 export function serverAiSummary(status={}){
  const config=status.config||{},router=config.fixedRouter||{};
  const remote=router.enabled!==false;
- if(remote&&router.agyAvailable)return {configured:true,provider:'AI do máy chủ điều phối',model:router.agyModel,reviewModel:config.deepseek?.hasKey?config.deepseek.reasonerModel:router.agyFastModel};
+ const agyOnly=config.routes?.generate==='agy'&&(config.routes?.check||'agy')==='agy';
+ if(remote&&router.agyAvailable)return {configured:true,provider:'AI do máy chủ điều phối',model:router.agyModel,reviewModel:!agyOnly&&config.deepseek?.hasKey?config.deepseek.reasonerModel:(router.agyFastModel||router.agyModel)};
  if(remote&&config.deepseek?.hasKey)return {configured:true,provider:'DeepSeek / API của hệ thống',model:config.deepseek.model,reviewModel:config.deepseek.reasonerModel};
  if((remote||config.routes?.generate==='gemini')&&config.gemini?.hasKey&&config.gemini?.freeTierConfirmed)return {configured:true,provider:'Gemini của hệ thống',model:config.gemini.model,reviewModel:config.gemini.checkModel};
  return {configured:false,provider:'Chưa cấu hình API của hệ thống',model:'',reviewModel:''};

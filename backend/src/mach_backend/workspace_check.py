@@ -176,10 +176,16 @@ def build_check_router_for_provider(
         if not deepseek_key:
             raise AIError("provider_unconfigured", "Chưa cấu hình khóa DeepSeek / Cổng API riêng.")
         providers = {"deepseek_chat": providers["deepseek_chat"]}
+    elif name == "agy":
+        if not getattr(provider, "agy_available", False):
+            raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+        providers = {
+            k: v for k, v in providers.items() if k in {"agy_orchestrator", "agy_fast", "agy"}
+        }
 
     local_model = (
         (model_name if name == "ollama" and model_name else getattr(provider, "model", ""))
-        if name != "deepseek"
+        if name not in {"deepseek", "agy"}
         else ""
     )
     if local_model:
