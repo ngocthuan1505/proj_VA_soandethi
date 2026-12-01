@@ -1608,3 +1608,10 @@ uv run --frozen python benchmark_fastapi.py
 - Bàn soạn giữ mã câu, phiên bản, duyệt và xuất theo vai trò. Gộp kho đề lưới/danh sách, công thức gọn, trích nguồn, theo dõi SSE và nhánh đọc nguồn. Quy tắc ma trận 60 câu dùng chung với Python. Sửa lẻ chỉ cập nhật bằng chứng ở câu đã đổi.
 - Máy chủ Windows dùng AI của quản trị viên và ưu tiên AGY với các kênh dự phòng. Bản cá nhân giữ tuyến riêng. Tài khoản thường xem được tiến trình và bản đề xuất, còn báo cáo kỹ thuật thuộc quyền quản trị. Mật khẩu quản trị nhận lúc khởi chạy, không kèm bộ băm mặc định. [Hướng dẫn máy chủ](../CHAY_MAY_CHU_DUNG_CHUNG.md) và [bàn giao của Tú](../BAN_GIAO_BAN_SUA_LOCAL.md) đã cập nhật.
 - Kiểm Chrome riêng đã qua các ca kho đề, công thức, đổi/duyệt đáp án, nhập ma trận 40/50 câu, luồng bàn soạn và trích nguồn. Kết quả Python/Chrome dùng dữ liệu thử. Kiểm đường truyền và chất lượng model thật trên máy chủ vẫn chờ nghiệm thu.
+
+## 01/12/2026 — Kiểm người mới và bổ sung tài liệu trường học
+
+- Dựa trên nhánh hợp nhất `540a0ab`. Trang chủ đưa việc tạo đề mới, tìm tài liệu trường học và nhập ảnh/PDF lên trước. Đề trống cho chọn môn và lớp. Gửi AI từ Trang chủ, Bàn soạn và SGK cần đồng ý theo thiết lập hiện hành. Chrome kho sạch đã kiểm cả yêu cầu khi chưa đồng ý.
+- Danh mục có 34 mục/bộ tài liệu công khai, hai cơ cấu Toán tuyển sinh mở sẵn và 565 mục SGK đã có qua API. Không chuyển tệp gốc lên GitHub. Chrome đã đối chiếu PDF ma trận Bạc Liêu, đủ 13 câu/ý và 10 điểm. PDF TP.HCM tám trang có ba môn. Tách trang 3–4 cho đúng bảy bài Toán, đủ 10 điểm và giữ trang nguồn.
+- Hồi quy trên Windows gồm 352 ca Node/Chrome, 1.250 ca Python đạt, 5 ca Python bỏ qua và 3 ca con đạt. Ruff, ty, kiểm kế hoạch nhóm và gói giải nén sạch đều đạt. Kết quả từng chức năng nằm trong [bản đánh giá](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md).
+- Bên lý thuyết có thể dùng phần này cho CT-06 về chức năng và thao tác desktop. Chưa có đánh giá sử dụng qua học kỳ của giáo viên. Các thử nghiệm điện toán chưa xác nhận chất lượng sinh đề hoặc OCR scan trên model thật. Mobile nằm ngoài phạm vi.

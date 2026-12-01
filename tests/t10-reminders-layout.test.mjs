@@ -630,13 +630,28 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       stem: 'Tính ' + index + ' + 1.', points: 2.5,
       options: ['1', '2', '3', '4'], answer: index, answerKnown: true,
     }));
-    await quickPage.route('**/api/exams/*/agent/auto-create', route => route.fulfill({json: {
-      title: 'Đề Toán 10', subject: 'Toán', grade: '10', questions, totalPoints: 10,
-    }}));
+    const consentRequests = [];
+    await quickPage.route('**/api/exams/*/agent/auto-create', route => {
+      const {consentGiven} = route.request().postDataJSON();
+      consentRequests.push(consentGiven);
+      if (!consentGiven) {
+        return route.fulfill({status: 400, json: {
+          code: 'consent_required', error: 'Cần xác nhận trước khi gửi nội dung tới AI.',
+        }});
+      }
+      return route.fulfill({json: {
+        title: 'Đề Toán 10', subject: 'Toán', grade: '10', questions, totalPoints: 10,
+      }});
+    });
     await quickPage.goto(`${base}/#home`, {waitUntil: 'networkidle'});
     await quickPage.locator('#home-prompt-input').fill('Tạo đề Toán lớp 10 gồm 4 câu trắc nghiệm');
     await quickPage.locator('#home-prompt-submit').click();
+    await quickPage.locator('[data-action="auto-create-consent-retry"]').waitFor();
+    assert.deepEqual(consentRequests, [false]);
+    assert.equal(await quickPage.locator('.paper .question').count(), 0);
+    await quickPage.locator('[data-action="auto-create-consent-retry"]').click();
     await quickPage.locator('.paper-section').filter({hasText: /10(?:,0+)?\s+điểm/}).waitFor();
+    assert.deepEqual(consentRequests, [false, true]);
     assert.equal(await quickPage.locator('.paper .question').count(), 4);
     assert.match(await quickPage.locator('.paper').innerText(), /TRƯỜNG THPT/);
     const toast = quickPage.locator('#toast');
@@ -656,10 +671,14 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
     });
     try {
       await quickPage.locator('[data-action="tm-generate"]').click();
-      const status = quickPage.locator('.matrix-writing-paper[data-phase="running"] .matrix-writing-message span');
-      await status.waitFor({timeout: 6000});
-      assert.equal(await status.textContent(), 'Đang soạn đề theo ma trận…');
-      assert.match(await status.evaluate(node => getComputedStyle(node).fontFamily), /Segoe UI/);
+      const status = await quickPage.waitForFunction(() => {
+        const node = document.querySelector('.matrix-writing-paper[data-phase="running"] .matrix-writing-message span');
+        if (!node || !node.getClientRects().length) return false;
+        return {text: node.textContent, font: getComputedStyle(node).fontFamily};
+      }, {}, {timeout: 6000});
+      const running = await status.jsonValue();
+      assert.equal(running.text, 'Đang soạn đề theo ma trận…');
+      assert.match(running.font, /Segoe UI/);
     } finally {
       releaseMatrix();
     }
