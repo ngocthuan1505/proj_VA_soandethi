@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
@@ -289,12 +290,11 @@ def _is_valid_agy_exe(path: Path) -> bool:
 
 def _windows_registry_agy_candidates() -> list[Path]:
     """Đọc các đường dẫn cài đặt AGY / PATH từ Windows Registry khi process thiếu PATH mới."""
-    if not _is_windows():
+    if sys.platform != "win32":
         return []
-    try:
-        import winreg
-    except ImportError:
-        return []
+
+    import winreg
+
     candidates: list[Path] = []
     app_path_keys = (
         (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\App Paths\agy.exe"),
