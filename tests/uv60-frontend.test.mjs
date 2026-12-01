@@ -264,6 +264,9 @@ test('Blue Whale workflow reviewed + UC8 preflight draft gate + UC9 apply-quote 
   assert.ok(mvpSrc.includes('allowDraft:true'));
   assert.ok(mvpSrc.includes('requiresDraftConfirmation'));
   assert.ok(mvpSrc.includes('Vẫn tải bản nháp'));
+  assert.ok(mvpSrc.includes('latestExportPreflightPromise'));
+  assert.ok(mvpSrc.includes('data-official-header='));
+  assert.ok(mvpSrc.includes('data-solution-mode='));
 
   const ownedFiles = ['app.js', 'mvp.js', 'workbench.js', 'reference.js', 'studio.js', 'lesson-picker.js', 'connections.js', 'citation-context.js', 'exam-rooms.js', 'assets/exam-room.js', 'vip-tools.js', 'sharing.js', 'sketch-board.js'];
   for (const file of ownedFiles) {

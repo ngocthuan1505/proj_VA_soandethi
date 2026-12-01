@@ -2111,13 +2111,48 @@ def export_variant_pack(payload, directory, origin):
         suffix_tag="BoMa",
     )
     target = directory / name
+    shared_rendered = None
+    variant_figures_list: list[list[Any]] = []
+    fig_by_key: dict[str, Any] = {}
+    if format_ != "docx":
+        all_formulas: list[str] = []
+        unique_figures: list[Any] = []
+        unique_fig_keys: list[str] = []
+        seen_fig_keys: set[str] = set()
+        for variant in variants:
+            v_formulas, v_figures = _collect_exam_render_inputs(variant, False, format_)
+            all_formulas.extend(v_formulas)
+            variant_figures_list.append(v_figures)
+            for spec in v_figures:
+                key = _figure_cache_key(spec)
+                if key not in seen_fig_keys:
+                    seen_fig_keys.add(key)
+                    unique_fig_keys.append(key)
+                    unique_figures.append(spec)
+        shared_rendered = render_assets(
+            list(dict.fromkeys(all_formulas)), unique_figures, chrome_path()
+        )
+        fig_by_key = dict(zip(unique_fig_keys, shared_rendered.get("figures") or [], strict=True))
     with tempfile.TemporaryDirectory(prefix="ma-de-", dir=directory) as temp:
         staging = Path(temp)
         bundle = staging / name
         with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for i, variant in enumerate(variants):
+                variant_rendered = (
+                    {
+                        "math": shared_rendered["math"],
+                        "figures": [
+                            fig_by_key[_figure_cache_key(spec)] for spec in variant_figures_list[i]
+                        ],
+                    }
+                    if shared_rendered is not None
+                    else None
+                )
                 result = export_file(
-                    {"type": "exam", "exam": variant, "format": format_}, staging, origin
+                    {"type": "exam", "exam": variant, "format": format_},
+                    staging,
+                    origin,
+                    _rendered_assets=variant_rendered,
                 )
                 archive.write(staging / result["filename"], f"HOC_SINH/Ma_{101 + i}.{format_}")
             archive.writestr("GIAO_VIEN/Doi_chieu_dap_an.html", answer_key)
@@ -2146,7 +2181,27 @@ def _collect_uc8_uc9_draft_warnings(exam: dict[str, Any]) -> list[dict[str, Any]
     ]
 
 
-def export_file(payload, directory, origin):
+def _figure_cache_key(spec: Any) -> str:
+    return json.dumps(spec, sort_keys=True, ensure_ascii=False)
+
+
+def _collect_exam_render_inputs(
+    exam: dict[str, Any], is_teacher: bool, format_: str
+) -> tuple[list[str], list[Any]]:
+    formulas, figures = export_inputs(exam, is_teacher)
+    if format_ == "html":
+        for question in exam["questions"]:
+            for table in question.get("tables", []):
+                headers = table.get("headers")
+                labels = [table.get("caption") or table.get("title") or ""]
+                if isinstance(headers, list):
+                    labels.extend(headers)
+                for label in labels:
+                    formulas.extend(value for is_math, value in math_parts(str(label)) if is_math)
+    return formulas, figures
+
+
+def export_file(payload, directory, origin, *, _rendered_assets=None):
     kind = payload.get("type")
     format_ = payload.get("format", "html")
     is_teacher = payload.get("teacher") is True
@@ -2181,19 +2236,11 @@ def export_file(payload, directory, origin):
             draft_warnings = _collect_uc8_uc9_draft_warnings(exam)
         rendered = {"figures": [], "math": {}}
         if format_ != "docx":
-            formulas, figures = export_inputs(exam, is_teacher)
-            if format_ == "html":
-                for question in exam["questions"]:
-                    for table in question.get("tables", []):
-                        headers = table.get("headers")
-                        labels = [table.get("caption") or table.get("title") or ""]
-                        if isinstance(headers, list):
-                            labels.extend(headers)
-                        for label in labels:
-                            formulas.extend(
-                                value for is_math, value in math_parts(str(label)) if is_math
-                            )
-            rendered = render_assets(formulas, figures, chrome_path())
+            if _rendered_assets is not None:
+                rendered = _rendered_assets
+            else:
+                formulas, figures = _collect_exam_render_inputs(exam, is_teacher, format_)
+                rendered = render_assets(formulas, figures, chrome_path())
         content = (
             exam_html(
                 exam,
@@ -2249,6 +2296,8 @@ def export_file(payload, directory, origin):
                 "--allow-file-access-from-files",
                 "--host-resolver-rules=MAP * ~NOTFOUND",
                 "--no-proxy-server",
+                "--no-first-run",
+                "--no-default-browser-check",
                 "--no-pdf-header-footer",
                 "--user-data-dir=" + str(Path(temp) / "profile"),
                 "--print-to-pdf=" + str(target.resolve()),
@@ -2260,7 +2309,7 @@ def export_file(payload, directory, origin):
                     subprocess.run(
                         base_args,
                         check=True,
-                        timeout=45,
+                        timeout=90,
                         capture_output=True,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
@@ -2277,7 +2326,7 @@ def export_file(payload, directory, origin):
                     subprocess.run(
                         retry_args,
                         check=True,
-                        timeout=45,
+                        timeout=90,
                         capture_output=True,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )

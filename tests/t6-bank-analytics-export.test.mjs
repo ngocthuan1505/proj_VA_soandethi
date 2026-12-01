@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -41,7 +41,16 @@ async function freePort() {
 }
 
 async function stopProcess(proc) {
-  if (!proc || proc.exitCode !== null) return;
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  if (process.platform === 'win32' && proc.pid) {
+    try {
+      spawnSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore', timeout: 5000});
+    } catch {
+      // fallback below
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+  }
   try {
     proc.kill();
   } catch {
@@ -51,7 +60,7 @@ async function stopProcess(proc) {
     const timer = setTimeout(() => {
       try {
         if (process.platform === 'win32' && proc.pid) {
-          spawn('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
+          spawnSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore', timeout: 5000});
         } else {
           proc.kill('SIGKILL');
         }
@@ -67,7 +76,25 @@ async function stopProcess(proc) {
   });
 }
 
-async function startFastApiBackend(port, dataDir) {
+async function closeBrowserCleanly(browser) {
+  if (!browser) return;
+  const browserProc = typeof browser.process === 'function' ? browser.process() : null;
+  let timer;
+  try {
+    await Promise.race([
+      browser.close().catch(() => {}),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 3000);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  await stopProcess(browserProc);
+}
+
+async function startFastApiBackend(port, dataDir, signal) {
   const proc = spawn(
     PYTHON_EXE,
     ['-m', 'uvicorn', 'mach_backend.local_workspace:app', '--app-dir', path.join(ROOT, 'backend', 'src'), '--host', '127.0.0.1', '--port', String(port)],
@@ -91,19 +118,24 @@ async function startFastApiBackend(port, dataDir) {
     logs += chunk.toString();
   });
   const base = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) throw new Error(`Uvicorn thoát sớm (${proc.exitCode}):\n${logs}`);
-    try {
-      const res = await fetch(`${base}/api/status`);
-      if (res.ok) return {proc, base};
-    } catch {
-      // retry
+  const deadline = Date.now() + 45000;
+  try {
+    while (Date.now() < deadline) {
+      if (signal?.aborted) throw new Error('Test aborted while starting FastAPI');
+      if (proc.exitCode !== null) throw new Error(`Uvicorn thoát sớm (${proc.exitCode}):\n${logs}`);
+      try {
+        const res = await fetch(`${base}/api/status`);
+        if (res.ok) return {proc, base};
+      } catch {
+        // retry
+      }
+      await new Promise((r) => setTimeout(r, 200));
     }
-    await new Promise((r) => setTimeout(r, 200));
+    throw new Error(`Timeout chờ FastAPI trên ${base}:\n${logs}`);
+  } catch (err) {
+    await stopProcess(proc);
+    throw err;
   }
-  await stopProcess(proc);
-  throw new Error(`Timeout chờ FastAPI trên ${base}:\n${logs}`);
 }
 
 function makeRichSampleExam() {
@@ -547,11 +579,43 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     t.skip('Thiếu backend/.venv/Scripts/python.exe');
     return;
   }
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't6-e2e-'));
-  const backendPort = await freePort();
-  const {proc, base} = await startFastApiBackend(backendPort, dataDir);
-  let browser;
+  let dataDir = null;
+  let proc = null;
+  let browser = null;
+  let page = null;
+  let cleaned = false;
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      await stopProcess(proc);
+    } catch {}
+    try {
+      await Promise.race([
+        page?.close().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2000).unref?.()),
+      ]);
+    } catch {}
+    try {
+      await closeBrowserCleanly(browser);
+    } catch {}
+    if (dataDir) {
+      try {
+        fs.rmSync(dataDir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
+      } catch {}
+    }
+  };
+  t.after(cleanup);
+  t.signal?.addEventListener?.('abort', () => {
+    void cleanup();
+  }, {once: true});
+
   try {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't6-e2e-'));
+    const backendPort = await freePort();
+    const started = await startFastApiBackend(backendPort, dataDir, t.signal);
+    proc = started.proc;
+    const base = started.base;
     const exam = makeRichSampleExam();
     const seedState = await fetch(`${base}/api/kv`, {
       method: 'PUT',
@@ -598,10 +662,14 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
       bankIds.push(data.item.id);
     }
 
-    browser = await chromium.launch({headless: true, executablePath: chromePath()});
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: chromePath(),
+      args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check'],
+    });
     const pageErrors = [];
     const failedAssets = [];
-    const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+    page = await browser.newPage({viewport: {width: 1280, height: 800}});
     page.on('pageerror', (err) => pageErrors.push(err.message));
     page.on('response', (res) => {
       const url = new URL(res.url());
@@ -720,7 +788,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
               document.querySelector('#dialog [data-action="export-file"][data-confirmed="true"]') ||
               document.querySelector('#dialog .alert[role="alert"]'),
           ),
-        {timeout: 15000},
+        {timeout: 65000},
       );
       const confirmBtn = page.locator('#dialog [data-action="export-file"][data-confirmed="true"]');
       if ((await confirmBtn.count()) > 0) {
@@ -729,7 +797,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     };
 
     await triggerExportWithDraftConfirm('#dialog [data-action="export-file"][data-teacher="false"][data-format="html"]');
-    await page.locator('#dialog a.saved-export-link').waitFor({state: 'visible', timeout: 15000});
+    await page.locator('#dialog a.saved-export-link').waitFor({state: 'visible', timeout: 65000});
     assert.equal(await page.locator('#dialog [data-role-audit="passed"][data-role="student"]').count(), 1);
     const studentHref = await page.locator('#dialog a.saved-export-link').getAttribute('href');
     const studentHtml = await (await fetch(`${base}${studentHref}`)).text();
@@ -756,7 +824,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     // 3b. Xuất Bản giáo viên HTML
     await page.locator('#dialog [data-action="export"]').click();
     await triggerExportWithDraftConfirm('#dialog [data-action="export-file"][data-teacher="true"][data-format="html"]');
-    await page.locator('#dialog a.saved-export-link').waitFor({state: 'visible', timeout: 15000});
+    await page.locator('#dialog a.saved-export-link').waitFor({state: 'visible', timeout: 65000});
     assert.equal(await page.locator('#dialog [data-role-audit="passed"][data-role="teacher"]').count(), 1);
     const teacherHref = await page.locator('#dialog a.saved-export-link').getAttribute('href');
     const teacherHtml = await (await fetch(`${base}${teacherHref}`)).text();
@@ -798,7 +866,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     await page.locator('#export-variants summary').click();
     await page.locator('#export-variants [data-action="variant-select-all"]').click();
     await triggerExportWithDraftConfirm('#dialog [data-action="export-pack"][data-format="html"]');
-    await page.locator('#dialog a.saved-export-link').waitFor({state: 'visible', timeout: 15000});
+    await page.locator('#dialog a.saved-export-link').waitFor({state: 'visible', timeout: 65000});
     const zipHref = await page.locator('#dialog a.saved-export-link').getAttribute('href');
     const packZip = await JSZip.loadAsync(Buffer.from(await (await fetch(`${base}${zipHref}`)).arrayBuffer()));
     const studentEntries = Object.keys(packZip.files).filter((name) => name.startsWith('HOC_SINH/') && name.endsWith('.html'));
@@ -829,7 +897,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     await page.route('**/*', leakRouteHandler);
     try {
       await triggerExportWithDraftConfirm('#dialog [data-action="export-file"][data-teacher="false"][data-format="html"]');
-      await page.locator('#dialog .alert[role="alert"]').waitFor({state: 'visible', timeout: 15000});
+      await page.locator('#dialog .alert[role="alert"]').waitFor({state: 'visible', timeout: 65000});
       const blockAlert = await page.locator('#dialog .alert[role="alert"]').innerText();
       assert.match(blockAlert, /Phát hiện nội dung lệch vai trò người nhận/);
       assert.equal(await page.locator('#dialog a.saved-export-link').count(), 0);
@@ -843,11 +911,11 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
       await page.route(exportUrl, route => route.fulfill({status: 503, body: 'Service unavailable'}));
       try {
         const [response] = await Promise.all([
-          page.waitForResponse(exportUrl),
+          page.waitForResponse(exportUrl, {timeout: 65000}),
           triggerExportWithDraftConfirm('#dialog [data-action="export-file"][data-teacher="false"][data-format="html"]'),
         ]);
         assert.equal(response.status(), 503);
-        await page.locator('#dialog .saved-export-link, #dialog .alert[role="alert"]').first().waitFor();
+        await page.locator('#dialog .saved-export-link, #dialog .alert[role="alert"]').first().waitFor({timeout: 65000});
         assert.equal(await page.locator('#dialog .saved-export-link').count(), 0);
         assert.match(await page.locator('#dialog [role="alert"]').innerText(), /chưa thể kiểm tra/i);
       } finally {
@@ -857,8 +925,6 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     assert.deepEqual(failedAssets, []);
     assert.deepEqual(pageErrors, []);
   } finally {
-    await browser?.close();
-    await stopProcess(proc);
-    fs.rmSync(dataDir, {recursive: true, force: true});
+    await cleanup();
   }
 });

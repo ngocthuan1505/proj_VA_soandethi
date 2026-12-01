@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -36,7 +36,16 @@ async function freePort() {
 }
 
 async function stopProcess(proc) {
-  if (!proc || proc.exitCode !== null) return;
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  if (process.platform === 'win32' && proc.pid) {
+    try {
+      spawnSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], { stdio: 'ignore', timeout: 5000 });
+    } catch {
+      // fallback below
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+  }
   try {
     proc.kill();
   } catch {
@@ -46,7 +55,7 @@ async function stopProcess(proc) {
     const timer = setTimeout(() => {
       try {
         if (process.platform === 'win32' && proc.pid) {
-          spawn('taskkill', ['/pid', String(proc.pid), '/f', '/t'], { stdio: 'ignore' });
+          spawnSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], { stdio: 'ignore', timeout: 5000 });
         } else {
           proc.kill('SIGKILL');
         }
@@ -62,7 +71,25 @@ async function stopProcess(proc) {
   });
 }
 
-async function startSeededFastApi(port, dataDir) {
+async function closeBrowserCleanly(browser) {
+  if (!browser) return;
+  const browserProc = typeof browser.process === 'function' ? browser.process() : null;
+  let timer;
+  try {
+    await Promise.race([
+      browser.close().catch(() => {}),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 3000);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  await stopProcess(browserProc);
+}
+
+async function startSeededFastApi(port, dataDir, signal) {
   const proc = spawn(
     PYTHON_EXE,
     [
@@ -99,21 +126,28 @@ async function startSeededFastApi(port, dataDir) {
     logs += chunk.toString();
   });
   const base = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) {
-      throw new Error(`Uvicorn thoát sớm (${proc.exitCode}):\n${logs}`);
+  const deadline = Date.now() + 45000;
+  try {
+    while (Date.now() < deadline) {
+      if (signal?.aborted) {
+        throw new Error('Test aborted while waiting for FastAPI');
+      }
+      if (proc.exitCode !== null) {
+        throw new Error(`Uvicorn thoát sớm (${proc.exitCode}):\n${logs}`);
+      }
+      try {
+        const res = await fetch(`${base}/api/status`);
+        if (res.ok) return { proc, base };
+      } catch {
+        // retry
+      }
+      await new Promise((r) => setTimeout(r, 200));
     }
-    try {
-      const res = await fetch(`${base}/api/status`);
-      if (res.ok) return { proc, base };
-    } catch {
-      // retry
-    }
-    await new Promise((r) => setTimeout(r, 200));
+    throw new Error(`Timeout chờ FastAPI trên ${base}:\n${logs}`);
+  } catch (err) {
+    await stopProcess(proc);
+    throw err;
   }
-  await stopProcess(proc);
-  throw new Error(`Timeout chờ FastAPI trên ${base}:\n${logs}`);
 }
 
 async function launchChrome() {
@@ -359,94 +393,133 @@ test('t7 Unit: biểu đồ SVG 5 mốc, câu khó nhất, lọc bài chấm và
 });
 
 test('t7 Chrome: J/K chuyển đúng bài đang hiển thị và Ctrl+Enter tác động đúng một lần', async (t) => {
-  const browser = await launchChrome();
-  if (!browser) {
-    t.skip('Không tìm thấy Chrome/Chromium trên máy kiểm thử');
-    return;
-  }
-
-  const room = {
-    id: 'room-t7',
-    examId: 'ex-t7',
-    roomCode: 'T7TEST',
-    title: 'Phòng thi Chấm tự luận T7',
-    status: 'open',
-    mode: 'exam',
-    attemptCount: 4,
-    needsManualCount: 3,
-    questionCount: 1,
-    totalPointsP100: 150,
-  };
-
-  let items = [
-    {
-      attemptId: 'att-0',
-      studentName: 'HS 0 Đã Chấm',
-      studentCode: '00',
-      studentClass: '12A1',
-      questionId: 'q-es',
-      questionNumber: 1,
-      stem: 'Viết lời giải tự luận',
-      rubric: [],
-      explanation: '',
-      maxPointsP100: 150,
-      response: 'Bài làm 0',
-      earnedPointsP100: 100,
-      graderNote: 'Tốt',
-    },
-    {
-      attemptId: 'att-1',
-      studentName: 'HS 1 Chờ Chấm',
-      studentCode: '01',
-      studentClass: '12A1',
-      questionId: 'q-es',
-      questionNumber: 1,
-      stem: 'Viết lời giải tự luận',
-      rubric: [],
-      explanation: '',
-      maxPointsP100: 150,
-      response: 'Bài làm 1',
-      earnedPointsP100: null,
-      graderNote: '',
-    },
-    {
-      attemptId: 'att-2',
-      studentName: 'HS 2 Chờ Chấm',
-      studentCode: '02',
-      studentClass: '12A1',
-      questionId: 'q-es',
-      questionNumber: 1,
-      stem: 'Viết lời giải tự luận',
-      rubric: [],
-      explanation: '',
-      maxPointsP100: 150,
-      response: 'Bài làm 2',
-      earnedPointsP100: null,
-      graderNote: '',
-    },
-    {
-      attemptId: 'att-3',
-      studentName: 'HS 3 Chờ Chấm',
-      studentCode: '03',
-      studentClass: '12A1',
-      questionId: 'q-es',
-      questionNumber: 1,
-      stem: 'Viết lời giải tự luận',
-      rubric: [],
-      explanation: '',
-      maxPointsP100: 150,
-      response: 'Bài làm 3',
-      earnedPointsP100: null,
-      graderNote: '',
-    },
-  ];
-
-  const putCalls = [];
-  let delayNextPut = false;
+  let browser = null;
+  let page = null;
+  let server = null;
   let releasePut = null;
-  let putStartedResolve = null;
+  let cleaned = false;
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (releasePut) {
+      releasePut();
+      releasePut = null;
+    }
+    try {
+      await Promise.race([
+        page?.close().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2000).unref?.()),
+      ]);
+    } catch {}
+    try {
+      await closeBrowserCleanly(browser);
+    } catch {}
+    if (server?.listening) {
+      try {
+        server.closeAllConnections?.();
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 2000);
+          server.close(() => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      } catch {}
+    }
+  };
+  t.after(cleanup);
+  t.signal?.addEventListener?.('abort', () => {
+    void cleanup();
+  }, { once: true });
 
-  const harnessHtml = `<!doctype html>
+  try {
+    browser = await launchChrome();
+    if (!browser) {
+      t.skip('Không tìm thấy Chrome/Chromium trên máy kiểm thử');
+      return;
+    }
+
+    const room = {
+      id: 'room-t7',
+      examId: 'ex-t7',
+      roomCode: 'T7TEST',
+      title: 'Phòng thi Chấm tự luận T7',
+      status: 'open',
+      mode: 'exam',
+      attemptCount: 4,
+      needsManualCount: 3,
+      questionCount: 1,
+      totalPointsP100: 150,
+    };
+
+    let items = [
+      {
+        attemptId: 'att-0',
+        studentName: 'HS 0 Đã Chấm',
+        studentCode: '00',
+        studentClass: '12A1',
+        questionId: 'q-es',
+        questionNumber: 1,
+        stem: 'Viết lời giải tự luận',
+        rubric: [],
+        explanation: '',
+        maxPointsP100: 150,
+        response: 'Bài làm 0',
+        earnedPointsP100: 100,
+        graderNote: 'Tốt',
+      },
+      {
+        attemptId: 'att-1',
+        studentName: 'HS 1 Chờ Chấm',
+        studentCode: '01',
+        studentClass: '12A1',
+        questionId: 'q-es',
+        questionNumber: 1,
+        stem: 'Viết lời giải tự luận',
+        rubric: [],
+        explanation: '',
+        maxPointsP100: 150,
+        response: 'Bài làm 1',
+        earnedPointsP100: null,
+        graderNote: '',
+      },
+      {
+        attemptId: 'att-2',
+        studentName: 'HS 2 Chờ Chấm',
+        studentCode: '02',
+        studentClass: '12A1',
+        questionId: 'q-es',
+        questionNumber: 1,
+        stem: 'Viết lời giải tự luận',
+        rubric: [],
+        explanation: '',
+        maxPointsP100: 150,
+        response: 'Bài làm 2',
+        earnedPointsP100: null,
+        graderNote: '',
+      },
+      {
+        attemptId: 'att-3',
+        studentName: 'HS 3 Chờ Chấm',
+        studentCode: '03',
+        studentClass: '12A1',
+        questionId: 'q-es',
+        questionNumber: 1,
+        stem: 'Viết lời giải tự luận',
+        rubric: [],
+        explanation: '',
+        maxPointsP100: 150,
+        response: 'Bài làm 3',
+        earnedPointsP100: null,
+        graderNote: '',
+      },
+    ];
+
+    const putCalls = [];
+    let delayNextPut = false;
+    let putStartedResolve = null;
+
+    const harnessHtml = `<!doctype html>
 <html lang="vi">
 <head><meta charset="utf-8"><title>t7 grading cockpit harness</title></head>
 <body>
@@ -476,102 +549,101 @@ test('t7 Chrome: J/K chuyển đúng bài đang hiển thị và Ctrl+Enter tác
 </body>
 </html>`;
 
-  const server = http.createServer((req, res) => {
-    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
-    const pathname = reqUrl.pathname;
+    server = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      const pathname = reqUrl.pathname;
 
-    if (pathname === '/__t7-grading.html') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(harnessHtml);
-      return;
-    }
-    if (pathname === '/api/rooms' && req.method === 'GET') {
-      const pendingCount = items.filter((it) => it.earnedPointsP100 == null).length;
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ rooms: [{ ...room, needsManualCount: pendingCount }] }));
-      return;
-    }
-    if (pathname === '/api/exports/preflight') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ready: true, blockingIssues: [] }));
-      return;
-    }
-    if (pathname === '/api/rooms/room-t7/grading-queue' && req.method === 'GET') {
-      const pendingCount = items.filter((it) => it.earnedPointsP100 == null).length;
-      const gradedCount = items.length - pendingCount;
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(
-        JSON.stringify({
-          roomId: room.id,
-          markingGuidance: '',
-          pendingCount,
-          gradedCount,
-          totalAttempts: items.length,
-          attempts: items.map((it) => ({
-            attemptId: it.attemptId,
-            studentName: it.studentName,
-            studentClass: it.studentClass,
-            scoreAdjustmentP100: 0,
-            adjustmentNote: '',
-            totalScoreP100: it.earnedPointsP100 ?? 0,
-            totalPointsP100: 150,
-            isProvisionalScore: it.earnedPointsP100 == null,
-          })),
-          items,
-        }),
-      );
-      return;
-    }
-    const gradeMatch = pathname.match(/^\/api\/rooms\/room-t7\/attempts\/([^/]+)\/grades\/([^/]+)$/);
-    if (gradeMatch && req.method === 'PUT') {
-      const attemptId = decodeURIComponent(gradeMatch[1]);
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', async () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-        putCalls.push({ attemptId, body });
-        if (delayNextPut) {
-          delayNextPut = false;
-          putStartedResolve?.();
-          await new Promise((resolve) => {
-            releasePut = resolve;
-          });
-        }
-        const target = items.find((it) => it.attemptId === attemptId);
-        if (target) {
-          target.earnedPointsP100 = body.earnedPointsP100;
-          target.graderNote = body.graderNote || '';
-        }
+      if (pathname === '/__t7-grading.html') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(harnessHtml);
+        return;
+      }
+      if (pathname === '/api/rooms' && req.method === 'GET') {
+        const pendingCount = items.filter((it) => it.earnedPointsP100 == null).length;
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ attemptId, earnedPointsP100: body.earnedPointsP100 }));
-      });
-      return;
-    }
+        res.end(JSON.stringify({ rooms: [{ ...room, needsManualCount: pendingCount }] }));
+        return;
+      }
+      if (pathname === '/api/exports/preflight') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ready: true, blockingIssues: [] }));
+        return;
+      }
+      if (pathname === '/api/rooms/room-t7/grading-queue' && req.method === 'GET') {
+        const pendingCount = items.filter((it) => it.earnedPointsP100 == null).length;
+        const gradedCount = items.length - pendingCount;
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(
+          JSON.stringify({
+            roomId: room.id,
+            markingGuidance: '',
+            pendingCount,
+            gradedCount,
+            totalAttempts: items.length,
+            attempts: items.map((it) => ({
+              attemptId: it.attemptId,
+              studentName: it.studentName,
+              studentClass: it.studentClass,
+              scoreAdjustmentP100: 0,
+              adjustmentNote: '',
+              totalScoreP100: it.earnedPointsP100 ?? 0,
+              totalPointsP100: 150,
+              isProvisionalScore: it.earnedPointsP100 == null,
+            })),
+            items,
+          }),
+        );
+        return;
+      }
+      const gradeMatch = pathname.match(/^\/api\/rooms\/room-t7\/attempts\/([^/]+)\/grades\/([^/]+)$/);
+      if (gradeMatch && req.method === 'PUT') {
+        const attemptId = decodeURIComponent(gradeMatch[1]);
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', async () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          putCalls.push({ attemptId, body });
+          if (delayNextPut) {
+            delayNextPut = false;
+            putStartedResolve?.();
+            await new Promise((resolve) => {
+              releasePut = resolve;
+            });
+          }
+          const target = items.find((it) => it.attemptId === attemptId);
+          if (target) {
+            target.earnedPointsP100 = body.earnedPointsP100;
+            target.graderNote = body.graderNote || '';
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ attemptId, earnedPointsP100: body.earnedPointsP100 }));
+        });
+        return;
+      }
 
-    const rel = pathname.replace(/^\/+/, '');
-    const fullPath = path.resolve(ROOT, rel);
-    if (rel && fullPath.startsWith(ROOT) && fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-      const ext = path.extname(fullPath).toLowerCase();
-      const contentType =
-        ext === '.js' || ext === '.mjs'
-          ? 'application/javascript; charset=utf-8'
-          : ext === '.css'
-            ? 'text/css; charset=utf-8'
-            : 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': contentType });
-      fs.createReadStream(fullPath).pipe(res);
-      return;
-    }
+      const rel = pathname.replace(/^\/+/, '');
+      const fullPath = path.resolve(ROOT, rel);
+      if (rel && fullPath.startsWith(ROOT) && fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+        const ext = path.extname(fullPath).toLowerCase();
+        const contentType =
+          ext === '.js' || ext === '.mjs'
+            ? 'application/javascript; charset=utf-8'
+            : ext === '.css'
+              ? 'text/css; charset=utf-8'
+              : 'application/octet-stream';
+        res.writeHead(200, { 'Content-Type': contentType });
+        fs.createReadStream(fullPath).pipe(res);
+        return;
+      }
 
-    res.writeHead(404);
-    res.end('Not found');
-  });
+      res.writeHead(404);
+      res.end('Not found');
+    });
 
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     const pageErrors = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
@@ -688,9 +760,7 @@ test('t7 Chrome: J/K chuyển đúng bài đang hiển thị và Ctrl+Enter tác
 
     assert.deepEqual(pageErrors, []);
   } finally {
-    if (releasePut) releasePut();
-    await browser.close();
-    await new Promise((resolve) => server.close(resolve));
+    await cleanup();
   }
 });
 
@@ -699,18 +769,51 @@ test('t7 Chrome + FastAPI thật (WS2025): đồng bộ SVG, xuất CSV, J/K và
     t.skip('Thiếu backend/.venv Python để chạy FastAPI thật');
     return;
   }
-  const browser = await launchChrome();
-  if (!browser) {
-    t.skip('Không tìm thấy Chrome/Chromium trên máy kiểm thử');
-    return;
-  }
-
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 't7-room-ws2025-'));
-  const port = await freePort();
-  const { proc, base } = await startSeededFastApi(port, tmpDir);
+  let browser = null;
+  let context = null;
+  let proc = null;
+  let tmpDir = null;
+  let cleaned = false;
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      await stopProcess(proc);
+    } catch {}
+    try {
+      await Promise.race([
+        context?.close().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2000).unref?.()),
+      ]);
+    } catch {}
+    try {
+      await closeBrowserCleanly(browser);
+    } catch {}
+    if (tmpDir) {
+      try {
+        fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } catch {}
+    }
+  };
+  t.after(cleanup);
+  t.signal?.addEventListener?.('abort', () => {
+    void cleanup();
+  }, { once: true });
 
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, acceptDownloads: true });
+    browser = await launchChrome();
+    if (!browser) {
+      t.skip('Không tìm thấy Chrome/Chromium trên máy kiểm thử');
+      return;
+    }
+
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 't7-room-ws2025-'));
+    const port = await freePort();
+    const started = await startSeededFastApi(port, tmpDir, t.signal);
+    proc = started.proc;
+    const base = started.base;
+
+    context = await browser.newContext({ viewport: { width: 1280, height: 720 }, acceptDownloads: true });
     const page = await context.newPage();
     const pageErrors = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -874,9 +977,8 @@ test('t7 Chrome + FastAPI thật (WS2025): đồng bộ SVG, xuất CSV, J/K và
 
     assert.deepEqual(pageErrors, []);
     await context.close();
+    context = null;
   } finally {
-    await browser.close();
-    await stopProcess(proc);
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await cleanup();
   }
 });

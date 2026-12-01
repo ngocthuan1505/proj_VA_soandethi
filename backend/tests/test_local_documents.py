@@ -4,6 +4,8 @@ import base64
 import io
 import json
 import zipfile
+from types import SimpleNamespace
+from typing import Any
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -703,3 +705,78 @@ def test_m07_04_extended_reference_fields_and_uc8_uc9_draft_banners(exam, tmp_pa
         exported_xml = zf.read("word/document.xml").decode("utf-8")
     assert "BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT" in exported_xml
     assert "Lưu ý rà soát:" in exported_xml
+
+
+def test_export_variant_pack_calls_render_assets_once_across_variants(exam, tmp_path, monkeypatch):
+    from mach_backend import local_documents
+
+    base_q = exam["questions"][0]
+    exam["questions"] = [
+        {**base_q, "id": f"q-{idx + 1}", "stem": f"Tính $x^{idx + 1} + {idx}$"} for idx in range(3)
+    ]
+    exam["questions"][0]["figure"] = {
+        "type": "triangle",
+        "points": [
+            {"label": "A", "x": 0, "y": 0},
+            {"label": "B", "x": 4, "y": 0},
+            {"label": "C", "x": 1, "y": 3},
+        ],
+    }
+    calls: list[tuple[list[str], list[dict[str, Any]]]] = []
+
+    def fake_render(math_list, figures, _chrome):
+        calls.append((list(math_list), list(figures)))
+        return {
+            "math": {expr: f"<math><mi>{expr}</mi></math>" for expr in math_list},
+            "figures": [
+                {"svg": f"<svg data-fig='{i}'></svg>", "png": b""} for i in range(len(figures))
+            ],
+        }
+
+    monkeypatch.setattr(local_documents, "render_assets", fake_render)
+    pack = local_documents.export_variant_pack(
+        {
+            "type": "variant-pack",
+            "format": "html",
+            "exam": exam,
+            "questionIds": [q["id"] for q in exam["questions"]],
+        },
+        tmp_path,
+        "http://localhost",
+    )
+    assert len(calls) == 1
+    assert len(calls[0][0]) == len(exam["questions"])
+    assert len(calls[0][1]) == 1
+    with zipfile.ZipFile(tmp_path / pack["filename"]) as zf:
+        for code in (101, 102, 103):
+            html_out = zf.read(f"HOC_SINH/Ma_{code}.html").decode("utf-8")
+            assert "<math>" in html_out
+            assert "<svg data-fig='0'></svg>" in html_out
+
+
+def test_export_assets_cache_hits_on_repeat_real_chrome_path(tmp_path, monkeypatch):
+    from mach_backend import export_assets
+
+    fake_chrome = tmp_path / "chrome.exe"
+    fake_chrome.write_text("stub", encoding="utf-8")
+    calls = 0
+
+    def fake_run(args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(
+            stdout=(
+                b'<pre id="result">{"math":{"a+b":"<math><mi>a+b</mi></math>"},"figures":[]}</pre>'
+            )
+        )
+
+    monkeypatch.setattr(
+        export_assets, "subprocess", SimpleNamespace(run=fake_run, SubprocessError=Exception)
+    )
+    monkeypatch.setattr(export_assets, "_DEFAULT_SUBPROCESS_RUN", fake_run)
+    export_assets._MATH_CACHE.clear()
+    first = export_assets.render_assets(["a+b"], [], str(fake_chrome))
+    second = export_assets.render_assets(["a+b"], [], str(fake_chrome))
+    assert calls == 1
+    assert first == second == {"math": {"a+b": "<math><mi>a+b</mi></math>"}, "figures": []}
+    export_assets._MATH_CACHE.clear()
