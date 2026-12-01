@@ -6,10 +6,11 @@ import {workspaceHeaders} from './storage.js';
 export function serverAiSummary(status={}){
  const config=status.config||{},router=config.fixedRouter||{};
  const remote=router.enabled!==false;
+ const agyOnly=config.routes?.generate==='agy'&&(config.routes?.check||'agy')==='agy';
  // In managed mode availability is a server-side concern. Do not gate the
  // teacher's one-click action on whether this browser can see a configured key.
- if(status.managedAi===true)return {configured:true,available:Boolean(router.agyAvailable||config.deepseek?.hasKey||config.gemini?.hasKey||status.aiProvider==='ollama'),provider:'Bộ điều phối AI của hệ thống',model:router.agyModel||config.deepseek?.model||config.gemini?.model||config.ollama?.model||'',reviewModel:config.deepseek?.reasonerModel||config.gemini?.checkModel||config.ollama?.checkModel||''};
- if(remote&&router.agyAvailable)return {configured:true,provider:'AI do máy chủ điều phối',model:router.agyModel,reviewModel:config.deepseek?.hasKey?config.deepseek.reasonerModel:router.agyFastModel};
+ if(status.managedAi===true)return {configured:true,available:Boolean(router.agyAvailable||config.deepseek?.hasKey||config.gemini?.hasKey||status.aiProvider==='ollama'),provider:'Bộ điều phối AI của hệ thống',model:router.agyModel||config.deepseek?.model||config.gemini?.model||config.ollama?.model||'',reviewModel:agyOnly?(router.agyFastModel||router.agyModel||''):(config.deepseek?.reasonerModel||config.gemini?.checkModel||config.ollama?.checkModel||router.agyFastModel||'')};
+ if(remote&&router.agyAvailable)return {configured:true,provider:'AI do máy chủ điều phối',model:router.agyModel,reviewModel:!agyOnly&&config.deepseek?.hasKey?config.deepseek.reasonerModel:(router.agyFastModel||router.agyModel)};
  if(remote&&config.deepseek?.hasKey)return {configured:true,provider:'DeepSeek / API của hệ thống',model:config.deepseek.model,reviewModel:config.deepseek.reasonerModel};
  if((remote||config.routes?.generate==='gemini')&&config.gemini?.hasKey&&config.gemini?.freeTierConfirmed)return {configured:true,provider:'Gemini của hệ thống',model:config.gemini.model,reviewModel:config.gemini.checkModel};
  if(status.aiProvider==='ollama'&&config.ollama?.model)return {configured:true,provider:'Ollama cục bộ · dự phòng cuối',model:config.ollama.model,reviewModel:config.ollama.checkModel||config.ollama.model};

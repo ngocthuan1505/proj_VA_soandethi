@@ -1646,6 +1646,15 @@ uv run --frozen python benchmark_fastapi.py
 - Máy chủ Windows dùng AI của quản trị viên và ưu tiên AGY với các kênh dự phòng. Bản cá nhân giữ tuyến riêng. Tài khoản thường xem được tiến trình và bản đề xuất, còn báo cáo kỹ thuật thuộc quyền quản trị. Mật khẩu quản trị nhận lúc khởi chạy, không kèm bộ băm mặc định. [Hướng dẫn máy chủ](../CHAY_MAY_CHU_DUNG_CHUNG.md) và [bàn giao của Tú](../BAN_GIAO_BAN_SUA_LOCAL.md) đã cập nhật.
 - Kiểm Chrome riêng đã qua các ca kho đề, công thức, đổi/duyệt đáp án, nhập ma trận 40/50 câu, luồng bàn soạn và trích nguồn. Kết quả Python/Chrome dùng dữ liệu thử. Kiểm đường truyền và chất lượng model thật trên máy chủ vẫn chờ nghiệm thu.
 
+### 01/12/2026 — Bản hợp nhất Thuận và Tú trên GitHub
+
+- Nhánh tích hợp `codex/hop-nhat-thuan-tu`, commit `605e30e`, có hai cha `3657ed3` và `38b1bd4`. Đã xử lý 17 tệp xung đột. Xem [bản hợp nhất và bàn giao](https://github.com/ngocthuan1505/proj_VA_soandethi/tree/codex/hop-nhat-thuan-tu). Nguồn để tiếp tục việc tích hợp nằm ở nhánh này.
+- Bản hợp nhất giữ mã câu và bằng chứng của câu ngoài phạm vi sửa. Máy chủ Windows dùng mật khẩu quản trị nhận riêng khi khởi chạy. Kết quả test AI dựa trên mô phỏng. Chờ kiểm đường truyền và model trên máy chủ thực.
+- Đầu nhánh hiện tại là `4e5a3d6`. Bản sửa nối tiếp đã giữ nút Học sinh/Giáo viên ở thanh đáy và kiểm lại Chrome 1280×720/1440×900.
+- Node và Chrome xác nhận 351/351 ca trên đầu nhánh. Ruff, ty và kiểm tra nhóm đạt. CI GitHub tại https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/46574535501.
+- Đầu nhánh GitHub `2311921` cập nhật ca kiểm dò launcher AGY để chạy được trên Linux CI. Phần mã chạy của ứng dụng khớp `4e5a3d6` đã kiểm Chrome.
+- Đầu nhánh hợp nhất `540a0ab` đã qua toàn bộ [CI GitHub](https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/46575863516). Python 1.247 đạt, 7 bỏ qua; bộ Node/Linux 337 đạt, 13 bỏ qua theo môi trường; Ruff, ty và thử FastAPI trong Docker đều đạt. Ca desktop Windows đã có bằng chứng 351/351 trên `4e5a3d6`; hai commit sau chỉ sửa kiểm thử và nhận diện nền tảng khi đọc Windows Registry của AGY. Bản gộp đã lên nhánh tích hợp, chưa đưa vào `main`. AI dùng phản hồi mô phỏng, máy chủ dùng chung chưa triển khai.
+
 ## 01/12/2026 — Kiểm người mới và bổ sung tài liệu trường học
 
 - Dựa trên nhánh hợp nhất `540a0ab`. Trang chủ đưa việc tạo đề mới, tìm tài liệu trường học và nhập ảnh/PDF lên trước. Đề trống cho chọn môn và lớp. Gửi AI từ Trang chủ, Bàn soạn và SGK cần đồng ý theo thiết lập hiện hành. Chrome kho sạch đã kiểm cả yêu cầu khi chưa đồng ý.
@@ -1653,6 +1662,12 @@ uv run --frozen python benchmark_fastapi.py
 - Hồi quy trên Windows gồm 352 ca Node/Chrome, 1.250 ca Python đạt, 5 ca Python bỏ qua và 3 ca con đạt. Ruff, ty, kiểm kế hoạch nhóm và gói giải nén sạch đều đạt. Kết quả từng chức năng nằm trong [bản đánh giá](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md).
 - Kịch bản Chrome desktop đạt 8 nhóm thao tác bằng kho thử, từ quyền dùng nguồn đến phòng thi, nộp bài, chấm, XLSX và biên tập công thức. Lệnh kiểm dùng `QA_DESKTOP_ONLY=1` với `scripts/kiem-thuc-chien-uv64.mjs`.
 - Bên lý thuyết có thể dùng phần này cho CT-06 về chức năng và thao tác desktop. Chưa có đánh giá sử dụng qua học kỳ của giáo viên. Các thử nghiệm điện toán chưa xác nhận chất lượng sinh đề hoặc OCR scan trên model thật. Mobile nằm ngoài phạm vi.
+
+## 01/12/2026 — Kiểm người mới và học liệu thực tế, bản hợp nhất
+
+- Bản mã nội bộ `9880013` được làm trên checkout hợp nhất `C:/Users/nguye/Documents/Codex/2026-11-12/hop-nhat-thuan-tu-2026-12-01`. Báo cáo theo từng tính năng ở `docs/testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md` trong checkout đó.
+- Trang chủ có lối tạo đề, tìm học liệu và nhập tệp. Danh mục công khai 34 mục, hai cơ cấu Toán mở sẵn, nhập PDF nhiều môn theo khoảng trang. Chrome đọc ma trận Bạc Liêu 13 câu/ý và tách đúng 7 bài Toán từ trang 3–4 của đề tham khảo TP.HCM. Bộ hồi quy Node/Chrome 352 ca đạt, Python 1.250 đạt, 5 bỏ qua. Gói giải nén sạch đã chạy FastAPI.
+- Có thể dẫn CT-06 bằng chứng kỹ thuật và kiểm thao tác desktop. Chất lượng AI thật, OCR scan và sử dụng trong lớp lâu dài còn cần số liệu riêng. Chưa đẩy thay đổi của lượt này lên GitHub.
 
 ## 01/12/2026 — Tài liệu máy chủ và bàn giao của Tú
 
@@ -1678,3 +1693,10 @@ uv run --frozen python benchmark_fastapi.py
 - Gemini Developer API là mặc định cho khóa AI Studio, kể cả khóa dạng `AQ.`. Vertex Express cần cấu hình chủ động. Python dùng thứ tự khóa chính → dự phòng → các khóa bổ sung theo cấu hình cho từng model. Kết nối lỗi, 404 và 429 chuyển khóa cùng model trong ngân sách. Sau đó mới thử Hydrogen → 3.8 Flash → 3.6 Flash nếu bật tự hạ. Kết nối đang lưu vẫn dùng model người vận hành đã chọn.
 - Giới hạn 4 yêu cầu mỗi 60 giây theo model chung cho Hydrogen và 3.8 Flash trong một tiến trình. Giới hạn này áp dụng cả chat SSE, nhận dạng và nút thử kết nối. Hạn mức Google vẫn theo project. Từ dạng khóa chưa thể xác định project của sáu khóa đã lưu.
 - Mô phỏng kiểm đổi khóa trước khi hạ model cho cả trả kết quả thường và SSE, giữ giới hạn tác vụ và khóa nằm ngoài log. Đã kiểm thật Hydrogen trả lời một câu ngắn qua Developer API với khóa đã hoạt động trước đó. Kết quả này chưa chứng minh sáu khóa có quota riêng hay đã hoàn tất sinh đề ma trận. Xem [hướng dẫn cấu hình](../HUONG_DAN_KET_NOI_AI.md#thứ-tự-khóa-google-ai-studio).
+
+### 01/12/2026 — Chuyển 100% luồng soạn đề sang AGY CLI (`gemini-4-hydrogen-medium`) & kiểm chứng sinh đề thật
+
+- Đổi mặc định `DEFAULT_AGY_ORCHESTRATOR_MODEL` và `DEFAULT_AGY_FAST_MODEL` từ `gemini-pro-orchestrator-neon` / `gemini-3.8-flash-medium` (đã không còn trong `agy.exe 1.5.20`) sang `gemini-4-hydrogen-medium`, đồng thời tự nâng khi nạp DPAPI cũ; giữ nguyên `gemini_model.py` cho bên Codex xử lý.
+- Mở `"agy"` làm kênh hạng nhất ở `routes.generate` / `routes.check` (`poc_connections.py`, `connections.js`) và cô lập routing 100% sang AGY trên các luồng chat/stream, `/api/ai/exam-plan`, sinh đề theo ma trận (`workspace_agent.py`), `auto_create.py`, `poc_scoped_patch.py` và `workspace_check.py` (không rơi ngầm sang Gemini/DeepSeek/Ollama gây lỗi kết nối Ollama).
+- Sửa 3 lỗi thực tế với `agy.exe 1.5.20`: bóc JSON bọc kép `{"message": "{\"message\": ...}"}` trong chat, nâng ngưỡng truyền trực tiếp cờ `-p` từ `5500` byte lên `24000` ký tự để `agy.exe` đọc đủ prompt ma trận thay vì chờ `stdin` bị bỏ qua gây `denied_actions`, và nhận diện cụm `"ok đưa vào đề đi"` + tăng trần chat/timeout `/api/ai/exam-plan` & `auto_create`.
+- Kết quả kiểm chứng sau sửa: 16/16 ca JS (`poc-connections`, `chat-overhaul`, `server-ai`), `ruff check`, `ruff format --check`, `ty check src` và 35/35 ca pytest `test_agy_cli_pipes`/`test_agy_auto_create`/`test_chat_overhaul` đạt (trước lần sửa ngưỡng `-p` đã chạy đạt 130/130 ca cụm 7 tệp AGY/router/connections/agent/check/patch); chạy thử `agy.exe 1.5.20` thật đạt ở `/api/assistant/chat/stream` (`70.0s`) và `/api/exams/{id}/proposals/generate` (`185.8s`, 4/4 bước `agent` -> `blind_content_check` -> `explanation_check` -> `finish_exam` dùng 100% `provider=agy`, `model=gemini-4-hydrogen-medium`, ra `complete`). Chưa đẩy commit lên GitHub; máy đang chạy bản cũ ở cổng `4182` cần khởi động lại để nạp code mới.

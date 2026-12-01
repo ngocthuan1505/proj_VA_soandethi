@@ -202,3 +202,14 @@ test('Quản trị khóa Google AI Studio và cổng riêng giữ thứ tự và
   totalLimitUsd:9.5,
  });
 });
+
+test('Dropdown kênh PoC hỗ trợ AGY CLI và mặc định gemini-4-hydrogen-medium',()=>{
+ const html=connectionSettings({
+  localPoC:true,
+  routes:{generate:'agy',check:'agy'},
+  fixedRouter:{enabled:true,agyAvailable:true},
+ });
+ assert.equal((html.match(/value="agy" selected/g)||[]).length,2);
+ assert.ok(html.includes('AGY CLI (Antigravity)'));
+ assert.ok(html.includes('gemini-4-hydrogen-medium'));
+});

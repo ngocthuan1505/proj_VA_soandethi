@@ -264,16 +264,18 @@ def test_agy_cli_unwraps_tool_action_from_structured_output_envelope_and_streams
         no_effort_cmds.append(list(cmd))
         return SimpleNamespace(stdout=b'{"response": "OK"}', returncode=0)
 
-    for suffix_model in (DEFAULT_AGY_ORCHESTRATOR_MODEL, DEFAULT_AGY_FAST_MODEL):
+    for idx, suffix_model in enumerate(
+        (DEFAULT_AGY_ORCHESTRATOR_MODEL, "gemini-pro-orchestrator-neon", DEFAULT_AGY_FAST_MODEL)
+    ):
         m = AgyCliModel(
-            RunLog(tmp_path / f"no-effort-{suffix_model}"),
+            RunLog(tmp_path / f"no-effort-{idx}-{suffix_model}"),
             custom_path=str(fake_exe),
             runner=capture_no_effort,
             effort="low",
             model=suffix_model,
         )
         asyncio.run(m("plan", {"messages": [{"role": "user", "content": "Test"}]}))
-    assert len(no_effort_cmds) == 2
+    assert len(no_effort_cmds) == 3
     assert all("--effort" not in cmd for cmd in no_effort_cmds)
 
 
@@ -283,13 +285,14 @@ def test_agy_cli_unwraps_tool_action_from_structured_output_envelope_and_streams
 
 
 def test_agy_defaults_and_blocked_model_validation(tmp_path):
-    assert DEFAULT_AGY_ORCHESTRATOR_MODEL == "gemini-pro-orchestrator-neon"
-    assert DEFAULT_AGY_FAST_MODEL == "gemini-3.8-flash-medium"
+    assert DEFAULT_AGY_ORCHESTRATOR_MODEL == "gemini-4-hydrogen-medium"
+    assert DEFAULT_AGY_FAST_MODEL == "gemini-4-hydrogen-medium"
     assert AGY_RECOMMENDED_MODELS == (
-        "gemini-pro-orchestrator-neon",
-        "gemini-3.8-flash-medium",
-        "gemini-4-neon-medium",
         "gemini-4-hydrogen-medium",
+        "gemini-4-hydrogen-low",
+        "gemini-4-hydrogen-high",
+        "gemini-4-neon-medium",
+        "gemini-pro-orchestrator-neon",
     )
     assert all(not is_blocked_agy_model(m) for m in AGY_RECOMMENDED_MODELS)
     assert is_blocked_agy_model("gemini-4-argon-high") is True
@@ -332,7 +335,7 @@ def test_agy_defaults_and_blocked_model_validation(tmp_path):
                 "saveLocally": False,
                 "fixedRouter": {
                     "agyModel": "gemini-4-neon-medium",
-                    "agyFastModel": "gemini-3.8-flash-medium",
+                    "agyFastModel": "gemini-4-hydrogen-low",
                     "agyEffort": "high",
                     "autoPilot": False,
                     "workspaceAiConsent": True,
@@ -342,7 +345,7 @@ def test_agy_defaults_and_blocked_model_validation(tmp_path):
         assert updated.status_code == 200, updated.text
         fr = updated.json()["fixedRouter"]
         assert fr["agyModel"] == "gemini-4-neon-medium"
-        assert fr["agyFastModel"] == "gemini-3.8-flash-medium"
+        assert fr["agyFastModel"] == "gemini-4-hydrogen-low"
         assert fr["agyEffort"] == "high"
         assert fr["autoPilot"] is False
         assert fr["workspaceAiConsent"] is True

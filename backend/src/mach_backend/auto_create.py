@@ -971,11 +971,19 @@ def _build_auto_router(
     if provider is None:
         return None, False
     has_agy = bool(getattr(provider, "agy_available", False))
-    has_gemini = bool(
-        getattr(provider, "gemini_key", "") and getattr(provider, "gemini_free_tier", False)
-    )
-    has_ds = bool(getattr(provider, "deepseek_key", ""))
-    local_model = getattr(provider, "model", "")
+    agy_only = getattr(provider, "provider_name", "") == "agy"
+    if agy_only:
+        if not has_agy:
+            return None, False
+        has_gemini = False
+        has_ds = False
+        local_model = ""
+    else:
+        has_gemini = bool(
+            getattr(provider, "gemini_key", "") and getattr(provider, "gemini_free_tier", False)
+        )
+        has_ds = bool(getattr(provider, "deepseek_key", ""))
+        local_model = getattr(provider, "model", "")
     has_live = has_agy or has_ds or has_gemini or bool(local_model)
     if not has_live:
         return None, False
@@ -1084,7 +1092,7 @@ def _build_auto_router(
         if cross:
             providers["gateway_cross"] = _make_ds(cross)
 
-    local_model = getattr(provider, "model", "")
+    local_model = "" if agy_only else getattr(provider, "model", "")
     if local_model:
 
         async def _call_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
@@ -1482,7 +1490,7 @@ def register_auto_create_routes(
                         # Hợp đồng đề xuất cơ cấu qua AI chỉ nhận tối đa 30 câu.
                         if (plan_req.count or 0) <= AUTO_AI_PLANNING_MAX_QUESTIONS:
                             try:
-                                async with asyncio.timeout(60):
+                                async with asyncio.timeout(150):
                                     plan = await propose_structure(
                                         plan_req,
                                         lambda _p, b: invoke_ai(M03_EXAM_BLUEPRINT, b),

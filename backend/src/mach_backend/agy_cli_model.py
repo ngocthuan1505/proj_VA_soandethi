@@ -28,14 +28,16 @@ from mach_backend.ai_router import (
 )
 from mach_backend.ai_safety import redact_secrets, sanitize_json_latex_escapes
 
-DEFAULT_AGY_ORCHESTRATOR_MODEL = "gemini-pro-orchestrator-neon"
-DEFAULT_AGY_FAST_MODEL = "gemini-3.8-flash-medium"
+DEFAULT_AGY_ORCHESTRATOR_MODEL = "gemini-4-hydrogen-medium"
+DEFAULT_AGY_FAST_MODEL = "gemini-4-hydrogen-medium"
 AGY_RECOMMENDED_MODELS: tuple[str, ...] = (
-    "gemini-pro-orchestrator-neon",
-    "gemini-3.8-flash-medium",
-    "gemini-4-neon-medium",
     "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-low",
+    "gemini-4-hydrogen-high",
+    "gemini-4-neon-medium",
+    "gemini-pro-orchestrator-neon",
 )
+DEPRECATED_AGY_MODELS: frozenset[str] = frozenset({"gemini-3.8-flash-medium"})
 
 SAFE_ENV_KEYS = (
     "SYSTEMROOT",
@@ -527,6 +529,36 @@ def _collect_envelope_candidates(
     return candidates
 
 
+def _unwrap_nested_message_dict(obj: dict[str, Any]) -> dict[str, Any]:
+    """Bóc trường hợp AGY CLI --json-schema bọc JSON câu trả lời vào chuỗi message."""
+    current = dict(obj)
+    for _ in range(2):
+        raw_msg = current.get("message")
+        if not isinstance(raw_msg, str):
+            break
+        cleaned = raw_msg.strip()
+        fenced = _FENCED_JSON_RE.match(cleaned)
+        if fenced:
+            cleaned = fenced.group(1).strip()
+        if not cleaned.startswith("{"):
+            break
+        decoded: Any = None
+        for candidate in (cleaned, sanitize_json_latex_escapes(cleaned)):
+            try:
+                decoded = json.loads(candidate)
+                break
+            except ValueError:
+                continue
+        if not isinstance(decoded, dict) or not isinstance(decoded.get("message"), str):
+            break
+        merged = dict(decoded)
+        for extra_key in ("suggestedActions", "followUps"):
+            if extra_key in current and extra_key not in merged:
+                merged[extra_key] = current[extra_key]
+        current = merged
+    return current
+
+
 def _unwrap_cli_envelope(
     text: str,
     expected_schema: dict[str, Any] | None,
@@ -548,7 +580,7 @@ def _unwrap_cli_envelope(
             best_score = score
             best_obj = item
     if best_obj is not None:
-        return json.dumps(best_obj, ensure_ascii=False)
+        return json.dumps(_unwrap_nested_message_dict(best_obj), ensure_ascii=False)
     for obj in objects:
         for key in _ENVELOPE_KEYS:
             val = obj.get(key)
@@ -643,8 +675,19 @@ def _parse_stream_json_event(raw_line: str) -> tuple[str | None, str | None]:
                 return event[k], None
 
     msg = event.get("message")
-    if isinstance(msg, dict) and isinstance(msg.get("content"), str) and msg["content"]:
-        return msg["content"], None
+    if isinstance(msg, dict):
+        msg_content = msg.get("content")
+        if isinstance(msg_content, str) and msg_content:
+            return msg_content, None
+        if isinstance(msg_content, list):
+            parts = [
+                str(block.get("text") or "")
+                for block in msg_content
+                if isinstance(block, dict) and isinstance(block.get("text"), str)
+            ]
+            joined = "".join(parts)
+            if joined:
+                return joined, None
 
     if "action" in event and "arguments" in event:
         return None, json.dumps(event, ensure_ascii=False)
@@ -677,6 +720,11 @@ class AgyCliModel:
     def _build_prompt(self, purpose: str, body: dict[str, Any]) -> str:
         parts = [
             "[CHẾ ĐỘ HỘP CÁT CHỈ ĐỌC - KHÔNG CHẠY LỆNH HỆ THỐNG - KHÔNG GHI TỆP]",
+            (
+                "Bạn đang hoạt động như mô hình nền của ứng dụng soạn đề thi. "
+                "Chỉ thực hiện đúng vai trò và yêu cầu trong prompt bên dưới; "
+                "không thêm ghi chú quy trình lập trình hay rủi ro ngoài lề."
+            ),
             f"Tác vụ: {purpose}",
         ]
         for msg in body.get("messages", []):
