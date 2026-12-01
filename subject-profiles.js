@@ -1,3 +1,4 @@
+import {randomUUID} from './uuid.js';
 import {MAX_MATRIX_QUESTIONS,subjectScopeKey,THPT_DEFAULT_SUBJECTS} from './core.js';
 export const SUBJECT_PROFILES={
  'Toán':{topics:['Biểu thức và phương trình','Hàm số và đồ thị','Bài toán thực tế','Hình học phẳng','Xác suất và thống kê'],guidance:'Bám chương trình GDPT 2018 theo lớp. Chỉ dùng kiến thức đúng cấp học. Viết phương trình trong $...$ và nêu rõ nghiệm trong lời giải để bộ tính tại máy tự đọc và kiểm tra. Bài hình cần figure spec có tọa độ/ràng buộc kiểm được. Không tự vẽ SVG.'},
@@ -32,9 +33,9 @@ export function makePlan(text,exam={},pending=null){
  if(!period&&!pending)return {kind:'clarify',request:text,message:'Bạn muốn đề giữa kỳ, cuối kỳ hay tuyển sinh? Có thể cho biết thêm dạng câu hỏi và thời gian làm bài; phần chưa nêu mình sẽ chọn mặc định phù hợp.'};
  const count=Math.max(1,Number((s.match(/(\d{1,2})\s*(?:bai|cau)/)||[])[1])||5),minutes=Math.min(300,Math.max(15,Number((s.match(/(\d{2,3})\s*phut/)||[])[1])||(/tuyen sinh/.test(periodText)?120:90))),formatText=/trac nghiem|dung(?:-|\s*)sai|tra loi ngan|tu luan/.test(primary)?primary:s;
  const type=/dung(?:-|\s*)sai/.test(formatText)?'truefalse':/tra loi ngan/.test(formatText)?'short':/trac nghiem/.test(formatText)&&!/tu luan/.test(formatText)?'mcq':'essay',types=formatsFor(formatText,count,type),points=allocatePlanPoints(types),profile=profileFor(subject);
- const slots=types.map((type,i)=>({id:crypto.randomUUID(),index:i+1,type,points:points[i],topic:profile.topics[i%profile.topics.length],level:i<2?0:i<types.length-1?1:2,figure:subject==='Toán'&&types.length>=4&&profile.topics[i%profile.topics.length]==='Hình học phẳng'}));
+ const slots=types.map((type,i)=>({id:randomUUID(),index:i+1,type,points:points[i],topic:profile.topics[i%profile.topics.length],level:i<2?0:i<types.length-1?1:2,figure:subject==='Toán'&&types.length>=4&&profile.topics[i%profile.topics.length]==='Hình học phẳng'}));
  const names={essay:'tự luận',mcq:'trắc nghiệm',truefalse:'đúng–sai',short:'trả lời ngắn'},summary=[...new Set(types)].map(t=>types.filter(v=>v===t).length+' '+names[t]).join(', ');
- return {kind:'plan',id:crypto.randomUUID(),subject,grade,period:period||'Tuyển sinh vào lớp 10',minutes,title:'Đề '+(period||'tuyển sinh vào lớp 10')+' — '+subject+' '+grade,slots,totalPoints:10,request:(pending?.request||'')+' '+text,message:'Mình đề xuất '+summary+', tổng 10 điểm, '+minutes+' phút. Bạn đồng ý để mình viết trực tiếp vào đề chứ?'};
+ return {kind:'plan',id:randomUUID(),subject,grade,period:period||'Tuyển sinh vào lớp 10',minutes,title:'Đề '+(period||'tuyển sinh vào lớp 10')+' — '+subject+' '+grade,slots,totalPoints:10,request:(pending?.request||'')+' '+text,message:'Mình đề xuất '+summary+', tổng 10 điểm, '+minutes+' phút. Bạn đồng ý để mình viết trực tiếp vào đề chứ?'};
 }
 
 export function examRequestDefaults(text,exam){

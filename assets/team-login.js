@@ -5,6 +5,9 @@ function select(value){
  document.querySelectorAll('[data-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.mode===mode)));
  document.querySelectorAll('[data-registration]').forEach(label=>{label.hidden=mode!=='register';label.querySelector('input').disabled=mode!=='register';});
  form.elements.password.autocomplete=mode==='register'?'new-password':'current-password';
+ form.elements.password.minLength=10;
+ form.elements.email.type=mode==='register'?'email':'text';
+ document.querySelector('[data-login-identity-label]').textContent=mode==='register'?'Email':'Tài khoản hoặc email';
  form.querySelector('[type=submit]').textContent=mode==='register'?'Tạo tài khoản từ lời mời':'Đăng nhập';
 }
 document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>select(button.dataset.mode)));

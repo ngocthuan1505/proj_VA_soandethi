@@ -1,6 +1,67 @@
 ## Bàn giao: xây app và kiểm thử
 
-Cập nhật: 30/11/2026.
+### 01/12/2026 · Tự nhận IPv4 máy chủ
+
+- CHAY_MAY_CHU.ps1 cho phép bỏ AllowedHost; chọn IPv4 từ adapter Up có gateway, ưu tiên adapter vật lý rồi metric/index, loại loopback/link-local. Đọc qua NetTCPIP, dự phòng .NET khi CIM không khả dụng. Giữ tùy chọn AllowedHost thủ công; HTTPS yêu cầu domain cụ thể.
+- Thêm CheckOnly in link và kết thúc trước AGY/backend; thông báo firewall dùng Port thực tế. Không tự đổi cấu hình mạng hoặc firewall. Đổi mạng trong khi đang chạy vẫn cần khởi động lại script.
+- Chạy Windows PowerShell 5.1 -CheckOnly thành công và tìm được Wi-Fi hiện tại qua nhánh dự phòng trong môi trường này. tests/server-ip-launcher.ps1 đạt ưu tiên Wi-Fi so với VPN, loại link-local, ghi đè IP/cổng thủ công và dừng khi không có mạng. Không khởi động thêm backend/không gọi AI thật.
+
+### 01/12/2026 · Bảo vệ cấu hình AI đang nhập
+
+- Dialog có connections-form/server-ai-form bỏ thao tác đóng khi click backdrop. Đóng bằng X/Escape hỏi xác nhận nếu giá trị khác bản mở/lưu gần nhất; chọn Hủy giữ nguyên DOM và nội dung nhập. So sánh trong bộ nhớ, không ghi API key vào browser storage.
+- Thêm ai-settings-guard.js, gắn modal app và cập nhật mốc lưu sau submit thành công ở hai form. Lưu thất bại giữ trạng thái chưa lưu. ESC được xử lý trước handler đóng dialog tầng 2.
+- Kiểm unit giữ nội dung khi hủy đóng và không hỏi lại sau đánh dấu lưu đạt; node --check app/mvp/server-ai đạt. Chưa chạy kiểm thử trình duyệt đầy đủ; không coi đây là tự lưu cấu hình khi đóng hoặc tải lại trang.
+
+### 01/12/2026 · AGY dùng chung trên máy chủ Windows
+
+- Kế thừa router AGY → DeepSeek → Gemini/pool → Ollama và cơ chế đồng bộ kết nối quản trị sang thành viên. Bổ sung connection_stamp cho đường dẫn AGY, bật router, chính sách thời gian, autoPilot/consent và giới hạn gateway; trước đây đổi riêng các trường này có thể không được truyền sang thành viên.
+- CHAY_MAY_CHU.ps1 kiểm tra tìm launcher AGY và in tài khoản Windows trước khi mở backend, không gọi model hoặc đưa đường dẫn/key cho giáo viên. Bỏ bật bootstrap admin lỗi thời; dev_test đã được khởi tạo từ backend.
+- Kiểm chứng: 23 pytest team/tier priority đạt, gồm chuyển dự phòng bằng provider giả và đồng bộ autoPilot không đổi key. Parser PowerShell đạt; tìm thấy launcher AGY trong môi trường hiện tại. Chưa xác nhận phiên đăng nhập/quota hoặc sinh đề bằng AI thật; không coi tìm launcher là kết nối thành công. Hướng dẫn trong CHAY_MAY_CHU_DUNG_CHUNG.md.
+
+### 01/12/2026 · Tiến trình sinh đề và quyền tải log
+
+- matrix-synthesis ẩn tải log/gói rà kỹ thuật cho team member, chặn handler tải và bỏ gọi audit ở member. Boundary team trả 403 cho audit/review-pack; trace sự kiện và report vẫn phục vụ cập nhật tiến trình/kiểm đề. Admin giữ quyền tải.
+- Phần chờ soạn ma trận hiển thị panel có thể thu gọn, dòng tiến trình bốn bước với mô tả và trạng thái. Cập nhật theo job/trace thật, không dựng lời suy nghĩ nội bộ hoặc hẹn giờ giả. Chưa thay giao diện mọi tác vụ chat khác.
+- Kiểm chứng: 16 pytest team workspace đạt (gồm member bị chặn tải, admin qua boundary), node --check matrix-synthesis.js đạt. Chưa kiểm tra trực quan trên trình duyệt giáo viên hoặc gọi AI thật.
+
+### 01/12/2026 · Đổi mật khẩu quản trị theo yêu cầu
+
+- Cập nhật bản băm mật khẩu dev_test; đồng nhất tối thiểu 10 ký tự ở form và backend. Startup tự nâng mật khẩu khởi tạo cũ sang mật khẩu mới nếu bản băm còn khớp; giữ ID/kho và thu hồi phiên của đúng tài khoản đó. Mật khẩu đã reset riêng không bị ghi đè.
+- Kiểm tra trên kho tạm: đăng nhập mật khẩu mới và nâng cấp từ bản băm cũ giữ ID đạt; không sửa database thật trong phiên này. Chủ hệ thống cần khởi động lại backend.
+
+### 01/12/2026 · Danh tính quản trị cố định
+
+- Thay cơ chế lời mời quản trị bằng khởi tạo dev_test tại startup team; lưu bản băm scrypt của mật khẩu được chủ hệ thống chỉ định. Không lưu mật khẩu rõ vào frontend/tài liệu. Các admin cũ bị chuyển member nhưng giữ ID và kho; lời mời chỉ tạo member kể cả token cũ mang role admin.
+- Form đăng nhập nhận username/email; cho phép mật khẩu đăng nhập quản trị 7 ký tự, đăng ký thành viên vẫn tối thiểu 10. Nhiều phiên quản trị đồng thời vẫn hoạt động. Không chạy migration trên dữ liệu thật trong phiên này; áp dụng khi chủ hệ thống khởi động lại backend.
+- Bộ kiểm tra team workspace: 15 đạt trên kho tạm; không gọi model thật. Chưa kiểm tra trực quan trên laptop giáo viên.
+
+### 01/12/2026 · Một quản trị viên, nhiều phiên đăng nhập
+
+- TeamAccounts từ chối đăng ký quản trị thứ hai ngay trong giao dịch, kể cả lời mời admin cũ. Các phiên của cùng tài khoản vẫn độc lập, cho phép nhiều laptop đăng nhập đồng thời.
+- Giao diện team member ẩn mọi nút connections (kể cả trong cài đặt chat), chặn dispatcher mở cấu hình. Backend giữ chặn thành viên đổi/thử kết nối; GET cấu hình đã che khóa vẫn giữ cho tương thích. Không đổi quyền AI sinh đề hoặc dữ liệu kho riêng.
+- Thêm kiểm hồi quy quản trị duy nhất và hai phiên đồng thời; không gọi AI thật. Cần khởi động lại backend và tải lại trình duyệt để nhận thay đổi.
+
+Cập nhật: 29/11/2026.
+
+### 01/12/2026 · Sửa lần chạy đầu máy chủ nhóm
+
+- CHAY_MAY_CHU.ps1 in link trình duyệt từ AllowedHost, nhắc không dùng 0.0.0.0, bật bootstrap admin qua MACH_TEAM_BOOTSTRAP_ADMIN. team_workspace chỉ tạo lời mời admin khi database rỗng và cất token file riêng kèm ACL Windows; có route status bootstrap không tiết lộ token. Runbook hướng dẫn tạo admin, mời member và Firewall Private TCP 8010.
+- IP do người dùng đưa `172.20.10.2` xuất hiện trong ipconfig của môi trường kiểm tra. Không xác nhận đó là NIC LAN của phiên PowerShell người dùng hay máy đã có firewall/listener; không tự mở firewall hoặc mạng.
+
+### 01/12/2026 · UUID trên HTTP mạng nội bộ
+
+- Thay randomUUID trực tiếp ở core/storage/ma trận/profile bằng uuid.js: dùng native nếu có, dự phòng getRandomValues tạo UUID v4 khi HTTP LAN không có randomUUID; không dùng Math.random. Kiểm Node mô phỏng thiếu randomUUID đạt định dạng/version/variant. Chưa thử trình duyệt giáo viên thật.
+
+### 01/12/2026 · Chuẩn bị máy chủ nhóm trên máy Windows
+
+- Thêm MACH_TEAM_ALLOWED_HOSTS cho boundary nhóm và child workspace có teamMode, không mở local một người; giữ kiểm Origin cùng nguồn. Cookie Secure bật theo MACH_TEAM_HTTPS. Thêm CHAY_MAY_CHU.ps1 chạy một worker và hướng dẫn docs/CHAY_MAY_CHU_DUNG_CHUNG.md. Dùng lại kế thừa cấu hình AI từ quản trị sang thành viên.
+- Đây là mã chuẩn bị vận hành, chưa khởi chạy mạng, chưa cài HTTPS/proxy/tường lửa, chưa gọi AI thật. Chưa nghiệm thu tải nhiều người và quota tổng. Không thao tác GreenNode.
+
+### 01/12/2026 · Giáo viên không bị chặn theo cấu hình khóa hiển thị ở trình duyệt
+
+- Chế độ `managedAi` coi trạng thái model/key là trách nhiệm backend: phần soạn ma trận không chặn lượt bấm dựa trên trạng thái trình duyệt; lỗi thiếu tuyến được diễn đạt là dịch vụ dùng chung chưa bật và chuyển cho quản trị viên. Bảng trạng thái phân biệt “được phép tự gửi tới bộ điều phối” với “backend đã tìm thấy model”.
+- Chưa tạo dịch vụ AI dùng chung hoặc cấp key/AGY. Bản local vẫn cần AGY/API/Ollama do người vận hành cấu hình ở backend; muốn giáo viên không phải cài bất cứ thứ gì thì phải triển khai một backend tập trung và quản trị viên cấu hình dịch vụ tại đó. Người dùng tự chạy backend sẽ vẫn là người vận hành máy đó.
+- Bằng chứng: thêm kiểm tra `server-ai.test.mjs` cho managed mode chưa sẵn sàng và không có form khóa phía thành viên; điều chỉnh `teaching-matrix-browser.mjs` để assert nút gửi tác vụ bất kể key có hiện diện trong trạng thái trình duyệt. Cần chạy bộ kiểm tra trước khi nghiệm thu.
 
 ## Hiện trạng đã kiểm
 
@@ -203,6 +264,197 @@ Cập nhật: 30/11/2026.
 - [Fixture chung](../../tests/fixtures/qa-25-bugs.json) có 17 câu với UUID cố định. `mixedExam` và `variant.sections` cung cấp đề trộn TN, Đúng/Sai và Trả lời ngắn, với đáp án đối chiếu theo UUID trong `expected.answersByQuestionId`. `draftQuestions` có các ca đáp án trống. Đề hai hướng có 2 điểm phần chung và 8 điểm mỗi hướng, nên mỗi lựa chọn có tổng 10 điểm và toàn bộ câu lưu có tổng 18 điểm.
 - Python và Node đọc cùng SHA-256 `8cd8d05a95a7a1e1f7022beacd8941d8f7f390c7fb04ba905f1fd2def656e657`. Hai lượt kiểm đều đối chiếu UUID, chỉ số 0/`null`, nội dung đáp án E/F, các dạng viết của phân số, ba nhóm trộn và tổng điểm. Lượt Node kiểm thêm khớp số câu theo `validateMatrixRows` và `matrix`.
 - Bên lý thuyết có thể dẫn fixture làm bộ dữ liệu mẫu cho thiết kế kiểm thử. Kết quả trộn và xuất QR, nhập JSON từ UI và nghiệm thu tích hợp sẽ được kiểm ở các gói tiếp theo.
+
+### 30/11/2026 · Ưu tiên AGY, dự phòng API và tự tìm launcher
+
+- Đã đọc test.md người dùng cung cấp: M01..M11, AGY nhanh/sâu, pool Gemini, M06 khác họ. Theo yêu cầu trực tiếp mới, chuẩn hóa ưu tiên tác vụ văn bản thành AGY → DeepSeek → Gemini → kênh chéo đã cấu hình → Ollama cuối (kể cả fast chat/provider mở rộng). M06 loại cùng họ với kênh sinh, AGY/Gemini cùng nhóm; không dùng đổi key/model cùng họ thay kiểm chéo. Giữ phân loại vi tác vụ và ngân sách/circuit breaker hiện có.
+- Sửa AgentGeneration nhận cả khóa Gemini thường vào fixed router, trước đó đòi Vertex mới bật. Giữ luồng giáo viên bấm Soạn đề theo ma trận; khóa do backend/quản trị quản lý. serverAiSummary nhận cấu hình Ollama khi đó là kênh cuối, không chặn trước vì thiếu khóa online. Giao diện quản trị hiển thị thứ tự dự phòng và phạm vi dò AGY là máy backend.
+- Kế thừa dò PATH/thư mục/Registry, thêm Windows .local/.bun/.volta/WinGet Links, nhận đường dẫn có dấu nháy. Biến đường dẫn ưu tiên thắng cache ngay; tệp mất sẽ dò lại. Dò thực tế bằng Python đã tìm được launcher AGY trên máy hiện tại, không chạy model/không gửi học liệu. Không tự dò máy khách qua browser hoặc tự đăng nhập.
+- Kiểm chứng: 82 pytest router/AGY/auto-create/poc/server-ai đạt; 7 unit frontend server-ai và browser admin/member với API giả đạt; Ruff và Ty phần sửa đạt. Không gọi AI thật, không kiểm chứng login/quota/tên model được cấp quyền. Hướng dẫn đầy đủ trong docs/HUONG_DAN_KET_NOI_AI.md.
+- Giới hạn: không thêm nguồn riêng tư vào payload tự động; OCR vẫn là luồng nhập tài liệu riêng. Các vi tác vụ có sẵn được định tuyến khi được gọi, không coi bảng tuyến là bằng chứng mọi tác vụ đều đã chạy trong một lượt sinh. Luồng auto-create đang phát triển có bước kiểm cấu trúc riêng; không báo đó là giải mù đầy đủ nếu chưa gọi M06.
+
+### 30/11/2026 · Thu gọn lời dặn và chọn toàn đề để định dạng
+
+- autosize áp cả textarea.instructions khi nhập; rỗng thì height/min-height/margin/padding bằng 0, phát editor-content-changed để câu tiếp theo dồn lên. Không giữ ô trống 2em sau xóa lời dặn.
+- Ctrl+A trong giấy chọn toàn giấy, khởi tạo cả editor còn lazy. B/I/U, font/cỡ, màu chữ/tô nền, căn lề, paragraphLayout và clear áp lên các editor trong một lượt change; giữ công thức, lưu richDoc và kiểu chữ các nhãn cố định. Không tự tăng phiên bản câu/chứng nhận khi chỉ định dạng. Chọn lại bằng chuột/Escape thoát phạm vi toàn giấy.
+- document-selection-browser đạt xóa lời dặn làm câu đầu dồn lên >25px, Ctrl+A bao gồm câu cuối, đổi 18pt cho ba câu và tải lại giữ nội dung/kiểu. Giới hạn còn lại: kiến trúc vẫn nhiều editor; chưa có kéo chọn/xóa/thay thế tùy ý xuyên các trường như một editor Docs duy nhất. Không coi đây là hoàn tất yêu cầu tương đương toàn bộ Google Docs.
+
+### 30/11/2026 · Giảm khoảng trắng do dồn nguyên câu dài
+
+- pages.questionUnits giữ câu ngắn nguyên khối, câu lớn hơn 55% vùng in được chia thành thân câu, từng hàng phương án (giữ số cột) và lời giải. Di chuyển DOM/editor hiện có, không sao chép hay đổi dữ liệu; giữ nguồn với phương án cuối. Câu trả lời ngắn dài có thể tách phần đáp án. Ngắt trang thủ công vẫn áp trước thân câu.
+- Các phần tiếp trang có data-q để đồng bộ chọn đáp án; giảm margin/gap thừa. Không tách bên trong một đoạn editor/công thức, vì vậy vẫn có thể có khoảng trống khi đoạn đơn quá lớn.
+- page-density-browser fixture đạt 8 câu dài/32 ý không tràn trang, khoảng trống cuối các trang giữa dưới 400px, sửa/lưu phần tiếp trang không mất nội dung. answer-selection-browser hồi quy đạt màu/duyệt/lưu/menu; kiểm cú pháp pages.js/app.js đạt. Chưa thử trên dữ liệu đề thật trong ảnh của người dùng.
+
+### 30/11/2026 · Lưu ma trận đề lớn hơn 30 câu
+
+- Xác nhận lỗi: app.updateMatrixSummary và core.validateMatrixRows chặn cứng 30 câu. Bỏ trần khi lưu (cả legacy Q4 và điểm thập phân/nhánh chọn); số câu vẫn là số nguyên an toàn không âm, có ít nhất một câu, tổng điểm đúng 10. Bỏ max=30 trên ô mức và trần 30 dòng khi xác thực. Không thay giới hạn/budget của một lượt sinh AI.
+- 29 unit core đạt gồm 40×0,25, 50×0,20, 100×0,10 và chặn điểm sai. matrix-large-save-browser đạt mở/Lưu ma trận 40 và 50 câu với dữ liệu tạm; không gọi AI thật.
+
+### 30/11/2026 · Bỏ hai nút tạo chiến dịch/nhắc lịch
+
+- Bỏ nút + Chiến dịch mới và + Nhắc lịch trong home.js theo ảnh. Kiểm cú pháp home.js đạt.
+
+### 30/11/2026 · Đóng menu Tệp khi mở thiết lập trang
+
+- showLayout đóng floating menu trước khi dựng hộp Thiết lập trang, tránh menu Tệp còn nằm trên hộp. answer-selection-browser hồi quy đạt, thêm kiểm Tệp → Thiết lập trang hiện form và không còn document-menu. Kiểm cú pháp studio.js đạt.
+
+### 30/11/2026 · Examaker và tiêu đề mẫu tiếng Việt
+
+- Đổi nhãn thương hiệu trên header ngoài bàn soạn thành Examaker; badge giới thiệu trang chủ chỉ ghi Trợ lý soạn đề kiểm tra. Tiêu đề giấy minh họa dùng Times New Roman thay Georgia, normal letter-spacing, tăng line-height để dấu tiếng Việt rõ và liền chữ. Chuỗi ĐỀ KIỂM TRA giữ tiếng Việt chuẩn. Kiểm cú pháp home.js/app.js đạt; chưa kiểm hình trên máy người dùng.
+
+### 30/11/2026 · Phân tích theo đề đang mở
+
+- Bỏ Phân tích trên thanh điều hướng ngoài bàn soạn (home và danh sách ma trận). Đề không có thân câu không mở phân tích/gọi API.
+- openExamAnalytics chụp snapshot riêng, chỉ áp kết quả khi vẫn đúng đề và nội dung, đúng lượt yêu cầu và đúng hộp chờ. Tránh kết quả trả chậm của đề trước ghi lên đề/hộp khác. Không lưu cache chung giữa đề.
+- 9 unit vip-tools đạt gồm đề rỗng không mở và số liệu tách theo đề; kiểm cú pháp JS đạt.
+
+### 30/11/2026 · Chỉ mục đáp án và số mũ đa thức
+
+- Chỉ mục phương án ngoài MCQ và nhãn đáp án đúng/sai dùng a–d. Lời giải có nhiều ý a)/b)/c)/d) chuẩn hóa thành từng dòng a./b./c./d.; nhãn Đáp án lưu và Câu v không bị bẻ từng chữ, hàng chọn tự xuống dòng khi hẹp.
+- Parser toán hỗ trợ hệ số liền biến (2x, 5x) để f(x)=-2x^2+5x-7 hiển thị số mũ đúng trong đề/lời giải thay vì bỏ sót cả biểu thức. 8 unit toán đạt, browser fixture đúng/sai đạt chỉ mục và math atom trên giấy; không gọi AI thật.
+
+### 30/11/2026 · Hai chế độ xem kho đề
+
+- Bỏ Tải bản sao toàn bộ trong kho đề. Thêm icon lưới/danh sách có aria-pressed; kiểu danh sách gồm tên đề, môn, lớp, thao tác, không bịa tác giả/lượt xem. Chuyển chế độ giữ ô lọc và lựa chọn, giữ kiểu khi đổi tab trong phiên; màn hình hẹp danh sách cuộn ngang.
+- exam-library-preview-browser đạt chuyển hai kiểu, ẩn/hiện preview, không có nút backup, tìm kiếm và mở đề. Kiểm cú pháp workbench.js đạt.
+
+### 30/11/2026 · Chuẩn hóa nhãn kho đề
+
+- Nút xử lý bộ trong thùng rác rút thành Khôi phục / Xóa vĩnh viễn; tùy chọn mặc định đổi thành Sửa gần đây. Bọc nhãn tab trong span chung để khoảng cách flex không tách ngoặc và số lượng, hiển thị (10)/(0). Kiểm cú pháp workbench.js đạt.
+
+### 30/11/2026 · Bỏ ba nút trong kho đề
+
+- Bỏ Tải JSON bộ đã chọn, Cho lớp mới trên từng thẻ và Khôi phục bản sao JSON ở chân hộp kho đề theo ảnh khoanh. Kiểm cú pháp workbench.js đạt.
+
+### 30/11/2026 · Bỏ nút dư ở bàn soạn
+
+- Bỏ Phòng thi & giao bài trong design-side-actions và bỏ pill chuyển Học sinh/Ẩn đáp án (cả biến thể Giáo viên) trong workflow-strip. Giữ chuyển Đề/Đáp án trên thanh công cụ. Kiểm cú pháp app.js, mvp.js đạt.
+
+### 30/11/2026 · Kho đề có bản xem trước
+
+- Đổi danh sách kho đề thành lưới thẻ, phần đầu là trang đề thu nhỏ dựng từ tiêu đề, môn/lớp, hướng dẫn và tối đa 6 câu/phương án thật, hỗ trợ công thức; không hiển thị đáp án/lời giải. Bấm preview mở đề. Giữ checkbox, trạng thái, bộ lọc, thao tác nhân bản/xóa/khôi phục.
+- Gắn trực tiếp input tìm kiếm trong modal để lọc hoạt động khi sự kiện bị chặn nổi bọt. exam-library-preview-browser đạt có nội dung, tìm kiếm không khớp rỗng, xóa lọc và mở đề; đã xem ảnh desktop. Kiểm cú pháp workbench.js đạt.
+
+### 30/11/2026 · Tăng độ nổi bật hai nút trang chủ
+
+- Hai nút Bắt đầu soạn đề / Chuyển ảnh, PDF sang đề cao tối thiểu 56px, chữ 16px đậm, khoảng đệm lớn hơn. Nút chính xanh đậm có bóng, nút phụ viền xanh rõ; hover nâng nhẹ và có focus bàn phím. Tôn trọng giảm chuyển động, hàng nút vẫn xuống dòng khi hẹp. Kiểm cú pháp home.js đạt.
+
+### 30/11/2026 · Bỏ hai nhóm nút trang chủ
+
+- Bỏ markup home-tools-strip dưới hai nút bắt đầu và home-prompt-chips dưới khung prompt theo ảnh khoanh đỏ. Kiểm cú pháp home.js đạt; giữ khung nhập và mô phỏng hiện có.
+
+### 30/11/2026 · Menu công cụ dùng chung trên trang ma trận
+
+- Bỏ điều kiện chỉ hiển thị menu ở home; Công cụ giảng dạy trên thanh điều hướng dùng menu Ma trận & đặc tả / Phòng thi cả ở danh sách ma trận và bàn soạn.
+- teaching-tools-menu-browser đạt mở hai mục ngay trên trang ma trận, Escape đóng, không xuất hiện lại nút Phòng thi riêng; xóa ma trận hồi quy đạt. Kiểm cú pháp app.js đạt.
+
+### 30/11/2026 · Bỏ nút Phòng thi trên danh sách ma trận
+
+- Bỏ liên kết Phòng thi riêng phía trên tiêu đề Ma trận & đặc tả theo ảnh; giữ mục Phòng thi trong menu Công cụ giảng dạy. Kiểm cú pháp teaching-matrix.js đạt; cập nhật selector hồi quy theo trang thư viện.
+
+### 30/11/2026 · Thùng rác góc thẻ và đồng bộ menu
+
+- Thay nút chữ Xóa ma trận bằng icon thùng rác đỏ trong nút trắng nhỏ ở góc trên phải thẻ theo ảnh bổ sung. Vẫn xác nhận xóa và giữ đề đã soạn.
+- Tiêu đề Công cụ giảng dạy dùng font UI/cỡ và độ đậm của thanh điều hướng; mũi tên SVG chevron thay ký tự, xoay khi mở.
+- teaching-tools-menu-browser đạt vị trí thùng rác, hủy/xóa/tải lại và menu hai mục. Đã xem ảnh thẻ; kiểm cú pháp JS đạt.
+
+### 30/11/2026 · Menu công cụ giảng dạy và xóa ma trận
+
+- Entrance mở menu hai cột Ra đề / Kiểm tra & chấm, chỉ có Ma trận & đặc tả và Phòng thi (icon cửa), mô tả ngắn. Bấm ngoài hoặc Escape đóng menu.
+- Thẻ ma trận có nút Xóa ma trận riêng, xác nhận trước khi xóa; không xóa các đề liên kết, khôi phục danh sách nếu lưu thất bại.
+- teaching-tools-menu-browser đạt menu 2 mục, mở ma trận, tạo, hủy xóa, xác nhận xóa và tải lại giữ kết quả với kho tạm. Đã xem ảnh và sửa chiều cao tránh cắt mô tả.
+
+### 30/11/2026 · Thu gọn ký hiệu hộp công thức
+
+- Ẩn virtual-keyboard-toggle của MathLive trong hộp gọn; giảm cỡ mẫu hệ phương trình để vừa phím. Nút xóa lùi dùng SVG kích thước cố định, căn giữa thay glyph phụ thuộc font.
+- formula-palette-browser đạt đủ 5 nhóm ký hiệu, chèn/lưu/sửa/xóa và màn hình nhỏ. Đã xem ảnh desktop, biểu tượng bàn phím đã ẩn và hai ký hiệu vừa ô.
+
+### 30/11/2026 · Giữ kiểm chứng hệ thống khi lưu đề sinh theo ma trận
+
+- Tìm thấy generated_question_snapshot đặt check=None làm mất trạng thái kiểm sau xác nhận. WorkspaceTransaction.write nay kế thừa kiểm chứng từ tác vụ ready_for_teacher_review có báo cáo đủ PASS và proposalSha256 đúng bản pending, gắn check.version với câu hiện tại, jobId và mã bộ câu. Không tự gắn giáo viên đã duyệt.
+- system_report_passed kiểm đủ tên phép kiểm, trạng thái PASS và candidateHash, hỗ trợ báo cáo theo lô; tác vụ AI có báo cáo thiếu/không đạt không thể dùng duyệt tay để vượt chặn xác nhận. Câu sửa sau đó vẫn mất hiệu lực kiểm cũ theo cơ chế touch hiện có. Không hồi tố chứng nhận cho đề cũ chưa có báo cáo.
+- Kiểm chứng: 47 ca test_local_workspace/test_workspace_transactions đạt với AI fixture; Ruff đạt. Bộ thử đã lọc sourceMode/sourceNotice khỏi payload generate vì đó là metadata hiển thị, không thay luồng tự chọn nguồn. Không gọi AI thật, chưa kiểm chứng model thật hoặc triển khai server.
+
+### 30/11/2026 · Đáp án thay đổi đã duyệt chuyển xanh
+
+- Theo yêu cầu mới, đáp án khác gốc chỉ vàng khi chưa có duyệt hợp lệ của giáo viên. Duyệt chuyển cả dòng và nút về xanh, bỏ nền vàng của select; bỏ duyệt trở lại vàng. Đổi đáp án tiếp tục vô hiệu duyệt cũ. Không đổi bản gốc và không xóa cảnh báo kiểm chứng bất đồng.
+- Chrome kho tạm đạt đổi đáp án vàng → duyệt xanh → tải lại xanh → bỏ duyệt vàng → duyệt lại → đổi đáp án mất duyệt; kiểm cú pháp app.js đạt. Thay thế quy tắc giữ vàng sau duyệt của mục trước.
+
+### 30/11/2026 · Tô cả dòng đáp án và kiểm trạng thái duyệt
+
+- Sửa thiếu sót lần trước: quy tắc bỏ khung đã xóa nền dòng đáp án, chỉ nút chữ có màu. Nay cả dòng đang chọn gốc nền xanh nhạt, dòng khác gốc nền vàng nhạt; dòng cũ bỏ màu khi đổi lựa chọn. Không dựng lại khung câu hỏi.
+- Giáo viên duyệt đáp án khác gốc vẫn giữ vàng và giữ cảnh báo bất đồng nếu có. Đổi lại bản gốc xanh nhưng mất duyệt cũ, cần duyệt lại; bỏ duyệt không đổi đáp án gốc.
+- Kiểm chứng: 33 unit đạt; Chrome kho tạm đạt màu cả dòng, duyệt vẫn vàng, tải lại và chọn gốc xanh/bỏ duyệt. Không gọi AI thật.
+
+### 30/11/2026 · Màu vàng cho đáp án khác bản gốc
+
+- Giữ answerOriginal trước lần đổi đầu tiên; đổi nhiều lần vẫn so với cùng bản gốc. Đáp án đang chọn khác bản gốc có nút vàng và ô Đáp án lưu nền vàng nhạt; chọn lại bản gốc trở về xanh. Trạng thái kiểm/duyệt vẫn độc lập với màu lựa chọn.
+- Kiểm chứng: 32 unit core/answer-selection đạt; Chrome kiểm màu sau chuyển động, tải lại giữ vàng và chọn lại bản gốc bỏ vàng đạt. Dùng kho tạm, không gọi AI thật.
+
+### 30/11/2026 · Đồng bộ đáp án và phân biệt icon trình đơn
+
+- Nút A/B/C/D trên giấy và select Đáp án lưu dùng chung setQuestionMcqAnswer. refreshInline và dựng trang đồng bộ cả value/aria-pressed/màu chọn/nhãn/phiên bản; không còn chỉ đổi màu mà để select ở đáp án cũ. Bấm lại đáp án đang lưu không tăng phiên bản hoặc bỏ duyệt.
+- Đổi đáp án ghi answerReview theo phiên bản, bỏ kiểm/duyệt cũ rồi chạy kiểm tại máy. Có bộ giải hỗ trợ thì báo bất đồng với đáp án tính độc lập; không có bộ giải thì vẫn yêu cầu rà soát, không tự xác nhận đúng. Thông báo trên giấy giải thích màu xanh là đáp án đang lưu, không phải chứng nhận đúng. Giáo viên duyệt sẽ ghi đã rà soát thay đổi; phép kiểm thực tế còn bất đồng vẫn giữ cảnh báo. Sửa đáp án qua thuộc tính câu cũng được đánh dấu; lời giải không tự bị sửa để khớp lựa chọn.
+- Thêm menu-icons.js: SVG đồng nhất nét nhưng hình riêng cho từng chức năng trong Tệp/Chỉnh sửa/Xem/Chèn/Công cụ. Thiết lập trang dùng thước/bố cục, Đề mới dấu cộng tròn, tạo đề từ tài liệu đũa phép, thêm tài liệu kẹp giấy, âm thanh loa, sao lưu/khôi phục dữ liệu mũi tên khác chiều; bỏ fallback icon tờ giấy tràn lan.
+- Kiểm chứng: 31 unit core/answer-selection đạt; Chrome kho tạm đạt chọn sai báo bất đồng, nút xanh/select đồng bộ hai chiều, tải lại giữ đáp án/cảnh báo, 5 menu không fallback và đủ icon; đã xem ảnh. docs-controls-browser hồi quy đạt. Không gọi AI thật, không gửi học liệu hay thay dữ liệu người dùng thật.
+
+### 30/11/2026 · Hộp công thức gọn theo mẫu, căn tiếng Việt và dấu nhân
+
+- Thêm `formula-palette.js`, dùng MathLive hiện có: ô nhập lớn, Toán/Hoá học, Trong dòng/Riêng dòng, năm nhóm Cơ bản/So sánh/Hàm & giải tích/Chữ Hy Lạp/Hình học; ký hiệu, trái/phải, xóa ký tự, AC, Tab/Shift+Tab qua placeholder, Enter thoát nhóm, Shift+Enter thêm hàng hệ phương trình, Lưu/Hủy/Xóa. Hộp dùng chiều cao theo nội dung, không còn khoảng trắng dưới. Chỉ thao tác công thức dùng hộp gọn; subject-library vẫn giữ thư viện mẫu đầy đủ.
+- `math-notation.js` nhận a(căn 6), a(căn6), a căn 6, a√6 thành a√6 trong đề/lời giải; không đổi các từ như căn cứ/căn nhà. Chuẩn hóa thêm dấu nhân escape giữa toán hạng, công thức legacy q.formulas và mathInline lúc hiển thị. Ô MathLive chế độ Toán đổi * thành cdot ngay khi nhập, trước khi lưu; chế độ Hoá giữ ngữ nghĩa riêng của ký hiệu. Lưu công thức đi qua canonicalMathLatex, vẫn giữ con trỏ/đích chèn và luồng xóa cũ.
+- Thêm hướng dẫn AI dùng LaTeX a\\sqrt{6}, không xuất a(căn 6) dạng chữ. Không gửi AI thật hay bật tự gửi nguồn đang chờ xác nhận.
+- Kiểm chứng: 7 unit toán đạt; Chrome hộp công thức đạt cả năm nhóm/không có KaTeX error/chèn mẫu/Tab/AC/mode/display/Lưu không */sửa-xóa/390px; đã xem ảnh hộp gọn. docs-controls, editor-tools và answer-math browser đạt (gồm xuất DOCX/PDF, dữ liệu thử). 43 test_matrix_agent model giả đạt, ruff math_presentation đạt. Các test bàn soạn cập nhật để kiểm hộp gọn thay cho bộ lọc thư viện cũ.
+
+### 30/11/2026 · Chuẩn hóa ký hiệu toán có cấu trúc và ngoặc đơn vị
+
+- Thay regex số học hẹp bằng `math-notation.js`: phân tích biểu thức có nhóm ngoặc, ưu tiên phép tính, phân số, lũy thừa/chỉ số, căn và hàm lượng giác cơ bản; C(n,k)/A(n,k) thành chỉ số tổ hợp/chỉnh hợp, dấu nhân thành cdot. Ví dụ A=P(1+r)^n hiển thị toàn bộ thành một công thức, không bỏ phần ^n ở ngoài. Đơn vị nhận diện sau giá trị được đặt trong ngoặc (m), (m²), (m/s), (giây), (người)… Giữ ngày tháng, URL, code và từ thường; không đánh giá lại giá trị biểu thức.
+- Áp dụng lớp hiển thị chung richTextHTML và chuẩn hóa richDoc khi dựng editor, bao gồm tài liệu cũ; giữ thuộc tính đoạn/marks đồng nhất, mã nguồn câu không tự ghi lại chỉ vì mở xem. Sửa tay mới lưu dạng mathInline chuẩn. Các cú pháp ngoài bộ phân tích cần LaTeX hợp lệ; không tuyên bố tự hiểu mọi chuỗi ngôn ngữ tự do.
+- Thêm `math_presentation.py`, dùng chung cho sinh bộ câu, giải lại và adapter matrix_provider: mọi công thức dùng LaTeX, dấu nhân cdot/times, tổ hợp/chỉnh hợp có chỉ số, đơn vị chữ đứng trong ngoặc. Không thay nội dung trích dẫn. Cần khởi động lại backend để các lượt AI mới nhận quy tắc; không gọi AI thật trong đợt này.
+- Kiểm chứng: 6 ca unit chuẩn hóa/idempotency đạt; Chrome xác nhận lãi kép, tổ hợp, phân số, dấu nhân, ngoặc đơn vị, richDoc cũ, không tự sửa nguồn và lưu/tải lại. Đã xem ảnh. docs-controls-browser đạt sau thay đổi chung; 43 ca test_matrix_agent với model giả đạt, ruff các tệp Python đã sửa đạt.
+
+### 30/11/2026 · Đáp án/lời giải rõ chữ và hiển thị công thức
+
+- Lời giải trắc nghiệm trong answer-area trước đây là textarea 13px; nay dùng rich editor hiện có như phần lời giải tự luận. Chữ lời giải theo phông/cỡ chữ tài liệu (mặc định Times New Roman 15pt), giãn dòng 1,75; nhãn đáp án 15px và ô chọn 16px. Vẫn không thêm khung bao nội dung.
+- `explanationMathText` dựng các biểu thức số học rõ ràng thành toán: phân số 1/4, phép nhân 3*4, phương trình t=15 và 12-10=2; giữ công thức LaTeX sẵn có, đường dẫn, ngày tháng, code và văn bản thường. Không đoán phép chia liên tiếp/biểu thức mơ hồ. Áp dụng cho preview và rich editor của explanation/rubric khi chưa có richDoc phù hợp; không tự ghi lại bản gốc chỉ vì mở xem. Sửa và lưu sẽ giữ các mathInline atom.
+- Kiểm chứng: 3 ca unit mới đạt; Chrome kho tạm đạt cỡ chữ >=19px, công thức có phân số KaTeX, phép nhân, hiển thị không sửa nguồn, sửa/lưu/tải lại giữ toán. Đã xem ảnh answer-math.png. Bộ docs-controls-browser chạy lại đạt (menu, thước, lề, công thức và responsive). Không gọi AI thật.
+
+### 30/11/2026 · Bỏ khung còn lại trên giấy và rà nút
+
+- CSS bỏ viền/nền/outline/shadow cả khi hover/focus ở rich editor, tiêu đề, hướng dẫn, nhãn cố định, công thức và giấy trống. Giữ đường kẻ bảng thật, q-status, nguồn và thao tác. `editor-tools.js` cho textarea trên giấy tự giãn chiều cao khi gõ.
+- Kiểm chứng: 8 bộ browser trên Python đạt (50 dòng PASS), bộ bàn soạn chạy lại sau thay đổi cuối đạt; lượt bấm riêng 73 nút theo ngữ cảnh không phát sinh lỗi JavaScript. Chưa phát hiện nút chết trong các lượt đã kiểm; nút Đề đang chọn, hộp chọn tệp ảnh và nút đưa câu đầu lên được phân loại theo đúng ngữ cảnh.
+- 5 bộ cũ (mvp/selection/studio/curriculum/usability) dừng trước khi kiểm nút do máy chủ/chờ giao diện legacy, không được tính là nút chết của bản Python. Báo cáo chi tiết và giới hạn: `docs/BAO_CAO_KIEM_TRA_NUT_2026-11-30.md`; log/JSON: `outputs/button-audit/`. Scripts mới chỉ dùng kho tạm, giả lập/chặn AI thật.
+- Giấy vẫn giữ mô hình câu hỏi để giữ nguồn/kiểm tra, chưa thành một editor duy nhất xóa/gộp tùy ý ranh giới các câu. Các thao tác tài khoản đặc thù, nút lồng sâu theo dữ liệu và dịch vụ AI thật chưa được kiểm hết; không tuyên bố 100% nút web đều đạt. Chưa tiếp tục bật tự gửi học liệu khi chưa nhận xác nhận.
+
+### 30/11/2026 · Giấy không còn thẻ câu và chuẩn bị tự chọn nguồn
+
+- Bỏ khoảng trống hàng menu cũ: toolbar/ruler/paper/footer xếp vào bốn hàng rõ ràng, toolbar sát đầu vùng soạn và bo tròn. Bỏ viền/nền/shadow quanh câu, phương án, ngữ liệu và bảng dữ kiện (giữ đường kẻ bảng thật); vẫn giữ q-status, nút nguồn và công cụ câu. Rich editor, căn lề/thụt lề và giấy A4 tiếp tục hoạt động.
+- Chrome với kho tạm đạt kiểm tra toolbar cách đầu main <=2px, câu không viền/nền, vẫn có trạng thái/nguồn, lưu chữ qua tải lại, menu/thước/công thức/lề giấy và responsive 1440–390px. Không gọi AI thật.
+- Chuẩn bị backend `matrix_sources.py` và chế độ approval auto: xếp hạng nguồn trong đề, học liệu mẫu đúng môn/lớp và kho học liệu của chủ tài khoản; bỏ nguồn hạn chế/OCR chưa duyệt, giới hạn 12 đoạn/12.000 ký tự, trả thông báo khi không tìm thấy. CHƯA nối chế độ auto vào giao diện, CHƯA kiểm chứng chức năng này: bộ duyệt tự động từ chối bản vá nối tự gửi nội dung học liệu ra dịch vụ AI vì xác nhận trước chỉ nêu ma trận/yêu cầu cần đạt. Đã hỏi người dùng cho phép dùng tài liệu riêng hoặc chỉ học liệu mẫu; đang chờ trả lời. Không tự kích hoạt trước khi nhận phản hồi.
+
+### 30/11/2026 · Thước chia vùng lề và mục lục kiểu tài liệu
+
+- Thước lấy centimet theo khổ giấy thật: lề trái đếm ngược tới gốc nội dung, vùng soạn đếm xuôi, lề phải bắt đầu lại từ mép nội dung; không tiếp tục số 18/19 sang vùng lề. Số lượng số phía lề phụ thuộc lề tài liệu, không thay đổi lề đã lưu chỉ để khớp ảnh.
+- Đưa trình đơn thao tác xuống dưới tên đề trong đầu trang, giữ hành vi menu hiện có. Mục lục thêm icon tài liệu, dòng cao hơn và vùng chọn xanh bo tròn; nền cột trái sáng như mẫu. Chat giảm khoảng hở ngoài xuống 2px, màn hình nhỏ không chừa khoảng hở.
+- Chrome đạt các ca thước/hover/kéo/zoom/scroll ở 1440,1260,900,390px; đã xem ảnh bố cục. Kiểm tra menu và mục lục cùng hồi quy lưu chữ/lề/định dạng sử dụng kho tạm, không gọi AI thật.
+
+### 30/11/2026 · Chỉnh chữ trên giấy, bo khung chat và tài khoản trang chủ
+
+- Thêm `assets/paper-text.js`: các nhãn cố định ở đầu đề, dòng học sinh, tên phần, chân trang và nhãn trong câu được sửa trực tiếp, lưu theo đề, phục hồi sau tải lại; câu hỏi/phương án/lời giải vẫn dùng rich editor hiện có. Tên trường/cơ quan đồng thời cập nhật trường dữ liệu gốc. Các nhãn tùy chỉnh khác lưu trong paperTextOverrides, hiện phục vụ giấy trên trình duyệt/in trình duyệt; chưa ánh xạ toàn bộ sang bộ xuất Word phía backend.
+- Căn giữa Văn bản thường, thay hình bảng có hàng tiêu đề và ba cột; bo góc thanh công cụ, chat AI, ô nhập, bong bóng và vùng nguồn. Trang chủ gọi riêng mountAccountControl, không khởi tạo editor; bỏ nút Chia sẻ đầu trang.
+- Rà các tệp JS/HTML/CSS giao diện để tìm ký tự thay thế, dấu đứng sau khoảng trắng và một số lỗi từ thường gặp; không phát hiện các mẫu đó. Chuẩn hóa NFC và dùng Times New Roman cho đề mô phỏng trang chủ. Đây là rà nguồn và hiển thị, không bảo đảm tự động phát hiện mọi lỗi chính tả trong tài liệu người dùng/AI.
+- Chrome đạt: sửa tên trường/chân trang và tải lại giữ chữ, căn giữa/icon bảng, menu/lề giấy/thước và responsive 1440–390px; trang chủ có tài khoản và không còn Chia sẻ; luồng ma trận đang soạn/thử lại/xem trước/duyệt vẫn đạt với API giả. Đã xem ảnh chat đang soạn. Không gọi AI thật.
+
+### 30/11/2026 · Giấy A4 và bố cục bàn soạn
+
+- Trang tài liệu dùng quy đổi 96 px/inch để A4 là 210×297 mm; vẫn giữ lựa chọn giấy khác và chiều ngang. Giấy chờ AI/bản đề xuất có chiều rộng A4, chiều cao tối thiểu A4 và tự thu vừa vùng soạn khi mở chat; bản đề xuất dài vẫn là vùng đọc liên tục, chưa phân trang riêng.
+- Sửa độ rộng ô Văn bản thường; tên đề co giãn theo chữ và đặt trạng thái lưu sát cạnh. Giữ bốn trạng thái quy trình vì chúng liên quan approvalStatus, thêm giải thích khi rê chuột. Phòng thi chuyển từ thanh điều hướng sang Công cụ giảng dạy, dùng hình cửa; bỏ nút Xem đề xuất trên trang, giữ Chấp nhận/Bỏ đề xuất.
+- Kiểm chứng Chrome bằng kho tạm/API giả: responsive 1440–390 px đạt; ca ma trận gồm A4 khi đang soạn, bản đề xuất và nút duyệt đạt. Không gọi AI thật, không đọc khóa. Kiểm tra menu/lề giấy đổi sang quy đổi vật lý mới thay số đo 920 px cũ.
+
+### 30/11/2026 · Nút thử kênh và thông báo kết quả không tự biến mất
+
+- Sửa `mvp.js`: phần làm mới health trước đây dựng lại thẻ provider và xóa kết quả vừa thử. Nay giữ trạng thái thử theo từng kênh trong bộ nhớ giao diện, phục hồi thông báo sau mỗi lần dựng lại, kể cả lỗi; không dùng thông báo tự tắt cho kết quả thử. Khóa các nút cùng kênh khi đang chờ, mở lại khi xong. Lỗi lưu cấu hình không còn bị nuốt để âm thầm thử cấu hình cũ. Nút kiểm tra provider legacy cũng có trạng thái chờ và bắt lỗi tại chỗ.
+- `connections.js` ưu tiên cờ ok=false: reachable=true không còn biến lỗi 403/404 thành thành công. `server-ai.js` tránh bấm trùng Lưu/Thử, lưu những thay đổi hợp lệ trước khi thử, giữ thông báo lỗi mạng và mở lại nút sau lỗi; cấu hình không sửa vẫn thử trực tiếp kết nối đã lưu, kể cả cổng riêng đang ẩn URL.
+- Kiểm chứng: Chrome với backend kho tạm và API giả đạt ca quản trị lưu/thử, lỗi Gemini 403 giữ sau tự làm mới health và nút làm mới thủ công, lỗi lưu cấu hình không phát sinh lượt thử, nút có thể bấm lại; thành viên vẫn không nhận ô khóa. Ca unit mới xác nhận ok=false + reachable=true không được báo thành công. Không gọi dịch vụ AI thật và không đọc khóa thật trong lượt này.
 
 ### 29/11/2026 · Nghiệm thu tích hợp (t9) và đóng gói lại ZIP Workshop cuối trên `9876ef7` (gom đủ vá t4 `d18b63d`, t5 `a207616`, t6 `9876ef7`)
 
@@ -1342,3 +1594,17 @@ uv run --frozen python benchmark_fastapi.py
 - Từ Ma trận trên thanh đáy, nút Đọc ma trận từ tệp mở thẳng chỗ chọn Word, Excel, PDF hoặc ảnh. Phần tải và khôi phục bản sao được gom trong mục có thể mở khi cần. Hộp thoại thông thường nêu bước tiếp theo bằng tiếng Việt.
 - Câu trả lời của Trợ lý gom tên model, dịch vụ và lý do đổi kênh vào Chi tiết xử lý. Học sinh trên PC có một nút Nộp bài cố định ở đầu màn hình. Hộp xác nhận nộp và chấm điểm vẫn chạy bình thường.
 - Chrome kiểm hộp thoại ma trận và chi tiết AI ở 1280×720, rồi kiểm luồng nộp bài và chấm với câu 5–6 phương án. Bộ Node/Chrome chạy lại toàn bộ đã đạt. Đây là bằng chứng hành vi trên máy tính để dùng trong hồ sơ nghiệm thu. Các thay đổi khảo sát giao diện vẫn ở checkout cục bộ.
+
+### 30/11/2026 — Phát hành Bản thử 65 cho nhóm
+
+- Đã đẩy commit `3657ed33db3a9f011321c74d4a051d1cecca18a3` lên nhánh `codex/ban-thu-13` của PR #46. CI của đúng commit đã đạt ở lượt [199](https://github.com/ngocthuan1505/proj_VA_soandethi/actions/runs/46462044264). Kết quả 43/43 trên Docs áp dụng cho PC. Các ca định tuyến và lỗi kết nối dùng phản hồi AI mô phỏng, chưa dùng làm bằng chứng chất lượng model thật.
+- Tag `ban-thu-65` trỏ đúng commit đã kiểm. [Bản thử 65](https://github.com/ngocthuan1505/proj_VA_soandethi/releases/tag/ban-thu-65) gồm ZIP và SHA-256. Đã giải nén bản đóng gói và chạy FastAPI trên Windows với dữ liệu riêng, nhận HTTP 200 cho bàn soạn, API trạng thái và tài nguyên phòng thi.
+- Đã cập nhật [trang kiểm thử #47](https://github.com/ngocthuan1505/proj_VA_soandethi/issues/47#issuecomment-7284954054). Do workflow trên `main` còn yêu cầu repo Private, lần này tạo pre-release và đăng thông báo trực tiếp trên GitHub. Chờ nhóm báo kết quả thực tế trên Bản thử 65.
+- Tải lại ZIP và tệp checksum từ link công khai. Cả 263 mục trong ZIP và SHA-256 khớp gói đã kiểm: `ef9d4fa2e544355a34727584ab2033979999369d362eb0414dbed4b5c6d766f6`.
+
+## 01/12/2026 — Hợp nhất bản của Thuận và Tú
+
+- Nguồn: bản thử PC của Thuận `3657ed3` và bản Tú chờ gộp `38b1bd4`, cùng mốc `1f1f3b9`. Đã xử lý 17 tệp xung đột trên nhánh `codex/hop-nhat-thuan-tu`. Hai commit nguồn được giữ trong lịch sử merge.
+- Bàn soạn giữ mã câu, phiên bản, duyệt và xuất theo vai trò. Gộp kho đề lưới/danh sách, công thức gọn, trích nguồn, theo dõi SSE và nhánh đọc nguồn. Quy tắc ma trận 60 câu dùng chung với Python. Sửa lẻ chỉ cập nhật bằng chứng ở câu đã đổi.
+- Máy chủ Windows dùng AI của quản trị viên và ưu tiên AGY với các kênh dự phòng. Bản cá nhân giữ tuyến riêng. Tài khoản thường xem được tiến trình và bản đề xuất, còn báo cáo kỹ thuật thuộc quyền quản trị. Mật khẩu quản trị nhận lúc khởi chạy, không kèm bộ băm mặc định. [Hướng dẫn máy chủ](../CHAY_MAY_CHU_DUNG_CHUNG.md) và [bàn giao của Tú](../BAN_GIAO_BAN_SUA_LOCAL.md) đã cập nhật.
+- Kiểm Chrome riêng đã qua các ca kho đề, công thức, đổi/duyệt đáp án, nhập ma trận 40/50 câu, luồng bàn soạn và trích nguồn. Kết quả Python/Chrome dùng dữ liệu thử. Kiểm đường truyền và chất lượng model thật trên máy chủ vẫn chờ nghiệm thu.

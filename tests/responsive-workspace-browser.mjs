@@ -18,11 +18,22 @@ try{
   await new Promise(resolve=>setTimeout(resolve,100));
  }
  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
- const page=await browser.newPage({viewport:{width:1260,height:850}});
+ const page=await browser.newPage({viewport:{width:1440,height:850}});
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message)); page.on('console',message=>{if(message.type()==='error')console.log('CONSOLE',message.text());}); page.on('requestfailed',request=>console.log('REQUEST',request.url(),request.failure()));
  await page.goto(base);
  await page.locator('.paper-scroll .paper').waitFor();
+ assert.equal(await page.locator('.design-rail [data-action="exam-rooms"]').count(),0);
+ const paperSize=await page.locator('.document-page').first().evaluate(n=>({width:n.offsetWidth,height:n.offsetHeight}));
+ assert.ok(Math.abs(paperSize.width-794)<=1);
+ assert.ok(paperSize.height>=1122);
+ assert.ok((await page.locator('#paragraph-style').boundingBox()).width>=160);
+ const title=page.locator('.header-title');await title.fill('Đề ngắn');
+ const shortWidth=(await title.boundingBox()).width;await title.fill('Đề kiểm tra học kì môn Toán lớp 12');
+ assert.ok((await title.boundingBox()).width>shortWidth+40);
+ const gap=await page.evaluate(()=>document.querySelector('.saved').getBoundingClientRect().left-document.querySelector('.header-title').getBoundingClientRect().right);
+ assert.ok(gap>=0&&gap<=16,`Title/save gap: ${gap}`);
+ assert.equal(await page.locator('#workflow-status-select option').count(),4);
  const ai=page.locator('header [data-action="toggle-ai"]');
  const close=page.locator('.assistant-head [aria-label="Đóng trợ lý"]');
  const geometry=()=>page.evaluate(()=>{

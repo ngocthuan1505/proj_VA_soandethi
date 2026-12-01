@@ -194,6 +194,13 @@ def connection_config(provider: AgentGeneration, *, mask_gateway_url: bool = Fal
             "maxRepairRounds": extended.maxRepairRounds,
             "agyAvailable": bool(getattr(provider, "agy_available", False)),
             "agyCustomPathSet": bool(getattr(provider, "agy_custom_path", "")),
+            "priorityOrder": ["agy", "deepseek", "gemini", "ollama"],
+            "blindReviewDifferentFamily": True,
+            "agyDiscovery": {
+                "scope": "backend",
+                "automatic": not bool(getattr(provider, "agy_custom_path", "")),
+                "refreshSeconds": 30,
+            },
             "agyModel": getattr(provider, "agy_model", DEFAULT_AGY_ORCHESTRATOR_MODEL)
             or DEFAULT_AGY_ORCHESTRATOR_MODEL,
             "agyFastModel": getattr(provider, "agy_fast_model", DEFAULT_AGY_FAST_MODEL)

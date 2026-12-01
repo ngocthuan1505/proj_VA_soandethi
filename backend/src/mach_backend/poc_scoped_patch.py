@@ -650,6 +650,7 @@ def _build_default_patch_router(
         log,
         circuit_breaker=get_shared_circuit_breaker(),
         time_preset=time_preset,
+        shared_server=bool(getattr(provider, "team_mode", False)),
     )
 
 

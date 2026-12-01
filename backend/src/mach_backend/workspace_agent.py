@@ -908,6 +908,7 @@ class AgentGeneration:
         self.deepseek_spent_session_usd: float = 0.0
         self.deepseek_spent_total_usd: float = 0.0
         self.fixed_router_enabled: bool = True
+        self.team_mode = False
         self.extended_policy: ExtendedRunPolicy = ExtendedRunPolicy()
         self.agy_custom_path: str = ""
         self.agy_model: str = DEFAULT_AGY_ORCHESTRATOR_MODEL
@@ -1082,6 +1083,12 @@ class AgentGeneration:
                 "agyModel": self.agy_model,
                 "agyFastModel": self.agy_fast_model,
                 "agyEffort": self.agy_effort,
+                "agyCustomPath": self.agy_custom_path,
+                "fixedRouterEnabled": self.fixed_router_enabled,
+                "extendedPolicy": self.extended_policy.model_dump(),
+                "autoPilot": self.auto_pilot,
+                "workspaceAiConsent": self.workspace_ai_consent,
+                "gatewayLimits": [self.deepseek_session_limit_usd, self.deepseek_total_limit_usd],
                 "credentialHash": sha256_json(cred_items),
             }
         )
@@ -1101,7 +1108,9 @@ class AgentGeneration:
                 or (
                     bool(api_key)
                     and free_tier
-                    and (has_vertex_keys or (managed and provider_name != "gemini"))
+                    and (
+                        has_vertex_keys or self.team_mode or (managed and provider_name != "gemini")
+                    )
                 )
             )
         )
@@ -1337,6 +1346,7 @@ class AgentGeneration:
                     log,
                     circuit_breaker=get_shared_circuit_breaker(),
                     time_preset=self.extended_policy.timePreset,
+                    shared_server=self.team_mode,
                 )
 
             async def current_call(purpose, body):
@@ -1358,7 +1368,7 @@ class AgentGeneration:
                         ("deepseek_chat",)
                         if explicit_deepseek
                         else MANAGED_GENERATION_ORDER
-                        if managed and generation
+                        if managed and generation and not self.team_mode
                         else ()
                     )
                     async with asyncio.timeout(budget.remaining()):

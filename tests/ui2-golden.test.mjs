@@ -37,8 +37,10 @@ test('T01: xuất Word OMML & PDF giữ công thức và tách rạch bản họ
   const { multiSubjectExam } = JSON.parse(await readFile(fixturePath, 'utf8'));
   const studentHTML = exportHTML(multiSubjectExam, false);
   const teacherHTML = exportHTML(multiSubjectExam, true);
-  assert.ok(!studentHTML.includes(multiSubjectExam.questions[0].explanation));
-  assert.ok(teacherHTML.includes(multiSubjectExam.questions[0].explanation));
+  const solutionStart = 'Hướng dẫn giải chi tiết cho câu hỏi Toán:';
+  assert.ok(!studentHTML.includes(solutionStart));
+  assert.ok(teacherHTML.includes(solutionStart));
+  assert.match(teacherHTML, /<annotation[^>]*>x\s*\+\s*y\s*=\s*9<\/annotation>/);
 
   const studentDocx = await makeDocx(multiSubjectExam, false);
   const teacherDocx = await makeDocx(multiSubjectExam, true);

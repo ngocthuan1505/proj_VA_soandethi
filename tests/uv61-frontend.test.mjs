@@ -306,9 +306,9 @@ test('Whale UX: strictTeacherOnly, in-place SSE, room preflight, exam-room a) pr
 
   const wbSrc = readText('workbench.js');
   assert.ok(wbSrc.includes('paintStreamingReplyInPlace(examId)'));
-  assert.ok(wbSrc.includes('examId:e.id,text,effort:'));
-  assert.ok(wbSrc.includes('modelUsed:result.modelUsed||streamedModel'));
-  assert.ok(wbSrc.includes('retryPrompt:text'));
+  assert.ok(/examId\s*:\s*e\.id,\s*text,\s*effort:/.test(wbSrc));
+  assert.ok(/modelUsed\s*:\s*result\.modelUsed\s*\|\|\s*streamedModel/.test(wbSrc));
+  assert.ok(/retryPrompt\s*:\s*text/.test(wbSrc));
 
   assert.equal(isRoomLaunchBlocked({ready: false, blockingIssues: [{message: 'Thiếu đáp án Câu 1'}]}), true);
   assert.equal(isRoomLaunchBlocked({ready: true, blockingIssues: []}), false);

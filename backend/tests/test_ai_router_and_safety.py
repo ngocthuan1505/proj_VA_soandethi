@@ -550,14 +550,14 @@ def test_fixed_task_router_prioritizes_agy_for_hard_tasks_and_fallbacks_on_error
             "ollama": lambda *_: {"role": "assistant", "content": "{}"},
         },
         log=log,
+        shared_server=True,
     )
     res = asyncio.run(router("repair", {"messages": []}))
     assert res["routedTask"] == "M09_SURGICAL_REPAIR"
     assert res["providerFamily"] == "deepseek_reasoner"
     fallbacks = [e for e in events if e["event"] == "router_fallback"]
-    assert len(fallbacks) == 2
+    assert len(fallbacks) == 1
     assert fallbacks[0]["fromFamily"] == "agy"
-    assert fallbacks[1]["fromFamily"] == "gemini_hydrogen"
     decisions = [e for e in events if e["event"] == "router_decision"]
     assert len(decisions) == 1 and decisions[0]["providerFamily"] == "deepseek_reasoner"
 
@@ -876,49 +876,20 @@ def test_fixed_task_router_includes_gateway_cross_in_m06_and_m11():
             "deepseek_chat": lambda *_: {"content": "c"},
             "gateway_cross": lambda *_: {"content": "cross"},
             "ollama": lambda *_: {"content": "o"},
-        }
+        },
+        shared_server=True,
     )
     m06_from_ds = router.candidate_chain("M06_BLIND_SOLVE", generator_family="deepseek_chat")
     assert "gateway_cross" in m06_from_ds
-    assert m06_from_ds.index("gateway_cross") < m06_from_ds.index("deepseek_reasoner")
+    assert "gateway_cross" in m06_from_ds
+    assert "deepseek_reasoner" not in m06_from_ds
 
-    m11 = router.candidate_chain("M11_FLEXIBLE_CHAT")
-    assert m11[:9] == [
-        "agy",
-        "deepseek_chat",
-        "gemini_flash",
-        "deepseek_reasoner",
-        "gemini_pro",
-        "gemini_hydrogen",
-        "gemini",
-        "gateway_cross",
-        "ollama",
-    ]
-    m11_fast = router.candidate_chain("M11_FLEXIBLE_CHAT", time_preset="fast")
-    assert m11_fast[:9] == [
-        "deepseek_chat",
-        "gemini_flash",
-        "agy",
-        "ollama",
-        "gemini_pro",
-        "gemini_hydrogen",
-        "gemini",
-        "deepseek_reasoner",
-        "gateway_cross",
-    ]
-    assert "gateway_cross" in m11
-    m11_deep = router.candidate_chain("M11_FLEXIBLE_CHAT", time_preset="deep")
-    assert m11_deep[:8] == [
-        "agy",
-        "deepseek_reasoner",
-        "gemini_pro",
-        "gemini_hydrogen",
-        "deepseek_chat",
-        "gemini_flash",
-        "gemini",
-        "gateway_cross",
-    ]
-    assert "ollama" in m11_deep
+    for preset in ("fast", "standard", "deep"):
+        chain = router.candidate_chain("M11_FLEXIBLE_CHAT", time_preset=preset)
+        assert chain[0] == "agy"
+        assert chain[-1] == "ollama"
+        assert chain.index("deepseek_reasoner") < chain.index("gemini_flash")
+        assert "gateway_cross" in chain
 
 
 def test_vertex_api_disabled_403_falls_back_to_generativelanguage_for_aq_key(tmp_path):
@@ -1079,7 +1050,8 @@ def test_fixed_task_router_fast_chat_prioritizes_fast_models_and_keeps_default_m
             "deepseek_chat": mk("deepseek_chat", fail=True),
             "gemini": mk("gemini"),
             "ollama": mk("ollama"),
-        }
+        },
+        shared_server=True,
     )
     # standard & deep/extended ưu tiên agy đầu tiên; fast ưu tiên deepseek_chat -> gemini_flash
     # -> agy -> ollama (luôn đẩy agy trước ollama).
@@ -1088,15 +1060,15 @@ def test_fixed_task_router_fast_chat_prioritizes_fast_models_and_keeps_default_m
     assert router.candidate_chain("M11_FLEXIBLE_CHAT", time_preset="deep")[0] == "agy"
     fast_chain = router.candidate_chain("M11_FLEXIBLE_CHAT", fast_chat=True)
     assert (
-        fast_chain.index("deepseek_chat")
+        fast_chain.index("agy")
+        < fast_chain.index("deepseek_chat")
         < fast_chain.index("gemini_flash")
-        < fast_chain.index("agy")
         < fast_chain.index("ollama")
     )
 
     res = asyncio.run(router("chat", {"messages": [], "fast_chat": True}))
     assert res["providerFamily"] == "agy"
-    assert called == ["deepseek_chat", "agy"]
+    assert called == ["agy"]
 
 
 def test_custom_gateway_merges_system_prompt_into_first_user_message(tmp_path):

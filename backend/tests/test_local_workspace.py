@@ -146,7 +146,11 @@ def test_personal_lesson_cannot_be_submitted_after_its_rights_are_revoked(worksp
     )
     blocked = client.post(
         prefix + "/proposals/generate",
-        json={**approval.json(), "consent": True, "requestId": str(uuid4())},
+        json={
+            **{k: v for k, v in approval.json().items() if k not in {"sourceMode", "sourceNotice"}},
+            "consent": True,
+            "requestId": str(uuid4()),
+        },
     )
     assert blocked.status_code == 403, blocked.text
     assert blocked.json()["detail"]["code"] == "source_license_restricted"
@@ -223,7 +227,7 @@ def generate(client, exam):
             .get("fingerprint", "legacy")
         },
         json={
-            **approval.json(),
+            **{k: v for k, v in approval.json().items() if k not in {"sourceMode", "sourceNotice"}},
             "requestId": str(uuid4()),
             "consent": True,
             "requireEvidence": True,
@@ -311,7 +315,7 @@ def test_matrix_uses_exact_stored_page_and_preserves_provenance(workspace):
     request = client.post(
         prefix + "/proposals/generate",
         json={
-            **approval.json(),
+            **{k: v for k, v in approval.json().items() if k not in {"sourceMode", "sourceNotice"}},
             "requestId": str(uuid4()),
             "consent": True,
             "requireEvidence": True,
@@ -731,7 +735,12 @@ def test_config_change_waits_for_active_task(workspace, tmp_path):
         prefix = "/api/exams/" + exam["id"] + "/proposals/"
         submitted = client.post(
             prefix + "generate",
-            json={**approval, "requestId": str(uuid4()), "consent": True, "requireEvidence": True},
+            json={
+                **{k: v for k, v in approval.items() if k not in {"sourceMode", "sourceNotice"}},
+                "requestId": str(uuid4()),
+                "consent": True,
+                "requireEvidence": True,
+            },
             headers={"X-PoC-Config": config["fingerprint"]},
         )
         assert submitted.status_code == 202

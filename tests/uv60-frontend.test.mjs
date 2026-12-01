@@ -70,8 +70,8 @@ test('UV60 BUG-P1-05: Nhãn thời gian đồng nhất, không gắn cứng nhà
     assert.ok(usabilityJs.includes(label), label);
   }
   const workbenchSrc = readText('workbench.js');
-  assert.ok(workbenchSrc.includes('teacherFilesOnly:Boolean(e.strictTeacherOnly)'));
-  assert.ok(workbenchSrc.includes('fallbackFrom:result.fallbackFrom'));
+  assert.ok(/teacherFilesOnly\s*:\s*Boolean\(e\.strictTeacherOnly\)/.test(workbenchSrc));
+  assert.ok(/fallbackFrom\s*:\s*result\.fallbackFrom/.test(workbenchSrc));
 
   const css = readText('assets/layout.css');
   assert.match(css, /#matrix-live-steps[^}]*list-style:\s*none/);

@@ -1,3 +1,4 @@
+import {randomUUID} from './uuid.js';
 const TAB_SESSION_KEY='mach-storage-tab';
 let tabIdPromise;
 function claimTabId(locks,id){
@@ -19,7 +20,7 @@ function tabId(){
   const locks=globalThis.window?.navigator?.locks;
   // Một tab được nhân bản có thể nhận bản sao sessionStorage của tab nguồn; lỗi API Web Locks không đồng nghĩa khóa đang bận.
   if(id&&(!locks||await claimTabId(locks,id)!=='busy'))return id;
-  id=crypto.randomUUID();
+  id=randomUUID();
   if(locks)await claimTabId(locks,id);
   try{session?.setItem(TAB_SESSION_KEY,id);}catch{}
   return id;
@@ -250,7 +251,7 @@ export async function get(key,{requireRemote=false}={}){
  return latest?latest.value:localGet(ctx,key);
 }
 export function put(key,value){
- const ctx=active,record={id:crypto.randomUUID(),value:structuredClone(value),base:key==='state'?ctx.revision:0};
+ const ctx=active,record={id:randomUUID(),value:structuredClone(value),base:key==='state'?ctx.revision:0};
  if(ctx.restoring)return Promise.reject(Error('Đang khôi phục kho. Chờ hoàn tất trước khi sửa.'));
  if(key==='state'&&ctx.stateConflict)record.conflict=true;
  ctx.pending.set(key,record);

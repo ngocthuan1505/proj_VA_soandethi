@@ -94,10 +94,10 @@ try{
  await page.keyboard.press('Escape');
  await page.locator('.stem-editor .tiptap').first().click();
  await page.locator('.editor-toolbar [data-action="formula"]').click();
- await page.locator('#catalog-subject').waitFor();
- assert.ok(await page.locator('#catalog-subject option').count()>4);
- await page.locator('.composer-advanced summary').click();
- await page.locator('#inline-math-input').fill('x^2+1');
+ await page.waitForFunction(()=>typeof document.querySelector('#visual-math-input')?.insert==='function'&&document.querySelector('.fp-tabs'));
+ assert.equal(await page.locator('.compact-formula').count(),1);
+ assert.equal(await page.locator('.fp-tabs [role=tab]').count(),5);
+ await page.locator('#visual-math-input').evaluate(n=>{n.value='x^2+1';n.dispatchEvent(new Event('input',{bubbles:true}));});
  await page.locator('#composer-save').click();
  await page.locator('.composer-shell').waitFor({state:'hidden'});
  assert.ok(await page.locator('.math-atom').count()>0);
