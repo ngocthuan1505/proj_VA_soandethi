@@ -8,6 +8,12 @@ Trợ lý soạn đề thi tiếng Việt. Hệ thống dùng FastAPI cho backen
 
 [Hướng dẫn chạy, demo và log](HUONG_DAN_TEST_NHOM.md) · [Bảng kiểm thử bản 13](docs/testing/NGHIEM_THU_BAN_13.md) · [Nghiệm thu ứng viên 48/49](docs/testing/NGHIEM_THU_UNG_VIEN_48.md) · [Bảng tiến độ nhóm](https://github.com/users/ngocthuan1505/projects/1/views/1)
 
+## Chạy máy chủ dùng chung
+
+**Người vận hành** · [Cài và chạy máy chủ Windows cho nhóm](docs/CHAY_MAY_CHU_DUNG_CHUNG.md) · [Xem các phần Tú bàn giao](docs/BAN_GIAO_BAN_SUA_LOCAL.md).
+
+**Giáo viên** · Mở link do người vận hành gửi, đăng nhập bằng tài khoản riêng rồi [bắt đầu soạn đề](docs/CHAY_MAY_CHU_DUNG_CHUNG.md#giáo-viên-bắt-đầu-từ-đâu).
+
 ## Sửa app từ source
 
 Mới đọc mã nguồn? Mở [bản tóm tắt repo trong 5 phút](DOC_REPO_TRONG_5_PHUT.md). **Thành viên mới:** [Cẩm nang có link task và cách bật app](docs/team/HUONG_DAN_GUI_DISCORD.md) · [PDF để gửi Discord](docs/team/HUONG_DAN_NHOM_SOAN_DE_THI.pdf).
