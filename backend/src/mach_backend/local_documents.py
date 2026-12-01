@@ -747,6 +747,14 @@ def exam_html(
             )
         if teacher:
             label = saved_answer_label(q)
+            sol_mode = str((exam.get("layout") or {}).get("solutionMode") or "both").strip().lower()
+            raw_steps = [
+                str(s).strip()
+                for s in (q.get("solutionSteps") or ())
+                if isinstance(s, str) and str(s).strip()
+            ]
+            show_short = sol_mode != "steps" or not raw_steps
+            show_steps = sol_mode in {"both", "steps"} and bool(raw_steps)
             body += (
                 "<p><b>"
                 + (
@@ -754,10 +762,20 @@ def exam_html(
                     if q.get("type") == "essay"
                     else "Đáp án " + inline_html(label)
                 )
-                + ".</b> "
-                + field(q.get("explanation"), q.get("explanationDoc"))
+                + ".</b>"
+                + (
+                    (" " + field(q.get("explanation"), q.get("explanationDoc")))
+                    if show_short
+                    else ""
+                )
                 + "</p>"
             )
+            if show_steps:
+                body += (
+                    '<div class="solution-steps-box"><p><b>Giải từng bước:</b></p><ol>'
+                    + "".join("<li>" + field(step, None) + "</li>" for step in raw_steps)
+                    + "</ol></div>"
+                )
             for e in q.get("evidence", []):
                 body += "<blockquote>" + plain(e.get("quote")) + "</blockquote>"
             if q.get("rubric"):

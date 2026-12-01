@@ -430,21 +430,36 @@ def classify_micro_task(
     return M04_GEN_STANDARD
 
 
+IMMEDIATE_COOLDOWN_ERROR_CODES = frozenset(
+    {
+        "rate_limited",
+        "provider_quota",
+        "provider_auth",
+        "provider_timeout",
+        "provider_unavailable",
+        "unsupported_model",
+    }
+)
+
+
 class CircuitBreaker:
-    """Ngắt mạch tạm thời họ provider gặp lỗi liên tiếp (an toàn đa luồng)."""
+    """Ngắt mạch tạm thời họ provider gặp lỗi liên tiếp hoặc lỗi cứng (429/401/5xx/timeout)."""
 
     def __init__(
         self,
         failure_threshold: int = 3,
         window_seconds: float = 60.0,
         cooldown_seconds: float = 120.0,
+        fast_cooldown_seconds: float = 60.0,
     ) -> None:
         self.failure_threshold = max(1, int(failure_threshold))
         self.window_seconds = float(window_seconds)
         self.cooldown_seconds = float(cooldown_seconds)
+        self.fast_cooldown_seconds = max(1.0, float(fast_cooldown_seconds))
         self._lock = threading.RLock()
         self._failures: dict[str, list[float]] = {}
         self._open_until: dict[str, float] = {}
+        self._open_reason: dict[str, str] = {}
 
     def is_open(self, family: str) -> bool:
         with self._lock:
@@ -454,6 +469,7 @@ class CircuitBreaker:
             if time.monotonic() >= until:
                 self._open_until.pop(family, None)
                 self._failures.pop(family, None)
+                self._open_reason.pop(family, None)
                 return False
             return True
 
@@ -461,16 +477,60 @@ class CircuitBreaker:
         with self._lock:
             self._failures.pop(family, None)
             self._open_until.pop(family, None)
+            self._open_reason.pop(family, None)
 
-    def record_failure(self, family: str) -> None:
+    def record_failure(
+        self,
+        family: str,
+        *,
+        reason: str | None = None,
+        http_status: int | None = None,
+    ) -> None:
         now = time.monotonic()
         with self._lock:
+            is_hard = bool(
+                reason in IMMEDIATE_COOLDOWN_ERROR_CODES
+                or (
+                    reason == "provider_http_error"
+                    and isinstance(http_status, int)
+                    and http_status >= 500
+                )
+            )
+            if is_hard:
+                self._open_until[family] = max(
+                    self._open_until.get(family, 0.0), now + self.fast_cooldown_seconds
+                )
+                self._open_reason[family] = reason or f"http_{http_status}"
+                return
             cutoff = now - self.window_seconds
             recent = [ts for ts in self._failures.get(family, []) if ts >= cutoff]
             recent.append(now)
             self._failures[family] = recent
             if len(recent) >= self.failure_threshold:
                 self._open_until[family] = now + self.cooldown_seconds
+                self._open_reason[family] = reason or "repeated_failures"
+
+    def snapshot(self) -> dict[str, dict[str, Any]]:
+        """Trả trạng thái các kênh đang tạm nghỉ (cooldown) cho giao diện quản trị."""
+        now = time.monotonic()
+        out: dict[str, dict[str, Any]] = {}
+        with self._lock:
+            expired: list[str] = []
+            for family, until in self._open_until.items():
+                remaining = until - now
+                if remaining <= 0:
+                    expired.append(family)
+                else:
+                    out[family] = {
+                        "open": True,
+                        "cooldownRemainingSeconds": max(1, int(round(remaining))),
+                        "reason": self._open_reason.get(family, "cooldown"),
+                    }
+            for family in expired:
+                self._open_until.pop(family, None)
+                self._failures.pop(family, None)
+                self._open_reason.pop(family, None)
+        return out
 
 
 _SHARED_CIRCUIT_LOCK = threading.Lock()
@@ -934,7 +994,9 @@ class FixedTaskRouter:
                             httpStatus=error.http_status,
                         )
                     raise sanitized_error from None
-                self.circuit_breaker.record_failure(family)
+                self.circuit_breaker.record_failure(
+                    family, reason=error.code, http_status=error.http_status
+                )
                 last_error = sanitized_error
                 if remaining_time and error.code in {"provider_quota", "rate_limited"}:
                     quota_error = AIError(

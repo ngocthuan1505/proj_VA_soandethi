@@ -299,6 +299,9 @@ def field_inputs(exam, teacher):
         if teacher:
             yield saved_answer_label(q), None, None
             yield q.get("explanation", ""), q.get("explanationDoc"), None
+            for step_text in q.get("solutionSteps") or ():
+                if isinstance(step_text, str) and step_text.strip():
+                    yield step_text, None, None
             yield from ((r.get("text", ""), r.get("richDoc"), None) for r in q.get("rubric", []))
 
 
@@ -450,7 +453,19 @@ class WordWriter:
             line_height = min(2.5, max(1.0, float(raw_line_height)))
         self.font_name = font
         self.font_size = size
-        self.mcq_columns = 2 if layout.get("mcqColumns") == 2 else 1
+        self.content_width_mm = max(100.0, float(width) - float(margins[1]) - float(margins[3]))
+        self.official_header = bool(
+            layout.get("officialHeader")
+            or str(exam.get("department") or "").strip()
+            or str(exam.get("variantCode") or "").strip()
+        )
+        self.mcq_columns = (
+            4 if layout.get("mcqColumns") == 4 else (2 if layout.get("mcqColumns") == 2 else 1)
+        )
+        raw_mcq_layout = str(layout.get("mcqLayout") or "").strip().lower()
+        self.mcq_layout = raw_mcq_layout or ("fixed" if self.mcq_columns > 1 else "single")
+        raw_sol_mode = str(layout.get("solutionMode") or "both").strip().lower()
+        self.solution_mode = raw_sol_mode if raw_sol_mode in {"short", "steps", "both"} else "both"
         self._apply_page_chrome(section, layout)
         for name in (
             "Normal",
@@ -503,7 +518,7 @@ class WordWriter:
     def _apply_page_chrome(self, section, layout: dict[str, Any]) -> None:
         header_text = str(layout.get("headerText") or "").strip()
         footer_text = str(layout.get("footerText") or "").strip()
-        show_pages = bool(layout.get("showPageNumbers"))
+        show_pages = layout.get("showPageNumbers") is not False
         watermark = str(layout.get("watermarkText") or "").strip()
         watermark_image = layout.get("watermarkImage")
         has_wm_image = isinstance(watermark_image, str) and bool(watermark_image.strip())
@@ -782,12 +797,9 @@ class WordWriter:
         table = container.add_table(rows=len(rows), cols=columns)
         table.style = "Table Grid"
         table.autofit = False
-        available = getattr(container, "width", None) or Mm(174)
-        for col in table.columns:
-            col.width = Inches(available / 914400 / columns)
-        for row in table.rows:
-            for cell in row.cells:
-                cell.width = Inches(available / 914400 / columns)
+        available = getattr(container, "width", None) or Mm(self.content_width_mm)
+        col_mm = (available / 36000.0) / columns
+        self._apply_table_layout(table, [col_mm] * columns)
         for r, c, height, width, node in positions:
             cell = table.cell(r, c)
             if height > 1 or width > 1:
@@ -822,9 +834,32 @@ class WordWriter:
             for run in p.runs:
                 run.italic = True
 
-    def _write_mcq_two_column(self, options: list[str], docs: list[Any]) -> None:
-        tbl = self.doc.add_table(rows=2, cols=2)
-        tbl.autofit = False
+    @staticmethod
+    def _apply_table_layout(tbl: Any, col_widths_mm: list[float]) -> None:
+        """Gắn tblGrid rõ ràng và cantSplit cho mọi hàng bảng để chống tách dòng khi in."""
+        tbl_el = tbl._tbl
+        old_grid = tbl_el.find(qn("w:tblGrid"))
+        if old_grid is not None:
+            tbl_el.remove(old_grid)
+        grid = OxmlElement("w:tblGrid")
+        for w_mm in col_widths_mm:
+            grid_col = OxmlElement("w:gridCol")
+            grid_col.set(qn("w:w"), str(max(240, int(round(w_mm / 25.4 * 1440)))))
+            grid.append(grid_col)
+        tbl_pr = tbl_el.find(qn("w:tblPr"))
+        insert_pos = list(tbl_el).index(tbl_pr) + 1 if tbl_pr is not None else 0
+        tbl_el.insert(insert_pos, grid)
+        for col, w_mm in zip(tbl.columns, col_widths_mm, strict=False):
+            col.width = Mm(w_mm)
+        for row in tbl.rows:
+            tr_pr = row._tr.get_or_add_trPr()
+            if tr_pr.find(qn("w:cantSplit")) is None:
+                tr_pr.append(OxmlElement("w:cantSplit"))
+            for cell, w_mm in zip(row.cells, col_widths_mm, strict=False):
+                cell.width = Mm(w_mm)
+
+    @staticmethod
+    def _set_borderless_table(tbl: Any) -> None:
         tbl_pr = tbl._tbl.tblPr
         borders = OxmlElement("w:tblBorders")
         for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
@@ -832,12 +867,39 @@ class WordWriter:
             el.set(qn("w:val"), "none")
             borders.append(el)
         tbl_pr.append(borders)
-        col_width = Mm(87)
-        for col in tbl.columns:
-            col.width = col_width
+
+    def _choose_mcq_columns(self, options: list[str], docs: list[Any]) -> int:
+        if len(options) != 4:
+            return 1
+        if self.mcq_layout == "fixed":
+            return self.mcq_columns
+        if self.mcq_layout != "auto":
+            return 1
+        for idx, opt in enumerate(options):
+            text = str(opt or "").strip()
+            if "\n" in text:
+                return 1
+            doc = docs[idx] if idx < len(docs) else None
+            if isinstance(doc, dict):
+                raw_json = json.dumps(doc, ensure_ascii=False)
+                if '"table"' in raw_json or '"image"' in raw_json:
+                    return 1
+        max_len = max((len(str(o or "").strip()) for o in options), default=0)
+        if max_len <= 14:
+            return 4
+        if max_len <= 38:
+            return 2
+        return 1
+
+    def _write_mcq_grid(self, options: list[str], docs: list[Any], cols: int) -> None:
+        rows = 1 if cols == 4 else 2
+        tbl = self.doc.add_table(rows=rows, cols=cols)
+        tbl.autofit = False
+        self._set_borderless_table(tbl)
+        col_mm = self.content_width_mm / cols
+        self._apply_table_layout(tbl, [col_mm] * cols)
         for j, option in enumerate(options[:4]):
-            cell = tbl.cell(j // 2, j % 2)
-            cell.width = col_width
+            cell = tbl.cell(j // cols, j % cols)
             cell._tc.clear_content()
             self.field(
                 option,
@@ -847,6 +909,97 @@ class WordWriter:
             )
             if len(cell._tc) == 0 or cell._tc[-1].tag != qn("w:p"):
                 cell.add_paragraph()
+
+    def _write_official_header(self, e: dict[str, Any]) -> None:
+        """Tiêu đề hành chính 2 cột chuẩn Nghị định 30/2020/NĐ-CP & Bộ GD&ĐT."""
+        left_w = round(self.content_width_mm * 0.44, 1)
+        right_w = round(self.content_width_mm - left_w, 1)
+        tbl = self.doc.add_table(rows=1, cols=2)
+        tbl.autofit = False
+        self._set_borderless_table(tbl)
+        self._apply_table_layout(tbl, [left_w, right_w])
+
+        left_cell, right_cell = tbl.cell(0, 0), tbl.cell(0, 1)
+        left_cell._tc.clear_content()
+        right_cell._tc.clear_content()
+
+        dept = str(e.get("department") or "").strip()
+        school = str(e.get("school") or "TRƯỜNG HỌC").strip()
+        if dept:
+            p_dept = left_cell.add_paragraph()
+            p_dept.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_dept.paragraph_format.space_after = Pt(1)
+            r_dept = p_dept.add_run(dept.upper())
+            r_dept.font.size = Pt(max(10, self.font_size - 2))
+        p_school = left_cell.add_paragraph()
+        p_school.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_school.paragraph_format.space_after = Pt(2)
+        r_school = p_school.add_run(school.upper())
+        r_school.bold = True
+        r_school.font.size = Pt(max(11, self.font_size - 1))
+        p_rule = left_cell.add_paragraph()
+        p_rule.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_rule.paragraph_format.space_after = Pt(2)
+        p_rule.add_run("—————").font.size = Pt(10)
+
+        p_title = right_cell.add_paragraph()
+        p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_title.paragraph_format.space_after = Pt(2)
+        r_title = p_title.add_run(str(e.get("title", "ĐỀ KIỂM TRA")).upper())
+        r_title.bold = True
+        r_title.font.size = Pt(self.font_size)
+
+        subject = str(e.get("subject", "") or "").strip()
+        grade = str(e.get("grade", "") or "").strip()
+        minutes = str(e.get("minutes", "") or "").strip()
+        meta_parts = [
+            f"Môn: {subject}" if subject else "",
+            f"Lớp {grade}" if grade else "",
+        ]
+        p_meta = right_cell.add_paragraph()
+        p_meta.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_meta.paragraph_format.space_after = Pt(1)
+        r_meta = p_meta.add_run(" · ".join(part for part in meta_parts if part))
+        r_meta.bold = True
+        r_meta.font.size = Pt(max(11, self.font_size - 1))
+
+        if minutes:
+            p_time = right_cell.add_paragraph()
+            p_time.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_time.paragraph_format.space_after = Pt(2)
+            r_time = p_time.add_run(
+                f"Thời gian làm bài: {minutes} phút (không kể thời gian phát đề)"
+            )
+            r_time.italic = True
+            r_time.font.size = Pt(max(10, self.font_size - 2))
+
+        variant_code = str(e.get("variantCode") or "").strip()
+        if variant_code:
+            p_code = right_cell.add_paragraph()
+            p_code.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_code.paragraph_format.space_before = Pt(3)
+            p_code.paragraph_format.space_after = Pt(2)
+            border_xml = (
+                '<w:pBdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:top w:val="single" w:sz="8" w:space="3" w:color="111111"/>'
+                '<w:left w:val="single" w:sz="8" w:space="6" w:color="111111"/>'
+                '<w:bottom w:val="single" w:sz="8" w:space="3" w:color="111111"/>'
+                '<w:right w:val="single" w:sz="8" w:space="6" w:color="111111"/>'
+                "</w:pBdr>"
+            )
+            self._apply_box_style(p_code._p, border_xml, "FFFFFF")
+            r_code = p_code.add_run(f"Mã đề {variant_code}")
+            r_code.bold = True
+            r_code.font.size = Pt(max(11, self.font_size - 1))
+
+        p_rec = self.doc.add_paragraph()
+        p_rec.alignment = WD_ALIGN_PARAGRAPH.CENTER if self.teacher else WD_ALIGN_PARAGRAPH.LEFT
+        p_rec.paragraph_format.space_before = Pt(6)
+        p_rec.paragraph_format.space_after = Pt(6)
+        r_rec = p_rec.add_run(recipient_line(self.teacher))
+        if self.teacher:
+            r_rec.bold = True
+            r_rec.font.color.rgb = RGBColor(15, 76, 129)
 
     @staticmethod
     def _apply_box_style(p_el: Any, border_xml: str, fill_hex: str) -> None:
@@ -971,14 +1124,19 @@ class WordWriter:
                     "Ghi chú: ",
                     "Đề thi đang ở trạng thái bản nháp; cần kiểm tra lại trước khi phát.",
                 )
-        self.doc.add_paragraph(str(e.get("school", ""))).alignment = WD_ALIGN_PARAGRAPH.CENTER
-        self.doc.add_paragraph(
-            str(e.get("title", "Đề thi")), style="Title"
-        ).alignment = WD_ALIGN_PARAGRAPH.CENTER
-        self.doc.add_paragraph(
-            f"Môn {e.get('subject', '')} · Lớp {e.get('grade', '')} · {e.get('minutes', '')} phút"
-        ).alignment = WD_ALIGN_PARAGRAPH.CENTER
-        self.doc.add_paragraph(recipient_line(self.teacher))
+        if self.official_header:
+            self._write_official_header(e)
+        else:
+            self.doc.add_paragraph(str(e.get("school", ""))).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            self.doc.add_paragraph(
+                str(e.get("title", "Đề thi")), style="Title"
+            ).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            meta_line = (
+                f"Môn {e.get('subject', '')} · Lớp {e.get('grade', '')} · "
+                f"{e.get('minutes', '')} phút"
+            )
+            self.doc.add_paragraph(meta_line).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            self.doc.add_paragraph(recipient_line(self.teacher))
         self.field(e.get("instructions", ""))
         if e.get("quote", {}).get("text"):
             self.field(e["quote"]["text"])
@@ -1064,12 +1222,17 @@ class WordWriter:
                     stem,
                     flags=re.IGNORECASE,
                 )
+            stem_start_idx = len(self.doc.paragraphs)
             self.field(
                 stem,
                 q.get("richDoc"),
                 q.get("runs"),
                 prefix=f"{'Bài' if q.get('type') == 'essay' else 'Câu'} {i}{score}. ",
             )
+            if q.get("options") and len(self.doc.paragraphs) > stem_start_idx:
+                for sp in self.doc.paragraphs[stem_start_idx:]:
+                    sp.paragraph_format.keep_together = True
+                self.doc.paragraphs[-1].paragraph_format.keep_with_next = True
             for f in q.get("formulas", []):
                 self.inline(self.doc.add_paragraph(), {"type": "mathInline", "attrs": f})
             for table in q.get("tables", []):
@@ -1118,24 +1281,43 @@ class WordWriter:
                 self.figure_at += 1
             options = q.get("options", [])
             docs = q.get("optionDocs") or []
-            if (
-                self.mcq_columns == 2
-                and q.get("type", "mcq") == "mcq"
-                and isinstance(options, list)
-                and len(options) == 4
-            ):
-                self._write_mcq_two_column(options, docs)
+            mcq_cols = (
+                self._choose_mcq_columns(options, docs)
+                if q.get("type", "mcq") == "mcq" and isinstance(options, list) and len(options) == 4
+                else 1
+            )
+            if mcq_cols in {2, 4}:
+                self._write_mcq_grid(options, docs, mcq_cols)
             else:
                 for j, option in enumerate(options):
+                    opt_start = len(self.doc.paragraphs)
                     self.field(
                         option,
                         docs[j] if j < len(docs) else None,
                         prefix=f"{chr(65 + j)}. ",
                     )
+                    for op in self.doc.paragraphs[opt_start:]:
+                        op.paragraph_format.keep_together = True
             if self.teacher:
                 answer = saved_answer_label(q)
                 self.field("Lời giải tham khảo" if q.get("type") == "essay" else "Đáp án " + answer)
-                self.field(q.get("explanation", ""), q.get("explanationDoc"))
+                raw_steps = [
+                    str(step).strip()
+                    for step in (q.get("solutionSteps") or ())
+                    if isinstance(step, str) and str(step).strip()
+                ]
+                if self.solution_mode != "steps" or not raw_steps:
+                    self.field(q.get("explanation", ""), q.get("explanationDoc"))
+                if self.solution_mode in {"both", "steps"} and raw_steps:
+                    p_steps_head = self.doc.add_paragraph()
+                    p_steps_head.paragraph_format.keep_with_next = True
+                    p_steps_head.paragraph_format.space_before = Pt(3)
+                    p_steps_head.paragraph_format.space_after = Pt(2)
+                    r_sh = p_steps_head.add_run("Giải từng bước:")
+                    r_sh.bold = True
+                    r_sh.font.color.rgb = RGBColor(15, 76, 129)
+                    for step_idx, step_text in enumerate(raw_steps, 1):
+                        self.field(step_text, prefix=f"Bước {step_idx}. ")
                 if q.get("rubric"):
                     self.doc.add_heading("Hướng dẫn chấm", level=2)
                     rows = [
@@ -1179,7 +1361,18 @@ class WordWriter:
                     self.field(evidence.get("quote", ""))
                 for warn in match_question_warnings(q, i, self.draft_warnings):
                     self._add_draft_paragraph("Lưu ý rà soát: ", format_draft_warning(warn))
-        self.doc.add_paragraph("— Hết —").alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_end = self.doc.add_paragraph()
+        p_end.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_end.paragraph_format.space_before = Pt(10)
+        p_end.add_run("——— HẾT ———").bold = True
+        if self.official_header and not self.teacher:
+            p_note = self.doc.add_paragraph()
+            p_note.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r_note = p_note.add_run(
+                "(Thí sinh không được sử dụng tài liệu. Cán bộ coi thi không giải thích gì thêm.)"
+            )
+            r_note.italic = True
+            r_note.font.size = Pt(max(10, self.font_size - 2))
         output = io.BytesIO()
         self.doc.save(output)
         if output.tell() > 30 * 1024 * 1024:

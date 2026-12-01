@@ -26,9 +26,14 @@ def page_geometry(layout):
         return max(5.0, min(50.0, float(value)))
 
     old = layout.get("pageMargin")
-    legacy = number(old / (920 / 210), 18.0) if type(old) in (int, float) else 18.0
+    has_legacy = type(old) in (int, float)
+    legacy = number(old / (920 / 210), 18.0) if has_legacy else None
+    # Mặc định theo chuẩn Nghị định 30/2020/NĐ-CP khổ A4:
+    # trên 20mm, phải 18mm, dưới 20mm, trái 28mm.
+    nd30_defaults = {"Top": 20.0, "Right": 18.0, "Bottom": 20.0, "Left": 28.0}
     margins = [
-        number(layout.get("margin" + side), legacy) for side in ("Top", "Right", "Bottom", "Left")
+        number(layout.get("margin" + side), legacy if legacy is not None else nd30_defaults[side])
+        for side in ("Top", "Right", "Bottom", "Left")
     ]
     color = layout.get("pageColor", "#ffffff")
     if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):

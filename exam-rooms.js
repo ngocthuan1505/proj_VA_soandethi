@@ -1042,6 +1042,15 @@ function buildShareTabHTML(room) {
             </div>
           </div>
 
+          <div class="er-hint-box" data-er-classroom-panel="1" style="display:flex;flex-direction:column;gap:8px;">
+            <div><strong>Tái sử dụng Google Classroom &amp; Google Forms:</strong> Giao nhanh link phòng thi này vào lớp Google Classroom (giữ đầy đủ công thức Toán/KaTeX, hẹn giờ &amp; chấm tự luận), hoặc tạo bản Google Forms trắc nghiệm bằng 1 chạm.</div>
+            <div class="er-btn-row">
+              <a class="er-btn er-btn-soft er-btn-sm" href="${esc(buildGoogleClassroomShareUrl({ url: primaryJoinUrl, title: room.title || 'Bài kiểm tra trực tuyến', body: `Mã vào phòng: ${room.roomCode}${room.classLabel ? ' · Lớp ' + room.classLabel : ''}` }))}" target="_blank" rel="noopener noreferrer" data-er-classroom-share="1" style="text-decoration:none;">Giao lên Google Classroom</a>
+              <button type="button" class="er-btn er-btn-sm" data-er-action="export-google-forms">Xuất Google Forms (Apps Script)</button>
+              <button type="button" class="er-btn er-btn-sm" data-er-action="export-classroom-csv">Xuất CSV điểm Classroom</button>
+            </div>
+          </div>
+
           ${
             room.allowLan
               ? `<div class="er-hint-box">
@@ -1246,6 +1255,7 @@ function buildMonitorTabHTML(room) {
             Tự động làm mới (5 giây)
           </label>
           <button type="button" class="er-btn er-btn-sm" data-er-action="export-csv">Xuất CSV (UTF-8 BOM)</button>
+          <button type="button" class="er-btn er-btn-sm" data-er-action="export-classroom-csv">CSV Google Classroom</button>
           <button type="button" class="er-btn er-btn-sm" data-er-action="refresh-room">Làm mới ngay</button>
         </div>
       </div>
@@ -1702,6 +1712,7 @@ function buildAnalyticsTabHTML(room) {
         <div class="er-btn-row">
           <button type="button" class="er-btn er-btn-sm" data-er-action="refresh-analytics">Cập nhật số liệu</button>
           <button type="button" class="er-btn er-btn-sm" data-er-action="export-csv">Xuất CSV (UTF-8 BOM)</button>
+          <button type="button" class="er-btn er-btn-sm" data-er-action="export-classroom-csv">CSV Google Classroom</button>
           <button type="button" class="er-btn er-btn-primary" data-er-action="export-xlsx">Tải bảng điểm Excel (.xlsx)</button>
         </div>
       </div>
@@ -2750,6 +2761,116 @@ export function buildRoomCsvUTF8Bom(room, attempts = []) {
   return '\uFEFF' + rows.join('\r\n');
 }
 
+export function buildGoogleClassroomShareUrl({ url = '', title = '', body = '' } = {}) {
+  const safeUrl = /^https?:\/\//i.test(String(url || '').trim()) ? String(url).trim() : '';
+  const params = new URLSearchParams();
+  if (safeUrl) params.set('url', safeUrl);
+  if (String(title || '').trim()) params.set('title', String(title).trim().slice(0, 200));
+  if (String(body || '').trim()) params.set('body', String(body).trim().slice(0, 400));
+  return `https://classroom.google.com/share?${params.toString()}`;
+}
+
+export function buildGoogleClassroomCsvUTF8Bom(room, attempts = []) {
+  const header = [
+    'Student Name',
+    'Class',
+    'Student Code',
+    'Score',
+    'Max Points',
+    'Percent',
+    'Status',
+    'Submitted At',
+  ];
+  const rows = [header.map(csvEscapeCell).join(',')];
+  for (const raw of Array.isArray(attempts) ? attempts : []) {
+    const isArr = Array.isArray(raw);
+    const name = isArr ? raw[1] : raw?.studentName;
+    const code = isArr ? raw[2] : raw?.studentCode;
+    const cls = isArr ? raw[3] : raw?.studentClass;
+    const status = isArr ? raw[4] : raw?.status;
+    const rawScore = isArr ? raw[7] : raw?.totalScoreP100;
+    const submittedAt = isArr ? raw[12] : raw?.submittedAt;
+    const maxP100 = Number(raw?.totalPointsP100 ?? room?.totalPointsP100 ?? 1000) || 1000;
+    const hasScore = status !== 'in_progress' && rawScore !== null && rawScore !== undefined;
+    const scoreNum = hasScore ? Number(rawScore) / 100 : null;
+    const maxNum = maxP100 / 100;
+    const pct = scoreNum !== null && maxNum > 0 ? ((scoreNum / maxNum) * 100).toFixed(1) : '';
+    rows.push(
+      [
+        name || '',
+        cls || room?.classLabel || '',
+        code || '',
+        scoreNum !== null ? scoreNum.toFixed(2) : '',
+        maxNum.toFixed(2),
+        pct,
+        ATTEMPT_STATUS_LABELS[status] || status || '',
+        submittedAt ? formatDateTimeVi(submittedAt) : '',
+      ]
+        .map(csvEscapeCell)
+        .join(','),
+    );
+  }
+  return '\uFEFF' + rows.join('\r\n');
+}
+
+export function buildGoogleFormsAppsScript(exam = {}, room = null) {
+  const title = String(room?.title || exam?.title || 'Đề kiểm tra').trim();
+  const desc = [
+    exam?.subject ? `Môn: ${exam.subject}` : '',
+    exam?.grade ? `Lớp ${exam.grade}` : '',
+    exam?.minutes ? `Thời gian: ${exam.minutes} phút` : '',
+    exam?.instructions ? String(exam.instructions).trim() : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const questions = (Array.isArray(exam?.questions) ? exam.questions : []).map((q, idx) => ({
+    index: idx + 1,
+    type: q?.type || 'mcq',
+    stem: String(q?.stem || '').trim(),
+    options: Array.isArray(q?.options) ? q.options.map((o) => String(o || '').trim()) : [],
+    answer: Number.isInteger(q?.answer) ? q.answer : -1,
+    answerText: String(q?.answerText || '').trim(),
+    points: Math.max(1, Math.round((Number(q?.points) || 1) * 4)),
+    explanation: String(q?.explanation || '').trim(),
+  }));
+  const payload = JSON.stringify({ title, description: desc, questions }, null, 2);
+  return `/**
+ * Tạo nhanh Google Forms Quiz từ đề thi và giao lên Google Classroom.
+ * Cách dùng (1 phút):
+ * 1. Mở https://script.google.com -> Dự án mới (New project).
+ * 2. Dán toàn bộ đoạn mã này và bấm Chạy hàm createExamGoogleForm().
+ * 3. Mở liên kết trong Nhật ký thực thi (Execution log) để nhận Google Forms đã cài sẵn đáp án.
+ */
+function createExamGoogleForm() {
+  var data = ${payload};
+  var form = FormApp.create(data.title);
+  form.setIsQuiz(true);
+  if (data.description) form.setDescription(data.description);
+  form.addTextItem().setTitle('Họ và tên học sinh').setRequired(true);
+  form.addTextItem().setTitle('Lớp / SBD').setRequired(true);
+  data.questions.forEach(function (q) {
+    var heading = 'Câu ' + q.index + '. ' + q.stem;
+    if (q.type === 'mcq' && q.options.length >= 2) {
+      var item = form.addMultipleChoiceItem().setTitle(heading).setPoints(q.points);
+      item.setChoices(q.options.map(function (opt, idx) {
+        return item.createChoice(opt || ('Phương án ' + (idx + 1)), idx === q.answer);
+      }));
+      if (q.explanation) {
+        item.setFeedbackForCorrect(FormApp.createFeedback().setText(q.explanation).build());
+      }
+    } else if (q.type === 'short') {
+      var shortItem = form.addTextItem().setTitle(heading).setPoints(q.points);
+      if (q.answerText) shortItem.setHelpText('Gợi ý định dạng: trả lời ngắn.');
+    } else {
+      form.addParagraphTextItem().setTitle(heading).setPoints(q.points);
+    }
+  });
+  Logger.log('Link chỉnh sửa (GV): ' + form.getEditUrl());
+  Logger.log('Link làm bài (HS / Classroom): ' + form.getPublishedUrl());
+}
+`;
+}
+
 function triggerBlobDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -3185,6 +3306,41 @@ function bindShellEvents(c) {
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         triggerBlobDownload(blob, `BangDiem_${exportRoom.roomCode || room.roomCode}.csv`);
         notify(c, 'Đã xuất bảng điểm CSV (UTF-8 BOM) chuẩn Excel.');
+        return;
+      }
+      if (action === 'export-classroom-csv') {
+        const room = selectedRoom();
+        if (!room) return;
+        let exportRoom = room;
+        let attempts =
+          state.roomDetail?.room?.id === room.id && Array.isArray(state.roomDetail?.attempts)
+            ? state.roomDetail.attempts
+            : Array.isArray(state.analytics?.attempts)
+              ? state.analytics.attempts
+              : null;
+        if (!attempts) {
+          const detail = await roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}`);
+          if (detail?.room?.id === room.id) {
+            state.roomDetail = detail;
+            exportRoom = detail.room;
+          }
+          attempts = Array.isArray(detail?.attempts) ? detail.attempts : [];
+        } else if (state.roomDetail?.room?.id === room.id && state.roomDetail.room) {
+          exportRoom = state.roomDetail.room;
+        }
+        const csvContent = buildGoogleClassroomCsvUTF8Bom(exportRoom, attempts);
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        triggerBlobDownload(blob, `Classroom_Grades_${exportRoom.roomCode || room.roomCode}.csv`);
+        notify(c, 'Đã xuất bảng điểm CSV chuẩn nhập Google Classroom / Google Sheets.');
+        return;
+      }
+      if (action === 'export-google-forms') {
+        const room = selectedRoom();
+        const examObj = typeof c.exam === 'function' ? c.exam() : {};
+        const script = buildGoogleFormsAppsScript(examObj || {}, room);
+        const blob = new Blob([script], { type: 'text/plain;charset=utf-8;' });
+        triggerBlobDownload(blob, `Tao_Google_Forms_${room?.roomCode || 'DeThi'}.gs`);
+        notify(c, 'Đã tải script tạo Google Forms (.gs). Dán vào script.google.com để tạo bài quiz ngay.');
         return;
       }
     } catch (err) {
