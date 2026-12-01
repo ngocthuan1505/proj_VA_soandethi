@@ -1215,21 +1215,27 @@ async function main() {
     // 8c. Chèn công thức đúng tại vị trí con trỏ giữa câu (không nhảy về đầu câu)
     await page.locator('.outline-item[data-id="pq-1"]').click();
     const firstStem = page.locator('#q-pq-1 .stem-editor .tiptap');
-    await firstStem.click();
-    await page.keyboard.press('Control+a');
-    await page.keyboard.press('Backspace');
-    await page.keyboard.type('Cho ham so tren R');
-    for (let i = 0; i < ' tren R'.length; i += 1) await page.keyboard.press('ArrowLeft');
+    await firstStem.fill('Cho ham so tren R');
+    assert.equal((await firstStem.innerText()).trim(), 'Cho ham so tren R');
+    await firstStem.press('End');
+    for (let i = 0; i < ' tren R'.length; i += 1) await firstStem.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => window.getSelection().anchorOffset), 'Cho ham so'.length);
     await page.locator('.editor-toolbar [data-action="formula"]').click();
     await page.locator('.composer-shell #inline-math-form').waitFor();
-    const catalogSubject = page.locator('.composer-shell #catalog-subject');
-    if (await catalogSubject.isVisible()) {
-      await catalogSubject.selectOption('math');
+    const directField = page.locator('.composer-shell.compact-formula #visual-math-input');
+    if (await directField.isVisible()) {
+      await directField.evaluate((field) => {
+        field.value = 'x^{2}';
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+      });
+      await page.locator('[data-fp-display="inline"]').click();
+    } else {
+      await page.locator('.composer-shell #catalog-subject').selectOption('math');
       await page.locator('.composer-shell #catalog-items .catalog-item').first().click();
+      await page.locator('.composer-shell #formula-display').selectOption('inline');
+      await page.locator('.composer-shell .composer-advanced summary').click();
+      await page.locator('.composer-shell #inline-math-input').fill('x^{2}');
     }
-    await page.locator('.composer-shell #formula-display').selectOption('inline');
-    await page.locator('.composer-shell .composer-advanced summary').click();
-    await page.locator('.composer-shell #inline-math-input').fill('x^{2}');
     await page.locator('.composer-shell #composer-save').click();
     await page.locator('.composer-shell').waitFor({state: 'hidden'});
     await page.locator('.header-title').click();

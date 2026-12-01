@@ -49,6 +49,7 @@ Danh mục SGK sẵn trong app trả 565 mục bài học thuộc 177 bộ lọc
 ## Tổng hợp kiểm thử
 
 - Node và Chrome đạt 352/352. Pytest đạt 1.250, bỏ qua 5 theo cấu hình và đạt 3 ca con.
+- Kịch bản Chrome desktop đạt 8 nhóm, gồm xin phép AI, sao lưu và khôi phục nguồn âm thanh, đề nhiều ngữ liệu, xuất và ma trận, phòng thi, lỗi nhắc lịch, SGK/PPTX và biên tập. Hai học sinh thử đã nộp bài. Giáo viên mở hướng dẫn chấm và tải XLSX bài làm. Công thức được chèn đúng giữa câu và lưu lại.
 - Đồng bộ uv.lock và package-lock thành công. Ruff, kiểm định dạng, ty và 14 ca kiểm kế hoạch nhóm đều đạt.
 - ZIP Windows đã giải nén vào thư mục mới, cài đúng uv.lock, mở FastAPI và kiểm bốn đường đọc gồm trang app, hai mô-đun kho học liệu và API SGK. Gói có 274 tệp nguồn và hướng dẫn. Tệp gốc dùng để thử, cơ sở dữ liệu và khóa được giữ ngoài gói.
 
