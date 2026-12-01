@@ -283,13 +283,21 @@ export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fe
  export function describeActiveEngine(status){
   const cfg=status?.config||{};
   const fr=cfg.fixedRouter||{};
+  const routeGen=cfg.routes?.generate||'';
+  const routeCheck=cfg.routes?.check||routeGen;
   const hasDs=Boolean(cfg.deepseek?.hasKey||cfg.deepseek?.configured);
   const hasGem=Boolean((cfg.gemini?.hasKey&&cfg.gemini?.freeTierConfirmed)||cfg.gemini?.configured);
   const fallbackProvider=status?.aiProvider||'ollama';
   const fallbackModel=status?.model||'';
+  if(!status?.fixture&&routeGen==='agy'&&fr.agyAvailable){
+   const genModel=fr.agyModel||'gemini-4-hydrogen-medium';
+   const revModel=routeCheck==='agy'?(fr.agyFastModel||genModel):(routeCheck==='deepseek'&&hasDs?(cfg.deepseek?.reasonerModel||cfg.deepseek?.model||genModel):(routeCheck==='gemini'&&hasGem?(cfg.gemini?.checkModel||cfg.gemini?.model||genModel):(fr.agyFastModel||genModel)));
+   const dest=routeCheck==='deepseek'&&hasDs?'AGY CLI và DeepSeek API':(routeCheck==='gemini'&&hasGem?'AGY CLI và Gemini API':'AGY CLI');
+   return {destination:dest,genModel,revModel};
+  }
   if(!status?.fixture&&fr.enabled!==false&&(fr.agyAvailable||hasDs||hasGem)){
    if(fr.agyAvailable){
-    const genModel=fr.agyModel||'gemini-pro-orchestrator-neon';
+    const genModel=fr.agyModel||'gemini-4-hydrogen-medium';
     const revModel=hasDs?(cfg.deepseek?.reasonerModel||cfg.deepseek?.model||genModel):(fr.agyFastModel||genModel);
     const dest=hasDs?'AGY CLI và DeepSeek API':(hasGem?'AGY CLI và Gemini API':'AGY CLI');
     return {destination:dest,genModel,revModel};

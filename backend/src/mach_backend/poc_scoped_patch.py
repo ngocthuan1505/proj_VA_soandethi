@@ -533,6 +533,9 @@ def _build_default_patch_router(
 ) -> FixedTaskRouter:
     providers = {}
     all_gemini_keys = getattr(provider, "all_gemini_keys", ())
+    reviewer_cfg = getattr(provider, "reviewer_config", {}) or {}
+    review_provider = reviewer_cfg.get("provider") or getattr(provider, "provider_name", "")
+    agy_only_all = getattr(provider, "provider_name", "") == "agy" and review_provider == "agy"
     explicit_single_gemini = (
         getattr(provider, "provider_name", "") == "gemini"
         and not getattr(provider, "agy_available", False)
@@ -571,7 +574,13 @@ def _build_default_patch_router(
         providers["agy_orchestrator"] = call_orch
         providers["agy_fast"] = call_fast
         providers["agy"] = call_orch
-    if getattr(provider, "gemini_key", "") and getattr(provider, "gemini_free_tier", False):
+    elif agy_only_all:
+        raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+    if (
+        not agy_only_all
+        and getattr(provider, "gemini_key", "")
+        and getattr(provider, "gemini_free_tier", False)
+    ):
         key_pool = GeminiKeyPool.from_keys(all_gemini_keys, cooldown_seconds=60.0)
         if explicit_single_gemini:
 
@@ -604,7 +613,7 @@ def _build_default_patch_router(
                 return _caller
 
             providers["gemini_flash"] = _make_gemini(provider.gemini_model)
-    if getattr(provider, "deepseek_key", ""):
+    if not agy_only_all and getattr(provider, "deepseek_key", ""):
 
         def _make_ds(target_model: str):
             async def _caller(p, b):
@@ -636,7 +645,7 @@ def _build_default_patch_router(
         cross = getattr(provider, "deepseek_cross_model", "")
         if cross:
             providers["gateway_cross"] = _make_ds(cross)
-    if not explicit_single_gemini:
+    if not agy_only_all and not explicit_single_gemini:
 
         async def _call_ollama(p, b):
             return await LocalModel(
@@ -756,6 +765,29 @@ def install_scoped_patch(
                 )
                 if fixture_call:
                     return fixture_call
+                if name == "agy":
+                    if not getattr(provider, "agy_available", False):
+                        raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+                    time_preset = getattr(
+                        getattr(provider, "extended_policy", None), "timePreset", "standard"
+                    )
+                    base_effort = getattr(provider, "agy_effort", "medium") or "medium"
+                    eff = resolve_agy_effort(
+                        "patch",
+                        tier="fast" if review else "orchestrator",
+                        time_preset=time_preset,
+                        default_effort=base_effort,
+                    )
+                    agy_kwargs = _accepted_kwargs(
+                        AgyCliModel,
+                        {
+                            "custom_path": getattr(provider, "agy_custom_path", ""),
+                            "budget": budget,
+                            "model": model_name or DEFAULT_AGY_ORCHESTRATOR_MODEL,
+                            "effort": eff,
+                        },
+                    )
+                    return AgyCliModel(log, **agy_kwargs)
                 if name == "gemini":
                     if not provider.gemini_free_tier:
                         raise AIError(
@@ -814,7 +846,14 @@ def install_scoped_patch(
                     ],
                 }
                 channel = provider.reviewer_config["provider"] if review else provider.provider_name
-                if router is not None and channel != "deepseek":
+                if (
+                    router is not None
+                    and channel != "deepseek"
+                    and (
+                        channel != "agy"
+                        or set(router.providers).issubset({"agy", "agy_orchestrator", "agy_fast"})
+                    )
+                ):
                     response = await router(
                         router_task or purpose,
                         payload,

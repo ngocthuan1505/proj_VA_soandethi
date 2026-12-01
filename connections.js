@@ -1,13 +1,14 @@
 import {AI_PROVIDERS,CLOUD_PROVIDERS,PROVIDER_INFO} from './ai-providers.js';
 import {esc} from './core.js';
 
-export const DEFAULT_AGY_ORCHESTRATOR_MODEL='gemini-pro-orchestrator-neon';
-export const DEFAULT_AGY_FAST_MODEL='gemini-3.8-flash-medium';
+export const DEFAULT_AGY_ORCHESTRATOR_MODEL='gemini-4-hydrogen-medium';
+export const DEFAULT_AGY_FAST_MODEL='gemini-4-hydrogen-medium';
 export const AGY_RECOMMENDED_MODELS=[
- 'gemini-pro-orchestrator-neon',
- 'gemini-3.8-flash-medium',
- 'gemini-4-neon-medium',
  'gemini-4-hydrogen-medium',
+ 'gemini-4-hydrogen-low',
+ 'gemini-4-hydrogen-high',
+ 'gemini-4-neon-medium',
+ 'gemini-pro-orchestrator-neon',
 ];
 const AGY_EFFORT_OPTIONS=[
  ['low','Thấp (nhanh, tiết kiệm token)'],
@@ -168,7 +169,7 @@ function pocConnectionSettings(config){
  const agyList=Array.isArray(fr.agyRecommendedModels)&&fr.agyRecommendedModels.length?fr.agyRecommendedModels:AGY_RECOMMENDED_MODELS;
  const extraCount=Array.isArray(g.extraKeys)?g.extraKeys.length:Number(g.extraKeysCount||0);
  const totalGeminiKeys=g.totalKeysCount||((g.hasKey?1:0)+(g.hasBackupKey?1:0)+extraCount);
- const providerNames={ollama:'Ollama trên máy',gemini:'Gemini · Google',deepseek:'DeepSeek / Cổng API riêng'};
+ const providerNames={agy:'AGY CLI (Antigravity)',ollama:'Ollama trên máy',gemini:'Gemini · Google',deepseek:'DeepSeek / Cổng API riêng'};
  const providers=value=>Object.keys(providerNames).map(p=>`<option value="${p}" ${value===p?'selected':''}>${providerNames[p]}</option>`).join('');
  const models=value=>(g.models||['gemini-3.6-flash']).map(m=>`<option value="${esc(m)}" ${value===m?'selected':''}>${esc(m)}</option>`).join('');
  const presets=[
