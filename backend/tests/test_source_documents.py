@@ -208,7 +208,7 @@ def test_bad_encrypted_oversized_scan_pdf_never_silently_succeeds(binary, code):
 @pytest.mark.parametrize("name", ["scan.pdf", "scan.png"])
 def test_ocr_consent_preview_and_original_page_are_preserved(tmp_path, name):
     if name.endswith(".pdf"):
-        content = pdf("")
+        content = pdf("", "")
     else:
         output = io.BytesIO()
         Image.new("RGB", (8, 8), "white").save(output, "PNG")
@@ -225,7 +225,18 @@ def test_ocr_consent_preview_and_original_page_are_preserved(tmp_path, name):
                             "number": 1,
                             "text": "Nguồn tự viết [không rõ] cần đối chiếu.",
                             "uncertain": True,
-                        }
+                        },
+                        *(
+                            [
+                                {
+                                    "number": 2,
+                                    "text": "Trang thứ hai để đối chiếu.",
+                                    "uncertain": False,
+                                }
+                            ]
+                            if name.endswith(".pdf")
+                            else []
+                        ),
                     ],
                     "notes": "Đối chiếu chữ mờ.",
                 }
@@ -245,7 +256,17 @@ def test_ocr_consent_preview_and_original_page_are_preserved(tmp_path, name):
             and result.json()["code"] == "document_ai_consent"
             and not calls
         )
-        result = client.post("/api/extract", json={**request, "consent": True})
+        result = client.post("/api/extract", json={**request, "keepScan": True})
+        assert result.status_code == 200, result.text
+        kept = result.json()
+        assert kept["method"] == "original_only"
+        assert kept["needsReview"] and not kept["sentToAI"] and not calls
+        assert [page["number"] for page in kept["pages"]] == (
+            [1, 2] if name.endswith(".pdf") else [1]
+        )
+        assert all(page["needsOCR"] and page["needsReview"] for page in kept["pages"])
+        assert all(not page["text"].strip() for page in kept["pages"])
+        result = client.post("/api/extract", json={**request, "consent": True, "keepScan": True})
         assert result.status_code == 200, result.text
         assert result.json()["needsReview"] and result.json()["sentToAI"]
         assert result.json()["pages"][0]["uncertain"] and result.json()["pages"][0]["number"] == 1
