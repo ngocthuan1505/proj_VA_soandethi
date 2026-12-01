@@ -969,6 +969,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         agy_effort: str | None = None,
     ) -> FixedTaskRouter:
         providers: dict[str, Any] = {}
+        agy_only = active_provider.provider_name == "agy"
         explicit_single_gemini = (
             active_provider.provider_name == "gemini"
             and not active_provider.agy_available
@@ -989,7 +990,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 return await AgyCliModel(log, **agy_kwargs)(p, b)
 
             providers["agy"] = _call_agy
-        if active_provider.gemini_key and active_provider.gemini_free_tier:
+        elif agy_only:
+            raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+        if not agy_only and active_provider.gemini_key and active_provider.gemini_free_tier:
             pool = _make_gemini_key_pool(
                 active_provider.gemini_key,
                 active_provider.gemini_backup_key,
@@ -1028,7 +1031,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     return _caller
 
                 providers["gemini_flash"] = _make_gemini_caller(active_provider.gemini_model)
-        if active_provider.deepseek_key:
+        if not agy_only and active_provider.deepseek_key:
 
             def _make_ds_caller(target_model: str):
                 async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
@@ -1052,7 +1055,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             )
             if active_provider.deepseek_cross_model:
                 providers["gateway_cross"] = _make_ds_caller(active_provider.deepseek_cross_model)
-        if not explicit_single_gemini:
+        if not agy_only and not explicit_single_gemini:
 
             async def _call_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
                 local_kwargs: dict[str, Any] = {"protocol": "structured"}
@@ -1174,10 +1177,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 or provider.deepseek_key
                 or (provider.gemini_key and provider.gemini_free_tier)
             )
-            if provider.fixed_router_enabled and has_live_remote:
+            if provider.provider_name == "agy" or (
+                provider.fixed_router_enabled and has_live_remote
+            ):
                 log = RunLog(directory / "document-logs" / str(uuid4()))
                 cost_tracker = provider.build_cost_tracker() if provider.deepseek_key else None
-                budget = CallBudget(8, 120)
+                budget = CallBudget(8, 180 if provider.provider_name == "agy" else 120)
                 try:
                     async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
                         router = _build_fixed_router_call(
@@ -1363,7 +1368,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             raise AIError("job_limit", "Chờ tác vụ hiện tại xong trước khi đề xuất cơ cấu.")
         async with chat_lock:
             try:
-                async with asyncio.timeout(90):
+                async with asyncio.timeout(150):
                     return await propose_structure(request, document_model)
             except (TimeoutError, httpx.HTTPError, OSError):
                 return deterministic_exam_blueprint(request)
@@ -1669,6 +1674,8 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "Trả lời tiếng Việt tự nhiên, súc tích, rõ ràng từ ngữ cảnh, "
             "hỗ trợ công thức toán/khoa học LaTeX chuẩn trong $...$. "
             "Khi giáo viên yêu cầu thêm câu mới, sửa câu hoặc lập ma trận, "
+            "hoặc xác nhận đưa các câu vừa soạn trong lịch sử hội thoại vào đề "
+            '(như "ok đưa vào đề đi", "chèn vào đề", "áp dụng vào đề"), '
             "hãy trả thêm suggestedActions đúng cấu trúc JSON: "
             "(1) kind='propose_questions' gồm title và questions[] "
             "đủ type, topic, level (0..3), points, stem, options, "
@@ -1686,6 +1693,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         request_text = request.text.casefold()
         wants_question_action = bool(
             re.search(r"\b(?:tạo|thêm|soạn|viết|sinh|ra|chèn)\b[^.!?\n]{0,64}\bcâu\b", request_text)
+            or re.search(
+                r"\b(?:đưa|chèn|áp(?:\s+dụng)?|thêm|lấy|đẩy|ghi|nạp)\b[^.!?\n]{0,48}"
+                r"\b(?:vào\s+đề|lên\s+đề|lên\s+a4|vào\s+bài)\b",
+                request_text,
+            )
         )
         stream_system = (
             "Bạn là trợ lý sư phạm thông minh cho giáo viên (M11). "
@@ -1704,7 +1716,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "format": {
                 "type": "object",
                 "properties": {
-                    "message": {"type": "string", "minLength": 1, "maxLength": 5000},
+                    "message": {"type": "string", "minLength": 1, "maxLength": 12000},
                     "suggestedActions": {
                         "type": "array",
                         "maxItems": 3,
@@ -1719,7 +1731,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 "required": ["message"],
                 "additionalProperties": False,
             },
-            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1024},
+            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 4096},
         }
         stream_messages = [
             {"role": "system", "content": stream_system},
@@ -1787,6 +1799,27 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 raise _build_invalid_chat_error(
                     raw_text, reason_hint="schema_mismatch", parsed_payload=parsed
                 )
+            for _ in range(2):
+                inner_clean = raw_message.strip()
+                inner_fenced = re.match(
+                    r"^```(?:json)?\s*(.*?)\s*```$", inner_clean, flags=re.DOTALL
+                )
+                if inner_fenced:
+                    inner_clean = inner_fenced.group(1).strip()
+                if not inner_clean.startswith("{"):
+                    break
+                try:
+                    inner_obj = json.loads(_sanitize_latex_json(inner_clean))
+                except (KeyError, TypeError, ValueError):
+                    break
+                if not isinstance(inner_obj, dict) or not isinstance(inner_obj.get("message"), str):
+                    break
+                merged = dict(inner_obj)
+                for extra_key in ("suggestedActions", "followUps"):
+                    if extra_key in parsed and extra_key not in merged:
+                        merged[extra_key] = parsed[extra_key]
+                parsed = merged
+                raw_message = merged["message"]
         except AIError:
             raise
         except (KeyError, TypeError, ValueError):
@@ -1797,9 +1830,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             if cleaned.startswith(("{", "[")):
                 raise _build_invalid_chat_error(raw_text, reason_hint="malformed_json") from None
             parsed = {}
-            raw_message = cleaned[:5000]
+            raw_message = cleaned[:12000]
         message = _sanitize_output_text(raw_message).strip()
-        if not 1 <= len(message) <= 5000:
+        if not 1 <= len(message) <= 12000:
             raise _build_invalid_chat_error(
                 raw_text,
                 reason_hint="empty_response" if not message else "schema_mismatch",
@@ -1829,6 +1862,19 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             cost_tracker = None
             if agent_call:
                 call = agent_call
+            elif isinstance(provider, AgentGeneration) and provider.provider_name == "agy":
+                if not provider.agy_available:
+                    raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+                budget = ExtendedCallBudget(min(12, chat_policy.maxModelCalls), preset_timeout)
+                agy_kwargs: dict[str, Any] = {"custom_path": provider.agy_custom_path}
+                if _accepts_kwarg(AgyCliModel, "budget"):
+                    agy_kwargs["budget"] = budget
+                agy_model = _resolve_chat_agy_model(provider, effective_preset)
+                if agy_model and _accepts_kwarg(AgyCliModel, "model"):
+                    agy_kwargs["model"] = agy_model
+                if _accepts_kwarg(AgyCliModel, "effort"):
+                    agy_kwargs["effort"] = agy_effort
+                call = AgyCliModel(log, **agy_kwargs)
             elif isinstance(provider, AgentGeneration) and provider.provider_name == "deepseek":
                 cost_tracker = provider.build_cost_tracker()
                 call = DeepSeekModel(
@@ -1936,6 +1982,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         if (
             not agent_call
             and isinstance(provider, AgentGeneration)
+            and provider.provider_name == "agy"
+            and not provider.agy_available
+        ):
+            raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+        if (
+            not agent_call
+            and isinstance(provider, AgentGeneration)
             and not provider.fixed_router_enabled
             and provider.provider_name == "gemini"
             and (not provider.gemini_key or not provider.gemini_free_tier)
@@ -2029,7 +2082,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     or (provider.gemini_key and provider.gemini_free_tier)
                 )
                 enabled_families: set[str] = set()
-                if provider.provider_name == "deepseek":
+                if provider.provider_name == "agy":
+                    candidates = ["agy"]
+                elif provider.provider_name == "deepseek":
                     candidates = ["deepseek_chat"]
                 elif provider.fixed_router_enabled and has_remote:
                     if provider.agy_available:
@@ -2330,7 +2385,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                             "delta", {"text": chunk, "provider": "ollama"}
                                         )
 
-                            full_msg = _sanitize_output_text("".join(chunks)).strip()[:5000]
+                            full_msg = _sanitize_output_text("".join(chunks)).strip()[:12000]
                             if not full_msg:
                                 raise _build_invalid_chat_error(
                                     "".join(chunks), reason_hint="empty_response"
