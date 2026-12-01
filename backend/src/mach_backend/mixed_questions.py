@@ -1,8 +1,8 @@
 """Dạng truyền gọn cho đề hỗn hợp; Python vẫn kiểm đáp án và barem theo từng ô."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from mach_backend.ai_contract import AIError, BlockText, ContractModel
 from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS, Answer, RubricStep, validate_answer
@@ -33,8 +33,21 @@ class MixedDraftQuestion(ContractModel):
     options: Annotated[tuple[BlockText, ...], Field(max_length=4)]
     answer: Annotated[str, Field(max_length=1000)]
     explanation: BlockText
+    solutionSteps: Annotated[tuple[BlockText, ...], Field(max_length=12)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
     evidenceIds: Annotated[tuple[int, ...], Field(max_length=12)]
+
+    @field_validator("solutionSteps", mode="before")
+    @classmethod
+    def _coerce_solution_steps(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, (list, tuple)):
+            cleaned = tuple(str(s).strip() for s in value if isinstance(s, str) and str(s).strip())
+            return cleaned or None
+        return value
 
 
 class MixedDraftBatch(ContractModel):
