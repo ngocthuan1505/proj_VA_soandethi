@@ -12,6 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -508,6 +509,47 @@ def test_merged_docx_and_multipage_pdf_uv61_contract() -> None:
                 )
             )
         assert pdf_exc.value.code == "matrix_ai_consent"
+
+
+def test_pdf_matrix_keeps_unit_when_chapter_cell_spans_rows(monkeypatch) -> None:
+    def line(*cells: tuple[int, str]) -> str:
+        text = ""
+        for index, value in cells:
+            text = text.ljust(index) + value
+        return text
+
+    layout = "\n".join(
+        [
+            line(
+                (1, "TT"),
+                (12, "Chương/"),
+                (34, "Nội dung/Đơn vị kiến thức"),
+                (74, "Nhận biết"),
+                (90, "Thông hiểu"),
+                (108, "Vận dụng"),
+            ),
+            line((30, "Tính diện tích hình tam giác"), (77, "1 câu")),
+            line((2, "1"), (7, "Hình học và"), (30, "khi biết đáy và chiều cao"), (74, "(4 điểm)")),
+            line((7, "đo lường"), (30, "So sánh diện tích hai hình"), (111, "1 câu")),
+            line((108, "(6 điểm)")),
+            line((25, "Tổng cộng"), (77, "1 câu"), (93, "0 câu"), (111, "1 câu")),
+        ]
+    )
+    page = SimpleNamespace(extract_text=lambda **_: layout)
+    monkeypatch.setattr(pdf_matrix, "pdf_pages", lambda _: [{"text": layout}])
+    monkeypatch.setattr(pdf_matrix, "PdfReader", lambda *_, **__: SimpleNamespace(pages=[page]))
+
+    result = pdf_matrix.read_pdf_matrix(b"")
+    assert result is not None
+    assert result["count"] == 2
+    assert [row["topic"] for row in result["matrix"]] == [
+        "Tính diện tích hình tam giác khi biết đáy và chiều cao",
+        "So sánh diện tích hai hình",
+    ]
+    assert [row["pointsByLevelQ4"] for row in result["matrix"]] == [
+        [16, None, None, None],
+        [None, None, 24, None],
+    ]
 
 
 def test_matrix_40_question_capacity_sc06() -> None:

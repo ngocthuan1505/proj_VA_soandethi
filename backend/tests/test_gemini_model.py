@@ -253,14 +253,14 @@ def test_retry_cannot_go_past_remaining_call_budget(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "statuses,slots,error_code",
     [
-        ([200, 200, 200], [1, 2, 1], None),
+        ([200, 200, 200], [1, 1, 1], None),
         ([429, 200, 200], [1, 2, 2], None),
         ([429, 429], [1, 2], "provider_quota"),
         ([401, 401], [1, 2], "provider_auth"),
         ([403, 403], [1, 2], "provider_auth"),
     ],
 )
-def test_shared_key_pool_alternates_and_skips_quota_without_leaking_keys(
+def test_shared_key_pool_respects_key_order_and_skips_quota_without_leaking_keys(
     tmp_path, statuses, slots, error_code
 ):
     from mach_backend.ai_contract import AIError

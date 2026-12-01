@@ -603,7 +603,15 @@ def _parse_stream_json_event(raw_line: str) -> tuple[str | None, str | None]:
     if not isinstance(event, dict):
         return None, None
 
-    ev_type = str(event.get("type") or "").strip().casefold()
+    ev_type = str(event.get("event") or event.get("type") or "").strip().casefold()
+    if ev_type == "step_update":
+        step = event.get("step_update")
+        if isinstance(step, dict) and step.get("step_type") == "agent_response":
+            delta = step.get("text_delta")
+            return (delta if isinstance(delta, str) and delta else None), None
+        return None, None
+    if ev_type == "result" and isinstance(event.get("result"), dict):
+        event = event["result"]
     # Kiểm tra kết quả hoàn chỉnh / structured_output trước
     for structured_key in ("structured_output", "structuredOutput"):
         if structured_key in event and event[structured_key] is not None:
@@ -708,6 +716,7 @@ class AgyCliModel:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                limit=2 * 1024 * 1024,
                 cwd=cwd,
                 env=env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -853,20 +862,25 @@ class AgyCliModel:
             with tempfile.TemporaryDirectory(
                 prefix="mach-agy-sandbox-", ignore_cleanup_errors=True
             ) as sandbox_dir:
-                if len(prompt_bytes) > 5500:
-                    cli_prompt = (
-                        "Xử lý yêu cầu đầy đủ được truyền qua stdin và trả đúng định dạng yêu cầu."
-                    )
-                    stdin_bytes = prompt_bytes
+                send_on_stdin = len(prompt_bytes) > 5500
+                stream_protocol = use_stream or send_on_stdin
+                if send_on_stdin:
+                    prompt_args = ["--input-format", "stream-json"]
+                    stdin_bytes = (
+                        json.dumps(
+                            {"event": "user", "message": {"content": prompt_text}},
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    ).encode("utf-8")
                 else:
-                    cli_prompt = prompt_text
+                    prompt_args = ["-p", prompt_text]
                     stdin_bytes = b""
                 cmd = [
                     exe,
-                    "-p",
-                    cli_prompt,
+                    *prompt_args,
                     "--output-format",
-                    "stream-json" if use_stream else "json",
+                    "stream-json" if stream_protocol else "json",
                     "--mode",
                     "plan",
                     "--sandbox",
@@ -874,8 +888,6 @@ class AgyCliModel:
                     "--print-timeout",
                     f"{eff_timeout}s",
                 ]
-                if stdin_bytes:
-                    cmd.extend(["--input-format", "text"])
                 if self.effort in VALID_EFFORT_LEVELS and model_supports_effort_flag(
                     effective_model
                 ):
@@ -897,14 +909,14 @@ class AgyCliModel:
                         )
                         cmd.extend(["--json-schema", str(schema_path)])
 
-                if use_stream and self.runner is None:
+                if stream_protocol and self.runner is None:
                     stdout_str = await self._run_streaming_subprocess(
                         cmd,
                         stdin_bytes=stdin_bytes,
                         cwd=sandbox_dir,
                         env=sanitized_env,
                         timeout=eff_timeout,
-                        on_delta=on_delta,
+                        on_delta=on_delta if use_stream else None,
                     )
                 else:
                     run_fn = self.runner or subprocess.run
@@ -944,14 +956,15 @@ class AgyCliModel:
                     else:
                         raw_out_str = str(stdout_raw or "")
 
-                    if use_stream:
+                    if stream_protocol:
                         deltas: list[str] = []
                         final_payload: str | None = None
                         for raw_line in raw_out_str.splitlines():
                             delta_txt, final_txt = _parse_stream_json_event(raw_line)
                             if delta_txt:
                                 deltas.append(delta_txt)
-                                await self._dispatch_delta(on_delta, delta_txt)
+                                if use_stream:
+                                    await self._dispatch_delta(on_delta, delta_txt)
                             if final_txt:
                                 final_payload = final_txt
                         stdout_str = final_payload or "".join(deltas) or raw_out_str

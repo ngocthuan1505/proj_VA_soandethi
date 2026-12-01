@@ -127,7 +127,8 @@ def _make_check_response(
 # ---------------------------------------------------------------------------
 
 
-def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path):
+def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     tools = [
         {
             "type": "function",
@@ -201,7 +202,11 @@ def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path):
             if isinstance(raw_input, bytes)
             else str(raw_input or "")
         )
-        full_prompt = cmd[cmd.index("-p") + 1] + "\n" + stdin_text
+        full_prompt = (
+            cmd[cmd.index("-p") + 1]
+            if "-p" in cmd
+            else json.loads(stdin_text)["message"]["content"]
+        )
         if '"toolResult"' in full_prompt or '"ok": true' in full_prompt:
             payload = {"response": json.dumps({"action": "finish_exam", "arguments": {}})}
         else:
@@ -211,6 +216,8 @@ def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path):
                     ensure_ascii=False,
                 )
             }
+        if "--input-format" in cmd:
+            payload = {"event": "result", "result": payload}
         return SimpleNamespace(stdout=json.dumps(payload).encode("utf-8"), returncode=0)
 
     async def call_via_agy(purpose, body):
@@ -1087,7 +1094,9 @@ def test_chunked_28q_and_40q_checkpoint_surgical_repair_and_early_stop(tmp_path)
 # ---------------------------------------------------------------------------
 
 
-def test_real_sse_and_ndjson_token_streaming(tmp_path):
+def test_real_sse_and_ndjson_token_streaming(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
+
     async def _run():
         # DeepSeek OpenAI SSE
         def ds_sse(_req: httpx.Request):

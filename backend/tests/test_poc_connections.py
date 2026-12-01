@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from mach_backend.ai_contract import AIError
 from mach_backend.gemini_model import (
     GEMINI_ENDPOINT,
+    GEMINI_FALLBACK_MODELS,
     GEMINI_MODEL,
     GEMINI_NATIVE_MODELS,
-    VERTEX_EXPRESS_BASE,
 )
 from mach_backend.local_workspace import create_app
 from mach_backend.poc_connections import test_single_provider as probe_provider
@@ -76,10 +76,7 @@ def test_gemini_probe_uses_backup_and_extra_keys_for_configured_model(chat):
         key = request.headers.get("x-goog-api-key") or request.headers["authorization"][7:]
         seen.append(key)
         assert request.url.query == b""
-        if key == backup:
-            assert str(request.url) == f"{VERTEX_EXPRESS_BASE}/{configured}:generateContent"
-            assert request.method == "POST"
-        elif chat:
+        if chat:
             assert str(request.url) == GEMINI_ENDPOINT and request.method == "POST"
             assert json.loads(request.content)["model"] == configured
         else:
@@ -178,7 +175,7 @@ def test_key_is_ram_only_and_updates_are_atomic(tmp_path):
         assert KEY not in saved.text
         assert saved.json()["gemini"]["hasKey"]
         status = client.get("/api/status").json()
-        assert status["model"] == GEMINI_MODEL
+        assert status["model"] == GEMINI_FALLBACK_MODELS[0]
         assert status["aiProvider"] == "gemini"
         assert client.post("/api/config", json={"gemini": {"key": ""}}).status_code == 200
         for body in (
@@ -219,9 +216,9 @@ def test_cross_origin_cannot_store_a_key(tmp_path):
         assert client.post("/api/config", json={"gemini": {"key": KEY}}).status_code == 403
 
 
-def test_hydrogen_can_be_selected_without_changing_keys_or_default(tmp_path):
+def test_hydrogen_is_default_and_can_be_pinned_for_review(tmp_path):
     with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
-        assert client.get("/api/config").json()["gemini"]["model"] == GEMINI_MODEL
+        assert client.get("/api/config").json()["gemini"]["model"] == GEMINI_FALLBACK_MODELS[0]
         response = client.post(
             "/api/config",
             json={

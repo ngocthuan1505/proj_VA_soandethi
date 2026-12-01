@@ -184,7 +184,7 @@ def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str
     return warnings
 
 
-def extract_text(name, data_url):
+def extract_text(name, data_url, *, keep_scan=False):
     if not isinstance(name, str) or not isinstance(data_url, str):
         raise AIError("invalid_document", "Tệp nguồn chưa hợp lệ.")
     if len(data_url) > MAX_DOCUMENT * 4 // 3 + 200:
@@ -203,7 +203,7 @@ def extract_text(name, data_url):
             pages = [{"number": 1, "text": data.decode("utf-8-sig")}]
         elif ext == ".pdf":
             pages = pdf_pages(data)
-            if not any(p["text"].strip() for p in pages):
+            if not keep_scan and not any(p["text"].strip() for p in pages):
                 raise AIError(
                     "document_ai_consent",
                     "PDF này là bản scan hoặc không có chữ. Cần cho phép gửi "
@@ -211,10 +211,12 @@ def extract_text(name, data_url):
                 )
         elif ext in {".png", ".jpg", ".jpeg", ".webp"}:
             validate_raster(data, ext)
-            raise AIError(
-                "document_ai_consent",
-                "Ảnh cần được nhận dạng. Cần cho phép gửi tới Gemini để đọc; chưa gửi tệp.",
-            )
+            if not keep_scan:
+                raise AIError(
+                    "document_ai_consent",
+                    "Ảnh cần được nhận dạng. Cần cho phép gửi tới Gemini để đọc; chưa gửi tệp.",
+                )
+            pages = [{"number": 1, "text": ""}]
         elif ext == ".xlsx":
             raise AIError(
                 "unsupported_document",
@@ -274,6 +276,14 @@ def extract_text(name, data_url):
     except (ValueError, UnicodeError, binascii.Error, zipfile.BadZipFile, ET.ParseError, KeyError):
         raise AIError("invalid_document", "Không đọc được nội dung tệp nguồn.") from None
     if not any(page["text"].strip() for page in pages):
+        if keep_scan and (ext == ".pdf" or ext in {".png", ".jpg", ".jpeg", ".webp"}):
+            return {
+                "pages": [dict(page, needsOCR=True, needsReview=True) for page in pages],
+                "method": "original_only",
+                "needsReview": True,
+                "sentToAI": False,
+                "warnings": [],
+            }
         if warnings:
             raise AIError("empty_document", warnings[0]["message"])
         raise AIError("empty_document", "Không tìm thấy chữ trong tệp. Hãy dán nội dung nguồn.")

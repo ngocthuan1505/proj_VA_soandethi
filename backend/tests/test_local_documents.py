@@ -445,7 +445,11 @@ def test_chat_uses_selected_gemini_and_never_falls_back_to_ollama(tmp_path, monk
         response = client.post(
             "/api/config",
             json={
-                "gemini": {"key": "fake-key-in-memory", "freeTierConfirmed": True},
+                "gemini": {
+                    "key": "fake-key-in-memory",
+                    "freeTierConfirmed": True,
+                    "model": GEMINI_MODEL,
+                },
                 "routes": {"generate": "gemini"},
             },
         )

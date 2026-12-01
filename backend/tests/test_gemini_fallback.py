@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from PIL import Image
 from test_local_workspace import AgentModelFixture, generate
 from test_local_workspace import workspace as workspace
 
+from mach_backend import gemini_model
 from mach_backend.ai_contract import AIError
 from mach_backend.gemini_model import (
     DEFAULT_MAX_CALLS,
@@ -112,12 +114,12 @@ def test_all_models_exhausted_or_budget_stops_without_looping(
         asyncio.run(run())
     assert error.value.code == code and len(seen) == expected and budget.calls == expected
     if budget_limit == 2:
-        assert seen == [TOP, MIDDLE]
+        assert seen == [TOP, TOP]
     else:
         assert seen == [model for model in GEMINI_FALLBACK_MODELS for _ in range(2)][:expected]
 
 
-def test_many_keys_do_not_use_the_calls_reserved_for_lower_tiers(tmp_path):
+def test_short_budget_stays_on_highest_tier_until_eligible_keys_are_tried(tmp_path):
     seen = []
 
     def respond(request):
@@ -138,8 +140,10 @@ def test_many_keys_do_not_use_the_calls_reserved_for_lower_tiers(tmp_path):
             )
             return await model("agent", {"messages": []})
 
-    assert asyncio.run(run())["model"] == FLOOR
-    assert seen == [TOP, TOP, MIDDLE, FLOOR]
+    with pytest.raises(AIError) as failure:
+        asyncio.run(run())
+    assert failure.value.code == "call_budget"
+    assert seen == [TOP] * 4
 
 
 @pytest.mark.parametrize("status", [400, 403, 503])
@@ -157,6 +161,74 @@ def test_other_failures_do_not_switch_models(tmp_path, status):
     with pytest.raises(AIError):
         asyncio.run(run())
     assert seen == [GEMINI_MODEL]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_ai_studio_keys_try_same_model_before_downgrading(tmp_path, monkeypatch, stream):
+    monkeypatch.delenv("MACH_GEMINI_VERTEX_EXPRESS", raising=False)
+    primary, backup = "AQ.fixture-primary-ai-studio", "AQ.fixture-backup-ai-studio"
+    seen = []
+
+    def respond(request):
+        assert request.url.host == "generativelanguage.googleapis.com"
+        if stream:
+            model = request.url.path.rsplit("/", 1)[-1].split(":")[0]
+            key = request.headers["x-goog-api-key"]
+        else:
+            model = json.loads(request.content)["model"]
+            key = request.headers["authorization"][7:]
+        seen.append((model, key))
+        if model == TOP:
+            return response(503 if key == primary else 429)
+        if not stream:
+            return response()
+        chunk = {"candidates": [{"content": {"parts": [{"text": "Fixture"}]}}]}
+        return httpx.Response(200, text="data: " + json.dumps(chunk) + "\n\n")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            model = GeminiModel(
+                client,
+                primary,
+                RunLog(tmp_path / "run"),
+                model=TOP,
+                key_pool=GeminiKeyPool(primary, backup),
+            )
+            if stream:
+                events = [event async for event in model.stream_chat([])]
+                assert events[-1]["text"] == "Fixture" and events[-1]["model"] == MIDDLE
+            else:
+                assert (await model("agent", {"messages": []}))["model"] == MIDDLE
+
+    asyncio.run(run())
+    assert seen == [(TOP, primary), (TOP, backup), (MIDDLE, primary)]
+
+
+def test_gemini_request_limit_is_shared_and_respects_deadline(monkeypatch):
+    now = 100.0
+    pauses = []
+
+    async def sleep(seconds):
+        nonlocal now
+        pauses.append(seconds)
+        now += seconds
+
+    monkeypatch.setattr(gemini_model, "_GEMINI_RPM", 4)
+    monkeypatch.setattr(gemini_model, "_GEMINI_REQUEST_TIMES", {})
+    monkeypatch.setattr(gemini_model, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(gemini_model.asyncio, "sleep", sleep)
+
+    async def run():
+        for _ in range(4):
+            await gemini_model.wait_for_gemini_request(TOP, remaining=5)
+        await gemini_model.wait_for_gemini_request(MIDDLE, remaining=5)
+        with pytest.raises(AIError) as error:
+            await gemini_model.wait_for_gemini_request(TOP, remaining=5)
+        assert error.value.code == "provider_rate_wait"
+        await gemini_model.wait_for_gemini_request(TOP, remaining=61)
+
+    asyncio.run(run())
+    assert pauses == [60.0]
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -241,7 +313,10 @@ def test_mixed_schemas_use_json_object_and_python_checks_arguments(tmp_path):
     asyncio.run(run())
 
 
-def test_vertex_quota_rotates_to_developer_key_then_404_finds_available_model(tmp_path):
+def test_vertex_quota_rotates_to_developer_key_then_404_finds_available_model(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     vertex_key = "AQ.fixture-vertex-quota"
     developer_key = "AIza.fixture-developer-backup"
     seen = []

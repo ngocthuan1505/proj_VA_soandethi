@@ -23,7 +23,8 @@ def fake_agy_process(monkeypatch, script: str) -> list[asyncio.subprocess.Proces
     return processes
 
 
-def test_long_prompt_streams_while_stderr_pipe_is_full(monkeypatch, tmp_path):
+@pytest.mark.parametrize("stream", [True, False])
+def test_long_prompt_streams_while_stderr_pipe_is_full(monkeypatch, tmp_path, stream):
     prompt = "Yêu cầu cần đạt: Tính diện tích.\n" * 8_000
     secret = "AIza" + "x" * 35
     marker = tmp_path / "delta-seen"
@@ -36,21 +37,28 @@ import time
 from pathlib import Path
 
 args = sys.argv[1:]
-assert args[args.index("--input-format") + 1] == "text"
+assert args[args.index("--input-format") + 1] == "stream-json"
 assert args[args.index("--output-format") + 1] == "stream-json"
-assert len(args[args.index("-p") + 1]) < 200
+assert "-p" not in args
 sys.stderr.buffer.write(b"." * (1024 * 1024))
 sys.stderr.buffer.flush()
-print(json.dumps({{"type": "delta", "text": "Bắt đầu {secret}"}}), flush=True)
+print(json.dumps({{"event":"step_update","step_update":{{
+    "step_type":"agent_response","text_delta":"Bắt đầu {secret}"
+}}}}), flush=True)
 
-received = sys.stdin.buffer.read().decode("utf-8")
+lines = sys.stdin.buffer.read().decode("utf-8").splitlines()
+assert len(lines) == 1
+message = json.loads(lines[0])
+assert message["event"] == "user"
+received = message["message"]["content"]
 assert received.endswith({prompt[-1024:]!r})
 assert received.count("Yêu cầu cần đạt:") == 8000
-while not Path({str(marker)!r}).exists():
+while {stream!r} and not Path({str(marker)!r}).exists():
     time.sleep(0.01)
 
 print(json.dumps({{"type": "delta", "text": "Hoàn tất"}}), flush=True)
-print(json.dumps({{"type": "result", "response": "Đề đã sinh"}}), flush=True)
+print(json.dumps({{"event":"result","result":{{"status":"SUCCESS","response":"Đề đã sinh"}}}}),
+      flush=True)
 """,
     )
     deltas: list[str] = []
@@ -62,11 +70,11 @@ print(json.dumps({{"type": "result", "response": "Đề đã sinh"}}), flush=Tru
 
     model = AgyCliModel(log=None, timeout_seconds=5)
     result = asyncio.run(
-        model("matrix", {"messages": [{"content": prompt}]}, stream=True, on_delta=receive)
+        model("matrix", {"messages": [{"content": prompt}]}, stream=stream, on_delta=receive)
     )
 
     assert result["content"] == "Đề đã sinh"
-    assert deltas == ["Bắt đầu [REDACTED]", "Hoàn tất"]
+    assert deltas == (["Bắt đầu [REDACTED]", "Hoàn tất"] if stream else [])
     assert processes[0].returncode == 0
 
 

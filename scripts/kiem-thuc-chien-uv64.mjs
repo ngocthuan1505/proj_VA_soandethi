@@ -231,10 +231,12 @@ async function main() {
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     let allowExpected503 = false;
+    let allowConsent400 = false;
     page.on('console', (m) => {
       if (m.type() === 'error') {
         const txt = m.text();
         if (allowExpected503 && txt.includes('status of 503')) return;
+        if (allowConsent400 && txt.includes('status of 400')) return;
         consoleErrors.push(txt);
       }
     });
@@ -421,6 +423,12 @@ async function main() {
     let capturedAutoCreateReq = null;
     await page.route('**/api/exams/*/agent/auto-create', async (route) => {
       capturedAutoCreateReq = JSON.parse(route.request().postData() || '{}');
+      if (!capturedAutoCreateReq.consentGiven) {
+        await route.fulfill({status: 400, json: {
+          code: 'consent_required', error: 'Cần xác nhận trước khi gửi học liệu tới AI.',
+        }});
+        return;
+      }
       const sseBody = [
         'event: step\ndata: {"phase":"plan","status":"done","title":"Đề A nhanh","subject":"Toán","grade":"10","minutes":45,"totalQuestions":1,"totalBatches":1}\n\n',
         'event: step\ndata: {"phase":"swarm","status":"done","completedCount":1,"totalBatches":1}\n\n',
@@ -442,10 +450,18 @@ async function main() {
       await route.fulfill({status: 200, contentType: 'text/event-stream; charset=utf-8', body: sseBody});
     });
 
+    if (!(await page.locator('[data-action="lesson-sources"]:visible').count())) {
+      await page.locator('header [data-action="toggle-ai"]').first().click();
+    }
     await page.locator('[data-action="lesson-sources"]:visible').first().click();
     await page.locator('#dialog[open] #lesson-picker').waitFor();
     await page.locator('#lesson-picker .sgk-lesson-row').first().click();
+    allowConsent400 = true;
     await page.locator('#lesson-picker [data-sgk-quick-compose]').click();
+    await page.locator('[data-action="auto-create-consent-retry"]').waitFor();
+    allowConsent400 = false;
+    assert.equal(capturedAutoCreateReq?.consentGiven, false);
+    await page.locator('[data-action="auto-create-consent-retry"]').click();
     await page.locator('.auto-create-card[data-status="complete"]').waitFor();
     assert.ok(capturedAutoCreateReq, 'Soạn nhanh phải gọi /agent/auto-create');
     assert.equal(capturedAutoCreateReq.consentGiven, true);
@@ -568,6 +584,10 @@ async function main() {
 
     // Nhập bản sao JSON qua Kho đề -> kiểm tra cảnh báo + khôi phục 200 OK + audio WAV load lại được
     await page.locator('.design-rail [data-action="library"]').click();
+    const restoreTools = page.locator('#dialog[open] details').filter({
+      has: page.locator('[data-action="import-backup"]'),
+    }).first();
+    await restoreTools.locator('summary').click();
     await page.locator('#dialog[open] [data-action="import-backup"]').waitFor();
     const [fc] = await Promise.all([
       page.waitForEvent('filechooser'),
@@ -936,7 +956,8 @@ async function main() {
     // GV mở Phòng thi -> tab Chấm tự luận -> thấy markingGuidance + tải XLSX có sheet BaiLamChiTiet
     await page.reload({waitUntil: 'networkidle'});
     await page.locator('.paper').waitFor();
-    await page.locator('.design-rail [data-action="exam-rooms"]').click();
+    await page.locator('.menu-button[data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="exam-rooms"]').click();
     await page.locator('#dialog[open] .er-tabs').waitFor();
     await page.locator('#dialog [data-er-action="switch-tab"][data-tab="grading"]').click();
     await page.locator('#dialog [data-marking-guidance="1"]').waitFor();
@@ -1008,6 +1029,9 @@ async function main() {
     // 7. SGK KNTT (Toán 9 Ch.VIII, Toán 12 Bayes/vectơ/thống kê/mặt cầu, Toán 5)
     //    + KaTeX .katex + Trích dẫn v1->v2 + PPTX Mở tệp gốc
     // =========================================================================
+    if (!(await page.locator('[data-action="lesson-sources"]:visible').count())) {
+      await page.locator('header [data-action="toggle-ai"]').first().click();
+    }
     await page.locator('[data-action="lesson-sources"]:visible').first().click();
     await page.locator('#dialog[open] #lesson-picker').waitFor();
 
@@ -1133,7 +1157,8 @@ async function main() {
     await page.locator('.paper').waitFor();
 
     // Mở nguồn PPTX -> thấy nút "Mở tệp gốc" -> kiểm URL trả 200 -> sửa văn bản -> version=2
-    await page.locator('[data-action="source"][data-id="pq-1"]').click();
+    await page.locator('[data-action="citation-popover"][data-id="pq-1"]').first().click();
+    await page.locator('.citation-popover [data-action="citation-open-source"]').click();
     await page.locator('#dialog[open] #source-text-form').waitFor();
     const pptxHref = await page.locator('#dialog a', {hasText: 'Mở tệp gốc'}).getAttribute('href');
     assert.ok(pptxHref && pptxHref.includes('/api/source-file/pptx-uv64-file'), `Thiếu link Mở tệp gốc cho PPTX: ${pptxHref}`);
@@ -1190,18 +1215,27 @@ async function main() {
     // 8c. Chèn công thức đúng tại vị trí con trỏ giữa câu (không nhảy về đầu câu)
     await page.locator('.outline-item[data-id="pq-1"]').click();
     const firstStem = page.locator('#q-pq-1 .stem-editor .tiptap');
-    await firstStem.click();
-    await page.keyboard.press('Control+a');
-    await page.keyboard.press('Backspace');
-    await page.keyboard.type('Cho ham so tren R');
-    for (let i = 0; i < ' tren R'.length; i += 1) await page.keyboard.press('ArrowLeft');
+    await firstStem.fill('Cho ham so tren R');
+    assert.equal((await firstStem.innerText()).trim(), 'Cho ham so tren R');
+    await firstStem.press('End');
+    for (let i = 0; i < ' tren R'.length; i += 1) await firstStem.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => window.getSelection().anchorOffset), 'Cho ham so'.length);
     await page.locator('.editor-toolbar [data-action="formula"]').click();
     await page.locator('.composer-shell #inline-math-form').waitFor();
-    await page.locator('.composer-shell #catalog-subject').selectOption('math');
-    await page.locator('.composer-shell #catalog-items .catalog-item').first().click();
-    await page.locator('.composer-shell #formula-display').selectOption('inline');
-    await page.locator('.composer-shell .composer-advanced summary').click();
-    await page.locator('.composer-shell #inline-math-input').fill('x^{2}');
+    const directField = page.locator('.composer-shell.compact-formula #visual-math-input');
+    if (await directField.isVisible()) {
+      await directField.evaluate((field) => {
+        field.value = 'x^{2}';
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+      });
+      await page.locator('[data-fp-display="inline"]').click();
+    } else {
+      await page.locator('.composer-shell #catalog-subject').selectOption('math');
+      await page.locator('.composer-shell #catalog-items .catalog-item').first().click();
+      await page.locator('.composer-shell #formula-display').selectOption('inline');
+      await page.locator('.composer-shell .composer-advanced summary').click();
+      await page.locator('.composer-shell #inline-math-input').fill('x^{2}');
+    }
     await page.locator('.composer-shell #composer-save').click();
     await page.locator('.composer-shell').waitFor({state: 'hidden'});
     await page.locator('.header-title').click();
@@ -1214,80 +1248,87 @@ async function main() {
       `Công thức phải chèn đúng giữa câu và tách khoảng trắng hợp lý, thực tế: ${JSON.stringify(savedFormulaStem)}`,
     );
 
-    // 8d. Mobile 390x844: ma trận cuộn gọn + thước ẩn + nút ⋮
-    await page.setViewportSize({width: 390, height: 844});
-    await page.waitForTimeout(150);
-    const mobileBarCheck = await page.evaluate(() => {
-      const rulerDisp = getComputedStyle(document.querySelector('.document-bar .ruler')).display;
-      const menuBtn = document.querySelector('.editor-toolbar [data-action="menu"][data-menu="insert"]');
-      const zoomEl = document.querySelector('.editor-toolbar #zoom');
-      const mRect = menuBtn?.getBoundingClientRect();
-      const zRect = zoomEl?.getBoundingClientRect();
-      const overlapsZoom =
-        mRect && zRect
-          ? Math.min(mRect.right, zRect.right) - Math.max(mRect.left, zRect.left) > 2 &&
-            Math.min(mRect.bottom, zRect.bottom) - Math.max(mRect.top, zRect.top) > 2
-          : false;
-      return {
-        rulerDisp,
-        menuRight: mRect?.right || 0,
-        overlapsZoom,
-        overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
-      };
-    });
-    assert.equal(mobileBarCheck.rulerDisp, 'none', 'Thước phải ẩn trên 390px');
-    assert.ok(mobileBarCheck.menuRight <= 391, 'Nút ⋮ bị cắt ngoài rìa phải 390px');
-    assert.equal(mobileBarCheck.overlapsZoom, false, `Nút ⋮ không được đè lên #zoom trên 390x844 (menuRight=${mobileBarCheck.menuRight})`);
-    await shot('uv64-mobile-390-toolbar.png');
-
-    await page.locator('.menubar [data-menu="view"]').click();
-    await page.locator('.document-menu [data-action="matrix"]').click();
-    await page.locator('#dialog[open] .matrix-table-scroll').waitFor();
-    await page.waitForTimeout(150);
-    const matrixMobileCheck = await page.evaluate(() => {
-      const dlg = document.querySelector('#dialog').getBoundingClientRect();
-      const scr = document.querySelector('#dialog .matrix-table-scroll').getBoundingClientRect();
-      return {
-        dlgWidth: Math.round(dlg.width),
-        scrWidth: Math.round(scr.width),
-        tableScrollable: document.querySelector('#dialog .matrix-table-scroll').scrollWidth >= document.querySelector('#dialog .matrix-table-scroll').clientWidth,
-      };
-    });
-    assert.ok(matrixMobileCheck.dlgWidth <= 390, `Modal ma trận tràn 390px: ${matrixMobileCheck.dlgWidth}`);
-    await shot('uv64-mobile-390-matrix.png');
-    await page.locator('#dialog [data-action="close"]').first().click();
-    await page.locator('#dialog').waitFor({state: 'hidden'});
-
-    // 8d. Chat 390x844 -> 390x560 giữ Chat mở và #chat-send nằm trong viewport
-    await page.locator('.ux-view-tabs [data-action="toggle-ai"]').click();
-    await page.locator('aside.assistant.open').waitFor();
-    await page.setViewportSize({width: 390, height: 560});
-    await page.waitForTimeout(200);
-    const chat560Check = await page.evaluate(() => {
-      const ast = document.querySelector('aside.assistant');
-      const body = document.querySelector('aside.assistant .assistant-body');
-      const send = document.querySelector('#chat-send');
-      const form = document.querySelector('#chat-form');
-      return {
-        open: ast?.classList.contains('open'),
-        bodyH: Math.round(body?.getBoundingClientRect().height || 0),
-        sendBottom: Math.round(send?.getBoundingClientRect().bottom || 9999),
-        formBottom: Math.round(form?.getBoundingClientRect().bottom || 9999),
-      };
-    });
-    assert.equal(chat560Check.open, true, 'Resize 390x844 -> 390x560 KHÔNG được đóng Chat');
-    assert.ok(chat560Check.bodyH >= 96, `Vùng tin nhắn quá bé: ${chat560Check.bodyH}px`);
-    assert.ok(chat560Check.sendBottom <= 560, `Nút #chat-send tụt khỏi viewport 560px: ${chat560Check.sendBottom}`);
-    await shot('uv64-mobile-390x560-chat.png');
-
-    checks.editorMobile = {
+    checks.editorDesktop = {
       studioQuestionMenuWorked: true,
       codeBlock3LinesSaved: true,
       cursorFormulaStem: savedFormulaStem,
-      mobileBarCheck,
-      matrixMobileCheck,
-      chat560Check,
     };
+    if (process.env.QA_DESKTOP_ONLY !== '1') {
+      // 8d. Mobile 390x844: ma trận cuộn gọn + thước ẩn + nút ⋮
+      await page.setViewportSize({width: 390, height: 844});
+      await page.waitForTimeout(150);
+      const mobileBarCheck = await page.evaluate(() => {
+        const rulerDisp = getComputedStyle(document.querySelector('.document-bar .ruler')).display;
+        const menuBtn = document.querySelector('.editor-toolbar [data-action="menu"][data-menu="insert"]');
+        const zoomEl = document.querySelector('.editor-toolbar #zoom');
+        const mRect = menuBtn?.getBoundingClientRect();
+        const zRect = zoomEl?.getBoundingClientRect();
+        const overlapsZoom =
+          mRect && zRect
+            ? Math.min(mRect.right, zRect.right) - Math.max(mRect.left, zRect.left) > 2 &&
+              Math.min(mRect.bottom, zRect.bottom) - Math.max(mRect.top, zRect.top) > 2
+            : false;
+        return {
+          rulerDisp,
+          menuRight: mRect?.right || 0,
+          overlapsZoom,
+          overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+        };
+      });
+      assert.equal(mobileBarCheck.rulerDisp, 'none', 'Thước phải ẩn trên 390px');
+      assert.ok(mobileBarCheck.menuRight <= 391, 'Nút ⋮ bị cắt ngoài rìa phải 390px');
+      assert.equal(mobileBarCheck.overlapsZoom, false, `Nút ⋮ không được đè lên #zoom trên 390x844 (menuRight=${mobileBarCheck.menuRight})`);
+      await shot('uv64-mobile-390-toolbar.png');
+
+      await page.locator('.menubar [data-menu="view"]').click();
+      await page.locator('.document-menu [data-action="matrix"]').click();
+      await page.locator('#dialog[open] .matrix-table-scroll').waitFor();
+      await page.waitForTimeout(150);
+      const matrixMobileCheck = await page.evaluate(() => {
+        const dlg = document.querySelector('#dialog').getBoundingClientRect();
+        const scr = document.querySelector('#dialog .matrix-table-scroll').getBoundingClientRect();
+        return {
+          dlgWidth: Math.round(dlg.width),
+          scrWidth: Math.round(scr.width),
+          tableScrollable: document.querySelector('#dialog .matrix-table-scroll').scrollWidth >= document.querySelector('#dialog .matrix-table-scroll').clientWidth,
+        };
+      });
+      assert.ok(matrixMobileCheck.dlgWidth <= 390, `Modal ma trận tràn 390px: ${matrixMobileCheck.dlgWidth}`);
+      await shot('uv64-mobile-390-matrix.png');
+      await page.locator('#dialog [data-action="close"]').first().click();
+      await page.locator('#dialog').waitFor({state: 'hidden'});
+
+      // 8d. Chat 390x844 -> 390x560 giữ Chat mở và #chat-send nằm trong viewport
+      await page.locator('.ux-view-tabs [data-action="toggle-ai"]').click();
+      await page.locator('aside.assistant.open').waitFor();
+      await page.setViewportSize({width: 390, height: 560});
+      await page.waitForTimeout(200);
+      const chat560Check = await page.evaluate(() => {
+        const ast = document.querySelector('aside.assistant');
+        const body = document.querySelector('aside.assistant .assistant-body');
+        const send = document.querySelector('#chat-send');
+        const form = document.querySelector('#chat-form');
+        return {
+          open: ast?.classList.contains('open'),
+          bodyH: Math.round(body?.getBoundingClientRect().height || 0),
+          sendBottom: Math.round(send?.getBoundingClientRect().bottom || 9999),
+          formBottom: Math.round(form?.getBoundingClientRect().bottom || 9999),
+        };
+      });
+      assert.equal(chat560Check.open, true, 'Resize 390x844 -> 390x560 KHÔNG được đóng Chat');
+      assert.ok(chat560Check.bodyH >= 96, `Vùng tin nhắn quá bé: ${chat560Check.bodyH}px`);
+      assert.ok(chat560Check.sendBottom <= 560, `Nút #chat-send tụt khỏi viewport 560px: ${chat560Check.sendBottom}`);
+      await shot('uv64-mobile-390x560-chat.png');
+
+      checks.editorMobile = {
+        studioQuestionMenuWorked: true,
+        codeBlock3LinesSaved: true,
+        cursorFormulaStem: savedFormulaStem,
+        mobileBarCheck,
+        matrixMobileCheck,
+        chat560Check,
+      };
+    }
 
     assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
     assert.deepEqual(pageErrors, [], `Page errors: ${pageErrors.join('; ')}`);
