@@ -1,6 +1,6 @@
 # Bàn giao bản sửa local và hướng dẫn chạy
 
-Nguồn: bản của Tú tại `codex/ban-local-cho-gop`, commit `38b1bd4`. Các mục dưới đây mô tả phần Tú bàn giao. Kết quả bản hợp nhất nằm trong [bàn giao thực hành](context/THUC_HANH.md).
+Nguồn: bản của Tú tại `codex/ban-local-cho-gop`, commit `38b1bd4`. Các mục dưới đây mô tả phần Tú bàn giao. Dùng [hướng dẫn máy chủ dùng chung](CHAY_MAY_CHU_DUNG_CHUNG.md) để chạy bản hợp nhất và xem [bàn giao thực hành](context/THUC_HANH.md#01122026--hợp-nhất-bản-của-thuận-và-tú) để biết các phần đã gộp và đã kiểm.
 
 ## Những thay đổi trọng tâm
 
@@ -15,7 +15,7 @@ Nguồn: bản của Tú tại `codex/ban-local-cho-gop`, commit `38b1bd4`. Các
 
 ### 1. Chuẩn bị bản code
 
-Dùng bản `codex/ban-local-cho-gop` hoặc bản tích hợp đã giải quyết hết conflict. Không chạy bản đang còn dấu conflict. Kiểm tra:
+Dùng checkout của nhánh tích hợp `codex/hop-nhat-thuan-tu`. Chạy `git status` để kiểm tra trạng thái:
 
 ```powershell
 git status
@@ -34,7 +34,7 @@ uv sync --project backend --frozen --no-dev --python 3.12
 
 - Nhập mật khẩu mới cho `dev_test` ở ô ẩn của script khởi động. Với môi trường tự động, chủ máy truyền riêng biến `MACH_TEAM_ADMIN_PASSWORD`.
 - Chạy `agy`, đăng nhập tài khoản được cấp và thử một yêu cầu ngắn. Sau đó thoát CLI; backend tự gọi khi cần. Chạy backend bằng cùng tài khoản Windows đã đăng nhập AGY.
-- Giữ tệp `api-keys.env` riêng trên máy chủ, ngoài Git. Dùng mẫu biến cấu hình theo `docs/HUONG_DAN_KET_NOI_AI.md`. Không gửi tệp khóa cho giáo viên.
+- Giữ tệp `api-keys.env` riêng trên máy chủ, ngoài Git. Dùng mẫu biến trong [hướng dẫn kết nối AI](HUONG_DAN_KET_NOI_AI.md). Không gửi tệp khóa cho giáo viên.
 - Kiểm tra model, quyền sử dụng và số dư của từng API dự phòng. Tìm thấy chương trình AGY hoặc có key không chứng minh gọi model thành công.
 
 ### 3. Kiểm tra IP và khởi động
@@ -72,6 +72,6 @@ Nếu báo **10048**, cổng đang bị chiếm: tìm và dừng cửa sổ back
 - Trên bản local trước khi tích hợp: 23 kiểm thử team/tuyến AI đạt với provider giả; kiểm script IP và bảo vệ nội dung cấu hình đạt. Đây không phải nghiệm thu bản sau merge.
 - Lượt AI thật đã có Gemini sinh được nhóm câu, nhưng kiểm độc lập thất bại: cổng Vibi báo hết hạn mức; AGY/Ollama chưa xác định được lỗi chi tiết. Chưa thể khẳng định sinh đề hoàn chỉnh ổn định.
 - Chưa có màn hình quản trị xem tập trung log của người dùng. Có thể lấy tại `.data/team-workspace/users/<user-id>/agent-logs/<job-id>/` trên máy chủ; không commit log hay dữ liệu người dùng.
-- Nhánh tích hợp hiện có sửa chồng ở UI, công thức, ma trận và router AI. Người gộp cần đối chiếu từng hành vi, không chọn hàng loạt một phía; kiểm lại đăng nhập/phân quyền, lưu cấu hình, sinh–kiểm đề, editor và kho đề sau merge.
+- Nhánh tích hợp đã xử lý xung đột ở UI, công thức, ma trận và router AI. Cần thử đăng nhập từ máy khác trong mạng của nhóm và chạy trọn lượt sinh–kiểm bằng kết nối được cấp trên máy chủ dự định sử dụng.
 
-Hướng dẫn vận hành thêm: `docs/CHAY_MAY_CHU_DUNG_CHUNG.md`.
+[Xem hướng dẫn vận hành máy chủ](CHAY_MAY_CHU_DUNG_CHUNG.md).

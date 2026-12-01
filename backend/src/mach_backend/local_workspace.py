@@ -891,7 +891,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     else "Bản PoC local một người dùng; chưa đăng nhập nhiều người. "
                 )
                 + "Nguồn TXT/MD/DOCX/PPTX/PDF có chữ đọc tại máy. "
-                "PDF scan/ảnh cần đồng ý gửi Gemini để nhận dạng và đối chiếu bản gốc. "
+                "Có thể giữ PDF scan/ảnh để nhập chữ hoặc cho phép Gemini nhận dạng. "
                 "Word giữ chữ/bảng/ảnh và phương trình sửa được; "
                 "công thức/hình và PDF cần Chrome/Edge. "
                 "Hình học trong Word là ảnh; giữ JSON để chỉnh lại tọa độ trong app."
@@ -930,7 +930,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         if request.get("forceAI") is True:
             return await recognize_source(request, data)
         try:
-            return await asyncio.to_thread(extract_text, request.get("name"), data)
+            return await asyncio.to_thread(
+                extract_text,
+                request.get("name"),
+                data,
+                keep_scan=request.get("keepScan") is True and request.get("consent") is not True,
+            )
         except AIError as error:
             if error.code != "document_ai_consent" or request.get("consent") is not True:
                 raise

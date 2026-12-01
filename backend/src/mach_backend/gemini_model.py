@@ -4,7 +4,10 @@ import asyncio
 import copy
 import hashlib
 import json
+import os
+import threading
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
@@ -29,6 +32,29 @@ GEMINI_FALLBACK_MODELS = ("gemini-4-hydrogen", "gemini-3.8-flash", GEMINI_MODEL)
 GEMINI_MODELS = (*GEMINI_FALLBACK_MODELS, "gemini-2.5-flash", "gemini-2.5-pro")
 GEMINI_TRANSIENT_STATUSES = {502, 503, 504}
 DEFAULT_MAX_CALLS = 64
+_GEMINI_RPM = 4
+_GEMINI_REQUEST_TIMES: dict[str, deque[float]] = {}
+_GEMINI_RATE_LOCK = threading.Lock()
+
+
+async def wait_for_gemini_request(model: str, *, remaining: float) -> None:
+    """Chia sẻ giới hạn theo model trong tiến trình, kể cả các khóa chung project."""
+    if not _GEMINI_RPM or model not in GEMINI_FALLBACK_MODELS[:2]:
+        return
+    deadline = time.monotonic() + remaining
+    while True:
+        with _GEMINI_RATE_LOCK:
+            now = time.monotonic()
+            timestamps = _GEMINI_REQUEST_TIMES.setdefault(model, deque())
+            while timestamps and now - timestamps[0] >= 60:
+                timestamps.popleft()
+            if len(timestamps) < _GEMINI_RPM:
+                timestamps.append(now)
+                return
+            wait = 60 - (now - timestamps[0])
+        if now + wait >= deadline:
+            raise AIError("provider_rate_wait", f"Đã đạt ngưỡng gọi {model} trong một phút.")
+        await asyncio.sleep(wait)
 
 
 def _needs_json_prompt(schema: Any) -> bool:
@@ -104,7 +130,16 @@ def reset_vertex_disabled_cache() -> None:
 
 
 def is_vertex_express_key(key: str) -> bool:
+    """Nhận diện dạng khóa AQ. cho tương thích cấu hình cũ, không xác định endpoint."""
     return extract_api_key_token(key).startswith("AQ.")
+
+
+def use_vertex_express(key: str) -> bool:
+    return (
+        os.environ.get("MACH_GEMINI_VERTEX_EXPRESS") == "1"
+        and is_vertex_express_key(key)
+        and _vertex_key_hash(key) not in _VERTEX_DISABLED_KEY_HASHES
+    )
 
 
 def clean_api_key(key):
@@ -144,7 +179,7 @@ def gemini_messages(messages):
 
 
 class GeminiKeyPool:
-    """Luân phiên tối đa 8 khóa đã được chấp thuận; bỏ key gặp 429 và hồi phục sau cooldown."""
+    """Thử các khóa theo thứ tự cấu hình; khóa gặp 429 tạm nghỉ theo model."""
 
     def __init__(
         self,
@@ -162,7 +197,7 @@ class GeminiKeyPool:
         self.keys = tuple(dict.fromkeys(clean_api_key(k) for k in raw_keys))[:8]
         if not self.keys:
             clean_api_key("")
-        self.index, self.exhausted = 0, set()
+        self.exhausted: set[tuple[str, int]] = set()
         self.invalid = set()
         self.unavailable_models: set[tuple[str, int, str]] = set()
         self.vertex_disabled_slots: set[int] = set()
@@ -205,9 +240,7 @@ class GeminiKeyPool:
             self.exhausted.discard(pair)
 
     def next_slot(self, model=GEMINI_MODEL, *, route="chat", skipped=()):
-        for _ in self.keys:
-            slot = self.index
-            self.index = (self.index + 1) % len(self.keys)
+        for slot in range(len(self.keys)):
             if (
                 slot not in self.invalid
                 and slot not in skipped
@@ -254,95 +287,84 @@ class GeminiModel:
         self.key_pool = key_pool or GeminiKeyPool(key)
         self.auto_fallback = auto_fallback
 
-    def _reserve_calls_for_lower_tiers(self, tiers_left: int) -> bool:
-        return tiers_left > 1 and self.budget.max_calls - self.budget.calls < tiers_left
-
     def _request_timeout(self, tiers_left: int) -> float:
         return min(60 if tiers_left > 1 else 180, self.budget.remaining() / tiers_left)
+
+    def _can_rotate(self, error: AIError, model: str, slot: int, route: str) -> bool:
+        if error.code == "provider_auth":
+            self.key_pool.invalid.add(slot)
+        elif error.http_status == 404:
+            self.key_pool.unavailable_models.add((model, slot, route))
+        elif error.http_status == 429:
+            self.key_pool.mark_rate_limited(model, slot)
+        else:
+            return error.http_status in GEMINI_TRANSIENT_STATUSES or error.code in {
+                "provider_empty_response",
+                "provider_timeout",
+                "provider_unavailable",
+            }
+        return True
+
+    def _log_rotation(
+        self,
+        purpose: str,
+        model: str,
+        previous_model: str,
+        slot: int,
+        previous_slot: int | None,
+        reason: AIError | None,
+    ) -> None:
+        if reason is None:
+            return
+        if model != previous_model:
+            self.log.emit(
+                "provider_model_switch",
+                purpose=purpose,
+                fromModel=previous_model,
+                toModel=model,
+                httpStatus=reason.http_status,
+                reason=reason.code,
+            )
+        elif previous_slot is not None and slot != previous_slot:
+            self.log.emit(
+                "provider_key_switch",
+                purpose=purpose,
+                model=model,
+                fromKeySlot=previous_slot + 1,
+                toKeySlot=slot + 1,
+                httpStatus=reason.http_status,
+                reason=reason.code,
+            )
 
     async def __call__(self, purpose, body):
         self.key_pool.refresh_cooldowns()
         route = "document" if "document" in body else "chat"
         candidates = gemini_model_candidates(self.model, auto_fallback=self.auto_fallback)
-        previous_model = self.model
-        last_switch_status = 429
-        last_switch_reason = "quota"
-        last_not_found: AIError | None = None
+        previous_model, previous_slot = self.model, None
+        last_error: AIError | None = None
         for index, actual_model in enumerate(candidates):
-            tiers_left = len(candidates) - index
-            try:
-                slot = self.key_pool.next_slot(actual_model, route=route)
-            except AIError as error:
-                if error.http_status == 404 and self.auto_fallback:
-                    last_not_found = error
-                    last_switch_status, last_switch_reason = 404, "not_found"
-                elif error.code != "provider_quota":
-                    raise
-                continue
-            if actual_model != previous_model:
-                self.log.emit(
-                    "provider_model_switch",
-                    purpose=purpose,
-                    fromModel=previous_model,
-                    toModel=actual_model,
-                    httpStatus=last_switch_status,
-                    reason=last_switch_reason,
+            attempted: set[int] = set()
+            while len(attempted) < len(self.key_pool.keys):
+                try:
+                    slot = self.key_pool.next_slot(actual_model, route=route, skipped=attempted)
+                except AIError as error:
+                    if error.code == "provider_auth":
+                        raise
+                    last_error = last_error or error
+                    break
+                self._log_rotation(
+                    purpose, actual_model, previous_model, slot, previous_slot, last_error
                 )
-            previous_model = actual_model
-            retried = False
-            transient_slots: set[int] = set()
-            while True:
+                previous_model, previous_slot = actual_model, slot
                 try:
                     return await self._call_once(
-                        purpose, body, slot, actual_model, tiers_left=tiers_left
+                        purpose, body, slot, actual_model, tiers_left=len(candidates) - index
                     )
                 except AIError as error:
-                    if error.http_status in {404, 429} or error.code == "provider_auth":
-                        if error.code == "provider_auth":
-                            self.key_pool.invalid.add(slot)
-                        elif error.http_status == 404:
-                            self.key_pool.unavailable_models.add((actual_model, slot, route))
-                            if not self.auto_fallback:
-                                raise
-                            last_not_found = error
-                        else:
-                            self.key_pool.mark_rate_limited(actual_model, slot)
-                        if error.http_status in {404, 429} and self._reserve_calls_for_lower_tiers(
-                            tiers_left
-                        ):
-                            last_switch_status = error.http_status
-                            last_switch_reason = (
-                                "quota" if error.http_status == 429 else "not_found"
-                            )
-                            break
-                        try:
-                            previous, slot = (
-                                slot,
-                                self.key_pool.next_slot(
-                                    actual_model, route=route, skipped=transient_slots
-                                ),
-                            )
-                        except AIError as exhausted:
-                            if exhausted.code == "provider_auth" and error.code == "provider_auth":
-                                raise error from None
-                            if exhausted.code not in {"provider_quota", "provider_model_not_found"}:
-                                raise
-                            last_switch_status, last_switch_reason = (
-                                (404, "not_found")
-                                if exhausted.http_status == 404
-                                else (429, "quota")
-                            )
-                            break
-                        self.log.emit(
-                            "provider_key_switch",
-                            purpose=purpose,
-                            model=actual_model,
-                            fromKeySlot=previous + 1,
-                            toKeySlot=slot + 1,
-                            httpStatus=error.http_status,
-                            reason=error.code,
-                        )
-                    elif error.code == "vertex_api_disabled":
+                    last_error = error
+                    if error.code == "provider_rate_wait":
+                        break
+                    if error.code == "vertex_api_disabled":
                         self.key_pool.vertex_disabled_slots.add(slot)
                         _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(self.key_pool.keys[slot]))
                         self.log.emit(
@@ -351,63 +373,32 @@ class GeminiModel:
                             model=actual_model,
                             keySlot=slot + 1,
                             httpStatus=403,
-                            reason="vertex_api_disabled",
+                            reason=error.code,
                             toEndpoint="generativelanguage",
                         )
                         continue
-                    elif tiers_left > 1 and (
-                        error.http_status in GEMINI_TRANSIENT_STATUSES
-                        or error.code in {"provider_timeout", "provider_unavailable"}
-                    ):
-                        last_switch_status, last_switch_reason = error.http_status, error.code
-                        break
-                    elif (
-                        route == "document"
-                        and len(transient_slots) < 2
-                        and (
-                            error.http_status in GEMINI_TRANSIENT_STATUSES
-                            or error.code in {"provider_timeout", "provider_unavailable"}
-                        )
-                    ):
-                        transient_slots.add(slot)
-                        try:
-                            next_slot = self.key_pool.next_slot(
-                                actual_model, route=route, skipped=transient_slots
-                            )
-                        except AIError:
-                            raise error from None
-                        self.log.emit(
-                            "provider_key_switch",
-                            purpose=purpose,
-                            model=actual_model,
-                            fromKeySlot=slot + 1,
-                            toKeySlot=next_slot + 1,
-                            httpStatus=error.http_status,
-                            reason=error.code,
-                        )
-                        slot = next_slot
-                    elif (
-                        not retried
-                        and self._retry_transient
-                        and error.http_status in GEMINI_TRANSIENT_STATUSES
-                    ):
-                        retried = True
-                        self.log.emit(
-                            "provider_retry",
-                            purpose=purpose,
-                            model=actual_model,
-                            httpStatus=error.http_status,
-                        )
-                        await asyncio.sleep(min(1, self.budget.remaining()))
-                    else:
+                    if not self._can_rotate(error, actual_model, slot, route):
                         raise
-        if last_not_found is not None and not self.key_pool.exhausted:
-            raise last_not_found
-        raise AIError(
-            "provider_quota",
-            "Các key/model Gemini được phép đã hết quota trong lượt này. "
-            "Chờ quota phục hồi; đề cũ được giữ nguyên.",
-        )
+                    attempted.add(slot)
+            if (
+                index == len(candidates) - 1
+                and len(self.key_pool.keys) == 1
+                and attempted == {0}
+                and self._retry_transient
+                and last_error is not None
+                and last_error.http_status in GEMINI_TRANSIENT_STATUSES
+            ):
+                self.log.emit(
+                    "provider_retry",
+                    purpose=purpose,
+                    model=actual_model,
+                    httpStatus=last_error.http_status,
+                )
+                await asyncio.sleep(min(1, self.budget.remaining()))
+                return await self._call_once(purpose, body, 0, actual_model)
+        if last_error is not None:
+            raise last_error
+        raise AIError("provider_unavailable", "Chưa tìm được kết nối Gemini khả dụng.")
 
     def _build_native_payload(self, body, output_limit: int, actual_model: str) -> dict:
         if body.get("tools"):
@@ -480,6 +471,9 @@ class GeminiModel:
         return payload
 
     async def _call_once(self, purpose, body, slot, actual_model, *, tiers_left=1):
+        if self.budget.calls >= self.budget.max_calls:
+            self.budget.spend()
+        await wait_for_gemini_request(actual_model, remaining=self.budget.remaining())
         self.budget.spend()
         batch_size = 0
         for tool in body.get("tools", []):
@@ -498,11 +492,7 @@ class GeminiModel:
         # Thinking và nội dung/công cụ dùng chung trần; không cắt phần trả lời để ép nhanh.
         output_limit = min(32768, 8192 + batch_size * 1400) if batch_size else 4096
         active_key = self.key_pool.keys[slot]
-        is_vertex = (
-            is_vertex_express_key(active_key)
-            and slot not in self.key_pool.vertex_disabled_slots
-            and _vertex_key_hash(active_key) not in _VERTEX_DISABLED_KEY_HASHES
-        )
+        is_vertex = use_vertex_express(active_key)
 
         tools = body.get("tools") or []
         json_tools = bool(tools) and (
@@ -736,6 +726,10 @@ class GeminiModel:
                     raise AIError("invalid_response", "Tham số công cụ Gemini không hợp lệ.")
                 call["function"]["arguments"] = arguments
             message["content"] = message.get("content") or ""
+            if not isinstance(message["content"], str):
+                raise AIError("invalid_response", "Gemini trả nội dung sai định dạng.")
+            if not message["content"].strip() and not tool_calls:
+                raise AIError("provider_empty_response", "Gemini chưa trả nội dung.")
             message.update(model=actual_model, provider="gemini")
             if json_tools:
                 message = structured_tool_response(
@@ -801,39 +795,45 @@ class GeminiModel:
     async def stream_chat(
         self, messages: Sequence[dict[str, Any]], **kwargs: Any
     ) -> AsyncIterator[dict[str, Any]]:
-        """Phát luồng văn bản Gemini / Vertex Express qua SSE (:streamGenerateContent?alt=sse)."""
+        """Phát SSE và chỉ đổi khóa trước khi đã trả nội dung ra giao diện."""
         self.key_pool.refresh_cooldowns()
         requested_model = str(kwargs.get("model") or self.model).strip() or self.model
         if requested_model not in GEMINI_MODELS:
             raise AIError("unsupported_model", "Chọn model Gemini trong danh sách cấu hình.")
         candidates = gemini_model_candidates(requested_model, auto_fallback=self.auto_fallback)
-
         body: dict[str, Any] = {
             "messages": list(messages),
             "options": {"temperature": kwargs.get("temperature", 0.2)},
         }
         output_limit = int(kwargs.get("max_tokens", 4096))
-
-        self.key_pool.refresh_cooldowns()
-        last_not_found = None
+        previous_model, previous_slot = requested_model, None
+        last_error: AIError | None = None
         for index, actual_model in enumerate(candidates):
-            tiers_left = len(candidates) - index
-            try:
-                slot = self.key_pool.next_slot(actual_model, route="stream")
-            except AIError as error:
-                if error.http_status == 404 and self.auto_fallback:
-                    last_not_found = error
-                elif error.code != "provider_quota":
-                    raise
-                continue
-            while True:
+            attempted: set[int] = set()
+            while len(attempted) < len(self.key_pool.keys):
+                try:
+                    slot = self.key_pool.next_slot(actual_model, route="stream", skipped=attempted)
+                except AIError as error:
+                    if error.code == "provider_auth":
+                        raise
+                    last_error = last_error or error
+                    break
+                self._log_rotation(
+                    "chat", actual_model, previous_model, slot, previous_slot, last_error
+                )
+                previous_model, previous_slot = actual_model, slot
+                try:
+                    if self.budget.calls >= self.budget.max_calls:
+                        self.budget.spend()
+                    await wait_for_gemini_request(actual_model, remaining=self.budget.remaining())
+                except AIError as error:
+                    if error.code != "provider_rate_wait":
+                        raise
+                    last_error = error
+                    break
                 self.budget.spend()
                 active_key = self.key_pool.keys[slot]
-                is_vertex = (
-                    is_vertex_express_key(active_key)
-                    and slot not in self.key_pool.vertex_disabled_slots
-                    and _vertex_key_hash(active_key) not in _VERTEX_DISABLED_KEY_HASHES
-                )
+                is_vertex = use_vertex_express(active_key)
                 base = VERTEX_EXPRESS_BASE if is_vertex else GEMINI_NATIVE_MODELS
                 endpoint = f"{base}/{actual_model}:streamGenerateContent?alt=sse"
                 headers = {"Content-Type": "application/json", "x-goog-api-key": active_key}
@@ -846,66 +846,34 @@ class GeminiModel:
                         endpoint,
                         json=payload,
                         headers=headers,
-                        timeout=self._request_timeout(tiers_left),
+                        timeout=self._request_timeout(len(candidates) - index),
                         follow_redirects=False,
                     ) as response:
                         if response.status_code >= 300:
                             raw_err = await response.aread()
                             error = gemini_error_details(raw_err)
-                            err_msg = str(error.get("message", ""))
-                            if (
-                                is_vertex
-                                and response.status_code == 403
-                                and is_vertex_api_disabled(error)
-                            ):
+                            status = response.status_code
+                            if is_vertex and status == 403 and is_vertex_api_disabled(error):
                                 self.key_pool.vertex_disabled_slots.add(slot)
                                 _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(active_key))
                                 continue
-                            if response.status_code in {404, 429} or is_gemini_auth_error(
-                                response.status_code, error
-                            ):
-                                if response.status_code == 404:
-                                    self.key_pool.unavailable_models.add(
-                                        (actual_model, slot, "stream")
-                                    )
-                                    last_not_found = AIError(
-                                        "provider_model_not_found",
-                                        f"Model {actual_model} chưa khả dụng (HTTP 404).",
-                                        http_status=404,
-                                    )
-                                    if not self.auto_fallback:
-                                        raise last_not_found
-                                elif response.status_code == 429:
-                                    self.key_pool.mark_rate_limited(actual_model, slot)
-                                else:
-                                    self.key_pool.invalid.add(slot)
-                                if response.status_code in {
-                                    404,
-                                    429,
-                                } and self._reserve_calls_for_lower_tiers(tiers_left):
-                                    break
-                                try:
-                                    slot = self.key_pool.next_slot(actual_model, route="stream")
-                                    continue
-                                except AIError as exhausted:
-                                    if exhausted.code not in {
-                                        "provider_quota",
-                                        "provider_model_not_found",
-                                    }:
-                                        raise
-                                    break
-                            if tiers_left > 1 and response.status_code in GEMINI_TRANSIENT_STATUSES:
-                                break
+                            code = (
+                                "provider_auth"
+                                if is_gemini_auth_error(status, error)
+                                else {404: "provider_model_not_found", 429: "provider_quota"}.get(
+                                    status, "provider_http_error"
+                                )
+                            )
+                            err_msg = str(
+                                redact_secrets(str(error.get("message", "")), self.key_pool.keys)
+                            )[:400]
                             raise AIError(
-                                "provider_http_error",
-                                f"Gemini stream trả HTTP {response.status_code}: "
-                                + str(redact_secrets(err_msg, self.key_pool.keys))[:400],
-                                http_status=response.status_code,
+                                code, f"Gemini trả HTTP {status}. {err_msg}", http_status=status
                             )
 
                         async for line in response.aiter_lines():
                             stripped = line.strip()
-                            if not stripped or not stripped.startswith("data:"):
+                            if not stripped.startswith("data:"):
                                 continue
                             data_part = stripped[5:].strip()
                             if not data_part or data_part == "[DONE]":
@@ -929,6 +897,8 @@ class GeminiModel:
                                 safe_delta = str(redact_secrets(delta_text, self.key_pool.keys))
                                 full_parts.append(safe_delta)
                                 yield {"type": "delta", "text": safe_delta}
+                        if not any(part.strip() for part in full_parts):
+                            raise AIError("provider_empty_response", "Gemini chưa trả nội dung.")
                         yield {
                             "type": "done",
                             "text": "".join(full_parts),
@@ -938,20 +908,18 @@ class GeminiModel:
                         }
                         return
                 except httpx.TimeoutException:
-                    if tiers_left > 1 and not full_parts:
-                        break
-                    raise AIError(
+                    last_error = AIError(
                         "provider_timeout", "Gemini stream quá thời gian phản hồi."
-                    ) from None
-                except httpx.HTTPError as exc:
-                    if tiers_left > 1 and not full_parts:
-                        break
-                    raise AIError(
-                        "provider_unavailable",
-                        "Lỗi kết nối stream Gemini: "
-                        + str(redact_secrets(str(exc), self.key_pool.keys)),
-                    ) from None
+                    )
+                except httpx.HTTPError as error:
+                    detail = str(redact_secrets(str(error), self.key_pool.keys))
+                    last_error = AIError("provider_unavailable", "Lỗi kết nối Gemini: " + detail)
+                except AIError as error:
+                    last_error = error
+                if full_parts or not self._can_rotate(last_error, actual_model, slot, "stream"):
+                    raise last_error
+                attempted.add(slot)
 
-        if last_not_found is not None and not self.key_pool.exhausted:
-            raise last_not_found
-        raise AIError("provider_quota", "Các key/model Gemini đã hết quota cho luồng stream.")
+        if last_error is not None:
+            raise last_error
+        raise AIError("provider_unavailable", "Chưa tìm được kết nối Gemini khả dụng.")

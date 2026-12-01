@@ -2,9 +2,23 @@
 
 Giáo viên mở web và đăng nhập bằng tài khoản riêng. Backend dùng kết nối AI của chủ hệ thống; không cấu hình từng máy giáo viên. Máy chủ phải bật, có Internet và chạy bằng tài khoản Windows đã đăng nhập AGY. Khóa dự phòng nằm ngoài repo tại `~/.mach-secrets/api-keys.env`, hoặc truyền đường dẫn bằng `-SecretsFile`. Không cần chuyển khóa tới giáo viên.
 
+## Giáo viên bắt đầu từ đâu
+
+1. Mở link do người vận hành gửi và đăng nhập. Lần đầu dùng, mở lời mời để đăng ký bằng email riêng.
+2. Tại trang chủ, chọn **Tạo đề mới** để bắt đầu hoặc mở **Tài liệu trường học** để chọn nguồn. Có tệp ma trận thì dùng **Đọc ma trận từ tệp** trong mục Ma trận.
+3. Xem lại câu hỏi, lời giải và điểm trước khi xác nhận. Khi xuất để phát cho học sinh, chọn bản **Học sinh** và kiểm tra bản xem trước.
+
+Nếu có lỗi, gửi cho người vận hành giờ xảy ra, tính năng đang dùng và thông báo hiện trên màn hình. Dùng dữ liệu thử khi gửi báo lỗi cho nhóm.
+
 ## Khởi động trong mạng nội bộ
 
-Tại thư mục dự án chạy lệnh sau. Script tự chọn IPv4 của mạng có gateway đang hoạt động, ưu tiên Wi-Fi/Ethernet thật trước adapter ảo:
+Trên máy chủ Windows, cài `uv` rồi mở PowerShell ở thư mục chứa `CHAY_MAY_CHU.ps1`. Chuẩn bị môi trường Python 3.12:
+
+```powershell
+uv sync --project backend --frozen --no-dev --python 3.12
+```
+
+Chạy lệnh sau. Script tự chọn IPv4 của mạng có gateway đang hoạt động, ưu tiên Wi-Fi/Ethernet trước adapter ảo. Nếu đã lưu tệp khóa ở vị trí mặc định, có thể bỏ `-SecretsFile`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\CHAY_MAY_CHU.ps1 -SecretsFile "C:\duong-dan-rieng\api-keys.env"
@@ -30,7 +44,7 @@ AGY tự được dò trên máy chủ. Backend kế thừa kết nối từ wor
 
 1. Trên máy chạy backend, mở PowerShell bằng đúng tài khoản Windows sẽ chạy máy chủ, chạy `agy` và hoàn tất đăng nhập nếu được yêu cầu. Đây là thao tác của người vận hành một lần; giáo viên không cài AGY.
 2. Đóng phiên tương tác AGY bằng cách thoát thông thường sau khi đăng nhập. Backend tự khởi chạy CLI cho từng tác vụ; không cần giữ cửa sổ chat AGY mở.
-3. Chạy `CHAY_MAY_CHU.ps1` với `-AllowedHost` và `-SecretsFile` như trên. Script in tài khoản Windows đang chạy và kết quả tìm launcher. Tìm được launcher chưa chứng minh phiên đăng nhập/hạn mức còn hợp lệ.
+3. Chạy `CHAY_MAY_CHU.ps1` như trên. Dùng `-AllowedHost` nếu cần chọn địa chỉ thủ công và `-SecretsFile` nếu lưu tệp khóa ở nơi khác. Script in tài khoản Windows đang chạy và kết quả tìm launcher. Tìm được launcher chưa chứng minh phiên đăng nhập/hạn mức còn hợp lệ.
 4. Giáo viên mở link máy chủ, đăng nhập tài khoản riêng rồi bấm soạn đề. Máy giáo viên chỉ cần trình duyệt, không cần API key hoặc AGY.
 
 Backend ưu tiên AGY trên máy chủ, chuyển DeepSeek, Gemini/pool dự phòng rồi Ollama khi có lỗi và kênh tương ứng đã được cấu hình. Riêng giải độc lập ưu tiên khác họ model với kênh sinh để giữ kiểm chéo. AGY hết phiên/hết hạn mức cũng được xử lý như lỗi kênh; nếu mọi kênh đều không dùng được thì tác vụ báo chưa hoàn tất. Máy chủ phải bật và không ngủ trong lúc phục vụ. Khi chạy lại dưới tài khoản Windows khác, cần đăng nhập AGY cho tài khoản đó.

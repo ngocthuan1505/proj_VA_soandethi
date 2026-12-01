@@ -49,6 +49,8 @@ from mach_backend.gemini_model import (
     is_gemini_auth_error,
     is_vertex_api_disabled,
     is_vertex_express_key,
+    use_vertex_express,
+    wait_for_gemini_request,
 )
 from mach_backend.local_credentials import LocalConnectionStore
 from mach_backend.poc_policy import TIME_PRESET_POLICIES, ExtendedRunPolicy, RunPolicy
@@ -1259,7 +1261,7 @@ def _summarize_gemini_pool(state: dict[str, Any]) -> dict[str, Any]:
     else:
         disabled_count = len(disabled_indices)
 
-    vertex_count = sum(1 for tok in valid_tokens if is_vertex_express_key(tok))
+    vertex_count = sum(1 for tok in valid_tokens if use_vertex_express(tok))
     valid_count = len(valid_tokens)
     active_count = max(0, valid_count - len(cooldown_slots) - disabled_count)
     return {
@@ -1341,10 +1343,10 @@ async def _probe_gemini(
     for candidate in candidates:
         retry_keys: dict[str, int] = {}
         for key, slot in keys.items():
-            vertex = is_vertex_express_key(key) and _vertex_key_hash(key) not in (
-                _VERTEX_DISABLED_KEY_HASHES
-            )
+            vertex = use_vertex_express(key)
             try:
+                if vertex or chat:
+                    await wait_for_gemini_request(candidate, remaining=8.0)
                 if vertex:
                     response = await client.post(
                         f"{VERTEX_EXPRESS_BASE}/{candidate}:generateContent",
@@ -1361,6 +1363,8 @@ async def _probe_gemini(
                     ):
                         _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(key))
                         vertex = False
+                        if chat:
+                            await wait_for_gemini_request(candidate, remaining=8.0)
                 if not vertex and chat:
                     response = await client.post(
                         GEMINI_ENDPOINT,
@@ -1380,6 +1384,12 @@ async def _probe_gemini(
                         timeout=5.0,
                         follow_redirects=False,
                     )
+            except AIError as error:
+                if error.code != "provider_rate_wait":
+                    raise
+                retry_keys.update(keys)
+                result = {"ok": False, "status": error.code, "message": str(error)}
+                break
             except httpx.HTTPError:
                 retry_keys[key] = slot
                 result = {

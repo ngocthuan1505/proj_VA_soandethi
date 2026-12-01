@@ -1645,3 +1645,36 @@ uv run --frozen python benchmark_fastapi.py
 - Bàn soạn giữ mã câu, phiên bản, duyệt và xuất theo vai trò. Gộp kho đề lưới/danh sách, công thức gọn, trích nguồn, theo dõi SSE và nhánh đọc nguồn. Quy tắc ma trận 60 câu dùng chung với Python. Sửa lẻ chỉ cập nhật bằng chứng ở câu đã đổi.
 - Máy chủ Windows dùng AI của quản trị viên và ưu tiên AGY với các kênh dự phòng. Bản cá nhân giữ tuyến riêng. Tài khoản thường xem được tiến trình và bản đề xuất, còn báo cáo kỹ thuật thuộc quyền quản trị. Mật khẩu quản trị nhận lúc khởi chạy, không kèm bộ băm mặc định. [Hướng dẫn máy chủ](../CHAY_MAY_CHU_DUNG_CHUNG.md) và [bàn giao của Tú](../BAN_GIAO_BAN_SUA_LOCAL.md) đã cập nhật.
 - Kiểm Chrome riêng đã qua các ca kho đề, công thức, đổi/duyệt đáp án, nhập ma trận 40/50 câu, luồng bàn soạn và trích nguồn. Kết quả Python/Chrome dùng dữ liệu thử. Kiểm đường truyền và chất lượng model thật trên máy chủ vẫn chờ nghiệm thu.
+
+## 01/12/2026 — Kiểm người mới và bổ sung tài liệu trường học
+
+- Dựa trên nhánh hợp nhất `540a0ab`. Trang chủ đưa việc tạo đề mới, tìm tài liệu trường học và nhập ảnh/PDF lên trước. Đề trống cho chọn môn và lớp. Gửi AI từ Trang chủ, Bàn soạn và SGK cần đồng ý theo thiết lập hiện hành. Chrome kho sạch đã kiểm cả yêu cầu khi chưa đồng ý.
+- Danh mục có 34 mục/bộ tài liệu công khai, hai cơ cấu Toán tuyển sinh mở sẵn và 565 mục SGK đã có qua API. Không chuyển tệp gốc lên GitHub. Chrome đã đối chiếu PDF ma trận Bạc Liêu, đủ 13 câu/ý và 10 điểm. PDF TP.HCM tám trang có ba môn. Tách trang 3–4 cho đúng bảy bài Toán, đủ 10 điểm và giữ trang nguồn.
+- Hồi quy trên Windows gồm 352 ca Node/Chrome, 1.250 ca Python đạt, 5 ca Python bỏ qua và 3 ca con đạt. Ruff, ty, kiểm kế hoạch nhóm và gói giải nén sạch đều đạt. Kết quả từng chức năng nằm trong [bản đánh giá](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md).
+- Kịch bản Chrome desktop đạt 8 nhóm thao tác bằng kho thử, từ quyền dùng nguồn đến phòng thi, nộp bài, chấm, XLSX và biên tập công thức. Lệnh kiểm dùng `QA_DESKTOP_ONLY=1` với `scripts/kiem-thuc-chien-uv64.mjs`.
+- Bên lý thuyết có thể dùng phần này cho CT-06 về chức năng và thao tác desktop. Chưa có đánh giá sử dụng qua học kỳ của giáo viên. Các thử nghiệm điện toán chưa xác nhận chất lượng sinh đề hoặc OCR scan trên model thật. Mobile nằm ngoài phạm vi.
+
+## 01/12/2026 — Tài liệu máy chủ và bàn giao của Tú
+
+- Đối chiếu hai tệp Tú gửi với bản tại `docs/`. Giữ nguồn `38b1bd4`, hướng dẫn nhập mật khẩu riêng và địa chỉ minh họa. README dẫn thẳng đến [hướng dẫn vận hành](../CHAY_MAY_CHU_DUNG_CHUNG.md) và [bàn giao của Tú](../BAN_GIAO_BAN_SUA_LOCAL.md). Phần đầu hướng dẫn máy chủ có ba bước dành cho giáo viên.
+- Windows PowerShell chạy `-CheckOnly` đúng link đăng nhập với HTTP sử dụng cổng khác mặc định và với HTTPS dùng tên miền minh họa. Chỉ kiểm tham số và link in ra. Nghiệm thu kết nối qua máy khác hoặc gọi AI thật vẫn cần thực hiện trên máy chủ của nhóm. Có thể dùng tài liệu làm hướng dẫn demo, chưa dùng làm bằng chứng nghiệm thu mạng hoặc model.
+
+## 01/12/2026 — Giữ đề scan và tiếp tục soạn khi thiếu kết nối AI
+
+- Thêm đề Toán tuyển sinh 10 Bạc Liêu bản chính thức vào Tài liệu trường học. Danh mục hiện có 35 mục hoặc bộ tài liệu. Chỉ lưu tên, nhãn đơn vị công bố và đường dẫn công khai. Với PDF scan hoặc ảnh chưa có chữ, người dùng có thể lưu nguyên bản, nhập và đối chiếu văn bản từng trang; lựa chọn gửi Gemini vẫn cần đồng ý.
+- Chrome ở khổ 1280×720 đã thử PDF Bạc Liêu, đối chiếu tệp gốc theo byte, nhập tay từ trang 1, tách đủ 8 câu và tổng 10 điểm, lưu rồi tải lại. Thử ảnh ma trận của Thuận với lỗi Gemini mô phỏng vẫn quay về lưu ảnh gốc. Kiểm API lưu hai trang rỗng không gọi model và vẫn giữ yêu cầu đồng ý khi nhận dạng.
+- Hồi quy đạt 352 ca JavaScript/Chrome, 1.250 ca Python, 5 ca bỏ qua và 3 ca con đạt. ZIP mới chạy từ thư mục giải nén sạch và kiểm đủ 565 mục SGK. Có thể dùng ca tệp scan cho CT-06 về xử lý nguồn và đường tiếp tục khi thiếu kết nối. Chưa có số đo chất lượng OCR hoặc sinh đề bằng model thật. Xem [đánh giá từng chức năng](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md).
+- Chạy Tesseract cục bộ ngoài app trên hai tài liệu thật. Đề Bạc Liêu nhận ra đủ tám nhãn câu trong 4,5 giây nhưng hỏng ký hiệu toán. Ảnh ma trận mất cấu trúc hàng tổng. Bằng chứng này đủ để đưa vào mục hạn chế của cách nhận dạng chữ phổ thông. Chưa tích hợp kết quả đó vào FastAPI.
+
+## 01/12/2026 — Kiểm AGY Hydrogen và Gemini trên học liệu thật
+
+- Hai hồ sơ Bàn tròn đều có `gemini-4-hydrogen-medium`. Hồ sơ đang hoạt động chạy được, hồ sơ bổ sung bật lại nhưng gọi thật trả `provider_quota`. Lượt AGY đang hoạt động tạo và lưu được hai đề ngắn từ chat và từ trang 3 đề Toán TP.HCM. Gemini 3.6 Flash dự phòng cũng hoàn thành hai ca đó. DeepSeek được bỏ qua trong môi trường thử.
+- Sửa định dạng gửi prompt dài qua stdin và đọc sự kiện theo AGY CLI. Chạy lại model thật đã tạo nháp ma trận và qua kiểm cấu trúc/điểm. Cả AGY và Gemini vẫn thiếu họ model khác để giải độc lập vì Ollama chưa chạy. Thông báo giờ nêu rõ chỗ vướng, giữ nguyên tiêu chí kiểm chéo.
+- Sửa nhận dạng PDF/ảnh khi Gemini trả LaTeX chưa escape. Lần kiểm lại thật trên đề scan Bạc Liêu trả một trang có chữ, yêu cầu rà. Ảnh ma trận của Thuận được đối chiếu đúng 108 ô, từ 34 lượt đếm thành 22 câu trên 10 điểm. Chưa chạy sinh đề đủ 22 câu qua bước giải độc lập.
+- Có thể dùng các phép thử này làm bằng chứng CT-06 về sinh đề ngắn từ nguồn, nhận dạng ma trận, hạ model và xử lý lỗi thực tế. [Kết quả chi tiết](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md#kiểm-kết-nối-thật-trên-windows). Chưa xác nhận phiên thứ hai sau khi hạn mức phục hồi.
+
+## 01/12/2026 — Sửa thứ tự đổi khóa và endpoint Gemini
+
+- Gemini Developer API là mặc định cho khóa AI Studio, kể cả khóa dạng `AQ.`. Vertex Express cần cấu hình chủ động. Python dùng thứ tự khóa chính → dự phòng → các khóa bổ sung theo cấu hình cho từng model. Kết nối lỗi, 404 và 429 chuyển khóa cùng model trong ngân sách. Sau đó mới thử Hydrogen → 3.8 Flash → 3.6 Flash nếu bật tự hạ. Kết nối đang lưu vẫn dùng model người vận hành đã chọn.
+- Giới hạn 4 yêu cầu mỗi 60 giây theo model chung cho Hydrogen và 3.8 Flash trong một tiến trình. Giới hạn này áp dụng cả chat SSE, nhận dạng và nút thử kết nối. Hạn mức Google vẫn theo project. Từ dạng khóa chưa thể xác định project của sáu khóa đã lưu.
+- Mô phỏng kiểm đổi khóa trước khi hạ model cho cả trả kết quả thường và SSE, giữ giới hạn tác vụ và khóa nằm ngoài log. Đã kiểm thật Hydrogen trả lời một câu ngắn qua Developer API với khóa đã hoạt động trước đó. Kết quả này chưa chứng minh sáu khóa có quota riêng hay đã hoàn tất sinh đề ma trận. Xem [hướng dẫn cấu hình](../HUONG_DAN_KET_NOI_AI.md#thứ-tự-khóa-google-ai-studio).

@@ -10,6 +10,12 @@ from mach_backend.ai_contract import AIError
 from mach_backend.ai_service import OLLAMA_CHAT, OllamaProvider
 
 
+@pytest.fixture(autouse=True)
+def no_live_gemini_rpm_wait(monkeypatch):
+    monkeypatch.setattr("mach_backend.gemini_model._GEMINI_RPM", 0)
+    monkeypatch.delenv("MACH_GEMINI_VERTEX_EXPRESS", raising=False)
+
+
 def pytest_addoption(parser):
     group = parser.getgroup("Kiểm tra AI cục bộ")
     group.addoption("--smoke-ollama-model", help="Tên chính xác của model đã tải trong Ollama.")

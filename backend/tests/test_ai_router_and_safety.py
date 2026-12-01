@@ -529,6 +529,21 @@ def test_fixed_task_router_cross_family_blind_solve_m06():
     assert chain_from_deepseek[:3] == ["agy", "gemini_hydrogen", "gemini_flash"]
 
 
+def test_blind_solve_explains_unavailable_independent_model():
+    def fail_local(*_args):
+        raise AIError("provider_unavailable", "Không kết nối được Ollama.")
+
+    def reject_same_family(*_args):
+        pytest.fail("Không gọi lại model cùng họ trong bước giải độc lập.")
+
+    router = FixedTaskRouter(
+        {"agy_fast": reject_same_family, "gemini_flash": reject_same_family, "ollama": fail_local}
+    )
+    with pytest.raises(AIError, match="giải độc lập") as failure:
+        asyncio.run(router("solve_blind", {}, generator_family="agy_fast"))
+    assert failure.value.code == "provider_unavailable"
+
+
 def test_fixed_task_router_prioritizes_agy_for_hard_tasks_and_fallbacks_on_error(tmp_path):
     events: list[dict] = []
     log = RunLog(tmp_path / "router", on_event=events.append)
@@ -673,7 +688,10 @@ def test_load_local_secrets_env_is_inert_in_pytest_by_default_and_parses_fake_en
     assert parsed["gatewayTotalLimitUsd"] == 4.5
 
 
-def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_36_flash(tmp_path):
+def test_vertex_express_mode_endpoint_rotation_403_and_404_fallback_to_36_flash(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     k1 = "AQ.fake_vertex_key_slot_01_aaaa"
     k2 = "AQ.fake_vertex_key_slot_02_bbbb"
     k3 = "AQ.fake_vertex_key_slot_03_cccc"
@@ -897,7 +915,8 @@ def test_fixed_task_router_includes_gateway_cross_in_m06_and_m11():
         assert "gateway_cross" in chain
 
 
-def test_vertex_api_disabled_403_falls_back_to_generativelanguage_for_aq_key(tmp_path):
+def test_vertex_api_disabled_403_falls_back_to_generativelanguage_for_aq_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     from mach_backend.gemini_model import GEMINI_ENDPOINT, reset_vertex_disabled_cache
 
     reset_vertex_disabled_cache()
@@ -957,7 +976,8 @@ def test_vertex_api_disabled_403_falls_back_to_generativelanguage_for_aq_key(tmp
         reset_vertex_disabled_cache()
 
 
-def test_vertex_disabled_aq_key_hash_cache_skips_403_across_fresh_pools(tmp_path):
+def test_vertex_disabled_aq_key_hash_cache_skips_403_across_fresh_pools(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_GEMINI_VERTEX_EXPRESS", "1")
     import hashlib
 
     from mach_backend.gemini_model import (

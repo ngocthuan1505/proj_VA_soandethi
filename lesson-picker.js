@@ -242,7 +242,7 @@ export async function openLessonPicker(context) {
      <div class="sgk-footer-actions">
       <button type="button" data-sgk-clear>Bỏ chọn bài</button>
       <button type="button" data-action="${useLayer2?'close-top-modal':(origin?'assistant-sources':'close')}">Hủy</button>
-      <button type="button" data-sgk-quick-compose>Soạn đề nhanh từ bài này</button>
+      <button type="button" data-sgk-quick-compose>Nhờ AI soạn đề từ bài đã chọn</button>
       <button type="submit" class="primary">Dùng bài đã chọn</button>
      </div>
     </div>
@@ -923,11 +923,10 @@ export async function openLessonPicker(context) {
    const promptText=lesson?`Soạn nhanh đề kiểm tra bám sát ${col.subject} lớp ${col.grade} – ${lesson.title} (${col.volume}).`:'Soạn nhanh đề kiểm tra theo các bài SGK đã chọn.';
    dialog.close();
    if(typeof context.onAutoCreateExam==='function'){
-    context.onAutoCreateExam({prompt:promptText,examId:context.exam().id,subject:col?.subject,grade:col?.grade,consentGiven:true});
+    context.onAutoCreateExam({prompt:promptText,examId:context.exam().id,subject:col?.subject,grade:col?.grade});
    }else if(lesson&&typeof context.addChat==='function'){
     context.addChat('user',promptText);
    }
-   context.toast(lesson?`Đang tự động soạn đề từ "${lesson.title}"…`:'Đang tự động soạn đề theo bài đã chọn…');
    return;
   }
   const unselect=event.target.closest('[data-unselect-lesson]');
