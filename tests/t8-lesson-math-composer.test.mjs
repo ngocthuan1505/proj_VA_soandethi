@@ -439,6 +439,22 @@ test('t8 · Chrome E2E: SGK Hóa/Lý/Địa, fallback lớp có bài, gộp Tậ
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(consoleErrors, []);
     assert.deepEqual(httpErrors, []);
+
+    // Kho SGK dùng consent của một lượt, kể cả ở chế độ FastAPI chạy cá nhân.
+    await openPickerForExam(exams[3]);
+    const picker = page.locator('#lesson-picker');
+    await picker.locator('.sgk-lesson-row:visible').first().getByRole('checkbox').check();
+    const request = page.waitForResponse(res => res.url().endsWith('/agent/auto-create'));
+    await picker.locator('[data-sgk-quick-compose]').click();
+    const result = await request;
+    assert.equal(result.status(), 400);
+    assert.equal((await result.json()).code, 'consent_required');
+    const sent = result.request().postDataJSON();
+    assert.equal(sent.consentGiven, false);
+    assert.equal(sent.saveWorkspaceConsent, false);
+    assert.equal(sent.sources.length, 1);
+    await page.locator('[data-action="auto-create-consent-retry"]').waitFor();
+    assert.deepEqual(pageErrors, []);
   } catch (err) {
     console.error('t8 Chrome failure context:', {
       pageErrors,

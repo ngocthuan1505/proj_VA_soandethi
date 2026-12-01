@@ -89,6 +89,7 @@ def read_pdf_matrix(data):
     total: list[int] | None = None
     active_starts: list[int] | None = None
     active_bounds: list[float] | None = None
+    active_topic_start: int | None = None
     body_entries: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     seen_placeholder_warning = False
@@ -114,6 +115,11 @@ def read_pdf_matrix(data):
             ):
                 continue
             active_starts = [m.start() for m in levels]
+            active_topic_start = None
+            chapter_header = re.search(r"\bChương/?", header[: active_starts[0]], re.I)
+            unit_header = re.search(r"\bNội dung\b", header[: active_starts[0]], re.I)
+            if chapter_header and unit_header and unit_header.start() - chapter_header.end() >= 6:
+                active_topic_start = (chapter_header.end() + unit_header.start() + 1) // 2
             active_bounds = [
                 (active_starts[i] + active_starts[i + 1]) / 2 for i in range(len(active_starts) - 1)
             ]
@@ -151,6 +157,21 @@ def read_pdf_matrix(data):
                     cutoff = len(line)
             raw_label = line[:cutoff]
             label = " ".join(raw_label.split())
+            if active_topic_start is not None and normalized(label) not in {
+                "tong",
+                "tong cong",
+                "tong so",
+                "total",
+            }:
+                # Tên chương ở ô gộp không phải phần tiếp theo của tên đơn vị kiến thức.
+                if (
+                    active_topic_start < len(raw_label)
+                    and not raw_label[active_topic_start - 1].isspace()
+                ):
+                    raw_label = re.sub(r"^\S+", "", raw_label[active_topic_start:])
+                else:
+                    raw_label = raw_label[active_topic_start:]
+                label = " ".join(raw_label.split())
             if not seen_placeholder_warning and _has_math_placeholder(raw_label):
                 seen_placeholder_warning = True
                 warnings.append(
@@ -297,6 +318,8 @@ def read_pdf_matrix(data):
         pts_list = r.get("pointsByLevel") or r.get("pointsByLevelQ4") or []
         if any(n and p is None for n, p in zip(r["targets"], pts_list, strict=True)):
             return None
+        if n_levels == 3:
+            pts_list.append(None)
 
     text = "\n".join(p["text"] for p in pages)
     minutes = re.search(r"thoi gian.*?(\d+)\s*phut", normalized(text))

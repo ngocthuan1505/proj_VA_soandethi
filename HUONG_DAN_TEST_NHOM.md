@@ -6,11 +6,17 @@ Giải nén ZIP. Trên Windows, cài [uv](https://docs.astral.sh/uv/getting-star
 
 | Muốn thử | Tệp mở | Địa chỉ |
 | --- | --- | --- |
-| Soạn tại máy | `CHAY_THU_NHOM.cmd` | `http://127.0.0.1:4182/` |
+| Soạn tại máy | `CHAY_THU_NHOM.cmd` | `http://127.0.0.1:4182/#home` |
 | Đăng nhập và dùng kho riêng | `CHAY_NHOM_CO_TAI_KHOAN.cmd` | `http://127.0.0.1:4185/` |
 | Mở app cùng CMD ghi log lượt mới | `CHAY_DEMO_VA_LOG.cmd` | `http://127.0.0.1:4188/` |
 
 Chế độ tài khoản mở trang tạo quản trị viên lần đầu. Sau khi vào app, dùng **Tài khoản → Mời thành viên**. Mỗi chế độ có kho riêng trong thư mục giải nén. Giữ CMD mở khi dùng, nhấn Ctrl+C để dừng. Nếu cổng 4182 đã được dùng, chọn chế độ demo hoặc tài khoản có cổng riêng.
+
+## Lần đầu soạn đề
+
+1. Mở Trang chủ và chọn **Tạo đề mới**, rồi chọn môn và khối lớp. Nhập câu hỏi hoặc dùng **Nhờ AI soạn bản nháp** khi có kết nối đã được phép.
+2. Có tệp sẵn thì mở **Tài liệu trường học** để tìm nguồn hoặc nhập tệp vào đề mới. Với ma trận Toán Bạc Liêu và cơ cấu Toán TP.HCM, bấm nút **Dùng ma trận** hoặc **Dùng cơ cấu** ngay tại mục tài liệu. Xem lại số câu và điểm trước khi xác nhận.
+3. Với PDF chứa nhiều môn, mở tệp đã nhập và bấm **Chọn khoảng trang để tách câu**. Kiểm tra câu và bản gốc trước khi thêm. Để ra đề cho học sinh, chọn **Xuất đề → Bản học sinh**.
 
 ## Chạy demo
 

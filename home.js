@@ -5,6 +5,8 @@
 import {esc, clone, uid, check} from './core.js';
 import {richTextHTML} from './math-content.js';
 import {mountVoiceButton} from './voice-input.js';
+import {openSchoolResources} from './school-resources.js';
+import {SCHOOL_MATRIX_PRESETS} from './assets/school-resources.js';
 
 const WHALE_BADGE_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 13c0-4.2 3.8-7 8.8-7 3.6 0 6.2 1.8 6.8 4.4l2.9-1.7c.3-.2.7.1.6.4-.5 2-1.4 3.4-2.8 4.2-.8 2.4-3.7 3.7-7.7 3.7C6.6 17 3 15.6 3 13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11.8" r="1" fill="currentColor"/><path d="M4 19.2c2.2 1.1 4.4 1.1 6.6 0s4.4-1.1 6.6 0c1.1.5 2 .7 2.8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
@@ -100,26 +102,30 @@ function stripAccentForMatch(v) {
 
 export function parsePromptIntent(rawPrompt) {
   const text = String(rawPrompt || '').trim();
+  const search = text.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
   const subjectRules = [
-    [/\bto[aá]n\b/i, 'Toán'],
-    [/\bng[uữ]\s*v[aă]n\b|\bv[aă]n\s*h[oọ]c\b|\bđ[oọ]c\s*hi[eể]u\b/i, 'Ngữ văn'],
-    [/\bti[eế]ng\s*anh\b|\benglish\b/i, 'Tiếng Anh'],
-    [/\bv[aậ]t\s*l[iíý]\b/i, 'Vật lí'],
-    [/\bh[oó]a\s*h[oọ]c\b|\bh[oó]a\b/i, 'Hoá học'],
-    [/\bsinh\s*h[oọ]c\b/i, 'Sinh học'],
-    [/\bl[iị]ch\s*s[uử]\b/i, 'Lịch sử'],
-    [/\bđ[iị]a\s*l[iíý]\b/i, 'Địa lí'],
-    [/\btin\s*h[oọ]c\b/i, 'Tin học'],
-    [/\bgdcd\b|\bgi[aá]o\s*d[uụ]c\s*c[oô]ng\s*d[aâ]n\b/i, 'GDCD'],
+    [/\btoan\b/, 'Toán'],
+    [/\bngu\s*van\b|\bvan\s*hoc\b|\bdoc\s*hieu\b/, 'Ngữ văn'],
+    [/\btieng\s*viet\b/, 'Tiếng Việt'],
+    [/\btieng\s*anh\b|\benglish\b/, 'Tiếng Anh'],
+    [/\bvat\s*l[iy]\b/, 'Vật lí'],
+    [/\bhoa(?:\s*hoc)?\b/, 'Hoá học'],
+    [/\bsinh\s*hoc\b/, 'Sinh học'],
+    [/\bkhoa\s*hoc\s*tu\s*nhien\b|\bkhtn\b/, 'Khoa học tự nhiên'],
+    [/\blich\s*su\b/, 'Lịch sử'],
+    [/\bdia\s*l[iy]\b/, 'Địa lí'],
+    [/\btin\s*hoc\b/, 'Tin học'],
+    [/\bgdcd\b|\bgiao\s*duc\s*cong\s*dan\b/, 'GDCD'],
   ];
   let subject = 'Toán';
   for (const [re, name] of subjectRules) {
-    if (re.test(text)) {
+    if (re.test(search)) {
       subject = name;
       break;
     }
   }
-  const gradeMatch = text.match(/(?:l[oớ]p|kh[oố]i|to[aá]n|v[aă]n|anh|l[iíý]|h[oó]a|sinh|s[uử]|đ[iị]a|tin)\s*(\d{1,2})\b/i);
+  const gradeMatch = search.match(/\b(?:lop|khoi)\s*(1[0-2]|[1-9])\b/)
+    || search.match(/\b(?:toan|van|anh|viet|li|ly|hoa|sinh|su|dia|tin|hoc)\s*(1[0-2]|[1-9])\b/);
   const grade = gradeMatch ? gradeMatch[1] : '10';
   const multiMatch = text.match(/(?:b[oộ]|chi[eế]n\s*d[iị]ch|chu[oỗ]i|lo[aạ]t|t[aạ]o|so[aạ]n)\s+(\d{1,2})\s+đ[eề]/i);
   const parsedCount = multiMatch ? Number(multiMatch[1]) : 0;
@@ -699,7 +705,8 @@ function ensureHomeStyles() {
     .home-demo-skeleton i{display:block;height:7px;border-radius:6px;background:linear-gradient(90deg,#e5e4e0,#f3f2ee,#e5e4e0);background-size:200% 100%;animation:home-demo-shimmer 2.4s ease infinite}
     .home-demo-skeleton i:nth-child(1){width:90%}.home-demo-skeleton i:nth-child(2){width:73%}.home-demo-skeleton i:nth-child(3){width:85%}
     #home-prompt-form.home-floating-composer{position:relative;z-index:1;box-sizing:border-box;width:83%;margin:-85px 0 0 auto;padding:14px;border:1px solid #e2e2df;border-radius:13px;background:#f8f7f3;box-shadow:0 10px 26px #34332a14;gap:8px}
-    .home-demo-chat{min-height:120px;justify-content:center;gap:10px}.home-demo-bubble{align-self:flex-end;max-width:94%;box-sizing:border-box;min-height:0;padding:12px 15px;border-radius:11px 11px 4px 11px;background:#37372f;color:#fff;font-size:15px;line-height:1.5;animation:home-demo-bubble-in .4s ease both}
+    .home-prompt-label{font-size:13px;font-weight:650;color:#344757}
+    .home-demo-chat{min-height:120px;justify-content:center;gap:6px}.home-demo-bubble{align-self:flex-end;max-width:94%;box-sizing:border-box;min-height:0;padding:12px 15px;border-radius:11px 11px 4px 11px;background:#37372f;color:#fff;font-size:15px;line-height:1.5;animation:home-demo-bubble-in .4s ease both}
     .home-demo-bubble[hidden]{display:none}.home-demo-status{min-height:22px;color:#7b8888;font-size:13px;line-height:1.5}
     .home-composer-input{position:relative;border:1px solid #dedfda;border-radius:9px;background:white;overflow:hidden}
     #home-prompt-input{display:block;position:relative;z-index:1;width:100%;min-height:65px;box-sizing:border-box;padding:10px 12px;border:0;border-radius:9px;background:transparent;font:15px/1.5 Arial,sans-serif;resize:none;box-shadow:none}
@@ -712,6 +719,7 @@ function ensureHomeStyles() {
     [data-demo-phase=typing] .home-demo-skeleton{opacity:0}
     [data-home-demo].demo-fading .home-demo-paper,[data-home-demo].demo-fading .home-demo-chat{opacity:0}.home-demo-chat{transition:opacity .4s ease}
     @keyframes home-demo-shimmer{to{background-position:-200% 0}}@keyframes home-demo-bubble-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+    @media(min-width:761px) and (max-height:780px){.home-demo-paper{height:410px}}
     @media(max-width:760px){.home-demo-paper{height:455px;padding:22px 24px}.home-demo-paper-head{font-size:12px}.home-demo-paper-head b{font-size:12px}.home-demo-options{grid-template-columns:1fr 1fr;font-size:13px;gap:5px 10px}.home-demo-question{font-size:14px}#home-prompt-form.home-floating-composer{width:92%;padding:12px;margin-top:-70px}.home-prompt-chips{margin-left:8%}.home-prompt-bar button{min-height:33px}}
     @media(prefers-reduced-motion:reduce){.home-demo-question,.home-demo-paper,.home-demo-chat,.home-demo-skeleton{transition:none}.home-demo-caret,.home-demo-bubble,.home-demo-skeleton i{animation:none}}
   `;
@@ -937,7 +945,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           `;
         })
         .join('')
-    : '<p class="hint">Chưa có đề nào. Bấm “Bắt đầu soạn đề” để tạo đề đầu tiên.</p>';
+    : '<p class="hint">Chưa có đề nào. Bấm “Tạo đề mới” để tạo đề đầu tiên.</p>';
 
   const quickSubjectCards = QUICK_BGD_SUBJECTS.map(
     (s) => `
@@ -953,26 +961,26 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
       <div class="home-shell">
         <div class="home-hero">
           <div class="home-hero-left">
-            <span class="home-whale-badge">${WHALE_BADGE_SVG}<span>Trợ lý soạn đề kiểm tra</span></span>
-            <h1>Mô tả đề bạn cần, Trợ lý Cá Voi soạn bản đầu tiên</h1>
-            <p class="home-hero-lead">Soạn nhanh đề kiểm tra, bám sát SGK và ma trận 4 mức độ nhận thức, kiểm tra đáp án tự động và giao phòng thi trực tuyến ngay trên một không gian duy nhất.</p>
+            <span class="home-whale-badge">${WHALE_BADGE_SVG}<span>Cá Voi Xanh</span></span>
+            <h1>Soạn đề kiểm tra</h1>
+            <p class="home-hero-lead">Bắt đầu với đề trống, tài liệu sẵn có hoặc mô tả đề để trợ lý soạn bản nháp.</p>
             <div class="home-cta-row">
-              <button type="button" class="primary" data-action="design-workspace">Bắt đầu soạn đề</button>
-              <button type="button" data-action="design-teaching-tools">Ma trận GDPT 2018</button>
-              <button type="button" data-action="home-go-extract">Chuyển ảnh, PDF sang đề</button>
+              <button type="button" class="primary" data-action="new">Tạo đề mới</button>
+              <button type="button" data-action="home-school-resources">Tài liệu trường học</button>
+              <button type="button" data-action="home-go-extract">Nhập ảnh hoặc PDF</button>
             </div>
+            <details><summary>Công cụ khác</summary>
             <div class="home-tools-strip" aria-label="Lối tắt công cụ">
               <button type="button" data-action="design-teaching-tools">Ma trận CV 7991 / THPT 2025</button>
               <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
-              <button type="button" data-action="home-go-extract">Rút trích PDF / OCR</button>
               <button type="button" data-action="home-open-active-room">Phòng thi đang mở</button>
               <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
               <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
-            </div>
+            </div></details>
           </div>
 
           <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
-            <div class="home-demo-shell">
+            <div class="home-demo-shell" aria-hidden="true">
               <div class="home-demo-paper">
                 <div class="home-demo-paper-head"><div>TRƯỜNG THPT MẪU</div><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
                 <div class="home-demo-placeholder" data-demo-placeholder>Đề trống. Nhờ trợ lý soạn giúp bạn…</div>
@@ -985,8 +993,9 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
                 <div class="home-demo-bubble" data-demo-bubble hidden><span data-demo-prompt></span></div>
                 <div class="home-demo-status"><span data-demo-status></span></div>
               </div>
+              <label for="home-prompt-input" class="home-prompt-label">Nhờ AI soạn bản nháp</label>
               <div class="home-composer-input">
-                <textarea id="home-prompt-input" rows="2" placeholder="Nhắn cho trợ lý…" aria-label="Mô tả đề thi cần tạo"></textarea>
+                <textarea id="home-prompt-input" rows="2" placeholder="Ví dụ: Soạn đề Toán lớp 5 cuối kỳ" aria-label="Mô tả đề thi cần tạo"></textarea>
                 <div class="home-demo-input-overlay" aria-hidden="true"><span data-demo-input-text></span><i class="home-demo-caret"></i></div>
               </div>
               <div class="home-prompt-bar">
@@ -1171,9 +1180,9 @@ function mountPromptDemo() {
   const render=example=>{root.querySelector('[data-demo-subject]').textContent='Môn: '+example.subject;questions.innerHTML=example.questions.map((q,i)=>`<div class="home-demo-question" data-demo-question-index="${i}"><b>Câu ${i+1}.</b> ${richTextHTML(q.text.normalize('NFC'))}<div class="home-demo-options">${q.options.map((text,k)=>`<span><b>${'ABCD'[k]}.</b> ${richTextHTML(text.normalize('NFC'))}</span>`).join('')}</div>`).join('');};
   const begin=()=>{const example=examples[index%examples.length];phase='typing';elapsed=0;characters=-1;root.dataset.demoPhase=phase;root.dataset.demoCycle=String(index);root.classList.remove('demo-fading');typed.textContent='';prompt.textContent='';status.textContent='';bubble.hidden=true;placeholder.hidden=false;questions.hidden=true;render(example);questions.querySelectorAll('.home-demo-question').forEach(n=>n.classList.remove('is-revealed'));};
   const stop=()=>{if(stopped)return;stopped=true;cancelAnimationFrame(frame);observer?.disconnect();root.dataset.demoPhase='paused';root.classList.remove('demo-fading');overlay.hidden=true;input.placeholder='Nhắn cho trợ lý…';bubble.hidden=true;status.textContent='';};
-  form.addEventListener('pointerdown',stop,{capture:true});input.addEventListener('focus',stop);input.addEventListener('input',stop);
+  form.addEventListener('click',stop,{capture:true});input.addEventListener('focus',stop);input.addEventListener('input',stop);
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;}):null;observer?.observe(root);
-  const cleanup=()=>{stopped=true;cancelAnimationFrame(frame);observer?.disconnect();form.removeEventListener('pointerdown',stop,true);input.removeEventListener('focus',stop);input.removeEventListener('input',stop);};homeDemoCleanup=cleanup;
+  const cleanup=()=>{stopped=true;cancelAnimationFrame(frame);observer?.disconnect();form.removeEventListener('click',stop,true);input.removeEventListener('focus',stop);input.removeEventListener('input',stop);};homeDemoCleanup=cleanup;
   const transition=next=>{phase=next;elapsed=0;root.dataset.demoPhase=next;};
   const tick=time=>{if(!root.isConnected){cleanup();return;}if(stopped)return;const delta=last?Math.min(time-last,64):0;last=time;if(!document.hidden&&visible){elapsed+=delta;const example=examples[index%examples.length];
     if(phase==='typing'){const count=Math.min(example.prompt.length,Math.floor(elapsed/27));if(count!==characters){characters=count;typed.textContent=example.prompt.slice(0,count);}if(count===example.prompt.length&&elapsed>example.prompt.length*27+420)transition('sending');}
@@ -1584,6 +1593,31 @@ export async function handleHomeAction(action, node, ctx) {
     await openExamRooms(ctx, {preferredRoomId: targetRoom?.id});
     return true;
   }
+  if (action === 'home-school-resources') {
+    openSchoolResources(ctx);
+    return true;
+  }
+  if (action === 'home-school-matrix-preset') {
+    const id = node.dataset.id;
+    if (!Object.hasOwn(SCHOOL_MATRIX_PRESETS, id)) return true;
+    const {title, rows} = SCHOOL_MATRIX_PRESETS[id];
+    const exam = ctx.createBlankExamForHome({subject: 'Toán', grade: '9', title});
+    ctx.change('Dùng cơ cấu ' + title, (draft) => {
+      draft.matrix = clone(rows);
+      draft.matrixConfirmed = false;
+      draft.minutes = 120;
+    }, {renderPage: false});
+    await ctx.persist();
+    ctx.openExamInWorkspace(exam.id);
+    await ctx.act('matrix');
+    return true;
+  }
+  if (action === 'home-school-import' || action === 'home-school-matrix') {
+    ctx.createBlankExamForHome?.();
+    ctx.setViewMode?.('workspace');
+    await ctx.act?.(action === 'home-school-matrix' ? 'open-matrix-file' : 'import-doc');
+    return true;
+  }
   if (action === 'home-go-extract') {
     if (!ctx?.exam?.()) {
       ctx?.createBlankExamForHome?.({subject: 'Toán', grade: '10', title: 'Đề mới (Rút trích PDF / OCR)'});
@@ -1648,7 +1682,7 @@ export async function handleHomeAction(action, node, ctx) {
       } catch {}
     }
     const prompt = `Soạn đề số ${ordinal} cho chiến dịch "${cTitle}" môn ${subject} lớp ${grade}, bám sát chuẩn GDPT 2018.`;
-    const detail = {prompt, examId: createdExam?.id || null, campaignId: cid || null, subject, grade, consentGiven: true};
+    const detail = {prompt, examId: createdExam?.id || null, campaignId: cid || null, subject, grade};
     ctx.onAutoCreateExam?.(detail);
     void refreshProactiveUI(ctx);
     return true;
@@ -1728,7 +1762,7 @@ export async function handleHomeSubmit(form, ctx) {
         }
       } catch {}
     }
-    const detail = {prompt, examId: createdExam?.id || null, campaignId, subject: intent.subject, grade: intent.grade, consentGiven: true};
+    const detail = {prompt, examId: createdExam?.id || null, campaignId, subject: intent.subject, grade: intent.grade};
     ctx.onAutoCreateExam?.(detail);
     void refreshProactiveUI(ctx);
     return true;
