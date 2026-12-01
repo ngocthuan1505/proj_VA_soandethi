@@ -811,9 +811,14 @@ def test_agy_cli_model_envelope_unwrapping_long_prompt_stdin_and_localappdata_de
     exe_path = fake_local / "agy" / "bin" / "agy.exe"
     exe_path.parent.mkdir(parents=True)
     exe_path.write_bytes(b"MZ")
-    monkeypatch.setattr("mach_backend.agy_cli_model.shutil.which", lambda _name: None)
-    monkeypatch.setenv("LOCALAPPDATA", str(fake_local))
-    assert detect_agy_cli("") == str(exe_path.resolve())
+    with monkeypatch.context() as windows:
+        windows.setattr("mach_backend.agy_cli_model._is_windows", lambda: True)
+        windows.setattr("mach_backend.agy_cli_model._AGY_DETECT_CACHE", None)
+        windows.setattr("mach_backend.agy_cli_model.shutil.which", lambda _name: None)
+        windows.delenv("AGY_CLI_PATH", raising=False)
+        windows.delenv("ANTIGRAVITY_CLI_PATH", raising=False)
+        windows.setenv("LOCALAPPDATA", str(fake_local))
+        assert detect_agy_cli("") == str(exe_path.resolve())
 
     observed: dict[str, object] = {}
 
