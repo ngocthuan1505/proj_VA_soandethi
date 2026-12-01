@@ -21,7 +21,7 @@ test('Kho nguồn công khai lọc khối và từ khóa không dấu, có ma tr
     assert.ok(item.publisher && item.grades.length);
   }
   const sources = filterSchoolResources({grade: '9', query: 'bac lieu tuyen sinh'});
-  assert.deepEqual(sources.map(item => item.id), ['ts10-bac-lieu-matrix']);
+  assert.deepEqual(sources.map(item => item.id), ['ts10-bac-lieu-matrix', 'ts10-bac-lieu-exam']);
   assert.deepEqual(filterSchoolResources({grade: '5', query: 'bac lieu'}), []);
   const levelTotals = [0, 0, 0, 0];
   let pointsQ4 = 0;

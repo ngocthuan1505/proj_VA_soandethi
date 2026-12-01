@@ -1621,3 +1621,10 @@ uv run --frozen python benchmark_fastapi.py
 
 - Đối chiếu hai tệp Tú gửi với bản tại `docs/`. Giữ nguồn `38b1bd4`, hướng dẫn nhập mật khẩu riêng và địa chỉ minh họa. README dẫn thẳng đến [hướng dẫn vận hành](../CHAY_MAY_CHU_DUNG_CHUNG.md) và [bàn giao của Tú](../BAN_GIAO_BAN_SUA_LOCAL.md). Phần đầu hướng dẫn máy chủ có ba bước dành cho giáo viên.
 - Windows PowerShell chạy `-CheckOnly` đúng link đăng nhập với HTTP sử dụng cổng khác mặc định và với HTTPS dùng tên miền minh họa. Chỉ kiểm tham số và link in ra. Nghiệm thu kết nối qua máy khác hoặc gọi AI thật vẫn cần thực hiện trên máy chủ của nhóm. Có thể dùng tài liệu làm hướng dẫn demo, chưa dùng làm bằng chứng nghiệm thu mạng hoặc model.
+
+## 01/12/2026 — Giữ đề scan và tiếp tục soạn khi thiếu kết nối AI
+
+- Thêm đề Toán tuyển sinh 10 Bạc Liêu bản chính thức vào Tài liệu trường học. Danh mục hiện có 35 mục hoặc bộ tài liệu. Chỉ lưu tên, nhãn đơn vị công bố và đường dẫn công khai. Với PDF scan hoặc ảnh chưa có chữ, người dùng có thể lưu nguyên bản, nhập và đối chiếu văn bản từng trang; lựa chọn gửi Gemini vẫn cần đồng ý.
+- Chrome ở khổ 1280×720 đã thử PDF Bạc Liêu, đối chiếu tệp gốc theo byte, nhập tay từ trang 1, tách đủ 8 câu và tổng 10 điểm, lưu rồi tải lại. Thử ảnh ma trận của Thuận với lỗi Gemini mô phỏng vẫn quay về lưu ảnh gốc. Kiểm API lưu hai trang rỗng không gọi model và vẫn giữ yêu cầu đồng ý khi nhận dạng.
+- Hồi quy đạt 352 ca JavaScript/Chrome, 1.250 ca Python, 5 ca bỏ qua và 3 ca con đạt. ZIP mới chạy từ thư mục giải nén sạch và kiểm đủ 565 mục SGK. Có thể dùng ca tệp scan cho CT-06 về xử lý nguồn và đường tiếp tục khi thiếu kết nối. Chưa có số đo chất lượng OCR hoặc sinh đề bằng model thật. Xem [đánh giá từng chức năng](../testing/KIEM_NGUOI_MOI_VA_TAI_LIEU_TRUONG_HOC.md).
+- Chạy Tesseract cục bộ ngoài app trên hai tài liệu thật. Đề Bạc Liêu nhận ra đủ tám nhãn câu trong 4,5 giây nhưng hỏng ký hiệu toán. Ảnh ma trận mất cấu trúc hàng tổng. Bằng chứng này đủ để đưa vào mục hạn chế của cách nhận dạng chữ phổ thông. Chưa tích hợp kết quả đó vào FastAPI.

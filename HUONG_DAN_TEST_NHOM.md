@@ -16,7 +16,8 @@ Chế độ tài khoản mở trang tạo quản trị viên lần đầu. Sau k
 
 1. Mở Trang chủ và chọn **Tạo đề mới**, rồi chọn môn và khối lớp. Nhập câu hỏi hoặc dùng **Nhờ AI soạn bản nháp** khi có kết nối đã được phép.
 2. Có tệp sẵn thì mở **Tài liệu trường học** để tìm nguồn hoặc nhập tệp vào đề mới. Với ma trận Toán Bạc Liêu và cơ cấu Toán TP.HCM, bấm nút **Dùng ma trận** hoặc **Dùng cơ cấu** ngay tại mục tài liệu. Xem lại số câu và điểm trước khi xác nhận.
-3. Với PDF chứa nhiều môn, mở tệp đã nhập và bấm **Chọn khoảng trang để tách câu**. Kiểm tra câu và bản gốc trước khi thêm. Để ra đề cho học sinh, chọn **Xuất đề → Bản học sinh**.
+3. Với ảnh hoặc PDF scan, chọn **Lưu bản gốc và nhập chữ** để làm tiếp ngay. Mở bản gốc, nhập chữ vào từng trang rồi bấm **Lưu bản đối chiếu**. Nếu có kết nối Gemini và muốn nhờ nhận dạng, đánh dấu ô đồng ý trước khi bấm **Đọc bằng Gemini**.
+4. Với PDF chứa nhiều môn, mở tệp đã nhập và bấm **Chọn khoảng trang để tách câu**. Kiểm tra câu và bản gốc trước khi thêm. Để phát đề cho học sinh, chọn **Xuất đề → Bản học sinh**.
 
 ## Chạy demo
 
