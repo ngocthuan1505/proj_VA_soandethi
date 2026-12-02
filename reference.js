@@ -405,6 +405,109 @@ export function chatMetaBadgeText(m){
  return [label,model,latency].filter(Boolean).join(' · ');
 }
 export function effortInstruction(e){return ['Trả lời ngắn gọn, giữ đủ đáp án và căn cứ cần thiết.','Trình bày lời giải theo các bước chính và đối chiếu các điều kiện.','Phân tích kỹ điều kiện, trường hợp đặc biệt; tự kiểm tra kết quả và nêu các bước giải, thang điểm chi tiết.'][e.aiEffort??1];}
+
+function formatCheckAnswerLabel(ans,qType='mcq'){
+ if(ans===null||ans===undefined||ans==='')return '';
+ if(Array.isArray(ans))return ans.map((v,i)=>`${String.fromCharCode(97+i)}) ${v===true?'Đúng':v===false?'Sai':'?'}`).join(', ');
+ if(qType==='mcq'&&Number.isInteger(ans)&&ans>=0&&ans<8)return String.fromCharCode(65+ans);
+ return String(ans);
+}
+
+/** Render an toàn Markdown cơ bản (**đậm**, *nghiêng*, danh sách gạch đầu dòng, xuống dòng) kết hợp KaTeX; chống XSS bằng esc() trước khi chuyển thẻ. */
+export function renderMarkdownKatexHTML(raw){
+ const src=String(raw??'').replace(/\u0000/g,'');
+ if(!src.trim())return '';
+ const mathTokens=[];
+ const pushMath=(tex,display)=>{
+  const idx=mathTokens.length;
+  const normalized=canonicalMathLatex(String(tex||'').trim());
+  let rendered='';
+  if(normalized){
+   try{
+    rendered=katex.renderToString(normalized,{throwOnError:false,trust:false,displayMode:Boolean(display)});
+   }catch{
+    rendered=esc(normalized);
+   }
+  }
+  mathTokens.push(display?`<span class="md-katex-display">${rendered}</span>`:rendered);
+  return `\u0000KMATH_${idx}\u0000`;
+ };
+ const withTokens=src
+  .replace(/(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g,(_,tex)=>pushMath(tex,true))
+  .replace(/(?<!\\)\\\[([\s\S]+?)(?<!\\)\\\]/g,(_,tex)=>pushMath(tex,true))
+  .replace(/(?<!\\)\\\(([\s\S]+?)(?<!\\)\\\)/g,(_,tex)=>pushMath(tex,false))
+  .replace(/(?<!\\)\$(?!\s)((?:\\.|[^$\n])+?)(?<!\s|\\)\$/g,(_,tex)=>pushMath(tex,false));
+ const escaped=esc(withTokens);
+ const renderInline=line=>line
+  .replace(/`([^`\n]+)`/g,'<code>$1</code>')
+  .replace(/\*\*(?!\s)([^*\n][\s\S]*?\S|\S)\*\*/g,'<strong>$1</strong>')
+  .replace(/\*(?!\s)([^*\n]*?\S|\S)\*(?!\*)/g,'<em>$1</em>');
+ const lines=escaped.split(/\r?\n/);
+ const blocks=[];
+ let listItems=[],paraLines=[];
+ const flushPara=()=>{
+  if(!paraLines.length)return;
+  blocks.push(`<p>${paraLines.map(renderInline).join('<br>')}</p>`);
+  paraLines=[];
+ };
+ const flushList=()=>{
+  if(!listItems.length)return;
+  blocks.push(`<ul class="md-list">${listItems.map(item=>`<li>${renderInline(item)}</li>`).join('')}</ul>`);
+  listItems=[];
+ };
+ for(const line of lines){
+  const bullet=line.match(/^\s*(?:[-•]|\*(?!\*))\s+(.+)$/);
+  if(bullet){
+   flushPara();
+   listItems.push(bullet[1]);
+  }else if(!line.trim()){
+   flushList();
+   flushPara();
+  }else{
+   flushList();
+   paraLines.push(line);
+  }
+ }
+ flushList();
+ flushPara();
+ return blocks.join('').replace(/\u0000KMATH_(\d+)\u0000/g,(_,idx)=>mathTokens[Number(idx)]||'');
+}
+
+/** Hộp 2 cột đối chiếu lời giải người ra đề và kết quả giải độc lập (chỉ hiện trong chế độ giáo viên). */
+export function dualSolutionGridHTML(q,{teacher=true}={}){
+ if(!teacher)return '';
+ const ic=q?.independentCheck;
+ if(!ic||typeof ic!=='object')return '';
+ const qType=q?.type||'mcq';
+ const authorAns=qType==='mcq'&&q?.answerKnown!==false&&Number.isInteger(q?.answer)
+  ?String.fromCharCode(65+q.answer)
+  :qType==='short'&&q?.answerText
+   ?String(q.answerText)
+   :qType==='truefalse'&&Array.isArray(q?.truthValues)&&q.truthValues.some(v=>typeof v==='boolean')
+    ?formatCheckAnswerLabel(q.truthValues,'truefalse')
+    :'';
+ const authorRaw=String(q?.explanation||'').trim()
+  ||(Array.isArray(q?.solutionSteps)&&q.solutionSteps.length?q.solutionSteps.map((s,i)=>`- Bước ${i+1}: ${s}`).join('\n'):'')
+  ||(Array.isArray(q?.rubric)&&q.rubric.length?q.rubric.map(r=>`- ${r.text} (${r.points}đ)`).join('\n'):'');
+ const authorBody=authorRaw?renderMarkdownKatexHTML(authorRaw):'<p class="hint">Chưa có lời giải chi tiết.</p>';
+ const checkAns=formatCheckAnswerLabel(ic.answer,qType);
+ const checkMeta=[ic.provider,ic.model].filter(Boolean).join(' · ')||'Kiểm tra độc lập';
+ const statusCls=ic.matched===true?'is-matched':ic.matched===false?'is-mismatch':'is-uncertain';
+ const statusLabel=ic.matched===true?'Khớp đáp án':ic.matched===false?'Lệch đối chiếu':ic.uncertain?'Chưa chắc chắn':'Đã giải độc lập';
+ const checkSol=String(ic.solution||ic.explanation||'').trim();
+ const checkBody=checkSol?renderMarkdownKatexHTML(checkSol):'<p class="hint">Không có diễn giải chi tiết từ lượt giải độc lập.</p>';
+ return `<div class="dual-solution-grid" data-dual-solution-grid>
+  <section class="dual-solution-col is-author">
+   <header class="dual-solution-head"><strong>Lời giải người ra đề</strong>${authorAns?`<span class="dual-solution-badge">${esc('Đáp án: '+authorAns)}</span>`:''}</header>
+   <div class="dual-solution-body read-formula">${authorBody}</div>
+  </section>
+  <section class="dual-solution-col is-independent ${statusCls}">
+   <header class="dual-solution-head"><strong>Đối chiếu giải độc lập</strong><span class="dual-solution-badge ${statusCls}">${esc(statusLabel)}</span></header>
+   <div class="dual-solution-meta">${esc(checkMeta)}${checkAns?` · Đáp án: <b>${esc(checkAns)}</b>`:''}</div>
+   <div class="dual-solution-body read-formula">${checkBody}</div>
+  </section>
+ </div>`;
+}
 export function referenceSide(e,selected,tab){
  if(tab==='templates'){
   const curSubject=String(e?.subject||'Toán').trim()||'Toán';
@@ -484,7 +587,7 @@ export function computeAttachmentState(isSaved,isDraft){
  return {status:'none',label:'',className:''};
 }
 
-export function referenceCompose(e,scope){const ico=k=>c?.icon?.(k)||'';const attached=(e.assistantSources||[]).map(id=>e.docs.find(d=>d.id===id)).filter(Boolean);const currentPreset=CHAT_TIME_PRESETS.some(([id])=>id===e?.aiTimePreset)?e.aiTimePreset:'standard';return `<div class="assistant-source-bar"><span class="assistant-source-label">NGUỒN CHO TRỢ LÝ</span><div class="assistant-source-actions">${b('import-doc','+ Kho tài liệu',`class="source-quick-btn" title="Tải tài liệu từ máy"`)}${b('lesson-sources','Bài SGK',`class="source-quick-btn" title="Mở danh sách Bộ sách / Chương / Bài SGK"`)}${b('community-exams','Đề cộng đồng',`class="source-quick-btn" title="Mở kho đề cộng đồng"`)}</div></div><div class="assistant-sources"><div><b>NGUỒN ĐÃ GẮN (${attached.length})</b><span>Chọn SGK, tệp đọc chữ, đề cá nhân hoặc đề cộng đồng</span></div><div class="source-chips">${attached.map(d=>`<span class="source-chip-wrap" data-channel="${sourceChannelKey(d)}">${b('source',`<span class="pill source-channel-badge" data-channel="${sourceChannelKey(d)}">${sourceBadge(d)}</span> ${esc(d.name)}`,`class="source-chip" data-doc="${esc(d.id)}" title="Mở xem nguồn: ${esc(d.name)}"`)}${b('detach-source','×',`class="source-detach" aria-label="Gỡ nguồn ${esc(d.name)}" title="Gỡ nguồn này khỏi trợ lý" data-doc="${esc(d.id)}"`)}</span>`).join('')}${b('assistant-sources','＋ Nguồn (4 kênh)','class="add-source"')}</div></div>${promptLibraryHTML()}<div class="compose-box">${scope?`<div class="selection-chip" title="${esc(scope.text)}">${b('scope-details',`↳ Câu ${e.questions.findIndex(q=>q.id===scope.id)+1} · ${esc(scope.text.slice(0,64))}`)}</div>`:''}<textarea id="chat-input" aria-label="Nhắn với trợ lý" placeholder="Nhập yêu cầu tạo, sửa, giải hoặc kéo–thả tài liệu vào đây…" rows="2"></textarea><div class="compose-bottom"><div class="compose-attachments">${b('import-doc',ico('image'),'title="Thêm ảnh hoặc tài liệu" aria-label="Thêm ảnh hoặc tài liệu"')}${b('assistant-sources',ico('paperclip'),'title="Đính kèm nguồn" aria-label="Đính kèm nguồn"')}</div>${b('toggle-prompt-library','📚 Mẫu lệnh','class="prompt-library-trigger" title="Mở Thư viện mẫu lệnh sư phạm" aria-expanded="false" aria-controls="prompt-library-drawer"')}<select id="chat-time-preset" name="chat-time-preset" class="chat-time-select" aria-label="Thời gian chạy AI">${CHAT_TIME_PRESETS.map(([id,label])=>`<option value="${id}"${currentPreset===id?' selected':''}>${label}</option>`).join('')}</select><button id="chat-send" class="primary" type="submit" aria-label="Gửi yêu cầu">${ico('send')}</button></div></div><div class="chat-foot">Trợ lý AI có thể mắc sai sót. Hãy kiểm tra nội dung nhé.</div>`;}
+export function referenceCompose(e,scope){const ico=k=>c?.icon?.(k)||'';const attached=(e.assistantSources||[]).map(id=>e.docs.find(d=>d.id===id)).filter(Boolean);const currentPreset=CHAT_TIME_PRESETS.some(([id])=>id===e?.aiTimePreset)?e.aiTimePreset:'standard';return `<div class="assistant-source-bar"><span class="assistant-source-label">NGUỒN CHO TRỢ LÝ</span><div class="assistant-source-actions">${b('import-doc','+ Kho tài liệu',`class="source-quick-btn" title="Tải tài liệu từ máy"`)}${b('lesson-sources','Bài SGK',`class="source-quick-btn" title="Mở danh sách Bộ sách / Chương / Bài SGK"`)}${b('community-exams','Đề cộng đồng',`class="source-quick-btn" title="Mở kho đề cộng đồng"`)}</div></div><div class="assistant-source-toggles" role="group" aria-label="Tùy chọn nguồn và chương trình"><label class="source-toggle-pill"><input id="toggle-strict-teacher-only" type="checkbox" data-exam-toggle="strictTeacherOnly" ${e?.strictTeacherOnly?'checked':''}> <span>Khóa nguồn (chỉ bám tài liệu đã chọn)</span></label><label class="source-toggle-pill"><input id="toggle-custom-source" type="checkbox" data-exam-toggle="curriculumMode" ${e?.curriculumMode==='custom_source'?'checked':''}> <span>Dùng tài liệu ngoài thay SGK</span></label></div><div class="assistant-sources"><div><b>NGUỒN ĐÃ GẮN (${attached.length})</b><span>Chọn SGK, tệp đọc chữ, đề cá nhân hoặc đề cộng đồng</span></div><div class="source-chips">${attached.map(d=>`<span class="source-chip-wrap" data-channel="${sourceChannelKey(d)}">${b('source',`<span class="pill source-channel-badge" data-channel="${sourceChannelKey(d)}">${sourceBadge(d)}</span> ${esc(d.name)}`,`class="source-chip" data-doc="${esc(d.id)}" title="Mở xem nguồn: ${esc(d.name)}"`)}${b('detach-source','×',`class="source-detach" aria-label="Gỡ nguồn ${esc(d.name)}" title="Gỡ nguồn này khỏi trợ lý" data-doc="${esc(d.id)}"`)}</span>`).join('')}${b('assistant-sources','＋ Nguồn (4 kênh)','class="add-source"')}</div></div>${promptLibraryHTML()}<div class="compose-box">${scope?`<div class="selection-chip" title="${esc(scope.text)}">${b('scope-details',`↳ Câu ${e.questions.findIndex(q=>q.id===scope.id)+1} · ${esc(scope.text.slice(0,64))}`)}</div>`:''}<textarea id="chat-input" aria-label="Nhắn với trợ lý" placeholder="Nhập yêu cầu tạo, sửa, giải hoặc kéo–thả tài liệu vào đây…" rows="2"></textarea><div class="compose-bottom"><div class="compose-attachments">${b('import-doc',ico('image'),'title="Thêm ảnh hoặc tài liệu" aria-label="Thêm ảnh hoặc tài liệu"')}${b('assistant-sources',ico('paperclip'),'title="Đính kèm nguồn" aria-label="Đính kèm nguồn"')}</div>${b('toggle-prompt-library','📚 Mẫu lệnh','class="prompt-library-trigger" title="Mở Thư viện mẫu lệnh sư phạm" aria-expanded="false" aria-controls="prompt-library-drawer"')}<select id="chat-time-preset" name="chat-time-preset" class="chat-time-select" aria-label="Thời gian chạy AI">${CHAT_TIME_PRESETS.map(([id,label])=>`<option value="${id}"${currentPreset===id?' selected':''}>${label}</option>`).join('')}</select><button id="chat-send" class="primary" type="submit" aria-label="Gửi yêu cầu">${ico('send')}</button></div></div><div class="chat-foot">Trợ lý AI có thể mắc sai sót. Hãy kiểm tra nội dung nhé.</div>`;}
 export function mountReference(context){c=context;const sideTop=$('.sidebar-top');if(sideTop&&!sideTop.querySelector('.sidebar-title')){sideTop.innerHTML=`<div class="sidebar-title">Tài liệu ${b('collapse-outline','◧','title="Thu gọn mục lục" aria-label="Thu gọn mục lục"')}</div>`;}$('.chat-compose').innerHTML=referenceCompose(c.exam(),c.currentScope());const headTitle=$('.assistant-head .assistant-title');if(headTitle&&!headTitle.querySelector('.assistant-memory-btn')){headTitle.innerHTML=`<span>Trợ lý AI soạn đề</span>${b('memory','· Trí nhớ','class="assistant-memory-btn" title="Cách ra đề của thầy cô (Trí nhớ trợ lý)" aria-label="Mở Trí nhớ trợ lý"')}`;}const headRow=$('.assistant-head .row');if(headRow&&!headRow.querySelector('[data-action="reset-chat"]')){headRow.innerHTML=b('reset-chat','↶','title="Xóa lịch sử trò chuyện" aria-label="Xóa lịch sử trò chuyện"')+b('connections',c.icon('settings'),'title="Kết nối AI" aria-label="Xem kết nối"')+b('toggle-ai','×','title="Đóng trợ lý" aria-label="Đóng trợ lý"');}
  bindAssistantDropZone();
  if(!$('.reference-toolbar-extra')){const more=document.createElement('div');more.className='reference-toolbar-extra';more.innerHTML=`<select id="paragraph-style" aria-label="Kiểu văn bản"><option value="normal">Văn bản thường</option><option value="h1">Tiêu đề 1</option><option value="h2">Tiêu đề 2</option><option value="h3">Tiêu đề 3</option><option value="h4">Tiêu đề 4</option><option value="h5">Tiêu đề 5</option><option value="h6">Tiêu đề 6</option></select>`;$('.toolbar-divider')?.after(more);}const size=$('#doc-fontsize');if(size&&!$('#doc-fontsize').parentElement?.querySelector('[data-action="font-smaller"]')){size.before(Object.assign(document.createElement('button'),{type:'button',textContent:'−',ariaLabel:'Giảm cỡ chữ'}));size.previousSibling.dataset.action='font-smaller';size.after(Object.assign(document.createElement('button'),{type:'button',textContent:'+',ariaLabel:'Tăng cỡ chữ'}));size.nextSibling.dataset.action='font-larger';}
@@ -507,7 +610,8 @@ export function captureAssistantSourceDraft(form,examId){
  const sources=groups.filter(group=>group.querySelector('[name=source]')?.checked).map(group=>group.dataset.sourceGroup);
  const personalExams=[...form.querySelectorAll('[name=personalExam]:checked')].map(input=>input.value);
  const strictTeacherOnly=Boolean(form.querySelector('[name=strictTeacherOnly]')?.checked);
- sourceModalDraft={examId,sources,pages,personalExams,strictTeacherOnly};
+ const curriculumMode=form.querySelector('[name=curriculumCustomSource]')?.checked?'custom_source':'gdpt2018';
+ sourceModalDraft={examId,sources,pages,personalExams,strictTeacherOnly,curriculumMode};
  return sourceModalDraft;
 }
 export function mergeAssistantSourceDraft(examId,addIds=[],pageMap={},removeIds=[]){
@@ -528,6 +632,7 @@ export function handleReferenceSubmit(f){if(f.id==='inline-math-form'){if(submit
   .filter(([,numbers])=>numbers.length));
  const pickedExams=[...f.querySelectorAll('[name=personalExam]:checked')].map(input=>input.value);
  const strictTeacherOnly=Boolean(f.querySelector('[name=strictTeacherOnly]')?.checked);
+ const curriculumMode=f.querySelector('[name=curriculumCustomSource]')?.checked?'custom_source':'gdpt2018';
  const allExams=c.getState?.().exams||[];
  sourceModalDraft=null;
  c.change('Chọn nguồn cho trợ lý',e=>{
@@ -541,7 +646,7 @@ export function handleReferenceSubmit(f){if(f.id==='inline-math-form'){if(submit
    if(old)Object.assign(old,rec);else e.docs.push(rec);
    attached.add(docId);nextPages[docId]=[1];
   }
-  e.assistantSources=[...attached];e.assistantSourcePages=nextPages;e.strictTeacherOnly=strictTeacherOnly;
+  e.assistantSources=[...attached];e.assistantSourcePages=nextPages;e.strictTeacherOnly=strictTeacherOnly;e.curriculumMode=curriculumMode;
  });$('#dialog').close();if(pickedExams.length||Object.keys(pages).length)c.setAssistantOpen?.(true);return true;}return false;}
 export async function handleReferenceAction(action,node){if(handleComposerAction(action,node))return true;switch(action){
  case 'quick-formula':{const qid=node.dataset.id||c.getSelected();if(qid)c.setSelected(qid);const saved=captureEditorCursor(qid);const activeKey=saved?.key||currentEditorKey();if(qid&&(!activeKey||activeKey!==qid&&!activeKey.startsWith(qid+':')))node.dataset.editorKey=qid;else if(activeKey)node.dataset.editorKey=activeKey;mathEditor(node,false);return true;}
@@ -588,6 +693,7 @@ export async function handleReferenceAction(action,node){if(handleComposerAction
    const savedPersonalSet=new Set(allExams.filter(ex=>savedSet.has('exam-src-'+ex.id)).map(ex=>ex.id));
    const draftPersonalSet=new Set(draft?draft.personalExams:[...savedPersonalSet]);
    const strictTeacherOnly=draft?draft.strictTeacherOnly:Boolean(e.strictTeacherOnly);
+   const curriculumMode=draft?draft.curriculumMode:(e.curriculumMode==='custom_source'?'custom_source':'gdpt2018');
    const renderStateTag=(isSaved,isDraft)=>{
     const st=computeAttachmentState(isSaved,isDraft);
     return st.label?` · <b class="${st.className}">${st.label}</b>`:'';
@@ -605,7 +711,7 @@ export async function handleReferenceAction(action,node){if(handleComposerAction
    });
    const savedTotalCount=savedSet.size;
    const pendingNewCount=[...draftSet].filter(id=>!savedSet.has(id)).length+[...draftPersonalSet].filter(id=>!savedSet.has('exam-src-'+id)).length;
-   c.modal('Nguồn cho trợ lý (4 kênh)',`<form id="assistant-source-form"><div class="source-summary-banner"><span id="source-summary-counts">Đang gắn: <b>${savedTotalCount}</b>${pendingNewCount?` · Sắp gắn mới: <b>${pendingNewCount}</b>`:''}</span><div class="source-legend"><span class="pill source-channel-badge" data-channel="personal">TÀI LIỆU CÁ NHÂN</span><span class="pill source-channel-badge" data-channel="sample">HỌC LIỆU MẪU</span><span class="pill source-channel-badge" data-channel="exam">ĐỀ</span><span class="pill source-channel-badge" data-channel="community">CỘNG ĐỒNG</span><span class="pill source-channel-badge" data-channel="file">TỆP</span></div></div><label class="source-strict-toggle"><input type="checkbox" name="strictTeacherOnly" ${strictTeacherOnly?'checked':''}> Chỉ bám tài liệu tôi tải lên (không dùng nguồn mẫu/chung)</label><div class="source-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-src-tab="docs" class="active">Tệp &amp; Tài liệu đề (${e.docs.length})</button><button type="button" role="tab" aria-selected="false" data-src-tab="personal">Đề cá nhân (${allExams.length})</button>${b('lesson-sources','SGK / Bài học','class="source-tab-link" data-channel="sgk"')}${b('community-exams','Đề cộng đồng','class="source-tab-link" data-channel="community"')}</div><div data-src-panel="docs">${groups.join('')||'<p class="hint">Chưa có tài liệu/SGK trong đề này. Dùng Thêm tệp tại máy hoặc SGK / Bài học.</p>'}</div><div data-src-panel="personal" hidden><p class="hint">Hiển thị toàn bộ đề cá nhân (gồm cả đề ngắn). Xem nhanh tách biệt khỏi ô chọn.</p>${personalCards.join('')||'<p class="hint">Chưa có đề cá nhân khác trong kho.</p>'}</div><div class="modal-foot">${b('import-doc','Thêm tệp tại máy')}${b('close','Hủy')}<button class="primary" type="submit">Dùng các nguồn đã chọn</button></div></form>`);
+   c.modal('Nguồn cho trợ lý (4 kênh)',`<form id="assistant-source-form"><div class="source-summary-banner"><span id="source-summary-counts">Đang gắn: <b>${savedTotalCount}</b>${pendingNewCount?` · Sắp gắn mới: <b>${pendingNewCount}</b>`:''}</span><div class="source-legend"><span class="pill source-channel-badge" data-channel="personal">TÀI LIỆU CÁ NHÂN</span><span class="pill source-channel-badge" data-channel="sample">HỌC LIỆU MẪU</span><span class="pill source-channel-badge" data-channel="exam">ĐỀ</span><span class="pill source-channel-badge" data-channel="community">CỘNG ĐỒNG</span><span class="pill source-channel-badge" data-channel="file">TỆP</span></div></div><label class="source-strict-toggle"><input type="checkbox" name="strictTeacherOnly" ${strictTeacherOnly?'checked':''}> Khóa nguồn (chỉ bám tài liệu đã chọn)</label><label class="source-strict-toggle"><input type="checkbox" name="curriculumCustomSource" ${curriculumMode==='custom_source'?'checked':''}> Dùng tài liệu ngoài thay SGK</label><div class="source-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-src-tab="docs" class="active">Tệp &amp; Tài liệu đề (${e.docs.length})</button><button type="button" role="tab" aria-selected="false" data-src-tab="personal">Đề cá nhân (${allExams.length})</button>${b('lesson-sources','SGK / Bài học','class="source-tab-link" data-channel="sgk"')}${b('community-exams','Đề cộng đồng','class="source-tab-link" data-channel="community"')}</div><div data-src-panel="docs">${groups.join('')||'<p class="hint">Chưa có tài liệu/SGK trong đề này. Dùng Thêm tệp tại máy hoặc SGK / Bài học.</p>'}</div><div data-src-panel="personal" hidden><p class="hint">Hiển thị toàn bộ đề cá nhân (gồm cả đề ngắn). Xem nhanh tách biệt khỏi ô chọn.</p>${personalCards.join('')||'<p class="hint">Chưa có đề cá nhân khác trong kho.</p>'}</div><div class="modal-foot">${b('import-doc','Thêm tệp tại máy')}${b('close','Hủy')}<button class="primary" type="submit">Dùng các nguồn đã chọn</button></div></form>`);
    const form=$('#assistant-source-form'),dlg=$('#dialog');
    if(dlg&&!dlg.dataset.sourceDraftBound){dlg.dataset.sourceDraftBound='1';dlg.addEventListener('close',()=>{sourceModalDraft=null;});}
    const syncLiveSourceBadges=()=>{
@@ -632,7 +738,7 @@ export async function handleReferenceAction(action,node){if(handleComposerAction
    return true;
   }
  case 'essay-sample':{const e=essaySample(c.getState().prefs);e.fullExam=true;c.getState().exams.push(e);c.getState().current=e.id;c.setTab('outline');c.setSelected(e.questions[0].id);c.persist();$('#dialog').close();c.render();return true;}
- case 'add-essay':{const q={id:uid(),v:1,type:'essay',stem:'Nhập nội dung bài tự luận…',options:[],answer:null,answerKnown:false,truthValues:[],points:2,explanation:'',rubric:[],topic:c.exam().matrix[0]?.topic||'Chủ đề mới',level:1,source:null};c.change('Thêm bài tự luận',e=>e.questions.push(q));c.setSelected(q.id);c.render();return true;}
+ case 'add-essay':{const q={id:uid(),v:1,type:'essay',stem:'',options:[],answer:null,answerKnown:false,truthValues:[],points:2,explanation:'',rubric:[],topic:c.exam().matrix[0]?.topic||'Chủ đề mới',level:1,source:null};c.change('Thêm bài tự luận',e=>e.questions.push(q));c.setSelected(q.id);c.render();return true;}
  case 'rubric':{const q=c.qget(node.dataset.id||c.getSelected());if(!q)return true;const rows=q.rubric?.length?q.rubric:[{text:'',points:q.points||2}];const rowHTML=(r={text:'',points:0.5})=>`<div class="visual-rubric-row" data-rubric-step-row><input name="rubric-text" value="${esc(r.text||'')}" placeholder="Nội dung bước chấm…"><input name="rubric-step-points" type="number" min="0.05" max="10" step="0.05" value="${r.points??0.5}" aria-label="Điểm bước"><button type="button" class="tiny-btn danger" data-action="rubric-step-remove" aria-label="Xóa bước chấm">×</button></div>`;c.modal('Lời giải và thang điểm trực quan',`<form id="rubric-form" data-id="${q.id}"><label>Tổng điểm của bài<input name="points" type="number" min="0.05" max="10" step="0.05" required value="${q.points||2}"></label><label>Lời giải chi tiết<textarea name="explanation" rows="4">${esc(q.explanation)}</textarea></label><div class="row space" style="margin-top:10px"><b>Thang điểm từng bước</b><div class="buttons">${b('rubric-step-add','＋ Thêm bước','class="tiny-btn"')}${b('rubric-step-split','Chia đều điểm','class="tiny-btn"')}</div></div><div id="visual-rubric-rows">${rows.map(rowHTML).join('')}</div><p id="rubric-sum-status" class="hint" role="status"></p><details><summary class="hint">Hoặc dán nhanh nhiều dòng “Nội dung | Điểm”</summary><textarea name="rubric" rows="4" placeholder="Bước 1 | 1&#10;Bước 2 | 1">${esc((q.rubric||[]).map(r=>r.text+' | '+r.points).join('\n'))}</textarea></details><div class="modal-foot"><button type="submit" class="primary">Lưu thang điểm</button></div></form>`);const rf=$('#rubric-form');const syncRubricSum=()=>{const target=Number(rf.elements.points.value)||0;const sum=[...rf.querySelectorAll('[name="rubric-step-points"]')].reduce((s,el)=>s+(Number(el.value)||0),0);const el=rf.querySelector('#rubric-sum-status');if(el)el.textContent=`Tổng các bước: ${sum.toFixed(2).replace('.',',')} / ${target.toFixed(2).replace('.',',')} điểm`+(Math.abs(sum-target)<0.001?' (Khớp ✓)':' (Cần bằng tổng điểm bài)');};rf.addEventListener('input',syncRubricSum);syncRubricSum();return true;}
  case 'rubric-step-add':{const list=$('#visual-rubric-rows');if(list){list.insertAdjacentHTML('beforeend',`<div class="visual-rubric-row" data-rubric-step-row><input name="rubric-text" value="" placeholder="Nội dung bước chấm…"><input name="rubric-step-points" type="number" min="0.05" max="10" step="0.05" value="0.5" aria-label="Điểm bước"><button type="button" class="tiny-btn danger" data-action="rubric-step-remove" aria-label="Xóa bước chấm">×</button></div>`);list.closest('form')?.dispatchEvent(new Event('input',{bubbles:true}));}return true;}
  case 'rubric-step-remove':{const row=node.closest('[data-rubric-step-row]');const form=row?.closest('form');row?.remove();form?.dispatchEvent(new Event('input',{bubbles:true}));return true;}
@@ -640,7 +746,7 @@ export async function handleReferenceAction(action,node){if(handleComposerAction
  default:return false;
 }}
 export function handleRubricSubmit(f){if(f.id!=='rubric-form')return false;const q=c.qget(f.dataset.id),fd=new FormData(f),points=Number(fd.get('points'));let rubric=[];const visualRows=[...f.querySelectorAll('[data-rubric-step-row]')];const pipeText=String(fd.get('rubric')||'').trim();if(visualRows.length){rubric=visualRows.map(r=>({text:String(r.querySelector('[name="rubric-text"]')?.value||'').trim(),points:Number(r.querySelector('[name="rubric-step-points"]')?.value)})).filter(r=>r.text);}if(!rubric.length&&pipeText){rubric=pipeText.split('\n').filter(x=>x.trim()).map(line=>{const i=line.lastIndexOf('|');return {text:line.slice(0,i).trim(),points:Number(line.slice(i+1))};});}if(rubric.some(r=>!r.text||!Number.isFinite(r.points)||r.points<=0)||rubric.length&&Math.abs(rubric.reduce((s,r)=>s+r.points,0)-points)>0.001)throw Error('Các dòng phải có nội dung và điểm dương; tổng thang điểm phải bằng điểm bài.');c.change('Sửa lời giải và thang điểm',()=>{q.points=points;q.rubric=rubric;q.explanation=String(fd.get('explanation'));touch(q);check(c.exam(),q);});$('#dialog').close();return true;}
-export function rubricHTML(q){return `<div class="essay-answer"><b>Hướng dẫn giải</b><p>${esc(q.explanation).replace(/\n/g,'<br>')}</p>${q.rubric?.length?`<table class="rubric-table"><thead><tr><th>Nội dung</th><th>Điểm</th></tr></thead><tbody>${q.rubric.map(r=>`<tr><td>${esc(r.text)}</td><td>${r.points}</td></tr>`).join('')}</tbody></table>`:''}${b('rubric','Sửa lời giải và thang điểm',`class="tiny-btn" data-id="${q.id}"`)}</div>`;}
+export function rubricHTML(q){return `<div class="essay-answer"><b>Hướng dẫn giải</b><div class="essay-explanation read-formula">${renderMarkdownKatexHTML(q.explanation)}</div>${q.rubric?.length?`<table class="rubric-table"><thead><tr><th>Nội dung</th><th>Điểm</th></tr></thead><tbody>${q.rubric.map(r=>`<tr><td class="read-formula">${renderMarkdownKatexHTML(r.text)}</td><td>${r.points}</td></tr>`).join('')}</tbody></table>`:''}${b('rubric','Sửa lời giải và thang điểm',`class="tiny-btn" data-id="${q.id}"`)}</div>`;}
 export function essaySample(prefs=[]){const e=mathSample(prefs),doc=e.docs[0];e.title='Đề kiểm tra cuối học kỳ II';e.school='TRƯỜNG THCS …';e.minutes=90;e.layout={font:'Times New Roman',fontSize:15};e.instructions='Thí sinh trình bày lời giải đầy đủ. Đề gồm 5 bài tự luận.';e.chat=[];const entries=[['Phương trình','Giải các phương trình sau:\na) 2x + 3 = 11.\nb) x² − 5x + 6 = 0.','a) 2x = 8, suy ra x = 4.\nb) (x − 2)(x − 3) = 0, suy ra x = 2 hoặc x = 3.',[['Giải đúng phương trình bậc nhất',1],['Phân tích được đa thức thành nhân tử',0.5],['Kết luận đầy đủ hai nghiệm',0.5]]],['Hàm số','Cho hàm số y = 2x + 1.\na) Tính y khi x = 3.\nb) Tìm x để y = 9.','a) Khi x = 3, y = 2 × 3 + 1 = 7.\nb) 2x + 1 = 9 nên x = 4.',[['Tính đúng giá trị y = 7',1],['Tìm đúng x = 4',1]]],['Hình học','Một tam giác ABC vuông tại A có AB = 6 cm, AC = 8 cm.\na) Tính BC.\nb) Tính diện tích tam giác ABC.','a) BC² = AB² + AC² = 36 + 64 = 100 nên BC = 10 cm.\nb) S = AB × AC / 2 = 24 cm².',[['Áp dụng định lý Pythagore và tính BC = 10 cm',1],['Tính diện tích bằng 24 cm²',1]]],['Xác suất','Gieo một xúc xắc cân đối sáu mặt một lần.\na) Liệt kê các kết quả có thể xảy ra.\nb) Tính xác suất xuất hiện số chấm chẵn.','a) Không gian mẫu Ω = {1; 2; 3; 4; 5; 6}.\nb) Có 3 kết quả thuận lợi là 2, 4, 6; xác suất bằng 3/6 = 1/2.',[['Liệt kê đủ sáu kết quả',1],['Xác định 3 kết quả thuận lợi và tính xác suất 1/2',1]]],['Phương trình','Một hình chữ nhật có chiều dài hơn chiều rộng 3 cm và diện tích 40 cm². Tính chiều dài và chiều rộng.','Gọi chiều rộng là x cm (x > 0), chiều dài x + 3 cm.\nTa có x(x + 3) = 40 ⇔ (x + 8)(x − 5) = 0.\nDo x > 0, chọn x = 5. Chiều rộng 5 cm, chiều dài 8 cm.',[['Đặt ẩn và điều kiện',0.5],['Lập đúng phương trình',0.5],['Giải được x = 5, loại nghiệm âm',0.5],['Kết luận đúng hai kích thước',0.5]]]];e.questions=entries.map(([topic,stem,explanation,rubric])=>({id:uid(),v:1,type:'essay',stem,explanation,options:[],answer:null,points:2,topic,level:1,source:{docId:doc.id,location:'Tư liệu ôn tập tự soạn'},rubric:rubric.map(([text,points])=>({text,points}))}));e.matrix=[...new Set(entries.map(x=>x[0]))].map(topic=>({topic,targets:[0,e.questions.filter(q=>q.topic===topic).length,0]}));e.questions.forEach(q=>check(e,q));return e;}
 
 export function refreshReferenceScope(context){c=context;const box=$('.compose-box');if(!box)return;box.querySelector('.selection-chip')?.remove();const scope=c.currentScope();if(scope){const chip=document.createElement('div');chip.className='selection-chip';chip.title=scope.text;chip.innerHTML=b('scope-details',`↳ Câu ${c.exam().questions.findIndex(q=>q.id===scope.id)+1} · ${esc(scope.text.slice(0,64))}`);box.prepend(chip);}}
