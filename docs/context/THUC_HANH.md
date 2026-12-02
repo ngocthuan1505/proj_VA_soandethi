@@ -1731,4 +1731,4 @@ uv run --frozen python benchmark_fastapi.py
 
 ### 03/12/2026 · QA01 — kiểm PC trên bản có sửa nạp Workshop
 
-Xem [phiếu kiểm PC](../testing/QA01_KIEM_PC.md) để tái hiện lỗi và đối chiếu bài kiểm đã cũ. Bản tích hợp kiểm được 10/10 tổ hợp resize và 3/5 biên thanh tiêu đề. Luồng xử lý xung đột hai cửa sổ trả 409 và lưu tiếp được trong lượt riêng. Redesign PC đã đạt 6/6 nhóm, gồm ba xung đột 409 và đối chiếu Word/PDF. Menu UI03 hiện có 1/2 mục ở hai màn hình so với hợp đồng 2/3. Còn lỗi xén nhãn lưu, mở trợ lý lúc máy bận và ca sinh lại sau lỗi cần rà tiếp. Kết quả không xác nhận toàn bộ app Final.
+Xem [phiếu kiểm PC](../testing/QA01_KIEM_PC.md) để tái hiện lỗi và đối chiếu bài kiểm đã cũ. Bản tích hợp kiểm được 10/10 tổ hợp resize và 3/5 biên thanh tiêu đề. Luồng xử lý xung đột hai cửa sổ trả 409 và lưu tiếp được trong lượt riêng. Redesign PC đã đạt 6/6 nhóm, gồm ba xung đột 409 và đối chiếu Word/PDF. Menu UI03 hiện có 1/2 mục ở hai màn hình so với hợp đồng 2/3. Ca ma trận sau lỗi kết nối đã chạy đạt hai lần bằng Chrome với phản hồi mô phỏng (xem phiếu QA01). Còn lỗi xén nhãn lưu và cần rà việc mở trợ lý lúc máy bận. Kết quả không xác nhận toàn bộ app Final.
