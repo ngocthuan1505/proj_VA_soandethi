@@ -120,11 +120,10 @@ try {
  await page.route('**/proposals/matrix-ui-fixture/trace',route=>route.fulfill({json:[{event:'run_start'},{event:'model_call_start',purpose:'agent'}]}));
  await page.route('**/proposals/matrix-ui-fixture/cancel',route=>{cancelled=true;return route.fulfill({json:{jobId:'matrix-ui-fixture',status:'cancelled'}});});
  await page.locator('[data-action="tm-generate"]').click();
- await page.locator('[data-matrix-start-retry]').waitFor({state:'visible'});
- assert.equal(generated,1,'Nút soạn phải gửi yêu cầu để backend tự chọn model dù trình duyệt chưa thấy key');
+ await page.getByRole('button',{name:'Thử lại',exact:true}).waitFor();
+ assert.equal(generated,1,'Backend được thử một lần khi trình duyệt chưa thấy key');
  assert.equal(await page.locator('.matrix-quick-session input[type=password]').count(),0);
  serverConnected=true;
- await page.locator('[data-matrix-start-retry]').click();
  await page.waitForFunction(()=>document.querySelector('#matrix-status')?.textContent.includes('Mất kết nối với máy chủ'));
  assert.equal(generated,1);
  assert(!(await page.locator('#matrix-status').innerText()).includes('Failed to fetch'));
@@ -144,8 +143,10 @@ try {
  assert.ok(Math.abs(a4.width-794)<=1);assert.ok(a4.height>=1122);assert.ok(a4.visual<=a4.available);
  await page.locator('#matrix-poll-retry').waitFor({state:'visible'});
  assert.equal(await page.locator('.matrix-step.is-active').count(),0);
- await page.locator('#matrix-poll-retry').click();
- await page.waitForResponse(r=>r.url().endsWith('/matrix-ui-fixture/status'));
+ await Promise.all([
+  page.waitForResponse(r=>r.url().endsWith('/matrix-ui-fixture/status')),
+  page.locator('#matrix-poll-retry').click(),
+ ]);
  assert.equal(generated,3);
  assert.equal(submittedIds[0],submittedIds[1]);
  assert.equal(submittedIds[1],submittedIds[2]);
@@ -164,7 +165,8 @@ try {
  assert.equal(await page.locator('#matrix-view-proposal').isVisible(),false);
  assert.equal(await page.locator('#matrix-confirm-save').isVisible(),true);
  await page.setViewportSize({width:1440,height:1000});
- await page.locator('[data-action="design-teaching-tools"]').click();
+ await page.locator('.teaching-nav summary').click();
+ await page.locator('.teaching-nav-menu [data-action="design-teaching-tools"]').click();
  await page.locator('.tm-page').waitFor();
  await page.locator('[data-action="tm-tab"][data-tab="exams"]').click();
  assert.equal(await page.locator('.tm-exam').count(),1);
