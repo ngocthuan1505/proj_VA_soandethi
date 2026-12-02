@@ -1,5 +1,9 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 — BE12, mở lại app trên Windows và cài ZIP sạch
+
+Đã kiểm độc lập bản sửa stylesheet của trình mở app. Tái hiện và sửa thêm lỗi Windows nhận nhầm tiến trình Python con là máy chủ cũ. Hai lần mở thực tế giữ cùng PID phục vụ. Bản ZIP cài được từ cache rồi phục vụ trang chính cùng sáu tài nguyên. 47 ca pytest về khởi động, nguồn web và Word đạt. [Phiếu kiểm và giới hạn bằng chứng](../testing/BE12_RA_PHU_THUOC.md). Bản chạy dùng loopback, cần người khác duyệt trước khi chốt trên Sheets.
+
 ### 02/12/2026 — Hoàn thiện BE01 (gói PDF 409), BE02 (phân loại 3 mức giải độc lập) và QA02 (truy vết Workshop)
 
 - **Nhánh & phụ trách:** `phat-trien-ai-backend` (từ nền `8483b4a`, giữ cấu trúc đúng 3 nhánh chuẩn `main`, `phat-trien-ai-backend`, `phat-trien-ui-ban-soan`), người thực hiện `@fiiwk21`.
