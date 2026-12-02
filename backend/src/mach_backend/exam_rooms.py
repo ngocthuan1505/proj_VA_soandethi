@@ -192,6 +192,23 @@ CREATE TABLE IF NOT EXISTS attempt_audio_plays (
 """
 
 
+def retired_room_response(path: str):
+    """Đóng lối vào chức năng đã gỡ; giữ nguyên dữ liệu phòng thi trên đĩa."""
+    from fastapi.responses import JSONResponse, RedirectResponse
+
+    if path == "/api/rooms" or path.startswith("/api/rooms/"):
+        return JSONResponse(
+            {"error": "Chức năng phòng thi đã được gỡ.", "code": "feature_removed"}, status_code=410
+        )
+    if (
+        path == "/phong-thi"
+        or path.startswith("/phong-thi/")
+        or path in {"/assets/exam-room.html", "/assets/exam-room.js", "/exam-rooms.js"}
+    ):
+        return RedirectResponse("/#home", status_code=303)
+    return None
+
+
 def is_public_room_path(path: str) -> bool:
     """Kiểm tra đường dẫn có thuộc cổng học sinh công khai (không cần đăng nhập GV) hay không."""
     if not isinstance(path, str) or not path:

@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 from uuid import uuid4
 
+from mach_backend.ai_cache import owner_cache
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_safety import redact_secrets, sanitize_json_latex_escapes
 
@@ -595,8 +596,10 @@ class FixedTaskRouter:
         fast_chat: bool | None = None,
         time_preset: str = "standard",
         shared_server: bool = False,
+        cache_owner: Any = None,
     ) -> None:
         self.shared_server = shared_server
+        self.response_cache = owner_cache(cache_owner)
         self.providers = dict(providers)
         self.log = log
         self.circuit_breaker = circuit_breaker if circuit_breaker is not None else CircuitBreaker()
@@ -921,6 +924,8 @@ class FixedTaskRouter:
         provider_order: tuple[str, ...] = (),
         remaining_time: Callable[[], float] | None = None,
     ) -> dict[str, Any]:
+        force_fresh = bool(body.get("forceFresh", False))
+        body = {k: v for k, v in body.items() if k != "forceFresh"}
         forwarded_body = body
         use_fast_chat = fast_chat
         use_time_preset = time_preset
@@ -949,6 +954,25 @@ class FixedTaskRouter:
             fast_chat=use_fast_chat,
             time_preset=use_time_preset,
         )
+        cache = self.response_cache
+        cache_key = None
+        if cache is not None and task_code != M11_FLEXIBLE_CHAT:
+            cache_key = cache.key(
+                purpose,
+                task_code,
+                forwarded_body,
+                generator_family,
+                list(chain),
+                repair_round,
+                hard_hint,
+            )
+            cached = None if force_fresh else cache.get(cache_key)
+            if cached is not None:
+                cached["cacheHit"] = True
+                cached.pop("usage", None)
+                if self.log is not None:
+                    self.log.emit("ai_cache_hit", purpose=purpose, taskCode=task_code)
+                return cached
         available = [
             family
             for family in chain
@@ -1023,6 +1047,8 @@ class FixedTaskRouter:
                         generatorFamily=generator_family or None,
                         fallbackFrom=fallback_from,
                     )
+                if cache is not None and cache_key is not None and not force_fresh:
+                    cache.put(cache_key, result)
                 return result
             except AIError as error:
                 safe_msg = str(redact_secrets(str(error)))

@@ -1,5 +1,52 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 02/12/2026 — Gỡ chức năng Phòng thi khỏi web
+
+- Gỡ mục Phòng thi ở menu Mở rộng, Công cụ, trang chủ (thẻ thống kê, nút mở nhanh, nhắc chấm), cả hai bảng lệnh và lời giới thiệu mẫu Workshop. Ngừng nạp danh sách phòng ở trang chủ; bỏ mount/dispatch mô-đun phòng thi trong app. Cân lại thống kê thành ba cột và menu một mục.
+- Hai chế độ FastAPI chặn `/api/rooms` và các đường con với 410 feature_removed; `/phong-thi`, đường phòng cụ thể và trang/tệp JS phòng thi cũ chuyển về `/#home`. Dữ liệu trên đĩa giữ nguyên, mã nghiệp vụ cũ còn trong repo làm tham chiếu nhưng không còn sử dụng qua web Python.
+- Hai ca pytest `test_rooms_removed.py` đạt cho local/team, Ruff và ty đạt. Edge ẩn kiểm trang chủ/menu/tìm nhanh không còn lối vào, đồng thời Back/Forward, đề mới và reload vẫn đạt (`navigation-history-browser.mjs`). Chưa chạy toàn repo; các ca cũ vốn yêu cầu UI/API phòng thi cần cập nhật theo phạm vi đã gỡ trước nghiệm thu tổng.
+
+### 02/12/2026 — Soạn đề mới và lịch sử điều hướng
+
+- Nút Soạn đề trên thanh điều hướng tạo đề riêng chưa có câu hỏi, không lấy lại đề gần nhất. Giữ đề cũ trong kho; xóa chọn câu và trạng thái đáp án đang xem, đóng trợ lý mặc định cho đề mới.
+- Điều hướng dùng pushState với mode và examId thay replaceState cho mỗi lần chuyển trang. Khởi tạo mục lịch sử hiện tại khi mở app; popstate khôi phục đúng view/đề, đóng hộp thoại cũ, không tạo đề mới khi Back/Forward. Chuẩn hóa #workspace/#home/#teaching-tools và alias /home.
+- `node tests/navigation-history-browser.mjs` đạt trên Edge ẩn với dữ liệu thử: ma trận Back về home, Forward mở lại ma trận; mở đề cũ rồi Soạn đề tạo bản trắng; Back/Forward khôi phục đúng ID, reload giữ bản trắng và đề cũ vẫn đủ câu. Kiểm cú pháp app.js và git diff --check đạt. Chưa commit/push.
+
+### 02/12/2026 — Rà độ tương phản giao diện tối
+
+- Sửa cặp nền/chữ bảng công thức, MathLive, phím ký hiệu, kbd và các tab. Tạo `assets/dark-surfaces.css` được layout nhập, bổ sung nền tối cho menu giảng dạy, thẻ thống kê/đề gần đây, kho đề, chat/nguồn AI và bảng trạng thái kết nối; chỉnh màu nút ma trận, nhãn Đang mở và lưu ngân hàng để chữ trắng không nằm trên nền xanh quá sáng.
+- `tests/dark-contrast-browser.mjs` mở web FastAPI với dữ liệu thử, đo màu tính toán ở 11 khu vực (home, navigation, workspace, formula, library, question-bank, connections, teaching-tools, hai màn đăng nhập, màn vào phòng thi). Lượt cuối 0 phát hiện dưới ngưỡng 4,5:1 cho chữ thường / 3:1 cho chữ lớn. Đã xem ảnh bảng công thức sau sửa.
+- Giới hạn: đo chữ đang hiển thị, bỏ qua nút vô hiệu hóa, nội dung tờ giấy và phần MathLive trong shadow DOM; không coi là kiểm chứng mọi trạng thái/đề thật hoặc chứng nhận WCAG toàn web. Không gọi AI.
+
+### 02/12/2026 — Phản hồi nút bấm dùng chung
+
+- Thêm `assets/interactions.css`, nhập ở đầu năm stylesheet bàn soạn, đăng nhập nhóm/legacy, phòng thi và trang chia sẻ. Nút chuyển màu/bóng trong 160ms, hover chuột phóng nhẹ 1,5%, nhấn thu nhẹ 2,5%; dùng scale riêng không ghi đè transform định vị. Hộp thoại/menu giảng dạy mờ vào 160ms; giữ focus bàn phím.
+- Không scale nút disabled/aria-disabled; tắt chuyển động mới khi prefers-reduced-motion, chỉ áp dụng trên màn hình (không bản in). Không thêm bộ xử lý click hoặc trì hoãn thao tác.
+- `node tests/button-motion-browser.mjs` đạt trên Edge ẩn: tải lần lượt năm stylesheet thật, kiểm nhấn, kích thước bố cục, disabled và reduced-motion bằng trang thử. Chưa kiểm thao tác mọi nút trên dữ liệu thật; hiệu ứng CSS tự áp dụng cho nút được tạo động.
+
+### 02/12/2026 — Cache phản hồi AI theo tài khoản
+
+- Cache RAM TTL 15 phút, LRU tối đa 128 mục/4 MB mỗi đối tượng provider của kho. Nối vào FixedTaskRouter của sinh đề, auto-create, giải độc lập và sửa vùng; không dùng cache trò chuyện M11.
+- Khóa băm nội dung request đầy đủ, nguồn, loại tác vụ và thứ tự model; cache riêng từng kho, đổi connection_stamp tự tạo cache mới. Không cache lỗi/rỗng/JSON sai cú pháp. Kết quả cache vẫn được caller kiểm nghiệp vụ và revision; có sự kiện `ai_cache_hit`, không lặp usage cũ.
+- POST `/api/ai/cache/clear` xóa riêng cache tài khoản đang dùng để yêu cầu kết quả mới. Router cũng nhận forceFresh ở body nội bộ. Không có cache bền trên đĩa, không bỏ ID/revision khỏi request để tăng tỉ lệ hit.
+- 44 pytest cache/router/tier/auto-create đạt bằng mô phỏng; Ruff và ty đạt. Chưa đo tiết kiệm token trên model thật; các tuyến bỏ qua FixedTaskRouter chưa dùng cache này.
+- Kiểm tiếp sau khi thêm API xóa cache: 49 pytest cache/workspace_check/team_workspace đạt; Ruff, định dạng cache/router và ty đạt.
+
+### 02/12/2026 — Kho đề chung nội bộ
+
+- Đã bổ sung lựa chọn `team` trong Chia sẻ, lưu bản chụp cố định có cờ `team_only` (migration thêm cột, giữ bản chia sẻ cũ). Chỉ chế độ có tài khoản được tạo kho chung; tách khỏi danh sách cộng đồng.
+- `/api/team-exams` tìm tiêu đề/nội dung theo môn, lớp, phân trang và lọc đề tôi chia sẻ. Giao diện kho cộng đồng thêm lựa chọn Kho chung của nhóm, xem, sao về kho riêng, dùng làm nguồn và thu hồi bản của mình. Chủ sở hữu chọn kèm đáp án và cho sao chép; sửa bản sao không sửa đề gốc.
+- Mọi đường đọc bản nội bộ (HTML, dữ liệu và audio) kiểm đăng nhập. Quyền thu hồi vẫn theo chủ sở hữu. Bản sao đã nhận không bị xóa khi tác giả thu hồi.
+- Không tự công bố đề cá nhân hoặc chuyển dữ liệu cũ vào kho chung. Cần khởi động lại backend và tải lại trang để sử dụng.
+- Kiểm chứng: 21 pytest chia sẻ đạt (gồm kho nhóm, khách chưa đăng nhập, quyền thu hồi, bản sao độc lập); 29 Node/Chrome storage đạt; Ruff, định dạng Python và ty đạt. Dữ liệu thử, không gọi AI. Chưa chạy E2E riêng cho bộ chọn Kho chung mới trên trình duyệt.
+
+### 02/12/2026 — Chặn lưu đề lỗi và giới hạn bộ nhớ máy chủ
+
+- Nhánh `phat-trien-ai-backend`: auto-create phát `verification_failed` và dừng trước APPLY nếu còn lỗi sau tự sửa; không lưu và không phát `complete`.
+- Docker mặc định chạy `team_workspace`, healthcheck dùng `/api/team/health`. README hướng dẫn tệp môi trường riêng, mật khẩu quản trị và dữ liệu nhóm riêng; chưa dựng/chạy image Docker trong lượt này.
+- Bộ nhớ giữ tối đa `MACH_TEAM_MAX_WORKSPACES` kho (mặc định 32, tối thiểu 2). Giải phóng kho nhàn rỗi, giữ quản trị và kho có request/job đang chạy; dữ liệu vẫn ở SQLite và mở lại được. Khi không có kho có thể giải phóng, trả 503 để thử lại.
+- Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
+
 ## Bàn giao: xây app và kiểm thử
 
 ### 02/12/2026 · Chốt Gate 1 (sửa ổn định xuất đề t6, đóng sạch Chrome/FastAPI t7 & tối ưu render Chrome)
