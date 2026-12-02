@@ -680,7 +680,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved', {timeout: 15000});
 
     // 1. Phân tích đề -> nhảy chính xác từng câu (câu trùng qt6-7 và câu thiếu đáp án qt6-9)
-    await page.locator('.design-rail [data-action="exam-analytics"]').click();
+    await page.locator('.design-rail .teaching-nav summary').click();
+    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
 
     const dupJump7 = page.locator(`#dialog .analytics-dup-list [data-action="jump-issue-question"][data-q-id="qt6-7"]`).first();
@@ -700,7 +701,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     // Chuyển sang Chế độ Học sinh để kiểm tra cảnh báo thiếu đáp án tự mở lại view-teacher và focus ô đáp án câu 9
     await page.locator('.editing-bar [data-action="view-student"], [data-action="view-student"]').first().click();
-    await page.locator('.design-rail [data-action="exam-analytics"]').click();
+    await page.locator('.design-rail .teaching-nav summary').click();
+    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     await page.locator(`#dialog .analytics-issue-list [data-action="jump-issue-question"][data-q-id="qt6-9"]`).first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
