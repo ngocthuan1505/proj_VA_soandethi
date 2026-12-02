@@ -31,11 +31,15 @@ from mach_backend.ai_questions import (
     BlindQuestion,
     ExamSlot,
     IndependentCheck,
+    evaluate_independent_check,
     find_gdpt2018_outdated_terms,
     format_batch_matrix_labels,
     gdpt2018_prompt_guard,
+    infer_model_family,
+    is_unsure_answer,
     normalize_curriculum_mode,
     points_p100,
+    saved_answer,
     strict_teacher_prompt_guard,
     validate_gdpt2018_text,
 )
@@ -1260,15 +1264,17 @@ def _parse_blind_reviews(raw_res: Any) -> list[dict[str, Any]] | None:
 
 
 def _coerce_blind_answer(q_type: str, raw_ans: Any) -> Any:
+    if is_unsure_answer(raw_ans):
+        return None
     if q_type == "mcq":
-        if type(raw_ans) is int and 0 <= raw_ans <= 3:
+        if type(raw_ans) is int and 0 <= raw_ans <= 5:
             return raw_ans
         if isinstance(raw_ans, str):
             tok = raw_ans.strip().upper()
-            if tok in {"0", "1", "2", "3"}:
+            if tok in {"0", "1", "2", "3", "4", "5"}:
                 return int(tok)
-            if tok in {"A", "B", "C", "D"}:
-                return "ABCD".index(tok)
+            if tok in {"A", "B", "C", "D", "E", "F"}:
+                return "ABCDEF".index(tok)
         return None
     if q_type == "truefalse":
         if (
@@ -1286,6 +1292,8 @@ def _coerce_blind_answer(q_type: str, raw_ans: Any) -> Any:
                 return None
         return None
     if q_type == "short":
+        if isinstance(raw_ans, (int, float)) and not isinstance(raw_ans, bool):
+            return str(raw_ans)
         if isinstance(raw_ans, str) and raw_ans.strip():
             return sanitize_ai_output_text(raw_ans).strip()
         return None
@@ -1313,27 +1321,31 @@ def _local_independent_check(q: dict[str, Any]) -> dict[str, Any]:
                 if type(calc_ans) is int
                 else ["unknown"] * 4
             )
-            matched = type(calc_ans) is int and calc_ans == q.get("answer")
-            return IndependentCheck(
+            return evaluate_independent_check(
+                q_type="mcq",
+                saved_ans=saved_answer(q),
+                checked_ans=calc_ans,
+                solution=calc_expl,
+                option_verdicts=verdicts,
+                uncertain=calc_ans is None,
                 provider="local_arithmetic",
                 model="check_substitution",
-                answer=calc_ans,
-                solution=calc_expl,
-                optionVerdicts=tuple(verdicts),
-                matched=matched,
-                uncertain=calc_ans is None,
+                options_count=len(q.get("options") or []) or 4,
             ).model_dump(mode="json")
     return IndependentCheck(
         provider="local_verifier",
         model="structural_check",
+        modelFamily=infer_model_family("local_verifier", "structural_check"),
         answer=None,
         solution=(
             "Đã kiểm tra cấu trúc câu hỏi và thang điểm tại máy; "
             "chưa có kênh giải chéo độc lập khả dụng."
         ),
         optionVerdicts=(),
-        matched=False,
+        verdict="inconclusive",
+        matched=None,
         uncertain=True,
+        reason="Chưa có kênh giải độc lập khả dụng; chưa đủ căn cứ kết luận khớp/lệch.",
     ).model_dump(mode="json")
 
 
@@ -1360,6 +1372,26 @@ async def _run_auto_independent_checks(
             "level": q.get("level", 0),
             "stem": q.get("stem", ""),
             "options": list(q.get("options") or []),
+            **(
+                {"passageTitle": q["passageTitle"]}
+                if isinstance(q.get("passageTitle"), str) and q["passageTitle"].strip()
+                else {}
+            ),
+            **(
+                {"passageText": q["passageText"]}
+                if isinstance(q.get("passageText"), str) and q["passageText"].strip()
+                else {}
+            ),
+            **(
+                {"formulas": list(q["formulas"])}
+                if isinstance(q.get("formulas"), list) and q["formulas"]
+                else {}
+            ),
+            **(
+                {"tables": list(q["tables"])}
+                if isinstance(q.get("tables"), list) and q["tables"]
+                else {}
+            ),
         }
         for idx, q in enumerate(questions)
     ]
@@ -1473,8 +1505,9 @@ async def _run_auto_independent_checks(
             q["independentCheck"] = _local_independent_check(q)
             continue
         q_type = str(q.get("type") or "mcq")
-        uncertain = bool(rev.get("uncertain"))
-        checked_ans = _coerce_blind_answer(q_type, rev.get("answer"))
+        raw_ans = rev.get("answer")
+        uncertain = bool(rev.get("uncertain")) or is_unsure_answer(raw_ans)
+        checked_ans = _coerce_blind_answer(q_type, raw_ans)
         raw_verdicts = rev.get("optionVerdicts")
         verdicts = tuple(
             v
@@ -1482,27 +1515,22 @@ async def _run_auto_independent_checks(
             if v in {"correct", "incorrect", "unknown"}
         )
         solution = sanitize_ai_output_text(str(rev.get("solution") or "")).strip()
-        if uncertain:
-            matched = False
-        elif q_type == "mcq":
-            matched = type(checked_ans) is int and checked_ans == q.get("answer")
-        elif q_type == "truefalse":
-            matched = isinstance(checked_ans, list) and checked_ans == q.get("truthValues")
-        elif q_type == "short":
-            matched = (
-                isinstance(checked_ans, str)
-                and checked_ans.casefold() == str(q.get("answerText") or "").strip().casefold()
-            )
-        else:
-            matched = bool(solution)
-        q["independentCheck"] = IndependentCheck(
+        q_saved = saved_answer(q)
+        if q_saved is None and q_type == "short":
+            raw_at = str(q.get("answerText") or "").strip()
+            q_saved = raw_at or None
+        q["independentCheck"] = evaluate_independent_check(
+            q_type=q_type,
+            saved_ans=q_saved,
+            checked_ans=checked_ans,
+            solution=solution,
+            option_verdicts=verdicts,
+            uncertain=uncertain,
             provider=solver_provider,
             model=solver_model,
-            answer=tuple(checked_ans) if isinstance(checked_ans, list) else checked_ans,
-            solution=solution,
-            optionVerdicts=verdicts,
-            matched=matched,
-            uncertain=uncertain,
+            raw_verdict=rev.get("verdict"),
+            options_count=len(q.get("options") or []) or 4,
+            reason=rev.get("reason"),
         ).model_dump(mode="json")
 
 
