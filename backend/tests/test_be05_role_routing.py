@@ -141,6 +141,10 @@ def test_role_routing_matrix_and_four_tier_order_in_local_and_shared_modes():
         assert not any(name.startswith("deepseek") for name in blind_from_ds)
         assert blind_from_ds[0] == "agy_orchestrator"
 
+        # Không hồi sinh "ollama" khi đã bị loại bởi kiểm chéo họ M06.
+        blind_from_ollama = router.candidate_chain(M06_BLIND_SOLVE, generator_family="ollama")
+        assert "ollama" not in blind_from_ollama
+
     assert MANAGED_GENERATION_ORDER == (
         "agy_fast",
         "agy_orchestrator",
@@ -171,6 +175,28 @@ def test_role_routing_matrix_and_four_tier_order_in_local_and_shared_modes():
     )
     assert res_override["providerFamily"] == "deepseek_chat"
     assert called_override == ["deepseek_chat"]
+
+    # Không hồi sinh "ollama" khi bị provider_capabilities hoặc M06(ollama) loại.
+    cap_filtered_router = FixedTaskRouter(
+        {"agy": mk_stub("agy"), "ollama": mk_stub("ollama")},
+        provider_capabilities={"ollama": ()},
+    )
+    assert "ollama" not in cap_filtered_router.candidate_chain(M11_FLEXIBLE_CHAT)
+    no_ollama_blind = FixedTaskRouter(
+        {
+            "agy": mk_stub("agy"),
+            "deepseek_chat": mk_stub("deepseek_chat"),
+            "ollama": mk_stub("ollama"),
+        }
+    )
+    no_ollama_blind_chain = no_ollama_blind.candidate_chain(
+        M06_BLIND_SOLVE, generator_family="ollama"
+    )
+    assert "ollama" not in no_ollama_blind_chain
+    assert [name for name in no_ollama_blind_chain if name in no_ollama_blind.providers] == [
+        "agy",
+        "deepseek_chat",
+    ]
 
 
 def test_m01_ocr_and_document_calls_strictly_exclude_text_only_providers():
