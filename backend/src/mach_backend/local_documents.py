@@ -42,12 +42,14 @@ from mach_backend.word_export import (
     export_inputs,
     field_document,
     format_draft_warning,
+    format_option_verdict_text,
     format_points_vi,
     image_bytes,
     match_question_warnings,
     math_parts,
     normalize_draft_warnings,
     recipient_line,
+    resolve_linked_data_labels,
     resolve_question_passage,
     uses_table,
     watermark_image_bytes,
@@ -570,6 +572,7 @@ def exam_html(
     is_draft: bool = False,
     draft_warnings: list[dict[str, Any]] | None = None,
     audio_urls: dict[str, str] | None = None,
+    header_config: dict[str, Any] | None = None,
 ):
     figures = list(figures or [])
     if (
@@ -607,11 +610,65 @@ def exam_html(
             f'<p class="draft-banner-title">{plain(DRAFT_BANNER_TITLE)}</p>'
             f"{summary_html}</div>"
         )
+    raw_layout = exam.get("layout")
+    layout_cfg: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
+    raw_layout_hc = layout_cfg.get("headerConfig")
+    layout_hc: dict[str, Any] = raw_layout_hc if isinstance(raw_layout_hc, dict) else {}
+    merged_hc: dict[str, Any] = {
+        **layout_hc,
+        **(header_config if isinstance(header_config, dict) else {}),
+    }
+    explicit_official = (
+        bool(merged_hc["officialHeader"])
+        if "officialHeader" in merged_hc and merged_hc["officialHeader"] is not None
+        else (
+            bool(layout_cfg["officialHeader"])
+            if "officialHeader" in layout_cfg and layout_cfg["officialHeader"] is not None
+            else None
+        )
+    )
+    suppress_admin_header = explicit_official is False
+    dept_raw = merged_hc.get("department") if "department" in merged_hc else exam.get("department")
+    school_raw = merged_hc.get("school") if "school" in merged_hc else exam.get("school")
+    dept_text = "" if suppress_admin_header else str(dept_raw or "").strip()
+    school_text = "" if suppress_admin_header else str(school_raw or "").strip()
+    hc_variant = (
+        merged_hc.get("variantCode")
+        if "variantCode" in merged_hc and merged_hc.get("variantCode") is not None
+        else None
+    )
+    variant_code = str(
+        hc_variant if hc_variant is not None else (exam.get("variantCode") or "")
+    ).strip()
+    title_text = str(exam.get("title") or "")
+    subject_text = str(exam.get("subject") or "").strip()
+    grade_text = str(exam.get("grade") or "").strip()
+    minutes_text = str(exam.get("minutes") or "").strip()
+    meta_parts = [
+        part
+        for part in (
+            f"Môn {plain(subject_text)}" if subject_text else "",
+            f"Lớp {plain(grade_text)}" if grade_text else "",
+            f"{plain(minutes_text)} phút" if minutes_text else "",
+        )
+        if part
+    ]
+    admin_parts = []
+    if explicit_official and dept_text:
+        admin_parts.append(f'<p class="exam-dept">{inline_html(dept_text)}</p>')
+    if school_text:
+        admin_parts.append(f'<p class="exam-school">{inline_html(school_text)}</p>')
+    variant_html = (
+        f'<p class="exam-variant"><b>Mã đề {plain(variant_code)}</b></p>'
+        if variant_code and f"Mã đề {variant_code}" not in title_text
+        else ""
+    )
     body = (
         banner_html
-        + f"<h1>{inline_html(exam.get('title'))}</h1><p>{inline_html(exam.get('school'))}</p>"
-        f"<p>Môn {plain(exam.get('subject'))} · Lớp {plain(exam.get('grade'))}"
-        f" · {plain(exam.get('minutes'))} phút</p>"
+        + "".join(admin_parts)
+        + f"<h1>{inline_html(exam.get('title'))}</h1>"
+        + (f"<p>{' · '.join(meta_parts)}</p>" if meta_parts else "")
+        + variant_html
     )
     body += f"<p>{plain(recipient_line(teacher))}</p><p>{inline_html(exam.get('instructions'))}</p>"
     if exam.get("audio"):
@@ -634,11 +691,12 @@ def exam_html(
         )
     if has_table:
         if not figures:
-            raise AIError("unsupported_export", "Thiếu bản dựng biểu đồ Bảng 1; không bỏ dữ kiện.")
+            raise AIError("unsupported_export", "Thiếu bản dựng biểu đồ số liệu; không bỏ dữ kiện.")
+        table_title, chart_caption, col_headers = resolve_linked_data_labels(exam)
         body += (
             '<section class="linked-data" data-exam-linked-data>'
-            "<p><b>Bảng 1. Dữ kiện liên kết</b></p>"
-            "<table><tr><th>Mục</th><th>Giá trị</th></tr>"
+            f"<p><b>{inline_html(table_title)}</b></p>"
+            f"<table><tr><th>{plain(col_headers[0])}</th><th>{plain(col_headers[1])}</th></tr>"
         )
         body += "".join(
             "<tr><td>" + plain(row["label"]) + "</td><td>" + plain(row["value"]) + "</td></tr>"
@@ -647,7 +705,7 @@ def exam_html(
         body += (
             "</table><figure>"
             + figures.pop(0)["svg"]
-            + "<figcaption>Biểu đồ dữ kiện Bảng 1</figcaption></figure></section>"
+            + f"<figcaption>{plain(chart_caption)}</figcaption></figure></section>"
         )
     layout = exam.get("layout") or {}
     mcq_two_cols = layout.get("mcqColumns") == 2
@@ -788,13 +846,15 @@ def exam_html(
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
+            q_type_opt = str(q.get("type") or "mcq").strip().lower()
+            list_type = "a" if q_type_opt == "truefalse" else "A"
             opt_class = (
                 ' class="mcq-cols-2"'
-                if mcq_two_cols and q.get("type", "mcq") == "mcq" and len(q["options"]) == 4
+                if mcq_two_cols and q_type_opt == "mcq" and len(q["options"]) == 4
                 else ""
             )
             body += (
-                f'<ol type="A"{opt_class}>'
+                f'<ol type="{list_type}"{opt_class}>'
                 + "".join(
                     "<li>" + field(o, docs[j] if j < len(docs) else None) + "</li>"
                     for j, o in enumerate(q["options"])
@@ -903,11 +963,25 @@ def exam_html(
                         f"{field(ind_sol, None)}</div>"
                     )
                 ind_reason = str(ind.get("reason") or "").strip()
-                if ind_reason and ind_verdict == "inconclusive" and ind_reason not in ind_sol:
+                if ind_reason and ind_reason not in ind_sol:
                     ind_parts.append(
                         f'<div class="ind-check-reason"><b>Ghi chú đối chiếu:</b> '
                         f"{field(ind_reason, None)}</div>"
                     )
+                verdicts = ind.get("optionVerdicts")
+                if isinstance(verdicts, list) and verdicts:
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    verdict_parts = [
+                        format_option_verdict_text(v_idx, v, q_type=q_type_norm)
+                        for v_idx, v in enumerate(verdicts)
+                        if v is not None and str(v).strip()
+                    ]
+                    verdict_str = "; ".join(part for part in verdict_parts if part)
+                    if verdict_str:
+                        ind_parts.append(
+                            f'<div class="ind-check-row"><b>Nhận định phương án:</b> '
+                            f"{field(verdict_str, None)}</div>"
+                        )
                 body += (
                     f'<div class="independent-check is-{ind_verdict}" '
                     f'data-independent-verdict="{ind_verdict}">' + "".join(ind_parts) + "</div>"
@@ -2365,6 +2439,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
     is_teacher = payload.get("teacher") is True
     is_draft = False
     draft_warnings: list[dict[str, Any]] | None = None
+    export_hc: dict[str, Any] = {}
     if kind == "variant-pack":
         return export_variant_pack(payload, directory, origin)
     if kind == "exam":
@@ -2394,6 +2469,14 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
             draft_warnings = normalize_draft_warnings(raw_warnings)
         elif is_teacher:
             draft_warnings = _collect_uc8_uc9_draft_warnings(exam)
+        raw_hc = (
+            payload.get("headerConfig")
+            if isinstance(payload.get("headerConfig"), dict)
+            else payload.get("header_config")
+        )
+        export_hc: dict[str, Any] = dict(raw_hc) if isinstance(raw_hc, dict) else {}
+        if "officialHeader" in payload and payload["officialHeader"] is not None:
+            export_hc["officialHeader"] = bool(payload["officialHeader"])
         rendered = {"figures": [], "math": {}}
         if format_ != "docx":
             if _rendered_assets is not None:
@@ -2413,6 +2496,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 audio_urls=payload.get("audioUrls")
                 if isinstance(payload.get("audioUrls"), dict)
                 else None,
+                header_config=export_hc or None,
             )
             if format_ != "docx"
             else ""
@@ -2555,6 +2639,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 chrome_path(),
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
+                header_config=export_hc or None,
             )
         )
     else:
