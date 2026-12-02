@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import saved_answer_label
+from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.page_geometry import page_geometry
 from mach_backend.rich_patch import project
 from mach_backend.word_export import (
@@ -877,16 +877,23 @@ def export_exam_latex(
                 ind_lines: list[str] = []
                 provider = str(ind.get("provider") or "").strip()
                 model = str(ind.get("model") or "").strip()
-                source_model = " / ".join(p for p in (provider, model) if p)
-                matched = ind.get("matched")
-                if matched is True:
+                model_family = str(ind.get("modelFamily") or "").strip()
+                source_parts = [p for p in (provider, model) if p]
+                if (
+                    model_family
+                    and model_family.casefold()
+                    not in {"unknown", "local_verifier", "local_arithmetic"}
+                    and all(model_family.casefold() not in p.casefold() for p in source_parts)
+                ):
+                    source_parts.append(f"họ {model_family}")
+                source_model = " / ".join(source_parts)
+                ind_verdict = resolve_independent_verdict(ind)
+                if ind_verdict == "matched":
                     status_lbl = "Khớp đáp án"
-                elif matched is False:
+                elif ind_verdict == "mismatch":
                     status_lbl = "Lệch đáp án"
                 else:
-                    status_lbl = "Đã đối chiếu"
-                if ind.get("uncertain") is True:
-                    status_lbl += " (Chưa chắc chắn)"
+                    status_lbl = "Chưa đủ căn cứ (cần giáo viên đối chiếu)"
                 head = "\\textbf{Đối chiếu giải độc lập}"
                 if source_model:
                     head += f" ({escape_latex_preserving_math(source_model)})"

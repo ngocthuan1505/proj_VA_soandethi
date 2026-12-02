@@ -20,7 +20,7 @@ from docx.shared import Inches, Mm, Pt, RGBColor
 from PIL import Image, ImageOps
 
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import saved_answer_label
+from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.export_assets import render_assets
 from mach_backend.math_word import omml
 from mach_backend.page_geometry import page_geometry
@@ -1192,15 +1192,25 @@ class WordWriter:
         start_idx = len(body_el)
         provider = str(ind.get("provider") or "").strip()
         model = str(ind.get("model") or "").strip()
-        source_model = " · ".join(p for p in (provider, model) if p)
-        matched = ind.get("matched")
+        model_family = str(ind.get("modelFamily") or "").strip()
+        source_parts = [p for p in (provider, model) if p]
+        if (
+            model_family
+            and model_family.casefold() not in {"unknown", "local_verifier", "local_arithmetic"}
+            and all(model_family.casefold() not in p.casefold() for p in source_parts)
+        ):
+            source_parts.append(f"họ {model_family}")
+        source_model = " · ".join(source_parts)
+        ind_verdict = resolve_independent_verdict(ind)
         status_label = (
             "Khớp đáp án"
-            if matched is True
-            else ("Lệch đáp án" if matched is False else "Đã đối chiếu")
+            if ind_verdict == "matched"
+            else (
+                "Lệch đáp án"
+                if ind_verdict == "mismatch"
+                else "Chưa đủ căn cứ (cần giáo viên đối chiếu)"
+            )
         )
-        if ind.get("uncertain") is True:
-            status_label += " (Chưa chắc chắn)"
 
         p_head = self.doc.add_paragraph()
         p_head.paragraph_format.keep_with_next = True
@@ -1213,8 +1223,10 @@ class WordWriter:
         r_head.font.color.rgb = RGBColor(15, 76, 129)
         r_status = p_head.add_run(status_label)
         r_status.italic = True
-        if matched is False:
+        if ind_verdict == "mismatch":
             r_status.font.color.rgb = RGBColor(180, 83, 9)
+        elif ind_verdict == "inconclusive":
+            r_status.font.color.rgb = RGBColor(100, 116, 139)
 
         raw_ans = ind.get("answer")
         if raw_ans is not None:

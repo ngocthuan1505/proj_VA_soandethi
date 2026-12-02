@@ -151,7 +151,9 @@ def _copy_independent_check(raw: Any) -> dict[str, Any] | None:
     """Chỉ sao chép các trường hợp lệ của independentCheck cho bản giáo viên."""
     if not isinstance(raw, dict):
         return None
-    out: dict[str, Any] = fields(raw, "provider model solution matched uncertain")
+    out: dict[str, Any] = fields(
+        raw, "provider model modelFamily solution verdict matched uncertain reason"
+    )
     ans = raw.get("answer")
     if ans is None or type(ans) in {str, int, float, bool}:
         out["answer"] = ans
