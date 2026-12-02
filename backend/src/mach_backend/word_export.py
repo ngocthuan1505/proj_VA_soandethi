@@ -305,9 +305,15 @@ def field_inputs(exam, teacher):
             yield from ((r.get("text", ""), r.get("richDoc"), None) for r in q.get("rubric", []))
             ind_check = q.get("independentCheck")
             if isinstance(ind_check, dict):
+                ind_ans = ind_check.get("answer")
+                if isinstance(ind_ans, str) and ind_ans.strip():
+                    yield ind_ans, None, None
                 ind_sol = ind_check.get("solution") or ind_check.get("explanation")
                 if isinstance(ind_sol, str) and ind_sol.strip():
                     yield ind_sol, None, None
+                ind_reason = ind_check.get("reason")
+                if isinstance(ind_reason, str) and ind_reason.strip():
+                    yield ind_reason, None, None
 
 
 def uses_table(question):
