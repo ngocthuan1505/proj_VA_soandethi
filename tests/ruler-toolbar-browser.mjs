@@ -1,22 +1,14 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {dependency,chromePath} from '../runtime.mjs';
 
-const root=fileURLToPath(new URL('../',import.meta.url));
 const data=await mkdtemp(path.join(os.tmpdir(),'mach-responsive-'));
-const port=43000+Math.floor(Math.random()*1000);
-const base=`http://127.0.0.1:${port}`;
-const server=spawn('uv',['run','--project','backend','--frozen','--no-dev','--python','3.12','python','-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:data},stdio:'ignore',windowsHide:true});
+const {base, stop} = await startWorkspaceServer(data);
 let browser;
-try{
- for(let i=0;i<80;i++){
-  try{if((await fetch(base+'/api/status')).ok)break;}catch{}
-  await new Promise(resolve=>setTimeout(resolve,100));
- }
+try {
  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
  const page=await browser.newPage({viewport:{width:1260,height:850}});
  const errors=[];
@@ -37,6 +29,7 @@ try{
   console.log('PASS',label);
  };
  for(const width of [1440,1260,900,390]){
+  if (process.env.QA_DESKTOP_ONLY === '1' && width === 390) continue;
   await page.setViewportSize({width,height:900});await check(width+'px fit');
   await ai.click();await check(width+'px AI open');await close.click();
   await page.locator('#zoom').selectOption('100');await check(width+'px 100%');
@@ -56,4 +49,6 @@ try{
  console.log('PASS tay kéo cách nhau 2px, cả ba tay kéo giữ màu khi hover');
  await page.screenshot({path:path.join(data,'ruler-toolbar.png')});console.log('SCREENSHOT',path.join(data,'ruler-toolbar.png'));
  assert.deepEqual(errors,[]);
-}finally{await browser?.close();server.kill();}
+} finally {
+  try { await browser?.close(); } finally { stop(); }
+}

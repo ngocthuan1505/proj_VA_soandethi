@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {dependency,chromePath} from '../runtime.mjs';
-const root=fileURLToPath(new URL('../',import.meta.url));
 const data=await mkdtemp(path.join(os.tmpdir(),'mach-teaching-'));
-const port=44000+Math.floor(Math.random()*1000),base=`http://127.0.0.1:${port}`;
-const server=spawn('uv',['run','--project','backend','--frozen','--no-dev','--python','3.12','python','-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:data},stdio:'ignore',windowsHide:true});
+const {base, stop} = await startWorkspaceServer(data);
 let browser;
-try{
- for(let i=0;i<100;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,150));}
+try {
  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  page.setDefaultTimeout(15000);
@@ -21,10 +17,16 @@ try{
  assert.equal(await page.getByText('Nhập ma trận từ đề đã có',{exact:true}).count(),0);
  await page.locator('[data-action="tm-new"]').click();
  await page.locator('.tm-table').waitFor();
- assert.equal(await page.locator('header.top').count(),0);
+ await page.locator('.tm-document-header').waitFor();
+ await page.locator('header.top').waitFor({state:'detached'});
  assert.equal(await page.locator('.tm-document-header .mach-logo').count(),1);
  assert.equal(await page.locator('[data-tm-total-count]').innerText(),'22');
- assert.equal(await page.locator('[data-action="tm-add"]').count(),0);
+ const addTopic=page.locator('[data-tm-menu="scope"] [data-action="tm-add"]');
+ assert.equal(await addTopic.count(),1);
+ assert.equal(await addTopic.isVisible(),false);
+ await page.locator('[data-tm-menu="scope"] summary').click();
+ assert.ok(await addTopic.isVisible());
+ await page.locator('[data-tm-menu="scope"] summary').click();
  assert.equal(await page.locator('.tm-status-meter .tm-ratio-bar i').count(),3);
  assert.equal(await page.locator('[data-tm-structure-status]').innerText(),'Khớp cấu trúc');
  const pointInput=page.locator('.tm-point-cell input').first();
@@ -90,7 +92,7 @@ try{
  assert(Number(await page.locator('.tm-topic-cell').first().evaluate(n=>getComputedStyle(n).fontWeight))>=700);
  await page.screenshot({path:path.join(data,'matrix-specification.png'),fullPage:true});
  console.log('Ảnh bản đặc tả: '+path.join(data,'matrix-specification.png'));
- await page.locator('[data-action="tm-back"]').click();
+ await page.getByRole('button',{name:'Ma trận của tôi',exact:true}).click();
  const card=page.locator('.tm-card').first();
  const previewBox=await card.locator('.tm-card-preview').boundingBox();
  const captionBox=await card.locator('.tm-card-caption').boundingBox();
@@ -188,4 +190,6 @@ try{
  await page.screenshot({path:path.join(data,'matrix-rebalanced.png'),fullPage:true});
  assert.deepEqual(errors,[]);
  console.log('PASS: tạo mẫu, sửa yêu cầu, lưu qua tải lại, tab đề, màn hình nhỏ và một lần bấm tự bắt đầu trong chat, Dừng/Thử lại/bản xem trước. Sinh đề dùng phản hồi giả, không gọi AI.');
-}finally{await browser?.close();server.kill();}
+} finally {
+  try { await browser?.close(); } finally { stop(); }
+}

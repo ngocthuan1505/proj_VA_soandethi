@@ -1,0 +1,34 @@
+# QA01 · Kiểm PC sau Workshop, 03/12/2026
+
+Người thực hiện: @ngocthuan1505. Chạy trên Windows, Node 24.22.3, Chrome headless, FastAPI và SQLite mới trong thư mục tạm. Mã app kiểm ở lượt tích hợp là `ae229a8` của nhánh backend. Bộ script được bàn giao ở nhánh UI. Khi ghép hai nhánh cần chạy lại trên đúng commit ghép. Phạm vi PC, các thao tác AI trong audit dùng phản hồi giả.
+
+## Kết quả và cách tái hiện
+
+| Ca | Thao tác và kỳ vọng | Quan sát | Kết luận |
+|---|---|---|---|
+| Nạp mẫu | Cài sạch, nạp Workshop hai lần, mở lại đề riêng | Trước bản sửa trả 500 do lệnh ghi 10 giá trị vào bảng chia sẻ có 11 cột. Sau sửa tạo 6 đề, 32 câu, 6 ma trận và 3 bản chia sẻ. Lượt hai tạo thêm 0 bản ghi. Hai ca pytest đạt | Đã sửa trên backend, commit `ae229a8` |
+| Kích thước PC | Chuyển sáng/tối tại 1024×768, 1280×720, 1366×768, 1440×900, 1920×1080. Ctrl+K tìm “ma tran”, Escape đóng | Đạt 10/10. Script cũ tìm phòng thi đã gỡ và đếm nút cả trong menu đang đóng | Đã sửa bài kiểm, kiểm đích điều hướng bằng tên hành động |
+| Biên tiêu đề | Gõ tên đề dài, quan sát nhãn lưu ở 1024, 1023, 961, 960 và 760 px | Đạt 3/5. Ở 960, vùng rộng 211 px cần 216 px. Ở 961, vùng rộng 211 px cần 222 px | Lỗi giao diện A4/V4. [Ảnh chụp thanh tiêu đề 960 px](evidence/qa01-tieu-de-960.png) |
+| Đầu và cuối trang | Sửa tên trường và dòng kết, tải lại ở 1260 px. Kiểm nút Chia sẻ trên header | Cả hai nội dung giữ được. Có 1 nút Chia sẻ ở header, test kỳ vọng 0. Đã thấy nút hiển thị trực tiếp tại trang chủ ở 1440 px | Sai khác A5. Luồng trang chủ cũng dừng ở cùng điều kiện |
+| Editor và thước | Sửa tiêu đề cấp 6, đổi màu, thụt lề, dùng thước, mở/đóng trợ lý, xuất Word/PDF | Cả hai bộ kiểm đạt ở lượt PC cuối. Lượt trước ghi 48 thay cho 72 và lệch thước ở 1440 px | Kết quả dao động theo lượt. Cần đối chiếu trạng thái sau khi editor lưu trước khi sửa độ thụt lề |
+| Xung đột lưu | Hai lần chỉnh trên cùng revision. Người dùng chọn “Mở bản đã lưu”, sửa tiếp rồi đọc lại API | Lượt chạy riêng đạt đầy đủ và ghi HTTP 409. Trong lượt chạy gộp có lần nút Trợ lý chưa mở trước khi tới bước này | Hàng rào revision hoạt động ở ca chạy riêng. Theo dõi nút mở trợ lý riêng |
+| Media | Gắn âm thanh đề và câu, chèn ảnh từ máy | Đạt trong audit PC | Đã kiểm đường giao diện |
+| Menu giảng dạy | Từ Trang chủ, mở “Mở rộng”, vào Ma trận, tạo mẫu, hủy xóa, xác nhận xóa rồi tải lại | Đạt. Menu chỉ có Ma trận ở Trang chủ, mục Phân tích chỉ có trong bàn soạn | Đã sửa kỳ vọng theo màn hình |
+| Ma trận | Mở phạm vi, sửa yêu cầu, tải Word, mở lại mẫu, thử sinh với kết nối mô phỏng | Nút “Thêm” nằm trong Phạm vi. Có hai nút quay lại. Sau khi chọn đúng nút, editor qua các bước lưu, xuất và mở lại. Bước chờ nút thử lại sau lỗi kết nối còn quá 15 giây | Đã sửa selector. Cần kiểm tiếp đường sinh và thử lại với fixture hiện hành |
+| Kết nối AI | Quản trị lưu khóa giả, test một kênh, ép lỗi lưu, đổi sang tài khoản thành viên | Đạt sau khi cập nhật lời nhắc đã đổi trên banner. Thành viên chỉ xem, khóa nhập không xuất hiện trong panel | Đã kiểm giao diện và phân quyền bằng fixture |
+| Redesign | Chọn nguồn, đọc trích dẫn, kéo thả tệp, đổi trạng thái duyệt và đề xuất sửa, xuất gói tài liệu | Bước nguồn và trích dẫn chạy qua menu Công cụ. Nút bị báo che trong menu đang đóng là báo nhầm. Luồng xuất tổng hợp còn chờ phản hồi. Khi kịch bản dừng giữa chừng, phần sau chưa được xác minh | Theo dõi riêng với log từng luồng. Kiểm bảo mật bản học sinh và ảnh PDF có bằng chứng độc lập ở BE01 |
+| UV64 | Kiểm đầu ra và luồng phòng thi đã ngừng | Lượt kiểm PC trên `f4bc1b6` đạt, có kiểm 410 và chuyển hướng. Xem bàn giao BE01 | Dùng lại bằng chứng này cho đúng commit |
+
+## Chạy lại tại thư mục gốc bằng PowerShell
+
+Cài phụ thuộc bằng `npm ci` và `uv sync --project backend --frozen` trước. Bộ audit tạo cổng loopback và dữ liệu riêng cho từng nhóm, lưu từng log kể cả khi nhóm kế tiếp lỗi. Mỗi nhóm trong audit có giới hạn 120 giây.
+
+```powershell
+$env:QA_DESKTOP_ONLY='1'
+node scripts/audit-buttons.mjs
+node scripts/kiem-resize-matrix.mjs
+node scripts/kiem-ui-redesign.mjs
+node tests/responsive-workspace-browser.mjs
+```
+
+Bảng kết quả và log theo nhóm nằm trong `outputs/button-audit/`. Có thể đặt `QA_SCREENSHOT_DIR` cho lượt redesign. So sánh mã thoát, lỗi đầu tiên và các bước thực sự đã chạy trước khi đổi trạng thái task sửa lỗi.
