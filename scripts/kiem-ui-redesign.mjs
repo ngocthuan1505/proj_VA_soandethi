@@ -1089,6 +1089,7 @@ async function main() {
         await page.waitForTimeout(250);
       };
       const questionIds = () => page.evaluate(() => [...document.querySelectorAll('.paper .question')].map((el) => el.dataset.q));
+      const questionChromeByViewport = {};
       for (const [w, h, vp] of [[390, 844, '390x844'], [1280, 720, '1280x720'], [1440, 900, '1440x900']]) {
         if (desktopOnly && w === 390) continue;
         await page.setViewportSize({width: w, height: h});
@@ -1100,6 +1101,7 @@ async function main() {
           const r = chips?.getBoundingClientRect();
           return {actions: !!card?.querySelector('.q-actions'), status: !!card?.querySelector('.q-status'), citations: !!chips, clipped: !!r && (r.left < -2 || r.right > window.innerWidth + 2)};
         }, firstQId);
+        questionChromeByViewport[vp] = chrome;
         if (chrome.actions || chrome.status) recordBug('ui-architect', 'paper-chrome-leftover', `Câu hỏi còn thanh công cụ/nhãn trạng thái tại ${vp}`, chrome);
         if (!chrome.citations) recordBug('ui-architect', 'citation-missing', `Câu hỏi thiếu vùng trích nguồn tại ${vp}`, chrome);
         if (chrome.clipped) recordBug('ui-architect', 'citation-clipping', `Chip trích nguồn bị tràn khung nhìn tại ${vp}`, chrome);
@@ -1331,9 +1333,7 @@ async function main() {
       assert.equal(conflictResults.reverse409, 409, 'POST reverse-matrix stale baseRevision phải trả 409');
 
       summary.pillars.p4 = {
-        qActionsDesktop1440,
-        qActionsDesktop1280,
-        qActionsMobile,
+        questionChromeByViewport,
         ctxSelectedBadge,
         ctxModes,
         diffColsCount,
@@ -1505,7 +1505,7 @@ async function main() {
         }
       };
 
-      const exportCapture = async (clickFn, {isDirectDownload = false} = {}) => {
+      const exportCapture = async (label, clickFn, {isDirectDownload = false} = {}) => {
         await ensureExportModal();
         const dlPromise = isDirectDownload ? page.waitForEvent('download', {timeout: 30000}) : null;
         if (dlPromise) dlPromise.catch(() => {});
@@ -1516,20 +1516,24 @@ async function main() {
             r.url().includes('/api/exports/tnmaker-pack'),
           {timeout: 30000},
         );
-        respPromise.catch(() => {});
+        const withContext = respPromise.catch(async error => {
+          const dialog = await page.locator('#dialog').innerText().catch(() => '');
+          throw new Error(label + ': ' + error.message + ' · ' + dialog.slice(0, 350));
+        });
+        withContext.catch(() => {});
         await clickFn();
         const confirmBtn = page.locator('#dialog [data-action="export-file"][data-confirmed="true"]').first();
         const raceOutcome = await Promise.race([
-          respPromise.then((r) => ({type: 'resp', r})),
+          withContext.then((r) => ({type: 'resp', r})),
           confirmBtn
-            .waitFor({state: 'visible', timeout: 2500})
+            .waitFor({state: 'visible', timeout: 30000})
             .then(() => ({type: 'confirm'}))
             .catch(() => null),
         ]);
         if (raceOutcome?.type === 'confirm') {
           await confirmBtn.click();
         }
-        const resp = raceOutcome?.type === 'resp' ? raceOutcome.r : await respPromise;
+        const resp = raceOutcome?.type === 'resp' ? raceOutcome.r : await withContext;
         if (resp.status() !== 200) {
           const errText = await resp.text().catch(() => '');
           throw new Error(`Export API ${resp.url()} trả ${resp.status()}: ${errText}`);
@@ -1548,7 +1552,7 @@ async function main() {
       };
 
       // 1) Student Word (.docx)
-      const studentDocx = await exportCapture(() =>
+      const studentDocx = await exportCapture('studentDocx', () =>
         page.locator('#dialog [data-action="export-file"][data-teacher="false"][data-format="docx"]').click(),
       );
       const docxZip = await JSZip.loadAsync(studentDocx.buf);
@@ -1563,7 +1567,7 @@ async function main() {
       assert(!docxHasLeak, 'Word HS KHÔNG được rò đáp án/lời giải giáo viên');
 
       // 2) Student PDF (.pdf)
-      const studentPdf = await exportCapture(() =>
+      const studentPdf = await exportCapture('studentPdf', () =>
         page.locator('#dialog [data-action="export-file"][data-teacher="false"][data-format="pdf"]').click(),
       );
       const studentPdfInfo = await pdfInspect(studentPdf.buf);
@@ -1577,7 +1581,7 @@ async function main() {
       );
 
       // 3) Teacher PDF (.pdf)
-      const teacherPdf = await exportCapture(() =>
+      const teacherPdf = await exportCapture('teacherPdf', () =>
         page.locator('#dialog [data-action="export-file"][data-teacher="true"][data-format="pdf"]').click(),
       );
       const teacherPdfInfo = await pdfInspect(teacherPdf.buf);
@@ -1590,7 +1594,7 @@ async function main() {
       await ensureExportModal();
       await page.locator('#export-extended-a4 summary').click();
       await page.locator('#export-matrix-landscape').check();
-      const matrixSpecHtml = await exportCapture(
+      const matrixSpecHtml = await exportCapture('matrixSpecHtml',
         () => page.locator('#dialog [data-action="export-extended"][data-kind="matrix-specification"][data-format="html"]').click(),
         {isDirectDownload: true},
       );
@@ -1605,7 +1609,7 @@ async function main() {
         el.open = true;
       });
       await page.locator('#export-matrix-landscape').check();
-      const matrixSpecDocx = await exportCapture(
+      const matrixSpecDocx = await exportCapture('matrixSpecDocx',
         () => page.locator('#dialog [data-action="export-extended"][data-kind="matrix-specification"][data-format="docx"]').click(),
         {isDirectDownload: true},
       );
@@ -1618,7 +1622,7 @@ async function main() {
       await page.locator('#export-extended-a4').evaluate((el) => {
         el.open = true;
       });
-      const qrPack = await exportCapture(() =>
+      const qrPack = await exportCapture('qrPack', () =>
         page.locator('#dialog #export-extended-a4 [data-action="export-tnmaker"]').first().click(),
       );
       assert(String(qrPack.json.qrPayload || '').startsWith('KEY|V1|'), `QR payload phải bắt đầu bằng KEY|V1|, nhận: ${qrPack.json.qrPayload}`);
