@@ -19,6 +19,12 @@ Người thực hiện: @ngocthuan1505. Chạy trên Windows, Node 24.22.3, Chro
 | Redesign | Chọn nguồn, đọc trích dẫn, kéo thả tệp, đổi trạng thái duyệt và đề xuất sửa, xuất gói tài liệu | 6/6 nhóm đạt. Đã mở trợ lý sau khi tải lại, đọc đúng nút trong menu Công cụ và chờ bước xác nhận xuất. Duyệt, bỏ, hoàn tác và 3 yêu cầu dùng revision cũ đều được kiểm. Word HS có công thức và ảnh, PDF HS có ảnh và không chứa chuỗi đáp án thử. PDF GV có đáp án | [Kết quả kiểm PC](evidence/qa01-ket-qua.json). Kiểm vị trí ảnh có bằng chứng riêng ở BE01 |
 | UV64 | Kiểm đầu ra và luồng phòng thi đã ngừng | Lượt kiểm PC trên `f4bc1b6` đạt, có kiểm 410 và chuyển hướng. Xem bàn giao BE01 | Dùng lại bằng chứng này cho đúng commit |
 
+## Kiểm lại thanh tiêu đề sau bản sửa UI02
+
+Trước bản sửa, nhãn lưu vượt khỏi vùng tiêu đề 5 px ở 960 px và 11 px ở 961 px. Với tên đề dài, hai kích thước này hiện đều dành 248 px cho logo, tên và trạng thái. Chrome đo chiều rộng nội dung bằng đúng chiều rộng vùng chứa. Ở 768 px có thể di chuột lên tên đề để đọc đủ tên vừa nhập. [Ảnh thanh tiêu đề 960 px sau sửa](evidence/ui02-tieu-de-960.png).
+
+Ca hồi quy `scripts/kiem-resize-matrix.mjs` đạt cả 10 tổ hợp PC sáng/tối và cả 6 kích thước biên. Kiểm các trạng thái mở trợ lý dài và các nhãn nguồn thuộc phần còn lại của UI02.
+
 ## Chạy lại tại thư mục gốc bằng PowerShell
 
 Cài phụ thuộc bằng `npm ci` và `uv sync --project backend --frozen` trước. Bộ audit tạo cổng loopback và dữ liệu riêng cho từng nhóm, lưu từng log kể cả khi nhóm kế tiếp lỗi. Mỗi nhóm trong audit có giới hạn 120 giây.
