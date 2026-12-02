@@ -17,7 +17,9 @@ from mach_backend.rich_patch import project
 from mach_backend.word_export import (
     build_choice_track_plan,
     build_passages_catalog,
+    format_option_verdict_text,
     format_points_vi,
+    resolve_linked_data_labels,
     resolve_question_passage,
     uses_table,
 )
@@ -86,11 +88,128 @@ def escape_latex_text(text: Any) -> str:
     return _LATEX_SPECIAL_RE.sub(lambda m: _LATEX_REPLACEMENTS[m.group(0)], raw)
 
 
-def escape_latex_preserving_math(text: Any, *, inline_breaks: bool = False) -> str:
+def _render_markdown_range(
+    text: str,
+    start: int,
+    end: int,
+    math_spans: list[tuple[int, int]],
+    *,
+    inline_breaks: bool = False,
+) -> str:
+    span_by_start = {s: e for s, e in math_spans if start <= s and e <= end}
+    out: list[str] = []
+    i = start
+
+    def _next_math_or_end(pos: int) -> tuple[int, int] | None:
+        for ms, me in math_spans:
+            if ms >= pos and me <= end:
+                return ms, me
+        return None
+
+    def _find_closing_bold(from_idx: int) -> int:
+        pos = from_idx
+        while pos + 1 < end:
+            if pos in span_by_start:
+                pos = span_by_start[pos]
+                continue
+            if text[pos : pos + 2] == "\n\n":
+                return -1
+            if text[pos : pos + 2] == "**" and not text[pos - 1].isspace():
+                return pos
+            pos += 1
+        return -1
+
+    def _find_closing_italic(from_idx: int) -> int:
+        pos = from_idx
+        while pos < end:
+            if pos in span_by_start:
+                pos = span_by_start[pos]
+                continue
+            if text[pos] == "\n":
+                return -1
+            if (
+                text[pos] == "*"
+                and text[pos + 1 : pos + 2] != "*"
+                and text[pos - 1] != "*"
+                and not text[pos - 1].isspace()
+            ):
+                return pos
+            pos += 1
+        return -1
+
+    plain_start = start
+    while i < end:
+        if i in span_by_start:
+            if i > plain_start:
+                out.append(_escape_plain_chunk(text[plain_start:i], inline_breaks=inline_breaks))
+            me = span_by_start[i]
+            out.append(text[i:me])
+            i = me
+            plain_start = i
+            continue
+        if text[i : i + 2] == "**" and i + 2 < end and not text[i + 2].isspace():
+            close_idx = _find_closing_bold(i + 2)
+            if close_idx > i + 2:
+                if i > plain_start:
+                    out.append(
+                        _escape_plain_chunk(text[plain_start:i], inline_breaks=inline_breaks)
+                    )
+                inner = _render_markdown_range(
+                    text, i + 2, close_idx, math_spans, inline_breaks=inline_breaks
+                )
+                out.append(f"\\textbf{{{inner}}}")
+                i = close_idx + 2
+                plain_start = i
+                continue
+        if (
+            text[i] == "*"
+            and (i == start or text[i - 1] != "*")
+            and i + 1 < end
+            and text[i + 1] != "*"
+            and not text[i + 1].isspace()
+        ):
+            close_idx = _find_closing_italic(i + 1)
+            if close_idx > i + 1:
+                if i > plain_start:
+                    out.append(
+                        _escape_plain_chunk(text[plain_start:i], inline_breaks=inline_breaks)
+                    )
+                inner = _render_markdown_range(
+                    text, i + 1, close_idx, math_spans, inline_breaks=inline_breaks
+                )
+                out.append(f"\\textit{{{inner}}}")
+                i = close_idx + 1
+                plain_start = i
+                continue
+        nxt = _next_math_or_end(i + 1)
+        if text[i] == "*":
+            i += 1
+            continue
+        next_star = text.find("*", i, nxt[0] if nxt else end)
+        if next_star != -1:
+            i = next_star
+        elif nxt:
+            i = nxt[0]
+        else:
+            i = end
+    if plain_start < end:
+        out.append(_escape_plain_chunk(text[plain_start:end], inline_breaks=inline_breaks))
+    return "".join(out)
+
+
+def escape_latex_preserving_math(
+    text: Any, *, inline_breaks: bool = False, markdown: bool = False
+) -> str:
     """Escape ký tự LaTeX ngoài các vùng toán `$...$`, `$$...$$`, `\\(...\\)`, `\\[...\\]`."""
     raw = str(text or "")
     if not raw:
         return ""
+    if markdown:
+        normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+        math_spans = [m.span() for m in _LATEX_MATH_RE.finditer(normalized)]
+        return _render_markdown_range(
+            normalized, 0, len(normalized), math_spans, inline_breaks=inline_breaks
+        )
     parts: list[str] = []
     at = 0
     for match in _LATEX_MATH_RE.finditer(raw):
@@ -209,7 +328,7 @@ def _resolve_header_settings(
     dept_raw = cfg.get("department") if "department" in cfg else exam.get("department")
     school_raw = cfg.get("school") if "school" in cfg else exam.get("school")
     department = str(dept_raw or "").strip()
-    school = str(school_raw or "").strip() or "TRƯỜNG HỌC"
+    school = str(school_raw or "").strip()
     return True, department, school
 
 
@@ -391,6 +510,7 @@ def _render_field(
     *,
     prefix: str = "",
     inline_only: bool = False,
+    markdown: bool = False,
 ) -> str:
     plain = str(text or "")
     if isinstance(doc, dict) and doc.get("type") == "doc":
@@ -400,7 +520,7 @@ def _render_field(
             projected = None
         if not plain.strip() or projected == plain:
             return _render_rich_doc_to_latex(doc, prefix=prefix, inline_only=inline_only)
-    body = escape_latex_preserving_math(plain, inline_breaks=inline_only)
+    body = escape_latex_preserving_math(plain, inline_breaks=inline_only, markdown=markdown)
     return f"{prefix}{body}" if prefix else body
 
 
@@ -503,20 +623,9 @@ def _format_independent_answer(q_type: str, raw_answer: Any) -> str:
     return escape_latex_preserving_math(str(raw_answer))
 
 
-def _format_option_verdict(idx: int, verdict: Any) -> str:
-    if isinstance(verdict, dict):
-        opt = str(verdict.get("option") or verdict.get("label") or chr(65 + idx)).strip()
-        text = str(
-            verdict.get("verdict")
-            or verdict.get("reason")
-            or verdict.get("note")
-            or ("Đúng" if verdict.get("correct") is True else "")
-        ).strip()
-        summary = f"{opt}: {text}" if text else opt
-        return escape_latex_preserving_math(summary, inline_breaks=True)
-    if isinstance(verdict, bool):
-        return f"{chr(97 + idx)}) {'Đúng' if verdict else 'Sai'}"
-    return escape_latex_preserving_math(str(verdict), inline_breaks=True)
+def _format_option_verdict(idx: int, verdict: Any, *, q_type: str = "mcq") -> str:
+    summary = format_option_verdict_text(idx, verdict, q_type=q_type)
+    return escape_latex_preserving_math(summary, inline_breaks=True) if summary else ""
 
 
 def _render_framed_box(lines: list[str]) -> str:
@@ -589,16 +698,22 @@ def export_exam_latex(
             r"{\IfFontExistsTF{DejaVu Serif}{\setmainfont{DejaVu Serif}}{}}"
         ),
         r"\usepackage{amsmath,amssymb}",
+        r"\IfFileExists{mhchem.sty}{\IfFileExists{chemgreek.sty}{\usepackage[version=4]{mhchem}}{}}{}",
+        r"\providecommand{\ce}[1]{\ensuremath{\mathrm{#1}}}",
+        r"\IfFileExists{cancel.sty}{\usepackage{cancel}}{}",
+        r"\providecommand{\cancel}[1]{#1}",
+        r"\usepackage{graphicx}",
         r"\usepackage{enumitem}",
         f"\\usepackage[{geometry_opts}]{{geometry}}",
         r"\usepackage{array}",
         r"\usepackage{booktabs}",
         r"\usepackage{xcolor}",
         r"\usepackage{fancyhdr}",
+        r"\IfFileExists{lastpage.sty}{\usepackage{lastpage}}{\AtEndDocument{\label{LastPage}}}",
         r"\pagestyle{fancy}",
         r"\fancyhf{}",
         r"\renewcommand{\headrulewidth}{0pt}",
-        r"\fancyfoot[R]{\small Trang \thepage}",
+        r"\fancyfoot[R]{\small Trang \thepage{} / \pageref{LastPage}}",
         "",
         r"\begin{document}",
     ]
@@ -617,8 +732,10 @@ def export_exam_latex(
         left_lines: list[str] = []
         if department:
             left_lines.append(escape_latex_preserving_math(department.upper()))
-        left_lines.append(f"\\textbf{{{escape_latex_preserving_math(school.upper())}}}")
-        left_lines.append(r"\rule{3cm}{0.4pt}")
+        if school:
+            left_lines.append(f"\\textbf{{{escape_latex_preserving_math(school.upper())}}}")
+        if department or school:
+            left_lines.append(r"\rule{3cm}{0.4pt}")
 
         right_lines: list[str] = [f"\\textbf{{{escape_latex_preserving_math(title.upper())}}}"]
         if meta_line:
@@ -630,14 +747,19 @@ def export_exam_latex(
                 f"\\fbox{{\\textbf{{Mã đề {escape_latex_preserving_math(variant_code)}}}}}"
             )
 
+        left_body = " \\\\\n".join(left_lines) if left_lines else "~"
+        right_body = " \\\\\n".join(right_lines)
         sections.append(
             "\\noindent\n"
             "\\begin{tabular}{@{}p{0.44\\textwidth}@{\\hspace{0.04\\textwidth}}p{0.52\\textwidth}@{}}\n"
-            "\\centering\n"
-            + " \\\\\n".join(left_lines)
-            + "\n&\n\\centering\n"
-            + " \\\\\n".join(right_lines)
-            + "\n\\end{tabular}\n\\par\\vspace{6pt}"
+            "\\begin{minipage}[t]{\\linewidth}\\centering\n"
+            f"{left_body}\n"
+            "\\end{minipage}\n"
+            "&\n"
+            "\\begin{minipage}[t]{\\linewidth}\\centering\n"
+            f"{right_body}\n"
+            "\\end{minipage}\n"
+            "\\end{tabular}\n\\par\\vspace{6pt}"
         )
     else:
         center_lines = [f"{{\\Large\\bfseries {escape_latex_preserving_math(title)}}}"]
@@ -673,7 +795,10 @@ def export_exam_latex(
     if any(isinstance(q, dict) and uses_table(q) for q in questions):
         data_rows = working_exam.get("data")
         if isinstance(data_rows, list) and data_rows:
-            tbl_rows: list[list[str]] = [[r"\textbf{Mục}", r"\textbf{Giá trị}"]]
+            table_title, _chart_caption, col_headers = resolve_linked_data_labels(working_exam)
+            h0 = escape_latex_preserving_math(col_headers[0], inline_breaks=True)
+            h1 = escape_latex_preserving_math(col_headers[1], inline_breaks=True)
+            tbl_rows: list[list[str]] = [[f"\\textbf{{{h0}}}", f"\\textbf{{{h1}}}"]]
             for row in data_rows:
                 if isinstance(row, dict):
                     tbl_rows.append(
@@ -682,7 +807,8 @@ def export_exam_latex(
                             escape_latex_preserving_math(row.get("value", ""), inline_breaks=True),
                         ]
                     )
-            sections.append(r"\noindent\textbf{Bảng 1. Dữ kiện liên kết}")
+            title_tex = escape_latex_preserving_math(table_title, inline_breaks=True)
+            sections.append(f"\\noindent\\textbf{{{title_tex}}}")
             sections.append(_format_latex_tabular(tbl_rows, 2))
 
     passages_catalog = build_passages_catalog(working_exam)
@@ -780,7 +906,7 @@ def export_exam_latex(
             if isinstance(img, dict):
                 cap = str(img.get("caption") or "").strip()
                 label = (
-                    f"Hình minh họa: {escape_latex_preserving_math(cap)}"
+                    f"Hình minh họa: {escape_latex_preserving_math(cap, inline_breaks=True)}"
                     if cap
                     else "Hình minh họa"
                 )
@@ -789,7 +915,11 @@ def export_exam_latex(
         figure = q.get("figure")
         if isinstance(figure, dict):
             cap = str(figure.get("caption") or "").strip()
-            label = f"Hình vẽ: {escape_latex_preserving_math(cap)}" if cap else "Hình vẽ"
+            label = (
+                f"Hình vẽ: {escape_latex_preserving_math(cap, inline_breaks=True)}"
+                if cap
+                else "Hình vẽ"
+            )
             sections.append(f"\\begin{{center}}\\textit{{[{label}]}}\\end{{center}}")
 
         options = q.get("options") if isinstance(q.get("options"), list) else []
@@ -824,7 +954,7 @@ def export_exam_latex(
             exp_doc = q.get("explanationDoc")
             if exp_text or isinstance(exp_doc, dict):
                 teacher_lines.append(
-                    _render_field(exp_text, exp_doc, prefix=r"\textbf{Lời giải:} ")
+                    _render_field(exp_text, exp_doc, prefix=r"\textbf{Lời giải:} ", markdown=True)
                 )
 
             raw_steps = [
@@ -834,7 +964,8 @@ def export_exam_latex(
             ]
             if raw_steps:
                 step_items = "\n".join(
-                    f"  \\item {escape_latex_preserving_math(step)}" for step in raw_steps
+                    f"  \\item {escape_latex_preserving_math(step, markdown=True)}"
+                    for step in raw_steps
                 )
                 teacher_lines.append(
                     "\\textbf{Giải từng bước:}\n"
@@ -907,15 +1038,25 @@ def export_exam_latex(
                 ind_sol = str(ind.get("solution") or ind.get("explanation") or "").strip()
                 if ind_sol:
                     ind_lines.append(
-                        f"\\textbf{{Lời giải đối chiếu:}} {escape_latex_preserving_math(ind_sol)}"
+                        "\\textbf{Lời giải đối chiếu:} "
+                        + escape_latex_preserving_math(ind_sol, markdown=True)
+                    )
+
+                ind_reason = str(ind.get("reason") or "").strip()
+                if ind_reason and ind_reason not in ind_sol:
+                    ind_lines.append(
+                        "\\textbf{Ghi chú đối chiếu:} "
+                        + escape_latex_preserving_math(ind_reason, markdown=True)
                     )
 
                 verdicts = ind.get("optionVerdicts")
                 if isinstance(verdicts, list) and verdicts:
                     verdict_str = "; ".join(
-                        _format_option_verdict(v_idx, v)
+                        part
                         for v_idx, v in enumerate(verdicts)
-                        if v is not None and str(v).strip()
+                        if v is not None
+                        and str(v).strip()
+                        and (part := _format_option_verdict(v_idx, v, q_type=q_type))
                     )
                     if verdict_str:
                         ind_lines.append(f"\\textbf{{Nhận định phương án:}} {verdict_str}")
