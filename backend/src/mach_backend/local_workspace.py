@@ -1676,7 +1676,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 ),
             )
         )
-        strict_note = strict_teacher_prompt_guard(strict_teacher)
+        strict_note = (
+            " CHẾ ĐỘ CHỈ BÁM TÀI LIỆU GIÁO VIÊN: Chỉ dùng tài liệu giáo viên tải lên "
+            "trong ngữ cảnh; không dùng nguồn mẫu hay thư viện chung."
+            + strict_teacher_prompt_guard(True)
+            if strict_teacher
+            else ""
+        )
         curriculum_note = gdpt2018_prompt_guard(
             curriculum_mode,
             subject=str(exam_obj.get("subject") or "") if isinstance(exam_obj, dict) else "",
