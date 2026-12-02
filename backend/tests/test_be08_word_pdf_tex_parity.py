@@ -589,8 +589,36 @@ def test_be08_comprehensive_exam_word_pdf_tex_parity_and_xelatex_compile(tmp_pat
     for secret in student_secrets:
         assert secret not in tex_stu and secret.replace("_", r"\_") not in tex_stu
 
-    _, xelatex_stu_pages = _compile_xelatex_pdf(tex_stu, tmp_path / "xelatex-stu", "de_hs")
-    _, xelatex_tea_pages = _compile_xelatex_pdf(tex_tea, tmp_path / "xelatex-tea", "de_gv")
+    stu_file, xelatex_stu_pages = _compile_xelatex_pdf(tex_stu, tmp_path / "xelatex-stu", "de_hs")
+    tea_file, xelatex_tea_pages = _compile_xelatex_pdf(tex_tea, tmp_path / "xelatex-tea", "de_gv")
+    for pdf_file in (stu_file, tea_file):
+        table_pages = [
+            page for page in PdfReader(pdf_file).pages if "Ảnh trong ô bảng" in page.extract_text()
+        ]
+        assert len(table_pages) == 1
+        assert any(
+            item.image.size == (110, 72) and item.image.getpixel((55, 36)) == (0, 0, 128)
+            for item in table_pages[0].images
+        ), "Thiếu điểm ảnh của ảnh gốc trên trang chứa bảng"
+        labels = {}
+        images = []
+
+        def record_text(text, cm, tm, _font, _size):
+            if text.strip() in {"M1", "Ảnh trong ô bảng", "83"}:
+                labels[text.strip()] = (cm[4] + tm[4], cm[5] + tm[5])
+
+        def record_image(operator, _operands, cm, _tm):
+            if operator == b"INLINE IMAGE":
+                images.append((cm[4], cm[5], cm[4] + cm[0]))
+
+        table_pages[0].extract_text(visitor_text=record_text, visitor_operand_before=record_image)
+        left, baseline = labels["M1"]
+        right, right_baseline = labels["83"]
+        assert abs(baseline - right_baseline) < 1
+        assert any(
+            left < x0 < x1 < right and baseline < bottom < baseline + 20
+            for x0, bottom, x1 in images
+        ), "Ảnh phải nằm giữa M1 và 83, ngay trên chú thích cùng hàng"
 
     assert len(xelatex_stu_pages) >= 1
     assert len(xelatex_tea_pages) >= len(xelatex_stu_pages)
