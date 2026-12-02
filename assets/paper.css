@@ -76,6 +76,18 @@
   font-size: 13pt;
   line-height: 1.5;
 }
+.exam-heading.is-compact-heading {
+  grid-template-columns: 1fr;
+  margin-bottom: 18px;
+}
+.web-admin-header-toggle {
+  margin-top: 6px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--ink-muted);
+  opacity: 0.85;
+}
+.web-admin-header-toggle:hover { opacity: 1; color: var(--brand); }
 .school-column { font-size: 12pt; font-weight: 700; line-height: 1.55; }
 .official-label {
   display: inline-block;
@@ -206,6 +218,17 @@
 .ProseMirror th, .ProseMirror td { border: 1px solid #444; padding: 6px 8px; }
 .ProseMirror .selectedCell { background: var(--accent-soft); }
 .ProseMirror:has(> p:only-child > .ProseMirror-trailingBreak:only-child) { display: block; width: 100%; min-height: 28px; }
+.stem-editor.is-editor-empty, .rich-field-editor.is-editor-empty { position: relative; }
+.ProseMirror.is-editor-empty { position: relative; }
+.ProseMirror.is-editor-empty[data-placeholder]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--ink-faint);
+  pointer-events: none;
+  opacity: 0.78;
+}
 .math-atom { display: inline-block; cursor: pointer; padding: 0 2px; border-radius: 3px; }
 .math-atom:hover { background: var(--accent-soft); outline: 1px solid var(--accent-border); }
 .math-atom.math-display { display: block; text-align: center; margin: 8px 0; }
@@ -623,8 +646,86 @@ html[data-theme="dark"] .paper .rubric-point-input {
 @media print {
   .paper-scroll { overflow: visible; padding: 0; background: #fff; }
   .paper, .document-page { border: 0; box-shadow: none; width: 100%; padding: 0; margin: 0; }
-  .q-actions, .add-question, .source-link, .question-citations, .citation-popover, .essay-rubric-link, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
+  .q-actions, .add-question, .source-link, .question-citations, .citation-popover, .essay-rubric-link, .web-admin-header-toggle, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
 }
 
 .paper.paginated-paper { width:var(--page-width,920px); }
 .document-page { width:var(--page-width,920px); min-height:var(--page-height,1301px); padding:var(--page-margin-top,78px) var(--page-margin-right,78px) calc(var(--page-margin-bottom,78px) + 30px) var(--page-margin-left,78px); background:var(--page-color,#fff); }
+
+/* Hộp 2 cột đối chiếu lời giải & Markdown+KaTeX sạch (W2, W3) */
+.dual-solution-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.dual-solution-col {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  padding: 10px 12px;
+  min-width: 0;
+}
+.dual-solution-col.is-matched {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+}
+.dual-solution-col.is-mismatch {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+.dual-solution-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font: 600 12.5px/1.3 var(--font-ui);
+  color: var(--ink-strong);
+}
+.dual-solution-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 11px/1.2 var(--font-ui);
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+}
+.dual-solution-badge.is-matched {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: var(--ok-border);
+}
+.dual-solution-badge.is-mismatch {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: var(--warn-border);
+}
+.dual-solution-meta {
+  font: 11.5px/1.4 var(--font-ui);
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+.dual-solution-body p,
+.solution-short-preview p,
+.essay-explanation p { margin: 0 0 6px; }
+.dual-solution-body p:last-child,
+.solution-short-preview p:last-child,
+.essay-explanation p:last-child { margin-bottom: 0; }
+.md-list { margin: 4px 0 6px 18px; padding: 0; }
+.md-list li { margin: 2px 0; }
+.md-katex-display { display: block; margin: 6px 0; overflow-x: auto; }
+.solution-short-preview {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font: 13pt/1.55 var(--font-paper);
+}
+@media (max-width: 720px) {
+  .dual-solution-grid { grid-template-columns: 1fr; }
+}
