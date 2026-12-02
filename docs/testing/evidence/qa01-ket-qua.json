@@ -93,5 +93,15 @@
       1,
       2
     ]
+  },
+  "matrixRetry": {
+    "script": "tests/teaching-matrix-browser.mjs",
+    "provider": "fixture",
+    "passedRuns": 2,
+    "sameRequestIdForFirstThreePosts": true,
+    "approvalCountBeforeCancel": 1,
+    "generationPostsAfterRestart": 4,
+    "approvalCountAfterRestart": 2,
+    "reviewPreviewVisible": true
   }
 }
