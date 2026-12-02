@@ -51,6 +51,7 @@ from mach_backend.ai_router import (
     get_error_diagnostic,
     get_shared_circuit_breaker,
 )
+from mach_backend.ai_safety import redact_secrets
 from mach_backend.ai_service import check_question
 from mach_backend.ai_sources import (
     SelectedSource,
@@ -1121,24 +1122,74 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         install_workspace_check(app, store, provider, agent_call, directory, owner_id=owner_id)
 
     _VISION_MODEL_RE = re.compile(r"(vl|vision|gemma3|llava|minicpm)", re.IGNORECASE)
+    _VISION_FAMILY_HINTS = ("clip", "vision", "mllama", "qwen2vl", "qwen25vl", "qwen3vl")
+
+    async def _ollama_model_supports_vision(
+        client: httpx.AsyncClient, model_name: str
+    ) -> bool | None:
+        """Kiểm tra năng lực vision của mô hình Ollama qua /api/show."""
+        cleaned = str(model_name or "").strip()
+        if not cleaned:
+            return False
+        try:
+            resp = await client.post(
+                "http://127.0.0.1:11434/api/show",
+                json={"model": cleaned},
+                timeout=httpx.Timeout(0.8, connect=0.25),
+            )
+            if resp.status_code >= 300:
+                return None
+            data = resp.json()
+            if not isinstance(data, dict):
+                return None
+            caps = data.get("capabilities")
+            if isinstance(caps, list) and caps:
+                norm_caps = {str(cap).strip().casefold() for cap in caps if str(cap).strip()}
+                return "vision" in norm_caps
+            details = data.get("details")
+            if isinstance(details, dict):
+                families = [
+                    str(fam).strip().casefold()
+                    for fam in (details.get("families") or [])
+                    if str(fam).strip()
+                ]
+                if any(hint in fam for fam in families for hint in _VISION_FAMILY_HINTS):
+                    return True
+            if data.get("projector_info"):
+                return True
+        except (httpx.HTTPError, ValueError, TypeError):
+            return None
+        return None
 
     async def _find_ollama_vision_model(
         client: httpx.AsyncClient, active_provider: AgentGeneration
     ) -> str | None:
         env_vision = os.environ.get("MACH_VISION_MODEL", "").strip()
         if env_vision:
-            return env_vision
-        if active_provider.model and _VISION_MODEL_RE.search(active_provider.model):
-            return active_provider.model
+            checked = await _ollama_model_supports_vision(client, env_vision)
+            if checked is not False:
+                return env_vision
+        if active_provider.model:
+            checked = await _ollama_model_supports_vision(client, active_provider.model)
+            if checked is True or (
+                checked is None and _VISION_MODEL_RE.search(active_provider.model)
+            ):
+                return active_provider.model
         try:
-            resp = await client.get("http://127.0.0.1:11434/api/tags", timeout=1.0)
+            resp = await client.get(
+                "http://127.0.0.1:11434/api/tags",
+                timeout=httpx.Timeout(1.0, connect=0.25),
+            )
             if resp.status_code < 300:
                 models = (resp.json() or {}).get("models", [])
                 for item in models if isinstance(models, list) else []:
-                    if not isinstance(item, dict):
+                    if not isinstance(item, dict) or item.get("remote_host"):
                         continue
                     name = str(item.get("name") or item.get("model") or "").strip()
-                    if name and _VISION_MODEL_RE.search(name):
+                    if not name:
+                        continue
+                    checked = await _ollama_model_supports_vision(client, name)
+                    if checked is True or (checked is None and _VISION_MODEL_RE.search(name)):
                         return name
         except (httpx.HTTPError, ValueError, TypeError):
             pass
@@ -1192,6 +1243,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     async def document_model(purpose, body):
         if agent_call:
             return await agent_call(purpose, body)
+        secret_tokens: list[str] = []
+        if isinstance(provider, AgentGeneration):
+            secret_tokens = [
+                *provider.all_gemini_keys,
+                *([provider.deepseek_key] if provider.deepseek_key else []),
+            ]
         if isinstance(provider, AgentGeneration) and "document" not in body:
             has_live_remote = bool(
                 provider.agy_available
@@ -1214,6 +1271,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                             cost_tracker=cost_tracker,
                         )
                         return await router(purpose, body)
+                except AIError as err:
+                    safe_msg = str(redact_secrets(str(err), secret_tokens))
+                    raise AIError(err.code, safe_msg, http_status=err.http_status) from None
                 finally:
                     provider.sync_cost_tracker(cost_tracker)
         if (
@@ -1246,38 +1306,66 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         )
         log = RunLog(directory / "document-logs" / str(uuid4()))
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+            doc_providers: dict[str, Any] = {}
+            doc_caps: dict[str, set[str]] = {}
             if gemini_ready:
                 assert isinstance(provider, AgentGeneration)
                 pool = _make_gemini_key_pool(
                     provider.gemini_key,
                     provider.gemini_backup_key,
                     provider.gemini_extra_keys,
+                    cooldown_seconds=60.0,
                 )
-                try:
+                doc_budget = CallBudget(8, 120)
+
+                async def _call_doc_gemini(p: str, b: dict[str, Any]) -> dict[str, Any]:
+                    gm_kwargs: dict[str, Any] = {
+                        "model": provider.gemini_model,
+                        "key_pool": pool,
+                        "auto_fallback": provider.gemini_auto_fallback,
+                    }
+                    if _accepts_kwarg(GeminiModel, "budget"):
+                        gm_kwargs["budget"] = doc_budget
                     return await GeminiModel(
                         client,
                         provider.gemini_key,
                         log,
-                        model=provider.gemini_model,
-                        key_pool=pool,
-                        auto_fallback=provider.gemini_auto_fallback,
-                    )(purpose, body)
-                except AIError as err:
-                    if can_try_ollama_vision and err.code in FALLBACK_ERROR_CODES:
-                        vision_model = await _find_ollama_vision_model(client, provider)
-                        if vision_model and isinstance(doc_payload, dict):
-                            return await _call_ollama_vision_ocr(
-                                client, log, vision_model, doc_payload
-                            )
-                    raise
+                        **gm_kwargs,
+                    )(p, b)
+
+                doc_providers["gemini_flash"] = _call_doc_gemini
+                doc_caps["gemini_flash"] = {"vision_ocr", "generate", "chat"}
             if can_try_ollama_vision:
                 assert isinstance(provider, AgentGeneration)
                 vision_model = await _find_ollama_vision_model(client, provider)
                 if vision_model and isinstance(doc_payload, dict):
-                    return await _call_ollama_vision_ocr(client, log, vision_model, doc_payload)
+
+                    async def _call_doc_ollama_vision(
+                        _p: str, _b: dict[str, Any]
+                    ) -> dict[str, Any]:
+                        return await _call_ollama_vision_ocr(client, log, vision_model, doc_payload)
+
+                    doc_providers["ollama_vision"] = _call_doc_ollama_vision
+                    doc_caps["ollama_vision"] = {"vision_ocr", "chat"}
+            if doc_providers:
+                assert isinstance(provider, AgentGeneration)
+                doc_router = FixedTaskRouter(
+                    doc_providers,
+                    log,
+                    circuit_breaker=get_shared_circuit_breaker(),
+                    shared_server=provider.team_mode,
+                    cache_owner=None,
+                    provider_capabilities=doc_caps,
+                )
+                try:
+                    return await doc_router(purpose, body)
+                except AIError as err:
+                    safe_msg = str(redact_secrets(str(err), secret_tokens))
+                    raise AIError(err.code, safe_msg, http_status=err.http_status) from None
         raise AIError(
             "provider_unconfigured",
-            "Mở Kết nối, chọn Gemini và xác nhận Free tier trước khi đọc tài liệu bằng AI.",
+            "Mở Kết nối, chọn Gemini hoặc cài mô hình Ollama Vision "
+            "trước khi đọc tài liệu bằng AI.",
         )
 
     async def recognize_source(

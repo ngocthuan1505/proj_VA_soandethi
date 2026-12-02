@@ -682,6 +682,7 @@ def test_chat_endpoint_routes_via_fixed_task_router_agy_gemini_deepseek_ollama(
             assert order == [
                 "agy",
                 "gateway:deepseek-v4-pro",
+                "gateway:deepseek-v4.1-flash",
                 "gemini:gemini-4-hydrogen",
             ]
 

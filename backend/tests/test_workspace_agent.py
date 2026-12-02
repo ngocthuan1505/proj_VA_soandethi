@@ -197,11 +197,11 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
     assert {q["answer"] for q in questions} == {0, 1, 2, 3}
     assert all(q["options"][q["answer"]] == "Niutơn" for q in questions)
     assert [family for ordinal, family in calls if ordinal == 6] == [
+        "agy",
+        "agy",
+        "gateway",
+        "gateway",
         "gemini",
-        "gateway",
-        "gateway",
-        "agy",
-        "agy",
         "ollama",
     ]
     assert [e["batchIndex"] for e in events if e.get("type") == "batch_done"] == list(range(1, 10))
@@ -213,10 +213,9 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
     )
     generation_events = [e for e in events[batch_start:batch_end] if e.get("purpose") == "agent"]
     assert [e["type"] for e in generation_events] == ["router_fallback"] * 5 + ["router_decision"]
-    assert generation_events[0]["reason"] == "provider_quota"
-    assert "hạn mức" in generation_events[0]["message"]
+    assert generation_events[0]["reason"] == "provider_auth"
     assert generation_events[-1]["providerFamily"] == "ollama"
-    assert generation_events[-1]["fallbackFrom"] == "gemini_flash"
+    assert generation_events[-1]["fallbackFrom"] == "agy_fast"
     for key in (gemini_key, gateway_key):
         assert all(key not in output for output in (config.text, response.text, trace))
 
