@@ -1755,3 +1755,7 @@ Chạy `node tests/ui02-assistant-browser.mjs` với Chrome và Python của bac
 Khi mở cùng dữ liệu với đề mẫu BE08, bàn soạn đã thiếu hàng tiêu đề của bảng có trường headers và gán nhãn thư viện cho bảng trạm đo. Đã sửa cả tên bảng, nhãn biểu đồ, hộp sửa số liệu và nội dung bảng gửi vào hội thoại. Bảng có tiêu đề nằm trực tiếp trong hàng đầu vẫn hiển thị được. Chrome đã mở lại đề bốn dạng, xác nhận tên bảng, ba tiêu đề cột và ảnh ở ô giữa M1 và 83. Nhóm core/reference/UV61/UV63 đạt 59/59. [Ảnh bàn soạn sau sửa](../testing/evidence/be08/ban-soan-co-tieu-de.png). Bản xuất đối chiếu nằm ở commit backend 6d073cf. Phần này chờ review độc lập.
 
 Kiểm tiếp chính đề gốc mà backend nhận được đã phát hiện lỗi mở dữ liệu nếu câu tự luận hoặc trả lời ngắn thiếu mảng options. Đã sửa bàn soạn và đường xuất HTML, chạy lại trên đề bốn dạng nguyên bản. Ca hồi quy độc lập `node tests/be08-imported-exam-browser.mjs` nạp đề vào FastAPI cục bộ, mở bằng Chrome, so nội dung các ô và kiểm lời giải ở hai bản HTML.
+
+### 03/12/2026 · Kiểm toàn nhánh UI sau sửa BE08
+
+Lượt đầu 362/364. Ca bố cục còn đòi thông báo nằm ở góc trên dù UI02 đã chuyển xuống trên thanh chân trang; ca Workshop dùng cổng ngẫu nhiên cố định và không báo được lỗi khởi động. Cập nhật tiêu chí CSS theo vị trí đã kiểm bằng Chrome và chuyển E2E Workshop sang bộ khởi động dùng cổng do hệ điều hành cấp. Chạy riêng hai tệp đạt 8/8, sau đó chạy lại toàn bộ Node đạt 364/364, không bỏ qua. Trên backend ở commit 6d073cf, pytest đạt 1.322 ca, 5 ca bỏ qua, 1 cảnh báo và 3 subtest đạt.
