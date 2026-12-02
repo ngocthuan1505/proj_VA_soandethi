@@ -8,7 +8,7 @@ import {closeFloating,contextualSuggestionsHTML,CHAT_TIME_PRESETS,formatProvider
 import {stripVietnameseDiacritics} from './vip-tools.js';
 import {aiRequestError} from './ai-providers.js';
 import {assistantText} from './studio.js';
-import {esc,uid,clone,snapshot,touch,blank,duplicateExam,separateMarking,workshopSample} from './core.js';
+import {esc,uid,clone,snapshot,touch,blank,linkedDataLabels,duplicateExam,separateMarking,workshopSample} from './core.js';
 import {ensureBlocks,blocksOf,applyEdits,validateEdits,refreshScope,requestScopes,contextForScopes,scopeInstructions,scopeValue,FIELD_LABELS,contentEqual} from './blocks.js';
 import {intentOf,profileFor} from './subject-profiles.js';
 import {renderFigure,solveFigure,triangleFigure} from './geometry.js';
@@ -344,7 +344,8 @@ export function buildFlexibleChatContext(e,selected,history){
  const MAX_JSON=54000;
  const linkedRows=Array.isArray(e.data)?e.data.filter(row=>row&&typeof row.label==='string'&&Number.isFinite(row.value)):[];
  if(linkedRows.length){
-  const heading='Bảng 1. Số người sử dụng thư viện\nKhu vực | Số người';
+  const labels=linkedDataLabels(e);
+  const heading=labels.title+'\n'+labels.headers.join(' | ');
   const rows=linkedRows.slice(0,100).map(({label,value})=>String(label).slice(0,60)+' | '+value);
   const room=MAX_JSON-14000-JSON.stringify(ctx).length;
   const table={kind:'exam-table',text:[heading,...rows].join('\n')};
