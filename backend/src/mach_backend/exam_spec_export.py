@@ -1107,9 +1107,33 @@ def _validate_exam_base(exam: Any) -> tuple[dict[str, Any], list[dict[str, Any]]
 
 
 def redact_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
-    """Tạo bản sao đề thi sạch cho học sinh, xóa sạch đáp án, lời giải và barem."""
+    """Tạo bản sao đề thi sạch cho học sinh, xóa sạch đáp án, lời giải, ghi chú và barem."""
     cleaned = deepcopy(exam)
-    for secret_key in ("chat", "history", "aiConfig", "apiKey", "secret", "token", "notes"):
+    for secret_key in (
+        "chat",
+        "history",
+        "undo",
+        "redo",
+        "aiConfig",
+        "apiKey",
+        "secret",
+        "token",
+        "notes",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "draftWarnings",
+        "isDraft",
+        "aiNotes",
+        "aiPendingPatch",
+        "aiPlan",
+        "aiClarification",
+        "activeAIJob",
+        "markingGuidance",
+        "answerKey",
+    ):
         cleaned.pop(secret_key, None)
     questions = cleaned.get("questions")
     if isinstance(questions, list):
@@ -1123,11 +1147,24 @@ def redact_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
                 "truthValues",
                 "explanation",
                 "explanationDoc",
+                "solutionSteps",
+                "solutionStepsDoc",
+                "solutionDoc",
                 "rubric",
                 "solution",
                 "evidence",
                 "check",
                 "approval",
+                "independentCheck",
+                "comments",
+                "comment",
+                "teacherNote",
+                "reviewNotes",
+                "graderNote",
+                "draftWarnings",
+                "isDraft",
+                "aiNotes",
+                "verification",
             ):
                 q.pop(key, None)
     return cleaned
