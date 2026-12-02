@@ -1805,3 +1805,8 @@ uv run --frozen python benchmark_fastapi.py
 - Đã đối chiếu hồ sơ QA02 tại `7e510f0` với biên bản, tìm thấy 28 mã truy vết ở 7 mục và kiểm được các liên kết nội bộ. `check:team` đạt 14/14. Phiếu giáo viên ẩn danh vẫn chờ ở CT-01/QA06.
 - BE01: chạy PDF thật với hai ngữ liệu, xuất mã đơn và gói đồng thời. Đọc bản PDF học sinh mã 102, xác nhận hai ảnh nằm ở cột giữa của đúng hai bảng trên trang 2, phân số và ngắt trang đúng, không thấy lời giải. UV64 trên PC đạt, danh sách phát hiện trống. Ca phòng thi cũ được đổi sang kiểm HTTP 410 và chuyển link cũ về trang chủ theo quyết định đã gỡ chức năng.
 - BE02: review tái hiện lỗi tách tọa độ tại dấu chấm phẩy và giá trị tuyệt đối tại dấu gạch đứng, dẫn đến đối chiếu sai. Có ca hồi quy cho cả đáp án đúng và mảnh đáp án sai. Nhóm thử BE01/BE02 dùng dữ liệu mẫu và Chrome cục bộ; kết quả này không thay đợt đo dịch vụ AI thật của BE06/BE07.
+
+### 03/12/2026 · QA01 — sửa nạp dữ liệu mẫu trên bản PC
+
+- Đã tái hiện HTTP 500 trên cơ sở dữ liệu mới. Schema chia sẻ có thêm cột `team_only` nhưng lệnh tạo bản chia sẻ mẫu dùng số cột cố định. Sửa lệnh ghi theo tên cột và kiểm tra qua HTTP thật trên FastAPI cục bộ.
+- Lần nạp đầu tạo 6 đề, 32 câu ngân hàng, 6 ma trận và 3 bản chia sẻ. Lần thứ hai số bản ghi mới ở mọi nhóm bằng 0. Ca hồi quy bảo toàn đề riêng của giáo viên đã đạt. Kết quả này chỉ xác nhận đường nạp dữ liệu mẫu.

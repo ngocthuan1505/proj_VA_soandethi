@@ -1103,6 +1103,20 @@ def test_workshop_seed_demo_populates_complete_dataset(tmp_path, monkeypatch):
         assert len(community) >= 3
 
 
+def test_workshop_seed_demo_shared_snapshots_on_current_schema(tmp_path, monkeypatch):
+    """Bản cài mới dùng schema chia sẻ có team_only. Nạp lại giữ ba bản học sinh."""
+    monkeypatch.delenv("MACH_DEMO_SEED", raising=False)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        first = client.post("/api/workshop/seed-demo").raise_for_status().json()
+        assert first["seeded"]["community_shares"] == 3
+        second = client.post("/api/workshop/seed-demo").raise_for_status().json()
+        assert second["already_present"] is True
+        assert all(count == 0 for count in second["seeded"].values())
+    with sqlite3.connect(tmp_path / "workspace.sqlite") as db:
+        rows = db.execute("SELECT answers, allow_copy, team_only FROM shared_snapshots").fetchall()
+    assert rows == [(0, 1, 0)] * 3
+
+
 def test_workshop_seed_demo_preserves_existing_user_exams(tmp_path, monkeypatch):
     """Seed Workshop tuyệt đối không xóa hay ghi đè đề riêng đã có của giáo viên."""
     monkeypatch.delenv("MACH_DEMO_SEED", raising=False)
