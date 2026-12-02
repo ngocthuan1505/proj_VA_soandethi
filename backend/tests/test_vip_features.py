@@ -130,6 +130,8 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
         async def __call__(self, _purpose, body):
             order.append("agy")
             captured_prompts.append(body["messages"][0]["content"])
+            if state["fail_agy"]:
+                raise AIError("provider_unavailable", "AGY busy")
             return {"content": '{"message": "Trả lời từ AGY"}', "model": "agy-cli"}
 
     class FakeGemini:
@@ -148,7 +150,7 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
         async def __call__(self, _purpose, body):
             order.append(f"deepseek:{self.model}")
             captured_prompts.append(body["messages"][0]["content"])
-            if state["fail_fast_ds"] and self.model == "deepseek-v4.1-flash":
+            if state["fail_fast_ds"]:
                 raise AIError("provider_unavailable", "Fast gateway busy")
             return {"content": '{"message": "Xin chào từ DeepSeek Fast!"}', "model": self.model}
 
@@ -156,7 +158,7 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
     monkeypatch.setattr(local_workspace, "GeminiModel", FakeGemini)
     monkeypatch.setattr(local_workspace, "DeepSeekModel", FakeDeepSeek)
 
-    state = {"fail_fast_ds": False}
+    state = {"fail_agy": False, "fail_fast_ds": False}
     app = create_app(tmp_path)
     with TestClient(app, headers=ORIGIN) as client:
         client.post(
@@ -211,18 +213,29 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
         assert "propose_patch" in captured_prompts[-1]
         assert "propose_matrix" in captured_prompts[-1]
 
-        # 2. timePreset='fast' (hoặc fastChat=True) -> ưu tiên deepseek_chat/gemini trước AGY
+        # 2. timePreset='fast' (4 tầng): ưu tiên AGY trước, khi AGY lỗi rơi xuống deepseek_chat
         order.clear()
-        r_fast_ok = client.post(
+        r_fast_agy = client.post(
             "/api/assistant/chat",
             json={"text": "hello fast", "consent": True, "timePreset": "fast"},
+        )
+        assert r_fast_agy.status_code == 200, r_fast_agy.text
+        assert r_fast_agy.json()["providerUsed"] == "agy"
+        assert captured_efforts[-1] == "low"
+        assert order == ["agy"]
+
+        order.clear()
+        state["fail_agy"] = True
+        r_fast_ok = client.post(
+            "/api/assistant/chat",
+            json={"text": "hello fast fallback", "consent": True, "timePreset": "fast"},
         )
         assert r_fast_ok.status_code == 200, r_fast_ok.text
         assert r_fast_ok.json()["providerUsed"] == "deepseek_chat"
         assert r_fast_ok.json()["modelUsed"] == "deepseek-v4.1-flash"
-        assert order == ["deepseek:deepseek-v4.1-flash"]
+        assert order == ["agy", "deepseek:deepseek-v4.1-flash"]
 
-        # 3. Nếu deepseek_chat lỗi ở chế độ fast -> nhảy sang gemini_flash kèm fallbackFrom/Reason
+        # 3. Nếu deepseek lỗi ở chế độ fast -> nhảy sang gemini_flash kèm fallbackFrom/Reason
         order.clear()
         state["fail_fast_ds"] = True
         r_fast = client.post(
@@ -232,12 +245,24 @@ def test_fast_chat_routes_deepseek_and_gemini_ahead_of_agy_and_returns_latency_m
         assert r_fast.status_code == 200, r_fast.text
         data_fast = r_fast.json()
         assert data_fast["providerUsed"] == "gemini_flash"
-        assert data_fast["attemptedProviders"] == ["deepseek_chat", "gemini_flash"]
-        assert data_fast["fallbackFrom"] == "deepseek_chat"
-        assert "Fast gateway busy" in (data_fast["fallbackReason"] or "")
-        assert order == ["deepseek:deepseek-v4.1-flash", "gemini:gemini-4-hydrogen"]
+        assert data_fast["attemptedProviders"] == [
+            "agy",
+            "deepseek_chat",
+            "deepseek_reasoner",
+            "gemini_flash",
+        ]
+        assert data_fast["fallbackFrom"] == "agy"
+        assert "AGY busy" in (data_fast["fallbackReason"] or "")
+        assert order == [
+            "agy",
+            "deepseek:deepseek-v4.1-flash",
+            "deepseek:deepseek-v4-pro",
+            "gemini:gemini-4-hydrogen",
+        ]
 
         # 4. timePreset='deep' -> ưu tiên AGY đầu tiên với effort='medium'
+        state["fail_agy"] = False
+        state["fail_fast_ds"] = False
         order.clear()
         r_deep = client.post(
             "/api/assistant/chat",

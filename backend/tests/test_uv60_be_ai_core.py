@@ -121,6 +121,32 @@ def test_scoped_patch_uses_fixed_router_cross_model_and_allows_005_rubric_step(
 
         async def __call__(self, purpose, _body):
             route_trace.append(("gemini:" + self.model, purpose))
+            if purpose == "M06_BLIND_SOLVE":
+                return {
+                    "content": json.dumps(
+                        {
+                            "reviews": [
+                                {
+                                    "ordinal": 0,
+                                    "solution": "Chu vi = (5 + 3) * 2 = 16 cm.",
+                                    "uncertain": False,
+                                }
+                            ]
+                        }
+                    ),
+                    "model": self.model,
+                }
+            return {
+                "content": json.dumps({"reviews": [{"ordinal": 0, "agrees": True}]}),
+                "model": self.model,
+            }
+
+    class FakeDeepSeek:
+        def __init__(self, _client, _key, _log, *, model, base_url, backup_models, cost_tracker):
+            self.model = model
+
+        async def __call__(self, purpose, _body):
+            route_trace.append(("deepseek:" + self.model, purpose))
             if purpose == "M10_SCOPED_PATCH":
                 return {
                     "content": json.dumps(
@@ -152,27 +178,6 @@ def test_scoped_patch_uses_fixed_router_cross_model_and_allows_005_rubric_step(
                 }
             return {
                 "content": json.dumps({"reviews": [{"ordinal": 0, "agrees": True}]}),
-                "model": self.model,
-            }
-
-    class FakeDeepSeek:
-        def __init__(self, _client, _key, _log, *, model, base_url, backup_models, cost_tracker):
-            self.model = model
-
-        async def __call__(self, purpose, _body):
-            route_trace.append(("deepseek:" + self.model, purpose))
-            return {
-                "content": json.dumps(
-                    {
-                        "reviews": [
-                            {
-                                "ordinal": 0,
-                                "solution": "Chu vi = (5 + 3) * 2 = 16 cm.",
-                                "uncertain": False,
-                            }
-                        ]
-                    }
-                ),
                 "model": self.model,
             }
 
@@ -217,9 +222,9 @@ def test_scoped_patch_uses_fixed_router_cross_model_and_allows_005_rubric_step(
         )
         assert res.status_code == 200, res.text
         assert res.json()["confirmationId"]
-        # M10 chạy Gemini, M06 giải mù chéo họ chạy DeepSeek, M07 chạy Gemini
-        assert route_trace[0][0].startswith("gemini:") and route_trace[0][1] == "M10_SCOPED_PATCH"
-        assert route_trace[1][0].startswith("deepseek:") and route_trace[1][1] == "M06_BLIND_SOLVE"
+        # Theo chuẩn 4 tầng (không AGY): M10 DeepSeek, M06 chéo họ Gemini, M07 DeepSeek
+        assert route_trace[0][0].startswith("deepseek:") and route_trace[0][1] == "M10_SCOPED_PATCH"
+        assert route_trace[1][0].startswith("gemini:") and route_trace[1][1] == "M06_BLIND_SOLVE"
         assert route_trace[2][1] == "M07_DISTRACTOR_CHECK"
 
 
@@ -990,17 +995,35 @@ def test_agy_cli_multi_object_stdout_chat_returns_200(tmp_path):
 
 
 def test_router_falls_back_on_incomplete_response():
+    async def truncated_agy(_purpose, _body):
+        raise AIError("incomplete_response", "AGY chưa hoàn tất phản hồi.")
+
+    async def ok_deepseek(_purpose, _body):
+        return {"content": '{"edits": [], "message": "OK"}', "model": "deepseek-v4.1-flash"}
+
+    router = FixedTaskRouter({"deepseek_chat": ok_deepseek, "agy": truncated_agy})
+    res = asyncio.run(router("M10_SCOPED_PATCH", {"messages": []}))
+    assert res["providerFamily"] == "deepseek_chat"
+    assert res["fallbackFrom"] == "agy"
+    assert res["attemptedProviders"] == ["agy", "deepseek_chat"]
+
     async def truncated_deepseek(_purpose, _body):
         raise AIError("incomplete_response", "DeepSeek chưa hoàn tất phản hồi.")
 
     async def ok_agy(_purpose, _body):
         return {"content": '{"edits": [], "message": "OK"}', "model": "agy-cli"}
 
-    router = FixedTaskRouter({"deepseek_chat": truncated_deepseek, "agy": ok_agy})
-    res = asyncio.run(router("M10_SCOPED_PATCH", {"messages": []}))
-    assert res["providerFamily"] == "agy"
-    assert res["fallbackFrom"] == "deepseek_chat"
-    assert res["attemptedProviders"] == ["deepseek_chat", "agy"]
+    override_router = FixedTaskRouter({"deepseek_chat": truncated_deepseek, "agy": ok_agy})
+    override_res = asyncio.run(
+        override_router(
+            "M10_SCOPED_PATCH",
+            {"messages": []},
+            provider_order=("deepseek_chat", "agy"),
+        )
+    )
+    assert override_res["providerFamily"] == "agy"
+    assert override_res["fallbackFrom"] == "deepseek_chat"
+    assert override_res["attemptedProviders"] == ["deepseek_chat", "agy"]
 
 
 def test_deepseek_v4_model_uses_8192_max_tokens():
