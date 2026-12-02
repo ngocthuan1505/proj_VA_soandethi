@@ -1,4 +1,5 @@
 import {randomUUID} from './uuid.js';
+import {extractApiErrorMessage} from './core.js';
 const TAB_SESSION_KEY='mach-storage-tab';
 let tabIdPromise;
 function claimTabId(locks,id){
@@ -129,7 +130,7 @@ function send(ctx,key,record,saved=Promise.resolve()){
      await disk(ctx,()=>updatePending(ctx,key,latest,latest));
     }
    }
-   throw Error(result.error||'Không lưu được dữ liệu trên máy chủ. Bản tạm vẫn được giữ.');
+   throw Error(extractApiErrorMessage(result,'Không lưu được dữ liệu trên máy chủ. Bản tạm vẫn được giữ.'));
   }
   if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;}
   await disk(ctx,async()=>{
@@ -321,7 +322,7 @@ export async function previewRestore(backup){
   throw Error('Chưa nhận được phản hồi hợp lệ khi kiểm bản sao. Kiểm tra kết nối rồi thử lại. Bản nháp vẫn được giữ.');
  }
  sameIdentity(ctx);
- if(!response.ok)throw Error(result?.error||'Chưa kiểm được bản sao.');
+ if(!response.ok)throw Error(extractApiErrorMessage(result,'Chưa kiểm được bản sao.'));
  if(result.revision!==ctx.revision)throw Error('Kho đã đổi ở cửa sổ khác. Tải lại trước khi khôi phục.');
  return result;
 }
@@ -340,7 +341,7 @@ export async function restoreBackup(backup,revision){
    throw Error('Chưa xác định được kết quả khôi phục. Khi có mạng, tải lại trang và kiểm tra kho trước khi thử lại.');
   }
   sameIdentity(ctx);
-  if(!response.ok)throw Error(result.error||'Chưa khôi phục được dữ liệu.');
+  if(!response.ok)throw Error(extractApiErrorMessage(result,'Chưa khôi phục được dữ liệu.'));
   ctx.revision=result.revision;ctx.stateConflict=false;
   const fileRemap=result.fileRemap||{};
   const normalizedFileTypes=result.normalizedFileTypes||{};
