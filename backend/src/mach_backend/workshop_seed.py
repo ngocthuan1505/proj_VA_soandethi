@@ -3201,7 +3201,9 @@ def _seed_community_shares(
         html_doc = _render_simple_share_html(student_snap)
         created = now_ms - idx * 30_000
         db.execute(
-            "INSERT INTO shared_snapshots VALUES(?,?,?,?,?,0,0,1,?,?)",
+            "INSERT INTO shared_snapshots "
+            "(token,owner,exam_id,revision,created,revoked,answers,allow_copy,snapshot,html) "
+            "VALUES(?,?,?,?,?,0,0,1,?,?)",
             (
                 token,
                 owner_id,
