@@ -51,6 +51,31 @@ _LEADING_Q_NUM_RE = re.compile(
     r"^(?:Câu|Bài)\s+\d+(?:\s*\([^()\n]* · [^()\n]*\))?\s*[:.]\s+",
     re.IGNORECASE,
 )
+_STUDENT_TOP_SECRET_KEYS: tuple[str, ...] = (
+    "draftWarnings",
+    "isDraft",
+    "markingGuidance",
+    "chat",
+    "history",
+    "undo",
+    "redo",
+    "notes",
+    "comments",
+    "comment",
+    "teacherNote",
+    "reviewNotes",
+    "graderNote",
+    "aiNotes",
+    "aiPendingPatch",
+    "aiPlan",
+    "aiClarification",
+    "activeAIJob",
+    "aiConfig",
+    "apiKey",
+    "secret",
+    "token",
+    "answerKey",
+)
 _STUDENT_SECRET_KEYS: tuple[str, ...] = (
     "answer",
     "answerText",
@@ -58,13 +83,24 @@ _STUDENT_SECRET_KEYS: tuple[str, ...] = (
     "answerKnown",
     "explanation",
     "explanationDoc",
+    "solution",
+    "solutionDoc",
     "solutionSteps",
+    "solutionStepsDoc",
     "rubric",
     "evidence",
     "check",
+    "approval",
     "independentCheck",
+    "comments",
+    "comment",
+    "teacherNote",
+    "reviewNotes",
+    "graderNote",
     "draftWarnings",
     "isDraft",
+    "aiNotes",
+    "verification",
 )
 
 
@@ -287,7 +323,7 @@ def build_latex_filename(
 
 def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
     copied = dict(exam)
-    for top_secret in ("draftWarnings", "isDraft"):
+    for top_secret in _STUDENT_TOP_SECRET_KEYS:
         copied.pop(top_secret, None)
     sanitized_questions: list[Any] = []
     for item in exam.get("questions") or []:
