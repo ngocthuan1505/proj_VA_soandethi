@@ -24,6 +24,7 @@ from mach_backend.agy_cli_model import (
     resolve_agy_effort,
 )
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_questions import normalize_curriculum_mode, validate_generation_plan
 from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
 from mach_backend.ai_safety import CostTracker
 from mach_backend.deepseek_model import DEEPSEEK_BASE_URL, DeepSeekModel
@@ -1102,6 +1103,27 @@ class AgentGeneration:
         )
 
     async def __call__(self, job):
+        if self.store is not None:
+            try:
+                _, stored_exam = self.store.exam(job.examId)
+            except AIError:
+                stored_exam = None
+            if isinstance(stored_exam, dict):
+                updates: dict[str, Any] = {}
+                exam_curr = normalize_curriculum_mode(stored_exam.get("curriculumMode"))
+                if job.curriculumMode == "gdpt2018" and exam_curr != "gdpt2018":
+                    updates["curriculumMode"] = exam_curr
+                if not job.strictTeacherOnly and bool(stored_exam.get("strictTeacherOnly")):
+                    updates["strictTeacherOnly"] = True
+                if updates:
+                    job = job.model_copy(update=updates)
+        if job.strictTeacherOnly and not job.sources:
+            raise AIError(
+                "missing_source",
+                "Đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly), "
+                "nhưng chưa có tài liệu nguồn của giáo viên.",
+            )
+        validate_generation_plan(job)
         provider_name, model_name, api_key = self.provider_name, self.active_model, self.gemini_key
         free_tier = self.gemini_free_tier
         managed = os.environ.get("MACH_AI_MANAGED", "1") != "0"

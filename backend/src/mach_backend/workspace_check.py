@@ -14,7 +14,12 @@ from mach_backend.agy_cli_model import (
     resolve_agy_effort,
 )
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import BlindQuestion, CheckProposal, saved_answer
+from mach_backend.ai_questions import (
+    BlindQuestion,
+    CheckProposal,
+    register_check_solver_meta,
+    saved_answer,
+)
 from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
 from mach_backend.ai_sources import workspace_page_sources
 from mach_backend.check_routes import CheckInputs, build_check_router
@@ -241,13 +246,21 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                 stem += "\nCông thức kèm câu: $" + formula["latex"] + "$"
             for table in question.get("tables", []):
                 stem += "\nBảng kèm câu:\n" + "\n".join(" | ".join(row) for row in table["rows"])
+            strict_teacher = bool(exam.get("strictTeacherOnly"))
             with store.connect() as db:
                 sources = workspace_page_sources(
                     exam,
                     owner,
                     keys,
                     db,
-                    teacher_files_only=bool(exam.get("strictTeacherOnly")),
+                    teacher_files_only=strict_teacher,
+                )
+            if strict_teacher and not sources:
+                raise AIError(
+                    "missing_source",
+                    "Đề đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly); "
+                    "cần chọn tài liệu nguồn của giáo viên để giải đối chiếu.",
+                    http_status=400,
                 )
             try:
                 blind = BlindQuestion.model_validate_json(
@@ -328,6 +341,12 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     provider.sync_cost_tracker(cost_tracker)
             if not isinstance(response.get("content"), str):
                 raise AIError("invalid_result", "Bộ giải chưa trả nội dung hợp lệ.")
+            solver_provider = str(
+                response.get("providerFamily")
+                or response.get("provider")
+                or ("fixture" if fixture_call else "")
+            )
+            solver_model = str(response.get("model") or "")
             if job.question.type == "mcq":
                 try:
                     result = MCQCheck.model_validate_json(response["content"])
@@ -350,7 +369,30 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                             + " Bộ kiểm phương án chưa xác định duy nhất một đáp án; cần rà soát.",
                         }
                     )
+                register_check_solver_meta(
+                    job.jobId,
+                    provider=solver_provider,
+                    model=solver_model,
+                    option_verdicts=result.optionVerdicts,
+                )
                 return result.model_dump_json(exclude={"optionVerdicts"})
+            verdicts: tuple[str, ...] = ()
+            try:
+                raw_obj = json.loads(response["content"])
+                if isinstance(raw_obj, dict) and isinstance(raw_obj.get("optionVerdicts"), list):
+                    verdicts = tuple(
+                        str(v)
+                        for v in raw_obj["optionVerdicts"]
+                        if v in {"correct", "incorrect", "unknown"}
+                    )
+            except (ValueError, TypeError):
+                verdicts = ()
+            register_check_solver_meta(
+                job.jobId,
+                provider=solver_provider,
+                model=solver_model,
+                option_verdicts=verdicts,
+            )
             return response["content"]
 
     app.include_router(

@@ -4,6 +4,7 @@ import base64
 import json
 import math
 import re
+from typing import Any
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer
@@ -146,6 +147,26 @@ def audio_copy(value):
     return _audio_item_copy(value)
 
 
+def _copy_independent_check(raw: Any) -> dict[str, Any] | None:
+    """Chỉ sao chép các trường hợp lệ của independentCheck cho bản giáo viên."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = fields(raw, "provider model solution matched uncertain")
+    ans = raw.get("answer")
+    if ans is None or type(ans) in {str, int, float, bool}:
+        out["answer"] = ans
+    elif isinstance(ans, list) and len(ans) <= 8 and all(type(x) is bool for x in ans):
+        out["answer"] = list(ans)
+    verdicts = raw.get("optionVerdicts")
+    if (
+        isinstance(verdicts, list)
+        and len(verdicts) <= 8
+        and all(isinstance(v, str) for v in verdicts)
+    ):
+        out["optionVerdicts"] = list(verdicts)
+    return out
+
+
 def snapshot(exam, answers):
     try:
         result = fields(exam, "id revision title school subject grade minutes instructions updated")
@@ -196,6 +217,15 @@ def snapshot(exam, answers):
                 rubric=[],
                 check=None,
             )
+            for secret_field in (
+                "independentCheck",
+                "explanationDoc",
+                "answerText",
+                "truthValues",
+                "evidence",
+                "approval",
+            ):
+                q.pop(secret_field, None)
             if uses_table(original):
                 q["dataLinked"] = True
             q["options"] = original.get("options", [])[:]
@@ -266,6 +296,25 @@ def snapshot(exam, answers):
                 ]
                 if original.get("approval"):
                     q["approval"] = fields(original["approval"], "version status")
+                copied_ind = _copy_independent_check(original.get("independentCheck"))
+                if copied_ind is not None:
+                    q["independentCheck"] = copied_ind
+            else:
+                for hidden_key in (
+                    "independentCheck",
+                    "explanationDoc",
+                    "answerText",
+                    "truthValues",
+                    "evidence",
+                    "approval",
+                ):
+                    q.pop(hidden_key, None)
+                q["answer"] = None
+                q["answerKnown"] = False
+                q["explanation"] = ""
+                q["solutionSteps"] = []
+                q["rubric"] = []
+                q["check"] = None
             result["questions"].append(q)
         if len(json.dumps(result, ensure_ascii=False, allow_nan=False)) > 25_000_000:
             raise AIError("export_limit", "Bản chia sẻ vượt 25 MB.")
