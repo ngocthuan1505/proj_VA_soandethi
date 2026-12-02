@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS shared_snapshots(
     answers INTEGER NOT NULL,
     allow_copy INTEGER NOT NULL,
     snapshot TEXT NOT NULL,
-    html TEXT NOT NULL
+    html TEXT NOT NULL,
+    team_only INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS shared_snapshot_files(
     token TEXT NOT NULL,
@@ -111,6 +112,9 @@ def _ws_share_token(key: str) -> str:
 
 def _ensure_shares_schema(db: sqlite3.Connection) -> None:
     db.executescript(_SHARES_SCHEMA_SQL)
+    snapshot_cols = {row[1] for row in db.execute("PRAGMA table_info(shared_snapshots)").fetchall()}
+    if "team_only" not in snapshot_cols:
+        db.execute("ALTER TABLE shared_snapshots ADD COLUMN team_only INTEGER NOT NULL DEFAULT 0")
     existing_cols = {
         row[1] for row in db.execute("PRAGMA table_info(community_listings)").fetchall()
     }
@@ -3202,8 +3206,9 @@ def _seed_community_shares(
         created = now_ms - idx * 30_000
         db.execute(
             "INSERT INTO shared_snapshots "
-            "(token,owner,exam_id,revision,created,revoked,answers,allow_copy,snapshot,html) "
-            "VALUES(?,?,?,?,?,0,0,1,?,?)",
+            "(token,owner,exam_id,revision,created,revoked,answers,"
+            "allow_copy,snapshot,html,team_only) "
+            "VALUES(?,?,?,?,?,0,0,1,?,?,0)",
             (
                 token,
                 owner_id,
