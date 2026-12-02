@@ -1410,6 +1410,7 @@ class AgentGeneration:
                 router = FixedTaskRouter(
                     router_providers,
                     log,
+                    cache_owner=self,
                     circuit_breaker=get_shared_circuit_breaker(),
                     time_preset=self.extended_policy.timePreset,
                     shared_server=self.team_mode,

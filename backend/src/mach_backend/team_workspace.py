@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
-from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path
+from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.local_credentials import LocalConnectionStore
 from mach_backend.local_workspace import EXPLICIT_MEDIA_TYPES, ROOT, create_app
 from mach_backend.poc_connections import apply_config
@@ -76,8 +76,9 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 "Chưa có tài khoản quản trị. Mã mời quản trị được lưu riêng tại: "
                 + str(invite_file)
             )
-    # shortcut: giữ app cho mỗi thành viên tới khi tắt; thêm eviction khi phục vụ nhiều nhóm.
     app.state.workspaces = workspaces = {}
+    active_requests: dict[str, int] = {}
+    max_workspaces = max(2, int(os.environ.get("MACH_TEAM_MAX_WORKSPACES", "32")))
     start_lock = asyncio.Lock()
 
     def account_info(current):
@@ -93,9 +94,25 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             "credits": {"balance": 1000},
         }
 
-    def workspace(current):
+    def workspace(current, *, preserve=None):
         user_id = current["id"]
         if user_id not in workspaces:
+            if len(workspaces) >= max_workspaces:
+                admin = accounts.administrator()
+                admin_id = admin["id"] if admin else None
+                victim = next(
+                    (
+                        key
+                        for key, item in workspaces.items()
+                        if key not in {admin_id, preserve}
+                        and not active_requests.get(key)
+                        and not item.state.ai_busy()
+                    ),
+                    None,
+                )
+                if victim is None:
+                    raise HTTPException(503, "Máy chủ đang bận. Hãy thử lại sau ít phút.")
+                del workspaces[victim]
             workspaces[user_id] = create_app(
                 directory / "users" / user_id,
                 agent_call=agent_call,
@@ -131,6 +148,9 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
 
     @app.middleware("http")
     async def boundary(request, call_next):
+        removed = retired_room_response(request.url.path)
+        if removed is not None:
+            return removed
         host, origin = request.headers.get("host", "").split(":")[0], request.headers.get("origin")
         allowed = {
             item.strip().lower()
@@ -290,6 +310,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         share_exam,
         read_file=lambda request, fid: _team_read_file_bytes(share_owner(request), fid),
         clock=accounts.clock,
+        team_enabled=True,
     )
     install_exam_rooms(
         app,
@@ -389,7 +410,9 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             async def run():
                 if current["role"] != "admin":
                     admin = accounts.administrator()
-                    master = workspace(admin).state.provider if admin else None
+                    master = (
+                        workspace(admin, preserve=current["id"]).state.provider if admin else None
+                    )
                     provider = child.state.provider
                     if (
                         master
@@ -475,7 +498,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                     if master:
                         provider.search_config = getattr(master, "search_config", DEFAULT_SEARCH)
 
-                await child(scope, receive, send)
+                active_requests[current["id"]] = active_requests.get(current["id"], 0) + 1
+                try:
+                    await child(scope, receive, send)
+                finally:
+                    active_requests[current["id"]] -= 1
+                    if not active_requests[current["id"]]:
+                        del active_requests[current["id"]]
 
             if changing or starting:
                 async with start_lock:

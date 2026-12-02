@@ -947,6 +947,32 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
         assert events2[-1][1]["persistedToStore"] is False
 
 
+def test_auto_create_rejects_remaining_issues_before_apply(tmp_path, monkeypatch):
+    import mach_backend.auto_create as module
+
+    monkeypatch.setattr(
+        module,
+        "verify_auto_questions",
+        lambda *args, **kwargs: [{"code": "points_mismatch", "message": "Điểm chưa hợp lệ"}],
+    )
+
+    def forbidden_apply(*args, **kwargs):
+        raise AssertionError("Không được lưu đề còn lỗi")
+
+    monkeypatch.setattr(module, "_apply_exam_to_store", forbidden_apply)
+    app = FastAPI()
+    register_auto_create_routes(app, directory=tmp_path)
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/exams/{uuid4()}/agent/auto-create",
+            json={"prompt": "Soạn đề Toán 9 45 phút", "consentGiven": True},
+        )
+    events = _parse_sse(response.text)
+    assert events[-1][0] == "error"
+    assert events[-1][1]["code"] == "verification_failed"
+    assert not any(name == "complete" for name, _ in events)
+
+
 def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
     params = infer_exam_request_params("Soạn đề Tiếng Anh 12 THPT 60 phút chỉ trắc nghiệm 12 câu")
     assert params["subject"] == "Tiếng Anh"

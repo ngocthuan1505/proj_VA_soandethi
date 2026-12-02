@@ -16,6 +16,27 @@ PASSWORD = "mat-khau-chi-dung-test"
 ORIGIN = {"Origin": "http://testserver"}
 
 
+def test_workspace_cache_evicts_idle_and_preserves_saved_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", PASSWORD)
+    monkeypatch.setenv("MACH_TEAM_MAX_WORKSPACES", "2")
+    app = create_team_app(tmp_path)
+    accounts = app.state.accounts
+    members = [
+        accounts.create(f"teacher{i}@example.test", PASSWORD, "Giáo viên", accounts.invite())
+        for i in range(3)
+    ]
+    for member in members:
+        with signed_client(app, member["email"]) as client:
+            assert client.get("/api/status").status_code == 200
+            app.state.workspaces[member["id"]].state.store.put("cache-test", member["id"])
+        assert len(app.state.workspaces) <= 2
+    assert members[0]["id"] not in app.state.workspaces
+    with signed_client(app, members[0]["email"]) as client:
+        assert client.get("/api/status").status_code == 200
+        saved = app.state.workspaces[members[0]["id"]].state.store.get("cache-test")
+        assert saved["value"] == members[0]["id"]
+
+
 def test_single_admin_and_multiple_concurrent_sessions(team):
     app, accounts, admin, _, _ = team
     with signed_client(app, admin["email"]) as first, signed_client(app, admin["email"]) as second:

@@ -1199,6 +1199,7 @@ def _build_auto_router(
         FixedTaskRouter(
             providers,
             log,
+            cache_owner=provider,
             circuit_breaker=get_shared_circuit_breaker(),
             time_preset=time_preset,
             shared_server=bool(getattr(provider, "team_mode", False)),
@@ -2430,6 +2431,19 @@ def register_auto_create_routes(
                                 "repairRounds": repair_rounds,
                             },
                         )
+
+                        if issues:
+                            yield _sse_frame(
+                                "error",
+                                {
+                                    "code": "verification_failed",
+                                    "error": (
+                                        "Đề còn lỗi sau khi tự sửa; chưa lưu. Hãy thử soạn lại."
+                                    ),
+                                    "issues": issues,
+                                },
+                            )
+                            return
 
                         # ===== PHA 4: APPLY =====
                         yield _sse_frame(

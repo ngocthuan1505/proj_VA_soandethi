@@ -72,7 +72,7 @@ from mach_backend.exam_planning import (
     propose_structure,
     reverse_matrix,
 )
-from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path
+from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.exam_spec_export import install_extended_exports
 from mach_backend.export_preflight import audit_export_preflight, install_export_preflight
 from mach_backend.gemini_model import GeminiModel, is_vertex_express_key
@@ -722,6 +722,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.middleware("http")
     async def loopback_boundary(request: Request, call_next):
+        removed = retired_room_response(request.url.path)
+        if removed is not None:
+            return removed
         host = request.headers.get("host", "").split(":")[0]
         origin = request.headers.get("origin")
         # Only account-isolated child apps may accept the explicitly allowed team hosts.
@@ -824,6 +827,15 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "online": False,
             "admin": True,
         }
+
+    @app.post("/api/ai/cache/clear")
+    def clear_ai_cache():
+        from mach_backend.ai_cache import owner_cache
+
+        cache = owner_cache(provider)
+        if cache is not None:
+            cache.clear()
+        return {"ok": True}
 
     @app.get("/api/lesson-catalog")
     def list_lessons(request: Request):
@@ -1075,6 +1087,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         return FixedTaskRouter(
             providers,
             log,
+            cache_owner=active_provider,
             circuit_breaker=get_shared_circuit_breaker(),
             fast_chat=fast_chat,
             time_preset=time_preset,

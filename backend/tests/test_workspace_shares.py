@@ -18,6 +18,52 @@ ORIGIN = {"Origin": "http://testserver"}
 PASSWORD = "mat-khau-chi-dung-test"
 
 
+def test_team_library_requires_login_and_owner_revoke(tmp_path, monkeypatch, exam):
+    from mach_backend import workspace_shares
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", PASSWORD)
+    app = create_team_app(tmp_path)
+    accounts = app.state.accounts
+    member = accounts.create("teacher@example.test", PASSWORD, "Giáo viên", accounts.invite())
+    with TestClient(app, headers=ORIGIN) as author, TestClient(app, headers=ORIGIN) as reader:
+        author.post("/api/account/login", json={"email": "dev_test", "password": PASSWORD})
+        reader.post("/api/account/login", json={"email": member["email"], "password": PASSWORD})
+        seed(author, exam)
+        result = author.post(
+            "/api/share",
+            json={
+                "examId": exam["id"],
+                "baseRevision": 3,
+                "team": True,
+                "allowCopy": True,
+                "answers": True,
+            },
+        )
+        assert result.status_code == 200, result.text
+        token = result.json()["token"]
+        assert reader.get("/api/team-exams").json()["exams"][0]["mine"] is False
+        assert author.get("/api/team-exams?mine=true").json()["exams"][0]["mine"] is True
+        assert reader.get("/api/community-exams").json()["exams"] == []
+        assert reader.get("/s/" + token).status_code == 200
+        clone = reader.post(f"/api/community-exams/{token}/clone", json={})
+        assert clone.status_code == 201
+        assert clone.json()["clonedExam"]["id"] != exam["id"]
+        with TestClient(app, headers=ORIGIN) as guest:
+            assert guest.get("/s/" + token).status_code == 401
+            assert guest.get("/api/share/read/" + token).status_code == 401
+            assert guest.get("/api/team-exams").status_code == 401
+        assert reader.post("/api/share/revoke", json={"token": token}).status_code == 404
+        assert author.post("/api/share/revoke", json={"token": token}).status_code == 200
+        assert reader.get("/api/team-exams").json()["exams"] == []
+        assert reader.get("/s/" + token).status_code == 404
+        assert reader.post(f"/api/community-exams/{token}/clone", json={}).status_code == 410
+
+
 @pytest.fixture
 def exam():
     return {
