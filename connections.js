@@ -95,7 +95,7 @@ export function connectionFormData(form){
     ...(hasWorkspaceConsent?{workspaceAiConsent:fd.has('workspace-ai-consent')}:{}),
    },
   }:{}),
-  search:{provider:fd.get('search-provider'),url:fd.get('search-url'),key:fd.get('search-key')},
+  ...(fd.has('search-provider')?{search:{provider:fd.get('search-provider'),url:fd.get('search-url'),key:fd.get('search-key')}}:{}),
  };
 }
 

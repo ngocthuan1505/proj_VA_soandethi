@@ -1,0 +1,229 @@
+"""Đọc link nguồn công khai cho sổ học liệu của đề."""
+
+import base64
+import html
+import json
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode
+from xml.etree import ElementTree
+
+import httpx
+from fastapi import HTTPException
+from pydantic import BaseModel, Field, StrictBool
+
+from mach_backend.local_documents import extract_text
+from mach_backend.web_sources import _fetch, public_url, read_web
+
+MAX_SOURCE_CHARS = 100_000
+
+
+class NotebookSourceRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=8192)
+    consent: StrictBool = False
+
+
+def _youtube_id(url: httpx.URL) -> str | None:
+    host = (url.host or "").casefold()
+    if host in {"youtu.be", "www.youtu.be"}:
+        value = url.path.strip("/").split("/", 1)[0]
+    elif host in {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}:
+        parts = [part for part in url.path.split("/") if part]
+        if url.path == "/watch":
+            value = url.params.get("v", "")
+        elif len(parts) >= 2 and parts[0] in {"embed", "shorts", "live"}:
+            value = parts[1]
+        else:
+            return None
+    else:
+        return None
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{11}", value) else None
+
+
+def _title_from_video(html_text: str) -> str:
+    match = re.search(r'<meta\s+name="title"\s+content="([^"]{1,300})"', html_text)
+    if not match:
+        match = re.search(r'<title>(.*?)</title>', html_text, flags=re.IGNORECASE | re.DOTALL)
+    return "Video YouTube" if not match else html_module_unescape(match.group(1))
+
+
+def html_module_unescape(value: str) -> str:
+    return html.unescape(value).strip() or "Video YouTube"
+
+
+async def _read_youtube(raw_url: str, consent: bool) -> dict:
+    video_url = public_url(raw_url)
+    video_id = _youtube_id(video_url)
+    if not video_id:
+        raise HTTPException(400, "Link YouTube chưa đúng định dạng video.")
+    canonical = f"https://www.youtube.com/watch?v={video_id}"
+    _, content_type, body = await _fetch(public_url(canonical))
+    if "html" not in content_type.casefold():
+        raise HTTPException(502, "Không đọc được trang video YouTube.")
+    html = body.decode("utf-8", errors="replace")
+    player_match = re.search(r"ytInitialPlayerResponse\s*=\s*", html)
+    tracks = []
+    if player_match:
+        try:
+            player, _ = json.JSONDecoder().raw_decode(html[player_match.end() :])
+            captions = player.get("captions", {})
+            renderer = captions.get("playerCaptionsTracklistRenderer", {})
+            tracks = renderer.get("captionTracks", [])
+        except (json.JSONDecodeError, AttributeError):
+            tracks = []
+    if not tracks:
+        raise HTTPException(
+            422,
+            "Video này không có phụ đề công khai để đọc. "
+            "Hãy chọn video có phụ đề hoặc dán nội dung.",
+        )
+    track = next((item for item in tracks if item.get("languageCode", "").startswith("vi")), None)
+    track = track or next((item for item in tracks if item.get("kind") != "asr"), tracks[0])
+    caption_url = httpx.URL(track["baseUrl"]).copy_merge_params({"fmt": "srv3"})
+    _, _, caption_body = await _fetch(public_url(str(caption_url)))
+    try:
+        root = ElementTree.fromstring(caption_body)
+        text = "\n".join(
+            " ".join("".join(node.itertext()).split())
+            for node in root.iter()
+            if node.tag.rsplit("}", 1)[-1] in {"text", "p"}
+        )
+    except ElementTree.ParseError:
+        raise HTTPException(502, "Phụ đề YouTube trả định dạng chưa hỗ trợ.") from None
+    text = text[:MAX_SOURCE_CHARS].strip()
+    if not text:
+        raise HTTPException(422, "Không tìm thấy nội dung trong phụ đề video.")
+    return {
+        "title": _title_from_video(html),
+        "url": canonical,
+        "sourceType": "youtube",
+        "pages": [{"number": 1, "title": "Phụ đề", "text": text}],
+        "fetchedAt": datetime.now(UTC).isoformat(),
+    }
+
+
+def _google_export(url: httpx.URL) -> tuple[str, str] | None:
+    host = (url.host or "").casefold()
+    parts = [part for part in url.path.split("/") if part]
+    if host not in {"docs.google.com", "drive.google.com"}:
+        return None
+    if len(parts) >= 3 and parts[0] in {"document", "spreadsheets", "presentation"}:
+        if parts[1] != "d" or not re.fullmatch(r"[-\w]{8,200}", parts[2]):
+            return None
+        source_id = parts[2]
+        kind = parts[0]
+        if kind == "document":
+            return (
+                f"https://docs.google.com/document/d/{source_id}/export?format=txt",
+                "google_doc",
+            )
+        if kind == "spreadsheets":
+            return (
+                f"https://docs.google.com/spreadsheets/d/{source_id}/export?format=csv",
+                "google_sheet",
+            )
+        raise HTTPException(415, "Google Slides chưa hỗ trợ nhập trực tiếp; hãy tải về dạng PDF.")
+    match = re.search(r"/(?:file|document)/d/([-\w]{8,200})", url.path)
+    source_id = match.group(1) if match else parse_qs(url.query).get("id", [""])[0]
+    if source_id and re.fullmatch(r"[-\w]{8,200}", str(source_id)):
+        return (
+            f"https://drive.google.com/uc?{urlencode({'export': 'download', 'id': source_id})}",
+            "google_drive",
+        )
+    return None
+
+
+async def read_notebook_source(raw_url: str, consent: bool) -> dict:
+    """Tải và trích xuất link web/YouTube/Google công khai; không vượt quyền truy cập."""
+    if not consent:
+        raise HTTPException(400, "Xác nhận quyền truy cập và gửi nội dung nguồn trước khi nhập.")
+    url = public_url(raw_url.strip())
+    if _youtube_id(url):
+        return await _read_youtube(str(url), consent)
+    google_export = _google_export(url)
+    if google_export:
+        target, source_type = google_export
+        final_url, content_type, body = await _fetch(public_url(target))
+        media_type = content_type.partition(";")[0].strip().casefold()
+        if media_type in {"text/html", "application/xhtml+xml"}:
+            raise HTTPException(
+                403,
+                "Google Drive/Docs yêu cầu đăng nhập hoặc chưa bật quyền xem bằng link. "
+                "Hãy đặt quyền 'Bất kỳ ai có đường liên kết đều xem được' rồi thử lại.",
+            )
+        if source_type == "google_sheet" and "csv" in media_type:
+            text = body.decode("utf-8-sig", errors="replace")[:MAX_SOURCE_CHARS]
+            title = "Google Sheets"
+            pages = [{"number": 1, "title": "Trang tính", "text": text}]
+        else:
+            suffix_by_type = {
+                "application/pdf": ".pdf",
+                (
+                    "application/vnd.openxmlformats-officedocument."
+                    "wordprocessingml.document"
+                ): ".docx",
+                (
+                    "application/vnd.openxmlformats-officedocument."
+                    "spreadsheetml.sheet"
+                ): ".xlsx",
+                "text/plain": ".txt",
+            }
+            suffix = suffix_by_type.get(media_type, "")
+            if not suffix:
+                raise HTTPException(415, "Tệp Google Drive cần là PDF, Word, Excel hoặc văn bản.")
+            extracted = extract_text(
+                f"nguon{suffix}",
+                "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
+                keep_scan=True,
+            )
+            pages = extracted["pages"]
+            title = f"Tài liệu Google {suffix[1:].upper()}"
+        if not any(str(page.get("text", "")).strip() for page in pages):
+            raise HTTPException(
+                422, "Tài liệu chưa có lớp chữ đọc được; hãy OCR hoặc dán nội dung."
+            )
+        return {
+            "title": title,
+            "url": str(url),
+            "sourceType": source_type,
+            "pages": pages,
+            "fetchedAt": datetime.now(UTC).isoformat(),
+            "resolvedUrl": str(final_url),
+        }
+    suffix = Path(url.path).suffix.casefold()
+    extension_map = {
+        ".pdf": ".pdf",
+        ".docx": ".docx",
+        ".xlsx": ".xlsx",
+        ".txt": ".txt",
+        ".md": ".md",
+        ".csv": ".txt",
+    }
+    if suffix in extension_map:
+        final_url, content_type, body = await _fetch(url)
+        media_type = content_type.partition(";")[0].strip().casefold()
+        if media_type in {"text/html", "application/xhtml+xml"}:
+            raise HTTPException(415, "Link này dẫn tới trang web thay vì tệp tải xuống.")
+        extracted = extract_text(
+            f"nguon{extension_map[suffix]}",
+            "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
+            keep_scan=True,
+        )
+        pages = extracted["pages"]
+        if not any(str(page.get("text", "")).strip() for page in pages):
+            raise HTTPException(422, "Tệp chưa có lớp chữ đọc được; hãy OCR hoặc dán nội dung.")
+        return {
+            "title": Path(final_url.path).name or "Tài liệu web",
+            "url": str(url),
+            "sourceType": "web_file",
+            "pages": pages,
+            "fetchedAt": datetime.now(UTC).isoformat(),
+            "resolvedUrl": str(final_url),
+        }
+    data = await read_web(str(url), consent)
+    return {
+        **data,
+        "sourceType": "web",
+        "pages": [{"number": 1, "title": data["title"], "text": data["text"]}],
+    }

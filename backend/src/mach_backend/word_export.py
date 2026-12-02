@@ -422,6 +422,7 @@ _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "explanation",
     "explanationDoc",
     "solutionSteps",
+    "solutionStepsDoc",
     "rubric",
     "evidence",
     "check",

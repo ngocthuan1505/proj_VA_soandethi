@@ -93,6 +93,7 @@ from mach_backend.local_documents import (
 from mach_backend.matrix_import import matrix_slots, read_matrix
 from mach_backend.matrix_sources import automatic_matrix_sources
 from mach_backend.matrix_templates import install_matrix_templates
+from mach_backend.notebook_sources import NotebookSourceRequest, read_notebook_source
 from mach_backend.omr_sheet import OmrSheetRequest, export_omr_sheet
 from mach_backend.patch_confirmation import PendingGeneration, confirm_patch
 from mach_backend.patch_jobs import PatchJobRunner
@@ -114,6 +115,7 @@ from mach_backend.poc_scoped_patch import install_scoped_patch
 from mach_backend.poc_trace import inspect_run
 from mach_backend.question_bank import register_question_bank_routes
 from mach_backend.question_parser import install_question_parser
+from mach_backend.solution_generation import install_solution_generation
 from mach_backend.source_ocr import read_source
 from mach_backend.source_policy import (
     collect_status_map,
@@ -750,7 +752,10 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             return JSONResponse({"error": "Yêu cầu quá lớn."}, 413)
         configuring = request.method == "POST" and request.url.path == "/api/config"
         generating = request.method == "POST" and request.url.path.endswith("/proposals/generate")
-        patching = request.method == "POST" and request.url.path == "/api/assistant/patch"
+        patching = request.method == "POST" and request.url.path in {
+            "/api/assistant/patch",
+            "/api/assistant/solution",
+        }
         checking = request.method == "POST" and request.url.path.endswith("/check")
         if isinstance(provider, AgentGeneration) and (
             configuring or generating or patching or checking
@@ -1109,6 +1114,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         return await test_single_provider(target, provider, None, payload=body)
 
     if isinstance(provider, AgentGeneration):
+        install_solution_generation(app, store, provider, agent_call, directory, chat_lock)
         install_scoped_patch(
             app,
             store,
@@ -2140,6 +2146,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     chain = FixedTaskRouter(
                         {fam: (lambda *_a: None) for fam in enabled_families},
                         log,
+                        cache_owner=provider,
                         circuit_breaker=cb,
                         fast_chat=use_fast_chat,
                         time_preset=effective_preset,
@@ -3155,6 +3162,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     async def read_web_route(body: ReadWebInput):
         try:
             return await read_web(body.url, body.consent)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/notebook/source")
+    async def notebook_source_route(body: NotebookSourceRequest):
+        try:
+            return await read_notebook_source(body.url, body.consent)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
 

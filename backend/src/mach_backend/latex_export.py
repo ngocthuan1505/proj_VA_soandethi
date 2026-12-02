@@ -53,6 +53,7 @@ _STUDENT_SECRET_KEYS: tuple[str, ...] = (
     "explanation",
     "explanationDoc",
     "solutionSteps",
+    "solutionStepsDoc",
     "rubric",
     "evidence",
     "check",
