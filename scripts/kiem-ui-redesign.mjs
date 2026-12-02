@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {startWorkspaceServer} from '../tests/qa-workspace-server.mjs';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {chromium} from 'playwright-core';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-const ROOT = process.cwd();
-const PYTHON_EXE = process.env.QA_PYTHON || path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
+const desktopOnly = process.env.QA_DESKTOP_ONLY === '1';
 const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -31,102 +29,6 @@ function findChrome() {
   throw new Error(`Không tìm thấy Chrome/Edge trong: ${CHROME_CANDIDATES.join(', ')}`);
 }
 
-async function freePort() {
-  return await new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
-async function startIsolatedServer(port, dataDir) {
-  const proc = spawn(
-    PYTHON_EXE,
-    [
-      '-m',
-      'uvicorn',
-      'mach_backend.local_workspace:app',
-      '--app-dir',
-      path.join(ROOT, 'backend', 'src'),
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-    ],
-    {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        MACH_DATA_DIR: dataDir,
-        PYTHONPATH: [path.join(ROOT, 'backend', 'src'), process.env.PYTHONPATH]
-          .filter(Boolean).join(path.delimiter),
-        NO_PROXY: '127.0.0.1,localhost',
-        PYTHONIOENCODING: 'utf-8',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  let logs = '';
-  proc.stdout?.on('data', (chunk) => {
-    logs += chunk.toString();
-  });
-  proc.stderr?.on('data', (chunk) => {
-    logs += chunk.toString();
-  });
-
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) {
-      throw new Error(`Uvicorn thoát sớm (${proc.exitCode}):\n${logs}`);
-    }
-    try {
-      const res = await fetch(`${baseUrl}/api/status`);
-      if (res.ok) {
-        const status = await res.json();
-        if (status?.matrixPython) return {proc, baseUrl, getLogs: () => logs};
-      }
-    } catch {
-      // retry until healthy
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  try {
-    proc.kill('SIGKILL');
-  } catch {
-    // ignore
-  }
-  throw new Error(`Timeout chờ /api/status trên ${baseUrl}:\n${logs}`);
-}
-
-async function stopServer(proc) {
-  if (!proc || proc.exitCode !== null) return;
-  proc.kill();
-  await new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      try {
-        if (process.platform === 'win32' && proc.pid) {
-          spawn('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
-        } else {
-          proc.kill('SIGKILL');
-        }
-      } catch {
-        // ignore
-      }
-      resolve();
-    }, 3000);
-    proc.once('exit', () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
-}
-
 async function inspectViewportGeometry(page, label) {
   return await page.evaluate((vpLabel) => {
     const vw = window.innerWidth;
@@ -138,6 +40,8 @@ async function inspectViewportGeometry(page, label) {
 
     const visibleRect = (el) => {
       if (!el) return null;
+      const closed = el.closest('details:not([open])');
+      if (closed && !closed.querySelector(':scope > summary')?.contains(el)) return null;
       const st = getComputedStyle(el);
       if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return null;
       const r = el.getBoundingClientRect();
@@ -334,6 +238,7 @@ async function checkCampaignReminder(page, baseUrl) {
   const {reminder} = await reminderRes.json();
 
   for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]]) {
+    if (desktopOnly && width === 390) continue;
     await page.setViewportSize({width, height});
     await page.goto(`${baseUrl}/?view=home`, {waitUntil: 'networkidle'});
     const card = page.locator(`#home-view [data-deadline-id="${reminder.id}"]`);
@@ -551,14 +456,14 @@ async function checkLessonPickerKeyboard390(page, baseUrl) {
 async function main() {
   fs.mkdirSync(SCREENSHOT_DIR, {recursive: true});
   const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kiem-ui-redesign-data-'));
-  const port = await freePort();
   const chromePath = findChrome();
-  const server = await startIsolatedServer(port, tmpDataDir);
-  const {baseUrl} = server;
+  const server = await startWorkspaceServer(tmpDataDir);
+  const {base: baseUrl} = server;
 
   const summary = {
     baseUrl,
     screenshotDir: SCREENSHOT_DIR,
+    desktopOnly,
     screenshots: {},
     pillars: {},
     bugs: [],
@@ -653,6 +558,7 @@ async function main() {
       ];
       const vpReports = [];
       for (const vp of viewports) {
+        if (desktopOnly && vp.width === 390) continue;
         await page.setViewportSize({width: vp.width, height: vp.height});
         await page.waitForTimeout(250);
         const geo = await inspectViewportGeometry(page, vp.name);
@@ -1009,7 +915,8 @@ async function main() {
       await page.locator(`.question[data-q="${citationPrep.qid}"] .stem-editor`).first().click();
       await page.locator(`.question[data-q="${citationPrep.qid}"]`).hover();
       await page.waitForTimeout(150);
-      await page.locator('[data-action="ai-check"]').first().click();
+      await page.locator('.menu-button[data-menu="tools"]').click();
+      await page.locator('.document-menu [data-action="ai-check"]').click();
       await page.waitForSelector('#dialog[open] #question-check-form', {timeout: 8000});
       await page.locator('#question-check-consent').check();
       await page.locator('#question-check-form button[type="submit"]').click();
@@ -1183,6 +1090,7 @@ async function main() {
       };
       const questionIds = () => page.evaluate(() => [...document.querySelectorAll('.paper .question')].map((el) => el.dataset.q));
       for (const [w, h, vp] of [[390, 844, '390x844'], [1280, 720, '1280x720'], [1440, 900, '1440x900']]) {
+        if (desktopOnly && w === 390) continue;
         await page.setViewportSize({width: w, height: h});
         await selectQuestion(firstQId);
         await page.locator(`.question[data-q="${firstQId}"]`).hover();
@@ -1203,9 +1111,12 @@ async function main() {
       assert(/Đang chọn Câu 1/i.test(ctxSelectedBadge), `Expected selected-question context badge, got "${ctxSelectedBadge}"`);
 
       // Toggle approve -> unapprove -> approve (nút duyệt trong dòng đáp án)
+      await page.locator('.menu-button[data-menu="view"]').click();
+      await page.locator('.document-menu [data-action="view-teacher"]').click();
+      await selectQuestion(firstQId);
       const approveBtn = page.locator(`.question[data-q="${firstQId}"] [data-action="toggle-approve-question"]`);
       const wasApproved = (await approveBtn.getAttribute('aria-pressed')) === 'true';
-      await approveBtn.click({force: true});
+      await approveBtn.click();
       await page.waitForTimeout(200);
       assert.equal(await approveBtn.getAttribute('aria-pressed'), String(!wasApproved), 'Nút duyệt nhanh phải đảo aria-pressed');
       await editMenu(firstQId, 'toggle-approve-question');
@@ -1326,6 +1237,9 @@ async function main() {
       });
 
       const sendPatchPrompt = async (promptText) => {
+        if (!await page.locator('.assistant').isVisible()) {
+          await page.locator('header.top [data-action="toggle-ai"]').click();
+        }
         await page.locator('#chat-input').fill(promptText);
         await page.locator('#chat-form button[type="submit"]').click();
         await page.waitForFunction(
@@ -1748,14 +1662,14 @@ async function main() {
       recordFail('Mở chiến dịch từ nhắc hạn bằng bàn phím', err);
     }
     try {
-      await checkLessonPickerKeyboard390(page, baseUrl);
+      if (!desktopOnly) await checkLessonPickerKeyboard390(page, baseUrl);
     } catch (err) {
       recordFail('Kho SGK bàn phím ở 390px (tablist, giữ focus tập, thu gọn chương khi tìm kiếm)', err);
     }
     await context.close();
   } finally {
     if (browser) await browser.close();
-    await stopServer(server.proc);
+    server.stop();
     fs.rmSync(tmpDataDir, {recursive: true, force: true});
   }
 
