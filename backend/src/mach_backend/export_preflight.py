@@ -95,6 +95,8 @@ class ExportPreflightRequest(BaseModel):
 
     exam: dict[str, Any]
     editorPages: list[EditorPageSnapshot] | None = Field(default=None, max_length=500)
+    headerConfig: dict[str, Any] | None = None
+    officialHeader: bool | None = None
 
     @field_validator("exam")
     @classmethod
@@ -193,8 +195,40 @@ def _estimate_text_height_mm(
     return height
 
 
-def _estimate_header_height_mm(exam: dict[str, Any], *, scale: float, width_ratio: float) -> float:
-    height = BASE_HEADER_HEIGHT_MM * scale
+def _resolve_preflight_header(
+    exam: dict[str, Any], header_config: dict[str, Any] | None = None
+) -> tuple[bool | None, dict[str, Any]]:
+    raw_layout = exam.get("layout")
+    layout: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
+    raw_layout_hc = layout.get("headerConfig")
+    layout_hc: dict[str, Any] = raw_layout_hc if isinstance(raw_layout_hc, dict) else {}
+    merged: dict[str, Any] = {
+        **layout_hc,
+        **(header_config if isinstance(header_config, dict) else {}),
+    }
+    if "officialHeader" in merged and merged["officialHeader"] is not None:
+        explicit: bool | None = bool(merged["officialHeader"])
+    elif "officialHeader" in layout and layout["officialHeader"] is not None:
+        explicit = bool(layout["officialHeader"])
+    elif isinstance(header_config, dict) and (
+        str(header_config.get("department") or "").strip()
+        or str(header_config.get("school") or "").strip()
+    ):
+        explicit = True
+    else:
+        explicit = None
+    return explicit, merged
+
+
+def _estimate_header_height_mm(
+    exam: dict[str, Any],
+    *,
+    scale: float,
+    width_ratio: float,
+    official_header: bool | None = None,
+) -> float:
+    base_mm = 22.0 if official_header is False else BASE_HEADER_HEIGHT_MM
+    height = base_mm * scale
     instructions = exam.get("instructions")
     if isinstance(instructions, str) and instructions.strip():
         height += _estimate_text_height_mm(instructions, scale=scale, width_ratio=width_ratio) + 3.0
@@ -1247,6 +1281,8 @@ def _validate_editor_pages_arg(
 def audit_export_preflight(
     exam: dict[str, Any],
     editor_pages: list[dict[str, Any]] | None = None,
+    *,
+    header_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Kiểm tra toàn diện đề thi trước khi xuất bản in A4 mà không làm biến đổi đầu vào."""
     if not isinstance(exam, dict):
@@ -1323,7 +1359,21 @@ def audit_export_preflight(
     orientation_label = "ngang" if width > height else "dọc"
     paper_label = f"{paper_size} {orientation_label}"
     scale = _font_scale(exam)
-    header_height = _estimate_header_height_mm(exam, scale=scale, width_ratio=width_ratio)
+    explicit_official_header, merged_header_cfg = _resolve_preflight_header(exam, header_config)
+    effective_official_header = (
+        explicit_official_header
+        if explicit_official_header is not None
+        else bool(
+            str(merged_header_cfg.get("department") or exam.get("department") or "").strip()
+            or str(exam.get("variantCode") or "").strip()
+        )
+    )
+    header_height = _estimate_header_height_mm(
+        exam,
+        scale=scale,
+        width_ratio=width_ratio,
+        official_header=explicit_official_header,
+    )
     current_page = 1 if questions else 0
     used_height = header_height
     while used_height > content_height and questions:
@@ -1555,6 +1605,19 @@ def audit_export_preflight(
         if stale_evidence_warn is not None:
             warnings.append(stale_evidence_warn)
 
+        ind_check = q.get("independentCheck")
+        if isinstance(ind_check, dict) and ind_check.get("matched") is False:
+            warnings.append(
+                {
+                    "code": "independent_check_mismatch",
+                    "severity": "warning",
+                    "questionId": q_id,
+                    "ordinal": ordinal,
+                    "field": "independentCheck",
+                    "message": (f"Câu {ordinal}: kết quả giải độc lập lệch với đáp án đang lưu."),
+                }
+            )
+
         # 2g. Quét thành phần OCR cần duyệt trên câu hỏi và liên kết nguồn.
         q_scan_text = _collect_question_scan_text(q)
         q_structured = structure_ocr_reading(
@@ -1766,6 +1829,7 @@ def audit_export_preflight(
 
     page_break_alignment = {
         "paperLabel": paper_label,
+        "officialHeader": effective_official_header,
         "estimatedPageCount": estimated_a4_page_count,
         "editorPageCount": editor_page_count,
         "estimatedA4PageCount": estimated_a4_page_count,
@@ -1846,7 +1910,16 @@ def install_export_preflight(
                 if body.editorPages is not None
                 else None
             )
-            report = audit_export_preflight(body.exam, editor_pages)
+            req_header_cfg: dict[str, Any] = (
+                dict(body.headerConfig) if isinstance(body.headerConfig, dict) else {}
+            )
+            if body.officialHeader is not None:
+                req_header_cfg["officialHeader"] = bool(body.officialHeader)
+            report = audit_export_preflight(
+                body.exam,
+                editor_pages,
+                header_config=req_header_cfg if req_header_cfg else None,
+            )
         except AIError as err:
             return JSONResponse(
                 {"error": str(err), "code": err.code},

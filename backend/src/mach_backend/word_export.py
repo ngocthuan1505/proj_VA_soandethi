@@ -303,6 +303,11 @@ def field_inputs(exam, teacher):
                 if isinstance(step_text, str) and step_text.strip():
                     yield step_text, None, None
             yield from ((r.get("text", ""), r.get("richDoc"), None) for r in q.get("rubric", []))
+            ind_check = q.get("independentCheck")
+            if isinstance(ind_check, dict):
+                ind_sol = ind_check.get("solution") or ind_check.get("explanation")
+                if isinstance(ind_sol, str) and ind_sol.strip():
+                    yield ind_sol, None, None
 
 
 def uses_table(question):
@@ -409,6 +414,51 @@ def export_inputs(exam, teacher):
     return formulas, figures
 
 
+_STUDENT_STRIP_KEYS: tuple[str, ...] = (
+    "answer",
+    "answerText",
+    "truthValues",
+    "answerKnown",
+    "explanation",
+    "explanationDoc",
+    "solutionSteps",
+    "rubric",
+    "evidence",
+    "check",
+    "independentCheck",
+)
+
+
+def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
+    """Tạo bản sao đề thi đã xóa sạch đáp án, lời giải, barem và `independentCheck`."""
+    copied = dict(exam)
+    copied.pop("draftWarnings", None)
+    sanitized_questions: list[Any] = []
+    for item in exam.get("questions") or []:
+        if not isinstance(item, dict):
+            sanitized_questions.append(item)
+            continue
+        q_copy = dict(item)
+        for key in _STUDENT_STRIP_KEYS:
+            q_copy.pop(key, None)
+        sanitized_questions.append(q_copy)
+    copied["questions"] = sanitized_questions
+    return copied
+
+
+def _resolve_header_config(
+    exam: dict[str, Any], header_config: dict[str, Any] | None
+) -> dict[str, Any]:
+    raw_layout = exam.get("layout")
+    layout: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
+    raw_layout_hc = layout.get("headerConfig")
+    layout_hc: dict[str, Any] = raw_layout_hc if isinstance(raw_layout_hc, dict) else {}
+    return {
+        **layout_hc,
+        **(header_config if isinstance(header_config, dict) else {}),
+    }
+
+
 class WordWriter:
     def __init__(
         self,
@@ -417,11 +467,14 @@ class WordWriter:
         chrome,
         is_draft: bool = False,
         draft_warnings: list[dict[str, Any]] | None = None,
+        *,
+        header_config: dict[str, Any] | None = None,
     ):
-        self.exam, self.teacher = exam, teacher
-        self.is_draft = bool(is_draft)
-        self.draft_warnings = normalize_draft_warnings(draft_warnings)
-        formulas, figures = export_inputs(exam, teacher)
+        self.teacher = bool(teacher)
+        self.exam = exam if self.teacher else _sanitize_exam_for_student(exam)
+        self.is_draft = bool(is_draft) if self.teacher else False
+        self.draft_warnings = normalize_draft_warnings(draft_warnings) if self.teacher else []
+        formulas, figures = export_inputs(self.exam, self.teacher)
         self.assets = render_assets(formulas, figures, chrome)
         self.figure_at = 0
         self.doc = Document()
@@ -429,7 +482,8 @@ class WordWriter:
         if zoom is not None:
             zoom.set(qn("w:percent"), "100")
         section = self.doc.sections[0]
-        layout = exam.get("layout") or {}
+        layout = self.exam.get("layout") or {}
+        self.header_config = _resolve_header_config(self.exam, header_config)
         width, height, margins, page_color = page_geometry(layout)
         section.orientation = WD_ORIENT.LANDSCAPE if width > height else WD_ORIENT.PORTRAIT
         section.page_width, section.page_height = Mm(width), Mm(height)
@@ -454,10 +508,27 @@ class WordWriter:
         self.font_name = font
         self.font_size = size
         self.content_width_mm = max(100.0, float(width) - float(margins[1]) - float(margins[3]))
-        self.official_header = bool(
-            layout.get("officialHeader")
-            or str(exam.get("department") or "").strip()
-            or str(exam.get("variantCode") or "").strip()
+        explicit_official = (
+            bool(self.header_config["officialHeader"])
+            if "officialHeader" in self.header_config
+            and self.header_config["officialHeader"] is not None
+            else (
+                bool(layout["officialHeader"])
+                if "officialHeader" in layout and layout["officialHeader"] is not None
+                else None
+            )
+        )
+        self.suppress_admin_header = explicit_official is False
+        self.official_header = (
+            False
+            if self.suppress_admin_header
+            else bool(
+                explicit_official
+                or str(
+                    self.header_config.get("department") or self.exam.get("department") or ""
+                ).strip()
+                or str(self.exam.get("variantCode") or "").strip()
+            )
         )
         self.mcq_columns = (
             4 if layout.get("mcqColumns") == 4 else (2 if layout.get("mcqColumns") == 2 else 1)
@@ -923,8 +994,16 @@ class WordWriter:
         left_cell._tc.clear_content()
         right_cell._tc.clear_content()
 
-        dept = str(e.get("department") or "").strip()
-        school = str(e.get("school") or "TRƯỜNG HỌC").strip()
+        dept_raw = (
+            self.header_config.get("department")
+            if "department" in self.header_config
+            else e.get("department")
+        )
+        school_raw = (
+            self.header_config.get("school") if "school" in self.header_config else e.get("school")
+        )
+        dept = str(dept_raw or "").strip()
+        school = str(school_raw or "TRƯỜNG HỌC").strip()
         if dept:
             p_dept = left_cell.add_paragraph()
             p_dept.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1108,6 +1187,66 @@ class WordWriter:
                     else:
                         p_pr.append(spacing)
 
+    def _add_independent_check_box(self, question: dict[str, Any], ind: dict[str, Any]) -> None:
+        body_el = self.doc._body._body
+        start_idx = len(body_el)
+        provider = str(ind.get("provider") or "").strip()
+        model = str(ind.get("model") or "").strip()
+        source_model = " · ".join(p for p in (provider, model) if p)
+        matched = ind.get("matched")
+        status_label = (
+            "Khớp đáp án"
+            if matched is True
+            else ("Lệch đáp án" if matched is False else "Đã đối chiếu")
+        )
+        if ind.get("uncertain") is True:
+            status_label += " (Chưa chắc chắn)"
+
+        p_head = self.doc.add_paragraph()
+        p_head.paragraph_format.keep_with_next = True
+        p_head.paragraph_format.space_before = Pt(4)
+        p_head.paragraph_format.space_after = Pt(2)
+        r_head = p_head.add_run(
+            "Đối chiếu giải độc lập" + (f" ({source_model})" if source_model else "") + ": "
+        )
+        r_head.bold = True
+        r_head.font.color.rgb = RGBColor(15, 76, 129)
+        r_status = p_head.add_run(status_label)
+        r_status.italic = True
+        if matched is False:
+            r_status.font.color.rgb = RGBColor(180, 83, 9)
+
+        raw_ans = ind.get("answer")
+        if raw_ans is not None:
+            q_type = str(question.get("type") or "mcq").strip().lower()
+            if q_type == "mcq" and type(raw_ans) is int and 0 <= raw_ans < 8:
+                ans_text = chr(65 + raw_ans)
+            elif q_type == "truefalse" and isinstance(raw_ans, (list, tuple)):
+                ans_text = " · ".join(
+                    f"{chr(97 + idx)}) {'Đúng' if val else 'Sai'}"
+                    for idx, val in enumerate(raw_ans[:4])
+                )
+            else:
+                ans_text = str(raw_ans)
+            if ans_text.strip():
+                self.field(ans_text, prefix="Kết quả đối chiếu: ")
+
+        ind_sol = str(ind.get("solution") or ind.get("explanation") or "").strip()
+        if ind_sol:
+            self.field(ind_sol, prefix="Lời giải đối chiếu: ")
+
+        border_xml = (
+            '<w:pBdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:top w:val="single" w:sz="6" w:space="4" w:color="CBD5E1"/>'
+            '<w:left w:val="single" w:sz="16" w:space="6" w:color="0F4C81"/>'
+            '<w:bottom w:val="single" w:sz="6" w:space="4" w:color="CBD5E1"/>'
+            '<w:right w:val="single" w:sz="6" w:space="4" w:color="CBD5E1"/>'
+            "</w:pBdr>"
+        )
+        added_paras = [el for el in list(body_el)[start_idx:] if el.tag == qn("w:p")]
+        for p_el in added_paras:
+            self._apply_box_style(p_el, border_xml, "F8FAFC")
+
     def write(self):
         e = self.exam
         if bool(self.teacher) and (self.is_draft or self.draft_warnings):
@@ -1127,7 +1266,10 @@ class WordWriter:
         if self.official_header:
             self._write_official_header(e)
         else:
-            self.doc.add_paragraph(str(e.get("school", ""))).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if not self.suppress_admin_header and str(e.get("school") or "").strip():
+                self.doc.add_paragraph(
+                    str(e.get("school", ""))
+                ).alignment = WD_ALIGN_PARAGRAPH.CENTER
             self.doc.add_paragraph(
                 str(e.get("title", "Đề thi")), style="Title"
             ).alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1136,6 +1278,10 @@ class WordWriter:
                 f"{e.get('minutes', '')} phút"
             )
             self.doc.add_paragraph(meta_line).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if str(e.get("variantCode") or "").strip():
+                p_var = self.doc.add_paragraph()
+                p_var.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_var.add_run(f"Mã đề {e['variantCode']}").bold = True
             self.doc.add_paragraph(recipient_line(self.teacher))
         self.field(e.get("instructions", ""))
         if e.get("quote", {}).get("text"):
@@ -1359,6 +1505,9 @@ class WordWriter:
                             cell.width = Mm(width)
                 for evidence in q.get("evidence", []):
                     self.field(evidence.get("quote", ""))
+                ind_check = q.get("independentCheck")
+                if isinstance(ind_check, dict) and ind_check:
+                    self._add_independent_check_box(q, ind_check)
                 for warn in match_question_warnings(q, i, self.draft_warnings):
                     self._add_draft_paragraph("Lưu ý rà soát: ", format_draft_warning(warn))
         p_end = self.doc.add_paragraph()
@@ -1386,6 +1535,8 @@ def export_docx(
     chrome,
     is_draft: bool = False,
     draft_warnings: list[dict[str, Any]] | None = None,
+    *,
+    header_config: dict[str, Any] | None = None,
 ):
     try:
         return WordWriter(
@@ -1394,6 +1545,7 @@ def export_docx(
             chrome,
             is_draft=is_draft,
             draft_warnings=draft_warnings,
+            header_config=header_config,
         ).write()
     except AIError:
         raise
