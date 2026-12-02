@@ -421,7 +421,6 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
         shared_server=True,
     )
     for hard_task in (
-        M01_OCR,
         M02_SOURCE_INDEX,
         M03_EXAM_BLUEPRINT,
         M05_GEN_HARD,
@@ -429,6 +428,9 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
         M09_SURGICAL_REPAIR,
     ):
         assert tiered.candidate_chain(hard_task)[0] == "agy_orchestrator"
+    ocr_chain = tiered.candidate_chain(M01_OCR)
+    assert ocr_chain[0].startswith("gemini")
+    assert not any(name.startswith(("agy", "deepseek")) or name == "ollama" for name in ocr_chain)
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="deep")[0] == "agy_orchestrator"
     assert tiered.candidate_chain(M04_GEN_STANDARD)[:2] == ["agy_fast", "agy_orchestrator"]
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="standard")[:2] == [

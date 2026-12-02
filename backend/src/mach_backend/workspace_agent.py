@@ -62,12 +62,12 @@ def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, 
 
 LEVEL_NAMES = ("nhan_biet", "thong_hieu", "van_dung", "van_dung_cao")
 MANAGED_GENERATION_ORDER = (
-    "gemini_flash",
-    "gateway_cross",
-    "deepseek_chat",
-    "deepseek_reasoner",
     "agy_fast",
     "agy_orchestrator",
+    "deepseek_chat",
+    "deepseek_reasoner",
+    "gemini_flash",
+    "gateway_cross",
     "ollama",
 )
 LEVEL_DESCRIPTION = (
@@ -867,17 +867,29 @@ async def local_model_call(model, purpose, body):
 
 
 def _make_gemini_key_pool(
-    api_key: str, backup_key: str = "", extra_keys: tuple[str, ...] = ()
+    api_key: str,
+    backup_key: str = "",
+    extra_keys: tuple[str, ...] = (),
+    *,
+    cooldown_seconds: float | None = 60.0,
 ) -> GeminiKeyPool:
     if extra_keys:
         try:
-            return GeminiKeyPool(api_key, backup_key, *extra_keys)  # type: ignore[call-arg]
+            return GeminiKeyPool(
+                api_key, backup_key, *extra_keys, cooldown_seconds=cooldown_seconds
+            )  # type: ignore[call-arg]
         except TypeError:
-            pool = GeminiKeyPool(api_key, backup_key)
+            try:
+                pool = GeminiKeyPool(api_key, backup_key, cooldown_seconds=cooldown_seconds)
+            except TypeError:
+                pool = GeminiKeyPool(api_key, backup_key)
             cleaned = [clean_api_key(k) for k in (api_key, backup_key, *extra_keys) if k]
             pool.keys = tuple(dict.fromkeys(cleaned))[:8]
             return pool
-    return GeminiKeyPool(api_key, backup_key)
+    try:
+        return GeminiKeyPool(api_key, backup_key, cooldown_seconds=cooldown_seconds)
+    except TypeError:
+        return GeminiKeyPool(api_key, backup_key)
 
 
 class AgentGeneration:
