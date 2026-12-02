@@ -23,8 +23,9 @@ MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 DEFAULT_UI_VERSION = "demo-20261117-2"
 PRIORITY_UI_FILES = (
     "index.html",
-    "style.css",
-    "assets/usability.css",
+    "assets/tokens.css",
+    "assets/layout.css",
+    "assets/paper.css",
     "assets/responsive-shell.js",
     "assets/command-palette.js",
     "assets/workshop-samples.js",
