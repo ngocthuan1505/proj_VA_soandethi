@@ -16,3 +16,4 @@
 assets/katex/** linguist-vendored
 assets/mathlive/** linguist-vendored
 assets/editor-engine.js linguist-generated
+assets/textbooks/sgk-provided/*.pdf filter=lfs diff=lfs merge=lfs -text
