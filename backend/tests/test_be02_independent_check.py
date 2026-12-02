@@ -97,6 +97,18 @@ def test_be02_short_answers_equivalent_numeric_latex_percent_and_text() -> None:
     assert not short_answers_equivalent("unsure", "0,5")
 
 
+def test_be02_short_answers_preserve_coordinates_intervals_and_absolute_values() -> None:
+    for key, fragment in (("(1;2)", "(1"), ("[0;1)", "1)"), ("|x|", "x")):
+        assert short_answers_equivalent(key, key)
+        assert not short_answers_equivalent(fragment, key)
+    assert short_answers_equivalent("(3;4)", "(1;2); (3;4)")
+    assert short_answers_equivalent("0.5", "2|1/2|3")
+    assert short_answers_equivalent("0.5", "2|1/2|-3")
+    assert short_answers_equivalent("|x|", "5; |x|")
+    assert short_answers_equivalent("2|x|", "2|x|")
+    assert not short_answers_equivalent("x", "2|x|")
+
+
 def test_be02_evaluate_independent_check_three_way_classification() -> None:
     # 1. Tự luận sai lời giải nhưng có chữ -> KHÔNG bao giờ kết luận matched=True
     essay_ind = evaluate_independent_check(

@@ -463,6 +463,42 @@ def _parse_short_fraction(text: str) -> Fraction | None:
         return None
 
 
+def _short_answer_options(key: str) -> list[str]:
+    """Giữ nguyên tọa độ, khoảng và giá trị tuyệt đối khi tách các đáp án cho phép."""
+    numeric_choices = key.split("|")
+    if len(numeric_choices) > 1 and all(
+        _parse_short_fraction(s) is not None for s in numeric_choices
+    ):
+        return numeric_choices
+    options: list[str] = []
+    start = depth = 0
+    in_absolute_value = False
+    previous = ""
+    closing_bar = re.compile(r"[^|;]+\|\s*(?:$|[;+*/=^\-$])")
+    for index, char in enumerate(key):
+        if char.isspace():
+            continue
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and char in ";|":
+            if char == "|" and in_absolute_value:
+                in_absolute_value = False
+            elif char == "|" and (
+                not previous or previous in "+-*/=^$" or closing_bar.match(key, index + 1)
+            ):
+                in_absolute_value = True
+            elif not in_absolute_value:
+                options.append(key[start:index].strip())
+                start = index + 1
+                previous = ""
+                continue
+        previous = char
+    options.append(key[start:].strip())
+    return options
+
+
 def short_answers_equivalent(candidate: Any, saved: Any) -> bool:
     """So sánh hai đáp án trả lời ngắn theo tương đương số học (thập phân/phân số/%) hoặc chữ."""
     if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
@@ -480,9 +516,7 @@ def short_answers_equivalent(candidate: Any, saved: Any) -> bool:
     c_norm = _normalize_short_token(cand_str)
     if not c_norm:
         return False
-    keys = [part.strip() for part in re.split(r"[;|]", saved_str) if part.strip()]
-    if not keys:
-        return False
+    keys = _short_answer_options(saved_str)
     c_num = _parse_short_fraction(c_norm)
     c_text = " ".join(c_norm.split()).casefold()
     for key_part in keys:
