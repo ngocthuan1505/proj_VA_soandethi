@@ -68,13 +68,17 @@ def mock_web(monkeypatch):
 def test_es_modules_keep_mime_with_windows_plain_text_guess(tmp_path, local_client, monkeypatch):
     monkeypatch.setattr(mimetypes, "guess_type", lambda *_args, **_kwargs: ("text/plain", None))
     with TestClient(create_team_app(tmp_path / "team")) as guest:
-        for path in ("/app.js", "/assets/exam-room.js", "/assets/katex/katex.mjs"):
+        for path in ("/app.js", "/reference.js", "/assets/katex/katex.mjs"):
             for client in (local_client, guest):
                 response = client.get(path, headers={"Accept-Encoding": "gzip"})
                 assert response.status_code == 200
                 assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
             response = local_client.get(path, headers={"Accept-Encoding": "identity"})
             assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
+        for client in (local_client, guest):
+            retired = client.get("/assets/exam-room.js", follow_redirects=False)
+            assert retired.status_code == 303
+            assert retired.headers["location"] == "/#home"
         response = local_client.get("/assets/katex/katex.mjs", headers={"Range": "bytes=0-9"})
         assert response.status_code == 206
         assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
@@ -1033,8 +1037,9 @@ def test_workshop_empty_db_without_demo_seed_env(tmp_path, monkeypatch):
         assert matrices["templates"] == []
         assert matrices["total"] == 0
 
-        rooms = client.get("/api/rooms").raise_for_status().json()
-        assert rooms["rooms"] == []
+        rooms_res = client.get("/api/rooms")
+        assert rooms_res.status_code == 410
+        assert rooms_res.json()["code"] == "feature_removed"
 
         reminders = client.get("/api/reminders").raise_for_status().json()
         assert reminders["reminders"] == []
@@ -1071,24 +1076,43 @@ def test_workshop_seed_demo_populates_complete_dataset(tmp_path, monkeypatch):
         matrices = client.get("/api/matrix-templates").raise_for_status().json()
         assert matrices["total"] >= 6
 
-        # >= 1 phòng thi với >= 6 bài nộp (có bài chờ chấm tự luận & bài có câu 3/4 = 75%)
-        rooms = client.get("/api/rooms").raise_for_status().json()["rooms"]
-        assert len(rooms) >= 1
-        qualifying_room = None
-        for room in rooms:
-            detail = client.get(f"/api/rooms/{room['id']}").raise_for_status().json()
-            if len(detail["attempts"]) >= 6:
-                qualifying_room = (room, detail)
-                break
-        assert qualifying_room is not None, f"Không có phòng thi nào có >= 6 bài nộp: {rooms}"
-        room, detail = qualifying_room
-        queue = client.get(f"/api/rooms/{room['id']}/grading-queue").raise_for_status().json()
-        assert queue["pendingCount"] >= 1, "Phòng thi demo phải có ít nhất 1 bài chờ chấm tự luận"
+        # /api/rooms đã gỡ (410 feature_removed), dữ liệu mẫu vẫn được nạp sạch trong SQLite
+        rooms_res = client.get("/api/rooms")
+        assert rooms_res.status_code == 410
+        assert rooms_res.json()["code"] == "feature_removed"
+        status_body = status_res.json()
+        assert status_body["counts"]["exam_rooms"] >= 1
+        assert status_body["counts"]["submissions"] >= 6
+        with sqlite3.connect(tmp_path / "workspace.sqlite") as db:
+            room_row = db.execute(
+                "SELECT id, teacher_snapshot_json FROM exam_rooms ORDER BY created_at LIMIT 1"
+            ).fetchone()
+            assert room_row is not None
+            room_id, snap_json = str(room_row[0]), str(room_row[1])
+            attempt_count = db.execute(
+                "SELECT COUNT(*) FROM room_attempts WHERE room_id = ?", (room_id,)
+            ).fetchone()[0]
+            assert attempt_count >= 6
+            pending_count = db.execute(
+                "SELECT COUNT(*) FROM room_attempts WHERE room_id = ? "
+                "AND grading_status = 'needs_manual'",
+                (room_id,),
+            ).fetchone()[0]
+            assert pending_count >= 1, "Dữ liệu mẫu phải có ít nhất 1 bài chờ chấm tự luận"
+            retired_detail = client.get(f"/api/rooms/{room_id}")
+            assert retired_detail.status_code == 410
+            assert retired_detail.json()["code"] == "feature_removed"
+        snap = json.loads(snap_json)
+        answer_keys = [
+            {"questionId": q["id"], **q}
+            for q in (snap.get("questions") or [])
+            if isinstance(q, dict)
+        ]
         assert _has_three_quarter_75pct_submission(
             tmp_path / "workspace.sqlite",
-            room["id"],
-            detail["answerKeys"],
-        ), "Phòng thi demo phải có bài nộp chứa câu 3/4 = 75%"
+            room_id,
+            answer_keys,
+        ), "Dữ liệu mẫu phải có bài nộp chứa câu 3/4 = 75%"
 
         # >= 2 nhắc việc tương lai
         now_ms = int(time.time() * 1000)
@@ -1105,6 +1129,8 @@ def test_workshop_seed_demo_populates_complete_dataset(tmp_path, monkeypatch):
 
 def test_workshop_seed_demo_shared_snapshots_on_current_schema(tmp_path, monkeypatch):
     """Bản cài mới dùng schema chia sẻ có team_only. Nạp lại giữ ba bản học sinh."""
+    from mach_backend.workshop_seed import seed_workshop_demo_data
+
     monkeypatch.delenv("MACH_DEMO_SEED", raising=False)
     with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
         first = client.post("/api/workshop/seed-demo").raise_for_status().json()
@@ -1115,6 +1141,32 @@ def test_workshop_seed_demo_shared_snapshots_on_current_schema(tmp_path, monkeyp
     with sqlite3.connect(tmp_path / "workspace.sqlite") as db:
         rows = db.execute("SELECT answers, allow_copy, team_only FROM shared_snapshots").fetchall()
     assert rows == [(0, 1, 0)] * 3
+
+    # Kiểm trực tiếp seed_workshop_demo_data trên DB mới (tự tạo 11 cột) và DB cũ 10 cột
+    with sqlite3.connect(tmp_path / "standalone.sqlite") as db:
+        standalone = seed_workshop_demo_data(db)
+        assert standalone["seeded"]["community_shares"] == 3
+        cols = {row[1] for row in db.execute("PRAGMA table_info(shared_snapshots)").fetchall()}
+        assert "team_only" in cols
+        assert (
+            db.execute("SELECT answers, allow_copy, team_only FROM shared_snapshots").fetchall()
+            == [(0, 1, 0)] * 3
+        )
+
+    with sqlite3.connect(tmp_path / "legacy10.sqlite") as db:
+        db.execute(
+            "CREATE TABLE shared_snapshots("
+            "token TEXT PRIMARY KEY, owner TEXT NOT NULL, exam_id TEXT NOT NULL, "
+            "revision INTEGER NOT NULL, created INTEGER NOT NULL, revoked INTEGER NOT NULL, "
+            "answers INTEGER NOT NULL, allow_copy INTEGER NOT NULL, "
+            "snapshot TEXT NOT NULL, html TEXT NOT NULL)"
+        )
+        legacy = seed_workshop_demo_data(db)
+        assert legacy["seeded"]["community_shares"] == 3
+        assert (
+            db.execute("SELECT answers, allow_copy, team_only FROM shared_snapshots").fetchall()
+            == [(0, 1, 0)] * 3
+        )
 
 
 def test_workshop_seed_demo_preserves_existing_user_exams(tmp_path, monkeypatch):
@@ -1188,10 +1240,11 @@ def test_workshop_seed_demo_is_idempotent(tmp_path, monkeypatch):
             state = client.get("/api/kv?key=state").raise_for_status().json()["value"]
             bank = client.get("/api/question-bank?limit=500").raise_for_status().json()
             matrices = client.get("/api/matrix-templates").raise_for_status().json()
-            rooms = client.get("/api/rooms").raise_for_status().json()["rooms"]
-            total_attempts = sum(
-                len(client.get(f"/api/rooms/{r['id']}").raise_for_status().json()["attempts"])
-                for r in rooms
+            rooms_res = client.get("/api/rooms")
+            assert rooms_res.status_code == 410
+            assert rooms_res.json()["code"] == "feature_removed"
+            seed_counts = (
+                client.get("/api/workshop/seed-status").raise_for_status().json()["counts"]
             )
             reminders = client.get("/api/reminders").raise_for_status().json()["reminders"]
             community = client.get("/api/community-exams").raise_for_status().json()["exams"]
@@ -1199,8 +1252,8 @@ def test_workshop_seed_demo_is_idempotent(tmp_path, monkeypatch):
                 "exams": len(state.get("exams") or []),
                 "question_bank": bank["total"],
                 "matrix_templates": matrices["total"],
-                "exam_rooms": len(rooms),
-                "submissions": total_attempts,
+                "exam_rooms": int(seed_counts["exam_rooms"]),
+                "submissions": int(seed_counts["submissions"]),
                 "reminders": len(reminders),
                 "community_shares": len(community),
             }
