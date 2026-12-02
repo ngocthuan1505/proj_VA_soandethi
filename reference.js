@@ -5,7 +5,7 @@ import {documentPages,selectedDocumentPages,sourcePageLabel} from './assistant-s
 import {documentPlain,renderRichDocument} from './rich-document.js';
 import {composerHTML,mountComposer,cleanupComposer,handleComposerAction,submitComposerText,refreshComposerPreview} from './composer.js';
 import {richTextHTML} from './math-content.js';
-import {esc,uid,touch,check,mathSample} from './core.js';
+import {esc,uid,touch,check,mathSample,resolveIndependentVerdict,inferModelFamily,formatQuestionAnswerText,savedQuestionAnswerText} from './core.js';
 import katex from './assets/katex/katex.mjs';
 import {captureDOMSelection,captureEditorCursor,flushEditor,updateInlineMath,insertInlineMath,currentEditorKey,insertRichContent} from './editor.js';
 let c,formula=null,initialized=false,dropInitialized=false,activeDropHost=null,sourceModalDraft=null;
@@ -407,10 +407,13 @@ export function chatMetaBadgeText(m){
 export function effortInstruction(e){return ['Trả lời ngắn gọn, giữ đủ đáp án và căn cứ cần thiết.','Trình bày lời giải theo các bước chính và đối chiếu các điều kiện.','Phân tích kỹ điều kiện, trường hợp đặc biệt; tự kiểm tra kết quả và nêu các bước giải, thang điểm chi tiết.'][e.aiEffort??1];}
 
 function formatCheckAnswerLabel(ans,qType='mcq'){
- if(ans===null||ans===undefined||ans==='')return '';
- if(Array.isArray(ans))return ans.map((v,i)=>`${String.fromCharCode(97+i)}) ${v===true?'Đúng':v===false?'Sai':'?'}`).join(', ');
- if(qType==='mcq'&&Number.isInteger(ans)&&ans>=0&&ans<8)return String.fromCharCode(65+ans);
- return String(ans);
+ return formatQuestionAnswerText(ans,qType);
+}
+function renderInlineAnswerHTML(ans,qType='mcq'){
+ const text=formatQuestionAnswerText(ans,qType);
+ if(!text)return '';
+ const html=renderMarkdownKatexHTML(text).trim();
+ return html.replace(/^<p>([\s\S]*)<\/p>$/i,'$1');
 }
 
 /** Render an toàn Markdown cơ bản (**đậm**, *nghiêng*, danh sách gạch đầu dòng, xuống dòng) kết hợp KaTeX; chống XSS bằng esc() trước khi chuyển thẻ. */
@@ -479,32 +482,58 @@ export function dualSolutionGridHTML(q,{teacher=true}={}){
  const ic=q?.independentCheck;
  if(!ic||typeof ic!=='object')return '';
  const qType=q?.type||'mcq';
- const authorAns=qType==='mcq'&&q?.answerKnown!==false&&Number.isInteger(q?.answer)
-  ?String.fromCharCode(65+q.answer)
-  :qType==='short'&&q?.answerText
-   ?String(q.answerText)
-   :qType==='truefalse'&&Array.isArray(q?.truthValues)&&q.truthValues.some(v=>typeof v==='boolean')
-    ?formatCheckAnswerLabel(q.truthValues,'truefalse')
-    :'';
+ const authorAns=savedQuestionAnswerText(q);
+ const authorAnsHTML=renderInlineAnswerHTML(authorAns,qType);
  const authorRaw=String(q?.explanation||'').trim()
   ||(Array.isArray(q?.solutionSteps)&&q.solutionSteps.length?q.solutionSteps.map((s,i)=>`- Bước ${i+1}: ${s}`).join('\n'):'')
   ||(Array.isArray(q?.rubric)&&q.rubric.length?q.rubric.map(r=>`- ${r.text} (${r.points}đ)`).join('\n'):'');
  const authorBody=authorRaw?renderMarkdownKatexHTML(authorRaw):'<p class="hint">Chưa có lời giải chi tiết.</p>';
  const checkAns=formatCheckAnswerLabel(ic.answer,qType);
- const checkMeta=[ic.provider,ic.model].filter(Boolean).join(' · ')||'Kiểm tra độc lập';
- const statusCls=ic.matched===true?'is-matched':ic.matched===false?'is-mismatch':'is-uncertain';
- const statusLabel=ic.matched===true?'Khớp đáp án':ic.matched===false?'Lệch đối chiếu':ic.uncertain?'Chưa chắc chắn':'Đã giải độc lập';
+ const checkAnsHTML=renderInlineAnswerHTML(checkAns,qType);
+ const checkProvider=String(ic.provider||'').trim();
+ const checkModel=String(ic.model||'').trim();
+ const checkFamily=inferModelFamily(checkProvider,checkModel,ic.modelFamily);
+ const authorFamily=inferModelFamily(q?.generated?.provider,q?.generated?.model,q?.generated?.modelFamily);
+ const hasExplicitCross=typeof ic.crossFamily==='boolean'?ic.crossFamily:(typeof ic.sameModelFamily==='boolean'?!ic.sameModelFamily:null);
+ const familyRelation=hasExplicitCross!==null?hasExplicitCross:(authorFamily&&checkFamily?authorFamily!==checkFamily:null);
+ const familyBadgeHTML=familyRelation===true
+  ?'<span class="dual-solution-badge is-cross-family">Khác họ</span>'
+  :familyRelation===false
+   ?'<span class="dual-solution-badge is-same-family">Cùng họ</span>'
+   :'';
+ const checkMetaParts=[checkProvider,checkModel,checkFamily?`Họ: ${checkFamily}`:''].filter(Boolean);
+ const checkMeta=checkMetaParts.join(' · ')||'Kiểm tra độc lập';
+ const verdict=resolveIndependentVerdict(ic);
+ const statusCls=verdict==='matched'?'is-matched':verdict==='inconclusive'?'is-inconclusive':'is-mismatch';
+ const statusLabel=verdict==='matched'?'Khớp đáp án':verdict==='inconclusive'?'Chưa đủ căn cứ':'Lệch đối chiếu';
  const checkSol=String(ic.solution||ic.explanation||'').trim();
  const checkBody=checkSol?renderMarkdownKatexHTML(checkSol):'<p class="hint">Không có diễn giải chi tiết từ lượt giải độc lập.</p>';
- return `<div class="dual-solution-grid" data-dual-solution-grid>
+ const reasonText=String(ic.reason||'').trim();
+ const reasonHTML=reasonText?`<div class="dual-solution-reason read-formula">${renderMarkdownKatexHTML(reasonText)}</div>`:'';
+ const optionVerdicts=Array.isArray(ic.optionVerdicts)?ic.optionVerdicts:[];
+ const optionVerdictsHTML=optionVerdicts.length
+  ?`<div class="dual-solution-option-verdicts">${optionVerdicts.map((v,idx)=>{
+   const norm=v==='correct'||v==='incorrect'?v:'unknown';
+   const lbl=norm==='correct'?'Đúng':norm==='incorrect'?'Sai':'Chưa rõ';
+   return `<span class="option-verdict-pill is-${norm}">${String.fromCharCode(65+idx)}: ${lbl}</span>`;
+  }).join('')}</div>`
+  :'';
+ const needsAction=verdict==='mismatch'||verdict==='inconclusive';
+ const actionsHTML=needsAction&&q?.id
+  ?`<div class="dual-solution-actions" data-dual-actions="${esc(q.id)}">${b('q-inline-edit','Sửa câu',`class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-recheck','Kiểm lại độc lập',`class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-regenerate','Sinh lại câu này',`class="tiny-btn" data-id="${esc(q.id)}"`)}</div>`
+  :'';
+ return `<div class="dual-solution-grid" data-dual-solution-grid data-verdict="${esc(verdict||'')}">
   <section class="dual-solution-col is-author">
-   <header class="dual-solution-head"><strong>Lời giải người ra đề</strong>${authorAns?`<span class="dual-solution-badge">${esc('Đáp án: '+authorAns)}</span>`:''}</header>
+   <header class="dual-solution-head"><strong>Lời giải người ra đề</strong><div class="dual-solution-badges">${authorAnsHTML?`<span class="dual-solution-badge">Đáp án: ${authorAnsHTML}</span>`:''}${q?.id&&qType!=='essay'?b('toggle-solution-edit','Sửa lời giải',`class="tiny-btn" data-id="${esc(q.id)}"`):''}</div></header>
    <div class="dual-solution-body read-formula">${authorBody}</div>
   </section>
   <section class="dual-solution-col is-independent ${statusCls}">
-   <header class="dual-solution-head"><strong>Đối chiếu giải độc lập</strong><span class="dual-solution-badge ${statusCls}">${esc(statusLabel)}</span></header>
-   <div class="dual-solution-meta">${esc(checkMeta)}${checkAns?` · Đáp án: <b>${esc(checkAns)}</b>`:''}</div>
+   <header class="dual-solution-head"><strong>Đối chiếu giải độc lập</strong><div class="dual-solution-badges">${familyBadgeHTML}<span class="dual-solution-badge ${statusCls}">${esc(statusLabel)}</span></div></header>
+   <div class="dual-solution-meta">${esc(checkMeta)}${checkAnsHTML?` · Đáp án: <b>${checkAnsHTML}</b>`:''}</div>
+   ${reasonHTML}
+   ${optionVerdictsHTML}
    <div class="dual-solution-body read-formula">${checkBody}</div>
+   ${actionsHTML}
   </section>
  </div>`;
 }
@@ -746,7 +775,7 @@ export async function handleReferenceAction(action,node){if(handleComposerAction
  default:return false;
 }}
 export function handleRubricSubmit(f){if(f.id!=='rubric-form')return false;const q=c.qget(f.dataset.id),fd=new FormData(f),points=Number(fd.get('points'));let rubric=[];const visualRows=[...f.querySelectorAll('[data-rubric-step-row]')];const pipeText=String(fd.get('rubric')||'').trim();if(visualRows.length){rubric=visualRows.map(r=>({text:String(r.querySelector('[name="rubric-text"]')?.value||'').trim(),points:Number(r.querySelector('[name="rubric-step-points"]')?.value)})).filter(r=>r.text);}if(!rubric.length&&pipeText){rubric=pipeText.split('\n').filter(x=>x.trim()).map(line=>{const i=line.lastIndexOf('|');return {text:line.slice(0,i).trim(),points:Number(line.slice(i+1))};});}if(rubric.some(r=>!r.text||!Number.isFinite(r.points)||r.points<=0)||rubric.length&&Math.abs(rubric.reduce((s,r)=>s+r.points,0)-points)>0.001)throw Error('Các dòng phải có nội dung và điểm dương; tổng thang điểm phải bằng điểm bài.');c.change('Sửa lời giải và thang điểm',()=>{q.points=points;q.rubric=rubric;q.explanation=String(fd.get('explanation'));touch(q);check(c.exam(),q);});$('#dialog').close();return true;}
-export function rubricHTML(q){return `<div class="essay-answer"><b>Hướng dẫn giải</b><div class="essay-explanation read-formula">${renderMarkdownKatexHTML(q.explanation)}</div>${q.rubric?.length?`<table class="rubric-table"><thead><tr><th>Nội dung</th><th>Điểm</th></tr></thead><tbody>${q.rubric.map(r=>`<tr><td class="read-formula">${renderMarkdownKatexHTML(r.text)}</td><td>${r.points}</td></tr>`).join('')}</tbody></table>`:''}${b('rubric','Sửa lời giải và thang điểm',`class="tiny-btn" data-id="${q.id}"`)}</div>`;}
+export function rubricHTML(q,{omitExplanation=false}={}){return `<div class="essay-answer">${omitExplanation?'':`<b>Hướng dẫn giải</b><div class="essay-explanation read-formula">${renderMarkdownKatexHTML(q.explanation)}</div>`}${q.rubric?.length?`<table class="rubric-table"><thead><tr><th>Nội dung</th><th>Điểm</th></tr></thead><tbody>${q.rubric.map(r=>`<tr><td class="read-formula">${renderMarkdownKatexHTML(r.text)}</td><td>${r.points}</td></tr>`).join('')}</tbody></table>`:''}${b('rubric','Sửa lời giải và thang điểm',`class="tiny-btn" data-id="${q.id}"`)}</div>`;}
 export function essaySample(prefs=[]){const e=mathSample(prefs),doc=e.docs[0];e.title='Đề kiểm tra cuối học kỳ II';e.school='TRƯỜNG THCS …';e.minutes=90;e.layout={font:'Times New Roman',fontSize:15};e.instructions='Thí sinh trình bày lời giải đầy đủ. Đề gồm 5 bài tự luận.';e.chat=[];const entries=[['Phương trình','Giải các phương trình sau:\na) 2x + 3 = 11.\nb) x² − 5x + 6 = 0.','a) 2x = 8, suy ra x = 4.\nb) (x − 2)(x − 3) = 0, suy ra x = 2 hoặc x = 3.',[['Giải đúng phương trình bậc nhất',1],['Phân tích được đa thức thành nhân tử',0.5],['Kết luận đầy đủ hai nghiệm',0.5]]],['Hàm số','Cho hàm số y = 2x + 1.\na) Tính y khi x = 3.\nb) Tìm x để y = 9.','a) Khi x = 3, y = 2 × 3 + 1 = 7.\nb) 2x + 1 = 9 nên x = 4.',[['Tính đúng giá trị y = 7',1],['Tìm đúng x = 4',1]]],['Hình học','Một tam giác ABC vuông tại A có AB = 6 cm, AC = 8 cm.\na) Tính BC.\nb) Tính diện tích tam giác ABC.','a) BC² = AB² + AC² = 36 + 64 = 100 nên BC = 10 cm.\nb) S = AB × AC / 2 = 24 cm².',[['Áp dụng định lý Pythagore và tính BC = 10 cm',1],['Tính diện tích bằng 24 cm²',1]]],['Xác suất','Gieo một xúc xắc cân đối sáu mặt một lần.\na) Liệt kê các kết quả có thể xảy ra.\nb) Tính xác suất xuất hiện số chấm chẵn.','a) Không gian mẫu Ω = {1; 2; 3; 4; 5; 6}.\nb) Có 3 kết quả thuận lợi là 2, 4, 6; xác suất bằng 3/6 = 1/2.',[['Liệt kê đủ sáu kết quả',1],['Xác định 3 kết quả thuận lợi và tính xác suất 1/2',1]]],['Phương trình','Một hình chữ nhật có chiều dài hơn chiều rộng 3 cm và diện tích 40 cm². Tính chiều dài và chiều rộng.','Gọi chiều rộng là x cm (x > 0), chiều dài x + 3 cm.\nTa có x(x + 3) = 40 ⇔ (x + 8)(x − 5) = 0.\nDo x > 0, chọn x = 5. Chiều rộng 5 cm, chiều dài 8 cm.',[['Đặt ẩn và điều kiện',0.5],['Lập đúng phương trình',0.5],['Giải được x = 5, loại nghiệm âm',0.5],['Kết luận đúng hai kích thước',0.5]]]];e.questions=entries.map(([topic,stem,explanation,rubric])=>({id:uid(),v:1,type:'essay',stem,explanation,options:[],answer:null,points:2,topic,level:1,source:{docId:doc.id,location:'Tư liệu ôn tập tự soạn'},rubric:rubric.map(([text,points])=>({text,points}))}));e.matrix=[...new Set(entries.map(x=>x[0]))].map(topic=>({topic,targets:[0,e.questions.filter(q=>q.topic===topic).length,0]}));e.questions.forEach(q=>check(e,q));return e;}
 
 export function refreshReferenceScope(context){c=context;const box=$('.compose-box');if(!box)return;box.querySelector('.selection-chip')?.remove();const scope=c.currentScope();if(scope){const chip=document.createElement('div');chip.className='selection-chip';chip.title=scope.text;chip.innerHTML=b('scope-details',`↳ Câu ${c.exam().questions.findIndex(q=>q.id===scope.id)+1} · ${esc(scope.text.slice(0,64))}`);box.prepend(chip);}}
