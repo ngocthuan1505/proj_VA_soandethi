@@ -1736,3 +1736,16 @@ Xem [phiếu kiểm PC](../testing/QA01_KIEM_PC.md) để tái hiện lỗi và 
 ### 03/12/2026 — UI02, nhãn lưu ở cửa sổ PC hẹp
 
 Đã sửa lỗi QA01 đo ở 960 và 961 px. Bộ kiểm Chrome đạt 10/10 tổ hợp PC và 6/6 kích thước biên, gồm tên đề dài ở 768 px. Ảnh trước/sau và cách tái hiện nằm trong [phiếu QA01](../testing/QA01_KIEM_PC.md). Đây là kết quả riêng phần thanh tiêu đề của UI02.
+
+### 03/12/2026 · UI02, khung trợ lý PC chờ review
+
+Khi tạo đề, thông báo ghi môn và lớp, nằm trên thanh chân trang. Tên nguồn dài có thể mở để đọc đầy đủ và gỡ riêng. Khung soạn giữ được nút gửi ở cửa sổ hẹp. Chữ trong hội thoại giao diện tối đã được kiểm lại trên nền thực tế.
+
+Chạy `node tests/ui02-assistant-browser.mjs` với Chrome và Python của backend. Cả 16 tổ hợp đều đạt khi thử hội thoại trống hoặc có 48 tin, hai giao diện và bốn kích thước. Màu chữ nguồn đạt 6,04:1 ở giao diện sáng và 9,46:1 ở giao diện tối. Bộ `node scripts/kiem-resize-matrix.mjs` đạt 10/10 tổ hợp và 6/6 kích thước biên. Hội thoại dùng dữ liệu thử cục bộ. Các phép đo này dùng cho đánh giá giao diện PC.
+
+| Cửa sổ | Ảnh sáng | Ảnh tối |
+| --- | --- | --- |
++| 1280 × 720 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1280.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1280.png) |
+| 1366 × 768 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1366.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1366.png) |
+| 1440 × 900 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1440.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1440.png) |
+| 768 × 720 | [Xem ảnh](../testing/evidence/ui02/ui02-light-768.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-768.png) |
