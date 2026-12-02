@@ -9,7 +9,7 @@ import {markAiSettingsSaved} from './ai-settings-guard.js';
 import {connectionSettings,connectionFormData,refreshPocConnections,renderProvidersHealthHTML,renderRoleRoutingTableHTML,formatProviderTestResultHTML} from './connections.js';
 import {redactExamForStudent,auditExportOutputByRole} from './vip-tools.js';
 export {redactExamForStudent,auditExportOutputByRole};
-import {esc,uid,clone,touch,check,LEVELS,usesTable,commit,blank,isApproved,isConfirmedPreference} from './core.js';
+import {esc,uid,clone,touch,check,LEVELS,usesTable,commit,blank,isApproved,isConfirmedPreference,extractApiErrorMessage,evaluateQuestionCheckComparison,buildIndependentCheckPayload} from './core.js';
 import {mountEditor,initEditor,flushEditor,format,equationHTML,newFormula} from './editor.js';
 import katex from './assets/katex/katex.mjs';
 import * as db from './storage.js';
@@ -26,7 +26,7 @@ async function api(path,data,signal){
  let result={};
  try{result=await response.json();}catch{}
  if(!response.ok){
-  const error=await aiRequestError(path,result.error||result.detail?.message||'Tác vụ chưa thực hiện được.',()=>api('/api/status'));
+  const error=await aiRequestError(path,extractApiErrorMessage(result,'Tác vụ chưa thực hiện được.'),()=>api('/api/status'));
   error.status=response.status;
   error.code=result.code||result.detail?.code;
   error.data=result;
@@ -326,7 +326,50 @@ async function generateSubmit(f){const e=current();if(!e.matrixConfirmed)throw E
 async function handleChat(f){const text=$('#chat-input').value.trim();if(!text)return;flushEditor();if(/^đổi thành\s*:/i.test(text)||/^kiểm tra/i.test(text))return false;c.addChat('user',text);c.refreshInline();$('#assistant-body').scrollTop=$('#assistant-body').scrollHeight;$('#chat-input').value='';if(/^tạo|^soạn/iu.test(text)||!current().questions.length){showGenerate();const area=$('#generate-form textarea');if(area)area.value=text;const type=$('#generate-form select[name="questionType"]');if(type&&/tự luận/iu.test(text))type.value='essay';c.refreshInline();return true;}const scope=c.currentScope();if(!scope)throw Error('Chọn một câu hoặc đoạn trước khi nhờ sửa.');prepared={type:'patch-request',scope,request:text,examId:current().id};c.modal('Sửa phần đang chọn',`<div class="scope"><small>CÂU v${scope.version}</small><p>${esc(scope.text)}</p></div><p>${esc(text)}</p>${note('AI sẽ đề xuất chữ thay thế và những phần phụ thuộc trong cùng câu. Các câu khác và ngữ liệu đã duyệt được giữ nguyên.')}${consent('patch-consent')}${foot(btn('request-patch','Gửi yêu cầu sửa','primary'))}`);return true;}
 async function requestPatch(){const p=prepared,q=c.qget(p.scope.id),consentValue=$('#patch-consent').checked;if(q.v!==p.scope.version)throw Error('Câu đã đổi, hãy chọn lại.');c.modal('Đang đề xuất sửa','<div class="busy"><span class="spinner"></span>Đang xử lý phần được chọn…</div>');const result=await api('/api/ai/patch',{question:{type:q.type,stem:q.stem,options:q.options,answer:q.answer,explanation:q.explanation},selectedText:p.scope.text,request:p.request+'\n'+effortInstruction(current()),sources:sourceBundleForQuestion(q),consent:consentValue});c.addChat('assistant','Đã có đề xuất sửa: '+(result.reason||'Cập nhật vùng được chọn và lời giải phụ thuộc.')+' Thầy cô xem bản so sánh trước khi áp dụng.');c.refreshInline();const stem=q.stem.slice(0,p.scope.start)+result.replacement+q.stem.slice(p.scope.end);prepared={type:'ai-patch',...p,result,stem,consent:consentValue};prepared.type='ai-patch';c.modal('Xem đề xuất sửa',`<div class="diff"><del>${katexFragment(q.stem)}\nĐáp án: ${String.fromCharCode(65+q.answer)}\n${katexFragment(q.explanation)}</del><ins>${katexFragment(stem)}\nĐáp án: ${String.fromCharCode(65+result.answer)}\n${katexFragment(result.explanation)}</ins></div><h3>Phương án sau sửa</h3>${result.options.map((o,i)=>`<p>${String.fromCharCode(65+i)}. ${katexFragment(o)}</p>`).join('')}<div class="alert">${esc(result.reason||'Cập nhật thân câu và phần phụ thuộc của câu được chọn.')}<br>Chỉ áp dụng cho câu này; cần kiểm tra lại bản mới.</div>${foot(btn('apply-ai-patch','Xác nhận thay đổi','primary'))}`);}
 function showAICheck(){const q=c.qget(c.getSelected());if(!q)throw Error('Chọn một câu trước.');prepared={type:'ai-check-request',examId:current().id,id:q.id,version:q.v};c.modal('Giải lại câu bằng AI',`<div class="scope"><small>CÂU v${q.v}</small><p>${esc(q.stem)}</p></div>${note('Bộ giải chỉ nhận thân câu, phương án và căn cứ. Đáp án/giải thích đang lưu được giữ lại để so sánh sau khi có lời giải mới.')}${consent('check-consent')}${foot(btn('request-ai-check','Giải lại & đối chiếu','primary'))}`);}
-async function requestCheck(){const p=prepared,q=c.qget(p.id);if(q.v!==p.version)throw Error('Câu đã đổi phiên bản.');const consentValue=$('#check-consent').checked;c.modal('Đang giải lại','<div class="busy"><span class="spinner"></span>Đang giải mà không đưa đáp án đã lưu cho mô hình…</div>');const result=await api('/api/ai/check',{question:{type:q.type,stem:q.stem,options:q.options},sources:sourceBundleForQuestion(q),consent:consentValue});if(current().id!==p.examId||c.qget(p.id)?.v!==p.version)throw Error('Câu đã đổi khi đang giải; chưa lưu kết quả cũ.');const problems=[...(result.issues||[])];if(q.type==='essay')problems.push('Lời giải tự luận cần giáo viên đối chiếu; chưa so sánh tương đương với lời giải đang lưu.');if(q.type!=='essay'&&result.answer!==q.answer)problems.push(`Bất đồng: đáp án lưu ${String.fromCharCode(65+q.answer)}, lời giải lại cho ${String.fromCharCode(65+result.answer)}.`);if(result.uncertain)problems.push('Mô hình báo chưa đủ chắc chắn.');if(!result.sourceVerified)problems.push('Chưa có đoạn trích căn cứ khớp với nguồn.');c.change('Giải lại bằng AI cho câu '+(current().questions.indexOf(q)+1),()=>{q.check={version:q.v,status:problems.length?'review':'consistent',problems,evidence:result.explanation,at:Date.now(),method:'AI giải lại không nhận đáp án cũ · '+result.provider+' · '+result.model,solver:result};});c.addChat('assistant',result.explanation+'\n'+(problems.length?problems.join(' '):'Giáo viên cần đối chiếu lời giải trước khi duyệt.'));c.refreshInline();prepared={type:'ai-check-result',...p,result};prepared.type='ai-check-result';c.modal('Kết quả giải lại',`<div class="alert ${problems.length?'':'success'}">${problems.length?problems.map(esc).join('<br>'):'Chưa thấy bất đồng trong lần giải lại này; giáo viên cần rà soát.'}</div><p>${esc(result.explanation)}</p>${(result.evidence||[]).map(s=>`<blockquote>${esc(s.quote)}<br><small>${s.matched?'Khớp chữ với nguồn đã chọn':'Chưa khớp nguồn'}</small></blockquote>`).join('')}${foot(btn('apply-ai-answer','Dùng đáp án & lời giải này')+btn('approve-question','Tôi đã rà soát · duyệt câu','primary',`data-id="${q.id}"`))}`);}
+function evaluateLegacyCheckOutcome(q,result,methodPrefix){
+ const problems=[...(result?.issues||[])];
+ const cmp=evaluateQuestionCheckComparison(q,result?.answer,{uncertain:Boolean(result?.uncertain)});
+ if(q.type==='essay')problems.push('Lời giải tự luận cần giáo viên đối chiếu; chưa so sánh tương đương với lời giải đang lưu.');
+ else if(cmp.verdict==='mismatch'&&cmp.mismatchMessage)problems.push(cmp.mismatchMessage);
+ else if(cmp.verdict==='inconclusive'&&!result?.uncertain)problems.push('Chưa đủ căn cứ để đối chiếu tự động đáp án đang lưu; giáo viên cần xem lại.');
+ if(result?.uncertain)problems.push('Mô hình báo chưa đủ chắc chắn.');
+ if(!result?.sourceVerified)problems.push('Chưa có đoạn trích căn cứ khớp với nguồn.');
+ const independentCheck=buildIndependentCheckPayload(q,result,{provider:result?.provider,model:result?.model,modelFamily:result?.modelFamily});
+ const checkRecord={version:q.v,status:problems.length?'review':'consistent',problems,evidence:result?.explanation||'',at:Date.now(),method:`${methodPrefix} · ${result?.provider||''} · ${result?.model||''}`,solver:result};
+ return {problems,checkRecord,independentCheck};
+}
+function applyCheckedAnswerToQuestion(q,result){
+ const qType=q?.type||'mcq';
+ if(qType==='short'){
+  q.answerText=String(result?.answer??'');
+  q.answer=null;
+  q.answerKnown=Boolean(q.answerText.trim());
+ }else if(qType==='truefalse'){
+  q.truthValues=Array.isArray(result?.answer)?clone(result.answer):[null,null,null,null];
+  q.answer=null;
+  q.answerKnown=q.truthValues.every(v=>typeof v==='boolean');
+ }else if(qType==='essay'){
+  q.answer=null;
+  q.answerKnown=false;
+ }else{
+  q.answer=Number.isInteger(result?.answer)?result.answer:null;
+  q.answerKnown=Number.isInteger(q.answer);
+ }
+ q.explanation=result?.explanation||q.explanation||'';
+}
+async function requestCheck(){
+ const p=prepared,q=c.qget(p.id);if(q.v!==p.version)throw Error('Câu đã đổi phiên bản.');
+ const consentValue=$('#check-consent').checked;
+ c.modal('Đang giải lại','<div class="busy"><span class="spinner"></span>Đang giải mà không đưa đáp án đã lưu cho mô hình…</div>');
+ const result=await api('/api/ai/check',{question:{type:q.type,stem:q.stem,options:q.options},sources:sourceBundleForQuestion(q),consent:consentValue});
+ if(current().id!==p.examId||c.qget(p.id)?.v!==p.version)throw Error('Câu đã đổi khi đang giải; chưa lưu kết quả cũ.');
+ const {problems,checkRecord,independentCheck}=evaluateLegacyCheckOutcome(q,result,'AI giải lại không nhận đáp án cũ');
+ c.change('Giải lại bằng AI cho câu '+(current().questions.indexOf(q)+1),()=>{q.check=checkRecord;q.independentCheck=independentCheck;});
+ c.addChat('assistant',result.explanation+'\n'+(problems.length?problems.join(' '):'Giáo viên cần đối chiếu lời giải trước khi duyệt.'));
+ c.refreshInline();
+ prepared={type:'ai-check-result',...p,result};prepared.type='ai-check-result';
+ c.modal('Kết quả giải lại',`<div class="alert ${problems.length?'':'success'}">${problems.length?problems.map(esc).join('<br>'):'Chưa thấy bất đồng trong lần giải lại này; giáo viên cần rà soát.'}</div><div>${katexFragment(result.explanation)}</div>${(result.evidence||[]).map(s=>`<blockquote>${esc(s.quote)}<br><small>${s.matched?'Khớp chữ với nguồn đã chọn':'Chưa khớp nguồn'}</small></blockquote>`).join('')}${foot(btn('apply-ai-answer','Dùng đáp án & lời giải này')+btn('approve-question','Tôi đã rà soát · duyệt câu','primary',`data-id="${q.id}"`))}`);
+}
 function showFormula(id,formulaId){const q=c.qget(id||c.getSelected());if(!q)throw Error('Chọn câu cần chèn công thức.');const f=q.formulas?.find(f=>f.id===formulaId);prepared={type:'formula',id:q.id,formulaId};c.modal(f?'Sửa công thức':'Chèn công thức',`<form id="formula-form">${field('Công thức LaTeX',`<textarea id="formula-input" rows="3" required>${esc(f?.latex||'x^2 - 4x + 3 = 0')}</textarea>`)}<div class="formula-presets">${['\\frac{a}{b}','\\sqrt{x}','x^{2}','\\Delta = b^{2}-4ac'].map(l=>btn('formula-preset',esc(l),'tiny-btn',`type="button" data-latex="${esc(l)}"`)).join('')}</div><label>Xem trước</label><div id="formula-preview" class="formula-preview"></div>${note('Chỉ nhập công thức; không chạy lệnh hoặc tải tài nguyên ngoài. Công thức được lưu cùng câu và đưa vào Word/PDF.')}${foot((f?btn('formula-delete','Xóa công thức','danger','type="button"'):'')+'<button type="submit" class="primary">Lưu công thức</button>')}</form>`);previewFormula();}
 function previewFormula(){try{$('#formula-preview').innerHTML=katex.renderToString($('#formula-input').value,{throwOnError:true,trust:false,displayMode:true});$('#formula-input').setCustomValidity('');}catch(error){$('#formula-preview').textContent='Công thức chưa hợp lệ: '+error.message;$('#formula-input').setCustomValidity('Kiểm tra cú pháp công thức.');}}
 function showImport(){c.modal('Thêm tài liệu vào đề',`${note(status?.localPoC?'Đọc TXT/MD, DOCX, PPTX và PDF có chữ tại máy. PDF scan và ảnh có thể lưu bản gốc để nhập chữ hoặc đọc bằng Gemini khi thầy cô cho phép.':'Đọc PDF có chữ, PPTX, DOCX, TXT/MD tại máy. Với trang scan hoặc ảnh, chạy rút trích tiếng Việt/Anh rồi đối chiếu bản gốc.')}<div class="upload-zone"><label for="mvp-file">Chọn hoặc kéo–thả tài liệu</label><input id="mvp-file" type="file" accept=".pdf,.pptx,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"><p class="hint">Tối đa 15 MB · hỗ trợ .docx, .pdf, .pptx, .txt, .md, ảnh. Không tự gửi tài liệu sang AI khi tải tệp.</p></div><form id="mvp-paste"><h3>Hoặc dán văn bản</h3>${field('Tên tài liệu','<input name="name" required maxlength="180">')}${field('Nội dung','<textarea name="text" rows="7" required></textarea>')}${foot('<button type="submit" class="primary">Lưu tài liệu</button>')}</form>`);}
@@ -452,20 +495,35 @@ async function loadExportPreflight(examSnapshot){
   if(!panel.isConnected||!$('#dialog').open||current().id!==examSnapshot.id||current().revision!==examSnapshot.revision)return;
   latestExportPreflight={examId:examSnapshot.id,revision:examSnapshot.revision,report};
   const align=report.pageBreakAlignment||{},ocr=report.ocrReviewItems||[],blocking=report.blockingIssues||[],warnings=report.warnings||[];
+  const mismatchMessages=(align.pageMismatches||[]).map(m=>m.message||`Câu ${m.ordinal}: bàn soạn trang ${m.editorPage} / dự kiến ${align.paperLabel||'A4 dọc'} trang ${m.estimatedA4Page}`);
+  const icIssues=[...blocking,...warnings].filter(issue=>['independent_check_mismatch','independent_check_inconclusive'].includes(String(issue?.code||issue?.type||'')));
+  const icMismatchCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_mismatch').length;
+  const icInconclusiveCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_inconclusive').length;
+  const hasPageOrOcr=Boolean(mismatchMessages.length||(align.oversizePages&&align.oversizePages.length)||ocr.length||[...blocking,...warnings].some(issue=>/page|break|ocr|source|overflow/i.test(String(issue?.code||issue?.type||''))));
   const statusClass=!report.ready?'preflight-status-block':report.needsAttention?'preflight-status-warn':'preflight-status-ok';
-  const statusLabel=!report.ready?`Có ${blocking.length} lỗi cần sửa trước khi in`:report.needsAttention?'Cần rà soát ngắt trang / OCR trước khi in':'Bản in đạt kiểm tra cơ bản';
+  let statusLabel='Bản in đạt kiểm tra cơ bản';
+  if(!report.ready){
+   statusLabel=`Có ${blocking.length} lỗi cần sửa trước khi in`;
+  }else if(report.needsAttention){
+   if(hasPageOrOcr&&icIssues.length)statusLabel='Cần rà soát ngắt trang/OCR và đối chiếu đáp án độc lập';
+   else if(icMismatchCount&&icInconclusiveCount)statusLabel=`Có ${icMismatchCount} câu lệch đối chiếu & ${icInconclusiveCount} câu chưa đủ căn cứ`;
+   else if(icMismatchCount)statusLabel=`Có ${icMismatchCount} câu lệch đối chiếu độc lập`;
+   else if(icInconclusiveCount)statusLabel=`Có ${icInconclusiveCount} câu chưa đủ căn cứ đối chiếu`;
+   else if(hasPageOrOcr)statusLabel='Cần rà soát ngắt trang / OCR trước khi in';
+   else statusLabel=`Có ${warnings.length||1} cảnh báo cần rà soát trước khi in`;
+  }
   const editorText=align.editorPageCount!=null?`Bàn soạn: ${align.editorPageCount} trang · `:'';
   const paperLabel=align.paperLabel||'A4 dọc';
   const pageLine=`${editorText}Dự kiến ${paperLabel}: ${align.estimatedPageCount??align.estimatedA4PageCount??0} trang${align.explicitPageBreakOrdinals?.length?` · Ngắt trang tay trước câu ${align.explicitPageBreakOrdinals.join(', ')}`:''}${align.oversizePages?.length?` · Trang vượt khổ ${paperLabel}: ${align.oversizePages.join(', ')}`:''}`;
-  const mismatchMessages=(align.pageMismatches||[]).map(m=>m.message||`Câu ${m.ordinal}: bàn soạn trang ${m.editorPage} / dự kiến ${paperLabel} trang ${m.estimatedA4Page}`);
   const seenIssues=new Set(mismatchMessages);
   const mismatchHtml=mismatchMessages.length?`<ul class="preflight-list">${mismatchMessages.slice(0,5).map(msg=>`<li>${esc(msg)}</li>`).join('')}</ul>`:'';
   const ocrHtml=ocr.length?`<div class="preflight-ocr"><b>Thành phần OCR / nguồn cần giáo viên duyệt (${ocr.length}):</b><ul class="preflight-list">${ocr.slice(0,6).map(item=>`<li><span>${esc(item.message)}</span>${item.docId?` ${btn('source','Mở nguồn','tiny-btn',`type="button" data-doc="${esc(item.docId)}" data-page="${esc(item.page||1)}"`)}`:''}</li>`).join('')}</ul></div>`:'<p class="hint">Không có vùng OCR chưa duyệt cần gắn cờ.</p>';
+  const icCheckHtml=icIssues.length?`<div class="preflight-check-warnings"><b>Đối chiếu giải độc lập (${icIssues.length}):</b><ul class="preflight-list">${icIssues.slice(0,6).map(item=>{if(item?.message)seenIssues.add(item.message);return `<li>${esc(item.message||'Cần rà soát kết quả giải độc lập.')}</li>`;}).join('')}</ul></div>`:'';
   const uniqueIssues=[...blocking,...warnings].filter(issue=>issue?.message&&!seenIssues.has(issue.message)&&(seenIssues.add(issue.message),true));
   const issuesHtml=uniqueIssues.length?`<ul class="preflight-list">${uniqueIssues.slice(0,6).map(issue=>`<li>${esc(issue.message)}</li>`).join('')}</ul>`:'';
   panel.dataset.preflightLoaded='true';
   panel.dataset.preflightReady=String(Boolean(report.ready));
-  panel.innerHTML=`<div class="preflight-head"><b>1. Đối chiếu bản in &amp; OCR</b><span class="pill ${statusClass}">${esc(statusLabel)}</span></div><p class="hint">${esc(pageLine)}</p>${mismatchHtml}${ocrHtml}${issuesHtml}`;
+  panel.innerHTML=`<div class="preflight-head"><b>1. Đối chiếu bản in, OCR &amp; kiểm đáp án</b><span class="pill ${statusClass}">${esc(statusLabel)}</span></div><p class="hint">${esc(pageLine)}</p>${mismatchHtml}${ocrHtml}${icCheckHtml}${issuesHtml}`;
  }catch(error){
   if(!panel.isConnected)return;
   panel.dataset.preflightLoaded='error';
@@ -602,7 +660,7 @@ async function exportExtended(node){
  }
  if(!response.ok){
   let message=`Chưa xuất được bản tổng hợp (lỗi ${response.status}).`;
-  try{const err=await response.json();message=err.detail?.message||err.detail||err.error||message;}catch{}
+  try{const err=await response.json();message=extractApiErrorMessage(err,message);}catch{}
   throw Error(message);
  }
  let blob;
@@ -697,7 +755,7 @@ async function exportLatex(node){
   if(!response.ok){
    let err={};
    try{err=await response.json();}catch{}
-   throw Error(err.error||err.detail?.message||'Chưa xuất được mã nguồn LaTeX (.tex).');
+   throw Error(extractApiErrorMessage(err,'Chưa xuất được mã nguồn LaTeX (.tex).'));
   }
   const ct=String(response.headers?.get?.('content-type')||'');
   const disp=String(response.headers?.get?.('content-disposition')||'');
@@ -811,7 +869,7 @@ function showSearch(){c.modal('Tìm các bản trên web',`<form id="web-form">$
 async function searchSubmit(f){const query=new FormData(f).get('query'),consentValue=$('#web-consent').checked;c.modal('Đang tìm nguồn','<div class="busy"><span class="spinner"></span>Đang truy vấn dịch vụ tìm kiếm…</div>');const result=await api('/api/search',{query,consent:consentValue});prepared={type:'search',result};c.modal('Nguồn tìm được trên web',`${note('Kết quả trực tiếp từ '+esc(result.provider)+' · '+new Date(result.at).toLocaleString('vi-VN')+'. Chưa xác minh nội dung hoặc chọn bản dùng.')}<div class="search-results">${result.results.length?result.results.map((r,i)=>`<article class="small-card"><b><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></b><small>${esc(new URL(r.url).hostname)}</small><p>${esc(r.snippet)}</p>${btn('read-web-result','Đọc nội dung & chọn đoạn','',`data-index="${i}"`)}</article>`).join(''):note('Không tìm thấy bản phù hợp trong lượt tìm này. Có thể đổi cụm từ hoặc nhập nguồn đã có.')}</div>${foot(btn('web-search','Tìm lại')+btn('add-variant','Nhập bản khác'))}`);}
 async function readResult(index){const item=prepared.result.results[index];c.modal('Đang mở bản nguồn','<div class="busy"><span class="spinner"></span>Đang lấy văn bản có thể truy cập…</div>');const result=await api('/api/read-web',{url:item.url,consent:true});prepared={type:'web-source',result};c.modal('Chọn đoạn từ bản nguồn',`<form id="web-source-form"><h3>${esc(result.title)}</h3><a href="${esc(result.url)}" target="_blank" rel="noopener">Mở trang gốc</a>${note('Nội dung truy cập trực tiếp; có thể chứa phần điều hướng hoặc thiếu nội dung tải bằng JavaScript. Chỉ giữ đoạn thầy cô muốn đối chiếu, không coi trang web là bản chuẩn.')}<label>Văn bản lấy được — sửa ô này để giữ đúng đoạn cần đối chiếu</label><textarea name="text" rows="14" required maxlength="6000">${esc(result.text.slice(0,6000))}</textarea>${foot('<button type="submit" class="primary">Thêm bản để đối chiếu</button>')}</form>`);}
 
-async function autoCheckQuestions(ids,examId,consentValue){if(!config?.[config?.routes?.check]?.model){c.toast('Đã rà soát tại máy. Chưa chọn mô hình để tự giải lại bằng AI.');return;}let done=0,failed=0;for(const id of ids){const e=c.getState().exams.find(e=>e.id===examId),q=e?.questions.find(q=>q.id===id);if(!q)continue;const version=q.v;try{const result=await api('/api/ai/check',{question:{type:q.type,stem:q.stem,options:q.options},sources:sourcesFor(e,q.source?.docId).map(s=>({...s,text:s.text.slice(0,14000)})),consent:consentValue});if(q.v!==version)continue;const problems=[...(result.issues||[])];if(q.type==='essay')problems.push('Lời giải tự luận cần giáo viên đối chiếu; chưa so sánh tương đương với lời giải đang lưu.');if(q.type!=='essay'&&result.answer!==q.answer)problems.push('Bất đồng: đáp án lưu '+String.fromCharCode(65+q.answer)+', lời giải lại cho '+String.fromCharCode(65+result.answer)+'.');if(result.uncertain)problems.push('Mô hình chưa đủ chắc chắn.');if(!result.sourceVerified)problems.push('Chưa có đoạn trích nguồn khớp chữ.');commit(e,'Tự giải lại câu '+(e.questions.indexOf(q)+1),()=>{q.check={version,status:problems.length?'review':'consistent',problems,evidence:result.explanation,at:Date.now(),method:'AI tự giải lại không nhận đáp án cũ · '+result.provider+' · '+result.model,solver:result};});await c.persist();if(current().id===examId)c.refreshInline();done++;}catch(error){failed++;e.chat.push({role:'assistant',text:'Chưa giải lại được câu '+(e.questions.indexOf(q)+1)+': '+error.message});await c.persist();}}c.toast('Đã giải lại '+done+' câu bằng AI'+(failed?'; '+failed+' câu chưa xử lý được.':'.'));}
+async function autoCheckQuestions(ids,examId,consentValue){if(!config?.[config?.routes?.check]?.model){c.toast('Đã rà soát tại máy. Chưa chọn mô hình để tự giải lại bằng AI.');return;}let done=0,failed=0;for(const id of ids){const e=c.getState().exams.find(e=>e.id===examId),q=e?.questions.find(q=>q.id===id);if(!q)continue;const version=q.v;try{const result=await api('/api/ai/check',{question:{type:q.type,stem:q.stem,options:q.options},sources:sourcesFor(e,q.source?.docId).map(s=>({...s,text:s.text.slice(0,14000)})),consent:consentValue});if(q.v!==version)continue;const {checkRecord,independentCheck}=evaluateLegacyCheckOutcome(q,result,'AI tự giải lại không nhận đáp án cũ');checkRecord.version=version;commit(e,'Tự giải lại câu '+(e.questions.indexOf(q)+1),()=>{q.check=checkRecord;q.independentCheck=independentCheck;});await c.persist();if(current().id===examId)c.refreshInline();done++;}catch(error){failed++;e.chat.push({role:'assistant',text:'Chưa giải lại được câu '+(e.questions.indexOf(q)+1)+': '+error.message});await c.persist();}}c.toast('Đã giải lại '+done+' câu bằng AI'+(failed?'; '+failed+' câu chưa xử lý được.':'.'));}
 
 export async function handleMVPAction(action,node){flushEditor();if(await handleReferenceAction(action,node))return true;if(action!=='menu')closeFloating();switch(action){
  case 'menu':menu(node.dataset.menu);return true;
@@ -880,7 +938,7 @@ export async function handleMVPAction(action,node){flushEditor();if(await handle
  case 'apply-ai-patch':{const p=prepared,q=c.qget(p?.scope?.id);if(p?.type!=='ai-patch'||p.examId!==current().id||q?.v!==p.scope.version)throw Error('Đề xuất đã cũ. Chọn lại câu để sửa.');c.change('Sửa vùng chọn và phần phụ thuộc qua AI',()=>{q.stem=p.stem;q.runs=null;q.options=p.result.options;q.answer=p.result.answer;q.explanation=p.result.explanation;if(q.type==='essay')q.rubric=[];if(q.rule&&!q.rule.startsWith('math-')){q.dataLinked=true;q.rule=null;}touch(q);check(current(),q);});$('#dialog').close();void autoCheckQuestions([q.id],current().id,p.consent).catch(error=>c.toast(error.message));return true;}
  case 'ai-check':if(status?.localPoC)await openQuestionCheck(c,db.workspaceHeaders());else showAICheck();return true;
  case 'request-ai-check':await requestCheck();return true;
- case 'apply-ai-answer':{const p=prepared,q=c.qget(p?.id);if(p?.type!=='ai-check-result'||current().id!==p.examId||q?.v!==p.version)throw Error('Lời giải thuộc phiên bản cũ.');c.change('Dùng lời giải AI sau khi đối chiếu',()=>{q.answer=p.result.answer;q.explanation=p.result.explanation;if(q.type==='essay')q.rubric=[];touch(q);check(current(),q);});$('#dialog').close();return true;}
+ case 'apply-ai-answer':{const p=prepared,q=c.qget(p?.id);if(p?.type!=='ai-check-result'||current().id!==p.examId||q?.v!==p.version)throw Error('Lời giải thuộc phiên bản cũ.');c.change('Dùng lời giải AI sau khi đối chiếu',()=>{applyCheckedAnswerToQuestion(q,p.result);if(q.type==='essay')q.rubric=[];if(q.independentCheck&&typeof q.independentCheck==='object'){q.independentCheck={...q.independentCheck,verdict:'matched',matched:true,uncertain:false,reason:null};}touch(q);check(current(),q);});$('#dialog').close();return true;}
  case 'formula':case 'formula-edit':showFormula(node.dataset.id,node.dataset.formula);return true;
  case 'formula-preset':$('#formula-input').value=node.dataset.latex;previewFormula();return true;
  case 'formula-delete':{const q=c.qget(prepared.id);c.change('Xóa công thức',()=>{q.formulas=q.formulas.filter(f=>f.id!==prepared.formulaId);touch(q);check(current(),q);});$('#dialog').close();return true;}

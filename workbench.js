@@ -8,7 +8,7 @@ import {closeFloating,contextualSuggestionsHTML,CHAT_TIME_PRESETS,formatProvider
 import {stripVietnameseDiacritics} from './vip-tools.js';
 import {aiRequestError} from './ai-providers.js';
 import {assistantText} from './studio.js';
-import {esc,uid,clone,snapshot,touch,blank,linkedDataLabels,duplicateExam,separateMarking,workshopSample} from './core.js';
+import {esc,uid,clone,snapshot,touch,blank,linkedDataLabels,duplicateExam,separateMarking,workshopSample,extractApiErrorMessage} from './core.js';
 import {ensureBlocks,blocksOf,applyEdits,validateEdits,refreshScope,requestScopes,contextForScopes,scopeInstructions,scopeValue,FIELD_LABELS,contentEqual} from './blocks.js';
 import {intentOf,profileFor} from './subject-profiles.js';
 import {renderFigure,solveFigure,triangleFigure} from './geometry.js';
@@ -19,8 +19,8 @@ let c,accountInfo=null,statusInfo=null,scopes=[],busy=false,stage='',stageStarte
 const $=s=>document.querySelector(s),b=(a,t,attrs='')=>`<button type="button" data-action="${a}" ${attrs}>${t}</button>`;
 const api=async(path,data,headers={},signal)=>{
  const r=await fetch(path,{signal,headers:{...workspaceHeaders(),...headers,...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{method:'POST',body:JSON.stringify(data)})});
- const value=await r.json();
- if(!r.ok)throw await aiRequestError(path,value.error||'Mình chưa thực hiện được tác vụ. Hãy thử lại.',()=>api('/api/status'));
+ const value=await r.json().catch(()=>({}));
+ if(!r.ok)throw await aiRequestError(path,extractApiErrorMessage(value,'Mình chưa thực hiện được tác vụ. Hãy thử lại.'),()=>api('/api/status'));
  return value;
 };
 export function parseSseRecords(chunkBuffer) {
@@ -52,8 +52,8 @@ export async function streamAssistantChat(payload, { signal, fetchImpl = fetch, 
             headers: { ...headers, ...workspaceHeaders(), 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
         });
-        const val = await fallbackRes.json();
-        if (!fallbackRes.ok) throw await aiRequestError('/api/assistant/chat', val.error || 'Mình chưa trả lời được.', () => api('/api/status'));
+        const val = await fallbackRes.json().catch(() => ({}));
+        if (!fallbackRes.ok) throw await aiRequestError('/api/assistant/chat', extractApiErrorMessage(val, 'Mình chưa trả lời được.'), () => api('/api/status'));
         return val;
     }
     if (!response.ok) {
@@ -66,11 +66,11 @@ export async function streamAssistantChat(payload, { signal, fetchImpl = fetch, 
                 headers: { ...headers, ...workspaceHeaders(), 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
             });
-            const val = await fallbackRes.json();
-            if (!fallbackRes.ok) throw await aiRequestError('/api/assistant/chat', val.error || 'Mình chưa trả lời được.', () => api('/api/status'));
+            const val = await fallbackRes.json().catch(() => ({}));
+            if (!fallbackRes.ok) throw await aiRequestError('/api/assistant/chat', extractApiErrorMessage(val, 'Mình chưa trả lời được.'), () => api('/api/status'));
             return val;
         }
-        throw await aiRequestError('/api/assistant/chat/stream', errVal.error || 'Mình chưa trả lời được.', () => api('/api/status'));
+        throw await aiRequestError('/api/assistant/chat/stream', extractApiErrorMessage(errVal, 'Mình chưa trả lời được.'), () => api('/api/status'));
     }
     if (!ct.includes('text/event-stream') || !response.body?.getReader) {
         return await response.json();

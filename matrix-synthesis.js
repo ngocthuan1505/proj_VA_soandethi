@@ -1,6 +1,6 @@
 import {randomUUID} from './uuid.js';
 import {richTextHTML,diffContentHTML,validateMath} from './math-content.js';
-import {esc, LEVELS, QUESTION_TYPES, MAX_MATRIX_QUESTIONS, clone, uid, touch, check} from './core.js';
+import {esc, LEVELS, QUESTION_TYPES, MAX_MATRIX_QUESTIONS, clone, uid, touch, check, extractApiErrorMessage} from './core.js';
 import * as db from './storage.js';
 import {selectedDocumentPages,sourcePageLabel} from './assistant-sources.js';
 import {citationContextHTML} from './citation-context.js';
@@ -455,7 +455,7 @@ export async function streamAutoCreateExam(examId,payload,{fetchImpl=fetch,signa
  if(!response.ok){
   let errBody={};
   try{errBody=await response.json();}catch{}
-  const err=new Error(errBody.error||errBody.detail?.message||'Chưa bắt đầu được luồng tự động soạn đề.');
+  const err=new Error(extractApiErrorMessage(errBody,'Chưa bắt đầu được luồng tự động soạn đề.'));
   err.code=errBody.code||errBody.detail?.code||(response.status===409?'stale_snapshot':'auto_create_error');
   err.status=response.status;
   throw err;
@@ -749,7 +749,7 @@ export async function matrixApi(url, body, headers={},fetchImpl=globalThis.fetch
  });}catch(error){const failure=Error(matrixFailureMessage(error));failure.code='network_unavailable';throw failure;}
  let result;
  try{result=await response.json();}catch{const failure=Error('Máy chủ trả dữ liệu chưa hợp lệ. Tải lại trạng thái để tiếp tục theo dõi.');failure.code='invalid_server_response';throw failure;}
- if(!response.ok){const failure=Error(result?.error||result?.detail?.message||'Máy chủ chưa xử lý được yêu cầu soạn đề.');failure.code=result?.code||result?.detail?.code||'server_error';failure.status=response.status;throw failure;}
+ if(!response.ok){const failure=Error(extractApiErrorMessage(result,'Máy chủ chưa xử lý được yêu cầu soạn đề.'));failure.code=result?.code||result?.detail?.code||'server_error';failure.status=response.status;throw failure;}
  return result;
 }
 const api=matrixApi;
@@ -1126,7 +1126,7 @@ export async function openMatrixSynthesis(c, options={}){
  $('matrix-review-pack').onclick=guard(async()=>{
   if(!canDownloadLog)return;
   const response=await fetch(base()+'/review-pack',{headers:db.workspaceHeaders()});
-  if(!response.ok){const error=await response.json();throw Error(error.error||'Chưa tạo được phiếu rà.');}
+  if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(extractApiErrorMessage(error,'Chưa tạo được phiếu rà.'));}
   const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
   link.href=url;link.download='Phieu_ra_'+job.jobId+'.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  });
@@ -1215,7 +1215,7 @@ async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
   const res=await fetchImpl(url,{method:'POST',headers:apiHeaders,body:JSON.stringify(payload)});
   const data=await res.json().catch(()=>({}));
   if(!res.ok){
-   const err=Error(data?.error||data?.detail?.message||'Yêu cầu đề xuất AI chưa thành công.');
+   const err=Error(extractApiErrorMessage(data,'Yêu cầu đề xuất AI chưa thành công.'));
    err.status=res.status;err.code=data?.code||data?.detail?.code||'server_error';
    throw err;
   }
@@ -1225,7 +1225,7 @@ async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
   const res=await fetchImpl(url,{headers:db.workspaceHeaders()});
   const data=await res.json().catch(()=>({}));
   if(!res.ok){
-   const err=Error(data?.error||data?.detail?.message||'Không đọc được trạng thái tác vụ.');
+   const err=Error(extractApiErrorMessage(data,'Không đọc được trạng thái tác vụ.'));
    err.status=res.status;err.code=data?.code||data?.detail?.code||'server_error';
    throw err;
   }
@@ -1292,7 +1292,7 @@ async function runScopedPatchForAction(exam,question,field,prompt,opts){
  });
  const data=await res.json().catch(()=>({}));
  if(!res.ok){
-  const err=Error(data?.error||data?.detail?.message||'Trợ lý AI chưa tạo được bản xem trước cho thao tác này.');
+  const err=Error(extractApiErrorMessage(data,'Trợ lý AI chưa tạo được bản xem trước cho thao tác này.'));
   err.status=res.status;err.code=data?.code||data?.detail?.code||'server_error';
   throw err;
  }
@@ -1306,12 +1306,13 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
  const questions=Array.isArray(exam?.questions)?exam.questions:[];
  const qIndex=request.questionId?questions.findIndex(q=>q.id===request.questionId):-1;
  const question=qIndex>=0?questions[qIndex]:null;
- if((action==='equivalent-question'||action==='change-level'||action==='generate-solution')&&!question){
+ if((action==='equivalent-question'||action==='change-level'||action==='generate-solution'||action==='regenerate-question')&&!question){
   throw Error('Không tìm thấy câu hỏi cần thao tác trên đề.');
  }
  const actionTitles={
   'fill-cell':'Bù câu còn thiếu theo ma trận & YCCĐ',
   'equivalent-question':'Tạo câu tương đương',
+  'regenerate-question':'Sinh lại câu hỏi này',
   'change-level':'Đổi mức nhận thức câu hỏi',
   'generate-solution':'Sinh lời giải & hướng dẫn chấm',
   'fix-cell-points':'Đồng bộ điểm ô về đúng ma trận',
@@ -1375,7 +1376,7 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
   telemetry=replayed.telemetry;
   proposalJob=replayed.job||proposalJob;
  }else if(!proposalJob){
-  const useProposals=opts.forceProposalRoute||(action==='equivalent-question'||action==='fill-cell'||action==='change-level'||action==='generate-solution');
+  const useProposals=opts.forceProposalRoute||(action==='equivalent-question'||action==='regenerate-question'||action==='fill-cell'||action==='change-level'||action==='generate-solution');
   if(useProposals){
    try{
     const res=await runProposalActionViaEndpoints(exam,slot,question,request,opts);
@@ -1386,7 +1387,9 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
      ?`Chỉ sinh hoặc hoàn thiện lời giải chi tiết và barem chấm cho câu hỏi hiện tại. Giữ nguyên đề bài, phương án, đáp án và mọi công thức LaTeX.`
      :action==='change-level'
       ?`Viết lại câu hỏi sang mức ${LEVELS[targetLevel]||'mới'} nhưng giữ đúng chủ đề "${slot.topic||question.topic||''}", YCCĐ "${slot.requirement||question.requirement||''}" và bảo toàn công thức toán.`
-      :`Tạo một câu hỏi tương đương về cấu trúc, dạng câu, mức ${LEVELS[question.level||0]} và YCCĐ "${slot.requirement||question.requirement||''}", bảo toàn ký hiệu toán học.`;
+      :action==='regenerate-question'
+       ?`Sinh lại hoàn toàn câu hỏi này để khắc phục lỗi lệch/chưa đủ căn cứ, đảm bảo đúng chuẩn kiến thức, duy nhất một đáp án đúng, giữ đúng dạng câu, mức ${LEVELS[question.level||0]} và YCCĐ "${slot.requirement||question.requirement||''}".`
+       :`Tạo một câu hỏi tương đương về cấu trúc, dạng câu, mức ${LEVELS[question.level||0]} và YCCĐ "${slot.requirement||question.requirement||''}", bảo toàn ký hiệu toán học.`;
     const patchRes=await runScopedPatchForAction(exam,question,action==='generate-solution'?'explanation':'stem',patchPrompt,opts);
     const updated=clone(question);
     for(const edit of (patchRes.edits||[])){
@@ -1487,6 +1490,7 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
     ...(slot.slotId||question.slotId?{slotId:slot.slotId||question.slotId}:{}),
     ...normalizeQuestionPointsFields(slot,question),
    };
+   if(!cand.independentCheck)delete nextQ.independentCheck;
    changes.push({id:nextId,ordinal:qIndex+(appendMode?1:0),insertAfterQuestionId:appendMode?question.id:null,before:appendMode?null:clone(question),after:nextQ});
   }
  }
@@ -1538,12 +1542,12 @@ export async function applyApprovedMatrixAction(c,draft,opts={}){
   });
   if(res.status===409){
    const errPayload=await res.json().catch(()=>({}));
-   const err=Error(errPayload?.error||errPayload?.detail?.message||'Phiên bản đề đã thay đổi trên máy chủ.');
+   const err=Error(extractApiErrorMessage(errPayload,'Phiên bản đề đã thay đổi trên máy chủ.'));
    err.code='stale_snapshot';err.status=409;throw err;
   }
   if(!res.ok){
    const errPayload=await res.json().catch(()=>({}));
-   throw Error(errPayload?.error||errPayload?.detail?.message||'Máy chủ từ chối xác nhận đề xuất.');
+   throw Error(extractApiErrorMessage(errPayload,'Máy chủ từ chối xác nhận đề xuất.'));
   }
  }
  c.change(draft.summaryLabel||'Áp dụng thao tác ma trận đã duyệt',target=>{

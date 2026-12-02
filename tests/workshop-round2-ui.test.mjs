@@ -336,11 +336,11 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Phân tích/Phòng thi/Ma trận
+    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa 2 nút (Công cụ dạy học & Phân tích chất lượng đề)
     const railDirectCount = await page.locator('.design-rail > button').count();
     assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
-    assert.equal(await page.locator('.design-rail .teaching-nav-menu button').count(), 3);
+    assert.equal(await page.locator('.design-rail .teaching-nav-menu button').count(), 2);
     await page.locator('.design-rail .teaching-nav > summary').click();
     await page.locator('.teaching-nav-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
@@ -362,8 +362,14 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('.ux-view-tabs [data-action="view-teacher"], [data-action="view-teacher"]').first().click();
     await page.locator('.paper .dual-solution-grid').first().waitFor({state: 'visible'});
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 2);
-    assert.ok((await page.locator('.paper .solution-short-preview .katex').count()) >= 1);
+    assert.equal(await page.locator('.paper .solution-short-preview').count(), 0);
+    assert.ok((await page.locator('.paper .dual-solution-col.is-author .katex').count()) >= 1);
     assert.ok((await page.locator('.paper .dual-solution-grid strong').count()) >= 1);
+    assert.ok(!(await page.locator('#q-q-r2-1 .answer-area').innerText()).includes('**Bước 1:**'));
+    await page.locator('#q-q-r2-1 [data-action="toggle-solution-edit"]').first().click();
+    await page.locator('#q-q-r2-1 .solution-short-pane .tiptap').waitFor({state: 'visible'});
+    await page.locator('#q-q-r2-1 [data-action="close-solution-edit"]').click();
+    await page.locator('#q-q-r2-1 .dual-solution-col.is-author .katex').first().waitFor({state: 'visible'});
     assert.equal(await page.evaluate(() => Boolean(window.__xss1)), false);
 
     // W5 export .tex button calls POST /api/export/latex & downloads real .tex
