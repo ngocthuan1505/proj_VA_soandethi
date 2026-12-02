@@ -23,7 +23,7 @@ from mach_backend.ai_questions import (
 from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
 from mach_backend.ai_sources import workspace_page_sources
 from mach_backend.check_routes import CheckInputs, build_check_router
-from mach_backend.deepseek_model import DeepSeekModel
+from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.gemini_model import (
     GEMINI_MODEL,
     GeminiKeyPool,
@@ -166,13 +166,8 @@ def build_check_router_for_provider(
 
             return _caller
 
-        providers["deepseek_chat"] = _make_ds(getattr(provider, "deepseek_model", "deepseek-chat"))
-        providers["deepseek_reasoner"] = _make_ds(
-            getattr(provider, "deepseek_reasoner_model", "deepseek-reasoner")
-        )
-        cross = getattr(provider, "deepseek_cross_model", "")
-        if cross:
-            providers["gateway_cross"] = _make_ds(cross)
+        for channel, target_model in deepseek_routes(provider).items():
+            providers[channel] = _make_ds(target_model)
 
     if name == "gemini" and not free_tier and not providers:
         raise AIError("provider_unconfigured", "Xác nhận project Free tier trong Kết nối.")

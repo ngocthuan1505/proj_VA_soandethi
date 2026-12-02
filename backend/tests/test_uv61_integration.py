@@ -134,7 +134,7 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
 
     reset_shared_circuit_breaker()
     calls: list[str] = []
-    fail_mode = {"deepseek": False}
+    fail_mode = {"agy": False, "deepseek": False}
     structured_calls: list[dict] = []
 
     class FakeDeepSeek:
@@ -263,6 +263,8 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
 
             async def __call__(self, _purpose, _body):
                 calls.append("agy:agy-cli")
+                if fail_mode["agy"]:
+                    raise AIError("provider_unavailable", "AGY tạm bận.")
                 return {
                     "content": json.dumps({"message": "AGY standard sẵn sàng"}),
                     "provider": "agy",
@@ -284,8 +286,9 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
         assert done_std["modelUsed"] == "agy-cli"
         assert "AGY standard" in done_std["message"]
 
-        # 3. Failover trước token đầu khi DeepSeek trả 429 -> chuyển sang gemini_flash
+        # 3. Failover trước token đầu khi AGY bận và DeepSeek trả 429 -> chuyển sang gemini_flash
         calls.clear()
+        fail_mode["agy"] = True
         fail_mode["deepseek"] = True
         with client.stream(
             "POST",
@@ -298,8 +301,13 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
         done2 = next(ev[1] for ev in events2 if ev[0] == "done")
         assert done2["message"] == "Dự phòng Gemini OK"
         assert done2["providerUsed"] == "gemini_flash"
-        assert done2["fallbackFrom"] == "deepseek_chat"
-        assert done2["attemptedProviders"] == ["deepseek_chat", "gemini_flash"]
+        assert done2["fallbackFrom"] == "agy"
+        assert done2["attemptedProviders"] == [
+            "agy",
+            "deepseek_chat",
+            "deepseek_reasoner",
+            "gemini_flash",
+        ]
         reset_shared_circuit_breaker()
 
 
