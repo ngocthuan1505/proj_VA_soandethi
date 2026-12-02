@@ -21,7 +21,7 @@ Nhiệm vụ: `BE12` (Đợt 0) · Tham chiếu: `WS-2.7c`, `D2` (`docs/course/T
   - `"assets/tokens.css"`
   - `"assets/layout.css"`
   - `"assets/paper.css"`
-- Kiểm chứng qua `backend/tests/test_be12_launcher_and_deps.py`: `expected_asset_markers(ROOT)` và `verify_served_ui()` khớp 100% HTML sống từ `local_workspace.create_app()`, khởi động lạnh sạch và lần mở thứ hai tái sử dụng đúng tiến trình đang chạy.
+- Kiểm chứng qua `backend/tests/test_be12_launcher_and_deps.py`: `expected_asset_markers(ROOT)` và `verify_served_ui()` khớp 100% HTML sống từ `local_workspace.create_app()`, luồng khởi động và mở lần hai được kiểm bằng tiến trình mô phỏng trong pytest. Kết quả với tiến trình Windows thật ở mục 5.
 
 ---
 
@@ -77,3 +77,13 @@ Môi trường khóa `backend/uv.lock` (Python `>=3.12`, 29 gói đã đồng b�
 | Vượt ngưỡng chờ `asyncio.timeout(15)` (`TimeoutError`) | `_fetch` (`web_sources.py:79, 114-115`) | `504` |
 
 **Lưu ý kỹ thuật nhỏ ghi nhận khi rà `web_sources.py`:** Khối `except TimeoutError:` ở `web_sources.py:114` bắt `asyncio.timeout(15)` để trả `504`. Trong `httpx==0.28.1`, các ngoại lệ như `httpx.ReadTimeout` kế thừa từ `httpx.HTTPError` chứ không kế thừa `TimeoutError` chuẩn, nên nếu client nội bộ của `httpx` tự ném `httpx.TimeoutException` trước ngưỡng `asyncio.timeout(15)` thì đang đi qua nhánh `502`. Ghi nhận để theo dõi ở đợt bảo trì kế tiếp (không làm rò stack trace hay lỗi 500).
+
+## 5. Kiểm Windows với tiến trình thật và bản ZIP sạch
+
+Trên bản `63cb24b`, mở lần đầu thành công và toàn bộ dấu phiên bản giao diện khớp. Lần mở thứ hai định dừng máy chủ đang chạy vì Python trong venv lưu PID của trình khởi chạy (31408), còn hệ điều hành trả PID của tiến trình con đang nghe cổng (32344). Ca mô phỏng cũ dùng cùng PID cho cả hai.
+
+Bản sửa kiểm quan hệ cha–con bằng Windows trước khi quyết định mở lại. Chạy lại trên cổng loopback tạm, PID trình khởi chạy 28424, PID phục vụ 30900. Cả hai lần đều mở đúng URL và giữ nguyên tiến trình phục vụ. Hồi quy kiểm thêm trường hợp PID khác cha, thiếu PID hoặc Windows không trả thông tin.
+
+Gói thử được tạo bằng `python scripts/dong-goi-ban-thu.py --ung-vien 1`, có 278 tệp theo manifest. Giải nén sang thư mục mới, chạy `uv sync --frozen --no-dev --python 3.12 --offline` trong backend của gói, cài 21 gói từ cache. FastAPI chạy bằng chính Python trong gói đã giải nén. API trạng thái, HTML và sáu tài nguyên giao diện có phiên bản đều trả HTTP 200. Cổng tạm và dữ liệu riêng dùng cho toàn bộ lượt kiểm.
+
+Ba tệp pytest `test_be12_launcher_and_deps.py`, `test_local_launcher.py` và `test_word_export.py` đạt tổng cộng 47 ca. Có kiểm đọc lại phân số Word dưới dạng công thức chỉnh được. Starlette báo một cảnh báo về phiên bản TestClient. Nguồn web được kiểm bằng phản hồi mô phỏng thay đổi định dạng.
