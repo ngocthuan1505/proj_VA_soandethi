@@ -24,7 +24,7 @@ from pypdf.errors import PyPdfError
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer, saved_answer_label
-from mach_backend.export_assets import render_assets
+from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
 from mach_backend.page_geometry import page_geometry
@@ -706,8 +706,10 @@ def exam_html(
         gid = str(q.get("groupId") if q.get("groupId") is not None else "").strip()
         passage_key = html.escape(f"p:{pid}" if pid else f"g:{gid}" if gid else f"q:{i}")
         passage = resolve_question_passage(q, passages_catalog, rendered_passages)
+        has_page_break = bool(q.get("pageBreak"))
         if passage is not None:
-            body += f'<div class="passage" data-exam-passage="{passage_key}">'
+            passage_cls = "passage page-break" if has_page_break else "passage"
+            body += f'<div class="{passage_cls}" data-exam-passage="{passage_key}">'
             if passage["title"]:
                 body += f"<b>{inline_html(passage['title'])}</b>"
             if passage["lead"]:
@@ -718,7 +720,7 @@ def exam_html(
                 body += f"<p>{inline_html(passage['text'])}</p>"
             body += "</div>"
         score = " (" + plain(points(q["points"])) + ")" if q.get("points") is not None else ""
-        page_class = ' class="page-break"' if q.get("pageBreak") else ""
+        page_class = ' class="page-break"' if (has_page_break and passage is None) else ""
         slide_attr = ""
         if presenting:
             slide_attr = (
@@ -983,7 +985,7 @@ def exam_html(
         + "}"
         ".page-break{break-before:page}"
         "@media print{body{margin:0;max-width:none}section,ol,ul{break-inside:avoid}"
-        ".rubric-title{break-after:avoid}}"
+        ".passage{break-inside:avoid;break-after:avoid}.rubric-title{break-after:avoid}}"
         + (
             ".draft-banner{border:2px solid #b45309;background:#fffbeb;color:#78350f;"
             "padding:10px 14px;margin:12px 0;border-radius:6px}"
@@ -2173,11 +2175,14 @@ def export_variant_pack(payload, directory, origin):
             list(dict.fromkeys(all_formulas)), unique_figures, chrome_path()
         )
         fig_by_key = dict(zip(unique_fig_keys, shared_rendered.get("figures") or [], strict=True))
-    with tempfile.TemporaryDirectory(prefix="ma-de-", dir=directory) as temp:
+    with tempfile.TemporaryDirectory(
+        prefix="ma-de-", dir=directory, ignore_cleanup_errors=True
+    ) as temp:
         staging = Path(temp)
         bundle = staging / name
         with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for i, variant in enumerate(student_variants):
+                variant_code = str(101 + i)
                 variant_rendered = (
                     {
                         "math": shared_rendered["math"],
@@ -2188,13 +2193,30 @@ def export_variant_pack(payload, directory, origin):
                     if shared_rendered is not None
                     else None
                 )
-                result = export_file(
-                    {"type": "exam", "exam": variant, "format": format_},
-                    staging,
-                    origin,
-                    _rendered_assets=variant_rendered,
-                )
-                archive.write(staging / result["filename"], f"HOC_SINH/Ma_{101 + i}.{format_}")
+                try:
+                    result = export_file(
+                        {"type": "exam", "exam": variant, "format": format_},
+                        staging,
+                        origin,
+                        _rendered_assets=variant_rendered,
+                    )
+                except AIError as err:
+                    diag = err.__dict__.get("diagnostic")
+                    if isinstance(diag, dict):
+                        err.__dict__["diagnostic"] = {
+                            **diag,
+                            "variantCode": variant_code,
+                            "packFormat": format_,
+                        }
+                    else:
+                        err.__dict__["diagnostic"] = {
+                            "stage": "variant_pack",
+                            "variantCode": variant_code,
+                            "packFormat": format_,
+                            "cause": str(err)[:350],
+                        }
+                    raise
+                archive.write(staging / result["filename"], f"HOC_SINH/Ma_{variant_code}.{format_}")
             archive.writestr("GIAO_VIEN/Doi_chieu_dap_an.html", answer_key)
         bundle.replace(target)
     return {"filename": name, "bytes": target.stat().st_size, "url": "/api/exports/" + name}
@@ -2326,60 +2348,109 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
         chrome = chrome_path()
         if not chrome:
             raise AIError(
-                "pdf_unavailable", "Cần Chrome/Edge để xuất PDF. Có thể mở bản HTML và chọn In."
+                "pdf_unavailable",
+                "Cần Chrome/Edge để xuất PDF. Có thể mở bản HTML và chọn In.",
+                http_status=503,
             )
-        with tempfile.TemporaryDirectory(prefix="exam-pdf-") as temp:
-            source = target.with_suffix(".html")
-            source.write_text(content, encoding="utf-8")
-            base_args = [
-                chrome,
-                "--headless",
-                "--disable-gpu",
-                "--allow-file-access-from-files",
-                "--host-resolver-rules=MAP * ~NOTFOUND",
-                "--no-proxy-server",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--no-pdf-header-footer",
-                "--user-data-dir=" + str(Path(temp) / "profile"),
-                "--print-to-pdf=" + str(target.resolve()),
-                "--virtual-time-budget=3000",
-                source.resolve().as_uri(),
-            ]
-            try:
+
+        def _pdf_stderr_snippet(exc: BaseException | None) -> str:
+            raw = getattr(exc, "stderr", None)
+            if isinstance(raw, bytes):
+                return raw.decode("utf-8", errors="replace").strip()[:400]
+            if isinstance(raw, str):
+                return raw.strip()[:400]
+            return ""
+
+        def _build_pdf_error(
+            message: str,
+            *,
+            kind: str,
+            exc: BaseException | None = None,
+            attempts: int = 1,
+        ) -> AIError:
+            diag: dict[str, Any] = {
+                "stage": "pdf_print",
+                "kind": kind,
+                "browser": Path(chrome).name,
+                "attempts": attempts,
+            }
+            if exc is not None:
+                diag["errorType"] = type(exc).__name__
+                rc = getattr(exc, "returncode", None)
+                if isinstance(rc, int):
+                    diag["returncode"] = rc
+                stderr = _pdf_stderr_snippet(exc)
+                if stderr:
+                    diag["stderr"] = stderr
+                elif str(exc).strip():
+                    diag["cause"] = str(exc).strip()[:350]
+            err = AIError("export_failed", message, http_status=502)
+            err.__dict__["diagnostic"] = diag
+            return err
+
+        last_exc: BaseException | None = None
+        pdf_ok = False
+        attempts = 0
+        for attempt_idx in range(2):
+            attempts = attempt_idx + 1
+            use_no_sandbox = attempt_idx == 1 and os.name != "nt"
+            with tempfile.TemporaryDirectory(
+                prefix="exam-pdf-", ignore_cleanup_errors=True
+            ) as temp:
+                source = Path(temp) / "source.html"
+                source.write_text(content, encoding="utf-8")
+                tail_args = [
+                    "--disable-gpu",
+                    "--allow-file-access-from-files",
+                    "--host-resolver-rules=MAP * ~NOTFOUND",
+                    "--no-proxy-server",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--no-pdf-header-footer",
+                    "--user-data-dir=" + str(Path(temp) / "profile"),
+                    "--print-to-pdf=" + str(target.resolve()),
+                    "--virtual-time-budget=5000",
+                    source.resolve().as_uri(),
+                ]
+                args = (
+                    [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
+                    if use_no_sandbox
+                    else [chrome, "--headless", *tail_args]
+                )
                 try:
-                    subprocess.run(
-                        base_args,
-                        check=True,
-                        timeout=90,
-                        capture_output=True,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-                except subprocess.SubprocessError:
-                    if os.name == "nt":
-                        raise
-                    retry_args = [
-                        chrome,
-                        "--headless",
-                        "--no-sandbox",
-                        "--disable-dev-shm-usage",
-                        *base_args[2:],
-                    ]
-                    subprocess.run(
-                        retry_args,
-                        check=True,
-                        timeout=90,
-                        capture_output=True,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-            except (OSError, subprocess.SubprocessError):
-                raise AIError(
-                    "export_failed", "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML."
-                ) from None
-            finally:
-                source.unlink(missing_ok=True)
-        if not target.is_file() or not target.read_bytes().startswith(b"%PDF-"):
-            raise AIError("export_failed", "Chưa tạo được PDF. Bản đề được giữ nguyên.")
+                    with chrome_render_slot():
+                        subprocess.run(
+                            args,
+                            check=True,
+                            timeout=90,
+                            capture_output=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    last_exc = exc
+                    target.unlink(missing_ok=True)
+                    if attempt_idx == 0:
+                        continue
+                    raise _build_pdf_error(
+                        "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML.",
+                        kind="browser_pdf_error",
+                        exc=exc,
+                        attempts=attempts,
+                    ) from exc
+            if target.is_file() and target.read_bytes().startswith(b"%PDF-"):
+                pdf_ok = True
+                break
+            last_exc = RuntimeError("invalid_or_missing_pdf_output")
+            target.unlink(missing_ok=True)
+            if attempt_idx == 0:
+                continue
+        if not pdf_ok:
+            raise _build_pdf_error(
+                "Chưa tạo được PDF. Bản đề được giữ nguyên.",
+                kind="invalid_pdf_output",
+                exc=last_exc,
+                attempts=attempts,
+            ) from last_exc
     elif format_ == "docx":
         target.write_bytes(
             export_docx(
