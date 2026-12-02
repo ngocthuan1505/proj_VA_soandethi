@@ -6,7 +6,17 @@ export function mountEditorTools(context){
  const header=document.querySelector('header.top:not(.home-top)'),menu=document.querySelector('.menubar-row .menubar');
  if(header&&menu){header.classList.add('document-header');menu.classList.add('header-document-menu');header.append(menu);}
  const title=document.querySelector('.header-title');
- if(title){const resize=()=>{const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');ctx.font=getComputedStyle(title).font;title.style.setProperty('--title-text-width',Math.ceil(ctx.measureText(title.value||'Tên tài liệu').width+20)+'px');};resize();title.oninput=resize;}
+ if (title) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  const updateTitle = () => {
+   title.title = title.value;
+   ctx.font = getComputedStyle(title).font;
+   const width = Math.ceil(ctx.measureText(title.value || 'Tên tài liệu').width + 20);
+   title.style.setProperty('--title-text-width', width + 'px');
+  };
+  updateTitle();
+  title.oninput = updateTitle;
+ }
  const status=document.getElementById('workflow-status-select');if(status)status.title='Dự thảo: đang biên soạn · Đã rà soát: đã kiểm tra · Bản duyệt: đã duyệt nội dung · Bản đã in: đánh dấu đã in. Sửa nội dung sẽ đưa bản đã duyệt về dự thảo.';
  document.querySelectorAll('[data-action="exam-rooms"] svg').forEach(node=>{node.innerHTML='<path d="M4 21h16M6 21V3h12v18M14 12h.01"/>';});
  const toolbar=document.querySelector('.editor-toolbar');if(!toolbar)return;

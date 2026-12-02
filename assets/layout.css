@@ -4342,7 +4342,7 @@ html[data-theme="dark"] .home-view {
 @media (max-width: 1400px) {
   header.top { min-width: 0; }
   header.top .mvp-document {
-    flex: 0 1 clamp(160px, 22vw, 280px);
+    flex: 0 1 clamp(248px, 22vw, 280px);
     min-width: 190px;
     overflow: hidden;
   }
