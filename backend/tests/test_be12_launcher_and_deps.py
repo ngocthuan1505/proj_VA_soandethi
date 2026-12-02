@@ -57,6 +57,18 @@ def test_be12_priority_ui_files_match_active_index_html_stylesheets():
         assert f'href="{active_css}"' in index_html
 
 
+def test_be12_windows_venv_recognizes_only_recorded_parent(monkeypatch):
+    launcher = _load_launcher()
+    monkeypatch.setattr(launcher.sys, "platform", "win32")
+    monkeypatch.setattr(launcher.subprocess, "check_output", lambda *_, **__: "700")
+    assert launcher.matches_recorded_process(900, 700)
+    assert launcher.matches_recorded_process(700, 700)
+    assert not launcher.matches_recorded_process(900, 800)
+    assert not launcher.matches_recorded_process(900, None)
+    monkeypatch.setattr(launcher.subprocess, "check_output", lambda *_, **__: "")
+    assert not launcher.matches_recorded_process(900, 700)
+
+
 def test_be12_expected_asset_markers_and_verify_served_ui_against_live_app(tmp_path, monkeypatch):
     launcher = _load_launcher()
     markers = launcher.expected_asset_markers(ROOT)
