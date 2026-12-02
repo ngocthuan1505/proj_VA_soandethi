@@ -715,6 +715,7 @@ async function checkHeaderBoundaryCases(page, baseUrl) {
     {name: '1023x720-min150', width: 1023, height: 720, expectedMinWidth: '150px', expectedOverflow: 'hidden', expectWrapped: false},
     {name: '961x720-min150', width: 961, height: 720, expectedMinWidth: '150px', expectedOverflow: 'hidden', expectWrapped: false},
     {name: '960x720-min140', width: 960, height: 720, expectedMinWidth: '140px', expectedOverflow: 'hidden', expectWrapped: false},
+    {name: '768x720-min140', width: 768, height: 720, expectedMinWidth: '140px', expectedOverflow: 'hidden', expectWrapped: false},
     {name: '760x844-wrap', width: 760, height: 844, expectedMinWidth: '140px', expectedOverflow: 'hidden', expectWrapped: true},
   ];
   const longTitle = 'Đề kiểm tra cuối học kì I môn Toán lớp 10 năm học 2026-2027 · Trường THPT Chuyên Lê Quý Đôn';
@@ -747,6 +748,9 @@ async function checkHeaderBoundaryCases(page, baseUrl) {
     }
     issues.push(...collectHeaderGeometryIssues(audit, spec.name, {requireSaved: true}));
 
+    if (await titleInput.getAttribute('title') !== longTitle) {
+      issues.push('Di chuột lên tên đề phải đọc được toàn bộ tiêu đề vừa nhập');
+    }
     const hg = audit.headerGeometry;
     if (hg.mvpDoc.computedOverflow !== spec.expectedOverflow) {
       issues.push(`overflow kỳ vọng ${spec.expectedOverflow}, nhận ${hg.mvpDoc.computedOverflow}`);
@@ -1073,7 +1077,7 @@ async function main() {
   const ok =
     results.length === VIEWPORTS.length * THEMES.length &&
     results.every((r) => r.ok) &&
-    headerBoundaryChecks.length === 5 &&
+    headerBoundaryChecks.length === 6 &&
     headerBoundaryChecks.every((c) => c.ok) &&
     consoleErrors.length === 0 &&
     pageErrors.length === 0;
