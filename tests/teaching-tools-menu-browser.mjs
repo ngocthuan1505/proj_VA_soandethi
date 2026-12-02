@@ -12,11 +12,13 @@ try {
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  page.setDefaultTimeout(15000);
  await page.goto(base+'/#home');await page.locator('.teaching-nav summary').click();
- assert.deepEqual(await page.locator('.teaching-nav-menu button').evaluateAll(nodes => nodes.map(n => n.dataset.action)), ['design-teaching-tools']);
+ const menuActions=()=>page.locator('.teaching-nav-menu button:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.action).sort());
+ const homeActions=await menuActions();
+ assert.ok(homeActions.includes('design-teaching-tools'));
  await page.screenshot({path:path.join(data,'teaching-menu.png')});
  await page.locator('.teaching-nav-menu [data-action="design-teaching-tools"]').click();
  await page.locator('.teaching-nav summary').click();
- assert.deepEqual(await page.locator('.teaching-nav-menu button').evaluateAll(nodes => nodes.map(n => n.dataset.action)), ['design-teaching-tools']);
+ assert.ok((await menuActions()).includes('design-teaching-tools'));
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('.teaching-nav').evaluate(n=>n.open),false);
  assert.equal(await page.locator('.tm-library-page [data-action="exam-rooms"]').count(),0);
@@ -31,6 +33,14 @@ try {
  page.once('dialog',dialog=>dialog.accept());await page.locator('[data-action="tm-delete"]').click();await page.locator('.tm-empty').waitFor();
  await page.reload();await page.locator('.tm-empty').waitFor();assert.equal(await page.locator('.tm-card').count(),0);
  assert.deepEqual(errors,[]);console.log('PASS menu công cụ theo ngữ cảnh, mở ma trận, hủy/xác nhận xóa, tải lại; ảnh '+data);
+ await page.goto(base+'/?view=workspace');
+ await page.locator('.paper-scroll .paper').waitFor();
+ await page.locator('.teaching-nav summary').click();
+ const workspaceActions=await menuActions();
+ assert.deepEqual({home:homeActions,workspace:workspaceActions},{
+  home:['design-teaching-tools','exam-rooms'],
+  workspace:['design-teaching-tools','exam-analytics','exam-rooms'],
+ },'UI03 yêu cầu 2 công cụ ở Trang chủ và 3 ở Bàn soạn');
 } finally {
   try { await browser?.close(); } finally { stop(); }
 }
