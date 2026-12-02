@@ -16,7 +16,7 @@ export function checkEvidenceHTML(evidenceList,docs=[]){
  }).join('');
 }
 
-export const answerLabel=(type,answer)=>formatQuestionAnswerText(answer,type)||'Chưa kết luận';
+export const answerLabel=(type,answer)=>answer===null||answer===undefined?'Chưa kết luận':type==='truefalse'&&Array.isArray(answer)?answer.map((v,i)=>`${i+1}. ${v===true?'Đúng':v===false?'Sai':'Chưa rõ'}`).join(' · '):(formatQuestionAnswerText(answer,type)||'Chưa kết luận');
 function inlineAnswerHTML(type,answer){
  const text=answerLabel(type,answer);
  return type==='short'?renderMarkdownKatexHTML(text).replace(/^<p>([\s\S]*)<\/p>$/i,'$1'):esc(text);

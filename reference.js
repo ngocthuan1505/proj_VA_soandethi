@@ -513,9 +513,10 @@ export function dualSolutionGridHTML(q,{teacher=true}={}){
  const optionVerdicts=Array.isArray(ic.optionVerdicts)?ic.optionVerdicts:[];
  const optionVerdictsHTML=optionVerdicts.length
   ?`<div class="dual-solution-option-verdicts">${optionVerdicts.map((v,idx)=>{
-   const norm=v==='correct'||v==='incorrect'?v:'unknown';
+   const norm=v===true||v==='correct'?'correct':v===false||v==='incorrect'?'incorrect':'unknown';
    const lbl=norm==='correct'?'Đúng':norm==='incorrect'?'Sai':'Chưa rõ';
-   return `<span class="option-verdict-pill is-${norm}">${String.fromCharCode(65+idx)}: ${lbl}</span>`;
+   const optTag=qType==='truefalse'?`${String.fromCharCode(97+idx)})`:String.fromCharCode(65+idx);
+   return `<span class="option-verdict-pill is-${norm}">${optTag}: ${lbl}</span>`;
   }).join('')}</div>`
   :'';
  const needsAction=verdict==='mismatch'||verdict==='inconclusive';

@@ -129,6 +129,29 @@ test('UI01 Unit: dualSolutionGridHTML khớp BE02 verdict, modelFamily, short Ka
   assert.ok(!tfCmp.mismatchMessage.includes('NaN'));
   assert.ok(tfCmp.mismatchMessage.includes('b) Sai'));
 
+  const tfDualHtml = dualSolutionGridHTML({
+    id: 'q-tf-verdicts',
+    v: 1,
+    type: 'truefalse',
+    stem: 'Xét các mệnh đề sau.',
+    options: ['m1', 'm2', 'm3', 'm4'],
+    truthValues: [true, false, true, false],
+    answerKnown: true,
+    explanation: 'Giải thích đúng sai.',
+    independentCheck: {
+      provider: 'deepseek',
+      model: 'deepseek-reasoner',
+      verdict: 'mismatch',
+      answer: [true, true, false, false],
+      optionVerdicts: [true, false, null, 'incorrect'],
+      solution: 'Đối chiếu từng ý.',
+    },
+  }, {teacher: true});
+  assert.ok(tfDualHtml.includes('a): Đúng'));
+  assert.ok(tfDualHtml.includes('b): Sai'));
+  assert.ok(tfDualHtml.includes('c): Chưa rõ'));
+  assert.ok(tfDualHtml.includes('d): Sai'));
+
   const shortPayload = buildIndependentCheckPayload(mismatchShort, {
     provider: 'deepseek',
     model: 'deepseek-reasoner',
