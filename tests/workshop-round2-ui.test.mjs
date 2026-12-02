@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {spawn, execFileSync} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import fs from 'node:fs';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
@@ -17,23 +18,6 @@ import {
 import {buildDynamicQuickChips} from '../workbench.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const PYTHON_EXE = path.join(root, 'backend', '.venv', 'Scripts', 'python.exe');
-
-function stopProcess(proc) {
-  if (!proc || proc.killed || proc.exitCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => resolve();
-    proc.once('exit', done);
-    if (process.platform === 'win32' && proc.pid) {
-      try {
-        execFileSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
-      } catch {}
-    } else {
-      try { proc.kill('SIGKILL'); } catch {}
-    }
-    setTimeout(done, 1500);
-  });
-}
 
 async function closeBrowserCleanly(browser) {
   if (!browser) return;
@@ -215,41 +199,16 @@ test('W9 & W8 & CSS invariants: dynamic quick chips, không lưu placeholder, !i
 
 test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W8 (L02/L03 Ctrl+Z/Y) và W9 (quick chips)', async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-r2-ui-'));
-  const port = 43500 + Math.floor(Math.random() * 1000);
-  const base = `http://127.0.0.1:${port}`;
-  const pythonBin = fs.existsSync(PYTHON_EXE) ? PYTHON_EXE : 'python';
-  const server = spawn(
-    pythonBin,
-    ['-m', 'uvicorn', 'mach_backend.local_workspace:app', '--app-dir', path.join(root, 'backend', 'src'), '--host', '127.0.0.1', '--port', String(port)],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        MACH_DATA_DIR: dataDir,
-        PYTHONPATH: [path.join(root, 'backend', 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
-        NO_PROXY: '127.0.0.1,localhost',
-        PYTHONIOENCODING: 'utf-8',
-      },
-      stdio: 'ignore',
-      windowsHide: true,
-    },
-  );
+  const {base, stop} = await startWorkspaceServer(dataDir);
   let browser;
   const cleanup = async () => {
     await closeBrowserCleanly(browser);
-    await stopProcess(server);
+    stop();
     fs.rmSync(dataDir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
   };
-  t.after(cleanup);
+
 
   try {
-    for (let i = 0; i < 80; i += 1) {
-      try {
-        if ((await fetch(`${base}/api/status`)).ok) break;
-      } catch {}
-      await new Promise((r) => setTimeout(r, 100));
-    }
-
     const seedExam = {
       id: 'exam-r2-e2e',
       title: 'Đề kiểm tra Round 2 UI',
