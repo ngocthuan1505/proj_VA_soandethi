@@ -532,15 +532,47 @@ _STUDENT_REDACTED_QUESTION_FIELDS = frozenset(
         "truthValues",
         "explanation",
         "explanationDoc",
+        "solution",
         "solutionSteps",
         "rubric",
         "evidence",
         "check",
         "approval",
         "independentCheck",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "draftWarnings",
+        "isDraft",
+        "aiNotes",
+        "verification",
     }
 )
-_STUDENT_REDACTED_EXAM_FIELDS = frozenset({"chat", "history", "undo", "redo", "draftWarnings"})
+_STUDENT_REDACTED_EXAM_FIELDS = frozenset(
+    {
+        "chat",
+        "history",
+        "undo",
+        "redo",
+        "draftWarnings",
+        "isDraft",
+        "markingGuidance",
+        "notes",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "aiNotes",
+        "aiConfig",
+        "apiKey",
+        "secret",
+        "token",
+        "answerKey",
+    }
+)
 
 
 def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
