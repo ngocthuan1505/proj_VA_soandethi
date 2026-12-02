@@ -16,10 +16,63 @@ from mach_backend.ai_contract import AIError
 ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_SUBPROCESS_RUN = subprocess.run
 _ASSET_CACHE_LOCK = threading.Lock()
+_CHROME_RENDER_SEMAPHORE = threading.BoundedSemaphore(2)
 _MATH_CACHE: OrderedDict[tuple[str, str, int], str] = OrderedDict()
 _FIGURE_CACHE: OrderedDict[tuple[str, str, int], dict[str, Any]] = OrderedDict()
 _MAX_MATH_CACHE = 512
 _MAX_FIGURE_CACHE = 128
+
+
+def chrome_render_slot() -> threading.BoundedSemaphore:
+    """Giới hạn số tiến trình Chrome/Edge xuất bản chạy đồng thời để tránh nghẽn hoặc lỗi 409."""
+    return _CHROME_RENDER_SEMAPHORE
+
+
+def _stderr_snippet(exc: BaseException | None, *, limit: int = 400) -> str:
+    raw = getattr(exc, "stderr", None)
+    if isinstance(raw, bytes):
+        text = raw.decode("utf-8", errors="replace").strip()
+    elif isinstance(raw, str):
+        text = raw.strip()
+    else:
+        text = ""
+    if not text:
+        return ""
+    return text[:limit]
+
+
+def _render_error_diagnostic(
+    stage: str,
+    kind: str,
+    *,
+    chrome: str | None = None,
+    exc: BaseException | None = None,
+    cause: str | None = None,
+    attempt: int | None = None,
+) -> dict[str, Any]:
+    diag: dict[str, Any] = {"stage": stage, "kind": kind}
+    if chrome:
+        diag["browser"] = Path(chrome).name
+    if attempt is not None:
+        diag["attempts"] = attempt
+    if exc is not None:
+        diag["errorType"] = type(exc).__name__
+        rc = getattr(exc, "returncode", None)
+        if isinstance(rc, int):
+            diag["returncode"] = rc
+        stderr = _stderr_snippet(exc)
+        if stderr:
+            diag["stderr"] = stderr
+        elif str(exc).strip():
+            diag["cause"] = str(exc).strip()[:350]
+    if cause and "cause" not in diag:
+        diag["cause"] = cause[:350]
+    return diag
+
+
+def _attach_diagnostic(err: AIError, diag: dict[str, Any]) -> AIError:
+    err.__dict__["diagnostic"] = diag
+    return err
 
 
 def _cache_get(cache: OrderedDict[Any, Any], key: Any) -> Any:
@@ -93,101 +146,202 @@ def render_assets(math, figures, chrome):
             }
         data = json.dumps({"math": missing_math, "figures": missing_figures}, ensure_ascii=False)
     module = module_path.as_uri()
-    with tempfile.TemporaryDirectory(prefix="exam-assets-") as temp:
-        source = Path(temp) / "render.html"
-        source.write_text(
-            '<!doctype html><meta charset="utf-8"><pre id="input">'
-            + html.escape(data)
-            + '</pre><pre id="result"></pre><script type="module">'
-            + "import {renderExportAssets} from "
-            + json.dumps(module)
-            + ";"
-            + 'try {const input=JSON.parse(document.querySelector("#input").textContent);'
-            + "const result=await renderExportAssets(input);"
-            + 'document.querySelector("#result").textContent=JSON.stringify(result);}'
-            + 'catch(error){document.querySelector("#result").textContent='
-            + "JSON.stringify({error:error.message});}</script>",
-            encoding="utf-8",
-        )
-        base_args = [
-            chrome,
-            "--headless",
-            "--disable-gpu",
-            "--allow-file-access-from-files",
-            "--host-resolver-rules=MAP * ~NOTFOUND",
-            "--no-proxy-server",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--user-data-dir=" + str(Path(temp) / "profile"),
-            "--virtual-time-budget=500",
-            "--dump-dom",
-            source.as_uri(),
-        ]
-        try:
+    html_payload = (
+        '<!doctype html><meta charset="utf-8"><pre id="input">'
+        + html.escape(data)
+        + '</pre><pre id="result"></pre><script type="module">'
+        + "import {renderExportAssets} from "
+        + json.dumps(module)
+        + ";"
+        + 'try {const input=JSON.parse(document.querySelector("#input").textContent);'
+        + "const result=await renderExportAssets(input);"
+        + 'document.querySelector("#result").textContent=JSON.stringify(result);}'
+        + 'catch(error){document.querySelector("#result").textContent='
+        + "JSON.stringify({error:error.message});}</script>"
+    )
+
+    def _run_once(*, use_no_sandbox: bool) -> Any:
+        with tempfile.TemporaryDirectory(prefix="exam-assets-", ignore_cleanup_errors=True) as temp:
+            source = Path(temp) / "render.html"
+            source.write_text(html_payload, encoding="utf-8")
+            tail_args = [
+                "--disable-gpu",
+                "--allow-file-access-from-files",
+                "--host-resolver-rules=MAP * ~NOTFOUND",
+                "--no-proxy-server",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--user-data-dir=" + str(Path(temp) / "profile"),
+                "--virtual-time-budget=5000",
+                "--dump-dom",
+                source.as_uri(),
+            ]
+            args = (
+                [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
+                if use_no_sandbox
+                else [chrome, "--headless", *tail_args]
+            )
+            with _CHROME_RENDER_SEMAPHORE:
+                return subprocess.run(
+                    args,
+                    capture_output=True,
+                    timeout=90,
+                    check=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+
+    attempts = 0
+    last_exc: BaseException | None = None
+    result: Any = None
+    try:
+        for attempt_idx in range(2):
+            attempts = attempt_idx + 1
+            use_no_sandbox = attempt_idx == 1 and os.name != "nt"
             try:
-                output = subprocess.run(
-                    base_args,
-                    capture_output=True,
-                    timeout=90,
-                    check=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                output = _run_once(use_no_sandbox=use_no_sandbox)
+            except subprocess.SubprocessError as exc:
+                last_exc = exc
+                if attempt_idx == 0:
+                    continue
+                err = _attach_diagnostic(
+                    AIError(
+                        "export_render_failed",
+                        "Chưa dựng được công thức/hình do lỗi trình duyệt cục bộ. "
+                        "Nội dung đề được giữ nguyên.",
+                        http_status=502,
+                    ),
+                    _render_error_diagnostic(
+                        "render_assets",
+                        "browser_render_error",
+                        chrome=chrome,
+                        exc=exc,
+                        attempt=attempts,
+                    ),
                 )
-            except subprocess.SubprocessError:
-                if os.name == "nt":
-                    raise
-                retry_args = [
-                    chrome,
-                    "--headless",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                    *base_args[2:],
-                ]
-                output = subprocess.run(
-                    retry_args,
-                    capture_output=True,
-                    timeout=90,
-                    check=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                raise err from exc
+            raw_stdout = output.stdout
+            decoded = (
+                raw_stdout.decode("utf-8", errors="replace")
+                if isinstance(raw_stdout, bytes)
+                else str(raw_stdout or "")
+            )
+            match = re.search(r'<pre id="result">(.*?)</pre>', decoded, re.S)
+            raw_json = html.unescape(match[1]).strip() if match else ""
+            if not raw_json:
+                last_exc = ValueError("empty_render_result")
+                if attempt_idx == 0:
+                    continue
+                err = _attach_diagnostic(
+                    AIError(
+                        "export_render_failed",
+                        "Chưa dựng được công thức/hình trong thời hạn. "
+                        "Nội dung đề được giữ nguyên.",
+                        http_status=502,
+                    ),
+                    _render_error_diagnostic(
+                        "render_assets",
+                        "empty_render_output",
+                        chrome=chrome,
+                        exc=last_exc,
+                        cause="Trình duyệt kết thúc nhưng chưa ghi dữ liệu #result.",
+                        attempt=attempts,
+                    ),
                 )
-            match = re.search(r'<pre id="result">(.*?)</pre>', output.stdout.decode("utf-8"), re.S)
-            result = json.loads(html.unescape(match[1])) if match else None
-            if (
-                not isinstance(result, dict)
-                or result.get("error")
-                or set(result) != {"math", "figures"}
-            ):
-                raise AIError(
+                raise err from last_exc
+            try:
+                result = json.loads(raw_json)
+            except ValueError as exc:
+                last_exc = exc
+                if attempt_idx == 0:
+                    continue
+                err = _attach_diagnostic(
+                    AIError(
+                        "export_render_failed",
+                        "Chưa dựng được công thức/hình: dữ liệu phản hồi không hợp lệ.",
+                        http_status=502,
+                    ),
+                    _render_error_diagnostic(
+                        "render_assets",
+                        "malformed_render_output",
+                        chrome=chrome,
+                        exc=exc,
+                        attempt=attempts,
+                    ),
+                )
+                raise err from exc
+            break
+
+        if (
+            not isinstance(result, dict)
+            or result.get("error")
+            or set(result) != {"math", "figures"}
+        ):
+            reason = str((result or {}).get("error", "không có kết quả"))[:350]
+            is_input_error = isinstance(result, dict) and bool(result.get("error"))
+            err = _attach_diagnostic(
+                AIError(
                     "export_render_failed",
-                    "Chưa dựng được công thức/hình: "
-                    + str((result or {}).get("error", "không có kết quả"))[:350],
-                )
-            if not use_cache:
-                return result
-            fresh_math = result.get("math") or {}
-            fresh_figures = result.get("figures") or []
-            if len(fresh_figures) != len(missing_fig_keys):
-                raise AIError(
+                    "Chưa dựng được công thức/hình: " + reason,
+                    http_status=422 if is_input_error else 502,
+                ),
+                _render_error_diagnostic(
+                    "render_assets",
+                    "render_input_error" if is_input_error else "invalid_render_payload",
+                    chrome=chrome,
+                    cause=reason,
+                    attempt=attempts,
+                ),
+            )
+            raise err
+        if not use_cache:
+            return result
+        fresh_math = result.get("math") or {}
+        fresh_figures = result.get("figures") or []
+        if len(fresh_figures) != len(missing_fig_keys):
+            err = _attach_diagnostic(
+                AIError(
                     "export_render_failed",
                     "Chưa dựng đủ hình vẽ cho bản xuất.",
-                )
-            for latex, mathml in fresh_math.items():
-                _cache_put(_MATH_CACHE, (chrome, latex, render_mtime), mathml, _MAX_MATH_CACHE)
-            for fig_key, rendered_fig in zip(missing_fig_keys, fresh_figures, strict=True):
-                _cache_put(
-                    _FIGURE_CACHE,
-                    (chrome, fig_key, render_mtime),
-                    dict(rendered_fig),
-                    _MAX_FIGURE_CACHE,
-                )
-                cached_figures[fig_key] = dict(rendered_fig)
-            return {
-                "math": {**cached_math, **fresh_math},
-                "figures": [dict(cached_figures[key]) for key in fig_keys],
-            }
-        except AIError:
-            raise
-        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
-            raise AIError(
+                    http_status=502,
+                ),
+                _render_error_diagnostic(
+                    "render_assets",
+                    "missing_figures",
+                    chrome=chrome,
+                    cause=f"Kỳ vọng {len(missing_fig_keys)} hình, nhận {len(fresh_figures)}.",
+                    attempt=attempts,
+                ),
+            )
+            raise err
+        for latex, mathml in fresh_math.items():
+            _cache_put(_MATH_CACHE, (chrome, latex, render_mtime), mathml, _MAX_MATH_CACHE)
+        for fig_key, rendered_fig in zip(missing_fig_keys, fresh_figures, strict=True):
+            _cache_put(
+                _FIGURE_CACHE,
+                (chrome, fig_key, render_mtime),
+                dict(rendered_fig),
+                _MAX_FIGURE_CACHE,
+            )
+            cached_figures[fig_key] = dict(rendered_fig)
+        return {
+            "math": {**cached_math, **fresh_math},
+            "figures": [dict(cached_figures[key]) for key in fig_keys],
+        }
+    except AIError:
+        raise
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        err = _attach_diagnostic(
+            AIError(
                 "export_render_failed",
                 "Chưa dựng được công thức/hình trong thời hạn. Nội dung đề được giữ nguyên.",
-            ) from None
+                http_status=502,
+            ),
+            _render_error_diagnostic(
+                "render_assets",
+                "unexpected_render_error",
+                chrome=chrome,
+                exc=exc,
+                attempt=attempts or 1,
+            ),
+        )
+        raise err from exc
