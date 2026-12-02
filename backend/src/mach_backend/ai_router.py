@@ -1260,13 +1260,12 @@ class FixedTaskRouter:
             # AGY chạy Gemini vẫn là cùng họ Gemini; đổi key/model không thành kiểm chéo.
             base = [name for name in base if model_family(name) != model_family(gen)]
         base.sort(key=tier)
-        if not needs_vision:
-            # Ollama là tầng dự phòng cuối cùng hoàn toàn offline.
-            base = [name for name in base if name != "ollama"] + ["ollama"]
-        else:
-            ollama_tail = [name for name in base if name.startswith("ollama")]
-            non_ollama = [name for name in base if not name.startswith("ollama")]
-            base = non_ollama + ollama_tail
+        # Ollama là tầng dự phòng cuối cùng hoàn toàn offline (chỉ giữ nếu còn sau lọc).
+        ollama_tail = [name for name in base if name.startswith("ollama")]
+        non_ollama = [name for name in base if not name.startswith("ollama")]
+        if not needs_vision and "ollama" in ollama_tail:
+            ollama_tail = [name for name in ollama_tail if name != "ollama"] + ["ollama"]
+        base = non_ollama + ollama_tail
         return base
 
     async def __call__(
