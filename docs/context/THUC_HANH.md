@@ -1749,3 +1749,7 @@ Chạy `node tests/ui02-assistant-browser.mjs` với Chrome và Python của bac
 | 1366 × 768 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1366.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1366.png) |
 | 1440 × 900 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1440.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1440.png) |
 | 768 × 720 | [Xem ảnh](../testing/evidence/ui02/ui02-light-768.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-768.png) |
+
+### 03/12/2026 · BE08 — đối chiếu bàn soạn với bản in
+
+Khi mở cùng dữ liệu với đề mẫu BE08, bàn soạn đã thiếu hàng tiêu đề của bảng có trường headers và gán nhãn thư viện cho bảng trạm đo. Đã sửa cả tên bảng, nhãn biểu đồ, hộp sửa số liệu và nội dung bảng gửi vào hội thoại. Bảng có tiêu đề nằm trực tiếp trong hàng đầu vẫn hiển thị được. Chrome đã mở lại đề bốn dạng, xác nhận tên bảng, ba tiêu đề cột và ảnh ở ô giữa M1 và 83. Nhóm core/reference/UV61/UV63 đạt 59/59. [Ảnh bàn soạn sau sửa](../testing/evidence/be08/ban-soan-co-tieu-de.png). Bản xuất đối chiếu nằm ở commit backend 6d073cf. Phần này chờ review độc lập.
