@@ -1,5 +1,9 @@
 """Kiểu dữ liệu và kiểm tra câu hỏi sinh mới hoặc giải lại."""
 
+import re
+import threading
+import unicodedata
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -20,11 +24,206 @@ from mach_backend.ai_contract import (
 
 MAX_MATRIX_QUESTIONS = 60
 QuestionType = Literal["mcq", "essay", "short", "truefalse"]
+CurriculumMode = Literal["gdpt2018", "custom_source"]
 Choice = Annotated[int, Field(ge=0, le=3)]
 ShortAnswer = Annotated[str, Field(min_length=1, max_length=1000)]
 type Answer = Choice | ShortAnswer | tuple[bool, bool, bool, bool] | None
 PointsQ4 = Annotated[int, Field(ge=1, le=40)]
 EvidenceList = Annotated[tuple[Evidence, ...], Field(max_length=12)]
+
+_OUTDATED_GDPT2018_MATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "phương trình bậc hai trên tập số phức",
+        re.compile(
+            r"\b(?:phương\s+trình\s+bậc\s+hai\s+(?:với\s+hệ\s+số\s+thực\s+)?trên\s+tập"
+            r"(?:\s+hợp)?\s+số\s+phức|phuong\s+trinh\s+bac\s+hai\s+tren\s+tap(?:\s+hop)?\s+so\s+phuc)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "môđun số phức",
+        re.compile(
+            r"\b(?:mô[\s-]*đun|modun|module)\s+(?:của\s+)?số\s+phức\b|"
+            r"\b(?:mo[\s-]*dun|modun)\s+(?:cua\s+)?so\s+phuc\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "số phức liên hợp",
+        re.compile(r"\b(?:số\s+phức\s+liên\s+hợp|so\s+phuc\s+lien\s+hop)\b", re.IGNORECASE),
+    ),
+    (
+        "số phức",
+        re.compile(r"\b(?:số\s+phức|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
+    ),
+    (
+        "số ảo",
+        re.compile(
+            r"\b(?:số\s+ảo|đơn\s+vị\s+ảo|phần\s+ảo|so\s+ao|don\s+vi\s+ao)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_CHECK_SOLVER_META_LOCK = threading.Lock()
+_CHECK_SOLVER_META: dict[UUID, dict[str, Any]] = {}
+
+
+def normalize_curriculum_mode(value: Any, *, strict: bool = False) -> CurriculumMode:
+    """Chuẩn hóa chế độ chương trình: 'gdpt2018' (mặc định) hoặc 'custom_source'."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return "gdpt2018"
+    if isinstance(value, str):
+        token = value.strip().casefold()
+        if token == "gdpt2018":
+            return "gdpt2018"
+        if token == "custom_source":
+            return "custom_source"
+    if strict:
+        raise AIError(
+            "invalid_curriculum_mode",
+            "Chế độ chương trình chỉ nhận 'gdpt2018' hoặc 'custom_source'.",
+        )
+    return "gdpt2018"
+
+
+def _is_math_subject(subject: str) -> bool:
+    norm = unicodedata.normalize("NFD", str(subject or "").strip().casefold().replace("đ", "d"))
+    ascii_subj = "".join(ch for ch in norm if not unicodedata.combining(ch))
+    return not ascii_subj or "toan" in ascii_subj or "math" in ascii_subj
+
+
+def find_gdpt2018_outdated_terms(text: str, *, subject: str = "", grade: Any = None) -> list[str]:
+    """Phát hiện nội dung cũ đã bỏ khỏi GDPT 2018 (ví dụ số phức ở Toán lớp 12)."""
+    cleaned = unicodedata.normalize("NFC", str(text or ""))
+    if not cleaned.strip():
+        return []
+    if not _is_math_subject(subject):
+        return []
+    _ = grade
+    found: list[str] = []
+    for label, pattern in _OUTDATED_GDPT2018_MATH_RULES:
+        if pattern.search(cleaned):
+            # Không lặp nhãn con nếu cụm dài hơn đã khớp đúng vùng kiến thức này.
+            if label == "số phức" and any("số phức" in item for item in found):
+                continue
+            found.append(label)
+    return found
+
+
+def validate_gdpt2018_text(
+    text: str,
+    *,
+    subject: str = "",
+    grade: Any = None,
+    curriculum_mode: Any = "gdpt2018",
+    context_label: str = "",
+) -> None:
+    """Chặn kiến thức cũ đã bỏ khỏi GDPT 2018 khi không bật chế độ nguồn ngoài SGK."""
+    if normalize_curriculum_mode(curriculum_mode) == "custom_source":
+        return
+    terms = find_gdpt2018_outdated_terms(text, subject=subject, grade=grade)
+    if not terms:
+        return
+    prefix = f"{context_label}: " if context_label else ""
+    joined = ", ".join(terms)
+    raise AIError(
+        "outdated_curriculum",
+        f"{prefix}phát hiện nội dung cũ đã bỏ khỏi chương trình GDPT 2018 ({joined}). "
+        "Vui lòng thay nội dung thuộc GDPT 2018 hoặc bật chế độ 'Dùng tài liệu ngoài thay SGK' "
+        "(custom_source).",
+    )
+
+
+def gdpt2018_prompt_guard(
+    curriculum_mode: Any = "gdpt2018", *, subject: str = "", grade: Any = None
+) -> str:
+    """Tạo chỉ dẫn prompt theo chế độ GDPT 2018 hoặc tài liệu giáo trình ngoài."""
+    mode = normalize_curriculum_mode(curriculum_mode)
+    if mode == "custom_source":
+        return (
+            " CHẾ ĐỘ TÀI LIỆU NGOÀI SGK (custom_source): Giáo viên dùng giáo trình/tài liệu ngoài "
+            "(như Cambridge, IB hoặc tài liệu chuyên đề riêng) thay cho SGK KNTT/GDPT 2018. "
+            "Bám sát phạm vi chủ đề và tài liệu giáo viên đã cung cấp, "
+            "không ép gò bó theo SGK KNTT."
+        )
+    grade_str = str(grade or "").strip()
+    math_note = (
+        " Đặc biệt với Toán lớp 12 GDPT 2018: TUYỆT ĐỐI KHÔNG ra câu hỏi hay lời giải về "
+        "số phức, số ảo, môđun số phức hoặc phương trình bậc hai trên tập số phức "
+        "(các nội dung đã bỏ)."
+        if _is_math_subject(subject) and (not grade_str or "12" in grade_str)
+        else " Với môn Toán GDPT 2018: TUYỆT ĐỐI KHÔNG dùng kiến thức cũ đã bỏ như số phức, số ảo."
+        if _is_math_subject(subject)
+        else ""
+    )
+    return (
+        " BỘ LỌC CHƯƠNG TRÌNH GDPT 2018: Chỉ dùng kiến thức thuộc Chương trình "
+        "GDPT 2018 hiện hành; không đưa nội dung cũ đã loại bỏ khỏi chương trình." + math_note
+    )
+
+
+def strict_teacher_prompt_guard(strict_teacher_only: bool) -> str:
+    """Tạo chỉ dẫn khóa nguồn giáo viên khi strictTeacherOnly=true."""
+    if not strict_teacher_only:
+        return ""
+    return (
+        " CHẾ ĐỘ KHÓA NGUỒN GIÁO VIÊN (strictTeacherOnly=true): CHỈ được sinh câu hỏi, đáp án và "
+        "lời giải bám trực tiếp tài liệu nguồn giáo viên đã chọn kèm trích dẫn hợp lệ; "
+        "TUYỆT ĐỐI KHÔNG bịa kiến thức hoặc trích dẫn ngoài nguồn."
+    )
+
+
+def format_batch_matrix_labels(
+    slots: Sequence[Any],
+    level_names: Sequence[str] = ("Nhận biết", "Thông hiểu", "Vận dụng", "Vận dụng cao"),
+) -> tuple[str, str]:
+    """Rút gọn nhãn chủ đề ma trận và mức nhận thức cho sự kiện tiến độ SSE."""
+    topics: list[str] = []
+    levels: list[int] = []
+    for slot in slots:
+        raw_topic = (
+            slot.get("topic") if isinstance(slot, dict) else getattr(slot, "topic", "")
+        ) or ""
+        topic = str(raw_topic).strip()
+        if topic and topic not in topics:
+            topics.append(topic)
+        raw_level = slot.get("level") if isinstance(slot, dict) else getattr(slot, "level", None)
+        if type(raw_level) is int and 0 <= raw_level < len(level_names) and raw_level not in levels:
+            levels.append(raw_level)
+    if not topics:
+        topic_label = "Chủ đề ma trận"
+    elif len(topics) <= 3:
+        topic_label = ", ".join(topics)
+    else:
+        topic_label = f"{', '.join(topics[:3])} (+{len(topics) - 3})"
+    level_label = (
+        " / ".join(level_names[idx] for idx in sorted(levels)) if levels else level_names[0]
+    )
+    return topic_label, level_label
+
+
+def register_check_solver_meta(
+    job_id: UUID,
+    *,
+    provider: str = "",
+    model: str = "",
+    option_verdicts: Sequence[str] = (),
+) -> None:
+    """Lưu tạm metadata kênh giải độc lập theo jobId để validate_check gắn vào CheckReport."""
+    with _CHECK_SOLVER_META_LOCK:
+        if len(_CHECK_SOLVER_META) >= 256:
+            _CHECK_SOLVER_META.pop(next(iter(_CHECK_SOLVER_META)))
+        _CHECK_SOLVER_META[job_id] = {
+            "provider": str(provider or "").strip(),
+            "model": str(model or "").strip(),
+            "optionVerdicts": tuple(option_verdicts),
+        }
+
+
+def _pop_check_solver_meta(job_id: UUID) -> dict[str, Any]:
+    with _CHECK_SOLVER_META_LOCK:
+        return _CHECK_SOLVER_META.pop(job_id, {})
 
 
 def points_p100(item: Any) -> int:
@@ -118,6 +317,8 @@ class MatrixRepairTarget(ContractModel):
 
 class GenerateJob(AIJob, GenerationPlan):
     repairTarget: MatrixRepairTarget | None = Field(default=None, exclude_if=lambda v: v is None)
+    curriculumMode: CurriculumMode = Field(default="gdpt2018", exclude_if=lambda v: v == "gdpt2018")
+    strictTeacherOnly: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @property
     def generation_slots(self) -> tuple[ExamSlot, ...]:
@@ -148,6 +349,32 @@ class RubricStep(ContractModel):
         return data
 
 
+class IndependentCheck(ContractModel):
+    provider: Annotated[str, Field(max_length=120)] = ""
+    model: Annotated[str, Field(max_length=160)] = ""
+    answer: Answer = None
+    solution: Annotated[str, Field(max_length=12000)] = ""
+    optionVerdicts: Annotated[
+        tuple[Literal["correct", "incorrect", "unknown"], ...], Field(max_length=8)
+    ] = ()
+    matched: bool = False
+    uncertain: bool = False
+
+    @field_validator("answer", mode="before")
+    @classmethod
+    def _coerce_answer(cls, value: Any) -> Any:
+        if isinstance(value, list) and len(value) == 4 and all(type(x) is bool for x in value):
+            return tuple(value)
+        return value
+
+    @field_validator("optionVerdicts", mode="before")
+    @classmethod
+    def _coerce_verdicts(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+
 class GeneratedQuestion(ExamSlot):
     stem: BlockText
     options: Annotated[tuple[BlockText, ...], Field(max_length=4)]
@@ -158,6 +385,7 @@ class GeneratedQuestion(ExamSlot):
     )
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
     evidence: EvidenceList
+    independentCheck: IndependentCheck | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator("solutionSteps", mode="before")
     @classmethod
@@ -200,6 +428,7 @@ class CheckProposal(JobIdentity):
 class CheckReport(CheckProposal):
     comparison: Literal["agrees", "disagrees", "needs_review"]
     method: Literal["local_arithmetic", "model"] = "model"
+    independentCheck: IndependentCheck | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 def _plan_totals_ok(slots: tuple[ExamSlot, ...]) -> bool:
@@ -237,6 +466,24 @@ def validate_generation_plan(job: GenerateJob) -> None:
     ids = [slot.slotId for slot in job.slots if slot.slotId is not None]
     if len(set(ids)) != len(ids):
         raise AIError("invalid_plan", "Mã slot phải duy nhất trong ma trận đã duyệt.")
+    if job.strictTeacherOnly and not job.sources:
+        raise AIError(
+            "missing_source",
+            "Đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly); "
+            "cần chọn tài liệu nguồn của giáo viên trước khi sinh đề.",
+        )
+    if normalize_curriculum_mode(job.curriculumMode) == "gdpt2018":
+        for idx, slot in enumerate(job.slots, 1):
+            combined = " ".join(
+                part for part in (slot.topic, slot.chapter or "", slot.requirement or "") if part
+            )
+            validate_gdpt2018_text(
+                combined,
+                subject=job.subject,
+                grade=job.grade,
+                curriculum_mode=job.curriculumMode,
+                context_label=f"Mục ma trận {idx}",
+            )
     if job.repairTarget is not None:
         _ = job.generation_slots
 
@@ -350,7 +597,36 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
             )
         for step in question.rubric:
             validate_ai_text(step.text)
-        validate_evidence(job, question.evidence)
+        if job.strictTeacherOnly:
+            if not job.sources:
+                raise AIError(
+                    "missing_source",
+                    "Đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly); "
+                    "không thể sinh câu khi thiếu nguồn giáo viên.",
+                )
+            validate_evidence(job, question.evidence, allow_missing=False)
+        else:
+            validate_evidence(job, question.evidence)
+        if normalize_curriculum_mode(job.curriculumMode) == "gdpt2018":
+            full_text = "\n".join(
+                [
+                    question.topic,
+                    question.chapter or "",
+                    question.requirement or "",
+                    question.stem,
+                    *question.options,
+                    question.explanation,
+                    *(question.solutionSteps or ()),
+                    *(step.text for step in question.rubric),
+                ]
+            )
+            validate_gdpt2018_text(
+                full_text,
+                subject=job.subject,
+                grade=job.grade,
+                curriculum_mode=job.curriculumMode,
+                context_label=f"Câu {index}",
+            )
     return proposal
 
 
@@ -373,4 +649,28 @@ def validate_check(job: CheckJob, raw: str, saved_answer: Answer) -> CheckReport
         and saved_answer is not None
     ):
         comparison = "agrees" if proposal.answer == saved_answer else "disagrees"
-    return CheckReport.model_validate({**proposal.model_dump(), "comparison": comparison})
+    solver_meta = _pop_check_solver_meta(job.jobId)
+    matched = comparison == "agrees"
+    if (
+        not proposal.uncertain
+        and question.type == "short"
+        and isinstance(saved_answer, str)
+        and isinstance(proposal.answer, str)
+    ):
+        matched = proposal.answer.strip().casefold() == saved_answer.strip().casefold()
+    independent_check = IndependentCheck(
+        provider=str(solver_meta.get("provider") or ""),
+        model=str(solver_meta.get("model") or ""),
+        answer=proposal.answer,
+        solution=proposal.explanation,
+        optionVerdicts=tuple(solver_meta.get("optionVerdicts") or ()),
+        matched=matched,
+        uncertain=bool(proposal.uncertain),
+    )
+    return CheckReport.model_validate(
+        {
+            **proposal.model_dump(),
+            "comparison": comparison,
+            "independentCheck": independent_check.model_dump(mode="python"),
+        }
+    )
