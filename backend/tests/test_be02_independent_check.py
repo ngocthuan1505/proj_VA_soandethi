@@ -38,9 +38,10 @@ from mach_backend.auto_create import (
 )
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.latex_export import export_exam_latex
+from mach_backend.local_documents import exam_html
 from mach_backend.matrix_agent import run_matrix_agent
 from mach_backend.share_snapshot import snapshot
-from mach_backend.word_export import export_docx
+from mach_backend.word_export import export_docx, export_inputs
 from mach_backend.workspace_agent import AgentGeneration
 from mach_backend.workspace_store import WorkspaceStore
 
@@ -894,3 +895,121 @@ def test_be02_matrix_agent_short_equiv_and_essay_inconclusive() -> None:
     assert essay_ic["matched"] is None
     assert essay_ic["uncertain"] is True
     assert essay_ic["modelFamily"] == "deepseek"
+
+
+def test_be02_html_teacher_renders_independent_check_and_student_strips_100_percent() -> None:
+    exam = {
+        "id": str(uuid4()),
+        "revision": 2,
+        "title": "Đề kiểm HTML/PDF giải độc lập BE02",
+        "school": "THPT Mẫu",
+        "subject": "Toán",
+        "grade": "11",
+        "minutes": 45,
+        "questions": [
+            {
+                "id": "q-html-mismatch",
+                "v": 1,
+                "type": "mcq",
+                "points": 3.0,
+                "stem": "Tính $2 + 3$.",
+                "options": ["4", "5", "6", "7"],
+                "answer": 0,
+                "explanation": "BI_MAT_HTML_Q1",
+                "independentCheck": {
+                    "provider": "agy_orchestrator",
+                    "model": "claude-sonnet-4-6",
+                    "modelFamily": "claude",
+                    "answer": 1,
+                    "solution": "BI_MAT_IND_Q1: $2 + 3 = 5$.",
+                    "verdict": "mismatch",
+                    "matched": False,
+                    "uncertain": False,
+                },
+            },
+            {
+                "id": "q-html-short",
+                "v": 1,
+                "type": "short",
+                "points": 3.0,
+                "stem": "Viết $50\\%$ dạng thập phân.",
+                "options": [],
+                "answer": "0,5",
+                "answerText": "0,5",
+                "explanation": "BI_MAT_HTML_Q2",
+                "independentCheck": {
+                    "provider": "deepseek_chat",
+                    "model": "deepseek-chat",
+                    "modelFamily": "deepseek",
+                    "answer": r"$\frac{1}{2}$",
+                    "solution": r"BI_MAT_IND_Q2: $50\% = \frac{1}{2}$.",
+                    "verdict": "matched",
+                    "matched": True,
+                    "uncertain": False,
+                },
+            },
+            {
+                "id": "q-html-essay",
+                "v": 1,
+                "type": "essay",
+                "points": 4.0,
+                "stem": "Giải phương trình $2x = 6$.",
+                "options": [],
+                "explanation": "BI_MAT_HTML_Q3",
+                "rubric": [{"text": "BI_MAT_RUBRIC_Q3", "points": 4.0}],
+                "independentCheck": {
+                    "provider": "agy_orchestrator",
+                    "model": "hydrogen-medium",
+                    "modelFamily": "gemini",
+                    "answer": None,
+                    "solution": "BI_MAT_IND_Q3: $x = 3$.",
+                    "verdict": "inconclusive",
+                    "matched": None,
+                    "uncertain": True,
+                    "reason": "Câu tự luận cần giáo viên đối chiếu theo barem.",
+                },
+            },
+        ],
+    }
+
+    # export_inputs bản giáo viên phải gom cả công thức trong independentCheck.answer & solution
+    teacher_formulas, _ = export_inputs(exam, True)
+    assert r"\frac{1}{2}" in teacher_formulas
+    assert "x = 3" in teacher_formulas
+    rendered_math = {latex: f"<math>{latex}</math>" for latex in teacher_formulas}
+
+    html_teacher = exam_html(
+        exam,
+        True,
+        "http://testserver",
+        rendered_math=rendered_math,
+    )
+    assert "Đối chiếu giải độc lập" in html_teacher
+    assert 'data-independent-verdict="mismatch"' in html_teacher
+    assert 'data-independent-verdict="matched"' in html_teacher
+    assert 'data-independent-verdict="inconclusive"' in html_teacher
+    assert "Lệch đáp án" in html_teacher
+    assert "Khớp đáp án" in html_teacher
+    assert "Chưa đủ căn cứ (cần giáo viên đối chiếu)" in html_teacher
+    assert "claude-sonnet-4-6" in html_teacher
+    assert "họ gemini" in html_teacher
+    assert "Câu tự luận cần giáo viên đối chiếu theo barem." in html_teacher
+    assert "<math>\\frac{1}{2}</math>" in html_teacher
+    assert '<div class="ind-check-reason">' in html_teacher
+    assert "theo barem.</p></div>" in html_teacher
+
+    # Bản học sinh lọc sạch 100% independentCheck và không gom công thức của independentCheck
+    student_formulas, _ = export_inputs(exam, False)
+    assert r"\frac{1}{2}" not in student_formulas
+    assert "x = 3" not in student_formulas
+    student_math = {latex: f"<math>{latex}</math>" for latex in student_formulas}
+    html_student = exam_html(
+        exam,
+        False,
+        "http://testserver",
+        rendered_math=student_math,
+    )
+    assert "independent-check" not in html_student
+    assert "Đối chiếu giải độc lập" not in html_student
+    for secret in ("BI_MAT_HTML_", "BI_MAT_IND_", "BI_MAT_RUBRIC_"):
+        assert secret not in html_student

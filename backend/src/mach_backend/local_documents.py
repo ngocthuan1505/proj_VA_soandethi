@@ -23,7 +23,12 @@ from pypdf import PdfReader, apply_configuration
 from pypdf.errors import PyPdfError
 
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import saved_answer, saved_answer_label
+from mach_backend.ai_questions import (
+    resolve_independent_verdict,
+    saved_answer,
+    saved_answer_label,
+)
+from mach_backend.ai_router import attach_error_diagnostic
 from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
@@ -842,6 +847,71 @@ def exam_html(
                     )
                     + "</ul>"
                 )
+            ind = q.get("independentCheck")
+            if isinstance(ind, dict) and ind:
+                ind_verdict = resolve_independent_verdict(ind)
+                provider = str(ind.get("provider") or "").strip()
+                model = str(ind.get("model") or "").strip()
+                model_family = str(ind.get("modelFamily") or "").strip()
+                source_parts = [p for p in (provider, model) if p]
+                if (
+                    model_family
+                    and model_family.casefold()
+                    not in {"unknown", "local_verifier", "local_arithmetic"}
+                    and all(model_family.casefold() not in p.casefold() for p in source_parts)
+                ):
+                    source_parts.append(f"họ {model_family}")
+                source_model = " · ".join(source_parts)
+                status_label = (
+                    "Khớp đáp án"
+                    if ind_verdict == "matched"
+                    else (
+                        "Lệch đáp án"
+                        if ind_verdict == "mismatch"
+                        else "Chưa đủ căn cứ (cần giáo viên đối chiếu)"
+                    )
+                )
+                ind_parts = [
+                    '<p class="ind-check-head"><b>Đối chiếu giải độc lập'
+                    + (f" ({plain(source_model)})" if source_model else "")
+                    + f":</b> <i>{plain(status_label)}</i></p>"
+                ]
+                raw_ind_ans = ind.get("answer")
+                if raw_ind_ans is not None:
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    if q_type_norm == "mcq" and type(raw_ind_ans) is int and 0 <= raw_ind_ans < 8:
+                        ind_ans_html = plain(chr(65 + raw_ind_ans))
+                    elif q_type_norm == "truefalse" and isinstance(raw_ind_ans, (list, tuple)):
+                        ind_ans_html = plain(
+                            " · ".join(
+                                f"{chr(97 + idx)}) {'Đúng' if val else 'Sai'}"
+                                for idx, val in enumerate(raw_ind_ans[:4])
+                            )
+                        )
+                    else:
+                        ind_ans_text = str(raw_ind_ans).strip()
+                        ind_ans_html = field(ind_ans_text, None) if ind_ans_text else ""
+                    if ind_ans_html:
+                        ind_parts.append(
+                            f'<div class="ind-check-row"><b>Kết quả đối chiếu:</b> '
+                            f"{ind_ans_html}</div>"
+                        )
+                ind_sol = str(ind.get("solution") or ind.get("explanation") or "").strip()
+                if ind_sol:
+                    ind_parts.append(
+                        f'<div class="ind-check-row"><b>Lời giải đối chiếu:</b> '
+                        f"{field(ind_sol, None)}</div>"
+                    )
+                ind_reason = str(ind.get("reason") or "").strip()
+                if ind_reason and ind_verdict == "inconclusive" and ind_reason not in ind_sol:
+                    ind_parts.append(
+                        f'<div class="ind-check-reason"><b>Ghi chú đối chiếu:</b> '
+                        f"{field(ind_reason, None)}</div>"
+                    )
+                body += (
+                    f'<div class="independent-check is-{ind_verdict}" '
+                    f'data-independent-verdict="{ind_verdict}">' + "".join(ind_parts) + "</div>"
+                )
             approval, verification = q.get("approval") or {}, q.get("check") or {}
             approved = q.get("v") is not None and (
                 (approval.get("version") == q["v"] and approval.get("status") == "approved")
@@ -886,7 +956,19 @@ def exam_html(
             latex = html.unescape(match["text"].replace("<br>", "\n"))
             mathml = rendered_math.get(latex)
             if mathml is None:
-                raise AIError("export_render_failed", "Thiếu công thức đã dựng; chưa xuất tệp.")
+                err = AIError(
+                    "export_render_failed",
+                    "Thiếu công thức đã dựng; chưa xuất tệp.",
+                    http_status=502,
+                )
+                attach_error_diagnostic(
+                    err,
+                    {
+                        "stage": "embed_math",
+                        "missingLatex": latex[:80],
+                    },
+                )
+                raise err
             if match["display"] == "true":
                 mathml = mathml.replace("<math ", '<math display="block" ', 1)
             return mathml
@@ -972,7 +1054,21 @@ def exam_html(
         "white-space:pre-wrap;tab-size:4;overflow-wrap:normal;word-break:normal}"
         ".passage{border:1px solid #cbd5e1;border-left:4px solid #0f4c81;background:#f8fafc;"
         "padding:10px 14px;border-radius:6px;margin:12px 0}"
-        ".passage-lead{margin:4px 0}"
+        + (
+            ".independent-check{border:1px solid #cbd5e1;border-left:4px solid #0f4c81;"
+            "background:#f8fafc;padding:8px 12px;border-radius:6px;margin:8px 0;"
+            "font-size:11.5pt;break-inside:avoid}"
+            ".independent-check.is-matched{border-left-color:#15803d;background:#f0fdf4}"
+            ".independent-check.is-mismatch{border-left-color:#b45309;background:#fffbeb}"
+            ".independent-check.is-inconclusive{border-left-color:#64748b;background:#f8fafc}"
+            ".independent-check p{margin:3px 0}"
+            ".ind-check-row p,.ind-check-reason p{display:inline;margin:0}"
+            ".ind-check-head{color:#0f4c81}"
+            ".ind-check-reason{color:#475569;font-size:10.5pt;margin:3px 0}"
+            if teacher
+            else ""
+        )
+        + ".passage-lead{margin:4px 0}"
         ".exam-part-heading,.choice-track-heading{font-size:1.08em;font-weight:700;"
         "color:#0f4c81;margin:16px 0 8px;break-after:avoid}"
         ".choice-track-banner{border:2px solid #0f4c81;background:#eff6ff;color:#0f172a;"
