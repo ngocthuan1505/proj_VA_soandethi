@@ -14,6 +14,7 @@ import httpx
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_router import structured_tool_request, structured_tool_response
 from mach_backend.ai_safety import (
+    DEEPSEEK_PRICING,
     CostTracker,
     extract_api_key_token,
     normalize_openai_base_url,
@@ -26,13 +27,20 @@ from mach_backend.gemini_model import gemini_messages
 DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
 DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions"
 DEEPSEEK_MODELS = (
+    "deepseek-v4.1-flash",
+    "deepseek-v4-flash",
     "deepseek-flash",
     "deepseek-v4-pro",
-    "deepseek-v4-flash",
     "deepseek-chat",
     "deepseek-reasoner",
 )
+DEEPSEEK_REASONING_MODELS = frozenset({"deepseek-reasoner", "deepseek-v4-pro"})
 _VALID_MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{2,80}$")
+
+
+def is_reasoning_model(model: str) -> bool:
+    """Nhận diện các model suy luận của DeepSeek (reasoner và v4-pro)."""
+    return str(model or "").strip().casefold() in DEEPSEEK_REASONING_MODELS
 
 
 def current_official_model(model: str, base_url: str) -> str:
@@ -87,7 +95,8 @@ class DeepSeekModel:
             if cleaned_model not in DEEPSEEK_MODELS:
                 raise AIError(
                     "unsupported_model",
-                    "Chọn model DeepSeek hợp lệ: deepseek-flash hoặc deepseek-v4-pro.",
+                    "Chọn model DeepSeek hợp lệ: deepseek-v4.1-flash, "
+                    "deepseek-flash hoặc deepseek-v4-pro.",
                 )
         elif not is_valid_gateway_model(cleaned_model):
             raise AIError(
@@ -147,7 +156,11 @@ class DeepSeekModel:
     async def __call__(self, purpose: str, body: dict[str, Any]) -> dict[str, Any]:
         if self.auto_fallback:
             ordered = [self.model, *self.backup_models]
-            if self.model == "deepseek-reasoner" and "deepseek-chat" not in ordered:
+            if (
+                is_reasoning_model(self.model)
+                and (not self.backup_models or self.model == "deepseek-reasoner")
+                and "deepseek-chat" not in ordered
+            ):
                 ordered.append("deepseek-chat")
             candidates = tuple(ordered)
         else:
@@ -156,6 +169,8 @@ class DeepSeekModel:
             dict.fromkeys(current_official_model(m, self.base_url) for m in candidates)
         )
         legacy_official_aliases = {
+            "deepseek-v4.1-flash": "deepseek-flash",
+            "deepseek-v4-flash": "deepseek-flash",
             "deepseek-flash": "deepseek-chat",
             "deepseek-v4-pro": "deepseek-reasoner",
         }
@@ -209,7 +224,7 @@ class DeepSeekModel:
         if self.budget is not None:
             self.budget.spend()
 
-        use_structured_tools = bool(body.get("tools")) and actual_model == "deepseek-reasoner"
+        use_structured_tools = bool(body.get("tools")) and is_reasoning_model(actual_model)
         allowed_tools = (
             [
                 t["function"]["name"]
@@ -244,11 +259,13 @@ class DeepSeekModel:
             else {}
         )
         needs_8k = (
-            "reasoner" in lower_model
+            is_reasoning_model(actual_model)
+            or "reasoner" in lower_model
             or "v4" in lower_model
             or bool(body.get("tools"))
             or (
-                actual_model in {"deepseek-chat", "deepseek-flash"}
+                actual_model
+                in {"deepseek-chat", "deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1-flash"}
                 and (
                     purpose.startswith(("batch", "generate", "matrix", "M03", "M04", "M05"))
                     or any(k in schema_props for k in ("questions", "slots"))
@@ -261,9 +278,13 @@ class DeepSeekModel:
             "messages": messages,
             "max_tokens": 8192 if needs_8k else 4096,
         }
-        if self.base_url == DEEPSEEK_BASE_URL and actual_model == "deepseek-flash":
+        if self.base_url == DEEPSEEK_BASE_URL and actual_model in {
+            "deepseek-flash",
+            "deepseek-v4-flash",
+            "deepseek-v4.1-flash",
+        }:
             payload["thinking"] = {"type": "disabled"}
-        if actual_model != "deepseek-reasoner":
+        if not is_reasoning_model(actual_model):
             payload["temperature"] = 0
         if "tools" in effective_body and not use_structured_tools:
             payload["tools"] = effective_body["tools"]
@@ -355,6 +376,12 @@ class DeepSeekModel:
                     )
 
             raw = json.loads(data)
+            raw_model = raw.get("model") if isinstance(raw, dict) else None
+            served_model = (
+                str(redact_secrets(raw_model.strip(), [self.key]))
+                if isinstance(raw_model, str) and raw_model.strip()
+                else actual_model
+            )
             if self.log is not None:
                 self.log.write(
                     f"call-{index:02}-response.json",
@@ -364,8 +391,9 @@ class DeepSeekModel:
             usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
             cost_usd = 0.0
             if self.cost_tracker is not None:
+                pricing_model = served_model if served_model in DEEPSEEK_PRICING else actual_model
                 cost_usd = self.cost_tracker.record_usage(
-                    actual_model,
+                    pricing_model,
                     int(usage.get("prompt_tokens", 0) or 0),
                     int(usage.get("completion_tokens", 0) or 0),
                 )
@@ -391,7 +419,7 @@ class DeepSeekModel:
                         "deepseek_reasoning",
                         modelCall=index,
                         purpose=purpose,
-                        model=actual_model,
+                        model=served_model,
                         summary=reasoning_summary,
                     )
 
@@ -417,7 +445,9 @@ class DeepSeekModel:
                 raw_content = sanitize_json_latex_escapes(raw_content)
             message["content"] = str(redact_secrets(raw_content, [self.key]))
             message["provider"] = "deepseek"
-            message["model"] = actual_model
+            message["model"] = served_model
+            if served_model != actual_model:
+                message["requestedModel"] = actual_model
             message["costUsd"] = round(cost_usd, 6)
 
             if self.log is not None:
@@ -425,7 +455,8 @@ class DeepSeekModel:
                     "model_end",
                     modelCall=index,
                     purpose=purpose,
-                    model=actual_model,
+                    model=served_model,
+                    requestedModel=actual_model,
                     provider="deepseek",
                     ok=True,
                     seconds=round(time.perf_counter() - started, 6),
@@ -503,19 +534,30 @@ class DeepSeekModel:
             "max_tokens": int(
                 kwargs.get(
                     "max_tokens",
-                    8192 if ("reasoner" in lower_model or "v4" in lower_model) else 4096,
+                    8192
+                    if (
+                        is_reasoning_model(actual_model)
+                        or "reasoner" in lower_model
+                        or "v4" in lower_model
+                    )
+                    else 4096,
                 )
             ),
         }
-        if self.base_url == DEEPSEEK_BASE_URL and actual_model == "deepseek-flash":
+        if self.base_url == DEEPSEEK_BASE_URL and actual_model in {
+            "deepseek-flash",
+            "deepseek-v4-flash",
+            "deepseek-v4.1-flash",
+        }:
             payload["thinking"] = {"type": "disabled"}
-        if actual_model != "deepseek-reasoner":
+        if not is_reasoning_model(actual_model):
             payload["temperature"] = kwargs.get("temperature", 0)
         headers = {"Authorization": "Bearer " + self.key}
 
         full_parts: list[str] = []
         reasoning_parts: list[str] = []
         usage: dict[str, Any] = {}
+        served_model = actual_model
         try:
             async with self.client.stream(
                 "POST",
@@ -581,9 +623,13 @@ class DeepSeekModel:
                         chunk = json.loads(data_part)
                     except ValueError:
                         continue
-                    if isinstance(chunk.get("usage"), dict):
-                        usage = chunk["usage"]
-                    for choice in chunk.get("choices", []):
+                    if isinstance(chunk, dict):
+                        chunk_model = chunk.get("model")
+                        if isinstance(chunk_model, str) and chunk_model.strip():
+                            served_model = str(redact_secrets(chunk_model.strip(), [self.key]))
+                        if isinstance(chunk.get("usage"), dict):
+                            usage = chunk["usage"]
+                    for choice in chunk.get("choices", []) if isinstance(chunk, dict) else ():
                         if not isinstance(choice, dict):
                             continue
                         delta = choice.get("delta") or {}
@@ -612,8 +658,9 @@ class DeepSeekModel:
             ) from None
 
         if self.cost_tracker is not None and usage:
+            pricing_model = served_model if served_model in DEEPSEEK_PRICING else actual_model
             self.cost_tracker.record_usage(
-                actual_model,
+                pricing_model,
                 int(usage.get("prompt_tokens", 0) or 0),
                 int(usage.get("completion_tokens", 0) or 0),
             )
@@ -621,9 +668,11 @@ class DeepSeekModel:
             "type": "done",
             "text": str(redact_secrets("".join(full_parts), [self.key])),
             "provider": "deepseek",
-            "model": actual_model,
+            "model": served_model,
             "usage": usage,
         }
+        if served_model != actual_model:
+            done_event["requestedModel"] = actual_model
         if reasoning_parts:
             done_event["reasoning_content"] = str(
                 redact_secrets("".join(reasoning_parts), [self.key])
