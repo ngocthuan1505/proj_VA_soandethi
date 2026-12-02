@@ -225,6 +225,8 @@ def snapshot(exam, answers):
                 "answerText",
                 "truthValues",
                 "solution",
+                "solutionDoc",
+                "solutionStepsDoc",
                 "evidence",
                 "approval",
                 "comments",
@@ -318,6 +320,8 @@ def snapshot(exam, answers):
                     "answerText",
                     "truthValues",
                     "solution",
+                    "solutionDoc",
+                    "solutionStepsDoc",
                     "evidence",
                     "approval",
                     "comments",
@@ -350,6 +354,10 @@ def snapshot(exam, answers):
                 "reviewNotes",
                 "graderNote",
                 "aiNotes",
+                "aiPendingPatch",
+                "aiPlan",
+                "aiClarification",
+                "activeAIJob",
                 "answerKey",
             ):
                 result.pop(top_secret, None)

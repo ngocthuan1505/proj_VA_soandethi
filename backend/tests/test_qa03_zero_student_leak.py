@@ -37,7 +37,15 @@ from mach_backend.exam_spec_export import (
     redact_exam_for_student,
     validate_and_normalize_answer_key,
 )
-from mach_backend.latex_export import export_exam_latex
+from mach_backend.latex_export import (
+    _sanitize_exam_for_student as latex_sanitize_student,
+)
+from mach_backend.latex_export import (
+    export_exam_latex,
+)
+from mach_backend.local_documents import (
+    _sanitize_exam_for_student as local_sanitize_student,
+)
 from mach_backend.local_documents import (
     chrome_path,
     exam_html,
@@ -51,7 +59,12 @@ from mach_backend.omr_sheet import (
     render_omr_sheet_html,
 )
 from mach_backend.share_snapshot import snapshot
-from mach_backend.word_export import export_docx
+from mach_backend.word_export import (
+    _sanitize_exam_for_student as word_sanitize_student,
+)
+from mach_backend.word_export import (
+    export_docx,
+)
 
 ORIGIN = {"Origin": "http://testserver"}
 
@@ -88,11 +101,17 @@ def _canary_exam_and_tokens() -> tuple[dict[str, Any], list[str], dict[str, str]
         "top_grader_note": "QA03CANARYTOPGRD9014",
         "top_draft_warn": "QA03CANARYTOPWARN9015",
         "top_ai_notes": "QA03CANARYTOPAIN9016",
+        "top_ai_pending_patch": "QA03CANARYTOPPATCH9019",
+        "top_ai_plan": "QA03CANARYTOPPLAN9020",
+        "top_ai_clarification": "QA03CANARYTOPCLAR9021",
+        "top_active_ai_job": "QA03CANARYTOPJOB9022",
         "top_marking": "QA03CANARYTOPMARK9017",
         "top_answer_key": "QA03CANARYTOPANSK9018",
         # MCQ 1 secrets
         "mcq1_expl": "QA03CANARYMCQ1EXPL9101",
         "mcq1_step": "QA03CANARYMCQ1STEP9102",
+        "mcq1_steps_doc": "QA03CANARYMCQ1SDOC9120",
+        "mcq1_sol_doc": "QA03CANARYMCQ1SOLDOC9121",
         "mcq1_sol": "QA03CANARYMCQ1SOL9103",
         "mcq1_rubric": "QA03CANARYMCQ1RUB9104",
         "mcq1_ind_sol": "QA03CANARYMCQ1INDSOL9105",
@@ -175,6 +194,10 @@ def _canary_exam_and_tokens() -> tuple[dict[str, Any], list[str], dict[str, str]
             }
         ],
         "aiNotes": c["top_ai_notes"],
+        "aiPendingPatch": {"proposedExplanation": c["top_ai_pending_patch"]},
+        "aiPlan": {"steps": [c["top_ai_plan"]]},
+        "aiClarification": {"prompt": c["top_ai_clarification"]},
+        "activeAIJob": {"jobId": c["top_active_ai_job"]},
         "markingGuidance": c["top_marking"],
         "answerKey": {"summary": c["top_answer_key"]},
         "questions": [
@@ -192,7 +215,9 @@ def _canary_exam_and_tokens() -> tuple[dict[str, Any], list[str], dict[str, str]
                 "explanation": f"{c['mcq1_expl']} {c['mcq1_underscore']}",
                 "explanationDoc": _tiptap_paragraph(f"{c['mcq1_expl']} {c['mcq1_underscore']}"),
                 "solution": c["mcq1_sol"],
+                "solutionDoc": _tiptap_paragraph(c["mcq1_sol_doc"]),
                 "solutionSteps": [c["mcq1_step"]],
+                "solutionStepsDoc": _tiptap_paragraph(c["mcq1_steps_doc"]),
                 "rubric": [{"text": c["mcq1_rubric"], "points": 2.0}],
                 "independentCheck": {
                     "verdict": "match",
@@ -367,6 +392,10 @@ def test_qa03_redaction_helpers_student_html_and_answer_key_guard():
         "draftWarnings",
         "isDraft",
         "aiNotes",
+        "aiPendingPatch",
+        "aiPlan",
+        "aiClarification",
+        "activeAIJob",
         "markingGuidance",
         "answerKey",
     ):
@@ -380,7 +409,9 @@ def test_qa03_redaction_helpers_student_html_and_answer_key_guard():
             "explanation",
             "explanationDoc",
             "solution",
+            "solutionDoc",
             "solutionSteps",
+            "solutionStepsDoc",
             "rubric",
             "independentCheck",
             "evidence",
@@ -409,6 +440,19 @@ def test_qa03_redaction_helpers_student_html_and_answer_key_guard():
     for q in standalone["questions"]:
         assert q["answer"] is None
         assert q["answerKnown"] is False
+
+    # 2b) Các hàm sanitize nội bộ của local_documents / word_export / latex_export cũng đạt 0 canary
+    for name, fn in (
+        ("local_documents._sanitize_exam_for_student", local_sanitize_student),
+        ("word_export._sanitize_exam_for_student", word_sanitize_student),
+        ("latex_export._sanitize_exam_for_student", latex_sanitize_student),
+    ):
+        cleaned_copy = fn(exam)
+        _assert_zero_canaries(
+            json.dumps(cleaned_copy, ensure_ascii=False),
+            canaries,
+            channel=name,
+        )
 
     # 3) export_student_exam_html không rò bất kỳ canary nào nhưng giữ đủ câu hỏi
     student_spec_html = export_student_exam_html(exam)
