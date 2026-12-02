@@ -653,6 +653,10 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
     await quickPage.locator('.paper-section').filter({hasText: /10(?:,0+)?\s+điểm/}).waitFor();
     assert.deepEqual(consentRequests, [false, true]);
     assert.equal(await quickPage.locator('.paper .question').count(), 4);
+    const defaultPaperText = await quickPage.locator('.paper').innerText();
+    assert.match(defaultPaperText, /Lớp 10/);
+    assert.doesNotMatch(defaultPaperText, /PHÒNG GIÁO DỤC/i);
+    await quickPage.locator('[data-action="toggle-web-admin-header"]').click();
     assert.match(await quickPage.locator('.paper').innerText(), /TRƯỜNG THPT/);
     const toast = quickPage.locator('#toast');
     await toast.filter({hasText: 'Đã tự động soạn đề xong'}).waitFor();

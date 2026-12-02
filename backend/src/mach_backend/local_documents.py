@@ -518,6 +518,43 @@ def _audio_html(
     return "".join(parts)
 
 
+_STUDENT_REDACTED_QUESTION_FIELDS = frozenset(
+    {
+        "answer",
+        "answerText",
+        "truthValues",
+        "explanation",
+        "explanationDoc",
+        "solutionSteps",
+        "rubric",
+        "evidence",
+        "check",
+        "approval",
+        "independentCheck",
+    }
+)
+_STUDENT_REDACTED_EXAM_FIELDS = frozenset({"chat", "history", "undo", "redo", "draftWarnings"})
+
+
+def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
+    """Tạo bản sao đề học sinh đã xóa sạch đáp án, lời giải, barem và independentCheck."""
+    sanitized: dict[str, Any] = {
+        k: v for k, v in exam.items() if k not in _STUDENT_REDACTED_EXAM_FIELDS
+    }
+    raw_questions = exam.get("questions")
+    if isinstance(raw_questions, list):
+        clean_questions: list[Any] = []
+        for q in raw_questions:
+            if not isinstance(q, dict):
+                clean_questions.append(q)
+                continue
+            clean_q = {k: v for k, v in q.items() if k not in _STUDENT_REDACTED_QUESTION_FIELDS}
+            clean_q["answerKnown"] = False
+            clean_questions.append(clean_q)
+        sanitized["questions"] = clean_questions
+    return sanitized
+
+
 def exam_html(
     exam,
     teacher,
@@ -536,6 +573,8 @@ def exam_html(
         or any(not isinstance(question, dict) for question in exam["questions"])
     ):
         raise AIError("invalid_exam", "Đề xuất chưa hợp lệ.")
+    if not teacher:
+        exam = _sanitize_exam_for_student(exam)
     normalized_warnings = normalize_draft_warnings(draft_warnings)
     show_draft_banner = bool(teacher) and (bool(is_draft) or bool(normalized_warnings))
     banner_html = ""
@@ -2111,6 +2150,7 @@ def export_variant_pack(payload, directory, origin):
         suffix_tag="BoMa",
     )
     target = directory / name
+    student_variants = [_sanitize_exam_for_student(variant) for variant in variants]
     shared_rendered = None
     variant_figures_list: list[list[Any]] = []
     fig_by_key: dict[str, Any] = {}
@@ -2119,7 +2159,7 @@ def export_variant_pack(payload, directory, origin):
         unique_figures: list[Any] = []
         unique_fig_keys: list[str] = []
         seen_fig_keys: set[str] = set()
-        for variant in variants:
+        for variant in student_variants:
             v_formulas, v_figures = _collect_exam_render_inputs(variant, False, format_)
             all_formulas.extend(v_formulas)
             variant_figures_list.append(v_figures)
@@ -2137,7 +2177,7 @@ def export_variant_pack(payload, directory, origin):
         staging = Path(temp)
         bundle = staging / name
         with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for i, variant in enumerate(variants):
+            for i, variant in enumerate(student_variants):
                 variant_rendered = (
                     {
                         "math": shared_rendered["math"],
@@ -2217,6 +2257,8 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
             raise AIError("invalid_exam", "Đề cần danh sách câu để xuất.")
         if "variant" in payload:
             exam = exam_variant(exam, payload["variant"])
+        if not is_teacher:
+            exam = _sanitize_exam_for_student(exam)
         raw_is_draft = payload.get("isDraft") if "isDraft" in payload else payload.get("is_draft")
         is_draft = (
             bool(raw_is_draft)

@@ -23,6 +23,7 @@ try{
  page.on('pageerror',error=>errors.push(error.message)); page.on('console',message=>{if(message.type()==='error')console.log('CONSOLE',message.text());}); page.on('requestfailed',request=>console.log('REQUEST',request.url(),request.failure()));
  await page.goto(base);
  await page.locator('.paper-scroll .paper').waitFor();
+ await page.locator('[data-action="toggle-web-admin-header"]').click();
  const school=page.locator('.school-column > div').nth(1).locator('[data-paper-text]');
  await school.fill('TRƯỜNG KIỂM THỬ TIẾNG VIỆT');await school.press('Tab');
  await page.waitForTimeout(600);await page.reload();await page.locator('.paper-scroll .paper').waitFor();

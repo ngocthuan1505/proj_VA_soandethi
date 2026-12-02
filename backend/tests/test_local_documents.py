@@ -780,3 +780,219 @@ def test_export_assets_cache_hits_on_repeat_real_chrome_path(tmp_path, monkeypat
     assert calls == 1
     assert first == second == {"math": {"a+b": "<math><mi>a+b</mi></math>"}, "figures": []}
     export_assets._MATH_CACHE.clear()
+
+
+def test_local_workspace_wires_latex_export_and_student_exports_strip_independent_check(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from mach_backend.local_documents import export_file, export_variant_pack
+    from mach_backend.local_workspace import create_app
+
+    secret_ind = "IND-SECRET-SOLUTION-TOKEN-9090"
+    exam = {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "Đề kiểm tra bảo mật học sinh",
+        "subject": "Toán",
+        "grade": "12",
+        "minutes": 45,
+        "school": "TRƯỜNG THPT MẪU",
+        "questions": [
+            {
+                "id": "q-sec-1",
+                "v": 1,
+                "type": "mcq",
+                "stem": "Giá trị của 2 + 3 là bao nhiêu?",
+                "options": ["4", "5", "6", "7"],
+                "answer": 1,
+                "answerKnown": True,
+                "explanation": "EXP_SECRET_1",
+                "independentCheck": {
+                    "provider": "gemini",
+                    "model": "gemini-2.5-flash",
+                    "answer": 1,
+                    "solution": secret_ind,
+                    "optionVerdicts": ["incorrect", "correct", "incorrect", "incorrect"],
+                    "matched": True,
+                    "uncertain": False,
+                },
+            },
+            {
+                "id": "q-sec-2",
+                "v": 1,
+                "type": "mcq",
+                "stem": "Giá trị của 3 + 4 là bao nhiêu?",
+                "options": ["6", "7", "8", "9"],
+                "answer": 1,
+                "answerKnown": True,
+                "explanation": "EXP_SECRET_2",
+                "independentCheck": {
+                    "provider": "gemini",
+                    "model": "gemini-2.5-flash",
+                    "answer": 1,
+                    "solution": secret_ind,
+                    "optionVerdicts": ["incorrect", "correct", "incorrect", "incorrect"],
+                    "matched": True,
+                    "uncertain": False,
+                },
+            },
+        ],
+    }
+
+    app = create_app(tmp_path)
+    with TestClient(app) as client:
+        headers = {"Origin": "http://testserver"}
+        r_stu = client.post(
+            "/api/export/latex",
+            json={"exam": exam, "teacher": False, "format": "json"},
+            headers=headers,
+        )
+        assert r_stu.status_code == 200
+        tex_stu = r_stu.json()["latex"]
+        assert secret_ind not in tex_stu
+        assert "EXP_SECRET_1" not in tex_stu
+
+        r_tea = client.post(
+            "/api/export/latex",
+            json={"exam": exam, "teacher": True, "format": "json"},
+            headers=headers,
+        )
+        assert r_tea.status_code == 200
+        assert secret_ind in r_tea.json()["latex"]
+
+    out_dir = tmp_path / "out"
+    res_html = export_file(
+        {"type": "exam", "exam": exam, "format": "html", "teacher": False},
+        out_dir,
+        "http://127.0.0.1:8000",
+    )
+    html_text = (out_dir / res_html["filename"]).read_text(encoding="utf-8")
+    assert secret_ind not in html_text
+    assert "EXP_SECRET_1" not in html_text
+
+    res_docx = export_file(
+        {"type": "exam", "exam": exam, "format": "docx", "teacher": False},
+        out_dir,
+        "http://127.0.0.1:8000",
+    )
+    with zipfile.ZipFile(out_dir / res_docx["filename"]) as zf:
+        docx_xml = zf.read("word/document.xml").decode("utf-8")
+    assert secret_ind not in docx_xml
+    assert "EXP_SECRET_1" not in docx_xml
+
+    res_pack = export_variant_pack(
+        {
+            "exam": exam,
+            "format": "html",
+            "questionIds": ["q-sec-1", "q-sec-2"],
+            "shuffleOptions": False,
+        },
+        out_dir,
+        "http://127.0.0.1:8000",
+    )
+    with zipfile.ZipFile(out_dir / res_pack["filename"]) as zf:
+        student_entries = [n for n in zf.namelist() if n.startswith("HOC_SINH/")]
+        assert len(student_entries) >= 2
+        for entry in student_entries:
+            content = zf.read(entry).decode("utf-8")
+            assert secret_ind not in content
+            assert "EXP_SECRET_1" not in content
+
+    # Đề gốc không bị đột biến sau khi xuất bản học sinh
+    assert exam["questions"][0]["independentCheck"]["solution"] == secret_ind
+
+
+def test_matrix_approve_and_generate_accept_curriculum_and_strict_fields(tmp_path):
+    from uuid import UUID
+
+    from fastapi.testclient import TestClient
+
+    from mach_backend.ai_questions import GenerationPlan
+    from mach_backend.generation_submission import (
+        GenerationInputs,
+        GenerationSubmission,
+        build_generation_job,
+    )
+    from mach_backend.local_workspace import create_app
+
+    exam_id = "22222222-2222-4222-8222-222222222222"
+    exam = {
+        "id": exam_id,
+        "title": "Đề Toán 12 tích hợp",
+        "subject": "Toán",
+        "grade": "12",
+        "minutes": 45,
+        "revision": 1,
+        "matrixConfirmed": True,
+        "matrix": [{"topic": "Hàm số", "type": "mcq", "points": 10.0, "targets": [1, 0, 0, 0]}],
+        "docs": [],
+        "questions": [],
+    }
+    app = create_app(tmp_path)
+    with TestClient(app) as client:
+        headers = {"Origin": "http://testserver"}
+        put_res = client.put(
+            "/api/kv",
+            json={
+                "key": "state",
+                "value": {"version": 1, "current": exam_id, "exams": [exam], "prefs": []},
+            },
+            headers=headers,
+        )
+        assert put_res.status_code == 200
+
+        blocked = client.post(
+            f"/api/exams/{exam_id}/matrix/approve",
+            json={
+                "baseRevision": 1,
+                "sourceText": "",
+                "sourceName": "Kiến thức chung",
+                "sourceMode": "general",
+                "strictTeacherOnly": True,
+                "curriculumMode": "gdpt2018",
+            },
+            headers=headers,
+        )
+        assert blocked.status_code == 400
+        assert blocked.json()["code"] == "strict_source_policy"
+
+        ok_res = client.post(
+            f"/api/exams/{exam_id}/matrix/approve",
+            json={
+                "baseRevision": 1,
+                "sourceText": "",
+                "sourceName": "Kiến thức chung",
+                "sourceMode": "general",
+                "strictTeacherOnly": False,
+                "curriculumMode": "custom_source",
+            },
+            headers=headers,
+        )
+        assert ok_res.status_code == 200
+        approved_plan_dict = ok_res.json()["plan"]
+
+    approved_plan = GenerationPlan.model_validate(approved_plan_dict)
+    sub = GenerationSubmission.model_validate(
+        {
+            "requestId": "33333333-3333-4333-8333-333333333333",
+            "baseRevision": 1,
+            "consent": True,
+            "requireEvidence": False,
+            "sources": [],
+            "plan": approved_plan_dict,
+            "curriculumMode": "custom_source",
+            "strictTeacherOnly": False,
+        }
+    )
+    job = build_generation_job(
+        "local-owner",
+        UUID(exam_id),
+        sub,
+        GenerationInputs(
+            owner_id="local-owner",
+            exam=exam,
+            approved_plan=approved_plan,
+            sources=(),
+        ),
+    )
+    assert job.curriculumMode == "custom_source"
+    assert job.strictTeacherOnly is False

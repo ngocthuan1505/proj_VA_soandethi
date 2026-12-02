@@ -8,9 +8,11 @@ from pydantic import Field
 
 from mach_backend.ai_contract import AIError, Revision, SourceFragment, validate_sources
 from mach_backend.ai_questions import (
+    CurriculumMode,
     GenerateJob,
     GenerationPlan,
     MatrixRepairTarget,
+    normalize_curriculum_mode,
     validate_generation_plan,
 )
 from mach_backend.ai_sources import SourceKey, SourceSelection, WireUUID, read_selected_sources
@@ -22,6 +24,8 @@ class GenerationSubmission(SourceSelection):
     baseRevision: Revision
     plan: GenerationPlan
     repairTarget: MatrixRepairTarget | None = Field(default=None, exclude_if=lambda v: v is None)
+    curriculumMode: CurriculumMode | None = Field(default=None, exclude_if=lambda v: v is None)
+    strictTeacherOnly: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,14 @@ def build_generation_job(
     if inputs.approved_plan is None or inputs.approved_plan != request.plan:
         raise AIError("plan_not_approved", "Ma trận chưa được duyệt hoặc đã thay đổi. Hãy tải lại.")
     sources = read_selected_sources(owner_id, request, inputs.sources)
+    curriculum_mode = normalize_curriculum_mode(
+        request.curriculumMode if request.curriculumMode is not None else exam.get("curriculumMode")
+    )
+    strict_teacher = bool(
+        request.strictTeacherOnly
+        if request.strictTeacherOnly is not None
+        else exam.get("strictTeacherOnly")
+    )
     job = GenerateJob(
         **inputs.approved_plan.model_dump(),
         jobId=uuid4(),
@@ -64,6 +76,8 @@ def build_generation_job(
         sources=sources,
         requireEvidence=bool(sources) or request.requireEvidence,
         repairTarget=request.repairTarget,
+        curriculumMode=curriculum_mode,
+        strictTeacherOnly=strict_teacher,
     )
     validate_generation_plan(job)
     if job.repairTarget is not None:
