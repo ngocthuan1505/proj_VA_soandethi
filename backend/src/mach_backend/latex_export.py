@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import re
 import unicodedata
+import zlib
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from PIL import Image
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from mach_backend.ai_contract import AIError
@@ -19,6 +22,7 @@ from mach_backend.word_export import (
     build_passages_catalog,
     format_option_verdict_text,
     format_points_vi,
+    image_bytes,
     resolve_linked_data_labels,
     resolve_question_passage,
     uses_table,
@@ -347,6 +351,38 @@ def _format_marks(text: str, marks: list[dict[str, Any]]) -> str:
     return rendered
 
 
+def _tex_picture(source: Any, caption: Any, *, in_cell: bool = False) -> str:
+    """Nhúng điểm ảnh vào chính tệp XeLaTeX để giáo viên chỉ cần tải một tệp."""
+    png, _, _ = image_bytes(source)
+    with Image.open(io.BytesIO(png)) as original:
+        rgba = original.convert("RGBA")
+    # In trên giấy trắng, kể cả khi ảnh gốc có nền trong suốt.
+    pixels = Image.new("RGB", rgba.size, "white")
+    pixels.paste(rgba, mask=rgba.getchannel("A"))
+    width, height = pixels.size
+    scale = min(0.75, (96 if in_cell else 320) / width, (96 if in_cell else 260) / height)
+    width_bp = width * scale
+    height_bp = height * scale
+    parts = [rf"\leavevmode\hbox{{\rule{{0bp}}{{{height_bp:.4f}bp}}%"]
+    # Chia theo dải ngang để XeTeX đọc được cả ảnh chụp lớn. Mỗi dải có
+    # tọa độ tính từ đáy ảnh và dùng cùng tỉ lệ với khung TeX dành sẵn.
+    band_rows = max(1, 48000 // (width * 3))
+    for top in range(0, height, band_rows):
+        bottom = min(top + band_rows, height)
+        band = pixels.crop((0, top, width, bottom))
+        encoded = zlib.compress(band.tobytes()).hex()
+        lines = "\n".join(encoded[i : i + 256] for i in range(0, len(encoded), 256))
+        parts.append(
+            rf"\special{{pdf:content q {width_bp:.4f} 0 0 {(bottom - top) * scale:.4f}"
+            rf" 0 {(height - bottom) * scale:.4f} cm BI /W {width} /H {bottom - top}"
+            rf" /BPC 8 /CS /RGB /F [/AHx /Fl] ID {lines}> EI Q}}%"
+        )
+    parts.append(rf"\hspace{{{width_bp:.4f}bp}}}}")
+    picture = "\n".join(parts)
+    label = escape_latex_preserving_math(caption, inline_breaks=True)
+    return rf"\shortstack{{{picture}\\\textit{{{label}}}}}" if label else picture
+
+
 def _render_inline_nodes(nodes: list[Any], *, inline_breaks: bool = False) -> str:
     out: list[str] = []
     for node in nodes:
@@ -443,8 +479,9 @@ def _render_rich_doc_to_latex(
             blocks_out.append(_render_rich_table(content, depth=depth + 1))
         elif kind == "image":
             caption = str(attrs.get("alt") or attrs.get("caption") or "").strip()
-            label = f"Hình minh họa: {escape_latex_preserving_math(caption)}" if caption else "Hình"
-            blocks_out.append(f"\\textit{{[{label}]}}")
+            blocks_out.append(
+                _tex_picture(attrs.get("src") or attrs.get("data"), caption, in_cell=inline_only)
+            )
         elif kind == "horizontalRule":
             blocks_out.append(r"\par\noindent\rule{\linewidth}{0.4pt}\par")
         first = False
@@ -546,12 +583,11 @@ def _render_question_table(table: dict[str, Any]) -> str:
         for cell in row:
             if isinstance(cell, dict) and cell.get("type") == "doc":
                 cells.append(_render_rich_doc_to_latex(cell, inline_only=True))
-            elif isinstance(cell, dict) and cell.get("data"):
-                cap = str(cell.get("caption") or "").strip()
+            elif isinstance(cell, dict) and (cell.get("data") or cell.get("src")):
                 cells.append(
-                    f"\\textit{{[Hình: {escape_latex_preserving_math(cap, inline_breaks=True)}]}}"
-                    if cap
-                    else r"\textit{[Hình]}"
+                    _tex_picture(
+                        cell.get("data") or cell.get("src"), cell.get("caption"), in_cell=True
+                    )
                 )
             else:
                 cells.append(escape_latex_preserving_math(cell, inline_breaks=True))
@@ -905,12 +941,8 @@ def export_exam_latex(
         for img in q.get("images") or []:
             if isinstance(img, dict):
                 cap = str(img.get("caption") or "").strip()
-                label = (
-                    f"Hình minh họa: {escape_latex_preserving_math(cap, inline_breaks=True)}"
-                    if cap
-                    else "Hình minh họa"
-                )
-                sections.append(f"\\begin{{center}}\\textit{{[{label}]}}\\end{{center}}")
+                picture = _tex_picture(img.get("data") or img.get("src"), cap)
+                sections.append(f"\\begin{{center}}{picture}\\end{{center}}")
 
         figure = q.get("figure")
         if isinstance(figure, dict):

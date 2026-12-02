@@ -1814,3 +1814,7 @@ uv run --frozen python benchmark_fastapi.py
 
 - Đã tái hiện HTTP 500 trên cơ sở dữ liệu mới. Schema chia sẻ có thêm cột `team_only` nhưng lệnh tạo bản chia sẻ mẫu dùng số cột cố định. Sửa lệnh ghi theo tên cột và kiểm tra qua HTTP thật trên FastAPI cục bộ.
 - Lần nạp đầu tạo 6 đề, 32 câu ngân hàng, 6 ma trận và 3 bản chia sẻ. Lần thứ hai số bản ghi mới ở mọi nhóm bằng 0. Ca hồi quy bảo toàn đề riêng của giáo viên đã đạt. Kết quả này chỉ xác nhận đường nạp dữ liệu mẫu.
+
+### 03/12/2026 · BE08 — ảnh bảng trong bản in XeLaTeX
+
+Đã tái hiện ảnh bị thay bằng chữ trong mã xuất, sửa cách nhúng ảnh vào một tệp TEX và kiểm bằng XeLaTeX trên bản học sinh, giáo viên. Microsoft Word đã mở hai DOCX thật. 3 ca BE08 và 55 ca hồi quy xuất đề đạt. [Ảnh so sánh, vị trí bảng và số trang từng bản](../testing/evidence/be08/README.md). Chờ rà độc lập và đối chiếu các nhãn còn lệch trên bàn soạn.
