@@ -1,3 +1,5 @@
+import {detailedSolutionSteps,hasSavedAnswer} from './solution-steps.js';
+import {readSolutionResponse} from './solution-progress.js';
 import {randomUUID} from './uuid.js';
 import {richTextHTML,diffContentHTML,validateMath} from './math-content.js';
 import {esc, LEVELS, QUESTION_TYPES, MAX_MATRIX_QUESTIONS, clone, uid, touch, check} from './core.js';
@@ -1231,6 +1233,32 @@ async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
   }
   return data;
  }
+ const currentConfig=await getJson('/api/config');
+ if(!currentConfig?.fingerprint)throw Error('Chưa đọc được cấu hình AI hiện tại. Hãy tải lại trang rồi thử lại.');
+ apiHeaders['X-PoC-Config']=currentConfig.fingerprint;
+ if(request.action==='generate-solution'){
+  const controller=new AbortController();
+  const abort=()=>controller.abort();
+  opts.signal?.addEventListener('abort',abort,{once:true});
+  if(opts.signal?.aborted)controller.abort();
+  const timer=setTimeout(()=>controller.abort(),190000);
+  let response,job;
+  try{
+   response=await fetchImpl('/api/assistant/solution',{
+    method:'POST',headers:{...apiHeaders,Accept:'text/event-stream'},signal:controller.signal,
+    body:JSON.stringify({examId:exam.id,baseRevision:exam.revision,questionId:question.id,questionVersion:Number(question.v||1),consent:true}),
+   });
+   job=response.ok?await readSolutionResponse(response,opts.onProgress):await response.json().catch(()=>({}));
+  }catch(error){
+   if(error.name==='AbortError')throw Error('AI hết thời gian chờ tạo lời giải. Đề hiện tại được giữ nguyên.');
+   throw error;
+  }finally{clearTimeout(timer);opts.signal?.removeEventListener('abort',abort);}
+  if(!response.ok){
+   const error=Error(job.error||job.detail?.message||'AI chưa tạo được lời giải. Đề hiện tại được giữ nguyên.');
+   error.status=response.status;error.code=job.code||job.detail?.code||'server_error';throw error;
+  }
+  return {job,telemetry:createProposalTelemetryState({status:'complete',statusText:'Đã tạo lời giải chờ duyệt',providerFamily:job.providerFamily||'managed',totalSlots:1,passedCount:1}),serverConfirmUrl:null};
+ }
  const approval=await postJson(`/api/exams/${encodeURIComponent(exam.id)}/matrix/approve`,{
   baseRevision:exam.revision,
   sourceText:opts.sourceText||'',
@@ -1277,11 +1305,14 @@ async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
 
 async function runScopedPatchForAction(exam,question,field,prompt,opts){
  const fetchImpl=opts.fetchImpl||globalThis.fetch;
+ const configResponse=await fetchImpl('/api/config',{headers:db.workspaceHeaders()});
+ const currentConfig=await configResponse.json().catch(()=>({}));
+ if(!configResponse.ok||!currentConfig.fingerprint)throw Error(currentConfig.error||'Chưa đọc được cấu hình AI hiện tại. Hãy tải lại trang rồi thử lại.');
  const targetField=field||(question.type==='mcq'?'stem':'stem');
  const scope={id:question.id,blockId:question.blockIds?.[targetField]||`${question.id}:${targetField}`,field:targetField};
  const res=await fetchImpl('/api/assistant/patch',{
   method:'POST',
-  headers:{'Content-Type':'application/json',...db.workspaceHeaders()},
+  headers:{'Content-Type':'application/json',...db.workspaceHeaders(),'X-PoC-Config':currentConfig.fingerprint},
   body:JSON.stringify({
    exam:clone(exam),
    effort:exam.aiEffort??1,
@@ -1381,7 +1412,7 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
     const res=await runProposalActionViaEndpoints(exam,slot,question,request,opts);
     proposalJob=res.job;telemetry=res.telemetry;serverConfirmUrl=res.serverConfirmUrl;
    }catch(err){
-    if(err?.status===409||err?.code==='stale_snapshot'||!question||action==='fill-cell')throw err;
+    if(err?.status===409||err?.code==='stale_snapshot'||!question||action==='fill-cell'||action==='generate-solution')throw err;
     const patchPrompt=action==='generate-solution'
      ?`Chỉ sinh hoặc hoàn thiện lời giải chi tiết và barem chấm cho câu hỏi hiện tại. Giữ nguyên đề bài, phương án, đáp án và mọi công thức LaTeX.`
      :action==='change-level'
@@ -1440,14 +1471,25 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
    };
    changes.push({id:nextQ.id,ordinal:cand.ordinal??slot.ordinal??(questions.length+i),insertAfterQuestionId:request.insertAfterQuestionId||null,before:null,after:nextQ});
   }else if(action==='generate-solution'){
+   const steps=detailedSolutionSteps(cand);
+   if(steps.length<2)throw Error('AI chưa trả lời giải từng bước đủ chi tiết. Hãy thử tạo lại; lời giải hiện tại được giữ.');
    const nextQ={
     ...clone(question),
-    explanation:cand.explanation||question.explanation||'',
-    ...(Array.isArray(cand.solutionSteps)&&cand.solutionSteps.length?{solutionSteps:cand.solutionSteps}:{}),
+    ...(!hasSavedAnswer(question)?{
+     answer:cand.answer,
+     answerKnown:cand.answerKnown!==false,
+     ...(question.type==='short'?{answerText:cand.answerText||cand.answer}:{}),
+     ...(question.type==='truefalse'?{truthValues:cand.truthValues||cand.answer}:{}),
+    }:{}),
+    explanation:detailedSolutionSteps(question).length&&question.explanation?question.explanation:(cand.explanation||question.explanation||''),
+    solutionSteps:detailedSolutionSteps(question).length?detailedSolutionSteps(question):steps,
+    explanationDoc:detailedSolutionSteps(question).length&&question.explanation?(question.explanationDoc||null):null,
+    solutionStepsDoc:detailedSolutionSteps(question).length?(question.solutionStepsDoc||null):null,
     ...(Array.isArray(cand.rubric)?{rubric:cand.rubric}:{}),
     v:Number(question.v||1)+1,
     approved:false,
    };
+   if(!hasSavedAnswer(nextQ))throw Error('AI chưa trả đáp án hợp lệ. Câu hỏi hiện tại được giữ nguyên.');
    changes.push({id:question.id,ordinal:qIndex,before:clone(question),after:nextQ});
   }else if(action==='change-level'){
    const nextLevel=Number(request.targetLevel??cand.level??targetLevel);
@@ -1594,6 +1636,7 @@ export function renderMatrixActionApprovalModalHTML(draft){
   const verText=b?`v${b.v||1} → v${a.v||1}`:`Thêm mới · v${a.v||1}`;
   const stemChanged=!b||b.stem!==a.stem;
   const expChanged=!b||(b.explanation||'')!==(a.explanation||'');
+  const stepsChanged=!b||JSON.stringify(b.solutionSteps||[])!==JSON.stringify(a.solutionSteps||[]);
   const levelChanged=b&&b.level!==a.level;
   const ptsChanged=b&&(b.points!==a.points||b.pointsP100!==a.pointsP100);
   return `<article class="matrix-action-diff-card">
@@ -1608,7 +1651,7 @@ export function renderMatrixActionApprovalModalHTML(draft){
     <div class="diff-col"><span class="diff-col-label">Đề xuất sau duyệt</span><div>${safeMathPreviewHTML(a.stem)}</div></div>
    </div>`:`<div class="matrix-action-kept-stem"><span class="diff-col-label">Giữ nguyên đề bài &amp; công thức</span><div>${safeMathPreviewHTML(a.stem)}</div></div>`}
    ${Array.isArray(a.options)&&a.options.length&&stemChanged?`<ol class="matrix-action-opts" type="A">${a.options.map(opt=>`<li>${safeMathPreviewHTML(opt)}</li>`).join('')}</ol>`:''}
-   ${expChanged?`<div class="matrix-action-exp"><b>Lời giải ngắn gọn:</b><div>${safeMathPreviewHTML(a.explanation||'')}</div>${Array.isArray(a.solutionSteps)&&a.solutionSteps.length?`<div class="matrix-action-steps"><b>Giải từng bước (Step-by-step):</b><ol>${a.solutionSteps.map(step=>`<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>`:''}</div>`:''}
+   ${expChanged||stepsChanged?`<div class="matrix-action-exp"><b>Lời giải ngắn gọn:</b><div>${safeMathPreviewHTML(a.explanation||'')}</div>${Array.isArray(a.solutionSteps)&&a.solutionSteps.length?`<div class="matrix-action-steps"><b>Giải từng bước (Step-by-step):</b><ol>${a.solutionSteps.map(step=>`<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>`:''}</div>`:''}
   </article>`;
  }).join('');
  return `<div class="matrix-approval-modal" data-draft-id="${esc(draft.draftId)}">

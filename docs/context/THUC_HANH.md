@@ -1,5 +1,186 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 — Trạng thái lưu cạnh thùng rác
+
+- Chuyển Saving…/Saving ✓ lên hàng tên ghi chú cạnh thùng rác, giữ trạng thái lưu thực tế. Thanh công cụ bỏ hàng trạng thái thừa, căn giữa icon đường ngang và thống nhất đệm/đường phân cách dưới. Kiểm cú pháp notebook-panel.js đạt.
+
+### 03/12/2026 — Bo thước và đưa giấy gần thước
+
+- Thước bo góc 10px, lớp vạch chia theo cùng bo góc; vùng giấy giảm đệm phía trên còn 8px. Không thay đơn vị thước hoặc lề trang in.
+
+### 03/12/2026 — Kéo dài khung ghi chú
+
+- Khung ghi chú lấy chiều cao theo workspace thay vì chừa khoảng toolbar/thước và footer ở cột bên phải; giữ khoảng cách 8px ở trên/dưới. Vùng viết flex tự mở rộng theo khung, không đổi nội dung hoặc định dạng ghi chú.
+
+### 03/12/2026 — Thu gọn ô nhập chat
+
+- Bỏ nhóm quick chips (lập ma trận/tạo từ nguồn/viết lại/tóm tắt) trong compose-box; giữ mẫu lệnh và gợi ý ngữ cảnh ngoài ô chat. Thêm đường phân cách ngữ cảnh/ô nhập/hàng công cụ, khoảng đệm rõ ràng theo theme. Kiểm cú pháp workbench.js đạt.
+
+### 03/12/2026 — Giảm đồng đều khoảng cách hai thanh
+
+- Giảm khoảng thoáng thanh Tài liệu từ 12px xuống 8px; khung ghi chú dùng cùng 8px ở trên/dưới. Giữ bo góc hiện tại.
+
+### 03/12/2026 — Bo góc và khoảng thoáng hai thanh bên
+
+- Thanh Tài liệu bo góc 20px, cách trên/dưới 12px và hai bên 8px, giữ cuộn bên trong. Khung ghi chú đặt đáy theo thanh trạng thái thực tế cộng 12px thay vì khoảng đáy cố định; đầu khung vẫn cách thanh công cụ/thước 12px.
+
+### 03/12/2026 — Thu nhỏ icon ghi chú và cụm cỡ chữ
+
+- Icon ghi chú giảm từ 20 xuống 17px, vùng nút 27×29px. Cụm cỡ chữ gom −/số/+ vào cùng nhóm không co rút; ô số dạng viên bo tròn, căn giữa, nút và ô có hover. Nhãn kiểu đoạn giữ Văn bản.
+
+### 03/12/2026 — Thanh công cụ, menu chọn và bố cục khi mở ghi chú
+
+- Đổi Văn bản thường thành Văn bản; thêm select-menu.js cho các select đơn trong ứng dụng soạn đề: dùng menu bo góc có khoảng cách, hover theo sáng/tối, hỗ trợ chọn bằng bàn phím/Escape/bấm ngoài, giữ select gốc và sự kiện input/change. Select nhiều lựa chọn/listbox giữ native.
+- Bỏ loa khỏi icon đa phương tiện, bo góc hình ảnh; căn B/I/U và số cỡ chữ; hạ ký hiệu màu chữ và kéo dài thanh màu. Thêm hover chung cho nút/menu/thanh công cụ.
+- Nới thanh Tài liệu desktop lên 270–320px. Khi mở ghi chú trên màn hình >1100px, grid dành cột riêng bên phải; giấy thu vừa phần còn lại, thước theo đúng giấy, đóng khôi phục mức zoom trước đó. Màn hình nhỏ giữ dạng khung phủ.
+- Kiểm: Edge fixture xác nhận giấy không bị khung ghi chú che, menu chọn Tiêu đề 2 hoạt động và lưu lại đúng, ghi chú/nguồn tiếp tục dùng được; 14 Node reference đạt. Đã xem ảnh note-paper-fit.png, không gọi AI thật.
+
+### 03/12/2026 — Nút xóa cạnh tên ghi chú
+
+- Chuyển thao tác xóa từ cuối ghi chú lên cạnh ô tên, dùng SVG thùng rác đỏ, hover nền đỏ nhẹ và focus rõ. Giữ xác nhận trước khi xóa; kiểm cú pháp notebook-panel.js đạt.
+
+### 03/12/2026 — Đồng bộ icon thanh ghi chú
+
+- Undo/redo dùng icon chính; B/I và danh sách dùng nét/cỡ đồng nhất thanh công cụ. Khối code dùng SVG khung bo góc có cặp dấu code theo mẫu notebook. Giữ icon inline code/trích dẫn/đường ngang và toàn bộ lệnh editor. Hover xanh dịu/xanh slate, không nền trắng; nút disabled giảm độ đậm.
+
+### 03/12/2026 — Căn menu thao tác ghi chú
+
+- Các hàng dùng hai cột icon 18px/nhãn, căn trái thống nhất, cao tối thiểu 38px. Khung menu rộng theo nội dung, đệm 6px và khoảng cách hàng 3px, bo góc 14px.
+
+### 03/12/2026 — Hiệu ứng ô chọn nguồn
+
+- Checkbox nguồn và Chọn tất cả có nền hover xanh xám bo nhẹ quanh ô; trạng thái chọn dùng SVG tick nét 1.35, nền trong suốt thay xanh đặc. Giữ checkbox native về tương tác/bàn phím và trạng thái chọn một phần, màu riêng sáng/tối.
+
+### 03/12/2026 — Menu ghi chú và chọn ghi chú rỗng
+
+- Đổi biểu tượng xóa sang SVG thùng rác; menu rộng theo nội dung thay vì min-width 180px. Thêm Xuất sang tài liệu: tạo bản nguồn văn bản từ nội dung ghi chú, giữ bản gốc, báo rõ khi ghi chú trống; không phải tải file Word.
+- Cho phép chọn ghi chú rỗng trước khi nhập nội dung; Chọn tất cả tính cả ghi chú, tài liệu scan chưa đọc được vẫn cần OCR. Edge fixture đạt chọn ghi chú rỗng, trạng thái Chọn tất cả, SVG và xuất tài liệu không mất bản gốc.
+
+### 03/12/2026 — Menu phân loại nguồn bo góc
+
+- Thay select hệ điều hành bằng menu biểu tượng phân loại: Gần đây/Tiêu đề/Loại, dấu tick mục đang dùng, từng hàng bo góc và có khoảng cách. Hover xanh dịu/xanh slate theo sáng/tối, không đổi nền trắng khi rê chuột; đóng khi chọn, bấm ngoài hoặc Escape, hỗ trợ bàn phím và giảm chuyển động.
+
+### 03/12/2026 — Bỏ nút quay lại trên đầu ma trận
+
+- Bỏ nút ‹ Ma trận & đặc tả cạnh logo tại header trang chỉnh sửa ma trận theo yêu cầu. Kiểm cú pháp assets/teaching-matrix.js đạt.
+
+### 03/12/2026 — Trình soạn ghi chú có định dạng
+
+- Dùng Tiptap/StarterKit sẵn có cho ghi chú, lưu noteDoc và văn bản trích xuất cùng nhau: hoàn tác/làm lại, sáu mức tiêu đề, đậm/nghiêng thật, inline code, khối code, danh sách chấm/số, trích dẫn và đường ngang. Không chèn ký hiệu Markdown khi bấm B/I. Tô màu code cơ bản bằng decoration cho từ khóa/chuỗi/số/chú thích; chưa dùng bộ phân tích riêng cho từng ngôn ngữ.
+- Menu nguồn dùng một bề mặt, nút phẳng kèm biểu tượng đổi tên/xóa, tự đóng khi bấm ngoài; không thêm chức năng xuất tài liệu chưa triển khai.
+- Build lại assets/editor-engine.js. Edge ẩn fixture xác nhận định dạng đậm và code tồn tại sau reload, syntax decoration, undo/redo và menu click ngoài; không gọi model thật.
+
+### 03/12/2026 — Quản lý nguồn và trạng thái lưu ghi chú
+
+- Mỗi nguồn/ghi chú có menu ⋮ đổi tên hoặc xóa khỏi đề; bỏ liên kết trong assistantSources và assistantSourcePages khi xóa. Phân loại theo Gần đây, Tiêu đề, Loại. Tên dài xuống dòng thay vì mất phần đầu.
+- Chọn tất cả xét đúng các nguồn đọc được, bỏ qua ghi chú rỗng và hiển thị trạng thái chọn một phần. Khung ghi chú nằm dưới thanh công cụ/thước; bỏ chữ Tự động lưu, hiện Saving… khi sửa và Saving ✓ sau khi persist hoàn tất (lỗi lưu có thông báo riêng).
+- Edge ẩn fixture đạt: đổi tên, xóa, phân loại, tick tất cả khi có ghi chú rỗng, trạng thái saving và vị trí khung dưới toolbar; giữ kiểm lưu/tải lại và không tràn ngang sáng/tối. Không gọi AI thật.
+
+### 03/12/2026 — Hiệu ứng mở thanh trái
+
+- Nút mục lục có phản hồi thu nhẹ khi nhấn, bóng khi hover. Thanh trái trượt/mờ vào trong 240ms khi mở qua nút, dùng cùng desktop và màn hình nhỏ; không kích hoạt lại khi chỉ sửa nội dung. Tôn trọng tùy chọn giảm chuyển động của hệ điều hành.
+
+### 03/12/2026 — Sửa CSS thanh nguồn chưa được nạp
+
+- Nguyên nhân bố cục mất đệm/tràn chữ: CSS notebook nằm trong usability.css nhưng trang không nạp tệp này. Tách thành assets/notebook.css và import từ layout.css đang dùng; giới hạn chiều rộng hàng nguồn, giữ checkbox riêng và cho tên dài thu gọn.
+- Edge ẩn xác nhận CSS grid/flex có hiệu lực, đệm 12px, không tràn ngang ở sáng/tối; xem ảnh notebook-layout.png bằng dữ liệu giả. Kiểm tạo/sửa/lưu/chọn nguồn và tải lại đạt. Cập nhật frontend bằng Ctrl+F5.
+
+### 03/12/2026 — Thanh nguồn bên trái và ghi chú
+
+- Tab Nguồn mặc định ở thanh trái: thêm nguồn, thả tệp, chọn/bỏ từng nguồn hoặc tất cả; giữ tab Mục lục và Mẫu đề thi. Chọn trang/khóa nguồn/SGK và đề cộng đồng vẫn dùng cửa sổ nguồn hiện có.
+- Tạo ghi chú mở khung soạn bên phải, sửa tên/nội dung và tự lưu theo đề, đóng/mở lại và xóa được. Có nút chèn ký hiệu Markdown đậm/nghiêng/danh sách; đây là trình soạn văn bản, chưa phải rich editor đầy đủ. Ghi chú có nội dung có thể chọn làm nguồn AI.
+- Chat bỏ các khối nguồn và nút đính kèm lặp, giữ bộ đếm nguồn, mẫu lệnh, thời gian và gửi.
+- Kiểm: 14 Node reference đạt; Edge ẩn bằng fixture xác nhận tạo/sửa/đóng/chọn ghi chú, tải lại giữ dữ liệu, chat không còn nút nhập trùng; không gọi model thật. Cập nhật frontend bằng Ctrl+F5.
+
+### 03/12/2026 — Nguồn học liệu từ link và tệp
+
+- Thêm nhập nguồn công khai từ web, YouTube có phụ đề, Google Docs/Sheets/Drive được chia sẻ công khai; trích xuất tệp PDF, DOCX, XLSX, PPTX, TXT và MD. Excel được đọc theo từng trang tính; không chạy macro.
+- Nguồn link/tệp được lưu trong tài liệu của đề hiện tại. Giáo viên có thể bật/tắt nguồn và chọn trang trong Sổ nguồn học liệu trước khi gửi yêu cầu AI; không tự động đính kèm nội dung mới vào yêu cầu.
+- Link Google riêng tư cần tải tệp hoặc cấp quyền “Bất kỳ ai có đường liên kết đều xem được”. YouTube cần phụ đề công khai. PDF scan và ảnh vẫn cần OCR riêng; link ngoài yêu cầu xác nhận quyền truy cập/chia sẻ nội dung.
+- Kiểm: pytest 48 đạt cho bộ đọc tài liệu, API link và luồng workspace; Node 14 đạt cho nhãn/chọn nguồn; node --check app.js/reference.js đạt. Kiểm bằng fixture, không gọi AI/model thật hoặc xác minh quyền truy cập internet trực tiếp.
+
+### 03/12/2026 — Gọn thanh thao tác câu hỏi
+
+- Bỏ thêm nút Chọn câu trên thanh này; đổi ký hiệu chèn công thức từ ƒ thành ∑ theo yêu cầu. Chọn câu qua trang/mục lục vẫn hoạt động.
+- Icon bảng tại câu dùng cùng nét SVG với icon bảng trên thanh công cụ (hàng đầu và ba cột). Bỏ hai nút audio và nhân bản khỏi thanh thao tác câu; giữ các thao tác công thức, ảnh, hình, duyệt và di chuyển.
+
+### 02/12/2026 — Nút bổ sung xét cả đáp án và lời giải
+
+- Câu chỉ có nút tạo khi thiếu đáp án hợp lệ hoặc thiếu các bước giải. MCQ kiểm chỉ số đáp án, đúng/sai kiểm đủ bốn boolean, trả lời ngắn kiểm chuỗi không rỗng; tự luận dùng lời giải. Thanh giải toàn bộ ẩn khi tất cả câu đủ; nếu toàn đề thiếu thì hiện ở đầu để giải tất cả, nếu thiếu một phần thì chỉ xử lý phần thiếu.
+- Endpoint giải riêng yêu cầu thêm trường answer khi snapshot chưa có đáp án, kiểm đúng loại trước khi trả bản xem trước. Áp dụng chỉ bổ sung đáp án còn thiếu, không thay đáp án đã có; giữ bước giải/richDoc cũ nếu chỉ thiếu đáp án. Không tự lưu trước khi giáo viên duyệt.
+- Kiểm: 11 Node về điều kiện nút/luồng bổ sung và 7 pytest giải riêng đạt; Edge ẩn giải một câu/toàn bộ, duyệt/lưu, ẩn thanh khi đủ đạt bằng fixture. Không gọi AI thật. Khởi động lại backend và Ctrl+F5.
+
+### 02/12/2026 — Bắt buộc sinh lời giải chi tiết cùng câu mới
+
+- Yêu cầu sinh mới từ server luôn bật `requireDetailedSolutions`: ma trận/agent và schema Ollama yêu cầu solutionSteps từ 2–12 bước; kiểm kết quả không nhận bước trùng nhau hoặc chỉ sao chép tóm tắt. Auto-create cũng yêu cầu answer/explanation/solutionSteps trong cùng phản hồi và đưa thiếu bước vào vòng sửa, không báo hoàn tất khi vẫn thiếu. Không tự gọi tác vụ giải riêng sau mỗi lần sinh đề.
+- Hợp đồng dữ liệu cũ vẫn đọc được khi thiếu solutionSteps; chỉ công việc sinh mới phải đủ. Câu OCR/nhập cũ chưa có bước giải được bổ sung bằng nút; câu đã có bước giải ẩn nút sinh riêng. Cơ chế giải toàn bộ vẫn bỏ qua câu đã có.
+- Kiểm: 87 pytest trên ai_questions/local_workspace/agy_auto_create đạt với model giả lập, gồm đủ đáp án+bước trong kết quả và đọc dữ liệu cũ; 7 Node về bước/bổ sung theo lô đạt. Fixture sinh mới cập nhật có bước riêng. Ruff/ty đạt; chưa gọi AI thật. Cần khởi động lại backend và Ctrl+F5.
+
+### 02/12/2026 — Thu gọn thanh lời giải theo trang giấy
+
+- Thanh Lời giải chi tiết bo góc 16px, giảm đệm và căn giữa, có khoảng cách với giấy. Chiều rộng lấy cùng khổ giấy/hướng trang và mức zoom từ mountPages; không trải toàn vùng soạn thảo.
+
+### 02/12/2026 — Bỏ Âm thanh khỏi menu Đa phương tiện
+
+- Menu Đa phương tiện trong studio chỉ còn Hình ảnh; bỏ lựa chọn gắn âm thanh cho câu/đề tại menu này. Không xóa tệp đính kèm hoặc dữ liệu âm thanh có sẵn.
+
+### 02/12/2026 — Bỏ chỉ mục lặp ở các nhận định
+
+- Các ý không phải MCQ dùng a), b), c), d). Khi nội dung đã có chỉ mục tương ứng dạng a), bỏ nhãn ngoài thay vì hiện a. a); giữ nguyên nội dung/rich document và công thức đã lưu. Đồng nhất nhãn các ô đáp án đúng/sai sang a) … d).
+- Kiểm đơn vị nhận biết tiền tố và không nhầm biến hàm a(x) đạt; kiểm cú pháp app.js đạt. Cập nhật giao diện bằng Ctrl+F5.
+
+### 02/12/2026 — Làm rõ bố cục bước giải và chỉ số dưới lim
+
+- Nhãn Bước n của editor nằm riêng dòng, tăng khoảng cách giữa các bước và giãn dòng để công thức có không gian. Không tạo khung câu hoặc thay nội dung giải; bản xem trước cũng giãn các bước.
+- Chuẩn hóa `lim`, `limsup`, `liminf` có chỉ số dưới thành `\\limits` để điều kiện nằm ngay dưới toán tử kể cả công thức inline. Áp dụng cùng hàm chuẩn hóa sẵn có cho nội dung cũ và editor; giữ nguyên dấu giới hạn/biểu thức, không nhân đôi lệnh khi chuẩn hóa lại.
+- Kiểm: 10 Node (limit-notation và answer-math) đạt; Edge ẩn xác nhận MathML munder và KaTeX op-limits, nhãn riêng dòng và giãn dòng đạt; đã xem ảnh lời giải bốn bước. Chỉ đổi frontend, Ctrl+F5 để cập nhật.
+
+### 02/12/2026 — Chuyển tiến độ tạo lời giải sang chat AI
+
+- Nút giải một câu và giải toàn bộ tự mở thanh chat, thay cửa sổ chờ bằng nhật ký trạng thái: chuẩn bị, gửi/chờ model, chuyển dự phòng khi router phát sự kiện, dùng cache nếu có, nhận và kiểm công thức, sẵn sàng duyệt. Không hiển thị suy luận nội bộ hay giả lập các bước chưa chạy. Có dừng trong chat; xong hiện `Xem lời giải chờ duyệt`, chỉ mở modal xem trước khi giáo viên bấm.
+- Endpoint `/api/assistant/solution` hỗ trợ SSE qua Accept `text/event-stream`, vẫn tương thích JSON. Tiến độ được lọc từ sự kiện thực tế của RunLog và các pha xử lý backend; gửi heartbeat khi chờ, đóng stream hủy tác vụ. Client đọc UTF-8 theo từng phần, lỗi/mất kết nối không thành kết quả thành công; timeout bao phủ cả thời gian đọc stream. Timeline tách theo đề và giữ qua lần render trong phiên trang, không lưu vào nội dung đề.
+- Kiểm: 13 Node và 6 pytest đạt; hai ca Edge ẩn giải một câu/toàn bộ xác nhận chat mở, không có modal chờ, bỏ qua câu đã giải, xem/duyệt/lưu lại đúng. Đã kiểm parser SSE và lỗi bằng fixture, không gọi AI thật. Ruff và ty đạt. Cần khởi động lại backend rồi Ctrl+F5 để dùng tiến độ SSE mới.
+
+### 02/12/2026 — Giải chi tiết toàn bộ các câu còn thiếu
+
+- Thêm nút `Giải chi tiết toàn bộ đề` đầu vùng Đáp án, có số câu chưa có lời giải và số câu bỏ qua. Dùng cùng tiêu chí `detailedSolutionSteps` của editor; câu đã có các bước riêng được giữ nguyên và không gửi AI. Khi đủ lời giải, nút disabled. Bộ đếm cập nhật sau chỉnh sửa thủ công.
+- Gọi endpoint Python giải một câu lần lượt để tránh tranh hạn mức. Có tiến độ, nút dừng ngắt yêu cầu hiện tại và giữ kết quả các câu trước trong bản xem trước. Câu lỗi được liệt kê, các câu khác vẫn tiếp tục; đổi cấu hình/snapshot hoặc tác vụ tranh chấp thì dừng. Chỉ áp dụng toàn bộ kết quả sau khi giáo viên duyệt, giữ nguyên câu/đáp án/lời giải đã có; kiểm revision như các đề xuất hiện hành.
+- Kiểm: 10 Node về bỏ qua câu đã giải, không gọi AI khi đủ lời giải, lỗi từng câu, dừng, đổi cấu hình và bước chi tiết đạt. Edge ẩn gọi AI giả lập cho 2 câu còn thiếu, bỏ qua 1 câu có sẵn, duyệt/lưu/reload giữ nguyên câu đã có và đủ lời giải đạt; không gọi dịch vụ thật. Cập nhật bằng Ctrl+F5 trên backend đã nạp endpoint `/api/assistant/solution` của bản sửa trước.
+
+### 02/12/2026 — Tối ưu sinh lời giải riêng và truy vết tác vụ AGY quá hạn
+
+- Log mới nhất trong `users/*/agent-logs/8944c374-bb1f-4a73-8840-ad0bd183d3b5/events.jsonl`: hai lượt AGY timeout khoảng 90 và 23 giây, toàn tác vụ thất bại sau 113,45 giây, chưa lưu đề. Đây là bằng chứng lỗi gọi thực tế, không phải kết quả thử model sau bản vá.
+- Sửa AGY: model do router truyền vào constructor được ưu tiên hơn model chung trong payload. Trước sửa hai tầng nhanh/điều phối có thể cùng bị ghi đè thành model điều phối, dẫn đến thử lại cùng model. Không đổi model người quản trị đã cấu hình.
+- Nút tạo lời giải dùng `POST /api/assistant/solution` trên backend Python: đọc snapshot/revision/version từ kho tài khoản, chỉ gửi câu đang chọn và nguồn đã chọn, trả JSON explanation/solutionSteps trong một lượt logic, giữ cache/router và dự phòng các dịch vụ đã bật. Không chạy lại sinh câu/ma trận/giải mù/hoàn tất đề. Đây là bản xem trước lời giải, không phải xác nhận kiểm tra độc lập. Giới hạn toàn lượt 180 giây, ngắt khi mất kết nối, lỗi kèm mã tác vụ; log mới ở `users/*/solution-logs/<jobId>/`. Cấu hình thực sự đổi hoặc đề đổi vẫn bị chặn. Quản trị phải khởi động lại backend, trình duyệt Ctrl+F5.
+- Sửa hiển thị: bỏ nhãn Bước 1 khi editor rỗng để không đè placeholder; bản xem trước vẫn hiện bước mới khi explanation không đổi; bỏ richDoc lời giải cũ khi áp dụng kết quả mới để tránh ghi đè nội dung mới bằng bản hiển thị cũ.
+- Kiểm chứng: 39 pytest (solution_generation, agy_cli_pipes, enabled_providers, agy_auto_create và connection guard), 5 Node về cấu hình/bước giải đạt; Edge ẩn kiểm ô trống, gọi endpoint riêng một lần và xem bước mới, sửa/lưu/reload công thức đạt. Ruff, ty và diff whitespace đạt. Toàn bộ gọi AI kiểm thử dùng fixture; chưa chạy lại AGY/API thật, chưa có số đo giảm thời gian/token thực tế.
+
+### 02/12/2026 — Sửa nút sinh lời giải báo nhầm cấu hình AI đã đổi
+
+- Nguyên nhân: `runProposalActionViaEndpoints` không gửi `X-PoC-Config`, khiến backend trả `409 config_changed` trước khi gọi model dù kết nối đã thành công. Đọc fingerprint hiện tại từ `/api/config` trước khi duyệt ma trận/gửi tác vụ; bổ sung tương tự cho scoped patch dự phòng. Giữ nguyên cơ chế chặn khi cấu hình thực sự thay đổi, không tự phát lại yêu cầu AI.
+- Kiểm chứng: 5/5 ca Node trong `solution-config-request.test.mjs` và `solution-steps.test.mjs` đạt; kiểm tra lấy fingerprint mới mỗi lần, không ghi đè đề khi tạo bản xem trước, không gửi tác vụ khi thiếu cấu hình và không gọi lại khi gặp 409. `node --check matrix-synthesis.js` và `git diff --check` đạt. Không gọi model thật trong lần kiểm tra này. Cập nhật giao diện bằng Ctrl+F5.
+
+### 02/12/2026 — Bộ chọn dịch vụ/model AI cho quản trị
+
+- Màn hình quản trị chính dùng thẻ bật/tắt AGY, DeepSeek/Cổng API, Gemini và Ollama. Chọn ít nhất một; phần chưa chọn thu gọn/disabled nên không chặn lưu vì thiếu API key. AGY/Gemini có danh sách model; DeepSeek/Cổng API cho tên model theo nhà cung cấp. Khóa dự phòng không bắt buộc, bỏ chọn không xóa khóa cũ. Bảng phân công kỹ thuật nằm trong phần mở rộng.
+- enabledProviders được lưu cùng cấu hình và đồng bộ từ quản trị sang tài khoản thường; tham gia connection_stamp để hết hiệu lực cache khi đổi lựa chọn. FixedTaskRouter chỉ gọi dịch vụ đã bật, kể cả tuyến chat streaming. Không nhập danh sách thì giữ chính sách cũ để tương thích.
+- Khi đã chủ động chọn một dịch vụ hoặc các dịch vụ cùng họ, cho phép lượt giải mù riêng bằng dịch vụ đó; không tuyên bố là kiểm chéo khác họ. Có dịch vụ khác họ khả dụng thì vẫn ưu tiên kiểm chéo. Route soạn/kiểm phải thuộc nhóm đã bật.
+- Kiểm: 17 Node cấu hình/UI, 21 pytest cấu hình/router/tier đạt bằng mock. Edge ẩn lưu riêng AGY không nhập API, bật thêm Gemini hiện form và model list đạt; đã xem ảnh. Ruff và ty đạt. Chưa thử API/model trả phí thật. Cần khởi động lại backend để nạp chính sách mới.
+
+### 02/12/2026 — Tách lời giải tóm tắt và hướng dẫn chi tiết
+
+- Matrix agent và auto-create dùng hướng dẫn chung: explanation tóm tắt 1–2 câu; solutionSteps thường 3–6 bước (2–12 tùy bài), nêu dữ kiện/điều kiện, phương pháp, lý do biến đổi, kết quả trung gian và kết luận; đúng/sai giải rõ từng ý. Schema auto-create yêu cầu solutionSteps.
+- Không tự lấy explanation hoặc chia câu của bản tóm tắt làm các bước. Bản cũ thiếu bước chi tiết để trống vùng bước và có nút Tạo lời giải chi tiết bằng AI. Người dùng vẫn nhập bước thủ công được. Thao tác generate-solution từ chối bản đề xuất thiếu hai bước khác biệt hoặc chỉ sao chép tóm tắt; không dùng fallback chỉ trả chuỗi explanation.
+- Kiểm: 9 pytest auto-create, 10 Node giải toán/bước chi tiết đạt; Edge ẩn kiểm hiển thị, công thức, nhập-lưu-reload lời giải chi tiết đạt. Các ca đơn vị t10 về ba nhóm ma trận/SSE/thao tác cũng đạt. Chưa gọi model thật nên chất lượng lập luận cần giáo viên rà trên bản xem trước.
+- Khi chạy kiểm tổng t10 phát hiện bộ nạp Workshop dùng INSERT theo số cột cũ của shared_snapshots; đã chuyển sang nêu tên cột để tương thích cờ team_only. Ca E2E tổng t10 chưa nghiệm thu lại (còn kỳ vọng UI cũ).
+
+### 02/12/2026 — Hoàn tất sửa hiển thị lời giải
+
+- Giải ngắn và giải từng bước dùng một vùng chỉnh sửa có công thức, bỏ xem trước lặp và ô LaTeX thô. Lời giải từng bước lưu mảng `solutionSteps` cùng `solutionStepsDoc`; số bước được hiển thị bằng nhãn riêng.
+- Sửa `mountEditor` quan sát lại các vùng rich-pending sau mỗi lần mount để tab ban đầu ẩn vẫn dựng editor khi mở. Lời giải/công thức giữ được sau sửa, lưu và tải lại.
+- Loại `solutionStepsDoc` khỏi bản học sinh qua bộ lọc HTML, Word, LaTeX và chia sẻ để tránh mang theo lời giải riêng trong rich document.
+- Kiểm cuối: Edge ẩn `solution-render-browser.mjs` đạt (không lặp, hai chế độ có công thức, sửa/lưu/reload); 8 Node answer-math và 4 pytest bảo vệ lời giải đạt. Ruff, ty và diff-check đạt. Chưa commit/push phần hoàn tất; các thay đổi giao diện trước đó đã có trong commit người dùng `8483b4a`.
+
 ### 02/12/2026 — Gỡ chức năng Phòng thi khỏi web
 
 - Gỡ mục Phòng thi ở menu Mở rộng, Công cụ, trang chủ (thẻ thống kê, nút mở nhanh, nhắc chấm), cả hai bảng lệnh và lời giới thiệu mẫu Workshop. Ngừng nạp danh sách phòng ở trang chủ; bỏ mount/dispatch mô-đun phòng thi trong app. Cân lại thống kê thành ba cột và menu một mục.

@@ -49,6 +49,11 @@ class FixtureProvider:
                 "options": ["A", "B", "C", "D"],
                 "answer": 0,
                 "explanation": "Phản hồi soạn sẵn cho test, không dùng trong demo AI thật.",
+                "solutionSteps": [
+                    "Đọc dữ kiện nguồn trong fixture.",
+                    "Đối chiếu các phương án của fixture.",
+                    "Kết luận theo đáp án fixture.",
+                ],
                 "rubric": [{"text": "Chọn đáp án", "pointsQ4": slot.pointsQ4}],
                 "evidence": [
                     {
@@ -478,6 +483,11 @@ class AgentModelFixture:
                             "options": ["Mai", "Nam", "Lan", "Hà"],
                             "answer": 1 if self.attempts == 1 or self.always_wrong else 0,
                             "explanation": "Mai mở cửa thư viện.",
+                            "solutionSteps": [
+                                "Đọc dữ kiện Mai mở cửa thư viện.",
+                                "Đối chiếu người được nhắc tới với các lựa chọn.",
+                                "Chọn phương án Mai theo nguồn.",
+                            ],
                             "evidenceIds": [0],
                         }
                         for i in range(2)
@@ -529,6 +539,7 @@ def test_agent_handles_repairs_before_teacher_final_confirmation(workspace, tmp_
             return
         assert result["status"] == "complete"
         assert checks[1]["ok"] is True
+        assert all(len(q["solutionSteps"]) >= 2 for q in result["proposal"]["questions"])
         report = client.get(base + "/report").json()
         assert report["status"] == "complete"
         assert report["summary"]["modelCalls"] == 7

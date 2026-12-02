@@ -800,6 +800,11 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                             "options": opts,
                             "answer": 0,
                             "explanation": f"Giải thích chi tiết câu {ord_num}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện trong bài fixture.",
+                                "Áp dụng phép biến đổi theo fixture.",
+                                "Kết luận đáp án từ kết quả fixture.",
+                            ],
                             "evidenceIds": [0],
                         }
                     )
@@ -810,6 +815,11 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                             "options": [],
                             "answer": None,
                             "explanation": f"Lời giải đầy đủ bài {ord_num}.",
+                            "solutionSteps": [
+                                "Đọc giả thiết bài tự luận fixture.",
+                                "Biến đổi theo các công thức fixture.",
+                                "Kết luận điều cần chứng minh của fixture.",
+                            ],
                             "rubric": [
                                 {"text": "Biến đổi công thức.", "points": s["points"]},
                             ],
@@ -910,6 +920,12 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
         verify_events = [d for n, d in events if n == "verify"]
         assert any(v.get("repairing") is True for v in verify_events)
         assert verify_events[-1]["ok"] is True
+        assert all(
+            len(q["solutionSteps"]) >= 2
+            for n, d in events
+            if n == "complete"
+            for q in d["questions"]
+        )
         assert verify_events[-1]["totalPoints"] == 10.0
         assert verify_events[-1]["repairRounds"] == 1
         assert M09_SURGICAL_REPAIR in seen_tasks
@@ -996,11 +1012,9 @@ def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
         )
         assert r.status_code == 200
         events = _parse_sse(r.text)
-        complete = events[-1][1]
-        assert events[-1][0] == "complete"
-        assert complete["totalPoints"] == 10.0
-        assert complete["stats"]["fallbackUsed"] is True
-        assert all(q["approvalStatus"] == "draft" for q in complete["questions"])
+        assert events[-1][0] == "error"
+        assert events[-1][1]["code"] == "missing_solution"
+        assert not any(name == "complete" for name, _data in events)
 
     # verify_auto_questions bắt lỗi lệch điểm & trùng thân
     bad_slots = (

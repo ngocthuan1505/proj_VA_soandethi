@@ -616,7 +616,7 @@ def test_export_filenames_history_lock_position_layout_watermark_and_extract_err
         assert {row["format"] for row in rows} == {"html", "tnmaker-zip", "omr-html"}
         assert any(row["classLabel"] == "9A1" and row["revision"] == 3 for row in rows)
 
-    # 4. Tách lỗi .docx hỏng, .xlsx gợi ý nhập ma trận và >15MB
+    # 4. Tách lỗi .docx/.xlsx hỏng và >15MB
     with pytest.raises(AIError) as exc_docx:
         extract_text(
             "hong.docx",
@@ -630,8 +630,7 @@ def test_export_filenames_history_lock_position_layout_watermark_and_extract_err
             "matran.xlsx",
             "data:application/octet-stream;base64," + base64.b64encode(b"abc").decode(),
         )
-    assert exc_xlsx.value.code == "unsupported_document"
-    assert "Ma trận → Nhập ma trận từ file" in str(exc_xlsx.value)
+    assert exc_xlsx.value.code == "invalid_document"
 
 
 def test_hybrid_retrieval_teacher_only_and_masked_status_gateway_url(tmp_path):

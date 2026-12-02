@@ -23,6 +23,17 @@ from mach_backend.ai_contract import (
 )
 
 MAX_MATRIX_QUESTIONS = 60
+SOLUTION_GUIDANCE = (
+    " Trả hai mức lời giải khác nhau: explanation tóm tắt ý chính và kết quả trong 1–2 câu; "
+    "solutionSteps là 3–6 bước hướng dẫn học sinh (bài đơn giản ít nhất 2, tối đa 12). "
+    "Mỗi bước nêu việc làm, công thức/kiến thức áp dụng, lý do và kết quả trung gian cụ thể. "
+    "Bắt đầu bằng xác định dữ kiện, điều kiện hoặc phương pháp; tiếp theo trình bày phép "
+    "biến đổi/lập luận không nhảy bước; cuối cùng đối chiếu điều kiện và kết luận. "
+    "Với đúng/sai, giải rõ từng ý a–d; môn xã hội/ngôn ngữ dẫn căn cứ rồi phân tích. "
+    "Không sao chép explanation hoặc chỉ tách câu của bản tóm tắt thành các bước; "
+    "không thêm bước chung chung hoặc tự nhận là đã kiểm chứng. Dùng LaTeX $...$ "
+    "cho công thức, không viết mã ^ hay dấu * ngoài vùng toán."
+)
 QuestionType = Literal["mcq", "essay", "short", "truefalse"]
 CurriculumMode = Literal["gdpt2018", "custom_source"]
 Choice = Annotated[int, Field(ge=0, le=3)]
@@ -316,6 +327,7 @@ class MatrixRepairTarget(ContractModel):
 
 
 class GenerateJob(AIJob, GenerationPlan):
+    requireDetailedSolutions: bool = Field(default=False, exclude_if=lambda v: not v)
     repairTarget: MatrixRepairTarget | None = Field(default=None, exclude_if=lambda v: v is None)
     curriculumMode: CurriculumMode = Field(default="gdpt2018", exclude_if=lambda v: v == "gdpt2018")
     strictTeacherOnly: bool = Field(default=False, exclude_if=lambda v: not v)
@@ -553,6 +565,52 @@ def saved_answer_label(question: dict) -> str:
     return str(answer)
 
 
+def validate_detailed_solution(explanation, steps):
+    if (
+        not isinstance(steps, (list, tuple))
+        or not 2 <= len(steps) <= 12
+        or any(not isinstance(step, str) or not step.strip() for step in steps)
+    ):
+        raise AIError(
+            "missing_solution", "Câu sinh mới phải có lời giải chi tiết từ 2 đến 12 bước."
+        )
+
+    def normalize(text):
+        return re.sub(
+            r"(?:Bước\s*\d+\s*[:.)-]?|[$\s*#])", "", str(text), flags=re.IGNORECASE
+        ).casefold()
+
+    normalized = [normalize(step) for step in steps]
+    summary = normalize(explanation)
+    if (
+        any(not step for step in normalized)
+        or len(set(normalized)) != len(normalized)
+        or (summary and (summary in normalized or "".join(normalized) == summary))
+    ):
+        raise AIError(
+            "missing_solution",
+            "Các bước giải phải rõ ràng, khác nhau và không chỉ sao chép tóm tắt.",
+        )
+    for step in steps:
+        validate_ai_text(step)
+
+
+def require_solution_schema(schema):
+    """Siết đầu ra AI mới, vẫn đọc được đề/pending cũ thiếu solutionSteps."""
+    properties = schema.get("properties", {})
+    if "solutionSteps" in properties:
+        properties["solutionSteps"] = {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 2,
+            "maxItems": 12,
+        }
+        schema["required"] = list(dict.fromkeys([*schema.get("required", []), "solutionSteps"]))
+    for child in schema.get("$defs", {}).values():
+        require_solution_schema(child)
+    return schema
+
+
 def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
     proposal = read_result(job, raw, GenerateProposal)
     slots = job.generation_slots
@@ -578,6 +636,8 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
         validate_options(question.type, question.options)
         validate_answer(question.type, question.answer)
         validate_ai_text(question.explanation)
+        if job.requireDetailedSolutions:
+            validate_detailed_solution(question.explanation, question.solutionSteps)
         for step_text in question.solutionSteps or ():
             validate_ai_text(step_text)
         total = sum(points_p100(step) for step in question.rubric)

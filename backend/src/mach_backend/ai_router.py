@@ -601,6 +601,17 @@ class FixedTaskRouter:
         self.shared_server = shared_server
         self.response_cache = owner_cache(cache_owner)
         self.providers = dict(providers)
+        self.enabled_providers = getattr(cache_owner, "enabled_ai_providers", None)
+        if self.enabled_providers is not None:
+
+            def group(name):
+                return "deepseek" if name == "gateway_cross" else name.split("_")[0]
+
+            self.providers = {
+                name: fn
+                for name, fn in self.providers.items()
+                if group(name) in self.enabled_providers
+            }
         self.log = log
         self.circuit_breaker = circuit_breaker if circuit_breaker is not None else CircuitBreaker()
         self.fast_chat: bool | None = fast_chat
@@ -903,13 +914,19 @@ class FixedTaskRouter:
 
         if task_code == M06_BLIND_SOLVE and gen:
             # AGY chạy Gemini vẫn là cùng họ Gemini; đổi key/model không thành kiểm chéo.
-            base = [name for name in base if model_family(name) != model_family(gen)]
+            cross = [name for name in base if model_family(name) != model_family(gen)]
+            if self.enabled_providers is None or any(name in self.providers for name in cross):
+                base = cross
         elif self.shared_server:
             base.sort(key=tier)
         if self.shared_server:
             # Máy chủ dùng Ollama làm tầng dự phòng cuối.
             base = [name for name in base if name != "ollama"] + ["ollama"]
-        return base
+        return (
+            [name for name in base if name in self.providers]
+            if self.enabled_providers is not None
+            else base
+        )
 
     async def __call__(
         self,

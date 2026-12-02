@@ -1099,6 +1099,7 @@ class AgentGeneration:
                 "workspaceAiConsent": self.workspace_ai_consent,
                 "gatewayLimits": [self.deepseek_session_limit_usd, self.deepseek_total_limit_usd],
                 "credentialHash": sha256_json(cred_items),
+                "enabledProviders": getattr(self, "enabled_ai_providers", None),
             }
         )
 

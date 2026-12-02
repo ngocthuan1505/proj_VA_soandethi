@@ -1,3 +1,5 @@
+@import url("./notebook.css");
+@import url("./ui-polish.css");
 @import url("./interactions.css");
 @import url("./dark-surfaces.css");
 /* Bố cục khung làm việc, Blue Whale Academic Ocean, thanh điều hướng 1 tầng 56px, trợ lý AI, hộp thoại 2 tầng & responsive. */
