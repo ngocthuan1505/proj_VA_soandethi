@@ -1,12 +1,9 @@
-import {spawn} from 'node:child_process';
+import {startWorkspaceServer} from '../tests/qa-workspace-server.mjs';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
 
-const ROOT = process.cwd();
-const PYTHON_EXE = process.env.QA_PYTHON || path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
 const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -29,107 +26,6 @@ function findChrome() {
     if (fs.existsSync(candidate)) return candidate;
   }
   throw new Error(`Không tìm thấy Chrome/Edge trong: ${CHROME_CANDIDATES.join(', ')}`);
-}
-
-async function freePort() {
-  return await new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
-async function startIsolatedServer(port, dataDir) {
-  const childEnv = {
-    ...process.env,
-    MACH_DATA_DIR: dataDir,
-    PYTHONPATH: [path.join(ROOT, 'backend', 'src'), process.env.PYTHONPATH]
-      .filter(Boolean)
-      .join(path.delimiter),
-    NO_PROXY: '127.0.0.1,localhost',
-    PYTHONIOENCODING: 'utf-8',
-  };
-  delete childEnv.MACH_DEMO_SEED;
-
-  const proc = spawn(
-    PYTHON_EXE,
-    [
-      '-m',
-      'uvicorn',
-      'mach_backend.local_workspace:app',
-      '--app-dir',
-      path.join(ROOT, 'backend', 'src'),
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-    ],
-    {
-      cwd: ROOT,
-      env: childEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-
-  let logs = '';
-  proc.stdout?.on('data', (chunk) => {
-    logs += chunk.toString();
-  });
-  proc.stderr?.on('data', (chunk) => {
-    logs += chunk.toString();
-  });
-
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) {
-      throw new Error(`Uvicorn thoát sớm (${proc.exitCode}):\n${logs}`);
-    }
-    try {
-      const res = await fetch(`${baseUrl}/api/status`);
-      if (res.ok) {
-        const status = await res.json();
-        if (status?.matrixPython) return {proc, baseUrl, getLogs: () => logs};
-      }
-    } catch {
-      // retry until healthy
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  try {
-    proc.kill('SIGKILL');
-  } catch {
-    // ignore
-  }
-  throw new Error(`Timeout chờ /api/status trên ${baseUrl}:\n${logs}`);
-}
-
-async function stopServer(proc) {
-  if (!proc || proc.exitCode !== null) return;
-  proc.kill();
-  await new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      try {
-        if (process.platform === 'win32' && proc.pid) {
-          spawn('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
-        } else {
-          proc.kill('SIGKILL');
-        }
-      } catch {
-        // ignore
-      }
-      resolve();
-    }, 3000);
-    proc.once('exit', () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 }
 
 async function closeAnyDialogs(page) {
@@ -201,6 +97,8 @@ async function auditLayout(page, {checkPaperWhite = false, checkAnswerSelect = f
 
     const visibleRect = (el) => {
       if (!el) return null;
+      const closed = el.closest('details:not([open])');
+      if (closed && !closed.querySelector(':scope > summary')?.contains(el)) return null;
       const st = getComputedStyle(el);
       if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return null;
       if (el.hidden || el.closest('[hidden]')) return null;
@@ -338,10 +236,13 @@ async function auditLayout(page, {checkPaperWhite = false, checkAnswerSelect = f
     const toggleAiRect = visibleRect(toggleAiEl);
     const mvpCs = mvpDoc ? getComputedStyle(mvpDoc) : null;
 
+    const railControls = [...(railEl?.querySelectorAll(':scope > button, :scope > details > summary') || [])];
+    const railActions = railControls.map(el => el.dataset.action || el.tagName.toLowerCase());
+    const requiredActions = ['design-home', 'design-workspace', 'library', 'question-bank', 'summary', 'design-command'];
     const clippedRailButtons = [];
     let visibleRailButtonsCount = 0;
     if (railEl && railRect) {
-      for (const btn of railEl.querySelectorAll('button')) {
+      for (const btn of railControls) {
         const br = visibleRect(btn);
         if (!br) continue;
         visibleRailButtonsCount += 1;
@@ -436,7 +337,8 @@ async function auditLayout(page, {checkPaperWhite = false, checkAnswerSelect = f
       designRail: railEl
         ? {
             present: true,
-            totalButtonsCount: railEl.querySelectorAll('button').length,
+            totalButtonsCount: railControls.length,
+            missingActions: requiredActions.filter(action => !railActions.includes(action)),
             visibleButtonsCount: visibleRailButtonsCount,
             clientWidth: railEl.clientWidth,
             scrollWidth: railEl.scrollWidth,
@@ -650,7 +552,7 @@ async function checkCommandPalette(page) {
   }
 
   const totalItems = await page.locator('#mach-command-palette [data-cmd-item]:visible').count();
-  await input.fill('phong thi');
+  await input.fill('ma tran');
   await page.waitForTimeout(100);
   const filteredItems = await page.locator('#mach-command-palette [data-cmd-item]:visible').count();
 
@@ -852,8 +754,8 @@ async function checkHeaderBoundaryCases(page, baseUrl) {
     if (hg.mvpDoc.computedMinWidth !== spec.expectedMinWidth) {
       issues.push(`min-width kỳ vọng ${spec.expectedMinWidth}, nhận ${hg.mvpDoc.computedMinWidth}`);
     }
-    if ((hg.designRail?.totalButtonsCount || 0) < 8) {
-      issues.push(`Thiếu nút .design-rail thực tế (${hg.designRail?.totalButtonsCount})`);
+    if (!hg.designRail?.present || hg.designRail.missingActions.length) {
+      issues.push(`Thiếu điều hướng ${hg.designRail?.missingActions?.join(', ') || '.design-rail'}`);
     }
     if (spec.expectWrapped) {
       if (hg.mvpToRail.sameRow) {
@@ -862,7 +764,7 @@ async function checkHeaderBoundaryCases(page, baseUrl) {
       if (hg.priorityMoreHeaderVisible) {
         issues.push(`760px xuống hàng nhưng header Priority+ vẫn bật`);
       }
-      if ((hg.designRail?.visibleButtonsCount || 0) < 8) {
+      if (hg.designRail?.visibleButtonsCount < hg.designRail?.totalButtonsCount) {
         issues.push(`760px xuống hàng phải hiện đủ nút rail (${hg.designRail?.visibleButtonsCount})`);
       }
     } else {
@@ -956,10 +858,9 @@ async function openAssistantMatrixWide(page) {
 
 async function main() {
   const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kiem-resize-matrix-data-'));
-  const port = await freePort();
   const chromePath = findChrome();
-  const server = await startIsolatedServer(port, tmpDataDir);
-  const {baseUrl} = server;
+  const server = await startWorkspaceServer(tmpDataDir, {ignoreSeedOverride: true});
+  const {base: baseUrl} = server;
 
   const consoleErrors = [];
   const pageErrors = [];
@@ -979,7 +880,7 @@ async function main() {
     });
     if (!seedRes.ok) {
       const txt = await seedRes.text().catch(() => '');
-      throw new Error(`POST /api/workshop/seed-demo thất bại (${seedRes.status}): ${txt}`);
+      throw new Error(`POST /api/workshop/seed-demo thất bại (${seedRes.status}): ${txt}\n${server.logs()}`);
     }
     seedReport = await seedRes.json();
 
@@ -1151,80 +1052,11 @@ async function main() {
           await page.waitForTimeout(100);
         }
 
-        // --- VIEW 4: PHÒNG THI ---
+        // Phòng thi đã được gỡ. Luồng chuyển link cũ được kiểm ở UV64.
         await closeAnyDialogs(page);
-        const roomsTrigger = page.locator('[data-action="exam-rooms"]:visible').first();
-        let roomsOpened = false;
-        if ((await roomsTrigger.count()) > 0) {
-          await roomsTrigger.click();
-          await page.waitForSelector('dialog[open]', {timeout: 8000}).catch(() => {});
-          await page.waitForTimeout(250);
-          roomsOpened = (await page.locator('dialog[open]').count()) > 0;
-        }
-        if (!roomsOpened) {
-          const headerMore = page.locator('header.top .priority-more-btn[data-priority-more="header"]:visible').first();
-          if ((await headerMore.count()) > 0) {
-            await headerMore.click();
-            const menuRoomBtn = page.locator('.priority-more-popover .priority-more-item', {hasText: /Phòng thi/i}).first();
-            if ((await menuRoomBtn.count()) > 0) {
-              await menuRoomBtn.click();
-              await page.waitForSelector('dialog[open]', {timeout: 8000}).catch(() => {});
-              await page.waitForTimeout(250);
-              roomsOpened = (await page.locator('dialog[open]').count()) > 0;
-            } else {
-              await page.keyboard.press('Escape').catch(() => {});
-            }
-          }
-        }
-        if (!roomsOpened) {
-          await page.keyboard.press('Control+k');
-          await page.waitForSelector('#mach-command-palette-input', {timeout: 3000}).catch(() => {});
-          const cmdInput = page.locator('#mach-command-palette-input');
-          if (await cmdInput.isVisible().catch(() => false)) {
-            await cmdInput.fill('phong thi');
-            await page.waitForTimeout(100);
-            const item = page.locator('#mach-command-palette [data-cmd-item]:visible').first();
-            if ((await item.count()) > 0) {
-              await item.click().catch(() => {});
-              await page.waitForSelector('dialog[open]', {timeout: 8000}).catch(() => {});
-              await page.waitForTimeout(250);
-              roomsOpened = (await page.locator('dialog[open]').count()) > 0;
-            }
-          }
-        }
-        const roomsAudit = await auditLayout(page);
-        const roomsDialogBounds = await page.evaluate(() => {
-          const vw = window.innerWidth;
-          const dlg = document.querySelector('dialog[open]');
-          if (!dlg) return {open: false, withinViewport: false};
-          const r = dlg.getBoundingClientRect();
-          return {
-            open: true,
-            left: Math.round(r.left),
-            right: Math.round(r.right),
-            vw,
-            withinViewport: r.left >= -0.5 && r.right <= vw + 1,
-          };
-        });
-        entry.checks.examRooms = {
-          opened: roomsOpened,
-          dialogBounds: roomsDialogBounds,
-          ...roomsAudit,
-        };
-        if (!roomsOpened) {
-          addIssue('Không mở được giao diện Phòng thi');
-        }
-        if (roomsAudit.overflowX) {
-          addIssue(`Phòng thi tràn ngang (${roomsAudit.scrollWidth} > ${roomsAudit.vw})`);
-        }
-        if (!roomsDialogBounds.withinViewport) {
-          addIssue(`Modal Phòng thi tràn mép ngang: ${JSON.stringify(roomsDialogBounds)}`);
-        }
-        if (roomsAudit.clippedHeaderControls.length > 0) {
-          addIssue(`Phòng thi header bị cắt mép: ${JSON.stringify(roomsAudit.clippedHeaderControls)}`);
-        }
-        for (const msg of collectHeaderGeometryIssues(roomsAudit, 'Phòng thi', {requireSaved: true})) addIssue(msg);
-        await closeAnyDialogs(page);
+        const retiredVisible = await page.locator('[data-action="exam-rooms"]:visible').count();
+        entry.checks.examRooms = {visibleTriggers: retiredVisible};
+        if (retiredVisible) addIssue('Bàn soạn vẫn hiện lối vào Phòng thi đã gỡ.');
 
         results.push(entry);
       }
@@ -1234,7 +1066,7 @@ async function main() {
     await context.close();
   } finally {
     if (browser) await browser.close();
-    await stopServer(server.proc);
+    server.stop();
     fs.rmSync(tmpDataDir, {recursive: true, force: true});
   }
 
