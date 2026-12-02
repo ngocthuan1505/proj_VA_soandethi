@@ -547,3 +547,167 @@ export function exportHTML(e,teacher=false){return `<!doctype html><html lang="v
 
 const typingGroups=new WeakMap();
 export function commitTyping(e,label,fn,key){const previous=typingGroups.get(e),now=Date.now();if(previous?.key===key&&now-previous.at<2000&&previous.revision===e.revision&&e.undo.length){fn(e);e.revision++;e.updated=now;e.redo=[];const history=e.history.at(-1);if(history){history.revision=e.revision;history.at=now;history.state=snapshot(e);}typingGroups.set(e,{key,at:now,revision:e.revision});return e;}commit(e,label,fn);typingGroups.set(e,{key,at:now,revision:e.revision});return e;}
+
+export function extractApiErrorMessage(payload,fallback='Tác vụ chưa thực hiện được.'){
+ if(!payload)return fallback;
+ if(typeof payload==='string'){
+  const trimmed=payload.trim();
+  if(!trimmed)return fallback;
+  if(trimmed.startsWith('{')||trimmed.startsWith('[')){
+   try{
+    const parsed=JSON.parse(trimmed);
+    const extracted=extractApiErrorMessage(parsed,'');
+    if(extracted)return extracted;
+   }catch{}
+  }
+  return trimmed;
+ }
+ if(Array.isArray(payload)){
+  const parts=payload.map(item=>extractApiErrorMessage(item,'')).filter(Boolean);
+  return parts.length?parts.join('; '):fallback;
+ }
+ if(typeof payload==='object'){
+  if(typeof payload.error==='string'&&payload.error.trim())return payload.error.trim();
+  if(payload.error&&typeof payload.error==='object'){
+   const nested=extractApiErrorMessage(payload.error,'');
+   if(nested)return nested;
+  }
+  if(payload.detail!==undefined){
+   if(typeof payload.detail==='string'&&payload.detail.trim())return payload.detail.trim();
+   if(typeof payload.detail?.message==='string'&&payload.detail.message.trim())return payload.detail.message.trim();
+   if(Array.isArray(payload.detail)){
+    const fieldMsgs=payload.detail.map(item=>{
+     if(typeof item==='string')return item.trim();
+     const rawMsg=String(item?.msg||item?.message||'').trim();
+     const msg=rawMsg==='Field required'?'Thiếu thông tin bắt buộc':rawMsg;
+     const loc=Array.isArray(item?.loc)?item.loc.filter(p=>p!=='body').join('.'):'';
+     return msg?(loc?`${loc}: ${msg}`:msg):'';
+    }).filter(Boolean);
+    if(fieldMsgs.length)return fieldMsgs.join('; ');
+   }
+   if(payload.detail&&typeof payload.detail==='object'){
+    const nested=extractApiErrorMessage(payload.detail,'');
+    if(nested)return nested;
+   }
+  }
+  if(typeof payload.message==='string'&&payload.message.trim())return payload.message.trim();
+ }
+ return fallback;
+}
+
+export function resolveIndependentVerdict(ic){
+ if(!ic||typeof ic!=='object')return null;
+ const rawVerdict=typeof ic.verdict==='string'?ic.verdict.trim().toLowerCase():'';
+ if(rawVerdict==='matched'||rawVerdict==='mismatch'||rawVerdict==='inconclusive')return rawVerdict;
+ if(ic.uncertain===true)return 'inconclusive';
+ if(ic.matched===true)return 'matched';
+ if(ic.matched===false)return 'mismatch';
+ return 'inconclusive';
+}
+
+export function inferModelFamily(provider='',model='',explicitFamily=''){
+ const explicit=String(explicitFamily||'').trim().toLowerCase();
+ if(explicit)return explicit;
+ const p=String(provider||'').trim().toLowerCase();
+ const m=String(model||'').trim().toLowerCase();
+ const combined=`${p} ${m}`;
+ if(combined.includes('deepseek'))return 'deepseek';
+ if(combined.includes('gemini'))return 'gemini';
+ if(combined.includes('claude')||combined.includes('anthropic'))return 'anthropic';
+ if(combined.includes('gpt')||/(?:^|[^a-z])o[134](?:-|$)/.test(m)||p.includes('openai'))return 'openai';
+ if(combined.includes('qwen'))return 'qwen';
+ if(combined.includes('llama'))return 'llama';
+ if(combined.includes('mistral'))return 'mistral';
+ if(combined.includes('gemma'))return 'gemma';
+ if(p&&p!=='managed'&&p!=='custom')return p.split(':')[0];
+ if(m)return m.split(/[-/:]/)[0];
+ return '';
+}
+
+export function formatQuestionAnswerText(ans,qType='mcq'){
+ if(ans===null||ans===undefined||ans==='')return '';
+ if(Array.isArray(ans))return ans.map((v,i)=>`${String.fromCharCode(97+i)}) ${v===true?'Đúng':v===false?'Sai':'?'}`).join(', ');
+ if(qType==='mcq'&&Number.isInteger(ans)&&ans>=0&&ans<8)return String.fromCharCode(65+ans);
+ return String(ans);
+}
+
+export function savedQuestionAnswerText(q){
+ const qType=q?.type||'mcq';
+ if(q?.answerKnown===false||qType==='essay')return '';
+ if(qType==='short')return String(q.answerText??q.answer??'').trim();
+ if(qType==='truefalse')return Array.isArray(q.truthValues)&&q.truthValues.some(v=>typeof v==='boolean')?formatQuestionAnswerText(q.truthValues,'truefalse'):'';
+ return Number.isInteger(q.answer)&&q.answer>=0&&q.answer<8?String.fromCharCode(65+q.answer):'';
+}
+
+const normalizeShortAnswer=s=>String(s??'').trim().replace(/^\$+|\$+$/g,'').replace(/\s+/g,' ').replace(/,/g,'.').toLowerCase();
+
+export function evaluateQuestionCheckComparison(q,checkedAnswer,{uncertain=false}={}){
+ const qType=q?.type||'mcq';
+ if(uncertain||checkedAnswer===null||checkedAnswer===undefined){
+  return {verdict:'inconclusive',matched:false,uncertain:true,mismatchMessage:''};
+ }
+ if(qType==='essay'){
+  return {verdict:'inconclusive',matched:null,uncertain:true,mismatchMessage:''};
+ }
+ const savedText=savedQuestionAnswerText(q)||'Chưa nhập';
+ const checkedText=formatQuestionAnswerText(checkedAnswer,qType)||'Chưa rõ';
+ if(qType==='truefalse'){
+  const savedTf=Array.isArray(q?.truthValues)?q.truthValues:null;
+  if(q?.answerKnown===false||!savedTf||savedTf.length!==4||savedTf.some(v=>typeof v!=='boolean')||!Array.isArray(checkedAnswer)||checkedAnswer.length!==4){
+   return {verdict:'inconclusive',matched:false,uncertain:true,mismatchMessage:''};
+  }
+  const same=savedTf.every((v,idx)=>v===Boolean(checkedAnswer[idx]));
+  return same
+   ?{verdict:'matched',matched:true,uncertain:false,mismatchMessage:''}
+   :{verdict:'mismatch',matched:false,uncertain:false,mismatchMessage:`Bất đồng: đáp án lưu ${savedText}, lời giải lại cho ${checkedText}.`};
+ }
+ if(qType==='short'){
+  if(q?.answerKnown===false)return {verdict:'inconclusive',matched:false,uncertain:true,mismatchMessage:''};
+  const savedNorm=normalizeShortAnswer(q?.answerText??q?.answer??'');
+  const checkedNorm=normalizeShortAnswer(checkedAnswer);
+  if(!savedNorm||!checkedNorm)return {verdict:'inconclusive',matched:false,uncertain:true,mismatchMessage:''};
+  const same=savedNorm===checkedNorm;
+  return same
+   ?{verdict:'matched',matched:true,uncertain:false,mismatchMessage:''}
+   :{verdict:'mismatch',matched:false,uncertain:false,mismatchMessage:`Bất đồng: đáp án lưu ${savedText}, lời giải lại cho ${checkedText}.`};
+ }
+ if(q?.answerKnown===false||!Number.isInteger(q?.answer)||!Number.isInteger(checkedAnswer)){
+  return {verdict:'inconclusive',matched:false,uncertain:true,mismatchMessage:''};
+ }
+ const same=q.answer===checkedAnswer;
+ return same
+  ?{verdict:'matched',matched:true,uncertain:false,mismatchMessage:''}
+  :{verdict:'mismatch',matched:false,uncertain:false,mismatchMessage:`Bất đồng: đáp án lưu ${savedText}, lời giải lại cho ${checkedText}.`};
+}
+
+export function buildIndependentCheckPayload(q,result,{provider='',model='',modelFamily=''}={}){
+ if(result?.independentCheck&&typeof result.independentCheck==='object'){
+  const raw=clone(result.independentCheck);
+  const verdict=resolveIndependentVerdict(raw);
+  const resolvedProvider=raw.provider||provider||'';
+  const resolvedModel=raw.model||model||'';
+  return {
+   ...raw,
+   provider:resolvedProvider,
+   model:resolvedModel,
+   modelFamily:inferModelFamily(resolvedProvider,resolvedModel,raw.modelFamily||modelFamily),
+   verdict,
+   solution:raw.solution||raw.explanation||result.explanation||'',
+  };
+ }
+ const cmp=evaluateQuestionCheckComparison(q,result?.answer,{uncertain:Boolean(result?.uncertain)});
+ const resolvedProvider=result?.provider||provider||'';
+ const resolvedModel=result?.model||model||'';
+ return {
+  provider:resolvedProvider,
+  model:resolvedModel,
+  modelFamily:inferModelFamily(resolvedProvider,resolvedModel,result?.modelFamily||modelFamily),
+  answer:result?.answer??null,
+  solution:result?.solution||result?.explanation||'',
+  optionVerdicts:Array.isArray(result?.optionVerdicts)?result.optionVerdicts:[],
+  verdict:cmp.verdict,
+  matched:cmp.matched,
+  uncertain:cmp.uncertain,
+  reason:cmp.mismatchMessage||(result?.uncertain?'Bộ giải chưa đủ căn cứ để kết luận dứt điểm.':null),
+ };
+}
