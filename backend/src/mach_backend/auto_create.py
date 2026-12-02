@@ -61,7 +61,7 @@ from mach_backend.ai_safety import (
 )
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.check_arithmetic import check_substitution
-from mach_backend.deepseek_model import DeepSeekModel
+from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.exam_planning import (
     PlanRequest,
     deterministic_exam_blueprint,
@@ -1181,13 +1181,8 @@ def _build_auto_router(
 
             return _caller
 
-        providers["deepseek_chat"] = _make_ds(getattr(provider, "deepseek_model", "deepseek-chat"))
-        providers["deepseek_reasoner"] = _make_ds(
-            getattr(provider, "deepseek_reasoner_model", "deepseek-reasoner")
-        )
-        cross = getattr(provider, "deepseek_cross_model", "")
-        if cross:
-            providers["gateway_cross"] = _make_ds(cross)
+        for channel, target_model in deepseek_routes(provider).items():
+            providers[channel] = _make_ds(target_model)
 
     local_model = "" if agy_only else getattr(provider, "model", "")
     if local_model:

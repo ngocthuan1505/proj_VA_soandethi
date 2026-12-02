@@ -476,32 +476,33 @@ def test_shared_circuit_breaker_error_codes_and_m11_presets():
     chain_fast = router_std.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="fast")
     chain_std = router_std.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="standard")
     assert "deepseek_fast" not in chain_fast
-    assert chain_fast[:4] == ["deepseek_chat", "gemini_flash", "agy", "ollama"]
-    assert chain_std[:4] == ["agy", "deepseek_chat", "gemini_flash", "deepseek_reasoner"]
+    assert chain_fast[:4] == ["agy", "deepseek_chat", "deepseek_reasoner", "gemini_flash"]
+    assert chain_fast[-1] == "ollama"
+    assert chain_std[:4] == ["agy", "deepseek_chat", "deepseek_reasoner", "gemini_flash"]
     assert chain_std.index("deepseek_chat") < chain_std.index("deepseek_reasoner")
     assert chain_std[-1] == "ollama"
 
     chain_deep = router_std.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="deep")
     chain_ext = router_std.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="extended")
-    deep_subset = {"agy", "deepseek_reasoner", "gemini_pro", "deepseek_chat", "ollama"}
+    deep_subset = {"agy", "deepseek_reasoner", "deepseek_chat", "gemini_pro", "ollama"}
     assert [p for p in chain_deep if p in deep_subset] == [
         "agy",
         "deepseek_reasoner",
-        "gemini_pro",
         "deepseek_chat",
+        "gemini_pro",
         "ollama",
     ]
     assert [p for p in chain_ext if p in deep_subset] == [
         "agy",
         "deepseek_reasoner",
-        "gemini_pro",
         "deepseek_chat",
+        "gemini_pro",
         "ollama",
     ]
     assert (
-        chain_deep.index("gemini_pro")
+        chain_deep.index("deepseek_chat")
+        < chain_deep.index("gemini_pro")
         < chain_deep.index("gemini_hydrogen")
-        < chain_deep.index("deepseek_chat")
     )
 
     # Shared breaker persists open state across separate router instances & requests

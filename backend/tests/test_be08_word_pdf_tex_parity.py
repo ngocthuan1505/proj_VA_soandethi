@@ -603,11 +603,11 @@ def test_be08_comprehensive_exam_word_pdf_tex_parity_and_xelatex_compile(tmp_pat
         labels = {}
         images = []
 
-        def record_text(text, cm, tm, _font, _size):
+        def record_text(text, cm, tm, _font, _size, *, labels=labels):
             if text.strip() in {"M1", "Ảnh trong ô bảng", "83"}:
                 labels[text.strip()] = (cm[4] + tm[4], cm[5] + tm[5])
 
-        def record_image(operator, _operands, cm, _tm):
+        def record_image(operator, _operands, cm, _tm, *, images=images):
             if operator == b"INLINE IMAGE":
                 images.append((cm[4], cm[5], cm[4] + cm[0]))
 
