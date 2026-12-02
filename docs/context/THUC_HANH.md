@@ -2,6 +2,13 @@
 
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 · Đồng nhất giao diện: lớp component dùng chung (đề xuất, chờ W05)
+
+- **Rà soát** trên `a1b566c` (51 màn desktop/mobile, đo 28 hộp thoại): [bản rà soát và quy cách](../design/dong-nhat-giao-dien.html), 13 chỗ lệch D1–D13. Khung hộp thoại đã khá thống nhất; chỗ lệch do 7 file JS tự chèn `<style>` (922 mã màu hex, 188 giá trị font-size trong CSS).
+- **Đã sửa (nhánh `codex/UI-dong-nhat-giao-dien`):** `assets/components.css` nạp cuối, chỉ dùng biến `tokens.css` (nút 32/40/48px, ô nhập 40px, bo 6px, header mobile một hàng nút + một hàng điều hướng); `assets/components.js` giữ CSS ở cuối `<head>`, bọc ô chọn tệp bằng vùng "Chọn tệp" tiếng Việt (giữ nguyên phần tử input và listener), đưa con trỏ khỏi nút × khi mở hộp thoại; `matrix-chat.js` bỏ xanh `#1d4ed8/#2563eb/#3b82f6`, nhãn GDPT giao diện tối nền đặc. Đã làm D1, D2, D3, D5, D8–D12, một phần D6. [So trước/sau 18 màn](../design/demo-dong-nhat.html).
+- **Bằng chứng:** `npm test` 367/367 (Node 26.12.1); test mới `tests/dong-nhat-giao-dien.test.mjs` 4/4. Lần đầu trượt `t10-matrix-yccd-workbench` (nhãn GDPT tối 2,45:1, do chính thay đổi) đã sửa; `workshop-round2-ui` ECONNREFUSED chạy riêng đạt cả trên main gốc. Header điện thoại: trang chủ 203 → 111px, Bàn soạn 223 → 177px, hết cắt nút Hỏi AI/tài khoản. `npm run check:team` đạt. Không đổi Python nên không chạy pytest/ruff.
+- **Chưa làm / cần chốt:** D4 header desktop và D13 tên app (chờ nhóm), D7 chân hộp thoại còn thiếu, đầu hộp "Chèn công thức", chuyển 7 khối CSS do JS chèn sang lớp chung. Chưa phỏng vấn giáo viên. Cho bên lý thuyết: là bằng chứng chuẩn hóa UI, không phải số đo trải nghiệm.
+
 ### 02/12/2026 · Chốt Gate 1 (sửa ổn định xuất đề t6, đóng sạch Chrome/FastAPI t7 & tối ưu render Chrome)
 
 - **Nguyên nhân & sửa tận gốc:**
