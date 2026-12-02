@@ -522,3 +522,16 @@ def test_be01_real_pdf_single_vs_variant_pack_sequential_and_concurrent(tmp_path
                 assert resp.status_code == 200, resp.text
 
     asyncio.run(_run())
+
+
+def test_be01_embed_math_missing_formula_returns_502_not_409() -> None:
+    exam = _two_passage_table_image_exam()
+    with pytest.raises(AIError) as exc_info:
+        exam_html(exam, False, "http://testserver", rendered_math={})
+    err = exc_info.value
+    assert err.code == "export_render_failed"
+    assert err.http_status == 502
+    diag = get_error_diagnostic(err)
+    assert diag is not None
+    assert diag["stage"] == "embed_math"
+    assert diag["missingLatex"]
