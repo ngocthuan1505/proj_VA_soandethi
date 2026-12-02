@@ -1753,3 +1753,5 @@ Chạy `node tests/ui02-assistant-browser.mjs` với Chrome và Python của bac
 ### 03/12/2026 · BE08 — đối chiếu bàn soạn với bản in
 
 Khi mở cùng dữ liệu với đề mẫu BE08, bàn soạn đã thiếu hàng tiêu đề của bảng có trường headers và gán nhãn thư viện cho bảng trạm đo. Đã sửa cả tên bảng, nhãn biểu đồ, hộp sửa số liệu và nội dung bảng gửi vào hội thoại. Bảng có tiêu đề nằm trực tiếp trong hàng đầu vẫn hiển thị được. Chrome đã mở lại đề bốn dạng, xác nhận tên bảng, ba tiêu đề cột và ảnh ở ô giữa M1 và 83. Nhóm core/reference/UV61/UV63 đạt 59/59. [Ảnh bàn soạn sau sửa](../testing/evidence/be08/ban-soan-co-tieu-de.png). Bản xuất đối chiếu nằm ở commit backend 6d073cf. Phần này chờ review độc lập.
+
+Kiểm tiếp chính đề gốc mà backend nhận được đã phát hiện lỗi mở dữ liệu nếu câu tự luận hoặc trả lời ngắn thiếu mảng options. Đã sửa bàn soạn và đường xuất HTML, chạy lại trên đề bốn dạng nguyên bản. Ca hồi quy độc lập `node tests/be08-imported-exam-browser.mjs` nạp đề vào FastAPI cục bộ, mở bằng Chrome, so nội dung các ô và kiểm lời giải ở hai bản HTML.
