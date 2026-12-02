@@ -784,8 +784,10 @@ export function questionTablesHTML(q,actionBtn=b){
  return (q.tables||[]).map(t=>{
   const rows=Array.isArray(t.rows)?t.rows:[];
   const caption=t.caption?`<caption>${esc(t.caption)}</caption>`:'';
-  const bodyHTML=t.hasHeader&&rows.length>1
-   ?`<thead><tr>${rows[0].map(cell=>`<th scope="col">${tableCellHTML(cell)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(row=>`<tr>${row.map(cell=>`<td>${tableCellHTML(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`
+  const headers=Array.isArray(t.headers)&&t.headers.length?t.headers:(t.hasHeader&&rows.length?rows[0]:null);
+  const bodyRows=headers===rows[0]?rows.slice(1):rows;
+  const bodyHTML=headers
+   ?`<thead><tr>${headers.map(cell=>`<th scope="col">${tableCellHTML(cell)}</th>`).join('')}</tr></thead><tbody>${bodyRows.map(row=>`<tr>${row.map(cell=>`<td>${tableCellHTML(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`
    :rows.map(row=>`<tr>${row.map(cell=>`<td>${tableCellHTML(cell)}</td>`).join('')}</tr>`).join('');
   return `<div class="asset-tools">${actionBtn('edit-table','Sửa bảng','tiny-btn',`data-id="${q.id}" data-table="${t.id}"`)}</div><table class="inserted-table">${caption}${bodyHTML}</table>`;
  }).join('');
