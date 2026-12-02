@@ -870,8 +870,15 @@ def test_w2_independent_check_attached_across_check_matrix_agent_and_auto_create
             ind = q["independentCheck"]
             assert ind["provider"] == "agy_orchestrator", q
             assert ind["model"] == DEFAULT_AGY_ORCHESTRATOR_MODEL, q
-            assert ind["matched"] is True, q
-            assert ind["uncertain"] is False, q
+            assert ind["modelFamily"] == "gemini", q
+            if q["type"] == "essay":
+                assert ind["verdict"] == "inconclusive", q
+                assert ind["matched"] is None, q
+                assert ind["uncertain"] is True, q
+            else:
+                assert ind["verdict"] == "matched", q
+                assert ind["matched"] is True, q
+                assert ind["uncertain"] is False, q
             if q["type"] == "mcq":
                 assert ind["optionVerdicts"] == [
                     "correct",

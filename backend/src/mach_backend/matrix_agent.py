@@ -23,10 +23,12 @@ from mach_backend.ai_questions import (
     GenerateJob,
     GenerateProposal,
     IndependentCheck,
+    evaluate_independent_check,
     format_batch_matrix_labels,
     gdpt2018_prompt_guard,
     normalize_curriculum_mode,
     points_p100,
+    short_answers_equivalent,
     strict_teacher_prompt_guard,
     validate_gdpt2018_text,
     validate_generation,
@@ -759,27 +761,27 @@ async def inspect_candidate(
             if isinstance(review, MixedContentReview)
             else review.answer
         )
-        if review.uncertain:
-            ind_matched = False
-        elif question.type == "essay":
-            ind_matched = bool(review.supported and review.topicMatches)
-        elif question.type == "short":
-            ind_matched = (
-                answer is not None
-                and str(answer).strip().casefold() == str(question.answer or "").strip().casefold()
-            )
-        else:
-            ind_matched = bool(answer == question.answer)
         ind_solution = str(getattr(review, "solution", None) or review.reason or "").strip()
+        essay_reason = (
+            "Câu tự luận có lời giải đối chiếu nhưng chưa đủ căn cứ kết luận khớp tự động; "
+            "cần giáo viên so sánh theo barem."
+            if question.type == "essay" and review.supported and review.topicMatches
+            else review.reason
+            if question.type == "essay"
+            else None
+        )
         independent_checks.append(
-            IndependentCheck(
+            evaluate_independent_check(
+                q_type=question.type,
+                saved_ans=question.answer,
+                checked_ans=answer,
+                solution=ind_solution,
+                option_verdicts=tuple(review.optionVerdicts),
+                uncertain=bool(review.uncertain),
                 provider=s_meta[0],
                 model=s_meta[1],
-                answer=answer,
-                solution=ind_solution,
-                optionVerdicts=tuple(review.optionVerdicts),
-                matched=ind_matched,
-                uncertain=bool(review.uncertain),
+                options_count=len(question.options) or 4,
+                reason=essay_reason,
             )
         )
         verdicts = review.optionVerdicts
@@ -797,10 +799,15 @@ async def inspect_candidate(
             if question.type == "truefalse"
             else False
         )
+        answer_disagrees = answer is not None and (
+            not short_answers_equivalent(answer, question.answer)
+            if question.type == "short"
+            else answer != question.answer
+        )
         for bad, code in (
             (review.uncertain or (answer is None and question.type != "essay"), "uncertain_answer"),
             (
-                answer is not None and answer != question.answer,
+                answer_disagrees,
                 "answer_disagreement",
             ),
             (not review.supported, "unsupported_answer"),
