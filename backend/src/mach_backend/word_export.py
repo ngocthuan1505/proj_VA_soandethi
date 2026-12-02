@@ -495,6 +495,31 @@ def export_inputs(exam, teacher):
     return formulas, figures
 
 
+_STUDENT_TOP_STRIP_KEYS: tuple[str, ...] = (
+    "draftWarnings",
+    "isDraft",
+    "markingGuidance",
+    "chat",
+    "history",
+    "undo",
+    "redo",
+    "notes",
+    "comments",
+    "comment",
+    "teacherNote",
+    "reviewNotes",
+    "graderNote",
+    "aiNotes",
+    "aiPendingPatch",
+    "aiPlan",
+    "aiClarification",
+    "activeAIJob",
+    "aiConfig",
+    "apiKey",
+    "secret",
+    "token",
+    "answerKey",
+)
 _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "answer",
     "answerText",
@@ -502,18 +527,32 @@ _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "answerKnown",
     "explanation",
     "explanationDoc",
+    "solution",
+    "solutionDoc",
     "solutionSteps",
+    "solutionStepsDoc",
     "rubric",
     "evidence",
     "check",
+    "approval",
     "independentCheck",
+    "comments",
+    "comment",
+    "teacherNote",
+    "reviewNotes",
+    "graderNote",
+    "draftWarnings",
+    "isDraft",
+    "aiNotes",
+    "verification",
 )
 
 
 def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
-    """Tạo bản sao đề thi đã xóa sạch đáp án, lời giải, barem và `independentCheck`."""
+    """Tạo bản sao đề thi đã xóa sạch đáp án, lời giải, ghi chú, barem và `independentCheck`."""
     copied = dict(exam)
-    copied.pop("draftWarnings", None)
+    for top_key in _STUDENT_TOP_STRIP_KEYS:
+        copied.pop(top_key, None)
     sanitized_questions: list[Any] = []
     for item in exam.get("questions") or []:
         if not isinstance(item, dict):

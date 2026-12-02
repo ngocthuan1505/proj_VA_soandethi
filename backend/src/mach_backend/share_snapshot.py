@@ -224,8 +224,20 @@ def snapshot(exam, answers):
                 "explanationDoc",
                 "answerText",
                 "truthValues",
+                "solution",
+                "solutionDoc",
+                "solutionStepsDoc",
                 "evidence",
                 "approval",
+                "comments",
+                "comment",
+                "teacherNote",
+                "reviewNotes",
+                "graderNote",
+                "draftWarnings",
+                "isDraft",
+                "aiNotes",
+                "verification",
             ):
                 q.pop(secret_field, None)
             if uses_table(original):
@@ -307,8 +319,20 @@ def snapshot(exam, answers):
                     "explanationDoc",
                     "answerText",
                     "truthValues",
+                    "solution",
+                    "solutionDoc",
+                    "solutionStepsDoc",
                     "evidence",
                     "approval",
+                    "comments",
+                    "comment",
+                    "teacherNote",
+                    "reviewNotes",
+                    "graderNote",
+                    "draftWarnings",
+                    "isDraft",
+                    "aiNotes",
+                    "verification",
                 ):
                     q.pop(hidden_key, None)
                 q["answer"] = None
@@ -318,6 +342,25 @@ def snapshot(exam, answers):
                 q["rubric"] = []
                 q["check"] = None
             result["questions"].append(q)
+        if not answers:
+            for top_secret in (
+                "markingGuidance",
+                "draftWarnings",
+                "isDraft",
+                "notes",
+                "comments",
+                "comment",
+                "teacherNote",
+                "reviewNotes",
+                "graderNote",
+                "aiNotes",
+                "aiPendingPatch",
+                "aiPlan",
+                "aiClarification",
+                "activeAIJob",
+                "answerKey",
+            ):
+                result.pop(top_secret, None)
         if len(json.dumps(result, ensure_ascii=False, allow_nan=False)) > 25_000_000:
             raise AIError("export_limit", "Bản chia sẻ vượt 25 MB.")
         return result
