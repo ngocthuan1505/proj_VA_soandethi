@@ -1914,3 +1914,7 @@ Khi một kênh AI đã được cấu hình nhưng trả lỗi hoặc sai số 
 ### 03/12/2026 · BE13 · Review di trú lịch sử Notebook
 
 Tú (`@2512716757-source`) phụ trách BE13. Thuận (`@ngocthuan1505`) review và sửa lỗi di trú phát hiện trong lượt này. Hai phép thử trên cơ sở dữ liệu đã lưu tái hiện lịch sử trống khi lỗi sao chép giữa chừng hoặc chỉ còn bảng đã đổi tên. Đã gói di trú trong giao dịch, phục hồi bảng dở dang khi mở lại, giữ lượt đã có ở bảng mới khi trùng khóa. Hai ca đều đọc lại được câu hỏi cũ. Chờ người khác review phần sửa này.
+
+### 03/12/2026 · BE14 · Review đáp án và phương án của Studio
+
+Trong lượt review, Thuận sửa hai lỗi của Studio. Nếu dữ kiện trùng chính câu nhiễu mặc định, bộ tạo trắc nghiệm cục bộ có thể lặp mãi tại một phương án. Bộ kiểm tra kết quả AI cũng từng chấp nhận chỉ số đáp án ngoài danh sách. Đã đổi sang duyệt hữu hạn, loại trùng và kiểm tra chỉ số đáp án trước khi lưu. Ca hồi quy phủ va chạm với câu mẫu, chỉ số ngoài danh sách, kiểu boolean và phương án trùng sau khi bỏ khoảng trắng. Cần review độc lập phần sửa.
