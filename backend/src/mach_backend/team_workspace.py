@@ -410,6 +410,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 or path.endswith("/matrix/approve")
                 or path.endswith("/agent/auto-create")
                 or path.endswith("/check")
+                or (path.startswith("/api/exams/") and path.endswith("/studio"))
                 or path
                 in {
                     "/api/assistant/chat",

@@ -16,11 +16,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_safety import sanitize_json_latex_escapes
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 StudioKind = Literal["study_guide", "flashcards", "draft_quiz"]
 ConnectCallable = Callable[[], AbstractContextManager[sqlite3.Connection]]
+_FENCE_BLOCK_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 _CREATE_STUDIO_SQL = """
 CREATE TABLE IF NOT EXISTS studio_artifacts (
@@ -385,6 +387,38 @@ def _validate_generated_payload(kind: StudioKind, payload: Any) -> dict[str, Any
     return {"questions": clean_qs}
 
 
+def _extract_studio_json(raw_content: Any) -> Any:
+    """Trích xuất JSON sạch từ phản hồi AI (hỗ trợ khối ```json ... ``` và thoát LaTeX)."""
+    if isinstance(raw_content, dict):
+        return raw_content
+    text = str(raw_content or "").strip()
+    if not text:
+        raise AIError("generation_failed", "Phản hồi AI cho Studio bị rỗng.", http_status=502)
+    candidates: list[str] = []
+    for match in _FENCE_BLOCK_RE.finditer(text):
+        inner = match.group(1).strip()
+        if inner:
+            candidates.append(inner)
+    candidates.append(text)
+    start_obj = text.find("{")
+    end_obj = text.rfind("}")
+    if 0 <= start_obj < end_obj:
+        sliced = text[start_obj : end_obj + 1].strip()
+        if sliced and sliced not in candidates:
+            candidates.append(sliced)
+    for cand in candidates:
+        for attempt in (sanitize_json_latex_escapes(cand), cand):
+            try:
+                parsed = json.loads(attempt)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+    raise AIError(
+        "generation_failed", "Phản hồi AI cho Studio không phải JSON hợp lệ.", http_status=502
+    )
+
+
 async def _generate_via_ai(
     agent_call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
     *,
@@ -430,17 +464,7 @@ async def _generate_via_ai(
             "generation_failed", f"Kênh AI tạo học liệu Studio thất bại: {exc}", http_status=502
         ) from None
     raw_content = resp.get("content") if isinstance(resp, dict) else None
-    if isinstance(raw_content, dict):
-        parsed = raw_content
-    else:
-        try:
-            parsed = json.loads(str(raw_content or ""))
-        except (TypeError, ValueError):
-            raise AIError(
-                "generation_failed",
-                "Phản hồi AI cho Studio không phải JSON hợp lệ.",
-                http_status=502,
-            ) from None
+    parsed = _extract_studio_json(raw_content)
     return _validate_generated_payload(kind, parsed)
 
 
@@ -513,7 +537,7 @@ def register_studio_artifact_routes(
         body: StudioCreateRequest,
     ) -> JSONResponse:
         _require_teacher_channel(teacher=body.teacher, audience=body.audience)
-        if body.sourceSendConsent is False:
+        if body.sourceSendConsent is False or (body.useAi and body.sourceSendConsent is not True):
             raise AIError(
                 "source_consent_required",
                 "Cần xác nhận quyền gửi tài liệu nguồn trước khi tạo học liệu Studio.",
@@ -531,7 +555,13 @@ def register_studio_artifact_routes(
             )
 
         title = (body.title or "").strip() or _DEFAULT_TITLES[body.kind]
-        if body.useAi and agent_call is not None:
+        if body.useAi:
+            if agent_call is None:
+                raise AIError(
+                    "provider_unconfigured",
+                    "Chưa cấu hình kênh AI để tạo học liệu Studio.",
+                    http_status=503,
+                )
             payload = await _generate_via_ai(
                 agent_call,
                 kind=body.kind,
