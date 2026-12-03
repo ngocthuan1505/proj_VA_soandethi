@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 04/12/2026 — PR #52 · Review và ghép nhánh UI mới
+
+- Đã chốt ẩn thước trong lần đầu, giáo viên bật lại ở nút Thước. PR #52 đã ghép vào nhánh UI, PR #54 kiểm bản tích hợp cho main. Chạy từ ZIP giải nén trên Windows đã xác nhận thước ẩn trước khi chọn và vẫn hiện sau khi bật rồi tải lại. Lượt Linux `47224564539` phát hiện riêng FINAL05 dùng đường dẫn Python của Windows; đã chuyển ca đó sang bộ khởi động FastAPI đa nền tảng dùng chung. Chạy lại bộ FINAL05 trên Windows đạt 4/4.
+
+- Ngọc (`lamngoc25032007-netizen`) thực hiện lớp giao diện dùng chung và bàn soạn gọn. Thuận xử lý conflict với nhánh UI và kiểm thử. Các commit gốc của Ngọc được giữ trong lịch sử.
+- Đã giải quyết hai conflict ở `index.html` và bản bàn giao này, giữ cả CSS cho tab Nguồn lẫn CSS của Ngọc. Tiếp đó ghép thêm nhánh UI tại `b0f5f18`. Trên Windows PC chạy `node --test --test-concurrency=2 "tests/*.test.mjs"` đạt 416/416, không bỏ qua ca nào. Trong Chrome ở 1024, 1280 và 1440 px, menu Tệp đều mở được, trang không tràn ngang. Bật thước rồi tải lại vẫn giữ lựa chọn.
+- Kết quả này dùng để review PR. Ý kiến về thước mặc định của giáo viên thuộc mục W05.
+
 ### 04/12/2026 — FINAL 150% · Nghiệm thu 5 gói `FINAL01`–`FINAL05` và hợp nhất 3 nhánh vào `main`
 
 - **Hồ sơ tổng hợp & truy vết:** [KE_HOACH_FINAL_150.md](../team/KE_HOACH_FINAL_150.md), đối chiếu [TRUY_VET_WORKSHOP.md](../course/TRUY_VET_WORKSHOP.md) (`§2.1–§2.7`, giữ phân định `F01–F05`) và `docs/qa/QA06_KICH_BAN_GV_PC.md` (`B1–B7`, toàn bộ kiểm thử dưới đây là **[Kiểm tự động / QA đóng vai trên FastAPI thật]**; phần đánh giá sư phạm thực địa giữ `Chờ giáo viên thật trải nghiệm`).
@@ -182,6 +190,19 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 Hai luồng đã kiểm bằng Chrome và FastAPI trên PC. Giáo viên xem và sửa từng bước lời giải, lưu lại đúng danh sách. Quay từ Trang chủ về Soạn đề tiếp tục đúng đề đang mở. Gặp xung đột lưu nền vẫn hiện cảnh báo và cho tải bản nháp. Khi gộp câu có công thức và bảng, Undo/Redo và tải lại giữ UUID, phiên bản và dữ liệu nguồn. Đã chạy 367/367 ca JS, kiểm UI04 riêng và check-team.
 
 AGY Hydrogen và DeepSeek v4.1 Flash giải độc lập bài phân số tự tạo, đều ra 9/2. Với đáp án lưu cố ý đổi thành 7/2, hai chiều đều báo lệch. Cặp lời giải thực và thời gian từng lần gọi nằm trong [fixture kiểm UI01](../../tests/fixtures/ui01-giai-cheo-phan-so.json). E2E mở lại hai cột trên PC 1280×720 và kiểm bản học sinh ẩn lời giải. Đây là một ca đo. UI01 và UI04 chờ review độc lập.
+
+### 03/12/2026 · Bàn soạn gọn: 4 tầng thành 2 (đề xuất, chờ W05)
+
+- **Đã sửa (cùng nhánh/PR `codex/UI-dong-nhat-giao-dien`):** chỉ `assets/components.css`/`components.js`. Từ 761px, trình đơn Tệp…Công cụ xuống chung hàng thanh định dạng; thước ẩn mặc định, nút **Thước** bật lại và nhớ bằng localStorage (`mach.hienThuoc`); ẩn nút "Lệnh nhanh" trùng ô tìm, nút giao diện tối chỉ còn biểu tượng. Thanh soạn hẹp dưới 960px (1280px mở khung Hỏi AI) thì trình đơn tự về header. Điện thoại giữ nguyên.
+- **Bằng chứng:** đo bằng Edge với đề Toán 12 mẫu: header 76 → 48px, tờ đề bắt đầu 154 → 92px, phần thấy tờ đề ở 1366×768 582 → 644px, tên đề 128 → 336px; menu Tệp mở đúng, không lỗi JS. `npm test` 368/368 hai lần liền (bản cũ `a1b566c` cùng máy 363/363 hai lần); một lần trượt trước đó ở `workshop-round2-ui` (ECONNREFUSED: test chỉ chờ uvicorn 8 giây rồi chạy tiếp), không lặp lại. `check:team` đạt. [Trang so trước/sau](../design/demo-ban-soan-gon.html).
+- **Chưa làm / cần chốt:** đánh giá theo kinh nghiệm thiết kế, chưa thử với giáo viên; nhóm cần quyết có ẩn thước mặc định và bỏ chữ "Lệnh nhanh" không.
+
+### 03/12/2026 · Đồng nhất giao diện: lớp component dùng chung (đề xuất, chờ W05)
+
+- **Rà soát** trên `a1b566c` (51 màn desktop/mobile, đo 28 hộp thoại): [bản rà soát và quy cách](../design/dong-nhat-giao-dien.html), 13 chỗ lệch D1–D13. Khung hộp thoại đã khá thống nhất; chỗ lệch do 7 file JS tự chèn `<style>` (922 mã màu hex, 188 giá trị font-size trong CSS).
+- **Đã sửa (nhánh `codex/UI-dong-nhat-giao-dien`):** `assets/components.css` nạp cuối, chỉ dùng biến `tokens.css` (nút 32/40/48px, ô nhập 40px, bo 6px, header mobile một hàng nút + một hàng điều hướng); `assets/components.js` giữ CSS ở cuối `<head>`, bọc ô chọn tệp bằng vùng "Chọn tệp" tiếng Việt (giữ nguyên phần tử input và listener), đưa con trỏ khỏi nút × khi mở hộp thoại; `matrix-chat.js` bỏ xanh `#1d4ed8/#2563eb/#3b82f6`, nhãn GDPT giao diện tối nền đặc. Đã làm D1, D2, D3, D5, D8–D12, một phần D6. [So trước/sau 18 màn](../design/demo-dong-nhat.html).
+- **Bằng chứng:** `npm test` 367/367 (Node 26.12.1); test mới `tests/dong-nhat-giao-dien.test.mjs` 4/4. Lần đầu trượt `t10-matrix-yccd-workbench` (nhãn GDPT tối 2,45:1, do chính thay đổi) đã sửa; `workshop-round2-ui` ECONNREFUSED chạy riêng đạt cả trên main gốc. Header điện thoại: trang chủ 203 → 111px, Bàn soạn 223 → 177px, hết cắt nút Hỏi AI/tài khoản. `npm run check:team` đạt. Không đổi Python nên không chạy pytest/ruff.
+- **Chưa làm / cần chốt:** D4 header desktop và D13 tên app (chờ nhóm), D7 chân hộp thoại còn thiếu, đầu hộp "Chèn công thức", chuyển 7 khối CSS do JS chèn sang lớp chung. Chưa phỏng vấn giáo viên. Cho bên lý thuyết: là bằng chứng chuẩn hóa UI, không phải số đo trải nghiệm.
 
 ### 02/12/2026 · Chốt Gate 1 (sửa ổn định xuất đề t6, đóng sạch Chrome/FastAPI t7 & tối ưu render Chrome)
 
