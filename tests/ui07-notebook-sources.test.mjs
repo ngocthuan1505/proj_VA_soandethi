@@ -1,14 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {
  chatSourceCounterHTML,
  countSelectedSources,
+ formatPageRangeCompact,
+ formatSourcePageScopeLabel,
+ friendlySourceImportError,
  isReadableSource,
+ parseSourcePageRange,
+ renderSourceRowHTML,
  resolveChatCitationEntry,
  selectedSourceSnapshot,
  sourceGroupOf,
+ sourceRoleBadgeInfo,
 } from '../notebook-panel.js';
 import {noteContentFromText} from '../note-editor.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const PRIMARY_DOC = {
  id: 'doc-main-1',
@@ -173,4 +184,68 @@ test('UI07: mốc [1], [2] trong chat phân giải đúng đoạn/trang/phiên b
  assert.equal(docJson.type, 'doc');
  assert.equal(docJson.content.length, 2);
  assert.equal(docJson.content[1].content[0].text, 'Dòng 2');
+});
+
+test('UI07 Final 150%: nhãn Mục lục SGK vs Tài liệu đính kèm (trích theo trang), chọn phạm vi trang và 0 !important CSS', () => {
+ const sgkDoc = {
+  id: 'sgk-10',
+  name: 'SGK Toán 10 KNTT',
+  catalog: true,
+  catalogKind: 'sgk',
+  kind: 'text',
+  version: 1,
+  pages: Array.from({length: 5}, (_, i) => ({number: i + 1, text: `Bài ${i + 1}`})),
+ };
+ const pdfDoc = {
+  id: 'pdf-12',
+  name: 'Tài liệu ôn thi 12 trang.pdf',
+  kind: 'pdf',
+  version: 1,
+  pages: Array.from({length: 12}, (_, i) => ({number: i + 1, text: `Trang ${i + 1}`})),
+ };
+
+ assert.deepEqual(sourceRoleBadgeInfo(sgkDoc), {
+  roleKey: 'sgk_catalog',
+  label: 'Mục lục SGK',
+  channel: 'sgk',
+ });
+ assert.deepEqual(sourceRoleBadgeInfo(pdfDoc), {
+  roleKey: 'attached_pages',
+  label: 'Tài liệu đính kèm (trích theo trang)',
+  channel: 'teacher',
+ });
+
+ const exam = {id: 'ex-pages', docs: [sgkDoc, pdfDoc], assistantSources: ['pdf-12'], assistantSourcePages: {}};
+ assert.equal(formatSourcePageScopeLabel(exam, pdfDoc), 'Tất cả 12 trang');
+ assert.equal(formatSourcePageScopeLabel(exam, sgkDoc), 'Tất cả 5 bài');
+ assert.equal(formatPageRangeCompact([2, 3, 4, 7]), '2–4, 7');
+
+ const parsed = parseSourcePageRange('2-4, 7', pdfDoc);
+ assert.deepEqual(parsed, {ok: true, pages: [2, 3, 4, 7]});
+ assert.deepEqual(parseSourcePageRange('tr. 2–4', pdfDoc), {ok: true, pages: [2, 3, 4]});
+ assert.deepEqual(parseSourcePageRange('tất cả', pdfDoc), {ok: true, pages: null});
+ assert.equal(parseSourcePageRange('99', pdfDoc).ok, false);
+ assert.equal(parseSourcePageRange('abc', pdfDoc).ok, false);
+
+ exam.assistantSourcePages['pdf-12'] = [2, 3, 4];
+ assert.equal(formatSourcePageScopeLabel(exam, pdfDoc), 'Trang 2–4 / 12');
+
+ const selectedSet = new Set(['pdf-12']);
+ const rowSgk = renderSourceRowHTML(sgkDoc, selectedSet, exam);
+ assert.match(rowSgk, /data-source-role="sgk_catalog"/);
+ assert.match(rowSgk, />Mục lục SGK</);
+ assert.match(rowSgk, />Tất cả 5 bài</);
+
+ const rowPdfEditing = renderSourceRowHTML(pdfDoc, selectedSet, exam, 'pdf-12');
+ assert.match(rowPdfEditing, /data-source-role="attached_pages"/);
+ assert.match(rowPdfEditing, />Tài liệu đính kèm \(trích theo trang\)</);
+ assert.match(rowPdfEditing, />Trang 2–4 \/ 12</);
+ assert.match(rowPdfEditing, /placeholder="Ví dụ: 2-4, 7"/);
+ assert.match(rowPdfEditing, /data-source-page-reset="pdf-12"/);
+
+ assert.match(friendlySourceImportError(new TypeError('Cannot read properties of undefined')), /Không nhập được tài liệu/);
+ assert.equal(friendlySourceImportError(new Error('Tệp lớn hơn 15 MB. Chọn tệp nhỏ hơn.')), 'Tệp lớn hơn 15 MB. Chọn tệp nhỏ hơn.');
+
+ const notebookCss = fs.readFileSync(path.join(ROOT, 'assets', 'notebook.css'), 'utf8');
+ assert.equal((notebookCss.match(/!\s*important\b/gi) || []).length, 0, 'assets/notebook.css phải giữ đúng 0 !important');
 });
