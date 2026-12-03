@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS
+from mach_backend.matrix_row_details import MatrixRowDetails
 
 type ConnectCallable = Callable[[], AbstractContextManager[sqlite3.Connection]]
 type OwnerResolver = Callable[[Request], str]
@@ -81,7 +82,7 @@ def _strict_decimal_points(value: Any, message: str) -> float:
     return round(p100 / 100, 2)
 
 
-class MatrixTemplateRow(BaseModel):
+class MatrixTemplateRow(MatrixRowDetails):
     """Một dòng cấu trúc theo chủ đề/dạng câu trong mẫu ma trận cá nhân."""
 
     model_config = ConfigDict(extra="forbid")
@@ -183,6 +184,7 @@ class MatrixTemplateRow(BaseModel):
 
     @model_validator(mode="after")
     def match_level_points_length(self) -> MatrixTemplateRow:
+        self.validate_statement_count(self.type, self.targets)
         if (
             self.pointsByLevelQ4 is not None
             and len(self.targets) == 3

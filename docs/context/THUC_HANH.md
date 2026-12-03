@@ -1874,3 +1874,7 @@ uv run --frozen python benchmark_fastapi.py
 ### 03/12/2026 · BE11 — nhập đề bốn dạng vào Moodle thật
 
 Giáo viên tải đề mẫu từ bàn soạn PC. Moodle 4.5.16+ nhập bốn câu, giữ điểm 0,25 / 1 / 0,5 / 2,5 và chấm đúng ba trong bốn ý Đúng/Sai được 0,75. Dạng ghép cặp giữ đủ hai lựa chọn ngay cả khi bốn ý cùng đúng hoặc cùng sai. Với câu trả lời ngắn, bộ xuất giữ nguyên tọa độ, giá trị tuyệt đối, số 0 và dấu nhân. Barem nằm trong phần chấm tự luận. Nhóm có thể dùng [tệp XML, kết quả và lệnh kiểm lại](../testing/evidence/be11/README.md) cho CT-04 và bước review độc lập.
+
+### 03/12/2026 · BE09 · Nạp lại ma trận từ kho mẫu cá nhân
+
+Đã tái hiện lỗi 422 khi lưu ma trận có mức độ từng ý Đúng/Sai. API lưu và đọc lại 22 câu từ 108 ô số liệu của ma trận Toán, giữ điểm ba phần 3/4/3, mức độ từng ý, chương và yêu cầu. Sửa mẫu bằng dữ liệu sai trả 422 và giữ bản trước. Ma trận thập phân được đọc lại từ kho rồi duyệt, giữ 0,40 và 9,60 điểm. Kiểm thử dùng số liệu đã chép từ ảnh, không gọi OCR hoặc model thật trong lượt này. Ba bộ pytest liên quan đạt 36/36, Ruff và ty đạt. Chờ review độc lập.

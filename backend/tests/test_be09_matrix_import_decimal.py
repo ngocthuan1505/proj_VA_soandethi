@@ -15,7 +15,12 @@ from PIL import Image
 
 from mach_backend.ai_questions import points_p100
 from mach_backend.local_workspace import create_app
-from mach_backend.matrix_import import checked_matrix, matrix_slots, read_matrix
+from mach_backend.matrix_import import (
+    _matrix_from_sections,
+    checked_matrix,
+    matrix_slots,
+    read_matrix,
+)
 from mach_backend.pdf_matrix import read_pdf_matrix
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -23,6 +28,63 @@ ORIGIN = {"Origin": "http://testserver"}
 
 def _data_url(raw: bytes) -> str:
     return "data:application/octet-stream;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def test_saved_template_roundtrips_108_cells_with_statement_levels(tmp_path):
+    # Chép tay 12 × 9 ô đếm từ ảnh Toán 2025. Ca này kiểm sau bước đọc ảnh.
+    rows = [
+        ("Lượng giác", [0, 0, 0, 2, 2, 0, 0, 0, 0]),
+        ("Dãy số", [1, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ("Mũ và logarit", [2, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ("Hình học không gian", [1, 0, 0, 0, 0, 0, 0, 0, 1]),
+        ("Lí thuyết đồ thị", [0, 0, 0, 0, 0, 0, 0, 0, 1]),
+        ("Xác suất cổ điển", [0, 0, 0, 1, 0, 0, 0, 0, 1]),
+        ("Xác suất", [0, 0, 0, 0, 1, 2, 0, 0, 0]),
+        ("Hàm số", [2, 0, 0, 0, 0, 0, 0, 0, 1]),
+        ("Vectơ trong không gian", [0, 1, 0, 0, 0, 0, 0, 0, 0]),
+        ("Nguyên hàm và tích phân", [2, 0, 0, 1, 3, 0, 0, 0, 1]),
+        ("Mẫu số liệu ghép nhóm", [0, 1, 0, 0, 0, 0, 0, 0, 0]),
+        ("Hình học Oxyz", [2, 0, 0, 0, 3, 1, 0, 0, 1]),
+    ]
+    preview = _matrix_from_sections(
+        {
+            "rows": [{"topic": topic, "counts": counts} for topic, counts in rows],
+            "totals": [10, 2, 0, 4, 9, 3, 0, 0, 6],
+            "partPoints": [3, 4, 3],
+        },
+        "",
+    )["matrix"]
+    preview[0].update(chapter="Toán 11", requirements=["Xác định đúng cơ số."])
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        saved = client.post(
+            "/api/matrix-templates",
+            json={
+                "name": "Đề Toán 2025",
+                "grade": "12",
+                "subject": "Toán",
+                "rows": preview,
+            },
+        )
+        assert saved.status_code == 201, saved.text
+        template = client.get("/api/matrix-templates/" + saved.json()["id"]).json()
+        bad = {
+            "topic": "Xác suất",
+            "type": "truefalse",
+            "targets": [2, 0, 0],
+            "subLevels": [[0, 1, 1, 2], 1],
+        }
+        invalid = client.patch("/api/matrix-templates/" + saved.json()["id"], json={"rows": [bad]})
+        assert invalid.status_code == 422
+        assert client.get("/api/matrix-templates/" + saved.json()["id"]).json() == template
+    assert template["total_questions"] == 22
+    assert template["total_points"] == 10
+    assert template["rows"][0]["chapter"] == "Toán 11"
+    assert template["rows"][0]["requirements"] == ["Xác định đúng cơ số."]
+    before, after = matrix_slots(preview), matrix_slots(template["rows"])
+    assert before == after
+    tf = [s for s in after if s.type == "truefalse"]
+    assert len(tf) == 4
+    assert all(s.scoringMode == "cv7991_graduated" and len(s.subLevels) == 4 for s in tf)
 
 
 def _pdf_line(*cells: tuple[int, str], width: int = 160) -> str:
@@ -281,7 +343,9 @@ def test_be09_end_to_end_open_edit_approve_and_generate_preserves_040_and_960(tm
             },
         )
         assert tpl_res.status_code == 201, tpl_res.text
-        tpl = tpl_res.json()
+        reopened = client.get("/api/matrix-templates/" + tpl_res.json()["id"])
+        assert reopened.status_code == 200
+        tpl = reopened.json()
         assert tpl["total_points"] == 10.0
         assert tpl["rows"][0]["points"] == 0.4
         assert tpl["rows"][1]["pointsByLevel"] == [None, 4.0, 5.6]
@@ -296,7 +360,7 @@ def test_be09_end_to_end_open_edit_approve_and_generate_preserves_040_and_960(tm
             "grade": "12",
             "minutes": 90,
             "matrixConfirmed": True,
-            "matrix": edited_matrix,
+            "matrix": tpl["rows"],
             "questions": [],
         }
         client.put(
