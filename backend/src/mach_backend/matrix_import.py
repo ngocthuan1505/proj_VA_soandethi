@@ -11,7 +11,7 @@ import unicodedata
 import zipfile
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from xml.etree import ElementTree as ET
 
 from PIL import Image
@@ -19,6 +19,7 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from mach_backend.ai_contract import AIError, ContractModel
 from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS, ExamSlot, QuestionType
+from mach_backend.matrix_row_details import MatrixRowDetails
 
 MAX_FILE = 15 * 1024 * 1024
 MAX_TEXT = 40000
@@ -36,7 +37,7 @@ MIME = {
 }
 
 
-class MatrixRow(ContractModel):
+class MatrixRow(MatrixRowDetails, ContractModel):
     type: QuestionType = "mcq"
     pointsQ4: Annotated[int, Field(ge=1, le=40)] | None = None
     pointsByLevelQ4: (
@@ -54,14 +55,7 @@ class MatrixRow(ContractModel):
         | None
     ) = None
     choiceGroup: Annotated[str, Field(min_length=1, max_length=80)] | None = None
-    subLevels: tuple[int, int, int, int] | tuple[tuple[int, int, int, int], ...] | None = None
-    statementLevels: tuple[int, int, int, int] | tuple[tuple[int, int, int, int], ...] | None = None
-    scoringMode: Literal["cv7991_graduated", "uniform"] | None = None
     topic: Annotated[str, Field(min_length=1, max_length=160)]
-    chapter: Annotated[str, Field(max_length=1000)] = Field(default="", exclude_if=lambda v: not v)
-    requirements: Annotated[
-        tuple[Annotated[str, Field(max_length=12000)], ...], Field(max_length=4)
-    ] = Field(default=(), exclude_if=lambda v: not v)
     targets: Annotated[
         tuple[Annotated[int, Field(ge=0, le=MAX_MATRIX_QUESTIONS)], ...],
         Field(min_length=3, max_length=4),
@@ -106,47 +100,9 @@ class MatrixRow(ContractModel):
             return tuple(items)
         return value
 
-    @field_validator("subLevels", "statementLevels", mode="before")
-    @classmethod
-    def _coerce_sub_levels(cls, value: Any) -> Any:
-        if isinstance(value, list):
-            if value and isinstance(value[0], list):
-                return tuple(tuple(item) for item in value)
-            return tuple(value)
-        return value
-
-    @field_validator("subLevels", "statementLevels")
-    @classmethod
-    def _validate_sub_levels_range(cls, value: Any) -> Any:
-        if value is None:
-            return None
-        if isinstance(value, tuple) and len(value) == 4 and all(type(x) is int for x in value):
-            if any(not 0 <= x <= 4 for x in value):
-                raise ValueError("Mỗi phần tử trong subLevels phải từ 0 đến 4.")
-            return value
-        if isinstance(value, tuple) and value:
-            for item in value:
-                if (
-                    not isinstance(item, tuple)
-                    or len(item) != 4
-                    or any(type(x) is not int or not 0 <= x <= 4 for x in item)
-                ):
-                    raise ValueError("Mỗi bộ subLevels phải gồm đúng 4 số nguyên từ 0 đến 4.")
-            return value
-        raise ValueError("subLevels phải gồm 4 mức nguyên (0..4) cho mỗi câu Đúng-Sai.")
-
     @model_validator(mode="after")
     def _validate_sub_levels_match_targets(self):
-        effective = self.subLevels if self.subLevels is not None else self.statementLevels
-        if effective is not None:
-            if self.type != "truefalse":
-                raise ValueError("subLevels chỉ áp dụng cho câu Đúng-Sai.")
-            total_q = sum(self.targets)
-            if isinstance(effective[0], int):
-                if total_q != 1:
-                    raise ValueError("Số bộ subLevels phải khớp số câu Đúng-Sai trong dòng.")
-            elif len(effective) != total_q:
-                raise ValueError("Số bộ subLevels phải khớp số câu Đúng-Sai trong dòng.")
+        self.validate_statement_count(self.type, self.targets)
         return self
 
 
