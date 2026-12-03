@@ -66,17 +66,7 @@ async def propose_structure(request, call):
         curriculum_mode=curriculum_mode,
         context_label="Yêu cầu lập cơ cấu",
     )
-    types = request.types
-    if types is None:
-        for phrase, kind in (
-            ("tự luận", "essay"),
-            ("trắc nghiệm", "mcq"),
-            ("đúng.sai", "truefalse"),
-            ("trả lời ngắn", "short"),
-        ):
-            if re.search(r"(?:chỉ|toàn bộ|100%)\s*(?:câu\s*)?" + phrase, request.request, re.I):
-                types = [kind]
-                break
+    types = request.types or infer_question_types(request.request)
     schema = StructureDraft.model_json_schema()
     schema["properties"]["slots"].update(minItems=request.count or 4, maxItems=request.count or 30)
     if request.minutes is None:
@@ -182,18 +172,22 @@ async def propose_structure(request, call):
     }
 
 
-def _requested_types(request: PlanRequest) -> list[QuestionType] | None:
-    types = list(request.types) if request.types else None
-    if types is None:
-        for phrase, kind in (
-            ("tự luận", "essay"),
-            ("trắc nghiệm", "mcq"),
-            ("đúng.sai", "truefalse"),
-            ("trả lời ngắn", "short"),
-        ):
-            if re.search(r"(?:chỉ|toàn bộ|100%)\s*(?:câu\s*)?" + phrase, request.request, re.I):
-                return [kind]  # type: ignore[list-item]
-    return types
+def infer_question_types(text: str) -> list[QuestionType] | None:
+    kinds: dict[QuestionType, str] = {
+        "essay": r"t[uự]\s*lu[aậ]n",
+        "mcq": r"tr[aắ]c\s*nghi[eệ]m",
+        "truefalse": r"đ[uú]ng[\s–/-]*sai",
+        "short": r"tr[aả]\s*l[oờ]i\s*ng[aắ]n",
+    }
+    mentioned = [kind for kind, phrase in kinds.items() if re.search(phrase, text, re.I)]
+    for kind in mentioned:
+        if re.search(r"(?:ch[iỉ]|to[aà]n\s*b[oộ]|100%)\s*(?:c[aâ]u\s*)?" + kinds[kind], text, re.I):
+            return [kind]
+    if len(mentioned) == 1 and re.search(
+        r"\b\d+\s*(?:c[aâ]u|b[aà]i)\s+" + kinds[mentioned[0]], text, re.I
+    ):
+        return mentioned
+    return None
 
 
 def deterministic_exam_blueprint(request: PlanRequest) -> dict[str, Any]:
@@ -210,7 +204,7 @@ def deterministic_exam_blueprint(request: PlanRequest) -> dict[str, Any]:
         context_label="Yêu cầu lập cơ cấu",
     )
 
-    types = _requested_types(request)
+    types = request.types or infer_question_types(request.request)
     is_primary = request.grade <= 5
     minutes = request.minutes
     if minutes is None:

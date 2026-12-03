@@ -50,3 +50,22 @@ Proposal cũ đã có kế hoạch/phạm vi PoC gồm đọc nguồn, truy xu�
 Có script/notebook/test chạy lại được, bộ mẫu hợp lệ, ngưỡng đã chốt, kết quả gồm cả lỗi, kết luận yes/no/chưa đủ bằng chứng và kế hoạch sửa. Có thể nộp script/ảnh/video ngắn minh chứng; màn hình login hay danh sách model không chứng minh được giả thuyết này.
 
 Nếu chưa có model/server: hoàn thành bộ thử và báo kết quả fixture riêng, để **phần model thật đang chờ**; tìm model local phù hợp bằng quyết định của Thuận, không nhận tài khoản server của người khác.
+
+## Cập nhật PoC đa model, giải chéo hai chiều và đo sinh đề thật (`03/12/2026`, `7334d80`)
+
+1. **Giải mù chéo họ model hai chiều trên dịch vụ thật (`BE06`, `e663bb6` + `eec01d2` — `[Model thật]`):**
+   - Kịch bản chạy lại: `scripts/kiem-be06-giai-cheo-that.py`, dữ liệu đối chiếu lưu tại [BE06_GIAI_CHEO_HAI_CHIEU.json](../testing/BE06_GIAI_CHEO_HAI_CHIEU.json) (ngữ liệu Toán lớp 5 tự tạo, 1 câu mẫu mỗi chiều).
+   - Chiều 1 (AGY Hydrogen sinh → DeepSeek v4.1 Flash giải độc lập): `50,05s`, đáp án giải độc lập `54` khớp; ca đối chứng thay đáp án lưu thành `55` báo lệch (`mismatch`).
+   - Chiều 2 (DeepSeek v4.1 Flash sinh → AGY Hydrogen giải độc lập): `53,58s`, đáp án giải độc lập `54` khớp; ca đối chứng `55` báo lệch (`mismatch`). Tổng 4 lượt AI, bộ giải không nhận đáp án/barem.
+   - **Giới hạn:** mới đo trên 1 câu mẫu từng chiều; chưa kết luận tỷ lệ đúng trên đề dài nhiều môn.
+2. **Đo thời gian sinh đề thật trên PC Wi-Fi & hủy SSE (`BE07`, `50569a7` + `f60be97` + `96dd359` — `[Model thật Wi-Fi]` & `[HTTP thật + mock]`):**
+   - Năm phép đo thật bằng `scripts/do-be07-sinh-de-that.py` trên Windows có Wi-Fi (chi tiết tại [docs/testing/evidence/be07/README.md](../testing/evidence/be07/README.md)):
+     - **2 câu** (`45s` / `8` lượt): trước sửa `45,42s` (`0` câu, lập khung mất `44,89s`); sau giới hạn pha lập khung `36,94s` (`0` câu, timeout bước sinh); sau thêm sửa chọn kênh `42,67s` (`0` câu, đã thử AGY/DeepSeek/Gemini và hết `8` lượt).
+     - **5 câu** (`90s` / `14` lượt): `89,00s`, Gemini sinh đủ `5/5` câu, câu đầu ở `43,98s` (thiếu bản ghi giải độc lập M06 thành công).
+     - **22 câu** (`240s` / `48` lượt): `240,30s`, AGY sinh `8` câu + `14` câu từ mẫu máy, câu đầu ở `62,11s` thuộc lô mẫu (thiếu bản ghi M06 thành công, có 1 lượt sửa M09 thành công).
+   - Phép thử hủy SSE trên Uvicorn/HTTPX thật (`f60be97`): đóng kết nối khi 3 lô M05 đang chờ → dọn còn `0` lô, đề giữ nguyên `revision 1`, `0` câu lưu, không gọi giải độc lập (model trong ca hủy là mô phỏng hủy được).
+   - **Kết luận trung thực:** cơ chế giới hạn pha lập khung, định tuyến dự phòng và hủy tức thời đã hoạt động đúng thiết kế; tuy nhiên **chưa đủ bằng chứng để chốt trần thời gian tối ưu hay nghiệm thu giải chéo trên đề 22 câu**, và **chưa đo mạng 4G hoặc mạng Wi-Fi tại trường học**.
+3. **Thử nghiệm xuất & nhập thật trên công cụ ngoài (`BE08`, `BE11` — `[Phần mềm thật]`):**
+   - **Moodle `4.5.16+` thật (`d8af7e5`, `c76fd32`, `9856fcb`):** nhập XML 4 dạng thành công, giữ đúng điểm `0,25 / 1 / 0,5 / 2,5`, xác nhận 16/16 tổ hợp Đúng/Sai chấm theo bậc CV 7991 (`0 / 0,1 / 0,25 / 0,5 / 1`). Chi tiết tại [docs/testing/evidence/be11/README.md](../testing/evidence/be11/README.md).
+   - **Word desktop & XeLaTeX thật (`BE08`):** mở kiểm 2 bản DOCX và biên dịch `.tex` HS/GV có ảnh trong ô bảng; chi tiết tại [docs/testing/evidence/be08/README.md](../testing/evidence/be08/README.md).
+4. **Phần còn chờ trước khi đóng CT-04 hoàn toàn:** đánh giá sư phạm của giáo viên thật trên đề đa môn (`LOP01–LOP12`, `QA06`), hoàn thiện kiểm nguồn `BE03` (`cyan-cpu`), và diễn tập vận hành thật trên GreenNode thuộc quyền riêng của `@ngocthuan1505`.

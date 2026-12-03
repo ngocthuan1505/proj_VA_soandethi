@@ -53,8 +53,16 @@ Quản trị viên chỉnh model/đường dẫn AGY và API dự phòng một l
 
 ## Truy cập Internet
 
-Đặt HTTPS reverse proxy trước cổng 8010, giữ nguyên Host và Origin, dùng đúng tên miền đã khai báo. Khởi động với `-AllowedHost ten-mien-cua-ban -Https`. Chỉ proxy trên cùng máy được chuyển tiếp vào backend; script tắt tin cậy proxy headers để tránh giả địa chỉ. Cookie Secure khi bật Https nên không đăng nhập qua HTTP. Cần cấp chứng chỉ và thiết lập proxy trước khi dùng tùy chọn này. Chưa tự cài proxy, tên miền hoặc chứng chỉ.
+Đặt HTTPS reverse proxy trước cổng 8010, giữ nguyên `Host` và `Origin`, dùng đúng tên miền đã khai báo. Khởi động với `-AllowedHost ten-mien-cua-ban -Https` (script đặt `MACH_TEAM_HTTPS=1`). Chỉ proxy trên cùng máy được chuyển tiếp vào backend; script tắt tin cậy proxy headers (`--no-proxy-headers`) để tránh giả địa chỉ. Khi `MACH_TEAM_HTTPS=1`, middleware kiểm soát nguồn của cả `team_workspace.py` và `local_workspace.py` chấp nhận đúng `Origin: https://<host>` khớp với `Host` đã khai báo trong `-AllowedHost`, đồng thời vẫn từ chối `403` mọi nguồn/cổng lạ hoặc thiếu `Origin`. Cookie phiên bật cờ `Secure` khi bật `-Https` nên trình duyệt chỉ đăng nhập qua HTTPS. Cần cấp chứng chỉ và thiết lập proxy trước khi dùng tùy chọn này. Chưa tự cài proxy, tên miền hoặc chứng chỉ.
+
+## Tải đồng thời & kiểm soát hàng đợi AI
+
+Chạy một worker vì phiên điều phối và workspace đang được giữ trong tiến trình (`start_lock` điều phối bộ đếm suất AI dùng chung giữa các tài khoản).
+
+- **Chống treo phiên thứ hai:** `team_workspace.py` chỉ giữ `start_lock` trong lúc kiểm tra và cập nhật bộ đếm suất (không giữ khóa trong khi chờ AI chạy). Khi một giáo viên đang gọi AI (`/api/assistant/chat*`, `/api/exams/{id}/proposals`, `/api/exams/{id}/proposals/generate`, `/api/exams/{id}/matrix/approve`, `/api/ai/*`, `/api/ocr`, `/api/extract` hoặc `/api/config`), phiên giáo viên khác gọi tác vụ AI đồng thời sẽ nhận ngay `409` với JSON thống nhất `{"code": "job_limit", "error": "...", "message": "..."}` thay vì treo chờ; các thao tác soạn thảo, lưu đề (`/api/kv`) và xuất tệp của phiên kia vẫn chạy bình thường.
+- **Xung đột lưu, hủy tác vụ và nối lại SSE:** Lưu trùng phiên bản trả `409` (`If-Match` / `stale_snapshot`); tác vụ sinh đề đang chạy có thể hủy qua `POST /api/exams/{id}/proposals/{job_id}/cancel` và khôi phục luồng sự kiện qua header `Last-Event-ID` trên `GET /api/exams/{id}/proposals/{job_id}/events`.
+- **Cách ly kho và tệp xuất:** Mỗi tài khoản dùng thư mục SQLite và thư mục `exports/` riêng dưới `.data/team-workspace/users/<user_id>`. Tệp xuất (HTML/Word/PDF/Moodle XML) của tài khoản A trả `404` nếu tài khoản B truy cập chéo.
 
 ## Giới hạn vận hành
 
-Chạy một worker vì phiên điều phối và workspace đang được giữ trong tiến trình. Dữ liệu tài khoản/kho ở `.data/team-workspace`; sao lưu thư mục này khi dừng backend. Không dùng chung kho với bản local cũ bằng cách chép đè. Khởi động tự động cùng Windows và quota tổng cho nhiều người chưa được thiết lập bởi script này. Chưa nghiệm thu truy cập mạng hoặc sinh AI thật.
+Dữ liệu tài khoản/kho ở `.data/team-workspace`; sao lưu thư mục này khi dừng backend. Không dùng chung kho với bản local cũ bằng cách chép đè. Khởi động tự động cùng Windows và quota tổng cho nhiều người chưa được thiết lập bởi script này. Các kịch bản đồng thời 2 phiên GV, `409 job_limit`, `409 stale_snapshot`, hủy job, nối lại SSE (`Last-Event-ID`), cách ly kho/tệp xuất và `-Https` Origin đã được kiểm thử tự động trong `backend/tests/test_qa04_concurrency_and_lan.py` (môi trường giả lập ASGI/TestClient); chưa nghiệm thu thực địa mạng LAN/Internet hoặc gọi model thật nhiều máy đồng thời.
