@@ -53,6 +53,8 @@ async function textContrast(locator) {
 
 async function inspect(page, width, height, theme, history) {
   await page.setViewportSize({width, height});
+  await page.evaluate(() => { window.dispatchEvent(new Event('resize')); });
+  await page.waitForTimeout(180);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const geometry = await page.evaluate(() => {
     const box = node => node.getBoundingClientRect();
@@ -66,12 +68,36 @@ async function inspect(page, width, height, theme, history) {
     };
     const assistant=document.querySelector('.assistant'), body=assistant.querySelector('.assistant-body');
     const form=document.querySelector('#chat-form'), prompt=form.querySelector('#chat-input'), send=form.querySelector('[type=submit]');
+    const composeBox=form.querySelector('.compose-box'), sourcesBox=form.querySelector('.assistant-sources');
+    const permBar=form.querySelector('[data-source-permission-bar]');
+    const memBtn=assistant.querySelector('.assistant-memory-btn');
+    const toolbar=document.querySelector('.editing-bar .editor-toolbar');
     const chip=form.querySelector('.source-chip'), remove=form.querySelector('.source-detach');
     const font=document.querySelector('#doc-font'), styles=getComputedStyle(font);
     const canvas=document.createElement('canvas').getContext('2d');
     canvas.font=styles.font;
+    const cRect=box(composeBox), sRect=sourcesBox?box(sourcesBox):null, pRect=permBar?box(permBar):null;
+    const quickChips=[...form.querySelectorAll('.quick-chip-btn')];
+    const quickChipsFit=quickChips.every(n=>{const r=box(n); return r.width>0 && r.left>=cRect.left-1 && r.right<=cRect.right+1;});
+    const tbRect=toolbar?box(toolbar):null;
+    const toolbarClippedList=toolbar?[...toolbar.children].filter(el=>{
+      if(el.hidden||el.dataset.priorityHidden||getComputedStyle(el).display==='none')return false;
+      const r=box(el);
+      return r.width>0&&r.right>tbRect.right+1;
+    }).map(el=>`${el.tagName}.${el.className}#${el.id}(r=${Math.round(box(el).right)}>${Math.round(tbRect.right)})`):[];
+    const toolbarClipped=toolbarClippedList.length;
+    const memStyle=memBtn?getComputedStyle(memBtn):null;
+    const memRect=memBtn?box(memBtn):null;
     return {
-      bodyHasRoom: box(body).height>=40 && box(body).bottom<=box(form).top+1,
+      bodyHeight: Math.round(box(body).height),
+      bodyHasRoom: box(body).height>=200 && box(body).bottom<=box(form).top+1,
+      noStickyOverlapSources: !sRect || sRect.bottom<=cRect.top+1,
+      noStickyOverlapPerm: !pRect || pRect.bottom<=cRect.top+1,
+      composeNotSticky: getComputedStyle(composeBox).position!=='sticky',
+      memorySingleLine: !memBtn || (memStyle.whiteSpace==='nowrap' && memRect.height<=28),
+      quickChipsFit,
+      toolbarNoClip: toolbarClipped===0,
+      toolbarClippedList,
       canType:visibleInside(prompt,assistant)&&reachable(prompt),
       canRemove:visibleInside(remove,assistant)&&reachable(remove),
       canSend:visibleInside(send,assistant)&&reachable(send),
@@ -83,7 +109,7 @@ async function inspect(page, width, height, theme, history) {
     };
   });
   const label=theme+' '+width+'×'+height+' '+history;
-  for(const k of ['bodyHasRoom','canType','canSend','canRemove','canPickSuggestion','chipWithin']) assert.ok(geometry[k],label+' '+k+': '+JSON.stringify(geometry));
+  for(const k of ['bodyHasRoom','noStickyOverlapSources','noStickyOverlapPerm','composeNotSticky','memorySingleLine','quickChipsFit','toolbarNoClip','canType','canSend','canRemove','canPickSuggestion','chipWithin']) assert.ok(geometry[k],label+' '+k+': '+JSON.stringify(geometry));
   assert.ok(geometry.fullName.includes(filename),label+' tên nguồn chưa đủ');
   if(width===1440){assert.equal(geometry.fontLabel,'Times New Roman'); assert.ok(geometry.fontFits,label+' phông chữ bị cắt');}
   const ratios = {};
