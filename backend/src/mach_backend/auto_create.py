@@ -1355,6 +1355,10 @@ def _same_family_fallback_order(router: FixedTaskRouter) -> tuple[str, ...]:
     for extra in router.providers:
         if extra not in ordered and extra != "ollama_vision":
             ordered.append(extra)
+    # Trong router soạn đề, agy là bí danh của chính hàm agy_orchestrator.
+    # Giữ cả hai nếu một cấu hình khác thật sự nối chúng tới hai hàm riêng.
+    if "agy" in ordered and router.providers["agy"] is router.providers.get("agy_orchestrator"):
+        ordered.remove("agy")
     return tuple(ordered)
 
 
@@ -1531,7 +1535,8 @@ async def _run_auto_independent_checks(
                         "(không có đáp án hay lời giải của người ra đề). Trả JSON "
                         '{"reviews": [{"ordinal", "answer", "solution", '
                         '"optionVerdicts", "uncertain"}]}. '
-                        "MCQ answer là chỉ số 0..3 và optionVerdicts gồm 4 giá trị "
+                        "MCQ answer là chỉ số tính từ 0 trong danh sách options của chính câu đó. "
+                        "optionVerdicts phải có một giá trị cho từng phương án theo đúng thứ tự: "
                         "correct/incorrect/unknown; truefalse trả 4 boolean trong answer và "
                         "optionVerdicts 4 phần tử; short trả chuỗi ngắn; essay trả answer=null. "
                         "Nếu thiếu dữ kiện hoặc chưa chắc, đặt uncertain=true."
@@ -1609,7 +1614,16 @@ async def _run_auto_independent_checks(
         solver_model = str(raw_res.get("model") or "")
         if solver_model or solver_provider:
             record_model(solver_model or solver_provider)
-        by_ordinal = {int(r["ordinal"]): r for r in reviews if type(r.get("ordinal")) is int}
+        by_ordinal = {}
+        duplicates = set()
+        for review in reviews:
+            ordinal = review.get("ordinal")
+            if type(ordinal) is not int:
+                continue
+            if ordinal in by_ordinal:
+                duplicates.add(ordinal)
+            else:
+                by_ordinal[ordinal] = review
         res_same_fb = (
             True if used_same_family_fallback or raw_res.get("sameFamilyFallback") is True else None
         )
@@ -1627,10 +1641,15 @@ async def _run_auto_independent_checks(
             uncertain = bool(rev.get("uncertain")) or is_unsure_answer(raw_ans)
             checked_ans = _coerce_blind_answer(q_type, raw_ans)
             raw_verdicts = rev.get("optionVerdicts")
+            reason = rev.get("reason")
+            if idx in duplicates:
+                uncertain = True
+                reason = "Bộ giải trả nhiều nhận xét cho cùng một câu. Cần rà lại."
+            if raw_verdicts is not None and not isinstance(raw_verdicts, list):
+                uncertain = True
             verdicts = tuple(
-                v
+                v if v in ("correct", "incorrect", "unknown") else "unknown"
                 for v in (raw_verdicts if isinstance(raw_verdicts, list) else ())
-                if v in {"correct", "incorrect", "unknown"}
             )
             solution = sanitize_ai_output_text(str(rev.get("solution") or "")).strip()
             q_saved = saved_answer(q)
@@ -1648,7 +1667,7 @@ async def _run_auto_independent_checks(
                 model=solver_model,
                 raw_verdict=rev.get("verdict"),
                 options_count=len(q.get("options") or []) or 4,
-                reason=rev.get("reason"),
+                reason=reason,
                 generator_family=q_gf,
                 generator_model=q_gm,
                 same_family_fallback=res_same_fb,

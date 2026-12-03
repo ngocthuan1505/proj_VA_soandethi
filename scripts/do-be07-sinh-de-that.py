@@ -17,6 +17,23 @@ from mach_backend.local_workspace import create_app
 from mach_backend.poc_policy import ExtendedRunPolicy
 
 
+def summarize_independent_checks(questions):
+    counts = Counter()
+    cross_checked = 0
+    for question in questions:
+        check = question.get("independentCheck") or {}
+        verdict = check.get("verdict") or "missing"
+        counts[verdict] += 1
+        if (
+            {check.get("generatorFamily"), check.get("modelFamily")} == {"gemini", "deepseek"}
+            and check.get("crossFamily") is True
+            and not check.get("sameFamilyFallback")
+            and verdict in {"matched", "mismatch"}
+        ):
+            cross_checked += 1
+    return {"verdictCounts": dict(counts), "geminiDeepSeekConclusive": cross_checked}
+
+
 async def measure(directory, count, network):
     app = create_app(directory)
     provider = app.state.provider
@@ -92,6 +109,7 @@ async def measure(directory, count, network):
                     questionTypes=dict(
                         Counter(q.get("type", "unknown") for q in data.get("questions", []))
                     ),
+                    independentChecks=summarize_independent_checks(data.get("questions", [])),
                     timings=data.get("timings"),
                     code=data.get("code") or data.get("stoppedReason"),
                     fallbackUsed=(data.get("stats") or {}).get("fallbackUsed"),
@@ -148,6 +166,11 @@ if __name__ == "__main__":
     parser.add_argument("--count", type=int, choices=(2, 5, 22, 50), required=True)
     parser.add_argument("--network", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--require-cross-family",
+        action="store_true",
+        help="Yêu cầu mọi câu có kết luận giải chéo thật giữa họ Gemini và DeepSeek.",
+    )
     args = parser.parse_args()
     with (
         tempfile.TemporaryDirectory() as temp,
@@ -165,5 +188,9 @@ if __name__ == "__main__":
         and result["questionsInModelBatches"] == args.count
         and result.get("questionTypes") == {"mcq": args.count}
         and result["storedQuestions"] == 0
+        and (
+            not args.require_cross_family
+            or result["independentChecks"]["geminiDeepSeekConclusive"] == args.count
+        )
         else 1
     )
