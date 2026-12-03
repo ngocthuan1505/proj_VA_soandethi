@@ -26,6 +26,34 @@ from mach_backend.matrix_agent import run_matrix_agent, sha256_json
 API = "http://127.0.0.1:11434"
 
 
+def _is_loopback(base_url: str) -> bool:
+    return httpx.URL(base_url).host in {"localhost", "127.0.0.1", "::1"}
+
+
+def _ollama_timeout(base_url: str, budget, *, chat: bool) -> httpx.Timeout:
+    remaining = budget.remaining() if budget else 300
+    connect = min(remaining, 5) if budget else remaining
+    if chat and _is_loopback(base_url):
+        connect = min(connect, 0.8)
+    return httpx.Timeout(remaining, connect=connect)
+
+
+def _ollama_error(exc: httpx.HTTPError, base_url: str, *, chat: bool) -> AIError:
+    if (
+        chat
+        and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+        and _is_loopback(base_url)
+    ):
+        return AIError(
+            "provider_unavailable",
+            "Chưa kết nối được Ollama trên máy này. Hãy mở Ollama "
+            "hoặc vào Công cụ → Kết nối AI để chọn dịch vụ khác.",
+        )
+    if isinstance(exc, httpx.TimeoutException):
+        return AIError("provider_timeout", "Ollama quá thời gian xử lý; chuyển kênh dự phòng.")
+    return AIError("provider_unavailable", f"Không kết nối được Ollama: {exc}")
+
+
 class RunLog:
     def __init__(self, directory: Path, *, on_event=None):
         directory.mkdir(parents=True, exist_ok=False)
@@ -121,7 +149,7 @@ class LocalModel:
         data = bytearray()
         try:
             assert self.client is not None
-            timeout = httpx.Timeout(self.budget.remaining(), connect=5) if self.budget else 300
+            timeout = _ollama_timeout(self.base_url, self.budget, chat=purpose == "chat")
             async with self.client.stream(
                 "POST", self.base_url + "/api/chat", json=payload, timeout=timeout
             ) as response:
@@ -188,18 +216,6 @@ class LocalModel:
                     allowed_tools=allowed_tools or None,
                 )
             return message
-        except httpx.TimeoutException:
-            if self.log is not None:
-                self.log.emit(
-                    "model_end",
-                    modelCall=index,
-                    purpose=purpose,
-                    ok=False,
-                    seconds=round(time.perf_counter() - at, 6),
-                )
-            raise AIError(
-                "provider_timeout", "Ollama quá thời gian xử lý; chuyển kênh dự phòng."
-            ) from None
         except httpx.HTTPError as exc:
             if self.log is not None:
                 self.log.emit(
@@ -209,10 +225,7 @@ class LocalModel:
                     ok=False,
                     seconds=round(time.perf_counter() - at, 6),
                 )
-            raise AIError(
-                "provider_unavailable",
-                f"Không kết nối được Ollama cục bộ: {exc}",
-            ) from None
+            raise _ollama_error(exc, self.base_url, chat=purpose == "chat") from None
         except BaseException:
             if self.log is not None:
                 self.log.emit(
@@ -254,7 +267,7 @@ class LocalModel:
         usage: dict[str, Any] = {}
         client = self.client or httpx.AsyncClient(trust_env=False, follow_redirects=False)
         owns_client = self.client is None
-        timeout = httpx.Timeout(self.budget.remaining(), connect=5) if self.budget else 300
+        timeout = _ollama_timeout(eff_base, self.budget, chat=True)
         try:
             async with client.stream(
                 "POST", eff_base + "/api/chat", json=payload, timeout=timeout
@@ -299,10 +312,8 @@ class LocalModel:
                             if chunk.get(k) is not None
                         }
                         break
-        except httpx.TimeoutException:
-            raise AIError("provider_timeout", "Ollama stream quá thời gian.") from None
         except httpx.HTTPError as exc:
-            raise AIError("provider_unavailable", f"Lỗi kết nối stream Ollama: {exc}") from None
+            raise _ollama_error(exc, eff_base, chat=True) from None
         finally:
             if owns_client:
                 await client.aclose()

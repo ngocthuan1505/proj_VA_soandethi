@@ -1922,3 +1922,11 @@ Trong lượt review, Thuận sửa hai lỗi của Studio. Nếu dữ kiện tr
 ### 03/12/2026 · BE07 · Thử lại lô AI và giữ đúng dạng câu
 
 Một lượt soạn có lô thành công được phép thử lại mỗi lô gặp provider_unavailable tối đa một lần, dùng chung trần ban đầu. Lô đã thành công không gọi lại. Yêu cầu một dạng như “22 câu trắc nghiệm” nay có cùng ràng buộc khi lập khung bằng AI và khi dùng khung dự phòng. [Số đo Wi-Fi](../testing/evidence/be07/README.md): 22 câu trả 14 câu nháp trước khi hết ngân sách; lượt này đo trước sửa nhận dạng câu. Phép đo riêng sau sửa nhận dạng trả đủ 5 câu trắc nghiệm trong 88,84 giây, chưa có M06 thành công. BE07 còn mở.
+
+### 04/12/2026 · QA06 B7 · Review thời gian báo lỗi khi chat trên PC
+
+Thuận phụ trách phần sửa backend trong lượt review B7. Số đo gốc của nhóm là 63.424 ms kèm lỗi kết nối Ollama. Script QA gốc chỉ lưu thời gian tổng và thông báo cuối, sau đó xóa thư mục chạy tạm. Chưa xác định được thời gian từng kênh của lượt gốc.
+
+Đo đối chứng trên Windows bằng FastAPI TestClient, cùng đề mẫu và nguồn PDF hai trang, AGY tắt, khóa trống và cổng Ollama đóng. Trước/sau sửa, chat trả 409 sau 2,094/0,938 giây. Chat streaming phát sự kiện lỗi sau 2,062/0,843 giây. Khi chưa cho phép gửi nguồn, chat trả 403 sau 16/15 ms. Từng số là một lần đo. Giới hạn mở kết nối chat Ollama trên máy là 0,8 giây. Thời gian đọc phản hồi vẫn theo ngân sách tác vụ. Khi không kết nối được, thông báo chỉ giáo viên cách mở Ollama hoặc chọn dịch vụ ở Công cụ → Kết nối AI.
+
+Ba bộ hồi quy router, chat và ma trận đạt 66/66, gồm tám trường hợp mới kiểm chat thường và streaming. Phần sửa chờ review độc lập. Nghiệm thu với giáo viên thật vẫn cần cho QA06.
