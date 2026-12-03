@@ -33,26 +33,44 @@ GEMINI_MODELS = (*GEMINI_FALLBACK_MODELS, "gemini-2.5-flash", "gemini-2.5-pro")
 GEMINI_TRANSIENT_STATUSES = {502, 503, 504}
 DEFAULT_MAX_CALLS = 64
 _GEMINI_RPM = 4
-_GEMINI_REQUEST_TIMES: dict[str, deque[float]] = {}
+_GEMINI_REQUEST_TIMES: dict[tuple[str, str], deque[float]] = {}
 _GEMINI_RATE_LOCK = threading.Lock()
 
 
-async def wait_for_gemini_request(model: str, *, remaining: float) -> None:
-    """Chia sẻ giới hạn theo model trong tiến trình, kể cả các khóa chung project."""
+def _rate_limit_bucket(
+    model: str, *, key: str | None = None, key_slot: int | None = None
+) -> tuple[str, str]:
+    if isinstance(key, str) and key.strip():
+        return (model, _vertex_key_hash(key))
+    if key_slot is not None:
+        return (model, f"slot:{int(key_slot)}")
+    return (model, "default")
+
+
+async def wait_for_gemini_request(
+    model: str,
+    *,
+    remaining: float,
+    key: str | None = None,
+    key_slot: int | None = None,
+    fail_fast: bool = False,
+) -> None:
+    """Giới hạn tốc độ theo từng cặp (model, key) để đổi đủ khóa trước khi hạ model."""
     if not _GEMINI_RPM or model not in GEMINI_FALLBACK_MODELS[:2]:
         return
-    deadline = time.monotonic() + remaining
+    bucket = _rate_limit_bucket(model, key=key, key_slot=key_slot)
+    deadline = time.monotonic() + max(0.0, float(remaining))
     while True:
         with _GEMINI_RATE_LOCK:
             now = time.monotonic()
-            timestamps = _GEMINI_REQUEST_TIMES.setdefault(model, deque())
+            timestamps = _GEMINI_REQUEST_TIMES.setdefault(bucket, deque())
             while timestamps and now - timestamps[0] >= 60:
                 timestamps.popleft()
             if len(timestamps) < _GEMINI_RPM:
                 timestamps.append(now)
                 return
             wait = 60 - (now - timestamps[0])
-        if now + wait >= deadline:
+        if fail_fast or now + wait >= deadline:
             raise AIError("provider_rate_wait", f"Đã đạt ngưỡng gọi {model} trong một phút.")
         await asyncio.sleep(wait)
 
@@ -336,6 +354,18 @@ class GeminiModel:
                 reason=reason.code,
             )
 
+    def _has_other_slots(
+        self, model: str, route: str, current_slot: int, attempted: set[int]
+    ) -> bool:
+        return any(
+            s != current_slot
+            and s not in self.key_pool.invalid
+            and s not in attempted
+            and (model, s) not in self.key_pool.exhausted
+            and (model, s, route) not in self.key_pool.unavailable_models
+            for s in range(len(self.key_pool.keys))
+        )
+
     async def __call__(self, purpose, body):
         self.key_pool.refresh_cooldowns()
         route = "document" if "document" in body else "chat"
@@ -356,14 +386,21 @@ class GeminiModel:
                     purpose, actual_model, previous_model, slot, previous_slot, last_error
                 )
                 previous_model, previous_slot = actual_model, slot
+                has_other_keys = self._has_other_slots(actual_model, route, slot, attempted)
                 try:
                     return await self._call_once(
-                        purpose, body, slot, actual_model, tiers_left=len(candidates) - index
+                        purpose,
+                        body,
+                        slot,
+                        actual_model,
+                        tiers_left=len(candidates) - index,
+                        fail_fast_rate_limit=has_other_keys or index + 1 < len(candidates),
                     )
                 except AIError as error:
                     last_error = error
                     if error.code == "provider_rate_wait":
-                        break
+                        attempted.add(slot)
+                        continue
                     if error.code == "vertex_api_disabled":
                         self.key_pool.vertex_disabled_slots.add(slot)
                         _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(self.key_pool.keys[slot]))
@@ -470,10 +507,26 @@ class GeminiModel:
             payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_texts)}]}
         return payload
 
-    async def _call_once(self, purpose, body, slot, actual_model, *, tiers_left=1):
+    async def _call_once(
+        self,
+        purpose,
+        body,
+        slot,
+        actual_model,
+        *,
+        tiers_left=1,
+        fail_fast_rate_limit: bool = False,
+    ):
         if self.budget.calls >= self.budget.max_calls:
             self.budget.spend()
-        await wait_for_gemini_request(actual_model, remaining=self.budget.remaining())
+        active_key = self.key_pool.keys[slot]
+        await wait_for_gemini_request(
+            actual_model,
+            remaining=self.budget.remaining(),
+            key=active_key,
+            key_slot=slot,
+            fail_fast=fail_fast_rate_limit,
+        )
         self.budget.spend()
         batch_size = 0
         for tool in body.get("tools", []):
@@ -491,7 +544,6 @@ class GeminiModel:
             batch_size = max(batch_size, 4)
         # Thinking và nội dung/công cụ dùng chung trần; không cắt phần trả lời để ép nhanh.
         output_limit = min(32768, 8192 + batch_size * 1400) if batch_size else 4096
-        active_key = self.key_pool.keys[slot]
         is_vertex = use_vertex_express(active_key)
 
         tools = body.get("tools") or []
@@ -822,17 +874,25 @@ class GeminiModel:
                     "chat", actual_model, previous_model, slot, previous_slot, last_error
                 )
                 previous_model, previous_slot = actual_model, slot
+                active_key = self.key_pool.keys[slot]
+                has_other_keys = self._has_other_slots(actual_model, "stream", slot, attempted)
                 try:
                     if self.budget.calls >= self.budget.max_calls:
                         self.budget.spend()
-                    await wait_for_gemini_request(actual_model, remaining=self.budget.remaining())
+                    await wait_for_gemini_request(
+                        actual_model,
+                        remaining=self.budget.remaining(),
+                        key=active_key,
+                        key_slot=slot,
+                        fail_fast=has_other_keys or index + 1 < len(candidates),
+                    )
                 except AIError as error:
                     if error.code != "provider_rate_wait":
                         raise
                     last_error = error
-                    break
+                    attempted.add(slot)
+                    continue
                 self.budget.spend()
-                active_key = self.key_pool.keys[slot]
                 is_vertex = use_vertex_express(active_key)
                 base = VERTEX_EXPRESS_BASE if is_vertex else GEMINI_NATIVE_MODELS
                 endpoint = f"{base}/{actual_model}:streamGenerateContent?alt=sse"
