@@ -1,5 +1,19 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 04/12/2026 — FINAL 150% · Nghiệm thu 5 gói `FINAL01`–`FINAL05` và hợp nhất 3 nhánh vào `main`
+
+- **Hồ sơ tổng hợp & truy vết:** [KE_HOACH_FINAL_150.md](../team/KE_HOACH_FINAL_150.md), đối chiếu [TRUY_VET_WORKSHOP.md](../course/TRUY_VET_WORKSHOP.md) (`§2.1–§2.7`, giữ phân định `F01–F05`) và `docs/qa/QA06_KICH_BAN_GV_PC.md` (`B1–B7`, toàn bộ kiểm thử dưới đây là **[Kiểm tự động / QA đóng vai trên FastAPI thật]**; phần đánh giá sư phạm thực địa giữ `Chờ giáo viên thật trải nghiệm`).
+- **5 gói do `@ngocthuan1505` phụ trách (kiểm định độc lập qua `verifier-150`, rework & tái kiểm sạch):**
+  - `FINAL01` (`f50b2c7`, `c495fa1`, rework `5f4319d` -> `phat-trien-ai-backend` `720f087`): `/api/ai/readiness` & `aiReadiness` trên `/api/status`, chuẩn hóa thông báo lỗi giáo viên (`errors.py`), lọc trang nguồn (`local_documents.py`, `notebook_chat.py`), cầu nối Studio `apply-quiz` (`studio_artifacts.py`, `rich_patch.py`), và giữ timeout `connect=5` cho `review` song song fail-fast `0.8s` cho tương tác loopback (`poc_matrix.py`).
+  - `FINAL02` (`641ece1` -> `phat-trien-ai-backend` `720f087`): kiểm toán sư phạm (`exam_analytics.py`), Việt hóa cảnh báo preflight đồng bộ `Co/CO` & gắn định danh nhảy `Sửa Câu X →` (`export_preflight.py`), chuẩn hóa Moodle XML (`moodle_export.py`).
+  - `FINAL03` (`2bb22d4` -> `phat-trien-ui-ban-soan` `2b7c904`): khóa trang nguồn cô lập theo đề (`UI07`), Studio chọn từng câu đưa vào đề / Ngân hàng kèm hoàn tác `Ctrl+Z` không ghi đè đề gốc và phiếu ôn tập A4 (`studio-panel.js`, `notebook-panel.js`).
+  - `FINAL04` (`7d2d72e`, rework `00b8e34` -> `phat-trien-ui-ban-soan` `2b7c904`): chống nhảy phiên bản `v1 -> v23` khi gõ TipTap (`core.js`, `editor.js`), `✓ Duyệt nhanh các câu đạt chuẩn` có hoàn tác, áp dụng đáp án đối chiếu giữ UUID, hiển thị YCCĐ `BE04`, bảng `sourceCoverage`/`matrixBalance` và nút `Sửa Câu X →` trong Preflight (`app.js`, `mvp.js`, `vip-tools.js`).
+  - `FINAL05` (`cbc2c14`, rework `bd3467a`, `67cf725` -> `phat-trien-ui-ban-soan` `2b7c904`): trải nghiệm cold-start 1 chạm (`workbench.js`, `connections.js`, `server-ai.js`), 4 mẫu hình học trực quan không lộ JSON (`matrix-synthesis.js`, `home.js`), sạch jargon kỹ thuật, tương phản Sáng/Tối `>= 4.5:1`, tổng `!important` trong `tokens.css` (`0`) + `layout.css` (`7`) + `paper.css` (`5`) = `12` (`< 30`), `notebook.css`/`dark-surfaces.css`/`home.js` = `0`, `index.html` không nạp `usability.css`.
+- **Kiểm định tổng hợp trên nhánh tích hợp `main` (chưa chạm `ops/greennode`, diff = `0`):**
+  - Python (`backend/`): `uv sync --frozen`, `ruff check .` (`0` lỗi), `ruff format --check .` (`193` tệp đạt), `ty check src` (`0` lỗi), toàn bộ `pytest -q` đạt **`1454 passed, 5 skipped, 3 subtests passed`**, kiểm `test_be05_role_routing.py` + `test_be06_cross_family.py` khi loại `agy` khỏi `PATH` đạt **`16 passed`**.
+  - Tỉ lệ ngôn ngữ kho (`git ls-tree -r -l HEAD`, theo `.gitattributes`): **Python `55,22%`**, JavaScript `39,29%`, CSS `5,44%`, HTML `0,06%`.
+  - Node / Team / Chrome E2E: `node scripts/check-team.mjs` (`Team plan OK`), toàn bộ `tests/*.test.mjs` (`53` tệp) đạt **`411/411 passed`**, `9` kịch bản Chrome E2E (`home-animation`, `navigation-history`, `ui02`, `ui04`, `ui05`, `ui06`, `ui08`, `notebook-panel`, `teaching-tools-menu`) và `scripts/kiem-resize-matrix.mjs` (`10/10` viewport, `6/6` boundary, `0` lỗi console/pageerror) đạt `100%`; đã chụp đủ `8` ảnh Showcase Sáng/Tối trên Chrome + FastAPI thật.
+
 ### 03/12/2026 — BE04: Rubric nhận thức theo môn, kiểm câu cùng động từ khác mức và barem tự luận mở
 
 - **Nhánh & phụ trách:** `swarm/be-ai-w2` (trên nền `50569a7`), người thực hiện `@f-be-ai`.
