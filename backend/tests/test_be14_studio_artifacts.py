@@ -242,6 +242,20 @@ def test_be14_ai_channel_reuse_consent_guard_and_markdown_fenced_json(tmp_path: 
     with TestClient(create_app(tmp_path, agent_call=ok_ai), headers=ORIGIN) as client:
         exam_id, _, sources = _seed_exam_with_sources(client)
 
+        for kind in ("study_guide", "flashcards", "draft_quiz"):
+            local = client.post(
+                f"/api/exams/{exam_id}/studio",
+                json={
+                    "kind": kind,
+                    "selectedSources": [{"id": sources[0]["id"]}],
+                    "useAi": False,
+                    "sourceSendConsent": False,
+                },
+            )
+            assert local.status_code == 201, local.text
+            assert local.json()["kind"] == kind
+        assert called_purposes == []
+
         # 1) Thiếu sourceSendConsent (None) khi useAi=True -> 403 source_consent_required
         denied_missing = client.post(
             f"/api/exams/{exam_id}/studio",
