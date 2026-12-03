@@ -519,6 +519,9 @@ _STUDENT_TOP_STRIP_KEYS: tuple[str, ...] = (
     "secret",
     "token",
     "answerKey",
+    "studio",
+    "studioArtifacts",
+    "draftQuiz",
 )
 _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "answer",
