@@ -295,16 +295,21 @@ def _build_draft_quiz_local(
     pool = [fact["text"] for fact in facts]
     for idx, fact in enumerate(facts[: max(1, count)], 1):
         correct = fact["text"]
-        distractors = [txt for txt in pool if txt != correct][:3]
         fallback_distractors = [
             f"Nội dung này không được đề cập trong '{fact['sourceName']}'.",
             "Nhận định ngược lại với dữ kiện nêu trong tài liệu gốc.",
             "Cả ba nhận định trên đều không có cơ sở trong bộ nguồn đã chọn.",
+            "Tài liệu khẳng định mọi trường hợp đều có cùng kết quả.",
         ]
-        while len(distractors) < 3:
-            cand = fallback_distractors[len(distractors)]
-            if cand not in distractors and cand != correct:
-                distractors.append(cand)
+        seen = {correct.strip().casefold()}
+        distractors = []
+        for text in (*pool, *fallback_distractors):
+            key = text.strip().casefold()
+            if key and key not in seen:
+                seen.add(key)
+                distractors.append(text)
+                if len(distractors) == 3:
+                    break
         options = [correct, *distractors[:3]]
         answer_idx = idx % 4
         # Xoay vị trí đáp án đúng ổn định để không luôn nằm ở A
@@ -372,19 +377,25 @@ def _validate_generated_payload(kind: StudioKind, payload: Any) -> dict[str, Any
     raw_qs = payload.get("questions")
     if not isinstance(raw_qs, list) or not raw_qs:
         raise AIError("generation_failed", "Bài trắc nghiệm nháp tạo ra bị rỗng.", http_status=502)
-    clean_qs = [
-        q
-        for q in raw_qs
-        if isinstance(q, dict)
-        and str(q.get("stem") or "").strip()
-        and isinstance(q.get("options"), list)
-        and len(q["options"]) >= 2
-    ]
-    if not clean_qs:
-        raise AIError(
-            "generation_failed", "Bài trắc nghiệm nháp không có câu hỏi hợp lệ.", http_status=502
-        )
-    return {"questions": clean_qs}
+    for q in raw_qs:
+        options = q.get("options") if isinstance(q, dict) else None
+        if not (
+            isinstance(q, dict)
+            and isinstance(q.get("stem"), str)
+            and q["stem"].strip()
+            and isinstance(options, list)
+            and len(options) >= 2
+            and all(isinstance(o, str) and o.strip() for o in options)
+            and len({o.strip().casefold() for o in options}) == len(options)
+            and type(q.get("answer")) is int
+            and 0 <= q["answer"] < len(options)
+        ):
+            raise AIError(
+                "generation_failed",
+                "Câu trắc nghiệm nháp có phương án hoặc đáp án không hợp lệ.",
+                http_status=502,
+            )
+    return {"questions": raw_qs}
 
 
 def _extract_studio_json(raw_content: Any) -> Any:
@@ -437,6 +448,7 @@ async def _generate_via_ai(
                     "Trả JSON đúng cấu trúc theo kind ('study_guide': {content, sections}; "
                     "'flashcards': {items: [{front, back}]}; "
                     "'draft_quiz': {questions: [{type, stem, options, answer, explanation}]}). "
+                    "Với trắc nghiệm, answer là chỉ số nguyên tính từ 0 trong danh sách options. "
                     "Không bịa dữ kiện ngoài nguồn."
                 ),
             },
