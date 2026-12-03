@@ -1,0 +1,176 @@
+{
+  "requested": 22,
+  "network": "PC Windows, Wi-Fi",
+  "prompt": "Soạn đề Toán lớp 5 gồm 22 câu trắc nghiệm về cộng, trừ số thập phân. Mỗi câu có bốn lựa chọn, một đáp án đúng và lời giải ngắn.",
+  "limits": {
+    "tier": "standard_22",
+    "slotCount": 22,
+    "recommendedTimeoutSeconds": 240,
+    "recommendedMaxCalls": 48,
+    "recommendedBatchCalls": 8
+  },
+  "httpStatus": 200,
+  "terminal": "early_stopped",
+  "planFallback": true,
+  "questionCount": 14,
+  "timings": {
+    "planSeconds": 59.976,
+    "swarmSeconds": 179.503,
+    "firstQuestionSeconds": 75.993,
+    "blindSolveSeconds": 0.0,
+    "applySeconds": 0.0,
+    "elapsedSeconds": 239.562,
+    "totalCalls": 8,
+    "retries": 2,
+    "batchTimings": [
+      {
+        "batchIndex": 1,
+        "microTask": "M04_GEN_STANDARD",
+        "slotCount": 5,
+        "seconds": 15.931,
+        "attempts": 1,
+        "retries": 0,
+        "status": "ok",
+        "model": "gemini-4-hydrogen",
+        "providerFamily": "gemini_flash"
+      },
+      {
+        "batchIndex": 2,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 5,
+        "seconds": 18.791,
+        "attempts": 1,
+        "retries": 0,
+        "status": "ok",
+        "model": "gemini-4-hydrogen",
+        "providerFamily": "gemini_flash"
+      },
+      {
+        "batchIndex": 3,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 4,
+        "seconds": 17.127,
+        "attempts": 1,
+        "retries": 0,
+        "status": "ok",
+        "model": "gemini-4-hydrogen",
+        "providerFamily": "gemini_flash"
+      },
+      {
+        "batchIndex": 4,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 4,
+        "seconds": 163.24,
+        "attempts": 2,
+        "retries": 1,
+        "status": "stopped_provider_timeout",
+        "model": "",
+        "providerFamily": ""
+      },
+      {
+        "batchIndex": 5,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 4,
+        "seconds": 160.913,
+        "attempts": 2,
+        "retries": 1,
+        "status": "stopped_call_budget",
+        "model": "",
+        "providerFamily": ""
+      }
+    ],
+    "recommendedBudget": {
+      "tier": "standard_22",
+      "slotCount": 22,
+      "recommendedTimeoutSeconds": 240,
+      "recommendedMaxCalls": 48,
+      "recommendedBatchCalls": 8
+    }
+  },
+  "code": "call_budget",
+  "fallbackUsed": true,
+  "wallSeconds": 239.62,
+  "modelStarts": {
+    "gemini-4-hydrogen-medium": 6,
+    "deepseek-v4.1-flash": 3,
+    "gemini-4-hydrogen": 22,
+    "gemini-3.8-flash": 12,
+    "gemini-3.6-flash": 2,
+    "qwen2.5:3b": 3
+  },
+  "successfulModelCalls": {
+    "gemini-4-hydrogen": 3
+  },
+  "successfulRoles": {
+    "M04_GEN_STANDARD": 1,
+    "M05_GEN_HARD": 2
+  },
+  "providerErrors": {},
+  "routerFallbacks": [
+    {
+      "purpose": "M03_EXAM_BLUEPRINT",
+      "fromFamily": "agy_orchestrator",
+      "toFamily": "agy_fast",
+      "reason": "provider_timeout",
+      "count": 1
+    },
+    {
+      "purpose": "M03_EXAM_BLUEPRINT",
+      "fromFamily": "agy_fast",
+      "toFamily": "deepseek_chat",
+      "reason": "provider_timeout",
+      "count": 1
+    },
+    {
+      "purpose": "M03_EXAM_BLUEPRINT",
+      "fromFamily": "deepseek_chat",
+      "toFamily": "gemini_flash",
+      "reason": "provider_auth",
+      "count": 1
+    },
+    {
+      "purpose": "M05_GEN_HARD",
+      "fromFamily": "gemini_flash",
+      "toFamily": "ollama",
+      "reason": "provider_timeout",
+      "count": 2
+    },
+    {
+      "purpose": "M05_GEN_HARD",
+      "fromFamily": "ollama",
+      "toFamily": null,
+      "reason": "provider_unavailable",
+      "count": 2
+    },
+    {
+      "purpose": "M05_GEN_HARD",
+      "fromFamily": "agy_orchestrator",
+      "toFamily": "agy_fast",
+      "reason": "provider_timeout",
+      "count": 2
+    },
+    {
+      "purpose": "M05_GEN_HARD",
+      "fromFamily": "agy_fast",
+      "toFamily": "deepseek_chat",
+      "reason": "provider_timeout",
+      "count": 2
+    },
+    {
+      "purpose": "M05_GEN_HARD",
+      "fromFamily": "deepseek_chat",
+      "toFamily": "ollama",
+      "reason": "provider_auth",
+      "count": 2
+    },
+    {
+      "purpose": "M05_GEN_HARD",
+      "fromFamily": "ollama",
+      "toFamily": null,
+      "reason": "provider_timeout",
+      "count": 1
+    }
+  ],
+  "storedQuestions": 0,
+  "questionsInModelBatches": 14
+}
