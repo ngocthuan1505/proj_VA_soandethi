@@ -548,6 +548,10 @@ async function loadExportHistory(examId){
   }
  }
 function showExport(){latestExportPreflight=null;latestExportPreflightPromise=null;const e=current(),snapshot=clone(e),hasOfficialHeader=e.layout?.officialHeader!==false;c.modal('Xuất đề & Mã đề',`${note('Xuất Word, PDF, HTML hoặc mã nguồn LaTeX (.tex). Bản Word giữ công thức sửa được; hình học được nhúng dưới dạng ảnh.')}<section id="export-preflight-panel" class="small-card export-preflight-panel" aria-live="polite" data-preflight-loaded="false"><p class="hint">Đang đối chiếu ngắt trang bàn soạn ↔ A4 và thành phần OCR…</p></section>${status?.matrixPython&&e.questions.length>=2?`<details id="export-variants"><summary>Tạo nhiều mã đề (trộn câu &amp; phương án)</summary><fieldset><legend>Câu được đổi thứ tự</legend><p>Chọn câu theo từng phần để trộn thứ tự. Thứ tự phương án và đáp án từng câu được giữ.</p>${e.questions.map((q,i)=>`<label class="consent"><input type="checkbox" value="${esc(q.id)}" data-kind="${esc(q.type||'mcq')}" data-unit="${esc(variantUnitKey(q))}"><span>Câu ${i+1} · ${variantStemPreviewHTML(q.stem)}</span></label>`).join('')}</fieldset><label for="export-variant-code">Bản xuất</label><select id="export-variant-code"></select><p data-variant-status role="status"></p></details>`:''}<h3 class="export-section-title">2. Tách bản Học sinh &amp; Giáo viên</h3><div class="export-class-row"><label for="export-class-label">Lớp / đợt thi (tùy chọn)</label><input id="export-class-label" maxlength="80" placeholder="Ví dụ: Lớp 9A · Giữa kỳ I" value="${esc(lastExportClassLabel)}"></div><div class="export-print-options" style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:var(--bg-subtle,#edf3fa);border:1px solid var(--line,#dbe6f2);font-size:12.5px"><label class="consent" style="margin:0"><input type="checkbox" id="export-official-header" ${hasOfficialHeader?'checked':''}> <b>Chuẩn in Bộ GD&amp;ĐT (NĐ 30/2020)</b> — tiêu đề 2 cột, lề chuẩn A4, căn cột A/B/C/D tự động &amp; số Trang X/Y</label><label style="display:inline-flex;align-items:center;gap:6px;margin:0">Lời giải bản GV:<select id="export-solution-mode" style="width:auto;margin:0;padding:4px 8px;font-size:12px"><option value="both" selected>Cả 2 (Ngắn gọn + Từng bước)</option><option value="short">Chỉ giải ngắn gọn</option><option value="steps">Chỉ giải từng bước</option></select></label><div class="export-header-fields" style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:8px;width:100%"><label style="margin:0;font-size:12px">Sở / Phòng GD&amp;ĐT (bản xuất)<input id="export-header-department" maxlength="180" value="${esc(e.department??'')}" placeholder="Ví dụ: SỞ GD&amp;ĐT / PHÒNG GD&amp;ĐT"></label><label style="margin:0;font-size:12px">Trường / Đơn vị (bản xuất)<input id="export-header-school" maxlength="180" value="${esc(e.school??'')}" placeholder="Ví dụ: TRƯỜNG THPT ..."></label></div></div><div class="grid2 export-cards-grid">${[false,true].map(t=>`<div class="choice-card export-choice-card ${t?'is-teacher':'is-student'}"><span class="pill ${t?'export-badge-teacher':'export-badge-student'}">${t?'GIÁO VIÊN · ĐỦ ĐÁP ÁN &amp; BAREM':'HỌC SINH · SẠCH 100% ĐÁP ÁN'}</span><h3>${t?'Bản giáo viên':'Bản học sinh'}</h3><p>${t?'Có đáp án, lời giải, nguồn căn cứ và trạng thái rà soát.':'Chỉ chứa câu hỏi và ngữ liệu; không lộ đáp án hay hội thoại.'}</p><div class="export-formats">${['docx','pdf','html'].map(format=>btn('export-file',format==='docx'?'Word (.docx)':format==='pdf'?'PDF':'HTML',format==='docx'?'primary':'',`data-teacher="${t}" data-format="${format}"`)).join('')}${btn('export-latex','Tải mã nguồn LaTeX (.tex)','','data-teacher="'+t+'"')}</div></div>`).join('')}</div><details id="export-extended-a4"><summary>3. Đáp án/Barem, Ma trận/Đặc tả A4 &amp; Gói khóa QR</summary><label class="consent"><input type="checkbox" id="export-matrix-landscape"> Khổ A4 ngang (landscape) cho Ma trận &amp; Đặc tả</label><div class="export-formats">${btn('export-extended','Đáp án &amp; Barem (HTML A4)','','data-kind="answer-key-rubric" data-format="html"')}${btn('export-extended','Đáp án &amp; Barem (Word)','','data-kind="answer-key-rubric" data-format="docx"')}${btn('export-extended','Ma trận &amp; Đặc tả (HTML A4)','','data-kind="matrix-specification" data-format="html"')}${btn('export-extended','Ma trận &amp; Đặc tả (Word)','','data-kind="matrix-specification" data-format="docx"')}${btn('export-tnmaker','Gói khóa đáp án &amp; QR (.zip)','','type="button"')}</div><p class="hint">Gói khóa đáp án &amp; QR xuất bảng <code>DapAn.xlsx</code> và ảnh <code>QR_DapAn.png</code> theo định dạng chuẩn chung (chưa xác minh tương thích trực tiếp phần mềm TNMaker bên thứ ba).</p></details><section id="export-omr-panel" class="small-card export-omr-panel"><div class="export-omr-head"><b>4. Phiếu trả lời trắc nghiệm OMR (Bộ GD&amp;ĐT 2025)</b><span class="pill export-badge-student">CHUẨN A4 2025</span></div><p class="hint">Xuất phiếu tô đáp án chuẩn Bộ GD&amp;ĐT 2025 (Phần I Trắc nghiệm, Phần II Đúng–Sai, Phần III Trả lời ngắn) sẵn sàng in A4 hoặc PDF.</p><div class="export-formats">${btn('export-omr-student','Phiếu OMR Học sinh (A4)','primary','type="button"')}${btn('export-omr-pdf','Phiếu OMR Học sinh (PDF)','','type="button"')}${btn('export-omr-teacher','Phiếu OMR Đáp án GV','','type="button"')}</div></section><section id="export-history-panel" class="small-card export-history-panel" aria-live="polite"><div class="export-history-head"><b>5. Lịch sử bản đã xuất</b></div><div id="export-history-list"><p class="hint">Đang tải lịch sử bản đã xuất…</p><p class="hint export-history-scope-note">${esc(EXPORT_HISTORY_SCOPE_NOTICE)}</p></div></section><div class="alert">${e.questions.filter(q=>!isApproved(q)).length} câu chưa được giáo viên duyệt.</div>${foot(btn('backup-local','Tải bản sao tất cả đề'))}`);
+ if(status?.moodleXml){
+  $('#dialog .is-teacher .export-formats')?.insertAdjacentHTML('beforeend',
+   btn('export-moodle','Đề gốc Moodle XML (.xml)','','type="button"'));
+ }
  const preflightTask=loadExportPreflight(snapshot).finally(()=>{
   if(latestExportPreflightPromise===preflightTask)latestExportPreflightPromise=null;
  });
@@ -731,6 +735,30 @@ function showDraftExportConfirmationModal({format,isBatch,teacher,classLabel,una
  const issuesHTML=issues.length?`<ul class="preflight-list">${issues.slice(0,10).map(msg=>`<li>${esc(msg)}</li>`).join('')}</ul>`:'';
  c.modal(title,`<div class="alert" role="alert"><b>${heading}</b><p>${unapprovedCount?`Còn ${unapprovedCount} câu chưa được giáo viên duyệt. `:''}${preflightFailed?'Kiểm tra bản in vẫn còn lỗi chặn cần rà soát. ':''}${classLabel?`Đợt/lớp: <b>${esc(classLabel)}</b>.`:''}</p>${extraMessage?`<p>${esc(extraMessage)}</p>`:''}${issuesHTML}</div>${foot(btn('review-first-unapproved','Quay lại duyệt câu')+btn('export-file','Vẫn tải bản nháp','primary',`data-teacher="${teacher}" data-batch="${isBatch}" data-format="${esc(format)}" data-confirmed="true" data-class-label="${esc(classLabel)}" data-official-header="${officialHeader}" data-solution-mode="${esc(solutionMode)}"`)+btn('export','Quay lại phần xuất'))}`);
 }
+function downloadExportBlob(blob, filename){
+ const url=URL.createObjectURL(blob);
+ const link=Object.assign(document.createElement('a'),{href:url,download:filename});
+ document.body.append(link);
+ link.click();
+ link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);
+ c.toast('Đã tải tệp '+filename);
+}
+async function exportMoodle(node){
+ if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
+ if(node.disabled)return;
+ node.disabled=true;
+ try{
+  const classLabel=$('#export-class-label')?.value.trim()||'';
+  const result=await api('/api/export/moodle',{
+   exam:clone(current()),teacher:true,audience:'teacher',format:'json',classLabel,
+  });
+  if(!result.xml||!result.filename)throw Error('Máy chủ chưa trả về tệp Moodle XML.');
+  downloadExportBlob(new Blob([result.xml],{type:'application/xml;charset=utf-8'}),result.filename);
+ }finally{
+  node.disabled=false;
+ }
+}
 async function exportLatex(node){
  if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
  if(node?.dataset?.exportBusy==='1')return;
@@ -770,13 +798,7 @@ async function exportLatex(node){
    const text=await response.text();
    blob=new Blob([text],{type:'text/x-tex;charset=utf-8'});
   }
-  const url=URL.createObjectURL(blob);
-  const link=Object.assign(document.createElement('a'),{href:url,download:filename});
-  document.body?.append?.(link);
-  link.click();
-  link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),1500);
-  c.toast('Đã tải tệp '+filename);
+  downloadExportBlob(blob,filename);
  }finally{
   if(node?.isConnected&&node?.dataset)delete node.dataset.exportBusy;
  }
@@ -1038,6 +1060,7 @@ export async function handleMVPAction(action,node){flushEditor();if(await handle
  }
  case 'export-file':await exportFile(node);return true;
  case 'export-latex':await exportLatex(node);return true;
+ case 'export-moodle':await exportMoodle(node);return true;
  case 'export-extended':await exportExtended(node);return true;
  case 'export-tnmaker':{if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');const exam=clone(current()),{settings}=resolveExportDraftSettings(exam),hasSections=Array.isArray(settings.sections)&&settings.sections.length>0,selectedQs=(exam.questions||[]).filter(q=>(settings.questionIds||[]).includes(q.id)),unitCount=countIndependentVariantUnits(selectedQs),variantPayload=hasSections?{sections:settings.sections,questionIds:settings.questionIds,shuffleOptions:settings.shuffleOptions}:(unitCount>=2?{questionIds:settings.questionIds,shuffleOptions:settings.shuffleOptions}:{}),res=await api('/api/exports/tnmaker-pack',{exam,...variantPayload}),qrNames=(Array.isArray(res.qrFiles)&&res.qrFiles.length?res.qrFiles.map(f=>f.filename):['QR_DapAn.png']).map(name=>`<code>${esc(name)}</code>`).join(', '),warnHtml=Array.isArray(res.warnings)&&res.warnings.length?`<div class="alert">${res.warnings.map(w=>esc(w)).join('<br>')}</div>`:'';c.modal('Gói khóa đáp án & QR chuẩn chung sẵn sàng',`<div class="alert success">${esc(res.filename)} · ${res.bytes.toLocaleString('vi-VN')} byte</div>${warnHtml}<p class="hint">Gói gồm bảng <b>DapAn.xlsx</b> (1 sheet <code>DapAn</code>, cột <code>MaDe / Cau / DapAn</code>) và ảnh QR ${qrNames} cho mã ${(res.codes||['101']).join(', ')}. Đây là gói xuất chuẩn chung; tương thích nhập trực tiếp với phần mềm TNMaker bên thứ ba chưa được xác minh độc lập.</p><a class="saved-export-link" href="${esc(res.url)}" download>Tải gói khóa đáp án &amp; QR (.zip)</a>${foot(btn('export','Quay lại xuất đề'))}`);return true;}
  case 'export-pack':await exportFile(node,true);return true;
