@@ -18,3 +18,13 @@ php kiem-nhap-moodle.php DUONG_DAN_THU_MUC_MOODLE_QA
 ```
 
 Phép kiểm gọi cùng bộ nhập Moodle XML như màn hình ngân hàng đề, đọc lại các câu đã lưu, chấm đáp án và kiểm HTML phần làm bài. Lượt này chưa đánh giá chất lượng bản in hoặc cách trình duyệt vẽ công thức trên mọi giao diện Moodle.
+
+### Câu chấm theo bậc
+
+Với câu 1 điểm có `scoringMode=cv7991_graduated`, Moodle nhập một câu chọn tổ hợp bốn ý a–d. Có 16 tổ hợp, điểm tương ứng với 0–4 ý đúng là 0 / 0,10 / 0,25 / 0,50 / 1. Mẫu chia đều vẫn dùng bốn ô chọn riêng. Mở [tệp kiểm chấm theo bậc](de-dung-sai-theo-bac.xml) để xem hình thức trao đổi.
+
+Ngày 03/12/2026, Moodle 4.5.16+ đã nhập lại hai tệp. Với khóa Đúng–Sai–Đúng–Sai, máy chấm Moodle cho đủ 16 kết quả đúng dự kiến. Đúng 3/4 ý được 0,50 ở mẫu theo bậc và 0,75 ở mẫu chia đều. Để lặp lại ca theo bậc:
+
+```console
+php kiem-nhap-moodle.php DUONG_DAN_THU_MUC_MOODLE_QA de-dung-sai-theo-bac.xml
+```
