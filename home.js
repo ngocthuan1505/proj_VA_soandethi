@@ -998,7 +998,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </button>
         </section>
 
-        <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Dữ liệu Workshop">
+        <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Bộ đề mẫu các môn">
           <div class="home-bento-card">
             <div class="home-section-head" style="margin-bottom:0">
               <div>
@@ -1017,13 +1017,13 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <div>
               <div class="home-section-head" style="margin-bottom:6px">
                 <div>
-                  <h2>Bộ dữ liệu Workshop · Demo tức thì</h2>
-                  <p>Nạp sẵn 6+ đề mẫu BGD 2025, 30+ câu ngân hàng, và ma trận mà không ghi đè đề riêng của thầy cô.</p>
+                  <h2>Bộ đề mẫu các môn · Dùng thử ngay</h2>
+                  <p>Mở sẵn 6+ đề mẫu BGD 2025, 30+ câu ngân hàng và ma trận minh họa mà không ghi đè đề riêng của thầy cô.</p>
                 </div>
               </div>
             </div>
             <div class="home-workshop-actions">
-              <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Nạp bộ dữ liệu Workshop</button>
+              <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Mở bộ đề mẫu các môn</button>
               <button type="button" class="tiny-btn" data-command-palette-trigger>Bảng lệnh (Ctrl+K)</button>
             </div>
           </div>
@@ -1340,8 +1340,8 @@ async function patchCampaignAction(cid, payload, successMessage, ctx) {
     } catch {}
     ctx?.toast?.(
       detailMsg
-        ? `Không thể cập nhật chiến dịch (${res.status}): ${detailMsg}`
-        : `Không thể cập nhật chiến dịch (lỗi ${res?.status || 'mạng'}). Vui lòng thử lại.`,
+        ? `Không thể cập nhật chiến dịch: ${detailMsg}`
+        : 'Không thể cập nhật chiến dịch. Vui lòng thử lại.',
     );
     return;
   }
@@ -1373,8 +1373,8 @@ async function patchReminderAction(rid, payload, successMessage, ctx) {
     } catch {}
     ctx?.toast?.(
       detailMsg
-        ? `Không thể cập nhật nhắc lịch (${res.status}): ${detailMsg}`
-        : `Không thể cập nhật nhắc lịch (lỗi ${res?.status || 'mạng'}). Vui lòng thử lại.`,
+        ? `Không thể cập nhật nhắc lịch: ${detailMsg} (mã ${res.status})`
+        : `Không thể cập nhật nhắc lịch (mã ${res?.status || 'mạng'}). Vui lòng thử lại.`,
     );
     return;
   }
@@ -1473,8 +1473,8 @@ export async function handleHomeAction(action, node, ctx) {
     const btn = node instanceof HTMLElement ? node : document.getElementById('btn-seed-workshop');
     if (btn) {
       btn.disabled = true;
-      btn.dataset.origLabel = btn.textContent || 'Nạp bộ dữ liệu Workshop';
-      btn.textContent = 'Đang nạp dữ liệu…';
+      btn.dataset.origLabel = btn.textContent || 'Mở bộ đề mẫu các môn';
+      btn.textContent = 'Đang mở bộ đề mẫu…';
     }
     try {
       await ctx.persist?.().catch(() => {});
@@ -1488,7 +1488,7 @@ export async function handleHomeAction(action, node, ctx) {
           const errJson = await res.json();
           errMsg = errJson?.detail || errJson?.error || '';
         } catch {}
-        throw new Error(errMsg || `Không nạp được dữ liệu Workshop (HTTP ${res.status}).`);
+        throw new Error(errMsg || 'Chưa mở được bộ đề mẫu các môn. Vui lòng thử lại.');
       }
       const data = await res.json().catch(() => ({ok: true}));
       cachedSeedStatus = data;
@@ -1499,8 +1499,8 @@ export async function handleHomeAction(action, node, ctx) {
       ].filter(Boolean);
       ctx.toast?.(
         data?.already_present
-          ? `Bộ dữ liệu Workshop đã có sẵn${parts.length ? ` (${parts.join(', ')})` : ''}.`
-          : `Đã nạp bộ dữ liệu Workshop thành công${parts.length ? `: ${parts.join(', ')}` : ''}!`,
+          ? `Bộ đề mẫu các môn đã có sẵn${parts.length ? ` (${parts.join(', ')})` : ''}.`
+          : `Đã mở bộ đề mẫu các môn thành công${parts.length ? `: ${parts.join(', ')}` : ''}!`,
       );
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('mach:workshop-seeded', {detail: data}));
@@ -1513,11 +1513,11 @@ export async function handleHomeAction(action, node, ctx) {
         updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st, rms);
       });
     } catch (err) {
-      ctx.toast?.(err?.message || 'Chưa nạp được dữ liệu Workshop.');
+      ctx.toast?.(err?.message || 'Chưa mở được bộ đề mẫu các môn.');
     } finally {
       if (btn?.isConnected) {
         btn.disabled = false;
-        btn.textContent = btn.dataset.origLabel || 'Nạp bộ dữ liệu Workshop';
+        btn.textContent = btn.dataset.origLabel || 'Mở bộ đề mẫu các môn';
       }
     }
     return true;
@@ -1748,7 +1748,7 @@ export async function handleHomeSubmit(form, ctx) {
         const errData = await res.json();
         detailMsg = errData?.detail || errData?.error || '';
       } catch {}
-      throw Error(detailMsg ? `Chưa tạo được chiến dịch (${res.status}): ${detailMsg}` : `Chưa tạo được chiến dịch mới (lỗi ${res.status}).`);
+      throw Error(detailMsg ? `Chưa tạo được chiến dịch: ${detailMsg}` : 'Chưa tạo được chiến dịch mới. Vui lòng thử lại.');
     }
     document.getElementById('dialog')?.close();
     await refreshProactiveUI(ctx);
@@ -1790,7 +1790,7 @@ export async function handleHomeSubmit(form, ctx) {
         const errData = await res.json();
         detailMsg = errData?.detail || errData?.error || '';
       } catch {}
-      throw Error(detailMsg ? `Chưa lưu được nhắc lịch (${res.status}): ${detailMsg}` : `Chưa lưu được nhắc lịch (lỗi ${res.status}).`);
+      throw Error(detailMsg ? `Chưa lưu được nhắc lịch: ${detailMsg}` : 'Chưa lưu được nhắc lịch. Vui lòng thử lại.');
     }
     document.getElementById('dialog')?.close();
     await refreshProactiveUI(ctx);
