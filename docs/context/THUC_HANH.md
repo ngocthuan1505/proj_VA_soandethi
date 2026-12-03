@@ -1987,3 +1987,7 @@ Giới hạn pha lập khung tối đa một phần tư thời gian của lượ
 ### 03/12/2026 · BE07 · Lô AI lỗi khi đang soạn đề
 
 Khi một kênh AI đã được cấu hình nhưng trả lỗi hoặc sai số câu, các lô thành công vẫn trả về làm bản nháp kèm số thứ tự gốc. API dừng và giữ đề đã lưu. Việc sinh câu mẫu toàn bộ vẫn dành cho chế độ ngoại tuyến. Hai ca tái hiện đỏ trước sửa gồm phản hồi rỗng và kênh báo chưa cấu hình. Sau sửa, 131 ca hồi quy đạt. Lượt thật Toán lớp 5 [22 câu](../testing/evidence/be07/wifi-22-sau-sua-loi-bu-cau.json) trả đúng 8 câu AGY sau 131,84 giây. Còn 14 câu thiếu, chưa chạy M06, đề gốc có 0 câu mới. Log ghi DeepSeek báo lỗi xác thực ở pha lập khung. BE07 đang làm.
+
+### 03/12/2026 · UI06 · Bảo vệ phần giáo viên vừa sửa khi duyệt nháp
+
+Soạn nhanh kiểm ID và revision của đề tại thời điểm áp bản nháp. Hai lần bấm duyệt chỉ tạo một thay đổi và một mục chat. Bốn ca hồi quy tái hiện trước sửa, sau sửa hai bộ Node đạt 16/16. Thử trên Chrome PC từ nút soạn nhanh SGK, giữ phản hồi SSE mô phỏng, gõ thêm vào câu đầu rồi cho AI trả kết quả. Bàn soạn báo đề đã sửa, giữ cả ba câu gốc và phần vừa gõ. Đã chạy check-team. Chờ review độc lập.
