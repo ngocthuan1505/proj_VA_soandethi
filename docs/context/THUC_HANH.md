@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 · BE06, giải mù theo họ model của từng câu
+
+Trước đây, khi nhiều lô hoàn tất song song, app dùng họ model của lô xong cuối để chọn người giải cho cả đề. Bản sửa ghi nguồn sinh theo từng vị trí, cập nhật khi sửa lại một câu và gom theo họ thực phục vụ trước bước M06. Đề 10 câu từ hai họ đi qua cùng gateway được kiểm bằng luồng FastAPI. 48 ca hồi quy liên quan đạt, ruff và ty đạt. Bản nền BE05 tại 0c35fd4 có 1.339 ca backend đạt, 5 bỏ qua và 3 subtest đạt.
+
+Đã gọi thật hai chiều với ngữ liệu lớp 5 tự tạo. AGY Hydrogen sinh, DeepSeek v4.1 Flash giải độc lập mất 50,05 giây. Chiều ngược lại mất 53,58 giây. Tổng bốn lượt AI. Mỗi chiều, người giải nhận đề và ngữ liệu, bộ kiểm giữ riêng đáp án và barem. Cả hai trả 54. Ca đối chứng thay riêng đáp án lưu thành 55 được báo lệch ở cả hai chiều. [Dữ liệu và kết quả từng lần gọi](../testing/BE06_GIAI_CHEO_HAI_CHIEU.json). Có thể chạy lại bằng Python backend với PYTHONPATH trỏ backend/src, chạy scripts/kiem-be06-giai-cheo-that.py --output kq.json. Thời gian này chỉ áp dụng cho một câu mẫu từng chiều. BE06 chờ review độc lập.
+
 ### 03/12/2026 — Kiểm tích hợp BE05 trên cấu hình của nhóm
 
 Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu hình trả HTTP 200, model phục vụ `deepseek-v4.1-flash`, kết quả 2 + 3 đúng bằng 5. Đây là phép thử kết nối với dữ liệu tự tạo. Trên tài khoản chỉ khai báo Flash, các luồng chat, sinh, sửa và giải chỉ đăng ký một kênh DeepSeek. Nếu cổng trả 404/429, kết nối trả lỗi cho bộ định tuyến để thử nhà cung cấp tiếp theo. Đã kiểm riêng tài khoản có khai báo nhiều model để giữ cấu hình đó. Bộ hồi quy tập trung gồm 63 ca đạt. Ruff và ty đạt. Các nhánh lỗi và chuyển tuyến được thử với dịch vụ mô phỏng. BE05 chờ người khác review.
