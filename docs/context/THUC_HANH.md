@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 04/12/2026 — INT · Kiểm ứng viên 66 và sửa hai bước CI
+
+- Worktree tích hợp `ef10a85` có cùng cây mã với `45db8df` trên main. Trên Windows, pytest đạt 1.441 ca và 3 ca con, 5 ca bỏ qua. Toàn bộ `tests/*.test.mjs` chạy với Node 24, hai suite song song, kết thúc mã 0. Ruff, định dạng, ty và kiểm kế hoạch nhóm đạt.
+- ZIP ứng viên 66 tại máy kiểm có SHA-256 `79c1c29d32aea59dd43a87ee1ca3f80e8d21fe34feada63e910353887075da12`. Đã giải nén sang thư mục mới, cài 21 gói bằng uv từ cache, chạy FastAPI của ZIP, mở bàn soạn Chrome 1280×720, đọc mẫu Sinh học và danh mục bài học. API phân tích và kiểm in phân biệt `Co/CO` và vẫn báo hai phương án “Cà phê” trùng sau chuẩn hóa.
+- Log Actions `47190658363` ghi hai ca Chrome dừng ở `spawn uv ENOENT` vì job Node chưa cài uv. Log `47184204612` ghi job Docker dừng sau khi đọc OpenAPI. Đã tái hiện tuyến duyệt ma trận thuộc workspace sau đăng nhập, còn trang gốc khi ẩn danh trả 307. Bản sửa chuẩn bị Python cho job Node và kiểm đăng nhập → mở bàn soạn → lưu/đọc đề → duyệt ma trận trên app nhóm. Đã chạy phép kiểm HTTP này với FastAPI trên loopback, xác nhận truy cập kho ẩn danh trả 401 và chạy lần hai giữ dữ liệu cũ bằng 409. Việc xác nhận build Docker và phát hành trên GitHub cần CI Linux của bản sửa.
+
 ### 04/12/2026 — BE10 · Rà phương án trùng trên PC
 
 - Phần sửa bổ sung của Thuận phân biệt `Co/CO`, `1 mW/1 MW`, `$x$/$X$` và `a part/apart`. Bàn soạn còn phân biệt thanh điệu tiếng Việt. Hai chuỗi chỉ khác cách mã hóa Unicode hoặc khoảng trắng thừa vẫn bị nhận diện trùng. API phân tích vẫn nhận ra `0,5` và `50%` tương đương.
