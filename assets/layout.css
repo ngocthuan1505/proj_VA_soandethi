@@ -1031,8 +1031,8 @@ header.top.home-top .mvp-document {
 .chat-msg-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-wrap: nowrap;
+  gap: 6px;
+  flex-wrap: wrap;
   min-width: 0;
   margin-top: 5px;
   font-size: 11px;
@@ -4987,4 +4987,298 @@ header.top .design-rail .teaching-nav > summary{font-family:inherit;font-size:13
   margin-top: 4px;
   font-size: 12px;
   color: var(--ink-muted);
+}
+
+/* FINAL05: Thẻ dẫn đường AI mới cài, dải mẫu hình học & nút thao tác Sáng/Tối */
+.assistant-head.is-ai-unconfigured .assistant-title small {
+  color: #92400e;
+  font-weight: 600;
+}
+.assistant-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line-soft, #ecf2f8);
+  background: var(--bg-subtle, #f1f5f9);
+  font-size: 11.5px;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+.assistant-status-bar.is-unconfigured {
+  background: var(--warn-bg, #fffbeb);
+  border-bottom-color: var(--warn-border, #f59e0b);
+}
+.assistant-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ok, #16a34a);
+}
+.assistant-status-bar.is-unconfigured .assistant-status-dot {
+  background: #d97706;
+}
+.assistant-readiness-subtitle {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink, #1e293b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-status-bar.is-unconfigured .assistant-readiness-subtitle {
+  color: #92400e;
+}
+.assistant-onboarding-card {
+  margin: 4px 0 12px;
+  padding: 12px 13px;
+  border: 1px solid var(--brand-border, #b6d4f0);
+  border-radius: var(--radius-md, 10px);
+  background: linear-gradient(180deg, var(--brand-soft, #eef5ff) 0%, var(--bg-surface, #ffffff) 52%);
+  color: var(--ink, #1e293b);
+  box-shadow: var(--shadow-xs);
+}
+.assistant-onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.assistant-onboarding-head b {
+  font-size: 13px;
+  color: var(--ink-strong, #0f172a);
+}
+.assistant-onboarding-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--warn-border, #f59e0b);
+  background: var(--warn-bg, #fffbeb);
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 600;
+}
+.assistant-onboarding-desc {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink, #1e293b);
+}
+.assistant-onboarding-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.assistant-onboarding-actions button {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm, 7px);
+  border: 1px solid var(--border-strong, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-strong, #0f172a);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.assistant-onboarding-actions button:hover:not(:disabled) {
+  background: var(--bg-hover, #f1f5f9);
+  border-color: var(--brand-border, #93c5fd);
+  color: var(--brand, #0f4c81);
+}
+.assistant-onboarding-actions button.primary {
+  background: var(--brand, #1d4ed8);
+  border-color: var(--brand, #1d4ed8);
+  color: #ffffff;
+}
+.assistant-onboarding-actions button.primary:hover:not(:disabled) {
+  background: var(--brand-hover, #1e40af);
+  border-color: var(--brand-hover, #1e40af);
+  color: #ffffff;
+}
+
+.matrix-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.auto-create-actions button[data-action="connections"],
+.matrix-error-actions button[data-action="connections"] {
+  border: 1px solid var(--brand-border, #93c5fd);
+  background: var(--bg-surface, #ffffff);
+  color: var(--brand, #0f4c81);
+  font-weight: 600;
+}
+
+.figure-presets-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.figure-preset-btn {
+  border: 1px solid var(--border-strong, #cbd5e1);
+  background: var(--bg-surface, #ffffff);
+  color: var(--ink-strong, #0f172a);
+  border-radius: var(--radius-sm, 7px);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.figure-preset-btn:hover:not(:disabled),
+.figure-preset-btn.is-active {
+  background: var(--brand-soft, #eaf2ff);
+  border-color: var(--brand-border, #60a5fa);
+  color: var(--brand, #0f4c81);
+  font-weight: 600;
+}
+.figure-advanced {
+  margin: 8px 0 10px;
+  border: 1px solid var(--line, #dbe6f2);
+  border-radius: var(--radius-sm, 7px);
+  padding: 6px 10px;
+  background: var(--bg-elevated, #f8fafc);
+}
+.figure-advanced > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-strong, #0f172a);
+}
+.figure-advanced textarea {
+  margin-top: 8px;
+}
+#figure-preview {
+  background: #ffffff;
+  color: #111111;
+  border: 1px solid var(--line, #dbe6f2);
+  border-radius: var(--radius-sm, 7px);
+  padding: 8px;
+  margin: 8px 0;
+}
+
+#export-preflight-panel .preflight-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 5px 0;
+}
+#export-preflight-panel [data-action="preflight-jump-question"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm, 7px);
+  border: 1px solid var(--brand-border, #93c5fd);
+  background: var(--brand-soft, #eaf2ff);
+  color: var(--brand, #0f4c81);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+#export-preflight-panel [data-action="preflight-jump-question"]:hover:not(:disabled) {
+  background: var(--brand, #1d4ed8);
+  border-color: var(--brand, #1d4ed8);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .assistant-head.is-ai-unconfigured .assistant-title small {
+  color: #fbbf24;
+}
+html[data-theme="dark"] .assistant-status-bar {
+  background: #131c2e;
+  border-bottom-color: #2a3a58;
+}
+html[data-theme="dark"] .assistant-readiness-subtitle {
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .assistant-status-bar.is-unconfigured {
+  background: #422006;
+  border-bottom-color: #d97706;
+}
+html[data-theme="dark"] .assistant-status-bar.is-unconfigured .assistant-readiness-subtitle {
+  color: #fef3c7;
+}
+html[data-theme="dark"] .assistant-status-bar.is-unconfigured .assistant-status-dot {
+  background: #fbbf24;
+}
+html[data-theme="dark"] .assistant-onboarding-card {
+  background: #131c2e;
+  border-color: #334e7d;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .assistant-onboarding-head b {
+  color: #f8fafc;
+}
+html[data-theme="dark"] .assistant-onboarding-badge {
+  background: #422006;
+  border-color: #d97706;
+  color: #fef3c7;
+}
+html[data-theme="dark"] .assistant-onboarding-desc {
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .assistant-onboarding-actions button:not(.primary) {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f8fafc;
+}
+html[data-theme="dark"] .assistant-onboarding-actions button:not(.primary):hover:not(:disabled) {
+  background: #273549;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+html[data-theme="dark"] .assistant-message.is-error .chat-retry-btn,
+html[data-theme="dark"] .auto-create-actions button[data-action="connections"],
+html[data-theme="dark"] .matrix-error-actions button[data-action="connections"] {
+  background: #1e293b;
+  border-color: #60a5fa;
+  color: #bfdbfe;
+}
+html[data-theme="dark"] .figure-preset-btn {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .figure-preset-btn:hover:not(:disabled),
+html[data-theme="dark"] .figure-preset-btn.is-active {
+  background: #172554;
+  border-color: #60a5fa;
+  color: #bfdbfe;
+}
+html[data-theme="dark"] .figure-advanced {
+  background: #131c2e;
+  border-color: #334666;
+}
+html[data-theme="dark"] .figure-advanced > summary {
+  color: #f8fafc;
+}
+html[data-theme="dark"] #export-preflight-panel [data-action="preflight-jump-question"] {
+  background: #172554;
+  border-color: #3b82f6;
+  color: #bfdbfe;
+}
+html[data-theme="dark"] #export-preflight-panel [data-action="preflight-jump-question"]:hover:not(:disabled) {
+  background: #1d64c8;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-onboarding-actions button,
+  .figure-preset-btn,
+  #export-preflight-panel [data-action="preflight-jump-question"] {
+    transition: none;
+  }
 }
