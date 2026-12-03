@@ -20,6 +20,7 @@ from mach_backend.ai_contract import (
     validate_math_structure,
 )
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
+from mach_backend.exam_analytics import _detect_multiple_valid_options
 from mach_backend.exam_spec_export import (
     _add_q4,
     _normalize_objective_question_for_label,
@@ -53,28 +54,29 @@ _MATH_UNCERTAIN_REASONS: frozenset[str] = frozenset(
 )
 
 _OCR_REASON_LABELS: dict[str, str] = {
-    "page_needs_review": "trang OCR được đánh dấu cần giáo viên duyệt",
-    "needs_ocr": "trang chưa được nhận dạng chữ (needsOCR)",
-    "uncertain_tokens": "có đoạn/từ không chắc chắn từ OCR",
-    "page_marked_uncertain": "trang được OCR đánh dấu không chắc chắn",
-    "unknown_marker": "chứa nhãn [không rõ]",
-    "replacement_char": "chứa ký tự lỗi mã hóa (\\ufffd)",
-    "unbalanced_dollar": "công thức thiếu cặp dấu $",
-    "unbalanced_math_delimiter": "dấu mở/đóng công thức không khớp",
-    "unbalanced_braces": "ngoặc nhọn {} trong công thức không cân",
-    "invalid_math": "công thức LaTeX lỗi cú pháp",
-    "unclosed_figure_tag": "thẻ <figure> mở/đóng không khớp",
-    "unclosed_svg_tag": "thẻ <svg> mở/đóng không khớp",
-    "figure_placeholder": "chứa mốc hình giữ chỗ [HÌNH ...]",
-    "source_page_needs_review": "liên kết tới trang nguồn OCR cần duyệt",
-    "question_ocr_needs_review": "câu hỏi được gắn cờ ocrNeedsReview",
-    "question_needs_review": "câu hỏi được gắn cờ needsReview",
+    "page_needs_review": "trang tài liệu quét được đánh dấu cần giáo viên duyệt",
+    "needs_ocr": "trang chưa được nhận dạng chữ (cần đọc lại từ tệp gốc)",
+    "uncertain_tokens": "có đoạn hoặc từ chưa chắc chắn sau khi quét tài liệu",
+    "page_marked_uncertain": "trang tài liệu được đánh dấu có nội dung chưa chắc chắn",
+    "unknown_marker": "chứa nhãn đánh dấu phần chưa đọc rõ",
+    "replacement_char": "chứa ký tự bị lỗi phông hoặc ký tự lạ không hiển thị được",
+    "unbalanced_dollar": "công thức Toán học bị thiếu dấu $ mở hoặc đóng",
+    "unbalanced_math_delimiter": "dấu mở và đóng công thức Toán học không khớp nhau",
+    "unbalanced_braces": "ngoặc nhọn {} trong công thức Toán học chưa cân bằng",
+    "invalid_math": "công thức Toán học có lỗi cú pháp",
+    "unclosed_figure_tag": "khối hình minh họa bị thiếu dấu đóng hoặc mở",
+    "unclosed_svg_tag": "hình vẽ minh họa có cấu trúc thẻ chưa hoàn chỉnh",
+    "figure_placeholder": "chứa khung giữ chỗ hình minh họa cần chèn ảnh thật",
+    "source_page_needs_review": "liên kết tới trang tài liệu nguồn cần giáo viên duyệt",
+    "question_ocr_needs_review": "câu hỏi được trích từ bản quét cần giáo viên kiểm tra lại",
+    "question_needs_review": "câu hỏi đang được đánh dấu cần giáo viên rà soát lại",
 }
 
 
 def _reject_bool_int(value: Any, *, field_name: str) -> Any:
     if isinstance(value, bool):
-        raise ValueError(f"Trường {field_name} phải là số nguyên dương.")
+        label = "Số thứ tự trang" if field_name == "page" else field_name
+        raise ValueError(f"{label} phải là số nguyên dương.")
     return value
 
 
@@ -108,10 +110,10 @@ class ExportPreflightRequest(BaseModel):
     def check_exam_has_questions(cls, value: dict[str, Any]) -> dict[str, Any]:
         questions = value.get("questions")
         if not isinstance(questions, list):
-            raise ValueError("Đề thi bắt buộc phải có trường questions dạng danh sách.")
+            raise ValueError("Đề thi bắt buộc phải có danh sách câu hỏi hợp lệ.")
         for idx, item in enumerate(questions, 1):
             if not isinstance(item, dict):
-                raise ValueError(f"Câu {idx} trong exam.questions phải là đối tượng JSON.")
+                raise ValueError(f"Dữ liệu câu {idx} trong danh sách câu hỏi chưa đúng định dạng.")
         return value
 
 
@@ -1101,6 +1103,113 @@ def _scan_ocr_source_docs(
     return ocr_items, flagged_pages, doc_names, flagged_single_page_docs
 
 
+_ACTION_TARGETS: frozenset[str] = frozenset(
+    {"answer", "stem", "options", "explanation", "rubric", "source"}
+)
+
+_SUGGESTION_BY_CODE: dict[str, str] = {
+    "unapproved_question": "Rà soát lại nội dung và đáp án của câu hỏi rồi bấm duyệt câu.",
+    "empty_stem": "Nhập nội dung đề bài đầy đủ cho câu hỏi này trước khi xuất bản.",
+    "invalid_question": "Chọn lại dạng câu hỏi hợp lệ trước khi xuất bản.",
+    "invalid_points": "Chỉnh lại điểm câu hỏi theo bước 0,01 (tối đa 2 chữ số thập phân).",
+    "invalid_rubric": (
+        "Kiểm tra lại điểm và nội dung từng ý trong barem chấm sao cho khớp tổng điểm câu."
+    ),
+    "missing_options": "Bổ sung đầy đủ nội dung các phương án trả lời cho câu hỏi này.",
+    "duplicate_options": "Chỉnh lại các phương án bị trùng nội dung để tránh nhầm lẫn khi chấm.",
+    "multiple_valid_options": (
+        "Sửa các phương án tương đương giá trị hoặc cùng đúng để câu chỉ còn một đáp án đúng."
+    ),
+    "missing_answer": "Chọn hoặc nhập đáp án đúng cho câu hỏi này trước khi xuất bản.",
+    "invalid_answer": "Kiểm tra và chọn lại định dạng đáp án hợp lệ cho câu hỏi.",
+    "empty_selected_option": "Nhập nội dung cho phương án đang chọn làm đáp án hoặc đổi đáp án.",
+    "missing_rubric": "Thêm tối thiểu một ý chấm kèm điểm thành phần vào barem tự luận.",
+    "linked_data_mismatch": (
+        "Đối chiếu lại Bảng số liệu trong đề và cập nhật đáp án, phương án tương ứng."
+    ),
+    "linked_data_explanation_stale": (
+        "Cập nhật lại số liệu tính toán trong lời giải cho khớp với Bảng số liệu hiện tại."
+    ),
+    "stale_quote_evidence": (
+        "Mở lại tài liệu nguồn và kiểm tra đoạn trích dẫn, số trang gắn với câu hỏi."
+    ),
+    "independent_check_mismatch": (
+        "Mở chế độ Đáp án để đối chiếu lời giải người ra đề với kết quả giải độc lập."
+    ),
+    "independent_check_inconclusive": (
+        "Xem lại kết quả đối chiếu độc lập và tự kiểm tra lời giải trước khi duyệt câu."
+    ),
+    "invalid_math": "Kiểm tra và đóng đủ dấu $, ngoặc nhọn {} hoặc sửa lệnh công thức Toán bị lỗi.",
+    "oversize_page": "Rút gọn nội dung, thu nhỏ ảnh/bảng hoặc tách ngắt trang cho vừa khổ in.",
+    "page_break_mismatch": (
+        "Điều chỉnh dấu ngắt trang tay để bàn soạn khớp với trang dự kiến khi in."
+    ),
+}
+
+
+def _field_to_action_target(field: str | None, code: str | None = None) -> str:
+    if code == "stale_quote_evidence":
+        return "source"
+    raw = str(field or "").strip()
+    if raw in {"evidence", "source", "data", "dataSnapshotHash"}:
+        return "source"
+    if raw == "options" or raw.startswith(("options[", "optionDocs[")):
+        return "options"
+    if raw in {"explanation", "explanationDoc"}:
+        return "explanation"
+    if raw == "rubric" or raw.startswith("rubric["):
+        return "rubric"
+    if raw in {"answer", "answerText", "approval", "check", "points", "independentCheck"}:
+        return "answer"
+    return "stem"
+
+
+def _field_label_vi(field: str) -> str:
+    if field in {"stem", "richDoc"}:
+        return "đề bài"
+    if field in {"explanation", "explanationDoc"}:
+        return "lời giải"
+    if field == "answerText":
+        return "đáp án"
+    if field == "formulas":
+        return "công thức"
+    if field.startswith("options[") and field.endswith("]"):
+        return f"phương án {field[8:-1]}"
+    if field.startswith("optionDocs[") and field.endswith("]"):
+        return f"phương án {field[11:-1]}"
+    if field.startswith("rubric[") and field.endswith("]"):
+        return f"barem ý {field[7:-1]}"
+    if field.startswith("tables[") and field.endswith("]"):
+        return f"bảng số liệu {field[7:-1]}"
+    return field
+
+
+def _ensure_question_issue_metadata(issue: dict[str, Any]) -> None:
+    ordinal = issue.get("ordinal")
+    if type(ordinal) is not int or ordinal < 1:
+        q_num = issue.get("questionNumber")
+        if type(q_num) is int and q_num >= 1:
+            ordinal = q_num
+        else:
+            q_idx = issue.get("questionIndex")
+            if type(q_idx) is int and q_idx >= 0:
+                ordinal = q_idx + 1
+    if type(ordinal) is int and ordinal >= 1:
+        issue["ordinal"] = ordinal
+        issue["questionNumber"] = ordinal
+        issue["questionIndex"] = ordinal - 1
+        target = issue.get("actionTarget")
+        if target not in _ACTION_TARGETS:
+            target = _field_to_action_target(issue.get("field"), issue.get("code"))
+            issue["actionTarget"] = target
+        if not str(issue.get("suggestion") or "").strip():
+            code = str(issue.get("code") or "")
+            issue["suggestion"] = _SUGGESTION_BY_CODE.get(
+                code,
+                "Mở câu hỏi này trên bàn soạn để kiểm tra và chỉnh sửa lại trước khi xuất bản.",
+            )
+
+
 def _validate_question_math(
     question: dict[str, Any],
     ordinal: int,
@@ -1122,14 +1231,21 @@ def _validate_question_math(
         invalid_formula_count += 1
         if standalone:
             standalone_invalid_count += 1
+        field_vi = _field_label_vi(field)
         math_errors.append(
             {
                 "code": err.code,
                 "severity": "blocking",
                 "questionId": q_id,
                 "ordinal": ordinal,
+                "questionNumber": ordinal,
+                "questionIndex": ordinal - 1,
                 "field": field,
-                "message": f"Câu {ordinal} ({field}): {err}",
+                "actionTarget": _field_to_action_target(field, err.code),
+                "suggestion": (
+                    f"Mở phần {field_vi} của Câu {ordinal} để đóng đủ dấu công thức và dấu ngoặc."
+                ),
+                "message": f"Câu {ordinal} ({field_vi}): {err}",
             }
         )
 
@@ -1266,7 +1382,7 @@ def _validate_editor_pages_arg(
     if not isinstance(editor_pages, list):
         raise AIError(
             "invalid_editor_pages",
-            "Danh sách trang bàn soạn (editorPages) phải là mảng đối tượng.",
+            "Danh sách trang trên bàn soạn chưa đúng định dạng danh sách.",
             http_status=422,
         )
 
@@ -1279,28 +1395,28 @@ def _validate_editor_pages_arg(
         if not isinstance(entry, dict):
             raise AIError(
                 "invalid_editor_pages",
-                "Mỗi phần tử trong editorPages phải là đối tượng JSON.",
+                "Thông tin một trang trên bàn soạn chưa đúng định dạng.",
                 http_status=422,
             )
         page_num = entry.get("page")
         if type(page_num) is not int or page_num < 1:
             raise AIError(
                 "invalid_editor_pages",
-                "Số trang trong editorPages phải là số nguyên dương (>= 1).",
+                "Số thứ tự trang trên bàn soạn phải là số nguyên dương (từ 1 trở lên).",
                 http_status=422,
             )
         qids = entry.get("questionIds")
         if not isinstance(qids, list) or any(not isinstance(qid, str) for qid in qids):
             raise AIError(
                 "invalid_editor_pages",
-                f"Trang {page_num} trong editorPages phải có questionIds là danh sách chuỗi.",
+                f"Danh sách câu hỏi ở trang {page_num} trên bàn soạn chưa hợp lệ.",
                 http_status=422,
             )
         oversize = entry.get("oversize", False)
         if not isinstance(oversize, bool):
             raise AIError(
                 "invalid_editor_pages",
-                f"Trường oversize ở trang {page_num} phải là kiểu boolean.",
+                f"Trạng thái tràn trang ở trang {page_num} chưa đúng định dạng.",
                 http_status=422,
             )
         max_page = max(max_page, page_num)
@@ -1323,19 +1439,19 @@ def audit_export_preflight(
 ) -> dict[str, Any]:
     """Kiểm tra toàn diện đề thi trước khi xuất bản in A4 mà không làm biến đổi đầu vào."""
     if not isinstance(exam, dict):
-        raise AIError("invalid_exam", "Dữ liệu đề thi phải là đối tượng JSON.", http_status=422)
+        raise AIError("invalid_exam", "Dữ liệu đề thi chưa đúng định dạng hợp lệ.", http_status=422)
     questions = exam.get("questions")
     if not isinstance(questions, list):
         raise AIError(
             "invalid_exam",
-            "Đề thi phải có danh sách câu hỏi (questions).",
+            "Đề thi bắt buộc phải có danh sách câu hỏi.",
             http_status=422,
         )
     for idx, q in enumerate(questions, 1):
         if not isinstance(q, dict):
             raise AIError(
                 "invalid_question",
-                f"Câu {idx} trong đề thi phải là đối tượng JSON.",
+                f"Dữ liệu câu {idx} trong đề thi chưa đúng định dạng.",
                 http_status=422,
             )
 
@@ -1538,7 +1654,8 @@ def audit_export_preflight(
                 )
             else:
                 normalized_opts = {option_text_key(opt) for opt in raw_options}
-                if len(normalized_opts) != len(raw_options):
+                has_text_dup = len(normalized_opts) != len(raw_options)
+                if has_text_dup:
                     warnings.append(
                         {
                             "code": "duplicate_options",
@@ -1549,6 +1666,27 @@ def audit_export_preflight(
                             "message": f"Câu {ordinal} có phương án bị trùng nội dung.",
                         }
                     )
+                if q_type == "mcq" and not has_text_dup:
+                    dup_opt_pair = _detect_multiple_valid_options(q, q_type)
+                    if dup_opt_pair is not None:
+                        opt_a, opt_b = dup_opt_pair
+                        lbl_a = chr(65 + opt_a) if opt_a < 8 else str(opt_a + 1)
+                        lbl_b = chr(65 + opt_b) if opt_b < 8 else str(opt_b + 1)
+                        warnings.append(
+                            {
+                                "code": "multiple_valid_options",
+                                "severity": "warning",
+                                "questionId": q_id,
+                                "ordinal": ordinal,
+                                "field": "options",
+                                "optionIndices": [opt_a, opt_b],
+                                "message": (
+                                    f"Câu {ordinal}: Phương án {lbl_a} và {lbl_b} tương đương "
+                                    "giá trị hoặc cùng được nhận định đúng (nguy cơ có từ 2 đáp án "
+                                    "hợp lý)."
+                                ),
+                            }
+                        )
 
         if q_type in {"mcq", "truefalse", "short"}:
             if q.get("answerKnown") is False:
@@ -1740,12 +1878,21 @@ def audit_export_preflight(
                     "page": source_page,
                     "questionId": q_id,
                     "ordinal": ordinal,
+                    "questionNumber": ordinal,
+                    "questionIndex": ordinal - 1,
+                    "actionTarget": "source"
+                    if "source_page_needs_review" in q_ocr_reasons
+                    else "stem",
+                    "suggestion": (
+                        "Kiểm tra lại nội dung, công thức hoặc trang tài liệu nguồn của câu này "
+                        "trước khi xuất bản."
+                    ),
                     "reasons": q_ocr_reasons,
                     "mathBlockCount": len(q_math_blocks) + standalone_formula_count,
                     "figureCount": len(q_figures),
                     "uncertainCount": uncertain_total,
                     "message": (
-                        f"Câu {ordinal}{source_hint} cần rà soát OCR: "
+                        f"Câu {ordinal}{source_hint} cần rà soát nội dung nhận dạng: "
                         f"{_format_reasons_vi(q_ocr_reasons)}."
                     ),
                 }
@@ -1819,10 +1966,17 @@ def audit_export_preflight(
             if "missing_from_editor_pages" in mismatch_reasons:
                 details.append("chưa có trong ảnh chụp phân trang bàn soạn")
             mismatch_message = f"Câu {ordinal}: {'; '.join(details)}."
+            mismatch_code = (
+                "oversize_page" if "oversize_page" in mismatch_reasons else "page_break_mismatch"
+            )
             page_mismatches.append(
                 {
                     "questionId": q_id,
                     "ordinal": ordinal,
+                    "questionNumber": ordinal,
+                    "questionIndex": ordinal - 1,
+                    "actionTarget": "stem",
+                    "suggestion": _SUGGESTION_BY_CODE[mismatch_code],
                     "editorPage": editor_page,
                     "estimatedA4Page": estimated_page,
                     "oversize": is_oversize,
@@ -1832,11 +1986,7 @@ def audit_export_preflight(
             )
             warnings.append(
                 {
-                    "code": (
-                        "oversize_page"
-                        if "oversize_page" in mismatch_reasons
-                        else "page_break_mismatch"
-                    ),
+                    "code": mismatch_code,
                     "severity": "warning",
                     "questionId": q_id,
                     "ordinal": ordinal,
@@ -1903,6 +2053,11 @@ def audit_export_preflight(
     else:
         effective_points_q4 = common_points_q4
         effective_questions = common_count
+
+    for issue in blocking_issues:
+        _ensure_question_issue_metadata(issue)
+    for issue in warnings:
+        _ensure_question_issue_metadata(issue)
 
     summary = {
         "totalQuestions": len(questions),
