@@ -27,7 +27,6 @@ const commands=[
  ['design-alignment','Khớp ma trận & YCCĐ','Đối chiếu ô thiếu, lệch điểm, bù ô và sinh lời giải trên Bàn soạn','▥'],
  ['question-bank','Ngân hàng câu hỏi','Tìm không dấu, lọc, lưu và chèn lại câu hỏi','★'],
  ['exam-analytics','Phân tích chất lượng đề','Điểm sẵn sàng, mức độ nhận thức, trùng lặp','◔'],
- ['exam-rooms','Phòng thi trực tuyến','Giao bài theo mã phòng/QR, chấm tự luận, xuất điểm','▤'],
  ['subject-library','Chèn nội dung theo môn','Công thức, phản ứng, ngữ liệu','ƒ'],
  ['studio-replace','Tìm và thay thế','Tìm nội dung trong đề và đáp án','⌕'],
  ['import-doc','Nhập học liệu','Word, PDF, hình ảnh, tài liệu','↗'],
@@ -38,7 +37,7 @@ const commands=[
 ];
 
 function showCommands(){
- ctx.modal('Bạn muốn làm gì?',`<input id="command-query" type="search" aria-label="Tìm thao tác" placeholder="Tìm công cụ, ví dụ: công thức, Word, phòng thi…" autofocus><div id="command-results"></div><p class="command-hint">Ctrl+K để mở nhanh · Esc để đóng</p>`);
+ ctx.modal('Bạn muốn làm gì?',`<input id="command-query" type="search" aria-label="Tìm thao tác" placeholder="Tìm công cụ, ví dụ: công thức, Word, ma trận…" autofocus><div id="command-results"></div><p class="command-hint">Ctrl+K để mở nhanh · Esc để đóng</p>`);
  paintCommands('');
  $('#command-query').focus();
 }

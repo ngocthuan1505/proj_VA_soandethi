@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS
+from mach_backend.matrix_row_details import MatrixRowDetails
 
 type ConnectCallable = Callable[[], AbstractContextManager[sqlite3.Connection]]
 type OwnerResolver = Callable[[Request], str]
@@ -70,15 +71,18 @@ def _strict_decimal_points(value: Any, message: str) -> float:
         scaled = Decimal(str(value)) * 100
     except InvalidOperation:
         raise ValueError(message) from None
-    if not scaled.is_finite() or scaled != scaled.to_integral_value():
+    if not scaled.is_finite():
         raise ValueError(message)
-    p100 = int(scaled)
+    nearest = scaled.to_integral_value()
+    if abs(scaled - nearest) > Decimal("1e-6"):
+        raise ValueError(message)
+    p100 = int(nearest)
     if not 5 <= p100 <= 1000 or p100 % 5 != 0:
         raise ValueError(message)
     return round(p100 / 100, 2)
 
 
-class MatrixTemplateRow(BaseModel):
+class MatrixTemplateRow(MatrixRowDetails):
     """Một dòng cấu trúc theo chủ đề/dạng câu trong mẫu ma trận cá nhân."""
 
     model_config = ConfigDict(extra="forbid")
@@ -180,6 +184,21 @@ class MatrixTemplateRow(BaseModel):
 
     @model_validator(mode="after")
     def match_level_points_length(self) -> MatrixTemplateRow:
+        self.validate_statement_count(self.type, self.targets)
+        if (
+            self.pointsByLevelQ4 is not None
+            and len(self.targets) == 3
+            and len(self.pointsByLevelQ4) == 4
+            and self.pointsByLevelQ4[3] is None
+        ):
+            self.pointsByLevelQ4 = self.pointsByLevelQ4[:3]
+        if (
+            self.pointsByLevel is not None
+            and len(self.targets) == 3
+            and len(self.pointsByLevel) == 4
+            and self.pointsByLevel[3] is None
+        ):
+            self.pointsByLevel = self.pointsByLevel[:3]
         if self.pointsByLevelQ4 is not None and len(self.pointsByLevelQ4) != len(self.targets):
             raise ValueError("pointsByLevelQ4 phải có cùng độ dài với targets.")
         if self.pointsByLevel is not None and len(self.pointsByLevel) != len(self.targets):
@@ -328,6 +347,40 @@ def _dump_rows(rows: list[MatrixTemplateRow]) -> str:
     )
 
 
+def _exact_total_points_from_rows(rows_data: list[dict[str, Any]], fallback_q4: int) -> float:
+    try:
+        parsed = [MatrixTemplateRow.model_validate(item) for item in rows_data]
+    except Exception:
+        return round(fallback_q4 * 0.25, 2)
+    common_fixed = 0
+    track_fixed: dict[str, int] = {}
+    has_track = False
+    for row in parsed:
+        grp = (row.choiceGroup or "").strip().casefold()
+        row_p100 = 0
+        for idx, count in enumerate(row.targets):
+            if not count:
+                continue
+            cell_p100 = _row_cell_p100(row, idx)
+            if cell_p100 is not None:
+                row_p100 += cell_p100 * count
+        if grp:
+            has_track = True
+            track_fixed[grp] = track_fixed.get(grp, 0) + row_p100
+        else:
+            common_fixed += row_p100
+    if has_track:
+        has_explicit = common_fixed > 0 or any(v > 0 for v in track_fixed.values())
+        total_p100 = (
+            max(common_fixed + track_fixed.get(grp, 0) for grp in track_fixed)
+            if has_explicit
+            else 1000
+        )
+    else:
+        total_p100 = common_fixed if common_fixed > 0 else 1000
+    return round(total_p100 / 100, 2)
+
+
 def _row_to_dict(row: Any) -> dict[str, Any]:
     (
         tpl_id,
@@ -342,15 +395,17 @@ def _row_to_dict(row: Any) -> dict[str, Any]:
         created_at,
         updated_at,
     ) = row
+    parsed_rows = json.loads(rows_json)
     return {
         "id": tpl_id,
         "owner_id": owner_id,
         "name": name,
         "subject": subject,
         "grade": grade,
-        "rows": json.loads(rows_json),
+        "rows": parsed_rows,
         "total_questions": total_questions,
         "total_points_q4": total_points_q4,
+        "total_points": _exact_total_points_from_rows(parsed_rows, total_points_q4),
         "notes": notes,
         "created_at": created_at,
         "updated_at": updated_at,

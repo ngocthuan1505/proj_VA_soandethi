@@ -380,6 +380,16 @@ body.view-teacher .option-answer-btn.is-correct {
 }
 .solution-pane[hidden] { display: none !important; }
 .solution-steps-pane { margin-top: 8px; }
+.solution-steps-pane [data-rich-field="solutionSteps"] {counter-reset:solution-step;}
+.solution-steps-pane [data-rich-field="solutionSteps"] .tiptap > p {
+  counter-increment:solution-step;
+  margin:0 0 10px;
+}
+.solution-steps-pane [data-rich-field="solutionSteps"] .tiptap > p::before {
+  content:"Bước " counter(solution-step);
+  display:inline-block;margin-right:10px;padding:1px 8px;border-radius:10px;
+  font:600 12px/1.6 var(--font-ui);color:#0f4c81;background:#e8f2fc;
+}
 .solution-steps-list {
   list-style: none;
   margin: 0 0 8px;

@@ -833,153 +833,18 @@ async function main() {
     checks.exportsMatrix = {lvlPtsAfterBal, mangRows, matrixTemplateStatus: decTplRes.status};
 
     // =========================================================================
-    // 5. Phòng thi / BTVN: 0,75 <-> 3/4 & 6/8, 2 hướng 10/10, không báo giả mất mạng,
-    //    Điểm tạm + markingGuidance + XLSX BaiLamChiTiet + Audio 1 lượt trọn vẹn
-    // =========================================================================
-    const roomAudId = 'uv64-room-aud';
-    await fetch(`${baseUrl}/api/kv`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json', Origin: baseUrl},
-      body: JSON.stringify({key: `file:${roomAudId}`, value: wavUri}),
-    });
-    const roomExam = {
-      id: 'uv64-room-exam-full',
-      title: 'Phòng thi Tin học & Vật lí UV64',
-      subject: 'Tin học',
-      grade: '12',
-      minutes: 45,
-      revision: 1,
-      updated: Date.now(),
-      markingGuidance: 'Trừ 0,25 điểm nếu thiếu đơn vị ở kết quả cuối.',
-      audio: {fileId: roomAudId, filename: 'listen64.wav', title: 'Nghe UV64', maxPlays: 1, mimeType: 'audio/wav'},
-      questions: [
-        {id: 'rq-short', v: 1, type: 'short', level: 0, options: [], stem: 'Viết 0,75 dưới dạng phân số hoặc thập phân:', answerText: '0,75', answer: '', answerKnown: true, points: 5.0, explanation: '3/4 = 0,75'},
-        {id: 'rq-a', v: 1, type: 'mcq', level: 0, choiceGroup: 'Tự chọn A', stem: 'Nhánh A: chọn B', options: ['A', 'B', 'C', 'D'], answer: 1, answerKnown: true, points: 5.0, explanation: 'Chọn B'},
-        {id: 'rq-b', v: 1, type: 'essay', level: 0, choiceGroup: 'Tự chọn B', options: [], answer: null, stem: 'Nhánh B: tự luận viết lời giải', rubric: [{text: 'Đủ đơn vị', points: 5.0}], points: 5.0, explanation: 'Lời giải chuẩn'},
-      ],
-      docs: [],
-      data: [],
-      matrix: [{topic: 'Tổng hợp', targets: [1, 1, 0, 0]}],
-      undo: [],
-      redo: [],
-      history: [],
-      appliedPrefs: [],
-      chat: [],
-      quote: {text: '', versions: [], chosen: ''},
-    };
-    const kvBeforeRoom = await (await fetch(`${baseUrl}/api/kv?key=state`)).json();
-    await fetch(`${baseUrl}/api/kv`, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json', Origin: baseUrl, 'If-Match': String(kvBeforeRoom.revision)},
-      body: JSON.stringify({
-        key: 'state',
-        value: {...kvBeforeRoom.value, current: roomExam.id, exams: [...kvBeforeRoom.value.exams, roomExam]},
-      }),
-    });
-    const createdRoomRes = await fetch(`${baseUrl}/api/rooms`, {
+    // 5. Phòng thi đã ngừng phục vụ. Link cũ đưa người dùng về trang chủ.
+    const retiredRoom = await fetch(`${baseUrl}/api/rooms`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json', Origin: baseUrl},
-      body: JSON.stringify({examId: roomExam.id, title: roomExam.title, mode: 'exam', status: 'open', resultPolicy: 'full_explanation'}),
+      body: JSON.stringify({examId: tin2TrackExam.id}),
     });
-    assert.equal(createdRoomRes.status, 201);
-    const createdRoomJson = await createdRoomRes.json();
-    const roomObj = createdRoomJson.room || createdRoomJson;
-
-    // HS1: Audio 1 lượt phát được trọn vẹn trước khi khóa + trả lời 3/4 + Tự chọn A (bỏ trống B) -> 10/10, không báo giả mất mạng
-    const sPage1 = await browser.newPage({viewport: {width: 420, height: 844}});
-    sPage1.setDefaultTimeout(15000);
-    sPage1.on('pageerror', (e) => pageErrors.push(`s1:${e.message}`));
-    await sPage1.goto(`${baseUrl}/phong-thi/${roomObj.roomCode}`, {waitUntil: 'networkidle'});
-    await sPage1.locator('#sr-join-form input[name="studentName"]').fill('HS Một UV64');
-    await sPage1.locator('#sr-join-form input[name="studentCode"]').fill('S01');
-    await sPage1.locator('#sr-join-form button[type="submit"]').click();
-    await sPage1.locator('[data-choice-guide="1"]').waitFor();
-    await sPage1.locator('[data-sr-action="play-audio"]').click();
-    await sPage1.waitForFunction(() => {
-      const btn = document.querySelector('[data-sr-action="play-audio"]');
-      return btn && btn.disabled && document.body.innerText.includes('0 / 1');
-    });
-    const audioDuringPlay = await sPage1.evaluate(() => {
-      const aud = document.querySelector('audio.sr-audio-el');
-      return {exists: Boolean(aud), hasControls: Boolean(aud?.hasAttribute('controls')), src: aud?.getAttribute('src') || ''};
-    });
-    assert.equal(audioDuringPlay.exists, true, 'Lượt nghe 1 khi playsRemaining=0 phải giữ <audio controls> cho lượt hiện tại');
-    assert.equal(audioDuringPlay.hasControls, true);
-    // Đợi audio 0.25s phát xong (hoặc kiểm tra khóa sau khi ended)
-    await sPage1.waitForFunction(() => !document.querySelector('audio.sr-audio-el'), {timeout: 5000});
-    const audioAfterEnd = await sPage1.evaluate(() => ({
-      exists: Boolean(document.querySelector('audio.sr-audio-el')),
-      playBtnDisabled: Boolean(document.querySelector('[data-sr-action="play-audio"]')?.disabled),
-    }));
-    assert.equal(audioAfterEnd.exists, false, 'Sau khi phát xong ended, <audio> phải bị khóa/gỡ');
-    assert.equal(audioAfterEnd.playBtnDisabled, true);
-
-    await sPage1.locator('#sr-short-rq-short').waitFor();
-    if (await sPage1.locator('[data-sr-action="view-mode"][data-mode="all"]').isVisible()) {
-      await sPage1.locator('[data-sr-action="view-mode"][data-mode="all"]').click();
-    }
-    await sPage1.locator('#sr-short-rq-short').fill('3/4');
-    await sPage1.locator('[data-sr-action="pick-mcq"][data-qid="rq-a"][data-idx="1"]').click();
-    await sPage1.waitForTimeout(200);
-    await sPage1.locator('[data-sr-action="ask-submit"]').first().click();
-    await sPage1.locator('[data-sr-action="confirm-submit"]').click();
-    await sPage1.locator('.sr-score-big').waitFor();
-    const s1ResultText = await sPage1.locator('#student-room-app').textContent();
-    assert.match(s1ResultText || '', /10\s*\/\s*10/, `Phải đạt 10/10 khi nhập 3/4 + Tự chọn A: ${s1ResultText}`);
-    assert.equal(await sPage1.locator('[data-sync-status="ok"]').count(), 1, 'Không được báo giả mất mạng khi bỏ trống nhánh B');
-    await sPage1.close();
-
-    // HS2: Nhập 6/8 + làm câu tự luận Tự chọn B -> hiện ĐIỂM TẠM (CHỜ CHẤM TỰ LUẬN)
-    const sPage2 = await browser.newPage({viewport: {width: 420, height: 844}});
-    sPage2.setDefaultTimeout(15000);
-    sPage2.on('pageerror', (e) => pageErrors.push(`s2:${e.message}`));
-    await sPage2.goto(`${baseUrl}/phong-thi/${roomObj.roomCode}`, {waitUntil: 'networkidle'});
-    await sPage2.locator('#sr-join-form input[name="studentName"]').fill('HS Hai Tự Luận');
-    await sPage2.locator('#sr-join-form input[name="studentCode"]').fill('S02');
-    await sPage2.locator('#sr-join-form button[type="submit"]').click();
-    await sPage2.locator('#sr-short-rq-short').waitFor();
-    if (await sPage2.locator('[data-sr-action="view-mode"][data-mode="all"]').isVisible()) {
-      await sPage2.locator('[data-sr-action="view-mode"][data-mode="all"]').click();
-    }
-    await sPage2.locator('#sr-short-rq-short').fill('6/8');
-    await sPage2.locator('#sr-essay-rq-b').fill('Kết quả bằng 9,8 m/s2');
-    await sPage2.waitForTimeout(200);
-    await sPage2.locator('[data-sr-action="ask-submit"]').first().click();
-    await sPage2.locator('[data-sr-action="confirm-submit"]').click();
-    await sPage2.locator('.sr-score-big').waitFor();
-    const s2ResultText = await sPage2.locator('#student-room-app').textContent();
-    assert.match(s2ResultText || '', /ĐIỂM TẠM \(CHỜ CHẤM TỰ LUẬN\)/, `Thiếu nhãn điểm tạm: ${s2ResultText}`);
-    assert.match(s2ResultText || '', /5\s*\/\s*10/, `Short 6/8 khớp 0,75 phải được 5/10 tạm: ${s2ResultText}`);
-    await sPage2.screenshot({path: path.join(EVIDENCE_DIR, 'uv64-room-student-audio-provisional.png')});
-    await sPage2.close();
-
-    // GV mở Phòng thi -> tab Chấm tự luận -> thấy markingGuidance + tải XLSX có sheet BaiLamChiTiet
+    assert.equal(retiredRoom.status, 410);
+    const oldRoomLink = await fetch(`${baseUrl}/phong-thi/ABC123`, {redirect: 'manual'});
+    assert.equal(oldRoomLink.status, 303);
+    assert.equal(oldRoomLink.headers.get('location'), '/#home');
+    checks.examRooms = {creationRetired: true, oldLinkReturnsHome: true};
     await page.reload({waitUntil: 'networkidle'});
-    await page.locator('.paper').waitFor();
-    await page.locator('.menu-button[data-menu="tools"]').click();
-    await page.locator('.document-menu [data-action="exam-rooms"]').click();
-    await page.locator('#dialog[open] .er-tabs').waitFor();
-    await page.locator('#dialog [data-er-action="switch-tab"][data-tab="grading"]').click();
-    await page.locator('#dialog [data-marking-guidance="1"]').waitFor();
-    const guidanceText = await page.locator('#dialog [data-marking-guidance="1"]').textContent();
-    assert.match(guidanceText || '', /Trừ 0,25 điểm nếu thiếu đơn vị/);
-    await shot('uv64-room-teacher-grading-guidance.png');
-    await page.locator('#dialog [data-action="close"]').first().click();
-    await page.locator('#dialog').waitFor({state: 'hidden'});
-
-    const xlsxRes = await fetch(`${baseUrl}/api/rooms/${roomObj.id}/export.xlsx`);
-    assert.equal(xlsxRes.status, 200);
-    const xlsxZip = await JSZip.loadAsync(Buffer.from(await xlsxRes.arrayBuffer()));
-    const wbXml = await xlsxZip.file('xl/workbook.xml').async('string');
-    const sheet3Xml = await xlsxZip.file('xl/worksheets/sheet3.xml').async('string');
-    const sharedStringsXml = xlsxZip.file('xl/sharedStrings.xml') ? await xlsxZip.file('xl/sharedStrings.xml').async('string') : '';
-    const detailPoolXml = `${sheet3Xml}\n${sharedStringsXml}`;
-    assert.ok(wbXml.includes('BaiLamChiTiet'), 'XLSX thiếu sheet BaiLamChiTiet');
-    assert.ok(
-      detailPoolXml.includes('3/4') && detailPoolXml.includes('6/8') && detailPoolXml.includes('9,8 m/s2'),
-      'BaiLamChiTiet thiếu bài làm gốc',
-    );
-    checks.examRooms = {audioDuringPlay, audioAfterEnd, hs1Score10: true, hs2Provisional: true, guidanceVisible: true, xlsxDetailSheet: true};
 
     // =========================================================================
     // 6. Nhắc lịch PATCH 503 giữ nguyên thẻ & báo lỗi + Mở đề gắn kèm
@@ -992,7 +857,7 @@ async function main() {
           title: 'Kiểm tra lại câu đáp án E UV64',
           kind: 'review',
           targetType: 'exam',
-          targetId: roomExam.id,
+          targetId: passageExam.id,
           remindAt: Date.now() + 3600_000,
         }),
       })
@@ -1020,9 +885,9 @@ async function main() {
     await page.unroute(`**/api/reminders/${remId}`);
     allowExpected503 = false;
 
-    await page.locator(`.proactive-card [data-action="home-open-exam"][data-id="${roomExam.id}"]`).click();
+    await page.locator(`.proactive-card [data-action="home-open-exam"][data-id="${passageExam.id}"]`).click();
     await page.locator('.paper').waitFor();
-    assert.match((await page.locator('.header-title').inputValue()) || '', /Phòng thi Tin học/);
+    assert.equal(await page.locator('.header-title').inputValue(), passageExam.title);
     checks.proactiveReminder503 = {cardKeptOn503: true, toast503: toast503?.trim(), openedAttachedExam: true};
 
     // =========================================================================

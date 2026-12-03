@@ -35,25 +35,52 @@ def omml(source):
         props = [element("rPr", properties)] if properties else []
         return element("r", [*props, t])
 
+    def _is_empty_script_placeholder(node):
+        if node.tag not in {M + "sSub", M + "sSup", M + "sSubSup"}:
+            return False
+        base = node.find(M + "e")
+        return base is not None and not len(base)
+
+    def _can_attach_prescript_target(node):
+        if node.tag == M + "r":
+            txt = "".join(t.text or "" for t in node.findall(M + "t")).strip()
+            if not txt:
+                return False
+            return any(ch.isalnum() for ch in txt)
+        return node.tag in {M + "sSub", M + "sSup", M + "sSubSup", M + "d", M + "f", M + "rad"}
+
     def all_children(node):
         result = []
         for child in node:
             parts = convert(child)
             for part in parts:
-                base = part.find(M + "e")
-                if (
-                    part.tag in {M + "sSub", M + "sSup", M + "sSubSup"}
-                    and base is not None
-                    and not len(base)
-                    and result
-                ):
+                if _is_empty_script_placeholder(part) and result:
                     text = result[-1].find(M + "t")
                     if (
                         result[-1].tag == M + "r"
                         and text is not None
                         and (text.text or "").isalpha()
                     ):
-                        base.append(result.pop())
+                        base = part.find(M + "e")
+                        if base is not None:
+                            base.append(result.pop())
+                            result.append(part)
+                            continue
+                if (
+                    result
+                    and _is_empty_script_placeholder(result[-1])
+                    and _can_attach_prescript_target(part)
+                ):
+                    pending = result.pop()
+                    sub_el = pending.find(M + "sub")
+                    sup_el = pending.find(M + "sup")
+                    pre_children = [
+                        element("sub", list(sub_el) if sub_el is not None else []),
+                        element("sup", list(sup_el) if sup_el is not None else []),
+                        element("e", [part]),
+                    ]
+                    result.append(element("sPre", pre_children))
+                    continue
                 result.append(part)
         return result
 
@@ -78,7 +105,7 @@ def omml(source):
     def convert(node):
         tag = node.tag.rsplit("}", 1)[-1]
         children = [child for child in node if "".join(child.itertext()) != "\u2061"]
-        if tag in {"annotation", "annotation-xml"}:
+        if tag in {"annotation", "annotation-xml", "none"}:
             return []
         if tag in {"mi", "mn", "mo", "mtext"}:
             value = node.get("mathvariant", "")
@@ -117,12 +144,72 @@ def omml(source):
         if tag in {"msup", "msub", "msubsup"}:
             if len(children) != (3 if tag == "msubsup" else 2):
                 raise AIError("invalid_math", "Chỉ số/số mũ chưa hợp lệ.")
-            parts = [element("e", convert(children[0]))]
+            base_parts = convert(children[0])
+            sub_parts = convert(children[1]) if tag != "msup" else []
+            sup_parts = convert(children[-1]) if tag != "msub" else []
+            if not sub_parts and not sup_parts:
+                return base_parts
+            parts = [element("e", base_parts)]
             if tag != "msup":
-                parts.append(element("sub", convert(children[1])))
+                parts.append(element("sub", sub_parts))
             if tag != "msub":
-                parts.append(element("sup", convert(children[-1])))
+                parts.append(element("sup", sup_parts))
             return [element({"msup": "sSup", "msub": "sSub", "msubsup": "sSubSup"}[tag], parts)]
+        if tag == "mmultiscripts":
+            if not children:
+                return []
+            result_nodes = convert(children[0])
+            rest = children[1:]
+            split_idx = next(
+                (i for i, item in enumerate(rest) if item.tag.rsplit("}", 1)[-1] == "mprescripts"),
+                None,
+            )
+            post_nodes = rest if split_idx is None else rest[:split_idx]
+            pre_nodes = [] if split_idx is None else rest[split_idx + 1 :]
+
+            def _pair_script_nodes(items):
+                pairs = []
+                for idx in range(0, len(items), 2):
+                    sub_node = items[idx]
+                    sup_node = items[idx + 1] if idx + 1 < len(items) else None
+                    pairs.append(
+                        (convert(sub_node), convert(sup_node) if sup_node is not None else [])
+                    )
+                return pairs
+
+            for pre_sub, pre_sup in _pair_script_nodes(pre_nodes):
+                if pre_sub or pre_sup:
+                    result_nodes = [
+                        element(
+                            "sPre",
+                            [
+                                element("sub", pre_sub),
+                                element("sup", pre_sup),
+                                element("e", result_nodes),
+                            ],
+                        )
+                    ]
+            for post_sub, post_sup in _pair_script_nodes(post_nodes):
+                if post_sub and post_sup:
+                    result_nodes = [
+                        element(
+                            "sSubSup",
+                            [
+                                element("e", result_nodes),
+                                element("sub", post_sub),
+                                element("sup", post_sup),
+                            ],
+                        )
+                    ]
+                elif post_sub:
+                    result_nodes = [
+                        element("sSub", [element("e", result_nodes), element("sub", post_sub)])
+                    ]
+                elif post_sup:
+                    result_nodes = [
+                        element("sSup", [element("e", result_nodes), element("sup", post_sup)])
+                    ]
+            return result_nodes
         if tag in {"msqrt", "mroot"}:
             return [
                 element(
@@ -182,22 +269,35 @@ def omml(source):
                         ],
                     )
                 ]
-            if tag == "mover" and "".join(children[1].itertext()) in {
+            accent_symbol = "".join(children[1].itertext())
+            if tag == "mover" and accent_symbol == "‾":
+                return [
+                    element(
+                        "bar",
+                        [
+                            element("barPr", [element("pos", value="top")]),
+                            element("e", convert(children[0])),
+                        ],
+                    )
+                ]
+            if tag == "mover" and accent_symbol in {
                 "→",
                 "¯",
+                "ˉ",
                 "^",
                 "ˆ",
+                "~",
+                "˜",
                 "˙",
                 "¨",
                 "⏞",
             }:
+                norm_chr = {"ˉ": "¯", "˜": "~"}.get(accent_symbol, accent_symbol)
                 return [
                     element(
                         "acc",
                         [
-                            element(
-                                "accPr", [element("chr", value="".join(children[1].itertext()))]
-                            ),
+                            element("accPr", [element("chr", value=norm_chr)]),
                             element("e", convert(children[0])),
                         ],
                     )
@@ -213,9 +313,40 @@ def omml(source):
                 ]
             return base
         if tag == "menclose":
-            if node.get("notation") not in {None, "box"}:
-                raise AIError("unsupported_math", "Kiểu khung công thức chưa hỗ trợ trong Word.")
-            return [element("borderBox", [element("e", all_children(node))])]
+            notations = set((node.get("notation") or "box").split())
+            pr_items = []
+            has_full_box = bool(notations & {"box", "roundedbox", "circle"})
+            has_strike = bool(
+                notations
+                & {"updiagonalstrike", "downdiagonalstrike", "horizontalstrike", "verticalstrike"}
+            )
+            has_partial_edge = bool(
+                notations & {"top", "bottom", "left", "right", "actuarial", "madruwb"}
+            )
+            if not has_full_box and (has_strike or has_partial_edge):
+                keep_top = bool(notations & {"top", "actuarial"})
+                keep_bot = bool(notations & {"bottom", "madruwb"})
+                keep_left = "left" in notations
+                keep_right = bool(notations & {"right", "actuarial", "madruwb"})
+                if not keep_top:
+                    pr_items.append(element("hideTop", value="1"))
+                if not keep_bot:
+                    pr_items.append(element("hideBot", value="1"))
+                if not keep_left:
+                    pr_items.append(element("hideLeft", value="1"))
+                if not keep_right:
+                    pr_items.append(element("hideRight", value="1"))
+            if "horizontalstrike" in notations:
+                pr_items.append(element("strikeH", value="1"))
+            if "verticalstrike" in notations:
+                pr_items.append(element("strikeV", value="1"))
+            if "updiagonalstrike" in notations:
+                pr_items.append(element("strikeBLTR", value="1"))
+            if "downdiagonalstrike" in notations:
+                pr_items.append(element("strikeTLBR", value="1"))
+            box_children = [element("borderBoxPr", pr_items)] if pr_items else []
+            box_children.append(element("e", all_children(node)))
+            return [element("borderBox", box_children)]
         if tag == "mphantom":
             # mhchem dùng phantom chỉ để căn chỉ số; không xuất chữ X giữ chỗ.
             return []

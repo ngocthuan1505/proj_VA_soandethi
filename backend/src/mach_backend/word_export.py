@@ -20,7 +20,7 @@ from docx.shared import Inches, Mm, Pt, RGBColor
 from PIL import Image, ImageOps
 
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import saved_answer_label
+from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.export_assets import render_assets
 from mach_backend.math_word import omml
 from mach_backend.page_geometry import page_geometry
@@ -111,14 +111,30 @@ def math_parts(text):
         yield False, text[at:]
 
 
+def _strip_empty_text_nodes(node: Any, depth: int = 0) -> Any:
+    """Loại bỏ các nút `{"type": "text", "text": ""}` rỗng mà `rich_patch.project` từ chối."""
+    if not isinstance(node, dict) or depth > 64:
+        return node
+    children = node.get("content")
+    if not isinstance(children, list):
+        return node
+    cleaned_children = [
+        _strip_empty_text_nodes(child, depth + 1)
+        for child in children
+        if not (isinstance(child, dict) and child.get("type") == "text" and child.get("text") == "")
+    ]
+    return {**node, "content": cleaned_children}
+
+
 def field_document(text, doc=None, runs=None):
     text = str(text or "")
     if doc:
-        if project(doc, []) != text:
+        cleaned_doc = _strip_empty_text_nodes(doc)
+        if project(cleaned_doc, []) != text:
             raise AIError(
                 "stale_document", "Văn bản và rich document chưa khớp; lưu lại câu trước khi xuất."
             )
-        return doc
+        return cleaned_doc
     if runs:
         if "".join(r["text"] for r in runs) != text:
             raise AIError("stale_document", "Các đoạn định dạng chưa khớp thân câu.")
@@ -136,7 +152,9 @@ def field_document(text, doc=None, runs=None):
         return {"type": "doc", "content": [{"type": "paragraph", "content": content}]}
     return {
         "type": "doc",
-        "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}],
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": text}] if text else []}
+        ],
     }
 
 
@@ -270,9 +288,71 @@ def build_choice_track_plan(questions: list[dict[str, Any]]) -> dict[str, Any] |
     }
 
 
+def resolve_linked_data_labels(exam: dict[str, Any]) -> tuple[str, str, tuple[str, str]]:
+    """Lấy tiêu đề bảng và biểu đồ số liệu từ đề thi; tránh nhãn cứng gây hiểu nhầm."""
+    raw_meta = exam.get("dataMeta")
+    meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+    raw_title = (
+        exam.get("dataTitle")
+        or exam.get("dataCaption")
+        or exam.get("linkedDataTitle")
+        or exam.get("tableTitle")
+        or meta.get("title")
+    )
+    custom_title = str(raw_title or "").strip()
+    table_title = custom_title or "Bảng 1. Bảng số liệu"
+    raw_chart = (
+        exam.get("dataChartTitle")
+        or exam.get("dataFigureCaption")
+        or exam.get("chartCaption")
+        or meta.get("chartCaption")
+    )
+    chart_caption = str(raw_chart or "").strip()
+    if not chart_caption:
+        chart_caption = f"Biểu đồ minh họa ({custom_title})" if custom_title else "Biểu đồ số liệu"
+    raw_headers = exam.get("dataHeaders") or meta.get("headers")
+    if isinstance(raw_headers, (list, tuple)) and len(raw_headers) >= 2:
+        col_headers = (
+            str(raw_headers[0] or "Mục").strip() or "Mục",
+            str(raw_headers[1] or "Giá trị").strip() or "Giá trị",
+        )
+    else:
+        col_headers = ("Mục", "Giá trị")
+    return table_title, chart_caption, col_headers
+
+
+def format_option_verdict_text(idx: int, verdict: Any, *, q_type: str = "mcq") -> str:
+    """Chuẩn hóa nhãn nhận định từng phương án/ý để hiển thị thống nhất trên Word/HTML/LaTeX."""
+    norm_type = str(q_type or "mcq").strip().lower()
+    prefix = f"{chr(97 + idx)})" if norm_type == "truefalse" else f"{chr(65 + idx)}:"
+    state_labels = {"correct": "Đúng", "incorrect": "Sai", "unknown": "Chưa rõ"}
+    if isinstance(verdict, dict):
+        opt = str(verdict.get("option") or verdict.get("label") or chr(65 + idx)).strip()
+        raw_text = str(
+            verdict.get("verdict")
+            or verdict.get("reason")
+            or verdict.get("note")
+            or ("Đúng" if verdict.get("correct") is True else "")
+        ).strip()
+        mapped = state_labels.get(raw_text.casefold(), raw_text)
+        return f"{opt}: {mapped}" if mapped else opt
+    if isinstance(verdict, bool):
+        return f"{chr(97 + idx)}) {'Đúng' if verdict else 'Sai'}"
+    text = str(verdict or "").strip()
+    mapped = state_labels.get(text.casefold())
+    if mapped:
+        return f"{prefix} {mapped}"
+    return text
+
+
 def field_inputs(exam, teacher):
     yield from ((exam.get(k, ""), None, None) for k in ("title", "school", "instructions"))
     yield exam.get("quote", {}).get("text", ""), None, None
+    if any(uses_table(q) for q in exam["questions"]):
+        table_title, _, col_headers = resolve_linked_data_labels(exam)
+        yield table_title, None, None
+        yield col_headers[0], None, None
+        yield col_headers[1], None, None
     passages_catalog = build_passages_catalog(exam)
     rendered_passages: set[str] = set()
     for q in exam["questions"]:
@@ -289,6 +369,13 @@ def field_inputs(exam, teacher):
             docs = q.get("optionDocs") or []
             yield text, docs[i] if i < len(docs) else None, None
         for table in q.get("tables", []):
+            cap = str(table.get("caption") or table.get("title") or "").strip()
+            if cap:
+                yield cap, None, None
+            headers = table.get("headers")
+            if isinstance(headers, list):
+                for h in headers:
+                    yield str(h or ""), None, None
             for row in table["rows"]:
                 for cell in row:
                     if isinstance(cell, dict):
@@ -305,9 +392,21 @@ def field_inputs(exam, teacher):
             yield from ((r.get("text", ""), r.get("richDoc"), None) for r in q.get("rubric", []))
             ind_check = q.get("independentCheck")
             if isinstance(ind_check, dict):
+                ind_ans = ind_check.get("answer")
+                if isinstance(ind_ans, str) and ind_ans.strip():
+                    yield ind_ans, None, None
                 ind_sol = ind_check.get("solution") or ind_check.get("explanation")
                 if isinstance(ind_sol, str) and ind_sol.strip():
                     yield ind_sol, None, None
+                ind_reason = ind_check.get("reason")
+                if isinstance(ind_reason, str) and ind_reason.strip():
+                    yield ind_reason, None, None
+                verdicts = ind_check.get("optionVerdicts")
+                if isinstance(verdicts, list):
+                    q_type = str(q.get("type") or "mcq").strip().lower()
+                    for v_idx, v in enumerate(verdicts):
+                        if v is not None and str(v).strip():
+                            yield format_option_verdict_text(v_idx, v, q_type=q_type), None, None
 
 
 def uses_table(question):
@@ -414,6 +513,34 @@ def export_inputs(exam, teacher):
     return formulas, figures
 
 
+_STUDENT_TOP_STRIP_KEYS: tuple[str, ...] = (
+    "draftWarnings",
+    "isDraft",
+    "markingGuidance",
+    "chat",
+    "history",
+    "undo",
+    "redo",
+    "notes",
+    "comments",
+    "comment",
+    "teacherNote",
+    "reviewNotes",
+    "graderNote",
+    "aiNotes",
+    "aiPendingPatch",
+    "aiPlan",
+    "aiClarification",
+    "activeAIJob",
+    "aiConfig",
+    "apiKey",
+    "secret",
+    "token",
+    "answerKey",
+    "studio",
+    "studioArtifacts",
+    "draftQuiz",
+)
 _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "answer",
     "answerText",
@@ -421,18 +548,32 @@ _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "answerKnown",
     "explanation",
     "explanationDoc",
+    "solution",
+    "solutionDoc",
     "solutionSteps",
+    "solutionStepsDoc",
     "rubric",
     "evidence",
     "check",
+    "approval",
     "independentCheck",
+    "comments",
+    "comment",
+    "teacherNote",
+    "reviewNotes",
+    "graderNote",
+    "draftWarnings",
+    "isDraft",
+    "aiNotes",
+    "verification",
 )
 
 
 def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
-    """Tạo bản sao đề thi đã xóa sạch đáp án, lời giải, barem và `independentCheck`."""
+    """Tạo bản sao đề thi đã xóa sạch đáp án, lời giải, ghi chú, barem và `independentCheck`."""
     copied = dict(exam)
-    copied.pop("draftWarnings", None)
+    for top_key in _STUDENT_TOP_STRIP_KEYS:
+        copied.pop(top_key, None)
     sanitized_questions: list[Any] = []
     for item in exam.get("questions") or []:
         if not isinstance(item, dict):
@@ -518,6 +659,15 @@ class WordWriter:
                 else None
             )
         )
+        hc_variant = (
+            self.header_config.get("variantCode")
+            if "variantCode" in self.header_config
+            and self.header_config.get("variantCode") is not None
+            else None
+        )
+        self.variant_code = str(
+            hc_variant if hc_variant is not None else (self.exam.get("variantCode") or "")
+        ).strip()
         self.suppress_admin_header = explicit_official is False
         self.official_header = (
             False
@@ -527,7 +677,7 @@ class WordWriter:
                 or str(
                     self.header_config.get("department") or self.exam.get("department") or ""
                 ).strip()
-                or str(self.exam.get("variantCode") or "").strip()
+                or self.variant_code
             )
         )
         self.mcq_columns = (
@@ -1003,23 +1153,27 @@ class WordWriter:
             self.header_config.get("school") if "school" in self.header_config else e.get("school")
         )
         dept = str(dept_raw or "").strip()
-        school = str(school_raw or "TRƯỜNG HỌC").strip()
+        school = str(school_raw or "").strip()
         if dept:
             p_dept = left_cell.add_paragraph()
             p_dept.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p_dept.paragraph_format.space_after = Pt(1)
             r_dept = p_dept.add_run(dept.upper())
             r_dept.font.size = Pt(max(10, self.font_size - 2))
-        p_school = left_cell.add_paragraph()
-        p_school.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p_school.paragraph_format.space_after = Pt(2)
-        r_school = p_school.add_run(school.upper())
-        r_school.bold = True
-        r_school.font.size = Pt(max(11, self.font_size - 1))
-        p_rule = left_cell.add_paragraph()
-        p_rule.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p_rule.paragraph_format.space_after = Pt(2)
-        p_rule.add_run("—————").font.size = Pt(10)
+        if school:
+            p_school = left_cell.add_paragraph()
+            p_school.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_school.paragraph_format.space_after = Pt(2)
+            r_school = p_school.add_run(school.upper())
+            r_school.bold = True
+            r_school.font.size = Pt(max(11, self.font_size - 1))
+        if dept or school:
+            p_rule = left_cell.add_paragraph()
+            p_rule.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_rule.paragraph_format.space_after = Pt(2)
+            p_rule.add_run("—————").font.size = Pt(10)
+        if len(left_cell._tc) == 0 or left_cell._tc[-1].tag != qn("w:p"):
+            left_cell.add_paragraph()
 
         p_title = right_cell.add_paragraph()
         p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1032,15 +1186,20 @@ class WordWriter:
         grade = str(e.get("grade", "") or "").strip()
         minutes = str(e.get("minutes", "") or "").strip()
         meta_parts = [
-            f"Môn: {subject}" if subject else "",
-            f"Lớp {grade}" if grade else "",
+            part
+            for part in (
+                f"Môn: {subject}" if subject else "",
+                f"Lớp {grade}" if grade else "",
+            )
+            if part
         ]
-        p_meta = right_cell.add_paragraph()
-        p_meta.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p_meta.paragraph_format.space_after = Pt(1)
-        r_meta = p_meta.add_run(" · ".join(part for part in meta_parts if part))
-        r_meta.bold = True
-        r_meta.font.size = Pt(max(11, self.font_size - 1))
+        if meta_parts:
+            p_meta = right_cell.add_paragraph()
+            p_meta.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_meta.paragraph_format.space_after = Pt(1)
+            r_meta = p_meta.add_run(" · ".join(meta_parts))
+            r_meta.bold = True
+            r_meta.font.size = Pt(max(11, self.font_size - 1))
 
         if minutes:
             p_time = right_cell.add_paragraph()
@@ -1052,7 +1211,7 @@ class WordWriter:
             r_time.italic = True
             r_time.font.size = Pt(max(10, self.font_size - 2))
 
-        variant_code = str(e.get("variantCode") or "").strip()
+        variant_code = self.variant_code
         if variant_code:
             p_code = right_cell.add_paragraph()
             p_code.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1157,8 +1316,7 @@ class WordWriter:
         r_body.font.color.rgb = RGBColor(15, 23, 42)
 
     def _add_passage_box(self, passage: dict[str, Any]) -> None:
-        body_el = self.doc._body._body
-        start_idx = len(body_el)
+        start_idx = len(self.doc.paragraphs)
         if passage.get("title"):
             self.blocks(self.doc, field_document(passage["title"]).get("content", []), bold=True)
         if passage.get("lead"):
@@ -1173,8 +1331,10 @@ class WordWriter:
             '<w:right w:val="single" w:sz="6" w:space="6" w:color="CBD5E1"/>'
             "</w:pBdr>"
         )
-        added_paras = [el for el in list(body_el)[start_idx:] if el.tag == qn("w:p")]
-        for idx, p_el in enumerate(added_paras):
+        added_paras = self.doc.paragraphs[start_idx:]
+        for idx, p_obj in enumerate(added_paras):
+            p_obj.paragraph_format.keep_with_next = True
+            p_el = p_obj._p
             self._apply_box_style(p_el, border_xml, "F8FAFC")
             if idx == len(added_paras) - 1:
                 p_pr = p_el.find(qn("w:pPr"))
@@ -1188,19 +1348,28 @@ class WordWriter:
                         p_pr.append(spacing)
 
     def _add_independent_check_box(self, question: dict[str, Any], ind: dict[str, Any]) -> None:
-        body_el = self.doc._body._body
-        start_idx = len(body_el)
+        start_idx = len(self.doc.paragraphs)
         provider = str(ind.get("provider") or "").strip()
         model = str(ind.get("model") or "").strip()
-        source_model = " · ".join(p for p in (provider, model) if p)
-        matched = ind.get("matched")
+        model_family = str(ind.get("modelFamily") or "").strip()
+        source_parts = [p for p in (provider, model) if p]
+        if (
+            model_family
+            and model_family.casefold() not in {"unknown", "local_verifier", "local_arithmetic"}
+            and all(model_family.casefold() not in p.casefold() for p in source_parts)
+        ):
+            source_parts.append(f"họ {model_family}")
+        source_model = " · ".join(source_parts)
+        ind_verdict = resolve_independent_verdict(ind)
         status_label = (
             "Khớp đáp án"
-            if matched is True
-            else ("Lệch đáp án" if matched is False else "Đã đối chiếu")
+            if ind_verdict == "matched"
+            else (
+                "Lệch đáp án"
+                if ind_verdict == "mismatch"
+                else "Chưa đủ căn cứ (cần giáo viên đối chiếu)"
+            )
         )
-        if ind.get("uncertain") is True:
-            status_label += " (Chưa chắc chắn)"
 
         p_head = self.doc.add_paragraph()
         p_head.paragraph_format.keep_with_next = True
@@ -1213,8 +1382,10 @@ class WordWriter:
         r_head.font.color.rgb = RGBColor(15, 76, 129)
         r_status = p_head.add_run(status_label)
         r_status.italic = True
-        if matched is False:
+        if ind_verdict == "mismatch":
             r_status.font.color.rgb = RGBColor(180, 83, 9)
+        elif ind_verdict == "inconclusive":
+            r_status.font.color.rgb = RGBColor(100, 116, 139)
 
         raw_ans = ind.get("answer")
         if raw_ans is not None:
@@ -1235,6 +1406,22 @@ class WordWriter:
         if ind_sol:
             self.field(ind_sol, prefix="Lời giải đối chiếu: ")
 
+        ind_reason = str(ind.get("reason") or "").strip()
+        if ind_reason and ind_reason not in ind_sol:
+            self.field(ind_reason, prefix="Ghi chú đối chiếu: ")
+
+        verdicts = ind.get("optionVerdicts")
+        if isinstance(verdicts, list) and verdicts:
+            q_type_norm = str(question.get("type") or "mcq").strip().lower()
+            verdict_parts = [
+                format_option_verdict_text(v_idx, v, q_type=q_type_norm)
+                for v_idx, v in enumerate(verdicts)
+                if v is not None and str(v).strip()
+            ]
+            verdict_str = "; ".join(part for part in verdict_parts if part)
+            if verdict_str:
+                self.field(verdict_str, prefix="Nhận định phương án: ")
+
         border_xml = (
             '<w:pBdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
             '<w:top w:val="single" w:sz="6" w:space="4" w:color="CBD5E1"/>'
@@ -1243,7 +1430,7 @@ class WordWriter:
             '<w:right w:val="single" w:sz="6" w:space="4" w:color="CBD5E1"/>'
             "</w:pBdr>"
         )
-        added_paras = [el for el in list(body_el)[start_idx:] if el.tag == qn("w:p")]
+        added_paras = [p_obj._p for p_obj in self.doc.paragraphs[start_idx:]]
         for p_el in added_paras:
             self._apply_box_style(p_el, border_xml, "F8FAFC")
 
@@ -1266,36 +1453,52 @@ class WordWriter:
         if self.official_header:
             self._write_official_header(e)
         else:
-            if not self.suppress_admin_header and str(e.get("school") or "").strip():
-                self.doc.add_paragraph(
-                    str(e.get("school", ""))
-                ).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            school_text = str(
+                (
+                    self.header_config.get("school")
+                    if "school" in self.header_config
+                    else e.get("school")
+                )
+                or ""
+            ).strip()
+            if not self.suppress_admin_header and school_text:
+                self.doc.add_paragraph(school_text).alignment = WD_ALIGN_PARAGRAPH.CENTER
             self.doc.add_paragraph(
                 str(e.get("title", "Đề thi")), style="Title"
             ).alignment = WD_ALIGN_PARAGRAPH.CENTER
-            meta_line = (
-                f"Môn {e.get('subject', '')} · Lớp {e.get('grade', '')} · "
-                f"{e.get('minutes', '')} phút"
-            )
-            self.doc.add_paragraph(meta_line).alignment = WD_ALIGN_PARAGRAPH.CENTER
-            if str(e.get("variantCode") or "").strip():
+            subject = str(e.get("subject", "") or "").strip()
+            grade = str(e.get("grade", "") or "").strip()
+            minutes = str(e.get("minutes", "") or "").strip()
+            meta_parts = [
+                part
+                for part in (
+                    f"Môn {subject}" if subject else "",
+                    f"Lớp {grade}" if grade else "",
+                    f"{minutes} phút" if minutes else "",
+                )
+                if part
+            ]
+            if meta_parts:
+                self.doc.add_paragraph(" · ".join(meta_parts)).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if self.variant_code:
                 p_var = self.doc.add_paragraph()
                 p_var.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_var.add_run(f"Mã đề {e['variantCode']}").bold = True
+                p_var.add_run(f"Mã đề {self.variant_code}").bold = True
             self.doc.add_paragraph(recipient_line(self.teacher))
         self.field(e.get("instructions", ""))
         if e.get("quote", {}).get("text"):
             self.field(e["quote"]["text"])
         if any(uses_table(q) for q in e["questions"]):
             data = e["data"]
-            self.doc.add_paragraph("Bảng 1. Dữ kiện liên kết")
+            table_title, chart_caption, col_headers = resolve_linked_data_labels(e)
+            self.blocks(self.doc, field_document(table_title).get("content", []), bold=True)
             self.table(
                 self.doc,
                 [
                     {
                         "content": [
                             {"type": "tableHeader", "content": field_document(text)["content"]}
-                            for text in ("Mục", "Giá trị")
+                            for text in col_headers
                         ]
                     },
                     *[
@@ -1312,7 +1515,7 @@ class WordWriter:
                     ],
                 ],
             )
-            self.picture(self.assets["figures"][self.figure_at]["png"], "Biểu đồ dữ kiện Bảng 1")
+            self.picture(self.assets["figures"][self.figure_at]["png"], chart_caption)
             self.figure_at += 1
         passages_catalog = build_passages_catalog(e)
         rendered_passages: set[str] = set()
@@ -1382,9 +1585,31 @@ class WordWriter:
             for f in q.get("formulas", []):
                 self.inline(self.doc.add_paragraph(), {"type": "mathInline", "attrs": f})
             for table in q.get("tables", []):
-                self.table(
-                    self.doc,
-                    [
+                table_caption = str(table.get("caption") or table.get("title") or "").strip()
+                if table_caption:
+                    cap_start = len(self.doc.paragraphs)
+                    self.blocks(
+                        self.doc, field_document(table_caption).get("content", []), bold=True
+                    )
+                    for cp in self.doc.paragraphs[cap_start:]:
+                        cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        cp.paragraph_format.keep_with_next = True
+                table_rows_doc: list[dict[str, Any]] = []
+                headers = table.get("headers")
+                if isinstance(headers, list) and headers:
+                    table_rows_doc.append(
+                        {
+                            "content": [
+                                {
+                                    "type": "tableHeader",
+                                    "content": field_document(str(h or ""))["content"],
+                                }
+                                for h in headers
+                            ]
+                        }
+                    )
+                for row in table.get("rows", []):
+                    table_rows_doc.append(
                         {
                             "content": [
                                 (
@@ -1394,13 +1619,14 @@ class WordWriter:
                                             {
                                                 "type": "image",
                                                 "attrs": {
-                                                    "src": cell["data"],
+                                                    "src": cell.get("data") or cell.get("src"),
                                                     "caption": cell.get("caption", ""),
                                                 },
                                             }
                                         ],
                                     }
-                                    if isinstance(cell, dict) and cell.get("data")
+                                    if isinstance(cell, dict)
+                                    and (cell.get("data") or cell.get("src"))
                                     else {
                                         "type": "tableCell",
                                         "content": (
@@ -1413,9 +1639,9 @@ class WordWriter:
                                 for cell in row
                             ]
                         }
-                        for row in table["rows"]
-                    ],
-                )
+                    )
+                if table_rows_doc:
+                    self.table(self.doc, table_rows_doc)
             for image in q.get("images", []):
                 self.picture(image["data"], image.get("caption", ""))
             if q.get("figure"):
@@ -1427,9 +1653,10 @@ class WordWriter:
                 self.figure_at += 1
             options = q.get("options", [])
             docs = q.get("optionDocs") or []
+            q_type = str(q.get("type") or "mcq").strip().lower()
             mcq_cols = (
                 self._choose_mcq_columns(options, docs)
-                if q.get("type", "mcq") == "mcq" and isinstance(options, list) and len(options) == 4
+                if q_type == "mcq" and isinstance(options, list) and len(options) == 4
                 else 1
             )
             if mcq_cols in {2, 4}:
@@ -1437,10 +1664,11 @@ class WordWriter:
             else:
                 for j, option in enumerate(options):
                     opt_start = len(self.doc.paragraphs)
+                    opt_prefix = f"{chr(97 + j)}) " if q_type == "truefalse" else f"{chr(65 + j)}. "
                     self.field(
                         option,
                         docs[j] if j < len(docs) else None,
-                        prefix=f"{chr(65 + j)}. ",
+                        prefix=opt_prefix,
                     )
                     for op in self.doc.paragraphs[opt_start:]:
                         op.paragraph_format.keep_together = True
