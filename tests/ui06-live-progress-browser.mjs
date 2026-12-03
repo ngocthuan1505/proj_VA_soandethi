@@ -430,13 +430,11 @@ try {
   await stoppedCard.locator('[data-action="auto-create-retry"]').click();
   await requestPending;
   try{
-    const stem=page.locator('.paper .stem-editor').first();
-    await stem.click();
-    const editor=stem.locator('.ProseMirror[contenteditable="true"]');
-    await editor.focus();
-    await editor.press('End');
+    const editor=page.locator('.paper .stem-editor .ProseMirror[contenteditable="true"]').first();
+    await editor.click({position:{x:12,y:12}});
+    await page.keyboard.press('End');
     await page.keyboard.insertText(' abc123');
-    await editor.press('Tab');
+    await page.keyboard.press('Tab');
     await page.waitForFunction(()=>document.querySelector('.paper')?.textContent.includes('abc123'));
   }finally{finishReply();}
   const conflict=page.locator('.auto-create-card[data-status="error"]');
