@@ -664,6 +664,9 @@ _STUDENT_REDACTED_EXAM_FIELDS = frozenset(
         "secret",
         "token",
         "answerKey",
+        "studio",
+        "studioArtifacts",
+        "draftQuiz",
     }
 )
 

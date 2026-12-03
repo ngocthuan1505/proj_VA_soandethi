@@ -361,6 +361,9 @@ def snapshot(exam, answers):
                 "aiClarification",
                 "activeAIJob",
                 "answerKey",
+                "studio",
+                "studioArtifacts",
+                "draftQuiz",
             ):
                 result.pop(top_secret, None)
         if len(json.dumps(result, ensure_ascii=False, allow_nan=False)) > 25_000_000:
