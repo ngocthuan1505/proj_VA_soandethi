@@ -1918,3 +1918,7 @@ Tú (`@2512716757-source`) phụ trách BE13. Thuận (`@ngocthuan1505`) review 
 ### 03/12/2026 · BE14 · Review đáp án và phương án của Studio
 
 Trong lượt review, Thuận sửa hai lỗi của Studio. Nếu dữ kiện trùng chính câu nhiễu mặc định, bộ tạo trắc nghiệm cục bộ có thể lặp mãi tại một phương án. Bộ kiểm tra kết quả AI cũng từng chấp nhận chỉ số đáp án ngoài danh sách. Đã đổi sang duyệt hữu hạn, loại trùng và kiểm tra chỉ số đáp án trước khi lưu. Ca hồi quy phủ va chạm với câu mẫu, chỉ số ngoài danh sách, kiểu boolean và phương án trùng sau khi bỏ khoảng trắng. Cần review độc lập phần sửa.
+
+### 03/12/2026 · BE07 · Thử lại lô AI và giữ đúng dạng câu
+
+Một lượt soạn có lô thành công được phép thử lại mỗi lô gặp provider_unavailable tối đa một lần, dùng chung trần ban đầu. Lô đã thành công không gọi lại. Yêu cầu một dạng như “22 câu trắc nghiệm” nay có cùng ràng buộc khi lập khung bằng AI và khi dùng khung dự phòng. [Số đo Wi-Fi](../testing/evidence/be07/README.md): 22 câu trả 14 câu nháp trước khi hết ngân sách; lượt này đo trước sửa nhận dạng câu. Phép đo riêng sau sửa nhận dạng trả đủ 5 câu trắc nghiệm trong 88,84 giây, chưa có M06 thành công. BE07 còn mở.

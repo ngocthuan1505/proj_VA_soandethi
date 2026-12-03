@@ -106,11 +106,12 @@ def _planning_reply(count):
 
 
 @pytest.mark.parametrize(
-    "q_count,expected_tier,expected_timeout,expected_calls",
+    "q_count,expected_tier,expected_timeout,expected_calls,transient_failure",
     [
-        (2, "small_2", 45, 8),
-        (5, "short_5", 90, 14),
-        (22, "standard_22", 240, 48),
+        (2, "small_2", 45, 8, False),
+        (5, "short_5", 90, 14, False),
+        (22, "standard_22", 240, 48, False),
+        (22, "standard_22", 240, 48, True),
     ],
 )
 def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
@@ -119,6 +120,7 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
     expected_tier: str,
     expected_timeout: int,
     expected_calls: int,
+    transient_failure: bool,
 ) -> None:
     """Đo thời gian từng pha (loopback ASGI + mock nhanh; không ngoại suy mạng 4G thật)."""
     rec = recommended_budget_for_question_count(q_count)
@@ -134,6 +136,8 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
         job_status=lambda _j: SimpleNamespace(status="running", errorCode=None),
     )
 
+    batch_calls = []
+
     async def fast_mock_ai(purpose: str, body: dict):
         if purpose == M03_EXAM_BLUEPRINT:
             return {
@@ -143,6 +147,9 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
             }
         if purpose in {M04_GEN_STANDARD, M05_GEN_HARD}:
             payload = json.loads(body["messages"][1]["content"])
+            batch_calls.append(payload["batchIndex"])
+            if transient_failure and payload["batchIndex"] == 1 and batch_calls.count(1) == 1:
+                raise AIError("provider_unavailable", "Kênh tạm ngắt.")
             qs = []
             for s in payload["slots"]:
                 ord_num = int(s["ordinal"])
@@ -281,7 +288,10 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
             assert timings[key] >= 0.0
             assert stats[key] == timings[key]
         assert timings["totalCalls"] >= 3
-        assert timings["retries"] == 0
+        assert timings["retries"] == int(transient_failure)
+        for timing in timings["batchTimings"]:
+            attempts = 2 if transient_failure and timing["batchIndex"] == 1 else 1
+            assert batch_calls.count(timing["batchIndex"]) == timing["attempts"] == attempts
         assert len(timings["batchTimings"]) == stats["batchCount"]
         assert all(bt["status"] == "ok" and bt["seconds"] >= 0.0 for bt in timings["batchTimings"])
         assert timings["recommendedBudget"]["tier"] == expected_tier
@@ -326,7 +336,8 @@ def test_slow_blueprint_leaves_time_to_attempt_generation(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "failure", ["provider_timeout", "invalid_response", "provider_unconfigured"]
+    "failure",
+    ["provider_timeout", "invalid_response", "provider_unconfigured", "provider_unavailable"],
 )
 def test_be07_partial_batch_keeps_only_questions_from_generator(tmp_path, failure) -> None:
     # A. Batch 2 hết timeout -> dừng sạch, giữ nguyên batch 1 đã xong, 0 câu placeholder giả
@@ -406,6 +417,8 @@ def test_be07_partial_batch_keeps_only_questions_from_generator(tmp_path, failur
         assert not any(name == "complete" for name, _ in events)
         stopped = next(p for name, p in events if name == "early_stopped")
         assert stopped["stoppedReason"] == failure
+        batch_two = next(t for t in stopped["timings"]["batchTimings"] if t["batchIndex"] == 2)
+        assert batch_two["attempts"] == (2 if failure == "provider_unavailable" else 1)
         assert stopped["placeholderFabricated"] is False
         assert stopped["saved"] is False
         assert stopped["passedCount"] == 4
