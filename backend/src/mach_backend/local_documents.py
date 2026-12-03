@@ -15,7 +15,7 @@ import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
@@ -68,6 +68,7 @@ SLIDE_PART = re.compile(r"ppt/slides/slide\d+\.xml")
 class Page(TypedDict):
     number: int
     text: str
+    title: NotRequired[str]
 
 
 def pdf_pages(data):
@@ -111,6 +112,96 @@ def pdf_pages(data):
         raise AIError(
             "invalid_document", "Không đọc được PDF hoặc tệp quá phức tạp. Hãy lưu lại PDF rồi thử."
         ) from None
+
+
+def xlsx_pages(data: bytes) -> list[Page]:
+    """Đọc workbook Excel thành các trang văn bản theo từng worksheet, không thực thi macro."""
+
+    def local_name(element: ET.Element) -> str:
+        return element.tag.rsplit("}", 1)[-1]
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = set(archive.namelist())
+            if "xl/workbook.xml" not in names:
+                raise ValueError
+            if sum(info.file_size for info in archive.infolist()) > MAX_DOCUMENT:
+                raise AIError("document_limit", "Workbook giải nén vượt giới hạn 15 MB.")
+            strings: list[str] = []
+            if "xl/sharedStrings.xml" in names:
+                root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                strings = [
+                    "".join(part.text or "" for part in item.iter() if local_name(part) == "t")
+                    for item in root.iter()
+                    if local_name(item) == "si"
+                ]
+            workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+            relations = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+            targets = {
+                item.attrib["Id"]: item.attrib["Target"]
+                for item in relations
+                if item.get("TargetMode") != "External"
+            }
+            pages: list[Page] = []
+            total_chars = 0
+            sheets = [item for item in workbook.iter() if local_name(item) == "sheet"]
+            if not 1 <= len(sheets) <= 100:
+                raise AIError("document_limit", "Workbook cần có từ 1 đến 100 trang tính.")
+            for number, sheet in enumerate(sheets, 1):
+                relation_id = next(
+                    (value for key, value in sheet.attrib.items() if key.endswith("}id")), None
+                )
+                target = targets.get(relation_id or "")
+                if not target:
+                    continue
+                part = posixpath.normpath(
+                    target.lstrip("/") if target.startswith("/") else "xl/" + target
+                )
+                if not part.startswith("xl/worksheets/") or part not in names:
+                    continue
+                root = ET.fromstring(archive.read(part))
+                rows: list[str] = []
+                for row in root.iter():
+                    if local_name(row) != "row":
+                        continue
+                    values: list[str] = []
+                    for cell in row.iter():
+                        if local_name(cell) != "c":
+                            continue
+                        value = next((item for item in cell if local_name(item) == "v"), None)
+                        inline = next((item for item in cell if local_name(item) == "is"), None)
+                        raw = "" if value is None else value.text or ""
+                        if cell.get("t") == "s" and raw.isdigit():
+                            index = int(raw)
+                            raw = strings[index] if index < len(strings) else ""
+                        elif inline is not None:
+                            raw = "".join(
+                                text.text or "" for text in inline.iter() if local_name(text) == "t"
+                            )
+                        values.append(raw.strip())
+                    while values and not values[-1]:
+                        values.pop()
+                    if values and any(values):
+                        rows.append("\t".join(values))
+                text = "\n".join(rows)
+                total_chars += len(text)
+                if total_chars > 200000:
+                    raise AIError(
+                        "document_limit",
+                        "Workbook vượt 200.000 ký tự. Chia nhỏ tệp trước khi nhập.",
+                    )
+                pages.append(
+                    {
+                        "number": number,
+                        "title": str(sheet.get("name") or f"Trang tính {number}"),
+                        "text": text,
+                    }
+                )
+            return pages
+    except AIError:
+        raise
+    except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, OSError):
+        raise AIError("invalid_document", "Không đọc được workbook Excel (.xlsx).") from None
 
 
 def pptx_slides(archive):
@@ -225,11 +316,7 @@ def extract_text(name, data_url, *, keep_scan=False):
                 )
             pages = [{"number": 1, "text": ""}]
         elif ext == ".xlsx":
-            raise AIError(
-                "unsupported_document",
-                "Tệp Excel (.xlsx) dùng để nhập bảng ma trận. "
-                "Hãy mở Ma trận → Nhập ma trận từ file để nạp tệp này.",
-            )
+            pages = xlsx_pages(data)
         elif ext in {".docx", ".pptx"}:
             try:
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
