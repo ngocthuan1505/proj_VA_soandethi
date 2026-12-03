@@ -288,6 +288,23 @@ test('UI08 Final 150%: renderStudioViewerHTML đủ nút chọn câu, sao chép,
   assert.match(draftHtml, /data-studio-select-q="1" checked/);
 });
 
+test('UI08: học liệu đã xóa ở tab khác không được thêm từ bản đang mở', async () => {
+  const exam = sampleExam({revision: 3, questions: []});
+  const artifact = {id: 'da-xoa', kind: 'flashcards', items: [{front: 'Câu cũ?', back: 'Đáp án cũ.'}]};
+  const before = structuredClone(exam);
+  const notices = [];
+  const ctx = {exam: () => exam, toast: message => notices.push(message)};
+  const message = 'Không tìm thấy sản phẩm Studio trong đề hiện tại.';
+  await assert.rejects(
+    applyStudioArtifactToExam(ctx, artifact, [0], {
+      fetchImpl: async () => Response.json({code: 'artifact_not_found', error: message}, {status: 404}),
+    }),
+    {code: 'artifact_not_found', message},
+  );
+  assert.deepEqual(exam, before);
+  assert.deepEqual(notices, []);
+});
+
 test('UI08 Final 150%: đưa câu từ draft_quiz và flashcards vào cuối đề không ghi đè đề cũ, và lưu Ngân hàng', async () => {
   const exam = sampleExam({
     revision: 3,
