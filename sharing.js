@@ -211,7 +211,7 @@ export async function cloneCommunityExam(c,api,button){
   }finally{
    c.render();
   }
-  c.toast('Đã tạo bản sao độc lập với UUID mới.');
+  c.toast('Đã lưu bản sao riêng về kho đề của thầy cô.');
  }finally{
   if(button)button.disabled=false;
  }
