@@ -274,14 +274,13 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
           },
         },
       ],
-      quote: {versions: []},
       data: [],
       chat: [],
       history: [],
-      undo: [],
-      redo: [],
       appliedPrefs: [],
     };
+    // Một số đề đã lưu trước đây thiếu cả phiên bản câu và lịch sử biên tập.
+    delete seedExam.questions[1].v;
     const kvPut = await fetch(`${base}/api/kv`, {
       method: 'PUT',
       headers: {Origin: base, 'Content-Type': 'application/json'},
@@ -387,6 +386,20 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.equal(latexPayload.officialHeader, true);
     assert.equal(latexPayload.headerConfig.department, 'SỞ GD&ĐT MẪU');
     assert.equal(latexPayload.headerConfig.school, 'TRƯỜNG THCS MẪU');
+    const moodleButton = page.locator('#dialog .is-teacher [data-action="export-moodle"]');
+    const capabilities = await (await fetch(base + '/api/status')).json();
+    assert.equal(await page.locator('#dialog .is-student [data-action="export-moodle"]').count(), 0);
+    if (capabilities.moodleXml) {
+      await page.locator('#export-class-label').fill('9A');
+      const [xmlDownload] = await Promise.all([page.waitForEvent('download'), moodleButton.click()]);
+      assert.match(xmlDownload.suggestedFilename(), /9A.*_GV\.xml$/);
+      const xml = fs.readFileSync(await xmlDownload.path(), 'utf8');
+      assert.ok(xml.includes('<question type="multichoice">'));
+      assert.ok(xml.includes('<question type="essay">'));
+      assert.ok(xml.includes('<graderinfo'));
+    } else {
+      assert.equal(await moodleButton.count(), 0);
+    }
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
