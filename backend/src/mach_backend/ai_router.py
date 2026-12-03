@@ -12,7 +12,9 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 from uuid import uuid4
 
+from mach_backend.ai_cache import owner_cache
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_questions import infer_model_family
 from mach_backend.ai_safety import redact_secrets, sanitize_json_latex_escapes
 
 _TOOL_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
@@ -310,6 +312,343 @@ M09_SURGICAL_REPAIR = "M09_SURGICAL_REPAIR"
 M10_SCOPED_PATCH = "M10_SCOPED_PATCH"
 M11_FLEXIBLE_CHAT = "M11_FLEXIBLE_CHAT"
 
+CAPABILITY_CHAT = "chat"
+CAPABILITY_GENERATE = "generate"
+CAPABILITY_PATCH = "patch"
+CAPABILITY_BLIND_SOLVE = "blind_solve"
+CAPABILITY_VISION_OCR = "vision_ocr"
+
+TASK_CAPABILITY_BY_CODE: dict[str, str] = {
+    M01_OCR: CAPABILITY_VISION_OCR,
+    M02_SOURCE_INDEX: CAPABILITY_GENERATE,
+    M03_EXAM_BLUEPRINT: CAPABILITY_GENERATE,
+    M04_GEN_STANDARD: CAPABILITY_GENERATE,
+    M05_GEN_HARD: CAPABILITY_GENERATE,
+    M06_BLIND_SOLVE: CAPABILITY_BLIND_SOLVE,
+    M07_DISTRACTOR_CHECK: CAPABILITY_BLIND_SOLVE,
+    M08_DUPLICATE_SCOPE_CHECK: CAPABILITY_BLIND_SOLVE,
+    M09_SURGICAL_REPAIR: CAPABILITY_PATCH,
+    M10_SCOPED_PATCH: CAPABILITY_PATCH,
+    M11_FLEXIBLE_CHAT: CAPABILITY_CHAT,
+}
+
+_TEXT_ONLY_CAPABILITIES = frozenset(
+    {
+        CAPABILITY_CHAT,
+        CAPABILITY_GENERATE,
+        CAPABILITY_PATCH,
+        CAPABILITY_BLIND_SOLVE,
+    }
+)
+_MULTIMODAL_CAPABILITIES = frozenset(
+    {
+        CAPABILITY_CHAT,
+        CAPABILITY_GENERATE,
+        CAPABILITY_PATCH,
+        CAPABILITY_BLIND_SOLVE,
+        CAPABILITY_VISION_OCR,
+    }
+)
+
+PROVIDER_CAPABILITIES: dict[str, dict[str, Any]] = {
+    "agy": {
+        "tier": 0,
+        "capabilities": _TEXT_ONLY_CAPABILITIES,
+        "inputModalities": ("text",),
+        "visionSupported": False,
+        "defaultModel": "gemini-4-hydrogen-medium",
+        "rationale": (
+            "Tầng 1 (AGY CLI) cho chat, soạn đề, lập ma trận và sửa cục bộ văn bản; "
+            "không nhận ảnh/PDF."
+        ),
+    },
+    "agy_orchestrator": {
+        "tier": 0,
+        "capabilities": _TEXT_ONLY_CAPABILITIES,
+        "inputModalities": ("text",),
+        "visionSupported": False,
+        "defaultModel": "gemini-4-hydrogen-medium",
+        "rationale": (
+            "Tầng 1 (AGY Orchestrator) xử lý tác vụ lập luận sâu, Vận dụng/VDC và sửa phẫu thuật."
+        ),
+    },
+    "agy_fast": {
+        "tier": 0,
+        "capabilities": _TEXT_ONLY_CAPABILITIES,
+        "inputModalities": ("text",),
+        "visionSupported": False,
+        "defaultModel": "gemini-4-hydrogen-medium",
+        "rationale": "Tầng 1 (AGY Fast) xử lý chat nhanh, soạn Nhận biết/Thông hiểu và sửa cục bộ.",
+    },
+    "deepseek_chat": {
+        "tier": 1,
+        "capabilities": _TEXT_ONLY_CAPABILITIES,
+        "inputModalities": ("text",),
+        "visionSupported": False,
+        "defaultModel": "deepseek-v4.1-flash",
+        "rationale": (
+            "Tầng 2 (DeepSeek v4.1 Flash) dự phòng nhanh hoặc giải mù chéo họ cho AGY/Gemini."
+        ),
+    },
+    "deepseek_reasoner": {
+        "tier": 1,
+        "capabilities": _TEXT_ONLY_CAPABILITIES,
+        "inputModalities": ("text",),
+        "visionSupported": False,
+        "defaultModel": "deepseek-v4-pro",
+        "rationale": "Tầng 2 (DeepSeek v4 Pro / Reasoner) xử lý câu khó và giải mù độc lập.",
+    },
+    "gemini_hydrogen": {
+        "tier": 2,
+        "capabilities": _MULTIMODAL_CAPABILITIES,
+        "inputModalities": ("text", "image", "pdf"),
+        "visionSupported": True,
+        "defaultModel": "gemini-4-hydrogen",
+        "rationale": "Tầng 3 (Gemini Free bậc cao) hỗ trợ đa phương thức gồm OCR ảnh và PDF quét.",
+    },
+    "gemini_pro": {
+        "tier": 2,
+        "capabilities": _MULTIMODAL_CAPABILITIES,
+        "inputModalities": ("text", "image", "pdf"),
+        "visionSupported": True,
+        "defaultModel": "gemini-3.8-flash",
+        "rationale": "Tầng 3 (Gemini Free) dự phòng đa phương thức cho văn bản và OCR.",
+    },
+    "gemini_flash": {
+        "tier": 2,
+        "capabilities": _MULTIMODAL_CAPABILITIES,
+        "inputModalities": ("text", "image", "pdf"),
+        "visionSupported": True,
+        "defaultModel": "gemini-3.6-flash",
+        "rationale": (
+            "Tầng 3 (Gemini Free Flash) đọc OCR ảnh/PDF và dự phòng ổn định khi bậc trên quá tải."
+        ),
+    },
+    "gemini": {
+        "tier": 2,
+        "capabilities": _MULTIMODAL_CAPABILITIES,
+        "inputModalities": ("text", "image", "pdf"),
+        "visionSupported": True,
+        "defaultModel": "gemini-3.6-flash",
+        "rationale": "Tầng 3 (Gemini Free tương thích) hỗ trợ văn bản và OCR ảnh/PDF.",
+    },
+    "gateway_cross": {
+        "tier": 3,
+        "capabilities": _TEXT_ONLY_CAPABILITIES,
+        "inputModalities": ("text",),
+        "visionSupported": False,
+        "defaultModel": "qwen3.8-max",
+        "rationale": "Cổng chéo OpenAI-compatible dự phòng bổ sung cho bước giải mù độc lập.",
+    },
+    "ollama_vision": {
+        "tier": 4,
+        "capabilities": frozenset({CAPABILITY_CHAT, CAPABILITY_VISION_OCR}),
+        "inputModalities": ("text", "image"),
+        "visionSupported": True,
+        "defaultModel": "qwen3-vl",
+        "rationale": (
+            "Tầng 4 (Ollama Vision đã kiểm năng lực vision) dự phòng OCR ảnh khi Gemini gián đoạn."
+        ),
+    },
+    "ollama": {
+        "tier": 4,
+        "capabilities": _TEXT_ONLY_CAPABILITIES,
+        "inputModalities": ("text",),
+        "visionSupported": False,
+        "defaultModel": "qwen3",
+        "rationale": "Tầng 4 (Qwen/Ollama cục bộ) là tầng dự phòng cuối cùng hoàn toàn offline.",
+    },
+}
+
+ROLE_ROUTING_MATRIX: dict[str, dict[str, Any]] = {
+    CAPABILITY_CHAT: {
+        "role": CAPABILITY_CHAT,
+        "label": "Trợ lý hỏi đáp & gợi ý thao tác",
+        "microTasks": (M11_FLEXIBLE_CHAT,),
+        "requiredCapability": CAPABILITY_CHAT,
+        "inputModalities": ("text",),
+        "preferredProvider": "agy_fast",
+        "preferredModel": "gemini-4-hydrogen-medium",
+        "fallbackChain": (
+            "agy_fast",
+            "agy_orchestrator",
+            "deepseek_chat",
+            "deepseek_reasoner",
+            "gemini_flash",
+            "gemini_pro",
+            "gemini_hydrogen",
+            "gateway_cross",
+            "ollama",
+        ),
+        "rationale": (
+            "Ưu tiên 4 tầng AGY -> DeepSeek v4.1 Flash -> Gemini Free -> Qwen/Ollama "
+            "cho đối thoại nhanh và giữ phản hồi ổn định."
+        ),
+    },
+    CAPABILITY_GENERATE: {
+        "role": CAPABILITY_GENERATE,
+        "label": "Sinh đề theo ma trận & lập kế hoạch",
+        "microTasks": (
+            M02_SOURCE_INDEX,
+            M03_EXAM_BLUEPRINT,
+            M04_GEN_STANDARD,
+            M05_GEN_HARD,
+        ),
+        "requiredCapability": CAPABILITY_GENERATE,
+        "inputModalities": ("text",),
+        "preferredProvider": "agy_orchestrator",
+        "preferredModel": "gemini-4-hydrogen-medium",
+        "fallbackChain": (
+            "agy_orchestrator",
+            "agy_fast",
+            "deepseek_chat",
+            "deepseek_reasoner",
+            "gemini_hydrogen",
+            "gemini_pro",
+            "gemini_flash",
+            "gateway_cross",
+            "ollama",
+        ),
+        "rationale": (
+            "Tầng 1 AGY dẫn đầu chất lượng theo YCCĐ (Fast cho Nhận biết/Thông hiểu, "
+            "Orchestrator cho Vận dụng/Ma trận), rơi tuần tự qua DeepSeek v4.1 Flash "
+            "-> Gemini Free -> Qwen/Ollama."
+        ),
+    },
+    CAPABILITY_PATCH: {
+        "role": CAPABILITY_PATCH,
+        "label": "Sửa cục bộ & tự sửa phẫu thuật",
+        "microTasks": (M09_SURGICAL_REPAIR, M10_SCOPED_PATCH),
+        "requiredCapability": CAPABILITY_PATCH,
+        "inputModalities": ("text",),
+        "preferredProvider": "agy_orchestrator",
+        "preferredModel": "gemini-4-hydrogen-medium",
+        "fallbackChain": (
+            "agy_orchestrator",
+            "agy_fast",
+            "deepseek_reasoner",
+            "deepseek_chat",
+            "gemini_hydrogen",
+            "gemini_pro",
+            "gemini_flash",
+            "gateway_cross",
+            "ollama",
+        ),
+        "rationale": (
+            "Giữ nguyên vùng ngoài phạm vi và công thức LaTeX theo thứ tự 4 tầng "
+            "AGY -> DeepSeek -> Gemini -> Ollama."
+        ),
+    },
+    CAPABILITY_BLIND_SOLVE: {
+        "role": CAPABILITY_BLIND_SOLVE,
+        "label": "Giải mù độc lập & kiểm nhiễu chéo họ model",
+        "microTasks": (
+            M06_BLIND_SOLVE,
+            M07_DISTRACTOR_CHECK,
+            M08_DUPLICATE_SCOPE_CHECK,
+        ),
+        "requiredCapability": CAPABILITY_BLIND_SOLVE,
+        "inputModalities": ("text",),
+        "preferredProvider": "deepseek_chat",
+        "preferredModel": "deepseek-v4.1-flash",
+        "fallbackChain": (
+            "deepseek_chat",
+            "deepseek_reasoner",
+            "gateway_cross",
+            "ollama",
+        ),
+        "crossFamilyAlternatives": {
+            "from_agy_or_gemini": ("deepseek_chat", "deepseek_reasoner", "gateway_cross", "ollama"),
+            "from_deepseek": (
+                "agy_orchestrator",
+                "agy_fast",
+                "gemini_hydrogen",
+                "gemini_pro",
+                "gemini_flash",
+                "gateway_cross",
+                "ollama",
+            ),
+        },
+        "rationale": (
+            "M06 loại bỏ mọi model cùng họ với bộ sinh (AGY/Gemini <-> DeepSeek) "
+            "để phản biện chéo độc lập; M07/M08 giữ 4 tầng chuẩn."
+        ),
+    },
+    CAPABILITY_VISION_OCR: {
+        "role": CAPABILITY_VISION_OCR,
+        "label": "Đọc OCR ảnh & PDF quét",
+        "microTasks": (M01_OCR,),
+        "requiredCapability": CAPABILITY_VISION_OCR,
+        "inputModalities": ("image", "pdf"),
+        "preferredProvider": "gemini_hydrogen",
+        "preferredModel": "gemini-4-hydrogen",
+        "fallbackChain": (
+            "gemini_hydrogen",
+            "gemini_pro",
+            "gemini_flash",
+            "ollama_vision",
+        ),
+        "excludedProviders": (
+            "agy",
+            "agy_fast",
+            "agy_orchestrator",
+            "deepseek_chat",
+            "deepseek_reasoner",
+            "gateway_cross",
+            "ollama",
+        ),
+        "rationale": (
+            "Chỉ điều phối tới kênh có năng lực nhìn (Gemini Free cho PDF/ảnh và "
+            "Ollama Vision đã kiểm /api/show cho ảnh); không gửi tệp sang kênh văn bản."
+        ),
+    },
+}
+
+
+def get_provider_capabilities() -> dict[str, dict[str, Any]]:
+    """Trả bảng năng lực & đầu vào hỗ trợ của từng kênh model (bản sao JSON-safe)."""
+    return {
+        name: {
+            "tier": meta["tier"],
+            "capabilities": sorted(meta["capabilities"]),
+            "inputModalities": list(meta["inputModalities"]),
+            "visionSupported": bool(meta["visionSupported"]),
+            "defaultModel": meta["defaultModel"],
+            "rationale": meta["rationale"],
+        }
+        for name, meta in PROVIDER_CAPABILITIES.items()
+    }
+
+
+def get_role_routing_matrix() -> dict[str, Any]:
+    """Trả ma trận định tuyến ưu tiên & dự phòng theo vai trò kèm lý do và năng lực đầu vào."""
+    roles: dict[str, Any] = {}
+    for role, meta in ROLE_ROUTING_MATRIX.items():
+        entry = {
+            "role": meta["role"],
+            "label": meta["label"],
+            "microTasks": list(meta["microTasks"]),
+            "requiredCapability": meta["requiredCapability"],
+            "inputModalities": list(meta["inputModalities"]),
+            "preferredProvider": meta["preferredProvider"],
+            "preferredModel": meta["preferredModel"],
+            "fallbackChain": list(meta["fallbackChain"]),
+            "rationale": meta["rationale"],
+        }
+        if "excludedProviders" in meta:
+            entry["excludedProviders"] = list(meta["excludedProviders"])
+        if "crossFamilyAlternatives" in meta:
+            entry["crossFamilyAlternatives"] = {
+                k: list(v) for k, v in meta["crossFamilyAlternatives"].items()
+            }
+        roles[role] = entry
+    return {
+        "priorityOrder": ["agy", "deepseek", "gemini", "ollama"],
+        "roles": roles,
+        "providers": get_provider_capabilities(),
+    }
+
+
 MICRO_TASKS: dict[str, dict[str, str]] = {
     M01_OCR: {"code": M01_OCR, "label": "Đọc OCR tài liệu/ảnh đề"},
     M02_SOURCE_INDEX: {"code": M02_SOURCE_INDEX, "label": "Lập chỉ mục & trích đoạn học liệu"},
@@ -595,23 +934,71 @@ class FixedTaskRouter:
         fast_chat: bool | None = None,
         time_preset: str = "standard",
         shared_server: bool = False,
+        cache_owner: Any = None,
+        provider_capabilities: Mapping[str, Iterable[str]] | None = None,
+        provider_models: Mapping[str, str] | None = None,
     ) -> None:
         self.shared_server = shared_server
+        self.response_cache = owner_cache(cache_owner)
         self.providers = dict(providers)
         self.log = log
         self.circuit_breaker = circuit_breaker if circuit_breaker is not None else CircuitBreaker()
         self.fast_chat: bool | None = fast_chat
         self.time_preset: str = str(time_preset or "standard").strip().casefold() or "standard"
+        self.provider_capabilities: dict[str, frozenset[str]] = (
+            {
+                str(name): frozenset(str(cap).strip() for cap in caps if str(cap).strip())
+                for name, caps in provider_capabilities.items()
+            }
+            if provider_capabilities
+            else {}
+        )
+        self.provider_models: dict[str, str] = (
+            {
+                str(name): str(model_id or "").strip()
+                for name, model_id in provider_models.items()
+                if str(model_id or "").strip()
+            }
+            if provider_models
+            else {}
+        )
+
+    def _resolve_model_family(self, family: str, model: str = "") -> str:
+        """Suy ra họ model thực tế theo tên model đã cấu hình/thực chạy rồi mới rơi về tên kênh."""
+        raw_family = str(family or "").strip()
+        actual_model = str(model or "").strip() or self.provider_models.get(raw_family, "")
+        return infer_model_family(raw_family, actual_model)
+
+    def _supports_capability(self, family: str, capability: str) -> bool:
+        custom_caps = self.provider_capabilities.get(family)
+        if custom_caps is not None:
+            return capability in custom_caps
+        meta = PROVIDER_CAPABILITIES.get(family)
+        if meta is not None:
+            return capability in meta["capabilities"]
+        if family.startswith("gemini"):
+            return capability in _MULTIMODAL_CAPABILITIES
+        if family == "ollama_vision" or family.endswith("_vision"):
+            return capability in {CAPABILITY_CHAT, CAPABILITY_VISION_OCR}
+        if family.startswith(("agy", "deepseek")) or family == "ollama":
+            return capability in _TEXT_ONLY_CAPABILITIES
+        return capability in _TEXT_ONLY_CAPABILITIES
 
     def candidate_chain(
         self,
         task_code: str,
         *,
         generator_family: str = "",
+        generator_model: str = "",
         fast_chat: bool | None = None,
         time_preset: str | None = None,
+        require_vision: bool = False,
     ) -> list[str]:
-        gen = str(generator_family or "").strip().casefold()
+        gen_family = (
+            self._resolve_model_family(generator_family, generator_model)
+            if (generator_family or generator_model)
+            else ""
+        )
         eff_preset = (
             str(time_preset).strip().casefold() if time_preset is not None else self.time_preset
         ) or "standard"
@@ -625,18 +1012,17 @@ class FixedTaskRouter:
         else:
             m11_mode = "fast" if eff_preset == "fast" else non_fast_mode
         has_tiered_agy = "agy_orchestrator" in self.providers or "agy_fast" in self.providers
-        agy_or_gemini_family = {
-            "agy",
-            "agy_orchestrator",
-            "agy_fast",
-            "gemini",
-            "gemini_flash",
-            "gemini_pro",
-            "gemini_hydrogen",
-        }
-        if not has_tiered_agy:
+        needs_vision = require_vision or task_code == M01_OCR
+        if needs_vision:
+            base = [
+                "gemini_hydrogen",
+                "gemini_pro",
+                "gemini_flash",
+                "ollama_vision",
+            ]
+        elif not has_tiered_agy:
             if task_code == M06_BLIND_SOLVE:
-                if gen.startswith("deepseek"):
+                if gen_family == "deepseek":
                     base = [
                         "agy",
                         "gemini_hydrogen",
@@ -647,7 +1033,7 @@ class FixedTaskRouter:
                         "deepseek_chat",
                         "ollama",
                     ]
-                elif gen in agy_or_gemini_family:
+                elif gen_family == "gemini":
                     base = [
                         "deepseek_reasoner",
                         "deepseek_chat",
@@ -660,34 +1046,34 @@ class FixedTaskRouter:
                     ]
                 else:
                     base = [
+                        "agy",
                         "deepseek_reasoner",
+                        "deepseek_chat",
                         "gemini_hydrogen",
                         "gemini_pro",
-                        "gateway_cross",
-                        "agy",
-                        "deepseek_chat",
                         "gemini_flash",
+                        "gateway_cross",
                         "ollama",
                     ]
             elif task_code == M11_FLEXIBLE_CHAT:
                 if m11_mode == "fast":
                     base = [
-                        "deepseek_chat",
-                        "gemini_flash",
                         "agy",
-                        "ollama",
+                        "deepseek_chat",
+                        "deepseek_reasoner",
+                        "gemini_flash",
                         "gemini_pro",
                         "gemini_hydrogen",
                         "gemini",
-                        "deepseek_reasoner",
                         "gateway_cross",
+                        "ollama",
                     ]
                 elif m11_mode == "standard":
                     base = [
                         "agy",
                         "deepseek_chat",
-                        "gemini_flash",
                         "deepseek_reasoner",
+                        "gemini_flash",
                         "gemini_pro",
                         "gemini_hydrogen",
                         "gemini",
@@ -698,9 +1084,9 @@ class FixedTaskRouter:
                     base = [
                         "agy",
                         "deepseek_reasoner",
+                        "deepseek_chat",
                         "gemini_pro",
                         "gemini_hydrogen",
-                        "deepseek_chat",
                         "gemini_flash",
                         "gemini",
                         "gateway_cross",
@@ -713,36 +1099,26 @@ class FixedTaskRouter:
             }:
                 base = [
                     "agy",
+                    "deepseek_reasoner",
+                    "deepseek_chat",
                     "gemini_hydrogen",
                     "gemini_pro",
-                    "deepseek_reasoner",
                     "gemini_flash",
-                    "deepseek_chat",
-                    "ollama",
-                ]
-            elif task_code == M04_GEN_STANDARD:
-                base = [
-                    "deepseek_chat",
-                    "gemini_flash",
-                    "agy",
-                    "gemini_pro",
-                    "gemini_hydrogen",
-                    "deepseek_reasoner",
                     "ollama",
                 ]
             else:
-                # M01_OCR, M02_SOURCE_INDEX, M07, M08, M10_SCOPED_PATCH
+                # M02_SOURCE_INDEX, M04_GEN_STANDARD, M07, M08, M10_SCOPED_PATCH
                 base = [
-                    "gemini_flash",
-                    "deepseek_chat",
                     "agy",
+                    "deepseek_chat",
+                    "deepseek_reasoner",
+                    "gemini_flash",
                     "gemini_pro",
                     "gemini_hydrogen",
-                    "deepseek_reasoner",
                     "ollama",
                 ]
         elif task_code == M06_BLIND_SOLVE:
-            if gen.startswith("deepseek"):
+            if gen_family == "deepseek":
                 base = [
                     "agy_orchestrator",
                     "agy_fast",
@@ -754,7 +1130,7 @@ class FixedTaskRouter:
                     "deepseek_chat",
                     "ollama",
                 ]
-            elif gen in agy_or_gemini_family:
+            elif gen_family == "gemini":
                 base = [
                     "deepseek_reasoner",
                     "deepseek_chat",
@@ -768,37 +1144,37 @@ class FixedTaskRouter:
                 ]
             else:
                 base = [
-                    "deepseek_reasoner",
                     "agy_orchestrator",
+                    "agy_fast",
+                    "deepseek_reasoner",
+                    "deepseek_chat",
                     "gemini_hydrogen",
                     "gemini_pro",
-                    "gateway_cross",
-                    "agy_fast",
-                    "deepseek_chat",
                     "gemini_flash",
+                    "gateway_cross",
                     "ollama",
                 ]
         elif task_code == M11_FLEXIBLE_CHAT:
             if m11_mode == "fast":
                 base = [
                     "agy_fast",
-                    "deepseek_chat",
-                    "gemini_flash",
                     "agy_orchestrator",
-                    "ollama",
+                    "deepseek_chat",
+                    "deepseek_reasoner",
+                    "gemini_flash",
                     "gemini_pro",
                     "gemini_hydrogen",
                     "gemini",
-                    "deepseek_reasoner",
                     "gateway_cross",
+                    "ollama",
                 ]
             elif m11_mode == "standard":
                 base = [
                     "agy_fast",
-                    "deepseek_chat",
                     "agy_orchestrator",
-                    "gemini_flash",
+                    "deepseek_chat",
                     "deepseek_reasoner",
+                    "gemini_flash",
                     "gemini_pro",
                     "gemini_hydrogen",
                     "gemini",
@@ -808,18 +1184,17 @@ class FixedTaskRouter:
             else:
                 base = [
                     "agy_orchestrator",
+                    "agy_fast",
                     "deepseek_reasoner",
+                    "deepseek_chat",
                     "gemini_pro",
                     "gemini_hydrogen",
-                    "agy_fast",
-                    "deepseek_chat",
                     "gemini_flash",
                     "gemini",
                     "gateway_cross",
                     "ollama",
                 ]
         elif task_code in {
-            M01_OCR,
             M02_SOURCE_INDEX,
             M03_EXAM_BLUEPRINT,
             M05_GEN_HARD,
@@ -828,35 +1203,24 @@ class FixedTaskRouter:
         }:
             base = [
                 "agy_orchestrator",
+                "agy_fast",
+                "deepseek_reasoner",
+                "deepseek_chat",
                 "gemini_hydrogen",
                 "gemini_pro",
-                "deepseek_reasoner",
-                "agy_fast",
                 "gemini_flash",
-                "deepseek_chat",
-                "ollama",
-            ]
-        elif task_code == M04_GEN_STANDARD:
-            base = [
-                "agy_fast",
-                "deepseek_chat",
-                "gemini_flash",
-                "agy_orchestrator",
-                "gemini_pro",
-                "gemini_hydrogen",
-                "deepseek_reasoner",
                 "ollama",
             ]
         else:
-            # M08_DUPLICATE_SCOPE_CHECK, M10_SCOPED_PATCH
+            # M04_GEN_STANDARD, M08_DUPLICATE_SCOPE_CHECK, M10_SCOPED_PATCH
             base = [
                 "agy_fast",
-                "gemini_flash",
-                "deepseek_chat",
                 "agy_orchestrator",
+                "deepseek_chat",
+                "deepseek_reasoner",
+                "gemini_flash",
                 "gemini_pro",
                 "gemini_hydrogen",
-                "deepseek_reasoner",
                 "ollama",
             ]
 
@@ -880,7 +1244,14 @@ class FixedTaskRouter:
             if extra not in base and not (has_tiered_agy and extra == "agy"):
                 base.append(extra)
 
-        # Chính sách chung: AGY → DeepSeek → Gemini/pool → kênh chéo → Ollama.
+        required_cap = (
+            CAPABILITY_VISION_OCR
+            if needs_vision
+            else TASK_CAPABILITY_BY_CODE.get(task_code, CAPABILITY_CHAT)
+        )
+        base = [name for name in base if self._supports_capability(name, required_cap)]
+
+        # Chính sách 4 tầng (local & shared_server): AGY -> DeepSeek -> Gemini -> chéo -> Ollama.
         # Giữ thứ tự model nhanh/sâu bên trong mỗi tầng theo đầu việc.
         def tier(family: str) -> int:
             if family.startswith("agy"):
@@ -889,23 +1260,18 @@ class FixedTaskRouter:
                 return 1
             if family.startswith("gemini"):
                 return 2
-            return 4 if family == "ollama" else 3
+            return 4 if family.startswith("ollama") else 3
 
-        def model_family(family: str) -> str:
-            if family.startswith(("agy", "gemini")):
-                return "gemini"
-            if family.startswith("deepseek"):
-                return "deepseek"
-            return family
-
-        if task_code == M06_BLIND_SOLVE and gen:
-            # AGY chạy Gemini vẫn là cùng họ Gemini; đổi key/model không thành kiểm chéo.
-            base = [name for name in base if model_family(name) != model_family(gen)]
-        elif self.shared_server:
-            base.sort(key=tier)
-        if self.shared_server:
-            # Máy chủ dùng Ollama làm tầng dự phòng cuối.
-            base = [name for name in base if name != "ollama"] + ["ollama"]
+        if task_code == M06_BLIND_SOLVE and gen_family:
+            # Suy họ model thực tế (provider + model) để 2 cổng cùng chạy Hydrogen vẫn là cùng họ.
+            base = [name for name in base if self._resolve_model_family(name) != gen_family]
+        base.sort(key=tier)
+        # Ollama là tầng dự phòng cuối cùng hoàn toàn offline (chỉ giữ nếu còn sau lọc).
+        ollama_tail = [name for name in base if name.startswith("ollama")]
+        non_ollama = [name for name in base if not name.startswith("ollama")]
+        if not needs_vision and "ollama" in ollama_tail:
+            ollama_tail = [name for name in ollama_tail if name != "ollama"] + ["ollama"]
+        base = non_ollama + ollama_tail
         return base
 
     async def __call__(
@@ -914,6 +1280,7 @@ class FixedTaskRouter:
         body: dict[str, Any],
         *,
         generator_family: str = "",
+        generator_model: str = "",
         hard_hint: bool = False,
         repair_round: int = 0,
         fast_chat: bool | None = None,
@@ -921,6 +1288,8 @@ class FixedTaskRouter:
         provider_order: tuple[str, ...] = (),
         remaining_time: Callable[[], float] | None = None,
     ) -> dict[str, Any]:
+        force_fresh = bool(body.get("forceFresh", False))
+        body = {k: v for k, v in body.items() if k != "forceFresh"}
         forwarded_body = body
         use_fast_chat = fast_chat
         use_time_preset = time_preset
@@ -943,12 +1312,50 @@ class FixedTaskRouter:
             hard_hint=hard_hint,
             repair_round=repair_round,
         )
-        chain = provider_order or self.candidate_chain(
-            task_code,
-            generator_family=generator_family,
-            fast_chat=use_fast_chat,
-            time_preset=use_time_preset,
+        gen_family = (
+            self._resolve_model_family(generator_family, generator_model)
+            if (generator_family or generator_model)
+            else ""
         )
+        needs_vision = task_code == M01_OCR or (
+            isinstance(forwarded_body, Mapping) and bool(forwarded_body.get("document"))
+        )
+        if provider_order:
+            chain = list(provider_order)
+            if needs_vision:
+                chain = [
+                    family
+                    for family in chain
+                    if self._supports_capability(family, CAPABILITY_VISION_OCR)
+                ]
+        else:
+            chain = self.candidate_chain(
+                task_code,
+                generator_family=generator_family,
+                generator_model=generator_model,
+                fast_chat=use_fast_chat,
+                time_preset=use_time_preset,
+                require_vision=needs_vision,
+            )
+        cache = self.response_cache
+        cache_key = None
+        if cache is not None and task_code != M11_FLEXIBLE_CHAT:
+            cache_key = cache.key(
+                purpose,
+                task_code,
+                forwarded_body,
+                gen_family or generator_family,
+                list(chain),
+                repair_round,
+                hard_hint,
+            )
+            cached = None if force_fresh else cache.get(cache_key)
+            if cached is not None:
+                cached["cacheHit"] = True
+                cached.pop("usage", None)
+                if self.log is not None:
+                    self.log.emit("ai_cache_hit", purpose=purpose, taskCode=task_code)
+                return cached
         available = [
             family
             for family in chain
@@ -958,7 +1365,13 @@ class FixedTaskRouter:
             # Nếu mọi provider đều đang mở circuit breaker, thử lại các provider có trong dict
             available = [family for family in chain if family in self.providers]
         if not available:
-            if task_code == M06_BLIND_SOLVE and generator_family:
+            if needs_vision:
+                raise AIError(
+                    "provider_unconfigured",
+                    "Chưa có kênh AI hỗ trợ đọc ảnh/PDF "
+                    "(Vision/OCR: Gemini hoặc Ollama Vision) khả dụng.",
+                )
+            if task_code == M06_BLIND_SOLVE and gen_family:
                 raise AIError(
                     "provider_unconfigured",
                     "Chưa có kênh AI khác họ model để giải độc lập. "
@@ -971,6 +1384,7 @@ class FixedTaskRouter:
 
         last_error: AIError | None = None
         quota_error: AIError | None = None
+        same_family_candidate: dict[str, Any] | None = None
         attempted_providers: list[str] = []
         fallback_from: str | None = None
         fallback_reason: str | None = None
@@ -1005,24 +1419,70 @@ class FixedTaskRouter:
                         "chuyển kênh dự phòng nếu còn thời gian.",
                     ) from None
                 self.circuit_breaker.record_success(family)
+                served_model = ""
+                served_family = self._resolve_model_family(family)
                 if isinstance(result, dict):
                     result = dict(result)
+                    served_model = str(result.get("model") or self.provider_models.get(family, ""))
+                    served_family = infer_model_family(family, served_model)
                     result["routedTask"] = task_code
                     result["providerFamily"] = family
+                    result["modelFamily"] = served_family
                     result["attemptedProviders"] = list(attempted_providers)
+                    if task_code == M06_BLIND_SOLVE and gen_family:
+                        is_same_family = served_family == gen_family
+                        result["generatorFamily"] = gen_family
+                        result["crossFamily"] = not is_same_family
+                        result["sameFamilyFallback"] = is_same_family
                     if fallback_from is not None:
                         result["fallbackFrom"] = fallback_from
                         result["fallbackReason"] = fallback_reason
+                if (
+                    task_code == M06_BLIND_SOLVE
+                    and gen_family
+                    and not provider_order
+                    and served_family == gen_family
+                    and idx + 1 < len(available)
+                ):
+                    if same_family_candidate is None and isinstance(result, dict):
+                        same_family_candidate = dict(result)
+                    if fallback_from is None:
+                        fallback_from = family
+                        fallback_reason = (
+                            f"Kênh {family} ({served_model or served_family}) cùng họ "
+                            f"{gen_family}; tiếp tục tìm kênh khác họ."
+                        )
+                    if self.log is not None:
+                        self.log.emit(
+                            "router_fallback",
+                            purpose=purpose,
+                            taskCode=task_code,
+                            fromFamily=family,
+                            toFamily=available[idx + 1],
+                            reason="same_model_family",
+                            servedModel=served_model or None,
+                            modelFamily=served_family,
+                            generatorFamily=gen_family,
+                        )
+                    continue
                 if self.log is not None:
                     self.log.emit(
                         "router_decision",
                         purpose=purpose,
                         taskCode=task_code,
                         providerFamily=family,
+                        modelFamily=served_family,
                         attempt=idx + 1,
-                        generatorFamily=generator_family or None,
+                        generatorFamily=gen_family or None,
+                        crossFamily=(
+                            served_family != gen_family
+                            if task_code == M06_BLIND_SOLVE and gen_family
+                            else None
+                        ),
                         fallbackFrom=fallback_from,
                     )
+                if cache is not None and cache_key is not None and not force_fresh:
+                    cache.put(cache_key, result)
                 return result
             except AIError as error:
                 safe_msg = str(redact_secrets(str(error)))
@@ -1079,12 +1539,28 @@ class FixedTaskRouter:
                     )
                 continue
 
+        if same_family_candidate is not None:
+            same_family_candidate["attemptedProviders"] = list(attempted_providers)
+            if self.log is not None:
+                self.log.emit(
+                    "router_decision",
+                    purpose=purpose,
+                    taskCode=task_code,
+                    providerFamily=same_family_candidate.get("providerFamily"),
+                    modelFamily=same_family_candidate.get("modelFamily"),
+                    attempt=len(attempted_providers),
+                    generatorFamily=gen_family or None,
+                    crossFamily=False,
+                    sameFamilyFallback=True,
+                    fallbackFrom=fallback_from,
+                )
+            return same_family_candidate
         if quota_error is not None:
             raise quota_error
         if last_error is not None:
             if (
                 task_code == M06_BLIND_SOLVE
-                and generator_family
+                and gen_family
                 and last_error.code
                 in {
                     "provider_unavailable",

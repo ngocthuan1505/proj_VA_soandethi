@@ -479,7 +479,7 @@ function ensureHomeStyles() {
     /* Command Center Bento 2.0 */
     .home-kpi-strip {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
     }
     .home-kpi-card {
@@ -833,20 +833,6 @@ export function renderProactiveCardsHTML(digest, state = null) {
     `);
   }
 
-  if (digest.pendingRoomGrading?.count > 0) {
-    cards.push(`
-      <article class="proactive-card is-warn">
-        <div class="proactive-card-head">
-          <h3 class="proactive-card-title">Chấm bài tự luận phòng thi</h3>
-          <span class="pill warn">${digest.pendingRoomGrading.count} bài chờ chấm</span>
-        </div>
-        <p class="proactive-card-msg">Có ${digest.pendingRoomGrading.count} bài làm học sinh cần chấm tay trong ${digest.pendingRoomGrading.rooms?.length || 1} phòng thi.</p>
-        <div class="buttons">
-          <button type="button" class="tiny-btn" data-action="exam-rooms">Mở Phòng thi</button>
-        </div>
-      </article>
-    `);
-  }
 
   if (!cards.length) {
     return `<p class="hint" style="margin:0">Chưa có chiến dịch dở dang hay nhắc rà soát nào. Thầy cô có thể tạo <b>Chiến dịch nhiều đề</b> (ví dụ bộ 10 đề ôn tập) hoặc đặt <b>Nhắc lịch</b> để Trợ lý Cá Voi theo dõi tiến độ giúp.</p>`;
@@ -854,17 +840,7 @@ export function renderProactiveCardsHTML(digest, state = null) {
   return `<div class="home-proactive-grid">${cards.join('')}</div>`;
 }
 
-async function fetchHomeRoomsList(headers = {}) {
-  try {
-    const res = await fetch('/api/rooms', {headers});
-    if (!res.ok) return cachedRooms || [];
-    const data = await res.json();
-    cachedRooms = Array.isArray(data?.rooms) ? data.rooms : [];
-    return cachedRooms;
-  } catch {
-    return cachedRooms || [];
-  }
-}
+async function fetchHomeRoomsList() { return []; }
 
 function pickPreferredActiveRoom(rooms, currentExamId = '') {
   const list = Array.isArray(rooms) ? rooms.filter((r) => r && r.id) : [];
@@ -911,14 +887,6 @@ function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
   if (examsEl) examsEl.textContent = String(kpi.examCount);
   const bankEl = document.querySelector('[data-home-kpi="bank"]');
   if (bankEl && kpi.bankCount != null) bankEl.textContent = String(kpi.bankCount);
-  const roomsEl = document.querySelector('[data-home-kpi="rooms"]');
-  if (roomsEl) roomsEl.textContent = `${kpi.roomCount} / ${kpi.submissionCount}`;
-  const roomsSubEl = document.querySelector('[data-home-kpi-sub="rooms"]');
-  if (roomsSubEl) {
-    roomsSubEl.textContent = kpi.activeOpenRoom
-      ? `Đang mở phòng ${kpi.activeOpenRoom.roomCode} · Bấm vào ngay`
-      : 'Mở phòng thi đang chạy & chấm bài';
-  }
   const remEl = document.querySelector('[data-home-kpi="reminders"]');
   if (remEl) remEl.textContent = String(kpi.reminderCount);
 }
@@ -974,7 +942,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <div class="home-tools-strip" aria-label="Lối tắt công cụ">
               <button type="button" data-action="design-teaching-tools">Ma trận CV 7991 / THPT 2025</button>
               <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
-              <button type="button" data-action="home-open-active-room">Phòng thi đang mở</button>
               <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
               <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
             </div></details>
@@ -1024,11 +991,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <strong class="home-kpi-val" data-home-kpi="bank">${kpi.bankCount != null ? kpi.bankCount : '—'}</strong>
             <span class="home-kpi-sub">Tìm không dấu · Chèn nhanh 1 chạm</span>
           </button>
-          <button type="button" class="home-kpi-card" data-action="home-open-active-room" data-kpi-card="rooms" aria-label="Phòng thi / Bài nộp — Mở phòng thi đang mở">
-            <span class="home-kpi-head"><span class="home-kpi-label">Phòng thi / Bài nộp</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
-            <strong class="home-kpi-val" data-home-kpi="rooms">${kpi.roomCount} / ${kpi.submissionCount}</strong>
-            <span class="home-kpi-sub" data-home-kpi-sub="rooms">${kpi.activeOpenRoom ? `Đang mở phòng ${esc(kpi.activeOpenRoom.roomCode)} · Bấm vào ngay` : 'Mở phòng thi đang chạy &amp; chấm bài'}</span>
-          </button>
           <button type="button" class="home-kpi-card" data-action="open-proactive-center" data-kpi-card="reminders" aria-label="Nhắc việc sắp tới — Mở Trợ lý Chủ động">
             <span class="home-kpi-head"><span class="home-kpi-label">Nhắc việc sắp tới</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
             <strong class="home-kpi-val" data-home-kpi="reminders">${kpi.reminderCount}</strong>
@@ -1056,13 +1018,12 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
               <div class="home-section-head" style="margin-bottom:6px">
                 <div>
                   <h2>Bộ dữ liệu Workshop · Demo tức thì</h2>
-                  <p>Nạp sẵn 6+ đề mẫu BGD 2025, 30+ câu ngân hàng, ma trận, phòng thi WS2025 và bài nộp mà không ghi đè đề riêng của thầy cô.</p>
+                  <p>Nạp sẵn 6+ đề mẫu BGD 2025, 30+ câu ngân hàng, và ma trận mà không ghi đè đề riêng của thầy cô.</p>
                 </div>
               </div>
             </div>
             <div class="home-workshop-actions">
               <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Nạp bộ dữ liệu Workshop</button>
-              <button type="button" class="tiny-btn" data-action="home-open-active-room">Mở Phòng thi</button>
               <button type="button" class="tiny-btn" data-command-palette-trigger>Bảng lệnh (Ctrl+K)</button>
             </div>
           </div>
@@ -1535,7 +1496,6 @@ export async function handleHomeAction(action, node, ctx) {
       const parts = [
         s.exams ? `${s.exams} đề thi` : '',
         s.question_bank ? `${s.question_bank} câu ngân hàng` : '',
-        s.exam_rooms ? `${s.exam_rooms} phòng thi` : '',
       ].filter(Boolean);
       ctx.toast?.(
         data?.already_present
@@ -1581,17 +1541,6 @@ export async function handleHomeAction(action, node, ctx) {
       }
       ctx.openExamInWorkspace(examId);
     }
-    return true;
-  }
-  if (action === 'home-open-active-room') {
-    const headers = ctx?.workspaceHeaders?.() || {};
-    const [{openExamRooms}, rooms] = await Promise.all([
-      import('./exam-rooms.js'),
-      fetchHomeRoomsList(headers),
-    ]);
-    const currentExamId = ctx?.exam?.()?.id || '';
-    const targetRoom = pickPreferredActiveRoom(rooms, currentExamId);
-    await openExamRooms(ctx, {preferredRoomId: targetRoom?.id});
     return true;
   }
   if (action === 'home-school-resources') {
