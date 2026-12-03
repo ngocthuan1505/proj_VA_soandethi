@@ -1079,7 +1079,8 @@ async def _run_matrix_agent_single(
     _validate_full_plan: bool = True,
     ordinal_start: int = 0,
     max_batch_calls: int | None = None,
-    loop_repeat_limit: int = 4,
+    loop_repeat_limit: int | None = None,
+    budget: Any = None,
 ):
     if max_attempts is not None and (type(max_attempts) is not int or not 1 <= max_attempts <= 3):
         raise ValueError("Giới hạn số lần sinh phải từ 1 đến 3 hoặc dùng ngân sách gọi AI.")
@@ -1429,11 +1430,26 @@ async def _run_matrix_agent_single(
                         "saved": False,
                         "timings": _single_timings(),
                     }
+                effective_loop_limit = (
+                    loop_repeat_limit
+                    if loop_repeat_limit is not None
+                    else (4 if max_batch_calls is not None else 0)
+                )
                 if (
-                    loop_repeat_limit > 1
+                    effective_loop_limit > 1
                     and not report.get("ok")
-                    and consecutive_same_errors >= loop_repeat_limit
+                    and consecutive_same_errors >= effective_loop_limit
                 ):
+                    if (
+                        budget is not None
+                        and hasattr(budget, "calls")
+                        and hasattr(budget, "max_calls")
+                        and int(budget.calls) >= int(budget.max_calls)
+                    ):
+                        raise AIError(
+                            "call_budget",
+                            "Đã hết giới hạn lượt gọi AI cho phiên tạo đề.",
+                        )
                     return {
                         "status": "loop_guard_stopped",
                         "generationAttempts": attempts,
@@ -1591,6 +1607,8 @@ async def run_chunked_matrix_agent(
             _validate_full_plan=False,
             ordinal_start=batch_items[0][0],
             max_batch_calls=allocated_batch_calls,
+            loop_repeat_limit=4,
+            budget=budget,
         )
         batch_sec = round(time.perf_counter() - batch_started, 3)
         b_timings = batch_res.get("timings") if isinstance(batch_res.get("timings"), dict) else {}
@@ -1841,6 +1859,7 @@ async def run_matrix_agent(
         _validate_full_plan=target is None,
         ordinal_start=target.ordinal if target is not None else 0,
         max_batch_calls=max_batch_calls,
+        budget=budget,
     )
 
 

@@ -50,7 +50,11 @@ def rich_copy(node, *, depth=0, budget=None):
             result["attrs"]["colwidth"] = widths[:]
     if "content" in node:
         result["content"] = [
-            rich_copy(child, depth=depth + 1, budget=budget) for child in node["content"]
+            rich_copy(child, depth=depth + 1, budget=budget)
+            for child in node["content"]
+            if not (
+                isinstance(child, dict) and child.get("type") == "text" and child.get("text") == ""
+            )
         ]
     if "marks" in node:
         result["marks"] = []
