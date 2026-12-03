@@ -1,3 +1,5 @@
+@import url("./interactions.css");
+@import url("./dark-surfaces.css");
 /* Bố cục khung làm việc, Blue Whale Academic Ocean, thanh điều hướng 1 tầng 56px, trợ lý AI, hộp thoại 2 tầng & responsive. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; overflow-x: clip; }
@@ -4707,6 +4709,7 @@ header.top.document-header{position:relative;height:76px;min-height:76px;align-i
 .fp-symbols{display:flex;flex-wrap:wrap;align-content:flex-start;gap:5px;padding:7px;flex:1;min-width:0;}
 .fp-symbols button,.fp-controls button{height:44px;min-width:48px;padding:5px 10px;border:1px solid #e8e8e8;border-radius:8px;background:white;box-shadow:0 1px 1px #00000008;cursor:pointer;}
 .fp-symbols .katex{font-size:1.25em;pointer-events:none;}
+.fp-symbols button,.fp-controls button{color:var(--ink);}
 .compact-formula math-field::part(virtual-keyboard-toggle){display:none;}
 .fp-symbols button:has(.mtable) .katex{font-size:.85em;}
 .fp-controls [data-fp-command=deleteBackward]{display:flex;align-items:center;justify-content:center;}
@@ -4727,6 +4730,7 @@ body.view-teacher .workspace .paper .option.is-correct-option.is-answer-changed{
 .teaching-nav[open] summary{background:#f1f2f3;}
 .teaching-nav-menu{position:absolute;right:0;top:calc(100% + 8px);width:580px;display:grid;grid-template-columns:1fr 1fr;background:white;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 10px 30px #172b4d20;z-index:200;overflow:hidden;}
 .teaching-nav-menu section{padding:18px;}.teaching-nav-menu section+section{border-left:1px solid #eee;}
+.teaching-nav-menu:not(:has(section+section)){grid-template-columns:1fr;width:min(350px,90vw);}
 .teaching-nav-menu small{display:block;color:#888;margin-bottom:16px;}
 .design-rail .teaching-nav-menu button{display:flex;align-items:flex-start;gap:12px;white-space:normal;width:100%;height:auto;min-height:100px;text-align:left;padding:10px;border-radius:10px;}
 .teaching-nav-menu .ico{flex:none;margin-top:3px;}

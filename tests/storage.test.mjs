@@ -620,7 +620,9 @@ test('sharing.js ẩn đáp án khi sao cộng đồng, bảo toàn render khi H
    assert.ok(modals[0].body.includes('flex-wrap:wrap'));
 
    let communityCalls=0;
-   await openCommunity(ctx,async()=>{
+   resultsEl.addEventListener=()=>{};
+   await openCommunity(ctx,async(path)=>{
+    if(path==='/api/account')return {teamMode:false};
     communityCalls+=1;
     if(communityCalls===1)return {page:2,hasMore:false,exams:[{token:'tok1',title:'Đề cộng đồng',subject:'Toán',grade:'6',questions:2,allowCopy:true}]};
     throw Error('Mất kết nối');

@@ -1,3 +1,4 @@
+@import url("./interactions.css");
 .shared-bar {
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   display: flex;

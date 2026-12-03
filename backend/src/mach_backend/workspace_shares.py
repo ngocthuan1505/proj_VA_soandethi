@@ -93,6 +93,7 @@ class ShareRequest(BaseModel):
     answers: bool = False
     allowCopy: bool = False
     community: bool = False
+    team: bool = False
     consentPublic: bool | None = None
     series: str = Field(default="", max_length=150)
     chapter: str = Field(default="", max_length=200)
@@ -103,7 +104,9 @@ class RevokeRequest(BaseModel):
     token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
-def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, clock=time.time):
+def install_shares(
+    app: FastAPI, connect, owner, read_exam, *, read_file=None, clock=time.time, team_enabled=False
+):
     rendering = asyncio.Semaphore(1)
     if AIError not in app.exception_handlers:
 
@@ -124,6 +127,10 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
             token TEXT NOT NULL, file_id TEXT NOT NULL, data TEXT NOT NULL,
             PRIMARY KEY (token, file_id))""")
         db.execute("CREATE INDEX IF NOT EXISTS shares_owner ON shared_snapshots(owner,exam_id)")
+        if "team_only" not in {r[1] for r in db.execute("PRAGMA table_info(shared_snapshots)")}:
+            db.execute(
+                "ALTER TABLE shared_snapshots ADD COLUMN team_only INTEGER NOT NULL DEFAULT 0"
+            )
         db.execute("""CREATE TABLE IF NOT EXISTS community_listings(
             token TEXT PRIMARY KEY, title TEXT NOT NULL, subject TEXT NOT NULL,
             grade TEXT NOT NULL, question_count INTEGER NOT NULL,
@@ -151,7 +158,16 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
             "ON community_clone_audit(cloner_id, cloned_at DESC)"
         )
 
-    def read(token):
+    def authorize_team(token, request):
+        with connect() as db:
+            row = db.execute(
+                "SELECT team_only FROM shared_snapshots WHERE token=?", (token,)
+            ).fetchone()
+        if row and row[0]:
+            owner(request)
+
+    def read(token, request):
+        authorize_team(token, request)
         if not TOKEN.fullmatch(token):
             raise HTTPException(404, "Liên kết không tồn tại hoặc đã thu hồi.")
         with connect() as db:
@@ -166,6 +182,10 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
 
     def create_snapshot(body, request):
         user_id = owner(request)
+        if body.team and not team_enabled:
+            raise HTTPException(400, "Kho chung cần chế độ có tài khoản.")
+        if body.team and body.community:
+            raise HTTPException(400, "Chọn kho chung hoặc kho cộng đồng.")
         if body.community and body.consentPublic is False:
             raise AIError(
                 "consent_required",
@@ -209,7 +229,9 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
         created = int(clock() * 1000)
         with connect() as db:
             db.execute(
-                "INSERT INTO shared_snapshots VALUES(?,?,?,?,?,0,?,?,?,?)",
+                "INSERT INTO shared_snapshots "
+                "(token,owner,exam_id,revision,created,revoked,answers,allow_copy,snapshot,html) "
+                "VALUES(?,?,?,?,?,0,?,?,?,?)",
                 (
                     token,
                     user_id,
@@ -222,6 +244,8 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
                     content,
                 ),
             )
+            if body.team:
+                db.execute("UPDATE shared_snapshots SET team_only=1 WHERE token=?", (token,))
             for fid, data_uri in audio_files.items():
                 db.execute(
                     "INSERT INTO shared_snapshot_files(token,file_id,data) VALUES(?,?,?)",
@@ -255,6 +279,55 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
             "revision": body.baseRevision,
             "created": created,
             "community": body.community,
+            "team": body.team,
+        }
+
+    @app.get("/api/team-exams")
+    def team_exams(
+        request: Request,
+        q: str = Query("", max_length=120),
+        subject: str = "",
+        grade: str = "",
+        page: int = Query(1, ge=1),
+        mine: bool = False,
+    ):
+        current = owner(request)
+        if not team_enabled:
+            raise HTTPException(400, "Kho chung cần chế độ có tài khoản.")
+        with connect() as db:
+            rows = db.execute(
+                "SELECT token,owner,snapshot,created,allow_copy,answers FROM shared_snapshots "
+                "WHERE team_only=1 AND revoked=0 ORDER BY created DESC,token"
+            ).fetchall()
+        exams = []
+        for token, author, raw, created, allow_copy, answers in rows:
+            exam = json.loads(raw)
+            if mine and author != current:
+                continue
+            if subject and search_text(subject) != search_text(str(exam.get("subject", ""))):
+                continue
+            if grade and str(exam.get("grade", "")) != grade:
+                continue
+            if search_text(q) not in _snapshot_search_blob(raw):
+                continue
+            exams.append(
+                {
+                    "token": token,
+                    "title": exam.get("title", "Đề thi"),
+                    "subject": exam.get("subject", ""),
+                    "grade": exam.get("grade", ""),
+                    "questions": len(exam.get("questions", [])),
+                    "created": created,
+                    "allowCopy": bool(allow_copy),
+                    "answers": bool(answers),
+                    "mine": author == current,
+                }
+            )
+        offset = (page - 1) * PAGE_SIZE
+        return {
+            "exams": exams[offset : offset + PAGE_SIZE],
+            "page": page,
+            "hasMore": len(exams) > offset + PAGE_SIZE,
         }
 
     @app.post("/api/share")
@@ -267,7 +340,8 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
         user_id = owner(request)
         with connect() as db:
             rows = db.execute(
-                "SELECT s.token,s.revision,s.created,s.answers,s.allow_copy,c.token IS NOT NULL "
+                "SELECT s.token,s.revision,s.created,s.answers,s.allow_copy,c.token IS NOT NULL,"
+                "s.team_only "
                 "FROM shared_snapshots s LEFT JOIN community_listings c ON s.token=c.token "
                 "WHERE s.owner=? AND s.exam_id=? AND s.revoked=0 ORDER BY s.created DESC",
                 (user_id, str(examId)),
@@ -282,6 +356,7 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
                     "answers": bool(r[3]),
                     "allowCopy": bool(r[4]),
                     "community": bool(r[5]),
+                    "team": bool(r[6]),
                 }
                 for r in rows
             ]
@@ -533,8 +608,8 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
         return {r[0]: r[1] for r in rows}
 
     @app.get("/api/share/read/{token}")
-    def shared_data(token: str):
-        row = read(token)
+    def shared_data(token: str, request: Request):
+        row = read(token, request)
         files_map = _read_shared_files(token) if row[3] else {}
         return JSONResponse(
             {
@@ -547,7 +622,8 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
         )
 
     @app.get("/api/share/audio/{token}/{file_id}")
-    def shared_audio(token: str, file_id: str):
+    def shared_audio(token: str, file_id: str, request: Request):
+        authorize_team(token, request)
         if not TOKEN.fullmatch(token) or not FILE_ID_RE.fullmatch(file_id):
             raise HTTPException(404, "Tệp nghe không tồn tại hoặc đã thu hồi.")
         with connect() as db:
@@ -574,8 +650,8 @@ def install_shares(app: FastAPI, connect, owner, read_exam, *, read_file=None, c
         )
 
     @app.get("/s/{token}")
-    def view(token: str):
-        row = read(token)
+    def view(token: str, request: Request):
+        row = read(token, request)
         copy = (
             '<a href="/?copy=' + html.escape(token, quote=True) + '">Tạo bản sao riêng</a>'
             if row[3]

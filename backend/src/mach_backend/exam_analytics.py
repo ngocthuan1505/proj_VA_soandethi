@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from difflib import SequenceMatcher
+from fractions import Fraction
 from typing import Any
 
 from fastapi import FastAPI
@@ -48,6 +50,42 @@ ESTIMATED_MINUTES_BY_TYPE_LEVEL: dict[str, tuple[float, float, float, float]] = 
 _VN_TOKEN_RE = re.compile(r"[0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+")
 _MINUTES_RE = re.compile(r"(\d+(?:[.,]\d+)?)")
 _MATRIX_POINT_SUFFIX_RE = re.compile(r"\s*\((?:[\d.,]+\s*đ|chưa có điểm)(?:\s*·\s*#\d+)?\)$")
+_LATEX_FRAC_RE = re.compile(
+    r"^\s*([+-])?\s*\\d?frac\s*\{\s*([+-]?\d+(?:[.,]\d+)?)\s*\}\s*\{\s*([+-]?\d+(?:[.,]\d+)?)\s*\}\s*$"
+)
+_PLAIN_FRAC_RE = re.compile(r"^\s*([+-]?\d+)\s*/\s*([+-]?\d+)\s*$")
+_PLAIN_NUM_RE = re.compile(r"^\s*([+-]?\d+(?:[.,]\d+)?)\s*(%?)\s*$")
+_OPT_PREFIX_RE = re.compile(r"^\s*[A-Fa-f]\s*[.)]\s*")
+_DANGLING_VISUAL_REF_RE = re.compile(
+    r"\b(?:hình\s+vẽ\s+bên|hình\s+bên|đồ\s+thị\s+bên|đồ\s+thị\s+như\s+hình|"
+    r"bảng\s+số\s+liệu\s+(?:trên|bên|sau)|bảng\s+bên|như\s+hình\s+vẽ)\b",
+    re.IGNORECASE,
+)
+_DANGLING_PASSAGE_REF_RE = re.compile(
+    r"\b(?:đoạn\s+văn\s+trên|ngữ\s+liệu\s+trên|bài\s+đọc\s+trên)\b",
+    re.IGNORECASE,
+)
+_OXYZ_ASK_RE = re.compile(
+    r"(?:trong\s+không\s+gian\s+\$?oxyz\$?|hệ\s+tọa\s+độ\s+\$?oxyz\$?)",
+    re.IGNORECASE,
+)
+_SPATIAL_GEOM_ASK_RE = re.compile(
+    r"\b(?:thể\s+tích|diện\s+tích|khoảng\s+cách|góc\s+giữa)\b.*\b(?:khối\s+chóp|hình\s+chóp|"
+    r"khối\s+lăng\s+trụ|hình\s+lăng\s+trụ|mặt\s+phẳng|đường\s+thẳng|mặt\s+cầu)\b",
+    re.IGNORECASE,
+)
+_PROB_ASK_RE = re.compile(
+    r"\b(?:tính|tìm)\s+xác\s+suất\b",
+    re.IGNORECASE,
+)
+_HAS_COORD_OR_EQ_RE = re.compile(r"(?:\([^()\n]*[;,][^()\n]*\)|[=≠<>≤≥]|\\frac|\d+(?:[.,]\d+)?)")
+_TEMPLATE_NUMBER_RE = re.compile(r"(?<![a-zA-Z\u00C0-\u1EFF])[-+]?\d+(?:[.,]\d+)?")
+_TEMPLATE_SINGLE_VAR_RE = re.compile(
+    r"(?<![a-zA-Z0-9\\_\u00C0-\u1EFF])[A-Za-z](?![a-zA-Z0-9\u00C0-\u1EFF])"
+)
+_TEMPLATE_LATEX_CMD_RE = re.compile(r"\\([a-zA-Z]+)")
+_TEMPLATE_TOKEN_RE = re.compile(r"<NUM>|<VAR>|[0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+")
+_VI_SINGLE_LETTER_WORDS = frozenset({"o", "a", "y", "u", "e", "i"})
 
 
 class ExamAnalyticsInput(BaseModel):
@@ -64,6 +102,13 @@ class ExamAnalyticsInput(BaseModel):
     title: str | None = None
     subject: str | None = None
     grade: str | None = None
+    data: list[Any] | dict[str, Any] | None = None
+    quote: dict[str, Any] | str | None = None
+    passages: list[Any] | dict[str, Any] | None = None
+    docs: list[Any] | None = None
+    figures: list[Any] | None = None
+    tables: list[Any] | None = None
+    images: list[Any] | None = None
 
 
 class AnalyzeExamRequest(BaseModel):
@@ -369,6 +414,257 @@ def _normalize_vietnamese_tokens(text: str) -> set[str]:
     return {tok for tok in tokens if tok}
 
 
+def _normalize_exact_stem(text: str) -> str:
+    nfc = unicodedata.normalize("NFC", str(text or "")).casefold()
+    cleaned = re.sub(r"[\s$.,;:!?()\[\]{}]+", " ", nfc).strip()
+    return cleaned
+
+
+def _template_skeleton_tokens(text: str) -> tuple[list[str], int]:
+    """Chuẩn hóa câu hỏi về khung cấu trúc `<NUM>`/`<VAR>` để bắt cặp câu đổi số cùng mẫu."""
+    nfc = unicodedata.normalize("NFC", str(text or ""))
+    if not nfc.strip():
+        return [], 0
+    placeholders = 0
+
+    # Giữ lại tên lệnh LaTeX (như frac, sqrt, sin, cos, vec) trước khi thay biến 1 ký tự
+    protected = _TEMPLATE_LATEX_CMD_RE.sub(lambda m: f" {m.group(1)} ", nfc)
+    protected = protected.replace("$", " ")
+
+    def _sub_num(_m: re.Match[str]) -> str:
+        nonlocal placeholders
+        placeholders += 1
+        return " <NUM> "
+
+    with_nums = _TEMPLATE_NUMBER_RE.sub(_sub_num, protected)
+
+    def _sub_var(m: re.Match[str]) -> str:
+        nonlocal placeholders
+        ch = m.group(0)
+        # Không thay từ đơn tiếng Việt thường gặp viết thường ở ngoài ngữ cảnh toán
+        if (
+            ch.islower()
+            and ch in _VI_SINGLE_LETTER_WORDS
+            and ch not in {"x", "y", "z", "t", "m", "n", "k", "p", "q", "r", "a", "b", "c", "i"}
+        ):
+            return ch
+        # Chỉ xem 'a', 'i', 'e', 'o', 'u' viết thường là biến nếu xuất hiện cạnh toán tử/số
+        if ch in {"o", "e", "u"}:
+            return ch
+        placeholders += 1
+        return " <VAR> "
+
+    with_vars = _TEMPLATE_SINGLE_VAR_RE.sub(_sub_var, with_nums)
+    raw_tokens = _TEMPLATE_TOKEN_RE.findall(with_vars)
+    tokens = [tok if tok in {"<NUM>", "<VAR>"} else tok.casefold() for tok in raw_tokens]
+    return tokens, placeholders
+
+
+def _parse_canonical_option_number(raw_opt: str) -> Fraction | None:
+    """Chuyển phương án số / phân số / phần trăm về Fraction chuẩn để bắt trùng giá trị."""
+    cleaned = _OPT_PREFIX_RE.sub("", str(raw_opt or "")).strip()
+    if cleaned.startswith("$$") and cleaned.endswith("$$") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    elif cleaned.startswith("$") and cleaned.endswith("$") and len(cleaned) > 2:
+        cleaned = cleaned[1:-1].strip()
+    elif cleaned.startswith(r"\(") and cleaned.endswith(r"\)") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    cleaned = cleaned.replace("{,}", ".").strip()
+    if not cleaned:
+        return None
+    m_frac = _LATEX_FRAC_RE.match(cleaned)
+    if m_frac:
+        sign_str, num_str, den_str = m_frac.groups()
+        try:
+            num = Fraction(num_str.replace(",", "."))
+            den = Fraction(den_str.replace(",", "."))
+            if den == 0:
+                return None
+            val = num / den
+            return -val if sign_str == "-" else val
+        except (ValueError, ZeroDivisionError):
+            return None
+    m_plain_frac = _PLAIN_FRAC_RE.match(cleaned)
+    if m_plain_frac:
+        try:
+            den_int = int(m_plain_frac.group(2))
+            if den_int == 0:
+                return None
+            return Fraction(int(m_plain_frac.group(1)), den_int)
+        except ValueError:
+            return None
+    m_num = _PLAIN_NUM_RE.match(cleaned)
+    if m_num:
+        num_str, pct = m_num.groups()
+        try:
+            val = Fraction(num_str.replace(",", "."))
+            return val / 100 if pct == "%" else val
+        except ValueError:
+            return None
+    return None
+
+
+def _normalize_option_text(raw_opt: str) -> str:
+    cleaned = _OPT_PREFIX_RE.sub("", unicodedata.normalize("NFC", str(raw_opt or ""))).strip()
+    cleaned = cleaned.replace("$", "").replace(r"\(", "").replace(r"\)", "")
+    cleaned = re.sub(r"\s+", "", cleaned).casefold()
+    return cleaned
+
+
+def _detect_multiple_valid_options(question: dict[str, Any], qtype: str) -> tuple[int, int] | None:
+    """Phát hiện 2 phương án MCQ trùng nội dung/giá trị số hoặc cùng được đối chiếu đánh là đúng."""
+    if qtype != "mcq":
+        return None
+    options = question.get("options")
+    if not isinstance(options, list) or len(options) < 2:
+        return None
+    seen_text: dict[str, int] = {}
+    seen_num: dict[Fraction, int] = {}
+    for opt_idx, raw_opt in enumerate(options):
+        if not isinstance(raw_opt, str) or not raw_opt.strip():
+            continue
+        norm_text = _normalize_option_text(raw_opt)
+        if norm_text:
+            if norm_text in seen_text:
+                return seen_text[norm_text], opt_idx
+            seen_text[norm_text] = opt_idx
+        canon_num = _parse_canonical_option_number(raw_opt)
+        if canon_num is not None:
+            if canon_num in seen_num:
+                return seen_num[canon_num], opt_idx
+            seen_num[canon_num] = opt_idx
+    ind = question.get("independentCheck")
+    if isinstance(ind, dict) and isinstance(ind.get("optionVerdicts"), list):
+        correct_indices: list[int] = []
+        for v_idx, verdict in enumerate(ind["optionVerdicts"]):
+            if verdict is True:
+                correct_indices.append(v_idx)
+            elif isinstance(verdict, str):
+                low = verdict.strip().casefold()
+                if low in {"correct", "true", "đúng", "dung"} or low.startswith(
+                    ("đúng", "correct")
+                ):
+                    correct_indices.append(v_idx)
+        if len(correct_indices) >= 2:
+            return correct_indices[0], correct_indices[1]
+    return None
+
+
+def _rich_doc_has_visual(node: Any, depth: int = 0) -> bool:
+    if not isinstance(node, dict) or depth > 64:
+        return False
+    if node.get("type") in {"image", "table"}:
+        return True
+    children = node.get("content")
+    if isinstance(children, list):
+        return any(_rich_doc_has_visual(child, depth + 1) for child in children)
+    return False
+
+
+def _exam_has_passages(exam: dict[str, Any]) -> bool:
+    raw = exam.get("passages")
+    if isinstance(raw, list):
+        return any(
+            (isinstance(item, dict) and str(item.get("text") or item.get("content") or "").strip())
+            or (isinstance(item, str) and item.strip())
+            for item in raw
+        )
+    if isinstance(raw, dict):
+        return any(
+            (isinstance(val, dict) and str(val.get("text") or val.get("content") or "").strip())
+            or (isinstance(val, str) and val.strip())
+            for val in raw.values()
+        )
+    return False
+
+
+def _exam_has_docs(exam: dict[str, Any]) -> bool:
+    raw = exam.get("docs")
+    if not isinstance(raw, list):
+        return False
+    for doc in raw:
+        if isinstance(doc, dict):
+            if str(doc.get("text") or doc.get("content") or "").strip():
+                return True
+            pages = doc.get("pages")
+            if isinstance(pages, list) and any(
+                isinstance(p, dict) and str(p.get("text") or "").strip() for p in pages
+            ):
+                return True
+        elif isinstance(doc, str) and doc.strip():
+            return True
+    return False
+
+
+def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> str | None:
+    """Rà soát dấu hiệu thiếu giả thiết (mất hình/bảng/ngữ liệu hoặc thiếu dữ kiện định lượng)."""
+    stem = _stem_text(question).strip()
+    if not stem:
+        return None
+    has_tables = isinstance(question.get("tables"), list) and len(question["tables"]) > 0
+    has_figures = isinstance(question.get("figures"), list) and len(question["figures"]) > 0
+    raw_exam_data = exam.get("data")
+    has_exam_data = (isinstance(raw_exam_data, list) and len(raw_exam_data) > 0) or (
+        isinstance(raw_exam_data, dict) and len(raw_exam_data) > 0
+    )
+    has_exam_visual = any(
+        isinstance(exam.get(k), list) and len(exam[k]) > 0 for k in ("figures", "tables", "images")
+    )
+    has_visual = bool(
+        question.get("figure")
+        or has_figures
+        or question.get("image")
+        or question.get("images")
+        or question.get("table")
+        or has_tables
+        or question.get("dataLinked")
+        or has_exam_data
+        or has_exam_visual
+        or _rich_doc_has_visual(question.get("richDoc"))
+        or _rich_doc_has_visual(question.get("stemDoc"))
+    )
+    raw_quote = exam.get("quote")
+    has_exam_quote = (
+        isinstance(raw_quote, dict) and bool(str(raw_quote.get("text") or "").strip())
+    ) or (isinstance(raw_quote, str) and bool(raw_quote.strip()))
+    has_passage = bool(
+        question.get("passageId")
+        or question.get("passageText")
+        or question.get("groupId")
+        or has_exam_quote
+        or _exam_has_passages(exam)
+        or _exam_has_docs(exam)
+    )
+    if _DANGLING_VISUAL_REF_RE.search(stem) and not has_visual and not has_passage:
+        return "đề bài nhắc tới hình vẽ/đồ thị/bảng nhưng không đính kèm hình hay bảng dữ kiện"
+    if _DANGLING_PASSAGE_REF_RE.search(stem) and not has_passage:
+        return "đề bài nhắc tới ngữ liệu/đoạn văn trên nhưng chưa gắn đoạn ngữ liệu"
+    if has_visual or has_passage:
+        return None
+
+    # Kiểm câu Toán định lượng (Oxyz / hình không gian / xác suất) thiếu hoàn toàn dữ kiện
+    has_quant_data = bool(_HAS_COORD_OR_EQ_RE.search(stem))
+    if not has_quant_data:
+        if _OXYZ_ASK_RE.search(stem) and re.search(
+            r"\b(?:tính|tìm|xác\s+định)\b", stem, re.IGNORECASE
+        ):
+            return (
+                "bài toán Oxyz yêu cầu tính/tìm nhưng thiếu tọa độ điểm "
+                "hoặc phương trình mặt phẳng/đường thẳng"
+            )
+        if _SPATIAL_GEOM_ASK_RE.search(stem):
+            return (
+                "bài toán hình học không gian yêu cầu tính đại lượng "
+                "nhưng thiếu độ dài cạnh, góc hoặc chiều cao"
+            )
+        if _PROB_ASK_RE.search(stem):
+            return (
+                "bài toán xác suất yêu cầu tính xác suất "
+                "nhưng thiếu số liệu, số phần tử hoặc xác suất thành phần"
+            )
+    return None
+
+
 def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
     """Phân tích chất lượng đề thi trong bộ nhớ, thời gian chạy mục tiêu <20ms."""
     raw_questions = exam.get("questions")
@@ -412,10 +708,17 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
     approved_count = 0
     issues: list[dict[str, Any]] = []
     token_sets: list[set[str]] = []
+    exact_stems: list[str] = []
+    skeleton_data: list[tuple[list[str], int]] = []
+    qtypes: list[str] = []
+    question_ids: list[str] = []
 
     for idx, (q, group, pts) in enumerate(zip(questions, groups, points, strict=True)):
         qtype = _normalize_qtype(q)
         level = _normalize_level(q)
+        q_id = str(q.get("id") or f"q-{idx + 1}")
+        qtypes.append(qtype)
+        question_ids.append(q_id)
         if not group or group == primary_track:
             effective_points.append(pts)
             level_counts[level] += 1
@@ -516,7 +819,41 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                 }
             )
 
-        token_sets.append(_normalize_vietnamese_tokens(_stem_text(q)))
+        dup_opt_pair = _detect_multiple_valid_options(q, qtype)
+        if dup_opt_pair is not None:
+            opt_a, opt_b = dup_opt_pair
+            lbl_a = MCQ_LETTERS[opt_a] if opt_a < len(MCQ_LETTERS) else str(opt_a + 1)
+            lbl_b = MCQ_LETTERS[opt_b] if opt_b < len(MCQ_LETTERS) else str(opt_b + 1)
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "multiple_valid_options",
+                    "message": (
+                        f"Câu {idx + 1}: Phương án {lbl_a} và {lbl_b} trùng nội dung/giá trị "
+                        "hoặc cùng được nhận định đúng (nguy cơ có từ 2 đáp án hợp lý)."
+                    ),
+                    "questionIndex": idx,
+                    "questionId": q_id,
+                    "optionIndices": [opt_a, opt_b],
+                }
+            )
+
+        premise_warn = _detect_missing_premise(q, exam)
+        if premise_warn is not None:
+            issues.append(
+                {
+                    "severity": "warn",
+                    "code": "missing_premise",
+                    "message": f"Câu {idx + 1}: Nghi thiếu giả thiết ({premise_warn}).",
+                    "questionIndex": idx,
+                    "questionId": q_id,
+                }
+            )
+
+        stem_txt = _stem_text(q)
+        token_sets.append(_normalize_vietnamese_tokens(stem_txt))
+        exact_stems.append(_normalize_exact_stem(stem_txt))
+        skeleton_data.append(_template_skeleton_tokens(stem_txt))
 
     effective_question_count = len(effective_points)
     total_points_rounded = round(math.fsum(effective_points), 4)
@@ -598,13 +935,14 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
-    # Phát hiện câu trùng lặp (Jaccard >= 0.65); giới hạn tối đa 15 cặp trong issues để tránh spam
+    # Phát hiện câu trùng nguyên văn, tương đồng cao và đổi số cùng mẫu (<NUM>/<VAR>)
     max_duplicate_issues = 15
     duplicates: list[dict[str, Any]] = []
     for i in range(total_questions):
         s1 = token_sets[i]
         if len(s1) < 2:
             continue
+        sk1, ph1 = skeleton_data[i]
         for j in range(i + 1, total_questions):
             s2 = token_sets[j]
             if len(s2) < 2:
@@ -612,17 +950,58 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             union_len = len(s1 | s2)
             if union_len == 0:
                 continue
-            sim = len(s1 & s2) / union_len
-            if sim >= 0.65:
-                sim_rounded = round(sim, 4)
-                duplicates.append({"q1Index": i, "q2Index": j, "similarity": sim_rounded})
+            raw_sim = len(s1 & s2) / union_len
+            same_type = qtypes[i] == qtypes[j]
+
+            match_type: str | None = None
+            sim_score = raw_sim
+            if exact_stems[i] and exact_stems[i] == exact_stems[j]:
+                match_type = "exact"
+                sim_score = 1.0
+            else:
+                sk_sim = 0.0
+                sk2, ph2 = skeleton_data[j]
+                if same_type and ph1 >= 1 and ph2 >= 1 and len(sk1) >= 5 and len(sk2) >= 5:
+                    len_ratio = min(len(sk1), len(sk2)) / max(len(sk1), len(sk2))
+                    if len_ratio >= 0.75:
+                        sk_sim = SequenceMatcher(None, sk1, sk2, autojunk=False).ratio()
+                if sk_sim >= 0.82 and (
+                    raw_sim < 0.65 or (sk_sim >= 0.88 and sk_sim > raw_sim + 0.05)
+                ):
+                    match_type = "template_clone"
+                    sim_score = sk_sim
+                elif raw_sim >= 0.85 or (same_type and raw_sim >= 0.65):
+                    match_type = "near_duplicate"
+                    sim_score = raw_sim
+
+            if match_type is not None:
+                sim_rounded = round(sim_score, 4)
+                duplicates.append(
+                    {
+                        "q1Index": i,
+                        "q2Index": j,
+                        "q1Id": question_ids[i],
+                        "q2Id": question_ids[j],
+                        "matchType": match_type,
+                        "similarity": sim_rounded,
+                    }
+                )
                 if len(duplicates) <= max_duplicate_issues:
+                    if match_type == "exact":
+                        kind_msg = "trùng nguyên văn"
+                    elif match_type == "template_clone":
+                        kind_msg = "trùng mẫu đổi số (<NUM>/<VAR>)"
+                    else:
+                        kind_msg = "có độ tương đồng cao"
                     issues.append(
                         {
                             "severity": "warn",
                             "code": "duplicate_question",
+                            "matchType": match_type,
+                            "q1Id": question_ids[i],
+                            "q2Id": question_ids[j],
                             "message": (
-                                f"Câu {i + 1} và Câu {j + 1} có độ tương đồng cao "
+                                f"Câu {i + 1} và Câu {j + 1} {kind_msg} "
                                 f"({round(sim_rounded * 100, 1)}%)."
                             ),
                             "questionIndex": j,

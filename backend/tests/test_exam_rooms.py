@@ -1097,12 +1097,15 @@ def test_analytics_max_score_not_shadowed_and_top_level_exam_audio(tmp_path: Pat
 def test_local_workspace_serves_exam_room_html_only_among_assets_html(tmp_path: Path) -> None:
     from mach_backend.local_workspace import create_app
 
-    client = TestClient(create_app(tmp_path))
-    room_html = client.get("/assets/exam-room.html")
-    assert room_html.status_code == 200
-    assert "/assets/exam-room.js" in room_html.text
-    assert "student-room-app" in room_html.text
-    assert client.get("/assets/team-login.html").status_code == 404
+    with TestClient(create_app(tmp_path)) as client:
+        for retired_ui in ("/assets/exam-room.html", "/assets/exam-room.js", "/exam-rooms.js"):
+            redirect = client.get(retired_ui, follow_redirects=False)
+            assert redirect.status_code == 303
+            assert redirect.headers["location"] == "/#home"
+        rooms_api = client.get("/api/rooms")
+        assert rooms_api.status_code == 410
+        assert rooms_api.json()["code"] == "feature_removed"
+        assert client.get("/assets/team-login.html").status_code == 404
 
 
 def test_room_open_blocks_incomplete_or_disagreeing_exams_with_422(tmp_path: Path) -> None:
