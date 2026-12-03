@@ -1882,3 +1882,7 @@ Giáo viên tải đề mẫu từ bàn soạn PC. Moodle 4.5.16+ nhập bốn c
 ### 03/12/2026 · BE11 · Chấm Đúng/Sai theo ma trận khi xuất Moodle
 
 Mẫu Toán có thang chấm theo bậc trước đây đi qua dạng ghép cặp và bị Moodle chia đều. Đã phân biệt hai cách chấm khi xuất. Moodle thật xác nhận 3/4 ý đúng cho 0,50 hoặc 0,75 tùy quy tắc. Mẫu theo bậc hiển thị một lựa chọn tổ hợp a–d. Bộ pytest BE11 đạt 25 ca gồm kiểm cả 16 khóa × 16 tổ hợp trả lời. Tệp mẫu và cách kiểm lại ở [bằng chứng BE11](../testing/evidence/be11/README.md). Chờ review độc lập.
+
+### 03/12/2026 · BE07 · Hủy lượt đang sinh từ bàn soạn
+
+Ngắt SSE khi chờ model hoặc khi đang gửi tiến độ từng lô từng để yêu cầu AI tiếp tục chạy. Đã buộc các lô thuộc cùng lượt dừng và đợi dọn xong trước khi đóng luồng. Phép thử HTTP thật trên Windows dùng Uvicorn, HTTPX và SQLite tạm: nhận batch_started rồi đóng kết nối khi ba lô M05 đang chờ. Sau khi ngắt còn 0 lô, đề vẫn revision 1 với 0 câu, không gọi giải độc lập. Model trong phép kiểm là mô phỏng có thể hủy, chưa đo số token nhà cung cấp tính cho phần đã gửi. Hai ca ngắt và các bộ hồi quy liên quan đạt 39/39, Ruff và ty đạt. Chờ review độc lập.
