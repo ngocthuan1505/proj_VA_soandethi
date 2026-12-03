@@ -1614,6 +1614,38 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         explicit_turn_grounding = request.selectedSources is not None
         source_ctx: list[JsonValue] = []
         other_ctx: list[JsonValue] = []
+
+        def _is_explicit_turn_excluded_source(item: Any, selected_ids: set[str]) -> bool:
+            if _is_source_dict(item):
+                return True
+            if not isinstance(item, dict):
+                return False
+            sid = str(item.get("docId") or item.get("sourceId") or item.get("id") or "").strip()
+            has_source_origin = any(
+                k in item for k in ("catalog", "sample", "sourceOrigin", "communityToken")
+            )
+            if has_source_origin:
+                return True
+            kind_val = str(item.get("kind") or "").strip().casefold()
+            if kind_val in {
+                "source",
+                "document",
+                "doc",
+                "catalog",
+                "sample",
+                "catalog-source",
+                "sample-source",
+            }:
+                return True
+            if (
+                sid
+                and sid in exam_docs_by_id
+                and sid not in selected_ids
+                and kind_val not in {"question", "exam", "matrix"}
+            ):
+                return True
+            return False
+
         if explicit_turn_grounding:
             grounding = prepare_turn_source_grounding(
                 request.text,
@@ -1627,7 +1659,16 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             turn_selected_sources = grounding["selectedSources"]
             turn_citations = grounding["citations"]
             missing_evidence = grounding["missingEvidence"]
-            other_ctx = [item for item in raw_context if not _is_source_dict(item)]
+            turn_selected_ids = {
+                str(s.get("sourceId") or "").strip()
+                for s in turn_selected_sources
+                if isinstance(s, dict) and str(s.get("sourceId") or "").strip()
+            }
+            other_ctx = [
+                item
+                for item in raw_context
+                if not _is_explicit_turn_excluded_source(item, turn_selected_ids)
+            ]
             source_ctx = list(grounding["contextFragments"])
             no_matching_fragments = missing_evidence
         else:
