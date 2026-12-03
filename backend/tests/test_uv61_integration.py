@@ -302,11 +302,9 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
         assert done2["message"] == "Dự phòng Gemini OK"
         assert done2["providerUsed"] == "gemini_flash"
         assert done2["fallbackFrom"] == "agy"
-        assert done2["attemptedProviders"] == [
-            "agy",
-            "deepseek_chat",
-            "deepseek_reasoner",
-            "gemini_flash",
+        assert done2["attemptedProviders"] == ["agy", "deepseek_chat", "gemini_flash"]
+        assert [name for name in calls if name.startswith("deepseek:")] == [
+            "deepseek:deepseek-v4.1-flash"
         ]
         reset_shared_circuit_breaker()
 
