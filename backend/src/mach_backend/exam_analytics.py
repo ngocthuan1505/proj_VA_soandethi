@@ -543,18 +543,35 @@ def _detect_multiple_valid_options(question: dict[str, Any], qtype: str) -> tupl
     return None
 
 
+def _rich_doc_has_visual(node: Any, depth: int = 0) -> bool:
+    if not isinstance(node, dict) or depth > 64:
+        return False
+    if node.get("type") in {"image", "table"}:
+        return True
+    children = node.get("content")
+    if isinstance(children, list):
+        return any(_rich_doc_has_visual(child, depth + 1) for child in children)
+    return False
+
+
 def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> str | None:
     """Rà soát dấu hiệu thiếu giả thiết (mất hình/bảng/ngữ liệu hoặc thiếu dữ kiện định lượng)."""
     stem = _stem_text(question).strip()
     if not stem:
         return None
+    has_tables = isinstance(question.get("tables"), list) and len(question["tables"]) > 0
+    has_figures = isinstance(question.get("figures"), list) and len(question["figures"]) > 0
+    has_exam_data = isinstance(exam.get("data"), list) and len(exam["data"]) > 0
     has_visual = bool(
         question.get("figure")
+        or has_figures
         or question.get("image")
         or question.get("images")
         or question.get("table")
+        or has_tables
         or question.get("dataLinked")
-        or (isinstance(question.get("richDoc"), dict) and '"image"' in str(question.get("richDoc")))
+        or has_exam_data
+        or _rich_doc_has_visual(question.get("richDoc"))
     )
     has_passage = bool(
         question.get("passageId")

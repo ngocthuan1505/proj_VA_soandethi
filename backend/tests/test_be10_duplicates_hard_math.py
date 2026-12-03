@@ -295,7 +295,73 @@ def test_be10_math12_five_question_suite_hard_geometry_bayes_missing_premise_and
     assert ("multiple_valid_options", "q-ind-two-correct") in extra_codes
     assert ("missing_premise", "q-missing-figure") in extra_codes
 
-    # 5) Kiểm qua API POST /api/exams/analyze
+    # 5) Hồi quy: câu hợp lệ có `tables` (mảng), `richDoc` chứa bảng/ảnh hoặc `exam.data`
+    # tuyệt đối không bị báo oan `missing_premise`
+    visual_ok_exam = {
+        "title": "Kiểm không báo oan câu có bảng/ảnh hợp lệ",
+        "minutes": 20,
+        "targetPoints": 3.0,
+        "questions": [
+            {
+                "id": "q-has-tables-array",
+                "type": "mcq",
+                "level": 1,
+                "points": 1.0,
+                "stem": "Dựa vào bảng số liệu trên, tìm trung vị của mẫu số liệu ghép nhóm.",
+                "tables": [
+                    {
+                        "headers": ["Nhóm", "Tần số"],
+                        "rows": [["[0; 10)", "4"], ["[10; 20)", "6"]],
+                    }
+                ],
+                "options": ["$11$", "$12$", "$13$", "$14$"],
+                "answer": 1,
+                "explanation": "Tính từ bảng ghép nhóm.",
+            },
+            {
+                "id": "q-has-richdoc-table",
+                "type": "mcq",
+                "level": 1,
+                "points": 1.0,
+                "stem": "Quan sát bảng bên và cho biết giá trị lớn nhất.",
+                "richDoc": {
+                    "type": "doc",
+                    "content": [
+                        {
+                            "type": "table",
+                            "content": [],
+                        }
+                    ],
+                },
+                "options": ["$1$", "$2$", "$3$", "$4$"],
+                "answer": 2,
+                "explanation": "Đọc từ bảng trong richDoc.",
+            },
+            {
+                "id": "q-has-richdoc-image",
+                "type": "mcq",
+                "level": 1,
+                "points": 1.0,
+                "stem": "Quan sát đồ thị bên, hàm số đồng biến trên khoảng nào?",
+                "richDoc": {
+                    "type": "doc",
+                    "content": [
+                        {
+                            "type": "image",
+                            "attrs": {"src": "data:image/png;base64,iVBORw0KGgo="},
+                        }
+                    ],
+                },
+                "options": ["$(-1; 1)$", "$(1; 3)$", "$(-\\infty; -1)$", "$(3; +\\infty)$"],
+                "answer": 0,
+                "explanation": "Đọc từ ảnh đồ thị trong richDoc.",
+            },
+        ],
+    }
+    visual_ok_report = analyze_exam(visual_ok_exam)
+    assert not any(i["code"] == "missing_premise" for i in visual_ok_report["issues"])
+
+    # 6) Kiểm qua API POST /api/exams/analyze
     with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
         res = client.post("/api/exams/analyze", json={"exam": exam})
         assert res.status_code == 200, res.text
