@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_sources import is_teacher_owned_source
+from mach_backend.local_documents import parse_page_range
 from mach_backend.source_policy import require_citable_source
 
 _CREATE_TURNS_SQL = """
@@ -123,6 +124,37 @@ def _content_bigrams(text: str) -> set[tuple[str, str]]:
     }
 
 
+def _resolve_allowed_pages(
+    raw_item: Mapping[str, Any],
+    server_doc: Mapping[str, Any] | None,
+    *,
+    source_id: str,
+    assistant_source_pages: Mapping[str, Any] | None = None,
+) -> set[int] | None:
+    """Lấy tập trang cho phép theo `selectedPages`, `pageRange` hoặc `assistantSourcePages`."""
+    if raw_item.get("selectedPages") is not None:
+        return set(parse_page_range(raw_item.get("selectedPages")))
+    raw_range = raw_item.get("pageRange")
+    if raw_range is not None:
+        if not isinstance(raw_range, str) or raw_range.strip():
+            return set(parse_page_range(raw_range))
+    if (
+        isinstance(assistant_source_pages, Mapping)
+        and source_id in assistant_source_pages
+        and assistant_source_pages[source_id] is not None
+    ):
+        mapped = assistant_source_pages[source_id]
+        if not isinstance(mapped, str) or mapped.strip():
+            return set(parse_page_range(mapped))
+    if isinstance(server_doc, Mapping):
+        if server_doc.get("selectedPages") is not None:
+            return set(parse_page_range(server_doc.get("selectedPages")))
+        doc_range = server_doc.get("pageRange")
+        if doc_range is not None and (not isinstance(doc_range, str) or doc_range.strip()):
+            return set(parse_page_range(doc_range))
+    return None
+
+
 def _extract_segments_from_source(
     source_id: str,
     source_name: str,
@@ -130,8 +162,12 @@ def _extract_segments_from_source(
     kind: str,
     raw_item: dict[str, Any],
     server_doc: dict[str, Any] | None,
+    *,
+    allowed_pages: set[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Tách đoạn/trang có thể trích dẫn từ đúng 1 nguồn được chọn ở lượt hiện tại."""
+    if allowed_pages is not None and not allowed_pages:
+        return []
     segments: list[dict[str, Any]] = []
     explicit_page = (
         raw_item.get("page") or raw_item.get("pageNumber") or raw_item.get("page_number")
@@ -152,6 +188,10 @@ def _extract_segments_from_source(
             if not txt:
                 continue
             pno = int(page.get("number") or p_idx)
+            if page_num is not None and pno != page_num:
+                continue
+            if allowed_pages is not None and pno not in allowed_pages:
+                continue
             p_sec = str(page.get("title") or section or "").strip()
             segments.append(
                 {
@@ -176,13 +216,16 @@ def _extract_segments_from_source(
             for p_idx, para in enumerate(
                 [p.strip() for p in re.split(r"\n{2,}", direct_text) if p.strip()], 1
             ):
+                pno = page_num if page_num is not None else p_idx
+                if allowed_pages is not None and pno not in allowed_pages:
+                    continue
                 segments.append(
                     {
                         "sourceId": source_id,
                         "sourceName": source_name,
                         "sourceVersion": source_version,
                         "kind": kind,
-                        "page": page_num if page_num is not None else p_idx,
+                        "page": pno,
                         "section": section,
                         "text": para,
                     }
@@ -199,6 +242,8 @@ def _extract_segments_from_source(
                     pno = int(page.get("number") or p_idx)
                     if page_num is not None and pno != page_num:
                         continue
+                    if allowed_pages is not None and pno not in allowed_pages:
+                        continue
                     segments.append(
                         {
                             "sourceId": source_id,
@@ -211,17 +256,19 @@ def _extract_segments_from_source(
                         }
                     )
             elif isinstance(server_doc.get("text"), str) and server_doc["text"].strip():
-                segments.append(
-                    {
-                        "sourceId": source_id,
-                        "sourceName": source_name,
-                        "sourceVersion": source_version,
-                        "kind": kind,
-                        "page": page_num or 1,
-                        "section": section,
-                        "text": server_doc["text"].strip(),
-                    }
-                )
+                pno = page_num or 1
+                if allowed_pages is None or pno in allowed_pages:
+                    segments.append(
+                        {
+                            "sourceId": source_id,
+                            "sourceName": source_name,
+                            "sourceVersion": source_version,
+                            "kind": kind,
+                            "page": pno,
+                            "section": section,
+                            "text": server_doc["text"].strip(),
+                        }
+                    )
     return segments
 
 
@@ -249,6 +296,7 @@ def prepare_turn_source_grounding(
     strict_teacher: bool,
     source_send_consent: bool | None,
     fallback_consent: bool,
+    assistant_source_pages: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Chuẩn hóa bộ nguồn của riêng lượt hỏi hiện tại và dựng danh sách trích dẫn [1], [2]."""
     effective_consent = (
@@ -304,17 +352,30 @@ def prepare_turn_source_grounding(
             or "teacher_source"
         ).strip()
 
-        normalized_refs.append(
-            {
-                "sourceId": source_id,
-                "sourceName": source_name,
-                "sourceVersion": source_version,
-                "kind": kind,
-            }
+        allowed_pages = _resolve_allowed_pages(
+            raw_item,
+            server_doc,
+            source_id=source_id,
+            assistant_source_pages=assistant_source_pages,
         )
+        ref_entry: dict[str, Any] = {
+            "sourceId": source_id,
+            "sourceName": source_name,
+            "sourceVersion": source_version,
+            "kind": kind,
+        }
+        if allowed_pages is not None:
+            ref_entry["selectedPages"] = sorted(allowed_pages)
+        normalized_refs.append(ref_entry)
         all_segments.extend(
             _extract_segments_from_source(
-                source_id, source_name, source_version, kind, raw_item, server_doc
+                source_id,
+                source_name,
+                source_version,
+                kind,
+                raw_item,
+                server_doc,
+                allowed_pages=allowed_pages,
             )
         )
 
