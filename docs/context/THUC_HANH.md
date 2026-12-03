@@ -1878,3 +1878,7 @@ Giáo viên tải đề mẫu từ bàn soạn PC. Moodle 4.5.16+ nhập bốn c
 ### 03/12/2026 · BE09 · Nạp lại ma trận từ kho mẫu cá nhân
 
 Đã tái hiện lỗi 422 khi lưu ma trận có mức độ từng ý Đúng/Sai. API lưu và đọc lại 22 câu từ 108 ô số liệu của ma trận Toán, giữ điểm ba phần 3/4/3, mức độ từng ý, chương và yêu cầu. Sửa mẫu bằng dữ liệu sai trả 422 và giữ bản trước. Ma trận thập phân được đọc lại từ kho rồi duyệt, giữ 0,40 và 9,60 điểm. Kiểm thử dùng số liệu đã chép từ ảnh, không gọi OCR hoặc model thật trong lượt này. Ba bộ pytest liên quan đạt 36/36, Ruff và ty đạt. Chờ review độc lập.
+
+### 03/12/2026 · BE11 · Chấm Đúng/Sai theo ma trận khi xuất Moodle
+
+Mẫu Toán có thang chấm theo bậc trước đây đi qua dạng ghép cặp và bị Moodle chia đều. Đã phân biệt hai cách chấm khi xuất. Moodle thật xác nhận 3/4 ý đúng cho 0,50 hoặc 0,75 tùy quy tắc. Mẫu theo bậc hiển thị một lựa chọn tổ hợp a–d. Bộ pytest BE11 đạt 25 ca gồm kiểm cả 16 khóa × 16 tổ hợp trả lời. Tệp mẫu và cách kiểm lại ở [bằng chứng BE11](../testing/evidence/be11/README.md). Chờ review độc lập.
