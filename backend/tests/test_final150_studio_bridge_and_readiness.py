@@ -225,6 +225,10 @@ def test_ai_readiness_offline_and_clean_vs_configured_channels(
     app = create_app(tmp_path)
 
     with TestClient(app, headers=ORIGIN) as client:
+        status_res = client.get("/api/status")
+        assert status_res.status_code == 200
+        assert status_res.json()["aiReadiness"] is True
+
         t0 = time.perf_counter()
         res = client.get("/api/ai/readiness")
         elapsed = time.perf_counter() - t0
