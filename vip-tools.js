@@ -552,7 +552,7 @@ export function computeClientAnalyticsSummary(exam) {
           questionIndex: idx,
         });
       } else {
-        const uniqueOpts = new Set(filled.map((o) => stripVietnameseDiacritics(o)));
+        const uniqueOpts = new Set(filled.map((option) => option.normalize('NFC').replace(/\s+/gu, ' ')));
         if (uniqueOpts.size < filled.length) {
           issues.push({
             severity: 'warning',
@@ -624,7 +624,7 @@ export function computeClientAnalyticsSummary(exam) {
       });
     }
 
-    if (q?.check?.version === q?.v && q.check.status === 'review') {
+    if (q?.check?.status === 'review' && q.check.version === q.v) {
       issues.push({
         severity: 'warning',
         code: 'needs_review',
