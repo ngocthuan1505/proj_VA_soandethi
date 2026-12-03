@@ -42,13 +42,19 @@ def test_quiz_options_stay_distinct_when_source_matches_template():
 
 
 def test_quiz_with_invalid_ai_answer_is_rejected():
-    for options, answer in [(["1", "2"], 2), (["1", "2"], True), (["A", " a "], 0)]:
+    for options, answer in [(["1", "2"], 2), (["1", "2"], True), (["A", " A "], 0)]:
         with pytest.raises(AIError) as captured:
             _validate_generated_payload(
                 "draft_quiz",
                 {"questions": [{"stem": "Tính 1+1", "options": options, "answer": answer}]},
             )
         assert captured.value.code == "generation_failed"
+
+
+def test_quiz_allows_distinct_chemical_symbols():
+    question = {"stem": "Chọn kí hiệu của coban.", "options": ["Co", "CO"], "answer": 0}
+    result = _validate_generated_payload("draft_quiz", {"questions": [question]})
+    assert result["questions"][0]["options"] == ["Co", "CO"]
 
 
 ORIGIN = {"Origin": "http://testserver"}

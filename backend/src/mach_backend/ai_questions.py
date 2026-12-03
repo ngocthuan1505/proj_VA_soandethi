@@ -18,6 +18,7 @@ from mach_backend.ai_contract import (
     Evidence,
     JobIdentity,
     Revision,
+    option_text_key,
     read_result,
     validate_ai_text,
     validate_evidence,
@@ -947,7 +948,7 @@ def validate_options(question_type: QuestionType, options: tuple[str, ...]) -> N
         raise AIError("invalid_options", "Số phương án chưa khớp dạng câu hỏi.")
     for option in options:
         validate_ai_text(option)
-    if len({" ".join(option.split()).casefold() for option in options}) != len(options):
+    if len({option_text_key(option) for option in options}) != len(options):
         raise AIError("invalid_options", "Các phương án hoặc nhận định bị lặp.")
 
 
