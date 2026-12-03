@@ -93,6 +93,7 @@ from mach_backend.local_documents import (
 from mach_backend.matrix_import import matrix_slots, read_matrix
 from mach_backend.matrix_sources import automatic_matrix_sources
 from mach_backend.matrix_templates import install_matrix_templates
+from mach_backend.notebook_discovery import DiscoveryRequest, discover_sources
 from mach_backend.notebook_sources import NotebookSourceRequest, read_notebook_source
 from mach_backend.omr_sheet import OmrSheetRequest, export_omr_sheet
 from mach_backend.patch_confirmation import PendingGeneration, confirm_patch
@@ -3162,6 +3163,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     async def read_web_route(body: ReadWebInput):
         try:
             return await read_web(body.url, body.consent)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/notebook/discover")
+    async def notebook_discover_route(body: DiscoveryRequest):
+        try:
+            return await discover_sources(body, provider)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
 

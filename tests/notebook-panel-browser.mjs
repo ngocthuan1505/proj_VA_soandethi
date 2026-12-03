@@ -69,7 +69,7 @@ try{
  await docRow.locator('[data-source-rename]').click();
  assert.ok(await page.locator('.notebook-source-name').filter({hasText:'Tài liệu có tiêu đề rất dài'}).count());
  const empty=page.locator('.notebook-source-row').filter({has:page.locator('[data-note-open]').filter({hasText:'Ghi chú mới'})}).first();
- await empty.locator('summary').click();page.once('dialog',d=>d.accept());await empty.locator('[data-source-delete]').click();
+ await empty.locator('summary').click();await empty.locator('[data-source-delete]').click();await page.locator('[data-source-delete-confirm]').click();
  assert.equal(await page.locator('[data-note-source]:disabled').count(),0);
  const note=page.locator('.notebook-source-row').filter({has:page.locator('[data-note-open]')}).first();await note.locator('summary').click();
  assert.equal(await note.locator('[data-source-delete] svg').count(),1);
