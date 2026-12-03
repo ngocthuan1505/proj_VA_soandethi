@@ -23,3 +23,9 @@ backend/.venv/Scripts/python.exe scripts/do-be07-sinh-de-that.py --count 5 --net
 ```
 
 Đếm lượt gọi vật lý bằng tổng `modelStarts`, còn `timings.totalCalls` đếm yêu cầu logic. Các JSON trên dùng bản đo ban đầu. Bản đo hiện tại đọc thêm nguyên nhân chuyển kênh và cờ dùng khung cục bộ từ sự kiện SSE. Mã thoát 0 yêu cầu đủ số câu trong các lô model thành công. Việc giải chéo và đánh giá nội dung cần kiểm riêng.
+
+### Đối chiếu ngày 04/12/2026
+
+[Lượt PC 22 câu trắc nghiệm](pc-22-dung-dang-cau.json) trên backend `24c19bc` kết thúc sau 240,47 giây tính cả chi phí trả kết quả. AGY Hydrogen sinh 22/22 câu trong năm lô. Câu đầu xuất hiện ở giây 114,30. Lập khung mất 59,62 giây rồi dùng khung dự phòng. Giải độc lập mất 54,96 giây mà không có lần gọi M06 thành công. Đề gốc vẫn có 0 câu. Báo cáo này đo trước phần sửa đọc phản hồi M06 và bỏ bí danh gọi trùng.
+
+Trong cùng cấu hình, thao tác kiểm riêng DeepSeek với nội dung `OK` qua `POST /api/providers/deepseek/test` xác nhận cổng riêng trả HTTP 401 khi dùng `deepseek-v4.1-flash`. Cần xác thực lại tại cổng đang cấu hình trước khi nghiệm thu giải chéo. Với bản đo mới, thêm `--require-cross-family` để yêu cầu mọi câu có kết luận khớp hoặc lệch từ hai họ Gemini và DeepSeek. Số lượng mỗi loại kết luận nằm trong `independentChecks.verdictCounts`.
