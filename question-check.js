@@ -1,6 +1,7 @@
-import {esc,clone,touch,check,recordCheck,questionAnswer} from './core.js';
+import {esc,clone,touch,check,recordCheck,questionAnswer,extractApiErrorMessage,formatQuestionAnswerText,evaluateQuestionCheckComparison,buildIndependentCheckPayload} from './core.js';
 import {flushEditor,reconcileEditorRich} from './editor.js';
 import {richTextHTML} from './math-content.js';
+import {renderMarkdownKatexHTML} from './reference.js';
 import {documentPages,selectedDocumentPages,sourcePageLabel} from './assistant-sources.js';
 import {citationContextHTML,resolveCitationContext} from './citation-context.js';
 
@@ -15,12 +16,16 @@ export function checkEvidenceHTML(evidenceList,docs=[]){
  }).join('');
 }
 
-export const answerLabel=(type,answer)=>answer===null||answer===undefined?'Chưa kết luận':type==='mcq'?'ABCD'[answer]:type==='truefalse'?answer.map((v,i)=>`${i+1}. ${v?'Đúng':'Sai'}`).join(' · '):String(answer);
+export const answerLabel=(type,answer)=>answer===null||answer===undefined?'Chưa kết luận':type==='truefalse'&&Array.isArray(answer)?answer.map((v,i)=>`${i+1}. ${v===true?'Đúng':v===false?'Sai':'Chưa rõ'}`).join(' · '):(formatQuestionAnswerText(answer,type)||'Chưa kết luận');
+function inlineAnswerHTML(type,answer){
+ const text=answerLabel(type,answer);
+ return type==='short'?renderMarkdownKatexHTML(text).replace(/^<p>([\s\S]*)<\/p>$/i,'$1'):esc(text);
+}
 export function selectedCheckSources(exam,q){
  const chosen=new Set(exam.assistantSources||[]);if(q.source?.docId)chosen.add(q.source.docId);
  return exam.docs.filter(d=>chosen.has(d.id)).flatMap(d=>(q.source?.docId===d.id?documentPages(d).filter(p=>p.number===q.source.page||selectedDocumentPages(exam,d).includes(p)):selectedDocumentPages(exam,d)).filter(p=>p.text?.trim()).map(p=>({sourceId:d.id,sourceVersion:d.version||1,locator:{kind:'page',index:p.number},label:`${d.name} · ${sourcePageLabel(d,p.number)}`,length:p.text.length})));
 }
-const errorMessage=result=>result.error||result.detail?.message||(typeof result.detail==='string'?result.detail:'Chưa kiểm được câu. Hãy mở lại và thử lại.');
+const errorMessage=result=>extractApiErrorMessage(result,'Chưa kiểm được câu. Hãy mở lại và thử lại.');
 export async function openQuestionCheck(c,workspaceHeaders){
  const exam=c.exam(),q=c.qget(c.getSelected());if(!q)throw Error('Chọn một câu trước khi giải lại.');
  const identity={examId:exam.id,questionId:q.id,version:q.v,revision:exam.revision};
@@ -46,17 +51,20 @@ export async function openQuestionCheck(c,workspaceHeaders){
    const result=await reply.json();if(!reply.ok)throw Error(errorMessage(result));
    if(!current()||c.exam().revision!==identity.revision)throw Error('Câu hoặc đề đã đổi trong lúc giải; chưa lưu kết quả cũ.');
    const problems=[];
-   if(result.comparison==='disagrees')problems.push(`Bất đồng: đáp án lưu ${answerLabel(q.type,questionAnswer(q))}, giải lại ${answerLabel(q.type,result.answer)}.`);
+   const cmp=evaluateQuestionCheckComparison(q,result.answer,{uncertain:Boolean(result.uncertain)});
+   if(result.comparison==='disagrees'&&cmp.mismatchMessage)problems.push(cmp.mismatchMessage);
+   else if(cmp.verdict==='mismatch'&&cmp.mismatchMessage)problems.push(cmp.mismatchMessage);
    if(result.uncertain)problems.push('Bộ giải chưa đủ chắc chắn; cần rà soát, không dùng tự động.');
-   if(result.comparison==='needs_review'&&!result.uncertain)problems.push('Chưa kết luận tương đương đáp án/lời giải/barem; giáo viên cần đối chiếu.');
-   if(!result.evidence.length&&result.method!=='local_arithmetic')problems.push('Chưa có trích dẫn khớp nguồn để đối chiếu.');
+   if((result.comparison==='needs_review'||cmp.verdict==='inconclusive')&&!result.uncertain)problems.push('Chưa kết luận tương đương đáp án/lời giải/barem; giáo viên cần đối chiếu.');
+   if(!result.evidence?.length&&result.method!=='local_arithmetic')problems.push('Chưa có trích dẫn khớp nguồn để đối chiếu.');
    const method=result.method==='local_arithmetic'?'Phép tính độc lập tại máy':`AI giải độc lập · ${reviewer.provider} · ${reviewer.model}`;
-   c.change('Giải lại câu '+(exam.questions.indexOf(q)+1),()=>{recordCheck(q,{version:q.v,status:problems.length?'review':'consistent',problems,evidence:result.explanation,at:Date.now(),method,solver:result});},{renderPage:false});
+   const nextIndependentCheck=buildIndependentCheckPayload(q,result,{provider:reviewer.provider,model:reviewer.model});
+   c.change('Giải lại câu '+(exam.questions.indexOf(q)+1),()=>{q.independentCheck=nextIndependentCheck;recordCheck(q,{version:q.v,status:problems.length?'review':'consistent',problems,evidence:result.explanation,at:Date.now(),method,solver:result});},{renderPage:false});
    await c.persist();c.refreshInline();
    const reviewRevision=c.exam().revision,before=clone({answer:questionAnswer(q),explanation:q.explanation});
    if(!busyMessage.isConnected||!document.querySelector('#dialog').open){c.toast('Đã lưu kết quả giải lại cho câu đã chọn. Mở Rà soát để xem.');return;}
    const canApply=!result.uncertain&&result.answer!==null&&q.type!=='essay';
-   c.modal('Kết quả giải lại',`<p role="status" class="alert ${problems.length?'':'success'}">${esc(problems.join(' ')||'Chưa thấy bất đồng trong lần kiểm này. Kết quả AI vẫn cần giáo viên xem lại.')}</p><p class="hint">${esc(method)} · Câu v${q.v}. Không đánh giá đầy đủ mức nhận thức hoặc mọi khía cạnh kiến thức.</p><div class="diff question-check-comparison ${result.uncertain?'uncertain':''}"><del><b>Đang lưu · ${esc(answerLabel(q.type,questionAnswer(q)))}</b><br>${richTextHTML(q.explanation||'Chưa có lời giải')}</del><ins><b>Giải lại · ${esc(answerLabel(q.type,result.answer))}</b><br>${richTextHTML(result.explanation)}</ins></div>${checkEvidenceHTML(result.evidence,c.exam()?.docs||exam.docs||[])}${q.type==='essay'?'<p class="hint">Lời giải và barem tự luận giữ nguyên. Có thể nhờ chat sửa đồng bộ sau khi đối chiếu.</p>':''}<div class="modal-foot"><button type="button" data-action="close">Đóng</button>${canApply?'<button type="button" data-use-checked-answer>Dùng đáp án & lời giải này</button>':''}<button type="button" data-action="approve-question" data-id="${q.id}" data-version="${q.v}" class="primary">Tôi đã rà soát · duyệt câu hiện tại</button></div>`);
+   c.modal('Kết quả giải lại',`<p role="status" class="alert ${problems.length?'':'success'}">${esc(problems.join(' ')||'Chưa thấy bất đồng trong lần kiểm này. Kết quả AI vẫn cần giáo viên xem lại.')}</p><p class="hint">${esc(method)} · Câu v${q.v}. Không đánh giá đầy đủ mức nhận thức hoặc mọi khía cạnh kiến thức.</p><div class="diff question-check-comparison ${result.uncertain?'uncertain':''}"><del><b>Đang lưu · ${inlineAnswerHTML(q.type,questionAnswer(q))}</b><br>${richTextHTML(q.explanation||'Chưa có lời giải')}</del><ins><b>Giải lại · ${inlineAnswerHTML(q.type,result.answer)}</b><br>${richTextHTML(result.explanation)}</ins></div>${checkEvidenceHTML(result.evidence,c.exam()?.docs||exam.docs||[])}${q.type==='essay'?'<p class="hint">Lời giải và barem tự luận giữ nguyên. Có thể nhờ chat sửa đồng bộ sau khi đối chiếu.</p>':''}<div class="modal-foot"><button type="button" data-action="close">Đóng</button>${canApply?'<button type="button" data-use-checked-answer>Dùng đáp án & lời giải này</button>':''}<button type="button" data-action="approve-question" data-id="${q.id}" data-version="${q.v}" class="primary">Tôi đã rà soát · duyệt câu hiện tại</button></div>`);
    document.querySelector('[data-use-checked-answer]')?.addEventListener('click',async event=>{
     const button=event.currentTarget;button.disabled=true;
     try{
@@ -70,6 +78,9 @@ export async function openQuestionCheck(c,workspaceHeaders){
       q.answerKnown=true;
       q.explanation=result.explanation;
       q.explanationDoc=explanationDoc;
+      if(q.independentCheck&&typeof q.independentCheck==='object'){
+       q.independentCheck={...q.independentCheck,verdict:'matched',matched:true,uncertain:false,reason:null};
+      }
       touch(q);
       check(exam,q);
      });

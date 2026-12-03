@@ -1,0 +1,107 @@
+{
+  "commitApp": "ae229a8",
+  "desktopOnly": true,
+  "resize": {
+    "passed": 10,
+    "total": 10,
+    "boundaries": [
+      {
+        "name": "1024x720-min190",
+        "ok": true,
+        "issues": []
+      },
+      {
+        "name": "1023x720-min150",
+        "ok": true,
+        "issues": []
+      },
+      {
+        "name": "961x720-min150",
+        "ok": false,
+        "issues": [
+          "961x720-min150 .mvp-document tràn nội dung (222 > 211)",
+          "961x720-min150 .saved không đọc được: {\"present\":true,\"visible\":true,\"text\":\"Đã lưu trên máy\",\"width\":104.4,\"clientWidth\":102,\"scrollWidth\":102,\"readable\":false}"
+        ]
+      },
+      {
+        "name": "960x720-min140",
+        "ok": false,
+        "issues": [
+          "960x720-min140 .mvp-document tràn nội dung (216 > 211)",
+          "960x720-min140 .saved không đọc được: {\"present\":true,\"visible\":true,\"text\":\"Đã lưu trên máy\",\"width\":98.4,\"clientWidth\":96,\"scrollWidth\":96,\"readable\":false}"
+        ]
+      },
+      {
+        "name": "760x844-wrap",
+        "ok": true,
+        "issues": []
+      }
+    ]
+  },
+  "redesign": {
+    "passed": [
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+      "p5",
+      "p6"
+    ],
+    "conflicts": {
+      "kv409": 409,
+      "patch409": 409,
+      "reverse409": 409
+    },
+    "exports": {
+      "studentDocx": {
+        "docxHasDrawing": true,
+        "docxHasOMath": true,
+        "docxMediaCount": 1,
+        "docxHasLeak": false
+      },
+      "studentPdf": {
+        "pages": 2,
+        "imagePaintCount": 1,
+        "rawXObjectImageCount": 1,
+        "studentPdfLeak": false
+      },
+      "teacherPdf": {
+        "pages": 2,
+        "hasTeacherAnswer": true
+      },
+      "matrixSpecLandscape": {
+        "htmlLandscape": true,
+        "docxLandscape": true
+      },
+      "qrPack": {
+        "qrPayload": "KEY|V1|101:ABCD",
+        "files": [
+          "DapAn.xlsx",
+          "QR_DapAn.png"
+        ]
+      }
+    },
+    "failures": [],
+    "unexpectedHttpErrors": []
+  },
+  "menuUI03": {
+    "expected": [
+      2,
+      3
+    ],
+    "actual": [
+      1,
+      2
+    ]
+  },
+  "matrixRetry": {
+    "script": "tests/teaching-matrix-browser.mjs",
+    "provider": "fixture",
+    "passedRuns": 2,
+    "sameRequestIdForFirstThreePosts": true,
+    "approvalCountBeforeCancel": 1,
+    "generationPostsAfterRestart": 4,
+    "approvalCountAfterRestart": 2,
+    "reviewPreviewVisible": true
+  }
+}
