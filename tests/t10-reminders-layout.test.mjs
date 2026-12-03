@@ -87,7 +87,7 @@ test('t10 · CSS layout.css và paper.css giữ ngưỡng !important < 30 và đ
 
   assert.match(layoutCss, /\.saved\[data-save-state="conflict"\]::before\s*\{[^}]*content:\s*'⚠'/);
   assert.match(layoutCss, /\.proactive-bell-badge\s*\{[^}]*position:\s*absolute;[^}]*top:\s*-4px;[^}]*right:\s*-4px;/);
-  assert.match(layoutCss, /#toast\s*\{[^}]*top:\s*calc\(var\(--header-h\)\s*\+\s*12px\);[^}]*right:\s*16px;/);
+  assert.match(layoutCss, /#toast\s*\{[^}]*bottom:\s*calc\(var\(--footer-h\)\s*\+\s*12px\);[^}]*left:\s*16px;/);
   assert.match(layoutCss, /#toast\.show\s*\{[^}]*transform:\s*none;/);
   assert.match(layoutCss, /\.catalog-thumb\s*\{[^}]*min-width:\s*78px;[^}]*max-width:\s*140px;[^}]*padding:\s*4px 8px;/);
 
