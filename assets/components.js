@@ -67,11 +67,89 @@ function settleDialogFocus(dialog) {
   }, 0);
 }
 
+/*
+ * Bàn soạn gọn (từ 761px trở lên): đưa trình đơn Tệp/Chỉnh sửa/Xem/Chèn/Công cụ
+ * xuống chung hàng với thanh định dạng và ẩn thước cho tới khi người dùng bật.
+ * Tờ đề nhờ vậy bắt đầu cao hơn khoảng 70px. Trên điện thoại giữ bố cục cũ.
+ */
+const RULER_KEY = 'mach.hienThuoc';
+const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 761px)') : null;
+
+function readRulerPref() {
+  try {
+    return localStorage.getItem(RULER_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setRuler(show) {
+  document.documentElement.classList.toggle('hien-thuoc', show);
+  try {
+    localStorage.setItem(RULER_KEY, show ? '1' : '0');
+  } catch {
+    /* bộ nhớ trình duyệt bị chặn: chỉ đổi trong phiên này */
+  }
+  for (const button of document.querySelectorAll('.ruler-toggle')) {
+    button.setAttribute('aria-pressed', String(show));
+  }
+  dispatchEvent(new Event('resize'));
+}
+
+// Dưới bề rộng này (ví dụ 1280px khi mở khung Hỏi AI) trình đơn chiếm chỗ của thanh định dạng,
+// nên trả trình đơn về header như cũ.
+const MIN_BAR_WIDTH = 960;
+let observedBar = null;
+const barObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleCompact()) : null;
+
+export function compactWorkspace(root = document) {
+  const html = root.documentElement;
+  const menu = root.querySelector('.header-document-menu');
+  const bar = root.querySelector('.workspace .editing-bar');
+  const header = root.querySelector('header.top.document-header');
+  if (barObserver && bar !== observedBar) {
+    if (observedBar) barObserver.unobserve(observedBar);
+    if (bar) barObserver.observe(bar);
+    observedBar = bar;
+  }
+  const wide = (wideQuery ? wideQuery.matches : true) && !!bar && bar.clientWidth >= MIN_BAR_WIDTH;
+  html.classList.toggle('ban-soan-gon', wide);
+  if (menu) {
+    if (wide && bar && menu.parentElement !== bar) bar.prepend(menu);
+    else if (!wide && header && menu.parentElement !== header) header.append(menu);
+  }
+  if (bar && !bar.querySelector('.ruler-toggle')) {
+    const button = root.createElement('button');
+    button.type = 'button';
+    button.className = 'ruler-toggle';
+    button.textContent = 'Thước';
+    button.title = 'Hiện hoặc ẩn thước căn lề';
+    button.setAttribute('aria-pressed', String(html.classList.contains('hien-thuoc')));
+    button.addEventListener('click', () => setRuler(!html.classList.contains('hien-thuoc')));
+    const tabs = bar.querySelector('.ux-view-tabs');
+    if (tabs) tabs.before(button);
+    else bar.append(button);
+  }
+}
+
+let compactFrame = 0;
+function scheduleCompact() {
+  if (compactFrame) return;
+  compactFrame = requestAnimationFrame(() => {
+    compactFrame = 0;
+    compactWorkspace();
+  });
+}
+
 function start() {
   keepStylesheetLast();
+  document.documentElement.classList.toggle('hien-thuoc', readRulerPref());
+  compactWorkspace();
+  wideQuery?.addEventListener?.('change', scheduleCompact);
   new MutationObserver(keepStylesheetLast).observe(document.head, { childList: true });
   enhanceWithin(document);
   new MutationObserver((records) => {
+    scheduleCompact();
     for (const record of records) {
       if (record.type === 'attributes') {
         if (record.attributeName === 'open' && record.target.open) {
