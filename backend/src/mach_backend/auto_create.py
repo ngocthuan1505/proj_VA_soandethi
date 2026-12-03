@@ -68,6 +68,7 @@ from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.exam_planning import (
     PlanRequest,
     deterministic_exam_blueprint,
+    infer_question_types,
     propose_structure,
 )
 from mach_backend.gemini_model import (
@@ -260,17 +261,6 @@ def infer_exam_request_params(
             )
         count = c_val
 
-    types: list[str] | None = None
-    for phrase, kind in (
-        (r"t[uự]\s*lu[aậ]n", "essay"),
-        (r"tr[aắ]c\s*nghi[eệ]m", "mcq"),
-        (r"đ[uú]ng[\s–-]*sai", "truefalse"),
-        (r"tr[aả]\s*l[oờ]i\s*ng[aắ]n", "short"),
-    ):
-        if re.search(r"(?:ch[iỉ]|to[aà]n\s*b[oộ]|100%)\s*(?:c[aâ]u\s*)?" + phrase, lower):
-            types = [kind]
-            break
-
     return {
         "subject": inferred_subject,
         "grade": inferred_grade,
@@ -278,7 +268,7 @@ def infer_exam_request_params(
         "minutes": minutes,
         "explicitMinutes": explicit_minutes,
         "count": count,
-        "types": types,
+        "types": infer_question_types(prompt),
     }
 
 
@@ -2411,8 +2401,6 @@ def register_auto_create_routes(
                                         )
                                         return
                                     fallback_used = True
-                                    retry_count += 1
-                                    batch_retries += 1
                                     generation_error = err.code
                                 except TimeoutError:
                                     budget_stopped = True
@@ -2435,8 +2423,6 @@ def register_auto_create_routes(
                                     return
                                 except (httpx.HTTPError, OSError, ValueError) as err:
                                     fallback_used = True
-                                    retry_count += 1
-                                    batch_retries += 1
                                     generation_error = (
                                         "invalid_response"
                                         if isinstance(err, ValueError)
@@ -2536,26 +2522,67 @@ def register_auto_create_routes(
                                     )
                                 )
 
-                        batch_tasks = [
-                            asyncio.create_task(_run_batch(i, batch))
-                            for i, batch in enumerate(batches)
-                        ]
-                        all_batches = asyncio.gather(*batch_tasks)
-                        all_batches.add_done_callback(lambda _: queue.put_nowait(None))
-                        try:
-                            while (item := await queue.get()) is not None:
-                                ev_name, ev_data = item
-                                yield _sse_frame(ev_name, ev_data)
-                            await all_batches
-                        finally:
-                            # Hoàn tất cả bước dọn tiến trình của provider khi luồng SSE bị hủy.
-                            with anyio.CancelScope(shield=True):
-                                for task in batch_tasks:
-                                    if not task.done():
-                                        task.cancel()
-                                await asyncio.gather(
-                                    all_batches, *batch_tasks, return_exceptions=True
-                                )
+                        pending_indices = list(range(len(batches)))
+                        previous_attempts = {}
+                        for round_index in range(2):
+                            batch_tasks = [
+                                asyncio.create_task(_run_batch(i, batches[i]))
+                                for i in pending_indices
+                            ]
+                            all_batches = asyncio.gather(*batch_tasks)
+                            all_batches.add_done_callback(lambda _: queue.put_nowait(None))
+                            try:
+                                while (item := await queue.get()) is not None:
+                                    ev_name, ev_data = item
+                                    yield _sse_frame(ev_name, ev_data)
+                                await all_batches
+                            finally:
+                                with anyio.CancelScope(shield=True):
+                                    for task in batch_tasks:
+                                        if not task.done():
+                                            task.cancel()
+                                    await asyncio.gather(
+                                        all_batches, *batch_tasks, return_exceptions=True
+                                    )
+                            if round_index:
+                                for timing in batch_timings:
+                                    prior = previous_attempts.get(timing["batchIndex"])
+                                    if prior is not None:
+                                        repeated = timing["attempts"] > 0
+                                        retry_count += int(repeated)
+                                        timing["retries"] = int(repeated)
+                                        timing["attempts"] += prior["attempts"]
+                                        timing["seconds"] = round(
+                                            timing["seconds"] + prior["seconds"], 3
+                                        )
+                                break
+                            # Sau khi một kênh vừa sinh được câu ở lô khác, thử lại
+                            # một lần các lô lỗi kết nối. Dùng chung ngân sách ban đầu.
+                            if (
+                                not collected_by_index
+                                or budget_stopped
+                                or budget.near_deadline(reserve_seconds=deadline_reserve)
+                            ):
+                                break
+                            previous_attempts = {
+                                t["batchIndex"]: t
+                                for t in batch_timings
+                                if t["status"] == "stopped_provider_unavailable"
+                            }
+                            if not previous_attempts:
+                                break
+                            pending_indices = [idx - 1 for idx in sorted(previous_attempts)]
+                            batch_timings[:] = [
+                                t for t in batch_timings if t["batchIndex"] not in previous_attempts
+                            ]
+                            stop_reason = next(
+                                (
+                                    t["status"].removeprefix("stopped_")
+                                    for t in batch_timings
+                                    if t["status"].startswith("stopped_")
+                                ),
+                                "",
+                            )
                         swarm_seconds = round(time.perf_counter() - swarm_started, 3)
 
                         if budget_stopped or len(collected_by_index) < len(slots):
