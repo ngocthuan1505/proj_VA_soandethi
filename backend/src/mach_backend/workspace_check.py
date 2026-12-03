@@ -17,10 +17,15 @@ from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import (
     BlindQuestion,
     CheckProposal,
+    infer_model_family,
     register_check_solver_meta,
     saved_answer,
 )
-from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
+from mach_backend.ai_router import (
+    FALLBACK_ERROR_CODES,
+    FixedTaskRouter,
+    get_shared_circuit_breaker,
+)
 from mach_backend.ai_sources import workspace_page_sources
 from mach_backend.check_routes import CheckInputs, build_check_router
 from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
@@ -68,6 +73,7 @@ def build_check_router_for_provider(
 
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     providers: dict[str, Any] = {}
+    provider_models: dict[str, str] = {}
     if getattr(provider, "agy_available", False):
         orch_model = getattr(provider, "agy_model", "") or DEFAULT_AGY_ORCHESTRATOR_MODEL
         fast_model = getattr(provider, "agy_fast_model", "") or DEFAULT_AGY_FAST_MODEL
@@ -98,6 +104,9 @@ def build_check_router_for_provider(
         providers["agy_orchestrator"] = call_orch
         providers["agy_fast"] = call_fast
         providers["agy"] = call_orch
+        provider_models["agy_orchestrator"] = orch_model
+        provider_models["agy_fast"] = fast_model
+        provider_models["agy"] = orch_model
 
     gemini_key = getattr(provider, "gemini_key", "")
     free_tier = bool(getattr(provider, "gemini_free_tier", False))
@@ -123,6 +132,7 @@ def build_check_router_for_provider(
                 )(p, b)
 
             providers["gemini_flash"] = _call_gemini_explicit
+            provider_models["gemini_flash"] = model_name
         else:
 
             def _make_gemini(target_model: str):
@@ -139,11 +149,13 @@ def build_check_router_for_provider(
 
                 return _caller
 
-            providers["gemini_flash"] = _make_gemini(
+            target_gem = (
                 model_name
                 if name == "gemini" and model_name
                 else getattr(provider, "gemini_model", GEMINI_MODEL)
             )
+            providers["gemini_flash"] = _make_gemini(target_gem)
+            provider_models["gemini_flash"] = target_gem
 
     deepseek_key = getattr(provider, "deepseek_key", "")
     if deepseek_key:
@@ -168,6 +180,7 @@ def build_check_router_for_provider(
 
         for channel, target_model in deepseek_routes(provider).items():
             providers[channel] = _make_ds(target_model)
+            provider_models[channel] = target_model
 
     if name == "gemini" and not free_tier and not providers:
         raise AIError("provider_unconfigured", "Xác nhận project Free tier trong Kết nối.")
@@ -176,12 +189,14 @@ def build_check_router_for_provider(
         if not deepseek_key:
             raise AIError("provider_unconfigured", "Chưa cấu hình khóa DeepSeek / Cổng API riêng.")
         providers = {"deepseek_chat": providers["deepseek_chat"]}
+        provider_models = {k: v for k, v in provider_models.items() if k in providers}
     elif name == "agy":
         if not getattr(provider, "agy_available", False):
             raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
         providers = {
             k: v for k, v in providers.items() if k in {"agy_orchestrator", "agy_fast", "agy"}
         }
+        provider_models = {k: v for k, v in provider_models.items() if k in providers}
 
     local_model = (
         (model_name if name == "ollama" and model_name else getattr(provider, "model", ""))
@@ -196,6 +211,7 @@ def build_check_router_for_provider(
             )
 
         providers["ollama"] = _call_ollama
+        provider_models["ollama"] = local_model
 
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     return FixedTaskRouter(
@@ -205,6 +221,7 @@ def build_check_router_for_provider(
         circuit_breaker=get_shared_circuit_breaker(),
         time_preset=time_preset,
         shared_server=bool(getattr(provider, "team_mode", False)),
+        provider_models=provider_models,
     )
 
 
@@ -320,6 +337,49 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
                 ],
             }
+            gen_provider = ""
+            gen_model = ""
+            gen_family = ""
+            try:
+                _, stored_exam = store.exam(job.examId)
+                stored_q = next(
+                    (
+                        q
+                        for q in stored_exam.get("questions", [])
+                        if q.get("id") == str(job.question.questionId)
+                    ),
+                    None,
+                )
+                if isinstance(stored_q, dict):
+                    generated = (
+                        stored_q.get("generated")
+                        if isinstance(stored_q.get("generated"), dict)
+                        else {}
+                    )
+                    gen_provider = str(
+                        generated.get("provider") or stored_q.get("generatorProvider") or ""
+                    ).strip()
+                    gen_model = str(
+                        generated.get("model") or stored_q.get("generatorModel") or ""
+                    ).strip()
+                    raw_fam = str(
+                        generated.get("modelFamily") or stored_q.get("generatorFamily") or ""
+                    ).strip()
+                    if raw_fam:
+                        gen_family = infer_model_family(raw_fam, gen_model)
+                    elif gen_provider or gen_model:
+                        gen_family = infer_model_family(gen_provider, gen_model)
+            except AIError:
+                pass
+            if not gen_family:
+                fallback_prov = str(getattr(provider, "provider_name", "") or "").strip()
+                fallback_mod = str(getattr(provider, "active_model", "") or "").strip()
+                if fallback_prov or fallback_mod:
+                    gen_provider = gen_provider or fallback_prov
+                    gen_model = gen_model or fallback_mod
+                    gen_family = infer_model_family(fallback_prov, fallback_mod)
+
+            used_same_family_fallback = False
             try:
                 if fixture_call:
                     response = await fixture_call("question_check", request_body)
@@ -327,11 +387,44 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     router = build_check_router_for_provider(
                         client, log, provider, budget=budget, cost_tracker=cost_tracker
                     )
-                    response = await router(
-                        "question_check",
-                        request_body,
-                        generator_family=str(getattr(provider, "provider_name", "") or ""),
-                    )
+                    try:
+                        response = await router(
+                            "question_check",
+                            request_body,
+                            generator_family=gen_provider or gen_family,
+                            generator_model=gen_model,
+                            remaining_time=budget.remaining,
+                        )
+                    except AIError as err:
+                        if router.providers and err.code in (
+                            FALLBACK_ERROR_CODES | {"provider_unconfigured"}
+                        ):
+                            preferred = (
+                                "agy_fast",
+                                "agy_orchestrator",
+                                "agy",
+                                "deepseek_chat",
+                                "deepseek_reasoner",
+                                "gemini_flash",
+                                "gemini_pro",
+                                "gemini_hydrogen",
+                                "gateway_cross",
+                                "ollama",
+                            )
+                            fallback_order = tuple(
+                                name for name in preferred if name in router.providers
+                            ) or tuple(router.providers)
+                            used_same_family_fallback = True
+                            response = await router(
+                                "question_check",
+                                request_body,
+                                generator_family=gen_provider or gen_family,
+                                generator_model=gen_model,
+                                provider_order=fallback_order,
+                                remaining_time=budget.remaining,
+                            )
+                        else:
+                            raise
             finally:
                 if hasattr(provider, "sync_cost_tracker") and cost_tracker is not None:
                     provider.sync_cost_tracker(cost_tracker)
@@ -343,6 +436,11 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                 or ("fixture" if fixture_call else "")
             )
             solver_model = str(response.get("model") or "")
+            same_family_flag = (
+                True
+                if used_same_family_fallback or response.get("sameFamilyFallback") is True
+                else None
+            )
             if job.question.type == "mcq":
                 try:
                     result = MCQCheck.model_validate_json(response["content"])
@@ -370,6 +468,9 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     provider=solver_provider,
                     model=solver_model,
                     option_verdicts=result.optionVerdicts,
+                    generator_family=gen_family,
+                    generator_model=gen_model,
+                    same_family_fallback=same_family_flag,
                 )
                 return result.model_dump_json(exclude={"optionVerdicts"})
             verdicts: tuple[str, ...] = ()
@@ -388,6 +489,9 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                 provider=solver_provider,
                 model=solver_model,
                 option_verdicts=verdicts,
+                generator_family=gen_family,
+                generator_model=gen_model,
+                same_family_fallback=same_family_flag,
             )
             return response["content"]
 

@@ -210,6 +210,9 @@ def register_check_solver_meta(
     provider: str = "",
     model: str = "",
     option_verdicts: Sequence[str] = (),
+    generator_family: str = "",
+    generator_model: str = "",
+    same_family_fallback: bool | None = None,
 ) -> None:
     """Lưu tạm metadata kênh giải độc lập theo jobId để validate_check gắn vào CheckReport."""
     with _CHECK_SOLVER_META_LOCK:
@@ -219,6 +222,9 @@ def register_check_solver_meta(
             "provider": str(provider or "").strip(),
             "model": str(model or "").strip(),
             "optionVerdicts": tuple(option_verdicts),
+            "generatorFamily": str(generator_family or "").strip(),
+            "generatorModel": str(generator_model or "").strip(),
+            "sameFamilyFallback": same_family_fallback,
         }
 
 
@@ -543,6 +549,11 @@ class IndependentCheck(ContractModel):
     modelFamily: Annotated[str, Field(max_length=80)] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
+    generatorFamily: Annotated[str, Field(max_length=80)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    crossFamily: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    sameFamilyFallback: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     answer: IndependentAnswer = None
     solution: Annotated[str, Field(max_length=12000)] = ""
     optionVerdicts: Annotated[
@@ -591,6 +602,33 @@ def resolve_independent_verdict(ind: Mapping[str, Any] | IndependentCheck) -> In
     return "inconclusive"
 
 
+def compute_cross_family_flags(
+    checker_family: str,
+    generator_family: str = "",
+    generator_model: str = "",
+    *,
+    forced_same_family_fallback: bool | None = None,
+) -> tuple[str | None, bool | None, bool | None]:
+    """Xác định (generatorFamily, crossFamily, sameFamilyFallback) một cách tường minh."""
+    raw_gen = str(generator_family or "").strip()
+    raw_gen_model = str(generator_model or "").strip()
+    norm_gen = infer_model_family(raw_gen, raw_gen_model) if (raw_gen or raw_gen_model) else ""
+    norm_checker = str(checker_family or "").strip().casefold() or "unknown"
+    if not norm_gen and forced_same_family_fallback is None:
+        return None, None, None
+    out_gen = norm_gen[:80] if norm_gen else None
+    if norm_checker in {"local_verifier", "local_arithmetic"}:
+        same_fb = True if forced_same_family_fallback is True else False
+        return out_gen, False, same_fb
+    if forced_same_family_fallback is True:
+        return out_gen, False, True
+    if not norm_gen or norm_gen == "unknown" or norm_checker == "unknown":
+        return out_gen, False, False
+    if norm_checker == norm_gen:
+        return out_gen, False, True
+    return out_gen, True, False
+
+
 def evaluate_independent_check(
     *,
     q_type: str,
@@ -604,6 +642,9 @@ def evaluate_independent_check(
     raw_verdict: Any = None,
     options_count: int = 4,
     reason: str | None = None,
+    generator_family: str = "",
+    generator_model: str = "",
+    same_family_fallback: bool | None = None,
 ) -> IndependentCheck:
     """Phân loại kết quả giải mù độc lập thành 3 mức rõ ràng: matched / mismatch / inconclusive."""
     norm_type = str(q_type or "mcq").strip().lower()
@@ -747,10 +788,19 @@ def evaluate_independent_check(
         final_uncertain = True
         final_reason = final_reason or "Dạng câu hỏi chưa hỗ trợ kết luận khớp tự động."
 
+    gen_family_out, cross_family_out, same_family_fb_out = compute_cross_family_flags(
+        model_family,
+        generator_family,
+        generator_model,
+        forced_same_family_fallback=same_family_fallback,
+    )
     return IndependentCheck(
         provider=str(provider or "")[:120],
         model=str(model or "")[:160],
         modelFamily=model_family[:80],
+        generatorFamily=gen_family_out,
+        crossFamily=cross_family_out,
+        sameFamilyFallback=same_family_fb_out,
         answer=out_answer,
         solution=str(solution or "")[:12000],
         optionVerdicts=verdicts,
@@ -771,6 +821,15 @@ class GeneratedQuestion(ExamSlot):
     )
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
     evidence: EvidenceList
+    generatorProvider: Annotated[str, Field(max_length=120)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    generatorModel: Annotated[str, Field(max_length=160)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    generatorFamily: Annotated[str, Field(max_length=80)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     independentCheck: IndependentCheck | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator("solutionSteps", mode="before")
@@ -1046,6 +1105,9 @@ def validate_check(job: CheckJob, raw: str, saved_answer: Answer) -> CheckReport
         provider=str(solver_meta.get("provider") or ""),
         model=str(solver_meta.get("model") or ""),
         options_count=len(question.options) or 4,
+        generator_family=str(solver_meta.get("generatorFamily") or ""),
+        generator_model=str(solver_meta.get("generatorModel") or ""),
+        same_family_fallback=solver_meta.get("sameFamilyFallback"),
     )
     return CheckReport.model_validate(
         {

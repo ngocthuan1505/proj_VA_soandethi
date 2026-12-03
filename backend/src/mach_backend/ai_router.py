@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from mach_backend.ai_cache import owner_cache
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_questions import infer_model_family
 from mach_backend.ai_safety import redact_secrets, sanitize_json_latex_escapes
 
 _TOOL_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
@@ -935,6 +936,7 @@ class FixedTaskRouter:
         shared_server: bool = False,
         cache_owner: Any = None,
         provider_capabilities: Mapping[str, Iterable[str]] | None = None,
+        provider_models: Mapping[str, str] | None = None,
     ) -> None:
         self.shared_server = shared_server
         self.response_cache = owner_cache(cache_owner)
@@ -951,6 +953,21 @@ class FixedTaskRouter:
             if provider_capabilities
             else {}
         )
+        self.provider_models: dict[str, str] = (
+            {
+                str(name): str(model_id or "").strip()
+                for name, model_id in provider_models.items()
+                if str(model_id or "").strip()
+            }
+            if provider_models
+            else {}
+        )
+
+    def _resolve_model_family(self, family: str, model: str = "") -> str:
+        """Suy ra họ model thực tế theo tên model đã cấu hình/thực chạy rồi mới rơi về tên kênh."""
+        raw_family = str(family or "").strip()
+        actual_model = str(model or "").strip() or self.provider_models.get(raw_family, "")
+        return infer_model_family(raw_family, actual_model)
 
     def _supports_capability(self, family: str, capability: str) -> bool:
         custom_caps = self.provider_capabilities.get(family)
@@ -972,11 +989,16 @@ class FixedTaskRouter:
         task_code: str,
         *,
         generator_family: str = "",
+        generator_model: str = "",
         fast_chat: bool | None = None,
         time_preset: str | None = None,
         require_vision: bool = False,
     ) -> list[str]:
-        gen = str(generator_family or "").strip().casefold()
+        gen_family = (
+            self._resolve_model_family(generator_family, generator_model)
+            if (generator_family or generator_model)
+            else ""
+        )
         eff_preset = (
             str(time_preset).strip().casefold() if time_preset is not None else self.time_preset
         ) or "standard"
@@ -990,15 +1012,6 @@ class FixedTaskRouter:
         else:
             m11_mode = "fast" if eff_preset == "fast" else non_fast_mode
         has_tiered_agy = "agy_orchestrator" in self.providers or "agy_fast" in self.providers
-        agy_or_gemini_family = {
-            "agy",
-            "agy_orchestrator",
-            "agy_fast",
-            "gemini",
-            "gemini_flash",
-            "gemini_pro",
-            "gemini_hydrogen",
-        }
         needs_vision = require_vision or task_code == M01_OCR
         if needs_vision:
             base = [
@@ -1009,7 +1022,7 @@ class FixedTaskRouter:
             ]
         elif not has_tiered_agy:
             if task_code == M06_BLIND_SOLVE:
-                if gen.startswith("deepseek"):
+                if gen_family == "deepseek":
                     base = [
                         "agy",
                         "gemini_hydrogen",
@@ -1020,7 +1033,7 @@ class FixedTaskRouter:
                         "deepseek_chat",
                         "ollama",
                     ]
-                elif gen in agy_or_gemini_family:
+                elif gen_family == "gemini":
                     base = [
                         "deepseek_reasoner",
                         "deepseek_chat",
@@ -1105,7 +1118,7 @@ class FixedTaskRouter:
                     "ollama",
                 ]
         elif task_code == M06_BLIND_SOLVE:
-            if gen.startswith("deepseek"):
+            if gen_family == "deepseek":
                 base = [
                     "agy_orchestrator",
                     "agy_fast",
@@ -1117,7 +1130,7 @@ class FixedTaskRouter:
                     "deepseek_chat",
                     "ollama",
                 ]
-            elif gen in agy_or_gemini_family:
+            elif gen_family == "gemini":
                 base = [
                     "deepseek_reasoner",
                     "deepseek_chat",
@@ -1249,16 +1262,9 @@ class FixedTaskRouter:
                 return 2
             return 4 if family.startswith("ollama") else 3
 
-        def model_family(family: str) -> str:
-            if family.startswith(("agy", "gemini")):
-                return "gemini"
-            if family.startswith("deepseek"):
-                return "deepseek"
-            return family
-
-        if task_code == M06_BLIND_SOLVE and gen:
-            # AGY chạy Gemini vẫn là cùng họ Gemini; đổi key/model không thành kiểm chéo.
-            base = [name for name in base if model_family(name) != model_family(gen)]
+        if task_code == M06_BLIND_SOLVE and gen_family:
+            # Suy họ model thực tế (provider + model) để 2 cổng cùng chạy Hydrogen vẫn là cùng họ.
+            base = [name for name in base if self._resolve_model_family(name) != gen_family]
         base.sort(key=tier)
         # Ollama là tầng dự phòng cuối cùng hoàn toàn offline (chỉ giữ nếu còn sau lọc).
         ollama_tail = [name for name in base if name.startswith("ollama")]
@@ -1274,6 +1280,7 @@ class FixedTaskRouter:
         body: dict[str, Any],
         *,
         generator_family: str = "",
+        generator_model: str = "",
         hard_hint: bool = False,
         repair_round: int = 0,
         fast_chat: bool | None = None,
@@ -1305,6 +1312,11 @@ class FixedTaskRouter:
             hard_hint=hard_hint,
             repair_round=repair_round,
         )
+        gen_family = (
+            self._resolve_model_family(generator_family, generator_model)
+            if (generator_family or generator_model)
+            else ""
+        )
         needs_vision = task_code == M01_OCR or (
             isinstance(forwarded_body, Mapping) and bool(forwarded_body.get("document"))
         )
@@ -1320,6 +1332,7 @@ class FixedTaskRouter:
             chain = self.candidate_chain(
                 task_code,
                 generator_family=generator_family,
+                generator_model=generator_model,
                 fast_chat=use_fast_chat,
                 time_preset=use_time_preset,
                 require_vision=needs_vision,
@@ -1331,7 +1344,7 @@ class FixedTaskRouter:
                 purpose,
                 task_code,
                 forwarded_body,
-                generator_family,
+                gen_family or generator_family,
                 list(chain),
                 repair_round,
                 hard_hint,
@@ -1358,7 +1371,7 @@ class FixedTaskRouter:
                     "Chưa có kênh AI hỗ trợ đọc ảnh/PDF "
                     "(Vision/OCR: Gemini hoặc Ollama Vision) khả dụng.",
                 )
-            if task_code == M06_BLIND_SOLVE and generator_family:
+            if task_code == M06_BLIND_SOLVE and gen_family:
                 raise AIError(
                     "provider_unconfigured",
                     "Chưa có kênh AI khác họ model để giải độc lập. "
@@ -1371,6 +1384,7 @@ class FixedTaskRouter:
 
         last_error: AIError | None = None
         quota_error: AIError | None = None
+        same_family_candidate: dict[str, Any] | None = None
         attempted_providers: list[str] = []
         fallback_from: str | None = None
         fallback_reason: str | None = None
@@ -1405,22 +1419,66 @@ class FixedTaskRouter:
                         "chuyển kênh dự phòng nếu còn thời gian.",
                     ) from None
                 self.circuit_breaker.record_success(family)
+                served_model = ""
+                served_family = self._resolve_model_family(family)
                 if isinstance(result, dict):
                     result = dict(result)
+                    served_model = str(result.get("model") or self.provider_models.get(family, ""))
+                    served_family = infer_model_family(family, served_model)
                     result["routedTask"] = task_code
                     result["providerFamily"] = family
+                    result["modelFamily"] = served_family
                     result["attemptedProviders"] = list(attempted_providers)
+                    if task_code == M06_BLIND_SOLVE and gen_family:
+                        is_same_family = served_family == gen_family
+                        result["generatorFamily"] = gen_family
+                        result["crossFamily"] = not is_same_family
+                        result["sameFamilyFallback"] = is_same_family
                     if fallback_from is not None:
                         result["fallbackFrom"] = fallback_from
                         result["fallbackReason"] = fallback_reason
+                if (
+                    task_code == M06_BLIND_SOLVE
+                    and gen_family
+                    and not provider_order
+                    and served_family == gen_family
+                    and idx + 1 < len(available)
+                ):
+                    if same_family_candidate is None and isinstance(result, dict):
+                        same_family_candidate = dict(result)
+                    if fallback_from is None:
+                        fallback_from = family
+                        fallback_reason = (
+                            f"Kênh {family} ({served_model or served_family}) cùng họ "
+                            f"{gen_family}; tiếp tục tìm kênh khác họ."
+                        )
+                    if self.log is not None:
+                        self.log.emit(
+                            "router_fallback",
+                            purpose=purpose,
+                            taskCode=task_code,
+                            fromFamily=family,
+                            toFamily=available[idx + 1],
+                            reason="same_model_family",
+                            servedModel=served_model or None,
+                            modelFamily=served_family,
+                            generatorFamily=gen_family,
+                        )
+                    continue
                 if self.log is not None:
                     self.log.emit(
                         "router_decision",
                         purpose=purpose,
                         taskCode=task_code,
                         providerFamily=family,
+                        modelFamily=served_family,
                         attempt=idx + 1,
-                        generatorFamily=generator_family or None,
+                        generatorFamily=gen_family or None,
+                        crossFamily=(
+                            served_family != gen_family
+                            if task_code == M06_BLIND_SOLVE and gen_family
+                            else None
+                        ),
                         fallbackFrom=fallback_from,
                     )
                 if cache is not None and cache_key is not None and not force_fresh:
@@ -1481,12 +1539,28 @@ class FixedTaskRouter:
                     )
                 continue
 
+        if same_family_candidate is not None:
+            same_family_candidate["attemptedProviders"] = list(attempted_providers)
+            if self.log is not None:
+                self.log.emit(
+                    "router_decision",
+                    purpose=purpose,
+                    taskCode=task_code,
+                    providerFamily=same_family_candidate.get("providerFamily"),
+                    modelFamily=same_family_candidate.get("modelFamily"),
+                    attempt=len(attempted_providers),
+                    generatorFamily=gen_family or None,
+                    crossFamily=False,
+                    sameFamilyFallback=True,
+                    fallbackFrom=fallback_from,
+                )
+            return same_family_candidate
         if quota_error is not None:
             raise quota_error
         if last_error is not None:
             if (
                 task_code == M06_BLIND_SOLVE
-                and generator_family
+                and gen_family
                 and last_error.code
                 in {
                     "provider_unavailable",
