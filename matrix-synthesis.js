@@ -105,6 +105,76 @@ export function formatFallbackReasonLabel(reason){
  return map[String(reason||'').trim()]||String(reason||'').trim();
 }
 
+export function normalizePreviewQuestion(q,fallbackOrdinal=1){
+ if(!q||typeof q!=='object')return null;
+ const ord=Number(q.ordinal);
+ const ordinal=Number.isInteger(ord)&&ord>0?ord:fallbackOrdinal;
+ const item={
+  ...(q.id?{id:String(q.id)}:{}),
+  ordinal,
+  type:String(q.type||'mcq'),
+  stem:String(q.stem||''),
+  options:Array.isArray(q.options)?q.options.slice(0,6).map(String):[],
+  topic:String(q.topic||''),
+  level:q.level,
+  points:q.points,
+  ...(q.choiceGroup!==undefined?{choiceGroup:q.choiceGroup}:{}),
+  ...(q.answer!==undefined?{answer:q.answer}:{}),
+  ...(q.answerText!==undefined?{answerText:q.answerText}:{}),
+  ...(Array.isArray(q.truthValues)?{truthValues:q.truthValues}:{}),
+  ...(q.explanation!==undefined?{explanation:String(q.explanation||'')}:{}),
+  ...(Array.isArray(q.solutionSteps)?{solutionSteps:q.solutionSteps}:{}),
+  ...(Array.isArray(q.rubric)?{rubric:q.rubric}:{}),
+  ...(q.independentCheck&&typeof q.independentCheck==='object'?{independentCheck:q.independentCheck}:{}),
+  ...(q.status?{status:String(q.status)}:{}),
+ };
+ return item;
+}
+
+export function mergePreviewQuestions(existingList=[],incomingList=[]){
+ const byKey=new Map();
+ const keyOf=item=>item.id?`id:${item.id}`:`ord:${item.ordinal}`;
+ const upsert=(raw,idx)=>{
+  const norm=normalizePreviewQuestion(raw,idx+1);
+  if(!norm)return;
+  let key=keyOf(norm);
+  let prev=byKey.get(key);
+  if(!prev&&norm.id){
+   const ordKey=`ord:${norm.ordinal}`;
+   if(byKey.has(ordKey)){
+    prev=byKey.get(ordKey);
+    byKey.delete(ordKey);
+   }
+  }
+  if(!prev&&!norm.id){
+   for(const [k,v] of byKey.entries()){
+    if(v.ordinal===norm.ordinal){
+     key=k;
+     prev=v;
+     break;
+    }
+   }
+  }
+  if(!prev){
+   byKey.set(key,norm);
+   return;
+  }
+  byKey.set(key,{
+   ...prev,
+   ...norm,
+   stem:norm.stem&&norm.stem.length>=(prev.stem||'').length?norm.stem:(prev.stem||norm.stem),
+   options:norm.options?.length?norm.options:(prev.options||[]),
+   explanation:norm.explanation||prev.explanation||'',
+   ...(norm.solutionSteps?.length?{solutionSteps:norm.solutionSteps}:prev.solutionSteps?.length?{solutionSteps:prev.solutionSteps}:{}),
+   ...(norm.rubric?.length?{rubric:norm.rubric}:prev.rubric?.length?{rubric:prev.rubric}:{}),
+   ...(norm.independentCheck?{independentCheck:norm.independentCheck}:prev.independentCheck?{independentCheck:prev.independentCheck}:{}),
+  });
+ };
+ (Array.isArray(existingList)?existingList:[]).forEach((q,i)=>upsert(q,i));
+ (Array.isArray(incomingList)?incomingList:[]).forEach((q,i)=>upsert(q,i));
+ return [...byKey.values()].sort((a,b)=>(Number(a.ordinal)||0)-(Number(b.ordinal)||0));
+}
+
 export function createProposalTelemetryState(initial={}){
  return {
   examId:String(initial.examId||''),
@@ -123,10 +193,16 @@ export function createProposalTelemetryState(initial={}){
   passedCount:Number(initial.passedCount||0),
   totalSlots:Number(initial.totalSlots||0),
   lastEventType:String(initial.lastEventType||''),
+  lastEventId:Number(initial.lastEventId||0),
   matrixTopic:String(initial.matrixTopic||''),
   matrixLevelLabel:String(initial.matrixLevelLabel||''),
+  currentSection:String(initial.currentSection||''),
+  disconnected:Boolean(initial.disconnected),
+  reconnecting:Boolean(initial.reconnecting),
+  cancelled:Boolean(initial.cancelled),
+  selectedDraftOrdinal:Number(initial.selectedDraftOrdinal||0),
   statusText:String(initial.statusText||''),
-  previewQuestions:Array.isArray(initial.previewQuestions)?[...initial.previewQuestions]:[],
+  previewQuestions:Array.isArray(initial.previewQuestions)?mergePreviewQuestions([],initial.previewQuestions):[],
   events:Array.isArray(initial.events)?[...initial.events]:[],
  };
 }
@@ -135,13 +211,43 @@ export function reduceProposalSseState(prevState,frame){
  const base=prevState&&typeof prevState==='object'?prevState:createProposalTelemetryState();
  const next={...base,events:[...(base.events||[])],previewQuestions:[...(base.previewQuestions||[])]};
  if(!frame||typeof frame!=='object')return next;
+ if(frame.id!=null&&Number.isFinite(Number(frame.id))){
+  next.lastEventId=Math.max(Number(next.lastEventId||0),Number(frame.id));
+ }
  const frameType=String(frame.type||frame.event||'');
  const data=frame.data&&typeof frame.data==='object'?frame.data:{};
 
  if(frameType==='progress'){
   const evType=String(data.type||data.event||'');
   next.lastEventType=evType||next.lastEventType;
+  if(evType==='connection_lost'||evType==='disconnected'){
+   next.status='disconnected';
+   next.disconnected=true;
+   next.reconnecting=false;
+   const kept=next.previewQuestions.length;
+   next.statusText=String(data.message||`Mất kết nối tạm thời · Đã giữ nguyên ${kept} câu nháp đã xong.`).trim();
+   next.events.push({type:evType,lastEventId:next.lastEventId,kept});
+   return next;
+  }
+  if(evType==='reconnecting'){
+   next.status='reconnecting';
+   next.reconnecting=true;
+   next.disconnected=false;
+   next.statusText=String(data.message||`Đang nối lại luồng tiến độ${next.lastEventId?` từ sự kiện #${next.lastEventId}`:''}…`).trim();
+   next.events.push({type:evType,lastEventId:next.lastEventId,attempt:Number(data.attempt||1)});
+   return next;
+  }
+  if(evType==='cancelled'){
+   next.status='cancelled';
+   next.cancelled=true;
+   next.reconnecting=false;
+   next.disconnected=false;
+   next.statusText=String(data.message||'Đã dừng giữa chừng · Đề chính được giữ nguyên; các câu nháp đã xong vẫn giữ để đọc lại.').trim();
+   next.events.push({type:evType,kept:next.previewQuestions.length});
+   return next;
+  }
   if(evType==='router_fallback'){
+   next.disconnected=false;next.reconnecting=false;
    if(data.fromFamily)next.fallbackFrom=String(data.fromFamily);
    if(data.toFamily)next.providerFamily=String(data.toFamily);
    if(data.reason)next.fallbackReason=String(data.reason);
@@ -154,6 +260,7 @@ export function reduceProposalSseState(prevState,frame){
    return next;
   }
   if(evType==='router_decision'){
+   next.disconnected=false;next.reconnecting=false;
    if(data.providerFamily)next.providerFamily=String(data.providerFamily);
    if(data.attempt!=null)next.attempt=Number(data.attempt)||next.attempt;
    if(data.taskCode)next.taskCode=String(data.taskCode);
@@ -162,71 +269,91 @@ export function reduceProposalSseState(prevState,frame){
    return next;
   }
   if(evType==='batch_started'){
-   next.status='running';
+   next.status='running';next.disconnected=false;next.reconnecting=false;next.cancelled=false;
    if(data.batchIndex!=null)next.batchIndex=Number(data.batchIndex)||0;
    if(data.totalBatches!=null)next.totalBatches=Number(data.totalBatches)||0;
    if(data.questionType)next.currentBatchType=String(data.questionType);
    if(data.slotCount!=null)next.currentSlotCount=Number(data.slotCount)||0;
-   if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
+   if(data.passedCount!=null)next.passedCount=Math.max(next.passedCount,Number(data.passedCount)||0);
    if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
    if(data.matrixTopic!=null)next.matrixTopic=String(data.matrixTopic||'').trim();
    else if(data.topic!=null)next.matrixTopic=String(data.topic||'').trim();
    if(data.matrixLevelLabel!=null)next.matrixLevelLabel=String(data.matrixLevelLabel||'').trim();
    else if(data.levelLabel!=null)next.matrixLevelLabel=String(data.levelLabel||'').trim();
-   const typeLabel=QUESTION_TYPES[next.currentBatchType]||next.currentBatchType||'câu hỏi';
    const matrixContext=[next.matrixTopic,next.matrixLevelLabel].filter(Boolean).join(' · ');
-   const batchDesc=[typeLabel,matrixContext,next.currentSlotCount?`${next.currentSlotCount} câu`:''].filter(Boolean).join(' · ');
+   next.currentSection=String(data.matrixSection||data.section||matrixContext||'').trim();
+   const typeLabel=QUESTION_TYPES[next.currentBatchType]||next.currentBatchType||'câu hỏi';
+   const batchDesc=[typeLabel,next.currentSection||matrixContext,next.currentSlotCount?`${next.currentSlotCount} câu`:''].filter(Boolean).join(' · ');
    next.statusText=`Đang soạn lô ${next.batchIndex}/${next.totalBatches||next.batchIndex} (${batchDesc}) · Đạt ${next.passedCount}/${next.totalSlots||next.passedCount}`;
-   next.events.push({type:evType,batchIndex:next.batchIndex,totalBatches:next.totalBatches,passedCount:next.passedCount,totalSlots:next.totalSlots,matrixTopic:next.matrixTopic,matrixLevelLabel:next.matrixLevelLabel});
+   next.events.push({type:evType,batchIndex:next.batchIndex,totalBatches:next.totalBatches,passedCount:next.passedCount,totalSlots:next.totalSlots,matrixTopic:next.matrixTopic,matrixLevelLabel:next.matrixLevelLabel,currentSection:next.currentSection});
    return next;
   }
-  if(evType==='batch_done'){
-   next.status='running';
+  if(evType==='question_done'||evType==='question_ready'||evType==='question_draft'||evType==='item_done'||evType==='block'){
+   next.status='running';next.disconnected=false;next.reconnecting=false;
+   const incoming=Array.isArray(data.previewQuestions)
+    ?data.previewQuestions
+    :Array.isArray(data.questions)
+     ?data.questions
+     :data.question&&typeof data.question==='object'
+      ?[data.question]
+      :(data.stem?[data]:[]);
+   if(incoming.length){
+    next.previewQuestions=mergePreviewQuestions(next.previewQuestions,incoming);
+   }
+   if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||next.totalSlots;
+   if(data.totalBatches!=null)next.totalBatches=Number(data.totalBatches)||next.totalBatches;
+   next.passedCount=Math.max(next.passedCount,Number(data.passedCount||0),next.previewQuestions.length);
+   const lastQ=incoming[incoming.length-1]||null;
+   if(data.matrixTopic!=null)next.matrixTopic=String(data.matrixTopic||'').trim();
+   else if(lastQ?.topic)next.matrixTopic=String(lastQ.topic).trim();
+   if(data.matrixLevelLabel!=null)next.matrixLevelLabel=String(data.matrixLevelLabel||'').trim();
+   else if(Number.isInteger(lastQ?.level)&&LEVELS[lastQ.level])next.matrixLevelLabel=LEVELS[lastQ.level];
+   const matrixContext=[next.matrixTopic,next.matrixLevelLabel].filter(Boolean).join(' · ');
+   if(data.matrixSection||data.section||matrixContext)next.currentSection=String(data.matrixSection||data.section||matrixContext).trim();
+   const ord=Number(lastQ?.ordinal)||next.previewQuestions.length;
+   next.statusText=`Đã xong câu ${ord}${next.totalSlots?`/${next.totalSlots}`:''}${next.currentSection?` (${next.currentSection})`:''} · Đang hiện ở bản nháp`;
+   next.events.push({type:evType,ordinal:ord,passedCount:next.passedCount,totalSlots:next.totalSlots,matrixTopic:next.matrixTopic,matrixLevelLabel:next.matrixLevelLabel});
+   return next;
+  }
+  if(evType==='batch_done'||evType==='batch_completed'){
+   next.status='running';next.disconnected=false;next.reconnecting=false;
    if(data.batchIndex!=null){
     next.batchIndex=Number(data.batchIndex)||0;
     next.completedBatches=Math.max(next.completedBatches,next.batchIndex);
    }
    if(data.totalBatches!=null)next.totalBatches=Number(data.totalBatches)||0;
-   if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
    if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
    if(data.matrixTopic!=null)next.matrixTopic=String(data.matrixTopic||'').trim();
    else if(data.topic!=null)next.matrixTopic=String(data.topic||'').trim();
    if(data.matrixLevelLabel!=null)next.matrixLevelLabel=String(data.matrixLevelLabel||'').trim();
    else if(data.levelLabel!=null)next.matrixLevelLabel=String(data.levelLabel||'').trim();
-   if(Array.isArray(data.previewQuestions)&&data.previewQuestions.length){
-    next.previewQuestions=data.previewQuestions.map((q,idx)=>({
-     ordinal:Number(q.ordinal)||idx+1,
-     type:String(q.type||'mcq'),
-     stem:String(q.stem||''),
-     options:Array.isArray(q.options)?q.options.slice(0,6).map(String):[],
-     topic:String(q.topic||''),
-     level:q.level,
-     points:q.points,
-     ...(q.choiceGroup!==undefined?{choiceGroup:q.choiceGroup}:{}),
-     ...(q.answer!==undefined?{answer:q.answer}:{}),
-     ...(q.answerText!==undefined?{answerText:q.answerText}:{}),
-     ...(Array.isArray(q.truthValues)?{truthValues:q.truthValues}:{}),
-     ...(q.explanation!==undefined?{explanation:String(q.explanation||'')}:{}),
-     ...(Array.isArray(q.solutionSteps)?{solutionSteps:q.solutionSteps}:{}),
-     ...(Array.isArray(q.rubric)?{rubric:q.rubric}:{}),
-     ...(q.independentCheck&&typeof q.independentCheck==='object'?{independentCheck:q.independentCheck}:{}),
-    }));
-   }
    const matrixContext=[next.matrixTopic,next.matrixLevelLabel].filter(Boolean).join(' · ');
+   if(data.matrixSection||data.section||matrixContext)next.currentSection=String(data.matrixSection||data.section||matrixContext).trim();
+   const incoming=Array.isArray(data.previewQuestions)&&data.previewQuestions.length
+    ?data.previewQuestions
+    :(Array.isArray(data.questions)&&data.questions.length?data.questions:[]);
+   if(incoming.length){
+    next.previewQuestions=mergePreviewQuestions(next.previewQuestions,incoming);
+   }
+   if(data.passedCount!=null)next.passedCount=Math.max(Number(data.passedCount)||0,next.previewQuestions.length);
+   else next.passedCount=Math.max(next.passedCount,next.previewQuestions.length);
    next.statusText=`Đã xong lô ${next.batchIndex}/${next.totalBatches||next.batchIndex}${matrixContext?` (${matrixContext})`:''} · Đạt ${next.passedCount}/${next.totalSlots||next.passedCount} câu`;
    next.events.push({type:evType,batchIndex:next.batchIndex,totalBatches:next.totalBatches,passedCount:next.passedCount,totalSlots:next.totalSlots,matrixTopic:next.matrixTopic,matrixLevelLabel:next.matrixLevelLabel});
    return next;
   }
   if(evType==='blind_check'){
+   next.disconnected=false;next.reconnecting=false;
    next.statusText=`Đang giải độc lập và kiểm tra ${data.questionCount||next.passedCount||''} câu…`.trim();
    return next;
   }
   if(evType==='repair'){
+   next.disconnected=false;next.reconnecting=false;
    const ords=Array.isArray(data.repairOrdinals)?data.repairOrdinals.map(x=>Number(x)+1).join(', '):'';
    next.statusText=ords?`Đang tự sửa câu ${ords}…`:'Đang tự sửa câu chưa khớp kiểm định…';
    return next;
   }
   if(evType==='early_stopped'||evType==='complete'){
+   next.disconnected=false;next.reconnecting=false;
    if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
    if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
    if(evType==='early_stopped')next.status='early_stopped';
@@ -236,22 +363,21 @@ export function reduceProposalSseState(prevState,frame){
 
  if(frameType==='patch'){
   next.lastEventType='patch';
+  next.disconnected=false;next.reconnecting=false;
   if(data.status)next.status=String(data.status);
   if(data.passedCount!=null)next.passedCount=Number(data.passedCount)||0;
   if(data.totalSlots!=null)next.totalSlots=Number(data.totalSlots)||0;
-  if(data.status==='complete'&&Array.isArray(data.proposal?.questions)){
+  if(data.status==='cancelled'){
+   next.cancelled=true;
+   next.statusText='Đã dừng giữa chừng · Đề chính được giữ nguyên.';
+  }else if(data.status==='complete'&&Array.isArray(data.proposal?.questions)){
    next.passedCount=data.proposal.questions.length;
    if(!next.totalSlots)next.totalSlots=data.proposal.questions.length;
    if(next.totalBatches>0)next.completedBatches=next.totalBatches;
-   next.previewQuestions=data.proposal.questions.map((q,idx)=>({
-    ordinal:idx+1,
-    type:String(q.type||'mcq'),
-    stem:String(q.stem||'').slice(0,240),
-    options:Array.isArray(q.options)?q.options.slice(0,6).map(String):[],
-    topic:String(q.topic||''),
-    level:q.level,
-    points:q.points,
-   }));
+   next.previewQuestions=mergePreviewQuestions(next.previewQuestions,data.proposal.questions.map((q,idx)=>({
+    ...q,
+    ordinal:Number(q.ordinal)||idx+1,
+   })));
    next.statusText=`Hoàn tất ${next.passedCount}/${next.totalSlots||next.passedCount} câu · chờ duyệt`;
   }
  }
@@ -259,31 +385,40 @@ export function reduceProposalSseState(prevState,frame){
 }
 
 export function renderLiveTelemetryHTML(telemetry,{teacher=true}={}){
- if(!telemetry||(!telemetry.providerFamily&&!telemetry.fallbackFrom&&!telemetry.totalBatches&&!telemetry.totalSlots&&telemetry.status==='idle'))return '';
+ if(!telemetry||(!telemetry.providerFamily&&!telemetry.fallbackFrom&&!telemetry.totalBatches&&!telemetry.totalSlots&&!telemetry.previewQuestions?.length&&telemetry.status==='idle'))return '';
  const providerLabel=formatProviderDisplayLabel(telemetry.providerFamily)||'Chờ kết nối AI';
  const fallbackLabel=telemetry.fallbackFrom?formatProviderDisplayLabel(telemetry.fallbackFrom):'';
  const reasonLabel=telemetry.fallbackReason?formatFallbackReasonLabel(telemetry.fallbackReason):'';
  const totalSlots=Number(telemetry.totalSlots||0);
- const passed=Number(telemetry.passedCount||0);
- const pct=totalSlots>0?Math.min(100,Math.max(0,Math.round((passed/totalSlots)*100))):(telemetry.status==='complete'?100:0);
+ const liveQs=Array.isArray(telemetry.previewQuestions)?telemetry.previewQuestions:[];
+ const passed=Math.max(Number(telemetry.passedCount||0),liveQs.length);
+ const pct=totalSlots>0?Math.min(100,Math.max(0,Math.round((passed/totalSlots)*100))):0;
  const batchText=telemetry.totalBatches>0
   ?`Lô ${telemetry.completedBatches||telemetry.batchIndex||0}/${telemetry.totalBatches}`
   :'';
- const countText=totalSlots>0?`${passed}/${totalSlots} câu (${pct}%)`:'';
- const topicMeta=[telemetry.matrixTopic,telemetry.matrixLevelLabel].filter(Boolean).join(' · ');
+ const countText=totalSlots>0?`${passed}/${totalSlots} câu (${pct}%)`:(passed>0?`${passed} câu đã xong`:'');
+ const topicMeta=telemetry.currentSection||[telemetry.matrixTopic,telemetry.matrixLevelLabel].filter(Boolean).join(' · ');
  const metaParts=[batchText,countText].filter(Boolean).join(' · ');
- const liveQs=Array.isArray(telemetry.previewQuestions)?telemetry.previewQuestions:[];
+ const connBadge=telemetry.status==='disconnected'
+  ?`<span class="matrix-fallback-chip" data-telemetry-connection="disconnected">Mất kết nối · giữ ${liveQs.length} câu đã xong</span><button type="button" class="tiny-btn" data-action="matrix-reconnect">Nối lại luồng</button>`
+  :telemetry.status==='reconnecting'
+   ?`<span class="matrix-fallback-chip" data-telemetry-connection="reconnecting">Đang nối lại… (giữ ${liveQs.length} câu)</span>`
+   :telemetry.status==='cancelled'
+    ?`<span class="matrix-fallback-chip" data-telemetry-connection="cancelled">Đã dừng giữa chừng · đề chính giữ nguyên</span>`
+    :'';
  const liveFeedHTML=liveQs.length
   ?`<div class="telemetry-live-preview" data-live-questions-preview aria-live="polite">
-    <div class="telemetry-live-head"><strong>Câu hỏi vừa sinh (${liveQs.length}${totalSlots?'/'+totalSlots:''})</strong><span>${telemetry.status==='complete'?'Đã xong · chờ thầy cô duyệt':'Câu nào xong hiện ngay tại đây…'}</span></div>
+    <div class="telemetry-live-head"><strong>Bản nháp câu hỏi vừa sinh (${liveQs.length}${totalSlots?'/'+totalSlots:''})</strong><span>${telemetry.status==='complete'?'Đã xong · chưa ghi vào đề chính, chờ thầy cô duyệt':telemetry.status==='cancelled'?'Đã dừng · giữ nguyên đề chính':'Câu nào xong hiện ngay ở bản nháp · chưa ghi vào đề chính'}</span></div>
     <div class="telemetry-live-list">${liveQs.map((q,i)=>{
+     const ord=Number(q.ordinal)||i+1;
      const typeLbl=QUESTION_TYPES[q.type]||q.type||'Trắc nghiệm';
      const lvlLbl=Number.isInteger(q.level)?(LEVELS[q.level]||''):'';
+     const isSel=Number(telemetry.selectedDraftOrdinal)===ord;
      const optsHTML=q.options?.length?`<div class="telemetry-live-opts">${q.options.map((o,oi)=>`<span><b>${String.fromCharCode(65+oi)}.</b> <span class="read-formula">${renderMarkdownKatexHTML(String(o||''))}</span></span>`).join('')}</div>`:'';
      const dualHTML=teacher?dualSolutionGridHTML(q,{teacher}):'';
      const explHTML=teacher&&!dualHTML&&(q.explanation||q.solutionSteps?.length)?`<div class="telemetry-live-explanation read-formula">${renderMarkdownKatexHTML(q.explanation||q.solutionSteps.map((s,si)=>`- Bước ${si+1}: ${s}`).join('\n'))}</div>`:'';
      const rubricHTML=teacher&&Array.isArray(q.rubric)&&q.rubric.length?`<div class="telemetry-live-rubric">${q.rubric.map(r=>`<div class="read-formula">• ${renderMarkdownKatexHTML(r.text||'')} <em>(${r.points??0}đ)</em></div>`).join('')}</div>`:'';
-     return `<article class="telemetry-live-card"><div class="telemetry-live-meta"><b>Câu ${q.ordinal||i+1}</b><span>${esc([q.topic,typeLbl,lvlLbl].filter(Boolean).join(' · '))}</span></div><div class="telemetry-live-stem read-formula">${renderMarkdownKatexHTML(q.stem||'')}</div>${optsHTML}${explHTML}${rubricHTML}${dualHTML}</article>`;
+     return `<article class="telemetry-live-card${isSel?' is-selected-draft':''}" data-draft-question-ordinal="${ord}" data-draft-question-id="${esc(q.id||'')}" tabindex="0"><div class="telemetry-live-meta"><b>Câu ${ord}</b><span>${esc([q.topic,typeLbl,lvlLbl].filter(Boolean).join(' · '))}</span></div><div class="telemetry-live-stem read-formula">${renderMarkdownKatexHTML(q.stem||'')}</div>${optsHTML}${explHTML}${rubricHTML}${dualHTML}</article>`;
     }).join('')}</div>
    </div>`
   :'';
@@ -291,55 +426,110 @@ export function renderLiveTelemetryHTML(telemetry,{teacher=true}={}){
   <div class="matrix-telemetry-top">
    <span class="matrix-provider-chip" data-provider-family="${esc(telemetry.providerFamily||'')}"><i></i>Kênh AI: <b>${esc(providerLabel)}</b></span>
    ${fallbackLabel?`<span class="matrix-fallback-chip" data-fallback-from="${esc(telemetry.fallbackFrom)}">Dự phòng từ ${esc(fallbackLabel)}${reasonLabel?' · '+esc(reasonLabel):''}</span>`:''}
-   ${topicMeta?`<span class="matrix-topic-chip" data-matrix-topic-chip>${esc(topicMeta)}</span>`:''}
+   ${topicMeta?`<span class="matrix-topic-chip" data-matrix-topic-chip>Mục đang xử lý: ${esc(topicMeta)}</span>`:''}
+   ${connBadge}
    ${metaParts?`<span class="matrix-batch-chip">${esc(metaParts)}</span>`:''}
   </div>
-  ${totalSlots>0?`<div class="matrix-telemetry-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${totalSlots}" aria-valuenow="${passed}" aria-label="Tiến độ sinh câu theo lô"><span style="width:${pct}%"></span></div>`:''}
+  ${totalSlots>0?`<div class="matrix-telemetry-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${totalSlots}" aria-valuenow="${passed}" aria-label="Tiến độ sinh câu thực tế theo lô"><span style="width:${pct}%"></span></div>`:''}
   ${telemetry.statusText?`<p class="matrix-telemetry-note">${esc(telemetry.statusText)}</p>`:''}
   ${liveFeedHTML}
  </div>`;
 }
 
-export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fetch,signal,headers={},after=0,onFrame}={}){
- if(!examId||!jobId||typeof fetchImpl!=='function')return {supported:false,frames:[]};
- const reqHeaders={...db.workspaceHeaders(),...headers,Accept:'text/event-stream'};
- if(after>0)reqHeaders['Last-Event-ID']=String(after);
- let response;
- try{
-  response=await fetchImpl(`/api/exams/${encodeURIComponent(examId)}/proposals/${encodeURIComponent(jobId)}/events`,{
-   method:'GET',
-   signal,
-   headers:reqHeaders,
-  });
- }catch(error){
-  if(error?.name==='AbortError')throw error;
-  return {supported:false,frames:[]};
- }
- const ct=String(response?.headers?.get?.('content-type')||'');
- if(!response?.ok||!ct.includes('text/event-stream')||!response.body?.getReader){
-  return {supported:false,frames:[]};
- }
- const reader=response.body.getReader(),decoder=new TextDecoder(),frames=[];
- let buffer='';
- const emitBatch=records=>{
-  for(const rec of records){
-   frames.push(rec);
-   onFrame?.(rec);
+function isTerminalProposalFrame(rec){
+ if(!rec||typeof rec!=='object')return false;
+ if(rec.type==='patch'&&rec.data?.status&&rec.data.status!=='running')return true;
+ if(rec.type==='progress'&&['complete','early_stopped','cancelled','error'].includes(String(rec.data?.type||'')))return true;
+ return false;
+}
+
+export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fetch,signal,headers={},after=0,maxReconnects=0,reconnectDelayMs=400,onFrame,onDisconnect,onReconnect}={}){
+ if(!examId||!jobId||typeof fetchImpl!=='function')return {supported:false,frames:[],lastEventId:Number(after)||0,completed:false,reconnectCount:0};
+ const frames=[];
+ let lastEventId=Number(after)||0;
+ let completed=false;
+ let reconnectCount=0;
+ let everSupported=false;
+ const sleepAbortable=ms=>new Promise((resolve,reject)=>{
+  if(signal?.aborted){const e=new Error('Đã dừng luồng tiến độ.');e.name='AbortError';reject(e);return;}
+  const timer=setTimeout(()=>{signal?.removeEventListener?.('abort',onAb);resolve();},ms);
+  const onAb=()=>{clearTimeout(timer);const e=new Error('Đã dừng luồng tiến độ.');e.name='AbortError';reject(e);};
+  signal?.addEventListener?.('abort',onAb,{once:true});
+ });
+
+ for(let attempt=0;attempt<=Math.max(0,Number(maxReconnects)||0);attempt++){
+  if(signal?.aborted){const e=new Error('Đã dừng luồng tiến độ.');e.name='AbortError';throw e;}
+  if(attempt>0){
+   reconnectCount=attempt;
+   onReconnect?.({attempt,lastEventId});
+   await sleepAbortable(Math.max(0,Number(reconnectDelayMs)||0));
   }
- };
- while(true){
-  const {value,done}=await reader.read();
-  if(done)break;
-  buffer+=decoder.decode(value,{stream:true});
-  const parsed=parseProposalSse(buffer);
-  buffer=parsed.rest;
-  emitBatch(parsed.records);
+  const reqHeaders={...db.workspaceHeaders(),...headers,Accept:'text/event-stream'};
+  if(lastEventId>0)reqHeaders['Last-Event-ID']=String(lastEventId);
+  let response;
+  try{
+   response=await fetchImpl(`/api/exams/${encodeURIComponent(examId)}/proposals/${encodeURIComponent(jobId)}/events`,{
+    method:'GET',
+    signal,
+    headers:reqHeaders,
+   });
+  }catch(error){
+   if(error?.name==='AbortError'||signal?.aborted)throw error;
+   if(everSupported&&attempt<maxReconnects){
+    onDisconnect?.({attempt,lastEventId,error});
+    continue;
+   }
+   return {supported:everSupported,frames,lastEventId,completed:false,reconnectCount,disconnected:everSupported};
+  }
+  const ct=String(response?.headers?.get?.('content-type')||'');
+  if(!response?.ok||!ct.includes('text/event-stream')||!response.body?.getReader){
+   if(everSupported&&attempt<maxReconnects){
+    onDisconnect?.({attempt,lastEventId,status:response?.status});
+    continue;
+   }
+   return {supported:everSupported,frames,lastEventId,completed:false,reconnectCount,disconnected:everSupported};
+  }
+  everSupported=true;
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let buffer='';
+  const emitBatch=records=>{
+   for(const rec of records){
+    const numId=rec.id!=null&&Number.isFinite(Number(rec.id))?Number(rec.id):null;
+    if(numId!==null&&numId<=lastEventId)continue;
+    if(numId!==null)lastEventId=numId;
+    frames.push(rec);
+    if(isTerminalProposalFrame(rec))completed=true;
+    onFrame?.(rec);
+   }
+  };
+  let streamErrored=false;
+  try{
+   while(true){
+    const {value,done}=await reader.read();
+    if(done)break;
+    buffer+=decoder.decode(value,{stream:true});
+    const parsed=parseProposalSse(buffer);
+    buffer=parsed.rest;
+    emitBatch(parsed.records);
+   }
+   if(buffer.trim()){
+    const parsed=parseProposalSse(buffer+'\n\n');
+    emitBatch(parsed.records);
+   }
+  }catch(error){
+   if(error?.name==='AbortError'||signal?.aborted)throw error;
+   streamErrored=true;
+   onDisconnect?.({attempt,lastEventId,error});
+  }
+  if(completed)break;
+  if(!streamErrored&&attempt<maxReconnects&&!signal?.aborted){
+   // Stream ended before terminal frame (e.g. proxy drop): reconnect cleanly from Last-Event-ID
+   onDisconnect?.({attempt,lastEventId,reason:'eof_before_complete'});
+   continue;
+  }
+  if(attempt>=maxReconnects)break;
  }
- if(buffer.trim()){
-  const parsed=parseProposalSse(buffer+'\n\n');
-  emitBatch(parsed.records);
- }
- return {supported:true,frames};
+ return {supported:everSupported,frames,lastEventId,completed,reconnectCount,disconnected:everSupported&&!completed};
 }
 
  export function describeActiveEngine(status){
@@ -425,13 +615,27 @@ export function renderAutoCreateCardHTML(state){
   return `<li class="auto-create-step ${cls}" data-phase="${step.phase}"><span class="auto-create-step-num">${st==='done'?'✓':idx+1}</span><span>${esc(step.label)}</span></li>`;
  }).join('');
  const thoughtsHTML=renderThoughtsHTML(state?.thoughts,{open:Boolean(state?.running),running:Boolean(state?.running)});
+ const sectionHTML=state?.currentSection
+  ?`<p class="auto-create-section-meta" data-auto-create-section>Mục ma trận đang xử lý: <b>${esc(state.currentSection)}</b></p>`
+  :'';
  const batchMeta=state?.totalBatches
   ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedBatches||0}/${state.totalBatches} lô · ${state.completedCount||0}/${state.totalSlots||0} câu</p>`
+  :'';
+ const draftQs=Array.isArray(state?.draftQuestions)?state.draftQuestions:[];
+ const draftPreviewHTML=draftQs.length
+  ?`<div class="auto-create-draft-preview" data-auto-create-draft-preview aria-live="polite"><div class="telemetry-live-head"><strong>Bản nháp câu đã hoàn tất (${draftQs.length}${state?.totalSlots?'/'+state.totalSlots:''})</strong><span>${state?.applied?'Đã áp vào đề chính':'Bản nháp — chưa ghi đè đề chính'}</span></div><div class="telemetry-live-list">${draftQs.map((q,i)=>{
+   const ord=Number(q.ordinal)||i+1;
+   const typeLbl=QUESTION_TYPES[q.type]||q.type||'Trắc nghiệm';
+   const lvlLbl=Number.isInteger(q.level)?(LEVELS[q.level]||''):'';
+   return `<article class="telemetry-live-card" data-draft-question-ordinal="${ord}"><div class="telemetry-live-meta"><b>Câu ${ord}</b><span>${esc([q.topic,typeLbl,lvlLbl].filter(Boolean).join(' · '))}</span></div><div class="telemetry-live-stem read-formula">${renderMarkdownKatexHTML(q.stem||'')}</div></article>`;
+  }).join('')}</div></div>`
   :'';
  const doneCount=state?.complete?.questions?.length??state?.complete?.totalQuestions??state?.totalSlots??0;
  const donePts=state?.complete?.totalPoints??10;
  const summaryHTML=state?.complete
-  ?`<p class="auto-create-summary">Đã áp ${doneCount} câu (${donePts} điểm) lên trang A4.</p>`
+  ?(state?.awaitingApproval
+   ?`<p class="auto-create-summary">Đã hoàn tất bản nháp ${doneCount} câu (${donePts} điểm). Xem kỹ trước khi bấm áp dụng vào đề chính.</p>`
+   :`<p class="auto-create-summary">Đã áp ${doneCount} câu (${donePts} điểm) lên trang A4.</p>`)
   :'';
  const consentHTML=state?.needsConsent
   ?`<div class="auto-create-consent"><p role="alert">${esc(state.error||'Cần xác nhận cho phép gửi nội dung tới AI trước khi tự động soạn đề.')}</p><label class="consent"><input type="checkbox" data-auto-save-consent> Ghi nhớ cho toàn không gian làm việc</label><div class="auto-create-actions"><button type="button" class="primary" data-action="auto-create-consent-retry">✓ Cho phép &amp; Tự động soạn ngay</button></div></div>`
@@ -440,8 +644,14 @@ export function renderAutoCreateCardHTML(state){
   ?`<p class="auto-create-error" role="alert">${esc(state.error)}</p>`
   :'';
  const closeBtn=!state?.running?'<button type="button" class="auto-create-dismiss" data-action="auto-create-dismiss" title="Đóng thẻ tiến độ" aria-label="Đóng thẻ tiến độ">✕</button>':'';
- const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
- return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div><ol class="auto-create-steps" aria-live="polite">${stepsHTML}</ol>${thoughtsHTML}${batchMeta}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
+ const approvalBtns=state?.awaitingApproval
+  ?'<button type="button" class="primary" data-action="auto-create-apply">✓ Áp bản nháp vào đề chính</button><button type="button" data-action="auto-create-discard">Giữ đề cũ</button>'
+  :'';
+ const retryBtn=!state?.running&&!state?.complete&&!state?.needsConsent&&(state?.status==='error'||state?.status==='cancelled')
+  ?'<button type="button" class="primary" data-action="auto-create-retry">Thử lại</button>'
+  :'';
+ const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}${approvalBtns}${retryBtn}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
+ return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div><ol class="auto-create-steps" aria-live="polite">${stepsHTML}</ol>${thoughtsHTML}${sectionHTML}${batchMeta}${draftPreviewHTML}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
 }
 
 export async function streamAutoCreateExam(examId,payload,{fetchImpl=fetch,signal,headers={},onEvent}={}){
@@ -520,7 +730,8 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
  }
  const controller=new AbortController();
  const onAbort=()=>controller.abort();
- opts.signal?.addEventListener?.('abort',onAbort,{once:true});
+ if(opts.signal?.aborted)controller.abort();
+ else opts.signal?.addEventListener?.('abort',onAbort,{once:true});
 
  const state={
   status:'running',
@@ -528,12 +739,16 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
   statusText:'Đang lập kế hoạch & ma trận…',
   phases:{plan:'running',swarm:'pending',goal:'pending',apply:'pending'},
   thoughts:[{id:'init',kind:'thinking',title:'Khởi động quy trình soạn đề',detail:'Đang kết nối bộ điều phối AI phù hợp nhất trên hệ thống.'}],
+  currentSection:'',
+  draftQuestions:[],
   totalBatches:0,
   completedBatches:0,
   completedCount:0,
   totalSlots:0,
   lastModel:'',
   complete:null,
+  awaitingApproval:false,
+  applied:false,
   needsConsent:false,
   error:'',
  };
@@ -545,6 +760,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
   if(idx>=0)state.thoughts[idx]=entry;else state.thoughts.push(entry);
  };
 
+ let commitComplete=null;
  const paint=()=>{
   if(!container)return;
   const liveHost=doc?.querySelector('.assistant-body');
@@ -563,6 +779,20 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    if(saveWs)exam.aiConsent=true;
    container.remove();
    void runAutoCreateExam(ctx,prompt,{...opts,consentGiven:true,saveWorkspaceConsent:saveWs,explicitWorkspaceConsent:saveWs});
+  };
+  const retryBtn=container.querySelector('[data-action="auto-create-retry"]');
+  if(retryBtn)retryBtn.onclick=()=>{
+   container.remove();
+   void runAutoCreateExam(ctx,prompt,{...opts});
+  };
+  const applyBtn=container.querySelector('[data-action="auto-create-apply"]');
+  if(applyBtn&&commitComplete)applyBtn.onclick=()=>{void commitComplete();};
+  const discardBtn=container.querySelector('[data-action="auto-create-discard"]');
+  if(discardBtn)discardBtn.onclick=()=>{
+   state.awaitingApproval=false;
+   state.status='cancelled';
+   state.statusText='Đã giữ nguyên đề cũ (không áp bản nháp).';
+   paint();
   };
   const dismissBtn=container.querySelector('[data-action="auto-create-dismiss"]');
   if(dismissBtn)dismissBtn.onclick=()=>{container.remove();};
@@ -625,13 +855,31 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
       upsertThought({id:'goal-done',kind:'thinking',title:'Kiểm định & chuẩn hóa hoàn tất',detail:state.statusText});
      }
      paint();
+    }else if(type==='question_done'||type==='question_ready'||type==='question_draft'||type==='item_done'){
+     const incoming=Array.isArray(data?.previewQuestions)?data.previewQuestions:Array.isArray(data?.questions)?data.questions:data?.question?[data.question]:data?.stem?[data]:[];
+     if(incoming.length){
+      state.draftQuestions=mergePreviewQuestions(state.draftQuestions,incoming);
+      state.completedCount=Math.max(state.completedCount,Number(data?.completedCount||0),state.draftQuestions.length);
+     }
+     if(data?.totalSlots||data?.totalQuestions)state.totalSlots=Number(data.totalSlots||data.totalQuestions)||state.totalSlots;
+     const sec=[data?.matrixSection||data?.section,data?.matrixTopic||data?.topic||incoming[0]?.topic,data?.matrixLevelLabel||data?.levelLabel].filter(Boolean).join(' · ');
+     if(sec)state.currentSection=sec;
+     const ord=Number(incoming[incoming.length-1]?.ordinal)||state.draftQuestions.length;
+     state.statusText=`Đã xong câu ${ord}${state.totalSlots?`/${state.totalSlots}`:''}${sec?` (${sec})`:''} · Đang hiện ở bản nháp`;
+     paint();
     }else if(type==='batch'&&data){
      state.completedBatches+=1;
      if(data.totalBatches)state.totalBatches=data.totalBatches;
      if(data.completedCount!=null)state.completedCount=data.completedCount;
      if(data.totalSlots)state.totalSlots=data.totalSlots;
      if(data.model)state.lastModel=data.model;
-     const batchMeta=[data.matrixTopic||data.topic,data.matrixLevelLabel||data.levelLabel].filter(Boolean).join(' · ');
+     const incoming=Array.isArray(data.previewQuestions)?data.previewQuestions:(Array.isArray(data.questions)?data.questions:[]);
+     if(incoming.length){
+      state.draftQuestions=mergePreviewQuestions(state.draftQuestions,incoming);
+      state.completedCount=Math.max(state.completedCount,state.draftQuestions.length);
+     }
+     const batchMeta=[data.matrixSection||data.section,data.matrixTopic||data.topic,data.matrixLevelLabel||data.levelLabel].filter(Boolean).join(' · ');
+     if(batchMeta)state.currentSection=batchMeta;
      state.statusText=`Đã xong lô ${state.completedBatches}/${state.totalBatches||state.completedBatches}${batchMeta?` (${batchMeta})`:''} (${state.completedCount}/${state.totalSlots||state.completedCount} câu)`;
      upsertThought({id:`batch-${state.completedBatches}`,kind:'thinking',title:`Hoàn thành lô ${state.completedBatches}/${state.totalBatches||state.completedBatches}${batchMeta?` · ${batchMeta}`:''}`,detail:`Đã tạo ${state.completedCount}/${state.totalSlots||state.completedCount} câu theo đúng ma trận.`});
      paint();
@@ -646,65 +894,86 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
   });
 
   if(ctx.exam()?.id!==examId)throw new Error('Đã chuyển sang đề khác trong lúc AI đang soạn.');
-  const applyChange=arg=>{
-   const target=arg||ctx.exam();
-   target.questions=Array.isArray(complete.questions)?complete.questions:[];
-   if(Array.isArray(complete.matrix)&&complete.matrix.length){
-    target.matrix=complete.matrix;
-    target.matrixConfirmed=true;
+  if(Array.isArray(complete.questions)&&complete.questions.length){
+   state.draftQuestions=mergePreviewQuestions(state.draftQuestions,complete.questions.map((q,idx)=>({...q,ordinal:Number(q.ordinal)||idx+1})));
+  }
+  const applyCompleteNow=async()=>{
+   const applyChange=arg=>{
+    const target=arg||ctx.exam();
+    target.questions=Array.isArray(complete.questions)?complete.questions:[];
+    if(Array.isArray(complete.matrix)&&complete.matrix.length){
+     target.matrix=complete.matrix;
+     target.matrixConfirmed=true;
+    }
+    if(complete.title)target.title=complete.title;
+    if(complete.subject)target.subject=complete.subject;
+    if(complete.grade!=null)target.grade=String(complete.grade);
+    if(complete.minutes)target.minutes=Number(complete.minutes);
+    target.sample=false;
+    target.fullExam=true;
+   };
+   ctx.change('AI tự động soạn đề',applyChange);
+   const updatedExam=ctx.exam();
+   const undoRevision=updatedExam.revision;
+   const modelsText=Array.isArray(complete.stats?.modelsUsed)&&complete.stats.modelsUsed.length
+    ?` · Mô hình: ${complete.stats.modelsUsed.join(', ')}`
+    :'';
+   const chatSummary=complete.message||`Đã tự động soạn xong ${complete.questions?.length||0} câu hỏi bản nháp (tổng ${complete.totalPoints??10} điểm)${modelsText}. Có thể bấm Hoàn tác để về bản trước.`;
+   updatedExam.chat=Array.isArray(updatedExam.chat)?updatedExam.chat:[];
+   updatedExam.chat.push({
+    role:'assistant',
+    text:chatSummary,
+    at:Date.now(),
+    undoRevision,
+    thoughts:state.thoughts.slice(),
+    modelUsed:complete.stats?.modelsUsed?.[0]||complete.stats?.orchestratorModel||'',
+    autoCreateStats:complete.stats||null,
+   });
+   await ctx.persist?.();
+   ctx.render?.();
+   if(requestPayload.consentGiven&&requestPayload.saveWorkspaceConsent){
+    try{globalThis.window?.dispatchEvent?.(new CustomEvent('mach:workspace-consent-saved'));}catch{}
    }
-   if(complete.title)target.title=complete.title;
-   if(complete.subject)target.subject=complete.subject;
-   if(complete.grade!=null)target.grade=String(complete.grade);
-   if(complete.minutes)target.minutes=Number(complete.minutes);
-   target.sample=false;
-   target.fullExam=true;
+
+   if(opts.campaignId){
+    try{
+     await fetchImpl(`/api/campaigns/${encodeURIComponent(opts.campaignId)}/link-exam`,{
+      method:'POST',
+      headers:{...db.workspaceHeaders(),'Content-Type':'application/json'},
+      body:JSON.stringify({examId:updatedExam.id}),
+     });
+    }catch{}
+    try{
+     globalThis.window?.dispatchEvent?.(new CustomEvent('mach:campaign-updated',{
+      detail:{campaignId:opts.campaignId,examId:updatedExam.id},
+     }));
+    }catch{}
+   }
+
+   state.running=false;
+   state.awaitingApproval=false;
+   state.applied=true;
+   state.status='complete';
+   state.phases={plan:'done',swarm:'done',goal:'done',apply:'done'};
+   state.complete=complete;
+   state.statusText='Hoàn tất · Đã áp lên trang A4';
+   paint();
+   ctx.toast?.('Đã tự động soạn đề xong. Mọi câu ở trạng thái bản nháp · bấm Hoàn tác nếu muốn quay lại.');
+   return undoRevision;
   };
-  ctx.change('AI tự động soạn đề',applyChange);
-  const updatedExam=ctx.exam();
-  const undoRevision=updatedExam.revision;
-  const modelsText=Array.isArray(complete.stats?.modelsUsed)&&complete.stats.modelsUsed.length
-   ?` · Mô hình: ${complete.stats.modelsUsed.join(', ')}`
-   :'';
-  const chatSummary=complete.message||`Đã tự động soạn xong ${complete.questions?.length||0} câu hỏi bản nháp (tổng ${complete.totalPoints??10} điểm)${modelsText}. Có thể bấm Hoàn tác để về bản trước.`;
-  updatedExam.chat=Array.isArray(updatedExam.chat)?updatedExam.chat:[];
-  updatedExam.chat.push({
-   role:'assistant',
-   text:chatSummary,
-   at:Date.now(),
-   undoRevision,
-   thoughts:state.thoughts.slice(),
-   modelUsed:complete.stats?.modelsUsed?.[0]||complete.stats?.orchestratorModel||'',
-   autoCreateStats:complete.stats||null,
-  });
-  await ctx.persist?.();
-  ctx.render?.();
-  if(requestPayload.consentGiven&&requestPayload.saveWorkspaceConsent){
-   try{globalThis.window?.dispatchEvent?.(new CustomEvent('mach:workspace-consent-saved'));}catch{}
+  if(opts.requireApproval){
+   commitComplete=applyCompleteNow;
+   state.running=false;
+   state.awaitingApproval=true;
+   state.applied=false;
+   state.status='review';
+   state.phases={plan:'done',swarm:'done',goal:'done',apply:'pending'};
+   state.complete=complete;
+   state.statusText='Hoàn tất bản nháp · Chờ thầy cô duyệt để áp vào đề chính';
+   paint();
+   return {ok:true,awaitingApproval:true,complete,apply:applyCompleteNow};
   }
-
-  if(opts.campaignId){
-   try{
-    await fetchImpl(`/api/campaigns/${encodeURIComponent(opts.campaignId)}/link-exam`,{
-     method:'POST',
-     headers:{...db.workspaceHeaders(),'Content-Type':'application/json'},
-     body:JSON.stringify({examId:updatedExam.id}),
-    });
-   }catch{}
-   try{
-    globalThis.window?.dispatchEvent?.(new CustomEvent('mach:campaign-updated',{
-     detail:{campaignId:opts.campaignId,examId:updatedExam.id},
-    }));
-   }catch{}
-  }
-
-  state.running=false;
-  state.status='complete';
-  state.phases={plan:'done',swarm:'done',goal:'done',apply:'done'};
-  state.complete=complete;
-  state.statusText='Hoàn tất · Đã áp lên trang A4';
-  paint();
-  ctx.toast?.('Đã tự động soạn đề xong. Mọi câu ở trạng thái bản nháp · bấm Hoàn tác nếu muốn quay lại.');
+  const undoRevision=await applyCompleteNow();
   return {ok:true,undoRevision,complete};
  }catch(error){
   state.running=false;
@@ -912,7 +1181,23 @@ export async function openMatrixSynthesis(c, options={}){
  const decide=fn=>guard(async()=>{if(deciding)return;deciding=true;lockSources(true);for(const id of ['matrix-confirm-save','matrix-discard','matrix-start'])if($(id))$(id).disabled=true;try{await fn();}finally{deciding=false;if(dialog.isConnected){lockSources(job?.status==='running');if($('matrix-discard'))$('matrix-discard').disabled=false;$('matrix-start').disabled=job?.status==='running';updateConfirm();}}});
  const discardCandidate=async()=>{const candidate=job?.status==='complete'?job:lastCandidate;if(candidate){await api('/api/exams/'+exam.id+'/proposals/'+candidate.jobId+'/discard',{});lastCandidate=null;}};
  for(const id of ['matrix-source-name','matrix-source-text','matrix-source-mode'])$(id).addEventListener('input',()=>{if(job?.status==='running')return;job=null;reviews={};$('matrix-review-pack').disabled=true;$('matrix-audit').textContent='';$('matrix-download').disabled=true;options.clearPreview?.();$('matrix-preview').innerHTML='';$('matrix-checks').innerHTML='';$('matrix-metrics').textContent='';$('matrix-final-check').checked=false;paintTelemetry(createProposalTelemetryState({providerFamily:status.aiProvider||engine.destination,totalSlots:count,status:'idle'}));updateConfirm();setStatus('Nguồn đã đổi. Bấm sinh để tạo và kiểm bộ câu theo nguồn mới.');});
- const cancel=async()=>{if(job?.status==='running'){job=requireMatrixJob(await api(base()+'/cancel',{}),job.jobId);setStatus(job.status==='cancelled'?'Đã dừng. Bản đề đang lưu được giữ nguyên.':'Tác vụ đã hoàn tất trước khi yêu cầu dừng tới nơi. Hãy xem kết quả trước khi lưu.');}};
+ let streamController=null,cancelRequested=false;
+ const cancel=async()=>{
+  cancelRequested=true;
+  streamController?.abort();
+  streamController=null;
+  if(job?.status==='running'){
+   job=requireMatrixJob(await api(base()+'/cancel',{}),job.jobId);
+   if(job.status==='cancelled'){
+    paintTelemetry(reduceProposalSseState(telemetryState,{type:'progress',data:{type:'cancelled'}}));
+    setStatus('Đã dừng. Bản đề đang lưu được giữ nguyên.');
+    $('matrix-stop').disabled=true;
+    lockSources(false);$('matrix-start').disabled=false;syncPhase();
+   }else{
+    setStatus('Tác vụ đã hoàn tất trước khi yêu cầu dừng tới nơi. Hãy xem kết quả trước khi lưu.');
+   }
+  }
+ };
  if(!inline)dialog.addEventListener('close',()=>{closed=true;cancel().catch(()=>{});},{once:true});
  if(inline)$('matrix-discard').onclick=decide(async()=>{await cancel();await discardCandidate();closed=true;await options.finish('discarded');});
  if(inline)$('matrix-dismiss').onclick=$('matrix-discard').onclick;
@@ -976,6 +1261,8 @@ export async function openMatrixSynthesis(c, options={}){
     const markupText=renderLiveTelemetryHTML(telemetryState);
     host.innerHTML=markupText;
     host.hidden=!markupText;
+    const reconnectBtn=host.querySelector('[data-action="matrix-reconnect"]');
+    if(reconnectBtn)reconnectBtn.onclick=()=>{void poll();};
    }
    options.onTelemetry?.(telemetryState);
   }
@@ -985,13 +1272,40 @@ export async function openMatrixSynthesis(c, options={}){
    const retry=$('matrix-poll-retry');
    retry.hidden=true;
    syncPhase();
-   paintTelemetry(createProposalTelemetryState({providerFamily:telemetryState.providerFamily||status.aiProvider||engine.destination,totalSlots:count,status:job?.status||'running',statusText:'Đang kết nối luồng tiến độ…'}));
+   const sameJob=Boolean(job?.jobId&&telemetryState.jobId===job.jobId);
+   const hadDrafts=sameJob&&Array.isArray(telemetryState.previewQuestions)&&telemetryState.previewQuestions.length>0;
+   paintTelemetry(createProposalTelemetryState({
+    ...(sameJob?telemetryState:{}),
+    examId:exam.id,
+    jobId:job?.jobId||'',
+    providerFamily:telemetryState.providerFamily||status.aiProvider||engine.destination,
+    totalSlots:(sameJob?telemetryState.totalSlots:0)||count,
+    status:job?.status||'running',
+    disconnected:false,
+    reconnecting:hadDrafts,
+    statusText:hadDrafts?`Đang nối lại luồng tiến độ (giữ ${telemetryState.previewQuestions.length} câu nháp)…`:'Đang kết nối luồng tiến độ…',
+   }));
    try{
     const savedReviews=job?.reviews;
     const jobId=requireMatrixJob(job).jobId;
     let sseHandledTerminal=false;
     if(job.status==='running'){
+     streamController=new AbortController();
      const sseResult=await streamProposalEvents(exam.id,jobId,{
+      signal:streamController.signal,
+      after:Number(telemetryState.lastEventId||0),
+      maxReconnects:2,
+      reconnectDelayMs:350,
+      onDisconnect:()=>{
+       if(closed)return;
+       paintTelemetry(reduceProposalSseState(telemetryState,{type:'progress',data:{type:'connection_lost'}}));
+       if(telemetryState.statusText)$('matrix-status').textContent=telemetryState.statusText;
+      },
+      onReconnect:({attempt})=>{
+       if(closed)return;
+       paintTelemetry(reduceProposalSseState(telemetryState,{type:'progress',data:{type:'reconnecting',attempt}}));
+       if(telemetryState.statusText)$('matrix-status').textContent=telemetryState.statusText;
+      },
       onFrame:rec=>{
        if(closed)return;
        paintTelemetry(reduceProposalSseState(telemetryState,rec));
@@ -1002,13 +1316,20 @@ export async function openMatrixSynthesis(c, options={}){
         if(job.status!=='running')sseHandledTerminal=true;
        }
       },
-     }).catch(()=>({supported:false,frames:[]}));
-     if(sseResult?.supported&&!closed&&!sseHandledTerminal){
+     }).catch(err=>{
+      if(err?.name==='AbortError')return {supported:true,frames:[],aborted:true};
+      return {supported:false,frames:[]};
+     });
+     streamController=null;
+     if(cancelRequested||sseResult?.aborted){
+      if(closed||cancelRequested)return;
+      if(job.status==='running')job=requireMatrixJob(await api(base()+'/status'),jobId);
+     }else if(sseResult?.supported&&!closed&&!sseHandledTerminal){
       const refreshed=requireMatrixJob(await api(base()+'/status'),jobId);
       job=refreshed;if(savedReviews&&!job.reviews)job.reviews=savedReviews;
      }
     }
-    while(!closed&&job.status==='running'){
+    while(!closed&&!cancelRequested&&job.status==='running'){
      const nextJob=requireMatrixJob(await api(base()+'/status'),jobId);job=nextJob;if(savedReviews)job.reviews=savedReviews;
      const trace=await api(base()+'/trace');
      for(const ev of trace){
@@ -1063,7 +1384,8 @@ export async function openMatrixSynthesis(c, options={}){
   await c.persist();
   options.clearPreview?.();
   if(job)pendingSubmission=null;
-  job=null;
+  job=null;cancelRequested=false;
+  paintTelemetry(createProposalTelemetryState({examId:exam.id,providerFamily:status.aiProvider||engine.destination,totalSlots:count,status:'running',statusText:'Đang chuẩn bị lượt soạn mới…'}));
   source=mode==='provided'?sourceInput.value.trim():'';
   const strictTeacherOnly=Boolean($('matrix-strict-teacher-only')?.checked);
   const curriculumMode=$('matrix-curriculum-custom')?.checked?'custom_source':'gdpt2018';
