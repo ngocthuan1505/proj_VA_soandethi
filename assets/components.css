@@ -179,3 +179,66 @@
     font-size: var(--fs-lg);
   }
 }
+
+/* ---------- Bàn soạn gọn (từ 761px): 2 tầng thay vì 4, tờ đề lên cao hơn ---------- */
+@media (min-width: 761px) {
+  html.ban-soan-gon header.top.document-header {
+    height: 48px;
+    min-height: 48px;
+    align-items: center;
+    padding-top: 0;
+  }
+  /* Bỏ nhãn chữ trùng: ô tìm trên thanh điều hướng đã mở cùng bảng lệnh Ctrl+K. */
+  html header.top.document-header #btn-command-palette,
+  html header.top.document-header .theme-toggle-label { display: none; }
+  /* Nhường chỗ cho tên đề, trước đây bị cắt còn khoảng 110px. */
+  html header.top.document-header .mvp-document { flex: 1 1 auto; min-width: 0; }
+  html header.top.document-header .design-rail { flex: 0 0 auto; }
+  html header.top.document-header .header-title { max-width: min(360px, 26vw); }
+
+  html.ban-soan-gon .workspace .editing-bar { display: flex; align-items: center; gap: 6px; }
+  html.ban-soan-gon .editing-bar > .header-document-menu {
+    position: static;
+    display: flex;
+    flex: 0 0 auto;
+    gap: 0;
+    max-width: none;
+    padding-right: 6px;
+    border-right: 1px solid var(--line);
+  }
+  html.ban-soan-gon .editing-bar > .header-document-menu .menu-button {
+    font-size: var(--fs-sm);
+    padding: 4px 7px;
+    min-height: var(--ctl-sm);
+  }
+  html.ban-soan-gon .editing-bar > .editor-toolbar { flex: 1 1 auto; min-width: 0; }
+
+  html .ruler-toggle {
+    flex: none;
+    min-height: var(--ctl-sm);
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ctl);
+    background: var(--bg-surface);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  html .ruler-toggle[aria-pressed="true"] {
+    background: var(--brand-soft);
+    border-color: var(--brand-border);
+    color: var(--brand);
+  }
+
+  /* Thước ẩn mặc định; nút mục lục vẫn nổi ở lề trái tờ đề. */
+  html:not(.hien-thuoc) .workspace > .main { grid-template-rows: 44px 0 minmax(0, 1fr) 32px; }
+  html:not(.hien-thuoc) .workspace .document-bar {
+    height: 0;
+    min-height: 0;
+    border: 0;
+    overflow: visible;
+  }
+  html:not(.hien-thuoc) .workspace .document-bar .ruler { display: none; }
+}
+@media (max-width: 760px) {
+  .ruler-toggle { display: none; }
+}
