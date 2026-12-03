@@ -302,6 +302,8 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
   const port = await freePort();
   let backend = null;
   let browser = null;
+  let context = null;
+  let page = null;
   try {
     backend = await startBackend(port, dataDir);
     const seedExam = {
@@ -326,29 +328,37 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
     });
 
     browser = await chromium.launch({headless: true, executablePath: chromePath()});
-    const context = await browser.newContext({viewport: {width: 1280, height: 720}});
-    const page = await context.newPage();
+    context = await browser.newContext({viewport: {width: 1280, height: 720}});
+    page = await context.newPage();
 
     await page.route('**/api/status', async (route) => {
-      const resp = await route.fetch();
-      const json = await resp.json().catch(() => ({}));
-      await route.fulfill({
-        status: resp.status(),
-        contentType: 'application/json',
-        body: JSON.stringify({...json, aiReadiness: true}),
-      });
+      try {
+        const resp = await route.fetch();
+        const json = await resp.json().catch(() => ({}));
+        await route.fulfill({
+          status: resp.status(),
+          contentType: 'application/json',
+          body: JSON.stringify({...json, aiReadiness: true}),
+        });
+      } catch {
+        try { await route.abort(); } catch {}
+      }
     });
 
-    await page.route('**/api/ai/readiness', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          offlineMode: {ready: true, status: 'always_ready'},
-          aiMode: {ready: false, status: 'needs_setup'},
-        }),
-      }),
-    );
+    await page.route('**/api/ai/readiness', async (route) => {
+      try {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            offlineMode: {ready: true, status: 'always_ready'},
+            aiMode: {ready: false, status: 'needs_setup'},
+          }),
+        });
+      } catch {
+        try { await route.abort(); } catch {}
+      }
+    });
 
     await page.goto(`${backend.base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper-scroll .paper').waitFor({state: 'visible', timeout: 15000});
@@ -418,9 +428,13 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
     await checkContrastAndOverflow('Dark-Workspace', onboardingTargets);
     await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 
-    await page.route('**/api/assistant/**', (route) =>
-      route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({error: 'Chưa cấu hình AI'})}),
-    );
+    await page.route('**/api/assistant/**', async (route) => {
+      try {
+        await route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({error: 'Chưa cấu hình AI'})});
+      } catch {
+        try { await route.abort(); } catch {}
+      }
+    });
     await page.locator('#chat-input').fill('Giải thích cách giải phương trình bậc hai có chứa tham số m?');
     await page.locator('#chat-form button[type="submit"]').click();
     const errConnectBtn = page.locator('.assistant-message.is-error [data-action="connections"]').first();
@@ -438,7 +452,9 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
     const workshopTitle = await page.locator('.home-workshop-card h2').innerText();
     assert.equal(workshopTitle.trim(), 'Bộ đề mẫu các môn · Dùng thử ngay');
   } finally {
-    await browser?.close();
+    await page?.unrouteAll({behavior: 'ignoreErrors'}).catch(() => {});
+    await context?.close().catch(() => {});
+    await browser?.close().catch(() => {});
     backend?.proc.kill();
     fs.rmSync(dataDir, {recursive: true, force: true});
   }
