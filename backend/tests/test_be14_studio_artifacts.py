@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from mach_backend.ai_contract import AIError
 from mach_backend.deepseek_model import DeepSeekModel
 from mach_backend.exam_rooms import _scrub_student_exam
 from mach_backend.exam_spec_export import redact_exam_for_student
@@ -20,8 +21,35 @@ from mach_backend.latex_export import export_exam_latex
 from mach_backend.local_documents import chrome_path, exam_html
 from mach_backend.local_workspace import create_app
 from mach_backend.share_snapshot import snapshot
+from mach_backend.studio_artifacts import _build_draft_quiz_local, _validate_generated_payload
 from mach_backend.team_workspace import create_team_app
 from mach_backend.word_export import export_docx
+
+
+def test_quiz_options_stay_distinct_when_source_matches_template():
+    fact = {
+        "text": "Nội dung này không được đề cập trong 'Tài liệu'.",
+        "sourceName": "Tài liệu",
+        "page": 1,
+        "sourceVersion": 1,
+        "sourceId": "s1",
+        "heading": "Bài học",
+    }
+    quiz = _build_draft_quiz_local([fact], count=1)
+    q = _validate_generated_payload("draft_quiz", quiz)["questions"][0]
+    assert len(set(q["options"])) == 4
+    assert q["options"][q["answer"]] == fact["text"]
+
+
+def test_quiz_with_invalid_ai_answer_is_rejected():
+    for options, answer in [(["1", "2"], 2), (["1", "2"], True), (["A", " a "], 0)]:
+        with pytest.raises(AIError) as captured:
+            _validate_generated_payload(
+                "draft_quiz",
+                {"questions": [{"stem": "Tính 1+1", "options": options, "answer": answer}]},
+            )
+        assert captured.value.code == "generation_failed"
+
 
 ORIGIN = {"Origin": "http://testserver"}
 
