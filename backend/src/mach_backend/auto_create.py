@@ -8,7 +8,7 @@ import inspect
 import json
 import re
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,7 @@ from mach_backend.ai_questions import (
     is_unsure_answer,
     normalize_curriculum_mode,
     points_p100,
+    resolve_independent_verdict,
     saved_answer,
     strict_teacher_prompt_guard,
     validate_gdpt2018_text,
@@ -958,6 +959,17 @@ def verify_auto_questions(
                         ),
                     }
                 )
+        ind_check = q.get("independentCheck")
+        if isinstance(ind_check, dict) and resolve_independent_verdict(ind_check) == "mismatch":
+            issues.append(
+                {
+                    "ordinal": idx,
+                    "code": "independent_check_mismatch",
+                    "message": (
+                        f"Câu {idx + 1}: lệch đáp án giữa lời giải ra đề và đối chiếu độc lập."
+                    ),
+                }
+            )
 
     if track_p100:
         for grp, pts_sum in track_p100.items():
@@ -1087,6 +1099,7 @@ def _build_auto_router(
 
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     providers: dict[str, Any] = {}
+    provider_models: dict[str, str] = {}
 
     if has_agy:
         orch_model = getattr(provider, "agy_model", "") or DEFAULT_AGY_ORCHESTRATOR_MODEL
@@ -1119,6 +1132,9 @@ def _build_auto_router(
         providers["agy_orchestrator"] = call_orch
         providers["agy_fast"] = call_fast
         providers["agy"] = call_orch
+        provider_models["agy_orchestrator"] = orch_model
+        provider_models["agy_fast"] = fast_model
+        provider_models["agy"] = orch_model
 
     if has_gemini:
         all_keys = tuple(getattr(provider, "all_gemini_keys", ()) or ()) or tuple(
@@ -1153,13 +1169,13 @@ def _build_auto_router(
             return _caller
 
         if explicit_single:
-            providers["gemini_flash"] = _make_gemini(
-                getattr(provider, "active_model", "gemini-3.8-flash")
-            )
+            target_gem = getattr(provider, "active_model", "gemini-3.8-flash")
+            providers["gemini_flash"] = _make_gemini(target_gem)
+            provider_models["gemini_flash"] = target_gem
         else:
-            providers["gemini_flash"] = _make_gemini(
-                getattr(provider, "gemini_model", GEMINI_MODEL)
-            )
+            target_gem = getattr(provider, "gemini_model", GEMINI_MODEL)
+            providers["gemini_flash"] = _make_gemini(target_gem)
+            provider_models["gemini_flash"] = target_gem
 
     if has_ds:
 
@@ -1183,6 +1199,7 @@ def _build_auto_router(
 
         for channel, target_model in deepseek_routes(provider).items():
             providers[channel] = _make_ds(target_model)
+            provider_models[channel] = target_model
 
     local_model = "" if agy_only else getattr(provider, "model", "")
     if local_model:
@@ -1193,6 +1210,7 @@ def _build_auto_router(
             )
 
         providers["ollama"] = _call_ollama
+        provider_models["ollama"] = local_model
 
     return (
         FixedTaskRouter(
@@ -1202,6 +1220,7 @@ def _build_auto_router(
             circuit_breaker=get_shared_circuit_breaker(),
             time_preset=time_preset,
             shared_server=bool(getattr(provider, "team_mode", False)),
+            provider_models=provider_models,
         ),
         True,
     )
@@ -1295,7 +1314,75 @@ def _coerce_blind_answer(q_type: str, raw_ans: Any) -> Any:
     return None
 
 
-def _local_independent_check(q: dict[str, Any]) -> dict[str, Any]:
+def _question_generator_meta(
+    q: Mapping[str, Any], default_family: str = ""
+) -> tuple[str, str, str]:
+    """Đọc (provider, model, modelFamily) từ question['generated'] hoặc metadata câu hỏi."""
+    raw_generated = q.get("generated")
+    generated: Mapping[str, Any] = raw_generated if isinstance(raw_generated, Mapping) else {}
+    gen_provider = str(generated.get("provider") or q.get("generatorProvider") or "").strip()
+    gen_model = str(generated.get("model") or q.get("generatorModel") or "").strip()
+    raw_fam = str(generated.get("modelFamily") or q.get("generatorFamily") or "").strip()
+    if raw_fam:
+        gen_family = infer_model_family(raw_fam, gen_model)
+    elif gen_provider or gen_model:
+        gen_family = infer_model_family(gen_provider, gen_model)
+    elif default_family:
+        gen_family = infer_model_family(default_family, "")
+    else:
+        gen_family = ""
+    return gen_provider, gen_model, gen_family
+
+
+def _same_family_fallback_order(router: FixedTaskRouter) -> tuple[str, ...]:
+    """Thứ tự dự phòng 4 tầng khi không có kênh khác họ model cho M06_BLIND_SOLVE."""
+    preferred = (
+        "agy_fast",
+        "agy_orchestrator",
+        "agy",
+        "deepseek_chat",
+        "deepseek_reasoner",
+        "gemini_flash",
+        "gemini_pro",
+        "gemini_hydrogen",
+        "gateway_cross",
+        "ollama",
+    )
+    ordered = [name for name in preferred if name in router.providers]
+    for extra in router.providers:
+        if extra not in ordered and extra != "ollama_vision":
+            ordered.append(extra)
+    return tuple(ordered)
+
+
+def _collect_independent_mismatch_issues(
+    questions: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Thu thập mọi câu có kết luận giải độc lập verdict=='mismatch' vào báo cáo vấn đề."""
+    mismatch_issues: list[dict[str, Any]] = []
+    for idx, q in enumerate(questions):
+        ind_check = q.get("independentCheck")
+        if isinstance(ind_check, Mapping) and resolve_independent_verdict(ind_check) == "mismatch":
+            mismatch_issues.append(
+                {
+                    "ordinal": idx,
+                    "code": "independent_check_mismatch",
+                    "message": (
+                        f"Câu {idx + 1}: lệch đáp án giữa lời giải ra đề và đối chiếu độc lập."
+                    ),
+                    "provider": str(ind_check.get("provider") or ""),
+                    "model": str(ind_check.get("model") or ""),
+                    "modelFamily": str(ind_check.get("modelFamily") or ""),
+                    "generatorFamily": str(ind_check.get("generatorFamily") or ""),
+                    "crossFamily": ind_check.get("crossFamily"),
+                }
+            )
+    return mismatch_issues
+
+
+def _local_independent_check(
+    q: dict[str, Any], *, generator_family: str = "", generator_model: str = ""
+) -> dict[str, Any]:
     q_type = str(q.get("type") or "mcq")
     if q_type == "mcq" and len(q.get("options") or []) == 4:
         try:
@@ -1326,11 +1413,21 @@ def _local_independent_check(q: dict[str, Any]) -> dict[str, Any]:
                 provider="local_arithmetic",
                 model="check_substitution",
                 options_count=len(q.get("options") or []) or 4,
+                generator_family=generator_family,
+                generator_model=generator_model,
             ).model_dump(mode="json")
+    norm_gen = (
+        infer_model_family(generator_family, generator_model)
+        if (generator_family or generator_model)
+        else None
+    )
     return IndependentCheck(
         provider="local_verifier",
         model="structural_check",
         modelFamily=infer_model_family("local_verifier", "structural_check"),
+        generatorFamily=norm_gen[:80] if norm_gen else None,
+        crossFamily=False if norm_gen else None,
+        sameFamilyFallback=False if norm_gen else None,
         answer=None,
         solution=(
             "Đã kiểm tra cấu trúc câu hỏi và thang điểm tại máy; "
@@ -1351,45 +1448,22 @@ async def _run_auto_independent_checks(
     subject: str,
     grade: str,
     curriculum_mode: str,
-    generator_family: str,
+    generator_family: str = "",
     active_agent_call: Callable[..., Any] | None,
     router: FixedTaskRouter | None,
     has_live: bool,
     budget: ExtendedCallBudget,
     record_model: Callable[[str | None], None],
 ) -> None:
-    """Giải mù độc lập (không gửi đáp án/lời giải đã lưu) và gắn independentCheck cho từng câu."""
-    blind_questions = [
-        {
-            "ordinal": idx,
-            "type": q.get("type", "mcq"),
-            "topic": q.get("topic", ""),
-            "level": q.get("level", 0),
-            "stem": q.get("stem", ""),
-            "options": list(q.get("options") or []),
-            **(
-                {"passageTitle": q["passageTitle"]}
-                if isinstance(q.get("passageTitle"), str) and q["passageTitle"].strip()
-                else {}
-            ),
-            **(
-                {"passageText": q["passageText"]}
-                if isinstance(q.get("passageText"), str) and q["passageText"].strip()
-                else {}
-            ),
-            **(
-                {"formulas": list(q["formulas"])}
-                if isinstance(q.get("formulas"), list) and q["formulas"]
-                else {}
-            ),
-            **(
-                {"tables": list(q["tables"])}
-                if isinstance(q.get("tables"), list) and q["tables"]
-                else {}
-            ),
-        }
-        for idx, q in enumerate(questions)
-    ]
+    """Giải mù độc lập theo họ model từng câu (không gửi đáp án/lời giải đã lưu)."""
+    groups: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    group_models: dict[str, str] = {}
+    for idx, q in enumerate(questions):
+        _gen_prov, gen_mod, gen_fam = _question_generator_meta(q, default_family=generator_family)
+        groups.setdefault(gen_fam, []).append((idx, q))
+        if gen_fam and gen_mod and gen_fam not in group_models:
+            group_models[gen_fam] = gen_mod
+
     blind_schema = {
         "type": "object",
         "properties": {
@@ -1410,123 +1484,172 @@ async def _run_auto_independent_checks(
         },
         "required": ["reviews"],
     }
-    blind_body = {
-        "format": blind_schema,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "Giải độc lập từng câu hỏi chỉ từ đề bài, phương án và nguồn đính kèm "
-                    "(không có đáp án hay lời giải của người ra đề). Trả JSON "
-                    '{"reviews": [{"ordinal", "answer", "solution", '
-                    '"optionVerdicts", "uncertain"}]}. '
-                    "MCQ answer là chỉ số 0..3 và optionVerdicts gồm 4 giá trị "
-                    "correct/incorrect/unknown; truefalse trả 4 boolean trong answer và "
-                    "optionVerdicts 4 phần tử; short trả chuỗi ngắn; essay trả answer=null. "
-                    "Nếu thiếu dữ kiện hoặc chưa chắc, đặt uncertain=true."
-                    + gdpt2018_prompt_guard(curriculum_mode, subject=subject, grade=grade)
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps(
-                    {
-                        "subject": subject,
-                        "grade": grade,
-                        "questions": blind_questions,
-                        "sources": wrapped_sources,
-                    },
-                    ensure_ascii=False,
-                ),
-            },
-        ],
-    }
 
-    raw_res: dict[str, Any] | None = None
-    try:
-        if active_agent_call is not None:
-            out = active_agent_call(M06_BLIND_SOLVE, blind_body)
-            raw_res = await out if inspect.isawaitable(out) else out
-        elif router is not None and has_live:
-            try:
-                raw_res = await router(
-                    M06_BLIND_SOLVE,
-                    blind_body,
-                    generator_family=generator_family,
-                    remaining_time=budget.remaining,
-                )
-            except AIError as err:
-                if err.code == "provider_unconfigured" and any(
-                    k in router.providers for k in ("agy_fast", "agy_orchestrator", "agy")
-                ):
-                    fallback_order = tuple(
-                        k for k in ("agy_fast", "agy_orchestrator", "agy") if k in router.providers
-                    )
+    for group_gen_family, group_items in groups.items():
+        group_gen_model = group_models.get(group_gen_family, "")
+        blind_questions = [
+            {
+                "ordinal": idx,
+                "type": q.get("type", "mcq"),
+                "topic": q.get("topic", ""),
+                "level": q.get("level", 0),
+                "stem": q.get("stem", ""),
+                "options": list(q.get("options") or []),
+                **(
+                    {"passageTitle": q["passageTitle"]}
+                    if isinstance(q.get("passageTitle"), str) and q["passageTitle"].strip()
+                    else {}
+                ),
+                **(
+                    {"passageText": q["passageText"]}
+                    if isinstance(q.get("passageText"), str) and q["passageText"].strip()
+                    else {}
+                ),
+                **(
+                    {"formulas": list(q["formulas"])}
+                    if isinstance(q.get("formulas"), list) and q["formulas"]
+                    else {}
+                ),
+                **(
+                    {"tables": list(q["tables"])}
+                    if isinstance(q.get("tables"), list) and q["tables"]
+                    else {}
+                ),
+            }
+            for idx, q in group_items
+        ]
+        blind_body = {
+            "format": blind_schema,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "Giải độc lập từng câu hỏi chỉ từ đề bài, phương án và nguồn đính kèm "
+                        "(không có đáp án hay lời giải của người ra đề). Trả JSON "
+                        '{"reviews": [{"ordinal", "answer", "solution", '
+                        '"optionVerdicts", "uncertain"}]}. '
+                        "MCQ answer là chỉ số 0..3 và optionVerdicts gồm 4 giá trị "
+                        "correct/incorrect/unknown; truefalse trả 4 boolean trong answer và "
+                        "optionVerdicts 4 phần tử; short trả chuỗi ngắn; essay trả answer=null. "
+                        "Nếu thiếu dữ kiện hoặc chưa chắc, đặt uncertain=true."
+                        + gdpt2018_prompt_guard(curriculum_mode, subject=subject, grade=grade)
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {
+                            "subject": subject,
+                            "grade": grade,
+                            "questions": blind_questions,
+                            "sources": wrapped_sources,
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+            ],
+        }
+
+        raw_res: dict[str, Any] | None = None
+        used_same_family_fallback = False
+        try:
+            if active_agent_call is not None:
+                out = active_agent_call(M06_BLIND_SOLVE, blind_body)
+                raw_res = await out if inspect.isawaitable(out) else out
+            elif router is not None and has_live:
+                try:
                     raw_res = await router(
                         M06_BLIND_SOLVE,
                         blind_body,
-                        provider_order=fallback_order,
+                        generator_family=group_gen_family,
+                        generator_model=group_gen_model,
                         remaining_time=budget.remaining,
                     )
-                else:
-                    raise
-    except (
-        AIError,
-        AssertionError,
-        NotImplementedError,
-        TimeoutError,
-        httpx.HTTPError,
-        OSError,
-        ValueError,
-    ):
-        raw_res = None
+                except AIError as err:
+                    fallback_order = _same_family_fallback_order(router)
+                    if fallback_order and err.code in (
+                        FALLBACK_ERROR_CODES | {"provider_unconfigured"}
+                    ):
+                        used_same_family_fallback = True
+                        raw_res = await router(
+                            M06_BLIND_SOLVE,
+                            blind_body,
+                            generator_family=group_gen_family,
+                            generator_model=group_gen_model,
+                            provider_order=fallback_order,
+                            remaining_time=budget.remaining,
+                        )
+                    else:
+                        raise
+        except (
+            AIError,
+            AssertionError,
+            NotImplementedError,
+            TimeoutError,
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+        ):
+            raw_res = None
 
-    reviews = _parse_blind_reviews(raw_res)
-    if not reviews:
-        for q in questions:
-            q["independentCheck"] = _local_independent_check(q)
-        return
-
-    assert isinstance(raw_res, dict)
-    solver_provider = str(raw_res.get("providerFamily") or raw_res.get("provider") or "")
-    solver_model = str(raw_res.get("model") or "")
-    if solver_model or solver_provider:
-        record_model(solver_model or solver_provider)
-    by_ordinal = {int(r["ordinal"]): r for r in reviews if type(r.get("ordinal")) is int}
-
-    for idx, q in enumerate(questions):
-        rev = by_ordinal.get(idx)
-        if rev is None:
-            q["independentCheck"] = _local_independent_check(q)
+        reviews = _parse_blind_reviews(raw_res)
+        if not reviews:
+            for _idx, q in group_items:
+                _gp, q_gm, q_gf = _question_generator_meta(q, default_family=group_gen_family)
+                q["independentCheck"] = _local_independent_check(
+                    q, generator_family=q_gf, generator_model=q_gm
+                )
             continue
-        q_type = str(q.get("type") or "mcq")
-        raw_ans = rev.get("answer")
-        uncertain = bool(rev.get("uncertain")) or is_unsure_answer(raw_ans)
-        checked_ans = _coerce_blind_answer(q_type, raw_ans)
-        raw_verdicts = rev.get("optionVerdicts")
-        verdicts = tuple(
-            v
-            for v in (raw_verdicts if isinstance(raw_verdicts, list) else ())
-            if v in {"correct", "incorrect", "unknown"}
+
+        assert isinstance(raw_res, dict)
+        solver_provider = str(raw_res.get("providerFamily") or raw_res.get("provider") or "")
+        solver_model = str(raw_res.get("model") or "")
+        if solver_model or solver_provider:
+            record_model(solver_model or solver_provider)
+        by_ordinal = {int(r["ordinal"]): r for r in reviews if type(r.get("ordinal")) is int}
+        res_same_fb = (
+            True if used_same_family_fallback or raw_res.get("sameFamilyFallback") is True else None
         )
-        solution = sanitize_ai_output_text(str(rev.get("solution") or "")).strip()
-        q_saved = saved_answer(q)
-        if q_saved is None and q_type == "short":
-            raw_at = str(q.get("answerText") or "").strip()
-            q_saved = raw_at or None
-        q["independentCheck"] = evaluate_independent_check(
-            q_type=q_type,
-            saved_ans=q_saved,
-            checked_ans=checked_ans,
-            solution=solution,
-            option_verdicts=verdicts,
-            uncertain=uncertain,
-            provider=solver_provider,
-            model=solver_model,
-            raw_verdict=rev.get("verdict"),
-            options_count=len(q.get("options") or []) or 4,
-            reason=rev.get("reason"),
-        ).model_dump(mode="json")
+
+        for idx, q in group_items:
+            _gp, q_gm, q_gf = _question_generator_meta(q, default_family=group_gen_family)
+            rev = by_ordinal.get(idx)
+            if rev is None:
+                q["independentCheck"] = _local_independent_check(
+                    q, generator_family=q_gf, generator_model=q_gm
+                )
+                continue
+            q_type = str(q.get("type") or "mcq")
+            raw_ans = rev.get("answer")
+            uncertain = bool(rev.get("uncertain")) or is_unsure_answer(raw_ans)
+            checked_ans = _coerce_blind_answer(q_type, raw_ans)
+            raw_verdicts = rev.get("optionVerdicts")
+            verdicts = tuple(
+                v
+                for v in (raw_verdicts if isinstance(raw_verdicts, list) else ())
+                if v in {"correct", "incorrect", "unknown"}
+            )
+            solution = sanitize_ai_output_text(str(rev.get("solution") or "")).strip()
+            q_saved = saved_answer(q)
+            if q_saved is None and q_type == "short":
+                raw_at = str(q.get("answerText") or "").strip()
+                q_saved = raw_at or None
+            q["independentCheck"] = evaluate_independent_check(
+                q_type=q_type,
+                saved_ans=q_saved,
+                checked_ans=checked_ans,
+                solution=solution,
+                option_verdicts=verdicts,
+                uncertain=uncertain,
+                provider=solver_provider,
+                model=solver_model,
+                raw_verdict=rev.get("verdict"),
+                options_count=len(q.get("options") or []) or 4,
+                reason=rev.get("reason"),
+                generator_family=q_gf,
+                generator_model=q_gm,
+                same_family_fallback=res_same_fb,
+            ).model_dump(mode="json")
 
 
 def _extract_questions_from_response(response: Any) -> list[dict[str, Any]] | None:
@@ -2433,6 +2556,8 @@ def register_auto_create_routes(
                                 budget=budget,
                                 record_model=_record_model,
                             )
+                        mismatch_issues = _collect_independent_mismatch_issues(ordered_questions)
+                        report_issues = [*issues, *mismatch_issues]
 
                         total_points = round(
                             sum(
@@ -2463,12 +2588,13 @@ def register_auto_create_routes(
                             "verify",
                             {
                                 "round": repair_rounds,
-                                "ok": not issues,
+                                "ok": not report_issues,
                                 "repairing": False,
                                 "totalQuestions": len(ordered_questions),
                                 "totalPoints": total_points,
-                                "issueCount": len(issues),
-                                "issues": issues,
+                                "issueCount": len(report_issues),
+                                "issues": report_issues,
+                                "mismatchCount": len(mismatch_issues),
                                 "repairRounds": repair_rounds,
                             },
                         )
@@ -2477,7 +2603,8 @@ def register_auto_create_routes(
                             {
                                 "phase": "goal",
                                 "status": "done",
-                                "ok": not issues,
+                                "ok": not report_issues,
+                                "mismatchCount": len(mismatch_issues),
                                 "repairRounds": repair_rounds,
                             },
                         )
@@ -2490,7 +2617,7 @@ def register_auto_create_routes(
                                     "error": (
                                         "Đề còn lỗi sau khi tự sửa; chưa lưu. Hãy thử soạn lại."
                                     ),
-                                    "issues": issues,
+                                    "issues": report_issues,
                                 },
                             )
                             return
@@ -2569,6 +2696,9 @@ def register_auto_create_routes(
                                 "questions": ordered_questions,
                                 "totalQuestions": len(ordered_questions),
                                 "totalPoints": total_points,
+                                "issues": mismatch_issues,
+                                "issueCount": len(mismatch_issues),
+                                "mismatchCount": len(mismatch_issues),
                                 "message": summary_text,
                                 "stats": {
                                     "modelsUsed": models_used,
@@ -2578,6 +2708,7 @@ def register_auto_create_routes(
                                     "batchCount": len(batches),
                                     "repairRounds": repair_rounds,
                                     "fallbackUsed": fallback_used,
+                                    "mismatchCount": len(mismatch_issues),
                                     "maxConcurrency": AUTO_CREATE_MAX_CONCURRENCY,
                                 },
                             },
