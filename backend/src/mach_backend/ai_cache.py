@@ -1,10 +1,21 @@
 """Cache AI trong RAM, giới hạn dung lượng và tách theo đối tượng kho người dùng."""
 
+import asyncio
 import hashlib
 import json
 import time
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from copy import deepcopy
+from typing import NotRequired, TypedDict
+
+from mach_backend.ai_contract import AIError
+
+
+class _InflightSlot(TypedDict):
+    lock: asyncio.Lock
+    users: int
+    error: NotRequired[Exception]
 
 
 class AIResponseCache:
@@ -17,12 +28,15 @@ class AIResponseCache:
         self.clock = clock
         self.entries = OrderedDict()
         self.size = 0
+        self.inflight = {}
 
     def key(self, *parts):
         raw = json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
     def clear(self):
+        # Lượt mới sau thao tác xóa không nhập vào nhóm yêu cầu đang chạy trước đó.
+        self.inflight.clear()
         self.entries.clear()
         self.size = 0
 
@@ -70,3 +84,61 @@ def owner_cache(owner):
         owner._response_cache = AIResponseCache()
         owner._response_cache_stamp = stamp
     return owner._response_cache
+
+
+@asynccontextmanager
+async def cached_request_slot(cache, key, remaining_time=None):
+    """Yêu cầu trùng trong cùng kho/loop chờ kết quả cache thay vì gọi model lần nữa."""
+    if (
+        cache is None
+        or key is None
+        or cache.ttl <= 0
+        or cache.max_entries <= 0
+        or cache.max_bytes <= 0
+    ):
+        yield
+        return
+    token = (asyncio.get_running_loop(), key)
+    slot: _InflightSlot | None = cache.inflight.get(token)
+    if slot is None or "error" in slot:
+        slot = {"lock": asyncio.Lock(), "users": 0}
+        cache.inflight[token] = slot
+    slot["users"] += 1
+    acquired = False
+    try:
+        if remaining_time is None:
+            await slot["lock"].acquire()
+        else:
+            seconds = remaining_time()
+            if seconds <= 0:
+                raise AIError("timeout", "Đã hết thời gian toàn tác vụ; bản đề giữ nguyên.")
+            try:
+                async with asyncio.timeout(seconds):
+                    await slot["lock"].acquire()
+            except TimeoutError:
+                raise AIError(
+                    "timeout", "Đã hết thời gian chờ kết quả AI dùng chung; bản đề giữ nguyên."
+                ) from None
+        acquired = True
+        if remaining_time is not None:
+            remaining_time()
+        # Chia sẻ lỗi cho các người gọi đã cùng chờ, không cache lỗi cho lượt sau.
+        if "error" in slot:
+            raise slot["error"]
+        try:
+            yield
+        except Exception as error:
+            # Hạn thời gian/ngân sách của người dẫn đầu không được làm hỏng người chờ.
+            if not isinstance(error, AIError) or error.code not in {
+                "timeout",
+                "call_budget",
+                "provider_timeout",
+            }:
+                slot["error"] = error
+            raise
+    finally:
+        if acquired:
+            slot["lock"].release()
+        slot["users"] -= 1
+        if not slot["users"] and cache.inflight.get(token) is slot:
+            cache.inflight.pop(token, None)

@@ -91,3 +91,17 @@ def test_empty_search_is_explicit(monkeypatch):
     )
     assert result["results"] == []
     assert result["status"] == "empty"
+
+
+@pytest.mark.parametrize("subject", [("Vật lý", "Vật lí"), ("Địa lý", "Địa lí")])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_subject_spelling_alias_keeps_correct_grade_and_subject(subject, reverse):
+    query_name, title_name = subject[::-1] if reverse else subject
+    candidates = [
+        item(f"SGK {title_name} 11 PDF", "https://example.com/right.pdf"),
+        item(f"SGK {title_name} 10 PDF", "https://example.com/wrong-grade.pdf"),
+        item("SGK Toán 11 PDF", "https://example.com/wrong-subject.pdf"),
+    ]
+    assert [r["url"] for r in discovery.rank_candidates(f"{query_name} 11", candidates)] == [
+        "https://example.com/right.pdf"
+    ]

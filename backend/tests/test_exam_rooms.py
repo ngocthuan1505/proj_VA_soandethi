@@ -1099,9 +1099,12 @@ def test_local_workspace_serves_exam_room_html_only_among_assets_html(tmp_path: 
 
     client = TestClient(create_app(tmp_path))
     room_html = client.get("/assets/exam-room.html")
-    assert room_html.status_code == 200
-    assert "/assets/exam-room.js" in room_html.text
-    assert "student-room-app" in room_html.text
+    assert room_html.status_code == 410
+    assert room_html.json()["code"] == "feature_removed"
+    for asset in ("/assets/exam-room.js", "/exam-rooms.js"):
+        response = client.get(asset, follow_redirects=False)
+        assert response.status_code == 410
+        assert "text/html" not in response.headers["content-type"]
     assert client.get("/assets/team-login.html").status_code == 404
 
 

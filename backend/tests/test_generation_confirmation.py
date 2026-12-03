@@ -55,7 +55,17 @@ def generated(tmp_path):
     evidence["quote"] = FIXTURE["quote"]
     result = {
         **identity,
-        "questions": [{**question, "evidence": [evidence]} for question in FIXTURE["questions"]],
+        "questions": [
+            {
+                **question,
+                "evidence": [evidence],
+                "solutionSteps": [
+                    "Đọc dữ kiện và xác định đại lượng cần tìm.",
+                    "Đối chiếu từng phương án với dữ kiện để rút ra kết luận.",
+                ],
+            }
+            for question in FIXTURE["questions"]
+        ],
     }
     exam = {
         "id": identity["examId"],

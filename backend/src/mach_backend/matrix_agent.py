@@ -30,6 +30,7 @@ from mach_backend.ai_questions import (
     points_p100,
     require_solution_schema,
     strict_teacher_prompt_guard,
+    validate_detailed_solution,
     validate_gdpt2018_text,
     validate_generation,
     validate_generation_plan,
@@ -293,6 +294,11 @@ def candidate_proposal(
             raise CandidateQuestionError(
                 "invalid_evidence", "Không lặp mã dẫn chứng trong cùng một câu.", ordinal
             )
+        if job.requireDetailedSolutions:
+            try:
+                validate_detailed_solution(item.explanation, item.solutionSteps)
+            except AIError as error:
+                raise CandidateQuestionError(error.code, str(error), ordinal) from None
         normalized_options = [
             " ".join(re.sub(r"^\s*[A-Da-d][.)]\s*", "", option).casefold().split())
             for option in item.options
@@ -1171,6 +1177,7 @@ async def _run_matrix_agent_single(
     ] = 1 if (job.requireEvidence or strict_teacher) else 0
     attempts, tool_calls, last, report = 0, 0, None, {"ok": False, "errors": []}
     rejected = {}
+    failed_submissions: dict[str, int] = {}
     level_history = {} if recheck_level_drift else None
     passed_blind_cache = {} if reuse_passed_reviews else None
     for _turn in range(turns):
@@ -1238,6 +1245,7 @@ async def _run_matrix_agent_single(
                 attempts += 1
                 report = {"ok": False, "errors": [{"code": "invalid_arguments"}]}
                 last = None
+                digest = candidate_hash(job, arguments)
                 if not isinstance(arguments, dict):
                     checks = CandidateChecks(candidate_hash(job, arguments), emit)
                     checks.record("validate_schema", status="FAIL", findings=report["errors"])
@@ -1303,6 +1311,18 @@ async def _run_matrix_agent_single(
                     if k not in {"checks", "reviews", "explanations"}
                 }
                 emit("generation_result", generationAttempt=attempts, **report)
+                if not report.get("ok"):
+                    failed_submissions[digest] = failed_submissions.get(digest, 0) + 1
+                    # Cho cơ hội sửa sau phản hồi, dừng khi cùng bản lỗi xuất hiện bốn lần.
+                    if failed_submissions[digest] >= 4:
+                        emit("generation_stopped", reason="no_progress", candidateHash=digest)
+                        return {
+                            "status": "no_progress",
+                            "generationAttempts": attempts,
+                            "toolCalls": tool_calls,
+                            "report": report,
+                            "saved": False,
+                        }
                 if auto_finish_on_ok and report.get("ok") and last is not None:
                     return {
                         "status": "ready_for_teacher_review",

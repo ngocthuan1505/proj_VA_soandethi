@@ -214,7 +214,7 @@ export function mountCitationPopovers(context){
  bound=true;
  document.addEventListener('pointerenter',ev=>{
   const chip=ev.target?.closest?.('.citation-chip[data-action="citation-popover"]');
-  if(!chip||!ctxRef)return;
+  if(!chip||!ctxRef||chip.contains(ev.relatedTarget))return;
   clearTimeout(closeTimer);
   if(pinned&&activeChip===chip)return;
   clearTimeout(openTimer);
@@ -222,7 +222,7 @@ export function mountCitationPopovers(context){
  },true);
  document.addEventListener('pointerleave',ev=>{
   const chip=ev.target?.closest?.('.citation-chip[data-action="citation-popover"]');
-  if(!chip)return;
+  if(!chip||chip.contains(ev.relatedTarget))return;
   clearTimeout(openTimer);
   if(!pinned)scheduleClose();
  },true);

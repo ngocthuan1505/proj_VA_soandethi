@@ -247,7 +247,7 @@ test('Cột phải Trợ lý AI tách rõ ctx-badge/ctx-summary (không dính T�
   assert.ok(composeHtml.includes(`value="${id}"`),id);
   assert.ok(composeHtml.includes(label),label);
  }
-  assert.ok(composeHtml.includes('<option value="deep" selected>Thời gian: Kỹ sâu (20 phút)</option>'));
+  assert.ok(composeHtml.includes('<option value="deep" selected>Kỹ · 20 phút</option>'));
  assert.ok(!composeHtml.includes('effort-toggle'));
  assert.ok(!composeHtml.includes('Mức: Trung bình'));
  assert.ok(!composeHtml.includes('time-preset-pill'));

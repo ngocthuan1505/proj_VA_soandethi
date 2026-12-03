@@ -37,13 +37,17 @@ try{
 
  await page.getByRole('button',{name:'Tìm nguồn',exact:true}).click();
  await page.getByRole('button',{name:'Mở Khám phá nguồn',exact:true}).click();
- assert.equal(await page.locator('.notebook-explore-row .source-site-icon img').count(),1);
+ assert.equal(await page.locator('.notebook-explore-row [data-source-type="pdf"]').count(),1);
  assert.ok((await page.locator('.notebook-explore-row small').textContent()).length<=160);
  assert.equal(await page.locator('.notebook-explore-row a').evaluate(el=>getComputedStyle(el).fontSize),'16px');
+ await page.locator('[name="discovery"]').check();
  await page.locator('.notebook-result-text>a').click();
  await page.locator('.source-pdf-frame').waitFor();
  assert.equal(await page.locator('.source-pdf-frame').getAttribute('src'),'https://example.com/book.pdf');
  await page.locator('[data-pdf-back]').click();
+ assert.equal(await page.locator('[name="discovery"]:checked').count(),1);
+ assert.equal(await page.locator('[data-discovery-status]').textContent(),'Đã chọn 1 nguồn');
+ assert.equal(await page.getByRole('button',{name:'Nhập nguồn đã chọn',exact:true}).isEnabled(),true);
  await page.locator('[data-discovery-all]').check();
  await page.getByRole('button',{name:'Nhập nguồn đã chọn',exact:true}).click();
  await page.locator('.source-import-error').waitFor();

@@ -198,13 +198,17 @@ def retired_room_response(path: str):
 
     if path == "/api/rooms" or path.startswith("/api/rooms/"):
         return JSONResponse(
-            {"error": "Chức năng phòng thi đã được gỡ.", "code": "feature_removed"}, status_code=410
+            {"error": "Chức năng phòng thi đã được gỡ.", "code": "feature_removed"},
+            status_code=410,
+            headers={"Cache-Control": "no-store"},
         )
-    if (
-        path == "/phong-thi"
-        or path.startswith("/phong-thi/")
-        or path in {"/assets/exam-room.html", "/assets/exam-room.js", "/exam-rooms.js"}
-    ):
+    if path in {"/assets/exam-room.html", "/assets/exam-room.js", "/exam-rooms.js"}:
+        return JSONResponse(
+            {"error": "Chức năng phòng thi đã được gỡ.", "code": "feature_removed"},
+            status_code=410,
+            headers={"Cache-Control": "no-store"},
+        )
+    if path == "/phong-thi" or path.startswith("/phong-thi/"):
         return RedirectResponse("/#home", status_code=303)
     return None
 

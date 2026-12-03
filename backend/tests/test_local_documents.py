@@ -4,7 +4,6 @@ import base64
 import io
 import json
 import zipfile
-from types import SimpleNamespace
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -761,19 +760,13 @@ def test_export_assets_cache_hits_on_repeat_real_chrome_path(tmp_path, monkeypat
     fake_chrome.write_text("stub", encoding="utf-8")
     calls = 0
 
-    def fake_run(args, **_kwargs):
+    def fake_render(_chrome, _module, _payload):
         nonlocal calls
         calls += 1
-        return SimpleNamespace(
-            stdout=(
-                b'<pre id="result">{"math":{"a+b":"<math><mi>a+b</mi></math>"},"figures":[]}</pre>'
-            )
-        )
+        return {"math": {"a+b": "<math><mi>a+b</mi></math>"}, "figures": []}
 
-    monkeypatch.setattr(
-        export_assets, "subprocess", SimpleNamespace(run=fake_run, SubprocessError=Exception)
-    )
-    monkeypatch.setattr(export_assets, "_DEFAULT_SUBPROCESS_RUN", fake_run)
+    monkeypatch.setattr(export_assets, "render_local_assets", fake_render)
+    monkeypatch.setattr(export_assets, "_DEFAULT_RENDER", fake_render)
     export_assets._MATH_CACHE.clear()
     first = export_assets.render_assets(["a+b"], [], str(fake_chrome))
     second = export_assets.render_assets(["a+b"], [], str(fake_chrome))

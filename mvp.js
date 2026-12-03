@@ -336,7 +336,7 @@ async function finishSourceImport(origin,result){
   await db.put('file:'+origin.fileId,origin.data);
   if(current().id!==origin.examId)throw Error('Đã chuyển đề trong lúc lưu tệp; mở lại ở đúng đề.');
  }
- const d={id:uid(),fileId:origin.fileId,name:origin.name,sha256:origin.sha256||null,version:1,kind:origin.kind||(origin.ext==='pdf'?'pdf':origin.ext==='pptx'?'slides':['docx','txt','md'].includes(origin.ext)?'text':'image'),sample:false,pages:result.pages,text:result.pages.map(p=>p.text).join('\n\n'),method:result.method,needsReview:!!result.needsReview,notes:result.notes||'',warnings:result.warnings||[],uploaded:Date.now()};
+ const d={id:uid(),fileId:origin.fileId,name:origin.name,originalName:origin.name,mimeType:origin.mimeType,sha256:origin.sha256||null,version:1,kind:origin.kind||(origin.ext==='pdf'?'pdf':origin.ext==='pptx'?'slides':['docx','txt','md'].includes(origin.ext)?'text':'image'),sample:false,pages:result.pages,text:result.pages.map(p=>p.text).join('\n\n'),method:result.method,needsReview:!!result.needsReview,notes:result.notes||'',warnings:result.warnings||[],uploaded:Date.now()};
  c.change('Nhập tài liệu '+d.name,e=>{
   e.docs.push(d);
   if(origin.attachToAssistant){
@@ -377,7 +377,7 @@ async function importFile(file,options={}){
  }
  const fileId=uid(),data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});
  if(current().id!==examId)throw Error('Đã chuyển đề; chọn lại tệp ở đúng đề.');
- const origin={examId,fileId,name:file.name,ext,sha256,kind:checkFile.kind,attachToAssistant:Boolean(options.attachToAssistant)};
+ const origin={examId,fileId,name:file.name,mimeType:file.type,ext,sha256,kind:checkFile.kind,attachToAssistant:Boolean(options.attachToAssistant)};
  if(status?.localPoC)origin.data=data;
  else await db.put('file:'+fileId,data);
  c.modal('Đang đọc tài liệu','<div class="busy" role="status"><span class="spinner"></span>Đang đọc nội dung tại máy…</div>');

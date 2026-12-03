@@ -645,13 +645,12 @@ test('t12 · V1#1, V1#6, V1#7, V1#8: FastAPI ES module, tách đề cũ UI, ki�
       '/app.js',
       '/assistant-sources.js',
       '/citation-context.js',
-      '/exam-rooms.js',
+      '/notebook-search.js',
       '/home.js',
       '/lesson-picker.js',
       '/sketch-board.js',
       '/vip-tools.js',
       '/voice-input.js',
-      '/assets/exam-room.js',
       '/assets/katex/katex.mjs',
     ];
     for (const modPath of esModules) {
@@ -1236,124 +1235,20 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
 // ---------------------------------------------------------------------------
 // Suite 3: ExamRoom-5opt & V2#9 (Phòng thi online trộn E/F và chấm Trả lời ngắn 75% == 3/4)
 // ---------------------------------------------------------------------------
-test('t12 · ExamRoom-5opt & V2#9: Phòng thi online trộn 5-6 phương án và chấm "75%" == "3/4" qua Chrome UI', async (t) => {
-  const chrome = findChrome();
-  if (!existsSync(PYTHON_EXE) || !chrome) {
-    t.skip('Thiếu Python backend hoặc Chrome.');
-    return;
-  }
-  const fixture = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'));
-  const roomExam = hydrateExam(fixture.mixedExam, {approvedIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8]});
-  // Giữ 7 câu đủ 4-6 PA + Đ/S + Trả lời ngắn (Q3..Q9 = 7,2 điểm) để đạt preflight phòng thi & chấm tự động 100%
-  roomExam.questions = roomExam.questions.slice(2, 9);
-  roomExam.docs = [{id: 'doc-r1', name: 'Nguồn chuẩn', kind: 'text', text: 'Tài liệu', sample: false}];
-  roomExam.questions.forEach((q) => {
-    q.source = {docId: 'doc-r1', location: 'Trang 1'};
-    q.approval = {version: q.v, status: 'approved', at: 1700000000100};
-  });
-
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't12-s3-'));
-  const port = await freePort();
-  const {proc, base} = await startBackend(port, dataDir);
-  let browser;
-  const pageErrors = [];
-
+test('t12 · Đường dẫn phòng thi đã gỡ trả 410 và không phục vụ HTML như JavaScript', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't12-retired-'));
+  const {proc, base} = await startBackend(await freePort(), dataDir);
   try {
-    await fetch(`${base}/api/kv`, {
-      method: 'PUT',
-      headers: {Origin: base, 'Content-Type': 'application/json'},
-      body: JSON.stringify({key: 'state', value: {version: 1, current: roomExam.id, exams: [roomExam], prefs: []}}),
-    });
-
-    browser = await chromium.launch({headless: true, executablePath: chrome});
-    const context = await browser.newContext({viewport: {width: 1280, height: 720}});
-    const teacherPage = await context.newPage();
-    teacherPage.on('pageerror', (err) => pageErrors.push(err.message));
-
-    await teacherPage.goto(base, {waitUntil: 'networkidle'});
-    await teacherPage.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved');
-
-    // Giáo viên mở Phòng thi & tạo phòng có trộn câu + trộn phương án
-    await teacherPage.locator('.design-rail .teaching-nav summary').click();
-    await teacherPage.locator('.teaching-nav-menu [data-action="exam-rooms"]').click();
-    await teacherPage.locator('#dialog[open] #exam-rooms-shell').waitFor({state: 'visible'});
-    if (!(await teacherPage.locator('#er-create-form').count())) {
-      await teacherPage.locator('[data-er-action="toggle-create"]').click();
-      await teacherPage.locator('#er-create-form').waitFor({state: 'visible'});
+    for (const asset of ['/exam-rooms.js', '/assets/exam-room.js', '/assets/exam-room.html']) {
+      const response = await fetch(base + asset, {redirect: 'manual'});
+      assert.equal(response.status, 410);
+      assert.equal((await response.json()).code, 'feature_removed');
     }
-    await teacherPage.locator('#er-c-policy').selectOption('score_and_answers');
-    await teacherPage.locator('#er-create-form [name="shuffleQuestions"]').check();
-    await teacherPage.locator('#er-create-form [name="shuffleOptions"]').check();
-    await teacherPage.locator('#er-create-form button[type="submit"]').click();
-    await teacherPage.locator('.er-big-code').waitFor({state: 'visible', timeout: 10000});
-    const joinHref = await teacherPage.locator('.er-link-box a[href^="/phong-thi/"]').getAttribute('href');
-    assert.ok(joinHref);
-
-    // Học sinh mở /phong-thi/<CODE> ở 1280×720, làm toàn bộ đề trộn (gồm câu 5 PA, 6 PA và "75%" cho "3/4")
-    const studentPage = await context.newPage();
-    studentPage.on('pageerror', (err) => pageErrors.push(err.message));
-    await studentPage.setViewportSize({width: 1280, height: 720});
-    await studentPage.goto(`${base}${joinHref}`, {waitUntil: 'networkidle'});
-    await studentPage.locator('#sr-name').fill('Nguyễn Văn An');
-    await studentPage.locator('#sr-join-form button[type="submit"]').click();
-    await studentPage.locator('[data-sr-action="view-mode"][data-mode="all"]').waitFor({state: 'visible'});
-    await studentPage.locator('[data-sr-action="view-mode"][data-mode="all"]').click();
-
-    const expectedById = fixture.expected.answersByQuestionId;
-    const cards = studentPage.locator('[data-q-card]');
-    const cardCount = await cards.count();
-    assert.equal(cardCount, 7);
-
-    let fiveOptShuffledMoved = false;
-    for (let i = 0; i < cardCount; i += 1) {
-      const card = cards.nth(i);
-      const qid = await card.getAttribute('data-q-card');
-      const exp = expectedById[qid];
-      assert.ok(exp, `Thiếu expected cho câu ${qid}`);
-      const optBtns = card.locator('[data-sr-action="pick-mcq"]');
-      const tfRows = card.locator('.sr-tf-row');
-      const shortInp = card.locator('.sr-short-input');
-      if ((await optBtns.count()) > 0) {
-        const optTexts = await optBtns.locator('.sr-opt-text').allInnerTexts();
-        const targetIdx = optTexts.findIndex((txt) => txt.trim() === exp.text);
-        assert.ok(targetIdx >= 0, `Không thấy phương án "${exp.text}" trong ${JSON.stringify(optTexts)}`);
-        if (optTexts.length >= 5 && targetIdx !== exp.index) fiveOptShuffledMoved = true;
-        await optBtns.nth(targetIdx).click();
-      } else if ((await tfRows.count()) > 0) {
-        for (let r = 0; r < 4; r += 1) {
-          const val = exp.truthValues[r] ? 'true' : 'false';
-          await tfRows.nth(r).locator(`[data-sr-action="pick-tf"][data-val="${val}"]`).click();
-        }
-      } else if ((await shortInp.count()) > 0) {
-        // Dùng "75%" cho câu "3/4" (V2#9)
-        await shortInp.fill(exp.text === '3/4' ? '75%' : exp.text);
-      }
-    }
-    assert.equal(fiveOptShuffledMoved, true, 'Phương án câu 5/6 lựa chọn phải thực sự được trộn trong phòng thi');
-    await saveShot(studentPage, 'exam-room-5opt-student-1280x720.png');
-
-    assert.equal(await studentPage.locator('[data-sr-action="ask-submit"]:visible').count(), 1);
-    await studentPage.locator('.sr-exam-header [data-sr-action="ask-submit"]').click();
-    await studentPage.locator('[data-sr-action="confirm-submit"]').click();
-    await studentPage.locator('.sr-score-banner .sr-score-big').waitFor({state: 'visible', timeout: 10000});
-    const scoreText = (await studentPage.locator('.sr-score-banner .sr-score-big').innerText()).trim();
-    assert.equal(scoreText, '7,2 / 7,2', `Phải đạt điểm tuyệt đối 7,2 / 7,2 (gồm 5/6 PA và 75% == 3/4), nhận: ${scoreText}`);
-
-    await studentPage.setViewportSize({width: 1440, height: 900});
-    const resOverflow = await studentPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-    assert.equal(resOverflow, false);
-    await saveShot(studentPage, 'exam-room-5opt-result-1440x900.png');
-
-    assert.deepEqual(pageErrors, []);
-    await studentPage.close();
-    await teacherPage.close();
-  } finally {
-    await browser?.close();
-    await stopBackend(proc);
-    removeDirSafe(dataDir);
-  }
+    const nav = await fetch(base + '/phong-thi/ABC123', {redirect: 'manual'});
+    assert.equal(nav.status, 303);
+    assert.equal(nav.headers.get('location'), '/#home');
+  } finally { await stopBackend(proc); removeDirSafe(dataDir); }
 });
-
 // ---------------------------------------------------------------------------
 // Suite 4: Desktop Integration Acceptance (1280x720 & 1440x900) + 25-code Report
 // ---------------------------------------------------------------------------

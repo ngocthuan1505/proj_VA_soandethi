@@ -211,3 +211,17 @@ dialog:has(.source-delete-confirm) .modal-body{padding:12px 30px 24px}
 [data-theme="dark"] .source-delete-actions [data-source-delete-confirm]{background:#0d1728}
 [data-theme="dark"] .source-delete-actions [data-source-delete-confirm]:hover{background:#82353555;color:#ffa9a9}
 @media(prefers-reduced-motion:reduce){.source-delete-actions button{transition:none;transform:none}}
+
+
+/* Biểu tượng định dạng nhất quán trong danh sách và kết quả tìm nguồn. */
+.source-type-icon{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:0 0 24px;vertical-align:middle;color:var(--muted,#78879b)}
+.source-type-icon svg{display:block;width:22px;height:22px;flex:none}
+.source-type-youtube,.source-type-pdf{color:#e94040}.source-type-word,.source-type-link{color:#3979df}.source-type-slides{color:#d87928}.source-type-sheet{color:#20875b}.source-type-image{color:#9464ce}.source-type-audio,.source-type-video{color:#288ea7}
+[data-theme="dark"] .source-type-youtube,[data-theme="dark"] .source-type-pdf{color:#ff5555}
+[data-theme="dark"] .source-type-word,[data-theme="dark"] .source-type-link{color:#6ca1ff}
+[data-theme="dark"] .source-type-slides{color:#f2a35f}[data-theme="dark"] .source-type-sheet{color:#4cc68d}[data-theme="dark"] .source-type-image{color:#be92f2}
+.notebook-source-row>button .source-type-icon{margin-right:6px}.notebook-explore-row>.source-type-icon,.notebook-preview-title>.source-type-icon{margin-right:8px}
+
+html[data-theme="dark"] .notebook-sources{background:#152034;color:#e6edf7;--ink:#e6edf7;--muted:#a5b6ce;--bg-surface:#1b2a40;--line-strong:#40516a}
+
+html[data-theme="dark"] .notebook-actions button{background:#21314b;color:#e6edf7;border-color:#40516a}

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import html
-import os
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Literal
@@ -15,6 +13,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import AIError
+from mach_backend.browser_export import print_local_pdf
 from mach_backend.local_documents import chrome_path
 
 OMR_CSS = """
@@ -606,53 +605,11 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="omr-pdf-") as temp:
         source = Path(temp) / "omr.html"
         source.write_text(html_content, encoding="utf-8")
-        base_args = [
-            chrome,
-            "--headless",
-            "--disable-gpu",
-            "--allow-file-access-from-files",
-            "--host-resolver-rules=MAP * ~NOTFOUND",
-            "--no-proxy-server",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--no-pdf-header-footer",
-            "--user-data-dir=" + str(Path(temp) / "profile"),
-            "--print-to-pdf=" + str(target_pdf.resolve()),
-            "--virtual-time-budget=3000",
-            source.resolve().as_uri(),
-        ]
         try:
-            try:
-                subprocess.run(
-                    base_args,
-                    check=True,
-                    timeout=90,
-                    capture_output=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            except subprocess.SubprocessError:
-                if os.name == "nt":
-                    raise
-                retry_args = [
-                    chrome,
-                    "--headless",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                    *base_args[2:],
-                ]
-                subprocess.run(
-                    retry_args,
-                    check=True,
-                    timeout=90,
-                    capture_output=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-        except (OSError, subprocess.SubprocessError):
+            print_local_pdf(chrome, source, target_pdf)
+        except AIError:
             target_pdf.unlink(missing_ok=True)
-            raise AIError(
-                "export_failed",
-                "Chưa tạo được PDF phiếu OMR. Hãy thử lại hoặc chọn định dạng HTML.",
-            ) from None
+            raise
     if not target_pdf.is_file() or not target_pdf.read_bytes().startswith(b"%PDF-"):
         target_pdf.unlink(missing_ok=True)
         raise AIError("export_failed", "Chưa tạo được PDF phiếu OMR hợp lệ.")

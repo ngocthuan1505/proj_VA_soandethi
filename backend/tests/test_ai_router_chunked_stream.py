@@ -78,6 +78,10 @@ def _sample_mcq_question(idx: int, *, stem: str | None = None, answer: int = 0) 
         ],
         "answer": answer,
         "explanation": f"Căn cứ trực tiếp vào đoạn nguồn cho câu {idx + 1}.",
+        "solutionSteps": [
+            "Đọc dữ kiện và xác định đại lượng cần tìm.",
+            "Đối chiếu từng phương án với dữ kiện để rút ra kết luận.",
+        ],
         "evidenceIds": [0],
     }
 
@@ -251,7 +255,7 @@ def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path, monk
         agy_res = asyncio.run(_run_provider_matrix_loop(call_via_agy))
         assert agy_res["status"] == "ready_for_teacher_review"
         assert "--sandbox" in agy_cmds[0] and "--mode" in agy_cmds[0] and "--model" in agy_cmds[0]
-        assert agy_cmds[0][agy_cmds[0].index("--model") + 1] == "claude-sonnet-4"
+        assert agy_cmds[0][agy_cmds[0].index("--model") + 1] == "gemini-3.6-pro"
     finally:
         mp.undo()
 

@@ -1,5 +1,6 @@
 """Đọc link nguồn công khai cho sổ học liệu của đề."""
 
+import asyncio
 import base64
 import html
 import json
@@ -168,7 +169,8 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict:
             suffix = suffix_by_type.get(media_type, "")
             if not suffix:
                 raise HTTPException(415, "Tệp Google Drive cần là PDF, Word, Excel hoặc văn bản.")
-            extracted = extract_text(
+            extracted = await asyncio.to_thread(
+                extract_text,
                 f"nguon{suffix}",
                 "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
                 keep_scan=True,
@@ -203,9 +205,10 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict:
         if media_type in {"text/html", "application/xhtml+xml"}:
             raise HTTPException(415, "Link này dẫn tới trang web thay vì tệp tải xuống.")
         extracted = (
-            {"pages": pdf_pages(body, max_pages=600)}
+            {"pages": await asyncio.to_thread(pdf_pages, body, max_pages=600)}
             if suffix == ".pdf"
-            else extract_text(
+            else await asyncio.to_thread(
+                extract_text,
                 f"nguon{extension_map[suffix]}",
                 "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
                 keep_scan=True,
@@ -227,12 +230,15 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict:
     media_type = content_type.partition(";")[0].strip().casefold()
     title = final_url.host or "Nguồn web"
     if media_type == "application/pdf" or body.startswith(b"%PDF-"):
+        pages = await asyncio.to_thread(pdf_pages, body, max_pages=600)
+        if not any(str(page.get("text", "")).strip() for page in pages):
+            raise HTTPException(422, "Tệp chưa có lớp chữ đọc được; hãy OCR hoặc dán nội dung.")
         return {
             "url": str(final_url),
             "title": Path(final_url.path).name or title,
             "sourceType": "web_file",
             "contentType": "application/pdf",
-            "pages": pdf_pages(body, max_pages=600),
+            "pages": pages,
             "fetchedAt": datetime.now(UTC).isoformat(),
         }
     text = httpx.Response(200, headers={"content-type": content_type}, content=body).text
@@ -241,7 +247,7 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict:
         page.feed(text)
         title = " ".join("".join(page.title).split()) or title
         text = "\n".join(" ".join(line.split()) for line in "".join(page.text).splitlines())
-    elif media_type != "text/plain":
+    elif media_type not in {"text/plain", "text/markdown"}:
         raise HTTPException(415, "Nguồn chưa có định dạng văn bản hoặc PDF đọc được.")
     text = text[:MAX_SOURCE_CHARS].strip()
     if not text:

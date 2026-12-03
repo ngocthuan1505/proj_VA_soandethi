@@ -262,6 +262,8 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
       approvalStatus: 'approved',
       revision: 1,
       fullExam: true,
+      strictTeacherOnly: true,
+      curriculumMode: 'custom_source',
       aiConsent: true,
       instructions: 'Làm bài vào giấy thi.',
       docs: [{id: 'doc-1', name: 'Tài liệu riêng GV', kind: 'text', version: 1, text: 'Nội dung mẫu.', pages: [{number: 1, text: 'Nội dung mẫu.'}]}],
@@ -381,7 +383,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     const railDirectCount = await page.locator('.design-rail > button').count();
     assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
-    assert.equal(await page.locator('.design-rail .teaching-nav-menu button').count(), 3);
+    assert.equal(await page.locator('.design-rail .teaching-nav-menu button').count(), 2);
     await page.locator('.design-rail .teaching-nav > summary').click();
     await page.locator('.teaching-nav-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
@@ -400,10 +402,11 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 0);
     assert.ok(!(await page.locator('.paper').innerText()).includes('Giải độc lập:'));
 
+    await page.locator('.sidebar [data-action="tab"][data-tab="outline"]').click();
     await page.locator('.ux-view-tabs [data-action="view-teacher"], [data-action="view-teacher"]').first().click();
     await page.locator('.paper .dual-solution-grid').first().waitFor({state: 'visible'});
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 2);
-    assert.ok((await page.locator('.paper .solution-short-preview .katex').count()) >= 1);
+    assert.ok((await page.locator('.paper .dual-solution-col.is-author .katex').count()) >= 1);
     assert.ok((await page.locator('.paper .dual-solution-grid strong').count()) >= 1);
     assert.equal(await page.evaluate(() => Boolean(window.__xss1)), false);
 
@@ -423,22 +426,11 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    // W5 toggles & payload + W9 dynamic chips
-    await page.locator('header [data-action="toggle-ai"]').click();
-    await page.locator('#workbench-quick-chips').waitFor({state: 'visible'});
-    await page.locator('#q-q-r2-2 [data-action="select"]').click();
-    const chipTexts = await page.locator('#workbench-quick-chips .quick-chip-btn').allInnerTexts();
-    assert.deepEqual(chipTexts, [
-      'Viết lại câu 2',
-      'Giải độc lập kiểm tra câu 2',
-      'Tăng độ khó câu 2',
-      'Sửa đáp án câu 2',
-    ]);
-    await page.locator('#workbench-quick-chips .quick-chip-btn').first().click();
-    assert.match(await page.locator('#chat-input').inputValue(), /câu 2/i);
+    // Chat hiện tại dùng ngữ cảnh được chọn, không còn các chip lệnh gợi ý cũ.
+    if (!(await page.locator('#chat-input').isVisible())) await page.locator('header [data-action="toggle-ai"]').click();
+    await page.locator('#chat-input').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#workbench-quick-chips').count(), 0);
 
-    await page.locator('#toggle-strict-teacher-only').check();
-    await page.locator('#toggle-custom-source').check();
     await page.locator('#chat-input').fill('Giải thích giúp tôi câu 1 theo tài liệu nguồn giáo viên?');
     await page.locator('#chat-form button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.assistant-message').length > 0);

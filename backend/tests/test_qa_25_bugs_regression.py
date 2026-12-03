@@ -68,7 +68,7 @@ def mock_web(monkeypatch):
 def test_es_modules_keep_mime_with_windows_plain_text_guess(tmp_path, local_client, monkeypatch):
     monkeypatch.setattr(mimetypes, "guess_type", lambda *_args, **_kwargs: ("text/plain", None))
     with TestClient(create_team_app(tmp_path / "team")) as guest:
-        for path in ("/app.js", "/assets/exam-room.js", "/assets/katex/katex.mjs"):
+        for path in ("/app.js", "/notebook-search.js", "/assets/katex/katex.mjs"):
             for client in (local_client, guest):
                 response = client.get(path, headers={"Accept-Encoding": "gzip"})
                 assert response.status_code == 200
@@ -257,7 +257,7 @@ def test_t4_matrix_templates_save_10_points(local_client, count, points):
     assert sum(points_p100(slot) for slot in slots) == 1000
 
 
-def test_t4_auto_create_60_questions_without_ai(tmp_path):
+def test_t4_auto_create_refuses_placeholder_questions_without_solutions(tmp_path):
     app = FastAPI()
     register_auto_create_routes(app, directory=tmp_path)
     with TestClient(app) as client:
@@ -267,11 +267,10 @@ def test_t4_auto_create_60_questions_without_ai(tmp_path):
         )
     assert response.status_code == 200, response.text
     complete = response.text.strip().split("\n\n")[-1]
-    assert complete.startswith("event: complete\ndata: "), complete
+    assert complete.startswith("event: error\ndata: "), complete
     result = json.loads(complete.split("\ndata: ", 1)[1])
-    assert result["totalQuestions"] == 60
-    assert result["totalPoints"] == 10
-    assert result["stats"]["fallbackUsed"] is True
+    assert result["code"] == "missing_solution"
+    assert "event: complete" not in response.text
 
 
 def test_t4_matrix_and_auto_create_reject_61_questions(local_client):
@@ -1033,8 +1032,7 @@ def test_workshop_empty_db_without_demo_seed_env(tmp_path, monkeypatch):
         assert matrices["templates"] == []
         assert matrices["total"] == 0
 
-        rooms = client.get("/api/rooms").raise_for_status().json()
-        assert rooms["rooms"] == []
+        assert client.get("/api/rooms").status_code == 410
 
         reminders = client.get("/api/reminders").raise_for_status().json()
         assert reminders["reminders"] == []
@@ -1071,24 +1069,7 @@ def test_workshop_seed_demo_populates_complete_dataset(tmp_path, monkeypatch):
         matrices = client.get("/api/matrix-templates").raise_for_status().json()
         assert matrices["total"] >= 6
 
-        # >= 1 phòng thi với >= 6 bài nộp (có bài chờ chấm tự luận & bài có câu 3/4 = 75%)
-        rooms = client.get("/api/rooms").raise_for_status().json()["rooms"]
-        assert len(rooms) >= 1
-        qualifying_room = None
-        for room in rooms:
-            detail = client.get(f"/api/rooms/{room['id']}").raise_for_status().json()
-            if len(detail["attempts"]) >= 6:
-                qualifying_room = (room, detail)
-                break
-        assert qualifying_room is not None, f"Không có phòng thi nào có >= 6 bài nộp: {rooms}"
-        room, detail = qualifying_room
-        queue = client.get(f"/api/rooms/{room['id']}/grading-queue").raise_for_status().json()
-        assert queue["pendingCount"] >= 1, "Phòng thi demo phải có ít nhất 1 bài chờ chấm tự luận"
-        assert _has_three_quarter_75pct_submission(
-            tmp_path / "workspace.sqlite",
-            room["id"],
-            detail["answerKeys"],
-        ), "Phòng thi demo phải có bài nộp chứa câu 3/4 = 75%"
+        assert client.get("/api/rooms").status_code == 410
 
         # >= 2 nhắc việc tương lai
         now_ms = int(time.time() * 1000)
@@ -1174,19 +1155,13 @@ def test_workshop_seed_demo_is_idempotent(tmp_path, monkeypatch):
             state = client.get("/api/kv?key=state").raise_for_status().json()["value"]
             bank = client.get("/api/question-bank?limit=500").raise_for_status().json()
             matrices = client.get("/api/matrix-templates").raise_for_status().json()
-            rooms = client.get("/api/rooms").raise_for_status().json()["rooms"]
-            total_attempts = sum(
-                len(client.get(f"/api/rooms/{r['id']}").raise_for_status().json()["attempts"])
-                for r in rooms
-            )
+            assert client.get("/api/rooms").status_code == 410
             reminders = client.get("/api/reminders").raise_for_status().json()["reminders"]
             community = client.get("/api/community-exams").raise_for_status().json()["exams"]
             return {
                 "exams": len(state.get("exams") or []),
                 "question_bank": bank["total"],
                 "matrix_templates": matrices["total"],
-                "exam_rooms": len(rooms),
-                "submissions": total_attempts,
                 "reminders": len(reminders),
                 "community_shares": len(community),
             }

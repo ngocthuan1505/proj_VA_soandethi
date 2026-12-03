@@ -778,3 +778,45 @@ def test_mixed_invalid_rubric_carries_ordinal(job):
         candidate_proposal(mixed_job, {"questions": [q0, q1]})
     assert raised.value.code == "invalid_rubric"
     assert raised.value.ordinal == 1
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+@pytest.mark.parametrize("parallel", [False, True])
+def test_budget_mode_stops_repeated_failed_candidate(job, invalid, parallel):
+    candidate = None if invalid else draft(3)
+    calls = [tool("check_exam", candidate)]
+    model = ModelFixture([calls * 8] if parallel else [calls] * 20)
+    log, emit = events()
+    result = asyncio.run(run_matrix_agent(job, model, emit, max_attempts=None, max_turns=24))
+    assert result["status"] == "no_progress"
+    assert result["generationAttempts"] == 4
+    assert len([c for c in model.calls if c[0] == "agent"]) == (1 if parallel else 4)
+    assert len([c for c in model.calls if c[0] == "blind_content_check"]) == (0 if invalid else 1)
+    assert result["saved"] is False
+    assert "proposal" not in result
+    assert any(e["event"] == "generation_stopped" for e in log)
+
+
+@pytest.mark.parametrize("steps", [None, ["Một bước"], ["Lặp", "Lặp"]])
+def test_missing_solution_reports_only_failed_question_and_matrix_position(job, steps):
+    slot = job.slots[0].model_copy(update={"pointsQ4": 20})
+    detailed = job.model_copy(update={"slots": (slot, slot), "requireDetailedSolutions": True})
+    first = draft()["questions"][0]
+    first["solutionSteps"] = [
+        "Đọc ngữ liệu để tìm người được nhắc tới.",
+        "Đối chiếu tên trong nguồn với từng phương án.",
+    ]
+    second = {**first, "stem": "Mai báo với người nào trong trường?", "solutionSteps": steps}
+
+    async def forbidden(*args):
+        pytest.fail("Phải báo lỗi lời giải trước khi gọi model kiểm định")
+
+    _, emit = events()
+    proposal, report = asyncio.run(
+        inspect_candidate(
+            detailed, {"questions": [first, second]}, forbidden, emit, ordinal_start=6
+        )
+    )
+    assert proposal is None
+    error = report["errors"][0]
+    assert (error["code"], error["ordinal"], error["matrixOrdinal"]) == ("missing_solution", 1, 7)

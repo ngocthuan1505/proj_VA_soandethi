@@ -69,9 +69,10 @@ test('UV61 Shell & Jargon purge: Header 1 tầng 5 không gian, giữ selector I
   const mvpSrc = readText('mvp.js');
   assert.ok(appSrc.includes('data-unified-header="1"'));
   assert.ok(mvpSrc.includes("header?.dataset.unifiedHeader==='1'"));
-  for (const req of ['design-workspace', "'Mở kho đề'", 'question-bank', 'exam-rooms', 'exam-analytics', "button('new'", 'Xuất đề']) {
+  for (const req of ['design-workspace', "'Mở kho đề'", 'question-bank', 'exam-analytics', "button('new'", 'Xuất đề']) {
     assert.ok(appSrc.includes(req), `app.js thiếu ${req}`);
   }
+  assert.ok(!appSrc.includes("button('exam-rooms'"), 'Không đưa Phòng thi đã gỡ trở lại menu');
   assert.ok(appSrc.includes('aria-label="${esc(aria)}"'), 'app.js gắn aria-label cho nút không gian');
   assert.ok(!/data-tab="docs"|data-tab="matrix"/.test(appSrc), 'Không còn tab ma docs/matrix');
   assert.ok(!/button\(['"]export['"],[^)]*Mã đề/.test(appSrc), 'Header không gắn nhãn sai Mã đề cho nút Xuất đề');
