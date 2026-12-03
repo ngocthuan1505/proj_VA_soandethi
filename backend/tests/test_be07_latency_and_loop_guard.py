@@ -95,6 +95,16 @@ def _plan_matrix_for_count(count: int) -> list[dict]:
     ]
 
 
+def _planning_reply(count):
+    slots = [
+        {"topic": row["topic"], "type": row["type"], "level": level}
+        for row in _plan_matrix_for_count(count)
+        for level, quota in enumerate(row["targets"])
+        for _ in range(quota)
+    ]
+    return json.dumps({"slots": slots, "notes": "Cơ cấu kiểm thử.", "minutes": 45})
+
+
 @pytest.mark.parametrize(
     "q_count,expected_tier,expected_timeout,expected_calls",
     [
@@ -129,14 +139,7 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
             return {
                 "providerFamily": "agy_fast",
                 "model": "gemini-4-hydrogen-medium",
-                "content": json.dumps(
-                    {
-                        "title": f"Đề mẫu {q_count} câu",
-                        "minutes": 15 if q_count <= 5 else 45,
-                        "matrix": _plan_matrix_for_count(q_count),
-                    },
-                    ensure_ascii=False,
-                ),
+                "content": _planning_reply(q_count),
             }
         if purpose in {M04_GEN_STANDARD, M05_GEN_HARD}:
             payload = json.loads(body["messages"][1]["content"])
@@ -254,6 +257,10 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
         complete = next(p for name, p in events if name == "complete")
         assert complete["totalQuestions"] == q_count
         assert complete["totalPoints"] == 10.0
+        persisted = store.get("state")["value"]["exams"][0]["questions"]
+        expected = [(s["topic"], s["type"]) for s in json.loads(_planning_reply(q_count))["slots"]]
+        for questions in [complete["questions"], persisted]:
+            assert [(q["topic"], q["type"]) for q in questions] == expected
 
         # Kiểm tra không sinh trùng thân câu
         stems = [" ".join(q["stem"].casefold().split()) for q in complete["questions"]]
@@ -279,6 +286,43 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
         assert all(bt["status"] == "ok" and bt["seconds"] >= 0.0 for bt in timings["batchTimings"])
         assert timings["recommendedBudget"]["tier"] == expected_tier
         assert timings["elapsedSeconds"] < expected_timeout
+
+
+def test_slow_blueprint_leaves_time_to_attempt_generation(tmp_path):
+    store, exam_id = _make_store_and_exam(tmp_path, "slow-blueprint")
+    provider = AgentGeneration(store, "qwen3:4b", tmp_path / "agent", job_status=lambda _job: None)
+    provider.extended_policy = SimpleNamespace(timeoutSeconds=4, maxModelCalls=8)
+    reached = []
+
+    async def stalled_plan(purpose, _body):
+        reached.append(purpose)
+        if purpose == M03_EXAM_BLUEPRINT:
+            await asyncio.Event().wait()
+        raise AIError("provider_timeout", "Hết thời gian thử.")
+
+    app = FastAPI()
+    register_auto_create_routes(
+        app,
+        deps=AutoCreateDeps(
+            store=store, provider=provider, agent_call=stalled_plan, directory=tmp_path / "logs"
+        ),
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/exams/{exam_id}/agent/auto-create",
+            json={
+                "prompt": "Soạn 2 câu trắc nghiệm Toán lớp 5",
+                "expectedRevision": 1,
+                "consentGiven": True,
+                "persistToStore": False,
+            },
+        )
+    assert response.status_code == 200
+    events = _parse_sse(response.text)
+    assert any(kind == "step" and data.get("fallbackLocal") is True for kind, data in events)
+    assert reached[0] == M03_EXAM_BLUEPRINT
+    assert any(purpose in {M04_GEN_STANDARD, M05_GEN_HARD} for purpose in reached[1:])
+    assert store.get("state")["value"]["exams"][0]["questions"] == []
 
 
 def test_be07_budget_or_timeout_stops_cleanly_without_placeholder_questions(tmp_path) -> None:
@@ -779,7 +823,7 @@ def test_disconnect_during_generation_cancels_all_active_batches(tmp_path, while
         async def model(purpose, body):
             calls.append(purpose)
             if purpose == M03_EXAM_BLUEPRINT:
-                return {"content": json.dumps({"matrix": _plan_matrix_for_count(22)})}
+                return {"content": _planning_reply(22)}
             assert purpose in {M04_GEN_STANDARD, M05_GEN_HARD}
             task = asyncio.current_task()
             running.add(task)
