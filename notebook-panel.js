@@ -2,6 +2,7 @@ import {createNoteEditor} from './note-editor.js';
 import {documentPages} from './assistant-sources.js';
 import {classifySourceOrigin} from './citation-context.js';
 import {citationItemFromEvidence} from './citation-popover.js';
+import {mountStudioPanel,isStudioTabActive,setStudioTabActive,closeStudioViewer} from './studio-panel.js';
 
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -233,14 +234,19 @@ function closeNote(){
 /** Mở tab Nguồn ở cột trái (hiện lại cột trái nếu đang thu gọn). */
 export function openNotebookSourceTab(c){
  sourceTab=true;
+ setStudioTabActive(false);
+ closeStudioViewer();
  const workspace=document.querySelector('.workspace'),sidebar=document.querySelector('.sidebar');
  const collapsed=workspace?.classList.contains('outline-collapsed')||(typeof innerWidth==='number'&&innerWidth<=1270&&!sidebar?.classList.contains('open'));
  if(collapsed)c.act?.('toggle-left');
- const tabs=sidebar?.querySelector('.tabs'),panel=sidebar?.querySelector('.notebook-sources'),content=sidebar?.querySelector('.side-content');
+ const tabs=sidebar?.querySelector('.tabs'),panel=sidebar?.querySelector('.notebook-sources'),content=sidebar?.querySelector('.side-content'),studioPanel=sidebar?.querySelector('.studio-panel');
  if(panel&&content){
   panel.hidden=false;content.hidden=true;
+  if(studioPanel)studioPanel.hidden=true;
   const toggle=tabs?.querySelector('[data-notebook-tab]');
   toggle?.classList.add('active');toggle?.setAttribute('aria-pressed','true');
+  const studioToggle=tabs?.querySelector('[data-studio-tab]');
+  if(studioToggle){studioToggle.classList.remove('active');studioToggle.setAttribute('aria-pressed','false');}
   tabs?.querySelectorAll('[data-action="tab"]').forEach(n=>n.classList.remove('active'));
   (panel.querySelector('[data-note-source]:not(:disabled)')||panel.querySelector('button'))?.focus?.({preventScroll:true});
  }
@@ -309,13 +315,17 @@ export function mountNotebookPanel(c){
 
  const sync=()=>{
   panel.hidden=!sourceTab;
-  content.hidden=sourceTab;
+  content.hidden=sourceTab||isStudioTabActive();
   toggle.classList.toggle('active',sourceTab);
   toggle.setAttribute('aria-pressed',String(sourceTab));
   if(sourceTab)tabs.querySelectorAll('[data-action="tab"]').forEach(n=>n.classList.remove('active'));
  };
- toggle.onclick=()=>{sourceTab=true;sync();};
- tabs.addEventListener('click',event=>{if(event.target.closest('[data-action="tab"]')){sourceTab=false;sync();}},{signal:menuController.signal});
+ const studioMount=mountStudioPanel(c,{
+  onActivateStudio:()=>{sourceTab=false;sync();},
+  onChooseSources:()=>openNotebookSourceTab(c),
+ });
+ toggle.onclick=()=>{sourceTab=true;setStudioTabActive(false);closeStudioViewer();studioMount?.sync();sync();};
+ tabs.addEventListener('click',event=>{if(event.target.closest('[data-action="tab"]')){sourceTab=false;setStudioTabActive(false);closeStudioViewer();studioMount?.sync();sync();}},{signal:menuController.signal});
 
  const commit=(label,mutator,focusId='')=>{pendingFocus=focusId;c.change(label,mutator);};
  panel.querySelectorAll('[data-note-source]').forEach(input=>{
