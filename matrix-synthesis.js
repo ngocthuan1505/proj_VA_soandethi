@@ -787,7 +787,16 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    void runAutoCreateExam(ctx,prompt,{...opts});
   };
   const applyBtn=container.querySelector('[data-action="auto-create-apply"]');
-  if(applyBtn&&commitComplete)applyBtn.onclick=()=>{void commitComplete();};
+  if(applyBtn&&commitComplete)applyBtn.onclick=async()=>{
+   try{await commitComplete();}
+   catch(error){
+    state.awaitingApproval=false;
+    state.status='error';
+    state.statusText='Chưa thể áp bản nháp';
+    state.error=error.message;
+    paint();
+   }
+  };
   const discardBtn=container.querySelector('[data-action="auto-create-discard"]');
   if(discardBtn)discardBtn.onclick=()=>{
    state.awaitingApproval=false;
@@ -913,6 +922,14 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    state.draftQuestions=mergePreviewQuestions(state.draftQuestions,complete.questions.map((q,idx)=>({...q,ordinal:Number(q.ordinal)||idx+1})));
   }
   const applyCompleteNow=async()=>{
+   const current=ctx.exam();
+   if(current?.id!==examId||(current.revision??null)!==requestPayload.expectedRevision){
+    const error=new Error(current?.id!==examId
+     ?'Đã chuyển sang đề khác. Hãy mở đúng đề và tạo lại bản nháp.'
+     :'Đề đã được chỉnh sửa kể từ lúc yêu cầu AI. Hãy tạo lại bản nháp từ phiên bản đang mở.');
+    error.code='stale_snapshot';
+    throw error;
+   }
    const applyChange=arg=>{
     const target=arg||ctx.exam();
     target.questions=Array.isArray(complete.questions)?complete.questions:[];
@@ -977,7 +994,17 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    return undoRevision;
   };
   if(opts.requireApproval){
-   commitComplete=applyCompleteNow;
+   let applying=null;
+   commitComplete=()=>{
+    if(!applying){
+     if(!state.awaitingApproval)return Promise.reject(new Error('Bản nháp này đã đóng.'));
+     state.awaitingApproval=false;
+     state.statusText='Đang áp bản nháp vào đề chính…';
+     paint();
+     applying=applyCompleteNow();
+    }
+    return applying;
+   };
    state.running=false;
    state.awaitingApproval=true;
    state.applied=false;
@@ -986,7 +1013,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    state.complete=complete;
    state.statusText='Hoàn tất bản nháp · Chờ thầy cô duyệt để áp vào đề chính';
    paint();
-   return {ok:true,awaitingApproval:true,complete,apply:applyCompleteNow};
+   return {ok:true,awaitingApproval:true,complete,apply:commitComplete};
   }
   const undoRevision=await applyCompleteNow();
   return {ok:true,undoRevision,complete};
