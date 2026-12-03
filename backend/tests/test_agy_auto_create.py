@@ -982,6 +982,11 @@ def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
     assert params["minutes"] == 60
     assert params["count"] == 12
     assert params["types"] == ["mcq"]
+    assert infer_exam_request_params("Soạn đề Toán lớp 5 gồm 22 câu trắc nghiệm")["types"] == [
+        "mcq"
+    ]
+    assert infer_exam_request_params("Đề gồm 5 câu tự luận")["types"] == ["essay"]
+    assert infer_exam_request_params("Đề gồm 8 câu trắc nghiệm và tự luận")["types"] is None
 
     slots_11 = [ExamSlot(type="mcq", topic="Chủ đề", level=i % 4, points=0.5) for i in range(11)]
     batches = partition_auto_batches(slots_11)
