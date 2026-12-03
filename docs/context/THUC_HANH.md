@@ -2,6 +2,12 @@
 
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 · Bàn soạn gọn: 4 tầng thành 2 (đề xuất, chờ W05)
+
+- **Đã sửa (cùng nhánh/PR `codex/UI-dong-nhat-giao-dien`):** chỉ `assets/components.css`/`components.js`. Từ 761px, trình đơn Tệp…Công cụ xuống chung hàng thanh định dạng; thước ẩn mặc định, nút **Thước** bật lại và nhớ bằng localStorage (`mach.hienThuoc`); ẩn nút "Lệnh nhanh" trùng ô tìm, nút giao diện tối chỉ còn biểu tượng. Thanh soạn hẹp dưới 960px (1280px mở khung Hỏi AI) thì trình đơn tự về header. Điện thoại giữ nguyên.
+- **Bằng chứng:** đo bằng Edge với đề Toán 12 mẫu: header 76 → 48px, tờ đề bắt đầu 154 → 92px, phần thấy tờ đề ở 1366×768 582 → 644px, tên đề 128 → 336px; menu Tệp mở đúng, không lỗi JS. `npm test` 368/368 hai lần liền (bản cũ `a1b566c` cùng máy 363/363 hai lần); một lần trượt trước đó ở `workshop-round2-ui` (ECONNREFUSED: test chỉ chờ uvicorn 8 giây rồi chạy tiếp), không lặp lại. `check:team` đạt. [Trang so trước/sau](../design/demo-ban-soan-gon.html).
+- **Chưa làm / cần chốt:** đánh giá theo kinh nghiệm thiết kế, chưa thử với giáo viên; nhóm cần quyết có ẩn thước mặc định và bỏ chữ "Lệnh nhanh" không.
+
 ### 03/12/2026 · Đồng nhất giao diện: lớp component dùng chung (đề xuất, chờ W05)
 
 - **Rà soát** trên `a1b566c` (51 màn desktop/mobile, đo 28 hộp thoại): [bản rà soát và quy cách](../design/dong-nhat-giao-dien.html), 13 chỗ lệch D1–D13. Khung hộp thoại đã khá thống nhất; chỗ lệch do 7 file JS tự chèn `<style>` (922 mã màu hex, 188 giá trị font-size trong CSS).
