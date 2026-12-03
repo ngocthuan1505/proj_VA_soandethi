@@ -88,6 +88,8 @@ _SECRET_PATTERNS = (
 DEEPSEEK_PRICING: dict[str, dict[str, float]] = {
     "deepseek-chat": {"input_per_1m": 0.27, "output_per_1m": 1.10},
     "deepseek-reasoner": {"input_per_1m": 0.55, "output_per_1m": 2.19},
+    "deepseek-flash": {"input_per_1m": 0.14, "output_per_1m": 0.28},
+    "deepseek-v4-flash": {"input_per_1m": 0.14, "output_per_1m": 0.28},
     "deepseek-v4.1-flash": {"input_per_1m": 0.14, "output_per_1m": 0.28},
     "deepseek-v4-pro": {"input_per_1m": 0.55, "output_per_1m": 2.19},
     "qwen3.8-max": {"input_per_1m": 0.40, "output_per_1m": 1.20},

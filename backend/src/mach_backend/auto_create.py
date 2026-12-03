@@ -8,16 +8,18 @@ import inspect
 import json
 import re
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import httpx
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.types import Send
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -31,11 +33,16 @@ from mach_backend.ai_questions import (
     BlindQuestion,
     ExamSlot,
     IndependentCheck,
+    evaluate_independent_check,
     find_gdpt2018_outdated_terms,
     format_batch_matrix_labels,
     gdpt2018_prompt_guard,
+    infer_model_family,
+    is_unsure_answer,
     normalize_curriculum_mode,
     points_p100,
+    resolve_independent_verdict,
+    saved_answer,
     strict_teacher_prompt_guard,
     validate_gdpt2018_text,
 )
@@ -57,10 +64,11 @@ from mach_backend.ai_safety import (
 )
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.check_arithmetic import check_substitution
-from mach_backend.deepseek_model import DeepSeekModel
+from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.exam_planning import (
     PlanRequest,
     deterministic_exam_blueprint,
+    infer_question_types,
     propose_structure,
 )
 from mach_backend.gemini_model import (
@@ -143,6 +151,17 @@ def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, 
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
         return candidate
     return {k: v for k, v in candidate.items() if k in params}
+
+
+class _AutoCreateResponse(StreamingResponse):
+    async def stream_response(self, send: Send) -> None:
+        try:
+            await super().stream_response(send)
+        finally:
+            # Khi send() bị ngắt ngay sau yield, trình sinh vẫn đang giữ các lô AI.
+            if isinstance(self.body_iterator, AsyncGenerator):
+                with anyio.CancelScope(shield=True):
+                    await self.body_iterator.aclose()
 
 
 def _sse_frame(event_name: str, payload: dict[str, Any]) -> str:
@@ -242,17 +261,6 @@ def infer_exam_request_params(
             )
         count = c_val
 
-    types: list[str] | None = None
-    for phrase, kind in (
-        (r"t[uự]\s*lu[aậ]n", "essay"),
-        (r"tr[aắ]c\s*nghi[eệ]m", "mcq"),
-        (r"đ[uú]ng[\s–-]*sai", "truefalse"),
-        (r"tr[aả]\s*l[oờ]i\s*ng[aắ]n", "short"),
-    ):
-        if re.search(r"(?:ch[iỉ]|to[aà]n\s*b[oộ]|100%)\s*(?:c[aâ]u\s*)?" + phrase, lower):
-            types = [kind]
-            break
-
     return {
         "subject": inferred_subject,
         "grade": inferred_grade,
@@ -260,7 +268,7 @@ def infer_exam_request_params(
         "minutes": minutes,
         "explicitMinutes": explicit_minutes,
         "count": count,
-        "types": types,
+        "types": infer_question_types(prompt),
     }
 
 
@@ -954,6 +962,17 @@ def verify_auto_questions(
                         ),
                     }
                 )
+        ind_check = q.get("independentCheck")
+        if isinstance(ind_check, dict) and resolve_independent_verdict(ind_check) == "mismatch":
+            issues.append(
+                {
+                    "ordinal": idx,
+                    "code": "independent_check_mismatch",
+                    "message": (
+                        f"Câu {idx + 1}: lệch đáp án giữa lời giải ra đề và đối chiếu độc lập."
+                    ),
+                }
+            )
 
     if track_p100:
         for grp, pts_sum in track_p100.items():
@@ -1083,6 +1102,7 @@ def _build_auto_router(
 
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     providers: dict[str, Any] = {}
+    provider_models: dict[str, str] = {}
 
     if has_agy:
         orch_model = getattr(provider, "agy_model", "") or DEFAULT_AGY_ORCHESTRATOR_MODEL
@@ -1115,6 +1135,9 @@ def _build_auto_router(
         providers["agy_orchestrator"] = call_orch
         providers["agy_fast"] = call_fast
         providers["agy"] = call_orch
+        provider_models["agy_orchestrator"] = orch_model
+        provider_models["agy_fast"] = fast_model
+        provider_models["agy"] = orch_model
 
     if has_gemini:
         all_keys = tuple(getattr(provider, "all_gemini_keys", ()) or ()) or tuple(
@@ -1149,13 +1172,13 @@ def _build_auto_router(
             return _caller
 
         if explicit_single:
-            providers["gemini_flash"] = _make_gemini(
-                getattr(provider, "active_model", "gemini-3.8-flash")
-            )
+            target_gem = getattr(provider, "active_model", "gemini-3.8-flash")
+            providers["gemini_flash"] = _make_gemini(target_gem)
+            provider_models["gemini_flash"] = target_gem
         else:
-            providers["gemini_flash"] = _make_gemini(
-                getattr(provider, "gemini_model", GEMINI_MODEL)
-            )
+            target_gem = getattr(provider, "gemini_model", GEMINI_MODEL)
+            providers["gemini_flash"] = _make_gemini(target_gem)
+            provider_models["gemini_flash"] = target_gem
 
     if has_ds:
 
@@ -1177,13 +1200,9 @@ def _build_auto_router(
 
             return _caller
 
-        providers["deepseek_chat"] = _make_ds(getattr(provider, "deepseek_model", "deepseek-chat"))
-        providers["deepseek_reasoner"] = _make_ds(
-            getattr(provider, "deepseek_reasoner_model", "deepseek-reasoner")
-        )
-        cross = getattr(provider, "deepseek_cross_model", "")
-        if cross:
-            providers["gateway_cross"] = _make_ds(cross)
+        for channel, target_model in deepseek_routes(provider).items():
+            providers[channel] = _make_ds(target_model)
+            provider_models[channel] = target_model
 
     local_model = "" if agy_only else getattr(provider, "model", "")
     if local_model:
@@ -1194,14 +1213,17 @@ def _build_auto_router(
             )
 
         providers["ollama"] = _call_ollama
+        provider_models["ollama"] = local_model
 
     return (
         FixedTaskRouter(
             providers,
             log,
+            cache_owner=provider,
             circuit_breaker=get_shared_circuit_breaker(),
             time_preset=time_preset,
             shared_server=bool(getattr(provider, "team_mode", False)),
+            provider_models=provider_models,
         ),
         True,
     )
@@ -1259,15 +1281,17 @@ def _parse_blind_reviews(raw_res: Any) -> list[dict[str, Any]] | None:
 
 
 def _coerce_blind_answer(q_type: str, raw_ans: Any) -> Any:
+    if is_unsure_answer(raw_ans):
+        return None
     if q_type == "mcq":
-        if type(raw_ans) is int and 0 <= raw_ans <= 3:
+        if type(raw_ans) is int and 0 <= raw_ans <= 5:
             return raw_ans
         if isinstance(raw_ans, str):
             tok = raw_ans.strip().upper()
-            if tok in {"0", "1", "2", "3"}:
+            if tok in {"0", "1", "2", "3", "4", "5"}:
                 return int(tok)
-            if tok in {"A", "B", "C", "D"}:
-                return "ABCD".index(tok)
+            if tok in {"A", "B", "C", "D", "E", "F"}:
+                return "ABCDEF".index(tok)
         return None
     if q_type == "truefalse":
         if (
@@ -1285,13 +1309,83 @@ def _coerce_blind_answer(q_type: str, raw_ans: Any) -> Any:
                 return None
         return None
     if q_type == "short":
+        if isinstance(raw_ans, (int, float)) and not isinstance(raw_ans, bool):
+            return str(raw_ans)
         if isinstance(raw_ans, str) and raw_ans.strip():
             return sanitize_ai_output_text(raw_ans).strip()
         return None
     return None
 
 
-def _local_independent_check(q: dict[str, Any]) -> dict[str, Any]:
+def _question_generator_meta(
+    q: Mapping[str, Any], default_family: str = ""
+) -> tuple[str, str, str]:
+    """Đọc (provider, model, modelFamily) từ question['generated'] hoặc metadata câu hỏi."""
+    raw_generated = q.get("generated")
+    generated: Mapping[str, Any] = raw_generated if isinstance(raw_generated, Mapping) else {}
+    gen_provider = str(generated.get("provider") or q.get("generatorProvider") or "").strip()
+    gen_model = str(generated.get("model") or q.get("generatorModel") or "").strip()
+    raw_fam = str(generated.get("modelFamily") or q.get("generatorFamily") or "").strip()
+    if raw_fam:
+        gen_family = infer_model_family(raw_fam, gen_model)
+    elif gen_provider or gen_model:
+        gen_family = infer_model_family(gen_provider, gen_model)
+    elif default_family:
+        gen_family = infer_model_family(default_family, "")
+    else:
+        gen_family = ""
+    return gen_provider, gen_model, gen_family
+
+
+def _same_family_fallback_order(router: FixedTaskRouter) -> tuple[str, ...]:
+    """Thứ tự dự phòng 4 tầng khi không có kênh khác họ model cho M06_BLIND_SOLVE."""
+    preferred = (
+        "agy_fast",
+        "agy_orchestrator",
+        "agy",
+        "deepseek_chat",
+        "deepseek_reasoner",
+        "gemini_flash",
+        "gemini_pro",
+        "gemini_hydrogen",
+        "gateway_cross",
+        "ollama",
+    )
+    ordered = [name for name in preferred if name in router.providers]
+    for extra in router.providers:
+        if extra not in ordered and extra != "ollama_vision":
+            ordered.append(extra)
+    return tuple(ordered)
+
+
+def _collect_independent_mismatch_issues(
+    questions: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Thu thập mọi câu có kết luận giải độc lập verdict=='mismatch' vào báo cáo vấn đề."""
+    mismatch_issues: list[dict[str, Any]] = []
+    for idx, q in enumerate(questions):
+        ind_check = q.get("independentCheck")
+        if isinstance(ind_check, Mapping) and resolve_independent_verdict(ind_check) == "mismatch":
+            mismatch_issues.append(
+                {
+                    "ordinal": idx,
+                    "code": "independent_check_mismatch",
+                    "message": (
+                        f"Câu {idx + 1}: lệch đáp án giữa lời giải ra đề và đối chiếu độc lập."
+                    ),
+                    "provider": str(ind_check.get("provider") or ""),
+                    "model": str(ind_check.get("model") or ""),
+                    "modelFamily": str(ind_check.get("modelFamily") or ""),
+                    "generatorFamily": str(ind_check.get("generatorFamily") or ""),
+                    "crossFamily": ind_check.get("crossFamily"),
+                }
+            )
+    return mismatch_issues
+
+
+def _local_independent_check(
+    q: dict[str, Any], *, generator_family: str = "", generator_model: str = ""
+) -> dict[str, Any]:
     q_type = str(q.get("type") or "mcq")
     if q_type == "mcq" and len(q.get("options") or []) == 4:
         try:
@@ -1312,27 +1406,41 @@ def _local_independent_check(q: dict[str, Any]) -> dict[str, Any]:
                 if type(calc_ans) is int
                 else ["unknown"] * 4
             )
-            matched = type(calc_ans) is int and calc_ans == q.get("answer")
-            return IndependentCheck(
+            return evaluate_independent_check(
+                q_type="mcq",
+                saved_ans=saved_answer(q),
+                checked_ans=calc_ans,
+                solution=calc_expl,
+                option_verdicts=verdicts,
+                uncertain=calc_ans is None,
                 provider="local_arithmetic",
                 model="check_substitution",
-                answer=calc_ans,
-                solution=calc_expl,
-                optionVerdicts=tuple(verdicts),
-                matched=matched,
-                uncertain=calc_ans is None,
+                options_count=len(q.get("options") or []) or 4,
+                generator_family=generator_family,
+                generator_model=generator_model,
             ).model_dump(mode="json")
+    norm_gen = (
+        infer_model_family(generator_family, generator_model)
+        if (generator_family or generator_model)
+        else None
+    )
     return IndependentCheck(
         provider="local_verifier",
         model="structural_check",
+        modelFamily=infer_model_family("local_verifier", "structural_check"),
+        generatorFamily=norm_gen[:80] if norm_gen else None,
+        crossFamily=False if norm_gen else None,
+        sameFamilyFallback=False if norm_gen else None,
         answer=None,
         solution=(
             "Đã kiểm tra cấu trúc câu hỏi và thang điểm tại máy; "
             "chưa có kênh giải chéo độc lập khả dụng."
         ),
         optionVerdicts=(),
-        matched=False,
+        verdict="inconclusive",
+        matched=None,
         uncertain=True,
+        reason="Chưa có kênh giải độc lập khả dụng; chưa đủ căn cứ kết luận khớp/lệch.",
     ).model_dump(mode="json")
 
 
@@ -1343,25 +1451,22 @@ async def _run_auto_independent_checks(
     subject: str,
     grade: str,
     curriculum_mode: str,
-    generator_family: str,
+    generator_family: str = "",
     active_agent_call: Callable[..., Any] | None,
     router: FixedTaskRouter | None,
     has_live: bool,
     budget: ExtendedCallBudget,
     record_model: Callable[[str | None], None],
 ) -> None:
-    """Giải mù độc lập (không gửi đáp án/lời giải đã lưu) và gắn independentCheck cho từng câu."""
-    blind_questions = [
-        {
-            "ordinal": idx,
-            "type": q.get("type", "mcq"),
-            "topic": q.get("topic", ""),
-            "level": q.get("level", 0),
-            "stem": q.get("stem", ""),
-            "options": list(q.get("options") or []),
-        }
-        for idx, q in enumerate(questions)
-    ]
+    """Giải mù độc lập theo họ model từng câu (không gửi đáp án/lời giải đã lưu)."""
+    groups: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    group_models: dict[str, str] = {}
+    for idx, q in enumerate(questions):
+        _gen_prov, gen_mod, gen_fam = _question_generator_meta(q, default_family=generator_family)
+        groups.setdefault(gen_fam, []).append((idx, q))
+        if gen_fam and gen_mod and gen_fam not in group_models:
+            group_models[gen_fam] = gen_mod
+
     blind_schema = {
         "type": "object",
         "properties": {
@@ -1382,127 +1487,172 @@ async def _run_auto_independent_checks(
         },
         "required": ["reviews"],
     }
-    blind_body = {
-        "format": blind_schema,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "Giải độc lập từng câu hỏi chỉ từ đề bài, phương án và nguồn đính kèm "
-                    "(không có đáp án hay lời giải của người ra đề). Trả JSON "
-                    '{"reviews": [{"ordinal", "answer", "solution", '
-                    '"optionVerdicts", "uncertain"}]}. '
-                    "MCQ answer là chỉ số 0..3 và optionVerdicts gồm 4 giá trị "
-                    "correct/incorrect/unknown; truefalse trả 4 boolean trong answer và "
-                    "optionVerdicts 4 phần tử; short trả chuỗi ngắn; essay trả answer=null. "
-                    "Nếu thiếu dữ kiện hoặc chưa chắc, đặt uncertain=true."
-                    + gdpt2018_prompt_guard(curriculum_mode, subject=subject, grade=grade)
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps(
-                    {
-                        "subject": subject,
-                        "grade": grade,
-                        "questions": blind_questions,
-                        "sources": wrapped_sources,
-                    },
-                    ensure_ascii=False,
-                ),
-            },
-        ],
-    }
 
-    raw_res: dict[str, Any] | None = None
-    try:
-        if active_agent_call is not None:
-            out = active_agent_call(M06_BLIND_SOLVE, blind_body)
-            raw_res = await out if inspect.isawaitable(out) else out
-        elif router is not None and has_live:
-            try:
-                raw_res = await router(
-                    M06_BLIND_SOLVE,
-                    blind_body,
-                    generator_family=generator_family,
-                    remaining_time=budget.remaining,
-                )
-            except AIError as err:
-                if err.code == "provider_unconfigured" and any(
-                    k in router.providers for k in ("agy_fast", "agy_orchestrator", "agy")
-                ):
-                    fallback_order = tuple(
-                        k for k in ("agy_fast", "agy_orchestrator", "agy") if k in router.providers
-                    )
+    for group_gen_family, group_items in groups.items():
+        group_gen_model = group_models.get(group_gen_family, "")
+        blind_questions = [
+            {
+                "ordinal": idx,
+                "type": q.get("type", "mcq"),
+                "topic": q.get("topic", ""),
+                "level": q.get("level", 0),
+                "stem": q.get("stem", ""),
+                "options": list(q.get("options") or []),
+                **(
+                    {"passageTitle": q["passageTitle"]}
+                    if isinstance(q.get("passageTitle"), str) and q["passageTitle"].strip()
+                    else {}
+                ),
+                **(
+                    {"passageText": q["passageText"]}
+                    if isinstance(q.get("passageText"), str) and q["passageText"].strip()
+                    else {}
+                ),
+                **(
+                    {"formulas": list(q["formulas"])}
+                    if isinstance(q.get("formulas"), list) and q["formulas"]
+                    else {}
+                ),
+                **(
+                    {"tables": list(q["tables"])}
+                    if isinstance(q.get("tables"), list) and q["tables"]
+                    else {}
+                ),
+            }
+            for idx, q in group_items
+        ]
+        blind_body = {
+            "format": blind_schema,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "Giải độc lập từng câu hỏi chỉ từ đề bài, phương án và nguồn đính kèm "
+                        "(không có đáp án hay lời giải của người ra đề). Trả JSON "
+                        '{"reviews": [{"ordinal", "answer", "solution", '
+                        '"optionVerdicts", "uncertain"}]}. '
+                        "MCQ answer là chỉ số 0..3 và optionVerdicts gồm 4 giá trị "
+                        "correct/incorrect/unknown; truefalse trả 4 boolean trong answer và "
+                        "optionVerdicts 4 phần tử; short trả chuỗi ngắn; essay trả answer=null. "
+                        "Nếu thiếu dữ kiện hoặc chưa chắc, đặt uncertain=true."
+                        + gdpt2018_prompt_guard(curriculum_mode, subject=subject, grade=grade)
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {
+                            "subject": subject,
+                            "grade": grade,
+                            "questions": blind_questions,
+                            "sources": wrapped_sources,
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+            ],
+        }
+
+        raw_res: dict[str, Any] | None = None
+        used_same_family_fallback = False
+        try:
+            if active_agent_call is not None:
+                out = active_agent_call(M06_BLIND_SOLVE, blind_body)
+                raw_res = await out if inspect.isawaitable(out) else out
+            elif router is not None and has_live:
+                try:
                     raw_res = await router(
                         M06_BLIND_SOLVE,
                         blind_body,
-                        provider_order=fallback_order,
+                        generator_family=group_gen_family,
+                        generator_model=group_gen_model,
                         remaining_time=budget.remaining,
                     )
-                else:
-                    raise
-    except (
-        AIError,
-        AssertionError,
-        NotImplementedError,
-        TimeoutError,
-        httpx.HTTPError,
-        OSError,
-        ValueError,
-    ):
-        raw_res = None
+                except AIError as err:
+                    fallback_order = _same_family_fallback_order(router)
+                    if fallback_order and err.code in (
+                        FALLBACK_ERROR_CODES | {"provider_unconfigured"}
+                    ):
+                        used_same_family_fallback = True
+                        raw_res = await router(
+                            M06_BLIND_SOLVE,
+                            blind_body,
+                            generator_family=group_gen_family,
+                            generator_model=group_gen_model,
+                            provider_order=fallback_order,
+                            remaining_time=budget.remaining,
+                        )
+                    else:
+                        raise
+        except (
+            AIError,
+            AssertionError,
+            NotImplementedError,
+            TimeoutError,
+            httpx.HTTPError,
+            OSError,
+            ValueError,
+        ):
+            raw_res = None
 
-    reviews = _parse_blind_reviews(raw_res)
-    if not reviews:
-        for q in questions:
-            q["independentCheck"] = _local_independent_check(q)
-        return
-
-    assert isinstance(raw_res, dict)
-    solver_provider = str(raw_res.get("providerFamily") or raw_res.get("provider") or "")
-    solver_model = str(raw_res.get("model") or "")
-    if solver_model or solver_provider:
-        record_model(solver_model or solver_provider)
-    by_ordinal = {int(r["ordinal"]): r for r in reviews if type(r.get("ordinal")) is int}
-
-    for idx, q in enumerate(questions):
-        rev = by_ordinal.get(idx)
-        if rev is None:
-            q["independentCheck"] = _local_independent_check(q)
+        reviews = _parse_blind_reviews(raw_res)
+        if not reviews:
+            for _idx, q in group_items:
+                _gp, q_gm, q_gf = _question_generator_meta(q, default_family=group_gen_family)
+                q["independentCheck"] = _local_independent_check(
+                    q, generator_family=q_gf, generator_model=q_gm
+                )
             continue
-        q_type = str(q.get("type") or "mcq")
-        uncertain = bool(rev.get("uncertain"))
-        checked_ans = _coerce_blind_answer(q_type, rev.get("answer"))
-        raw_verdicts = rev.get("optionVerdicts")
-        verdicts = tuple(
-            v
-            for v in (raw_verdicts if isinstance(raw_verdicts, list) else ())
-            if v in {"correct", "incorrect", "unknown"}
+
+        assert isinstance(raw_res, dict)
+        solver_provider = str(raw_res.get("providerFamily") or raw_res.get("provider") or "")
+        solver_model = str(raw_res.get("model") or "")
+        if solver_model or solver_provider:
+            record_model(solver_model or solver_provider)
+        by_ordinal = {int(r["ordinal"]): r for r in reviews if type(r.get("ordinal")) is int}
+        res_same_fb = (
+            True if used_same_family_fallback or raw_res.get("sameFamilyFallback") is True else None
         )
-        solution = sanitize_ai_output_text(str(rev.get("solution") or "")).strip()
-        if uncertain:
-            matched = False
-        elif q_type == "mcq":
-            matched = type(checked_ans) is int and checked_ans == q.get("answer")
-        elif q_type == "truefalse":
-            matched = isinstance(checked_ans, list) and checked_ans == q.get("truthValues")
-        elif q_type == "short":
-            matched = (
-                isinstance(checked_ans, str)
-                and checked_ans.casefold() == str(q.get("answerText") or "").strip().casefold()
+
+        for idx, q in group_items:
+            _gp, q_gm, q_gf = _question_generator_meta(q, default_family=group_gen_family)
+            rev = by_ordinal.get(idx)
+            if rev is None:
+                q["independentCheck"] = _local_independent_check(
+                    q, generator_family=q_gf, generator_model=q_gm
+                )
+                continue
+            q_type = str(q.get("type") or "mcq")
+            raw_ans = rev.get("answer")
+            uncertain = bool(rev.get("uncertain")) or is_unsure_answer(raw_ans)
+            checked_ans = _coerce_blind_answer(q_type, raw_ans)
+            raw_verdicts = rev.get("optionVerdicts")
+            verdicts = tuple(
+                v
+                for v in (raw_verdicts if isinstance(raw_verdicts, list) else ())
+                if v in {"correct", "incorrect", "unknown"}
             )
-        else:
-            matched = bool(solution)
-        q["independentCheck"] = IndependentCheck(
-            provider=solver_provider,
-            model=solver_model,
-            answer=tuple(checked_ans) if isinstance(checked_ans, list) else checked_ans,
-            solution=solution,
-            optionVerdicts=verdicts,
-            matched=matched,
-            uncertain=uncertain,
-        ).model_dump(mode="json")
+            solution = sanitize_ai_output_text(str(rev.get("solution") or "")).strip()
+            q_saved = saved_answer(q)
+            if q_saved is None and q_type == "short":
+                raw_at = str(q.get("answerText") or "").strip()
+                q_saved = raw_at or None
+            q["independentCheck"] = evaluate_independent_check(
+                q_type=q_type,
+                saved_ans=q_saved,
+                checked_ans=checked_ans,
+                solution=solution,
+                option_verdicts=verdicts,
+                uncertain=uncertain,
+                provider=solver_provider,
+                model=solver_model,
+                raw_verdict=rev.get("verdict"),
+                options_count=len(q.get("options") or []) or 4,
+                reason=rev.get("reason"),
+                generator_family=q_gf,
+                generator_model=q_gm,
+                same_family_fallback=res_same_fb,
+            ).model_dump(mode="json")
 
 
 def _extract_questions_from_response(response: Any) -> list[dict[str, Any]] | None:
@@ -1607,6 +1757,42 @@ def _apply_exam_to_store(
         ]
         store.put("state", state, db=db)
         return next_rev, True
+
+
+def recommended_budget_for_question_count(slot_count: int) -> dict[str, Any]:
+    """Đề xuất trần thời gian và số lượt gọi AI theo cỡ đề (2 / 5 / 22 / >22 câu)."""
+    count = max(1, int(slot_count or 1))
+    if count <= 2:
+        return {
+            "tier": "small_2",
+            "slotCount": count,
+            "recommendedTimeoutSeconds": 45,
+            "recommendedMaxCalls": 8,
+            "recommendedBatchCalls": 4,
+        }
+    if count <= 5:
+        return {
+            "tier": "short_5",
+            "slotCount": count,
+            "recommendedTimeoutSeconds": 90,
+            "recommendedMaxCalls": 14,
+            "recommendedBatchCalls": 6,
+        }
+    if count <= 22:
+        return {
+            "tier": "standard_22",
+            "slotCount": count,
+            "recommendedTimeoutSeconds": 240,
+            "recommendedMaxCalls": 48,
+            "recommendedBatchCalls": 8,
+        }
+    return {
+        "tier": "large_60",
+        "slotCount": count,
+        "recommendedTimeoutSeconds": 360,
+        "recommendedMaxCalls": 80,
+        "recommendedBatchCalls": 10,
+    }
 
 
 def register_auto_create_routes(
@@ -1767,6 +1953,8 @@ def register_auto_create_routes(
             models_used: list[str] = []
             fallback_used = False
             repair_rounds = 0
+            total_calls = 0
+            retry_count = 0
 
             def _record_model(model_name: str | None) -> None:
                 cleaned = str(model_name or "").strip()
@@ -1776,11 +1964,18 @@ def register_auto_create_routes(
             async with active_lock:
                 run_log = RunLog(Path(log_root) / "auto-create-logs" / str(uuid4()))
                 ext_policy = getattr(active_provider, "extended_policy", None)
-                max_calls = int(getattr(ext_policy, "maxModelCalls", 40) or 40)
-                timeout_sec = int(getattr(ext_policy, "timeoutSeconds", 300) or 300)
-                budget = ExtendedCallBudget(
-                    max(12, min(240, max_calls)), max(60, min(7200, timeout_sec))
+                raw_max_calls = getattr(ext_policy, "maxModelCalls", None)
+                raw_timeout_sec = getattr(ext_policy, "timeoutSeconds", None)
+                max_calls = (
+                    max(1, min(240, int(raw_max_calls))) if raw_max_calls is not None else 40
                 )
+                timeout_sec = (
+                    max(1.0, min(7200.0, float(raw_timeout_sec)))
+                    if raw_timeout_sec is not None
+                    else 300.0
+                )
+                budget = ExtendedCallBudget(max_calls, timeout_sec)
+                deadline_reserve = min(15.0, max(0.5, float(budget.seconds) * 0.1))
                 cost_tracker = (
                     active_provider.build_cost_tracker()
                     if active_provider is not None
@@ -1799,13 +1994,29 @@ def register_auto_create_routes(
                             budget=budget,
                             cost_tracker=cost_tracker,
                         )
+                        offline_only = not has_live and active_agent_call is None
 
                         async def invoke_ai(
-                            task_purpose: str, req_body: dict[str, Any]
+                            task_purpose: str,
+                            req_body: dict[str, Any],
+                            *,
+                            deadline: float | None = None,
                         ) -> dict[str, Any]:
+                            nonlocal total_calls
+
+                            def remaining() -> float:
+                                if deadline is None:
+                                    return budget.remaining()
+                                return min(
+                                    budget.remaining(), deadline - asyncio.get_running_loop().time()
+                                )
+
                             if active_agent_call is not None:
-                                res = active_agent_call(task_purpose, req_body)
-                                out = await res if inspect.isawaitable(res) else res
+                                budget.spend()
+                                total_calls += 1
+                                async with asyncio.timeout(remaining()):
+                                    res = active_agent_call(task_purpose, req_body)
+                                    out = await res if inspect.isawaitable(res) else res
                                 if isinstance(out, dict):
                                     _record_model(
                                         out.get("model")
@@ -1818,9 +2029,8 @@ def register_auto_create_routes(
                                     return out
                                 raise AIError("invalid_response", "Phản hồi model không hợp lệ.")
                             if router is not None and has_live:
-                                out = await router(
-                                    task_purpose, req_body, remaining_time=budget.remaining
-                                )
+                                total_calls += 1
+                                out = await router(task_purpose, req_body, remaining_time=remaining)
                                 if isinstance(out, dict):
                                     _record_model(out.get("model") or out.get("providerFamily"))
                                     return out
@@ -1835,6 +2045,7 @@ def register_auto_create_routes(
                             )
 
                         # ===== PHA 1: PLAN =====
+                        plan_started = time.perf_counter()
                         active_tier_label = (
                             "AGY CLI (ưu tiên)"
                             if getattr(active_provider, "agy_available", False)
@@ -1882,12 +2093,22 @@ def register_auto_create_routes(
                         )
                         plan = None
                         # Hợp đồng đề xuất cơ cấu qua AI chỉ nhận tối đa 30 câu.
-                        if (plan_req.count or 0) <= AUTO_AI_PLANNING_MAX_QUESTIONS:
+                        if (
+                            plan_req.count or 0
+                        ) <= AUTO_AI_PLANNING_MAX_QUESTIONS and not budget.near_deadline(
+                            reserve_seconds=deadline_reserve
+                        ):
                             try:
-                                async with asyncio.timeout(150):
+                                # Luồng có cơ cấu dự phòng tại máy. Dành phần lớn thời gian
+                                # cho sinh câu và giải độc lập, kể cả khi kênh lập kế hoạch treo.
+                                plan_limit = min(150.0, budget.remaining() / 4)
+                                plan_deadline = asyncio.get_running_loop().time() + plan_limit
+                                async with asyncio.timeout_at(plan_deadline):
                                     plan = await propose_structure(
                                         plan_req,
-                                        lambda _p, b: invoke_ai(M03_EXAM_BLUEPRINT, b),
+                                        lambda _p, b: invoke_ai(
+                                            M03_EXAM_BLUEPRINT, b, deadline=plan_deadline
+                                        ),
                                     )
                             except (TimeoutError, httpx.HTTPError, OSError):
                                 pass
@@ -1897,6 +2118,8 @@ def register_auto_create_routes(
                                     "invalid_matrix",
                                     "ollama_unavailable",
                                     "connection_error",
+                                    "call_budget",
+                                    "timeout",
                                 }:
                                     raise
                         plan_fallback = plan is None
@@ -1904,6 +2127,7 @@ def register_auto_create_routes(
                             plan = deterministic_exam_blueprint(plan_req)
                             fallback_used = True
                             _record_model(orch_model)
+                        plan_seconds = round(time.perf_counter() - plan_started, 3)
 
                         matrix_rows: list[dict[str, Any]] = list(plan["matrix"])
                         slots = matrix_slots(matrix_rows)
@@ -1946,11 +2170,14 @@ def register_auto_create_routes(
                                 "totalQuestions": len(slots),
                                 "notes": str(plan.get("notes") or ""),
                                 "fallbackLocal": plan_fallback,
+                                "seconds": plan_seconds,
                             },
                         )
 
                         # ===== PHA 2: SWARM (SONG SONG asyncio.gather + Semaphore(3)) =====
+                        swarm_started = time.perf_counter()
                         batches = partition_auto_batches(slots)
+                        recommended_budget = recommended_budget_for_question_count(len(slots))
                         yield _sse_frame(
                             "thought",
                             {
@@ -1982,7 +2209,11 @@ def register_auto_create_routes(
                         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
                         collected_by_index: dict[int, dict[str, Any]] = {}
                         completed_count = 0
-                        last_gen_family = ""
+                        generation_by_slot: dict[int, dict[str, str]] = {}
+                        batch_timings: list[dict[str, Any]] = []
+                        first_question_seconds: float | None = None
+                        budget_stopped = False
+                        stop_reason = ""
 
                         wrapped_sources = [
                             {
@@ -1998,11 +2229,31 @@ def register_auto_create_routes(
                         async def _run_batch(
                             batch_idx: int, batch_items: list[tuple[int, ExamSlot]]
                         ) -> None:
-                            nonlocal completed_count, fallback_used, last_gen_family
+                            nonlocal completed_count, fallback_used, first_question_seconds
+                            nonlocal budget_stopped, stop_reason, retry_count
                             async with semaphore:
                                 has_hard = any(slot.level >= 2 for _, slot in batch_items)
                                 micro_task = M05_GEN_HARD if has_hard else M04_GEN_STANDARD
-                                expected_model = orch_model if has_hard else fast_model
+                                if budget_stopped or budget.near_deadline(
+                                    reserve_seconds=deadline_reserve
+                                ):
+                                    budget_stopped = True
+                                    stop_reason = stop_reason or "near_deadline"
+                                    batch_timings.append(
+                                        {
+                                            "batchIndex": batch_idx + 1,
+                                            "microTask": micro_task,
+                                            "slotCount": len(batch_items),
+                                            "seconds": 0.0,
+                                            "attempts": 0,
+                                            "retries": 0,
+                                            "status": f"stopped_{stop_reason}",
+                                            "model": "",
+                                            "providerFamily": "",
+                                        }
+                                    )
+                                    return
+                                batch_started = time.perf_counter()
                                 matrix_topic, matrix_level_label = format_batch_matrix_labels(
                                     [slot for _, slot in batch_items], _LEVEL_LABELS
                                 )
@@ -2095,14 +2346,19 @@ def register_auto_create_routes(
                                         },
                                     ],
                                 }
-                                used_model = expected_model
-                                used_family = "agy_orchestrator" if has_hard else "agy_fast"
+                                used_model = used_family = ""
                                 batch_questions: list[dict[str, Any]] = []
+                                batch_attempts = 1
+                                batch_retries = 0
+                                generation_error = "invalid_response"
                                 try:
                                     raw_res = await invoke_ai(micro_task, req_body)
-                                    used_model = str(raw_res.get("model") or expected_model)
-                                    used_family = str(raw_res.get("providerFamily") or used_family)
-                                    last_gen_family = used_family
+                                    used_model = str(raw_res.get("model") or "")
+                                    used_family = str(
+                                        raw_res.get("providerFamily")
+                                        or raw_res.get("provider")
+                                        or ""
+                                    )
                                     extracted = _extract_questions_from_response(raw_res)
                                     if extracted and len(extracted) == len(batch_items):
                                         for (orig_idx, slot), raw_q in zip(
@@ -2119,14 +2375,59 @@ def register_auto_create_routes(
                                             )
                                     else:
                                         fallback_used = True
-                                except (
-                                    AIError,
-                                    TimeoutError,
-                                    httpx.HTTPError,
-                                    OSError,
-                                    ValueError,
-                                ):
+                                except AIError as err:
+                                    if err.code in {
+                                        "call_budget",
+                                        "timeout",
+                                        "provider_timeout",
+                                    }:
+                                        # KHÔNG tự bịa câu placeholder khi hết budget/timeout.
+                                        budget_stopped = True
+                                        stop_reason = stop_reason or err.code
+                                        batch_timings.append(
+                                            {
+                                                "batchIndex": batch_idx + 1,
+                                                "microTask": micro_task,
+                                                "slotCount": len(batch_items),
+                                                "seconds": round(
+                                                    time.perf_counter() - batch_started, 3
+                                                ),
+                                                "attempts": batch_attempts,
+                                                "retries": batch_retries,
+                                                "status": f"stopped_{err.code}",
+                                                "model": used_model,
+                                                "providerFamily": used_family,
+                                            }
+                                        )
+                                        return
                                     fallback_used = True
+                                    generation_error = err.code
+                                except TimeoutError:
+                                    budget_stopped = True
+                                    stop_reason = stop_reason or "timeout"
+                                    batch_timings.append(
+                                        {
+                                            "batchIndex": batch_idx + 1,
+                                            "microTask": micro_task,
+                                            "slotCount": len(batch_items),
+                                            "seconds": round(
+                                                time.perf_counter() - batch_started, 3
+                                            ),
+                                            "attempts": batch_attempts,
+                                            "retries": batch_retries,
+                                            "status": "stopped_timeout",
+                                            "model": used_model,
+                                            "providerFamily": used_family,
+                                        }
+                                    )
+                                    return
+                                except (httpx.HTTPError, OSError, ValueError) as err:
+                                    fallback_used = True
+                                    generation_error = (
+                                        "invalid_response"
+                                        if isinstance(err, ValueError)
+                                        else "provider_unavailable"
+                                    )
 
                                 if len(batch_questions) != len(batch_items):
                                     if strict_teacher:
@@ -2136,7 +2437,26 @@ def register_auto_create_routes(
                                             "tài liệu nguồn của giáo viên; hệ thống từ chối "
                                             "bịa câu hỏi ngoài nguồn.",
                                         )
-                                    _record_model(expected_model)
+                                    if not offline_only:
+                                        stop_reason = stop_reason or generation_error
+                                        batch_timings.append(
+                                            {
+                                                "batchIndex": batch_idx + 1,
+                                                "microTask": micro_task,
+                                                "slotCount": len(batch_items),
+                                                "seconds": round(
+                                                    time.perf_counter() - batch_started, 3
+                                                ),
+                                                "attempts": batch_attempts,
+                                                "retries": batch_retries,
+                                                "status": f"stopped_{generation_error}",
+                                                "model": used_model,
+                                                "providerFamily": used_family,
+                                            }
+                                        )
+                                        return
+                                    used_family, used_model = "local_template", "deterministic"
+                                    _record_model(used_model)
                                     batch_questions = [
                                         _deterministic_question_for_slot(
                                             slot,
@@ -2148,11 +2468,39 @@ def register_auto_create_routes(
                                         for orig_idx, slot in batch_items
                                     ]
 
+                                accepted_questions: list[dict[str, Any]] = []
                                 for (orig_idx, _slot), question in zip(
                                     batch_items, batch_questions, strict=True
                                 ):
+                                    if orig_idx in collected_by_index:
+                                        continue
+                                    generation_by_slot[orig_idx] = {
+                                        "provider": used_family,
+                                        "model": used_model,
+                                        "modelFamily": infer_model_family(used_family, used_model),
+                                    }
+                                    question["generated"] = generation_by_slot[orig_idx]
                                     collected_by_index[orig_idx] = question
-                                completed_count += len(batch_questions)
+                                    accepted_questions.append({**question, "ordinal": orig_idx + 1})
+                                completed_count += len(accepted_questions)
+                                batch_sec = round(time.perf_counter() - batch_started, 3)
+                                if first_question_seconds is None and accepted_questions:
+                                    first_question_seconds = round(
+                                        time.perf_counter() - started_at, 3
+                                    )
+                                batch_timings.append(
+                                    {
+                                        "batchIndex": batch_idx + 1,
+                                        "microTask": micro_task,
+                                        "slotCount": len(batch_items),
+                                        "seconds": batch_sec,
+                                        "attempts": batch_attempts,
+                                        "retries": batch_retries,
+                                        "status": "ok",
+                                        "model": used_model,
+                                        "providerFamily": used_family,
+                                    }
+                                )
                                 await queue.put(
                                     (
                                         "batch",
@@ -2165,32 +2513,157 @@ def register_auto_create_routes(
                                             "slotCount": len(batch_items),
                                             "completedCount": completed_count,
                                             "totalSlots": len(slots),
+                                            "seconds": batch_sec,
+                                            "firstQuestionSeconds": first_question_seconds,
                                             "matrixTopic": matrix_topic,
                                             "matrixLevelLabel": matrix_level_label,
-                                            "questions": batch_questions,
+                                            "questions": accepted_questions,
                                         },
                                     )
                                 )
 
-                        async def _run_all_batches() -> None:
+                        pending_indices = list(range(len(batches)))
+                        previous_attempts = {}
+                        for round_index in range(2):
+                            batch_tasks = [
+                                asyncio.create_task(_run_batch(i, batches[i]))
+                                for i in pending_indices
+                            ]
+                            all_batches = asyncio.gather(*batch_tasks)
+                            all_batches.add_done_callback(lambda _: queue.put_nowait(None))
                             try:
-                                await asyncio.gather(
-                                    *(
-                                        _run_batch(b_idx, b_items)
-                                        for b_idx, b_items in enumerate(batches)
-                                    )
-                                )
+                                while (item := await queue.get()) is not None:
+                                    ev_name, ev_data = item
+                                    yield _sse_frame(ev_name, ev_data)
+                                await all_batches
                             finally:
-                                await queue.put(None)
-
-                        swarm_task = asyncio.create_task(_run_all_batches())
-                        while True:
-                            item = await queue.get()
-                            if item is None:
+                                with anyio.CancelScope(shield=True):
+                                    for task in batch_tasks:
+                                        if not task.done():
+                                            task.cancel()
+                                    await asyncio.gather(
+                                        all_batches, *batch_tasks, return_exceptions=True
+                                    )
+                            if round_index:
+                                for timing in batch_timings:
+                                    prior = previous_attempts.get(timing["batchIndex"])
+                                    if prior is not None:
+                                        repeated = timing["attempts"] > 0
+                                        retry_count += int(repeated)
+                                        timing["retries"] = int(repeated)
+                                        timing["attempts"] += prior["attempts"]
+                                        timing["seconds"] = round(
+                                            timing["seconds"] + prior["seconds"], 3
+                                        )
                                 break
-                            ev_name, ev_data = item
-                            yield _sse_frame(ev_name, ev_data)
-                        await swarm_task
+                            # Sau khi một kênh vừa sinh được câu ở lô khác, thử lại
+                            # một lần các lô lỗi kết nối. Dùng chung ngân sách ban đầu.
+                            if (
+                                not collected_by_index
+                                or budget_stopped
+                                or budget.near_deadline(reserve_seconds=deadline_reserve)
+                            ):
+                                break
+                            previous_attempts = {
+                                t["batchIndex"]: t
+                                for t in batch_timings
+                                if t["status"] == "stopped_provider_unavailable"
+                            }
+                            if not previous_attempts:
+                                break
+                            pending_indices = [idx - 1 for idx in sorted(previous_attempts)]
+                            batch_timings[:] = [
+                                t for t in batch_timings if t["batchIndex"] not in previous_attempts
+                            ]
+                            stop_reason = next(
+                                (
+                                    t["status"].removeprefix("stopped_")
+                                    for t in batch_timings
+                                    if t["status"].startswith("stopped_")
+                                ),
+                                "",
+                            )
+                        swarm_seconds = round(time.perf_counter() - swarm_started, 3)
+
+                        if budget_stopped or len(collected_by_index) < len(slots):
+                            partial_questions = [
+                                {**collected_by_index[idx], "ordinal": idx + 1}
+                                for idx in sorted(collected_by_index)
+                            ]
+                            for q in partial_questions:
+                                q["approvalStatus"] = "draft"
+                            stopped_reason = stop_reason or "budget_exhausted"
+                            elapsed_partial = round(time.perf_counter() - started_at, 3)
+                            ordered_batch_timings = sorted(
+                                batch_timings, key=lambda item: item["batchIndex"]
+                            )
+                            partial_timings = {
+                                "planSeconds": plan_seconds,
+                                "swarmSeconds": swarm_seconds,
+                                "firstQuestionSeconds": first_question_seconds,
+                                "blindSolveSeconds": 0.0,
+                                "applySeconds": 0.0,
+                                "elapsedSeconds": elapsed_partial,
+                                "totalCalls": total_calls,
+                                "retries": retry_count,
+                                "batchTimings": ordered_batch_timings,
+                                "recommendedBudget": recommended_budget,
+                            }
+                            if active_provider is not None and hasattr(
+                                active_provider, "save_job_checkpoint"
+                            ):
+                                active_provider.save_job_checkpoint(
+                                    str(uuid4()),
+                                    exam_id=str(exam_id),
+                                    stage=f"auto_create_{stopped_reason}",
+                                    micro_task=M04_GEN_STANDARD,
+                                    passed_questions=partial_questions,
+                                    total_slots=len(slots),
+                                    elapsed_seconds=elapsed_partial,
+                                )
+                            yield _sse_frame(
+                                "step",
+                                {
+                                    "phase": "swarm",
+                                    "status": "early_stopped",
+                                    "completedCount": len(partial_questions),
+                                    "totalSlots": len(slots),
+                                    "totalBatches": len(batches),
+                                    "seconds": swarm_seconds,
+                                    "stoppedReason": stopped_reason,
+                                },
+                            )
+                            yield _sse_frame(
+                                "early_stopped",
+                                {
+                                    "examId": str(exam_id),
+                                    "stoppedReason": stopped_reason,
+                                    "passedCount": len(partial_questions),
+                                    "totalSlots": len(slots),
+                                    "missingSlots": len(slots) - len(partial_questions),
+                                    "partialQuestions": partial_questions,
+                                    "questions": partial_questions,
+                                    "placeholderFabricated": False,
+                                    "saved": False,
+                                    "timings": partial_timings,
+                                    "stats": {
+                                        "modelsUsed": models_used,
+                                        "elapsedSeconds": elapsed_partial,
+                                        "planSeconds": plan_seconds,
+                                        "swarmSeconds": swarm_seconds,
+                                        "firstQuestionSeconds": first_question_seconds,
+                                        "blindSolveSeconds": 0.0,
+                                        "applySeconds": 0.0,
+                                        "totalCalls": total_calls,
+                                        "retries": retry_count,
+                                        "batchCount": len(batches),
+                                        "batchTimings": ordered_batch_timings,
+                                        "fallbackUsed": fallback_used,
+                                        "recommendedBudget": recommended_budget,
+                                    },
+                                },
+                            )
+                            return
 
                         ordered_questions = [collected_by_index[idx] for idx in range(len(slots))]
                         yield _sse_frame(
@@ -2200,6 +2673,8 @@ def register_auto_create_routes(
                                 "status": "done",
                                 "completedCount": len(ordered_questions),
                                 "totalBatches": len(batches),
+                                "seconds": swarm_seconds,
+                                "firstQuestionSeconds": first_question_seconds,
                             },
                         )
 
@@ -2233,7 +2708,10 @@ def register_auto_create_routes(
                             grade=exam_grade,
                         )
                         while issues and repair_rounds < AUTO_CREATE_MAX_REPAIR_ROUNDS:
+                            if budget.near_deadline(reserve_seconds=deadline_reserve):
+                                break
                             repair_rounds += 1
+                            retry_count += 1
                             yield _sse_frame(
                                 "verify",
                                 {
@@ -2314,6 +2792,19 @@ def register_auto_create_routes(
                                     for ord_idx, rep_q in zip(
                                         failing_ordinals, repaired_list, strict=True
                                     ):
+                                        repair_provider = str(
+                                            repaired_raw.get("providerFamily")
+                                            or repaired_raw.get("provider")
+                                            or ""
+                                        )
+                                        repair_model = str(repaired_raw.get("model") or "")
+                                        generation_by_slot[ord_idx] = {
+                                            "provider": repair_provider,
+                                            "model": repair_model,
+                                            "modelFamily": infer_model_family(
+                                                repair_provider, repair_model
+                                            ),
+                                        }
                                         ordered_questions[ord_idx] = _normalize_question_for_slot(
                                             rep_q,
                                             slots[ord_idx],
@@ -2351,7 +2842,7 @@ def register_auto_create_routes(
                             )
                             raise AIError("outdated_curriculum", outdated_msg)
 
-                        if issues:
+                        if issues and offline_only:
                             fallback_used = True
                             ordered_questions = _repair_structural_fallback(
                                 ordered_questions,
@@ -2369,19 +2860,39 @@ def register_auto_create_routes(
                                 grade=exam_grade,
                             )
 
-                        await _run_auto_independent_checks(
-                            ordered_questions,
-                            wrapped_sources,
-                            subject=exam_subject,
-                            grade=exam_grade,
-                            curriculum_mode=curriculum_mode,
-                            generator_family=last_gen_family,
-                            active_agent_call=active_agent_call,
-                            router=router,
-                            has_live=has_live,
-                            budget=budget,
-                            record_model=_record_model,
-                        )
+                        blind_started = time.perf_counter()
+                        by_family: dict[str, list[dict[str, Any]]] = {}
+                        for idx, question in enumerate(ordered_questions):
+                            origin = generation_by_slot[idx]
+                            question["generated"] = origin
+                            by_family.setdefault(origin["modelFamily"], []).append(question)
+                        for family, group in by_family.items():
+                            if budget.near_deadline(reserve_seconds=deadline_reserve):
+                                for q in group:
+                                    _gp, q_gm, q_gf = _question_generator_meta(
+                                        q, default_family=family
+                                    )
+                                    q["independentCheck"] = _local_independent_check(
+                                        q, generator_family=q_gf, generator_model=q_gm
+                                    )
+                                continue
+                            total_calls += 1
+                            await _run_auto_independent_checks(
+                                group,
+                                wrapped_sources,
+                                subject=exam_subject,
+                                grade=exam_grade,
+                                curriculum_mode=curriculum_mode,
+                                generator_family=family,
+                                active_agent_call=active_agent_call,
+                                router=router,
+                                has_live=has_live,
+                                budget=budget,
+                                record_model=_record_model,
+                            )
+                        blind_solve_seconds = round(time.perf_counter() - blind_started, 3)
+                        mismatch_issues = _collect_independent_mismatch_issues(ordered_questions)
+                        report_issues = [*issues, *mismatch_issues]
 
                         total_points = round(
                             sum(
@@ -2412,12 +2923,13 @@ def register_auto_create_routes(
                             "verify",
                             {
                                 "round": repair_rounds,
-                                "ok": not issues,
+                                "ok": not report_issues,
                                 "repairing": False,
                                 "totalQuestions": len(ordered_questions),
                                 "totalPoints": total_points,
-                                "issueCount": len(issues),
-                                "issues": issues,
+                                "issueCount": len(report_issues),
+                                "issues": report_issues,
+                                "mismatchCount": len(mismatch_issues),
                                 "repairRounds": repair_rounds,
                             },
                         )
@@ -2426,12 +2938,27 @@ def register_auto_create_routes(
                             {
                                 "phase": "goal",
                                 "status": "done",
-                                "ok": not issues,
+                                "ok": not report_issues,
+                                "mismatchCount": len(mismatch_issues),
                                 "repairRounds": repair_rounds,
                             },
                         )
 
+                        if issues:
+                            yield _sse_frame(
+                                "error",
+                                {
+                                    "code": "verification_failed",
+                                    "error": (
+                                        "Đề còn lỗi sau khi tự sửa; chưa lưu. Hãy thử soạn lại."
+                                    ),
+                                    "issues": report_issues,
+                                },
+                            )
+                            return
+
                         # ===== PHA 4: APPLY =====
+                        apply_started = time.perf_counter()
                         yield _sse_frame(
                             "step",
                             {
@@ -2481,6 +3008,23 @@ def register_auto_create_routes(
                             )
                             return
 
+                        apply_seconds = round(time.perf_counter() - apply_started, 3)
+                        elapsed_sec = round(time.perf_counter() - started_at, 3)
+                        ordered_batch_timings = sorted(
+                            batch_timings, key=lambda item: item["batchIndex"]
+                        )
+                        timings_report = {
+                            "planSeconds": plan_seconds,
+                            "swarmSeconds": swarm_seconds,
+                            "firstQuestionSeconds": first_question_seconds,
+                            "blindSolveSeconds": blind_solve_seconds,
+                            "applySeconds": apply_seconds,
+                            "elapsedSeconds": elapsed_sec,
+                            "totalCalls": total_calls,
+                            "retries": retry_count,
+                            "batchTimings": ordered_batch_timings,
+                            "recommendedBudget": recommended_budget,
+                        }
                         yield _sse_frame(
                             "step",
                             {
@@ -2488,6 +3032,7 @@ def register_auto_create_routes(
                                 "status": "done",
                                 "savedRevision": saved_revision,
                                 "persistedToStore": persisted_to_store,
+                                "seconds": apply_seconds,
                             },
                         )
                         yield _sse_frame(
@@ -2505,16 +3050,30 @@ def register_auto_create_routes(
                                 "questions": ordered_questions,
                                 "totalQuestions": len(ordered_questions),
                                 "totalPoints": total_points,
+                                "issues": mismatch_issues,
+                                "issueCount": len(mismatch_issues),
+                                "mismatchCount": len(mismatch_issues),
                                 "message": summary_text,
+                                "timings": timings_report,
                                 "stats": {
                                     "modelsUsed": models_used,
                                     "orchestratorModel": orch_model,
                                     "fastModel": fast_model,
                                     "elapsedSeconds": elapsed_sec,
+                                    "planSeconds": plan_seconds,
+                                    "swarmSeconds": swarm_seconds,
+                                    "firstQuestionSeconds": first_question_seconds,
+                                    "blindSolveSeconds": blind_solve_seconds,
+                                    "applySeconds": apply_seconds,
+                                    "totalCalls": total_calls,
+                                    "retries": retry_count,
                                     "batchCount": len(batches),
+                                    "batchTimings": ordered_batch_timings,
                                     "repairRounds": repair_rounds,
                                     "fallbackUsed": fallback_used,
+                                    "mismatchCount": len(mismatch_issues),
                                     "maxConcurrency": AUTO_CREATE_MAX_CONCURRENCY,
+                                    "recommendedBudget": recommended_budget,
                                 },
                             },
                         )
@@ -2537,7 +3096,7 @@ def register_auto_create_routes(
                     ):
                         active_provider.sync_cost_tracker(cost_tracker)
 
-        return StreamingResponse(
+        return _AutoCreateResponse(
             event_stream(),
             media_type="text/event-stream",
             headers={

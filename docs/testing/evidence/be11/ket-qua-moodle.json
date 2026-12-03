@@ -1,0 +1,23 @@
+{
+    "moodle": "4.5.16+ (Build: 20261124)",
+    "questions": [
+        {
+            "type": "multichoice",
+            "points": 0.25
+        },
+        {
+            "type": "match",
+            "points": 1,
+            "threeOfFour": 0.75
+        },
+        {
+            "type": "shortanswer",
+            "points": 0.5
+        },
+        {
+            "type": "essay",
+            "points": 2.5
+        }
+    ],
+    "total": 4.25
+}

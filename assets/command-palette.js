@@ -278,7 +278,6 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
   const summary = [
     seeded.exams ? `${seeded.exams} đề` : '',
     seeded.question_bank ? `${seeded.question_bank} câu ngân hàng` : '',
-    seeded.exam_rooms ? `${seeded.exam_rooms} phòng thi` : '',
   ]
     .filter(Boolean)
     .join(', ');
@@ -436,16 +435,6 @@ export function buildCommandList(ctx = paletteCtx) {
       },
     },
     {
-      id: 'nav-rooms',
-      group: 'Không gian làm việc',
-      ico: '⊞',
-      title: 'Phòng thi trực tuyến',
-      desc: 'Tạo phòng thi, mã QR, giám sát & cockpit chấm bài',
-      badge: 'Phòng thi',
-      keywords: 'phong thi online giao bai qr cham tu luan cockpit',
-      run: () => ctx?.act?.('exam-rooms'),
-    },
-    {
       id: 'nav-qbank',
       group: 'Không gian làm việc',
       ico: '★',
@@ -495,7 +484,7 @@ export function buildCommandList(ctx = paletteCtx) {
       group: 'Giao diện & Hệ thống',
       ico: '⚡',
       title: 'Nạp bộ dữ liệu Workshop',
-      desc: 'Nạp 6+ đề mẫu, 30+ câu ngân hàng, phòng thi & bài nộp demo',
+      desc: 'Nạp 6+ đề mẫu, 30+ câu ngân hàng và ma trận demo',
       badge: 'Demo',
       keywords: 'nap bo du lieu workshop seed demo mau',
       run: () => runWorkshopSeedDemo(ctx),
@@ -604,7 +593,7 @@ function ensurePaletteDOM() {
         <span class="cmd-palette-search-ico" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </span>
-        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm lệnh nhanh" placeholder="Gõ lệnh hoặc tìm công cụ (không dấu: phong thi, bgd 2025, toi, word)…">
+        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm lệnh nhanh" placeholder="Gõ lệnh hoặc tìm công cụ (không dấu: ma tran, bgd 2025, toi, word)…">
         <button type="button" class="cmd-palette-esc" data-cmd-close>Esc</button>
       </div>
       <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Danh sách lệnh"></div>
@@ -649,7 +638,7 @@ function renderCommandItems(query = '') {
   if (activeIdx >= filteredList.length) activeIdx = Math.max(0, filteredList.length - 1);
 
   if (!filteredList.length) {
-    listEl.innerHTML = `<div class="cmd-empty">Không tìm thấy lệnh khớp “${esc(query)}”. Thử từ khóa ngắn hơn (ví dụ: <b>toi</b>, <b>phong thi</b>, <b>word</b>, <b>toan 12</b>).</div>`;
+    listEl.innerHTML = `<div class="cmd-empty">Không tìm thấy lệnh khớp “${esc(query)}”. Thử từ khóa ngắn hơn (ví dụ: <b>toi</b>, <b>ma tran</b>, <b>word</b>, <b>toan 12</b>).</div>`;
     return;
   }
 

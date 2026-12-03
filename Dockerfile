@@ -8,7 +8,7 @@ RUN apt-get update \
 
 WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy \
-    PYTHONUNBUFFERED=1 MACH_DATA_DIR=/var/lib/soande BROWSER_PATH=/usr/bin/chromium
+    PYTHONUNBUFFERED=1 MACH_DATA_DIR=/var/lib/soande/local MACH_TEAM_DATA_DIR=/var/lib/soande/team BROWSER_PATH=/usr/bin/chromium
 COPY backend/pyproject.toml backend/uv.lock ./backend/
 RUN uv sync --project backend --frozen --no-dev --no-install-project
 
@@ -19,5 +19,5 @@ COPY assets ./assets
 
 USER soande
 EXPOSE 4182
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD ["/app/backend/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4182/api/kv?key=state', timeout=3).close()"]
-CMD ["/app/backend/.venv/bin/python", "-m", "uvicorn", "mach_backend.local_workspace:app", "--app-dir", "backend/src", "--host", "0.0.0.0", "--port", "4182"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD ["/app/backend/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4182/api/team/health', timeout=3).close()"]
+CMD ["/app/backend/.venv/bin/python", "-m", "uvicorn", "mach_backend.team_workspace:app", "--app-dir", "backend/src", "--host", "0.0.0.0", "--port", "4182", "--workers", "1", "--no-proxy-headers"]

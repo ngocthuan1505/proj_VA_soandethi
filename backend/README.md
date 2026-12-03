@@ -23,14 +23,23 @@ Từ thư mục gốc, chạy:
 
 ```sh
 docker build -t soande-python .
-docker run --rm --publish 127.0.0.1:4182:4182 --volume soande-python-data:/var/lib/soande soande-python
+docker run --rm --env-file /path/to/server.env --publish 127.0.0.1:4182:4182 --volume soande-python-data:/var/lib/soande soande-python
 ```
 
-Mở `http://127.0.0.1:4182/`. Image chạy FastAPI cùng Chromium để hỗ trợ xuất tài liệu. Volume giữ dữ liệu Python riêng. Cú pháp publish ở trên giới hạn truy cập vào máy đang chạy. Nếu cổng bận, đổi số 4182 đầu tiên và mở URL ứng với cổng mới.
+Mở `http://127.0.0.1:4182/login`. Image mặc định chạy chế độ có tài khoản cùng Chromium để hỗ trợ xuất tài liệu. Tệp môi trường riêng cần đặt `MACH_TEAM_ADMIN_PASSWORD` (10–200 ký tự), không đưa vào repo. Đăng nhập bằng `dev_test`. Volume giữ dữ liệu nhóm ở `/var/lib/soande/team`; dữ liệu chế độ cá nhân cũ cần được sao lưu và chuyển riêng, không tự nhập thành dữ liệu nhóm. Cú pháp publish trên giới hạn truy cập vào máy đang chạy. Khi mở cho mạng nội bộ, đặt `MACH_TEAM_ALLOWED_HOSTS` theo tên miền/IP phục vụ. Đặt `MACH_TEAM_HTTPS=1` khi truy cập qua HTTPS. `MACH_TEAM_MAX_WORKSPACES` mặc định 32 (tối thiểu 2) giới hạn kho trong bộ nhớ; kho nhàn rỗi được mở lại từ đĩa khi cần, kho quản trị và tác vụ đang chạy được giữ.
 
 [Compose triển khai cũ](../deploy/README.md) giữ image Node và volume legacy để đối chiếu. Chuyển dữ liệu giữa hai bản là công việc migration riêng.
 
 ## Kiểm tra
+
+Cache phản hồi AI nằm trong RAM theo từng kho/tài khoản, hết hạn sau 15 phút,
+tối đa 128 mục và 4 MB mỗi kho. Khóa cache bao gồm yêu cầu đầy đủ, nguồn,
+loại tác vụ và chuỗi model; đổi cấu hình kết nối làm mất hiệu lực cache.
+Áp dụng cho các luồng dùng FixedTaskRouter (sinh đề, giải độc lập, sửa câu),
+không cache trò chuyện tự do, lỗi dịch vụ hoặc nội dung không phải JSON hợp lệ.
+Các bước kiểm và kiểm revision vẫn chạy khi lấy kết quả cũ.
+`POST /api/ai/cache/clear` xóa cache của tài khoản hiện tại khi cần gọi mới;
+tắt backend hoặc giải phóng kho khỏi bộ nhớ cũng xóa cache. Không lưu xuống đĩa.
 
 ```sh
 uv run pytest

@@ -1,6 +1,156 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 — BE04: Rubric nhận thức theo môn, kiểm câu cùng động từ khác mức và barem tự luận mở
+
+- **Nhánh & phụ trách:** `swarm/be-ai-w2` (trên nền `50569a7`), người thực hiện `@f-be-ai`.
+- **Nội dung triển khai ([cognitive_rubrics.py](../../backend/src/mach_backend/cognitive_rubrics.py), [ai_questions.py](../../backend/src/mach_backend/ai_questions.py), [workspace_check.py](../../backend/src/mach_backend/workspace_check.py), [test_be04_rubric_cognitive.py](../../backend/tests/test_be04_rubric_cognitive.py)):**
+  - Dữ liệu rubric nhận thức cho 10 môn phổ thông cốt lõi (`Toán`, `Ngữ văn`, `Tiếng Anh`, `Khoa học tự nhiên`, `Vật lí`, `Hóa học`, `Sinh học`, `Lịch sử`, `Địa lí`, `Tin học`, hỗ trợ bí danh không dấu và cả thang 4 mức lẫn tương thích thang 3 mức CV 7991), mỗi mức ghi đủ YCCĐ, thao tác suy luận, số bước tối thiểu và cặp ví dụ biên cùng động từ.
+  - Bộ kiểm đối chiếu mức nhận thức (`assess_cognitive_level` và tuyến `GET /api/rubrics/cognitive`, `POST /api/exams/{exam_id}/questions/{question_id}/cognitive-check`): phân tích thao tác suy luận & số bước cho các động từ dùng chung (`Giải thích`, `Tính`, `So sánh`, `Phân tích`, `Trình bày`, `Nêu`, `Xác định`, `Chứng minh`, `Viết`, `Đánh giá`) thay vì gán mù theo từ khóa; khi lệch mức trả cảnh báo kèm lý do cụ thể mà không làm biến đổi đề.
+  - Barem tự luận mở (`validate_open_essay_rubric`, `evaluate_open_essay_response`, `adjust_essay_rubric` và tuyến `PATCH /api/exams/{exam_id}/questions/{question_id}/rubric`): kiểm khớp chính xác tổng điểm 2 chữ số thập phân (cả `0,25` và số thập phân như `0,40`), hỗ trợ chấp nhận cách lập luận khác có căn cứ/lô-gic, và cho phép giáo viên chỉnh từng ý/điểm barem nhiều lần (kiểm `expectedRevision`, gắn `teacherAdjusted=True`, không khóa cứng), giữ tương thích ngược hoàn toàn với `RubricStep`/`GeneratedQuestion`.
+- **Kiểm chứng sau chỉnh sửa cuối:** `uv run --no-sync ruff check .` (`0` lỗi), `uv run --no-sync ruff format --check .` (`181` tệp đạt), `uv run --no-sync ty check src` (`0` lỗi), `uv run --no-sync pytest -q` trên 7 tệp (`test_be04_rubric_cognitive`, `test_workspace_check`, `test_be02_independent_check`, `test_uv60_be_ai_core`, `test_be06_cross_family`, `test_be07_latency_and_loop_guard`, `test_matrix_agent`) -> **`112 passed`**, `node scripts/check-team.mjs` -> `Team plan OK`, `git diff --check` sạch. Chờ `@f-verifier` kiểm định độc lập.
+
+### 03/12/2026 — BE06 bổ sung (kiểm chéo họ model) & BE07 (đo pha sinh đề, trần ngân sách, chặn lặp và hủy tiến trình)
+
+- **Nhánh & phụ trách:** `swarm/be-ai-w2` (tách từ `origin/phat-trien-ai-backend` `59abf0a`, giữ nguyên toàn bộ `e663bb6` gồm `generation_by_slot`, `question["generated"]`, `BE06_GIAI_CHEO_HAI_CHIEU.json` và `scripts/kiem-be06-giai-cheo-that.py`), người thực hiện `@f-be-ai`.
+- **BE06 bổ sung (`60d171e`):**
+  - Mở rộng `IndependentCheck` & `GeneratedQuestion` ([ai_questions.py](../../backend/src/mach_backend/ai_questions.py), [share_snapshot.py](../../backend/src/mach_backend/share_snapshot.py)) tương thích ngược hoàn toàn với đề cũ: thêm `generatorFamily`, `crossFamily`, `sameFamilyFallback` và giữ đầy đủ trong chia sẻ giáo viên (bản học sinh tiếp tục lọc sạch `independentCheck` 100%).
+  - Cập nhật `FixedTaskRouter` ([ai_router.py](../../backend/src/mach_backend/ai_router.py)) suy luận họ model từ tên model thực (`infer_model_family(provider, actual_model)`) và kiểm hậu kiểm `served_family` ở runtime: hai lượt dùng cùng họ (ví dụ hai cổng cùng phục vụ `gemini`) không còn bị tính nhầm là giải chéo; nếu chỉ còn kênh cùng họ thì gắn rõ `crossFamily=False, sameFamilyFallback=True`.
+  - Nối siêu dữ liệu sinh theo từng câu không dùng biến dùng chung có nguy cơ race trong [auto_create.py](../../backend/src/mach_backend/auto_create.py), [workspace_check.py](../../backend/src/mach_backend/workspace_check.py), [workspace_agent.py](../../backend/src/mach_backend/workspace_agent.py), [matrix_agent.py](../../backend/src/mach_backend/matrix_agent.py); đưa `verdict == "mismatch"` vào danh sách báo lỗi kiểm định (`independent_check_mismatch`) mà vẫn cho lưu nháp để giáo viên xem hai lời giải. Thêm [test_be06_cross_family.py](../../backend/tests/test_be06_cross_family.py).
+- **BE07 (rút thời gian sinh đề & chặn vòng lặp):**
+  - Ghi và phát đầy đủ thời gian theo pha (`planSeconds`, `swarmSeconds`, `firstQuestionSeconds`/TTFT, `blindSolveSeconds`, `applySeconds`, `batchTimings`, `totalCalls`, `retries`, `recommendedBudget`) trong [auto_create.py](../../backend/src/mach_backend/auto_create.py) và [matrix_agent.py](../../backend/src/mach_backend/matrix_agent.py).
+  - Nối `ExtendedCallBudget.near_deadline()` xuyên suốt plan/batch/repair/blind-solve; khi cạn ngân sách hoặc timeout, hệ thống dừng sạch với `early_stopped`, bảo toàn các lô đã đạt không trùng lặp, lưu checkpoint, giữ nguyên đề trong kho (`saved=False`) và **tuyệt đối không tự bịa câu placeholder** (`placeholderFabricated=False`; vẫn giữ fallback ngoại tuyến `provider_unconfigured`).
+  - Phân bổ trần lượt gọi riêng theo từng batch (`max_batch_calls`) và chặn lặp lỗi y hệt liên tiếp (`loop_repeat_limit=4` -> `loop_guard_stopped`) trong [matrix_agent.py](../../backend/src/mach_backend/matrix_agent.py) + [workspace_agent.py](../../backend/src/mach_backend/workspace_agent.py) để 1 lô kẹt không đốt cạn ngân sách cả đề.
+  - Truyền `budget.remaining()` vào timeout HTTP của DeepSeek (`_call_once` và `stream_chat` ở [deepseek_model.py](../../backend/src/mach_backend/deepseek_model.py)) và timeout tiến trình AGY CLI ([agy_cli_model.py](../../backend/src/mach_backend/agy_cli_model.py)); chuyển nhánh non-streaming AGY sang `asyncio.create_subprocess_exec` hủy được ngay kèm dọn cây tiến trình Windows (`taskkill /F /T /PID`) và thêm ngưỡng phát hiện treo stream (`idle_timeout_seconds`). Thêm [test_be07_latency_and_loop_guard.py](../../backend/tests/test_be07_latency_and_loop_guard.py).
+- **Số đo 2 / 5 / 22 câu và ranh giới bằng chứng:**
+  - Môi trường đo: FastAPI `TestClient` (loopback ASGI cục bộ trên Windows, mock provider nhanh, không gọi mạng thật/API trả phí; **chưa đo mạng Wi-Fi thật hay 4G** nên không suy diễn độ trễ mạng di động):
+    - **Đề 2 câu** (`small_2`, trần khuyến nghị `45s / 8 lượt / 4 lượt-lô`): `plan=0.004s`, `swarm=0.001s`, `TTFT=0.062s`, `blindSolve=0.0s`, `apply=0.008s`, `total=0.071s`, `totalCalls=3`, `retries=0`.
+    - **Đề 5 câu** (`short_5`, trần khuyến nghị `90s / 14 lượt / 6 lượt-lô`): `plan=0.002s`, `swarm=0.001s`, `TTFT=0.012s`, `blindSolve=0.0s`, `apply=0.008s`, `total=0.021s`, `totalCalls=3`, `retries=0`.
+    - **Đề 22 câu** (`standard_22`, trần khuyến nghị `240s / 48 lượt / 8 lượt-lô`): `plan=0.002s`, `swarm=0.003s`, `TTFT=0.011s`, `blindSolve=0.001s`, `apply=0.008s`, `total=0.024s`, `totalCalls=7`, `retries=0`.
+- **Kiểm chứng sau chỉnh sửa cuối:**
+  - `uv run --no-sync ruff check .` (`0` lỗi), `uv run --no-sync ruff format --check .` (`177` tệp đạt), `uv run --no-sync ty check src` (`0` lỗi).
+  - `uv run --no-sync pytest -q` trên 16 tệp kiểm định & hồi quy (`test_be06_cross_family`, `test_be07_latency_and_loop_guard`, `test_agy_auto_create`, `test_agy_cli_pipes`, `test_matrix_agent`, `test_workspace_agent`, `test_workspace_check`, `test_be02_independent_check`, `test_be05_role_routing`, `test_ai_router_and_safety`, `test_poc_fixed_router`, `test_workshop_round2_ai`, `test_qa03_zero_student_leak`, `test_poc_connections`, `test_gemini_fallback`, `test_uv60_be_ai_core`): **`280 passed`** (`0` lỗi).
+  - `node scripts/check-team.mjs`: `Team plan OK`. Chờ `@f-verifier` kiểm định độc lập trước khi ghép lên `origin/phat-trien-ai-backend`.
+
+### 03/12/2026 · BE06, giải mù theo họ model của từng câu
+
+Trước đây, khi nhiều lô hoàn tất song song, app dùng họ model của lô xong cuối để chọn người giải cho cả đề. Bản sửa ghi nguồn sinh theo từng vị trí, cập nhật khi sửa lại một câu và gom theo họ thực phục vụ trước bước M06. Đề 10 câu từ hai họ đi qua cùng gateway được kiểm bằng luồng FastAPI. 48 ca hồi quy liên quan đạt, ruff và ty đạt. Bản nền BE05 tại 0c35fd4 có 1.339 ca backend đạt, 5 bỏ qua và 3 subtest đạt.
+
+Đã gọi thật hai chiều với ngữ liệu lớp 5 tự tạo. AGY Hydrogen sinh, DeepSeek v4.1 Flash giải độc lập mất 50,05 giây. Chiều ngược lại mất 53,58 giây. Tổng bốn lượt AI. Mỗi chiều, người giải nhận đề và ngữ liệu, bộ kiểm giữ riêng đáp án và barem. Cả hai trả 54. Ca đối chứng thay riêng đáp án lưu thành 55 được báo lệch ở cả hai chiều. [Dữ liệu và kết quả từng lần gọi](../testing/BE06_GIAI_CHEO_HAI_CHIEU.json). Có thể chạy lại bằng Python backend với PYTHONPATH trỏ backend/src, chạy scripts/kiem-be06-giai-cheo-that.py --output kq.json. Thời gian này chỉ áp dụng cho một câu mẫu từng chiều. BE06 chờ review độc lập.
+
+### 03/12/2026 — Kiểm tích hợp BE05 trên cấu hình của nhóm
+
+Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu hình trả HTTP 200, model phục vụ `deepseek-v4.1-flash`, kết quả 2 + 3 đúng bằng 5. Đây là phép thử kết nối với dữ liệu tự tạo. Trên tài khoản chỉ khai báo Flash, các luồng chat, sinh, sửa và giải chỉ đăng ký một kênh DeepSeek. Nếu cổng trả 404/429, kết nối trả lỗi cho bộ định tuyến để thử nhà cung cấp tiếp theo. Đã kiểm riêng tài khoản có khai báo nhiều model để giữ cấu hình đó. Bộ hồi quy tập trung gồm 63 ca đạt. Ruff và ty đạt. Các nhánh lỗi và chuyển tuyến được thử với dịch vụ mô phỏng. BE05 chờ người khác review.
+
+### 03/12/2026 — BE12, mở lại app trên Windows và cài ZIP sạch
+
+Đã kiểm độc lập bản sửa stylesheet của trình mở app. Tái hiện và sửa thêm lỗi Windows nhận nhầm tiến trình Python con là máy chủ cũ. Hai lần mở thực tế giữ cùng PID phục vụ. Bản ZIP cài được từ cache rồi phục vụ trang chính cùng sáu tài nguyên. 47 ca pytest về khởi động, nguồn web và Word đạt. [Phiếu kiểm và giới hạn bằng chứng](../testing/BE12_RA_PHU_THUOC.md). Bản chạy dùng loopback, cần người khác duyệt trước khi chốt trên Sheets.
+
+### 03/12/2026 — BE05: Định tuyến theo 5 vai trò và 4 tầng ưu tiên (`AGY -> DeepSeek v4.1 Flash -> Gemini Free -> Qwen/Ollama`)
+
+- **Nhánh & phụ trách:** `swarm/be-ai` (tạo từ `origin/phat-trien-ai-backend` tại `ae229a8`), người thực hiện `@f-be-ai`.
+- **Thứ tự 4 tầng & ma trận 5 vai trò ([ai_router.py](../../backend/src/mach_backend/ai_router.py), [workspace_agent.py](../../backend/src/mach_backend/workspace_agent.py)):**
+  - Thống nhất thứ tự 4 tầng `AGY -> DeepSeek -> Gemini -> kênh chéo -> Qwen/Ollama` (`tier()`: `agy*=0`, `deepseek*=1`, `gemini*=2`, kênh khác `=3`, `ollama*=4`) cho cả chế độ local (`shared_server=False`) và `shared_server=True` trên đầy đủ `M01..M11`, giữ nguyên override tường minh `provider_order` cho tác vụ văn bản và quy tắc kiểm chéo họ model cho `M06_BLIND_SOLVE` (không hồi sinh `ollama` nếu đã bị `M06` hoặc `provider_capabilities` loại).
+  - Bổ sung bảng siêu dữ liệu năng lực theo kênh (`PROVIDER_CAPABILITIES`, `get_provider_capabilities()`) và ma trận 5 vai trò (`ROLE_ROUTING_MATRIX`, `get_role_routing_matrix()` cho `chat`, `generate`, `patch`, `blind_solve`, `vision_ocr`). Khóa chặt `M01_OCR` và mọi yêu cầu mang `document` chỉ đi qua kênh hỗ trợ `vision_ocr` (`gemini_*`, `ollama_vision`), tuyệt đối không đẩy OCR ảnh/PDF vào `agy*`, `deepseek*` hoặc `ollama` chỉ văn bản.
+  - Sắp xếp `MANAGED_GENERATION_ORDER` theo chuẩn `agy_fast -> agy_orchestrator -> deepseek_chat -> deepseek_reasoner -> gemini_flash -> gateway_cross -> ollama`.
+- **DeepSeek v4.1 Flash / v4 Pro & ghi nhận `model` thực tế ([deepseek_model.py](../../backend/src/mach_backend/deepseek_model.py), [ai_safety.py](../../backend/src/mach_backend/ai_safety.py), [poc_connections.py](../../backend/src/mach_backend/poc_connections.py)):**
+  - Bổ sung `"deepseek-v4.1-flash"`, `"deepseek-v4-flash"`, `"deepseek-flash"` vào `DEEPSEEK_MODELS` và `DEEPSEEK_PRICING`; nhận diện `"deepseek-v4-pro"` là reasoning model cùng `"deepseek-reasoner"`.
+  - Trích xuất và trả/ghi log đúng `served_model` thực tế máy chủ phục vụ từ `raw.get("model")` (`_call_once`), `chunk.get("model")` (`stream_chat`) và `resp.json().get("model")` + danh sách `/models` (`_probe_deepseek_health`), kèm `requestedModel` khi khác tên yêu cầu.
+- **Khắc phục hạ model Gemini sớm & điều phối OCR có vết kiểm ([gemini_model.py](../../backend/src/mach_backend/gemini_model.py), [local_workspace.py](../../backend/src/mach_backend/local_workspace.py), [poc_connections.py](../../backend/src/mach_backend/poc_connections.py)):**
+  - Chuyển bộ đếm RPM `wait_for_gemini_request` sang khóa `(model, key_slot/hash)` với `fail_fast` khi còn khóa khác trên cùng model, thay `break` bằng xoay vòng hết mọi khóa khả dụng trên cùng model (`__call__`, `stream_chat`, `_probe_gemini`) trước khi hạ bậc model; đặt mặc định `cooldown_seconds=60.0` trong `_make_gemini_key_pool`.
+  - Cập nhật `_ollama_model_supports_vision` truy vấn Ollama `/api/show` (`capabilities`, `families`, `projector_info`) và đưa `document_model` đi qua `FixedTaskRouter` lọc năng lực `vision_ocr` (ghi trace vào `document-logs/`, che toàn bộ khóa bí mật trong phản hồi/log).
+- **Kiểm chứng ([test_be05_role_routing.py](../../backend/tests/test_be05_role_routing.py) và hồi quy router):**
+  - Đã chạy bằng `MockTransport`/mock provider (không gọi API trả phí thật): `uv run --no-sync ruff check .` (`0` lỗi), `uv run --no-sync ruff format --check .` (`169` tệp đạt), `uv run --no-sync ty check src` (`0` lỗi).
+  - `uv run --no-sync pytest -q` trên 14 tệp router/provider/giải độc lập (`test_be05_role_routing.py`, `test_ai_router_and_safety.py`, `test_poc_connections.py`, `test_gemini_fallback.py`, `test_workspace_agent.py`, `test_uv60_be_ai_core.py`, `test_poc_fixed_router.py`, `test_ai_tier_priority.py`, `test_ai_router_chunked_stream.py`, `test_vip_features.py`, `test_agy_auto_create.py`, `test_server_ai.py`, `test_be02_independent_check.py`, `test_workshop_round2_ai.py`): **`196 passed`**.
+  - `uv run --no-sync pytest -q tests/test_uv61_integration.py -k "not lan_rooms and not exam_rooms"`: **`7 passed, 2 deselected`** (tổng **`203 passed`**; 2 ca phòng thi cũ tách lọc vì nhánh xuất phát từ `ae229a8` trước bản sửa phòng thi ở `BE`).
+  - Kiểm tra nhị phân cục bộ không tiết lộ bí mật: `agy --version` báo **`1.5.22`** và `detect_agy_cli("")` qua trong bộ test; chưa chạy live call tới API bên ngoài để không tiêu thụ quota/phí khi chưa ủy quyền.
+- **Tác động tới phần tiếp theo:** Mở khóa `BE06` (làm giàu dữ liệu câu hỏi), `BE07` (xử lý lỗi AI & ngân sách), và hỗ trợ kiểm tra đầu mối model/OCR cho luồng sinh đề & quét tài liệu; không chạm `workshop_seed.py`, `word_export.py`, `latex_export.py`, `local_documents.py`, `scripts/mo-app-local.py` hay `ops/greennode/*`.
+
+### 02/12/2026 — Hoàn thiện BE01 (gói PDF 409), BE02 (phân loại 3 mức giải độc lập) và QA02 (truy vết Workshop)
+
+- **Nhánh & phụ trách:** `phat-trien-ai-backend` (từ nền `8483b4a`, giữ cấu trúc đúng 3 nhánh chuẩn `main`, `phat-trien-ai-backend`, `phat-trien-ui-ban-soan`), người thực hiện `@fiiwk21`.
+- **BE01 (Tái hiện và sửa gói PDF trả 409 — [export_assets.py](../../backend/src/mach_backend/export_assets.py), [local_documents.py](../../backend/src/mach_backend/local_documents.py), [export_preflight.py](../../backend/src/mach_backend/export_preflight.py), [test_be01_pdf_variant_pack.py](../../backend/tests/test_be01_pdf_variant_pack.py)):**
+  - Tách rạch ròi HTTP `409 export_preflight_blocked` khỏi lỗi render công thức/hình (`502 export_render_failed` / `422` dữ liệu công thức) và lỗi in PDF (`502 export_failed` / `503 pdf_unavailable`); giữ nguyên `__cause__` và gắn chẩn đoán có cấu trúc (`stage`, `browser`, `returncode`, `stderr`, `variantCode`, `attempts`) thay vì nuốt lỗi `from None`.
+  - Bổ sung giới hạn đồng thời Chrome (`_CHROME_RENDER_SEMAPHORE`), nâng `--virtual-time-budget=5000`, `ignore_cleanup_errors=True` trên `TemporaryDirectory` tránh khóa Crashpad Windows, và thử lại 1 lần sạch với lỗi subprocess tạm thời (giữ nguyên hành vi retry `--no-sandbox` Linux).
+  - Sửa lỗi mồ côi ngữ liệu khi `pageBreak` trong `local_documents.py` (gắn `.page-break` vào `.passage` kèm `break-after:avoid`) và sửa ước lượng chiều cao ảnh base64 trong ô bảng ở `export_preflight.py` (tránh cảnh báo giả `oversize_page`).
+  - Kiểm chứng: mở xem trực quan PDF thật (bản đơn Mã 102, gói Mã 101/102 chạy tuần tự và đồng thời): 2 trang gọn, không mồ côi ngữ liệu, ảnh đúng ô bảng, công thức KaTeX sắc nét, thứ tự ngữ liệu & vùng câu đảo đúng, 0% rò đáp án HS; `test_be01_pdf_variant_pack.py` + `test_uv64_exports_matrix.py` đạt `15/15`. *(Lưu ý: `scripts/kiem-thuc-chien-uv64.mjs` chưa chạy bản JS ở lượt này do root không có `node_modules` và mục 5 của kịch bản JS cũ vẫn gọi `/api/rooms` đã bị gỡ ở `8483b4a`.)*
+- **BE02 (Sửa kết luận giải độc lập gây hiểu sai — [ai_questions.py](../../backend/src/mach_backend/ai_questions.py), [auto_create.py](../../backend/src/mach_backend/auto_create.py), [matrix_agent.py](../../backend/src/mach_backend/matrix_agent.py), [export_preflight.py](../../backend/src/mach_backend/export_preflight.py), [share_snapshot.py](../../backend/src/mach_backend/share_snapshot.py), [word_export.py](../../backend/src/mach_backend/word_export.py), [latex_export.py](../../backend/src/mach_backend/latex_export.py), [test_be02_independent_check.py](../../backend/tests/test_be02_independent_check.py)):**
+  - Nâng cấp `IndependentCheck` tương thích ngược hoàn toàn với đề cũ: thêm trường tùy chọn `verdict` (`matched` / `mismatch` / `inconclusive`), `modelFamily` (suy ra từ tên model thực trước khi rơi về provider, ví dụ `agy_orchestrator` + `claude-sonnet-4-6` → `claude`) và `reason`; đổi `matched: bool | None = None`.
+  - Loại bỏ lỗi tự luận có lời giải bị gắn `matched=True`: mọi câu tự luận luôn phân loại `inconclusive` (`matched=None`, `uncertain=True`) để giáo viên đối chiếu theo barem; phân biệt rõ `unsure`/`uncertain`/nhận định phương án mâu thuẫn (`inconclusive`) với bất đồng thật (`mismatch`); bổ sung so khớp tương đương số học/phân số/LaTeX/`%` (`0,5` ≡ `0.5` ≡ `1/2` ≡ `$\frac{1}{2}$` ≡ `50%`) cho trả lời ngắn; giữ mù tuyệt đối đáp án/lời giải/barem gửi bộ giải.
+  - Cập nhật preflight (`independent_check_mismatch` vs `independent_check_inconclusive`), chia sẻ giáo viên (giữ trường mới; bản học sinh vẫn xóa sạch 100%) và hộp đối chiếu Word/LaTeX. Kiểm chứng: `test_be02_independent_check.py` đạt `7/7`, cùng toàn bộ hồi quy `test_workshop_round2_ai.py`, `test_matrix_agent.py`, `test_workspace_check.py`, `test_latex_export.py`, `test_export_preflight.py` đạt `108/108`.
+- **QA02 (Truy vết góp ý và bằng chứng Workshop — [TRUY_VET_WORKSHOP.md](../course/TRUY_VET_WORKSHOP.md), [PROBLEM_BRIEF.md](../course/PROBLEM_BRIEF.md)):**
+  - Lập bảng truy vết đủ từng lượt `§2.1–§2.7` từ nguyên bản [BAN_GIAO_ASTRA_SAU_WORKSHOP.md](../BAN_GIAO_ASTRA_SAU_WORKSHOP.md), giữ nguyên vai phát biểu (`[Lời thầy]`, `[Phản biện]`, `[Trình bày nhóm]`), liên kết mã việc `TaskCT-Soandethi`, minh chứng cũ, kết quả sau sửa và lý do hoãn rõ ràng cho `F01–F05`.
+  - Ghi rõ ranh giới phiếu giáo viên Workshop đã có theo xác nhận của Thuận (chưa đưa tệp gốc vào repo để bảo mật, mở khung ẩn danh `GV-WS-01…` để Thuận điền dữ liệu thật, không bịa số đo/phỏng vấn) và khoanh đúng 5 chỗ còn thiếu cần hỏi thêm.
+- **Kiểm định tổng hợp lượt này (không gọi AI trả phí thật, không chạm GreenNode):**
+  - Python (`backend/`): `ruff check .` (0 lỗi), `ruff format --check .` (`168` tệp đạt), `ty check src` (0 lỗi). Toàn bộ `uv run --no-sync pytest -q`: **`1.301 passed, 5 skipped, 3 subtests passed`** và **`8 failed` tồn đọng sẵn từ các commit trước trên nhánh** (5 ca cũ của Phòng thi nhận `410 feature_removed`/redirect HTML sau commit `8483b4a`: `test_exam_rooms.py`, `test_qa_25_bugs_regression.py` [2 ca], `test_uv61_integration.py` [2 ca]; và 3 ca `demo_seed` trong `test_qa_25_bugs_regression.py` lỗi `table shared_snapshots has 11 columns but 10 values were supplied` sau bổ sung cột `team_only`). Không có ca hỏng mới từ `BE01`/`BE02`/`QA02`.
+  - Hồ sơ/kế hoạch: `node scripts/check-team.mjs` (`Team plan OK`), `node --test tests/team.test.mjs tests/github-bootstrap.test.mjs tests/task-details.test.mjs` (`14/14` đạt), `git diff --check` sạch.
+- **Tác động tới bên lý thuyết & việc mở khóa tiếp theo:** `BE02` đã xong nên mở khóa cho `UI01` (nhánh UI), `BE05` và `BE06`; `BE01` mở khóa cho `BE08` và `BE09`; `QA02` mở khóa cho `QA05` và `QA06`. Cần Thuận bổ sung bản tóm tắt ẩn danh từ phiếu GV Workshop (`GV-WS-01…`) và nhóm xử lý 8 ca pytest tồn đọng (5 ca Phòng thi + `demo_seed.py` 11 cột `shared_snapshots`) trước `INT`.
+- **Vá bổ sung sau rà chéo web ↔ backend (`BE01`/`BE02`):**
+  - Vá `embed_math` trong [local_documents.py](../../backend/src/mach_backend/local_documents.py) để thiếu công thức trả `http_status=502` kèm chẩn đoán `stage="embed_math"` (hết lọt `409` giả).
+  - Bổ sung render hộp `.independent-check` (đủ 3 trạng thái `matched`/`mismatch`/`inconclusive`, `modelFamily`, `reason` và công thức LaTeX trong `answer`/`solution` thông qua `export_inputs` ở [word_export.py](../../backend/src/mach_backend/word_export.py)) cho HTML/PDF/Share bản Giáo viên, đồng thời giữ CSS/DOM bản Học sinh lọc sạch 100%.
+  - Kiểm chứng: `ruff check .` (0 lỗi), `ruff format --check .` (168 tệp đạt), `ty check src` (0 lỗi), bộ 7 tệp hồi quy xuất đề & giải độc lập (`test_be01_pdf_variant_pack`, `test_be02_independent_check`, `test_local_documents`, `test_word_export`, `test_latex_export`, `test_workshop_round2_ai`, `test_uv64_exports_matrix`) đạt **`101/101`**.
+  - **Bàn giao 4 lỗi Frontend cho nhánh `phat-trien-ui-ban-soan`** (ghi chi tiết thành **Lỗi 44–47** ở tab `Tổng hợp lỗi (bản pc) lần 2` trên Google Docs nhóm): (44) `reference.js:494-508` sai nhãn đề cũ `matched:false, uncertain:true` thành đỏ, chưa hiện `verdict`/`modelFamily`/`reason` và lộ LaTeX thô ở đáp án trả lời ngắn; (45) `mvp.js:456` báo cứng `"Cần rà soát ngắt trang / OCR trước khi in"` khi chỉ có cảnh báo `independent_check_inconclusive` trên câu tự luận; (46) `mvp.js:814` `autoCheckQuestions` hỏng `String.fromCharCode` với Trả lời ngắn/Đúng–Sai và chưa lưu `independentCheck`; (47) `app.js:432` crash `#workspace` khi thiếu `state.prefs`, `app.js:742` in nguyên JSON lỗi 502/422, `storage.js:132` nuốt `result.detail` của FastAPI.
+
+### 02/12/2026 — Gỡ chức năng Phòng thi khỏi web
+
+- Gỡ mục Phòng thi ở menu Mở rộng, Công cụ, trang chủ (thẻ thống kê, nút mở nhanh, nhắc chấm), cả hai bảng lệnh và lời giới thiệu mẫu Workshop. Ngừng nạp danh sách phòng ở trang chủ; bỏ mount/dispatch mô-đun phòng thi trong app. Cân lại thống kê thành ba cột và menu một mục.
+- Hai chế độ FastAPI chặn `/api/rooms` và các đường con với 410 feature_removed; `/phong-thi`, đường phòng cụ thể và trang/tệp JS phòng thi cũ chuyển về `/#home`. Dữ liệu trên đĩa giữ nguyên, mã nghiệp vụ cũ còn trong repo làm tham chiếu nhưng không còn sử dụng qua web Python.
+- Hai ca pytest `test_rooms_removed.py` đạt cho local/team, Ruff và ty đạt. Edge ẩn kiểm trang chủ/menu/tìm nhanh không còn lối vào, đồng thời Back/Forward, đề mới và reload vẫn đạt (`navigation-history-browser.mjs`). Chưa chạy toàn repo; các ca cũ vốn yêu cầu UI/API phòng thi cần cập nhật theo phạm vi đã gỡ trước nghiệm thu tổng.
+
+### 02/12/2026 — Soạn đề mới và lịch sử điều hướng
+
+- Nút Soạn đề trên thanh điều hướng tạo đề riêng chưa có câu hỏi, không lấy lại đề gần nhất. Giữ đề cũ trong kho; xóa chọn câu và trạng thái đáp án đang xem, đóng trợ lý mặc định cho đề mới.
+- Điều hướng dùng pushState với mode và examId thay replaceState cho mỗi lần chuyển trang. Khởi tạo mục lịch sử hiện tại khi mở app; popstate khôi phục đúng view/đề, đóng hộp thoại cũ, không tạo đề mới khi Back/Forward. Chuẩn hóa #workspace/#home/#teaching-tools và alias /home.
+- `node tests/navigation-history-browser.mjs` đạt trên Edge ẩn với dữ liệu thử: ma trận Back về home, Forward mở lại ma trận; mở đề cũ rồi Soạn đề tạo bản trắng; Back/Forward khôi phục đúng ID, reload giữ bản trắng và đề cũ vẫn đủ câu. Kiểm cú pháp app.js và git diff --check đạt. Chưa commit/push.
+
+### 02/12/2026 — Rà độ tương phản giao diện tối
+
+- Sửa cặp nền/chữ bảng công thức, MathLive, phím ký hiệu, kbd và các tab. Tạo `assets/dark-surfaces.css` được layout nhập, bổ sung nền tối cho menu giảng dạy, thẻ thống kê/đề gần đây, kho đề, chat/nguồn AI và bảng trạng thái kết nối; chỉnh màu nút ma trận, nhãn Đang mở và lưu ngân hàng để chữ trắng không nằm trên nền xanh quá sáng.
+- `tests/dark-contrast-browser.mjs` mở web FastAPI với dữ liệu thử, đo màu tính toán ở 11 khu vực (home, navigation, workspace, formula, library, question-bank, connections, teaching-tools, hai màn đăng nhập, màn vào phòng thi). Lượt cuối 0 phát hiện dưới ngưỡng 4,5:1 cho chữ thường / 3:1 cho chữ lớn. Đã xem ảnh bảng công thức sau sửa.
+- Giới hạn: đo chữ đang hiển thị, bỏ qua nút vô hiệu hóa, nội dung tờ giấy và phần MathLive trong shadow DOM; không coi là kiểm chứng mọi trạng thái/đề thật hoặc chứng nhận WCAG toàn web. Không gọi AI.
+
+### 02/12/2026 — Phản hồi nút bấm dùng chung
+
+- Thêm `assets/interactions.css`, nhập ở đầu năm stylesheet bàn soạn, đăng nhập nhóm/legacy, phòng thi và trang chia sẻ. Nút chuyển màu/bóng trong 160ms, hover chuột phóng nhẹ 1,5%, nhấn thu nhẹ 2,5%; dùng scale riêng không ghi đè transform định vị. Hộp thoại/menu giảng dạy mờ vào 160ms; giữ focus bàn phím.
+- Không scale nút disabled/aria-disabled; tắt chuyển động mới khi prefers-reduced-motion, chỉ áp dụng trên màn hình (không bản in). Không thêm bộ xử lý click hoặc trì hoãn thao tác.
+- `node tests/button-motion-browser.mjs` đạt trên Edge ẩn: tải lần lượt năm stylesheet thật, kiểm nhấn, kích thước bố cục, disabled và reduced-motion bằng trang thử. Chưa kiểm thao tác mọi nút trên dữ liệu thật; hiệu ứng CSS tự áp dụng cho nút được tạo động.
+
+### 02/12/2026 — Cache phản hồi AI theo tài khoản
+
+- Cache RAM TTL 15 phút, LRU tối đa 128 mục/4 MB mỗi đối tượng provider của kho. Nối vào FixedTaskRouter của sinh đề, auto-create, giải độc lập và sửa vùng; không dùng cache trò chuyện M11.
+- Khóa băm nội dung request đầy đủ, nguồn, loại tác vụ và thứ tự model; cache riêng từng kho, đổi connection_stamp tự tạo cache mới. Không cache lỗi/rỗng/JSON sai cú pháp. Kết quả cache vẫn được caller kiểm nghiệp vụ và revision; có sự kiện `ai_cache_hit`, không lặp usage cũ.
+- POST `/api/ai/cache/clear` xóa riêng cache tài khoản đang dùng để yêu cầu kết quả mới. Router cũng nhận forceFresh ở body nội bộ. Không có cache bền trên đĩa, không bỏ ID/revision khỏi request để tăng tỉ lệ hit.
+- 44 pytest cache/router/tier/auto-create đạt bằng mô phỏng; Ruff và ty đạt. Chưa đo tiết kiệm token trên model thật; các tuyến bỏ qua FixedTaskRouter chưa dùng cache này.
+- Kiểm tiếp sau khi thêm API xóa cache: 49 pytest cache/workspace_check/team_workspace đạt; Ruff, định dạng cache/router và ty đạt.
+
+### 02/12/2026 — Kho đề chung nội bộ
+
+- Đã bổ sung lựa chọn `team` trong Chia sẻ, lưu bản chụp cố định có cờ `team_only` (migration thêm cột, giữ bản chia sẻ cũ). Chỉ chế độ có tài khoản được tạo kho chung; tách khỏi danh sách cộng đồng.
+- `/api/team-exams` tìm tiêu đề/nội dung theo môn, lớp, phân trang và lọc đề tôi chia sẻ. Giao diện kho cộng đồng thêm lựa chọn Kho chung của nhóm, xem, sao về kho riêng, dùng làm nguồn và thu hồi bản của mình. Chủ sở hữu chọn kèm đáp án và cho sao chép; sửa bản sao không sửa đề gốc.
+- Mọi đường đọc bản nội bộ (HTML, dữ liệu và audio) kiểm đăng nhập. Quyền thu hồi vẫn theo chủ sở hữu. Bản sao đã nhận không bị xóa khi tác giả thu hồi.
+- Không tự công bố đề cá nhân hoặc chuyển dữ liệu cũ vào kho chung. Cần khởi động lại backend và tải lại trang để sử dụng.
+- Kiểm chứng: 21 pytest chia sẻ đạt (gồm kho nhóm, khách chưa đăng nhập, quyền thu hồi, bản sao độc lập); 29 Node/Chrome storage đạt; Ruff, định dạng Python và ty đạt. Dữ liệu thử, không gọi AI. Chưa chạy E2E riêng cho bộ chọn Kho chung mới trên trình duyệt.
+
+### 02/12/2026 — Chặn lưu đề lỗi và giới hạn bộ nhớ máy chủ
+
+- Nhánh `phat-trien-ai-backend`: auto-create phát `verification_failed` và dừng trước APPLY nếu còn lỗi sau tự sửa; không lưu và không phát `complete`.
+- Docker mặc định chạy `team_workspace`, healthcheck dùng `/api/team/health`. README hướng dẫn tệp môi trường riêng, mật khẩu quản trị và dữ liệu nhóm riêng; chưa dựng/chạy image Docker trong lượt này.
+- Bộ nhớ giữ tối đa `MACH_TEAM_MAX_WORKSPACES` kho (mặc định 32, tối thiểu 2). Giải phóng kho nhàn rỗi, giữ quản trị và kho có request/job đang chạy; dữ liệu vẫn ở SQLite và mở lại được. Khi không có kho có thể giải phóng, trả 503 để thử lại.
+- Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
+
 ## Bàn giao: xây app và kiểm thử
+
+### 03/12/2026 · Vá Lỗi 7 (UI02), Lỗi 15 (UI07) và triển khai UI08 Studio của đề
+
+- **Lỗi 7 (`UI02` — [assets/layout.css](../../assets/layout.css), [tests/ui02-assistant-browser.mjs](../../tests/ui02-assistant-browser.mjs)):** Gỡ `position: sticky` trên `.compose-box` và bỏ cuộn ngoài `.chat-compose`, chuyển sang bố cục cột flex sạch với thanh cuộn riêng trên `.assistant-sources` để không còn chồng đè khung nguồn hay thanh cấp quyền ở `1440×900`, `1280×720` và `768×720`. Tại `768×720` (Sáng & Tối), thu gọn hợp lý `.editor-toolbar` (không cắt nút tô sáng trước `Đề / Đáp án`), giữ `· Trí nhớ` một dòng (`white-space: nowrap`), giữ `.quick-chip-btn` không bị cắt và vùng `.assistant-body >= 200px`.
+- **Lỗi 15 (`UI07` — [assets/notebook.css](../../assets/notebook.css), [tests/notebook-panel-browser.mjs](../../tests/notebook-panel-browser.mjs)):** Nâng `z-index: 220` cho cửa sổ ghi chú nổi `.notebook-note` để nổi hoàn toàn trên `.assistant` và thanh công cụ ở cả `1280×720` và `768×720` (nút `×`, `Xóa` và thanh TipTap bấm được qua `elementFromPoint`), đồng thời bổ sung quy tắc Dark Mode đạt tương phản WCAG AA (`>= 4.5:1`) cho toàn bộ thành phần tab `Nguồn` (`0 !important`).
+- **`UI08` Studio của đề ([studio-panel.js](../../studio-panel.js), [notebook-panel.js](../../notebook-panel.js), [assets/notebook.css](../../assets/notebook.css), [mvp-server.mjs](../../mvp-server.mjs), [tests/ui08-studio-panel.test.mjs](../../tests/ui08-studio-panel.test.mjs), [tests/ui08-studio-panel-browser.mjs](../../tests/ui08-studio-panel-browser.mjs)):** Bổ sung tab `Studio` cạnh `Nguồn` (mặc định mở `Mục lục`), nối trực tiếp API BE14 `GET/POST/DELETE /api/exams/{exam_id}/studio` kèm `selectedSources` từ UI07 và `sourceSendConsent`. Hỗ trợ đủ 3 loại **Đề cương ôn tập** (`study_guide`), **Thẻ hỏi–đáp** (`flashcards` lật 2 mặt trực tiếp) và **Bài trắc nghiệm nháp** (`draft_quiz` chỉ xem trước, không ghi đè đề đang soạn); xử lý đủ trạng thái trống, đang tạo, lỗi + `Thử lại` (không lưu mục rỗng), `403 source_consent_required` (nút cấp quyền 1 chạm), lưu bền qua reload và cô lập Đề A ↔ Đề B.
+- **Tác động & giới hạn:** Trên nhánh UI `phat-trien-ui-ban-soan`, bài E2E `UI08` mô phỏng tuyến `/api/exams/*/studio` theo đúng hợp đồng BE14; khi hợp nhất với `phat-trien-ai-backend` (BE14 đã chốt ở `35e3c8c`), UI08 nối thẳng backend Python thật.
+
+### 03/12/2026 · UI01, UI04 trên nhánh bàn soạn
+
+Hai luồng đã kiểm bằng Chrome và FastAPI trên PC. Giáo viên xem và sửa từng bước lời giải, lưu lại đúng danh sách. Quay từ Trang chủ về Soạn đề tiếp tục đúng đề đang mở. Gặp xung đột lưu nền vẫn hiện cảnh báo và cho tải bản nháp. Khi gộp câu có công thức và bảng, Undo/Redo và tải lại giữ UUID, phiên bản và dữ liệu nguồn. Đã chạy 367/367 ca JS, kiểm UI04 riêng và check-team.
+
+AGY Hydrogen và DeepSeek v4.1 Flash giải độc lập bài phân số tự tạo, đều ra 9/2. Với đáp án lưu cố ý đổi thành 7/2, hai chiều đều báo lệch. Cặp lời giải thực và thời gian từng lần gọi nằm trong [fixture kiểm UI01](../../tests/fixtures/ui01-giai-cheo-phan-so.json). E2E mở lại hai cột trên PC 1280×720 và kiểm bản học sinh ẩn lời giải. Đây là một ca đo. UI01 và UI04 chờ review độc lập.
 
 ### 03/12/2026 · Bàn soạn gọn: 4 tầng thành 2 (đề xuất, chờ W05)
 
@@ -1741,3 +1891,146 @@ uv run --frozen python benchmark_fastapi.py
   - **JavaScript & nhóm:** `node --test --test-timeout=120000 "tests/*.test.mjs"`: **`363 passed, 0 failed, 0 cancelled, 0 skipped`** (`72,44s`); `node scripts/check-team.mjs`: **`Team plan OK`**; `node tests/teaching-tools-menu-browser.mjs`: **PASS**.
   - **Trực quan Chrome `1280×720` Sáng/Tối & sinh đề sống AGY CLI:** Kiểm ảnh `1280×720` Sáng/Tối (`0` pageErrors/consoleErrors). Gọi sống `agy.exe 1.5.21` (`provider=agy`, `model=gemini-4-hydrogen-medium`) qua `POST /api/exams/{id}/agent/auto-create` (`strictTeacherOnly=true`, `curriculumMode="gdpt2018"`): 3 pha `M03_EXAM_BLUEPRINT` (`62,23s`), `M04_GEN_STANDARD` (`64,59s`, `promptBytes=11286` dùng `--input-format stream-json`), `M06_BLIND_SOLVE` (`50,61s`, `promptBytes=10689` dùng `--input-format stream-json`) đều `ok=true`; sinh 2/2 câu có `independentCheck` (`matched=true`). Xuất trên chính đề sinh sống qua `/api/save-export` `.docx` (`38.340 B` HS / `39.436 B` GV) và `POST /api/export/latex` `.tex` (`1.873 B` HS / `4.335 B` GV): bản học sinh **0% rò rỉ**, bản giáo viên đủ khối `Đối chiếu giải độc lập`.
 - **Lưu ý còn lại & tác động tới bên lý thuyết:** Có thể dùng các kết quả trên làm bằng chứng hoàn thiện vòng cải tiến sau Workshop trên nhánh hợp nhất. Chưa chạy/triển khai trên GreenNode; ghi nhận 2 điểm UI nhỏ không chặn ở `1280×720` (`.source-chip` nhãn dài trong `.assistant-sources` có thể xén mép trái và câu MCQ có `.dual-solution-grid` cao dễ nhảy sang trang 2 khi bật phân trang A4); riêng `tests/docs-controls-browser.mjs` đã qua bước `.school-column` + reload (L26–29) nhưng dừng tại L36 kiểm `header.top [data-action="share"]` (`1 !== 0`) có sẵn từ đợt trước ngoài phạm vi W4/W5.
+
+### 03/12/2026 · QA01 — kiểm PC trên bản có sửa nạp Workshop
+
+Xem [phiếu kiểm PC](../testing/QA01_KIEM_PC.md) để tái hiện lỗi và đối chiếu bài kiểm đã cũ. Bản tích hợp kiểm được 10/10 tổ hợp resize và 3/5 biên thanh tiêu đề. Luồng xử lý xung đột hai cửa sổ trả 409 và lưu tiếp được trong lượt riêng. Redesign PC đã đạt 6/6 nhóm, gồm ba xung đột 409 và đối chiếu Word/PDF. Menu UI03 hiện có 1/2 mục ở hai màn hình so với hợp đồng 2/3. Ca ma trận sau lỗi kết nối đã chạy đạt hai lần bằng Chrome với phản hồi mô phỏng (xem phiếu QA01). Còn lỗi xén nhãn lưu và cần rà việc mở trợ lý lúc máy bận. Kết quả không xác nhận toàn bộ app Final.
+
+### 03/12/2026 — UI02, nhãn lưu ở cửa sổ PC hẹp
+
+Đã sửa lỗi QA01 đo ở 960 và 961 px. Bộ kiểm Chrome đạt 10/10 tổ hợp PC và 6/6 kích thước biên, gồm tên đề dài ở 768 px. Ảnh trước/sau và cách tái hiện nằm trong [phiếu QA01](../testing/QA01_KIEM_PC.md). Đây là kết quả riêng phần thanh tiêu đề của UI02.
+
+### 03/12/2026 · UI02, khung trợ lý PC chờ review
+
+Khi tạo đề, thông báo ghi môn và lớp, nằm trên thanh chân trang. Tên nguồn dài có thể mở để đọc đầy đủ và gỡ riêng. Khung soạn giữ được nút gửi ở cửa sổ hẹp. Chữ trong hội thoại giao diện tối đã được kiểm lại trên nền thực tế.
+
+Chạy `node tests/ui02-assistant-browser.mjs` với Chrome và Python của backend. Cả 16 tổ hợp đều đạt khi thử hội thoại trống hoặc có 48 tin, hai giao diện và bốn kích thước. Màu chữ nguồn đạt 6,04:1 ở giao diện sáng và 9,46:1 ở giao diện tối. Bộ `node scripts/kiem-resize-matrix.mjs` đạt 10/10 tổ hợp và 6/6 kích thước biên. Hội thoại dùng dữ liệu thử cục bộ. Các phép đo này dùng cho đánh giá giao diện PC.
+
+| Cửa sổ | Ảnh sáng | Ảnh tối |
+| --- | --- | --- |
++| 1280 × 720 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1280.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1280.png) |
+| 1366 × 768 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1366.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1366.png) |
+| 1440 × 900 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1440.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1440.png) |
+| 768 × 720 | [Xem ảnh](../testing/evidence/ui02/ui02-light-768.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-768.png) |
+
+### 03/12/2026 · BE08 — đối chiếu bàn soạn với bản in
+
+Khi mở cùng dữ liệu với đề mẫu BE08, bàn soạn đã thiếu hàng tiêu đề của bảng có trường headers và gán nhãn thư viện cho bảng trạm đo. Đã sửa cả tên bảng, nhãn biểu đồ, hộp sửa số liệu và nội dung bảng gửi vào hội thoại. Bảng có tiêu đề nằm trực tiếp trong hàng đầu vẫn hiển thị được. Chrome đã mở lại đề bốn dạng, xác nhận tên bảng, ba tiêu đề cột và ảnh ở ô giữa M1 và 83. Nhóm core/reference/UV61/UV63 đạt 59/59. [Ảnh bàn soạn sau sửa](../testing/evidence/be08/ban-soan-co-tieu-de.png). Bản xuất đối chiếu nằm ở commit backend 6d073cf. Phần này chờ review độc lập.
+
+Kiểm tiếp chính đề gốc mà backend nhận được đã phát hiện lỗi mở dữ liệu nếu câu tự luận hoặc trả lời ngắn thiếu mảng options. Đã sửa bàn soạn và đường xuất HTML, chạy lại trên đề bốn dạng nguyên bản. Ca hồi quy độc lập `node tests/be08-imported-exam-browser.mjs` nạp đề vào FastAPI cục bộ, mở bằng Chrome, so nội dung các ô và kiểm lời giải ở hai bản HTML.
+
+### 03/12/2026 · Kiểm toàn nhánh UI sau sửa BE08
+
+Lượt đầu 362/364. Ca bố cục còn đòi thông báo nằm ở góc trên dù UI02 đã chuyển xuống trên thanh chân trang; ca Workshop dùng cổng ngẫu nhiên cố định và không báo được lỗi khởi động. Cập nhật tiêu chí CSS theo vị trí đã kiểm bằng Chrome và chuyển E2E Workshop sang bộ khởi động dùng cổng do hệ điều hành cấp. Chạy riêng hai tệp đạt 8/8, sau đó chạy lại toàn bộ Node đạt 364/364, không bỏ qua. Trên backend ở commit 6d073cf, pytest đạt 1.322 ca, 5 ca bỏ qua, 1 cảnh báo và 3 subtest đạt.
+
+### 03/12/2026 · UI02 tinh gọn & rà soát 2 nhánh đồng đội (`swarm/ui-qa-w2` trên `bd3501e`)
+
+- **Tinh gọn bổ sung `UI02` (`assets/layout.css`, +16 dòng, không thêm `!important`):** Giữ nguyên toàn bộ cải tiến của `214859d` và bổ sung 2 chỉnh sửa nhỏ từ đối chiếu `772f40c`: (1) ẩn nút spinner mặc định trên `.editor-toolbar #doc-fontsize` để số `15` căn giữa không bị đè ở `768px`–`1440px`; (2) giới hạn chiều cao có thanh cuộn mảnh cho `.chat-compose` (`max-height: min(68vh, 470px)`), `.assistant-sources` (`max-height: 92px`) và ghim `position: sticky; bottom: 0` cho `.compose-box` để `#chat-input`/`#chat-send` không bị đẩy khuất khi đính kèm nhiều nguồn. Tổng `!important` trong `tokens+layout+paper` giữ ở `12 < 30`, `assets/usability.css` vẫn không nạp.
+- **Hai báo cáo rà soát độc lập (chỉ đọc, chưa merge):**
+  - `docs/testing/REVIEW_NOTEBOOKLM_BRANCH.md`: rà soát `origin/tinh-nang-nguon-notebookLM` (`0f3a041`, 73 tệp) — phân nhóm 5 cụm, chỉ rõ xung đột/rủi ro (`ai_router.py` bug nhánh Ollama, `workshop_seed.py` lệch cột `team_only`, `assets/usability.css` 631 `!important`, sửa tay bundle `assets/editor-engine.js`, `workbench.js` xóa chip gợi ý phá `ui02-assistant-browser.mjs`, `notebook_sources.py` thiếu giới hạn kích thước/kiểm tra `source_id`) và bảng khuyến nghị giữ/sửa/bỏ cho `BE13`/`UI07`/`BE14`/`UI08`.
+  - `docs/testing/REVIEW_UI_DONG_NHAT_BRANCH.md`: rà soát `origin/codex/UI-dong-nhat-giao-dien` (`3a6cd49` + `0bf0026`) — chứng minh đụng trực tiếp `ruler-toolbar-browser.mjs`, `editor-tools-browser.mjs:59`, `kiem-resize-matrix.mjs` (5/6 biên do `min-width: 0` trên `.mvp-document`), lỗi tương phản Dark Mode AA (`2.79:1`, `2.54:1`, `#dialog .qbank-save-all-btn` đè `dark-surfaces.css:68`), `@media (max-width: 600px)` và `var(--muted)` chưa khai báo; đề xuất lộ trình giữ/sửa/đợi W05/bỏ.
+- **Bằng chứng kiểm chứng trên `swarm/ui-qa-w2` sau lần sửa cuối:** `node tests/ui02-assistant-browser.mjs` đạt **16/16** (Sáng & Tối × `1280`/`1366`/`1440`/`768` × trống/48 tin, kiểm ảnh xác nhận `15` căn giữa sạch và khung soạn ghim rõ); `node scripts/kiem-resize-matrix.mjs` đạt **10/10** tổ hợp + **6/6** biên (`0` console/page errors); `node tests/ruler-toolbar-browser.mjs` đạt **PASS** (`1440`/`1260`/`900`/`390`); `node scripts/check-team.mjs` đạt `Team plan OK`; `node --test --test-timeout=120000 "tests/*.test.mjs"` đạt **365/367** khi chạy song song, 2 tệp timeout khởi động FastAPI do tranh chấp tài nguyên (`t7-exam-room-cockpit.test.mjs`, `t9-modules-variants-analytics.test.mjs`) đều đạt **4/4 + 4/4** khi chạy tuần tự (`RC=0`). Ghi nhận: `tests/responsive-workspace-browser.mjs:18` vẫn báo `1 !== 0` vì `bd3501e` chưa gộp `UI03` gỡ nút `exam-rooms` trên `.design-rail` (nằm ngoài phạm vi lượt này).
+
+### 03/12/2026 · BE11 — tải Moodle từ bàn soạn PC
+
+Nút **Đề gốc Moodle XML (.xml)** nằm trong thẻ Giáo viên khi máy chủ hỗ trợ định dạng này. Chrome đã mở đề cũ thiếu lịch sử và phiên bản câu, tải tệp `Moodle_Toan_10_10A1_v4_GV.xml`; Moodle nhập đủ bốn câu. Máy chủ đã gỡ Phòng thi khai báo năng lực để bàn soạn mở bình thường. Bằng chứng nhập và chấm nằm ở `docs/testing/evidence/be11/` trên nhánh backend. Chờ người khác review.
+
+### 03/12/2026 · UI05 — mở đúng đoạn nguồn từ từng câu và cô lập quyền nguồn theo từng đề (`swarm/ui-qa-w2`)
+
+- **Phạm vi triển khai (không chạm `app.js`, `mvp.js`, `assets/paper.css`, `workbench.js`, `core.js`):**
+  - `citation-context.js` & `citation-popover.js`: phân loại đủ 6 trạng thái nguồn (`Bài SGK`, `Đề cộng đồng`, `Nguồn giáo viên`, `Chỉ mục YCCĐ`, `Nguồn đã gỡ`, `Chưa gắn nguồn`), nhận diện ngữ cảnh câu từ **Bài tập mẫu** và **Đoạn kiến thức**, hiển thị nhãn trạng thái + trang/bài/đoạn + phiên bản (`Bản vN`) ngay trên chip và popover, hỗ trợ mở thẳng tới đúng trang/đoạn có tô sáng `<mark id="citation-jump-target">` & tự cuộn vào giữa khung, cho phép **Đổi nguồn** / **Bỏ nguồn** ngay từ popover và trình xem nguồn, kèm hộp thoại phục hồi khi nguồn đã bị gỡ; đóng popover khi chuyển đề.
+  - `lesson-picker.js`: giữ nguyên siêu dữ liệu nguồn (`catalogKind`, `contentType`, `series`, `communityToken`, `sourceExamId`) khi đính kèm từ kho SGK / Đề cộng đồng / Đề của tôi / Ma trận.
+  - `reference.js` & `assets/layout.css`: cô lập quyền gửi nguồn (`sourceSendConsent`), `strictTeacherOnly`, `curriculumMode` và bản nháp modal theo từng đề (`resetReferenceExamTransientState` khi đổi đề A → đề B), bổ sung thanh trạng thái quyền gửi nguồn theo đề (`Xem & cấp quyền gửi` / `Thu hồi`) và thanh hướng dẫn tiếp tục khi thiếu nguồn lúc bật khóa nguồn (`Chọn bài SGK`, `Tải tệp`, `Tiếp tục không khóa nguồn`). Ngân sách `!important` (`tokens+layout+paper`) giữ nguyên `12 < 30`, `assets/usability.css` không nạp.
+- **Bằng chứng kiểm chứng sau lần sửa cuối:** `tests/ui05-source-citation.test.mjs` + 4 bộ hồi quy nguồn/trích dẫn đạt **39/39**; `node tests/ui05-source-citation-browser.mjs` (Chrome + FastAPI thật, Sáng & Tối, `1440`/`1280`/`768`/`390`, Escape trả focus, cô lập đề A → đề B, `0` lỗi console/page) đạt **`RC=0`**; `node tests/ui02-assistant-browser.mjs` đạt **16/16**; `node tests/paper-flow-browser.mjs` đạt **PASS**; `node scripts/kiem-resize-matrix.mjs` đạt **10/10 + 6/6 biên**; `node scripts/check-team.mjs` đạt `Team plan OK`.
+
+### 03/12/2026 · UI07 — chọn nhiều nguồn và hỏi ngay trong bàn soạn (`swarm/ui-qa-w2` trên `c188836`)
+
+- **Port chọn lọc từ `0f3a041` theo `REVIEW_NOTEBOOKLM_BRANCH.md` (không chạm `workbench.js`, `matrix-chat.js`, `matrix-synthesis.js`, `assets/usability.css`, `assets/ui-polish.css`, `assets/editor-engine.js`):**
+  - Tạo `notebook-panel.js`, `note-editor.js` (chỉ dùng `Editor, StarterKit` có sẵn của `assets/editor-engine.js`), `assets/notebook.css` (`0 !important`, dùng token Sáng/Tối), nạp qua `index.html`, nối điểm tối thiểu vào `reference.js`, `citation-popover.js` và allow-list `mvp-server.mjs`.
+  - Mặc định **`sourceTab = false`** (vào bàn soạn mở Mục lục trước, chỉ sang tab `Nguồn` khi bấm tab hoặc `Chọn nguồn`); giữ nguyên `.quick-chip-btn` trong `.compose-box`.
+  - Phân nhóm **Nguồn chính** / **Nguồn bổ sung** dạng thẻ 2 dòng gọn gàng, hỗ trợ tick từng nguồn (bằng chuột & phím `Space`), `Chọn tất cả`, `Bỏ chọn`, tạo/sửa/lưu ghi chú TipTap (`Escape` đóng), bộ đếm nguồn ngay trước khung chat (`0` nguồn hiện rõ nút `Chọn nguồn`), lưu snapshot ID + phiên bản nguồn kèm từng lượt hỏi, cô lập sạch khi đổi **Đề A ↔ Đề B → Đề A**, và tự biến mốc **`[1]`, `[2]`** trong câu trả lời trợ lý thành nút bấm mở thẳng popover + trình xem đúng trang/đoạn `UI05` (`citation-popover.js`).
+- **Bằng chứng kiểm chứng sau lần sửa cuối:** `tests/ui07-notebook-sources.test.mjs` + 4 bộ hồi quy nguồn/trích dẫn đạt **34/34**; `node tests/notebook-panel-browser.mjs` đạt **2/2 lượt liên tiếp (`RC=0`)** (thử 0/1/2 nguồn, bàn phím `Space`/`Enter`/`Escape`, cô lập Đề A ↔ Đề B, bấm `[1]`/`[2]` mở đúng Trang 2 + `<mark>`, tạo/sửa ghi chú + tải lại, kiểm Sáng & Tối `1440`/`1280`/`768` không tràn ngang, `0` console/page errors); `node tests/ui02-assistant-browser.mjs` đạt **16/16** (`RC=0`); `node tests/ui05-source-citation-browser.mjs` đạt **`RC=0`**; `node tests/paper-flow-browser.mjs` đạt **PASS**; `node scripts/kiem-resize-matrix.mjs` đạt **10/10 + 6/6 biên**; `node scripts/check-team.mjs` đạt `Team plan OK`; `!important` (`tokens+layout+paper+notebook`) = `12 < 30`, `usability.css` = `False`.
+
+### 03/12/2026 · BE07 · Bàn soạn hiển thị phần đề đã sinh
+
+Trường hợp API trả early_stopped, thẻ soạn nhanh cho biết đã sinh được bao nhiêu câu và lý do dừng, hiển thị bản nháp cùng nút thử lại. Đề chính giữ nguyên. Kiểm 12 ca Node và Chrome trên PC qua nút soạn nhanh của bài SGK. Dữ liệu SSE mô phỏng có 1/8 câu ở vị trí 7, UI giữ nguyên 3 câu gốc và không hiện nút áp đề thiếu. Ca trình duyệt cũng kiểm lại luồng tiến trình UI06 trước đó.
+
+### 03/12/2026 · Review BE01, BE02 và QA02 trên nhánh phát triển backend
+
+- Đã đối chiếu hồ sơ QA02 tại `7e510f0` với biên bản, tìm thấy 28 mã truy vết ở 7 mục và kiểm được các liên kết nội bộ. `check:team` đạt 14/14. Phiếu giáo viên ẩn danh vẫn chờ ở CT-01/QA06.
+- BE01: chạy PDF thật với hai ngữ liệu, xuất mã đơn và gói đồng thời. Đọc bản PDF học sinh mã 102, xác nhận hai ảnh nằm ở cột giữa của đúng hai bảng trên trang 2, phân số và ngắt trang đúng, không thấy lời giải. UV64 trên PC đạt, danh sách phát hiện trống. Ca phòng thi cũ được đổi sang kiểm HTTP 410 và chuyển link cũ về trang chủ theo quyết định đã gỡ chức năng.
+- BE02: review tái hiện lỗi tách tọa độ tại dấu chấm phẩy và giá trị tuyệt đối tại dấu gạch đứng, dẫn đến đối chiếu sai. Có ca hồi quy cho cả đáp án đúng và mảnh đáp án sai. Nhóm thử BE01/BE02 dùng dữ liệu mẫu và Chrome cục bộ; kết quả này không thay đợt đo dịch vụ AI thật của BE06/BE07.
+
+### 03/12/2026 · QA01 — sửa nạp dữ liệu mẫu trên bản PC
+
+- Đã tái hiện HTTP 500 trên cơ sở dữ liệu mới. Schema chia sẻ có thêm cột `team_only` nhưng lệnh tạo bản chia sẻ mẫu dùng số cột cố định. Sửa lệnh ghi theo tên cột và kiểm tra qua HTTP thật trên FastAPI cục bộ.
+- Lần nạp đầu tạo 6 đề, 32 câu ngân hàng, 6 ma trận và 3 bản chia sẻ. Lần thứ hai số bản ghi mới ở mọi nhóm bằng 0. Ca hồi quy bảo toàn đề riêng của giáo viên đã đạt. Kết quả này chỉ xác nhận đường nạp dữ liệu mẫu.
+
+### 03/12/2026 · BE08 — ảnh bảng trong bản in XeLaTeX
+
+Đã tái hiện ảnh bị thay bằng chữ trong mã xuất, sửa cách nhúng ảnh vào một tệp TEX và kiểm bằng XeLaTeX trên bản học sinh, giáo viên. Microsoft Word đã mở hai DOCX thật. 3 ca BE08 và 55 ca hồi quy xuất đề đạt. [Ảnh so sánh, vị trí bảng và số trang từng bản](../testing/evidence/be08/README.md). Chờ rà độc lập và đối chiếu các nhãn còn lệch trên bàn soạn.
+
+### 03/12/2026 · BE11 — nhập đề bốn dạng vào Moodle thật
+
+Giáo viên tải đề mẫu từ bàn soạn PC. Moodle 4.5.16+ nhập bốn câu, giữ điểm 0,25 / 1 / 0,5 / 2,5 và chấm đúng ba trong bốn ý Đúng/Sai được 0,75. Dạng ghép cặp giữ đủ hai lựa chọn ngay cả khi bốn ý cùng đúng hoặc cùng sai. Với câu trả lời ngắn, bộ xuất giữ nguyên tọa độ, giá trị tuyệt đối, số 0 và dấu nhân. Barem nằm trong phần chấm tự luận. Nhóm có thể dùng [tệp XML, kết quả và lệnh kiểm lại](../testing/evidence/be11/README.md) cho CT-04 và bước review độc lập.
+
+### 03/12/2026 · BE09 · Nạp lại ma trận từ kho mẫu cá nhân
+
+Đã tái hiện lỗi 422 khi lưu ma trận có mức độ từng ý Đúng/Sai. API lưu và đọc lại 22 câu từ 108 ô số liệu của ma trận Toán, giữ điểm ba phần 3/4/3, mức độ từng ý, chương và yêu cầu. Sửa mẫu bằng dữ liệu sai trả 422 và giữ bản trước. Ma trận thập phân được đọc lại từ kho rồi duyệt, giữ 0,40 và 9,60 điểm. Kiểm thử dùng số liệu đã chép từ ảnh, không gọi OCR hoặc model thật trong lượt này. Ba bộ pytest liên quan đạt 36/36, Ruff và ty đạt. Chờ review độc lập.
+
+### 03/12/2026 · BE11 · Chấm Đúng/Sai theo ma trận khi xuất Moodle
+
+Mẫu Toán có thang chấm theo bậc trước đây đi qua dạng ghép cặp và bị Moodle chia đều. Đã phân biệt hai cách chấm khi xuất. Moodle thật xác nhận 3/4 ý đúng cho 0,50 hoặc 0,75 tùy quy tắc. Mẫu theo bậc hiển thị một lựa chọn tổ hợp a–d. Bộ pytest BE11 đạt 25 ca gồm kiểm cả 16 khóa × 16 tổ hợp trả lời. Tệp mẫu và cách kiểm lại ở [bằng chứng BE11](../testing/evidence/be11/README.md). Chờ review độc lập.
+
+### 03/12/2026 · BE07 · Hủy lượt đang sinh từ bàn soạn
+
+Ngắt SSE khi chờ model hoặc khi đang gửi tiến độ từng lô từng để yêu cầu AI tiếp tục chạy. Đã buộc các lô thuộc cùng lượt dừng và đợi dọn xong trước khi đóng luồng. Phép thử HTTP thật trên Windows dùng Uvicorn, HTTPX và SQLite tạm: nhận batch_started rồi đóng kết nối khi ba lô M05 đang chờ. Sau khi ngắt còn 0 lô, đề vẫn revision 1 với 0 câu, không gọi giải độc lập. Model trong phép kiểm là mô phỏng có thể hủy, chưa đo số token nhà cung cấp tính cho phần đã gửi. Hai ca ngắt và các bộ hồi quy liên quan đạt 39/39, Ruff và ty đạt. Chờ review độc lập.
+
+### 03/12/2026 · BE07 · Sinh đề thật trên Wi-Fi
+
+Giới hạn pha lập khung tối đa một phần tư thời gian của lượt và sửa trường hợp khởi động tự chọn riêng AGY khi máy đã cấu hình nhiều kênh. Đã sửa dữ liệu kiểm thử để thực sự đi qua khung 22 câu bốn dạng. Bốn bộ hồi quy đạt 42/42. [Năm phép đo thật và cách chạy lại](../testing/evidence/be07/README.md) cho thấy đề 5 câu sinh đủ bằng Gemini, đề 22 câu chỉ có 8 câu từ các lô AI và đề 2 câu vẫn có thể hết lượt gọi. Chưa đủ bằng chứng để chốt trần thời gian hoặc nghiệm thu giải chéo. BE07 tiếp tục xử lý.
+
+### 03/12/2026 · QA05 · Cập nhật hồ sơ môn CT-01…06, R1–R8 và số đo mã nguồn trên `7334d80`
+
+- **Phạm vi cập nhật (`@f-be-ai`, nhánh `swarm/be-ai-w2` trên nền `7334d80`):** [BACKLOG_CT.md](../course/BACKLOG_CT.md), [CONTRACTS.md](../course/CONTRACTS.md), [ALGORITHM.md](../course/ALGORITHM.md), [POC.md](../course/POC.md), [EVALUATION.md](../course/EVALUATION.md) và [BAO_CAO_DO_AN.md](../reports/BAO_CAO_DO_AN.md).
+- **Đối chiếu bằng chứng hai nhánh:** đã gắn truy vết đủ **CT-01…CT-06** và **R1–R8** tới các commit thật đã kiểm trên `origin/phat-trien-ai-backend` (`0c35fd4`, `e663bb6`+`eec01d2`, `d8af7e5`+`c76fd32`+`9856fcb`, `59abf0a`, `ba6f2fc`+`3353ec7`, `86e91b2`+`f0bfab8`, `50569a7`+`f60be97`+`96dd359`, `211fb14`, `8bbefa2`+`a703d22`, `c8a6cf6`+`7334d80`, `85adf31`) và `origin/phat-trien-ui-ban-soan` (`fdc1c4e`…`c35168c`).
+- **Số đo thực tế trên `HEAD` `7334d80` (`git ls-tree -rl HEAD`):** tổng `737` tệp theo dõi (`34.942.978 B`); riêng mã nguồn tự viết (`9.617.554 B`, loại `assets/katex/**`, `assets/mathlive/**` và bundle `assets/editor-engine.js` theo `.gitattributes`): **Python `5.519.449 B` (`57,39%`, `211` tệp)**, JS tự viết `3.586.078 B` (`37,29%`, `184` tệp), CSS tự viết `512.027 B` (`5,32%`, `18` tệp); HTML riêng `4` tệp `5.725 B`.
+- **Phân tách trung thực phần còn chờ người thật (không bịa phỏng vấn/chữ ký):** phiếu ẩn danh & phỏng vấn bổ sung `CT-01`, giáo viên thật thẩm định bộ lớp 1–12 (`LOP01–LOP12`), giáo viên thật trải nghiệm PC (`QA06`), hoàn thiện `BE03` (`cyan-cpu`), hoàn thiện `UI08` & các lỗi review UI, và vận hành `ops/greennode` (`@ngocthuan1505`).
+- **Kiểm chứng:** `node scripts/check-team.mjs` (`Team plan OK`, mọi liên kết nội bộ và kiểm chống rò khóa/URL đều đạt) và `git diff --check` sạch. Chờ `@f-verifier` kiểm độc lập.
+### 03/12/2026 · BE07 · Lô AI lỗi khi đang soạn đề
+
+Khi một kênh AI đã được cấu hình nhưng trả lỗi hoặc sai số câu, các lô thành công vẫn trả về làm bản nháp kèm số thứ tự gốc. API dừng và giữ đề đã lưu. Việc sinh câu mẫu toàn bộ vẫn dành cho chế độ ngoại tuyến. Hai ca tái hiện đỏ trước sửa gồm phản hồi rỗng và kênh báo chưa cấu hình. Sau sửa, 131 ca hồi quy đạt. Lượt thật Toán lớp 5 [22 câu](../testing/evidence/be07/wifi-22-sau-sua-loi-bu-cau.json) trả đúng 8 câu AGY sau 131,84 giây. Còn 14 câu thiếu, chưa chạy M06, đề gốc có 0 câu mới. Log ghi DeepSeek báo lỗi xác thực ở pha lập khung. BE07 đang làm.
+
+### 03/12/2026 · UI06 · Bảo vệ phần giáo viên vừa sửa khi duyệt nháp
+
+Soạn nhanh kiểm ID và revision của đề tại thời điểm áp bản nháp. Hai lần bấm duyệt chỉ tạo một thay đổi và một mục chat. Bốn ca hồi quy tái hiện trước sửa, sau sửa hai bộ Node đạt 16/16. Thử trên Chrome PC từ nút soạn nhanh SGK, giữ phản hồi SSE mô phỏng, gõ thêm vào câu đầu rồi cho AI trả kết quả. Bàn soạn báo đề đã sửa, giữ cả ba câu gốc và phần vừa gõ. Đã chạy check-team. Chờ review độc lập.
+
+### 03/12/2026 · QA06 · Đo kịch bản giáo viên PC trên bản ghép FastAPI thật (`3f2e076`)
+
+- **Phạm vi & nguyên tắc (`không sửa mã ứng dụng`):** Chạy kịch bản đầy đủ trên nhánh `int-ui-sync` (`3f2e076`, đã ghép `main` `53ad683` + `phat-trien-ui-ban-soan`) với máy chủ FastAPI Python thật (`mach_backend.local_workspace:app`, `MACH_DATA_DIR` tạm sạch, nạp mẫu `/api/workshop/seed-demo`) và Chrome thật tại `1280×720` & `1440×900` (Sáng/Tối); báo cáo đầy đủ tại [QA06_KICH_BAN_GV_PC.md](../qa/QA06_KICH_BAN_GV_PC.md).
+- **Kết quả `[QA đóng vai / kiểm tự động trên FastAPI thật]` (`0` pageerror, `0` console.error):**
+  - Luồng Giang (`TRUY_VET_WORKSHOP.md` dòng 237–247): mở `#home` (`1.059 ms`, `0` nút Phòng thi) → `Kho đề` tìm & mở đề cũ (`1.328 ms`, `9` câu) → `Ngân hàng` chèn 1 câu (`696 ms`, tăng `9 → 10` câu) → bật `Đáp án` & `2. Giải từng bước` (`1.807 ms`, render Markdown + KaTeX sạch, `0` lộ `**` thô).
+  - Luồng công việc thực: sửa trực tiếp Câu 1 & tự động lưu `/api/kv` (`2.593 ms`, giữ đúng UUID) → xuất thật `POST /api/save-export` đủ **6 tệp HS/GV** (HTML `68/1.081 ms`, DOCX `160/176 ms`, PDF `979/765 ms` — `4` trang HS / `6` trang GV): kiểm `auditExportOutputByRole`, `word/document.xml` và `pypdf` xác nhận **`0` rò rỉ đáp án/lời giải/barem trên bản Học sinh** và giữ đủ nội dung vừa sửa → tab `Nguồn` (`UI07`) + `BE13` (`403` cổng quyền `15 ms`, `/chat/history` `200` `21 ms`) → tab `Studio` (`UI08` + `BE14` thật: tạo `study_guide` `221 ms`, `flashcards` `223 ms`, `draft_quiz` `205 ms`, lưu `3/3` vào SQLite, `0` ghi đè đề chính) → tải lại trang mô phỏng tuần sau (`1.727 ms`): giữ **100% `10/10` UUID**, nội dung đã sửa và `3/3` học liệu Studio.
+- **Điểm vướng ghi nhận trung thực & việc còn thiếu:** Trên máy PC sạch chưa nhập khóa AI và chưa bật Ollama, gọi `POST /api/assistant/chat` chờ `63,42 s` qua chuỗi dự phòng trước khi trả `HTTP 409` tiếng Việt rõ nguyên nhân (dễ làm người mới tưởng treo nếu chưa mở `Kết nối AI`); gõ liên tục từng ký tự làm `v` câu tăng `1 → 23` (không mất dữ liệu). **Tách bạch bắt buộc:** Phần **Giáo viên thật trải nghiệm PC & nhận xét ẩn danh** đang ở trạng thái **`Chờ giáo viên thật trải nghiệm`** (đã lập sẵn mẫu bảng ẩn danh `GV-PC-01…03`, tuyệt đối không bịa người dùng thật).
+
+### 03/12/2026 · BE13 · Review di trú lịch sử Notebook
+
+Tú (`@2512716757-source`) phụ trách BE13. Thuận (`@ngocthuan1505`) review và sửa lỗi di trú phát hiện trong lượt này. Hai phép thử trên cơ sở dữ liệu đã lưu tái hiện lịch sử trống khi lỗi sao chép giữa chừng hoặc chỉ còn bảng đã đổi tên. Đã gói di trú trong giao dịch, phục hồi bảng dở dang khi mở lại, giữ lượt đã có ở bảng mới khi trùng khóa. Hai ca đều đọc lại được câu hỏi cũ. Chờ người khác review phần sửa này.
+
+### 03/12/2026 · BE14 · Review đáp án và phương án của Studio
+
+Trong lượt review, Thuận sửa hai lỗi của Studio. Nếu dữ kiện trùng chính câu nhiễu mặc định, bộ tạo trắc nghiệm cục bộ có thể lặp mãi tại một phương án. Bộ kiểm tra kết quả AI cũng từng chấp nhận chỉ số đáp án ngoài danh sách. Đã đổi sang duyệt hữu hạn, loại trùng và kiểm tra chỉ số đáp án trước khi lưu. Ca hồi quy phủ va chạm với câu mẫu, chỉ số ngoài danh sách, kiểu boolean và phương án trùng sau khi bỏ khoảng trắng. Cần review độc lập phần sửa.
+
+### 03/12/2026 · BE07 · Thử lại lô AI và giữ đúng dạng câu
+
+Một lượt soạn có lô thành công được phép thử lại mỗi lô gặp provider_unavailable tối đa một lần, dùng chung trần ban đầu. Lô đã thành công không gọi lại. Yêu cầu một dạng như “22 câu trắc nghiệm” nay có cùng ràng buộc khi lập khung bằng AI và khi dùng khung dự phòng. [Số đo Wi-Fi](../testing/evidence/be07/README.md): 22 câu trả 14 câu nháp trước khi hết ngân sách; lượt này đo trước sửa nhận dạng câu. Phép đo riêng sau sửa nhận dạng trả đủ 5 câu trắc nghiệm trong 88,84 giây, chưa có M06 thành công. BE07 còn mở.
+
+### 04/12/2026 · INT · Đồng bộ 3 nhánh (`main`, `phat-trien-ai-backend`, `phat-trien-ui-ban-soan`) và phát hành gói PC
+
+- **Chuỗi tích hợp 3 nhánh sạch:** hợp nhất `phat-trien-ai-backend` (`9ec8ed5` -> `53ad683`, rồi `75b5c6d` -> `b41cc00`) vào `main`, đồng bộ ngược `main` sang `phat-trien-ui-ban-soan` (`3f2e076`, `d6dc3ce`, `QA06` `78da554` -> `ff4d907`), kiểm tra toàn phần rồi hợp nhất lại về `main`.
+- **Phạm vi bảo toàn bắt buộc:** giữ quyết định gỡ Phòng thi (`HTTP 410` / `303 /#home`), giữ nguyên `assets/usability.css` không nạp trong `index.html` (`0`), giữ tổng `!important` lõi (`tokens+layout+paper`) dưới ngưỡng (`12 < 30`, `assets/notebook.css = 0`), và giữ nguyên `ops/greennode/*` do `@ngocthuan1505` tự vận hành.
+- **Trạng thái kiểm thử & bàn giao:** toàn bộ `ruff`/`ty`/full `pytest` backend và `tests/*.test.mjs` + Chrome E2E (`home-animation`, `navigation-history`, `ui06-live-progress`, `ui08-studio-panel`, `ui-sheet-fixes`) được kiểm trên bản ghép cuối trước khi đóng gói ZIP PC sạch để reviewer và tester tải kiểm nghiệm.
+
+### 04/12/2026 · UI06 · Bằng chứng đọc được câu đầu trong lúc soạn
+
+Trên Chrome PC 1280×720 với FastAPI và đề mẫu, kiểm thử giữ sự kiện câu thứ hai cho tới khi câu đầu đã hiện đủ nội dung và chủ đề Đại số. Khi ấy đề chính vẫn có ba câu gốc. Sau khi nối lại, bản nháp có đúng hai câu. Ca hủy giữa chừng và ca giáo viên sửa đề khi đang chờ phản hồi cũng đạt. Sự kiện sinh đề do bộ kiểm thử mô phỏng. [Video 4,56 giây](../testing/evidence/ui06/cau-dau-truoc-khi-xong-de.webm) đã phát lại đến cuối. Hai bộ kiểm UI06 và UV64 đạt 16/16. Phần bằng chứng do ngocthuan1505 phụ trách, chờ review độc lập.

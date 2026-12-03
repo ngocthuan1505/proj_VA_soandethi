@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {spawn, execFileSync} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import fs from 'node:fs';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
@@ -17,23 +18,6 @@ import {
 import {buildDynamicQuickChips} from '../workbench.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const PYTHON_EXE = path.join(root, 'backend', '.venv', 'Scripts', 'python.exe');
-
-function stopProcess(proc) {
-  if (!proc || proc.killed || proc.exitCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => resolve();
-    proc.once('exit', done);
-    if (process.platform === 'win32' && proc.pid) {
-      try {
-        execFileSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
-      } catch {}
-    } else {
-      try { proc.kill('SIGKILL'); } catch {}
-    }
-    setTimeout(done, 1500);
-  });
-}
 
 async function closeBrowserCleanly(browser) {
   if (!browser) return;
@@ -215,41 +199,16 @@ test('W9 & W8 & CSS invariants: dynamic quick chips, không lưu placeholder, !i
 
 test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W8 (L02/L03 Ctrl+Z/Y) và W9 (quick chips)', async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-r2-ui-'));
-  const port = 43500 + Math.floor(Math.random() * 1000);
-  const base = `http://127.0.0.1:${port}`;
-  const pythonBin = fs.existsSync(PYTHON_EXE) ? PYTHON_EXE : 'python';
-  const server = spawn(
-    pythonBin,
-    ['-m', 'uvicorn', 'mach_backend.local_workspace:app', '--app-dir', path.join(root, 'backend', 'src'), '--host', '127.0.0.1', '--port', String(port)],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        MACH_DATA_DIR: dataDir,
-        PYTHONPATH: [path.join(root, 'backend', 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
-        NO_PROXY: '127.0.0.1,localhost',
-        PYTHONIOENCODING: 'utf-8',
-      },
-      stdio: 'ignore',
-      windowsHide: true,
-    },
-  );
+  const {base, stop} = await startWorkspaceServer(dataDir);
   let browser;
   const cleanup = async () => {
     await closeBrowserCleanly(browser);
-    await stopProcess(server);
+    stop();
     fs.rmSync(dataDir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
   };
-  t.after(cleanup);
+
 
   try {
-    for (let i = 0; i < 80; i += 1) {
-      try {
-        if ((await fetch(`${base}/api/status`)).ok) break;
-      } catch {}
-      await new Promise((r) => setTimeout(r, 100));
-    }
-
     const seedExam = {
       id: 'exam-r2-e2e',
       title: 'Đề kiểm tra Round 2 UI',
@@ -315,14 +274,13 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
           },
         },
       ],
-      quote: {versions: []},
       data: [],
       chat: [],
       history: [],
-      undo: [],
-      redo: [],
       appliedPrefs: [],
     };
+    // Một số đề đã lưu trước đây thiếu cả phiên bản câu và lịch sử biên tập.
+    delete seedExam.questions[1].v;
     const kvPut = await fetch(`${base}/api/kv`, {
       method: 'PUT',
       headers: {Origin: base, 'Content-Type': 'application/json'},
@@ -377,11 +335,13 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Phân tích/Phòng thi/Ma trận
+    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Ma trận & đặc tả và Phân tích chất lượng đề (bỏ Phòng thi)
     const railDirectCount = await page.locator('.design-rail > button').count();
     assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
-    assert.equal(await page.locator('.design-rail .teaching-nav-menu button').count(), 3);
+    assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(
+      buttons => buttons.map(button => button.dataset.action).sort()),
+      ['design-teaching-tools', 'exam-analytics']);
     await page.locator('.design-rail .teaching-nav > summary').click();
     await page.locator('.teaching-nav-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
@@ -396,15 +356,28 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('.paper [data-action="toggle-web-admin-header"]').click();
     assert.equal(await page.locator('.paper .school-column').count(), 0);
 
-    // W2 & W3: student mode hides 100% dual-solution-grid; teacher mode shows Markdown+KaTeX + dual-solution-grid, no XSS
+    // W2 & W3 + UI03: student mode hides 100% dual-solution-grid & q-matrix-bar; header has 0 share buttons
+    assert.equal(await page.locator('header.top [data-action="share"]').count(), 0);
+    assert.equal(await page.locator('.paper .q-matrix-bar').count(), 0);
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 0);
     assert.ok(!(await page.locator('.paper').innerText()).includes('Giải độc lập:'));
 
     await page.locator('.ux-view-tabs [data-action="view-teacher"], [data-action="view-teacher"]').first().click();
     await page.locator('.paper .dual-solution-grid').first().waitFor({state: 'visible'});
+    assert.ok((await page.locator('.paper .q-more-actions').count()) >= 1);
+    assert.deepEqual(
+      await page.locator('#q-q-r2-1 .q-more-actions-menu button').evaluateAll(btns => btns.map(b => b.dataset.action)),
+      ['q-equivalent', 'q-change-level', 'q-generate-solution'],
+    );
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 2);
-    assert.ok((await page.locator('.paper .solution-short-preview .katex').count()) >= 1);
+    assert.equal(await page.locator('.paper .solution-short-preview').count(), 0);
+    assert.ok((await page.locator('.paper .dual-solution-col.is-author .katex').count()) >= 1);
     assert.ok((await page.locator('.paper .dual-solution-grid strong').count()) >= 1);
+    assert.ok(!(await page.locator('#q-q-r2-1 .answer-area').innerText()).includes('**Bước 1:**'));
+    await page.locator('#q-q-r2-1 [data-action="toggle-solution-edit"]').first().click();
+    await page.locator('#q-q-r2-1 .solution-short-pane .tiptap').waitFor({state: 'visible'});
+    await page.locator('#q-q-r2-1 [data-action="close-solution-edit"]').click();
+    await page.locator('#q-q-r2-1 .dual-solution-col.is-author .katex').first().waitFor({state: 'visible'});
     assert.equal(await page.evaluate(() => Boolean(window.__xss1)), false);
 
     // W5 export .tex button calls POST /api/export/latex & downloads real .tex
@@ -420,6 +393,20 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.equal(latexPayload.officialHeader, true);
     assert.equal(latexPayload.headerConfig.department, 'SỞ GD&ĐT MẪU');
     assert.equal(latexPayload.headerConfig.school, 'TRƯỜNG THCS MẪU');
+    const moodleButton = page.locator('#dialog .is-teacher [data-action="export-moodle"]');
+    const capabilities = await (await fetch(base + '/api/status')).json();
+    assert.equal(await page.locator('#dialog .is-student [data-action="export-moodle"]').count(), 0);
+    if (capabilities.moodleXml) {
+      await page.locator('#export-class-label').fill('9A');
+      const [xmlDownload] = await Promise.all([page.waitForEvent('download'), moodleButton.click()]);
+      assert.match(xmlDownload.suggestedFilename(), /9A.*_GV\.xml$/);
+      const xml = fs.readFileSync(await xmlDownload.path(), 'utf8');
+      assert.ok(xml.includes('<question type="multichoice">'));
+      assert.ok(xml.includes('<question type="essay">'));
+      assert.ok(xml.includes('<graderinfo'));
+    } else {
+      assert.equal(await moodleButton.count(), 0);
+    }
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 

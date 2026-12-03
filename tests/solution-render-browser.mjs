@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {dependency,chromePath} from '../runtime.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const data=await mkdtemp(path.join(os.tmpdir(),'examaker-solution-'));
+const port=46000+Math.floor(Math.random()*1000),base=`http://127.0.0.1:${port}`;
+const server=spawn(path.join(root,'backend/.venv/Scripts/python.exe'),['-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:data,PYTHONDONTWRITEBYTECODE:'1'},stdio:'ignore',windowsHide:true});
+let browser;
+try{
+ for(let i=0;i<100;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,150));}
+ browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
+ await page.evaluate(async()=>{
+  const record=await (await fetch('/api/kv?key=state')).json();
+  const e=record.value.exams.find(e=>e.id===record.value.current),q=e.questions[0];
+  q.rule=null;q.explanation="$y' = 3x^2 - 3 > 0 \\Leftrightarrow x < -1$ hoặc $x > 1$.";
+  q.solutionSteps=[];delete q.explanationDoc;delete q.solutionStepsDoc;e.questions=[q];
+  const r=await fetch('/api/kv',{method:'PUT',headers:{'Content-Type':'application/json','If-Match':String(record.revision)},body:JSON.stringify({key:'state',value:record.value})});if(!r.ok)throw Error(await r.text());
+ });
+ await page.reload();await page.locator('.paper').waitFor();
+ await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
+ const area=page.locator('.answer-area').first();await area.scrollIntoViewIfNeeded();
+ const short=area.locator('[data-rich-field="explanation"]');await short.locator('.math-atom').first().waitFor();
+ assert.equal(await area.locator('.solution-short-preview').count(),0);
+ assert.equal(await area.locator('.solution-short-pane .rich-field-editor').count(),1);
+ await area.locator('[data-mode="steps"]').click();
+ const steps=area.locator('[data-rich-field="solutionSteps"]');
+ await steps.locator('.tiptap').waitFor();assert.ok(await steps.locator('.math-atom').count()>=2);
+ assert.equal(await area.locator('textarea[data-q-field="solutionSteps"],.solution-steps-preview').count(),0);
+ await steps.locator('.tiptap').focus();await page.keyboard.press('Control+End');
+ await page.keyboard.press('Enter');await page.keyboard.type('Ket luan.');
+ await page.locator('.header-title').click();await page.waitForTimeout(800);
+ await page.reload();await page.locator('.paper').waitFor();
+ if(!await page.locator('.answer-area').count())await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
+ await page.locator('.answer-area [data-mode="steps"]').first().click();
+ const restored=page.locator('.answer-area [data-rich-field="solutionSteps"]').first();
+ await restored.scrollIntoViewIfNeeded();await restored.locator('.tiptap').waitFor();
+ assert.ok((await restored.innerText()).includes('Ket luan.'));
+ assert.ok(await restored.locator('.math-atom').count()>=2);
+ const saved=await page.evaluate(async()=> (await (await fetch('/api/kv?key=state')).json()).value);
+ assert.ok(saved.exams.find(e=>e.id===saved.current).questions[0].solutionSteps.length>=2);
+ assert.deepEqual(errors,[]);await page.screenshot({path:path.join(data,'solution-steps.png')});
+ console.log('PASS: không lặp lời giải, công thức ngắn/từng bước và sửa-lưu-reload giữ mảng bước. Ảnh '+data);
+}finally{await browser?.close();server.kill();}

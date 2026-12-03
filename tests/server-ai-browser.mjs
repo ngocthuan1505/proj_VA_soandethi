@@ -1,18 +1,14 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {dependency,chromePath} from '../runtime.mjs';
 
-const root=fileURLToPath(new URL('../',import.meta.url));
 const data=await mkdtemp(path.join(os.tmpdir(),'mach-server-ai-'));
-const port=45000+Math.floor(Math.random()*900),base=`http://127.0.0.1:${port}`;
-const server=spawn(path.join(root,'backend','.venv','Scripts','python.exe'),['-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:data,MACH_SECRETS_FILE:path.join(data,'absent.env'),AI_GATEWAY_API_KEY:''},stdio:'ignore',windowsHide:true});
+const {base, stop} = await startWorkspaceServer(data);
 let browser;
-try{
- for(let i=0;i<100;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,150));}
+try {
  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
  const page=await browser.newPage({viewport:{width:1280,height:1050}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
@@ -32,7 +28,7 @@ try{
   await page.locator('.server-ai-panel').waitFor();
  };
  try{await openSettings();}catch(error){console.log('UI ERRORS',errors);await page.screenshot({path:path.join(data,'failed.png'),fullPage:true});console.log('Ảnh lỗi: '+path.join(data,'failed.png'));throw error;}
- await page.getByText('Máy chủ chưa có kết nối API',{exact:true}).waitFor();
+ await page.getByText('Đang chờ dịch vụ AI của hệ thống',{exact:true}).waitFor();
  await page.locator('#server-ai-form [name=key]').fill('sk-fake-browser-key');
  await page.locator('#server-ai-form [type=submit]').click();
  await page.getByText('Đã lưu. Bấm Kiểm tra kết nối để xác nhận dịch vụ phản hồi.',{exact:true}).waitFor();
@@ -65,9 +61,11 @@ try{
  await openSettings();
  assert.equal(await page.locator('#server-ai-form').count(),0);
  assert.equal(await page.locator('.server-ai-panel input[type=password]').count(),0);
- await page.getByText('Đã có cấu hình AI trên máy chủ',{exact:true}).waitFor();
+ await page.getByText('Bộ điều phối AI đã sẵn sàng',{exact:true}).waitFor();
  assert(!(await page.locator('.server-ai-panel').innerText()).includes('sk-fake-browser-key'));
  await page.screenshot({path:path.join(data,'ai-member.png'),fullPage:true});
  assert.deepEqual(errors,[]);
  console.log('PASS: form quản trị, lưu một lần, thử model và trạng thái chỉ đọc cho thành viên. API giả, không gọi AI thật. Ảnh: '+data);
-}finally{await browser?.close();server.kill();}
+} finally {
+  try { await browser?.close(); } finally { stop(); }
+}

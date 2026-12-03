@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import AIError, validate_math_markers, validate_math_structure
-from mach_backend.ai_questions import saved_answer_label
+from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.exam_spec_export import (
     _add_q4,
     _normalize_objective_question_for_label,
@@ -147,6 +147,17 @@ def _walk_rich_doc(node: Any, depth: int = 0) -> tuple[list[str], list[tuple[str
     if kind in {"paragraph", "heading", "listItem", "blockquote"} and texts:
         texts.append("\n")
     return texts, maths, table_rows
+
+
+def _rich_doc_has_image(node: Any, depth: int = 0) -> bool:
+    if not isinstance(node, dict) or depth > 64:
+        return False
+    if node.get("type") == "image":
+        return True
+    children = node.get("content")
+    if isinstance(children, list):
+        return any(_rich_doc_has_image(child, depth + 1) for child in children)
+    return False
 
 
 def _question_stem_text(question: dict[str, Any]) -> str:
@@ -303,10 +314,31 @@ def _estimate_question_height_mm(
                     height += TABLE_ROW_MIN_HEIGHT_MM * scale
                     continue
                 col_width = max(12, int(CHARS_PER_LINE * width_ratio / max(1, len(row))))
-                max_cell_lines = max(
-                    max(1, math.ceil(len(str(cell or "").strip()) / col_width)) for cell in row
-                )
-                height += max(TABLE_ROW_MIN_HEIGHT_MM, max_cell_lines * 5.8 + 2.8) * scale
+                row_height = TABLE_ROW_MIN_HEIGHT_MM * scale
+                for cell in row:
+                    if isinstance(cell, dict):
+                        if cell.get("type") == "doc":
+                            c_texts, _, c_rows = _walk_rich_doc(cell)
+                            cell_text = "".join(c_texts).strip()
+                            cell_lines = max(1, math.ceil(len(cell_text) / col_width))
+                            cell_h = (
+                                max(TABLE_ROW_MIN_HEIGHT_MM, cell_lines * 5.8 + 2.8) * scale
+                                + c_rows * TABLE_ROW_MIN_HEIGHT_MM * scale
+                            )
+                            if _rich_doc_has_image(cell):
+                                cell_h = max(cell_h, 48.0)
+                        elif "data" in cell or "src" in cell:
+                            cap = str(cell.get("caption") or "").strip()
+                            cap_h = 5.0 * scale if cap else 0.0
+                            cell_h = 48.0 + cap_h
+                        else:
+                            cell_lines = max(1, math.ceil(len(str(cell or "").strip()) / col_width))
+                            cell_h = max(TABLE_ROW_MIN_HEIGHT_MM, cell_lines * 5.8 + 2.8) * scale
+                    else:
+                        cell_lines = max(1, math.ceil(len(str(cell or "").strip()) / col_width))
+                        cell_h = max(TABLE_ROW_MIN_HEIGHT_MM, cell_lines * 5.8 + 2.8) * scale
+                    row_height = max(row_height, cell_h)
+                height += row_height
 
     # Ảnh nhúng q.images và hình hình học q.figure.
     images = question.get("images")
@@ -1606,17 +1638,33 @@ def audit_export_preflight(
             warnings.append(stale_evidence_warn)
 
         ind_check = q.get("independentCheck")
-        if isinstance(ind_check, dict) and ind_check.get("matched") is False:
-            warnings.append(
-                {
-                    "code": "independent_check_mismatch",
-                    "severity": "warning",
-                    "questionId": q_id,
-                    "ordinal": ordinal,
-                    "field": "independentCheck",
-                    "message": (f"Câu {ordinal}: kết quả giải độc lập lệch với đáp án đang lưu."),
-                }
-            )
+        if isinstance(ind_check, dict) and ind_check:
+            ind_verdict = resolve_independent_verdict(ind_check)
+            if ind_verdict == "mismatch":
+                warnings.append(
+                    {
+                        "code": "independent_check_mismatch",
+                        "severity": "warning",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "independentCheck",
+                        "message": f"Câu {ordinal}: kết quả giải độc lập lệch với đáp án đang lưu.",
+                    }
+                )
+            elif ind_verdict == "inconclusive":
+                warnings.append(
+                    {
+                        "code": "independent_check_inconclusive",
+                        "severity": "warning",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "independentCheck",
+                        "message": (
+                            f"Câu {ordinal}: kết quả giải độc lập chưa đủ căn cứ "
+                            "kết luận khớp/lệch; cần giáo viên đối chiếu."
+                        ),
+                    }
+                )
 
         # 2g. Quét thành phần OCR cần duyệt trên câu hỏi và liên kết nguồn.
         q_scan_text = _collect_question_scan_text(q)
