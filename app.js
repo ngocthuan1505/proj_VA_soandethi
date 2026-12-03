@@ -1444,7 +1444,7 @@ async function handleAction(a,n){
   const ops=Array.isArray(cog.observedOperations)?cog.observedOperations:[];
   const warnList=Array.isArray(payload?.warnings)?payload.warnings:[];
   const crit=cog.expectedCriteria||rub.expectedCriteria||{};
-  const yccdNote=String(q.requirement||crit.summary||crit.description||'').trim();
+  const yccdNote=String(q.requirement||cog.rubricReference?.declared?.learningOutcome||cog.rubricReference?.suggested?.learningOutcome||crit.summary||crit.description||'').trim();
   modal(`Đối chiếu mức nhận thức · Câu ${idx}`,`<div class="cognitive-rubric-card">
    <div class="alert ${aligned?'success':''}">${aligned?`✓ Mức khai báo (${esc(declLabel)}) phù hợp với thao tác suy luận của câu hỏi.`:esc(cog.reason||`Mức đang gắn (${declLabel}) có dấu hiệu lệch so với mức gợi ý (${sugLabel}).`)}</div>
    <div class="cognitive-rubric-meta">

@@ -1179,12 +1179,29 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
 
   const scTotal = Number(sc.totalQuestions ?? sc.total ?? totalQ) || 0;
   const scCited = Number(sc.citedQuestions ?? sc.citedCount ?? sc.coveredCount ?? 0) || 0;
-  const scUncitedList = Array.isArray(sc.uncitedQuestions)
+  const scUncitedNum =
+    typeof sc.uncitedQuestions === 'number'
+      ? sc.uncitedQuestions
+      : typeof sc.uncited === 'number'
+        ? sc.uncited
+        : null;
+  let scUncitedList = Array.isArray(sc.uncitedQuestions)
     ? sc.uncitedQuestions
     : Array.isArray(sc.uncited)
       ? sc.uncited
       : [];
-  const scUncitedCount = Number(sc.uncitedCount ?? (scUncitedList.length || Math.max(0, scTotal - scCited))) || 0;
+  const scUncitedCount = Number(sc.uncitedCount ?? scUncitedNum ?? (scUncitedList.length || Math.max(0, scTotal - scCited))) || 0;
+  if (!scUncitedList.length && scUncitedCount > 0) {
+    const issueUncited = issues.filter((it) => it && it.code === 'missing_source_citation');
+    if (issueUncited.length) {
+      scUncitedList = issueUncited;
+    } else if (exam) {
+      const clientFallbackSc = fallbackExtra?.sourceCoverage || computeClientAnalyticsSummary(exam).sourceCoverage;
+      if (Array.isArray(clientFallbackSc?.uncitedQuestions)) {
+        scUncitedList = clientFallbackSc.uncitedQuestions;
+      }
+    }
+  }
   const scPct = Math.max(
     0,
     Math.min(100, Math.round(Number(sc.coveragePercent ?? sc.percent ?? (scTotal ? (scCited / scTotal) * 100 : 0)) || 0)),
@@ -1193,7 +1210,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
   const scSources = Array.isArray(sc.bySource) ? sc.bySource : Array.isArray(sc.sources) ? sc.sources : [];
   const scWarnings = Array.isArray(sc.warnings) ? sc.warnings : [];
   const scAlertItems = [...scWarnings, ...scUncitedList.slice(0, 6)]
-    .map((item) => renderIssueRow(item, 'warning', 'uncited_question'))
+    .map((item) => renderIssueRow(item, 'warning', 'missing_source_citation'))
     .filter(Boolean)
     .join('');
 
@@ -1203,17 +1220,24 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       <span class="analytics-badge ${scTone}">${scCited}/${scTotal} câu có trích nguồn (${scPct}%)</span>
     </div>
     <div class="analytics-progress-track" aria-hidden="true"><div class="analytics-progress-fill ${scTone}" style="width:${scPct}%"></div></div>
-    ${scSources.length ? `<div class="analytics-source-chips">${scSources.map((src) => `<span class="pill">${esc(src.name || src.docName || 'Nguồn đính kèm')}: <b>${Number(src.count) || 0}</b> câu</span>`).join('')}</div>` : '<p class="hint">Chưa có câu hỏi nào gắn tài liệu nguồn trích dẫn.</p>'}
+    ${scSources.length ? `<div class="analytics-source-chips">${scSources.map((src) => `<span class="pill">${esc(src.label || src.name || src.docName || 'Nguồn đính kèm')}: <b>${Number(src.count ?? src.questionCount) || 0}</b> câu</span>`).join('')}</div>` : '<p class="hint">Chưa có câu hỏi nào gắn tài liệu nguồn trích dẫn.</p>'}
     ${scUncitedCount > 0 && !scAlertItems ? `<p class="hint">Còn ${scUncitedCount} câu chưa gắn tài liệu nguồn.</p>` : ''}
     ${scAlertItems ? `<div class="analytics-issue-list">${scAlertItems}</div>` : ''}
   </section>`;
 
   const mbLevels = Array.isArray(mb.levels) ? mb.levels : Array.isArray(mb.byLevel) ? mb.byLevel : [];
   const mbRows = Array.isArray(mb.rows) ? mb.rows : Array.isArray(mb.topics) ? mb.topics : [];
-  const mbWarnings = Array.isArray(mb.warnings) ? mb.warnings : Array.isArray(mb.alerts) ? mb.alerts : [];
+  const explicitMbWarnings = Array.isArray(mb.warnings) ? mb.warnings : Array.isArray(mb.alerts) ? mb.alerts : [];
+  const issueMbWarnings = issues.filter((it) =>
+    it && ['matrix_level_mismatch', 'cognitive_imbalance', 'cognitive_verb_mismatch'].includes(it.code),
+  );
+  const mbWarnings = explicitMbWarnings.length ? explicitMbWarnings : issueMbWarnings;
+  const lvTargetVal = (lv) => Number(lv?.targetCount ?? lv?.target ?? lv?.expected ?? 0) || 0;
+  const lvActualVal = (lv) => Number(lv?.actualCount ?? lv?.actual ?? lv?.count ?? 0) || 0;
+  const lvDeltaVal = (lv) => Number(lv?.deltaCount ?? lv?.delta ?? (lvActualVal(lv) - lvTargetVal(lv))) || 0;
   const hasMatrixData = Boolean(
     mb.hasMatrix ??
-      (mbLevels.some((lv) => Number(lv.target ?? lv.expected ?? 0) > 0) || mbRows.length > 0),
+      (mbLevels.some((lv) => lvTargetVal(lv) > 0) || mbRows.length > 0),
   );
   const mbBalanced =
     typeof mb.balanced === 'boolean'
@@ -1221,7 +1245,8 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       : mb.status === 'balanced'
         ? true
         : hasMatrixData
-          ? mbLevels.every((lv) => Number(lv.delta ?? (Number(lv.actual ?? 0) - Number(lv.target ?? lv.expected ?? 0))) === 0)
+          ? mbLevels.every((lv) => lvDeltaVal(lv) === 0) &&
+            mbRows.every((row) => Number(row?.deltaCount ?? row?.delta ?? ((Number(row?.actualCount ?? row?.actual ?? 0) || 0) - (Number(row?.targetCount ?? row?.target ?? 0) || 0))) === 0)
           : null;
   const mbBadgeCls = !hasMatrixData ? 'is-warn' : mbBalanced ? 'is-good' : 'is-warn';
   const mbBadgeText = !hasMatrixData ? 'Chưa khai báo ma trận' : mbBalanced ? 'Cân đối ma trận' : 'Lệch so với ma trận';
@@ -1233,11 +1258,17 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       <span class="analytics-badge ${mbBadgeCls}">${esc(mbBadgeText)}</span>
     </div>
     ${hasMatrixData && mbLevels.length ? `<table class="analytics-balance-table"><thead><tr><th>Mức nhận thức</th><th class="num">Hiện có</th><th class="num">Ma trận</th><th class="num">Chênh</th></tr></thead><tbody>${mbLevels.map((lv, idx) => {
-      const target = Number(lv.target ?? lv.expected ?? 0) || 0;
-      const actual = Number(lv.actual ?? lv.count ?? 0) || 0;
-      const d = Number(lv.delta ?? (actual - target)) || 0;
+      const target = lvTargetVal(lv);
+      const actual = lvActualVal(lv);
+      const d = lvDeltaVal(lv);
       const dStr = d > 0 ? `+${d}` : String(d);
-      return `<tr><td>${esc(lv.label || LEVELS[lv.level ?? idx] || '')}</td><td class="num">${actual}</td><td class="num">${target}</td><td class="num">${d === 0 ? 'Khớp' : esc(dStr)}</td></tr>`;
+      return `<tr><td>${esc(lv.levelName || lv.label || LEVELS[lv.level ?? idx] || '')}</td><td class="num">${actual}</td><td class="num">${target}</td><td class="num">${d === 0 ? 'Khớp' : esc(dStr)}</td></tr>`;
+    }).join('')}</tbody></table>` : hasMatrixData && mbRows.length ? `<table class="analytics-balance-table"><thead><tr><th>Chủ đề ma trận</th><th class="num">Hiện có</th><th class="num">Ma trận</th><th class="num">Chênh</th></tr></thead><tbody>${mbRows.map((row) => {
+      const target = lvTargetVal(row);
+      const actual = lvActualVal(row);
+      const d = lvDeltaVal(row);
+      const dStr = d > 0 ? `+${d}` : String(d);
+      return `<tr><td>${esc(row.topic || row.name || 'Chủ đề')}</td><td class="num">${actual}</td><td class="num">${target}</td><td class="num">${d === 0 ? 'Khớp' : esc(dStr)}</td></tr>`;
     }).join('')}</tbody></table>` : '<p class="hint">Chưa có ma trận mục tiêu để đối chiếu cân đối câu hỏi.</p>'}
     ${mbAlertItems ? `<div class="analytics-issue-list">${mbAlertItems}</div>` : ''}
   </section>`;

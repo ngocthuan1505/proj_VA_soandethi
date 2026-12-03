@@ -228,6 +228,79 @@ test('FINAL04 Unit 5: formatFriendlyFileSize, preflight jump & analytics sourceC
   assert.ok(!EXPORT_HISTORY_SCOPE_NOTICE.includes('exam_exports'));
 });
 
+test('FINAL04 Unit 6: renderAnalyticsModalHTML tương thích đúng schema FINAL02 (bySource[].label, uncitedQuestions int, actualCount/targetCount/deltaCount)', () => {
+  const exam = {
+    docs: [{id: 'd1', name: 'SGK Toán 9.pdf'}],
+    questions: [
+      {id: 'q1', v: 1, type: 'mcq', stem: 'Câu 1', options: ['a', 'b'], answer: 0, topic: 'Hàm số', level: 0, points: 1, source: {docId: 'd1'}},
+      {id: 'q2', v: 1, type: 'mcq', stem: 'Câu 2', options: ['a', 'b'], answer: 1, topic: 'Hàm số', level: 0, points: 1, source: {docId: 'd1'}},
+      {id: 'q3', v: 1, type: 'mcq', stem: 'Câu 3', options: ['a', 'b'], answer: 0, topic: 'Hàm số', level: 1, points: 1, source: null},
+    ],
+  };
+
+  const final02Report = {
+    readinessScore: 76,
+    totalQuestions: 3,
+    totalPoints: 3,
+    targetPoints: 10,
+    pointsDelta: -7,
+    estimatedMinutes: 5,
+    examMinutes: 45,
+    approvedCount: 0,
+    levelDistribution: [
+      {level: 0, label: 'Nhận biết', count: 2, points: 2, percent: 66.7},
+      {level: 1, label: 'Thông hiểu', count: 1, points: 1, percent: 33.3},
+      {level: 2, label: 'Vận dụng', count: 0, points: 0, percent: 0},
+      {level: 3, label: 'Vận dụng cao', count: 0, points: 0, percent: 0},
+    ],
+    typeDistribution: [{type: 'mcq', label: 'Trắc nghiệm', count: 3, points: 3}],
+    answerDistribution: {A: 2, B: 1, C: 0, D: 0, totalMcq: 3, maxStreak: 1, imbalanced: false, streakQuestions: []},
+    duplicates: [],
+    sourceCoverage: {
+      totalQuestions: 3,
+      citedQuestions: 2,
+      uncitedQuestions: 1,
+      coveragePercent: 66.7,
+      bySource: [{docId: 'd1', label: 'SGK Toán 9.pdf', count: 2}],
+    },
+    matrixBalance: {
+      hasMatrix: true,
+      balanced: false,
+      levels: [
+        {level: 0, label: 'Nhận biết', actualCount: 2, targetCount: 1, deltaCount: 1},
+        {level: 1, label: 'Thông hiểu', actualCount: 1, targetCount: 2, deltaCount: -1},
+      ],
+      rows: [{topic: 'Hàm số', actualCount: 3, targetCount: 3, deltaCount: 0}],
+    },
+    issues: [
+      {
+        severity: 'info',
+        code: 'missing_source_citation',
+        questionId: 'q3',
+        questionNumber: 3,
+        questionIndex: 2,
+        message: 'Câu 3 chưa gắn tài liệu nguồn trích dẫn.',
+      },
+      {
+        severity: 'warning',
+        code: 'matrix_level_mismatch',
+        message: 'Mức Nhận biết đang dư 1 câu so với ma trận.',
+      },
+    ],
+  };
+
+  const html = renderAnalyticsModalHTML(final02Report, exam);
+  assert.ok(html.includes('SGK Toán 9.pdf'), 'Phải đọc src.label từ FINAL02 bySource');
+  assert.ok(!html.includes('Nguồn đính kèm'), 'Không được rơi về nhãn dự phòng khi có label');
+  assert.ok(html.includes('2/3 câu có trích nguồn (67%)'));
+  assert.ok(html.includes('data-analytics-source-coverage'));
+  assert.match(html, /data-analytics-source-coverage[\s\S]*data-action="jump-issue-question"[\s\S]*Đến Câu 3 →/);
+  assert.ok(html.includes('Lệch so với ma trận'));
+  assert.ok(html.includes('<td class="num">2</td><td class="num">1</td><td class="num">+1</td>'));
+  assert.ok(html.includes('<td class="num">1</td><td class="num">2</td><td class="num">-1</td>'));
+  assert.ok(html.includes('Mức Nhận biết đang dư 1 câu so với ma trận.'));
+});
+
 test('FINAL04 Guard: Không còn chuỗi thuật ngữ dev lộ ra UI trong các tệp nguồn sở hữu', async () => {
   const mvpSrc = await fs.promises.readFile(path.join(root, 'mvp.js'), 'utf8');
   const appSrc = await fs.promises.readFile(path.join(root, 'app.js'), 'utf8');
@@ -457,6 +530,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => document.querySelector('#dialog[open] .cognitive-rubric-card') !== null);
     const rubricHtml = await page.locator('#dialog .cognitive-rubric-card').textContent();
     assert.ok(rubricHtml.includes('Khai báo:') && rubricHtml.includes('Gợi ý:'));
+    assert.ok(rubricHtml.includes('Yêu cầu cần đạt (YCCĐ):'), `Phải hiển thị YCCĐ từ BE04 rubricReference: ${rubricHtml}`);
     await page.click('#dialog [data-action="close"]');
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
