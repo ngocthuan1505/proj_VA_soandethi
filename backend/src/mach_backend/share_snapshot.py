@@ -50,7 +50,11 @@ def rich_copy(node, *, depth=0, budget=None):
             result["attrs"]["colwidth"] = widths[:]
     if "content" in node:
         result["content"] = [
-            rich_copy(child, depth=depth + 1, budget=budget) for child in node["content"]
+            rich_copy(child, depth=depth + 1, budget=budget)
+            for child in node["content"]
+            if not (
+                isinstance(child, dict) and child.get("type") == "text" and child.get("text") == ""
+            )
         ]
     if "marks" in node:
         result["marks"] = []
@@ -151,7 +155,11 @@ def _copy_independent_check(raw: Any) -> dict[str, Any] | None:
     """Chỉ sao chép các trường hợp lệ của independentCheck cho bản giáo viên."""
     if not isinstance(raw, dict):
         return None
-    out: dict[str, Any] = fields(raw, "provider model solution matched uncertain")
+    out: dict[str, Any] = fields(
+        raw,
+        "provider model modelFamily generatorFamily crossFamily sameFamilyFallback "
+        "solution verdict matched uncertain reason",
+    )
     ans = raw.get("answer")
     if ans is None or type(ans) in {str, int, float, bool}:
         out["answer"] = ans
@@ -222,8 +230,20 @@ def snapshot(exam, answers):
                 "explanationDoc",
                 "answerText",
                 "truthValues",
+                "solution",
+                "solutionDoc",
+                "solutionStepsDoc",
                 "evidence",
                 "approval",
+                "comments",
+                "comment",
+                "teacherNote",
+                "reviewNotes",
+                "graderNote",
+                "draftWarnings",
+                "isDraft",
+                "aiNotes",
+                "verification",
             ):
                 q.pop(secret_field, None)
             if uses_table(original):
@@ -305,8 +325,20 @@ def snapshot(exam, answers):
                     "explanationDoc",
                     "answerText",
                     "truthValues",
+                    "solution",
+                    "solutionDoc",
+                    "solutionStepsDoc",
                     "evidence",
                     "approval",
+                    "comments",
+                    "comment",
+                    "teacherNote",
+                    "reviewNotes",
+                    "graderNote",
+                    "draftWarnings",
+                    "isDraft",
+                    "aiNotes",
+                    "verification",
                 ):
                     q.pop(hidden_key, None)
                 q["answer"] = None
@@ -316,6 +348,28 @@ def snapshot(exam, answers):
                 q["rubric"] = []
                 q["check"] = None
             result["questions"].append(q)
+        if not answers:
+            for top_secret in (
+                "markingGuidance",
+                "draftWarnings",
+                "isDraft",
+                "notes",
+                "comments",
+                "comment",
+                "teacherNote",
+                "reviewNotes",
+                "graderNote",
+                "aiNotes",
+                "aiPendingPatch",
+                "aiPlan",
+                "aiClarification",
+                "activeAIJob",
+                "answerKey",
+                "studio",
+                "studioArtifacts",
+                "draftQuiz",
+            ):
+                result.pop(top_secret, None)
         if len(json.dumps(result, ensure_ascii=False, allow_nan=False)) > 25_000_000:
             raise AIError("export_limit", "Bản chia sẻ vượt 25 MB.")
         return result

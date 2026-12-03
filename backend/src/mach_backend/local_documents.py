@@ -15,7 +15,7 @@ import tempfile
 import unicodedata
 import zipfile
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
@@ -23,8 +23,13 @@ from pypdf import PdfReader, apply_configuration
 from pypdf.errors import PyPdfError
 
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import saved_answer, saved_answer_label
-from mach_backend.export_assets import render_assets
+from mach_backend.ai_questions import (
+    resolve_independent_verdict,
+    saved_answer,
+    saved_answer_label,
+)
+from mach_backend.ai_router import attach_error_diagnostic
+from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
 from mach_backend.page_geometry import page_geometry
@@ -37,12 +42,14 @@ from mach_backend.word_export import (
     export_inputs,
     field_document,
     format_draft_warning,
+    format_option_verdict_text,
     format_points_vi,
     image_bytes,
     match_question_warnings,
     math_parts,
     normalize_draft_warnings,
     recipient_line,
+    resolve_linked_data_labels,
     resolve_question_passage,
     uses_table,
     watermark_image_bytes,
@@ -61,6 +68,7 @@ SLIDE_PART = re.compile(r"ppt/slides/slide\d+\.xml")
 class Page(TypedDict):
     number: int
     text: str
+    title: NotRequired[str]
 
 
 def pdf_pages(data):
@@ -104,6 +112,96 @@ def pdf_pages(data):
         raise AIError(
             "invalid_document", "Không đọc được PDF hoặc tệp quá phức tạp. Hãy lưu lại PDF rồi thử."
         ) from None
+
+
+def xlsx_pages(data: bytes) -> list[Page]:
+    """Đọc workbook Excel thành các trang văn bản theo từng worksheet, không thực thi macro."""
+
+    def local_name(element: ET.Element) -> str:
+        return element.tag.rsplit("}", 1)[-1]
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = set(archive.namelist())
+            if "xl/workbook.xml" not in names:
+                raise ValueError
+            if sum(info.file_size for info in archive.infolist()) > MAX_DOCUMENT:
+                raise AIError("document_limit", "Workbook giải nén vượt giới hạn 15 MB.")
+            strings: list[str] = []
+            if "xl/sharedStrings.xml" in names:
+                root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                strings = [
+                    "".join(part.text or "" for part in item.iter() if local_name(part) == "t")
+                    for item in root.iter()
+                    if local_name(item) == "si"
+                ]
+            workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+            relations = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+            targets = {
+                item.attrib["Id"]: item.attrib["Target"]
+                for item in relations
+                if item.get("TargetMode") != "External"
+            }
+            pages: list[Page] = []
+            total_chars = 0
+            sheets = [item for item in workbook.iter() if local_name(item) == "sheet"]
+            if not 1 <= len(sheets) <= 100:
+                raise AIError("document_limit", "Workbook cần có từ 1 đến 100 trang tính.")
+            for number, sheet in enumerate(sheets, 1):
+                relation_id = next(
+                    (value for key, value in sheet.attrib.items() if key.endswith("}id")), None
+                )
+                target = targets.get(relation_id or "")
+                if not target:
+                    continue
+                part = posixpath.normpath(
+                    target.lstrip("/") if target.startswith("/") else "xl/" + target
+                )
+                if not part.startswith("xl/worksheets/") or part not in names:
+                    continue
+                root = ET.fromstring(archive.read(part))
+                rows: list[str] = []
+                for row in root.iter():
+                    if local_name(row) != "row":
+                        continue
+                    values: list[str] = []
+                    for cell in row.iter():
+                        if local_name(cell) != "c":
+                            continue
+                        value = next((item for item in cell if local_name(item) == "v"), None)
+                        inline = next((item for item in cell if local_name(item) == "is"), None)
+                        raw = "" if value is None else value.text or ""
+                        if cell.get("t") == "s" and raw.isdigit():
+                            index = int(raw)
+                            raw = strings[index] if index < len(strings) else ""
+                        elif inline is not None:
+                            raw = "".join(
+                                text.text or "" for text in inline.iter() if local_name(text) == "t"
+                            )
+                        values.append(raw.strip())
+                    while values and not values[-1]:
+                        values.pop()
+                    if values and any(values):
+                        rows.append("\t".join(values))
+                text = "\n".join(rows)
+                total_chars += len(text)
+                if total_chars > 200000:
+                    raise AIError(
+                        "document_limit",
+                        "Workbook vượt 200.000 ký tự. Chia nhỏ tệp trước khi nhập.",
+                    )
+                pages.append(
+                    {
+                        "number": number,
+                        "title": str(sheet.get("name") or f"Trang tính {number}"),
+                        "text": text,
+                    }
+                )
+            return pages
+    except AIError:
+        raise
+    except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, OSError):
+        raise AIError("invalid_document", "Không đọc được workbook Excel (.xlsx).") from None
 
 
 def pptx_slides(archive):
@@ -218,11 +316,7 @@ def extract_text(name, data_url, *, keep_scan=False):
                 )
             pages = [{"number": 1, "text": ""}]
         elif ext == ".xlsx":
-            raise AIError(
-                "unsupported_document",
-                "Tệp Excel (.xlsx) dùng để nhập bảng ma trận. "
-                "Hãy mở Ma trận → Nhập ma trận từ file để nạp tệp này.",
-            )
+            pages = xlsx_pages(data)
         elif ext in {".docx", ".pptx"}:
             try:
                 with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -525,15 +619,56 @@ _STUDENT_REDACTED_QUESTION_FIELDS = frozenset(
         "truthValues",
         "explanation",
         "explanationDoc",
+        "solution",
+        "solutionDoc",
         "solutionSteps",
+        "solutionStepsDoc",
         "rubric",
         "evidence",
         "check",
         "approval",
         "independentCheck",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "draftWarnings",
+        "isDraft",
+        "aiNotes",
+        "verification",
     }
 )
-_STUDENT_REDACTED_EXAM_FIELDS = frozenset({"chat", "history", "undo", "redo", "draftWarnings"})
+_STUDENT_REDACTED_EXAM_FIELDS = frozenset(
+    {
+        "chat",
+        "history",
+        "undo",
+        "redo",
+        "draftWarnings",
+        "isDraft",
+        "markingGuidance",
+        "notes",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "aiNotes",
+        "aiPendingPatch",
+        "aiPlan",
+        "aiClarification",
+        "activeAIJob",
+        "aiConfig",
+        "apiKey",
+        "secret",
+        "token",
+        "answerKey",
+        "studio",
+        "studioArtifacts",
+        "draftQuiz",
+    }
+)
 
 
 def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
@@ -565,6 +700,7 @@ def exam_html(
     is_draft: bool = False,
     draft_warnings: list[dict[str, Any]] | None = None,
     audio_urls: dict[str, str] | None = None,
+    header_config: dict[str, Any] | None = None,
 ):
     figures = list(figures or [])
     if (
@@ -602,11 +738,65 @@ def exam_html(
             f'<p class="draft-banner-title">{plain(DRAFT_BANNER_TITLE)}</p>'
             f"{summary_html}</div>"
         )
+    raw_layout = exam.get("layout")
+    layout_cfg: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
+    raw_layout_hc = layout_cfg.get("headerConfig")
+    layout_hc: dict[str, Any] = raw_layout_hc if isinstance(raw_layout_hc, dict) else {}
+    merged_hc: dict[str, Any] = {
+        **layout_hc,
+        **(header_config if isinstance(header_config, dict) else {}),
+    }
+    explicit_official = (
+        bool(merged_hc["officialHeader"])
+        if "officialHeader" in merged_hc and merged_hc["officialHeader"] is not None
+        else (
+            bool(layout_cfg["officialHeader"])
+            if "officialHeader" in layout_cfg and layout_cfg["officialHeader"] is not None
+            else None
+        )
+    )
+    suppress_admin_header = explicit_official is False
+    dept_raw = merged_hc.get("department") if "department" in merged_hc else exam.get("department")
+    school_raw = merged_hc.get("school") if "school" in merged_hc else exam.get("school")
+    dept_text = "" if suppress_admin_header else str(dept_raw or "").strip()
+    school_text = "" if suppress_admin_header else str(school_raw or "").strip()
+    hc_variant = (
+        merged_hc.get("variantCode")
+        if "variantCode" in merged_hc and merged_hc.get("variantCode") is not None
+        else None
+    )
+    variant_code = str(
+        hc_variant if hc_variant is not None else (exam.get("variantCode") or "")
+    ).strip()
+    title_text = str(exam.get("title") or "")
+    subject_text = str(exam.get("subject") or "").strip()
+    grade_text = str(exam.get("grade") or "").strip()
+    minutes_text = str(exam.get("minutes") or "").strip()
+    meta_parts = [
+        part
+        for part in (
+            f"Môn {plain(subject_text)}" if subject_text else "",
+            f"Lớp {plain(grade_text)}" if grade_text else "",
+            f"{plain(minutes_text)} phút" if minutes_text else "",
+        )
+        if part
+    ]
+    admin_parts = []
+    if explicit_official and dept_text:
+        admin_parts.append(f'<p class="exam-dept">{inline_html(dept_text)}</p>')
+    if school_text:
+        admin_parts.append(f'<p class="exam-school">{inline_html(school_text)}</p>')
+    variant_html = (
+        f'<p class="exam-variant"><b>Mã đề {plain(variant_code)}</b></p>'
+        if variant_code and f"Mã đề {variant_code}" not in title_text
+        else ""
+    )
     body = (
         banner_html
-        + f"<h1>{inline_html(exam.get('title'))}</h1><p>{inline_html(exam.get('school'))}</p>"
-        f"<p>Môn {plain(exam.get('subject'))} · Lớp {plain(exam.get('grade'))}"
-        f" · {plain(exam.get('minutes'))} phút</p>"
+        + "".join(admin_parts)
+        + f"<h1>{inline_html(exam.get('title'))}</h1>"
+        + (f"<p>{' · '.join(meta_parts)}</p>" if meta_parts else "")
+        + variant_html
     )
     body += f"<p>{plain(recipient_line(teacher))}</p><p>{inline_html(exam.get('instructions'))}</p>"
     if exam.get("audio"):
@@ -629,11 +819,12 @@ def exam_html(
         )
     if has_table:
         if not figures:
-            raise AIError("unsupported_export", "Thiếu bản dựng biểu đồ Bảng 1; không bỏ dữ kiện.")
+            raise AIError("unsupported_export", "Thiếu bản dựng biểu đồ số liệu; không bỏ dữ kiện.")
+        table_title, chart_caption, col_headers = resolve_linked_data_labels(exam)
         body += (
             '<section class="linked-data" data-exam-linked-data>'
-            "<p><b>Bảng 1. Dữ kiện liên kết</b></p>"
-            "<table><tr><th>Mục</th><th>Giá trị</th></tr>"
+            f"<p><b>{inline_html(table_title)}</b></p>"
+            f"<table><tr><th>{plain(col_headers[0])}</th><th>{plain(col_headers[1])}</th></tr>"
         )
         body += "".join(
             "<tr><td>" + plain(row["label"]) + "</td><td>" + plain(row["value"]) + "</td></tr>"
@@ -642,7 +833,7 @@ def exam_html(
         body += (
             "</table><figure>"
             + figures.pop(0)["svg"]
-            + "<figcaption>Biểu đồ dữ kiện Bảng 1</figcaption></figure></section>"
+            + f"<figcaption>{plain(chart_caption)}</figcaption></figure></section>"
         )
     layout = exam.get("layout") or {}
     mcq_two_cols = layout.get("mcqColumns") == 2
@@ -706,8 +897,10 @@ def exam_html(
         gid = str(q.get("groupId") if q.get("groupId") is not None else "").strip()
         passage_key = html.escape(f"p:{pid}" if pid else f"g:{gid}" if gid else f"q:{i}")
         passage = resolve_question_passage(q, passages_catalog, rendered_passages)
+        has_page_break = bool(q.get("pageBreak"))
         if passage is not None:
-            body += f'<div class="passage" data-exam-passage="{passage_key}">'
+            passage_cls = "passage page-break" if has_page_break else "passage"
+            body += f'<div class="{passage_cls}" data-exam-passage="{passage_key}">'
             if passage["title"]:
                 body += f"<b>{inline_html(passage['title'])}</b>"
             if passage["lead"]:
@@ -718,7 +911,7 @@ def exam_html(
                 body += f"<p>{inline_html(passage['text'])}</p>"
             body += "</div>"
         score = " (" + plain(points(q["points"])) + ")" if q.get("points") is not None else ""
-        page_class = ' class="page-break"' if q.get("pageBreak") else ""
+        page_class = ' class="page-break"' if (has_page_break and passage is None) else ""
         slide_attr = ""
         if presenting:
             slide_attr = (
@@ -781,13 +974,15 @@ def exam_html(
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
+            q_type_opt = str(q.get("type") or "mcq").strip().lower()
+            list_type = "a" if q_type_opt == "truefalse" else "A"
             opt_class = (
                 ' class="mcq-cols-2"'
-                if mcq_two_cols and q.get("type", "mcq") == "mcq" and len(q["options"]) == 4
+                if mcq_two_cols and q_type_opt == "mcq" and len(q["options"]) == 4
                 else ""
             )
             body += (
-                f'<ol type="A"{opt_class}>'
+                f'<ol type="{list_type}"{opt_class}>'
                 + "".join(
                     "<li>" + field(o, docs[j] if j < len(docs) else None) + "</li>"
                     for j, o in enumerate(q["options"])
@@ -840,6 +1035,85 @@ def exam_html(
                     )
                     + "</ul>"
                 )
+            ind = q.get("independentCheck")
+            if isinstance(ind, dict) and ind:
+                ind_verdict = resolve_independent_verdict(ind)
+                provider = str(ind.get("provider") or "").strip()
+                model = str(ind.get("model") or "").strip()
+                model_family = str(ind.get("modelFamily") or "").strip()
+                source_parts = [p for p in (provider, model) if p]
+                if (
+                    model_family
+                    and model_family.casefold()
+                    not in {"unknown", "local_verifier", "local_arithmetic"}
+                    and all(model_family.casefold() not in p.casefold() for p in source_parts)
+                ):
+                    source_parts.append(f"họ {model_family}")
+                source_model = " · ".join(source_parts)
+                status_label = (
+                    "Khớp đáp án"
+                    if ind_verdict == "matched"
+                    else (
+                        "Lệch đáp án"
+                        if ind_verdict == "mismatch"
+                        else "Chưa đủ căn cứ (cần giáo viên đối chiếu)"
+                    )
+                )
+                ind_parts = [
+                    '<p class="ind-check-head"><b>Đối chiếu giải độc lập'
+                    + (f" ({plain(source_model)})" if source_model else "")
+                    + f":</b> <i>{plain(status_label)}</i></p>"
+                ]
+                raw_ind_ans = ind.get("answer")
+                if raw_ind_ans is not None:
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    if q_type_norm == "mcq" and type(raw_ind_ans) is int and 0 <= raw_ind_ans < 8:
+                        ind_ans_html = plain(chr(65 + raw_ind_ans))
+                    elif q_type_norm == "truefalse" and isinstance(raw_ind_ans, (list, tuple)):
+                        ind_ans_html = plain(
+                            " · ".join(
+                                f"{chr(97 + idx)}) {'Đúng' if val else 'Sai'}"
+                                for idx, val in enumerate(raw_ind_ans[:4])
+                            )
+                        )
+                    else:
+                        ind_ans_text = str(raw_ind_ans).strip()
+                        ind_ans_html = field(ind_ans_text, None) if ind_ans_text else ""
+                    if ind_ans_html:
+                        ind_parts.append(
+                            f'<div class="ind-check-row"><b>Kết quả đối chiếu:</b> '
+                            f"{ind_ans_html}</div>"
+                        )
+                ind_sol = str(ind.get("solution") or ind.get("explanation") or "").strip()
+                if ind_sol:
+                    ind_parts.append(
+                        f'<div class="ind-check-row"><b>Lời giải đối chiếu:</b> '
+                        f"{field(ind_sol, None)}</div>"
+                    )
+                ind_reason = str(ind.get("reason") or "").strip()
+                if ind_reason and ind_reason not in ind_sol:
+                    ind_parts.append(
+                        f'<div class="ind-check-reason"><b>Ghi chú đối chiếu:</b> '
+                        f"{field(ind_reason, None)}</div>"
+                    )
+                verdicts = ind.get("optionVerdicts")
+                if isinstance(verdicts, list) and verdicts:
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    verdict_parts = [
+                        format_option_verdict_text(v_idx, v, q_type=q_type_norm)
+                        for v_idx, v in enumerate(verdicts)
+                        if v is not None and str(v).strip()
+                    ]
+                    verdict_str = "; ".join(part for part in verdict_parts if part)
+                    if verdict_str:
+                        ind_parts.append(
+                            f'<div class="ind-check-row"><b>Nhận định phương án:</b> '
+                            f"{field(verdict_str, None)}</div>"
+                        )
+                body += (
+                    f'<div class="independent-check is-{ind_verdict}" '
+                    f'data-independent-verdict="{ind_verdict}">' + "".join(ind_parts) + "</div>"
+                )
             approval, verification = q.get("approval") or {}, q.get("check") or {}
             approved = q.get("v") is not None and (
                 (approval.get("version") == q["v"] and approval.get("status") == "approved")
@@ -884,7 +1158,19 @@ def exam_html(
             latex = html.unescape(match["text"].replace("<br>", "\n"))
             mathml = rendered_math.get(latex)
             if mathml is None:
-                raise AIError("export_render_failed", "Thiếu công thức đã dựng; chưa xuất tệp.")
+                err = AIError(
+                    "export_render_failed",
+                    "Thiếu công thức đã dựng; chưa xuất tệp.",
+                    http_status=502,
+                )
+                attach_error_diagnostic(
+                    err,
+                    {
+                        "stage": "embed_math",
+                        "missingLatex": latex[:80],
+                    },
+                )
+                raise err
             if match["display"] == "true":
                 mathml = mathml.replace("<math ", '<math display="block" ', 1)
             return mathml
@@ -970,7 +1256,21 @@ def exam_html(
         "white-space:pre-wrap;tab-size:4;overflow-wrap:normal;word-break:normal}"
         ".passage{border:1px solid #cbd5e1;border-left:4px solid #0f4c81;background:#f8fafc;"
         "padding:10px 14px;border-radius:6px;margin:12px 0}"
-        ".passage-lead{margin:4px 0}"
+        + (
+            ".independent-check{border:1px solid #cbd5e1;border-left:4px solid #0f4c81;"
+            "background:#f8fafc;padding:8px 12px;border-radius:6px;margin:8px 0;"
+            "font-size:11.5pt;break-inside:avoid}"
+            ".independent-check.is-matched{border-left-color:#15803d;background:#f0fdf4}"
+            ".independent-check.is-mismatch{border-left-color:#b45309;background:#fffbeb}"
+            ".independent-check.is-inconclusive{border-left-color:#64748b;background:#f8fafc}"
+            ".independent-check p{margin:3px 0}"
+            ".ind-check-row p,.ind-check-reason p{display:inline;margin:0}"
+            ".ind-check-head{color:#0f4c81}"
+            ".ind-check-reason{color:#475569;font-size:10.5pt;margin:3px 0}"
+            if teacher
+            else ""
+        )
+        + ".passage-lead{margin:4px 0}"
         ".exam-part-heading,.choice-track-heading{font-size:1.08em;font-weight:700;"
         "color:#0f4c81;margin:16px 0 8px;break-after:avoid}"
         ".choice-track-banner{border:2px solid #0f4c81;background:#eff6ff;color:#0f172a;"
@@ -983,7 +1283,7 @@ def exam_html(
         + "}"
         ".page-break{break-before:page}"
         "@media print{body{margin:0;max-width:none}section,ol,ul{break-inside:avoid}"
-        ".rubric-title{break-after:avoid}}"
+        ".passage{break-inside:avoid;break-after:avoid}.rubric-title{break-after:avoid}}"
         + (
             ".draft-banner{border:2px solid #b45309;background:#fffbeb;color:#78350f;"
             "padding:10px 14px;margin:12px 0;border-radius:6px}"
@@ -2173,11 +2473,14 @@ def export_variant_pack(payload, directory, origin):
             list(dict.fromkeys(all_formulas)), unique_figures, chrome_path()
         )
         fig_by_key = dict(zip(unique_fig_keys, shared_rendered.get("figures") or [], strict=True))
-    with tempfile.TemporaryDirectory(prefix="ma-de-", dir=directory) as temp:
+    with tempfile.TemporaryDirectory(
+        prefix="ma-de-", dir=directory, ignore_cleanup_errors=True
+    ) as temp:
         staging = Path(temp)
         bundle = staging / name
         with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for i, variant in enumerate(student_variants):
+                variant_code = str(101 + i)
                 variant_rendered = (
                     {
                         "math": shared_rendered["math"],
@@ -2188,13 +2491,30 @@ def export_variant_pack(payload, directory, origin):
                     if shared_rendered is not None
                     else None
                 )
-                result = export_file(
-                    {"type": "exam", "exam": variant, "format": format_},
-                    staging,
-                    origin,
-                    _rendered_assets=variant_rendered,
-                )
-                archive.write(staging / result["filename"], f"HOC_SINH/Ma_{101 + i}.{format_}")
+                try:
+                    result = export_file(
+                        {"type": "exam", "exam": variant, "format": format_},
+                        staging,
+                        origin,
+                        _rendered_assets=variant_rendered,
+                    )
+                except AIError as err:
+                    diag = err.__dict__.get("diagnostic")
+                    if isinstance(diag, dict):
+                        err.__dict__["diagnostic"] = {
+                            **diag,
+                            "variantCode": variant_code,
+                            "packFormat": format_,
+                        }
+                    else:
+                        err.__dict__["diagnostic"] = {
+                            "stage": "variant_pack",
+                            "variantCode": variant_code,
+                            "packFormat": format_,
+                            "cause": str(err)[:350],
+                        }
+                    raise
+                archive.write(staging / result["filename"], f"HOC_SINH/Ma_{variant_code}.{format_}")
             archive.writestr("GIAO_VIEN/Doi_chieu_dap_an.html", answer_key)
         bundle.replace(target)
     return {"filename": name, "bytes": target.stat().st_size, "url": "/api/exports/" + name}
@@ -2247,6 +2567,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
     is_teacher = payload.get("teacher") is True
     is_draft = False
     draft_warnings: list[dict[str, Any]] | None = None
+    export_hc: dict[str, Any] = {}
     if kind == "variant-pack":
         return export_variant_pack(payload, directory, origin)
     if kind == "exam":
@@ -2276,6 +2597,14 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
             draft_warnings = normalize_draft_warnings(raw_warnings)
         elif is_teacher:
             draft_warnings = _collect_uc8_uc9_draft_warnings(exam)
+        raw_hc = (
+            payload.get("headerConfig")
+            if isinstance(payload.get("headerConfig"), dict)
+            else payload.get("header_config")
+        )
+        export_hc: dict[str, Any] = dict(raw_hc) if isinstance(raw_hc, dict) else {}
+        if "officialHeader" in payload and payload["officialHeader"] is not None:
+            export_hc["officialHeader"] = bool(payload["officialHeader"])
         rendered = {"figures": [], "math": {}}
         if format_ != "docx":
             if _rendered_assets is not None:
@@ -2295,6 +2624,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 audio_urls=payload.get("audioUrls")
                 if isinstance(payload.get("audioUrls"), dict)
                 else None,
+                header_config=export_hc or None,
             )
             if format_ != "docx"
             else ""
@@ -2326,60 +2656,109 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
         chrome = chrome_path()
         if not chrome:
             raise AIError(
-                "pdf_unavailable", "Cần Chrome/Edge để xuất PDF. Có thể mở bản HTML và chọn In."
+                "pdf_unavailable",
+                "Cần Chrome/Edge để xuất PDF. Có thể mở bản HTML và chọn In.",
+                http_status=503,
             )
-        with tempfile.TemporaryDirectory(prefix="exam-pdf-") as temp:
-            source = target.with_suffix(".html")
-            source.write_text(content, encoding="utf-8")
-            base_args = [
-                chrome,
-                "--headless",
-                "--disable-gpu",
-                "--allow-file-access-from-files",
-                "--host-resolver-rules=MAP * ~NOTFOUND",
-                "--no-proxy-server",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--no-pdf-header-footer",
-                "--user-data-dir=" + str(Path(temp) / "profile"),
-                "--print-to-pdf=" + str(target.resolve()),
-                "--virtual-time-budget=3000",
-                source.resolve().as_uri(),
-            ]
-            try:
+
+        def _pdf_stderr_snippet(exc: BaseException | None) -> str:
+            raw = getattr(exc, "stderr", None)
+            if isinstance(raw, bytes):
+                return raw.decode("utf-8", errors="replace").strip()[:400]
+            if isinstance(raw, str):
+                return raw.strip()[:400]
+            return ""
+
+        def _build_pdf_error(
+            message: str,
+            *,
+            kind: str,
+            exc: BaseException | None = None,
+            attempts: int = 1,
+        ) -> AIError:
+            diag: dict[str, Any] = {
+                "stage": "pdf_print",
+                "kind": kind,
+                "browser": Path(chrome).name,
+                "attempts": attempts,
+            }
+            if exc is not None:
+                diag["errorType"] = type(exc).__name__
+                rc = getattr(exc, "returncode", None)
+                if isinstance(rc, int):
+                    diag["returncode"] = rc
+                stderr = _pdf_stderr_snippet(exc)
+                if stderr:
+                    diag["stderr"] = stderr
+                elif str(exc).strip():
+                    diag["cause"] = str(exc).strip()[:350]
+            err = AIError("export_failed", message, http_status=502)
+            err.__dict__["diagnostic"] = diag
+            return err
+
+        last_exc: BaseException | None = None
+        pdf_ok = False
+        attempts = 0
+        for attempt_idx in range(2):
+            attempts = attempt_idx + 1
+            use_no_sandbox = attempt_idx == 1 and os.name != "nt"
+            with tempfile.TemporaryDirectory(
+                prefix="exam-pdf-", ignore_cleanup_errors=True
+            ) as temp:
+                source = Path(temp) / "source.html"
+                source.write_text(content, encoding="utf-8")
+                tail_args = [
+                    "--disable-gpu",
+                    "--allow-file-access-from-files",
+                    "--host-resolver-rules=MAP * ~NOTFOUND",
+                    "--no-proxy-server",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--no-pdf-header-footer",
+                    "--user-data-dir=" + str(Path(temp) / "profile"),
+                    "--print-to-pdf=" + str(target.resolve()),
+                    "--virtual-time-budget=5000",
+                    source.resolve().as_uri(),
+                ]
+                args = (
+                    [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
+                    if use_no_sandbox
+                    else [chrome, "--headless", *tail_args]
+                )
                 try:
-                    subprocess.run(
-                        base_args,
-                        check=True,
-                        timeout=90,
-                        capture_output=True,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-                except subprocess.SubprocessError:
-                    if os.name == "nt":
-                        raise
-                    retry_args = [
-                        chrome,
-                        "--headless",
-                        "--no-sandbox",
-                        "--disable-dev-shm-usage",
-                        *base_args[2:],
-                    ]
-                    subprocess.run(
-                        retry_args,
-                        check=True,
-                        timeout=90,
-                        capture_output=True,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-            except (OSError, subprocess.SubprocessError):
-                raise AIError(
-                    "export_failed", "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML."
-                ) from None
-            finally:
-                source.unlink(missing_ok=True)
-        if not target.is_file() or not target.read_bytes().startswith(b"%PDF-"):
-            raise AIError("export_failed", "Chưa tạo được PDF. Bản đề được giữ nguyên.")
+                    with chrome_render_slot():
+                        subprocess.run(
+                            args,
+                            check=True,
+                            timeout=90,
+                            capture_output=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    last_exc = exc
+                    target.unlink(missing_ok=True)
+                    if attempt_idx == 0:
+                        continue
+                    raise _build_pdf_error(
+                        "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML.",
+                        kind="browser_pdf_error",
+                        exc=exc,
+                        attempts=attempts,
+                    ) from exc
+            if target.is_file() and target.read_bytes().startswith(b"%PDF-"):
+                pdf_ok = True
+                break
+            last_exc = RuntimeError("invalid_or_missing_pdf_output")
+            target.unlink(missing_ok=True)
+            if attempt_idx == 0:
+                continue
+        if not pdf_ok:
+            raise _build_pdf_error(
+                "Chưa tạo được PDF. Bản đề được giữ nguyên.",
+                kind="invalid_pdf_output",
+                exc=last_exc,
+                attempts=attempts,
+            ) from last_exc
     elif format_ == "docx":
         target.write_bytes(
             export_docx(
@@ -2388,6 +2767,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 chrome_path(),
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
+                header_config=export_hc or None,
             )
         )
     else:

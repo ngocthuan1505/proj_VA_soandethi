@@ -1,0 +1,80 @@
+{
+  "agy": {
+    "passed": true,
+    "generator": "agy",
+    "model": "gemini-4-hydrogen-medium",
+    "family": "gemini",
+    "stem": "Kho sách lớp 5 có 36 quyển truyện và 18 quyển thơ. Hỏi kho sách lớp 5 có tất cả bao nhiêu quyển sách?",
+    "passage": "Kho sách lớp 5 có 36 quyển truyện và 18 quyển thơ.",
+    "originalAnswer": "54",
+    "editedControlAnswer": "55",
+    "blindCalls": [
+      "deepseek_chat"
+    ],
+    "reviews": [
+      {
+        "provider": "deepseek_chat",
+        "model": "deepseek-v4.1-flash",
+        "modelFamily": "deepseek",
+        "answer": "54",
+        "solution": "Số sách trong kho là: 36 + 18 = 54 (quyển). Đáp số: 54 quyển.",
+        "optionVerdicts": [],
+        "verdict": "matched",
+        "matched": true,
+        "uncertain": false
+      },
+      {
+        "provider": "deepseek_chat",
+        "model": "deepseek-v4.1-flash",
+        "modelFamily": "deepseek",
+        "answer": "54",
+        "solution": "Số sách trong kho là: 36 + 18 = 54 (quyển). Đáp số: 54 quyển.",
+        "optionVerdicts": [],
+        "verdict": "mismatch",
+        "matched": false,
+        "uncertain": false
+      }
+    ],
+    "calls": 2,
+    "seconds": 50.05
+  },
+  "deepseek_chat": {
+    "passed": true,
+    "generator": "deepseek_chat",
+    "model": "deepseek-v4.1-flash",
+    "family": "deepseek",
+    "stem": "Kho sách lớp 5 có 36 quyển truyện và 18 quyển thơ. Hỏi kho sách lớp 5 có tổng cộng bao nhiêu quyển sách?",
+    "passage": "Kho sách lớp 5 có 36 quyển truyện và 18 quyển thơ.",
+    "originalAnswer": "54",
+    "editedControlAnswer": "55",
+    "blindCalls": [
+      "agy"
+    ],
+    "reviews": [
+      {
+        "provider": "agy",
+        "model": "gemini-4-hydrogen-medium",
+        "modelFamily": "gemini",
+        "answer": "54",
+        "solution": "Tổng số quyển sách trong kho sách lớp 5 là: 36 + 18 = 54 (quyển sách).",
+        "optionVerdicts": [],
+        "verdict": "matched",
+        "matched": true,
+        "uncertain": false
+      },
+      {
+        "provider": "agy",
+        "model": "gemini-4-hydrogen-medium",
+        "modelFamily": "gemini",
+        "answer": "54",
+        "solution": "Tổng số quyển sách trong kho sách lớp 5 là: 36 + 18 = 54 (quyển sách).",
+        "optionVerdicts": [],
+        "verdict": "mismatch",
+        "matched": false,
+        "uncertain": false
+      }
+    ],
+    "calls": 2,
+    "seconds": 53.58
+  }
+}

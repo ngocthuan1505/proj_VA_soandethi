@@ -6,7 +6,17 @@ export function mountEditorTools(context){
  const header=document.querySelector('header.top:not(.home-top)'),menu=document.querySelector('.menubar-row .menubar');
  if(header&&menu){header.classList.add('document-header');menu.classList.add('header-document-menu');header.append(menu);}
  const title=document.querySelector('.header-title');
- if(title){const resize=()=>{const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');ctx.font=getComputedStyle(title).font;title.style.setProperty('--title-text-width',Math.ceil(ctx.measureText(title.value||'Tên tài liệu').width+20)+'px');};resize();title.oninput=resize;}
+ if (title) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  const updateTitle = () => {
+   title.title = title.value;
+   ctx.font = getComputedStyle(title).font;
+   const width = Math.ceil(ctx.measureText(title.value || 'Tên tài liệu').width + 20);
+   title.style.setProperty('--title-text-width', width + 'px');
+  };
+  updateTitle();
+  title.oninput = updateTitle;
+ }
  const status=document.getElementById('workflow-status-select');if(status)status.title='Dự thảo: đang biên soạn · Đã rà soát: đã kiểm tra · Bản duyệt: đã duyệt nội dung · Bản đã in: đánh dấu đã in. Sửa nội dung sẽ đưa bản đã duyệt về dự thảo.';
  document.querySelectorAll('[data-action="exam-rooms"] svg').forEach(node=>{node.innerHTML='<path d="M4 21h16M6 21V3h12v18M14 12h.01"/>';});
  const toolbar=document.querySelector('.editor-toolbar');if(!toolbar)return;
@@ -48,8 +58,9 @@ function mountDocumentControls(context){
   ruler.prepend(ticks);
   const attrs=currentParagraphLayout();for(const key of ['indentLeft','indentRight','firstLine']){
    let handle=ruler.querySelector(`[data-ruler-handle="${key}"]`);if(!handle){handle=document.createElement('button');handle.type='button';handle.dataset.rulerHandle=key;handle.className='ruler-marker '+key;handle.setAttribute('role','slider');handle.tabIndex=0;ruler.append(handle);}
+   if(handle.dataset.dragging==='1')continue;
    const value=Number(attrs[key])||0;handle.value=String(value);handle.setAttribute('aria-label',({indentLeft:'Lề trái đoạn',indentRight:'Lề phải đoạn',firstLine:'Dòng đầu'})[key]);handle.setAttribute('aria-valuenow',String(value));handle.setAttribute('aria-valuemin',key==='firstLine'?'-120':'0');handle.setAttribute('aria-valuemax','240');handle.title=handle.getAttribute('aria-label')+' · '+(value/unit/10).toFixed(2)+' cm';handle.style.left=((key==='indentRight'?page.offsetWidth-right-value:left+(key==='firstLine'?(Number(attrs.indentLeft)||0):0)+value)*scale)+'px';
-   handle.onpointerdown=event=>{event.preventDefault();const start=event.clientX,initial=value;handle.setPointerCapture(event.pointerId);const move=e=>{let next=initial+(e.clientX-start)/scale*(key==='indentRight'?-1:1);next=Math.round(Math.max(key==='firstLine'?-120:0,Math.min(240,content-30,next))/2)*2;handle.value=String(next);handle.style.transform=`translateX(${(next-initial)*scale*(key==='indentRight'?-1:1)}px)`;handle.setAttribute('aria-valuenow',String(next));};const end=()=>{handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',end);handle.removeEventListener('pointercancel',end);handle.style.transform='';format('paragraphLayout',{[key]:Number(handle.value)});paint();};handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',end,{once:true});handle.addEventListener('pointercancel',end,{once:true});};
+   handle.onpointerdown=event=>{event.preventDefault();const start=event.clientX,initial=value;let current=initial;handle.dataset.dragging='1';try{handle.setPointerCapture(event.pointerId);}catch{}const move=e=>{let next=initial+(e.clientX-start)/scale*(key==='indentRight'?-1:1);next=Math.round(Math.max(key==='firstLine'?-120:0,Math.min(240,content-30,next))/2)*2;current=next;handle.value=String(next);handle.style.transform=`translateX(${(next-initial)*scale*(key==='indentRight'?-1:1)}px)`;handle.setAttribute('aria-valuenow',String(next));};const cleanup=()=>{delete handle.dataset.dragging;handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',end);handle.removeEventListener('pointercancel',cancel);handle.style.transform='';};const end=()=>{cleanup();format('paragraphLayout',{[key]:current});paint();};const cancel=()=>{cleanup();paint();};handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',end,{once:true});handle.addEventListener('pointercancel',cancel,{once:true});};
    handle.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?240:Math.max(key==='firstLine'?-120:0,Math.min(240,value+(event.key==='ArrowRight'?4:-4)*(key==='indentRight'?-1:1)));format('paragraphLayout',{[key]:next});paint();handle.focus({preventScroll:true});};
   }
   const open=!workspace.classList.contains('outline-collapsed')&&(innerWidth>1270||$('.sidebar')?.classList.contains('open'));bar.querySelector('.document-outline-toggle')?.setAttribute('aria-expanded',String(open));

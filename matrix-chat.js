@@ -1000,7 +1000,7 @@ export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
   :alignment.ok
    ?'<span class="alignment-badge is-ok">✓ Hoàn tất ma trận</span>'
    :'';
- const contextStripHTML=`<div class="matrix-context-strip" data-matrix-context-strip role="status" aria-label="Vị trí hiện tại trong ma trận">
+ const contextStripHTML=`<div class="matrix-context-strip" data-matrix-context-strip data-selected-question-id="${esc(activeQ?.id||'')}" role="status" aria-label="Vị trí hiện tại trong ma trận">
    <div class="matrix-context-main">
     <span class="matrix-context-step">${esc(workPhase)}</span>
     <span class="matrix-context-slot">${esc(focusDesc)}</span>
@@ -1062,7 +1062,8 @@ export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
        ?`<button type="button" class="alignment-btn" data-action="q-equivalent" data-id="${esc(firstQ.id)}" data-cell-id="${esc(cell.cellId)}">Tương đương</button>
          <button type="button" class="alignment-btn" data-action="q-change-level" data-id="${esc(firstQ.id)}" data-cell-id="${esc(cell.cellId)}">Đổi mức</button>
          <button type="button" class="alignment-btn" data-action="q-generate-solution" data-id="${esc(firstQ.id)}" data-cell-id="${esc(cell.cellId)}">Sinh lời giải</button>`:'';
-      return `<tr class="alignment-row is-${esc(cell.status)}" data-cell-id="${esc(cell.cellId)}">
+      const isSelectedRow=Boolean(activeCell&&activeCell.cellId===cell.cellId);
+      return `<tr class="alignment-row is-${esc(cell.status)}${isSelectedRow?' is-selected-cell':''}" data-cell-id="${esc(cell.cellId)}">
        <td>
         <div class="alignment-cell-title"><b>${esc(cell.topic)}</b>${cell.choiceGroup?` <span class="alignment-track-tag">Nhánh ${esc(cell.choiceGroup)}</span>`:''}</div>
         <div class="alignment-topic">${esc(cell.chapter?cell.chapter+' · ':'')}${hasAnyYccd?esc(cell.cellId):''}</div>
@@ -1081,6 +1082,36 @@ export function renderWorkbenchAlignmentPanelHTML(exam,opts={}){
    </table>
   </div>`}
  </section>`;
+}
+
+export function syncAlignmentSelectedQuestion(exam,selectedId=null,root=typeof document!=='undefined'?document:null){
+ if(!root||!exam)return false;
+ const panel=root.querySelector('#workbench-alignment-panel');
+ if(!panel)return false;
+ const strip=panel.querySelector('[data-matrix-context-strip]');
+ const slotEl=strip?.querySelector('.matrix-context-slot');
+ if(!strip||!slotEl)return false;
+ const alignment=computeMatrixYccdAlignment(exam);
+ const questionsList=Array.isArray(exam.questions)?exam.questions:[];
+ const selectedQIndex=selectedId?questionsList.findIndex(q=>q?.id===selectedId):-1;
+ const activeQIndex=selectedQIndex>=0?selectedQIndex:(questionsList.length?0:-1);
+ const activeQ=activeQIndex>=0?questionsList[activeQIndex]:null;
+ const activeCell=activeQ?alignment.cells.find(cell=>cell.matchedQuestions.some(mq=>mq.question?.id===activeQ.id))||null:null;
+ const nextMissingCell=alignment.cells.find(cell=>cell.missingCount>0)||null;
+ const nextIssueCell=nextMissingCell||alignment.cells.find(cell=>cell.status!=='ok')||null;
+ const focusDesc=activeQ&&activeCell
+  ?`Đang ở Câu ${activeQIndex+1}/${questionsList.length} · Mục [${activeCell.topic} · ${activeCell.typeLabel} · ${activeCell.levelLabel}]`
+  :activeQ
+   ?`Đang ở Câu ${activeQIndex+1}/${questionsList.length} · ${[activeQ.topic,QUESTION_TYPES[activeQ.type||'mcq']||activeQ.type,Number.isInteger(activeQ.level)?LEVELS[activeQ.level]:''].filter(Boolean).join(' · ')||'Ngoài ô ma trận'}`
+   :nextIssueCell
+    ?`Chưa có câu nào · Mục đầu tiên: [${nextIssueCell.topic} · ${nextIssueCell.typeLabel} · ${nextIssueCell.levelLabel}]`
+    :'Đề đang bám sát ma trận';
+ strip.dataset.selectedQuestionId=activeQ?.id||'';
+ if(slotEl.textContent!==focusDesc)slotEl.textContent=focusDesc;
+ panel.querySelectorAll('tr[data-cell-id]').forEach(row=>{
+  row.classList.toggle('is-selected-cell',Boolean(activeCell&&row.dataset.cellId===activeCell.cellId));
+ });
+ return true;
 }
 
 export function ensureMatrixWorkbenchStyles(){

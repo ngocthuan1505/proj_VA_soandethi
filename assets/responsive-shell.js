@@ -296,6 +296,8 @@ function isHeaderProtected(el) {
   if (!el) return true;
   if (el.closest('.mvp-document')) return true;
   if (el.closest('.account-control')) return true;
+  if (el.closest('.teaching-nav-menu')) return true;
+  if (el.closest('.teaching-nav') && !el.matches('details.teaching-nav')) return true;
   if (el.matches('.account-control, .priority-more-btn, .proactive-bell-btn, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
     return true;
   }
@@ -306,17 +308,14 @@ function getHeaderCandidates(header) {
   const rail = header.querySelector('.design-rail');
   const actions = header.querySelector('.header-actions');
   const orderedSelectors = [
-    '.design-rail button[data-action="design-command"]',
-    '.design-rail button[data-action="design-teaching-tools"]',
-    '.header-actions button[data-action="new"]',
-    '.header-actions button[data-action="share"]',
-    '.design-rail button[data-action="exam-analytics"]',
-    '.design-rail button[data-action="exam-rooms"]',
-    '.design-rail button[data-action="question-bank"]',
-    '.design-rail button[data-action="library"]',
-    '.design-rail button[data-action="design-workspace"]',
-    '.design-rail button[data-action="design-home"]',
-    '.header-actions button[data-action="export"]',
+    '.design-rail > button[data-action="design-command"]',
+    '.header-actions > button[data-action="new"]',
+    '.header-actions > button[data-action="share"]',
+    '.design-rail > button[data-action="question-bank"]',
+    '.design-rail > button[data-action="library"]',
+    '.design-rail > button[data-action="design-workspace"]',
+    '.design-rail > button[data-action="design-home"]',
+    '.header-actions > button[data-action="export"]',
   ];
 
   const seen = new Set();
@@ -340,7 +339,7 @@ function getHeaderCandidates(header) {
     pushIfEligible(header.querySelector(sel));
   }
   if (rail) {
-    for (const btn of [...rail.querySelectorAll('button')].reverse()) {
+    for (const btn of [...rail.querySelectorAll(':scope > button')].reverse()) {
       pushIfEligible(btn);
     }
   }

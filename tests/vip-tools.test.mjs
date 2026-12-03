@@ -22,6 +22,20 @@ import {
   stripVietnameseDiacritics,
 } from '../vip-tools.js';
 
+test('Phân tích trên máy phân biệt ký hiệu, thanh điệu và ranh giới từ của phương án', () => {
+  const checkOptions = (options) => computeClientAnalyticsSummary({
+    questions: [{id: 'q1', stem: 'Chọn phương án đúng.', type: 'mcq', options, answer: 0, points: 1}],
+  }).issues.some((issue) => issue.code === 'duplicate_options');
+  for (const options of [
+    ['Co', 'CO', 'Cu', 'C'], ['1 mW', '1 MW', '1 kW', '1 W'],
+    ['ma', 'má', 'mà', 'mã'], ['a part', 'apart', 'part', 'parts'],
+    ['$x$', '$X$', '$y$', '$z$'],
+  ]) {
+    assert.equal(checkOptions(options), false, options.join(', '));
+  }
+  assert.equal(checkOptions(['Cà phê', ' Ca\u0300   phê ', 'Cacao', 'Trà']), true);
+});
+
 const SAMPLE_BANK_ITEMS = [
   {
     id: 'qb-1',

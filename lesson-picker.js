@@ -651,7 +651,10 @@ export async function openLessonPicker(context) {
       ...lesson,text:`Bài ${lesson.number}. ${lesson.title}\n${lesson.text}\nMục tiêu: ${lesson.outcome}`,
      }));
      const source={id:collection.id,name:collection.name,kind:'text',version:collection.version,
-      pages,text:pages.map(page=>page.text).join('\n\n'),catalog:true,sourceOrigin:'lesson_catalog'};
+      pages,text:pages.map(page=>page.text).join('\n\n'),catalog:true,sourceOrigin:'lesson_catalog',
+      ...(collection.catalogKind?{catalogKind:collection.catalogKind}:{}),
+      ...(collection.contentType?{contentType:collection.contentType}:{}),
+      ...(collection.series?{series:collection.series}:{})};
      if(saved)Object.assign(saved,source);
      else current.docs.push(source);
     }
@@ -665,14 +668,16 @@ export async function openLessonPicker(context) {
   mergeAssistantSourceDraft(examId,addedIds,addedPages,removedIds);
  }
 
- function attachReferenceTextDoc(id,name,text,originTag){
+ function attachReferenceTextDoc(id,name,text,originTag,extra={}){
   if(!text.trim()){context.toast('Nội dung nguồn đang trống.');return;}
+  if(context.exam().id!==examId)return;
   context.change('Đính kèm nguồn tham khảo',current=>{
    const existing=current.docs.find(d=>d.id===id);
    const docObj={
     id,name,kind:'text',version:Date.now(),
     pages:[{number:1,text:text.slice(0,12000),title:name}],
     text:text.slice(0,12000),sourceOrigin:originTag,licenseStatus:'allowed',
+    ...extra,
    };
    if(existing)Object.assign(existing,docObj);
    else current.docs.push(docObj);
@@ -832,7 +837,7 @@ export async function openLessonPicker(context) {
    const title=useCommunity.dataset.title;
    const meta=useCommunity.dataset.meta;
    const text=`Đề cộng đồng tham khảo: ${title}\n${meta}`;
-   attachReferenceTextDoc(`community-${token}`,`Đề cộng đồng · ${title}`,text,'community');
+   attachReferenceTextDoc(`community-${token}`,`Đề cộng đồng · ${title}`,text,'community',{communityToken:token});
    return;
   }
   const useMyExam=event.target.closest('[data-use-my-exam]');
@@ -840,13 +845,13 @@ export async function openLessonPicker(context) {
    const targetExam=(context.getState?.().exams||[]).find(e=>e.id===useMyExam.dataset.useMyExam);
    if(!targetExam)return;
    const body=(targetExam.questions||[]).map((q,i)=>`Câu ${i+1}: ${q.stem||''}`).join('\n');
-   attachReferenceTextDoc(`my-exam-${targetExam.id}`,`Đề tham khảo · ${targetExam.title||'Đề của tôi'}`,body||targetExam.title||'Đề tham khảo','teacher_exam');
+   attachReferenceTextDoc(`my-exam-${targetExam.id}`,`Đề tham khảo · ${targetExam.title||'Đề của tôi'}`,body||targetExam.title||'Đề tham khảo','teacher_exam',{sourceExamId:targetExam.id});
    return;
   }
   const useMatrix=event.target.closest('[data-use-matrix]');
   if(useMatrix){
    const id=useMatrix.dataset.useMatrix, name=useMatrix.dataset.name, summary=useMatrix.dataset.summary;
-   attachReferenceTextDoc(`matrix-${id}`,`Ma trận · ${name}`,`Mẫu ma trận: ${name}\n${summary}`,'matrix_template');
+   attachReferenceTextDoc(`matrix-${id}`,`Ma trận · ${name}`,`Mẫu ma trận: ${name}\n${summary}`,'yccd_index',{catalogKind:'yccd'});
    return;
   }
  });
