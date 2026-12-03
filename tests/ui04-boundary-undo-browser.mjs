@@ -1,64 +1,16 @@
 import assert from 'node:assert/strict';
-import {spawn, execFileSync} from 'node:child_process';
-import fs from 'node:fs';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {dependency, chromePath} from '../runtime.mjs';
 import {documentPlain} from '../rich-document.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const PYTHON_EXE = path.join(root, 'backend', '.venv', 'Scripts', 'python.exe');
-
-function stopProcess(proc) {
-  if (!proc || proc.killed || proc.exitCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => resolve();
-    proc.once('exit', done);
-    if (process.platform === 'win32' && proc.pid) {
-      try {
-        execFileSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
-      } catch {}
-    } else {
-      try { proc.kill('SIGKILL'); } catch {}
-    }
-    setTimeout(done, 1500);
-  });
-}
-
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-ui04-'));
-const port = 44500 + Math.floor(Math.random() * 1000);
-const base = `http://127.0.0.1:${port}`;
-const pythonBin = fs.existsSync(PYTHON_EXE) ? PYTHON_EXE : 'python';
-const server = spawn(
-  pythonBin,
-  ['-m', 'uvicorn', 'mach_backend.local_workspace:app', '--app-dir', path.join(root, 'backend', 'src'), '--host', '127.0.0.1', '--port', String(port)],
-  {
-    cwd: root,
-    env: {
-      ...process.env,
-      MACH_DATA_DIR: dataDir,
-      PYTHONPATH: [path.join(root, 'backend', 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
-      NO_PROXY: '127.0.0.1,localhost',
-      PYTHONIOENCODING: 'utf-8',
-    },
-    stdio: 'ignore',
-    windowsHide: true,
-  },
-);
-
+const server = await startWorkspaceServer(dataDir);
+const {base} = server;
 let browser;
 try {
-  let up = false;
-  for (let i = 0; i < 80; i++) {
-    try {
-      if ((await fetch(`${base}/api/status`)).ok) { up = true; break; }
-    } catch {}
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  assert.ok(up, 'Backend không khởi động trong thời gian chờ');
-
   const examId = 'exam-ui04-flow';
   const ids = {
     essay1: 'aaaa1111-1111-4111-8111-111111111111',
@@ -318,5 +270,5 @@ try {
   console.log('PASS UI04: biên câu Delete/Backspace, bảo vệ nguồn, merge LaTeX+bảng tăng v, Ctrl+Z/Y Tiptap->đề, reload giữ UUID & solutionSteps.');
 } finally {
   await browser?.close().catch(() => {});
-  await stopProcess(server);
+  await server.stop();
 }

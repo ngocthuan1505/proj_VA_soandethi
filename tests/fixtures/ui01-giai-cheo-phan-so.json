@@ -1,0 +1,25 @@
+{
+  "prompt": "Find x given (x - 2)/3 = 5/6. Give x as an irreducible fraction a/b. Return one JSON object with string fields answer and solution. Write the solution in Vietnamese with the intermediate equation.",
+  "providers": {
+    "agy": {
+      "ok": true,
+      "model": "gemini-4-hydrogen-medium",
+      "answer": "9/2",
+      "solution": "Nhân cả hai vế với 3, ta được phương trình trung gian: x - 2 = 5/2. Cộng 2 vào cả hai vế, ta tìm được x = 5/2 + 2 = 9/2.",
+      "seconds": 69.31
+    },
+    "deepseek": {
+      "ok": true,
+      "model": "deepseek-v4.1-flash",
+      "answer": "9/2",
+      "solution": "Nhân hai vế với 3: x - 2 = 15/6 = 5/2. Suy ra x = 5/2 + 2 = 9/2.",
+      "seconds": 3.25
+    }
+  },
+  "comparison": {
+    "agy_original": "matched",
+    "agy_intentionally_edited_control": "mismatch",
+    "deepseek_original": "matched",
+    "deepseek_intentionally_edited_control": "mismatch"
+  }
+}
