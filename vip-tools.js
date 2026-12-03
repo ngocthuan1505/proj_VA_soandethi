@@ -552,7 +552,7 @@ export function computeClientAnalyticsSummary(exam) {
           questionIndex: idx,
         });
       } else {
-        const uniqueOpts = new Set(filled.map((o) => stripVietnameseDiacritics(o)));
+        const uniqueOpts = new Set(filled.map((option) => option.normalize('NFC').replace(/\s+/gu, ' ')));
         if (uniqueOpts.size < filled.length) {
           issues.push({
             severity: 'warning',
@@ -624,7 +624,7 @@ export function computeClientAnalyticsSummary(exam) {
       });
     }
 
-    if (q?.check?.version === q?.v && q.check.status === 'review') {
+    if (q?.check?.status === 'review' && q.check.version === q.v) {
       issues.push({
         severity: 'warning',
         code: 'needs_review',
@@ -1888,6 +1888,36 @@ function collectStudentAllowlistCorpus(exam) {
   return chunks.join(' \n ');
 }
 
+function extractAuditTextChunks(value, out = [], depth = 0) {
+  if (value == null || depth > 5) return out;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed) out.push(trimmed);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) extractAuditTextChunks(item, out, depth + 1);
+    return out;
+  }
+  if (typeof value === 'object') {
+    if (value.type === 'doc' && Array.isArray(value.content)) {
+      const plain = String(documentPlain(value) || '').trim();
+      if (plain) out.push(plain);
+      return out;
+    }
+    for (const key of ['text', 'content', 'body', 'message', 'reason', 'explanation', 'solution', 'summary', 'note', 'comment', 'criterion', 'step', 'quote', 'answer', 'answerText']) {
+      if (value[key] != null) extractAuditTextChunks(value[key], out, depth + 1);
+    }
+    if (value.richDoc) extractAuditTextChunks(value.richDoc, out, depth + 1);
+    if (value.optionVerdicts && typeof value.optionVerdicts === 'object') {
+      extractAuditTextChunks(Object.values(value.optionVerdicts), out, depth + 1);
+    }
+    if (Array.isArray(value.issues)) extractAuditTextChunks(value.issues, out, depth + 1);
+    if (Array.isArray(value.steps)) extractAuditTextChunks(value.steps, out, depth + 1);
+  }
+  return out;
+}
+
 export function redactExamForStudent(exam) {
   if (!exam || typeof exam !== 'object') return {questions: []};
   const cleaned = clone(exam);
@@ -1902,11 +1932,24 @@ export function redactExamForStudent(exam) {
     'secret',
     'token',
     'notes',
+    'aiNotes',
+    'aiPendingPatch',
     'draftWarnings',
+    'isDraft',
     'activeAIJob',
     'aiPlan',
     'aiClarification',
     'markingGuidance',
+    'comments',
+    'comment',
+    'teacherNote',
+    'reviewNotes',
+    'graderNote',
+    'answerKey',
+    'solutionSteps',
+    'solutionStepsDoc',
+    'solutionDoc',
+    'independentCheck',
   ]) {
     delete cleaned[secretKey];
   }
@@ -1922,6 +1965,10 @@ export function redactExamForStudent(exam) {
         'explanationDoc',
         'rubric',
         'solution',
+        'solutionSteps',
+        'solutionStepsDoc',
+        'solutionDoc',
+        'independentCheck',
         'evidence',
         'check',
         'approval',
@@ -1929,6 +1976,21 @@ export function redactExamForStudent(exam) {
         'generated',
         'notes',
         'aiNotes',
+        'aiPendingPatch',
+        'aiPlan',
+        'aiClarification',
+        'activeAIJob',
+        'markingGuidance',
+        'comments',
+        'comment',
+        'teacherNote',
+        'reviewNotes',
+        'graderNote',
+        'draftWarnings',
+        'isDraft',
+        'answerKey',
+        'answerOriginal',
+        'answerReview',
       ]) {
         delete q[key];
       }
@@ -1951,7 +2013,7 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
     }
 
     if (
-      /class\s*=\s*["'][^"']*\b(?:is-correct-option|is-correct|question-draft-note|draft-banner|rubric-title|rubric-table|teacher-badge|is-filled)\b/i.test(
+      /class\s*=\s*["'][^"']*\b(?:is-correct-option|is-correct|question-draft-note|draft-banner|rubric-title|rubric-table|teacher-badge|is-filled|dual-solution-grid|dual-solution-col|solution-steps|solution-short-view|teacher-note|grader-note|q-matrix-bar|q-more-actions)\b/i.test(
         raw,
       )
     ) {
@@ -1961,7 +2023,7 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
       violations.push('Phát hiện ô tô sẵn đáp án trong bản học sinh.');
     }
     if (
-      /<b[^>]*>\s*(?:Lời giải tham khảo|Hướng dẫn giải|Hướng dẫn chấm|Đáp án lưu:|Đáp án\s+(?:[A-F]\b|Đúng|Sai|Chưa nhập đáp án|[0-9]+(?:[.,/][0-9]+)?))/i.test(
+      /<b[^>]*>\s*(?:Lời giải tham khảo|Hướng dẫn giải|Hướng dẫn chấm|Đáp án lưu:|Giải từng bước:|Đáp án\s+(?:[A-F]\b|Đúng|Sai|Chưa nhập đáp án|[0-9]+(?:[.,/][0-9]+)?))/i.test(
         raw,
       )
     ) {
@@ -1978,6 +2040,16 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
       'BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT',
       'Giáo viên đã duyệt bản hiện tại.',
       'Chưa được giáo viên duyệt bản hiện tại.',
+      'Đối chiếu giải độc lập',
+      'Lời giải người ra đề',
+      'Giải từng bước:',
+      'Bản nháp do thầy cô biên soạn',
+      'VÍ DỤ MẪU',
+      'Ghi chú chấm',
+      'Ghi chú giáo viên',
+      'Đề mẫu dùng để trải nghiệm',
+      'Ngữ liệu tự soạn minh họa',
+      'Ngữ liệu chưa duyệt',
     ];
     for (const phrase of forbiddenPhrases) {
       if (plainNorm.includes(normalizeAuditText(phrase))) {
@@ -1986,7 +2058,7 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
     }
 
     if (
-      /(?:^|\n)\s*(?:Lời giải tham khảo|Hướng dẫn chấm|Hướng dẫn giải|Đáp án lưu:)/im.test(plainText) ||
+      /(?:^|\n)\s*(?:Lời giải tham khảo|Hướng dẫn chấm|Hướng dẫn giải|Đáp án lưu:|Giải từng bước:)/im.test(plainText) ||
       /(?:^|\n)\s*Đáp án\s+(?:[A-F]\b(?:\s*\(|[.:]|$)|Đúng\b|Sai\b|lưu:|chưa nhập)/im.test(plainText)
     ) {
       violations.push('Xuất hiện dòng đáp án hoặc hướng dẫn chấm trong bản học sinh.');
@@ -1994,6 +2066,16 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
 
     if (exam && Array.isArray(exam.questions)) {
       const allowCorpus = collectStudentAllowlistCorpus(exam);
+      const hasChunkLeak = (value, minLen = 6) => {
+        const chunks = extractAuditTextChunks(value);
+        for (const chunk of chunks) {
+          const norm = normalizeAuditText(chunk);
+          if (norm.length >= minLen && !allowCorpus.includes(norm) && plainNorm.includes(norm)) {
+            return true;
+          }
+        }
+        return false;
+      };
       exam.questions.forEach((q, idx) => {
         if (!q || typeof q !== 'object') return;
         const expText = q.explanation || (q.explanationDoc ? documentPlain(q.explanationDoc) : '');
@@ -2004,6 +2086,34 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
         const solNorm = normalizeAuditText(q.solution || '');
         if (solNorm.length >= 6 && !allowCorpus.includes(solNorm) && plainNorm.includes(solNorm)) {
           violations.push(`Lộ lời giải của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        if (hasChunkLeak([q.solutionSteps, q.solutionStepsDoc, q.solutionDoc], 6)) {
+          violations.push(`Lộ lời giải từng bước của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        if (q.independentCheck && hasChunkLeak(q.independentCheck, 6)) {
+          violations.push(`Lộ kết quả đối chiếu giải độc lập của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        if (
+          hasChunkLeak(
+            [
+              q.comments,
+              q.comment,
+              q.teacherNote,
+              q.reviewNotes,
+              q.graderNote,
+              q.notes,
+              q.aiNotes,
+              q.draftWarnings,
+              q.markingGuidance,
+              q.aiPendingPatch,
+              q.aiPlan,
+              q.aiClarification,
+              q.answerKey,
+            ],
+            6,
+          )
+        ) {
+          violations.push(`Lộ ghi chú giáo viên hoặc bản nháp của Câu ${idx + 1} trong bản xuất học sinh.`);
         }
         for (const step of Array.isArray(q.rubric) ? q.rubric : []) {
           const stepRaw =
@@ -2041,6 +2151,28 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
           violations.push('Lộ nội dung hội thoại trợ lý trong bản xuất học sinh.');
           break;
         }
+      }
+      if (
+        hasChunkLeak(
+          [
+            exam.comments,
+            exam.comment,
+            exam.teacherNote,
+            exam.reviewNotes,
+            exam.graderNote,
+            exam.notes,
+            exam.aiNotes,
+            exam.draftWarnings,
+            exam.markingGuidance,
+            exam.aiPendingPatch,
+            exam.aiPlan,
+            exam.aiClarification,
+            exam.answerKey,
+          ],
+          6,
+        )
+      ) {
+        violations.push('Lộ ghi chú giáo viên hoặc dữ liệu nội bộ trong bản xuất học sinh.');
       }
     }
   } else {

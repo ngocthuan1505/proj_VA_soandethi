@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import AIError
+from mach_backend.exam_spec_export import redact_exam_for_student
 from mach_backend.local_documents import chrome_path
 
 OMR_CSS = """
@@ -530,10 +531,11 @@ def render_omr_sheet_html(
     variant_code: str = "101",
 ) -> tuple[str, dict[str, int]]:
     """Dựng HTML A4 Phiếu OMR chuẩn Bộ GD&ĐT 2025; tuyệt đối 0 rò đáp án khi teacher=False."""
-    mcq, truefalse, short, counts = classify_omr_questions(exam)
-    title = _esc(exam.get("title") or "Đề kiểm tra")
-    subject = _esc(exam.get("subject") or "")
-    grade = _esc(exam.get("grade") or "")
+    working_exam = exam if teacher else redact_exam_for_student(exam)
+    mcq, truefalse, short, counts = classify_omr_questions(working_exam)
+    title = _esc(working_exam.get("title") or "Đề kiểm tra")
+    subject = _esc(working_exam.get("subject") or "")
+    grade = _esc(working_exam.get("grade") or "")
     safe_variant = _esc(variant_code.strip() or "101")
     meta_parts = [
         p for p in (subject, f"Lớp {grade}" if grade else "", f"Mã đề {safe_variant}") if p

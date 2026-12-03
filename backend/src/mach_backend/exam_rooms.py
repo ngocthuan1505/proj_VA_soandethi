@@ -192,6 +192,23 @@ CREATE TABLE IF NOT EXISTS attempt_audio_plays (
 """
 
 
+def retired_room_response(path: str):
+    """Đóng lối vào chức năng đã gỡ; giữ nguyên dữ liệu phòng thi trên đĩa."""
+    from fastapi.responses import JSONResponse, RedirectResponse
+
+    if path == "/api/rooms" or path.startswith("/api/rooms/"):
+        return JSONResponse(
+            {"error": "Chức năng phòng thi đã được gỡ.", "code": "feature_removed"}, status_code=410
+        )
+    if (
+        path == "/phong-thi"
+        or path.startswith("/phong-thi/")
+        or path in {"/assets/exam-room.html", "/assets/exam-room.js", "/exam-rooms.js"}
+    ):
+        return RedirectResponse("/#home", status_code=303)
+    return None
+
+
 def is_public_room_path(path: str) -> bool:
     """Kiểm tra đường dẫn có thuộc cổng học sinh công khai (không cần đăng nhập GV) hay không."""
     if not isinstance(path, str) or not path:
@@ -669,7 +686,26 @@ def _scrub_student_exam(exam: dict[str, Any]) -> None:
         "activeAIJob",
         "aiClarification",
         "aiPendingPatch",
+        "chat",
+        "history",
+        "aiConfig",
+        "apiKey",
+        "secret",
+        "token",
         "markingGuidance",
+        "draftWarnings",
+        "isDraft",
+        "notes",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "aiNotes",
+        "answerKey",
+        "studio",
+        "studioArtifacts",
+        "draftQuiz",
     ):
         exam.pop(extra_key, None)
 
@@ -678,7 +714,36 @@ def _scrub_student_exam(exam: dict[str, Any]) -> None:
             continue
         if uses_table(q):
             q["dataLinked"] = True
-        for secret_q_key in ("source", "rule", "algebra", "verification", "generated"):
+        q["answer"] = None
+        q["answerKnown"] = False
+        for secret_q_key in (
+            "source",
+            "rule",
+            "algebra",
+            "verification",
+            "generated",
+            "answerText",
+            "truthValues",
+            "explanation",
+            "explanationDoc",
+            "solution",
+            "solutionDoc",
+            "solutionSteps",
+            "solutionStepsDoc",
+            "rubric",
+            "evidence",
+            "check",
+            "approval",
+            "independentCheck",
+            "comments",
+            "comment",
+            "teacherNote",
+            "reviewNotes",
+            "graderNote",
+            "draftWarnings",
+            "isDraft",
+            "aiNotes",
+        ):
             q.pop(secret_q_key, None)
         p100 = q.pop("_maxPointsP100", None)
         if p100 is not None and "points" not in q and "pointsQ4" not in q:

@@ -1,0 +1,61 @@
+/* Phản hồi nhẹ, dùng chung cho bàn soạn, đăng nhập, phòng thi và bản chia sẻ. */
+@media screen {
+  :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
+      a[href]):not(:disabled, [aria-disabled="true"]) {
+    transition: background-color 160ms ease, border-color 160ms ease,
+      color 160ms ease, box-shadow 160ms ease, opacity 140ms ease,
+      scale 120ms cubic-bezier(.2, .8, .2, 1) !important;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :is(button, [role="button"], input[type="button"], input[type="submit"], summary):not(:disabled, [aria-disabled="true"]):hover {
+      scale: 1.015;
+    }
+  }
+
+  :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
+      a[href]):not(:disabled, [aria-disabled="true"]):active {
+    scale: .975;
+    transition-duration: 70ms !important;
+  }
+
+  :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
+      a[href]):focus-visible {
+    outline: 2px solid var(--brand, #0f4c81);
+    outline-offset: 3px;
+  }
+
+  :is(button:disabled, [aria-disabled="true"]) {
+    scale: none;
+  }
+
+  dialog[open], [popover]:popover-open, .teaching-nav[open] > .teaching-nav-menu {
+    animation: examaker-surface-in 160ms ease-out;
+  }
+
+  dialog::backdrop {
+    animation: examaker-surface-in 140ms ease-out;
+  }
+
+  @keyframes examaker-surface-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+@media screen and (prefers-reduced-motion: reduce) {
+  :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
+      a[href]):not(:disabled, [aria-disabled="true"]):active {
+    transition-duration: 0s !important;
+  }
+  :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
+      a[href]):not(:disabled, [aria-disabled="true"]) {
+    transition: none !important;
+    scale: none !important;
+  }
+  dialog[open], dialog::backdrop, [popover]:popover-open,
+  .teaching-nav[open] > .teaching-nav-menu {
+    animation: none !important;
+  }
+}
