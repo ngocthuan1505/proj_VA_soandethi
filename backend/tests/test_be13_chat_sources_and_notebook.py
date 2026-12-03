@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -10,6 +11,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from mach_backend.local_workspace import create_app
+from mach_backend.notebook_chat import ensure_chat_turns_schema, list_chat_turns, save_chat_turn
 
 ORIGIN = {"Origin": "http://testserver"}
 
@@ -261,3 +263,229 @@ def test_be13_per_turn_selected_sources_drop_one_preserve_history_and_missing_ev
         assert done_json["missingEvidence"] is False
         assert done_json["citations"][0]["sourceId"] == "src-quang-hop"
         assert done_json["citations"][0]["sourceVersion"] == 2
+
+
+def test_be13_same_turn_id_across_two_exams_preserves_both_histories_and_migrates_legacy_pk(
+    tmp_path: Path,
+):
+    """Lỗi 13.1: Đề A và Đề B gửi trùng turnId phải giữ nguyên cả hai lịch sử; di trú bảng PK cũ."""
+
+    # 1) Kiểm tra di trú an toàn từ lược đồ SQLite cũ (PRIMARY KEY (turn_id) đơn cột)
+    legacy_db_path = tmp_path / "legacy_turns.db"
+    with sqlite3.connect(legacy_db_path) as db:
+        db.execute(
+            """
+            CREATE TABLE notebook_chat_turns (
+                turn_id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                exam_id TEXT NOT NULL,
+                user_text TEXT NOT NULL,
+                assistant_message TEXT NOT NULL,
+                selected_sources_json TEXT NOT NULL,
+                citations_json TEXT NOT NULL,
+                missing_evidence INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL
+            )
+            """
+        )
+        db.execute(
+            """
+            INSERT INTO notebook_chat_turns VALUES (
+                'turn-shared', 'local', 'exam-legacy-a', 'Hỏi A', 'Trả lời A',
+                '[]', '[]', 0, 100.0
+            )
+            """
+        )
+        ensure_chat_turns_schema(db)
+        # Ghi Đề B trùng turn_id 'turn-shared' KHÔNG được xóa Đề A
+        save_chat_turn(
+            db,
+            owner_id="local",
+            exam_id="exam-legacy-b",
+            turn_id="turn-shared",
+            user_text="Hỏi B",
+            assistant_message="Trả lời B",
+            selected_sources=[],
+            citations=[],
+            missing_evidence=False,
+        )
+        hist_a = list_chat_turns(db, owner_id="local", exam_id="exam-legacy-a")
+        hist_b = list_chat_turns(db, owner_id="local", exam_id="exam-legacy-b")
+        assert len(hist_a) == 1 and hist_a[0]["userText"] == "Hỏi A"
+        assert len(hist_b) == 1 and hist_b[0]["userText"] == "Hỏi B"
+
+    # 2) Kiểm tra đầu-cuối qua HTTP trên create_app() với 2 đề gửi cùng turnId='turn-dup-1'
+    async def simple_model(_purpose: str, _body: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "content": json.dumps(
+                {"message": "Theo nguồn đang chọn [1], dữ kiện khớp trực tiếp."},
+                ensure_ascii=False,
+            )
+        }
+
+    with TestClient(
+        create_app(tmp_path / "app", agent_call=simple_model), headers=ORIGIN
+    ) as client:
+        exam_a_id = str(uuid4())
+        exam_b_id = str(uuid4())
+        src_a = {
+            "id": "src-a",
+            "name": "Nguồn Đề A",
+            "version": 1,
+            "kind": "teacher_upload",
+            "origin": "teacher_upload",
+            "pages": [
+                {
+                    "number": 1,
+                    "text": (
+                        "Quang hợp ở lục lạp tạo ra ATP và giải phóng khí O2 tại màng tilacoit."
+                    ),
+                }
+            ],
+        }
+        src_b = {
+            "id": "src-b",
+            "name": "Nguồn Đề B",
+            "version": 1,
+            "kind": "teacher_upload",
+            "origin": "teacher_upload",
+            "pages": [
+                {
+                    "number": 1,
+                    "text": (
+                        "Điện phân dung dịch đồng sunfat xảy ra quá trình khử ion Cu2+ ở catot."
+                    ),
+                }
+            ],
+        }
+        client.put(
+            "/api/kv",
+            headers={"If-Match": "0"},
+            json={
+                "key": "state",
+                "value": {
+                    "exams": [
+                        {
+                            "id": exam_a_id,
+                            "revision": 1,
+                            "title": "Đề A",
+                            "docs": [src_a],
+                            "questions": [],
+                        },
+                        {
+                            "id": exam_b_id,
+                            "revision": 1,
+                            "title": "Đề B",
+                            "docs": [src_b],
+                            "questions": [],
+                        },
+                    ],
+                    "prefs": [],
+                    "current": exam_a_id,
+                },
+            },
+        ).raise_for_status()
+
+        r_a = client.post(
+            "/api/assistant/chat",
+            json={
+                "examId": exam_a_id,
+                "turnId": "turn-dup-1",
+                "text": "Quang hợp ở lục lạp tạo ra gì?",
+                "consent": True,
+                "sourceSendConsent": True,
+                "selectedSources": [{"id": "src-a", "name": "Nguồn Đề A", "version": 1}],
+            },
+        )
+        assert r_a.status_code == 200, r_a.text
+
+        r_b = client.post(
+            "/api/assistant/chat",
+            json={
+                "examId": exam_b_id,
+                "turnId": "turn-dup-1",
+                "text": "Điện phân dung dịch đồng sunfat ở catot xảy ra gì?",
+                "consent": True,
+                "sourceSendConsent": True,
+                "selectedSources": [{"id": "src-b", "name": "Nguồn Đề B", "version": 1}],
+            },
+        )
+        assert r_b.status_code == 200, r_b.text
+
+        hist_a_res = client.get(f"/api/exams/{exam_a_id}/chat/history")
+        hist_b_res = client.get(f"/api/exams/{exam_b_id}/chat/history")
+        assert hist_a_res.status_code == 200 and hist_b_res.status_code == 200
+        turns_a = hist_a_res.json()["turns"]
+        turns_b = hist_b_res.json()["turns"]
+        assert len(turns_a) == 1 and turns_a[0]["turnId"] == "turn-dup-1"
+        assert turns_a[0]["selectedSources"][0]["sourceId"] == "src-a"
+        assert len(turns_b) == 1 and turns_b[0]["turnId"] == "turn-dup-1"
+        assert turns_b[0]["selectedSources"][0]["sourceId"] == "src-b"
+
+
+def test_be13_explicit_turn_grounding_strips_unselected_catalog_sample_source_origin(
+    tmp_path: Path,
+):
+    """Lỗi 13.2: explicit_turn_grounding=True lọc sạch catalog/sample/sourceOrigin khỏi prompt."""
+    captured: list[dict[str, Any]] = []
+
+    async def capture_model(_purpose: str, body: dict[str, Any]) -> dict[str, Any]:
+        captured.append(json.loads(body["messages"][1]["content"]))
+        return {
+            "content": json.dumps(
+                {"message": "Theo tài liệu đang chọn [1], pha sáng xảy ra tại màng tilacoit."},
+                ensure_ascii=False,
+            )
+        }
+
+    with TestClient(create_app(tmp_path, agent_call=capture_model), headers=ORIGIN) as client:
+        exam_id, src_a, src_b = _seed_exam_with_two_sources(client)
+        res = client.post(
+            "/api/assistant/chat",
+            json={
+                "examId": exam_id,
+                "turnId": "turn-clean-ctx",
+                "text": "Pha sáng quang hợp diễn ra ở đâu?",
+                "consent": True,
+                "sourceSendConsent": True,
+                "selectedSources": [
+                    {
+                        "id": src_a["id"],
+                        "name": src_a["name"],
+                        "version": src_a["version"],
+                    }
+                ],
+                "context": [
+                    {"kind": "question", "stem": "Câu đang soạn giữ nguyên trong ngữ cảnh"},
+                    {
+                        "id": "cat-unselected",
+                        "catalog": True,
+                        "text": "CANARY_CATALOG_UNSELECTED_9001",
+                    },
+                    {
+                        "id": "sample-unselected",
+                        "sample": True,
+                        "text": "CANARY_SAMPLE_UNSELECTED_9002",
+                    },
+                    {
+                        "id": "origin-unselected",
+                        "sourceOrigin": "community_catalog",
+                        "text": "CANARY_ORIGIN_UNSELECTED_9003",
+                    },
+                    {
+                        "id": src_b["id"],
+                        "name": src_b["name"],
+                        "text": "CANARY_UNSELECTED_DOC_B_9004",
+                    },
+                ],
+            },
+        )
+        assert res.status_code == 200, res.text
+        assert len(captured) == 1
+        ctx_blob = json.dumps(captured[0]["context"], ensure_ascii=False)
+        assert "CANARY_CATALOG_UNSELECTED_9001" not in ctx_blob
+        assert "CANARY_SAMPLE_UNSELECTED_9002" not in ctx_blob
+        assert "CANARY_ORIGIN_UNSELECTED_9003" not in ctx_blob
+        assert "CANARY_UNSELECTED_DOC_B_9004" not in ctx_blob
+        assert "Câu đang soạn giữ nguyên trong ngữ cảnh" in ctx_blob
+        assert "tilacoit" in ctx_blob
