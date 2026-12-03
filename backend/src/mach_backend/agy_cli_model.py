@@ -704,6 +704,7 @@ class AgyCliModel:
         custom_path: str = "",
         budget: Any = None,
         timeout_seconds: int = 180,
+        idle_timeout_seconds: float | None = None,
         runner: Callable[..., Any] | None = None,
         effort: str | None = None,
         model: str | None = None,
@@ -711,7 +712,10 @@ class AgyCliModel:
         self.log = log
         self.custom_path = custom_path
         self.budget = budget
-        self.timeout_seconds = max(5, int(timeout_seconds))
+        self.timeout_seconds = max(1, int(timeout_seconds))
+        self.idle_timeout_seconds: float | None = (
+            max(0.2, float(idle_timeout_seconds)) if idle_timeout_seconds is not None else None
+        )
         self.runner = runner
         cleaned_effort = str(effort).strip().lower() if isinstance(effort, str) else ""
         self.effort: str | None = cleaned_effort if cleaned_effort in VALID_EFFORT_LEVELS else None
@@ -748,6 +752,76 @@ class AgyCliModel:
         if inspect.isawaitable(out):
             await out
 
+    async def _kill_process_tree(self, proc: asyncio.subprocess.Process) -> None:
+        """Diệt cây tiến trình AGY CLI (taskkill /F /T /PID trên Windows) khi hủy/quá hạn."""
+        if proc.returncode is not None:
+            return
+        if _is_windows() and proc.pid is not None:
+            with suppress(OSError):
+                await asyncio.to_thread(
+                    subprocess.run,
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    capture_output=True,
+                    check=False,
+                )
+        with suppress(ProcessLookupError, OSError):
+            proc.kill()
+        with suppress(OSError, ValueError):
+            await proc.wait()
+
+    async def _run_non_streaming_subprocess(
+        self,
+        cmd: list[str],
+        *,
+        stdin_bytes: bytes,
+        cwd: str,
+        env: dict[str, str],
+        timeout: float,
+    ) -> str:
+        """Chạy AGY CLI non-streaming bất đồng bộ để có thể hủy và diệt cây tiến trình sạch sẽ."""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                limit=2 * 1024 * 1024,
+                cwd=cwd,
+                env=env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError:
+            raise _agy_process_error() from None
+        comm_task = asyncio.create_task(proc.communicate(stdin_bytes or None))
+        try:
+            async with asyncio.timeout(timeout):
+                stdout_bytes, stderr_bytes = await comm_task
+        except TimeoutError:
+            comm_task.cancel()
+            await self._kill_process_tree(proc)
+            with suppress(BaseException):
+                await comm_task
+            raise AIError(
+                "provider_timeout",
+                "AGY CLI quá thời gian xử lý; chuyển sang kênh dự phòng.",
+            ) from None
+        except asyncio.CancelledError:
+            comm_task.cancel()
+            await self._kill_process_tree(proc)
+            with suppress(BaseException):
+                await comm_task
+            raise
+        finally:
+            if proc.returncode is None:
+                await self._kill_process_tree(proc)
+        if proc.returncode != 0:
+            raise _agy_process_error(stderr_bytes, stdout_bytes)
+        return (
+            stdout_bytes.decode("utf-8", errors="replace")
+            if isinstance(stdout_bytes, bytes)
+            else str(stdout_bytes or "")
+        )
+
     async def _run_streaming_subprocess(
         self,
         cmd: list[str],
@@ -755,8 +829,9 @@ class AgyCliModel:
         stdin_bytes: bytes,
         cwd: str,
         env: dict[str, str],
-        timeout: int,
+        timeout: float,
         on_delta: Callable[[str], Any] | None,
+        idle_timeout: float | None = None,
     ) -> str:
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -776,6 +851,11 @@ class AgyCliModel:
         raw_lines: list[str] = []
         deltas: list[str] = []
         final_payload: str | None = None
+        eff_idle = (
+            max(0.2, min(float(timeout), float(idle_timeout)))
+            if idle_timeout is not None
+            else min(float(timeout), 90.0)
+        )
 
         async def write_prompt() -> None:
             try:
@@ -790,7 +870,16 @@ class AgyCliModel:
 
         async def read_stdout() -> None:
             nonlocal final_payload
-            while line_bytes := await stdout.readline():
+            while True:
+                try:
+                    line_bytes = await asyncio.wait_for(stdout.readline(), timeout=eff_idle)
+                except TimeoutError:
+                    raise AIError(
+                        "provider_timeout",
+                        "AGY CLI ngừng tiến triển quá thời gian chờ; đã dừng tiến trình.",
+                    ) from None
+                if not line_bytes:
+                    break
                 line_str = line_bytes.decode("utf-8", errors="replace")
                 raw_lines.append(line_str)
                 delta_txt, final_txt = _parse_stream_json_event(line_str)
@@ -819,17 +908,9 @@ class AgyCliModel:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             if proc.returncode is None:
-                if _is_windows() and proc.pid is not None:
-                    with suppress(OSError):
-                        await asyncio.to_thread(
-                            subprocess.run,
-                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                            capture_output=True,
-                            check=False,
-                        )
-                with suppress(ProcessLookupError):
-                    proc.kill()
-                await proc.communicate()
+                await self._kill_process_tree(proc)
+                with suppress(OSError, ValueError):
+                    await proc.communicate()
         if returncode != 0:
             raise _agy_process_error(stderr_bytes, "".join(raw_lines))
         if final_payload:
@@ -855,9 +936,10 @@ class AgyCliModel:
         if self.budget is not None:
             self.budget.spend()
 
-        eff_timeout = self.timeout_seconds
+        eff_timeout: float = float(self.timeout_seconds)
         if self.budget is not None and hasattr(self.budget, "remaining"):
-            eff_timeout = max(5, min(self.timeout_seconds, int(self.budget.remaining())))
+            eff_timeout = max(0.5, min(float(self.timeout_seconds), float(self.budget.remaining())))
+        cli_print_timeout = max(1, int(eff_timeout))
 
         raw_req_model = str(body.get("model") or "").strip() if isinstance(body, dict) else ""
         effective_model = self.model
@@ -934,7 +1016,7 @@ class AgyCliModel:
                     "--sandbox",
                     "--disable-slash-commands",
                     "--print-timeout",
-                    f"{eff_timeout}s",
+                    f"{cli_print_timeout}s",
                 ]
                 if self.effort in VALID_EFFORT_LEVELS and model_supports_effort_flag(
                     effective_model
@@ -965,9 +1047,18 @@ class AgyCliModel:
                         env=sanitized_env,
                         timeout=eff_timeout,
                         on_delta=on_delta if use_stream else None,
+                        idle_timeout=self.idle_timeout_seconds,
+                    )
+                elif self.runner is None:
+                    stdout_str = await self._run_non_streaming_subprocess(
+                        cmd,
+                        stdin_bytes=stdin_bytes,
+                        cwd=sandbox_dir,
+                        env=sanitized_env,
+                        timeout=eff_timeout,
                     )
                 else:
-                    run_fn = self.runner or subprocess.run
+                    run_fn = self.runner
                     try:
                         completed = await asyncio.to_thread(
                             run_fn,

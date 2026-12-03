@@ -23,8 +23,9 @@ MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 DEFAULT_UI_VERSION = "demo-20261117-2"
 PRIORITY_UI_FILES = (
     "index.html",
-    "style.css",
-    "assets/usability.css",
+    "assets/tokens.css",
+    "assets/layout.css",
+    "assets/paper.css",
     "assets/responsive-shell.js",
     "assets/command-palette.js",
     "assets/workshop-samples.js",
@@ -216,6 +217,33 @@ def find_listening_pid(port=PORT):
     return None
 
 
+def matches_recorded_process(listening_pid, recorded_pid):
+    if not recorded_pid or not listening_pid:
+        return False
+    if listening_pid == recorded_pid:
+        return True
+    if sys.platform != "win32":
+        return False
+    # Trên Windows, python.exe trong venv có thể đứng chờ tiến trình Python con
+    # đang trực tiếp phục vụ HTTP. Xác minh quan hệ này qua hệ điều hành.
+    try:
+        parent = subprocess.check_output(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(listening_pid)}').ParentProcessId",
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).strip()
+        return parent.isdecimal() and int(parent) == recorded_pid
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
+
 def get_process_cmdline(pid):
     if not pid:
         return ""
@@ -327,7 +355,9 @@ def ensure_fresh_port_or_reuse(ui_ver, backend_ver, launch_url):
     ui_ok, ui_reason = verify_served_ui(URL, root_path)
 
     reasons = []
-    if listening_pid is not None and recorded_pid != listening_pid:
+    if listening_pid is not None and not matches_recorded_process(
+        listening_pid, recorded_pid
+    ):
         reasons.append(
             f"PID lắng nghe ({listening_pid}) khác app.pid ({recorded_pid or 'chưa có'})"
         )

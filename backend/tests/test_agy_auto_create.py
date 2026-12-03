@@ -421,7 +421,6 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
         shared_server=True,
     )
     for hard_task in (
-        M01_OCR,
         M02_SOURCE_INDEX,
         M03_EXAM_BLUEPRINT,
         M05_GEN_HARD,
@@ -429,6 +428,9 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
         M09_SURGICAL_REPAIR,
     ):
         assert tiered.candidate_chain(hard_task)[0] == "agy_orchestrator"
+    ocr_chain = tiered.candidate_chain(M01_OCR)
+    assert ocr_chain[0].startswith("gemini")
+    assert not any(name.startswith(("agy", "deepseek")) or name == "ollama" for name in ocr_chain)
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="deep")[0] == "agy_orchestrator"
     assert tiered.candidate_chain(M04_GEN_STANDARD)[:2] == ["agy_fast", "agy_orchestrator"]
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="standard")[:2] == [
@@ -945,6 +947,32 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
         events2 = _parse_sse(resp2.text)
         assert events2[-1][0] == "complete"
         assert events2[-1][1]["persistedToStore"] is False
+
+
+def test_auto_create_rejects_remaining_issues_before_apply(tmp_path, monkeypatch):
+    import mach_backend.auto_create as module
+
+    monkeypatch.setattr(
+        module,
+        "verify_auto_questions",
+        lambda *args, **kwargs: [{"code": "points_mismatch", "message": "Điểm chưa hợp lệ"}],
+    )
+
+    def forbidden_apply(*args, **kwargs):
+        raise AssertionError("Không được lưu đề còn lỗi")
+
+    monkeypatch.setattr(module, "_apply_exam_to_store", forbidden_apply)
+    app = FastAPI()
+    register_auto_create_routes(app, directory=tmp_path)
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/exams/{uuid4()}/agent/auto-create",
+            json={"prompt": "Soạn đề Toán 9 45 phút", "consentGiven": True},
+        )
+    events = _parse_sse(response.text)
+    assert events[-1][0] == "error"
+    assert events[-1][1]["code"] == "verification_failed"
+    assert not any(name == "complete" for name, _ in events)
 
 
 def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):

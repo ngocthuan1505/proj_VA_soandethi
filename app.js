@@ -9,7 +9,6 @@ import {ensureBlocks,questionScope} from './blocks.js';
 import {referenceSide,referenceChat,questionQuickActionsHTML,rubricHTML,refreshReferenceScope,closeFloating,duplicateQuestionInExam,moveQuestionInExam,toggleQuestionApprovalInExam,setQuestionMcqAnswer,buildAudioAttachmentMeta,audioAttachmentCardHTML,emptyCanvasHTML,renderMarkdownKatexHTML,dualSolutionGridHTML} from './reference.js';
 import {mountMVP,initMVP,handleMVPAction,handleMVPSubmit,WORKFLOW_STATUS_LABELS,normalizeWorkflowStatus} from './mvp.js';
 import {mountVipTools,handleVipAction} from './vip-tools.js';
-let examRoomTools;
 import {mountDesign,setActiveWorkspaceNav} from './design.js';
 import {renderHomeViewHTML,renderTeachingToolsHTML,mountHomeView,mountTeachingToolsView,refreshProactiveUI,handleHomeAction,handleHomeSubmit} from './home.js';
 import {mountVoiceButton} from './voice-input.js';
@@ -81,12 +80,6 @@ function deriveSolutionSteps(q){
  if(sentences.length>=2)return {steps:sentences,explicit:false};
  return {steps:[raw],explicit:false};
 }
-function renderSolutionStepsListHTML(q){
- const {steps,explicit}=deriveSolutionSteps(q);
- if(!steps.length)return '<p class="hint">Chưa có lời giải từng bước. Nhập từng bước mỗi dòng ở ô bên dưới hoặc bấm “Sinh lời giải” để AI tách bước.</p>';
- const note=explicit?'':'<p class="hint">Tự tách từ lời giải ngắn — sửa các dòng bên dưới để lưu riêng từng bước.</p>';
- return `<ol class="solution-steps-list">${steps.map((step,idx)=>`<li><span class="step-badge">Bước ${idx+1}</span><div class="step-body read-formula">${renderMarkdownKatexHTML(step)}</div></li>`).join('')}</ol>${note}`;
-}
 function highlightSourceTextHTML(text,quote){
  const body=String(text||'');
  const needle=String(quote||'').trim();
@@ -103,8 +96,34 @@ function highlightSourceTextHTML(text,quote){
  if(idx<0)return esc(body);
  return `${esc(body.slice(0,idx))}<mark class="citation-jump-mark" id="citation-jump-target">${esc(body.slice(idx,idx+matchLen))}</mark>${esc(body.slice(idx+matchLen))}`;
 }
-function detectInitialViewMode(){const p=location.pathname.replace(/\/+$/,''),q=new URLSearchParams(location.search);if(p==='/home'||q.get('view')==='home'||location.hash==='#home')return 'home';if(location.hash==='#teaching-tools')return 'teaching-tools';return 'workspace';}
-function syncHomeUrl(mode){if(typeof location==='undefined'||!location?.href||typeof history?.replaceState!=='function')return;const url=new URL(location.href);if(mode==='home'||mode==='teaching-tools'){url.hash=mode;}else{if(url.pathname.replace(/\/+$/,'')==='/home')url.pathname='/';if(url.searchParams.get('view')==='home')url.searchParams.delete('view');if(['#home','#teaching-tools'].includes(url.hash))url.hash='';}const next=url.pathname+url.search+url.hash;if(next!==location.pathname+location.search+location.hash)history.replaceState({},'',next);}
+function detectInitialViewMode(){
+ if(location.hash==='#teaching-tools')return 'teaching-tools';
+ if(location.hash==='#workspace')return 'workspace';
+ const p=location.pathname.replace(/\/+$/,''),q=new URLSearchParams(location.search);
+ return p==='/home'||q.get('view')==='home'||location.hash==='#home'?'home':'workspace';
+}
+function syncHomeUrl(mode){
+ const url=new URL(location.href);
+ if(url.pathname.replace(/\/+$/,'')==='/home')url.pathname='/';
+ if(url.searchParams.get('view')==='home')url.searchParams.delete('view');
+ url.hash=mode==='workspace'?'workspace':mode;
+ const navigation={mode,examId:state?.current};
+ const previous=history.state?.examakerNavigation;
+ if(url.href!==location.href||previous?.examId!==navigation.examId||previous?.mode!==mode){
+  history.pushState({examakerNavigation:navigation},'',url);
+ }
+}
+function restoreNavigation(){
+ if(!state)return;
+ flushEditor();
+ const navigation=history.state?.examakerNavigation;
+ if(navigation?.examId&&state.exams.some(e=>e.id===navigation.examId))state.current=navigation.examId;
+ viewMode=detectInitialViewMode();
+ activeRailNav=viewMode==='home'?'design-home':viewMode==='teaching-tools'?'design-teaching-tools':'design-workspace';
+ selected=null;selection=null;
+ document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+ persist().catch(()=>{});render();
+}
 function ensureWorkspaceVoiceButton(){
  const form=$('#chat-form'),bottom=form?.querySelector('.compose-bottom'),input=$('#chat-input');
  if(!bottom||!input)return;
@@ -443,7 +462,7 @@ function render(){const e=ensureBlocks(exam());if(!['outline','templates'].inclu
   <div class="main-footer"><span class="footer-legacy-meta">${esc(summaryText)}</span><span data-save-warning role="status" ${saveWarning?'':'hidden'}><span data-save-message>${saveWarningText()}</span> <button type="button" data-action="save-conflict" ${db.hasStateConflict()?'':'hidden'}>Chọn bản để tiếp tục</button> <button type="button" data-action="backup" ${db.hasStateConflict()?'':'hidden'}>Tải bản đang soạn</button></span></div>
  </main>
  <aside class="assistant ${assistantOpen?'open':''}"><div class="assistant-head"><div class="assistant-title"><span class="ai-symbol">${icon('spark')}</span><div>Trợ lý AI soạn đề<small>Chỉnh đúng câu · có nguồn để đối chiếu</small></div></div><div class="row">${button('connections',icon('settings'),'icon ghost','aria-label="Kết nối AI & tìm nguồn"')}${button('toggle-chat',icon('close'),'icon ghost mobile-nav','aria-label="Đóng trợ lý"')}</div></div><div class="mode-notice">Chưa kết nối AI · Đang dùng công cụ tại máy<br>Gợi ý mẫu luôn được ghi rõ trước khi áp dụng.</div><div class="assistant-body" id="assistant-body">${rightHTML()}</div><form id="chat-form" class="chat-compose"><div class="compose-box"><textarea id="chat-input" aria-label="Nhắn với trợ lý" placeholder="Nhập yêu cầu tạo, sửa hoặc kiểm tra đề…" rows="2"></textarea><div class="compose-bottom"><small>${selected?'Đang chọn câu '+(e.questions.findIndex(q=>q.id===selected)+1):'Chưa chọn câu'}</small><button id="chat-send" class="primary" type="submit" aria-label="Gửi yêu cầu">${icon('send')}</button></div></div><div class="chat-foot">Thầy cô xem và xác nhận mọi đề xuất sửa.</div></form></aside></div>`;
- autosize();mountMVP(mvpContext);mountWorkbench(mvpContext);syncAnswerControls(e);mountStudio(mvpContext);mountCitationPopovers(mvpContext);syncDocumentSummary(e);mountMatrixChat(mvpContext);mountVipTools(mvpContext);examRoomTools?.mountExamRooms(mvpContext);
+ autosize();mountMVP(mvpContext);mountWorkbench(mvpContext);syncAnswerControls(e);mountStudio(mvpContext);mountCitationPopovers(mvpContext);syncDocumentSummary(e);mountMatrixChat(mvpContext);mountVipTools(mvpContext);
  ensureWorkspaceVoiceButton();
  setActiveWorkspaceNav(activeRailNav);
  void hydratePaperAudioPlayers();
@@ -501,7 +520,7 @@ function showAudioModal({scope='question',questionId=null}={}){
  const cur=scope==='exam'?e.audio:q?.audio;
  const heading=scope==='exam'?'Gắn Audio nghe cho đề thi':`Gắn Audio nghe · Câu ${e.questions.indexOf(q)+1}`;
  modal(heading,`<form id="audio-attach-form" data-scope="${esc(scope)}" data-id="${esc(q?.id||'')}">
-  <p class="hint">Đính kèm tệp âm thanh <code>.mp3</code> hoặc <code>.wav</code> (tối đa 20 MB). Tệp được lưu riêng và tự gắn khi mở Phòng thi.</p>
+  <p class="hint">Đính kèm tệp âm thanh <code>.mp3</code> hoặc <code>.wav</code> (tối đa 20 MB). Tệp được lưu riêng và gắn với đề.</p>
   ${cur?`<div class="audio-attach-preview"><span>🔊 Đang gắn: <b>${esc(cur.title||cur.filename)}</b> (${cur.maxPlays||2} lượt nghe)</span></div>`:''}
   <label>Chọn tệp âm thanh (.mp3 / .wav)${cur?' — để trống nếu chỉ đổi số lượt nghe':''}<input type="file" name="audioFile" accept=".mp3,.wav,audio/mpeg,audio/wav" ${cur?'':'required'}></label>
   <label>Tên hiển thị đoạn nghe (tùy chọn)<input type="text" name="title" maxlength="120" value="${esc(cur?.title||'')}" placeholder="Ví dụ: Listening Part 1 · At the Library"></label>
@@ -765,7 +784,7 @@ function chooseFile(accept,callback){const input=document.createElement('input')
 async function importFile(file){if(file&&/\.xlsx?$/i.test(file.name||''))throw Error('Tệp Excel (.xlsx) dùng để nhập Ma trận đề. Hãy mở mục Ma trận và chọn Đọc ma trận từ tệp.');if(file.size>15*1024*1024)throw Error('Tệp lớn hơn 15 MB. Chọn tệp nhỏ hơn.');const ext=file.name.split('.').pop().toLowerCase();if(!['txt','md','pdf','pptx','png','jpg','jpeg','webp'].includes(ext))throw Error('Định dạng chưa hỗ trợ.');const id=uid();let d={id,name:file.name,sample:false};if(['txt','md'].includes(ext)){d.kind='text';d.text=await file.text();}else{d.kind=ext==='pdf'?'pdf':ext==='pptx'?'slides':'image';d.fileId=uid();const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('Không đọc được tệp'));r.readAsDataURL(file);});await db.put('file:'+d.fileId,data);}change('Thêm tài liệu '+d.name,e=>e.docs.push(d));tab='outline';render();await showSource(d.id);toast(d.kind==='text'?'Đã đọc nội dung văn bản tại máy':'Đã lưu tệp gốc · chưa rút trích nội dung');}
 // Only declarative data is restored from backups. No HTML or code is executed.
 
-const commitBeforeAction=new Set(['ai-check','approve-question','toggle-approve-question','duplicate-question','quick-move-up','quick-move-down','quick-formula','quick-image','quick-table','quick-figure','quick-audio','exam-audio','insert-audio','set-mcq-answer','reverse-matrix','apply-block-patch','show-block-diff','undo','redo','view-student','view-teacher','export','export-html','print','save-local','backup','backup-local','save-to-bank','save-all-to-bank','exam-analytics','exam-rooms','export-omr-student','export-omr-teacher','export-omr-pdf','matrix-fill-cell','matrix-fix-cell-points','matrix-sync-cell-yccd','q-equivalent','q-change-level','q-change-level-pick','q-generate-solution','confirm-matrix-action','toggle-solution-edit','close-solution-edit','toggle-steps-edit','close-steps-edit','q-inline-edit','q-recheck','q-regenerate']);
+const commitBeforeAction=new Set(['ai-check','approve-question','toggle-approve-question','duplicate-question','quick-move-up','quick-move-down','quick-formula','quick-image','quick-table','quick-figure','quick-audio','exam-audio','insert-audio','set-mcq-answer','reverse-matrix','apply-block-patch','show-block-diff','undo','redo','view-student','view-teacher','export','export-html','print','save-local','backup','backup-local','save-to-bank','save-all-to-bank','exam-analytics','export-omr-student','export-omr-teacher','export-omr-pdf','matrix-fill-cell','matrix-fix-cell-points','matrix-sync-cell-yccd','q-equivalent','q-change-level','q-change-level-pick','q-generate-solution','confirm-matrix-action','toggle-solution-edit','close-solution-edit','toggle-steps-edit','close-steps-edit','q-inline-edit','q-recheck','q-regenerate']);
 async function openMatrixActionPreview(action,n,opts={}){
  const e=exam();
  const alignment=computeMatrixYccdAlignment(e);
@@ -795,7 +814,7 @@ async function openMatrixActionPreview(action,n,opts={}){
 async function handleAction(a,n){
  if(viewMode==='teaching-tools'&&await handleTeachingAction(a,n))return;
  if(commitBeforeAction.has(a)&&!flushEditor()){toast('Gõ xong chữ đang nhập rồi thử lại.');return;}
- if(['design-home','design-workspace','design-teaching-tools','library','question-bank','exam-rooms','exam-analytics'].includes(a)){activeRailNav=a;setActiveWorkspaceNav(a);}
+ if(['design-home','design-workspace','design-teaching-tools','library','question-bank','exam-analytics'].includes(a)){activeRailNav=a;setActiveWorkspaceNav(a);}
  if(a==='design-command'){openCommandPalette();return;}
  if(a==='design-home'){viewMode='home';activeRailNav='design-home';syncHomeUrl('home');render();return;}
  if(a==='design-teaching-tools'){viewMode='teaching-tools';activeRailNav='design-teaching-tools';syncHomeUrl('teaching-tools');render();return;}
@@ -807,7 +826,7 @@ async function handleAction(a,n){
   render();$('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');$('aside.assistant')?.classList.remove('open');return;
  }
  if(await handleHomeAction(a,n,mvpContext))return;
- const stayHome=new Set(['close','close-top-modal','open-proactive-center','open-new-campaign','open-new-reminder','design-teaching-tools','teaching-matrix-new','teaching-matrix-open','library','library-tab','library-select-all','library-batch-duplicate','library-batch-export','library-batch-delete','library-batch-restore','library-batch-purge','delete-exam','confirm-delete-exam','restore-trashed-exam','purge-trashed-exam','duplicate-exam','clone-exam-target','question-bank','save-to-bank','save-all-to-bank','delete-bank-item','load-more-bank','reset-bank-filters','exam-rooms','exam-analytics','design-command','design-execute','new','backup','backup-local','import-backup','confirm-backup','community-exams','community-clone','community-source','share','copy-share','revoke-share','connections','refresh-providers-health','test-single-provider','pick-ollama-model','export','export-file','export-extended','export-tnmaker','export-pack','preview-variant','export-omr-student','export-omr-teacher','export-omr-pdf']);
+ const stayHome=new Set(['close','close-top-modal','open-proactive-center','open-new-campaign','open-new-reminder','design-teaching-tools','teaching-matrix-new','teaching-matrix-open','library','library-tab','library-select-all','library-batch-duplicate','library-batch-export','library-batch-delete','library-batch-restore','library-batch-purge','delete-exam','confirm-delete-exam','restore-trashed-exam','purge-trashed-exam','duplicate-exam','clone-exam-target','question-bank','save-to-bank','save-all-to-bank','delete-bank-item','load-more-bank','reset-bank-filters','exam-analytics','design-command','design-execute','new','backup','backup-local','import-backup','confirm-backup','community-exams','community-clone','community-source','share','copy-share','revoke-share','connections','refresh-providers-health','test-single-provider','pick-ollama-model','export','export-file','export-extended','export-tnmaker','export-pack','preview-variant','export-omr-student','export-omr-teacher','export-omr-pdf']);
  if(viewMode==='home'&&!stayHome.has(a)&&!a.startsWith('home-')&&!a.startsWith('proactive-')&&!a.startsWith('er-')){
   viewMode='workspace';
   syncHomeUrl('workspace');
@@ -822,7 +841,7 @@ async function handleAction(a,n){
   }
   render();
  }
- if(handleCitationAction(a,n,mvpContext))return;if(await handleStudioAction(a,n))return;if(a!=='menu'&&!n?.closest?.('.floating-panel:not(.document-menu),.inline-math-panel,.composer-shell'))closeFloating();if(await handleVipAction(a,n,mvpContext))return;if(await examRoomTools?.handleExamRoomAction(a,n,mvpContext))return;if(await handleWorkbenchAction(a,n))return;if(await handleMVPAction(a,n))return;const e=exam();switch(a){
+ if(handleCitationAction(a,n,mvpContext))return;if(await handleStudioAction(a,n))return;if(a!=='menu'&&!n?.closest?.('.floating-panel:not(.document-menu),.inline-math-panel,.composer-shell'))closeFloating();if(await handleVipAction(a,n,mvpContext))return;if(await handleWorkbenchAction(a,n))return;if(await handleMVPAction(a,n))return;const e=exam();switch(a){
  case 'close':if(allowAiSettingsClose(dialog))dialog.close();break;
  case 'close-top-modal':if(allowAiSettingsClose(dialogLayer2))closeTopModal();break;
  case 'new':showNew();break;
@@ -1284,7 +1303,7 @@ document.addEventListener('input',event=>{const n=event.target;if(n.matches('tex
 document.addEventListener('change',async event=>{const n=event.target;try{if(n.dataset.qField||n.dataset.examField)clearTimeout(inlineTimer);if(n.dataset.examField){const f=n.dataset.examField;if(f==='title'){const clean=n.value.trim();if(!clean){n.value=exam().title;updateSaveBadges();toast('Tên đề thi không được để trống.');return;}if(clean!==exam().title)change('Sửa tên đề',e=>{e.title=clean;},{renderPage:false});}else if(n.value!==exam()[f])change('Sửa hướng dẫn',e=>{e[f]=n.value;},{renderPage:false});if($('.breadcrumb b'))$('.breadcrumb b').textContent=exam().title;if($('.header-title'))$('.header-title').textContent=exam().title;}if(n.dataset.examField==='title')document.querySelectorAll('[data-exam-field="title"]').forEach(other=>{if(other!==n)other.value=exam().title;});if(n.dataset.qField==='answer'&&(!qget(n.dataset.id)?.type||qget(n.dataset.id)?.type==='mcq')&&n.value!==''){const q=qget(n.dataset.id),idx=Number(n.value);if(q.answer!==idx||q.answerKnown===false){change('Đổi đáp án lưu',e=>{setQuestionMcqAnswer(e,q.id,idx);check(e,q);},{renderPage:false});}refreshInline();return;}if(n.dataset.qField==='solutionSteps'){const q=qget(n.dataset.id);if(!q)return;const steps=String(n.value||'').split(/\r?\n+/).map(s=>s.trim()).filter(Boolean);const prev=Array.isArray(q.solutionSteps)?q.solutionSteps:[];if(JSON.stringify(prev)===JSON.stringify(steps))return;change('Sửa lời giải từng bước câu '+(exam().questions.indexOf(q)+1),()=>{if(steps.length)q.solutionSteps=steps;else delete q.solutionSteps;touch(q);check(exam(),q);},{renderPage:false});setTimeout(()=>{if(!dialog.open)refreshInline();},500);return;}if(n.dataset.qField){const q=qget(n.dataset.id),f=n.dataset.qField;const value=f==='answer'?(n.value===''?null:Number(n.value)):f==='truthValue'?(n.value===''?null:n.value==='true'):n.value;const curTf=q.answerKnown===false&&q.truthValues?.every(x=>typeof x==='boolean')?null:q.truthValues?.[Number(n.dataset.index)];const equal=f==='option'?q.options[Number(n.dataset.index)]===value:f==='truthValue'?curTf===value:f==='answer'?q[f]===value&&q.answerKnown===(value!==null):f==='answerText'?(q.answerText||'')===value&&q.answerKnown===Boolean(String(value).trim()):q[f]===value;if(equal)return;change('Sửa '+(f==='stem'?'thân câu':f==='option'?'phương án':f==='answer'?'đáp án':f==='answerText'?'đáp án ngắn':f==='truthValue'?'đáp án đúng–sai':'giải thích')+' câu '+(exam().questions.indexOf(q)+1),()=>{if(f==='option')q.options[Number(n.dataset.index)]=value;else if(f==='truthValue'){if(!Array.isArray(q.truthValues)||q.truthValues.length!==4||(q.answerKnown===false&&q.truthValues.every(x=>typeof x==='boolean')))q.truthValues=[null,null,null,null];q.truthValues[Number(n.dataset.index)]=value;q.answer=null;q.answerKnown=q.truthValues.every(x=>typeof x==='boolean');}else q[f]=value;if(f==='answer')q.answerKnown=value!==null;if(f==='answerText'){q.answerKnown=!!String(value).trim();if(q.type==='short')q.answer=null;}if(f==='stem'&&q.rule&&!q.rule.startsWith('math-')){q.dataLinked=true;q.rule=null;}touch(q);check(exam(),q);},{renderPage:false});if(f==='explanation'){const explPreview=document.querySelector(`[data-explanation-preview="${CSS.escape(q.id)}"]`);if(explPreview){const rendered=renderMarkdownKatexHTML(q.explanation);explPreview.innerHTML=rendered;explPreview.hidden=!rendered;}}selection=null;setTimeout(()=>{if(!dialog.open)refreshInline();},500);}if(n.id==='source-page-select'&&activeSourceViewer){await showSource(activeSourceViewer.docId,activeSourceViewer.qid,Math.max(1,Number(n.value)||1),activeSourceViewer.quote);return;}if(n.id==='workflow-status-select'){const nextStatus=normalizeWorkflowStatus(n.value);if(nextStatus===n.value&&nextStatus!==normalizeWorkflowStatus(exam().workflowStatus)){change('Đổi trạng thái đề sang '+(WORKFLOW_STATUS_LABELS[nextStatus]||nextStatus),e=>{e.workflowStatus=nextStatus;e.approvalStatus=nextStatus==='approved'||nextStatus==='printed'?'approved':'draft';});}return;}if(n.id==='doc-file'&&n.files[0])await importFile(n.files[0]);if(n.id==='scan-doc')await showExtract(n.value);}catch(err){toast(err.message);}});
 function captureSelection(event){const n=event.target;if(!n.matches('textarea.stem'))return;const q=qget(n.dataset.id);if(!q)return;const start=n.selectionStart,end=n.selectionEnd;if(start===end)return;selected=q.id;selection={id:q.id,version:q.v,field:'stem',start,end,text:n.value.slice(start,end)};$('.assistant-body').innerHTML=rightHTML();refreshReferenceScope(mvpContext);refreshWorkbench();document.querySelectorAll('.question').forEach(el=>el.classList.toggle('selected',el.dataset.q===selected));document.querySelectorAll('.outline-item').forEach(el=>el.classList.toggle('active',el.dataset.id===selected));}
 document.addEventListener('mouseup',captureSelection);document.addEventListener('keyup',captureSelection);
-document.addEventListener('submit',async event=>{event.preventDefault();const f=event.target,e=exam();try{if(await handleHomeSubmit(f,mvpContext))return;if(handleStudioSubmit(f))return;if(await handleWorkbenchSubmit(f))return;if(await examRoomTools?.handleExamRoomSubmit(f,mvpContext))return;if(await handleMVPSubmit(f))return;if(f.id==='chat-form'){const text=$('#chat-input').value.trim();if(!text)return;addChat('user',text);if(/^đổi thành\s*:/i.test(text)){const s=currentScope();if(!s){addChat('assistant','Chọn một câu trước khi thay nội dung.');render();return;}pending={...s,type:'replace'};previewReplace(text.replace(/^đổi thành\s*:\s*/i,''));render();}else if(/^kiểm tra/i.test(text)&&selected){runCheck(selected);}else{addChat('assistant','Chưa kết nối AI nên tôi chưa thể thực hiện yêu cầu tự do này. Thầy cô có thể chọn chữ và bấm “Sửa phần đã chọn”, hoặc nhập “Đổi thành: …” để xem trước thay đổi. Các nút kiểm tra, dữ kiện và đối chiếu đang hoạt động tại máy.');render();}return;}
+document.addEventListener('submit',async event=>{event.preventDefault();const f=event.target,e=exam();try{if(await handleHomeSubmit(f,mvpContext))return;if(handleStudioSubmit(f))return;if(await handleWorkbenchSubmit(f))return;if(await handleMVPSubmit(f))return;if(f.id==='chat-form'){const text=$('#chat-input').value.trim();if(!text)return;addChat('user',text);if(/^đổi thành\s*:/i.test(text)){const s=currentScope();if(!s){addChat('assistant','Chọn một câu trước khi thay nội dung.');render();return;}pending={...s,type:'replace'};previewReplace(text.replace(/^đổi thành\s*:\s*/i,''));render();}else if(/^kiểm tra/i.test(text)&&selected){runCheck(selected);}else{addChat('assistant','Chưa kết nối AI nên tôi chưa thể thực hiện yêu cầu tự do này. Thầy cô có thể chọn chữ và bấm “Sửa phần đã chọn”, hoặc nhập “Đổi thành: …” để xem trước thay đổi. Các nút kiểm tra, dữ kiện và đối chiếu đang hoạt động tại máy.');render();}return;}
  if(f.id==='audio-attach-form'){
   const scope=f.dataset.scope||'question',qid=f.dataset.id||'';
   const fd=new FormData(f);
@@ -1381,7 +1400,8 @@ for(const [dlg,getFocus,clearFocus] of [[dialog,()=>modalReturnFocus,()=>{modalR
 }
 const EDITABLE_SHORTCUT_SELECTOR='.tiptap,input,textarea,[contenteditable="true"],[contenteditable=""],.stem-editor,.rich-field-editor,math-field,.composer-shell';
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&dialogLayer2?.open){event.preventDefault();event.stopPropagation();dialogLayer2.close();return;}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'&&!event.isComposing){event.preventDefault();if(!flushEditor())return;document.activeElement?.blur();persist().then(()=>toast('Đã lưu đề trên máy')).catch(err=>toast(friendlyClientMessage(err)));}if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.isComposing&&!event.target.closest?.(EDITABLE_SHORTCUT_SELECTOR)&&!document.activeElement?.closest?.(EDITABLE_SHORTCUT_SELECTOR)){const k=event.key.toLowerCase();if(k==='y'||(k==='z'&&event.shiftKey)){event.preventDefault();void handleAction('redo');}else if(k==='z'){event.preventDefault();void handleAction('undo');}}},true);
-window.addEventListener('hashchange',()=>{const next=detectInitialViewMode();if(next!==viewMode){viewMode=next;activeRailNav=viewMode==='home'?'design-home':viewMode==='teaching-tools'?'design-teaching-tools':'design-workspace';if(state)render();}});
+window.addEventListener('popstate',restoreNavigation);
+window.addEventListener('hashchange',()=>{if(detectInitialViewMode()!==viewMode)restoreNavigation();});
 async function reloadStateAfterWorkshopSeed(){
  try{
   await saveChain.catch(()=>{});
@@ -1413,6 +1433,7 @@ async function reloadStateAfterWorkshopSeed(){
 
 let shellGlobalEventsBound=false;
 function bindShellGlobalEvents(){
+ history.replaceState({...history.state,examakerNavigation:{mode:viewMode,examId:state.current}},'',location.href);
  if(shellGlobalEventsBound)return;
  shellGlobalEventsBound=true;
  document.addEventListener('click',event=>{

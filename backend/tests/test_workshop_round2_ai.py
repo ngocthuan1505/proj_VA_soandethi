@@ -773,6 +773,8 @@ def test_w2_independent_check_attached_across_check_matrix_agent_and_auto_create
 
     blind_seen_payloads: list[dict] = []
 
+    generated_family_by_stem = {}
+
     async def fake_auto_with_blind(purpose: str, body: dict):
         if purpose == M03_EXAM_BLUEPRINT:
             return {
@@ -797,7 +799,15 @@ def test_w2_independent_check_attached_across_check_matrix_agent_and_auto_create
         if purpose in {M04_GEN_STANDARD, M05_GEN_HARD}:
             payload = json.loads(body["messages"][1]["content"])
             qs = [_auto_question_for_slot(s) for s in payload["slots"]]
-            return {"model": DEFAULT_AGY_FAST_MODEL, "content": json.dumps({"questions": qs})}
+            # Một gateway phục vụ hai họ thực. Hai lô cần hai lượt giải mù riêng.
+            family = "gemini" if payload["batchIndex"] % 2 else "deepseek"
+            model = DEFAULT_AGY_FAST_MODEL if family == "gemini" else "deepseek-v4.1-flash"
+            generated_family_by_stem.update({q["stem"]: family for q in qs})
+            return {
+                "providerFamily": "gateway_cross",
+                "model": model,
+                "content": json.dumps({"questions": qs}),
+            }
         if purpose == M06_BLIND_SOLVE:
             b_payload = json.loads(body["messages"][1]["content"])
             blind_seen_payloads.append(b_payload)
@@ -808,7 +818,7 @@ def test_w2_independent_check_attached_across_check_matrix_agent_and_auto_create
                 assert "answerText" not in item
                 assert "explanation" not in item
                 q_t = item.get("type", "mcq")
-                q_ord = int(item["ordinal"]) + 1
+                q_ord = int(item["stem"].split()[1])
                 ans = (
                     0
                     if q_t == "mcq"
@@ -864,14 +874,29 @@ def test_w2_independent_check_attached_across_check_matrix_agent_and_auto_create
         assert r.status_code == 200
         events = _parse_sse(r.text)
         complete_data = next(p for name, p in events if name == "complete")
-        assert len(blind_seen_payloads) == 1
+        assert len(blind_seen_payloads) == 2
+        assert {
+            frozenset(generated_family_by_stem[q["stem"]] for q in payload["questions"])
+            for payload in blind_seen_payloads
+        } == {frozenset(["gemini"]), frozenset(["deepseek"])}
+        for question in complete_data["questions"]:
+            assert (
+                question["generated"]["modelFamily"] == generated_family_by_stem[question["stem"]]
+            )
         assert len(complete_data["questions"]) == 10
         for q in complete_data["questions"]:
             ind = q["independentCheck"]
             assert ind["provider"] == "agy_orchestrator", q
             assert ind["model"] == DEFAULT_AGY_ORCHESTRATOR_MODEL, q
-            assert ind["matched"] is True, q
-            assert ind["uncertain"] is False, q
+            assert ind["modelFamily"] == "gemini", q
+            if q["type"] == "essay":
+                assert ind["verdict"] == "inconclusive", q
+                assert ind["matched"] is None, q
+                assert ind["uncertain"] is True, q
+            else:
+                assert ind["verdict"] == "matched", q
+                assert ind["matched"] is True, q
+                assert ind["uncertain"] is False, q
             if q["type"] == "mcq":
                 assert ind["optionVerdicts"] == [
                     "correct",
