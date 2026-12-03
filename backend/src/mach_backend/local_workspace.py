@@ -3328,11 +3328,101 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         job_status(exam_id, job_id)
         return store.discard(owner_id, exam_id, job_id)
 
+    async def _studio_agent_call(purpose: str, body: dict[str, Any]) -> dict[str, Any]:
+        if agent_call is not None:
+            return await agent_call(purpose, body)
+        if chat_lock.locked():
+            raise AIError(
+                "job_limit",
+                "Đang xử lý một yêu cầu AI khác. Chờ hoàn tất rồi tạo học liệu Studio.",
+            )
+        studio_policy = (
+            provider.extended_policy
+            if isinstance(provider, AgentGeneration)
+            else ExtendedRunPolicy.from_preset("standard")
+        )
+        timeout_s = max(30, int(studio_policy.timeoutSeconds))
+        async with (
+            chat_lock,
+            httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout_s) as client,
+        ):
+            log = RunLog(directory / "studio-logs" / str(uuid4()))
+            cost_tracker = None
+            if isinstance(provider, AgentGeneration) and provider.provider_name == "agy":
+                if not provider.agy_available:
+                    raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+                budget = ExtendedCallBudget(min(6, studio_policy.maxModelCalls), timeout_s)
+                agy_kwargs: dict[str, Any] = {"custom_path": provider.agy_custom_path}
+                if _accepts_kwarg(AgyCliModel, "budget"):
+                    agy_kwargs["budget"] = budget
+                agy_model = _resolve_chat_agy_model(provider, studio_policy.timePreset)
+                if agy_model and _accepts_kwarg(AgyCliModel, "model"):
+                    agy_kwargs["model"] = agy_model
+                call = AgyCliModel(log, **agy_kwargs)
+            elif isinstance(provider, AgentGeneration) and provider.provider_name == "deepseek":
+                cost_tracker = provider.build_cost_tracker()
+                call = DeepSeekModel(
+                    client,
+                    provider.deepseek_key,
+                    log,
+                    model=provider.deepseek_model,
+                    base_url=provider.deepseek_url,
+                    backup_models=provider.deepseek_backup_models,
+                    cost_tracker=cost_tracker,
+                )
+            elif (
+                isinstance(provider, AgentGeneration)
+                and provider.fixed_router_enabled
+                and (
+                    provider.agy_available
+                    or provider.deepseek_key
+                    or (provider.gemini_key and provider.gemini_free_tier)
+                )
+            ):
+                cost_tracker = provider.build_cost_tracker() if provider.deepseek_key else None
+                budget = ExtendedCallBudget(min(6, studio_policy.maxModelCalls), timeout_s)
+                call = _build_fixed_router_call(
+                    client,
+                    log,
+                    provider,
+                    budget=budget,
+                    cost_tracker=cost_tracker,
+                    fast_chat=False,
+                    time_preset=studio_policy.timePreset,
+                )
+            elif isinstance(provider, AgentGeneration) and provider.provider_name == "gemini":
+                if not provider.gemini_key or not provider.gemini_free_tier:
+                    raise AIError(
+                        "provider_unconfigured", "Cần cấu hình Gemini và xác nhận Free tier."
+                    )
+                call = GeminiModel(
+                    client,
+                    provider.gemini_key,
+                    log,
+                    model=provider.active_model,
+                    key_pool=_make_gemini_key_pool(
+                        provider.gemini_key,
+                        provider.gemini_backup_key,
+                        provider.gemini_extra_keys,
+                    ),
+                    auto_fallback=provider.gemini_auto_fallback,
+                )
+            else:
+                selected_model = (
+                    provider.model if isinstance(provider, AgentGeneration) else model_name
+                )
+                call = LocalModel(client, selected_model, log, protocol="structured")
+            try:
+                return await call(purpose, body)
+            finally:
+                if cost_tracker is not None and isinstance(provider, AgentGeneration):
+                    provider.sync_cost_tracker(cost_tracker)
+
     install_curriculum_sources(app, store.connect, owner_resolver=lambda _request: owner_id)
     install_matrix_templates(app, store.connect, owner_resolver=lambda _request: owner_id)
     register_question_bank_routes(app, store.connect, owner_resolver=lambda _request: owner_id)
     register_exam_analytics_routes(app)
-    register_studio_artifact_routes(app, store, owner_id=owner_id, agent_call=agent_call)
+    register_studio_artifact_routes(app, store, owner_id=owner_id, agent_call=_studio_agent_call)
     install_question_parser(app)
     install_extended_exports(app, owner_resolver=lambda _request: owner_id)
     install_export_preflight(app, owner_resolver=lambda _request: owner_id)
