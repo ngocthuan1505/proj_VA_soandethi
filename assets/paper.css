@@ -815,6 +815,12 @@ html[data-theme="dark"] .paper .rubric-point-input {
   gap: 6px;
   margin-top: 6px;
 }
+.dual-solution-body {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 2px;
+  scrollbar-width: thin;
+}
 .dual-solution-body p,
 .solution-short-view p,
 .solution-short-preview p,
@@ -1017,4 +1023,35 @@ html[data-theme="dark"] .chat-missing-evidence {
   background: #422006;
   border-color: #d97706;
   color: #fef3c7;
+}
+
+/* FINAL05: Nút duyệt nhanh các câu đạt chuẩn trên thanh Đáp án (Sáng/Tối WCAG AA) */
+[data-action="approve-ready-questions"] {
+  border: 1px solid var(--ok-border, #86efac);
+  background: var(--ok-bg, #f0fdf4);
+  color: var(--ok, #166534);
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 4px 10px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+[data-action="approve-ready-questions"]:hover:not(:disabled) {
+  background: var(--ok, #166534);
+  border-color: var(--ok, #166534);
+  color: #ffffff;
+}
+html[data-theme="dark"] [data-action="approve-ready-questions"] {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #bbf7d0;
+}
+html[data-theme="dark"] [data-action="approve-ready-questions"]:hover:not(:disabled) {
+  background: #15803d;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-action="approve-ready-questions"] {
+    transition: none;
+  }
 }
