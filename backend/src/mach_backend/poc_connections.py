@@ -296,6 +296,8 @@ def install_poc_connections(app: FastAPI, provider: AgentGeneration):
         and not os.environ.get("PYTEST_CURRENT_TEST")
         and provider.agy_available
         and provider.provider_name == "ollama"
+        and not provider.deepseek_key
+        and not (provider.gemini_key and provider.gemini_free_tier)
     ):
         provider.provider_name = "agy"
         provider.review_provider_name = "agy"

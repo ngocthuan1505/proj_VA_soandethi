@@ -2006,13 +2006,24 @@ def register_auto_create_routes(
                         )
 
                         async def invoke_ai(
-                            task_purpose: str, req_body: dict[str, Any]
+                            task_purpose: str,
+                            req_body: dict[str, Any],
+                            *,
+                            deadline: float | None = None,
                         ) -> dict[str, Any]:
                             nonlocal total_calls
+
+                            def remaining() -> float:
+                                if deadline is None:
+                                    return budget.remaining()
+                                return min(
+                                    budget.remaining(), deadline - asyncio.get_running_loop().time()
+                                )
+
                             if active_agent_call is not None:
                                 budget.spend()
                                 total_calls += 1
-                                async with asyncio.timeout(budget.remaining()):
+                                async with asyncio.timeout(remaining()):
                                     res = active_agent_call(task_purpose, req_body)
                                     out = await res if inspect.isawaitable(res) else res
                                 if isinstance(out, dict):
@@ -2028,9 +2039,7 @@ def register_auto_create_routes(
                                 raise AIError("invalid_response", "Phản hồi model không hợp lệ.")
                             if router is not None and has_live:
                                 total_calls += 1
-                                out = await router(
-                                    task_purpose, req_body, remaining_time=budget.remaining
-                                )
+                                out = await router(task_purpose, req_body, remaining_time=remaining)
                                 if isinstance(out, dict):
                                     _record_model(out.get("model") or out.get("providerFamily"))
                                     return out
@@ -2099,11 +2108,16 @@ def register_auto_create_routes(
                             reserve_seconds=deadline_reserve
                         ):
                             try:
-                                plan_limit = max(1.0, min(150.0, float(budget.remaining())))
-                                async with asyncio.timeout(plan_limit):
+                                # Luồng có cơ cấu dự phòng tại máy. Dành phần lớn thời gian
+                                # cho sinh câu và giải độc lập, kể cả khi kênh lập kế hoạch treo.
+                                plan_limit = min(150.0, budget.remaining() / 4)
+                                plan_deadline = asyncio.get_running_loop().time() + plan_limit
+                                async with asyncio.timeout_at(plan_deadline):
                                     plan = await propose_structure(
                                         plan_req,
-                                        lambda _p, b: invoke_ai(M03_EXAM_BLUEPRINT, b),
+                                        lambda _p, b: invoke_ai(
+                                            M03_EXAM_BLUEPRINT, b, deadline=plan_deadline
+                                        ),
                                     )
                             except (TimeoutError, httpx.HTTPError, OSError):
                                 pass
