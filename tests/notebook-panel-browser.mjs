@@ -251,9 +251,32 @@ try {
   const focusBackM2 = await page.evaluate(() => document.activeElement?.dataset?.marker === '2');
   assert.equal(focusBackM2, true, 'Escape phải trả focus về mốc [2]');
 
-  // 5. Tạo, sửa, lưu ghi chú nguồn -> chọn làm nguồn -> tải lại vẫn giữ nội dung & trạng thái tick
+  // 5. Tạo, sửa, lưu ghi chú nguồn -> kiểm cửa sổ nổi trên .assistant (1280x720 & 768x720) -> chọn làm nguồn -> tải lại
   await page.locator('[data-note-new]').click();
   await page.locator('.notebook-note').waitFor({state: 'visible', timeout: 3000});
+  for (const [nw, nh] of [[1280, 720], [768, 720]]) {
+    await page.setViewportSize({width: nw, height: nh});
+    const noteReach = await page.evaluate(() => {
+      const hit = sel => {
+        const el = document.querySelector(sel);
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return Boolean(top && (el === top || el.contains(top)));
+      };
+      const note = document.querySelector('.notebook-note');
+      const r = note.getBoundingClientRect();
+      return {
+        close: hit('.notebook-note [data-note-close]'),
+        del: hit('.notebook-note [data-note-delete]'),
+        bold: hit('.notebook-note [data-note-command="bold"]'),
+        style: hit('.notebook-note [data-note-style]'),
+        withinViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+      };
+    });
+    assert.deepEqual(noteReach, {close: true, del: true, bold: true, style: true, withinViewport: true}, `Cửa sổ ghi chú bị che ở ${nw}x${nh}: ${JSON.stringify(noteReach)}`);
+  }
+  await page.setViewportSize({width: 1280, height: 720});
   await page.locator('.notebook-note-title').fill('Ghi chú kiểm tra UI07');
   const noteEditor = page.locator('.notebook-note-body .tiptap');
   await noteEditor.click();
@@ -261,6 +284,9 @@ try {
   await page.locator('.notebook-note [data-note-command="bold"]').click();
   await page.keyboard.type(' in đậm');
   await page.waitForFunction(() => document.querySelector('[data-note-saving]')?.textContent === 'Đã lưu ✓', {timeout: 5000});
+
+  const shotNoteDark = path.join(artifacts, 'ui07-note-floating-dark-1280.png');
+  await page.screenshot({path: shotNoteDark});
 
   // Đóng ghi chú bằng Escape -> chọn ghi chú làm nguồn (bộ đếm thành 3) -> reload
   await page.keyboard.press('Escape');
@@ -290,7 +316,48 @@ try {
   await page.locator('[data-note-clear-all]').click();
   await page.locator('[data-notebook-count][data-used="0"]').waitFor({timeout: 3000});
 
-  // 6. Kiểm tra bố cục Sáng & Tối ở 1440, 1280, 768 không tràn ngang
+  // 6. Kiểm tra tương phản WCAG AA (>= 4.5:1) Dark Mode trên tab Nguồn & bố cục Sáng/Tối ở 1440, 1280, 768
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(250);
+  const darkContrasts = await page.evaluate(() => {
+    const measure = sel => {
+      const node = document.querySelector(sel);
+      if (!node) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d', {willReadFrequently: true});
+      const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+      const lum = () => {
+        const rgb = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
+        const lin = Array.from(rgb, n => { const v = n / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+        return lin[0] * 0.2126 + lin[1] * 0.7152 + lin[2] * 0.0722;
+      };
+      const parents = [];
+      for (let el = node; el; el = el.parentElement) parents.unshift(el);
+      paint('#0b1220');
+      for (const p of parents) paint(getComputedStyle(p).backgroundColor);
+      const bg = lum();
+      paint(getComputedStyle(node).color);
+      const fg = lum();
+      return Number(((Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05)).toFixed(2));
+    };
+    return {
+      summary: measure('.notebook-summary'),
+      drop: measure('.notebook-drop'),
+      dropHint: measure('.notebook-drop small'),
+      groupTitle: measure('.notebook-group-title'),
+      groupCount: measure('.notebook-group-count'),
+      sourceName: measure('.notebook-source-name'),
+      badge: measure('.notebook-source-badge'),
+      rowTool: measure('.notebook-row-tool'),
+      chatCount: measure('.notebook-chat-count'),
+    };
+  });
+  for (const [k, ratio] of Object.entries(darkContrasts)) {
+    assert.ok(ratio !== null && ratio >= 4.5, `Dark Mode tương phản tab Nguồn không đạt WCAG AA ở ${k}: ${ratio} (${JSON.stringify(darkContrasts)})`);
+  }
+
   for (const theme of ['light', 'dark']) {
     await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
     for (const [w, h] of [[1440, 900], [1280, 720], [768, 720]]) {
