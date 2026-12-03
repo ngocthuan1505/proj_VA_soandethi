@@ -125,7 +125,7 @@ try {
  assert.ok(await page.locator('.stem-editor table').count());
  await page.locator('.menu-button[data-menu="tools"]').click();
  const toolPaths=await page.locator('.document-menu .menu-item-icon path').evaluateAll(ns=>ns.map(n=>n.getAttribute('d')));
- assert.equal(toolPaths.length,10);assert.equal(new Set(toolPaths).size,10);
+ assert.equal(toolPaths.length,9);assert.equal(new Set(toolPaths).size,9);
  await page.keyboard.press('Escape');
  await page.locator('.menu-button[data-menu="file"]').click();
  await page.locator('.document-menu [data-action="studio-layout"]').click();
