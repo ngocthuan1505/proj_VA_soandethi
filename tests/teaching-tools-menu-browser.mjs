@@ -17,6 +17,7 @@ try {
  assert.ok(homeActions.includes('design-teaching-tools'));
  await page.screenshot({path:path.join(data,'teaching-menu.png')});
  await page.locator('.teaching-nav-menu [data-action="design-teaching-tools"]').click();
+ assert.equal(await page.locator('.teaching-nav > summary').evaluate(n=>n.classList.contains('rail-active')),true,'UI03: Mở rộng phải giữ trạng thái rail-active ở màn Ma trận');
  await page.locator('.teaching-nav summary').click();
  assert.ok((await menuActions()).includes('design-teaching-tools'));
  await page.keyboard.press('Escape');
@@ -35,12 +36,14 @@ try {
  assert.deepEqual(errors,[]);console.log('PASS menu công cụ theo ngữ cảnh, mở ma trận, hủy/xác nhận xóa, tải lại; ảnh '+data);
  await page.goto(base+'/?view=workspace');
  await page.locator('.paper-scroll .paper').waitFor();
+ assert.equal(await page.locator('.teaching-nav > summary').evaluate(n=>n.classList.contains('rail-active')),false,'UI03: Bàn soạn không gắn rail-active vào Mở rộng');
+ assert.equal(await page.locator('.design-rail button[data-action="design-workspace"]').evaluate(n=>n.classList.contains('rail-active')),true);
  await page.locator('.teaching-nav summary').click();
  const workspaceActions=await menuActions();
  assert.deepEqual({home:homeActions,workspace:workspaceActions},{
-  home:['design-teaching-tools','exam-rooms'],
-  workspace:['design-teaching-tools','exam-analytics','exam-rooms'],
- },'UI03 yêu cầu 2 công cụ ở Trang chủ và 3 ở Bàn soạn');
+  home:['design-teaching-tools'],
+  workspace:['design-teaching-tools','exam-analytics'],
+ },'UI03: Trang chủ có 1 mục (Ma trận & đặc tả) và Bàn soạn có 2 mục (Ma trận & đặc tả, Phân tích); không còn Phòng thi');
 } finally {
   try { await browser?.close(); } finally { stop(); }
 }

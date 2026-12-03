@@ -1195,8 +1195,10 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     }
     await page.locator('#dialog [data-action="close"]').first().click();
 
-    // V2#7: Tạo link chia sẻ từ UI và kiểm tra /s/<token> trên Chrome ở 1280×720 & 1440×900
-    await page.locator('.header-actions [data-action="share"]').click();
+    // V2#7: Tạo link chia sẻ từ menu Tệp (A5 đã gom Chia sẻ vào Tệp) và kiểm tra /s/<token> trên Chrome ở 1280×720 & 1440×900
+    assert.equal(await page.locator('header.top [data-action="share"]').count(), 0);
+    await page.locator('[data-action="menu"][data-menu="file"]').first().click();
+    await page.locator('.document-menu [data-action="share"]').click();
     await page.locator('#dialog[open] #share-form').waitFor({state: 'visible'});
     await page.locator('#share-form button[type="submit"]').click();
     await page.locator('#dialog #share-url').waitFor({state: 'visible'});
@@ -1273,9 +1275,9 @@ test('t12 · ExamRoom-5opt & V2#9: Phòng thi online trộn 5-6 phương án và
     await teacherPage.goto(base, {waitUntil: 'networkidle'});
     await teacherPage.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved');
 
-    // Giáo viên mở Phòng thi & tạo phòng có trộn câu + trộn phương án
-    await teacherPage.locator('.design-rail .teaching-nav summary').click();
-    await teacherPage.locator('.teaching-nav-menu [data-action="exam-rooms"]').click();
+    // Giáo viên mở Phòng thi (qua menu Công cụ sau khi UI03 bỏ Phòng thi khỏi Mở rộng) & tạo phòng có trộn câu + trộn phương án
+    await teacherPage.locator('[data-action="menu"][data-menu="tools"]').first().click();
+    await teacherPage.locator('.document-menu [data-action="exam-rooms"]').click();
     await teacherPage.locator('#dialog[open] #exam-rooms-shell').waitFor({state: 'visible'});
     if (!(await teacherPage.locator('#er-create-form').count())) {
       await teacherPage.locator('[data-er-action="toggle-create"]').click();
