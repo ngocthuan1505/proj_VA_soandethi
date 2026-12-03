@@ -5,7 +5,7 @@ import {documentPages,selectedDocumentPages,sourcePageLabel} from './assistant-s
 import {documentPlain,renderRichDocument} from './rich-document.js';
 import {composerHTML,mountComposer,cleanupComposer,handleComposerAction,submitComposerText,refreshComposerPreview} from './composer.js';
 import {richTextHTML} from './math-content.js';
-import {esc,uid,touch,check,mathSample,resolveIndependentVerdict,inferModelFamily,formatQuestionAnswerText,savedQuestionAnswerText} from './core.js';
+import {esc,uid,touch,check,mathSample,resolveIndependentVerdict,inferModelFamily,formatQuestionAnswerText,savedQuestionAnswerText,translateKatexError,extractIndependentAnswerUpdate} from './core.js';
 import katex from './assets/katex/katex.mjs';
 import {captureDOMSelection,captureEditorCursor,flushEditor,updateInlineMath,insertInlineMath,currentEditorKey,insertRichContent} from './editor.js';
 import {classifySourceOrigin} from './citation-context.js';
@@ -387,6 +387,9 @@ export function formatProviderName(raw){
  const s=String(raw||'').trim();
  if(!s)return '';
  const low=s.toLowerCase();
+ if(low==='local_verifier'||low==='client_verifier'||low==='local')return 'Kiểm tra tại máy';
+ if(low==='agy_orchestrator'||low==='agy-orchestrator')return 'Trợ lý AGY';
+ if(low==='fixture'||low==='mock')return 'Mẫu kiểm tra';
  if(low==='deepseek'||low.startsWith('deepseek'))return 'DeepSeek';
  if(low==='gemini'||low.startsWith('gemini'))return 'Gemini';
  if(low==='ollama'||low.startsWith('ollama'))return 'Ollama';
@@ -493,10 +496,14 @@ export function dualSolutionGridHTML(q,{teacher=true}={}){
  const authorBody=authorRaw?renderMarkdownKatexHTML(authorRaw):'<p class="hint">Chưa có lời giải chi tiết.</p>';
  const checkAns=formatCheckAnswerLabel(ic.answer,qType);
  const checkAnsHTML=renderInlineAnswerHTML(checkAns,qType);
- const checkProvider=String(ic.provider||'').trim();
- const checkModel=String(ic.model||'').trim();
- const checkFamily=inferModelFamily(checkProvider,checkModel,ic.modelFamily);
- const authorFamily=inferModelFamily(q?.generated?.provider,q?.generated?.model,q?.generated?.modelFamily);
+ const rawProvider=String(ic.provider||'').trim();
+ const rawModel=String(ic.model||'').trim();
+ const internalMetaRe=/^(?:local_verifier|client_verifier|agy_orchestrator|agy-orchestrator|agy_cli|agy|fixture|mock|local)$/i;
+ const cleanMeta=s=>internalMetaRe.test(s)||s.includes('_')?formatProviderName(s):s;
+ const checkProvider=cleanMeta(rawProvider);
+ const checkModel=cleanMeta(rawModel);
+ const checkFamily=cleanMeta(inferModelFamily(rawProvider,rawModel,ic.modelFamily));
+ const authorFamily=cleanMeta(inferModelFamily(q?.generated?.provider,q?.generated?.model,q?.generated?.modelFamily));
  const hasExplicitCross=typeof ic.crossFamily==='boolean'?ic.crossFamily:(typeof ic.sameModelFamily==='boolean'?!ic.sameModelFamily:null);
  const familyRelation=hasExplicitCross!==null?hasExplicitCross:(authorFamily&&checkFamily?authorFamily!==checkFamily:null);
  const familyBadgeHTML=familyRelation===true
@@ -504,7 +511,8 @@ export function dualSolutionGridHTML(q,{teacher=true}={}){
   :familyRelation===false
    ?'<span class="dual-solution-badge is-same-family">Cùng họ</span>'
    :'';
- const checkMetaParts=[checkProvider,checkModel,checkFamily?`Họ: ${checkFamily}`:''].filter(Boolean);
+ const authorFamilyBadgeHTML=authorFamily?`<span class="dual-solution-badge">Họ: ${esc(authorFamily)}</span>`:'';
+ const checkMetaParts=[checkProvider,checkModel&&checkModel!==checkProvider?checkModel:'',checkFamily?`Họ: ${checkFamily}`:''].filter(Boolean);
  const checkMeta=checkMetaParts.join(' · ')||'Kiểm tra độc lập';
  const verdict=resolveIndependentVerdict(ic);
  const statusCls=verdict==='matched'?'is-matched':verdict==='inconclusive'?'is-inconclusive':'is-mismatch';
@@ -523,12 +531,14 @@ export function dualSolutionGridHTML(q,{teacher=true}={}){
   }).join('')}</div>`
   :'';
  const needsAction=verdict==='mismatch'||verdict==='inconclusive';
+ const applyCandidate=verdict==='mismatch'&&q?.id?extractIndependentAnswerUpdate(q,ic):null;
+ const applyBtnHTML=applyCandidate?b('q-apply-independent','Dùng đáp án đối chiếu',`class="tiny-btn primary" data-id="${esc(q.id)}"`):'';
  const actionsHTML=needsAction&&q?.id
-  ?`<div class="dual-solution-actions" data-dual-actions="${esc(q.id)}">${b('q-inline-edit','Sửa câu',`class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-recheck','Kiểm lại độc lập',`class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-regenerate','Sinh lại câu này',`class="tiny-btn" data-id="${esc(q.id)}"`)}</div>`
+  ?`<div class="dual-solution-actions" data-dual-actions="${esc(q.id)}">${applyBtnHTML}${b('q-inline-edit','Sửa câu',`class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-recheck','Kiểm lại độc lập',`class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-regenerate','Sinh lại câu này',`class="tiny-btn" data-id="${esc(q.id)}"`)}</div>`
   :'';
  return `<div class="dual-solution-grid" data-dual-solution-grid data-verdict="${esc(verdict||'')}">
   <section class="dual-solution-col is-author">
-   <header class="dual-solution-head"><strong>Lời giải người ra đề</strong><div class="dual-solution-badges">${authorAnsHTML?`<span class="dual-solution-badge">Đáp án: ${authorAnsHTML}</span>`:''}${q?.id&&qType!=='essay'?b('toggle-solution-edit','Sửa lời giải',`class="tiny-btn" data-id="${esc(q.id)}"`):''}</div></header>
+   <header class="dual-solution-head"><strong>Lời giải người ra đề</strong><div class="dual-solution-badges">${authorFamilyBadgeHTML}${authorAnsHTML?`<span class="dual-solution-badge">Đáp án: ${authorAnsHTML}</span>`:''}${q?.id&&qType!=='essay'?b('toggle-solution-edit','Sửa lời giải',`class="tiny-btn" data-id="${esc(q.id)}"`):''}</div></header>
    <div class="dual-solution-body read-formula">${authorBody}</div>
   </section>
   <section class="dual-solution-col is-independent ${statusCls}">
@@ -550,7 +560,7 @@ export function referenceSide(e,selected,tab){
   const frameHTML=framePeriods.map(([period,minutes])=>`<button class="template-card reference-featured" data-action="template-frame" data-period="${esc(period)}" data-minutes="${minutes}" data-subject="${esc(curSubject)}" data-grade="${esc(curGrade)}"><strong>${esc(period)} · ${esc(curSubject)} ${esc(curGrade)}</strong><small>Khung 5 câu/bài, tổng 10 điểm, đáp án và barem</small></button>`).join('');
   const samples=[
    {action:'load-reference-exam',subject:'Toán',grade:'9',title:'Tuyển sinh 10 · Đề hoàn chỉnh',desc:'5 bài · 10 điểm · hình, tham số và barem chi tiết',featured:true},
-   {action:'load-ai-demo',subject:'Toán',grade:'9',title:'Đề minh họa AI · 5 bài + hình',desc:'Qwen3:8b đã tạo · cần giáo viên rà soát'},
+   {action:'load-ai-demo',subject:'Toán',grade:'9',title:'Đề minh họa AI · 5 bài + hình',desc:'Trợ lý AI tạo sẵn · cần giáo viên rà soát'},
    {action:'essay-sample',subject:'Toán',grade:'9',title:'Toán 9 · Tự luận',desc:'5 bài · 90 phút · đáp án và thang điểm',mini:true},
    {action:'create-sample',subject:'Toán',grade:'9',title:'Toán 9 · Trắc nghiệm',desc:'Phương trình, hàm số, hình học',mini:true},
    {action:'create-sample',subject:'Địa lí',grade:'10',title:'Địa lí 10',desc:'Bảng số liệu và biểu đồ',mini:true},
@@ -662,7 +672,7 @@ export function showDropdown(anchor,html,cls=''){const visibleAnchor=anchor.getC
 function selectionAsk(){setTimeout(()=>{const sel=getSelection(),n=sel?.anchorNode?.parentElement?.closest('.stem-editor,.rich-field-editor');$('.selection-ask')?.remove();if(!n||sel.isCollapsed||!sel.toString().trim())return;const scope=captureDOMSelection();if(!scope)return;const r=sel.getRangeAt(0).getBoundingClientRect();const ask=document.createElement('button');ask.className='selection-ask';ask.dataset.action='ask-selection';ask.textContent='✧ Hỏi AI';ask.style.left=Math.max(8,Math.min(r.left,innerWidth-140))+'px';ask.style.top=Math.max(8,Math.min(r.top-39,innerHeight-55))+'px';ask.addEventListener('mousedown',e=>e.preventDefault());document.body.append(ask);},0);}
 function mathEditor(node,chemistry=false){const preferredKey=node.dataset.editorKey||currentEditorKey()||node.dataset.id||c.getSelected();const savedCursor=captureEditorCursor(preferredKey);flushEditor();const q=c.qget(node.dataset.id||c.getSelected());const f=q?.formulas?.find(x=>x.id===node.dataset.formula);formula={qid:q?.id,id:f?.id,version:q?.v,examRevision:c.exam().revision,examId:c.exam().id,chemistry,inlinePos:node.dataset.pos,editorKey:node.dataset.editorKey||savedCursor?.key||currentEditorKey(),cursor:savedCursor};const latex=canonicalMathLatex(f?.latex||node.dataset.latex||''),editing=!!f||node.dataset.pos!==undefined;const panel=showDropdown(node,composerHTML({latex,subject:chemistry?'Hoá học':node.dataset.subject||c.exam().subject,editing,display:f?f.display!==false:node.dataset.display!=='false',canDelete:editing,aiButton:node.dataset.pos!==undefined?b('ask-formula-ai','Hỏi AI',`data-id="${q.id}" data-editor-key="${esc(formula.editorKey||q.id)}" data-pos="${esc(formula.inlinePos)}" data-latex="${esc(latex)}"`):''}),'inline-math-panel composer-shell');panel.setAttribute('role','dialog');panel.setAttribute('aria-label',editing?'Sửa nội dung theo môn':'Chèn nội dung theo môn');if(node.dataset.action!=='subject-library')panel.classList.add('compact-formula');mountComposer(panel,{subject:chemistry?'Hoá học':node.dataset.subject||c.exam().subject,latex,editing,onText:content=>{const target=validFormula(),targetKey=formula?.editorKey,targetCursor=formula?.cursor;closeFloating();if(target)insertRichContent(target.id,content,targetKey,targetCursor);else createContentQuestion(content);}});}
 
-function preview(){if(document.querySelector('.composer-shell')){refreshComposerPreview();return;}const area=$('#inline-math-input');if(!area)return;try{$('#inline-math-preview').innerHTML=katex.renderToString(area.value,{throwOnError:true,trust:false,displayMode:$('#formula-display').value==='block'});area.setCustomValidity('');}catch(e){$('#inline-math-preview').textContent='Kiểm tra cú pháp: '+e.message;area.setCustomValidity('Công thức chưa hợp lệ.');}const panel=area.closest('.floating-panel');if(panel){const r=panel.getBoundingClientRect();if(r.bottom>innerHeight-8)panel.style.top=Math.max(8,innerHeight-panel.offsetHeight-8)+'px';}}
+function preview(){if(document.querySelector('.composer-shell')){refreshComposerPreview();return;}const area=$('#inline-math-input');if(!area)return;try{$('#inline-math-preview').innerHTML=katex.renderToString(area.value,{throwOnError:true,trust:false,displayMode:$('#formula-display').value==='block'});area.setCustomValidity('');}catch(e){$('#inline-math-preview').textContent='Kiểm tra cú pháp: '+translateKatexError(e.message);area.setCustomValidity('Công thức chưa hợp lệ.');}const panel=area.closest('.floating-panel');if(panel){const r=panel.getBoundingClientRect();if(r.bottom>innerHeight-8)panel.style.top=Math.max(8,innerHeight-panel.offsetHeight-8)+'px';}}
 function createContentQuestion(content){const doc={type:'doc',content},id=uid();c.change('Chèn nội dung vào câu đầu tiên',e=>{e.questions.push({id,v:1,type:'essay',stem:documentPlain(doc),richDoc:doc,options:[],answer:null,answerKnown:false,truthValues:[],points:1,explanation:'',rubric:[],topic:e.matrix[0]?.topic||'Chủ đề mới',level:0,source:null,check:null});});c.setSelected(id);}
 function validFormula(){if(formula&&!formula.qid){if(c.exam().id!==formula.examId||c.exam().revision!==formula.examRevision)throw Error('Đề đã thay đổi. Mở lại thư viện để chọn vị trí chèn.');return null;}const q=c.qget(formula?.qid);if(!q||c.exam().id!==formula.examId||q.v!==formula.version)throw Error('Câu đã đổi. Mở lại công thức để chỉnh sửa.');return q;}
 export function captureAssistantSourceDraft(form,examId){
