@@ -739,7 +739,7 @@ export function buildWorkshopExam(templateOrId, prefs = [], profile = null) {
     appliedPrefs: deepClone(Array.isArray(prefs) ? prefs : []),
     chat: [{
       role: 'assistant',
-      text: `Đã mở mẫu đề Workshop: ${tpl.title} (${questions.length} câu/bài). Thầy cô có thể chỉnh sửa trực tiếp trên giấy A4, xem ma trận, hoặc mở Phòng thi thử nghiệm ngay.`,
+      text: `Đã mở mẫu đề Workshop: ${tpl.title} (${questions.length} câu/bài). Thầy cô có thể chỉnh sửa trực tiếp trên giấy A4, xem ma trận, và xuất đề để sử dụng.`,
     }],
     history: [],
     undo: [],

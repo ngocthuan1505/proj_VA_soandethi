@@ -31,6 +31,70 @@ def _has_math_placeholder(raw_label: str) -> bool:
     return any(pat.search(raw_label) for pat in _PLACEHOLDER_PATTERNS)
 
 
+_SUBHEADER_TYPE_TOKEN_RE = re.compile(r"\b(TLN|TNKQ|TN|ĐS|DS|TL)\b")
+_INLINE_TYPE_MARKER_RE = re.compile(r"\((TLN|TNKQ|TN|ĐS|DS|TL)\)", re.I)
+_TOKEN_TO_QTYPE: dict[str, str] = {
+    "TN": "mcq",
+    "TNKQ": "mcq",
+    "ĐS": "truefalse",
+    "DS": "truefalse",
+    "TLN": "short",
+    "TL": "essay",
+}
+
+
+def _detect_section_type(label: str) -> str | None:
+    """Nhận diện dòng tiêu đề phần (Phần I/II/III/IV hoặc A/B) chỉ định dạng câu hỏi."""
+    norm = normalized(label)
+    if not norm:
+        return None
+    is_heading = bool(
+        re.match(r"^(?:phan\s+(?:[ivx]+|\d+)|[ivx]+\.|[ab]\.)\b", norm)
+        or norm
+        in {
+            "trac nghiem",
+            "trac nghiem khach quan",
+            "trac nghiem nhieu lua chon",
+            "dung sai",
+            "trac nghiem dung sai",
+            "tra loi ngan",
+            "trac nghiem tra loi ngan",
+            "tu luan",
+        }
+    )
+    if not is_heading:
+        return None
+    if any(k in norm for k in ("dung sai", "dung - sai", "dung/sai")):
+        return "truefalse"
+    if "tra loi ngan" in norm or "tln" in norm.split():
+        return "short"
+    if "tu luan" in norm:
+        return "essay"
+    if any(k in norm for k in ("trac nghiem", "nhieu lua chon", "tnkq")):
+        return "mcq"
+    return None
+
+
+def _detect_inline_row_type(topic: str) -> str | None:
+    match = _INLINE_TYPE_MARKER_RE.search(topic)
+    if match:
+        return _TOKEN_TO_QTYPE.get(match.group(1).upper())
+    return None
+
+
+def _extract_subheader_level_types(
+    line: str, bounds: list[float], first_level_x: int, n_levels: int
+) -> list[str | None]:
+    level_types: list[str | None] = [None] * n_levels
+    for match in _SUBHEADER_TYPE_TOKEN_RE.finditer(line):
+        if match.start() < first_level_x - 8:
+            continue
+        lvl = sum(match.start() > bound for bound in bounds)
+        if 0 <= lvl < n_levels:
+            level_types[lvl] = _TOKEN_TO_QTYPE.get(match.group(1).upper())
+    return level_types
+
+
 def _is_pdf_subheader_line(line: str) -> bool:
     norm = normalized(line)
     if not norm:
@@ -90,6 +154,7 @@ def read_pdf_matrix(data):
     active_starts: list[int] | None = None
     active_bounds: list[float] | None = None
     active_topic_start: int | None = None
+    active_level_types: list[str | None] = []
     body_entries: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     seen_placeholder_warning = False
@@ -123,9 +188,16 @@ def read_pdf_matrix(data):
             active_bounds = [
                 (active_starts[i] + active_starts[i + 1]) / 2 for i in range(len(active_starts) - 1)
             ]
+            active_level_types = [None] * len(active_starts)
             scan_start = header_idx + 1
             while scan_start < len(lines) and scan_start <= header_idx + 2:
                 if _is_pdf_subheader_line(lines[scan_start]):
+                    found_types = _extract_subheader_level_types(
+                        lines[scan_start], active_bounds, active_starts[0], len(active_starts)
+                    )
+                    for idx_t, t_val in enumerate(found_types):
+                        if t_val is not None:
+                            active_level_types[idx_t] = t_val
                     scan_start += 1
                 else:
                     break
@@ -193,12 +265,14 @@ def read_pdf_matrix(data):
                     "bounds": active_bounds,
                     "first_level_x": first_level_x,
                     "level_count": len(active_starts),
+                    "level_types": list(active_level_types),
                 }
             )
 
     rows: list[PDFRow] = []
     pending: PDFRow | None = None
     pre_label_parts: list[str] = []
+    active_section_type: str | None = None
 
     for idx, entry in enumerate(body_entries):
         label = entry["label"]
@@ -208,6 +282,7 @@ def read_pdf_matrix(data):
         bounds = entry["bounds"]
         first_level_x = entry["first_level_x"]
         n_levels = entry["level_count"]
+        level_types: list[str | None] = entry["level_types"]
 
         if normalized(label) in {"tong", "tong cong", "tong so", "total"}:
             total_counts = list(re.finditer(r"(\d+)\s*[Cc]âu", line))
@@ -216,23 +291,47 @@ def read_pdf_matrix(data):
             total = [int(m[1]) for m in total_counts]
             break
 
+        if not counts and not points and label:
+            section_kind = _detect_section_type(label)
+            if section_kind is not None:
+                if pending is not None and _row_points_complete(pending):
+                    rows.append(pending)
+                    pending = None
+                active_section_type = section_kind
+                pre_label_parts = []
+                continue
+
         if counts:
             if pending is not None:
                 rows.append(pending)
             topic_parts = [*pre_label_parts, label]
             pre_label_parts = []
             topic = " ".join(p for p in topic_parts if p).strip()
-            pending = {
-                "topic": topic,
-                "type": "essay",
-                "targets": [0] * n_levels,
-                "pointsByLevelQ4": [None] * n_levels,
-            }
+            targets_init = [0] * n_levels
             for match in counts:
                 level = sum(match.start() > bound for bound in bounds)
-                if match.start() < first_level_x - 8 or pending["targets"][level]:
+                if match.start() < first_level_x - 8 or targets_init[level]:
                     return None
-                pending["targets"][level] = int(match[1])
+                targets_init[level] = int(match[1])
+            populated_types = {
+                level_types[lvl]
+                for lvl, cnt in enumerate(targets_init)
+                if cnt > 0 and lvl < len(level_types) and level_types[lvl] is not None
+            }
+            all_col_types = {t for t in level_types if t is not None}
+            row_type = (
+                _detect_inline_row_type(topic)
+                or active_section_type
+                or (next(iter(populated_types)) if len(populated_types) == 1 else None)
+                or (next(iter(all_col_types)) if len(all_col_types) == 1 else None)
+                or "essay"
+            )
+            pending = {
+                "topic": topic,
+                "type": row_type,
+                "targets": targets_init,
+                "pointsByLevelQ4": [None] * n_levels,
+            }
         elif label and not label.startswith(("Tỉ lệ", "Mức độ")):
             if re.fullmatch(r"(?:Trang\s*)?\d+", label, re.I):
                 continue
@@ -270,19 +369,22 @@ def read_pdf_matrix(data):
             except (InvalidOperation, ZeroDivisionError):
                 return None
             if scaled_q4 == scaled_q4.to_integral_value():
-                if (
-                    pending.get("pointsByLevel") is not None
-                    or pending["pointsByLevelQ4"][level] is not None
-                ):
-                    return None
-                pending["pointsByLevelQ4"][level] = int(scaled_q4)
+                if pending.get("pointsByLevel") is not None:
+                    dec_list = pending["pointsByLevel"]
+                    if dec_list[level] is not None or pending["pointsByLevelQ4"][level] is not None:
+                        return None
+                    dec_list[level] = round(float(per_q), 2)
+                else:
+                    if pending["pointsByLevelQ4"][level] is not None:
+                        return None
+                    pending["pointsByLevelQ4"][level] = int(scaled_q4)
             elif scaled_p100 == scaled_p100.to_integral_value() and Decimal(
                 "0.05"
             ) <= per_q <= Decimal("10"):
                 dec_list = pending.setdefault("pointsByLevel", [None] * n_levels)
-                if dec_list[level] is not None:
+                if dec_list[level] is not None or pending["pointsByLevelQ4"][level] is not None:
                     return None
-                dec_list[level] = float(per_q)
+                dec_list[level] = round(float(per_q), 2)
             else:
                 return None
 
@@ -345,5 +447,5 @@ def read_pdf_matrix(data):
     return {
         **checked,
         "metadata": metadata,
-        **({"warnings": warnings} if warnings else {}),
+        **({"warnings": warnings, "manualEditSuggested": True} if warnings else {}),
     }

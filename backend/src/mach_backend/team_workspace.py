@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
-from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path
+from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.local_credentials import LocalConnectionStore
 from mach_backend.local_workspace import EXPLICIT_MEDIA_TYPES, ROOT, create_app
 from mach_backend.poc_connections import apply_config
@@ -76,9 +76,19 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 "Chưa có tài khoản quản trị. Mã mời quản trị được lưu riêng tại: "
                 + str(invite_file)
             )
-    # shortcut: giữ app cho mỗi thành viên tới khi tắt; thêm eviction khi phục vụ nhiều nhóm.
     app.state.workspaces = workspaces = {}
+    active_requests: dict[str, int] = {}
+    active_ai_slots = 0
+    max_workspaces = max(2, int(os.environ.get("MACH_TEAM_MAX_WORKSPACES", "32")))
     start_lock = asyncio.Lock()
+
+    def _job_limit_response(
+        message: str = "Chờ tác vụ AI đang chạy hoàn tất.",
+    ) -> JSONResponse:
+        return JSONResponse(
+            {"error": message, "code": "job_limit", "message": message},
+            409,
+        )
 
     def account_info(current):
         return {
@@ -93,9 +103,25 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             "credits": {"balance": 1000},
         }
 
-    def workspace(current):
+    def workspace(current, *, preserve=None):
         user_id = current["id"]
         if user_id not in workspaces:
+            if len(workspaces) >= max_workspaces:
+                admin = accounts.administrator()
+                admin_id = admin["id"] if admin else None
+                victim = next(
+                    (
+                        key
+                        for key, item in workspaces.items()
+                        if key not in {admin_id, preserve}
+                        and not active_requests.get(key)
+                        and not item.state.ai_busy()
+                    ),
+                    None,
+                )
+                if victim is None:
+                    raise HTTPException(503, "Máy chủ đang bận. Hãy thử lại sau ít phút.")
+                del workspaces[victim]
             workspaces[user_id] = create_app(
                 directory / "users" / user_id,
                 agent_call=agent_call,
@@ -131,6 +157,9 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
 
     @app.middleware("http")
     async def boundary(request, call_next):
+        removed = retired_room_response(request.url.path)
+        if removed is not None:
+            return removed
         host, origin = request.headers.get("host", "").split(":")[0], request.headers.get("origin")
         allowed = {
             item.strip().lower()
@@ -140,9 +169,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
             if not (is_public_room_path(request.url.path) and _team_lan_rooms_enabled()):
                 return JSONResponse({"error": "Chế độ nhóm này chỉ dùng tại máy."}, 403)
-        if request.method not in {"GET", "HEAD", "OPTIONS"} and origin != str(
-            request.base_url
-        ).rstrip("/"):
+        base_origin = str(request.base_url).rstrip("/")
+        allowed_origins = {base_origin.lower()}
+        if os.environ.get("MACH_TEAM_HTTPS") == "1" and base_origin.lower().startswith("http://"):
+            allowed_origins.add("https://" + base_origin[len("http://") :].lower())
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and (
+            not isinstance(origin, str) or origin.lower() not in allowed_origins
+        ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
         length = request.headers.get("content-length", "0")
         limit = 8192 if request.url.path.startswith("/api/account/") else 30 * 1024 * 1024
@@ -290,6 +323,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         share_exam,
         read_file=lambda request, fid: _team_read_file_bytes(share_owner(request), fid),
         clock=accounts.clock,
+        team_enabled=True,
     )
     install_exam_rooms(
         app,
@@ -371,9 +405,12 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 return
             changing = path == "/api/config" and request.method == "POST"
             starting = request.method == "POST" and (
-                path.endswith("/proposals/generate")
+                path.endswith("/proposals")
+                or path.endswith("/proposals/generate")
+                or path.endswith("/matrix/approve")
                 or path.endswith("/agent/auto-create")
                 or path.endswith("/check")
+                or (path.startswith("/api/exams/") and path.endswith("/studio"))
                 or path
                 in {
                     "/api/assistant/chat",
@@ -389,7 +426,9 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             async def run():
                 if current["role"] != "admin":
                     admin = accounts.administrator()
-                    master = workspace(admin).state.provider if admin else None
+                    master = (
+                        workspace(admin, preserve=current["id"]).state.provider if admin else None
+                    )
                     provider = child.state.provider
                     if (
                         master
@@ -475,18 +514,34 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                     if master:
                         provider.search_config = getattr(master, "search_config", DEFAULT_SEARCH)
 
-                await child(scope, receive, send)
+                active_requests[current["id"]] = active_requests.get(current["id"], 0) + 1
+                try:
+                    await child(scope, receive, send)
+                finally:
+                    active_requests[current["id"]] -= 1
+                    if not active_requests[current["id"]]:
+                        del active_requests[current["id"]]
 
+            nonlocal active_ai_slots
+            acquired_slot = False
             if changing or starting:
+                rejected = False
                 async with start_lock:
-                    if any(item.state.ai_busy() for item in workspaces.values()):
-                        await JSONResponse(
-                            {"error": "Chờ tác vụ AI đang chạy hoàn tất.", "code": "job_limit"}, 409
-                        )(scope, receive, send)
+                    if active_ai_slots > 0 or any(
+                        item.state.ai_busy() for item in workspaces.values()
+                    ):
+                        rejected = True
                     else:
-                        await run()
-            else:
+                        active_ai_slots += 1
+                        acquired_slot = True
+                if rejected:
+                    await _job_limit_response()(scope, receive, send)
+                    return
+            try:
                 await run()
+            finally:
+                if acquired_slot:
+                    active_ai_slots = max(0, active_ai_slots - 1)
 
     app.mount("/", Dispatch())
     return app
