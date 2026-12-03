@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
@@ -28,7 +27,6 @@ import {solveFigure} from '../geometry.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = process.cwd();
-const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
 const readText = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 function ensureMinimalDom() {
@@ -241,71 +239,14 @@ test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi
   assert.match(paperCss, /\.dual-solution-body\s*\{[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*hidden;/);
 });
 
-async function freePort() {
-  return await new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
-async function startBackend(port, dataDir) {
-  const proc = spawn(
-    PYTHON_EXE,
-    [
-      '-m',
-      'uvicorn',
-      'mach_backend.local_workspace:app',
-      '--app-dir',
-      path.join(ROOT, 'backend', 'src'),
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-    ],
-    {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        MACH_DATA_DIR: dataDir,
-        PYTHONPATH: [path.join(ROOT, 'backend', 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
-        NO_PROXY: '127.0.0.1,localhost',
-        PYTHONIOENCODING: 'utf-8',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  let logs = '';
-  proc.stdout?.on('data', (c) => (logs += c.toString()));
-  proc.stderr?.on('data', (c) => (logs += c.toString()));
-  const base = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) throw new Error(`Uvicorn exited (${proc.exitCode}): ${logs}`);
-    try {
-      const r = await fetch(`${base}/api/status`);
-      if (r.ok) return {proc, base};
-    } catch {}
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  proc.kill();
-  throw new Error(`Timeout waiting for uvicorn: ${logs}`);
-}
-
 test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối AI & tương phản Sáng/Tối >= 4.5:1', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'final05-ui-'));
-  const port = await freePort();
   let backend = null;
   let browser = null;
   let context = null;
   let page = null;
   try {
-    backend = await startBackend(port, dataDir);
+    backend = await startWorkspaceServer(dataDir);
     const seedExam = {
       id: 'ex-coldstart-1',
       title: 'Đề minh họa Onboarding',
@@ -455,7 +396,7 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
     await page?.unrouteAll({behavior: 'ignoreErrors'}).catch(() => {});
     await context?.close().catch(() => {});
     await browser?.close().catch(() => {});
-    backend?.proc.kill();
+    backend?.stop();
     fs.rmSync(dataDir, {recursive: true, force: true});
   }
 });

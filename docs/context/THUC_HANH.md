@@ -2,6 +2,8 @@
 
 ### 04/12/2026 — PR #52 · Review và ghép nhánh UI mới
 
+- Đã chốt ẩn thước trong lần đầu, giáo viên bật lại ở nút Thước. PR #52 đã ghép vào nhánh UI, PR #54 kiểm bản tích hợp cho main. Chạy từ ZIP giải nén trên Windows đã xác nhận thước ẩn trước khi chọn và vẫn hiện sau khi bật rồi tải lại. Lượt Linux `47224564539` phát hiện riêng FINAL05 dùng đường dẫn Python của Windows; đã chuyển ca đó sang bộ khởi động FastAPI đa nền tảng dùng chung. Chạy lại bộ FINAL05 trên Windows đạt 4/4.
+
 - Ngọc (`lamngoc25032007-netizen`) thực hiện lớp giao diện dùng chung và bàn soạn gọn. Thuận xử lý conflict với nhánh UI và kiểm thử. Các commit gốc của Ngọc được giữ trong lịch sử.
 - Đã giải quyết hai conflict ở `index.html` và bản bàn giao này, giữ cả CSS cho tab Nguồn lẫn CSS của Ngọc. Tiếp đó ghép thêm nhánh UI tại `b0f5f18`. Trên Windows PC chạy `node --test --test-concurrency=2 "tests/*.test.mjs"` đạt 416/416, không bỏ qua ca nào. Trong Chrome ở 1024, 1280 và 1440 px, menu Tệp đều mở được, trang không tràn ngang. Bật thước rồi tải lại vẫn giữ lựa chọn.
 - Kết quả này dùng để review PR. Ý kiến về thước mặc định của giáo viên thuộc mục W05.
