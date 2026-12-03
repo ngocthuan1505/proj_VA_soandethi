@@ -4842,8 +4842,8 @@ body.view-teacher .workspace .paper .option.is-correct-option.is-answer-changed{
 .citation-jump-mark{background:#fef08a;color:#111827;padding:1px 4px;border-radius:4px;font-weight:600;}
 html[data-theme="dark"] .citation-jump-mark{background:#854d0e;color:#fef9c3;}
 .source-permission-bar{
- display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;
- margin-top:6px;padding:5px 8px;border-radius:8px;font-size:11px;line-height:1.35;
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;
+ margin:4px 0;padding:3px 7px;border-radius:8px;font-size:10.5px;line-height:1.25;
  border:1px solid var(--line);background:var(--bg-surface);color:var(--ink-muted);
 }
 .source-permission-bar.is-pending{background:#fffbeb;border-color:#f59e0b;color:#78350f;}

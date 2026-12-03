@@ -182,6 +182,48 @@ function buildItemFromSource(e,q,docs,opts){
  };
 }
 
+/** Dựng một mục trích dẫn (chip, popover, trình xem nguồn) từ một evidence; dùng cho câu hỏi và cho mốc [n] trong chat. */
+export function citationItemFromEvidence(e,ev,{q=null,index=0,opts={}}={}){
+ const docs=Array.isArray(e?.docs)?e.docs:[];
+ const evOpts=buildPassageOptions(e,ev,docs,opts);
+ const resolved=resolveCitationContext(ev,docs,evOpts);
+ const doc=docs.find(d=>d.id===resolved.sourceId)||null;
+ const locatorKind=resolved.locator?.kind||'page';
+ const page=(locatorKind==='page'||locatorKind==='section'||locatorKind==='exercise'||locatorKind==='paragraph')
+  ?(Number(ev?.locator?.page??resolved.locator.index)||1)
+  :(Number(q?.source?.page)||Number(resolved.locator.index)||1);
+ const rawLoc=ev.location||q?.source?.location||'';
+ const refHint=compactRefTag(rawLoc);
+ const origin=classifyQuestionSource(doc,q?.source||ev,resolved);
+ const basis=detectCitationBasis(rawLoc,resolved.quote||ev.quote,ev);
+ const bodyHtml=resolved.contextHtml||(resolved.quote?`<p>${esc(resolved.quote)}</p>`:`<p>${esc(doc?.text?.slice(0,280)||resolved.label)}</p>`);
+ const locatorLabel=formatLocatorLabel(doc,resolved.locator,page);
+ return {
+  index,
+  title:resolved.label||'Tài liệu nguồn',
+  sourceName:doc?.name||resolved.label||'Tài liệu nguồn',
+  bodyHtml,
+  notice:resolved.notice||'',
+  warning:resolved.status!=='matched'&&Boolean(resolved.notice),
+  docId:resolved.sourceId||'',
+  page,
+  quote:resolved.quote||ev.quote||'',
+  refHint,
+  location:rawLoc,
+  channel:origin.channel,
+  statusLabel:origin.label,
+  resolutionStatus:resolved.status,
+  sourceVersion:resolved.sourceVersion,
+  currentVersion:resolved.currentVersion,
+  locatorKind,
+  locatorLabel,
+  pageTag:formatPopoverPageTag(doc,resolved.locator,page,refHint),
+  basisKind:basis.kind,
+  basisLabel:basis.label,
+  canOpen:resolved.canOpen||Boolean(doc),
+ };
+}
+
 export function questionCitationItems(e,q){
  if(!q)return [];
  const docs=Array.isArray(e?.docs)?e.docs:[];
@@ -192,45 +234,7 @@ export function questionCitationItems(e,q){
   if(!evidenceMatchesCurrentDoc){
    return [buildItemFromSource(e,q,docs,opts)];
   }
-  return q.evidence.map((ev,index)=>{
-   const evOpts=buildPassageOptions(e,ev,docs,opts);
-   const resolved=resolveCitationContext(ev,docs,evOpts);
-   const doc=docs.find(d=>d.id===resolved.sourceId)||null;
-   const locatorKind=resolved.locator?.kind||'page';
-   const page=(locatorKind==='page'||locatorKind==='section'||locatorKind==='exercise'||locatorKind==='paragraph')
-    ?(Number(ev?.locator?.page??resolved.locator.index)||1)
-    :(Number(q.source?.page)||Number(resolved.locator.index)||1);
-   const rawLoc=ev.location||q.source?.location||'';
-   const refHint=compactRefTag(rawLoc);
-   const origin=classifyQuestionSource(doc,q.source||ev,resolved);
-   const basis=detectCitationBasis(rawLoc,resolved.quote||ev.quote,ev);
-   const bodyHtml=resolved.contextHtml||(resolved.quote?`<p>${esc(resolved.quote)}</p>`:`<p>${esc(doc?.text?.slice(0,280)||resolved.label)}</p>`);
-   const locatorLabel=formatLocatorLabel(doc,resolved.locator,page);
-   return {
-    index,
-    title:resolved.label||'Tài liệu nguồn',
-    sourceName:doc?.name||resolved.label||'Tài liệu nguồn',
-    bodyHtml,
-    notice:resolved.notice||'',
-    warning:resolved.status!=='matched'&&Boolean(resolved.notice),
-    docId:resolved.sourceId||'',
-    page,
-    quote:resolved.quote||ev.quote||'',
-    refHint,
-    location:rawLoc,
-    channel:origin.channel,
-    statusLabel:origin.label,
-    resolutionStatus:resolved.status,
-    sourceVersion:resolved.sourceVersion,
-    currentVersion:resolved.currentVersion,
-    locatorKind,
-    locatorLabel,
-    pageTag:formatPopoverPageTag(doc,resolved.locator,page,refHint),
-    basisKind:basis.kind,
-    basisLabel:basis.label,
-    canOpen:resolved.canOpen||Boolean(doc),
-   };
-  });
+  return q.evidence.map((ev,index)=>citationItemFromEvidence(e,ev,{q,index,opts}));
  }
  if(q.source?.docId||q.source?.quote||q.source?.location){
   return [buildItemFromSource(e,q,docs,opts)];
@@ -301,14 +305,8 @@ function positionPopover(chip,pop){
  pop.style.visibility='';
 }
 
-export function openCitationPopover(chip,context,{pin=false}={}){
- if(!chip||!context)return false;
- const q=context.qget?.(chip.dataset.id);
- const e=context.exam?.();
- if(!q||!e)return false;
- const items=questionCitationItems(e,q);
- const item=items[Number(chip.dataset.citIndex)||0];
- if(!item)return false;
+export function openCitationItemPopover(chip,item,context,{pin=false,questionId=''}={}){
+ if(!chip||!item||!context)return false;
  clearTimeout(openTimer);
  clearTimeout(closeTimer);
  if(activeChip&&activeChip!==chip){
@@ -325,11 +323,25 @@ export function openCitationPopover(chip,context,{pin=false}={}){
   :`Bản v${item.sourceVersion}`;
  const metaBar=`<div class="citation-popover-meta"><span class="citation-popover-status" data-channel="${esc(item.channel)}">${esc(item.statusLabel)}</span>${item.basisLabel?`<span class="citation-popover-basis" data-basis="${esc(item.basisKind)}">${esc(item.basisLabel)}</span>`:''}<span class="citation-popover-ver">${esc(verText)}</span></div>`;
  const pageTag=item.pageTag||`Trang ${item.page}${item.refHint?' · '+item.refHint:''}`;
- pop.innerHTML=`${metaBar}<div class="citation-popover-title">${esc(item.title)}</div><div class="citation-popover-body">${item.bodyHtml}${item.notice?`<p class="citation-popover-notice" data-citation-status="${esc(item.resolutionStatus)}">${esc(item.notice)}</p>`:''}</div><div class="citation-popover-foot"><span class="citation-popover-page">${esc(pageTag)}</span><div class="citation-popover-actions"><button type="button" class="citation-popover-action" data-action="citation-open-source" data-id="${esc(q.id)}" data-doc="${esc(item.docId)}" data-page="${item.page}" data-cit-index="${item.index}" data-version="${esc(item.sourceVersion)}" data-quote="${esc(String(item.quote||'').slice(0,320))}">Xem nguồn</button><button type="button" class="citation-popover-subaction" data-action="citation-change-source" data-id="${esc(q.id)}">Đổi nguồn</button><button type="button" class="citation-popover-subaction is-danger" data-action="citation-detach-source" data-id="${esc(q.id)}">Bỏ nguồn</button></div></div>`;
+ const qActions=questionId
+  ?`<button type="button" class="citation-popover-subaction" data-action="citation-change-source" data-id="${esc(questionId)}">Đổi nguồn</button><button type="button" class="citation-popover-subaction is-danger" data-action="citation-detach-source" data-id="${esc(questionId)}">Bỏ nguồn</button>`
+  :'';
+ pop.innerHTML=`${metaBar}<div class="citation-popover-title">${esc(item.title)}</div><div class="citation-popover-body">${item.bodyHtml}${item.notice?`<p class="citation-popover-notice" data-citation-status="${esc(item.resolutionStatus)}">${esc(item.notice)}</p>`:''}</div><div class="citation-popover-foot"><span class="citation-popover-page">${esc(pageTag)}</span><div class="citation-popover-actions"><button type="button" class="citation-popover-action" data-action="citation-open-source" data-id="${esc(questionId)}" data-doc="${esc(item.docId)}" data-page="${item.page}" data-cit-index="${item.index}" data-version="${esc(item.sourceVersion)}" data-location="${esc(item.location||'')}" data-quote="${esc(String(item.quote||'').slice(0,320))}">Xem nguồn</button>${qActions}</div></div>`;
  positionPopover(chip,pop);
  const markEl=pop.querySelector('.citation-popover-body mark');
  if(markEl)markEl.scrollIntoView?.({block:'center',behavior:'auto'});
  return true;
+}
+
+export function openCitationPopover(chip,context,{pin=false}={}){
+ if(!chip||!context)return false;
+ const q=context.qget?.(chip.dataset.id);
+ const e=context.exam?.();
+ if(!q||!e)return false;
+ const items=questionCitationItems(e,q);
+ const item=items[Number(chip.dataset.citIndex)||0];
+ if(!item)return false;
+ return openCitationItemPopover(chip,item,context,{pin,questionId:q.id});
 }
 
 export function enhanceOpenedSourceDialog(e,q,item,docRef=typeof document!=='undefined'?document:null){
@@ -429,18 +441,38 @@ export function handleCitationAction(action,node,context){
   openCitationPopover(node,context,{pin:true});
   return true;
  }
+ if(action==='chat-citation-jump'){
+  if(activeChip===node&&pinned&&popoverEl&&!popoverEl.hidden){
+   closeCitationPopover(false);
+   return true;
+  }
+  const e=context?.exam?.();
+  if(!e)return true;
+  const ev={
+   sourceId:node.dataset.doc||'',
+   sourceVersion:Number(node.dataset.version)||1,
+   locator:{kind:'page',index:Number(node.dataset.page)||1},
+   location:node.dataset.location||'',
+   quote:node.dataset.quote||'',
+  };
+  const item=citationItemFromEvidence(e,ev,{index:Math.max(0,(Number(node.dataset.marker)||1)-1)});
+  openCitationItemPopover(node,item,context,{pin:true,questionId:''});
+  return true;
+ }
  if(action==='citation-open-source'){
   const qid=node.dataset.id||'';
   const docId=node.dataset.doc||'';
   const page=Number(node.dataset.page)||1;
   const quote=node.dataset.quote||'';
+  const location=node.dataset.location||'';
+  const version=Number(node.dataset.version)||1;
   const citIndex=Number(node.dataset.citIndex)||0;
   closeCitationPopover(false);
   if(qid)context.setSelected?.(qid);
   const e=context.exam?.();
   const q=qid?context.qget?.(qid):null;
   const items=e&&q?questionCitationItems(e,q):[];
-  const item=items[citIndex]||items[0]||null;
+  const item=items[citIndex]||items[0]||(e&&docId?citationItemFromEvidence(e,{sourceId:docId,sourceVersion:version,locator:{kind:'page',index:page},location,quote},{index:citIndex}):null);
   if(item&&item.resolutionStatus==='source_missing'){
    context.modal('Nguồn trích dẫn không còn trong đề',`<div class="alert" role="alert" data-citation-status="source_missing">${esc(item.notice||'Tài liệu gốc đã bị gỡ hoặc thay thế.')}</div>${item.quote?`<blockquote class="matched-quote"><b>Đoạn trích đã lưu (Bản v${esc(item.sourceVersion)} · ${esc(item.pageTag||'Trang '+item.page)}):</b><br>${esc(item.quote)}</blockquote>`:''}<p class="hint">Chọn một nguồn khác trong đề, nạp tài liệu mới, hoặc bỏ gắn nguồn để tiếp tục soạn.</p><div class="modal-foot">${q?`<button type="button" class="primary" data-action="citation-change-source" data-id="${esc(q.id)}">Chọn / đổi nguồn khác</button>`:''}<button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Tải tệp mới</button>${q?`<button type="button" class="danger" data-action="citation-detach-source" data-id="${esc(q.id)}">Bỏ nguồn &amp; tiếp tục</button>`:''}</div>`);
    return true;
@@ -507,7 +539,7 @@ export function mountCitationPopovers(context){
  },true);
  document.addEventListener('pointerdown',ev=>{
   if(popoverEl?.hidden)return;
-  if(ev.target?.closest?.('.citation-popover,.citation-chip'))return;
+  if(ev.target?.closest?.('.citation-popover,.citation-chip,.chat-citation-marker'))return;
   closeCitationPopover(false);
  },true);
  document.addEventListener('keydown',ev=>{
