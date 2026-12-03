@@ -2,7 +2,7 @@
 
 Hỗ trợ đầy đủ 4 dạng câu hỏi THPT/THCS:
 - `mcq` -> `multichoice` (một đáp án đúng `fraction="100"`, các phương án nhiễu `fraction="0"`)
-- `truefalse` -> `cloze` (4 tiểu mục a/b/c/d rõ điểm và `{1:MULTICHOICE:=Đúng~Sai}` / `~Đúng~=Sai`)
+- `truefalse` -> `matching` (4 ý chọn Đúng/Sai, giữ tổng điểm của cả câu khi nhập Moodle)
 - `short` -> `shortanswer` (tách biến thể `;` / `|`, hỗ trợ dấu thập phân `,` và `.`)
 - `essay` -> `essay` (kèm `<graderinfo>` chứa bảng barem chấm và lời giải tham khảo)
 
@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from mach_backend.ai_contract import AIError
+from mach_backend.ai_questions import short_answer_options
 from mach_backend.rich_patch import project
 from mach_backend.word_export import (
     build_passages_catalog,
@@ -411,7 +412,7 @@ def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
     raw = question.get("answerText")
     if raw is None or not str(raw).strip():
         raw = question.get("answer")
-    raw_str = str(raw or "").strip()
+    raw_str = str(raw if raw is not None else "").strip()
     if not raw_str:
         raise AIError(
             "missing_answer_key",
@@ -419,10 +420,12 @@ def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
             http_status=422,
         )
     variants: list[str] = []
-    for part in re.split(r"[;|]", raw_str):
+    for part in short_answer_options(raw_str):
         token = part.strip()
         if not token:
             continue
+        # Moodle hiểu dấu sao trần là ký tự đại diện, kể cả giữa hai thừa số.
+        token = token.replace("*", r"\*")
         if token not in variants:
             variants.append(token)
         if _NUMERIC_COMMA_RE.fullmatch(token):
@@ -488,7 +491,7 @@ def _render_mcq_question(
     )
 
 
-def _render_truefalse_cloze_question(
+def _render_truefalse_question(
     idx: int,
     question: dict[str, Any],
     context_html: str,
@@ -502,22 +505,29 @@ def _render_truefalse_cloze_question(
     if len(options) != 4:
         raise AIError(
             "invalid_question",
-            f"Câu {idx} (Đúng/Sai) cần đúng 4 tiểu mục a, b, c, d để xuất Moodle Cloze.",
+            f"Câu {idx} (Đúng/Sai) cần đúng 4 tiểu mục a, b, c, d để xuất Moodle.",
             http_status=422,
         )
     truths = _resolve_truefalse_truths(question, len(options), idx)
-    sub_points_label = format_points_vi(round((points / len(options)) * 100))
     sub_items: list[str] = []
     for sub_idx, (opt_text, is_true) in enumerate(zip(options, truths, strict=True)):
         letter = chr(ord("a") + sub_idx)
-        cloze_token = "{1:MULTICHOICE:=Đúng~Sai}" if is_true else "{1:MULTICHOICE:~Đúng~=Sai}"
+        label = f"<strong>{letter})</strong> {_format_plain_with_math_inline(opt_text)}"
+        answer = "Đúng" if is_true else "Sai"
         sub_items.append(
-            f"<li><strong>{letter})</strong> {_format_plain_with_math_inline(opt_text)} "
-            f"<em>({html.escape(sub_points_label)})</em>: {cloze_token}</li>"
+            f'    <subquestion format="html"><text>{_cdata(label)}</text>'
+            f"<answer><text>{answer}</text></answer></subquestion>\n"
         )
-    q_html = context_html + _text_to_moodle_html(stem) + f'<ol type="a">{"".join(sub_items)}</ol>'
+    if len(set(truths)) == 1:
+        # Moodle cho phép thêm phương án nhiễu bằng một dòng không có mệnh đề.
+        distractor = "Sai" if truths[0] else "Đúng"
+        sub_items.append(
+            f'    <subquestion format="html"><text></text>'
+            f"<answer><text>{distractor}</text></answer></subquestion>\n"
+        )
+    q_html = context_html + _text_to_moodle_html(stem)
     return (
-        '  <question type="cloze">\n'
+        '  <question type="matching">\n'
         f"    <name><text>{_xml_escape(_build_question_name(idx, stem))}</text></name>\n"
         f'    <questiontext format="html"><text>{_cdata(q_html)}</text></questiontext>\n'
         f'    <generalfeedback format="html">'
@@ -525,6 +535,8 @@ def _render_truefalse_cloze_question(
         f"    <defaultgrade>{_format_grade(points)}</defaultgrade>\n"
         "    <penalty>0.3333333</penalty>\n"
         "    <hidden>0</hidden>\n"
+        "    <shuffleanswers>false</shuffleanswers>\n"
+        f"{''.join(sub_items)}"
         f"{tags_xml}"
         "  </question>"
     )
@@ -710,7 +722,7 @@ def export_exam_moodle_xml(
             )
         elif q_type == "truefalse":
             blocks.append(
-                _render_truefalse_cloze_question(
+                _render_truefalse_question(
                     idx, raw_q, context_html, stem, points, feedback_html, tags_xml
                 )
             )
