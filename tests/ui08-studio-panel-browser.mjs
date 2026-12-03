@@ -39,7 +39,12 @@ function makeFixtureState() {
         version: 2,
         sourceOrigin: 'teacher_upload',
         updatedAt: now,
-        pages: [{number: 1, text: 'Định lí côsin: a² = b² + c² - 2bc cos A dùng để tính cạnh và góc tam giác.'}],
+        pages: [
+          {number: 1, text: 'Trang 1: Giới thiệu tam giác ABC.'},
+          {number: 2, text: 'Trang 2: Định lí côsin: a² = b² + c² - 2bc cos A dùng để tính cạnh và góc tam giác.'},
+          {number: 3, text: 'Trang 3: Định lí sin: a / sin A = b / sin B = c / sin C = 2R.'},
+          {number: 4, text: 'Trang 4: Tổng hợp bài tập tự luyện.'},
+        ],
         text: 'Định lí côsin: a² = b² + c² - 2bc cos A dùng để tính cạnh và góc tam giác.',
       },
       {
@@ -127,6 +132,17 @@ try {
   browser = await dependency('playwright-core').chromium.launch({headless: true, executablePath: chromePath()});
   const context = await browser.newContext({viewport: {width: 1280, height: 720}});
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__copiedStudioText = '';
+    try {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async text => { window.__copiedStudioText = String(text || ''); },
+        },
+      });
+    } catch {}
+  });
   const consoleErrors = [];
   const pageErrors = [];
   page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
@@ -144,10 +160,66 @@ try {
   let failStudyGuideOnce = true;
   let seq = 1;
   const recordedPosts = [];
+  const recordedApplyQuiz = [];
 
   await page.route('**/api/exams/*/studio**', async route => {
     const req = route.request();
     const url = new URL(req.url());
+    const applyMatch = url.pathname.match(/^\/api\/exams\/([^/]+)\/studio\/([^/]+)\/apply-quiz$/);
+    if (applyMatch && req.method() === 'POST') {
+      const examId = decodeURIComponent(applyMatch[1]);
+      const artId = decodeURIComponent(applyMatch[2]);
+      const body = JSON.parse(req.postData() || '{}');
+      recordedApplyQuiz.push({examId, artId, body});
+      const art = (studioStore.get(examId) || []).find(a => a.id === artId);
+      const indices = Array.isArray(body.selectedIndices) ? body.selectedIndices : [];
+      const addedQuestions = [];
+      if (art?.kind === 'draft_quiz') {
+        for (const i of indices) {
+          const q = art.questions?.[i];
+          if (!q) continue;
+          addedQuestions.push({
+            id: `applied-${artId}-${i}-${Date.now()}`,
+            v: 1,
+            type: 'mcq',
+            stem: q.stem,
+            options: q.options,
+            answer: q.answer,
+            answerKnown: true,
+            points: 0.25,
+            topic: q.topic || 'Hệ thức lượng',
+            level: Number(q.level) || 0,
+            explanation: q.explanation || '',
+            source: {docId: 'ui08-doc-1', version: 2, page: Number(q.page) || 1, location: `Bài giảng Hệ thức lượng tam giác.docx · Trang ${Number(q.page) || 1}`},
+          });
+        }
+      } else if (art?.kind === 'flashcards') {
+        for (const i of indices) {
+          const card = art.items?.[i];
+          if (!card) continue;
+          addedQuestions.push({
+            id: `applied-fc-${artId}-${i}-${Date.now()}`,
+            v: 1,
+            type: 'short',
+            stem: card.front,
+            options: [],
+            answer: null,
+            answerText: card.back,
+            answerKnown: true,
+            points: 0.25,
+            topic: 'Ôn tập',
+            level: 0,
+            explanation: card.back,
+            source: {docId: 'ui08-doc-1', version: 2, page: Number(card.page) || 1, location: `Bài giảng Hệ thức lượng tam giác.docx · Trang ${Number(card.page) || 1}`},
+          });
+        }
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ok: true, addedCount: addedQuestions.length, questions: addedQuestions}),
+      });
+    }
     const match = url.pathname.match(/^\/api\/exams\/([^/]+)\/studio(?:\/([^/]+))?$/);
     if (!match) return route.fallback();
     const examId = decodeURIComponent(match[1]);
@@ -264,16 +336,28 @@ try {
   }));
   assert.deepEqual(initialState, {outlineVisible: true, studioHidden: true, notebookHidden: true, studioTabPressed: 'false'});
 
-  // 2. Mở tab Studio -> thấy trạng thái trống & số nguồn đang bám từ UI07 (2 nguồn)
+  // 1b. Chọn phạm vi trang ngay trong tab Nguồn + kiểm tra nhãn phân biệt Tài liệu đính kèm (trích theo trang)
+  await page.locator('[data-notebook-tab]').click();
+  await page.locator('.notebook-sources:not([hidden])').waitFor({timeout: 3000});
+  assert.ok((await page.locator('[data-source-row="ui08-doc-1"] .notebook-source-badge').textContent()).includes('Tài liệu đính kèm (trích theo trang)'));
+  assert.equal((await page.locator('[data-source-page-toggle="ui08-doc-1"]').textContent()).trim(), 'Tất cả 4 trang');
+  await page.locator('[data-source-page-toggle="ui08-doc-1"]').click();
+  await page.locator('[data-source-page-input="ui08-doc-1"]').fill('2-3');
+  await page.locator('[data-source-page-apply="ui08-doc-1"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-source-page-toggle="ui08-doc-1"]')?.textContent?.trim() === 'Trang 2–3 / 4', {timeout: 3000});
+
+  // 2. Mở tab Studio -> thấy trạng thái trống, dòng giải thích thân thiện & số nguồn đang bám từ UI07 (2 nguồn)
   await page.locator('[data-studio-tab]').click();
   await page.locator('.studio-panel:not([hidden])').waitFor({timeout: 3000});
   assert.equal(await page.locator('[data-studio-source-bar]').getAttribute('data-selected-count'), '2');
+  assert.ok((await page.locator('[data-studio-local-hint]').textContent()).includes('~0,2 giây, không cần khóa AI'));
   await page.locator('[data-studio-empty]').waitFor({timeout: 3000});
 
-  // 3. Lỗi tạm thời khi tạo Đề cương -> hiện thông báo + nút Thử lại, KHÔNG lưu mục rỗng -> bấm Thử lại tạo thành công
+  // 3. Lỗi tạm thời khi tạo Đề cương -> hiện thông báo sạch (không mã HTTP) + nút Thử lại -> bấm Thử lại tạo thành công & lọc đúng trang 2-3
   await page.locator('[data-studio-create="study_guide"]').click();
   await page.locator('[data-studio-error]').waitFor({state: 'visible', timeout: 4000});
   assert.equal(await page.locator('.studio-item').count(), 0, 'Tạo lỗi không được lưu mục rỗng');
+  assert.ok(!(await page.locator('[data-studio-error]').textContent()).includes('(mã '), 'Không được lộ mã HTTP thô');
   await page.locator('[data-studio-empty]').waitFor({state: 'visible', timeout: 2000});
 
   await page.locator('[data-studio-retry]').click();
@@ -281,12 +365,19 @@ try {
   assert.equal(await page.locator('.studio-item').count(), 1);
   assert.ok((await page.locator('.studio-item').first().textContent()).includes('2 nguồn'));
   assert.ok((await page.locator('.studio-viewer').textContent()).includes('Công thức Heron'));
+  const filteredPost = recordedPosts.at(-1);
+  assert.deepEqual(filteredPost.body.selectedPages['ui08-doc-1'], [2, 3], 'Phải gửi đúng trang 2-3 đã chọn ở tab Nguồn');
+  assert.deepEqual(filteredPost.body.selectedSources.find(s => s.id === 'ui08-doc-1')?.pages.map(p => p.number), [2, 3]);
+  // Sao chép nội dung đề cương + kiểm nút In phiếu ôn tập A4
+  await page.locator('[data-studio-print]').waitFor({state: 'visible', timeout: 2000});
+  await page.locator('[data-studio-copy]').click();
+  await page.waitForFunction(() => /Công thức Heron/.test(window.__copiedStudioText || ''), {timeout: 3000});
   const shotLight = path.join(artifacts, 'ui08-studio-guide-light-1280.png');
   await page.screenshot({path: shotLight});
   await page.locator('[data-studio-viewer-close]').click();
   await page.locator('.studio-viewer').waitFor({state: 'hidden', timeout: 3000});
 
-  // 4. Tạo Thẻ hỏi–đáp -> lật 2 mặt trực tiếp & chuyển thẻ
+  // 4. Tạo Thẻ hỏi–đáp -> lật 2 mặt bằng chuột + Space & ArrowRight/ArrowLeft, chuyển thẻ thành câu hỏi ngắn rồi Ctrl+Z
   await page.locator('[data-studio-create="flashcards"]').click();
   await page.locator('.studio-viewer[data-artifact-kind="flashcards"]').waitFor({state: 'visible', timeout: 5000});
   assert.equal(await page.locator('[data-studio-flashcard]').getAttribute('data-flipped'), 'false');
@@ -294,13 +385,24 @@ try {
   await page.locator('[data-studio-flip]').click();
   assert.equal(await page.locator('[data-studio-flashcard]').getAttribute('data-flipped'), 'true');
   assert.ok((await page.locator('.studio-flashcard-text').textContent()).includes('2bc cos A'));
-  await page.locator('[data-studio-next]').click();
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('[data-studio-flashcard]').getAttribute('data-flipped'), 'false', 'Phím Space phải lật thẻ về mặt trước');
+  await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('[data-studio-flashcard]').getAttribute('data-flipped'), 'false');
+  assert.ok((await page.locator('.studio-flashcard-text').textContent()).includes('Heron'), 'Phím ArrowRight phải sang thẻ 2');
+  await page.keyboard.press('ArrowLeft');
+  assert.ok((await page.locator('.studio-flashcard-text').textContent()).includes('định lí côsin'), 'Phím ArrowLeft phải về thẻ 1');
+  await page.locator('[data-studio-next]').click();
   assert.ok((await page.locator('.studio-flashcard-text').textContent()).includes('Heron'));
+  await page.locator('.studio-viewer [data-studio-apply-quiz]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 3, {timeout: 4000});
   await page.keyboard.press('Escape');
   await page.locator('.studio-viewer').waitFor({state: 'hidden', timeout: 3000});
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 1, {timeout: 4000});
 
-  // 5. Tạo Bài trắc nghiệm nháp -> chỉ xem trước, KHÔNG ghi đè câu hỏi trong đề đang soạn
+  // 5. Tạo Bài trắc nghiệm nháp -> mặc định KHÔNG ghi đè; chọn câu đưa vào cuối đề + lưu Ngân hàng + Ctrl+Z hoàn tác
   const questionsBefore = await page.evaluate(() => [...document.querySelectorAll('.paper .question')].map(el => el.dataset.q));
   await page.locator('[data-studio-create="draft_quiz"]').click();
   await page.locator('.studio-viewer[data-artifact-kind="draft_quiz"]').waitFor({state: 'visible', timeout: 5000});
@@ -318,7 +420,36 @@ try {
   assert.deepEqual(questionsAfter, questionsBefore, 'draft_quiz không được ghi đè đề đang soạn');
   assert.equal(questionsAfter.length, 1);
   assert.equal(questionsAfter[0], 'ui08-q-original-1');
+
+  // Kiểm tra Bỏ chọn / Chọn tất cả, bỏ chọn Câu 1 chỉ đưa Câu 2 vào cuối đề & lưu Ngân hàng thật
+  await page.locator('[data-studio-deselect-all]').click();
+  assert.equal(await page.locator('[data-studio-selected-count]').textContent(), '0');
+  assert.equal(await page.locator('[data-studio-apply-quiz]').isDisabled(), true);
+  await page.locator('[data-studio-select-all]').click();
+  assert.equal(await page.locator('[data-studio-selected-count]').textContent(), '2');
+  await page.locator('[data-studio-select-q="0"]').uncheck();
+  assert.equal(await page.locator('[data-studio-selected-count]').textContent(), '1');
+  await page.locator('[data-studio-apply-quiz]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 2, {timeout: 4000});
+  const afterApply = await page.evaluate(() => [...document.querySelectorAll('.paper .question')].map(el => ({id: el.dataset.q, text: el.textContent})));
+  assert.equal(afterApply[0].id, 'ui08-q-original-1', 'Câu gốc phải giữ nguyên UUID và vị trí đầu');
+  assert.notEqual(afterApply[1].id, 'ui08-q-original-1');
+  assert.ok(afterApply[1].text.includes('Công thức Heron dùng đại lượng p là gì'), 'Câu được chọn từ Studio phải nối vào cuối đề');
+  assert.deepEqual(recordedApplyQuiz.at(-1).body.selectedIndices, [1]);
+
+  await page.locator('[data-studio-save-bank]').click();
+  await page.waitForFunction(async () => {
+    const r = await fetch('/api/question-bank');
+    if (!r.ok) return false;
+    const d = await r.json();
+    return Array.isArray(d.items) && d.items.some(it => String(it?.question?.stem || '').includes('Công thức Heron'));
+  }, {timeout: 5000});
+
+  // Kiểm tra Ctrl+Z hoàn tác việc đưa câu từ Studio
   await page.locator('[data-studio-viewer-close]').click();
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 1, {timeout: 4000});
 
   // 6. Bật useAi khi chưa cấp quyền -> nhận 403 source_consent_required -> bấm "Cấp quyền gửi nguồn & thử lại"
   await page.locator('[data-studio-use-ai]').check();
@@ -357,14 +488,8 @@ try {
   await page.locator('[data-q="ui08-q-original-1"]').waitFor({timeout: 4000});
   await page.waitForFunction(() => document.querySelectorAll('.studio-item').length === 3, {timeout: 4000});
 
-  // 9. Dark Mode WCAG AA (>= 4.5:1) + nổi viewer trên .assistant + chụp ảnh minh chứng Dark Mode
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await page.waitForTimeout(250);
-  await page.locator('.studio-item[data-studio-kind="flashcards"] [data-studio-open]').first().click();
-  await page.locator('.studio-viewer[data-artifact-kind="flashcards"]').waitFor({state: 'visible', timeout: 3000});
-  await page.waitForTimeout(200);
-
-  const darkChecks = await page.evaluate(() => {
+  // 9. Kiểm tra tương phản Sáng & Tối WCAG AA (>= 4.5:1) + nổi viewer trên .assistant + chụp ảnh minh chứng
+  const measureThemeContrast = async (defaultBg) => page.evaluate((fallbackBg) => {
     const measure = sel => {
       const node = document.querySelector(sel);
       if (!node) return null;
@@ -379,7 +504,7 @@ try {
       };
       const parents = [];
       for (let el = node; el; el = el.parentElement) parents.unshift(el);
-      paint('#0b1220');
+      paint(fallbackBg);
       for (const p of parents) paint(getComputedStyle(p).backgroundColor);
       const bg = lum();
       paint(getComputedStyle(node).color);
@@ -395,6 +520,7 @@ try {
     return {
       contrasts: {
         sourceBar: measure('.studio-source-bar'),
+        localHint: measure('.studio-local-hint'),
         createTitle: measure('.studio-create-btn b'),
         createDesc: measure('.studio-create-btn small'),
         itemTitle: measure('.studio-item-title'),
@@ -402,24 +528,85 @@ try {
         deleteBtn: measure('.studio-item-delete'),
         viewerTitle: measure('.studio-viewer-title'),
         cardText: measure('.studio-flashcard-text'),
+        copyBtn: measure('.studio-viewer [data-studio-copy]'),
+        applyBtn: measure('.studio-viewer [data-studio-apply-quiz]'),
       },
       viewerReach: {
         close: hit('.studio-viewer [data-studio-viewer-close]'),
         card: hit('.studio-viewer [data-studio-flashcard]'),
         flip: hit('.studio-viewer [data-studio-flip]'),
+        apply: hit('.studio-viewer [data-studio-apply-quiz]'),
       },
       overflowX: document.querySelector('.studio-panel').scrollWidth > document.querySelector('.studio-panel').clientWidth + 1,
     };
-  });
+  }, defaultBg);
+
+  await page.locator('.studio-item[data-studio-kind="flashcards"] [data-studio-open]').first().click();
+  await page.locator('.studio-viewer[data-artifact-kind="flashcards"]').waitFor({state: 'visible', timeout: 3000});
+  await page.waitForTimeout(150);
+  const lightChecks = await measureThemeContrast('#f3f7fb');
+  for (const [k, ratio] of Object.entries(lightChecks.contrasts)) {
+    assert.ok(ratio !== null && ratio >= 4.5, `Light Mode Studio tương phản < 4.5 ở ${k}: ${ratio} (${JSON.stringify(lightChecks.contrasts)})`);
+  }
+  assert.equal(lightChecks.overflowX, false, 'Studio panel Light Mode bị tràn ngang');
+
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(250);
+  const darkChecks = await measureThemeContrast('#0b1220');
 
   for (const [k, ratio] of Object.entries(darkChecks.contrasts)) {
     assert.ok(ratio !== null && ratio >= 4.5, `Dark Mode Studio tương phản < 4.5 ở ${k}: ${ratio} (${JSON.stringify(darkChecks.contrasts)})`);
   }
-  assert.deepEqual(darkChecks.viewerReach, {close: true, card: true, flip: true}, `Viewer Studio bị che: ${JSON.stringify(darkChecks.viewerReach)}`);
+  assert.deepEqual(darkChecks.viewerReach, {close: true, card: true, flip: true, apply: true}, `Viewer Studio bị che: ${JSON.stringify(darkChecks.viewerReach)}`);
   assert.equal(darkChecks.overflowX, false, 'Studio panel bị tràn ngang');
 
   const shotDark = path.join(artifacts, 'ui08-studio-flashcards-dark-1280.png');
   await page.screenshot({path: shotDark});
+
+  // Kiểm tra thêm tương phản Sáng/Tối cho chip phạm vi trang & nhãn nguồn ở tab Nguồn
+  await page.keyboard.press('Escape');
+  await page.locator('[data-notebook-tab]').click();
+  await page.locator('.notebook-sources:not([hidden])').waitFor({timeout: 3000});
+  const measureNotebookTheme = async (fallbackBg) => page.evaluate((bgHex) => {
+    const measure = sel => {
+      const node = document.querySelector(sel);
+      if (!node) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d', {willReadFrequently: true});
+      const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+      const lum = () => {
+        const rgb = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
+        const lin = Array.from(rgb, n => { const v = n / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+        return lin[0] * 0.2126 + lin[1] * 0.7152 + lin[2] * 0.0722;
+      };
+      const parents = [];
+      for (let el = node; el; el = el.parentElement) parents.unshift(el);
+      paint(bgHex);
+      for (const p of parents) paint(getComputedStyle(p).backgroundColor);
+      const bg = lum();
+      paint(getComputedStyle(node).color);
+      const fg = lum();
+      return Number(((Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05)).toFixed(2));
+    };
+    return {
+      roleBadge: measure('.notebook-source-badge[data-source-role="attached_pages"]'),
+      pageChip: measure('.notebook-page-chip'),
+      overflowX: document.querySelector('.notebook-sources').scrollWidth > document.querySelector('.notebook-sources').clientWidth + 1,
+    };
+  }, fallbackBg);
+
+  const notebookDarkChecks = await measureNotebookTheme('#0b1220');
+  assert.ok(notebookDarkChecks.roleBadge >= 4.5, `Dark Mode nhãn nguồn < 4.5: ${notebookDarkChecks.roleBadge}`);
+  assert.ok(notebookDarkChecks.pageChip >= 4.5, `Dark Mode chip phạm vi trang < 4.5: ${notebookDarkChecks.pageChip}`);
+  assert.equal(notebookDarkChecks.overflowX, false, 'Tab Nguồn bị tràn ngang với chip phạm vi trang');
+
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.waitForTimeout(150);
+  const notebookLightChecks = await measureNotebookTheme('#f3f7fb');
+  assert.ok(notebookLightChecks.roleBadge >= 4.5, `Light Mode nhãn nguồn < 4.5: ${notebookLightChecks.roleBadge}`);
+  assert.ok(notebookLightChecks.pageChip >= 4.5, `Light Mode chip phạm vi trang < 4.5: ${notebookLightChecks.pageChip}`);
+  assert.equal(notebookLightChecks.overflowX, false, 'Tab Nguồn Light Mode bị tràn ngang với chip phạm vi trang');
 
   // Kiểm tra lỗi console / pageerror
   const unexpectedConsoleErrors = consoleErrors.filter(msg => !/status of 500|status of 403/.test(msg));
