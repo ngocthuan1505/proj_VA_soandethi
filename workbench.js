@@ -1,6 +1,6 @@
 import {openSharing,createSharing,openCommunity,attachCommunitySource,cloneCommunityExam} from './sharing.js';
 import {documentPages,selectedDocumentPages,sourcePageLabel} from './assistant-sources.js';
-import {openMatrixChat,mountMatrixChat,isMatrixRequest,matrixChatRunning,runAutoCreateExam,isAutoPilotEnabled,setAutoPilotEnabled} from './matrix-chat.js';
+import {openMatrixChat,mountMatrixChat,isMatrixRequest,matrixChatRunning,runAutoCreateExam,isAutoPilotEnabled,setAutoPilotEnabled,syncAlignmentSelectedQuestion} from './matrix-chat.js';
 import {sanitizeChatDisplayText, renderThoughtsHTML} from './matrix-synthesis.js';
 let libraryViewMode = 'grid';
 import {refreshUsability} from './assets/usability.js';
@@ -8,7 +8,7 @@ import {closeFloating,contextualSuggestionsHTML,CHAT_TIME_PRESETS,formatProvider
 import {stripVietnameseDiacritics} from './vip-tools.js';
 import {aiRequestError} from './ai-providers.js';
 import {assistantText} from './studio.js';
-import {esc,uid,clone,snapshot,touch,blank,linkedDataLabels,duplicateExam,separateMarking,workshopSample,extractApiErrorMessage} from './core.js';
+import {esc,uid,clone,snapshot,touch,blank,linkedDataLabels,duplicateExam,separateMarking,workshopSample,extractApiErrorMessage,LEVELS,QUESTION_TYPES} from './core.js';
 import {ensureBlocks,blocksOf,applyEdits,validateEdits,refreshScope,requestScopes,contextForScopes,scopeInstructions,scopeValue,FIELD_LABELS,contentEqual} from './blocks.js';
 import {intentOf,profileFor} from './subject-profiles.js';
 import {renderFigure,solveFigure,triangleFigure} from './geometry.js';
@@ -406,16 +406,105 @@ export function buildFlexibleChatContext(e,selected,history){
  }
  return ctx;
 }
+export function describeSelectedQuestionContext(exam, selectedId = null) {
+    const questions = Array.isArray(exam?.questions) ? exam.questions : [];
+    if (!questions.length) {
+        return {
+            ordinal: 0,
+            total: 0,
+            questionId: '',
+            topic: '',
+            type: '',
+            typeLabel: '',
+            level: null,
+            levelLabel: '',
+            points: 0,
+            badgeText: 'Chưa có câu hỏi',
+            metaParts: [],
+        };
+    }
+    const idx = selectedId ? questions.findIndex(q => q?.id === selectedId) : -1;
+    const resolvedIdx = idx >= 0 ? idx : 0;
+    const q = questions[resolvedIdx] || {};
+    const ordinal = resolvedIdx + 1;
+    const topic = String(q.topic || '').trim();
+    const type = String(q.type || 'mcq').trim() || 'mcq';
+    const typeLabel = QUESTION_TYPES[type] || type;
+    const level = Number.isInteger(q.level) ? q.level : null;
+    const levelLabel = level !== null && LEVELS[level] ? LEVELS[level] : '';
+    const points = Number(q.points) || 0;
+    const hasMeta = Boolean(topic || q.type || levelLabel);
+    const metaParts = hasMeta ? [topic, q.type ? typeLabel : '', levelLabel].filter(Boolean) : [];
+    const badgeText = metaParts.length ? `Câu ${ordinal} · ${metaParts.join(' · ')}` : `Câu ${ordinal}`;
+    return {
+        ordinal,
+        total: questions.length,
+        questionId: String(q.id || ''),
+        topic,
+        type,
+        typeLabel: q.type ? typeLabel : '',
+        level,
+        levelLabel,
+        points,
+        badgeText,
+        metaParts,
+    };
+}
 export function buildDynamicQuickChips(exam, selectedId = null) {
     const questions = Array.isArray(exam?.questions) ? exam.questions : [];
     if (questions.length > 0) {
-        const idx = selectedId ? questions.findIndex(q => q?.id === selectedId) : -1;
-        const n = idx >= 0 ? idx + 1 : 1;
+        const info = describeSelectedQuestionContext(exam, selectedId);
+        const n = info.ordinal || 1;
+        const ctxSuffix = info.metaParts.length ? ` (${info.metaParts.join(' · ')})` : '';
+        const answerAction = info.type === 'essay'
+            ? `Cập nhật lời giải và thang điểm câu ${n}${ctxSuffix} cho đầy đủ, chặt chẽ.`
+            : `Sửa đáp án và lời giải câu ${n}${ctxSuffix} cho chính xác.`;
+        const nextLevelLabel = info.level !== null && LEVELS[info.level + 1] ? ` lên mức ${LEVELS[info.level + 1]}` : ' lên một mức nhận thức';
         return [
-            { label: `Viết lại câu ${n}`, prompt: `Viết lại câu ${n} cho rõ ràng, chuẩn mực và giữ nguyên ý chính.` },
-            { label: `Giải độc lập kiểm tra câu ${n}`, prompt: `Giải độc lập kiểm tra câu ${n} từ đầu và đối chiếu đáp án đang lưu.` },
-            { label: `Tăng độ khó câu ${n}`, prompt: `Tăng độ khó câu ${n} lên một mức nhận thức và cập nhật lời giải.` },
-            { label: `Sửa đáp án câu ${n}`, prompt: `Sửa đáp án và lời giải câu ${n} cho chính xác.` },
+            {
+                label: `Viết lại câu ${n}`,
+                prompt: `Viết lại câu ${n}${ctxSuffix} cho rõ ràng, chuẩn mực và giữ nguyên ý chính.`,
+                questionId: info.questionId,
+                ordinal: n,
+                topic: info.topic,
+                type: info.type,
+                typeLabel: info.typeLabel,
+                levelLabel: info.levelLabel,
+                contextBadge: info.badgeText,
+            },
+            {
+                label: `Giải độc lập kiểm tra câu ${n}`,
+                prompt: `Giải độc lập kiểm tra câu ${n}${ctxSuffix} từ đầu và đối chiếu đáp án đang lưu.`,
+                questionId: info.questionId,
+                ordinal: n,
+                topic: info.topic,
+                type: info.type,
+                typeLabel: info.typeLabel,
+                levelLabel: info.levelLabel,
+                contextBadge: info.badgeText,
+            },
+            {
+                label: `Tăng độ khó câu ${n}`,
+                prompt: `Tăng độ khó câu ${n}${ctxSuffix}${nextLevelLabel} và cập nhật lời giải.`,
+                questionId: info.questionId,
+                ordinal: n,
+                topic: info.topic,
+                type: info.type,
+                typeLabel: info.typeLabel,
+                levelLabel: info.levelLabel,
+                contextBadge: info.badgeText,
+            },
+            {
+                label: `Sửa đáp án câu ${n}`,
+                prompt: answerAction,
+                questionId: info.questionId,
+                ordinal: n,
+                topic: info.topic,
+                type: info.type,
+                typeLabel: info.typeLabel,
+                levelLabel: info.levelLabel,
+                contextBadge: info.badgeText,
+            },
         ];
     }
     return [
@@ -425,7 +514,7 @@ export function buildDynamicQuickChips(exam, selectedId = null) {
         { label: 'Tóm tắt tài liệu nguồn', prompt: 'Tóm tắt nội dung trọng tâm từ tài liệu đã đính kèm.' },
     ];
 }
-function paintScopes() { const box = $('.compose-box'); if (!box) return; box.querySelectorAll('.selection-chip').forEach(n => n.remove()); document.querySelectorAll('.time-preset-bar').forEach(n => n.remove()); const e = c.exam(); const strictEl = $('#toggle-strict-teacher-only'); if (strictEl) strictEl.checked = Boolean(e?.strictTeacherOnly); const customEl = $('#toggle-custom-source'); if (customEl) customEl.checked = e?.curriculumMode === 'custom_source'; const visible = activeScopes(), mode = e.aiChatMode || 'auto'; let quickHost = box.querySelector('#workbench-quick-chips'); if (!quickHost) { quickHost = document.createElement('div'); quickHost.id = 'workbench-quick-chips'; quickHost.className = 'workbench-quick-chips'; quickHost.setAttribute('role', 'group'); quickHost.setAttribute('aria-label', 'Gợi ý thao tác nhanh theo câu đang chọn'); box.prepend(quickHost); } const selectedForChip = c.getSelected?.() || visible[0]?.id || null; const quickMarkup = buildDynamicQuickChips(e, selectedForChip).map(chip => `<button type="button" class="quick-chip-btn" data-action="chat-suggestion" data-quick-chip="1" data-prompt="${esc(chip.prompt)}">${esc(chip.label)}</button>`).join(''); if (quickHost._markup !== quickMarkup) { quickHost.innerHTML = quickMarkup; quickHost._markup = quickMarkup; } let chips = box.querySelector('#context-chips'); if (!chips) { chips = document.createElement('div'); chips.id = 'context-chips'; quickHost.after(chips); } let modeControl = document.querySelector('.chat-context-mode'); if (!modeControl) { modeControl = document.createElement('div'); modeControl.innerHTML = `<div class="chat-context-mode"><label for="chat-mode">Khi gửi</label><select id="chat-mode" aria-label="Chế độ chat"><option value="auto" >Tự hiểu yêu cầu</option><option value="ask" >Chỉ hỏi / giải thích</option><option value="edit" >Đề xuất sửa</option></select></div>`; modeControl = modeControl.firstElementChild; box.prepend(modeControl); } modeControl.querySelector('select').value = mode; const markup = (visible.length ? visible.map((s, i) => { let stale = false, current = s; try { current = refreshScope(c.exam(), s); } catch { stale = true; } const index = c.exam().questions.findIndex(q => q.id === s.id), qItem = c.exam().questions[index], itemWord = qItem?.type === 'essay' ? 'Bài' : 'Câu', field = FIELD_LABELS[s.field] || 'Đề bài', part = Number.isInteger(s.index) ? ` · ${s.field === 'rubric' ? 'bước' : 'mục'} ${s.index + 1}` : ''; return `<div class="context-chip ${stale ? 'context-stale' : ''}"><span title="${esc(current.text)}"><b>${itemWord} ${index + 1} · ${esc(field)}${part}</b><small>${stale ? 'Đã đổi · bôi đen lại' : current.wholeField ? 'Toàn phần đang chọn' : esc(current.text.slice(0, 95))}</small></span>${b('remove-context', '×', `data-index="${i}" aria-label="Gỡ ngữ cảnh ${i + 1}"`)}</div>`; }).join('') : '<p class="context-empty">Chưa chọn vùng · có thể ghi “sửa câu 2” trong tin nhắn.</p>'); if (chips._markup !== markup) { chips.innerHTML = markup; chips._markup = markup; } syncTimePresetSelect(); }
+function paintScopes() { const box = $('.compose-box'); if (!box) return; box.querySelectorAll('.selection-chip').forEach(n => n.remove()); document.querySelectorAll('.time-preset-bar').forEach(n => n.remove()); const e = c.exam(); const strictEl = $('#toggle-strict-teacher-only'); if (strictEl) strictEl.checked = Boolean(e?.strictTeacherOnly); const customEl = $('#toggle-custom-source'); if (customEl) customEl.checked = e?.curriculumMode === 'custom_source'; const visible = activeScopes(), mode = e.aiChatMode || 'auto'; let quickHost = box.querySelector('#workbench-quick-chips'); if (!quickHost) { quickHost = document.createElement('div'); quickHost.id = 'workbench-quick-chips'; quickHost.className = 'workbench-quick-chips'; quickHost.setAttribute('role', 'group'); quickHost.setAttribute('aria-label', 'Gợi ý thao tác nhanh theo câu đang chọn'); box.prepend(quickHost); } let ctxHost = box.querySelector('#workbench-selected-context'); if (!ctxHost) { ctxHost = document.createElement('div'); ctxHost.id = 'workbench-selected-context'; ctxHost.className = 'quick-chips-context'; quickHost.before(ctxHost); } const selectedForChip = visible[0]?.id || c.getSelected?.() || null; const selectedCtx = describeSelectedQuestionContext(e, selectedForChip); if (selectedCtx.ordinal > 0) { ctxHost.hidden = false; ctxHost.dataset.selectedQuestionContext = selectedCtx.questionId; ctxHost.dataset.selectedOrdinal = String(selectedCtx.ordinal); const ctxHTML = `Gợi ý theo câu đang chọn: <b>${esc(selectedCtx.badgeText)}</b>`; if (ctxHost._markup !== ctxHTML) { ctxHost.innerHTML = ctxHTML; ctxHost._markup = ctxHTML; } } else { ctxHost.hidden = true; ctxHost.removeAttribute('data-selected-question-context'); ctxHost.dataset.selectedOrdinal = '0'; } const quickMarkup = buildDynamicQuickChips(e, selectedForChip).map(chip => `<button type="button" class="quick-chip-btn" data-action="chat-suggestion" data-quick-chip="1" data-question-id="${esc(chip.questionId || '')}" data-question-ordinal="${chip.ordinal || 0}" data-prompt="${esc(chip.prompt)}">${esc(chip.label)}</button>`).join(''); if (quickHost._markup !== quickMarkup) { quickHost.innerHTML = quickMarkup; quickHost._markup = quickMarkup; } const composeSmall = box.querySelector('.compose-bottom small'); if (composeSmall) composeSmall.textContent = selectedCtx.ordinal > 0 ? `Đang chọn ${selectedCtx.badgeText}` : 'Chưa chọn câu'; if (selectedCtx.questionId) { document.querySelectorAll('.outline-item[data-id]').forEach(btn => btn.classList.toggle('active', btn.dataset.id === selectedCtx.questionId)); } syncAlignmentSelectedQuestion(e, selectedForChip); let chips = box.querySelector('#context-chips'); if (!chips) { chips = document.createElement('div'); chips.id = 'context-chips'; quickHost.after(chips); } let modeControl = document.querySelector('.chat-context-mode'); if (!modeControl) { modeControl = document.createElement('div'); modeControl.innerHTML = `<div class="chat-context-mode"><label for="chat-mode">Khi gửi</label><select id="chat-mode" aria-label="Chế độ chat"><option value="auto" >Tự hiểu yêu cầu</option><option value="ask" >Chỉ hỏi / giải thích</option><option value="edit" >Đề xuất sửa</option></select></div>`; modeControl = modeControl.firstElementChild; box.prepend(modeControl); } modeControl.querySelector('select').value = mode; const markup = (visible.length ? visible.map((s, i) => { let stale = false, current = s; try { current = refreshScope(c.exam(), s); } catch { stale = true; } const index = c.exam().questions.findIndex(q => q.id === s.id), qItem = c.exam().questions[index], itemWord = qItem?.type === 'essay' ? 'Bài' : 'Câu', field = FIELD_LABELS[s.field] || 'Đề bài', part = Number.isInteger(s.index) ? ` · ${s.field === 'rubric' ? 'bước' : 'mục'} ${s.index + 1}` : ''; return `<div class="context-chip ${stale ? 'context-stale' : ''}"><span title="${esc(current.text)}"><b>${itemWord} ${index + 1} · ${esc(field)}${part}</b><small>${stale ? 'Đã đổi · bôi đen lại' : current.wholeField ? 'Toàn phần đang chọn' : esc(current.text.slice(0, 95))}</small></span>${b('remove-context', '×', `data-index="${i}" aria-label="Gỡ ngữ cảnh ${i + 1}"`)}</div>`; }).join('') : '<p class="context-empty">Chưa chọn vùng · có thể ghi “sửa câu 2” trong tin nhắn.</p>'); if (chips._markup !== markup) { chips.innerHTML = markup; chips._markup = markup; } syncTimePresetSelect(); }
 function clearContext() { scopes = []; contextMuted = true; c.setSelection(null); getSelection()?.removeAllRanges(); $('.selection-ask')?.remove(); paintScopes(); }
 function advanceScopes(previous) { scopes = previous.map(old => { const q = c.qget(old.id); if (!q) return null; if (old.wholeField) return refreshScope(c.exam(), old); const value = scopeValue(q, old), oldValue = old.fieldValue ?? old.text; const suffixLength = oldValue.length - old.end, end = value.length - suffixLength; return { ...old, version: q.v, end, text: value.slice(old.start, end), fieldValue: value }; }).filter(Boolean); contextMuted = false; if (scopes[0]) c.setSelected(scopes[0].id); c.setSelection(scopes[0] || null); }
 function scrollConsentCardIntoView(body) {
@@ -567,7 +656,7 @@ export function mountWorkbench(context) {
     if (c.exam().questions.length && !$('.document-summary')) { $('.paper').classList.remove('empty-paper'); $('.paper-footer')?.before(Object.assign(document.createElement('div'), { className: 'document-summary', textContent: 'Tổng điểm: ' + c.exam().questions.reduce((n, q) => n + (q.points || 0), 0).toLocaleString('vi-VN') })); }
     if (separateMarking(c.exam()) && !$('#marking-guide')) { const sec = $('.paper-section'); if (sec?.firstChild) sec.firstChild.textContent = 'PHẦN ĐỀ THI'; document.querySelectorAll('.question .essay-answer').forEach(n => n.remove()); document.querySelectorAll('.answer-area').forEach(n => n.remove()); const guide = document.createElement('section'); guide.id = 'marking-guide'; guide.className = 'marking-guide'; guide.dataset.blockId = c.exam().blockIds.marking; guide.innerHTML = `<h2>HƯỚNG DẪN CHẤM VÀ BIỂU ĐIỂM</h2><h3 id="marking-general">A. HƯỚNG DẪN CHUNG</h3><p>${esc(c.exam().markingGuidance || 'Chấm theo các bước nêu trong đáp án. Học sinh có cách giải khác đúng được điểm tương ứng. Làm tròn và đơn vị theo yêu cầu của từng bài.')}</p><h3 id="marking-table">B. ĐÁP ÁN VÀ THANG ĐIỂM</h3><table class="full-rubric-table"><thead><tr><th>Bài</th><th>Nội dung / lời giải</th><th>Điểm</th></tr></thead><tbody>${c.exam().questions.map((q, i) => `<tr><td rowspan="${(q.rubric?.length || 0) + 1}"><b>Bài ${i + 1}</b><br>(${q.points} điểm)</td><td class="read-formula">${renderMarkdownKatexHTML(q.explanation)} ${b('rubric', 'Sửa lời giải / barem', `class="tiny-btn" data-id="${q.id}"`)}</td><td></td></tr>${(q.rubric || []).map(r => `<tr><td class="read-formula">${renderMarkdownKatexHTML(r.text)}</td><td>${r.points.toLocaleString('vi-VN')}</td></tr>`).join('')}`).join('')}</tbody></table>`; $('.paper-footer').before(guide); }
     const compose = $('.chat-compose'); if (compose && !$('#ai-consent')) compose.insertAdjacentHTML('beforeend', `<label class="compose-consent"><input id="ai-consent" type="checkbox" ${c.exam().aiConsent ? 'checked' : ''}> Cho phép gửi nội dung đến kết nối AI đã chọn</label>`); if (c.exam().fullExam && !$('#auto-update-answers')) compose.insertAdjacentHTML('beforeend', `<label class="compose-consent"><input id="auto-update-answers" type="checkbox" ${c.exam().autoUpdate !== false ? 'checked' : ''}> Tự cập nhật lời giải / barem sau sửa tay</label>`); $('#chat-input').value = drafts.get(c.exam().id) || ''; syncAssistantSourceChips(c.exam()); if (mobileChatOpenState && typeof innerWidth === 'number' && innerWidth <= 760) { preserveMobileChatOnResize({ wasOpen: true }); } refreshWorkbench(); paginate();
-    if (!initialized) { const EDITABLE_FOCUS_SELECTOR = '.tiptap,input,textarea,[contenteditable="true"],[contenteditable=""],.stem-editor,.rich-field-editor,math-field,.composer-shell'; initialized = true; lastViewportWidth = typeof innerWidth === 'number' ? innerWidth : 0; lastViewportHeight = typeof innerHeight === 'number' ? innerHeight : 0; window.addEventListener('resize', () => { preserveMobileChatOnResize(); }); window.visualViewport?.addEventListener('resize', () => { const vv = window.visualViewport; preserveMobileChatOnResize({ height: vv ? Math.round(vv.height) : innerHeight }); }); window.addEventListener('mach:mobile-chat-state', ev => { mobileChatOpenState = Boolean(ev?.detail?.open); if (mobileChatOpenState && typeof innerWidth === 'number' && innerWidth <= 760) applyMobileKeyboardChatLayout($('aside.assistant'), innerHeight); else applyMobileKeyboardChatLayout($('aside.assistant'), 0); }); document.addEventListener('click', ev => { const actEl = ev.target.closest?.('[data-action="toggle-chat"],[data-action="toggle-ai"],[data-ux-action="mobile-show-editor"],[data-action="design-workspace"]'); if (!actEl) return; setTimeout(() => { if (typeof innerWidth === 'number' && innerWidth <= 760) { mobileChatOpenState = Boolean($('aside.assistant')?.classList?.contains('open') || $('.workspace')?.classList?.contains('mobile-ai-view')); if (mobileChatOpenState) applyMobileKeyboardChatLayout($('aside.assistant'), innerHeight); else applyMobileKeyboardChatLayout($('aside.assistant'), 0); } else { mobileChatOpenState = false; applyMobileKeyboardChatLayout($('aside.assistant'), 0); } }, 0); }); window.addEventListener('mach:workspace-consent-saved', () => { if (statusInfo?.config?.fixedRouter) statusInfo.config.fixedRouter.workspaceAiConsent = true; }); document.addEventListener('editor-selection-changed', ev => { if (ev.detail?.origin === 'selection' || document.activeElement?.closest('.stem-editor,.rich-field-editor')) { scopes = []; contextMuted = false; paintScopes(); } }); document.addEventListener('question-selected', () => { scopes = []; contextMuted = false; paintScopes(); }); document.addEventListener('change', ev => { if (ev.target.id === 'chat-mode') { c.exam().aiChatMode = ev.target.value; c.persist(); } if (ev.target.id==='chat-time-preset') { applyTimePreset(ev.target.value); } if (ev.target.id === 'toggle-strict-teacher-only') { c.exam().strictTeacherOnly = Boolean(ev.target.checked); c.persist(); } if (ev.target.id === 'toggle-custom-source') { c.exam().curriculumMode = ev.target.checked ? 'custom_source' : 'gdpt2018'; c.persist(); } }); window.addEventListener('online', () => { if (c?.exam().activeAIJob) watchJob(c.exam().activeAIJob); }); document.addEventListener('input', ev => { if (ev.target.id === 'chat-input') drafts.set(c.exam().id, ev.target.value); if (ev.target.id === 'library-filter') filterLibrary(ev.target.value); if (ev.target.id === 'figure-spec') { try { $('#figure-preview').innerHTML = renderFigure(JSON.parse(ev.target.value)); $('#figure-error').textContent = ''; } catch (e) { $('#figure-error').textContent = friendlyClientMessage(e); } } }); document.addEventListener('change', ev => { if (ev.target.id === 'auto-update-answers') { c.exam().autoUpdate = ev.target.checked; c.persist(); } if (ev.target.id === 'ai-consent') { c.exam().aiConsent = ev.target.checked; c.persist(); } if (ev.target.id === 'doc-alignment') import('./editor.js').then(m => m.format(ev.target.value)); }); document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !ev.target.closest?.(EDITABLE_FOCUS_SELECTOR) && !document.activeElement?.closest?.(EDITABLE_FOCUS_SELECTOR)) { ev.preventDefault(); if (!busy) c.act(ev.shiftKey ? 'redo' : 'undo'); } }); document.addEventListener('click', ev => { const section = ev.target.closest('.question'); if (section && !ev.target.closest('button,textarea,input,[contenteditable]')) c.setSelected(section.dataset.q); }); }
+    if (!initialized) { const EDITABLE_FOCUS_SELECTOR = '.tiptap,input,textarea,[contenteditable="true"],[contenteditable=""],.stem-editor,.rich-field-editor,math-field,.composer-shell'; initialized = true; lastViewportWidth = typeof innerWidth === 'number' ? innerWidth : 0; lastViewportHeight = typeof innerHeight === 'number' ? innerHeight : 0; window.addEventListener('resize', () => { preserveMobileChatOnResize(); }); window.visualViewport?.addEventListener('resize', () => { const vv = window.visualViewport; preserveMobileChatOnResize({ height: vv ? Math.round(vv.height) : innerHeight }); }); window.addEventListener('mach:mobile-chat-state', ev => { mobileChatOpenState = Boolean(ev?.detail?.open); if (mobileChatOpenState && typeof innerWidth === 'number' && innerWidth <= 760) applyMobileKeyboardChatLayout($('aside.assistant'), innerHeight); else applyMobileKeyboardChatLayout($('aside.assistant'), 0); }); document.addEventListener('click', ev => { const actEl = ev.target.closest?.('[data-action="toggle-chat"],[data-action="toggle-ai"],[data-ux-action="mobile-show-editor"],[data-action="design-workspace"]'); if (!actEl) return; setTimeout(() => { if (typeof innerWidth === 'number' && innerWidth <= 760) { mobileChatOpenState = Boolean($('aside.assistant')?.classList?.contains('open') || $('.workspace')?.classList?.contains('mobile-ai-view')); if (mobileChatOpenState) applyMobileKeyboardChatLayout($('aside.assistant'), innerHeight); else applyMobileKeyboardChatLayout($('aside.assistant'), 0); } else { mobileChatOpenState = false; applyMobileKeyboardChatLayout($('aside.assistant'), 0); } }, 0); }); window.addEventListener('mach:workspace-consent-saved', () => { if (statusInfo?.config?.fixedRouter) statusInfo.config.fixedRouter.workspaceAiConsent = true; }); document.addEventListener('editor-selection-changed', ev => { if (ev.detail?.origin === 'selection' || document.activeElement?.closest('.stem-editor,.rich-field-editor')) { scopes = []; contextMuted = false; const activeScopeId = c.currentScope?.()?.id; if (activeScopeId && c.getSelected?.() !== activeScopeId) c.setSelected?.(activeScopeId); else paintScopes(); } }); document.addEventListener('question-selected', () => { scopes = []; contextMuted = false; if ($('.assistant-body .assistant-welcome')) refreshWorkbench(); else paintScopes(); }); document.addEventListener('click', ev => { const draftCard = ev.target.closest?.('.telemetry-live-card[data-draft-question-ordinal]'); if (draftCard) { draftCard.closest('.telemetry-live-list')?.querySelectorAll('.telemetry-live-card').forEach(card => card.classList.toggle('is-selected-draft', card === draftCard)); } }); document.addEventListener('change', ev => { if (ev.target.id === 'chat-mode') { c.exam().aiChatMode = ev.target.value; c.persist(); } if (ev.target.id==='chat-time-preset') { applyTimePreset(ev.target.value); } if (ev.target.id === 'toggle-strict-teacher-only') { c.exam().strictTeacherOnly = Boolean(ev.target.checked); c.persist(); } if (ev.target.id === 'toggle-custom-source') { c.exam().curriculumMode = ev.target.checked ? 'custom_source' : 'gdpt2018'; c.persist(); } }); window.addEventListener('online', () => { if (c?.exam().activeAIJob) watchJob(c.exam().activeAIJob); }); document.addEventListener('input', ev => { if (ev.target.id === 'chat-input') drafts.set(c.exam().id, ev.target.value); if (ev.target.id === 'library-filter') filterLibrary(ev.target.value); if (ev.target.id === 'figure-spec') { try { $('#figure-preview').innerHTML = renderFigure(JSON.parse(ev.target.value)); $('#figure-error').textContent = ''; } catch (e) { $('#figure-error').textContent = friendlyClientMessage(e); } } }); document.addEventListener('change', ev => { if (ev.target.id === 'auto-update-answers') { c.exam().autoUpdate = ev.target.checked; c.persist(); } if (ev.target.id === 'ai-consent') { c.exam().aiConsent = ev.target.checked; c.persist(); } if (ev.target.id === 'doc-alignment') import('./editor.js').then(m => m.format(ev.target.value)); }); document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !ev.target.closest?.(EDITABLE_FOCUS_SELECTOR) && !document.activeElement?.closest?.(EDITABLE_FOCUS_SELECTOR)) { ev.preventDefault(); if (!busy) c.act(ev.shiftKey ? 'redo' : 'undo'); } }); document.addEventListener('click', ev => { const section = ev.target.closest('.question'); if (section && !ev.target.closest('button,textarea,input,[contenteditable]')) c.setSelected(section.dataset.q); }); }
 }
 function paginate() { const paper = $('.paper'); if (!paper) return; paper.querySelectorAll('.page-separator').forEach(n => n.remove()); const max = 1123 * paper.offsetWidth / 794, children = [...paper.querySelectorAll(':scope>.question,:scope>.marking-guide')]; let next = max - 80; for (const child of children) { const top = child.offsetTop - paper.offsetTop; if (top + Math.min(child.offsetHeight, 180) > next) { const gap = document.createElement('div'); gap.className = 'page-separator'; gap.setAttribute('aria-label', 'Ngắt trang'); child.before(gap); next = top + max - 80; } } }
 export async function initWorkbench(context) { c = context; await refreshAccount(); const copy = new URLSearchParams(location.search).get('copy'); if (copy) { try { const result = await api('/api/share/read/' + encodeURIComponent(copy)); if (!result.allowCopy) throw Error('Liên kết chỉ cho xem.'); const e = duplicateExam(result.exam); c.getState().exams.push(e); c.getState().current = e.id; await c.persist(); history.replaceState({}, '', location.pathname); c.render(); } catch (e) { c.toast(e.message); } } await watchJob(c.exam().activeAIJob || null); }
