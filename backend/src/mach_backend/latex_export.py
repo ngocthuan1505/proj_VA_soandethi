@@ -75,6 +75,9 @@ _STUDENT_TOP_SECRET_KEYS: tuple[str, ...] = (
     "secret",
     "token",
     "answerKey",
+    "studio",
+    "studioArtifacts",
+    "draftQuiz",
 )
 _STUDENT_SECRET_KEYS: tuple[str, ...] = (
     "answer",

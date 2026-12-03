@@ -130,6 +130,7 @@ from mach_backend.source_policy import (
     is_source_revoked,
     require_citable_source,
 )
+from mach_backend.studio_artifacts import register_studio_artifact_routes
 from mach_backend.tnmaker_export import export_tnmaker_pack
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
 from mach_backend.workshop_seed import (
@@ -3290,6 +3291,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     install_matrix_templates(app, store.connect, owner_resolver=lambda _request: owner_id)
     register_question_bank_routes(app, store.connect, owner_resolver=lambda _request: owner_id)
     register_exam_analytics_routes(app)
+    register_studio_artifact_routes(app, store, owner_id=owner_id, agent_call=agent_call)
     install_question_parser(app)
     install_extended_exports(app, owner_resolver=lambda _request: owner_id)
     install_export_preflight(app, owner_resolver=lambda _request: owner_id)
