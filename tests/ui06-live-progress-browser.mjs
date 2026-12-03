@@ -6,6 +6,7 @@ import {chromePath, dependency} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
 const shotDir = process.env.UI06_SHOT_DIR || '';
+const videoPath = process.env.UI06_VIDEO_PATH;
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-ui06-'));
 const {base, stop} = await startWorkspaceServer(dataDir);
 let browser;
@@ -106,6 +107,7 @@ try {
 
   let jobSeq = 0;
   let sseCallForJob1 = 0;
+  const showSecondQuestion = Promise.withResolvers();
   const lastEventIdsReceived = [];
   let cancelCalled = false;
 
@@ -192,6 +194,7 @@ try {
         return;
       }
       // Đợt 2 (nối lại với Last-Event-ID: 2): phát trùng id:2 + câu 2 + patch complete
+      await showSecondQuestion.promise;
       const body = [
         'id: 2\nevent: progress\ndata: ' + JSON.stringify({
           type: 'question_done',
@@ -327,12 +330,31 @@ try {
   await page.locator('#open-matrix-synthesis').click();
   await page.locator('#matrix-start').waitFor({state: 'visible'});
   await page.locator('#matrix-consent').check();
+  if (videoPath) await page.screencast.start({path: videoPath, size: {width:1280, height:720}});
   await page.locator('#matrix-start').click();
 
+  const liveDrafts = page.locator('#matrix-live-telemetry .telemetry-live-card');
+  try {
+    const firstDraft = liveDrafts.first();
+    await firstDraft.waitFor({state:'visible'});
+    await firstDraft.scrollIntoViewIfNeeded();
+    assert.equal(await liveDrafts.count(),1);
+    assert.match(await firstDraft.innerText(),/Câu nháp sống 1/);
+    assert.match(await firstDraft.innerText(),/Đại số/);
+    assert.equal(await page.locator('.paper .question').count(),3);
+    if (videoPath) await page.waitForTimeout(2000);
+  } finally {
+    showSecondQuestion.resolve();
+  }
   // Chờ luồng nối lại hoàn tất 2 câu nháp (đảm bảo không nhân đôi câu 1)
   await page.waitForFunction(() => document.querySelectorAll('#matrix-live-telemetry .telemetry-live-card').length === 2, {timeout: 15000});
   const draftCount = await page.locator('#matrix-live-telemetry .telemetry-live-card').count();
   assert.equal(draftCount, 2, 'Sau khi mất kết nối và nối lại chỉ có đúng 2 câu nháp (0 nhân đôi)');
+  if (videoPath) {
+    await liveDrafts.nth(1).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(2000);
+    await page.screencast.stop();
+  }
   const reconnectCall = lastEventIdsReceived.find((r) => r.url.includes('job-ui06-1') && r.lastId === '2');
   assert.ok(reconnectCall, 'Phải gửi Last-Event-ID: 2 khi nối lại luồng SSE');
 
@@ -408,8 +430,8 @@ try {
   await stoppedCard.locator('[data-action="auto-create-retry"]').click();
   await requestPending;
   try{
-    const stem=page.locator('.paper .stem-editor').first();
-    await stem.click();
+    const editor=page.locator('.paper .stem-editor .ProseMirror[contenteditable="true"]').first();
+    await editor.click({position:{x:12,y:12}});
     await page.keyboard.press('End');
     await page.keyboard.insertText(' abc123');
     await page.keyboard.press('Tab');
