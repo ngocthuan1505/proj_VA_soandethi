@@ -612,6 +612,13 @@ header.top.home-top .mvp-document {
   background: var(--bg-surface);
   font-size: 12px;
   border-radius: 6px;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.editor-toolbar #doc-fontsize::-webkit-inner-spin-button,
+.editor-toolbar #doc-fontsize::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 .color-tools { display: inline-flex; align-items: center; gap: 3px; }
 .color-tools label {
@@ -1146,6 +1153,9 @@ header.top.home-top .mvp-document {
   background: var(--bg-surface);
   flex-shrink: 0;
   position: relative;
+  max-height: min(68vh, 470px);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .assistant-source-bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; margin-bottom: 3px; }
 .assistant-source-label { font-size: 9.5px; font-weight: 700; color: var(--ink-muted); }
@@ -1157,6 +1167,9 @@ header.top.home-top .mvp-document {
   border: 1px solid var(--line);
   border-radius: 8px;
   margin-bottom: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .assistant-sources > div:first-child { display: flex; justify-content: space-between; font-size: 10.5px; margin-bottom: 4px; }
 .source-chips { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
@@ -1166,6 +1179,9 @@ header.top.home-top .mvp-document {
 .add-source { font-size: 11px; padding: 3px 8px; min-height: 24px; border: 1px dashed var(--line-strong); background: transparent; }
 
 .compose-box {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   padding: 5px 8px 4px;
