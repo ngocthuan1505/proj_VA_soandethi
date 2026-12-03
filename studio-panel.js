@@ -425,16 +425,15 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
   }),
  });
 
- if(res.status===404||res.status===405||res.status===501){
+ if(!res.ok){
+  const err=await parseErrorResponse(res,'Chưa đưa được câu hỏi từ Studio vào đề.');
+  const legacyRoute=!err.code&&(err.routeNotFound||res.status===405||res.status===501);
+  if(!legacyRoute)throw Object.assign(new Error(err.message),{code:err.code});
   const addedCount=applyLocally();
   if(addedCount>0){
    c.toast?.(`Đã thêm ${addedCount} câu hỏi vào cuối đề · bấm Ctrl+Z để hoàn tác nếu cần.`);
   }
   return {ok:true,addedCount,fallback:true};
- }
- if(!res.ok){
-  const err=await parseErrorResponse(res,'Chưa đưa được câu hỏi từ Studio vào đề.');
-  throw Object.assign(new Error(err.message),{code:err.code});
  }
  const data=await res.json().catch(()=>({}));
  let syncedFromServer=false;
@@ -646,7 +645,7 @@ async function parseErrorResponse(res,fallback){
  const detail=data?.detail;
  const code=String(detail?.code||data?.code||'');
  const rawMessage=String(detail?.message||detail?.error||data?.error||data?.message||(typeof detail==='string'?detail:'')||fallback);
- return {code,message:friendlyStudioErrorMessage(rawMessage,fallback)};
+ return {code,message:friendlyStudioErrorMessage(rawMessage,fallback),routeNotFound:res.status===404&&detail==='Not Found'};
 }
 
 export function closeStudioViewer(){
