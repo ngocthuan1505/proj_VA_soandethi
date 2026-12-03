@@ -111,14 +111,30 @@ def math_parts(text):
         yield False, text[at:]
 
 
+def _strip_empty_text_nodes(node: Any, depth: int = 0) -> Any:
+    """Loại bỏ các nút `{"type": "text", "text": ""}` rỗng mà `rich_patch.project` từ chối."""
+    if not isinstance(node, dict) or depth > 64:
+        return node
+    children = node.get("content")
+    if not isinstance(children, list):
+        return node
+    cleaned_children = [
+        _strip_empty_text_nodes(child, depth + 1)
+        for child in children
+        if not (isinstance(child, dict) and child.get("type") == "text" and child.get("text") == "")
+    ]
+    return {**node, "content": cleaned_children}
+
+
 def field_document(text, doc=None, runs=None):
     text = str(text or "")
     if doc:
-        if project(doc, []) != text:
+        cleaned_doc = _strip_empty_text_nodes(doc)
+        if project(cleaned_doc, []) != text:
             raise AIError(
                 "stale_document", "Văn bản và rich document chưa khớp; lưu lại câu trước khi xuất."
             )
-        return doc
+        return cleaned_doc
     if runs:
         if "".join(r["text"] for r in runs) != text:
             raise AIError("stale_document", "Các đoạn định dạng chưa khớp thân câu.")
@@ -136,7 +152,9 @@ def field_document(text, doc=None, runs=None):
         return {"type": "doc", "content": [{"type": "paragraph", "content": content}]}
     return {
         "type": "doc",
-        "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}],
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": text}] if text else []}
+        ],
     }
 
 

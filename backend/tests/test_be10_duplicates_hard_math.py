@@ -369,3 +369,67 @@ def test_be10_math12_five_question_suite_hard_geometry_bayes_missing_premise_and
         assert any(d["matchType"] == "template_clone" for d in api_data["duplicates"])
         assert any(i["code"] == "multiple_valid_options" for i in api_data["issues"])
         assert any(i["code"] == "missing_premise" for i in api_data["issues"])
+
+
+def test_be10_http_analyze_preserves_exam_data_quote_passages_docs_and_question_visuals(tmp_path):
+    """POST /api/exams/analyze không làm rơi data/quote/passages/docs dẫn tới báo oan giả thiết."""
+    exam_with_data = {
+        "title": "Đề có bảng dữ kiện chung ở exam.data",
+        "minutes": 30,
+        "targetPoints": 2.0,
+        "data": [{"label": "Lớp 10A", "value": 42}, {"label": "Lớp 10B", "value": 38}],
+        "questions": [
+            {
+                "id": "q-data-linked",
+                "type": "mcq",
+                "level": 1,
+                "points": 2.0,
+                "stem": "Dựa vào bảng số liệu trên, lớp nào có sĩ số cao hơn?",
+                "options": ["Lớp 10A", "Lớp 10B", "Bằng nhau", "Không xác định"],
+                "answer": 0,
+                "explanation": "42 > 38.",
+            }
+        ],
+    }
+    exam_with_passages = {
+        "title": "Đề có ngữ liệu passages/quote/docs",
+        "minutes": 30,
+        "targetPoints": 4.0,
+        "quote": {"text": "Đoạn ngữ liệu mở đầu về mùa thu Hà Nội."},
+        "passages": [{"id": "p1", "text": "Ngữ liệu đọc hiểu số 1."}],
+        "docs": [{"id": "d1", "text": "Tài liệu tham khảo đính kèm."}],
+        "questions": [
+            {
+                "id": "q-passage-ref",
+                "type": "mcq",
+                "level": 1,
+                "points": 2.0,
+                "passageId": "p1",
+                "stem": "Theo đoạn văn trên, tác giả nhắc đến mùa nào?",
+                "options": ["Mùa xuân", "Mùa hạ", "Mùa thu", "Mùa đông"],
+                "answer": 2,
+                "explanation": "Trích trực tiếp từ ngữ liệu.",
+            },
+            {
+                "id": "q-visual-rich",
+                "type": "mcq",
+                "level": 1,
+                "points": 2.0,
+                "stem": "Quan sát hình vẽ bên và chọn nhận định đúng.",
+                "figures": [{"kind": "chart", "title": "Biểu đồ"}],
+                "tables": [{"headers": ["A"], "rows": [["1"]]}],
+                "richDoc": {"type": "doc", "content": [{"type": "image", "attrs": {"src": "x"}}]},
+                "options": ["Đúng 1", "Sai 2", "Sai 3", "Sai 4"],
+                "answer": 0,
+                "explanation": "Đọc từ hình vẽ.",
+            },
+        ],
+    }
+    with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
+        r_data = client.post("/api/exams/analyze", json={"exam": exam_with_data})
+        assert r_data.status_code == 200, r_data.text
+        assert not any(i["code"] == "missing_premise" for i in r_data.json()["issues"])
+
+        r_pass = client.post("/api/exams/analyze", json={"exam": exam_with_passages})
+        assert r_pass.status_code == 200, r_pass.text
+        assert not any(i["code"] == "missing_premise" for i in r_pass.json()["issues"])
