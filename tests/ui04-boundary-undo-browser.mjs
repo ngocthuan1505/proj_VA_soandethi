@@ -19,6 +19,8 @@ try {
     emptyRef: 'aaaa4444-4444-4444-8444-444444444444',
     shortKeep: 'aaaa5555-5555-4555-8555-555555555555',
     mcqCompact: 'aaaa6666-6666-4666-8666-666666666666',
+    bai3Essay: 'aaaa7777-7777-4777-8777-777777777777',
+    bai4Essay: 'aaaa8888-8888-4888-8888-888888888888',
   };
 
   const essay2RichDoc = {
@@ -72,7 +74,7 @@ try {
         options: [],
         answer: null,
         answerKnown: false,
-        explanation: 'Lời giải bài 1.',
+        explanation: '',
         topic: 'Đại số',
         level: 0,
       },
@@ -85,7 +87,7 @@ try {
         options: [],
         answer: null,
         answerKnown: false,
-        explanation: 'Lời giải bài 2.',
+        explanation: '',
         topic: 'Đại số',
         level: 0,
       },
@@ -142,6 +144,48 @@ try {
         topic: 'Đại số',
         level: 0,
       },
+      {
+        id: ids.bai3Essay,
+        v: 1,
+        type: 'essay',
+        stem: 'Bài 3. Giải hệ phương trình và biện luận theo tham số $m$.',
+        options: [],
+        answer: null,
+        answerText: 'x = 2, y = 1',
+        answerKnown: true,
+        explanation: 'Lời giải chi tiết bài 3 (2.5 điểm) cần bảo toàn.',
+        solutionSteps: ['Bước 1: Rút $y$ theo $x$', 'Bước 2: Thế và kết luận nghiệm'],
+        rubric: [
+          {text: 'Lập luận đúng bước rút thế', points: 1.0},
+          {text: 'Tìm và kết luận đúng nghiệm', points: 1.5},
+        ],
+        points: 2.5,
+        topic: 'Đại số',
+        level: 1,
+      },
+      {
+        id: ids.bai4Essay,
+        v: 1,
+        type: 'essay',
+        stem: 'Bài 4. Chứng minh bất đẳng thức và nêu dấu bằng.',
+        options: [],
+        answer: null,
+        answerKnown: false,
+        explanation: 'Lời giải chi tiết bài 4 cần được bảo toàn tuyệt đối.',
+        solutionSteps: ['Bước 1: Biến đổi tương đương', 'Bước 2: Kết luận dấu bằng'],
+        solutionDoc: {
+          type: 'doc',
+          content: [{type: 'paragraph', content: [{type: 'text', text: 'Lời giải richDoc bài 4.'}]}],
+        },
+        rubric: [
+          {text: 'Biến đổi đúng bước 1', points: 1.0},
+          {text: 'Chứng minh và kết luận dấu bằng', points: 1.5},
+        ],
+        points: 2.5,
+        passageId: 'passage-bai4',
+        topic: 'Hình học',
+        level: 2,
+      },
     ],
     quote: {versions: []},
     data: [],
@@ -166,7 +210,7 @@ try {
 
   await page.goto(base, {waitUntil: 'networkidle'});
   await page.locator('.paper-scroll .paper').waitFor();
-  assert.equal(await page.locator('.paper .question').count(), 6);
+  assert.equal(await page.locator('.paper .question').count(), 8);
 
   // 1. Câu trả lời ngắn có answerText + solutionSteps KHÔNG bị coi là câu rỗng (isQuestionEmpty = false) -> Backspace không xóa
   const shortStem = page.locator(`#q-${ids.shortKeep} .stem-editor .ProseMirror`);
@@ -175,7 +219,7 @@ try {
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(150);
-  assert.equal(await page.locator('.paper .question').count(), 6, 'Câu chỉ có answerText + solutionSteps không được bị xóa là câu trống');
+  assert.equal(await page.locator('.paper .question').count(), 8, 'Câu chỉ có answerText + solutionSteps không được bị xóa là câu trống');
 
   // 2. Bảo vệ câu trống có source/dataRefs/evidence: Backspace ở đầu câu KHÔNG tự xóa câu, hiện cảnh báo
   const refStem = page.locator(`#q-${ids.emptyRef} .stem-editor .ProseMirror`);
@@ -184,7 +228,7 @@ try {
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(150);
-  assert.equal(await page.locator('.paper .question').count(), 6, 'Câu có source/dataRefs/evidence phải được bảo vệ khỏi tự xóa');
+  assert.equal(await page.locator('.paper .question').count(), 8, 'Câu có source/dataRefs/evidence phải được bảo vệ khỏi tự xóa');
   assert.match(await page.locator('#toast').innerText(), /nguồn|dữ kiện/i);
 
   // 3. Delete đối xứng: nhấn Delete ở cuối shortKeep trước mcqCompact thu gọn compactTop (không nuốt câu trắc nghiệm)
@@ -195,58 +239,90 @@ try {
   await page.waitForTimeout(150);
   assert.ok(await page.locator(`#q-${ids.mcqCompact}`).evaluate((el) => el.classList.contains('is-compact-top')), 'Delete ở biên phải thu gọn khoảng cách giống Backspace');
 
-  // 4. Delete câu trống không nguồn bằng Backspace ở đầu câu emptyFree -> xóa còn 5 câu
+  // 4. Delete câu trống không nguồn bằng Backspace ở đầu câu emptyFree -> xóa còn 7 câu
   const freeStem = page.locator(`#q-${ids.emptyFree} .stem-editor .ProseMirror`);
   await freeStem.scrollIntoViewIfNeeded();
   await freeStem.click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(200);
-  assert.equal(await page.locator('.paper .question').count(), 5);
+  assert.equal(await page.locator('.paper .question').count(), 7);
 
   // 5. Ctrl+Z ngay trong Tiptap khi lịch sử Tiptap rỗng -> chuyển lên Undo toàn đề, khôi phục đúng UUID & thứ tự câu!
   await page.keyboard.press('ControlOrMeta+z');
-  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 6);
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 8);
   const restoredIds = await page.locator('.paper .question').evaluateAll((els) => els.map((el) => el.dataset.q));
   assert.deepEqual(restoredIds, Object.values(ids));
 
-  // Ctrl+Y ngay trong Tiptap -> chuyển lên Redo toàn đề, rồi Ctrl+Z khôi phục lại để giữ 6 câu
+  // Ctrl+Y ngay trong Tiptap -> chuyển lên Redo toàn đề, rồi Ctrl+Z khôi phục lại để giữ 8 câu
   await page.keyboard.press('ControlOrMeta+y');
-  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 5);
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 7);
   await page.keyboard.press('ControlOrMeta+z');
-  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 6);
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 8);
 
-  // 6. Gộp 2 câu essay có LaTeX + bảng bằng Backspace từ đầu essay2: giữ LaTeX & bảng, tăng v của essay1
+  // 6. Gộp 2 câu essay bản nháp (chưa có lời giải/barem/điểm) có LaTeX + bảng bằng Backspace từ đầu essay2: giữ LaTeX & bảng, tăng v của essay1
   const e2Stem = page.locator(`#q-${ids.essay2} .stem-editor .ProseMirror`);
   await e2Stem.scrollIntoViewIfNeeded();
   await e2Stem.click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(250);
-  assert.equal(await page.locator('.paper .question').count(), 5);
+  assert.equal(await page.locator('.paper .question').count(), 7);
   assert.ok((await page.locator(`#q-${ids.essay1} .stem-editor .math-atom`).count()) >= 1, 'Gộp câu phải giữ công thức LaTeX');
   assert.ok((await page.locator(`#q-${ids.essay1} .stem-editor table`).count()) >= 1, 'Gộp câu phải giữ bảng');
 
-  // Kiểm tra v của essay1 đã tăng sau merge, và Undo hoàn tác lại 6 câu đúng UUID + thứ tự rồi reload
+  // Kiểm tra v của essay1 đã tăng sau merge, và Undo hoàn tác lại 8 câu đúng UUID + thứ tự rồi reload
   let kvAfterMerge = null;
   for (let i = 0; i < 30; i++) {
     kvAfterMerge = await (await page.request.get(`${base}/api/kv?key=state`)).json();
-    if (kvAfterMerge.value.exams[0].questions.length === 5) break;
+    if (kvAfterMerge.value.exams[0].questions.length === 7) break;
     await page.waitForTimeout(100);
   }
-  assert.equal(kvAfterMerge.value.exams[0].questions.length, 5);
+  assert.equal(kvAfterMerge.value.exams[0].questions.length, 7);
   let mergedTarget = kvAfterMerge.value.exams[0].questions.find((q) => q.id === ids.essay1);
   assert.ok(mergedTarget.v >= 2, `Phiên bản v phải tăng sau mergeQuestionDocs, hiện là ${mergedTarget.v}`);
 
   await page.keyboard.press('ControlOrMeta+z');
-  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 6);
+  await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 8);
   for (let i = 0; i < 30; i++) {
     const kvSnap = await (await page.request.get(`${base}/api/kv?key=state`)).json();
-    if (kvSnap.value.exams[0].questions.length === 6) break;
+    if (kvSnap.value.exams[0].questions.length === 8) break;
     await page.waitForTimeout(100);
   }
 
-  // Kiểm tra reload giữ đúng UUID, thứ tự câu và mảng solutionSteps nguyên vẹn
+  // 7. Lỗi 6: Bảo vệ tuyệt đối Bài 3 (essay, 2.5đ + rubric) & Bài 4 (essay, 2.5đ, lời giải, solutionDoc, rubric, passageId)
+  // Nhấn Backspace 2 lần ở đầu Bài 4 và Delete 2 lần ở cuối Bài 3 -> KHÔNG gộp ngầm, KHÔNG mất lời giải/barem/điểm, hiện cảnh báo rõ
+  const bai4Stem = page.locator(`#q-${ids.bai4Essay} .stem-editor .ProseMirror`);
+  await bai4Stem.scrollIntoViewIfNeeded();
+  await bai4Stem.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(150);
+  await bai4Stem.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.paper .question').count(), 8, 'Lỗi 6: Backspace ở đầu Bài 4 có lời giải/barem/điểm tuyệt đối không được gộp ngầm');
+  assert.match(await page.locator('#toast').innerText(), /lời giải|barem|đáp án|điểm|ranh giới/i);
+
+  const bai3Stem = page.locator(`#q-${ids.bai3Essay} .stem-editor .ProseMirror`);
+  await bai3Stem.scrollIntoViewIfNeeded();
+  await bai3Stem.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.paper .question').count(), 8, 'Lỗi 6: Delete ở cuối Bài 3 trước Bài 4 có lời giải/barem/điểm tuyệt đối không được gộp ngầm');
+  assert.match(await page.locator('#toast').innerText(), /lời giải|barem|đáp án|điểm|ranh giới/i);
+
+  // Undo & Redo trên compactTop của Bài 4 vẫn giữ 100% dữ liệu chấm điểm
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('ControlOrMeta+y');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.waitForTimeout(250);
+
+  // Kiểm tra reload giữ đúng UUID, thứ tự câu, mảng solutionSteps và toàn bộ lời giải/barem/điểm của Bài 3 & Bài 4
   await page.reload({waitUntil: 'networkidle'});
   await page.locator('.paper-scroll .paper').waitFor();
   const afterReloadIds = await page.locator('.paper .question').evaluateAll((els) => els.map((el) => el.dataset.q));
@@ -255,6 +331,19 @@ try {
   const kvFinal = await (await page.request.get(`${base}/api/kv?key=state`)).json();
   const finalShort = kvFinal.value.exams[0].questions.find((q) => q.id === ids.shortKeep);
   assert.ok(Array.isArray(finalShort.solutionSteps) && finalShort.solutionSteps.length === 1, 'Mảng solutionSteps không được bị làm hỏng thành chuỗi');
+  const finalBai3 = kvFinal.value.exams[0].questions.find((q) => q.id === ids.bai3Essay);
+  const finalBai4 = kvFinal.value.exams[0].questions.find((q) => q.id === ids.bai4Essay);
+  assert.equal(finalBai3.answerText, 'x = 2, y = 1');
+  assert.equal(finalBai3.points, 2.5);
+  assert.equal(finalBai3.rubric.length, 2);
+  assert.equal(finalBai3.solutionSteps.length, 2);
+  assert.equal(finalBai4.points, 2.5);
+  assert.equal(finalBai4.rubric.length, 2);
+  assert.equal(finalBai4.rubric.reduce((s, r) => s + r.points, 0), 2.5);
+  assert.match(finalBai4.explanation, /bảo toàn tuyệt đối/);
+  assert.equal(finalBai4.solutionSteps.length, 2);
+  assert.ok(finalBai4.solutionDoc?.content?.length === 1);
+  assert.equal(finalBai4.passageId, 'passage-bai4');
 
   // Kiểm tra điều hướng giữa heading PHẦN và câu hỏi
   const firstHeading = page.locator('.paper .paper-editable-text[contenteditable="true"]').first();
@@ -267,7 +356,7 @@ try {
   }
 
   assert.deepEqual(errors, [], `Có lỗi JS phát sinh: ${errors.join('; ')}`);
-  console.log('PASS UI04: biên câu Delete/Backspace, bảo vệ nguồn, merge LaTeX+bảng tăng v, Ctrl+Z/Y Tiptap->đề, reload giữ UUID & solutionSteps.');
+  console.log('PASS UI04 + Lỗi 6: biên câu Delete/Backspace, bảo vệ nguồn & lời giải/barem/điểm Bài 3-4, merge LaTeX+bảng tăng v, Ctrl+Z/Y Tiptap->đề, reload giữ 100% UUID/rubric/solutionSteps.');
 } finally {
   await browser?.close().catch(() => {});
   await server.stop();
