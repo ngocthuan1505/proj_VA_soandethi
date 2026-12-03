@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
 from pydantic import JsonValue
@@ -282,3 +283,81 @@ def update_rich(doc: JsonValue, target: BlockTarget, replacement: str) -> JsonVa
     if project(result, []) != replacement:
         raise rich_error()
     return result
+
+
+def _line_to_rich_nodes(line: str) -> list[dict[str, Any]]:
+    """Tách 1 dòng văn bản thành các nút TipTap `text` và `mathInline` không rỗng."""
+    nodes: list[dict[str, Any]] = []
+    plain_chars: list[str] = []
+
+    def flush_plain() -> None:
+        if plain_chars:
+            nodes.append({"type": "text", "text": "".join(plain_chars)})
+            plain_chars.clear()
+
+    n = len(line)
+    i = 0
+    while i < n:
+        ch = line[i]
+        if ch == "\\" and i + 1 < n:
+            plain_chars.append(line[i : i + 2])
+            i += 2
+            continue
+        if ch == "$":
+            is_display = line.startswith("$$", i)
+            delim = "$$" if is_display else "$"
+            dlen = 2 if is_display else 1
+            j = i + dlen
+            found = -1
+            while j < n:
+                if line[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if is_display:
+                    if line.startswith("$$", j):
+                        found = j
+                        break
+                elif line[j] == "$" and not line.startswith("$$", j):
+                    found = j
+                    break
+                j += 1
+            if found != -1:
+                latex = line[i + dlen : found]
+                if latex.strip():
+                    flush_plain()
+                    nodes.append(
+                        {
+                            "type": "mathInline",
+                            "attrs": {
+                                "id": str(uuid4()),
+                                "latex": latex,
+                                "display": is_display,
+                            },
+                        }
+                    )
+                    i = found + dlen
+                    continue
+            plain_chars.append(delim)
+            i += dlen
+            continue
+        plain_chars.append(ch)
+        i += 1
+    flush_plain()
+    return nodes
+
+
+def text_to_rich_doc(text: str) -> dict[str, Any]:
+    """Dựng TipTap JSON chuẩn từ văn bản thuần/LaTeX với bất biến `project(doc, []) == text`."""
+    raw = "" if text is None else str(text)
+    paragraphs = [
+        {
+            "type": "paragraph",
+            "attrs": {"id": str(uuid4())},
+            "content": _line_to_rich_nodes(line),
+        }
+        for line in raw.split("\n")
+    ]
+    doc: dict[str, Any] = {"type": "doc", "content": paragraphs}
+    if project(doc, []) != raw:
+        raise rich_error()
+    return doc
