@@ -1,4 +1,4 @@
-import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, uid} from './core.js';
+import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, matrix, uid} from './core.js';
 import {richTextHTML} from './math-content.js';
 import {documentPlain} from './rich-document.js';
 
@@ -279,8 +279,73 @@ function ensureVipStyles() {
       border-color: var(--brand, #0f4c81);
       background: var(--brand-soft, #eef5fc);
     }
+    .analytics-two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .analytics-subcard {
+      background: var(--bg-elevated, #fafcff);
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .analytics-progress-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--bg-subtle, #edf3fa);
+      overflow: hidden;
+    }
+    .analytics-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--brand, #0f4c81);
+      transition: width 0.2s ease;
+    }
+    .analytics-progress-fill.is-good { background: var(--ok, #15803d); }
+    .analytics-progress-fill.is-warn { background: var(--warn, #d97706); }
+    .analytics-progress-fill.is-bad { background: var(--danger, #dc2626); }
+    .analytics-source-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .analytics-balance-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .analytics-balance-table th,
+    .analytics-balance-table td {
+      padding: 5px 6px;
+      border-bottom: 1px solid var(--border, var(--line, #dbe6f2));
+      text-align: left;
+    }
+    .analytics-balance-table th.num,
+    .analytics-balance-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .analytics-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .analytics-badge.is-good { background: var(--ok-bg, #f0fdf4); color: var(--ok, #15803d); }
+    .analytics-badge.is-warn { background: var(--warn-bg, #fffbeb); color: var(--warn, #b45309); }
+    .analytics-badge.is-bad { background: var(--danger-bg, #fef2f2); color: var(--danger, #b91c1c); }
     @media (max-width: 820px) {
       .analytics-level-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .analytics-two-col { grid-template-columns: 1fr; }
       .qbank-workspace { flex-direction: column; }
       .qb-preview-drawer { width: 100%; flex: 0 0 auto; max-height: none; }
     }
@@ -739,6 +804,98 @@ export function computeClientAnalyticsSummary(exam) {
     );
   }
 
+  const examDocs = Array.isArray(exam?.docs) ? exam.docs : [];
+  const docMap = new Map(examDocs.filter((d) => d?.id).map((d) => [d.id, d]));
+  const bySourceMap = new Map();
+  const uncitedQuestions = [];
+  let citedQuestions = 0;
+  questions.forEach((q, idx) => {
+    if (!q) return;
+    const docId = String(q?.source?.docId || '').trim();
+    const doc = docId ? docMap.get(docId) : null;
+    const quote = String(q?.source?.quote || '').trim();
+    const isCited = Boolean(doc || (docId && examDocs.length === 0) || (docId && quote));
+    if (isCited) {
+      citedQuestions += 1;
+      const key = doc?.id || docId || '_attached';
+      const entry = bySourceMap.get(key) || {
+        docId: doc?.id || docId || '',
+        name: doc?.name || q?.source?.location || 'Nguồn đính kèm',
+        count: 0,
+        questionNumbers: [],
+      };
+      entry.count += 1;
+      entry.questionNumbers.push(idx + 1);
+      bySourceMap.set(key, entry);
+    } else {
+      uncitedQuestions.push({
+        questionId: q.id || '',
+        questionNumber: idx + 1,
+        questionIndex: idx,
+        topic: q.topic || '',
+        message: `Câu ${idx + 1} chưa gắn tài liệu nguồn trích dẫn.`,
+      });
+    }
+  });
+  const sourceCoverage = {
+    totalQuestions,
+    citedQuestions,
+    uncitedCount: uncitedQuestions.length,
+    coveragePercent: totalQuestions ? Math.round((citedQuestions / totalQuestions) * 100) : 0,
+    bySource: [...bySourceMap.values()],
+    uncitedQuestions,
+    docsCount: examDocs.length,
+  };
+
+  const matrixRows = Array.isArray(exam?.matrix) && exam.matrix.length ? matrix(exam) : [];
+  const hasMatrix = matrixRows.length > 0;
+  const mbLevels = LEVELS.map((label, level) => {
+    const target = matrixRows.reduce(
+      (sum, row) => sum + (Number(row?.cells?.[level]?.target ?? row?.targets?.[level]) || 0),
+      0,
+    );
+    const actual = levelCounts[level] || 0;
+    return {
+      level,
+      short: LEVEL_SHORT[level] || String(level),
+      label,
+      actual,
+      target,
+      delta: actual - target,
+    };
+  });
+  const mbWarnings = [];
+  if (hasMatrix) {
+    mbLevels.forEach((lv) => {
+      if (lv.delta !== 0) {
+        mbWarnings.push({
+          severity: 'warning',
+          message:
+            lv.delta > 0
+              ? `Mức ${lv.label} đang dư ${lv.delta} câu so với ma trận (${lv.actual}/${lv.target}).`
+              : `Mức ${lv.label} đang thiếu ${Math.abs(lv.delta)} câu so với ma trận (${lv.actual}/${lv.target}).`,
+        });
+      }
+    });
+  }
+  const mbRows = matrixRows.map((row) => {
+    const target = (row.cells || []).reduce((s, cell) => s + (Number(cell?.target) || 0), 0);
+    const actual = (row.cells || []).reduce((s, cell) => s + (Number(cell?.actual) || 0), 0);
+    return {
+      topic: String(row.topic || 'Chủ đề'),
+      actual,
+      target,
+      delta: actual - target,
+    };
+  });
+  const matrixBalance = {
+    hasMatrix,
+    balanced: hasMatrix ? mbLevels.every((lv) => lv.delta === 0) && mbRows.every((r) => r.delta === 0) : null,
+    levels: mbLevels,
+    rows: mbRows,
+    warnings: mbWarnings,
+  };
+
   return {
     readinessScore,
     totalQuestions,
@@ -757,6 +914,8 @@ export function computeClientAnalyticsSummary(exam) {
       imbalanced,
       streakQuestions,
     },
+    sourceCoverage,
+    matrixBalance,
     duplicates,
     issues,
   };
@@ -865,12 +1024,19 @@ export function resolveAnalyticsIssueTarget(issue, exam = null, report = null) {
     if (byIdIdx >= 0) {
       return {questionIndex: byIdIdx, questionId: questions[byIdIdx].id};
     }
-    return null;
+    if (questions.length) return null;
   }
   const rawIdx = issue?.questionIndex;
   if (Number.isInteger(rawIdx) && rawIdx >= 0) {
     if (!questions.length || rawIdx < questions.length) {
-      return {questionIndex: rawIdx, questionId: questions[rawIdx]?.id || null};
+      return {questionIndex: rawIdx, questionId: questions[rawIdx]?.id || rawQId || null};
+    }
+  }
+  const rawNum = Number(issue?.questionNumber ?? issue?.ordinal ?? 0);
+  if (Number.isInteger(rawNum) && rawNum >= 1) {
+    const numIdx = rawNum - 1;
+    if (!questions.length || numIdx < questions.length) {
+      return {questionIndex: numIdx, questionId: questions[numIdx]?.id || rawQId || null};
     }
   }
   if (issue?.code === 'answer_imbalance') {
@@ -955,39 +1121,126 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
     .join('');
   const visibleTypes = types.filter((t) => Number(t?.count) > 0);
 
+  const fallbackExtra = (!r.sourceCoverage || !r.matrixBalance) && exam ? computeClientAnalyticsSummary(exam) : null;
+  const sc = r.sourceCoverage || fallbackExtra?.sourceCoverage || {
+    totalQuestions: totalQ,
+    citedQuestions: 0,
+    uncitedCount: totalQ,
+    coveragePercent: 0,
+    bySource: [],
+    uncitedQuestions: [],
+  };
+  const mb = r.matrixBalance || fallbackExtra?.matrixBalance || {
+    hasMatrix: false,
+    balanced: null,
+    levels: [],
+    rows: [],
+    warnings: [],
+  };
+
+  const renderIssueRow = (item, defaultSev = 'warning', defaultCode = '') => {
+    const obj = typeof item === 'string' ? {message: item, severity: defaultSev} : (item || {});
+    const sev =
+      obj.severity === 'error'
+        ? 'error'
+        : obj.severity === 'warning' || obj.severity === 'warn'
+          ? 'warning'
+          : obj.severity === 'info'
+            ? 'info'
+            : defaultSev;
+    const sevLabel = sev === 'error' ? 'Lỗi' : sev === 'warning' ? 'Cảnh báo' : 'Gợi ý';
+    const target = resolveAnalyticsIssueTarget(obj, exam, r);
+    const msgText = obj.message || (target ? `Câu ${target.questionIndex + 1} cần rà soát` : '');
+    if (!msgText) return '';
+    if (target) {
+      const attrs = [
+        'data-action="jump-issue-question"',
+        `data-q-index="${target.questionIndex}"`,
+        target.questionId ? `data-q-id="${esc(target.questionId)}"` : '',
+        obj.code || defaultCode ? `data-issue-code="${esc(obj.code || defaultCode)}"` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      return `<button type="button" class="analytics-issue is-${sev}" ${attrs}>
+        <span class="analytics-sev">${sevLabel}</span>
+        <span class="analytics-issue-msg">${esc(msgText)}</span>
+        <span class="analytics-jump">Đến Câu ${target.questionIndex + 1} →</span>
+      </button>`;
+    }
+    return `<div class="analytics-issue is-${sev} is-static">
+      <span class="analytics-sev">${sevLabel}</span>
+      <span class="analytics-issue-msg">${esc(msgText)}</span>
+    </div>`;
+  };
+
   const issueItems = issues.length
-    ? issues
-        .map((issue) => {
-          const sev =
-            issue.severity === 'error'
-              ? 'error'
-              : issue.severity === 'warning' || issue.severity === 'warn'
-                ? 'warning'
-                : 'info';
-          const sevLabel = sev === 'error' ? 'Lỗi' : sev === 'warning' ? 'Cảnh báo' : 'Gợi ý';
-          const target = resolveAnalyticsIssueTarget(issue, exam, r);
-          if (target) {
-            const attrs = [
-              'data-action="jump-issue-question"',
-              `data-q-index="${target.questionIndex}"`,
-              target.questionId ? `data-q-id="${esc(target.questionId)}"` : '',
-              issue.code ? `data-issue-code="${esc(issue.code)}"` : '',
-            ]
-              .filter(Boolean)
-              .join(' ');
-            return `<button type="button" class="analytics-issue is-${sev}" ${attrs}>
-              <span class="analytics-sev">${sevLabel}</span>
-              <span class="analytics-issue-msg">${esc(issue.message)}</span>
-              <span class="analytics-jump">Đến Câu ${target.questionIndex + 1} →</span>
-            </button>`;
-          }
-          return `<div class="analytics-issue is-${sev} is-static">
-            <span class="analytics-sev">${sevLabel}</span>
-            <span class="analytics-issue-msg">${esc(issue.message)}</span>
-          </div>`;
-        })
-        .join('')
+    ? issues.map((issue) => renderIssueRow(issue, 'info')).filter(Boolean).join('')
     : '<p class="analytics-all-good">✓ Chưa phát hiện vấn đề cấu trúc đáng kể. Đề sẵn sàng để giáo viên rà soát cuối và xuất bản.</p>';
+
+  const scTotal = Number(sc.totalQuestions ?? sc.total ?? totalQ) || 0;
+  const scCited = Number(sc.citedQuestions ?? sc.citedCount ?? sc.coveredCount ?? 0) || 0;
+  const scUncitedList = Array.isArray(sc.uncitedQuestions)
+    ? sc.uncitedQuestions
+    : Array.isArray(sc.uncited)
+      ? sc.uncited
+      : [];
+  const scUncitedCount = Number(sc.uncitedCount ?? (scUncitedList.length || Math.max(0, scTotal - scCited))) || 0;
+  const scPct = Math.max(
+    0,
+    Math.min(100, Math.round(Number(sc.coveragePercent ?? sc.percent ?? (scTotal ? (scCited / scTotal) * 100 : 0)) || 0)),
+  );
+  const scTone = !scTotal ? 'is-warn' : scPct >= 80 ? 'is-good' : scPct >= 40 ? 'is-warn' : 'is-bad';
+  const scSources = Array.isArray(sc.bySource) ? sc.bySource : Array.isArray(sc.sources) ? sc.sources : [];
+  const scWarnings = Array.isArray(sc.warnings) ? sc.warnings : [];
+  const scAlertItems = [...scWarnings, ...scUncitedList.slice(0, 6)]
+    .map((item) => renderIssueRow(item, 'warning', 'uncited_question'))
+    .filter(Boolean)
+    .join('');
+
+  const sourceCoverageHTML = `<section class="analytics-section" data-analytics-source-coverage>
+    <div class="analytics-sec-head">
+      <h3>Độ phủ nguồn trích dẫn</h3>
+      <span class="analytics-badge ${scTone}">${scCited}/${scTotal} câu có trích nguồn (${scPct}%)</span>
+    </div>
+    <div class="analytics-progress-track" aria-hidden="true"><div class="analytics-progress-fill ${scTone}" style="width:${scPct}%"></div></div>
+    ${scSources.length ? `<div class="analytics-source-chips">${scSources.map((src) => `<span class="pill">${esc(src.name || src.docName || 'Nguồn đính kèm')}: <b>${Number(src.count) || 0}</b> câu</span>`).join('')}</div>` : '<p class="hint">Chưa có câu hỏi nào gắn tài liệu nguồn trích dẫn.</p>'}
+    ${scUncitedCount > 0 && !scAlertItems ? `<p class="hint">Còn ${scUncitedCount} câu chưa gắn tài liệu nguồn.</p>` : ''}
+    ${scAlertItems ? `<div class="analytics-issue-list">${scAlertItems}</div>` : ''}
+  </section>`;
+
+  const mbLevels = Array.isArray(mb.levels) ? mb.levels : Array.isArray(mb.byLevel) ? mb.byLevel : [];
+  const mbRows = Array.isArray(mb.rows) ? mb.rows : Array.isArray(mb.topics) ? mb.topics : [];
+  const mbWarnings = Array.isArray(mb.warnings) ? mb.warnings : Array.isArray(mb.alerts) ? mb.alerts : [];
+  const hasMatrixData = Boolean(
+    mb.hasMatrix ??
+      (mbLevels.some((lv) => Number(lv.target ?? lv.expected ?? 0) > 0) || mbRows.length > 0),
+  );
+  const mbBalanced =
+    typeof mb.balanced === 'boolean'
+      ? mb.balanced
+      : mb.status === 'balanced'
+        ? true
+        : hasMatrixData
+          ? mbLevels.every((lv) => Number(lv.delta ?? (Number(lv.actual ?? 0) - Number(lv.target ?? lv.expected ?? 0))) === 0)
+          : null;
+  const mbBadgeCls = !hasMatrixData ? 'is-warn' : mbBalanced ? 'is-good' : 'is-warn';
+  const mbBadgeText = !hasMatrixData ? 'Chưa khai báo ma trận' : mbBalanced ? 'Cân đối ma trận' : 'Lệch so với ma trận';
+  const mbAlertItems = mbWarnings.map((w) => renderIssueRow(w, 'warning', 'matrix_balance')).filter(Boolean).join('');
+
+  const matrixBalanceHTML = `<section class="analytics-section" data-analytics-matrix-balance>
+    <div class="analytics-sec-head">
+      <h3>Cân đối ma trận nhận thức</h3>
+      <span class="analytics-badge ${mbBadgeCls}">${esc(mbBadgeText)}</span>
+    </div>
+    ${hasMatrixData && mbLevels.length ? `<table class="analytics-balance-table"><thead><tr><th>Mức nhận thức</th><th class="num">Hiện có</th><th class="num">Ma trận</th><th class="num">Chênh</th></tr></thead><tbody>${mbLevels.map((lv, idx) => {
+      const target = Number(lv.target ?? lv.expected ?? 0) || 0;
+      const actual = Number(lv.actual ?? lv.count ?? 0) || 0;
+      const d = Number(lv.delta ?? (actual - target)) || 0;
+      const dStr = d > 0 ? `+${d}` : String(d);
+      return `<tr><td>${esc(lv.label || LEVELS[lv.level ?? idx] || '')}</td><td class="num">${actual}</td><td class="num">${target}</td><td class="num">${d === 0 ? 'Khớp' : esc(dStr)}</td></tr>`;
+    }).join('')}</tbody></table>` : '<p class="hint">Chưa có ma trận mục tiêu để đối chiếu cân đối câu hỏi.</p>'}
+    ${mbAlertItems ? `<div class="analytics-issue-list">${mbAlertItems}</div>` : ''}
+  </section>`;
 
   const dupHTML = duplicates.length
     ? `<section class="analytics-section">
@@ -1072,6 +1325,8 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       <div class="analytics-ans-grid">${answerBars}</div>
       ${ans.imbalanced ? '<div class="alert analytics-mini-alert">Phân bố đáp án chưa đều hoặc có chuỗi trùng đáp án dài. Cân nhắc trộn phương án khi tạo mã đề.</div>' : ''}
     </section>
+
+    <div class="analytics-two-col">${sourceCoverageHTML}${matrixBalanceHTML}</div>
 
     ${dupHTML}
 
