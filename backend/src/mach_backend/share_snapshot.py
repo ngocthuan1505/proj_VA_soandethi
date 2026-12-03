@@ -152,7 +152,9 @@ def _copy_independent_check(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     out: dict[str, Any] = fields(
-        raw, "provider model modelFamily solution verdict matched uncertain reason"
+        raw,
+        "provider model modelFamily generatorFamily crossFamily sameFamilyFallback "
+        "solution verdict matched uncertain reason",
     )
     ans = raw.get("answer")
     if ans is None or type(ans) in {str, int, float, bool}:
