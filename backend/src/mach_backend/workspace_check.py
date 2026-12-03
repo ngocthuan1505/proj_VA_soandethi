@@ -3,9 +3,11 @@
 import inspect
 import json
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 import httpx
-from pydantic import Field, ValidationError
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field, ValidationError
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -28,6 +30,13 @@ from mach_backend.ai_router import (
 )
 from mach_backend.ai_sources import workspace_page_sources
 from mach_backend.check_routes import CheckInputs, build_check_router
+from mach_backend.cognitive_rubrics import (
+    adjust_essay_rubric,
+    assess_cognitive_level,
+    get_subject_cognitive_rubric,
+    list_supported_subjects,
+    validate_open_essay_rubric,
+)
 from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.gemini_model import (
     GEMINI_MODEL,
@@ -504,3 +513,192 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
             max_active=1,
         )
     )
+    app.include_router(_build_be04_rubric_router(store))
+
+
+class CognitiveCheckRequest(BaseModel):
+    subject: str | None = None
+    declaredLevel: int | str | None = None
+    scale: Literal[3, 4] = 4
+
+
+class RubricItemAdjustment(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=2000)]
+    points: Annotated[float, Field(gt=0, le=10)]
+    criterion: Annotated[str, Field(max_length=200)] | None = None
+    required: bool | None = None
+
+
+class RubricAdjustmentRequest(BaseModel):
+    expectedRevision: Annotated[int, Field(ge=1)] | None = None
+    questionPoints: Annotated[float, Field(gt=0, le=10)] | None = None
+    rubric: Annotated[list[RubricItemAdjustment], Field(min_length=1, max_length=40)]
+    acceptAlternativeReasoning: bool | None = None
+    alternativeReasoningCriteria: Annotated[str, Field(max_length=1000)] | None = None
+
+
+def check_question_cognitive_and_rubric(
+    exam: dict[str, Any],
+    question: dict[str, Any],
+    *,
+    subject: str | None = None,
+    declared_level: Any = None,
+    scale: Literal[3, 4] = 4,
+) -> dict[str, Any]:
+    """Kiểm đối chiếu mức nhận thức (cùng động từ khác mức) và barem tự luận mở cho một câu hỏi."""
+    eff_subject = str(subject if subject is not None else exam.get("subject") or "").strip()
+    cognitive = assess_cognitive_level(
+        question,
+        subject=eff_subject,
+        declared_level=declared_level,
+        scale=scale,
+    )
+    rubric_check: dict[str, Any] | None = None
+    if str(question.get("type") or "").strip().lower() == "essay":
+        rubric_check = validate_open_essay_rubric(question)
+    warnings: list[dict[str, Any]] = []
+    if not cognitive["aligned"]:
+        warnings.append(
+            {
+                "code": cognitive["code"],
+                "severity": "warning",
+                "sharedVerb": cognitive["sharedVerb"],
+                "declaredLevel": cognitive["declaredLevel"],
+                "declaredLevelName": cognitive["declaredLevelName"],
+                "suggestedLevel": cognitive["suggestedLevel"],
+                "suggestedLevelName": cognitive["suggestedLevelName"],
+                "observedOperations": cognitive["observedOperations"],
+                "estimatedSteps": cognitive["estimatedSteps"],
+                "message": cognitive["reason"],
+            }
+        )
+    if rubric_check is not None:
+        warnings.extend(rubric_check.get("warnings") or [])
+    return {
+        "questionId": str(question.get("id") or ""),
+        "subject": cognitive["subject"],
+        "cognitive": cognitive,
+        "rubricCheck": rubric_check,
+        "warnings": warnings,
+    }
+
+
+def _build_be04_rubric_router(store) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/rubrics/cognitive")
+    async def get_cognitive_rubrics(
+        subject: str | None = Query(default=None),
+        scale: int = Query(default=4, ge=3, le=4),
+    ) -> dict[str, Any]:
+        eff_scale: Literal[3, 4] = 3 if scale == 3 else 4
+        if subject and subject.strip():
+            return {
+                "scale": eff_scale,
+                "rubric": get_subject_cognitive_rubric(subject, scale=eff_scale),
+            }
+        subjects = list_supported_subjects(scale=eff_scale)
+        return {
+            "scale": eff_scale,
+            "count": len(subjects),
+            "subjects": subjects,
+        }
+
+    @router.post("/api/exams/{exam_id}/questions/{question_id}/cognitive-check")
+    async def cognitive_check_question(
+        exam_id: UUID,
+        question_id: UUID,
+        body: CognitiveCheckRequest | None = None,
+    ) -> dict[str, Any]:
+        req = body or CognitiveCheckRequest()
+        try:
+            _, exam = store.exam(exam_id)
+        except AIError as err:
+            raise HTTPException(404, detail={"code": err.code, "message": str(err)}) from None
+        question = next(
+            (q for q in exam.get("questions", []) if q.get("id") == str(question_id)), None
+        )
+        if question is None:
+            raise HTTPException(
+                404,
+                detail={
+                    "code": "question_not_found",
+                    "message": "Không tìm thấy câu trong đề này.",
+                },
+            )
+        try:
+            return check_question_cognitive_and_rubric(
+                exam,
+                question,
+                subject=req.subject,
+                declared_level=req.declaredLevel,
+                scale=req.scale,
+            )
+        except AIError as err:
+            raise HTTPException(422, detail={"code": err.code, "message": str(err)}) from None
+
+    @router.patch("/api/exams/{exam_id}/questions/{question_id}/rubric")
+    async def patch_essay_rubric(
+        exam_id: UUID,
+        question_id: UUID,
+        body: RubricAdjustmentRequest,
+    ) -> dict[str, Any]:
+        try:
+            with store.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                kv_row = store.get("state", db)
+                state = kv_row["value"]
+                kv_rev = kv_row["revision"]
+                if not isinstance(state, dict):
+                    raise AIError("exam_not_found", "Chưa có workspace để cập nhật barem.")
+                exam = next(
+                    (e for e in state.get("exams", []) if e.get("id") == str(exam_id)),
+                    None,
+                )
+                if exam is None:
+                    raise AIError("exam_not_found", "Không tìm thấy đề đang mở.")
+                if (
+                    body.expectedRevision is not None
+                    and int(exam.get("revision") or 1) != body.expectedRevision
+                ):
+                    raise AIError(
+                        "stale_snapshot",
+                        "Đề đã thay đổi ở phiên khác; vui lòng tải lại trước khi sửa barem.",
+                    )
+                questions = exam.get("questions") or []
+                q_idx = next(
+                    (i for i, q in enumerate(questions) if q.get("id") == str(question_id)),
+                    None,
+                )
+                if q_idx is None:
+                    raise AIError("question_not_found", "Không tìm thấy câu trong đề này.")
+                updated_q, validation = adjust_essay_rubric(
+                    questions[q_idx],
+                    rubric_items=[item.model_dump(exclude_none=True) for item in body.rubric],
+                    question_points=body.questionPoints,
+                    accept_alternative_reasoning=body.acceptAlternativeReasoning,
+                    alternative_reasoning_criteria=body.alternativeReasoningCriteria,
+                )
+                updated_q["v"] = int(updated_q.get("v") or 1) + 1
+                questions[q_idx] = updated_q
+                exam["revision"] = int(exam.get("revision") or 1) + 1
+                store.put("state", state, base=kv_rev, db=db)
+        except AIError as err:
+            status = (
+                404
+                if err.code in {"exam_not_found", "question_not_found"}
+                else 409
+                if err.code == "stale_snapshot"
+                else 422
+            )
+            raise HTTPException(status, detail={"code": err.code, "message": str(err)}) from None
+        return {
+            "examId": str(exam_id),
+            "questionId": str(question_id),
+            "revision": exam["revision"],
+            "questionVersion": updated_q["v"],
+            "question": updated_q,
+            "rubricCheck": validation,
+        }
+
+    return router
