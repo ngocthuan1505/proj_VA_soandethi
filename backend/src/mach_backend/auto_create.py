@@ -8,16 +8,18 @@ import inspect
 import json
 import re
 import time
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import httpx
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.types import Send
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -148,6 +150,17 @@ def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, 
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
         return candidate
     return {k: v for k, v in candidate.items() if k in params}
+
+
+class _AutoCreateResponse(StreamingResponse):
+    async def stream_response(self, send: Send) -> None:
+        try:
+            await super().stream_response(send)
+        finally:
+            # Khi send() bị ngắt ngay sau yield, trình sinh vẫn đang giữ các lô AI.
+            if isinstance(self.body_iterator, AsyncGenerator):
+                with anyio.CancelScope(shield=True):
+                    await self.body_iterator.aclose()
 
 
 def _sse_frame(event_name: str, payload: dict[str, Any]) -> str:
@@ -2513,25 +2526,26 @@ def register_auto_create_routes(
                                     )
                                 )
 
-                        async def _run_all_batches() -> None:
-                            try:
+                        batch_tasks = [
+                            asyncio.create_task(_run_batch(i, batch))
+                            for i, batch in enumerate(batches)
+                        ]
+                        all_batches = asyncio.gather(*batch_tasks)
+                        all_batches.add_done_callback(lambda _: queue.put_nowait(None))
+                        try:
+                            while (item := await queue.get()) is not None:
+                                ev_name, ev_data = item
+                                yield _sse_frame(ev_name, ev_data)
+                            await all_batches
+                        finally:
+                            # Hoàn tất cả bước dọn tiến trình của provider khi luồng SSE bị hủy.
+                            with anyio.CancelScope(shield=True):
+                                for task in batch_tasks:
+                                    if not task.done():
+                                        task.cancel()
                                 await asyncio.gather(
-                                    *(
-                                        _run_batch(b_idx, b_items)
-                                        for b_idx, b_items in enumerate(batches)
-                                    )
+                                    all_batches, *batch_tasks, return_exceptions=True
                                 )
-                            finally:
-                                await queue.put(None)
-
-                        swarm_task = asyncio.create_task(_run_all_batches())
-                        while True:
-                            item = await queue.get()
-                            if item is None:
-                                break
-                            ev_name, ev_data = item
-                            yield _sse_frame(ev_name, ev_data)
-                        await swarm_task
                         swarm_seconds = round(time.perf_counter() - swarm_started, 3)
 
                         if budget_stopped or len(collected_by_index) < len(slots):
@@ -3044,7 +3058,7 @@ def register_auto_create_routes(
                     ):
                         active_provider.sync_cost_tracker(cost_tracker)
 
-        return StreamingResponse(
+        return _AutoCreateResponse(
             event_stream(),
             media_type="text/event-stream",
             headers={
