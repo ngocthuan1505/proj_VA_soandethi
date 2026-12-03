@@ -2006,7 +2006,7 @@ def register_auto_create_routes(
                         queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
                         collected_by_index: dict[int, dict[str, Any]] = {}
                         completed_count = 0
-                        last_gen_family = ""
+                        generation_by_slot: dict[int, dict[str, str]] = {}
 
                         wrapped_sources = [
                             {
@@ -2022,11 +2022,10 @@ def register_auto_create_routes(
                         async def _run_batch(
                             batch_idx: int, batch_items: list[tuple[int, ExamSlot]]
                         ) -> None:
-                            nonlocal completed_count, fallback_used, last_gen_family
+                            nonlocal completed_count, fallback_used
                             async with semaphore:
                                 has_hard = any(slot.level >= 2 for _, slot in batch_items)
                                 micro_task = M05_GEN_HARD if has_hard else M04_GEN_STANDARD
-                                expected_model = orch_model if has_hard else fast_model
                                 matrix_topic, matrix_level_label = format_batch_matrix_labels(
                                     [slot for _, slot in batch_items], _LEVEL_LABELS
                                 )
@@ -2119,14 +2118,16 @@ def register_auto_create_routes(
                                         },
                                     ],
                                 }
-                                used_model = expected_model
-                                used_family = "agy_orchestrator" if has_hard else "agy_fast"
+                                used_model = used_family = ""
                                 batch_questions: list[dict[str, Any]] = []
                                 try:
                                     raw_res = await invoke_ai(micro_task, req_body)
-                                    used_model = str(raw_res.get("model") or expected_model)
-                                    used_family = str(raw_res.get("providerFamily") or used_family)
-                                    last_gen_family = used_family
+                                    used_model = str(raw_res.get("model") or "")
+                                    used_family = str(
+                                        raw_res.get("providerFamily")
+                                        or raw_res.get("provider")
+                                        or ""
+                                    )
                                     extracted = _extract_questions_from_response(raw_res)
                                     if extracted and len(extracted) == len(batch_items):
                                         for (orig_idx, slot), raw_q in zip(
@@ -2160,7 +2161,8 @@ def register_auto_create_routes(
                                             "tài liệu nguồn của giáo viên; hệ thống từ chối "
                                             "bịa câu hỏi ngoài nguồn.",
                                         )
-                                    _record_model(expected_model)
+                                    used_family, used_model = "local_template", "deterministic"
+                                    _record_model(used_model)
                                     batch_questions = [
                                         _deterministic_question_for_slot(
                                             slot,
@@ -2175,6 +2177,12 @@ def register_auto_create_routes(
                                 for (orig_idx, _slot), question in zip(
                                     batch_items, batch_questions, strict=True
                                 ):
+                                    generation_by_slot[orig_idx] = {
+                                        "provider": used_family,
+                                        "model": used_model,
+                                        "modelFamily": infer_model_family(used_family, used_model),
+                                    }
+                                    question["generated"] = generation_by_slot[orig_idx]
                                     collected_by_index[orig_idx] = question
                                 completed_count += len(batch_questions)
                                 await queue.put(
@@ -2338,6 +2346,19 @@ def register_auto_create_routes(
                                     for ord_idx, rep_q in zip(
                                         failing_ordinals, repaired_list, strict=True
                                     ):
+                                        repair_provider = str(
+                                            repaired_raw.get("providerFamily")
+                                            or repaired_raw.get("provider")
+                                            or ""
+                                        )
+                                        repair_model = str(repaired_raw.get("model") or "")
+                                        generation_by_slot[ord_idx] = {
+                                            "provider": repair_provider,
+                                            "model": repair_model,
+                                            "modelFamily": infer_model_family(
+                                                repair_provider, repair_model
+                                            ),
+                                        }
                                         ordered_questions[ord_idx] = _normalize_question_for_slot(
                                             rep_q,
                                             slots[ord_idx],
@@ -2393,19 +2414,25 @@ def register_auto_create_routes(
                                 grade=exam_grade,
                             )
 
-                        await _run_auto_independent_checks(
-                            ordered_questions,
-                            wrapped_sources,
-                            subject=exam_subject,
-                            grade=exam_grade,
-                            curriculum_mode=curriculum_mode,
-                            generator_family=last_gen_family,
-                            active_agent_call=active_agent_call,
-                            router=router,
-                            has_live=has_live,
-                            budget=budget,
-                            record_model=_record_model,
-                        )
+                        by_family: dict[str, list[dict[str, Any]]] = {}
+                        for idx, question in enumerate(ordered_questions):
+                            origin = generation_by_slot[idx]
+                            question["generated"] = origin
+                            by_family.setdefault(origin["modelFamily"], []).append(question)
+                        for family, group in by_family.items():
+                            await _run_auto_independent_checks(
+                                group,
+                                wrapped_sources,
+                                subject=exam_subject,
+                                grade=exam_grade,
+                                curriculum_mode=curriculum_mode,
+                                generator_family=family,
+                                active_agent_call=active_agent_call,
+                                router=router,
+                                has_live=has_live,
+                                budget=budget,
+                                record_model=_record_model,
+                            )
 
                         total_points = round(
                             sum(
