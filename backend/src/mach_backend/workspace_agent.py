@@ -1660,6 +1660,14 @@ class AgentGeneration:
                         elapsed_seconds=time.perf_counter() - log.at,
                     )
 
+                def _should_stop_agent() -> bool:
+                    if str(job.jobId) in self.early_stop_jobs:
+                        return True
+                    if isinstance(budget, ExtendedCallBudget):
+                        reserve = min(15.0, max(1.0, float(budget.seconds) * 0.1))
+                        return bool(budget.near_deadline(reserve_seconds=reserve))
+                    return False
+
                 result = await run_matrix_agent(
                     job,
                     current_call,
@@ -1670,8 +1678,9 @@ class AgentGeneration:
                     reuse_passed_reviews=real_provider,
                     skip_explanation_on_blind_fail=real_provider,
                     chunked=use_chunked,
-                    should_stop=lambda: str(job.jobId) in self.early_stop_jobs,
+                    should_stop=_should_stop_agent,
                     on_batch_verified=_save_batch_checkpoint,
+                    budget=budget,
                 )
             except asyncio.CancelledError:
                 # HTTP transport có thể bỏ thông tin gắn với CancelledError.
@@ -1716,34 +1725,37 @@ class AgentGeneration:
             result.update(metrics())
             log.write("result.json", result)
             emit("run_end", status=result["status"], saved=False)
-            if result["status"] == "early_stopped":
+            if result["status"] in {"early_stopped", "batch_budget_exceeded", "loop_guard_stopped"}:
                 partial_questions = list(
                     result.get("partialQuestions")
                     or result.get("proposal", {}).get("questions", [])
                 )
-                self.save_job_checkpoint(
-                    str(job.jobId),
-                    exam_id=str(job.examId),
-                    stage="early_stopped",
-                    micro_task="M04_GEN_STANDARD",
-                    passed_questions=partial_questions,
-                    total_slots=len(slots),
-                    elapsed_seconds=time.perf_counter() - log.at,
-                )
-                self.store.put(
-                    "matrix-agent-result:" + str(job.jobId),
-                    {**result, "proposalSha256": sha256_json(result.get("proposal", {}))},
-                )
-                return json.dumps(
-                    {
-                        "status": "early_stopped",
-                        **result.get("proposal", {}),
-                        "questions": partial_questions,
-                        "passedCount": len(partial_questions),
-                        "totalSlots": len(slots),
-                    },
-                    ensure_ascii=False,
-                )
+                if result["status"] == "early_stopped" or partial_questions:
+                    self.save_job_checkpoint(
+                        str(job.jobId),
+                        exam_id=str(job.examId),
+                        stage=str(result["status"]),
+                        micro_task="M04_GEN_STANDARD",
+                        passed_questions=partial_questions,
+                        total_slots=len(slots),
+                        elapsed_seconds=time.perf_counter() - log.at,
+                    )
+                if result["status"] == "early_stopped":
+                    self.store.put(
+                        "matrix-agent-result:" + str(job.jobId),
+                        {**result, "proposalSha256": sha256_json(result.get("proposal", {}))},
+                    )
+                    return json.dumps(
+                        {
+                            "status": "early_stopped",
+                            **result.get("proposal", {}),
+                            "questions": partial_questions,
+                            "passedCount": len(partial_questions),
+                            "totalSlots": len(slots),
+                            "timings": result.get("timings"),
+                        },
+                        ensure_ascii=False,
+                    )
             if result["status"] != "ready_for_teacher_review":
                 raise AIError(result["status"], "Trợ lý chưa hoàn thành bộ câu; bản đề giữ nguyên.")
             self.store.put(
