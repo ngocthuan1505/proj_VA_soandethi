@@ -17,7 +17,7 @@ from mach_backend.source_policy import require_citable_source
 
 _CREATE_TURNS_SQL = """
 CREATE TABLE IF NOT EXISTS notebook_chat_turns (
-    turn_id TEXT PRIMARY KEY,
+    turn_id TEXT NOT NULL,
     owner_id TEXT NOT NULL,
     exam_id TEXT NOT NULL,
     user_text TEXT NOT NULL,
@@ -25,9 +25,11 @@ CREATE TABLE IF NOT EXISTS notebook_chat_turns (
     selected_sources_json TEXT NOT NULL,
     citations_json TEXT NOT NULL,
     missing_evidence INTEGER NOT NULL DEFAULT 0,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    PRIMARY KEY (owner_id, exam_id, turn_id)
 )
 """
+_EXPECTED_TURNS_PK = ("owner_id", "exam_id", "turn_id")
 _CREATE_TURNS_IDX_SQL = """
 CREATE INDEX IF NOT EXISTS idx_notebook_chat_turns_exam
     ON notebook_chat_turns (owner_id, exam_id, created_at ASC)
@@ -438,6 +440,29 @@ def finalize_grounded_reply(
 
 def ensure_chat_turns_schema(db: sqlite3.Connection) -> None:
     db.execute(_CREATE_TURNS_SQL)
+    cols = db.execute("PRAGMA table_info(notebook_chat_turns)").fetchall()
+    pk_cols = tuple(
+        str(col[1])
+        for col in sorted((c for c in cols if int(c[5] or 0) > 0), key=lambda c: int(c[5]))
+    )
+    if pk_cols and pk_cols != _EXPECTED_TURNS_PK:
+        # Di trú an toàn từ lược đồ cũ (PRIMARY KEY (turn_id)) sang khóa kép
+        # (owner_id, exam_id, turn_id) để Đề B ghi trùng turn_id không xóa lịch sử Đề A.
+        db.execute("DROP TABLE IF EXISTS notebook_chat_turns_legacy_pk")
+        db.execute("ALTER TABLE notebook_chat_turns RENAME TO notebook_chat_turns_legacy_pk")
+        db.execute(_CREATE_TURNS_SQL)
+        db.execute(
+            """
+            INSERT OR IGNORE INTO notebook_chat_turns (
+                turn_id, owner_id, exam_id, user_text, assistant_message,
+                selected_sources_json, citations_json, missing_evidence, created_at
+            )
+            SELECT turn_id, owner_id, exam_id, user_text, assistant_message,
+                   selected_sources_json, citations_json, missing_evidence, created_at
+            FROM notebook_chat_turns_legacy_pk
+            """
+        )
+        db.execute("DROP TABLE notebook_chat_turns_legacy_pk")
     db.execute(_CREATE_TURNS_IDX_SQL)
 
 
@@ -458,10 +483,17 @@ def save_chat_turn(
     now = time.time()
     db.execute(
         """
-        INSERT OR REPLACE INTO notebook_chat_turns (
+        INSERT INTO notebook_chat_turns (
             turn_id, owner_id, exam_id, user_text, assistant_message,
             selected_sources_json, citations_json, missing_evidence, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(owner_id, exam_id, turn_id) DO UPDATE SET
+            user_text = excluded.user_text,
+            assistant_message = excluded.assistant_message,
+            selected_sources_json = excluded.selected_sources_json,
+            citations_json = excluded.citations_json,
+            missing_evidence = excluded.missing_evidence,
+            created_at = excluded.created_at
         """,
         (
             resolved_turn_id,
