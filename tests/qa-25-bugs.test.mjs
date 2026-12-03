@@ -640,18 +640,16 @@ test('t12 · V1#1, V1#6, V1#7, V1#8: FastAPI ES module, tách đề cũ UI, ki�
   const pageErrors = [];
 
   try {
-    // V1#1: FastAPI trực tiếp phục vụ đủ 8 root module + assets ES module với text/javascript
+    // V1#1: FastAPI trực tiếp phục vụ các root module + assets ES module đang dùng với text/javascript
     const esModules = [
       '/app.js',
       '/assistant-sources.js',
       '/citation-context.js',
-      '/exam-rooms.js',
       '/home.js',
       '/lesson-picker.js',
       '/sketch-board.js',
       '/vip-tools.js',
       '/voice-input.js',
-      '/assets/exam-room.js',
       '/assets/katex/katex.mjs',
     ];
     for (const modPath of esModules) {
@@ -659,6 +657,12 @@ test('t12 · V1#1, V1#6, V1#7, V1#8: FastAPI ES module, tách đề cũ UI, ki�
       assert.equal(r.status, 200, `${modPath} phải trả 200`);
       const ct = (r.headers.get('content-type') || '').toLowerCase();
       assert.ok(ct.startsWith('text/javascript'), `${modPath} MIME phải text/javascript, nhận ${ct}`);
+    }
+    // 8483b4a đã gỡ Phòng thi: các đường dẫn cũ của Phòng thi phải chuyển hướng 303 về /#home
+    for (const retiredPath of ['/exam-rooms.js', '/assets/exam-room.js']) {
+      const r = await fetch(`${base}${retiredPath}`, {redirect: 'manual'});
+      assert.equal(r.status, 303, `${retiredPath} phải trả 303 sau khi gỡ Phòng thi`);
+      assert.equal(r.headers.get('location'), '/#home');
     }
 
     // Seed mixedExam có đủ câu 2..6 phương án + tài liệu nguồn cho V1#7 & V1#6
@@ -1195,8 +1199,10 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     }
     await page.locator('#dialog [data-action="close"]').first().click();
 
-    // V2#7: Tạo link chia sẻ từ UI và kiểm tra /s/<token> trên Chrome ở 1280×720 & 1440×900
-    await page.locator('.header-actions [data-action="share"]').click();
+    // V2#7: Tạo link chia sẻ từ menu Tệp (A5 đã gom Chia sẻ vào Tệp) và kiểm tra /s/<token> trên Chrome ở 1280×720 & 1440×900
+    assert.equal(await page.locator('header.top [data-action="share"]').count(), 0);
+    await page.locator('[data-action="menu"][data-menu="file"]').first().click();
+    await page.locator('.document-menu [data-action="share"]').click();
     await page.locator('#dialog[open] #share-form').waitFor({state: 'visible'});
     await page.locator('#share-form button[type="submit"]').click();
     await page.locator('#dialog #share-url').waitFor({state: 'visible'});
@@ -1273,79 +1279,25 @@ test('t12 · ExamRoom-5opt & V2#9: Phòng thi online trộn 5-6 phương án và
     await teacherPage.goto(base, {waitUntil: 'networkidle'});
     await teacherPage.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved');
 
-    // Giáo viên mở Phòng thi & tạo phòng có trộn câu + trộn phương án
-    await teacherPage.locator('.design-rail .teaching-nav summary').click();
-    await teacherPage.locator('.teaching-nav-menu [data-action="exam-rooms"]').click();
-    await teacherPage.locator('#dialog[open] #exam-rooms-shell').waitFor({state: 'visible'});
-    if (!(await teacherPage.locator('#er-create-form').count())) {
-      await teacherPage.locator('[data-er-action="toggle-create"]').click();
-      await teacherPage.locator('#er-create-form').waitFor({state: 'visible'});
-    }
-    await teacherPage.locator('#er-c-policy').selectOption('score_and_answers');
-    await teacherPage.locator('#er-create-form [name="shuffleQuestions"]').check();
-    await teacherPage.locator('#er-create-form [name="shuffleOptions"]').check();
-    await teacherPage.locator('#er-create-form button[type="submit"]').click();
-    await teacherPage.locator('.er-big-code').waitFor({state: 'visible', timeout: 10000});
-    const joinHref = await teacherPage.locator('.er-link-box a[href^="/phong-thi/"]').getAttribute('href');
-    assert.ok(joinHref);
+    // Sau quyết định gỡ Phòng thi (8483b4a/f4bc1b6): menu Công cụ không còn nút Phòng thi, API trả 410 và /phong-thi/ chuyển hướng 303
+    await teacherPage.locator('[data-action="menu"][data-menu="tools"]').first().click();
+    assert.equal(await teacherPage.locator('.document-menu [data-action="exam-rooms"]').count(), 0);
+    await teacherPage.keyboard.press('Escape');
 
-    // Học sinh mở /phong-thi/<CODE> ở 1280×720, làm toàn bộ đề trộn (gồm câu 5 PA, 6 PA và "75%" cho "3/4")
-    const studentPage = await context.newPage();
-    studentPage.on('pageerror', (err) => pageErrors.push(err.message));
-    await studentPage.setViewportSize({width: 1280, height: 720});
-    await studentPage.goto(`${base}${joinHref}`, {waitUntil: 'networkidle'});
-    await studentPage.locator('#sr-name').fill('Nguyễn Văn An');
-    await studentPage.locator('#sr-join-form button[type="submit"]').click();
-    await studentPage.locator('[data-sr-action="view-mode"][data-mode="all"]').waitFor({state: 'visible'});
-    await studentPage.locator('[data-sr-action="view-mode"][data-mode="all"]').click();
+    const apiRetired = await fetch(`${base}/api/rooms`, {
+      method: 'POST',
+      headers: {Origin: base, 'Content-Type': 'application/json'},
+      body: JSON.stringify({examId: roomExam.id}),
+    });
+    assert.equal(apiRetired.status, 410);
+    const apiBody = await apiRetired.json();
+    assert.equal(apiBody.code, 'feature_removed');
 
-    const expectedById = fixture.expected.answersByQuestionId;
-    const cards = studentPage.locator('[data-q-card]');
-    const cardCount = await cards.count();
-    assert.equal(cardCount, 7);
-
-    let fiveOptShuffledMoved = false;
-    for (let i = 0; i < cardCount; i += 1) {
-      const card = cards.nth(i);
-      const qid = await card.getAttribute('data-q-card');
-      const exp = expectedById[qid];
-      assert.ok(exp, `Thiếu expected cho câu ${qid}`);
-      const optBtns = card.locator('[data-sr-action="pick-mcq"]');
-      const tfRows = card.locator('.sr-tf-row');
-      const shortInp = card.locator('.sr-short-input');
-      if ((await optBtns.count()) > 0) {
-        const optTexts = await optBtns.locator('.sr-opt-text').allInnerTexts();
-        const targetIdx = optTexts.findIndex((txt) => txt.trim() === exp.text);
-        assert.ok(targetIdx >= 0, `Không thấy phương án "${exp.text}" trong ${JSON.stringify(optTexts)}`);
-        if (optTexts.length >= 5 && targetIdx !== exp.index) fiveOptShuffledMoved = true;
-        await optBtns.nth(targetIdx).click();
-      } else if ((await tfRows.count()) > 0) {
-        for (let r = 0; r < 4; r += 1) {
-          const val = exp.truthValues[r] ? 'true' : 'false';
-          await tfRows.nth(r).locator(`[data-sr-action="pick-tf"][data-val="${val}"]`).click();
-        }
-      } else if ((await shortInp.count()) > 0) {
-        // Dùng "75%" cho câu "3/4" (V2#9)
-        await shortInp.fill(exp.text === '3/4' ? '75%' : exp.text);
-      }
-    }
-    assert.equal(fiveOptShuffledMoved, true, 'Phương án câu 5/6 lựa chọn phải thực sự được trộn trong phòng thi');
-    await saveShot(studentPage, 'exam-room-5opt-student-1280x720.png');
-
-    assert.equal(await studentPage.locator('[data-sr-action="ask-submit"]:visible').count(), 1);
-    await studentPage.locator('.sr-exam-header [data-sr-action="ask-submit"]').click();
-    await studentPage.locator('[data-sr-action="confirm-submit"]').click();
-    await studentPage.locator('.sr-score-banner .sr-score-big').waitFor({state: 'visible', timeout: 10000});
-    const scoreText = (await studentPage.locator('.sr-score-banner .sr-score-big').innerText()).trim();
-    assert.equal(scoreText, '7,2 / 7,2', `Phải đạt điểm tuyệt đối 7,2 / 7,2 (gồm 5/6 PA và 75% == 3/4), nhận: ${scoreText}`);
-
-    await studentPage.setViewportSize({width: 1440, height: 900});
-    const resOverflow = await studentPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-    assert.equal(resOverflow, false);
-    await saveShot(studentPage, 'exam-room-5opt-result-1440x900.png');
+    const studentRedirect = await fetch(`${base}/phong-thi/DEMO01`, {redirect: 'manual'});
+    assert.equal(studentRedirect.status, 303);
+    assert.equal(studentRedirect.headers.get('location'), '/#home');
 
     assert.deepEqual(pageErrors, []);
-    await studentPage.close();
     await teacherPage.close();
   } finally {
     await browser?.close();
