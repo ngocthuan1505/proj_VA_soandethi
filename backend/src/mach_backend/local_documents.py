@@ -5,6 +5,7 @@ import binascii
 import html
 import io
 import json
+import logging
 import math
 import os
 import posixpath
@@ -58,13 +59,22 @@ PACKAGE_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 SLIDE_PART = re.compile(r"ppt/slides/slide\d+\.xml")
 
 
+class _PdfWhitespaceFilter(logging.Filter):
+    def filter(self, record):
+        # Chỉ bỏ cảnh báo khoảng trắng vô hại; giữ lỗi/cảnh báo PDF khác.
+        return not str(record.msg).startswith("Superfluous whitespace found in object header")
+
+
+logging.getLogger("pypdf._reader").addFilter(_PdfWhitespaceFilter())
+
+
 class Page(TypedDict):
     number: int
     text: str
     title: NotRequired[str]
 
 
-def pdf_pages(data):
+def pdf_pages(data, *, max_pages=100):
     if not data.startswith(b"%PDF-"):
         raise AIError("invalid_document", "Nội dung tệp không phải PDF.")
     try:
@@ -81,8 +91,8 @@ def pdf_pages(data):
                     "encrypted_document",
                     "PDF có mật khẩu. Hãy mở và lưu bản không khóa trước khi nhập.",
                 )
-            if not 1 <= len(reader.pages) <= 100:
-                raise AIError("document_limit", "Chọn PDF từ1đến100trang; hãy tách tệp lớn.")
+            if not 1 <= len(reader.pages) <= max_pages:
+                raise AIError("document_limit", f"Chọn PDF từ 1 đến {max_pages} trang.")
             pages, size = [], 0
             for number, page in enumerate(reader.pages, 1):
                 contents = page.get_contents()
@@ -109,8 +119,10 @@ def pdf_pages(data):
 
 def xlsx_pages(data: bytes) -> list[Page]:
     """Đọc workbook Excel thành các trang văn bản theo từng worksheet, không thực thi macro."""
+
     def local_name(element: ET.Element) -> str:
         return element.tag.rsplit("}", 1)[-1]
+
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             names = set(archive.namelist())
@@ -122,9 +134,9 @@ def xlsx_pages(data: bytes) -> list[Page]:
             if "xl/sharedStrings.xml" in names:
                 root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
                 strings = [
-                        "".join(part.text or "" for part in item.iter() if local_name(part) == "t")
-                        for item in root.iter()
-                        if local_name(item) == "si"
+                    "".join(part.text or "" for part in item.iter() if local_name(part) == "t")
+                    for item in root.iter()
+                    if local_name(item) == "si"
                 ]
             workbook = ET.fromstring(archive.read("xl/workbook.xml"))
             relations = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
@@ -167,9 +179,7 @@ def xlsx_pages(data: bytes) -> list[Page]:
                             raw = strings[index] if index < len(strings) else ""
                         elif inline is not None:
                             raw = "".join(
-                                text.text or ""
-                                for text in inline.iter()
-                                if local_name(text) == "t"
+                                text.text or "" for text in inline.iter() if local_name(text) == "t"
                             )
                         values.append(raw.strip())
                     while values and not values[-1]:

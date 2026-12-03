@@ -1,5 +1,28 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 — Nhập nhanh và xóa kết quả tìm nguồn
+
+- Thêm Xóa/Nhập dưới bản xem nhanh: Xóa có xác nhận và Hủy, chỉ xóa lượt kết quả tìm; không xóa nguồn đã nhập. Nhập tải danh sách kết quả vào nguồn, tự chọn nguồn mới cho AI; chống trùng theo URL, giữ kết quả lỗi để thử lại, khóa bấm lặp khi đang nhập.
+- Màn hình Khám phá nguồn dùng chung helper nhập, giữ chọn từng nguồn. Ô tìm sáng nhẹ khi focus/hover Nhập, nút nhập dạng viên có hover xanh.
+- Edge fixture đạt xóa/hủy/xác nhận, nhập nhanh tự chọn và không nhân đôi nguồn; ca Khám phá→chọn→nhập cũ vẫn đạt. Không gọi AI/mạng thật trong đợt UI này.
+
+### 03/12/2026 — Kiểm chứng nguồn, bỏ ngưỡng tìm 10 giây
+
+- Thay pipeline cũ bằng notebook_discovery_pipeline.py (module hợp đồng cũ re-export): nhiều truy vấn/engine và AGY gợi ý địa chỉ cụ thể; chặn trang chủ chung chung, lọc môn/lớp, mở từng nguồn bằng bộ đọc thật trước khi AGY xét nội dung. URL do model gợi ý không được hiển thị trước kiểm chứng. AGY lỗi không trả danh sách chưa lọc. Không thể bảo đảm mọi truy vấn có nguồn; không nguồn phù hợp thì trả empty đúng nghĩa.
+- Bỏ ngưỡng tổng 9 giây server/10 giây client và thông báo tối đa 10 giây. Giữ timeout lỗi kết nối/tiến trình của bộ gọi nền; không lặp vô hạn. Trong khi chờ chỉ hiện một vòng tròn quay.
+- Nguồn link PDF hỗ trợ tới 600 trang và tải tối đa 50MB (vẫn giới hạn văn bản/độ phức tạp); nhận diện PDF theo MIME sau chuyển hướng, tìm PDF/Drive nhúng trong landing page. PDF scan không lớp chữ vẫn phải OCR riêng, không đưa vào danh sách dùng được. Giới hạn nhập file local cũ giữ nguyên.
+- Kiểm: 38 pytest bộ đọc/discovery/local_documents đạt; Ruff/ty đạt, Edge fixture tìm→chọn→nhập đạt. Đã chạy AGY thật với truy vấn Hóa 11 công khai: gợi ý địa chỉ có grounding, lượt pipeline 114 giây loại nguồn Toán 11, trả empty thay vì sai môn. Bản PDF thư viện trường đọc thử sau nới dung lượng là scan và bị loại đúng; bản SGKAI vượt 50MB bị loại. Chưa chứng minh tìm được trọn SGK Hóa 11 có thể nhập; không ghi nhận kết quả giả. Cần khởi động lại backend và Ctrl+F5.
+
+### 03/12/2026 — Gọn ô tìm nguồn
+
+- Theo yêu cầu, bỏ checkbox gửi từ khóa; bấm tìm mặc định consent=true cho web và AGY. Nút gửi dùng mũi tên SVG 24px trong vùng nhấn 40px, không viền/nền thường, hover tròn nhẹ. Tạm bỏ nút Chọn trang & tùy chọn trong sidebar.
+
+### 03/12/2026 — Tìm và khám phá nguồn bằng AGY
+
+- Thêm ô tìm ở tab Nguồn và bản xem nhanh ba kết quả; nút mở Khám phá nguồn cho xem toàn bộ, chọn tất cả/từng nguồn và nhập qua bộ đọc link hiện có. Chỉ nhập nguồn đọc được, báo lỗi từng nguồn, không tự gắn vào yêu cầu AI.
+- Endpoint /api/notebook/discover lấy tối đa tám kết quả Bing RSS rồi AGY chọn lọc theo chỉ số (không cho model tạo URL), dùng cấu hình AGY server hiện có. Ngân sách server 9 giây và client tự dừng chờ sau 10 giây. AGY chậm/lỗi nhưng có kết quả web thì trả partial và ghi rõ chưa được AGY chọn lọc; không giả báo hoàn tất AGY. Yêu cầu xác nhận gửi từ khóa; không gửi tài liệu giáo viên trong tìm kiếm.
+- Kiểm: 3 pytest fixture (consent, loại chỉ số sai/trùng, timeout trả trạng thái partial); Edge ẩn xác nhận tìm → mở khám phá → chọn → nhập tài liệu qua fixture. Chưa đo tốc độ hoặc kiểm chứng AGY/mạng thật. Cần khởi động lại backend và Ctrl+F5.
+
 ### 03/12/2026 — Trạng thái lưu cạnh thùng rác
 
 - Chuyển Saving…/Saving ✓ lên hàng tên ghi chú cạnh thùng rác, giữ trạng thái lưu thực tế. Thanh công cụ bỏ hàng trạng thái thừa, căn giữa icon đường ngang và thống nhất đệm/đường phân cách dưới. Kiểm cú pháp notebook-panel.js đạt.
@@ -1956,3 +1979,75 @@ uv run --frozen python benchmark_fastapi.py
   - **JavaScript & nhóm:** `node --test --test-timeout=120000 "tests/*.test.mjs"`: **`363 passed, 0 failed, 0 cancelled, 0 skipped`** (`72,44s`); `node scripts/check-team.mjs`: **`Team plan OK`**; `node tests/teaching-tools-menu-browser.mjs`: **PASS**.
   - **Trực quan Chrome `1280×720` Sáng/Tối & sinh đề sống AGY CLI:** Kiểm ảnh `1280×720` Sáng/Tối (`0` pageErrors/consoleErrors). Gọi sống `agy.exe 1.5.21` (`provider=agy`, `model=gemini-4-hydrogen-medium`) qua `POST /api/exams/{id}/agent/auto-create` (`strictTeacherOnly=true`, `curriculumMode="gdpt2018"`): 3 pha `M03_EXAM_BLUEPRINT` (`62,23s`), `M04_GEN_STANDARD` (`64,59s`, `promptBytes=11286` dùng `--input-format stream-json`), `M06_BLIND_SOLVE` (`50,61s`, `promptBytes=10689` dùng `--input-format stream-json`) đều `ok=true`; sinh 2/2 câu có `independentCheck` (`matched=true`). Xuất trên chính đề sinh sống qua `/api/save-export` `.docx` (`38.340 B` HS / `39.436 B` GV) và `POST /api/export/latex` `.tex` (`1.873 B` HS / `4.335 B` GV): bản học sinh **0% rò rỉ**, bản giáo viên đủ khối `Đối chiếu giải độc lập`.
 - **Lưu ý còn lại & tác động tới bên lý thuyết:** Có thể dùng các kết quả trên làm bằng chứng hoàn thiện vòng cải tiến sau Workshop trên nhánh hợp nhất. Chưa chạy/triển khai trên GreenNode; ghi nhận 2 điểm UI nhỏ không chặn ở `1280×720` (`.source-chip` nhãn dài trong `.assistant-sources` có thể xén mép trái và câu MCQ có `.dual-solution-grid` cao dễ nhảy sang trang 2 khi bật phân trang A4); riêng `tests/docs-controls-browser.mjs` đã qua bước `.school-column` + reload (L26–29) nhưng dừng tại L36 kiểm `header.top [data-action="share"]` (`1 !== 0`) có sẵn từ đợt trước ngoài phạm vi W4/W5.
+
+
+### 03/12/2026 — LangSearch tìm nguồn, AGY lọc
+
+- Khám phá nguồn gọi LangSearch Web Search API lấy tiêu đề/URL/mô tả, đọc kiểm chứng nội dung rồi AGY chọn chỉ số nguồn. Bỏ bước AGY tự gợi ý URL và lấy HTML search miễn phí trong luồng này.
+- Khóa LANGSEARCH_API_KEY đọc từ SecretsFile hoặc biến môi trường trên backend; thông báo thiếu khóa, 401/403, 429 và lỗi dịch vụ không lộ khóa. Hướng dẫn: docs/LANGSEARCH.md.
+- Kiểm hợp đồng bằng HTTP mock và hồi quy AGY chọn URL có sẵn/loại nguồn sai. Chưa gọi LangSearch thật vì chưa được cung cấp khóa trong cấu hình cho tích hợp này; cần người vận hành thêm khóa và khởi động lại backend.
+
+### 03/12/2026 — Chẩn đoán AGY lọc nguồn thất bại
+
+- Thử trực tiếp AGY bằng prompt mẫu trả AIError provider_quota: tài khoản đang dùng chạm giới hạn sử dụng. Không kết luận LangSearch lỗi từ thông báo AGY.
+- Tách thông báo theo mã lỗi, ghi mã và số ứng viên vào log backend, giảm excerpt mỗi nguồn xuống 1200 ký tự; chỉ retry một lần khi adapter trả invalid_response, không retry quota.
+- 9 ca pytest LangSearch/discovery đạt; ruff và ty đạt. Chưa xác nhận kết quả tìm nguồn đầu cuối vì AGY đang hết hạn mức; cần phục hồi quota hoặc đăng nhập tài khoản có hạn mức trên backend rồi thử lại.
+
+### 03/12/2026 — Tăng tốc khám phá nguồn
+
+- Bỏ tải/đọc hàng loạt PDF trong bước khám phá. LangSearch lấy tối đa 30 metadata, AGY lọc tối đa 20 nguồn liên quan; tải và xác minh nội dung lúc Nhập. Nhãn verified=false và thông báo nêu rõ chưa kiểm nội dung. Không bảo đảm số lượng nguồn nếu truy vấn thiếu kết quả liên quan.
+- Chỉ lọc cảnh báo pypdf._reader Superfluous whitespace found in object header; giữ các cảnh báo/lỗi PDF khác.
+- 37 ca pytest discovery/LangSearch/local_documents đạt. Chưa đo thời gian thật hoặc số nguồn thật với AGY sau thay đổi; mức tăng tốc thực tế còn phụ thuộc LangSearch và AGY.
+
+### 03/12/2026 — Khám phá nguồn hoàn toàn không dùng AI
+
+- LangSearch trả metadata, Python chuẩn hóa dấu/SGK, lọc khớp từ khóa và môn/lớp, ưu tiên PDF/học liệu, gộp URL trùng do tracking; giữ tối đa 30 kết quả liên quan. Bỏ toàn bộ lời gọi AGY và nhãn AGY ở phần tìm nguồn. Các luồng AI soạn đề không thay đổi.
+- Bộ lọc chỉ xét tiêu đề/mô tả/URL, không khẳng định đã kiểm nội dung hoặc link nhập được. Tải và trích xuất tài liệu khi chọn Nhập.
+- 9 ca pytest LangSearch/discovery đạt, Ruff và ty đạt; kiểm cú pháp notebook-search.js đạt. Không đo tốc độ search thật hoặc đảm bảo luôn đủ 30 nguồn. Hướng dẫn mới: docs/LANGSEARCH.md.
+
+### 03/12/2026 — Cache tìm nguồn và trạng thái chờ
+
+- Thêm cache RAM LRU tối đa 128 truy vấn, TTL 5 phút, kết quả rỗng 30 giây; tách theo hash khóa API và từ khóa chuẩn hóa, không lưu lỗi. Gộp yêu cầu trùng đang chạy, trả bản sao để thao tác nhập không sửa cache. Không tải PDF hoặc gọi AI khi tìm nguồn.
+- Hiển thị Đang tìm tài liệu… cạnh spinner, có khoảng cách và nhãn trạng thái hỗ trợ trình đọc màn hình.
+- 11 ca pytest cache/LangSearch/discovery đạt. Chưa đo tốc độ LangSearch thật; cache chỉ giảm chờ cho truy vấn lặp lại, không cam kết thời gian lần tìm đầu.
+
+### 03/12/2026 — Giới hạn tìm nguồn 180 giây
+
+- Deadline tổng cho lượt gọi LangSearch là 180 giây bằng asyncio.wait_for, HTTP timeout 180 giây; trình duyệt hủy chờ sau 180 giây và dọn timer khi hoàn tất. Kết quả sớm/cache trả ngay. Lượt hết giờ không được cache.
+
+### 03/12/2026 — Hướng dẫn khi nguồn trống
+
+- Panel nguồn hiển thị icon tài liệu và hướng dẫn ở giữa vùng danh sách khi docs rỗng; có tài liệu hoặc ghi chú thì chỉ hiện danh sách và công cụ chọn/sắp xếp. Bỏ khung thả tệp lặp phía trên; vẫn thả tệp trên toàn panel và thêm qua nút/đường dẫn. Khi xóa hết tài liệu, hướng dẫn trở lại.
+
+### 03/12/2026 — Bổ sung fontTools cho PDF
+
+- Thêm fonttools>=4.69.1 vào backend/pyproject.toml, cập nhật backend/uv.lock và cài vào backend/.venv. Xác nhận CFFFontSet import và pypdf.generic._font.HAS_FONTTOOLS=True. Khởi động lại tiến trình backend để thư viện được nhận.
+- 27 ca test_local_documents đạt. Chưa có tệp PDF cụ thể của người dùng để đối chiếu chữ; không bảo đảm mọi font lỗi/scan đều trích xuất chính xác.
+
+### 03/12/2026 — Favicon và mô tả nguồn gọn
+
+- Hiển thị favicon từ /favicon.ico của website trong preview và danh sách Khám phá; icon địa cầu dự phòng nếu không tải được, lazy load và không gửi referrer. Không chờ favicon mới trả kết quả.
+- Mô tả rút còn tối đa 160 ký tự, hiển thị một dòng có ellipsis; tiêu đề 16px, mô tả 15px. Không dùng AI để tạo tóm tắt mới.
+- Kiểm cú pháp JS và browser fixture tìm/chọn/nhập đạt, có kiểm favicon, độ dài mô tả và font 16px. Favicon thực tế tùy website cung cấp ở đường dẫn chuẩn.
+
+### 03/12/2026 — Lỗi nhập nguồn theo từng tài liệu
+
+- Không gộp lỗi thành banner dài: popup hiển thị nguyên nhân dưới từng nguồn, sidebar thu gọn chi tiết. Phân biệt 404, chặn tải/đăng nhập, hết giờ. Có thể thử lại nguồn lỗi; nguồn đã nhập bị bỏ chọn/khóa để không nhập lặp.
+- Browser fixture mô phỏng 404 rồi thử lại thành công đạt; kiểm cú pháp JS đạt. Không sửa được link 404 của website ngoài hoặc vượt chống bot; gợi ý tải tệp thủ công.
+
+### 03/12/2026 — Xem PDF gốc khi bấm nguồn
+
+- source-pdf-preview.js mở PDF trong modal lớn với iframe, nút tab mới và quay lại kết quả. Nguồn PDF tìm kiếm và PDF đã nhập được nhận qua URL .pdf hoặc contentType; PDF tải lên mở /api/source-file/{fileId}. Không gán trang HTML thành PDF.
+- API notebook/source trả thêm contentType để nhận diện file PDF có URL không có đuôi; lưu trường này khi nhập. Không tải lại hoặc gọi AI chỉ để mở preview.
+- Browser fixture mở PDF/quay lại/chọn/nhập đạt; 6 ca pytest notebook_sources đạt khi chạy với quyền ghi kho thử; Ruff và ty đạt. Website chặn nhúng hoặc link hỏng vẫn cần mở tab mới/tải thủ công; chưa kiểm bản PDF thực tế của người dùng.
+
+### 03/12/2026 — Hộp xác nhận xóa nguồn/ghi chú
+
+- Thay confirm trình duyệt bằng modal bo tròn có tên tài liệu, mô tả giữ câu hỏi và nút Hủy/Xóa với hover, focus-visible và giảm chuyển động. Áp dụng menu nguồn và thùng rác của ghi chú; xác nhận kiểm lại examId, chỉ gỡ doc cùng lựa chọn nguồn/trang tương ứng.
+- Browser fixture hủy giữ nguồn, xác nhận gỡ đúng nguồn được chọn và giữ các tài liệu khác đạt; JS syntax đạt. Cập nhật kịch bản notebook-panel cũ dùng modal thay native confirm.
+
+### 03/12/2026 — Khởi động không nhập lại mật khẩu quản trị
+
+- CHAY_MAY_CHU.ps1 bỏ Read-Host. TeamAccounts dùng lại dev_test đã lưu trong SQLite khi không có MACH_TEAM_ADMIN_PASSWORD, giữ hash có salt và phiên hiện hành; tài khoản khác/lời mời vẫn member. Không ghi mật khẩu rõ hoặc hash cố định dùng chung vào mã nguồn.
+- Biến môi trường mật khẩu vẫn dùng để khởi tạo kho mới một lần hoặc chủ động xoay mật khẩu; không thay mật khẩu hay cơ sở dữ liệu thật trong lượt này.
+- 18 ca team_workspace đạt, Ruff/ty và kiểm cú pháp PowerShell đạt; hồi quy gồm khởi động lại không có biến mật khẩu, đăng nhập mật khẩu cũ, giữ phiên và xoay mật khẩu thu hồi phiên cũ.
