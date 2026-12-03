@@ -2004,6 +2004,7 @@ def register_auto_create_routes(
                             budget=budget,
                             cost_tracker=cost_tracker,
                         )
+                        offline_only = not has_live and active_agent_call is None
 
                         async def invoke_ai(
                             task_purpose: str,
@@ -2359,7 +2360,7 @@ def register_auto_create_routes(
                                 batch_questions: list[dict[str, Any]] = []
                                 batch_attempts = 1
                                 batch_retries = 0
-                                allow_offline_template = False
+                                generation_error = "invalid_response"
                                 try:
                                     raw_res = await invoke_ai(micro_task, req_body)
                                     used_model = str(raw_res.get("model") or "")
@@ -2384,9 +2385,6 @@ def register_auto_create_routes(
                                             )
                                     else:
                                         fallback_used = True
-                                        allow_offline_template = (
-                                            not has_live and active_agent_call is None
-                                        )
                                 except AIError as err:
                                     if err.code in {
                                         "call_budget",
@@ -2415,10 +2413,7 @@ def register_auto_create_routes(
                                     fallback_used = True
                                     retry_count += 1
                                     batch_retries += 1
-                                    allow_offline_template = (
-                                        err.code == "provider_unconfigured"
-                                        or (not has_live and active_agent_call is None)
-                                    )
+                                    generation_error = err.code
                                 except TimeoutError:
                                     budget_stopped = True
                                     stop_reason = stop_reason or "timeout"
@@ -2438,10 +2433,15 @@ def register_auto_create_routes(
                                         }
                                     )
                                     return
-                                except (httpx.HTTPError, OSError, ValueError):
+                                except (httpx.HTTPError, OSError, ValueError) as err:
                                     fallback_used = True
                                     retry_count += 1
                                     batch_retries += 1
+                                    generation_error = (
+                                        "invalid_response"
+                                        if isinstance(err, ValueError)
+                                        else "provider_unavailable"
+                                    )
 
                                 if len(batch_questions) != len(batch_items):
                                     if strict_teacher:
@@ -2451,12 +2451,8 @@ def register_auto_create_routes(
                                             "tài liệu nguồn của giáo viên; hệ thống từ chối "
                                             "bịa câu hỏi ngoài nguồn.",
                                         )
-                                    if not allow_offline_template and (
-                                        budget_stopped
-                                        or budget.near_deadline(reserve_seconds=deadline_reserve)
-                                    ):
-                                        budget_stopped = True
-                                        stop_reason = stop_reason or "near_deadline"
+                                    if not offline_only:
+                                        stop_reason = stop_reason or generation_error
                                         batch_timings.append(
                                             {
                                                 "batchIndex": batch_idx + 1,
@@ -2467,7 +2463,7 @@ def register_auto_create_routes(
                                                 ),
                                                 "attempts": batch_attempts,
                                                 "retries": batch_retries,
-                                                "status": f"stopped_{stop_reason}",
+                                                "status": f"stopped_{generation_error}",
                                                 "model": used_model,
                                                 "providerFamily": used_family,
                                             }
@@ -2499,7 +2495,7 @@ def register_auto_create_routes(
                                     }
                                     question["generated"] = generation_by_slot[orig_idx]
                                     collected_by_index[orig_idx] = question
-                                    accepted_questions.append(question)
+                                    accepted_questions.append({**question, "ordinal": orig_idx + 1})
                                 completed_count += len(accepted_questions)
                                 batch_sec = round(time.perf_counter() - batch_started, 3)
                                 if first_question_seconds is None and accepted_questions:
@@ -2564,7 +2560,8 @@ def register_auto_create_routes(
 
                         if budget_stopped or len(collected_by_index) < len(slots):
                             partial_questions = [
-                                collected_by_index[idx] for idx in sorted(collected_by_index)
+                                {**collected_by_index[idx], "ordinal": idx + 1}
+                                for idx in sorted(collected_by_index)
                             ]
                             for q in partial_questions:
                                 q["approvalStatus"] = "draft"
@@ -2818,7 +2815,7 @@ def register_auto_create_routes(
                             )
                             raise AIError("outdated_curriculum", outdated_msg)
 
-                        if issues:
+                        if issues and offline_only:
                             fallback_used = True
                             ordered_questions = _repair_structural_fallback(
                                 ordered_questions,
