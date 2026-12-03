@@ -647,10 +647,14 @@ export function renderAutoCreateCardHTML(state){
  const approvalBtns=state?.awaitingApproval
   ?'<button type="button" class="primary" data-action="auto-create-apply">✓ Áp bản nháp vào đề chính</button><button type="button" data-action="auto-create-discard">Giữ đề cũ</button>'
   :'';
+ const showConnectBtn=!state?.running&&!state?.complete&&!state?.needsConsent&&(Boolean(state?.error)||['error','cancelled','early_stopped'].includes(state?.status));
  const retryBtn=!state?.running&&!state?.complete&&!state?.needsConsent&&['error','cancelled','early_stopped'].includes(state?.status)
   ?'<button type="button" class="primary" data-action="auto-create-retry">Thử lại</button>'
   :'';
- const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}${approvalBtns}${retryBtn}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
+ const connectBtn=showConnectBtn
+  ?'<button type="button" data-action="connections">⚙ Thiết lập kết nối AI</button>'
+  :'';
+ const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}${approvalBtns}${retryBtn}${connectBtn}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
  return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div><ol class="auto-create-steps" aria-live="polite">${stepsHTML}</ol>${thoughtsHTML}${sectionHTML}${batchMeta}${draftPreviewHTML}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
 }
 
@@ -912,7 +916,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    const partial=complete.partialQuestions??complete.questions??[];
    state.draftQuestions=mergePreviewQuestions([],partial);
    state.completedCount=state.draftQuestions.length;
-   const reasons={invalid_response:'AI trả về lô câu hỏi chưa hợp lệ.',provider_unconfigured:'Kênh AI chưa sẵn sàng.',provider_unavailable:'Kênh AI chưa phản hồi.',provider_timeout:'Đã hết thời gian chờ AI.',timeout:'Đã hết thời gian chờ AI.',near_deadline:'Đã tới giới hạn của lượt sinh đề.',call_budget:'Đã hết số lần gọi AI cho lượt này.'};
+   const reasons={invalid_response:'AI trả về lô câu hỏi chưa hợp lệ.',provider_unconfigured:'Chưa thiết lập kết nối AI. Bấm “Thiết lập kết nối AI” để cấu hình.',provider_unavailable:'Kênh AI chưa phản hồi.',provider_timeout:'Đã hết thời gian chờ AI.',timeout:'Đã hết thời gian chờ AI.',near_deadline:'Đã tới giới hạn của lượt sinh đề.',call_budget:'Đã hết số lần gọi AI cho lượt này.'};
    state.statusText=`Đã dừng ở ${state.completedCount}/${state.totalSlots} câu. Đề chính được giữ nguyên.`;
    state.error=reasons[complete.stoppedReason]||'AI chưa hoàn thành lượt soạn đề.';
    paint();
@@ -1076,7 +1080,7 @@ export async function openMatrixSynthesis(c, options={}){
  const destination=engine.destination;
  const checkNames={validate_schema:'Cấu trúc',check_matrix_and_scoring:'Ma trận và điểm',retrieve_evidence:'Đoạn nguồn',check_evidence:'Căn cứ nguồn',solve_blind:'Giải lại',verify_options:'Bốn phương án',review_level:'Mức nhận thức',check_duplicates:'Trùng ý',check_explanation:'Lời giải',aggregate_checks:'Tổng hợp'};
  const budget=status.runBudget||{maxModelCalls:24,timeoutSeconds:900};
- if(!status.matrixPython){if(options.compact)throw Error('Mở bản Python cục bộ để dùng luồng sinh theo ma trận.');c.toast('Mở bản Python cục bộ để dùng luồng sinh theo ma trận.');return;}
+ if(!status.matrixPython){if(options.compact)throw Error('Hãy mở ứng dụng xử lý tại máy để dùng luồng sinh theo ma trận.');c.toast('Hãy mở ứng dụng xử lý tại máy để dùng luồng sinh theo ma trận.');return;}
  await c.persist();
  if(c.exam().id!==examId)throw Error('Đã chuyển đề trong lúc mở tác vụ. Mở lại ở đúng đề cần soạn.');
  const exam=c.exam(),baseRevision=exam.revision;
@@ -1107,8 +1111,8 @@ export async function openMatrixSynthesis(c, options={}){
  let source=attachedPreview;
  let job=null,lastCandidate=null,approval=null,closed=false,reviews={},polling=false,deciding=false,pendingSubmission=null;
  let telemetryState=createProposalTelemetryState({providerFamily:status.aiProvider||engine.destination,totalSlots:count,status:'idle'});
- const errorNames={incomplete_response:'AI bị ngắt trước khi trả đủ bộ câu; bản đề giữ nguyên. Có thể giảm số câu hoặc thử lại; tải log để xem chi tiết',duplicate_question:'Câu hỏi bị trùng',invalid_options:'Phương án chưa hợp lệ',answer_disagreement:'Đáp án chưa khớp lượt giải lại',level_disagreement:'Mức thực tế chưa khớp ma trận',explanation_disagreement:'Lời giải chưa khớp',uncertain_answer:'Lượt giải chưa đủ chắc chắn',unsupported_answer:'Chưa đủ căn cứ',topic_disagreement:'Chưa đúng chủ đề',invalid_review:'Lượt rà trả dữ liệu chưa hợp lệ',attempt_limit:'Đã hết giới hạn của lượt thử cũ',call_budget:'Đã hết ngân sách gọi AI',timeout:'Hết thời gian xử lý — thử giảm số câu, chọn chế độ thời gian dài hơn hoặc bấm Thử lại',provider_http_error:'Dịch vụ AI đang trả lỗi',provider_quota:'Dịch vụ AI đang tạm hết hạn mức; hệ thống đã thử các kênh dự phòng',provider_auth:'Dịch vụ AI đang từ chối kết nối; quản trị viên cần kiểm tra cấu hình hệ thống',provider_timeout:'Các kênh AI phản hồi quá lâu; bản đề giữ nguyên',check_not_completed:'Một số phép kiểm chưa hoàn tất',option_verdicts_failed:'Có nhiều đáp án đúng hoặc phương án chưa rõ',semantic_duplicate:'Câu hỏi trùng ý',uncertain_duplicate:'Chưa kết luận được trùng ý',interrupted:'App đã khởi động lại khi tác vụ chưa hoàn tất',stale_snapshot:'Đề hoặc nguồn đã thay đổi',provider_unavailable:'Chưa kết nối được AI của hệ thống'};
- Object.assign(errorNames,{invalid_history:'Lịch sử lượt sửa chưa hợp lệ. Khởi động lại backend sau khi cập nhật rồi thử lại',no_tool_call:'AI chưa gửi bộ câu để kiểm tra; hãy thử lại',invalid_tool_call:'AI trả lời chưa đúng cấu trúc công cụ',provider_auth:'Dịch vụ AI đang từ chối kết nối; quản trị viên cần kiểm tra cấu hình hệ thống',provider_unconfigured:'Hệ thống chưa bật dịch vụ AI. Vui lòng báo quản trị viên; bạn không cần nhập khóa hoặc cài model.'});
+ const errorNames={incomplete_response:'AI bị ngắt trước khi trả đủ bộ câu; bản đề giữ nguyên. Có thể giảm số câu hoặc thử lại; tải biên bản chi tiết để xem thêm',duplicate_question:'Câu hỏi bị trùng',invalid_options:'Phương án chưa hợp lệ',answer_disagreement:'Đáp án chưa khớp lượt giải lại',level_disagreement:'Mức thực tế chưa khớp ma trận',explanation_disagreement:'Lời giải chưa khớp',uncertain_answer:'Lượt giải chưa đủ chắc chắn',unsupported_answer:'Chưa đủ căn cứ',topic_disagreement:'Chưa đúng chủ đề',invalid_review:'Lượt rà trả dữ liệu chưa hợp lệ',attempt_limit:'Đã hết giới hạn của lượt thử cũ',call_budget:'Đã hết ngân sách gọi AI',timeout:'Hết thời gian xử lý — thử giảm số câu, chọn chế độ thời gian dài hơn hoặc bấm Thử lại',provider_http_error:'Dịch vụ AI đang trả lỗi',provider_quota:'Dịch vụ AI đang tạm hết hạn mức; hệ thống đã thử các kênh dự phòng',provider_auth:status.managedAi?'Dịch vụ AI đang từ chối kết nối; quản trị viên cần kiểm tra cấu hình hệ thống':'Dịch vụ AI đang từ chối kết nối. Bấm “Thiết lập kết nối AI” để kiểm tra lại khóa hoặc chọn kênh khác',provider_timeout:'Các kênh AI phản hồi quá lâu; bản đề giữ nguyên',check_not_completed:'Một số phép kiểm chưa hoàn tất',option_verdicts_failed:'Có nhiều đáp án đúng hoặc phương án chưa rõ',semantic_duplicate:'Câu hỏi trùng ý',uncertain_duplicate:'Chưa kết luận được trùng ý',interrupted:'App đã khởi động lại khi tác vụ chưa hoàn tất',stale_snapshot:'Đề hoặc nguồn đã thay đổi',provider_unavailable:'Chưa kết nối được AI của hệ thống'};
+ Object.assign(errorNames,{invalid_history:'Lịch sử lượt sửa chưa hợp lệ. Mở lại ứng dụng và thử lại',no_tool_call:'AI chưa gửi bộ câu để kiểm tra; hãy thử lại',invalid_tool_call:'Trợ lý AI trả về định dạng câu hỏi chưa hoàn chỉnh',provider_auth:status.managedAi?'Dịch vụ AI đang từ chối kết nối; quản trị viên cần kiểm tra cấu hình hệ thống':'Dịch vụ AI đang từ chối kết nối. Bấm “Thiết lập kết nối AI” để kiểm tra lại khóa hoặc chọn kênh khác',provider_unconfigured:status.managedAi?'Hệ thống chưa bật dịch vụ AI. Vui lòng báo quản trị viên; bạn không cần nhập khóa hoặc cài model.':'Chưa thiết lập kết nối AI cho máy này. Bấm “Thiết lập kết nối AI” để nhập khóa hoặc chọn kênh phù hợp.'});
  const errorText=e=>(e.ordinal!==undefined?'Câu '+(e.ordinal+1)+': ':'')+(errorNames[e.code]||e.code)+(e.reason?' — '+e.reason:'')+(e.details?.length?' · '+e.details.map(d=>d.message).join('; '):'');
  const markup=`${inline?'<p>Trợ lý soạn, tự kiểm và sửa bộ câu. Xem lại trên trang đề rồi chọn chấp nhận hoặc bỏ.</p><details><summary>AI của hệ thống</summary>':''}<p>${status.managedAi?'Kết nối do máy chủ quản lý; bạn không cần nhập khóa API. ':''}Sinh bằng <b>${esc(engine.genModel)}</b> · kiểm bằng <b>${esc(engine.revModel)}</b>. Nguồn được gửi tới ${esc(destination)}. ${options.compact?'AI sẽ soạn và kiểm tra theo ma trận.':status.matrixAgent?`Trợ lý tự soạn, gọi công cụ kiểm và sửa theo lỗi trong ngân sách ${budget.maxModelCalls} lần gọi AI, tối đa ${budget.timeoutSeconds} giây. Thầy cô không cần xử lý từng vòng.`:'Bản thử cũ sinh từng ô, mỗi ô có giới hạn lượt riêng.'} Thầy cô xem lại trước khi xác nhận lưu.</p>${inline?'</details>':''}
  <details class="matrix-chat-summary"><summary>Ma trận đã xác nhận · ${count} câu${storedCount!==count?` (${storedCount} ô cả hai nhánh)`:''}</summary><table class="matrix-full"><thead><tr><th>Chủ đề / loại câu</th>${LEVELS.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr><td>'+esc(r.topic)+' · '+esc(QUESTION_TYPES[r.type||'mcq'])+(r.choiceGroup?' · nhánh '+esc(r.choiceGroup):'')+'</td>'+r.targets.map(n=>'<td>'+n+'</td>').join('')+'</tr>').join('')}</tbody></table></details>
@@ -1117,7 +1121,7 @@ export async function openMatrixSynthesis(c, options={}){
  <label>Nội dung nguồn cho lượt sinh<textarea id="matrix-source-text" rows="4" maxlength="12000" placeholder="Dán ngữ liệu cần ra câu hỏi. Không tự coi đây là trích SGK nếu chưa có nguồn.">${esc(source)}</textarea></label>
  ${pendingPages.length?`<p id="matrix-source-warning" class="hint">Trang chưa đọc hoặc chưa đối chiếu: ${esc(pendingPages.slice(0,6).join('; '))}${pendingPages.length>6?' và '+(pendingPages.length-6)+' trang nữa':''}. Rà lại phần văn bản trước khi sinh.</p>`:''}
  <label><input type="checkbox" id="matrix-consent" style="width:auto" ${status.localPoC||options.autoStart?'checked':''}> Cho phép gửi yêu cầu và tài liệu đã chọn tới ${esc(destination)} để sinh và tự kiểm đề.</label></details>
- <div class="toolbar-row"><button type="button" id="matrix-start" class="primary">${inline?"Bắt đầu soạn":"Duyệt yêu cầu và sinh"}</button><button type="button" id="matrix-stop" disabled>Dừng tác vụ</button><button type="button" id="matrix-download" disabled>Tải log</button><button type="button" id="matrix-review-pack" disabled>Phiếu rà độc lập</button></div>
+ <div class="toolbar-row"><button type="button" id="matrix-start" class="primary">${inline?"Bắt đầu soạn":"Duyệt yêu cầu và sinh"}</button><button type="button" id="matrix-stop" disabled>Dừng tác vụ</button><button type="button" id="matrix-download" disabled>Tải biên bản chi tiết</button><button type="button" id="matrix-review-pack" disabled>Phiếu rà độc lập</button></div>
  <div id="matrix-live-telemetry" class="matrix-live-telemetry" hidden></div>
  <ol id="matrix-live-steps" class="matrix-live-steps" aria-live="polite" hidden></ol>
  <p id="matrix-status" role="status">Chưa chạy. Bản đề hiện có ${exam.questions.length} câu.</p><button type="button" id="matrix-poll-retry" hidden>Tải lại trạng thái</button><p id="matrix-metrics" class="hint"></p>
@@ -1139,11 +1143,12 @@ export async function openMatrixSynthesis(c, options={}){
   startActions.append($('matrix-start'));request.append(startActions);
   const later=document.createElement('button');later.type='button';later.textContent='Để sau';later.id='matrix-dismiss';startActions.append(later);
   headWrap.querySelector('.matrix-close-x').onclick=()=>later.click();
-  const details=document.createElement('details');details.id='matrix-result-details';details.innerHTML=options.compact?'<summary>Chi tiết lượt soạn</summary>':'<summary>Chi tiết kỹ thuật</summary>';
+  const details=document.createElement('details');details.id='matrix-result-details';details.innerHTML='<summary>Chi tiết lượt soạn</summary>';
   const retry=document.createElement('button');retry.type='button';retry.id='matrix-retry';retry.className='primary';retry.textContent='Thử lại';retry.hidden=true;
+  const connectErr=document.createElement('button');connectErr.type='button';connectErr.dataset.action='connections';connectErr.textContent='⚙ Thiết lập kết nối AI';
   const errClose=document.createElement('button');errClose.type='button';errClose.className='matrix-error-close';errClose.textContent='Đóng';errClose.hidden=true;
   const errActions=document.createElement('div');errActions.className='matrix-error-actions';errActions.hidden=true;
-  errActions.append(retry,errClose);
+  errActions.append(retry,connectErr,errClose);
   retry.onclick=()=>{if(options.compact){$('matrix-start').click();return;}$('matrix-request-settings').open=true;$('matrix-inputs').open=true;$('matrix-start').focus();};
   errClose.onclick=()=>later.click();
   $('matrix-status').after(errActions);
@@ -1395,7 +1400,7 @@ export async function openMatrixSynthesis(c, options={}){
     }
     $('matrix-stop').disabled=true;
     if(status.matrixAgent)showChecks(await api(base()+'/report'));
-    if(status.matrixAgent&&canDownloadLog){const audit=await api(base()+'/audit');$('matrix-audit').textContent=audit.traceVerified?'Đã đối chiếu lời gọi công cụ với log thô'+(audit.successfulRepairObserved?' · có nhận lỗi, đổi nội dung và kiểm lại.':'.'):'Chưa xác minh đầy đủ log thô của lượt này.';}
+    if(status.matrixAgent&&canDownloadLog){const audit=await api(base()+'/audit');$('matrix-audit').textContent=audit.traceVerified?'Đã đối chiếu lời gọi công cụ với biên bản chi tiết'+(audit.successfulRepairObserved?' · có nhận lỗi, đổi nội dung và kiểm lại.':'.'):'Chưa xác minh đầy đủ biên bản chi tiết của lượt này.';}
     lockSources(false);$('matrix-start').disabled=false;$('matrix-download').disabled=false;
     $('matrix-review-pack').disabled=job.status!=='complete'||!status.matrixAgent;
     if(job.status==='complete'){setStatus('Đã soạn '+job.proposal.questions.length+' câu và tự kiểm. Đề xuất đang ở trên trang; chưa thay đề đã lưu.');showProposal();}
@@ -1435,7 +1440,7 @@ export async function openMatrixSynthesis(c, options={}){
   exam.curriculumMode=curriculumMode;
   if(!pendingSubmission){
    approval=await api('/api/exams/'+exam.id+'/matrix/approve',{baseRevision,strictTeacherOnly,curriculumMode,sourceText:source,sourceName:useSource?$('matrix-source-name').value.trim()||'Trang đã chọn trong kho':'Kiến thức chung · không có nguồn đối chiếu',sourceMode:useSource?'provided':'general',...(mode==='attached'?{sources:sourceRefs}:{})});
-   if(!approval?.plan||!Array.isArray(approval.sources))throw Error('Máy chủ chưa xác nhận được ma trận. Kiểm tra backend rồi thử lại.');
+   if(!approval?.plan||!Array.isArray(approval.sources))throw Error('Hệ thống chưa xác nhận được ma trận. Hãy mở lại ứng dụng và thử lại.');
   }
   setStatus('Trợ lý đang tự sinh và kiểm. Chưa thay câu nào trong đề.');
   $('matrix-preview').innerHTML='';$('matrix-checks').innerHTML='';$('matrix-metrics').textContent='';$('matrix-audit').textContent='';$('matrix-review-pack').disabled=true;
@@ -1523,7 +1528,7 @@ export function validateProposalTargetStillCurrent(exam,target){
   return {ok:false,status:409,code:'stale_snapshot',message:'Đã chuyển sang đề khác sau khi tạo đề xuất.'};
  }
  if(target.baseRevision!=null&&exam.revision!==target.baseRevision){
-  return {ok:false,status:409,code:'stale_snapshot',message:`Đề đã thay đổi (r${target.baseRevision} → r${exam.revision}). Hãy tạo lại đề xuất trước khi lưu.`};
+  return {ok:false,status:409,code:'stale_snapshot',message:'Nội dung đề vừa được chỉnh sửa; bấm Tạo lại gợi ý để khớp bản mới nhất.'};
  }
  if(!target.questionId)return {ok:true,question:null};
  const question=(exam.questions||[]).find(item=>item.id===target.questionId);
