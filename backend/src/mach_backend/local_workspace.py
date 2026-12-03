@@ -875,6 +875,8 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "admin": (account_info or {}).get("admin", True),
             "teamMode": bool((account_info or {}).get("teamMode")),
             "matrixPython": True,
+            "moodleXml": True,
+            "examRooms": False,
             "matrixAgent": agent_mode,
             "managedAi": agent_mode
             and agent_call is None
