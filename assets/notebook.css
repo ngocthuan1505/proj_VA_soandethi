@@ -42,8 +42,7 @@ html[data-theme="dark"] .notebook-drop.drag-over,html[data-theme="dark"] .notebo
 .notebook-source-badge[data-channel="community"]{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-border)}
 html[data-theme="dark"] .notebook-source-badge[data-channel="sgk"],html[data-theme="dark"] .notebook-source-badge[data-channel="sample"]{background:var(--bg-tint);color:var(--ink);border-color:var(--line-strong)}
 html[data-theme="dark"] .notebook-source-badge[data-channel="community"]{background:#3a2a0d;color:#fcd34d;border-color:#b45309}
-.notebook-row-tool{flex:0 0 22px;width:22px;height:22px;min-height:22px;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink-muted);font-size:12px;line-height:1;box-shadow:none;opacity:.75}
-.notebook-source-row:hover .notebook-row-tool,.notebook-source-row:focus-within .notebook-row-tool,.notebook-row-tool:focus-visible{opacity:1}
+.notebook-row-tool{flex:0 0 22px;width:22px;height:22px;min-height:22px;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink-muted);font-size:12px;line-height:1;box-shadow:none;opacity:1}
 .notebook-row-tool:hover{background:var(--bg-tint);color:var(--ink)}
 .notebook-row-tool.is-danger:hover{background:var(--danger-bg);color:var(--danger)}
 html[data-theme="dark"] .notebook-row-tool.is-danger:hover{background:#3a1518;color:#fecaca}
@@ -52,7 +51,7 @@ html[data-theme="dark"] .notebook-row-tool.is-danger:hover{background:#3a1518;co
 .notebook-empty-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 
 /* Bộ đếm nguồn ngay trước khi gửi chat */
-.notebook-chat-count{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 4px;padding:3px 7px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-surface);font-size:11px;line-height:1.25;color:var(--ink)}
+.notebook-chat-count{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 3px;padding:2px 6px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-surface);font-size:10.5px;line-height:1.25;color:var(--ink)}
 .notebook-chat-count[data-count="0"]{border-style:dashed;color:var(--ink-muted)}
 .notebook-chat-count b{font-weight:700}
 .notebook-chat-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -66,9 +65,9 @@ html[data-theme="dark"] .chat-citation-marker{background:var(--bg-tint);border-c
 html[data-theme="dark"] .chat-citation-marker:hover,html[data-theme="dark"] .chat-citation-marker:focus-visible{background:#2b66a8;border-color:#2b66a8;color:#ffffff}
 .chat-turn-sources{margin-top:4px;font-size:11px;color:var(--ink-muted)}
 
-/* Ghi chú nguồn */
+/* Ghi chú nguồn — nổi trên .assistant và thanh công cụ, dưới popover trích dẫn (260) */
 .workspace{position:relative}
-.notebook-note{position:fixed;right:12px;top:96px;bottom:44px;width:min(470px,calc(100% - 24px));z-index:35;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line-strong);border-radius:var(--radius-xl);background:var(--bg-surface);color:var(--ink);box-shadow:0 12px 40px rgba(0,0,0,.24)}
+.notebook-note{position:fixed;right:16px;top:64px;bottom:16px;width:min(470px,calc(100vw - 32px));z-index:220;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line-strong);border-radius:var(--radius-xl);background:var(--bg-surface);color:var(--ink);box-shadow:0 16px 48px rgba(0,0,0,.36)}
 .notebook-note header,.notebook-note footer,.notebook-note-toolbar{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .notebook-note footer{font-size:12px;flex-wrap:wrap;color:var(--ink-muted)}
 .notebook-note-title-row{display:flex;align-items:center;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line-strong)}
@@ -97,5 +96,38 @@ html[data-theme="dark"] .notebook-note-toolbar button[aria-pressed="true"]{backg
 .notebook-note-body .tiptap pre code{background:transparent;padding:0}
 .notebook-note-body .tiptap ul,.notebook-note-body .tiptap ol{padding-left:26px}
 .notebook-note-body .tiptap hr{border:0;border-top:1px solid var(--line-strong);margin:20px 0}
-@media(max-width:700px){.notebook-note{top:70px;bottom:12px}.notebook-actions button{min-height:38px}}
+
+/* Dark Mode WCAG AA (>= 4.5:1) cho tab Nguồn, bộ đếm chat và cửa sổ ghi chú */
+html[data-theme="dark"] .notebook-sources{background:#131c2e;color:#eef4fc}
+html[data-theme="dark"] .notebook-summary{background:#1b2a44;border-color:#44618d;color:#f1f5f9}
+html[data-theme="dark"] .notebook-actions button,
+html[data-theme="dark"] .notebook-source-tools button,
+html[data-theme="dark"] .notebook-choose-btn{background:#1e2d47;border-color:#44618d;color:#f1f5f9}
+html[data-theme="dark"] .notebook-actions button:hover:not(:disabled),
+html[data-theme="dark"] .notebook-source-tools button:hover:not(:disabled),
+html[data-theme="dark"] .notebook-choose-btn:hover:not(:disabled){background:#273b5e;color:#ffffff}
+html[data-theme="dark"] .notebook-drop{background:#162238;border-color:#52709e;color:#eef4fc}
+html[data-theme="dark"] .notebook-drop small{color:#cbd5e1}
+html[data-theme="dark"] .notebook-group-title,
+html[data-theme="dark"] .notebook-group-count{color:#cbd5e1}
+html[data-theme="dark"] .notebook-source-row{background:#1a263d;border-color:#3b5278;color:#f1f5f9}
+html[data-theme="dark"] .notebook-source-row:hover,
+html[data-theme="dark"] .notebook-source-row:focus-within{background:#223352;border-color:#5a7db0}
+html[data-theme="dark"] .notebook-source-name{color:#f1f5f9}
+html[data-theme="dark"] .notebook-source-badge{background:#243656;border-color:#52709e;color:#e2ecf8}
+html[data-theme="dark"] .notebook-source-badge[data-channel="sgk"],
+html[data-theme="dark"] .notebook-source-badge[data-channel="sample"]{background:#1e3a5f;border-color:#60a5fa;color:#dbeafe}
+html[data-theme="dark"] .notebook-source-badge[data-channel="community"]{background:#422006;border-color:#f59e0b;color:#fde68a}
+html[data-theme="dark"] .notebook-source-badge[data-channel="yccd"]{background:#2e1065;border-color:#a78bfa;color:#ede9fe}
+html[data-theme="dark"] .sidebar .notebook-source-row .notebook-row-tool{background:transparent;border:0;color:#e2ecf8}
+html[data-theme="dark"] .sidebar .notebook-source-row .notebook-row-tool:hover{background:#273b5e;color:#ffffff}
+html[data-theme="dark"] .notebook-empty{color:#cbd5e1}
+html[data-theme="dark"] .notebook-chat-count{background:#1a263d;border-color:#44618d;color:#f1f5f9}
+html[data-theme="dark"] .notebook-chat-count[data-count="0"]{color:#cbd5e1}
+html[data-theme="dark"] .notebook-note{background:#131c2e;border-color:#44618d;color:#f1f5f9}
+html[data-theme="dark"] .notebook-note header button{color:#f1f5f9;background:#1e2d47;border-color:#44618d}
+html[data-theme="dark"] .notebook-note-title-row [data-note-saving],
+html[data-theme="dark"] .notebook-note footer{color:#cbd5e1}
+html[data-theme="dark"] .notebook-note-toolbar select option{background:#131c2e;color:#f1f5f9}
+@media(max-width:700px){.notebook-note{top:56px;bottom:12px}.notebook-actions button{min-height:38px}}
 @media(prefers-reduced-motion:reduce){.notebook-note{transition:none}}
