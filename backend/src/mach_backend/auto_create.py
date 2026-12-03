@@ -27,7 +27,7 @@ from mach_backend.agy_cli_model import (
     AgyCliModel,
     resolve_agy_effort,
 )
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, option_text_key
 from mach_backend.ai_questions import (
     MAX_MATRIX_QUESTIONS,
     BlindQuestion,
@@ -838,8 +838,7 @@ def verify_auto_questions(
                 )
             else:
                 norm_opts = [
-                    " ".join(re.sub(r"^\s*[A-Da-d][.)]\s*", "", str(o)).casefold().split())
-                    for o in opts
+                    option_text_key(re.sub(r"^\s*[A-Da-d][.)]\s*", "", str(o))) for o in opts
                 ]
                 if len(set(norm_opts)) != 4:
                     issues.append(

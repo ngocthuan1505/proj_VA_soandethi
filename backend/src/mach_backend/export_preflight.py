@@ -13,7 +13,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from mach_backend.ai_contract import AIError, validate_math_markers, validate_math_structure
+from mach_backend.ai_contract import (
+    AIError,
+    option_text_key,
+    validate_math_markers,
+    validate_math_structure,
+)
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.exam_spec_export import (
     _add_q4,
@@ -1532,7 +1537,7 @@ def audit_export_preflight(
                     }
                 )
             else:
-                normalized_opts = {" ".join(opt.split()).casefold() for opt in raw_options}
+                normalized_opts = {option_text_key(opt) for opt in raw_options}
                 if len(normalized_opts) != len(raw_options):
                     warnings.append(
                         {

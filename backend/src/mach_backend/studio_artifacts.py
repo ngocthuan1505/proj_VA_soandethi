@@ -15,7 +15,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, option_text_key
 from mach_backend.ai_safety import sanitize_json_latex_escapes
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.source_policy import collect_status_map, require_citable_source
@@ -386,7 +386,7 @@ def _validate_generated_payload(kind: StudioKind, payload: Any) -> dict[str, Any
             and isinstance(options, list)
             and len(options) >= 2
             and all(isinstance(o, str) and o.strip() for o in options)
-            and len({o.strip().casefold() for o in options}) == len(options)
+            and len({option_text_key(o) for o in options}) == len(options)
             and type(q.get("answer")) is int
             and 0 <= q["answer"] < len(options)
         ):

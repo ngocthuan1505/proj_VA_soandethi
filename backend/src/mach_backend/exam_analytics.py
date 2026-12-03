@@ -12,7 +12,12 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field
 
-from mach_backend.ai_contract import AIError, validate_math_markers, validate_math_structure
+from mach_backend.ai_contract import (
+    AIError,
+    option_text_key,
+    validate_math_markers,
+    validate_math_structure,
+)
 
 LEVEL_LABELS: tuple[str, str, str, str] = (
     "Nhận biết",
@@ -507,8 +512,7 @@ def _parse_canonical_option_number(raw_opt: str) -> Fraction | None:
 def _normalize_option_text(raw_opt: str) -> str:
     cleaned = _OPT_PREFIX_RE.sub("", unicodedata.normalize("NFC", str(raw_opt or ""))).strip()
     cleaned = cleaned.replace("$", "").replace(r"\(", "").replace(r"\)", "")
-    cleaned = re.sub(r"\s+", "", cleaned).casefold()
-    return cleaned
+    return option_text_key(cleaned)
 
 
 def _detect_multiple_valid_options(question: dict[str, Any], qtype: str) -> tuple[int, int] | None:
