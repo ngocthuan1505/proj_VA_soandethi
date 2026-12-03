@@ -2,7 +2,7 @@
 
 Hỗ trợ đầy đủ 4 dạng câu hỏi THPT/THCS:
 - `mcq` -> `multichoice` (một đáp án đúng `fraction="100"`, các phương án nhiễu `fraction="0"`)
-- `truefalse` -> `matching` (4 ý chọn Đúng/Sai, giữ tổng điểm của cả câu khi nhập Moodle)
+- `truefalse` -> ghép cặp nếu chia đều điểm, chọn tổ hợp bốn ý nếu chấm theo bậc
 - `short` -> `shortanswer` (tách biến thể `;` / `|`, hỗ trợ dấu thập phân `,` và `.`)
 - `essay` -> `essay` (kèm `<graderinfo>` chứa bảng barem chấm và lời giải tham khảo)
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from itertools import product
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -460,9 +461,23 @@ def _render_mcq_question(
         )
     ans_idx = _resolve_mcq_answer_index(question, options, idx)
     q_html = context_html + _text_to_moodle_html(stem)
+    choices = [(opt, 100 if i == ans_idx else 0) for i, opt in enumerate(options)]
+    return _single_choice_xml(idx, stem, q_html, points, feedback_html, tags_xml, choices)
+
+
+def _single_choice_xml(
+    idx: int,
+    stem: str,
+    q_html: str,
+    points: float,
+    feedback_html: str,
+    tags_xml: str,
+    choices: list[tuple[str, int]],
+    *,
+    shuffle: bool = True,
+) -> str:
     answer_nodes: list[str] = []
-    for opt_idx, opt_text in enumerate(options):
-        fraction = "100" if opt_idx == ans_idx else "0"
+    for opt_text, fraction in choices:
         opt_html = (
             _text_to_moodle_html(opt_text) or f"<p>{_format_plain_with_math_inline(opt_text)}</p>"
         )
@@ -483,8 +498,8 @@ def _render_mcq_question(
         "    <penalty>0.3333333</penalty>\n"
         "    <hidden>0</hidden>\n"
         "    <single>true</single>\n"
-        "    <shuffleanswers>true</shuffleanswers>\n"
-        "    <answernumbering>ABCD</answernumbering>\n"
+        f"    <shuffleanswers>{str(shuffle).lower()}</shuffleanswers>\n"
+        f"    <answernumbering>{'ABCD' if shuffle else 'none'}</answernumbering>\n"
         f"{answers_block}\n"
         f"{tags_xml}"
         "  </question>"
@@ -509,6 +524,21 @@ def _render_truefalse_question(
             http_status=422,
         )
     truths = _resolve_truefalse_truths(question, len(options), idx)
+    q_html = context_html + _text_to_moodle_html(stem)
+    if question.get("scoringMode") == "cv7991_graduated":
+        statements = "".join(
+            f"<li>{_format_plain_with_math_inline(option)}</li>" for option in options
+        )
+        q_html += f'<ol type="a">{statements}</ol><p>Chọn kết quả theo thứ tự a, b, c, d.</p>'
+        fractions = (0, 10, 25, 50, 100)
+        choices = []
+        for response in product((True, False), repeat=4):
+            correct_count = sum(actual == key for actual, key in zip(response, truths, strict=True))
+            label = " · ".join("Đúng" if value else "Sai" for value in response)
+            choices.append((label, fractions[correct_count]))
+        return _single_choice_xml(
+            idx, stem, q_html, points, feedback_html, tags_xml, choices, shuffle=False
+        )
     sub_items: list[str] = []
     for sub_idx, (opt_text, is_true) in enumerate(zip(options, truths, strict=True)):
         letter = chr(ord("a") + sub_idx)
@@ -525,7 +555,6 @@ def _render_truefalse_question(
             f'    <subquestion format="html"><text></text>'
             f"<answer><text>{distractor}</text></answer></subquestion>\n"
         )
-    q_html = context_html + _text_to_moodle_html(stem)
     return (
         '  <question type="matching">\n'
         f"    <name><text>{_xml_escape(_build_question_name(idx, stem))}</text></name>\n"
