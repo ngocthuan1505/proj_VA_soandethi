@@ -325,7 +325,10 @@ def test_slow_blueprint_leaves_time_to_attempt_generation(tmp_path):
     assert store.get("state")["value"]["exams"][0]["questions"] == []
 
 
-def test_be07_budget_or_timeout_stops_cleanly_without_placeholder_questions(tmp_path) -> None:
+@pytest.mark.parametrize(
+    "failure", ["provider_timeout", "invalid_response", "provider_unconfigured"]
+)
+def test_be07_partial_batch_keeps_only_questions_from_generator(tmp_path, failure) -> None:
     # A. Batch 2 hết timeout -> dừng sạch, giữ nguyên batch 1 đã xong, 0 câu placeholder giả
     store, exam_id = _make_store_and_exam(tmp_path, "be07-timeout")
     provider = AgentGeneration(
@@ -375,7 +378,9 @@ def test_be07_budget_or_timeout_stops_cleanly_without_placeholder_questions(tmp_
                     ensure_ascii=False,
                 ),
             }
-        raise AIError("provider_timeout", "Hết thời gian chờ ở lô 2.")
+        if failure == "invalid_response":
+            return {"model": "test", "questions": []}
+        raise AIError(failure, "Lô hai chưa sinh được câu hỏi.")
 
     app = FastAPI()
     register_auto_create_routes(
@@ -400,7 +405,7 @@ def test_be07_budget_or_timeout_stops_cleanly_without_placeholder_questions(tmp_
         events = _parse_sse(res.text)
         assert not any(name == "complete" for name, _ in events)
         stopped = next(p for name, p in events if name == "early_stopped")
-        assert stopped["stoppedReason"] == "provider_timeout"
+        assert stopped["stoppedReason"] == failure
         assert stopped["placeholderFabricated"] is False
         assert stopped["saved"] is False
         assert stopped["passedCount"] == 4
@@ -414,7 +419,9 @@ def test_be07_budget_or_timeout_stops_cleanly_without_placeholder_questions(tmp_
         _, saved_exam = store.exam(exam_id)
         assert saved_exam["questions"] == []
 
-    # B. near_deadline() kích hoạt khi cạn maxModelCalls -> dừng sạch giữa các lô
+
+def test_be07_call_limit_stops_cleanly_between_batches(tmp_path):
+    # near_deadline() kích hoạt khi cạn maxModelCalls -> dừng sạch giữa các lô
     store2, exam_id2 = _make_store_and_exam(tmp_path, "be07-deadline")
     provider2 = AgentGeneration(
         store2,

@@ -9,6 +9,7 @@ Ngày 03/12/2026, thử yêu cầu tự soạn về cộng, trừ số thập ph
 | 2 câu | [Thêm sửa chọn kênh khi khởi động](wifi-2-sau.json) | 42,67 giây | 0 câu. Đã thử AGY, DeepSeek và Gemini rồi hết 8 lần gọi. |
 | 5 câu | [Sau hai sửa đổi](wifi-5.json), 90 giây/14 lần gọi | 89,00 giây | Gemini sinh cả 5, có câu đầu lúc 43,98 giây. |
 | 22 câu | [Sau hai sửa đổi](wifi-22.json), 240 giây/48 lần gọi | 240,30 giây | AGY sinh 8 câu, 14 câu từ mẫu máy. Câu đầu ở giây 62,11 thuộc lô mẫu. |
+| 22 câu | [Sửa lỗi lấy mẫu bù lô AI lỗi](wifi-22-sau-sua-loi-bu-cau.json), 240 giây/48 lần gọi | 131,84 giây | Dừng với 8 câu nháp từ AGY, 14 vị trí thiếu. Ba lô báo kênh không sẵn sàng. Không lưu vào đề và chưa giải độc lập. |
 
 Cả hai lượt 5 và 22 câu đều thiếu bản ghi giải độc lập M06 thành công. Ở lượt 22 câu có thêm một lượt sửa M09 thành công. Số câu ghi vào kho là 0 vì phép đo chỉ lấy đề xuất. Chưa kiểm chất lượng sư phạm, độ ổn định qua nhiều lượt hay đường truyền tại trường.
 
