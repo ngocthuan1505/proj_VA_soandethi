@@ -1910,3 +1910,15 @@ Giới hạn pha lập khung tối đa một phần tư thời gian của lượ
 ### 03/12/2026 · BE07 · Lô AI lỗi khi đang soạn đề
 
 Khi một kênh AI đã được cấu hình nhưng trả lỗi hoặc sai số câu, các lô thành công vẫn trả về làm bản nháp kèm số thứ tự gốc. API dừng và giữ đề đã lưu. Việc sinh câu mẫu toàn bộ vẫn dành cho chế độ ngoại tuyến. Hai ca tái hiện đỏ trước sửa gồm phản hồi rỗng và kênh báo chưa cấu hình. Sau sửa, 131 ca hồi quy đạt. Lượt thật Toán lớp 5 [22 câu](../testing/evidence/be07/wifi-22-sau-sua-loi-bu-cau.json) trả đúng 8 câu AGY sau 131,84 giây. Còn 14 câu thiếu, chưa chạy M06, đề gốc có 0 câu mới. Log ghi DeepSeek báo lỗi xác thực ở pha lập khung. BE07 đang làm.
+
+### 03/12/2026 · BE13 · Review di trú lịch sử Notebook
+
+Tú (`@2512716757-source`) phụ trách BE13. Thuận (`@ngocthuan1505`) review và sửa lỗi di trú phát hiện trong lượt này. Hai phép thử trên cơ sở dữ liệu đã lưu tái hiện lịch sử trống khi lỗi sao chép giữa chừng hoặc chỉ còn bảng đã đổi tên. Đã gói di trú trong giao dịch, phục hồi bảng dở dang khi mở lại, giữ lượt đã có ở bảng mới khi trùng khóa. Hai ca đều đọc lại được câu hỏi cũ. Chờ người khác review phần sửa này.
+
+### 03/12/2026 · BE14 · Review đáp án và phương án của Studio
+
+Trong lượt review, Thuận sửa hai lỗi của Studio. Nếu dữ kiện trùng chính câu nhiễu mặc định, bộ tạo trắc nghiệm cục bộ có thể lặp mãi tại một phương án. Bộ kiểm tra kết quả AI cũng từng chấp nhận chỉ số đáp án ngoài danh sách. Đã đổi sang duyệt hữu hạn, loại trùng và kiểm tra chỉ số đáp án trước khi lưu. Ca hồi quy phủ va chạm với câu mẫu, chỉ số ngoài danh sách, kiểu boolean và phương án trùng sau khi bỏ khoảng trắng. Cần review độc lập phần sửa.
+
+### 03/12/2026 · BE07 · Thử lại lô AI và giữ đúng dạng câu
+
+Một lượt soạn có lô thành công được phép thử lại mỗi lô gặp provider_unavailable tối đa một lần, dùng chung trần ban đầu. Lô đã thành công không gọi lại. Yêu cầu một dạng như “22 câu trắc nghiệm” nay có cùng ràng buộc khi lập khung bằng AI và khi dùng khung dự phòng. [Số đo Wi-Fi](../testing/evidence/be07/README.md): 22 câu trả 14 câu nháp trước khi hết ngân sách; lượt này đo trước sửa nhận dạng câu. Phép đo riêng sau sửa nhận dạng trả đủ 5 câu trắc nghiệm trong 88,84 giây, chưa có M06 thành công. BE07 còn mở.

@@ -8,12 +8,43 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from mach_backend.local_workspace import create_app
 from mach_backend.notebook_chat import ensure_chat_turns_schema, list_chat_turns, save_chat_turn
 
 ORIGIN = {"Origin": "http://testserver"}
+
+
+@pytest.mark.parametrize("already_renamed", [False, True])
+def test_reopen_chat_history_after_interrupted_migration(tmp_path, already_renamed):
+    path = tmp_path / "chat.db"
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE notebook_chat_turns (
+            turn_id TEXT PRIMARY KEY, owner_id TEXT, exam_id TEXT, user_text TEXT,
+            assistant_message TEXT, selected_sources_json TEXT, citations_json TEXT,
+            missing_evidence INTEGER, created_at REAL)""")
+        db.execute(
+            "INSERT INTO notebook_chat_turns VALUES (?,?,?,?,?,?,?,?,?)",
+            ("l1", "local", "exam-a", "Hỏi cũ", "Đáp cũ", "[]", "[]", 0, 1.0),
+        )
+    with sqlite3.connect(path) as db:
+        if already_renamed:
+            db.execute("ALTER TABLE notebook_chat_turns RENAME TO notebook_chat_turns_legacy_pk")
+        else:
+
+            def deny_copy(action, table, *_):
+                if action == sqlite3.SQLITE_INSERT and table == "notebook_chat_turns":
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            db.set_authorizer(deny_copy)
+            with pytest.raises(sqlite3.DatabaseError):
+                ensure_chat_turns_schema(db)
+    with sqlite3.connect(path) as reopened:
+        turns = list_chat_turns(reopened, owner_id="local", exam_id="exam-a")
+        assert [turn["userText"] for turn in turns] == ["Hỏi cũ"]
 
 
 def _seed_exam_with_two_sources(client: TestClient) -> tuple[str, dict[str, Any], dict[str, Any]]:
