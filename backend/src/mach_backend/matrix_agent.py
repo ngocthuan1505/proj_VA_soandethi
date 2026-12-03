@@ -15,6 +15,7 @@ from mach_backend.ai_contract import (
     AIError,
     BlockText,
     ContractModel,
+    option_text_key,
     validate_sources,
 )
 from mach_backend.ai_questions import (
@@ -295,8 +296,7 @@ def candidate_proposal(
                 "invalid_evidence", "Không lặp mã dẫn chứng trong cùng một câu.", ordinal
             )
         normalized_options = [
-            " ".join(re.sub(r"^\s*[A-Da-d][.)]\s*", "", option).casefold().split())
-            for option in item.options
+            option_text_key(re.sub(r"^\s*[A-Da-d][.)]\s*", "", option)) for option in item.options
         ]
         if slot.type in {"mcq", "truefalse"} and len(set(normalized_options)) != 4:
             raise CandidateQuestionError(
