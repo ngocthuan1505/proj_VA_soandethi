@@ -433,3 +433,30 @@ def test_be10_http_analyze_preserves_exam_data_quote_passages_docs_and_question_
         r_pass = client.post("/api/exams/analyze", json={"exam": exam_with_passages})
         assert r_pass.status_code == 200, r_pass.text
         assert not any(i["code"] == "missing_premise" for i in r_pass.json()["issues"])
+
+
+def test_scientific_case_and_word_boundaries_are_meaningful_on_the_pc_api(tmp_path):
+    questions = [
+        {"id": "hoa", "options": ["Co", "CO", "Cu", "C"]},
+        {"id": "ly", "options": ["1 mW", "1 MW", "1 W", "1 kW"]},
+        {"id": "anh", "options": ["a part", "apart", "part", "parts"]},
+        {"id": "toan", "options": ["$x$", "$X$", "$y$", "$z$"]},
+        {"id": "trung", "options": ["Cà phê", " Ca\u0300  phê ", "Cacao", "Trà"]},
+        {"id": "phan-so", "options": ["$0{,}5$", "50%", "1", "2"]},
+    ]
+    with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
+        response = client.post("/api/exams/analyze", json={"exam": {"questions": questions}})
+        preflight = client.post(
+            "/api/exports/preflight",
+            json={"exam": {"questions": [dict(q, type="mcq", answer=0) for q in questions]}},
+        )
+    response.raise_for_status()
+    flagged = {
+        issue["questionId"]
+        for issue in response.json()["issues"]
+        if issue["code"] == "multiple_valid_options"
+    }
+    assert flagged == {"trung", "phan-so"}
+    preflight.raise_for_status()
+    warnings = preflight.json()["warnings"]
+    assert {w["questionId"] for w in warnings if w["code"] == "duplicate_options"} == {"trung"}
