@@ -1756,6 +1756,42 @@ def _apply_exam_to_store(
         return next_rev, True
 
 
+def recommended_budget_for_question_count(slot_count: int) -> dict[str, Any]:
+    """Đề xuất trần thời gian và số lượt gọi AI theo cỡ đề (2 / 5 / 22 / >22 câu)."""
+    count = max(1, int(slot_count or 1))
+    if count <= 2:
+        return {
+            "tier": "small_2",
+            "slotCount": count,
+            "recommendedTimeoutSeconds": 45,
+            "recommendedMaxCalls": 8,
+            "recommendedBatchCalls": 4,
+        }
+    if count <= 5:
+        return {
+            "tier": "short_5",
+            "slotCount": count,
+            "recommendedTimeoutSeconds": 90,
+            "recommendedMaxCalls": 14,
+            "recommendedBatchCalls": 6,
+        }
+    if count <= 22:
+        return {
+            "tier": "standard_22",
+            "slotCount": count,
+            "recommendedTimeoutSeconds": 240,
+            "recommendedMaxCalls": 48,
+            "recommendedBatchCalls": 8,
+        }
+    return {
+        "tier": "large_60",
+        "slotCount": count,
+        "recommendedTimeoutSeconds": 360,
+        "recommendedMaxCalls": 80,
+        "recommendedBatchCalls": 10,
+    }
+
+
 def register_auto_create_routes(
     app: FastAPI,
     store: Any = None,
@@ -1914,6 +1950,8 @@ def register_auto_create_routes(
             models_used: list[str] = []
             fallback_used = False
             repair_rounds = 0
+            total_calls = 0
+            retry_count = 0
 
             def _record_model(model_name: str | None) -> None:
                 cleaned = str(model_name or "").strip()
@@ -1923,11 +1961,18 @@ def register_auto_create_routes(
             async with active_lock:
                 run_log = RunLog(Path(log_root) / "auto-create-logs" / str(uuid4()))
                 ext_policy = getattr(active_provider, "extended_policy", None)
-                max_calls = int(getattr(ext_policy, "maxModelCalls", 40) or 40)
-                timeout_sec = int(getattr(ext_policy, "timeoutSeconds", 300) or 300)
-                budget = ExtendedCallBudget(
-                    max(12, min(240, max_calls)), max(60, min(7200, timeout_sec))
+                raw_max_calls = getattr(ext_policy, "maxModelCalls", None)
+                raw_timeout_sec = getattr(ext_policy, "timeoutSeconds", None)
+                max_calls = (
+                    max(1, min(240, int(raw_max_calls))) if raw_max_calls is not None else 40
                 )
+                timeout_sec = (
+                    max(1.0, min(7200.0, float(raw_timeout_sec)))
+                    if raw_timeout_sec is not None
+                    else 300.0
+                )
+                budget = ExtendedCallBudget(max_calls, timeout_sec)
+                deadline_reserve = min(15.0, max(0.5, float(budget.seconds) * 0.1))
                 cost_tracker = (
                     active_provider.build_cost_tracker()
                     if active_provider is not None
@@ -1950,9 +1995,13 @@ def register_auto_create_routes(
                         async def invoke_ai(
                             task_purpose: str, req_body: dict[str, Any]
                         ) -> dict[str, Any]:
+                            nonlocal total_calls
                             if active_agent_call is not None:
-                                res = active_agent_call(task_purpose, req_body)
-                                out = await res if inspect.isawaitable(res) else res
+                                budget.spend()
+                                total_calls += 1
+                                async with asyncio.timeout(budget.remaining()):
+                                    res = active_agent_call(task_purpose, req_body)
+                                    out = await res if inspect.isawaitable(res) else res
                                 if isinstance(out, dict):
                                     _record_model(
                                         out.get("model")
@@ -1965,6 +2014,7 @@ def register_auto_create_routes(
                                     return out
                                 raise AIError("invalid_response", "Phản hồi model không hợp lệ.")
                             if router is not None and has_live:
+                                total_calls += 1
                                 out = await router(
                                     task_purpose, req_body, remaining_time=budget.remaining
                                 )
@@ -1982,6 +2032,7 @@ def register_auto_create_routes(
                             )
 
                         # ===== PHA 1: PLAN =====
+                        plan_started = time.perf_counter()
                         active_tier_label = (
                             "AGY CLI (ưu tiên)"
                             if getattr(active_provider, "agy_available", False)
@@ -2029,9 +2080,14 @@ def register_auto_create_routes(
                         )
                         plan = None
                         # Hợp đồng đề xuất cơ cấu qua AI chỉ nhận tối đa 30 câu.
-                        if (plan_req.count or 0) <= AUTO_AI_PLANNING_MAX_QUESTIONS:
+                        if (
+                            plan_req.count or 0
+                        ) <= AUTO_AI_PLANNING_MAX_QUESTIONS and not budget.near_deadline(
+                            reserve_seconds=deadline_reserve
+                        ):
                             try:
-                                async with asyncio.timeout(150):
+                                plan_limit = max(1.0, min(150.0, float(budget.remaining())))
+                                async with asyncio.timeout(plan_limit):
                                     plan = await propose_structure(
                                         plan_req,
                                         lambda _p, b: invoke_ai(M03_EXAM_BLUEPRINT, b),
@@ -2044,6 +2100,8 @@ def register_auto_create_routes(
                                     "invalid_matrix",
                                     "ollama_unavailable",
                                     "connection_error",
+                                    "call_budget",
+                                    "timeout",
                                 }:
                                     raise
                         plan_fallback = plan is None
@@ -2051,6 +2109,7 @@ def register_auto_create_routes(
                             plan = deterministic_exam_blueprint(plan_req)
                             fallback_used = True
                             _record_model(orch_model)
+                        plan_seconds = round(time.perf_counter() - plan_started, 3)
 
                         matrix_rows: list[dict[str, Any]] = list(plan["matrix"])
                         slots = matrix_slots(matrix_rows)
@@ -2093,11 +2152,14 @@ def register_auto_create_routes(
                                 "totalQuestions": len(slots),
                                 "notes": str(plan.get("notes") or ""),
                                 "fallbackLocal": plan_fallback,
+                                "seconds": plan_seconds,
                             },
                         )
 
                         # ===== PHA 2: SWARM (SONG SONG asyncio.gather + Semaphore(3)) =====
+                        swarm_started = time.perf_counter()
                         batches = partition_auto_batches(slots)
+                        recommended_budget = recommended_budget_for_question_count(len(slots))
                         yield _sse_frame(
                             "thought",
                             {
@@ -2130,6 +2192,10 @@ def register_auto_create_routes(
                         collected_by_index: dict[int, dict[str, Any]] = {}
                         completed_count = 0
                         generation_by_slot: dict[int, dict[str, str]] = {}
+                        batch_timings: list[dict[str, Any]] = []
+                        first_question_seconds: float | None = None
+                        budget_stopped = False
+                        stop_reason = ""
 
                         wrapped_sources = [
                             {
@@ -2145,10 +2211,31 @@ def register_auto_create_routes(
                         async def _run_batch(
                             batch_idx: int, batch_items: list[tuple[int, ExamSlot]]
                         ) -> None:
-                            nonlocal completed_count, fallback_used
+                            nonlocal completed_count, fallback_used, first_question_seconds
+                            nonlocal budget_stopped, stop_reason, retry_count
                             async with semaphore:
                                 has_hard = any(slot.level >= 2 for _, slot in batch_items)
                                 micro_task = M05_GEN_HARD if has_hard else M04_GEN_STANDARD
+                                if budget_stopped or budget.near_deadline(
+                                    reserve_seconds=deadline_reserve
+                                ):
+                                    budget_stopped = True
+                                    stop_reason = stop_reason or "near_deadline"
+                                    batch_timings.append(
+                                        {
+                                            "batchIndex": batch_idx + 1,
+                                            "microTask": micro_task,
+                                            "slotCount": len(batch_items),
+                                            "seconds": 0.0,
+                                            "attempts": 0,
+                                            "retries": 0,
+                                            "status": f"stopped_{stop_reason}",
+                                            "model": "",
+                                            "providerFamily": "",
+                                        }
+                                    )
+                                    return
+                                batch_started = time.perf_counter()
                                 matrix_topic, matrix_level_label = format_batch_matrix_labels(
                                     [slot for _, slot in batch_items], _LEVEL_LABELS
                                 )
@@ -2243,6 +2330,9 @@ def register_auto_create_routes(
                                 }
                                 used_model = used_family = ""
                                 batch_questions: list[dict[str, Any]] = []
+                                batch_attempts = 1
+                                batch_retries = 0
+                                allow_offline_template = False
                                 try:
                                     raw_res = await invoke_ai(micro_task, req_body)
                                     used_model = str(raw_res.get("model") or "")
@@ -2267,14 +2357,64 @@ def register_auto_create_routes(
                                             )
                                     else:
                                         fallback_used = True
-                                except (
-                                    AIError,
-                                    TimeoutError,
-                                    httpx.HTTPError,
-                                    OSError,
-                                    ValueError,
-                                ):
+                                        allow_offline_template = (
+                                            not has_live and active_agent_call is None
+                                        )
+                                except AIError as err:
+                                    if err.code in {
+                                        "call_budget",
+                                        "timeout",
+                                        "provider_timeout",
+                                    }:
+                                        # KHÔNG tự bịa câu placeholder khi hết budget/timeout.
+                                        budget_stopped = True
+                                        stop_reason = stop_reason or err.code
+                                        batch_timings.append(
+                                            {
+                                                "batchIndex": batch_idx + 1,
+                                                "microTask": micro_task,
+                                                "slotCount": len(batch_items),
+                                                "seconds": round(
+                                                    time.perf_counter() - batch_started, 3
+                                                ),
+                                                "attempts": batch_attempts,
+                                                "retries": batch_retries,
+                                                "status": f"stopped_{err.code}",
+                                                "model": used_model,
+                                                "providerFamily": used_family,
+                                            }
+                                        )
+                                        return
                                     fallback_used = True
+                                    retry_count += 1
+                                    batch_retries += 1
+                                    allow_offline_template = (
+                                        err.code == "provider_unconfigured"
+                                        or (not has_live and active_agent_call is None)
+                                    )
+                                except TimeoutError:
+                                    budget_stopped = True
+                                    stop_reason = stop_reason or "timeout"
+                                    batch_timings.append(
+                                        {
+                                            "batchIndex": batch_idx + 1,
+                                            "microTask": micro_task,
+                                            "slotCount": len(batch_items),
+                                            "seconds": round(
+                                                time.perf_counter() - batch_started, 3
+                                            ),
+                                            "attempts": batch_attempts,
+                                            "retries": batch_retries,
+                                            "status": "stopped_timeout",
+                                            "model": used_model,
+                                            "providerFamily": used_family,
+                                        }
+                                    )
+                                    return
+                                except (httpx.HTTPError, OSError, ValueError):
+                                    fallback_used = True
+                                    retry_count += 1
+                                    batch_retries += 1
 
                                 if len(batch_questions) != len(batch_items):
                                     if strict_teacher:
@@ -2284,6 +2424,28 @@ def register_auto_create_routes(
                                             "tài liệu nguồn của giáo viên; hệ thống từ chối "
                                             "bịa câu hỏi ngoài nguồn.",
                                         )
+                                    if not allow_offline_template and (
+                                        budget_stopped
+                                        or budget.near_deadline(reserve_seconds=deadline_reserve)
+                                    ):
+                                        budget_stopped = True
+                                        stop_reason = stop_reason or "near_deadline"
+                                        batch_timings.append(
+                                            {
+                                                "batchIndex": batch_idx + 1,
+                                                "microTask": micro_task,
+                                                "slotCount": len(batch_items),
+                                                "seconds": round(
+                                                    time.perf_counter() - batch_started, 3
+                                                ),
+                                                "attempts": batch_attempts,
+                                                "retries": batch_retries,
+                                                "status": f"stopped_{stop_reason}",
+                                                "model": used_model,
+                                                "providerFamily": used_family,
+                                            }
+                                        )
+                                        return
                                     used_family, used_model = "local_template", "deterministic"
                                     _record_model(used_model)
                                     batch_questions = [
@@ -2297,9 +2459,12 @@ def register_auto_create_routes(
                                         for orig_idx, slot in batch_items
                                     ]
 
+                                accepted_questions: list[dict[str, Any]] = []
                                 for (orig_idx, _slot), question in zip(
                                     batch_items, batch_questions, strict=True
                                 ):
+                                    if orig_idx in collected_by_index:
+                                        continue
                                     generation_by_slot[orig_idx] = {
                                         "provider": used_family,
                                         "model": used_model,
@@ -2307,7 +2472,26 @@ def register_auto_create_routes(
                                     }
                                     question["generated"] = generation_by_slot[orig_idx]
                                     collected_by_index[orig_idx] = question
-                                completed_count += len(batch_questions)
+                                    accepted_questions.append(question)
+                                completed_count += len(accepted_questions)
+                                batch_sec = round(time.perf_counter() - batch_started, 3)
+                                if first_question_seconds is None and accepted_questions:
+                                    first_question_seconds = round(
+                                        time.perf_counter() - started_at, 3
+                                    )
+                                batch_timings.append(
+                                    {
+                                        "batchIndex": batch_idx + 1,
+                                        "microTask": micro_task,
+                                        "slotCount": len(batch_items),
+                                        "seconds": batch_sec,
+                                        "attempts": batch_attempts,
+                                        "retries": batch_retries,
+                                        "status": "ok",
+                                        "model": used_model,
+                                        "providerFamily": used_family,
+                                    }
+                                )
                                 await queue.put(
                                     (
                                         "batch",
@@ -2320,9 +2504,11 @@ def register_auto_create_routes(
                                             "slotCount": len(batch_items),
                                             "completedCount": completed_count,
                                             "totalSlots": len(slots),
+                                            "seconds": batch_sec,
+                                            "firstQuestionSeconds": first_question_seconds,
                                             "matrixTopic": matrix_topic,
                                             "matrixLevelLabel": matrix_level_label,
-                                            "questions": batch_questions,
+                                            "questions": accepted_questions,
                                         },
                                     )
                                 )
@@ -2346,6 +2532,86 @@ def register_auto_create_routes(
                             ev_name, ev_data = item
                             yield _sse_frame(ev_name, ev_data)
                         await swarm_task
+                        swarm_seconds = round(time.perf_counter() - swarm_started, 3)
+
+                        if budget_stopped or len(collected_by_index) < len(slots):
+                            partial_questions = [
+                                collected_by_index[idx] for idx in sorted(collected_by_index)
+                            ]
+                            for q in partial_questions:
+                                q["approvalStatus"] = "draft"
+                            stopped_reason = stop_reason or "budget_exhausted"
+                            elapsed_partial = round(time.perf_counter() - started_at, 3)
+                            ordered_batch_timings = sorted(
+                                batch_timings, key=lambda item: item["batchIndex"]
+                            )
+                            partial_timings = {
+                                "planSeconds": plan_seconds,
+                                "swarmSeconds": swarm_seconds,
+                                "firstQuestionSeconds": first_question_seconds,
+                                "blindSolveSeconds": 0.0,
+                                "applySeconds": 0.0,
+                                "elapsedSeconds": elapsed_partial,
+                                "totalCalls": total_calls,
+                                "retries": retry_count,
+                                "batchTimings": ordered_batch_timings,
+                                "recommendedBudget": recommended_budget,
+                            }
+                            if active_provider is not None and hasattr(
+                                active_provider, "save_job_checkpoint"
+                            ):
+                                active_provider.save_job_checkpoint(
+                                    str(uuid4()),
+                                    exam_id=str(exam_id),
+                                    stage=f"auto_create_{stopped_reason}",
+                                    micro_task=M04_GEN_STANDARD,
+                                    passed_questions=partial_questions,
+                                    total_slots=len(slots),
+                                    elapsed_seconds=elapsed_partial,
+                                )
+                            yield _sse_frame(
+                                "step",
+                                {
+                                    "phase": "swarm",
+                                    "status": "early_stopped",
+                                    "completedCount": len(partial_questions),
+                                    "totalSlots": len(slots),
+                                    "totalBatches": len(batches),
+                                    "seconds": swarm_seconds,
+                                    "stoppedReason": stopped_reason,
+                                },
+                            )
+                            yield _sse_frame(
+                                "early_stopped",
+                                {
+                                    "examId": str(exam_id),
+                                    "stoppedReason": stopped_reason,
+                                    "passedCount": len(partial_questions),
+                                    "totalSlots": len(slots),
+                                    "missingSlots": len(slots) - len(partial_questions),
+                                    "partialQuestions": partial_questions,
+                                    "questions": partial_questions,
+                                    "placeholderFabricated": False,
+                                    "saved": False,
+                                    "timings": partial_timings,
+                                    "stats": {
+                                        "modelsUsed": models_used,
+                                        "elapsedSeconds": elapsed_partial,
+                                        "planSeconds": plan_seconds,
+                                        "swarmSeconds": swarm_seconds,
+                                        "firstQuestionSeconds": first_question_seconds,
+                                        "blindSolveSeconds": 0.0,
+                                        "applySeconds": 0.0,
+                                        "totalCalls": total_calls,
+                                        "retries": retry_count,
+                                        "batchCount": len(batches),
+                                        "batchTimings": ordered_batch_timings,
+                                        "fallbackUsed": fallback_used,
+                                        "recommendedBudget": recommended_budget,
+                                    },
+                                },
+                            )
+                            return
 
                         ordered_questions = [collected_by_index[idx] for idx in range(len(slots))]
                         yield _sse_frame(
@@ -2355,6 +2621,8 @@ def register_auto_create_routes(
                                 "status": "done",
                                 "completedCount": len(ordered_questions),
                                 "totalBatches": len(batches),
+                                "seconds": swarm_seconds,
+                                "firstQuestionSeconds": first_question_seconds,
                             },
                         )
 
@@ -2388,7 +2656,10 @@ def register_auto_create_routes(
                             grade=exam_grade,
                         )
                         while issues and repair_rounds < AUTO_CREATE_MAX_REPAIR_ROUNDS:
+                            if budget.near_deadline(reserve_seconds=deadline_reserve):
+                                break
                             repair_rounds += 1
+                            retry_count += 1
                             yield _sse_frame(
                                 "verify",
                                 {
@@ -2537,12 +2808,23 @@ def register_auto_create_routes(
                                 grade=exam_grade,
                             )
 
+                        blind_started = time.perf_counter()
                         by_family: dict[str, list[dict[str, Any]]] = {}
                         for idx, question in enumerate(ordered_questions):
                             origin = generation_by_slot[idx]
                             question["generated"] = origin
                             by_family.setdefault(origin["modelFamily"], []).append(question)
                         for family, group in by_family.items():
+                            if budget.near_deadline(reserve_seconds=deadline_reserve):
+                                for q in group:
+                                    _gp, q_gm, q_gf = _question_generator_meta(
+                                        q, default_family=family
+                                    )
+                                    q["independentCheck"] = _local_independent_check(
+                                        q, generator_family=q_gf, generator_model=q_gm
+                                    )
+                                continue
+                            total_calls += 1
                             await _run_auto_independent_checks(
                                 group,
                                 wrapped_sources,
@@ -2556,6 +2838,7 @@ def register_auto_create_routes(
                                 budget=budget,
                                 record_model=_record_model,
                             )
+                        blind_solve_seconds = round(time.perf_counter() - blind_started, 3)
                         mismatch_issues = _collect_independent_mismatch_issues(ordered_questions)
                         report_issues = [*issues, *mismatch_issues]
 
@@ -2623,6 +2906,7 @@ def register_auto_create_routes(
                             return
 
                         # ===== PHA 4: APPLY =====
+                        apply_started = time.perf_counter()
                         yield _sse_frame(
                             "step",
                             {
@@ -2672,6 +2956,23 @@ def register_auto_create_routes(
                             )
                             return
 
+                        apply_seconds = round(time.perf_counter() - apply_started, 3)
+                        elapsed_sec = round(time.perf_counter() - started_at, 3)
+                        ordered_batch_timings = sorted(
+                            batch_timings, key=lambda item: item["batchIndex"]
+                        )
+                        timings_report = {
+                            "planSeconds": plan_seconds,
+                            "swarmSeconds": swarm_seconds,
+                            "firstQuestionSeconds": first_question_seconds,
+                            "blindSolveSeconds": blind_solve_seconds,
+                            "applySeconds": apply_seconds,
+                            "elapsedSeconds": elapsed_sec,
+                            "totalCalls": total_calls,
+                            "retries": retry_count,
+                            "batchTimings": ordered_batch_timings,
+                            "recommendedBudget": recommended_budget,
+                        }
                         yield _sse_frame(
                             "step",
                             {
@@ -2679,6 +2980,7 @@ def register_auto_create_routes(
                                 "status": "done",
                                 "savedRevision": saved_revision,
                                 "persistedToStore": persisted_to_store,
+                                "seconds": apply_seconds,
                             },
                         )
                         yield _sse_frame(
@@ -2700,16 +3002,26 @@ def register_auto_create_routes(
                                 "issueCount": len(mismatch_issues),
                                 "mismatchCount": len(mismatch_issues),
                                 "message": summary_text,
+                                "timings": timings_report,
                                 "stats": {
                                     "modelsUsed": models_used,
                                     "orchestratorModel": orch_model,
                                     "fastModel": fast_model,
                                     "elapsedSeconds": elapsed_sec,
+                                    "planSeconds": plan_seconds,
+                                    "swarmSeconds": swarm_seconds,
+                                    "firstQuestionSeconds": first_question_seconds,
+                                    "blindSolveSeconds": blind_solve_seconds,
+                                    "applySeconds": apply_seconds,
+                                    "totalCalls": total_calls,
+                                    "retries": retry_count,
                                     "batchCount": len(batches),
+                                    "batchTimings": ordered_batch_timings,
                                     "repairRounds": repair_rounds,
                                     "fallbackUsed": fallback_used,
                                     "mismatchCount": len(mismatch_issues),
                                     "maxConcurrency": AUTO_CREATE_MAX_CONCURRENCY,
+                                    "recommendedBudget": recommended_budget,
                                 },
                             },
                         )
