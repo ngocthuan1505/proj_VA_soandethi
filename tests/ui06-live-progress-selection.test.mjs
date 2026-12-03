@@ -235,6 +235,25 @@ test('UI06 Unit: hủy giữa chừng và requireApproval giữ nguyên đề ch
   assert.equal(cancelRes.code, 'cancelled');
   assert.deepEqual(exam.questions, beforeCancel);
 
+  const partial=[{id:'r7',ordinal:7,stem:'Câu AI sinh được',type:'mcq'}];
+  for(const requireApproval of [false,true]){
+    const stopped=await runAutoCreateExam(ctx,'Soạn 8 câu Toán',{
+      consentGiven:true,requireApproval,
+      fetchImpl:async()=>sseStreamResponse([
+        'event: early_stopped\ndata: '+JSON.stringify({
+          stoppedReason:'invalid_response',totalSlots:8,partialQuestions:partial
+        })+'\n\n'
+      ]),
+    });
+    assert.equal(stopped.code,'early_stopped');
+    assert.equal(stopped.reason,'invalid_response');
+    assert.deepEqual(stopped.partialQuestions,partial);
+    assert.match(stopped.error,/1\/8 câu/);
+    assert.match(stopped.error,/chưa hợp lệ/);
+    assert.equal(changeCalls,1);
+    assert.deepEqual(exam.questions,beforeCancel);
+  }
+
   // Kiểm thẻ renderAutoCreateCardHTML hiện bản nháp & nút áp dụng khi awaitingApproval
   const cardHtml = renderAutoCreateCardHTML({
     status: 'review',

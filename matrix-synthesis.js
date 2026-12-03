@@ -647,7 +647,7 @@ export function renderAutoCreateCardHTML(state){
  const approvalBtns=state?.awaitingApproval
   ?'<button type="button" class="primary" data-action="auto-create-apply">✓ Áp bản nháp vào đề chính</button><button type="button" data-action="auto-create-discard">Giữ đề cũ</button>'
   :'';
- const retryBtn=!state?.running&&!state?.complete&&!state?.needsConsent&&(state?.status==='error'||state?.status==='cancelled')
+ const retryBtn=!state?.running&&!state?.complete&&!state?.needsConsent&&['error','cancelled','early_stopped'].includes(state?.status)
   ?'<button type="button" class="primary" data-action="auto-create-retry">Thử lại</button>'
   :'';
  const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}${approvalBtns}${retryBtn}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
@@ -687,6 +687,7 @@ export async function streamAutoCreateExam(examId,payload,{fetchImpl=fetch,signa
     throw err;
    }
    if(rec.type==='complete')completeData=rec.data;
+   if(rec.type==='early_stopped')completeData={...rec.data,status:'early_stopped'};
   }
  };
  while(true){
@@ -845,7 +846,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
      if(data.message)state.statusText=data.message;
      else if(data.phase==='plan'&&data.status==='done')state.statusText=`Đã lập ma trận ${data.totalQuestions||''} câu · ${data.subject||''} ${data.grade||''}`.trim();
      else if(data.phase==='swarm'&&data.status==='done')state.statusText=`Đã sinh xong ${data.completedCount||0} câu từ ${data.totalBatches||0} lô song song`;
-     else if(data.phase==='goal'&&data.status==='done')state.statusText=`Đã kiểm định đạt 10 điểm (${data.repairRounds||0} vòng tự sửa)`;
+     else if(data.phase==='goal'&&data.status==='done')state.statusText=data.ok===false?'Bộ kiểm tra còn ghi nhận vấn đề.':`Đã kiểm tra cấu trúc đề (${data.repairRounds||0} vòng tự sửa)`;
      else if(data.phase==='apply'&&data.status==='done')state.statusText='Đang nạp lên trang A4…';
      if(data.phase==='plan'&&data.status==='done'){
       upsertThought({id:'plan-done',kind:'thinking',title:`Chốt ma trận ${data.totalQuestions||''} câu`.trim(),detail:state.statusText});
@@ -886,7 +887,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
     }else if(type==='verify'&&data){
      state.statusText=data.repairing
       ?`Đang tự sửa vòng ${data.round||1} (${data.issueCount||0} mục cần chuẩn hóa)…`
-      :`Kiểm định đạt: ${data.totalQuestions||0} câu · ${data.totalPoints??10} điểm`;
+      :data.ok===false?`Cần kiểm tra lại ${data.issueCount||0} mục trong đề.`:`Đã kiểm tra cấu trúc: ${data.totalQuestions||0} câu · ${data.totalPoints??10} điểm`;
      upsertThought({id:`verify-${data.round||1}`,kind:'thinking',title:data.repairing?`Tự sửa vòng ${data.round||1}`:'Kiểm định chất lượng đề',detail:state.statusText});
      paint();
     }
@@ -894,6 +895,20 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
   });
 
   if(ctx.exam()?.id!==examId)throw new Error('Đã chuyển sang đề khác trong lúc AI đang soạn.');
+  if(complete.status==='early_stopped'){
+   state.running=false;
+   state.status='early_stopped';
+   state.phases.swarm='error';
+   state.totalSlots=complete.totalSlots??state.totalSlots;
+   const partial=complete.partialQuestions??complete.questions??[];
+   state.draftQuestions=mergePreviewQuestions([],partial);
+   state.completedCount=state.draftQuestions.length;
+   const reasons={invalid_response:'AI trả về lô câu hỏi chưa hợp lệ.',provider_unconfigured:'Kênh AI chưa sẵn sàng.',provider_unavailable:'Kênh AI chưa phản hồi.',provider_timeout:'Đã hết thời gian chờ AI.',timeout:'Đã hết thời gian chờ AI.',near_deadline:'Đã tới giới hạn của lượt sinh đề.',call_budget:'Đã hết số lần gọi AI cho lượt này.'};
+   state.statusText=`Đã dừng ở ${state.completedCount}/${state.totalSlots} câu. Đề chính được giữ nguyên.`;
+   state.error=reasons[complete.stoppedReason]||'AI chưa hoàn thành lượt soạn đề.';
+   paint();
+   return {ok:false,code:'early_stopped',reason:complete.stoppedReason,error:state.statusText+' '+state.error,partialQuestions:partial};
+  }
   if(Array.isArray(complete.questions)&&complete.questions.length){
    state.draftQuestions=mergePreviewQuestions(state.draftQuestions,complete.questions.map((q,idx)=>({...q,ordinal:Number(q.ordinal)||idx+1})));
   }
