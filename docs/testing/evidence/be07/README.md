@@ -10,6 +10,8 @@ Ngày 03/12/2026, thử yêu cầu tự soạn về cộng, trừ số thập ph
 | 5 câu | [Sau hai sửa đổi](wifi-5.json), 90 giây/14 lần gọi | 89,00 giây | Gemini sinh cả 5, có câu đầu lúc 43,98 giây. |
 | 22 câu | [Sau hai sửa đổi](wifi-22.json), 240 giây/48 lần gọi | 240,30 giây | AGY sinh 8 câu, 14 câu từ mẫu máy. Câu đầu ở giây 62,11 thuộc lô mẫu. |
 | 22 câu | [Sửa lỗi lấy mẫu bù lô AI lỗi](wifi-22-sau-sua-loi-bu-cau.json), 240 giây/48 lần gọi | 131,84 giây | Dừng với 8 câu nháp từ AGY, 14 vị trí thiếu. Ba lô báo kênh không sẵn sàng. Không lưu vào đề và chưa giải độc lập. |
+| 22 câu | [Thử lại lô gặp lỗi kết nối](wifi-22-thu-lai-lo.json), 240 giây/48 lần gọi | 239,62 giây | Sinh được 14 câu. Hai lô còn lại thử hai lần/lô rồi dừng vì hết thời gian chờ hoặc số lần gọi. Đề chính giữ nguyên. Phép đo này chưa phân loại dạng câu đầu ra. |
+| 5 câu | [Đối chiếu đúng dạng giáo viên yêu cầu](wifi-5-dung-dang-cau.json), 90 giây/14 lần gọi | 88,84 giây | Gemini sinh đủ 5/5 câu trắc nghiệm. Log có M05 thành công, chưa ghi nhận M06 thành công. |
 
 Cả hai lượt 5 và 22 câu đều thiếu bản ghi giải độc lập M06 thành công. Ở lượt 22 câu có thêm một lượt sửa M09 thành công. Số câu ghi vào kho là 0 vì phép đo chỉ lấy đề xuất. Chưa kiểm chất lượng sư phạm, độ ổn định qua nhiều lượt hay đường truyền tại trường.
 

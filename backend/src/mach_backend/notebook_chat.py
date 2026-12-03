@@ -438,31 +438,60 @@ def finalize_grounded_reply(
     return message, citations
 
 
-def ensure_chat_turns_schema(db: sqlite3.Connection) -> None:
-    db.execute(_CREATE_TURNS_SQL)
+def _chat_turn_key(db: sqlite3.Connection) -> tuple[str, ...]:
     cols = db.execute("PRAGMA table_info(notebook_chat_turns)").fetchall()
-    pk_cols = tuple(
+    return tuple(
         str(col[1])
         for col in sorted((c for c in cols if int(c[5] or 0) > 0), key=lambda c: int(c[5]))
     )
-    if pk_cols and pk_cols != _EXPECTED_TURNS_PK:
-        # Di trú an toàn từ lược đồ cũ (PRIMARY KEY (turn_id)) sang khóa kép
-        # (owner_id, exam_id, turn_id) để Đề B ghi trùng turn_id không xóa lịch sử Đề A.
-        db.execute("DROP TABLE IF EXISTS notebook_chat_turns_legacy_pk")
-        db.execute("ALTER TABLE notebook_chat_turns RENAME TO notebook_chat_turns_legacy_pk")
-        db.execute(_CREATE_TURNS_SQL)
-        db.execute(
-            """
-            INSERT OR IGNORE INTO notebook_chat_turns (
-                turn_id, owner_id, exam_id, user_text, assistant_message,
-                selected_sources_json, citations_json, missing_evidence, created_at
-            )
-            SELECT turn_id, owner_id, exam_id, user_text, assistant_message,
-                   selected_sources_json, citations_json, missing_evidence, created_at
-            FROM notebook_chat_turns_legacy_pk
-            """
+
+
+def ensure_chat_turns_schema(db: sqlite3.Connection) -> None:
+    db.execute(_CREATE_TURNS_SQL)
+    legacy_table = "notebook_chat_turns_legacy_pk"
+
+    def has_legacy() -> bool:
+        return (
+            db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (legacy_table,)
+            ).fetchone()
+            is not None
         )
-        db.execute("DROP TABLE notebook_chat_turns_legacy_pk")
+
+    if _chat_turn_key(db) != _EXPECTED_TURNS_PK or has_legacy():
+        # Phải bắt đầu giao dịch trước ALTER. sqlite3 chỉ tự bắt đầu trước DML.
+        outer = db.in_transaction
+        db.execute("SAVEPOINT migrate_turns" if outer else "BEGIN IMMEDIATE")
+        try:
+            sources = []
+            if _chat_turn_key(db) != _EXPECTED_TURNS_PK:
+                db.execute(
+                    "ALTER TABLE notebook_chat_turns RENAME TO notebook_chat_turns_migrating"
+                )
+                db.execute(_CREATE_TURNS_SQL)
+                sources.append("notebook_chat_turns_migrating")
+            if has_legacy():
+                sources.append(legacy_table)
+            columns = (
+                "turn_id, owner_id, exam_id, user_text, assistant_message, "
+                "selected_sources_json, citations_json, missing_evidence, created_at"
+            )
+            for source in sources:
+                db.execute(
+                    f"INSERT INTO notebook_chat_turns ({columns}) SELECT {columns} "
+                    f"FROM {source} WHERE true ON CONFLICT(owner_id, exam_id, turn_id) DO NOTHING"
+                )
+                db.execute(f"DROP TABLE {source}")
+            db.execute(_CREATE_TURNS_IDX_SQL)
+        except sqlite3.Error:
+            if outer:
+                db.execute("ROLLBACK TO migrate_turns")
+                db.execute("RELEASE migrate_turns")
+            else:
+                db.rollback()
+            raise
+        db.execute("RELEASE migrate_turns" if outer else "COMMIT")
+        return
     db.execute(_CREATE_TURNS_IDX_SQL)
 
 

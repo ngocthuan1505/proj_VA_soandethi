@@ -89,6 +89,9 @@ async def measure(directory, count, network):
                 report.update(
                     terminal=event,
                     questionCount=len(data.get("questions", [])),
+                    questionTypes=dict(
+                        Counter(q.get("type", "unknown") for q in data.get("questions", []))
+                    ),
                     timings=data.get("timings"),
                     code=data.get("code") or data.get("stoppedReason"),
                     fallbackUsed=(data.get("stats") or {}).get("fallbackUsed"),
@@ -160,6 +163,7 @@ if __name__ == "__main__":
         and any(role in result["successfulRoles"] for role in ("M04_GEN_STANDARD", "M05_GEN_HARD"))
         and result.get("questionCount") == args.count
         and result["questionsInModelBatches"] == args.count
+        and result.get("questionTypes") == {"mcq": args.count}
         and result["storedQuestions"] == 0
         else 1
     )
