@@ -2,6 +2,12 @@
 
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 · UI01, UI04 trên nhánh bàn soạn
+
+Hai luồng đã kiểm bằng Chrome và FastAPI trên PC. Giáo viên xem và sửa từng bước lời giải, lưu lại đúng danh sách. Quay từ Trang chủ về Soạn đề tiếp tục đúng đề đang mở. Gặp xung đột lưu nền vẫn hiện cảnh báo và cho tải bản nháp. Khi gộp câu có công thức và bảng, Undo/Redo và tải lại giữ UUID, phiên bản và dữ liệu nguồn. Đã chạy 367/367 ca JS, kiểm UI04 riêng và check-team.
+
+AGY Hydrogen và DeepSeek v4.1 Flash giải độc lập bài phân số tự tạo, đều ra 9/2. Với đáp án lưu cố ý đổi thành 7/2, hai chiều đều báo lệch. Cặp lời giải thực và thời gian từng lần gọi nằm trong [fixture kiểm UI01](../../tests/fixtures/ui01-giai-cheo-phan-so.json). E2E mở lại hai cột trên PC 1280×720 và kiểm bản học sinh ẩn lời giải. Đây là một ca đo. UI01 và UI04 chờ review độc lập.
+
 ### 02/12/2026 · Chốt Gate 1 (sửa ổn định xuất đề t6, đóng sạch Chrome/FastAPI t7 & tối ưu render Chrome)
 
 - **Nguyên nhân & sửa tận gốc:**

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn, execFileSync} from 'node:child_process';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import fs from 'node:fs';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
@@ -17,25 +17,7 @@ import {
 import {dualSolutionGridHTML} from '../reference.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const PYTHON_EXE = path.join(root, 'backend', '.venv', 'Scripts', 'python.exe');
-const SHOT_PATH = process.env.UI01_SCREENSHOT_PATH
-  || 'C:\\Users\\nguye\\.gemini\\antigravity\\brain\\06a3daee-11f1-4cb5-9708-a8624b7f2538\\ui01-dual-solution-1280x720.png';
-
-function stopProcess(proc) {
-  if (!proc || proc.killed || proc.exitCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => resolve();
-    proc.once('exit', done);
-    if (process.platform === 'win32' && proc.pid) {
-      try {
-        execFileSync('taskkill', ['/pid', String(proc.pid), '/f', '/t'], {stdio: 'ignore'});
-      } catch {}
-    } else {
-      try { proc.kill('SIGKILL'); } catch {}
-    }
-    setTimeout(done, 1500);
-  });
-}
+const SHOT_PATH = process.env.UI01_SCREENSHOT_PATH || path.join(root, 'outputs', 'ui01-dual-solution-1280x720.png');
 
 test('UI01 Unit: extractApiErrorMessage xử lý đủ biến thể FastAPI detail & không lộ [object Object]', () => {
   assert.equal(extractApiErrorMessage({detail: 'Không tìm thấy đề.'}), 'Không tìm thấy đề.');
@@ -165,43 +147,14 @@ test('UI01 Unit: dualSolutionGridHTML khớp BE02 verdict, modelFamily, short Ka
 
 test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hành động sửa/kiểm/sinh lại câu và ảnh chụp', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-ui01-'));
-  const port = 44200 + Math.floor(Math.random() * 1000);
-  const base = `http://127.0.0.1:${port}`;
-  const pythonBin = fs.existsSync(PYTHON_EXE) ? PYTHON_EXE : 'python';
-  const server = spawn(
-    pythonBin,
-    ['-m', 'uvicorn', 'mach_backend.local_workspace:app', '--app-dir', path.join(root, 'backend', 'src'), '--host', '127.0.0.1', '--port', String(port)],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        MACH_DATA_DIR: dataDir,
-        PYTHONPATH: [path.join(root, 'backend', 'src'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
-        NO_PROXY: '127.0.0.1,localhost',
-        PYTHONIOENCODING: 'utf-8',
-      },
-      stdio: 'ignore',
-      windowsHide: true,
-    },
-  );
-
+  const server = await startWorkspaceServer(dataDir);
+  const {base} = server;
   let browser;
   const cleanup = async () => {
-    await browser?.close().catch(() => {});
-    await stopProcess(server);
+    try { await browser?.close(); } finally { await server.stop(); }
   };
 
   try {
-    let up = false;
-    for (let i = 0; i < 80; i++) {
-      try {
-        const res = await fetch(`${base}/api/status`);
-        if (res.ok) { up = true; break; }
-      } catch {}
-      await new Promise((r) => setTimeout(r, 150));
-    }
-    assert.ok(up, 'Backend không khởi động trong thời gian chờ');
-
     const examId = 'exam-ui01-dual';
     const q1Id = '11111111-1111-4111-8111-111111111111';
     const q2Id = '22222222-2222-4222-8222-222222222222';
@@ -299,6 +252,21 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
       redo: [],
       appliedPrefs: [],
     };
+
+    const livePair = JSON.parse(await fs.promises.readFile(
+      new URL('./fixtures/ui01-giai-cheo-phan-so.json', import.meta.url), 'utf8'));
+    const {agy, deepseek} = livePair.providers;
+    const liveId = '44444444-4444-4444-8444-444444444444';
+    seedExam.questions.push({
+      id: liveId, v: 1, type: 'short', stem: '(x - 2)/3 = 5/6',
+      answerKnown: true, answerText: agy.answer, explanation: agy.solution,
+      generated: {provider: 'agy', model: agy.model, modelFamily: 'gemini'},
+      independentCheck: {
+        provider: 'deepseek', model: deepseek.model, modelFamily: 'deepseek',
+        answer: deepseek.answer, solution: deepseek.solution,
+        verdict: livePair.comparison.agy_original, matched: true, uncertain: false,
+      },
+    });
 
     const kvPut = await fetch(`${base}/api/kv`, {
       method: 'PUT',
@@ -415,6 +383,11 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
     // Teacher view
     await page.locator('.ux-view-tabs [data-action="view-teacher"]').first().click();
     await page.locator(`#q-${q1Id} .dual-solution-grid`).waitFor({state: 'visible'});
+
+    const liveGrid = page.locator(`#q-${liveId} .dual-solution-grid`);
+    assert.ok((await liveGrid.locator('.is-author').innerText()).includes(agy.solution));
+    assert.ok((await liveGrid.locator('.is-independent').innerText()).includes(deepseek.solution));
+    assert.ok((await liveGrid.innerText()).includes(deepseek.model));
 
     // A1 trên câu 3 (không dual-grid): chỉ 1 khối Markdown+KaTeX sạch, không raw **Bước 1:**, click mở Tiptap -> Xong quay lại view
     const q3Area = page.locator(`#q-${q3Id} .answer-area`);
