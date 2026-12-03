@@ -78,8 +78,17 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             )
     app.state.workspaces = workspaces = {}
     active_requests: dict[str, int] = {}
+    active_ai_slots = 0
     max_workspaces = max(2, int(os.environ.get("MACH_TEAM_MAX_WORKSPACES", "32")))
     start_lock = asyncio.Lock()
+
+    def _job_limit_response(
+        message: str = "Chờ tác vụ AI đang chạy hoàn tất.",
+    ) -> JSONResponse:
+        return JSONResponse(
+            {"error": message, "code": "job_limit", "message": message},
+            409,
+        )
 
     def account_info(current):
         return {
@@ -160,9 +169,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
             if not (is_public_room_path(request.url.path) and _team_lan_rooms_enabled()):
                 return JSONResponse({"error": "Chế độ nhóm này chỉ dùng tại máy."}, 403)
-        if request.method not in {"GET", "HEAD", "OPTIONS"} and origin != str(
-            request.base_url
-        ).rstrip("/"):
+        base_origin = str(request.base_url).rstrip("/")
+        allowed_origins = {base_origin.lower()}
+        if os.environ.get("MACH_TEAM_HTTPS") == "1" and base_origin.lower().startswith("http://"):
+            allowed_origins.add("https://" + base_origin[len("http://") :].lower())
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and (
+            not isinstance(origin, str) or origin.lower() not in allowed_origins
+        ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
         length = request.headers.get("content-length", "0")
         limit = 8192 if request.url.path.startswith("/api/account/") else 30 * 1024 * 1024
@@ -392,7 +405,9 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 return
             changing = path == "/api/config" and request.method == "POST"
             starting = request.method == "POST" and (
-                path.endswith("/proposals/generate")
+                path.endswith("/proposals")
+                or path.endswith("/proposals/generate")
+                or path.endswith("/matrix/approve")
                 or path.endswith("/agent/auto-create")
                 or path.endswith("/check")
                 or path
@@ -506,16 +521,26 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                     if not active_requests[current["id"]]:
                         del active_requests[current["id"]]
 
+            nonlocal active_ai_slots
+            acquired_slot = False
             if changing or starting:
+                rejected = False
                 async with start_lock:
-                    if any(item.state.ai_busy() for item in workspaces.values()):
-                        await JSONResponse(
-                            {"error": "Chờ tác vụ AI đang chạy hoàn tất.", "code": "job_limit"}, 409
-                        )(scope, receive, send)
+                    if active_ai_slots > 0 or any(
+                        item.state.ai_busy() for item in workspaces.values()
+                    ):
+                        rejected = True
                     else:
-                        await run()
-            else:
+                        active_ai_slots += 1
+                        acquired_slot = True
+                if rejected:
+                    await _job_limit_response()(scope, receive, send)
+                    return
+            try:
                 await run()
+            finally:
+                if acquired_slot:
+                    active_ai_slots = max(0, active_ai_slots - 1)
 
     app.mount("/", Dispatch())
     return app
