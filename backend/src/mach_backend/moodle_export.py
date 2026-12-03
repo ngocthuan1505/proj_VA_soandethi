@@ -40,6 +40,14 @@ _LATEX_MATH_RE = re.compile(
 )
 _XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _NUMERIC_COMMA_RE = re.compile(r"^[+-]?\d+,\d+$")
+_NUMERIC_DOT_RE = re.compile(r"^[+-]?\d+\.\d+$")
+_SHORT_NUMERIC_INNER_RE = re.compile(r"^(?:[+-]?\d+(?:[.,]\d+)?%?|[+-]?\d+\s*/\s*[+-]?\d+)$")
+_LEVEL_TAGS_VI: dict[str, str] = {
+    "0": "Nhận biết",
+    "1": "Thông hiểu",
+    "2": "Vận dụng",
+    "3": "Vận dụng cao",
+}
 _LEADING_Q_NUM_RE = re.compile(
     r"^(?:Câu|Bài)\s+\d+(?:\s*\([^()\n]* · [^()\n]*\))?\s*[:.]\s+",
     re.IGNORECASE,
@@ -319,10 +327,15 @@ def _render_general_feedback_html(question: dict[str, Any]) -> str:
 
 def _render_tags_xml(question: dict[str, Any]) -> str:
     tags: list[str] = []
-    for raw in (question.get("topic") or question.get("chapter"), question.get("level")):
-        val = str(raw or "").strip()
-        if val and val not in tags:
-            tags.append(val)
+    topic_val = str(question.get("topic") or question.get("chapter") or "").strip()
+    if topic_val:
+        tags.append(topic_val)
+    raw_level = question.get("level")
+    if raw_level is not None and not isinstance(raw_level, bool):
+        level_key = str(raw_level).strip()
+        level_val = _LEVEL_TAGS_VI.get(level_key, level_key)
+        if level_val and level_val not in tags:
+            tags.append(level_val)
     if not tags:
         return ""
     tag_nodes = "".join(f"      <tag><text>{_xml_escape(t)}</text></tag>\n" for t in tags)
@@ -403,6 +416,29 @@ def _resolve_truefalse_truths(question: dict[str, Any], count: int, idx: int) ->
     return result
 
 
+def _unwrap_short_math_token(token: str) -> str:
+    """Bóc cặp $...$ / $$...$$ / \\(...\\) bọc ngoài đáp án số ngắn."""
+    cleaned = token.strip()
+    inner: str | None = None
+    if cleaned.startswith("$$") and cleaned.endswith("$$") and len(cleaned) > 4:
+        inner = cleaned[2:-2].strip()
+    elif (
+        cleaned.startswith("$")
+        and cleaned.endswith("$")
+        and len(cleaned) > 2
+        and "$" not in cleaned[1:-1]
+    ):
+        inner = cleaned[1:-1].strip()
+    elif cleaned.startswith(r"\(") and cleaned.endswith(r"\)") and len(cleaned) > 4:
+        inner = cleaned[2:-2].strip()
+    if inner is None:
+        return cleaned
+    plain = inner.replace("{,}", ",").replace(r"\%", "%").strip()
+    if _SHORT_NUMERIC_INNER_RE.fullmatch(plain):
+        return re.sub(r"\s*/\s*", "/", plain)
+    return cleaned
+
+
 def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
     if question.get("answerKnown") is False:
         raise AIError(
@@ -422,7 +458,7 @@ def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
         )
     variants: list[str] = []
     for part in short_answer_options(raw_str):
-        token = part.strip()
+        token = _unwrap_short_math_token(part)
         if not token:
             continue
         # Moodle hiểu dấu sao trần là ký tự đại diện, kể cả giữa hai thừa số.
@@ -433,6 +469,10 @@ def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
             dot_variant = token.replace(",", ".")
             if dot_variant not in variants:
                 variants.append(dot_variant)
+        elif _NUMERIC_DOT_RE.fullmatch(token):
+            comma_variant = token.replace(".", ",")
+            if comma_variant not in variants:
+                variants.append(comma_variant)
     if not variants:
         raise AIError(
             "missing_answer_key",

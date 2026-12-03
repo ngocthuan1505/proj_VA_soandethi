@@ -54,7 +54,7 @@ from mach_backend.word_export import (
     uses_table,
     watermark_image_bytes,
 )
-from mach_backend.word_math_read import paragraph_text
+from mach_backend.word_math_read import M, paragraph_text
 
 MAX_DOCUMENT = 15 * 1024 * 1024
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -63,6 +63,67 @@ PRESENTATION = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 SLIDE_PART = re.compile(r"ppt/slides/slide\d+\.xml")
+_PAGE_LABEL_PREFIX_RE = re.compile(r"(?i)\b(?:trang|tr|pages?|pp?)\s*\.?\s*")
+_PAGE_RANGE_JOIN_RE = re.compile(r"(?i)\s*(?:đến|tới|to)\s*")
+_MAX_UNBOUNDED_PAGE_SPAN = 1000
+
+
+def parse_page_range(raw: Any, *, max_page: int | None = None) -> list[int]:
+    """Chuẩn hóa phạm vi trang ('tr. 12–18', '2-4, 7', int hoặc list) thành danh sách tăng dần."""
+    if raw is None or isinstance(raw, bool):
+        return []
+    if max_page is not None and max_page < 1:
+        return []
+
+    pages: set[int] = set()
+
+    def _add_page(num: int) -> None:
+        if num >= 1 and (max_page is None or num <= max_page):
+            pages.add(num)
+
+    def _add_span(start: int, end: int) -> None:
+        if start > end:
+            return
+        lo = max(1, start)
+        hi = min(end, max_page) if max_page is not None else min(end, lo + _MAX_UNBOUNDED_PAGE_SPAN)
+        if lo <= hi:
+            pages.update(range(lo, hi + 1))
+
+    if isinstance(raw, int):
+        _add_page(raw)
+        return sorted(pages)
+
+    if isinstance(raw, float):
+        if raw.is_integer():
+            _add_page(int(raw))
+        return sorted(pages)
+
+    if isinstance(raw, (list, tuple, set)):
+        for item in raw:
+            pages.update(parse_page_range(item, max_page=max_page))
+        return sorted(pages)
+
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return []
+        cleaned = cleaned.replace("–", "-").replace("—", "-").replace("−", "-")
+        cleaned = _PAGE_LABEL_PREFIX_RE.sub(" ", cleaned)
+        cleaned = _PAGE_RANGE_JOIN_RE.sub("-", cleaned)
+        cleaned = cleaned.replace(";", ",").replace("|", ",")
+        for part in cleaned.split(","):
+            token = part.strip()
+            if not token:
+                continue
+            range_match = re.fullmatch(r"(\d+)\s*-\s*(\d+)", token)
+            if range_match:
+                _add_span(int(range_match.group(1)), int(range_match.group(2)))
+                continue
+            if token.isdigit():
+                _add_page(int(token))
+        return sorted(pages)
+
+    return []
 
 
 class Page(TypedDict):
@@ -282,6 +343,61 @@ def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str
     return warnings
 
 
+def _docx_paragraph_segments(node: ET.Element) -> list[str]:
+    """Tách đoạn Word theo ngắt trang `w:br[@w:type='page']` hoặc `w:lastRenderedPageBreak`."""
+    if node.tag == M + "oMath":
+        return [paragraph_text(node)]
+    if node.tag in {W + "t", M + "t"}:
+        return [node.text or ""]
+    if node.tag == W + "br":
+        if node.get(W + "type") == "page":
+            return ["", ""]
+        return ["\n"]
+    if node.tag == W + "lastRenderedPageBreak":
+        return ["", ""]
+    if node.tag == W + "tab":
+        return ["\t"]
+    parts = [""]
+    for child in node:
+        child_segs = _docx_paragraph_segments(child)
+        parts[-1] += child_segs[0]
+        if len(child_segs) > 1:
+            parts.extend(child_segs[1:])
+    return parts
+
+
+def _docx_pages_from_root(root: ET.Element) -> list[Page]:
+    """Tách văn bản `.docx` theo ngắt trang Word; không có ngắt trang thì giữ 1 trang."""
+    pages_lines: list[list[str]] = [[]]
+
+    def walk(el: ET.Element) -> None:
+        if el.tag == W + "p":
+            segs = _docx_paragraph_segments(el)
+            if len(segs) == 1:
+                pages_lines[-1].append(segs[0])
+            else:
+                if segs[0]:
+                    pages_lines[-1].append(segs[0])
+                for seg in segs[1:]:
+                    pages_lines.append([])
+                    if seg:
+                        pages_lines[-1].append(seg)
+            return
+        if el.tag == W + "lastRenderedPageBreak" or (
+            el.tag == W + "br" and el.get(W + "type") == "page"
+        ):
+            pages_lines.append([])
+            return
+        for child in el:
+            walk(child)
+
+    body = root.find(W + "body")
+    walk(body if body is not None else root)
+    while len(pages_lines) > 1 and not any(line.strip() for line in pages_lines[-1]):
+        pages_lines.pop()
+    return [{"number": idx, "text": "\n".join(lines)} for idx, lines in enumerate(pages_lines, 1)]
+
+
 def extract_text(name, data_url, *, keep_scan=False):
     if not isinstance(name, str) or not isinstance(data_url, str):
         raise AIError("invalid_document", "Tệp nguồn chưa hợp lệ.")
@@ -336,16 +452,19 @@ def extract_text(name, data_url, *, keep_scan=False):
                     ]
                     pages = []
                     slide_roots: list[tuple[int, ET.Element, str]] = []
-                    for number, root in parsed_parts:
-                        text = "\n".join(
-                            paragraph_text(p)
-                            if ext == ".docx"
-                            else "".join(t.text or "" for t in p.iter(DRAWING + "t"))
-                            for p in root.iter()
-                            if p.tag in {W + "p", DRAWING + "p"}
-                        )
-                        pages.append({"number": number, "text": text})
-                        slide_roots.append((number, root, text))
+                    if ext == ".docx":
+                        _, doc_root = parsed_parts[0]
+                        pages = _docx_pages_from_root(doc_root)
+                        slide_roots.append((1, doc_root, "\n".join(p["text"] for p in pages)))
+                    else:
+                        for number, root in parsed_parts:
+                            text = "\n".join(
+                                "".join(t.text or "" for t in p.iter(DRAWING + "t"))
+                                for p in root.iter()
+                                if p.tag in {W + "p", DRAWING + "p"}
+                            )
+                            pages.append({"number": number, "text": text})
+                            slide_roots.append((number, root, text))
                     warnings = _extract_zip_warnings(ext, slide_roots)
             except AIError:
                 raise
@@ -637,6 +756,9 @@ _STUDENT_REDACTED_QUESTION_FIELDS = frozenset(
         "isDraft",
         "aiNotes",
         "verification",
+        "source",
+        "sourceCitation",
+        "fromStudioArtifactId",
     }
 )
 _STUDENT_REDACTED_EXAM_FIELDS = frozenset(
