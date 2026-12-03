@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 04/12/2026 — BE10 · Rà phương án trùng trên PC
+
+- Phần sửa bổ sung của Thuận phân biệt `Co/CO`, `1 mW/1 MW`, `$x$/$X$` và `a part/apart`. Bàn soạn còn phân biệt thanh điệu tiếng Việt. Hai chuỗi chỉ khác cách mã hóa Unicode hoặc khoảng trắng thừa vẫn bị nhận diện trùng. API phân tích vẫn nhận ra `0,5` và `50%` tương đương.
+- Ca hồi quy gửi cùng bộ phương án đến `POST /api/exams/analyze` và `POST /api/exports/preflight`. Năm bộ pytest về BE10, sinh đề, ma trận, Studio và xuất bản đạt 69/69. Ruff, kiểm định dạng và ty đạt.
+- Nhánh bàn soạn có commit `a410fa1`. Ba bộ Node đạt 20/20, gồm hai luồng Chrome dùng FastAPI thật để kiểm ngân hàng, nhảy đến câu có cảnh báo và xuất đề. Ca phân tích cục bộ cũng kiểm câu cũ thiếu cả phiên bản và kết quả rà soát.
+- BE10 chờ @fiiwk21 kiểm độc lập theo phân công trên Sheet. Hai commit nằm trên nhánh phát triển.
+
 ### 03/12/2026 — BE04: Rubric nhận thức theo môn, kiểm câu cùng động từ khác mức và barem tự luận mở
 
 - **Nhánh & phụ trách:** `swarm/be-ai-w2` (trên nền `50569a7`), người thực hiện `@f-be-ai`.

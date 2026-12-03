@@ -1,6 +1,7 @@
 """Hợp đồng Sinh, Sửa và Kiểm trước bước xác nhận."""
 
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Literal
 from uuid import UUID
@@ -263,3 +264,8 @@ def validate_evidence(
             for source in job.sources
         ):
             raise AIError("invalid_evidence", "Trích dẫn không khớp phiên bản hoặc vị trí nguồn.")
+
+
+def option_text_key(text: str) -> str:
+    """Giữ dấu, ranh giới từ và chữ hoa trong ký hiệu như Co/CO hay mW/MW."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
