@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from copy import deepcopy
+from itertools import product
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -100,6 +101,29 @@ def _full_four_type_exam() -> dict[str, Any]:
             },
         ],
     }
+
+
+@pytest.mark.parametrize("truths", list(product((True, False), repeat=4)))
+def test_graduated_truefalse_grades_every_response(truths):
+    exam = _full_four_type_exam()
+    question = exam["questions"][1]
+    question.update(scoringMode="cv7991_graduated", truthValues=list(truths), points=2)
+    exam["questions"] = [question]
+    xml = ET.fromstring(export_exam_moodle_xml(exam, teacher=True, audience="teacher"))
+    exported = xml.findall("question")[1]
+    assert exported.attrib["type"] == "multichoice"
+    assert exported.findtext("defaultgrade") == "2"
+    assert exported.findtext("shuffleanswers") == "false"
+    assert (exported.findtext("questiontext/text") or "").count("<li>") == 4
+    scores = {}
+    for answer in exported.findall("answer"):
+        label = ET.fromstring(answer.findtext("text")).text
+        scores[label] = int(answer.attrib["fraction"])
+    assert len(scores) == 16
+    for response in product((True, False), repeat=4):
+        label = " · ".join("Đúng" if value else "Sai" for value in response)
+        matches = sum(a == b for a, b in zip(response, truths, strict=True))
+        assert scores[label] == (0, 10, 25, 50, 100)[matches]
 
 
 def test_be11_moodle_xml_valid_structure_all_four_types_grades_and_mathjax():
