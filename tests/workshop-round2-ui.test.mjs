@@ -335,13 +335,13 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Công cụ dạy học, Phòng thi và Phân tích chất lượng đề
+    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Ma trận & đặc tả và Phân tích chất lượng đề (bỏ Phòng thi)
     const railDirectCount = await page.locator('.design-rail > button').count();
     assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
     assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(
       buttons => buttons.map(button => button.dataset.action).sort()),
-      ['design-teaching-tools', 'exam-analytics', 'exam-rooms']);
+      ['design-teaching-tools', 'exam-analytics']);
     await page.locator('.design-rail .teaching-nav > summary').click();
     await page.locator('.teaching-nav-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
@@ -356,12 +356,19 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('.paper [data-action="toggle-web-admin-header"]').click();
     assert.equal(await page.locator('.paper .school-column').count(), 0);
 
-    // W2 & W3: student mode hides 100% dual-solution-grid; teacher mode shows Markdown+KaTeX + dual-solution-grid, no XSS
+    // W2 & W3 + UI03: student mode hides 100% dual-solution-grid & q-matrix-bar; header has 0 share buttons
+    assert.equal(await page.locator('header.top [data-action="share"]').count(), 0);
+    assert.equal(await page.locator('.paper .q-matrix-bar').count(), 0);
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 0);
     assert.ok(!(await page.locator('.paper').innerText()).includes('Giải độc lập:'));
 
     await page.locator('.ux-view-tabs [data-action="view-teacher"], [data-action="view-teacher"]').first().click();
     await page.locator('.paper .dual-solution-grid').first().waitFor({state: 'visible'});
+    assert.ok((await page.locator('.paper .q-more-actions').count()) >= 1);
+    assert.deepEqual(
+      await page.locator('#q-q-r2-1 .q-more-actions-menu button').evaluateAll(btns => btns.map(b => b.dataset.action)),
+      ['q-equivalent', 'q-change-level', 'q-generate-solution'],
+    );
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 2);
     assert.equal(await page.locator('.paper .solution-short-preview').count(), 0);
     assert.ok((await page.locator('.paper .dual-solution-col.is-author .katex').count()) >= 1);
