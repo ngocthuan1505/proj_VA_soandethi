@@ -372,6 +372,31 @@ try {
     await page.screenshot({path: path.join(shotDir, 'ui06-live-dark-1280x720.png')});
   }
 
+  // Soạn nhanh từ một bài SGK. Backend dừng sau một lô hợp lệ, trước khi duyệt.
+  await page.reload({waitUntil:'networkidle'});
+  await page.route('**/api/exams/*/agent/auto-create',route=>route.fulfill({
+    contentType:'text/event-stream',
+    body:'event: early_stopped\ndata: '+JSON.stringify({
+      stoppedReason:'invalid_response',totalSlots:8,passedCount:1,
+      partialQuestions:[{id:'partial-7',ordinal:7,type:'mcq',stem:'Câu thứ bảy trong bản nháp'}],
+    })+'\n\n',
+  }));
+  if(!await page.locator('[data-action="lesson-sources"]:visible').count()){
+    await page.locator('header [data-action="toggle-ai"]').first().click();
+  }
+  await page.locator('[data-action="lesson-sources"]:visible').first().click();
+  await page.locator('#lesson-picker .sgk-lesson-row').first().click();
+  await page.locator('#lesson-picker [data-sgk-quick-compose]').click();
+  const stoppedCard=page.locator('.auto-create-card[data-status="early_stopped"]');
+  await stoppedCard.waitFor();
+  assert.match(await stoppedCard.innerText(),/1\/8 câu/);
+  assert.match(await stoppedCard.innerText(),/Câu thứ bảy trong bản nháp/);
+  assert.match(await stoppedCard.innerText(),/chưa hợp lệ/);
+  assert.equal(await stoppedCard.locator('[data-action="auto-create-retry"]').count(),1);
+  assert.equal(await stoppedCard.locator('[data-action="auto-create-apply"]').count(),0);
+  assert.equal(await page.locator('.paper .question').count(),3);
+  assert.ok((await page.locator('.paper').innerText()).includes('Câu gốc 1'));
+
   assert.deepEqual(pageErrors, [], `Không được có lỗi JS trang: ${pageErrors.join('; ')}`);
   console.log('PASS UI06 browser: tiến trình sống SSE, ngắt/nối lại 0 trùng, hủy giữ nguyên đề chính, đổi Câu 1->3 cập nhật gợi ý Sáng & Tối.');
 } finally {
