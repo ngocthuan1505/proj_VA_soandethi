@@ -21,6 +21,7 @@ from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import GenerateJob
 from mach_backend.ai_router import structured_tool_request, structured_tool_response
 from mach_backend.ai_service import MAX_RESPONSE_BYTES, OllamaProvider
+from mach_backend.errors import sanitize_teacher_error_message
 from mach_backend.matrix_agent import run_matrix_agent, sha256_json
 
 API = "http://127.0.0.1:11434"
@@ -31,19 +32,17 @@ def _is_loopback(base_url: str) -> bool:
 
 
 def _ollama_timeout(base_url: str, budget, *, chat: bool) -> httpx.Timeout:
+    _ = chat
     remaining = budget.remaining() if budget else 300
     connect = min(remaining, 5) if budget else remaining
-    if chat and _is_loopback(base_url):
+    if _is_loopback(base_url):
         connect = min(connect, 0.8)
     return httpx.Timeout(remaining, connect=connect)
 
 
 def _ollama_error(exc: httpx.HTTPError, base_url: str, *, chat: bool) -> AIError:
-    if (
-        chat
-        and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
-        and _is_loopback(base_url)
-    ):
+    _ = chat
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)) and _is_loopback(base_url):
         return AIError(
             "provider_unavailable",
             "Chưa kết nối được Ollama trên máy này. Hãy mở Ollama "
@@ -51,7 +50,10 @@ def _ollama_error(exc: httpx.HTTPError, base_url: str, *, chat: bool) -> AIError
         )
     if isinstance(exc, httpx.TimeoutException):
         return AIError("provider_timeout", "Ollama quá thời gian xử lý; chuyển kênh dự phòng.")
-    return AIError("provider_unavailable", f"Không kết nối được Ollama: {exc}")
+    return AIError(
+        "provider_unavailable",
+        sanitize_teacher_error_message("provider_unavailable", f"Không kết nối được Ollama: {exc}"),
+    )
 
 
 class RunLog:
@@ -363,7 +365,7 @@ class LocalModel:
         }
         client = self.client or httpx.AsyncClient(trust_env=False, follow_redirects=False)
         owns_client = self.client is None
-        timeout = httpx.Timeout(self.budget.remaining(), connect=5) if self.budget else 300
+        timeout = _ollama_timeout(eff_base, self.budget, chat=False)
         data = bytearray()
         try:
             async with client.stream(
@@ -412,7 +414,10 @@ class LocalModel:
             raise AIError("provider_timeout", "Ollama Vision quá thời gian xử lý.") from None
         except httpx.HTTPError as exc:
             raise AIError(
-                "provider_unavailable", f"Không kết nối được Ollama Vision: {exc}"
+                "provider_unavailable",
+                sanitize_teacher_error_message(
+                    "provider_unavailable", f"Không kết nối được Ollama Vision: {exc}"
+                ),
             ) from None
         finally:
             if owns_client:

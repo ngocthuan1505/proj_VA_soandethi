@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractContextManager
+from copy import deepcopy
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -18,6 +20,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from mach_backend.ai_contract import AIError, option_text_key
 from mach_backend.ai_safety import sanitize_json_latex_escapes
 from mach_backend.ai_sources import is_teacher_owned_source
+from mach_backend.exam_analytics import _detect_multiple_valid_options
+from mach_backend.local_documents import parse_page_range
+from mach_backend.rich_patch import text_to_rich_doc
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 StudioKind = Literal["study_guide", "flashcards", "draft_quiz"]
@@ -67,6 +72,60 @@ class StudioCreateRequest(BaseModel):
     strictTeacherOnly: bool = False
 
 
+class StudioApplyQuizRequest(BaseModel):
+    """Payload đưa câu nháp hoặc thẻ hỏi–đáp từ Studio vào cuối đề thi."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    selectedIndices: list[int] | None = Field(default=None, max_length=200)
+    expectedRevision: int | None = Field(default=None, ge=1)
+    pointsPerQuestion: float = Field(default=0.25, gt=0.0, le=10.0)
+    defaultLevel: int = Field(default=0, ge=0, le=3)
+    teacher: bool = True
+    audience: str = "teacher"
+
+
+_QUESTION_BLOCK_FIELDS: tuple[str, ...] = (
+    "answer",
+    "answerText",
+    "explanation",
+    "figure",
+    "options",
+    "rubric",
+    "stem",
+    "truthValues",
+)
+
+
+def _resolve_studio_allowed_pages(
+    item: Mapping[str, Any],
+    server_doc: Mapping[str, Any] | None,
+    *,
+    source_id: str,
+    assistant_source_pages: Mapping[str, Any] | None,
+) -> set[int] | None:
+    if item.get("selectedPages") is not None:
+        return set(parse_page_range(item.get("selectedPages")))
+    raw_range = item.get("pageRange")
+    if raw_range is not None and (not isinstance(raw_range, str) or raw_range.strip()):
+        return set(parse_page_range(raw_range))
+    if (
+        isinstance(assistant_source_pages, Mapping)
+        and source_id in assistant_source_pages
+        and assistant_source_pages[source_id] is not None
+    ):
+        mapped = assistant_source_pages[source_id]
+        if not isinstance(mapped, str) or mapped.strip():
+            return set(parse_page_range(mapped))
+    if isinstance(server_doc, Mapping):
+        if server_doc.get("selectedPages") is not None:
+            return set(parse_page_range(server_doc.get("selectedPages")))
+        doc_range = server_doc.get("pageRange")
+        if doc_range is not None and (not isinstance(doc_range, str) or doc_range.strip()):
+            return set(parse_page_range(doc_range))
+    return None
+
+
 def ensure_studio_schema(db: sqlite3.Connection) -> None:
     """Bảo đảm bảng SQLite `studio_artifacts` tồn tại."""
     db.execute(_CREATE_STUDIO_SQL)
@@ -113,6 +172,8 @@ def _extract_source_facts(
         raw_items = [doc for doc in (exam.get("docs") or []) if isinstance(doc, dict)]
 
     status_map = collect_status_map(db, [*raw_items, *docs_by_id.values()])
+    raw_page_map = exam.get("assistantSourcePages")
+    assistant_source_pages = raw_page_map if isinstance(raw_page_map, Mapping) else None
 
     sources_meta: list[dict[str, Any]] = []
     facts: list[dict[str, Any]] = []
@@ -150,14 +211,26 @@ def _extract_source_facts(
         except (TypeError, ValueError):
             version = 1
 
+        allowed_pages = _resolve_studio_allowed_pages(
+            item,
+            server_doc,
+            source_id=sid,
+            assistant_source_pages=assistant_source_pages,
+        )
+        if allowed_pages is not None and not allowed_pages:
+            continue
+
         pages_collected: list[tuple[int, str, str]] = []
         raw_pages = item.get("pages")
         if isinstance(raw_pages, list) and raw_pages:
             for p_idx, p in enumerate(raw_pages, 1):
                 if isinstance(p, dict) and str(p.get("text") or "").strip():
+                    pno = int(p.get("number") or p_idx)
+                    if allowed_pages is not None and pno not in allowed_pages:
+                        continue
                     pages_collected.append(
                         (
-                            int(p.get("number") or p_idx),
+                            pno,
                             str(p.get("title") or "").strip(),
                             str(p["text"]).strip(),
                         )
@@ -173,21 +246,26 @@ def _extract_source_facts(
             if direct:
                 pno_raw = item.get("page") or item.get("pageNumber") or 1
                 pno = int(pno_raw) if str(pno_raw).strip().isdigit() else 1
-                pages_collected.append((pno, str(item.get("section") or "").strip(), direct))
+                if allowed_pages is None or pno in allowed_pages:
+                    pages_collected.append((pno, str(item.get("section") or "").strip(), direct))
             elif isinstance(server_doc, dict):
                 doc_pages = server_doc.get("pages")
                 if isinstance(doc_pages, list) and doc_pages:
                     for p_idx, p in enumerate(doc_pages, 1):
                         if isinstance(p, dict) and str(p.get("text") or "").strip():
+                            pno = int(p.get("number") or p_idx)
+                            if allowed_pages is not None and pno not in allowed_pages:
+                                continue
                             pages_collected.append(
                                 (
-                                    int(p.get("number") or p_idx),
+                                    pno,
                                     str(p.get("title") or "").strip(),
                                     str(p["text"]).strip(),
                                 )
                             )
                 elif isinstance(server_doc.get("text"), str) and server_doc["text"].strip():
-                    pages_collected.append((1, "", server_doc["text"].strip()))
+                    if allowed_pages is None or 1 in allowed_pages:
+                        pages_collected.append((1, "", server_doc["text"].strip()))
 
         if not pages_collected:
             continue
@@ -515,6 +593,205 @@ def list_studio_artifacts(
     return [_row_to_artifact(r) for r in rows]
 
 
+def _build_source_and_citation(
+    item: Mapping[str, Any],
+    sources_meta: list[dict[str, Any]],
+    *,
+    fallback_quote: str,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Dựng metadata nguồn (`source` và `sourceCitation`) gắn đúng trang/mục từ Studio."""
+    by_id = {
+        str(src.get("sourceId") or "").strip(): src
+        for src in sources_meta
+        if isinstance(src, Mapping) and str(src.get("sourceId") or "").strip()
+    }
+    raw_sid = str(item.get("sourceId") or item.get("docId") or "").strip()
+    matched = by_id.get(raw_sid) or (sources_meta[0] if sources_meta else {})
+    source_id = raw_sid or str(matched.get("sourceId") or "").strip()
+    source_name = str(item.get("sourceName") or matched.get("name") or "Tài liệu Studio").strip()
+    raw_ver = (
+        item.get("sourceVersion")
+        if item.get("sourceVersion") is not None
+        else matched.get("version")
+    )
+    try:
+        source_version = max(1, int(raw_ver)) if raw_ver is not None else 1
+    except (TypeError, ValueError):
+        source_version = 1
+    raw_page = item.get("page")
+    page_no = raw_page if type(raw_page) is int and raw_page >= 1 else 1
+    section = str(item.get("topic") or item.get("heading") or item.get("section") or "").strip()
+    location = (
+        f"{source_name} · {section} (trang {page_no})"
+        if section
+        else f"{source_name} (trang {page_no})"
+    )
+    quote = str(item.get("quote") or fallback_quote or "").strip()[:280]
+    source_obj: dict[str, Any] = {
+        "version": source_version,
+        "page": page_no,
+        "location": location,
+        "quote": quote,
+    }
+    if source_id:
+        source_obj["docId"] = source_id
+        source_obj["sourceId"] = source_id
+    if source_name:
+        source_obj["name"] = source_name
+    if section:
+        source_obj["section"] = section
+
+    citation_obj: dict[str, Any] = {
+        "sourceId": source_id,
+        "sourceName": source_name,
+        "sourceVersion": source_version,
+        "page": page_no,
+        "section": section,
+        "location": location,
+        "quote": quote,
+    }
+    return source_obj, citation_obj, section or source_name
+
+
+def _build_question_from_studio_item(
+    kind: str,
+    raw_item: Any,
+    *,
+    artifact_id: str,
+    sources_meta: list[dict[str, Any]],
+    points: float,
+    default_level: int,
+) -> dict[str, Any]:
+    if not isinstance(raw_item, Mapping):
+        raise AIError(
+            "invalid_question", "Mục học liệu Studio không đúng cấu trúc.", http_status=422
+        )
+
+    block_ids = {field: str(uuid4()) for field in _QUESTION_BLOCK_FIELDS}
+
+    if kind == "draft_quiz":
+        stem = str(raw_item.get("stem") or "").strip()
+        if not stem:
+            raise AIError(
+                "invalid_question",
+                "Câu trắc nghiệm Studio thiếu nội dung thân câu.",
+                http_status=422,
+            )
+        raw_options = raw_item.get("options")
+        if not isinstance(raw_options, list) or len(raw_options) < 2:
+            raise AIError(
+                "invalid_options",
+                "Câu trắc nghiệm cần có ít nhất 2 phương án.",
+                http_status=422,
+            )
+        if any(not isinstance(opt, str) or not opt.strip() for opt in raw_options):
+            raise AIError(
+                "invalid_options",
+                "Câu trắc nghiệm không được chứa phương án trống.",
+                http_status=422,
+            )
+        options = [opt.strip() for opt in raw_options]
+        raw_answer = raw_item.get("answer")
+        if type(raw_answer) is not int or not 0 <= raw_answer < len(options):
+            raise AIError(
+                "invalid_answer",
+                "Câu trắc nghiệm thiếu chỉ số đáp án hợp lệ.",
+                http_status=422,
+            )
+        dup = _detect_multiple_valid_options({"type": "mcq", "options": options}, "mcq")
+        if dup is not None:
+            i, j = dup
+            raise AIError(
+                "duplicate_options",
+                f"Câu trắc nghiệm có hai phương án trùng nội dung hoặc giá trị "
+                f"({chr(65 + i)} và {chr(65 + j)}).",
+                http_status=422,
+            )
+        explanation = str(raw_item.get("explanation") or "").strip()
+        raw_lvl = raw_item.get("level")
+        level = raw_lvl if type(raw_lvl) is int and 0 <= raw_lvl <= 3 else default_level
+        source_obj, citation_obj, default_topic = _build_source_and_citation(
+            raw_item,
+            sources_meta,
+            fallback_quote=explanation or options[raw_answer] or stem,
+        )
+        topic = str(raw_item.get("topic") or default_topic or "Studio").strip()[:120]
+        return {
+            "id": str(uuid4()),
+            "v": 1,
+            "type": "mcq",
+            "topic": topic,
+            "level": level,
+            "points": points,
+            "stem": stem,
+            "richDoc": text_to_rich_doc(stem),
+            "options": options,
+            "optionDocs": [text_to_rich_doc(opt) for opt in options],
+            "answer": raw_answer,
+            "answerText": "",
+            "truthValues": [],
+            "answerKnown": True,
+            "explanation": explanation,
+            "explanationDoc": text_to_rich_doc(explanation),
+            "source": source_obj,
+            "sourceCitation": citation_obj,
+            "blockIds": block_ids,
+            "check": None,
+            "approval": None,
+            "approvalStatus": "draft",
+            "verificationStatus": "unverified",
+            "fromStudioArtifactId": artifact_id,
+        }
+
+    if kind == "flashcards":
+        front = str(raw_item.get("front") or "").strip()
+        back = str(raw_item.get("back") or "").strip()
+        if not front or not back:
+            raise AIError(
+                "invalid_question",
+                "Thẻ hỏi–đáp thiếu nội dung câu hỏi hoặc đáp án.",
+                http_status=422,
+            )
+        source_obj, citation_obj, default_topic = _build_source_and_citation(
+            raw_item,
+            sources_meta,
+            fallback_quote=back,
+        )
+        topic = str(raw_item.get("topic") or default_topic or "Ôn tập Studio").strip()[:120]
+        return {
+            "id": str(uuid4()),
+            "v": 1,
+            "type": "short",
+            "topic": topic,
+            "level": default_level,
+            "points": points,
+            "stem": front,
+            "richDoc": text_to_rich_doc(front),
+            "options": [],
+            "optionDocs": [],
+            "answer": 0,
+            "answerText": back,
+            "truthValues": [],
+            "answerKnown": True,
+            "explanation": back,
+            "explanationDoc": text_to_rich_doc(back),
+            "source": source_obj,
+            "sourceCitation": citation_obj,
+            "blockIds": block_ids,
+            "check": None,
+            "approval": None,
+            "approvalStatus": "draft",
+            "verificationStatus": "unverified",
+            "fromStudioArtifactId": artifact_id,
+        }
+
+    raise AIError(
+        "unsupported_artifact_kind",
+        "Chỉ hỗ trợ đưa Bài trắc nghiệm nháp hoặc Thẻ hỏi–đáp vào đề.",
+        http_status=422,
+    )
+
+
 def register_studio_artifact_routes(
     app: FastAPI,
     store: Any,
@@ -651,5 +928,175 @@ def register_studio_artifact_routes(
                 )
         return JSONResponse(
             {"ok": True, "deletedId": artifact_id},
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @app.post("/api/exams/{exam_id}/studio/{artifact_id}/apply-quiz")
+    def apply_studio_quiz_to_exam(
+        exam_id: UUID,
+        artifact_id: str,
+        body: StudioApplyQuizRequest,
+        teacher_q: bool | None = Query(default=None, alias="teacher"),
+        audience_q: str | None = Query(default=None, alias="audience"),
+    ) -> JSONResponse:
+        effective_teacher = body.teacher if teacher_q is None else (body.teacher and teacher_q)
+        effective_audience = (
+            audience_q
+            if (audience_q is not None and audience_q.strip().lower() != "teacher")
+            else body.audience
+        )
+        _require_teacher_channel(teacher=effective_teacher, audience=effective_audience)
+        if not math.isfinite(body.pointsPerQuestion) or body.pointsPerQuestion <= 0:
+            raise AIError(
+                "invalid_request", "Điểm mỗi câu phải là số dương hợp lệ.", http_status=422
+            )
+        points = round(float(body.pointsPerQuestion), 2)
+
+        with store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            ensure_studio_schema(db)
+            row = db.execute(
+                """
+                SELECT id, exam_id, kind, title, payload_json, sources_json, created_at, updated_at
+                FROM studio_artifacts
+                WHERE id = ? AND owner_id = ? AND exam_id = ?
+                """,
+                (artifact_id, owner_id, str(exam_id)),
+            ).fetchone()
+            if row is None:
+                raise AIError(
+                    "artifact_not_found",
+                    "Không tìm thấy sản phẩm Studio trong đề hiện tại.",
+                    http_status=404,
+                )
+            artifact = _row_to_artifact(row)
+            kind = str(artifact.get("kind") or "")
+            if kind == "draft_quiz":
+                raw_items = artifact.get("questions")
+            elif kind == "flashcards":
+                raw_items = artifact.get("items")
+            else:
+                raise AIError(
+                    "unsupported_artifact_kind",
+                    "Đề cương ôn tập không chuyển trực tiếp thành câu hỏi; "
+                    "hãy chọn Bài trắc nghiệm nháp hoặc Thẻ hỏi–đáp.",
+                    http_status=422,
+                )
+            if not isinstance(raw_items, list) or not raw_items:
+                raise AIError(
+                    "invalid_question",
+                    "Sản phẩm Studio chưa có câu hỏi hoặc thẻ hợp lệ để đưa vào đề.",
+                    http_status=422,
+                )
+
+            if body.selectedIndices is None:
+                chosen_indices = list(range(len(raw_items)))
+            else:
+                if not body.selectedIndices:
+                    raise AIError(
+                        "invalid_request",
+                        "Hãy chọn ít nhất một câu từ Studio để đưa vào đề.",
+                        http_status=422,
+                    )
+                for idx in body.selectedIndices:
+                    if type(idx) is not int or not 0 <= idx < len(raw_items):
+                        raise AIError(
+                            "invalid_request",
+                            "Chỉ số câu được chọn từ Studio không hợp lệ.",
+                            http_status=422,
+                        )
+                chosen_indices = list(dict.fromkeys(body.selectedIndices))
+
+            raw_sources_meta = artifact.get("sources")
+            sources_meta: list[dict[str, Any]] = (
+                [s for s in raw_sources_meta if isinstance(s, dict)]
+                if isinstance(raw_sources_meta, list)
+                else []
+            )
+            new_questions = [
+                _build_question_from_studio_item(
+                    kind,
+                    raw_items[idx],
+                    artifact_id=artifact_id,
+                    sources_meta=sources_meta,
+                    points=points,
+                    default_level=body.defaultLevel,
+                )
+                for idx in chosen_indices
+            ]
+
+            state, exam = store.exam(exam_id, db)
+            current_rev = int(exam.get("revision") or 1)
+            if body.expectedRevision is not None and current_rev != body.expectedRevision:
+                raise AIError(
+                    "stale_snapshot",
+                    "Đề đã thay đổi trên máy chủ; hãy tải lại trước khi đưa câu từ Studio vào đề.",
+                    http_status=409,
+                )
+
+            previous = deepcopy(exam)
+            for transient_field in ("history", "undo", "redo"):
+                previous.pop(transient_field, None)
+            history = list(exam.get("history") or [])
+            next_rev = (
+                max(
+                    [
+                        current_rev,
+                        *(
+                            int(item.get("revision") or 0)
+                            for item in history
+                            if isinstance(item, dict)
+                        ),
+                    ]
+                )
+                + 1
+            )
+            now_ms = int(time.time() * 1000)
+            art_title = str(artifact.get("title") or "").strip()
+            label = (
+                f"Đưa {len(new_questions)} câu từ Studio ({art_title})"
+                if art_title
+                else f"Đưa {len(new_questions)} câu từ Studio"
+            )
+
+            existing_questions = list(exam.get("questions") or [])
+            exam["questions"] = [*existing_questions, *new_questions]
+            exam["revision"] = next_rev
+            exam["updated"] = now_ms
+            exam["undo"] = [
+                *list(exam.get("undo") or []),
+                {"label": label, "state": previous},
+            ][-60:]
+            exam["redo"] = []
+            history_state = {k: v for k, v in exam.items() if k not in {"history", "undo", "redo"}}
+            exam["history"] = [
+                *history,
+                {
+                    "id": str(uuid4()),
+                    "label": label,
+                    "at": now_ms,
+                    "revision": next_rev,
+                    "state": deepcopy(history_state),
+                },
+            ][-100:]
+            state["exams"] = [
+                exam if isinstance(e, dict) and e.get("id") == str(exam_id) else e
+                for e in state.get("exams", [])
+            ]
+            store.put("state", state, db=db)
+
+        return JSONResponse(
+            {
+                "ok": True,
+                "examId": str(exam_id),
+                "artifactId": artifact_id,
+                "kind": kind,
+                "addedCount": len(new_questions),
+                "addedQuestions": new_questions,
+                "totalQuestions": len(exam["questions"]),
+                "revision": next_rev,
+                "previousRevision": current_rev,
+                "exam": exam,
+            },
             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )

@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool
@@ -43,6 +43,7 @@ from mach_backend.ai_questions import (
     strict_teacher_prompt_guard,
     validate_generation,
 )
+from mach_backend.ai_readiness import compute_ai_readiness
 from mach_backend.ai_router import (
     FALLBACK_ERROR_CODES,
     FixedTaskRouter,
@@ -66,6 +67,7 @@ from mach_backend.auto_create import register_auto_create_routes
 from mach_backend.campaigns import install_campaign_routes
 from mach_backend.curriculum_sources import install_curriculum_sources
 from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
+from mach_backend.errors import format_pydantic_errors_vi, sanitize_teacher_error_message
 from mach_backend.exam_analytics import register_exam_analytics_routes
 from mach_backend.exam_planning import (
     PlanRequest,
@@ -89,6 +91,7 @@ from mach_backend.local_documents import (
     chrome_path,
     export_file,
     extract_text,
+    parse_page_range,
     preview_exam_variant,
 )
 from mach_backend.matrix_import import matrix_slots, read_matrix
@@ -812,7 +815,10 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.exception_handler(AIError)
     async def ai_error(_request, error):
-        payload: dict[str, Any] = {"error": str(error), "code": error.code}
+        payload: dict[str, Any] = {
+            "error": sanitize_teacher_error_message(error.code, str(error)),
+            "code": error.code,
+        }
         raw_diag = get_error_diagnostic(error)
         if raw_diag is not None:
             payload["detail"] = raw_diag
@@ -828,7 +834,15 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 {field: item[field] for field in ("loc", "msg", "type")} for item in error.errors()
             ]
             return JSONResponse({"detail": details}, status_code=422)
-        return await request_validation_exception_handler(request, error)
+        errors_payload = jsonable_encoder(error.errors())
+        return JSONResponse(
+            {
+                "code": "validation_error",
+                "error": format_pydantic_errors_vi(errors_payload),
+                "detail": errors_payload,
+            },
+            status_code=422,
+        )
 
     @app.get("/api/account")
     def account():
@@ -936,6 +950,21 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 "Hình học trong Word là ảnh; giữ JSON để chỉnh lại tọa độ trong app."
             ],
         }
+
+    @app.get("/api/ai/readiness")
+    def ai_readiness():
+        is_team = bool((account_info or {}).get("teamMode"))
+        return compute_ai_readiness(
+            provider,
+            ai_busy=runner.active or chat_lock.locked(),
+            team_mode=is_team,
+            managed_ai=is_team
+            and agent_mode
+            and agent_call is None
+            and os.environ.get("MACH_AI_MANAGED", "1") != "0",
+            is_admin=bool((account_info or {}).get("admin", True)),
+            has_custom_agent_call=agent_call is not None,
+        )
 
     def _resolve_chat_exam(exam_id: str | None) -> dict[str, Any] | None:
         if not exam_id or not str(exam_id).strip():
@@ -1582,14 +1611,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             if isinstance(raw_page_map, dict):
                 for raw_sid, raw_plist in raw_page_map.items():
                     sid = str(raw_sid or "").strip()
-                    if not sid or not isinstance(raw_plist, (list, tuple, set)):
+                    if not sid or raw_plist is None:
                         continue
-                    parsed_pages = {
-                        int(p)
-                        for p in raw_plist
-                        if isinstance(p, (int, float, str)) and str(p).strip().isdigit()
-                    }
-                    selected_pages_map[sid] = parsed_pages
+                    if isinstance(raw_plist, str) and not raw_plist.strip():
+                        continue
+                    selected_pages_map[sid] = set(parse_page_range(raw_plist))
 
         def _is_source_dict(item: Any) -> bool:
             return isinstance(item, dict) and (
@@ -1655,6 +1681,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 strict_teacher=strict_teacher,
                 source_send_consent=request.sourceSendConsent,
                 fallback_consent=request.consent,
+                assistant_source_pages=selected_pages_map,
             )
             turn_selected_sources = grounding["selectedSources"]
             turn_citations = grounding["citations"]
@@ -1710,8 +1737,19 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                         and sid not in selected_doc_ids
                     ):
                         continue
-                    if sid and sid in selected_pages_map and _is_source_dict(item):
-                        allowed_pages = selected_pages_map[sid]
+                    item_allowed_pages: set[int] | None = None
+                    raw_item_range = item.get("pageRange")
+                    if item.get("selectedPages") is not None:
+                        item_allowed_pages = set(parse_page_range(item.get("selectedPages")))
+                    elif raw_item_range is not None and (
+                        not isinstance(raw_item_range, str) or raw_item_range.strip()
+                    ):
+                        item_allowed_pages = set(parse_page_range(raw_item_range))
+                    elif sid and sid in selected_pages_map:
+                        item_allowed_pages = selected_pages_map[sid]
+
+                    if item_allowed_pages is not None and _is_source_dict(item):
+                        allowed_pages = item_allowed_pages
                         if not allowed_pages:
                             continue
                         raw_pno = (
@@ -2042,7 +2080,10 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     def _sse_error_frame_from_exc(exc: BaseException) -> str:
         code = exc.code if isinstance(exc, AIError) else "invalid_response"
-        msg = str(exc) if isinstance(exc, AIError) else "AI chưa trả lời hợp lệ. Bản đề giữ nguyên."
+        raw_msg = (
+            str(exc) if isinstance(exc, AIError) else "AI chưa trả lời hợp lệ. Bản đề giữ nguyên."
+        )
+        msg = sanitize_teacher_error_message(code, raw_msg)
         payload: dict[str, Any] = {"code": code, "error": msg}
         raw_diag = get_error_diagnostic(exc)
         if raw_diag is not None:
