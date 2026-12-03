@@ -821,6 +821,16 @@ async function handleAction(a,n){
  if(a==='design-workspace'){
   flushEditor();
   editingExplanationIds.clear();editingStepsIds.clear();
+  if(viewMode==='workspace'){
+   const previous=exam();
+   const fresh=blank(previous?.subject||'Toán',state.prefs,state.teacherProfile,previous?.grade);
+   fresh.instructions='';
+   state.exams.push(fresh);state.current=fresh.id;selected=null;selection=null;teacher=false;pending=null;
+   tab='outline';alignmentCollapsed=true;alignmentForcedOpen=false;
+   viewMode='workspace';activeRailNav='design-workspace';syncHomeUrl('workspace');
+   assistantOpen=false;outlineCollapsed=false;sidebarOpen=false;
+   await persist();render();$('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');$('aside.assistant')?.classList.remove('open');return;
+  }
   viewMode='workspace';activeRailNav='design-workspace';syncHomeUrl('workspace');
   assistantOpen=false;outlineCollapsed=false;sidebarOpen=false;
   render();$('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');$('aside.assistant')?.classList.remove('open');return;
