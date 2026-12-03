@@ -1541,3 +1541,41 @@ def test_vision_ocr_and_provider_health_probes(tmp_path):
     assert ds_402["status"] == "insufficient_balance" and "402" in ds_402["message"]
     assert ds_429["status"] == "rate_limited" and "429" in ds_429["message"]
     assert gm_ok["ok"] is True
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(
+    ("base_url", "available", "expected_connect", "failure", "code"),
+    [
+        ("http://127.0.0.1:11434", None, 0.8, httpx.ConnectTimeout, "provider_unavailable"),
+        ("http://localhost:11434", 10, 0.8, httpx.ConnectError, "provider_unavailable"),
+        ("http://[::1]:11434", 0.3, 0.3, httpx.ReadTimeout, "provider_timeout"),
+        ("http://lan.example:11434", 10, 5, httpx.ConnectTimeout, "provider_timeout"),
+    ],
+)
+def test_ollama_connect_timeout_preserves_read_budget(
+    streaming, base_url, available, expected_connect, failure, code
+):
+    def respond(request):
+        timeout = request.extensions["timeout"]
+        assert timeout["connect"] == expected_connect
+        assert timeout["read"] == (available or 300)
+        raise failure("QA", request=request)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            budget = SimpleNamespace(spend=lambda: None, remaining=lambda: available)
+            model = LocalModel(
+                client, "qwen2.5:7b", base_url=base_url, budget=budget if available else None
+            )
+            with pytest.raises(AIError) as caught:
+                if streaming:
+                    async for _ in model.stream_chat([]):
+                        pass
+                else:
+                    await model("chat", {"messages": []})
+            assert caught.value.code == code
+            if code == "provider_unavailable":
+                assert "Kết nối AI" in str(caught.value)
+
+    asyncio.run(run())
