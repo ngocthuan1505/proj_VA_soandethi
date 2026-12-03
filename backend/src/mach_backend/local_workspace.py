@@ -94,6 +94,7 @@ from mach_backend.local_documents import (
 from mach_backend.matrix_import import matrix_slots, read_matrix
 from mach_backend.matrix_sources import automatic_matrix_sources
 from mach_backend.matrix_templates import install_matrix_templates
+from mach_backend.moodle_export import register_moodle_export_routes
 from mach_backend.omr_sheet import OmrSheetRequest, export_omr_sheet
 from mach_backend.patch_confirmation import PendingGeneration, confirm_patch
 from mach_backend.patch_jobs import PatchJobRunner
@@ -2731,6 +2732,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         return result
 
     register_latex_export_routes(app, store)
+    register_moodle_export_routes(app, store)
 
     @app.post("/api/exports/tnmaker-pack")
     async def save_tnmaker_pack(request: Request):
