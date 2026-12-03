@@ -102,6 +102,13 @@ class ExamAnalyticsInput(BaseModel):
     title: str | None = None
     subject: str | None = None
     grade: str | None = None
+    data: list[Any] | dict[str, Any] | None = None
+    quote: dict[str, Any] | str | None = None
+    passages: list[Any] | dict[str, Any] | None = None
+    docs: list[Any] | None = None
+    figures: list[Any] | None = None
+    tables: list[Any] | None = None
+    images: list[Any] | None = None
 
 
 class AnalyzeExamRequest(BaseModel):
@@ -554,6 +561,41 @@ def _rich_doc_has_visual(node: Any, depth: int = 0) -> bool:
     return False
 
 
+def _exam_has_passages(exam: dict[str, Any]) -> bool:
+    raw = exam.get("passages")
+    if isinstance(raw, list):
+        return any(
+            (isinstance(item, dict) and str(item.get("text") or item.get("content") or "").strip())
+            or (isinstance(item, str) and item.strip())
+            for item in raw
+        )
+    if isinstance(raw, dict):
+        return any(
+            (isinstance(val, dict) and str(val.get("text") or val.get("content") or "").strip())
+            or (isinstance(val, str) and val.strip())
+            for val in raw.values()
+        )
+    return False
+
+
+def _exam_has_docs(exam: dict[str, Any]) -> bool:
+    raw = exam.get("docs")
+    if not isinstance(raw, list):
+        return False
+    for doc in raw:
+        if isinstance(doc, dict):
+            if str(doc.get("text") or doc.get("content") or "").strip():
+                return True
+            pages = doc.get("pages")
+            if isinstance(pages, list) and any(
+                isinstance(p, dict) and str(p.get("text") or "").strip() for p in pages
+            ):
+                return True
+        elif isinstance(doc, str) and doc.strip():
+            return True
+    return False
+
+
 def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> str | None:
     """Rà soát dấu hiệu thiếu giả thiết (mất hình/bảng/ngữ liệu hoặc thiếu dữ kiện định lượng)."""
     stem = _stem_text(question).strip()
@@ -561,7 +603,13 @@ def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> s
         return None
     has_tables = isinstance(question.get("tables"), list) and len(question["tables"]) > 0
     has_figures = isinstance(question.get("figures"), list) and len(question["figures"]) > 0
-    has_exam_data = isinstance(exam.get("data"), list) and len(exam["data"]) > 0
+    raw_exam_data = exam.get("data")
+    has_exam_data = (isinstance(raw_exam_data, list) and len(raw_exam_data) > 0) or (
+        isinstance(raw_exam_data, dict) and len(raw_exam_data) > 0
+    )
+    has_exam_visual = any(
+        isinstance(exam.get(k), list) and len(exam[k]) > 0 for k in ("figures", "tables", "images")
+    )
     has_visual = bool(
         question.get("figure")
         or has_figures
@@ -571,13 +619,21 @@ def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> s
         or has_tables
         or question.get("dataLinked")
         or has_exam_data
+        or has_exam_visual
         or _rich_doc_has_visual(question.get("richDoc"))
+        or _rich_doc_has_visual(question.get("stemDoc"))
     )
+    raw_quote = exam.get("quote")
+    has_exam_quote = (
+        isinstance(raw_quote, dict) and bool(str(raw_quote.get("text") or "").strip())
+    ) or (isinstance(raw_quote, str) and bool(raw_quote.strip()))
     has_passage = bool(
         question.get("passageId")
         or question.get("passageText")
         or question.get("groupId")
-        or (isinstance(exam.get("quote"), dict) and str(exam["quote"].get("text") or "").strip())
+        or has_exam_quote
+        or _exam_has_passages(exam)
+        or _exam_has_docs(exam)
     )
     if _DANGLING_VISUAL_REF_RE.search(stem) and not has_visual and not has_passage:
         return "đề bài nhắc tới hình vẽ/đồ thị/bảng nhưng không đính kèm hình hay bảng dữ kiện"

@@ -517,3 +517,60 @@ def test_community_search_content_scope_matches_unaccented_stem_without_leaking_
             "/api/community-exams", params={"q": "_KÍN", "scope": "content"}
         ).json()
         assert secret["exams"] == []
+
+
+def test_share_view_only_link_succeeds_when_exam_has_empty_question_or_empty_text_node(tmp_path):
+    """Lỗi 9: Tệp -> Chia sẻ -> Tạo liên kết chỉ xem không bị 409 khi đề có câu trống."""
+    exam_id = str(uuid4())
+    exam_with_empty_q = {
+        "id": exam_id,
+        "revision": 2,
+        "title": "Đề kiểm tra có câu trống",
+        "subject": "Toán",
+        "grade": "10",
+        "minutes": 45,
+        "questions": [
+            {
+                "id": str(uuid4()),
+                "v": 1,
+                "type": "mcq",
+                "stem": "Tính $1 + 1$.",
+                "points": 1.0,
+                "options": ["2", "3", "4", "5"],
+                "answer": 0,
+                "answerKnown": True,
+                "explanation": "1 + 1 = 2.",
+            },
+            {
+                "id": str(uuid4()),
+                "v": 1,
+                "type": "essay",
+                "stem": "",
+                "points": 1.0,
+                "options": [],
+                "explanation": "",
+                "rubric": [],
+                "richDoc": {
+                    "type": "doc",
+                    "content": [{"type": "paragraph", "content": [{"type": "text", "text": ""}]}],
+                },
+            },
+            {
+                "id": str(uuid4()),
+                "v": 1,
+                "type": "short",
+                "stem": "",
+                "points": 1.0,
+                "options": [],
+            },
+        ],
+    }
+    app = create_app(tmp_path)
+    with TestClient(app, headers=ORIGIN) as client:
+        seed(client, exam_with_empty_q)
+        res = create(client, exam_with_empty_q, answers=False, allowCopy=False)
+        assert res.status_code == 200, res.text
+        token = res.json()["token"]
+        page = client.get("/s/" + token)
+        assert page.status_code == 200
+        assert "Đề kiểm tra có câu trống" in page.text

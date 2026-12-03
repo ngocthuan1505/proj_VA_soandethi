@@ -802,8 +802,38 @@ def test_flash_only_does_not_retry_another_deepseek_model(tmp_path, status):
     asyncio.run(run())
 
 
-def test_non_secret_local_agy_cli_detection_probe():
-    detected = agy_cli_model.detect_agy_cli("")
-    assert isinstance(detected, str)
-    if detected:
-        assert os.path.basename(detected).casefold().startswith("agy")
+def test_non_secret_local_agy_cli_detection_probe(tmp_path, monkeypatch):
+    # 1. Đầu dò thật không ép phải có sẵn agy trên máy/CI
+    real_detected = agy_cli_model.detect_agy_cli("")
+    assert real_detected is None or (
+        isinstance(real_detected, str)
+        and os.path.basename(real_detected).casefold().startswith("agy")
+    )
+
+    # 2. Khi máy/CI không cài agy và không có trong PATH -> trả về None sạch sẽ
+    empty_dir = tmp_path / "empty-env"
+    empty_dir.mkdir()
+    monkeypatch.setattr(agy_cli_model, "_AGY_DETECT_CACHE", None)
+    monkeypatch.delenv("AGY_CLI_PATH", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CLI_PATH", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(empty_dir))
+    monkeypatch.setenv("APPDATA", str(empty_dir))
+    monkeypatch.setenv("ProgramFiles", str(empty_dir))
+    monkeypatch.setenv("ProgramFiles(x86)", str(empty_dir))
+    monkeypatch.setattr(agy_cli_model.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(agy_cli_model, "_windows_registry_agy_candidates", lambda: [])
+    monkeypatch.setattr(agy_cli_model.Path, "home", classmethod(lambda cls: empty_dir))
+    assert agy_cli_model.detect_agy_cli("") is None
+
+    # 3. Ca dương tính: có file thực thi agy giả lập qua đường dẫn tùy chỉnh hoặc PATH
+    fake_bin = tmp_path / ("agy.cmd" if os.name == "nt" else "agy")
+    fake_bin.write_text("@echo off\n", encoding="utf-8")
+    detected_custom = agy_cli_model.detect_agy_cli(str(fake_bin))
+    assert isinstance(detected_custom, str)
+    assert os.path.basename(detected_custom).casefold().startswith("agy")
+
+    monkeypatch.setattr(agy_cli_model, "_AGY_DETECT_CACHE", None)
+    monkeypatch.setattr(agy_cli_model.shutil, "which", lambda _name: str(fake_bin))
+    detected_path = agy_cli_model.detect_agy_cli("")
+    assert isinstance(detected_path, str)
+    assert os.path.basename(detected_path).casefold().startswith("agy")
