@@ -10,14 +10,17 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
+from mach_backend.deepseek_model import DeepSeekModel
 from mach_backend.exam_rooms import _scrub_student_exam
 from mach_backend.exam_spec_export import redact_exam_for_student
 from mach_backend.latex_export import export_exam_latex
 from mach_backend.local_documents import chrome_path, exam_html
 from mach_backend.local_workspace import create_app
 from mach_backend.share_snapshot import snapshot
+from mach_backend.team_workspace import create_team_app
 from mach_backend.word_export import export_docx
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -186,30 +189,40 @@ def test_be14_create_all_three_kinds_persist_across_restart_and_delete(tmp_path:
         assert [a["kind"] for a in after] == ["study_guide", "draft_quiz"]
 
 
-def test_be14_ai_channel_reuse_and_source_consent_guard(tmp_path: Path):
-    """Dùng lại kênh AI sẵn có khi useAi=True và chặn 403 khi sourceSendConsent=False."""
+def test_be14_ai_channel_reuse_consent_guard_and_markdown_fenced_json(tmp_path: Path):
+    """Lỗi 16.2 & 16.3: useAi=True bắt buộc sourceSendConsent=True và đọc sạch khối ```json```."""
     called_purposes: list[str] = []
 
     async def ok_ai(purpose: str, body: dict[str, Any]) -> dict[str, Any]:
         called_purposes.append(purpose)
         assert "messages" in body
-        return {
-            "content": json.dumps(
-                {
-                    "items": [
-                        {
-                            "front": "Tại catot trong bình điện phân xảy ra quá trình nào?",
-                            "back": "Quá trình khử cation có tính oxi hóa mạnh hơn trước.",
-                        }
-                    ]
-                },
-                ensure_ascii=False,
-            )
-        }
+        fenced_reply = (
+            "Dưới đây là bộ thẻ hỏi–đáp bám sát nguồn:\n"
+            "```json\n"
+            '{"items": [{"front": "Tại catot trong bình điện phân xảy ra quá trình nào?", '
+            '"back": "Quá trình khử cation (ví dụ $n = \\frac{1}{2}$ mol electron)."}]}\n'
+            "```\n"
+        )
+        return {"content": fenced_reply}
 
     with TestClient(create_app(tmp_path, agent_call=ok_ai), headers=ORIGIN) as client:
         exam_id, _, sources = _seed_exam_with_sources(client)
-        denied = client.post(
+
+        # 1) Thiếu sourceSendConsent (None) khi useAi=True -> 403 source_consent_required
+        denied_missing = client.post(
+            f"/api/exams/{exam_id}/studio",
+            json={
+                "kind": "flashcards",
+                "selectedSources": [{"id": sources[0]["id"]}],
+                "useAi": True,
+            },
+        )
+        assert denied_missing.status_code == 403
+        assert denied_missing.json()["code"] == "source_consent_required"
+        assert called_purposes == []
+
+        # 2) sourceSendConsent=False -> 403 source_consent_required
+        denied_false = client.post(
             f"/api/exams/{exam_id}/studio",
             json={
                 "kind": "flashcards",
@@ -218,10 +231,11 @@ def test_be14_ai_channel_reuse_and_source_consent_guard(tmp_path: Path):
                 "useAi": True,
             },
         )
-        assert denied.status_code == 403
-        assert denied.json()["code"] == "source_consent_required"
+        assert denied_false.status_code == 403
+        assert denied_false.json()["code"] == "source_consent_required"
         assert called_purposes == []
 
+        # 3) sourceSendConsent=True + phản hồi AI bọc ```json ... ``` -> 201 Created
         created = client.post(
             f"/api/exams/{exam_id}/studio",
             json={
@@ -237,6 +251,95 @@ def test_be14_ai_channel_reuse_and_source_consent_guard(tmp_path: Path):
         assert body["kind"] == "flashcards"
         assert len(body["items"]) == 1
         assert "khử cation" in body["items"][0]["back"]
+        assert "\\frac{1}{2}" in body["items"][0]["back"]
+
+
+def test_be14_create_app_wires_real_provider_when_agent_call_is_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Lỗi 16.1: create_app() thật (agent_call=None) gọi đúng provider khi useAi=True."""
+    provider_calls: list[tuple[str, str]] = []
+
+    async def fake_deepseek_call(
+        self: DeepSeekModel, purpose: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
+        provider_calls.append((purpose, self.model))
+        assert "messages" in body
+        return {
+            "content": (
+                "```json\n"
+                '{"content": "# Đề cương từ DeepSeek thật\\n- Tại catot xảy ra sự khử.", '
+                '"sections": [{"heading": "Điện phân", "bullets": ["Khử ở catot"]}]}\n'
+                "```"
+            )
+        }
+
+    monkeypatch.setattr(DeepSeekModel, "__call__", fake_deepseek_call)
+
+    app = create_app(tmp_path)
+    app.state.provider.provider_name = "deepseek"
+    app.state.provider.deepseek_key = "sk-test-fake-only"
+    app.state.provider.deepseek_model = "deepseek-chat"
+
+    with TestClient(app, headers=ORIGIN) as client:
+        exam_id, _, sources = _seed_exam_with_sources(client)
+        res = client.post(
+            f"/api/exams/{exam_id}/studio",
+            json={
+                "kind": "study_guide",
+                "selectedSources": [{"id": sources[0]["id"]}],
+                "sourceSendConsent": True,
+                "useAi": True,
+            },
+        )
+        assert res.status_code == 201, res.text
+        assert provider_calls == [("studio_artifact", "deepseek-chat")]
+        data = res.json()
+        assert "Đề cương từ DeepSeek thật" in data["content"]
+
+
+def test_be14_team_workspace_studio_protected_by_start_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Lỗi 16.4: POST /api/exams/{exam_id}/studio trên team_workspace được bảo vệ bởi start_lock."""
+    password = "mat-khau-test-studio-lock"
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", password)
+    app = create_team_app(tmp_path)
+    admin = app.state.accounts.administrator()
+    assert admin is not None
+
+    with TestClient(app, headers=ORIGIN) as client:
+        login = client.post(
+            "/api/account/login", json={"email": admin["email"], "password": password}
+        )
+        assert login.status_code == 200, login.text
+        exam_id, _, sources = _seed_exam_with_sources(client)
+
+        ws = app.state.workspaces[admin["id"]]
+        original_ai_busy = ws.state.ai_busy
+        # Giả lập đang có lượt AI chiếm khóa -> POST /studio bị chặn 409 job_limit bởi start_lock
+        ws.state.ai_busy = lambda: True
+        try:
+            blocked = client.post(
+                f"/api/exams/{exam_id}/studio",
+                json={
+                    "kind": "study_guide",
+                    "selectedSources": [{"id": sources[0]["id"]}],
+                },
+            )
+            assert blocked.status_code == 409, blocked.text
+            assert blocked.json()["code"] == "job_limit"
+        finally:
+            ws.state.ai_busy = original_ai_busy
+
+        allowed = client.post(
+            f"/api/exams/{exam_id}/studio",
+            json={
+                "kind": "study_guide",
+                "selectedSources": [{"id": sources[0]["id"]}],
+            },
+        )
+        assert allowed.status_code == 201, allowed.text
 
 
 def test_be14_failure_never_saves_empty_artifact(tmp_path: Path):
@@ -254,6 +357,7 @@ def test_be14_failure_never_saves_empty_artifact(tmp_path: Path):
             json={
                 "kind": "study_guide",
                 "selectedSources": [{"id": sources[0]["id"]}],
+                "sourceSendConsent": True,
                 "useAi": True,
             },
         )
