@@ -327,6 +327,9 @@ class DeepSeekModel:
 
         started = time.perf_counter()
         headers = {"Authorization": "Bearer " + self.key}
+        req_timeout = 180.0
+        if self.budget is not None and hasattr(self.budget, "remaining"):
+            req_timeout = max(1.0, min(180.0, float(self.budget.remaining())))
         try:
             data = bytearray()
             async with self.client.stream(
@@ -334,7 +337,7 @@ class DeepSeekModel:
                 self.endpoint,
                 json=payload,
                 headers=headers,
-                timeout=180,
+                timeout=req_timeout,
                 follow_redirects=False,
             ) as response:
                 async for chunk in response.aiter_bytes():
@@ -576,13 +579,16 @@ class DeepSeekModel:
         reasoning_parts: list[str] = []
         usage: dict[str, Any] = {}
         served_model = actual_model
+        stream_timeout = 180.0
+        if self.budget is not None and hasattr(self.budget, "remaining"):
+            stream_timeout = max(1.0, min(180.0, float(self.budget.remaining())))
         try:
             async with self.client.stream(
                 "POST",
                 self.endpoint,
                 json=payload,
                 headers=headers,
-                timeout=180,
+                timeout=stream_timeout,
                 follow_redirects=False,
             ) as response:
                 if response.status_code >= 300:
