@@ -25,17 +25,48 @@ from mach_backend.errors import sanitize_teacher_error_message
 from mach_backend.matrix_agent import run_matrix_agent, sha256_json
 
 API = "http://127.0.0.1:11434"
+_FAST_LOOPBACK_PURPOSES = frozenset(
+    {
+        "chat",
+        "generate",
+        "studio_artifact",
+        "agent",
+        "auto_create",
+        "exam_planning",
+        "matrix_import",
+        "question_check",
+        "explanation_check",
+        "blind_content_check",
+        "repair_stem",
+        "patch",
+        "scoped_patch",
+        "vision_ocr",
+    }
+)
 
 
 def _is_loopback(base_url: str) -> bool:
     return httpx.URL(base_url).host in {"localhost", "127.0.0.1", "::1"}
 
 
-def _ollama_timeout(base_url: str, budget, *, chat: bool) -> httpx.Timeout:
-    _ = chat
+def _is_fast_loopback_purpose(purpose: str) -> bool:
+    clean = str(purpose or "").strip()
+    return clean in _FAST_LOOPBACK_PURPOSES or clean.startswith(
+        ("batch", "generate", "matrix", "M0", "M1")
+    )
+
+
+def _ollama_timeout(
+    base_url: str,
+    budget,
+    *,
+    chat: bool,
+    fast_loopback: bool | None = None,
+) -> httpx.Timeout:
     remaining = budget.remaining() if budget else 300
     connect = min(remaining, 5) if budget else remaining
-    if _is_loopback(base_url):
+    use_fast = chat if fast_loopback is None else bool(fast_loopback)
+    if use_fast and _is_loopback(base_url):
         connect = min(connect, 0.8)
     return httpx.Timeout(remaining, connect=connect)
 
@@ -151,7 +182,12 @@ class LocalModel:
         data = bytearray()
         try:
             assert self.client is not None
-            timeout = _ollama_timeout(self.base_url, self.budget, chat=purpose == "chat")
+            timeout = _ollama_timeout(
+                self.base_url,
+                self.budget,
+                chat=purpose == "chat",
+                fast_loopback=_is_fast_loopback_purpose(str(purpose or "")),
+            )
             async with self.client.stream(
                 "POST", self.base_url + "/api/chat", json=payload, timeout=timeout
             ) as response:
@@ -269,7 +305,7 @@ class LocalModel:
         usage: dict[str, Any] = {}
         client = self.client or httpx.AsyncClient(trust_env=False, follow_redirects=False)
         owns_client = self.client is None
-        timeout = _ollama_timeout(eff_base, self.budget, chat=True)
+        timeout = _ollama_timeout(eff_base, self.budget, chat=True, fast_loopback=True)
         try:
             async with client.stream(
                 "POST", eff_base + "/api/chat", json=payload, timeout=timeout
@@ -365,7 +401,7 @@ class LocalModel:
         }
         client = self.client or httpx.AsyncClient(trust_env=False, follow_redirects=False)
         owns_client = self.client is None
-        timeout = _ollama_timeout(eff_base, self.budget, chat=False)
+        timeout = _ollama_timeout(eff_base, self.budget, chat=False, fast_loopback=True)
         data = bytearray()
         try:
             async with client.stream(
