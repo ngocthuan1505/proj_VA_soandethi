@@ -742,9 +742,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         if host.lower() not in {"127.0.0.1", "localhost", "testserver", *allowed}:
             if not (is_public_room_path(request.url.path) and _lan_rooms_enabled()):
                 return JSONResponse({"error": "Bản này chỉ dùng tại máy."}, 403)
-        if request.method not in {"GET", "HEAD", "OPTIONS"} and origin != str(
-            request.base_url
-        ).rstrip("/"):
+        base_origin = str(request.base_url).rstrip("/")
+        allowed_origins = {base_origin.lower()}
+        if os.environ.get("MACH_TEAM_HTTPS") == "1" and base_origin.lower().startswith("http://"):
+            allowed_origins.add("https://" + base_origin[len("http://") :].lower())
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and (
+            not isinstance(origin, str) or origin.lower() not in allowed_origins
+        ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
         size = request.headers.get("content-length", "0")
         limit = MAX_BACKUP if request.url.path in BACKUP_PATHS else 30 * 1024 * 1024
