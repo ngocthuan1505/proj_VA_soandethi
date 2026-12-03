@@ -170,6 +170,33 @@ test('UI06 Unit: ngắt kết nối rồi nối lại qua Last-Event-ID giữ ng
   assert.equal(deduped.length, 2);
 });
 
+for(const action of ['edit','switch','pending-edit','double']){
+  test('Soạn nhanh bảo vệ bản đích khi '+action,async()=>{
+    let active={id:'a',revision:1,questions:[{stem:'Đề gốc'}],chat:[]},writes=0;
+    const ctx={exam:()=>active,change:(_label,fn)=>{writes++;fn(active);active.revision++;}};
+    const result=await runAutoCreateExam(ctx,'Soạn đề Toán',{
+      consentGiven:true,requireApproval:action!=='pending-edit',
+      fetchImpl:async()=>{
+        if(action==='pending-edit'){active.questions=[{stem:'Vừa sửa'}];active.revision++;}
+        return sseStreamResponse(['event: complete\ndata: {"questions":[{"stem":"Đề AI"}]}\n\n']);
+      }
+    });
+    if(action==='double'){
+      await Promise.all([result.apply(),result.apply()]);
+      assert.equal(writes,1);
+      assert.equal(active.chat.length,1);
+    }else{
+      if(action==='edit'){active.questions=[{stem:'Vừa sửa'}];active.revision++;}
+      if(action==='switch')active={id:'b',revision:1,questions:[{stem:'Đề B'}],chat:[]};
+      const before=structuredClone(active);
+      if(action==='pending-edit')assert.equal(result.code,'stale_snapshot');
+      else await assert.rejects(result.apply(),{code:'stale_snapshot'});
+      assert.equal(writes,0);
+      assert.deepEqual(active,before);
+    }
+  });
+}
+
 test('UI06 Unit: hủy giữa chừng và requireApproval giữ nguyên đề chính trước khi duyệt', async () => {
   const originalQuestions = [{id: 'orig-1', stem: 'Câu gốc giữ nguyên 100%'}];
   const exam = {

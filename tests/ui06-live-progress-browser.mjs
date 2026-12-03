@@ -397,6 +397,30 @@ try {
   assert.equal(await page.locator('.paper .question').count(),3);
   assert.ok((await page.locator('.paper').innerText()).includes('Câu gốc 1'));
 
+  // Giữ phản hồi cho tới sau khi giáo viên đã gõ thêm vào đề đang mở.
+  const requestPending=page.waitForRequest(r=>r.url().endsWith('/agent/auto-create'));
+  let finishReply;
+  const replyGate=new Promise(resolve=>{finishReply=resolve;});
+  await page.route('**/api/exams/*/agent/auto-create',async route=>{
+    await replyGate;
+    await route.fulfill({contentType:'text/event-stream',body:'event: complete\ndata: {"questions":[{"stem":"Đề từ phiên bản cũ"}]}\n\n'});
+  });
+  await stoppedCard.locator('[data-action="auto-create-retry"]').click();
+  await requestPending;
+  try{
+    const stem=page.locator('.paper .stem-editor').first();
+    await stem.click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' abc123');
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(()=>document.querySelector('.paper')?.textContent.includes('abc123'));
+  }finally{finishReply();}
+  const conflict=page.locator('.auto-create-card[data-status="error"]');
+  await conflict.waitFor();
+  assert.match(await conflict.innerText(),/Đề đã được chỉnh sửa/);
+  assert.equal(await page.locator('.paper .question').count(),3);
+  assert.match(await page.locator('.paper').innerText(),/abc123/);
+
   assert.deepEqual(pageErrors, [], `Không được có lỗi JS trang: ${pageErrors.join('; ')}`);
   console.log('PASS UI06 browser: tiến trình sống SSE, ngắt/nối lại 0 trùng, hủy giữ nguyên đề chính, đổi Câu 1->3 cập nhật gợi ý Sáng & Tối.');
 } finally {
