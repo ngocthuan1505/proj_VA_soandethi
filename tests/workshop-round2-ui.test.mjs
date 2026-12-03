@@ -336,11 +336,13 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa 2 nút (Công cụ dạy học & Phân tích chất lượng đề)
+    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Công cụ dạy học, Phòng thi và Phân tích chất lượng đề
     const railDirectCount = await page.locator('.design-rail > button').count();
     assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
-    assert.equal(await page.locator('.design-rail .teaching-nav-menu button').count(), 2);
+    assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(
+      buttons => buttons.map(button => button.dataset.action).sort()),
+      ['design-teaching-tools', 'exam-analytics', 'exam-rooms']);
     await page.locator('.design-rail .teaching-nav > summary').click();
     await page.locator('.teaching-nav-menu [data-action="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});

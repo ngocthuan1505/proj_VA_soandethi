@@ -176,7 +176,11 @@ window.addEventListener('beforeunload',event=>{
   event.returnValue='';
  }
 });
-function persist(){saveRequested++;updateSaveBadges('Đang lưu…','saving');if(persistRunning)return saveChain;persistRunning=true;saveChain=(async()=>{let failure=null;try{for(;;){const epoch=saveRequested;try{await db.put('state',clone(state));failure=null;}catch(err){failure=err;}if(epoch===saveRequested)break;}if(failure){const conflict=db.hasStateConflict();updateSaveBadges(conflict?'Có bản mới ở cửa sổ khác':'Đã lưu tạm · chờ đồng bộ',conflict?'conflict':'pending');showSaveWarning(true);throw failure;}updateSaveBadges(accountSaveLabel(),'saved');showSaveWarning(false);}finally{persistRunning=false;}})();return saveChain;}
+function persist(){saveRequested++;updateSaveBadges('Đang lưu…','saving');if(persistRunning)return saveChain;persistRunning=true;saveChain=(async()=>{let failure=null;try{for(;;){const epoch=saveRequested;try{await db.put('state',clone(state));failure=null;}catch(err){failure=err;}if(epoch===saveRequested)break;}if(failure){const conflict=db.hasStateConflict();updateSaveBadges(conflict?'Có bản mới ở cửa sổ khác':'Đã lưu tạm · chờ đồng bộ',conflict?'conflict':'pending');showSaveWarning(true);throw failure;}updateSaveBadges(accountSaveLabel(),'saved');showSaveWarning(false);}finally{persistRunning=false;}})();
+ // Autosave hiển thị lỗi qua huy hiệu. Thao tác cần chờ lưu vẫn nhận promise gốc để xử lý lỗi.
+ saveChain.catch(()=>{});
+ return saveChain;
+}
 
 let warnedApprovedRevision=null;
 function change(label,fn,{renderPage=true,coalesceKey=null}={}){const cur=exam(),wasLocked=['approved','printed'].includes(cur?.workflowStatus);if(coalesceKey)commitTyping(cur,label,fn,coalesceKey);else commit(cur,label,fn);if(wasLocked&&cur.workflowStatus===exam().workflowStatus&&warnedApprovedRevision!==cur.id){warnedApprovedRevision=cur.id;toast('Đang sửa từ bản '+WORKFLOW_STATUS_LABELS[cur.workflowStatus]+'. Đã tạo bản nháp mới · Ctrl+Z để hoàn tác.');}persist().catch(()=>{});if(renderPage)render();else mountMatrixChat(mvpContext);}
@@ -787,14 +791,9 @@ async function handleAction(a,n){
  if(a==='design-workspace'){
   flushEditor();
   editingExplanationIds.clear();editingStepsIds.clear();
-  const previous=exam();
-  const fresh=blank(previous?.subject||'Toán',state.prefs,state.teacherProfile,previous?.grade);
-  fresh.instructions='';
-  state.exams.push(fresh);state.current=fresh.id;selected=null;selection=null;teacher=false;pending=null;
-  tab='outline';alignmentCollapsed=true;alignmentForcedOpen=false;
   viewMode='workspace';activeRailNav='design-workspace';syncHomeUrl('workspace');
   assistantOpen=false;outlineCollapsed=false;sidebarOpen=false;
-  await persist();render();$('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');$('aside.assistant')?.classList.remove('open');return;
+  render();$('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');$('aside.assistant')?.classList.remove('open');return;
  }
  if(await handleHomeAction(a,n,mvpContext))return;
  const stayHome=new Set(['close','close-top-modal','open-proactive-center','open-new-campaign','open-new-reminder','design-teaching-tools','teaching-matrix-new','teaching-matrix-open','library','library-tab','library-select-all','library-batch-duplicate','library-batch-export','library-batch-delete','library-batch-restore','library-batch-purge','delete-exam','confirm-delete-exam','restore-trashed-exam','purge-trashed-exam','duplicate-exam','clone-exam-target','question-bank','save-to-bank','save-all-to-bank','delete-bank-item','load-more-bank','reset-bank-filters','exam-rooms','exam-analytics','design-command','design-execute','new','backup','backup-local','import-backup','confirm-backup','community-exams','community-clone','community-source','share','copy-share','revoke-share','connections','refresh-providers-health','test-single-provider','pick-ollama-model','export','export-file','export-extended','export-tnmaker','export-pack','preview-variant','export-omr-student','export-omr-teacher','export-omr-pdf']);
