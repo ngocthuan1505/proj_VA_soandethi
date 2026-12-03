@@ -1895,3 +1895,7 @@ Mẫu Toán có thang chấm theo bậc trước đây đi qua dạng ghép cặ
 ### 03/12/2026 · BE07 · Hủy lượt đang sinh từ bàn soạn
 
 Ngắt SSE khi chờ model hoặc khi đang gửi tiến độ từng lô từng để yêu cầu AI tiếp tục chạy. Đã buộc các lô thuộc cùng lượt dừng và đợi dọn xong trước khi đóng luồng. Phép thử HTTP thật trên Windows dùng Uvicorn, HTTPX và SQLite tạm: nhận batch_started rồi đóng kết nối khi ba lô M05 đang chờ. Sau khi ngắt còn 0 lô, đề vẫn revision 1 với 0 câu, không gọi giải độc lập. Model trong phép kiểm là mô phỏng có thể hủy, chưa đo số token nhà cung cấp tính cho phần đã gửi. Hai ca ngắt và các bộ hồi quy liên quan đạt 39/39, Ruff và ty đạt. Chờ review độc lập.
+
+### 03/12/2026 · BE07 · Sinh đề thật trên Wi-Fi
+
+Giới hạn pha lập khung tối đa một phần tư thời gian của lượt và sửa trường hợp khởi động tự chọn riêng AGY khi máy đã cấu hình nhiều kênh. Đã sửa dữ liệu kiểm thử để thực sự đi qua khung 22 câu bốn dạng. Bốn bộ hồi quy đạt 42/42. [Năm phép đo thật và cách chạy lại](../testing/evidence/be07/README.md) cho thấy đề 5 câu sinh đủ bằng Gemini, đề 22 câu chỉ có 8 câu từ các lô AI và đề 2 câu vẫn có thể hết lượt gọi. Chưa đủ bằng chứng để chốt trần thời gian hoặc nghiệm thu giải chéo. BE07 tiếp tục xử lý.
