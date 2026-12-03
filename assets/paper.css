@@ -938,3 +938,73 @@ html[data-theme="dark"] .auto-create-draft-preview {
 html[data-theme="dark"] .alignment-row.is-selected-cell td {
   background: #172540;
 }
+
+/* Lỗi 8: Dark Mode Kho đề đạt chuẩn WCAG AA, giữ giấy thu nhỏ WYSIWYG trắng mực đen */
+html[data-theme="dark"] #dialog .wb-library-card,
+html[data-theme="dark"] #dialog .wb-library-card.is-current {
+  background: var(--bg-surface, #131c2e);
+  border-color: var(--border-strong, #334666);
+  color: var(--ink-strong, #f1f5f9);
+}
+html[data-theme="dark"] #dialog .wb-library-card.is-current {
+  border-color: #60a5fa;
+}
+html[data-theme="dark"] #dialog .wb-library-card .wb-library-info b {
+  color: #f8fafc;
+}
+html[data-theme="dark"] #dialog .wb-library-card .wb-library-info small,
+html[data-theme="dark"] #dialog .wb-list-heading,
+html[data-theme="dark"] #dialog .wb-library-batch #library-selected-count {
+  color: #cbd5e1;
+}
+html[data-theme="dark"] #dialog .wb-library-card .wb-library-check {
+  background: rgba(19, 28, 46, 0.92);
+  border: 1px solid #334666;
+}
+html[data-theme="dark"] #dialog .wb-library-view {
+  background: #1a263d;
+  border-color: #334666;
+}
+html[data-theme="dark"] #dialog .wb-library-view button {
+  color: #cbd5e1;
+}
+html[data-theme="dark"] #dialog .wb-library-view [aria-pressed="true"] {
+  background: #1e3a5f;
+  color: #93c5fd;
+}
+html[data-theme="dark"] #dialog .wb-library-card .wb-exam-preview {
+  background: #ffffff;
+  color: #111111;
+  border-bottom-color: #334666;
+}
+html[data-theme="dark"] #dialog .wb-library-card > .buttons button:not(.danger):not(.primary) {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f8fafc;
+}
+html[data-theme="dark"] #dialog .wb-library-card .wb-wf-pill {
+  background: #1e293b;
+  border-color: #475569;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] #dialog .wb-library-card .wb-current-pill {
+  background: #172554;
+  border-color: #3b82f6;
+  color: #bfdbfe;
+}
+
+/* Lỗi 14: thông báo thiếu bằng chứng trong nguồn đang chọn */
+.chat-missing-evidence {
+  margin: 8px 0 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warn-border, #f59e0b);
+  background: var(--warn-bg, #fffbeb);
+  color: var(--warn, #92400e);
+  font: 500 12px/1.45 var(--font-ui);
+}
+html[data-theme="dark"] .chat-missing-evidence {
+  background: #422006;
+  border-color: #d97706;
+  color: #fef3c7;
+}
