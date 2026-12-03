@@ -646,7 +646,7 @@ html[data-theme="dark"] .paper .rubric-point-input {
 @media print {
   .paper-scroll { overflow: visible; padding: 0; background: #fff; }
   .paper, .document-page { border: 0; box-shadow: none; width: 100%; padding: 0; margin: 0; }
-  .q-actions, .add-question, .source-link, .question-citations, .citation-popover, .essay-rubric-link, .web-admin-header-toggle, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
+  .q-actions, .q-more-actions, .q-matrix-bar, .add-question, .source-link, .question-citations, .citation-popover, .essay-rubric-link, .web-admin-header-toggle, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
 }
 
 .paper.paginated-paper { width:var(--page-width,920px); }
@@ -826,4 +826,64 @@ html[data-theme="dark"] .paper .rubric-point-input {
 }
 @media (max-width: 720px) {
   .dual-solution-grid { grid-template-columns: 1fr; }
+}
+
+/* UI03: đồng bộ trạng thái Mở rộng & gom thao tác phụ theo câu */
+.design-rail .teaching-nav > summary.rail-active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: var(--brand-border);
+  font-weight: 600;
+}
+.teaching-nav-menu.is-single-section {
+  width: min(320px, 90vw);
+  grid-template-columns: 1fr;
+}
+.q-more-actions {
+  position: relative;
+  display: inline-block;
+}
+.q-more-actions > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  user-select: none;
+  font: 500 11.5px/1.3 var(--font-ui);
+}
+.q-more-actions > summary::-webkit-details-marker {
+  display: none;
+}
+.q-more-actions[open] > summary {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+.q-more-actions-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  min-width: 148px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: var(--shadow-md, 0 8px 20px rgba(15, 30, 46, 0.14));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.q-more-actions-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+.q-more-actions-menu button:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
 }
