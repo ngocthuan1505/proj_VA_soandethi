@@ -1848,3 +1848,7 @@ uv run --frozen python benchmark_fastapi.py
 ### 03/12/2026 · BE08 — ảnh bảng trong bản in XeLaTeX
 
 Đã tái hiện ảnh bị thay bằng chữ trong mã xuất, sửa cách nhúng ảnh vào một tệp TEX và kiểm bằng XeLaTeX trên bản học sinh, giáo viên. Microsoft Word đã mở hai DOCX thật. 3 ca BE08 và 55 ca hồi quy xuất đề đạt. [Ảnh so sánh, vị trí bảng và số trang từng bản](../testing/evidence/be08/README.md). Chờ rà độc lập và đối chiếu các nhãn còn lệch trên bàn soạn.
+
+### 03/12/2026 · BE11 — nhập đề bốn dạng vào Moodle thật
+
+Giáo viên tải đề mẫu từ bàn soạn PC. Moodle 4.5.16+ nhập bốn câu, giữ điểm 0,25 / 1 / 0,5 / 2,5 và chấm đúng ba trong bốn ý Đúng/Sai được 0,75. Dạng ghép cặp giữ đủ hai lựa chọn ngay cả khi bốn ý cùng đúng hoặc cùng sai. Với câu trả lời ngắn, bộ xuất giữ nguyên tọa độ, giá trị tuyệt đối, số 0 và dấu nhân. Barem nằm trong phần chấm tự luận. Nhóm có thể dùng [tệp XML, kết quả và lệnh kiểm lại](../testing/evidence/be11/README.md) cho CT-04 và bước review độc lập.

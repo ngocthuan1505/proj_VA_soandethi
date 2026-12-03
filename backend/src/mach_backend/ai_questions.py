@@ -463,7 +463,7 @@ def _parse_short_fraction(text: str) -> Fraction | None:
         return None
 
 
-def _short_answer_options(key: str) -> list[str]:
+def short_answer_options(key: str) -> list[str]:
     """Giữ nguyên tọa độ, khoảng và giá trị tuyệt đối khi tách các đáp án cho phép."""
     numeric_choices = key.split("|")
     if len(numeric_choices) > 1 and all(
@@ -516,7 +516,7 @@ def short_answers_equivalent(candidate: Any, saved: Any) -> bool:
     c_norm = _normalize_short_token(cand_str)
     if not c_norm:
         return False
-    keys = _short_answer_options(saved_str)
+    keys = short_answer_options(saved_str)
     c_num = _parse_short_fraction(c_norm)
     c_text = " ".join(c_norm.split()).casefold()
     for key_part in keys:

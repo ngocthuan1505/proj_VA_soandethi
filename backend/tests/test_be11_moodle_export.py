@@ -116,7 +116,7 @@ def test_be11_moodle_xml_valid_structure_all_four_types_grades_and_mathjax():
     assert [q.attrib["type"] for q in questions] == [
         "category",
         "multichoice",
-        "cloze",
+        "matching",
         "shortanswer",
         "essay",
     ]
@@ -146,21 +146,14 @@ def test_be11_moodle_xml_valid_structure_all_four_types_grades_and_mathjax():
     tags = [t.text for t in mcq.findall("tags/tag/text")]
     assert "Hàm số bậc hai" in tags and "Nhận biết" in tags
 
-    # 2) True/False -> cloze 4 tiểu mục rõ điểm
+    # Moodle nhập tổng điểm của câu matching từ defaultgrade.
     tf = questions[2]
     assert tf.findtext("defaultgrade") == "1"
-    tf_qtext = tf.findtext("questiontext/text") or ""
-    assert tf_qtext.count("{1:MULTICHOICE:") == 4
-    assert tf_qtext.count("{1:MULTICHOICE:=Đúng~Sai}") == 2
-    assert tf_qtext.count("{1:MULTICHOICE:~Đúng~=Sai}") == 2
-    assert "0,25 điểm" in tf_qtext
-    for marker in (
-        "<strong>a)</strong>",
-        "<strong>b)</strong>",
-        "<strong>c)</strong>",
-        "<strong>d)</strong>",
-    ):
-        assert marker in tf_qtext
+    assert tf.findtext("shuffleanswers") == "false"
+    items = tf.findall("subquestion")
+    assert [item.findtext("answer/text") for item in items] == ["Đúng", "Sai", "Đúng", "Sai"]
+    for item, letter in zip(items, "abcd", strict=True):
+        assert f"<strong>{letter})</strong>" in (item.findtext("text") or "")
 
     # 3) Short -> shortanswer (tách biến thể ; | và không trùng lặp 1.5)
     short_q = questions[3]
@@ -179,6 +172,35 @@ def test_be11_moodle_xml_valid_structure_all_four_types_grades_and_mathjax():
     assert r"\((a - b)^2 \ge 0\)" in grader
     assert "1,5 điểm" in grader and "1 điểm" in grader
     assert r"\(a = b\)" in grader
+
+
+@pytest.mark.parametrize("truth", [True, False])
+def test_matching_keeps_both_choices_when_all_statements_have_same_key(truth):
+    exam = _full_four_type_exam()
+    question = exam["questions"][1]
+    question.update(points=0.4, truthValues=[truth] * 4)
+    exam["questions"] = [question]
+    root = ET.fromstring(export_exam_moodle_xml(exam, teacher=True))
+    exported = root.find("question[@type='matching']")
+    assert exported is not None and exported.findtext("defaultgrade") == "0.4"
+    items = exported.findall("subquestion")
+    assert len([item for item in items if item.findtext("text")]) == 4
+    assert [item.findtext("answer/text") for item in items[:4]] == ["Đúng" if truth else "Sai"] * 4
+    assert items[-1].findtext("text") == ""
+    assert items[-1].findtext("answer/text") == ("Sai" if truth else "Đúng")
+
+
+@pytest.mark.parametrize(
+    ("key", "pattern"), [("(1;2)", "(1;2)"), ("|x|", "|x|"), (0, "0"), ("2*x", r"2\*x")]
+)
+def test_short_answer_keeps_the_entire_mathematical_key(key, pattern):
+    exam = _full_four_type_exam()
+    question = exam["questions"][2]
+    question.pop("answerText")
+    question["answer"] = key
+    exam["questions"] = [question]
+    root = ET.fromstring(export_exam_moodle_xml(exam, teacher=True))
+    assert [node.text for node in root.findall(".//answer/text")] == [pattern]
 
 
 def test_be11_blocks_student_channel_and_missing_answer_key():
