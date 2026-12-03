@@ -1,0 +1,63 @@
+{
+  "requested": 5,
+  "network": "PC Windows, Wi-Fi 802.11",
+  "prompt": "Soạn đề Toán lớp 5 gồm 5 câu trắc nghiệm về cộng, trừ số thập phân. Mỗi câu có bốn lựa chọn, một đáp án đúng và lời giải ngắn.",
+  "limits": {
+    "tier": "short_5",
+    "slotCount": 5,
+    "recommendedTimeoutSeconds": 90,
+    "recommendedMaxCalls": 14,
+    "recommendedBatchCalls": 6
+  },
+  "httpStatus": 200,
+  "terminal": "complete",
+  "questionCount": 5,
+  "timings": {
+    "planSeconds": 22.488,
+    "swarmSeconds": 21.383,
+    "firstQuestionSeconds": 43.979,
+    "blindSolveSeconds": 44.905,
+    "applySeconds": 0.007,
+    "elapsedSeconds": 88.944,
+    "totalCalls": 3,
+    "retries": 0,
+    "batchTimings": [
+      {
+        "batchIndex": 1,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 5,
+        "seconds": 21.382,
+        "attempts": 1,
+        "retries": 0,
+        "status": "ok",
+        "model": "gemini-4-hydrogen",
+        "providerFamily": "gemini_flash"
+      }
+    ],
+    "recommendedBudget": {
+      "tier": "short_5",
+      "slotCount": 5,
+      "recommendedTimeoutSeconds": 90,
+      "recommendedMaxCalls": 14,
+      "recommendedBatchCalls": 6
+    }
+  },
+  "code": null,
+  "planFallback": null,
+  "fallbackUsed": true,
+  "wallSeconds": 89.0,
+  "modelStarts": {
+    "gemini-4-hydrogen-medium": 3,
+    "deepseek-v4.1-flash": 1,
+    "gemini-4-hydrogen": 9,
+    "qwen2.5:3b": 1
+  },
+  "successfulModelCalls": {
+    "gemini-4-hydrogen": 1
+  },
+  "successfulRoles": {
+    "M05_GEN_HARD": 1
+  },
+  "providerErrors": {},
+  "storedQuestions": 0
+}
