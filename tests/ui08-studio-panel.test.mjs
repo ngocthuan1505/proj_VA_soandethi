@@ -1,17 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {
   STUDIO_KINDS,
+  applyStudioArtifactToExam,
+  buildQuestionsFromStudioArtifact,
   buildStudioCreatePayload,
+  buildStudioPrintHTML,
   buildStudioSelectedSources,
   formatDraftQuizAnswer,
   formatDraftQuizLevel,
+  formatStudioArtifactPlainText,
   formatStudioKindLabel,
   formatStudioSourceCount,
   renderStudioArtifactListHTML,
   renderStudioViewerHTML,
+  saveStudioQuestionsToBank,
   studioEndpoint,
 } from '../studio-panel.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function sampleExam(overrides = {}) {
   return {
@@ -183,4 +193,214 @@ test('UI08: draft_quiz ánh xạ chuẩn answer 0..3 và level 0..3 theo hợp �
   assert.match(html, /<b>Đáp án gợi ý:<\/b> A/);
   assert.match(html, /<b>Đáp án gợi ý:<\/b> C/);
   assert.doesNotMatch(html, /Chưa xác định/);
+});
+
+test('UI08 Final 150%: lọc đúng selectedDocumentPages và gửi kèm selectedPages', () => {
+  const multiExam = {
+    id: 'exam-pages-filter',
+    sourceSendConsent: true,
+    strictTeacherOnly: true,
+    assistantSources: ['doc-multi'],
+    assistantSourcePages: {'doc-multi': [2, 3]},
+    docs: [
+      {
+        id: 'doc-multi',
+        name: 'Chuyên đề Hàm số.pdf',
+        version: 3,
+        kind: 'pdf',
+        text: 'Trang 1 bỏ qua\n\nTrang 2 hàm bậc hai\n\nTrang 3 cực trị\n\nTrang 4 bỏ qua',
+        pages: [
+          {number: 1, text: 'Trang 1 bỏ qua'},
+          {number: 2, title: 'Hàm bậc hai', text: 'Trang 2 hàm bậc hai'},
+          {number: 3, title: 'Cực trị', text: 'Trang 3 cực trị'},
+          {number: 4, text: 'Trang 4 bỏ qua'},
+        ],
+      },
+    ],
+  };
+
+  const sources = buildStudioSelectedSources(multiExam);
+  assert.equal(sources.length, 1);
+  assert.deepEqual(sources[0].selectedPages, [2, 3]);
+  assert.deepEqual(
+    sources[0].pages.map(p => p.number),
+    [2, 3],
+  );
+  assert.match(sources[0].text, /Trang 2 hàm bậc hai/);
+  assert.match(sources[0].text, /Trang 3 cực trị/);
+  assert.doesNotMatch(sources[0].text, /Trang 1 bỏ qua/);
+  assert.doesNotMatch(sources[0].text, /Trang 4 bỏ qua/);
+
+  const payload = buildStudioCreatePayload(multiExam, 'study_guide');
+  assert.deepEqual(payload.selectedPages, {'doc-multi': [2, 3]});
+  assert.deepEqual(payload.selectedSources[0].selectedPages, [2, 3]);
+});
+
+test('UI08 Final 150%: renderStudioViewerHTML đủ nút chọn câu, sao chép, in A4, chuyển thẻ và plain text/print an toàn', () => {
+  const guide = {
+    id: 'sg-a4',
+    kind: 'study_guide',
+    title: 'Đề cương Chương 1 <script>alert(1)</script>',
+    sections: [{heading: 'Mục 1', summary: 'Tóm tắt trọng tâm.', bullets: ['Ý A', 'Ý B'], page: 2}],
+  };
+  const guideHtml = renderStudioViewerHTML(guide);
+  assert.match(guideHtml, /data-studio-copy/);
+  assert.match(guideHtml, /data-studio-print/);
+
+  const plain = formatStudioArtifactPlainText(guide);
+  assert.match(plain, /1\. Mục 1 \(Trang 2\)/);
+  assert.match(plain, /- Ý A/);
+
+  const printHtml = buildStudioPrintHTML(guide, {subject: 'Toán', grade: '10', title: 'Đề kiểm tra'});
+  assert.match(printHtml, /@page\{size:A4/);
+  assert.match(printHtml, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(printHtml, /<script>alert/);
+
+  const cardsHtml = renderStudioViewerHTML({
+    id: 'fc-2',
+    kind: 'flashcards',
+    title: 'Thẻ ôn',
+    items: [{id: 'c1', front: 'Hỏi 1', back: 'Đáp 1', page: 1}],
+  });
+  assert.match(cardsHtml, /data-studio-copy/);
+  assert.match(cardsHtml, /data-studio-print/);
+  assert.match(cardsHtml, /data-studio-apply-quiz/);
+  assert.match(cardsHtml, /Chuyển thành câu hỏi ngắn vào đề/);
+  assert.match(cardsHtml, /data-studio-select-card="0" checked/);
+
+  const draftHtml = renderStudioViewerHTML(
+    {
+      id: 'dq-2',
+      kind: 'draft_quiz',
+      title: 'Trắc nghiệm nháp',
+      questions: [
+        {id: 'q1', stem: 'Câu 1', options: ['A', 'B'], answer: 0},
+        {id: 'q2', stem: 'Câu 2', options: ['C', 'D'], answer: 1},
+      ],
+    },
+    {selectedIndices: [1]},
+  );
+  assert.match(draftHtml, /data-studio-select-all/);
+  assert.match(draftHtml, /data-studio-deselect-all/);
+  assert.match(draftHtml, /data-studio-apply-quiz/);
+  assert.match(draftHtml, /data-studio-save-bank/);
+  assert.match(draftHtml, /data-studio-select-q="0"\s+aria-label/);
+  assert.match(draftHtml, /data-studio-select-q="1" checked/);
+});
+
+test('UI08 Final 150%: đưa câu từ draft_quiz và flashcards vào cuối đề không ghi đè đề cũ, và lưu Ngân hàng', async () => {
+  const exam = sampleExam({
+    revision: 3,
+    questions: [
+      {
+        id: 'orig-q-1',
+        v: 1,
+        type: 'mcq',
+        stem: 'Câu hỏi gốc của đề.',
+        options: ['Đúng', 'Sai'],
+        answer: 0,
+        answerKnown: true,
+        source: {docId: 'doc-1', version: 2, page: 1},
+      },
+    ],
+  });
+  const toasts = [];
+  const changeLabels = [];
+  const ctx = {
+    exam: () => exam,
+    change: (label, fn) => {
+      changeLabels.push(label);
+      fn(exam);
+      exam.revision += 1;
+    },
+    toast: msg => toasts.push(msg),
+    render: () => {},
+  };
+
+  const draftArtifact = {
+    id: 'dq-apply',
+    kind: 'draft_quiz',
+    title: 'Nháp 2 câu',
+    sources: [{sourceId: 'doc-1', name: 'Bài giảng Hệ thức lượng.docx', version: 2}],
+    questions: [
+      {id: 'dq-1', type: 'mcq', level: 0, stem: 'Câu nháp 1 bị bỏ qua?', options: ['A1', 'B1'], answer: 0, page: 1},
+      {id: 'dq-2', type: 'mcq', level: 2, topic: 'Côsin', stem: 'Câu nháp 2 được chọn?', options: ['A2', 'B2'], answer: 1, explanation: 'Giải thích 2', page: 2},
+    ],
+  };
+
+  let sentApplyPayload = null;
+  const applyRes = await applyStudioArtifactToExam(ctx, draftArtifact, [1], {
+    skipPersist: true,
+    syncKv: false,
+    fetchImpl: async (_url, init) => {
+      sentApplyPayload = JSON.parse(init.body);
+      return new Response(JSON.stringify({detail: 'Not Found'}), {status: 404});
+    },
+  });
+
+  assert.equal(applyRes.fallback, true);
+  assert.equal(applyRes.addedCount, 1);
+  assert.deepEqual(sentApplyPayload.selectedIndices, [1]);
+  assert.equal(sentApplyPayload.expectedRevision, 3);
+  assert.equal(sentApplyPayload.teacher, true);
+  assert.equal(sentApplyPayload.audience, 'teacher');
+  assert.equal(changeLabels[0], 'Đưa câu hỏi từ Studio vào đề');
+  assert.equal(exam.questions.length, 2);
+  assert.equal(exam.questions[0].id, 'orig-q-1');
+  assert.notEqual(exam.questions[1].id, 'dq-2');
+  assert.equal(exam.questions[1].v, 1);
+  assert.equal(exam.questions[1].stem, 'Câu nháp 2 được chọn?');
+  assert.equal(exam.questions[1].source.docId, 'doc-1');
+  assert.equal(exam.questions[1].source.page, 2);
+  assert.equal(toasts[0], 'Đã thêm 1 câu hỏi vào cuối đề · bấm Ctrl+Z để hoàn tác nếu cần.');
+
+  const flashArtifact = {
+    id: 'fc-apply',
+    kind: 'flashcards',
+    sources: [{sourceId: 'doc-1', name: 'Bài giảng Hệ thức lượng.docx', version: 2}],
+    items: [{id: 'c1', front: 'Phát biểu định lí côsin?', back: 'a² = b² + c² - 2bc cos A', page: 1}],
+  };
+  const builtShort = buildQuestionsFromStudioArtifact(exam, flashArtifact, [0]);
+  assert.equal(builtShort.length, 1);
+  assert.equal(builtShort[0].type, 'short');
+  assert.equal(builtShort[0].answerText, 'a² = b² + c² - 2bc cos A');
+  assert.equal(builtShort[0].source.docId, 'doc-1');
+
+  const bankPayloads = [];
+  const savedCount = await saveStudioQuestionsToBank(ctx, draftArtifact, [1], {
+    fetchImpl: async (_url, init) => {
+      bankPayloads.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({item: {id: 'bank-1'}, duplicateOf: null}), {status: 201});
+    },
+  });
+  assert.equal(savedCount, 1);
+  assert.equal(bankPayloads[0].subject, 'Toán');
+  assert.equal(bankPayloads[0].question.stem, 'Câu nháp 2 được chọn?');
+  assert.match(toasts.at(-1), /Ngân hàng câu hỏi/);
+
+  const offlineBank = await saveStudioQuestionsToBank(ctx, draftArtifact, [1], {
+    fetchImpl: async () => new Response(JSON.stringify({detail: 'Not Found'}), {status: 404}),
+  });
+  assert.equal(offlineBank, 0);
+  assert.match(toasts.at(-1), /Ngân hàng câu hỏi hiện chưa sẵn sàng/);
+
+  const serverOkRes = await applyStudioArtifactToExam(ctx, draftArtifact, [0], {
+    skipPersist: true,
+    syncKv: false,
+    fetchImpl: async () => new Response(
+      JSON.stringify({
+        ok: true,
+        addedCount: 1,
+        questions: [{id: 'srv-q-1', v: 1, type: 'mcq', stem: 'Câu từ server', options: ['A', 'B'], answer: 0, answerKnown: true}],
+      }),
+      {status: 200},
+    ),
+  });
+  assert.equal(serverOkRes.ok, true);
+  assert.equal(serverOkRes.addedCount, 1);
+  assert.equal(exam.questions.length, 3);
+  assert.equal(exam.questions[2].id, 'srv-q-1');
+
+  const studioSrc = fs.readFileSync(path.join(ROOT, 'studio-panel.js'), 'utf8');
+  assert.doesNotMatch(studioSrc, /\(mã \$\{res\.status\}\)/);
 });
