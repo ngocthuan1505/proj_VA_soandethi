@@ -30,6 +30,7 @@ from mach_backend.ai_router import (
 from mach_backend.auto_create import (
     AutoCreateDeps,
     _run_auto_independent_checks,
+    _same_family_fallback_order,
     register_auto_create_routes,
     verify_auto_questions,
 )
@@ -854,3 +855,67 @@ def test_be06_non_secret_agy_binary_probe(tmp_path, monkeypatch) -> None:
     detected_which = agy_cli_model.detect_agy_cli("")
     assert isinstance(detected_which, str)
     assert os.path.basename(detected_which).casefold().startswith("agy")
+
+
+def test_blind_solver_isolates_duplicate_and_malformed_reviews() -> None:
+    questions = [
+        {"stem": "Chọn phương án E.", "type": "mcq", "options": list("ABCDE"), "answer": 4}
+        for _ in range(4)
+    ]
+
+    async def solve(_purpose, body):
+        payload = json.loads(body["messages"][1]["content"])
+        assert all("answer" not in q for q in payload["questions"])
+        review = {
+            "answer": 4,
+            "optionVerdicts": ["incorrect"] * 4 + ["correct"],
+            "solution": "Chọn E.",
+            "uncertain": False,
+        }
+        return {
+            "model": "deepseek-v4.1-flash",
+            "providerFamily": "deepseek_chat",
+            "reviews": [
+                {**review, "ordinal": 0, "answer": 2},
+                {**review, "ordinal": 0},
+                {**review, "ordinal": 1, "optionVerdicts": [{"value": "incorrect"}] * 5},
+                {**review, "ordinal": 2, "optionVerdicts": ["maybe"] * 5},
+                {**review, "ordinal": 3},
+            ],
+        }
+
+    asyncio.run(
+        _run_auto_independent_checks(
+            questions,
+            [],
+            subject="Toán",
+            grade="5",
+            curriculum_mode="gdpt2018",
+            generator_family="gemini",
+            active_agent_call=solve,
+            router=None,
+            has_live=True,
+            budget=SimpleNamespace(),
+            record_model=lambda _: None,
+        )
+    )
+    assert [q["independentCheck"]["verdict"] for q in questions] == [
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "matched",
+    ]
+
+
+def test_m06_skips_only_the_alias_of_the_same_agy_call():
+    async def primary(purpose, body):
+        return {}
+
+    async def other(purpose, body):
+        return {}
+
+    router = FixedTaskRouter({"agy_orchestrator": primary, "agy": primary, "gemini_flash": other})
+    assert _same_family_fallback_order(router) == ("agy_orchestrator", "gemini_flash")
+    router = FixedTaskRouter({"agy_orchestrator": primary, "agy": other})
+    assert _same_family_fallback_order(router) == ("agy_orchestrator", "agy")
+    assert _same_family_fallback_order(FixedTaskRouter({"agy": primary})) == ("agy",)
