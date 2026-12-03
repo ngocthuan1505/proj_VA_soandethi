@@ -2011,3 +2011,9 @@ Trong lượt review, Thuận sửa hai lỗi của Studio. Nếu dữ kiện tr
 ### 03/12/2026 · BE07 · Thử lại lô AI và giữ đúng dạng câu
 
 Một lượt soạn có lô thành công được phép thử lại mỗi lô gặp provider_unavailable tối đa một lần, dùng chung trần ban đầu. Lô đã thành công không gọi lại. Yêu cầu một dạng như “22 câu trắc nghiệm” nay có cùng ràng buộc khi lập khung bằng AI và khi dùng khung dự phòng. [Số đo Wi-Fi](../testing/evidence/be07/README.md): 22 câu trả 14 câu nháp trước khi hết ngân sách; lượt này đo trước sửa nhận dạng câu. Phép đo riêng sau sửa nhận dạng trả đủ 5 câu trắc nghiệm trong 88,84 giây, chưa có M06 thành công. BE07 còn mở.
+
+### 04/12/2026 · INT · Đồng bộ 3 nhánh (`main`, `phat-trien-ai-backend`, `phat-trien-ui-ban-soan`) và phát hành gói PC
+
+- **Chuỗi tích hợp 3 nhánh sạch:** hợp nhất `phat-trien-ai-backend` (`9ec8ed5` -> `53ad683`, rồi `75b5c6d` -> `b41cc00`) vào `main`, đồng bộ ngược `main` sang `phat-trien-ui-ban-soan` (`3f2e076`, `d6dc3ce`, `QA06` `78da554` -> `ff4d907`), kiểm tra toàn phần rồi hợp nhất lại về `main`.
+- **Phạm vi bảo toàn bắt buộc:** giữ quyết định gỡ Phòng thi (`HTTP 410` / `303 /#home`), giữ nguyên `assets/usability.css` không nạp trong `index.html` (`0`), giữ tổng `!important` lõi (`tokens+layout+paper`) dưới ngưỡng (`12 < 30`, `assets/notebook.css = 0`), và giữ nguyên `ops/greennode/*` do `@ngocthuan1505` tự vận hành.
+- **Trạng thái kiểm thử & bàn giao:** toàn bộ `ruff`/`ty`/full `pytest` backend và `tests/*.test.mjs` + Chrome E2E (`home-animation`, `navigation-history`, `ui06-live-progress`, `ui08-studio-panel`, `ui-sheet-fixes`) được kiểm trên bản ghép cuối trước khi đóng gói ZIP PC sạch để reviewer và tester tải kiểm nghiệm.
