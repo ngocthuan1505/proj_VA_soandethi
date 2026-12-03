@@ -1,0 +1,191 @@
+{
+  "requested": 22,
+  "network": "PC Windows",
+  "prompt": "Soạn đề Toán lớp 5 gồm 22 câu trắc nghiệm về cộng, trừ số thập phân. Mỗi câu có bốn lựa chọn, một đáp án đúng và lời giải ngắn.",
+  "limits": {
+    "tier": "standard_22",
+    "slotCount": 22,
+    "recommendedTimeoutSeconds": 240,
+    "recommendedMaxCalls": 48,
+    "recommendedBatchCalls": 8
+  },
+  "httpStatus": 200,
+  "terminal": "complete",
+  "planFallback": true,
+  "questionCount": 22,
+  "questionTypes": {
+    "mcq": 22
+  },
+  "timings": {
+    "planSeconds": 59.618,
+    "swarmSeconds": 123.903,
+    "firstQuestionSeconds": 114.299,
+    "blindSolveSeconds": 54.958,
+    "applySeconds": 0.005,
+    "elapsedSeconds": 240.081,
+    "totalCalls": 10,
+    "retries": 3,
+    "batchTimings": [
+      {
+        "batchIndex": 1,
+        "microTask": "M04_GEN_STANDARD",
+        "slotCount": 5,
+        "seconds": 61.268,
+        "attempts": 2,
+        "retries": 1,
+        "status": "ok",
+        "model": "gemini-4-hydrogen-medium",
+        "providerFamily": "agy_fast"
+      },
+      {
+        "batchIndex": 2,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 5,
+        "seconds": 60.461,
+        "attempts": 2,
+        "retries": 1,
+        "status": "ok",
+        "model": "gemini-4-hydrogen-medium",
+        "providerFamily": "agy_orchestrator"
+      },
+      {
+        "batchIndex": 3,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 4,
+        "seconds": 57.637,
+        "attempts": 2,
+        "retries": 1,
+        "status": "ok",
+        "model": "gemini-4-hydrogen-medium",
+        "providerFamily": "agy_orchestrator"
+      },
+      {
+        "batchIndex": 4,
+        "microTask": "M04_GEN_STANDARD",
+        "slotCount": 4,
+        "seconds": 51.02,
+        "attempts": 1,
+        "retries": 0,
+        "status": "ok",
+        "model": "gemini-4-hydrogen-medium",
+        "providerFamily": "agy_fast"
+      },
+      {
+        "batchIndex": 5,
+        "microTask": "M05_GEN_HARD",
+        "slotCount": 4,
+        "seconds": 62.62,
+        "attempts": 1,
+        "retries": 0,
+        "status": "ok",
+        "model": "gemini-4-hydrogen-medium",
+        "providerFamily": "agy_orchestrator"
+      }
+    ],
+    "recommendedBudget": {
+      "tier": "standard_22",
+      "slotCount": 22,
+      "recommendedTimeoutSeconds": 240,
+      "recommendedMaxCalls": 48,
+      "recommendedBatchCalls": 8
+    }
+  },
+  "code": null,
+  "fallbackUsed": true,
+  "wallSeconds": 240.47,
+  "modelStarts": {
+    "gemini-4-hydrogen-medium": 10,
+    "deepseek-v4.1-flash": 2,
+    "gemini-4-hydrogen": 1,
+    "qwen2.5:3b": 5
+  },
+  "successfulModelCalls": {
+    "gemini-4-hydrogen-medium": 5
+  },
+  "successfulRoles": {
+    "M04_GEN_STANDARD": 2,
+    "M05_GEN_HARD": 3
+  },
+  "providerErrors": {},
+  "routerFallbacks": [
+    {
+      "purpose": "M03_EXAM_BLUEPRINT",
+      "fromFamily": "agy_orchestrator",
+      "toFamily": "agy_fast",
+      "reason": "provider_timeout",
+      "count": 1
+    },
+    {
+      "purpose": "M03_EXAM_BLUEPRINT",
+      "fromFamily": "agy_fast",
+      "toFamily": "deepseek_chat",
+      "reason": "provider_timeout",
+      "count": 1
+    },
+    {
+      "purpose": "M03_EXAM_BLUEPRINT",
+      "fromFamily": "deepseek_chat",
+      "toFamily": "gemini_flash",
+      "reason": "provider_auth",
+      "count": 1
+    },
+    {
+      "purpose": "M03_EXAM_BLUEPRINT",
+      "fromFamily": "gemini_flash",
+      "toFamily": "ollama",
+      "reason": "provider_timeout",
+      "count": 1
+    },
+    {
+      "purpose": "M04_GEN_STANDARD",
+      "fromFamily": "ollama",
+      "toFamily": null,
+      "reason": "provider_unavailable",
+      "count": 1
+    },
+    {
+      "purpose": "M05_GEN_HARD",
+      "fromFamily": "ollama",
+      "toFamily": null,
+      "reason": "provider_unavailable",
+      "count": 2
+    },
+    {
+      "purpose": "M06_BLIND_SOLVE",
+      "fromFamily": "deepseek_chat",
+      "toFamily": "ollama",
+      "reason": "provider_auth",
+      "count": 1
+    },
+    {
+      "purpose": "M06_BLIND_SOLVE",
+      "fromFamily": "ollama",
+      "toFamily": null,
+      "reason": "provider_unavailable",
+      "count": 1
+    },
+    {
+      "purpose": "M06_BLIND_SOLVE",
+      "fromFamily": "agy_fast",
+      "toFamily": "agy_orchestrator",
+      "reason": "provider_timeout",
+      "count": 1
+    },
+    {
+      "purpose": "M06_BLIND_SOLVE",
+      "fromFamily": "agy_orchestrator",
+      "toFamily": "agy",
+      "reason": "provider_timeout",
+      "count": 1
+    },
+    {
+      "purpose": "M06_BLIND_SOLVE",
+      "fromFamily": "agy",
+      "toFamily": "gemini_flash",
+      "reason": "provider_timeout",
+      "count": 1
+    }
+  ],
+  "storedQuestions": 0,
+  "questionsInModelBatches": 22
+}
