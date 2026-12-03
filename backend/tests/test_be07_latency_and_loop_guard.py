@@ -766,6 +766,83 @@ def test_be07_agy_cli_non_streaming_cancel_taskkill_and_streaming_stall(
     assert ["taskkill", "/F", "/T", "/PID", "51515"] in killed_cmds
 
 
+@pytest.mark.parametrize("while_sending", [False, True], ids=["await-model", "send-progress"])
+def test_disconnect_during_generation_cancels_all_active_batches(tmp_path, while_sending):
+    store, exam_id = _make_store_and_exam(tmp_path, "disconnect")
+
+    async def simulate():
+        running = set()
+        started = asyncio.Event()
+        sending = asyncio.Event()
+        calls = []
+
+        async def model(purpose, body):
+            calls.append(purpose)
+            if purpose == M03_EXAM_BLUEPRINT:
+                return {"content": json.dumps({"matrix": _plan_matrix_for_count(22)})}
+            assert purpose in {M04_GEN_STANDARD, M05_GEN_HARD}
+            task = asyncio.current_task()
+            running.add(task)
+            if len(running) == 2:
+                started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                running.remove(task)
+
+        app = FastAPI()
+        register_auto_create_routes(
+            app, deps=AutoCreateDeps(store=store, agent_call=model, directory=tmp_path / "logs")
+        )
+        body = json.dumps(
+            {"prompt": "Soạn đề Toán 10 gồm 22 câu", "consentGiven": True, "expectedRevision": 1}
+        ).encode()
+        body_sent = False
+
+        async def receive():
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body}
+            await started.wait()
+            if while_sending:
+                await sending.wait()
+            return {"type": "http.disconnect"}
+
+        messages = []
+
+        async def send(message):
+            messages.append(message)
+            if while_sending and b"event: batch_started" in message.get("body", b""):
+                sending.set()
+                await asyncio.Event().wait()
+
+        await asyncio.wait_for(
+            app(
+                {
+                    "type": "http",
+                    "asgi": {"version": "3.0", "spec_version": "2.3"},
+                    "http_version": "1.1",
+                    "method": "POST",
+                    "scheme": "http",
+                    "path": f"/api/exams/{exam_id}/agent/auto-create",
+                    "query_string": b"",
+                    "headers": [(b"content-type", b"application/json")],
+                },
+                receive,
+                send,
+            ),
+            timeout=5,
+        )
+        assert messages[0]["status"] == 200 and started.is_set(), messages
+        assert not running, "Đã ngắt HTTP nhưng các lô vẫn giữ yêu cầu AI"
+        assert M06_BLIND_SOLVE not in calls
+
+    asyncio.run(simulate())
+    exam = store.get("state")["value"]["exams"][0]
+    assert exam["revision"] == 1 and exam["questions"] == []
+
+
 def test_be07_deepseek_passes_budget_remaining_as_http_timeout(tmp_path) -> None:
     seen_timeouts: list[float] = []
 
