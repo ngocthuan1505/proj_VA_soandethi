@@ -319,11 +319,9 @@ export function handlePaperFlowKeyDown(view,event,editor){
     if(isQuestionEmpty(nextQ)&&exam.questions.length>1){
      event.preventDefault();
      const stayKey=el.dataset.editorKey;
-     const caret=editor.state.selection.to;
      deps.ctx.change('Xóa câu trống',e=>{e.questions=e.questions.filter(x=>x.id!==nextQ.id);});
      const restored=document.querySelector(`.paper [data-editor-key="${stayKey}"]`);
      if(restored)focusSlot(restored,'end');
-     void caret;
      return true;
     }
     if(canMergeQuestions(curQ,nextQ)){

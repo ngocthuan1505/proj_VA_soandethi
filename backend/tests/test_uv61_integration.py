@@ -72,54 +72,17 @@ def _parse_sse(raw_text: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-def test_lan_rooms_path_scoped_security_local_workspace(tmp_path):
+def test_retired_rooms_do_not_open_teacher_workspace_to_lan(tmp_path):
     app = create_app(tmp_path)
-    exam = _sample_exam()
-    lan_headers = {"Host": "192.168.1.50:8000", "Origin": "http://192.168.1.50:8000"}
-
-    with TestClient(app, headers=ORIGIN) as teacher:
-        teacher.put(
-            "/api/kv",
-            json={"key": "state", "value": {"exams": [exam], "prefs": []}},
-            headers={**ORIGIN, "If-Match": "0"},
-        ).raise_for_status()
-        room = teacher.post(
-            "/api/rooms",
-            json={
-                "examId": exam["id"],
-                "title": "Phòng kiểm tra LAN",
-                "mode": "exam",
-                "durationMinutes": 30,
-                "allowLan": False,
-                "status": "open",
-            },
-        )
-        assert room.status_code == 201, room.text
-        room_data = room.json()
-        room_id = room_data["id"]
-        room_code = room_data["roomCode"]
-
-        # Khi chưa bật allow_lan, cả /api/kv và /phong-thi đều bị chặn từ LAN
-        with TestClient(app, base_url="http://192.168.1.50:8000", headers=lan_headers) as guest:
-            assert guest.get("/api/kv?key=state").status_code == 403
-            assert guest.get(f"/phong-thi/{room_code}").status_code == 403
-            assert guest.get(f"/api/rooms/public/{room_code}").status_code == 403
-
-        # Bật allowLan=True trên phòng thi -> mở đúng cổng học sinh, vẫn khóa API giáo viên
-        teacher.patch(f"/api/rooms/{room_id}", json={"allowLan": True}).raise_for_status()
-        with TestClient(app, base_url="http://192.168.1.50:8000", headers=lan_headers) as guest:
-            assert guest.get("/api/kv?key=state").status_code == 403
-            assert guest.get("/api/config").status_code == 403
-            assert guest.get("/api/rooms").status_code == 403
-            assert guest.get(f"/phong-thi/{room_code}").status_code == 200
-            meta = guest.get(f"/api/rooms/public/{room_code}")
-            assert meta.status_code == 200, meta.text
-            joined = guest.post(
-                f"/api/rooms/public/{room_code}/join",
-                json={"studentName": "Nguyễn Minh An", "studentClass": "10A1"},
-            )
-            assert joined.status_code == 201, joined.text
-            assert joined.json()["attemptToken"]
+    with TestClient(app, base_url="http://192.168.1.50:8000") as guest:
+        assert guest.get("/api/kv?key=state").status_code == 403
+        for path in ("/api/rooms", "/api/rooms/public/ABC123"):
+            response = guest.get(path)
+            assert response.status_code == 410
+            assert response.json()["code"] == "feature_removed"
+        response = guest.get("/phong-thi/ABC123", follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/#home"
 
 
 def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
@@ -632,15 +595,10 @@ def test_exam_exports_returns_url_and_is_draft(tmp_path):
         assert by_class["10A3"]["isDraft"] is True
 
 
-def test_team_workspace_exam_rooms_and_config_sync(tmp_path):
+def test_team_workspace_retired_rooms_and_config_sync(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", "AdminPass999!!")
     team_app = create_team_app(tmp_path)
     accounts = team_app.state.accounts
-    accounts.create(
-        "admin@school.test",
-        "AdminPass999!!",
-        "Trưởng bộ môn",
-        accounts.invite(bootstrap=True),
-    )
     accounts.create(
         "teacher@school.test",
         "TeacherPass999!!",
@@ -655,7 +613,7 @@ def test_team_workspace_exam_rooms_and_config_sync(tmp_path):
     ):
         admin.post(
             "/api/account/login",
-            json={"email": "admin@school.test", "password": "AdminPass999!!"},
+            json={"email": "dev_test", "password": "AdminPass999!!"},
         ).raise_for_status()
         member.post(
             "/api/account/login",
@@ -702,16 +660,11 @@ def test_team_workspace_exam_rooms_and_config_sync(tmp_path):
                 "status": "open",
             },
         )
-        assert room_res.status_code == 201, room_res.text
-        code = room_res.json()["roomCode"]
-
-        with TestClient(team_app, headers=ORIGIN) as student:
-            join_res = student.post(
-                f"/api/rooms/public/{code}/join",
-                json={"studentName": "Lê Thu Hà", "studentClass": "10A3"},
-            )
-            assert join_res.status_code == 201, join_res.text
-            assert join_res.json()["attemptToken"]
+        assert room_res.status_code == 410
+        assert room_res.json()["code"] == "feature_removed"
+        with TestClient(team_app, headers=ORIGIN) as guest:
+            assert guest.get("/api/rooms/public/ABC123").status_code == 410
+            assert guest.get("/api/kv?key=state").status_code == 401
 
 
 def test_ocr_selective_single_page_and_ollama_vision_fallback(tmp_path, monkeypatch):

@@ -11,7 +11,6 @@ import os
 import posixpath
 import re
 import shutil
-import subprocess
 import tempfile
 import unicodedata
 import zipfile
@@ -25,6 +24,7 @@ from pypdf.errors import PyPdfError
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer, saved_answer_label
+from mach_backend.browser_export import print_local_pdf
 from mach_backend.export_assets import render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
@@ -1103,7 +1103,6 @@ def exam_html(
 
 
 def chrome_path():
-    import os
 
     candidates = [
         os.environ.get("BROWSER_PATH"),
@@ -2427,55 +2426,9 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 "pdf_unavailable", "Cần Chrome/Edge để xuất PDF. Có thể mở bản HTML và chọn In."
             )
         with tempfile.TemporaryDirectory(prefix="exam-pdf-") as temp:
-            source = target.with_suffix(".html")
+            source = Path(temp) / "render.html"
             source.write_text(content, encoding="utf-8")
-            base_args = [
-                chrome,
-                "--headless",
-                "--disable-gpu",
-                "--allow-file-access-from-files",
-                "--host-resolver-rules=MAP * ~NOTFOUND",
-                "--no-proxy-server",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--no-pdf-header-footer",
-                "--user-data-dir=" + str(Path(temp) / "profile"),
-                "--print-to-pdf=" + str(target.resolve()),
-                "--virtual-time-budget=3000",
-                source.resolve().as_uri(),
-            ]
-            try:
-                try:
-                    subprocess.run(
-                        base_args,
-                        check=True,
-                        timeout=90,
-                        capture_output=True,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-                except subprocess.SubprocessError:
-                    if os.name == "nt":
-                        raise
-                    retry_args = [
-                        chrome,
-                        "--headless",
-                        "--no-sandbox",
-                        "--disable-dev-shm-usage",
-                        *base_args[2:],
-                    ]
-                    subprocess.run(
-                        retry_args,
-                        check=True,
-                        timeout=90,
-                        capture_output=True,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-            except (OSError, subprocess.SubprocessError):
-                raise AIError(
-                    "export_failed", "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML."
-                ) from None
-            finally:
-                source.unlink(missing_ok=True)
+            print_local_pdf(chrome, source, target)
         if not target.is_file() or not target.read_bytes().startswith(b"%PDF-"):
             raise AIError("export_failed", "Chưa tạo được PDF. Bản đề được giữ nguyên.")
     elif format_ == "docx":

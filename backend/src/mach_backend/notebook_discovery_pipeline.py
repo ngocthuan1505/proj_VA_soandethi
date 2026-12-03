@@ -19,7 +19,8 @@ def normalize(text: str) -> str:
     text = unicodedata.normalize("NFD", unquote(text).casefold().replace("đ", "d"))
     text = "".join(c for c in text if not unicodedata.combining(c))
     text = re.sub(r"\bsgk\b", "sach giao khoa", text)
-    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    return re.sub(r"\b(vat|dia) ly\b", r"\1 li", text)
 
 
 def relevance_score(query: str, item: dict) -> float:
@@ -33,7 +34,6 @@ def relevance_score(query: str, item: dict) -> float:
         "toan",
         "hoa",
         "vat li",
-        "vat ly",
         "sinh",
         "ngu van",
         "tieng anh",

@@ -527,14 +527,14 @@ def test_agent_handles_repairs_before_teacher_final_confirmation(workspace, tmp_
         state = original.get("/api/kv?key=state").json()["value"]
         assert client.put("/api/kv", json={"key": "state", "value": state}).status_code == 200
         base, result = generate(client, exam)
-        assert model.attempts > 2 if always_wrong else model.attempts == 2
+        assert model.attempts == (4 if always_wrong else 2)
         assert client.get("/api/kv?key=state").json()["value"] == state
         trace = client.get(base + "/trace").json()
         checks = [t for t in trace if t.get("event") == "generation_result"]
         assert checks[0]["ok"] is False
         assert checks[0]["errors"][0]["code"] == "answer_disagreement"
         if always_wrong:
-            assert result["status"] == "failed" and result["errorCode"] == "call_budget"
+            assert result["status"] == "failed" and result["errorCode"] == "no_progress"
             assert not result.get("proposal")
             return
         assert result["status"] == "complete"
@@ -836,7 +836,7 @@ def test_timeout_keeps_partial_reports_unknown_and_draft_unchanged(
 def test_mutable_ui_files_do_not_mix_old_cached_modules(tmp_path, path):
     with TestClient(create_app(tmp_path)) as client:
         response = client.get(path)
-        assert response.status_code == 200
+        assert response.status_code == (410 if path == "/assets/exam-room.html" else 200)
         assert response.headers["cache-control"] == "no-store"
 
 

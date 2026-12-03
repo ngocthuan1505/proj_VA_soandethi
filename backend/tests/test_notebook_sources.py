@@ -34,7 +34,7 @@ def xlsx_fixture() -> bytes:
         archive.writestr(
             "xl/sharedStrings.xml",
             '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<si><t>Chủ đề</t></si><si><t>Hàm số</t></si></sst>',
+            "<si><t>Chủ đề</t></si><si><t>Hàm số</t></si></sst>",
         )
         archive.writestr(
             "xl/worksheets/sheet1.xml",
@@ -141,9 +141,7 @@ def test_notebook_source_api_requires_consent_and_returns_selected_source_pages(
     with TestClient(
         local_workspace.create_app(tmp_path), headers={"Origin": "http://testserver"}
     ) as client:
-        blocked = client.post(
-            "/api/notebook/source", json={"url": "https://example.com/lesson"}
-        )
+        blocked = client.post("/api/notebook/source", json={"url": "https://example.com/lesson"})
         assert blocked.status_code == 400
         monkeypatch.setattr(local_workspace, "read_notebook_source", read_source)
         response = client.post(
@@ -152,3 +150,86 @@ def test_notebook_source_api_requires_consent_and_returns_selected_source_pages(
         )
     assert response.status_code == 200
     assert response.json()["pages"][0]["text"] == "Nội dung nguồn"
+
+
+@pytest.mark.parametrize(
+    "url,media_type",
+    [
+        ("https://example.com/book.pdf", "application/pdf"),
+        ("https://example.com/download", "application/pdf"),
+        ("https://drive.google.com/file/d/abcdefgh12345678/view", "application/pdf"),
+        (
+            "https://example.com/book.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+    ],
+)
+def test_document_extraction_leaves_event_loop_free(monkeypatch, url, media_type):
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+
+    async def fetch(target, **kwargs):
+        return httpx.URL(str(target)), media_type, b"%PDF-fixture"
+
+    def slow_pages(*args, **kwargs):
+        started.set()
+        assert release.wait(3), "Extraction blocked the event loop"
+        return [{"number": 1, "text": "Nội dung"}]
+
+    def slow_extract(*args, **kwargs):
+        return {"pages": slow_pages()}
+
+    monkeypatch.setattr(notebook_sources, "_fetch", fetch)
+    monkeypatch.setattr(notebook_sources, "pdf_pages", slow_pages)
+    monkeypatch.setattr(notebook_sources, "extract_text", slow_extract)
+
+    async def scenario():
+        task = asyncio.create_task(notebook_sources.read_notebook_source(url, True))
+        try:
+            for _ in range(200):
+                if started.is_set():
+                    break
+                await asyncio.sleep(0.005)
+            assert started.is_set()
+            assert not task.done()
+        finally:
+            release.set()
+            await task
+        assert (await task)["pages"][0]["text"] == "Nội dung"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "media_type,body",
+    [
+        ("application/pdf", b"fixture"),
+        ("application/octet-stream", b"%PDF-fixture"),
+    ],
+)
+@pytest.mark.parametrize("pages", [[], [{"number": 1, "text": "  \n"}]])
+def test_pdf_without_extension_requires_readable_text(monkeypatch, media_type, body, pages):
+    async def fetch(url, **kwargs):
+        return httpx.URL(str(url)), media_type, body
+
+    monkeypatch.setattr(notebook_sources, "_fetch", fetch)
+    monkeypatch.setattr(notebook_sources, "pdf_pages", lambda *args, **kwargs: pages)
+    with pytest.raises(HTTPException, match="OCR") as error:
+        asyncio.run(notebook_sources.read_notebook_source("https://example.com/download", True))
+    assert error.value.status_code == 422
+
+
+@pytest.mark.parametrize("url", ["https://example.com/download", "https://example.com/lesson.md"])
+def test_markdown_source_preserves_text_and_uses_normal_consent(monkeypatch, url):
+    content = "# Bài học\n\n**Định nghĩa** và $x^2$."
+
+    async def fetch(target, **kwargs):
+        return httpx.URL(str(target)), "text/markdown; charset=utf-8", content.encode()
+
+    monkeypatch.setattr(notebook_sources, "_fetch", fetch)
+    result = asyncio.run(notebook_sources.read_notebook_source(url, True))
+    assert result["pages"][0]["text"] == content
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(notebook_sources.read_notebook_source(url, False))
+    assert error.value.status_code == 400
