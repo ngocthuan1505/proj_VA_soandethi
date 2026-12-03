@@ -341,6 +341,9 @@ class RubricStep(ContractModel):
     text: BlockText
     pointsQ4: PointsQ4 | None = None
     points: Annotated[float, Field(gt=0, le=10)] | None = None
+    criterion: Annotated[str, Field(max_length=200)] | None = None
+    required: bool | None = None
+    teacherAdjusted: bool | None = None
 
     @model_validator(mode="after")
     def validate_step_points(self):
@@ -350,7 +353,7 @@ class RubricStep(ContractModel):
     @model_serializer(mode="wrap")
     def _omit_unset_points(self, handler):
         data = handler(self)
-        for key in ("pointsQ4", "points"):
+        for key in ("pointsQ4", "points", "criterion", "required", "teacherAdjusted"):
             if key in data and data[key] is None:
                 data.pop(key)
         return data
@@ -820,6 +823,11 @@ class GeneratedQuestion(ExamSlot):
         default=None, exclude_if=lambda v: v is None
     )
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
+    acceptAlternativeReasoning: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    alternativeReasoningCriteria: Annotated[str, Field(max_length=1000)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    rubricTeacherAdjusted: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: EvidenceList
     generatorProvider: Annotated[str, Field(max_length=120)] | None = Field(
         default=None, exclude_if=lambda v: v is None

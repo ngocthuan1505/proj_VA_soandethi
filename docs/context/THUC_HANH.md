@@ -1,5 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 03/12/2026 — BE04: Rubric nhận thức theo môn, kiểm câu cùng động từ khác mức và barem tự luận mở
+
+- **Nhánh & phụ trách:** `swarm/be-ai-w2` (trên nền `50569a7`), người thực hiện `@f-be-ai`.
+- **Nội dung triển khai ([cognitive_rubrics.py](../../backend/src/mach_backend/cognitive_rubrics.py), [ai_questions.py](../../backend/src/mach_backend/ai_questions.py), [workspace_check.py](../../backend/src/mach_backend/workspace_check.py), [test_be04_rubric_cognitive.py](../../backend/tests/test_be04_rubric_cognitive.py)):**
+  - Dữ liệu rubric nhận thức cho 10 môn phổ thông cốt lõi (`Toán`, `Ngữ văn`, `Tiếng Anh`, `Khoa học tự nhiên`, `Vật lí`, `Hóa học`, `Sinh học`, `Lịch sử`, `Địa lí`, `Tin học`, hỗ trợ bí danh không dấu và cả thang 4 mức lẫn tương thích thang 3 mức CV 7991), mỗi mức ghi đủ YCCĐ, thao tác suy luận, số bước tối thiểu và cặp ví dụ biên cùng động từ.
+  - Bộ kiểm đối chiếu mức nhận thức (`assess_cognitive_level` và tuyến `GET /api/rubrics/cognitive`, `POST /api/exams/{exam_id}/questions/{question_id}/cognitive-check`): phân tích thao tác suy luận & số bước cho các động từ dùng chung (`Giải thích`, `Tính`, `So sánh`, `Phân tích`, `Trình bày`, `Nêu`, `Xác định`, `Chứng minh`, `Viết`, `Đánh giá`) thay vì gán mù theo từ khóa; khi lệch mức trả cảnh báo kèm lý do cụ thể mà không làm biến đổi đề.
+  - Barem tự luận mở (`validate_open_essay_rubric`, `evaluate_open_essay_response`, `adjust_essay_rubric` và tuyến `PATCH /api/exams/{exam_id}/questions/{question_id}/rubric`): kiểm khớp chính xác tổng điểm 2 chữ số thập phân (cả `0,25` và số thập phân như `0,40`), hỗ trợ chấp nhận cách lập luận khác có căn cứ/lô-gic, và cho phép giáo viên chỉnh từng ý/điểm barem nhiều lần (kiểm `expectedRevision`, gắn `teacherAdjusted=True`, không khóa cứng), giữ tương thích ngược hoàn toàn với `RubricStep`/`GeneratedQuestion`.
+- **Kiểm chứng sau chỉnh sửa cuối:** `uv run --no-sync ruff check .` (`0` lỗi), `uv run --no-sync ruff format --check .` (`181` tệp đạt), `uv run --no-sync ty check src` (`0` lỗi), `uv run --no-sync pytest -q` trên 7 tệp (`test_be04_rubric_cognitive`, `test_workspace_check`, `test_be02_independent_check`, `test_uv60_be_ai_core`, `test_be06_cross_family`, `test_be07_latency_and_loop_guard`, `test_matrix_agent`) -> **`112 passed`**, `node scripts/check-team.mjs` -> `Team plan OK`, `git diff --check` sạch. Chờ `@f-verifier` kiểm định độc lập.
+
 ### 03/12/2026 — BE06 bổ sung (kiểm chéo họ model) & BE07 (đo pha sinh đề, trần ngân sách, chặn lặp và hủy tiến trình)
 
 - **Nhánh & phụ trách:** `swarm/be-ai-w2` (tách từ `origin/phat-trien-ai-backend` `59abf0a`, giữ nguyên toàn bộ `e663bb6` gồm `generation_by_slot`, `question["generated"]`, `BE06_GIAI_CHEO_HAI_CHIEU.json` và `scripts/kiem-be06-giai-cheo-that.py`), người thực hiện `@f-be-ai`.
