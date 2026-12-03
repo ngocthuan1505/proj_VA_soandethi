@@ -703,6 +703,9 @@ def _scrub_student_exam(exam: dict[str, Any]) -> None:
         "graderNote",
         "aiNotes",
         "answerKey",
+        "studio",
+        "studioArtifacts",
+        "draftQuiz",
     ):
         exam.pop(extra_key, None)
 

@@ -1133,6 +1133,9 @@ def redact_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
         "activeAIJob",
         "markingGuidance",
         "answerKey",
+        "studio",
+        "studioArtifacts",
+        "draftQuiz",
     ):
         cleaned.pop(secret_key, None)
     questions = cleaned.get("questions")
