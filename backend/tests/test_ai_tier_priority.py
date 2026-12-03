@@ -14,7 +14,7 @@ def test_all_text_routes_prioritize_agy_and_keep_ollama_last():
         {"agy_fast": lambda *_: {}, "custom": lambda *_: {}}, shared_server=True
     )
     for task in MICRO_TASKS:
-        if task == "M06_BLIND_SOLVE":
+        if task in {"M01_OCR", "M06_BLIND_SOLVE"}:
             continue
         for preset in ("fast", "standard", "deep"):
             chain = router.candidate_chain(task, time_preset=preset)
@@ -22,6 +22,13 @@ def test_all_text_routes_prioritize_agy_and_keep_ollama_last():
             assert chain[-1] == "ollama"
             assert chain.index("deepseek_chat") < chain.index("gemini_flash")
             assert chain.index("custom") < chain.index("ollama")
+
+    ocr_chain = router.candidate_chain("M01_OCR")
+    assert ocr_chain[0].startswith("gemini")
+    assert ocr_chain[-1] == "ollama_vision"
+    assert not any(
+        name.startswith(("agy", "deepseek")) or name in {"custom", "ollama"} for name in ocr_chain
+    )
 
 
 @pytest.mark.parametrize("generator", ["agy_fast", "agy", "gemini_flash"])
