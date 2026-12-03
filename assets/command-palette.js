@@ -261,7 +261,7 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
       headers,
     });
   } catch {
-    ctx?.toast?.('Không kết nối được máy chủ để nạp dữ liệu Workshop.');
+    ctx?.toast?.('Không kết nối được máy chủ để mở bộ đề mẫu.');
     return null;
   }
   if (!res || !res.ok) {
@@ -270,7 +270,7 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
       const errJson = await res.json();
       errText = errJson?.detail || errJson?.error || '';
     } catch {}
-    ctx?.toast?.(errText || `Chưa nạp được dữ liệu Workshop (HTTP ${res?.status || 'lỗi'}).`);
+    ctx?.toast?.(errText || 'Chưa mở được bộ đề mẫu các môn. Vui lòng thử lại.');
     return null;
   }
   const data = await res.json().catch(() => ({ ok: true }));
@@ -283,8 +283,8 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
     .join(', ');
   ctx?.toast?.(
     data?.already_present
-      ? `Dữ liệu Workshop đã sẵn sàng${summary ? ` (${summary})` : ''}.`
-      : `Đã nạp bộ dữ liệu Workshop thành công${summary ? `: ${summary}` : ''}!`,
+      ? `Bộ đề mẫu các môn đã sẵn sàng${summary ? ` (${summary})` : ''}.`
+      : `Đã mở bộ đề mẫu các môn thành công${summary ? `: ${summary}` : ''}!`,
   );
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('mach:workshop-seeded', { detail: data }));
@@ -483,10 +483,10 @@ export function buildCommandList(ctx = paletteCtx) {
       id: 'sys-seed-workshop',
       group: 'Giao diện & Hệ thống',
       ico: '⚡',
-      title: 'Nạp bộ dữ liệu Workshop',
-      desc: 'Nạp 6+ đề mẫu, 30+ câu ngân hàng và ma trận demo',
-      badge: 'Demo',
-      keywords: 'nap bo du lieu workshop seed demo mau',
+      title: 'Mở bộ đề mẫu các môn',
+      desc: 'Mở 6+ đề mẫu, 30+ câu ngân hàng và ma trận minh họa',
+      badge: 'Mẫu',
+      keywords: 'mo bo de mau workshop seed demo mau cac mon',
       run: () => runWorkshopSeedDemo(ctx),
     },
 

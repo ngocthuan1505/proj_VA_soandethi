@@ -11,7 +11,7 @@ export const AGY_RECOMMENDED_MODELS=[
  'gemini-pro-orchestrator-neon',
 ];
 const AGY_EFFORT_OPTIONS=[
- ['low','Thấp (nhanh, tiết kiệm token)'],
+ ['low','Thấp (phản hồi nhanh, tiết kiệm hạn mức)'],
  ['medium','Trung bình (cân bằng — mặc định)'],
  ['high','Cao (suy luận sâu & tự sửa)'],
  ['xhigh','Rất cao (đề chuyên sâu)'],
@@ -21,7 +21,7 @@ const AGY_EFFORT_OPTIONS=[
 export function connectionSettings(config){
  if(config.localPoC)return pocConnectionSettings(config);
  const providerCard=p=>{const x=config[p]||{},info=PROVIDER_INFO[p];return `<section class="settings-section provider-card" data-provider-card="${p}"><h3>${esc(info.label)}</h3><label>${p==='greennode'?'Địa chỉ máy chủ JupyterLab':'Địa chỉ API'}<input name="${p}-url" value="${esc(x.url||info.url)}" spellcheck="false"></label><label>Tên mô hình<input name="${p}-model" value="${esc(x.model||'')}" list="${p}-models" placeholder="Kiểm tra kết nối rồi chọn mã mô hình" spellcheck="false"><datalist id="${p}-models"></datalist></label>${p!=='ollama'?`<label>${p==='greennode'?'Mã truy cập (nếu máy chủ yêu cầu)':'Khóa API'}<input name="${p}-key" type="password" autocomplete="off" placeholder="${x.hasKey?'Đã có khóa trong phiên — để trống để giữ':p==='greennode'?'Để trống nếu máy chủ không yêu cầu':'Chưa nhập khóa'}"></label><label class="consent"><input type="checkbox" name="${p}-clear-key"> Xóa khóa khỏi phiên</label>`:''}${p==='gemini'?'<p class="hint">Gợi ý cho kiểm tra đề: <b>gemini-3.8-flash</b> (bản ổn định). Cần thử sinh nội dung thật với khóa đang dùng.</p>':''}${info.keyURL?`<a href="${info.keyURL}" target="_blank" rel="noopener noreferrer">Mở trang lấy khóa API</a>`:''}<button type="button" data-action="test-provider" data-provider="${p}">Kiểm tra &amp; xem mô hình</button><div id="${p}-result" class="hint" role="status"></div></section>`;};
- return `<p class="hint">Mỗi dịch vụ AI giữ cấu hình và khóa riêng trong bộ nhớ phiên. Khóa không ghi vào đề thi hoặc bản sao JSON.</p><form id="connections-form"><h3>Dịch vụ AI đám mây</h3><div class="grid3 cloud-provider-grid">${CLOUD_PROVIDERS.map(providerCard).join('')}</div><details class="local-connection-settings" open><summary>AI chạy tại máy &amp; máy chủ riêng</summary><div class="grid2">${['ollama','api','greennode'].map(providerCard).join('')}</div></details><h3 class="section-heading">Phân công mô hình theo tác vụ</h3><div class="grid3">${[['generate','Sinh đề'],['patch','Sửa vùng chọn'],['check','Giải lại / kiểm tra']].map(([task,label])=>`<label>${label}<select name="route-${task}">${AI_PROVIDERS.map(p=>`<option value="${p}" ${config.routes?.[task]===p?'selected':''}>${esc(PROVIDER_INFO[p].label)}</option>`).join('')}</select></label>`).join('')}</div><h3 class="section-heading">Tìm nguồn tham khảo trên web</h3><label>Dịch vụ tìm kiếm<select name="search-provider">${[['none','Chưa bật'],['bing','Bing RSS — không cần khóa'],['brave','Brave Search'],['searxng','Máy chủ SearXNG']].map(([id,label])=>`<option value="${id}" ${config.search?.provider===id?'selected':''}>${label}</option>`).join('')}</select></label><div class="grid2"><label>Địa chỉ SearXNG<input name="search-url" value="${esc(config.search?.url||'')}"></label><label>Khóa Brave<input type="password" name="search-key" autocomplete="off" placeholder="${config.search?.hasKey?'Đã có khóa trong phiên':'Chưa nhập'}"></label></div><div class="modal-foot"><button class="primary" type="submit">Lưu cấu hình</button></div></form>`;
+ return `<p class="hint">Chế độ cấu hình riêng theo phiên làm việc. Khóa kết nối không bao giờ được lưu vào đề thi hay tệp bản sao lưu.</p><form id="connections-form"><h3>Dịch vụ AI đám mây</h3><div class="grid3 cloud-provider-grid">${CLOUD_PROVIDERS.map(providerCard).join('')}</div><details class="local-connection-settings" open><summary>AI chạy tại máy &amp; máy chủ riêng</summary><div class="grid2">${['ollama','api','greennode'].map(providerCard).join('')}</div></details><h3 class="section-heading">Phân công mô hình theo tác vụ</h3><div class="grid3">${[['generate','Sinh đề'],['patch','Sửa vùng chọn'],['check','Giải lại / kiểm tra']].map(([task,label])=>`<label>${label}<select name="route-${task}">${AI_PROVIDERS.map(p=>`<option value="${p}" ${config.routes?.[task]===p?'selected':''}>${esc(PROVIDER_INFO[p].label)}</option>`).join('')}</select></label>`).join('')}</div><h3 class="section-heading">Tìm nguồn tham khảo trên web</h3><label>Dịch vụ tìm kiếm<select name="search-provider">${[['none','Chưa bật'],['bing','Bing RSS — không cần khóa'],['brave','Brave Search'],['searxng','Máy chủ SearXNG']].map(([id,label])=>`<option value="${id}" ${config.search?.provider===id?'selected':''}>${label}</option>`).join('')}</select></label><div class="grid2"><label>Địa chỉ SearXNG<input name="search-url" value="${esc(config.search?.url||'')}"></label><label>Khóa Brave<input type="password" name="search-key" autocomplete="off" placeholder="${config.search?.hasKey?'Đã có khóa trong phiên':'Chưa nhập'}"></label></div><div class="modal-foot"><button class="primary" type="submit">Lưu cấu hình</button></div></form>`;
 }
 
 function readFormData(form){
@@ -123,51 +123,47 @@ export function renderRoleRoutingTableHTML(config={},health=null){
  const cooldownBadge=families=>{
   for(const f of families){
    const st=cb[f];
-   if(st?.open)return {cls:'warn',text:`Tạm nghỉ ${st.cooldownRemainingSeconds||60}s · đã chuyển dự phòng`};
+   if(st?.open)return {cls:'warn',text:`Tạm nghỉ ${st.cooldownRemainingSeconds||60}s · đã chuyển kênh dự phòng`};
   }
-  return {cls:'ok',text:'Tự chuyển dự phòng (60s cooldown)'};
+  return {cls:'ok',text:'Tự động chuyển kênh dự phòng'};
  };
  const rows=[
   {
    id:'gen-standard',
-   role:'Soạn câu chuẩn (NB / TH)',
-   code:'M04',
+   role:'Soạn câu chuẩn (Nhận biết / Thông hiểu)',
    primary:`${agyFast} (AGY nhanh) / ${dsMain}`,
    fallbacks:[`Gemini (${gemMain})`, `AGY (${agyModel})`, `Ollama (${ollMain})`],
    families:['agy_fast','deepseek_chat','gemini_flash'],
   },
   {
    id:'gen-hard-verify',
-   role:'Câu khó (VD/VDC) & Giải mù kiểm chéo',
-   code:'M05 · M06',
-   primary:`${agyModel} ↔ ${dsReason} (khác họ model)`,
+   role:'Câu vận dụng & Kiểm tra đối chiếu độc lập',
+   primary:`${agyModel} ↔ ${dsReason} (khác họ mô hình)`,
    fallbacks:[`Gemini (${gemMain})`, `DeepSeek (${dsMain})`, `Ollama (${ollMain})`],
    families:['agy_orchestrator','deepseek_reasoner','gemini_pro'],
   },
   {
    id:'ocr-sources',
-   role:'Đọc ảnh / PDF & Trích nguồn',
-   code:'M01 · M02',
+   role:'Đọc ảnh / PDF & Trích nguồn tài liệu',
    primary:`${agyModel} / Gemini (${gemMain})`,
    fallbacks:[`DeepSeek (${dsMain})`, `Ollama (${ollMain})`],
    families:['agy_orchestrator','gemini_flash'],
   },
   {
    id:'chat-patch',
-   role:'Chat trợ lý & Sửa cục bộ',
-   code:'M10 · M11',
+   role:'Chat trợ lý & Sửa từng phần đề',
    primary:`${agyFast} / ${dsMain}`,
    fallbacks:[`Gemini (${gemMain})`, `AGY (${agyModel})`, `Ollama (${ollMain})`],
    families:['agy_fast','deepseek_chat','gemini_flash'],
   },
  ];
- return `<section class="role-routing-panel" id="role-routing-table" data-role-routing="1" aria-label="Bảng phân vai model và chuỗi tự chuyển dự phòng" style="margin-top:12px;border:1px solid var(--brand-border,#b6d4f0);border-radius:10px;padding:10px 12px;background:var(--bg-surface,#ffffff)">
-  <div class="row space" style="margin-bottom:6px"><strong style="font-size:13px;color:var(--brand,#0f4c81)">Phân vai Model theo tính năng &amp; Tự chuyển dự phòng (Failover)</strong><span class="pill ok" style="font-size:11px">4 vai trò · tự nhảy kênh khi 429/lỗi</span></div>
+ return `<section class="role-routing-panel" id="role-routing-table" data-role-routing="1" aria-label="Bảng phân công kênh AI và tự động chuyển kênh dự phòng" style="margin-top:12px;border:1px solid var(--brand-border,#b6d4f0);border-radius:10px;padding:10px 12px;background:var(--bg-surface,#ffffff)">
+  <div class="row space" style="margin-bottom:6px"><strong style="font-size:13px;color:var(--brand,#0f4c81)">Phân công kênh AI theo tác vụ &amp; Tự động chuyển kênh dự phòng</strong><span class="pill ok" style="font-size:11px">4 vai trò · tự đổi kênh khi bận</span></div>
   <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
-   <thead><tr style="text-align:left;border-bottom:1px solid var(--line,#dbe6f2);color:var(--ink-muted,#4b6075)"><th style="padding:5px 6px">Vai trò tính năng</th><th style="padding:5px 6px">Model chính (Primary)</th><th style="padding:5px 6px">Dự phòng khi kênh lỗi (Fallback)</th><th style="padding:5px 6px">Trạng thái</th></tr></thead>
+   <thead><tr style="text-align:left;border-bottom:1px solid var(--line,#dbe6f2);color:var(--ink-muted,#4b6075)"><th style="padding:5px 6px">Vai trò tác vụ</th><th style="padding:5px 6px">Kênh ưu tiên</th><th style="padding:5px 6px">Kênh dự phòng khi quá tải</th><th style="padding:5px 6px">Trạng thái</th></tr></thead>
    <tbody>${rows.map(r=>{
     const badge=cooldownBadge(r.families);
-    return `<tr data-routing-role="${esc(r.id)}" style="border-bottom:1px solid var(--line-soft,#ecf2f8)"><td style="padding:6px"><b>${esc(r.role)}</b> <small class="hint" style="display:inline">(${esc(r.code)})</small></td><td style="padding:6px"><code>${esc(r.primary)}</code></td><td style="padding:6px">${r.fallbacks.map(esc).join(' → ')}</td><td style="padding:6px"><span class="pill ${badge.cls}" style="font-size:11px">${esc(badge.text)}</span></td></tr>`;
+    return `<tr data-routing-role="${esc(r.id)}" style="border-bottom:1px solid var(--line-soft,#ecf2f8)"><td style="padding:6px"><b>${esc(r.role)}</b></td><td style="padding:6px"><code>${esc(r.primary)}</code></td><td style="padding:6px">${r.fallbacks.map(esc).join(' → ')}</td><td style="padding:6px"><span class="pill ${badge.cls}" style="font-size:11px">${esc(badge.text)}</span></td></tr>`;
    }).join('')}</tbody>
   </table></div>
  </section>`;
@@ -181,31 +177,31 @@ export function renderProvidersHealthHTML(health,fallback={config:{}}){
  const cards=[
   {
    id:'agy',
-   title:'AGY Orchestrator Neon',
+   title:'AGY CLI (Antigravity)',
    ok:Boolean(agy.available||agy.detected),
    status:agy.available?`Sẵn sàng${agy.version?' · '+agy.version:''}`:(translateProviderErrorMessage('agy',agy.error)||'Chưa phát hiện trên máy'),
-   detail:`Chính: ${agy.agyModel||DEFAULT_AGY_ORCHESTRATOR_MODEL} · Nhanh: ${agy.agyFastModel||DEFAULT_AGY_FAST_MODEL}`,
+   detail:agy.available?'Tự động ưu tiên khi đã đăng nhập AGY':'Tự nhận diện AGY CLI trên máy',
   },
   {
    id:'gemini',
    title:'Gemini (Google)',
    ok:Boolean(gem.configured&&(gem.activeKeys>0||gem.validKeys>0||gem.freeTierConfirmed)),
    status:gem.configured?`${gem.activeKeys??gem.validKeys??0} khóa hoạt động${gem.cooldownCount?` · ${gem.cooldownCount} tạm nghỉ`:''}`:'Chưa nạp khóa',
-   detail:gem.model?`Mặc định: ${gem.model}${gem.vertexExpressKeys?` · ${gem.vertexExpressKeys} khóa Express`:''}`:'Hỗ trợ xoay vòng nhiều khóa miễn phí',
+   detail:gem.model?`Đang chọn: ${gem.model}`:'Hỗ trợ xoay vòng nhiều khóa miễn phí',
   },
   {
    id:'deepseek',
    title:'DeepSeek / Cổng API riêng',
    ok:Boolean(ds.configured&&(ds.reachable!==false||ds.ok)),
    status:ds.ok?'Kết nối ổn định':ds.configured?(translateProviderErrorMessage('deepseek',ds.message)||'Đã nạp khóa · sẵn sàng'):'Chưa nạp khóa',
-   detail:ds.model?`${ds.model}${Number.isFinite(Number(ds.spentSessionUsd))?` · Đã dùng $${Number(ds.spentSessionUsd).toFixed(2)}`:''}`:'Tương thích chuẩn OpenAI',
+   detail:ds.model?`${ds.model}${Number.isFinite(Number(ds.spentSessionUsd))?` · Đã dùng $${Number(ds.spentSessionUsd).toFixed(2)}`:''}`:'Kênh API riêng bảo mật trên máy',
   },
   {
    id:'ollama',
-   title:'Ollama ngoại tuyến',
+   title:'Ollama trên máy (ngoại tuyến)',
    ok:Boolean(oll.reachable),
    status:oll.reachable?`Đang chạy (${(oll.models||[]).length} mô hình)`:(translateProviderErrorMessage('ollama',oll.error)||'Chưa bật dịch vụ Ollama tại máy (127.0.0.1:11434)'),
-   detail:(oll.chatModels||[]).length?`Gợi ý: ${oll.chatModels.slice(0,3).join(', ')}`:`Dự phòng (${fallback?.config?.ollama?.model||'qwen3:4b'})`,
+   detail:(oll.chatModels||[]).length?`Gợi ý: ${oll.chatModels.slice(0,3).join(', ')}`:`Dự phòng tại máy (${fallback?.config?.ollama?.model||'qwen3:4b'})`,
   },
  ];
  return cards.map(item=>`<div class="router-tier-badge" data-health-card="${esc(item.id)}"><div class="router-tier-head"><b>${esc(item.title)}</b><span class="pill ${item.ok?'ok':'warn'}">${item.ok?'Hoạt động':'Chờ bật'}</span></div><span>${esc(item.status)}</span><small class="hint" style="margin:0">${esc(item.detail)}</small><div class="buttons" style="margin-top:4px"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="${esc(item.id)}">Thử kênh</button><span id="provider-test-status-${esc(item.id)}" class="hint" role="status" style="margin:0"></span></div></div>`).join('');
@@ -242,23 +238,23 @@ function pocConnectionSettings(config){
  ];
  return `<form id="connections-form" class="poc-connections"><input type="hidden" name="poc-connection" value="1">
  <section class="settings-section poc-time-router-section">
-  <div class="row space"><h3>Tầng 1 · Thời gian xử lý &amp; Trạng thái các kênh AI</h3><button type="button" class="tiny-btn" data-action="refresh-providers-health">Kiểm tra nhanh</button></div>
-  <p class="poc-intro hint">Hệ thống tự động chọn đường xử lý phù hợp cho từng yêu cầu và đối chiếu chéo để tăng độ tin cậy. Thầy cô chỉ cần chọn thời lượng xử lý.</p>
+  <div class="row space"><h3>Tầng 1 · Thời gian xử lý &amp; Trạng thái các kênh AI (Máy cá nhân)</h3><button type="button" class="tiny-btn" data-action="refresh-providers-health">Kiểm tra nhanh</button></div>
+  <p class="poc-intro hint">Chế độ dành cho máy cá nhân (khác với máy dùng chung tại trường): hệ thống tự động chọn đường xử lý phù hợp cho từng yêu cầu và kiểm tra chéo để tăng độ tin cậy. Thầy cô chỉ cần chọn thời lượng xử lý.</p>
   <div class="auto-pilot-banner">
    <input type="hidden" name="auto-pilot-field" value="1">
-   <label class="consent"><input type="checkbox" name="auto-pilot" ${autoPilot?'checked':''}> <b>Tự động hoàn toàn (Plan → Swarm → Goal)</b> — Tự lập ma trận, sinh song song nhiều lô và kiểm định lên trang A4</label>
+   <label class="consent"><input type="checkbox" name="auto-pilot" ${autoPilot?'checked':''}> <b>Tự động hoàn toàn (Lập ma trận → Soạn đề → Kiểm định)</b> — Tự lập ma trận, soạn theo từng nhóm câu và kiểm định lên trang A4</label>
    <input type="hidden" name="workspace-ai-consent-field" value="1">
    <label class="consent"><input type="checkbox" name="workspace-ai-consent" ${workspaceAiConsent?'checked':''}> Cho phép gửi nội dung tới AI cho toàn không gian làm việc (không hỏi lặp từng đề)</label>
   </div>
   <div class="time-preset-grid" role="radiogroup" aria-label="Chế độ thời gian và độ kỹ">${presets.map(([id,title,desc])=>`<label class="time-preset-card ${timePreset===id?'is-active':''}"><input type="radio" name="fixed-time-preset" value="${id}" ${timePreset===id?'checked':''}><div><b>${esc(title)}</b><small>${esc(desc)}</small></div></label>`).join('')}</div>
   <label class="fixed-timeout-label">Thời gian chờ tối đa (giây · tối đa 7200s)<input type="number" name="fixed-timeout-seconds" min="30" max="7200" value="${timeoutSeconds}"></label>
   <div id="providers-health-strip" class="fixed-router-status-strip" role="status" aria-label="Trạng thái 4 kênh AI">
-   <div class="router-tier-badge" data-agy-neon-card="1"><b>AGY Orchestrator Neon</b><span>${fr.agyAvailable?'Sẵn sàng (Ưu tiên việc khó & chat sâu)':'Tự động bật khi có AGY CLI'}</span><small class="hint" style="margin:0">Điều phối: <code>${esc(agyModel)}</code> · Nhanh: <code>${esc(agyFastModel)}</code> (${esc(agyEffort)})</small><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="agy">Thử kênh</button><span id="provider-test-status-agy" class="hint"></span></div></div>
+   <div class="router-tier-badge" data-agy-neon-card="1"><b>AGY CLI (Antigravity)</b><span>${fr.agyAvailable?'Sẵn sàng (Ưu tiên việc khó & chat sâu)':'Tự động bật khi có AGY CLI'}</span><small class="hint" style="margin:0">Không cần nhập khóa API trên máy đã đăng nhập AGY</small><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="agy">Thử kênh</button><span id="provider-test-status-agy" class="hint"></span></div></div>
    <div class="router-tier-badge"><b>Gemini xoay vòng</b><span>${totalGeminiKeys} khóa xoay vòng</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="gemini">Thử kênh</button><span id="provider-test-status-gemini" class="hint"></span></div></div>
    <div class="router-tier-badge"><b>DeepSeek / Cổng API riêng</b><span>${d.hasKey?'Đã nạp khóa':'Chưa nạp khóa'} · Trần $${d.sessionLimitUsd??0.50}/phiên · $${d.totalLimitUsd??5.00}/tổng</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="deepseek">Thử kênh</button><span id="provider-test-status-deepseek" class="hint"></span></div></div>
    <div class="router-tier-badge"><b>Ollama trên máy</b><span>Dự phòng ngoại tuyến (${esc(config.ollama?.model||'qwen3:4b')})</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="ollama">Khám phá &amp; thử</button><span id="provider-test-status-ollama" class="hint"></span></div></div>
   </div>
-  <div id="role-routing-host">${renderRoleRoutingTableHTML(config)}</div>
+  <details class="poc-advanced" style="margin-top:10px"><summary>Thông số kỹ thuật: phân công kênh &amp; tự động chuyển kênh dự phòng</summary><div id="role-routing-host">${renderRoleRoutingTableHTML(config)}</div></details>
  </section>
  <details class="poc-key-vault" ${fr.vaultOpen?'open':''}><summary>Tầng 2 · Quản lý khóa xoay vòng, Cổng riêng, AGY CLI &amp; Ollama</summary>
   <p class="hint">Cài một lần, mã hóa an toàn trên Windows. Thầy cô có thể chọn kênh ưu tiên và thử từng kết nối riêng biệt.</p>
@@ -271,33 +267,35 @@ function pocConnectionSettings(config){
   <label class="consent"><input type="checkbox" name="gemini-auto-fallback" ${g.autoFallback!==false?'checked':''}> Tự hạ mô hình khi các khóa ở mô hình hiện tại đều gặp lỗi kết nối hoặc hạn mức</label><label class="consent"><input type="checkbox" name="gemini-free-tier" ${g.freeTierConfirmed?'checked':''}> Tôi xác nhận các khóa đang dùng ở mức miễn phí hợp lệ.</label>
   <a class="poc-key-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Lấy khóa tại Google AI Studio</a></section>
   <section class="settings-section poc-deepseek-agy-section">
-   <div class="row space"><h3>DeepSeek / Cổng API riêng &amp; AGY Orchestrator Neon</h3><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="deepseek">Thử Cổng riêng</button><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="agy">Thử AGY CLI</button></div></div>
+   <div class="row space"><h3>DeepSeek / Cổng API riêng &amp; AGY CLI</h3><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="deepseek">Thử Cổng riêng</button><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="agy">Thử AGY CLI</button></div></div>
    <div class="grid2">
-    <label>Mô hình AGY điều phối chính (Neon)<input name="agy-model" list="agy-models-list" value="${esc(agyModel)}" spellcheck="false" autocomplete="off" placeholder="${DEFAULT_AGY_ORCHESTRATOR_MODEL}"></label>
-    <label>Mô hình AGY tầng nhanh (tiết kiệm token)<input name="agy-fast-model" list="agy-models-list" value="${esc(agyFastModel)}" spellcheck="false" autocomplete="off" placeholder="${DEFAULT_AGY_FAST_MODEL}"></label>
-   </div>
-   <datalist id="agy-models-list">${agyList.map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>
-   <div class="grid2">
-    <label>Mức độ suy luận AGY<select name="agy-effort">${AGY_EFFORT_OPTIONS.map(([val,lbl])=>`<option value="${val}" ${agyEffort===val?'selected':''}>${esc(lbl)}</option>`).join('')}</select></label>
-    <label>Đường dẫn AGY CLI (tùy chọn)<input name="agy-custom-path" value="${esc(fr.agyCustomPath||'')}" spellcheck="false" autocomplete="off" placeholder="Tự động tìm agy trên máy"></label>
-   </div>
-   <div class="grid2">
-    <label>Địa chỉ cổng API (HTTPS · chuẩn OpenAI)<input type="url" name="deepseek-url" value="${esc(d.url||'https://api.deepseek.com/v1')}" spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com/v1"></label>
     <label>Khóa API Cổng / DeepSeek<input type="password" name="deepseek-key" autocomplete="off" placeholder="${d.hasKey?'Đã có khóa DeepSeek — để trống để giữ':'Nhập khóa cổng API / DeepSeek…'}"></label>
+    <label class="consent" style="align-self:end;margin-bottom:8px"><input type="checkbox" name="deepseek-clear-key"> Xóa khóa DeepSeek / Cổng riêng</label>
    </div>
-   <div class="grid2">
-    <p class="hint">Với địa chỉ DeepSeek chính thức, nếu đã lưu deepseek-chat hoặc deepseek-reasoner, yêu cầu dùng model tương ứng đang được hỗ trợ là deepseek-flash hoặc deepseek-v4-pro. Cổng riêng nhận nguyên tên đã nhập.</p>
-    <label>Mô hình chính (soạn / nhanh)<input name="deepseek-model" value="${esc(d.model||'deepseek-flash')}" spellcheck="false" autocomplete="off" placeholder="deepseek-flash"></label>
-    <label>Mô hình suy luận<input name="deepseek-reasoner-model" value="${esc(d.reasonerModel||'deepseek-v4-pro')}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4-pro"></label>
-   </div>
-   <div class="grid2">
-    <label>Mô hình đối chiếu chéo<input name="deepseek-cross-model" value="${esc(d.crossModel||'qwen3.8-max')}" spellcheck="false" autocomplete="off" placeholder="qwen3.8-max"></label>
-    <label>Giới hạn chi phí mỗi phiên ($ USD)<input type="number" step="0.05" min="0.05" max="30" name="deepseek-session-limit" value="${d.sessionLimitUsd??0.5}"></label>
-   </div>
-   <div class="grid2">
-    <label>Giới hạn chi phí tổng ($ USD)<input type="number" step="0.5" min="0.1" max="30" name="deepseek-total-limit" value="${d.totalLimitUsd??5.0}"></label>
-    <label class="consent"><input type="checkbox" name="deepseek-clear-key"> Xóa khóa DeepSeek / Cổng riêng</label>
-   </div>
+   <details class="poc-advanced"><summary>Cấu hình nâng cao (mã mô hình nội bộ, đường dẫn AGY &amp; hạn mức)</summary>
+    <div class="grid2">
+     <label>Mô hình AGY điều phối chính<input name="agy-model" list="agy-models-list" value="${esc(agyModel)}" spellcheck="false" autocomplete="off" placeholder="${DEFAULT_AGY_ORCHESTRATOR_MODEL}"></label>
+     <label>Mô hình AGY tầng nhanh (phản hồi nhanh, tiết kiệm hạn mức)<input name="agy-fast-model" list="agy-models-list" value="${esc(agyFastModel)}" spellcheck="false" autocomplete="off" placeholder="${DEFAULT_AGY_FAST_MODEL}"></label>
+    </div>
+    <datalist id="agy-models-list">${agyList.map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>
+    <div class="grid2">
+     <label>Mức độ suy luận AGY<select name="agy-effort">${AGY_EFFORT_OPTIONS.map(([val,lbl])=>`<option value="${val}" ${agyEffort===val?'selected':''}>${esc(lbl)}</option>`).join('')}</select></label>
+     <label>Đường dẫn AGY CLI (tùy chọn)<input name="agy-custom-path" value="${esc(fr.agyCustomPath||'')}" spellcheck="false" autocomplete="off" placeholder="Tự động tìm agy trên máy"></label>
+    </div>
+    <div class="grid2">
+     <label>Địa chỉ cổng API (HTTPS · chuẩn OpenAI)<input type="url" name="deepseek-url" value="${esc(d.url||'https://api.deepseek.com/v1')}" spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com/v1"></label>
+     <label>Mô hình đối chiếu chéo<input name="deepseek-cross-model" value="${esc(d.crossModel||'qwen3.8-max')}" spellcheck="false" autocomplete="off" placeholder="qwen3.8-max"></label>
+    </div>
+    <div class="grid2">
+     <p class="hint">Với địa chỉ DeepSeek chính thức, nếu đã lưu deepseek-chat hoặc deepseek-reasoner, yêu cầu dùng model tương ứng đang được hỗ trợ là deepseek-flash hoặc deepseek-v4-pro. Cổng riêng nhận nguyên tên đã nhập.</p>
+     <label>Mô hình chính (soạn / nhanh)<input name="deepseek-model" value="${esc(d.model||'deepseek-flash')}" spellcheck="false" autocomplete="off" placeholder="deepseek-flash"></label>
+     <label>Mô hình suy luận<input name="deepseek-reasoner-model" value="${esc(d.reasonerModel||'deepseek-v4-pro')}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4-pro"></label>
+    </div>
+    <div class="grid2">
+     <label>Giới hạn chi phí mỗi phiên ($ USD)<input type="number" step="0.05" min="0.05" max="30" name="deepseek-session-limit" value="${d.sessionLimitUsd??0.5}"></label>
+     <label>Giới hạn chi phí tổng ($ USD)<input type="number" step="0.5" min="0.1" max="30" name="deepseek-total-limit" value="${d.totalLimitUsd??5.0}"></label>
+    </div>
+   </details>
   </section>
   <details class="poc-advanced"><summary>Giới hạn lượt gọi &amp; Xóa khóa nhanh</summary><div class="grid2"><label>Số lượt gọi tối đa<input type="number" name="max-model-calls" min="4" max="64" required value="${config.runBudget?.maxModelCalls||24}"></label><label>Thời gian tối đa (giây)<input type="number" name="run-timeout" min="30" max="900" required value="${config.runBudget?.timeoutSeconds||900}"></label></div><div data-poc-provider="gemini" ${selected!=='gemini'&&check!=='gemini'?'hidden':''}><label class="consent"><input type="checkbox" name="gemini-clear-backup-key"> Xóa khóa dự phòng</label><label class="consent"><input type="checkbox" name="gemini-clear-key"> Xóa khóa chính</label></div></details>
  </details>
