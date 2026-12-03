@@ -1930,3 +1930,9 @@ Thuận phụ trách phần sửa backend trong lượt review B7. Số đo gố
 Đo đối chứng trên Windows bằng FastAPI TestClient, cùng đề mẫu và nguồn PDF hai trang, AGY tắt, khóa trống và cổng Ollama đóng. Trước/sau sửa, chat trả 409 sau 2,094/0,938 giây. Chat streaming phát sự kiện lỗi sau 2,062/0,843 giây. Khi chưa cho phép gửi nguồn, chat trả 403 sau 16/15 ms. Từng số là một lần đo. Giới hạn mở kết nối chat Ollama trên máy là 0,8 giây. Thời gian đọc phản hồi vẫn theo ngân sách tác vụ. Khi không kết nối được, thông báo chỉ giáo viên cách mở Ollama hoặc chọn dịch vụ ở Công cụ → Kết nối AI.
 
 Ba bộ hồi quy router, chat và ma trận đạt 66/66, gồm tám trường hợp mới kiểm chat thường và streaming. Phần sửa chờ review độc lập. Nghiệm thu với giáo viên thật vẫn cần cho QA06.
+
+### 04/12/2026 · BE06/BE07 · Sinh đủ đề và kiểm riêng bước giải chéo
+
+Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 trên PC trả đủ 22/22 câu trắc nghiệm từ AGY trong 240,47 giây, câu đầu ở giây 114,30, đề gốc giữ nguyên. DeepSeek ở cổng riêng trả HTTP 401 trong bước kiểm chéo và lượt thử kết nối riêng. Chưa có bằng chứng M06 thật cho đề này. [Số đo và cách nghiệm thu từng câu](../testing/evidence/be07/README.md).
+
+Đã tái hiện lỗi một giá trị nhận xét sai kiểu làm dừng cả lượt giải. Bộ đọc M06 hiện giữ vị trí từng phương án và đánh dấu câu thiếu căn cứ khi ordinal lặp hoặc nhận xét trắc nghiệm không hợp lệ. Các câu khác vẫn được đối chiếu. Lúc chuyển kênh dự phòng, hai bí danh AGY trỏ tới cùng hàm chỉ gọi một lần. Bốn bộ hồi quy đạt 40/40. Phần sửa chờ review độc lập. BE07 còn mở về thời gian và đo lặp; BE06 còn cần kết quả chéo họ thật.
