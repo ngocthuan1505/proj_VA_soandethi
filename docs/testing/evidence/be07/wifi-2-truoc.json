@@ -1,0 +1,52 @@
+{
+  "requested": 2,
+  "network": "PC Windows, Wi-Fi 802.11",
+  "prompt": "Soạn đề Toán lớp 5 gồm 2 câu trắc nghiệm về cộng, trừ số thập phân. Mỗi câu có bốn lựa chọn, một đáp án đúng và lời giải ngắn.",
+  "limits": {
+    "tier": "small_2",
+    "slotCount": 2,
+    "recommendedTimeoutSeconds": 45,
+    "recommendedMaxCalls": 8,
+    "recommendedBatchCalls": 4
+  },
+  "httpStatus": 200,
+  "terminal": "early_stopped",
+  "questionCount": 0,
+  "timings": {
+    "planSeconds": 44.89,
+    "swarmSeconds": 0.001,
+    "firstQuestionSeconds": null,
+    "blindSolveSeconds": 0.0,
+    "applySeconds": 0.0,
+    "elapsedSeconds": 45.231,
+    "totalCalls": 1,
+    "retries": 0,
+    "batchTimings": [
+      {
+        "batchIndex": 1,
+        "microTask": "M04_GEN_STANDARD",
+        "slotCount": 2,
+        "seconds": 0.0,
+        "attempts": 0,
+        "retries": 0,
+        "status": "stopped_near_deadline",
+        "model": "",
+        "providerFamily": ""
+      }
+    ],
+    "recommendedBudget": {
+      "tier": "small_2",
+      "slotCount": 2,
+      "recommendedTimeoutSeconds": 45,
+      "recommendedMaxCalls": 8,
+      "recommendedBatchCalls": 4
+    }
+  },
+  "code": null,
+  "wallSeconds": 45.42,
+  "modelStarts": {
+    "gemini-4-hydrogen-medium": 2
+  },
+  "successfulModelCalls": {},
+  "storedQuestions": 0
+}

@@ -102,3 +102,24 @@ Mỗi vòng nhóm trả lời: giữ gì, sửa gì, bỏ/defer gì, tại sao b
 Task hoàn thành khi có đầu ra theo acceptance, kết quả kiểm lại, PR/reviewer và giới hạn. Prototype/MVP còn cần giả thuyết cốt lõi được kiểm chứng, tác vụ chính ổn định, không còn blocker trong phạm vi demo, trade-off được chấp nhận và vòng cải tiến tiếp theo rõ. Xem [release checklist](../team/RELEASE.md) và [khung báo cáo](../reports/BAO_CAO_DO_AN.md).
 
 Chưa có GreenNode thì đánh dấu phần model thật/deploy thật chưa kiểm; không chặn các test fixture/local độc lập. Chỉ Thuận quyết định mở web và test server; mọi nguồn dữ liệu phải được phép sử dụng.
+
+## Cập nhật kiểm thử & đánh giá sau Workshop (`03/12/2026`, `7334d80` & UI `c35168c`)
+
+Sau khi truy vết đủ 28 góp ý Workshop trong [TRUY_VET_WORKSHOP.md](TRUY_VET_WORKSHOP.md), nhóm đã triển khai đợt cải tiến song song trên hai nhánh và kiểm định độc lập theo từng gói việc:
+
+### 1. Bằng chứng đã chạy (`[Tự động / QA đóng vai / Phần mềm & Model thật]`)
+
+| Nhóm bằng chứng | Commit tiêu biểu | Kết quả đã xác minh | Giới hạn trung thực |
+|---|---|---|---|
+| **Backend lõi & an toàn (`phat-trien-ai-backend`)** | `0c35fd4`, `e663bb6`, `eec01d2`, `50569a7`, `f60be97`, `96dd359`, `211fb14`, `ba6f2fc`, `3353ec7`, `86e91b2`, `f0bfab8`, `d8af7e5`, `c76fd32`, `9856fcb`, `59abf0a`, `8bbefa2`, `a703d22`, `c8a6cf6`, `7334d80`, `85adf31` | Hoàn thiện định tuyến 4 tầng (`BE05`), giải chéo theo họ model thực (`BE06`), đo pha + hủy SSE + ưu tiên `call_budget` (`BE07`), rubric 10 môn + barem mở (`BE04`), ma trận thập phân `0,40`/`9,60` + giữ `subLevels` (`BE09`), phân tích đề `<NUM>/<VAR>` & `ExamAnalyticsInput` (`BE10`), Moodle XML 4 dạng + bậc CV 7991 (`BE11`), hỏi đáp bám nguồn + bảo mật `/api/notebook/source` & `.xlsx` (`BE13`), Studio 3 loại + chặn rò 6 kênh HS (`BE14`), `Origin` HTTPS sau proxy (`QA04`) và sửa chia sẻ đề có câu trống + test không có `agy` (`85adf31`). | Tỷ lệ Python trên `HEAD` `7334d80` đạt **`57,39%`** (`5.519.449 B`, `211` tệp `.py`). Phần lớn suite kiểm định dùng fixture/mock; các ca chạy model thật tách riêng bên dưới. |
+| **Model thật & công cụ ngoài** | `e663bb6` ([BE06_GIAI_CHEO_HAI_CHIEU.json](../testing/BE06_GIAI_CHEO_HAI_CHIEU.json)), `96dd359` ([evidence/be07/README.md](../testing/evidence/be07/README.md)), `d8af7e5`+`c76fd32`+`9856fcb` ([evidence/be11/README.md](../testing/evidence/be11/README.md)), [evidence/be08/README.md](../testing/evidence/be08/README.md) | Giải chéo hai chiều thật `AGY ↔ DeepSeek` (`50,05s` & `53,58s`, bắt lệch đáp án sai `55`); 5 phép đo sinh đề Wi-Fi thật (5 câu Gemini sinh đủ `5/5` trong `89,00s`, 22 câu `240,30s` sinh `8` câu AI + `14` mẫu máy); Moodle `4.5.16+` thật nhập đủ 4 dạng & 16/16 tổ hợp Đúng/Sai theo bậc; Microsoft Word & XeLaTeX mở/biên dịch bản thật có ảnh trong bảng. | Mẫu giải chéo mới gồm 1 câu/chiều; lượt Wi-Fi 22 câu chưa đạt đủ câu AI và thiếu M06; **chưa đo mạng 4G hay mạng trường học**. |
+| **Giao diện bàn soạn PC (`phat-trien-ui-ban-soan`)** | `a689c30`, `5f28ed9`, `eb6f1b0`, `fdc1c4e`, `6f903dc`, `cd8e87a`, `ac21a99`, `c188836`, `26fc94d`, `c35168c` | Đã qua kiểm định trình duyệt Chrome Sáng/Tối PC cho `UI01` (đối chiếu 2 lời giải), `UI02` (bố cục trợ lý), `UI03` (gỡ Phòng thi, gom Chia sẻ vào Tệp, vá race kéo thước), `UI04` (điều hướng biên câu & Undo/Redo), `UI05` (mở đúng đoạn nguồn & cô lập quyền Đề A↔B), `UI06` (tiến trình sống SSE từng câu, nối lại `Last-Event-ID`, chip theo câu đang chọn), `UI07` (chọn nhiều nguồn theo nhóm, ghi chú TipTap, mở trích dẫn `[1]`/`[2]`) và `QA03-client` (lọc sạch bản HS). | Là kết quả kiểm tự động/QA đóng vai trên Chrome PC; còn đợt vá review PC (`Lỗi 5–8, 14–15`) và `UI08` (Studio) đang hoàn thiện trên nhánh UI. |
+
+### 2. Ranh giới phân tách phần còn chờ người thật
+
+Các hạng mục dưới đây **chưa được đóng** dù kiểm thử kỹ thuật đã xanh và tuyệt đối không suy diễn thành kết quả của người dùng thật:
+- **`CT-01` (khảo sát 3 người dùng thật):** vẫn chờ bản ẩn danh hóa phiếu giáo viên Workshop (`GV-WS-01…`) do Thuận cung cấp và/hoặc phỏng vấn bổ sung ngoài Workshop.
+- **`LOP01–LOP12` (học liệu 12 khối lớp):** phần chạy tự động chỉ mang nhãn `[Kiểm tự động / QA đóng vai]`, **chờ giáo viên thật thẩm định chuyên môn từng môn/lớp**.
+- **`QA06` (trải nghiệm người dùng trên bản PC sau sửa):** bảng nhật ký người thử ở mục trên giữ nguyên trạng thái `Chưa chạy` cho tới khi có lượt quan sát giáo viên thật trên PC.
+- **`BE03` (khóa phạm vi nguồn & trích dẫn):** giữ nguyên chủ sở hữu `cyan-cpu` trên `ai_sources.py`/`ai_contract.py`.
+- **Vận hành máy chủ `ops/greennode`:** chỉ do chủ dự án `@ngocthuan1505` trực tiếp vận hành và diễn tập riêng.
