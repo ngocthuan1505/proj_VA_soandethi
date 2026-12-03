@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 04/12/2026 — Review Studio sau bản thử 67 (BE14, UI08, FINAL03)
+
+- Khi giáo viên chọn tạo học liệu tại máy và tắt quyền gửi tài liệu cho AI, FastAPI của bản 67 trả 403. Đã sửa nhánh backend để tạo đề cương, thẻ và câu trắc nghiệm tại máy. Ba ca đều trả 201 và số lần gọi AI là 0. Bật AI khi chưa cấp quyền vẫn trả 403. Hai bộ kiểm Studio và cầu nối vào đề đạt 17/17.
+- Nếu học liệu đang mở đã bị xóa ở tab khác, bản 67 đọc nhầm lỗi `artifact_not_found` thành yêu cầu dùng bản đệm và báo thêm câu thành công. Đã sửa nhánh UI để hiện lỗi và giữ nguyên các câu, phiên bản của đề. Máy chủ cũ thiếu hẳn chức năng đưa vào đề vẫn dùng được cách thêm tại máy. Ca hồi quy thất bại trước sửa, sau sửa bộ UI08 đạt 9/9.
+- Thuận thực hiện lượt sửa và kiểm này. Đây là kết quả kiểm kỹ thuật bằng dữ liệu thử.
+
 ### 04/12/2026 — PR #52 · Review và ghép nhánh UI mới
 
 - Đã chốt ẩn thước trong lần đầu, giáo viên bật lại ở nút Thước. PR #52 đã ghép vào nhánh UI, PR #54 kiểm bản tích hợp cho main. Chạy từ ZIP giải nén trên Windows đã xác nhận thước ẩn trước khi chọn và vẫn hiện sau khi bật rồi tải lại. Lượt Linux `47224564539` phát hiện riêng FINAL05 dùng đường dẫn Python của Windows; đã chuyển ca đó sang bộ khởi động FastAPI đa nền tảng dùng chung. Chạy lại bộ FINAL05 trên Windows đạt 4/4.
