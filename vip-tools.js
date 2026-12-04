@@ -2574,18 +2574,40 @@ export async function jumpToIssueQuestion(c, node) {
   return true;
 }
 
+function readExportVariantFromDom() {
+  if (typeof document === 'undefined') return null;
+  const codeEl = document.querySelector('#export-variant-code');
+  const rawCode = codeEl?.value;
+  if (rawCode === undefined || rawCode === null || rawCode === '') return null;
+  const offset = Number(rawCode);
+  if (!Number.isInteger(offset) || offset < 0) return null;
+  const checked = [...document.querySelectorAll('#export-variants input[data-kind]:checked')];
+  if (checked.length < 2) return null;
+  const unitCount = new Set(checked.map((el) => el.dataset.unit || el.value).filter(Boolean)).size;
+  if (unitCount < 2) return null;
+  const shuffleEl = document.querySelector('#export-shuffle-options');
+  return {
+    questionIds: checked.map((el) => el.value).filter(Boolean),
+    shuffleOptions: Boolean(shuffleEl?.checked && !shuffleEl.disabled),
+    offset,
+  };
+}
+
 export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {}) {
   const isTeacher = Boolean(teacher);
   const rawExam = clone(c.exam());
   const payloadExam = isTeacher ? rawExam : redactExamForStudent(rawExam);
+  const variant = typeof c?.getExportVariant === 'function' ? c.getExportVariant() : readExportVariantFromDom();
   const codeSelect = typeof document !== 'undefined' ? document.querySelector('#export-variant-code') : null;
   const rawCode = codeSelect?.value;
   const parsedCode = rawCode !== undefined && rawCode !== '' ? Number(rawCode) : NaN;
-  const variantCode = Number.isFinite(parsedCode) ? String(101 + parsedCode) : '101';
+  const fallbackOffset = variant && Number.isInteger(variant.offset) && variant.offset >= 0 ? variant.offset : NaN;
+  const resolvedOffset = Number.isFinite(parsedCode) ? parsedCode : fallbackOffset;
+  const variantCode = Number.isFinite(resolvedOffset) ? String(101 + resolvedOffset) : '101';
 
   const result = await vipApi('/api/exports/omr-sheet', {
     method: 'POST',
-    body: {exam: payloadExam, teacher: isTeacher, variantCode, format},
+    body: {exam: payloadExam, teacher: isTeacher, variantCode, format, ...(variant ? {variant} : {})},
   });
 
   if (format === 'pdf') {
