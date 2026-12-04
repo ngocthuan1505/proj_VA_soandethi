@@ -142,6 +142,65 @@ def _require_teacher_channel(*, teacher: bool, audience: str) -> None:
         )
 
 
+def _extract_exam_question_facts(
+    exam: Mapping[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """Trích dữ kiện từ câu hỏi trong đề khi chưa chọn nguồn ngoài nào."""
+    raw_questions = exam.get("questions")
+    if not isinstance(raw_questions, list) or not raw_questions:
+        return None
+
+    source_id = "exam-questions"
+    source_name = str(exam.get("title") or "").strip() or "Nội dung đề đang soạn"
+    raw_rev = exam.get("revision")
+    try:
+        source_version = (
+            max(1, int(raw_rev)) if raw_rev is not None and not isinstance(raw_rev, bool) else 1
+        )
+    except (TypeError, ValueError):
+        source_version = 1
+    heading = "Nội dung đề"
+
+    facts: list[dict[str, Any]] = []
+    seen_texts: set[str] = set()
+    for question in raw_questions:
+        if not isinstance(question, Mapping):
+            continue
+        chunks: list[str] = []
+        stem = question.get("stem")
+        if isinstance(stem, str) and stem.strip():
+            chunks.append(stem.strip())
+        options = question.get("options")
+        if isinstance(options, list):
+            for opt in options:
+                if isinstance(opt, str) and opt.strip():
+                    chunks.append(opt.strip())
+        explanation = question.get("explanation")
+        if isinstance(explanation, str) and explanation.strip():
+            chunks.append(explanation.strip())
+        for chunk in chunks:
+            for sent in _SENTENCE_SPLIT_RE.split(chunk):
+                clean_sent = " ".join(sent.split()).strip()
+                key = clean_sent.casefold()
+                if len(clean_sent) >= 12 and key not in seen_texts:
+                    seen_texts.add(key)
+                    facts.append(
+                        {
+                            "sourceId": source_id,
+                            "sourceName": source_name,
+                            "sourceVersion": source_version,
+                            "page": 1,
+                            "heading": heading,
+                            "text": clean_sent,
+                        }
+                    )
+
+    if not facts:
+        return None
+    sources_meta = [{"sourceId": source_id, "name": source_name, "version": source_version}]
+    return sources_meta, facts
+
+
 def _extract_source_facts(
     exam: dict[str, Any],
     selected_sources: list[dict[str, Any]] | None,
@@ -284,6 +343,11 @@ def _extract_source_facts(
                             "text": clean_sent,
                         }
                     )
+
+    if not selected_sources and not source_ids and (not sources_meta or not facts):
+        fallback = _extract_exam_question_facts(exam)
+        if fallback is not None:
+            return fallback
 
     if not sources_meta or not facts:
         raise AIError(
