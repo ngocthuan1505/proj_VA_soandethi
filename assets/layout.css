@@ -1955,7 +1955,10 @@ dialog#dialog:has(#matrix-form) #matrix-form .modal-foot {
 .studio-find input[type="checkbox"] { width: auto; }
 #find-count { white-space: nowrap; color: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 #find-results { max-height: 220px; overflow: auto; }
-#find-results button { width: 100%; display: block; text-align: left; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; padding: 7px 6px; }
+#find-results button { width: 100%; display: flex; align-items: baseline; gap: 8px; text-align: left; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; padding: 7px 6px; }
+#find-results button b { flex-shrink: 0; white-space: nowrap; color: var(--brand); }
+#find-results button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#find-results button small { flex-shrink: 0; color: var(--ink-muted); font-size: 11px; }
 .studio-find .find-hit.active, .find-hit.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 600; }
 
 dialog#dialog, dialog#dialog-layer2 {
@@ -2690,7 +2693,7 @@ dialog#dialog:has(.er-shell) .modal-body { background: var(--bg-canvas); }
 .block-diffs pre { white-space: pre-wrap; }
 .manual-diff { overflow-wrap: anywhere; }
 .manual-diff del, .manual-diff ins { max-width: 100%; overflow-x: auto; }
-.version-text { white-space: pre-wrap; font: 14px/1.8 Georgia, serif; min-height: 110px; margin: 10px 0; color: var(--ink-strong); }
+.version-text { white-space: pre-wrap; font: 14px/1.8 var(--font-paper); min-height: 110px; margin: 10px 0; color: var(--ink-strong); }
 .variant mark { background: #fef08a; color: #713f12; padding: 1px 4px; border-radius: 4px; }
 .question-check-comparison {
   display: grid;
