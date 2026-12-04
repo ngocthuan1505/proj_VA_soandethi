@@ -3075,6 +3075,9 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
   transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
 }
 #toast.show { opacity: 1; transform: none; }
+body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
+  bottom: calc(var(--footer-h) + 76px);
+}
 
 .new-subject-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
 .new-subject-grid button {
@@ -4671,7 +4674,18 @@ html[data-theme="dark"] .home-view {
     border-top: 1px solid var(--line);
     border-left: 0;
   }
+  body.mach dialog#dialog .modal-body .export-formats > button:not(.icon),
+  dialog#dialog #export-variants button,
+  dialog#dialog #audio-attach-form .modal-foot button {
+    min-height: 38px;
+  }
+  .export-header-fields { grid-template-columns: 1fr; }
+  .export-header-fields > label,
+  .export-header-fields input { min-width: 0; width: 100%; }
 }
+.q-passage-details { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.q-passage-details > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.q-passage-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .assistant-head [data-action="toggle-chat"].mobile-nav { display: inline-flex; }
 
 @media print {

@@ -242,11 +242,17 @@ function mergeQuestionFieldsAndLists(baseExam,savedExam,editedExam){
  for(const ed of editedList){
   if(!ed?.id||seenIds.has(ed.id))continue;
   const b=baseExam?baseMap.get(ed.id):null;
-  if(!b)mergedQuestions.push(structuredClone(ed));
+  if(!b){mergedQuestions.push(structuredClone(ed));continue;}
+  if(questionContentKey(b)!==questionContentKey(ed)){
+   conflicts.push({ordinal:editedList.indexOf(ed)+1,id:ed.id,deletedInOther:true});
+  }
  }
  if(conflicts.length){
-  const labels=conflicts.map(c=>'Câu '+c.ordinal).join(', ');
-  const err=Error(`Có câu bị sửa ở cả 2 cửa sổ (${labels}). Hãy bấm “Lưu bản này thành đề riêng” để giữ vẹn cả 2 bản.`);
+  const labels=conflicts.map(c=>c.deletedInOther?`Câu ${c.ordinal} (đã bị xóa ở cửa sổ khác trong khi đang sửa)`:`Câu ${c.ordinal}`).join(', ');
+  const hasDeleted=conflicts.some(c=>c.deletedInOther);
+  const err=Error(hasDeleted
+   ?`Có câu xung đột giữa 2 cửa sổ (${labels}). Hãy bấm “Lưu bản này thành đề riêng” để giữ vẹn cả 2 bản.`
+   :`Có câu bị sửa ở cả 2 cửa sổ (${labels}). Hãy bấm “Lưu bản này thành đề riêng” để giữ vẹn cả 2 bản.`);
   err.conflictQuestions=conflicts;
   throw err;
  }
@@ -280,6 +286,7 @@ function mergeQuestionFieldsAndLists(baseExam,savedExam,editedExam){
   updated:Date.now(),
  };
 }
+export {mergeQuestionFieldsAndLists,mergeQuestionFieldsAndLists as mergeExamChanges};
 export async function resolveStateConflict(mode, examId) {
  const ctx=active;
  if(ctx.restoring)throw Error('Đang mở bản đã chọn.');
