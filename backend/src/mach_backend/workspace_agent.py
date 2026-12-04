@@ -1471,8 +1471,24 @@ class AgentGeneration:
                         provider_name if generation else review_provider
                     ) == "deepseek"
                     explicit_agy = (provider_name if generation else review_provider) == "agy"
+                    ds_fallback_order = tuple(
+                        dict.fromkeys(
+                            (
+                                *(
+                                    ("deepseek_chat",)
+                                    if "deepseek_chat" in router.providers
+                                    else ()
+                                ),
+                                *(
+                                    k
+                                    for k in MANAGED_GENERATION_ORDER
+                                    if k in router.providers and k != "deepseek_chat"
+                                ),
+                            )
+                        )
+                    )
                     order = (
-                        ("deepseek_chat",)
+                        (ds_fallback_order if generation else ())
                         if explicit_deepseek
                         else (
                             ("agy_orchestrator", "agy_fast")
