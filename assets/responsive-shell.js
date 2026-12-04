@@ -123,7 +123,7 @@ function describeElement(el) {
   const aria = el.getAttribute('aria-label')?.trim();
   const title = el.getAttribute('title')?.trim();
   const text = el.textContent?.replace(/\s+/g, ' ').trim();
-  if (!text || !/[\p{L}\p{N}]/u.test(text)) {
+  if (!text || text.length <= 1 || !/[\p{L}\p{N}]/u.test(text)) {
     return aria || title || text || 'Công cụ';
   }
   return text || aria || title || 'Công cụ';
@@ -138,15 +138,28 @@ function buildPopoverItemForButton(origBtn) {
   if (origBtn.classList.contains('rail-active') || origBtn.classList.contains('is-active') || origBtn.getAttribute('aria-pressed') === 'true') {
     item.classList.add('is-active');
   }
+  const labelText = describeElement(origBtn);
   const svg = origBtn.querySelector('svg');
   if (svg) {
     const iconClone = svg.cloneNode(true);
     iconClone.setAttribute('aria-hidden', 'true');
     item.append(iconClone);
+  } else {
+    const shortGlyph = origBtn.textContent?.replace(/\s+/g, ' ').trim() || '';
+    if (shortGlyph && shortGlyph.length <= 2 && shortGlyph !== labelText) {
+      const glyphSpan = document.createElement('span');
+      glyphSpan.className = 'priority-more-item-glyph';
+      glyphSpan.setAttribute('aria-hidden', 'true');
+      if (origBtn.dataset.command === 'bold' || origBtn.querySelector('b, strong')) {
+        glyphSpan.dataset.glyphBold = 'true';
+      }
+      glyphSpan.textContent = shortGlyph;
+      item.append(glyphSpan);
+    }
   }
   const labelSpan = document.createElement('span');
   labelSpan.className = 'priority-more-item-label';
-  labelSpan.textContent = describeElement(origBtn);
+  labelSpan.textContent = labelText;
   item.append(labelSpan);
 
   item.addEventListener('click', (event) => {
