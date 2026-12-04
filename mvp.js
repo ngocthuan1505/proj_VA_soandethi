@@ -489,10 +489,16 @@ function showSourceConsent(origin){
 }
 async function importFile(file,options={}){
  if(file&&/\.xlsx?$/i.test(file.name||'')){
-  throw Error('Tệp Excel (.xlsx) dùng để nhập Ma trận đề. Hãy mở mục Ma trận và chọn Đọc ma trận từ tệp.');
+  const err=Error('Tệp Excel (.xlsx) dùng để nhập Ma trận đề. Hãy mở mục Ma trận và chọn Đọc ma trận từ tệp.');
+  if($('#dialog .upload-zone')){sourceImportError('.upload-zone',err);return;}
+  throw err;
  }
  const checkFile=validateDroppedSourceFile(file);
- if(!checkFile.ok)throw Error(checkFile.error);
+ if(!checkFile.ok){
+  const err=Error(checkFile.error);
+  if($('#dialog .upload-zone')){sourceImportError('.upload-zone',err);return;}
+  throw err;
+ }
  const examId=current().id,ext=checkFile.ext;
  const sha256=await computeFileSha256(file);
  if(current().id!==examId)throw Error('Đã chuyển đề; chọn lại tệp ở đúng đề.');
@@ -524,7 +530,9 @@ async function importFile(file,options={}){
  }
 }
 function sourceImportError(selector,error){
- $('#dialog '+selector)?.insertAdjacentHTML('afterbegin',`<p class="alert" role="alert">${esc(error.message)}</p>`);
+ const host=$('#dialog '+selector);
+ host?.querySelectorAll(':scope > .alert[role="alert"]').forEach(n=>n.remove());
+ host?.insertAdjacentHTML('afterbegin',`<p class="alert" role="alert">${esc(error.message)}</p>`);
 }
 function highlightQuoteInPageText(text,quote){
  const body=String(text||'');
@@ -563,7 +571,7 @@ async function parseOld(id,allPages=false,range=null){
  const pages=pagesOf(d),currentPage=pages.find(p=>p.number===activeSourcePage);
  const selectedPages=range?pages.filter(p=>p.number>=range[0]&&p.number<=range[1]):pages;
  if(range&&!selectedPages.length)throw Error('Khoảng trang này không có trong tài liệu.');
- const payload=(allPages||range)?{text:'',pages:selectedPages.map(p=>({number:p.number,text:p.text||'',images:p.images||[]}))}:{text:currentPage?.text||d.text||'',images:currentPage?.images||[],page:activeSourcePage};const result=await api('/api/parse-questions',payload);if(current().id!==e.id)throw Error('Đã chuyển sang đề khác. Tách lại từ đúng đề.');if(!result.questions?.length)throw Error(result.issues?.[0]?.message||'Chưa tìm thấy câu đánh số “Câu 1.” hoặc “Bài 1.”. Có thể sửa bản nhập rồi thử lại.');prepared={type:'old-questions',docId:id,page:activeSourcePage,allPages,questions:result.questions,examId:current().id,revision:current().revision};const summary=result.summary,issuesHtml=result.issues?.length?`<div class="alert" id="parse-issues"><b>Cần rà ${result.issues.length} mục theo trang/câu:</b><ul>${result.issues.map(issue=>`<li>${esc(issue.message)}</li>`).join('')}</ul></div>`:'';c.modal('Xem câu tách từ đề cũ',`${note('Đây là tách cấu trúc bằng quy tắc, chưa suy luận đáp án. Thầy cô cần điền đáp án và rà soát ký hiệu trước khi duyệt.')}${pages.length>1?`<div class="toolbar-row">${range?`<span>Trang ${range[0]}–${range[1]}</span>`:btn(allPages?'parse-old':'parse-old-all',allPages?'Chỉ tách trang '+activeSourcePage:'Tách toàn bộ tài liệu ('+pages.length+' trang)','tiny-btn',`data-doc="${esc(id)}"`)}${btn('parse-old-range','Chọn khoảng trang','tiny-btn',`data-doc="${esc(id)}"`)}${summary?`<span class="pill">${summary.totalQuestions} câu · ${summary.pagesScanned} trang</span>`:''}</div>`:summary?`<p class="hint">Đã đọc ${summary.totalQuestions} câu · ${summary.completeCount} đủ phương án · ${summary.needsReviewCount} cần rà.</p>`:''}${issuesHtml}<div class="generated-preview">${result.questions.map((q,i)=>`<div class="small-card"><b>${q.type==='essay'?'Bài':'Câu'} ${i+1}${q.points?' ('+q.points+' điểm)':''}. ${q.stem.includes('$')?katexFragment(q.stem):esc(q.stem)}</b>${q.sourcePage?`<span class="pill">Trang ${q.sourcePage}</span> `:''}${q.incomplete?'<span class="pill warn">Cần bổ sung phương án</span> ':''}${q.needsReview&&!q.incomplete?'<span class="pill warn">Cần rà lại (OCR/công thức)</span>':''}${(q.images||[]).map(im=>`<img class="import-image-preview" src="${esc(im.data)}" alt="${esc(im.caption)}">`).join('')}<p>${q.options.map((o,j)=>String.fromCharCode(65+j)+'. '+esc(o||'[chưa đọc được]')).join('<br>')}</p></div>`).join('')}</div>${foot(btn('apply-old-questions','Thêm vào đề hiện tại')+btn('apply-old-questions','Mở thành đề mới','primary','data-mode="new"'))}`);}
+ const payload=(allPages||range)?{text:'',pages:selectedPages.map(p=>({number:p.number,text:p.text||'',images:p.images||[]}))}:{text:currentPage?.text||d.text||'',images:currentPage?.images||[],page:activeSourcePage};const result=await api('/api/parse-questions',payload);if(current().id!==e.id)throw Error('Đã chuyển sang đề khác. Tách lại từ đúng đề.');if(!result.questions?.length){const msg=result.issues?.[0]?.message||'Chưa tìm thấy câu đánh số “Câu 1.” hoặc “Bài 1.”. Có thể sửa bản nhập rồi thử lại.';if($('#dialog .source-controls')){$('#dialog [data-parse-alert]')?.remove();$('#dialog .source-controls').insertAdjacentHTML('afterend',`<p class="alert" role="alert" data-parse-alert>${esc(msg)}</p>`);$('#dialog [data-parse-alert]')?.scrollIntoView?.({block:'nearest'});return;}throw Error(msg);}prepared={type:'old-questions',docId:id,page:activeSourcePage,allPages,questions:result.questions,examId:current().id,revision:current().revision};const summary=result.summary,issuesHtml=result.issues?.length?`<div class="alert" id="parse-issues"><b>Cần rà ${result.issues.length} mục theo trang/câu:</b><ul>${result.issues.map(issue=>`<li>${esc(issue.message)}</li>`).join('')}</ul></div>`:'';c.modal('Xem câu tách từ đề cũ',`${note('Đây là tách cấu trúc bằng quy tắc, chưa suy luận đáp án. Thầy cô cần điền đáp án và rà soát ký hiệu trước khi duyệt.')}${pages.length>1?`<div class="toolbar-row">${range?`<span>Trang ${range[0]}–${range[1]}</span>`:btn(allPages?'parse-old':'parse-old-all',allPages?'Chỉ tách trang '+activeSourcePage:'Tách toàn bộ tài liệu ('+pages.length+' trang)','tiny-btn',`data-doc="${esc(id)}"`)}${btn('parse-old-range','Chọn khoảng trang','tiny-btn',`data-doc="${esc(id)}"`)}${summary?`<span class="pill">${summary.totalQuestions} câu · ${summary.pagesScanned} trang</span>`:''}</div>`:summary?`<p class="hint">Đã đọc ${summary.totalQuestions} câu · ${summary.completeCount} đủ phương án · ${summary.needsReviewCount} cần rà.</p>`:''}${issuesHtml}<div class="generated-preview">${result.questions.map((q,i)=>`<div class="small-card"><b>${q.type==='essay'?'Bài':'Câu'} ${i+1}${q.points?' ('+q.points+' điểm)':''}. ${q.stem.includes('$')?katexFragment(q.stem):esc(q.stem)}</b>${q.sourcePage?`<span class="pill">Trang ${q.sourcePage}</span> `:''}${q.incomplete?'<span class="pill warn">Cần bổ sung phương án</span> ':''}${q.needsReview&&!q.incomplete?'<span class="pill warn">Cần rà lại (OCR/công thức)</span>':''}${(q.images||[]).map(im=>`<img class="import-image-preview" src="${esc(im.data)}" alt="${esc(im.caption)}">`).join('')}<p>${q.options.map((o,j)=>String.fromCharCode(65+j)+'. '+esc(o||'[chưa đọc được]')).join('<br>')}</p></div>`).join('')}</div>${foot(btn('apply-old-questions','Thêm vào đề hiện tại')+btn('apply-old-questions','Mở thành đề mới','primary','data-mode="new"'))}`);}
 let exportVariantSelection;
 function collectEditorPages(){
  const sheets=[...document.querySelectorAll('.document-page')];
