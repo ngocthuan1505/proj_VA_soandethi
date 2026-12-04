@@ -49,6 +49,7 @@ from mach_backend.word_export import (
     match_question_warnings,
     math_parts,
     normalize_draft_warnings,
+    normalize_text_mark_attrs,
     recipient_line,
     resolve_linked_data_labels,
     resolve_question_passage,
@@ -590,40 +591,28 @@ def rich(node, depth=0):
             )
             if tag:
                 text = f"<{tag}>{text}</{tag}>"
-            attrs = mark.get("attrs", {})
+            norm = normalize_text_mark_attrs(mark)
             if mark.get("type") in {"highlight", "textStyle"}:
                 styles = []
-                if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
+                if norm["color"]:
                     styles.append(
                         ("background-color:" if mark["type"] == "highlight" else "color:")
-                        + attrs["color"]
+                        + norm["color"]
                     )
-                if attrs.get("fontFamily") in {
-                    "Times New Roman",
-                    "Arial",
-                    "Calibri",
-                    "Cambria",
-                    "Georgia",
-                    "Verdana",
-                    "Tahoma",
-                    "Trebuchet MS",
-                    "Arial Narrow",
-                    "Courier New",
-                    "Garamond",
-                    "Palatino Linotype",
-                }:
-                    styles.append("font-family:" + attrs["fontFamily"])
-                if re.fullmatch(r"\d{1,2}(?:\.\d)?(?:px|pt)", str(attrs.get("fontSize", ""))):
-                    styles.append("font-size:" + attrs["fontSize"])
-                text = (
-                    '<span style="'
-                    + html.escape(";".join(styles), quote=True)
-                    + '">'
-                    + text
-                    + "</span>"
-                )
-            if mark.get("type") == "link" and re.match(r"https?://", attrs.get("href", "")):
-                text = '<a href="' + html.escape(attrs["href"], quote=True) + '">' + text + "</a>"
+                if norm["fontFamily"]:
+                    styles.append("font-family:" + norm["fontFamily"])
+                if norm["fontSize"]:
+                    styles.append("font-size:" + norm["fontSize"])
+                if styles:
+                    text = (
+                        '<span style="'
+                        + html.escape(";".join(styles), quote=True)
+                        + '">'
+                        + text
+                        + "</span>"
+                    )
+            if mark.get("type") == "link" and re.match(r"https?://", norm["href"], re.I):
+                text = '<a href="' + html.escape(norm["href"], quote=True) + '">' + text + "</a>"
         return text
     if kind == "mathInline":
         attrs = node.get("attrs", {})
