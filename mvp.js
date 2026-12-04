@@ -835,6 +835,18 @@ function resolveExportDraftSettings(exam){
  }
  return {settings:exportVariantSettings(),code:undefined};
 }
+export function getSelectedExportVariant(examSnapshot=c?.exam?.()){
+ if(!examSnapshot)return null;
+ const {settings,code}=resolveExportDraftSettings(examSnapshot);
+ if(code===undefined||code===null||code==='')return null;
+ const offset=Number(code);
+ if(!Number.isInteger(offset)||offset<0)return null;
+ const hasSections=Array.isArray(settings.sections)&&settings.sections.length>0;
+ const selectedSet=new Set(Array.isArray(settings.questionIds)?settings.questionIds:[]);
+ const selectedQs=(examSnapshot.questions||[]).filter(q=>selectedSet.has(q.id));
+ if(!hasSections&&countIndependentVariantUnits(selectedQs)<2)return null;
+ return {...settings,offset};
+}
 function showDraftExportConfirmationModal({format,isBatch,teacher,classLabel,unapprovedCount,preflightFailed,blockingIssues=[],extraMessage='',officialHeader=true,solutionMode='both'}){
  const title=isBatch?'Xác nhận xuất Bộ mã đề':teacher?'Xác nhận xuất Bản giáo viên':'Xác nhận xuất Bản học sinh';
  const heading=isBatch?'Cần lưu ý trước khi xuất Bộ mã đề':teacher?'Cần lưu ý trước khi xuất Bản giáo viên':'Cần lưu ý trước khi phát đề cho học sinh';
