@@ -4009,6 +4009,7 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
   dialog#dialog:has(.wb-library) .modal-body > * { flex-shrink: 0; }
   dialog#dialog:has(.wb-library) .wb-library { flex: 0 0 auto; max-height: none; overflow: visible; grid-auto-rows: max-content; }
   dialog#dialog:has(.wb-library) .wb-library-card { flex: 0 0 auto; }
+  dialog#dialog:has(.wb-library) .wb-library-card > .buttons button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
   dialog#dialog:has(.wb-library) .modal-foot { position: static; margin: 12px 0 0; padding: 12px 0 0; }
   .modal-head button.icon { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .modal-body input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
@@ -4930,6 +4931,7 @@ body.view-teacher .workspace .paper .option.is-correct-option.is-answer-changed{
 .wb-library-card>.buttons{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 14px;}
 .wb-library-card>.buttons button{font-size:12px;padding:5px 8px;}
 .wb-library-card .wb-exam-preview{display:block;position:relative;height:260px;min-height:260px;width:100%;padding:42px 14px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;overflow:hidden;text-align:left;color:#111;cursor:pointer;}
+.wb-library.is-trash .wb-exam-preview{height:136px;min-height:136px;padding:38px 14px 0;}
 .wb-exam-paper{width:700px;transform:scale(.36);transform-origin:top left;font:18px/1.55 "Times New Roman",serif;pointer-events:none;}
 .wb-exam-paper header{display:flex;justify-content:space-between;gap:24px;text-align:center;margin-bottom:22px;}.wb-exam-paper header>div{max-width:400px;}.wb-exam-paper header strong{font-size:21px;}.wb-exam-paper section{margin:18px 0;}.wb-preview-options{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin-top:8px;}
 @media(max-width:600px){.wb-library{grid-template-columns:1fr;}}
