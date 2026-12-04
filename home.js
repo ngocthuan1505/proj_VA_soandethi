@@ -155,26 +155,31 @@ function ensureHomeStyles() {
       flex-direction: column;
       gap: 24px;
     }
-    .teaching-tools-view { flex:1 1 auto; min-height:0; overflow:auto; background:#fff; color:var(--ink-strong,#1d2a36); }
-    .teaching-tools-shell { max-width:1500px; margin:0 auto; padding:38px 40px 52px; }
-    .teaching-tools-tabs { display:flex; gap:8px; margin-bottom:24px; border-bottom:1px solid var(--line,#e1e6ec); }
+    .teaching-tools-view { flex:1 1 auto; min-height:0; overflow:auto; background:var(--bg-canvas,#f3f7fb); color:var(--ink,#1a2b3c); }
+    .teaching-tools-shell { max-width:1500px; margin:0 auto; padding:32px 36px 48px; }
+    .teaching-tools-tabs { display:flex; gap:8px; margin-bottom:24px; border-bottom:1px solid var(--border,#dbe6f2); }
     .teaching-tools-tabs button { min-height:40px; padding:0 14px; border:0; border-bottom:2px solid var(--brand,#0f4c81); background:transparent; color:var(--brand,#0f4c81); font-weight:650; }
-    .teaching-matrix-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:28px; }
-    .teaching-matrix-heading h1 { margin:0; color:var(--ink-strong,#0f1e2e); font:700 clamp(26px,3vw,36px)/1.2 var(--font-ui,"Segoe UI",system-ui,sans-serif); letter-spacing:-.02em; }
-    .teaching-matrix-heading p { margin:10px 0 0; color:var(--ink-muted,#4b6075); font-size:14px; line-height:1.55; }
-    .teaching-matrix-create { flex:none; min-height:44px; padding:0 16px; border:1px solid var(--brand,#0f4c81); border-radius:var(--radius-md,10px); background:var(--brand,#0f4c81); color:#fff; font-weight:650; }
-    .teaching-matrix-create:hover { background:var(--brand-hover,#0b3a63); }
-    .teaching-matrix-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:24px; }
-    .teaching-matrix-card { display:flex; flex-direction:column; gap:10px; padding:8px 8px 12px; border:1px solid transparent; border-radius:10px; background:#fff; text-align:left; color:var(--ink,#233345); }
-    .teaching-matrix-card:hover { border-color:var(--line-strong,#d9e1e9); box-shadow:0 4px 14px rgba(25,40,55,.08); }
-    .teaching-matrix-preview { display:flex; flex-direction:column; gap:7px; min-height:148px; padding:16px 14px; border:1px solid #e1e5e9; border-radius:3px; background:linear-gradient(#fff,#fdfdfd); box-shadow:0 2px 6px rgba(20,30,40,.05); color:#596473; font:9px/1.35 Arial,sans-serif; overflow:hidden; }
-    .teaching-matrix-preview b { align-self:center; margin-bottom:3px; color:#59616c; font-size:8px; }
+    .teaching-matrix-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:24px; }
+    .teaching-matrix-heading h1 { margin:0; color:var(--ink-strong,#0f1e2e); font:700 clamp(26px,3vw,34px)/1.2 var(--font-ui,"Segoe UI",system-ui,sans-serif); letter-spacing:-.02em; }
+    .teaching-matrix-heading p { margin:8px 0 0; color:var(--ink-muted,#4b6075); font-size:14.5px; line-height:1.55; }
+    .teaching-matrix-create { flex:none; min-height:42px; padding:0 16px; border:1px solid var(--brand,#0f4c81); border-radius:var(--radius-md,10px); background:var(--brand,#0f4c81); color:#ffffff; font-weight:650; box-shadow:var(--shadow-xs,0 1px 2px rgba(15,30,46,.08)); }
+    .teaching-matrix-create:hover { background:var(--brand-hover,#0b3a63); border-color:var(--brand-hover,#0b3a63); }
+    .teaching-matrix-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:22px; }
+    .teaching-matrix-card { display:flex; flex-direction:column; gap:10px; padding:10px 10px 14px; border:1px solid var(--border,#dbe6f2); border-radius:var(--radius-lg,14px); background:var(--bg-surface,#ffffff); text-align:left; color:var(--ink,#1a2b3c); box-shadow:var(--shadow-xs,0 1px 2px rgba(15,30,46,.05)); }
+    .teaching-matrix-card:hover { border-color:var(--brand-border,#b6d4f0); box-shadow:var(--shadow-sm,0 4px 14px rgba(15,30,46,.09)); }
+    .teaching-matrix-preview { display:flex; flex-direction:column; gap:7px; min-height:148px; padding:16px 14px; border:1px solid var(--border,#dbe6f2); border-radius:var(--radius-sm,8px); background:var(--bg-elevated,#fafcff); color:var(--ink-muted,#4b6075); font:9px/1.35 Arial,sans-serif; overflow:hidden; }
+    .teaching-matrix-preview b { align-self:center; margin-bottom:3px; color:var(--ink-strong,#0f1e2e); font-size:8px; }
     .teaching-matrix-preview-row { display:grid; grid-template-columns:minmax(0,1fr) 24px 24px 24px 24px; gap:4px; align-items:center; white-space:nowrap; }
     .teaching-matrix-preview-row span { overflow:hidden; text-overflow:ellipsis; }
-    .teaching-matrix-preview-row span:not(:first-child) { text-align:center; color:#7b8793; }
-    .teaching-matrix-card-title { font-size:15px; font-weight:550; }
-    .teaching-matrix-card-meta { color:var(--ink-muted,#8190a0); font-size:12px; }
-    .teaching-matrix-empty { padding:24px; border:1px dashed var(--line-strong,#d7e0e9); border-radius:10px; color:var(--ink-muted,#718092); }
+    .teaching-matrix-preview-row span:not(:first-child) { text-align:center; color:var(--ink-muted,#4b6075); }
+    .teaching-matrix-card-title { font-size:15px; font-weight:600; color:var(--ink-strong,#0f1e2e); }
+    .teaching-matrix-card-meta { color:var(--ink-muted,#4b6075); font-size:12.5px; }
+    .teaching-matrix-empty { padding:24px; border:1px dashed var(--border-strong,#c2d4e8); border-radius:var(--radius-md,10px); background:var(--bg-surface,#ffffff); color:var(--ink-muted,#4b6075); }
+    html[data-theme="dark"] .teaching-matrix-create { background:#0f4c81; border-color:#4d9cff; color:#ffffff; }
+    html[data-theme="dark"] .teaching-matrix-create:hover { background:#165fa0; }
+    html[data-theme="dark"] .teaching-matrix-card { background:var(--bg-surface,#131c2e); border-color:#2d3f5e; }
+    html[data-theme="dark"] .teaching-matrix-preview { background:#1a263d; border-color:#334666; color:#cbd5e1; }
+    html[data-theme="dark"] .teaching-matrix-preview b { color:#f8fafc; }
     .home-hero {
       display: grid;
       grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
@@ -697,7 +702,7 @@ function ensureHomeStyles() {
     .home-prompt-card{position:relative;display:flex;flex-direction:column;gap:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;min-width:0}
     .home-demo-shell{display:block;min-height:0;padding:0;border:0;border-radius:0;background:transparent}
     .home-demo-paper{height:470px;min-height:0;box-sizing:border-box;overflow:hidden;padding:30px 34px;border:1px solid var(--border,#dbe6f2);border-radius:var(--radius-md,10px);background:#ffffff;box-shadow:var(--shadow-sm,0 2px 8px rgba(15,30,46,.07));color:#1a2b3c;transition:opacity .4s ease;flex:none}
-    .home-demo-paper-head{display:grid;grid-template-columns:1fr 1fr;text-align:center;align-items:start;gap:14px;padding:8px 0 20px;border-bottom:1px solid #777;font:700 14px/1.65 "Times New Roman",Times,serif;letter-spacing:normal;font-synthesis:none}
+    .home-demo-paper-head{display:grid;grid-template-columns:1fr;text-align:center;align-items:center;justify-items:center;gap:4px;padding:6px 0 18px;border-bottom:1px solid #777;font:700 14px/1.65 "Times New Roman",Times,serif;letter-spacing:normal;font-synthesis:none}
     .home-demo-paper-head b{font-size:14px}.home-demo-paper-head small{display:block;font:400 13px/1.6 "Times New Roman",Times,serif;color:inherit;margin-top:3px}
     .home-demo-placeholder{min-height:225px;text-align:left;place-items:start;padding-top:32px;font-size:14px;color:#687c91}
     .home-demo-question{margin-top:18px;font:15.5px/1.65 "Times New Roman",Times,serif;font-synthesis:none;letter-spacing:normal;opacity:0;transform:translateY(7px);transition:opacity .55s ease,transform .55s cubic-bezier(.2,.7,.3,1)}
@@ -950,7 +955,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
             <div class="home-demo-shell" aria-hidden="true">
               <div class="home-demo-paper">
-                <div class="home-demo-paper-head"><div>TRƯỜNG THPT MẪU</div><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
+                <div class="home-demo-paper-head"><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
                 <div class="home-demo-placeholder" data-demo-placeholder>Đề trống. Nhờ trợ lý soạn giúp bạn…</div>
                 <div data-demo-question hidden></div>
                 <div class="home-demo-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
