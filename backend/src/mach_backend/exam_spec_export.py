@@ -261,7 +261,8 @@ body {
   line-height: 1.45;
 }
 .a4-sheet {
-  width: 210mm;
+  width: min(210mm, 100%);
+  max-width: 100%;
   min-height: 297mm;
   margin: 0 auto 16px;
   padding: 18mm 18mm 20mm 20mm;
@@ -343,10 +344,27 @@ th {
   color: #374151;
   margin-top: 8px;
 }
+@media screen and (max-width: 820px) {
+  .a4-sheet {
+    padding: 12mm;
+  }
+  table {
+    font-size: 9.5pt;
+  }
+  th, td {
+    padding: 4px;
+    overflow-wrap: anywhere;
+  }
+  .math {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 @media print {
   body { background: #ffffff; padding: 0; }
   .a4-sheet {
     width: auto;
+    max-width: none;
     min-height: auto;
     margin: 0;
     padding: 0;
@@ -1841,7 +1859,11 @@ def export_matrix_specification_html(
     )
     html_out = _html_shell(f"Ma trận & Đặc tả — {data['title']}", matrix_sheet + spec_sheet)
     if orientation == "landscape":
-        html_out = html_out.replace("</style>", "@page{size:A4 landscape;}</style>", 1)
+        html_out = html_out.replace(
+            "</style>",
+            "@page{size:A4 landscape;}@media screen{.a4-sheet{width:min(297mm,100%);}}</style>",
+            1,
+        )
     return html_out
 
 
