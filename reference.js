@@ -142,11 +142,12 @@ export function questionQuickActionsHTML(q,index,total,iconFn){
  const approved=isApproved(q);
  const needsReview=q.check?.version===q.v&&q.check.status==='review';
  const ico=typeof iconFn==='function'?iconFn:()=>'';
+ const firstTableId=q.tables?.length?q.tables[0]?.id:'';
  return [
   b('select','Chọn câu',`class="q-quick-btn" data-id="${q.id}" title="Chọn câu để sửa cùng Trợ lý"`),
   b('quick-formula','ƒ',`class="q-quick-btn q-quick-symbol" data-id="${q.id}" data-editor-key="${q.id}" aria-label="Chèn công thức hoặc mẫu câu ${index+1}" title="Mở nhanh trình soạn công thức & mẫu"`),
   b('quick-image',ico('image')||'Ảnh',`class="icon q-quick-btn" data-id="${q.id}" aria-label="Chèn ảnh câu ${index+1}" title="Chèn ảnh"`),
-  b('quick-table',ico('grid')||'Bảng',`class="icon q-quick-btn" data-id="${q.id}" aria-label="Chèn hoặc sửa bảng câu ${index+1}" title="Chèn bảng"`),
+  b('quick-table',ico('grid')||'Bảng',`class="icon q-quick-btn" data-id="${q.id}"${firstTableId?` data-table="${esc(firstTableId)}"`:''} aria-label="Chèn hoặc sửa bảng câu ${index+1}" title="${firstTableId?'Sửa bảng của câu':'Chèn bảng'}"`),
   b('quick-figure','◇',`class="q-quick-btn q-quick-symbol" data-id="${q.id}" aria-label="Chèn hoặc sửa hình học câu ${index+1}" title="Hình học tọa độ"`),
   b('quick-audio',q.audio?'🔊✓':'🔊',`class="q-quick-btn q-quick-symbol" data-id="${q.id}" aria-label="Đính kèm audio nghe câu ${index+1}" title="Đính kèm Audio nghe (.mp3/.wav)"`),
   b('toggle-approve-question',(ico('check')||'✓')+`<span>${approved?'Đã duyệt':'Duyệt'}</span>`,`class="q-quick-btn q-approve-btn${approved?' is-approved':needsReview?' is-review':''}" data-id="${q.id}" aria-pressed="${approved}" aria-label="${approved?'Bỏ duyệt':'Duyệt'} câu ${index+1}" title="${approved?'Bấm để bỏ duyệt câu':'Đánh dấu giáo viên đã duyệt'}"`),
