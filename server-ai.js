@@ -20,6 +20,8 @@ export function serverAiSummary(status={}){
 export function managedAiSettings(status={}){
  const summary=serverAiSummary(status),admin=status.admin===true,isShared=status.managedAi===true||status.teamMode===true;
  const ds=status.config?.deepseek||{};
+ const defaultDsModel=ds.hasKey&&ds.customGatewayConfigured&&!ds.model?'deepseek-v4.1-flash':(ds.hasKey?(ds.model||'deepseek-v4.1-flash'):'deepseek-v4-pro');
+ const defaultDsReview=ds.hasKey&&ds.customGatewayConfigured&&!ds.reasonerModel?'deepseek-v4.1-flash':(ds.hasKey?(ds.reasonerModel||defaultDsModel):'deepseek-v4-pro');
  const scopeNote=isShared
   ?'Chế độ máy dùng chung (nhà trường / nhóm): kết nối AI do quản trị viên thiết lập sẵn.'
   :'Chế độ điều phối dùng chung: khác với máy cá nhân tự nhập khóa, kết nối được quản lý tập trung tại hệ thống.';
@@ -37,7 +39,7 @@ export function managedAiSettings(status={}){
  <label>Dịch vụ<select name="service"><option value="deepseek" ${!ds.customGatewayConfigured?'selected':''}>DeepSeek chính thức</option><option value="gateway" ${ds.customGatewayConfigured?'selected':''}>Cổng API tương thích mở rộng</option></select></label>
  <label>Địa chỉ dịch vụ<input name="url" type="url" required value="${esc(ds.customGatewayConfigured?'':ds.url||'https://api.deepseek.com/v1')}" placeholder="https://api.example.com/v1" spellcheck="false"><small data-api-url-help>${ds.customGatewayConfigured?'Địa chỉ cổng riêng đang được ẩn. Nhập lại để thay cấu hình.':'Dùng địa chỉ chính thức do nhà cung cấp công bố.'}</small></label>
  <details class="poc-advanced" style="margin:8px 0"><summary>Tên mô hình nâng cao (không bắt buộc chỉnh)</summary>
-  <div class="grid2"><label>Model soạn đề<input name="model" required value="${esc(ds.hasKey?ds.model:'deepseek-v4-pro')}" spellcheck="false"></label><label>Model kiểm tra<input name="reviewModel" required value="${esc(ds.hasKey?ds.reasonerModel:'deepseek-v4-pro')}" spellcheck="false"></label></div>
+  <div class="grid2"><label>Model soạn đề<input name="model" required value="${esc(defaultDsModel)}" spellcheck="false"></label><label>Model kiểm tra<input name="reviewModel" required value="${esc(defaultDsReview)}" spellcheck="false"></label></div>
  </details>
  <label>Khóa API<input name="key" type="password" autocomplete="off" placeholder="${ds.hasKey?'Đã có khóa ở hệ thống — để trống để giữ':'Dán khóa API của hệ thống'}" ${ds.hasKey?'':'required'}></label>
  <label class="consent"><input name="remember" type="checkbox" ${status.config?.saveLocally?'checked':''} ${status.config?.persistence?.available?'':'disabled'}> Ghi nhớ mã hóa trên máy chủ Windows này</label>
@@ -70,7 +72,7 @@ export function mountManagedAiSettings({status,onAdvanced,onSaved}){
  };
  form.elements.service.onchange=()=>{
   if(form.elements.service.value==='deepseek'){form.elements.url.value='https://api.deepseek.com/v1';form.elements.model.value='deepseek-v4-pro';form.elements.reviewModel.value='deepseek-v4-pro';}
-  else{form.elements.url.value='';form.elements.url.focus();}
+  else{form.elements.url.value='';form.elements.model.value='deepseek-v4.1-flash';form.elements.reviewModel.value='deepseek-v4.1-flash';form.elements.url.focus();}
  };
  const saveCurrent=async()=>{await request('/api/config',serverAiPayload(form));form.elements.key.value='';form.elements.key.required=false;hasSavedKey=true;savedSnapshot=snapshot();markAiSettingsSaved(form);await onSaved?.();};
  form.onsubmit=async event=>{event.preventDefault();event.stopPropagation();if(busy)return;setBusy(true);show('Đang lưu cấu hình hệ thống…');try{
