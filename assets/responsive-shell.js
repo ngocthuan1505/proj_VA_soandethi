@@ -552,21 +552,24 @@ function ensureToolbarMoreButton(toolbar) {
 function getToolbarCandidates(toolbar) {
   const candidates = [];
   const lastToHide = [];
+  const overflowFallback = [];
   const children = [...toolbar.children].reverse();
   for (const el of children) {
-    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav, [data-action="formula"], [data-action="studio-table"], [data-action="insert-table"], .formula-tool, .color-tools')) {
+    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav')) {
       continue;
     }
     if (el.hidden) continue;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
-    if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-editor-indent], [data-editor-spacing], [data-action="studio-table"]')) {
+    if (el.matches('[data-action="studio-table"], [data-action="insert-table"], .color-tools, [data-action="formula"], .formula-tool')) {
+      overflowFallback.push(el);
+    } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-editor-indent], [data-editor-spacing]')) {
       lastToHide.push(el);
     } else {
       candidates.push(el);
     }
   }
-  return [...candidates, ...lastToHide];
+  return [...candidates, ...lastToHide, ...overflowFallback];
 }
 
 function cleanupToolbarDividers(toolbar) {
