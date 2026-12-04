@@ -389,6 +389,41 @@ function teacherModeBarHTML(e){
    :'Chưa có câu mới đủ điều kiện duyệt nhanh (cần đủ đáp án, nguồn và không có cảnh báo).';
  return `<div class="teacher-mode-bar" data-teacher-mode-bar contenteditable="false"><span class="teacher-mode-bar-info"><b>Chế độ Đáp án &amp; Rà soát:</b> ${approvedCount}/${e.questions.length} câu đã duyệt${count?` · <span>${count} câu sẵn sàng</span>`:''}</span>${button('approve-ready-questions',`✓ Duyệt nhanh các câu đạt chuẩn${count?` (${count})`:''}`,`tiny-btn${count?' primary':''}`,`title="${esc(tip)}"${count?'':' disabled'}`)}</div>`;
 }
+function enrichGenerationMatrixFromModel(model){
+ const srcRows=Array.isArray(model?.rows)?model.rows:[];
+ const baseRows=Array.isArray(model?.generationMatrix)&&model.generationMatrix.length?model.generationMatrix:srcRows;
+ return baseRows.filter(r=>(r.targets||[]).some(x=>Number(x)>0)).map((r,idx)=>{
+  const match=srcRows.find(sr=>sr.topic===r.topic&&(sr.type||'mcq')===(r.type||'mcq')&&String(sr.choiceGroup||'')===String(r.choiceGroup||''))||srcRows[idx];
+  return {
+   ...clone(r),
+   ...(match?.chapter?{chapter:match.chapter}:{}),
+   ...(Array.isArray(match?.requirements)?{requirements:clone(match.requirements)}:{}),
+   ...(match?.scoringMode?{scoringMode:match.scoringMode}:{}),
+  };
+ });
+}
+async function generateExamFromTeachingModel(model,{startAuto=true}={}){
+ const target=blank(model.subject,state.prefs,state.teacherProfile);
+ Object.assign(target,{
+  title:model.title+' · Đề',
+  grade:model.grade,
+  minutes:model.minutes,
+  school:model.school,
+  department:model.department,
+  matrix:enrichGenerationMatrixFromModel(model),
+  matrixConfirmed:true,
+  teachingMatrixId:model.id,
+  teachingMatrixSnapshot:clone(model),
+  ...(model.matrixMeta?{matrixMeta:clone(model.matrixMeta)}:{}),
+ });
+ target.generationRequest='Soạn đề theo ma trận '+model.title+', đúng số câu, dạng câu, mức độ và điểm; kèm đáp án, hướng dẫn chấm.\n'+[...new Set(model.rows.flatMap(r=>(r.requirements||[]).map((text,i)=>text?r.topic+' · '+LEVELS[i]+': '+text:'')).filter(Boolean))].join('\n');
+ target.chat.push({role:'user',text:'Soạn đề theo ma trận “'+model.title+'”, kèm đáp án và hướng dẫn chấm.',at:Date.now()});
+ state.exams.push(target);state.current=target.id;selected=null;selection=null;
+ viewMode='workspace';activeRailNav='design-workspace';syncHomeUrl('workspace');
+ assistantOpen=true;alignmentForcedOpen=true;alignmentCollapsed=false;
+ await persist();render();
+ if(startAuto)await openMatrixSynthesis(mvpContext,{compact:true,autoStart:true,request:target.generationRequest});
+}
 function render(){ensureFinalEditorStyles();const e=ensureBlocks(exam());if(!['outline','templates'].includes(tab))tab='outline';if(!e.questions.some(q=>q.id===selected)){selected=e.questions[0]?.id||null;selection=null;}
  document.body.classList.toggle('view-teacher',teacher);document.body.classList.toggle('view-student',!teacher);
  const saveLabel=saveStatusLabel();
@@ -428,41 +463,6 @@ function render(){ensureFinalEditorStyles();const e=ensureBlocks(exam());if(!['o
   mountResponsiveShell();
   return;
  }
- function enrichGenerationMatrixFromModel(model){
-  const srcRows=Array.isArray(model?.rows)?model.rows:[];
-  const baseRows=Array.isArray(model?.generationMatrix)&&model.generationMatrix.length?model.generationMatrix:srcRows;
-  return baseRows.filter(r=>(r.targets||[]).some(x=>Number(x)>0)).map((r,idx)=>{
-   const match=srcRows.find(sr=>sr.topic===r.topic&&(sr.type||'mcq')===(r.type||'mcq')&&String(sr.choiceGroup||'')===String(r.choiceGroup||''))||srcRows[idx];
-   return {
-    ...clone(r),
-    ...(match?.chapter?{chapter:match.chapter}:{}),
-    ...(Array.isArray(match?.requirements)?{requirements:clone(match.requirements)}:{}),
-    ...(match?.scoringMode?{scoringMode:match.scoringMode}:{}),
-   };
-  });
- }
- async function generateExamFromTeachingModel(model,{startAuto=true}={}){
-  const target=blank(model.subject,state.prefs,state.teacherProfile);
-  Object.assign(target,{
-   title:model.title+' · Đề',
-   grade:model.grade,
-   minutes:model.minutes,
-   school:model.school,
-   department:model.department,
-   matrix:enrichGenerationMatrixFromModel(model),
-   matrixConfirmed:true,
-   teachingMatrixId:model.id,
-   teachingMatrixSnapshot:clone(model),
-   ...(model.matrixMeta?{matrixMeta:clone(model.matrixMeta)}:{}),
-  });
-  target.generationRequest='Soạn đề theo ma trận '+model.title+', đúng số câu, dạng câu, mức độ và điểm; kèm đáp án, hướng dẫn chấm.\n'+[...new Set(model.rows.flatMap(r=>(r.requirements||[]).map((text,i)=>text?r.topic+' · '+LEVELS[i]+': '+text:'')).filter(Boolean))].join('\n');
-  target.chat.push({role:'user',text:'Soạn đề theo ma trận “'+model.title+'”, kèm đáp án và hướng dẫn chấm.',at:Date.now()});
-  state.exams.push(target);state.current=target.id;selected=null;selection=null;
-  viewMode='workspace';activeRailNav='design-workspace';syncHomeUrl('workspace');
-  assistantOpen=true;alignmentForcedOpen=true;alignmentCollapsed=false;
-  await persist();render();
-  if(startAuto)await openMatrixSynthesis(mvpContext,{compact:true,autoStart:true,request:target.generationRequest});
- }
  if(viewMode==='teaching-tools'){
   ensureMatrixWorkbenchStyles();
   app.innerHTML=(teachingHeader(state,headerHTML.match(/<a class="mach-logo"[\s\S]*?<\/a>/)?.[0]||'')||headerHTML)+teachingPage(state);
@@ -471,9 +471,11 @@ function render(){ensureFinalEditorStyles();const e=ensureBlocks(exam());if(!['o
   mountTeachingPage({state,persist,render,toast,generate:model=>generateExamFromTeachingModel(model,{startAuto:true}),openExam:id=>mvpContext.openExamInWorkspace(id)});
   const tmLib=document.querySelector('.tm-library');
   if(tmLib&&!document.getElementById('gdpt-2018-presets'))tmLib.insertAdjacentHTML('beforeend',renderGdptPresetsSectionHTML());
-  const tmCtrlActions=document.querySelector('.tm-editor-page .tm-control-actions');
-  const titleVal=document.querySelector('.tm-editor-page [data-tm-field="title"]')?.value;
-  const activeModel=(state.teachingMatrices||[]).find(m=>m.title===titleVal&&m.rows?.some(r=>r.choiceGroup));
+  const tmEditorPage=document.querySelector('.tm-editor-page');
+  const tmCtrlActions=tmEditorPage?.querySelector('.tm-control-actions');
+  const activeTmId=tmEditorPage?.dataset?.tmActiveId;
+  const titleVal=document.querySelector('.tm-document-header [data-tm-field="title"], .tm-editor-page [data-tm-field="title"]')?.value;
+  const activeModel=(state.teachingMatrices||[]).find(m=>(activeTmId?m.id===activeTmId:m.title===titleVal)&&m.rows?.some(r=>r.choiceGroup));
   if(tmCtrlActions&&activeModel&&!document.querySelector('[data-action="gdpt-generate-active-multi"]')){
    tmCtrlActions.insertAdjacentHTML('beforeend',`<button type="button" class="tm-multi-track-cta" data-action="gdpt-generate-active-multi" data-tm-id="${esc(activeModel.id)}">Soạn đề 2 hướng (Chung + A/B) trên Bàn soạn</button>`);
   }
