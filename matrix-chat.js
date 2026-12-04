@@ -281,18 +281,22 @@ function matrixForm(c,flow){
  form.before(filePanel);
  const readButton=filePanel.querySelector('[data-read-matrix-file]'),fileStatus=filePanel.querySelector('[data-matrix-file-status]');
  filePanel.after(fileStatus);fileStatus.className='hint';
- filePanel.querySelector('[data-matrix-file-consent]').style.cssText='width:auto;flex:0 0 auto;margin:4px 0 0';
+ const READ_COOLDOWN_MS=450;
+ const fileInput=filePanel.querySelector('[data-matrix-file]'),consentInput=filePanel.querySelector('[data-matrix-file-consent]');
+ fileInput.addEventListener('change',()=>{flow.lastMatrixReadAt=0;});
+ consentInput.addEventListener('change',()=>{flow.lastMatrixReadAt=0;});
  let readingMatrixFile=false;
  readButton.onclick=async()=>{
-  if(readingMatrixFile||flow.readingMatrixFile||readButton.disabled)return;
-  const file=filePanel.querySelector('[data-matrix-file]').files[0];
+  const now=Date.now();
+  if(readingMatrixFile||flow.readingMatrixFile||readButton.disabled||now-(flow.lastMatrixReadAt||0)<READ_COOLDOWN_MS)return;
+  const file=fileInput.files[0];
   if(!file){fileStatus.textContent='Chọn file ma trận trước.';return;}
   if(file.size>15*1024*1024){fileStatus.textContent='Tệp tối đa 15 MB.';return;}
-  readingMatrixFile=true;flow.readingMatrixFile=true;
+  readingMatrixFile=true;flow.readingMatrixFile=true;flow.lastMatrixReadAt=now;
   readButton.disabled=true;fileStatus.textContent='Đang đọc file ma trận…';
   try{
    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
-   const response=await fetch('/api/ai/matrix',{method:'POST',headers:{'Content-Type':'application/json',...workspaceHeaders()},body:JSON.stringify({name:file.name,data,consent:filePanel.querySelector('[data-matrix-file-consent]').checked})});
+   const response=await fetch('/api/ai/matrix',{method:'POST',headers:{'Content-Type':'application/json',...workspaceHeaders()},body:JSON.stringify({name:file.name,data,consent:consentInput.checked})});
    const result=await response.json();if(!response.ok)throw Error(result.error||result.detail?.message||'Chưa đọc được ma trận.');
    if(c.exam().id!==flow.examId||!form.isConnected)throw Error('Đã chuyển đề hoặc đóng bảng. Chọn lại tệp ở đúng đề.');
    if(flow.fileURL)URL.revokeObjectURL(flow.fileURL);flow.fileURL=URL.createObjectURL(file);flow.rows=result.matrix;flow.reverseReport=null;clearReverseMatrixReport(flow.examId);flow.metadata=result.metadata;flow.notes=result.notes;flow.fromFile=true;flow.autoPreview=true;matrixForm(c,flow);const currentStatus=flow.root.querySelector('[data-matrix-file-status]');currentStatus.textContent=`Đã đọc ${result.count} câu/ý · ${result.sentToAI?'có gửi AI':'xử lý tại máy'}. Xem bảng, chọn thông tin đề và xác nhận trước khi sinh.`;return;
