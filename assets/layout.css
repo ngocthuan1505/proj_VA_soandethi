@@ -3267,7 +3267,7 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
   height: 17px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: var(--danger);
+  background: #b91c1c;
   color: #ffffff;
   font-size: 10px;
   font-weight: 700;
@@ -3309,7 +3309,7 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
   height: 17px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: var(--danger);
+  background: #b91c1c;
   color: #ffffff;
   font-size: 10px;
   font-weight: 700;
