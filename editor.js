@@ -240,7 +240,7 @@ function formatWholeDocument(command,value){
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
  document.addEventListener('keydown',event=>{
   if(event.isComposing||!event.target.closest?.('.paper')||document.querySelector('#dialog')?.open)return;
-  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='a'){event.preventDefault();event.stopImmediatePropagation();selectWholePaper();}
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='a'){event.preventDefault();event.stopImmediatePropagation();selectWholePaper();ctx?.toast?.('Đang chọn toàn đề · bấm Esc để quay lại sửa câu đơn');}
   else if(documentSelection&&(event.ctrlKey||event.metaKey)&&['b','i','u'].includes(event.key.toLowerCase())){event.preventDefault();event.stopImmediatePropagation();format({b:'bold',i:'italic',u:'underline'}[event.key.toLowerCase()]);}
   else if(event.key==='Escape')clearDocumentSelection();
  },true);
