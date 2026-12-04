@@ -142,6 +142,7 @@ function ensureCommandPaletteStyles() {
     }
     #${PALETTE_ID} .cmd-palette-body {
       flex: 1 1 auto;
+      min-height: 0;
       overflow-y: auto;
       padding: 8px;
       display: flex;
@@ -235,6 +236,7 @@ function ensureCommandPaletteStyles() {
       color: var(--ink-muted, #4b6075);
     }
     #${PALETTE_ID} .cmd-palette-foot {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -244,6 +246,10 @@ function ensureCommandPaletteStyles() {
       background: var(--bg-elevated, #fafcff);
       font-size: 11.5px;
       color: var(--ink-muted, #4b6075);
+    }
+    @media (max-width: 600px) {
+      #${INPUT_ID} { font-size: 14px; }
+      #${PALETTE_ID} .cmd-palette-panel { max-height: min(78dvh, 560px); }
     }
   `;
   document.head.appendChild(style);
@@ -593,7 +599,7 @@ function ensurePaletteDOM() {
         <span class="cmd-palette-search-ico" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </span>
-        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm lệnh nhanh" placeholder="Gõ lệnh hoặc tìm công cụ (không dấu: ma tran, bgd 2025, toi, word)…">
+        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm lệnh nhanh" placeholder="Tìm lệnh hoặc công cụ (không dấu)…">
         <button type="button" class="cmd-palette-esc" data-cmd-close>Esc</button>
       </div>
       <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Danh sách lệnh"></div>
