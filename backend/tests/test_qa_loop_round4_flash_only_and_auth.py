@@ -1,9 +1,12 @@
-"""Kiểm thử Vòng 4 (Batch 4.1): DeepSeek 1-model Flash, auth 401/models & FixedTaskRouter."""
+"""Kiểm thử Vòng 4: DeepSeek 1-model Flash, auth/models, FixedTaskRouter & QA Batch 4.2."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -28,7 +31,9 @@ from mach_backend.deepseek_model import (
     FLASH_ONLY_MODEL,
     deepseek_routes,
 )
+from mach_backend.exam_planning import reverse_matrix
 from mach_backend.local_workspace import create_app
+from mach_backend.matrix_import import read_matrix
 from mach_backend.poc_connections import _probe_deepseek_health
 from mach_backend.poc_matrix import RunLog
 from mach_backend.poc_policy import ExtendedCallBudget
@@ -838,3 +843,106 @@ def test_workspace_agent_deepseek_flash_fallback_opens_cb_60s(
             assert get_shared_circuit_breaker().is_open("deepseek_chat") is True
     finally:
         reset_shared_circuit_breaker()
+
+
+def _make_minimal_docx(inner_body_xml: str) -> bytes:
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{inner_body_xml}</w:body></w:document>"
+    ).encode()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    return buf.getvalue()
+
+
+def test_reverse_matrix_warning_uses_vietnamese_comma_decimal():
+    exam = {
+        "questions": [
+            {"id": "q1", "type": "mcq", "topic": "Hàm số", "level": 0, "points": 1.0},
+            {"id": "q2", "type": "mcq", "topic": "Đạo hàm", "level": 1, "points": 1.0},
+        ]
+    }
+    res = reverse_matrix(exam)
+    warnings_text = "\n".join(res["warnings"])
+    assert "Tổng điểm hiện tại là 2,00/10,00 điểm (cần kiểm tra lại)." in warnings_text
+    assert "2.00/" not in warnings_text
+
+
+def test_read_matrix_rejects_plain_docx_and_txt_prose_without_ai(tmp_path: Path):
+    ai_calls = 0
+
+    async def forbidden_ai(*_args, **_kwargs):
+        nonlocal ai_calls
+        ai_calls += 1
+        raise AssertionError("Không được gọi AI đối với văn bản thường không có bảng ma trận")
+
+    def data_url(mime: str, raw: bytes) -> str:
+        return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+
+    plain_docx = _make_minimal_docx(
+        "<w:p><w:r><w:t>Thông báo họp hội đồng chuyên môn lúc 14h ngày 05/12.</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>Đề nghị quý thầy cô có mặt đầy đủ.</w:t></w:r></w:p>"
+    )
+    plain_txt = (
+        "Thông báo họp chiều thứ 5, tại phòng hội đồng.\nMời giáo viên bộ môn mang theo giáo án."
+    ).encode()
+
+    docx_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    for name, mime, raw in (
+        ("thong-bao-hop.docx", docx_mime, plain_docx),
+        ("thong-bao-hop.txt", "text/plain", plain_txt),
+    ):
+        for consent in (False, True):
+            with pytest.raises(AIError) as exc:
+                asyncio.run(
+                    read_matrix(
+                        {"name": name, "data": data_url(mime, raw), "consent": consent},
+                        forbidden_ai,
+                    )
+                )
+            assert exc.value.code == "invalid_matrix"
+            assert exc.value.http_status == 400
+            assert "Không tìm thấy bảng ma trận trong tệp này" in str(exc.value)
+
+    # Qua HTTP /api/ai/matrix trả đúng HTTP 400 (không 409, không gọi AI)
+    app = create_app(tmp_path)
+    with TestClient(app, headers=ORIGIN) as client:
+        r_http = client.post(
+            "/api/ai/matrix",
+            json={"name": "thong-bao-hop.docx", "data": data_url(docx_mime, plain_docx)},
+        )
+        assert r_http.status_code == 400, r_http.text
+        assert r_http.json()["code"] == "invalid_matrix"
+
+    # DOCX có chứa <w:tbl> nhưng parser cục bộ chưa đọc hết vẫn giữ matrix_ai_consent
+    complex_tbl_docx = _make_minimal_docx(
+        "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Mục lục không rõ</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+    )
+    with pytest.raises(AIError) as tbl_exc:
+        asyncio.run(
+            read_matrix(
+                {
+                    "name": "bang-la.docx",
+                    "data": data_url(docx_mime, complex_tbl_docx),
+                    "consent": False,
+                },
+                forbidden_ai,
+            )
+        )
+    assert tbl_exc.value.code == "matrix_ai_consent"
+
+    # Văn bản DOCX không <w:tbl> nhưng có từ khóa ma trận/đặc tả giữ nguyên luồng cũ (consent)
+    keyword_docx = _make_minimal_docx(
+        "<w:p><w:r><w:t>Ma trận đề kiểm tra giữa kỳ môn Toán.</w:t></w:r></w:p>"
+    )
+    with pytest.raises(AIError) as kw_exc:
+        asyncio.run(
+            read_matrix(
+                {"name": "ghi-chu-ma-tran.docx", "data": data_url(docx_mime, keyword_docx)},
+                forbidden_ai,
+            )
+        )
+    assert kw_exc.value.code == "matrix_ai_consent"
+    assert ai_calls == 0

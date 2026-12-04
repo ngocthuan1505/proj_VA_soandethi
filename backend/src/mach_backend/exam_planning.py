@@ -630,9 +630,8 @@ def reverse_matrix(exam: dict[str, Any]) -> dict[str, Any]:
         summary = ", ".join(f"{k}: {float(v):.2f}đ" for k, v in track_totals.items())
         warnings.append(f"Các nhánh tự chọn đang lệch tổng điểm ({summary}).")
     if active_points != Decimal("10"):
-        warnings.append(
-            f"Tổng điểm hiện tại là {float(active_points):.2f}/10,00 điểm (cần kiểm tra lại)."
-        )
+        total_str = f"{float(active_points):.2f}".replace(".", ",")
+        warnings.append(f"Tổng điểm hiện tại là {total_str}/10,00 điểm (cần kiểm tra lại).")
     if any(s["needsReview"] for s in slots):
         warnings.append("Có câu thiếu chủ đề, mức nhận thức hoặc lệch điểm cần giáo viên rà soát.")
 
