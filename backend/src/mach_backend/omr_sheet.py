@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import AIError
 from mach_backend.exam_spec_export import redact_exam_for_student
-from mach_backend.local_documents import chrome_path
+from mach_backend.local_documents import chrome_path, exam_variant
 
 OMR_CSS = """
 @page { size: A4; margin: 10mm; }
@@ -281,6 +281,7 @@ class OmrSheetRequest(BaseModel):
     teacher: bool = False
     variantCode: str = Field(default="101", max_length=12)
     format: Literal["html", "pdf"] = "html"
+    variant: dict[str, Any] | None = None
 
     @field_validator("exam")
     @classmethod
@@ -665,10 +666,17 @@ def export_omr_sheet(
     exports_dir: Path,
 ) -> dict[str, Any]:
     """Xuất tệp HTML hoặc PDF phiếu OMR vào thư mục exports và trả metadata + HTML."""
+    target_exam = payload.exam
+    variant_code = payload.variantCode
+    if payload.variant is not None:
+        target_exam = exam_variant(payload.exam, payload.variant)
+        offset = payload.variant.get("offset")
+        if variant_code == "101" and type(offset) is int and offset >= 0:
+            variant_code = str(101 + offset)
     rendered_html, counts = render_omr_sheet_html(
-        payload.exam,
+        target_exam,
         teacher=payload.teacher,
-        variant_code=payload.variantCode,
+        variant_code=variant_code,
     )
     exports_dir.mkdir(parents=True, exist_ok=True)
     name = f"Phieu_OMR_{uuid4()}.{payload.format}"

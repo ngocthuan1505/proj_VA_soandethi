@@ -17,7 +17,6 @@ from mach_backend.patch_confirmation import (
     ConfirmationState,
     PatchReceipt,
     PendingGeneration,
-    changed_snapshot,
 )
 from mach_backend.poc_policy import CHECK_NAMES
 
@@ -99,7 +98,10 @@ class WorkspaceStore:
         current = db.execute("SELECT value,rev FROM kv WHERE key=?", (key,)).fetchone()
         revision = current[1] if current else 0
         if base is not None and revision != base:
-            raise changed_snapshot()
+            raise AIError(
+                "stale_snapshot",
+                "Có bản mới ở cửa sổ khác. Hãy chọn bản đề để tiếp tục hoặc tải bản đang soạn.",
+            )
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
         if skip_unchanged and current and current[0] == encoded:
             return revision
