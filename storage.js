@@ -153,6 +153,23 @@ function send(ctx,key,record,saved=Promise.resolve()){
 }
 export function hasStateConflict(){return active.stateConflict;}
 export function hasPendingWrites(){return active.pending.size>0;}
+export async function syncLatestRemoteStateIfClean(){
+ const ctx=active;
+ if(ctx.pending.has('state')||ctx.stateConflict)return {updated:false};
+ try{
+  const response=await fetch('/api/kv?key=state',{headers:workspaceHeaders(ctx),cache:'no-store'});
+  if(!response.ok)return {updated:false};
+  const result=await response.json();
+  if(ctx!==active||ctx.pending.has('state')||ctx.stateConflict)return {updated:false};
+  if(!Number.isSafeInteger(result?.revision)||result.revision<=ctx.revision||!Array.isArray(result?.value?.exams))return {updated:false};
+  ctx.revision=result.revision;
+  ctx.baseState=structuredClone(result.value);
+  await disk(ctx,()=>localPut(ctx,'state',result.value,result.revision));
+  return {updated:true,value:result.value};
+ }catch{
+  return {updated:false};
+ }
+}
 export async function retryPendingWrites(){
  const ctx=active;
  if(ctx.restoring)return;
