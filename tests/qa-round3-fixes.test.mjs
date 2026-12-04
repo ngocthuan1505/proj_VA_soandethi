@@ -165,17 +165,17 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       appliedPrefs: [],
     };
 
-    const seedExam2 = {
+    const extraExams = Array.from({length: 6}, (_, idx) => ({
       ...seedExam,
-      id: exam2Id,
-      title: 'Đề mẫu thứ hai hiển thị thư viện',
-      questions: [{...seedExam.questions[0], id: '44444444-4444-4444-8444-444444444443'}],
-    };
+      id: `33333333-3333-4333-8333-33333333333${idx + 4}`,
+      title: `Đề mẫu thư viện số ${idx + 2}`,
+      questions: [{...seedExam.questions[0], id: `44444444-4444-4444-8444-44444444444${idx + 3}`}],
+    }));
 
     const kvRes = await fetch(`${base}/api/kv`, {
       method: 'PUT',
       headers: {Origin: base, 'Content-Type': 'application/json'},
-      body: JSON.stringify({key: 'state', value: {version: 1, current: examId, exams: [seedExam, seedExam2], prefs: []}}),
+      body: JSON.stringify({key: 'state', value: {version: 1, current: examId, exams: [seedExam, ...extraExams], prefs: []}}),
     });
     assert.ok(kvRes.ok, 'Seed kv state thất bại');
 
@@ -368,10 +368,32 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       assert.equal(tbCheck.moreObscuredByRuler, false, `Nút ⋮ không được bị button.ruler-toggle che ở ${w}x${h} (${theme})`);
     }
 
-    // 6. 390x844 (Sáng & Tối): ẩn document-bar/ruler, design-rail không cắt Mở rộng, checkbox thư viện không đè "TRƯỜNG THPT"
-    if (!(await page.locator('.workspace.chat-hidden').count())) {
-      await page.locator('header.top [data-action="toggle-ai"]').click();
-    }
+    // 6. Resize desktop (AI mở ở 961x720) -> mobile 390x844 -> 768x720 không giữ cột AI rỗng ép toolbar
+    await page.setViewportSize({width: 390, height: 844});
+    await page.waitForTimeout(180);
+    const syncedMobile = await page.evaluate(() => ({
+      hasOpen: Boolean(document.querySelector('aside.assistant.open')),
+      hasChatHidden: Boolean(document.querySelector('.workspace.chat-hidden')),
+    }));
+    assert.equal(syncedMobile.hasOpen, false);
+    assert.equal(syncedMobile.hasChatHidden, true, 'Thu từ desktop xuống 390px phải gắn .chat-hidden lên .workspace');
+
+    await page.setViewportSize({width: 768, height: 720});
+    await page.waitForTimeout(200);
+    const backDesktop = await page.evaluate(() => ({
+      hasOpen: Boolean(document.querySelector('aside.assistant.open')),
+      hasChatHidden: Boolean(document.querySelector('.workspace.chat-hidden')),
+      toolbarWidth: document.querySelector('.editor-toolbar')?.getBoundingClientRect().width || 0,
+    }));
+    assert.equal(backDesktop.hasOpen, false);
+    assert.equal(backDesktop.hasChatHidden, true, 'Phóng từ 390px lên 768px phải giữ .workspace.chat-hidden đồng bộ');
+    assert.ok(backDesktop.toolbarWidth >= 550, `Thanh công cụ 768px sau khi về từ mobile không bị ép (${backDesktop.toolbarWidth}px)`);
+
+    // Bấm Hỏi AI 1 lần phải mở lại ngay (assistantOpen đồng bộ về false)
+    await page.locator('header.top [data-action="toggle-ai"]').click();
+    assert.equal(await page.locator('aside.assistant.open').count(), 1, 'Nút Hỏi AI phải mở lại ngay ở lần bấm đầu tiên');
+
+    // 7. 390x844 (Sáng & Tối): ẩn document-bar/ruler, design-rail không cắt Mở rộng, Kho đề 7 thẻ không bị bẹp 13px
     for (const theme of ['light', 'dark']) {
       await page.setViewportSize({width: 390, height: 844});
       await page.evaluate(t => {
@@ -401,21 +423,40 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       assert.equal(mobileWs.moRongClipped, false, `Nút Mở rộng trên mobile (${theme}) không được bị cắt khỏi 390px`);
     }
 
-    // Mở Thư viện đề tại 390x844 để kiểm tra checkbox thẻ không đè chữ TRƯỜNG THPT
+    // Mở Kho đề với đủ 7 đề tại 390x844: không thẻ nào bị bẹp, cuộn mượt và checkbox không đè chữ TRƯỜNG THPT
     await page.locator('header.top .design-rail [data-action="library"]').click();
     await page.locator('.wb-library-card .wb-exam-preview').first().waitFor();
-    const cardCheck = await page.evaluate(() => {
-      const card = document.querySelector('.wb-library-card');
-      const chk = card?.querySelector('.wb-library-check')?.getBoundingClientRect();
-      const preview = card?.querySelector('.wb-exam-preview');
+    const libCheck = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.wb-library-card')];
+      const first = cards[0];
+      const last = cards[cards.length - 1];
+      const modalBody = document.querySelector('dialog#dialog .modal-body');
+      const chk = first?.querySelector('.wb-library-check')?.getBoundingClientRect();
+      const preview = first?.querySelector('.wb-exam-preview');
       const padTop = preview ? parseFloat(getComputedStyle(preview).paddingTop) || 0 : 0;
       const previewRect = preview?.getBoundingClientRect();
+      const firstInfo = first?.querySelector('.wb-library-info')?.getBoundingClientRect();
+      const firstBtn = first?.querySelector('.buttons button')?.getBoundingClientRect();
+      const lastBtn = last?.querySelector('.buttons button')?.getBoundingClientRect();
       return {
+        cardCount: cards.length,
+        firstCardHeight: first?.getBoundingClientRect().height || 0,
+        lastCardHeight: last?.getBoundingClientRect().height || 0,
+        firstInfoHeight: firstInfo?.height || 0,
+        firstBtnHeight: firstBtn?.height || 0,
+        lastBtnHeight: lastBtn?.height || 0,
+        bodyScrollable: modalBody ? modalBody.scrollHeight > modalBody.clientHeight : false,
         padTop,
         checkBottomRel: chk && previewRect ? chk.bottom - previewRect.top : 999,
       };
     });
-    assert.ok(cardCheck.padTop >= cardCheck.checkBottomRel + 4, `Padding trên .wb-exam-preview (${cardCheck.padTop}px) phải chừa chỗ rõ ràng dưới checkbox (${cardCheck.checkBottomRel}px)`);
+    assert.equal(libCheck.cardCount, 7, 'Kho đề phải hiển thị đủ 7 đề đã tạo');
+    assert.ok(libCheck.firstCardHeight >= 260, `Thẻ đầu Kho đề 390x844 không được bị bẹp (${libCheck.firstCardHeight}px)`);
+    assert.ok(libCheck.lastCardHeight >= 260, `Thẻ cuối Kho đề 390x844 không được bị bẹp (${libCheck.lastCardHeight}px)`);
+    assert.ok(libCheck.firstInfoHeight >= 20, `Tiêu đề thẻ Kho đề phải hiển thị rõ (${libCheck.firstInfoHeight}px)`);
+    assert.ok(libCheck.firstBtnHeight >= 30 && libCheck.lastBtnHeight >= 30, 'Nút Mở trong thẻ Kho đề phải đủ cao để bấm');
+    assert.equal(libCheck.bodyScrollable, true, 'Kho đề 7 thẻ ở 390x844 phải cuộn được trong .modal-body');
+    assert.ok(libCheck.padTop >= libCheck.checkBottomRel + 4, `Padding trên .wb-exam-preview (${libCheck.padTop}px) phải chừa chỗ rõ ràng dưới checkbox (${libCheck.checkBottomRel}px)`);
 
     assert.deepEqual(pageErrors, [], `Không được phát sinh lỗi JS runtime: ${pageErrors.join('; ')}`);
   } finally {
