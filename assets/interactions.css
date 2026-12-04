@@ -1,7 +1,7 @@
 /* Phản hồi nhẹ, dùng chung cho bàn soạn, đăng nhập, phòng thi và bản chia sẻ. */
 @media screen {
   :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
-      a[href]):not(:disabled, [aria-disabled="true"]) {
+      a[href]):not(:disabled, [aria-disabled="true"], .home-cta-row button) {
     transition: background-color 160ms ease, border-color 160ms ease,
       color 160ms ease, box-shadow 160ms ease, opacity 140ms ease,
       scale 120ms cubic-bezier(.2, .8, .2, 1) !important;
