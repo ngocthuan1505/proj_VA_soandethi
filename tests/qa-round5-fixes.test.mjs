@@ -254,16 +254,33 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     await page.locator(`[data-q="${q1Id}"] .question-audio-card`).waitFor({state: 'visible'});
     await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
 
-    // Bơm rác lịch sử có fileId giả dạng data:audio/wav rồi reload -> tải Bản sao phải tự làm sạch rác & qua /api/workspace/restore/preview
+    // Bơm rác lịch sử có fileId giả dạng data:audio/wav (kiểm cổng PUT /api/kv khi ghép BE trả 400, và giả lập dữ liệu legacy trước nâng cấp qua GET mock)
     const curStateRes = await (await fetch(`${base}/api/kv?key=state`)).json();
     const curStateVal = curStateRes.value;
     const validAudioId = curStateVal.exams[0].questions[0].audio.fileId;
+    const beHasKvAudioGuard = fs
+      .readFileSync(path.join(ROOT, 'backend/src/mach_backend/local_workspace.py'), 'utf8')
+      .includes('_has_valid_audio_magic');
     const filePut = await fetch(`${base}/api/kv`, {
       method: 'PUT',
       headers: {Origin: base, 'Content-Type': 'application/json'},
-      body: JSON.stringify({key: 'file:aud-corrupt-old', value: 'data:audio/wav;base64,RkFLRUFVRElP'}),
+      body: JSON.stringify({key: 'file:aud-probe-reject', value: 'data:audio/wav;base64,RkFLRUFVRElP'}),
     });
-    assert.ok(filePut.ok);
+    assert.equal(filePut.status, beHasKvAudioGuard ? 400 : 200);
+
+    const legacyCorruptRoute = async route => {
+      const url = new URL(route.request().url());
+      if (route.request().method() === 'GET' && url.searchParams.get('key') === 'file:aud-corrupt-old') {
+        await route.fulfill({
+          status: 200,
+          json: {value: 'data:audio/wav;base64,RkFLRUFVRElP', revision: 1},
+        });
+        return;
+      }
+      await route.continue();
+    };
+    await page.route('**/api/kv**', legacyCorruptRoute);
+
     const stForHist = await (await fetch(`${base}/api/kv?key=state`)).json();
     stForHist.value.exams[0].history.push({
       id: 'hist-poison',
@@ -297,6 +314,7 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
       page.waitForEvent('download'),
       page.locator('#dialog [data-action="backup-local"]').click(),
     ]);
+    await page.unroute('**/api/kv**', legacyCorruptRoute);
     const backupJson = JSON.parse(fs.readFileSync(await backupDownload.path(), 'utf8'));
     assert.equal(backupJson.files['aud-corrupt-old'], undefined, 'backup() phải loại bỏ blob audio lịch sử bị hỏng');
     assert.ok(backupJson.files[validAudioId], 'backup() phải giữ nguyên tệp .wav hợp lệ');
@@ -371,24 +389,34 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     await page.locator('#dialog .saved-export-link').waitFor({state: 'visible', timeout: 5000});
     assert.equal(packDelayCalls, 1, 'Bấm đúp Bộ Word chỉ được gửi 1 request tạo gói');
 
-    // 5. Mobile 390x844: nút trong Xuất đề & Gắn Audio >= 38px
+    // 5. Mobile 390x844: nút trong Xuất đề & Gắn Audio >= 38px và modal Xuất đề không tràn ngang
     await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.setViewportSize({width: 390, height: 844});
     await page.locator('header.top [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants summary').click();
-    const exportBtnStats = await page.evaluate(() => {
+    const exportMobileCheck = await page.evaluate(() => {
+      const body = document.querySelector('#dialog .modal-body');
       const btns = [...document.querySelectorAll('#dialog .export-formats button, #dialog #export-variants button')].filter(b => b.offsetParent !== null);
-      return btns.map(b => ({
-        action: b.dataset.action || '',
-        text: b.textContent.trim(),
-        h: b.getBoundingClientRect().height,
-        mh: getComputedStyle(b).minHeight,
-        ch: getComputedStyle(b).height,
-      }));
+      return {
+        bodyScrollWidth: body?.scrollWidth || 0,
+        bodyClientWidth: body?.clientWidth || 0,
+        docScrollWidth: document.documentElement.scrollWidth,
+        innerWidth,
+        smallBtns: btns
+          .map(b => ({action: b.dataset.action || '', text: b.textContent.trim(), h: b.getBoundingClientRect().height}))
+          .filter(b => b.h < 38),
+      };
     });
-    const smallExportBtns = exportBtnStats.filter(b => b.h < 38);
-    assert.equal(smallExportBtns.length, 0, `Mọi nút trong modal Xuất đề 390px phải >= 38px: ${JSON.stringify(smallExportBtns)}`);
+    assert.equal(exportMobileCheck.smallBtns.length, 0, `Mọi nút trong modal Xuất đề 390px phải >= 38px: ${JSON.stringify(exportMobileCheck.smallBtns)}`);
+    assert.ok(
+      exportMobileCheck.bodyScrollWidth <= exportMobileCheck.bodyClientWidth + 1,
+      `Modal Xuất đề 390px không được tràn ngang: ${JSON.stringify(exportMobileCheck)}`,
+    );
+    assert.ok(
+      exportMobileCheck.docScrollWidth <= exportMobileCheck.innerWidth + 1,
+      `Tài liệu 390px không được tràn ngang: ${JSON.stringify(exportMobileCheck)}`,
+    );
     await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
