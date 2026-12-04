@@ -536,6 +536,16 @@ export function buildCommandList(ctx = paletteCtx) {
 
     // Xuất bản & Nhắc việc
     {
+      id: 'tool-page-layout',
+      group: 'Xuất đề & Nhắc việc',
+      ico: '⊞',
+      title: 'Định dạng trang & Chia 2 cột trắc nghiệm',
+      desc: 'Phông chữ, cỡ chữ, giãn dòng, chia 2 cột trắc nghiệm, header/footer & watermark',
+      badge: 'Bố cục',
+      keywords: 'dinh dang trang 2 cot header footer watermark so trang',
+      run: () => ctx?.act?.('layout'),
+    },
+    {
       id: 'tool-export',
       group: 'Xuất đề & Nhắc việc',
       ico: '↓',
