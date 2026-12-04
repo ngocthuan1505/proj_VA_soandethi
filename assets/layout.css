@@ -4931,6 +4931,7 @@ body.view-teacher .workspace .paper .option.is-correct-option.is-answer-changed{
 .wb-library-card>.buttons{display:flex;flex-wrap:wrap;gap:6px;padding:8px 14px 14px;}
 .wb-library-card>.buttons button{font-size:12px;padding:5px 8px;}
 .wb-library-card .wb-exam-preview{display:block;position:relative;height:260px;min-height:260px;width:100%;padding:42px 14px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:#fff;overflow:hidden;text-align:left;color:#111;cursor:pointer;}
+.wb-library.is-trash .wb-exam-preview{height:112px;min-height:112px;padding:14px 14px 0;}
 .wb-exam-paper{width:700px;transform:scale(.36);transform-origin:top left;font:18px/1.55 "Times New Roman",serif;pointer-events:none;}
 .wb-exam-paper header{display:flex;justify-content:space-between;gap:24px;text-align:center;margin-bottom:22px;}.wb-exam-paper header>div{max-width:400px;}.wb-exam-paper header strong{font-size:21px;}.wb-exam-paper section{margin:18px 0;}.wb-preview-options{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin-top:8px;}
 @media(max-width:600px){.wb-library{grid-template-columns:1fr;}}
