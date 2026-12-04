@@ -19,7 +19,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Mm, Pt, RGBColor
 from PIL import Image, ImageOps
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, strip_option_label_prefix
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.export_assets import render_assets
 from mach_backend.math_word import omml
@@ -365,9 +365,13 @@ def field_inputs(exam, teacher):
             if passage["text"] or passage["richDoc"] is not None:
                 yield passage["text"] or "", passage["richDoc"], None
         yield q.get("stem", ""), q.get("richDoc"), q.get("runs")
+        q_type = str(q.get("type") or "mcq").strip().lower()
         for i, text in enumerate(q.get("options", [])):
             docs = q.get("optionDocs") or []
-            yield text, docs[i] if i < len(docs) else None, None
+            clean_opt, clean_doc = strip_option_label_prefix(
+                text, docs[i] if i < len(docs) else None, q_type=q_type
+            )
+            yield clean_opt, clean_doc, None
         for table in q.get("tables", []):
             cap = str(table.get("caption") or table.get("title") or "").strip()
             if cap:
@@ -1096,8 +1100,9 @@ class WordWriter:
             return self.mcq_columns
         if self.mcq_layout != "auto":
             return 1
-        for idx, opt in enumerate(options):
-            text = str(opt or "").strip()
+        stripped_options = [strip_option_label_prefix(opt, q_type="mcq")[0] for opt in options]
+        for idx, opt in enumerate(stripped_options):
+            text = opt.strip()
             if "\n" in text:
                 return 1
             doc = docs[idx] if idx < len(docs) else None
@@ -1105,7 +1110,7 @@ class WordWriter:
                 raw_json = json.dumps(doc, ensure_ascii=False)
                 if '"table"' in raw_json or '"image"' in raw_json:
                     return 1
-        max_len = max((len(str(o or "").strip()) for o in options), default=0)
+        max_len = max((len(o.strip()) for o in stripped_options), default=0)
         if max_len <= 14:
             return 4
         if max_len <= 38:
@@ -1122,9 +1127,12 @@ class WordWriter:
         for j, option in enumerate(options[:4]):
             cell = tbl.cell(j // cols, j % cols)
             cell._tc.clear_content()
+            clean_opt, clean_doc = strip_option_label_prefix(
+                option, docs[j] if j < len(docs) else None, q_type="mcq"
+            )
             self.field(
-                option,
-                docs[j] if j < len(docs) else None,
+                clean_opt,
+                clean_doc,
                 prefix=f"{chr(65 + j)}. ",
                 container=cell,
             )
@@ -1665,9 +1673,14 @@ class WordWriter:
                 for j, option in enumerate(options):
                     opt_start = len(self.doc.paragraphs)
                     opt_prefix = f"{chr(97 + j)}) " if q_type == "truefalse" else f"{chr(65 + j)}. "
-                    self.field(
+                    clean_opt, clean_doc = strip_option_label_prefix(
                         option,
                         docs[j] if j < len(docs) else None,
+                        q_type=q_type,
+                    )
+                    self.field(
+                        clean_opt,
+                        clean_doc,
                         prefix=opt_prefix,
                     )
                     for op in self.doc.paragraphs[opt_start:]:
