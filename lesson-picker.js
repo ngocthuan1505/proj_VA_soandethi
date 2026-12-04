@@ -4,6 +4,65 @@ import {selectedDocumentPages} from './assistant-sources.js';
 import {workspaceHeaders} from './storage.js';
 import {mergeAssistantSourceDraft} from './reference.js';
 
+function parseMarkdownPipeRow(line){
+ const trimmed=String(line||'').trim();
+ if(!trimmed.includes('|'))return null;
+ const core=trimmed.replace(/^\|/,'').replace(/\|$/,'');
+ return core.split('|').map(cell=>cell.trim());
+}
+function isMarkdownTableSeparator(line,colCount=0){
+ const cells=parseMarkdownPipeRow(line);
+ if(!cells||cells.length<2)return false;
+ if(colCount>0&&cells.length!==colCount)return false;
+ return cells.every(c=>/^:?-{2,}:?$/.test(c));
+}
+function hasMarkdownTable(text){
+ const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
+ for(let i=0;i+1<lines.length;i++){
+  const head=parseMarkdownPipeRow(lines[i]);
+  if(head&&head.length>=2&&isMarkdownTableSeparator(lines[i+1],head.length))return true;
+ }
+ return false;
+}
+/** Chuyển đổi văn bản xem trước SGK (hỗ trợ bảng Markdown |---| và công thức KaTeX) sang HTML sạch. */
+export function lessonPreviewHTML(text){
+ const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
+ const blocks=[];
+ let para=[];
+ const flushPara=()=>{
+  const joined=para.join('\n').trim();
+  para=[];
+  if(joined)blocks.push(`<p class="sgk-md-para">${richTextHTML(joined)}</p>`);
+ };
+ for(let i=0;i<lines.length;i++){
+  const headCells=parseMarkdownPipeRow(lines[i]);
+  if(headCells&&headCells.length>=2&&i+1<lines.length&&isMarkdownTableSeparator(lines[i+1],headCells.length)){
+   flushPara();
+   const bodyRows=[];
+   i+=2;
+   while(i<lines.length){
+    const rowCells=parseMarkdownPipeRow(lines[i]);
+    if(!rowCells||!rowCells.length)break;
+    bodyRows.push(rowCells);
+    i++;
+   }
+   i-=1;
+   const thead=`<thead><tr>${headCells.map(c=>`<th scope="col">${richTextHTML(c)}</th>`).join('')}</tr></thead>`;
+   const tbody=bodyRows.length
+    ?`<tbody>${bodyRows.map(r=>`<tr>${headCells.map((_,ci)=>`<td>${richTextHTML(r[ci]??'')}</td>`).join('')}</tr>`).join('')}</tbody>`
+    :'';
+   blocks.push(`<div class="sgk-md-table-wrap"><table class="sgk-md-table">${thead}${tbody}</table></div>`);
+   continue;
+  }
+  if(!lines[i].trim()){
+   flushPara();
+  }else{
+   para.push(lines[i]);
+  }
+ }
+ flushPara();
+ return blocks.join('')||'';
+}
 const personalRoute='/api/lesson-catalog/sources';
 const KNTT_SERIES='Kết nối tri thức với cuộc sống';
 const usable=record=>['allowed','teacher_owned'].includes(record.license_status);
@@ -435,9 +494,10 @@ export async function openLessonPicker(context) {
   const safeSourceUrl=typeof col.sourceUrl==='string'&&/^https?:\/\//i.test(col.sourceUrl)?col.sourceUrl:'';
   const summaryText=lesson.summary||lesson.text||'';
   const rawText=edited?.pages?.find(page=>page.number===lesson.number)?.text??lesson.text??'';
+  const rawHTML=hasMarkdownTable(rawText)?lessonPreviewHTML(rawText):richTextHTML(rawText);
   const detailsBlock=col.record
-   ?`<details class="sgk-detail-raw"><summary>Chi tiết trích đoạn</summary><p><b>Mục tiêu</b> · ${richTextHTML(lesson.outcome||'Tài liệu cá nhân')}</p><p class="sgk-detail-raw-text">${richTextHTML(rawText)}</p></details>`
-   :`<details class="sgk-detail-raw"><summary>Xem học liệu</summary><p><b>Mục tiêu</b> · ${richTextHTML(lesson.outcome||'')}</p><p class="sgk-detail-raw-text">${richTextHTML(rawText)}</p></details>`;
+   ?`<details class="sgk-detail-raw"><summary>Chi tiết trích đoạn</summary><p><b>Mục tiêu</b> · ${richTextHTML(lesson.outcome||'Tài liệu cá nhân')}</p><div class="sgk-detail-raw-text">${rawHTML}</div></details>`
+   :`<details class="sgk-detail-raw"><summary>Xem học liệu</summary><p><b>Mục tiêu</b> · ${richTextHTML(lesson.outcome||'')}</p><div class="sgk-detail-raw-text">${rawHTML}</div></details>`;
   const detailHeading=col.record
    ?`Học liệu · ${lesson.title}`
    :(/^(?:Bài|Unit|Chuyên đề)\s+\d+\b/i.test(lesson.title)?lesson.title:`Bài ${lesson.number} · ${lesson.title}`);
@@ -450,7 +510,7 @@ export async function openLessonPicker(context) {
     ${sourceMetaParts.length?`<p class="sgk-detail-source-meta">${esc(sourceMetaParts.join(' · '))}${safeSourceUrl?` · <a href="${esc(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">Nguồn NXB</a>`:''}</p>`:''}
     <h4 class="sgk-detail-title">${richTextHTML(detailHeading)}</h4>
     <p class="sgk-detail-chapter">Thuộc: ${richTextHTML(lesson.chapter)}</p>
-    <p class="sgk-detail-summary">${richTextHTML(summaryText)}</p>
+    <div class="sgk-detail-summary">${hasMarkdownTable(summaryText)?lessonPreviewHTML(summaryText):richTextHTML(summaryText)}</div>
     ${outcomes.length?`<div class="sgk-outcomes-box"><div class="sgk-outcomes-label">YÊU CẦU CẦN ĐẠT</div><ul class="sgk-outcomes">${outcomes.map(o=>`<li>${richTextHTML(o)}</li>`).join('')}</ul></div>`:''}
     ${detailsBlock}
    </div>`;
