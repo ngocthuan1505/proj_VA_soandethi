@@ -583,15 +583,68 @@ function openInlineQuestionEditModal(q,idx){
 }
 function createExam(subject,isSample,grade){tab='outline';alignmentCollapsed=true;alignmentForcedOpen=false;viewMode='workspace';activeRailNav='design-workspace';editingExplanationIds.clear();editingStepsIds.clear();const prefs=Array.isArray(state?.prefs)?state.prefs:[];const e=isSample?sample(subject,prefs):blank(subject,prefs,state.teacherProfile,grade);if(isSample)e.questions.forEach(q=>check(e,q));state.exams.push(e);state.current=e.id;syncHomeUrl('workspace');selected=null;selection=null;teacher=false;dialog.close();persist();render();const appliedCount=Array.isArray(e.appliedPrefs)?e.appliedPrefs.length:0;toast(appliedCount?`Đã tạo đề riêng · ${appliedCount} yêu cầu được áp dụng`:'Đã tạo đề riêng.');}
 function showLibrary(){modal('Đề của tôi',`${state.exams.map(e=>`<div class="small-card library-meta"><div><b>${esc(e.title)}</b><p>${esc(e.subject)} · ${e.questions.length} câu · ${date(e.updated)}${e.sample?' · Mẫu':''}</p></div><div class="buttons">${button('open-exam',e.id===state.current?'Đang mở':'Mở đề',e.id===state.current?'ghost':'',`data-id="${e.id}"`)}${button('delete-exam',icon('trash'),'icon danger',`data-id="${e.id}" aria-label="Xóa đề ${esc(e.title)}"`)}</div></div>`).join('')}<p class="hint">Đề và hội thoại được lưu trong trình duyệt này. Tải bản sao để giữ đề và hội thoại ngoài trình duyệt.</p>${foot(button('import-backup','Nhập bản sao')+button('backup','Tải bản sao toàn bộ')+button('new','Tạo đề mới','primary'))}`);}
+function parseMatrixPointInput(raw){
+ const text=String(raw??'').trim().replace(/\s+/g,'');
+ if(!text)return {empty:true,value:null};
+ const normalized=text.replace(/,/g,'.');
+ if(!/^\d+(?:\.\d+)?$/.test(normalized))return {empty:false,value:NaN};
+ const num=Number(normalized);
+ if(!Number.isFinite(num)||num<0.05||num>10)return {empty:false,value:NaN};
+ const snapped=Math.round(num*20)/20;
+ return {empty:false,value:Math.round(snapped*100)/100};
+}
+function syncMatrixPointsToQuestions(targetExam,rows){
+ const qs=Array.isArray(targetExam?.questions)?targetExam.questions:[];
+ const list=Array.isArray(rows)?rows:[];
+ if(!qs.length||!list.length)return 0;
+ const remaining=list.map(r=>LEVELS.map((_,l)=>Math.max(0,Number(r?.targets?.[l])||0)));
+ let updatedCount=0;
+ for(const q of qs){
+  if(!q)continue;
+  const l=Number.isInteger(q.level)&&q.level>=0&&q.level<LEVELS.length?q.level:0;
+  const candidates=list.map((r,idx)=>({r,idx})).filter(({r})=>rowMatchesQuestionShape(r,q));
+  if(!candidates.length)continue;
+  const withSlot=candidates.filter(({idx})=>remaining[idx][l]>0);
+  const pool=withSlot.length?withSlot:candidates;
+  const qPt=Number(q.points);
+  let chosen=null;
+  if(Number.isFinite(qPt)){
+   chosen=pool.find(({r})=>{
+    const rp=rowUnitPointsForLevel(r,l);
+    return rp!=null&&Math.abs(rp-qPt)<0.005;
+   })||null;
+  }
+  if(!chosen)chosen=pool.find(({r})=>rowUnitPointsForLevel(r,l)!=null)||pool[0];
+  if(chosen&&remaining[chosen.idx][l]>0)remaining[chosen.idx][l]--;
+  const nextPt=chosen?rowUnitPointsForLevel(chosen.r,l):null;
+  if(nextPt==null||!Number.isFinite(nextPt))continue;
+  const cleanPt=Math.round(nextPt*100)/100;
+  if(q.points==null||!Number.isFinite(qPt)||Math.abs(qPt-cleanPt)>=0.005){
+   q.points=cleanPt;
+   delete q.pointsQ4;
+   touch(q);
+   check(targetExam,q);
+   updatedCount++;
+  }
+ }
+ return updatedCount;
+}
 function readMatrixFormRows(form){
  const ptField=val=>{
-  if(!val)return {};
-  const n=Number(val);
+  const parsed=parseMatrixPointInput(val);
+  if(parsed.empty)return {};
+  if(!Number.isFinite(parsed.value))throw Error('Điểm mỗi câu cần từ 0,05 đến 10,00 (bước 0,05).');
+  const n=parsed.value;
   return Number.isInteger(Math.round(n*100)/25)?{pointsQ4:Math.round(n*4)}:{points:Math.round(n*100)/100};
  };
  const rows=[...form.querySelectorAll('[data-matrix-row]')].map(r=>{
   const lvlInputs=[...r.querySelectorAll('[name=matrix-level-points]')];
-  const lvlVals=lvlInputs.map(n=>n.value===''?null:Number(n.value));
+  const lvlVals=lvlInputs.map(n=>{
+   const parsed=parseMatrixPointInput(n.value);
+   if(parsed.empty)return null;
+   if(!Number.isFinite(parsed.value))throw Error('Điểm theo mức cần từ 0,05 đến 10,00 (bước 0,05).');
+   return parsed.value;
+  });
   const useDecLvl=lvlInputs.length&&lvlVals.some(v=>v!=null&&!Number.isInteger(Math.round(v*100)/25));
   const grp=r.dataset.choiceGroup?.trim();
   const type=r.querySelector('[name=matrix-type]').value;
@@ -658,14 +711,18 @@ function updateMatrixSummary(form){
   else if(keys.has(key))issues.push(`Trùng chủ đề/loại/nhánh “${topic}”.`);
   keys.add(key);
   const ptInput=r.querySelector('[name=matrix-points]'),lvlInputs=[...r.querySelectorAll('[name=matrix-level-points]')];
-  const basePt=ptInput&&!ptInput.disabled&&ptInput.value!==''?Math.round(Number(ptInput.value)*100):null;
+  const parsedBase=ptInput&&!ptInput.disabled?parseMatrixPointInput(ptInput.value):{empty:true,value:null};
+  const basePt=parsedBase.empty?null:(Number.isFinite(parsedBase.value)?Math.round(parsedBase.value*100):NaN);
   const targets=[...r.querySelectorAll('[data-matrix-target]')];
   targets.forEach((inp,l)=>{
    const n=Math.max(0,Number(inp.value)||0);
    const hintEl=inp.parentElement?.querySelector('.matrix-cell-actual');
    if(hintEl){const act=Number(hintEl.dataset.actual||0);hintEl.classList.toggle('match',act===n);hintEl.classList.toggle('miss',act!==n);}
    let p100=basePt;
-   if(lvlInputs.length&&lvlInputs[l]){p100=lvlInputs[l].value!==''?Math.round(Number(lvlInputs[l].value)*100):null;}
+   if(lvlInputs.length&&lvlInputs[l]){
+    const parsedLvl=parseMatrixPointInput(lvlInputs[l].value);
+    p100=parsedLvl.empty?null:(Number.isFinite(parsedLvl.value)?Math.round(parsedLvl.value*100):NaN);
+   }
    if(p100!=null&&(!Number.isFinite(p100)||p100<5||p100>1000))issues.push(`Điểm/câu “${topic||'chủ đề'}” cần từ 0,05 đến 10,00.`);
    if(!grp)levelReq[l]+=n;
    if(grp){trackQ.set(grp,(trackQ.get(grp)||0)+n);if(p100==null)trackAuto.set(grp,(trackAuto.get(grp)||0)+n);else trackFixed.set(grp,(trackFixed.get(grp)||0)+n*p100);}
@@ -701,8 +758,8 @@ function updateMatrixSummary(form){
  if(!box)return;
  box.innerHTML=`<div class="matrix-kpi-row"><span class="matrix-kpi ${actualTotal===reqTotal?'is-ok':'is-warn'}"><b>Thực có:</b> ${actualTotal} câu · <b>Yêu cầu:</b> ${reqTotal} câu</span><span class="matrix-kpi ${!issues.length?'is-ok':'is-warn'}"><b>Tổng điểm:</b> ${esc(pointsStatus)}</span><span class="pill ${issues.length?'warn':'preflight-status-ok'}">${issues.length?'Cần điều chỉnh':'Cơ cấu hợp lệ 10,00 đ'}</span></div>${trackBadges.length?`<div class="matrix-track-row">${trackBadges.join('')}</div>`:''}${ratioBar}<div class="matrix-level-chips">${ratioPills}</div>${issues.length?`<div class="alert matrix-live-warning" role="status">${issues.slice(0,3).map(esc).join(' · ')}</div>`:''}`;
 }
-function showMatrix(){const e=exam(),report=getReverseMatrixReport(e.id,e.revision)||{matrix:e.matrix};modal('Ma trận đề',`<p class="hint">Mỗi ô gồm số câu thực tế (<i>Có X</i>) và số câu yêu cầu. Hỗ trợ điểm thập phân bước <code>0,05</code> (như <code>0,10</code> · <code>0,20</code> · <code>0,40</code> đ/câu) và 2 nhánh tự chọn (<code>+ Nhánh</code>).</p><form id="matrix-form"><div id="matrix-reverse-warnings-host">${reverseMatrixWarningBannerHTML(report)}</div><div class="matrix-table-scroll"><table class="matrix-full"><thead><tr><th>Chủ đề / Nhánh</th><th>Loại câu</th><th>Điểm/câu</th>${LEVELS.map(l=>`<th>${l}</th>`).join('')}<th></th></tr></thead><tbody id="matrix-rows">${matrix(e).map((r,i)=>matrixRow(r.topic,r.targets,r.cells.map(c=>c.actual),i,r,report)).join('')}</tbody></table></div><div class="matrix-actions-bar">${button('matrix-add',icon('plus')+'Thêm chủ đề','ghost','type="button"')}${button('matrix-rebalance','Phân bổ lại về 10,00đ','ghost','type="button"')}${e.questions.length?button('reverse-matrix','↻ Lập ma trận từ đề','ghost','type="button"'):''}<span class="hint">Nhấn <b>+ Nhánh</b> để gán các dòng thuộc nhánh Tự chọn A / Tự chọn B.</span></div><div id="matrix-live-summary" class="matrix-total">Thực có: ${e.questions.length} câu · Yêu cầu: ${e.matrix.flatMap(r=>r.targets).reduce((a,b)=>a+b,0)} câu</div>${unmappedHTML()}<p class="hint">NB = Nhận biết · TH = Thông hiểu · VD = Vận dụng · VDC = Vận dụng cao. Nhãn nhận thức do thầy cô tự gán.</p><label class="consent"><input type="checkbox" id="matrix-confirm" ${e.matrixConfirmed?'checked':''}> Tôi xác nhận cơ cấu này</label>${foot('<button class="primary" type="submit">Lưu ma trận</button>')}</form><p class="hint">Lưu cơ cấu sau khi chỉnh. Nếu đã có ma trận, chọn tệp để xem lại trước khi dùng.</p><div class="toolbar-row">${button('open-matrix-file','Đọc ma trận từ tệp')}<button type="button" id="open-matrix-synthesis">Soạn đề theo ma trận</button></div><details><summary>Sao lưu và khôi phục ma trận</summary><p class="hint">Dùng bản sao do ứng dụng xuất để chuyển ma trận sang đề khác.</p><div class="toolbar-row">${button('matrix-import','Khôi phục từ bản sao')}${button('matrix-export','Tải bản sao ma trận')}</div></details><details id="matrix-templates-panel"><summary>Mẫu ma trận cá nhân tái sử dụng</summary><div class="matrix-template-save-row"><input id="matrix-template-name" maxlength="160" placeholder="Ví dụ: Giữa kỳ I Toán 9 · Chuẩn 10đ" aria-label="Tên mẫu ma trận"><button type="button" id="matrix-template-save">Lưu mẫu hiện tại</button></div><div id="matrix-templates-list" class="matrix-templates-list"><p class="hint">Đang tải mẫu đã lưu…</p></div></details>`);const mForm=document.getElementById('matrix-form');mForm.addEventListener('input',()=>updateMatrixSummary(mForm));mForm.addEventListener('change',()=>updateMatrixSummary(mForm));updateMatrixSummary(mForm);document.getElementById('open-matrix-synthesis').onclick=()=>openMatrixSynthesis(mvpContext).catch(error=>toast(error.message));mountMatrixTemplates(e);}
-function matrixRow(topic,targets,counts,i,row={},report=null){const ptVal=row.pointsQ4!=null?row.pointsQ4/4:(row.points??'');const lvlPts=row.pointsByLevelQ4||row.pointsByLevel;const lvlScale=row.pointsByLevelQ4?4:1;const grp=row.choiceGroup||'';const flag=rowFlagForReverseReport(report,row);const plan=row.type==='truefalse'?esc(JSON.stringify({targets,subLevels:row.subLevels||row.statementLevels,scoringMode:row.scoringMode})):'';return `<tr data-matrix-row="${i}" ${plan?`data-statement-plan="${plan}"`:''} ${grp?`data-choice-group="${esc(grp)}"`:''}><td><input class="topic" aria-label="Chủ đề ${i+1}" value="${esc(topic)}" maxlength="80" required placeholder="Tên chủ đề…"><div class="matrix-topic-meta">${grp?`<span class="pill matrix-group-pill">${esc(grp)}</span>`:''}${flag?`<span class="pill warn matrix-row-flag" data-row-flag="${flag.pointConflict?'pointConflict':'needsReview'}">${esc(flag.label)}</span>`:''}<button type="button" class="matrix-group-toggle tiny-btn" data-action="matrix-cycle-group" title="Gắn hoặc đổi nhánh tự chọn">${grp?'Đổi nhánh':'+ Nhánh'}</button></div></td><td><select name="matrix-type" aria-label="Loại câu chủ đề ${i+1}">${Object.entries(QUESTION_TYPES).map(([key,label])=>`<option value="${key}" ${(row.type||'mcq')===key?'selected':''}>${label}</option>`).join('')}</select></td><td><input name="matrix-points" aria-label="Điểm mỗi câu chủ đề ${i+1}" type="number" min="0.05" max="10" step="0.05" placeholder="Tự chia" value="${ptVal}" ${lvlPts?'disabled':''}></td>${LEVELS.map((_,l)=>`<td><div class="hint matrix-cell-actual ${counts[l]===(targets[l]||0)?'match':'miss'}" data-actual="${counts[l]}">Có ${counts[l]}</div><input aria-label="${LEVELS[l]} chủ đề ${i+1}" data-matrix-target type="number" min="0" max="${MAX_MATRIX_QUESTIONS}" value="${targets[l]||0}" required>${lvlPts?`<label class="hint matrix-lvl-pt">Điểm/câu<input name="matrix-level-points" type="number" min="0.05" max="10" step="0.05" value="${lvlPts[l]==null?'':lvlPts[l]/lvlScale}"></label>`:''}</td>`).join('')}<td>${button('matrix-remove',icon('trash'),'icon ghost','type="button" aria-label="Xóa dòng ma trận"')}</td></tr>`;}
+function showMatrix(){const e=exam(),report=getReverseMatrixReport(e.id,e.revision)||{matrix:e.matrix};modal('Ma trận đề',`<p class="hint">Mỗi ô gồm số câu thực tế (<i>Có X</i>) và số câu yêu cầu. Hỗ trợ điểm thập phân bước <code>0,05</code> (như <code>0,10</code> · <code>0,20</code> · <code>0,40</code> đ/câu) và 2 nhánh tự chọn (<code>+ Nhánh</code>).</p><form id="matrix-form"><div id="matrix-reverse-warnings-host">${reverseMatrixWarningBannerHTML(report)}</div><div class="matrix-table-scroll"><table class="matrix-full"><thead><tr><th>Chủ đề / Nhánh</th><th>Loại câu</th><th>Điểm/câu</th>${LEVELS.map(l=>`<th>${l}</th>`).join('')}<th></th></tr></thead><tbody id="matrix-rows">${matrix(e).map((r,i)=>matrixRow(r.topic,r.targets,r.cells.map(c=>c.actual),i,r,report)).join('')}</tbody></table></div><div class="matrix-actions-bar">${button('matrix-add',icon('plus')+'Thêm chủ đề','ghost','type="button"')}${button('matrix-rebalance','Phân bổ lại về 10,00đ','ghost','type="button"')}${e.questions.length?button('reverse-matrix','↻ Lập ma trận từ đề','ghost','type="button"'):''}<span class="hint">Nhấn <b>+ Nhánh</b> để gán các dòng thuộc nhánh Tự chọn A / Tự chọn B.</span></div><div id="matrix-live-summary" class="matrix-total">Thực có: ${e.questions.length} câu · Yêu cầu: ${e.matrix.flatMap(r=>r.targets).reduce((a,b)=>a+b,0)} câu</div>${unmappedHTML()}<p class="hint">NB = Nhận biết · TH = Thông hiểu · VD = Vận dụng · VDC = Vận dụng cao. Nhãn nhận thức do thầy cô tự gán.</p><label class="consent"><input type="checkbox" id="matrix-sync-points" checked> Đồng bộ điểm/câu mới sang các câu cùng chủ đề · dạng · mức trong đề</label><label class="consent"><input type="checkbox" id="matrix-confirm" ${e.matrixConfirmed?'checked':''}> Tôi xác nhận cơ cấu này</label>${foot('<button class="primary" type="submit">Lưu ma trận</button>')}</form><p class="hint">Lưu cơ cấu sau khi chỉnh. Nếu đã có ma trận, chọn tệp để xem lại trước khi dùng.</p><div class="toolbar-row">${button('open-matrix-file','Đọc ma trận từ tệp')}<button type="button" id="open-matrix-synthesis">Soạn đề theo ma trận</button></div><details><summary>Sao lưu và khôi phục ma trận</summary><p class="hint">Dùng bản sao do ứng dụng xuất để chuyển ma trận sang đề khác.</p><div class="toolbar-row">${button('matrix-import','Khôi phục từ bản sao')}${button('matrix-export','Tải bản sao ma trận')}</div></details><details id="matrix-templates-panel"><summary>Mẫu ma trận cá nhân tái sử dụng</summary><div class="matrix-template-save-row"><input id="matrix-template-name" maxlength="160" placeholder="Ví dụ: Giữa kỳ I Toán 9 · Chuẩn 10đ" aria-label="Tên mẫu ma trận"><button type="button" id="matrix-template-save">Lưu mẫu hiện tại</button></div><div id="matrix-templates-list" class="matrix-templates-list"><p class="hint">Đang tải mẫu đã lưu…</p></div></details>`);const mForm=document.getElementById('matrix-form');mForm.addEventListener('input',()=>updateMatrixSummary(mForm));mForm.addEventListener('change',ev=>{const t=ev.target;if(t?.matches?.('[name=matrix-points],[name=matrix-level-points]')){const parsed=parseMatrixPointInput(t.value);if(!parsed.empty&&Number.isFinite(parsed.value)){const rawNum=Number(t.value.trim().replace(/\s+/g,'').replace(',','.'));if(!Number.isFinite(rawNum)||Math.abs(rawNum-parsed.value)>0.001){const useComma=t.value.includes(',');const fixedStr=parsed.value.toFixed(2).replace(/0$/,'');t.value=useComma?fixedStr.replace('.',','):fixedStr;}}}updateMatrixSummary(mForm);});updateMatrixSummary(mForm);document.getElementById('open-matrix-synthesis').onclick=()=>openMatrixSynthesis(mvpContext).catch(error=>toast(error.message));mountMatrixTemplates(e);}
+function matrixRow(topic,targets,counts,i,row={},report=null){const ptVal=row.pointsQ4!=null?row.pointsQ4/4:(row.points??'');const lvlPts=row.pointsByLevelQ4||row.pointsByLevel;const lvlScale=row.pointsByLevelQ4?4:1;const grp=row.choiceGroup||'';const flag=rowFlagForReverseReport(report,row);const plan=row.type==='truefalse'?esc(JSON.stringify({targets,subLevels:row.subLevels||row.statementLevels,scoringMode:row.scoringMode})):'';return `<tr data-matrix-row="${i}" ${plan?`data-statement-plan="${plan}"`:''} ${grp?`data-choice-group="${esc(grp)}"`:''}><td><input class="topic" aria-label="Chủ đề ${i+1}" value="${esc(topic)}" maxlength="80" required placeholder="Tên chủ đề…"><div class="matrix-topic-meta">${grp?`<span class="pill matrix-group-pill">${esc(grp)}</span>`:''}${flag?`<span class="pill warn matrix-row-flag" data-row-flag="${flag.pointConflict?'pointConflict':'needsReview'}">${esc(flag.label)}</span>`:''}<button type="button" class="matrix-group-toggle tiny-btn" data-action="matrix-cycle-group" title="Gắn hoặc đổi nhánh tự chọn">${grp?'Đổi nhánh':'+ Nhánh'}</button></div></td><td><select name="matrix-type" aria-label="Loại câu chủ đề ${i+1}">${Object.entries(QUESTION_TYPES).map(([key,label])=>`<option value="${key}" ${(row.type||'mcq')===key?'selected':''}>${label}</option>`).join('')}</select></td><td><input name="matrix-points" aria-label="Điểm mỗi câu chủ đề ${i+1}" type="text" inputmode="decimal" placeholder="Tự chia" value="${ptVal}" ${lvlPts?'disabled':''}></td>${LEVELS.map((_,l)=>`<td><div class="hint matrix-cell-actual ${counts[l]===(targets[l]||0)?'match':'miss'}" data-actual="${counts[l]}">Có ${counts[l]}</div><input aria-label="${LEVELS[l]} chủ đề ${i+1}" data-matrix-target type="number" min="0" max="${MAX_MATRIX_QUESTIONS}" value="${targets[l]||0}" required>${lvlPts?`<label class="hint matrix-lvl-pt">Điểm/câu<input name="matrix-level-points" type="text" inputmode="decimal" value="${lvlPts[l]==null?'':lvlPts[l]/lvlScale}"></label>`:''}</td>`).join('')}<td>${button('matrix-remove',icon('trash'),'icon ghost','type="button" aria-label="Xóa dòng ma trận"')}</td></tr>`;}
 function showMetadata(){const e=exam(),prof=state.teacherProfile||{};modal('Thông tin đề',`<form id="meta-form"><label>Tên đề</label><input name="title" value="${esc(e.title)}" required maxlength="180"><label>Sở / Phòng GD&amp;ĐT / Đơn vị quản lý</label><input name="department" value="${esc(e.department??prof.department??'')}" maxlength="180" placeholder="Ví dụ: PHÒNG GIÁO DỤC VÀ ĐÀO TẠO"><label>Đơn vị / trường</label><input name="school" value="${esc(e.school||prof.school||'')}" required maxlength="180"><div class="grid3"><div><label>Môn</label><input name="subject" value="${esc(e.subject)}" required maxlength="80"></div><div><label>Lớp</label><input name="grade" value="${esc(e.grade)}" required maxlength="40"></div><div><label>Thời gian (phút)</label><input name="minutes" type="number" min="1" max="300" value="${e.minutes}" required></div></div><label>Trạng thái quy trình đề</label><select name="workflowStatus">${Object.entries(WORKFLOW_STATUS_LABELS).map(([k,lbl])=>`<option value="${k}" ${normalizeWorkflowStatus(e.workflowStatus)===k?'selected':''}>${lbl}</option>`).join('')}</select><label class="consent"><input type="checkbox" name="showAdminHeaderOnWeb" ${e.layout?.showAdminHeaderOnWeb?'checked':''}> Hiện khối tiêu đề hành chính (Sở/Phòng/Trường) trên tờ đề web</label><label class="consent"><input type="checkbox" name="saveProfileDefault"> Lưu đơn vị/trường làm mặc định cho đề mới</label><label>Hướng dẫn làm bài</label><textarea name="instructions" rows="3">${esc(e.instructions)}</textarea>${foot('<button type="submit" class="primary">Lưu thông tin</button>')}</form>`);}
 function showQuestionMeta(id){const e=exam(),q=qget(id);if(!q)return;const qType=q.type||'mcq',opts=Array.isArray(q.options)?q.options.slice(0,6):[],hasValidAnswer=q.answerKnown!==false&&Number.isInteger(q.answer)&&q.answer>=0&&q.answer<opts.length;modal('Thông tin câu '+(e.questions.indexOf(q)+1),`<form id="q-meta-form" data-id="${q.id}"><div class="grid2"><div><label>Chủ đề</label><input name="topic" value="${esc(q.topic)}" list="topics" required maxlength="80"><datalist id="topics">${e.matrix.map(r=>`<option>${esc(r.topic)}</option>`).join('')}</datalist></div><div><label>Mức nhận thức (thầy cô gán)</label><select name="level">${LEVELS.map((l,i)=>`<option value="${i}" ${i===q.level?'selected':''}>${l}</option>`).join('')}</select></div></div><label>Tài liệu căn cứ</label><select name="docId"><option value="">Chưa gắn nguồn</option>${e.docs.map(d=>`<option value="${d.id}" ${q.source?.docId===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select><div class="grid2"><div><label>Số trang trong nguồn</label><input name="page" type="number" min="1" max="9999" value="${Number(q.source?.page)||1}"></div><div><label>Câu / mục tham chiếu</label><input name="location" value="${esc(q.source?.location||'')}" maxlength="180" placeholder="Ví dụ: Câu 12 · Mục 2"></div></div><label>Loại câu hỏi</label><select name="type">${Object.entries(QUESTION_TYPES).map(([key,label])=>`<option value="${key}" ${qType===key?'selected':''}>${label}</option>`).join('')}</select><label>Điểm</label><input name="points" type="number" min="0.05" max="10" step="0.05" value="${q.points||1}"><label class="consent"><input type="checkbox" name="lockPosition" ${q.lockPosition?'checked':''}> Giữ nguyên vị trí khi trộn mã đề</label>${qType==='mcq'?`<label>Đáp án lưu (trắc nghiệm)</label><select name="answer"><option value="" ${hasValidAnswer?'':'selected'}>Chưa xác nhận</option>${opts.map((o,i)=>`<option value="${i}" ${hasValidAnswer&&q.answer===i?'selected':''}>${String.fromCharCode(65+i)}. ${esc(o)}</option>`).join('')}</select>`:'<p class="hint">Sửa đáp án đúng–sai/ngắn ở tab Đáp án trên trang đề.</p>'}<label>Giải thích</label><textarea name="explanation" rows="3">${esc(q.explanation)}</textarea><div class="hint">Liên kết do thầy cô chọn. Hệ thống không tự xác nhận nguồn hỗ trợ nội dung câu hỏi.</div>${q.rule?.startsWith('math-')?'<div class="alert">Phép kiểm Toán chỉ hỗ trợ đúng dạng câu mẫu. Có thể đổi các số trong câu; dạng chưa hỗ trợ sẽ báo chưa giải lại nội dung. Không dùng AI.</div>':q.rule?'<div class="alert">Câu này dùng phép tính liên kết với Bảng 1. Sửa thân câu thủ công sẽ ngừng phép giải theo mẫu; bảng vẫn giữ liên kết dữ kiện.</div>':''}${foot(button('delete-question','Xóa câu','danger',`type="button" data-id="${q.id}"`)+button('move-up','↑ Đưa lên','',`type="button" data-id="${q.id}" ${e.questions.indexOf(q)===0?'disabled':''}`)+button('move-down','↓ Đưa xuống','',`type="button" data-id="${q.id}" ${e.questions.indexOf(q)===e.questions.length-1?'disabled':''}`)+'<button class="primary" type="submit">Lưu câu</button>')}</form>`);}
 function showReplace(sampleMode=false){const s=currentScope();if(!s){toast('Thêm hoặc chọn một câu trước.');return;}if(s.field&&s.field!=='stem'){toast('Chọn thân câu để dùng lệnh thay đoạn. Có thể sửa lời giải hoặc phương án trực tiếp trên trang.');return;}const q=qget(s.id);pending={...s,type:'replace'};const suggestion=sampleMode?(q.rule==='math-square'?s.text.replace(/=\s*[−-]?\d+/, '= −9'):q.rule==='max'?'Khu vực nào có nhiều người sử dụng thư viện nhất theo Bảng 1?':q.rule==='difference'?'Theo Bảng 1, chênh lệch số người sử dụng thư viện giữa khu vực B và A là bao nhiêu?':s.text.replace(/^Theo tư liệu, /,'').replace(/^Ngữ liệu lấy bối cảnh ở đâu\?$/,'Câu chuyện diễn ra ở đâu?')):s.text;
@@ -985,17 +1042,18 @@ async function handleAction(a,n){
   if(!form||!tbody)break;
   const rawRows=[...form.querySelectorAll('[data-matrix-row]')].map(r=>{
    const pt=r.querySelector('[name=matrix-points]')?.value;
+   const parsedPt=parseMatrixPointInput(pt);
    const lvlInputs=[...r.querySelectorAll('[name=matrix-level-points]')];
    const lvlVals=lvlInputs.map(x=>{
-    const val=Number(x.value);
-    return x.value===''||!Number.isFinite(val)?null:Math.round(val*100)/100;
+    const p=parseMatrixPointInput(x.value);
+    return p.empty||!Number.isFinite(p.value)?null:p.value;
    });
    const grp=r.dataset.choiceGroup?.trim();
    return {
     topic:(r.querySelector('.topic')?.value||'').trim()||'Chủ đề',
     type:r.querySelector('[name=matrix-type]')?.value||'mcq',
     ...(grp?{choiceGroup:grp}:{}),
-    ...(!lvlInputs.length&&pt!==''&&pt!=null?{points:Number(pt)}:{}),
+    ...(!lvlInputs.length&&!parsedPt.empty&&Number.isFinite(parsedPt.value)?{points:parsedPt.value}:{}),
     ...(lvlInputs.length?{pointsByLevel:lvlVals}:{}),
     targets:[...r.querySelectorAll('[data-matrix-target]')].map(x=>Math.max(0,Number(x.value)||0)),
    };
@@ -1513,7 +1571,7 @@ document.addEventListener('submit',async event=>{event.preventDefault();const f=
   toast('Đã lưu Audio nghe vào đề.');
   return;
  }
- if(f.id==='matrix-form'){const rows=readMatrixFormRows(f);const confirmed=$('#matrix-confirm').checked;clearReverseMatrixReport(e.id);change('Cập nhật ma trận'+(confirmed?' đã xác nhận':''),e=>{e.matrix=rows;e.matrixConfirmed=confirmed;});dialog.close();tab='outline';render();return;}
+ if(f.id==='matrix-form'){const rows=readMatrixFormRows(f);const confirmed=Boolean($('#matrix-confirm')?.checked);const syncPoints=$('#matrix-sync-points')?Boolean($('#matrix-sync-points').checked):true;let updatedPointCount=0;clearReverseMatrixReport(e.id);change('Cập nhật ma trận'+(confirmed?' đã xác nhận':' (nháp)'),targetExam=>{targetExam.matrix=rows;targetExam.matrixConfirmed=confirmed;if(syncPoints)updatedPointCount=syncMatrixPointsToQuestions(targetExam,rows);});dialog.close();tab='outline';render();if(confirmed){toast(updatedPointCount?`Đã lưu & xác nhận ma trận · đã cập nhật điểm cho ${updatedPointCount} câu (Ctrl+Z để hoàn tác).`:'Đã lưu & xác nhận ma trận đề.');}else{toast(updatedPointCount?`Đã lưu nháp ma trận (chưa xác nhận) · đã cập nhật điểm cho ${updatedPointCount} câu. Hãy tích “Tôi xác nhận cơ cấu này” để chốt cơ cấu đề.`:'Đã lưu nháp ma trận (chưa xác nhận). Hãy tích “Tôi xác nhận cơ cấu này” để chốt cơ cấu đề.');}return;}
  if(f.id==='meta-form'){const v=Object.fromEntries(new FormData(f));const cleanTitle=String(v.title||'').trim();if(!cleanTitle)throw Error('Tên đề thi không được để trống.');v.title=cleanTitle;const saveDefault=Boolean(f.elements.saveProfileDefault?.checked);const showAdminHeaderOnWeb=Boolean(f.elements.showAdminHeaderOnWeb?.checked);delete v.saveProfileDefault;delete v.showAdminHeaderOnWeb;v.minutes=Number(v.minutes);if(saveDefault){state.teacherProfile={...(state.teacherProfile||{}),school:String(v.school||'').trim(),department:String(v.department||'').trim(),layout:clone(e.layout||state.teacherProfile?.layout||null)};}change('Sửa thông tin đề',e=>{Object.assign(e,v);e.layout={...(e.layout||{}),showAdminHeaderOnWeb};e.workflowStatus=normalizeWorkflowStatus(e.workflowStatus);e.approvalStatus=['approved','printed'].includes(e.workflowStatus)?'approved':'draft';});dialog.close();return;}
  if(f.id==='inline-question-edit-form'){
   const q=qget(f.dataset.id);if(!q)throw Error('Không tìm thấy câu hỏi cần lưu.');
