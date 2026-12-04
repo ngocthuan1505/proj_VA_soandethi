@@ -1030,6 +1030,18 @@ export function setQuestionMcqAnswer(exam,questionId,optionIndex){
  return q;
 }
 
+/** Kiểm tra magic bytes thực tế của tệp âm thanh .wav (RIFF/WAVE) hoặc .mp3 (ID3 / MPEG frame sync). */
+export function hasValidAudioMagicBytes(bytes,filenameOrMime=''){
+ const buf=bytes instanceof Uint8Array?bytes:Uint8Array.from(bytes||[]);
+ const isWav=buf.length>=12&&buf[0]===0x52&&buf[1]===0x49&&buf[2]===0x46&&buf[3]===0x46&&buf[8]===0x57&&buf[9]===0x41&&buf[10]===0x56&&buf[11]===0x45;
+ const isMp3=(buf.length>=3&&buf[0]===0x49&&buf[1]===0x44&&buf[2]===0x33)||(buf.length>=2&&buf[0]===0xFF&&(buf[1]&0xE0)===0xE0&&(buf[1]&0x06)!==0);
+ const hint=String(filenameOrMime||'').trim().toLowerCase();
+ if(!hint)return isWav||isMp3;
+ if(hint==='wav'||/\.wav(?:$|\?)/i.test(hint)||/^audio\/(?:x-wav|vnd\.wave|wave|wav)(?:$|;)/i.test(hint))return isWav;
+ if(hint==='mp3'||/\.mp3(?:$|\?)/i.test(hint)||/^audio\/(?:mpeg|mp3)(?:$|;)/i.test(hint))return isMp3;
+ return false;
+}
+
 /** Kiểm tra và chuẩn hóa siêu dữ liệu tệp Audio nghe (.mp3/.wav) cho đề hoặc câu hỏi. */
 export function buildAudioAttachmentMeta({fileId,filename,mimeType='',sizeBytes=0,maxPlays=2,title=''}={}){
  const name=String(filename||'audio.mp3').trim();
