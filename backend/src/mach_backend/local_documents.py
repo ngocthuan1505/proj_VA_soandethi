@@ -1050,7 +1050,8 @@ def exam_html(
             )
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
-        body += f"<section{page_class}{slide_attr}><b>Câu {i + 1}{score}.</b> " + field(
+        q_prefix = "Bài" if q.get("type") == "essay" else "Câu"
+        body += f"<section{page_class}{slide_attr}><b>{q_prefix} {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
         if q.get("audio"):
