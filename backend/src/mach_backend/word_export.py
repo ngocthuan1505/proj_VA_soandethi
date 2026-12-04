@@ -57,31 +57,49 @@ def inline_code_parts(text: str) -> list[tuple[bool, str]]:
     return parts or [(False, "")]
 
 
+def normalize_text_mark_attrs(mark: dict[str, Any]) -> dict[str, str]:
+    """Chuẩn hóa thuộc tính mark TipTap; bỏ qua giá trị None/sai kiểu ở dữ liệu cũ."""
+    raw_attrs = mark.get("attrs")
+    attrs = raw_attrs if isinstance(raw_attrs, dict) else {}
+    color = str(attrs.get("color") or "").strip()
+    font_family = attrs.get("fontFamily")
+    font_size = str(attrs.get("fontSize") or "").strip()
+    href = str(attrs.get("href") or "").strip()
+    return {
+        "color": color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else "",
+        "fontFamily": font_family if isinstance(font_family, str) and font_family in FONTS else "",
+        "fontSize": font_size if re.fullmatch(r"\d{1,2}(?:\.\d)?(?:pt|px)", font_size) else "",
+        "href": href,
+    }
+
+
 def _apply_run_marks(p: Any, run: Any, marks: list[dict[str, Any]], bold: bool) -> None:
     """Áp định dạng văn bản, màu sắc, tô sáng và liên kết lên một run Word."""
     if bold:
         run.bold = True
     for mark in marks:
-        t, attrs = mark["type"], mark.get("attrs", {})
+        t = mark["type"]
         if t in {"bold", "italic", "underline", "strike"}:
             setattr(run.font, t, True)
-        elif t == "textStyle":
-            if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
-                run.font.color.rgb = RGBColor.from_string(attrs["color"][1:])
-            if attrs.get("fontFamily") in FONTS:
-                run.font.name = attrs["fontFamily"]
-            if match := re.fullmatch(r"(\d{1,2}(?:\.\d)?)(pt|px)", str(attrs.get("fontSize", ""))):
+            continue
+        norm = normalize_text_mark_attrs(mark)
+        if t == "textStyle":
+            if norm["color"]:
+                run.font.color.rgb = RGBColor.from_string(norm["color"][1:])
+            if norm["fontFamily"]:
+                run.font.name = norm["fontFamily"]
+            if match := re.fullmatch(r"(\d{1,2}(?:\.\d)?)(pt|px)", norm["fontSize"]):
                 run.font.size = Pt(
                     min(72, max(6, float(match[1]) * (0.75 if match[2] == "px" else 1)))
                 )
         elif t == "highlight":
-            if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
+            if norm["color"]:
                 shade = OxmlElement("w:shd")
                 shade.set(qn("w:val"), "clear")
-                shade.set(qn("w:fill"), attrs["color"][1:])
+                shade.set(qn("w:fill"), norm["color"][1:])
                 run._r.get_or_add_rPr().append(shade)
         elif t == "link":
-            href = attrs.get("href", "")
+            href = norm["href"]
             if not re.match(r"^https?://", href, re.I):
                 raise AIError("invalid_link", "Liên kết trong đề chưa hợp lệ.")
             link = OxmlElement("w:hyperlink")
