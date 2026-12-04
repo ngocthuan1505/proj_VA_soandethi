@@ -1213,8 +1213,8 @@ export async function openProactiveCenterModal(ctx) {
       <div class="proactive-center-head">
         <p class="hint" style="margin:0">${esc(digest.greeting)} · ${digest.badgeCount} mục cần chú ý</p>
         <div class="buttons">
-
-
+          <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
+          <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
         </div>
       </div>
       ${renderProactiveCardsHTML(digest, ctx?.getState?.())}

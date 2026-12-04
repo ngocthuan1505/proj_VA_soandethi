@@ -123,6 +123,9 @@ function describeElement(el) {
   const aria = el.getAttribute('aria-label')?.trim();
   const title = el.getAttribute('title')?.trim();
   const text = el.textContent?.replace(/\s+/g, ' ').trim();
+  if (!text || !/[\p{L}\p{N}]/u.test(text)) {
+    return aria || title || text || 'Công cụ';
+  }
   return text || aria || title || 'Công cụ';
 }
 

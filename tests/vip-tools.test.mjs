@@ -357,8 +357,8 @@ test('UV60: renderQuestionBankItemsHTML giữ điểm thập phân 0.4, ảnh an
       },
     },
   ]);
-  assert.ok(html.includes('0.4 điểm'));
-  assert.ok(!html.includes('0.5 điểm'));
+  assert.ok(html.includes('0,4 điểm'));
+  assert.ok(!html.includes('0,5 điểm'));
   assert.ok(html.includes('<img class="qbank-thumb" src="' + png + '"'));
 
   const badMcqExam = {
