@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, Response
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, strip_option_label_prefix
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.page_geometry import page_geometry
 from mach_backend.rich_patch import project
@@ -1003,7 +1003,12 @@ def export_exam_latex(
             opt_items: list[str] = []
             for j, opt in enumerate(options):
                 opt_doc = option_docs[j] if j < len(option_docs) else None
-                opt_tex = _render_field(opt, opt_doc, inline_only=True)
+                clean_opt, clean_doc = strip_option_label_prefix(
+                    opt,
+                    opt_doc,
+                    q_type=q_type,
+                )
+                opt_tex = _render_field(clean_opt, clean_doc, inline_only=True)
                 opt_items.append(f"  \\item {opt_tex}")
             sections.append(
                 f"\\begin{{enumerate}}[label={opt_label},leftmargin=*,nosep]\n"

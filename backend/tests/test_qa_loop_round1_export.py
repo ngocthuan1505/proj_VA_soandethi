@@ -11,6 +11,7 @@ from xml.etree import ElementTree as ET
 
 from pypdf import PdfReader
 
+from mach_backend.latex_export import export_exam_latex
 from mach_backend.local_documents import chrome_path, exam_html, export_file
 from mach_backend.math_word import M
 from mach_backend.rich_patch import project
@@ -374,3 +375,43 @@ def test_strip_option_label_prefix_preserves_rich_doc_marks_math_and_immutabilit
     )
     assert stale_text == "Nội dung gốc"
     assert untouched_doc == stale_doc
+
+
+def test_latex_export_does_not_duplicate_truefalse_or_mcq_option_labels() -> None:
+    exam = _build_round1_option_label_exam()
+    before = deepcopy(exam)
+
+    stu_tex = export_exam_latex(exam, teacher=False)
+    tea_tex = export_exam_latex(exam, teacher=True)
+    assert exam == before
+
+    for tex, is_teacher in ((stu_tex, False), (tea_tex, True)):
+        assert r"\begin{enumerate}[label=\textbf{\alph*)},leftmargin=*,nosep]" in tex
+        assert r"\begin{enumerate}[label=\textbf{\Alph*.},leftmargin=*,nosep]" in tex
+        for bad_item in (
+            r"\item a) ",
+            r"\item b) ",
+            r"\item c. ",
+            r"\item d: ",
+            r"\item A. ",
+            r"\item B) ",
+            r"\item C. ",
+            r"\item D. ",
+        ):
+            assert bad_item not in tex, f"LaTeX lặp nhãn: {bad_item}"
+
+        assert r"\item Đạo hàm của hàm số là $f'(x) = 3x^2 - 6x$." in tex
+        assert r"\item \textbf{Hàm số đạt cực đại tại }$x = 0$." in tex
+        assert r"\item Hàm số đồng biến trên khoảng $(0; 2)$." in tex
+        assert r"\item $f'(1) = -3$" in tex
+        assert r"\item Mệnh đề thứ nhất không tiền tố." in tex
+        assert r"\item Phương án một khá dài để kiểm tra danh sách một cột" in tex
+        assert r"\item Phương án hai khá dài để kiểm tra danh sách một cột" in tex
+        assert r"\item A + B" in tex
+        assert r"\item $A + B$" in tex
+        assert r"\item A: 10 cm" in tex
+        assert r"\item A.B" in tex
+        if not is_teacher:
+            assert "BI_MAT_TF_EXPL" not in tex and r"BI\_MAT\_TF\_EXPL" not in tex
+        else:
+            assert r"BI\_MAT\_TF\_EXPL" in tex
