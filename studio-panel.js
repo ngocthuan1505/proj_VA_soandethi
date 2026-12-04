@@ -138,6 +138,7 @@ export function buildStudioCreatePayload(exam,kind,options={}){
  const kindId=KIND_META.has(kind)?kind:'study_guide';
  const selectedSources=buildStudioSelectedSources(exam);
  const selectedPages=Object.fromEntries(selectedSources.map(s=>[s.id,Array.isArray(s.selectedPages)?s.selectedPages:[]]));
+ const useAi=Boolean(options.useAi);
  const payload={
   kind:kindId,
   selectedSources,
@@ -146,10 +147,14 @@ export function buildStudioCreatePayload(exam,kind,options={}){
   count:Number(options.count)||4,
   teacher:true,
   audience:'teacher',
-  sourceSendConsent:Boolean(exam?.sourceSendConsent),
-  useAi:Boolean(options.useAi),
+  useAi,
   strictTeacherOnly:Boolean(exam?.strictTeacherOnly),
  };
+ if(useAi){
+  payload.sourceSendConsent=Boolean(exam?.sourceSendConsent);
+ }else if(exam?.sourceSendConsent===true){
+  payload.sourceSendConsent=true;
+ }
  if(options.title&&String(options.title).trim()){
   payload.title=String(options.title).trim();
  }
@@ -383,8 +388,9 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
   return null;
  }
  const fetchImpl=options.fetchImpl||globalThis.fetch;
- if(options.skipPersist!==true&&typeof c.persist==='function'){
-  await c.persist().catch(()=>{});
+ if(options.skipPersist!==true){
+  c.flushEditor?.();
+  if(typeof c.persist==='function')await c.persist().catch(()=>{});
  }
  const applyLocally=serverQuestions=>{
   const incoming=Array.isArray(serverQuestions)&&serverQuestions.length
@@ -438,11 +444,18 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
  }
  const data=await res.json().catch(()=>({}));
  let syncedFromServer=false;
+ const syncExamSnapshot=nextExam=>{
+  Object.assign(exam,nextExam,{
+   undo:Array.isArray(nextExam.undo)?nextExam.undo:[],
+   redo:Array.isArray(nextExam.redo)?nextExam.redo:[],
+   history:Array.isArray(nextExam.history)?nextExam.history:[],
+  });
+ };
  if(options.syncKv!==false&&typeof indexedDB!=='undefined'){
   const kvState=await kvGet('state').catch(()=>null);
   const serverExam=kvState?.exams?.find(ex=>ex&&ex.id===exam.id);
-  if(serverExam&&Array.isArray(serverExam.questions)&&Number(serverExam.revision||0)>Number(exam.revision||0)){
-   Object.assign(exam,serverExam);
+  if(serverExam&&Array.isArray(serverExam.questions)&&(Number(serverExam.revision||0)>Number(exam.revision||0)||(Number(serverExam.revision||0)>=Number(exam.revision||0)&&serverExam.questions.length!==exam.questions.length))){
+   syncExamSnapshot(serverExam);
    syncedFromServer=true;
    c.render?.();
   }
@@ -450,7 +463,10 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
  let addedCount=Number(data?.addedCount??data?.questions?.length??data?.addedQuestions?.length??indices.length);
  if(!syncedFromServer){
   if(data?.exam&&Array.isArray(data.exam.questions)&&Number(data.exam.revision||0)>Number(exam.revision||0)){
-   Object.assign(exam,data.exam);
+   syncExamSnapshot(data.exam);
+   if(options.syncKv!==false&&typeof indexedDB!=='undefined'){
+    await kvGet('state').catch(()=>null);
+   }
    c.render?.();
   }else{
    const serverAdded=Array.isArray(data?.addedQuestions)?data.addedQuestions:(Array.isArray(data?.questions)?data.questions:null);
@@ -946,14 +962,25 @@ async function createStudioArtifact(c,kind){
   if(!artifact||!artifact.id){
    throw new Error('Máy chủ trả về học liệu không hợp lệ.');
   }
-  if(c.exam?.()?.id!==examId||token!==requestSeq)return;
-  state.artifacts=[artifact,...state.artifacts.filter(a=>a.id!==artifact.id)];
-  state.loaded=true;
-  state.error='';
-  state.errorCode='';
+  const targetState=getExamState(examId);
+  targetState.artifacts=[artifact,...targetState.artifacts.filter(a=>a.id!==artifact.id)];
+  targetState.loaded=true;
+  targetState.error='';
+  targetState.errorCode='';
+  const kindLabel=formatStudioKindLabel(artifact.kind);
+  if(c.exam?.()?.id!==examId){
+   c.toast?.(`Đã tạo ${kindLabel} trong tab Studio.`);
+   return;
+  }
+  if(token!==requestSeq)return;
+  if(!studioTab){
+   c.toast?.(`Đã tạo ${kindLabel} trong tab Studio.`);
+   refreshPanelDom(c);
+   return;
+  }
   openArtifactId=artifact.id;
   initViewerSelection(artifact);
-  c.toast?.(`Đã tạo ${formatStudioKindLabel(artifact.kind)}.`);
+  c.toast?.(`Đã tạo ${kindLabel}.`);
   renderViewer(c,examId,artifact.kind==='flashcards'?'[data-studio-flashcard]':'[data-studio-viewer-close]');
  }catch(error){
   if(c.exam?.()?.id!==examId)return;
