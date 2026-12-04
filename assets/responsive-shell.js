@@ -169,8 +169,10 @@ function buildPopoverItemsForNode(node) {
     return items;
   }
 
-  // Wrapper nodes (e.g. .reference-toolbar-extra, .color-tools, .toolgroup)
-  const controls = [...node.querySelectorAll('button, select, input[type="color"]')];
+  // Wrapper nodes (e.g. .reference-toolbar-extra, .color-tools, .toolgroup) or direct controls (#doc-font, #doc-fontsize)
+  const controls = node.matches('select, input[type="color"], input[type="number"]')
+    ? [node]
+    : [...node.querySelectorAll('button, select, input[type="color"], input[type="number"]')];
   for (const ctrl of controls) {
     if (ctrl.matches('button')) {
       items.push(buildPopoverItemForButton(ctrl));
@@ -213,6 +215,28 @@ function buildPopoverItemsForNode(node) {
         ctrl.value = mirror.value;
         ctrl.dispatchEvent(new Event('change', { bubbles: true }));
         closePriorityPopover();
+      });
+      row.append(title, mirror);
+      items.push(row);
+    } else if (ctrl.matches('input[type="number"]')) {
+      const row = document.createElement('label');
+      row.className = 'priority-more-select-row';
+      const title = document.createElement('span');
+      title.textContent = ctrl.getAttribute('aria-label') || ctrl.getAttribute('title') || 'Giá trị';
+      const mirror = document.createElement('input');
+      mirror.type = 'number';
+      if (ctrl.min) mirror.min = ctrl.min;
+      if (ctrl.max) mirror.max = ctrl.max;
+      if (ctrl.step) mirror.step = ctrl.step;
+      mirror.value = ctrl.value;
+      mirror.setAttribute('aria-label', title.textContent);
+      mirror.addEventListener('input', () => {
+        ctrl.value = mirror.value;
+        ctrl.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      mirror.addEventListener('change', () => {
+        ctrl.value = mirror.value;
+        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
       items.push(row);
@@ -264,7 +288,7 @@ function openPriorityPopover(trigger, hiddenNodes, zone) {
   if (!popover.children.length) return;
 
   popover.addEventListener('keydown', (event) => {
-    const focusables = [...popover.querySelectorAll('button:not(:disabled), select:not(:disabled)')];
+    const focusables = [...popover.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled)')];
     if (!focusables.length) return;
     const idx = focusables.indexOf(document.activeElement);
     if (event.key === 'ArrowDown') {
@@ -289,7 +313,7 @@ function openPriorityPopover(trigger, hiddenNodes, zone) {
   openPopover = popover;
   openPopoverTrigger = trigger;
 
-  const firstItem = popover.querySelector('button:not(:disabled), select:not(:disabled)');
+  const firstItem = popover.querySelector('button:not(:disabled), select:not(:disabled), input:not(:disabled)');
   firstItem?.focus({ preventScroll: true });
 }
 
@@ -556,23 +580,30 @@ function getToolbarCandidates(toolbar) {
   const candidates = [];
   const lastToHide = [];
   const overflowFallback = [];
+  const colorFallback = [];
+  const isMobile = (window.innerWidth || 0) <= 760;
+  const protectedSel = isMobile
+    ? '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav'
+    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav';
   const children = [...toolbar.children].reverse();
   for (const el of children) {
-    if (el.matches('.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav')) {
+    if (el.matches(protectedSel)) {
       continue;
     }
     if (el.hidden) continue;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
-    if (el.matches('[data-action="studio-table"], [data-action="insert-table"], .color-tools, [data-action="formula"], .formula-tool')) {
+    if (el.matches('.color-tools')) {
+      colorFallback.push(el);
+    } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"], [data-action="formula"], .formula-tool')) {
       overflowFallback.push(el);
-    } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-editor-indent], [data-editor-spacing]')) {
+    } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-editor-indent], [data-editor-spacing], #doc-font, #doc-fontsize')) {
       lastToHide.push(el);
     } else {
       candidates.push(el);
     }
   }
-  return [...candidates, ...lastToHide, ...overflowFallback];
+  return [...candidates, ...lastToHide, ...overflowFallback, ...colorFallback];
 }
 
 function cleanupToolbarDividers(toolbar) {
@@ -616,12 +647,6 @@ function relayoutToolbar(toolbar) {
   });
 
   const moreBtn = ensureToolbarMoreButton(toolbar);
-  if ((window.innerWidth || 0) <= 760) {
-    moreBtn.hidden = true;
-    toolbar.classList.remove('is-priority-active');
-    return;
-  }
-
   moreBtn.hidden = true;
   toolbar.classList.add('is-priority-active');
 
