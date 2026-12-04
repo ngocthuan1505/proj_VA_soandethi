@@ -489,6 +489,7 @@ body.view-teacher .option-answer-btn.is-correct {
 .rubric-point-input:hover, .rubric-point-input:focus { border-color: var(--brand-border); background: #ffffff; }
 .marking-guide { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 28px; page-break-before: always; }
 .marking-guide h2 { text-align: center; font: 700 15pt var(--font-paper); margin: 0 0 20px; }
+.rubric-guide-actions { margin-top: 6px; }
 
 /* Thẻ bảng số liệu & ngữ liệu trích dẫn trên trang */
 .data-card {
@@ -656,7 +657,7 @@ html[data-theme="dark"] .paper .rubric-point-input {
 @media print {
   .paper-scroll { overflow: visible; padding: 0; background: #fff; }
   .paper, .document-page { border: 0; box-shadow: none; width: 100%; padding: 0; margin: 0; }
-  .q-actions, .q-more-actions, .q-matrix-bar, .add-question, .source-link, .question-citations, .citation-popover, .essay-rubric-link, .web-admin-header-toggle, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
+  .q-actions, .q-more-actions, .q-matrix-bar, .add-question, .source-link, .question-citations, .citation-popover, .essay-rubric-link, .rubric-guide-actions, .web-admin-header-toggle, .page-number, .page-separator, .empty-paper-canvas, .audio-player-controls audio { display: none !important; }
 }
 
 .paper.paginated-paper { width:var(--page-width,920px); }
