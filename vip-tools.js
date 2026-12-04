@@ -401,6 +401,13 @@ function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
 
+function formatViNumber(value, maxDigits = 4) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value ?? '');
+  const clean = Object.is(num, -0) || Math.abs(num) < 1e-12 ? 0 : num;
+  return clean.toLocaleString('vi-VN', {maximumFractionDigits: maxDigits});
+}
+
 export function filterQuestionBankItems(items, filters = {}) {
   const list = Array.isArray(items) ? items : [];
   const qNeedle = stripVietnameseDiacritics(filters.q || '');
@@ -723,7 +730,7 @@ export function computeClientAnalyticsSummary(exam) {
     issues.push({
       severity: 'warning',
       code: 'points_mismatch',
-      message: `Tổng điểm hiện tại là ${totalPoints} điểm (lệch ${pointsDelta > 0 ? '+' : ''}${pointsDelta} so với thang ${targetPoints} điểm).`,
+      message: `Tổng điểm hiện tại là ${formatViNumber(totalPoints, 2)} điểm (lệch ${pointsDelta > 0 ? '+' : ''}${formatViNumber(pointsDelta, 2)} so với thang ${formatViNumber(targetPoints, 2)} điểm).`,
       questionIndex: null,
     });
   }
@@ -997,7 +1004,7 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
               <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
               <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
               <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelLabel)}</span>
-              ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
+              ${pts ? `<span class="qbank-badge">${esc(formatViNumber(pts))} điểm</span>` : ''}
             </div>
           </div>
           <div class="qbank-card-actions">
@@ -1077,7 +1084,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
       if (!pct) return '';
       const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-      return `<span class="analytics-bar-seg" style="width:${pct}%;background:${color}" title="${esc(item.label)}: ${item.count} câu (${pct}%)"></span>`;
+      return `<span class="analytics-bar-seg" style="width:${pct}%;background:${color}" title="${esc(item.label)}: ${item.count} câu (${formatViNumber(pct, 1)}%)"></span>`;
     })
     .join('');
 
@@ -1087,7 +1094,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
       if (!pct) return '';
       const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-      const rect = `<rect x="${svgOffset.toFixed(2)}%" y="0" width="${pct.toFixed(2)}%" height="18" fill="${color}"><title>${esc(item.label)}: ${item.count} câu (${pct}%)</title></rect>`;
+      const rect = `<rect x="${svgOffset.toFixed(2)}%" y="0" width="${pct.toFixed(2)}%" height="18" fill="${color}"><title>${esc(item.label)}: ${item.count} câu (${formatViNumber(pct, 1)}%)</title></rect>`;
       svgOffset += pct;
       return rect;
     })
@@ -1115,7 +1122,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       return `<div class="analytics-ans-row">
         <b>${letter}</b>
         <div class="analytics-ans-track"><span style="width:${pct}%"></span></div>
-        <small>${count} (${pct}%)</small>
+        <small>${count} (${formatViNumber(pct, 1)}%)</small>
       </div>`;
     })
     .join('');
@@ -1217,7 +1224,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
   const sourceCoverageHTML = `<section class="analytics-section" data-analytics-source-coverage>
     <div class="analytics-sec-head">
       <h3>Độ phủ nguồn trích dẫn</h3>
-      <span class="analytics-badge ${scTone}">${scCited}/${scTotal} câu có trích nguồn (${scPct}%)</span>
+      <span class="analytics-badge ${scTone}">${scCited}/${scTotal} câu có trích nguồn (${formatViNumber(scPct, 1)}%)</span>
     </div>
     <div class="analytics-progress-track" aria-hidden="true"><div class="analytics-progress-fill ${scTone}" style="width:${scPct}%"></div></div>
     ${scSources.length ? `<div class="analytics-source-chips">${scSources.map((src) => `<span class="pill">${esc(src.label || src.name || src.docName || 'Nguồn đính kèm')}: <b>${Number(src.count ?? src.questionCount) || 0}</b> câu</span>`).join('')}</div>` : '<p class="hint">Chưa có câu hỏi nào gắn tài liệu nguồn trích dẫn.</p>'}
@@ -1284,7 +1291,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
             const q1Obj = Array.isArray(exam?.questions) ? exam.questions[q1] : null;
             const q2Obj = Array.isArray(exam?.questions) ? exam.questions[q2] : null;
             return `<div class="analytics-issue is-warning is-dup-row">
-              <span class="analytics-sev">${pct}%</span>
+              <span class="analytics-sev">${formatViNumber(pct, 1)}%</span>
               <span class="analytics-issue-msg">Câu ${q1 + 1} và Câu ${q2 + 1} có nội dung tương đồng cao</span>
               <div class="analytics-dup-actions">
                 <button type="button" class="analytics-jump analytics-jump-btn" data-action="jump-issue-question" data-q-index="${q1}"${q1Obj?.id ? ` data-q-id="${esc(q1Obj.id)}"` : ''} data-issue-code="duplicate_question">Xem Câu ${q1 + 1} →</button>
@@ -1305,7 +1312,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       </div>
       <div class="analytics-kpi ${ptsOk ? 'is-good' : 'is-warn'}">
         <small>Tổng điểm</small>
-        <strong>${esc(String(totalPts))}<span>/${esc(String(targetPts))}đ</span></strong>
+        <strong>${esc(formatViNumber(totalPts, 2))}<span>/${esc(formatViNumber(targetPts, 2))}đ</span></strong>
       </div>
       <div class="analytics-kpi ${estMin <= examMin ? 'is-good' : 'is-warn'}">
         <small>Thời lượng ước tính</small>
@@ -1329,8 +1336,8 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
               const code = LEVEL_SHORT[item.level ?? idx] || '';
               return `<div class="analytics-level-tile">
                 <div class="analytics-level-tile-head"><i style="background:${color}"></i><span>${esc(code)} · ${esc(item.label)}</span></div>
-                <div class="analytics-level-tile-val">${item.count} câu (${item.percent}%)</div>
-                <div class="analytics-level-tile-sub">${esc(String(round2(item.points ?? 0)))} điểm</div>
+                <div class="analytics-level-tile-val">${item.count} câu (${formatViNumber(item.percent ?? 0, 1)}%)</div>
+                <div class="analytics-level-tile-sub">${esc(formatViNumber(round2(item.points ?? 0), 2))} điểm</div>
               </div>`;
             })
             .join('')}
@@ -1341,11 +1348,11 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
           .map((item, idx) => {
             const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
             const code = LEVEL_SHORT[item.level ?? idx] || '';
-            return `<span class="analytics-legend-chip"><i style="background:${color}"></i><b>${esc(code)}</b> ${esc(item.label)}: ${item.count} câu (${item.percent}%)</span>`;
+            return `<span class="analytics-legend-chip"><i style="background:${color}"></i><b>${esc(code)}</b> ${esc(item.label)}: ${item.count} câu (${formatViNumber(item.percent ?? 0, 1)}%)</span>`;
           })
           .join('')}
       </div>
-      ${visibleTypes.length ? `<div class="analytics-type-chips">${visibleTypes.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(String(round2(t.points)))}đ` : ''}</span>`).join('')}</div>` : ''}
+      ${visibleTypes.length ? `<div class="analytics-type-chips">${visibleTypes.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(formatViNumber(round2(t.points), 2))}đ` : ''}</span>`).join('')}</div>` : ''}
     </section>
 
     <section class="analytics-section">
@@ -1725,7 +1732,7 @@ export function renderBankPreviewDrawerHTML(item) {
       ${q.rubric
         .map(
           (r, i) =>
-            `<div class="qb-preview-opt"><b>Ý ${i + 1}:</b> ${richTextHTML(r.text || '')} (${esc(String(r.points ?? ''))} đ)</div>`,
+            `<div class="qb-preview-opt"><b>Ý ${i + 1}:</b> ${richTextHTML(r.text || '')} (${esc(r.points !== '' && r.points != null && Number.isFinite(Number(r.points)) ? formatViNumber(r.points) : String(r.points ?? ''))} đ)</div>`,
         )
         .join('')}
     </div>`;
@@ -1740,7 +1747,7 @@ export function renderBankPreviewDrawerHTML(item) {
       <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
       <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
       <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelShort)} · ${esc(levelLabel)}</span>
-      ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
+      ${pts ? `<span class="qbank-badge">${esc(formatViNumber(pts))} điểm</span>` : ''}
     </div>
     ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
     <div class="qb-preview-section">
