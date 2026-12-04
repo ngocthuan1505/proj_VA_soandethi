@@ -346,13 +346,21 @@ th {
 }
 @media screen and (max-width: 820px) {
   .a4-sheet {
-    padding: 12mm;
+    padding: 10mm 10mm 12mm;
+    overflow-x: auto;
   }
   table {
-    font-size: 9.5pt;
+    font-size: 9pt;
   }
   th, td {
-    padding: 4px;
+    padding: 4px 3px;
+    overflow-wrap: break-word;
+  }
+  th:first-child, td:first-child, td.num, th:last-child, td.num:last-child {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+  td:not(.num):not(:first-child) {
     overflow-wrap: anywhere;
   }
   .math {
