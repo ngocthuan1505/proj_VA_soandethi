@@ -639,10 +639,12 @@ class ParsedGrid(list):
         *,
         merges: list[dict[str, Any]] | None = None,
         tables: list[dict[str, Any]] | None = None,
+        has_xml_table: bool | None = None,
     ) -> None:
         super().__init__(rows or [])
         self.merges: list[dict[str, Any]] = merges or []
         self.tables: list[dict[str, Any]] = tables or []
+        self.has_xml_table: bool | None = has_xml_table
 
 
 def _norm_header_token(text: str) -> str:
@@ -1833,7 +1835,9 @@ def decode_file(name, data_url):
                     raise ValueError
                 if ext == ".docx":
                     xml = ET.fromstring(z.read("word/document.xml"))
+                    has_xml_table = xml.find(".//" + W + "tbl") is not None
                     rows = _parse_docx_tables(xml)
+                    rows.has_xml_table = has_xml_table
                     text = "\n".join("\t".join(r) for r in rows)
                     if not text.strip():
                         text = "\n".join(_docx_paragraph_text(p) for p in xml.iter(W + "p"))
@@ -1864,6 +1868,28 @@ def decode_file(name, data_url):
     return rows, text, None
 
 
+_PLAIN_DOC_TEXT_EXTS = frozenset({".docx", ".txt", ".md", ".csv", ".tsv"})
+_MATRIX_OR_SPEC_SIGNAL_TOKENS = ("ma tran", "dac ta", "nhan biet", "thong hieu", "van dung")
+
+
+def _is_plain_prose_without_matrix(ext: str, rows: Any, text: str) -> bool:
+    """Phát hiện tệp DOCX/văn bản thường hoàn toàn không có bảng hay từ khóa ma trận."""
+    if ext not in _PLAIN_DOC_TEXT_EXTS:
+        return False
+    if ext == ".docx":
+        has_table = bool(rows) or bool(getattr(rows, "has_xml_table", False))
+    else:
+        multi_col_rows = sum(
+            1 for row in (rows or ()) if sum(1 for cell in row if str(cell).strip()) >= 2
+        )
+        pipe_rows = sum(1 for line in text.splitlines() if line.count("|") >= 2)
+        has_table = multi_col_rows >= 2 or pipe_rows >= 2
+    if has_table:
+        return False
+    norm_text = normalized(text)
+    return not any(token in norm_text for token in _MATRIX_OR_SPEC_SIGNAL_TOKENS)
+
+
 async def read_matrix(request, call):
     document = None
     if "data" in request:
@@ -1884,6 +1910,15 @@ async def read_matrix(request, call):
     if result:
         extra = {"manualEditSuggested": True} if result.get("warnings") else {}
         return {**result, **extra, "method": "python_table", "sentToAI": False}
+    if "data" in request:
+        ext = Path(str(request.get("name") or "")).suffix.lower()
+        if _is_plain_prose_without_matrix(ext, rows, text):
+            raise AIError(
+                "invalid_matrix",
+                "Không tìm thấy bảng ma trận trong tệp này (có vẻ là văn bản thông thường). "
+                "Hãy chọn đúng tệp bảng ma trận DOCX, XLSX, CSV, PDF hoặc ảnh.",
+                http_status=400,
+            )
     if not result and request.get("consent") is not True and _is_spec_only_table(rows, text):
         raise AIError(
             "spec_only_matrix",
