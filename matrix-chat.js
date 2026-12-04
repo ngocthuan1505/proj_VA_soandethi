@@ -282,10 +282,13 @@ function matrixForm(c,flow){
  const readButton=filePanel.querySelector('[data-read-matrix-file]'),fileStatus=filePanel.querySelector('[data-matrix-file-status]');
  filePanel.after(fileStatus);fileStatus.className='hint';
  filePanel.querySelector('[data-matrix-file-consent]').style.cssText='width:auto;flex:0 0 auto;margin:4px 0 0';
+ let readingMatrixFile=false;
  readButton.onclick=async()=>{
+  if(readingMatrixFile||flow.readingMatrixFile||readButton.disabled)return;
   const file=filePanel.querySelector('[data-matrix-file]').files[0];
   if(!file){fileStatus.textContent='Chọn file ma trận trước.';return;}
   if(file.size>15*1024*1024){fileStatus.textContent='Tệp tối đa 15 MB.';return;}
+  readingMatrixFile=true;flow.readingMatrixFile=true;
   readButton.disabled=true;fileStatus.textContent='Đang đọc file ma trận…';
   try{
    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
@@ -294,7 +297,7 @@ function matrixForm(c,flow){
    if(c.exam().id!==flow.examId||!form.isConnected)throw Error('Đã chuyển đề hoặc đóng bảng. Chọn lại tệp ở đúng đề.');
    if(flow.fileURL)URL.revokeObjectURL(flow.fileURL);flow.fileURL=URL.createObjectURL(file);flow.rows=result.matrix;flow.reverseReport=null;clearReverseMatrixReport(flow.examId);flow.metadata=result.metadata;flow.notes=result.notes;flow.fromFile=true;flow.autoPreview=true;matrixForm(c,flow);const currentStatus=flow.root.querySelector('[data-matrix-file-status]');currentStatus.textContent=`Đã đọc ${result.count} câu/ý · ${result.sentToAI?'có gửi AI':'xử lý tại máy'}. Xem bảng, chọn thông tin đề và xác nhận trước khi sinh.`;return;
   }catch(error){fileStatus.textContent=error.message;}
-  finally{readButton.disabled=false;}
+  finally{readingMatrixFile=false;flow.readingMatrixFile=false;readButton.disabled=false;}
  };
  form.querySelector('[data-add-row]').onclick=()=>form.querySelector('[data-rows]').insertAdjacentHTML('beforeend',rowHTML({topic:'',targets:[0,0,0]}));
  form.onclick=event=>{if(event.target.closest('[data-remove-row]'))event.target.closest('fieldset').remove();};

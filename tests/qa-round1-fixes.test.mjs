@@ -160,7 +160,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     await capInput.fill('Đồ thị mẫu PNG');
     await page.click('#table-form button[type="submit"]');
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.waitForSelector('.paper .question:first-child .inserted-table img.cell-image');
+    await q1Card.locator('.inserted-table img.cell-image').waitFor({state: 'visible'});
 
     const stateAfterTable = await (await fetch(`${base}/api/kv?key=state`)).json();
     const savedExam1 = stateAfterTable.value.exams.find((x) => x.id === exam.id);
