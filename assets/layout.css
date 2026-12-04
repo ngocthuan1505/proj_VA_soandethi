@@ -4679,6 +4679,9 @@ html[data-theme="dark"] .home-view {
   dialog#dialog #audio-attach-form .modal-foot button {
     min-height: 38px;
   }
+  .export-header-fields { grid-template-columns: 1fr; }
+  .export-header-fields > label,
+  .export-header-fields input { min-width: 0; width: 100%; }
 }
 .q-passage-details { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .q-passage-details > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
