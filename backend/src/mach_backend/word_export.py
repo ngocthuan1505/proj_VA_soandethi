@@ -27,6 +27,7 @@ from mach_backend.page_geometry import page_geometry
 from mach_backend.rich_patch import project
 
 MATH = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.S)
+INLINE_CODE = re.compile(r"(`[^`\n]+`)")
 FONTS = {
     "Times New Roman",
     "Arial",
@@ -41,6 +42,56 @@ FONTS = {
     "Garamond",
     "Palatino Linotype",
 }
+
+
+def inline_code_parts(text: str) -> list[tuple[bool, str]]:
+    """Tách đoạn mã nội dòng `...` (cặp backtick cùng dòng) khỏi văn bản thường."""
+    if not text:
+        return [(False, "")]
+    parts: list[tuple[bool, str]] = []
+    for idx, chunk in enumerate(INLINE_CODE.split(text)):
+        if not chunk:
+            continue
+        is_code = idx % 2 == 1 and len(chunk) >= 2 and chunk.startswith("`") and chunk.endswith("`")
+        parts.append((is_code, chunk[1:-1] if is_code else chunk))
+    return parts or [(False, "")]
+
+
+def _apply_run_marks(p: Any, run: Any, marks: list[dict[str, Any]], bold: bool) -> None:
+    """Áp định dạng văn bản, màu sắc, tô sáng và liên kết lên một run Word."""
+    if bold:
+        run.bold = True
+    for mark in marks:
+        t, attrs = mark["type"], mark.get("attrs", {})
+        if t in {"bold", "italic", "underline", "strike"}:
+            setattr(run.font, t, True)
+        elif t == "textStyle":
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
+                run.font.color.rgb = RGBColor.from_string(attrs["color"][1:])
+            if attrs.get("fontFamily") in FONTS:
+                run.font.name = attrs["fontFamily"]
+            if match := re.fullmatch(r"(\d{1,2}(?:\.\d)?)(pt|px)", str(attrs.get("fontSize", ""))):
+                run.font.size = Pt(
+                    min(72, max(6, float(match[1]) * (0.75 if match[2] == "px" else 1)))
+                )
+        elif t == "highlight":
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
+                shade = OxmlElement("w:shd")
+                shade.set(qn("w:val"), "clear")
+                shade.set(qn("w:fill"), attrs["color"][1:])
+                run._r.get_or_add_rPr().append(shade)
+        elif t == "link":
+            href = attrs.get("href", "")
+            if not re.match(r"^https?://", href, re.I):
+                raise AIError("invalid_link", "Liên kết trong đề chưa hợp lệ.")
+            link = OxmlElement("w:hyperlink")
+            link.set(qn("r:id"), p.part.relate_to(href, RT.HYPERLINK, is_external=True))
+            link.append(run._r)
+            p._p.append(link)
+        else:
+            raise AIError("unsupported_document", "Định dạng chưa hỗ trợ: " + str(t))
+
+
 ALIGN = {
     "left": WD_ALIGN_PARAGRAPH.LEFT,
     "center": WD_ALIGN_PARAGRAPH.CENTER,
@@ -822,40 +873,11 @@ class WordWriter:
             if is_math:
                 p._p.append(parse_xml(ET.tostring(omml(self.assets["math"][value]))))
                 continue
-            run = p.add_run(value.replace(r"\$", "$"))
-            if bold:
-                run.bold = True
-            for mark in marks:
-                t, attrs = mark["type"], mark.get("attrs", {})
-                if t in {"bold", "italic", "underline", "strike"}:
-                    setattr(run.font, t, True)
-                elif t == "textStyle":
-                    if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
-                        run.font.color.rgb = RGBColor.from_string(attrs["color"][1:])
-                    if attrs.get("fontFamily") in FONTS:
-                        run.font.name = attrs["fontFamily"]
-                    if match := re.fullmatch(
-                        r"(\d{1,2}(?:\.\d)?)(pt|px)", str(attrs.get("fontSize", ""))
-                    ):
-                        run.font.size = Pt(
-                            min(72, max(6, float(match[1]) * (0.75 if match[2] == "px" else 1)))
-                        )
-                elif t == "highlight":
-                    if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
-                        shade = OxmlElement("w:shd")
-                        shade.set(qn("w:val"), "clear")
-                        shade.set(qn("w:fill"), attrs["color"][1:])
-                        run._r.get_or_add_rPr().append(shade)
-                elif t == "link":
-                    href = attrs.get("href", "")
-                    if not re.match(r"^https?://", href, re.I):
-                        raise AIError("invalid_link", "Liên kết trong đề chưa hợp lệ.")
-                    link = OxmlElement("w:hyperlink")
-                    link.set(qn("r:id"), p.part.relate_to(href, RT.HYPERLINK, is_external=True))
-                    link.append(run._r)
-                    p._p.append(link)
-                else:
-                    raise AIError("unsupported_document", "Định dạng chưa hỗ trợ: " + str(t))
+            for is_code, chunk_text in inline_code_parts(value.replace(r"\$", "$")):
+                run = p.add_run(chunk_text)
+                if is_code:
+                    run.font.name = "Consolas"
+                _apply_run_marks(p, run, marks, bold)
 
     def numbered(self, start, bullet):
         root = self.doc.part.numbering_part.element
