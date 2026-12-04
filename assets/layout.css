@@ -4313,10 +4313,14 @@ header.top.is-priority-compact .account-control .studio-account-text {
   font-size: 12px;
   color: var(--ink-muted);
 }
-.priority-more-select-row select {
+.priority-more-select-row select,
+.priority-more-select-row input[type="number"] {
   max-width: 140px;
   padding: 4px 6px;
   font-size: 12px;
+}
+.priority-more-select-row input[type="number"] {
+  width: 72px;
 }
 
 .home-top .header-title {
@@ -4667,6 +4671,37 @@ html[data-theme="dark"] .home-view {
     overflow-x: auto;
     overflow-y: hidden;
   }
+  .editor-toolbar.is-priority-active {
+    overflow-x: hidden;
+    padding: 0 3px;
+    gap: 2px;
+  }
+  .editor-toolbar.is-priority-active .toolgroup { gap: 1px; }
+  .editor-toolbar.is-priority-active button.tool:not(.media-tool):not(.priority-more-toolbar-btn) {
+    width: 28px;
+    min-width: 28px;
+    height: 34px;
+    min-height: 34px;
+    padding: 2px;
+  }
+  .editor-toolbar.is-priority-active #zoom {
+    width: 44px;
+    max-width: 44px;
+    height: 32px;
+    min-height: 32px;
+    padding: 2px;
+    font-size: 11px;
+  }
+  .editor-toolbar.is-priority-active .color-tools { gap: 1px; height: 28px; }
+  .editor-toolbar.is-priority-active .color-tools label { width: 22px; height: 28px; }
+  .editor-toolbar.is-priority-active .color-tools label:last-child::after { left: 3px; width: 16px; }
+  .editor-toolbar.is-priority-active > button.priority-more-toolbar-btn {
+    width: 28px;
+    min-width: 28px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
   .editor-toolbar .toolgroup { flex-wrap: nowrap; }
   .editing-bar .ux-view-tabs { order: 1; flex: 0 0 auto; }
   .workspace > .main { flex: 1 1 auto; }
@@ -4855,7 +4890,7 @@ header.top.document-header{position:relative;height:76px;min-height:76px;align-i
 .mach .workspace .sidebar-title{font-size:16px;font-weight:500;}
 .mach .workspace .side-content{padding:12px 16px 20px;}
 .mach .workspace .outline-item{display:flex;align-items:center;gap:12px;padding:11px 16px;min-height:46px;border-radius:26px;}
-.mach .workspace .outline-item .outline-title{font-size:14px;font-weight:400;}
+.mach .workspace .outline-item .outline-title{font-size:14px;font-weight:400;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;line-height:1.35;}
 .mach .workspace .outline-item.active,.mach .workspace .outline-item.in-view{background:#d3e3fd;color:#084da5;}
 .mach .workspace .outline-item.active .outline-title,.mach .workspace .outline-item.in-view .outline-title{color:#084da5;font-weight:600;}
 .outline-document-icon{width:19px;height:19px;flex:none;color:#58616c;}

@@ -23,7 +23,7 @@ export function validateMatrixRows(rows){
   if(count>40){
    const fixedP20=fixed*5;
    if((automatic&&200-fixedP20<automatic)||(!automatic&&fixedP20!==200))throw Error('Tổng điểm cần đúng 10; mỗi câu ít nhất 0,05.');
-  }else if((automatic&&40-fixed<automatic)||(!automatic&&fixed!==40))throw Error('Tổng điểm cần đúng 10; mỗi câu ít nhất 0,25.');
+  }else if((automatic&&40-fixed<automatic)||(!automatic&&fixed!==40))throw Error('Tổng điểm cần đúng 10,00; bước điểm hỗ trợ từ 0,05 đ/câu.');
   return rows;
  }
  const keys=new Set();let commonQ=0,commonFixed=0,commonAuto=0;
