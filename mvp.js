@@ -327,8 +327,12 @@ function workflowStripHTML(e){
  const qCount=e.questions.length,approved=e.questions.filter(isApproved).length;
  return `<nav class="workflow-strip" aria-label="Quy trình đề"><div class="wf-steps">${btn('workflow-edit',`${c.icon('file')}<b>Đề gốc</b>${qCount?`<small>${approved}/${qCount}</small>`:''}`,'wf-step wf-step-edit is-active')}${btn('workflow-sources',`<b>Nguồn</b>${srcCount?`<small>${attached||srcCount}</small>`:''}`,'wf-step'+(attached?' is-done':''))}${btn('workflow-matrix',`<b>Ma trận</b>${e.matrixConfirmed?'<small>✓</small>':''}`,'wf-step'+(e.matrixConfirmed?' is-done':''))}${btn('workflow-export',`${c.icon('grid')}<b>Tạo mã đề</b>`,'wf-step wf-step-export')}${btn('question-bank','<b>Ngân hàng</b>','wf-step wf-step-vip','title="Mở Ngân hàng câu hỏi thông minh"')}${btn('exam-analytics','<b>Phân tích</b>','wf-step wf-step-vip','title="Phân tích chất lượng & Ma trận đề"')}</div></nav>`;
 }
+function formatViPoints(points){
+ const num=Number(points);
+ return Number.isFinite(num)?num.toLocaleString('vi-VN'):String(points??'');
+}
 function renderQuestionAssets(){
- document.querySelectorAll('.question').forEach(el=>{const q=c.qget(el.dataset.q);el.classList.toggle('page-break',!!q.pageBreak);el.querySelector('.q-label').textContent=`${q.type==='essay'?'Bài':'Câu'} ${current().questions.indexOf(q)+1}${q.points?' ('+q.points+' điểm)':''}.`;el.querySelector('.question-assets')?.remove();const assets=document.createElement('div');assets.className='question-assets';assets.innerHTML=equationHTML(q,katex)+questionTablesHTML(q,btn)+(q.images||[]).map(im=>`<figure><img src="${esc(im.data)}" alt="${esc(im.caption||'Hình câu hỏi')}"><figcaption>${esc(im.caption||'')} ${btn('edit-image','Sửa hình','tiny-btn',`data-id="${q.id}" data-image="${im.id}"`)}</figcaption></figure>`).join('');const anchor=el.querySelector('.question-audio-card,.options,.essay-answer,.answer-area');if(anchor)anchor.before(assets);else el.append(assets);});
+ document.querySelectorAll('.question').forEach(el=>{const q=c.qget(el.dataset.q);el.classList.toggle('page-break',!!q.pageBreak);el.querySelector('.q-label').textContent=`${q.type==='essay'?'Bài':'Câu'} ${current().questions.indexOf(q)+1}${q.points?' ('+formatViPoints(q.points)+' điểm)':''}.`;el.querySelector('.question-assets')?.remove();const assets=document.createElement('div');assets.className='question-assets';assets.innerHTML=equationHTML(q,katex)+questionTablesHTML(q,btn)+(q.images||[]).map(im=>`<figure><img src="${esc(im.data)}" alt="${esc(im.caption||'Hình câu hỏi')}"><figcaption>${esc(im.caption||'')} ${btn('edit-image','Sửa hình','tiny-btn',`data-id="${q.id}" data-image="${im.id}"`)}</figcaption></figure>`).join('');const anchor=el.querySelector('.question-audio-card,.options,.essay-answer,.answer-area');if(anchor)anchor.before(assets);else el.append(assets);});
 }
 function syncWorkflowStrip(){if(!c)return;const strip=$('.main-footer .workflow-strip')||$('.workflow-strip');if(!strip)return;strip.outerHTML=workflowStripHTML(current());}
 function checkedLibraryExamIds(dialog){
@@ -579,32 +583,41 @@ async function loadExportPreflight(examSnapshot){
   latestExportPreflight={examId:examSnapshot.id,revision:examSnapshot.revision,report};
   const align=report.pageBreakAlignment||{},ocr=report.ocrReviewItems||[],blocking=report.blockingIssues||[],warnings=report.warnings||[];
   const rawMismatches=Array.isArray(align.pageMismatches)?align.pageMismatches:[];
+  const explicitBreaks=Array.isArray(align.explicitPageBreakOrdinals)?align.explicitPageBreakOrdinals:[];
+  const oversizePages=Array.isArray(align.oversizePages)?align.oversizePages:[];
+  const isTeacherView=Boolean(c?.isTeacher?.());
   const mismatchMessages=rawMismatches.map(m=>m.message||`Câu ${m.ordinal}: bàn soạn trang ${m.editorPage} / dự kiến ${align.paperLabel||'A4 dọc'} trang ${m.estimatedA4Page}`);
   const icIssues=[...blocking,...warnings].filter(issue=>['independent_check_mismatch','independent_check_inconclusive'].includes(String(issue?.code||issue?.type||'')));
   const icMismatchCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_mismatch').length;
   const icInconclusiveCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_inconclusive').length;
-  const hasPageOrOcr=Boolean(mismatchMessages.length||(align.oversizePages&&align.oversizePages.length)||ocr.length||[...blocking,...warnings].some(issue=>/page|break|ocr|source|overflow/i.test(String(issue?.code||issue?.type||''))));
-  const statusClass=!report.ready?'preflight-status-block':report.needsAttention?'preflight-status-warn':'preflight-status-ok';
+  const hasRealPageIssue=Boolean((explicitBreaks.length&&rawMismatches.length)||oversizePages.length||blocking.some(issue=>/page|break|ocr|source|overflow/i.test(String(issue?.code||issue?.type||''))));
+  const hasOcrIssue=Boolean(ocr.length||warnings.some(issue=>/ocr|source|oversize|overflow/i.test(String(issue?.code||issue?.type||''))));
+  const hasPageOrOcr=hasRealPageIssue||hasOcrIssue;
+  const isPageMismatchWarning=issue=>String(issue?.code||issue?.type||'')==='page_break_mismatch';
+  const effectiveWarnings=hasRealPageIssue?warnings:warnings.filter(issue=>!isPageMismatchWarning(issue));
+  const showAttention=Boolean(report.ready&&(effectiveWarnings.length||ocr.length||(report.needsAttention&&!rawMismatches.length)));
+  const statusClass=!report.ready?'preflight-status-block':showAttention?'preflight-status-warn':'preflight-status-ok';
   let statusLabel='Bản in đạt kiểm tra cơ bản';
   if(!report.ready){
    statusLabel=`Có ${blocking.length} lỗi cần sửa trước khi in`;
-  }else if(report.needsAttention){
+  }else if(showAttention){
    if(hasPageOrOcr&&icIssues.length)statusLabel='Cần rà soát ngắt trang/OCR và đối chiếu đáp án độc lập';
    else if(icMismatchCount&&icInconclusiveCount)statusLabel=`Có ${icMismatchCount} câu lệch đối chiếu & ${icInconclusiveCount} câu chưa đủ căn cứ`;
    else if(icMismatchCount)statusLabel=`Có ${icMismatchCount} câu lệch đối chiếu độc lập`;
    else if(icInconclusiveCount)statusLabel=`Có ${icInconclusiveCount} câu chưa đủ căn cứ đối chiếu`;
    else if(hasPageOrOcr)statusLabel='Cần rà soát ngắt trang / OCR trước khi in';
-   else statusLabel=`Có ${warnings.length||1} cảnh báo cần rà soát trước khi in`;
+   else statusLabel=`Có ${effectiveWarnings.length||1} cảnh báo cần rà soát trước khi in`;
   }
-  const isTeacherView=Boolean(c?.isTeacher?.());
   const editorText=align.editorPageCount!=null?`Bàn soạn: ${align.editorPageCount} trang${isTeacherView?' (đang mở Đáp án · GV)':''} · `:'';
   const paperLabel=align.paperLabel||'A4 dọc';
-  const pageLine=`${editorText}Dự kiến ${paperLabel}: ${align.estimatedPageCount??align.estimatedA4PageCount??0} trang${align.explicitPageBreakOrdinals?.length?` · Ngắt trang tay trước câu ${align.explicitPageBreakOrdinals.join(', ')}`:''}${align.oversizePages?.length?` · Trang vượt khổ ${paperLabel}: ${align.oversizePages.join(', ')}`:''}`;
-  const seenIssues=new Set(mismatchMessages);
-  const mismatchHtml=rawMismatches.length?`<ul class="preflight-list">${rawMismatches.slice(0,5).map((m,idx)=>renderPreflightIssueItemHTML({...m,message:mismatchMessages[idx]},examSnapshot)).join('')}</ul>`:'';
+  const pageLine=`${editorText}Dự kiến ${paperLabel}: ${align.estimatedPageCount??align.estimatedA4PageCount??0} trang${explicitBreaks.length?` · Ngắt trang tay trước câu ${explicitBreaks.join(', ')}`:''}${oversizePages.length?` · Trang vượt khổ ${paperLabel}: ${oversizePages.join(', ')}`:''}`;
+  const seenIssues=new Set(hasRealPageIssue?mismatchMessages:[]);
+  const mismatchHtml=hasRealPageIssue&&rawMismatches.length
+   ?`<ul class="preflight-list">${rawMismatches.slice(0,5).map((m,idx)=>renderPreflightIssueItemHTML({...m,message:mismatchMessages[idx]},examSnapshot)).join('')}</ul>`
+   :(!hasRealPageIssue&&rawMismatches.length?`<p class="hint">Thông tin tham khảo: Số trang trên bàn soạn${isTeacherView?' (đang hiện đáp án & lời giải GV)':''} chỉ mang tính xem trước; bản in ${paperLabel} tự ngắt gọn ${align.estimatedPageCount??align.estimatedA4PageCount??0} trang.</p>`:'');
   const ocrHtml=ocr.length?`<div class="preflight-ocr"><b>Thành phần OCR / nguồn cần giáo viên duyệt (${ocr.length}):</b><ul class="preflight-list">${ocr.slice(0,6).map(item=>renderPreflightIssueItemHTML({...item,actionTarget:item?.actionTarget||'source'},examSnapshot)).join('')}</ul></div>`:'<p class="hint">Không có vùng OCR chưa duyệt cần gắn cờ.</p>';
   const icCheckHtml=icIssues.length?`<div class="preflight-check-warnings"><b>Đối chiếu giải độc lập (${icIssues.length}):</b><ul class="preflight-list">${icIssues.slice(0,6).map(item=>{if(item?.message)seenIssues.add(item.message);return renderPreflightIssueItemHTML({...item,actionTarget:item?.actionTarget||'independent'},examSnapshot,'Cần rà soát kết quả giải độc lập.');}).join('')}</ul></div>`:'';
-  const uniqueIssues=[...blocking,...warnings].filter(issue=>issue?.message&&!seenIssues.has(issue.message)&&(seenIssues.add(issue.message),true));
+  const uniqueIssues=[...blocking,...effectiveWarnings].filter(issue=>issue?.message&&!seenIssues.has(issue.message)&&(seenIssues.add(issue.message),true));
   const issuesHtml=uniqueIssues.length?`<ul class="preflight-list">${uniqueIssues.slice(0,6).map(issue=>renderPreflightIssueItemHTML(issue,examSnapshot)).join('')}</ul>`:'';
   panel.dataset.preflightLoaded='true';
   panel.dataset.preflightReady=String(Boolean(report.ready));
