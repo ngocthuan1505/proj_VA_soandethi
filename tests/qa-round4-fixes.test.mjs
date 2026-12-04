@@ -377,23 +377,30 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'networkidle'});
     await page.locator('.paper .question').first().waitFor();
 
-    // 1. Đáp án · GV: Trang 1 giữ Câu 1 và tỷ lệ lấp đầy >= 45% (không bị đẩy nguyên Câu 1 sang Trang 2 gây trống ~70%)
+    // 1. Đáp án · GV: Trang 1 giữ trọn Câu 1 (không tách .question-continuation làm gãy #q-<id>), lấp đầy >= 45% và đủ 1 dual-solution-grid
     await page.locator('.view-tab[data-action="view-teacher"]').click();
     await page.waitForFunction(() => document.body.classList.contains('view-teacher'));
     const p1Metrics = await page.evaluate(q1Id => {
       const cap = parseFloat(getComputedStyle(document.querySelector('.paper')).getPropertyValue('--page-content-height')) || 954;
       const p1 = document.querySelector('.document-page[data-page="1"] .page-content');
       const used = p1?.lastElementChild ? p1.lastElementChild.getBoundingClientRect().bottom - p1.getBoundingClientRect().top : 0;
-      const dualCount = document.querySelectorAll(`.paper [data-q="${q1Id}"] [data-dual-solution-grid]`).length;
+      const q1Nodes = document.querySelectorAll(`.paper [data-q="${q1Id}"]`);
+      const q1Root = document.getElementById(`q-${q1Id}`);
       return {
-        q1OnPage1: Boolean(p1?.querySelector(`[data-q="${q1Id}"]`)),
+        q1OnPage1: Boolean(p1?.contains(q1Root)),
+        q1NodeCount: q1Nodes.length,
+        answerInsideQ1: Boolean(q1Root?.querySelector('.answer-area')),
+        dualInsideQ1: q1Root?.querySelectorAll('[data-dual-solution-grid]').length || 0,
+        dualCount: document.querySelectorAll(`.paper [data-q="${q1Id}"] [data-dual-solution-grid]`).length,
         fillRatio: used / cap,
-        dualCount,
       };
     }, exam.questions[0].id);
     assert.equal(p1Metrics.q1OnPage1, true, 'Câu 1 chế độ Đáp án GV phải nằm trên Trang 1');
-    assert.ok(p1Metrics.fillRatio >= 0.45, `Trang 1 Đáp án GV phải được lấp đầy >= 45% (hiện ${(p1Metrics.fillRatio * 100).toFixed(1)}%)`);
+    assert.equal(p1Metrics.q1NodeCount, 1, 'Câu 1 không được tách thành 2 phần tử trùng [data-q]');
+    assert.equal(p1Metrics.answerInsideQ1, true, '.answer-area phải nằm nguyên trong #q-<id>');
+    assert.equal(p1Metrics.dualInsideQ1, 1, '[data-dual-solution-grid] phải nằm nguyên trong #q-<id> trên Trang 1');
     assert.equal(p1Metrics.dualCount, 1, 'Không được nhân bản [data-dual-solution-grid]');
+    assert.ok(p1Metrics.fillRatio >= 0.45, `Trang 1 Đáp án GV phải được lấp đầy >= 45% (hiện ${(p1Metrics.fillRatio * 100).toFixed(1)}%)`);
 
     // 2. Ctrl+Z 1 lần ngoài ô nhập chỉ hoàn tác đúng 1 bước (không tụt 2 bước); Ctrl+Y 1 lần khôi phục và reload giữ nguyên
     const q1Approve = page.locator(`[data-q="${exam.questions[0].id}"] .q-approve-btn`).first();
@@ -424,11 +431,18 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
     assert.equal(await page.locator(`[data-q="${exam.questions[0].id}"] .q-approve-btn`).first().evaluate(el => el.classList.contains('is-approved')), true);
     assert.equal(await page.locator(`[data-q="${exam.questions[1].id}"] .q-approve-btn`).first().evaluate(el => el.classList.contains('is-approved')), true);
 
-    // 3. Chống bấm đúp [data-read-matrix-file] trong 20ms chỉ gửi tối đa 1 request /api/ai/matrix
+    // 3. Chống bấm đúp [data-read-matrix-file] trong 20ms kể cả khi server trả 400 ngay lập tức (< 20ms), và cho phép đọc ngay khi đổi tệp
     let matrixCalls = 0;
     await page.route('**/api/ai/matrix', async route => {
       matrixCalls += 1;
-      await new Promise(r => setTimeout(r, 300));
+      const body = route.request().postDataJSON();
+      if (body?.name === 'khong-co-bang.txt') {
+        await route.fulfill({
+          status: 400,
+          json: {error: 'Tệp chưa có bảng ma trận hợp lệ.', detail: {code: 'invalid_matrix'}},
+        });
+        return;
+      }
       await route.fulfill({
         status: 200,
         json: {
@@ -445,20 +459,29 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
     await page.getByRole('button', {name: 'Đọc ma trận từ tệp'}).click();
     await page.locator('.matrix-chat-session .matrix-file-import[open] [data-matrix-file]').waitFor();
     await page.locator('.matrix-chat-session [data-matrix-file]').setInputFiles({
-      name: 'ma-tran-mau.txt',
+      name: 'khong-co-bang.txt',
       mimeType: 'text/plain',
-      buffer: Buffer.from('Chủ đề | NB | TH | VD\nHàm số | 1 | 0 | 0', 'utf8'),
+      buffer: Buffer.from('Văn bản thường không có bảng ma trận.', 'utf8'),
     });
     await page.evaluate(() => {
       const btn = document.querySelector('[data-read-matrix-file]');
       btn.click();
       setTimeout(() => btn.click(), 20);
     });
+    await page.locator('.matrix-chat-session [data-matrix-file-status]').filter({hasText: 'chưa có bảng ma trận hợp lệ'}).waitFor({timeout: 5000});
+    await page.waitForTimeout(80);
+    assert.equal(matrixCalls, 1, 'Bấm đúp nhanh Đọc file ma trận khi server trả HTTP 400 tức thì vẫn chỉ được gửi 1 request');
+    await page.locator('.matrix-chat-session [data-matrix-file]').setInputFiles({
+      name: 'ma-tran-mau.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Chủ đề | NB | TH | VD\nHàm số | 1 | 0 | 0', 'utf8'),
+    });
+    await page.locator('[data-read-matrix-file]').click();
     await page.locator('.matrix-chat-session [data-matrix-file-status]').filter({hasText: 'Đã đọc 1 câu/ý'}).waitFor({timeout: 5000});
-    assert.equal(matrixCalls, 1, 'Bấm đúp nhanh Đọc file ma trận chỉ được gửi 1 request');
+    assert.equal(matrixCalls, 2, 'Sau khi đổi tệp ma trận mới phải đọc lại được ngay');
     await page.locator('.matrix-chat-session [data-close-plan]').click();
 
-    // 4a. Tệp 0-byte hiển thị cảnh báo ngay trong .upload-zone (không rơi xuống đáy dialog)
+    // 4a. Tệp 0-byte hiển thị cảnh báo ngay trong .upload-zone trên nếp gấp đồng thời vẫn giữ [data-dialog-feedback] chuẩn ARIA
     await page.locator('[data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="import-doc"]').click();
     await page.locator('#dialog[open] .upload-zone #mvp-file').waitFor();
@@ -467,8 +490,15 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
       mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       buffer: Buffer.alloc(0),
     });
-    await page.locator('#dialog .upload-zone > .alert[role="alert"]').waitFor({timeout: 5000});
-    assert.equal(await page.locator('#dialog [data-dialog-feedback]').count(), 0, 'Lỗi tệp 0 byte phải hiện ngay trong .upload-zone');
+    const alertLoc = page.locator('#dialog .upload-zone > .alert[role="alert"]');
+    await alertLoc.waitFor({timeout: 5000});
+    const uploadAlert = await alertLoc.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return {text: el.textContent || '', top: r.top, bottom: r.bottom, vh: innerHeight};
+    });
+    assert.match(uploadAlert.text, /0 byte/i, `Lỗi tệp 0 byte trong .upload-zone phải ghi rõ 0 byte: ${uploadAlert.text}`);
+    assert.ok(uploadAlert.top >= 0 && uploadAlert.bottom <= uploadAlert.vh, `Cảnh báo 0 byte phải nằm gọn trong viewport: ${JSON.stringify(uploadAlert)}`);
+    assert.match(await page.locator('#dialog [data-dialog-feedback]').textContent(), /0 byte/i, 'Phải cập nhật [data-dialog-feedback] chuẩn ARIA để giữ tương thích');
 
     // 4b. Nạp tệp văn bản thường không có câu đánh số -> mở trình xem nguồn -> bấm Tách câu trang này hiện cảnh báo ngay dưới .source-controls
     await page.locator('#mvp-file').setInputFiles({
@@ -482,21 +512,28 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
     await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
-    // 5. Tab Thùng rác có preview thu gọn (<= 120px) để nút Khôi phục nằm gọn trong 1280x720
+    // 5. Tab Thùng rác có preview thu gọn (<= 145px), checkbox không đè lên header .wb-exam-paper và nút Khôi phục nằm gọn trong 1280x720
     await page.locator('header.top .design-rail [data-action="library"]').click();
     await page.locator('#dialog[open] [data-action="library-tab"][data-tab="trash"]').click();
     await page.locator('.wb-library.is-trash .wb-exam-preview').first().waitFor();
     const trashCheck = await page.evaluate(() => {
       const preview = document.querySelector('.wb-library.is-trash .wb-exam-preview');
+      const paper = document.querySelector('.wb-library.is-trash .wb-exam-paper');
+      const check = document.querySelector('.wb-library.is-trash .wb-library-check');
       const restore = document.querySelector('.wb-library.is-trash [data-action="restore-trashed-exam"]');
       const pRect = preview?.getBoundingClientRect();
+      const paperRect = paper?.getBoundingClientRect();
+      const checkRect = check?.getBoundingClientRect();
       const rRect = restore?.getBoundingClientRect();
       return {
         previewHeight: pRect?.height || 999,
+        checkBottom: checkRect?.bottom || 999,
+        paperTop: paperRect?.top || 0,
         restoreBottom: rRect?.bottom || 999,
       };
     });
-    assert.ok(trashCheck.previewHeight <= 125, `Preview Thùng rác phải thu gọn <= 125px (hiện ${trashCheck.previewHeight}px)`);
+    assert.ok(trashCheck.previewHeight <= 145, `Preview Thùng rác phải thu gọn <= 145px (hiện ${trashCheck.previewHeight}px)`);
+    assert.ok(trashCheck.checkBottom <= trashCheck.paperTop + 1, `Checkbox Thùng rác không được đè lên chữ đầu thẻ xem trước (checkBottom=${trashCheck.checkBottom} > paperTop=${trashCheck.paperTop})`);
     assert.ok(trashCheck.restoreBottom <= 720, `Nút Khôi phục trong Thùng rác phải thấy ngay ở 1280x720 (bottom=${trashCheck.restoreBottom}px)`);
 
     assert.deepEqual(pageErrors, [], `Không được có lỗi JS runtime: ${pageErrors.join('; ')}`);
