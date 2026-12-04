@@ -438,8 +438,11 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     // Bấm đúp nút backup-local chỉ tải 1 tệp
     const downloads = [];
     page.on('download', (d) => downloads.push(d.suggestedFilename()));
-    await page.locator('#dialog [data-action="backup-local"]').dblclick();
-    await page.waitForTimeout(500);
+    await Promise.all([
+      page.waitForEvent('download', { timeout: 8000 }),
+      page.locator('#dialog [data-action="backup-local"]').dblclick(),
+    ]);
+    await page.waitForTimeout(400);
     assert.equal(downloads.length, 1, `Bấm đúp backup-local tải ${downloads.length} tệp thay vì 1`);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
@@ -512,17 +515,32 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     }
     await page.evaluate(() => { document.documentElement.dataset.theme = ''; });
 
-    // 5. SGK Modal & Kho đề không bị cắt đáy ở 1280x720
+    // 5. SGK Modal & Kho đề không bị cắt đáy ở 1280x720 (kể cả sau khi tick bài hiện chip ở .sgk-footer)
     await page.locator('[data-action="lesson-sources"]:visible').first().click();
     await page.locator('.sgk-modal').waitFor();
-    await page.locator('.sgk-lesson-row').first().click();
-    await page.waitForTimeout(200);
+    const firstCb = page.locator('.sgk-lesson-row input[type="checkbox"]').first();
+    await firstCb.check();
+    await page.locator('[data-lesson-selected-chips]:not([hidden])').waitFor();
+    await page.waitForTimeout(150);
     const sgkCheck = await page.evaluate(() => {
-      const btn = document.querySelector('.sgk-footer button[type="submit"]');
-      const br = btn?.getBoundingClientRect();
-      return { btnVisible: Boolean(br && br.width > 0 && br.bottom <= innerHeight), bottom: br?.bottom, vh: innerHeight };
+      const dlg = document.querySelector('#dialog').getBoundingClientRect();
+      const foot = document.querySelector('.sgk-footer').getBoundingClientRect();
+      const btns = [...document.querySelectorAll('.sgk-footer button')];
+      const allBtnsInside = btns.every((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top >= dlg.top - 1 && r.bottom <= dlg.bottom + 1 && r.bottom <= innerHeight;
+      });
+      return {
+        dlgBottom: Math.round(dlg.bottom),
+        footBottom: Math.round(foot.bottom),
+        vh: innerHeight,
+        footInside: foot.bottom <= dlg.bottom + 1 && foot.bottom <= innerHeight,
+        allBtnsInside,
+        chipsVisible: !document.querySelector('[data-lesson-selected-chips]')?.hidden,
+      };
     });
-    assert.equal(sgkCheck.btnVisible, true, `Nút đáy SGK bị cắt ở 1280x720: ${JSON.stringify(sgkCheck)}`);
+    assert.equal(sgkCheck.chipsVisible, true, 'Phải hiện chip bài đã chọn');
+    assert.equal(sgkCheck.footInside && sgkCheck.allBtnsInside, true, `Nút đáy SGK bị cắt ở 1280x720: ${JSON.stringify(sgkCheck)}`);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
