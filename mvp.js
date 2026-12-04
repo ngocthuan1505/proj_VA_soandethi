@@ -484,8 +484,11 @@ function showSourceConsent(origin){
  prepared={type:'source-ocr',...origin};
  const pending=prepared;
  $('#dialog').addEventListener('close',()=>{if(prepared===pending)prepared=null;},{once:true});
- const keepOriginal=origin.originalScan?btn('save-source-original','Lưu bản gốc và nhập chữ','','type="button"'):'';
- c.modal(origin.originalScan?'Tệp cần đọc chữ':'Đọc PDF / ảnh bằng Gemini',`<form id="source-ocr-form"><p><b>${esc(origin.name)}</b></p>${origin.originalScan?'<p>Lưu bản gốc để tự nhập nội dung từng trang, hoặc nhờ Gemini đọc chữ rồi đối chiếu.</p>':''}<label><input type="checkbox" id="source-ocr-consent" required> Cho phép gửi tệp này tới Gemini để đọc chữ.</label>${foot(`<button type="button" data-action="close">Hủy</button>${keepOriginal}<button type="submit" class="primary">Đọc bằng Gemini</button>`)}</form>`);
+ const ocrAiReady=Boolean(status?.ocr||(status?.config?.gemini?.hasKey&&status?.config?.gemini?.freeTierConfirmed!==false));
+ const offlineScan=Boolean(origin.originalScan&&!ocrAiReady);
+ const keepOriginal=origin.originalScan?btn('save-source-original','Lưu bản gốc và nhập chữ',offlineScan?'primary':'','type="button"'):'';
+ const offlineHint=offlineScan?'<p class="hint" data-ocr-offline-hint>Máy chưa kết nối khóa AI đọc chữ tự động — bấm <b>Lưu bản gốc và nhập chữ</b> để mở trang gốc và gõ đối chiếu ngay tại máy.</p>':'';
+ c.modal(origin.originalScan?'Tệp cần đọc chữ':'Đọc PDF / ảnh bằng Gemini',`<form id="source-ocr-form"><p><b>${esc(origin.name)}</b></p>${origin.originalScan?'<p>Lưu bản gốc để tự nhập nội dung từng trang, hoặc nhờ Gemini đọc chữ rồi đối chiếu.</p>':''}${offlineHint}<label><input type="checkbox" id="source-ocr-consent" required> Cho phép gửi tệp này tới Gemini để đọc chữ.</label>${foot(`<button type="button" data-action="close">Hủy</button>${keepOriginal}<button type="submit"${offlineScan?'':' class="primary"'}>Đọc bằng Gemini</button>`)}</form>`);
 }
 async function importFile(file,options={}){
  if(file&&/\.xlsx?$/i.test(file.name||'')){
