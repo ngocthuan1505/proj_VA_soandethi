@@ -490,13 +490,13 @@ function showSourceConsent(origin){
 async function importFile(file,options={}){
  if(file&&/\.xlsx?$/i.test(file.name||'')){
   const err=Error('Tệp Excel (.xlsx) dùng để nhập Ma trận đề. Hãy mở mục Ma trận và chọn Đọc ma trận từ tệp.');
-  if($('#dialog .upload-zone')){sourceImportError('.upload-zone',err);return;}
+  if($('#dialog .upload-zone')){c.toast?.(err.message);sourceImportError('.upload-zone',err);return;}
   throw err;
  }
  const checkFile=validateDroppedSourceFile(file);
  if(!checkFile.ok){
   const err=Error(checkFile.error);
-  if($('#dialog .upload-zone')){sourceImportError('.upload-zone',err);return;}
+  if($('#dialog .upload-zone')){c.toast?.(err.message);sourceImportError('.upload-zone',err);return;}
   throw err;
  }
  const examId=current().id,ext=checkFile.ext;
@@ -533,6 +533,7 @@ function sourceImportError(selector,error){
  const host=$('#dialog '+selector);
  host?.querySelectorAll(':scope > .alert[role="alert"]').forEach(n=>n.remove());
  host?.insertAdjacentHTML('afterbegin',`<p class="alert" role="alert">${esc(error.message)}</p>`);
+ host?.querySelector(':scope > .alert[role="alert"]')?.scrollIntoView?.({block:'nearest'});
 }
 function highlightQuoteInPageText(text,quote){
  const body=String(text||'');
