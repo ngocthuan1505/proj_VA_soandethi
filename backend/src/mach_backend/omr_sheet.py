@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import html
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -74,6 +75,9 @@ body {
   font-size: 10.5pt;
   text-align: center;
   color: #374151;
+}
+.omr-nowrap {
+  white-space: nowrap;
 }
 .teacher-badge {
   display: inline-block;
@@ -525,6 +529,15 @@ def classify_omr_questions(
     return mcq, truefalse, short, counts
 
 
+def _wrap_omr_title_variant(escaped_title: str) -> str:
+    """Bọc cụm `Mã đề ...` ở cuối tiêu đề bằng `.omr-nowrap` để không tách số khi xuống dòng."""
+    return re.sub(
+        r"(·\s*)(Mã đề\s+\S[^·\n]*?)\s*$",
+        r'\1<span class="omr-nowrap">\2</span>',
+        escaped_title,
+    )
+
+
 def render_omr_sheet_html(
     exam: dict[str, Any],
     *,
@@ -535,12 +548,12 @@ def render_omr_sheet_html(
     working_exam = exam if teacher else redact_exam_for_student(exam)
     mcq, truefalse, short, counts = classify_omr_questions(working_exam)
     title = _esc(working_exam.get("title") or "Đề kiểm tra")
+    subtitle_title = _wrap_omr_title_variant(title)
     subject = _esc(working_exam.get("subject") or "")
     grade = _esc(working_exam.get("grade") or "")
     safe_variant = _esc(variant_code.strip() or "101")
-    meta_parts = [
-        p for p in (subject, f"Lớp {grade}" if grade else "", f"Mã đề {safe_variant}") if p
-    ]
+    variant_chip = f'<span class="omr-nowrap">Mã đề {safe_variant}</span>'
+    meta_parts = [p for p in (subject, f"Lớp {grade}" if grade else "", variant_chip) if p]
     meta_line = " · ".join(meta_parts)
 
     variant_digits_raw = [ch for ch in str(variant_code or "") if ch.isdigit()][-3:]
@@ -578,7 +591,7 @@ def render_omr_sheet_html(
         '<header class="omr-header">'
         '<div class="omr-info">'
         '<h1 class="omr-title">Phiếu trả lời trắc nghiệm</h1>'
-        f'<p class="omr-subtitle"><strong>{title}</strong>'
+        f'<p class="omr-subtitle"><strong>{subtitle_title}</strong>'
         + (f"<br>{meta_line}" if meta_line else "")
         + "</p>"
         f"{badge_html}"
