@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import binascii
 import gzip
 import hashlib
 import importlib
@@ -142,7 +143,12 @@ from mach_backend.workshop_seed import (
     seed_workshop_demo_data,
 )
 from mach_backend.workspace_agent import AgentGeneration, _make_gemini_key_pool
-from mach_backend.workspace_backup import BACKUP_PATHS, MAX_BACKUP, install_backup
+from mach_backend.workspace_backup import (
+    BACKUP_PATHS,
+    MAX_BACKUP,
+    _has_valid_audio_magic,
+    install_backup,
+)
 from mach_backend.workspace_check import install_workspace_check
 from mach_backend.workspace_shares import install_shares
 from mach_backend.workspace_store import WorkspaceStore
@@ -3109,6 +3115,29 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             raise HTTPException(400, "Khóa không hợp lệ.")
         return WorkspaceSnapshot(**store.get(key))
 
+    _MAX_KV_AUDIO_BYTES = 20 * 1024 * 1024
+    _INVALID_KV_AUDIO_MSG = "Tệp âm thanh bị hỏng hoặc không khớp định dạng hỗ trợ (.mp3 / .wav)."
+
+    def _validate_kv_audio_data_uri(value: str) -> None:
+        stripped = value.strip()
+        if len(stripped) > _MAX_KV_AUDIO_BYTES * 4 // 3 + 256:
+            raise HTTPException(400, _INVALID_KV_AUDIO_MSG)
+        match = re.fullmatch(
+            r"data:([^;,]+)(?:;[^,]*)?;base64,(.+)",
+            stripped,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if match is None:
+            raise HTTPException(400, _INVALID_KV_AUDIO_MSG)
+        mime = match.group(1).strip().lower()
+        encoded = re.sub(r"\s+", "", match.group(2))
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            raise HTTPException(400, _INVALID_KV_AUDIO_MSG) from None
+        if not raw or len(raw) > _MAX_KV_AUDIO_BYTES or not _has_valid_audio_magic(mime, raw):
+            raise HTTPException(400, _INVALID_KV_AUDIO_MSG)
+
     @app.put("/api/kv")
     def put_value(
         body: WorkspaceWrite, if_match: str | None = Header(default=None)
@@ -3116,6 +3145,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         key, value = body.key, body.value
         if key != "state" and re.fullmatch(r"file:[\w-]+", key) is None:
             raise HTTPException(400, "Khóa không hợp lệ.")
+        if (
+            key.startswith("file:")
+            and isinstance(value, str)
+            and (key.startswith("file:aud") or value.lower().startswith("data:audio/"))
+        ):
+            _validate_kv_audio_data_uri(value)
         if key == "state" and (
             not isinstance(value, dict)
             or not isinstance(value.get("exams"), list)
