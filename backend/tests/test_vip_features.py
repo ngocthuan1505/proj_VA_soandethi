@@ -812,3 +812,39 @@ def test_exam_analytics_two_track_choice_group_effective_points():
     assert report["totalPoints"] == 10.0
     assert report["pointsDelta"] == 0.0
     assert not any(issue["code"] == "points_mismatch" for issue in report["issues"])
+
+
+def test_question_bank_clone_remaps_rich_solution_steps(tmp_path):
+    app = create_app(tmp_path)
+    question = _rich_question_fixture()
+    step_id = str(uuid4())
+    question["blockIds"]["solutionSteps"] = step_id
+    question["solutionSteps"] = ["Bước 1: x = 1"]
+    question["solutionStepsDoc"] = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "attrs": {"id": step_id},
+                "content": [{"type": "text", "text": "Bước 1: x = 1", "marks": [{"type": "bold"}]}],
+            }
+        ],
+    }
+    with TestClient(app, headers=ORIGIN) as client:
+        created = client.post("/api/question-bank", json={"subject": "Toán", "question": question})
+        assert created.status_code == 201
+        item_id = created.json()["item"]["id"]
+        clones = []
+        for _ in range(2):
+            response = client.post(f"/api/question-bank/{item_id}/clone")
+            assert response.status_code == 200
+            clone = response.json()["question"]
+            paragraph = clone["solutionStepsDoc"]["content"][0]
+            assert paragraph["attrs"]["id"] != step_id
+            assert paragraph["attrs"]["id"] == clone["blockIds"]["solutionSteps"]
+            assert paragraph["content"] == question["solutionStepsDoc"]["content"][0]["content"]
+            assert clone["solutionSteps"] == question["solutionSteps"]
+            clones.append(clone)
+        assert clones[0]["blockIds"]["solutionSteps"] != clones[1]["blockIds"]["solutionSteps"]
+        original = client.get("/api/question-bank").json()["items"][0]["question"]
+        assert original["solutionStepsDoc"] == question["solutionStepsDoc"]

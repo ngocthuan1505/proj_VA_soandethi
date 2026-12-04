@@ -2163,3 +2163,119 @@ uv run --frozen python benchmark_fastapi.py
 - Kiểm tra: nhóm cache/router ban đầu 50 ca đạt, hồi quy cuối 57 pytest đạt gồm LangSearch, hủy, timeout riêng, xóa cache và tách preset; 42 unit JS liên quan đạt. Browser source-parallel kiểm cap 3, chống URL trùng, đúng thứ tự và lỗi riêng đạt; notebook-search-browser và bug-report-regression-browser (5 nhóm, gồm đổi đề khi nhập và quay lại PDF) đạt. Ruff toàn backend, format 181 tệp, ty src, node --check, git diff --check, check-team 14 ca + Team plan OK đạt.
 - Bộ Python tổng đã chạy trong đợt: 1386 passed, 5 skipped, 3 subtests passed, một cảnh báo Starlette (313,81s). Lượt này hoàn tất trên bản trước hai bổ sung cuối là tách nhóm khi xóa cache và đưa preset vào key; sau hai bổ sung đã chạy nhóm 57 ca và kiểm tĩnh nêu trên, không khẳng định chạy lại toàn bộ sau hai thay đổi đó. Không chạy lại toàn bộ JavaScript 410 ca trong đợt tối ưu API; dùng các fixture trình duyệt và nhóm 42 ca liên quan.
 - Giữ thay đổi có sẵn, không thay dữ liệu giáo viên, gọi AI trả phí, commit/đẩy mã hay vận hành GreenNode. Cần khởi động lại backend và tải lại trang để nạp thay đổi.
+
+
+### 04/12/2026 — Rà định kỳ: dừng các lô AI khi đóng luồng tự động soạn
+
+- Phát hiện lỗi vòng đời: auto_create tạo swarm_task riêng nhưng luồng SSE không hủy/đợi nó khi bị đóng hoặc hủy. Tái hiện bằng model giả đang chờ Event: cả đóng generator và hủy consumer đều để các lô AI còn chạy sau khi khóa kho được nhả. Hai hồi quy trước sửa đều thất bại; không gọi API thật hoặc đo chi phí thật.
+- Bọc phần nhận tiến độ/đợi swarm trong try/finally; nếu luồng kết thúc sớm thì cancel swarm_task và gather để dừng, thu nhận kết quả/lỗi của các tác vụ con trước khi rời phần giữ khóa. Không thay thuật toán sinh, giải mù, cache, dữ liệu hoặc kết quả đề đang lưu.
+- Sau sửa, ba cách dừng đều dọn hết tác vụ con và nhả khóa: aclose, hủy task consumer và CancelScope giống môi trường FastAPI/Starlette. Nhóm auto-create/cancel/cache cuối 24/24 đạt; Ruff toàn backend, format 182 tệp, ty src và git diff --check đạt. Không chạy lại toàn bộ Python/JavaScript trong lượt sửa vòng đời này.
+- Bản sửa nằm trong project, giữ nguyên commit/thay đổi có sẵn của người dùng; không commit/đẩy mã, khởi động lại dịch vụ thật hoặc triển khai GreenNode. Cần khởi động lại backend đang chạy để nạp bản sửa; yêu cầu đã đến nhà cung cấp trước khi hủy vẫn có thể đã phát sinh phí.
+
+
+### 04/12/2026 — Rà định kỳ: dọn người theo dõi tiến độ Sinh/Sửa
+
+- Phát hiện thêm lỗi vòng đời trong PatchJobRunner.stream_events: hủy consumer tại asyncio.wait bỏ qua đoạn dọn get_task/wait_task, để hai tác vụ chờ không còn người sử dụng. Fixture trước sửa thất bại với hai task còn pending sau khi ngắt SSE; đã dọn task fixture trong finally, không gọi model thật.
+- Bọc await asyncio.wait bằng try/finally, cancel và gather cả hai task chờ ở mọi nhánh thoát. Chỉ dọn phần theo dõi: job nền vẫn chạy và có thể khôi phục/kết nối lại theo thiết kế, không nhầm việc ngắt stream tiến độ với yêu cầu hủy job. Không đổi dữ liệu hoặc thuật toán sinh/sửa.
+- Fixture sau sửa xác nhận tác vụ chờ đã kết thúc, queue không còn trong subscribers và job nền chưa bị hủy. Nhóm patch stream/router/generation submission/patch confirmation/auto-create cancel: 75 passed, 3 skipped, một cảnh báo Starlette (10,41s). Ruff toàn backend, format 183 tệp, ty src và git diff --check đạt. Chưa chạy lại toàn bộ Python/JavaScript trong đợt sửa này.
+- Giữ nguyên bản sửa auto_create và thay đổi người dùng có sẵn; không commit/đẩy mã, dùng tài liệu thật, khởi động lại backend người dùng hoặc triển khai GreenNode. Bản sửa cần backend nạp lại để có hiệu lực.
+
+
+### 04/12/2026 — Rà theo thời lượng: bảo vệ cache AI khi có nhiều thread
+
+- Bắt đầu lượt theo heartbeat lúc 05:56:09 UTC (12:56:09 giờ Bangkok), giữ nguyên các bản sửa auto_create/patch_jobs và hai test hủy luồng đang có. Rà vòng đời job và cache. Không xác nhận thêm lỗi ở nhánh publish từ chối snapshot; prepare_patch/prepare_generation đã chuyển kết quả False thành lỗi đúng.
+- Xác nhận lỗi cache: endpoint POST /api/ai/cache/clear là handler sync chạy trong threadpool, trong khi router đọc/ghi AIResponseCache từ event loop. get/put/clear trước đó không đồng bộ. Fixture giữ reader sau move_to_end rồi cho thread khác clear tái hiện KeyError ở bước đọc kết quả; đây là lịch xen kẽ hợp lệ giữa các thread, không gọi AI thật.
+- Thêm RLock quanh các thao tác get/put/clear để trả snapshot nhất quán, giữ đúng số byte RAM và giới hạn eviction. Không giữ RLock trong lúc await provider, không thay khóa phân tách kho/preset hoặc chính sách gộp request; thao tác xóa cache vẫn tách lượt mới khỏi nhóm đang chạy như trước.
+- Trước sửa: fixture va chạm read/clear không đạt, test stress còn lại đạt. Sau sửa: nhóm cache/router 54/54 đạt; gồm đọc-xóa xen kẽ và 500 lượt ở mỗi thread đọc/ghi/xóa, bộ đếm RAM cuối khớp thực tế. Ruff toàn backend, format 184 tệp, ty src và git diff --check đạt.
+- Bộ Python tổng cuối trên mã hiện tại: 1394 passed, 5 skipped, 3 subtests passed, một cảnh báo Starlette (472.82s), gồm cả các bản sửa hủy luồng trước đây và điều chỉnh cache/preset. Lượt tổng khởi động trước khi xác nhận race được ngắt để chuyển sang kiểm bản sửa cuối; chỉ số ở đây lấy từ lượt chạy lại sau sửa. Không chạy lại toàn bộ JavaScript vì không thay frontend/API contract.
+- Không thay dữ liệu thật, khởi động lại backend người dùng, commit/đẩy mã hoặc vận hành GreenNode. Bản sửa cần backend nạp lại. Lịch lượt tiếp theo sẽ được cập nhật bằng automation_update từ giờ kết thúc, nghỉ 30 hoặc 45 phút theo thời lượng thực tế.
+
+
+### 04/12/2026 — Rà theo thời lượng: chống nhập trùng nguồn cùng đích
+
+- Lượt bắt đầu 06:38:39 UTC. Xác nhận lỗi bằng trình duyệt và API giả: chọn cả youtu.be và youtube.com/watch của cùng video tạo hai tài liệu, dù backend đã trả cùng URL chuẩn. Test source-redirect-browser trước sửa thất bại với 2 tài liệu thay vì 1; không dùng model hoặc tài liệu thật.
+- Khi lưu kết quả nhập nguồn, đối chiếu cả sourceUrl/resolvedUrl của nguồn đã có và các nguồn vừa đọc. Giữ thứ tự kết quả ban đầu, giữ nguyên ID và lựa chọn nguồn hiện có, bỏ bản trùng. Kiểm tra lại danh sách hiện tại sau khi tải xong để tránh thêm bản trùng đã xuất hiện trong lúc chờ. Không sửa URL ngữ cảnh trích dẫn và không tự xóa tài liệu cũ.
+- Test mới đạt sau sửa: hai URL chỉ lưu một tài liệu; nhập lại vẫn một tài liệu, giữ ID/lựa chọn; URL chuẩn đã lưu không bị tải lại. Browser source-parallel đạt: tối đa 3 request cùng lúc, 6 URL riêng từ 7 lựa chọn, nhập 5 và báo riêng một lỗi giả, giữ thứ tự. Notebook-search-browser, notebook-search-actions-browser và 5 nhóm bug-report-regression-browser đạt, gồm đổi đề giữa lúc tải nguồn. Nhóm 42 unit JavaScript liên quan, node --check hai tệp, kiểm tra kế hoạch nhóm và git diff --check đạt.
+- Chỉ sửa frontend nhập nguồn trong lượt này; giữ nguyên các bản sửa backend/thay đổi có sẵn. Không commit/đẩy mã, triển khai hoặc thay dữ liệu giáo viên. Tải lại trang để nạp frontend mới; tài liệu trùng đã lưu trước sửa không bị tự ý xóa.
+- Kiểm tra JavaScript tổng: 409/410 đạt trong lượt chạy đồng thời; một E2E workshop-round2-ui bị ECONNREFUSED khi chờ server thử khởi động. Chạy riêng nguyên nhóm đó sau đó đạt 5/5, gồm E2E; không sửa sản phẩm để che lỗi kết nối thử và không ghi nhận lượt tổng là xanh toàn bộ. Không chạy lại Python tổng vì lượt này không đổi backend; mốc gần nhất vẫn 1394 passed, 5 skipped ở lượt trước.
+
+
+### 04/12/2026 — Rà theo thời lượng: ngăn tệp nhập sang đề khác
+
+- Bắt đầu 07:17:49 UTC, đọc bàn giao và kiểm Git, giữ nguyên các thay đổi đang có. Xác nhận lỗi importFile: bắt đầu đọc DOCX tại đề A, chuyển sang đề B khi /api/extract còn chờ, sau đó kết quả được thêm vào docs của B. Fixture trình duyệt trước sửa thất bại với 1 nguồn ở B thay vì 0; tệp và nội dung đều giả.
+- Ghi nhận đối tượng đề lúc bắt đầu và kiểm lại trước gửi tệp đi đọc, trước lưu bản gốc và trước cập nhật tài liệu. Nếu đề đang mở đã đổi, dừng nhập và báo chọn lại tệp trong đề cần nhập; không lưu vào đề khác, không tự mở nội dung tệp trong đề mới. Không tự gỡ tài liệu đã tồn tại trước bản sửa.
+- Fixture file-import-exam-browser sau sửa đạt: hai đề đều không nhận tài liệu của lượt bị đổi đề, không có lỗi JavaScript; nhập DOCX bình thường sau đó vẫn đọc/lưu đúng. Kiểm thử dùng backend dữ liệu tạm và /api/extract giả, không gọi AI trả phí.
+- Kiểm chứng cuối: toàn bộ JavaScript/E2E 410/410 đạt (198,70s, giới hạn 2 nhóm đồng thời); source-parallel-browser và 5 nhóm bug-report-regression-browser đạt. Team plan OK, node --check app.js/test mới và git diff --check đạt. Không chạy lại Python tổng vì không thay backend trong lượt này; giữ mốc bộ Python từ lượt trước. Không tự cài lại phụ thuộc khi runtime hiện có chạy đầy đủ kiểm thử.
+- Bản sửa nằm ở app.js, hồi quy ở tests/file-import-exam-browser.mjs. Chưa commit/đẩy mã hoặc triển khai, không khởi động lại dịch vụ người dùng. Cần tải lại trang để nạp bản sửa. Tự cập nhật lịch từ giờ kết thúc, nghỉ 30 hoặc 45 phút theo thời lượng thực.
+
+
+### 04/12/2026 — Rà theo thời lượng: ngăn link thủ công nhập sang đề khác
+
+- Bắt đầu 07:54:39 UTC, đọc chỉ dẫn/bàn giao và trạng thái Git; giữ nguyên thay đổi đã có. Rà tiếp nhánh nhập nguồn. Xác nhận lỗi riêng tại form notebook-source-form: bắt đầu đọc link ở đề A, chuyển sang B trong lúc chờ phản hồi, kết quả được thêm vào docs của B. Test trước sửa thất bại với 2 nguồn tại B thay vì 1 (B vốn có một tệp hợp lệ từ phần kiểm thử trước).
+- Dùng đối tượng đề đã chụp khi nhận submit để kiểm lại trước gửi yêu cầu và trước thêm nguồn sau khi đọc xong. Khi đề đã đổi, dừng và yêu cầu nhập lại link trong đề cần dùng; không tự thêm vào A/B hoặc mở nguồn vào đề mới. Không thay chính sách tải nguồn, kiểm quyền đọc hoặc dữ liệu đã lưu.
+- Mở rộng tests/file-import-exam-browser.mjs: cả đường nhập tệp và link đều không lưu nhầm khi chuyển đề lúc chờ; hai đường nhập bình thường sau đó vẫn giữ nguồn cũ và lưu đúng nguồn mới. Sau sửa fixture đạt đủ các nhánh, không có pageerror. Dùng backend dữ liệu tạm và phản hồi trích xuất/link giả, không gọi AI thật hoặc gửi tài liệu giáo viên.
+- Kiểm chứng cuối sau bản sửa: toàn bộ JavaScript/E2E 410/410 đạt (193,81s, 2 nhóm đồng thời); source-redirect-browser và source-parallel-browser đạt, giới hạn tối đa 3 request và vẫn giữ thứ tự/lỗi từng nguồn. Team plan OK, node --check app.js/test nguồn và git diff --check đạt. Không chạy lại Python tổng vì không sửa backend trong lượt này.
+- Bản sửa ở app.js và phần bổ sung hồi quy ở tests/file-import-exam-browser.mjs. Giữ dữ liệu/thay đổi trước đó, chưa commit/đẩy mã, triển khai hoặc khởi động lại dịch vụ người dùng. Tải lại trang để nạp frontend. Lịch tiếp theo được tính từ giờ kết thúc thật, nghỉ 30/45 phút theo thời lượng.
+
+
+### 04/12/2026 — Rà theo thời lượng: chọn trang và dữ liệu OCR
+
+- Bắt đầu 08:30:13 UTC, kiểm chỉ dẫn/bàn giao và Git. Rà assistant-sources.js và các điều kiện số trang, remap trang đã chọn, nội dung rỗng/chưa đọc được trong source_ocr.py. Không xác nhận lỗi nghiệp vụ mới trong phạm vi này, không sửa mã sản phẩm.
+- Kiểm chứng: nhóm Python test_source_documents/test_extended_ocr_and_exports/test_uv64_sources_backup đạt 51/51 (10,74s, một cảnh báo Starlette đã có). Nhóm JavaScript uv61-frontend/uv64-sources-citation/source-icons đạt 44/44. git diff --check đạt; giữ nguyên các bản sửa và dữ liệu hiện có. Không chạy lại toàn bộ hai bộ test và không suy ra toàn project hết lỗi.
+- Chưa đo thêm khả năng đáp ứng event loop ở phần PdfReader/tạo PDF con của OCR; đây là phần cần khảo sát tiếp, chưa có fixture hiệu năng xác nhận lỗi trong lượt này. Không gọi provider thật, commit/đẩy mã hoặc triển khai. Lịch sau tính từ giờ kết thúc, nghỉ theo thời lượng thực.
+
+
+### 04/12/2026 — Rà theo thời lượng: đưa phần chuẩn bị PDF OCR ra khỏi event loop
+
+- Tiếp tục phần còn chưa đo ở lượt trước. Xác nhận source_ocr.read_source vẫn chạy PdfReader/đếm trang và PdfWriter/tạo PDF con trực tiếp trên event loop, dù decode_file/pdf_pages đã được đưa ra thread ở các bản sửa trước.
+- Hai fixture reader/writer dùng PDF trắng tự tạo và thao tác PDF giả đang chờ: một callback độc lập trên event loop không chạy được trước khi thao tác PDF kết thúc. Cả hai ca thất bại trước sửa với thông báo PDF preparation blocked the event loop. Đây là bằng chứng về vị trí xử lý/chặn vòng lặp, không phải benchmark tốc độ PDF thật hoặc mức tải nhiều người.
+- Tách phần chuẩn bị tài liệu vào _prepare_document đồng bộ và gọi qua asyncio.to_thread. Đọc PDF, đếm/chọn trang, lọc trang OCR và ghi PDF con đều nằm trong worker; giữ việc kiểm đồng ý trước chuẩn bị/gọi model, giới hạn trang, ánh xạ số trang gốc và nhánh không cần AI. Không thay thuật toán OCR/model hoặc lược bớt kiểm tra nội dung.
+- Sau sửa hai fixture cho callback độc lập chạy được trong lúc thao tác PDF chờ và vẫn gửi đúng PDF con một trang, remap kết quả về trang 2. Nhóm hồi quy OCR/tài liệu/sao lưu đạt 53/53 (9,88s, một cảnh báo Starlette đã có). Ruff toàn backend, format 185 tệp, ty src và git diff --check đạt. Bản sửa mới ở source_ocr.py, hồi quy ở tests/test_source_ocr_async.py.
+- Chuyển sang worker không làm PDF tự xử lý nhanh hơn, không phải giới hạn CPU/RAM hoặc cơ chế dừng thread đang chạy. Chưa đo tải thật/GIL hoặc API provider thật. Giữ dữ liệu và thay đổi có sẵn, không commit/đẩy mã, khởi động lại dịch vụ người dùng hay triển khai GreenNode; backend đang chạy cần nạp lại để áp dụng.
+- Bộ Python tổng sau bản sửa cuối: 1396 passed, 5 skipped, 3 subtests passed, một cảnh báo Starlette (361,14s). Không chạy lại JavaScript tổng vì không đổi frontend/API contract; mốc JavaScript gần nhất vẫn 410/410 ở lượt sửa nhập link. Không ghi nhận cải thiện thời gian tổng test là benchmark PDF. Lịch tiếp theo cập nhật từ giờ kết thúc thật.
+
+
+### 04/12/2026 — Rà theo thời lượng: cache và hủy yêu cầu AI
+
+- Rà lại cached_request_slot/AIResponseCache và phần tạo khóa cache trong ai_router: vòng đời người chờ, timeout riêng, không chia sẻ usage, forceFresh và phạm vi model/preset. Đối chiếu các hồi quy hủy auto-create/patch stream đang có. Chưa xác nhận lỗi mới trong phạm vi này; không sửa mã sản phẩm.
+- Nhóm cache/cache threads, auto-create cancel, patch stream cancel, router/safety và chunked stream đạt 58/58 (5,11s), một cảnh báo Starlette đã có. Dùng mock/fixture, không gọi AI trả phí. Đây là nhóm kiểm thử liên quan, không chạy lại Python/JavaScript tổng và không kết luận toàn project hết lỗi.
+- Giữ nguyên dữ liệu, commit và các thay đổi đang có, gồm bản sửa PDF OCR lượt trước. Không khởi động lại dịch vụ, commit/đẩy mã hay triển khai. Cập nhật lịch từ lúc hoàn tất theo khoảng nghỉ 30/45 phút đã yêu cầu.
+
+
+### 04/12/2026 — Rà theo thời lượng: sao lưu và khôi phục
+
+- Rà validate_backup/restore, kiểm tệp đính kèm, remap mã tệp khi nhập lô, xung đột phiên bản và transaction SQLite. Đối chiếu đường tạo workspace nhóm: mỗi tài khoản có thư mục users/user_id và cơ sở dữ liệu riêng; không xác nhận lỗi xóa pending chéo kho ở nhánh phục hồi đầy đủ. Không sửa mã sản phẩm.
+- Nhóm test_workspace_backup/test_uv64_sources_backup đạt 34/34 (14,98s), một cảnh báo Starlette đã có. Gồm hồi quy rollback khi ghi tệp lỗi, giữ ID/rich document/lịch sử, kiểm MIME và thu hồi nguồn. Chỉ dùng kho/tệp fixture; không chạy lại toàn bộ test và không khẳng định toàn project hết lỗi.
+- git diff --check đạt; giữ nguyên dữ liệu và thay đổi trước đó. Không commit/đẩy mã, khởi động lại dịch vụ hay triển khai. Lịch lượt sau cập nhật từ lúc kết thúc theo thời lượng thực.
+
+
+### 04/12/2026 — Rà theo thời lượng: không lưu tiêu đề trống cho chiến dịch/nhắc lịch
+
+- Rà phần tạo/sửa chiến dịch và nhắc lịch. Xác nhận min_length được kiểm trước khi handler strip tiêu đề: API nhận chuỗi chỉ chứa khoảng trắng, tab hoặc xuống dòng, rồi lưu title rỗng. Bốn ca trước sửa đều thất bại: POST trả 201 và PATCH trả 200 thay vì từ chối đầu vào rỗng.
+- Bật str_strip_whitespace trên bốn model CampaignCreate/CampaignPatch/ReminderCreate/ReminderPatch để chuẩn hóa chuỗi trước kiểm độ dài. Giữ cách bỏ qua trường mở rộng và xử lý trường không gửi/null đang có; các handler vốn đã strip chuỗi trước lưu. Không đổi lịch, trạng thái hoặc tiêu đề đã lưu trước bản sửa.
+- Sau sửa tạo tiêu đề trắng trả 422, không tạo bản ghi; sửa sang tiêu đề trắng trả 422 và giữ tiêu đề hợp lệ cũ. Tiêu đề có khoảng trắng quanh nội dung vẫn được nhận và lưu phần nội dung đúng. Nhóm chiến dịch/nhắc lịch/sao lưu đạt 33/33 (11,90s), một cảnh báo Starlette đã có. Hồi quy bổ sung ở test_campaigns_proactive.py.
+- Ruff toàn backend, format 185 tệp và ty src đạt; đã sửa thứ tự import pytest ở tệp hồi quy sau lần kiểm đầu. Chỉ dùng dữ liệu thử, không gọi AI trả phí, thay dữ liệu giáo viên, commit/đẩy mã hay triển khai. Backend đang chạy cần nạp lại để áp dụng.
+- Bộ Python tổng sau sửa: 1400 passed, 5 skipped, 3 subtests passed, một cảnh báo Starlette (374,93s). Không chạy lại JavaScript vì không thay frontend hoặc cấu trúc phản hồi API. git diff --check đạt; lịch sau tính từ lúc hoàn tất theo thời lượng thực.
+
+
+### 04/12/2026 — Rà theo thời lượng: cấp lại mã khối lời giải khi lấy câu từ ngân hàng
+
+- Rà clone_bank_question và API sao chép ngân hàng. Xác nhận solutionStepsDoc không nằm trong các rich document được remap: blockIds của lời giải được cấp mã mới nhưng paragraph attrs.id vẫn giữ mã từ câu gốc. Fixture API trước sửa thất bại tại kiểm tra mã đoạn lời giải phải khác mã gốc. Lượt hồi quy trước sửa ở ba tệp liên quan có 88 đạt và đúng ca mới này không đạt.
+- Bổ sung solutionStepsDoc vào cùng vòng remap richDoc/explanationDoc, dùng chung block_id_map đang có. Không đổi văn bản/định dạng, cấu trúc lời giải, ID tệp nguồn hoặc bản ghi ngân hàng gốc.
+- Fixture sau sửa sao chép cùng câu hai lần: mỗi bản có mã khối riêng, mã paragraph đồng bộ với blockIds, nội dung/in đậm giữ nguyên và đọc lại ngân hàng vẫn thấy dữ liệu gốc. Nhóm test_vip_features đạt 8/8 (22,72s), một cảnh báo Starlette đã có. Không diễn giải fixture định danh thành bằng chứng đã tái hiện lỗi chỉnh sửa trong UI.
+- Bản sửa mới ở question_bank.py, hồi quy ở test_vip_features.py; giữ nguyên các thay đổi trước đó. Chỉ dùng kho/câu hỏi mẫu, không gọi AI trả phí, sửa dữ liệu thật, commit/đẩy mã hay triển khai. Backend đang chạy cần nạp lại để áp dụng.
+- Kiểm chứng cuối: Python tổng 1401 passed, 5 skipped, 3 subtests passed, một cảnh báo Starlette (839,88s). Ruff toàn backend, format 185 tệp, ty src và git diff --check đạt. Không chạy lại JavaScript tổng vì không sửa frontend. Lượt này vượt 15 phút gồm thời gian chạy kiểm thử tổng; lượt tiếp nghỉ 45 phút từ lúc hoàn tất theo yêu cầu. Không dùng thời gian test để suy ra tốc độ thao tác ngân hàng hoặc hiệu năng triển khai.
+
+
+### 04/12/2026 — Rà theo thời lượng: bộ lọc và cập nhật ngân hàng câu hỏi
+
+- Rà chuẩn hóa dấu tiếng Việt, lọc/phân trang, dựng lại search_text khi lưu/phục hồi và nhánh If-Match chống ghi đè bản mới. Kiểm lại điều kiện owner_id khi đọc/sửa/xóa và bản sửa remap lời giải lượt trước. Chưa xác nhận lỗi mới trong phạm vi này, không sửa mã sản phẩm.
+- Chạy chọn lọc các ca question_bank trong test_vip_features/test_uv60_be_ai_core: 5 đạt, 18 không được chọn (10,56s), một cảnh báo Starlette đã có. Gồm tìm có dấu, xung đột phiên bản, phân trang/điểm thập phân, quyền sở hữu, sao lưu và clone lời giải. Không chạy lại bộ tổng và không suy ra mọi trường nội dung đều đã được lập chỉ mục tìm kiếm.
+- git diff --check đạt; giữ nguyên dữ liệu và thay đổi trước đó. Không gọi AI thật, khởi động lại dịch vụ, commit/đẩy mã hoặc triển khai. Lượt tiếp tính từ lúc hoàn tất theo khoảng nghỉ đã yêu cầu.
+
+
+### 04/12/2026 — Rà theo thời lượng: thống kê và kiểm tra trước xuất
+
+- Rà tính điểm hiệu lực khi có nhánh tự chọn, đáp án hợp lệ, phiên bản duyệt câu và phần phát hiện lỗi công thức trước xuất. Chưa xác nhận lỗi mới trong phạm vi đã đối chiếu; không sửa mã sản phẩm.
+- test_export_preflight đạt 17/17 (8,79s); hai ca exam_analytics chọn từ test_vip_features đều đạt (15,09s), 6 ca khác không được chọn. Mỗi lượt có cảnh báo Starlette đã biết. Các fixture bao gồm trạng thái duyệt cũ, dữ liệu đáp án, điểm/công thức, nguồn OCR và ngắt trang; không dùng tài liệu thật hoặc gọi model.
+- git diff --check đạt; không chạy lại bộ tổng, không suy ra toàn bộ đường xuất thực tế hoặc mọi dạng lời giải đều được kiểm chứng. Giữ nguyên dữ liệu/thay đổi đang có, không khởi động lại dịch vụ, commit/đẩy mã hay triển khai. Hẹn lượt sau từ giờ hoàn tất theo thời lượng thực.

@@ -264,13 +264,16 @@ class PatchJobRunner:
                         break
                     get_task = asyncio.create_task(queue.get())
                     wait_task = asyncio.create_task(run.finished.wait())
-                    done, pending = await asyncio.wait(
-                        {get_task, wait_task}, return_when=asyncio.FIRST_COMPLETED
-                    )
-                    for task in pending:
-                        task.cancel()
-                    if pending:
-                        await asyncio.gather(*pending, return_exceptions=True)
+                    try:
+                        done, _ = await asyncio.wait(
+                            {get_task, wait_task}, return_when=asyncio.FIRST_COMPLETED
+                        )
+                    finally:
+                        # Người theo dõi ngắt kết nối vẫn phải dọn cả hai tác vụ chờ.
+                        for task in (get_task, wait_task):
+                            if not task.done():
+                                task.cancel()
+                        await asyncio.gather(get_task, wait_task, return_exceptions=True)
                     if get_task in done:
                         ev = get_task.result()
                         if ev is None:

@@ -497,7 +497,7 @@ def clone_bank_question(question: dict[str, Any]) -> dict[str, Any]:
                 remapped_block_list.append(entry)
         cloned["blockIds"] = remapped_block_list
 
-    for doc_key in ("richDoc", "explanationDoc"):
+    for doc_key in ("richDoc", "explanationDoc", "solutionStepsDoc"):
         if isinstance(cloned.get(doc_key), dict):
             _remap_rich_doc_ids(cloned[doc_key], block_id_map)
     option_docs = cloned.get("optionDocs")
