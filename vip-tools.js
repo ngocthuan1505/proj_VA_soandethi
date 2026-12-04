@@ -1805,7 +1805,7 @@ export async function openQuestionBank(c) {
     'Ngân hàng câu hỏi thông minh',
     `<div class="qbank-modal">
       <div class="qbank-toolbar">
-        <input id="qbank-search" type="search" placeholder="Tìm nội dung, chủ đề, thẻ (hỗ trợ không dấu)…" aria-label="Tìm trong ngân hàng câu hỏi">
+        <input id="qbank-search" type="text" placeholder="Tìm nội dung, chủ đề, thẻ (hỗ trợ không dấu)…" aria-label="Tìm trong ngân hàng câu hỏi">
         <button type="button" class="qbank-save-all-btn" data-action="save-all-to-bank">★ Lưu cả đề vào kho</button>
       </div>
       <div class="qbank-filters">
