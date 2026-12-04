@@ -3428,7 +3428,9 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
   overflow: hidden;
 }
 .sgk-aux-panel:not([hidden]) { flex: 1 1 auto; min-height: 0; overflow: auto; }
-.sgk-personal-box { flex-shrink: 1; max-height: 200px; overflow-y: auto; font-size: 12.5px; }
+.sgk-personal-box { font-size: 12.5px; flex-shrink: 0; }
+.sgk-personal-box:not([open]) { flex-shrink: 0; overflow: visible; }
+.sgk-personal-box[open] { flex-shrink: 0; max-height: min(190px, 30vh); overflow-y: auto; }
 .sgk-tabs {
   display: flex;
   align-items: center;
@@ -4053,10 +4055,10 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
     overflow: visible;
   }
   .sgk-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 6px;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
+    padding-bottom: 4px;
   }
   .sgk-tab { flex-shrink: 0; white-space: nowrap; }
   .sgk-filter-row,
@@ -4368,7 +4370,8 @@ header.top.is-priority-compact .account-control .studio-account-text {
     gap: 4px;
   }
   .sgk-split {
-    min-height: 120px;
+    flex: 1 1 0;
+    min-height: 104px;
   }
   .sgk-footer {
     padding-top: 6px;
@@ -4376,7 +4379,9 @@ header.top.is-priority-compact .account-control .studio-account-text {
     flex-shrink: 0;
   }
   .sgk-footer-summary .lesson-selected-chips {
-    max-height: 82px;
+    max-height: 54px;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 }
 
