@@ -770,6 +770,18 @@ function applyMobileKeyboardChatLayout(assistant, height) {
         composeEl.style.overflowY = compact ? 'auto' : '';
     }
 }
+function syncDesktopAssistantOpenState(open) {
+    if (typeof document !== 'undefined') {
+        document.querySelectorAll?.('[data-action="toggle-ai"]')?.forEach(button => {
+            button.setAttribute?.('aria-expanded', String(Boolean(open)));
+            button.classList?.toggle?.('active', Boolean(open));
+        });
+        document.querySelector?.('[data-action="show-editor"]')?.classList?.toggle?.('active', !open);
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('mach:assistant-open-sync', { detail: { open: Boolean(open) } }));
+    }
+}
 export function preserveMobileChatOnResize({
     prevWidth = lastViewportWidth,
     width = typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : 0,
@@ -787,6 +799,8 @@ export function preserveMobileChatOnResize({
         mobileChatOpenState = false;
         assistant?.classList?.remove('open');
         workspace?.classList?.remove('mobile-ai-view');
+        workspace?.classList?.add('chat-hidden');
+        syncDesktopAssistantOpenState(false);
         applyMobileKeyboardChatLayout(assistant, 0);
         lastViewportWidth = width;
         lastViewportHeight = height;
@@ -805,7 +819,14 @@ export function preserveMobileChatOnResize({
         }
         applyMobileKeyboardChatLayout(assistant, height);
     } else {
-        if (!isMobile) mobileChatOpenState = false;
+        if (!isMobile) {
+            mobileChatOpenState = false;
+            const desktopOpen = Boolean(assistant?.classList?.contains('open'));
+            if (desktopOpen) workspace?.classList?.remove('chat-hidden');
+            else workspace?.classList?.add('chat-hidden');
+            workspace?.classList?.remove('mobile-ai-view');
+            syncDesktopAssistantOpenState(desktopOpen);
+        }
         applyMobileKeyboardChatLayout(assistant, 0);
     }
     lastViewportWidth = width;

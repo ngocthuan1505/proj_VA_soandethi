@@ -1708,6 +1708,7 @@ function bindShellGlobalEvents(){
   }
  });
  window.addEventListener('mach:workshop-seeded',()=>{void reloadStateAfterWorkshopSeed();});
+ window.addEventListener('mach:assistant-open-sync',ev=>{assistantOpen=Boolean(ev?.detail?.open);});
 }
 
 async function init(){try{const capabilities=await bootstrapWorkbench();
