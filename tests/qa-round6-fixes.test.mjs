@@ -286,6 +286,23 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     );
     assert.ok(sgkDesktopMetrics.chipsHeight <= 56, `Khung chips quá cao (${sgkDesktopMetrics.chipsHeight}px)`);
 
+    // Kiểm cả khi mở đồng thời Thêm học liệu cá nhân + 4 chips ở 1280x720 không tràn đáy #dialog
+    await page.locator('#dialog .sgk-personal-box > summary').click();
+    const sgkOpenMetrics = await page.evaluate(() => {
+      const dlg = document.getElementById('dialog');
+      const dlgRect = dlg.getBoundingClientRect();
+      const footBtns = [...dlg.querySelectorAll('.sgk-footer-actions button')];
+      return {
+        dlgBottom: dlgRect.bottom,
+        maxBtnBottom: Math.max(...footBtns.map((b) => b.getBoundingClientRect().bottom)),
+      };
+    });
+    assert.ok(
+      sgkOpenMetrics.maxBtnBottom <= sgkOpenMetrics.dlgBottom + 1,
+      `Khi mở .sgk-personal-box + 4 chips ở 1280x720 vẫn tràn đáy (${sgkOpenMetrics.maxBtnBottom} > ${sgkOpenMetrics.dlgBottom})`,
+    );
+    await page.locator('#dialog .sgk-personal-box > summary').click();
+
     // 390x844 SGK tabs wrap
     await page.setViewportSize({width: 390, height: 844});
     const sgkMobileTabs = await page.evaluate(() => {
