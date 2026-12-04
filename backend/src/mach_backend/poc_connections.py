@@ -401,6 +401,8 @@ def _parse_deepseek_config(
         raw_url = deepseek["url"]
         if raw_url == "":
             ds_url = DEEPSEEK_BASE
+        elif isinstance(raw_url, str) and raw_url.strip() == "[cổng riêng đã cấu hình]":
+            pass
         else:
             try:
                 ds_url = normalize_openai_base_url(raw_url)
@@ -445,7 +447,21 @@ def _parse_deepseek_config(
             raise HTTPException(400, "Tối đa 12 model dự phòng cho cổng API.")
         ds_backups = tuple(validated)
 
-    if deepseek.get("model") == FLASH_ONLY_MODEL and "reasonerModel" not in deepseek:
+    raw_reasoner = deepseek.get("reasonerModel")
+    reasoner_blank_or_omitted = (
+        "reasonerModel" not in deepseek
+        or raw_reasoner is None
+        or (isinstance(raw_reasoner, str) and not raw_reasoner.strip())
+    )
+    if (
+        ds_model == FLASH_ONLY_MODEL
+        and reasoner_blank_or_omitted
+        and (
+            "model" in deepseek
+            or (isinstance(raw_reasoner, str) and not raw_reasoner.strip())
+            or ds_reasoner == "deepseek-reasoner"
+        )
+    ):
         ds_reasoner = FLASH_ONLY_MODEL
 
     deepseek_key = getattr(provider, "deepseek_key", "")
@@ -1134,6 +1150,31 @@ async def _probe_agy_health(state: dict[str, Any], agy_runner: Any = None) -> di
     }
 
 
+def _extract_gateway_error_detail(resp: httpx.Response, secret_list: list[str]) -> str:
+    detail = ""
+    try:
+        err_json = resp.json()
+        if isinstance(err_json, Mapping):
+            err_obj = err_json.get("error")
+            if isinstance(err_obj, Mapping):
+                detail = str(err_obj.get("message") or err_obj.get("detail") or "").strip()
+            elif isinstance(err_obj, str):
+                detail = err_obj.strip()
+            if not detail:
+                detail = str(err_json.get("message") or err_json.get("detail") or "").strip()
+    except (ValueError, TypeError, AttributeError):
+        detail = ""
+    if not detail:
+        try:
+            raw_text = (resp.text or "").strip()
+        except (AttributeError, UnicodeDecodeError):
+            raw_text = ""
+        detail = re.sub(r"\s+", " ", raw_text).strip()
+    if len(detail) > 220:
+        detail = detail[:217].rstrip() + "..."
+    return str(redact_secrets(detail, secret_list)) if detail else ""
+
+
 def _deepseek_error_message(status_code: int) -> tuple[str, str]:
     if status_code == 401:
         return (
@@ -1183,7 +1224,9 @@ async def _probe_deepseek_health(
         requested_model = current_official_model(
             str((payload or {}).get("model") or state["dsModel"]), ds_url
         )
-        if payload and payload.get("testChat"):
+        is_test_chat = bool(payload and payload.get("testChat"))
+        if is_test_chat:
+            assert payload is not None
             resp = await http_client.post(
                 f"{ds_url}/chat/completions",
                 json={
@@ -1202,11 +1245,7 @@ async def _probe_deepseek_health(
             )
         else:
             resp = await http_client.get(f"{ds_url}/models", headers=headers, timeout=5.0)
-        if (
-            resp.status_code == 404
-            and ds_url != DEEPSEEK_BASE
-            and not (payload and payload.get("testChat"))
-        ):
+        if resp.status_code == 404 and ds_url != DEEPSEEK_BASE and not is_test_chat:
             return {
                 **base_info,
                 "ok": True,
@@ -1217,17 +1256,37 @@ async def _probe_deepseek_health(
             }
         if resp.status_code >= 300:
             err_code, err_msg = _deepseek_error_message(resp.status_code)
+            if ds_url != DEEPSEEK_BASE and resp.status_code == 401:
+                err_code = "auth_error"
+                err_msg = (
+                    f"Cổng API riêng từ chối xác thực cho model '{requested_model}' (HTTP 401). "
+                    "Kiểm tra lại khóa cổng API hoặc quyền dùng model này trong Kết nối."
+                )
+            elif (
+                is_test_chat
+                and resp.status_code in {400, 403, 404}
+                and requested_model != FLASH_ONLY_MODEL
+            ):
+                err_msg = (
+                    f"Model '{requested_model}' không khả dụng trên cổng API "
+                    f"(HTTP {resp.status_code}). Nếu khóa cổng riêng chỉ bật 1 model "
+                    f"{FLASH_ONLY_MODEL}, hãy để trống crossModel (và giữ reasonerModel = "
+                    f"{FLASH_ONLY_MODEL})."
+                )
+            detail = _extract_gateway_error_detail(resp, secret_list)
+            full_msg = f"{err_msg} Chi tiết: {detail}" if detail else err_msg
             return {
                 **base_info,
+                "requestedModel": requested_model,
                 "ok": False,
                 "reachable": resp.status_code < 500,
                 "status": err_code,
                 "httpStatus": resp.status_code,
-                "message": str(redact_secrets(err_msg, secret_list)),
+                "message": str(redact_secrets(full_msg, secret_list)),
             }
         served_model = ""
         available_models: list[str] = []
-        if payload and payload.get("testChat"):
+        if is_test_chat:
             try:
                 body_json = resp.json()
                 raw_model = body_json.get("model") if isinstance(body_json, Mapping) else None
@@ -1266,7 +1325,21 @@ async def _probe_deepseek_health(
             elif requested_model in available_models:
                 served_model = requested_model
             elif available_models:
-                served_model = available_models[0]
+                return {
+                    **base_info,
+                    "requestedModel": requested_model,
+                    "ok": False,
+                    "reachable": True,
+                    "status": "model_not_allowed",
+                    "availableModels": available_models[:50],
+                    "message": str(
+                        redact_secrets(
+                            f"Khóa hoặc cổng API không cấp quyền cho model '{requested_model}' "
+                            f"(chỉ hỗ trợ: {', '.join(available_models[:5])}).",
+                            secret_list,
+                        )
+                    ),
+                }
         result = {
             **base_info,
             "model": served_model or base_info["model"],
