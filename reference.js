@@ -552,6 +552,19 @@ export function dualSolutionGridHTML(q,{teacher=true}={}){
   </section>
  </div>`;
 }
+function cleanTemplateCardText(text){
+ return String(text??'')
+  .replace(/\(bảng thống kê\s*<thead>\)/gi,'(bảng thống kê)')
+  .replace(/chuẩn\s*<thead>\s*\/\s*<caption>/gi,'chuẩn bảng số liệu')
+  .replace(/chuẩn\s*<thead>/gi,'chuẩn bảng tiêu đề')
+  .replace(/<\/?(?:thead|tbody|tfoot|caption)\b[^>]*>/gi,'')
+  .replace(/\s{2,}/g,' ')
+  .trim();
+}
+function formatOutlinePoints(points){
+ const n=Number(points);
+ return Number.isFinite(n)?n.toLocaleString('vi-VN'):String(points??'');
+}
 export function referenceSide(e,selected,tab){
  if(tab==='templates'){
   const curSubject=String(e?.subject||'Toán').trim()||'Toán';
@@ -572,18 +585,18 @@ export function referenceSide(e,selected,tab){
    return String(item.grade)===curGrade?2:1;
   };
   const workshopSorted=WORKSHOP_SUBJECT_TEMPLATES.map((tpl,idx)=>({tpl,idx,r:rank(tpl)})).sort((a,b)=>b.r-a.r||a.idx-b.idx).map(x=>x.tpl);
-  const workshopHTML=workshopSorted.map(tpl=>`<button class="template-card workshop-template-card${subjectScopeKey(tpl.subject)===curKey?' reference-featured':''}" data-action="load-workshop-sample" data-template-id="${esc(tpl.id)}" data-subject="${esc(tpl.subject)}" data-grade="${esc(tpl.grade)}"><strong>${esc(tpl.shortTitle||tpl.title)}${tpl.badge?` <span class="pill">${esc(tpl.badge)}</span>`:''}</strong><small>${esc(tpl.desc)}</small></button>`).join('');
+  const workshopHTML=workshopSorted.map(tpl=>`<button class="template-card workshop-template-card${subjectScopeKey(tpl.subject)===curKey?' reference-featured':''}" data-action="load-workshop-sample" data-template-id="${esc(tpl.id)}" data-subject="${esc(tpl.subject)}" data-grade="${esc(tpl.grade)}"><strong>${esc(cleanTemplateCardText(tpl.shortTitle||tpl.title))}${tpl.badge?` <span class="pill">${esc(tpl.badge)}</span>`:''}</strong><small>${esc(cleanTemplateCardText(tpl.desc))}</small></button>`).join('');
   const sorted=samples.map((item,idx)=>({item,idx,r:rank(item)})).sort((a,b)=>b.r-a.r||a.idx-b.idx).map(x=>x.item);
   const hasSubjectSample=sorted.some(item=>subjectScopeKey(item.subject)===curKey)||workshopSorted.some(item=>subjectScopeKey(item.subject)===curKey);
   const extraSubjectCard=hasSubjectSample?'':`<button class="template-card reference-featured" data-action="create-sample" data-subject="${esc(curSubject)}"><div class="mini-sheet">${Array.from({length:5},()=>'<i></i>').join('')}</div><strong>${esc(curSubject)} ${esc(curGrade)} · Mẫu khởi tạo</strong><small>Khởi tạo đề ${esc(curSubject)} lớp ${esc(curGrade)} theo cấu hình môn</small></button>`;
-  const sampleHTML=sorted.map(item=>`<button class="template-card${item.featured?' reference-featured':''}" data-action="${item.action}"${item.action==='create-sample'||item.action==='essay-sample'?` data-subject="${esc(item.subject)}"`:''}>${item.mini?`<div class="mini-sheet">${Array.from({length:5},()=>'<i></i>').join('')}</div>`:''}<strong>${esc(item.title)}</strong><small>${esc(item.desc)}</small></button>`).join('');
+  const sampleHTML=sorted.map(item=>`<button class="template-card${item.featured?' reference-featured':''}" data-action="${item.action}"${item.action==='create-sample'||item.action==='essay-sample'?` data-subject="${esc(item.subject)}"`:''}>${item.mini?`<div class="mini-sheet">${Array.from({length:5},()=>'<i></i>').join('')}</div>`:''}<strong>${esc(cleanTemplateCardText(item.title))}</strong><small>${esc(cleanTemplateCardText(item.desc))}</small></button>`).join('');
   return hasSubjectSample
    ?`<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu minh họa bổ sung (${esc(curSubject)} ${esc(curGrade)})</div>${sampleHTML}<div class="template-intro">Tạo khung nhanh theo môn đang soạn</div>${frameHTML}`
    :`<div class="template-intro">Khung &amp; mẫu cho ${esc(curSubject)} ${esc(curGrade)}</div>${extraSubjectCard}${frameHTML}<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu tham khảo khác</div>${sampleHTML}`;
  }
  if(tab!=='outline')return null;
  if(!e.questions.length)return '<p class="outline-empty">Các tiêu đề và câu hỏi trong tài liệu sẽ xuất hiện ở đây.</p>';
- return `<button class="outline-section" data-action="scroll-heading">${e.questions.every(q=>q.type==='essay')?'PHẦN I. CÂU HỎI TỰ LUẬN':'PHẦN I. CÂU HỎI'}</button>${e.questions.map((q,i)=>`<button class="outline-item ${selected===q.id?'active':''}" data-action="select" data-id="${q.id}" title="${esc(q.stem)}"><svg class="outline-document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="outline-title">${q.type==='essay'?'Bài':'Câu'} ${i+1}${q.points?' ('+q.points+' điểm)':''}. ${esc(q.stem||'Câu hỏi mới')}</span></button>`).join('')}${b(separateMarking(e)?'scroll-marking':'view-teacher','HƯỚNG DẪN CHẤM VÀ THANG ĐIỂM','class="outline-section"')}${separateMarking(e)?b('scroll-marking','A. HƯỚNG DẪN CHUNG','class="outline-section" data-target="marking-general"')+b('scroll-marking','B. ĐÁP ÁN VÀ THANG ĐIỂM','class="outline-section" data-target="marking-table"'):''}`;
+ return `<button class="outline-section" data-action="scroll-heading">${e.questions.every(q=>q.type==='essay')?'PHẦN I. CÂU HỎI TỰ LUẬN':'PHẦN I. CÂU HỎI'}</button>${e.questions.map((q,i)=>`<button class="outline-item ${selected===q.id?'active':''}" data-action="select" data-id="${q.id}" title="${esc(q.stem)}"><svg class="outline-document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="outline-title">${q.type==='essay'?'Bài':'Câu'} ${i+1}${q.points?' ('+formatOutlinePoints(q.points)+' điểm)':''}. ${esc(q.stem||'Câu hỏi mới')}</span></button>`).join('')}${b(separateMarking(e)?'scroll-marking':'view-teacher','HƯỚNG DẪN CHẤM VÀ THANG ĐIỂM','class="outline-section"')}${separateMarking(e)?b('scroll-marking','A. HƯỚNG DẪN CHUNG','class="outline-section" data-target="marking-general"')+b('scroll-marking','B. ĐÁP ÁN VÀ THANG ĐIỂM','class="outline-section" data-target="marking-table"'):''}`;
 }
 export function referenceChat(e,options={}){
  const welcome=e.chat.length<=1;

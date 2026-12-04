@@ -30,7 +30,7 @@ function tabId(){
 async function pendingKey(key){return '__pending:'+await tabId()+':'+key;}
 const contexts=new Map();
 function contextFor(id){
- if(!contexts.has(id))contexts.set(id,{id,revision:0,stateConflict:false,pending:new Map(),inflight:new WeakMap(),disk:Promise.resolve(),remote:Promise.resolve()});
+ if(!contexts.has(id))contexts.set(id,{id,revision:0,stateConflict:false,baseState:null,pending:new Map(),inflight:new WeakMap(),disk:Promise.resolve(),remote:Promise.resolve()});
  return contexts.get(id);
 }
 let active=contextFor('local');
@@ -132,7 +132,7 @@ function send(ctx,key,record,saved=Promise.resolve()){
    }
    throw Error(extractApiErrorMessage(result,'Không lưu được dữ liệu trên máy chủ. Bản tạm vẫn được giữ.'));
   }
-  if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;}
+  if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;ctx.baseState=structuredClone(record.value);}
   await disk(ctx,async()=>{
    await localPut(ctx,key,record.value,result.revision);
    const latest=ctx.pending.get(key);
@@ -164,6 +164,122 @@ export async function retryPendingWrites(){
  }
  if(firstError)throw firstError;
 }
+function questionContentKey(q){
+ if(!q||typeof q!=='object')return '';
+ return JSON.stringify({
+  type:q.type||'mcq',
+  stem:q.stem||'',
+  options:q.options||[],
+  answer:q.answer??null,
+  answerKnown:q.answerKnown!==false,
+  answerText:q.answerText||'',
+  truthValues:q.truthValues||[],
+  points:q.points??null,
+  explanation:q.explanation||'',
+  solutionSteps:q.solutionSteps||[],
+  rubric:q.rubric||[],
+  topic:q.topic||'',
+  level:q.level??null,
+  source:q.source||null,
+  tables:q.tables||[],
+  images:q.images||[],
+  audio:q.audio||null,
+  pageBreak:Boolean(q.pageBreak),
+ });
+}
+function mergeQuestionFieldsAndLists(baseExam,savedExam,editedExam){
+ const baseList=Array.isArray(baseExam?.questions)?baseExam.questions:[];
+ const savedList=Array.isArray(savedExam?.questions)?savedExam.questions:[];
+ const editedList=Array.isArray(editedExam?.questions)?editedExam.questions:[];
+ const baseMap=new Map(baseList.filter(q=>q?.id).map(q=>[q.id,q]));
+ const savedMap=new Map(savedList.filter(q=>q?.id).map(q=>[q.id,q]));
+ const editedMap=new Map(editedList.filter(q=>q?.id).map(q=>[q.id,q]));
+ const conflicts=[];
+ const mergedQuestions=[];
+ const seenIds=new Set();
+ for(let i=0;i<savedList.length;i++){
+  const s=savedList[i];
+  if(!s?.id){mergedQuestions.push(structuredClone(s));continue;}
+  seenIds.add(s.id);
+  const b=baseExam?baseMap.get(s.id):null;
+  const ed=editedMap.get(s.id);
+  if(!ed){
+   const sChanged=b?questionContentKey(b)!==questionContentKey(s):true;
+   if(baseExam&&!sChanged)continue;
+   mergedQuestions.push(structuredClone(s));
+   continue;
+  }
+  const sameContent=questionContentKey(s)===questionContentKey(ed);
+  if(sameContent){
+   mergedQuestions.push(structuredClone(Number(ed.v||0)>Number(s.v||0)?ed:s));
+   continue;
+  }
+  if(baseExam){
+   const sChanged=b?questionContentKey(b)!==questionContentKey(s):true;
+   const edChanged=b?questionContentKey(b)!==questionContentKey(ed):true;
+   if(sChanged&&edChanged){
+    conflicts.push({ordinal:i+1,id:s.id});
+   }else if(edChanged&&!sChanged){
+    const chosen=structuredClone(ed);
+    chosen.v=Math.max(Number(ed.v||1),Number(s.v||1))+1;
+    mergedQuestions.push(chosen);
+   }else{
+    mergedQuestions.push(structuredClone(s));
+   }
+  }else{
+   const sv=Number(s.v||1),ev=Number(ed.v||1);
+   if(ev>sv){
+    const chosen=structuredClone(ed);
+    chosen.v=ev+1;
+    mergedQuestions.push(chosen);
+   }else if(sv>ev){
+    mergedQuestions.push(structuredClone(s));
+   }else{
+    conflicts.push({ordinal:i+1,id:s.id});
+   }
+  }
+ }
+ for(const ed of editedList){
+  if(!ed?.id||seenIds.has(ed.id))continue;
+  const b=baseExam?baseMap.get(ed.id):null;
+  if(!b)mergedQuestions.push(structuredClone(ed));
+ }
+ if(conflicts.length){
+  const labels=conflicts.map(c=>'Câu '+c.ordinal).join(', ');
+  const err=Error(`Có câu bị sửa ở cả 2 cửa sổ (${labels}). Hãy bấm “Lưu bản này thành đề riêng” để giữ vẹn cả 2 bản.`);
+  err.conflictQuestions=conflicts;
+  throw err;
+ }
+ const pickField=(field,fallback)=>{
+  if(baseExam){
+   const bv=JSON.stringify(baseExam[field]??null),sv=JSON.stringify(savedExam[field]??null),ev=JSON.stringify(editedExam[field]??null);
+   if(ev!==bv&&sv===bv)return structuredClone(editedExam[field]);
+   return structuredClone(savedExam[field]??fallback);
+  }
+  return structuredClone(savedExam[field]??editedExam[field]??fallback);
+ };
+ const docMap=new Map();
+ for(const d of [...(savedExam.docs||[]),...(editedExam.docs||[])]){
+  if(d?.id&&!docMap.has(d.id))docMap.set(d.id,structuredClone(d));
+  else if(d?.id&&Number(d.version||0)>Number(docMap.get(d.id).version||0))docMap.set(d.id,structuredClone(d));
+ }
+ return {
+  ...structuredClone(savedExam),
+  title:pickField('title',savedExam.title),
+  subject:pickField('subject',savedExam.subject),
+  grade:pickField('grade',savedExam.grade),
+  minutes:pickField('minutes',savedExam.minutes),
+  school:pickField('school',savedExam.school),
+  department:pickField('department',savedExam.department),
+  instructions:pickField('instructions',savedExam.instructions),
+  matrix:pickField('matrix',savedExam.matrix||[]),
+  matrixConfirmed:Boolean(savedExam.matrixConfirmed||editedExam.matrixConfirmed),
+  docs:[...docMap.values()],
+  questions:mergedQuestions,
+  revision:Math.max(Number(editedExam.revision||0),Number(savedExam.revision||0))+1,
+  updated:Date.now(),
+ };
+}
 export async function resolveStateConflict(mode, examId) {
  const ctx=active;
  if(ctx.restoring)throw Error('Đang mở bản đã chọn.');
@@ -176,12 +292,31 @@ export async function resolveStateConflict(mode, examId) {
   if(!response.ok)throw Error('Chưa mở được bản đã lưu. Bản đang soạn vẫn còn trên máy.');
   const {value,revision}=await response.json();sameIdentity(ctx);
   if(!Array.isArray(value?.exams)||!Number.isSafeInteger(revision)||revision<ctx.revision)throw Error('Chưa đọc được bản đã lưu. Bản đang soạn vẫn còn trên máy.');
-  if(mode==='keep-exam'){
+  if(mode==='keep-exam'||mode==='merge-exam'||mode==='save-as-copy'){
    const edited=draft.value.exams.find(exam=>exam.id===examId);
    const saved=value.exams.find(exam=>exam.id===examId);
-   if(!edited||!saved)throw Error('Đề này đã được chuyển hoặc xóa ở cửa sổ khác. Hãy tải bản đang soạn để giữ nội dung.');
-   const exam={...edited,revision:Math.max(edited.revision||0,saved.revision||0)+1};
-   const next={...value,current:examId,exams:value.exams.map(item=>item.id===examId?exam:item)};
+   let next;
+   if(mode==='save-as-copy'){
+    if(!edited)throw Error('Không tìm thấy đề đang soạn để tách bản riêng.');
+    const copyId=randomUUID();
+    const baseTitle=String(edited.title||'Đề kiểm tra').trim();
+    const sameTitle=saved&&String(saved.title||'').trim()===baseTitle;
+    const copy={...structuredClone(edited),id:copyId,revision:1,updated:Date.now(),...(sameTitle?{title:`${baseTitle} (Bản từ cửa sổ này)`}:{})};
+    const nextExams=[...value.exams.map(item=>structuredClone(item))];
+    const savedIdx=nextExams.findIndex(item=>item.id===examId);
+    if(savedIdx>=0)nextExams.splice(savedIdx+1,0,copy);
+    else nextExams.unshift(copy);
+    next={...value,current:copyId,exams:nextExams};
+   }else if(mode==='merge-exam'){
+    if(!edited||!saved)throw Error('Đề này đã được chuyển hoặc xóa ở cửa sổ khác. Hãy chọn “Lưu bản này thành đề riêng” để giữ nội dung.');
+    const baseExam=draft.baseSnapshot?.exams?.find(exam=>exam.id===examId)||null;
+    const merged=mergeQuestionFieldsAndLists(baseExam,saved,edited);
+    next={...value,current:examId,exams:value.exams.map(item=>item.id===examId?merged:item)};
+   }else{
+    if(!edited||!saved)throw Error('Đề này đã được chuyển hoặc xóa ở cửa sổ khác. Hãy tải bản đang soạn để giữ nội dung.');
+    const exam={...edited,revision:Math.max(edited.revision||0,saved.revision||0)+1};
+    next={...value,current:examId,exams:value.exams.map(item=>item.id===examId?exam:item)};
+   }
    const result=await fetch('/api/kv',{
     method:'PUT',
     headers:{...workspaceHeaders(ctx),'Content-Type':'application/json','If-Match':String(revision)},
@@ -203,6 +338,7 @@ export async function resolveStateConflict(mode, examId) {
    sameIdentity(ctx);
    ctx.pending.delete('state');
    ctx.revision=workspaceRevision;
+   ctx.baseState=structuredClone(workspace);
    ctx.stateConflict=false;
   }
  }finally{ctx.restoring=false;}
@@ -240,7 +376,7 @@ export async function get(key,{requireRemote=false}={}){
   }
   if(key==='state'&&result.revision<ctx.revision)return localGet(ctx,key);
   if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;}
-  if(result.value!==null){await disk(ctx,()=>localPut(ctx,key,result.value,result.revision));return result.value;}
+  if(result.value!==null){if(key==='state')ctx.baseState=structuredClone(result.value);await disk(ctx,()=>localPut(ctx,key,result.value,result.revision));return result.value;}
   const legacy=await localGet(ctx,key);
   if(legacy!==undefined&&key.startsWith('file:')){sameIdentity(ctx);await put(key,legacy);}
   return legacy;
@@ -252,7 +388,11 @@ export async function get(key,{requireRemote=false}={}){
  return latest?latest.value:localGet(ctx,key);
 }
 export function put(key,value){
- const ctx=active,record={id:randomUUID(),value:structuredClone(value),base:key==='state'?ctx.revision:0};
+ const ctx=active,prevPending=ctx.pending.get(key),record={id:randomUUID(),value:structuredClone(value),base:key==='state'?ctx.revision:0};
+ if(key==='state'){
+  const baseSnap=prevPending?.baseSnapshot||(ctx.baseState?structuredClone(ctx.baseState):null);
+  if(baseSnap)record.baseSnapshot=baseSnap;
+ }
  if(ctx.restoring)return Promise.reject(Error('Đang khôi phục kho. Chờ hoàn tất trước khi sửa.'));
  if(key==='state'&&ctx.stateConflict)record.conflict=true;
  ctx.pending.set(key,record);
