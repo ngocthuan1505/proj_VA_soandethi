@@ -45,6 +45,7 @@ from mach_backend.word_export import (
     format_option_verdict_text,
     format_points_vi,
     image_bytes,
+    inline_code_parts,
     match_question_warnings,
     math_parts,
     normalize_draft_warnings,
@@ -518,9 +519,16 @@ def points(value):
     return str(value).replace(".", ",") + " điểm" if value is not None else ""
 
 
+def _inline_text_html(text):
+    return "".join(
+        f"<code>{plain(chunk)}</code>" if is_code else plain(chunk)
+        for is_code, chunk in inline_code_parts(text)
+    )
+
+
 def inline_html(text):
     return "".join(
-        '<span class="math">' + plain(value) + "</span>" if is_math else plain(value)
+        '<span class="math">' + plain(value) + "</span>" if is_math else _inline_text_html(value)
         for is_math, value in math_parts(str(text or ""))
     )
 
@@ -1376,6 +1384,8 @@ def exam_html(
         "figure img{display:block;margin:auto}"
         "td img{max-width:100%;max-height:180px;display:block;margin:4px auto}"
         ".cell-caption{display:block;text-align:center;margin-top:4px}"
+        'code{font-family:"Consolas","Courier New",monospace;font-size:0.93em;'
+        "background:#f3f4f6;padding:0 3px;border-radius:3px}"
         ".code-block,pre{background:#f4f6f5;padding:10px 12px;border-radius:6px;"
         'border:1px solid #d7e0dc;font-family:Consolas,"Courier New",monospace;font-size:9.5pt;'
         "line-height:1.45;white-space:pre-wrap;tab-size:4;-moz-tab-size:4;"
