@@ -36,6 +36,7 @@ from mach_backend.ai_questions import (
     validate_options,
 )
 from mach_backend.ai_router import (
+    FALLBACK_ERROR_CODES,
     M06_BLIND_SOLVE,
     M07_DISTRACTOR_CHECK,
     M10_SCOPED_PATCH,
@@ -876,19 +877,62 @@ def install_scoped_patch(
                     ],
                 }
                 channel = provider.reviewer_config["provider"] if review else provider.provider_name
-                if (
-                    router is not None
-                    and channel != "deepseek"
-                    and (
-                        channel != "agy"
-                        or set(router.providers).issubset({"agy", "agy_orchestrator", "agy_fast"})
-                    )
+                if router is not None and (
+                    channel != "agy"
+                    or set(router.providers).issubset({"agy", "agy_orchestrator", "agy_fast"})
                 ):
-                    response = await router(
-                        router_task or purpose,
-                        payload,
-                        generator_family=generator_family,
+                    has_tiered_agy = (
+                        "agy_orchestrator" in router.providers or "agy_fast" in router.providers
                     )
+                    preferred_channels = (
+                        "agy_fast",
+                        "agy_orchestrator",
+                        *(("agy",) if not has_tiered_agy else ()),
+                        "deepseek_chat",
+                        "deepseek_reasoner",
+                        "gemini_flash",
+                        "gateway_cross",
+                        "ollama",
+                    )
+                    patch_order: tuple[str, ...] = ()
+                    if channel == "deepseek" and not review and "deepseek_chat" in router.providers:
+                        patch_order = tuple(
+                            dict.fromkeys(
+                                (
+                                    "deepseek_chat",
+                                    *(
+                                        k
+                                        for k in preferred_channels
+                                        if k in router.providers and k != "deepseek_chat"
+                                    ),
+                                )
+                            )
+                        )
+                    try:
+                        response = await router(
+                            router_task or purpose,
+                            payload,
+                            generator_family=generator_family,
+                            provider_order=patch_order,
+                        )
+                    except AIError as err:
+                        if (
+                            review
+                            and not patch_order
+                            and router.providers
+                            and err.code in (FALLBACK_ERROR_CODES | {"provider_unconfigured"})
+                        ):
+                            fallback_order = tuple(
+                                k for k in preferred_channels if k in router.providers
+                            ) or tuple(router.providers)
+                            response = await router(
+                                router_task or purpose,
+                                payload,
+                                generator_family=generator_family,
+                                provider_order=fallback_order,
+                            )
+                        else:
+                            raise
                     if isinstance(response, dict) and response.get("providerFamily"):
                         last_provider_family = str(response["providerFamily"])
                 else:

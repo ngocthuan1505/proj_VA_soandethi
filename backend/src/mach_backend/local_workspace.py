@@ -1139,6 +1139,33 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             shared_server=active_provider.team_mode,
         )
 
+    def _m11_router_order(
+        active_provider: AgentGeneration,
+        router_or_families: FixedTaskRouter | set[str],
+        *,
+        fast_chat: bool | None = None,
+        time_preset: str = "standard",
+        log_obj: RunLog | None = None,
+        cb: Any = None,
+    ) -> list[str]:
+        if isinstance(router_or_families, FixedTaskRouter):
+            router = router_or_families
+            available = set(router.providers)
+        else:
+            available = set(router_or_families)
+            router = FixedTaskRouter(
+                {fam: (lambda *_a: None) for fam in available},
+                log_obj,
+                circuit_breaker=cb,
+                fast_chat=fast_chat,
+                time_preset=time_preset,
+                shared_server=active_provider.team_mode,
+            )
+        chain = [f for f in router.candidate_chain("M11_FLEXIBLE_CHAT") if f in available]
+        if active_provider.provider_name == "deepseek" and "deepseek_chat" in available:
+            return ["deepseek_chat", *(f for f in chain if f != "deepseek_chat")]
+        return chain
+
     @app.post("/api/test-provider")
     async def test_provider_alias(request: Request):
         if not isinstance(provider, AgentGeneration):
@@ -2079,12 +2106,21 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         )
         return attach_error_diagnostic(err, diag)
 
+    def _provider_secret_tokens() -> list[str]:
+        if not isinstance(provider, AgentGeneration):
+            return []
+        return [
+            *provider.all_gemini_keys,
+            *([provider.deepseek_key] if provider.deepseek_key else []),
+        ]
+
     def _sse_error_frame_from_exc(exc: BaseException) -> str:
         code = exc.code if isinstance(exc, AIError) else "invalid_response"
         raw_msg = (
             str(exc) if isinstance(exc, AIError) else "AI chưa trả lời hợp lệ. Bản đề giữ nguyên."
         )
-        msg = sanitize_teacher_error_message(code, raw_msg)
+        safe_raw = str(redact_secrets(raw_msg, _provider_secret_tokens()))
+        msg = sanitize_teacher_error_message(code, safe_raw)
         payload: dict[str, Any] = {"code": code, "error": msg}
         raw_diag = get_error_diagnostic(exc)
         if raw_diag is not None:
@@ -2191,7 +2227,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 if _accepts_kwarg(AgyCliModel, "effort"):
                     agy_kwargs["effort"] = agy_effort
                 call = AgyCliModel(log, **agy_kwargs)
-            elif isinstance(provider, AgentGeneration) and provider.provider_name == "deepseek":
+            elif (
+                isinstance(provider, AgentGeneration)
+                and provider.provider_name == "deepseek"
+                and not provider.fixed_router_enabled
+            ):
                 cost_tracker = provider.build_cost_tracker()
                 call = DeepSeekModel(
                     client,
@@ -2246,7 +2286,24 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 )
                 call = LocalModel(client, selected_model, log, protocol="structured")
             try:
-                response = await call("chat", prepared["structuredBody"])
+                if (
+                    isinstance(call, FixedTaskRouter)
+                    and isinstance(provider, AgentGeneration)
+                    and provider.provider_name == "deepseek"
+                ):
+                    ds_order = tuple(
+                        _m11_router_order(
+                            provider,
+                            call,
+                            fast_chat=use_fast_chat,
+                            time_preset=effective_preset,
+                        )
+                    )
+                    response = await call(
+                        "chat", prepared["structuredBody"], provider_order=ds_order
+                    )
+                else:
+                    response = await call("chat", prepared["structuredBody"])
             finally:
                 if cost_tracker is not None and isinstance(provider, AgentGeneration):
                     provider.sync_cost_tracker(cost_tracker)
@@ -2273,6 +2330,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 if isinstance(raw_attempted, list)
                 else ([provider_used] if provider_used else [])
             )
+            raw_fallback_reason = response.get("fallbackReason")
+            safe_fallback_reason = (
+                str(redact_secrets(str(raw_fallback_reason), _provider_secret_tokens()))
+                if raw_fallback_reason is not None
+                else None
+            )
             return {
                 "message": final_message,
                 "credits": {"balance": 1000},
@@ -2283,7 +2346,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 "modelUsed": str(response.get("model") or ""),
                 "attemptedProviders": attempted_providers,
                 "fallbackFrom": response.get("fallbackFrom"),
-                "fallbackReason": response.get("fallbackReason"),
+                "fallbackReason": safe_fallback_reason,
                 "strictTeacherOnly": prepared["strictTeacher"],
                 "noMatchingSourceFragments": prepared["noMatchingFragments"],
                 "missingEvidence": prepared["missingEvidence"],
@@ -2414,7 +2477,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 enabled_families: set[str] = set()
                 if provider.provider_name == "agy":
                     candidates = ["agy"]
-                elif provider.provider_name == "deepseek":
+                elif provider.provider_name == "deepseek" and not provider.fixed_router_enabled:
                     candidates = ["deepseek_chat"]
                 elif provider.fixed_router_enabled and has_remote:
                     if provider.agy_available:
@@ -2425,17 +2488,15 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                         enabled_families.update(deepseek_routes(provider))
                     if not explicit_single_gemini:
                         enabled_families.add("ollama")
-                    chain = FixedTaskRouter(
-                        {fam: (lambda *_a: None) for fam in enabled_families},
-                        log,
-                        circuit_breaker=cb,
+                    ordered = _m11_router_order(
+                        provider,
+                        enabled_families,
                         fast_chat=use_fast_chat,
                         time_preset=effective_preset,
-                        shared_server=provider.team_mode,
-                    ).candidate_chain("M11_FLEXIBLE_CHAT")
-                    candidates = [
-                        f for f in chain if f in enabled_families and not cb.is_open(f)
-                    ] or [f for f in chain if f in enabled_families]
+                        log_obj=log,
+                        cb=cb,
+                    )
+                    candidates = [f for f in ordered if not cb.is_open(f)] or ordered
                 elif provider.provider_name == "gemini":
                     candidates = ["gemini_explicit"]
                 else:
@@ -2729,6 +2790,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 parsed_payload.get("suggestedActions"),
                                 parsed_payload.get("followUps"),
                             )
+                            cb.record_success(family)
                             yield _sse_frame(
                                 "done",
                                 {
@@ -2755,11 +2817,18 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                         except (AIError, KeyError, TypeError, ValueError) as exc:
                             err = exc if isinstance(exc, AIError) else _build_invalid_chat_error("")
                             if not emitted_any and err.code in FALLBACK_ERROR_CODES:
-                                cb.record_failure(family)
-                                last_error = err
+                                cb.record_failure(
+                                    family, reason=err.code, http_status=err.http_status
+                                )
+                                safe_err_msg = str(
+                                    redact_secrets(str(err), _provider_secret_tokens())
+                                )
+                                last_error = AIError(
+                                    err.code, safe_err_msg, http_status=err.http_status
+                                )
                                 if fallback_from is None:
                                     fallback_from = family
-                                    fallback_reason = str(err)
+                                    fallback_reason = safe_err_msg
                                 continue
                             yield _sse_error_frame_from_exc(err)
                             return
@@ -3401,7 +3470,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 if agy_model and _accepts_kwarg(AgyCliModel, "model"):
                     agy_kwargs["model"] = agy_model
                 call = AgyCliModel(log, **agy_kwargs)
-            elif isinstance(provider, AgentGeneration) and provider.provider_name == "deepseek":
+            elif (
+                isinstance(provider, AgentGeneration)
+                and provider.provider_name == "deepseek"
+                and not provider.fixed_router_enabled
+            ):
                 cost_tracker = provider.build_cost_tracker()
                 call = DeepSeekModel(
                     client,
@@ -3455,6 +3528,20 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 )
                 call = LocalModel(client, selected_model, log, protocol="structured")
             try:
+                if (
+                    isinstance(call, FixedTaskRouter)
+                    and isinstance(provider, AgentGeneration)
+                    and provider.provider_name == "deepseek"
+                ):
+                    ds_order = tuple(
+                        _m11_router_order(
+                            provider,
+                            call,
+                            fast_chat=False,
+                            time_preset=studio_policy.timePreset,
+                        )
+                    )
+                    return await call(purpose, body, provider_order=ds_order)
                 return await call(purpose, body)
             finally:
                 if cost_tracker is not None and isinstance(provider, AgentGeneration):

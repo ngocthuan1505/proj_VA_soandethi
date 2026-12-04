@@ -194,11 +194,13 @@ def build_check_router_for_provider(
     if name == "gemini" and not free_tier and not providers:
         raise AIError("provider_unconfigured", "Xác nhận project Free tier trong Kết nối.")
 
+    fixed_router_enabled = bool(getattr(provider, "fixed_router_enabled", True))
     if name == "deepseek":
         if not deepseek_key:
             raise AIError("provider_unconfigured", "Chưa cấu hình khóa DeepSeek / Cổng API riêng.")
-        providers = {"deepseek_chat": providers["deepseek_chat"]}
-        provider_models = {k: v for k, v in provider_models.items() if k in providers}
+        if not fixed_router_enabled:
+            providers = {"deepseek_chat": providers["deepseek_chat"]}
+            provider_models = {k: v for k, v in provider_models.items() if k in providers}
     elif name == "agy":
         if not getattr(provider, "agy_available", False):
             raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
@@ -209,7 +211,7 @@ def build_check_router_for_provider(
 
     local_model = (
         (model_name if name == "ollama" and model_name else getattr(provider, "model", ""))
-        if name not in {"deepseek", "agy"}
+        if (name != "agy" and (name != "deepseek" or fixed_router_enabled))
         else ""
     )
     if local_model:
