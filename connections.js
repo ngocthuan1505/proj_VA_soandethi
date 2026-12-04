@@ -58,7 +58,9 @@ export function connectionFormData(form){
   providers.gemini.clearExtraKeys=fd.has('gemini-clear-extra-keys');
   providers.ollama.checkModel=fd.get('ollama-check-model');
  }
- const deepseekUrl=String(fd.get('deepseek-url')||'').trim()||'https://api.deepseek.com/v1';
+ const rawDeepseekUrl=String(fd.get('deepseek-url')||'').trim();
+ const deepseekUrlMasked=fd.has('deepseek-url-masked')&&!rawDeepseekUrl;
+ const deepseekUrl=rawDeepseekUrl||'https://api.deepseek.com/v1';
  const deepseekModel=String(fd.get('deepseek-model')||'').trim();
  const deepseekReasonerModel=String(fd.get('deepseek-reasoner-model')||'').trim();
  const deepseekCrossModel=String(fd.get('deepseek-cross-model')||'').trim();
@@ -74,10 +76,10 @@ export function connectionFormData(form){
    saveLocally:fd.has('poc-save-local'),
    runBudget:{maxModelCalls:Number(fd.get('max-model-calls')),timeoutSeconds:Number(fd.get('run-timeout'))},
    deepseek:{
-    url:deepseekUrl,
+    ...(deepseekUrlMasked?{}:{url:deepseekUrl}),
     ...(deepseekModel?{model:deepseekModel}:{}),
     ...(deepseekReasonerModel?{reasonerModel:deepseekReasonerModel}:{}),
-    ...(deepseekCrossModel?{crossModel:deepseekCrossModel}:{}),
+    ...(fd.has('deepseek-cross-model')?{crossModel:deepseekCrossModel}:{}),
     key:fd.get('deepseek-key')||'',
     clearKey:fd.has('deepseek-clear-key'),
     sessionLimitUsd:Number(fd.get('deepseek-session-limit')||0.5),
@@ -185,26 +187,29 @@ export function renderProvidersHealthHTML(health,fallback={config:{}}){
   {
    id:'gemini',
    title:'Gemini (Google)',
-   ok:Boolean(gem.configured&&(gem.activeKeys>0||gem.validKeys>0||gem.freeTierConfirmed)),
-   status:gem.configured?`${gem.activeKeys??gem.validKeys??0} khóa hoạt động${gem.cooldownCount?` · ${gem.cooldownCount} tạm nghỉ`:''}`:'Chưa nạp khóa',
+   ok:typeof gem.ok==='boolean'?gem.ok:Boolean(gem.configured&&(gem.activeKeys>0||gem.validKeys>0||gem.freeTierConfirmed)),
+   failLabel:gem.configured?'Lỗi khóa / kênh':'Chờ bật',
+   status:gem.configured?(gem.ok===false?(translateProviderErrorMessage('gemini',gem.message||gem.error)||'Cần kiểm tra khóa API Gemini'):`${gem.activeKeys??gem.validKeys??0} khóa hoạt động${gem.cooldownCount?` · ${gem.cooldownCount} tạm nghỉ`:''}`):'Chưa nạp khóa',
    detail:gem.model?`Đang chọn: ${gem.model}`:'Hỗ trợ xoay vòng nhiều khóa miễn phí',
   },
   {
    id:'deepseek',
    title:'DeepSeek / Cổng API riêng',
-   ok:Boolean(ds.configured&&(ds.reachable!==false||ds.ok)),
-   status:ds.ok?'Kết nối ổn định':ds.configured?(translateProviderErrorMessage('deepseek',ds.message)||'Đã nạp khóa · sẵn sàng'):'Chưa nạp khóa',
+   ok:typeof ds.ok==='boolean'?ds.ok:Boolean(ds.configured&&ds.reachable!==false),
+   failLabel:ds.configured?'Lỗi khóa / kênh':'Chờ bật',
+   status:ds.ok?'Kết nối ổn định':ds.configured?(ds.status==='auth_error'?'Cần kiểm tra khóa API (HTTP 401)':(translateProviderErrorMessage('deepseek',ds.message||ds.error)||(ds.ok===false||ds.reachable===false?'Cần kiểm tra khóa / cổng API':'Đã nạp khóa · sẵn sàng'))):'Chưa nạp khóa',
    detail:ds.model?`${ds.model}${Number.isFinite(Number(ds.spentSessionUsd))?` · Đã dùng $${Number(ds.spentSessionUsd).toFixed(2)}`:''}`:'Kênh API riêng bảo mật trên máy',
   },
   {
    id:'ollama',
    title:'Ollama trên máy (ngoại tuyến)',
    ok:Boolean(oll.reachable),
+   failLabel:'Chờ bật',
    status:oll.reachable?`Đang chạy (${(oll.models||[]).length} mô hình)`:(translateProviderErrorMessage('ollama',oll.error)||'Chưa bật dịch vụ Ollama tại máy (127.0.0.1:11434)'),
    detail:(oll.chatModels||[]).length?`Gợi ý: ${oll.chatModels.slice(0,3).join(', ')}`:`Dự phòng tại máy (${fallback?.config?.ollama?.model||'qwen3:4b'})`,
   },
  ];
- return cards.map(item=>`<div class="router-tier-badge" data-health-card="${esc(item.id)}"><div class="router-tier-head"><b>${esc(item.title)}</b><span class="pill ${item.ok?'ok':'warn'}">${item.ok?'Hoạt động':'Chờ bật'}</span></div><span>${esc(item.status)}</span><small class="hint" style="margin:0">${esc(item.detail)}</small><div class="buttons" style="margin-top:4px"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="${esc(item.id)}">Thử kênh</button><span id="provider-test-status-${esc(item.id)}" class="hint" role="status" style="margin:0"></span></div></div>`).join('');
+ return cards.map(item=>`<div class="router-tier-badge" data-health-card="${esc(item.id)}"><div class="router-tier-head"><b>${esc(item.title)}</b><span class="pill ${item.ok?'ok':'warn'}">${item.ok?'Hoạt động':esc(item.failLabel||'Chờ bật')}</span></div><span>${esc(item.status)}</span><small class="hint" style="margin:0">${esc(item.detail)}</small><div class="buttons" style="margin-top:4px"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="${esc(item.id)}">Thử kênh</button><span id="provider-test-status-${esc(item.id)}" class="hint" role="status" style="margin:0"></span></div></div>`).join('');
 }
 
 export function formatProviderTestResultHTML(provider,result){
@@ -222,6 +227,11 @@ function pocConnectionSettings(config){
  const agyModel=fr.agyModel||DEFAULT_AGY_ORCHESTRATOR_MODEL;
  const agyFastModel=fr.agyFastModel||DEFAULT_AGY_FAST_MODEL;
  const agyEffort=fr.agyEffort||'medium';
+ const rawDsUrl=String(d.url||'').trim();
+ const dsUrlMasked=rawDsUrl==='[cổng riêng đã cấu hình]'||(Boolean(d.customGatewayConfigured)&&!rawDsUrl);
+ const dsModel=d.model||'deepseek-v4.1-flash';
+ const dsReasoner=d.reasonerModel||((d.customGatewayConfigured||!d.model||d.model==='deepseek-v4.1-flash')?'deepseek-v4.1-flash':'deepseek-v4-pro');
+ const dsCross=d.crossModel||'';
  const autoPilot=fr.autoPilot!==false;
  const workspaceAiConsent=fr.workspaceAiConsent===true;
  const agyList=Array.isArray(fr.agyRecommendedModels)&&fr.agyRecommendedModels.length?fr.agyRecommendedModels:AGY_RECOMMENDED_MODELS;
@@ -283,17 +293,17 @@ function pocConnectionSettings(config){
      <label>Đường dẫn AGY CLI (tùy chọn)<input name="agy-custom-path" value="${esc(fr.agyCustomPath||'')}" spellcheck="false" autocomplete="off" placeholder="Tự động tìm agy trên máy"></label>
     </div>
     <div class="grid2">
-     <label>Địa chỉ cổng API (HTTPS · chuẩn OpenAI)<input type="url" name="deepseek-url" value="${esc(d.url||'https://api.deepseek.com/v1')}" spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com/v1"></label>
-     <label>Mô hình đối chiếu chéo<input name="deepseek-cross-model" value="${esc(d.crossModel||'qwen3.8-max')}" spellcheck="false" autocomplete="off" placeholder="qwen3.8-max"></label>
+     <label>Địa chỉ cổng API (HTTPS · chuẩn OpenAI)${dsUrlMasked?'<input type="hidden" name="deepseek-url-masked" value="1">':''}<input type="url" name="deepseek-url" value="${esc(dsUrlMasked?'':(rawDsUrl||'https://api.deepseek.com/v1'))}" spellcheck="false" autocomplete="off" placeholder="${dsUrlMasked?'Đang dùng cổng riêng đã cấu hình (để trống để giữ nguyên)':'https://api.deepseek.com/v1'}"></label>
+     <label>Mô hình đối chiếu chéo<input name="deepseek-cross-model" value="${esc(dsCross)}" spellcheck="false" autocomplete="off" placeholder="Để trống nếu khóa chỉ có 1 mô hình"></label>
     </div>
     <div class="grid2">
-     <p class="hint">Với địa chỉ DeepSeek chính thức, nếu đã lưu deepseek-chat hoặc deepseek-reasoner, yêu cầu dùng model tương ứng đang được hỗ trợ là deepseek-flash hoặc deepseek-v4-pro. Cổng riêng nhận nguyên tên đã nhập.</p>
-     <label>Mô hình chính (soạn / nhanh)<input name="deepseek-model" value="${esc(d.model||'deepseek-flash')}" spellcheck="false" autocomplete="off" placeholder="deepseek-flash"></label>
-     <label>Mô hình suy luận<input name="deepseek-reasoner-model" value="${esc(d.reasonerModel||'deepseek-v4-pro')}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4-pro"></label>
+     <label>Mô hình chính (soạn / nhanh)<input name="deepseek-model" value="${esc(dsModel)}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4.1-flash"></label>
+     <label>Mô hình suy luận<input name="deepseek-reasoner-model" value="${esc(dsReasoner)}" spellcheck="false" autocomplete="off" placeholder="deepseek-v4.1-flash"></label>
     </div>
+    <p class="hint">Với địa chỉ DeepSeek chính thức, nếu đã lưu deepseek-chat hoặc deepseek-reasoner, yêu cầu dùng model tương ứng đang được hỗ trợ là deepseek-flash hoặc deepseek-v4-pro. Nếu khóa cổng API chỉ cấp 1 mô hình <code>deepseek-v4.1-flash</code>, giữ nguyên <code>deepseek-v4.1-flash</code> ở 2 ô trên và để trống ô đối chiếu chéo.</p>
     <div class="grid2">
      <label>Giới hạn chi phí mỗi phiên ($ USD)<input type="number" step="0.05" min="0.05" max="30" name="deepseek-session-limit" value="${d.sessionLimitUsd??0.5}"></label>
-     <label>Giới hạn chi phí tổng ($ USD)<input type="number" step="0.5" min="0.1" max="30" name="deepseek-total-limit" value="${d.totalLimitUsd??5.0}"></label>
+     <label>Giới hạn chi phí tổng ($ USD)<input type="number" step="0.1" min="0.1" max="30" name="deepseek-total-limit" value="${d.totalLimitUsd??5.0}"></label>
     </div>
    </details>
   </section>
