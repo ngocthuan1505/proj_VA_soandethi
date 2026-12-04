@@ -67,9 +67,12 @@ function renderPreflightIssueItemHTML(item,examSnapshot,fallbackMsg='Cần rà s
  const msg=typeof item==='string'?item:(item?.message||fallbackMsg);
  const jump=isObj?resolvePreflightIssueJump(item,examSnapshot):null;
  const suggestion=jump?.suggestion||'';
+ const copyHtml=`<span class="preflight-issue-copy"><span>${esc(msg)}</span>${suggestion?` <small class="hint">${esc(suggestion)}</small>`:''}</span>`;
+ const sourceBtn=isObj&&item.docId?btn('source','Mở nguồn','tiny-btn',`type="button" data-doc="${esc(item.docId)}" data-page="${esc(item.page||1)}"`):'';
  const jumpBtn=jump?btn('preflight-jump-question',`Sửa Câu ${jump.ordinal} →`,'tiny-btn',`type="button" data-id="${esc(jump.qid)}" data-ordinal="${jump.ordinal}" data-target="${esc(jump.target)}"`):'';
- const extraActions=isObj&&item.docId?` ${btn('source','Mở nguồn','tiny-btn',`type="button" data-doc="${esc(item.docId)}" data-page="${esc(item.page||1)}"`)}`:'';
- return `<li><span>${esc(msg)}</span>${suggestion?` <small class="hint">${esc(suggestion)}</small>`:''}${extraActions}${jumpBtn?` ${jumpBtn}`:''}</li>`;
+ const actionsList=[sourceBtn,jumpBtn].filter(Boolean).join('');
+ const actionsHtml=actionsList?`<span class="preflight-issue-actions">${actionsList}</span>`:'';
+ return `<li>${copyHtml}${actionsHtml}</li>`;
 }
 async function api(path,data,signal){
  const response=await fetch(path,{signal,headers:{...db.workspaceHeaders(),...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{method:'POST',body:JSON.stringify(data)})});
@@ -219,20 +222,44 @@ export function exportConfirmationNote(format){
   ?'Word giữ công thức sửa được, bảng và định dạng. Hình học trong Word được nhúng thành ảnh; giữ bản sao từ ứng dụng nếu cần sửa tọa độ.'
   :'';
 }
+function nextTableImageToken(cellTokens,caption=''){
+ let idx=(cellTokens?.size||0)+1;
+ const cleanCap=String(caption||'').trim();
+ let tok=`[Ảnh #${idx}${cleanCap?': '+cleanCap:''}]`;
+ while(cellTokens?.has(tok)){
+  idx+=1;
+  tok=`[Ảnh #${idx}${cleanCap?': '+cleanCap:''}]`;
+ }
+ return tok;
+}
 export function serializeTableCell(cell,cellTokens){
  if(cell&&typeof cell==='object'){
-  const tok=cell.data?`[Ảnh #${cellTokens.size+1}${cell.caption?': '+cell.caption:''}]`:cell.type==='doc'?documentPlain(cell):String(cell.text??'');
+  const tok=cell.data?nextTableImageToken(cellTokens,cell.caption):cell.type==='doc'?documentPlain(cell):String(cell.text??'');
   if(cell.data||cell.type==='doc')cellTokens.set(tok,clone(cell));
   return tok;
  }
  return String(cell??'');
+}
+function renderVisualTableCellInnerHTML(ri,ci,val='',cellTokens=null){
+ const key=`${ri}:${ci}`;
+ const cellObj=cellTokens?.get(val);
+ const hasImg=Boolean(cellObj&&typeof cellObj==='object'&&cellObj.data);
+ const imgData=hasImg&&SAFE_LAYOUT_IMAGE_RE.test(cellObj.data)?cellObj.data:'';
+ const cap=hasImg?String(cellObj.caption||''):'';
+ const rowHtml=`<div class="visual-table-cell-row"><input type="text" data-tcell="${key}" value="${esc(val)}" aria-label="Hàng ${ri+1} cột ${ci+1}">${btn('table-cell-image',hasImg?'Đổi ảnh':'Ảnh','tiny-btn visual-table-cell-img-btn',`type="button" data-cell="${key}" title="${hasImg?'Đổi ảnh ô này':'Chèn ảnh vào ô hàng '+(ri+1)+' cột '+(ci+1)}" aria-label="${hasImg?'Đổi ảnh':'Chèn ảnh'} hàng ${ri+1} cột ${ci+1}"`)}</div>`;
+ const mediaHtml=hasImg?`<div class="visual-table-cell-media">${imgData?`<img class="visual-table-cell-thumb" src="${esc(imgData)}" alt="${esc(cap||'Ảnh trong ô bảng')}">`:''}<div class="visual-table-cell-media-meta"><input type="text" class="visual-table-cell-caption" data-tcell-caption="${key}" value="${esc(cap)}" placeholder="Chú thích ảnh…" aria-label="Chú thích ảnh hàng ${ri+1} cột ${ci+1}">${btn('table-cell-image-remove','Gỡ ảnh','tiny-btn danger',`type="button" data-cell="${key}" aria-label="Gỡ ảnh hàng ${ri+1} cột ${ci+1}"`)}</div></div>`:'';
+ return `${rowHtml}${mediaHtml}`;
+}
+function renderVisualTableCellTD(ri,ci,val='',cellTokens=null){
+ const hasImg=Boolean(cellTokens?.get(val)?.data);
+ return `<td class="visual-table-cell${hasImg?' has-image':''}" data-tcell-wrap="${ri}:${ci}">${renderVisualTableCellInnerHTML(ri,ci,val,cellTokens)}</td>`;
 }
 export function buildVisualTableEditorHTML(rows,cellTokens){
  const normalized=(Array.isArray(rows)&&rows.length?rows:[['Đại lượng','Giá trị'],['a','3'],['b','4']]).map(r=>Array.isArray(r)?r:[String(r??'')]);
  const cols=Math.max(1,...normalized.map(r=>r.length));
  const gridRows=normalized.map(r=>Array.from({length:cols},(_,ci)=>serializeTableCell(r[ci]??'',cellTokens)));
  const textValue=gridRows.map(r=>r.join(' | ')).join('\n');
- return `<div class="visual-table-bar buttons" style="margin-bottom:8px">${btn('table-row-add','+ Hàng','tiny-btn','type="button"')}${btn('table-row-del','− Hàng cuối','tiny-btn','type="button"')}${btn('table-col-add','+ Cột','tiny-btn','type="button"')}${btn('table-col-del','− Cột cuối','tiny-btn','type="button"')}</div><table id="visual-table-grid" class="visual-table-editor" aria-label="Bảng dữ liệu câu hỏi"><tbody>${gridRows.map((row,ri)=>`<tr>${row.map((val,ci)=>`<td><input type="text" data-tcell="${ri}:${ci}" value="${esc(val)}" aria-label="Hàng ${ri+1} cột ${ci+1}"></td>`).join('')}</tr>`).join('')}</tbody></table><details><summary>Sửa nhanh dạng văn bản (|)</summary><textarea name="text" rows="4" spellcheck="false">${esc(textValue)}</textarea></details>`;
+ return `<div class="visual-table-bar buttons" style="margin-bottom:8px">${btn('table-row-add','+ Hàng','tiny-btn','type="button"')}${btn('table-row-del','− Hàng cuối','tiny-btn','type="button"')}${btn('table-col-add','+ Cột','tiny-btn','type="button"')}${btn('table-col-del','− Cột cuối','tiny-btn','type="button"')}${btn('table-cell-image','+ Ảnh vào ô','tiny-btn','type="button" title="Chèn ảnh PNG/JPG/WebP vào ô đang chọn"')}</div><table id="visual-table-grid" class="visual-table-editor" aria-label="Bảng dữ liệu câu hỏi"><tbody>${gridRows.map((row,ri)=>`<tr>${row.map((val,ci)=>renderVisualTableCellTD(ri,ci,val,cellTokens)).join('')}</tr>`).join('')}</tbody></table><details><summary>Sửa nhanh dạng văn bản (|)</summary><textarea name="text" rows="4" spellcheck="false">${esc(textValue)}</textarea></details>`;
 }
 export function readVisualTableRows(form,cellTokens){
  const grid=form?.querySelector?.('#visual-table-grid');
@@ -242,7 +269,13 @@ export function readVisualTableRows(form,cellTokens){
   if(trs.length){
    return trs.map(tr=>[...tr.querySelectorAll('input[data-tcell]')].map(inp=>{
     const val=String(inp.value??'').trim();
-    return cellTokens?.has(val)?clone(cellTokens.get(val)):val;
+    if(!cellTokens?.has(val))return val;
+    const cell=clone(cellTokens.get(val));
+    const capEl=inp.closest?.('td')?.querySelector?.('[data-tcell-caption]');
+    if(capEl&&cell&&typeof cell==='object'&&cell.data){
+     cell.caption=String(capEl.value??'').trim();
+    }
+    return cell;
    }));
   }
  }
@@ -563,7 +596,8 @@ async function loadExportPreflight(examSnapshot){
    else if(hasPageOrOcr)statusLabel='Cần rà soát ngắt trang / OCR trước khi in';
    else statusLabel=`Có ${warnings.length||1} cảnh báo cần rà soát trước khi in`;
   }
-  const editorText=align.editorPageCount!=null?`Bàn soạn: ${align.editorPageCount} trang · `:'';
+  const isTeacherView=Boolean(c?.isTeacher?.());
+  const editorText=align.editorPageCount!=null?`Bàn soạn: ${align.editorPageCount} trang${isTeacherView?' (đang mở Đáp án · GV)':''} · `:'';
   const paperLabel=align.paperLabel||'A4 dọc';
   const pageLine=`${editorText}Dự kiến ${paperLabel}: ${align.estimatedPageCount??align.estimatedA4PageCount??0} trang${align.explicitPageBreakOrdinals?.length?` · Ngắt trang tay trước câu ${align.explicitPageBreakOrdinals.join(', ')}`:''}${align.oversizePages?.length?` · Trang vượt khổ ${paperLabel}: ${align.oversizePages.join(', ')}`:''}`;
   const seenIssues=new Set(mismatchMessages);
@@ -598,7 +632,7 @@ async function loadExportHistory(examId){
    if(box.isConnected)box.innerHTML='<p class="hint">Chưa tải được lịch sử bản đã xuất.</p>';
   }
  }
-function showExport(){latestExportPreflight=null;latestExportPreflightPromise=null;const e=current(),snapshot=clone(e),hasOfficialHeader=e.layout?.officialHeader!==false;c.modal('Xuất đề & Mã đề',`${note('Xuất Word, PDF, HTML hoặc mã nguồn LaTeX (.tex). Bản Word giữ công thức sửa được; hình học được nhúng dưới dạng ảnh.')}<section id="export-preflight-panel" class="small-card export-preflight-panel" aria-live="polite" data-preflight-loaded="false"><p class="hint">Đang đối chiếu ngắt trang bàn soạn ↔ A4 và thành phần OCR…</p></section>${status?.matrixPython&&e.questions.length>=2?`<details id="export-variants"><summary>Tạo nhiều mã đề (trộn câu &amp; phương án)</summary><fieldset><legend>Câu được đổi thứ tự</legend><p>Chọn câu theo từng phần để trộn thứ tự. Thứ tự phương án và đáp án từng câu được giữ.</p>${e.questions.map((q,i)=>`<label class="consent"><input type="checkbox" value="${esc(q.id)}" data-kind="${esc(q.type||'mcq')}" data-unit="${esc(variantUnitKey(q))}"><span>Câu ${i+1} · ${variantStemPreviewHTML(q.stem)}</span></label>`).join('')}</fieldset><label for="export-variant-code">Bản xuất</label><select id="export-variant-code"></select><p data-variant-status role="status"></p></details>`:''}<h3 class="export-section-title">2. Tách bản Học sinh &amp; Giáo viên</h3><div class="export-class-row"><label for="export-class-label">Lớp / đợt thi (tùy chọn)</label><input id="export-class-label" maxlength="80" placeholder="Ví dụ: Lớp 9A · Giữa kỳ I" value="${esc(lastExportClassLabel)}"></div><div class="export-print-options" style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:var(--bg-subtle,#edf3fa);border:1px solid var(--line,#dbe6f2);font-size:12.5px"><label class="consent" style="margin:0"><input type="checkbox" id="export-official-header" ${hasOfficialHeader?'checked':''}> <b>Chuẩn in Bộ GD&amp;ĐT (NĐ 30/2020)</b> — tiêu đề 2 cột, lề chuẩn A4, căn cột A/B/C/D tự động &amp; số Trang X/Y</label><label style="display:inline-flex;align-items:center;gap:6px;margin:0">Lời giải bản GV:<select id="export-solution-mode" style="width:auto;margin:0;padding:4px 8px;font-size:12px"><option value="both" selected>Cả 2 (Ngắn gọn + Từng bước)</option><option value="short">Chỉ giải ngắn gọn</option><option value="steps">Chỉ giải từng bước</option></select></label><div class="export-header-fields" style="display:grid;grid-template-columns:repeat(2,minmax(160px,1fr));gap:8px;width:100%"><label style="margin:0;font-size:12px">Sở / Phòng GD&amp;ĐT (bản xuất)<input id="export-header-department" maxlength="180" value="${esc(e.department??'')}" placeholder="Ví dụ: SỞ GD&amp;ĐT / PHÒNG GD&amp;ĐT"></label><label style="margin:0;font-size:12px">Trường / Đơn vị (bản xuất)<input id="export-header-school" maxlength="180" value="${esc(e.school??'')}" placeholder="Ví dụ: TRƯỜNG THPT ..."></label></div></div><div class="grid2 export-cards-grid">${[false,true].map(t=>`<div class="choice-card export-choice-card ${t?'is-teacher':'is-student'}"><span class="pill ${t?'export-badge-teacher':'export-badge-student'}">${t?'GIÁO VIÊN · ĐỦ ĐÁP ÁN &amp; BAREM':'HỌC SINH · SẠCH 100% ĐÁP ÁN'}</span><h3>${t?'Bản giáo viên':'Bản học sinh'}</h3><p>${t?'Có đáp án, lời giải, nguồn căn cứ và trạng thái rà soát.':'Chỉ chứa câu hỏi và ngữ liệu; không lộ đáp án hay hội thoại.'}</p><div class="export-formats">${['docx','pdf','html'].map(format=>btn('export-file',format==='docx'?'Word (.docx)':format==='pdf'?'PDF':'HTML',format==='docx'?'primary':'',`data-teacher="${t}" data-format="${format}"`)).join('')}${btn('export-latex','Tải mã nguồn LaTeX (.tex)','','data-teacher="'+t+'"')}</div></div>`).join('')}</div><details id="export-extended-a4"><summary>3. Đáp án/Barem, Ma trận/Đặc tả A4 &amp; Gói khóa QR</summary><label class="consent"><input type="checkbox" id="export-matrix-landscape"> Khổ A4 ngang (landscape) cho Ma trận &amp; Đặc tả</label><div class="export-formats">${btn('export-extended','Đáp án &amp; Barem (HTML A4)','','data-kind="answer-key-rubric" data-format="html"')}${btn('export-extended','Đáp án &amp; Barem (Word)','','data-kind="answer-key-rubric" data-format="docx"')}${btn('export-extended','Ma trận &amp; Đặc tả (HTML A4)','','data-kind="matrix-specification" data-format="html"')}${btn('export-extended','Ma trận &amp; Đặc tả (Word)','','data-kind="matrix-specification" data-format="docx"')}${btn('export-tnmaker','Gói khóa đáp án &amp; QR (.zip)','','type="button"')}</div><p class="hint">Gói khóa đáp án &amp; QR xuất bảng <code>DapAn.xlsx</code> và ảnh <code>QR_DapAn.png</code> theo định dạng chuẩn chung (chưa xác minh tương thích trực tiếp phần mềm TNMaker bên thứ ba).</p></details><section id="export-omr-panel" class="small-card export-omr-panel"><div class="export-omr-head"><b>4. Phiếu trả lời trắc nghiệm OMR (Bộ GD&amp;ĐT 2025)</b><span class="pill export-badge-student">CHUẨN A4 2025</span></div><p class="hint">Xuất phiếu tô đáp án chuẩn Bộ GD&amp;ĐT 2025 (Phần I Trắc nghiệm, Phần II Đúng–Sai, Phần III Trả lời ngắn) sẵn sàng in A4 hoặc PDF.</p><div class="export-formats">${btn('export-omr-student','Phiếu OMR Học sinh (A4)','primary','type="button"')}${btn('export-omr-pdf','Phiếu OMR Học sinh (PDF)','','type="button"')}${btn('export-omr-teacher','Phiếu OMR Đáp án GV','','type="button"')}</div></section><section id="export-history-panel" class="small-card export-history-panel" aria-live="polite"><div class="export-history-head"><b>5. Lịch sử bản đã xuất</b></div><div id="export-history-list"><p class="hint">Đang tải lịch sử bản đã xuất…</p><p class="hint export-history-scope-note">${esc(EXPORT_HISTORY_SCOPE_NOTICE)}</p></div></section><div class="alert">${e.questions.filter(q=>!isApproved(q)).length} câu chưa được giáo viên duyệt.</div>${foot(btn('backup-local','Tải bản sao tất cả đề'))}`);
+function showExport(){latestExportPreflight=null;latestExportPreflightPromise=null;const e=current(),snapshot=clone(e),hasOfficialHeader=e.layout?.officialHeader!==false;c.modal('Xuất đề & Mã đề',`${note('Xuất Word, PDF, HTML hoặc mã nguồn LaTeX (.tex). Bản Word giữ công thức sửa được; hình học được nhúng dưới dạng ảnh.')}<section id="export-preflight-panel" class="small-card export-preflight-panel" aria-live="polite" data-preflight-loaded="false"><p class="hint">Đang đối chiếu ngắt trang bàn soạn ↔ A4 và thành phần OCR…</p></section>${status?.matrixPython&&e.questions.length>=2?`<details id="export-variants"><summary>Tạo nhiều mã đề (trộn câu &amp; phương án)</summary><fieldset><legend>Câu được đổi thứ tự</legend><p>Chọn câu theo từng phần để trộn thứ tự. Thứ tự phương án và đáp án từng câu được giữ.</p>${e.questions.map((q,i)=>`<label class="consent"><input type="checkbox" value="${esc(q.id)}" data-kind="${esc(q.type||'mcq')}" data-unit="${esc(variantUnitKey(q))}"><span>Câu ${i+1} · ${variantStemPreviewHTML(q.stem)}</span></label>`).join('')}</fieldset><label for="export-variant-code">Bản xuất</label><select id="export-variant-code"></select><p data-variant-status role="status"></p></details>`:''}<h3 class="export-section-title">2. Tách bản Học sinh &amp; Giáo viên</h3><div class="export-class-row"><label for="export-class-label">Lớp / đợt thi (tùy chọn)</label><input id="export-class-label" maxlength="80" placeholder="Ví dụ: Lớp 9A · Giữa kỳ I" value="${esc(lastExportClassLabel)}"></div><div class="grid2 export-cards-grid">${[false,true].map(t=>`<div class="choice-card export-choice-card ${t?'is-teacher':'is-student'}"><span class="pill ${t?'export-badge-teacher':'export-badge-student'}">${t?'GIÁO VIÊN · ĐỦ ĐÁP ÁN &amp; BAREM':'HỌC SINH · SẠCH 100% ĐÁP ÁN'}</span><h3>${t?'Bản giáo viên':'Bản học sinh'}</h3><p>${t?'Có đáp án, lời giải, nguồn căn cứ và trạng thái rà soát.':'Chỉ chứa câu hỏi và ngữ liệu; không lộ đáp án hay hội thoại.'}</p><div class="export-formats">${['docx','pdf','html'].map(format=>btn('export-file',format==='docx'?'Word (.docx)':format==='pdf'?'PDF':'HTML',format==='docx'?'primary':'',`data-teacher="${t}" data-format="${format}"`)).join('')}${btn('export-latex','Tải mã nguồn LaTeX (.tex)','','data-teacher="'+t+'"')}</div></div>`).join('')}</div><div class="export-print-options"><label class="consent"><input type="checkbox" id="export-official-header" ${hasOfficialHeader?'checked':''}> <b>Chuẩn in Bộ GD&amp;ĐT (NĐ 30/2020)</b> — tiêu đề 2 cột, lề chuẩn A4, căn cột A/B/C/D tự động &amp; số Trang X/Y</label><label class="export-sol-label">Lời giải bản GV:<select id="export-solution-mode"><option value="both" selected>Cả 2 (Ngắn gọn + Từng bước)</option><option value="short">Chỉ giải ngắn gọn</option><option value="steps">Chỉ giải từng bước</option></select></label><div class="export-header-fields"><label>Sở / Phòng GD&amp;ĐT (bản xuất)<input id="export-header-department" maxlength="180" value="${esc(e.department??'')}" placeholder="Ví dụ: SỞ GD&amp;ĐT / PHÒNG GD&amp;ĐT"></label><label>Trường / Đơn vị (bản xuất)<input id="export-header-school" maxlength="180" value="${esc(e.school??'')}" placeholder="Ví dụ: TRƯỜNG THPT ..."></label></div></div><details id="export-extended-a4"><summary>3. Đáp án/Barem, Ma trận/Đặc tả A4 &amp; Gói khóa QR</summary><label class="consent"><input type="checkbox" id="export-matrix-landscape"> Khổ A4 ngang (landscape) cho Ma trận &amp; Đặc tả</label><div class="export-formats">${btn('export-extended','Đáp án &amp; Barem (HTML A4)','','data-kind="answer-key-rubric" data-format="html"')}${btn('export-extended','Đáp án &amp; Barem (Word)','','data-kind="answer-key-rubric" data-format="docx"')}${btn('export-extended','Ma trận &amp; Đặc tả (HTML A4)','','data-kind="matrix-specification" data-format="html"')}${btn('export-extended','Ma trận &amp; Đặc tả (Word)','','data-kind="matrix-specification" data-format="docx"')}${btn('export-tnmaker','Gói khóa đáp án &amp; QR (.zip)','','type="button"')}</div><p class="hint">Gói khóa đáp án &amp; QR xuất bảng <code>DapAn.xlsx</code> và ảnh <code>QR_DapAn.png</code> theo định dạng chuẩn chung (chưa xác minh tương thích trực tiếp phần mềm TNMaker bên thứ ba).</p></details><section id="export-omr-panel" class="small-card export-omr-panel"><div class="export-omr-head"><b>4. Phiếu trả lời trắc nghiệm OMR (Bộ GD&amp;ĐT 2025)</b><span class="pill export-badge-student">CHUẨN A4 2025</span></div><p class="hint">Xuất phiếu tô đáp án chuẩn Bộ GD&amp;ĐT 2025 (Phần I Trắc nghiệm, Phần II Đúng–Sai, Phần III Trả lời ngắn) sẵn sàng in A4 hoặc PDF.</p><div class="export-formats">${btn('export-omr-student','Phiếu OMR Học sinh (A4)','primary','type="button"')}${btn('export-omr-pdf','Phiếu OMR Học sinh (PDF)','','type="button"')}${btn('export-omr-teacher','Phiếu OMR Đáp án GV','','type="button"')}</div></section><section id="export-history-panel" class="small-card export-history-panel" aria-live="polite"><div class="export-history-head"><b>5. Lịch sử bản đã xuất</b></div><div id="export-history-list"><p class="hint">Đang tải lịch sử bản đã xuất…</p><p class="hint export-history-scope-note">${esc(EXPORT_HISTORY_SCOPE_NOTICE)}</p></div></section><div class="alert">${e.questions.filter(q=>!isApproved(q)).length} câu chưa được giáo viên duyệt.</div>${foot(btn('backup-local','Tải bản sao tất cả đề'))}`);
  if(status?.moodleXml){
   $('#dialog .is-teacher .export-formats')?.insertAdjacentHTML('beforeend',
    btn('export-moodle','Đề gốc Moodle XML (.xml)','','type="button"'));
@@ -1027,7 +1061,68 @@ export async function handleMVPAction(action,node){flushEditor();if(await handle
  case 'page-break':{const q=c.qget(c.getSelected());if(!q)throw Error('Chọn câu cần ngắt trang.');c.change('Đổi ngắt trang trước câu',()=>q.pageBreak=!q.pageBreak);return true;}
  case 'layout':{const l=current().layout||{};const curLH=Number(l.lineHeight)||1.5;c.modal('Định dạng trang',`<form id="layout-form">${field('Phông chữ',`<select name="font"><option ${l.font!=='Arial'?'selected':''}>Times New Roman</option><option ${l.font==='Arial'?'selected':''}>Arial</option></select>`)}${field('Cỡ chữ (pt)',`<input name="fontSize" type="number" min="10" max="22" value="${l.fontSize||15}">`)}${field('Giãn dòng',`<select name="lineHeight">${[1.15,1.35,1.5,1.75,2].map(v=>`<option value="${v}" ${Math.abs(curLH-v)<0.05?'selected':''}>${v}</option>`).join('')}</select>`)}${field('Đầu trang (Header)',`<input name="headerText" maxlength="140" placeholder="Ví dụ: Đề kiểm tra giữa kỳ" value="${esc(l.headerText||'')}">`)}${field('Chân trang (Footer)',`<input name="footerText" maxlength="140" placeholder="Ví dụ: Tổ Toán - Tin" value="${esc(l.footerText||'')}">`)}${field('Hình mờ (Watermark chữ)',`<input name="watermarkText" maxlength="60" placeholder="Ví dụ: BẢN NHÁP" value="${esc(l.watermarkText||'')}">`)}${field('Hình mờ ảnh (Watermark PNG/JPG)',`<input name="watermarkImageFile" type="file" accept=".png,.jpg,.jpeg,.webp">${l.watermarkImage?`<label class="consent"><input type="checkbox" name="clearWatermarkImage"> Xóa hình mờ ảnh hiện tại</label>`:''}`)}<label class="consent"><input name="mcqColumns" type="checkbox" ${Number(l.mcqColumns)===2?'checked':''}> Chia 2 cột câu trắc nghiệm (tiết kiệm giấy A4)</label><label class="consent"><input name="showPageNumbers" type="checkbox" ${l.showPageNumbers?'checked':''}> Hiện số trang (Trang X / Y) khi xuất Word</label><label class="consent"><input name="showAdminHeaderOnWeb" type="checkbox" ${l.showAdminHeaderOnWeb?'checked':''}> Hiện khối tiêu đề hành chính (Sở/Phòng/Trường) trên tờ đề web</label>${note('Bản in khổ A4, lề 18 mm. Cỡ chữ mặc định 15pt. Áp dụng cho trang soạn và bản xuất.')}${foot('<button class="primary" type="submit">Áp dụng</button>')}</form>`);return true;}
  case 'image-from-device':case 'insert-image':case 'quick-image':{const q=c.qget(node.dataset.id||c.getSelected());if(!q)throw Error('Chọn câu cần chèn hình.');if(node.dataset.id&&c.getSelected()!==q.id)c.setSelected(q.id);c.chooseFile('.png,.jpg,.jpeg,.webp',async file=>{if(file.size>3e6)throw Error('Hình tối đa 3 MB.');const data=await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.readAsDataURL(file);});c.change('Chèn hình vào câu',()=>{q.images??=[];q.images.push({id:uid(),data,caption:file.name});touch(q);check(current(),q);});});return true;}
- case 'edit-table':case 'insert-table':case 'quick-table':{const q=c.qget(node.dataset.id||c.getSelected());if(!q)throw Error('Chọn câu để chèn bảng.');if(node.dataset.id&&c.getSelected()!==q.id)c.setSelected(q.id);const table=q.tables?.find(t=>t.id===node.dataset.table);const cellTokens=new Map();const initialRows=table?table.rows:[['Đại lượng','Giá trị'],['a','3'],['b','4']];prepared={type:'table',id:q.id,tableId:table?.id,cellTokens};c.modal(table?'Sửa bảng của câu':'Chèn bảng vào câu',`<form id="table-form" data-table-mode="grid">${buildVisualTableEditorHTML(initialRows,cellTokens)}${note('Sửa trực tiếp từng ô trong bảng. Giữ nguyên thẻ <code>[Ảnh …]</code> để bảo toàn ảnh trong ô bảng.')}${foot((table?btn('delete-table','Xóa bảng','danger','type="button"'):'')+'<button type="submit" class="primary">Lưu bảng</button>')}</form>`);return true;}
+ case 'edit-table':case 'insert-table':case 'quick-table':{
+  const q=c.qget(node.dataset.id||c.getSelected());
+  if(!q)throw Error('Chọn câu để chèn bảng.');
+  if(node.dataset.id&&c.getSelected()!==q.id)c.setSelected(q.id);
+  let tableIndex=-1;
+  if(node.dataset.table&&Array.isArray(q.tables)){
+   tableIndex=q.tables.findIndex(t=>t.id===node.dataset.table);
+  }else if(action==='quick-table'&&Array.isArray(q.tables)&&q.tables.length){
+   tableIndex=0;
+  }
+  const table=tableIndex>=0?q.tables[tableIndex]:null;
+  const cellTokens=new Map();
+  const initialRows=table?table.rows:[['Đại lượng','Giá trị'],['a','3'],['b','4']];
+  prepared={type:'table',id:q.id,tableId:table?.id,tableIndex,cellTokens};
+  c.modal(table?'Sửa bảng của câu':'Chèn bảng vào câu',`<form id="table-form" data-table-mode="grid" data-active-cell="0:0">${buildVisualTableEditorHTML(initialRows,cellTokens)}${note('Sửa trực tiếp từng ô hoặc bấm “Ảnh” trong ô để chèn ảnh (.png/.jpg/.webp ≤ 3 MB). Giữ nguyên thẻ <code>[Ảnh …]</code> để bảo toàn ảnh trong ô bảng.')}${foot((table?btn('delete-table','Xóa bảng','danger','type="button"'):'')+'<button type="submit" class="primary">Lưu bảng</button>')}</form>`);
+  return true;
+ }
+ case 'table-cell-image':{
+  const form=$('#table-form');
+  if(!form||prepared?.type!=='table')return true;
+  const cellKey=node.dataset.cell||form.dataset.activeCell||'0:0';
+  const td=form.querySelector(`td[data-tcell-wrap="${CSS.escape(cellKey)}"]`)||form.querySelector('td[data-tcell-wrap]');
+  const inp=td?.querySelector('input[data-tcell]');
+  if(!td||!inp)return true;
+  const resolvedKey=inp.dataset.tcell;
+  const [riStr,ciStr]=resolvedKey.split(':');
+  const ri=Number(riStr),ci=Number(ciStr);
+  const curTokens=prepared.cellTokens;
+  c.chooseFile('.png,.jpg,.jpeg,.webp',async file=>{
+   if(file.size>3e6)throw Error('Hình tối đa 3 MB.');
+   const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(Error('Không đọc được tệp ảnh.'));reader.readAsDataURL(file);});
+   if(!SAFE_LAYOUT_IMAGE_RE.test(data))throw Error('Chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP hợp lệ.');
+   if(!form.isConnected||prepared?.type!=='table')return;
+   const prevVal=String(inp.value??'').trim();
+   if(prevVal&&curTokens?.get(prevVal)?.data)curTokens.delete(prevVal);
+   const caption=String(file.name||'').replace(/\.[^.]+$/,'')||'Hình minh họa';
+   const tok=nextTableImageToken(curTokens,caption);
+   curTokens.set(tok,{id:uid(),data,caption});
+   td.classList.add('has-image');
+   td.innerHTML=renderVisualTableCellInnerHTML(ri,ci,tok,curTokens);
+   form.dataset.activeCell=resolvedKey;
+   syncVisualTableTextArea(form);
+   td.querySelector('[data-tcell-caption]')?.focus();
+  });
+  return true;
+ }
+ case 'table-cell-image-remove':{
+  const form=$('#table-form');
+  if(!form||prepared?.type!=='table')return true;
+  const cellKey=node.dataset.cell||form.dataset.activeCell||'';
+  const td=cellKey?form.querySelector(`td[data-tcell-wrap="${CSS.escape(cellKey)}"]`):null;
+  const inp=td?.querySelector('input[data-tcell]');
+  if(!td||!inp)return true;
+  const [riStr,ciStr]=inp.dataset.tcell.split(':');
+  const prevVal=String(inp.value??'').trim();
+  if(prevVal&&prepared.cellTokens?.get(prevVal)?.data)prepared.cellTokens.delete(prevVal);
+  td.classList.remove('has-image');
+  td.innerHTML=renderVisualTableCellInnerHTML(Number(riStr),Number(ciStr),'',prepared.cellTokens);
+  syncVisualTableTextArea(form);
+  td.querySelector('input[data-tcell]')?.focus();
+  return true;
+ }
  case 'table-row-add':case 'table-row-del':case 'table-col-add':case 'table-col-del':{
   const form=$('#table-form'),tbody=form?.querySelector('#visual-table-grid tbody');
   if(!tbody)return true;
@@ -1037,13 +1132,13 @@ export async function handleMVPAction(action,node){flushEditor();if(await handle
    if(rows.length>=20){c.toast('Bảng tối đa 20 hàng.');return true;}
    const ri=rows.length;
    const tr=document.createElement('tr');
-   tr.innerHTML=Array.from({length:cols},(_,ci)=>`<td><input type="text" data-tcell="${ri}:${ci}" value="" aria-label="Hàng ${ri+1} cột ${ci+1}"></td>`).join('');
+   tr.innerHTML=Array.from({length:cols},(_,ci)=>renderVisualTableCellTD(ri,ci,'',prepared?.cellTokens)).join('');
    tbody.append(tr);
   }else if(action==='table-row-del'){
    if(rows.length>1)rows.at(-1)?.remove();
   }else if(action==='table-col-add'){
    if(cols>=8){c.toast('Bảng tối đa 8 cột.');return true;}
-   rows.forEach((tr,ri)=>{const td=document.createElement('td');td.innerHTML=`<input type="text" data-tcell="${ri}:${cols}" value="" aria-label="Hàng ${ri+1} cột ${cols+1}">`;tr.append(td);});
+   rows.forEach((tr,ri)=>{tr.insertAdjacentHTML('beforeend',renderVisualTableCellTD(ri,cols,'',prepared?.cellTokens));});
   }else if(action==='table-col-del'){
    if(cols>1)rows.forEach(tr=>tr.lastElementChild?.remove());
   }
@@ -1052,7 +1147,7 @@ export async function handleMVPAction(action,node){flushEditor();if(await handle
  }
  case 'edit-image':{const q=c.qget(node.dataset.id),im=q.images.find(im=>im.id===node.dataset.image);prepared={type:'image',id:q.id,imageId:im.id};c.modal('Hình của câu hỏi',`<form id="image-form"><img class="source-frame" src="${esc(im.data)}" alt="Hình câu hỏi">${field('Chú thích',`<input name="caption" value="${esc(im.caption||'')}">`)}${foot(btn('delete-image','Xóa hình','danger','type="button"')+'<button class="primary" type="submit">Lưu chú thích</button>')}</form>`);return true;}
  case 'delete-image':{const q=c.qget(prepared.id);c.change('Xóa hình của câu',()=>{q.images=q.images.filter(im=>im.id!==prepared.imageId);touch(q);check(current(),q);});$('#dialog').close();return true;}
- case 'delete-table':{const q=c.qget(prepared.id);c.change('Xóa bảng của câu',()=>{q.tables=q.tables.filter(t=>t.id!==prepared.tableId);touch(q);check(current(),q);});$('#dialog').close();return true;}
+ case 'delete-table':{const q=c.qget(prepared.id);c.change('Xóa bảng của câu',()=>{q.tables=(q.tables||[]).filter((t,idx)=>prepared.tableId?t.id!==prepared.tableId:idx!==prepared.tableIndex);touch(q);check(current(),q);});$('#dialog').close();return true;}
  case 'remove-doc':{const docId=node.dataset.doc;prepared={type:'remove-doc',docId};c.modal('Gỡ tài liệu khỏi đề?',`<p class="hint">Các câu gắn với tài liệu này sẽ cần rà soát nguồn. Có thể hoàn tác việc gỡ.</p>${foot(btn('confirm-remove-doc','Gỡ tài liệu','danger'))}`);return true;}
  case 'confirm-remove-doc':{const id=prepared.docId;c.change('Gỡ tài liệu khỏi đề',e=>{e.docs=e.docs.filter(d=>d.id!==id);e.questions.filter(q=>q.source?.docId===id).forEach(q=>{touch(q);check(e,q);});});$('#dialog').close();return true;}
  case 'import-doc':showImport();return true;
@@ -1208,11 +1303,12 @@ export async function handleMVPSubmit(f){if(handleReferenceSubmit(f)||handleRubr
  }
  case 'web-form':await searchSubmit(f);return true;
  case 'web-source-form':{const text=new FormData(f).get('text'),source=prepared.result;c.change('Thêm bản truy cập từ web để đối chiếu',e=>e.quote.versions.push({id:uid(),label:source.title,text,url:source.url,location:'Trang web truy cập '+new Date(source.fetchedAt).toLocaleString('vi-VN'),external:true,fetchedAt:source.fetchedAt,webRetrieved:true}));c.showQuotes();return true;}
- case 'table-form':{const q=c.qget(prepared.id),tokens=prepared.cellTokens,rows=readVisualTableRows(f,tokens);if(!rows.length||rows.length>20||rows.some(r=>r.length>8))throw Error('Bảng tối đa 20 hàng, 8 cột.');c.change('Chèn bảng vào câu',()=>{q.tables??=[];const table=q.tables.find(t=>t.id===prepared.tableId);if(table)table.rows=rows;else q.tables.push({id:uid(),rows});touch(q);check(current(),q);});$('#dialog').close();return true;}
+ case 'table-form':{const q=c.qget(prepared.id),tokens=prepared.cellTokens,rows=readVisualTableRows(f,tokens);if(!rows.length||rows.length>20||rows.some(r=>r.length>8))throw Error('Bảng tối đa 20 hàng, 8 cột.');c.change(prepared.tableId||prepared.tableIndex>=0?'Cập nhật bảng của câu':'Chèn bảng vào câu',()=>{q.tables??=[];const table=(prepared.tableId?q.tables.find(t=>t.id===prepared.tableId):null)||(prepared.tableIndex>=0?q.tables[prepared.tableIndex]:null);if(table){table.id||=uid();table.rows=rows;}else q.tables.push({id:uid(),rows});touch(q);check(current(),q);});$('#dialog').close();return true;}
  case 'layout-form':{const values=Object.fromEntries(new FormData(f));const wmFile=f.elements.watermarkImageFile?.files?.[0];let nextWatermarkImg=f.elements.clearWatermarkImage?.checked?'':(current().layout?.watermarkImage||'');if(wmFile&&wmFile.size>0){if(wmFile.size>2e6)throw Error('Hình mờ ảnh tối đa 2 MB.');nextWatermarkImg=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result||''));r.onerror=rej;r.readAsDataURL(wmFile);});}c.change('Đổi định dạng trang',e=>e.layout={...e.layout,font:values.font,fontSize:Number(values.fontSize),lineHeight:Number(values.lineHeight)||1.5,mcqColumns:f.elements.mcqColumns?.checked?2:1,headerText:String(values.headerText||'').trim(),footerText:String(values.footerText||'').trim(),watermarkText:String(values.watermarkText||'').trim(),watermarkImage:nextWatermarkImg,showPageNumbers:Boolean(f.elements.showPageNumbers?.checked),showAdminHeaderOnWeb:Boolean(f.elements.showAdminHeaderOnWeb?.checked)});$('#dialog').close();return true;}
  default:return false;
 }}
 if(typeof document!=='undefined'){
-document.addEventListener('input',event=>{if(event.target.id==='formula-input')previewFormula();const tForm=event.target.closest?.('#table-form');if(tForm){if(event.target.matches?.('[data-tcell]'))syncVisualTableTextArea(tForm);else if(event.target.name==='text')tForm.dataset.tableMode='text';}});
+document.addEventListener('focusin',event=>{const tForm=event.target.closest?.('#table-form');const wrap=event.target.closest?.('td[data-tcell-wrap]');if(tForm&&wrap){tForm.dataset.activeCell=wrap.dataset.tcellWrap||'0:0';tForm.querySelectorAll('td[data-tcell-wrap]').forEach(td=>td.classList.toggle('is-active',td===wrap));}});
+document.addEventListener('input',event=>{if(event.target.id==='formula-input')previewFormula();const tForm=event.target.closest?.('#table-form');if(tForm){if(event.target.matches?.('[data-tcell]'))syncVisualTableTextArea(tForm);else if(event.target.matches?.('[data-tcell-caption]')&&prepared?.type==='table'){const wrap=event.target.closest('td[data-tcell-wrap]');const inp=wrap?.querySelector('input[data-tcell]');const obj=inp?prepared.cellTokens?.get(String(inp.value??'').trim()):null;if(obj&&obj.data){obj.caption=String(event.target.value??'').trim();const thumb=wrap.querySelector('.visual-table-cell-thumb');if(thumb)thumb.alt=obj.caption||'Ảnh trong ô bảng';}}else if(event.target.name==='text')tForm.dataset.tableMode='text';}});
 document.addEventListener('change',event=>{const n=event.target,form=n.closest?.('#connections-form');if(form&&n.name==='fixed-time-preset'){const secs={fast:120,standard:300,deep:1200,extended:3600}[n.value]||300;const tInput=form.elements.namedItem('fixed-timeout-seconds');if(tInput)tInput.value=String(secs);form.querySelectorAll('.time-preset-card').forEach(card=>card.classList.toggle('is-active',card.contains(n)));}refreshPocConnections(form);Promise.resolve().then(async()=>{if(n.id==='mvp-file'&&n.files[0])await importFile(n.files[0]);if(n.id==='source-page')await showSource(activeSourceDoc,Number(n.value));if(n.id==='paragraph-style'){format(/^h[1-6]$/.test(n.value)?'heading':'normal',Number(n.value.slice(1))||2);}if(n.id==='text-color'||n.id==='highlight-color'){n.parentElement?.style.setProperty('--selected-color',n.value);format(n.id==='text-color'?'foreColor':'hiliteColor',n.value);}if(n.id==='doc-line-spacing'){const lineHeight=Number(n.value);c.change('Đổi giãn dòng',e=>e.layout={...e.layout,lineHeight});}if(n.id==='zoom'){zoom=Number(n.value);$('.paper').style.zoom=zoom/100;}if(['doc-font','doc-fontsize'].includes(n.id)){const font=$('#doc-font').value,fontSize=Number($('#doc-fontsize').value);if(fontSize<10||fontSize>22)throw Error('Cỡ chữ từ 10 đến 22.');c.change('Đổi phông chữ trang đề',e=>e.layout={...e.layout,font,fontSize});}}).catch(error=>c?.toast(formatTeacherError(error)));});
 }
