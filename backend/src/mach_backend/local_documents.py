@@ -299,6 +299,15 @@ def pptx_slides(archive):
     return slides
 
 
+def _count_docx_images_outside_objects(node: ET.Element) -> int:
+    """Đếm số ảnh nhúng (`a:blip`, `w:pict`) nằm ngoài `<w:object>` của OLE/MathType."""
+    if node.tag == W + "object":
+        return 0
+    if node.tag in {DRAWING + "blip", W + "pict"}:
+        return 1
+    return sum(_count_docx_images_outside_objects(child) for child in node)
+
+
 def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str]]) -> list[dict]:
     warnings: list[dict] = []
     if ext == ".docx":
@@ -319,6 +328,19 @@ def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str
                         f"Phát hiện {ole_count} công thức MathType OLE (Equation.DSMT4) dạng đối "
                         "tượng nhúng nên chữ đọc trực tiếp có thể thiếu; "
                         "hãy kiểm tra hoặc dùng OCR ảnh."
+                    ),
+                }
+            )
+        img_count = sum(_count_docx_images_outside_objects(root) for _, root, _ in slide_roots)
+        if img_count:
+            warnings.append(
+                {
+                    "code": "docx_embedded_images_skipped",
+                    "count": img_count,
+                    "message": (
+                        f"Tệp Word có {img_count} ảnh nhúng chưa tự đưa vào văn bản nguồn; "
+                        "hệ thống đã giữ chữ, bảng và công thức OMML — "
+                        "thầy cô có thể chèn ảnh riêng nếu cần."
                     ),
                 }
             )
