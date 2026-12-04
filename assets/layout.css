@@ -4009,6 +4009,7 @@ math-field#visual-math-input:focus-within { border-color: var(--brand); box-shad
   dialog#dialog:has(.wb-library) .modal-body > * { flex-shrink: 0; }
   dialog#dialog:has(.wb-library) .wb-library { flex: 0 0 auto; max-height: none; overflow: visible; grid-auto-rows: max-content; }
   dialog#dialog:has(.wb-library) .wb-library-card { flex: 0 0 auto; }
+  dialog#dialog:has(.wb-library) .wb-library-card > .buttons button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
   dialog#dialog:has(.wb-library) .modal-foot { position: static; margin: 12px 0 0; padding: 12px 0 0; }
   .modal-head button.icon { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .modal-body input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),

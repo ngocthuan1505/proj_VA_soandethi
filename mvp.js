@@ -1038,7 +1038,7 @@ export async function handleMVPAction(action,node){flushEditor();if(await handle
   setChannelTest(provider,{text:'Đang lưu cấu hình và thử kết nối…',running:true,ok:false});
   try{
    if($('#connections-form')){try{await saveConfig();}catch(error){throw Error('Chưa lưu được cấu hình nên chưa thử kết nối. '+(error.message||'Kiểm tra các ô cấu hình.'));}}
-   const result=await api('/api/providers/'+encodeURIComponent(provider)+'/test',{});
+   const result=await api('/api/providers/'+encodeURIComponent(provider)+'/test',provider==='deepseek'?{testChat:true}:{});
    const formatted=formatProviderTestResultHTML(provider,result);
    setChannelTest(provider,{text:formatted.text,running:false,ok:formatted.ok});
    if(provider==='ollama'&&formatted.models.length)updateOllamaModelsUI(formatted.models);
