@@ -55,7 +55,7 @@ test('Round 9 Chrome + FastAPI: nút Điều chỉnh barem & dấu phẩy 1,75 �
 
     // 4. Rút gọn nhãn điểm ở mục lục trái: dùng "(1,75đ)" thay cho "(1,75 điểm)"
     const outlineFirst = (await page.locator('.sidebar .outline-item .outline-title').first().innerText()).trim();
-    assert.ok(outlineFirst.startsWith('Bài 1 (1,75đ).'), `Nhãn mục lục phải bắt đầu bằng "Bài 1 (1,75đ).", nhận: ${outlineFirst}`);
+    assert.ok(outlineFirst.startsWith('Bài 1 (1,75đ) ·'), `Nhãn mục lục phải bắt đầu bằng "Bài 1 (1,75đ) ·", nhận: ${outlineFirst}`);
 
     // 1. Khôi phục nút "Điều chỉnh barem", chuẩn hóa "(1,75 điểm)" & kiểm .continuation-label sạch
     const guideAudit = await page.evaluate(() => {
