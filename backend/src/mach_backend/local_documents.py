@@ -22,7 +22,7 @@ from xml.etree import ElementTree as ET
 from pypdf import PdfReader, apply_configuration
 from pypdf.errors import PyPdfError
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, strip_option_label_prefix
 from mach_backend.ai_questions import (
     resolve_independent_verdict,
     saved_answer,
@@ -1106,7 +1106,15 @@ def exam_html(
             body += (
                 f'<ol type="{list_type}"{opt_class}>'
                 + "".join(
-                    "<li>" + field(o, docs[j] if j < len(docs) else None) + "</li>"
+                    "<li>"
+                    + field(
+                        *strip_option_label_prefix(
+                            o,
+                            docs[j] if j < len(docs) else None,
+                            q_type=q_type_opt,
+                        )
+                    )
+                    + "</li>"
                     for j, o in enumerate(q["options"])
                 )
                 + "</ol>"
