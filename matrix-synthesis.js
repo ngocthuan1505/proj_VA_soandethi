@@ -11,7 +11,7 @@ let cachedAutoPilot=null;
 
 export const AUTO_CREATE_STEPS=[
  {phase:'plan',label:'Lập kế hoạch & ma trận'},
- {phase:'swarm',label:'Sinh song song nhiều lô'},
+ {phase:'swarm',label:'Soạn câu hỏi theo ma trận'},
  {phase:'goal',label:'Kiểm định & tự sửa'},
  {phase:'apply',label:'Áp lên trang A4'},
 ];
@@ -572,8 +572,8 @@ export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fe
   return {destination:[...new Set(destinations)].map(mapLabel).join(' và '),genModel:fallbackModel,revModel:status?.reviewer?.model||fallbackModel};
  }
 
-const THOUGHT_BRAIN_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5a3 3 0 0 1 5 0 3 3 0 0 1 3.5 3.5 3 3 0 0 1 1 5.5 3 3 0 0 1-2.5 4.5H15v2H9v-2H7.5A3 3 0 0 1 5 13.5 3 3 0 0 1 6 8a3 3 0 0 1 3.5-3.5Z"/><path d="M12 5v13"/></svg>';
-const THOUGHT_TOOL_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="m13.5 16.5 2 2"/></svg>';
+const THOUGHT_BRAIN_SVG='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5a3 3 0 0 1 5 0 3 3 0 0 1 3.5 3.5 3 3 0 0 1 1 5.5 3 3 0 0 1-2.5 4.5H15v2H9v-2H7.5A3 3 0 0 1 5 13.5 3 3 0 0 1 6 8a3 3 0 0 1 3.5-3.5Z"/><path d="M12 5v13"/></svg>';
+const THOUGHT_TOOL_SVG='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="m13.5 16.5 2 2"/></svg>';
 
 /** Làm sạch văn bản hiển thị trong chat: ẩn JSON thô khi stream và rút gọn dấu chấm kéo dài. */
 export function sanitizeChatDisplayText(raw){
@@ -618,8 +618,8 @@ export function renderAutoCreateCardHTML(state){
  const sectionHTML=state?.currentSection
   ?`<p class="auto-create-section-meta" data-auto-create-section>Mục ma trận đang xử lý: <b>${esc(state.currentSection)}</b></p>`
   :'';
- const batchMeta=state?.totalBatches
-  ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedBatches||0}/${state.totalBatches} lô · ${state.completedCount||0}/${state.totalSlots||0} câu</p>`
+ const batchMeta=(state?.totalSlots||state?.completedCount)
+  ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedCount||0}/${state.totalSlots||state.completedCount||0} câu${state?.currentSection?` · ${esc(state.currentSection)}`:''}</p>`
   :'';
  const draftQs=Array.isArray(state?.draftQuestions)?state.draftQuestions:[];
  const draftPreviewHTML=draftQs.length
@@ -858,13 +858,13 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
      if(data.totalQuestions||data.totalSlots)state.totalSlots=data.totalQuestions||data.totalSlots;
      if(data.message)state.statusText=data.message;
      else if(data.phase==='plan'&&data.status==='done')state.statusText=`Đã lập ma trận ${data.totalQuestions||''} câu · ${data.subject||''} ${data.grade||''}`.trim();
-     else if(data.phase==='swarm'&&data.status==='done')state.statusText=`Đã sinh xong ${data.completedCount||0} câu từ ${data.totalBatches||0} lô song song`;
+     else if(data.phase==='swarm'&&data.status==='done')state.statusText=`Đã soạn xong ${data.completedCount||state.completedCount||0}/${state.totalSlots||data.completedCount||state.completedCount||0} câu đúng ma trận`;
      else if(data.phase==='goal'&&data.status==='done')state.statusText=data.ok===false?'Bộ kiểm tra còn ghi nhận vấn đề.':`Đã kiểm tra cấu trúc đề (${data.repairRounds||0} vòng tự sửa)`;
      else if(data.phase==='apply'&&data.status==='done')state.statusText='Đang nạp lên trang A4…';
      if(data.phase==='plan'&&data.status==='done'){
       upsertThought({id:'plan-done',kind:'thinking',title:`Chốt ma trận ${data.totalQuestions||''} câu`.trim(),detail:state.statusText});
      }else if(data.phase==='swarm'&&data.status==='done'){
-      upsertThought({id:'swarm-done',kind:'thinking',title:'Hoàn tất sinh câu hỏi',detail:state.statusText});
+      upsertThought({id:'swarm-done',kind:'thinking',title:`Hoàn tất soạn ${data.completedCount||state.completedCount||0} câu`,detail:state.currentSection?`${state.currentSection} · ${state.statusText}`:state.statusText});
      }else if(data.phase==='goal'&&data.status==='done'){
       upsertThought({id:'goal-done',kind:'thinking',title:'Kiểm định & chuẩn hóa hoàn tất',detail:state.statusText});
      }
@@ -894,8 +894,8 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
      }
      const batchMeta=[data.matrixSection||data.section,data.matrixTopic||data.topic,data.matrixLevelLabel||data.levelLabel].filter(Boolean).join(' · ');
      if(batchMeta)state.currentSection=batchMeta;
-     state.statusText=`Đã xong lô ${state.completedBatches}/${state.totalBatches||state.completedBatches}${batchMeta?` (${batchMeta})`:''} (${state.completedCount}/${state.totalSlots||state.completedCount} câu)`;
-     upsertThought({id:`batch-${state.completedBatches}`,kind:'thinking',title:`Hoàn thành lô ${state.completedBatches}/${state.totalBatches||state.completedBatches}${batchMeta?` · ${batchMeta}`:''}`,detail:`Đã tạo ${state.completedCount}/${state.totalSlots||state.completedCount} câu theo đúng ma trận.`});
+     state.statusText=`Đang soạn${batchMeta?` ${batchMeta}`:''} · ${state.completedCount}/${state.totalSlots||state.completedCount} câu`;
+     upsertThought({id:`batch-${state.completedBatches}`,kind:'thinking',title:batchMeta?`Soạn xong mục ${batchMeta}`:'Đã soạn xong phần câu hỏi',detail:`Tiến độ ${state.completedCount}/${state.totalSlots||state.completedCount} câu theo đúng ma trận.`});
      paint();
     }else if(type==='verify'&&data){
      state.statusText=data.repairing
@@ -936,7 +936,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    }
    const applyChange=arg=>{
     const target=arg||ctx.exam();
-    target.questions=Array.isArray(complete.questions)?complete.questions:[];
+    target.questions=(Array.isArray(complete.questions)?complete.questions:[]).map(q=>({...q,v:q?.v??1,check:q?.check??null}));
     if(Array.isArray(complete.matrix)&&complete.matrix.length){
      target.matrix=complete.matrix;
      target.matrixConfirmed=true;
