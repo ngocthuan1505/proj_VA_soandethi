@@ -118,7 +118,7 @@ def test_a4_html_exports_prevent_horizontal_overflow_and_keep_print_css():
         print_idx = html_doc.find("@media print")
         assert screen_820_idx != -1 and print_idx != -1
         assert screen_820_idx < print_idx
-        assert "padding: 12mm;" in html_doc[screen_820_idx:print_idx]
+        assert "padding: 10mm 10mm 12mm;" in html_doc[screen_820_idx:print_idx]
         assert "overflow-wrap: anywhere;" in html_doc[screen_820_idx:print_idx]
         assert "width: auto;" in html_doc[print_idx:]
         assert "max-width: none;" in html_doc[print_idx:]
