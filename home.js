@@ -234,7 +234,7 @@ function ensureHomeStyles() {
       font-size: 16px;
       font-weight: 700;
       line-height: 1.4;
-      transition: transform .16s, box-shadow .16s, background .16s;
+      transition: transform .16s, box-shadow .16s;
     }
     .home-cta-row button.primary { background:#14558b; box-shadow:0 6px 16px #14558b30; }
     .home-cta-row button:not(.primary) { color:#14558b; border:2px solid #8eb7db; background:#fff; box-shadow:0 3px 10px #14558b12; }
@@ -648,7 +648,7 @@ function ensureHomeStyles() {
       height: 17px;
       padding: 0 4px;
       border-radius: 999px;
-      background: var(--danger, #b91c1c);
+      background: #b91c1c;
       color: #fff;
       font-size: 10px;
       font-weight: 700;

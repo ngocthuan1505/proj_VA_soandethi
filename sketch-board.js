@@ -151,14 +151,28 @@ export function openSketchBoard(context) {
   schedulePaint();
  });
  const dlg=document.querySelector('#dialog');
- const onCancel=event=>{
+ const showDiscardGuard=event=>{
   if(strokes.length&&!allowDiscardClose){
    event.preventDefault();
+   event.stopPropagation();
    confirmBar.hidden=false;
    keepBtn.focus();
+   return true;
   }
+  return false;
+ };
+ const onCancel=event=>{
+  showDiscardGuard(event);
+ };
+ const onWindowEsc=event=>{
+  if(event.key!=='Escape'||!dlg?.open||!dlg.contains(form))return;
+  if(showDiscardGuard(event))return;
+  event.preventDefault();
+  event.stopPropagation();
+  dlg.close();
  };
  dlg?.addEventListener('cancel',onCancel);
+ window.addEventListener('keydown',onWindowEsc,true);
  keepBtn?.addEventListener('click',()=>{
   confirmBar.hidden=true;
   canvas.focus();
@@ -166,6 +180,7 @@ export function openSketchBoard(context) {
  discardBtn?.addEventListener('click',()=>{
   allowDiscardClose=true;
   dlg?.removeEventListener('cancel',onCancel);
+  window.removeEventListener('keydown',onWindowEsc,true);
   dlg?.close();
  });
  form.addEventListener('keydown',event=>{
@@ -176,14 +191,14 @@ export function openSketchBoard(context) {
   }else if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='y'){
    event.preventDefault();
    redoBtn.click();
-  }else if(event.key==='Escape'&&strokes.length&&!allowDiscardClose){
-   event.preventDefault();
-   event.stopPropagation();
-   confirmBar.hidden=false;
-   keepBtn.focus();
+  }else if(event.key==='Escape'){
+   if(showDiscardGuard(event))return;
   }
  });
- dlg?.addEventListener('close',()=>dlg.removeEventListener('cancel',onCancel),{once:true});
+ dlg?.addEventListener('close',()=>{
+  dlg.removeEventListener('cancel',onCancel);
+  window.removeEventListener('keydown',onWindowEsc,true);
+ },{once:true});
  form.addEventListener('submit',event=>{
   event.preventDefault();
   event.stopPropagation();
