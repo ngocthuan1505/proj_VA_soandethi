@@ -2206,13 +2206,19 @@ def register_auto_create_routes(
                                 await queue.put(None)
 
                         swarm_task = asyncio.create_task(_run_all_batches())
-                        while True:
-                            item = await queue.get()
-                            if item is None:
-                                break
-                            ev_name, ev_data = item
-                            yield _sse_frame(ev_name, ev_data)
-                        await swarm_task
+                        try:
+                            while True:
+                                item = await queue.get()
+                                if item is None:
+                                    break
+                                ev_name, ev_data = item
+                                yield _sse_frame(ev_name, ev_data)
+                            await swarm_task
+                        finally:
+                            # Đóng SSE/hủy tác vụ phải dừng các lô AI trước khi nhả khóa kho.
+                            if not swarm_task.done():
+                                swarm_task.cancel()
+                            await asyncio.gather(swarm_task, return_exceptions=True)
 
                         ordered_questions = [collected_by_index[idx] for idx in range(len(slots))]
                         yield _sse_frame(

@@ -59,7 +59,7 @@ async function importFoundSources(results,c,examId,onProgress){
  const docs=new Array(results.length),errors=[],imported=new Set(),seen=new Set();let skipped=0,next=0,started=0;
  const jobs=[];
  for(const [index,result]of results.entries()){
-  if(c.exam().docs.some(d=>d.sourceUrl===result.url)){imported.add(result.url);skipped++;continue;}
+  if(c.exam().docs.some(d=>d.sourceUrl===result.url||d.resolvedUrl===result.url)){imported.add(result.url);skipped++;continue;}
   if(seen.has(result.url)){skipped++;continue;}
   seen.add(result.url);jobs.push({index,result});
  }
@@ -78,7 +78,13 @@ async function importFoundSources(results,c,examId,onProgress){
  };
  await Promise.all(Array.from({length:Math.min(3,jobs.length)},read));
  if(c.exam().id!==examId)return {count:0,errors:['Đề đang mở đã đổi. Chưa lưu nguồn vào đề.'],imported:new Set()};
- const completed=docs.filter(Boolean);
+ // Different requested URLs may resolve to the same source (for example youtu.be).
+ const knownUrls=new Set(c.exam().docs.flatMap(d=>[d.sourceUrl,d.resolvedUrl]).filter(Boolean)),completed=[];
+ for(const doc of docs.filter(Boolean)){
+  const urls=[doc.sourceUrl,doc.resolvedUrl].filter(Boolean);
+  if(urls.some(url=>knownUrls.has(url))){skipped++;continue;}
+  completed.push(doc);urls.forEach(url=>knownUrls.add(url));
+ }
  if(completed.length)c.change('Nhập nguồn khám phá',exam=>{exam.docs.push(...completed);exam.assistantSources=[...new Set([...(exam.assistantSources||[]),...completed.map(d=>d.id)])];});
  return {count:completed.length,skipped,errors:errors.filter(Boolean),imported};
 }
