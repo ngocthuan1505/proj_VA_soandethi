@@ -2737,7 +2737,8 @@ dialog#dialog:has(#export-preflight-panel) .modal-body > .hint:first-child { mar
 .export-sol-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
 .export-sol-label select { width: auto; margin: 0; padding: 4px 8px; font-size: 12px; }
 .export-header-fields { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 8px; width: 100%; }
-.export-header-fields label { margin: 0; font-size: 12px; }
+.export-header-fields label { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 12px; min-width: 0; }
+.export-header-fields input { width: 100%; min-width: 0; margin: 0; }
 .export-omr-panel {
   margin-top: 14px;
   padding: 14px 16px;
@@ -4273,8 +4274,8 @@ header.top.is-priority-compact .account-control .studio-account-text {
   width: 100%;
   justify-content: flex-start;
   text-align: left;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 30px;
+  padding: 4px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -4299,6 +4300,19 @@ header.top.is-priority-compact .account-control .studio-account-text {
   height: 15px;
   flex-shrink: 0;
 }
+.priority-more-item-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  line-height: 1;
+}
+.priority-more-item-glyph[data-glyph-bold="true"] {
+  font-weight: 700;
+}
 .priority-more-item-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4309,7 +4323,7 @@ header.top.is-priority-compact .account-control .studio-account-text {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 4px 10px;
   font-size: 12px;
   color: var(--ink-muted);
 }
