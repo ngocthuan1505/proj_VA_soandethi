@@ -261,6 +261,15 @@ function ensureVipStyles() {
       font-weight: 600;
       color: var(--ink-muted, #4b6075);
     }
+    .qbank-meta .qbank-badge-in-exam {
+      background: #e6f4ea;
+      color: #137333;
+      font-weight: 700;
+    }
+    html[data-theme="dark"] .qbank-meta .qbank-badge-in-exam {
+      background: #143625;
+      color: #a7f3d0;
+    }
     .qbank-card-lead {
       display: flex;
       align-items: flex-start;
@@ -1000,12 +1009,37 @@ export function resolveSelectedBankIds(selectedIds, availableItems = null) {
   return unique.filter((id) => availableSet.has(id));
 }
 
-export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds) {
+function normBankStemKey(text) {
+  return String(text || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('vi-VN');
+}
+
+function bankStemKeyFromQuestion(q) {
+  if (!q || typeof q !== 'object') return '';
+  const raw = String(q.stem || '').trim() || (q.richDoc ? documentPlain(q.richDoc) : '');
+  return normBankStemKey(raw);
+}
+
+export function renderQuestionBankItemsHTML(
+  items,
+  selectedIds = bankSelectedIds,
+  currentExam = activeCtx?.exam?.()
+) {
   const list = Array.isArray(items) ? items : [];
   const selectedSet = normalizeSelectedIdSet(selectedIds);
   if (!list.length) {
     return '<div class="qbank-empty">Chưa có câu hỏi nào khớp bộ lọc. Bấm biểu tượng <b>★</b> trên câu hỏi hoặc <b>★ Lưu cả đề vào kho</b> để tái sử dụng nhanh.</div>';
   }
+  const examStemOrd = new Map();
+  const examQuestions = Array.isArray(currentExam?.questions) ? currentExam.questions : [];
+  examQuestions.forEach((eq, idx) => {
+    const k = bankStemKeyFromQuestion(eq);
+    if (k.length >= 6 && !examStemOrd.has(k)) {
+      examStemOrd.set(k, idx + 1);
+    }
+  });
   return list
     .map((item) => {
       const q = item.question && typeof item.question === 'object' ? item.question : {};
@@ -1032,6 +1066,8 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
       const itemId = String(item.id ?? '');
       const isSelected = Boolean(itemId && selectedSet.has(itemId));
       const selectLabel = `Chọn câu hỏi ${topic || subject || itemId}`;
+      const qStemKey = bankStemKeyFromQuestion(q) || normBankStemKey(item?.stem || '');
+      const inExamOrd = qStemKey.length >= 6 ? examStemOrd.get(qStemKey) || 0 : 0;
       return `<article class="qbank-card${isSelected ? ' is-selected' : ''}" data-bank-id="${esc(itemId)}">
         <div class="qbank-card-head">
           <div class="qbank-card-lead">
@@ -1043,6 +1079,7 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
               <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
               <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelLabel)}</span>
               ${pts ? `<span class="qbank-badge">${esc(formatViNumber(pts))} điểm</span>` : ''}
+              ${inExamOrd ? `<span class="qbank-badge qbank-badge-in-exam" data-in-exam-ordinal="${inExamOrd}">Đã có trong đề (Câu ${inExamOrd})</span>` : ''}
             </div>
           </div>
           <div class="qbank-card-actions">
@@ -1985,6 +2022,13 @@ async function insertFromBank(c, itemId) {
   const res = await vipApi(`/api/question-bank/${encodeURIComponent(itemId)}/clone`, {method: 'POST'});
   const cloned = normalizeClonedBankQuestion(res?.question);
   if (!cloned) throw new Error('Không lấy được bản sao câu hỏi từ Ngân hàng.');
+  const clonedKey = bankStemKeyFromQuestion(cloned);
+  const currentExam = typeof c?.exam === 'function' ? c.exam() : activeCtx?.exam?.();
+  const existingQuestions = Array.isArray(currentExam?.questions) ? currentExam.questions : [];
+  const dupIdx =
+    clonedKey.length >= 6
+      ? existingQuestions.findIndex((eq) => bankStemKeyFromQuestion(eq) === clonedKey)
+      : -1;
   c.change('Chèn câu từ Ngân hàng câu hỏi', (e) => {
     if (!Array.isArray(e.docs)) e.docs = [];
     e.questions.push(cloned);
@@ -1994,7 +2038,12 @@ async function insertFromBank(c, itemId) {
     c.setViewMode?.('workspace');
   }
   c.setSelected?.(cloned.id);
-  c.toast('Đã chèn câu hỏi từ Ngân hàng vào đề (Ctrl+Z để hoàn tác).');
+  paintQuestionBankList();
+  c.toast(
+    dupIdx >= 0
+      ? `Đã chèn câu hỏi từ Ngân hàng vào đề (trùng nội dung với Câu ${dupIdx + 1} · Ctrl+Z để hoàn tác).`
+      : 'Đã chèn câu hỏi từ Ngân hàng vào đề (Ctrl+Z để hoàn tác).'
+  );
   return cloned;
 }
 
