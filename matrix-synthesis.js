@@ -1577,9 +1577,19 @@ function runSseFramesLocally(sseText,initialTelemetry,onTelemetry){
  return {telemetry:state,job:patchFrame?.data||null,records:parsed.records};
 }
 
+async function resolveProposalConfigFingerprint(opts){
+ let fp=String(opts?.configFingerprint||'').trim();
+ if(!fp&&!opts?.fetchImpl&&typeof globalThis.fetch==='function'){
+  const st=await globalThis.fetch('/api/status',{headers:db.workspaceHeaders()}).then(r=>r.ok?r.json():null).catch(()=>null);
+  fp=String(st?.config?.fingerprint||'').trim();
+ }
+ return fp;
+}
+
 async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
  const fetchImpl=opts.fetchImpl||globalThis.fetch;
- const apiHeaders={'Content-Type':'application/json',...db.workspaceHeaders()};
+ const fp=await resolveProposalConfigFingerprint(opts);
+ const apiHeaders={'Content-Type':'application/json',...db.workspaceHeaders(),...(fp?{'X-PoC-Config':fp}:{})};
  async function postJson(url,payload){
   const res=await fetchImpl(url,{method:'POST',headers:apiHeaders,body:JSON.stringify(payload)});
   const data=await res.json().catch(()=>({}));
@@ -1646,11 +1656,12 @@ async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
 
 async function runScopedPatchForAction(exam,question,field,prompt,opts){
  const fetchImpl=opts.fetchImpl||globalThis.fetch;
+ const fp=await resolveProposalConfigFingerprint(opts);
  const targetField=field||(question.type==='mcq'?'stem':'stem');
  const scope={id:question.id,blockId:question.blockIds?.[targetField]||`${question.id}:${targetField}`,field:targetField};
  const res=await fetchImpl('/api/assistant/patch',{
   method:'POST',
-  headers:{'Content-Type':'application/json',...db.workspaceHeaders()},
+  headers:{'Content-Type':'application/json',...db.workspaceHeaders(),...(fp?{'X-PoC-Config':fp}:{})},
   body:JSON.stringify({
    exam:clone(exam),
    effort:exam.aiEffort??1,

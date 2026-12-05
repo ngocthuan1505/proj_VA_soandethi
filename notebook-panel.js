@@ -488,13 +488,17 @@ export function mountNotebookPanel(c){
  panel.querySelectorAll('[data-source-delete]').forEach(button=>button.onclick=()=>{
   const id=button.dataset.sourceDelete;
   if(!confirm('Xóa nguồn này khỏi đề? Nội dung câu hỏi đã soạn vẫn được giữ.'))return;
+  const curDocs=c.exam().docs||[];
+  const idx=curDocs.findIndex(d=>d.id===id);
+  const nextDoc=curDocs[idx+1]||curDocs[idx-1]||null;
+  const nextFocus=nextDoc?`[data-source-delete="${CSS.escape(nextDoc.id)}"]`:'[data-action="lesson-sources"], [data-action="import-doc"]';
   if(noteId===id){noteId=null;closeNote();}
   commit('Xóa nguồn học liệu',ex=>{
    ex.docs=ex.docs.filter(d=>d.id!==id);
    ex.assistantSources=(ex.assistantSources||[]).filter(x=>x!==id);
    if(ex.assistantSourcePages)delete ex.assistantSourcePages[id];
    if(!ex.assistantSources.length)ex.sourceSendConsent=false;
-  });
+  },nextFocus);
  });
  panel.querySelectorAll('[data-source-page-toggle]').forEach(button=>button.onclick=()=>{
   const id=button.dataset.sourcePageToggle;

@@ -475,8 +475,10 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
     await page.locator('[data-action="undo"]').first().click();
     await page.waitForFunction((id) => document.querySelector(`#q-${id} .answer-area .key`)?.textContent === 'Câu v1', q1Id);
 
-    // Inline Sinh lại câu này trên Q1: mở modal xem trước, xác nhận mới ghi, giữ UUID & tăng v
+    // Inline Sinh lại câu này trên Q1: xác nhận cho phép gửi AI (Vòng 21) -> mở modal xem trước, xác nhận mới ghi, giữ UUID & tăng v
     await q1Card.locator('[data-action="q-regenerate"]').click();
+    await page.locator('#dialog[open] [data-action="confirm-matrix-ai-consent"]').waitFor({state: 'visible'});
+    await page.locator('#dialog[open] [data-action="confirm-matrix-ai-consent"]').click();
     await page.locator('#dialog[open] [data-action="confirm-matrix-action"]').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="confirm-matrix-action"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
