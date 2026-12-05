@@ -22,7 +22,8 @@ const paths={home:'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1
 const icon=n=>`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[n]||paths.file}"/></svg>`;
 const $=s=>document.querySelector(s);
 let inlineTimer;
-let state,tab='outline',selected=null,selection=null,teacher=false,assistantOpen=false,sidebarOpen=false,outlineCollapsed=false,saveChain=Promise.resolve(),pending=null,toastTimer,activeRailNav='design-workspace',viewMode='workspace',lastDigestFetchAt=0,alignmentCollapsed=true,alignmentForcedOpen=false,pendingMatrixDraft=null,activeMatrixTelemetry=null;
+let state,tab='outline',selected=null,selection=null,teacher=false,assistantOpen=false,sidebarOpen=false,outlineCollapsed=false,saveChain=Promise.resolve(),pending=null,toastTimer,activeRailNav='design-workspace',viewMode='workspace',lastDigestFetchAt=0,alignmentCollapsed=true,alignmentForcedOpen=false,pendingMatrixDraft=null,pendingMatrixAiConsent=null,activeMatrixTelemetry=null;
+const validationError=message=>Object.assign(Error(message),{isValidation:true});
 const solutionModeById=new Map(),editingExplanationIds=new Set(),editingStepsIds=new Set();
 function normalizeLoadedState(next){
  if(!next||typeof next!=='object')return next;
@@ -704,7 +705,7 @@ function readMatrixFormRows(form){
  const ptField=val=>{
   const parsed=parseMatrixPointInput(val);
   if(parsed.empty)return {};
-  if(!Number.isFinite(parsed.value))throw Error('Điểm mỗi câu cần từ 0,05 đến 10,00 (bước 0,05).');
+  if(!Number.isFinite(parsed.value))throw validationError('Điểm mỗi câu cần từ 0,05 đến 10,00 (bước 0,05).');
   const n=parsed.value;
   return Number.isInteger(Math.round(n*100)/25)?{pointsQ4:Math.round(n*4)}:{points:Math.round(n*100)/100};
  };
@@ -713,7 +714,7 @@ function readMatrixFormRows(form){
   const lvlVals=lvlInputs.map(n=>{
    const parsed=parseMatrixPointInput(n.value);
    if(parsed.empty)return null;
-   if(!Number.isFinite(parsed.value))throw Error('Điểm theo mức cần từ 0,05 đến 10,00 (bước 0,05).');
+   if(!Number.isFinite(parsed.value))throw validationError('Điểm theo mức cần từ 0,05 đến 10,00 (bước 0,05).');
    return parsed.value;
   });
   const useDecLvl=lvlInputs.length&&lvlVals.some(v=>v!=null&&!Number.isInteger(Math.round(v*100)/25));
@@ -732,7 +733,8 @@ function readMatrixFormRows(form){
    ...(lvlInputs.length?(useDecLvl?{pointsByLevel:lvlVals.map(v=>v==null?null:Math.round(v*100)/100)}:{pointsByLevelQ4:lvlVals.map(v=>v==null?null:Math.round(v*4))}):{}),
   };
  });
- validateMatrixRows(rows);return rows;
+ try{validateMatrixRows(rows);}catch(err){throw validationError(err?.message||String(err));}
+ return rows;
 }
 function mountMatrixTemplates(e){
  const panel=document.getElementById('matrix-templates-panel'),list=document.getElementById('matrix-templates-list'),saveBtn=document.getElementById('matrix-template-save'),nameInput=document.getElementById('matrix-template-name');
@@ -839,6 +841,7 @@ function updateMatrixSummary(form){
  const box=form.querySelector('#matrix-live-summary');
  if(!box)return;
  box.innerHTML=`<div class="matrix-kpi-row"><span class="matrix-kpi ${actualTotal===reqTotal?'is-ok':'is-warn'}"><b>Thực có:</b> ${actualTotal} câu · <b>Yêu cầu:</b> ${reqTotal} câu</span><span class="matrix-kpi ${!issues.length?'is-ok':'is-warn'}"><b>Tổng điểm:</b> ${esc(pointsStatus)}</span><span class="pill ${issues.length?'warn':'preflight-status-ok'}">${issues.length?'Cần điều chỉnh':'Cơ cấu hợp lệ 10,00 đ'}</span></div>${trackBadges.length?`<div class="matrix-track-row">${trackBadges.join('')}</div>`:''}${ratioBar}<div class="matrix-level-chips">${ratioPills}</div>${issues.length?`<div class="alert matrix-live-warning" role="status">${issues.slice(0,3).map(esc).join(' · ')}</div>`:''}`;
+ if(!issues.length)form.closest('dialog')?.querySelectorAll('[data-dialog-feedback]').forEach(el=>el.remove());
 }
 function showMatrix(){const e=exam(),report=getReverseMatrixReport(e.id,e.revision)||{matrix:e.matrix};modal('Ma trận đề',`<p class="hint">Mỗi ô gồm số câu thực tế (<i>Có X</i>) và số câu yêu cầu. Hỗ trợ điểm thập phân bước <code>0,05</code> (như <code>0,10</code> · <code>0,20</code> · <code>0,40</code> đ/câu) và 2 nhánh tự chọn (<code>+ Nhánh</code>).</p><form id="matrix-form"><div id="matrix-reverse-warnings-host">${reverseMatrixWarningBannerHTML(report)}</div><div class="matrix-table-scroll"><table class="matrix-full"><thead><tr><th>Chủ đề / Nhánh</th><th>Loại câu</th><th>Điểm/câu</th>${LEVELS.map(l=>`<th>${l}</th>`).join('')}<th></th></tr></thead><tbody id="matrix-rows">${matrix(e).map((r,i)=>matrixRow(r.topic,r.targets,r.cells.map(c=>c.actual),i,r,report)).join('')}</tbody></table></div><div class="matrix-actions-bar">${button('matrix-add',icon('plus')+'Thêm chủ đề','ghost','type="button"')}${button('matrix-rebalance','Phân bổ lại về 10,00đ','ghost','type="button"')}${e.questions.length?button('reverse-matrix','↻ Lập ma trận từ đề','ghost','type="button"'):''}<span class="hint">Nhấn <b>+ Nhánh</b> để gán các dòng thuộc nhánh Tự chọn A / Tự chọn B.</span></div><div id="matrix-live-summary" class="matrix-total">Thực có: ${e.questions.length} câu · Yêu cầu: ${e.matrix.flatMap(r=>r.targets).reduce((a,b)=>a+b,0)} câu</div>${unmappedHTML()}<p class="hint">NB = Nhận biết · TH = Thông hiểu · VD = Vận dụng · VDC = Vận dụng cao. Nhãn nhận thức do thầy cô tự gán.</p><label class="consent"><input type="checkbox" id="matrix-sync-points" checked> Đồng bộ điểm/câu mới sang các câu cùng chủ đề · dạng · mức trong đề</label><label class="consent"><input type="checkbox" id="matrix-confirm" ${e.matrixConfirmed?'checked':''}> Tôi xác nhận cơ cấu này</label>${foot('<button class="primary" type="submit">Lưu ma trận</button>')}</form><p class="hint">Lưu cơ cấu sau khi chỉnh. Nếu đã có ma trận, chọn tệp để xem lại trước khi dùng.</p><div class="toolbar-row">${button('open-matrix-file','Đọc ma trận từ tệp')}<button type="button" id="open-matrix-synthesis">Soạn đề theo ma trận</button></div><details><summary>Sao lưu và khôi phục ma trận</summary><p class="hint">Dùng bản sao do ứng dụng xuất để chuyển ma trận sang đề khác.</p><div class="toolbar-row">${button('matrix-import','Khôi phục từ bản sao')}${button('matrix-export','Tải bản sao ma trận')}</div></details><details id="matrix-templates-panel"><summary>Mẫu ma trận cá nhân tái sử dụng</summary><div class="matrix-template-save-row"><input id="matrix-template-name" maxlength="160" placeholder="Ví dụ: Giữa kỳ I Toán 9 · Chuẩn 10đ" aria-label="Tên mẫu ma trận"><button type="button" id="matrix-template-save">Lưu mẫu hiện tại</button></div><div id="matrix-templates-list" class="matrix-templates-list"><p class="hint">Đang tải mẫu đã lưu…</p></div></details>`);const mForm=document.getElementById('matrix-form');mForm.addEventListener('input',()=>updateMatrixSummary(mForm));mForm.addEventListener('change',ev=>{const t=ev.target;if(t?.matches?.('[name=matrix-points],[name=matrix-level-points]')){const parsed=parseMatrixPointInput(t.value);if(!parsed.empty&&Number.isFinite(parsed.value)){const rawNum=Number(t.value.trim().replace(/\s+/g,'').replace(',','.'));if(!Number.isFinite(rawNum)||Math.abs(rawNum-parsed.value)>0.001){const useComma=t.value.includes(',');const fixedStr=parsed.value.toFixed(2).replace(/0$/,'');t.value=useComma?fixedStr.replace('.',','):fixedStr;}}}updateMatrixSummary(mForm);});updateMatrixSummary(mForm);document.getElementById('open-matrix-synthesis').onclick=()=>openMatrixSynthesis(mvpContext).catch(error=>toast(error.message));mountMatrixTemplates(e);}
 function matrixRow(topic,targets,counts,i,row={},report=null){const ptVal=row.pointsQ4!=null?row.pointsQ4/4:(row.points??'');const lvlPts=row.pointsByLevelQ4||row.pointsByLevel;const lvlScale=row.pointsByLevelQ4?4:1;const grp=row.choiceGroup||'';const flag=rowFlagForReverseReport(report,row);const plan=row.type==='truefalse'?esc(JSON.stringify({targets,subLevels:row.subLevels||row.statementLevels,scoringMode:row.scoringMode})):'';return `<tr data-matrix-row="${i}" ${plan?`data-statement-plan="${plan}"`:''} ${grp?`data-choice-group="${esc(grp)}"`:''}><td><input class="topic" aria-label="Chủ đề ${i+1}" value="${esc(topic)}" maxlength="80" required placeholder="Tên chủ đề…"><div class="matrix-topic-meta">${grp?`<span class="pill matrix-group-pill">${esc(grp)}</span>`:''}${flag?`<span class="pill warn matrix-row-flag" data-row-flag="${flag.pointConflict?'pointConflict':'needsReview'}">${esc(flag.label)}</span>`:''}<button type="button" class="matrix-group-toggle tiny-btn" data-action="matrix-cycle-group" title="Gắn hoặc đổi nhánh tự chọn">${grp?'Đổi nhánh':'+ Nhánh'}</button></div></td><td><select name="matrix-type" aria-label="Loại câu chủ đề ${i+1}">${Object.entries(QUESTION_TYPES).map(([key,label])=>`<option value="${key}" ${(row.type||'mcq')===key?'selected':''}>${label}</option>`).join('')}</select></td><td><input name="matrix-points" aria-label="Điểm mỗi câu chủ đề ${i+1}" type="text" inputmode="decimal" placeholder="Tự chia" value="${ptVal}" ${lvlPts?'disabled':''}></td>${LEVELS.map((_,l)=>`<td><div class="hint matrix-cell-actual ${counts[l]===(targets[l]||0)?'match':'miss'}" data-actual="${counts[l]}">Có ${counts[l]}</div><input aria-label="${LEVELS[l]} chủ đề ${i+1}" data-matrix-target type="number" min="0" max="${MAX_MATRIX_QUESTIONS}" value="${targets[l]||0}" required>${lvlPts?`<label class="hint matrix-lvl-pt">Điểm/câu<input name="matrix-level-points" type="text" inputmode="decimal" value="${lvlPts[l]==null?'':lvlPts[l]/lvlScale}"></label>`:''}</td>`).join('')}<td>${button('matrix-remove',icon('trash'),'icon ghost','type="button" aria-label="Xóa dòng ma trận"')}</td></tr>`;}
@@ -1069,8 +1072,28 @@ async function openMatrixActionPreview(action,n,opts={}){
  const cellId=opts.cellId||n?.dataset?.cellId||q?.cellId||'';
  const cell=alignment.cells.find(c=>c.cellId===cellId)||(q?alignment.cells.find(c=>c.matchedQuestions.some(m=>m.question.id===q.id)):null);
  const slot=opts.slot||cell?.primarySlot||(q?{slotId:q.slotId||'',cellId:q.cellId||'',ordinal:e.questions.indexOf(q),topic:q.topic||'',chapter:q.chapter||'',requirement:q.requirement||'',type:q.type||'mcq',level:q.level||0,points:q.points??0.25}:null);
- if(!slot)throw Error('Không xác định được ô ma trận cho thao tác này.');
+ if(!slot)throw validationError('Không xác định được ô ma trận cho thao tác này.');
+ let configFingerprint='';
  if(!['fix-cell-points','sync-cell-yccd'].includes(action)){
+  await persist();
+  const stData=await fetch('/api/status',{headers:db.workspaceHeaders()}).then(r=>r.ok?r.json():null).catch(()=>null);
+  configFingerprint=stData?.config?.fingerprint||'';
+  if(stData&&stData.aiReadiness===false){
+   modal('Chưa có kết nối AI sẵn sàng','<p>Hệ thống chưa có khóa hoặc kênh AI khả dụng để tạo bản xem trước. Thầy cô có thể mở Cài đặt AI để cấu hình hoặc tự nhập lời giải trên trang.</p>'+foot('<button type="button" data-action="close">Đóng</button><button type="button" class="primary" data-action="connections">Mở Cài đặt AI</button>'));
+   return;
+  }
+  const hasConsent=Boolean(e.aiConsent||$('#ai-consent')?.checked||stData?.config?.fixedRouter?.workspaceAiConsent||opts.consentConfirmed);
+  if(!hasConsent){
+   pendingMatrixAiConsent={action,opts:{...opts,questionId:q?.id||null,cellId,slot,consentConfirmed:true}};
+   modal('Cho phép gửi câu hỏi tới Trợ lý AI?',`<p>Thao tác này gửi nội dung ${q?'Câu '+(e.questions.indexOf(q)+1):'ô ma trận đang chọn'} tới Trợ lý AI để tạo bản xem trước (chưa sửa đề cho đến khi thầy cô duyệt).</p><label class="consent"><input type="checkbox" id="matrix-action-consent-check" checked> Cho phép bật Trợ lý AI cho đề này và tạo bản xem trước</label>${foot('<button type="button" data-action="close">Để sau</button><button type="button" class="primary" data-action="confirm-matrix-ai-consent">✓ Cho phép &amp; tạo bản xem trước</button>')}`);
+   return;
+  }
+  if(!e.aiConsent){
+   e.aiConsent=true;
+   const aiChk=$('#ai-consent');
+   if(aiChk&&!aiChk.checked)aiChk.checked=true;
+   await persist();
+  }
   modal('Đang tạo bản xem trước…','<p class="busy" role="status">Đang đối chiếu ma trận, YCCĐ và kiểm công thức qua kênh AI (chưa sửa đề)…</p>');
  }
  const draft=await buildMatrixActionDraft(mvpContext,{
@@ -1082,7 +1105,7 @@ async function openMatrixActionPreview(action,n,opts={}){
   missingCount:opts.missingCount??cell?.missingCount??1,
   questions:opts.questions||(cell?cell.matchedQuestions.map(m=>m.question):q?[q]:[]),
   onTelemetry:t=>{activeMatrixTelemetry=t;},
- },{skipStatusCheck:false});
+ },{skipStatusCheck:false,configFingerprint});
  pendingMatrixDraft=draft;
  if(draft.telemetry)activeMatrixTelemetry=draft.telemetry;
  modal(draft.title,renderMatrixActionApprovalModalHTML(draft));
@@ -1559,7 +1582,7 @@ async function handleAction(a,n){
  }
  case 'q-change-level':{
   const qid=n.dataset.id||selected,q=qget(qid);
-  if(!q)throw Error('Chọn một câu hỏi để đổi mức nhận thức.');
+  if(!q)throw validationError('Chọn một câu hỏi để đổi mức nhận thức.');
   if(n.dataset.targetLevel!=null&&n.dataset.targetLevel!==''){
    await openMatrixActionPreview('change-level',n,{questionId:qid,targetLevel:Number(n.dataset.targetLevel)});
    break;
@@ -1572,6 +1595,19 @@ async function handleAction(a,n){
   await openMatrixActionPreview('change-level',n,{questionId:n.dataset.id,targetLevel:Number(n.dataset.targetLevel)});
   break;
  }
+ case 'confirm-matrix-ai-consent':{
+  if(!pendingMatrixAiConsent)throw validationError('Yêu cầu xác nhận đã hết hiệu lực. Hãy chọn lại thao tác trên câu hỏi.');
+  const chk=document.getElementById('matrix-action-consent-check');
+  if(chk&&!chk.checked)throw validationError('Đánh dấu cho phép trước khi gửi tới Trợ lý AI.');
+  const saved=pendingMatrixAiConsent;
+  pendingMatrixAiConsent=null;
+  e.aiConsent=true;
+  const aiChk=$('#ai-consent');
+  if(aiChk)aiChk.checked=true;
+  await persist();
+  await openMatrixActionPreview(saved.action,null,saved.opts);
+  break;
+ }
  case 'cancel-matrix-action':{
   pendingMatrixDraft=null;
   dialog.close();
@@ -1580,7 +1616,7 @@ async function handleAction(a,n){
  }
  case 'confirm-matrix-action':{
   if(!pendingMatrixDraft||(n.dataset.draftId&&pendingMatrixDraft.draftId!==n.dataset.draftId)){
-   throw Error('Bản xem trước đã hết hiệu lực. Hãy tạo lại đề xuất mới.');
+   throw validationError('Bản xem trước đã hết hiệu lực. Hãy tạo lại đề xuất mới.');
   }
   n.disabled=true;
   try{
@@ -1596,7 +1632,7 @@ async function handleAction(a,n){
   const qid=n.dataset.id||'',ordinal=Number(n.dataset.ordinal||0),target=(n.dataset.target||'').toLowerCase();
   const targetQ=(qid&&qget(qid))||(ordinal>=1&&e.questions[ordinal-1])||null;
   const resolvedId=targetQ?.id||qid;
-  if(!resolvedId)throw Error('Không tìm thấy câu hỏi cần sửa trong đề.');
+  if(!resolvedId)throw validationError('Không tìm thấy câu hỏi cần sửa trong đề.');
   modalReturnFocus=null;layer2ReturnFocus=null;
   if(dialogLayer2?.open)dialogLayer2.close();
   if(dialog?.open)dialog.close();
@@ -1627,9 +1663,9 @@ async function handleAction(a,n){
  }
  case 'q-apply-independent':{
   const qid=n.dataset.id||selected,q=qget(qid);
-  if(!q||!q.independentCheck)throw Error('Chưa có kết quả đối chiếu độc lập để áp dụng.');
+  if(!q||!q.independentCheck)throw validationError('Chưa có kết quả đối chiếu độc lập để áp dụng.');
   const candidate=extractIndependentAnswerUpdate(q,q.independentCheck);
-  if(!candidate)throw Error('Lượt đối chiếu chưa có đáp án hợp lệ để áp dụng cho dạng câu này.');
+  if(!candidate)throw validationError('Lượt đối chiếu chưa có đáp án hợp lệ để áp dụng cho dạng câu này.');
   const idx=e.questions.indexOf(q)+1;
   change(`Áp dụng đáp án từ lượt giải đối chiếu · Câu ${idx}`,targetExam=>{
    const tq=targetExam.questions.find(item=>item.id===q.id);
@@ -1759,7 +1795,6 @@ document.addEventListener('focusout',event=>{const n=event.target;if(n?.dataset?
 document.addEventListener('change',async event=>{const n=event.target;try{if(n.dataset.qField||n.dataset.examField)clearTimeout(inlineTimer);if(n.dataset.examField){const f=n.dataset.examField;if(f==='title'){const clean=n.value.trim();if(!clean){restoreEmptyExamTitle(n);return;}if(clean!==exam().title)change('Sửa tên đề',e=>{e.title=clean;},{renderPage:false});}else if(n.value!==exam()[f])change('Sửa hướng dẫn',e=>{e[f]=n.value;},{renderPage:false});if($('.breadcrumb b'))$('.breadcrumb b').textContent=exam().title;const hdrTitle=$('.header-title');if(hdrTitle&&!hdrTitle.matches('input,textarea'))hdrTitle.textContent=exam().title;}if(n.dataset.examField==='title')document.querySelectorAll('[data-exam-field="title"]').forEach(other=>{other.removeAttribute('aria-invalid');if(other!==n)other.value=exam().title;});if(n.dataset.qField==='answer'&&(!qget(n.dataset.id)?.type||qget(n.dataset.id)?.type==='mcq')&&n.value!==''){const q=qget(n.dataset.id),idx=Number(n.value);if(q.answer!==idx||q.answerKnown===false){change('Đổi đáp án lưu',e=>{setQuestionMcqAnswer(e,q.id,idx);check(e,q);},{renderPage:false});}refreshInline();return;}if(n.dataset.qField==='solutionSteps'){const q=qget(n.dataset.id);if(!q)return;const steps=String(n.value||'').split(/\r?\n+/).map(s=>s.trim()).filter(Boolean);const prev=Array.isArray(q.solutionSteps)?q.solutionSteps:[];if(JSON.stringify(prev)===JSON.stringify(steps))return;change('Sửa lời giải từng bước câu '+(exam().questions.indexOf(q)+1),()=>{if(steps.length)q.solutionSteps=steps;else delete q.solutionSteps;touch(q);check(exam(),q);},{renderPage:false});setTimeout(()=>{if(!dialog.open)refreshInline();},500);return;}if(n.dataset.qField){const q=qget(n.dataset.id),f=n.dataset.qField;const value=f==='answer'?(n.value===''?null:Number(n.value)):f==='truthValue'?(n.value===''?null:n.value==='true'):n.value;const curTf=q.answerKnown===false&&q.truthValues?.every(x=>typeof x==='boolean')?null:q.truthValues?.[Number(n.dataset.index)];const equal=f==='option'?q.options[Number(n.dataset.index)]===value:f==='truthValue'?curTf===value:f==='answer'?q[f]===value&&q.answerKnown===(value!==null):f==='answerText'?(q.answerText||'')===value&&q.answerKnown===Boolean(String(value).trim()):q[f]===value;if(equal)return;change('Sửa '+(f==='stem'?'thân câu':f==='option'?'phương án':f==='answer'?'đáp án':f==='answerText'?'đáp án ngắn':f==='truthValue'?'đáp án đúng–sai':'giải thích')+' câu '+(exam().questions.indexOf(q)+1),()=>{if(f==='option')q.options[Number(n.dataset.index)]=value;else if(f==='truthValue'){if(!Array.isArray(q.truthValues)||q.truthValues.length!==4||(q.answerKnown===false&&q.truthValues.every(x=>typeof x==='boolean')))q.truthValues=[null,null,null,null];q.truthValues[Number(n.dataset.index)]=value;q.answer=null;q.answerKnown=q.truthValues.every(x=>typeof x==='boolean');}else q[f]=value;if(f==='answer')q.answerKnown=value!==null;if(f==='answerText'){q.answerKnown=!!String(value).trim();if(q.type==='short')q.answer=null;}if(f==='stem'&&q.rule&&!q.rule.startsWith('math-')){q.dataLinked=true;q.rule=null;}touch(q);check(exam(),q);},{renderPage:false});if(f==='explanation'){const explPreview=document.querySelector(`[data-explanation-preview="${CSS.escape(q.id)}"]`);if(explPreview){const rendered=renderMarkdownKatexHTML(q.explanation);explPreview.innerHTML=rendered;explPreview.hidden=!rendered;}}selection=null;setTimeout(()=>{if(!dialog.open)refreshInline();},500);}if(n.id==='source-page-select'&&activeSourceViewer){await showSource(activeSourceViewer.docId,activeSourceViewer.qid,Math.max(1,Number(n.value)||1),activeSourceViewer.quote);return;}if(n.id==='workflow-status-select'){const nextStatus=normalizeWorkflowStatus(n.value);if(nextStatus===n.value&&nextStatus!==normalizeWorkflowStatus(exam().workflowStatus)){change('Đổi trạng thái đề sang '+(WORKFLOW_STATUS_LABELS[nextStatus]||nextStatus),e=>{e.workflowStatus=nextStatus;e.approvalStatus=nextStatus==='approved'||nextStatus==='printed'?'approved':'draft';});}return;}if(n.matches('[data-audio-target-select]')){const form=n.closest('#audio-attach-form');if(form){const val=String(n.value||'exam');if(val.startsWith('question:'))syncAudioModalScope(form,'question',val.slice('question:'.length));else syncAudioModalScope(form,'exam','');}return;}if(n.id==='doc-file'&&n.files[0])await importFile(n.files[0]);if(n.id==='scan-doc')await showExtract(n.value);}catch(err){toast(formatTeacherError(err,friendlyClientMessage(err)));}});
 function captureSelection(event){const n=event.target;if(!n.matches('textarea.stem'))return;const q=qget(n.dataset.id);if(!q)return;const start=n.selectionStart,end=n.selectionEnd;if(start===end)return;selected=q.id;selection={id:q.id,version:q.v,field:'stem',start,end,text:n.value.slice(start,end)};$('.assistant-body').innerHTML=rightHTML();refreshReferenceScope(mvpContext);refreshWorkbench();document.querySelectorAll('.question').forEach(el=>el.classList.toggle('selected',el.dataset.q===selected));document.querySelectorAll('.outline-item').forEach(el=>el.classList.toggle('active',el.dataset.id===selected));}
 document.addEventListener('mouseup',captureSelection);document.addEventListener('keyup',captureSelection);
-const validationError=message=>Object.assign(Error(message),{isValidation:true});
 document.addEventListener('submit',async event=>{event.preventDefault();const f=event.target,e=exam();try{if(await handleHomeSubmit(f,mvpContext))return;if(handleStudioSubmit(f))return;if(await handleWorkbenchSubmit(f))return;if(await handleMVPSubmit(f))return;if(f.id==='chat-form'){const text=$('#chat-input').value.trim();if(!text)return;addChat('user',text);if(/^đổi thành\s*:/i.test(text)){const s=currentScope();if(!s){addChat('assistant','Chọn một câu trước khi thay nội dung.');render();return;}pending={...s,type:'replace'};previewReplace(text.replace(/^đổi thành\s*:\s*/i,''));render();}else if(/^kiểm tra/i.test(text)&&selected){runCheck(selected);}else{addChat('assistant','Chưa kết nối AI nên tôi chưa thể thực hiện yêu cầu tự do này. Thầy cô có thể chọn chữ và bấm “Sửa phần đã chọn”, hoặc nhập “Đổi thành: …” để xem trước thay đổi. Các nút kiểm tra, dữ kiện và đối chiếu đang hoạt động tại máy.');render();}return;}
  if(f.id==='audio-attach-form'){
   const submitBtn=f.querySelector('button[type="submit"]');
