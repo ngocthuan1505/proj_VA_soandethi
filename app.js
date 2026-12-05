@@ -1,6 +1,6 @@
 import {flushEditor,hasPendingEditorChanges,reconcileEditorRich,openRichEditorField,placeEditorCursorAtPoint} from './editor.js';
 import {protectAiSettingsDialog,isAiSettingsDialog,allowAiSettingsClose} from './ai-settings-guard.js';
-import {teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction} from './assets/teaching-matrix.js';
+import {teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows} from './assets/teaching-matrix.js';
 import {richTextHTML,validateMath} from './math-content.js';
 import {mountStudio,refreshStudio,handleStudioAction,handleStudioSubmit} from './studio.js';
 import {openMatrixChat as openMatrixSynthesis,mountMatrixChat,reverseMatrixWarningBannerHTML,rowFlagForReverseReport,getReverseMatrixReport,clearReverseMatrixReport,requestReverseMatrix,buildExamMatrixFromPreset,buildTeachingMatrixModelFromPreset,computeMatrixYccdAlignment,renderGdptPresetsSectionHTML,renderWorkbenchAlignmentPanelHTML,ensureMatrixWorkbenchStyles,buildMatrixActionDraft,applyApprovedMatrixAction,renderMatrixActionApprovalModalHTML} from './matrix-chat.js';
@@ -394,12 +394,15 @@ function enrichGenerationMatrixFromModel(model){
  const baseRows=Array.isArray(model?.generationMatrix)&&model.generationMatrix.length?model.generationMatrix:srcRows;
  return baseRows.filter(r=>(r.targets||[]).some(x=>Number(x)>0)).map((r,idx)=>{
   const match=srcRows.find(sr=>sr.topic===r.topic&&(sr.type||'mcq')===(r.type||'mcq')&&String(sr.choiceGroup||'')===String(r.choiceGroup||''))||srcRows[idx];
-  return {
+  const row={
    ...clone(r),
    ...(match?.chapter?{chapter:match.chapter}:{}),
    ...(Array.isArray(match?.requirements)?{requirements:clone(match.requirements)}:{}),
    ...(match?.scoringMode?{scoringMode:match.scoringMode}:{}),
   };
+  if(row.points!=null)delete row.pointsQ4;
+  if(row.pointsByLevel!=null)delete row.pointsByLevelQ4;
+  return row;
  });
 }
 async function generateExamFromTeachingModel(model,{startAuto=true}={}){
@@ -1428,7 +1431,9 @@ async function handleAction(a,n){
  case 'gdpt-generate-active-multi':{
   const model=(state.teachingMatrices||[]).find(m=>m.id===n.dataset.tmId);
   if(!model)throw Error('Không tìm thấy ma trận 2 hướng đang mở.');
-  await generateExamFromTeachingModel(model,{startAuto:true});
+  const genRows=generationRows(model);
+  validateMatrixRows(genRows);
+  await generateExamFromTeachingModel({...clone(model),generationMatrix:genRows},{startAuto:true});
   break;
  }
  case 'toggle-alignment-panel':{
