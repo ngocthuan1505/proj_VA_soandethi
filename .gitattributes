@@ -16,4 +16,5 @@
 assets/katex/** linguist-vendored
 assets/mathlive/** linguist-vendored
 assets/editor-engine.js linguist-generated
+graphify-out/graph.json merge=graphify
 assets/textbooks/oreilly/*.pdf filter=lfs diff=lfs merge=lfs -text

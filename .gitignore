@@ -35,3 +35,43 @@ Thumbs.db
 htmlcov/
 outputs/
 graphify-out/
+
+# Cache va bao cao kiem thu JavaScript
+.npm/
+.pnpm-store/
+.nyc_output/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Cache va bao cao kiem thu Python bo sung
+.mypy_cache/
+.pyright/
+.tox/
+.nox/
+.coverage.*
+coverage.xml
+junit.xml
+
+# Log package manager
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Moi truong ao va cache uv bo sung
+venv/
+env/
+.uv/
+
+# File tam va swap cua editor
+*.swp
+*.swo
+*.tmp
+*.temp
+*~
+
+.codex/
+AGENTS.md
