@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {connectionSettings,connectionFormData,refreshPocConnections} from '../connections.js';
+import {connectionSettings,connectionFormData,refreshPocConnections,renderRoleRoutingTableHTML} from '../connections.js';
 
 test('PoC only shows supported connections and never embeds a saved key',()=>{
  const html=connectionSettings({localPoC:true,ollama:{model:'qwen2.5:3b'},gemini:{hasKey:true,key:'secret-must-not-render',freeTierConfirmed:true},routes:{generate:'gemini'}});
@@ -220,4 +220,10 @@ test('BUG_REPORT_2: khóa Gemini luôn truy cập được với AGY/DeepSeek ư
   assert.match(html,/<section class="settings-section" data-poc-provider="gemini">/);
   assert.doesNotMatch(html,/data-poc-provider="gemini" hidden/);
  }
+});
+
+
+test('Kênh lỗi xác thực yêu cầu cập nhật kết nối thay vì báo thời gian nghỉ',()=>{
+ const html=renderRoleRoutingTableHTML({}, {circuitBreaker:{agy_fast:{open:true,requiresConfigChange:true,cooldownRemainingSeconds:0}}});
+ assert.ok(html.includes('Lỗi xác thực · cần cập nhật kết nối'));
 });

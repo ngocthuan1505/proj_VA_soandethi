@@ -123,6 +123,7 @@ export function renderRoleRoutingTableHTML(config={},health=null){
  const cooldownBadge=families=>{
   for(const f of families){
    const st=cb[f];
+   if(st?.requiresConfigChange)return {cls:'warn',text:'Lỗi xác thực · cần cập nhật kết nối'};
    if(st?.open)return {cls:'warn',text:`Tạm nghỉ ${st.cooldownRemainingSeconds||60}s · đã chuyển dự phòng`};
   }
   return {cls:'ok',text:'Tự chuyển dự phòng (60s cooldown)'};

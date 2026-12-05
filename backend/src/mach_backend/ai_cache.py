@@ -43,6 +43,12 @@ class AIResponseCache:
             self.entries.clear()
             self.size = 0
 
+    def discard(self, key):
+        with self._lock:
+            entry = self.entries.pop(key, None)
+            if entry is not None:
+                self.size -= entry[2]
+
     def get(self, key):
         with self._lock:
             now = self.clock()
