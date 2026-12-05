@@ -57,10 +57,42 @@ def inline_code_parts(text: str) -> list[tuple[bool, str]]:
     return parts or [(False, "")]
 
 
+def node_attrs(node: Any) -> dict[str, Any]:
+    """Lấy dict `attrs` của node/mark TipTap, trả `{}` khi thiếu hoặc là `None`."""
+    raw = node.get("attrs") if isinstance(node, dict) else None
+    return raw if isinstance(raw, dict) else {}
+
+
+def heading_level(attrs: dict[str, Any]) -> int:
+    """Chuẩn hóa cấp tiêu đề 1..6; mặc định 2 khi thiếu hoặc `None`."""
+    raw = attrs.get("level")
+    level = 2 if raw is None else raw
+    if type(level) is not int or not 1 <= level <= 6:
+        raise AIError("invalid_document", "Cấp tiêu đề chưa hợp lệ.")
+    return level
+
+
+def ordered_list_start(attrs: dict[str, Any]) -> int:
+    """Chuẩn hóa số bắt đầu danh sách 1..10000; mặc định 1 khi thiếu hoặc `None`."""
+    raw = attrs.get("start")
+    start = 1 if raw is None else raw
+    if type(start) is not int or not 1 <= start <= 10000:
+        raise AIError("invalid_document", "Số bắt đầu danh sách chưa hợp lệ.")
+    return start
+
+
+def cell_span_value(attrs: dict[str, Any], key: str, max_val: int = 200) -> int:
+    """Lấy giá trị `colspan`/`rowspan` hợp lệ; mặc định 1 khi thiếu hoặc `None`."""
+    raw = attrs.get(key)
+    value = 1 if raw is None else raw
+    if type(value) is not int or not 1 <= value <= max_val:
+        raise AIError("invalid_table", "Ô gộp hoặc kích thước bảng chưa hợp lệ.")
+    return value
+
+
 def normalize_text_mark_attrs(mark: dict[str, Any]) -> dict[str, str]:
     """Chuẩn hóa thuộc tính mark TipTap; bỏ qua giá trị None/sai kiểu ở dữ liệu cũ."""
-    raw_attrs = mark.get("attrs")
-    attrs = raw_attrs if isinstance(raw_attrs, dict) else {}
+    attrs = node_attrs(mark)
     color = str(attrs.get("color") or "").strip()
     font_family = attrs.get("fontFamily")
     font_size = str(attrs.get("fontSize") or "").strip()
@@ -571,10 +603,12 @@ def export_inputs(exam, teacher):
         if node_count > 50000 or depth > 64:
             raise AIError("export_limit", "Rich document lồng quá sâu.")
         if n.get("type") == "mathInline":
-            formulas.append(n["attrs"]["latex"])
+            latex = node_attrs(n).get("latex")
+            if isinstance(latex, str) and latex.strip():
+                formulas.append(latex)
         elif n.get("type") == "text":
-            formulas.extend(value for is_math, value in math_parts(n.get("text", "")) if is_math)
-        for child in n.get("content", []):
+            formulas.extend(value for is_math, value in math_parts(n.get("text") or "") if is_math)
+        for child in n.get("content") or []:
             collect(child, depth + 1)
 
     for text, doc, runs in field_inputs(exam, teacher):
@@ -881,13 +915,14 @@ class WordWriter:
             p.add_run().add_break()
             return
         if kind == "mathInline":
-            latex = node["attrs"]["latex"]
-            p._p.append(parse_xml(ET.tostring(omml(self.assets["math"][latex]))))
+            latex = node_attrs(node).get("latex")
+            if isinstance(latex, str) and latex.strip():
+                p._p.append(parse_xml(ET.tostring(omml(self.assets["math"][latex]))))
             return
         if kind != "text":
             raise AIError("unsupported_document", "Nút trong dòng chưa xuất được: " + str(kind))
-        marks = node.get("marks", [])
-        for is_math, value in math_parts(node.get("text", "")):
+        marks = node.get("marks") or []
+        for is_math, value in math_parts(node.get("text") or ""):
             if is_math:
                 p._p.append(parse_xml(ET.tostring(omml(self.assets["math"][value]))))
                 continue
@@ -927,16 +962,17 @@ class WordWriter:
     def blocks(self, container, nodes, prefix="", bold=False, list_id=None, indent=0):
         first = True
         for node in nodes:
-            kind, attrs = node["type"], node.get("attrs", {})
+            kind, attrs = node["type"], node_attrs(node)
             if kind in {"paragraph", "heading"}:
                 p = (
-                    container.add_paragraph(
-                        style="Heading " + str(min(6, max(1, int(attrs.get("level", 2)))))
-                    )
+                    container.add_paragraph(style="Heading " + str(heading_level(attrs)))
                     if kind == "heading"
                     else container.add_paragraph()
                 )
-                p.alignment = ALIGN.get(attrs.get("textAlign"), WD_ALIGN_PARAGRAPH.LEFT)
+                raw_align = attrs.get("textAlign")
+                p.alignment = ALIGN.get(
+                    raw_align if isinstance(raw_align, str) else "", WD_ALIGN_PARAGRAPH.LEFT
+                )
                 if indent:
                     p.paragraph_format.left_indent = Mm(7 * indent)
                 for key, prop in (
@@ -953,10 +989,18 @@ class WordWriter:
                         setattr(p.paragraph_format, prop, Pt(max(-120, min(240, value)) * 0.75))
                 for key, prop in (("spaceBefore", "space_before"), ("spaceAfter", "space_after")):
                     value = attrs.get(key)
-                    if type(value) in (int, float) and math.isfinite(value):
+                    if (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(value)
+                    ):
                         setattr(p.paragraph_format, prop, Pt(max(0, min(96, value)) * 0.75))
                 value = attrs.get("lineHeight")
-                if type(value) in (int, float) and math.isfinite(value):
+                if (
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                ):
                     p.paragraph_format.line_spacing = max(1, min(3, value))
                 for key, prop in (
                     ("keepNext", "keep_with_next"),
@@ -964,7 +1008,7 @@ class WordWriter:
                     ("widowControl", "widow_control"),
                     ("breakBefore", "page_break_before"),
                 ):
-                    if key in attrs:
+                    if attrs.get(key) is not None:
                         setattr(p.paragraph_format, prop, bool(attrs[key]))
                 if first and prefix:
                     p.add_run(prefix).bold = True
@@ -972,20 +1016,21 @@ class WordWriter:
                     num = p._p.get_or_add_pPr().get_or_add_numPr()
                     num.get_or_add_ilvl().val = 0
                     num.get_or_add_numId().val = list_id
-                for child in node.get("content", []):
+                for child in node.get("content") or []:
                     self.inline(p, child, bold)
             elif kind == "table":
                 if first and prefix:
                     container.add_paragraph(prefix)
-                self.table(container, node.get("content", []))
+                self.table(container, node.get("content") or [])
             elif kind in {"bulletList", "orderedList"}:
                 if first and prefix:
                     container.add_paragraph(prefix)
-                number = self.numbered(attrs.get("start", 1), kind == "bulletList")
-                for item in node.get("content", []):
+                start_val = 1 if kind == "bulletList" else ordered_list_start(attrs)
+                number = self.numbered(start_val, kind == "bulletList")
+                for item in node.get("content") or []:
                     self.blocks(
                         container,
-                        item.get("content", []),
+                        item.get("content") or [],
                         bold=bold,
                         list_id=number,
                         indent=indent + 1,
@@ -993,7 +1038,7 @@ class WordWriter:
             elif kind in {"blockquote", "listItem"}:
                 self.blocks(
                     container,
-                    node.get("content", []),
+                    node.get("content") or [],
                     prefix if first else "",
                     bold,
                     indent=indent + 1,
@@ -1006,17 +1051,17 @@ class WordWriter:
                 shade.set(qn("w:fill"), "f4f6f5")
                 p._p.get_or_add_pPr().append(shade)
                 code_size = Pt(max(9, self.font_size - 2))
-                for child in node.get("content", []):
+                for child in node.get("content") or []:
                     if child.get("type") == "hardBreak":
                         p.add_run().add_break()
                     else:
-                        run = p.add_run(str(child.get("text", "")))
+                        run = p.add_run(str(child.get("text") or ""))
                         run.font.name = "Consolas"
                         run.font.size = code_size
             elif kind == "image":
                 src = attrs.get("src") or attrs.get("data")
                 caption = attrs.get("alt") or attrs.get("caption") or ""
-                align = attrs.get("align", "center")
+                align = attrs.get("align") or "center"
                 self.picture(src, caption, align, container=container)
             elif kind == "horizontalRule":
                 p = container.add_paragraph()
@@ -1036,19 +1081,13 @@ class WordWriter:
         positions, occupied, columns = [], set(), 0
         for r, row in enumerate(rows):
             col = 0
-            for cell in row.get("content", []):
+            for cell in row.get("content") or []:
                 while (r, col) in occupied:
                     col += 1
-                attrs = cell.get("attrs", {})
-                width, height = attrs.get("colspan", 1), attrs.get("rowspan", 1)
-                if (
-                    type(width) is not int
-                    or type(height) is not int
-                    or not 1 <= width <= 20
-                    or not 1 <= height <= 200
-                    or r + height > len(rows)
-                    or col + width > 20
-                ):
+                attrs = node_attrs(cell)
+                width = cell_span_value(attrs, "colspan", 20)
+                height = cell_span_value(attrs, "rowspan", 200)
+                if r + height > len(rows) or col + width > 20:
                     raise AIError("invalid_table", "Ô gộp hoặc kích thước bảng chưa hợp lệ.")
                 points = {(y, x) for y in range(r, r + height) for x in range(col, col + width)}
                 if points & occupied:
@@ -1088,7 +1127,7 @@ class WordWriter:
         scale = min(max_w / width, 3.2 / height, 1 / 96)
         target = container if container is not None else self.doc
         p = target.add_paragraph()
-        p.alignment = ALIGN.get(align, WD_ALIGN_PARAGRAPH.CENTER)
+        p.alignment = ALIGN.get(align if isinstance(align, str) else "", WD_ALIGN_PARAGRAPH.CENTER)
         shape = p.add_run().add_picture(
             io.BytesIO(binary), width=Inches(width * scale), height=Inches(height * scale)
         )
