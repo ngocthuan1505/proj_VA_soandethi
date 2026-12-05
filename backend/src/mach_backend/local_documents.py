@@ -394,6 +394,78 @@ def _docx_paragraph_segments(node: ET.Element) -> list[str]:
     return parts
 
 
+_DOCX_TABLE_CHOICE_CELL_RE = re.compile(r"^(?:[A-F][.)]\s*|[a-d][.)]\s*|(?:Câu|Bài)\s+\d+\b)")
+
+
+def _docx_normalize_cell_line(text: str) -> str:
+    return re.sub(r"[\r\n\t]+", " ", text).strip()
+
+
+def _docx_format_table_row(cells: list[str]) -> str | None:
+    if not any(cells):
+        return None
+    if len(cells) == 1:
+        return cells[0]
+    choice_hits = sum(1 for cell in cells if cell and _DOCX_TABLE_CHOICE_CELL_RE.match(cell))
+    if choice_hits >= 2:
+        return "\t".join(cell for cell in cells if cell)
+    return "| " + " | ".join(cells) + " |"
+
+
+def _docx_cell_pages(tc: ET.Element) -> list[str]:
+    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
+    cell_pages: list[list[str]] = [[]]
+
+    def walk_cell(el: ET.Element) -> None:
+        if el.tag == W + "p":
+            segs = _docx_paragraph_segments(el)
+            if segs[0].strip():
+                cell_pages[-1].append(segs[0].strip())
+            for seg in segs[1:]:
+                cell_pages.append([])
+                if seg.strip():
+                    cell_pages[-1].append(seg.strip())
+            return
+        if el.tag == W + "tbl":
+            nested_pages = _docx_table_pages(el)
+            if nested_pages[0]:
+                cell_pages[-1].extend(nested_pages[0])
+            for page_lines in nested_pages[1:]:
+                cell_pages.append(list(page_lines))
+            return
+        if el.tag == W + "lastRenderedPageBreak" or (
+            el.tag == W + "br" and el.get(W + "type") == "page"
+        ):
+            cell_pages.append([])
+            return
+        for child in el:
+            walk_cell(child)
+
+    for child in tc:
+        walk_cell(child)
+    return [_docx_normalize_cell_line(" ".join(lines)) for lines in cell_pages]
+
+
+def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
+    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
+    table_pages: list[list[str]] = [[]]
+    for tr in tbl.findall(W + "tr"):
+        row_cells_pages = [_docx_cell_pages(tc) for tc in tr.findall(W + "tc")]
+        if not row_cells_pages:
+            continue
+        max_pages = max(len(chunks) for chunks in row_cells_pages)
+        for page_idx in range(max_pages):
+            if page_idx > 0:
+                table_pages.append([])
+            cells = [
+                chunks[page_idx] if page_idx < len(chunks) else "" for chunks in row_cells_pages
+            ]
+            line = _docx_format_table_row(cells)
+            if line:
+                table_pages[-1].append(line)
+    return table_pages
+
+
 def _docx_pages_from_root(root: ET.Element) -> list[Page]:
     """Tách văn bản `.docx` theo ngắt trang Word; không có ngắt trang thì giữ 1 trang."""
     pages_lines: list[list[str]] = [[]]
@@ -410,6 +482,12 @@ def _docx_pages_from_root(root: ET.Element) -> list[Page]:
                     pages_lines.append([])
                     if seg:
                         pages_lines[-1].append(seg)
+            return
+        if el.tag == W + "tbl":
+            tbl_pages = _docx_table_pages(el)
+            pages_lines[-1].extend(tbl_pages[0])
+            for extra_page in tbl_pages[1:]:
+                pages_lines.append(list(extra_page))
             return
         if el.tag == W + "lastRenderedPageBreak" or (
             el.tag == W + "br" and el.get(W + "type") == "page"
