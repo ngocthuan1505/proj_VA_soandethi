@@ -591,6 +591,7 @@ function ensureToolbarMoreButton(toolbar) {
 
 function getToolbarCandidates(toolbar) {
   const candidates = [];
+  const midToHide = [];
   const lastToHide = [];
   const overflowFallback = [];
   const colorFallback = [];
@@ -610,13 +611,15 @@ function getToolbarCandidates(toolbar) {
       colorFallback.push(el);
     } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"], [data-action="formula"], .formula-tool')) {
       overflowFallback.push(el);
-    } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-editor-indent], [data-editor-spacing], #doc-font, #doc-fontsize')) {
+    } else if (el.matches('[data-editor-indent], [data-editor-spacing]')) {
+      midToHide.push(el);
+    } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-action="bullet-list"], [data-action="number-list"], #doc-font, #doc-fontsize')) {
       lastToHide.push(el);
     } else {
       candidates.push(el);
     }
   }
-  return [...candidates, ...lastToHide, ...overflowFallback, ...colorFallback];
+  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback];
 }
 
 function cleanupToolbarDividers(toolbar) {
