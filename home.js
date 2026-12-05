@@ -1225,9 +1225,12 @@ export async function openProactiveCenterModal(ctx) {
 
 function openNewCampaignModal(ctx) {
   const cur = ctx.exam?.() || {};
+  const returnProactive =
+    typeof document !== 'undefined' &&
+    Boolean(document.getElementById('dialog')?.open && document.querySelector('#dialog .proactive-center-head'));
   ctx.modal(
     'Tạo chiến dịch soạn nhiều đề',
-    `<form id="new-campaign-form" style="display:flex;flex-direction:column;gap:10px">
+    `<form id="new-campaign-form" data-return-proactive="${returnProactive ? '1' : '0'}" style="display:flex;flex-direction:column;gap:10px">
       <label>Tên chiến dịch<input name="title" required maxlength="200" placeholder="Ví dụ: Bộ 10 đề ôn tập Toán 9"></label>
       <div class="grid3">
         <label>Môn học<input name="subject" maxlength="80" value="${esc(cur.subject || 'Toán')}"></label>
@@ -1243,6 +1246,9 @@ function openNewCampaignModal(ctx) {
 
 export function openNewReminderModal(ctx) {
   const cur = ctx.exam?.() || {};
+  const returnProactive =
+    typeof document !== 'undefined' &&
+    Boolean(document.getElementById('dialog')?.open && document.querySelector('#dialog .proactive-center-head'));
   const stateExams = Array.isArray(ctx?.getState?.()?.exams) ? ctx.getState().exams : [];
   const examsList = stateExams.length ? stateExams : cur?.id ? [cur] : [];
   const examOptions = examsList
@@ -1257,7 +1263,7 @@ export function openNewReminderModal(ctx) {
   const defaultRemindAt = formatLocalDateTimeInput(nowMs + 24 * 3600 * 1000);
   ctx.modal(
     'Tạo nhắc lịch giáo viên',
-    `<form id="new-reminder-form" style="display:flex;flex-direction:column;gap:10px">
+    `<form id="new-reminder-form" data-return-proactive="${returnProactive ? '1' : '0'}" style="display:flex;flex-direction:column;gap:10px">
       <label>Nội dung nhắc<input name="title" required maxlength="240" placeholder="Ví dụ: Rà lại đáp án đề Toán 11 trước khi in"></label>
       <div class="grid2">
         <label>Loại nhắc<select name="kind"><option value="review">Rà soát đề</option><option value="deadline">Hạn nộp / in đề</option><option value="grading">Chấm bài</option><option value="general">Khác</option></select></label>
@@ -1682,6 +1688,16 @@ export async function handleHomeAction(action, node, ctx) {
   return false;
 }
 
+async function finishProactiveFormSubmit(form, ctx, toastMsg) {
+  if (form?.dataset?.returnProactive === '1') {
+    await openProactiveCenterModal(ctx);
+  } else {
+    document.getElementById('dialog')?.close();
+    await refreshProactiveUI(ctx);
+  }
+  ctx.toast?.(toastMsg);
+}
+
 export async function handleHomeSubmit(form, ctx) {
   if (form.id === 'home-prompt-form') {
     const input = form.querySelector('#home-prompt-input');
@@ -1755,9 +1771,7 @@ export async function handleHomeSubmit(form, ctx) {
       } catch {}
       throw Error(detailMsg ? `Chưa tạo được chiến dịch: ${detailMsg}` : 'Chưa tạo được chiến dịch mới. Vui lòng thử lại.');
     }
-    document.getElementById('dialog')?.close();
-    await refreshProactiveUI(ctx);
-    ctx.toast?.('Đã tạo chiến dịch soạn đề mới.');
+    await finishProactiveFormSubmit(form, ctx, 'Đã tạo chiến dịch soạn đề mới.');
     return true;
   }
 
@@ -1797,9 +1811,7 @@ export async function handleHomeSubmit(form, ctx) {
       } catch {}
       throw Error(detailMsg ? `Chưa lưu được nhắc lịch: ${detailMsg}` : 'Chưa lưu được nhắc lịch. Vui lòng thử lại.');
     }
-    document.getElementById('dialog')?.close();
-    await refreshProactiveUI(ctx);
-    ctx.toast?.('Đã lưu nhắc lịch giáo viên.');
+    await finishProactiveFormSubmit(form, ctx, 'Đã lưu nhắc lịch giáo viên.');
     return true;
   }
 
