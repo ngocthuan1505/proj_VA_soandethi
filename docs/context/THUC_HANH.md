@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 06/12/2026 — Đã gộp sửa Unslop vào nhánh NotebookLM
+
+- Nhánh nhận thực tế là `tinh-nang-nguon-notebookLM`, thư mục `D:/GITHUB/proj_VA_soandethi`. Phần giao diện và đầu đề đã có sẵn qua `53bbfa5`/`f084230`; không gộp lặp.
+- Commit `57647a4` từ `codex/unslop-ui` được chuyển thành `5ba1f85` trên nhánh nhận, không conflict: render công thức hướng dẫn, ẩn gợi ý khi nhập chat, loading, mũi tên và nhật ký tiến độ theo câu. Nhánh Unslop được giữ nguyên.
+- Kiểm ngay trên nhánh nhận: 77 kiểm tra core/chat/workbench/bulk/progress đạt; ba fixture trình duyệt công thức hướng dẫn, phản hồi chat và mở/thu tiến độ đều đạt. Mã nguồn hai nhánh giống nhau tại thời điểm kiểm; `graphify update .` xác nhận sơ đồ đã cập nhật, không gọi API LLM.
+- Đã commit local, chưa push GitHub. Chạy ứng dụng từ thư mục nhánh nhận và Ctrl+F5 để dùng bản đã gộp.
+
 ### 06/12/2026 — Mở rộng tiến độ AI theo bước và câu
 
 - Nhánh `codex/unslop-ui`: thêm mũi tên mở/thu ngay cạnh trạng thái chat, tạo lời giải và tự động sinh đề. Mặc định thu gọn, giữ lựa chọn mở/đóng khi nhận sự kiện mới; tác vụ mới có trạng thái riêng. Mở được bằng chuột/Enter/Space, hover nhẹ và màu tối dễ đọc.
