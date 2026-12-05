@@ -1,6 +1,6 @@
 import {flushEditor,hasPendingEditorChanges,reconcileEditorRich,openRichEditorField,placeEditorCursorAtPoint} from './editor.js';
 import {protectAiSettingsDialog,isAiSettingsDialog,allowAiSettingsClose} from './ai-settings-guard.js';
-import {teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows} from './assets/teaching-matrix.js';
+import {teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows, resetTeachingActiveMatrix} from './assets/teaching-matrix.js';
 import {richTextHTML,validateMath} from './math-content.js';
 import {mountStudio,refreshStudio,handleStudioAction,handleStudioSubmit} from './studio.js';
 import {openMatrixChat as openMatrixSynthesis,mountMatrixChat,reverseMatrixWarningBannerHTML,rowFlagForReverseReport,getReverseMatrixReport,clearReverseMatrixReport,requestReverseMatrix,buildExamMatrixFromPreset,buildTeachingMatrixModelFromPreset,computeMatrixYccdAlignment,renderGdptPresetsSectionHTML,renderWorkbenchAlignmentPanelHTML,ensureMatrixWorkbenchStyles,buildMatrixActionDraft,applyApprovedMatrixAction,renderMatrixActionApprovalModalHTML} from './matrix-chat.js';
@@ -1135,7 +1135,7 @@ async function handleAction(a,n){
   render();$('.workspace')?.classList.remove('focus-mode','outline-collapsed','mobile-ai-view');$('aside.assistant')?.classList.remove('open');return;
  }
  if(await handleHomeAction(a,n,mvpContext))return;
- const stayHome=new Set(['close','close-top-modal','open-proactive-center','open-new-campaign','open-new-reminder','design-teaching-tools','teaching-matrix-new','teaching-matrix-open','library','library-tab','library-select-all','library-batch-duplicate','library-batch-export','library-batch-delete','library-batch-restore','library-batch-purge','delete-exam','confirm-delete-exam','restore-trashed-exam','purge-trashed-exam','duplicate-exam','clone-exam-target','question-bank','save-to-bank','save-all-to-bank','delete-bank-item','load-more-bank','reset-bank-filters','exam-analytics','design-command','design-execute','new','backup','backup-local','import-backup','confirm-backup','community-exams','community-clone','community-source','share','copy-share','revoke-share','connections','refresh-providers-health','test-single-provider','pick-ollama-model','export','export-file','export-extended','export-tnmaker','export-pack','preview-variant','export-omr-student','export-omr-teacher','export-omr-pdf']);
+ const stayHome=new Set(['close','close-top-modal','open-proactive-center','open-new-campaign','open-new-reminder','design-teaching-tools','open-gdpt-presets','teaching-matrix-new','teaching-matrix-open','library','library-tab','library-select-all','library-batch-duplicate','library-batch-export','library-batch-delete','library-batch-restore','library-batch-purge','delete-exam','confirm-delete-exam','restore-trashed-exam','purge-trashed-exam','duplicate-exam','clone-exam-target','question-bank','save-to-bank','save-all-to-bank','delete-bank-item','load-more-bank','reset-bank-filters','exam-analytics','design-command','design-execute','new','backup','backup-local','import-backup','confirm-backup','community-exams','community-clone','community-source','share','copy-share','revoke-share','connections','refresh-providers-health','test-single-provider','pick-ollama-model','export','export-file','export-extended','export-tnmaker','export-pack','preview-variant','export-omr-student','export-omr-teacher','export-omr-pdf']);
  if(viewMode==='home'&&!stayHome.has(a)&&!a.startsWith('home-')&&!a.startsWith('proactive-')&&!a.startsWith('er-')){
   viewMode='workspace';
   syncHomeUrl('workspace');
@@ -1499,6 +1499,7 @@ async function handleAction(a,n){
   break;
  }
  case 'open-gdpt-presets':{
+  resetTeachingActiveMatrix();
   viewMode='teaching-tools';activeRailNav='design-teaching-tools';syncHomeUrl('teaching-tools');render();
   setTimeout(()=>document.getElementById('gdpt-2018-presets')?.scrollIntoView?.({block:'start',behavior:'smooth'}),20);
   break;

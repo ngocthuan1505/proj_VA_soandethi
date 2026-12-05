@@ -720,7 +720,7 @@ function ensureHomeStyles() {
     .home-demo-input-overlay{position:absolute;inset:0;z-index:2;padding:10px 12px;pointer-events:none;font:15px/1.5 var(--font-ui,"Segoe UI",Arial,sans-serif);color:var(--ink-muted,#4b6075);white-space:pre-wrap;overflow:hidden}
     .home-demo-input-overlay[hidden]{display:none}.home-demo-caret{height:16px;vertical-align:-3px;background:var(--brand,#0f4c81)}
     .home-prompt-bar{gap:6px;flex-wrap:nowrap}.home-prompt-left-actions button{display:grid;place-items:center;width:31px;height:31px;padding:4px;border:0;background:transparent;color:var(--ink-muted,#4b6075)}.home-prompt-bar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-    #home-prompt-submit{display:grid;place-items:center;width:33px;height:33px;min-height:33px;padding:6px;border:0;border-radius:var(--radius-sm,8px);background:var(--brand,#0f4c81);color:white}
+    #home-prompt-submit{display:grid;place-items:center;width:33px;height:33px;min-height:33px;padding:6px;border:0;border-radius:var(--radius-sm,8px);background:var(--brand,#0f4c81);color:white}html[data-theme="dark"] #home-prompt-submit{background:#1d64c8;color:#ffffff}html[data-theme="dark"] #home-prompt-submit:hover:not(:disabled){background:#165fa0}
     .home-prompt-chips{margin:14px 0 4px 17%;gap:6px}.home-prompt-chip{font-size:11px}
     [data-demo-phase=typing] .home-demo-skeleton{opacity:0}
     [data-home-demo].demo-fading .home-demo-paper,[data-home-demo].demo-fading .home-demo-chat{opacity:0}.home-demo-chat{transition:opacity .4s ease}
@@ -945,7 +945,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
             <details><summary>Công cụ khác</summary>
             <div class="home-tools-strip" aria-label="Lối tắt công cụ">
-              <button type="button" data-action="design-teaching-tools">Ma trận CV 7991 / THPT 2025</button>
+              <button type="button" data-action="open-gdpt-presets">Ma trận CV 7991 / THPT 2025</button>
               <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
               <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
               <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
@@ -1011,7 +1011,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
                 <p>Mở ngay cấu trúc mẫu BGD 2025 hoặc tạo đề mới theo môn học.</p>
               </div>
               <div class="buttons">
-                <button type="button" class="tiny-btn" data-action="design-teaching-tools">Ma trận GDPT 2018</button>
+                <button type="button" class="tiny-btn" data-action="open-gdpt-presets">Ma trận GDPT 2018</button>
                 <button type="button" class="tiny-btn" data-action="new">+ Tùy chọn môn khác</button>
               </div>
             </div>
