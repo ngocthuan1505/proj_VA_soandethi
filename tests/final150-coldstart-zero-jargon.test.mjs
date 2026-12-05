@@ -153,9 +153,10 @@ test('FINAL05 · Nút Thiết lập kết nối AI trong thẻ lỗi ma trận &
   }
 
   const wbSrc = readText('workbench.js');
+  const figureSrc = `${readText('geometry.js')}\n${readText('studio.js')}\n${wbSrc}`;
   assert.match(wbSrc, /<details class="figure-advanced"><summary>Chỉnh thông số tọa độ nâng cao<\/summary>/);
-  assert.ok(wbSrc.includes('Tam giác vuông') && wbSrc.includes('Tam giác thường'));
-  assert.ok(wbSrc.includes('Đường tròn & tiếp tuyến') && wbSrc.includes('Hình chữ nhật / Hình thang'));
+  assert.ok(figureSrc.includes('Tam giác vuông') && figureSrc.includes('Tam giác thường'));
+  assert.ok(figureSrc.includes('Đường tròn & tiếp tuyến') && figureSrc.includes('Hình chữ nhật / Hình thang'));
   assert.ok(!wbSrc.includes('theo mẫu JSON'));
 });
 
