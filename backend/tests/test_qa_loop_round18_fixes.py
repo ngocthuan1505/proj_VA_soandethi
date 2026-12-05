@@ -66,18 +66,20 @@ def test_shared_page_includes_favicon_and_renders_friendly_404_html_for_browser(
 
         ok_page = client.get(f"/s/{token}", headers=BROWSER_ACCEPT)
         assert ok_page.status_code == 200
-        assert '<link rel="icon" href="/assets/exam-icon.svg" type="image/svg+xml">' in ok_page.text
-        assert '<link rel="stylesheet" href="/assets/shared-view.css">' in ok_page.text
+        icon_tag = '<link rel="icon" href="/assets/exam-icon.svg" type="image/svg+xml">'
+        css_tag = '<link rel="stylesheet" href="/assets/shared-view.css">'
+        assert icon_tag in ok_page.text
+        assert css_tag in ok_page.text
+        assert ok_page.text.index(icon_tag) < ok_page.text.index("<body>")
+        assert ok_page.text.index(css_tag) < ok_page.text.index("<body>")
 
         # Trình duyệt mở token sai hoặc đã thu hồi -> 404 HTML thân thiện + headers bảo mật
         not_found_html = client.get("/s/khong-ton-tai", headers=BROWSER_ACCEPT)
         assert not_found_html.status_code == 404
         assert "text/html" in not_found_html.headers["content-type"]
-        assert (
-            '<link rel="icon" href="/assets/exam-icon.svg" type="image/svg+xml">'
-            in not_found_html.text
-        )
-        assert '<link rel="stylesheet" href="/assets/shared-view.css">' in not_found_html.text
+        assert icon_tag in not_found_html.text
+        assert css_tag in not_found_html.text
+        assert not_found_html.text.index(icon_tag) < not_found_html.text.index("<body>")
         assert "Liên kết không tồn tại hoặc đã thu hồi." in not_found_html.text
         assert '<a href="/">Quay về Soạn đề thi</a>' in not_found_html.text
         assert not_found_html.headers["cache-control"] == "no-store"
@@ -141,3 +143,21 @@ def test_team_only_shared_page_renders_friendly_401_html_and_preserves_json_api(
         unauth_api = guest.get(f"/s/{token}")
         assert unauth_api.status_code == 401
         assert "application/json" in unauth_api.headers["content-type"]
+
+
+def test_real_exam_html_shared_page_places_favicon_in_head_before_body(tmp_path: Path):
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        exam = _seed_exam(client)
+        res = client.post(
+            "/api/share",
+            json={"examId": exam["id"], "baseRevision": exam["revision"], "allowCopy": True},
+        )
+        assert res.status_code == 200, res.text
+        token = res.json()["token"]
+
+        page = client.get(f"/s/{token}", headers=BROWSER_ACCEPT)
+        assert page.status_code == 200
+        icon_tag = '<link rel="icon" href="/assets/exam-icon.svg" type="image/svg+xml">'
+        assert icon_tag in page.text
+        assert page.text.index(icon_tag) < page.text.index("<body>")
+        assert page.text.index("<body>") < page.text.index('<nav class="shared-bar"')
