@@ -1,8 +1,9 @@
 import {startWorkspaceServer} from '../tests/qa-workspace-server.mjs';
+import {dependency} from '../runtime.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {chromium} from 'playwright-core';
+const {chromium} = dependency('playwright-core');
 
 const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,

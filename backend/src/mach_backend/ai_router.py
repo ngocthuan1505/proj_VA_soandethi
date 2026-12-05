@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 from uuid import uuid4
 
-from mach_backend.ai_cache import owner_cache
+from mach_backend.ai_cache import cached_request_slot, owner_cache
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import infer_model_family
 from mach_backend.ai_safety import redact_secrets, sanitize_json_latex_escapes
@@ -716,6 +716,8 @@ FALLBACK_ERROR_CODES = {
     "provider_model_not_found",
     "invalid_response",
     "invalid_result",
+    "invalid_math",
+    "invalid_answer",
     "result_limit",
     "rate_limited",
     "unsupported_model",
@@ -828,21 +830,35 @@ class CircuitBreaker:
         self._failures: dict[str, list[float]] = {}
         self._open_until: dict[str, float] = {}
         self._open_reason: dict[str, str] = {}
+        self._probing: set[str] = set()
 
     def is_open(self, family: str) -> bool:
         with self._lock:
             until = self._open_until.get(family)
             if until is None:
                 return False
-            if time.monotonic() >= until:
-                self._open_until.pop(family, None)
-                self._failures.pop(family, None)
-                self._open_reason.pop(family, None)
+            return bool(
+                self._open_reason.get(family) == "provider_auth"
+                or family in self._probing
+                or time.monotonic() < until
+            )
+
+    def acquire(self, family: str) -> bool:
+        """Chỉ một lượt thăm dò được chạy khi kênh vừa hết thời gian tạm nghỉ."""
+        with self._lock:
+            if self.is_open(family):
                 return False
+            if family in self._open_until:
+                self._probing.add(family)
             return True
+
+    def release_probe(self, family: str) -> None:
+        with self._lock:
+            self._probing.discard(family)
 
     def record_success(self, family: str) -> None:
         with self._lock:
+            self._probing.discard(family)
             self._failures.pop(family, None)
             self._open_until.pop(family, None)
             self._open_reason.pop(family, None)
@@ -857,13 +873,15 @@ class CircuitBreaker:
         now = time.monotonic()
         with self._lock:
             is_hard = bool(
-                reason in IMMEDIATE_COOLDOWN_ERROR_CODES
+                family in self._probing
+                or reason in IMMEDIATE_COOLDOWN_ERROR_CODES
                 or (
                     reason == "provider_http_error"
                     and isinstance(http_status, int)
                     and http_status >= 500
                 )
             )
+            self._probing.discard(family)
             if is_hard:
                 self._open_until[family] = max(
                     self._open_until.get(family, 0.0), now + self.fast_cooldown_seconds
@@ -883,21 +901,20 @@ class CircuitBreaker:
         now = time.monotonic()
         out: dict[str, dict[str, Any]] = {}
         with self._lock:
-            expired: list[str] = []
             for family, until in self._open_until.items():
                 remaining = until - now
-                if remaining <= 0:
-                    expired.append(family)
-                else:
+                auth_blocked = self._open_reason.get(family) == "provider_auth"
+                if remaining > 0 or auth_blocked or family in self._probing:
                     out[family] = {
                         "open": True,
-                        "cooldownRemainingSeconds": max(1, int(round(remaining))),
+                        "cooldownRemainingSeconds": (
+                            0
+                            if auth_blocked
+                            else (max(1, int(round(remaining))) if remaining > 0 else 0)
+                        ),
                         "reason": self._open_reason.get(family, "cooldown"),
+                        "requiresConfigChange": auth_blocked,
                     }
-            for family in expired:
-                self._open_until.pop(family, None)
-                self._failures.pop(family, None)
-                self._open_reason.pop(family, None)
         return out
 
 
@@ -1287,6 +1304,7 @@ class FixedTaskRouter:
         time_preset: str | None = None,
         provider_order: tuple[str, ...] = (),
         remaining_time: Callable[[], float] | None = None,
+        validate_result: Callable[[dict[str, Any]], Any] | None = None,
     ) -> dict[str, Any]:
         force_fresh = bool(body.get("forceFresh", False))
         body = {k: v for k, v in body.items() if k != "forceFresh"}
@@ -1348,230 +1366,264 @@ class FixedTaskRouter:
                 list(chain),
                 repair_round,
                 hard_hint,
+                use_time_preset or self.time_preset,
+                self.fast_chat if use_fast_chat is None else use_fast_chat,
             )
-            cached = None if force_fresh else cache.get(cache_key)
-            if cached is not None:
-                cached["cacheHit"] = True
-                cached.pop("usage", None)
-                if self.log is not None:
-                    self.log.emit("ai_cache_hit", purpose=purpose, taskCode=task_code)
-                return cached
-        available = [
-            family
-            for family in chain
-            if family in self.providers and not self.circuit_breaker.is_open(family)
-        ]
-        if not available:
-            # Nếu mọi provider đều đang mở circuit breaker, thử lại các provider có trong dict
-            available = [family for family in chain if family in self.providers]
-        if not available:
-            if needs_vision:
+        async with cached_request_slot(cache, None if force_fresh else cache_key, remaining_time):
+            if cache_key is not None:
+                cached = None if force_fresh else cache.get(cache_key)
+                if cached is not None and validate_result is not None:
+                    try:
+                        validate_result(cached)
+                    except AIError:
+                        cache.discard(cache_key)
+                        cached = None
+                if cached is not None:
+                    cached["cacheHit"] = True
+                    cached.pop("usage", None)
+                    if self.log is not None:
+                        self.log.emit("ai_cache_hit", purpose=purpose, taskCode=task_code)
+                    return cached
+            available = [
+                family
+                for family in chain
+                if family in self.providers and not self.circuit_breaker.is_open(family)
+            ]
+            if not available and any(family in self.providers for family in chain):
                 raise AIError(
-                    "provider_unconfigured",
-                    "Chưa có kênh AI hỗ trợ đọc ảnh/PDF "
-                    "(Vision/OCR: Gemini hoặc Ollama Vision) khả dụng.",
+                    "provider_unavailable",
+                    "Các kênh AI đang tạm nghỉ hoặc cần cập nhật cấu hình xác thực. "
+                    "Thử lại sau hoặc kiểm tra Kết nối AI.",
                 )
-            if task_code == M06_BLIND_SOLVE and gen_family:
-                raise AIError(
-                    "provider_unconfigured",
-                    "Chưa có kênh AI khác họ model để giải độc lập. "
-                    "Mở Kết nối để bổ sung rồi chạy lại.",
-                )
-            raise AIError(
-                "provider_unconfigured",
-                "Chưa có kênh AI khả dụng trong bộ điều phối cố định.",
-            )
-
-        last_error: AIError | None = None
-        quota_error: AIError | None = None
-        same_family_candidate: dict[str, Any] | None = None
-        attempted_providers: list[str] = []
-        fallback_from: str | None = None
-        fallback_reason: str | None = None
-        for idx, family in enumerate(available):
-            attempted_providers.append(family)
-            provider_fn = self.providers[family]
-            try:
-                seconds = call_time_limit(
-                    task_code,
-                    remaining_time() if remaining_time else None,
-                    has_fallback=idx + 1 < len(available),
-                )
-                if self.log is not None:
-                    self.log.emit(
-                        "router_attempt_budget",
-                        purpose=purpose,
-                        taskCode=task_code,
-                        providerFamily=family,
-                        timeoutSeconds=seconds,
-                    )
-                deadline = asyncio.timeout(seconds)
-                try:
-                    async with deadline:
-                        outcome = provider_fn(purpose, forwarded_body)
-                        result = await outcome if inspect.isawaitable(outcome) else outcome
-                except TimeoutError:
-                    if not deadline.expired():
-                        raise
+            if not available:
+                if needs_vision:
                     raise AIError(
-                        "provider_timeout",
-                        "Lượt gọi AI đã hết thời gian được cấp; "
-                        "chuyển kênh dự phòng nếu còn thời gian.",
-                    ) from None
-                self.circuit_breaker.record_success(family)
-                served_model = ""
-                served_family = self._resolve_model_family(family)
-                if isinstance(result, dict):
-                    result = dict(result)
-                    served_model = str(result.get("model") or self.provider_models.get(family, ""))
-                    served_family = infer_model_family(family, served_model)
-                    result["routedTask"] = task_code
-                    result["providerFamily"] = family
-                    result["modelFamily"] = served_family
-                    result["attemptedProviders"] = list(attempted_providers)
-                    if task_code == M06_BLIND_SOLVE and gen_family:
-                        is_same_family = served_family == gen_family
-                        result["generatorFamily"] = gen_family
-                        result["crossFamily"] = not is_same_family
-                        result["sameFamilyFallback"] = is_same_family
-                    if fallback_from is not None:
-                        result["fallbackFrom"] = fallback_from
-                        result["fallbackReason"] = fallback_reason
-                if (
-                    task_code == M06_BLIND_SOLVE
-                    and gen_family
-                    and not provider_order
-                    and served_family == gen_family
-                    and idx + 1 < len(available)
-                ):
-                    if same_family_candidate is None and isinstance(result, dict):
-                        same_family_candidate = dict(result)
+                        "provider_unconfigured",
+                        "Chưa có kênh AI hỗ trợ đọc ảnh/PDF "
+                        "(Vision/OCR: Gemini hoặc Ollama Vision) khả dụng.",
+                    )
+                if task_code == M06_BLIND_SOLVE and gen_family:
+                    raise AIError(
+                        "provider_unconfigured",
+                        "Chưa có kênh AI khác họ model để giải độc lập. "
+                        "Mở Kết nối để bổ sung rồi chạy lại.",
+                    )
+                raise AIError(
+                    "provider_unconfigured",
+                    "Chưa có kênh AI khả dụng trong bộ điều phối cố định.",
+                )
+
+            last_error: AIError | None = None
+            quota_error: AIError | None = None
+            same_family_candidate: dict[str, Any] | None = None
+            attempted_providers: list[str] = []
+            fallback_from: str | None = None
+            fallback_reason: str | None = None
+            for idx, family in enumerate(available):
+                if not self.circuit_breaker.acquire(family):
+                    continue
+                attempted_providers.append(family)
+                provider_fn = self.providers[family]
+                request_deadline_expired = False
+                try:
+                    remaining_seconds = remaining_time() if remaining_time else None
+                    seconds = call_time_limit(
+                        task_code,
+                        remaining_seconds,
+                        has_fallback=idx + 1 < len(available),
+                    )
+                    if self.log is not None:
+                        self.log.emit(
+                            "router_attempt_budget",
+                            purpose=purpose,
+                            taskCode=task_code,
+                            providerFamily=family,
+                            timeoutSeconds=seconds,
+                        )
+                    deadline = asyncio.timeout(seconds)
+                    try:
+                        async with deadline:
+                            outcome = provider_fn(purpose, forwarded_body)
+                            result = await outcome if inspect.isawaitable(outcome) else outcome
+                    except TimeoutError:
+                        if not deadline.expired():
+                            raise
+                        request_deadline_expired = remaining_seconds is not None and (
+                            seconds < call_time_limit(task_code, None, has_fallback=False)
+                        )
+                        raise AIError(
+                            "provider_timeout",
+                            "Lượt gọi AI đã hết thời gian được cấp; "
+                            "chuyển kênh dự phòng nếu còn thời gian.",
+                        ) from None
+                    if not isinstance(result, dict):
+                        raise AIError("invalid_response", "AI trả dữ liệu sai cấu trúc.")
+                    if validate_result is not None:
+                        validate_result(result)
+                    self.circuit_breaker.record_success(family)
+                    served_model = ""
+                    served_family = self._resolve_model_family(family)
+                    if isinstance(result, dict):
+                        result = dict(result)
+                        served_model = str(
+                            result.get("model") or self.provider_models.get(family, "")
+                        )
+                        served_family = infer_model_family(family, served_model)
+                        result["routedTask"] = task_code
+                        result["providerFamily"] = family
+                        result["modelFamily"] = served_family
+                        result["attemptedProviders"] = list(attempted_providers)
+                        if task_code == M06_BLIND_SOLVE and gen_family:
+                            is_same_family = served_family == gen_family
+                            result["generatorFamily"] = gen_family
+                            result["crossFamily"] = not is_same_family
+                            result["sameFamilyFallback"] = is_same_family
+                        if fallback_from is not None:
+                            result["fallbackFrom"] = fallback_from
+                            result["fallbackReason"] = fallback_reason
+                    if (
+                        task_code == M06_BLIND_SOLVE
+                        and gen_family
+                        and not provider_order
+                        and served_family == gen_family
+                        and idx + 1 < len(available)
+                    ):
+                        if same_family_candidate is None and isinstance(result, dict):
+                            same_family_candidate = dict(result)
+                        if fallback_from is None:
+                            fallback_from = family
+                            fallback_reason = (
+                                f"Kênh {family} ({served_model or served_family}) cùng họ "
+                                f"{gen_family}; tiếp tục tìm kênh khác họ."
+                            )
+                        if self.log is not None:
+                            self.log.emit(
+                                "router_fallback",
+                                purpose=purpose,
+                                taskCode=task_code,
+                                fromFamily=family,
+                                toFamily=available[idx + 1],
+                                reason="same_model_family",
+                                servedModel=served_model or None,
+                                modelFamily=served_family,
+                                generatorFamily=gen_family,
+                            )
+                        continue
+                    if self.log is not None:
+                        self.log.emit(
+                            "router_decision",
+                            purpose=purpose,
+                            taskCode=task_code,
+                            providerFamily=family,
+                            modelFamily=served_family,
+                            attempt=idx + 1,
+                            generatorFamily=gen_family or None,
+                            crossFamily=(
+                                served_family != gen_family
+                                if task_code == M06_BLIND_SOLVE and gen_family
+                                else None
+                            ),
+                            fallbackFrom=fallback_from,
+                        )
+                    if cache is not None and cache_key is not None and not force_fresh:
+                        cache.put(cache_key, result)
+                    return result
+                except AIError as error:
+                    safe_msg = str(redact_secrets(str(error)))
+                    sanitized_error = AIError(error.code, safe_msg, http_status=error.http_status)
+                    safe_diag = get_error_diagnostic(error)
+                    if safe_diag is not None:
+                        attach_error_diagnostic(sanitized_error, safe_diag)
+                    if error.code not in FALLBACK_ERROR_CODES:
+                        if self.log is not None and safe_diag is not None:
+                            self.log.emit(
+                                "router_error",
+                                purpose=purpose,
+                                taskCode=task_code,
+                                family=family,
+                                reason=error.code,
+                                subcode=safe_diag.get("subcode"),
+                                diagnostic=safe_diag,
+                                httpStatus=error.http_status,
+                            )
+                        raise sanitized_error from None
+                    # Hết ngân sách của một người chờ không chứng minh kênh AI bị lỗi.
+                    if not request_deadline_expired:
+                        self.circuit_breaker.record_failure(
+                            family, reason=error.code, http_status=error.http_status
+                        )
+                    last_error = sanitized_error
+                    if remaining_time and error.code in {"provider_quota", "rate_limited"}:
+                        quota_error = AIError(
+                            "provider_quota",
+                            "Kênh AI đã chạm hạn mức và các kênh dự phòng chưa xử lý được. "
+                            "Vui lòng thử lại sau.",
+                            http_status=429,
+                        )
                     if fallback_from is None:
                         fallback_from = family
-                        fallback_reason = (
-                            f"Kênh {family} ({served_model or served_family}) cùng họ "
-                            f"{gen_family}; tiếp tục tìm kênh khác họ."
-                        )
+                        fallback_reason = safe_msg
+                    next_family = available[idx + 1] if idx + 1 < len(available) else None
                     if self.log is not None:
+                        extra_diag = (
+                            {
+                                "subcode": safe_diag.get("subcode"),
+                                "diagnostic": safe_diag,
+                            }
+                            if safe_diag is not None
+                            else {}
+                        )
                         self.log.emit(
                             "router_fallback",
                             purpose=purpose,
                             taskCode=task_code,
                             fromFamily=family,
-                            toFamily=available[idx + 1],
-                            reason="same_model_family",
-                            servedModel=served_model or None,
-                            modelFamily=served_family,
-                            generatorFamily=gen_family,
+                            toFamily=next_family,
+                            reason=error.code,
+                            httpStatus=error.http_status,
+                            **extra_diag,
                         )
                     continue
+                finally:
+                    self.circuit_breaker.release_probe(family)
+
+            if same_family_candidate is not None:
+                same_family_candidate["attemptedProviders"] = list(attempted_providers)
                 if self.log is not None:
                     self.log.emit(
                         "router_decision",
                         purpose=purpose,
                         taskCode=task_code,
-                        providerFamily=family,
-                        modelFamily=served_family,
-                        attempt=idx + 1,
+                        providerFamily=same_family_candidate.get("providerFamily"),
+                        modelFamily=same_family_candidate.get("modelFamily"),
+                        attempt=len(attempted_providers),
                         generatorFamily=gen_family or None,
-                        crossFamily=(
-                            served_family != gen_family
-                            if task_code == M06_BLIND_SOLVE and gen_family
-                            else None
-                        ),
+                        crossFamily=False,
+                        sameFamilyFallback=True,
                         fallbackFrom=fallback_from,
                     )
-                if cache is not None and cache_key is not None and not force_fresh:
-                    cache.put(cache_key, result)
-                return result
-            except AIError as error:
-                safe_msg = str(redact_secrets(str(error)))
-                sanitized_error = AIError(error.code, safe_msg, http_status=error.http_status)
-                safe_diag = get_error_diagnostic(error)
-                if safe_diag is not None:
-                    attach_error_diagnostic(sanitized_error, safe_diag)
-                if error.code not in FALLBACK_ERROR_CODES:
-                    if self.log is not None and safe_diag is not None:
-                        self.log.emit(
-                            "router_error",
-                            purpose=purpose,
-                            taskCode=task_code,
-                            family=family,
-                            reason=error.code,
-                            subcode=safe_diag.get("subcode"),
-                            diagnostic=safe_diag,
-                            httpStatus=error.http_status,
-                        )
-                    raise sanitized_error from None
-                self.circuit_breaker.record_failure(
-                    family, reason=error.code, http_status=error.http_status
-                )
-                last_error = sanitized_error
-                if remaining_time and error.code in {"provider_quota", "rate_limited"}:
-                    quota_error = AIError(
-                        "provider_quota",
-                        "Kênh AI đã chạm hạn mức và các kênh dự phòng chưa xử lý được. "
-                        "Vui lòng thử lại sau.",
-                        http_status=429,
+                return same_family_candidate
+            if not attempted_providers:
+                raise AIError("provider_unavailable", "Kênh AI đang được thăm dò. Thử lại sau.")
+            if quota_error is not None:
+                raise quota_error
+            if last_error is not None:
+                if (
+                    task_code == M06_BLIND_SOLVE
+                    and gen_family
+                    and last_error.code
+                    in {
+                        "provider_unavailable",
+                        "provider_unconfigured",
+                    }
+                ):
+                    raise AIError(
+                        last_error.code,
+                        "Kênh AI dùng để giải độc lập chưa kết nối được. "
+                        "Đề vẫn cần kênh khác họ model để hoàn tất kiểm tra.",
+                        http_status=last_error.http_status,
                     )
-                if fallback_from is None:
-                    fallback_from = family
-                    fallback_reason = safe_msg
-                next_family = available[idx + 1] if idx + 1 < len(available) else None
-                if self.log is not None:
-                    extra_diag = (
-                        {
-                            "subcode": safe_diag.get("subcode"),
-                            "diagnostic": safe_diag,
-                        }
-                        if safe_diag is not None
-                        else {}
-                    )
-                    self.log.emit(
-                        "router_fallback",
-                        purpose=purpose,
-                        taskCode=task_code,
-                        fromFamily=family,
-                        toFamily=next_family,
-                        reason=error.code,
-                        httpStatus=error.http_status,
-                        **extra_diag,
-                    )
-                continue
-
-        if same_family_candidate is not None:
-            same_family_candidate["attemptedProviders"] = list(attempted_providers)
-            if self.log is not None:
-                self.log.emit(
-                    "router_decision",
-                    purpose=purpose,
-                    taskCode=task_code,
-                    providerFamily=same_family_candidate.get("providerFamily"),
-                    modelFamily=same_family_candidate.get("modelFamily"),
-                    attempt=len(attempted_providers),
-                    generatorFamily=gen_family or None,
-                    crossFamily=False,
-                    sameFamilyFallback=True,
-                    fallbackFrom=fallback_from,
-                )
-            return same_family_candidate
-        if quota_error is not None:
-            raise quota_error
-        if last_error is not None:
-            if (
-                task_code == M06_BLIND_SOLVE
-                and gen_family
-                and last_error.code
-                in {
-                    "provider_unavailable",
-                    "provider_unconfigured",
-                }
-            ):
-                raise AIError(
-                    last_error.code,
-                    "Kênh AI dùng để giải độc lập chưa kết nối được. "
-                    "Đề vẫn cần kênh khác họ model để hoàn tất kiểm tra.",
-                    http_status=last_error.http_status,
-                )
-            raise last_error
-        raise AIError("provider_unavailable", "Tất cả kênh AI trong chuỗi điều phối đều thất bại.")
+                raise last_error
+            raise AIError(
+                "provider_unavailable", "Tất cả kênh AI trong chuỗi điều phối đều thất bại."
+            )

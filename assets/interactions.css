@@ -50,7 +50,7 @@
     transition-duration: 0s !important;
   }
   :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
-      a[href]):not(:disabled, [aria-disabled="true"]) {
+      a[href]):not(:disabled, [aria-disabled="true"], .home-cta-row button) {
     transition: none !important;
     scale: none !important;
   }
