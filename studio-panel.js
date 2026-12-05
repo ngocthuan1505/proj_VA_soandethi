@@ -2,8 +2,10 @@ import {documentPages,selectedDocumentPages} from './assistant-sources.js';
 import {selectedSourceSnapshot} from './notebook-panel.js';
 import {workspaceHeaders,get as kvGet} from './storage.js';
 import {uid,check} from './core.js';
+import {richTextHTML} from './math-content.js';
 
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const studioRichHTML=value=>richTextHTML(String(value??''),{normalize:false});
 
 export const STUDIO_KINDS=[
  {id:'study_guide',label:'Đề cương ôn tập',shortLabel:'Đề cương',desc:'Tóm tắt trọng tâm, hệ thống ý chính từ nguồn đã chọn'},
@@ -277,25 +279,26 @@ export function buildStudioPrintHTML(artifact,exam=null){
   const sections=Array.isArray(artifact.sections)?artifact.sections:[];
   if(sections.length){
    body=sections.map((sec,idx)=>{
-    const bullets=Array.isArray(sec.bullets)&&sec.bullets.length?`<ul>${sec.bullets.map(b=>`<li>${escape(b)}</li>`).join('')}</ul>`:'';
+    const bullets=Array.isArray(sec.bullets)&&sec.bullets.length?`<ul>${sec.bullets.map(b=>`<li>${studioRichHTML(b)}</li>`).join('')}</ul>`:'';
     const ref=sec.page?`<div class="ref">Tham chiếu: Trang ${escape(sec.page)}</div>`:'';
-    return `<section class="card"><h2>${idx+1}. ${escape(sec.heading||sec.title||'Trọng tâm')}</h2>${sec.summary?`<p>${escape(sec.summary)}</p>`:''}${bullets}${ref}</section>`;
+    return `<section class="card"><h2>${idx+1}. ${studioRichHTML(sec.heading||sec.title||'Trọng tâm')}</h2>${sec.summary?`<p>${studioRichHTML(sec.summary)}</p>`:''}${bullets}${ref}</section>`;
    }).join('');
   }else{
-   const paras=String(artifact.content||'').trim().split(/\n{2,}/).filter(Boolean).map(p=>`<p>${escape(p)}</p>`).join('');
+   const paras=String(artifact.content||'').trim().split(/\n{2,}/).filter(Boolean).map(p=>`<p>${studioRichHTML(p)}</p>`).join('');
    body=`<section class="card">${paras}</section>`;
   }
  }else if(kind==='flashcards'){
   const items=Array.isArray(artifact.items)?artifact.items:[];
-  body=`<div class="cards">${items.map((card,idx)=>`<article class="card"><h2>Thẻ ${idx+1}${card.page?` · Trang ${escape(card.page)}`:''}</h2><p><b>Câu hỏi:</b> ${escape(card.front||'')}</p><p><b>Gợi ý / Đáp án:</b> ${escape(card.back||'')}</p></article>`).join('')}</div>`;
+  body=`<div class="cards">${items.map((card,idx)=>`<article class="card"><h2>Thẻ ${idx+1}${card.page?` · Trang ${escape(card.page)}`:''}</h2><p><b>Câu hỏi:</b> ${studioRichHTML(card.front||'')}</p><p><b>Gợi ý / Đáp án:</b> ${studioRichHTML(card.back||'')}</p></article>`).join('')}</div>`;
  }else{
   const qs=Array.isArray(artifact.questions)?artifact.questions:[];
   body=qs.map((q,idx)=>{
-   const opts=Array.isArray(q.options)?`<ol class="opts">${q.options.map((o,oi)=>`<li><b>${OPTION_LETTERS[oi]||oi+1}.</b> ${escape(o)}</li>`).join('')}</ol>`:'';
-   return `<article class="card"><h2>Câu ${idx+1}</h2><p>${escape(q.stem||q.prompt||'')}</p>${opts}</article>`;
+   const opts=Array.isArray(q.options)?`<ol class="opts">${q.options.map((o,oi)=>`<li><b>${OPTION_LETTERS[oi]||oi+1}.</b> ${studioRichHTML(o)}</li>`).join('')}</ol>`:'';
+   return `<article class="card"><h2>Câu ${idx+1}</h2><p>${studioRichHTML(q.stem||q.prompt||'')}</p>${opts}</article>`;
   }).join('');
  }
- return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escape(title)} — Phiếu ôn tập A4</title><style>@page{size:A4;margin:18mm 18mm 18mm 22mm}body{max-width:760px;margin:20px auto;font:12.5pt/1.55 "Times New Roman",Times,serif;color:#111}header{text-align:center;border-bottom:1.5px solid #0f4c81;padding-bottom:10px;margin-bottom:16px}.eyebrow{font-size:10.5pt;text-transform:uppercase;letter-spacing:.05em;color:#0f4c81;font-weight:700}h1{margin:4px 0;font-size:16pt;color:#0f1e2e}.meta{font-size:11pt;color:#334155}.card{border:1px solid #cbd5e1;border-radius:6px;padding:10px 12px;margin-bottom:10px;break-inside:avoid}.card h2{margin:0 0 6px;font-size:13pt;color:#0f4c81}.card p{margin:0 0 5px}.card ul{margin:4px 0 4px 18px;padding:0}.opts{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.ref{font-size:10pt;color:#475569;margin-top:4px}.toolbar{display:flex;justify-content:flex-end;margin-bottom:12px}.toolbar button{padding:6px 14px;border:1px solid #0f4c81;border-radius:6px;background:#0f4c81;color:#fff;cursor:pointer;font-size:11pt}@media print{body{margin:0;max-width:none}.toolbar{display:none}}</style></head><body><div class="toolbar"><button type="button" onclick="window.print()">In / Lưu PDF (A4)</button></div><header><div class="eyebrow">Phiếu ôn tập · ${escape(kindLabel)}</div><h1>${escape(title)}</h1>${metaParts.length?`<div class="meta">${escape(metaParts.join(' · '))}</div>`:''}</header>${body}</body></html>`;
+ const katexLink=typeof location!=='undefined'&&/^https?:/.test(location.origin||'')?`<link rel="stylesheet" href="${escape(location.origin)}/assets/katex/katex.min.css">`:'';
+ return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escape(title)} — Phiếu ôn tập A4</title>${katexLink}<style>@page{size:A4;margin:18mm 18mm 18mm 22mm}body{max-width:760px;margin:20px auto;font:12.5pt/1.55 "Times New Roman",Times,serif;color:#111}header{text-align:center;border-bottom:1.5px solid #0f4c81;padding-bottom:10px;margin-bottom:16px}.eyebrow{font-size:10.5pt;text-transform:uppercase;letter-spacing:.05em;color:#0f4c81;font-weight:700}h1{margin:4px 0;font-size:16pt;color:#0f1e2e}.meta{font-size:11pt;color:#334155}.card{border:1px solid #cbd5e1;border-radius:6px;padding:10px 12px;margin-bottom:10px;break-inside:avoid}.card h2{margin:0 0 6px;font-size:13pt;color:#0f4c81}.card p{margin:0 0 5px}.card ul{margin:4px 0 4px 18px;padding:0}.opts{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}.ref{font-size:10pt;color:#475569;margin-top:4px}.toolbar{display:flex;justify-content:flex-end;margin-bottom:12px}.toolbar button{padding:6px 14px;border:1px solid #0f4c81;border-radius:6px;background:#0f4c81;color:#fff;cursor:pointer;font-size:11pt}@media print{body{margin:0;max-width:none}.toolbar{display:none}}</style></head><body><div class="toolbar"><button type="button" onclick="window.print()">In / Lưu PDF (A4)</button></div><header><div class="eyebrow">Phiếu ôn tập · ${escape(kindLabel)}</div><h1>${escape(title)}</h1>${metaParts.length?`<div class="meta">${escape(metaParts.join(' · '))}</div>`:''}</header>${body}</body></html>`;
 }
 
 function resolveStudioQuestionSource(exam,artifact,item){
@@ -544,12 +547,12 @@ export function renderStudioViewerHTML(artifact,viewState={}){
   const guideActions='<div class="studio-viewer-actions"><button type="button" class="tiny-btn" data-studio-copy>Sao chép nội dung</button><button type="button" class="tiny-btn" data-studio-print>In phiếu ôn tập A4</button></div>';
   if(sections.length){
    bodyHTML=`${guideActions}<div class="studio-guide-sections" data-studio-study-guide>${sections.map((sec,idx)=>{
-    const bullets=Array.isArray(sec.bullets)&&sec.bullets.length?`<ul>${sec.bullets.map(b=>`<li>${escape(b)}</li>`).join('')}</ul>`:'';
+    const bullets=Array.isArray(sec.bullets)&&sec.bullets.length?`<ul>${sec.bullets.map(b=>`<li>${studioRichHTML(b)}</li>`).join('')}</ul>`:'';
     const ref=sec.page?`<small class="studio-item-ref">Trang ${escape(sec.page)}</small>`:'';
-    return `<section class="studio-guide-card"><h4>${idx+1}. ${escape(sec.heading||sec.title||'Trọng tâm')}</h4>${sec.summary?`<p>${escape(sec.summary)}</p>`:''}${bullets}${ref}</section>`;
+    return `<section class="studio-guide-card"><h4>${idx+1}. ${studioRichHTML(sec.heading||sec.title||'Trọng tâm')}</h4>${sec.summary?`<p>${studioRichHTML(sec.summary)}</p>`:''}${bullets}${ref}</section>`;
    }).join('')}</div>`;
   }else{
-   const paras=(content||'Chưa có nội dung đề cương.').split(/\n{2,}/).map(p=>`<p>${escape(p)}</p>`).join('');
+   const paras=(content||'Chưa có nội dung đề cương.').split(/\n{2,}/).map(p=>`<p>${studioRichHTML(p)}</p>`).join('');
    bodyHTML=`${guideActions}<div class="studio-guide-sections" data-studio-study-guide><section class="studio-guide-card">${paras}</section></div>`;
   }
  }else if(kind==='flashcards'){
@@ -576,7 +579,7 @@ export function renderStudioViewerHTML(artifact,viewState={}){
     </div>
     <button type="button" class="studio-flashcard-stage${flipped?' is-flipped':''}" data-studio-flashcard data-flipped="${flipped}" aria-pressed="${flipped}" aria-label="${flipped?'Đang xem mặt sau, bấm để lật về mặt trước':'Đang xem mặt trước, bấm để lật xem đáp án'}">
      <span class="studio-flashcard-side">${flipped?'MẶT SAU · GỢI Ý / ĐÁP ÁN':'MẶT TRƯỚC · CÂU HỎI'}</span>
-     <span class="studio-flashcard-text">${escape(flipped?(card.back||'Chưa có nội dung mặt sau.'):(card.front||'Chưa có câu hỏi.'))}</span>
+     <span class="studio-flashcard-text">${studioRichHTML(flipped?(card.back||'Chưa có nội dung mặt sau.'):(card.front||'Chưa có câu hỏi.'))}</span>
      <span class="studio-flashcard-hint">Bấm vào thẻ hoặc dùng phím Space lật thẻ · ← / → chuyển thẻ</span>
     </button>
     <div class="studio-flashcard-nav">
@@ -604,9 +607,9 @@ export function renderStudioViewerHTML(artifact,viewState={}){
   const selectedCount=questions.reduce((n,_,i)=>n+(selectedSet.has(i)?1:0),0);
   const cards=questions.length?questions.map((q,idx)=>{
    const opts=Array.isArray(q.options)?q.options:[];
-   const optHTML=opts.length?`<ol class="studio-draft-options">${opts.map((opt,oi)=>`<li><b>${OPTION_LETTERS[oi]||oi+1}.</b> ${escape(opt)}</li>`).join('')}</ol>`:'';
+   const optHTML=opts.length?`<ol class="studio-draft-options">${opts.map((opt,oi)=>`<li><b>${OPTION_LETTERS[oi]||oi+1}.</b> ${studioRichHTML(opt)}</li>`).join('')}</ol>`:'';
    const ansLabel=formatDraftQuizAnswer(q.answer);
-   const ansHTML=showAnswers?`<div class="studio-draft-answer" data-studio-draft-answer><b>Đáp án gợi ý:</b> ${escape(ansLabel)}${q.explanation?`<p>${escape(q.explanation)}</p>`:''}</div>`:'';
+   const ansHTML=showAnswers?`<div class="studio-draft-answer" data-studio-draft-answer><b>Đáp án gợi ý:</b> ${escape(ansLabel)}${q.explanation?`<p>${studioRichHTML(q.explanation)}</p>`:''}</div>`:'';
    const levelLabel=formatDraftQuizLevel(q.level);
    const meta=[levelLabel,q.topic,q.page?`Trang ${q.page}`:''].filter(Boolean).join(' · ');
    const isChecked=selectedSet.has(idx);
@@ -618,7 +621,7 @@ export function renderStudioViewerHTML(artifact,viewState={}){
      </label>
      ${meta?`<small>${escape(meta)}</small>`:''}
     </div>
-    <p class="studio-draft-stem">${escape(q.stem||q.prompt||'')}</p>
+    <p class="studio-draft-stem">${studioRichHTML(q.stem||q.prompt||'')}</p>
     ${optHTML}
     ${ansHTML}
    </article>`;
