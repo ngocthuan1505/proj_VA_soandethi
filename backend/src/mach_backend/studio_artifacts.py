@@ -890,7 +890,7 @@ def register_studio_artifact_routes(
         body: StudioCreateRequest,
     ) -> JSONResponse:
         _require_teacher_channel(teacher=body.teacher, audience=body.audience)
-        if body.sourceSendConsent is False or (body.useAi and body.sourceSendConsent is not True):
+        if body.useAi and body.sourceSendConsent is not True:
             raise AIError(
                 "source_consent_required",
                 "Cần xác nhận quyền gửi tài liệu nguồn trước khi tạo học liệu Studio.",
