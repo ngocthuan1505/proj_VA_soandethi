@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {dependency,chromePath} from '../runtime.mjs';
+
+// Chạy với backend có dữ liệu tạm, tuyệt đối không dùng workspace của giáo viên.
+const base=process.env.EXAMAKER_TEST_URL;
+assert.ok(base,'Cần EXAMAKER_TEST_URL trỏ tới backend kiểm thử với dữ liệu tạm');
+const out=fileURLToPath(new URL('../.runtime/unslop-preview/',import.meta.url));
+await mkdir(out,{recursive:true});
+const browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.goto(base+'/#workspace');
+ await page.locator('.paper').waitFor();
+ await page.waitForFunction(()=>document.querySelector('header.document-header'));
+ await page.evaluate(()=>document.fonts.ready);
+ assert.equal(await page.locator('.notebook-actions button').first().evaluate(n=>getComputedStyle(n).fontSize),'14px');
+ const paperFont=await page.locator('.paper').evaluate(n=>getComputedStyle(n).fontFamily);
+ assert.match(paperFont,/Times New Roman/);
+ await page.locator('header [data-action="toggle-ai"]').click();
+ await page.locator('.assistant.open').waitFor();
+ assert.equal(await page.locator('.prompt-library-trigger svg').count(),1);
+ assert.ok(!(await page.locator('.prompt-library-trigger').innerText()).includes('📚'));
+ const prompt=page.locator('.prompt-library-trigger');
+ await prompt.hover();
+ assert.equal(await prompt.evaluate(n=>getComputedStyle(n).scale),'none');
+ await page.screenshot({path:out+'/desktop-light.png'});
+ await page.locator('header [data-action="toggle-ai"]').click();
+ await page.getByRole('button',{name:'＋ Tạo ghi chú',exact:true}).click();
+ const note=page.locator('.notebook-note'),editor=note.locator('.tiptap');
+ await editor.fill('Ghi chú kiểm tra giao diện');
+ await editor.press('Control+a');
+ await note.locator('[data-note-command="bold"]').click();
+ assert.equal(await editor.locator('strong').count(),1);
+ await note.locator('[data-note-command="undo"]').click();
+ await note.locator('[data-note-command="redo"]').click();
+ assert.equal(await editor.locator('strong').count(),1);
+ const toolbar=note.locator('.notebook-note-toolbar');
+ const rows=await toolbar.locator('[data-note-command]').evaluateAll(nodes=>nodes.map(n=>Math.round(n.getBoundingClientRect().top)));
+ assert.equal(new Set(rows).size,1,'Công cụ ghi chú phải nằm cùng một hàng');
+ await note.locator('[data-note-command="rule"]').scrollIntoViewIfNeeded();
+ await note.locator('[data-note-command="rule"]').click();
+ assert.equal(await editor.locator('hr').count(),1);
+ await page.locator('[data-theme-toggle]').click();
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+ await page.waitForTimeout(220);
+ const contrast=await note.evaluate(n=>{
+  const rgb=value=>(value.match(/[0-9.]+/g)||[]).slice(0,3).map(Number);
+  const luminance=value=>rgb(value).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((v,c,i)=>v+c*[.2126,.7152,.0722][i],0);
+  const a=luminance(getComputedStyle(n.querySelector('[data-note-command=bold]')).color),b=luminance(getComputedStyle(n).backgroundColor);
+  return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+ });
+ assert.ok(contrast>=4.5,'Chữ công cụ ghi chú phải đủ tương phản trên nền tối');
+ const fit=await page.evaluate(()=>({paper:document.querySelector('.paper').getBoundingClientRect().right,note:document.querySelector('.notebook-note').getBoundingClientRect().left}));
+ assert.ok(fit.paper<=fit.note+2,JSON.stringify(fit));
+ await editor.fill('Các câu hỏi cần bám sát nguồn, có đáp án và lời giải rõ ràng.');
+ await note.locator('[data-note-command="codeBlock"]').scrollIntoViewIfNeeded();
+ await note.locator('[data-note-command="codeBlock"]').click();
+ assert.equal(await editor.locator('pre').count(),1);
+ await note.locator('[data-note-command="undo"]').click();
+ assert.equal(await editor.locator('pre').count(),0);
+ await toolbar.evaluate(n=>{n.scrollLeft=0;});
+ await page.locator('[data-note-saving]').filter({hasText:'Saving ✓'}).waitFor();
+ await page.screenshot({path:out+'/note-dark.png'});
+ await note.locator('[data-note-close]').click();
+ for(const width of [1050,760,390]){
+  await page.setViewportSize({width,height:850});
+  await page.waitForTimeout(150);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${width}: tràn ngang`);
+  assert.ok(await page.locator('.paper-scroll').evaluate(n=>n.getBoundingClientRect().height>300),`${width}: giấy bị che`);
+  if(width<=760){
+   assert.ok(await page.locator('header.top').evaluate(n=>n.getBoundingClientRect().height<=152),`${width}: header quá cao`);
+   const more=page.locator('header [data-priority-more="header"]');
+   await more.click();
+   const menu=page.locator('.priority-more-popover');
+   await menu.waitFor();
+   assert.ok(await menu.getByRole('menuitem').filter({hasText:'Trang chủ'}).count());
+   assert.ok(await menu.getByRole('menuitem').filter({hasText:'Ma trận & đặc tả'}).count());
+   await page.keyboard.press('Escape');
+   await menu.waitFor({state:'hidden'});
+   await more.click();
+   await menu.getByRole('menuitem').filter({hasText:'Tạo đề mới'}).waitFor();
+   await page.keyboard.press('Escape');
+  }
+ }
+ const more=page.locator('header [data-priority-more="header"]');
+ await more.click();
+ await page.locator('.priority-more-popover').getByRole('menuitem').filter({hasText:/^Sáng$/}).click();
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+ await page.waitForTimeout(220);
+ await page.screenshot({path:out+'/mobile-light.png'});
+ await page.setViewportSize({width:1440,height:900});
+ await page.waitForTimeout(150);
+ assert.equal(await page.locator('header .design-rail').evaluate(n=>getComputedStyle(n).display),'flex');
+ assert.equal(await page.locator('header .design-rail [data-priority-hidden]').count(),0);
+ await page.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await prompt.evaluate(n=>getComputedStyle(n).transitionDuration),'0s');
+ assert.deepEqual(errors,[]);
+ console.log('PASS: sáng/tối, font tài liệu, icon, hover, ghi chú/undo/redo/đường ngang, menu mobile/Escape/đổi theme, desktop khôi phục, reduced-motion. Ảnh: '+out);
+}finally{await browser.close();}
