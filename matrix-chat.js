@@ -555,15 +555,12 @@ function matrixRowFromPresetCell(cell){
  const requirements=['','','',''];
  requirements[lvl]=String(cell.requirement||'');
  const pts=Number(cell.points??0.25);
- const q4=Math.round(pts*4);
- const useQ4=Math.abs(pts-q4/4)<1e-6;
  return {
   topic:String(cell.topic||''),
   chapter:String(cell.chapter||''),
   type:cell.type||'mcq',
   ...(cell.choiceGroup?{choiceGroup:cell.choiceGroup}:{}),
   ...(cell.scoringMode?{scoringMode:cell.scoringMode}:{}),
-  ...(useQ4?{pointsQ4:q4}:{}),
   points:pts,
   requirements,
   targets,
