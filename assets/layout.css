@@ -2098,7 +2098,8 @@ dialog::backdrop { background: rgba(15, 30, 46, 0.42); backdrop-filter: blur(2px
   z-index: 3;
 }
 dialog#dialog:has(#export-preflight-panel) .modal-foot,
-dialog#dialog:has(.qbank-list) .modal-foot {
+dialog#dialog:has(.qbank-list) .modal-foot,
+dialog#dialog:has(#pref-form) .modal-foot {
   position: static;
   margin: 16px 0 0;
   padding: 12px 0 0;
@@ -5974,4 +5975,66 @@ html[data-theme="dark"] header.top .saved[data-action="history"]:focus-visible {
   background: #eef6ff;
   border-color: #93c5fd;
   color: #0f4c81;
+}
+.q-passage-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #dbe6f2;
+  border-left: 3px solid #0f4c81;
+  border-radius: 8px;
+  background: #f6f9fd;
+  color: #1a2b3c;
+  font-family: var(--font-ui, "Segoe UI", system-ui, sans-serif);
+}
+.q-passage-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.q-passage-banner-head b {
+  color: #0f1e2e;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.q-passage-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.q-passage-range {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #bfdbfe;
+  background: #e8f2fc;
+  color: #0f4c81;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.q-passage-banner .q-passage-edit-btn {
+  background: #ffffff;
+  border-color: #bfdbfe;
+  color: #0f4c81;
+}
+.q-passage-banner .q-passage-edit-btn:hover {
+  background: #e8f2fc;
+}
+.q-passage-banner-body {
+  margin-top: 8px;
+  color: #1a2b3c;
+  font-family: var(--doc-font, "Times New Roman"), serif;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+.q-passage-banner-body p {
+  margin: 0 0 6px;
+}
+.q-passage-banner-body p:last-child {
+  margin-bottom: 0;
 }
