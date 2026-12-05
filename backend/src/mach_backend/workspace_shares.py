@@ -64,6 +64,18 @@ def _wants_html_response(request: Request) -> bool:
     return best_html > 0 and best_html >= best_json
 
 
+def _inject_shared_head_and_bar(raw_html: str, bar_html: str) -> str:
+    """Chèn `_SHARED_HEAD_LINKS` vào `<head>` (trước `<body>`) và đặt `.shared-bar` đầu `<body>`."""
+    if "</head>" in raw_html:
+        with_head = raw_html.replace("</head>", _SHARED_HEAD_LINKS + "</head>", 1)
+        if "<body>" in with_head:
+            return with_head.replace("<body>", "<body>" + bar_html, 1)
+        return with_head + bar_html
+    if "<body>" in raw_html:
+        return raw_html.replace("<body>", _SHARED_HEAD_LINKS + "<body>" + bar_html, 1)
+    return _SHARED_HEAD_LINKS + bar_html + raw_html
+
+
 def _shared_error_html(status_code: int, detail: str) -> str:
     """Dựng trang HTML thân thiện bằng tiếng Việt khi liên kết chia sẻ lỗi 401/404."""
     if status_code == 401:
@@ -753,5 +765,5 @@ def install_shares(
             + copy
             + '<button type="button" onclick="window.print()">In bản này</button></div></nav>'
         )
-        content = row[1].replace("<body>", "<body>" + _SHARED_HEAD_LINKS + bar, 1)
+        content = _inject_shared_head_and_bar(row[1], bar)
         return HTMLResponse(content, headers=dict(_SHARED_HTML_HEADERS))
