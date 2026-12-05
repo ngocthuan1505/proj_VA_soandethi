@@ -26,6 +26,82 @@ from mach_backend.share_snapshot import snapshot
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 FILE_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 PAGE_SIZE = 20
+_SHARED_HTML_HEADERS: dict[str, str] = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+    "X-Content-Type-Options": "nosniff",
+}
+_SHARED_HEAD_LINKS = (
+    '<link rel="icon" href="/assets/exam-icon.svg" type="image/svg+xml">'
+    '<link rel="stylesheet" href="/assets/shared-view.css">'
+)
+
+
+def _wants_html_response(request: Request) -> bool:
+    """Trả True khi trình duyệt yêu cầu `text/html` và không ưu tiên `application/json`."""
+    accept = str(request.headers.get("accept") or "").lower()
+    if "text/html" not in accept:
+        return False
+    best_html = -1.0
+    best_json = -1.0
+    for item in accept.split(","):
+        parts = [part.strip() for part in item.split(";")]
+        mime = parts[0]
+        if mime not in {"text/html", "application/json"}:
+            continue
+        q = 1.0
+        for param in parts[1:]:
+            if param.startswith("q="):
+                try:
+                    q = float(param[2:])
+                except ValueError:
+                    q = 0.0
+        if mime == "text/html":
+            best_html = max(best_html, q)
+        else:
+            best_json = max(best_json, q)
+    return best_html > 0 and best_html >= best_json
+
+
+def _shared_error_html(status_code: int, detail: str) -> str:
+    """Dựng trang HTML thân thiện bằng tiếng Việt khi liên kết chia sẻ lỗi 401/404."""
+    if status_code == 401:
+        title = "Cần đăng nhập để xem bản chia sẻ"
+        hint = (
+            "Bản chia sẻ này thuộc kho chung của nhóm giáo viên. "
+            "Hãy đăng nhập tài khoản được cấp quyền rồi mở lại liên kết."
+        )
+    else:
+        title = "Không tìm thấy bản chia sẻ"
+        hint = (
+            "Liên kết có thể đã bị tác giả thu hồi hoặc địa chỉ bị thiếu ký tự. "
+            "Thầy cô hãy kiểm tra lại liên kết hoặc quay về trang chính."
+        )
+    safe_detail = html.escape(detail or title, quote=True)
+    return (
+        '<!doctype html><html lang="vi"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{title} · Soạn đề thi</title>"
+        f"{_SHARED_HEAD_LINKS}"
+        "<style>"
+        ".shared-error-card{max-width:560px;margin:48px auto;padding:24px;"
+        "border:1px solid #dbe6f2;border-radius:12px;background:#ffffff;"
+        'font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1a2b3c}'
+        ".shared-error-card h1{margin:0 0 8px;font-size:20px;color:#0f1e2e}"
+        ".shared-error-card p{margin:0 0 12px;color:#334155}"
+        ".shared-error-card .shared-error-hint{font-size:14px;color:#4b6075}"
+        ".shared-error-actions{margin-top:16px}"
+        ".shared-error-actions a{display:inline-block;padding:9px 14px;border-radius:8px;"
+        "background:#0f4c81;color:#ffffff;text-decoration:none;font-weight:600}"
+        "</style></head><body>"
+        '<main class="shared-error-card" role="main">'
+        f"<h1>{title}</h1>"
+        f"<p><strong>{safe_detail}</strong></p>"
+        f'<p class="shared-error-hint">{hint}</p>'
+        '<div class="shared-error-actions"><a href="/">Quay về Soạn đề thi</a></div>'
+        "</main></body></html>"
+    )
 
 
 def _collect_audio_ids(exam: dict) -> list[str]:
@@ -651,7 +727,18 @@ def install_shares(
 
     @app.get("/s/{token}")
     def view(token: str, request: Request):
-        row = read(token, request)
+        try:
+            row = read(token, request)
+        except HTTPException as exc:
+            if not _wants_html_response(request):
+                raise
+            detail = str(exc.detail or "Không thể mở bản chia sẻ.")
+            headers = {**(exc.headers or {}), **_SHARED_HTML_HEADERS}
+            return HTMLResponse(
+                _shared_error_html(exc.status_code, detail),
+                status_code=exc.status_code,
+                headers=headers,
+            )
         copy = (
             '<a href="/?copy=' + html.escape(token, quote=True) + '">Tạo bản sao riêng</a>'
             if row[3]
@@ -666,15 +753,5 @@ def install_shares(
             + copy
             + '<button type="button" onclick="window.print()">In bản này</button></div></nav>'
         )
-        content = row[1].replace(
-            "<body>", '<body><link rel="stylesheet" href="/assets/shared-view.css">' + bar, 1
-        )
-        return HTMLResponse(
-            content,
-            headers={
-                "Cache-Control": "no-store",
-                "Referrer-Policy": "no-referrer",
-                "X-Robots-Tag": "noindex, nofollow",
-                "X-Content-Type-Options": "nosniff",
-            },
-        )
+        content = row[1].replace("<body>", "<body>" + _SHARED_HEAD_LINKS + bar, 1)
+        return HTMLResponse(content, headers=dict(_SHARED_HTML_HEADERS))
