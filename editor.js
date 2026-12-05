@@ -216,6 +216,9 @@ function mountPendingAtPointer(container, event){
  const position=editor.view.posAtCoords({left:event.clientX,top:event.clientY});
  event.preventDefault();
  editor.commands.focus(position?.pos,{scrollIntoView:false});
+ if(editor.view?.dom&&document.activeElement!==editor.view.dom){
+  editor.view.dom.focus({preventScroll:true});
+ }
 }
 export function pendingRichPreviewHTML(q,field,index,text=''){
  if(!q)return richTextHTML(text||'');
