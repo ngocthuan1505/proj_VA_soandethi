@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {dependency, chromePath} from '../runtime.mjs';
-import {buildTeachingMatrixModelFromPreset} from '../matrix-chat.js';
+import {validateMatrixRows} from '../core.js';
+import {
+  GDPT_2018_PRESETS,
+  buildExamMatrixFromPreset,
+  buildTeachingMatrixModelFromPreset,
+} from '../matrix-chat.js';
 import {
   distribute,
   generationRows,
@@ -13,7 +18,21 @@ import {
 } from '../assets/teaching-matrix.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
-test('Round 14 Unit: matrixSummary, structureMatches, generationRows & distribute bảo vệ Tin học 12 (Chung + A/B)', () => {
+test('Round 14 Unit: matrixSummary, structureMatches, generationRows, 4 mẫu GDPT 2018 & distribute bảo vệ Tin học 12 (Chung + A/B)', () => {
+  assert.equal(GDPT_2018_PRESETS.length, 4);
+  for (const preset of GDPT_2018_PRESETS) {
+    const built = buildExamMatrixFromPreset(preset.id);
+    assert.ok(built, `Phải dựng được preset ${preset.id}`);
+    assert.doesNotThrow(() => validateMatrixRows(built.matrix), `validateMatrixRows lỗi ở ${preset.id}`);
+    assert.equal(
+      built.matrix.every((row) => !(row.points != null && row.pointsQ4 != null)),
+      true,
+      `Không được gắn đồng thời points và pointsQ4 ở ${preset.id}`,
+    );
+    const tmModel = buildTeachingMatrixModelFromPreset(preset.id);
+    assert.doesNotThrow(() => validateMatrixRows(generationRows(tmModel)), `generationRows lỗi ở ${preset.id}`);
+  }
+
   const m = buildTeachingMatrixModelFromPreset('thpt-2025-tin-hoc-chung-ab');
   const s = matrixSummary(m);
   assert.equal(s.hasBranches, true);
@@ -83,19 +102,38 @@ test('Round 14 Chrome + FastAPI: Tin học 12 hiện nút 2 hướng & 10/10đ, 
     await page.locator('#toast.show').waitFor({state: 'visible'});
     assert.match(await page.locator('#toast').textContent(), /phân nhánh/i);
 
-    // Bấm Soạn đề theo ma trận -> chuyển sang #workspace giữ đủ alignment 2 nhánh
-    await page.locator('[data-action="tm-generate"]').click();
+    // 1b. Bấm TRỰC TIẾP Soạn đề 2 hướng (gdpt-generate-active-multi) ngay từ Tin học 12 -> POST /matrix/approve phải HTTP 200 (không 409)
+    const [approveMultiRes] = await Promise.all([
+      page.waitForResponse((res) => /\/api\/exams\/[^/]+\/matrix\/approve$/.test(res.url()) && res.request().method() === 'POST'),
+      page.locator('[data-action="gdpt-generate-active-multi"]').click(),
+    ]);
+    assert.equal(approveMultiRes.status(), 200, `gdpt-generate-active-multi /matrix/approve trả ${approveMultiRes.status()}`);
     await page.locator('#workbench-alignment-panel .alignment-table tbody tr').first().waitFor({state: 'visible'});
     assert.equal(await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count(), 10);
+    const multiStatusText = (await page.locator('#matrix-status').textContent().catch(() => '')) || '';
+    assert.equal(/Chỉ chọn một cách ghi điểm/i.test(multiStatusText), false, `Không được báo lỗi điểm kép: ${multiStatusText}`);
 
-    // Quay lại Ma trận & đặc tả -> mở lại ma trận Tin học 12 -> bấm Soạn đề 2 hướng (gdpt-generate-active-multi)
+    // Quay lại Ma trận & đặc tả -> mở lại ma trận Tin học 12 -> bấm Soạn đề theo ma trận (tm-generate) -> POST /matrix/approve HTTP 200
     await page.locator('header.top .teaching-nav summary').click();
     await page.locator('header.top [data-action="design-teaching-tools"]').click();
     if (await page.locator('.tm-library .tm-card').count()) {
       await page.locator('.tm-library .tm-card').first().click();
     }
-    await page.locator('[data-action="gdpt-generate-active-multi"]').waitFor({state: 'visible'});
-    await page.locator('[data-action="gdpt-generate-active-multi"]').click();
+    await page.locator('[data-action="tm-generate"]').waitFor({state: 'visible'});
+    const [approveTmRes] = await Promise.all([
+      page.waitForResponse((res) => /\/api\/exams\/[^/]+\/matrix\/approve$/.test(res.url()) && res.request().method() === 'POST'),
+      page.locator('[data-action="tm-generate"]').click(),
+    ]);
+    assert.equal(approveTmRes.status(), 200, `tm-generate /matrix/approve trả ${approveTmRes.status()}`);
+    await page.locator('#workbench-alignment-panel .alignment-table tbody tr').first().waitFor({state: 'visible'});
+    assert.equal(await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count(), 10);
+
+    // Kiểm tra nút Mở trên Bàn soạn (gdpt-apply-workspace) từ danh sách Ma trận & đặc tả chạy sạch không lỗi
+    await page.locator('header.top .teaching-nav summary').click();
+    await page.locator('header.top [data-action="design-teaching-tools"]').click();
+    await page.locator('[data-action="tm-back"]').first().click();
+    await page.locator('#gdpt-2018-presets [data-action="gdpt-apply-workspace"][data-preset-id="thpt-2025-tin-hoc-chung-ab"]').click();
+    await page.waitForFunction(() => /Đã mở mẫu/i.test(document.getElementById('toast')?.textContent || ''));
     await page.locator('#workbench-alignment-panel .alignment-table tbody tr').first().waitFor({state: 'visible'});
     assert.equal(await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count(), 10);
 
