@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 05/12/2026 — Sửa bố cục đầu đề khi xuất file
+
+- Worktree `proj_VA_soandethi-unslop`, nhánh `codex/unslop-ui`: chỉnh bộ xuất Word/PDF/HTML và LaTeX, giữ nguyên nội dung tên đề. Gom trường, tiêu đề, môn/lớp, thời gian và nhãn bản giáo viên thành đầu đề có cỡ chữ, căn lề và khoảng cách rõ ràng. Word thu vùng tiêu đề, giữ các dòng đầu đề cùng nhau; HTML/PDF cân dòng tiêu đề dài.
+- PDF/HTML dùng cấu hình đầu đề hành chính cùng Word và nhận `headerConfig` khi xuất. LaTeX sửa đầu đề hành chính thành hai cột độc lập để xuống dòng không đẩy thông tin sang sai cột; giữ lựa chọn bật/tắt hành chính sẵn có.
+- Kiểm: 128 kiểm tra xuất đề và hồi quy đạt; Ruff và ty các module sửa đạt. Đã xuất và xem PDF, Word qua Microsoft Word và LaTeX qua XeLaTeX với tiêu đề dài, cả đầu đề đơn giản/hành chính. Fixture nằm trong `.runtime/export-header-check/`, không dùng API AI hay dữ liệu người dùng.
+- Khởi động lại backend từ worktree này rồi xuất lại file. Các file đã tải trước đó giữ bố cục cũ. Chưa commit/push.
+
 ### 03/12/2026 — Nhập nhanh và xóa kết quả tìm nguồn
 
 - Thêm Xóa/Nhập dưới bản xem nhanh: Xóa có xác nhận và Hủy, chỉ xóa lượt kết quả tìm; không xóa nguồn đã nhập. Nhập tải danh sách kết quả vào nguồn, tự chọn nguồn mới cho AI; chống trùng theo URL, giữ kết quả lỗi để thử lại, khóa bấm lặp khi đang nhập.

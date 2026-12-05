@@ -34,11 +34,13 @@ from mach_backend.word_export import (
     DRAFT_BANNER_TITLE,
     build_choice_track_plan,
     build_passages_catalog,
+    exam_header_settings,
     export_docx,
     export_inputs,
     field_document,
     format_draft_warning,
     format_points_vi,
+    header_font_sizes,
     image_bytes,
     match_question_warnings,
     math_parts,
@@ -653,6 +655,40 @@ def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
     return sanitized
 
 
+def _exam_header_html(exam, teacher, header_config=None):
+    official, suppress, department, school, code = exam_header_settings(exam, header_config)
+    title = str(exam.get("title") or "Đề thi")
+    metadata = " · ".join(
+        inline_html(text)
+        for text in (
+            f"Môn: {exam['subject']}" if exam.get("subject") else "",
+            f"Lớp {exam['grade']}" if exam.get("grade") else "",
+        )
+        if text
+    )
+    details = f'<h1 class="exam-title">{inline_html(title.upper() if official else title)}</h1>'
+    if metadata:
+        details += f'<p class="exam-meta">{metadata}</p>'
+    if exam.get("minutes"):
+        details += f'<p class="exam-time">Thời gian làm bài: {plain(exam["minutes"])} phút</p>'
+    if code:
+        details += f'<p class="exam-code">Mã đề {plain(code)}</p>'
+    if official:
+        admin = f"<p>{inline_html(department.upper())}</p>" if department else ""
+        admin += f'<p class="exam-school">{inline_html(school.upper())}</p>'
+        block = (
+            f'<div class="exam-header exam-header-official"><div class="exam-admin">{admin}</div>'
+            f'<div class="exam-heading">{details}</div></div>'
+        )
+    else:
+        institution = (
+            f'<p class="exam-school">{inline_html(school)}</p>' if school and not suppress else ""
+        )
+        block = f'<div class="exam-header">{institution}{details}</div>'
+    role = "exam-recipient exam-teacher" if teacher else "exam-recipient"
+    return block + f'<p class="{role}">{plain(recipient_line(teacher))}</p>'
+
+
 def exam_html(
     exam,
     teacher,
@@ -663,6 +699,7 @@ def exam_html(
     is_draft: bool = False,
     draft_warnings: list[dict[str, Any]] | None = None,
     audio_urls: dict[str, str] | None = None,
+    header_config: dict[str, Any] | None = None,
 ):
     figures = list(figures or [])
     if (
@@ -700,13 +737,9 @@ def exam_html(
             f'<p class="draft-banner-title">{plain(DRAFT_BANNER_TITLE)}</p>'
             f"{summary_html}</div>"
         )
-    body = (
-        banner_html
-        + f"<h1>{inline_html(exam.get('title'))}</h1><p>{inline_html(exam.get('school'))}</p>"
-        f"<p>Môn {plain(exam.get('subject'))} · Lớp {plain(exam.get('grade'))}"
-        f" · {plain(exam.get('minutes'))} phút</p>"
-    )
-    body += f"<p>{plain(recipient_line(teacher))}</p><p>{inline_html(exam.get('instructions'))}</p>"
+    body = banner_html + _exam_header_html(exam, teacher, header_config)
+    if str(exam.get("instructions") or "").strip():
+        body += f'<p class="exam-instructions">{inline_html(exam["instructions"])}</p>'
     if exam.get("audio"):
         body += _audio_html(
             exam["audio"], scope="exam", label="Audio đề thi", audio_urls=audio_urls
@@ -1013,6 +1046,7 @@ def exam_html(
         else "Times New Roman"
     )
     size = min(22, max(10, float(layout.get("fontSize") or 15)))
+    title_size, meta_size, role_size = header_font_sizes(size)
     raw_line_height = layout.get("lineHeight")
     line_height_css = ""
     if (
@@ -1046,6 +1080,20 @@ def exam_html(
         f'body{{font:{size}pt "{font}",serif;{line_height_css}'
         "max-width:760px;margin:30px auto;color:#111}"
         "h1{font-size:18pt;text-align:center}section{margin:20px 0}"
+        ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid;break-after:avoid}"
+        ".exam-header p{margin:0 0 4pt;line-height:1.15}"
+        f".exam-header .exam-title{{font-size:{title_size:g}pt;line-height:1.2;font-weight:700;"
+        "margin:0 0 4pt;text-wrap:balance;overflow-wrap:anywhere;white-space:pre-line}"
+        f".exam-header{{font-size:{meta_size:g}pt}}"
+        ".exam-header-official{display:grid;grid-template-columns:minmax(0,40fr) minmax(0,60fr);"
+        "column-gap:6mm;align-items:start}.exam-admin,.exam-heading{min-width:0}"
+        ".exam-admin p,.exam-school{text-wrap:balance;overflow-wrap:anywhere}"
+        ".exam-school{font-weight:700}.exam-admin:after{content:'';display:block;"
+        "border-top:1px solid;width:30mm;margin:6pt auto 0}.exam-code{font-weight:700}"
+        f".exam-recipient{{font-size:{role_size:g}pt;line-height:1.2;"
+        "margin:8pt 0;break-inside:avoid;"
+        "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
+        ".exam-instructions{margin:8pt 0;line-height:1.35}"
         "section>b{display:block;break-after:avoid}"
         ".mcq-cols-2{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;padding-left:20px}"
         ".watermark-img{position:fixed;inset:0;display:flex;align-items:center;"
@@ -2342,6 +2390,10 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
     kind = payload.get("type")
     format_ = payload.get("format", "html")
     is_teacher = payload.get("teacher") is True
+    header_config = payload.get("headerConfig")
+    header_config = dict(header_config) if isinstance(header_config, dict) else {}
+    if isinstance(payload.get("officialHeader"), bool):
+        header_config["officialHeader"] = payload["officialHeader"]
     is_draft = False
     draft_warnings: list[dict[str, Any]] | None = None
     if kind == "variant-pack":
@@ -2389,6 +2441,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 rendered_math=rendered["math"] if format_ == "html" else None,
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
+                header_config=header_config,
                 audio_urls=payload.get("audioUrls")
                 if isinstance(payload.get("audioUrls"), dict)
                 else None,
@@ -2439,6 +2492,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 chrome_path(),
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
+                header_config=header_config,
             )
         )
     else:
