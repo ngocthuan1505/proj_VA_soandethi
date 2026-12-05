@@ -378,6 +378,8 @@ FALLBACK_ERROR_CODES = {
     "provider_model_not_found",
     "invalid_response",
     "invalid_result",
+    "invalid_math",
+    "invalid_answer",
     "result_limit",
     "rate_limited",
     "unsupported_model",
@@ -490,21 +492,35 @@ class CircuitBreaker:
         self._failures: dict[str, list[float]] = {}
         self._open_until: dict[str, float] = {}
         self._open_reason: dict[str, str] = {}
+        self._probing: set[str] = set()
 
     def is_open(self, family: str) -> bool:
         with self._lock:
             until = self._open_until.get(family)
             if until is None:
                 return False
-            if time.monotonic() >= until:
-                self._open_until.pop(family, None)
-                self._failures.pop(family, None)
-                self._open_reason.pop(family, None)
+            return (
+                self._open_reason.get(family) == "provider_auth"
+                or family in self._probing
+                or time.monotonic() < until
+            )
+
+    def acquire(self, family: str) -> bool:
+        """Chỉ một lượt thăm dò được chạy khi kênh vừa hết thời gian tạm nghỉ."""
+        with self._lock:
+            if self.is_open(family):
                 return False
+            if family in self._open_until:
+                self._probing.add(family)
             return True
+
+    def release_probe(self, family: str) -> None:
+        with self._lock:
+            self._probing.discard(family)
 
     def record_success(self, family: str) -> None:
         with self._lock:
+            self._probing.discard(family)
             self._failures.pop(family, None)
             self._open_until.pop(family, None)
             self._open_reason.pop(family, None)
@@ -519,13 +535,15 @@ class CircuitBreaker:
         now = time.monotonic()
         with self._lock:
             is_hard = bool(
-                reason in IMMEDIATE_COOLDOWN_ERROR_CODES
+                family in self._probing
+                or reason in IMMEDIATE_COOLDOWN_ERROR_CODES
                 or (
                     reason == "provider_http_error"
                     and isinstance(http_status, int)
                     and http_status >= 500
                 )
             )
+            self._probing.discard(family)
             if is_hard:
                 self._open_until[family] = max(
                     self._open_until.get(family, 0.0), now + self.fast_cooldown_seconds
@@ -545,21 +563,18 @@ class CircuitBreaker:
         now = time.monotonic()
         out: dict[str, dict[str, Any]] = {}
         with self._lock:
-            expired: list[str] = []
             for family, until in self._open_until.items():
                 remaining = until - now
-                if remaining <= 0:
-                    expired.append(family)
-                else:
+                auth_blocked = self._open_reason.get(family) == "provider_auth"
+                if remaining > 0 or auth_blocked or family in self._probing:
                     out[family] = {
                         "open": True,
-                        "cooldownRemainingSeconds": max(1, int(round(remaining))),
+                        "cooldownRemainingSeconds": (
+                            0 if auth_blocked else max(0, int(round(remaining)))
+                        ),
                         "reason": self._open_reason.get(family, "cooldown"),
+                        "requiresConfigChange": auth_blocked,
                     }
-            for family in expired:
-                self._open_until.pop(family, None)
-                self._failures.pop(family, None)
-                self._open_reason.pop(family, None)
         return out
 
 
@@ -940,6 +955,7 @@ class FixedTaskRouter:
         time_preset: str | None = None,
         provider_order: tuple[str, ...] = (),
         remaining_time: Callable[[], float] | None = None,
+        validate_result: Callable[[dict[str, Any]], Any] | None = None,
     ) -> dict[str, Any]:
         force_fresh = bool(body.get("forceFresh", False))
         body = {k: v for k, v in body.items() if k != "forceFresh"}
@@ -988,6 +1004,12 @@ class FixedTaskRouter:
         async with cached_request_slot(cache, None if force_fresh else cache_key, remaining_time):
             if cache_key is not None:
                 cached = None if force_fresh else cache.get(cache_key)
+                if cached is not None and validate_result is not None:
+                    try:
+                        validate_result(cached)
+                    except AIError:
+                        cache.discard(cache_key)
+                        cached = None
                 if cached is not None:
                     cached["cacheHit"] = True
                     cached.pop("usage", None)
@@ -999,9 +1021,12 @@ class FixedTaskRouter:
                 for family in chain
                 if family in self.providers and not self.circuit_breaker.is_open(family)
             ]
-            if not available:
-                # Nếu mọi provider đều đang mở circuit breaker, thử lại các provider có trong dict
-                available = [family for family in chain if family in self.providers]
+            if not available and any(family in self.providers for family in chain):
+                raise AIError(
+                    "provider_unavailable",
+                    "Các kênh AI đang tạm nghỉ hoặc cần cập nhật cấu hình xác thực. "
+                    "Thử lại sau hoặc kiểm tra Kết nối AI.",
+                )
             if not available:
                 if task_code == M06_BLIND_SOLVE and generator_family:
                     raise AIError(
@@ -1020,12 +1045,16 @@ class FixedTaskRouter:
             fallback_from: str | None = None
             fallback_reason: str | None = None
             for idx, family in enumerate(available):
+                if not self.circuit_breaker.acquire(family):
+                    continue
                 attempted_providers.append(family)
                 provider_fn = self.providers[family]
+                request_deadline_expired = False
                 try:
+                    remaining_seconds = remaining_time() if remaining_time else None
                     seconds = call_time_limit(
                         task_code,
-                        remaining_time() if remaining_time else None,
+                        remaining_seconds,
                         has_fallback=idx + 1 < len(available),
                     )
                     if self.log is not None:
@@ -1044,11 +1073,18 @@ class FixedTaskRouter:
                     except TimeoutError:
                         if not deadline.expired():
                             raise
+                        request_deadline_expired = remaining_seconds is not None and (
+                            seconds < call_time_limit(task_code, None, has_fallback=False)
+                        )
                         raise AIError(
                             "provider_timeout",
                             "Lượt gọi AI đã hết thời gian được cấp; "
                             "chuyển kênh dự phòng nếu còn thời gian.",
                         ) from None
+                    if not isinstance(result, dict):
+                        raise AIError("invalid_response", "AI trả dữ liệu sai cấu trúc.")
+                    if validate_result is not None:
+                        validate_result(result)
                     self.circuit_breaker.record_success(family)
                     if isinstance(result, dict):
                         result = dict(result)
@@ -1090,9 +1126,11 @@ class FixedTaskRouter:
                                 httpStatus=error.http_status,
                             )
                         raise sanitized_error from None
-                    self.circuit_breaker.record_failure(
-                        family, reason=error.code, http_status=error.http_status
-                    )
+                    # Hết ngân sách của một người chờ không chứng minh kênh AI bị lỗi.
+                    if not request_deadline_expired:
+                        self.circuit_breaker.record_failure(
+                            family, reason=error.code, http_status=error.http_status
+                        )
                     last_error = sanitized_error
                     if remaining_time and error.code in {"provider_quota", "rate_limited"}:
                         quota_error = AIError(
@@ -1125,7 +1163,11 @@ class FixedTaskRouter:
                             **extra_diag,
                         )
                     continue
+                finally:
+                    self.circuit_breaker.release_probe(family)
 
+            if not attempted_providers:
+                raise AIError("provider_unavailable", "Kênh AI đang được thăm dò. Thử lại sau.")
             if quota_error is not None:
                 raise quota_error
             if last_error is not None:

@@ -162,24 +162,9 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 " Câu này CHƯA CÓ đáp án hợp lệ. Hãy tự giải và trả answer cùng lời giải. "
                 "MCQ: answer là chỉ số 0..3; đúng/sai: bốn boolean; trả lời ngắn: chuỗi đáp án."
             )
-        try:
-            async with lock, httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
-                async with asyncio.timeout(180):
-                    notify("generating", "Đang gửi câu hỏi tới AI để tạo lời giải chi tiết.")
-                    if fixture_call:
-                        response = await fixture_call("solution_steps", payload)
-                    else:
-                        router = _build_default_patch_router(
-                            client,
-                            log,
-                            provider,
-                            budget=budget,
-                            cost_tracker=provider.build_cost_tracker(),
-                        )
-                        response = await router(
-                            M10_SCOPED_PATCH, payload, remaining_time=budget.remaining
-                        )
-                notify("validating", "Đã nhận phản hồi. Đang kiểm tra các bước giải và công thức.")
+
+        def validate_result(response):
+            try:
                 result = SolutionResult.model_validate_json(response["content"])
                 if needs_answer:
                     if isinstance(result.answer, list):
@@ -201,6 +186,32 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                     raise AIError(
                         "invalid_result", "AI chưa trả các bước giải khác biệt. Chưa sửa đề."
                     )
+                return result
+            except (ValidationError, KeyError, TypeError) as error:
+                raise AIError("invalid_result", "AI trả lời chưa đúng cấu trúc.") from error
+
+        try:
+            async with lock, httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+                async with asyncio.timeout(180):
+                    notify("generating", "Đang gửi câu hỏi tới AI để tạo lời giải chi tiết.")
+                    if fixture_call:
+                        response = await fixture_call("solution_steps", payload)
+                    else:
+                        router = _build_default_patch_router(
+                            client,
+                            log,
+                            provider,
+                            budget=budget,
+                            cost_tracker=provider.build_cost_tracker(),
+                        )
+                        response = await router(
+                            M10_SCOPED_PATCH,
+                            payload,
+                            remaining_time=budget.remaining,
+                            validate_result=validate_result,
+                        )
+                notify("validating", "Đã nhận phản hồi. Đang kiểm tra các bước giải và công thức.")
+                result = validate_result(response)
                 _, latest = store.exam(submission.examId)
                 if latest["revision"] != submission.baseRevision:
                     raise AIError(
