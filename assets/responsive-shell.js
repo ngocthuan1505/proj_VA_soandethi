@@ -143,7 +143,7 @@ function buildPopoverItemForButton(origBtn) {
   }
   const labelSpan = document.createElement('span');
   labelSpan.className = 'priority-more-item-label';
-  labelSpan.textContent = describeElement(origBtn);
+  labelSpan.textContent = origBtn.querySelector('b')?.textContent?.trim() || describeElement(origBtn);
   item.append(labelSpan);
 
   item.addEventListener('click', (event) => {
@@ -479,9 +479,23 @@ function relayoutHeader(header) {
   const moreBtn = ensureHeaderMoreButton(header);
   if (!moreBtn) return;
 
-  // On mobile (<= 760px), CSS wraps header naturally; disable Priority+ hiding.
+  // Bàn soạn mobile dùng cùng menu Priority+ để dành chiều cao cho tài liệu.
   if ((window.innerWidth || 0) <= 760) {
-    moreBtn.hidden = true;
+    if (header.classList.contains('document-header')) {
+      const nodes = [...header.querySelectorAll(
+        '.design-rail, .header-actions > .cmd-trigger-btn, ' +
+        '.header-actions > [data-theme-toggle], .header-actions > .proactive-bell-btn, ' +
+        '.header-actions > [data-action="new"], .header-actions > [data-action="share"]',
+      )];
+      nodes.forEach((node) => { node.dataset.priorityHidden = 'header'; });
+      const count = nodes.reduce((total, node) => total + (
+        node.matches('button') ? 1 : node.querySelectorAll('button').length
+      ), 0);
+      moreBtn.hidden = count === 0;
+      setHeaderMoreCount(moreBtn, count);
+    } else {
+      moreBtn.hidden = true;
+    }
     return;
   }
 

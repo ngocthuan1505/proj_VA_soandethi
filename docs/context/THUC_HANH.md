@@ -2286,3 +2286,10 @@ uv run --frozen python benchmark_fastapi.py
 - Router nhận bộ kiểm kết quả trước khi ghi cache/đánh dấu kênh thành công. Luồng giải chi tiết kiểm schema, đáp án còn thiếu, cú pháp công thức và các bước khác biệt trước cache; cache cũ không qua kiểm tra được loại bỏ để lấy phản hồi mới. Đây là kiểm hợp đồng/cú pháp, chưa chứng minh lời giải đúng toán học.
 - Không gọi lại tất cả kênh khi đều đang tạm nghỉ. Sau thời gian nghỉ chỉ một lượt thăm dò được chạy; hủy lượt thăm dò giải phóng quyền thử lại. Lỗi xác thực chờ cập nhật cấu hình kết nối (cơ chế lưu cấu hình hiện có reset breaker); giao diện quản trị hiển thị yêu cầu cập nhật kết nối. Hết ngân sách thời gian riêng của người gọi không làm khóa kênh chung của người khác.
 - Kiểm chứng: Toàn bộ backend: 1.413 pytest đạt, 5 bỏ qua và 3 subtest đạt; nhóm 97 ca liên quan (gồm 12 ca hồi quy mới) đạt; 17 Node về cấu hình/kết nối đạt; Ruff lint, format và ty backend đạt. Chỉ dùng model/HTTP fixture, không gọi API thật hoặc dùng khóa thật. Bản xem trước, revision và thao tác duyệt trước lưu được giữ. Đã cập nhật Graphify bằng phân tích AST cục bộ; cần khởi động lại backend và tải lại giao diện để áp dụng.
+
+
+### 05/12/2026 — Tinh chỉnh bàn soạn bằng Unslop trong worktree riêng
+
+- Đã triển khai hướng người dùng duyệt trên nhánh codex/unslop-ui, chỉ tại D:\GITHUB\proj_VA_soandethi-unslop: thêm editor-polish.css giới hạn lớp giao diện màn hình, tăng độ rõ chữ nguồn/chat, nhịp khoảng cách, SVG Mẫu lệnh và hover/focus, giữ màu xanh và định dạng giấy.
+- Header mobile dùng menu Priority+ sẵn có cho điều hướng/thao tác phụ, khôi phục khi về desktop; công cụ ghi chú dùng một hàng cuộn để không rơi nút đường ngang. Giữ chức năng định dạng và editor. Không thay API, quyền, dữ liệu hay mã nguồn ở worktree cũ.
+- Kiểm: 411 Node đạt, 14 ca/check-team đạt; Edge headless xác nhận sáng/tối và 4 chiều rộng 1440/1050/760/390, ghi chú, menu, theme, tương phản và reduced-motion. Không gọi AI thật; dữ liệu kiểm tra tạm. Báo cáo/đường chạy: docs/UI_UNSLOP_SOAN_DE.md. Chưa commit hoặc merge.
