@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {connectionSettings,connectionFormData,refreshPocConnections} from '../connections.js';
+import {connectionSettings,connectionFormData,refreshPocConnections,renderRoleRoutingTableHTML} from '../connections.js';
 
 test('PoC only shows supported connections and never embeds a saved key',()=>{
  const html=connectionSettings({localPoC:true,ollama:{model:'qwen2.5:3b'},gemini:{hasKey:true,key:'secret-must-not-render',freeTierConfirmed:true},routes:{generate:'gemini'}});
@@ -212,4 +212,9 @@ test('Dropdown kênh PoC hỗ trợ AGY CLI và mặc định gemini-4-hydrogen-
  assert.equal((html.match(/value="agy" selected/g)||[]).length,2);
  assert.ok(html.includes('AGY CLI (Antigravity)'));
  assert.ok(html.includes('gemini-4-hydrogen-medium'));
+});
+
+test('Kênh lỗi xác thực yêu cầu cập nhật kết nối thay vì báo thời gian nghỉ',()=>{
+ const html=renderRoleRoutingTableHTML({},{circuitBreaker:{agy_fast:{open:true,requiresConfigChange:true,cooldownRemainingSeconds:0}}});
+ assert.ok(html.includes('Lỗi xác thực · cần cập nhật kết nối'));
 });
