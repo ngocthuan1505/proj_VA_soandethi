@@ -191,6 +191,20 @@ def test_be12_clean_cold_start_and_reuse_without_false_stale_warning(tmp_path, m
     assert "Đang dùng server hiện hành" in out_second
     assert len(opened) == 2
 
+    # Lần 3 với open_browser=False (--no-browser): dùng lại server, không mở tab mới
+    launcher.main(open_browser=False)
+    assert len(opened) == 2
+
+    # Khi shortcut chạy bằng pythonw.exe nhưng cùng thư mục có python.exe -> chọn python.exe
+    fake_venv = tmp_path / "venv" / "Scripts"
+    fake_venv.mkdir(parents=True)
+    fake_py = fake_venv / "python.exe"
+    fake_pyw = fake_venv / "pythonw.exe"
+    fake_py.write_text("", encoding="utf-8")
+    fake_pyw.write_text("", encoding="utf-8")
+    monkeypatch.setattr(launcher.sys, "executable", str(fake_pyw))
+    assert Path(launcher._resolve_server_python()) == fake_py
+
 
 def test_be12_web_sources_search_resilience_on_rss_and_json_format_changes(tmp_path, monkeypatch):
     app = create_app(tmp_path / "ws-search")

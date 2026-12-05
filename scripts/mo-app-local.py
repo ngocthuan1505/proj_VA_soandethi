@@ -1,5 +1,6 @@
 """Bật app và Ollama local từ shortcut; kiểm tra server cũ & cache-busting động để luôn mở UI mới nhất."""
 
+import ctypes
 import hashlib
 import json
 import os
@@ -328,7 +329,12 @@ def wait(url, process):
     raise RuntimeError("Chưa bật được dịch vụ. Xem log trong " + str(_runtime_dir()))
 
 
-def ensure_fresh_port_or_reuse(ui_ver, backend_ver, launch_url):
+def _open_if_requested(launch_url, open_browser=True):
+    if open_browser:
+        webbrowser.open(launch_url)
+
+
+def ensure_fresh_port_or_reuse(ui_ver, backend_ver, launch_url, open_browser=True):
     """Kiểm tra cổng 4182: mở ngay nếu đúng server mới, hoặc dừng an toàn server cũ trước khi bật lại."""
     status = read(URL + "/api/status")
     if not status:
@@ -342,12 +348,12 @@ def ensure_fresh_port_or_reuse(ui_ver, backend_ver, launch_url):
     runtime = _runtime_dir(root_path)
     has_meta = (runtime / "app.meta.json").is_file()
     if not status.get("uiVersion") and not has_meta and not collect_ui_files(root_path):
-        webbrowser.open(launch_url)
+        _open_if_requested(launch_url, open_browser)
         return True
 
     listening_pid = find_listening_pid(PORT)
     if not status.get("uiVersion") and not has_meta and listening_pid is None:
-        webbrowser.open(launch_url)
+        _open_if_requested(launch_url, open_browser)
         return True
 
     recorded_pid = read_recorded_pid(runtime)
@@ -369,7 +375,7 @@ def ensure_fresh_port_or_reuse(ui_ver, backend_ver, launch_url):
         reasons.append(f"server đang chạy từ thư mục khác ({meta['root']})")
 
     if not reasons:
-        webbrowser.open(launch_url)
+        _open_if_requested(launch_url, open_browser)
         print(
             f"Đang dùng server hiện hành (PID {listening_pid or recorded_pid}, ui={ui_ver}). Mở {launch_url}"
         )
@@ -401,12 +407,20 @@ def ensure_fresh_port_or_reuse(ui_ver, backend_ver, launch_url):
     return False
 
 
-def main():
+def _resolve_server_python():
+    """Dùng python.exe cho tiến trình con uvicorn ngay cả khi shortcut mở bằng pythonw.exe."""
+    candidate = Path(sys.executable).with_name("python.exe")
+    return str(candidate) if candidate.is_file() else sys.executable
+
+
+def main(open_browser=True):
     root_path = Path(ROOT)
     ui_ver = compute_ui_version(root_path)
     backend_ver = compute_backend_version(root_path)
     launch_url = build_launch_url(URL, root_path)
-    if ensure_fresh_port_or_reuse(ui_ver, backend_ver, launch_url):
+    if ensure_fresh_port_or_reuse(
+        ui_ver, backend_ver, launch_url, open_browser=open_browser
+    ):
         return
     config_file = root_path / ".runtime" / "local-demo.json"
     config = (
@@ -452,7 +466,7 @@ def main():
         )
     process = start(
         [
-            sys.executable,
+            _resolve_server_python(),
             "-m",
             "uvicorn",
             "mach_backend.local_workspace:app",
@@ -476,15 +490,23 @@ def main():
             ui_ok, ui_reason = verify_served_ui(URL, root_path)
             if not ui_ok:
                 print("Cảnh báo xác minh UI: " + ui_reason)
-    webbrowser.open(launch_url)
+    _open_if_requested(launch_url, open_browser)
     print(
-        f"Đã mở app tại {launch_url} (ui={ui_ver}). Dữ liệu giữ trong outputs/local-demo/data."
+        f"Đã cập nhật app tại {launch_url} (ui={ui_ver}). "
+        "Dữ liệu giữ trong outputs/local-demo/data."
     )
 
 
 if __name__ == "__main__":
+    open_browser = "--no-browser" not in sys.argv
     try:
-        main()
+        main(open_browser=open_browser)
     except (OSError, RuntimeError, ValueError) as error:
         print(str(error))
+        if (
+            sys.platform == "win32"
+            and open_browser
+            and Path(sys.executable).stem.lower() == "pythonw"
+        ):
+            ctypes.windll.user32.MessageBoxW(None, str(error), "Soạn đề thi", 0x10)
         sys.exit(1)
