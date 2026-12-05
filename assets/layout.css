@@ -4094,7 +4094,8 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
   .sgk-tree-pane { min-height: 96px; max-height: 44vh; }
   .sgk-split > .sgk-tree-pane { min-height: 220px; max-height: 48dvh; overflow-y: auto; }
   .sgk-empty-state { padding: 10px 4px; }
-  .studio-find { right: 8px; left: 8px; width: auto; top: 52px; }
+  .studio-find { left: 8px; right: 8px; width: auto; top: 8px; padding: 10px; }
+  .find-top, .find-replace-row { gap: 4px; }
   .wb-library-card { align-items: flex-start; flex-direction: column; }
   .visual-figure-form #figure-preview svg, #figure-preview svg { height: 240px; }
   .modal-body button, .modal-foot button, .chat-compose button { min-height: var(--touch-min); }
