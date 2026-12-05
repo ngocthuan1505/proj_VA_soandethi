@@ -26,8 +26,11 @@ from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import short_answer_options
 from mach_backend.rich_patch import project
 from mach_backend.word_export import (
+    _strip_empty_text_nodes,
     build_passages_catalog,
     format_points_vi,
+    node_attrs,
+    normalize_text_mark_attrs,
     resolve_linked_data_labels,
     resolve_question_passage,
     uses_table,
@@ -42,6 +45,26 @@ _XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _NUMERIC_COMMA_RE = re.compile(r"^[+-]?\d+,\d+$")
 _NUMERIC_DOT_RE = re.compile(r"^[+-]?\d+\.\d+$")
 _SHORT_NUMERIC_INNER_RE = re.compile(r"^(?:[+-]?\d+(?:[.,]\d+)?%?|[+-]?\d+\s*/\s*[+-]?\d+)$")
+_MD_PIPE_ROW_RE = re.compile(r"^\s*\|(?:[^|\n]*\|)+\s*$")
+_MD_PIPE_SEP_CELL_RE = re.compile(r"^:?-{2,}:?$")
+_SAFE_DATA_IMAGE_RE = re.compile(
+    r"^data:image/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$",
+    re.I,
+)
+_AST_BLOCK_MARKUP_TYPES = frozenset(
+    {"table", "bulletList", "orderedList", "blockquote", "heading", "codeBlock", "image"}
+)
+_INLINE_MARK_TAGS: dict[str, str] = {
+    "bold": "strong",
+    "italic": "em",
+    "underline": "u",
+    "strike": "s",
+    "subscript": "sub",
+    "sub": "sub",
+    "superscript": "sup",
+    "sup": "sup",
+    "code": "code",
+}
 _LEVEL_TAGS_VI: dict[str, str] = {
     "0": "Nhận biết",
     "1": "Thông hiểu",
@@ -151,24 +174,88 @@ def _format_plain_with_math_inline(text: Any) -> str:
     return "".join(parts)
 
 
+def _split_pipe_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        stripped = stripped[:-1]
+    return [cell.strip() for cell in stripped.split("|")]
+
+
+def _render_pipe_table_lines(lines: list[str]) -> str:
+    parsed = [_split_pipe_row(line) for line in lines]
+    if not parsed:
+        return ""
+    if (
+        len(parsed) >= 2
+        and parsed[1]
+        and all(_MD_PIPE_SEP_CELL_RE.fullmatch(cell) for cell in parsed[1])
+    ):
+        headers = parsed[0]
+        rows = [
+            row
+            for row in parsed[2:]
+            if not (row and all(_MD_PIPE_SEP_CELL_RE.fullmatch(cell) for cell in row))
+        ]
+    else:
+        headers = []
+        rows = parsed
+    return _render_table_html({"headers": headers, "rows": rows})
+
+
 def _text_to_moodle_html(text: Any) -> str:
-    """Chuyển chuỗi nhiều đoạn sang các thẻ `<p>` HTML có bảo toàn MathJax."""
+    """Chuyển chuỗi nhiều đoạn (và bảng Markdown pipe >= 2 dòng) sang HTML chuẩn Moodle."""
     raw = _strip_illegal_xml_chars(text).replace("\r\n", "\n").replace("\r", "\n").strip()
     if not raw:
         return ""
     paragraphs = [p.strip() for p in re.split(r"\n{2,}", raw) if p.strip()]
     if not paragraphs:
         return ""
-    return "".join(f"<p>{_format_plain_with_math_inline(p)}</p>" for p in paragraphs)
+    html_parts: list[str] = []
+    for para in paragraphs:
+        lines = para.split("\n")
+        text_buf: list[str] = []
+        idx = 0
+        while idx < len(lines):
+            if _MD_PIPE_ROW_RE.match(lines[idx]):
+                run_end = idx
+                while run_end < len(lines) and _MD_PIPE_ROW_RE.match(lines[run_end]):
+                    run_end += 1
+                if run_end - idx >= 2:
+                    if text_buf:
+                        html_parts.append(
+                            f"<p>{_format_plain_with_math_inline(chr(10).join(text_buf))}</p>"
+                        )
+                        text_buf.clear()
+                    tbl_html = _render_pipe_table_lines(lines[idx:run_end])
+                    if tbl_html:
+                        html_parts.append(tbl_html)
+                    idx = run_end
+                    continue
+            text_buf.append(lines[idx])
+            idx += 1
+        if text_buf:
+            html_parts.append(f"<p>{_format_plain_with_math_inline(chr(10).join(text_buf))}</p>")
+    return "".join(html_parts)
 
 
-def _question_text(question: dict[str, Any], field: str, doc_field: str | None = None) -> str:
+def _pick_doc(obj: dict[str, Any], *doc_fields: str) -> dict[str, Any] | None:
+    for field in doc_fields:
+        candidate = obj.get(field)
+        if isinstance(candidate, dict) and candidate:
+            return candidate
+    return None
+
+
+def _question_text(question: dict[str, Any], field: str, *doc_fields: str) -> str:
     raw = str(question.get(field) or "").strip()
     if raw:
         return raw
-    if doc_field and isinstance(question.get(doc_field), dict):
+    doc = _pick_doc(question, *doc_fields)
+    if doc is not None:
         try:
-            projected = str(project(question[doc_field], []) or "").strip()
+            projected = str(project(_strip_empty_text_nodes(doc), []) or "").strip()
             if projected:
                 return projected
         except Exception:
@@ -270,6 +357,197 @@ def _render_linked_data_html(exam: dict[str, Any]) -> str:
     )
 
 
+def _norm_ws(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _doc_has_block_markup(node: Any, depth: int = 0) -> bool:
+    if not isinstance(node, dict) or depth > 64:
+        return False
+    if node.get("type") in _AST_BLOCK_MARKUP_TYPES:
+        return True
+    children = node.get("content")
+    if not isinstance(children, list):
+        return False
+    return any(_doc_has_block_markup(child, depth + 1) for child in children)
+
+
+def _apply_moodle_inline_marks(html_text: str, marks: Any) -> str:
+    if not isinstance(marks, list):
+        return html_text
+    out = html_text
+    for mark in marks:
+        if not isinstance(mark, dict):
+            continue
+        m_type = mark.get("type")
+        if m_type in _INLINE_MARK_TAGS:
+            tag = _INLINE_MARK_TAGS[str(m_type)]
+            out = f"<{tag}>{out}</{tag}>"
+            continue
+        norm = normalize_text_mark_attrs(mark)
+        if m_type in {"textStyle", "highlight"}:
+            styles: list[str] = []
+            if norm["color"]:
+                styles.append(
+                    ("background-color:" if m_type == "highlight" else "color:") + norm["color"]
+                )
+            if norm["fontFamily"]:
+                styles.append("font-family:" + norm["fontFamily"])
+            if norm["fontSize"]:
+                styles.append("font-size:" + norm["fontSize"])
+            if styles:
+                out = f'<span style="{html.escape(";".join(styles), quote=True)}">{out}</span>'
+        elif m_type == "link":
+            href = norm["href"]
+            if re.match(r"^https?://", href, re.I):
+                out = f'<a href="{html.escape(href, quote=True)}">{out}</a>'
+    return out
+
+
+def _render_ast_image(node: dict[str, Any]) -> str:
+    attrs = node_attrs(node)
+    src = _strip_illegal_xml_chars(attrs.get("src") or attrs.get("data") or "").strip()
+    if not _SAFE_DATA_IMAGE_RE.fullmatch(src):
+        raise AIError(
+            "invalid_image",
+            "Hình trong câu hỏi dùng URI chưa hợp lệ hoặc không an toàn khi xuất Moodle XML.",
+            http_status=422,
+        )
+    alt_raw = _strip_illegal_xml_chars(attrs.get("alt") or attrs.get("caption") or "").strip()
+    alt = html.escape(alt_raw, quote=True)
+    return f'<img src="{html.escape(src, quote=True)}" alt="{alt}"/>'
+
+
+def _render_ast_inline(node: Any, depth: int = 0) -> str:
+    if not isinstance(node, dict) or depth > 64:
+        return ""
+    kind = node.get("type")
+    if kind == "hardBreak":
+        return "<br/>"
+    if kind == "mathInline":
+        attrs = node_attrs(node)
+        latex = _strip_illegal_xml_chars(attrs.get("latex") or "").strip()
+        if not latex:
+            return ""
+        expr = _escape_math_body(latex)
+        return f"$${expr}$$" if attrs.get("display") else rf"\({expr}\)"
+    if kind == "text":
+        raw_text = node.get("text")
+        formatted = _format_plain_with_math_inline(raw_text if raw_text is not None else "")
+        return _apply_moodle_inline_marks(formatted, node.get("marks"))
+    if kind == "image":
+        return _render_ast_image(node)
+    return ""
+
+
+def _render_ast_children_or_unwrapped_p(children: list[Any], depth: int) -> str:
+    if (
+        len(children) == 1
+        and isinstance(children[0], dict)
+        and children[0].get("type") == "paragraph"
+    ):
+        p_children = children[0].get("content") or []
+        if isinstance(p_children, list):
+            return "".join(_render_ast_inline(c, depth + 1) for c in p_children)
+    return "".join(_render_ast_block(c, depth + 1) for c in children)
+
+
+def _render_ast_block(node: Any, depth: int = 0) -> str:
+    if not isinstance(node, dict) or depth > 64:
+        return ""
+    kind = node.get("type")
+    raw_children = node.get("content")
+    children = raw_children if isinstance(raw_children, list) else []
+    if kind == "doc":
+        return "".join(_render_ast_block(c, depth + 1) for c in children)
+    if kind == "paragraph":
+        inner = "".join(_render_ast_inline(c, depth + 1) for c in children)
+        return f"<p>{inner}</p>" if inner else ""
+    if kind == "heading":
+        raw_level = node_attrs(node).get("level")
+        level = min(6, max(1, raw_level)) if type(raw_level) is int else 2
+        inner = "".join(_render_ast_inline(c, depth + 1) for c in children)
+        return f"<h{level}>{inner}</h{level}>" if inner else ""
+    if kind == "blockquote":
+        inner = "".join(_render_ast_block(c, depth + 1) for c in children)
+        return f"<blockquote>{inner}</blockquote>" if inner else ""
+    if kind == "bulletList":
+        inner = "".join(_render_ast_block(c, depth + 1) for c in children)
+        return f"<ul>{inner}</ul>" if inner else ""
+    if kind == "orderedList":
+        raw_start = node_attrs(node).get("start")
+        start = raw_start if type(raw_start) is int and 1 <= raw_start <= 10000 else 1
+        inner = "".join(_render_ast_block(c, depth + 1) for c in children)
+        if not inner:
+            return ""
+        start_attr = f' start="{start}"' if start != 1 else ""
+        return f"<ol{start_attr}>{inner}</ol>"
+    if kind == "listItem":
+        inner = _render_ast_children_or_unwrapped_p(children, depth)
+        return f"<li>{inner}</li>" if inner else ""
+    if kind == "codeBlock":
+        code_parts: list[str] = []
+        for c in children:
+            if isinstance(c, dict) and c.get("type") == "hardBreak":
+                code_parts.append("<br/>")
+            elif isinstance(c, dict):
+                code_parts.append(
+                    html.escape(_strip_illegal_xml_chars(c.get("text") or ""), quote=False)
+                )
+        return f"<pre><code>{''.join(code_parts)}</code></pre>"
+    if kind == "horizontalRule":
+        return "<hr/>"
+    if kind == "image":
+        return _render_ast_image(node)
+    if kind == "table":
+        rows_html = "".join(_render_ast_block(c, depth + 1) for c in children)
+        return (
+            f'<table border="1" cellpadding="4" cellspacing="0"><tbody>{rows_html}</tbody></table>'
+            if rows_html
+            else ""
+        )
+    if kind == "tableRow":
+        cells_html = "".join(_render_ast_block(c, depth + 1) for c in children)
+        return f"<tr>{cells_html}</tr>" if cells_html else ""
+    if kind in {"tableHeader", "tableCell"}:
+        tag = "th" if kind == "tableHeader" else "td"
+        attrs = node_attrs(node)
+        span_attrs = ""
+        for key in ("colspan", "rowspan"):
+            val = attrs.get(key)
+            if type(val) is int and val > 1:
+                span_attrs += f' {key}="{val}"'
+        inner = _render_ast_children_or_unwrapped_p(children, depth)
+        return f"<{tag}{span_attrs}>{inner}</{tag}>"
+    return _render_ast_inline(node, depth)
+
+
+def _should_use_rich_doc(plain_text: str, doc: dict[str, Any]) -> bool:
+    if not isinstance(doc, dict) or not doc:
+        return False
+    if not plain_text.strip() or _doc_has_block_markup(doc):
+        return True
+    try:
+        projected = str(project(_strip_empty_text_nodes(doc), []) or "")
+        return _norm_ws(projected) == _norm_ws(plain_text)
+    except Exception:
+        return False
+
+
+def _render_field_or_doc_html(plain_text: str, doc: dict[str, Any] | None) -> str:
+    if doc is not None and _should_use_rich_doc(plain_text, doc):
+        rich_html = _render_ast_block(doc)
+        if rich_html:
+            return rich_html
+    return _text_to_moodle_html(plain_text)
+
+
+def _render_moodle_field_html(obj: dict[str, Any], text_field: str, *doc_fields: str) -> str:
+    plain_text = str(obj.get(text_field) or "").strip()
+    doc = _pick_doc(obj, *doc_fields)
+    return _render_field_or_doc_html(plain_text, doc)
+
+
 def _render_question_context_html(
     exam: dict[str, Any],
     question: dict[str, Any],
@@ -286,17 +564,13 @@ def _render_question_context_html(
             or passage.get("passageLead")
             or ""
         ).strip()
-        if not p_text and isinstance(passage.get("richDoc"), dict):
-            try:
-                p_text = str(project(passage["richDoc"], []) or "").strip()
-            except Exception:
-                p_text = ""
-        if p_title or p_text:
+        p_doc = _pick_doc(passage, "richDoc")
+        p_body_html = _render_field_or_doc_html(p_text, p_doc)
+        if p_title or p_body_html:
             inner = ""
             if p_title:
                 inner += f"<p><strong>{_format_plain_with_math_inline(p_title)}</strong></p>"
-            if p_text:
-                inner += _text_to_moodle_html(p_text)
+            inner += p_body_html
             blocks.append(f"<blockquote>{inner}</blockquote>")
     if isinstance(question.get("table"), dict):
         table_html = _render_table_html(question["table"])
@@ -311,9 +585,9 @@ def _render_question_context_html(
 
 def _render_general_feedback_html(question: dict[str, Any]) -> str:
     parts: list[str] = []
-    explanation = _question_text(question, "explanation", "explanationDoc")
-    if explanation:
-        parts.append(_text_to_moodle_html(explanation))
+    explanation_html = _render_moodle_field_html(question, "explanation", "explanationDoc")
+    if explanation_html:
+        parts.append(explanation_html)
     steps = question.get("solutionSteps")
     if isinstance(steps, list):
         clean_steps = [str(s).strip() for s in steps if s is not None and str(s).strip()]
@@ -487,6 +761,7 @@ def _render_mcq_question(
     question: dict[str, Any],
     context_html: str,
     stem: str,
+    stem_html: str,
     points: float,
     feedback_html: str,
     tags_xml: str,
@@ -500,7 +775,7 @@ def _render_mcq_question(
             http_status=422,
         )
     ans_idx = _resolve_mcq_answer_index(question, options, idx)
-    q_html = context_html + _text_to_moodle_html(stem)
+    q_html = context_html + stem_html
     choices = [(opt, 100 if i == ans_idx else 0) for i, opt in enumerate(options)]
     return _single_choice_xml(idx, stem, q_html, points, feedback_html, tags_xml, choices)
 
@@ -551,6 +826,7 @@ def _render_truefalse_question(
     question: dict[str, Any],
     context_html: str,
     stem: str,
+    stem_html: str,
     points: float,
     feedback_html: str,
     tags_xml: str,
@@ -564,7 +840,7 @@ def _render_truefalse_question(
             http_status=422,
         )
     truths = _resolve_truefalse_truths(question, len(options), idx)
-    q_html = context_html + _text_to_moodle_html(stem)
+    q_html = context_html + stem_html
     if question.get("scoringMode") == "cv7991_graduated":
         statements = "".join(
             f"<li>{_format_plain_with_math_inline(option)}</li>" for option in options
@@ -616,12 +892,13 @@ def _render_short_question(
     question: dict[str, Any],
     context_html: str,
     stem: str,
+    stem_html: str,
     points: float,
     feedback_html: str,
     tags_xml: str,
 ) -> str:
     variants = _extract_short_variants(question, idx)
-    q_html = context_html + _text_to_moodle_html(stem)
+    q_html = context_html + stem_html
     answer_nodes = [
         (
             '    <answer fraction="100" format="moodle_auto_format">\n'
@@ -656,18 +933,21 @@ def _render_essay_graderinfo_html(question: dict[str, Any], points: float) -> st
             if not isinstance(item, dict):
                 continue
             step_text = str(item.get("text") or item.get("criterion") or "").strip()
-            if not step_text and isinstance(item.get("richDoc"), dict):
-                try:
-                    step_text = str(project(item["richDoc"], []) or "").strip()
-                except Exception:
-                    step_text = ""
+            step_doc = _pick_doc(item, "richDoc")
+            if step_doc is not None and _should_use_rich_doc(step_text, step_doc):
+                step_html = _render_ast_block(step_doc)
+                if step_html.startswith("<p>") and step_html.endswith("</p>"):
+                    inner_p = step_html[3:-4]
+                    if "</p>" not in inner_p:
+                        step_html = inner_p
+                if not step_html:
+                    step_html = _format_plain_with_math_inline(step_text)
+            else:
+                step_html = _format_plain_with_math_inline(step_text)
             step_pts = _parse_points(item.get("points"), default=0.0)
             pts_label = format_points_vi(round(step_pts * 100)) if step_pts > 0 else ""
-            if step_text or pts_label:
-                rows.append(
-                    f"<tr><td>{_format_plain_with_math_inline(step_text)}</td>"
-                    f"<td>{html.escape(pts_label)}</td></tr>"
-                )
+            if step_html or pts_label:
+                rows.append(f"<tr><td>{step_html}</td><td>{html.escape(pts_label)}</td></tr>")
         if rows:
             parts.append(
                 "<p><strong>Hướng dẫn chấm và barem điểm "
@@ -687,11 +967,12 @@ def _render_essay_question(
     question: dict[str, Any],
     context_html: str,
     stem: str,
+    stem_html: str,
     points: float,
     feedback_html: str,
     tags_xml: str,
 ) -> str:
-    q_html = context_html + _text_to_moodle_html(stem)
+    q_html = context_html + stem_html
     grader_html = _render_essay_graderinfo_html(question, points)
     return (
         '  <question type="essay">\n'
@@ -771,8 +1052,9 @@ def export_exam_moodle_xml(
                 http_status=422,
             )
         q_type = _normalize_qtype(raw_q.get("type"))
-        stem = _question_text(raw_q, "stem", "richDoc")
-        if not stem:
+        stem = _question_text(raw_q, "stem", "richDoc", "stemDoc")
+        stem_html = _render_moodle_field_html(raw_q, "stem", "richDoc", "stemDoc")
+        if not stem and not stem_html:
             raise AIError(
                 "invalid_question",
                 f"Câu {idx} bị trống nội dung câu hỏi.",
@@ -786,25 +1068,25 @@ def export_exam_moodle_xml(
         if q_type == "mcq":
             blocks.append(
                 _render_mcq_question(
-                    idx, raw_q, context_html, stem, points, feedback_html, tags_xml
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
         elif q_type == "truefalse":
             blocks.append(
                 _render_truefalse_question(
-                    idx, raw_q, context_html, stem, points, feedback_html, tags_xml
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
         elif q_type == "short":
             blocks.append(
                 _render_short_question(
-                    idx, raw_q, context_html, stem, points, feedback_html, tags_xml
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
         else:
             blocks.append(
                 _render_essay_question(
-                    idx, raw_q, context_html, stem, points, feedback_html, tags_xml
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
 
