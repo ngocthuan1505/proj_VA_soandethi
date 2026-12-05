@@ -671,6 +671,8 @@ class GeminiModel:
                         http_status=response.status_code,
                     )
             raw = json.loads(data)
+            if not isinstance(raw, dict):
+                raise AIError("invalid_response", "Gemini trả dữ liệu sai cấu trúc.")
             response_file = f"call-{index:02}-response.json"
             self.log.write(response_file, _redact_log(raw, self.key_pool.keys))
             if is_vertex:
@@ -753,6 +755,8 @@ class GeminiModel:
                     "usage": raw.get("usageMetadata", {}),
                 }
             choices = raw.get("choices", [])
+            if not isinstance(choices, list) or any(not isinstance(c, dict) for c in choices):
+                raise AIError("invalid_response", "Danh sách phản hồi Gemini không hợp lệ.")
             if len(choices) != 1 or choices[0].get("finish_reason") not in {"stop", "tool_calls"}:
                 raise AIError("incomplete_response", "Gemini chưa hoàn tất phản hồi.")
             source_message = choices[0].get("message")
@@ -832,6 +836,17 @@ class GeminiModel:
                 "provider_unavailable",
                 "Không kết nối được Gemini: " + str(redact_secrets(str(exc), self.key_pool.keys)),
             ) from None
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError):
+            self.log.emit(
+                "model_end",
+                modelCall=index,
+                purpose=purpose,
+                model=actual_model,
+                ok=False,
+                seconds=round(time.perf_counter() - started, 6),
+                keySlot=slot + 1,
+            )
+            raise AIError("invalid_response", "Gemini trả dữ liệu sai cấu trúc.") from None
         except BaseException:
             self.log.emit(
                 "model_end",

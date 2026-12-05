@@ -348,3 +348,19 @@ def test_saved_answer_rejects_wrong_type_instead_of_using_mcq_placeholder(questi
 
     with pytest.raises(AIError):
         saved_answer(question)
+
+
+def test_find_gdpt2018_outdated_terms_distinguishes_phan_so_phuc_tap_from_so_phuc():
+    from mach_backend.ai_questions import find_gdpt2018_outdated_terms
+
+    assert (
+        find_gdpt2018_outdated_terms(
+            "Tính giá trị của biểu thức chứa các phân số phức tạp hơn.",
+            subject="Toán",
+            grade="5",
+        )
+        == []
+    )
+    assert find_gdpt2018_outdated_terms(
+        "Tính môđun số phức z = 3 + 4i.", subject="Toán", grade="12"
+    ) == ["môđun số phức"]
