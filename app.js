@@ -791,7 +791,7 @@ async function openSingleSolution(e,q,slot){
  const controller=new AbortController();bulkSolutionController=controller;pendingMatrixDraft=null;
  startSolutionChat(e.id,`Giải chi tiết Câu ${e.questions.indexOf(q)+1}`);
  try{
-  const draft=await buildMatrixActionDraft(mvpContext,{action:'generate-solution',exam:e,questionId:q.id,slot},{signal:controller.signal,onProgress:event=>publishSolutionProgress(e.id,event)});
+  const draft=await buildMatrixActionDraft(mvpContext,{action:'generate-solution',exam:e,questionId:q.id,slot},{signal:controller.signal,onProgress:event=>publishSolutionProgress(e.id,{...event,questionNumber:e.questions.indexOf(q)+1})});
   pendingMatrixDraft=draft;
   publishSolutionProgress(e.id,{running:false,ready:true,stage:'ready',message:'Đã tạo lời giải. Bấm “Xem lời giải chờ duyệt” để xem và áp dụng.'});
  }catch(error){
@@ -808,7 +808,7 @@ async function openBulkSolutions(){
  startSolutionChat(examId,'Giải chi tiết toàn bộ đề');
  try{
   const draft=await buildBulkSolutionDraft(mvpContext,{signal:controller.signal,onStage:event=>publishSolutionProgress(examId,{...event,message:`Câu ${event.questionNumber}: ${event.message}`}),onProgress:progress=>{
-   publishSolutionProgress(examId,{stage:'progress',message:`Đã xử lý ${progress.completed}/${progress.total} câu · Có kết quả: ${progress.generated} · Lỗi: ${progress.failed} · Bỏ qua: ${progress.skipped}${progress.current?` · Đang giải câu ${progress.current}`:''}`});
+   publishSolutionProgress(examId,{...progress,stage:'progress',message:`Đã xử lý ${progress.completed}/${progress.total} câu · Có kết quả: ${progress.generated} · Lỗi: ${progress.failed} · Bỏ qua: ${progress.skipped}${progress.current?` · Đang giải câu ${progress.current}`:''}`});
   }});
   pendingMatrixDraft=draft.changes.length?draft:null;
   for(const failure of draft.bulk.failures)publishSolutionProgress(examId,{stage:'error',message:`Câu ${failure.ordinal+1}: ${failure.message}`});
