@@ -3,6 +3,7 @@ import {documentPages,selectedDocumentPages} from './assistant-sources.js';
 import {classifySourceOrigin} from './citation-context.js';
 import {citationItemFromEvidence} from './citation-popover.js';
 import {mountStudioPanel,isStudioTabActive,setStudioTabActive,closeStudioViewer} from './studio-panel.js';
+import {mountSourceSearch} from './notebook-search.js';
 
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -447,6 +448,7 @@ export function mountNotebookPanel(c){
  <div class="notebook-drop" tabindex="0" role="button" aria-label="Thêm hoặc thả tài liệu">Kéo và thả tài liệu vào đây<small>PDF, Word, PowerPoint, TXT, ảnh</small></div>
  <div class="notebook-source-tools"><button type="button" data-action="assistant-sources">Chọn trang &amp; tùy chọn</button><button type="button" data-note-select-all ${eligible.length&&usedCount<eligible.length?'':'disabled'}>Chọn tất cả</button><button type="button" data-note-clear-all ${usedCount?'':'disabled'}>Bỏ chọn</button></div>
  <div class="notebook-source-list">${docs.length?`${groupHTML('primary','Nguồn chính',primary,selected,e,editingPagesDocId)}${groupHTML('supplementary','Nguồn bổ sung',supplementary,selected,e,editingPagesDocId)}`:'<div class="notebook-empty" data-notebook-empty><p>Đề này chưa có nguồn nào.</p><div class="notebook-empty-actions"><button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Tải tài liệu</button></div></div>'}</div>`;
+ mountSourceSearch(panel,c);
 
  const sync=()=>{
   panel.hidden=!sourceTab;

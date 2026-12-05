@@ -1,0 +1,114 @@
+"""Tìm nguồn bằng LangSearch; khóa chỉ tồn tại trên backend."""
+
+import asyncio
+import hashlib
+import ipaddress
+import time
+import unicodedata
+from collections import OrderedDict
+
+import httpx
+from fastapi import HTTPException
+
+from mach_backend.ai_safety import load_local_secrets_env
+from mach_backend.web_sources import public_url
+
+_cache: OrderedDict[str, tuple[float, list[dict]]] = OrderedDict()
+_pending: dict[str, asyncio.Task] = {}
+SEARCH_TIMEOUT_SECONDS = 180
+
+
+async def search_langsearch(query: str) -> list[dict]:
+    key = load_local_secrets_env().get("langsearchApiKey", "")
+    if not key:
+        raise HTTPException(503, "Chưa cấu hình LANGSEARCH_API_KEY trên máy backend.")
+    query = " ".join(unicodedata.normalize("NFC", query).split())
+    cache_key = hashlib.sha256((key + "\0" + query.casefold()).encode()).hexdigest()
+    cached = _cache.get(cache_key)
+    if cached and cached[0] > time.monotonic():
+        _cache.move_to_end(cache_key)
+        return [dict(item) for item in cached[1]]
+    task = _pending.get(cache_key)
+    if task is None or task.get_loop() is not asyncio.get_running_loop():
+
+        async def fetch():
+            try:
+                results = await asyncio.wait_for(
+                    _request_langsearch(query, key), timeout=SEARCH_TIMEOUT_SECONDS
+                )
+            except TimeoutError:
+                raise HTTPException(
+                    504, "Tìm tài liệu đã quá 180 giây. Vui lòng thử lại."
+                ) from None
+            _cache[cache_key] = (time.monotonic() + (300 if results else 30), results)
+            _cache.move_to_end(cache_key)
+            while len(_cache) > 128:
+                _cache.popitem(last=False)
+            return results
+
+        task = asyncio.create_task(fetch())
+        _pending[cache_key] = task
+
+        def done(completed):
+            if _pending.get(cache_key) is completed:
+                _pending.pop(cache_key, None)
+            if not completed.cancelled():
+                completed.exception()  # Thu nhận lỗi kể cả khi người gọi đã rời trang.
+
+        task.add_done_callback(done)
+    return [dict(item) for item in await asyncio.shield(task)]
+
+
+async def _request_langsearch(query: str, key: str) -> list[dict]:
+    try:
+        async with httpx.AsyncClient(timeout=SEARCH_TIMEOUT_SECONDS, trust_env=False) as client:
+            response = await client.post(
+                "https://api.langsearch.com/v1/web-search",
+                headers={"Authorization": f"Bearer {key}"},
+                json={"query": query, "count": 30},
+            )
+        if response.status_code in (401, 403):
+            raise HTTPException(
+                503, "LangSearch từ chối khóa hoặc quyền truy cập. Quản trị viên cần kiểm tra khóa."
+            )
+        if response.status_code == 429:
+            raise HTTPException(
+                503, "LangSearch đang giới hạn lượt tìm kiếm. Vui lòng thử lại sau."
+            )
+        response.raise_for_status()
+        payload = response.json()
+        if str(payload.get("code")) != "200":
+            raise ValueError("LangSearch rejected request")
+        pages = payload.get("data", {}).get("webPages", {}).get("value", [])
+        if not isinstance(pages, list):
+            raise ValueError("Invalid search response")
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        raise HTTPException(
+            502, "Chưa nhận được kết quả hợp lệ từ LangSearch. Vui lòng thử lại."
+        ) from None
+    results = {}
+    for page in pages[:30]:
+        if not isinstance(page, dict):
+            continue
+        try:
+            target = public_url(str(page.get("url", "")))
+            try:
+                address = ipaddress.ip_address(target.host)
+            except ValueError:
+                address = None
+            if target.host == "localhost" or (address is not None and not address.is_global):
+                continue
+            url = str(target).split("#")[0]
+        except (HTTPException, ValueError):
+            continue
+        title = str(page.get("name") or "").strip()[:300]
+        if not title:
+            continue
+        results[url] = {
+            "title": title,
+            "url": url,
+            "snippet": str(page.get("snippet") or page.get("text") or page.get("summary") or "")[
+                :1000
+            ],
+        }
+    return list(results.values())
