@@ -34,14 +34,68 @@ function fromExam(e){
  return m;
 }
 export function generationRows(m){
- return m.rows.filter(r=>r.targets.some(num)).map(r=>({topic:r.topic,type:r.type||'mcq',...(r.choiceGroup?{choiceGroup:r.choiceGroup}:{}),points:num(r.points??(r.pointsQ4!=null?r.pointsQ4/4:0.25)),targets:[...r.targets.slice(0,3),num(r.targets[3])]}));
+ return m.rows.filter(r=>r.targets.some(num)).map(r=>({
+  topic:r.topic,
+  type:r.type||'mcq',
+  ...(r.choiceGroup?{choiceGroup:r.choiceGroup}:{}),
+  ...(r.scoringMode?{scoringMode:r.scoringMode}:{}),
+  ...(Array.isArray(r.subLevels||r.statementLevels)?{subLevels:clone(r.subLevels||r.statementLevels)}:{}),
+  points:num(r.points??(r.pointsQ4!=null?r.pointsQ4/4:0.25)),
+  targets:[...r.targets.slice(0,3),num(r.targets[3])],
+ }));
 }
 const point=r=>num(r.points??(r.pointsQ4!=null?r.pointsQ4/4:0.25));
+const rowGroup=r=>String(r?.choiceGroup||'').trim();
+const branchLabel=grp=>/^(?:nhánh|tự chọn)\b/iu.test(grp)?grp:'Nhánh '+grp;
 export function matrixSummary(m){
- const points=[0,0,0];let total=0;
- const counts=Object.fromEntries(types.map(([t])=>[t,0]));
- for(const r of m.rows){r.targets.forEach((n,i)=>{const p=num(n)*point(r);points[Math.min(i,2)]+=p;total+=p;counts[r.type]=(counts[r.type]||0)+num(n);});}
- return {total,points,counts,ratios:points.map(p=>total?p/total*100:0)};
+ const commonPoints=[0,0,0],bankPoints=[0,0,0];
+ const commonCounts=Object.fromEntries(types.map(([t])=>[t,0]));
+ const bankCounts=Object.fromEntries(types.map(([t])=>[t,0]));
+ const groups=new Map();
+ let commonTotal=0,commonCount=0,bankTotal=0,bankCount=0;
+ for(const r of m.rows){
+  const grp=rowGroup(r);
+  let bucket=null;
+  if(grp){
+   if(!groups.has(grp))groups.set(grp,{total:0,count:0,levelPoints:[0,0,0],typeCounts:Object.fromEntries(types.map(([t])=>[t,0]))});
+   bucket=groups.get(grp);
+  }
+  r.targets.forEach((n,i)=>{
+   const qCount=num(n),p=qCount*point(r),lvl=Math.min(i,2);
+   bankPoints[lvl]+=p;bankTotal+=p;bankCount+=qCount;
+   bankCounts[r.type]=(bankCounts[r.type]||0)+qCount;
+   if(bucket){
+    bucket.levelPoints[lvl]+=p;bucket.total+=p;bucket.count+=qCount;
+    bucket.typeCounts[r.type]=(bucket.typeCounts[r.type]||0)+qCount;
+   }else{
+    commonPoints[lvl]+=p;commonTotal+=p;commonCount+=qCount;
+    commonCounts[r.type]=(commonCounts[r.type]||0)+qCount;
+   }
+  });
+ }
+ if(!groups.size){
+  return {total:commonTotal,points:commonPoints,counts:commonCounts,ratios:commonPoints.map(p=>commonTotal?p/commonTotal*100:0)};
+ }
+ const trackNames=[...groups.keys()];
+ const tracks={};
+ let refName=trackNames[0],maxTrackTotal=-1;
+ for(const name of trackNames){
+  const g=groups.get(name);
+  tracks[name]=commonTotal+g.total;
+  if(g.total>maxTrackTotal){maxTrackTotal=g.total;refName=name;}
+ }
+ const ref=groups.get(refName);
+ const total=commonTotal+ref.total;
+ const effectiveCount=commonCount+ref.count;
+ const points=commonPoints.map((p,i)=>p+ref.levelPoints[i]);
+ const counts=Object.fromEntries(types.map(([t])=>[t,(commonCounts[t]||0)+(ref.typeCounts[t]||0)]));
+ const trackValues=Object.values(tracks);
+ const trackMismatch=trackValues.length>1&&trackValues.some(v=>Math.abs(v-trackValues[0])>.001);
+ return {
+  total,points,counts,ratios:points.map(p=>total?p/total*100:0),
+  effectiveCount,bankTotal,bankCount,bankCounts,commonTotal,commonCount,
+  tracks,trackNames,trackMismatch,hasBranches:true,
+ };
 }
 export function compareMatrix(m,e){
  const expected=new Map(),actual=new Map(),issues=[];
@@ -49,11 +103,14 @@ export function compareMatrix(m,e){
  for(const r of generationRows(m))r.targets.forEach((n,i)=>add(expected,JSON.stringify([r.topic,r.type,i,r.points]),num(n)));
  for(const q of e.questions||[])add(actual,JSON.stringify([q.topic,q.type,typeof q.level==='number'?q.level:LEVELS.indexOf(q.level),num(q.points??q.pointsQ4/4)]),1);
  for(const key of new Set([...expected.keys(),...actual.keys()])){const want=expected.get(key)||0,got=actual.get(key)||0;if(want!==got){const [topic,type,level,points]=JSON.parse(key);issues.push(`${topic} · ${types.find(t=>t[0]===type)?.[1]||type} · ${LEVELS[level]||'Chưa gán mức'} · ${fmt(points)} điểm: ${got}/${want}`);}}
- const actualPoints=(e.questions||[]).reduce((n,q)=>n+num(q.points),0),target=matrixSummary(m).total;
- if(Math.abs(actualPoints-target)>0.001)issues.push(`Tổng điểm ${fmt(actualPoints)}/${fmt(target)}`);
+ const summary=matrixSummary(m),actualPoints=(e.questions||[]).reduce((n,q)=>n+num(q.points),0),target=summary.hasBranches?summary.bankTotal:summary.total;
+ if(Math.abs(actualPoints-target)>.001)issues.push(`Tổng điểm ${fmt(actualPoints)}/${fmt(target)}`);
  return {ok:!issues.length,issues};
 }
 export function distribute(m){
+ if(m?.rows?.some(r=>rowGroup(r))){
+  throw Error('Ma trận phân nhánh (Chung + A/B) đang giữ cấu trúc tự chọn theo từng nhánh; hãy sửa trực tiếp số câu hoặc điểm từng dòng thay vì Phân bổ lại.');
+ }
  const validation=validateRatio(m.ratio);if(!validation.valid)throw Error(validation.message);
  const source=m.parts||{mcq:{count:12,points:.25},truefalse:{count:4,points:1},short:{count:6,points:.5},essay:{count:0,points:1}};
  const topicMap=new Map();for(const r of m.rows.filter(r=>r.topic.trim())){const key=r.chapter+'|'+r.topic,existing=topicMap.get(key);if(existing)existing.requirements=existing.requirements.map((v,i)=>v||r.requirements?.[i]||'');else topicMap.set(key,{chapter:r.chapter,topic:r.topic,requirements:clone(r.requirements||['','',''])});}const topics=[...topicMap.values()];
@@ -92,7 +149,7 @@ function styles(){if(document.getElementById('tm-styles'))return;const s=documen
 `;
  s.textContent+=`
 .tm-document-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 16px;border-bottom:1px solid var(--border,#dbe6f2);background:var(--bg-surface,#ffffff);color:var(--ink,#1a2b3c);min-height:58px;box-sizing:border-box;font:14.5px var(--font-ui,"Segoe UI",Arial,sans-serif)}
-.tm-document-name,.tm-header-actions,.tm-download{display:flex;align-items:center;gap:12px;min-width:0}.tm-document-name{flex:1}.tm-header-tag{cursor:pointer;border:1px solid var(--brand-border,#b6d4f0);font:inherit;background:var(--brand-soft,#e8f2fc);color:var(--brand,#0f4c81);border-radius:var(--radius-sm,7px);padding:5px 10px;font-size:13px;font-weight:600;white-space:nowrap}.tm-header-tag:hover{background:var(--bg-tint,#e5eff9)}.tm-document-name input{flex:1;min-width:80px;max-width:650px;font:600 17px var(--font-ui,"Segoe UI",sans-serif);color:var(--ink-strong,#0f1e2e);border:1px solid transparent;border-radius:6px;padding:6px 8px;background:transparent;text-overflow:ellipsis}.tm-document-name input:hover{border-color:var(--border-strong,#c2d4e8)}.tm-save-label{font-size:12px;color:var(--ink-muted,#4b6075);white-space:nowrap}.tm-header-actions{flex:none}.tm-document-header button,.tm-document-header summary{font:14px var(--font-ui,"Segoe UI",sans-serif);cursor:pointer}.tm-document-header svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}.tm-folder{display:grid;place-items:center;padding:8px;background:transparent;border:1px solid transparent;border-radius:8px;color:var(--ink-muted,#4b6075)}.tm-folder:hover{background:var(--bg-hover,#edf3fa);color:var(--ink-strong,#0f1e2e)}.tm-download{gap:0;border-radius:999px;background:var(--brand-soft,#e8f2fc);color:var(--brand,#0f4c81);border:1px solid var(--brand-border,#b6d4f0)}.tm-download-main{display:flex;gap:8px;align-items:center;border:0;background:transparent;color:inherit;font-weight:600;border-radius:999px 0 0 999px;padding:8px 15px!important;white-space:nowrap}.tm-download details{position:relative}.tm-download summary{display:grid;place-items:center;padding:9px 11px;border-left:1px solid var(--brand-border,#b6d4f0);list-style:none}.tm-download summary::-webkit-details-marker{display:none}.tm-download-menu{position:absolute;right:0;top:100%;width:400px;max-width:90vw;z-index:60;border:1px solid var(--border,#dbe6f2);background:var(--bg-surface,#ffffff);color:var(--ink,#1a2b3c);border-radius:12px;box-shadow:var(--shadow-md,0 10px 30px rgba(15,30,46,.16));padding:8px}.tm-download-menu>small{display:block;padding:6px 12px;color:var(--ink-muted,#4b6075);font-weight:600}.tm-download-menu button{display:flex;align-items:center;gap:12px;width:100%;background:transparent;border:0;border-radius:8px;text-align:left;padding:10px 12px!important;color:var(--ink,#1a2b3c)}.tm-download-menu button:hover{background:var(--bg-hover,#edf3fa)}.tm-download-menu button>span{flex:1;min-width:0}.tm-download-menu b,.tm-download-menu small{display:block;font-weight:500}.tm-download-menu small{font-size:12.5px;color:var(--ink-muted,#4b6075);margin-top:2px}.tm-download-menu hr{border:0;border-top:1px solid var(--border,#dbe6f2);margin:5px}.tm-editor-page{padding:0 16px 24px}.tm-editor-page .tm-controls{align-items:center;justify-content:space-between;gap:10px;margin:0 -16px;padding:12px 16px;background:var(--bg-elevated,#fafcff);border-bottom:1px solid var(--border,#dbe6f2)}.tm-control-fields{display:flex;align-items:center;flex:1 1 750px;gap:10px;flex-wrap:wrap;min-width:0}.tm-control-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-left:auto;flex:none}.tm-control-actions button{white-space:nowrap}.tm-editor-page .tm-tabs{margin:0 -16px 12px;padding:0 16px;background:var(--bg-surface,#ffffff)}.tm-row-type{display:block;color:var(--ink-muted,#4b6075);font-size:12px}.tm-unused{background:repeating-linear-gradient(135deg,var(--bg-surface,#ffffff),var(--bg-surface,#ffffff) 6px,var(--bg-subtle,#edf3fa) 6px,var(--bg-subtle,#edf3fa) 7px)}.tm-table .tm-point-cell{min-width:90px;width:90px}.tm-table .tm-number{box-sizing:border-box!important;min-width:80px!important;width:80px!important;padding:7px 9px!important;text-align:center;font-size:14.5px!important}.tm-table .tm-cell input{box-sizing:border-box;min-width:48px;max-width:100%;font-size:15px}.tm-allocation-table{min-width:1100px}.tm-allocation-table th:first-child{min-width:170px}.tm-allocation-table tfoot td{text-align:center;color:var(--brand,#0f4c81);font-weight:700}.tm-allocation-table tfoot td:first-child{text-align:left;color:var(--ink-strong,#0f1e2e)}.tm-level-label-0{color:var(--brand,#0f4c81)}.tm-level-label-1{color:var(--ok,#15803d)}.tm-level-label-2{color:var(--warn,#b45309)}
+.tm-document-name,.tm-header-actions,.tm-download{display:flex;align-items:center;gap:12px;min-width:0}.tm-document-name{flex:1}.tm-header-tag{cursor:pointer;border:1px solid var(--brand-border,#b6d4f0);font:inherit;background:var(--brand-soft,#e8f2fc);color:var(--brand,#0f4c81);border-radius:var(--radius-sm,7px);padding:5px 10px;font-size:13px;font-weight:600;white-space:nowrap}.tm-header-tag:hover{background:var(--bg-tint,#e5eff9)}.tm-document-name input{flex:1;min-width:80px;max-width:650px;font:600 17px var(--font-ui,"Segoe UI",sans-serif);color:var(--ink-strong,#0f1e2e);border:1px solid transparent;border-radius:6px;padding:6px 8px;background:transparent;text-overflow:ellipsis}.tm-document-name input:hover{border-color:var(--border-strong,#c2d4e8)}.tm-save-label{font-size:12px;color:var(--ink-muted,#4b6075);white-space:nowrap}.tm-header-actions{flex:none}.tm-document-header button,.tm-document-header summary{font:14px var(--font-ui,"Segoe UI",sans-serif);cursor:pointer}.tm-document-header svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}.tm-folder{display:grid;place-items:center;padding:8px;background:transparent;border:1px solid transparent;border-radius:8px;color:var(--ink-muted,#4b6075)}.tm-folder:hover{background:var(--bg-hover,#edf3fa);color:var(--ink-strong,#0f1e2e)}.tm-download{gap:0;border-radius:999px;background:var(--brand-soft,#e8f2fc);color:var(--brand,#0f4c81);border:1px solid var(--brand-border,#b6d4f0)}.tm-download-main{display:flex;gap:8px;align-items:center;border:0;background:transparent;color:inherit;font-weight:600;border-radius:999px 0 0 999px;padding:8px 15px!important;white-space:nowrap}.tm-download details{position:relative}.tm-download summary{display:grid;place-items:center;padding:9px 11px;border-left:1px solid var(--brand-border,#b6d4f0);list-style:none}.tm-download summary::-webkit-details-marker{display:none}.tm-download-menu{position:absolute;right:0;top:100%;width:400px;max-width:90vw;z-index:60;border:1px solid var(--border,#dbe6f2);background:var(--bg-surface,#ffffff);color:var(--ink,#1a2b3c);border-radius:12px;box-shadow:var(--shadow-md,0 10px 30px rgba(15,30,46,.16));padding:8px}.tm-download-menu>small{display:block;padding:6px 12px;color:var(--ink-muted,#4b6075);font-weight:600}.tm-download-menu button{display:flex;align-items:center;gap:12px;width:100%;background:transparent;border:0;border-radius:8px;text-align:left;padding:10px 12px!important;color:var(--ink,#1a2b3c)}.tm-download-menu button:hover{background:var(--bg-hover,#edf3fa)}.tm-download-menu button>span{flex:1;min-width:0}.tm-download-menu b,.tm-download-menu small{display:block;font-weight:500}.tm-download-menu small{font-size:12.5px;color:var(--ink-muted,#4b6075);margin-top:2px}.tm-download-menu hr{border:0;border-top:1px solid var(--border,#dbe6f2);margin:5px}.tm-editor-page{padding:0 16px 24px}.tm-editor-page .tm-controls{align-items:center;justify-content:space-between;gap:10px;margin:0 -16px;padding:12px 16px;background:var(--bg-elevated,#fafcff);border-bottom:1px solid var(--border,#dbe6f2)}.tm-control-fields{display:flex;align-items:center;flex:1 1 750px;gap:10px;flex-wrap:wrap;min-width:0}.tm-control-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-left:auto;flex:none}.tm-control-actions button{white-space:nowrap}.tm-editor-page .tm-tabs{margin:0 -16px 12px;padding:0 16px;background:var(--bg-surface,#ffffff)}.tm-row-type{display:block;color:var(--ink-muted,#4b6075);font-size:12px}.tm-branch-pill{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;border:1px solid var(--brand-border,#b6d4f0);background:var(--brand-soft,#e8f2fc);color:var(--brand,#0f4c81);font-size:11.5px;font-weight:600;vertical-align:middle;white-space:nowrap}.tm-unused{background:repeating-linear-gradient(135deg,var(--bg-surface,#ffffff),var(--bg-surface,#ffffff) 6px,var(--bg-subtle,#edf3fa) 6px,var(--bg-subtle,#edf3fa) 7px)}.tm-table .tm-point-cell{min-width:90px;width:90px}.tm-table .tm-number{box-sizing:border-box!important;min-width:80px!important;width:80px!important;padding:7px 9px!important;text-align:center;font-size:14.5px!important}.tm-table .tm-cell input{box-sizing:border-box;min-width:48px;max-width:100%;font-size:15px}.tm-allocation-table{min-width:1100px}.tm-allocation-table th:first-child{min-width:170px}.tm-allocation-table tfoot td{text-align:center;color:var(--brand,#0f4c81);font-weight:700}.tm-allocation-table tfoot td:first-child{text-align:left;color:var(--ink-strong,#0f1e2e)}.tm-level-label-0{color:var(--brand,#0f4c81)}.tm-level-label-1{color:var(--ok,#15803d)}.tm-level-label-2{color:var(--warn,#b45309)}
 @media(max-width:1000px){.tm-save-label{display:none}.tm-header-tag{display:none}.tm-document-header{gap:8px;padding:8px}.tm-document-name{gap:8px}.tm-document-name input{font-size:15px}.tm-header-actions{gap:8px}.tm-download-main{padding:8px 12px!important}.tm-document-header .mach-logo{flex:none}}
 `;
  s.textContent+=`
@@ -166,11 +223,19 @@ const ratioLabel=values=>values.map((v,i)=>`<span class="tm-ratio-text-${i}">${e
 const ratioBar=values=>{const safe=values.map(v=>Math.max(0,num(v))),total=safe.reduce((a,v)=>a+v,0);return `<div class="tm-ratio-bar" aria-hidden="true">${safe.map((v,i)=>`<i class="tm-ratio-color-${i}" style="flex:${total?v:1}"></i>`).join('')}</div>`;};
 export function structureMatches(m){
  const summary=matrixSummary(m);
+ if(summary.hasBranches){
+  return Math.abs(summary.total-10)<.001&&!summary.trackMismatch&&Object.values(summary.tracks).every(v=>Math.abs(v-10)<.001);
+ }
  return Math.abs(summary.total-10)<.001&&summary.ratios.every((v,i)=>Math.abs(v-Number(m.ratio[i]))<.005)&&validateRatio(m.ratio).valid&&types.every(([t])=>summary.counts[t]===num(m.parts?.[t]?.count))&&m.rows.every(r=>!r.targets.some(num)||Math.abs(point(r)-num(m.parts?.[r.type]?.points))<.001);
 }
 function statusChips(m){
- const s=matrixSummary(m),matches=structureMatches(m),label=matches?'Khớp cấu trúc':Math.abs(s.total-10)>.001?'Cần chỉnh tổng điểm':s.ratios.some((v,i)=>Math.abs(v-Number(m.ratio[i]))>=.005)?'Lệch tỉ lệ mục tiêu':'Chưa khớp cấu trúc';
- return `<div class="tm-status" aria-label="Tóm tắt ma trận"><span class="tm-status-ratio"><span class="tm-status-meter">${ratioBar(s.ratios)}</span><span>B ${fmt(s.ratios[0])}% · H ${fmt(s.ratios[1])}% · VD ${fmt(s.ratios[2])}%</span><span class="tm-status-target">(mục tiêu ${m.ratio.join('/')})</span></span><span>Tổng ${fmt(s.total)}/10 điểm</span><span class="${matches?'tm-ok':'tm-warning'}" data-tm-structure-status><svg viewBox="0 0 20 20" aria-hidden="true"><path d="${matches?'m4 10 4 4 8-9':'M10 2 1 18h18ZM10 7v5m0 2v1'}"/></svg>${label}</span></div>`;
+ const s=matrixSummary(m),matches=structureMatches(m);
+ const label=s.hasBranches
+  ?(matches?'Khớp cấu trúc':Math.abs(s.total-10)>.001?'Cần chỉnh tổng điểm':'Lệch điểm giữa các nhánh')
+  :(matches?'Khớp cấu trúc':Math.abs(s.total-10)>.001?'Cần chỉnh tổng điểm':s.ratios.some((v,i)=>Math.abs(v-Number(m.ratio[i]))>=.005)?'Lệch tỉ lệ mục tiêu':'Chưa khớp cấu trúc');
+ const ratioNote=s.hasBranches?`(${s.trackNames.length} nhánh ${s.trackNames.join('/')})`:`(mục tiêu ${m.ratio.join('/')})`;
+ const totalNote=s.hasBranches?` <small class="tm-muted">(kho ${fmt(s.bankTotal)}đ · ${s.trackNames.length} nhánh)</small>`:'';
+ return `<div class="tm-status" aria-label="Tóm tắt ma trận"><span class="tm-status-ratio"><span class="tm-status-meter">${ratioBar(s.ratios)}</span><span>B ${fmt(s.ratios[0])}% · H ${fmt(s.ratios[1])}% · VD ${fmt(s.ratios[2])}%</span><span class="tm-status-target">${ratioNote}</span></span><span>Tổng ${fmt(s.total)}/10 điểm${totalNote}</span><span class="${matches?'tm-ok':'tm-warning'}" data-tm-structure-status><svg viewBox="0 0 20 20" aria-hidden="true"><path d="${matches?'m4 10 4 4 8-9':'M10 2 1 18h18ZM10 7v5m0 2v1'}"/></svg>${label}</span></div>`;
 }
 function ratioMenu(m){const validation=validateRatio(m.ratio);return `${ratioBar(m.ratio)}<div class="tm-ratio-cards">${levels.map((l,i)=>`<label class="tm-ratio-card tm-ratio-color-${i}"><span>${l}</span><input type="number" min="0" max="100" step="any" data-tm-field="ratio-${i}" value="${esc(m.ratio[i]??'')}" aria-label="Tỉ lệ ${l}" aria-invalid="${!validation.valid}"></label>`).join('')}</div><div class="tm-presets">${[[40,30,30],[30,40,30],[40,40,20]].map(r=>btn('ratio',r.join('/'),`data-ratio="${r.join(',')}" aria-pressed="${r.every((v,i)=>v===Number(m.ratio[i]))}"`)).join('')}</div><p class="tm-ratio-error" role="status" data-ratio-error ${validation.valid?'hidden':''}>${esc(validation.message)}</p><p class="tm-menu-note">Tính theo điểm. Tham khảo tỉ lệ 40/30/30; phân bổ nguyên câu có thể tạo sai lệch nhỏ so với mục tiêu.</p>`;}
 function table(m){
@@ -179,10 +244,14 @@ function table(m){
  const counters=Object.fromEntries(types.map(([t])=>[t,0])),positions=new Map();
  m.rows.forEach((r,i)=>r.targets.forEach((n,l)=>{const refs=[];for(let k=0;k<num(n);k++)refs.push('C'+(++counters[r.type]));positions.set(i+'-'+l,refs.join(', '));}));
  const rows=m.rows.map((r,i)=>{
- const total=r.targets.reduce((a,n)=>a+num(n),0)*point(r);
- return `<tr><td>${esc(r.chapter||'Chủ đề')}</td><td>${esc(r.topic)}<small class="tm-row-type">${esc(types.find(t=>t[0]===r.type)?.[1]||'Nhiều lựa chọn')}</small></td>${used.map(([t])=>lvls.map((_,l)=>t===r.type?`<td class="tm-cell tm-level-${l}"><input type="number" min="0" max="100" value="${num(r.targets[l])}" data-row="${i}" data-level="${l}" aria-label="${esc(r.topic)} ${lvls[l]}"><small>${positions.get(i+'-'+l)||''}</small></td>`:'<td class="tm-unused"></td>').join('')).join('')}<td class="tm-point-cell"><input class="tm-number" type="number" inputmode="decimal" min="0.05" max="10" step="0.05" data-row="${i}" data-tm-row-field="points" value="${point(r)}" aria-label="Điểm mỗi câu ${esc(r.topic)}"></td><td>${fmt(total)}</td><td>${fmt(summary.total?total/summary.total*100:0)}</td></tr>`;
+ const total=r.targets.reduce((a,n)=>a+num(n),0)*point(r),grp=rowGroup(r);
+ return `<tr><td>${esc(r.chapter||'Chủ đề')}</td><td>${esc(r.topic)}${grp?`<span class="tm-branch-pill">${esc(branchLabel(grp))}</span>`:''}<small class="tm-row-type">${esc(types.find(t=>t[0]===r.type)?.[1]||'Nhiều lựa chọn')}</small></td>${used.map(([t])=>lvls.map((_,l)=>t===r.type?`<td class="tm-cell tm-level-${l}"><input type="number" min="0" max="100" value="${num(r.targets[l])}" data-row="${i}" data-level="${l}" aria-label="${esc(r.topic)} ${lvls[l]}"><small>${positions.get(i+'-'+l)||''}</small></td>`:'<td class="tm-unused"></td>').join('')).join('')}<td class="tm-point-cell"><input class="tm-number" type="number" inputmode="decimal" min="0.05" max="10" step="0.05" data-row="${i}" data-tm-row-field="points" value="${point(r)}" aria-label="Điểm mỗi câu ${esc(r.topic)}"></td><td>${fmt(total)}</td><td>${fmt(summary.total?total/summary.total*100:0)}</td></tr>`;
  }).join('');
- return `<div class="tm-scroll"><table class="tm-table tm-allocation-table"><thead><tr><th rowspan="2">Chương / chủ đề</th><th rowspan="2">Nội dung / đơn vị kiến thức</th>${used.map(([,label])=>`<th colspan="${lvls.length}">${label}</th>`).join('')}<th rowspan="2">Điểm/câu</th><th rowspan="2">Điểm</th><th rowspan="2">%</th></tr><tr>${used.map(()=>lvls.map((l,i)=>`<th class="tm-level-label-${i}">${l}</th>`).join('')).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">Tổng số câu: <span data-tm-total-count>${count}</span></th>${used.map(([t])=>lvls.map((_,l)=>`<th>${m.rows.filter(r=>r.type===t).reduce((a,r)=>a+num(r.targets[l]),0)}</th>`).join('')).join('')}<th></th><th>${fmt(summary.total)}</th><th>${summary.total?100:0}</th></tr><tr><td colspan="2">Số câu theo cấu trúc</td>${used.map(([t])=>`<td colspan="${lvls.length}">${summary.counts[t]||0}/${m.parts?.[t]?.count??summary.counts[t]??0} câu · ${fmt(m.rows.filter(r=>r.type===t).reduce((a,r)=>a+r.targets.reduce((b,n)=>b+num(n),0)*point(r),0))} điểm</td>`).join('')}<td colspan="3">${count} câu · ${fmt(summary.total)} điểm</td></tr></tfoot></table></div><p class="tm-muted">Sửa số trong ô để phân bổ câu. Đúng/Sai đếm theo câu 4 ý; mỗi câu được gán một mức nhận thức. Ô gạch chéo không dùng.</p>`;
+ const totalLabel=summary.hasBranches?`Tổng (lưu kho <span data-tm-total-count>${count}</span> câu)`:`Tổng số câu: <span data-tm-total-count>${count}</span>`;
+ const summaryRow=summary.hasBranches
+  ?`<tr><td colspan="2">Tổng mỗi hướng</td>${used.map(([t])=>`<td colspan="${lvls.length}">${summary.counts[t]||0} câu/hướng · kho ${summary.bankCounts[t]||0} câu · ${fmt(m.rows.filter(r=>r.type===t&&!rowGroup(r)).reduce((a,r)=>a+r.targets.reduce((b,n)=>b+num(n),0)*point(r),0)+(summary.trackNames[0]?m.rows.filter(r=>r.type===t&&rowGroup(r)===summary.trackNames[0]).reduce((a,r)=>a+r.targets.reduce((b,n)=>b+num(n),0)*point(r),0):0))} điểm</td>`).join('')}<td colspan="3">${summary.effectiveCount} câu · ${fmt(summary.total)} điểm/hướng · lưu kho ${summary.bankCount} câu · ${fmt(summary.bankTotal)} điểm</td></tr>`
+  :`<tr><td colspan="2">Số câu theo cấu trúc</td>${used.map(([t])=>`<td colspan="${lvls.length}">${summary.counts[t]||0}/${m.parts?.[t]?.count??summary.counts[t]??0} câu · ${fmt(m.rows.filter(r=>r.type===t).reduce((a,r)=>a+r.targets.reduce((b,n)=>b+num(n),0)*point(r),0))} điểm</td>`).join('')}<td colspan="3">${count} câu · ${fmt(summary.total)} điểm</td></tr>`;
+ return `<div class="tm-scroll"><table class="tm-table tm-allocation-table"><thead><tr><th rowspan="2">Chương / chủ đề</th><th rowspan="2">Nội dung / đơn vị kiến thức</th>${used.map(([,label])=>`<th colspan="${lvls.length}">${label}</th>`).join('')}<th rowspan="2">Điểm/câu</th><th rowspan="2">Điểm</th><th rowspan="2">%</th></tr><tr>${used.map(()=>lvls.map((l,i)=>`<th class="tm-level-label-${i}">${l}</th>`).join('')).join('')}</tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">${totalLabel}</th>${used.map(([t])=>lvls.map((_,l)=>`<th>${m.rows.filter(r=>r.type===t).reduce((a,r)=>a+num(r.targets[l]),0)}</th>`).join('')).join('')}<th></th><th>${fmt(summary.total)}</th><th>${summary.total?100:0}</th></tr>${summaryRow}</tfoot></table></div><p class="tm-muted">Sửa số trong ô để phân bổ câu. Đúng/Sai đếm theo câu 4 ý; mỗi câu được gán một mức nhận thức. Ô gạch chéo không dùng.</p>`;
 }
 function controls(m){
  ensureParts(m);const topics=new Set(m.rows.map(requirementKey));
@@ -205,7 +274,7 @@ function specs(m){
  return `<div class="tm-scroll"><table class="tm-table tm-specification-table"><colgroup><col style="width:17%"><col style="width:16%"><col><col style="width:7%">${used.map(()=>'<col style="width:9%">').join('')}<col style="width:5%"></colgroup><thead><tr><th>CHỦ ĐỀ</th><th>NỘI DUNG</th><th>YÊU CẦU CẦN ĐẠT</th><th class="tm-specs-center">MỨC</th>${used.map(([t,label])=>`<th class="tm-specs-center">${t==='mcq'?'TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN':t==='truefalse'?'TRẮC NGHIỆM ĐÚNG SAI':t==='short'?'TRẮC NGHIỆM TRẢ LỜI NGẮN':label.toLocaleUpperCase('vi-VN')}</th>`).join('')}<th class="tm-specs-center">SỐ CÂU</th></tr></thead><tbody>${rows}</tbody></table></div><p class="tm-muted">Bấm vào yêu cầu cần đạt để chỉnh sửa, sau đó chọn Lưu hoặc Hủy.</p>`;
 }
 function exams(m,state){const list=state.exams.filter(e=>e.teachingMatrixId===m.id);return `<div class="tm-exams">${list.map(e=>{const result=compareMatrix(m,e);return `<article class="tm-exam"><header>${btn('exam',esc(e.title),`data-id="${esc(e.id)}"`)}<span>${new Date(e.created||e.updated||Date.now()).toLocaleDateString('vi-VN')}</span></header><p>${e.questions.length} câu · ${result.ok?'✓ Khớp ma trận hiện tại':'⚠ Chưa khớp ma trận hiện tại'}</p><label><input type="checkbox" ${result.ok?'checked':''} disabled> Kiểm tra cấu trúc tự động</label>${result.issues.length?`<details><summary>Xem ${result.issues.length} chênh lệch</summary><ul>${result.issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''}</article>`;}).join('')||'<p class="tm-empty">Chưa có đề dùng ma trận này. Bấm Soạn đề theo ma trận để bắt đầu.</p>'}<p class="tm-muted">Đối chiếu với ma trận hiện tại. Mỗi đề cũng giữ bản ma trận tại thời điểm tạo.</p></div>`;}
-export function teachingPage(state){styles();const m=catalog(state).find(x=>x.id===activeId);if(!m)return library(state);return `<section class="tm-page tm-editor-page">${controls(m)}<nav class="tm-tabs" role="tablist">${[['matrix','Ma trận'],['specs','Bản đặc tả'],['exams',`Đề đã soạn (${state.exams.filter(e=>e.teachingMatrixId===m.id).length})`]].map(([id,label])=>btn('tab',label,`data-tab="${id}" role="tab" aria-selected="${tab===id}"`)).join('')}</nav>${statusChips(m)}${tab==='matrix'?table(m):tab==='specs'?specs(m):exams(m,state)}<p class="tm-muted" role="alert" data-tm-error></p></section>`;}
+export function teachingPage(state){styles();const m=catalog(state).find(x=>x.id===activeId);if(!m)return library(state);return `<section class="tm-page tm-editor-page" data-tm-active-id="${esc(m.id)}">${controls(m)}<nav class="tm-tabs" role="tablist">${[['matrix','Ma trận'],['specs','Bản đặc tả'],['exams',`Đề đã soạn (${state.exams.filter(e=>e.teachingMatrixId===m.id).length})`]].map(([id,label])=>btn('tab',label,`data-tab="${id}" role="tab" aria-selected="${tab===id}"`)).join('')}</nav>${statusChips(m)}${tab==='matrix'?table(m):tab==='specs'?specs(m):exams(m,state)}<p class="tm-muted" role="alert" data-tm-error></p></section>`;}
 async function save(){const m=selected(activeId);if(m)m.updated=Date.now();const label=document.querySelector('[data-tm-save]');if(label)label.textContent='Đang lưu…';try{await ctx.persist();if(label?.isConnected)label.textContent='✓ Đã lưu';return true;}catch(e){ctx.toast(e.message||'Chưa lưu được ma trận.');if(label?.isConnected)label.textContent='Chưa lưu được — thử lại';return false;}}
 function refreshMatrixAfterInput(root,m){
  const scopeCount=root.querySelector('[data-tm-scope-count]');
@@ -301,6 +370,6 @@ export async function handleTeachingAction(action,n){
  case 'tm-distribute':if(!validateRatio(m.ratio).valid)throw Error(validateRatio(m.ratio).message);{const allocation=distribute(m);await save();ctx.render();if(allocation.notice)ctx.toast(allocation.notice);}break;
  case 'tm-exam':ctx.openExam(n.dataset.id);break;
  case 'tm-export':await downloadMatrix(m,n.dataset.format||'docx',n.dataset.section||'all');break;
- case 'tm-generate':{if(n.disabled)return true;n.disabled=true;try{if(!m.rows.length||!generationRows(m).length)throw Error('Ma trận chưa có câu nào.');if(m.rows.some(r=>!r.topic.trim()))throw Error('Nhập đủ nội dung cho các dòng ma trận.');if(Math.abs(matrixSummary(m).total-10)>.001)throw Error('Cần phân bổ đủ 10 điểm trước khi soạn đề.');if(!validateRatio(m.ratio).valid)throw Error(validateRatio(m.ratio).message);validateMatrixRows(generationRows(m));if(!await save())return true;await ctx.generate({...clone(m),generationMatrix:generationRows(m)});}finally{if(n.isConnected)n.disabled=false;}break;}
+ case 'tm-generate':{if(n.disabled)return true;n.disabled=true;try{if(!m.rows.length||!generationRows(m).length)throw Error('Ma trận chưa có câu nào.');if(m.rows.some(r=>!r.topic.trim()))throw Error('Nhập đủ nội dung cho các dòng ma trận.');const summary=matrixSummary(m);if(Math.abs(summary.total-10)>.001)throw Error('Cần phân bổ đủ 10 điểm trước khi soạn đề.');if(summary.hasBranches&&(summary.trackMismatch||Object.values(summary.tracks).some(v=>Math.abs(v-10)>.001)))throw Error('Mỗi nhánh tự chọn cần có tổng hiệu lực đúng 10 điểm.');if(!validateRatio(m.ratio).valid)throw Error(validateRatio(m.ratio).message);validateMatrixRows(generationRows(m));if(!await save())return true;await ctx.generate({...clone(m),generationMatrix:generationRows(m)});}finally{if(n.isConnected)n.disabled=false;}break;}
  }return true;}catch(e){ctx.toast(e.message||'Chưa thực hiện được thao tác.');return true;}
 }
