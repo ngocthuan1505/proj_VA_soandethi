@@ -38,18 +38,22 @@ from mach_backend.word_export import (
     DRAFT_BANNER_TITLE,
     build_choice_track_plan,
     build_passages_catalog,
+    cell_span_value,
     export_docx,
     export_inputs,
     field_document,
     format_draft_warning,
     format_option_verdict_text,
     format_points_vi,
+    heading_level,
     image_bytes,
     inline_code_parts,
     match_question_warnings,
     math_parts,
+    node_attrs,
     normalize_draft_warnings,
     normalize_text_mark_attrs,
+    ordered_list_start,
     recipient_line,
     resolve_linked_data_labels,
     resolve_question_passage,
@@ -585,7 +589,7 @@ def rich(node, depth=0):
     kind = node.get("type")
     if kind == "text":
         text = inline_html(node.get("text"))
-        for mark in node.get("marks", []):
+        for mark in node.get("marks") or []:
             tag = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s"}.get(
                 mark.get("type")
             )
@@ -615,7 +619,7 @@ def rich(node, depth=0):
                 text = '<a href="' + html.escape(norm["href"], quote=True) + '">' + text + "</a>"
         return text
     if kind == "mathInline":
-        attrs = node.get("attrs", {})
+        attrs = node_attrs(node)
         return (
             '<span class="math" data-display="'
             + str(bool(attrs.get("display"))).lower()
@@ -628,7 +632,7 @@ def rich(node, depth=0):
     if kind == "horizontalRule":
         return "<hr>"
     if kind == "image":
-        attrs = node.get("attrs", {})
+        attrs = node_attrs(node)
         return _image_html(
             attrs.get("src") or attrs.get("data"),
             attrs.get("alt") or attrs.get("caption") or "",
@@ -637,10 +641,10 @@ def rich(node, depth=0):
     if kind == "codeBlock":
         parts = [
             "<br>" if child.get("type") == "hardBreak" else plain(child.get("text"))
-            for child in node.get("content", [])
+            for child in node.get("content") or []
         ]
         return f'<pre class="code-block"><code>{"".join(parts)}</code></pre>'
-    children = "".join(rich(n, depth + 1) for n in node.get("content", []))
+    children = "".join(rich(n, depth + 1) for n in node.get("content") or [])
     tag = {
         "paragraph": "p",
         "heading": "h3",
@@ -653,19 +657,17 @@ def rich(node, depth=0):
         "tableCell": "td",
         "tableHeader": "th",
     }.get(kind)
-    attrs = node.get("attrs", {})
+    attrs = node_attrs(node)
     if kind == "doc":
         return children
     if tag is None:
         raise AIError("unsupported_document", "Cấu trúc chưa xuất được: " + str(kind))
     if kind == "heading":
-        level = attrs.get("level", 2)
-        if type(level) is not int or not 1 <= level <= 6:
-            raise AIError("invalid_document", "Cấp tiêu đề chưa hợp lệ.")
-        tag = "h" + str(level)
+        tag = "h" + str(heading_level(attrs))
+    raw_align = attrs.get("textAlign")
     style = (
-        (' style="text-align:' + attrs["textAlign"] + '"')
-        if attrs.get("textAlign") in {"left", "center", "right", "justify"}
+        f' style="text-align:{raw_align}"'
+        if isinstance(raw_align, str) and raw_align in {"left", "center", "right", "justify"}
         else ""
     )
     if kind in {"paragraph", "heading"}:
@@ -676,7 +678,11 @@ def rich(node, depth=0):
             ("firstLine", "text-indent"),
         ):
             value = attrs.get(key)
-            if type(value) in (int, float) and -120 <= value <= 240:
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and -120 <= value <= 240
+            ):
                 extra.append(f"{css}:{value}px")
         for key, css in (
             ("spaceBefore", "margin-top"),
@@ -684,7 +690,7 @@ def rich(node, depth=0):
             ("lineHeight", "line-height"),
         ):
             value = attrs.get(key)
-            if type(value) in (int, float) and 0 <= value <= 96:
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 96:
                 extra.append(f"{css}:{value}" + ("" if key == "lineHeight" else "px"))
         for key, css in (
             ("keepNext", "break-after"),
@@ -693,22 +699,16 @@ def rich(node, depth=0):
         ):
             if attrs.get(key):
                 extra.append(css + (":page" if key == "breakBefore" else ":avoid"))
-        if "widowControl" in attrs:
+        if attrs.get("widowControl") is not None:
             extra.append("orphans:2;widows:2" if attrs["widowControl"] else "orphans:1;widows:1")
         if extra:
             style = (style[:-1] + ";" if style else ' style="') + ";".join(extra) + '"'
     spans = ""
     if kind == "orderedList":
-        start = attrs.get("start", 1)
-        if type(start) is not int or not 1 <= start <= 10000:
-            raise AIError("invalid_document", "Số bắt đầu danh sách chưa hợp lệ.")
-        spans += f' start="{start}"'
+        spans += f' start="{ordered_list_start(attrs)}"'
     if kind in {"tableCell", "tableHeader"}:
         for key in ("colspan", "rowspan"):
-            value = attrs.get(key, 1)
-            if type(value) is not int or not 1 <= value <= 200:
-                raise AIError("invalid_table", "Ô gộp chưa hợp lệ.")
-            spans += f' {key}="{value}"'
+            spans += f' {key}="{cell_span_value(attrs, key, 200)}"'
     return f"<{tag}{style}{spans}>{children}</{tag}>" if tag else children
 
 
