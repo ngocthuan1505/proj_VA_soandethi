@@ -1,6 +1,23 @@
 import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, matrix, uid} from './core.js';
 import {richTextHTML} from './math-content.js';
-import {documentPlain} from './rich-document.js';
+import {documentPlain, renderRichDocument} from './rich-document.js';
+
+const BANK_STRUCTURED_NODES = new Set([
+  'table',
+  'bulletList',
+  'orderedList',
+  'codeBlock',
+  'blockquote',
+  'heading',
+]);
+
+function renderBankStemHTML(q) {
+  const nodes = Array.isArray(q?.richDoc?.content) ? q.richDoc.content : null;
+  if (nodes && nodes.some((node) => BANK_STRUCTURED_NODES.has(node?.type))) {
+    return renderRichDocument(q.richDoc);
+  }
+  return richTextHTML(q?.stem || '(Chưa có nội dung)');
+}
 
 const LEVEL_COLORS = ['#0f4c81', '#1e78c8', '#d97706', '#dc2626'];
 const LEVEL_SHORT = ['NB', 'TH', 'VD', 'VDC'];
@@ -191,6 +208,27 @@ function ensureVipStyles() {
       background: var(--bg-subtle, #edf3fa);
       border: 1px solid var(--border, var(--line, #dbe6f2));
       font-size: 13px;
+    }
+    .qbank-stem table,
+    .qb-preview-section table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 6px 0;
+      font-size: 12.5px;
+    }
+    .qbank-stem th,
+    .qbank-stem td,
+    .qb-preview-section th,
+    .qb-preview-section td {
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      padding: 4px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .qbank-stem th,
+    .qb-preview-section th {
+      background: var(--bg-subtle, #edf3fa);
+      font-weight: 600;
     }
     .qb-preview-foot {
       margin-top: auto;
@@ -1014,9 +1052,9 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
           </div>
         </div>
         ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
-        <div class="qbank-stem read-formula">${richTextHTML(q.stem || '(Chưa có nội dung)')}</div>
+        <div class="qbank-stem read-formula">${renderBankStemHTML(q)}</div>
         ${thumbImg ? `<div class="qbank-thumb-wrap"><img class="qbank-thumb" src="${esc(thumbImg.data)}" alt="${esc(thumbImg.caption || 'Hình câu hỏi')}"></div>` : ''}
-        ${opts.length ? `<div class="qbank-options">${opts.map((opt, idx) => `<div class="qbank-opt"><b>${String.fromCharCode(65 + idx)}.</b> ${richTextHTML(opt)}</div>`).join('')}</div>` : ''}
+        ${opts.length ? `<div class="qbank-options">${opts.map((opt, idx) => `<div class="qbank-opt"><b>${qType === 'truefalse' ? `${String.fromCharCode(97 + idx)})` : `${String.fromCharCode(65 + idx)}.`}</b> ${richTextHTML(opt)}</div>`).join('')}</div>` : ''}
         ${tags.length ? `<div class="qbank-tags">${tags.map((t) => `<span class="qbank-tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       </article>`;
     })
@@ -1752,7 +1790,7 @@ export function renderBankPreviewDrawerHTML(item) {
     ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
     <div class="qb-preview-section">
       <div class="qb-preview-label">Đề bài</div>
-      <div class="read-formula">${richTextHTML(q.stem || '(Chưa có nội dung)')}</div>
+      <div class="read-formula">${renderBankStemHTML(q)}</div>
       ${thumbImg ? `<div class="qbank-thumb-wrap"><img class="qbank-thumb" src="${esc(thumbImg.data)}" alt="${esc(thumbImg.caption || 'Hình câu hỏi')}"></div>` : ''}
     </div>
     ${answerBlockHTML}
