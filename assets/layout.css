@@ -2596,6 +2596,7 @@ dialog#dialog:has(.er-shell) .modal-body { background: var(--bg-canvas); }
   background: var(--bg-canvas);
   margin-bottom: 6px;
 }
+#rubric-sum-status.is-mismatch { color: var(--danger, #b91c1c); font-weight: 600; }
 
 .source-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .source-controls select { width: auto; min-width: 120px; }
