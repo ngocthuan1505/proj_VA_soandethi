@@ -153,6 +153,7 @@ function send(ctx,key,record,saved=Promise.resolve()){
 }
 export function hasStateConflict(){return active.stateConflict;}
 export function hasPendingWrites(){return active.pending.size>0;}
+export function hasRemoteState(){return active.revision>0&&active.baseState!==null;}
 export async function syncLatestRemoteStateIfClean(){
  const ctx=active;
  if(ctx.pending.has('state')||ctx.stateConflict)return {updated:false};

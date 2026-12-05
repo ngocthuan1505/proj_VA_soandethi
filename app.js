@@ -117,13 +117,16 @@ function syncHomeUrl(mode){
 function restoreNavigation(){
  if(!state)return;
  flushEditor();
+ const prevCurrent=state.current;
  const navigation=history.state?.examakerNavigation;
  if(navigation?.examId&&state.exams.some(e=>e.id===navigation.examId))state.current=navigation.examId;
+ const currentChanged=state.current!==prevCurrent;
  viewMode=detectInitialViewMode();
  activeRailNav=viewMode==='home'?'design-home':viewMode==='teaching-tools'?'design-teaching-tools':'design-workspace';
  selected=null;selection=null;
  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
- persist().catch(()=>{});render();
+ if(currentChanged||!db.hasRemoteState?.()||db.hasPendingWrites?.())persist().catch(()=>{});
+ render();
 }
 function ensureWorkspaceVoiceButton(){
  const form=$('#chat-form'),bottom=form?.querySelector('.compose-bottom'),input=$('#chat-input');
@@ -187,10 +190,14 @@ function saveStateKey(){
  return db.hasPendingWrites()?'pending':'saved';
 }
 function updateSaveBadges(label=saveStatusLabel(),stateKey=saveStateKey()){
+ const conflict=stateKey==='conflict';
  document.querySelectorAll('[data-save-status]').forEach(node=>{
   node.textContent=label;
   const badge=node.closest('.saved');
-  if(badge)badge.dataset.saveState=stateKey;
+  if(badge){
+   badge.dataset.saveState=stateKey;
+   if(badge.classList.contains('saved'))badge.title=conflict?'Có bản mới ở cửa sổ khác · Bấm để chọn bản tiếp tục hoặc gộp sửa đổi':'Đã lưu tự động · Bấm để xem lịch sử khôi phục';
+  }
  });
 }
 window.addEventListener('online',async()=>{
@@ -452,7 +459,7 @@ function render(){ensureFinalEditorStyles();const e=ensureBlocks(exam());if(!['o
   <div class="mvp-document">
    <a class="mach-logo" href="#home" data-action="design-home" aria-label="Soạn đề thi · Bàn soạn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13c0-4.2 3.8-7 8.8-7 3.6 0 6.2 1.8 6.8 4.4l2.9-1.7c.3-.2.7.1.6.4-.5 2-1.4 3.4-2.8 4.2-.8 2.4-3.7 3.7-7.7 3.7C6.6 17 3 15.6 3 13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11.8" r="1" fill="currentColor"/><path d="M4 19.2c2.2 1.1 4.4 1.1 6.6 0s4.4-1.1 6.6 0c1.1.5 2 .7 2.8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></a>
    ${viewMode!=='workspace'?'<span class="home-brand-label">Cá Voi Xanh · Soạn đề</span>':`<input class="header-title" maxLength="180" value="${esc(e.title)}" data-exam-field="title" aria-label="Tên tài liệu">
-   <span class="saved" data-save-state="${esc(saveStateKey())}" data-action="history" role="button" tabindex="0" title="Đã lưu tự động · Bấm để xem lịch sử khôi phục"><span data-save-status>${esc(saveLabel)}</span></span>
+   <span class="saved" data-save-state="${esc(saveStateKey())}" data-action="history" role="button" tabindex="0" title="${saveStateKey()==='conflict'?'Có bản mới ở cửa sổ khác · Bấm để chọn bản tiếp tục hoặc gộp sửa đổi':'Đã lưu tự động · Bấm để xem lịch sử khôi phục'}"><span data-save-status>${esc(saveLabel)}</span></span>
    <select id="workflow-status-select" class="workflow-status-select" data-wf="${esc(wf)}" aria-label="Trạng thái quy trình đề">${Object.entries(WORKFLOW_STATUS_LABELS).map(([k,lbl])=>`<option value="${k}" ${wf===k?'selected':''}>${lbl}</option>`).join('')}</select>`}
   </div>
   <nav class="design-rail" aria-label="Không gian làm việc">${railItems}</nav>
@@ -1414,7 +1421,10 @@ async function handleAction(a,n){
   showQuotes();
   break;
  }
- case 'history':showHistory();break;
+ case 'history':
+  if(n?.classList?.contains('saved')&&db.hasStateConflict()){await handleAction('save-conflict',n);break;}
+  showHistory();
+  break;
  case 'rename-history':{const h=e.history.find(x=>x.id===n.dataset.id);if(!h)break;modal('Đặt tên mốc lịch sử',`<form id="history-rename-form" data-id="${esc(h.id)}"><label>Tên mốc (Bản đề ${h.revision})</label><input name="label" value="${esc(h.label)}" required maxlength="140">${foot(button('history','Quay lại')+'<button type="submit" class="primary">Lưu tên mốc</button>')}</form>`);break;}
  case 'restore':{const h=e.history.find(h=>h.id===n.dataset.id);pending={type:'restore',id:h.id};modal('Xem bản đề '+h.revision,`<h3>${esc(h.state.title)}</h3><p class="hint">${esc(h.label)} · ${date(h.at)}</p>${h.state.questions.map((q,i)=>`<div class="small-card"><b>Câu ${i+1} · v${q.v}</b><div class="read-formula">${richTextHTML(q.stem)}</div></div>`).join('')}${foot(button('apply-restore','Khôi phục bản này','primary'))}`);break;}
  case 'apply-restore':{const h=e.history.find(h=>h.id===pending?.id);if(!h)return;change('Khôi phục bản đề '+h.revision,target=>{const next=clone(h.state);for(const k of Object.keys(target)){if(k!=='history'&&k!=='undo'&&k!=='redo'&&!(k in next))delete target[k];}Object.assign(target,next);});selection=null;pending=null;dialog.close();break;}
