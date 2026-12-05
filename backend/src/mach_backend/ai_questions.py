@@ -25,6 +25,17 @@ from mach_backend.ai_contract import (
 )
 
 MAX_MATRIX_QUESTIONS = 60
+SOLUTION_GUIDANCE = (
+    " Trả hai mức lời giải khác nhau: explanation tóm tắt ý chính và kết quả trong 1–2 câu; "
+    "solutionSteps là 3–6 bước hướng dẫn học sinh (bài đơn giản ít nhất 2, tối đa 12). "
+    "Mỗi bước nêu việc làm, công thức/kiến thức áp dụng, lý do và kết quả trung gian cụ thể. "
+    "Bắt đầu bằng xác định dữ kiện, điều kiện hoặc phương pháp; tiếp theo trình bày phép "
+    "biến đổi/lập luận không nhảy bước; cuối cùng đối chiếu điều kiện và kết luận. "
+    "Với đúng/sai, giải rõ từng ý a–d; môn xã hội/ngôn ngữ dẫn căn cứ rồi phân tích. "
+    "Không sao chép explanation hoặc chỉ tách câu của bản tóm tắt thành các bước; "
+    "không thêm bước chung chung hoặc tự nhận là đã kiểm chứng. Dùng LaTeX $...$ "
+    "cho công thức, không viết mã ^ hay dấu * ngoài vùng toán."
+)
 QuestionType = Literal["mcq", "essay", "short", "truefalse"]
 CurriculumMode = Literal["gdpt2018", "custom_source"]
 Choice = Annotated[int, Field(ge=0, le=3)]
@@ -56,7 +67,7 @@ _OUTDATED_GDPT2018_MATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "số phức",
-        re.compile(r"\b(?:số\s+phức|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
+        re.compile(r"\b(?:số\s+phức(?!\s+tạp)|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
     ),
     (
         "số ảo",

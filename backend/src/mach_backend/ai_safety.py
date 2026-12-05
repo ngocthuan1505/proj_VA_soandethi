@@ -187,12 +187,15 @@ def load_local_secrets_env(
     # Biến môi trường của tiến trình backend ưu tiên hơn tệp cấu hình cục bộ.
     for env_key, value in os.environ.items():
         if env_key.startswith("AI_GATEWAY_") or env_key in {
+            "LANGSEARCH_API_KEY",
             "GEMINI_API_KEYS",
             *(f"GEMINI_KEY_{idx}" for idx in range(1, 9)),
         }:
             entries[env_key] = value
 
     result: dict[str, Any] = {}
+    if entries.get("LANGSEARCH_API_KEY", "").strip():
+        result["langsearchApiKey"] = entries["LANGSEARCH_API_KEY"].strip()
 
     gemini_raw_tokens: list[str] = []
     for idx in range(1, 9):

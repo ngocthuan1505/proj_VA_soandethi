@@ -191,8 +191,8 @@
   /* Bỏ nhãn chữ trùng: ô tìm trên thanh điều hướng đã mở cùng bảng lệnh Ctrl+K. */
   html header.top.document-header #btn-command-palette,
   html header.top.document-header .theme-toggle-label { display: none; }
-  /* Nhường chỗ cho tên đề, trước đây bị cắt còn khoảng 110px. */
-  html header.top.document-header .mvp-document { flex: 1 1 auto; min-width: 0; }
+  /* Nhường chỗ cho tên đề, nhưng vẫn giữ min-width từng mốc ở layout.css (190/150/140px). */
+  html header.top.document-header .mvp-document { flex: 1 1 auto; }
   html header.top.document-header .design-rail { flex: 0 0 auto; }
   html header.top.document-header .header-title { max-width: min(360px, 26vw); }
 

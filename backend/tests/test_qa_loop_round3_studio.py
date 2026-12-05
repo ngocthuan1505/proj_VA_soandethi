@@ -178,8 +178,8 @@ def test_studio_keeps_422_and_403_guards_for_empty_selected_source_and_ai_consen
         assert no_consent_ai.status_code == 403
         assert no_consent_ai.json()["code"] == "source_consent_required"
 
-        # Giữ nguyên chặn nếu caller chủ động gửi sourceSendConsent=False
-        denied_consent = client.post(
+        # PR #55: cho phép tạo học liệu cục bộ tại máy khi useAi=False (kể cả chưa cấp consent AI)
+        local_only = client.post(
             f"/api/exams/{exam_id}/studio",
             json={
                 "kind": "study_guide",
@@ -188,8 +188,20 @@ def test_studio_keeps_422_and_403_guards_for_empty_selected_source_and_ai_consen
                 "sourceSendConsent": False,
             },
         )
-        assert denied_consent.status_code == 403
-        assert denied_consent.json()["code"] == "source_consent_required"
+        assert local_only.status_code == 201
+
+        # Và vẫn chặn 403 khi bật useAi=True kèm sourceSendConsent=False
+        denied_ai_consent = client.post(
+            f"/api/exams/{exam_id}/studio",
+            json={
+                "kind": "study_guide",
+                "selectedSources": [],
+                "useAi": True,
+                "sourceSendConsent": False,
+            },
+        )
+        assert denied_ai_consent.status_code == 403
+        assert denied_ai_consent.json()["code"] == "source_consent_required"
 
 
 def test_studio_returns_422_when_both_sources_and_exam_questions_lack_content(
