@@ -291,6 +291,9 @@ function matrixForm(c,flow){
   if(readingMatrixFile||flow.readingMatrixFile||readButton.disabled||now-(flow.lastMatrixReadAt||0)<READ_COOLDOWN_MS)return;
   const file=fileInput.files[0];
   if(!file){fileStatus.textContent='Chọn file ma trận trước.';return;}
+  if(file.size===0){fileStatus.textContent='Tệp đang rỗng (0 byte), chưa thể đọc ma trận.';return;}
+  const ext=String(file.name||'').includes('.')?String(file.name).split('.').pop().toLowerCase():'';
+  if(!['docx','xlsx','csv','tsv','txt','md','pdf','png','jpg','jpeg','webp'].includes(ext)){fileStatus.textContent='Định dạng tệp chưa hỗ trợ. Chỉ nhận Word (.docx), Excel (.xlsx), CSV/TXT/MD, PDF hoặc ảnh.';return;}
   if(file.size>15*1024*1024){fileStatus.textContent='Tệp tối đa 15 MB.';return;}
   readingMatrixFile=true;flow.readingMatrixFile=true;flow.lastMatrixReadAt=now;
   readButton.disabled=true;fileStatus.textContent='Đang đọc file ma trận…';
