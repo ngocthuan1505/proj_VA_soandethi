@@ -2042,6 +2042,18 @@ dialog::backdrop { background: rgba(15, 30, 46, 0.42); backdrop-filter: blur(2px
   line-height: 1.5;
 }
 [data-dialog-feedback]:empty { display: none; }
+#dialog:has(.upload-zone > .alert[role="alert"]) [data-dialog-feedback] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .modal-body form label:not(.consent):not(.source-choice):not(.time-preset-card):not(.source-strict-toggle):not(.wb-library-check):not(.plan-consent):not(.sgk-lesson-label) {
   display: block;
   margin-top: 10px;
