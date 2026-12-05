@@ -1,0 +1,134 @@
+/* Tinh chỉnh bàn soạn theo Unslop — Damir Sokolovsky, CC BY 4.0.
+   https://github.com/heydamir/unslop — chỉ áp dụng lớp giao diện, không chạm tờ đề. */
+@media screen {
+  body:has(.workspace) {
+    --editor-ease: cubic-bezier(.22, 1, .36, 1);
+    --editor-feedback: 160ms;
+  }
+
+  /* 1. Khoảng cách: nhịp 4px, nhóm nhỏ 8px, vùng nội dung 16px (giữ thoáng khi màn hình rộng). */
+  .workspace .sidebar .notebook-sources { padding: 12px 14px 16px; }
+  .workspace .notebook-actions { gap: 8px; }
+  .workspace .notebook-actions button { min-height: 36px; padding: 8px; }
+  .workspace .notebook-source-tools { gap: 8px; margin: 12px 0 8px; }
+  .workspace .notebook-source-row { gap: 8px; padding: 6px 8px; margin-bottom: 4px; }
+  .workspace .notebook-source-open { gap: 8px; padding: 4px 2px; min-height: 36px; }
+  .workspace .notebook-search { margin-top: 12px; padding: 12px; }
+  .workspace .notebook-search-input { gap: 8px; }
+  .workspace .sidebar .tabs { gap: 4px; padding: 4px; }
+  @media (min-width: 900px) and (min-height: 760px) {
+    .workspace .assistant-head { padding: 14px 16px; gap: 8px; }
+    .workspace .assistant-body { padding: 16px; }
+    .workspace .suggestion-card { padding: 14px 16px; margin-block: 0 12px; }
+    .workspace .chat-compose { padding: 10px 12px; }
+    .workspace .compose-box { padding: 10px 12px; }
+    .workspace .compose-bottom { gap: 8px; }
+  }
+
+  /* 2. Màu: giấy và nội dung là trọng tâm, dùng biến hệ thống sáng/tối. */
+  .workspace .sidebar, .workspace aside.assistant,
+  .workspace .notebook-note, .workspace .notebook-sources {
+    color: var(--ink); background-color: var(--bg-surface);
+  }
+  .workspace .notebook-search, .workspace .suggestion-card {
+    background-color: var(--bg-elevated); border-color: var(--line);
+    box-shadow: none;
+  }
+  .workspace .notebook-source-row:hover {
+    background-color: var(--bg-hover); color: var(--ink-strong);
+  }
+  .workspace .assistant-welcome h2 { color: var(--ink-strong); font-weight: 600; }
+  .workspace .suggestion-card :is(b, strong) { color: var(--ink-strong); }
+  .workspace .suggestion-card small, .workspace .chat-foot,
+  .workspace .notebook-note footer, .workspace .notebook-chat-count {
+    color: var(--ink-muted);
+  }
+
+  /* 3–5. Icon và hệ chữ: một họ giao diện, nội dung tài liệu giữ phông riêng. */
+  body:has(.workspace) header.top .ico, .workspace .ico,
+  .workspace .notebook-note-toolbar .note-toolbar-icon {
+    width: 18px; height: 18px; flex-shrink: 0; stroke-width: 1.5;
+  }
+  .workspace :is(.notebook-actions button, .notebook-source-tools, .notebook-source-tools label,
+    .sidebar .tabs > button, .notebook-search-input input) {
+    font: 400 14px/20px var(--font-ui);
+  }
+  .workspace .notebook-search-input input::placeholder { color: var(--ink-muted); opacity: 1; }
+  .workspace .notebook-source-name { font: 400 14px/22px var(--font-ui); }
+  .workspace .notebook-search > label { font-size: 14px; line-height: 20px; font-weight: 500; }
+  .workspace .notebook-note-body { font: 400 15px/24px var(--font-ui); }
+  .workspace .notebook-note-title { font: 600 22px/28px var(--font-ui); padding: 10px 0; }
+  .workspace .notebook-note footer, .workspace .notebook-chat-count,
+  .workspace [data-note-saving], .workspace .chat-foot { font-size: 12px; line-height: 20px; }
+  @media (min-width: 1100px) and (min-height: 760px) {
+    .workspace .prompt-library-trigger { font: 400 14px/20px var(--font-ui); }
+    .workspace .suggestion-card small { font-size: 13px; line-height: 20px; }
+    .workspace .suggestion-card :is(b, strong) { font-size: 14px; line-height: 20px; font-weight: 500; }
+    .workspace .assistant-welcome h2 { font-size: 22px; line-height: 28px; }
+    .workspace .assistant-welcome > p { font-size: 14px; line-height: 22px; }
+  }
+  .workspace .editor-toolbar :is(button, select, input) { letter-spacing: 0; }
+  .workspace .prompt-library-trigger { display: inline-flex; align-items: center; gap: 5px; }
+  .workspace :is(.main-footer, [data-note-saving], .notebook-chat-count) { font-variant-numeric: tabular-nums; }
+
+  /* 6–7. Ghi chú: một hàng công cụ có thể cuộn, không rơi nút xuống hàng riêng. */
+  .workspace .notebook-note .notebook-note-toolbar {
+    display: flex; flex-wrap: nowrap; justify-content: flex-start;
+    gap: 4px; padding: 8px 0; min-height: 48px;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+    scroll-padding-inline: 8px; border-bottom: 1px solid var(--line-strong);
+  }
+  .workspace .notebook-note-toolbar > * { flex-shrink: 0; }
+  .workspace .notebook-note-toolbar [data-note-command] {
+    width: 32px; min-width: 32px; height: 32px; padding: 6px;
+    border-radius: 8px; font-size: 16px; line-height: 1;
+  }
+  .workspace .notebook-note-toolbar [data-note-style] { max-width: 112px; font-size: 14px; }
+  .workspace .notebook-note-toolbar [data-note-command] b { font-weight: 600; }
+  .workspace .notebook-note-toolbar [data-note-command] i { font-size: 18px; }
+  .workspace .notebook-note-toolbar :is(.ico, .note-toolbar-icon) { width: 18px; height: 18px; }
+  .workspace .notebook-note-title-row { gap: 8px; padding-bottom: 8px; }
+  .workspace .notebook-note footer { padding-top: 8px; }
+  .workspace .editor-toolbar button.tool { border-radius: 8px; }
+  .workspace .notebook-actions button { border-radius: 12px; }
+
+  /* 8–9. Chuyển động chỉ phản hồi thao tác; giữ bề mặt đứng yên khi hover (0 !important). */
+  html body:has(.workspace) header.top :is(button, summary),
+  html body:has(.workspace) .workspace :is(button, summary, select) {
+    transition: background-color var(--editor-feedback) var(--editor-ease),
+      border-color var(--editor-feedback) var(--editor-ease),
+      color var(--editor-feedback) var(--editor-ease),
+      opacity var(--editor-feedback) var(--editor-ease),
+      scale 120ms var(--editor-ease);
+  }
+  html body:has(.workspace) header.top :is(button, summary):hover,
+  html body:has(.workspace) .workspace :is(button, summary, select):hover {
+    scale: none;
+    filter: none;
+  }
+  .workspace :is(.notebook-note-toolbar button, .editor-toolbar button,
+    .prompt-library-trigger):hover:not(:disabled) {
+    background-color: var(--bg-hover); color: var(--ink-strong); box-shadow: none;
+  }
+  .workspace :is(button, summary, select):focus-visible,
+  body:has(.workspace) header.top :is(button, summary):focus-visible {
+    outline: 2px solid var(--brand); outline-offset: 2px;
+  }
+  .workspace .notebook-note-toolbar button[aria-pressed="true"] {
+    background: var(--brand-soft); color: var(--brand); box-shadow: inset 0 -2px var(--brand);
+  }
+
+  @media (max-width: 760px) {
+    .workspace .sidebar.open { width: min(296px, calc(100vw - 24px)); }
+    .workspace .notebook-note { margin-inline: 8px; max-width: calc(100vw - 16px); }
+    .workspace .compose-bottom { gap: 4px; flex-wrap: wrap; }
+    .workspace .notebook-actions button { min-height: 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html body:has(.workspace) header.top :is(button, summary),
+    html body:has(.workspace) .workspace :is(button, summary, select) {
+      transition: none;
+      scale: none;
+    }
+  }
+}

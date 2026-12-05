@@ -105,6 +105,7 @@ from mach_backend.notebook_chat import (
     prepare_turn_source_grounding,
     save_chat_turn,
 )
+from mach_backend.notebook_discovery import DiscoveryRequest, discover_sources
 from mach_backend.notebook_sources import NotebookSourceRequest, read_notebook_source
 from mach_backend.omr_sheet import OmrSheetRequest, export_omr_sheet
 from mach_backend.patch_confirmation import PendingGeneration, confirm_patch
@@ -127,6 +128,7 @@ from mach_backend.poc_scoped_patch import install_scoped_patch
 from mach_backend.poc_trace import inspect_run
 from mach_backend.question_bank import register_question_bank_routes
 from mach_backend.question_parser import install_question_parser
+from mach_backend.solution_generation import install_solution_generation
 from mach_backend.source_ocr import read_source
 from mach_backend.source_policy import (
     collect_status_map,
@@ -776,7 +778,10 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             return JSONResponse({"error": "Yêu cầu quá lớn."}, 413)
         configuring = request.method == "POST" and request.url.path == "/api/config"
         generating = request.method == "POST" and request.url.path.endswith("/proposals/generate")
-        patching = request.method == "POST" and request.url.path == "/api/assistant/patch"
+        patching = request.method == "POST" and request.url.path in {
+            "/api/assistant/patch",
+            "/api/assistant/solution",
+        }
         checking = request.method == "POST" and request.url.path.endswith("/check")
         if isinstance(provider, AgentGeneration) and (
             configuring or generating or patching or checking
@@ -1196,6 +1201,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             chat_lock,
             router_factory=_build_fixed_router_call,
         )
+        install_solution_generation(app, store, provider, agent_call, directory, chat_lock)
         install_workspace_check(app, store, provider, agent_call, directory, owner_id=owner_id)
 
     _VISION_MODEL_RE = re.compile(r"(vl|vision|gemma3|llava|minicpm)", re.IGNORECASE)
@@ -3673,6 +3679,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         with store.connect() as db:
             turns = list_chat_turns(db, owner_id=owner_id, exam_id=str(exam_id))
         return {"examId": str(exam_id), "turns": turns}
+
+    @app.post("/api/notebook/discover")
+    async def notebook_discover_route(body: DiscoveryRequest):
+        try:
+            return await discover_sources(body, provider)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
 
     @app.post("/api/notebook/source")
     async def notebook_source_route(body: NotebookSourceRequest):
