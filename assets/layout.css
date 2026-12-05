@@ -6038,3 +6038,10 @@ html[data-theme="dark"] header.top .saved[data-action="history"]:focus-visible {
 .q-passage-banner-body p:last-child {
   margin-bottom: 0;
 }
+@media (min-width: 761px) and (max-width: 1360px) {
+  .editor-toolbar.is-priority-active button.tool:not(.media-tool):not(.priority-more-toolbar-btn) {
+    width: 27px;
+    min-width: 27px;
+    padding: 4px 2px;
+  }
+}
