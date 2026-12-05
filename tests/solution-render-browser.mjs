@@ -71,6 +71,9 @@ try{
  await page.locator('.assistant.open .solution-chat-task').waitFor();
  assert.equal(await page.locator('dialog[open]').count(),0);
  await page.locator('[data-action="preview-solution-task"]').waitFor();
+ const progressDetails=page.locator('.solution-chat-task .ai-progress-details');
+ assert.equal(await progressDetails.getAttribute('open'),null);
+ await progressDetails.locator('summary').click();
  assert.ok((await page.locator('.solution-chat-task').innerText()).includes('Đang kiểm tra công thức.'));
  await page.screenshot({path:path.join(data,'solution-chat-progress.png')});
  await page.evaluate(()=>document.documentElement.dataset.theme='dark');

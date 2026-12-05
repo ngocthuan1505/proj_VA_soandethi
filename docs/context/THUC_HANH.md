@@ -1,5 +1,23 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 06/12/2026 — Mở rộng tiến độ AI theo bước và câu
+
+- Nhánh `codex/unslop-ui`: thêm mũi tên mở/thu ngay cạnh trạng thái chat, tạo lời giải và tự động sinh đề. Mặc định thu gọn, giữ lựa chọn mở/đóng khi nhận sự kiện mới; tác vụ mới có trạng thái riêng. Mở được bằng chuột/Enter/Space, hover nhẹ và màu tối dễ đọc.
+- Nhật ký dùng thông điệp tiến độ và tóm tắt sự kiện thực tế. Giải cả đề hiện câu đang xử lý, số đã xử lý/có kết quả/lỗi/bỏ qua. Sinh đề tự động hiện số câu và lô đã xong; luồng stream cũ chỉ đếm câu đã nhận. Bỏ bộ suy đoán bước theo từ khóa ở chat; không dựng phần trăm hoặc câu đang chạy khi server không cung cấp. Không thêm yêu cầu AI.
+- Kiểm: 47 kiểm tra chat/workbench/bulk/progress đạt. Trình duyệt kiểm mũi tên cùng hàng, mở/đóng, bàn phím, cập nhật câu, giữ trạng thái, thoát HTML và reset tác vụ đạt. E2E ứng dụng thật: giải một câu → mở nhật ký → duyệt/lưu/tải lại, giải 2 câu còn thiếu/bỏ qua câu đã giải đều đạt (API fixture, không gọi AI thật). Hồi quy ẩn gợi ý/loading đạt. Ảnh `.runtime/processing-details-check/`. Ctrl+F5 để tải mới; chưa commit/push.
+
+### 06/12/2026 — Gọn gợi ý chat và vòng xoay xử lý
+
+- Nhánh `codex/unslop-ui`: ẩn phần chào/gợi ý và các mẫu lệnh ngữ cảnh khi focus vùng soạn chat, có nháp hoặc AI đang xử lý. Rời vùng soạn khi nháp rỗng sẽ hiện lại gợi ý; không xóa lịch sử, nháp hay kết quả AI. Mẫu lệnh trong thư viện vẫn dùng bình thường.
+- Thay biểu tượng ngôi sao xoay ở trạng thái chat bằng vòng loading; thêm vòng loading cho tác vụ tạo lời giải. Tôn trọng reduced motion, có chữ trạng thái và aria-busy. Không sửa luồng gọi API hay dữ liệu.
+- Kiểm: 42 kiểm tra workbench/chat/lời giải đạt; fixture trình duyệt kiểm focus/nháp/render lại/trạng thái chạy-kết thúc/reduced motion đạt. Chat thực tế đạt 12 cấu hình màn hình-theme (1440x900, 1024x768, 390x844, 360x640, 390x560, 740x390; sáng/tối), Shift+Enter và chọn mẫu lệnh; không lỗi JS, không gọi AI thật. Ảnh `.runtime/chat-feedback-check/`. Ctrl+F5 để tải bản mới; chưa commit/push.
+
+### 06/12/2026 — Render LaTeX trong hướng dẫn làm bài
+
+- Nhánh `codex/unslop-ui`: hướng dẫn có công thức được dựng bằng KaTeX khi xem; bấm hoặc Enter/Space để sửa nguồn, rời ô hiện lại công thức. Giữ nguyên chuỗi LaTeX trong dữ liệu, không chuyển sang HTML để lưu; hướng dẫn không có công thức vẫn dùng ô văn bản cũ.
+- Bản HTML/in ở trình duyệt dùng cùng bộ dựng công thức và nạp stylesheet KaTeX, thay cho escape nguyên dòng hướng dẫn. Không đổi backend, API AI hay dữ liệu đề.
+- Kiểm chứng: 30 kiểm tra core đạt; trình duyệt Edge ẩn đạt mẫu `H=1, C=12, O=16, Na=23`, sửa/rời ô/bàn phím, không nhân đôi preview, văn bản thường và chống chèn HTML. Bộ JS rộng: 411/412 đạt ở lượt chạy chung; 1 E2E bị ECONNREFUSED khi chờ máy chủ thử nghiệm, chạy riêng lại đạt 5/5 (gồm E2E đó). Ảnh `.runtime/instructions-math-check/rendered.png`. Cần tải lại trang (Ctrl+F5); chưa commit/push.
+
 ### 05/12/2026 — Sửa bố cục đầu đề khi xuất file
 
 - Worktree `proj_VA_soandethi-unslop`, nhánh `codex/unslop-ui`: chỉnh bộ xuất Word/PDF/HTML và LaTeX, giữ nguyên nội dung tên đề. Gom trường, tiêu đề, môn/lớp, thời gian và nhãn bản giáo viên thành đầu đề có cỡ chữ, căn lề và khoảng cách rõ ràng. Word thu vùng tiêu đề, giữ các dòng đầu đề cùng nhau; HTML/PDF cân dòng tiêu đề dài.

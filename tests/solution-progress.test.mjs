@@ -23,3 +23,33 @@ test('task timeline is escaped, isolated by exam and offers preview only when re
  assert.match(solutionTaskHTML('exam-progress'),/Xem lời giải chờ duyệt/);
  assert.ok(!solutionTaskHTML('exam-progress').includes('data-action="stop-all-solutions"'));
 });
+
+
+test('Chỉ hiện vòng xoay trong lúc tạo lời giải đang chạy',()=>{
+ setSolutionTask('loading-check',{running:true});
+ assert.match(solutionTaskHTML('loading-check'),/chat-processing-spinner/);
+ setSolutionTask('loading-check',{running:false,ready:true});
+ assert.doesNotMatch(solutionTaskHTML('loading-check'),/chat-processing-spinner/);
+});
+
+
+test('Tiến độ lời giải thu gọn có đúng câu đang chạy và số liệu thực',()=>{
+ setSolutionTask('bulk-details',{events:[],running:true,total:7,completed:2,generated:1,failed:1,skipped:3,current:6,message:'Đang giải câu 6'});
+ const html=solutionTaskHTML('bulk-details');
+ assert.match(html,/<details class="ai-progress-details"/);
+ assert.match(html,/Đang xử lý câu 6/);
+ assert.match(html,/Đã xử lý 2\/7 câu/);
+ assert.match(html,/Có kết quả: 1 · Lỗi: 1 · Bỏ qua: 3/);
+ assert.doesNotMatch(html,/<details[^>]* open/);
+ setSolutionTask('bulk-details',{current:null,completed:3,message:'Đã xử lý 3/7 câu'});
+ assert.doesNotMatch(solutionTaskHTML('bulk-details'),/ai-progress-label">Đang xử lý câu 6/);
+});
+
+
+test('Tác vụ mới không kế thừa số câu của lần giải trước',()=>{
+ setSolutionTask('reset-progress',{events:[],total:10,current:8,completed:7,message:'Lượt cũ'});
+ setSolutionTask('reset-progress',{events:[],questionNumber:2,running:true,message:'Đang giải câu 2'});
+ const html=solutionTaskHTML('reset-progress');
+ assert.match(html,/Đang xử lý câu 2/);
+ assert.doesNotMatch(html,/7\/10|Lượt cũ|câu 8/);
+});

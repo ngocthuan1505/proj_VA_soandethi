@@ -1,3 +1,4 @@
+import {processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
 import {detailedSolutionSteps,hasSavedAnswer} from './solution-steps.js';
 import {readSolutionResponse} from './solution-progress.js';
 import {randomUUID} from './uuid.js';
@@ -426,7 +427,7 @@ export function renderAutoCreateCardHTML(state){
   const cls=st==='done'?'is-done':st==='running'?'is-active':st==='error'?'is-error':'';
   return `<li class="auto-create-step ${cls}" data-phase="${step.phase}"><span class="auto-create-step-num">${st==='done'?'✓':idx+1}</span><span>${esc(step.label)}</span></li>`;
  }).join('');
- const thoughtsHTML=renderThoughtsHTML(state?.thoughts,{open:Boolean(state?.running),running:Boolean(state?.running)});
+ const thoughtsHTML=processingLogHTML((state?.thoughts||[]).map(item=>[item.title,item.detail].filter(Boolean).join(': ')));
  const batchMeta=state?.totalBatches
   ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedBatches||0}/${state.totalBatches} lô · ${state.completedCount||0}/${state.totalSlots||0} câu</p>`
   :'';
@@ -443,7 +444,7 @@ export function renderAutoCreateCardHTML(state){
   :'';
  const closeBtn=!state?.running?'<button type="button" class="auto-create-dismiss" data-action="auto-create-dismiss" title="Đóng thẻ tiến độ" aria-label="Đóng thẻ tiến độ">✕</button>':'';
  const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
- return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div><ol class="auto-create-steps" aria-live="polite">${stepsHTML}</ol>${thoughtsHTML}${batchMeta}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
+ return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div>${processingDetailsHTML({key:state?.progressKey||"auto-create",label:state?.statusText||"Tiến độ soạn đề",running:Boolean(state?.running),meta:state?.totalSlots?`Đã tạo ${state.completedCount||0}/${state.totalSlots} câu`:"",content:`<ol class="auto-create-steps">${stepsHTML}</ol>${batchMeta}${thoughtsHTML}`})}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
 }
 
 export async function streamAutoCreateExam(examId,payload,{fetchImpl=fetch,signal,headers={},onEvent}={}){
@@ -525,6 +526,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
  opts.signal?.addEventListener?.('abort',onAbort,{once:true});
 
  const state={
+  progressKey:`auto-create-${examId}-${Date.now()}`,
   status:'running',
   running:true,
   statusText:'Đang lập kế hoạch & ma trận…',

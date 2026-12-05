@@ -762,3 +762,9 @@ html[data-theme="dark"] .paper .rubric-point-input {
 @media (max-width: 720px) {
   .dual-solution-grid { grid-template-columns: 1fr; }
 }
+
+/* Công thức trong hướng dẫn: xem dạng toán, bấm/Enter để sửa nguồn. */
+.paper .instructions[hidden] { display: none !important; }
+.paper .instructions-preview { box-sizing: border-box; cursor: text; min-height: 1.6em; }
+.paper .instructions-preview:focus-visible { outline: 2px solid #508bd1; outline-offset: 2px; }
+.paper .instructions-preview .katex { font-style: normal; }
