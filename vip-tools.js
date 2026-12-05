@@ -1117,22 +1117,13 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
   const duplicates = Array.isArray(r.duplicates) ? r.duplicates : [];
   const issues = Array.isArray(r.issues) ? r.issues : [];
 
-  const levelBarSegments = levels
-    .map((item, idx) => {
-      const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
-      if (!pct) return '';
-      const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-      return `<span class="analytics-bar-seg" style="width:${pct}%;background:${color}" title="${esc(item.label)}: ${item.count} câu (${formatViNumber(pct, 1)}%)"></span>`;
-    })
-    .join('');
-
   let svgOffset = 0;
   const levelSvgRects = levels
     .map((item, idx) => {
       const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
       if (!pct) return '';
       const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-      const rect = `<rect x="${svgOffset.toFixed(2)}%" y="0" width="${pct.toFixed(2)}%" height="18" fill="${color}"><title>${esc(item.label)}: ${item.count} câu (${formatViNumber(pct, 1)}%)</title></rect>`;
+      const rect = `<rect x="${svgOffset.toFixed(2)}%" y="0" width="${pct.toFixed(2)}%" height="18" style="width:${pct}%" fill="${color}"><title>${esc(item.label)}: ${item.count} câu (${formatViNumber(pct, 1)}%)</title></rect>`;
       svgOffset += pct;
       return rect;
     })
@@ -1218,10 +1209,6 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
     </div>`;
   };
 
-  const issueItems = issues.length
-    ? issues.map((issue) => renderIssueRow(issue, 'info')).filter(Boolean).join('')
-    : '<p class="analytics-all-good">✓ Chưa phát hiện vấn đề cấu trúc đáng kể. Đề sẵn sàng để giáo viên rà soát cuối và xuất bản.</p>';
-
   const scTotal = Number(sc.totalQuestions ?? sc.total ?? totalQ) || 0;
   const scCited = Number(sc.citedQuestions ?? sc.citedCount ?? sc.coveredCount ?? 0) || 0;
   const scUncitedNum =
@@ -1254,7 +1241,9 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
   const scTone = !scTotal ? 'is-warn' : scPct >= 80 ? 'is-good' : scPct >= 40 ? 'is-warn' : 'is-bad';
   const scSources = Array.isArray(sc.bySource) ? sc.bySource : Array.isArray(sc.sources) ? sc.sources : [];
   const scWarnings = Array.isArray(sc.warnings) ? sc.warnings : [];
-  const scAlertItems = [...scWarnings, ...scUncitedList.slice(0, 6)]
+  const scUncitedDisplayed = scUncitedList.slice(0, 6);
+  const scAlertsToShow = [...scWarnings, ...scUncitedDisplayed];
+  const scAlertItems = scAlertsToShow
     .map((item) => renderIssueRow(item, 'warning', 'missing_source_citation'))
     .filter(Boolean)
     .join('');
@@ -1296,6 +1285,48 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
   const mbBadgeCls = !hasMatrixData ? 'is-warn' : mbBalanced ? 'is-good' : 'is-warn';
   const mbBadgeText = !hasMatrixData ? 'Chưa khai báo ma trận' : mbBalanced ? 'Cân đối ma trận' : 'Lệch so với ma trận';
   const mbAlertItems = mbWarnings.map((w) => renderIssueRow(w, 'warning', 'matrix_balance')).filter(Boolean).join('');
+
+  const displayedMessages = new Set();
+  const recordDisplayedMessage = (item) => {
+    const norm = String(typeof item === 'string' ? item : item?.message || '').trim();
+    if (norm) displayedMessages.add(norm);
+  };
+  scAlertsToShow.forEach(recordDisplayedMessage);
+  mbWarnings.forEach(recordDisplayedMessage);
+
+  const uncitedDisplayedIds = new Set(scUncitedDisplayed.map((u) => u?.questionId).filter(Boolean));
+  const uncitedDisplayedIdxs = new Set(
+    scUncitedDisplayed
+      .map((u) => (Number.isInteger(u?.questionIndex) ? u.questionIndex : Number.isInteger(u?.questionNumber) ? u.questionNumber - 1 : null))
+      .filter((idx) => Number.isInteger(idx) && idx >= 0),
+  );
+  const mbCodesShown = new Set(mbWarnings.map((w) => w?.code).filter(Boolean));
+  const hasShownMbSection = Boolean(mbAlertItems);
+
+  const isIssueDisplayedAbove = (issue) => {
+    if (!issue) return false;
+    const code = String(issue.code || '').trim();
+    const msg = String(issue.message || '').trim();
+    if (code === 'duplicate_question' && duplicates.length > 0) return true;
+    if (code === 'missing_source_citation') {
+      if (issue.questionId && uncitedDisplayedIds.has(issue.questionId)) return true;
+      if (Number.isInteger(issue.questionIndex) && uncitedDisplayedIdxs.has(issue.questionIndex)) return true;
+      if (Number.isInteger(issue.questionNumber) && uncitedDisplayedIdxs.has(issue.questionNumber - 1)) return true;
+      if (msg && displayedMessages.has(msg)) return true;
+    }
+    if (['matrix_level_mismatch', 'cognitive_imbalance', 'cognitive_verb_mismatch'].includes(code) && hasShownMbSection) {
+      if (mbWarnings.includes(issue) || mbCodesShown.has(code) || (msg && displayedMessages.has(msg))) return true;
+      if (explicitMbWarnings.length && code === 'matrix_level_mismatch') return true;
+    }
+    return Boolean(msg && displayedMessages.has(msg));
+  };
+
+  const remainingIssues = issues.filter((issue) => !isIssueDisplayedAbove(issue));
+  const issueItems = remainingIssues.length
+    ? remainingIssues.map((issue) => renderIssueRow(issue, 'info')).filter(Boolean).join('')
+    : issues.length
+      ? '<p class="analytics-all-good">✓ Toàn bộ các cảnh báo và gợi ý chi tiết đã được tổng hợp theo từng mục phía trên.</p>'
+      : '<p class="analytics-all-good">✓ Chưa phát hiện vấn đề cấu trúc đáng kể. Đề sẵn sàng để giáo viên rà soát cuối và xuất bản.</p>';
 
   const matrixBalanceHTML = `<section class="analytics-section" data-analytics-matrix-balance>
     <div class="analytics-sec-head">
@@ -1366,7 +1397,6 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       <h3>Phân bố 4 mức độ nhận thức (NB / TH / VD / VDC)</h3>
       <div class="analytics-level-stack">
         <svg class="analytics-level-svg" viewBox="0 0 400 18" preserveAspectRatio="none" role="img" aria-label="Thanh phân bổ nhận thức NB TH VD VDC">${levelSvgRects}</svg>
-        <div class="analytics-level-bar" role="presentation">${levelBarSegments || '<span class="analytics-bar-empty"></span>'}</div>
         <div class="analytics-level-grid">
           ${levels
             .map((item, idx) => {
@@ -1407,7 +1437,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
     ${dupHTML}
 
     <section class="analytics-section">
-      <h3>Cảnh báo &amp; Gợi ý (${issues.length})</h3>
+      <h3>Cảnh báo &amp; Gợi ý (${remainingIssues.length})</h3>
       <div class="analytics-issue-list">${issueItems}</div>
     </section>
   </div>`;
