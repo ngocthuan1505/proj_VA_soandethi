@@ -34,6 +34,9 @@ const commands=[
  ['library','Mở kho đề','Tìm và tiếp tục các đề đã lưu','▤'],
  ['export','Xuất Word / PDF','Bản học sinh, giáo viên và phiếu OMR','↓'],
  ['metadata','Thông tin đề','Môn, lớp, thời gian và đầu đề','◷'],
+ ['studio-layout','Thiết lập trang','Khổ giấy A4/A5, hướng giấy, căn lề và màu giấy','▥'],
+ ['quotes','Đối chiếu đoạn trích','So sánh các bản ngữ liệu và chọn bản dùng trong đề','“'],
+ ['extract','Rút trích đề thi','Tải ảnh/tệp đề gốc và lưu bản đối chiếu','⎘'],
  ['connections','Kết nối AI','Mô hình cục bộ hoặc API','✦'],
 ];
 
