@@ -3,8 +3,8 @@
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
-from typing import Annotated, Any
+from collections.abc import Mapping, Sequence
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import Field, ValidationError
@@ -27,6 +27,7 @@ from mach_backend.hybrid_retrieval import (
     strip_vi_light_collocations,
 )
 from mach_backend.lesson_catalog import lesson_catalog
+from mach_backend.local_documents import parse_page_range
 
 type WireUUID = Annotated[UUID, Field(strict=False)]
 type SourceKey = tuple[UUID, Locator]
@@ -94,6 +95,91 @@ def is_teacher_owned_source(doc: dict[str, Any]) -> bool:
         or doc.get("sourceOrigin") in {"lesson_catalog", "community"}
         or bool(doc.get("communityToken"))
     )
+
+
+def classify_question_grounding(
+    question: Mapping[str, Any],
+    exam: Mapping[str, Any] | None = None,
+) -> Literal["grounded_quote", "catalog_outcome", "generated"]:
+    """Phân loại mức độ bám nguồn câu hỏi: grounded_quote / catalog_outcome / generated."""
+    if not isinstance(question, Mapping):
+        return "generated"
+
+    docs_by_id: dict[str, Mapping[str, Any]] = {}
+    if isinstance(exam, Mapping) and isinstance(exam.get("docs"), Sequence):
+        for doc in exam["docs"]:
+            if not isinstance(doc, Mapping):
+                continue
+            for field in ("id", "sourceId"):
+                raw_id = doc.get(field)
+                if raw_id is not None and str(raw_id).strip():
+                    docs_by_id[str(raw_id).strip()] = doc
+
+    def _is_catalog_entry(entry: Any) -> bool:
+        return isinstance(entry, Mapping) and (
+            entry.get("catalog") is True
+            or entry.get("sample") is True
+            or entry.get("sourceOrigin") == "lesson_catalog"
+        )
+
+    raw_src = question.get("source")
+    src_obj: Mapping[str, Any] = raw_src if isinstance(raw_src, Mapping) else {}
+    raw_evidence = question.get("evidence")
+    ev_list = (
+        [ev for ev in raw_evidence if isinstance(ev, Mapping)]
+        if isinstance(raw_evidence, Sequence) and not isinstance(raw_evidence, (str, bytes))
+        else []
+    )
+
+    ref_doc_ids: list[str] = []
+    for candidate in (
+        src_obj.get("docId"),
+        src_obj.get("sourceId"),
+        src_obj.get("id"),
+        question.get("sourceId"),
+        question.get("docId"),
+    ):
+        val = str(candidate or "").strip()
+        if val and val not in ref_doc_ids:
+            ref_doc_ids.append(val)
+    for ev in ev_list:
+        for candidate in (ev.get("sourceId"), ev.get("docId")):
+            val = str(candidate or "").strip()
+            if val and val not in ref_doc_ids:
+                ref_doc_ids.append(val)
+
+    if (
+        _is_catalog_entry(question)
+        or _is_catalog_entry(src_obj)
+        or any(_is_catalog_entry(ev) for ev in ev_list)
+    ):
+        return "catalog_outcome"
+
+    catalog_ids = {
+        str(col.get("id") or "").strip()
+        for col in lesson_catalog()
+        if isinstance(col, Mapping) and col.get("id")
+    }
+    for ref_id in ref_doc_ids:
+        ref_doc = docs_by_id.get(ref_id)
+        if ref_doc is not None:
+            if _is_catalog_entry(ref_doc):
+                return "catalog_outcome"
+        elif ref_id in catalog_ids:
+            return "catalog_outcome"
+
+    if str(question.get("outcome") or src_obj.get("outcome") or "").strip():
+        return "catalog_outcome"
+
+    has_ev_quote = any(
+        isinstance(ev.get("quote"), str) and bool(ev["quote"].strip()) for ev in ev_list
+    )
+    has_src_quote = isinstance(src_obj.get("quote"), str) and bool(src_obj["quote"].strip())
+    has_q_quote_str = isinstance(question.get("quote"), str) and bool(question["quote"].strip())
+    has_q_quote_flag = question.get("quote") is True and bool(ref_doc_ids or ev_list)
+    if has_ev_quote or has_src_quote or has_q_quote_str or has_q_quote_flag:
+        return "grounded_quote"
+    return "generated"
 
 
 def _normalize_search_text(value: str) -> str:
@@ -331,6 +417,29 @@ def workspace_page_sources(
                 for lesson in collection["lessons"]
             ]
             version = collection["version"]
+        selected_pages: set[int] | None = None
+        if is_teacher_owned_source(doc):
+            raw_selected = doc.get("selectedPages")
+            if isinstance(raw_selected, (list, tuple, set)) and raw_selected:
+                parsed_selected = {
+                    int(n)
+                    for n in raw_selected
+                    if isinstance(n, int) and not isinstance(n, bool) and int(n) >= 1
+                }
+                if parsed_selected:
+                    selected_pages = parsed_selected
+            elif isinstance(raw_selected, str) and raw_selected.strip():
+                parsed_selected = set(parse_page_range(raw_selected))
+                if parsed_selected:
+                    selected_pages = parsed_selected
+        if selected_pages is not None and any(
+            source_id == doc_id and idx not in selected_pages for source_id, idx in chosen
+        ):
+            raise AIError(
+                "invalid_source",
+                "Trang nguồn nằm ngoài phạm vi trang giáo viên đã chọn.",
+                http_status=400,
+            )
         for page in pages:
             number = page.get("number")
             if type(number) is not int or (doc_id, number) not in chosen:

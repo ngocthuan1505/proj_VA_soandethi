@@ -209,6 +209,29 @@ def resolve_agy_effort(
     return base
 
 
+def resolve_agy_runtime_model(
+    target_model: str | None,
+    *,
+    tier: str = "orchestrator",
+    time_preset: str = "standard",
+    explicit_fast_model: bool = False,
+) -> str:
+    """Chọn model chạy thực tế cho AGY theo gói thời gian mà không đổi cấu hình mặc định."""
+    tier_norm = str(tier or "orchestrator").strip().casefold()
+    preset_norm = str(time_preset or "standard").strip().casefold()
+    cleaned = str(target_model or "").strip()
+    if not cleaned:
+        cleaned = DEFAULT_AGY_FAST_MODEL if tier_norm == "fast" else DEFAULT_AGY_ORCHESTRATOR_MODEL
+    if (
+        preset_norm == "fast"
+        and tier_norm == "fast"
+        and not explicit_fast_model
+        and cleaned == DEFAULT_AGY_FAST_MODEL
+    ):
+        return "gemini-4-hydrogen-low"
+    return cleaned
+
+
 def _normalize_action_property(props: dict[str, Any]) -> None:
     action_spec = props.get("action")
     if isinstance(action_spec, dict) and isinstance(action_spec.get("const"), str):
