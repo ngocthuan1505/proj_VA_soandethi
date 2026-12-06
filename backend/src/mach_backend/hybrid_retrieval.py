@@ -26,27 +26,79 @@ _TOKEN_RE = re.compile(r"[0-9a-z]+", re.ASCII)
 _OPEN_SYLLABLE_Y_RE = re.compile(r"\b([hklmnstv])y\b")
 _QUY_RE = re.compile(r"\bquy\b")
 
-# Tập từ hư tiếng Việt chuẩn (đã chuẩn hóa không dấu) để chống dương tính giả ở RAG/search.
-VI_STOPWORDS: frozenset[str] = frozenset(
+# Tập từ hư tiếng Việt có dấu chuẩn để giữ nguyên các thuật ngữ SGK có dấu khác nhau
+# (ví dụ: đồ thị/đô thị, dạ dày, cơ thể, bào tử, mã đề, vị thế).
+VI_DIACRITIC_STOPWORDS: frozenset[str] = frozenset(
     {
         "ai",
-        "ay",
-        "bao",
-        "bi",
-        "boi",
+        "ấy",
+        "bị",
+        "bởi",
+        "các",
+        "cho",
+        "chưa",
+        "có",
+        "của",
+        "cũng",
+        "đã",
+        "đang",
+        "đâu",
+        "đây",
+        "đấy",
+        "để",
+        "đến",
+        "đó",
+        "được",
+        "gì",
+        "hay",
+        "hãy",
+        "hoặc",
+        "khi",
+        "kia",
+        "là",
+        "mà",
+        "một",
+        "nào",
+        "này",
+        "nên",
+        "nếu",
+        "như",
+        "nhưng",
+        "những",
+        "nữa",
+        "ở",
+        "ra",
+        "rồi",
+        "sao",
+        "sau",
+        "sẽ",
+        "tại",
+        "thế",
+        "theo",
+        "thì",
+        "trong",
+        "trước",
+        "từ",
+        "và",
+        "vào",
+        "vậy",
+        "về",
+        "vì",
+        "với",
+    }
+)
+
+# Tập từ hư tiếng Việt không dấu an toàn (không chứa âm tiết trùng thuật ngữ SGK).
+VI_STOPWORDS: frozenset[str] = frozenset(
+    {
         "cac",
         "cho",
         "chua",
-        "co",
         "cua",
         "cung",
-        "da",
         "dang",
         "dau",
-        "day",
-        "de",
         "den",
-        "do",
         "duoc",
         "gi",
         "hay",
@@ -54,7 +106,6 @@ VI_STOPWORDS: frozenset[str] = frozenset(
         "khi",
         "kia",
         "la",
-        "ma",
         "mot",
         "nao",
         "nay",
@@ -70,17 +121,13 @@ VI_STOPWORDS: frozenset[str] = frozenset(
         "sau",
         "se",
         "tai",
-        "the",
         "theo",
-        "thi",
         "trong",
         "truoc",
-        "tu",
         "va",
         "vao",
         "vay",
         "ve",
-        "vi",
         "voi",
     }
 )
@@ -150,12 +197,17 @@ def extract_vi_content_tokens(tokens: Sequence[str]) -> list[str]:
 
 
 _DIACRITIC_LIGHT_COLLOCATION_RE = re.compile(r"\bdiễn\s+ra\b")
+_DIACRITIC_WORD_RE = re.compile(r"\b([^\W\d_]+)\b", re.UNICODE)
 
 
 def strip_vi_light_collocations(text: str) -> str:
-    """Loại cụm động từ rỗng nghĩa có dấu chuẩn (như 'diễn ra') trước khi đối chiếu nội dung."""
+    """Loại cụm động từ rỗng nghĩa và từ hư có dấu chuẩn trước khi đối chiếu nội dung."""
     nfc = unicodedata.normalize("NFC", str(text or "")).casefold()
-    return _DIACRITIC_LIGHT_COLLOCATION_RE.sub(" ", nfc)
+    cleaned = _DIACRITIC_LIGHT_COLLOCATION_RE.sub(" ", nfc)
+    return _DIACRITIC_WORD_RE.sub(
+        lambda m: " " if m.group(1) in VI_DIACRITIC_STOPWORDS else m.group(0),
+        cleaned,
+    )
 
 
 def _trigram_cosine(left: str, right: str) -> float:
@@ -230,6 +282,13 @@ def ensure_hybrid_schema(conn: sqlite3.Connection) -> bool:
         fts_enabled = False
     conn.commit()
     return fts_enabled
+
+
+def _source_chunks_table_exists(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'source_chunks'"
+    ).fetchone()
+    return row is not None
 
 
 def _fts5_table_exists(conn: sqlite3.Connection) -> bool:
@@ -740,14 +799,22 @@ def search_hybrid_chunks(
     variants = expand_vi_synonyms(query)
     if not variants:
         return []
-    cleaned_query_variants = expand_vi_synonyms(strip_vi_light_collocations(query)) or variants
+    cleaned_query = strip_vi_light_collocations(query)
+    if not normalize_vi_search(cleaned_query):
+        return []
+    cleaned_variants = expand_vi_synonyms(cleaned_query)
+    if len(variants) > 1:
+        cleaned_query_variants = list(dict.fromkeys([*cleaned_variants, *variants[1:]]))
+    else:
+        cleaned_query_variants = cleaned_variants
     variant_tokens_list = [tokenize_vi_search(v) for v in cleaned_query_variants]
     variant_content_list = [extract_vi_content_tokens(toks) for toks in variant_tokens_list]
     all_q_content = list(dict.fromkeys(tok for toks in variant_content_list for tok in toks))
     if not all_q_content:
         return []
 
-    ensure_hybrid_schema(conn)
+    if not _source_chunks_table_exists(conn):
+        return []
 
     rows = conn.execute(
         """
@@ -915,6 +982,33 @@ def search_hybrid_chunks(
         else:
             combined = lexical_score
 
+        exact_diacritic_phrase = 0
+        exact_diacritic_ratio = 0.0
+        if combined > 0.0:
+            q_nfc_words = re.findall(
+                r"[^\W_]+",
+                unicodedata.normalize("NFC", str(query or "")).casefold(),
+            )
+            accented_q_words = [w for w in q_nfc_words if w != normalize_vi_search(w)]
+            if accented_q_words:
+                q_nfc_phrase = " ".join(q_nfc_words)
+                cand_nfc_words = re.findall(
+                    r"[^\W_]+",
+                    unicodedata.normalize("NFC", f"{cand['title']} {cand['text']}").casefold(),
+                )
+                cand_nfc_phrase = " ".join(cand_nfc_words)
+                cand_nfc_set = set(cand_nfc_words)
+                if f" {q_nfc_phrase} " in f" {cand_nfc_phrase} ":
+                    exact_diacritic_phrase = 1
+                exact_diacritic_ratio = sum(1 for w in accented_q_words if w in cand_nfc_set) / len(
+                    accented_q_words
+                )
+                if exact_diacritic_phrase or exact_diacritic_ratio > 0.0:
+                    combined = min(
+                        1.0,
+                        combined + 0.02 * exact_diacritic_phrase + 0.01 * exact_diacritic_ratio,
+                    )
+
         if combined < float(min_score):
             continue
         results.append(
@@ -929,15 +1023,23 @@ def search_hybrid_chunks(
                 "score": round(combined, 6),
                 "lexicalScore": round(lexical_score, 6),
                 "semanticScore": round(semantic_score, 6),
+                "_exactPhrase": exact_diacritic_phrase,
+                "_exactRatio": round(exact_diacritic_ratio, 6),
             }
         )
 
     results.sort(
         key=lambda item: (
             -float(item["score"]),
+            -int(item.get("_exactPhrase", 0)),
+            -float(item.get("_exactRatio", 0.0)),
             item["docId"],
             item["pageNumber"],
             item["chunkIndex"],
         )
     )
-    return results[: max(1, int(top_k))]
+    trimmed = results[: max(1, int(top_k))]
+    for item in trimmed:
+        item.pop("_exactPhrase", None)
+        item.pop("_exactRatio", None)
+    return trimmed

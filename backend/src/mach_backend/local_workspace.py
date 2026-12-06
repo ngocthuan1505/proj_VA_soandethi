@@ -2699,31 +2699,41 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if not prepared["wantsQuestionAction"] and hasattr(
                                     ds_inst, "stream_chat"
                                 ):
-                                    async for ev in ds_inst.stream_chat(
+                                    stream_iter: Any = ds_inst.stream_chat(
                                         prepared["streamMessages"],
                                         model=target_model,
                                         max_tokens=2048,
-                                    ):
-                                        if ev.get("type") == "status" and ev.get("text"):
-                                            yield _sse_frame(
-                                                "status",
-                                                {
-                                                    "provider": family,
-                                                    "model": target_model,
-                                                    "phase": str(ev.get("phase") or "reasoning"),
-                                                    "text": _sanitize_output_text(str(ev["text"])),
-                                                },
-                                            )
-                                        elif ev.get("type") == "delta" and ev.get("text"):
-                                            emitted_any = True
-                                            piece = _sanitize_output_text(str(ev["text"]))
-                                            chunks.append(piece)
-                                            yield _sse_frame(
-                                                "delta",
-                                                {"text": piece, "provider": family},
-                                            )
-                                        elif ev.get("type") == "done":
-                                            used_model = str(ev.get("model") or target_model)
+                                    )
+                                    try:
+                                        async for ev in stream_iter:
+                                            if ev.get("type") == "status" and ev.get("text"):
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": family,
+                                                        "model": target_model,
+                                                        "phase": str(
+                                                            ev.get("phase") or "reasoning"
+                                                        ),
+                                                        "text": _sanitize_output_text(
+                                                            str(ev["text"])
+                                                        ),
+                                                    },
+                                                )
+                                            elif ev.get("type") == "delta" and ev.get("text"):
+                                                emitted_any = True
+                                                piece = _sanitize_output_text(str(ev["text"]))
+                                                chunks.append(piece)
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": piece, "provider": family},
+                                                )
+                                            elif ev.get("type") == "done":
+                                                used_model = str(ev.get("model") or target_model)
+                                    finally:
+                                        if hasattr(stream_iter, "aclose"):
+                                            with anyio.CancelScope(shield=True):
+                                                await stream_iter.aclose()
                                 else:
                                     resp = await ds_inst("chat", prepared["structuredBody"])
                                     parsed_payload, text_msg = _parse_chat_payload(
@@ -2765,31 +2775,41 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if not prepared["wantsQuestionAction"] and hasattr(
                                     gm_inst, "stream_chat"
                                 ):
-                                    async for ev in gm_inst.stream_chat(
+                                    stream_iter: Any = gm_inst.stream_chat(
                                         prepared["streamMessages"],
                                         model=target_model,
                                         max_tokens=2048,
-                                    ):
-                                        if ev.get("type") == "status" and ev.get("text"):
-                                            yield _sse_frame(
-                                                "status",
-                                                {
-                                                    "provider": family,
-                                                    "model": target_model,
-                                                    "phase": str(ev.get("phase") or "reasoning"),
-                                                    "text": _sanitize_output_text(str(ev["text"])),
-                                                },
-                                            )
-                                        elif ev.get("type") == "delta" and ev.get("text"):
-                                            emitted_any = True
-                                            piece = _sanitize_output_text(str(ev["text"]))
-                                            chunks.append(piece)
-                                            yield _sse_frame(
-                                                "delta",
-                                                {"text": piece, "provider": family},
-                                            )
-                                        elif ev.get("type") == "done":
-                                            used_model = str(ev.get("model") or target_model)
+                                    )
+                                    try:
+                                        async for ev in stream_iter:
+                                            if ev.get("type") == "status" and ev.get("text"):
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": family,
+                                                        "model": target_model,
+                                                        "phase": str(
+                                                            ev.get("phase") or "reasoning"
+                                                        ),
+                                                        "text": _sanitize_output_text(
+                                                            str(ev["text"])
+                                                        ),
+                                                    },
+                                                )
+                                            elif ev.get("type") == "delta" and ev.get("text"):
+                                                emitted_any = True
+                                                piece = _sanitize_output_text(str(ev["text"]))
+                                                chunks.append(piece)
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": piece, "provider": family},
+                                                )
+                                            elif ev.get("type") == "done":
+                                                used_model = str(ev.get("model") or target_model)
+                                    finally:
+                                        if hasattr(stream_iter, "aclose"):
+                                            with anyio.CancelScope(shield=True):
+                                                await stream_iter.aclose()
                                 else:
                                     resp = await gm_inst("chat", prepared["structuredBody"])
                                     parsed_payload, text_msg = _parse_chat_payload(

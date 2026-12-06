@@ -143,7 +143,7 @@ def compute_source_sha256(payload: Mapping[str, Any]) -> str:
         "license_note": payload["license_note"],
         "source_origin": payload["source_origin"],
         "locator": payload["locator"],
-        "content_excerpt": payload["content_excerpt"],
+        "content_excerpt": unicodedata.normalize("NFC", str(payload["content_excerpt"])),
     }
     encoded = json.dumps(
         canonical,
@@ -195,6 +195,13 @@ class CurriculumSourceCreate(BaseModel):
     @classmethod
     def check_grade_type(cls, value: Any) -> Any:
         return _validate_grade_int(value)
+
+    @field_validator("content_excerpt", mode="before")
+    @classmethod
+    def normalize_excerpt_nfc(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return unicodedata.normalize("NFC", value)
+        return value
 
     @field_validator(
         "subject",
@@ -256,6 +263,13 @@ class CurriculumSourceUpdate(BaseModel):
         if value is None:
             return None
         return _validate_grade_int(value)
+
+    @field_validator("content_excerpt", mode="before")
+    @classmethod
+    def normalize_excerpt_nfc(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return unicodedata.normalize("NFC", value)
+        return value
 
     @field_validator(
         "subject",
@@ -370,6 +384,17 @@ def _default_owner(_request: Request) -> str:
 
 def _row_to_record(row: Any) -> CurriculumSourceRecord:
     return CurriculumSourceRecord.model_validate(dict(zip(_COLUMNS, row, strict=True)))
+
+
+def _matches_if_match(expected: str, current_updated_at: int) -> bool:
+    for raw_part in expected.split(","):
+        clean = raw_part.strip()
+        if clean.startswith(("W/", "w/")):
+            clean = clean[2:].strip()
+        clean = clean.strip('"').strip()
+        if clean == "*" or clean == str(current_updated_at):
+            return True
+    return False
 
 
 def read_usable_curriculum_source(db: sqlite3.Connection, owner_id: str, source_id: str):
@@ -603,7 +628,7 @@ def install_curriculum_sources(
         with connect() as db:
             db.execute("BEGIN IMMEDIATE")
             existing = _row_to_record(load_owned_source(db, source_id, owner_id))
-            if expected is not None and expected != str(existing.updated_at):
+            if expected is not None and not _matches_if_match(expected, existing.updated_at):
                 raise CurriculumSourceError(
                     "stale_snapshot", "Học liệu đã đổi. Mở lại kho trước khi lưu.", http_status=409
                 )

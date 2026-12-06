@@ -89,8 +89,22 @@ def owner_cache(owner):
     """Đổi kết nối/model làm mất hiệu lực cache; không ghi prompt hay key xuống đĩa."""
     if owner is None:
         return None
-    stamp = repr(getattr(owner, "connection_stamp", None))
-    stamp = hashlib.sha256(stamp.encode()).hexdigest()
+    raw_enabled = getattr(owner, "enabled_ai_providers", None)
+    if isinstance(raw_enabled, (set, frozenset)):
+        enabled_key: object = tuple(sorted(str(item) for item in raw_enabled))
+    elif isinstance(raw_enabled, (list, tuple)):
+        enabled_key = tuple(raw_enabled)
+    else:
+        enabled_key = raw_enabled
+    stamp_payload = (
+        getattr(owner, "connection_stamp", None),
+        enabled_key,
+        getattr(owner, "gemini_model", None),
+        getattr(owner, "review_gemini_model", None),
+        getattr(owner, "model", None),
+        getattr(owner, "review_model", None),
+    )
+    stamp = hashlib.sha256(repr(stamp_payload).encode()).hexdigest()
     if getattr(owner, "_response_cache_stamp", None) != stamp:
         owner._response_cache = AIResponseCache()
         owner._response_cache_stamp = stamp

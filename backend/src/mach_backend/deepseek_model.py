@@ -16,6 +16,7 @@ from mach_backend.ai_router import structured_tool_request, structured_tool_resp
 from mach_backend.ai_safety import (
     DEEPSEEK_PRICING,
     CostTracker,
+    _open_shielded_stream,
     extract_api_key_token,
     normalize_openai_base_url,
     redact_secrets,
@@ -332,7 +333,8 @@ class DeepSeekModel:
             req_timeout = max(1.0, min(180.0, float(self.budget.remaining())))
         try:
             data = bytearray()
-            async with self.client.stream(
+            async with _open_shielded_stream(
+                self.client,
                 "POST",
                 self.endpoint,
                 json=payload,
@@ -395,8 +397,15 @@ class DeepSeekModel:
                         http_status=response.status_code,
                     )
 
-            raw = json.loads(data)
-            raw_model = raw.get("model") if isinstance(raw, dict) else None
+            try:
+                raw = json.loads(data)
+            except (ValueError, TypeError):
+                raise AIError(
+                    "invalid_response", "DeepSeek trả dữ liệu không phải JSON hợp lệ."
+                ) from None
+            if not isinstance(raw, dict):
+                raise AIError("invalid_response", "DeepSeek trả dữ liệu sai cấu trúc.")
+            raw_model = raw.get("model")
             served_model = (
                 str(redact_secrets(raw_model.strip(), [self.key]))
                 if isinstance(raw_model, str) and raw_model.strip()
@@ -419,6 +428,8 @@ class DeepSeekModel:
                 )
 
             choices = raw.get("choices", [])
+            if not isinstance(choices, list) or any(not isinstance(c, dict) for c in choices):
+                raise AIError("invalid_response", "Danh sách phản hồi DeepSeek không hợp lệ.")
             if len(choices) != 1 or choices[0].get("finish_reason") not in {"stop", "tool_calls"}:
                 raise AIError("incomplete_response", "DeepSeek chưa hoàn tất phản hồi.")
             source_message = choices[0].get("message")
@@ -426,7 +437,7 @@ class DeepSeekModel:
                 raise AIError("invalid_response", "DeepSeek chưa trả nội dung trợ lý hợp lệ.")
 
             message = copy.deepcopy(source_message)
-            if message.get("role") != "assistant":
+            if message.get("role") != "assistant" or message.get("refusal"):
                 raise AIError("invalid_response", "DeepSeek chưa trả kết quả trợ lý hợp lệ.")
 
             if message.get("reasoning_content"):
@@ -443,7 +454,9 @@ class DeepSeekModel:
                         summary=reasoning_summary,
                     )
 
-            tool_calls = message.get("tool_calls", [])
+            tool_calls = message.get("tool_calls")
+            if tool_calls is None:
+                tool_calls = []
             if not isinstance(tool_calls, list):
                 raise AIError("invalid_response", "Danh sách công cụ DeepSeek không hợp lệ.")
             for call in tool_calls:
@@ -453,14 +466,29 @@ class DeepSeekModel:
                     or not call["id"]
                 ):
                     raise AIError("invalid_response", "DeepSeek thiếu mã lời gọi công cụ.")
-                arguments = call.get("function", {}).get("arguments")
+                fn = call.get("function")
+                if not isinstance(fn, dict):
+                    raise AIError("invalid_response", "Thông tin công cụ DeepSeek không hợp lệ.")
+                arguments = fn.get("arguments")
                 if isinstance(arguments, str):
-                    arguments = json.loads(sanitize_json_latex_escapes(arguments))
+                    try:
+                        arguments = json.loads(sanitize_json_latex_escapes(arguments))
+                    except (ValueError, TypeError):
+                        raise AIError(
+                            "invalid_response",
+                            "Tham số công cụ DeepSeek không phải JSON hợp lệ.",
+                        ) from None
                 if not isinstance(arguments, dict):
                     raise AIError("invalid_response", "Tham số công cụ DeepSeek không hợp lệ.")
-                call["function"]["arguments"] = arguments
+                fn["arguments"] = arguments
 
-            raw_content = str(message.get("content") or "")
+            raw_content = message.get("content")
+            if raw_content is None:
+                raw_content = ""
+            elif not isinstance(raw_content, str):
+                raise AIError("invalid_response", "DeepSeek trả nội dung sai định dạng.")
+            if not raw_content.strip() and not tool_calls:
+                raise AIError("provider_empty_response", "DeepSeek chưa trả nội dung.")
             if raw_content.strip().startswith(("{", "[")):
                 raw_content = sanitize_json_latex_escapes(raw_content)
             message["content"] = str(redact_secrets(raw_content, [self.key]))
@@ -520,6 +548,18 @@ class DeepSeekModel:
                 "provider_unavailable",
                 "Không kết nối được DeepSeek: " + str(redact_secrets(str(exc), [self.key])),
             ) from None
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError):
+            if self.log is not None:
+                self.log.emit(
+                    "model_end",
+                    modelCall=index,
+                    purpose=purpose,
+                    model=actual_model,
+                    provider="deepseek",
+                    ok=False,
+                    seconds=round(time.perf_counter() - started, 6),
+                )
+            raise AIError("invalid_response", "DeepSeek trả dữ liệu sai cấu trúc.") from None
         except BaseException:
             if self.log is not None:
                 self.log.emit(
@@ -583,7 +623,8 @@ class DeepSeekModel:
         if self.budget is not None and hasattr(self.budget, "remaining"):
             stream_timeout = max(1.0, min(180.0, float(self.budget.remaining())))
         try:
-            async with self.client.stream(
+            async with _open_shielded_stream(
+                self.client,
                 "POST",
                 self.endpoint,
                 json=payload,
@@ -647,32 +688,43 @@ class DeepSeekModel:
                         chunk = json.loads(data_part)
                     except ValueError:
                         continue
-                    if isinstance(chunk, dict):
-                        chunk_model = chunk.get("model")
-                        if isinstance(chunk_model, str) and chunk_model.strip():
-                            served_model = str(redact_secrets(chunk_model.strip(), [self.key]))
-                        if isinstance(chunk.get("usage"), dict):
-                            usage = chunk["usage"]
-                    for choice in chunk.get("choices", []) if isinstance(chunk, dict) else ():
+                    if not isinstance(chunk, dict):
+                        continue
+                    chunk_model = chunk.get("model")
+                    if isinstance(chunk_model, str) and chunk_model.strip():
+                        served_model = str(redact_secrets(chunk_model.strip(), [self.key]))
+                    if isinstance(chunk.get("usage"), dict):
+                        usage = chunk["usage"]
+                    choices = chunk.get("choices")
+                    if not isinstance(choices, list):
+                        continue
+                    for choice in choices:
                         if not isinstance(choice, dict):
                             continue
                         delta = choice.get("delta") or {}
-                        if not isinstance(delta, dict):
-                            continue
-                        reasoning_text = delta.get("reasoning_content")
-                        if isinstance(reasoning_text, str) and reasoning_text:
-                            safe_reasoning = str(redact_secrets(reasoning_text, [self.key]))
-                            reasoning_parts.append(safe_reasoning)
-                            yield {
-                                "type": "status",
-                                "phase": "reasoning",
-                                "text": safe_reasoning,
-                            }
-                        token_text = delta.get("content")
-                        if isinstance(token_text, str) and token_text:
-                            safe_delta = str(redact_secrets(token_text, [self.key]))
-                            full_parts.append(safe_delta)
-                            yield {"type": "delta", "text": safe_delta}
+                        if isinstance(delta, dict):
+                            reasoning_text = delta.get("reasoning_content")
+                            if isinstance(reasoning_text, str) and reasoning_text:
+                                safe_reasoning = str(redact_secrets(reasoning_text, [self.key]))
+                                reasoning_parts.append(safe_reasoning)
+                                yield {
+                                    "type": "status",
+                                    "phase": "reasoning",
+                                    "text": safe_reasoning,
+                                }
+                            token_text = delta.get("content")
+                            if isinstance(token_text, str) and token_text:
+                                safe_delta = str(redact_secrets(token_text, [self.key]))
+                                full_parts.append(safe_delta)
+                                yield {"type": "delta", "text": safe_delta}
+                        finish_reason = choice.get("finish_reason")
+                        if finish_reason is None:
+                            finish_reason = choice.get("finishReason")
+                        if finish_reason not in {None, "", "STOP", "stop", "tool_calls"}:
+                            raise AIError(
+                                "incomplete_response",
+                                "DeepSeek chưa hoàn tất phản hồi.",
+                            )
         except httpx.TimeoutException:
             raise AIError("provider_timeout", "DeepSeek stream quá thời gian phản hồi.") from None
         except httpx.HTTPError as exc:
@@ -688,6 +740,8 @@ class DeepSeekModel:
                 int(usage.get("prompt_tokens", 0) or 0),
                 int(usage.get("completion_tokens", 0) or 0),
             )
+        if not any(part.strip() for part in full_parts):
+            raise AIError("provider_empty_response", "DeepSeek chưa trả nội dung.")
         done_event: dict[str, Any] = {
             "type": "done",
             "text": str(redact_secrets("".join(full_parts), [self.key])),

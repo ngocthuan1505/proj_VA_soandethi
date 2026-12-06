@@ -5,7 +5,6 @@ import base64
 import hashlib
 import json
 import re
-import shutil
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -81,7 +80,7 @@ CREATE TABLE IF NOT EXISTS source_documents (
     owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
     filename TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('pdf', 'slides', 'text', 'image')),
+    kind TEXT NOT NULL CHECK (kind IN ('pdf', 'slides', 'text', 'image', 'docx', 'audio')),
     mime_type TEXT NOT NULL,
     byte_size INTEGER NOT NULL CHECK (byte_size > 0 AND byte_size <= 20971520),
     sha256_hash TEXT NOT NULL,
@@ -321,27 +320,162 @@ def map_question_statuses(q: dict[str, Any]) -> tuple[str, str]:
     return ("unverified", "draft")
 
 
+_ALLOWED_SOURCE_DOCUMENT_KINDS = frozenset({"pdf", "slides", "text", "image", "docx", "audio"})
+_SOURCE_KIND_ALIASES = {
+    "doc": "docx",
+    "docx": "docx",
+    "word": "docx",
+    "ppt": "slides",
+    "pptx": "slides",
+    "slide": "slides",
+    "slides": "slides",
+    "presentation": "slides",
+    "img": "image",
+    "image": "image",
+    "png": "image",
+    "jpg": "image",
+    "jpeg": "image",
+    "webp": "image",
+    "gif": "image",
+    "svg": "image",
+    "mp3": "audio",
+    "wav": "audio",
+    "ogg": "audio",
+    "m4a": "audio",
+    "aac": "audio",
+    "webm": "audio",
+    "audio": "audio",
+    "txt": "text",
+    "md": "text",
+    "markdown": "text",
+    "text": "text",
+    "pdf": "pdf",
+}
+_QUESTION_EXTRA_KEYS = (
+    "choiceGroup",
+    "track",
+    "solutionSteps",
+    "solutionStepsDoc",
+    "passageId",
+    "passage",
+    "passageRichDoc",
+    "passageAudio",
+    "groupTitle",
+    "groupLead",
+    "audio",
+    "scoringMode",
+    "subLevels",
+    "lockPosition",
+    "dataRefs",
+    "requirement",
+    "independentCheck",
+)
+_EXAM_AI_STATE_EXTRA_KEYS = (
+    "approvedGenerationPlan",
+    "aiInstructions",
+    "generationRequest",
+    "passages",
+    "audio",
+    "assistantSourcePages",
+    "strictTeacherOnly",
+    "curriculumMode",
+)
+
+
+def _normalize_source_document_kind(
+    raw_kind: Any, *, mime_type: str = "", filename: str = "", default: str = "text"
+) -> str:
+    """Chuẩn hóa trường kind của source_documents để thỏa CHECK constraint và hỗ trợ docx/audio."""
+    if isinstance(raw_kind, str):
+        cleaned = raw_kind.strip().lower()
+        if cleaned in _ALLOWED_SOURCE_DOCUMENT_KINDS:
+            return cleaned
+        if cleaned in _SOURCE_KIND_ALIASES:
+            return _SOURCE_KIND_ALIASES[cleaned]
+    mime_lower = str(mime_type or "").strip().lower()
+    if "pdf" in mime_lower:
+        return "pdf"
+    if "audio" in mime_lower:
+        return "audio"
+    if "image" in mime_lower:
+        return "image"
+    if "wordprocessingml" in mime_lower or "msword" in mime_lower:
+        return "docx"
+    if "presentationml" in mime_lower or "powerpoint" in mime_lower:
+        return "slides"
+    suffix = Path(str(filename or "")).suffix.lower().lstrip(".")
+    if suffix in _SOURCE_KIND_ALIASES:
+        return _SOURCE_KIND_ALIASES[suffix]
+    return default if default in _ALLOWED_SOURCE_DOCUMENT_KINDS else "text"
+
+
+def _register_file_meta(
+    file_meta_map: dict[tuple[str, str], dict[str, Any]],
+    owner_id: str,
+    item: Any,
+    *,
+    default_kind: str,
+    default_prefix: str,
+    fallback_uploaded: int,
+) -> None:
+    if not isinstance(item, dict):
+        return
+    fid = item.get("fileId")
+    if not fid:
+        return
+    key = (owner_id, str(fid))
+    if key in file_meta_map:
+        return
+    raw_uploaded = item.get("uploaded") or item.get("at") or fallback_uploaded
+    try:
+        uploaded = int(raw_uploaded)
+    except (TypeError, ValueError):
+        uploaded = fallback_uploaded
+    filename = (
+        item.get("filename")
+        or item.get("name")
+        or item.get("title")
+        or item.get("caption")
+        or f"{default_prefix}-{fid}"
+    )
+    file_meta_map[key] = {
+        "filename": str(filename),
+        "kind": item.get("kind") or default_kind,
+        "uploaded": uploaded,
+    }
+
+
+def _iter_media_items(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    return []
+
+
 def build_question_version_payload(q: dict[str, Any]) -> str:
     """Đóng gói đầy đủ nội dung câu hỏi và richDoc cho bảng question_versions."""
     points_q4 = int(round(float(q.get("points") or 0) * 4))
-    return canonical_json(
-        {
-            "stem": q["stem"],
-            "richDoc": q.get("richDoc"),
-            "options": q.get("options") or [],
-            "optionDocs": q.get("optionDocs") or [],
-            "answer": int(q.get("answer", 0)),
-            "answerKnown": bool(q.get("answerKnown", True)),
-            "answerText": q.get("answerText") or "",
-            "truthValues": q.get("truthValues") or [],
-            "explanation": q.get("explanation") or "",
-            "explanationDoc": q.get("explanationDoc"),
-            "rubric": q.get("rubric") or [],
-            "points_q4": points_q4,
-            "figure": q.get("figure"),
-            "blockIds": q.get("blockIds") or {},
-        }
-    )
+    payload: dict[str, Any] = {
+        "stem": q["stem"],
+        "richDoc": q.get("richDoc"),
+        "options": q.get("options") or [],
+        "optionDocs": q.get("optionDocs") or [],
+        "answer": int(q.get("answer", 0)),
+        "answerKnown": bool(q.get("answerKnown", True)),
+        "answerText": q.get("answerText") or "",
+        "truthValues": q.get("truthValues") or [],
+        "explanation": q.get("explanation") or "",
+        "explanationDoc": q.get("explanationDoc"),
+        "rubric": q.get("rubric") or [],
+        "points_q4": points_q4,
+        "figure": q.get("figure"),
+        "blockIds": q.get("blockIds") or {},
+    }
+    for key in _QUESTION_EXTRA_KEYS:
+        if key in q:
+            payload[key] = q[key]
+    return canonical_json(payload)
 
 
 def parse_scoped_key(key: str, prefix: str) -> tuple[str, str] | None:
@@ -373,12 +507,15 @@ def _upsert_question_and_version(
     if "approvalStatus" in q:
         a_status = str(q["approvalStatus"])
     points_q4 = int(round(float(q.get("points") or 0) * 4))
-    extra_assets = {
+    extra_assets: dict[str, Any] = {
         "formulas": q.get("formulas") or [],
         "tables": q.get("tables") or [],
         "images": q.get("images") or [],
         "pageBreak": bool(q.get("pageBreak", False)),
     }
+    for key in _QUESTION_EXTRA_KEYS:
+        if key in q:
+            extra_assets[key] = q[key]
     ver_data = {
         "verification": q.get("verification"),
         "algebra": q.get("algebra"),
@@ -554,7 +691,11 @@ def _migrate_snapshot(
     simulate_mid_failure: bool,
 ) -> dict[str, Any]:
     if dst_sqlite.exists():
-        shutil.copy2(dst_sqlite, tmp_sqlite)
+        with (
+            closing(sqlite3.connect(f"{dst_sqlite.as_uri()}?mode=ro", uri=True)) as existing_dst,
+            closing(sqlite3.connect(tmp_sqlite)) as tmp_conn,
+        ):
+            existing_dst.backup(tmp_conn)
 
     with (
         closing(sqlite3.connect(f"{src_sqlite.as_uri()}?mode=ro", uri=True)) as src_conn,
@@ -563,6 +704,38 @@ def _migrate_snapshot(
         src_conn.row_factory = dst_conn.row_factory = sqlite3.Row
         src_conn.execute("BEGIN")
         dst_conn.executescript(SCHEMA_DDL)
+        src_doc_sql_row = dst_conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'source_documents'"
+        ).fetchone()
+        src_doc_sql = str(src_doc_sql_row[0]) if src_doc_sql_row else ""
+        if src_doc_sql and ("'docx'" not in src_doc_sql or "'audio'" not in src_doc_sql):
+            with dst_conn:
+                dst_conn.execute("ALTER TABLE source_documents RENAME TO _source_documents_old")
+                dst_conn.execute(
+                    """
+                    CREATE TABLE source_documents (
+                        owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        id TEXT NOT NULL,
+                        filename TEXT NOT NULL,
+                        kind TEXT NOT NULL CHECK (
+                            kind IN ('pdf', 'slides', 'text', 'image', 'docx', 'audio')
+                        ),
+                        mime_type TEXT NOT NULL,
+                        byte_size INTEGER NOT NULL CHECK (byte_size > 0 AND byte_size <= 20971520),
+                        sha256_hash TEXT NOT NULL,
+                        blob_rel_path TEXT NOT NULL,
+                        is_orphan INTEGER NOT NULL DEFAULT 0 CHECK (is_orphan IN (0, 1)),
+                        rev INTEGER NOT NULL DEFAULT 1,
+                        created_at INTEGER NOT NULL,
+                        PRIMARY KEY (owner_id, id)
+                    )
+                    """
+                )
+                dst_conn.execute("INSERT INTO source_documents SELECT * FROM _source_documents_old")
+                dst_conn.execute("DROP TABLE _source_documents_old")
+                dst_conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_docs_sha256 ON source_documents(sha256_hash)"
+                )
         with dst_conn:
             for sys_id, sys_name in [("local", "Tài khoản cục bộ"), ("guest", "Khách")]:
                 dst_conn.execute(
@@ -740,14 +913,74 @@ def _migrate_snapshot(
 
                 valid_states.append((owner_id, state_obj, rev, updated))
                 for ex in state_obj.get("exams") or []:
+                    if not isinstance(ex, dict):
+                        continue
                     for doc in ex.get("docs") or []:
-                        fid = doc.get("fileId")
-                        if fid:
-                            file_meta_map[(owner_id, str(fid))] = {
-                                "filename": doc.get("name") or f"document-{fid}",
-                                "kind": doc.get("kind") or "pdf",
-                                "uploaded": int(doc.get("uploaded") or updated),
-                            }
+                        _register_file_meta(
+                            file_meta_map,
+                            owner_id,
+                            doc,
+                            default_kind="pdf",
+                            default_prefix="document",
+                            fallback_uploaded=updated,
+                        )
+                    for audio_item in _iter_media_items(ex.get("audio")):
+                        _register_file_meta(
+                            file_meta_map,
+                            owner_id,
+                            audio_item,
+                            default_kind="audio",
+                            default_prefix="audio",
+                            fallback_uploaded=updated,
+                        )
+                    raw_passages = ex.get("passages")
+                    passage_items = (
+                        list(raw_passages.values())
+                        if isinstance(raw_passages, dict)
+                        else (raw_passages if isinstance(raw_passages, list) else [])
+                    )
+                    for passage in passage_items:
+                        if not isinstance(passage, dict):
+                            continue
+                        for audio_item in _iter_media_items(passage.get("audio")):
+                            _register_file_meta(
+                                file_meta_map,
+                                owner_id,
+                                audio_item,
+                                default_kind="audio",
+                                default_prefix="audio",
+                                fallback_uploaded=updated,
+                            )
+                    for q in ex.get("questions") or []:
+                        if not isinstance(q, dict):
+                            continue
+                        for audio_item in _iter_media_items(q.get("audio")):
+                            _register_file_meta(
+                                file_meta_map,
+                                owner_id,
+                                audio_item,
+                                default_kind="audio",
+                                default_prefix="audio",
+                                fallback_uploaded=updated,
+                            )
+                        for audio_item in _iter_media_items(q.get("passageAudio")):
+                            _register_file_meta(
+                                file_meta_map,
+                                owner_id,
+                                audio_item,
+                                default_kind="audio",
+                                default_prefix="audio",
+                                fallback_uploaded=updated,
+                            )
+                        for img_item in _iter_media_items(q.get("images")):
+                            _register_file_meta(
+                                file_meta_map,
+                                owner_id,
+                                img_item,
+                                default_kind="image",
+                                default_prefix="image",
+                                fallback_uploaded=updated,
+                            )
 
             # PHA 3: Streaming từng dòng file:* qua cursor
             data_url_re = re.compile(r"^data:([^;,]+);base64,(.+)$", re.DOTALL)
@@ -801,14 +1034,12 @@ def _migrate_snapshot(
                 is_orphan = 0 if meta else 1
                 ext = mime_type.split("/")[-1] if "/" in mime_type else "bin"
                 filename = meta["filename"] if meta else f"orphan-{file_id}.{ext}"
-                if meta:
-                    kind = meta["kind"]
-                elif "pdf" in mime_type:
-                    kind = "pdf"
-                elif "image" in mime_type:
-                    kind = "image"
-                else:
-                    kind = "text"
+                kind = _normalize_source_document_kind(
+                    meta["kind"] if meta else None,
+                    mime_type=mime_type,
+                    filename=filename,
+                    default="text",
+                )
                 created_at = meta["uploaded"] if meta else updated
 
                 dst_conn.execute(
@@ -907,7 +1138,7 @@ def _migrate_snapshot(
                         "aiChatMode": ex.get("aiChatMode", "auto"),
                         "autoUpdate": ex.get("autoUpdate", False),
                     }
-                    for key in ("approvedGenerationPlan", "aiInstructions", "generationRequest"):
+                    for key in _EXAM_AI_STATE_EXTRA_KEYS:
                         if key in ex:
                             ai_state[key] = ex[key]
                     if "draftStatus" in ex:
@@ -1165,6 +1396,7 @@ def _migrate_snapshot(
             integrity = dst_conn.execute("PRAGMA integrity_check").fetchone()[0]
             if integrity != "ok":
                 raise RuntimeError(f"Integrity check failed: {integrity}")
+        dst_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     # Thêm blob theo hash trước khi thay DB để DB cũ luôn đọc được dữ liệu đã có.
     for blob in tmp_blobs.rglob("*.bin"):
@@ -1173,6 +1405,8 @@ def _migrate_snapshot(
             destination.parent.mkdir(parents=True, exist_ok=True)
             blob.replace(destination)
     tmp_sqlite.replace(dst_sqlite)
+    for wal_suffix in ("-wal", "-shm"):
+        Path(f"{dst_sqlite}{wal_suffix}").unlink(missing_ok=True)
     return {"ok": True}
 
 
@@ -1255,6 +1489,7 @@ def reconstruct_workspace_state(conn: sqlite3.Connection, owner_id: str) -> dict
                     "algebra": ver["algebra"],
                     "generated": ver["generated"],
                     "blockIds": json.loads(q_row["block_ids"]),
+                    **{key: extra[key] for key in _QUESTION_EXTRA_KEYS if key in extra},
                     **{
                         key: value
                         for key, value in (
@@ -1319,7 +1554,7 @@ def reconstruct_workspace_state(conn: sqlite3.Connection, owner_id: str) -> dict
             "revision": ex_row["revision"],
             "updated": ex_row["updated_at"],
         }
-        for key in ("approvedGenerationPlan", "aiInstructions", "generationRequest"):
+        for key in _EXAM_AI_STATE_EXTRA_KEYS:
             if key in ai_state:
                 exam_dict[key] = ai_state[key]
         if "draftStatus" in ai_state or ex_row["draft_status"] != "draft":
