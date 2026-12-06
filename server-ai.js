@@ -1,4 +1,3 @@
-import {adminAiPicker,mountAdminAiPicker} from './admin-ai-picker.js';
 import {esc} from './core.js';
 import {markAiSettingsSaved} from './ai-settings-guard.js';
 import {renderRoleRoutingTableHTML} from './connections.js';
@@ -6,12 +5,6 @@ import {workspaceHeaders} from './storage.js';
 
 export function serverAiSummary(status={}){
  const config=status.config||{},router=config.fixedRouter||{};
- if(Array.isArray(config.enabledProviders)&&config.enabledProviders.length){
-  const names={agy:'AGY',deepseek:'DeepSeek / Cổng API',gemini:'Gemini',ollama:'Ollama'};
-  const selected=config.enabledProviders,first=selected[0],check=selected[1]||first;
-  const models={agy:[router.agyModel,router.agyFastModel],deepseek:[config.deepseek?.model,config.deepseek?.reasonerModel],gemini:[config.gemini?.model,config.gemini?.checkModel],ollama:[config.ollama?.model,config.ollama?.checkModel]};
-  return {configured:true,available:false,provider:selected.map(id=>names[id]).join(' + '),model:models[first]?.[0],reviewModel:models[check]?.[1]||models[check]?.[0]};
- }
  const remote=router.enabled!==false;
  const agyOnly=config.routes?.generate==='agy'&&(config.routes?.check||'agy')==='agy';
  // In managed mode availability is a server-side concern. Do not gate the
@@ -33,11 +26,11 @@ export function managedAiSettings(status={}){
   ?'Chế độ máy dùng chung (nhà trường / nhóm): kết nối AI do quản trị viên thiết lập sẵn.'
   :'Chế độ điều phối dùng chung: khác với máy cá nhân tự nhập khóa, kết nối được quản lý tập trung tại hệ thống.';
  return `<section class="server-ai-panel"><div class="server-ai-banner ${summary.configured?'is-configured':''}"><span class="server-ai-dot" aria-hidden="true"></span><div><strong>${summary.available?'Bộ điều phối AI đã sẵn sàng':'Đang chờ dịch vụ AI của hệ thống'}</strong><p>${admin?'Quản trị viên quản lý kết nối dùng chung cho giáo viên. Thầy cô không cần tự nhập khóa hay cài thêm phần mềm.':'Bạn chỉ cần bấm “Soạn đề theo ma trận”. Không cần nhập khóa API hay cài đặt kỹ thuật.'}</p><small>${admin?'Hãy kiểm tra kết nối trước khi đưa cho giáo viên sử dụng.':'Nếu hệ thống báo chưa sẵn sàng, quản trị viên cần bật dịch vụ dùng chung.'}</small><small style="display:block;margin-top:4px">${esc(scopeNote)}</small></div></div>
- <div class="server-ai-flow" aria-label="Thứ tự ưu tiên AI"><span>1. AGY tự tìm trên máy hệ thống</span><b>→</b><span>2. DeepSeek</span><b>→</b><span>3. Gemini + dự phòng</span><b>→</b><span>4. Ollama</span></div>
  <p class="hint">Bạn chỉ cần bấm “Soạn đề theo ma trận”. Không cần nhập khóa API. Hệ thống tự động chuyển kênh dự phòng khi bận hoặc quá tải, và kiểm tra đối chiếu bằng kênh độc lập.</p>
- ${admin?`<p class="hint">Tình trạng AGY: ${status.config?.fixedRouter?.agyAvailable?'Đã phát hiện trên máy này':'Chưa phát hiện trên máy này'}. Hệ thống tự tìm trên máy đang chạy ứng dụng (nếu dùng máy chủ từ xa thì không quét sang máy cá nhân của giáo viên).</p>`:''}
  <dl class="server-ai-facts"><div><dt>Kênh đang dùng</dt><dd>${esc(summary.provider)}</dd></div><div><dt>Kênh soạn chính</dt><dd>${esc(summary.available?'Hệ thống tự chọn phù hợp':'Chờ thiết lập')}</dd></div><div><dt>Kênh kiểm tra</dt><dd>${esc(summary.available?'Đối chiếu độc lập tự động':'Chờ thiết lập')}</dd></div><div><dt>Phạm vi</dt><dd>${isShared?'Máy dùng chung (quản trị viên quản lý)':'Điều phối dùng chung'}</dd></div></dl>
- <details class="poc-advanced"><summary>Thông số kỹ thuật &amp; phân vai kênh AI (nâng cao)</summary>
+ <details class="poc-advanced"><summary>Cấu hình định tuyến &amp; thông số nâng cao</summary>
+  <div class="server-ai-flow" aria-label="Thứ tự ưu tiên AI" style="margin-top:8px"><span>1. AGY tự tìm trên máy hệ thống</span><b>→</b><span>2. DeepSeek</span><b>→</b><span>3. Gemini + dự phòng</span><b>→</b><span>4. Ollama</span></div>
+  ${admin?`<p class="hint">Tình trạng AGY: ${status.config?.fixedRouter?.agyAvailable?'Đã phát hiện trên máy này':'Chưa phát hiện trên máy này'}. Hệ thống tự tìm trên máy đang chạy ứng dụng (nếu dùng máy chủ từ xa thì không quét sang máy cá nhân của giáo viên).</p>`:''}
   <dl class="server-ai-facts" style="margin:8px 0"><div><dt>Model soạn đề</dt><dd>${esc(summary.model||'Tự chọn tại hệ thống')}</dd></div><div><dt>Model kiểm tra</dt><dd>${esc(summary.reviewModel||'Tự chọn tại hệ thống')}</dd></div></dl>
   <div id="role-routing-host">${renderRoleRoutingTableHTML(status.config||{})}</div>
  </details>
@@ -68,7 +61,6 @@ export function mountManagedAiSettings({status,onAdvanced,onSaved}){
   document.head.append(style);
  }
  const form=document.getElementById('server-ai-form');if(!form)return;
- if(form.dataset.providerPicker)return mountAdminAiPicker(form,{onAdvanced,onSaved});
  const result=form.querySelector('[role=status]'),test=form.querySelector('[data-server-ai-test]');
  const snapshot=()=>JSON.stringify([...new FormData(form)]);
  let savedSnapshot=snapshot(),busy=false,hasSavedKey=Boolean(status.config?.deepseek?.hasKey);

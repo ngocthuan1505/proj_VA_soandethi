@@ -10,7 +10,9 @@ from urllib.parse import unquote, urlsplit
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool
 from pypdf import PdfReader, apply_configuration
-from pypdf.errors import PyPdfError
+from pypdf.errors import LimitReachedError, PyPdfError
+
+_PAGE_PREFIX_RE = re.compile(r"(?i)^\s*(?:trang(?=\s|$)|tr\.?(?=\s|$|\d))\s*")
 
 
 class TextbookSourceRequest(BaseModel):
@@ -20,8 +22,11 @@ class TextbookSourceRequest(BaseModel):
 
 
 def page_numbers(spec: str, total: int) -> list[int]:
+    """Chuẩn hóa chuỗi chọn trang sách giáo khoa và kiểm tra giới hạn 100 trang."""
+    normalized = spec.replace("–", "-").replace("—", "-").replace("−", "-")
     selected: set[int] = set()
-    for part in spec.split(","):
+    for raw_part in re.split(r"[,;]", normalized):
+        part = _PAGE_PREFIX_RE.sub("", raw_part)
         match = re.fullmatch(r"\s*(\d+)(?:\s*-\s*(\d+))?\s*", part)
         if not match:
             raise HTTPException(400, "Nhập trang dạng 1-20 hoặc 5, 8-12.")
@@ -37,14 +42,22 @@ def page_numbers(spec: str, total: int) -> list[int]:
 
 
 def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
+    """Đọc các trang đã chọn của sách giáo khoa local với kiểm soát đường dẫn và PDF."""
     if not request.consent:
         raise HTTPException(400, "Xác nhận thêm sách vào nguồn trước khi đọc.")
     try:
         catalog_path = project / "assets/textbook-catalog.json"
         if catalog_path.stat().st_size > 2_000_000:
             raise ValueError("catalog size")
-        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-        books = catalog.get("books", []) if isinstance(catalog, dict) else []
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8-sig"))
+        if isinstance(catalog, list):
+            books = catalog
+        elif isinstance(catalog, dict):
+            books = catalog.get("books", [])
+        else:
+            books = []
+        if not isinstance(books, list):
+            books = []
         book = next(
             (book for book in books if isinstance(book, dict) and book.get("id") == request.bookId),
             None,
@@ -63,15 +76,28 @@ def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
         or url.fragment
         or "\\" in decoded
         or not decoded.startswith("/assets/textbooks/")
+        or any(ord(ch) < 32 or ch in ':<>"|?*' for ch in decoded)
     ):
         raise HTTPException(400, "Đường dẫn sách chưa hợp lệ.")
-    if any(part in {".", ".."} for part in decoded.split("/")):
+    parts = decoded.lstrip("/").split("/")
+    if any(not part or part in {".", ".."} or part.endswith((".", " ")) for part in parts):
         raise HTTPException(400, "Đường dẫn sách chưa hợp lệ.")
-    base = (project / "assets/textbooks").resolve()
-    path = (project / decoded.lstrip("/")).resolve()
-    if not path.is_relative_to(base) or path.suffix.lower() != ".pdf":
-        raise HTTPException(400, "Chỉ đọc PDF trong thư viện sách local.")
-    if not path.is_file():
+    try:
+        base = (project / "assets/textbooks").resolve()
+        cur = project
+        for part in parts:
+            cur = cur / part
+            if cur.is_symlink() or cur.is_junction():
+                raise HTTPException(400, "Đường dẫn sách chưa hợp lệ.")
+        path = cur.resolve()
+        if not path.is_relative_to(base) or path.suffix.lower() != ".pdf":
+            raise HTTPException(400, "Chỉ đọc PDF trong thư viện sách local.")
+        is_file = path.is_file()
+    except HTTPException:
+        raise
+    except (OSError, ValueError):
+        raise HTTPException(400, "Đường dẫn sách chưa hợp lệ.") from None
+    if not is_file:
         raise HTTPException(404, "Chưa tìm thấy tệp sách trên máy chủ.")
     if path.stat().st_size > 50 * 1024 * 1024:
         raise HTTPException(413, "Sách vượt 50 MB; hãy tách tệp trước khi thêm.")
@@ -84,10 +110,14 @@ def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
                 array_based_stream_maximum_output_length=8_000_000,
                 lzw_maximum_output_length=8_000_000,
                 run_length_maximum_output_length=8_000_000,
+                brotli_maximum_output_length=8_000_000,
+                jbig2_maximum_output_length=8_000_000,
+                image_maximum_buffer_size=8_000_000,
+                stream_decoding_work_maximum_length=16_000_000,
             ),
         ):
             reader = PdfReader(stream, strict=True, xref_stream_maximum_entries=100000)
-            if reader.is_encrypted:
+            if reader.is_encrypted and reader.decrypt("") == 0:
                 raise HTTPException(422, "PDF có mật khẩu, chưa đọc được sách.")
             total = len(reader.pages)
             if not 1 <= total <= 3000:
@@ -106,6 +136,8 @@ def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
                 pages.append({"number": number, "text": text, "needsOCR": not bool(text.strip())})
     except HTTPException:
         raise
+    except LimitReachedError:
+        raise HTTPException(422, "Trang quá phức tạp. Hãy chọn ít trang hơn.") from None
     except (PyPdfError, ValueError, OSError, RecursionError):
         raise HTTPException(422, "Không đọc được PDF này. Hãy thử khoảng trang khác.") from None
     if not any(page["text"].strip() for page in pages):

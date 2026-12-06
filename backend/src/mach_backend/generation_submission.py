@@ -74,7 +74,6 @@ def build_generation_job(
         else exam.get("strictTeacherOnly")
     )
     job = GenerateJob(
-        requireDetailedSolutions=True,
         **inputs.approved_plan.model_dump(),
         jobId=uuid4(),
         examId=exam_id,

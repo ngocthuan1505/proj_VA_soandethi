@@ -305,11 +305,15 @@ def test_word_determinant_delimiter_roundtrip_uses_valid_latex_bar():
 
 
 def test_renderer_math_error_is_not_mislabeled_as_timeout(monkeypatch):
+    from types import SimpleNamespace
+
     from mach_backend.export_assets import render_assets
 
     monkeypatch.setattr(
-        "mach_backend.export_assets.render_local_assets",
-        lambda *_args: {"error": "fixture invalid formula"},
+        "mach_backend.export_assets.subprocess.run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            stdout=b'<pre id="result">{"error":"fixture invalid formula"}</pre>'
+        ),
     )
     with pytest.raises(AIError) as error:
         render_assets(["fixture"], [], "fixture-browser")

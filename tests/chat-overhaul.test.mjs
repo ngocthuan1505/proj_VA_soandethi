@@ -117,14 +117,3 @@ test('renderAutoCreateCardHTML có nút đóng khi hoàn tất/lỗi và không 
   assert.ok(doneHtml.includes('Đã áp 5 câu (10 điểm) lên trang A4.'));
   assert.ok(!doneHtml.includes(longNote));
 });
-
-
-test('Sinh đề có mũi tên tiến độ với số câu và nhật ký được escape',()=>{
- const html=renderAutoCreateCardHTML({progressKey:'fixture-auto',running:true,status:'running',statusText:'Đang sinh câu',totalSlots:12,completedCount:4,totalBatches:3,completedBatches:1,phases:{plan:'done',swarm:'running'},thoughts:[{title:'Kiểm tra nguồn',detail:'<script>bad</script>'}]});
- assert.match(html,/<details class="ai-progress-details"/);
- assert.match(html,/Đã tạo 4\/12 câu/);
- assert.match(html,/1\/3 lô/);
- assert.match(html,/Kiểm tra nguồn/);
- assert.doesNotMatch(html,/<script>/);
- assert.doesNotMatch(html,/<details[^>]* open/);
-});

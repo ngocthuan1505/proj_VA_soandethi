@@ -418,7 +418,7 @@ def strip_option_label_prefix(
 ) -> tuple[str, Any]:
     """Tước tiền tố nhãn phương án lặp ở đầu chuỗi và bản sao richDoc mà không mutate đầu vào."""
     raw_text = str(text or "")
-    norm_type = str(q_type or "mcq").strip().lower()
+    norm_type = normalize_question_type(q_type)
     if norm_type == "truefalse":
         pattern = _TRUEFALSE_OPTION_PREFIX_RE
     elif norm_type == "mcq":

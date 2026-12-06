@@ -77,8 +77,8 @@ def test_es_modules_keep_mime_with_windows_plain_text_guess(tmp_path, local_clie
             assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
         for client in (local_client, guest):
             retired = client.get("/assets/exam-room.js", follow_redirects=False)
-            assert retired.status_code == 410
-            assert "gỡ" in retired.text or "không còn" in retired.text
+            assert retired.status_code == 303
+            assert retired.headers["location"] == "/#home"
         response = local_client.get("/assets/katex/katex.mjs", headers={"Range": "bytes=0-9"})
         assert response.status_code == 206
         assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
@@ -261,7 +261,7 @@ def test_t4_matrix_templates_save_10_points(local_client, count, points):
     assert sum(points_p100(slot) for slot in slots) == 1000
 
 
-def test_t4_auto_create_refuses_placeholder_questions_without_solutions(tmp_path):
+def test_t4_auto_create_60_questions_without_ai(tmp_path):
     app = FastAPI()
     register_auto_create_routes(app, directory=tmp_path)
     with TestClient(app) as client:
@@ -271,10 +271,11 @@ def test_t4_auto_create_refuses_placeholder_questions_without_solutions(tmp_path
         )
     assert response.status_code == 200, response.text
     complete = response.text.strip().split("\n\n")[-1]
-    assert complete.startswith("event: error\ndata: "), complete
+    assert complete.startswith("event: complete\ndata: "), complete
     result = json.loads(complete.split("\ndata: ", 1)[1])
-    assert result["code"] == "missing_solution"
-    assert "event: complete" not in response.text
+    assert result["totalQuestions"] == 60
+    assert result["totalPoints"] == 10
+    assert result["stats"]["fallbackUsed"] is True
 
 
 def test_t4_matrix_and_auto_create_reject_61_questions(local_client):

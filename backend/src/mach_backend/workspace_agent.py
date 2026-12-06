@@ -1119,7 +1119,6 @@ class AgentGeneration:
                 "workspaceAiConsent": self.workspace_ai_consent,
                 "gatewayLimits": [self.deepseek_session_limit_usd, self.deepseek_total_limit_usd],
                 "credentialHash": sha256_json(cred_items),
-                "enabledProviders": getattr(self, "enabled_ai_providers", None),
             }
         )
 
@@ -1774,13 +1773,7 @@ class AgentGeneration:
                         ensure_ascii=False,
                     )
             if result["status"] != "ready_for_teacher_review":
-                message = (
-                    "AI liên tục gửi lại cùng bản câu hỏi có lỗi nên đã dừng để tránh gọi lặp. "
-                    "Bản đề giữ nguyên; hãy điều chỉnh yêu cầu hoặc chọn model khác rồi thử lại."
-                    if result["status"] == "no_progress"
-                    else "Trợ lý chưa hoàn thành bộ câu; bản đề giữ nguyên."
-                )
-                raise AIError(result["status"], message)
+                raise AIError(result["status"], "Trợ lý chưa hoàn thành bộ câu; bản đề giữ nguyên.")
             self.store.put(
                 "matrix-agent-result:" + str(job.jobId),
                 {**result, "proposalSha256": sha256_json(result["proposal"])},

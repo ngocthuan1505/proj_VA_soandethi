@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import html
+import os
 import re
+import subprocess
 import tempfile
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
@@ -15,8 +17,9 @@ from uuid import uuid4
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from mach_backend.ai_contract import AIError
-from mach_backend.browser_export import print_local_pdf
+from mach_backend.ai_contract import AIError, normalize_question_type
+from mach_backend.ai_questions import short_answer_options
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_spec_export import redact_exam_for_student
 from mach_backend.local_documents import chrome_path, exam_variant
 
@@ -681,7 +684,20 @@ def render_omr_sheet_html(
     variant_code: str = "101",
 ) -> tuple[str, dict[str, int]]:
     """Dựng HTML A4 Phiếu OMR chuẩn Bộ GD&ĐT 2025; tuyệt đối 0 rò đáp án khi teacher=False."""
-    working_exam = exam if teacher else redact_exam_for_student(exam)
+    working_exam = dict(exam) if teacher else redact_exam_for_student(exam)
+    raw_questions = working_exam.get("questions") or []
+    resolved_groups = exam_choice_groups(raw_questions, working_exam.get("matrix"))
+    track_labels: dict[str, str] = {}
+    tagged_questions: list[Any] = []
+    for item, grp in zip(raw_questions, resolved_groups, strict=True):
+        if isinstance(item, dict):
+            grp_clean = str(grp or "").strip()
+            if grp_clean and grp_clean.casefold() not in track_labels:
+                track_labels[grp_clean.casefold()] = f"H{len(track_labels) + 1}: {grp_clean}"
+            tagged_questions.append({**item, "_omrChoiceGroup": grp_clean})
+        else:
+            tagged_questions.append(item)
+    working_exam["questions"] = tagged_questions
     mcq, truefalse, short, counts = classify_omr_questions(working_exam)
     title = _esc(working_exam.get("title") or "Đề kiểm tra")
     subtitle_title = _wrap_omr_title_variant(title)
@@ -758,11 +774,53 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="omr-pdf-") as temp:
         source = Path(temp) / "omr.html"
         source.write_text(html_content, encoding="utf-8")
+        base_args = [
+            chrome,
+            "--headless",
+            "--disable-gpu",
+            "--allow-file-access-from-files",
+            "--host-resolver-rules=MAP * ~NOTFOUND",
+            "--no-proxy-server",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--no-pdf-header-footer",
+            "--user-data-dir=" + str(Path(temp) / "profile"),
+            "--print-to-pdf=" + str(target_pdf.resolve()),
+            "--virtual-time-budget=3000",
+            source.resolve().as_uri(),
+        ]
         try:
-            print_local_pdf(chrome, source, target_pdf)
-        except AIError:
+            try:
+                subprocess.run(
+                    base_args,
+                    check=True,
+                    timeout=90,
+                    capture_output=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except subprocess.SubprocessError:
+                if os.name == "nt":
+                    raise
+                retry_args = [
+                    chrome,
+                    "--headless",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    *base_args[2:],
+                ]
+                subprocess.run(
+                    retry_args,
+                    check=True,
+                    timeout=90,
+                    capture_output=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+        except (OSError, subprocess.SubprocessError):
             target_pdf.unlink(missing_ok=True)
-            raise
+            raise AIError(
+                "export_failed",
+                "Chưa tạo được PDF phiếu OMR. Hãy thử lại hoặc chọn định dạng HTML.",
+            ) from None
     if not target_pdf.is_file() or not target_pdf.read_bytes().startswith(b"%PDF-"):
         target_pdf.unlink(missing_ok=True)
         raise AIError("export_failed", "Chưa tạo được PDF phiếu OMR hợp lệ.")

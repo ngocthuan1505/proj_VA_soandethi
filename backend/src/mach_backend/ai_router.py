@@ -958,17 +958,6 @@ class FixedTaskRouter:
         self.shared_server = shared_server
         self.response_cache = owner_cache(cache_owner)
         self.providers = dict(providers)
-        self.enabled_providers = getattr(cache_owner, "enabled_ai_providers", None)
-        if self.enabled_providers is not None:
-
-            def group(name):
-                return "deepseek" if name == "gateway_cross" else name.split("_")[0]
-
-            self.providers = {
-                name: fn
-                for name, fn in self.providers.items()
-                if group(name) in self.enabled_providers
-            }
         self.log = log
         self.circuit_breaker = circuit_breaker if circuit_breaker is not None else CircuitBreaker()
         self.fast_chat: bool | None = fast_chat
@@ -1292,12 +1281,7 @@ class FixedTaskRouter:
 
         if task_code == M06_BLIND_SOLVE and gen_family:
             # Suy họ model thực tế (provider + model) để 2 cổng cùng chạy Hydrogen vẫn là cùng họ.
-            cross_family = [name for name in base if self._resolve_model_family(name) != gen_family]
-            # Một kênh vẫn dùng được; kết quả cùng họ được gắn cờ, không coi là kiểm chéo.
-            if self.enabled_providers is None or any(
-                name in self.providers for name in cross_family
-            ):
-                base = cross_family
+            base = [name for name in base if self._resolve_model_family(name) != gen_family]
         base.sort(key=tier)
         # Ollama là tầng dự phòng cuối cùng hoàn toàn offline (chỉ giữ nếu còn sau lọc).
         ollama_tail = [name for name in base if name.startswith("ollama")]

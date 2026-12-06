@@ -185,11 +185,6 @@ def test_planner_uses_selected_local_provider_without_a_gemini_key(tmp_path, mon
 
 def test_general_knowledge_four_levels_runs_same_checks_without_fabricated_evidence(mixed):
     job, arguments = mixed
-    for question in arguments["questions"]:
-        question["solutionSteps"] = [
-            "Đọc dữ kiện và xác định đại lượng cần tìm.",
-            "Đối chiếu từng phương án với dữ kiện để rút ra kết luận.",
-        ]
     job = job.model_copy(update={"sources": (), "requireEvidence": False})
     job = job.model_copy(
         update={"slots": (*job.slots[:3], job.slots[3].model_copy(update={"level": 3}))}
@@ -223,11 +218,6 @@ def test_generation_preview_confirm_preserves_custom_instructions(
 ):
     original, exam, _ = workspace
     job, arguments = mixed
-    for question in arguments["questions"]:
-        question["solutionSteps"] = [
-            "Đọc dữ kiện và xác định đại lượng cần tìm.",
-            "Đối chiếu từng phương án với dữ kiện để rút ra kết luận.",
-        ]
     job = job.model_copy(
         update={"slots": (*job.slots[:3], job.slots[3].model_copy(update={"level": 3}))}
     )

@@ -157,6 +157,7 @@ test('Round 11 Chrome + FastAPI: giãn dòng giữ căn giữa nhiều đoạn +
 
     // 3 & 4. Modal Xuất đề ở 1280x800: #export-header-department đủ rộng chứa placeholder & gói ZIP báo rõ chỉ gồm MCQ
     await page.locator('header.top [data-action="export"]:visible').first().click();
+    await page.locator('#export-print-disclosure > summary').click();
     await page.locator('#export-header-department').waitFor({state: 'visible'});
     const deptAudit = await page.evaluate(() => {
       const inp = document.getElementById('export-header-department');
@@ -208,7 +209,25 @@ test('Round 11 Chrome + FastAPI: giãn dòng giữ căn giữa nhiều đoạn +
     assert.equal(findItem('In đậm')?.glyphBold, 'true', JSON.stringify(popoverItems));
     assert.equal(findItem('Giảm cỡ chữ')?.glyph, '−', JSON.stringify(popoverItems));
     assert.equal(findItem('Tăng cỡ chữ')?.glyph, '+', JSON.stringify(popoverItems));
-    assert.equal(findItem('Chèn công thức')?.glyph, '∑', JSON.stringify(popoverItems));
+    const formulaItem = findItem('Chèn công thức');
+    if (formulaItem) {
+      assert.equal(formulaItem.glyph, '∑', JSON.stringify(popoverItems));
+    } else {
+      const toolbarFormula = await page.evaluate(() => {
+        const tb = document.querySelector('.editor-toolbar');
+        const btn = tb?.querySelector('[data-action="formula"]');
+        if (!tb || !btn) return null;
+        const tbRect = tb.getBoundingClientRect();
+        const r = btn.getBoundingClientRect();
+        return {
+          hidden: btn.hidden || btn.dataset.priorityHidden === 'true',
+          text: btn.textContent?.trim() || '',
+          fits: r.width > 0 && r.left >= tbRect.left - 1 && r.right <= tbRect.right + 1,
+        };
+      });
+      assert.ok(toolbarFormula && !toolbarFormula.hidden && toolbarFormula.fits, JSON.stringify({popoverItems, toolbarFormula}));
+      assert.equal(toolbarFormula.text, '∑', JSON.stringify(toolbarFormula));
+    }
 
     assert.deepEqual(pageErrors, []);
   } finally {

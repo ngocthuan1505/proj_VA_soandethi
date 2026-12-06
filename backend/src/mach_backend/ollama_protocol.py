@@ -18,13 +18,7 @@ from mach_backend.ai_contract import (
     read_result,
     selection_parts,
 )
-from mach_backend.ai_questions import (
-    Choice,
-    GenerateJob,
-    GenerateProposal,
-    ShortAnswer,
-    require_solution_schema,
-)
+from mach_backend.ai_questions import Choice, GenerateJob, GenerateProposal, ShortAnswer
 
 
 class OllamaTextEdit(ContractModel):
@@ -109,8 +103,6 @@ def generation_format(job: GenerateJob) -> dict:
         "essay": {"type": "null"},
     }
     schema = GenerateProposal.model_json_schema()
-    if job.requireDetailedSolutions:
-        require_solution_schema(schema)
     if job.sources:
         schema["$defs"]["Evidence"] = evidence_format(job.sources)
     question = schema["$defs"].pop("GeneratedQuestion")

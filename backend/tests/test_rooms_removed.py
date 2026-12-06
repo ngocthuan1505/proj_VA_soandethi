@@ -19,13 +19,8 @@ def test_room_routes_retired_without_deleting_data(tmp_path, monkeypatch, factor
                 client.post(path, headers={"Origin": "http://testserver"}, json={}).status_code
                 == 410
             )
-        for path in ["/phong-thi", "/phong-thi/ABC123"]:
+        for path in ["/phong-thi", "/phong-thi/ABC123", "/assets/exam-room.html"]:
             response = client.get(path, follow_redirects=False)
             assert response.status_code == 303
             assert response.headers["location"] == "/#home"
-        for path in ["/assets/exam-room.html", "/assets/exam-room.js", "/exam-rooms.js"]:
-            response = client.get(path, follow_redirects=False)
-            assert response.status_code == 410
-            assert response.json()["code"] == "feature_removed"
-            assert response.headers["cache-control"] == "no-store"
     assert marker.read_text(encoding="utf-8") == "keep"
