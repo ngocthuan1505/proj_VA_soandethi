@@ -1,11 +1,18 @@
 """Dạng truyền gọn cho đề hỗn hợp; Python vẫn kiểm đáp án và barem theo từng ô."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import Field, field_validator
 
-from mach_backend.ai_contract import AIError, BlockText, ContractModel
-from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS, Answer, RubricStep, validate_answer
+from mach_backend.ai_contract import AIError, BlockText, ContractModel, normalize_question_type
+from mach_backend.ai_questions import (
+    MAX_MATRIX_QUESTIONS,
+    Answer,
+    QuestionType,
+    RubricStep,
+    is_unsure_answer,
+    validate_answer,
+)
 
 TRUEFALSE_ANSWER_GUIDE = (
     "truefalse dùng đúng bốn ký tự 1/0 theo thứ tự nhận định (1010 là đúng,sai,đúng,sai); "
@@ -52,29 +59,37 @@ class MixedDraftQuestion(ContractModel):
 
 class MixedDraftBatch(ContractModel):
     questions: Annotated[
-        tuple[MixedDraftQuestion, ...], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS)
+        tuple[MixedDraftQuestion, ...], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS * 2)
     ]
+
+
+_VALID_MIXED_TYPES: frozenset[str] = frozenset({"mcq", "truefalse", "short", "essay"})
 
 
 def decode_answer(kind, value, *, uncertain=False) -> Answer:
     if not isinstance(value, str):
         raise AIError("invalid_answer", "Đáp án trong lượt truyền hỗn hợp cần là chuỗi.")
-    if uncertain and value == "":
+    q_type = normalize_question_type(kind, default="") if isinstance(kind, str) else ""
+    if q_type == "choice":
+        q_type = "mcq"
+    if q_type not in _VALID_MIXED_TYPES:
+        raise AIError("invalid_answer", "Dạng câu hỏi trong lượt truyền hỗn hợp không hợp lệ.")
+    if uncertain and (not value.strip() or is_unsure_answer(value)):
         return None
     answer: Answer
-    if kind == "mcq":
+    if q_type == "mcq":
         if value not in {"0", "1", "2", "3"}:
             raise AIError("invalid_answer", "Đáp án trắc nghiệm cần chỉ số 0..3.")
         answer = int(value)
-    elif kind == "truefalse":
+    elif q_type == "truefalse":
         if len(value) != 4 or any(c not in "01" for c in value):
             raise AIError("invalid_answer", "Đáp án đúng-sai cần đủ bốn ký tự 1/0.")
         answer = (value[0] == "1", value[1] == "1", value[2] == "1", value[3] == "1")
-    elif kind == "essay":
+    elif q_type == "essay":
         if value != "":
             raise AIError("invalid_answer", "Câu tự luận cần answer rỗng và có lời giải/barem.")
         answer = None
     else:
         answer = value
-    validate_answer(kind, answer)
+    validate_answer(cast(QuestionType, q_type), answer)
     return answer

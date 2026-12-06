@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, normalize_question_type
 
 LEVEL_NAMES_4: tuple[str, str, str, str] = (
     "Nhận biết",
@@ -1062,7 +1062,7 @@ SUBJECT_COGNITIVE_RUBRICS: dict[str, SubjectCognitiveRubric] = {
     "tin_hoc": _make_subject_rubric(
         "tin_hoc",
         "Tin học",
-        ("tin hoc", "tin", "informatics", "computer science"),
+        ("tin hoc", "tin", "informatics", "computer science", "khoa hoc may tinh"),
         (
             (
                 "Nhận biết cú pháp, kiểu dữ liệu, thiết bị phần cứng, khái niệm mạng/CSDL hoặc "
@@ -1244,6 +1244,10 @@ for _key, _rubric in SUBJECT_COGNITIVE_RUBRICS.items():
     for _alias in _rubric.aliases:
         _ALIAS_TO_KEY[_alias] = _key
 
+_SORTED_ALIAS_KEYS: tuple[tuple[str, str], ...] = tuple(
+    sorted(_ALIAS_TO_KEY.items(), key=lambda pair: (-len(pair[0].split()), -len(pair[0])))
+)
+
 
 def _strip_accents(text: str) -> str:
     norm = unicodedata.normalize("NFD", str(text or "").strip().casefold().replace("đ", "d"))
@@ -1257,8 +1261,11 @@ def resolve_subject_key(subject: str = "") -> str:
         return "chung"
     if norm in _ALIAS_TO_KEY:
         return _ALIAS_TO_KEY[norm]
-    for alias, key in _ALIAS_TO_KEY.items():
-        if alias and (alias in norm or norm in alias):
+    spaced = " ".join(re.sub(r"[-/_,.;:()]+", " ", norm).split())
+    if spaced in _ALIAS_TO_KEY:
+        return _ALIAS_TO_KEY[spaced]
+    for alias, key in _SORTED_ALIAS_KEYS:
+        if alias and re.search(rf"(?:^|\s){re.escape(alias)}(?:\s|$)", spaced):
             return key
     return "chung"
 
@@ -1453,7 +1460,10 @@ def _estimate_reasoning_steps(
             [
                 r
                 for r in rubric
-                if isinstance(r, Mapping) and str(r.get("text") or r.get("criterion") or "").strip()
+                if isinstance(r, Mapping)
+                and str(
+                    r.get("text") or r.get("criterion") or r.get("content") or r.get("step") or ""
+                ).strip()
             ]
         )
         if q_type == "essay" and rubric_count >= 2:
@@ -1505,7 +1515,18 @@ def assess_cognitive_level(
         if isinstance(raw_rubric, (list, tuple))
         else []
     )
-    q_type = str(question.get("type") or "mcq").strip().lower()
+    q_type = normalize_question_type(question.get("type"), default="mcq")
+    if q_type not in {"mcq", "truefalse", "short", "essay"}:
+        q_type = {
+            "choice": "mcq",
+            "trac nghiem": "mcq",
+            "nhieu lua chon": "mcq",
+            "dung sai": "truefalse",
+            "dung-sai": "truefalse",
+            "dung/sai": "truefalse",
+            "tra loi ngan": "short",
+            "tu luan": "essay",
+        }.get(_strip_accents(q_type), q_type)
 
     raw_decl = question.get("level") if declared_level is None else declared_level
     decl_4 = normalize_cognitive_level(raw_decl, scale=4)
@@ -1513,12 +1534,11 @@ def assess_cognitive_level(
 
     rubric_data = get_subject_cognitive_rubric(subject, scale=4)
     norm_stem = _strip_accents(stem)
-    norm_all = _strip_accents("\n".join([stem, explanation, *solution_steps]))
     shared_verb = _extract_shared_verb(norm_stem)
 
-    high_ops = [label for label, pat in _HIGH_SYNTHESIS_PATTERNS if pat.search(norm_all)]
-    app_ops = [label for label, pat in _APPLICATION_PATTERNS if pat.search(norm_all)]
-    und_ops = [label for label, pat in _UNDERSTANDING_PATTERNS if pat.search(norm_all)]
+    high_ops = [label for label, pat in _HIGH_SYNTHESIS_PATTERNS if pat.search(norm_stem)]
+    app_ops = [label for label, pat in _APPLICATION_PATTERNS if pat.search(norm_stem)]
+    und_ops = [label for label, pat in _UNDERSTANDING_PATTERNS if pat.search(norm_stem)]
     recall_ops = [label for label, pat in _DIRECT_RECALL_PATTERNS if pat.search(norm_stem)]
 
     # Nhận diện thêm bài toán 1 bước rất ngắn (VD: "Tính 2 + 3", "So sánh -5 và -2")
@@ -1636,14 +1656,20 @@ def assess_cognitive_level(
 
 
 def _to_p100(value: Any, *, field_label: str = "Điểm") -> int:
-    if value is None or isinstance(value, bool):
+    if (
+        value is None
+        or isinstance(value, bool)
+        or not isinstance(value, (int, float, str, Decimal))
+    ):
         raise AIError("invalid_rubric", f"{field_label} không hợp lệ.")
     try:
-        dec = Decimal(str(value).strip())
+        dec = Decimal(str(value).strip().replace(",", "."))
+        if not dec.is_finite():
+            raise AIError("invalid_rubric", f"{field_label} phải là số hữu hạn hợp lệ.")
+        scaled = dec * Decimal("100")
+        rounded = scaled.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError):
         raise AIError("invalid_rubric", f"{field_label} không phải số hợp lệ.") from None
-    scaled = dec * Decimal("100")
-    rounded = scaled.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
     if abs(scaled - rounded) > Decimal("0.0001"):
         raise AIError(
             "invalid_rubric",
@@ -1655,15 +1681,49 @@ def _to_p100(value: Any, *, field_label: str = "Điểm") -> int:
     return p100
 
 
+def _q4_to_p100(value: Any, *, field_label: str = "pointsQ4") -> int:
+    if (
+        value is None
+        or isinstance(value, bool)
+        or not isinstance(value, (int, float, str, Decimal))
+    ):
+        raise AIError("invalid_rubric", f"{field_label} không hợp lệ.")
+    try:
+        dec = Decimal(str(value).strip().replace(",", "."))
+        if not dec.is_finite():
+            raise AIError("invalid_rubric", f"{field_label} không hợp lệ.")
+        scaled = dec * Decimal("25")
+        rounded = scaled.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        raise AIError("invalid_rubric", f"{field_label} không hợp lệ.") from None
+    if abs(scaled - rounded) > Decimal("0.0001"):
+        raise AIError("invalid_rubric", f"{field_label} không hợp lệ.")
+    p100 = int(rounded)
+    if not 5 <= p100 <= 1000:
+        raise AIError("invalid_rubric", f"{field_label} không hợp lệ.")
+    return p100
+
+
 def _question_points_p100(question: Mapping[str, Any]) -> int:
     if question.get("points") is not None:
         return _to_p100(question["points"], field_label="Điểm câu hỏi")
     if question.get("pointsQ4") is not None:
-        q4 = question["pointsQ4"]
-        if type(q4) is not int or not 1 <= q4 <= 40:
-            raise AIError("invalid_rubric", "pointsQ4 của câu hỏi không hợp lệ.")
-        return q4 * 25
+        return _q4_to_p100(question["pointsQ4"], field_label="pointsQ4 của câu hỏi")
     raise AIError("invalid_rubric", "Câu hỏi chưa khai báo tổng điểm (points hoặc pointsQ4).")
+
+
+def _rubric_item_text(item: Mapping[str, Any]) -> str:
+    return str(
+        item.get("text") or item.get("criterion") or item.get("content") or item.get("step") or ""
+    ).strip()
+
+
+def _rubric_item_p100(item: Mapping[str, Any], idx: int) -> int:
+    if item.get("points") is not None:
+        return _to_p100(item["points"], field_label=f"Điểm ý barem #{idx}")
+    if item.get("pointsQ4") is not None:
+        return _q4_to_p100(item["pointsQ4"], field_label=f"pointsQ4 ý barem #{idx}")
+    raise AIError("invalid_rubric", f"Ý barem #{idx} chưa có điểm.")
 
 
 def validate_open_essay_rubric(question: Mapping[str, Any]) -> dict[str, Any]:
@@ -1693,7 +1753,7 @@ def validate_open_essay_rubric(question: Mapping[str, Any]) -> dict[str, Any]:
                     }
                 )
                 continue
-            text = str(item.get("text") or item.get("criterion") or "").strip()
+            text = _rubric_item_text(item)
             if not text:
                 issues.append(
                     {
@@ -1704,15 +1764,7 @@ def validate_open_essay_rubric(question: Mapping[str, Any]) -> dict[str, Any]:
                 )
                 continue
             try:
-                if item.get("points") is not None:
-                    item_p100 = _to_p100(item["points"], field_label=f"Điểm ý barem #{idx}")
-                elif item.get("pointsQ4") is not None:
-                    q4 = item["pointsQ4"]
-                    if type(q4) is not int or not 1 <= q4 <= 40:
-                        raise AIError("invalid_rubric", f"pointsQ4 ý barem #{idx} không hợp lệ.")
-                    item_p100 = q4 * 25
-                else:
-                    raise AIError("invalid_rubric", f"Ý barem #{idx} chưa có điểm.")
+                item_p100 = _rubric_item_p100(item, idx)
             except AIError as err:
                 issues.append(
                     {
@@ -1868,10 +1920,10 @@ def adjust_essay_rubric(
     for idx, raw in enumerate(rubric_items, 1):
         if not isinstance(raw, Mapping):
             raise AIError("invalid_rubric", f"Ý barem #{idx} không hợp lệ.")
-        text = str(raw.get("text") or raw.get("criterion") or "").strip()
+        text = _rubric_item_text(raw)
         if not text:
             raise AIError("invalid_rubric", f"Ý barem #{idx} không được để trống.")
-        item_p100 = _to_p100(raw.get("points"), field_label=f"Điểm ý barem #{idx}")
+        item_p100 = _rubric_item_p100(raw, idx)
         entry: dict[str, Any] = {
             "text": text,
             "points": round(item_p100 / 100.0, 2),
