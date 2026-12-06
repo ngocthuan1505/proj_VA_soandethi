@@ -6,9 +6,16 @@ import math
 import re
 from typing import Any
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, normalize_question_type
 from mach_backend.ai_questions import saved_answer
-from mach_backend.word_export import build_passages_catalog, field_document, image_bytes, uses_table
+from mach_backend.exam_analytics import exam_choice_groups
+from mach_backend.word_export import (
+    _strip_empty_text_nodes,
+    build_passages_catalog,
+    field_document,
+    image_bytes,
+    uses_table,
+)
 
 
 def fields(value, names):
@@ -33,7 +40,27 @@ def rich_copy(node, *, depth=0, budget=None):
         raise AIError("export_limit", "Rich document không hợp lệ hoặc lồng quá sâu.")
     result = fields(node, "type text")
     attrs = node.get("attrs")
-    if attrs:
+    if result.get("type") == "image":
+        img_attrs: dict[str, Any] = {}
+        raw_src = (attrs.get("src") or attrs.get("data")) if isinstance(attrs, dict) else None
+        binary, _, _ = image_bytes(raw_src)
+        img_attrs["src"] = "data:image/png;base64," + base64.b64encode(binary).decode()
+        if isinstance(attrs, dict):
+            img_attrs.update(fields(attrs, "alt caption align"))
+            if "width" in attrs and attrs["width"] is not None:
+                width = attrs["width"]
+                if isinstance(width, (int, float)) and not isinstance(width, bool):
+                    if not math.isfinite(float(width)) or float(width) <= 0:
+                        raise AIError("invalid_document", "Chiều rộng ảnh chưa hợp lệ.")
+                    img_attrs["width"] = width
+                elif isinstance(width, str) and re.fullmatch(
+                    r"\d{1,4}(?:\.\d+)?(?:px|%)?", width.strip()
+                ):
+                    img_attrs["width"] = width.strip()
+                else:
+                    raise AIError("invalid_document", "Chiều rộng ảnh chưa hợp lệ.")
+        result["attrs"] = img_attrs
+    elif attrs:
         result["attrs"] = fields(
             attrs,
             "textAlign level start colspan rowspan latex display indentLeft indentRight firstLine "
@@ -65,6 +92,7 @@ def rich_copy(node, *, depth=0, budget=None):
                 "italic",
                 "underline",
                 "strike",
+                "code",
                 "textStyle",
                 "highlight",
                 "link",
@@ -175,12 +203,39 @@ def _copy_independent_check(raw: Any) -> dict[str, Any] | None:
     return out
 
 
+def _copy_quote(raw_quote: Any) -> dict[str, Any]:
+    if not isinstance(raw_quote, dict):
+        return {"text": "", "chosen": None, "versions": []}
+    quote_text = str(raw_quote.get("text") or "")
+    chosen = None
+    if quote_text.strip():
+        raw_chosen = raw_quote.get("chosen")
+        if isinstance(raw_chosen, dict):
+            chosen = fields(raw_chosen, "id text author source label title")
+        elif isinstance(raw_chosen, (str, bool, int, float)):
+            if isinstance(raw_chosen, float) and not math.isfinite(raw_chosen):
+                raise AIError("invalid_document", "Trích dẫn được chọn không hợp lệ.")
+            chosen = raw_chosen
+    return {"text": quote_text, "chosen": chosen, "versions": []}
+
+
 def snapshot(exam, answers):
     try:
-        result = fields(exam, "id revision title school subject grade minutes instructions updated")
+        result = fields(
+            exam,
+            "id revision title department school subject grade minutes instructions updated "
+            "dataTitle dataChartTitle",
+        )
+        raw_headers = exam.get("dataHeaders")
+        if isinstance(raw_headers, (list, tuple)):
+            if any(
+                not isinstance(h, (str, int, float)) or isinstance(h, bool) for h in raw_headers
+            ):
+                raise AIError("invalid_document", "Tiêu đề cột số liệu chưa hợp lệ.")
+            result["dataHeaders"] = [str(h) for h in raw_headers]
         result.update(
             layout=fields(exam.get("layout") or {}, "font fontSize"),
-            quote={"text": exam.get("quote", {}).get("text", ""), "chosen": None, "versions": []},
+            quote=_copy_quote(exam.get("quote")),
             data=[fields(row, "id label value unit") for row in exam.get("data", [])]
             if any(uses_table(q) for q in exam["questions"])
             else [],
@@ -204,19 +259,25 @@ def snapshot(exam, answers):
                     p, "title lead text passageTitle passageLead groupLead passageText description"
                 )
                 entry["id"] = passage_id
-                if p.get("richDoc"):
-                    entry["richDoc"] = rich_copy(p["richDoc"])
+                raw_p_doc = p.get("richDoc") or p.get("passageRichDoc")
+                if raw_p_doc:
+                    entry["richDoc"] = rich_copy(_strip_empty_text_nodes(raw_p_doc))
                 if p.get("audio"):
                     entry["audio"] = audio_copy(p["audio"])
                 result["passages"].append(entry)
         if len(exam["questions"]) > 300:
             raise AIError("export_limit", "Đề vượt giới hạn 300 câu.")
-        for original in exam["questions"]:
+        resolved_groups = exam_choice_groups(exam["questions"], exam.get("matrix"))
+        for original, resolved_grp in zip(exam["questions"], resolved_groups, strict=True):
             q = fields(
                 original,
-                "id v type stem points topic level pageBreak choiceGroup sectionId "
-                "passageId groupId passageTitle passageText passageLead groupTitle groupLead lead",
+                "id v type stem points pointsQ4 topic level pageBreak choiceGroup sectionId "
+                "scoringMode lockPosition passageId groupId passageTitle passageText "
+                "passageLead groupTitle groupLead lead",
             )
+            q["type"] = normalize_question_type(q.get("type"))
+            if resolved_grp and not str(q.get("choiceGroup") or "").strip():
+                q["choiceGroup"] = resolved_grp
             q.update(
                 answer=None,
                 answerKnown=False,
@@ -248,6 +309,10 @@ def snapshot(exam, answers):
                 q.pop(secret_field, None)
             if uses_table(original):
                 q["dataLinked"] = True
+            if isinstance(original.get("passageRichDoc"), dict):
+                q["passageRichDoc"] = rich_copy(_strip_empty_text_nodes(original["passageRichDoc"]))
+            if isinstance(original.get("passageAudio"), (dict, list)) and original["passageAudio"]:
+                q["passageAudio"] = audio_copy(original["passageAudio"])
             q["options"] = original.get("options", [])[:]
             if any(not isinstance(text, str) for text in q["options"]):
                 raise AIError("invalid_document", "Phương án cần là văn bản.")
@@ -255,17 +320,39 @@ def snapshot(exam, answers):
                 field_document(original.get("stem"), original.get("richDoc"), original.get("runs"))
             )
             if answers and original.get("explanationDoc"):
-                q["explanationDoc"] = rich_copy(original["explanationDoc"])
+                q["explanationDoc"] = rich_copy(_strip_empty_text_nodes(original["explanationDoc"]))
             if "optionDocs" in original:
-                q["optionDocs"] = [rich_copy(doc) for doc in original["optionDocs"] or []]
+                q["optionDocs"] = [
+                    rich_copy(_strip_empty_text_nodes(doc)) for doc in original["optionDocs"] or []
+                ]
             q["formulas"] = [fields(f, "id latex display") for f in original.get("formulas", [])]
             q["tables"] = []
             for table in original.get("tables", []):
                 rows = []
                 for row in table.get("rows", []):
-                    if any(type(cell) not in {str, float, int} for cell in row):
-                        raise AIError("invalid_table", "Ô bảng cần là chữ hoặc số.")
-                    rows.append([str(cell) for cell in row])
+                    copied_row = []
+                    for cell in row:
+                        if isinstance(cell, dict):
+                            if cell.get("data") or cell.get("src"):
+                                binary, _, _ = image_bytes(cell.get("data") or cell.get("src"))
+                                copied_row.append(
+                                    {
+                                        **fields(cell, "caption alt"),
+                                        "data": "data:image/png;base64,"
+                                        + base64.b64encode(binary).decode(),
+                                    }
+                                )
+                            elif cell.get("type") == "doc":
+                                copied_row.append(rich_copy(_strip_empty_text_nodes(cell)))
+                            else:
+                                raise AIError("invalid_table", "Ô bảng chưa hợp lệ để chia sẻ.")
+                        elif type(cell) in {str, float, int}:
+                            if isinstance(cell, float) and not math.isfinite(cell):
+                                raise AIError("invalid_table", "Số trong bảng phải hữu hạn.")
+                            copied_row.append(str(cell))
+                        else:
+                            raise AIError("invalid_table", "Ô bảng cần là chữ hoặc số.")
+                    rows.append(copied_row)
                 entry = {**fields(table, "caption title"), "rows": rows}
                 headers = table.get("headers")
                 if headers is not None:
@@ -289,7 +376,19 @@ def snapshot(exam, answers):
             if original.get("audio"):
                 q["audio"] = audio_copy(original["audio"])
             if answers:
-                answer = saved_answer(original)
+                if (
+                    q["type"] == "short"
+                    and original.get("answerKnown") is not True
+                    and not (
+                        isinstance(original.get("answerText"), str)
+                        and original["answerText"].strip()
+                    )
+                    and type(original.get("answer")) is int
+                    and original.get("answer") == 0
+                ):
+                    answer = None
+                else:
+                    answer = saved_answer({**original, "type": q["type"]})
                 q.update(fields(original, "answerKnown explanation"))
                 if isinstance(original.get("solutionSteps"), list):
                     q["solutionSteps"] = [
@@ -298,15 +397,13 @@ def snapshot(exam, answers):
                         if isinstance(step, str) and step.strip()
                     ][:12]
                 q["answerKnown"] = answer is not None
-                q["answer"] = (
-                    answer
-                    if q.get("type", "mcq") == "mcq"
-                    else (None if q.get("type") == "essay" else 0)
-                )
-                if q.get("type") == "short":
+                q["answer"] = answer if q["type"] == "mcq" else None
+                if q["type"] == "short":
                     q["answerText"] = answer or ""
-                elif q.get("type") == "truefalse":
-                    q["truthValues"] = list(answer) if isinstance(answer, tuple) else []
+                elif q["type"] == "truefalse":
+                    q["truthValues"] = (
+                        list(answer) if isinstance(answer, tuple) else [None, None, None, None]
+                    )
                 q["rubric"] = [
                     {
                         **fields(step, "id text points"),

@@ -15,7 +15,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 from PIL import Image
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, normalize_question_type
 from mach_backend.ai_questions import saved_answer
 
 # ISO 18004, ECC L. Khối dài có thêm một codeword dữ liệu so với khối ngắn.
@@ -439,7 +439,7 @@ def _mcq_keys_for_exam(exam_obj: dict[str, Any]) -> list[tuple[int, str]]:
     keys: list[tuple[int, str]] = []
     missing: list[int] = []
     for idx, q in enumerate(exam_obj.get("questions") or [], 1):
-        if q.get("type", "mcq") != "mcq":
+        if normalize_question_type(q.get("type")) != "mcq":
             continue
         if q.get("answerKnown") is False:
             missing.append(idx)
