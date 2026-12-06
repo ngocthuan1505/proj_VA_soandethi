@@ -5,6 +5,7 @@ import binascii
 import html
 import io
 import json
+import logging
 import math
 import os
 import posixpath
@@ -29,6 +30,7 @@ from mach_backend.ai_questions import (
     saved_answer_label,
 )
 from mach_backend.ai_router import attach_error_diagnostic
+from mach_backend.browser_export import print_local_pdf
 from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
@@ -134,15 +136,22 @@ def parse_page_range(raw: Any, *, max_page: int | None = None) -> list[int]:
     return []
 
 
+class _PdfWhitespaceFilter(logging.Filter):
+    def filter(self, record):
+        # Chỉ bỏ cảnh báo khoảng trắng vô hại; giữ lỗi/cảnh báo PDF khác.
+        return not str(record.msg).startswith("Superfluous whitespace found in object header")
+
+
+logging.getLogger("pypdf._reader").addFilter(_PdfWhitespaceFilter())
+
+
 class Page(TypedDict):
     number: int
     text: str
     title: NotRequired[str]
-    needsOCR: NotRequired[bool]
-    optionMarks: NotRequired[list[dict[str, Any]]]
 
 
-def pdf_pages(data):
+def pdf_pages(data, *, max_pages=100):
     if not data.startswith(b"%PDF-"):
         raise AIError("invalid_document", "Nội dung tệp không phải PDF.")
     try:
@@ -163,8 +172,8 @@ def pdf_pages(data):
                     "encrypted_document",
                     "PDF có mật khẩu. Hãy mở và lưu bản không khóa trước khi nhập.",
                 )
-            if not 1 <= len(reader.pages) <= 100:
-                raise AIError("document_limit", "Chọn PDF từ1đến100trang; hãy tách tệp lớn.")
+            if not 1 <= len(reader.pages) <= max_pages:
+                raise AIError("document_limit", f"Chọn PDF từ 1 đến {max_pages} trang.")
             pages, size = [], 0
             for number, page in enumerate(reader.pages, 1):
                 contents = page.get_contents()
@@ -381,273 +390,63 @@ def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str
     return warnings
 
 
-_RunMark = tuple[bool, bool, bool, str | None]
-_DOCX_TABLE_CHOICE_CELL_RE = re.compile(r"^(?:[A-F][.)]\s*|[a-d][.)]\s*|(?:Câu|Bài)\s+\d+\b)")
-_DOCX_OPTION_LABEL_RE = re.compile(r"(?:^|\n[^\S\r\n]*|\t+|[^\S\r\n]{2,})\*?([A-F])[.)]")
-
-
-def _docx_rpr_mark(r_pr: ET.Element | None) -> _RunMark | None:
-    """Đọc định dạng `<w:rPr>` dùng để nhận diện phương án được đánh dấu trong DOCX."""
-    if r_pr is None:
-        return None
-    underline = False
-    u_el = r_pr.find(W + "u")
-    if u_el is not None:
-        u_raw = u_el.get(W + "val")
-        u_val = "single" if u_raw is None else u_raw.strip().lower()
-        if u_val and u_val != "none":
-            underline = True
-
-    bold = False
-    b_el = r_pr.find(W + "b")
-    if b_el is not None:
-        b_val = b_el.get(W + "val")
-        if b_val is None or b_val.strip().lower() not in {"", "0", "false", "off"}:
-            bold = True
-
-    highlight = False
-    hl_el = r_pr.find(W + "highlight")
-    if hl_el is not None:
-        hl_val = (hl_el.get(W + "val") or "").strip().lower()
-        if hl_val and hl_val != "none":
-            highlight = True
-    if not highlight:
-        shd_el = r_pr.find(W + "shd")
-        if shd_el is not None:
-            shd_val = (shd_el.get(W + "val") or "").strip().lower()
-            shd_fill = (shd_el.get(W + "fill") or "").strip().lstrip("#").lower()
-            if (shd_fill and shd_fill not in {"auto", "ffffff"}) or (
-                shd_val and shd_val not in {"nil", "none", "clear"}
-            ):
-                highlight = True
-
-    color: str | None = None
-    color_el = r_pr.find(W + "color")
-    if color_el is not None:
-        c_val = (color_el.get(W + "val") or "").strip().lstrip("#").upper()
-        if c_val and c_val not in {"AUTO", "000000"}:
-            color = c_val
-
-    if not (underline or bold or highlight or color):
-        return None
-    return (underline, bold, highlight, color)
-
-
-def _docx_paragraph_segments_with_marks(
-    node: ET.Element,
-    active_mark: _RunMark | None = None,
-) -> tuple[list[str], list[list[_RunMark | None]]]:
-    """Tách đoạn Word theo ngắt trang và giữ ánh xạ định dạng theo từng ký tự."""
-    if node.tag == M + "oMath":
-        txt = paragraph_text(node)
-        return [txt], [[None] * len(txt)]
-    if node.tag == M + "oMathPara":
-        parts_text = [""]
-        parts_marks: list[list[_RunMark | None]] = [[]]
-        for child in node:
-            child_texts, child_marks = _docx_paragraph_segments_with_marks(child, active_mark)
-            first_txt, first_mks = child_texts[0], child_marks[0]
-            if first_txt:
-                if parts_text[-1] and child.tag == M + "oMath" and parts_text[-1].endswith("$"):
-                    parts_text[-1] += "\n" + first_txt
-                    parts_marks[-1].append(None)
-                    parts_marks[-1].extend(first_mks)
-                elif parts_text[-1].endswith("$") and first_txt.startswith("$"):
-                    parts_text[-1] += " " + first_txt
-                    parts_marks[-1].append(None)
-                    parts_marks[-1].extend(first_mks)
-                else:
-                    parts_text[-1] += first_txt
-                    parts_marks[-1].extend(first_mks)
-            if len(child_texts) > 1:
-                parts_text.extend(child_texts[1:])
-                parts_marks.extend(child_marks[1:])
-        return parts_text, parts_marks
-    if node.tag in {W + "del", W + "delText"}:
-        return [""], [[]]
-    if node.tag in {W + "t", M + "t"}:
-        txt = node.text or ""
-        return [txt], [[active_mark] * len(txt)]
-    if node.tag == W + "br":
-        if node.get(W + "type") == "page":
-            return ["", ""], [[], []]
-        return ["\n"], [[None]]
-    if node.tag == W + "cr":
-        return ["\n"], [[None]]
-    if node.tag == W + "lastRenderedPageBreak":
-        return ["", ""], [[], []]
-    if node.tag == W + "tab":
-        return ["\t"], [[None]]
-    current_mark = _docx_rpr_mark(node.find(W + "rPr")) if node.tag == W + "r" else active_mark
-    parts_text = [""]
-    parts_marks: list[list[_RunMark | None]] = [[]]
-    for child in node:
-        child_texts, child_marks = _docx_paragraph_segments_with_marks(child, current_mark)
-        first_txt, first_mks = child_texts[0], child_marks[0]
-        if first_txt:
-            if parts_text[-1].endswith("$") and first_txt.startswith("$"):
-                parts_text[-1] += " " + first_txt
-                parts_marks[-1].append(None)
-                parts_marks[-1].extend(first_mks)
-            else:
-                parts_text[-1] += first_txt
-                parts_marks[-1].extend(first_mks)
-        if len(child_texts) > 1:
-            parts_text.extend(child_texts[1:])
-            parts_marks.extend(child_marks[1:])
-    return parts_text, parts_marks
-
-
 def _docx_paragraph_segments(node: ET.Element) -> list[str]:
     """Tách đoạn Word theo ngắt trang `w:br[@w:type='page']` hoặc `w:lastRenderedPageBreak`."""
-    return _docx_paragraph_segments_with_marks(node)[0]
+    if node.tag == M + "oMath":
+        return [paragraph_text(node)]
+    if node.tag in {W + "t", M + "t"}:
+        return [node.text or ""]
+    if node.tag == W + "br":
+        if node.get(W + "type") == "page":
+            return ["", ""]
+        return ["\n"]
+    if node.tag == W + "lastRenderedPageBreak":
+        return ["", ""]
+    if node.tag == W + "tab":
+        return ["\t"]
+    parts = [""]
+    for child in node:
+        child_segs = _docx_paragraph_segments(child)
+        parts[-1] += child_segs[0]
+        if len(child_segs) > 1:
+            parts.extend(child_segs[1:])
+    return parts
 
 
-def _strip_text_marks(text: str, marks: list[_RunMark | None]) -> tuple[str, list[_RunMark | None]]:
-    if not text:
-        return "", []
-    start = 0
-    end = len(text)
-    while start < end and text[start].isspace():
-        start += 1
-    while end > start and text[end - 1].isspace():
-        end -= 1
-    return text[start:end], marks[start:end]
-
-
-def _join_text_marks(
-    items: list[tuple[str, list[_RunMark | None]]], sep: str
-) -> tuple[str, list[_RunMark | None]]:
-    if not items:
-        return "", []
-    out_text: list[str] = []
-    out_marks: list[_RunMark | None] = []
-    sep_marks: list[_RunMark | None] = [None] * len(sep)
-    for idx, (txt, mks) in enumerate(items):
-        if idx > 0 and sep:
-            out_text.append(sep)
-            out_marks.extend(sep_marks)
-        out_text.append(txt)
-        out_marks.extend(mks)
-    return "".join(out_text), out_marks
-
-
-def _escape_markdown_table_pipes_with_marks(
-    cell: str, marks: list[_RunMark | None]
-) -> tuple[str, list[_RunMark | None]]:
-    """Escape dấu `|` ngoài vùng toán thành `\\|` trong hàng bảng Markdown."""
-    if "|" not in cell:
-        return cell, marks
-    out_chars: list[str] = []
-    out_marks: list[_RunMark | None] = []
-    i = 0
-    n = len(cell)
-    math_delim: str | None = None
-    while i < n:
-        ch = cell[i]
-        if ch == "\\":
-            pair = cell[i : i + 2]
-            if pair in {r"\(", r"\["} and math_delim is None:
-                math_delim = r"\)" if pair == r"\(" else r"\]"
-            elif pair in {r"\)", r"\]"} and math_delim == pair:
-                math_delim = None
-            step = 2 if i + 1 < n else 1
-            out_chars.append(cell[i : i + step])
-            out_marks.extend(marks[i : i + step])
-            i += step
-            continue
-        if cell[i : i + 2] == "$$":
-            if math_delim is None:
-                math_delim = "$$"
-            elif math_delim == "$$":
-                math_delim = None
-            out_chars.append("$$")
-            out_marks.extend(marks[i : i + 2])
-            i += 2
-            continue
-        if ch == "$":
-            if math_delim is None:
-                math_delim = "$"
-            elif math_delim == "$":
-                math_delim = None
-            out_chars.append("$")
-            out_marks.append(marks[i])
-            i += 1
-            continue
-        if ch == "|" and math_delim is None:
-            out_chars.append(r"\|")
-            out_marks.extend([None, marks[i]])
-        else:
-            out_chars.append(ch)
-            out_marks.append(marks[i])
-        i += 1
-    return "".join(out_chars), out_marks
-
-
-def _docx_normalize_cell_line_with_marks(
-    text: str, marks: list[_RunMark | None]
-) -> tuple[str, list[_RunMark | None]]:
-    text, marks = _strip_text_marks(text, marks)
-    if not text:
-        return "", []
-    out_chars: list[str] = []
-    out_marks: list[_RunMark | None] = []
-    for match in re.finditer(r"[\r\n\t]+|[^\r\n\t]+", text):
-        chunk = match.group(0)
-        if chunk[0] in "\r\n\t":
-            out_chars.append(" ")
-            out_marks.append(None)
-        else:
-            out_chars.append(chunk)
-            out_marks.extend(marks[match.start() : match.end()])
-    return "".join(out_chars), out_marks
+_DOCX_TABLE_CHOICE_CELL_RE = re.compile(r"^(?:[A-F][.)]\s*|[a-d][.)]\s*|(?:Câu|Bài)\s+\d+\b)")
 
 
 def _docx_normalize_cell_line(text: str) -> str:
     return re.sub(r"[\r\n\t]+", " ", text).strip()
 
 
-def _docx_format_table_row_with_marks(
-    cells: list[tuple[str, list[_RunMark | None]]],
-) -> tuple[str, list[_RunMark | None]] | None:
-    if not any(txt for txt, _ in cells):
+def _docx_format_table_row(cells: list[str]) -> str | None:
+    if not any(cells):
         return None
     if len(cells) == 1:
         return cells[0]
-    choice_hits = sum(1 for txt, _ in cells if txt and _DOCX_TABLE_CHOICE_CELL_RE.match(txt))
+    choice_hits = sum(1 for cell in cells if cell and _DOCX_TABLE_CHOICE_CELL_RE.match(cell))
     if choice_hits >= 2:
-        return _join_text_marks([(txt, mks) for txt, mks in cells if txt], "\t")
-    non_empty = [(txt, mks) for txt, mks in cells if txt]
-    if len(cells) == 2 and len(non_empty) == 1 and choice_hits == 1:
-        return non_empty[0]
-    escaped = [_escape_markdown_table_pipes_with_marks(txt, mks) for txt, mks in cells]
-    joined_txt, joined_mks = _join_text_marks(escaped, " | ")
-    return ("| " + joined_txt + " |", [None, None, *joined_mks, None, None])
+        return "\t".join(cell for cell in cells if cell)
+    return "| " + " | ".join(cells) + " |"
 
 
-def _docx_format_table_row(cells: list[str]) -> str | None:
-    row = _docx_format_table_row_with_marks([(cell, [None] * len(cell)) for cell in cells])
-    return row[0] if row is not None else None
-
-
-def _docx_cell_pages_with_marks(tc: ET.Element) -> list[tuple[str, list[_RunMark | None]]]:
-    """Đọc các đoạn trong `<w:tc>`, giữ định dạng và tách theo ngắt trang nếu có."""
-    cell_pages: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
+def _docx_cell_pages(tc: ET.Element) -> list[str]:
+    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
+    cell_pages: list[list[str]] = [[]]
 
     def walk_cell(el: ET.Element) -> None:
         if el.tag == W + "p":
-            seg_texts, seg_marks = _docx_paragraph_segments_with_marks(el)
-            s0_txt, s0_mks = _strip_text_marks(seg_texts[0], seg_marks[0])
-            if s0_txt:
-                cell_pages[-1].append((s0_txt, s0_mks))
-            for seg_txt, seg_mks in zip(seg_texts[1:], seg_marks[1:], strict=True):
+            segs = _docx_paragraph_segments(el)
+            if segs[0].strip():
+                cell_pages[-1].append(segs[0].strip())
+            for seg in segs[1:]:
                 cell_pages.append([])
-                st_txt, st_mks = _strip_text_marks(seg_txt, seg_mks)
-                if st_txt:
-                    cell_pages[-1].append((st_txt, st_mks))
+                if seg.strip():
+                    cell_pages[-1].append(seg.strip())
             return
         if el.tag == W + "tbl":
-            nested_pages = _docx_table_pages_with_marks(el)
+            nested_pages = _docx_table_pages(el)
             if nested_pages[0]:
                 cell_pages[-1].extend(nested_pages[0])
             for page_lines in nested_pages[1:]:
@@ -663,23 +462,14 @@ def _docx_cell_pages_with_marks(tc: ET.Element) -> list[tuple[str, list[_RunMark
 
     for child in tc:
         walk_cell(child)
-    normalized_pages: list[tuple[str, list[_RunMark | None]]] = []
-    for lines in cell_pages:
-        joined_txt, joined_mks = _join_text_marks(lines, " ")
-        normalized_pages.append(_docx_normalize_cell_line_with_marks(joined_txt, joined_mks))
-    return normalized_pages
+    return [_docx_normalize_cell_line(" ".join(lines)) for lines in cell_pages]
 
 
-def _docx_cell_pages(tc: ET.Element) -> list[str]:
-    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
-    return [txt for txt, _ in _docx_cell_pages_with_marks(tc)]
-
-
-def _docx_table_pages_with_marks(tbl: ET.Element) -> list[list[tuple[str, list[_RunMark | None]]]]:
-    """Chuyển `<w:tbl>` thành danh sách dòng theo trang kèm định dạng theo ký tự."""
-    table_pages: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
+def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
+    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
+    table_pages: list[list[str]] = [[]]
     for tr in tbl.findall(W + "tr"):
-        row_cells_pages = [_docx_cell_pages_with_marks(tc) for tc in tr.findall(W + "tc")]
+        row_cells_pages = [_docx_cell_pages(tc) for tc in tr.findall(W + "tc")]
         if not row_cells_pages:
             continue
         max_pages = max(len(chunks) for chunks in row_cells_pages)
@@ -687,61 +477,33 @@ def _docx_table_pages_with_marks(tbl: ET.Element) -> list[list[tuple[str, list[_
             if page_idx > 0:
                 table_pages.append([])
             cells = [
-                chunks[page_idx] if page_idx < len(chunks) else ("", [])
-                for chunks in row_cells_pages
+                chunks[page_idx] if page_idx < len(chunks) else "" for chunks in row_cells_pages
             ]
-            line = _docx_format_table_row_with_marks(cells)
-            if line is not None and line[0]:
+            line = _docx_format_table_row(cells)
+            if line:
                 table_pages[-1].append(line)
     return table_pages
 
 
-def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
-    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
-    return [[txt for txt, _ in page_lines] for page_lines in _docx_table_pages_with_marks(tbl)]
-
-
-def _extract_docx_option_marks(text: str, marks: list[_RunMark | None]) -> list[dict[str, Any]]:
-    """Trích xuất dấu định dạng ở đúng offset ký tự nhãn `[A-F]` đầu phương án."""
-    option_marks: list[dict[str, Any]] = []
-    for match in _DOCX_OPTION_LABEL_RE.finditer(text):
-        offset = match.start(1)
-        mark = marks[offset] if offset < len(marks) else None
-        if mark is None:
-            continue
-        underline, bold, highlight, color = mark
-        entry: dict[str, Any] = {"offset": offset, "label": match.group(1)}
-        if underline:
-            entry["underline"] = True
-        if bold:
-            entry["bold"] = True
-        if highlight:
-            entry["highlight"] = True
-        if color:
-            entry["color"] = color
-        option_marks.append(entry)
-    return option_marks
-
-
 def _docx_pages_from_root(root: ET.Element) -> list[Page]:
     """Tách văn bản `.docx` theo ngắt trang Word; không có ngắt trang thì giữ 1 trang."""
-    pages_lines: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
+    pages_lines: list[list[str]] = [[]]
 
     def walk(el: ET.Element) -> None:
         if el.tag == W + "p":
-            seg_texts, seg_marks = _docx_paragraph_segments_with_marks(el)
-            if len(seg_texts) == 1:
-                pages_lines[-1].append((seg_texts[0], seg_marks[0]))
+            segs = _docx_paragraph_segments(el)
+            if len(segs) == 1:
+                pages_lines[-1].append(segs[0])
             else:
-                if seg_texts[0]:
-                    pages_lines[-1].append((seg_texts[0], seg_marks[0]))
-                for seg_txt, seg_mks in zip(seg_texts[1:], seg_marks[1:], strict=True):
+                if segs[0]:
+                    pages_lines[-1].append(segs[0])
+                for seg in segs[1:]:
                     pages_lines.append([])
-                    if seg_txt:
-                        pages_lines[-1].append((seg_txt, seg_mks))
+                    if seg:
+                        pages_lines[-1].append(seg)
             return
         if el.tag == W + "tbl":
-            tbl_pages = _docx_table_pages_with_marks(el)
+            tbl_pages = _docx_table_pages(el)
             pages_lines[-1].extend(tbl_pages[0])
             for extra_page in tbl_pages[1:]:
                 pages_lines.append(list(extra_page))
@@ -756,31 +518,9 @@ def _docx_pages_from_root(root: ET.Element) -> list[Page]:
 
     body = root.find(W + "body")
     walk(body if body is not None else root)
-    while len(pages_lines) > 1 and not any(line_txt.strip() for line_txt, _ in pages_lines[-1]):
+    while len(pages_lines) > 1 and not any(line.strip() for line in pages_lines[-1]):
         pages_lines.pop()
-    pages: list[Page] = []
-    for idx, line_pairs in enumerate(pages_lines, 1):
-        text, page_marks = _join_text_marks(line_pairs, "\n")
-        page: Page = {"number": idx, "text": text}
-        found_marks = _extract_docx_option_marks(text, page_marks)
-        if found_marks:
-            page["optionMarks"] = found_marks
-        pages.append(page)
-    return pages
-
-
-def _decode_plain_text(data: bytes) -> str:
-    """Giải mã văn bản `.txt`/`.md` hỗ trợ UTF-16 BOM, UTF-8-SIG và fallback `cp1258` + NFC."""
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return unicodedata.normalize("NFC", data.decode("utf-16"))
-    try:
-        return unicodedata.normalize("NFC", data.decode("utf-8-sig"))
-    except UnicodeDecodeError:
-        has_printable_ascii = any(32 <= byte <= 126 for byte in data)
-        has_binary_ctrl = any(byte < 32 and byte not in (9, 10, 12, 13) for byte in data)
-        if not has_printable_ascii or has_binary_ctrl:
-            raise
-        return unicodedata.normalize("NFC", data.decode("cp1258"))
+    return [{"number": idx, "text": "\n".join(lines)} for idx, lines in enumerate(pages_lines, 1)]
 
 
 def extract_text(name, data_url, *, keep_scan=False):
@@ -947,13 +687,9 @@ def rich(node, depth=0):
     if kind == "text":
         text = inline_html(node.get("text"))
         for mark in node.get("marks") or []:
-            tag = {
-                "bold": "strong",
-                "italic": "em",
-                "underline": "u",
-                "strike": "s",
-                "code": "code",
-            }.get(mark.get("type"))
+            tag = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s"}.get(
+                mark.get("type")
+            )
             if tag:
                 text = f"<{tag}>{text}</{tag}>"
             norm = normalize_text_mark_attrs(mark)
@@ -1448,7 +1184,7 @@ def exam_html(
             )
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
-        q_prefix = "Bài" if q_type == "essay" else "Câu"
+        q_prefix = "Bài" if q.get("type") == "essay" else "Câu"
         body += f"<section{page_class}{slide_attr}><b>{q_prefix} {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
@@ -1503,7 +1239,7 @@ def exam_html(
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
-            q_type_opt = q_type
+            q_type_opt = str(q.get("type") or "mcq").strip().lower()
             list_type = "a" if q_type_opt == "truefalse" else "A"
             opt_class = (
                 ' class="mcq-cols-2"'
@@ -1599,7 +1335,7 @@ def exam_html(
                 ]
                 raw_ind_ans = ind.get("answer")
                 if raw_ind_ans is not None:
-                    q_type_norm = q_type
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
                     if q_type_norm == "mcq" and type(raw_ind_ans) is int and 0 <= raw_ind_ans < 8:
                         ind_ans_html = plain(chr(65 + raw_ind_ans))
                     elif q_type_norm == "truefalse" and isinstance(raw_ind_ans, (list, tuple)):
@@ -1631,7 +1367,7 @@ def exam_html(
                     )
                 verdicts = ind.get("optionVerdicts")
                 if isinstance(verdicts, list) and verdicts:
-                    q_type_norm = q_type
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
                     verdict_parts = [
                         format_option_verdict_text(v_idx, v, q_type=q_type_norm)
                         for v_idx, v in enumerate(verdicts)
@@ -1861,7 +1597,6 @@ def exam_html(
 
 
 def chrome_path():
-    import os
 
     candidates = [
         os.environ.get("BROWSER_PATH"),
@@ -3121,6 +2856,10 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
     kind = payload.get("type")
     format_ = payload.get("format", "html")
     is_teacher = payload.get("teacher") is True
+    header_config = payload.get("headerConfig")
+    header_config = dict(header_config) if isinstance(header_config, dict) else {}
+    if isinstance(payload.get("officialHeader"), bool):
+        header_config["officialHeader"] = payload["officialHeader"]
     is_draft = False
     draft_warnings: list[dict[str, Any]] | None = None
     export_hc: dict[str, Any] = {}
@@ -3257,40 +2996,15 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
         attempts = 0
         for attempt_idx in range(2):
             attempts = attempt_idx + 1
-            use_no_sandbox = attempt_idx == 1 and os.name != "nt"
             with tempfile.TemporaryDirectory(
                 prefix="exam-pdf-", ignore_cleanup_errors=True
             ) as temp:
                 source = Path(temp) / "source.html"
                 source.write_text(content, encoding="utf-8")
-                tail_args = [
-                    "--disable-gpu",
-                    "--allow-file-access-from-files",
-                    "--host-resolver-rules=MAP * ~NOTFOUND",
-                    "--no-proxy-server",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--no-pdf-header-footer",
-                    "--user-data-dir=" + str(Path(temp) / "profile"),
-                    "--print-to-pdf=" + str(target.resolve()),
-                    "--virtual-time-budget=5000",
-                    source.resolve().as_uri(),
-                ]
-                args = (
-                    [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
-                    if use_no_sandbox
-                    else [chrome, "--headless", *tail_args]
-                )
                 try:
                     with chrome_render_slot():
-                        subprocess.run(
-                            args,
-                            check=True,
-                            timeout=90,
-                            capture_output=True,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                        )
-                except (OSError, subprocess.SubprocessError) as exc:
+                        print_local_pdf(chrome, source, target)
+                except (AIError, OSError, subprocess.SubprocessError) as exc:
                     last_exc = exc
                     target.unlink(missing_ok=True)
                     if attempt_idx == 0:

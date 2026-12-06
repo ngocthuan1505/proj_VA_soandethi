@@ -164,22 +164,22 @@ try {
     notebookHidden: Boolean(document.querySelector('.sidebar .notebook-sources')?.hidden),
     tabPressed: document.querySelector('[data-notebook-tab]')?.getAttribute('aria-pressed'),
   }));
-  assert.deepEqual(initialTabs, {outlineVisible: true, notebookHidden: true, tabPressed: 'false'}, 'Mặc định phải mở Mục lục');
+  assert.deepEqual(initialTabs, {outlineVisible: false, notebookHidden: false, tabPressed: 'true'}, 'Mặc định mở tab Nguồn của nhánh NotebookLM');
 
   // Mở trợ lý -> kiểm 0 nguồn + giữ nguyên .quick-chip-btn + nút Chọn nguồn rõ ràng
   if (!(await page.locator('aside.assistant.open').count())) {
     await page.locator('[data-action="toggle-ai"]').first().click();
   }
   await page.locator('[data-notebook-chat-count][data-count="0"]').waitFor({state: 'visible', timeout: 3000});
-  assert.ok((await page.locator('.compose-box .quick-chip-btn').count()) >= 1, 'Phải giữ nguyên .quick-chip-btn trong .compose-box');
+  assert.equal(await page.locator('.compose-box .quick-chip-btn').count(),0,'Không khôi phục các mẫu lệnh trùng trong ô nhập');
 
   // Bấm "Chọn nguồn" ngay trước khung chat -> tự mở tab Nguồn ở cột trái
   await page.locator('[data-notebook-chat-count] [data-action="notebook-choose-source"]').click();
   await page.locator('.notebook-sources:not([hidden])').waitFor({timeout: 3000});
 
-  // Kiểm phân nhóm Nguồn chính & Nguồn bổ sung
-  assert.equal(await page.locator('[data-source-group-kind="primary"] .notebook-source-row').count(), 1);
-  assert.equal(await page.locator('[data-source-group-kind="supplementary"] .notebook-source-row').count(), 1);
+  // All sources share one list, without group headings.
+  assert.equal(await page.locator('.notebook-source-list > .notebook-source-row').count(), 2);
+  assert.equal(await page.locator('.notebook-group-title').count(), 0);
 
   // 2. Thử 0 -> 1 -> 2 nguồn bằng bàn phím (Space) và nút Chọn tất cả / Bỏ chọn
   const primaryCb = page.locator('[data-note-source="ui07-doc-primary"]');
@@ -188,7 +188,7 @@ try {
   await page.locator('[data-notebook-chat-count][data-count="1"]').waitFor({timeout: 3000});
   assert.equal(await page.locator('[data-notebook-count]').getAttribute('data-used'), '1');
 
-  await page.locator('[data-note-select-all]').click();
+  await page.locator('[data-note-all]').check();
   await page.locator('[data-notebook-chat-count][data-count="2"]').waitFor({timeout: 3000});
   assert.equal(await page.locator('[data-notebook-count]').getAttribute('data-used'), '2');
 
@@ -254,6 +254,8 @@ try {
   // 5. Tạo, sửa, lưu ghi chú nguồn -> kiểm cửa sổ nổi trên .assistant (1280x720 & 768x720) -> chọn làm nguồn -> tải lại
   await page.locator('[data-note-new]').click();
   await page.locator('.notebook-note').waitFor({state: 'visible', timeout: 3000});
+  assert.equal(await page.locator('.notebook-source-row [data-note-source]').last().isEnabled(), true,
+    'Ghi chú mới phải có thể được đánh dấu làm nguồn');
   for (const [nw, nh] of [[1280, 720], [768, 720]]) {
     await page.setViewportSize({width: nw, height: nh});
     const noteReach = await page.evaluate(() => {
@@ -272,9 +274,10 @@ try {
         bold: hit('.notebook-note [data-note-command="bold"]'),
         style: hit('.notebook-note [data-note-style]'),
         withinViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+        belowToolbar: r.top >= (document.querySelector('.editor-toolbar')?.getBoundingClientRect().bottom || 0) - 1,
       };
     });
-    assert.deepEqual(noteReach, {close: true, del: true, bold: true, style: true, withinViewport: true}, `Cửa sổ ghi chú bị che ở ${nw}x${nh}: ${JSON.stringify(noteReach)}`);
+    assert.deepEqual(noteReach, {close: true, del: true, bold: true, style: true, withinViewport: true, belowToolbar: true}, `Cửa sổ ghi chú bị che ở ${nw}x${nh}: ${JSON.stringify(noteReach)}`);
   }
   await page.setViewportSize({width: 1280, height: 720});
   await page.locator('.notebook-note-title').fill('Ghi chú kiểm tra UI07');
@@ -283,7 +286,7 @@ try {
   await page.keyboard.type('Định lí sin và hệ quả thực tiễn');
   await page.locator('.notebook-note [data-note-command="bold"]').click();
   await page.keyboard.type(' in đậm');
-  await page.waitForFunction(() => document.querySelector('[data-note-saving]')?.textContent === 'Đã lưu ✓', {timeout: 5000});
+  await page.waitForFunction(() => document.querySelector('[data-note-saving]')?.textContent === 'Saving ✓', {timeout: 5000});
 
   const shotNoteDark = path.join(artifacts, 'ui07-note-floating-dark-1280.png');
   await page.screenshot({path: shotNoteDark});
@@ -313,7 +316,7 @@ try {
   await page.locator('[data-note-close]').click();
 
   // Bỏ chọn tất cả -> về 0 nguồn
-  await page.locator('[data-note-clear-all]').click();
+  await page.locator('[data-note-all]').uncheck();
   await page.locator('[data-notebook-count][data-used="0"]').waitFor({timeout: 3000});
 
   // 6. Kiểm tra tương phản WCAG AA (>= 4.5:1) Dark Mode trên tab Nguồn & bố cục Sáng/Tối ở 1440, 1280, 768
@@ -350,7 +353,7 @@ try {
       groupCount: measure('.notebook-group-count'),
       sourceName: measure('.notebook-source-name'),
       badge: measure('.notebook-source-badge'),
-      rowTool: measure('.notebook-row-tool'),
+      rowTool: measure('.notebook-source-menu summary'),
       chatCount: measure('.notebook-chat-count'),
     };
   });

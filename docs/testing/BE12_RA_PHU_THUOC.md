@@ -1,6 +1,6 @@
 # BE12 — Bật app sạch, sửa lỗi `L05` và rà soát phụ thuộc (`style.css`, `xml-js`, `web_sources.py`)
 
-Ngày cập nhật: 03/12/2026  
+Ngày cập nhật: 03/12/2026
 Nhiệm vụ: `BE12` (Đợt 0) · Tham chiếu: `WS-2.7c`, `D2` (`docs/course/TRUY_VET_WORKSHOP.md:88`, `docs/BAN_GIAO_ASTRA_SAU_WORKSHOP.md:367`)
 
 ---

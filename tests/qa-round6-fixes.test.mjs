@@ -229,15 +229,11 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
 
     // 2. SGK modal tại 1280x720 và 390x844
     if (!(await page.locator('[data-action="lesson-sources"]:visible').count())) {
-      const srcTab = page.locator('.sidebar-tabs button, .nav-tabs button, [data-tab="sources"], [data-notebook-tab]').filter({hasText: 'Nguồn'}).first();
+      const srcTab = page.locator('.sidebar-tabs button, .nav-tabs button, [data-tab="sources"]').filter({hasText: 'Nguồn'}).first();
       if (await srcTab.count()) await srcTab.click();
     }
     if (!(await page.locator('[data-action="lesson-sources"]:visible').count())) {
       await page.locator('header.top [data-action="toggle-ai"]:visible').first().click();
-    }
-    const disclosureSummary = page.locator('details.assistant-source-disclosure:not([open]) > summary');
-    if (!(await page.locator('[data-action="lesson-sources"]:visible').count()) && await disclosureSummary.count()) {
-      await disclosureSummary.first().click();
     }
     await page.locator('[data-action="lesson-sources"]:visible').first().click();
     await page.locator('#dialog .sgk-modal').waitFor({state: 'visible'});

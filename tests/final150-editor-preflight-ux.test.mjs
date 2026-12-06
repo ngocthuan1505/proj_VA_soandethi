@@ -440,7 +440,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     assert.equal(await page.locator('[data-teacher-mode-bar]').count(), 0);
 
     // Kiểm nhãn Lưu mở lịch sử + tiêu đề trang bất biến
-    assert.equal(await page.title(), 'Soạn đề thi · Bàn soạn thông minh');
+    assert.equal(await page.title(), 'ExaMaker');
     const saveText = (await page.locator('.saved [data-save-status]').textContent()).trim();
     assert.ok(saveText.startsWith('Đã lưu'), `Nhãn lưu phải bắt đầu bằng "Đã lưu": ${saveText}`);
     await page.click('.saved[data-action="history"]');
@@ -450,7 +450,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // Chuyển sang chế độ Đáp án
-    await page.click('[data-action="view-teacher"]');
+    await page.click('.ux-view-tabs [data-action="view-teacher"]');
     await page.waitForSelector('[data-teacher-mode-bar]');
     await page.waitForSelector('.dual-solution-grid');
 

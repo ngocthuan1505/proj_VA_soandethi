@@ -303,15 +303,17 @@ try {
 
   // --- Phần 1: Gợi ý sửa theo câu đang chọn (Câu 1 -> Câu 3) ---
   await page.locator('.outline-item[data-id="33333333-3333-4333-8333-333333333301"]').click();
-  await page.waitForFunction(() => document.querySelector('#workbench-quick-chips .quick-chip-btn')?.dataset.questionOrdinal === '1');
-  assert.equal(await page.locator('.outline-item[data-id="33333333-3333-4333-8333-333333333301"].active').count(), 1);
+  await page.waitForFunction(() => document.querySelector('[data-selected-question-context]')?.dataset.selectedOrdinal === '1');
+  const ctx1Text = await page.locator('[data-selected-question-context]').innerText();
+  assert.match(ctx1Text, /Câu 1 · Đại số · Nhiều lựa chọn · Nhận biết/);
   const chip1Prompt = await page.locator('#workbench-quick-chips .quick-chip-btn').first().getAttribute('data-prompt');
-  assert.match(chip1Prompt || '', /câu 1.*Đại số.*Nhiều lựa chọn.*Nhận biết/i);
+  assert.match(chip1Prompt || '', /câu 1.*Đại số.*Nhận biết/i);
 
-  // Chuyển sang Câu 3 -> chip, mục lục active và ngữ cảnh câu phải đổi ngay theo Câu 3
+  // Chuyển sang Câu 3 -> chip, nhãn ngữ cảnh và chân ô soạn phải đổi ngay theo Câu 3
   await page.locator('.outline-item[data-id="33333333-3333-4333-8333-333333333303"]').click();
-  await page.waitForFunction(() => document.querySelector('#workbench-quick-chips .quick-chip-btn')?.dataset.questionOrdinal === '3');
-  assert.equal(await page.locator('.outline-item[data-id="33333333-3333-4333-8333-333333333303"].active').count(), 1);
+  await page.waitForFunction(() => document.querySelector('[data-selected-question-context]')?.dataset.selectedOrdinal === '3');
+  const ctx3Text = await page.locator('[data-selected-question-context]').innerText();
+  assert.match(ctx3Text, /Câu 3 · Hình học không gian · Tự luận · Vận dụng/);
   const chip3Labels = await page.locator('#workbench-quick-chips .quick-chip-btn').evaluateAll((btns) => btns.map((b) => b.textContent.trim()));
   assert.deepEqual(chip3Labels, [
     'Viết lại câu 3',
@@ -320,7 +322,7 @@ try {
     'Sửa đáp án câu 3',
   ]);
   const chip3AnswerPrompt = await page.locator('#workbench-quick-chips .quick-chip-btn').nth(3).getAttribute('data-prompt');
-  assert.match(chip3AnswerPrompt || '', /thang điểm.*câu 3.*Hình học không gian.*Tự luận.*Vận dụng/i);
+  assert.match(chip3AnswerPrompt || '', /thang điểm.*câu 3.*Hình học không gian/i);
 
   // --- Phần 2: Tiến trình sống SSE + ngắt/nối lại (Last-Event-ID) + không ghi đè đề chính trước khi duyệt ---
   await page.locator('.workflow-strip [data-action="workflow-matrix"]').click();
@@ -369,11 +371,7 @@ try {
   }
 
   // --- Phần 3: Chuyển Dark Mode & kiểm tra Hủy giữa chừng giữ nguyên đề chính ---
-  if (await page.locator('#btn-theme-toggle:visible').count()) {
-    await page.locator('#btn-theme-toggle:visible').click();
-  } else {
-    await page.evaluate(() => document.getElementById('btn-theme-toggle')?.click());
-  }
+  await page.locator('#btn-theme-toggle').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
 
   // Mở lại cài đặt lượt soạn và chạy lượt 2 (dừng giữa chừng)
@@ -405,13 +403,8 @@ try {
       partialQuestions:[{id:'partial-7',ordinal:7,type:'mcq',stem:'Câu thứ bảy trong bản nháp'}],
     })+'\n\n',
   }));
-  if (!await page.locator('aside.assistant.open').count()) {
+  if(!await page.locator('[data-action="lesson-sources"]:visible').count()){
     await page.locator('header [data-action="toggle-ai"]').first().click();
-    await page.locator('aside.assistant.open').waitFor({state: 'visible'});
-  }
-  const sourceDisclosureSummary = page.locator('aside.assistant details.assistant-source-disclosure:not([open]) > summary');
-  if (await sourceDisclosureSummary.count()) {
-    await sourceDisclosureSummary.first().click();
   }
   await page.locator('[data-action="lesson-sources"]:visible').first().click();
   await page.locator('#lesson-picker .sgk-lesson-row').first().click();

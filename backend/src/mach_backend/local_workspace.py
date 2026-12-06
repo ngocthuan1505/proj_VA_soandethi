@@ -27,6 +27,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool
 
+from mach_backend.agy_chat_stream import stream_agy_chat
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
     DEFAULT_AGY_ORCHESTRATOR_MODEL,
@@ -1193,6 +1194,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         return await test_single_provider(target, provider, None, payload=body)
 
     if isinstance(provider, AgentGeneration):
+        install_solution_generation(app, store, provider, agent_call, directory, chat_lock)
         install_scoped_patch(
             app,
             store,
@@ -2703,15 +2705,21 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                         ],
                                     },
                                 )
-                                agy_task = asyncio.create_task(
-                                    AgyCliModel(log, **agy_kwargs)(
-                                        "chat", prepared["structuredBody"]
-                                    )
-                                )
-                                try:
-                                    while not agy_task.done():
-                                        done_set, _ = await asyncio.wait({agy_task}, timeout=10.0)
-                                        if not agy_task.done() and not done_set:
+                                agy_inst = AgyCliModel(log, **agy_kwargs)
+                                streamed_text = ""
+                                if _accepts_kwarg(agy_inst.__call__, "stream") and _accepts_kwarg(
+                                    agy_inst.__call__, "on_delta"
+                                ):
+                                    async for event in stream_agy_chat(
+                                        agy_inst, prepared["structuredBody"], _sanitize_output_text
+                                    ):
+                                        if event["type"] == "delta":
+                                            emitted_any = True
+                                            streamed_text += event["text"]
+                                            yield _sse_frame(
+                                                "delta", {"text": event["text"], "provider": "agy"}
+                                            )
+                                        elif event["type"] == "status":
                                             yield _sse_frame(
                                                 "status",
                                                 {
@@ -2723,19 +2731,22 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                                     ),
                                                 },
                                             )
-                                    resp = await agy_task
-                                finally:
-                                    if not agy_task.done():
-                                        agy_task.cancel()
+                                        elif event["type"] == "result":
+                                            resp = event["response"]
+                                else:
+                                    resp = await agy_inst("chat", prepared["structuredBody"])
                                 parsed_payload, text_msg = _parse_chat_payload(
                                     str(resp.get("content") or "")
                                 )
                                 used_model = str(resp.get("model") or used_model)
-                                for idx in range(0, len(text_msg), 48):
-                                    emitted_any = True
-                                    chunk = text_msg[idx : idx + 48]
-                                    chunks.append(chunk)
-                                    yield _sse_frame("delta", {"text": chunk, "provider": "agy"})
+                                if text_msg.startswith(streamed_text):
+                                    remainder = text_msg[len(streamed_text) :]
+                                    if remainder:
+                                        emitted_any = True
+                                        yield _sse_frame(
+                                            "delta", {"text": remainder, "provider": "agy"}
+                                        )
+                                chunks[:] = [text_msg]
                             else:
                                 used_model = provider.model
                                 local_kwargs: dict[str, Any] = {"protocol": "structured"}

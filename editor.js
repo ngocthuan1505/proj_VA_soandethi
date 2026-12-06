@@ -1,3 +1,4 @@
+import {detailedSolutionSteps} from './solution-steps.js';
 import {documentPlain,renderRichDocument,richPositionMap,richSelection} from './rich-document.js';
 import {Editor,Node,StarterKit,TextStyle,Color,Highlight,TextAlign,Table,TableRow,TableHeader,TableCell,UniqueID} from './assets/editor-engine.js';
 import './assets/katex/contrib/mhchem.mjs';
@@ -90,7 +91,7 @@ export function textToRich(text){
 }
 export function richPlain(doc){return documentPlain(doc);}
 function solutionStepsText(q,fallback=''){
- return Array.isArray(q.solutionSteps)&&q.solutionSteps.length?q.solutionSteps.join('\n'):fallback||q.explanation||'';
+ return detailedSolutionSteps(q).join('\n');
 }
 function notationRichDocument(node){
  if(node.type==='codeBlock')return structuredClone(node);
@@ -300,7 +301,6 @@ export function insertRichContent(qid,content,key=null,cursor=null){const actual
 
 function selectWholePaper(){
  const paper=document.querySelector('.paper');if(!paper||!flushEditor())return;
- if(!paper.hasAttribute('tabindex'))paper.tabIndex=-1;
  documentSelection=true;paper.classList.add('document-selection');
  // Đưa focus ra khỏi .ProseMirror lên .paper để SelectionObserver không kéo selection về 0 ngay sau Ctrl+A.
  paper.focus({preventScroll:true});
@@ -349,7 +349,7 @@ function formatWholeDocument(command,value){
   const text=field==='solutionSteps'?solutionStepsText(q,node.dataset.initialText):field==='rubric'?holder?.text:field==='option'?q.options?.[index]:q[field];
   const saved=field==='rubric'?holder?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc'];
   const doc=saved&&richMatchesText(saved,text)?saved:textToRich(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text);
-  updates.push({q,field,index,holder,doc:withDocumentTypography(doc,command,command==='fontSize'?value+'pt':value)});
+  updates.push({q,field,index,holder,value:text,doc:withDocumentTypography(doc,command,command==='fontSize'?value+'pt':value)});
   node.style[command]=command==='fontSize'?value+'pt':value;
   node.querySelectorAll('[style]').forEach(child=>{if(child.style[command])child.style[command]=command==='fontSize'?value+'pt':value;});
  }
@@ -357,8 +357,15 @@ function formatWholeDocument(command,value){
  ctx.change('Định dạng toàn bộ đề',e=>{
   for(const {q,field,index,holder,value,doc}of updates){
    if(!holder)continue;
-   const nextText=applyRichFieldDoc(q,field,index,holder,doc);
-   if(value!==nextText){touch(q);check(e,q);}
+   if(richMatchesText(doc,value)){
+    const formatted=cleanRichDoc(doc);
+    if(field==='option')(q.optionDocs??=[])[index]=formatted;
+    else if(field==='rubric')holder.richDoc=formatted;
+    else q[field==='stem'?'richDoc':field+'Doc']=formatted;
+   }else{
+    const nextText=applyRichFieldDoc(q,field,index,holder,doc);
+    if(value!==nextText){touch(q);check(e,q);}
+   }
   }
   if(command==='clear')e.documentTypography={};else if(css)(e.documentTypography??={})[css[0]]=css[1];
  },{renderPage:false});

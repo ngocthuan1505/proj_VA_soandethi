@@ -492,10 +492,6 @@ try {
   await page.evaluate(() => document.querySelector('#dialog')?.close());
 
   // 7. Trên Đề B (thiếu nguồn): bật Khóa nguồn -> hiện ngay hướng dẫn tiếp tục -> bấm Tiếp tục không khóa nguồn
-  const disclosureB = page.locator('details.assistant-source-disclosure');
-  if (await disclosureB.count() && !(await disclosureB.evaluate(el => el.open))) {
-    await disclosureB.locator('summary').click();
-  }
   await page.locator('#toggle-strict-teacher-only').check();
   const missingGuide = page.locator('[data-missing-source-guide][data-exam-id="ui05-exam-b"]');
   await missingGuide.waitFor({state: 'visible', timeout: 3000});
