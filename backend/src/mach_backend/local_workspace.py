@@ -2953,21 +2953,27 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if not prepared["wantsQuestionAction"] and hasattr(
                                     local_inst, "stream_chat"
                                 ):
-                                    async for ev in local_inst.stream_chat(
+                                    stream_iter: Any = local_inst.stream_chat(
                                         prepared["streamMessages"],
                                         model=provider.model,
                                         num_predict=2048,
-                                    ):
-                                        if ev.get("type") == "delta" and ev.get("text"):
-                                            emitted_any = True
-                                            piece = _sanitize_output_text(str(ev["text"]))
-                                            chunks.append(piece)
-                                            yield _sse_frame(
-                                                "delta",
-                                                {"text": piece, "provider": "ollama"},
-                                            )
-                                        elif ev.get("type") == "done":
-                                            used_model = str(ev.get("model") or used_model)
+                                    )
+                                    try:
+                                        async for ev in stream_iter:
+                                            if ev.get("type") == "delta" and ev.get("text"):
+                                                emitted_any = True
+                                                piece = _sanitize_output_text(str(ev["text"]))
+                                                chunks.append(piece)
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": piece, "provider": "ollama"},
+                                                )
+                                            elif ev.get("type") == "done":
+                                                used_model = str(ev.get("model") or used_model)
+                                    finally:
+                                        if hasattr(stream_iter, "aclose"):
+                                            with anyio.CancelScope(shield=True):
+                                                await stream_iter.aclose()
                                 else:
                                     resp = await local_inst("chat", prepared["structuredBody"])
                                     parsed_payload, text_msg = _parse_chat_payload(
