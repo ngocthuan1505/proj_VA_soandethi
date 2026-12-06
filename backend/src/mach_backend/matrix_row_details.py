@@ -1,9 +1,20 @@
 """Thông tin dạy học đi cùng dòng ma trận khi nhập, lưu mẫu và áp dụng lại."""
 
+from __future__ import annotations
+
+import unicodedata
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
+
+
+def _coerce_seq_to_tuple(value: Any, depth: int = 0) -> Any:
+    if depth > 4:
+        return value
+    if isinstance(value, (list, tuple)):
+        return tuple(_coerce_seq_to_tuple(item, depth + 1) for item in value)
+    return value
 
 
 class MatrixRowDetails(BaseModel):
@@ -15,14 +26,27 @@ class MatrixRowDetails(BaseModel):
         tuple[Annotated[str, Field(max_length=12000)], ...], Field(max_length=4)
     ] = Field(default=(), exclude_if=lambda v: not v)
 
+    @field_validator("chapter", mode="before")
+    @classmethod
+    def _normalize_nfc_chapter(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return unicodedata.normalize("NFC", value)
+        return value
+
+    @field_validator("requirements", mode="before")
+    @classmethod
+    def _normalize_nfc_requirements(cls, value: Any) -> Any:
+        if isinstance(value, (list, tuple)):
+            return tuple(
+                unicodedata.normalize("NFC", item) if isinstance(item, str) else item
+                for item in value
+            )
+        return value
+
     @field_validator("subLevels", "statementLevels", mode="before")
     @classmethod
     def _coerce_sub_levels(cls, value: Any) -> Any:
-        if isinstance(value, list):
-            if value and isinstance(value[0], list):
-                return tuple(tuple(item) if isinstance(item, list) else item for item in value)
-            return tuple(value)
-        return value
+        return _coerce_seq_to_tuple(value)
 
     @field_validator("subLevels", "statementLevels")
     @classmethod
