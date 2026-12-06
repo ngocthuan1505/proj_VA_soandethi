@@ -1,6 +1,6 @@
 import {esc,uid} from './core.js';
 import {mergeAssistantSourceDraft} from './reference.js';
-import {allFiles,put as putStorage} from './storage.js';
+import {allFiles,allWorkspaceExtras,put as putStorage} from './storage.js';
 
 export async function selectedExamBackup(selected){
  const exams=structuredClone(selected);
@@ -14,7 +14,20 @@ export async function selectedExamBackup(selected){
  }
  const files=await allFiles(ids);
  if(Object.keys(files).length!==ids.size)throw Error('Chưa tải đủ tệp đính kèm. Hãy kết nối lại rồi tải bộ đề.');
- return {format:'tro-ly-soan-de-batch',version:1,savedAt:new Date().toISOString(),exams,files};
+ const extras=await allWorkspaceExtras().catch(()=>null);
+ const examIds=new Set(exams.map(e=>e?.id).filter(Boolean));
+ const filterByExam=items=>Array.isArray(items)?items.filter(item=>item?.exam_id&&examIds.has(item.exam_id)):[];
+ const studioArtifacts=filterByExam(extras?.studioArtifacts);
+ const notebookChatTurns=filterByExam(extras?.notebookChatTurns);
+ return {
+  format:'tro-ly-soan-de-batch',
+  version:1,
+  savedAt:new Date().toISOString(),
+  exams,
+  files,
+  ...(studioArtifacts.length?{studioArtifacts}:{}),
+  ...(notebookChatTurns.length?{notebookChatTurns}:{}),
+ };
 }
 
 const SHARE_LINK_STYLE='display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:64px;padding:6px 12px;border:1px solid var(--line,#cbd5e1);border-radius:8px;white-space:nowrap;text-decoration:none;font-weight:500';
