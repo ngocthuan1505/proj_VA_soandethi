@@ -17,9 +17,10 @@ export function pdfSourceUrl(source){
  }catch{return '';}
 }
 
-export function openPdfSource(c,source,onBack){
+export function openPdfSource(c,source,onBack,opts={}){
  const url=pdfSourceUrl(source);if(!url)return false;
- c.modal(esc(source.name||source.title||'Tài liệu PDF'),`<div class="source-pdf-view"><div class="source-pdf-controls">${onBack?'<button type="button" data-pdf-back>← Kết quả tìm kiếm</button>':''}<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Mở PDF ở tab mới ↗</a></div><iframe class="source-pdf-frame" src="${esc(url)}" title="Bản PDF gốc" referrerpolicy="no-referrer"></iframe><p class="hint">Nếu website không cho xem nhúng, hãy mở PDF ở tab mới. Đây là bản gốc, không phải văn bản trích xuất.</p></div>`);
+ const backLabel=String(opts?.backLabel||'← Kết quả tìm kiếm');
+ c.modal(esc(source.name||source.title||'Tài liệu PDF'),`<div class="source-pdf-view"><div class="source-pdf-controls">${onBack?`<button type="button" data-pdf-back>${esc(backLabel)}</button>`:''}<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Mở PDF ở tab mới ↗</a></div><iframe class="source-pdf-frame" src="${esc(url)}" title="Bản PDF gốc" referrerpolicy="no-referrer"></iframe><p class="hint">Nếu website không cho xem nhúng, hãy mở PDF ở tab mới. Đây là bản gốc, không phải văn bản trích xuất.</p></div>`);
  if(onBack)document.querySelector('[data-pdf-back]').onclick=onBack;
  return true;
 }

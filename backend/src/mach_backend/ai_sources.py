@@ -2,6 +2,7 @@
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
@@ -348,9 +349,11 @@ def workspace_page_sources(
                     http_status=400,
                 )
             continue
-        license_status = str(
-            doc.get("licenseStatus") or doc.get("license_status") or "allowed"
-        ).strip()
+        license_status = (
+            str(doc.get("licenseStatus") or doc.get("license_status") or "allowed")
+            .strip()
+            .casefold()
+        )
         if (
             license_status in {"restricted", "pending_review"}
             or license_status not in CITABLE_LICENSE_STATUSES
@@ -376,9 +379,11 @@ def workspace_page_sources(
                         (str(cand_id),),
                     ).fetchone()
                     if row is not None:
-                        ref_status = str(
-                            row[0] if not isinstance(row, dict) else row["license_status"]
-                        ).strip()
+                        ref_status = (
+                            str(row[0] if not isinstance(row, dict) else row["license_status"])
+                            .strip()
+                            .casefold()
+                        )
                         if ref_status not in CITABLE_LICENSE_STATUSES:
                             raise AIError(
                                 "source_license_restricted",
@@ -437,6 +442,15 @@ def workspace_page_sources(
                 parsed_selected = set(parse_page_range(raw_selected))
                 if parsed_selected:
                     selected_pages = parsed_selected
+            raw_pages_map = exam.get("assistantSourcePages")
+            if isinstance(raw_pages_map, Mapping) and doc_id in raw_pages_map:
+                raw_asp = raw_pages_map.get(doc_id)
+                if raw_asp is not None and not isinstance(raw_asp, bool):
+                    parsed_asp = set(parse_page_range(raw_asp))
+                    if parsed_asp:
+                        selected_pages = (
+                            parsed_asp if selected_pages is None else (selected_pages & parsed_asp)
+                        )
         if selected_pages is not None and any(
             source_id == doc_id and idx not in selected_pages for source_id, idx in chosen
         ):
@@ -452,6 +466,7 @@ def workspace_page_sources(
             text = page.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise AIError("invalid_source", "Trang nguồn không có văn bản hợp lệ.")
+            text = unicodedata.normalize("NFC", text)
             if len(text) > 12000:
                 raise AIError("source_limit", "Trang nguồn vượt 12.000 ký tự.")
             try:
