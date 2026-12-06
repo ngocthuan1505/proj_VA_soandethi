@@ -2392,3 +2392,10 @@ uv run --frozen python benchmark_fastapi.py
 
 - Thanh Tài liệu và AI dùng chung chiều rộng clamp(320px,23vw,380px) trên desktop, margin 8px, bo góc 20px, viền và chiều cao giống nhau. Giữ chế độ thu gọn, mở rộng chat, panel ghi chú và mobile; tablet/mobile giữ bố cục thích ứng hiện có. Không sửa nội dung hoặc luồng AI.
 - Browser đo rộng/cao/vị trí trên-dưới/bo góc/viền khớp trong 1px tại 1920/1440/1271, sáng/tối, thu gọn trái đạt. Đã xem ảnh tối 1440. Hồi quy chat-panel đạt 12 cấu hình sáng/tối (1440x900,1024x768,390x844,360x640,390x560,740x390), Shift+Enter và Mẫu lệnh đạt, không lỗi JS. Không gọi AI thật, chưa commit/push.
+
+
+### 06/12/2026 — Tự mở menu khi rê chuột
+
+- select-menu.js thêm mở hover 140ms cho select đơn, nút menu/dropdown, menu Chèn/Đa phương tiện/Bảng/Câu hỏi, menu công cụ tràn và details có vai trò menu. Chờ rời 300ms để đi từ nút xuống danh sách; hỗ trợ menu con mà không xóa anchor trước sự kiện click. Không tự kích hoạt nút hành động lưu/xóa/sinh AI.
+- Select mở bằng hover giữ focus/vùng chọn editor; bấm vẫn có thể chọn hoặc chuyển sang điều khiển bàn phím. Chỉ hover chuột, touch không kích hoạt; giữ Escape và click ngoài hiện có.
+- Browser fixture đạt: hover phông chữ/Chèn/Bảng, đi vào danh sách không đóng, chọn Arial, rời/Escape đóng, giữ focus, ArrowDown và bỏ qua hover touch. Hồi quy document-selection/font toàn đề đạt. Không gọi AI, chưa commit/push.
