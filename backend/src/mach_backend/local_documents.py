@@ -20,7 +20,7 @@ from uuid import uuid4
 from xml.etree import ElementTree as ET
 
 from pypdf import PdfReader, apply_configuration
-from pypdf.errors import PyPdfError
+from pypdf.errors import LimitReachedError, PyPdfError
 
 from mach_backend.ai_contract import AIError, strip_option_label_prefix
 from mach_backend.ai_questions import (
@@ -138,6 +138,8 @@ class Page(TypedDict):
     number: int
     text: str
     title: NotRequired[str]
+    needsOCR: NotRequired[bool]
+    optionMarks: NotRequired[list[dict[str, Any]]]
 
 
 def pdf_pages(data):
@@ -150,9 +152,13 @@ def pdf_pages(data):
             array_based_stream_maximum_output_length=8_000_000,
             lzw_maximum_output_length=8_000_000,
             run_length_maximum_output_length=8_000_000,
+            brotli_maximum_output_length=8_000_000,
+            jbig2_maximum_output_length=8_000_000,
+            image_maximum_buffer_size=8_000_000,
+            stream_decoding_work_maximum_length=16_000_000,
         ):
             reader = PdfReader(io.BytesIO(data), strict=True, xref_stream_maximum_entries=100000)
-            if reader.is_encrypted:
+            if reader.is_encrypted and reader.decrypt("") == 0:
                 raise AIError(
                     "encrypted_document",
                     "PDF có mật khẩu. Hãy mở và lưu bản không khóa trước khi nhập.",
@@ -177,6 +183,8 @@ def pdf_pages(data):
             return pages
     except AIError:
         raise
+    except LimitReachedError:
+        raise AIError("document_limit", "Trang quá phức tạp. Hãy chọn ít trang hơn.") from None
     except (PyPdfError, ValueError, OSError, RecursionError):
         raise AIError(
             "invalid_document", "Không đọc được PDF hoặc tệp quá phức tạp. Hãy lưu lại PDF rồi thử."
@@ -373,63 +381,273 @@ def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str
     return warnings
 
 
-def _docx_paragraph_segments(node: ET.Element) -> list[str]:
-    """Tách đoạn Word theo ngắt trang `w:br[@w:type='page']` hoặc `w:lastRenderedPageBreak`."""
+_RunMark = tuple[bool, bool, bool, str | None]
+_DOCX_TABLE_CHOICE_CELL_RE = re.compile(r"^(?:[A-F][.)]\s*|[a-d][.)]\s*|(?:Câu|Bài)\s+\d+\b)")
+_DOCX_OPTION_LABEL_RE = re.compile(r"(?:^|\n[^\S\r\n]*|\t+|[^\S\r\n]{2,})\*?([A-F])[.)]")
+
+
+def _docx_rpr_mark(r_pr: ET.Element | None) -> _RunMark | None:
+    """Đọc định dạng `<w:rPr>` dùng để nhận diện phương án được đánh dấu trong DOCX."""
+    if r_pr is None:
+        return None
+    underline = False
+    u_el = r_pr.find(W + "u")
+    if u_el is not None:
+        u_raw = u_el.get(W + "val")
+        u_val = "single" if u_raw is None else u_raw.strip().lower()
+        if u_val and u_val != "none":
+            underline = True
+
+    bold = False
+    b_el = r_pr.find(W + "b")
+    if b_el is not None:
+        b_val = b_el.get(W + "val")
+        if b_val is None or b_val.strip().lower() not in {"", "0", "false", "off"}:
+            bold = True
+
+    highlight = False
+    hl_el = r_pr.find(W + "highlight")
+    if hl_el is not None:
+        hl_val = (hl_el.get(W + "val") or "").strip().lower()
+        if hl_val and hl_val != "none":
+            highlight = True
+    if not highlight:
+        shd_el = r_pr.find(W + "shd")
+        if shd_el is not None:
+            shd_val = (shd_el.get(W + "val") or "").strip().lower()
+            shd_fill = (shd_el.get(W + "fill") or "").strip().lstrip("#").lower()
+            if (shd_fill and shd_fill not in {"auto", "ffffff"}) or (
+                shd_val and shd_val not in {"nil", "none", "clear"}
+            ):
+                highlight = True
+
+    color: str | None = None
+    color_el = r_pr.find(W + "color")
+    if color_el is not None:
+        c_val = (color_el.get(W + "val") or "").strip().lstrip("#").upper()
+        if c_val and c_val not in {"AUTO", "000000"}:
+            color = c_val
+
+    if not (underline or bold or highlight or color):
+        return None
+    return (underline, bold, highlight, color)
+
+
+def _docx_paragraph_segments_with_marks(
+    node: ET.Element,
+    active_mark: _RunMark | None = None,
+) -> tuple[list[str], list[list[_RunMark | None]]]:
+    """Tách đoạn Word theo ngắt trang và giữ ánh xạ định dạng theo từng ký tự."""
     if node.tag == M + "oMath":
-        return [paragraph_text(node)]
+        txt = paragraph_text(node)
+        return [txt], [[None] * len(txt)]
+    if node.tag == M + "oMathPara":
+        parts_text = [""]
+        parts_marks: list[list[_RunMark | None]] = [[]]
+        for child in node:
+            child_texts, child_marks = _docx_paragraph_segments_with_marks(child, active_mark)
+            first_txt, first_mks = child_texts[0], child_marks[0]
+            if first_txt:
+                if parts_text[-1] and child.tag == M + "oMath" and parts_text[-1].endswith("$"):
+                    parts_text[-1] += "\n" + first_txt
+                    parts_marks[-1].append(None)
+                    parts_marks[-1].extend(first_mks)
+                elif parts_text[-1].endswith("$") and first_txt.startswith("$"):
+                    parts_text[-1] += " " + first_txt
+                    parts_marks[-1].append(None)
+                    parts_marks[-1].extend(first_mks)
+                else:
+                    parts_text[-1] += first_txt
+                    parts_marks[-1].extend(first_mks)
+            if len(child_texts) > 1:
+                parts_text.extend(child_texts[1:])
+                parts_marks.extend(child_marks[1:])
+        return parts_text, parts_marks
+    if node.tag in {W + "del", W + "delText"}:
+        return [""], [[]]
     if node.tag in {W + "t", M + "t"}:
-        return [node.text or ""]
+        txt = node.text or ""
+        return [txt], [[active_mark] * len(txt)]
     if node.tag == W + "br":
         if node.get(W + "type") == "page":
-            return ["", ""]
-        return ["\n"]
+            return ["", ""], [[], []]
+        return ["\n"], [[None]]
+    if node.tag == W + "cr":
+        return ["\n"], [[None]]
     if node.tag == W + "lastRenderedPageBreak":
-        return ["", ""]
+        return ["", ""], [[], []]
     if node.tag == W + "tab":
-        return ["\t"]
-    parts = [""]
+        return ["\t"], [[None]]
+    current_mark = _docx_rpr_mark(node.find(W + "rPr")) if node.tag == W + "r" else active_mark
+    parts_text = [""]
+    parts_marks: list[list[_RunMark | None]] = [[]]
     for child in node:
-        child_segs = _docx_paragraph_segments(child)
-        parts[-1] += child_segs[0]
-        if len(child_segs) > 1:
-            parts.extend(child_segs[1:])
-    return parts
+        child_texts, child_marks = _docx_paragraph_segments_with_marks(child, current_mark)
+        first_txt, first_mks = child_texts[0], child_marks[0]
+        if first_txt:
+            if parts_text[-1].endswith("$") and first_txt.startswith("$"):
+                parts_text[-1] += " " + first_txt
+                parts_marks[-1].append(None)
+                parts_marks[-1].extend(first_mks)
+            else:
+                parts_text[-1] += first_txt
+                parts_marks[-1].extend(first_mks)
+        if len(child_texts) > 1:
+            parts_text.extend(child_texts[1:])
+            parts_marks.extend(child_marks[1:])
+    return parts_text, parts_marks
 
 
-_DOCX_TABLE_CHOICE_CELL_RE = re.compile(r"^(?:[A-F][.)]\s*|[a-d][.)]\s*|(?:Câu|Bài)\s+\d+\b)")
+def _docx_paragraph_segments(node: ET.Element) -> list[str]:
+    """Tách đoạn Word theo ngắt trang `w:br[@w:type='page']` hoặc `w:lastRenderedPageBreak`."""
+    return _docx_paragraph_segments_with_marks(node)[0]
+
+
+def _strip_text_marks(text: str, marks: list[_RunMark | None]) -> tuple[str, list[_RunMark | None]]:
+    if not text:
+        return "", []
+    start = 0
+    end = len(text)
+    while start < end and text[start].isspace():
+        start += 1
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    return text[start:end], marks[start:end]
+
+
+def _join_text_marks(
+    items: list[tuple[str, list[_RunMark | None]]], sep: str
+) -> tuple[str, list[_RunMark | None]]:
+    if not items:
+        return "", []
+    out_text: list[str] = []
+    out_marks: list[_RunMark | None] = []
+    sep_marks: list[_RunMark | None] = [None] * len(sep)
+    for idx, (txt, mks) in enumerate(items):
+        if idx > 0 and sep:
+            out_text.append(sep)
+            out_marks.extend(sep_marks)
+        out_text.append(txt)
+        out_marks.extend(mks)
+    return "".join(out_text), out_marks
+
+
+def _escape_markdown_table_pipes_with_marks(
+    cell: str, marks: list[_RunMark | None]
+) -> tuple[str, list[_RunMark | None]]:
+    """Escape dấu `|` ngoài vùng toán thành `\\|` trong hàng bảng Markdown."""
+    if "|" not in cell:
+        return cell, marks
+    out_chars: list[str] = []
+    out_marks: list[_RunMark | None] = []
+    i = 0
+    n = len(cell)
+    math_delim: str | None = None
+    while i < n:
+        ch = cell[i]
+        if ch == "\\":
+            pair = cell[i : i + 2]
+            if pair in {r"\(", r"\["} and math_delim is None:
+                math_delim = r"\)" if pair == r"\(" else r"\]"
+            elif pair in {r"\)", r"\]"} and math_delim == pair:
+                math_delim = None
+            step = 2 if i + 1 < n else 1
+            out_chars.append(cell[i : i + step])
+            out_marks.extend(marks[i : i + step])
+            i += step
+            continue
+        if cell[i : i + 2] == "$$":
+            if math_delim is None:
+                math_delim = "$$"
+            elif math_delim == "$$":
+                math_delim = None
+            out_chars.append("$$")
+            out_marks.extend(marks[i : i + 2])
+            i += 2
+            continue
+        if ch == "$":
+            if math_delim is None:
+                math_delim = "$"
+            elif math_delim == "$":
+                math_delim = None
+            out_chars.append("$")
+            out_marks.append(marks[i])
+            i += 1
+            continue
+        if ch == "|" and math_delim is None:
+            out_chars.append(r"\|")
+            out_marks.extend([None, marks[i]])
+        else:
+            out_chars.append(ch)
+            out_marks.append(marks[i])
+        i += 1
+    return "".join(out_chars), out_marks
+
+
+def _docx_normalize_cell_line_with_marks(
+    text: str, marks: list[_RunMark | None]
+) -> tuple[str, list[_RunMark | None]]:
+    text, marks = _strip_text_marks(text, marks)
+    if not text:
+        return "", []
+    out_chars: list[str] = []
+    out_marks: list[_RunMark | None] = []
+    for match in re.finditer(r"[\r\n\t]+|[^\r\n\t]+", text):
+        chunk = match.group(0)
+        if chunk[0] in "\r\n\t":
+            out_chars.append(" ")
+            out_marks.append(None)
+        else:
+            out_chars.append(chunk)
+            out_marks.extend(marks[match.start() : match.end()])
+    return "".join(out_chars), out_marks
 
 
 def _docx_normalize_cell_line(text: str) -> str:
     return re.sub(r"[\r\n\t]+", " ", text).strip()
 
 
-def _docx_format_table_row(cells: list[str]) -> str | None:
-    if not any(cells):
+def _docx_format_table_row_with_marks(
+    cells: list[tuple[str, list[_RunMark | None]]],
+) -> tuple[str, list[_RunMark | None]] | None:
+    if not any(txt for txt, _ in cells):
         return None
     if len(cells) == 1:
         return cells[0]
-    choice_hits = sum(1 for cell in cells if cell and _DOCX_TABLE_CHOICE_CELL_RE.match(cell))
+    choice_hits = sum(1 for txt, _ in cells if txt and _DOCX_TABLE_CHOICE_CELL_RE.match(txt))
     if choice_hits >= 2:
-        return "\t".join(cell for cell in cells if cell)
-    return "| " + " | ".join(cells) + " |"
+        return _join_text_marks([(txt, mks) for txt, mks in cells if txt], "\t")
+    non_empty = [(txt, mks) for txt, mks in cells if txt]
+    if len(cells) == 2 and len(non_empty) == 1 and choice_hits == 1:
+        return non_empty[0]
+    escaped = [_escape_markdown_table_pipes_with_marks(txt, mks) for txt, mks in cells]
+    joined_txt, joined_mks = _join_text_marks(escaped, " | ")
+    return ("| " + joined_txt + " |", [None, None, *joined_mks, None, None])
 
 
-def _docx_cell_pages(tc: ET.Element) -> list[str]:
-    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
-    cell_pages: list[list[str]] = [[]]
+def _docx_format_table_row(cells: list[str]) -> str | None:
+    row = _docx_format_table_row_with_marks([(cell, [None] * len(cell)) for cell in cells])
+    return row[0] if row is not None else None
+
+
+def _docx_cell_pages_with_marks(tc: ET.Element) -> list[tuple[str, list[_RunMark | None]]]:
+    """Đọc các đoạn trong `<w:tc>`, giữ định dạng và tách theo ngắt trang nếu có."""
+    cell_pages: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
 
     def walk_cell(el: ET.Element) -> None:
         if el.tag == W + "p":
-            segs = _docx_paragraph_segments(el)
-            if segs[0].strip():
-                cell_pages[-1].append(segs[0].strip())
-            for seg in segs[1:]:
+            seg_texts, seg_marks = _docx_paragraph_segments_with_marks(el)
+            s0_txt, s0_mks = _strip_text_marks(seg_texts[0], seg_marks[0])
+            if s0_txt:
+                cell_pages[-1].append((s0_txt, s0_mks))
+            for seg_txt, seg_mks in zip(seg_texts[1:], seg_marks[1:], strict=True):
                 cell_pages.append([])
-                if seg.strip():
-                    cell_pages[-1].append(seg.strip())
+                st_txt, st_mks = _strip_text_marks(seg_txt, seg_mks)
+                if st_txt:
+                    cell_pages[-1].append((st_txt, st_mks))
             return
         if el.tag == W + "tbl":
-            nested_pages = _docx_table_pages(el)
+            nested_pages = _docx_table_pages_with_marks(el)
             if nested_pages[0]:
                 cell_pages[-1].extend(nested_pages[0])
             for page_lines in nested_pages[1:]:
@@ -445,14 +663,23 @@ def _docx_cell_pages(tc: ET.Element) -> list[str]:
 
     for child in tc:
         walk_cell(child)
-    return [_docx_normalize_cell_line(" ".join(lines)) for lines in cell_pages]
+    normalized_pages: list[tuple[str, list[_RunMark | None]]] = []
+    for lines in cell_pages:
+        joined_txt, joined_mks = _join_text_marks(lines, " ")
+        normalized_pages.append(_docx_normalize_cell_line_with_marks(joined_txt, joined_mks))
+    return normalized_pages
 
 
-def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
-    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
-    table_pages: list[list[str]] = [[]]
+def _docx_cell_pages(tc: ET.Element) -> list[str]:
+    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
+    return [txt for txt, _ in _docx_cell_pages_with_marks(tc)]
+
+
+def _docx_table_pages_with_marks(tbl: ET.Element) -> list[list[tuple[str, list[_RunMark | None]]]]:
+    """Chuyển `<w:tbl>` thành danh sách dòng theo trang kèm định dạng theo ký tự."""
+    table_pages: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
     for tr in tbl.findall(W + "tr"):
-        row_cells_pages = [_docx_cell_pages(tc) for tc in tr.findall(W + "tc")]
+        row_cells_pages = [_docx_cell_pages_with_marks(tc) for tc in tr.findall(W + "tc")]
         if not row_cells_pages:
             continue
         max_pages = max(len(chunks) for chunks in row_cells_pages)
@@ -460,33 +687,61 @@ def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
             if page_idx > 0:
                 table_pages.append([])
             cells = [
-                chunks[page_idx] if page_idx < len(chunks) else "" for chunks in row_cells_pages
+                chunks[page_idx] if page_idx < len(chunks) else ("", [])
+                for chunks in row_cells_pages
             ]
-            line = _docx_format_table_row(cells)
-            if line:
+            line = _docx_format_table_row_with_marks(cells)
+            if line is not None and line[0]:
                 table_pages[-1].append(line)
     return table_pages
 
 
+def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
+    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
+    return [[txt for txt, _ in page_lines] for page_lines in _docx_table_pages_with_marks(tbl)]
+
+
+def _extract_docx_option_marks(text: str, marks: list[_RunMark | None]) -> list[dict[str, Any]]:
+    """Trích xuất dấu định dạng ở đúng offset ký tự nhãn `[A-F]` đầu phương án."""
+    option_marks: list[dict[str, Any]] = []
+    for match in _DOCX_OPTION_LABEL_RE.finditer(text):
+        offset = match.start(1)
+        mark = marks[offset] if offset < len(marks) else None
+        if mark is None:
+            continue
+        underline, bold, highlight, color = mark
+        entry: dict[str, Any] = {"offset": offset, "label": match.group(1)}
+        if underline:
+            entry["underline"] = True
+        if bold:
+            entry["bold"] = True
+        if highlight:
+            entry["highlight"] = True
+        if color:
+            entry["color"] = color
+        option_marks.append(entry)
+    return option_marks
+
+
 def _docx_pages_from_root(root: ET.Element) -> list[Page]:
     """Tách văn bản `.docx` theo ngắt trang Word; không có ngắt trang thì giữ 1 trang."""
-    pages_lines: list[list[str]] = [[]]
+    pages_lines: list[list[tuple[str, list[_RunMark | None]]]] = [[]]
 
     def walk(el: ET.Element) -> None:
         if el.tag == W + "p":
-            segs = _docx_paragraph_segments(el)
-            if len(segs) == 1:
-                pages_lines[-1].append(segs[0])
+            seg_texts, seg_marks = _docx_paragraph_segments_with_marks(el)
+            if len(seg_texts) == 1:
+                pages_lines[-1].append((seg_texts[0], seg_marks[0]))
             else:
-                if segs[0]:
-                    pages_lines[-1].append(segs[0])
-                for seg in segs[1:]:
+                if seg_texts[0]:
+                    pages_lines[-1].append((seg_texts[0], seg_marks[0]))
+                for seg_txt, seg_mks in zip(seg_texts[1:], seg_marks[1:], strict=True):
                     pages_lines.append([])
-                    if seg:
-                        pages_lines[-1].append(seg)
+                    if seg_txt:
+                        pages_lines[-1].append((seg_txt, seg_mks))
             return
         if el.tag == W + "tbl":
-            tbl_pages = _docx_table_pages(el)
+            tbl_pages = _docx_table_pages_with_marks(el)
             pages_lines[-1].extend(tbl_pages[0])
             for extra_page in tbl_pages[1:]:
                 pages_lines.append(list(extra_page))
@@ -501,9 +756,31 @@ def _docx_pages_from_root(root: ET.Element) -> list[Page]:
 
     body = root.find(W + "body")
     walk(body if body is not None else root)
-    while len(pages_lines) > 1 and not any(line.strip() for line in pages_lines[-1]):
+    while len(pages_lines) > 1 and not any(line_txt.strip() for line_txt, _ in pages_lines[-1]):
         pages_lines.pop()
-    return [{"number": idx, "text": "\n".join(lines)} for idx, lines in enumerate(pages_lines, 1)]
+    pages: list[Page] = []
+    for idx, line_pairs in enumerate(pages_lines, 1):
+        text, page_marks = _join_text_marks(line_pairs, "\n")
+        page: Page = {"number": idx, "text": text}
+        found_marks = _extract_docx_option_marks(text, page_marks)
+        if found_marks:
+            page["optionMarks"] = found_marks
+        pages.append(page)
+    return pages
+
+
+def _decode_plain_text(data: bytes) -> str:
+    """Giải mã văn bản `.txt`/`.md` hỗ trợ UTF-16 BOM, UTF-8-SIG và fallback `cp1258` + NFC."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return unicodedata.normalize("NFC", data.decode("utf-16"))
+    try:
+        return unicodedata.normalize("NFC", data.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        has_printable_ascii = any(32 <= byte <= 126 for byte in data)
+        has_binary_ctrl = any(byte < 32 and byte not in (9, 10, 12, 13) for byte in data)
+        if not has_printable_ascii or has_binary_ctrl:
+            raise
+        return unicodedata.normalize("NFC", data.decode("cp1258"))
 
 
 def extract_text(name, data_url, *, keep_scan=False):
@@ -522,7 +799,7 @@ def extract_text(name, data_url, *, keep_scan=False):
         ext = Path(name).suffix.lower()
         pages: list[Page]
         if ext in {".txt", ".md"}:
-            pages = [{"number": 1, "text": data.decode("utf-8-sig")}]
+            pages = [{"number": 1, "text": _decode_plain_text(data)}]
         elif ext == ".pdf":
             pages = pdf_pages(data)
             if not keep_scan and not any(p["text"].strip() for p in pages):
@@ -670,9 +947,13 @@ def rich(node, depth=0):
     if kind == "text":
         text = inline_html(node.get("text"))
         for mark in node.get("marks") or []:
-            tag = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s"}.get(
-                mark.get("type")
-            )
+            tag = {
+                "bold": "strong",
+                "italic": "em",
+                "underline": "u",
+                "strike": "s",
+                "code": "code",
+            }.get(mark.get("type"))
             if tag:
                 text = f"<{tag}>{text}</{tag}>"
             norm = normalize_text_mark_attrs(mark)
@@ -794,6 +1075,13 @@ def rich(node, depth=0):
 
 def field(text, document=None, runs=None):
     return rich(field_document(text, document, runs))
+
+
+def _norm_qtype(raw_type: Any) -> str:
+    """Chuẩn hóa loại câu hỏi cho HTML, trộn mã đề và bản xuất."""
+    from mach_backend.ai_contract import normalize_question_type
+
+    return normalize_question_type(raw_type)
 
 
 def _audio_html(
@@ -1000,10 +1288,20 @@ def exam_html(
     body = banner_html + _exam_header_html(exam, teacher, header_config)
     if str(exam.get("instructions") or "").strip():
         body += f'<p class="exam-instructions">{inline_html(exam["instructions"])}</p>'
-    if exam.get("audio"):
-        body += _audio_html(
-            exam["audio"], scope="exam", label="Audio đề thi", audio_urls=audio_urls
+    passages_catalog = build_passages_catalog(exam)
+    top_audio = exam.get("audio")
+    if not top_audio and isinstance(passages_catalog.get("exam-listening"), dict):
+        top_audio = passages_catalog["exam-listening"].get("audio")
+    top_audio_fids: set[str] = set()
+    if top_audio:
+        top_audio_html = _audio_html(
+            top_audio, scope="exam", label="Audio đề thi", audio_urls=audio_urls
         )
+        if top_audio_html:
+            body += top_audio_html
+            for item in top_audio if isinstance(top_audio, list) else [top_audio]:
+                if isinstance(item, dict) and item.get("fileId"):
+                    top_audio_fids.add(str(item["fileId"]).strip())
     presenting = not teacher and rendered_math is not None and bool(exam["questions"])
     has_table = any(uses_table(q) for q in exam["questions"])
     has_passage = bool(exam.get("quote", {}).get("text"))
@@ -1040,34 +1338,44 @@ def exam_html(
     mcq_two_cols = layout.get("mcqColumns") == 2
     if presenting and has_reference:
         body += "</div>"
-    passages_catalog = build_passages_catalog(exam)
     rendered_passages: set[str] = set()
-    track_plan = build_choice_track_plan(exam["questions"])
+    track_plan = build_choice_track_plan(exam["questions"], matrix=exam.get("matrix"))
     rendered_common = False
+    in_common_block = False
     rendered_elective_box = False
     current_track_key: str | None = None
     for i, q in enumerate(exam["questions"]):
         section_id = ""
         if q.get("figure") and not figures:
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
+        q_type = _norm_qtype(q.get("type"))
         if track_plan is not None:
-            grp = str(q.get("choiceGroup") or "").strip()
+            groups = track_plan.get("question_groups") or ()
+            grp = str(groups[i] if i < len(groups) else (q.get("choiceGroup") or "")).strip()
             grp_key = grp.casefold() if grp else ""
             if not grp_key:
                 section_id = "common"
                 current_track_key = None
-                if not rendered_common:
-                    rendered_common = True
-                    pts_suffix = (
-                        f" ({format_points_vi(track_plan['common_p100'])})"
-                        if track_plan["common_p100"] > 0
-                        else ""
-                    )
-                    body += (
-                        '<h2 class="exam-part-heading" data-exam-section-header '
-                        f'data-section-id="common">PHẦN CHUNG{plain(pts_suffix)}</h2>'
-                    )
+                if not in_common_block:
+                    in_common_block = True
+                    if not rendered_common:
+                        rendered_common = True
+                        pts_suffix = (
+                            f" ({format_points_vi(track_plan['common_p100'])})"
+                            if track_plan["common_p100"] > 0
+                            else ""
+                        )
+                        body += (
+                            '<h2 class="exam-part-heading" data-exam-section-header '
+                            f'data-section-id="common">PHẦN CHUNG{plain(pts_suffix)}</h2>'
+                        )
+                    else:
+                        body += (
+                            '<h2 class="exam-part-heading" data-exam-section-header '
+                            'data-section-id="common">PHẦN CHUNG (tiếp)</h2>'
+                        )
             else:
+                in_common_block = False
                 t_idx = track_plan["track_index"][grp_key]
                 section_id = f"elective track-{t_idx}"
                 if not rendered_elective_box:
@@ -1110,6 +1418,25 @@ def exam_html(
                 body += f"<div>{rich(passage['richDoc'])}</div>"
             elif passage["text"]:
                 body += f"<p>{inline_html(passage['text'])}</p>"
+            if passage.get("audio"):
+                p_audio_items = (
+                    passage["audio"] if isinstance(passage["audio"], list) else [passage["audio"]]
+                )
+                filtered_p_audio = [
+                    item
+                    for item in p_audio_items
+                    if not (
+                        isinstance(item, dict)
+                        and str(item.get("fileId") or "").strip() in top_audio_fids
+                    )
+                ]
+                if filtered_p_audio:
+                    body += _audio_html(
+                        filtered_p_audio,
+                        scope="passage",
+                        label="Audio ngữ liệu",
+                        audio_urls=audio_urls,
+                    )
             body += "</div>"
         score = " (" + plain(points(q["points"])) + ")" if q.get("points") is not None else ""
         page_class = ' class="page-break"' if (has_page_break and passage is None) else ""
@@ -1121,7 +1448,7 @@ def exam_html(
             )
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
-        q_prefix = "Bài" if q.get("type") == "essay" else "Câu"
+        q_prefix = "Bài" if q_type == "essay" else "Câu"
         body += f"<section{page_class}{slide_attr}><b>{q_prefix} {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
@@ -1176,7 +1503,7 @@ def exam_html(
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
-            q_type_opt = str(q.get("type") or "mcq").strip().lower()
+            q_type_opt = q_type
             list_type = "a" if q_type_opt == "truefalse" else "A"
             opt_class = (
                 ' class="mcq-cols-2"'
@@ -1211,11 +1538,7 @@ def exam_html(
             show_steps = sol_mode in {"both", "steps"} and bool(raw_steps)
             body += (
                 "<p><b>"
-                + (
-                    "Lời giải tham khảo"
-                    if q.get("type") == "essay"
-                    else "Đáp án " + inline_html(label)
-                )
+                + ("Lời giải tham khảo" if q_type == "essay" else "Đáp án " + inline_html(label))
                 + ".</b>"
                 + (
                     (" " + field(q.get("explanation"), q.get("explanationDoc")))
@@ -1276,7 +1599,7 @@ def exam_html(
                 ]
                 raw_ind_ans = ind.get("answer")
                 if raw_ind_ans is not None:
-                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    q_type_norm = q_type
                     if q_type_norm == "mcq" and type(raw_ind_ans) is int and 0 <= raw_ind_ans < 8:
                         ind_ans_html = plain(chr(65 + raw_ind_ans))
                     elif q_type_norm == "truefalse" and isinstance(raw_ind_ans, (list, tuple)):
@@ -1308,7 +1631,7 @@ def exam_html(
                     )
                 verdicts = ind.get("optionVerdicts")
                 if isinstance(verdicts, list) and verdicts:
-                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    q_type_norm = q_type
                     verdict_parts = [
                         format_option_verdict_text(v_idx, v, q_type=q_type_norm)
                         for v_idx, v in enumerate(verdicts)
@@ -1359,7 +1682,12 @@ def exam_html(
             f'<script type="module">import katex from "{origin}/assets/katex/katex.mjs";'
             f'import "{origin}/assets/katex/contrib/mhchem.mjs";'
             'for(const n of document.querySelectorAll(".math")){'
-            "katex.render(n.textContent,n,{throwOnError:false,trust:false,"
+            'const norm=(n.textContent||"")'
+            '.replace(/\\\\(begin|end)\\{align\\*?\\}/g,"\\\\$1{aligned}")'
+            '.replace(/\\\\(begin|end)\\{gather\\*?\\}/g,"\\\\$1{gathered}")'
+            '.replace(/\\\\(?:begin|end)\\{equation\\*?\\}/g,"")'
+            ".trim();"
+            "katex.render(norm,n,{throwOnError:false,trust:false,"
             'displayMode:n.dataset.display==="true"});}</script>'
         )
     else:
@@ -1769,8 +2097,8 @@ def describe_variant_option_mapping(original_question, variant_question):
     if (
         not isinstance(original_question, dict)
         or not isinstance(variant_question, dict)
-        or original_question.get("type", "mcq") != "mcq"
-        or variant_question.get("type", "mcq") != "mcq"
+        or _norm_qtype(original_question.get("type")) != "mcq"
+        or _norm_qtype(variant_question.get("type")) != "mcq"
     ):
         return {
             "optionsShuffled": False,
@@ -1943,7 +2271,7 @@ def _plan_variant_units(questions, ids):
     first = questions[positions[0]]
     span_indices = list(range(positions[0], positions[-1] + 1))
     if any(
-        questions[i].get("type", "mcq") != first.get("type", "mcq")
+        _norm_qtype(questions[i].get("type")) != _norm_qtype(first.get("type"))
         or uses_table(questions[i]) != uses_table(first)
         or questions[i].get("sectionId") != first.get("sectionId")
         or str(questions[i].get("choiceGroup") or "").strip().casefold()
@@ -2053,7 +2381,7 @@ def shuffle_variant_question(question, offset):
     options = question.get("options")
     docs = question.get("optionDocs")
     if (
-        question.get("type", "mcq") != "mcq"
+        _norm_qtype(question.get("type")) != "mcq"
         or not isinstance(options, list)
         or not 2 <= len(options) <= len(_OPTION_LABELS)
         or any(not isinstance(option, str) or not option.strip() for option in options)
@@ -2572,7 +2900,7 @@ def export_variant_pack(payload, directory, origin):
                 source, orig_q = i + 1, exam["questions"][i]
             answer = (
                 "Xem hướng dẫn chấm"
-                if question.get("type") == "essay"
+                if _norm_qtype(question.get("type")) == "essay"
                 else saved_answer_label(question)
             )
             cell = f"{html.escape(answer)} <small>(gốc: {source})</small>"

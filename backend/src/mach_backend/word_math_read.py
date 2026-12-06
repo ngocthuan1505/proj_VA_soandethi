@@ -56,6 +56,8 @@ _ACCENT_COMMANDS = {
     "¯": r"\bar",
     "ˉ": r"\bar",
     "\u0304": r"\bar",
+    "\u0305": r"\overline",
+    "‾": r"\overline",
     "^": r"\hat",
     "ˆ": r"\hat",
     "\u0302": r"\hat",
@@ -66,6 +68,17 @@ _ACCENT_COMMANDS = {
     "\u0307": r"\dot",
     "¨": r"\ddot",
     "\u0308": r"\ddot",
+    "\u20db": r"\dddot",
+    "˘": r"\breve",
+    "\u0306": r"\breve",
+    "ˇ": r"\check",
+    "\u030c": r"\check",
+    "´": r"\acute",
+    "ˊ": r"\acute",
+    "\u0301": r"\acute",
+    "`": r"\grave",
+    "ˋ": r"\grave",
+    "\u0300": r"\grave",
     "←": r"\overleftarrow",
     "\u20d6": r"\overleftarrow",
     "↔": r"\overleftrightarrow",
@@ -73,9 +86,35 @@ _ACCENT_COMMANDS = {
     "⏞": r"\overbrace",
 }
 
+_IGNORED_OMML_KINDS = frozenset(
+    {
+        "ctrlPr",
+        "degHide",
+        "subHide",
+        "supHide",
+        "sty",
+        "chr",
+        "bookmarkStart",
+        "bookmarkEnd",
+        "proofErr",
+        "permStart",
+        "permEnd",
+        "commentRangeStart",
+        "commentRangeEnd",
+        "commentReference",
+        "del",
+        "delText",
+    }
+)
+
+_OMML_WRAPPER_KINDS = frozenset({"ins", "smartTag", "sdt", "sdtContent", "hyperlink"})
+_RUN_TEXT_TAGS = frozenset(
+    {M + "t", W + "t", W + "ins", W + "smartTag", W + "sdt", W + "sdtContent", W + "hyperlink"}
+)
+
 
 def _is_hidden(el) -> bool:
-    """Kiểm tra thuộc tính ẩn OOXML (subHide/supHide)."""
+    """Kiểm tra thuộc tính ẩn OOXML (degHide/subHide/supHide)."""
     if el is None:
         return False
     val = el.get(M + "val")
@@ -83,16 +122,17 @@ def _is_hidden(el) -> bool:
 
 
 def latex(node):
+    """Chuyển cây OMML `<m:oMath>` sang chuỗi LaTeX tương đương."""
     kind = node.tag.rsplit("}", 1)[-1]
 
     def child(name):
         found = node.find(M + name)
         return latex(found) if found is not None else ""
 
-    if kind.endswith("Pr") or kind in {"ctrlPr", "degHide", "subHide", "supHide", "sty", "chr"}:
+    if kind.endswith("Pr") or kind in _IGNORED_OMML_KINDS:
         return ""
     if kind == "r":
-        text = "".join(latex(c) for c in node if c.tag == M + "t")
+        text = "".join(latex(c) for c in node if c.tag in _RUN_TEXT_TAGS)
         style = node.find(M + "rPr/" + M + "sty")
         script = node.find(M + "rPr/" + M + "scr")
         if script is not None:
@@ -115,14 +155,21 @@ def latex(node):
             return r"\mathrm{" + text + "}"
         return text
     if kind == "t":
-        text = node.text or ""
+        text = re.sub(r"[\r\n]+", " ", node.text or "")
         if re.search(r"\s", text):
-            return (
-                r"\text{"
-                + text.replace("\\", r"\backslash ").replace("{", r"\{").replace("}", r"\}")
-                + "}"
+            escaped = (
+                text.replace("\\", r"\backslash ")
+                .replace("{", r"\{")
+                .replace("}", r"\}")
+                .replace("%", r"\%")
+                .replace("$", r"\$")
+                .replace("&", r"\&")
+                .replace("#", r"\#")
+                .replace("_", r"\_")
+                .replace("^", r"\textasciicircum{}")
             )
-        return text.replace("%", r"\%")
+            return r"\text{" + escaped + "}"
+        return text.replace("%", r"\%").replace("$", r"\$")
     if kind == "f":
         num, den = child("num"), child("den")
         style = node.find(M + "fPr/" + M + "type")
@@ -139,7 +186,7 @@ def latex(node):
             + "}"
         )
     if kind == "rad":
-        degree = child("deg")
+        degree = "" if _is_hidden(node.find(M + "radPr/" + M + "degHide")) else child("deg")
         return r"\sqrt" + ("[" + degree + "]" if degree else "") + "{" + child("e") + "}"
     if kind in {"sSup", "sSub", "sSubSup"}:
         return (
@@ -171,29 +218,37 @@ def latex(node):
         left, right = node.find(M + "dPr/" + M + "begChr"), node.find(M + "dPr/" + M + "endChr")
         start = left.get(M + "val", "(") if left is not None else "("
         end = right.get(M + "val", ")") if right is not None else ")"
-        e_node = node.find(M + "e")
-        value = latex(e_node) if e_node is not None else ""
-        is_single_matrix = (
-            e_node is not None
-            and sum(1 for c in e_node if c.tag in {M + "m", M + "eqArr"}) == 1
-            and value.startswith(r"\begin{matrix}")
-            and value.endswith(r"\end{matrix}")
-        )
-        if is_single_matrix:
-            case_env = (
-                "cases"
-                if start == "{" and not end
-                else "rcases"
-                if not start and end == "}"
-                else ""
+        e_nodes = node.findall(M + "e")
+        if len(e_nodes) == 1:
+            e_node = e_nodes[0]
+            value = latex(e_node)
+            is_single_matrix = (
+                sum(1 for c in e_node if c.tag in {M + "m", M + "eqArr"}) == 1
+                and value.startswith(r"\begin{matrix}")
+                and value.endswith(r"\end{matrix}")
             )
-            if case_env:
-                return (
-                    value.replace(r"\begin{matrix}", f"\\begin{{{case_env}}}", 1).removesuffix(
-                        r"\end{matrix}"
-                    )
-                    + f"\\end{{{case_env}}}"
+            if is_single_matrix:
+                case_env = (
+                    "cases"
+                    if start == "{" and not end
+                    else "rcases"
+                    if not start and end == "}"
+                    else ""
                 )
+                if case_env:
+                    return (
+                        value.replace(r"\begin{matrix}", f"\\begin{{{case_env}}}", 1).removesuffix(
+                            r"\end{matrix}"
+                        )
+                        + f"\\end{{{case_env}}}"
+                    )
+        elif len(e_nodes) >= 2:
+            sep_el = node.find(M + "dPr/" + M + "sepChr")
+            sep = sep_el.get(M + "val", "|") if sep_el is not None else "|"
+            sep = sep.replace("{", r"\{").replace("}", r"\}")
+            value = sep.join(latex(e_node) for e_node in e_nodes)
+        else:
+            value = ""
         start, end = (
             (r"\{" if start == "{" else start or "."),
             (r"\}" if end == "}" else end or "."),
@@ -210,6 +265,13 @@ def latex(node):
             "⌉": r"\rceil",
         }
         start, end = delimiters.get(start, start), delimiters.get(end, end)
+        if (
+            start.startswith("\\")
+            and start[-1:].isascii()
+            and start[-1:].isalpha()
+            and value[:1].isalpha()
+        ):
+            start = start + " "
         return r"\left" + start + value + r"\right" + end
     if kind in {"limLow", "limUpp"}:
         return "{" + child("e") + "}" + ("_{" if kind == "limLow" else "^{") + child("lim") + "}"
@@ -237,11 +299,22 @@ def latex(node):
         return cmd + child("e") + "}"
     if kind == "acc":
         mark = node.find(M + "accPr/" + M + "chr")
-        symbol = mark.get(M + "val", "ˆ") if mark is not None else "ˆ"
+        symbol = (mark.get(M + "val") or "ˆ") if mark is not None else "ˆ"
         command = _ACCENT_COMMANDS.get(symbol)
         if command is None:
             raise AIError("unsupported_document", "Dấu công thức trong Word chưa đọc được.")
         return command + "{" + child("e") + "}"
+    if kind == "box":
+        return child("e")
+    if kind == "phant":
+        show = node.find(M + "phantPr/" + M + "show")
+        if show is not None and (show.get(M + "val") or "").strip().lower() in {
+            "0",
+            "off",
+            "false",
+        }:
+            return r"\phantom{" + child("e") + "}"
+        return child("e")
     if kind == "borderBox":
         return r"\boxed{" + child("e") + "}"
     if kind == "groupChr":
@@ -255,30 +328,58 @@ def latex(node):
             + child("e")
             + "}"
         )
-    if kind in {
-        "oMath",
-        "oMathPara",
-        "r",
-        "e",
-        "num",
-        "den",
-        "deg",
-        "sub",
-        "sup",
-        "lim",
-        "fName",
-    }:
+    if (
+        kind
+        in {
+            "oMath",
+            "oMathPara",
+            "r",
+            "e",
+            "num",
+            "den",
+            "deg",
+            "sub",
+            "sup",
+            "lim",
+            "fName",
+        }
+        or kind in _OMML_WRAPPER_KINDS
+    ):
         return "".join(latex(c) for c in node)
     raise AIError("unsupported_document", "Cấu trúc công thức Word chưa hỗ trợ: " + kind)
 
 
 def paragraph_text(node):
+    """Trích xuất văn bản thuần kèm công thức `$...$` từ nút đoạn Word."""
     if node.tag == M + "oMath":
         return "$" + latex(node) + "$"
+    if node.tag == M + "oMathPara":
+        chunks: list[str] = []
+        for c in node:
+            piece = paragraph_text(c)
+            if not piece:
+                continue
+            if chunks and c.tag == M + "oMath" and chunks[-1].endswith("$"):
+                chunks.append("\n" + piece)
+            elif chunks and chunks[-1].endswith("$") and piece.startswith("$"):
+                chunks.append(" " + piece)
+            else:
+                chunks.append(piece)
+        return "".join(chunks)
+    if node.tag in {W + "del", W + "delText"}:
+        return ""
     if node.tag in {W + "t", M + "t"}:
         return node.text or ""
-    if node.tag == W + "br":
+    if node.tag in {W + "br", W + "cr"}:
         return "\n"
     if node.tag == W + "tab":
         return "\t"
-    return "".join(paragraph_text(c) for c in node)
+    result = ""
+    for c in node:
+        piece = paragraph_text(c)
+        if not piece:
+            continue
+        if result.endswith("$") and piece.startswith("$"):
+            result += " "
+        result += piece
+    return result

@@ -49,12 +49,84 @@ def omml(source):
             return any(ch.isalnum() for ch in txt)
         return node.tag in {M + "sSub", M + "sSup", M + "sSubSup", M + "d", M + "f", M + "rad"}
 
-    def all_children(node):
+    def _node_run_text(node):
+        if node.tag != M + "r":
+            return None
+        return "".join(t.text or "" for t in node.findall(M + "t"))
+
+    def _merge_sub_sup(prev, part):
+        """Gộp cặp sSub + sSup (hoặc ngược lại) liền kề có script mới chưa có đế thành sSubSup."""
+        if prev.tag == M + "sSub" and part.tag == M + "sSup":
+            sub_source, sup_source = prev, part
+        elif prev.tag == M + "sSup" and part.tag == M + "sSub":
+            sup_source, sub_source = prev, part
+        else:
+            return None
+        e_el = prev.find(M + "e")
+        sub_el = sub_source.find(M + "sub")
+        sup_el = sup_source.find(M + "sup")
+        return element(
+            "sSubSup",
+            [
+                element("e", list(e_el) if e_el is not None else []),
+                element("sub", list(sub_el) if sub_el is not None else []),
+                element("sup", list(sup_el) if sup_el is not None else []),
+            ],
+        )
+
+    def _group_trailing_bracket(result):
+        """Gom nhóm ngoặc (...) hoặc [...] ở cuối chuỗi thành một phần tử <m:d>."""
+        if not result:
+            return False
+        close_ch = _node_run_text(result[-1])
+        if close_ch not in {")", "]"}:
+            return False
+        open_ch = "(" if close_ch == ")" else "["
+        depth = 1
+        open_idx = None
+        for idx in range(len(result) - 2, -1, -1):
+            txt = _node_run_text(result[idx])
+            if txt == close_ch:
+                depth += 1
+            elif txt == open_ch:
+                depth -= 1
+                if depth == 0:
+                    open_idx = idx
+                    break
+        if open_idx is None:
+            return False
+        inner = result[open_idx + 1 : -1]
+        del result[open_idx:]
+        result.append(
+            element(
+                "d",
+                [
+                    element(
+                        "dPr",
+                        [element("begChr", value=open_ch), element("endChr", value=close_ch)],
+                    ),
+                    element("e", inner),
+                ],
+            )
+        )
+        return True
+
+    def _convert_sequence(nodes):
         result = []
-        for child in node:
+        for child in nodes:
             parts = convert(child)
             for part in parts:
                 if _is_empty_script_placeholder(part) and result:
+                    merged = _merge_sub_sup(result[-1], part)
+                    if merged is not None:
+                        result[-1] = merged
+                        continue
+                    if _group_trailing_bracket(result) or result[-1].tag == M + "d":
+                        base = part.find(M + "e")
+                        if base is not None:
+                            base.append(result.pop())
+                            result.append(part)
+                            continue
                     text = result[-1].find(M + "t")
                     if (
                         result[-1].tag == M + "r"
@@ -83,6 +155,9 @@ def omml(source):
                     continue
                 result.append(part)
         return result
+
+    def all_children(node):
+        return _convert_sequence(list(node))
 
     def accented_text(node):
         tag = node.tag.rsplit("}", 1)[-1]
@@ -351,9 +426,18 @@ def omml(source):
             # mhchem dùng phantom chỉ để căn chỉ số; không xuất chữ X giữ chỗ.
             return []
         if tag in {"math", "semantics", "mrow", "mstyle", "mpadded"}:
-            if tag == "mrow" and len(children) >= 2 and children[0].get("fence") == "true":
-                closed = children[-1].get("fence") == "true"
-                inside = children[1:-1] if closed else children[1:]
+            if (
+                tag == "mrow"
+                and len(children) >= 2
+                and (children[0].get("fence") == "true" or children[-1].get("fence") == "true")
+            ):
+                left_fenced = children[0].get("fence") == "true"
+                right_fenced = children[-1].get("fence") == "true"
+                start_idx = 1 if left_fenced else 0
+                end_idx = -1 if right_fenced else len(children)
+                inside = children[start_idx:end_idx]
+                beg_chr = "".join(children[0].itertext()) if left_fenced else ""
+                end_chr = "".join(children[-1].itertext()) if right_fenced else ""
                 return [
                     element(
                         "d",
@@ -361,14 +445,11 @@ def omml(source):
                             element(
                                 "dPr",
                                 [
-                                    element("begChr", value="".join(children[0].itertext())),
-                                    element(
-                                        "endChr",
-                                        value="".join(children[-1].itertext()) if closed else "",
-                                    ),
+                                    element("begChr", value=beg_chr),
+                                    element("endChr", value=end_chr),
                                 ],
                             ),
-                            element("e", [p for child in inside for p in convert(child)]),
+                            element("e", _convert_sequence(inside)),
                         ],
                     )
                 ]
