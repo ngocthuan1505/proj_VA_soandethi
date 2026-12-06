@@ -49,9 +49,11 @@ from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.gemini_model import GeminiKeyPool, GeminiModel, is_vertex_express_key
 from mach_backend.matrix_agent import sha256_json
+from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import CallBudget
 from mach_backend.rich_patch import update_rich
+from mach_backend.source_policy import collect_status_map, require_citable_source
 
 FIELDS = ("stem", "options", "answer", "answerText", "truthValues", "explanation", "rubric")
 FIELDS_BY_TYPE = {
@@ -552,6 +554,7 @@ def _build_default_patch_router(
     cost_tracker=None,
 ) -> FixedTaskRouter:
     providers = {}
+    provider_models: dict[str, str] = {}
     all_gemini_keys = getattr(provider, "all_gemini_keys", ())
     reviewer_cfg = getattr(provider, "reviewer_config", {}) or {}
     review_provider = reviewer_cfg.get("provider") or getattr(provider, "provider_name", "")
@@ -597,6 +600,9 @@ def _build_default_patch_router(
         providers["agy_orchestrator"] = call_orch
         providers["agy_fast"] = call_fast
         providers["agy"] = call_orch
+        provider_models["agy_orchestrator"] = orch_model
+        provider_models["agy_fast"] = fast_model
+        provider_models["agy"] = orch_model
     elif agy_only_all:
         raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
     if (
@@ -619,6 +625,7 @@ def _build_default_patch_router(
                 )(p, b)
 
             providers["gemini_flash"] = _call_gemini_explicit
+            provider_models["gemini_flash"] = provider.active_model
         else:
 
             def _make_gemini(target_model: str):
@@ -636,6 +643,7 @@ def _build_default_patch_router(
                 return _caller
 
             providers["gemini_flash"] = _make_gemini(provider.gemini_model)
+            provider_models["gemini_flash"] = provider.gemini_model
     if not agy_only_all and getattr(provider, "deepseek_key", ""):
 
         def _make_ds(target_model: str):
@@ -663,6 +671,7 @@ def _build_default_patch_router(
 
         for channel, target_model in deepseek_routes(provider).items():
             providers[channel] = _make_ds(target_model)
+            provider_models[channel] = target_model
     if not agy_only_all and not explicit_single_gemini:
 
         async def _call_ollama(p, b):
@@ -671,6 +680,8 @@ def _build_default_patch_router(
             )(p, b)
 
         providers["ollama"] = _call_ollama
+        if getattr(provider, "model", ""):
+            provider_models["ollama"] = str(provider.model)
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     return FixedTaskRouter(
         providers,
@@ -679,6 +690,7 @@ def _build_default_patch_router(
         circuit_breaker=get_shared_circuit_breaker(),
         time_preset=time_preset,
         shared_server=bool(getattr(provider, "team_mode", False)),
+        provider_models=provider_models,
     )
 
 
@@ -743,12 +755,49 @@ def install_scoped_patch(
             if request.curriculumMode is not None
             else exam.get("curriculumMode")
         )
-        sources = [
-            d.get("text", "") or "\n".join(p.get("text", "") for p in d.get("pages", []))
-            for d in exam.get("docs", [])
-            if d["id"] in exam.get("assistantSources", [])
-            and (not strict_teacher or is_teacher_owned_source(d))
-        ]
+        raw_pages_map = exam.get("assistantSourcePages")
+        selected_ids = {
+            str(s).strip() for s in (exam.get("assistantSources") or []) if str(s or "").strip()
+        }
+        exam_docs = [d for d in (exam.get("docs") or []) if isinstance(d, dict)]
+        with store.connect() as db:
+            status_map = collect_status_map(db, [*exam_docs, *selected_ids])
+            for sid in selected_ids:
+                require_citable_source({"id": sid}, db=db, status_map=status_map)
+            sources: list[str] = []
+            for d in exam_docs:
+                did = str(d.get("id") or d.get("sourceId") or "").strip()
+                if not did or did not in selected_ids:
+                    continue
+                require_citable_source(d, db=db, status_map=status_map)
+                if strict_teacher and not is_teacher_owned_source(d):
+                    continue
+                allowed = _allowed_matrix_doc_pages(d, did, raw_pages_map)
+                doc_pages = d.get("pages")
+                if isinstance(doc_pages, list) and doc_pages:
+                    if allowed is not None:
+                        chunk = "\n".join(
+                            str(p.get("text") or "")
+                            for idx, p in enumerate(doc_pages, 1)
+                            if isinstance(p, dict)
+                            and (
+                                p.get("number")
+                                if isinstance(p.get("number"), int)
+                                and not isinstance(p.get("number"), bool)
+                                else idx
+                            )
+                            in allowed
+                        )
+                    else:
+                        chunk = str(d.get("text") or "") or "\n".join(
+                            str(p.get("text") or "") for p in doc_pages if isinstance(p, dict)
+                        )
+                elif allowed is None or 1 in allowed:
+                    chunk = str(d.get("text") or "")
+                else:
+                    chunk = ""
+                if chunk:
+                    sources.append(chunk)
         if strict_teacher and not any(s.strip() for s in sources):
             raise AIError(
                 "missing_source",
@@ -920,12 +969,29 @@ def install_scoped_patch(
                                 )
                             )
                         )
+
+                    def validate_result(candidate: dict[str, Any]) -> Any:
+                        try:
+                            return schema.model_validate_json(candidate["content"])
+                        except (ValidationError, KeyError, TypeError):
+                            raise AIError(
+                                "invalid_result",
+                                "AI chưa trả đề xuất đúng cấu trúc; chưa sửa đề.",
+                            ) from None
+
+                    router_kwargs = _accepted_kwargs(
+                        router,
+                        {
+                            "generator_family": generator_family,
+                            "provider_order": patch_order,
+                            "validate_result": validate_result,
+                        },
+                    )
                     try:
                         response = await router(
                             router_task or purpose,
                             payload,
-                            generator_family=generator_family,
-                            provider_order=patch_order,
+                            **router_kwargs,
                         )
                     except AIError as err:
                         if (
@@ -937,11 +1003,18 @@ def install_scoped_patch(
                             fallback_order = tuple(
                                 k for k in preferred_channels if k in router.providers
                             ) or tuple(router.providers)
+                            fallback_kwargs = _accepted_kwargs(
+                                router,
+                                {
+                                    "generator_family": generator_family,
+                                    "provider_order": fallback_order,
+                                    "validate_result": validate_result,
+                                },
+                            )
                             response = await router(
                                 router_task or purpose,
                                 payload,
-                                generator_family=generator_family,
-                                provider_order=fallback_order,
+                                **fallback_kwargs,
                             )
                         else:
                             raise
@@ -951,7 +1024,7 @@ def install_scoped_patch(
                     response = await model(review)(purpose, payload)
                 try:
                     return schema.model_validate_json(response["content"])
-                except (ValidationError, KeyError):
+                except (ValidationError, KeyError, TypeError):
                     raise AIError(
                         "invalid_result", "AI chưa trả đề xuất đúng cấu trúc; chưa sửa đề."
                     ) from None

@@ -12,6 +12,7 @@ from uuid import UUID
 from mach_backend.ai_contract import AIError, SourceFragment
 from mach_backend.ai_questions import GenerationPlan
 from mach_backend.ai_sources import workspace_page_sources
+from mach_backend.lesson_catalog import lesson_catalog
 from mach_backend.matrix_agent import sha256_json
 from mach_backend.patch_confirmation import (
     ConfirmationState,
@@ -145,8 +146,51 @@ class WorkspaceStore:
         if not keys:
             return approved
         strict_teacher = bool(exam.get("strictTeacherOnly"))
+        effective_docs = [dict(doc) for doc in (exam.get("docs") or []) if isinstance(doc, dict)]
+        if not strict_teacher:
+            existing_ids = {
+                str(doc.get("id") or doc.get("sourceId") or "").strip() for doc in effective_docs
+            }
+            catalog_by_id = {str(col["id"]): col for col in lesson_catalog()}
+            for source in approved:
+                if source.locator.kind != "page":
+                    continue
+                sid = str(source.sourceId)
+                if sid in existing_ids:
+                    continue
+                if source.sourceKind == "curriculum_catalog" and sid in catalog_by_id:
+                    col = catalog_by_id[sid]
+                    effective_docs.append(
+                        {
+                            "id": sid,
+                            "catalog": True,
+                            "version": source.sourceVersion,
+                            "licenseStatus": col.get("licenseStatus", "allowed"),
+                        }
+                    )
+                    existing_ids.add(sid)
+                elif source.sourceKind == "document_page" and db is not None:
+                    try:
+                        row = db.execute(
+                            "SELECT updated_at, license_status FROM curriculum_sources "
+                            "WHERE id = ? AND owner_id = ?",
+                            (sid, self.owner),
+                        ).fetchone()
+                    except sqlite3.OperationalError:
+                        row = None
+                    if row is not None:
+                        effective_docs.append(
+                            {
+                                "id": sid,
+                                "personalLesson": True,
+                                "version": source.sourceVersion,
+                                "licenseStatus": row[1] or "allowed",
+                            }
+                        )
+                        existing_ids.add(sid)
+        effective_exam = {**exam, "docs": effective_docs}
         actual = workspace_page_sources(
-            exam,
+            effective_exam,
             self.owner,
             keys,
             db,
@@ -435,33 +479,38 @@ class WorkspaceTransaction:
             )
         documents = exam.setdefault("docs", [])
         sources = self.store.sources(self.exam_id, self.db)
-        for source in sources:
-            if not any(doc.get("id") == str(source.sourceId) for doc in documents):
+        citable_sources = [source for source in sources if source.sourceKind == "document_page"]
+        grouped_sources: dict[str, list[SourceFragment]] = {}
+        for source in citable_sources:
+            grouped_sources.setdefault(str(source.sourceId), []).append(source)
+        source_name = self.store.get("matrix-source-name:" + str(self.exam_id), self.db)["value"]
+        for source_id, group in grouped_sources.items():
+            if not any(doc.get("id") == source_id for doc in documents):
                 documents.append(
                     {
-                        "id": str(source.sourceId),
+                        "id": source_id,
                         "kind": "text",
-                        "version": source.sourceVersion,
-                        "name": self.store.get("matrix-source-name:" + str(self.exam_id), self.db)[
-                            "value"
+                        "version": group[0].sourceVersion,
+                        "name": source_name,
+                        "text": "\n\n".join(item.text for item in group),
+                        "pages": [
+                            {"number": item.locator.index, "text": item.text} for item in group
                         ],
-                        "text": source.text,
-                        "pages": [{"number": source.locator.index, "text": source.text}],
                     }
                 )
-        if sources:
+        if citable_sources:
             exam["quote"] = {
-                "text": "\n\n".join(source.text for source in sources),
+                "text": "\n\n".join(source.text for source in citable_sources),
                 "chosen": None,
                 "versions": [
                     {
-                        "id": str(source.sourceId),
+                        "id": source_id,
                         "label": "Nguồn dùng sinh bộ câu",
-                        "text": source.text,
-                        "docId": str(source.sourceId),
-                        "location": "Đoạn " + str(source.locator.index),
+                        "text": "\n\n".join(item.text for item in group),
+                        "docId": source_id,
+                        "location": "Đoạn " + ", ".join(str(item.locator.index) for item in group),
                     }
-                    for source in sources
+                    for source_id, group in grouped_sources.items()
                 ],
             }
         changed_ids = {str(question_id) for question_id in receipt.changedQuestionIds}

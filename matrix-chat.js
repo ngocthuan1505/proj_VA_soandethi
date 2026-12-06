@@ -49,10 +49,24 @@ export {
  renderMatrixActionApprovalModalHTML,
 };
 
+const MATRIX_TYPE_ALIASES={
+ mcq:'mcq',
+ multiple_choice:'mcq',
+ truefalse:'truefalse',
+ true_false:'truefalse',
+ short:'short',
+ short_answer:'short',
+ essay:'essay',
+};
+const normalizeMatrixType=raw=>MATRIX_TYPE_ALIASES[String(raw||'mcq').trim().toLowerCase()]||'mcq';
+const normalizeChoiceGroup=raw=>String(raw||'').normalize('NFC').trim();
 const flows=new Map(),restoring=new Set(),reverseReports=new Map();
 let latestChatContext=null,autoCreateListenerBound=false;
 export const matrixChatRunning=c=>flows.get(c.exam().id)?.phase==='running';
-export const isMatrixRequest=text=>!/^(?:giải thích|hướng dẫn|tại sao|cách)\b/iu.test(text)&&/(?:soạn|tạo|sinh|gen|làm)\b/iu.test(text.normalize('NFC'))&&/ma\s*trận/iu.test(text);
+export const isMatrixRequest=text=>{
+ const clean=String(text||'').normalize('NFC');
+ return !/^(?:giải thích|hướng dẫn|tại sao|cách)\b/iu.test(clean)&&/(?:soạn|tạo|sinh|gen|làm)\b/iu.test(clean)&&/ma\s*trận/iu.test(clean);
+};
 
 export async function runAutoCreateExam(ctx,promptText,opts={}){
  flushEditor();
@@ -102,10 +116,10 @@ export function matrixRowsFromForm(form){
  };
  const rows=[...form.querySelectorAll('[data-chat-matrix-row]')].map(row=>{
   const lvlInputs=[...row.querySelectorAll('[name=level-points]')];
-  const grp=row.querySelector('[name=choiceGroup]')?.value?.trim();
-  const chapter=row.querySelector('[name=chapter]')?.value?.trim();
+  const grp=normalizeChoiceGroup(row.querySelector('[name=choiceGroup]')?.value);
+  const chapter=row.querySelector('[name=chapter]')?.value?.normalize('NFC').trim();
   const scoringMode=row.querySelector('[name=scoringMode]')?.value?.trim();
-  const kind=row.querySelector('[name=type]')?.value||'mcq';
+  const kind=normalizeMatrixType(row.querySelector('[name=type]')?.value||'mcq');
   const targets=[...row.querySelectorAll('[name=target]')].map(n=>Number(n.value));
   let requirements,subLevels;
   try{
@@ -120,7 +134,7 @@ export function matrixRowsFromForm(form){
   const lvlVals=lvlInputs.map(n=>n.value===''?null:Number(n.value));
   const useDecLvl=lvlInputs.length&&lvlVals.some(v=>v!=null&&!Number.isInteger(Math.round(v*100)/25));
   return {
-   topic:row.querySelector('[name=topic]').value.trim(),
+   topic:row.querySelector('[name=topic]').value.normalize('NFC').trim(),
    ...(chapter?{chapter}:{}),
    type:kind,
    ...(grp?{choiceGroup:grp}:{}),
@@ -136,7 +150,8 @@ export function matrixRowsFromForm(form){
  const picker=form.querySelector('[name=matrix-choice-group]');
  if(!picker||picker.value==='__all__')return rows;
  if(!picker.value)throw Error('Chọn một nhánh tự chọn để sinh.');
- const selected=rows.filter(row=>!row.choiceGroup||row.choiceGroup.toLocaleLowerCase()===picker.value);
+ const pickerKey=normalizeChoiceGroup(picker.value).toLocaleLowerCase('vi-VN');
+ const selected=rows.filter(row=>!row.choiceGroup||normalizeChoiceGroup(row.choiceGroup).toLocaleLowerCase('vi-VN')===pickerKey);
  validateMatrixRows(selected);
  return selected;
 }
@@ -233,23 +248,25 @@ export function buildMatrixPlanOverviewHTML({rows,notes='',reverseReport=null}){
 }
 
 function matrixForm(c,flow){
- flow.controller=null;flow.phase='plan';flow.dock?.remove();flow.dock=null;
+ flow.controller?.abort?.();flow.controller=null;flow.phase='plan';flow.dock?.remove();flow.dock=null;
  const exam=c.getState().exams.find(e=>e.id===flow.examId);
  const rows=flow.rows||(exam.matrix?.length?exam.matrix:[{topic:'',targets:[2,1,1,0]}]);
  const reverseReport=flow.reverseReport||getReverseMatrixReport(flow.examId,exam?.revision);
  const reverseBannerHTML=reverseMatrixWarningBannerHTML(reverseReport);
- const groups=new Map(rows.filter(row=>row.choiceGroup?.trim()).map(row=>{const name=row.choiceGroup.trim();return [name.toLocaleLowerCase(),name];}));
+ const groups=new Map(rows.filter(row=>row.choiceGroup?.trim()).map(row=>{const name=normalizeChoiceGroup(row.choiceGroup);return [name.toLocaleLowerCase('vi-VN'),name];}));
  const choiceHTML=groups.size>1?`<label>Nhánh tự chọn để sinh<select name="matrix-choice-group"><option value="__all__">Cả ${groups.size} nhánh (${[...groups.values()].join(' + ')})</option>${[...groups].map(([key,name])=>`<option value="${esc(key)}">${esc(name)}</option>`).join('')}</select></label>`:'';
  const rowHTML=row=>{
   const ptVal=row.pointsQ4!=null?row.pointsQ4/4:(row.points??'');
   const lvlPts=row.pointsByLevelQ4||row.pointsByLevel;
   const lvlScale=row.pointsByLevelQ4?4:1;
+  const rowType=normalizeMatrixType(row.type);
+  const rowGroup=normalizeChoiceGroup(row.choiceGroup);
   const flag=rowFlagForReverseReport(reverseReport,row);
   const flagBadge=flag?` <span class="pill warn matrix-row-flag" data-row-flag="${flag.pointConflict?'pointConflict':'needsReview'}">${esc(flag.label)}</span>`:'';
   const hiddenMeta=`${row.chapter?`<input type="hidden" name="chapter" value="${esc(row.chapter)}">`:''}${row.scoringMode?`<input type="hidden" name="scoringMode" value="${esc(row.scoringMode)}">`:''}${Array.isArray(row.requirements)?`<input type="hidden" name="requirementsJson" value="${esc(JSON.stringify(row.requirements))}">`:''}`;
   const subLevels=row.subLevels||row.statementLevels;
   const itemPlan=Array.isArray(subLevels)?`<input type="hidden" name="subLevelsJson" value="${esc(JSON.stringify({targets:row.targets,subLevels}))}">`:'';
-  return `<fieldset data-chat-matrix-row>${hiddenMeta}${itemPlan}<label>Chủ đề${row.choiceGroup?` <span class="pill">${esc(row.choiceGroup)}</span><input type="hidden" name="choiceGroup" value="${esc(row.choiceGroup)}">`:''}${flagBadge}<input name="topic" maxlength="160" required value="${esc(row.topic)}"></label><label>Loại câu<select name="type">${Object.entries(QUESTION_TYPES).map(([key,label])=>`<option value="${key}" ${(row.type||'mcq')===key?'selected':''}>${label}</option>`).join('')}</select></label><label>Điểm mỗi câu<input name="points" type="number" min="0.05" max="10" step="0.01" placeholder="Tự chia phần điểm còn lại" value="${ptVal}" ${lvlPts?'disabled':''}></label><div class="matrix-chat-counts">${LEVELS.map((level,i)=>`<label>${level}<input name="target" type="number" min="0" max="${MAX_MATRIX_QUESTIONS}" required value="${row.targets[i]||0}">${lvlPts?`<span>Điểm/câu</span><input name="level-points" aria-label="Điểm mỗi câu ${level}" type="number" min="0.05" max="10" step="0.01" value="${lvlPts[i]==null?'':lvlPts[i]/lvlScale}">`:''}</label>`).join('')}</div><button type="button" data-remove-row aria-label="Bỏ chủ đề này">Bỏ chủ đề</button></fieldset>`;
+  return `<fieldset data-chat-matrix-row>${hiddenMeta}${itemPlan}<label>Chủ đề${rowGroup?` <span class="pill">${esc(rowGroup)}</span><input type="hidden" name="choiceGroup" value="${esc(rowGroup)}">`:''}${flagBadge}<input name="topic" maxlength="160" required value="${esc(row.topic)}"></label><label>Loại câu<select name="type">${Object.entries(QUESTION_TYPES).map(([key,label])=>`<option value="${key}" ${rowType===key?'selected':''}>${label}</option>`).join('')}</select></label><label>Điểm mỗi câu<input name="points" type="number" min="0.05" max="10" step="0.01" placeholder="Tự chia phần điểm còn lại" value="${ptVal}" ${lvlPts?'disabled':''}></label><div class="matrix-chat-counts">${LEVELS.map((level,i)=>`<label>${level}<input name="target" type="number" min="0" max="${MAX_MATRIX_QUESTIONS}" required value="${row.targets[i]||0}">${lvlPts?`<span>Điểm/câu</span><input name="level-points" aria-label="Điểm mỗi câu ${level}" type="number" min="0.05" max="10" step="0.01" value="${lvlPts[i]==null?'':lvlPts[i]/lvlScale}">`:''}</label>`).join('')}</div><button type="button" data-remove-row aria-label="Bỏ chủ đề này">Bỏ chủ đề</button></fieldset>`;
  };
  flow.root.innerHTML=`<h3>${flow.autoPreview?'Xem lại cơ cấu đề':'Soạn theo ma trận'}</h3><p>${flow.autoPreview?'Kiểm tra bản tóm tắt rồi xác nhận. Chỉ mở phần chỉnh chi tiết khi cần đổi.':'Tải file, lập ngược từ đề đang mở hoặc tự điền cơ cấu bên dưới. Chưa sinh câu hỏi.'}</p><div class="matrix-reverse-bar"><button type="button" data-reverse-matrix ${exam.questions?.length?'':'disabled'}>Lập ma trận ngược từ đề đang mở</button><p class="hint" data-reverse-status role="status"></p></div>${reverseBannerHTML}<form class="matrix-chat-plan">${choiceHTML}<div data-rows>${rows.map(rowHTML).join('')}</div><button type="button" data-add-row>＋ Thêm chủ đề</button><p class="matrix-chat-error" role="alert"></p><div class="matrix-chat-actions"><button type="submit" class="primary">${flow.autoPreview&&!flow.fromFile?'Dùng gợi ý này':'Dùng ma trận này'}</button><button type="button" data-close-plan>Để sau</button></div></form>`;
  const form=flow.root.querySelector('form');
@@ -324,7 +341,7 @@ function matrixForm(c,flow){
 }
 
 async function finish(c,flow,kind){
- clearPreview(flow);if(flow.fileURL)URL.revokeObjectURL(flow.fileURL);flow.dock?.remove();flow.root.remove();flows.delete(flow.examId);placeChatControls(c,null);
+ clearPreview(flow);if(flow.fileURL)URL.revokeObjectURL(flow.fileURL);flow.dock?.remove();flow.root.remove();flows.delete(flow.examId);if(c.exam()?.id===flow.examId)placeChatControls(c,null);
  const exam=c.getState().exams.find(e=>e.id===flow.examId);
  if(c.getState().matrixChatExamId===flow.examId)c.getState().matrixChatExamId=null;
  if(exam){exam.chat.push({role:'assistant',text:kind==='saved'?'Đã chấp nhận và lưu bộ câu. Có thể Hoàn tác để về bản trước.':'Đã bỏ đề xuất. Các câu trong đề được giữ nguyên.'});}
@@ -631,13 +648,14 @@ export function buildTeachingMatrixModelFromPreset(presetOrId,profile={}){
 }
 
 function normAlignText(v){
- return String(v||'').trim().toLocaleLowerCase().replace(/\s+/g,' ');
+ return String(v||'').normalize('NFC').trim().toLocaleLowerCase('vi-VN').replace(/\s+/g,' ');
 }
 
 function rowCellPoints(row,level){
  if(Array.isArray(row?.pointsByLevelQ4)&&row.pointsByLevelQ4[level]!=null)return Number(row.pointsByLevelQ4[level])/4;
  if(Array.isArray(row?.pointsByLevel)&&row.pointsByLevel[level]!=null)return Number(row.pointsByLevel[level]);
  if(row?.pointsQ4!=null)return Number(row.pointsQ4)/4;
+ if(row?.points_q4!=null)return Number(row.points_q4)/4;
  if(row?.points!=null)return Number(row.points);
  return 0.25;
 }
@@ -658,24 +676,24 @@ export function expandMatrixSlots(examOrMatrix,metaOverride=null){
    const mc=metaCells[rIdx];
    const row=rows[rIdx];
    const count=row?Number(row.targets?.[mc.level]??mc.count??0):Number(mc.count||0);
-   const pts=row?rowCellPoints(row,mc.level):Number(mc.points??0.25);
+   const pts=row?rowCellPoints(row,mc.level):(mc.pointsQ4!=null?Number(mc.pointsQ4)/4:(mc.points_q4!=null?Number(mc.points_q4)/4:Number(mc.points??0.25)));
    const pointsP100=Math.round(pts*100);
    const firstOrdinal=mc.firstOrdinal!=null?Number(mc.firstOrdinal):cursor;
    const cellObj={
     cellId:String(mc.cellId||`cell-${rIdx}-l${mc.level}`),
     fixtureId:presetId,
     rowIndex:rIdx,
-    chapter:String(row?.chapter||mc.chapter||''),
-    topic:String(row?.topic||mc.topic||''),
+    chapter:String(row?.chapter||mc.chapter||'').normalize('NFC'),
+    topic:String(row?.topic||mc.topic||'').normalize('NFC'),
     requirement:String(row?.requirements?.[mc.level]||mc.requirement||''),
-    type:row?.type||mc.type||'mcq',
+    type:normalizeMatrixType(row?.type||mc.type||'mcq'),
     level:Number(mc.level||0),
     count,
     points:pts,
     pointsQ4:Math.round(pts*4),
     pointsP100,
     firstOrdinal,
-    choiceGroup:row?.choiceGroup||mc.choiceGroup||'',
+    choiceGroup:normalizeChoiceGroup(row?.choiceGroup||row?.track||mc.choiceGroup),
     scoringMode:row?.scoringMode||mc.scoringMode||'',
    };
    cells.push(cellObj);
@@ -713,17 +731,17 @@ export function expandMatrixSlots(examOrMatrix,metaOverride=null){
      cellId,
      fixtureId:presetId,
      rowIndex:rIdx,
-     chapter:String(row.chapter||''),
-     topic:String(row.topic||''),
+     chapter:String(row.chapter||'').normalize('NFC'),
+     topic:String(row.topic||'').normalize('NFC'),
      requirement:String(row.requirements?.[level]||''),
-     type:row.type||'mcq',
+     type:normalizeMatrixType(row.type||'mcq'),
      level,
      count,
      points:pts,
      pointsQ4:Math.round(pts*4),
      pointsP100,
      firstOrdinal,
-     choiceGroup:row.choiceGroup||'',
+     choiceGroup:normalizeChoiceGroup(row.choiceGroup||row.track),
      scoringMode:row.scoringMode||'',
     };
     cells.push(cellObj);
@@ -782,9 +800,11 @@ export function expandMatrixSlots(examOrMatrix,metaOverride=null){
 }
 
 function questionPointsP100(q){
- if(q?.pointsP100!=null)return Math.round(Number(q.pointsP100));
- if(q?.points!=null)return Math.round(Number(q.points)*100);
- if(q?.pointsQ4!=null)return Math.round(Number(q.pointsQ4)*25);
+ if(q?.pointsP100!=null&&Number.isFinite(Number(q.pointsP100)))return Math.round(Number(q.pointsP100));
+ if(q?.points_real!=null&&q.points_real!==''&&Number.isFinite(Number(q.points_real)))return Math.round(Number(q.points_real)*100);
+ if(q?.points!=null&&q.points!==''&&Number.isFinite(Number(q.points)))return Math.round(Number(q.points)*100);
+ if(q?.pointsQ4!=null&&Number.isFinite(Number(q.pointsQ4)))return Math.round(Number(q.pointsQ4)*25);
+ if(q?.points_q4!=null&&Number.isFinite(Number(q.points_q4)))return Math.round(Number(q.points_q4)*25);
  return 0;
 }
 
@@ -811,10 +831,10 @@ export function computeMatrixYccdAlignment(exam){
  expanded.slots.forEach(slot=>{
   if(slotMatches.has(slot.slotId))return;
   const qIdx=questions.findIndex((q,idx)=>!assignedQIndices.has(idx)
-   &&(q?.type||'mcq')===slot.type
+   &&normalizeMatrixType(q?.type)===slot.type
    &&Number(q?.level)===Number(slot.level)
    &&normAlignText(q?.topic)===normAlignText(slot.topic)
-   &&normAlignText(q?.choiceGroup||'')===normAlignText(slot.choiceGroup||''));
+   &&normAlignText(q?.choiceGroup||q?.track||'')===normAlignText(slot.choiceGroup||''));
   if(qIdx>=0){assignedQIndices.add(qIdx);slotMatches.set(slot.slotId,qIdx);}
  });
 
@@ -879,7 +899,7 @@ export function computeMatrixYccdAlignment(exam){
  const yccdIssueCount=cellReports.filter(c=>!c.requirementMatches).length;
  const trackTotals={};
  for(const g of expanded.tracks){
-  const relevant=cellReports.filter(c=>!c.choiceGroup||c.choiceGroup===g);
+  const relevant=cellReports.filter(c=>!c.choiceGroup||normAlignText(c.choiceGroup)===normAlignText(g));
   trackTotals[g]={
    expectedSlots:relevant.reduce((n,c)=>n+c.expectedCount,0),
    actualSlots:relevant.reduce((n,c)=>n+c.actualCount,0),

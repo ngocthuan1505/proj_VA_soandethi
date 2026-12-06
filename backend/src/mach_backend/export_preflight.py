@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -15,16 +16,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import (
     AIError,
+    normalize_question_type,
     option_text_key,
     validate_math_markers,
     validate_math_structure,
 )
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
-from mach_backend.exam_analytics import _detect_multiple_valid_options
+from mach_backend.exam_analytics import _detect_multiple_valid_options, exam_choice_groups
 from mach_backend.exam_spec_export import (
     _add_q4,
     _normalize_objective_question_for_label,
-    _normalize_type,
     _q4_to_float,
     _question_quarter_points,
 )
@@ -117,9 +118,77 @@ class ExportPreflightRequest(BaseModel):
         return value
 
 
+INLINE_IMAGE_HEIGHT_MM = 48.0
+
+_PREFLIGHT_TYPE_ALIASES: dict[str, str] = {
+    "mcq": "mcq",
+    "choice": "mcq",
+    "multiple_choice": "mcq",
+    "multiple choice": "mcq",
+    "multichoice": "mcq",
+    "trac_nghiem": "mcq",
+    "trac nghiem": "mcq",
+    "trắc nghiệm": "mcq",
+    "nhiều lựa chọn": "mcq",
+    "nhieu lua chon": "mcq",
+    "truefalse": "truefalse",
+    "true_false": "truefalse",
+    "true false": "truefalse",
+    "tf": "truefalse",
+    "đúng sai": "truefalse",
+    "dung_sai": "truefalse",
+    "dungsai": "truefalse",
+    "dung sai": "truefalse",
+    "short": "short",
+    "short_answer": "short",
+    "short answer": "short",
+    "shortanswer": "short",
+    "trả lời ngắn": "short",
+    "tra_loi_ngan": "short",
+    "traloingan": "short",
+    "tra loi ngan": "short",
+    "essay": "essay",
+    "tu_luan": "essay",
+    "tuluan": "essay",
+    "tu luan": "essay",
+    "tự luận": "essay",
+}
+
+
+def _normalize_preflight_question_type(raw_type: Any, ordinal: int) -> str:
+    if raw_type is None:
+        return "mcq"
+    if not isinstance(raw_type, str):
+        raise AIError(
+            "invalid_question", f"Loại câu ở câu {ordinal} không hợp lệ.", http_status=422
+        )
+    cleaned = unicodedata.normalize("NFC", raw_type).strip()
+    if not cleaned:
+        return "mcq"
+    folded = " ".join(re.sub(r"[-–—−_/]+", " ", cleaned.casefold()).split())
+    mapped = _PREFLIGHT_TYPE_ALIASES.get(cleaned.casefold()) or _PREFLIGHT_TYPE_ALIASES.get(folded)
+    if mapped is not None:
+        return mapped
+    via_contract = normalize_question_type(cleaned, default="")
+    if via_contract in {"mcq", "truefalse", "short", "essay"}:
+        return via_contract
+    raise AIError(
+        "invalid_question",
+        f"Loại câu '{cleaned}' ở câu {ordinal} chưa được hỗ trợ.",
+        http_status=422,
+    )
+
+
 def _add_unique(target: list[str], item: str) -> None:
     if item not in target:
         target.append(item)
+
+
+def _has_code_mark(node: dict[str, Any]) -> bool:
+    marks = node.get("marks")
+    return isinstance(marks, list) and any(
+        isinstance(mark, dict) and mark.get("type") == "code" for mark in marks
+    )
 
 
 def _walk_rich_doc(node: Any, depth: int = 0) -> tuple[list[str], list[tuple[str, bool]], int]:
@@ -156,15 +225,163 @@ def _walk_rich_doc(node: Any, depth: int = 0) -> tuple[list[str], list[tuple[str
     return texts, maths, table_rows
 
 
-def _rich_doc_has_image(node: Any, depth: int = 0) -> bool:
+def _collect_non_code_doc_math(node: Any) -> tuple[list[str], list[tuple[str, bool]]]:
+    """Thu thập các đoạn văn bản ngoài `code`/`codeBlock` theo từng khối và các `mathInline`."""
+    blocks: list[str] = []
+    maths: list[tuple[str, bool]] = []
+
+    def _flush(buf: list[str]) -> None:
+        chunk = "".join(buf)
+        if chunk.strip():
+            blocks.append(chunk)
+        buf.clear()
+
+    def _walk(cur: Any, buf: list[str], depth: int) -> None:
+        if not isinstance(cur, dict) or depth > 64:
+            return
+        kind = cur.get("type")
+        if kind == "codeBlock":
+            buf.append(" ")
+            return
+        if kind == "text":
+            if _has_code_mark(cur):
+                buf.append(" ")
+            else:
+                text = cur.get("text")
+                if isinstance(text, str) and text:
+                    buf.append(text)
+            return
+        if kind == "hardBreak":
+            buf.append("\n")
+            return
+        if kind == "mathInline":
+            attrs = cur.get("attrs")
+            if isinstance(attrs, dict) and isinstance(attrs.get("latex"), str):
+                maths.append((attrs["latex"], bool(attrs.get("display"))))
+            buf.append(" ")
+            return
+        children = cur.get("content")
+        if not isinstance(children, list):
+            return
+        is_block_boundary = kind in {"paragraph", "heading", "tableCell", "tableHeader"}
+        if is_block_boundary:
+            _flush(buf)
+            sub_buf: list[str] = []
+            for child in children:
+                _walk(child, sub_buf, depth + 1)
+            _flush(sub_buf)
+            return
+        for child in children:
+            _walk(child, buf, depth + 1)
+
+    root_buf: list[str] = []
+    _walk(node, root_buf, 0)
+    _flush(root_buf)
+    return blocks, maths
+
+
+def _rich_doc_has_content(node: Any, depth: int = 0) -> bool:
     if not isinstance(node, dict) or depth > 64:
         return False
-    if node.get("type") == "image":
+    kind = node.get("type")
+    if kind in {"image", "table", "mathInline"}:
         return True
+    if kind == "text":
+        text = node.get("text")
+        return isinstance(text, str) and bool(text.strip())
     children = node.get("content")
     if isinstance(children, list):
-        return any(_rich_doc_has_image(child, depth + 1) for child in children)
+        return any(_rich_doc_has_content(child, depth + 1) for child in children)
     return False
+
+
+def _rich_doc_image_counts(node: Any, depth: int = 0) -> tuple[int, int]:
+    """Đếm `(block_images, inline_images)` trong cây TipTap richDoc."""
+    if not isinstance(node, dict) or depth > 64:
+        return 0, 0
+    if node.get("type") == "image":
+        return (1, 0) if depth <= 1 else (0, 1)
+    children = node.get("content")
+    if not isinstance(children, list):
+        return 0, 0
+    blk_total = 0
+    inl_total = 0
+    for child in children:
+        c_blk, c_inl = _rich_doc_image_counts(child, depth + 1)
+        blk_total += c_blk
+        inl_total += c_inl
+    return blk_total, inl_total
+
+
+def _rich_doc_has_image(node: Any, depth: int = 0) -> bool:
+    blk, inl = _rich_doc_image_counts(node, depth)
+    return (blk + inl) > 0
+
+
+def _rich_doc_dedup_parts(node: Any, depth: int = 0) -> list[str]:
+    if not isinstance(node, dict) or depth > 64:
+        return []
+    kind = node.get("type")
+    if kind == "text":
+        text = node.get("text")
+        return [text] if isinstance(text, str) else []
+    if kind == "hardBreak":
+        return [" "]
+    if kind == "mathInline":
+        attrs = node.get("attrs")
+        if isinstance(attrs, dict):
+            latex = str(attrs.get("latex") or "")
+            return [f"$${latex}$$" if attrs.get("display") else f"${latex}$"]
+        return []
+    if kind == "image":
+        raw_attrs = node.get("attrs")
+        attrs = raw_attrs if isinstance(raw_attrs, dict) else {}
+        src = str(attrs.get("src") or attrs.get("data") or "").strip()
+        alt = unicodedata.normalize(
+            "NFC", str(attrs.get("alt") or attrs.get("caption") or "")
+        ).strip()
+        return [f" [img:{src}|{alt}] "]
+    parts: list[str] = []
+    children = node.get("content")
+    if isinstance(children, list):
+        for child in children:
+            parts.extend(_rich_doc_dedup_parts(child, depth + 1))
+    if kind == "table":
+        return [" [table:", *parts, "] "]
+    block_kinds = {
+        "paragraph",
+        "heading",
+        "listItem",
+        "blockquote",
+        "tableRow",
+        "tableCell",
+        "tableHeader",
+    }
+    if kind in block_kinds and parts:
+        parts.append(" ")
+    return parts
+
+
+def _option_slot_non_empty(options_list: list[Any], option_docs: list[Any], idx: int) -> bool:
+    opt_val = options_list[idx] if idx < len(options_list) else None
+    opt_doc = option_docs[idx] if idx < len(option_docs) else None
+    if isinstance(opt_val, str) and opt_val.strip():
+        return True
+    return (opt_val is None or isinstance(opt_val, str)) and _rich_doc_has_content(opt_doc)
+
+
+def _option_dedup_key(opt: Any, opt_doc: Any) -> str:
+    opt_key = option_text_key(opt) if isinstance(opt, str) else ""
+    doc_key = (
+        option_text_key("".join(_rich_doc_dedup_parts(opt_doc)))
+        if isinstance(opt_doc, dict)
+        else ""
+    )
+    if opt_key and doc_key:
+        if opt_key == doc_key or opt_key in doc_key:
+            return doc_key
+        return f"{opt_key} {doc_key}"
+    return doc_key or opt_key
 
 
 def _question_stem_text(question: dict[str, Any]) -> str:
@@ -281,7 +498,7 @@ def _estimate_question_height_mm(
     stem_text = _question_stem_text(question)
     height += _estimate_text_height_mm(stem_text, scale=scale, width_ratio=width_ratio)
 
-    # Nếu richDoc chứa bảng hoặc công thức display nhúng thì tính thêm chiều cao tương ứng.
+    # Nếu richDoc chứa bảng, ảnh hoặc công thức display nhúng thì tính thêm chiều cao tương ứng.
     rich_doc = question.get("richDoc")
     if isinstance(rich_doc, dict):
         _, rich_maths, rich_table_rows = _walk_rich_doc(rich_doc)
@@ -290,6 +507,8 @@ def _estimate_question_height_mm(
         display_in_rich = sum(1 for _, is_display in rich_maths if is_display)
         if display_in_rich > 0:
             height += display_in_rich * 6.0 * scale
+        blk_imgs, inl_imgs = _rich_doc_image_counts(rich_doc)
+        height += blk_imgs * IMAGE_HEIGHT_MM + inl_imgs * INLINE_IMAGE_HEIGHT_MM
 
     # Công thức tách khối ở q.formulas.
     formulas = question.get("formulas")
@@ -365,15 +584,33 @@ def _estimate_question_height_mm(
     if isinstance(question.get("figure"), dict):
         height += FIGURE_HEIGHT_MM
 
-    # Các phương án A/B/C/D hoặc mệnh đề Đúng/Sai.
-    options = question.get("options")
-    if isinstance(options, list) and options:
+    # Các phương án A/B/C/D hoặc mệnh đề Đúng/Sai (tính cả optionDocs chứa ảnh/công thức/bảng).
+    raw_options = question.get("options")
+    options = raw_options if isinstance(raw_options, list) else []
+    raw_option_docs = question.get("optionDocs")
+    option_docs = raw_option_docs if isinstance(raw_option_docs, list) else []
+    opt_slots = max(len(options), len(option_docs))
+    if opt_slots > 0:
         height += 4.0 * scale
-        for opt in options:
-            opt_text = str(opt or "")
+        for idx in range(opt_slots):
+            opt_val = options[idx] if idx < len(options) else ""
+            opt_doc = option_docs[idx] if idx < len(option_docs) else None
+            opt_text = str(opt_val or "")
+            if not opt_text.strip() and isinstance(opt_doc, dict):
+                doc_texts, _, _ = _walk_rich_doc(opt_doc)
+                opt_text = "".join(doc_texts).strip()
             height += _estimate_text_height_mm(
                 opt_text, chars_per_line=OPTION_CHARS_PER_LINE, scale=scale, width_ratio=width_ratio
             )
+            if isinstance(opt_doc, dict):
+                _, opt_maths, opt_rows = _walk_rich_doc(opt_doc)
+                if opt_rows > 0:
+                    height += TABLE_BASE_HEIGHT_MM + opt_rows * TABLE_ROW_MIN_HEIGHT_MM * scale
+                opt_disp = sum(1 for _, is_disp in opt_maths if is_disp)
+                if opt_disp > 0:
+                    height += opt_disp * 6.0 * scale
+                opt_blk, opt_inl = _rich_doc_image_counts(opt_doc)
+                height += (opt_blk + opt_inl) * INLINE_IMAGE_HEIGHT_MM
             height += 1.6 * scale
 
     # Barem chấm điểm (ảnh hưởng trực tiếp độ dài bản giáo viên / hướng dẫn chấm A4).
@@ -426,17 +663,38 @@ def data_snapshot_hash(data: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _normalize_nfc_obj(obj: Any, depth: int = 0) -> Any:
+    if depth > 32:
+        return obj
+    if isinstance(obj, str):
+        return unicodedata.normalize("NFC", obj)
+    if isinstance(obj, list):
+        return [_normalize_nfc_obj(item, depth + 1) for item in obj]
+    if isinstance(obj, dict):
+        return {
+            (unicodedata.normalize("NFC", k) if isinstance(k, str) else k): _normalize_nfc_obj(
+                v, depth + 1
+            )
+            for k, v in obj.items()
+        }
+    return obj
+
+
 def _data_hash_matches(given_hash: str, data: Any) -> bool:
-    if given_hash == data_snapshot_hash(data):
-        return True
-    alt = json.dumps(data, ensure_ascii=False, sort_keys=True)
-    return given_hash == hashlib.sha256(alt.encode("utf-8")).hexdigest()
+    for candidate in (data, _normalize_nfc_obj(data)):
+        if given_hash == data_snapshot_hash(candidate):
+            return True
+        alt = json.dumps(candidate, ensure_ascii=False, sort_keys=True)
+        if given_hash == hashlib.sha256(alt.encode("utf-8")).hexdigest():
+            return True
+    return False
 
 
 def _extract_explanation_numbers(text: str) -> list[float]:
     if not text:
         return []
-    cleaned = re.sub(r"\b(?:Bảng|Câu|Bài|Hình|Mục)\s+\d+\b", " ", text, flags=re.IGNORECASE)
+    norm_text = unicodedata.normalize("NFC", text)
+    cleaned = re.sub(r"\b(?:Bảng|Câu|Bài|Hình|Mục)\s+\d+\b", " ", norm_text, flags=re.IGNORECASE)
     nums: list[float] = []
     for raw in re.findall(r"(?<![A-Za-zÀ-ỹ0-9_])(-?\d+(?:[.,]\d+)?)", cleaned):
         try:
@@ -451,9 +709,10 @@ def _extract_explanation_numbers(text: str) -> list[float]:
 def _parse_numeric_option(option: Any) -> float | None:
     if not isinstance(option, str):
         return None
+    norm_opt = unicodedata.normalize("NFC", option).replace("−", "-")
     m = re.fullmatch(
         r"\s*(-?\d+(?:[.,]\d+)?)\s*(?:[A-Za-zÀ-ỹ%/°]+(?:\s+[A-Za-zÀ-ỹ%/°]+)*)?\s*",
-        option.replace("−", "-"),
+        norm_opt,
     )
     if not m:
         return None
@@ -485,7 +744,8 @@ def _audit_linked_data_question(
                 continue
             val = row.get("value")
             if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
-                data_rows.append((str(row.get("label") or "").strip(), float(val)))
+                label = unicodedata.normalize("NFC", str(row.get("label") or "")).strip()
+                data_rows.append((label, float(val)))
 
     if not data_rows:
         issues.append(
@@ -534,13 +794,28 @@ def _audit_linked_data_question(
 
     raw_options = question.get("options")
     options: list[Any] = raw_options if isinstance(raw_options, list) else []
+    raw_option_docs = question.get("optionDocs")
+    option_docs: list[Any] = raw_option_docs if isinstance(raw_option_docs, list) else []
     ans = question.get("answer")
-    explanation = str(question.get("explanation") or "")
+    explanation = unicodedata.normalize("NFC", str(question.get("explanation") or ""))
+    if not explanation.strip() and isinstance(question.get("explanationDoc"), dict):
+        exp_texts, _, _ = _walk_rich_doc(question["explanationDoc"])
+        explanation = unicodedata.normalize("NFC", "".join(exp_texts))
     exp_nums = _extract_explanation_numbers(explanation)
     valid_data_vals = [v for _, v in data_rows]
 
     def _in_vals(target: float, pool: list[float]) -> bool:
         return any(math.isclose(target, item, rel_tol=0.0, abs_tol=1e-6) for item in pool)
+
+    def _option_text_nfc(idx: int) -> str:
+        opt_val = options[idx] if idx < len(options) else None
+        if isinstance(opt_val, str) and opt_val.strip():
+            return unicodedata.normalize("NFC", opt_val).strip()
+        opt_doc = option_docs[idx] if idx < len(option_docs) else None
+        if isinstance(opt_doc, dict):
+            doc_texts, _, _ = _walk_rich_doc(opt_doc)
+            return unicodedata.normalize("NFC", "".join(doc_texts)).strip()
+        return ""
 
     if rule == "max":
         max_val = max(valid_data_vals)
@@ -562,10 +837,11 @@ def _audit_linked_data_question(
             )
         else:
             expected_label = data_rows[max_indices[0]][0]
+            opt_count = max(len(options), len(option_docs))
             opt_matches = [
                 i
-                for i, opt in enumerate(options)
-                if isinstance(opt, str) and opt.strip().casefold() == expected_label.casefold()
+                for i in range(opt_count)
+                if _option_text_nfc(i).casefold() == expected_label.casefold()
             ]
             if len(opt_matches) != 1 or (type(ans) is int and ans != opt_matches[0]):
                 issues.append(
@@ -615,7 +891,7 @@ def _audit_linked_data_question(
                 }
             )
         else:
-            stem_cf = _question_stem_text(question).casefold()
+            stem_cf = unicodedata.normalize("NFC", _question_stem_text(question)).casefold()
             mentioned: list[tuple[int, float]] = []
             for label, val in data_rows:
                 if label and label.casefold() in stem_cf:
@@ -710,6 +986,81 @@ def _audit_linked_data_question(
     return issues
 
 
+def _norm_uc9_text(value: str) -> str:
+    return unicodedata.normalize("NFC", " ".join(value.split()))
+
+
+def _collect_question_quote_corpus(question: dict[str, Any], exam: dict[str, Any]) -> list[str]:
+    corpus: list[str] = []
+
+    def _add_str(raw: Any) -> None:
+        if isinstance(raw, str):
+            normed = _norm_uc9_text(raw)
+            if normed:
+                corpus.append(normed)
+
+    def _add_doc(doc: Any) -> None:
+        if isinstance(doc, dict):
+            texts, _, _ = _walk_rich_doc(doc)
+            _add_str("".join(texts))
+
+    def _add_passage(item: Any) -> None:
+        if isinstance(item, str):
+            _add_str(item)
+        elif isinstance(item, dict):
+            for key in ("text", "content", "passageText", "title", "lead"):
+                _add_str(item.get(key))
+            for doc_key in ("richDoc", "passageRichDoc"):
+                _add_doc(item.get(doc_key))
+
+    exam_quote = exam.get("quote")
+    if isinstance(exam_quote, str):
+        _add_str(exam_quote)
+    elif isinstance(exam_quote, dict):
+        _add_str(exam_quote.get("text"))
+        _add_doc(exam_quote.get("richDoc"))
+
+    _add_str(question.get("passageText"))
+    _add_doc(question.get("passageRichDoc"))
+
+    raw_pid = question.get("passageId")
+    pid = (
+        unicodedata.normalize("NFC", str(raw_pid).strip())
+        if raw_pid is not None and str(raw_pid).strip()
+        else None
+    )
+    passages = exam.get("passages")
+    if isinstance(passages, list):
+        if pid is not None:
+            for item in passages:
+                if isinstance(item, dict):
+                    item_id = unicodedata.normalize(
+                        "NFC", str(item.get("id") or item.get("passageId") or "").strip()
+                    )
+                    if item_id == pid:
+                        _add_passage(item)
+        else:
+            for item in passages:
+                _add_passage(item)
+    elif isinstance(passages, dict):
+        if pid is not None:
+            for key, item in passages.items():
+                key_nfc = unicodedata.normalize("NFC", str(key).strip())
+                item_id = (
+                    unicodedata.normalize(
+                        "NFC", str(item.get("id") or item.get("passageId") or "").strip()
+                    )
+                    if isinstance(item, dict)
+                    else ""
+                )
+                if key_nfc == pid or item_id == pid:
+                    _add_passage(item)
+        else:
+            for item in passages.values():
+                _add_passage(item)
+    return corpus
+
+
 def _audit_question_evidence_staleness(
     question: dict[str, Any],
     ordinal: int,
@@ -730,11 +1081,11 @@ def _audit_question_evidence_staleness(
             for id_field in ("id", "sourceId"):
                 raw_id = doc.get(id_field)
                 if raw_id is not None and str(raw_id).strip():
-                    docs_by_id[str(raw_id).strip()] = doc
+                    docs_by_id[unicodedata.normalize("NFC", str(raw_id).strip())] = doc
 
     src_obj = question.get("source")
     src_doc_id = (
-        src_obj["docId"].strip()
+        unicodedata.normalize("NFC", src_obj["docId"].strip())
         if isinstance(src_obj, dict)
         and isinstance(src_obj.get("docId"), str)
         and src_obj["docId"].strip()
@@ -781,7 +1132,8 @@ def _audit_question_evidence_staleness(
                 if (
                     doc_ver is not None
                     and src_obj_ver is not None
-                    and str(doc_ver) != str(src_obj_ver)
+                    and unicodedata.normalize("NFC", str(doc_ver))
+                    != unicodedata.normalize("NFC", str(src_obj_ver))
                 ):
                     _add_unique(
                         reasons,
@@ -802,9 +1154,7 @@ def _audit_question_evidence_staleness(
 
     q_version = question.get("v")
     is_quote_question = question.get("quote") is True
-    exam_quote_obj = exam.get("quote") if isinstance(exam, dict) else None
-    raw_exam_quote = exam_quote_obj.get("text") if isinstance(exam_quote_obj, dict) else None
-    norm_exam_quote = " ".join(raw_exam_quote.split()) if isinstance(raw_exam_quote, str) else ""
+    quote_corpus = _collect_question_quote_corpus(question, exam) if isinstance(exam, dict) else []
 
     for ev in evidence_list:
         if not isinstance(ev, dict):
@@ -813,7 +1163,9 @@ def _audit_question_evidence_staleness(
             _add_unique(reasons, "trích dẫn được đánh dấu đã cũ (stale)")
         raw_ev_doc = ev.get("sourceId") if ev.get("sourceId") is not None else ev.get("docId")
         ev_doc_id = (
-            str(raw_ev_doc).strip() if raw_ev_doc is not None and str(raw_ev_doc).strip() else None
+            unicodedata.normalize("NFC", str(raw_ev_doc).strip())
+            if raw_ev_doc is not None and str(raw_ev_doc).strip()
+            else None
         )
         ev_page: int | None = None
         ev_loc = ev.get("locator")
@@ -851,7 +1203,8 @@ def _audit_question_evidence_staleness(
         if (
             src_obj_ver is not None
             and ev_src_ver is not None
-            and str(src_obj_ver) != str(ev_src_ver)
+            and unicodedata.normalize("NFC", str(src_obj_ver))
+            != unicodedata.normalize("NFC", str(ev_src_ver))
         ):
             _add_unique(
                 reasons,
@@ -875,7 +1228,8 @@ def _audit_question_evidence_staleness(
                 if (
                     doc_ver is not None
                     and citation_version is not None
-                    and str(doc_ver) != str(citation_version)
+                    and unicodedata.normalize("NFC", str(doc_ver))
+                    != unicodedata.normalize("NFC", str(citation_version))
                 ):
                     _add_unique(
                         reasons,
@@ -906,8 +1260,10 @@ def _audit_question_evidence_staleness(
 
         if is_quote_question and isinstance(exam, dict):
             raw_ev_quote = ev.get("quote")
-            norm_ev_quote = " ".join(raw_ev_quote.split()) if isinstance(raw_ev_quote, str) else ""
-            if norm_ev_quote and (not norm_exam_quote or norm_ev_quote not in norm_exam_quote):
+            norm_ev_quote = _norm_uc9_text(raw_ev_quote) if isinstance(raw_ev_quote, str) else ""
+            if norm_ev_quote and (
+                not quote_corpus or not any(norm_ev_quote in passage for passage in quote_corpus)
+            ):
                 _add_unique(
                     reasons,
                     "đoạn trích dẫn không còn xuất hiện trong ngữ liệu hiện tại của đề",
@@ -1169,8 +1525,10 @@ def _field_label_vi(field: str) -> str:
         return "đề bài"
     if field in {"explanation", "explanationDoc"}:
         return "lời giải"
-    if field == "answerText":
+    if field in {"answer", "answerText"}:
         return "đáp án"
+    if field in {"passageText", "passageRichDoc"}:
+        return "ngữ liệu"
     if field == "formulas":
         return "công thức"
     if field.startswith("options[") and field.endswith("]"):
@@ -1214,8 +1572,18 @@ def _validate_question_math(
     question: dict[str, Any],
     ordinal: int,
     q_id: str,
+    *,
+    q_type: str | None = None,
 ) -> tuple[list[dict[str, Any]], int, int, int]:
     """Kiểm tra cú pháp công thức trong văn bản, `formulas` và `mathInline` bằng `ai_contract`."""
+    if q_type is None:
+        try:
+            resolved_q_type = _normalize_preflight_question_type(question.get("type"), ordinal)
+        except AIError:
+            resolved_q_type = ""
+    else:
+        resolved_q_type = q_type
+
     math_errors: list[dict[str, Any]] = []
     seen_keys: set[tuple[str, str]] = set()
     standalone_formula_count = 0
@@ -1257,9 +1625,25 @@ def _validate_question_math(
         except AIError as err:
             record_error(field, err)
 
+    def check_rich_doc_field(field: str, doc: Any, *, standalone: bool = True) -> None:
+        if not isinstance(doc, dict):
+            return
+        doc_blocks, doc_maths = _collect_non_code_doc_math(doc)
+        for chunk in doc_blocks:
+            check_text_field(field, chunk)
+        for latex, _ in doc_maths:
+            try:
+                validate_math_structure(latex)
+            except AIError as err:
+                record_error(field, err, standalone=standalone)
+
     check_text_field("stem", question.get("stem"))
     check_text_field("explanation", question.get("explanation"))
     check_text_field("answerText", question.get("answerText"))
+    if resolved_q_type == "short":
+        check_text_field("answer", question.get("answer"))
+    check_text_field("passageText", question.get("passageText"))
+    check_rich_doc_field("passageRichDoc", question.get("passageRichDoc"))
 
     options = question.get("options")
     if isinstance(options, list):
@@ -1277,14 +1661,7 @@ def _validate_question_math(
                     or step.get("content")
                     or step.get("step"),
                 )
-                step_doc = step.get("richDoc")
-                if isinstance(step_doc, dict):
-                    _, step_maths, _ = _walk_rich_doc(step_doc)
-                    for latex, _ in step_maths:
-                        try:
-                            validate_math_structure(latex)
-                        except AIError as err:
-                            record_error(f"rubric[{step_idx}]", err, standalone=True)
+                check_rich_doc_field(f"rubric[{step_idx}]", step.get("richDoc"))
 
     tables = question.get("tables")
     if isinstance(tables, list):
@@ -1293,7 +1670,21 @@ def _validate_question_math(
                 for row in tbl["rows"]:
                     if isinstance(row, list):
                         for cell in row:
-                            check_text_field(f"tables[{tbl_idx}]", cell)
+                            if isinstance(cell, dict):
+                                if isinstance(cell.get("doc"), dict):
+                                    check_rich_doc_field(
+                                        f"tables[{tbl_idx}]", cell["doc"], standalone=False
+                                    )
+                                elif cell.get("type") == "doc" or isinstance(
+                                    cell.get("content"), list
+                                ):
+                                    check_rich_doc_field(
+                                        f"tables[{tbl_idx}]", cell, standalone=False
+                                    )
+                                if isinstance(cell.get("text"), str):
+                                    check_text_field(f"tables[{tbl_idx}]", cell["text"])
+                            else:
+                                check_text_field(f"tables[{tbl_idx}]", cell)
 
     formulas = question.get("formulas")
     if isinstance(formulas, list):
@@ -1309,41 +1700,58 @@ def _validate_question_math(
                     record_error("formulas", err, standalone=True)
 
     for doc_field in ("richDoc", "explanationDoc"):
-        doc = question.get(doc_field)
-        if isinstance(doc, dict):
-            _, doc_maths, _ = _walk_rich_doc(doc)
-            for latex, _ in doc_maths:
-                try:
-                    validate_math_structure(latex)
-                except AIError as err:
-                    record_error(doc_field, err, standalone=True)
+        check_rich_doc_field(doc_field, question.get(doc_field))
 
     option_docs = question.get("optionDocs")
     if isinstance(option_docs, list):
         for opt_idx, opt_doc in enumerate(option_docs, 1):
-            if isinstance(opt_doc, dict):
-                _, opt_maths, _ = _walk_rich_doc(opt_doc)
-                for latex, _ in opt_maths:
-                    try:
-                        validate_math_structure(latex)
-                    except AIError as err:
-                        record_error(f"optionDocs[{opt_idx}]", err, standalone=True)
+            check_rich_doc_field(f"optionDocs[{opt_idx}]", opt_doc)
 
     return math_errors, standalone_formula_count, invalid_formula_count, standalone_invalid_count
 
 
-def _collect_question_scan_text(question: dict[str, Any]) -> str:
+def _collect_question_scan_text(question: dict[str, Any], *, q_type: str | None = None) -> str:
+    if q_type is None:
+        try:
+            resolved_q_type = _normalize_preflight_question_type(question.get("type"), 1)
+        except AIError:
+            resolved_q_type = ""
+    else:
+        resolved_q_type = q_type
+
     parts: list[str] = []
-    stem = _question_stem_text(question)
-    if stem:
-        parts.append(stem)
+
+    def _append_doc_non_code(doc: Any) -> None:
+        if isinstance(doc, dict):
+            blocks, _ = _collect_non_code_doc_math(doc)
+            parts.extend(blocks)
+
+    raw_stem = question.get("stem")
+    if isinstance(raw_stem, str) and raw_stem.strip():
+        parts.append(raw_stem)
+    _append_doc_non_code(question.get("richDoc"))
+
     options = question.get("options")
     if isinstance(options, list):
         parts.extend(str(opt) for opt in options if isinstance(opt, str) and opt)
-    for key in ("answerText", "explanation"):
+    option_docs = question.get("optionDocs")
+    if isinstance(option_docs, list):
+        for opt_doc in option_docs:
+            _append_doc_non_code(opt_doc)
+
+    for key in ("answerText", "explanation", "passageText"):
         val = question.get(key)
         if isinstance(val, str) and val:
             parts.append(val)
+    if (
+        resolved_q_type == "short"
+        and isinstance(question.get("answer"), str)
+        and question["answer"]
+    ):
+        parts.append(question["answer"])
+    _append_doc_non_code(question.get("explanationDoc"))
+    _append_doc_non_code(question.get("passageRichDoc"))
+
     rubric = question.get("rubric")
     if isinstance(rubric, list):
         for step in rubric:
@@ -1356,13 +1764,25 @@ def _collect_question_scan_text(question: dict[str, Any]) -> str:
                 )
                 if isinstance(text, str) and text:
                     parts.append(text)
+                _append_doc_non_code(step.get("richDoc"))
     tables = question.get("tables")
     if isinstance(tables, list):
         for tbl in tables:
             if isinstance(tbl, dict) and isinstance(tbl.get("rows"), list):
                 for row in tbl["rows"]:
                     if isinstance(row, list):
-                        parts.extend(str(cell) for cell in row if isinstance(cell, str) and cell)
+                        for cell in row:
+                            if isinstance(cell, str) and cell:
+                                parts.append(cell)
+                            elif isinstance(cell, dict):
+                                if isinstance(cell.get("doc"), dict):
+                                    _append_doc_non_code(cell["doc"])
+                                elif cell.get("type") == "doc" or isinstance(
+                                    cell.get("content"), list
+                                ):
+                                    _append_doc_non_code(cell)
+                                if isinstance(cell.get("text"), str) and cell["text"]:
+                                    parts.append(cell["text"])
     images = question.get("images")
     if isinstance(images, list):
         for image in images:
@@ -1471,20 +1891,83 @@ def audit_export_preflight(
     )
 
     # Kiểm tra công thức lỗi ở phần ngữ liệu chung (nếu có).
+    def _check_exam_passage_math(
+        label_field: str, prefix: str, text_val: Any, doc_val: Any
+    ) -> None:
+        if isinstance(text_val, str) and text_val.strip():
+            try:
+                validate_math_markers(text_val)
+            except AIError as err:
+                blocking_issues.append(
+                    {
+                        "code": err.code,
+                        "severity": "blocking",
+                        "questionId": None,
+                        "ordinal": None,
+                        "field": label_field,
+                        "message": f"{prefix}: {err}",
+                    }
+                )
+        if isinstance(doc_val, dict):
+            doc_blocks, doc_maths = _collect_non_code_doc_math(doc_val)
+            for chunk in doc_blocks:
+                try:
+                    validate_math_markers(chunk)
+                except AIError as err:
+                    blocking_issues.append(
+                        {
+                            "code": err.code,
+                            "severity": "blocking",
+                            "questionId": None,
+                            "ordinal": None,
+                            "field": label_field,
+                            "message": f"{prefix}: {err}",
+                        }
+                    )
+                    break
+            for latex, _ in doc_maths:
+                try:
+                    validate_math_structure(latex)
+                except AIError as err:
+                    blocking_issues.append(
+                        {
+                            "code": err.code,
+                            "severity": "blocking",
+                            "questionId": None,
+                            "ordinal": None,
+                            "field": label_field,
+                            "message": f"{prefix}: {err}",
+                        }
+                    )
+                    break
+
     quote = exam.get("quote")
-    if isinstance(quote, dict) and isinstance(quote.get("text"), str) and quote["text"].strip():
-        try:
-            validate_math_markers(quote["text"])
-        except AIError as err:
-            blocking_issues.append(
-                {
-                    "code": err.code,
-                    "severity": "blocking",
-                    "questionId": None,
-                    "ordinal": None,
-                    "field": "quote",
-                    "message": f"Ngữ liệu chung của đề có lỗi công thức: {err}",
-                }
+    if isinstance(quote, str):
+        _check_exam_passage_math("quote", "Ngữ liệu chung của đề có lỗi công thức", quote, None)
+    elif isinstance(quote, dict):
+        _check_exam_passage_math(
+            "quote",
+            "Ngữ liệu chung của đề có lỗi công thức",
+            quote.get("text"),
+            quote.get("richDoc"),
+        )
+
+    passages = exam.get("passages")
+    passage_items: list[Any] = (
+        passages
+        if isinstance(passages, list)
+        else (list(passages.values()) if isinstance(passages, dict) else [])
+    )
+    for p_item in passage_items:
+        if isinstance(p_item, str):
+            _check_exam_passage_math(
+                "passages", "Ngữ liệu đọc hiểu của đề có lỗi công thức", p_item, None
+            )
+        elif isinstance(p_item, dict):
+            p_text = p_item.get("text") or p_item.get("content") or p_item.get("passageText")
+            p_doc = p_item.get("richDoc") or p_item.get("passageRichDoc")
+            _check_exam_passage_math(
+                "passages", "Ngữ liệu đọc hiểu của đề có lỗi công thức", p_text, p_doc
             )
 
     if not questions:
@@ -1548,17 +2031,18 @@ def audit_export_preflight(
     track_points_q4: dict[str, int | float] = {}
     track_counts: dict[str, int] = {}
 
+    resolved_groups = exam_choice_groups(questions, exam.get("matrix"))
+
     for ordinal, q in enumerate(questions, 1):
         raw_id = q.get("id")
         q_id = str(raw_id).strip() if isinstance(raw_id, str) and raw_id.strip() else f"q-{ordinal}"
-        raw_group = q.get("choiceGroup")
-        group_key = (
-            raw_group.strip().casefold() if isinstance(raw_group, str) and raw_group.strip() else ""
-        )
+        raw_group = resolved_groups[ordinal - 1]
+        group_key = unicodedata.normalize("NFC", raw_group).strip().casefold() if raw_group else ""
 
         # 2a. Chuẩn hóa dạng câu.
+        has_valid_type = True
         try:
-            q_type = _normalize_type(q.get("type"), ordinal)
+            q_type = _normalize_preflight_question_type(q.get("type"), ordinal)
         except AIError as err:
             blocking_issues.append(
                 {
@@ -1570,6 +2054,7 @@ def audit_export_preflight(
                     "message": str(err),
                 }
             )
+            has_valid_type = False
             q_type = "mcq"
 
         # 2b. Kiểm tra trạng thái duyệt giáo viên.
@@ -1590,7 +2075,8 @@ def audit_export_preflight(
 
         # 2c. Kiểm tra nội dung đề bài.
         stem_text = _question_stem_text(q)
-        if not stem_text.strip():
+        has_stem = bool(stem_text.strip()) or _rich_doc_has_content(q.get("richDoc"))
+        if not has_stem:
             blocking_issues.append(
                 {
                     "code": "empty_stem",
@@ -1628,14 +2114,23 @@ def audit_export_preflight(
                 }
             )
 
-        # 2e. Kiểm tra phương án / đáp án / barem theo dạng câu.
-        if q_type in {"mcq", "truefalse"}:
+        # 2e. Kiểm tra phương án / đáp án / barem theo dạng câu (bỏ qua nếu type không hợp lệ).
+        if has_valid_type and q_type in {"mcq", "truefalse"}:
             raw_options = q.get("options")
+            raw_option_docs = q.get("optionDocs")
+            option_docs = raw_option_docs if isinstance(raw_option_docs, list) else []
+            if isinstance(raw_options, list):
+                options_list = raw_options
+            elif raw_options is None and option_docs:
+                options_list = [""] * len(option_docs)
+            else:
+                options_list = []
+
             min_opts, max_opts = (4, 8) if q_type == "mcq" else (4, 4)
-            if (
-                not isinstance(raw_options, list)
-                or not (min_opts <= len(raw_options) <= max_opts)
-                or any(not isinstance(opt, str) or not opt.strip() for opt in raw_options)
+
+            if not (min_opts <= len(options_list) <= max_opts) or any(
+                not _option_slot_non_empty(options_list, option_docs, i)
+                for i in range(len(options_list))
             ):
                 opt_msg = (
                     f"Câu {ordinal} cần đủ 4 phương án có nội dung rõ ràng trước khi in."
@@ -1653,8 +2148,14 @@ def audit_export_preflight(
                     }
                 )
             else:
-                normalized_opts = {option_text_key(opt) for opt in raw_options}
-                has_text_dup = len(normalized_opts) != len(raw_options)
+                normalized_opts = {
+                    _option_dedup_key(
+                        options_list[i],
+                        option_docs[i] if i < len(option_docs) else None,
+                    )
+                    for i in range(len(options_list))
+                }
+                has_text_dup = len(normalized_opts) != len(options_list)
                 if has_text_dup:
                     warnings.append(
                         {
@@ -1688,7 +2189,9 @@ def audit_export_preflight(
                             }
                         )
 
-        if q_type in {"mcq", "truefalse", "short"}:
+        if has_valid_type and q_type in {"mcq", "truefalse", "short"}:
+            raw_ans_text = q.get("answerText")
+            raw_ans = q.get("answer")
             if q.get("answerKnown") is False:
                 blocking_issues.append(
                     {
@@ -1700,9 +2203,47 @@ def audit_export_preflight(
                         "message": f"Câu {ordinal} chưa xác nhận đáp án đúng.",
                     }
                 )
+            elif (
+                q_type == "short"
+                and raw_ans_text is None
+                and type(raw_ans) is int
+                and raw_ans == 0
+                and q.get("answerKnown") is not True
+            ):
+                blocking_issues.append(
+                    {
+                        "code": "missing_answer",
+                        "severity": "blocking",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "answer",
+                        "message": f"Câu {ordinal} chưa xác nhận đáp án đúng.",
+                    }
+                )
+            elif q_type == "short" and (
+                (isinstance(raw_ans_text, float) and not math.isfinite(raw_ans_text))
+                or (
+                    (
+                        raw_ans_text is None
+                        or (isinstance(raw_ans_text, str) and not raw_ans_text.strip())
+                    )
+                    and isinstance(raw_ans, float)
+                    and not math.isfinite(raw_ans)
+                )
+            ):
+                blocking_issues.append(
+                    {
+                        "code": "invalid_answer",
+                        "severity": "blocking",
+                        "questionId": q_id,
+                        "ordinal": ordinal,
+                        "field": "answer",
+                        "message": f"Câu {ordinal}: Đáp án trả lời ngắn phải là số hữu hạn hợp lệ.",
+                    }
+                )
             else:
                 try:
-                    normalized_q = _normalize_objective_question_for_label(q, q_type)
+                    normalized_q = _normalize_objective_question_for_label(q, q_type)  # type: ignore[arg-type]
                     label = saved_answer_label(normalized_q)
                     if label == "Chưa nhập đáp án":
                         blocking_issues.append(
@@ -1727,7 +2268,7 @@ def audit_export_preflight(
                                 "message": f"Câu {ordinal}: {err}",
                             }
                         )
-        else:
+        elif has_valid_type:
             raw_rubric = q.get("rubric")
             if raw_rubric is None or (isinstance(raw_rubric, list) and len(raw_rubric) == 0):
                 blocking_issues.append(
@@ -1751,7 +2292,7 @@ def audit_export_preflight(
                         or step.get("step")
                         or ""
                     ).strip()
-                    if not step_text:
+                    if not step_text and not _rich_doc_has_content(step.get("richDoc")):
                         blocking_issues.append(
                             {
                                 "code": "invalid_rubric",
@@ -1766,12 +2307,13 @@ def audit_export_preflight(
                         )
 
         # 2f. Kiểm tra cú pháp công thức bằng validate_math_markers / validate_math_structure.
+        effective_qtype_for_math = q_type if has_valid_type else ""
         (
             math_errors,
             standalone_formula_count,
             invalid_formula_count,
             standalone_invalid_count,
-        ) = _validate_question_math(q, ordinal, q_id)
+        ) = _validate_question_math(q, ordinal, q_id, q_type=effective_qtype_for_math)
         blocking_issues.extend(math_errors)
 
         # 2f-bis. UC8 (dữ kiện liên kết Bảng 1) và UC9 (trích dẫn nguồn cũ/lệch trang).
@@ -1810,7 +2352,7 @@ def audit_export_preflight(
                 )
 
         # 2g. Quét thành phần OCR cần duyệt trên câu hỏi và liên kết nguồn.
-        q_scan_text = _collect_question_scan_text(q)
+        q_scan_text = _collect_question_scan_text(q, q_type=effective_qtype_for_math)
         q_structured = structure_ocr_reading(
             {"pages": [{"number": 1, "text": q_scan_text, "uncertain": False}]}
         )
