@@ -4,6 +4,7 @@ import re
 import threading
 import unicodedata
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -44,70 +45,130 @@ type Answer = Choice | ShortAnswer | tuple[bool, bool, bool, bool] | None
 PointsQ4 = Annotated[int, Field(ge=1, le=40)]
 EvidenceList = Annotated[tuple[Evidence, ...], Field(max_length=12)]
 
-CURRICULUM_REDUCTION_RULES: tuple[dict[str, Any], ...] = (
-    {
-        "id": "gdpt2018-math-complex-quadratic",
-        "subject": "Toán",
-        "grades": (12,),
-        "programVersion": "GDPT-2018",
-        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
-        "label": "phương trình bậc hai trên tập số phức",
-        "pattern": re.compile(
-            r"\b(?:phương\s+trình\s+bậc\s+hai\s+(?:với\s+hệ\s+số\s+thực\s+)?trên\s+tập"
-            r"(?:\s+hợp)?\s+số\s+phức|phuong\s+trinh\s+bac\s+hai\s+tren\s+tap(?:\s+hop)?\s+so\s+phuc)\b",
-            re.IGNORECASE,
+
+@dataclass(frozen=True)
+class CurriculumRule:
+    """Quy tắc nội dung có phạm vi và nguồn chương trình để truy vết."""
+
+    rule_id: str
+    subject: str
+    grades: tuple[int, ...]
+    curriculum_version: str
+    reference_document: str
+    reference_locator: str
+    reference_url: str
+    terms: tuple[tuple[str, re.Pattern[str]], ...]
+
+
+_GDPT2018_MATH12_REFERENCE = (
+    "Thông tư 32/2018/TT-BGDĐT, Phụ lục Chương trình môn Toán; "
+    "đối chiếu văn bản hợp nhất của Bộ GDĐT gồm các sửa đổi TT20/2021 và TT13/2022."
+)
+_GDPT2018_MATH12_REFERENCE_URL = (
+    "https://moet.gov.vn/content/vanban/Lists/VBPQ/Attachments/1453/"
+    "vbhn-ttu-322018-202021-132022-ttbgddt.pdf"
+)
+
+_GDPT2018_CURRICULUM_RULES: tuple[CurriculumRule, ...] = (
+    CurriculumRule(
+        rule_id="gdpt2018.toan.lop12.so_phuc",
+        subject="Toán",
+        grades=(12,),
+        curriculum_version="GDPT2018",
+        reference_document=_GDPT2018_MATH12_REFERENCE,
+        reference_locator="Chương trình môn Toán – Mục V. Nội dung giáo dục – Lớp 12",
+        reference_url=_GDPT2018_MATH12_REFERENCE_URL,
+        terms=(
+            (
+                "phương trình bậc hai trên tập số phức",
+                re.compile(
+                    r"\b(?:phương\s+trình\s+bậc\s+hai\s+(?:với\s+hệ\s+số\s+thực\s+)?trên\s+tập"
+                    r"(?:\s+hợp)?\s+số\s+phức|"
+                    r"phuong\s+trinh\s+bac\s+hai\s+tren\s+tap"
+                    r"(?:\s+hop)?\s+so\s+phuc)\b",
+                    re.IGNORECASE,
+                ),
+            ),
+            (
+                "môđun số phức",
+                re.compile(
+                    r"\b(?:mô[\s-]*đun|modun|module)\s+(?:của\s+)?số\s+phức\b|"
+                    r"\b(?:mo[\s-]*dun|modun)\s+(?:cua\s+)?so\s+phuc\b",
+                    re.IGNORECASE,
+                ),
+            ),
+            (
+                "số phức liên hợp",
+                re.compile(r"\b(?:số\s+phức\s+liên\s+hợp|so\s+phuc\s+lien\s+hop)\b", re.IGNORECASE),
+            ),
+            (
+                "số phức",
+                re.compile(r"\b(?:số\s+phức(?!\s+tạp)|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
+            ),
+            (
+                "số ảo",
+                re.compile(
+                    r"\b(?:số\s+ảo|đơn\s+vị\s+ảo|phần\s+ảo|so\s+ao|don\s+vi\s+ao)\b",
+                    re.IGNORECASE,
+                ),
+            ),
         ),
-    },
+    ),
+)
+
+
+_REDUCTION_TERM_IDS: dict[str, str] = {
+    "phương trình bậc hai trên tập số phức": "gdpt2018-math-complex-quadratic",
+    "môđun số phức": "gdpt2018-math-complex-modulus",
+    "số phức liên hợp": "gdpt2018-math-complex-conjugate",
+    "số phức": "gdpt2018-math-complex-number",
+    "số ảo": "gdpt2018-math-imaginary-number",
+}
+
+CURRICULUM_REDUCTION_RULES: tuple[dict[str, Any], ...] = tuple(
     {
-        "id": "gdpt2018-math-complex-modulus",
-        "subject": "Toán",
-        "grades": (12,),
+        "id": _REDUCTION_TERM_IDS.get(label, f"{rule.rule_id}.{idx}"),
+        "subject": rule.subject,
+        "grades": rule.grades,
         "programVersion": "GDPT-2018",
         "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
-        "label": "môđun số phức",
-        "pattern": re.compile(
-            r"\b(?:mô[\s-]*đun|modun|module)\s+(?:của\s+)?số\s+phức\b|"
-            r"\b(?:mo[\s-]*dun|modun)\s+(?:cua\s+)?so\s+phuc\b",
-            re.IGNORECASE,
-        ),
-    },
-    {
-        "id": "gdpt2018-math-complex-conjugate",
-        "subject": "Toán",
-        "grades": (12,),
-        "programVersion": "GDPT-2018",
-        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
-        "label": "số phức liên hợp",
-        "pattern": re.compile(
-            r"\b(?:số\s+phức\s+liên\s+hợp|so\s+phuc\s+lien\s+hop)\b", re.IGNORECASE
-        ),
-    },
-    {
-        "id": "gdpt2018-math-complex-number",
-        "subject": "Toán",
-        "grades": (12,),
-        "programVersion": "GDPT-2018",
-        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
-        "label": "số phức",
-        "pattern": re.compile(r"\b(?:số\s+phức(?!\s+tạp)|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
-    },
-    {
-        "id": "gdpt2018-math-imaginary-number",
-        "subject": "Toán",
-        "grades": (12,),
-        "programVersion": "GDPT-2018",
-        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
-        "label": "số ảo",
-        "pattern": re.compile(
-            r"\b(?:số\s+ảo|đơn\s+vị\s+ảo|phần\s+ảo|so\s+ao|don\s+vi\s+ao)\b",
-            re.IGNORECASE,
-        ),
-    },
+        "label": label,
+        "pattern": pattern,
+    }
+    for rule in _GDPT2018_CURRICULUM_RULES
+    for idx, (label, pattern) in enumerate(rule.terms, start=1)
 )
 
 _OUTDATED_GDPT2018_MATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (str(rule["label"]), rule["pattern"]) for rule in CURRICULUM_REDUCTION_RULES
 )
+
+
+def gdpt2018_curriculum_rules() -> tuple[dict[str, Any], ...]:
+    """Trả metadata quy tắc để UI/log/test có thể truy vết môn, lớp, phiên bản và văn bản."""
+    return tuple(
+        {
+            "ruleId": rule.rule_id,
+            "subject": rule.subject,
+            "grades": rule.grades,
+            "curriculumVersion": rule.curriculum_version,
+            "referenceDocument": rule.reference_document,
+            "referenceLocator": rule.reference_locator,
+            "referenceUrl": rule.reference_url,
+        }
+        for rule in _GDPT2018_CURRICULUM_RULES
+    )
+
+
+def _grade_number(value: Any) -> int | None:
+    match = re.search(r"(?<!\d)(1[0-2]|[1-9])(?!\d)", str(value or ""))
+    return int(match.group(1)) if match else None
+
+
+def _curriculum_version_key(value: Any) -> str:
+    token = str(value or "GDPT2018").strip().casefold().replace("_", "").replace("-", "")
+    return "GDPT2018" if token == "gdpt2018" else token.upper()
+
 
 _CHECK_SOLVER_META_LOCK = threading.Lock()
 _CHECK_SOLVER_META: dict[UUID, dict[str, Any]] = {}
@@ -137,21 +198,34 @@ def _is_math_subject(subject: str) -> bool:
     return not ascii_subj or "toan" in ascii_subj or "math" in ascii_subj
 
 
-def find_gdpt2018_outdated_terms(text: str, *, subject: str = "", grade: Any = None) -> list[str]:
-    """Phát hiện nội dung cũ đã bỏ khỏi GDPT 2018 (ví dụ số phức ở Toán lớp 12)."""
+def find_gdpt2018_outdated_terms(
+    text: str,
+    *,
+    subject: str = "",
+    grade: Any = None,
+    curriculum_version: Any = "GDPT2018",
+) -> list[str]:
+    """Phát hiện nội dung thuộc quy tắc có đủ môn, lớp và phiên bản chương trình."""
     cleaned = unicodedata.normalize("NFC", str(text or ""))
-    if not cleaned.strip():
+    if not cleaned.strip() or not str(subject or "").strip() or not _is_math_subject(subject):
         return []
-    if not _is_math_subject(subject):
+    grade_num = _grade_number(grade)
+    version = _curriculum_version_key(curriculum_version)
+    if grade_num is None:
         return []
-    _ = grade
     found: list[str] = []
-    for label, pattern in _OUTDATED_GDPT2018_MATH_RULES:
-        if pattern.search(cleaned):
-            # Không lặp nhãn con nếu cụm dài hơn đã khớp đúng vùng kiến thức này.
-            if label == "số phức" and any("số phức" in item for item in found):
-                continue
-            found.append(label)
+    for rule in _GDPT2018_CURRICULUM_RULES:
+        if (
+            rule.subject != "Toán"
+            or grade_num not in rule.grades
+            or version != rule.curriculum_version
+        ):
+            continue
+        for label, pattern in rule.terms:
+            if pattern.search(cleaned):
+                if label == "số phức" and any("số phức" in item for item in found):
+                    continue
+                found.append(label)
     return found
 
 
@@ -161,12 +235,15 @@ def validate_gdpt2018_text(
     subject: str = "",
     grade: Any = None,
     curriculum_mode: Any = "gdpt2018",
+    curriculum_version: Any = "GDPT2018",
     context_label: str = "",
 ) -> None:
     """Chặn kiến thức cũ đã bỏ khỏi GDPT 2018 khi không bật chế độ nguồn ngoài SGK."""
     if normalize_curriculum_mode(curriculum_mode) == "custom_source":
         return
-    terms = find_gdpt2018_outdated_terms(text, subject=subject, grade=grade)
+    terms = find_gdpt2018_outdated_terms(
+        text, subject=subject, grade=grade, curriculum_version=curriculum_version
+    )
     if not terms:
         return
     prefix = f"{context_label}: " if context_label else ""
@@ -180,30 +257,41 @@ def validate_gdpt2018_text(
 
 
 def gdpt2018_prompt_guard(
-    curriculum_mode: Any = "gdpt2018", *, subject: str = "", grade: Any = None
+    curriculum_mode: Any = "gdpt2018",
+    *,
+    subject: str = "",
+    grade: Any = None,
+    curriculum_version: Any = "GDPT2018",
 ) -> str:
-    """Tạo chỉ dẫn prompt theo chế độ GDPT 2018 hoặc tài liệu giáo trình ngoài."""
+    """Tạo chỉ dẫn theo môn/lớp/phiên bản; không suy đoán giảm tải khi thiếu phạm vi."""
     mode = normalize_curriculum_mode(curriculum_mode)
     if mode == "custom_source":
         return (
             " CHẾ ĐỘ TÀI LIỆU NGOÀI SGK (custom_source): Giáo viên dùng giáo trình/tài liệu ngoài "
-            "(như Cambridge, IB hoặc tài liệu chuyên đề riêng) thay cho SGK KNTT/GDPT 2018. "
-            "Bám sát phạm vi chủ đề và tài liệu giáo viên đã cung cấp, "
-            "không ép gò bó theo SGK KNTT."
+            "(như Cambridge, IB hoặc tài liệu chuyên đề riêng) thay cho SGK GDPT 2018. "
+            "Bám sát phạm vi và tài liệu giáo viên đã cung cấp; "
+            "không áp quy tắc giảm tải GDPT 2018 lên nội dung của tài liệu riêng."
         )
-    grade_str = str(grade or "").strip()
-    math_note = (
-        " Đặc biệt với Toán lớp 12 GDPT 2018: TUYỆT ĐỐI KHÔNG ra câu hỏi hay lời giải về "
-        "số phức, số ảo, môđun số phức hoặc phương trình bậc hai trên tập số phức "
-        "(các nội dung đã bỏ)."
-        if _is_math_subject(subject) and (not grade_str or "12" in grade_str)
-        else " Với môn Toán GDPT 2018: TUYỆT ĐỐI KHÔNG dùng kiến thức cũ đã bỏ như số phức, số ảo."
-        if _is_math_subject(subject)
-        else ""
-    )
+    grade_num = _grade_number(grade)
+    version = _curriculum_version_key(curriculum_version)
+    is_explicit_math = bool(str(subject or "").strip()) and _is_math_subject(subject)
+    if is_explicit_math and grade_num == 12 and version == "GDPT2018":
+        return (
+            " BỘ LỌC CHƯƠNG TRÌNH GDPT 2018: Môn Toán, lớp 12, phiên bản GDPT2018. "
+            "Không đưa số phức, số ảo, môđun số phức hoặc phương trình bậc hai trên tập số phức "
+            "vào câu hỏi/lời giải theo chương trình này. Quy tắc được truy vết tới "
+            "Thông tư 32/2018/TT-BGDĐT, Phụ lục Chương trình môn Toán, Mục V – Lớp 12; "
+            "không suy rộng sang lớp hoặc môn khác."
+        )
+    if is_explicit_math and grade_num is None:
+        return (
+            " Chưa xác định được lớp học. Không tự áp dụng hoặc khẳng định nội dung giảm tải "
+            "theo lớp; chỉ dùng quy tắc khi đã xác định môn, lớp, phiên bản và văn bản đối chiếu."
+        )
     return (
-        " BỘ LỌC CHƯƠNG TRÌNH GDPT 2018: Chỉ dùng kiến thức thuộc Chương trình "
-        "GDPT 2018 hiện hành; không đưa nội dung cũ đã loại bỏ khỏi chương trình." + math_note
+        " BỘ LỌC CHƯƠNG TRÌNH: Chỉ dùng kiến thức đúng môn, lớp và phiên bản chương trình đã chọn. "
+        "Không tự suy đoán nội dung giảm tải/ngoài chương trình nếu chưa có văn bản đối chiếu "
+        "tương ứng."
     )
 
 

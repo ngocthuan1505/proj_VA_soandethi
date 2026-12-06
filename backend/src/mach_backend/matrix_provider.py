@@ -34,6 +34,8 @@ class CheckDraft(ContractModel):
 def anchors(job):
     choices = []
     for source in job.sources:
+        if source.sourceKind != "document_page":
+            continue
         for text in re.split(r"(?<=[.!?])\s+|\n+", source.text):
             text = text.strip()
             if 8 <= len(text) <= 1000:
@@ -45,8 +47,12 @@ def anchors(job):
                         quote=text,
                     )
                 )
-    if not choices and (job.sources or job.requireEvidence):
-        raise AIError("missing_evidence", "Chưa tách được đoạn nguồn phù hợp để ra câu.")
+    has_citable_source = any(source.sourceKind == "document_page" for source in job.sources)
+    if not choices and (has_citable_source or job.requireEvidence):
+        raise AIError(
+            "missing_evidence",
+            "Mục lục/YCCĐ chỉ định hướng; cần trang tài liệu thật để tạo trích dẫn.",
+        )
     return choices
 
 
@@ -57,6 +63,11 @@ class MatrixProvider:
 
     async def __call__(self, job):
         evidence = anchors(job)
+        if not evidence:
+            raise AIError(
+                "missing_evidence",
+                "Mục lục/YCCĐ chỉ định hướng phạm vi; cần trang tài liệu thật để tạo trích dẫn.",
+            )
         catalog = [{"id": i, "text": item.quote} for i, item in enumerate(evidence)]
         if isinstance(job, GenerateJob):
             if len(job.slots) != 1 or job.slots[0].type != "mcq":
