@@ -61,6 +61,23 @@ class MatrixRow(MatrixRowDetails, ContractModel):
         Field(min_length=3, max_length=4),
     ]
 
+    @field_validator("topic", "choiceGroup", "chapter", mode="before")
+    @classmethod
+    def _normalize_nfc_text_fields(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return unicodedata.normalize("NFC", value)
+        return value
+
+    @field_validator("requirements", mode="before")
+    @classmethod
+    def _normalize_nfc_requirements(cls, value: Any) -> Any:
+        if isinstance(value, (list, tuple)):
+            return tuple(
+                unicodedata.normalize("NFC", item) if isinstance(item, str) else item
+                for item in value
+            )
+        return value
+
     @field_validator("points", mode="before")
     @classmethod
     def _normalize_points_float(cls, value: Any) -> Any:
@@ -462,22 +479,85 @@ def matrix_slots(rows):
             else:
                 track_fixed[grp] = track_fixed.get(grp, 0) + n * p100
 
-    # Chia điểm phần tự động (ưu tiên bước 0,25 nếu tròn; nếu có điểm lẻ dùng bước 0,05 / 0,01)
-    auto_allocs: dict[str, tuple[int, int, int, int]] = {}
-    for grp_key in {"", *track_auto}:
-        auto_n = common_auto + (track_auto.get(grp_key, 0) if grp_key else 0)
-        if not auto_n:
-            continue
-        rem = 1000 - common_fixed - (track_fixed.get(grp_key, 0) if grp_key else 0)
+    all_tracks = sorted(set(track_fixed) | set(track_auto))
+
+    def _alloc_scores(auto_n: int, rem_p100: int) -> list[int]:
+        if auto_n <= 0:
+            return []
         unit = (
             25
-            if rem % 25 == 0 and rem >= auto_n * 25
-            else (5 if rem % 5 == 0 and rem >= auto_n * 5 else 1)
+            if rem_p100 % 25 == 0 and rem_p100 >= auto_n * 25
+            else (5 if rem_p100 % 5 == 0 and rem_p100 >= auto_n * 5 else 1)
         )
-        units = rem // unit
-        auto_allocs[grp_key] = (unit, units // auto_n, units % auto_n, 0)
+        units = rem_p100 // unit
+        base_u, extra_u = divmod(units, auto_n)
+        return [(base_u + (1 if i < extra_u else 0)) * unit for i in range(auto_n)]
 
-    auto_cursors: dict[str, int] = dict.fromkeys(auto_allocs, 0)
+    # Chia điểm phần tự động (ưu tiên bước 0,25 nếu tròn; nếu có điểm lẻ dùng bước 0,05 / 0,01)
+    scope_scores: dict[str, list[int]] = {}
+    if not all_tracks:
+        if common_auto > 0:
+            scope_scores[""] = _alloc_scores(common_auto, 1000 - common_fixed)
+    elif common_auto == 0:
+        for grp_key in all_tracks:
+            cnt = track_auto.get(grp_key, 0)
+            if cnt > 0:
+                rem = 1000 - common_fixed - track_fixed.get(grp_key, 0)
+                scope_scores[grp_key] = _alloc_scores(cnt, rem)
+    else:
+        fixed_only_tracks = [g for g in all_tracks if track_auto.get(g, 0) == 0]
+        if fixed_only_tracks:
+            common_target_p100 = 1000 - common_fixed - track_fixed.get(fixed_only_tracks[0], 0)
+            for grp_key in fixed_only_tracks[1:]:
+                if 1000 - common_fixed - track_fixed.get(grp_key, 0) != common_target_p100:
+                    raise AIError(
+                        "invalid_plan",
+                        f"Tổng điểm phần chung + nhánh '{grp_key}' phải đúng 10,00 điểm.",
+                    )
+            if common_target_p100 < common_auto * 5:
+                raise AIError("invalid_plan", "Tổng điểm cần đúng 10,00 điểm.")
+            scope_scores[""] = _alloc_scores(common_auto, common_target_p100)
+            for grp_key in all_tracks:
+                cnt = track_auto.get(grp_key, 0)
+                if cnt > 0:
+                    track_rem = (
+                        1000 - common_fixed - common_target_p100 - track_fixed.get(grp_key, 0)
+                    )
+                    if track_rem < cnt * 5:
+                        raise AIError(
+                            "invalid_plan",
+                            f"Tổng điểm phần chung + nhánh '{grp_key}' phải đúng 10,00 điểm.",
+                        )
+                    scope_scores[grp_key] = _alloc_scores(cnt, track_rem)
+        else:
+            ref = min(
+                all_tracks,
+                key=lambda g: (
+                    (1000 - common_fixed - track_fixed.get(g, 0)) / (common_auto + track_auto[g]),
+                    g,
+                ),
+            )
+            ref_rem = 1000 - common_fixed - track_fixed.get(ref, 0)
+            combined = _alloc_scores(common_auto + track_auto[ref], ref_rem)
+            common_scores = combined[:common_auto]
+            common_actual_p100 = sum(common_scores)
+            scope_scores[""] = common_scores
+            for grp_key in all_tracks:
+                cnt = track_auto.get(grp_key, 0)
+                if grp_key == ref:
+                    scope_scores[grp_key] = combined[common_auto:]
+                elif cnt > 0:
+                    track_rem = (
+                        1000 - common_fixed - common_actual_p100 - track_fixed.get(grp_key, 0)
+                    )
+                    if track_rem < cnt * 5:
+                        raise AIError(
+                            "invalid_plan",
+                            f"Tổng điểm phần chung + nhánh '{grp_key}' phải đúng 10,00 điểm.",
+                        )
+                    scope_scores[grp_key] = _alloc_scores(cnt, track_rem)
+
+    auto_cursors: dict[str, int] = dict.fromkeys(scope_scores, 0)
     slots: list[ExamSlot] = []
     for row in matrix:
         grp_raw = row.choiceGroup.strip() if row.choiceGroup and row.choiceGroup.strip() else None
@@ -494,11 +574,10 @@ def matrix_slots(rows):
             for _ in range(number):
                 p100 = _row_cell_p100(row, level)
                 if p100 is None:
-                    scope_key = grp_key if grp_key in auto_allocs else ""
-                    unit, base_u, extra_u, _ = auto_allocs[scope_key]
+                    scope_key = grp_key if grp_key in scope_scores else ""
                     idx = auto_cursors[scope_key]
                     auto_cursors[scope_key] = idx + 1
-                    p100 = (base_u + (1 if idx < extra_u else 0)) * unit
+                    p100 = scope_scores[scope_key][idx]
                 kwargs: dict[str, Any] = {
                     "type": row.type,
                     "topic": row.topic.strip(),
@@ -824,6 +903,104 @@ def _resolve_stacked_header(rows: list[list[str]], start: int) -> tuple[int, dic
     return best
 
 
+_TOTAL_ROW_ALIASES = frozenset({"tong", "tong cong", "tong so", "tong so cau", "tong cau", "total"})
+_POINTS_FOOTER_ALIASES = frozenset({"tong so diem", "tong diem", "so diem", "diem"})
+
+
+def _strip_point_unit(raw_text: str) -> str:
+    nfc = unicodedata.normalize("NFC", raw_text).strip()
+    return re.sub(r"\s*(?:điểm|diem)\s*$", "", nfc, flags=re.I).replace(",", ".")
+
+
+def _is_section_banner_text(norm_text: str) -> bool:
+    if not norm_text or norm_text in _TOTAL_ROW_ALIASES or norm_text in _POINTS_FOOTER_ALIASES:
+        return False
+    if norm_text.startswith(("ti le", "ty le")):
+        return False
+    return bool(
+        re.match(r"^(?:(?:[a-d]|[ivx]+|\d+)\s*[.):\-]\s*)?phan\b", norm_text)
+        or re.match(
+            r"^(?:(?:[a-d]|[ivx]+|\d+)\s*[.):\-]\s*)?"
+            r"(?:dinh huong|nhanh|tu chon|lua chon|phan rieng|phan chung|chuyen de tu chon)\b",
+            norm_text,
+        )
+        or re.match(
+            r"^(?:[ivx]+|\d+)\s*[.):]\s*"
+            r"(?:trac nghiem|nhieu lua chon|dung\s*[-/]?\s*sai|tra loi ngan|tu luan)\b",
+            norm_text,
+        )
+    )
+
+
+def _extract_banner_context(banner_text: str) -> tuple[QuestionType | None, str | None]:
+    nfc = unicodedata.normalize("NFC", banner_text).strip()
+    norm = normalized(nfc)
+
+    qtype_hint: QuestionType | None = None
+    has_mcq = "nhieu lua chon" in norm or "nhieu phuong an" in norm or "tnkq nlc" in norm
+    has_tf = "dung sai" in norm
+    has_short = "tra loi ngan" in norm or "tl ngan" in norm
+    has_essay = "tu luan" in norm and not has_short
+    qtype_candidates: list[tuple[bool, QuestionType]] = [
+        (has_mcq, "mcq"),
+        (has_tf, "truefalse"),
+        (has_short, "short"),
+        (has_essay, "essay"),
+    ]
+    matched_types: list[QuestionType] = [kind for flag, kind in qtype_candidates if flag]
+    if len(matched_types) == 1:
+        qtype_hint = matched_types[0]
+
+    branch_hint: str | None = None
+    has_branch_cue = any(
+        cue in norm for cue in ("dinh huong", "nhanh", "phan rieng", "rieng", "tu chon", "lua chon")
+    )
+    if (
+        any(tok in norm for tok in ("phan chung", "noi dung chung", "bat buoc"))
+        and not has_branch_cue
+    ) or (re.search(r"\bchung\b", norm) and not has_branch_cue and not qtype_hint):
+        branch_hint = ""
+    elif has_branch_cue:
+        parens = re.findall(r"\(([^()]{1,60})\)", nfc)
+        for p in parens:
+            p_norm = normalized(p)
+            if not p_norm or re.search(
+                r"(?:\d+\s*(?:cau|diem|%)|\bcau\b|\bdiem\b|bat buoc|tu chon|chung)",
+                p_norm,
+            ):
+                continue
+            branch_hint = p.strip()
+            break
+        if branch_hint is None:
+            cleaned = re.sub(r"\([^()]*\)", "", nfc).strip()
+            m = re.search(
+                r"(?:định\s+hướng|nhánh|phần\s+riêng|tự\s+chọn)\s*(?:\d+\s*)?[:\-–—]?\s*(.+)$",
+                cleaned,
+                flags=re.I,
+            )
+            if m:
+                candidate = m.group(1).strip(" .:-–—")
+                if ":" in candidate:
+                    candidate = candidate.split(":")[-1].strip()
+                if candidate and normalized(candidate) not in {"rieng", "tu chon", "lua chon"}:
+                    branch_hint = candidate[:80]
+
+    return qtype_hint, branch_hint
+
+
+def _detect_banner_row(row_cells: list[str]) -> tuple[str, QuestionType | None, str | None] | None:
+    unique_vals = {c.strip() for c in row_cells if c.strip()}
+    if len(unique_vals) != 1:
+        return None
+    banner_text = next(iter(unique_vals))
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", banner_text):
+        return None
+    if not _is_section_banner_text(normalized(banner_text)):
+        return None
+    qtype_hint, branch_hint = _extract_banner_context(banner_text)
+    return banner_text, qtype_hint, branch_hint
+
+
 def _body_merges_unsafe(
     rows: list[list[str]],
     header_end: int,
@@ -858,6 +1035,8 @@ def _body_merges_unsafe(
         m_cols = set(range(c0, c1 + 1))
         if merge["colspan"] > 1:
             row_cells = rows[r0] if r0 < len(rows) else []
+            if merge["rowspan"] == 1 and _detect_banner_row(row_cells) is not None:
+                continue
             topic_txt = " ".join(row_cells[tc].strip() for tc in topic_cols if tc < len(row_cells))
             norm_topic_txt = normalized(topic_txt)
             is_total_row = norm_topic_txt in {
@@ -927,12 +1106,25 @@ def _parse_single_table(
 
     body_end = header_end - 1
     result: list[dict[str, Any]] = []
+    seen_total_counts = False
+    current_qtype: QuestionType | None = None
+    current_branch: str = ""
     for row_idx in range(header_end, len(rows)):
         cells = rows[row_idx]
         if not any(c.strip() for c in cells):
             continue
-        body_end = row_idx
+        banner = None if seen_total_counts else _detect_banner_row(cells)
+        if banner is not None:
+            _, qtype_hint, branch_hint = banner
+            if qtype_hint is not None:
+                current_qtype = qtype_hint
+            if branch_hint is not None:
+                current_branch = branch_hint
+            body_end = row_idx
+            continue
         if len(cells) <= max_req_col:
+            if seen_total_counts:
+                break
             return None
 
         t_parts = [cells[c].strip() for c in topic_cols if cells[c].strip()]
@@ -941,28 +1133,65 @@ def _parse_single_table(
             topic = f"{t_parts[0]} - {u_parts[0]}"
         else:
             topic = (t_parts or u_parts or [""])[0]
+        norm_topic = normalized(topic)
+
+        if seen_total_counts:
+            if norm_topic in _POINTS_FOOTER_ALIASES or norm_topic.startswith(("ti le", "ty le")):
+                body_end = row_idx
+                continue
+            break
 
         values = [cells[positions[i]].strip() for i in range(len(positions))]
-        if normalized(topic) in {"tong", "tong cong", "tong so", "total"}:
-            if any(not re.fullmatch(r"\d+", n) for n in values) or [int(n) for n in values] != [
-                sum(r["targets"][i] for r in result) for i in range(len(positions))
-            ]:
+        if norm_topic in _TOTAL_ROW_ALIASES:
+            if any(not re.fullmatch(r"\d+", n) for n in values):
                 raise AIError(
                     "invalid_matrix",
                     "Dòng tổng không khớp số câu từng cột. Kiểm lại tệp ma trận.",
                 )
-            break
+            parsed_totals = tuple(int(n) for n in values)
+            tracks = sorted(
+                {
+                    (r.get("choiceGroup") or "").strip().casefold()
+                    for r in result
+                    if (r.get("choiceGroup") or "").strip()
+                }
+            )
+            accepted_totals = {
+                tuple(sum(r["targets"][i] for r in result) for i in range(len(positions)))
+            }
+            for trk in tracks:
+                accepted_totals.add(
+                    tuple(
+                        sum(
+                            r["targets"][i]
+                            for r in result
+                            if not (r.get("choiceGroup") or "").strip()
+                            or (r.get("choiceGroup") or "").strip().casefold() == trk
+                        )
+                        for i in range(len(positions))
+                    )
+                )
+            if parsed_totals not in accepted_totals:
+                raise AIError(
+                    "invalid_matrix",
+                    "Dòng tổng không khớp số câu từng cột. Kiểm lại tệp ma trận.",
+                )
+            body_end = row_idx
+            seen_total_counts = True
+            continue
         if not topic or any(not re.fullmatch(r"\d+", n) for n in values):
             return None
+        body_end = row_idx
         entry: dict[str, Any] = {"topic": topic, "targets": [int(n) for n in values]}
         if type_col is not None:
             kind = _norm_kind_token(cells[type_col])
             if kind not in _QUESTION_KIND_ALIASES:
                 return None
             entry["type"] = _QUESTION_KIND_ALIASES[kind]
+        elif current_qtype is not None:
+            entry["type"] = current_qtype
         if points_col is not None:
-            raw_pts = re.sub(r"\s*(?:điểm|diem)\s*$", "", cells[points_col].strip(), flags=re.I)
-            value = raw_pts.replace(",", ".")
+            value = _strip_point_unit(cells[points_col])
             if value:
                 if not re.fullmatch(r"\d+(?:\.\d{1,2})?", value):
                     return None
@@ -976,10 +1205,10 @@ def _parse_single_table(
                     entry["pointsQ4"] = int(dec * Decimal("4"))
                 else:
                     entry["points"] = float(dec)
-        if choice_col is not None and len(cells) > choice_col:
-            grp_val = cells[choice_col].strip()
-            if grp_val:
-                entry["choiceGroup"] = grp_val
+        if choice_col is not None and len(cells) > choice_col and cells[choice_col].strip():
+            entry["choiceGroup"] = cells[choice_col].strip()
+        elif current_branch:
+            entry["choiceGroup"] = current_branch
         result.append(entry)
 
     if not result:
@@ -1183,11 +1412,20 @@ def _parse_grouped_type_table(
     parsed_rows: list[dict[str, Any]] = []
     group_level_points: dict[tuple[int, int], Decimal] = {}
     seen_total_counts = False
+    matched_total_modes: list[str] = []
+    current_branch = ""
     body_end = header_end - 1
 
     for row_idx in range(header_end, len(rows)):
         cells = rows[row_idx]
         if not any(c.strip() for c in cells):
+            continue
+        banner = None if seen_total_counts else _detect_banner_row(cells)
+        if banner is not None:
+            _, _, branch_hint = banner
+            if branch_hint is not None:
+                current_branch = branch_hint
+            body_end = row_idx
             continue
         if len(cells) <= max_req_col:
             return None
@@ -1204,44 +1442,70 @@ def _parse_grouped_type_table(
 
         if norm_topic in {"tong so cau", "tong cau", "tong", "tong cong", "tong so", "total"}:
             body_end = row_idx
+            expected_g: dict[tuple[int, int], int] = {}
             for g_idx, grp in enumerate(type_groups):
-                g_pos = grp["positions"]
-                for lvl, col in sorted(g_pos.items()):
+                for lvl, col in sorted(grp["positions"].items()):
                     raw_val = cells[col].strip()
                     if raw_val and not re.fullmatch(r"\d+", raw_val):
                         raise AIError(
                             "invalid_matrix",
                             "Dòng tổng không khớp số câu từng cột. Kiểm lại tệp ma trận.",
                         )
-                    expected = int(raw_val) if raw_val else 0
-                    actual = sum(pr["groupCounts"][g_idx][lvl] for pr in parsed_rows)
-                    if expected != actual:
-                        raise AIError(
-                            "invalid_matrix",
-                            "Dòng tổng không khớp số câu từng cột. Kiểm lại tệp ma trận.",
-                        )
-            for t_grp in total_groups:
+                    expected_g[(g_idx, lvl)] = int(raw_val) if raw_val else 0
+            expected_t: dict[tuple[int, int], int] = {}
+            for t_idx, t_grp in enumerate(total_groups):
                 for lvl, col in sorted(t_grp["positions"].items()):
                     raw_val = cells[col].strip()
                     if not raw_val:
-                        expected = 0
+                        expected_t[(t_idx, lvl)] = 0
                     elif re.fullmatch(r"\d+", raw_val):
-                        expected = int(raw_val)
+                        expected_t[(t_idx, lvl)] = int(raw_val)
                     else:
                         raise AIError(
                             "invalid_matrix",
                             "Dòng tổng không khớp số câu từng cột. Kiểm lại tệp ma trận.",
                         )
-                    actual = sum(
-                        pr["groupCounts"][g_idx].get(lvl, 0)
+
+            tracks = sorted(
+                {
+                    pr["choiceGroup"].strip().casefold()
+                    for pr in parsed_rows
+                    if pr["choiceGroup"].strip()
+                }
+            )
+            modes_to_check = ["__raw__", *tracks]
+            matched_total_modes = []
+            for mode in modes_to_check:
+                subset = (
+                    parsed_rows
+                    if mode == "__raw__"
+                    else [
+                        pr
                         for pr in parsed_rows
+                        if not pr["choiceGroup"].strip()
+                        or pr["choiceGroup"].strip().casefold() == mode
+                    ]
+                )
+                ok_g = all(
+                    sum(pr["groupCounts"][g_idx][lvl] for pr in subset) == exp_val
+                    for (g_idx, lvl), exp_val in expected_g.items()
+                )
+                ok_t = all(
+                    sum(
+                        pr["groupCounts"][g_idx].get(lvl, 0)
+                        for pr in subset
                         for g_idx in range(len(type_groups))
                     )
-                    if expected != actual:
-                        raise AIError(
-                            "invalid_matrix",
-                            "Dòng tổng không khớp số câu từng cột. Kiểm lại tệp ma trận.",
-                        )
+                    == exp_val
+                    for (_t_idx, lvl), exp_val in expected_t.items()
+                )
+                if ok_g and ok_t:
+                    matched_total_modes.append(mode)
+            if not matched_total_modes:
+                raise AIError(
+                    "invalid_matrix",
+                    "Dòng tổng không khớp số câu từng cột. Kiểm lại tệp ma trận.",
+                )
             seen_total_counts = True
             continue
 
@@ -1249,8 +1513,7 @@ def _parse_grouped_type_table(
             body_end = row_idx
             for g_idx, grp in enumerate(type_groups):
                 for lvl, col in sorted(grp["positions"].items()):
-                    raw_pts = re.sub(r"\s*(?:điểm|diem)\s*$", "", cells[col].strip(), flags=re.I)
-                    val_str = raw_pts.replace(",", ".")
+                    val_str = _strip_point_unit(cells[col])
                     if not val_str:
                         continue
                     if not re.fullmatch(r"\d+(?:\.\d{1,2})?", val_str):
@@ -1293,7 +1556,9 @@ def _parse_grouped_type_table(
                     return None
 
         grp_val = (
-            cells[choice_col].strip() if choice_col is not None and len(cells) > choice_col else ""
+            cells[choice_col].strip()
+            if choice_col is not None and len(cells) > choice_col and cells[choice_col].strip()
+            else current_branch
         )
         parsed_rows.append(
             {"topic": topic[:160].strip(), "choiceGroup": grp_val, "groupCounts": row_counts}
@@ -1304,102 +1569,132 @@ def _parse_grouped_type_table(
     if _body_merges_unsafe(rows, header_end, body_end, spec, merges):
         return None
 
-    # Quy đổi điểm từng đơn vị (theo nhóm loại câu & mức độ) từ dòng Tổng số điểm nếu có
-    unit_p100_map: dict[tuple[int, int], int] = {}
-    for g_idx, grp in enumerate(type_groups):
-        for lvl in sorted(grp["positions"]):
-            total_cnt = sum(pr["groupCounts"][g_idx][lvl] for pr in parsed_rows)
-            if (g_idx, lvl) in group_level_points and total_cnt > 0:
-                total_p100 = round(group_level_points[(g_idx, lvl)] * 100)
-                if total_p100 <= 0 or total_p100 % total_cnt != 0:
-                    return None
-                unit_p100_map[(g_idx, lvl)] = total_p100 // total_cnt
+    tracks = sorted(
+        {pr["choiceGroup"].strip().casefold() for pr in parsed_rows if pr["choiceGroup"].strip()}
+    )
 
-    result: list[dict[str, Any]] = []
-    for pr in parsed_rows:
+    def _compute_unit_p100_map(mode: str) -> dict[tuple[int, int], int] | None:
+        unit_map: dict[tuple[int, int], int] = {}
         for g_idx, grp in enumerate(type_groups):
-            q_type: QuestionType = grp["kind"]
-            n_levels = len(grp["positions"])
-            counts = [pr["groupCounts"][g_idx][lvl] for lvl in range(n_levels)]
-            if sum(counts) == 0:
-                continue
-
-            is_sub_items = bool(grp["isSubItems"])
-            if not is_sub_items and q_type == "truefalse":
-                total_tf_units = sum(sum(r["groupCounts"][g_idx].values()) for r in parsed_rows)
-                tf_unit_pts = {
-                    unit_p100_map[(g_idx, lvl)]
-                    for lvl in range(n_levels)
-                    if (g_idx, lvl) in unit_p100_map
-                }
-                if total_tf_units % 4 == 0 and tf_unit_pts == {25}:
-                    is_sub_items = True
-
-            entry: dict[str, Any] = {"topic": pr["topic"], "type": q_type}
-            if pr["choiceGroup"]:
-                entry["choiceGroup"] = pr["choiceGroup"]
-
-            if q_type == "truefalse" and is_sub_items:
-                total_items = sum(counts)
-                if total_items % 4 != 0:
-                    return None
-                num_q = total_items // 4
-                expanded = [lvl for lvl, cnt in enumerate(counts) for _ in range(cnt)]
-                if num_q == 1:
-                    sub_tuples = [tuple(expanded)]
+            for lvl in sorted(grp["positions"]):
+                if (g_idx, lvl) not in group_level_points:
+                    continue
+                if mode == "__raw__":
+                    total_cnt = sum(pr["groupCounts"][g_idx][lvl] for pr in parsed_rows)
                 else:
-                    sub_tuples = [tuple(expanded[i::num_q]) for i in range(num_q)]
-                q_targets = [0] * n_levels
-                for st in sub_tuples:
-                    rep_lvl = max(0, min(n_levels - 1, round(sum(st) / 4)))
-                    q_targets[rep_lvl] += 1
-                entry["targets"] = q_targets
-                entry["subLevels"] = (
-                    list(sub_tuples[0]) if num_q == 1 else [list(s) for s in sub_tuples]
-                )
-                active_item_p100s = {
-                    unit_p100_map[(g_idx, lvl)]
-                    for lvl, cnt in enumerate(counts)
-                    if cnt > 0 and (g_idx, lvl) in unit_p100_map
-                }
-                if len(active_item_p100s) == 1:
-                    q_p100 = 4 * next(iter(active_item_p100s))
-                    entry.update(_p100_to_slot_kwargs(q_p100))
-                elif unit_p100_map and any(
-                    (g_idx, lvl) in unit_p100_map for lvl in range(n_levels)
-                ):
-                    q_p100_list = [
-                        sum(unit_p100_map.get((g_idx, item_lvl), 0) for item_lvl in st)
-                        for st in sub_tuples
-                    ]
-                    if len(set(q_p100_list)) == 1 and q_p100_list[0] > 0:
-                        entry.update(_p100_to_slot_kwargs(q_p100_list[0]))
-            else:
-                entry["targets"] = counts
-                active_p100s = {
-                    lvl: unit_p100_map[(g_idx, lvl)]
-                    for lvl, cnt in enumerate(counts)
-                    if cnt > 0 and (g_idx, lvl) in unit_p100_map
-                }
-                if active_p100s:
-                    distinct_vals = set(active_p100s.values())
-                    if len(distinct_vals) == 1:
-                        entry.update(_p100_to_slot_kwargs(next(iter(distinct_vals))))
-                    else:
-                        if all(v % 25 == 0 for v in distinct_vals):
-                            entry["pointsByLevelQ4"] = [
-                                (active_p100s[lvl] // 25) if lvl in active_p100s else None
-                                for lvl in range(4)
-                            ]
-                        else:
-                            entry["pointsByLevel"] = [
-                                round(active_p100s[lvl] / 100, 2) if lvl in active_p100s else None
-                                for lvl in range(4)
-                            ]
-            result.append(entry)
+                    total_cnt = sum(
+                        pr["groupCounts"][g_idx][lvl]
+                        for pr in parsed_rows
+                        if not pr["choiceGroup"].strip()
+                        or pr["choiceGroup"].strip().casefold() == mode
+                    )
+                    if total_cnt == 0 and tracks:
+                        per_trk = {
+                            sum(
+                                pr["groupCounts"][g_idx][lvl]
+                                for pr in parsed_rows
+                                if not pr["choiceGroup"].strip()
+                                or pr["choiceGroup"].strip().casefold() == trk
+                            )
+                            for trk in tracks
+                        }
+                        nonzero = [c for c in per_trk if c > 0]
+                        if len(nonzero) == 1:
+                            total_cnt = nonzero[0]
+                if total_cnt > 0:
+                    total_p100 = round(group_level_points[(g_idx, lvl)] * 100)
+                    if total_p100 <= 0 or total_p100 % total_cnt != 0:
+                        return None
+                    unit_map[(g_idx, lvl)] = total_p100 // total_cnt
+        return unit_map
 
-    if not result:
-        return None
+    def _build_entries(unit_p100_map: dict[tuple[int, int], int]) -> list[dict[str, Any]] | None:
+        built: list[dict[str, Any]] = []
+        for pr in parsed_rows:
+            for g_idx, grp in enumerate(type_groups):
+                q_type: QuestionType = grp["kind"]
+                n_levels = len(grp["positions"])
+                counts = [pr["groupCounts"][g_idx][lvl] for lvl in range(n_levels)]
+                if sum(counts) == 0:
+                    continue
+
+                is_sub_items = bool(grp["isSubItems"])
+                if not is_sub_items and q_type == "truefalse":
+                    total_tf_units = sum(sum(r["groupCounts"][g_idx].values()) for r in parsed_rows)
+                    tf_unit_pts = {
+                        unit_p100_map[(g_idx, lvl)]
+                        for lvl in range(n_levels)
+                        if (g_idx, lvl) in unit_p100_map
+                    }
+                    if total_tf_units % 4 == 0 and tf_unit_pts == {25}:
+                        is_sub_items = True
+
+                entry: dict[str, Any] = {"topic": pr["topic"], "type": q_type}
+                if pr["choiceGroup"]:
+                    entry["choiceGroup"] = pr["choiceGroup"]
+
+                if q_type == "truefalse" and is_sub_items:
+                    total_items = sum(counts)
+                    if total_items % 4 != 0:
+                        return None
+                    num_q = total_items // 4
+                    expanded = [lvl for lvl, cnt in enumerate(counts) for _ in range(cnt)]
+                    if num_q == 1:
+                        sub_tuples = [tuple(expanded)]
+                    else:
+                        sub_tuples = [tuple(expanded[i::num_q]) for i in range(num_q)]
+                    q_targets = [0] * n_levels
+                    for st in sub_tuples:
+                        rep_lvl = max(0, min(n_levels - 1, round(sum(st) / 4)))
+                        q_targets[rep_lvl] += 1
+                    entry["targets"] = q_targets
+                    entry["subLevels"] = (
+                        list(sub_tuples[0]) if num_q == 1 else [list(s) for s in sub_tuples]
+                    )
+                    active_item_p100s = {
+                        unit_p100_map[(g_idx, lvl)]
+                        for lvl, cnt in enumerate(counts)
+                        if cnt > 0 and (g_idx, lvl) in unit_p100_map
+                    }
+                    if len(active_item_p100s) == 1:
+                        q_p100 = 4 * next(iter(active_item_p100s))
+                        entry.update(_p100_to_slot_kwargs(q_p100))
+                    elif unit_p100_map and any(
+                        (g_idx, lvl) in unit_p100_map for lvl in range(n_levels)
+                    ):
+                        q_p100_list = [
+                            sum(unit_p100_map.get((g_idx, item_lvl), 0) for item_lvl in st)
+                            for st in sub_tuples
+                        ]
+                        if len(set(q_p100_list)) == 1 and q_p100_list[0] > 0:
+                            entry.update(_p100_to_slot_kwargs(q_p100_list[0]))
+                else:
+                    entry["targets"] = counts
+                    active_p100s = {
+                        lvl: unit_p100_map[(g_idx, lvl)]
+                        for lvl, cnt in enumerate(counts)
+                        if cnt > 0 and (g_idx, lvl) in unit_p100_map
+                    }
+                    if active_p100s:
+                        distinct_vals = set(active_p100s.values())
+                        if len(distinct_vals) == 1:
+                            entry.update(_p100_to_slot_kwargs(next(iter(distinct_vals))))
+                        else:
+                            if all(v % 25 == 0 for v in distinct_vals):
+                                entry["pointsByLevelQ4"] = [
+                                    (active_p100s[lvl] // 25) if lvl in active_p100s else None
+                                    for lvl in range(4)
+                                ]
+                            else:
+                                entry["pointsByLevel"] = [
+                                    round(active_p100s[lvl] / 100, 2)
+                                    if lvl in active_p100s
+                                    else None
+                                    for lvl in range(4)
+                                ]
+                built.append(entry)
+        return built
+
     metadata = _extract_docx_table_metadata(
         metadata_rows if metadata_rows is not None else rows, metadata_tables
     )
@@ -1409,10 +1704,61 @@ def _parse_grouped_type_table(
             f"Đọc số câu từ bảng tại máy ({metadata['minutes']} phút). "
             "Hãy đối chiếu tệp gốc trước khi xác nhận."
         )
-    checked = checked_matrix({"matrix": result, "notes": notes})
-    if metadata:
-        return {**checked, "metadata": metadata}
-    return checked
+
+    if not tracks or not group_level_points:
+        unit_p100_map = _compute_unit_p100_map("__raw__")
+        if unit_p100_map is None:
+            return None
+        result = _build_entries(unit_p100_map)
+        if not result:
+            return None
+        checked = checked_matrix({"matrix": result, "notes": notes})
+        if metadata:
+            return {**checked, "metadata": metadata}
+        return checked
+
+    sum_group_pts = sum(group_level_points.values(), Decimal("0"))
+    candidate_modes: list[str] = []
+    if matched_total_modes:
+        if (
+            "__raw__" in matched_total_modes
+            and len(matched_total_modes) == 1
+            and sum_group_pts != Decimal("10")
+        ):
+            ordered = ["__raw__", *tracks]
+        elif sum_group_pts == Decimal("10"):
+            ordered = [*[m for m in matched_total_modes if m != "__raw__"], *tracks, "__raw__"]
+        else:
+            ordered = [*matched_total_modes, *tracks, "__raw__"]
+    elif sum_group_pts == Decimal("10"):
+        ordered = [*tracks, "__raw__"]
+    else:
+        ordered = ["__raw__", *tracks]
+    for mode in ordered:
+        if mode not in candidate_modes:
+            candidate_modes.append(mode)
+
+    last_ai_error: AIError | None = None
+    any_built = False
+    for mode in candidate_modes:
+        unit_p100_map = _compute_unit_p100_map(mode)
+        if unit_p100_map is None:
+            continue
+        result = _build_entries(unit_p100_map)
+        if not result:
+            continue
+        any_built = True
+        try:
+            checked = checked_matrix({"matrix": result, "notes": notes})
+        except AIError as exc:
+            last_ai_error = exc
+            continue
+        if metadata:
+            return {**checked, "metadata": metadata}
+        return checked
+    if last_ai_error is not None and any_built:
+        raise last_ai_error
+    return None
 
 
 def _is_secondary_spec_table(table: dict[str, Any]) -> bool:
@@ -1429,8 +1775,36 @@ def _is_secondary_spec_table(table: dict[str, Any]) -> bool:
     return False
 
 
+def _clean_table(rows: Any) -> Any:
+    """Chuẩn hóa NFC cho toàn bộ ô bảng trước khi phân tích tiêu đề và dữ liệu."""
+    if isinstance(rows, ParsedGrid):
+        cleaned_rows = [[unicodedata.normalize("NFC", str(cell)) for cell in row] for row in rows]
+        cleaned_tables = [
+            {
+                **tbl,
+                "rows": [
+                    [unicodedata.normalize("NFC", str(cell)) for cell in row]
+                    for row in (tbl.get("rows") or [])
+                ],
+            }
+            for tbl in rows.tables
+        ]
+        return ParsedGrid(
+            cleaned_rows,
+            merges=rows.merges,
+            tables=cleaned_tables,
+            has_xml_table=rows.has_xml_table,
+        )
+    cleaned = [[unicodedata.normalize("NFC", str(cell)) for cell in row] for row in rows]
+    merges = getattr(rows, "merges", None)
+    if merges is not None:
+        return ParsedGrid(cleaned, merges=merges)
+    return cleaned
+
+
 def parse_table(rows):
     """Đọc bảng ma trận (header tối đa 3 tầng); từ chối nếu gộp ô thân bảng mơ hồ."""
+    rows = _clean_table(rows)
     if isinstance(rows, ParsedGrid) and rows.tables:
         matrix_candidates: list[dict[str, Any]] = []
         for tbl in rows.tables:
@@ -1794,6 +2168,93 @@ def _parse_xlsx_sheets(z: zipfile.ZipFile) -> ParsedGrid:
     return ParsedGrid(all_rows, merges=all_merges, tables=tables)
 
 
+_MD_SEPARATOR_RE = re.compile(r"\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?")
+_HEADER_LINE_SIGNAL_TOKENS = (
+    "nhan biet",
+    "thong hieu",
+    "van dung",
+    "chu de",
+    "noi dung",
+    "chuong",
+    "loai cau",
+    "dang cau",
+)
+
+
+def _is_markdown_separator_line(line: str) -> bool:
+    stripped = line.strip()
+    return bool(stripped and _MD_SEPARATOR_RE.fullmatch(stripped))
+
+
+def _split_markdown_pipe_line(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|") and not stripped.endswith(r"\|"):
+        stripped = stripped[:-1]
+    parts = re.split(r"(?<!\\)\|", stripped)
+    return [part.replace(r"\|", "|").strip() for part in parts]
+
+
+def _parse_delimited_text_rows(text: str, *, ext: str = "") -> list[list[str]]:
+    nfc_text = unicodedata.normalize("NFC", text)
+    raw_lines = [line for line in nfc_text.splitlines() if line.strip()]
+    if not raw_lines:
+        return []
+
+    has_md_sep = any(_is_markdown_separator_line(line) for line in raw_lines)
+    pipe_lines = sum(1 for line in raw_lines if line.count("|") >= 2)
+    if (
+        has_md_sep
+        or pipe_lines >= 2
+        or (ext == ".md" and sum(1 for line in raw_lines if "|" in line) >= 2)
+    ):
+        md_rows: list[list[str]] = []
+        for line in raw_lines:
+            if _is_markdown_separator_line(line):
+                continue
+            if "|" in line:
+                md_rows.append(_split_markdown_pipe_line(line))
+        return md_rows
+
+    if ext == ".tsv":
+        delimiter = "\t"
+    else:
+        header_line = next(
+            (
+                line
+                for line in raw_lines[:40]
+                if any(d in line for d in ("\t", ";", ","))
+                and any(tok in normalized(line) for tok in _HEADER_LINE_SIGNAL_TOKENS)
+            ),
+            None,
+        )
+        if header_line is None:
+            header_line = next(
+                (line for line in raw_lines[:40] if any(d in line for d in ("\t", ";", ","))),
+                raw_lines[0],
+            )
+        if "\t" in header_line:
+            delimiter = "\t"
+        elif ";" in header_line:
+            delimiter = ";"
+        elif "," in header_line:
+            delimiter = ","
+        elif "\t" in nfc_text:
+            delimiter = "\t"
+        elif ";" in nfc_text:
+            delimiter = ";"
+        else:
+            delimiter = ","
+    return [list(r) for r in csv.reader(io.StringIO(nfc_text), delimiter=delimiter)]
+
+
+def _decode_text_bytes(data: bytes) -> str:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return unicodedata.normalize("NFC", data.decode("utf-16"))
+    return unicodedata.normalize("NFC", data.decode("utf-8-sig"))
+
+
 def decode_file(name, data_url):
     if (
         not isinstance(name, str)
@@ -1823,9 +2284,8 @@ def decode_file(name, data_url):
     rows: list[list[str]] = []
     try:
         if ext in {".csv", ".tsv", ".txt", ".md"}:
-            text = data.decode("utf-8-sig")
-            delimiter = "\t" if "\t" in text else ";" if ";" in text.splitlines()[0] else ","
-            rows = [list(r) for r in csv.reader(io.StringIO(text), delimiter=delimiter)]
+            text = _decode_text_bytes(data)
+            rows = _parse_delimited_text_rows(text, ext=ext)
         elif ext in {".docx", ".xlsx"}:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 if (
@@ -1905,7 +2365,7 @@ async def read_matrix(request, call):
         text = request.get("text", "")
         if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT:
             raise AIError("invalid_document", "Chọn tệp hoặc văn bản ma trận tối đa 40.000 ký tự.")
-        rows = [re.split(r"\t|\s*\|\s*", line.strip().strip("|")) for line in text.splitlines()]
+        rows = _parse_delimited_text_rows(text)
         result = parse_table(rows)
     if result:
         extra = {"manualEditSuggested": True} if result.get("warnings") else {}
