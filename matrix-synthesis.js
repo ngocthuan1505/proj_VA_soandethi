@@ -520,6 +520,8 @@ export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fe
    if(error?.name==='AbortError'||signal?.aborted)throw error;
    streamErrored=true;
    onDisconnect?.({attempt,lastEventId,error});
+  }finally{
+   try{await reader?.cancel?.();}catch{}
   }
   if(completed)break;
   if(!streamErrored&&attempt<maxReconnects&&!signal?.aborted){
@@ -694,17 +696,21 @@ export async function streamAutoCreateExam(examId,payload,{fetchImpl=fetch,signa
    if(rec.type==='early_stopped')completeData={...rec.data,status:'early_stopped'};
   }
  };
- while(true){
-  const {value,done}=await reader.read();
-  if(done)break;
-  buffer+=decoder.decode(value,{stream:true});
-  const parsed=parseAutoCreateSse(buffer);
-  buffer=parsed.rest;
-  handleRecords(parsed.records);
- }
- if(buffer.trim()){
-  const parsed=parseAutoCreateSse(buffer+'\n\n');
-  handleRecords(parsed.records);
+ try{
+  while(true){
+   const {value,done}=await reader.read();
+   if(done)break;
+   buffer+=decoder.decode(value,{stream:true});
+   const parsed=parseAutoCreateSse(buffer);
+   buffer=parsed.rest;
+   handleRecords(parsed.records);
+  }
+  if(buffer.trim()){
+   const parsed=parseAutoCreateSse(buffer+'\n\n');
+   handleRecords(parsed.records);
+  }
+ }finally{
+  try{await reader?.cancel?.();}catch{}
  }
  if(!completeData)throw new Error('Kết nối bị ngắt trước khi hoàn tất bộ đề.');
  return completeData;
