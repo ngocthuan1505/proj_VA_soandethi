@@ -44,38 +44,69 @@ type Answer = Choice | ShortAnswer | tuple[bool, bool, bool, bool] | None
 PointsQ4 = Annotated[int, Field(ge=1, le=40)]
 EvidenceList = Annotated[tuple[Evidence, ...], Field(max_length=12)]
 
-_OUTDATED_GDPT2018_MATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "phương trình bậc hai trên tập số phức",
-        re.compile(
+CURRICULUM_REDUCTION_RULES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "gdpt2018-math-complex-quadratic",
+        "subject": "Toán",
+        "grades": (12,),
+        "programVersion": "GDPT-2018",
+        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
+        "label": "phương trình bậc hai trên tập số phức",
+        "pattern": re.compile(
             r"\b(?:phương\s+trình\s+bậc\s+hai\s+(?:với\s+hệ\s+số\s+thực\s+)?trên\s+tập"
             r"(?:\s+hợp)?\s+số\s+phức|phuong\s+trinh\s+bac\s+hai\s+tren\s+tap(?:\s+hop)?\s+so\s+phuc)\b",
             re.IGNORECASE,
         ),
-    ),
-    (
-        "môđun số phức",
-        re.compile(
+    },
+    {
+        "id": "gdpt2018-math-complex-modulus",
+        "subject": "Toán",
+        "grades": (12,),
+        "programVersion": "GDPT-2018",
+        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
+        "label": "môđun số phức",
+        "pattern": re.compile(
             r"\b(?:mô[\s-]*đun|modun|module)\s+(?:của\s+)?số\s+phức\b|"
             r"\b(?:mo[\s-]*dun|modun)\s+(?:cua\s+)?so\s+phuc\b",
             re.IGNORECASE,
         ),
-    ),
-    (
-        "số phức liên hợp",
-        re.compile(r"\b(?:số\s+phức\s+liên\s+hợp|so\s+phuc\s+lien\s+hop)\b", re.IGNORECASE),
-    ),
-    (
-        "số phức",
-        re.compile(r"\b(?:số\s+phức(?!\s+tạp)|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
-    ),
-    (
-        "số ảo",
-        re.compile(
+    },
+    {
+        "id": "gdpt2018-math-complex-conjugate",
+        "subject": "Toán",
+        "grades": (12,),
+        "programVersion": "GDPT-2018",
+        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
+        "label": "số phức liên hợp",
+        "pattern": re.compile(
+            r"\b(?:số\s+phức\s+liên\s+hợp|so\s+phuc\s+lien\s+hop)\b", re.IGNORECASE
+        ),
+    },
+    {
+        "id": "gdpt2018-math-complex-number",
+        "subject": "Toán",
+        "grades": (12,),
+        "programVersion": "GDPT-2018",
+        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
+        "label": "số phức",
+        "pattern": re.compile(r"\b(?:số\s+phức(?!\s+tạp)|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
+    },
+    {
+        "id": "gdpt2018-math-imaginary-number",
+        "subject": "Toán",
+        "grades": (12,),
+        "programVersion": "GDPT-2018",
+        "referenceDoc": "Thông tư 32/2018/TT-BGDĐT Chương trình GDPT môn Toán",
+        "label": "số ảo",
+        "pattern": re.compile(
             r"\b(?:số\s+ảo|đơn\s+vị\s+ảo|phần\s+ảo|so\s+ao|don\s+vi\s+ao)\b",
             re.IGNORECASE,
         ),
-    ),
+    },
+)
+
+_OUTDATED_GDPT2018_MATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (str(rule["label"]), rule["pattern"]) for rule in CURRICULUM_REDUCTION_RULES
 )
 
 _CHECK_SOLVER_META_LOCK = threading.Lock()
