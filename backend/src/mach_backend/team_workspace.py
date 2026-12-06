@@ -353,30 +353,58 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                         target = "/login"
                     await RedirectResponse(target)(scope, receive, send)
                     return
-                candidate = (ROOT / path.lstrip("/")).resolve()
-                relative = candidate.relative_to(ROOT) if candidate.is_relative_to(ROOT) else None
-                allowed = relative and (
-                    (len(relative.parts) == 1 and candidate.suffix in {".js", ".css"})
-                    or (
-                        relative.parts[0] == "assets"
-                        and candidate.suffix
-                        in {
-                            ".js",
-                            ".mjs",
-                            ".css",
-                            ".svg",
-                            ".woff",
-                            ".woff2",
-                            ".ttf",
-                            ".png",
-                            ".json",
-                        }
+                rel_raw = path.lstrip("/")
+                candidate: Path | None = None
+                relative: Path | None = None
+                if rel_raw and not any(ord(ch) < 32 or ch in '\\:<>"|?*' for ch in rel_raw):
+                    parts = [part for part in rel_raw.split("/") if part and part != "."]
+                    if parts and not any(
+                        part == ".." or part.endswith((".", " ")) for part in parts
+                    ):
+                        try:
+                            root_base = ROOT.resolve()
+                            cur = ROOT
+                            has_link = False
+                            for part in parts:
+                                cur = cur / part
+                                if cur.is_symlink() or cur.is_junction():
+                                    has_link = True
+                                    break
+                            if not has_link:
+                                resolved = cur.resolve()
+                                if resolved.is_relative_to(root_base) and resolved.is_file():
+                                    candidate = resolved
+                                    relative = resolved.relative_to(root_base)
+                        except (OSError, ValueError):
+                            candidate = None
+                            relative = None
+                allowed = (
+                    relative is not None
+                    and candidate is not None
+                    and len(relative.parts) >= 1
+                    and (
+                        (len(relative.parts) == 1 and candidate.suffix in {".js", ".css"})
+                        or (
+                            relative.parts[0] == "assets"
+                            and candidate.suffix
+                            in {
+                                ".js",
+                                ".mjs",
+                                ".css",
+                                ".svg",
+                                ".woff",
+                                ".woff2",
+                                ".ttf",
+                                ".png",
+                                ".json",
+                            }
+                        )
+                        or relative.as_posix() == "assets/exam-room.html"
                     )
-                    or relative.as_posix() == "assets/exam-room.html"
                 )
                 response = (
                     FileResponse(candidate, media_type=EXPLICIT_MEDIA_TYPES.get(candidate.suffix))
-                    if allowed and candidate.is_file()
+                    if allowed and candidate is not None
                     else JSONResponse({"error": "Không tìm thấy."}, 404)
                 )
                 await response(scope, receive, send)

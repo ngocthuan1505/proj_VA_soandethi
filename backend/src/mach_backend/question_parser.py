@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from math import isfinite
 from typing import Any
 
@@ -34,7 +35,7 @@ _ANY_MARKER_RE = re.compile(r"\[\[HINH:[\w-]+\]\]")
 _END_MARKER_RE = re.compile(r"[—-]\s*Hết\s*[—-][\s\S]*$", re.IGNORECASE)
 _POINTS_RE = re.compile(r"^\((-?\d+(?:[.,]\d+)?)\s*(?:điểm|đ)\)[.:]?\s*")
 _OPTION_BOUNDARY = r"(?:^|\n[^\S\r\n]*|\t+|[^\S\r\n]{2,})"
-_OPTION_SPLIT_RE = re.compile(rf"{_OPTION_BOUNDARY}([A-F])[.)][^\S\r\n]*")
+_OPTION_SPLIT_RE = re.compile(rf"{_OPTION_BOUNDARY}\*?([A-F])[.)][^\S\r\n]*")
 _TRUEFALSE_SPLIT_RE = re.compile(rf"{_OPTION_BOUNDARY}([a-d])[.)][^\S\r\n]*")
 _OCR_UNCERTAIN_RE = re.compile(r"\[(?:không|chưa)\s+rõ[^\]]*\]|\ufffd", re.IGNORECASE)
 _BARE_ENV_TOKEN_RE = re.compile(r"\\(?P<environment>begin|end)\s*\{(?P<name>[^{}]+)\}|\\[\s\S]")
@@ -54,6 +55,12 @@ class ParsePageInput(BaseModel):
     number: int = Field(ge=1, le=5000)
     text: str = Field(default="", max_length=MAX_PARSE_TEXT)
     images: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    needsOCR: bool | None = None
+    needsReview: bool | None = None
+    method: str | None = None
+    title: str | None = None
+    uncertain: bool | None = None
+    optionMarks: list[dict[str, Any]] | None = None
 
     @field_validator("number", mode="before")
     @classmethod
@@ -70,6 +77,7 @@ class ParseQuestionsRequest(BaseModel):
     images: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     page: int | None = Field(default=None, ge=1, le=5000)
     pages: list[ParsePageInput] | None = Field(default=None, max_length=MAX_PARSE_PAGES)
+    optionMarks: list[dict[str, Any]] | None = None
 
     @field_validator("page", mode="before")
     @classmethod
@@ -335,6 +343,110 @@ def _add_issue(
     warnings.append(message)
 
 
+def _normalize_text_and_option_marks(
+    raw_text: str,
+    option_marks: Any,
+) -> tuple[str, dict[int, dict[str, Any]]]:
+    """Chuẩn hóa BOM/NFC cho văn bản đầu vào và dịch offset `optionMarks` tương ứng."""
+    stripped = raw_text.lstrip("\ufeff")
+    bom_len = len(raw_text) - len(stripped)
+    normalized = unicodedata.normalize("NFC", stripped)
+    marks_by_offset: dict[int, dict[str, Any]] = {}
+    if not isinstance(option_marks, list):
+        return normalized, marks_by_offset
+    same_after_bom = normalized == stripped
+    for entry in option_marks:
+        if not isinstance(entry, dict):
+            continue
+        offset = entry.get("offset")
+        if isinstance(offset, bool) or not isinstance(offset, int):
+            continue
+        mid = offset - bom_len
+        if mid < 0 or mid > len(stripped):
+            continue
+        new_offset = mid if same_after_bom else len(unicodedata.normalize("NFC", stripped[:mid]))
+        marks_by_offset[new_offset] = entry
+    return normalized, marks_by_offset
+
+
+def _strip_text_with_indices(text: str, indices: list[int]) -> tuple[str, list[int]]:
+    if not text:
+        return "", []
+    start = 0
+    end = len(text)
+    while start < end and text[start].isspace():
+        start += 1
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    return text[start:end], indices[start:end]
+
+
+def _remove_markers_with_indices(text: str, indices: list[int]) -> tuple[str, list[int]]:
+    if not _ANY_MARKER_RE.search(text):
+        return text, indices
+    kept_parts: list[str] = []
+    kept_indices: list[int] = []
+    last = 0
+    for match in _ANY_MARKER_RE.finditer(text):
+        if match.start() > last:
+            kept_parts.append(text[last : match.start()])
+            kept_indices.extend(indices[last : match.start()])
+        last = match.end()
+    if last < len(text):
+        kept_parts.append(text[last:])
+        kept_indices.extend(indices[last:])
+    return "".join(kept_parts), kept_indices
+
+
+def _norm_mark_color(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip().lstrip("#").upper()
+    if not cleaned or cleaned in {"AUTO", "000000"}:
+        return None
+    return cleaned
+
+
+def _infer_mcq_answer(option_signals: list[tuple[bool, dict[str, Any]]]) -> int | None:
+    """Suy đáp án duy nhất theo ưu tiên `*` > underline > highlight > color > bold."""
+    starred = [idx for idx, (has_star, _) in enumerate(option_signals) if has_star]
+    if starred:
+        return starred[0] if len(starred) == 1 else None
+
+    underlined = [
+        idx for idx, (_, mark) in enumerate(option_signals) if bool(mark.get("underline"))
+    ]
+    if underlined:
+        return underlined[0] if len(underlined) == 1 else None
+
+    highlighted = [
+        idx for idx, (_, mark) in enumerate(option_signals) if bool(mark.get("highlight"))
+    ]
+    if highlighted:
+        return highlighted[0] if len(highlighted) == 1 else None
+
+    colors = [_norm_mark_color(mark.get("color")) for _, mark in option_signals]
+    colored = [idx for idx, color in enumerate(colors) if color is not None]
+    if colored:
+        if len(colored) == 1:
+            return colored[0]
+        if len(colored) == len(option_signals) >= 3:
+            distinct = {color for color in colors if color is not None}
+            unique = [
+                idx
+                for idx, color in enumerate(colors)
+                if color is not None and colors.count(color) == 1
+            ]
+            if len(unique) == 1 and len(distinct) == 2:
+                return unique[0]
+        return None
+
+    bolded = [idx for idx, (_, mark) in enumerate(option_signals) if bool(mark.get("bold"))]
+    if bolded:
+        return bolded[0] if len(bolded) == 1 else None
+    return None
+
+
 def _parse_single_text(
     raw_text: str,
     raw_images: Any,
@@ -342,16 +454,23 @@ def _parse_single_text(
     page: int | None,
     seen_numbers: set[tuple[str, int]],
     issues: list[dict[str, Any]],
+    option_marks: Any = None,
 ) -> list[dict[str, Any]]:
     safe_images = _sanitize_images(raw_images)
-    source = _ANSWER_SECTION_RE.split(raw_text, maxsplit=1)[0]
-    blocks = [
-        item.strip()
-        for item in _BLOCK_SPLIT_RE.split(source)
-        if item.strip() and _BLOCK_START_RE.match(item.strip())
-    ]
+    normalized_text, marks_by_offset = _normalize_text_and_option_marks(raw_text, option_marks)
+    source = _ANSWER_SECTION_RE.split(normalized_text, maxsplit=1)[0]
+    blocks: list[tuple[str, int]] = []
+    pos = 0
+    for raw_item in _BLOCK_SPLIT_RE.split(source):
+        raw_start = pos
+        pos += len(raw_item)
+        l_pad = len(raw_item) - len(raw_item.lstrip())
+        r_pad = len(raw_item.rstrip())
+        trimmed = raw_item[l_pad:r_pad]
+        if trimmed and _BLOCK_START_RE.match(trimmed):
+            blocks.append((trimmed, raw_start + l_pad))
     parsed: list[dict[str, Any]] = []
-    for block in blocks:
+    for block, block_origin in blocks:
         header = _BLOCK_START_RE.match(block)
         assert header is not None
         kind_word = header.group(1)
@@ -380,15 +499,27 @@ def _parse_single_text(
             for im in safe_images
             if im["marker"] in block
         ]
-        body = _HEADER_STRIP_RE.sub("", block)
-        body = _ANY_MARKER_RE.sub("", body)
-        body = _END_MARKER_RE.sub("", body).strip()
+        body_indices = [block_origin + offset for offset in range(len(block))]
+        header_match = _HEADER_STRIP_RE.match(block)
+        if header_match:
+            body = block[header_match.end() :]
+            body_indices = body_indices[header_match.end() :]
+        else:
+            body = block
+        body, body_indices = _remove_markers_with_indices(body, body_indices)
+        end_match = _END_MARKER_RE.search(body)
+        if end_match:
+            body = body[: end_match.start()]
+            body_indices = body_indices[: end_match.start()]
+        body, body_indices = _strip_text_with_indices(body, body_indices)
 
         points: float | None = None
         points_match = _POINTS_RE.match(body)
         if points_match:
             points = float(points_match.group(1).replace(",", "."))
-            body = body[points_match.end() :].strip()
+            body, body_indices = _strip_text_with_indices(
+                body[points_match.end() :], body_indices[points_match.end() :]
+            )
             units = points * 20
             if not isfinite(units) or units <= 0 or abs(round(units) - units) > 1e-6:
                 _add_issue(
@@ -485,6 +616,20 @@ def _parse_single_text(
             }
             if is_truefalse:
                 item.update(truthValues=[None] * 4, answerKnown=False)
+            else:
+                option_signals: list[tuple[bool, dict[str, Any]]] = []
+                for match in option_matches:
+                    label_pos = match.start(1)
+                    has_star = label_pos > 0 and body[label_pos - 1] == "*"
+                    norm_offset = body_indices[label_pos]
+                    mark = marks_by_offset.get(norm_offset)
+                    if mark and mark.get("label") and mark["label"] != match[1]:
+                        mark = None
+                    option_signals.append((has_star, mark or {}))
+                inferred_answer = _infer_mcq_answer(option_signals)
+                if inferred_answer is not None:
+                    item["answer"] = inferred_answer
+                    item["answerKnown"] = True
 
         if not stem.strip():
             needs_review = True
@@ -533,6 +678,7 @@ def parse_questions_with_diagnostics(
     *,
     page: int | None = None,
     pages: list[dict[str, Any]] | None = None,
+    option_marks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Tách câu hỏi theo cấu trúc legacy và trả kèm chẩn đoán chi tiết từng trang/câu."""
     seen_numbers: set[tuple[str, int]] = set()
@@ -551,6 +697,7 @@ def parse_questions_with_diagnostics(
                     page=page_num,
                     seen_numbers=seen_numbers,
                     issues=issues,
+                    option_marks=entry.get("optionMarks"),
                 )
             )
     else:
@@ -561,6 +708,7 @@ def parse_questions_with_diagnostics(
                 page=page,
                 seen_numbers=seen_numbers,
                 issues=issues,
+                option_marks=option_marks,
             )
         )
 
@@ -606,4 +754,5 @@ def install_question_parser(app: FastAPI) -> None:
             body.images,
             page=body.page,
             pages=pages_payload,
+            option_marks=body.optionMarks,
         )
