@@ -32,7 +32,11 @@ from mach_backend.ai_safety import (
     redact_secrets,
 )
 from mach_backend.ai_service import OllamaProvider
-from mach_backend.deepseek_model import current_official_model, is_valid_gateway_model
+from mach_backend.deepseek_model import (
+    FLASH_ONLY_MODEL,
+    current_official_model,
+    is_valid_gateway_model,
+)
 from mach_backend.gemini_model import (
     _VERTEX_DISABLED_KEY_HASHES,
     GEMINI_ENDPOINT,
@@ -127,6 +131,13 @@ def hydrate_provider_from_secrets_env(
             valid_backups = tuple(m for m in raw_backups if is_valid_gateway_model(m))[:12]
             if valid_backups:
                 provider.deepseek_backup_models = valid_backups
+        if loaded.get("gatewayFastModel") == FLASH_ONLY_MODEL:
+            if not loaded.get("gatewayProModel"):
+                provider.deepseek_reasoner_model = FLASH_ONLY_MODEL
+            if not loaded.get("gatewayCrossModel"):
+                provider.deepseek_cross_model = ""
+            if not loaded.get("gatewayBackupModels"):
+                provider.deepseek_backup_models = ()
         sess_limit = loaded.get("gatewaySessionLimitUsd")
         total_limit = loaded.get("gatewayTotalLimitUsd")
         if isinstance(total_limit, float):
@@ -286,6 +297,8 @@ def install_poc_connections(app: FastAPI, provider: AgentGeneration):
         and not os.environ.get("PYTEST_CURRENT_TEST")
         and provider.agy_available
         and provider.provider_name == "ollama"
+        and not provider.deepseek_key
+        and not (provider.gemini_key and provider.gemini_free_tier)
     ):
         provider.provider_name = "agy"
         provider.review_provider_name = "agy"
@@ -389,6 +402,8 @@ def _parse_deepseek_config(
         raw_url = deepseek["url"]
         if raw_url == "":
             ds_url = DEEPSEEK_BASE
+        elif isinstance(raw_url, str) and raw_url.strip() == "[cổng riêng đã cấu hình]":
+            pass
         else:
             try:
                 ds_url = normalize_openai_base_url(raw_url)
@@ -432,6 +447,23 @@ def _parse_deepseek_config(
         if len(validated) > 12:
             raise HTTPException(400, "Tối đa 12 model dự phòng cho cổng API.")
         ds_backups = tuple(validated)
+
+    raw_reasoner = deepseek.get("reasonerModel")
+    reasoner_blank_or_omitted = (
+        "reasonerModel" not in deepseek
+        or raw_reasoner is None
+        or (isinstance(raw_reasoner, str) and not raw_reasoner.strip())
+    )
+    if (
+        ds_model == FLASH_ONLY_MODEL
+        and reasoner_blank_or_omitted
+        and (
+            "model" in deepseek
+            or (isinstance(raw_reasoner, str) and not raw_reasoner.strip())
+            or ds_reasoner == "deepseek-reasoner"
+        )
+    ):
+        ds_reasoner = FLASH_ONLY_MODEL
 
     deepseek_key = getattr(provider, "deepseek_key", "")
     if deepseek.get("clearKey") is True:
@@ -1133,6 +1165,31 @@ async def _probe_agy_health(state: dict[str, Any], agy_runner: Any = None) -> di
     }
 
 
+def _extract_gateway_error_detail(resp: httpx.Response, secret_list: list[str]) -> str:
+    detail = ""
+    try:
+        err_json = resp.json()
+        if isinstance(err_json, Mapping):
+            err_obj = err_json.get("error")
+            if isinstance(err_obj, Mapping):
+                detail = str(err_obj.get("message") or err_obj.get("detail") or "").strip()
+            elif isinstance(err_obj, str):
+                detail = err_obj.strip()
+            if not detail:
+                detail = str(err_json.get("message") or err_json.get("detail") or "").strip()
+    except (ValueError, TypeError, AttributeError):
+        detail = ""
+    if not detail:
+        try:
+            raw_text = (resp.text or "").strip()
+        except (AttributeError, UnicodeDecodeError):
+            raw_text = ""
+        detail = re.sub(r"\s+", " ", raw_text).strip()
+    if len(detail) > 220:
+        detail = detail[:217].rstrip() + "..."
+    return str(redact_secrets(detail, secret_list)) if detail else ""
+
+
 def _deepseek_error_message(status_code: int) -> tuple[str, str]:
     if status_code == 401:
         return (
@@ -1179,48 +1236,78 @@ async def _probe_deepseek_health(
         }
     try:
         headers = {"Authorization": f"Bearer {ds_key}"}
-        if payload and payload.get("testChat"):
+        requested_model = current_official_model(
+            str((payload or {}).get("model") or state["dsModel"]), ds_url
+        )
+        is_test_chat = bool(payload and payload.get("testChat"))
+        if is_test_chat:
+            assert payload is not None
             resp = await http_client.post(
                 f"{ds_url}/chat/completions",
                 json={
-                    "model": current_official_model(
-                        str(payload.get("model") or state["dsModel"]), ds_url
-                    ),
+                    "model": requested_model,
                     "messages": [{"role": "user", "content": str(payload.get("prompt") or "OK")}],
                     "max_tokens": 32,
                     "stream": False,
-                    **({"thinking": {"type": "disabled"}} if ds_url == DEEPSEEK_BASE else {}),
+                    **(
+                        {"thinking": {"type": "disabled"}}
+                        if ds_url == DEEPSEEK_BASE and requested_model != "deepseek-v4-pro"
+                        else {}
+                    ),
                 },
                 headers=headers,
                 timeout=8.0,
             )
         else:
             resp = await http_client.get(f"{ds_url}/models", headers=headers, timeout=5.0)
-        if (
-            resp.status_code == 404
-            and ds_url != DEEPSEEK_BASE
-            and not (payload and payload.get("testChat"))
-        ):
+        if resp.status_code == 404 and ds_url != DEEPSEEK_BASE and not is_test_chat:
             return {
                 **base_info,
                 "ok": True,
                 "reachable": True,
                 "status": "configured",
+                "requestedModel": requested_model,
                 "message": "Cổng API đã cấu hình khóa (không mở danh sách /models).",
             }
         if resp.status_code >= 300:
             err_code, err_msg = _deepseek_error_message(resp.status_code)
+            if ds_url != DEEPSEEK_BASE and resp.status_code == 401:
+                err_code = "auth_error"
+                err_msg = (
+                    f"Cổng API riêng từ chối xác thực cho model '{requested_model}' (HTTP 401). "
+                    "Kiểm tra lại khóa cổng API hoặc quyền dùng model này trong Kết nối."
+                )
+            elif (
+                is_test_chat
+                and resp.status_code in {400, 403, 404}
+                and requested_model != FLASH_ONLY_MODEL
+            ):
+                err_msg = (
+                    f"Model '{requested_model}' không khả dụng trên cổng API "
+                    f"(HTTP {resp.status_code}). Nếu khóa cổng riêng chỉ bật 1 model "
+                    f"{FLASH_ONLY_MODEL}, hãy để trống crossModel (và giữ reasonerModel = "
+                    f"{FLASH_ONLY_MODEL})."
+                )
+            detail = _extract_gateway_error_detail(resp, secret_list)
+            full_msg = f"{err_msg} Chi tiết: {detail}" if detail else err_msg
             return {
                 **base_info,
+                "requestedModel": requested_model,
                 "ok": False,
                 "reachable": resp.status_code < 500,
                 "status": err_code,
                 "httpStatus": resp.status_code,
-                "message": str(redact_secrets(err_msg, secret_list)),
+                "message": str(redact_secrets(full_msg, secret_list)),
             }
-        if payload and payload.get("testChat"):
+        served_model = ""
+        available_models: list[str] = []
+        if is_test_chat:
             try:
-                message = resp.json()["choices"][0]["message"]
+                body_json = resp.json()
+                raw_model = body_json.get("model") if isinstance(body_json, Mapping) else None
+                if isinstance(raw_model, str) and raw_model.strip():
+                    served_model = str(redact_secrets(raw_model.strip(), secret_list))
+                message = body_json["choices"][0]["message"]
                 content = message.get("content") or message.get("reasoning_content")
                 valid = isinstance(content, str) and bool(content.strip())
             except (ValueError, KeyError, IndexError, TypeError, AttributeError):
@@ -1231,15 +1318,56 @@ async def _probe_deepseek_health(
                     "ok": False,
                     "reachable": True,
                     "status": "invalid_response",
+                    "requestedModel": requested_model,
                     "message": "Model chưa trả lời hợp lệ. Kiểm tra tên model trong cấu hình.",
                 }
-        return {
+        else:
+            try:
+                models_json = resp.json()
+                raw_data = models_json.get("data") if isinstance(models_json, Mapping) else None
+                if isinstance(raw_data, list):
+                    for item in raw_data:
+                        if isinstance(item, Mapping):
+                            mid = item.get("id")
+                            if isinstance(mid, str) and mid.strip():
+                                available_models.append(
+                                    str(redact_secrets(mid.strip(), secret_list))
+                                )
+            except (ValueError, TypeError, AttributeError):
+                pass
+            if state["dsModel"] in available_models:
+                served_model = state["dsModel"]
+            elif requested_model in available_models:
+                served_model = requested_model
+            elif available_models:
+                return {
+                    **base_info,
+                    "requestedModel": requested_model,
+                    "ok": False,
+                    "reachable": True,
+                    "status": "model_not_allowed",
+                    "availableModels": available_models[:50],
+                    "message": str(
+                        redact_secrets(
+                            f"Khóa hoặc cổng API không cấp quyền cho model '{requested_model}' "
+                            f"(chỉ hỗ trợ: {', '.join(available_models[:5])}).",
+                            secret_list,
+                        )
+                    ),
+                }
+        result = {
             **base_info,
+            "model": served_model or base_info["model"],
+            "requestedModel": requested_model,
+            "servedModel": served_model or requested_model,
             "ok": True,
             "reachable": True,
             "status": "ready",
             "message": "Kết nối DeepSeek / cổng API sẵn sàng.",
         }
+        if available_models:
+            result["availableModels"] = available_models[:50]
+        return result
     except httpx.TimeoutException:
         return {
             **base_info,
@@ -1380,11 +1508,20 @@ async def _probe_gemini(
     }
     for candidate in candidates:
         retry_keys: dict[str, int] = {}
-        for key, slot in keys.items():
+        key_items = list(keys.items())
+        for key_idx, (key, slot) in enumerate(key_items):
+            has_more_keys = key_idx + 1 < len(key_items)
+            fail_fast = has_more_keys or len(candidates) > 1
             vertex = use_vertex_express(key)
             try:
                 if vertex or chat:
-                    await wait_for_gemini_request(candidate, remaining=8.0)
+                    await wait_for_gemini_request(
+                        candidate,
+                        remaining=8.0,
+                        key=key,
+                        key_slot=slot,
+                        fail_fast=fail_fast,
+                    )
                 if vertex:
                     response = await client.post(
                         f"{VERTEX_EXPRESS_BASE}/{candidate}:generateContent",
@@ -1402,7 +1539,13 @@ async def _probe_gemini(
                         _VERTEX_DISABLED_KEY_HASHES.add(_vertex_key_hash(key))
                         vertex = False
                         if chat:
-                            await wait_for_gemini_request(candidate, remaining=8.0)
+                            await wait_for_gemini_request(
+                                candidate,
+                                remaining=8.0,
+                                key=key,
+                                key_slot=slot,
+                                fail_fast=fail_fast,
+                            )
                 if not vertex and chat:
                     response = await client.post(
                         GEMINI_ENDPOINT,
@@ -1425,9 +1568,9 @@ async def _probe_gemini(
             except AIError as error:
                 if error.code != "provider_rate_wait":
                     raise
-                retry_keys.update(keys)
+                retry_keys[key] = slot
                 result = {"ok": False, "status": error.code, "message": str(error)}
-                break
+                continue
             except httpx.HTTPError:
                 retry_keys[key] = slot
                 result = {

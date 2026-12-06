@@ -25,16 +25,34 @@ export function serverAiSummary(status={}){
 }
 
 export function managedAiSettings(status={}){
- const summary=serverAiSummary(status),admin=status.admin===true;
+ const summary=serverAiSummary(status),admin=status.admin===true,isShared=status.managedAi===true||status.teamMode===true;
  const ds=status.config?.deepseek||{};
- return `<section class="server-ai-panel"><div class="server-ai-banner ${summary.configured?'is-configured':''}"><span class="server-ai-dot" aria-hidden="true"></span><div><strong>${status.config?.enabledProviders?.length?'Các dịch vụ AI đang được chọn':summary.available?'Bộ điều phối AI đã sẵn sàng':'Đang chờ dịch vụ AI của hệ thống'}</strong><p>${admin?'Quản trị viên quản lý kết nối tại backend. Giáo viên không cần nhập API hoặc cài AGY.':'Bạn chỉ cần bấm “Soạn đề theo ma trận”. Không cần biết API hay AGY.'}</p><small>${admin?'Hãy kiểm tra kết nối trước khi đưa cho giáo viên sử dụng.':'Nếu hệ thống báo chưa sẵn sàng, quản trị viên cần bật dịch vụ dùng chung.'}</small></div></div>
- <div class="server-ai-flow" aria-label="Các dịch vụ AI đã chọn">${(status.config?.enabledProviders||['agy','deepseek','gemini','ollama']).map((id,i)=>`<span>${i+1}. ${esc({agy:'AGY',deepseek:'DeepSeek / Cổng API',gemini:'Gemini',ollama:'Ollama'}[id])}</span>`).join('')}</div>
- <p class="hint">Bạn chỉ cần bấm “Soạn đề theo ma trận”. Không cần nhập khóa API. Hệ thống tự chọn kênh và chuyển dự phòng khi lỗi. Khi có đủ dịch vụ khác họ model, hệ thống ưu tiên kiểm chéo; nếu chỉ có một dịch vụ thì giải lại trong lượt riêng.</p>
- ${admin?`<p class="hint">AGY: ${status.config?.fixedRouter?.agyAvailable?'Đã tìm thấy tệp chạy':'Chưa tìm thấy tệp chạy'}. Backend dò PATH, thư mục cài đặt và Registry trên Windows; không dò được máy giáo viên qua trình duyệt khi backend chạy ở máy chủ khác. Tìm thấy tệp chưa có nghĩa đã đăng nhập hoặc còn quota.</p>`:''}
- <details class="server-ai-details"><summary>Chi tiết trạng thái và phân công model</summary><dl class="server-ai-facts"><div><dt>Dịch vụ</dt><dd>${esc(summary.provider)}</dd></div><div><dt>Model soạn đề</dt><dd>${esc(summary.model||'Tự chọn ở backend')}</dd></div><div><dt>Model kiểm tra</dt><dd>${esc(summary.reviewModel||'Tự chọn ở backend')}</dd></div><div><dt>Kết nối</dt><dd>${summary.available?'Backend tự điều phối':'Do quản trị viên thiết lập'}</dd></div></dl>
- <div id="role-routing-host">${renderRoleRoutingTableHTML(status.config||{})}</div></details>
- <p class="hint">AI soạn và tự kiểm theo ma trận. Bạn xem lại bản đề trước khi chấp nhận lưu.</p>
- ${admin?adminAiPicker(status.config||{}):'<p class="server-ai-member-note">Kết nối này do quản trị viên quản lý. Nếu không soạn được đề, hãy báo quản trị viên kiểm tra dịch vụ AI.</p>'}</section>`;
+ const defaultDsModel=ds.hasKey&&ds.customGatewayConfigured&&!ds.model?'deepseek-v4.1-flash':(ds.hasKey?(ds.model||'deepseek-v4.1-flash'):'deepseek-v4-pro');
+ const defaultDsReview=ds.hasKey&&ds.customGatewayConfigured&&!ds.reasonerModel?'deepseek-v4.1-flash':(ds.hasKey?(ds.reasonerModel||defaultDsModel):'deepseek-v4-pro');
+ const scopeNote=isShared
+  ?'Chế độ máy dùng chung (nhà trường / nhóm): kết nối AI do quản trị viên thiết lập sẵn.'
+  :'Chế độ điều phối dùng chung: khác với máy cá nhân tự nhập khóa, kết nối được quản lý tập trung tại hệ thống.';
+ return `<section class="server-ai-panel"><div class="server-ai-banner ${summary.configured?'is-configured':''}"><span class="server-ai-dot" aria-hidden="true"></span><div><strong>${summary.available?'Bộ điều phối AI đã sẵn sàng':'Đang chờ dịch vụ AI của hệ thống'}</strong><p>${admin?'Quản trị viên quản lý kết nối dùng chung cho giáo viên. Thầy cô không cần tự nhập khóa hay cài thêm phần mềm.':'Bạn chỉ cần bấm “Soạn đề theo ma trận”. Không cần nhập khóa API hay cài đặt kỹ thuật.'}</p><small>${admin?'Hãy kiểm tra kết nối trước khi đưa cho giáo viên sử dụng.':'Nếu hệ thống báo chưa sẵn sàng, quản trị viên cần bật dịch vụ dùng chung.'}</small><small style="display:block;margin-top:4px">${esc(scopeNote)}</small></div></div>
+ <div class="server-ai-flow" aria-label="Thứ tự ưu tiên AI"><span>1. AGY tự tìm trên máy hệ thống</span><b>→</b><span>2. DeepSeek</span><b>→</b><span>3. Gemini + dự phòng</span><b>→</b><span>4. Ollama</span></div>
+ <p class="hint">Bạn chỉ cần bấm “Soạn đề theo ma trận”. Không cần nhập khóa API. Hệ thống tự động chuyển kênh dự phòng khi bận hoặc quá tải, và kiểm tra đối chiếu bằng kênh độc lập.</p>
+ ${admin?`<p class="hint">Tình trạng AGY: ${status.config?.fixedRouter?.agyAvailable?'Đã phát hiện trên máy này':'Chưa phát hiện trên máy này'}. Hệ thống tự tìm trên máy đang chạy ứng dụng (nếu dùng máy chủ từ xa thì không quét sang máy cá nhân của giáo viên).</p>`:''}
+ <dl class="server-ai-facts"><div><dt>Kênh đang dùng</dt><dd>${esc(summary.provider)}</dd></div><div><dt>Kênh soạn chính</dt><dd>${esc(summary.available?'Hệ thống tự chọn phù hợp':'Chờ thiết lập')}</dd></div><div><dt>Kênh kiểm tra</dt><dd>${esc(summary.available?'Đối chiếu độc lập tự động':'Chờ thiết lập')}</dd></div><div><dt>Phạm vi</dt><dd>${isShared?'Máy dùng chung (quản trị viên quản lý)':'Điều phối dùng chung'}</dd></div></dl>
+ <details class="poc-advanced"><summary>Thông số kỹ thuật &amp; phân vai kênh AI (nâng cao)</summary>
+  <dl class="server-ai-facts" style="margin:8px 0"><div><dt>Model soạn đề</dt><dd>${esc(summary.model||'Tự chọn tại hệ thống')}</dd></div><div><dt>Model kiểm tra</dt><dd>${esc(summary.reviewModel||'Tự chọn tại hệ thống')}</dd></div></dl>
+  <div id="role-routing-host">${renderRoleRoutingTableHTML(status.config||{})}</div>
+ </details>
+ <p class="hint">AI soạn và tự kiểm theo ma trận. Thầy cô xem lại bản đề trước khi xác nhận lưu.</p>
+ ${admin?`<form id="server-ai-form"><h3>Cấu hình dành cho quản trị viên</h3><p class="hint">Chỉ thiết lập một lần cho hệ thống. Giáo viên dùng chung kết nối và không nhìn thấy khóa.</p>
+ <label>Dịch vụ<select name="service"><option value="deepseek" ${!ds.customGatewayConfigured?'selected':''}>DeepSeek chính thức</option><option value="gateway" ${ds.customGatewayConfigured?'selected':''}>Cổng API tương thích mở rộng</option></select></label>
+ <label>Địa chỉ dịch vụ<input name="url" type="url" required value="${esc(ds.customGatewayConfigured?'':ds.url||'https://api.deepseek.com/v1')}" placeholder="https://api.example.com/v1" spellcheck="false"><small data-api-url-help>${ds.customGatewayConfigured?'Địa chỉ cổng riêng đang được ẩn. Nhập lại để thay cấu hình.':'Dùng địa chỉ chính thức do nhà cung cấp công bố.'}</small></label>
+ <details class="poc-advanced" style="margin:8px 0"><summary>Tên mô hình nâng cao (không bắt buộc chỉnh)</summary>
+  <div class="grid2"><label>Model soạn đề<input name="model" required value="${esc(defaultDsModel)}" spellcheck="false"></label><label>Model kiểm tra<input name="reviewModel" required value="${esc(defaultDsReview)}" spellcheck="false"></label></div>
+ </details>
+ <label>Khóa API<input name="key" type="password" autocomplete="off" placeholder="${ds.hasKey?'Đã có khóa ở hệ thống — để trống để giữ':'Dán khóa API của hệ thống'}" ${ds.hasKey?'':'required'}></label>
+ <label class="consent"><input name="remember" type="checkbox" ${status.config?.saveLocally?'checked':''} ${status.config?.persistence?.available?'':'disabled'}> Ghi nhớ mã hóa trên máy chủ Windows này</label>
+ <p class="hint">Khóa luôn được giữ bảo mật phía máy chủ và không gửi về trình duyệt của giáo viên.</p>
+ <div class="server-ai-actions"><button type="submit" class="primary">Lưu kết nối hệ thống</button><button type="button" data-server-ai-test ${ds.hasKey?'':'disabled'}>Kiểm tra kết nối</button><button type="button" data-server-ai-advanced>Thiết lập nâng cao</button></div>
+ <p class="server-ai-result" role="status" aria-live="polite"></p></form>`:'<p class="server-ai-member-note">Kết nối này do quản trị viên quản lý. Nếu chưa soạn được bằng AI, thầy cô hãy báo quản trị viên kiểm tra giúp.</p>'}</section>`;
 }
 
 export function serverAiPayload(form){
@@ -62,17 +80,17 @@ export function mountManagedAiSettings({status,onAdvanced,onSaved}){
  };
  form.elements.service.onchange=()=>{
   if(form.elements.service.value==='deepseek'){form.elements.url.value='https://api.deepseek.com/v1';form.elements.model.value='deepseek-v4-pro';form.elements.reviewModel.value='deepseek-v4-pro';}
-  else{form.elements.url.value='';form.elements.url.focus();}
+  else{form.elements.url.value='';form.elements.model.value='deepseek-v4.1-flash';form.elements.reviewModel.value='deepseek-v4.1-flash';form.elements.url.focus();}
  };
  const saveCurrent=async()=>{await request('/api/config',serverAiPayload(form));form.elements.key.value='';form.elements.key.required=false;hasSavedKey=true;savedSnapshot=snapshot();markAiSettingsSaved(form);await onSaved?.();};
- form.onsubmit=async event=>{event.preventDefault();event.stopPropagation();if(busy)return;setBusy(true);show('Đang lưu cấu hình ở backend…');try{
+ form.onsubmit=async event=>{event.preventDefault();event.stopPropagation();if(busy)return;setBusy(true);show('Đang lưu cấu hình hệ thống…');try{
   await saveCurrent();show('Đã lưu. Bấm Kiểm tra kết nối để xác nhận dịch vụ phản hồi.');
  }catch(error){show(error.message,true);}finally{setBusy(false);}};
- test.onclick=async()=>{if(busy)return;if(snapshot()!==savedSnapshot&&!form.reportValidity()){show('Kiểm tra các ô cấu hình trước khi thử kết nối.',true);return;}setBusy(true);show('Backend đang gửi yêu cầu thử tới dịch vụ AI…');try{
+ test.onclick=async()=>{if(busy)return;if(snapshot()!==savedSnapshot&&!form.reportValidity()){show('Kiểm tra các ô cấu hình trước khi thử kết nối.',true);return;}setBusy(true);show('Hệ thống đang kiểm tra kết nối tới dịch vụ AI…');try{
   if(snapshot()!==savedSnapshot)await saveCurrent();
   const response=await request('/api/providers/deepseek/test',{testChat:true});
   show(response.ok?'Kết nối thành công. Dịch vụ AI đã phản hồi yêu cầu thử.':response.message||response.error||'Dịch vụ chưa phản hồi hợp lệ.',!response.ok);
- }catch(error){show(/Failed to fetch|NetworkError|Load failed/i.test(error.message||'')?'Mất kết nối với backend. Kiểm tra máy chủ còn chạy rồi thử lại.':error.message,true);}finally{setBusy(false);}};
+ }catch(error){show(/Failed to fetch|NetworkError|Load failed/i.test(error.message||'')?'Mất kết nối với máy chủ. Kiểm tra ứng dụng còn chạy rồi thử lại.':error.message,true);}finally{setBusy(false);}};
  form.querySelector('[data-server-ai-advanced]').onclick=onAdvanced;
 }
 

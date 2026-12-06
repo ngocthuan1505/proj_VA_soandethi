@@ -3,7 +3,8 @@
 import re
 import threading
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from mach_backend.ai_contract import (
     Evidence,
     JobIdentity,
     Revision,
+    option_text_key,
     read_result,
     validate_ai_text,
     validate_evidence,
@@ -65,7 +67,7 @@ _OUTDATED_GDPT2018_MATH_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "số phức",
-        re.compile(r"\b(?:số\s+phức|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
+        re.compile(r"\b(?:số\s+phức(?!\s+tạp)|so\s+phuc(?!\s+tap))\b", re.IGNORECASE),
     ),
     (
         "số ảo",
@@ -220,6 +222,9 @@ def register_check_solver_meta(
     provider: str = "",
     model: str = "",
     option_verdicts: Sequence[str] = (),
+    generator_family: str = "",
+    generator_model: str = "",
+    same_family_fallback: bool | None = None,
 ) -> None:
     """Lưu tạm metadata kênh giải độc lập theo jobId để validate_check gắn vào CheckReport."""
     with _CHECK_SOLVER_META_LOCK:
@@ -229,6 +234,9 @@ def register_check_solver_meta(
             "provider": str(provider or "").strip(),
             "model": str(model or "").strip(),
             "optionVerdicts": tuple(option_verdicts),
+            "generatorFamily": str(generator_family or "").strip(),
+            "generatorModel": str(generator_model or "").strip(),
+            "sameFamilyFallback": same_family_fallback,
         }
 
 
@@ -346,6 +354,9 @@ class RubricStep(ContractModel):
     text: BlockText
     pointsQ4: PointsQ4 | None = None
     points: Annotated[float, Field(gt=0, le=10)] | None = None
+    criterion: Annotated[str, Field(max_length=200)] | None = None
+    required: bool | None = None
+    teacherAdjusted: bool | None = None
 
     @model_validator(mode="after")
     def validate_step_points(self):
@@ -355,22 +366,221 @@ class RubricStep(ContractModel):
     @model_serializer(mode="wrap")
     def _omit_unset_points(self, handler):
         data = handler(self)
-        for key in ("pointsQ4", "points"):
+        for key in ("pointsQ4", "points", "criterion", "required", "teacherAdjusted"):
             if key in data and data[key] is None:
                 data.pop(key)
         return data
 
 
+IndependentVerdict = Literal["matched", "mismatch", "inconclusive"]
+IndependentChoice = Annotated[int, Field(ge=0, le=5)]
+type IndependentAnswer = IndependentChoice | ShortAnswer | tuple[bool, bool, bool, bool] | None
+
+_SHORT_DECIMAL_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$")
+_SHORT_LATEX_FRAC_RE = re.compile(
+    r"^\s*([+-]?)\s*\\[dt]?frac\s*\{\s*([^{}]+?)\s*\}\s*\{\s*([^{}]+?)\s*\}\s*$"
+)
+_UNSURE_TOKENS = frozenset(
+    {
+        "unsure",
+        "unknown",
+        "inconclusive",
+        "uncertain",
+        "n/a",
+        "không chắc",
+        "khong chac",
+        "chưa rõ",
+        "chua ro",
+        "không rõ",
+        "khong ro",
+        "chưa đủ căn cứ",
+        "chua du can cu",
+    }
+)
+
+
+def infer_model_family(provider: str = "", model: str = "") -> str:
+    """Suy ra họ model thực tế từ tên model trước, sau đó mới rơi về provider."""
+    m = str(model or "").strip().casefold()
+    p = str(provider or "").strip().casefold()
+    if p in {"local_arithmetic", "local_verifier", "fixture"}:
+        return p
+    if any(tok in m for tok in ("gemini", "hydrogen", "gemma")):
+        return "gemini"
+    if "deepseek" in m:
+        return "deepseek"
+    if "qwen" in m:
+        return "qwen"
+    if "claude" in m:
+        return "claude"
+    if m.startswith(("gpt-", "o1", "o3", "o4", "chatgpt")):
+        return "openai"
+    if "llama" in m:
+        return "llama"
+    if "mistral" in m or "mixtral" in m:
+        return "mistral"
+    if p.startswith(("agy", "gemini")):
+        return "gemini"
+    if p.startswith("deepseek"):
+        return "deepseek"
+    if p.startswith("ollama"):
+        return "ollama"
+    if p.startswith("openai"):
+        return "openai"
+    if p.startswith(("anthropic", "claude")):
+        return "claude"
+    return p or "unknown"
+
+
+def _normalize_short_token(text: str) -> str:
+    cleaned = unicodedata.normalize("NFC", text).strip()
+    cleaned = cleaned.replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-")
+    return cleaned
+
+
+def _parse_short_fraction(text: str) -> Fraction | None:
+    normalized = _normalize_short_token(text)
+    if not normalized or len(normalized) > 64:
+        return None
+    for open_d, close_d in (("$$", "$$"), ("$", "$"), (r"\(", r"\)"), (r"\[", r"\]")):
+        if normalized.startswith(open_d) and normalized.endswith(close_d):
+            normalized = normalized[len(open_d) : -len(close_d)].strip()
+            break
+    normalized = normalized.replace(r"\,", "").replace(r"\ ", " ").strip()
+    unit = 1
+    if normalized.endswith("%"):
+        normalized = normalized[:-1].removesuffix("\\").rstrip()
+        unit = 100
+    latex_frac = _SHORT_LATEX_FRAC_RE.fullmatch(normalized)
+    if latex_frac is not None:
+        sign, num_s, den_s = latex_frac.groups()
+        normalized = f"{num_s.strip()}/{den_s.strip()}"
+        if sign == "-":
+            unit = -unit
+    compact = re.sub(r"\s*/\s*", "/", normalized)
+    compact = re.sub(r"^([+-])\s+", r"\1", compact)
+    compact = re.sub(r"/\s*([+-])\s*", r"/\1", compact)
+    compact = compact.replace(",", ".")
+    if not compact or any(ch.isspace() for ch in compact) or len(compact) > 64:
+        return None
+    if "/" in compact:
+        parts = compact.split("/")
+        if len(parts) != 2:
+            return None
+        num_str, den_str = parts
+        if not _SHORT_DECIMAL_RE.fullmatch(num_str) or not _SHORT_DECIMAL_RE.fullmatch(den_str):
+            return None
+        try:
+            den = Fraction(den_str)
+            if den == 0:
+                return None
+            return Fraction(num_str) / (den * unit)
+        except (ValueError, ZeroDivisionError):
+            return None
+    if not _SHORT_DECIMAL_RE.fullmatch(compact):
+        return None
+    try:
+        return Fraction(compact) / unit
+    except ValueError:
+        return None
+
+
+def short_answer_options(key: str) -> list[str]:
+    """Giữ nguyên tọa độ, khoảng và giá trị tuyệt đối khi tách các đáp án cho phép."""
+    numeric_choices = key.split("|")
+    if len(numeric_choices) > 1 and all(
+        _parse_short_fraction(s) is not None for s in numeric_choices
+    ):
+        return numeric_choices
+    options: list[str] = []
+    start = depth = 0
+    in_absolute_value = False
+    previous = ""
+    closing_bar = re.compile(r"[^|;]+\|\s*(?:$|[;+*/=^\-$])")
+    for index, char in enumerate(key):
+        if char.isspace():
+            continue
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and char in ";|":
+            if char == "|" and in_absolute_value:
+                in_absolute_value = False
+            elif char == "|" and (
+                not previous or previous in "+-*/=^$" or closing_bar.match(key, index + 1)
+            ):
+                in_absolute_value = True
+            elif not in_absolute_value:
+                options.append(key[start:index].strip())
+                start = index + 1
+                previous = ""
+                continue
+        previous = char
+    options.append(key[start:].strip())
+    return options
+
+
+def short_answers_equivalent(candidate: Any, saved: Any) -> bool:
+    """So sánh hai đáp án trả lời ngắn theo tương đương số học (thập phân/phân số/%) hoặc chữ."""
+    if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
+        cand_str = str(candidate)
+    elif isinstance(candidate, str):
+        cand_str = candidate
+    else:
+        return False
+    if isinstance(saved, (int, float)) and not isinstance(saved, bool):
+        saved_str = str(saved)
+    elif isinstance(saved, str):
+        saved_str = saved
+    else:
+        return False
+    c_norm = _normalize_short_token(cand_str)
+    if not c_norm:
+        return False
+    keys = short_answer_options(saved_str)
+    c_num = _parse_short_fraction(c_norm)
+    c_text = " ".join(c_norm.split()).casefold()
+    for key_part in keys:
+        k_norm = _normalize_short_token(key_part)
+        k_num = _parse_short_fraction(k_norm)
+        if c_num is not None and k_num is not None:
+            if c_num == k_num:
+                return True
+        elif c_text == " ".join(k_norm.split()).casefold():
+            return True
+    return False
+
+
+def is_unsure_answer(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    norm = " ".join(unicodedata.normalize("NFC", value).strip().casefold().split())
+    return norm in _UNSURE_TOKENS
+
+
 class IndependentCheck(ContractModel):
     provider: Annotated[str, Field(max_length=120)] = ""
     model: Annotated[str, Field(max_length=160)] = ""
-    answer: Answer = None
+    modelFamily: Annotated[str, Field(max_length=80)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    generatorFamily: Annotated[str, Field(max_length=80)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    crossFamily: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    sameFamilyFallback: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    answer: IndependentAnswer = None
     solution: Annotated[str, Field(max_length=12000)] = ""
     optionVerdicts: Annotated[
         tuple[Literal["correct", "incorrect", "unknown"], ...], Field(max_length=8)
     ] = ()
-    matched: bool = False
+    verdict: IndependentVerdict | None = Field(default=None, exclude_if=lambda v: v is None)
+    matched: bool | None = None
     uncertain: bool = False
+    reason: Annotated[str, Field(max_length=400)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @field_validator("answer", mode="before")
     @classmethod
@@ -387,6 +597,236 @@ class IndependentCheck(ContractModel):
         return value
 
 
+def resolve_independent_verdict(ind: Mapping[str, Any] | IndependentCheck) -> IndependentVerdict:
+    """Đọc trạng thái 3 mức (`matched` / `mismatch` / `inconclusive`), tương thích đề cũ."""
+    if isinstance(ind, IndependentCheck):
+        raw_verdict = ind.verdict
+        uncertain = ind.uncertain
+        matched = ind.matched
+    else:
+        raw_verdict = ind.get("verdict")
+        uncertain = ind.get("uncertain") is True
+        matched = ind.get("matched")
+    if raw_verdict in {"matched", "mismatch", "inconclusive"}:
+        return raw_verdict
+    if uncertain:
+        return "inconclusive"
+    if matched is True:
+        return "matched"
+    if matched is False:
+        return "mismatch"
+    return "inconclusive"
+
+
+def compute_cross_family_flags(
+    checker_family: str,
+    generator_family: str = "",
+    generator_model: str = "",
+    *,
+    forced_same_family_fallback: bool | None = None,
+) -> tuple[str | None, bool | None, bool | None]:
+    """Xác định (generatorFamily, crossFamily, sameFamilyFallback) một cách tường minh."""
+    raw_gen = str(generator_family or "").strip()
+    raw_gen_model = str(generator_model or "").strip()
+    norm_gen = infer_model_family(raw_gen, raw_gen_model) if (raw_gen or raw_gen_model) else ""
+    norm_checker = str(checker_family or "").strip().casefold() or "unknown"
+    if not norm_gen and forced_same_family_fallback is None:
+        return None, None, None
+    out_gen = norm_gen[:80] if norm_gen else None
+    if norm_checker in {"local_verifier", "local_arithmetic"}:
+        same_fb = True if forced_same_family_fallback is True else False
+        return out_gen, False, same_fb
+    if forced_same_family_fallback is True:
+        return out_gen, False, True
+    if not norm_gen or norm_gen == "unknown" or norm_checker == "unknown":
+        return out_gen, False, False
+    if norm_checker == norm_gen:
+        return out_gen, False, True
+    return out_gen, True, False
+
+
+def evaluate_independent_check(
+    *,
+    q_type: str,
+    saved_ans: Any,
+    checked_ans: Any,
+    solution: str,
+    option_verdicts: Sequence[str] = (),
+    uncertain: bool = False,
+    provider: str = "",
+    model: str = "",
+    raw_verdict: Any = None,
+    options_count: int = 4,
+    reason: str | None = None,
+    generator_family: str = "",
+    generator_model: str = "",
+    same_family_fallback: bool | None = None,
+) -> IndependentCheck:
+    """Phân loại kết quả giải mù độc lập thành 3 mức rõ ràng: matched / mismatch / inconclusive."""
+    norm_type = str(q_type or "mcq").strip().lower()
+    verdicts: tuple[Literal["correct", "incorrect", "unknown"], ...] = tuple(
+        v for v in option_verdicts if v in {"correct", "incorrect", "unknown"}
+    )
+    model_family = infer_model_family(provider, model)
+    raw_v = str(raw_verdict or "").strip().casefold()
+    explicit_unsure = (
+        bool(uncertain)
+        or raw_v in {"unsure", "inconclusive", "uncertain", "unknown", "needs_review"}
+        or is_unsure_answer(checked_ans)
+    )
+
+    out_answer: Any = None if explicit_unsure and is_unsure_answer(checked_ans) else checked_ans
+    if isinstance(out_answer, list):
+        out_answer = tuple(out_answer)
+
+    verdict: IndependentVerdict
+    matched: bool | None
+    final_uncertain: bool
+    final_reason = str(reason).strip()[:400] if isinstance(reason, str) and reason.strip() else None
+
+    if explicit_unsure:
+        verdict = "inconclusive"
+        matched = None
+        final_uncertain = True
+        final_reason = (
+            final_reason or "Bộ giải độc lập đánh dấu chưa chắc chắn; cần giáo viên rà lại."
+        )
+    elif norm_type == "essay":
+        verdict = "inconclusive"
+        matched = None
+        final_uncertain = True
+        final_reason = (
+            final_reason
+            or "Câu tự luận có lời giải đối chiếu nhưng chưa đủ căn cứ kết luận khớp tự động; "
+            "cần giáo viên so sánh theo barem."
+        )
+    elif norm_type == "mcq":
+        valid_opt_count = max(2, min(6, int(options_count or 4)))
+        verdict_inconsistent = False
+        if verdicts:
+            if (
+                len(verdicts) != valid_opt_count
+                or verdicts.count("correct") != 1
+                or "unknown" in verdicts
+                or (
+                    type(out_answer) is int
+                    and (not 0 <= out_answer < len(verdicts) or verdicts[out_answer] != "correct")
+                )
+            ):
+                verdict_inconsistent = True
+        if verdict_inconsistent or type(out_answer) is not int or type(saved_ans) is not int:
+            verdict = "inconclusive"
+            matched = None
+            final_uncertain = True
+            final_reason = final_reason or (
+                "Nhận định phương án chưa nhất quán hoặc thiếu đáp án để đối chiếu."
+                if verdict_inconsistent
+                else "Chưa đủ căn cứ đối chiếu đáp án trắc nghiệm."
+            )
+        elif out_answer == saved_ans:
+            verdict = "matched"
+            matched = True
+            final_uncertain = False
+        else:
+            verdict = "mismatch"
+            matched = False
+            final_uncertain = False
+    elif norm_type == "truefalse":
+        saved_tuple = (
+            tuple(saved_ans)
+            if isinstance(saved_ans, (list, tuple))
+            and len(saved_ans) == 4
+            and all(type(x) is bool for x in saved_ans)
+            else None
+        )
+        checked_tuple = (
+            tuple(out_answer)
+            if isinstance(out_answer, (list, tuple))
+            and len(out_answer) == 4
+            and all(type(x) is bool for x in out_answer)
+            else None
+        )
+        verdict_inconsistent = False
+        if verdicts:
+            if (
+                len(verdicts) != 4
+                or "unknown" in verdicts
+                or (
+                    checked_tuple is not None
+                    and tuple(v == "correct" for v in verdicts) != checked_tuple
+                )
+            ):
+                verdict_inconsistent = True
+        if verdict_inconsistent or saved_tuple is None or checked_tuple is None:
+            verdict = "inconclusive"
+            matched = None
+            final_uncertain = True
+            final_reason = final_reason or (
+                "Nhận định mệnh đề Đúng/Sai chưa nhất quán với đáp án đối chiếu."
+                if verdict_inconsistent
+                else "Thiếu đủ 4 mệnh đề Đúng/Sai để đối chiếu."
+            )
+        elif checked_tuple == saved_tuple:
+            verdict = "matched"
+            matched = True
+            final_uncertain = False
+        else:
+            verdict = "mismatch"
+            matched = False
+            final_uncertain = False
+    elif norm_type == "short":
+        has_saved = (
+            isinstance(saved_ans, (str, int, float))
+            and not isinstance(saved_ans, bool)
+            and bool(str(saved_ans).strip())
+        )
+        has_checked = (
+            isinstance(out_answer, (str, int, float))
+            and not isinstance(out_answer, bool)
+            and bool(str(out_answer).strip())
+        )
+        if not has_saved or not has_checked:
+            verdict = "inconclusive"
+            matched = None
+            final_uncertain = True
+            final_reason = final_reason or "Thiếu đáp án trả lời ngắn để đối chiếu."
+        elif short_answers_equivalent(out_answer, saved_ans):
+            verdict = "matched"
+            matched = True
+            final_uncertain = False
+        else:
+            verdict = "mismatch"
+            matched = False
+            final_uncertain = False
+    else:
+        verdict = "inconclusive"
+        matched = None
+        final_uncertain = True
+        final_reason = final_reason or "Dạng câu hỏi chưa hỗ trợ kết luận khớp tự động."
+
+    gen_family_out, cross_family_out, same_family_fb_out = compute_cross_family_flags(
+        model_family,
+        generator_family,
+        generator_model,
+        forced_same_family_fallback=same_family_fallback,
+    )
+    return IndependentCheck(
+        provider=str(provider or "")[:120],
+        model=str(model or "")[:160],
+        modelFamily=model_family[:80],
+        generatorFamily=gen_family_out,
+        crossFamily=cross_family_out,
+        sameFamilyFallback=same_family_fb_out,
+        answer=out_answer,
+        solution=str(solution or "")[:12000],
+        optionVerdicts=verdicts,
+        verdict=verdict,
+        matched=matched,
+        uncertain=final_uncertain,
+        reason=final_reason,
+    )
+
+
 class GeneratedQuestion(ExamSlot):
     stem: BlockText
     options: Annotated[tuple[BlockText, ...], Field(max_length=4)]
@@ -396,7 +836,21 @@ class GeneratedQuestion(ExamSlot):
         default=None, exclude_if=lambda v: v is None
     )
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
+    acceptAlternativeReasoning: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    alternativeReasoningCriteria: Annotated[str, Field(max_length=1000)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    rubricTeacherAdjusted: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: EvidenceList
+    generatorProvider: Annotated[str, Field(max_length=120)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    generatorModel: Annotated[str, Field(max_length=160)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    generatorFamily: Annotated[str, Field(max_length=80)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     independentCheck: IndependentCheck | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator("solutionSteps", mode="before")
@@ -506,7 +960,7 @@ def validate_options(question_type: QuestionType, options: tuple[str, ...]) -> N
         raise AIError("invalid_options", "Số phương án chưa khớp dạng câu hỏi.")
     for option in options:
         validate_ai_text(option)
-    if len({" ".join(option.split()).casefold() for option in options}) != len(options):
+    if len({option_text_key(option) for option in options}) != len(options):
         raise AIError("invalid_options", "Các phương án hoặc nhận định bị lặp.")
 
 
@@ -710,22 +1164,19 @@ def validate_check(job: CheckJob, raw: str, saved_answer: Answer) -> CheckReport
     ):
         comparison = "agrees" if proposal.answer == saved_answer else "disagrees"
     solver_meta = _pop_check_solver_meta(job.jobId)
-    matched = comparison == "agrees"
-    if (
-        not proposal.uncertain
-        and question.type == "short"
-        and isinstance(saved_answer, str)
-        and isinstance(proposal.answer, str)
-    ):
-        matched = proposal.answer.strip().casefold() == saved_answer.strip().casefold()
-    independent_check = IndependentCheck(
+    independent_check = evaluate_independent_check(
+        q_type=question.type,
+        saved_ans=saved_answer,
+        checked_ans=proposal.answer,
+        solution=proposal.explanation,
+        option_verdicts=tuple(solver_meta.get("optionVerdicts") or ()),
+        uncertain=bool(proposal.uncertain),
         provider=str(solver_meta.get("provider") or ""),
         model=str(solver_meta.get("model") or ""),
-        answer=proposal.answer,
-        solution=proposal.explanation,
-        optionVerdicts=tuple(solver_meta.get("optionVerdicts") or ()),
-        matched=matched,
-        uncertain=bool(proposal.uncertain),
+        options_count=len(question.options) or 4,
+        generator_family=str(solver_meta.get("generatorFamily") or ""),
+        generator_model=str(solver_meta.get("generatorModel") or ""),
+        same_family_fallback=solver_meta.get("sameFamilyFallback"),
     )
     return CheckReport.model_validate(
         {

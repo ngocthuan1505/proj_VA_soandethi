@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<quiz>
+  <question type="category">
+    <category><text>$course$/top/Toán / Lớp 10 / Kiểm tra giữa kì I — Toán 10 &amp; &lt;XML&gt;</text></category>
+    <info format="moodle_auto_format"><text></text></info>
+  </question>
+  <question type="multichoice">
+    <name><text>Câu 1 - Xét tính đúng sai của bốn mệnh đề sau về phương trình $x^2 -...</text></name>
+    <questiontext format="html"><text><![CDATA[<p>Xét tính đúng sai của bốn mệnh đề sau về phương trình \(x^2 - 1 = 0\):</p><ol type="a"><li>Phương trình có hai nghiệm thực phân biệt.</li><li>Tổng hai nghiệm bằng \(2\).</li><li>Tích hai nghiệm bằng \(-1\).</li><li>Giá trị \(x = 3\) là nghiệm của phương trình.</li></ol><p>Chọn kết quả theo thứ tự a, b, c, d.</p>]]></text></questiontext>
+    <generalfeedback format="html"><text><![CDATA[<p>Hai nghiệm là \(x = 1\) và \(x = -1\) nên tổng bằng \(0\), tích bằng \(-1\).</p>]]></text></generalfeedback>
+    <defaultgrade>1</defaultgrade>
+    <penalty>0.3333333</penalty>
+    <hidden>0</hidden>
+    <single>true</single>
+    <shuffleanswers>false</shuffleanswers>
+    <answernumbering>none</answernumbering>
+    <answer fraction="25" format="html">
+      <text><![CDATA[<p>Đúng · Đúng · Đúng · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="50" format="html">
+      <text><![CDATA[<p>Đúng · Đúng · Đúng · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="10" format="html">
+      <text><![CDATA[<p>Đúng · Đúng · Sai · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="25" format="html">
+      <text><![CDATA[<p>Đúng · Đúng · Sai · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="50" format="html">
+      <text><![CDATA[<p>Đúng · Sai · Đúng · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="100" format="html">
+      <text><![CDATA[<p>Đúng · Sai · Đúng · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="25" format="html">
+      <text><![CDATA[<p>Đúng · Sai · Sai · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="50" format="html">
+      <text><![CDATA[<p>Đúng · Sai · Sai · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="10" format="html">
+      <text><![CDATA[<p>Sai · Đúng · Đúng · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="25" format="html">
+      <text><![CDATA[<p>Sai · Đúng · Đúng · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="0" format="html">
+      <text><![CDATA[<p>Sai · Đúng · Sai · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="10" format="html">
+      <text><![CDATA[<p>Sai · Đúng · Sai · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="25" format="html">
+      <text><![CDATA[<p>Sai · Sai · Đúng · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="50" format="html">
+      <text><![CDATA[<p>Sai · Sai · Đúng · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="10" format="html">
+      <text><![CDATA[<p>Sai · Sai · Sai · Đúng</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <answer fraction="25" format="html">
+      <text><![CDATA[<p>Sai · Sai · Sai · Sai</p>]]></text>
+      <feedback format="html"><text></text></feedback>
+    </answer>
+    <tags>
+      <tag><text>Mệnh đề</text></tag>
+      <tag><text>Thông hiểu</text></tag>
+    </tags>
+  </question>
+</quiz>

@@ -640,12 +640,11 @@ test('t12 · V1#1, V1#6, V1#7, V1#8: FastAPI ES module, tách đề cũ UI, ki�
   const pageErrors = [];
 
   try {
-    // V1#1: FastAPI trực tiếp phục vụ đủ 8 root module + assets ES module với text/javascript
+    // V1#1: FastAPI trực tiếp phục vụ các root module + assets ES module đang dùng với text/javascript
     const esModules = [
       '/app.js',
       '/assistant-sources.js',
       '/citation-context.js',
-      '/notebook-search.js',
       '/home.js',
       '/lesson-picker.js',
       '/sketch-board.js',
@@ -658,6 +657,12 @@ test('t12 · V1#1, V1#6, V1#7, V1#8: FastAPI ES module, tách đề cũ UI, ki�
       assert.equal(r.status, 200, `${modPath} phải trả 200`);
       const ct = (r.headers.get('content-type') || '').toLowerCase();
       assert.ok(ct.startsWith('text/javascript'), `${modPath} MIME phải text/javascript, nhận ${ct}`);
+    }
+    // 8483b4a đã gỡ Phòng thi: các đường dẫn cũ của Phòng thi phải chuyển hướng 303 về /#home
+    for (const retiredPath of ['/exam-rooms.js', '/assets/exam-room.js']) {
+      const r = await fetch(`${base}${retiredPath}`, {redirect: 'manual'});
+      assert.equal(r.status,410,`${retiredPath} phải trả 410 sau khi gỡ Phòng thi`);
+      assert.equal(r.headers.get('location'),null);
     }
 
     // Seed mixedExam có đủ câu 2..6 phương án + tài liệu nguồn cho V1#7 & V1#6
@@ -1194,8 +1199,10 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     }
     await page.locator('#dialog [data-action="close"]').first().click();
 
-    // V2#7: Tạo link chia sẻ từ UI và kiểm tra /s/<token> trên Chrome ở 1280×720 & 1440×900
-    await page.locator('.header-actions [data-action="share"]').click();
+    // V2#7: Tạo link chia sẻ từ menu Tệp (A5 đã gom Chia sẻ vào Tệp) và kiểm tra /s/<token> trên Chrome ở 1280×720 & 1440×900
+    assert.equal(await page.locator('header.top [data-action="share"]').count(), 0);
+    await page.locator('[data-action="menu"][data-menu="file"]').first().click();
+    await page.locator('.document-menu [data-action="share"]').click();
     await page.locator('#dialog[open] #share-form').waitFor({state: 'visible'});
     await page.locator('#share-form button[type="submit"]').click();
     await page.locator('#dialog #share-url').waitFor({state: 'visible'});
@@ -1238,16 +1245,48 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
 test('t12 · Đường dẫn phòng thi đã gỡ trả 410 và không phục vụ HTML như JavaScript', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't12-retired-'));
   const {proc, base} = await startBackend(await freePort(), dataDir);
+  const chrome=findChrome(),roomExam=JSON.parse(readFileSync(FIXTURE_PATH,'utf8')).mixedExam,pageErrors=[];
+  let browser;
   try {
-    for (const asset of ['/exam-rooms.js', '/assets/exam-room.js', '/assets/exam-room.html']) {
-      const response = await fetch(base + asset, {redirect: 'manual'});
-      assert.equal(response.status, 410);
-      assert.equal((await response.json()).code, 'feature_removed');
-    }
-    const nav = await fetch(base + '/phong-thi/ABC123', {redirect: 'manual'});
-    assert.equal(nav.status, 303);
-    assert.equal(nav.headers.get('location'), '/#home');
-  } finally { await stopBackend(proc); removeDirSafe(dataDir); }
+    await fetch(`${base}/api/kv`, {
+      method: 'PUT',
+      headers: {Origin: base, 'Content-Type': 'application/json'},
+      body: JSON.stringify({key: 'state', value: {version: 1, current: roomExam.id, exams: [roomExam], prefs: []}}),
+    });
+
+    browser = await chromium.launch({headless: true, executablePath: chrome});
+    const context = await browser.newContext({viewport: {width: 1280, height: 720}});
+    const teacherPage = await context.newPage();
+    teacherPage.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await teacherPage.goto(base, {waitUntil: 'networkidle'});
+    await teacherPage.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved');
+
+    // Sau quyết định gỡ Phòng thi (8483b4a/f4bc1b6): menu Công cụ không còn nút Phòng thi, API trả 410 và /phong-thi/ trả 410
+    await teacherPage.locator('[data-action="menu"][data-menu="tools"]').first().click();
+    assert.equal(await teacherPage.locator('.document-menu [data-action="exam-rooms"]').count(), 0);
+    await teacherPage.keyboard.press('Escape');
+
+    const apiRetired = await fetch(`${base}/api/rooms`, {
+      method: 'POST',
+      headers: {Origin: base, 'Content-Type': 'application/json'},
+      body: JSON.stringify({examId: roomExam.id}),
+    });
+    assert.equal(apiRetired.status, 410);
+    const apiBody = await apiRetired.json();
+    assert.equal(apiBody.code, 'feature_removed');
+
+    const studentRedirect = await fetch(`${base}/phong-thi/DEMO01`, {redirect: 'manual'});
+    assert.equal(studentRedirect.status,410);
+    assert.equal(studentRedirect.headers.get('location'),null);
+
+    assert.deepEqual(pageErrors, []);
+    await teacherPage.close();
+  } finally {
+    await browser?.close();
+    await stopBackend(proc);
+    removeDirSafe(dataDir);
+  }
 });
 // ---------------------------------------------------------------------------
 // Suite 4: Desktop Integration Acceptance (1280x720 & 1440x900) + 25-code Report

@@ -82,3 +82,22 @@ def test_latex_official_header_columns_have_independent_line_breaks(exam):
     assert "\\begin{tabular}" not in output
     assert "\\fontsize{16}{19.2}" in output
     assert r"KHMT \&" in output
+
+
+def test_official_header_with_empty_school_does_not_inject_default_school_name(monkeypatch):
+    monkeypatch.setattr(
+        "mach_backend.word_export.render_assets", lambda *args: {"math": {}, "figures": []}
+    )
+    minimal = {"title": "Đề tối giản", "school": "", "subject": "", "grade": "", "questions": []}
+    hc = {"officialHeader": True, "variantCode": "205", "school": ""}
+    doc = Document(BytesIO(export_docx(minimal, False, None, header_config=hc)))
+    docx_text = "\n".join(p.text for p in doc.paragraphs)
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                docx_text += "\n" + cell.text
+    html_out = exam_html(minimal, False, "http://localhost", header_config=hc)
+    tex_out = export_exam_latex(minimal, teacher=False, header_config=hc)
+    for out in (docx_text, html_out, tex_out):
+        assert "TRƯỜNG HỌC" not in out
+        assert "Mã đề 205" in out

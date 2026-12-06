@@ -89,6 +89,13 @@ test('Ô bảng trên canvas giữ ảnh data:image và chú thích, chặn URL 
  assert.ok(full.includes('<small class="cell-caption">Bảng ảnh</small>'));
  assert.ok(full.includes('<td>40 km/h</td>'));
  assert.ok(!full.includes('[object Object]'));
+ const headers=['Mẫu','Ảnh chụp mẫu','Chỉ số'];
+ const row=['M1',{data:png,caption:'Ảnh trong ô bảng'},'83'];
+ const render=t=>questionTablesHTML({id:'q2',tables:[{id:'t2',...t}]});
+ const imported=render({headers,rows:[row]});
+ assert.equal(imported,render({hasHeader:true,rows:[headers,row]}));
+ assert.match(imported,/<th scope="col">Ảnh chụp mẫu<\/th>/);
+ assert.match(imported,/<tbody><tr><td>M1<\/td><td><img[^>]*>/);
 });
 
 test('Bộ lọc kéo-thả nguồn chấp nhận đủ định dạng hợp lệ và chặn tệp lạ/quá 15MB/rỗng',()=>{

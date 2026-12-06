@@ -70,3 +70,11 @@ document.addEventListener('pointerout',event=>{
  clearTimeout(leaveTimer);leaveTimer=setTimeout(closeHover,300);
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeHover();});
+
+// Một lần bấm thật sau khi hover mở menu giữ menu mở thay vì đóng ngay.
+document.addEventListener('click',event=>{
+ if(!event.isTrusted||event.detail===0||!hoverPanel?.isConnected||!hoverTarget)return;
+ if(event.target===hoverTarget||hoverTarget.contains(event.target)){
+  if(!hoverTarget.matches('select')){event.preventDefault();event.stopImmediatePropagation();}
+ }
+},true);

@@ -3,9 +3,11 @@
 import inspect
 import json
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 import httpx
-from pydantic import Field, ValidationError
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field, ValidationError
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -17,13 +19,25 @@ from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import (
     BlindQuestion,
     CheckProposal,
+    infer_model_family,
     register_check_solver_meta,
     saved_answer,
 )
-from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
+from mach_backend.ai_router import (
+    FALLBACK_ERROR_CODES,
+    FixedTaskRouter,
+    get_shared_circuit_breaker,
+)
 from mach_backend.ai_sources import workspace_page_sources
 from mach_backend.check_routes import CheckInputs, build_check_router
-from mach_backend.deepseek_model import DeepSeekModel
+from mach_backend.cognitive_rubrics import (
+    adjust_essay_rubric,
+    assess_cognitive_level,
+    get_subject_cognitive_rubric,
+    list_supported_subjects,
+    validate_open_essay_rubric,
+)
+from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.gemini_model import (
     GEMINI_MODEL,
     GeminiKeyPool,
@@ -68,6 +82,7 @@ def build_check_router_for_provider(
 
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     providers: dict[str, Any] = {}
+    provider_models: dict[str, str] = {}
     if getattr(provider, "agy_available", False):
         orch_model = getattr(provider, "agy_model", "") or DEFAULT_AGY_ORCHESTRATOR_MODEL
         fast_model = getattr(provider, "agy_fast_model", "") or DEFAULT_AGY_FAST_MODEL
@@ -98,6 +113,9 @@ def build_check_router_for_provider(
         providers["agy_orchestrator"] = call_orch
         providers["agy_fast"] = call_fast
         providers["agy"] = call_orch
+        provider_models["agy_orchestrator"] = orch_model
+        provider_models["agy_fast"] = fast_model
+        provider_models["agy"] = orch_model
 
     gemini_key = getattr(provider, "gemini_key", "")
     free_tier = bool(getattr(provider, "gemini_free_tier", False))
@@ -123,6 +141,7 @@ def build_check_router_for_provider(
                 )(p, b)
 
             providers["gemini_flash"] = _call_gemini_explicit
+            provider_models["gemini_flash"] = model_name
         else:
 
             def _make_gemini(target_model: str):
@@ -139,11 +158,13 @@ def build_check_router_for_provider(
 
                 return _caller
 
-            providers["gemini_flash"] = _make_gemini(
+            target_gem = (
                 model_name
                 if name == "gemini" and model_name
                 else getattr(provider, "gemini_model", GEMINI_MODEL)
             )
+            providers["gemini_flash"] = _make_gemini(target_gem)
+            provider_models["gemini_flash"] = target_gem
 
     deepseek_key = getattr(provider, "deepseek_key", "")
     if deepseek_key:
@@ -166,31 +187,31 @@ def build_check_router_for_provider(
 
             return _caller
 
-        providers["deepseek_chat"] = _make_ds(getattr(provider, "deepseek_model", "deepseek-chat"))
-        providers["deepseek_reasoner"] = _make_ds(
-            getattr(provider, "deepseek_reasoner_model", "deepseek-reasoner")
-        )
-        cross = getattr(provider, "deepseek_cross_model", "")
-        if cross:
-            providers["gateway_cross"] = _make_ds(cross)
+        for channel, target_model in deepseek_routes(provider).items():
+            providers[channel] = _make_ds(target_model)
+            provider_models[channel] = target_model
 
     if name == "gemini" and not free_tier and not providers:
         raise AIError("provider_unconfigured", "Xác nhận project Free tier trong Kết nối.")
 
+    fixed_router_enabled = bool(getattr(provider, "fixed_router_enabled", True))
     if name == "deepseek":
         if not deepseek_key:
             raise AIError("provider_unconfigured", "Chưa cấu hình khóa DeepSeek / Cổng API riêng.")
-        providers = {"deepseek_chat": providers["deepseek_chat"]}
+        if not fixed_router_enabled:
+            providers = {"deepseek_chat": providers["deepseek_chat"]}
+            provider_models = {k: v for k, v in provider_models.items() if k in providers}
     elif name == "agy":
         if not getattr(provider, "agy_available", False):
             raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
         providers = {
             k: v for k, v in providers.items() if k in {"agy_orchestrator", "agy_fast", "agy"}
         }
+        provider_models = {k: v for k, v in provider_models.items() if k in providers}
 
     local_model = (
         (model_name if name == "ollama" and model_name else getattr(provider, "model", ""))
-        if name not in {"deepseek", "agy"}
+        if (name != "agy" and (name != "deepseek" or fixed_router_enabled))
         else ""
     )
     if local_model:
@@ -201,6 +222,7 @@ def build_check_router_for_provider(
             )
 
         providers["ollama"] = _call_ollama
+        provider_models["ollama"] = local_model
 
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     return FixedTaskRouter(
@@ -210,6 +232,7 @@ def build_check_router_for_provider(
         circuit_breaker=get_shared_circuit_breaker(),
         time_preset=time_preset,
         shared_server=bool(getattr(provider, "team_mode", False)),
+        provider_models=provider_models,
     )
 
 
@@ -325,6 +348,49 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
                 ],
             }
+            gen_provider = ""
+            gen_model = ""
+            gen_family = ""
+            try:
+                _, stored_exam = store.exam(job.examId)
+                stored_q = next(
+                    (
+                        q
+                        for q in stored_exam.get("questions", [])
+                        if q.get("id") == str(job.question.questionId)
+                    ),
+                    None,
+                )
+                if isinstance(stored_q, dict):
+                    generated = (
+                        stored_q.get("generated")
+                        if isinstance(stored_q.get("generated"), dict)
+                        else {}
+                    )
+                    gen_provider = str(
+                        generated.get("provider") or stored_q.get("generatorProvider") or ""
+                    ).strip()
+                    gen_model = str(
+                        generated.get("model") or stored_q.get("generatorModel") or ""
+                    ).strip()
+                    raw_fam = str(
+                        generated.get("modelFamily") or stored_q.get("generatorFamily") or ""
+                    ).strip()
+                    if raw_fam:
+                        gen_family = infer_model_family(raw_fam, gen_model)
+                    elif gen_provider or gen_model:
+                        gen_family = infer_model_family(gen_provider, gen_model)
+            except AIError:
+                pass
+            if not gen_family:
+                fallback_prov = str(getattr(provider, "provider_name", "") or "").strip()
+                fallback_mod = str(getattr(provider, "active_model", "") or "").strip()
+                if fallback_prov or fallback_mod:
+                    gen_provider = gen_provider or fallback_prov
+                    gen_model = gen_model or fallback_mod
+                    gen_family = infer_model_family(fallback_prov, fallback_mod)
+
+            used_same_family_fallback = False
             try:
                 if fixture_call:
                     response = await fixture_call("question_check", request_body)
@@ -332,11 +398,44 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     router = build_check_router_for_provider(
                         client, log, provider, budget=budget, cost_tracker=cost_tracker
                     )
-                    response = await router(
-                        "question_check",
-                        request_body,
-                        generator_family=str(getattr(provider, "provider_name", "") or ""),
-                    )
+                    try:
+                        response = await router(
+                            "question_check",
+                            request_body,
+                            generator_family=gen_provider or gen_family,
+                            generator_model=gen_model,
+                            remaining_time=budget.remaining,
+                        )
+                    except AIError as err:
+                        if router.providers and err.code in (
+                            FALLBACK_ERROR_CODES | {"provider_unconfigured"}
+                        ):
+                            preferred = (
+                                "agy_fast",
+                                "agy_orchestrator",
+                                "agy",
+                                "deepseek_chat",
+                                "deepseek_reasoner",
+                                "gemini_flash",
+                                "gemini_pro",
+                                "gemini_hydrogen",
+                                "gateway_cross",
+                                "ollama",
+                            )
+                            fallback_order = tuple(
+                                name for name in preferred if name in router.providers
+                            ) or tuple(router.providers)
+                            used_same_family_fallback = True
+                            response = await router(
+                                "question_check",
+                                request_body,
+                                generator_family=gen_provider or gen_family,
+                                generator_model=gen_model,
+                                provider_order=fallback_order,
+                                remaining_time=budget.remaining,
+                            )
+                        else:
+                            raise
             finally:
                 if hasattr(provider, "sync_cost_tracker") and cost_tracker is not None:
                     provider.sync_cost_tracker(cost_tracker)
@@ -348,6 +447,11 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                 or ("fixture" if fixture_call else "")
             )
             solver_model = str(response.get("model") or "")
+            same_family_flag = (
+                True
+                if used_same_family_fallback or response.get("sameFamilyFallback") is True
+                else None
+            )
             if job.question.type == "mcq":
                 try:
                     result = MCQCheck.model_validate_json(response["content"])
@@ -375,6 +479,9 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                     provider=solver_provider,
                     model=solver_model,
                     option_verdicts=result.optionVerdicts,
+                    generator_family=gen_family,
+                    generator_model=gen_model,
+                    same_family_fallback=same_family_flag,
                 )
                 return result.model_dump_json(exclude={"optionVerdicts"})
             verdicts: tuple[str, ...] = ()
@@ -393,6 +500,9 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                 provider=solver_provider,
                 model=solver_model,
                 option_verdicts=verdicts,
+                generator_family=gen_family,
+                generator_model=gen_model,
+                same_family_fallback=same_family_flag,
             )
             return response["content"]
 
@@ -405,3 +515,192 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
             max_active=1,
         )
     )
+    app.include_router(_build_be04_rubric_router(store))
+
+
+class CognitiveCheckRequest(BaseModel):
+    subject: str | None = None
+    declaredLevel: int | str | None = None
+    scale: Literal[3, 4] = 4
+
+
+class RubricItemAdjustment(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=2000)]
+    points: Annotated[float, Field(gt=0, le=10)]
+    criterion: Annotated[str, Field(max_length=200)] | None = None
+    required: bool | None = None
+
+
+class RubricAdjustmentRequest(BaseModel):
+    expectedRevision: Annotated[int, Field(ge=1)] | None = None
+    questionPoints: Annotated[float, Field(gt=0, le=10)] | None = None
+    rubric: Annotated[list[RubricItemAdjustment], Field(min_length=1, max_length=40)]
+    acceptAlternativeReasoning: bool | None = None
+    alternativeReasoningCriteria: Annotated[str, Field(max_length=1000)] | None = None
+
+
+def check_question_cognitive_and_rubric(
+    exam: dict[str, Any],
+    question: dict[str, Any],
+    *,
+    subject: str | None = None,
+    declared_level: Any = None,
+    scale: Literal[3, 4] = 4,
+) -> dict[str, Any]:
+    """Kiểm đối chiếu mức nhận thức (cùng động từ khác mức) và barem tự luận mở cho một câu hỏi."""
+    eff_subject = str(subject if subject is not None else exam.get("subject") or "").strip()
+    cognitive = assess_cognitive_level(
+        question,
+        subject=eff_subject,
+        declared_level=declared_level,
+        scale=scale,
+    )
+    rubric_check: dict[str, Any] | None = None
+    if str(question.get("type") or "").strip().lower() == "essay":
+        rubric_check = validate_open_essay_rubric(question)
+    warnings: list[dict[str, Any]] = []
+    if not cognitive["aligned"]:
+        warnings.append(
+            {
+                "code": cognitive["code"],
+                "severity": "warning",
+                "sharedVerb": cognitive["sharedVerb"],
+                "declaredLevel": cognitive["declaredLevel"],
+                "declaredLevelName": cognitive["declaredLevelName"],
+                "suggestedLevel": cognitive["suggestedLevel"],
+                "suggestedLevelName": cognitive["suggestedLevelName"],
+                "observedOperations": cognitive["observedOperations"],
+                "estimatedSteps": cognitive["estimatedSteps"],
+                "message": cognitive["reason"],
+            }
+        )
+    if rubric_check is not None:
+        warnings.extend(rubric_check.get("warnings") or [])
+    return {
+        "questionId": str(question.get("id") or ""),
+        "subject": cognitive["subject"],
+        "cognitive": cognitive,
+        "rubricCheck": rubric_check,
+        "warnings": warnings,
+    }
+
+
+def _build_be04_rubric_router(store) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/rubrics/cognitive")
+    async def get_cognitive_rubrics(
+        subject: str | None = Query(default=None),
+        scale: int = Query(default=4, ge=3, le=4),
+    ) -> dict[str, Any]:
+        eff_scale: Literal[3, 4] = 3 if scale == 3 else 4
+        if subject and subject.strip():
+            return {
+                "scale": eff_scale,
+                "rubric": get_subject_cognitive_rubric(subject, scale=eff_scale),
+            }
+        subjects = list_supported_subjects(scale=eff_scale)
+        return {
+            "scale": eff_scale,
+            "count": len(subjects),
+            "subjects": subjects,
+        }
+
+    @router.post("/api/exams/{exam_id}/questions/{question_id}/cognitive-check")
+    async def cognitive_check_question(
+        exam_id: UUID,
+        question_id: UUID,
+        body: CognitiveCheckRequest | None = None,
+    ) -> dict[str, Any]:
+        req = body or CognitiveCheckRequest()
+        try:
+            _, exam = store.exam(exam_id)
+        except AIError as err:
+            raise HTTPException(404, detail={"code": err.code, "message": str(err)}) from None
+        question = next(
+            (q for q in exam.get("questions", []) if q.get("id") == str(question_id)), None
+        )
+        if question is None:
+            raise HTTPException(
+                404,
+                detail={
+                    "code": "question_not_found",
+                    "message": "Không tìm thấy câu trong đề này.",
+                },
+            )
+        try:
+            return check_question_cognitive_and_rubric(
+                exam,
+                question,
+                subject=req.subject,
+                declared_level=req.declaredLevel,
+                scale=req.scale,
+            )
+        except AIError as err:
+            raise HTTPException(422, detail={"code": err.code, "message": str(err)}) from None
+
+    @router.patch("/api/exams/{exam_id}/questions/{question_id}/rubric")
+    async def patch_essay_rubric(
+        exam_id: UUID,
+        question_id: UUID,
+        body: RubricAdjustmentRequest,
+    ) -> dict[str, Any]:
+        try:
+            with store.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                kv_row = store.get("state", db)
+                state = kv_row["value"]
+                kv_rev = kv_row["revision"]
+                if not isinstance(state, dict):
+                    raise AIError("exam_not_found", "Chưa có workspace để cập nhật barem.")
+                exam = next(
+                    (e for e in state.get("exams", []) if e.get("id") == str(exam_id)),
+                    None,
+                )
+                if exam is None:
+                    raise AIError("exam_not_found", "Không tìm thấy đề đang mở.")
+                if (
+                    body.expectedRevision is not None
+                    and int(exam.get("revision") or 1) != body.expectedRevision
+                ):
+                    raise AIError(
+                        "stale_snapshot",
+                        "Đề đã thay đổi ở phiên khác; vui lòng tải lại trước khi sửa barem.",
+                    )
+                questions = exam.get("questions") or []
+                q_idx = next(
+                    (i for i, q in enumerate(questions) if q.get("id") == str(question_id)),
+                    None,
+                )
+                if q_idx is None:
+                    raise AIError("question_not_found", "Không tìm thấy câu trong đề này.")
+                updated_q, validation = adjust_essay_rubric(
+                    questions[q_idx],
+                    rubric_items=[item.model_dump(exclude_none=True) for item in body.rubric],
+                    question_points=body.questionPoints,
+                    accept_alternative_reasoning=body.acceptAlternativeReasoning,
+                    alternative_reasoning_criteria=body.alternativeReasoningCriteria,
+                )
+                updated_q["v"] = int(updated_q.get("v") or 1) + 1
+                questions[q_idx] = updated_q
+                exam["revision"] = int(exam.get("revision") or 1) + 1
+                store.put("state", state, base=kv_rev, db=db)
+        except AIError as err:
+            status = (
+                404
+                if err.code in {"exam_not_found", "question_not_found"}
+                else 409
+                if err.code == "stale_snapshot"
+                else 422
+            )
+            raise HTTPException(status, detail={"code": err.code, "message": str(err)}) from None
+        return {
+            "examId": str(exam_id),
+            "questionId": str(question_id),
+            "revision": exam["revision"],
+            "questionVersion": updated_q["v"],
+            "question": updated_q,
+            "rubricCheck": validation,
+        }
+
+    return router

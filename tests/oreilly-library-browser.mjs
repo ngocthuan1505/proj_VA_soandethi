@@ -82,7 +82,7 @@ try{
  const close=page.locator('dialog[open] [data-action="close"]');if(await close.count())await close.first().click();
  const source=page.locator('.notebook-source-row').filter({hasText:'3D Data Science with Python'});
  await source.locator('button[data-action="source"]').click();
- await page.locator('.source-pdf-frame').waitFor();
+ await page.locator('.source-pdf-frame').waitFor({timeout:5000}).catch(async error=>{console.log('PDF_ERRORS',JSON.stringify(errors));console.log('PDF_DIALOG',(await page.locator('dialog[open]').innerText()).slice(0,1000));throw error;});
  assert.equal(await page.locator('.source-pdf-frame').getAttribute('src'),large.fileUrl);
  assert.deepEqual(errors,[]);
  console.log('PASS 3 SGK cố định xem/tải PDF và bìa; bộ O’Reilly bìa thật, PDF 957 trang >15MB, chọn đúng 25-27 và 30-31, nhập đúng 2 nguồn và mở PDF gốc. '+data);

@@ -155,26 +155,31 @@ function ensureHomeStyles() {
       flex-direction: column;
       gap: 24px;
     }
-    .teaching-tools-view { flex:1 1 auto; min-height:0; overflow:auto; background:#fff; color:var(--ink-strong,#1d2a36); }
-    .teaching-tools-shell { max-width:1500px; margin:0 auto; padding:38px 40px 52px; }
-    .teaching-tools-tabs { display:flex; gap:8px; margin-bottom:24px; border-bottom:1px solid var(--line,#e1e6ec); }
+    .teaching-tools-view { flex:1 1 auto; min-height:0; overflow:auto; background:var(--bg-canvas,#f3f7fb); color:var(--ink,#1a2b3c); }
+    .teaching-tools-shell { max-width:1500px; margin:0 auto; padding:32px 36px 48px; }
+    .teaching-tools-tabs { display:flex; gap:8px; margin-bottom:24px; border-bottom:1px solid var(--border,#dbe6f2); }
     .teaching-tools-tabs button { min-height:40px; padding:0 14px; border:0; border-bottom:2px solid var(--brand,#0f4c81); background:transparent; color:var(--brand,#0f4c81); font-weight:650; }
-    .teaching-matrix-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:28px; }
-    .teaching-matrix-heading h1 { margin:0; color:var(--ink-strong,#0f1e2e); font:700 clamp(26px,3vw,36px)/1.2 var(--font-ui,"Segoe UI",system-ui,sans-serif); letter-spacing:-.02em; }
-    .teaching-matrix-heading p { margin:10px 0 0; color:var(--ink-muted,#4b6075); font-size:14px; line-height:1.55; }
-    .teaching-matrix-create { flex:none; min-height:44px; padding:0 16px; border:1px solid var(--brand,#0f4c81); border-radius:var(--radius-md,10px); background:var(--brand,#0f4c81); color:#fff; font-weight:650; }
-    .teaching-matrix-create:hover { background:var(--brand-hover,#0b3a63); }
-    .teaching-matrix-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:24px; }
-    .teaching-matrix-card { display:flex; flex-direction:column; gap:10px; padding:8px 8px 12px; border:1px solid transparent; border-radius:10px; background:#fff; text-align:left; color:var(--ink,#233345); }
-    .teaching-matrix-card:hover { border-color:var(--line-strong,#d9e1e9); box-shadow:0 4px 14px rgba(25,40,55,.08); }
-    .teaching-matrix-preview { display:flex; flex-direction:column; gap:7px; min-height:148px; padding:16px 14px; border:1px solid #e1e5e9; border-radius:3px; background:linear-gradient(#fff,#fdfdfd); box-shadow:0 2px 6px rgba(20,30,40,.05); color:#596473; font:9px/1.35 Arial,sans-serif; overflow:hidden; }
-    .teaching-matrix-preview b { align-self:center; margin-bottom:3px; color:#59616c; font-size:8px; }
+    .teaching-matrix-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:24px; }
+    .teaching-matrix-heading h1 { margin:0; color:var(--ink-strong,#0f1e2e); font:700 clamp(26px,3vw,34px)/1.2 var(--font-ui,"Segoe UI",system-ui,sans-serif); letter-spacing:-.02em; }
+    .teaching-matrix-heading p { margin:8px 0 0; color:var(--ink-muted,#4b6075); font-size:14.5px; line-height:1.55; }
+    .teaching-matrix-create { flex:none; min-height:42px; padding:0 16px; border:1px solid var(--brand,#0f4c81); border-radius:var(--radius-md,10px); background:var(--brand,#0f4c81); color:#ffffff; font-weight:650; box-shadow:var(--shadow-xs,0 1px 2px rgba(15,30,46,.08)); }
+    .teaching-matrix-create:hover { background:var(--brand-hover,#0b3a63); border-color:var(--brand-hover,#0b3a63); }
+    .teaching-matrix-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:22px; }
+    .teaching-matrix-card { display:flex; flex-direction:column; gap:10px; padding:10px 10px 14px; border:1px solid var(--border,#dbe6f2); border-radius:var(--radius-lg,14px); background:var(--bg-surface,#ffffff); text-align:left; color:var(--ink,#1a2b3c); box-shadow:var(--shadow-xs,0 1px 2px rgba(15,30,46,.05)); }
+    .teaching-matrix-card:hover { border-color:var(--brand-border,#b6d4f0); box-shadow:var(--shadow-sm,0 4px 14px rgba(15,30,46,.09)); }
+    .teaching-matrix-preview { display:flex; flex-direction:column; gap:7px; min-height:148px; padding:16px 14px; border:1px solid var(--border,#dbe6f2); border-radius:var(--radius-sm,8px); background:var(--bg-elevated,#fafcff); color:var(--ink-muted,#4b6075); font:9px/1.35 Arial,sans-serif; overflow:hidden; }
+    .teaching-matrix-preview b { align-self:center; margin-bottom:3px; color:var(--ink-strong,#0f1e2e); font-size:8px; }
     .teaching-matrix-preview-row { display:grid; grid-template-columns:minmax(0,1fr) 24px 24px 24px 24px; gap:4px; align-items:center; white-space:nowrap; }
     .teaching-matrix-preview-row span { overflow:hidden; text-overflow:ellipsis; }
-    .teaching-matrix-preview-row span:not(:first-child) { text-align:center; color:#7b8793; }
-    .teaching-matrix-card-title { font-size:15px; font-weight:550; }
-    .teaching-matrix-card-meta { color:var(--ink-muted,#8190a0); font-size:12px; }
-    .teaching-matrix-empty { padding:24px; border:1px dashed var(--line-strong,#d7e0e9); border-radius:10px; color:var(--ink-muted,#718092); }
+    .teaching-matrix-preview-row span:not(:first-child) { text-align:center; color:var(--ink-muted,#4b6075); }
+    .teaching-matrix-card-title { font-size:15px; font-weight:600; color:var(--ink-strong,#0f1e2e); }
+    .teaching-matrix-card-meta { color:var(--ink-muted,#4b6075); font-size:12.5px; }
+    .teaching-matrix-empty { padding:24px; border:1px dashed var(--border-strong,#c2d4e8); border-radius:var(--radius-md,10px); background:var(--bg-surface,#ffffff); color:var(--ink-muted,#4b6075); }
+    html[data-theme="dark"] .teaching-matrix-create { background:#0f4c81; border-color:#4d9cff; color:#ffffff; }
+    html[data-theme="dark"] .teaching-matrix-create:hover { background:#165fa0; }
+    html[data-theme="dark"] .teaching-matrix-card { background:var(--bg-surface,#131c2e); border-color:#2d3f5e; }
+    html[data-theme="dark"] .teaching-matrix-preview { background:#1a263d; border-color:#334666; color:#cbd5e1; }
+    html[data-theme="dark"] .teaching-matrix-preview b { color:#f8fafc; }
     .home-hero {
       display: grid;
       grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
@@ -229,7 +234,7 @@ function ensureHomeStyles() {
       font-size: 16px;
       font-weight: 700;
       line-height: 1.4;
-      transition: transform .16s, box-shadow .16s, background .16s;
+      transition: transform .16s, box-shadow .16s;
     }
     .home-cta-row button.primary { background:#14558b; box-shadow:0 6px 16px #14558b30; }
     .home-cta-row button:not(.primary) { color:#14558b; border:2px solid #8eb7db; background:#fff; box-shadow:0 3px 10px #14558b12; }
@@ -643,7 +648,7 @@ function ensureHomeStyles() {
       height: 17px;
       padding: 0 4px;
       border-radius: 999px;
-      background: var(--danger, #b91c1c);
+      background: #b91c1c;
       color: #fff;
       font-size: 10px;
       font-weight: 700;
@@ -697,7 +702,7 @@ function ensureHomeStyles() {
     .home-prompt-card{position:relative;display:flex;flex-direction:column;gap:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;min-width:0}
     .home-demo-shell{display:block;min-height:0;padding:0;border:0;border-radius:0;background:transparent}
     .home-demo-paper{height:470px;min-height:0;box-sizing:border-box;overflow:hidden;padding:30px 34px;border:1px solid var(--border,#dbe6f2);border-radius:var(--radius-md,10px);background:#ffffff;box-shadow:var(--shadow-sm,0 2px 8px rgba(15,30,46,.07));color:#1a2b3c;transition:opacity .4s ease;flex:none}
-    .home-demo-paper-head{display:grid;grid-template-columns:1fr 1fr;text-align:center;align-items:start;gap:14px;padding:8px 0 20px;border-bottom:1px solid #777;font:700 14px/1.65 "Times New Roman",Times,serif;letter-spacing:normal;font-synthesis:none}
+    .home-demo-paper-head{display:grid;grid-template-columns:1fr;text-align:center;align-items:center;justify-items:center;gap:4px;padding:6px 0 18px;border-bottom:1px solid #777;font:700 14px/1.65 "Times New Roman",Times,serif;letter-spacing:normal;font-synthesis:none}
     .home-demo-paper-head b{font-size:14px}.home-demo-paper-head small{display:block;font:400 13px/1.6 "Times New Roman",Times,serif;color:inherit;margin-top:3px}
     .home-demo-placeholder{min-height:225px;text-align:left;place-items:start;padding-top:32px;font-size:14px;color:#687c91}
     .home-demo-question{margin-top:18px;font:15.5px/1.65 "Times New Roman",Times,serif;font-synthesis:none;letter-spacing:normal;opacity:0;transform:translateY(7px);transition:opacity .55s ease,transform .55s cubic-bezier(.2,.7,.3,1)}
@@ -707,20 +712,20 @@ function ensureHomeStyles() {
     .home-demo-skeleton i:nth-child(1){width:90%}.home-demo-skeleton i:nth-child(2){width:73%}.home-demo-skeleton i:nth-child(3){width:85%}
     #home-prompt-form.home-floating-composer{position:relative;z-index:1;box-sizing:border-box;width:83%;margin:-85px 0 0 auto;padding:14px;border:1px solid var(--border,#dbe6f2);border-radius:var(--radius-lg,14px);background:var(--bg-elevated,#fafcff);box-shadow:var(--shadow-md,0 10px 28px rgba(15,30,46,.12));gap:8px}
     .home-prompt-label{font-size:13px;font-weight:650;color:var(--ink-strong,#344757)}
-    .home-demo-chat{min-height:120px;justify-content:center;gap:6px}.home-demo-bubble{align-self:flex-end;max-width:94%;box-sizing:border-box;min-height:0;padding:12px 15px;border-radius:11px 11px 4px 11px;background:var(--brand,#0f4c81);color:#fff;font-size:15px;line-height:1.5;animation:home-demo-bubble-in .4s ease both}
-    .home-demo-bubble[hidden]{display:none}.home-demo-status{min-height:22px;color:var(--ink-muted,#4b6075);font-size:13px;line-height:1.5}
+    .home-demo-chat{min-height:0;justify-content:flex-end;gap:6px}.home-demo-chat:not(:has(.home-demo-bubble:not([hidden]))):has([data-demo-status]:empty){display:none}.home-demo-bubble{align-self:flex-end;max-width:94%;box-sizing:border-box;min-height:0;padding:12px 15px;border-radius:11px 11px 4px 11px;background:var(--brand,#0f4c81);color:#fff;font-size:15px;line-height:1.5;animation:home-demo-bubble-in .4s ease both}html[data-theme="dark"] .home-demo-bubble{background:#1d4ed8;color:#fff}
+    .home-demo-bubble[hidden]{display:none}.home-demo-status{min-height:22px;color:var(--ink-muted,#4b6075);font-size:13px;line-height:1.5}.home-demo-status:has(> [data-demo-status]:empty){display:none;min-height:0}
     .home-composer-input{position:relative;border:1px solid var(--border-strong,#c2d4e8);border-radius:var(--radius-md,10px);background:var(--bg-surface,#ffffff);overflow:hidden}
     #home-prompt-input{display:block;position:relative;z-index:1;width:100%;min-height:65px;box-sizing:border-box;padding:10px 12px;border:0;border-radius:var(--radius-md,10px);background:transparent;color:var(--ink,#1a2b3c);font:15px/1.5 var(--font-ui,"Segoe UI",Arial,sans-serif);resize:none;box-shadow:none}
     #home-prompt-input:focus{box-shadow:none}.home-composer-input:focus-within{border-color:var(--brand,#0f4c81);box-shadow:0 0 0 2px var(--brand-soft,#e8f2fc)}
     .home-demo-input-overlay{position:absolute;inset:0;z-index:2;padding:10px 12px;pointer-events:none;font:15px/1.5 var(--font-ui,"Segoe UI",Arial,sans-serif);color:var(--ink-muted,#4b6075);white-space:pre-wrap;overflow:hidden}
     .home-demo-input-overlay[hidden]{display:none}.home-demo-caret{height:16px;vertical-align:-3px;background:var(--brand,#0f4c81)}
     .home-prompt-bar{gap:6px;flex-wrap:nowrap}.home-prompt-left-actions button{display:grid;place-items:center;width:31px;height:31px;padding:4px;border:0;background:transparent;color:var(--ink-muted,#4b6075)}.home-prompt-bar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-    #home-prompt-submit{display:grid;place-items:center;width:33px;height:33px;min-height:33px;padding:6px;border:0;border-radius:var(--radius-sm,8px);background:var(--brand,#0f4c81);color:white}
+    #home-prompt-submit{display:grid;place-items:center;width:33px;height:33px;min-height:33px;padding:6px;border:0;border-radius:var(--radius-sm,8px);background:var(--brand,#0f4c81);color:white}html[data-theme="dark"] #home-prompt-submit{background:#1d64c8;color:#ffffff}html[data-theme="dark"] #home-prompt-submit:hover:not(:disabled){background:#165fa0}
     .home-prompt-chips{margin:14px 0 4px 17%;gap:6px}.home-prompt-chip{font-size:11px}
     [data-demo-phase=typing] .home-demo-skeleton{opacity:0}
     [data-home-demo].demo-fading .home-demo-paper,[data-home-demo].demo-fading .home-demo-chat{opacity:0}.home-demo-chat{transition:opacity .4s ease}
     @keyframes home-demo-shimmer{to{background-position:-200% 0}}@keyframes home-demo-bubble-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-    @media(min-width:761px) and (max-height:780px){.home-demo-paper{height:410px}}
+    @media(min-width:761px) and (max-height:780px){.home-view{padding:14px 20px 32px}.home-shell{gap:16px}.home-demo-paper{height:355px;padding:22px 26px}.home-demo-placeholder{min-height:145px;padding-top:16px}#home-prompt-form.home-floating-composer{margin-top:-74px}}
     @media(max-width:760px){.home-demo-paper{height:455px;padding:22px 24px}.home-demo-paper-head{font-size:12px}.home-demo-paper-head b{font-size:12px}.home-demo-options{grid-template-columns:1fr 1fr;font-size:13px;gap:5px 10px}.home-demo-question{font-size:14px}#home-prompt-form.home-floating-composer{width:92%;padding:12px;margin-top:-70px}.home-prompt-chips{margin-left:8%}.home-prompt-bar button{min-height:33px}}
     @media(prefers-reduced-motion:reduce){.home-demo-question,.home-demo-paper,.home-demo-chat,.home-demo-skeleton{transition:none}.home-demo-caret,.home-demo-bubble,.home-demo-skeleton i{animation:none}}
   `;
@@ -940,7 +945,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
             <details><summary>Công cụ khác</summary>
             <div class="home-tools-strip" aria-label="Lối tắt công cụ">
-              <button type="button" data-action="design-teaching-tools">Ma trận CV 7991 / THPT 2025</button>
+              <button type="button" data-action="open-gdpt-presets">Ma trận CV 7991 / THPT 2025</button>
               <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
               <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
               <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
@@ -950,7 +955,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
             <div class="home-demo-shell" aria-hidden="true">
               <div class="home-demo-paper">
-                <div class="home-demo-paper-head"><div>TRƯỜNG THPT MẪU</div><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
+                <div class="home-demo-paper-head"><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
                 <div class="home-demo-placeholder" data-demo-placeholder>Đề trống. Nhờ trợ lý soạn giúp bạn…</div>
                 <div data-demo-question hidden></div>
                 <div class="home-demo-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -998,7 +1003,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </button>
         </section>
 
-        <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Dữ liệu Workshop">
+        <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Bộ đề mẫu các môn">
           <div class="home-bento-card">
             <div class="home-section-head" style="margin-bottom:0">
               <div>
@@ -1006,7 +1011,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
                 <p>Mở ngay cấu trúc mẫu BGD 2025 hoặc tạo đề mới theo môn học.</p>
               </div>
               <div class="buttons">
-                <button type="button" class="tiny-btn" data-action="design-teaching-tools">Ma trận GDPT 2018</button>
+                <button type="button" class="tiny-btn" data-action="open-gdpt-presets">Ma trận GDPT 2018</button>
                 <button type="button" class="tiny-btn" data-action="new">+ Tùy chọn môn khác</button>
               </div>
             </div>
@@ -1017,13 +1022,13 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <div>
               <div class="home-section-head" style="margin-bottom:6px">
                 <div>
-                  <h2>Bộ dữ liệu Workshop · Demo tức thì</h2>
-                  <p>Nạp sẵn 6+ đề mẫu BGD 2025, 30+ câu ngân hàng, và ma trận mà không ghi đè đề riêng của thầy cô.</p>
+                  <h2>Bộ đề mẫu các môn · Dùng thử ngay</h2>
+                  <p>Mở sẵn 6+ đề mẫu BGD 2025, 30+ câu ngân hàng và ma trận minh họa mà không ghi đè đề riêng của thầy cô.</p>
                 </div>
               </div>
             </div>
             <div class="home-workshop-actions">
-              <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Nạp bộ dữ liệu Workshop</button>
+              <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Mở bộ đề mẫu các môn</button>
               <button type="button" class="tiny-btn" data-command-palette-trigger>Bảng lệnh (Ctrl+K)</button>
             </div>
           </div>
@@ -1208,8 +1213,8 @@ export async function openProactiveCenterModal(ctx) {
       <div class="proactive-center-head">
         <p class="hint" style="margin:0">${esc(digest.greeting)} · ${digest.badgeCount} mục cần chú ý</p>
         <div class="buttons">
-
-
+          <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
+          <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
         </div>
       </div>
       ${renderProactiveCardsHTML(digest, ctx?.getState?.())}
@@ -1220,9 +1225,12 @@ export async function openProactiveCenterModal(ctx) {
 
 function openNewCampaignModal(ctx) {
   const cur = ctx.exam?.() || {};
+  const returnProactive =
+    typeof document !== 'undefined' &&
+    Boolean(document.getElementById('dialog')?.open && document.querySelector('#dialog .proactive-center-head'));
   ctx.modal(
     'Tạo chiến dịch soạn nhiều đề',
-    `<form id="new-campaign-form" style="display:flex;flex-direction:column;gap:10px">
+    `<form id="new-campaign-form" data-return-proactive="${returnProactive ? '1' : '0'}" style="display:flex;flex-direction:column;gap:10px">
       <label>Tên chiến dịch<input name="title" required maxlength="200" placeholder="Ví dụ: Bộ 10 đề ôn tập Toán 9"></label>
       <div class="grid3">
         <label>Môn học<input name="subject" maxlength="80" value="${esc(cur.subject || 'Toán')}"></label>
@@ -1238,6 +1246,9 @@ function openNewCampaignModal(ctx) {
 
 export function openNewReminderModal(ctx) {
   const cur = ctx.exam?.() || {};
+  const returnProactive =
+    typeof document !== 'undefined' &&
+    Boolean(document.getElementById('dialog')?.open && document.querySelector('#dialog .proactive-center-head'));
   const stateExams = Array.isArray(ctx?.getState?.()?.exams) ? ctx.getState().exams : [];
   const examsList = stateExams.length ? stateExams : cur?.id ? [cur] : [];
   const examOptions = examsList
@@ -1252,7 +1263,7 @@ export function openNewReminderModal(ctx) {
   const defaultRemindAt = formatLocalDateTimeInput(nowMs + 24 * 3600 * 1000);
   ctx.modal(
     'Tạo nhắc lịch giáo viên',
-    `<form id="new-reminder-form" style="display:flex;flex-direction:column;gap:10px">
+    `<form id="new-reminder-form" data-return-proactive="${returnProactive ? '1' : '0'}" style="display:flex;flex-direction:column;gap:10px">
       <label>Nội dung nhắc<input name="title" required maxlength="240" placeholder="Ví dụ: Rà lại đáp án đề Toán 11 trước khi in"></label>
       <div class="grid2">
         <label>Loại nhắc<select name="kind"><option value="review">Rà soát đề</option><option value="deadline">Hạn nộp / in đề</option><option value="grading">Chấm bài</option><option value="general">Khác</option></select></label>
@@ -1340,8 +1351,8 @@ async function patchCampaignAction(cid, payload, successMessage, ctx) {
     } catch {}
     ctx?.toast?.(
       detailMsg
-        ? `Không thể cập nhật chiến dịch (${res.status}): ${detailMsg}`
-        : `Không thể cập nhật chiến dịch (lỗi ${res?.status || 'mạng'}). Vui lòng thử lại.`,
+        ? `Không thể cập nhật chiến dịch: ${detailMsg}`
+        : 'Không thể cập nhật chiến dịch. Vui lòng thử lại.',
     );
     return;
   }
@@ -1373,8 +1384,8 @@ async function patchReminderAction(rid, payload, successMessage, ctx) {
     } catch {}
     ctx?.toast?.(
       detailMsg
-        ? `Không thể cập nhật nhắc lịch (${res.status}): ${detailMsg}`
-        : `Không thể cập nhật nhắc lịch (lỗi ${res?.status || 'mạng'}). Vui lòng thử lại.`,
+        ? `Không thể cập nhật nhắc lịch: ${detailMsg} (mã ${res.status})`
+        : `Không thể cập nhật nhắc lịch (mã ${res?.status || 'mạng'}). Vui lòng thử lại.`,
     );
     return;
   }
@@ -1473,8 +1484,8 @@ export async function handleHomeAction(action, node, ctx) {
     const btn = node instanceof HTMLElement ? node : document.getElementById('btn-seed-workshop');
     if (btn) {
       btn.disabled = true;
-      btn.dataset.origLabel = btn.textContent || 'Nạp bộ dữ liệu Workshop';
-      btn.textContent = 'Đang nạp dữ liệu…';
+      btn.dataset.origLabel = btn.textContent || 'Mở bộ đề mẫu các môn';
+      btn.textContent = 'Đang mở bộ đề mẫu…';
     }
     try {
       await ctx.persist?.().catch(() => {});
@@ -1488,7 +1499,7 @@ export async function handleHomeAction(action, node, ctx) {
           const errJson = await res.json();
           errMsg = errJson?.detail || errJson?.error || '';
         } catch {}
-        throw new Error(errMsg || `Không nạp được dữ liệu Workshop (HTTP ${res.status}).`);
+        throw new Error(errMsg || 'Chưa mở được bộ đề mẫu các môn. Vui lòng thử lại.');
       }
       const data = await res.json().catch(() => ({ok: true}));
       cachedSeedStatus = data;
@@ -1499,8 +1510,8 @@ export async function handleHomeAction(action, node, ctx) {
       ].filter(Boolean);
       ctx.toast?.(
         data?.already_present
-          ? `Bộ dữ liệu Workshop đã có sẵn${parts.length ? ` (${parts.join(', ')})` : ''}.`
-          : `Đã nạp bộ dữ liệu Workshop thành công${parts.length ? `: ${parts.join(', ')}` : ''}!`,
+          ? `Bộ đề mẫu các môn đã có sẵn${parts.length ? ` (${parts.join(', ')})` : ''}.`
+          : `Đã mở bộ đề mẫu các môn thành công${parts.length ? `: ${parts.join(', ')}` : ''}!`,
       );
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('mach:workshop-seeded', {detail: data}));
@@ -1513,11 +1524,11 @@ export async function handleHomeAction(action, node, ctx) {
         updateHomeKpiDom(ctx.getState?.(), getCachedProactiveDigest(), st, rms);
       });
     } catch (err) {
-      ctx.toast?.(err?.message || 'Chưa nạp được dữ liệu Workshop.');
+      ctx.toast?.(err?.message || 'Chưa mở được bộ đề mẫu các môn.');
     } finally {
       if (btn?.isConnected) {
         btn.disabled = false;
-        btn.textContent = btn.dataset.origLabel || 'Nạp bộ dữ liệu Workshop';
+        btn.textContent = btn.dataset.origLabel || 'Mở bộ đề mẫu các môn';
       }
     }
     return true;
@@ -1677,6 +1688,16 @@ export async function handleHomeAction(action, node, ctx) {
   return false;
 }
 
+async function finishProactiveFormSubmit(form, ctx, toastMsg) {
+  if (form?.dataset?.returnProactive === '1') {
+    await openProactiveCenterModal(ctx);
+  } else {
+    document.getElementById('dialog')?.close();
+    await refreshProactiveUI(ctx);
+  }
+  ctx.toast?.(toastMsg);
+}
+
 export async function handleHomeSubmit(form, ctx) {
   if (form.id === 'home-prompt-form') {
     const input = form.querySelector('#home-prompt-input');
@@ -1748,11 +1769,9 @@ export async function handleHomeSubmit(form, ctx) {
         const errData = await res.json();
         detailMsg = errData?.detail || errData?.error || '';
       } catch {}
-      throw Error(detailMsg ? `Chưa tạo được chiến dịch (${res.status}): ${detailMsg}` : `Chưa tạo được chiến dịch mới (lỗi ${res.status}).`);
+      throw Error(detailMsg ? `Chưa tạo được chiến dịch: ${detailMsg}` : 'Chưa tạo được chiến dịch mới. Vui lòng thử lại.');
     }
-    document.getElementById('dialog')?.close();
-    await refreshProactiveUI(ctx);
-    ctx.toast?.('Đã tạo chiến dịch soạn đề mới.');
+    await finishProactiveFormSubmit(form, ctx, 'Đã tạo chiến dịch soạn đề mới.');
     return true;
   }
 
@@ -1790,11 +1809,9 @@ export async function handleHomeSubmit(form, ctx) {
         const errData = await res.json();
         detailMsg = errData?.detail || errData?.error || '';
       } catch {}
-      throw Error(detailMsg ? `Chưa lưu được nhắc lịch (${res.status}): ${detailMsg}` : `Chưa lưu được nhắc lịch (lỗi ${res.status}).`);
+      throw Error(detailMsg ? `Chưa lưu được nhắc lịch: ${detailMsg}` : 'Chưa lưu được nhắc lịch. Vui lòng thử lại.');
     }
-    document.getElementById('dialog')?.close();
-    await refreshProactiveUI(ctx);
-    ctx.toast?.('Đã lưu nhắc lịch giáo viên.');
+    await finishProactiveFormSubmit(form, ctx, 'Đã lưu nhắc lịch giáo viên.');
     return true;
   }
 

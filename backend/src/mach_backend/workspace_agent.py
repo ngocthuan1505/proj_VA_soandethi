@@ -24,10 +24,18 @@ from mach_backend.agy_cli_model import (
     resolve_agy_effort,
 )
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import normalize_curriculum_mode, validate_generation_plan
-from mach_backend.ai_router import FixedTaskRouter, get_shared_circuit_breaker
+from mach_backend.ai_questions import (
+    infer_model_family,
+    normalize_curriculum_mode,
+    validate_generation_plan,
+)
+from mach_backend.ai_router import (
+    FALLBACK_ERROR_CODES,
+    FixedTaskRouter,
+    get_shared_circuit_breaker,
+)
 from mach_backend.ai_safety import CostTracker
-from mach_backend.deepseek_model import DEEPSEEK_BASE_URL, DeepSeekModel
+from mach_backend.deepseek_model import DEEPSEEK_BASE_URL, DeepSeekModel, deepseek_routes
 from mach_backend.gemini_model import (
     GEMINI_FALLBACK_MODELS,
     GEMINI_MODEL,
@@ -62,12 +70,12 @@ def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, 
 
 LEVEL_NAMES = ("nhan_biet", "thong_hieu", "van_dung", "van_dung_cao")
 MANAGED_GENERATION_ORDER = (
-    "gemini_flash",
-    "gateway_cross",
-    "deepseek_chat",
-    "deepseek_reasoner",
     "agy_fast",
     "agy_orchestrator",
+    "deepseek_chat",
+    "deepseek_reasoner",
+    "gemini_flash",
+    "gateway_cross",
     "ollama",
 )
 LEVEL_DESCRIPTION = (
@@ -867,17 +875,29 @@ async def local_model_call(model, purpose, body):
 
 
 def _make_gemini_key_pool(
-    api_key: str, backup_key: str = "", extra_keys: tuple[str, ...] = ()
+    api_key: str,
+    backup_key: str = "",
+    extra_keys: tuple[str, ...] = (),
+    *,
+    cooldown_seconds: float | None = 60.0,
 ) -> GeminiKeyPool:
     if extra_keys:
         try:
-            return GeminiKeyPool(api_key, backup_key, *extra_keys)  # type: ignore[call-arg]
+            return GeminiKeyPool(
+                api_key, backup_key, *extra_keys, cooldown_seconds=cooldown_seconds
+            )  # type: ignore[call-arg]
         except TypeError:
-            pool = GeminiKeyPool(api_key, backup_key)
+            try:
+                pool = GeminiKeyPool(api_key, backup_key, cooldown_seconds=cooldown_seconds)
+            except TypeError:
+                pool = GeminiKeyPool(api_key, backup_key)
             cleaned = [clean_api_key(k) for k in (api_key, backup_key, *extra_keys) if k]
             pool.keys = tuple(dict.fromkeys(cleaned))[:8]
             return pool
-    return GeminiKeyPool(api_key, backup_key)
+    try:
+        return GeminiKeyPool(api_key, backup_key, cooldown_seconds=cooldown_seconds)
+    except TypeError:
+        return GeminiKeyPool(api_key, backup_key)
 
 
 class AgentGeneration:
@@ -1310,9 +1330,9 @@ class AgentGeneration:
                 else (self.call or make_model(review_provider, review_model))
             )
             router: FixedTaskRouter | None = None
-            last_generator_family = ""
             if use_fixed_router:
                 router_providers: dict[str, Any] = {}
+                router_models: dict[str, str] = {}
                 if self.agy_available:
                     orch_model = self.agy_model or DEFAULT_AGY_ORCHESTRATOR_MODEL
                     fast_model = self.agy_fast_model or DEFAULT_AGY_FAST_MODEL
@@ -1344,6 +1364,8 @@ class AgentGeneration:
                     call_agy_fast = _make_agy_caller(fast_model, "fast")
                     router_providers["agy_orchestrator"] = call_agy_orch
                     router_providers["agy_fast"] = call_agy_fast
+                    router_models["agy_orchestrator"] = orch_model
+                    router_models["agy_fast"] = fast_model
                 elif "agy" in {provider_name, review_provider}:
                     raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
                 agy_only_all = provider_name == "agy" and review_provider == "agy"
@@ -1367,6 +1389,11 @@ class AgentGeneration:
                         )(p, b)
 
                     router_providers["gemini_flash"] = _call_router_gemini
+                    router_models["gemini_flash"] = (
+                        review_model
+                        if review_provider == "gemini" and review_model
+                        else self.gemini_model
+                    )
                 if not agy_only_all and self.deepseek_key:
 
                     def _make_router_ds(target_model: str):
@@ -1390,14 +1417,9 @@ class AgentGeneration:
 
                         return _caller
 
-                    router_providers["deepseek_chat"] = _make_router_ds(self.deepseek_model)
-                    router_providers["deepseek_reasoner"] = _make_router_ds(
-                        self.deepseek_reasoner_model
-                    )
-                    if self.deepseek_cross_model:
-                        router_providers["gateway_cross"] = _make_router_ds(
-                            self.deepseek_cross_model
-                        )
+                    for channel, target_model in deepseek_routes(self).items():
+                        router_providers[channel] = _make_router_ds(target_model)
+                        router_models[channel] = target_model
 
                 if not agy_only_all:
 
@@ -1408,6 +1430,8 @@ class AgentGeneration:
                         return await local_model_call(local, p, b)
 
                     router_providers["ollama"] = _call_router_ollama
+                    if self.model:
+                        router_models["ollama"] = self.model
                 router = FixedTaskRouter(
                     router_providers,
                     log,
@@ -1415,12 +1439,27 @@ class AgentGeneration:
                     circuit_breaker=get_shared_circuit_breaker(),
                     time_preset=self.extended_policy.timePreset,
                     shared_server=self.team_mode,
+                    provider_models=router_models,
                 )
 
             async def current_call(purpose, body):
-                nonlocal last_generator_family
                 if not await self.store.is_current(job):
                     raise AIError("stale_snapshot", "Đề hoặc nguồn đã đổi; dừng vòng tự xử lý.")
+                call_gen_family = ""
+                call_gen_model = ""
+                call_gen_provider = ""
+                clean_body = body
+                if isinstance(body, dict) and any(
+                    k in body for k in ("_generatorFamily", "_generatorModel", "_generatorProvider")
+                ):
+                    clean_body = {
+                        k: v
+                        for k, v in body.items()
+                        if k not in {"_generatorFamily", "_generatorModel", "_generatorProvider"}
+                    }
+                    call_gen_family = str(body.get("_generatorFamily") or "").strip()
+                    call_gen_model = str(body.get("_generatorModel") or "").strip()
+                    call_gen_provider = str(body.get("_generatorProvider") or "").strip()
                 generation = purpose in {"agent", "repair_stem"}
                 if router is not None:
                     emit(
@@ -1433,8 +1472,24 @@ class AgentGeneration:
                         provider_name if generation else review_provider
                     ) == "deepseek"
                     explicit_agy = (provider_name if generation else review_provider) == "agy"
+                    ds_fallback_order = tuple(
+                        dict.fromkeys(
+                            (
+                                *(
+                                    ("deepseek_chat",)
+                                    if "deepseek_chat" in router.providers
+                                    else ()
+                                ),
+                                *(
+                                    k
+                                    for k in MANAGED_GENERATION_ORDER
+                                    if k in router.providers and k != "deepseek_chat"
+                                ),
+                            )
+                        )
+                    )
                     order = (
-                        ("deepseek_chat",)
+                        (ds_fallback_order if generation else ())
                         if explicit_deepseek
                         else (
                             ("agy_orchestrator", "agy_fast")
@@ -1460,19 +1515,52 @@ class AgentGeneration:
                             result = await apply_surgical_repair(
                                 _router_exec,
                                 purpose,
-                                body,
+                                clean_body,
                                 enable_stem_proposal=False,
                             )
                         else:
-                            result = await router(
-                                purpose,
-                                body,
-                                generator_family="" if generation else last_generator_family,
-                                provider_order=order,
-                                remaining_time=budget.remaining,
-                            )
-                    if generation and isinstance(result, dict):
-                        last_generator_family = str(result.get("providerFamily") or "")
+                            gen_hint = call_gen_provider or call_gen_family
+                            try:
+                                result = await router(
+                                    purpose,
+                                    clean_body,
+                                    generator_family="" if generation else gen_hint,
+                                    generator_model="" if generation else call_gen_model,
+                                    provider_order=order,
+                                    remaining_time=budget.remaining,
+                                )
+                            except AIError as err:
+                                if (
+                                    not generation
+                                    and not order
+                                    and router.providers
+                                    and err.code
+                                    in (FALLBACK_ERROR_CODES | {"provider_unconfigured"})
+                                ):
+                                    fb_order = tuple(
+                                        k for k in MANAGED_GENERATION_ORDER if k in router.providers
+                                    ) or tuple(router.providers)
+                                    result = await router(
+                                        purpose,
+                                        clean_body,
+                                        generator_family=gen_hint,
+                                        generator_model=call_gen_model,
+                                        provider_order=fb_order,
+                                        remaining_time=budget.remaining,
+                                    )
+                                    if isinstance(result, dict):
+                                        result = dict(result)
+                                        norm_gen = (
+                                            infer_model_family(gen_hint, call_gen_model)
+                                            if (gen_hint or call_gen_model)
+                                            else ""
+                                        )
+                                        if norm_gen:
+                                            result["generatorFamily"] = norm_gen
+                                        result["crossFamily"] = False
+                                        result["sameFamilyFallback"] = True
+                                else:
+                                    raise
                     emit("model_call_end", purpose=purpose)
                     return result
                 selected = model if generation else reviewer
@@ -1488,20 +1576,20 @@ class AgentGeneration:
                     budget.spend()
                 async with asyncio.timeout(budget.remaining()):
                     if self.call:
-                        result = await selected(purpose, body)
+                        result = await selected(purpose, clean_body)
                     elif selected_provider in {"agy", "gemini", "deepseek"}:
                         result = (
                             await apply_surgical_repair(
                                 selected,
                                 purpose,
-                                body,
+                                clean_body,
                                 enable_stem_proposal=False,
                             )
                             if purpose == "agent"
-                            else await selected(purpose, body)
+                            else await selected(purpose, clean_body)
                         )
                     else:
-                        result = await local_model_call(selected, purpose, body)
+                        result = await local_model_call(selected, purpose, clean_body)
                 if managed and not self.call:
                     emit_patch_progress(
                         "router_decision",
@@ -1589,6 +1677,14 @@ class AgentGeneration:
                         elapsed_seconds=time.perf_counter() - log.at,
                     )
 
+                def _should_stop_agent() -> bool:
+                    if str(job.jobId) in self.early_stop_jobs:
+                        return True
+                    if isinstance(budget, ExtendedCallBudget):
+                        reserve = min(15.0, max(1.0, float(budget.seconds) * 0.1))
+                        return bool(budget.near_deadline(reserve_seconds=reserve))
+                    return False
+
                 result = await run_matrix_agent(
                     job,
                     current_call,
@@ -1599,8 +1695,9 @@ class AgentGeneration:
                     reuse_passed_reviews=real_provider,
                     skip_explanation_on_blind_fail=real_provider,
                     chunked=use_chunked,
-                    should_stop=lambda: str(job.jobId) in self.early_stop_jobs,
+                    should_stop=_should_stop_agent,
                     on_batch_verified=_save_batch_checkpoint,
+                    budget=budget,
                 )
             except asyncio.CancelledError:
                 # HTTP transport có thể bỏ thông tin gắn với CancelledError.
@@ -1645,34 +1742,37 @@ class AgentGeneration:
             result.update(metrics())
             log.write("result.json", result)
             emit("run_end", status=result["status"], saved=False)
-            if result["status"] == "early_stopped":
+            if result["status"] in {"early_stopped", "batch_budget_exceeded", "loop_guard_stopped"}:
                 partial_questions = list(
                     result.get("partialQuestions")
                     or result.get("proposal", {}).get("questions", [])
                 )
-                self.save_job_checkpoint(
-                    str(job.jobId),
-                    exam_id=str(job.examId),
-                    stage="early_stopped",
-                    micro_task="M04_GEN_STANDARD",
-                    passed_questions=partial_questions,
-                    total_slots=len(slots),
-                    elapsed_seconds=time.perf_counter() - log.at,
-                )
-                self.store.put(
-                    "matrix-agent-result:" + str(job.jobId),
-                    {**result, "proposalSha256": sha256_json(result.get("proposal", {}))},
-                )
-                return json.dumps(
-                    {
-                        "status": "early_stopped",
-                        **result.get("proposal", {}),
-                        "questions": partial_questions,
-                        "passedCount": len(partial_questions),
-                        "totalSlots": len(slots),
-                    },
-                    ensure_ascii=False,
-                )
+                if result["status"] == "early_stopped" or partial_questions:
+                    self.save_job_checkpoint(
+                        str(job.jobId),
+                        exam_id=str(job.examId),
+                        stage=str(result["status"]),
+                        micro_task="M04_GEN_STANDARD",
+                        passed_questions=partial_questions,
+                        total_slots=len(slots),
+                        elapsed_seconds=time.perf_counter() - log.at,
+                    )
+                if result["status"] == "early_stopped":
+                    self.store.put(
+                        "matrix-agent-result:" + str(job.jobId),
+                        {**result, "proposalSha256": sha256_json(result.get("proposal", {}))},
+                    )
+                    return json.dumps(
+                        {
+                            "status": "early_stopped",
+                            **result.get("proposal", {}),
+                            "questions": partial_questions,
+                            "passedCount": len(partial_questions),
+                            "totalSlots": len(slots),
+                            "timings": result.get("timings"),
+                        },
+                        ensure_ascii=False,
+                    )
             if result["status"] != "ready_for_teacher_review":
                 message = (
                     "AI liên tục gửi lại cùng bản câu hỏi có lỗi nên đã dừng để tránh gọi lặp. "

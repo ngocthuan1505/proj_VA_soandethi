@@ -261,7 +261,8 @@ body {
   line-height: 1.45;
 }
 .a4-sheet {
-  width: 210mm;
+  width: min(210mm, 100%);
+  max-width: 100%;
   min-height: 297mm;
   margin: 0 auto 16px;
   padding: 18mm 18mm 20mm 20mm;
@@ -343,10 +344,35 @@ th {
   color: #374151;
   margin-top: 8px;
 }
+@media screen and (max-width: 820px) {
+  .a4-sheet {
+    padding: 10mm 10mm 12mm;
+    overflow-x: auto;
+  }
+  table {
+    font-size: 9pt;
+  }
+  th, td {
+    padding: 4px 3px;
+    overflow-wrap: break-word;
+  }
+  th:first-child, td:first-child, td.num, th:last-child, td.num:last-child {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+  td:not(.num):not(:first-child) {
+    overflow-wrap: anywhere;
+  }
+  .math {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 @media print {
   body { background: #ffffff; padding: 0; }
   .a4-sheet {
     width: auto;
+    max-width: none;
     min-height: auto;
     margin: 0;
     padding: 0;
@@ -1107,9 +1133,36 @@ def _validate_exam_base(exam: Any) -> tuple[dict[str, Any], list[dict[str, Any]]
 
 
 def redact_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
-    """Tạo bản sao đề thi sạch cho học sinh, xóa sạch đáp án, lời giải và barem."""
+    """Tạo bản sao đề thi sạch cho học sinh, xóa sạch đáp án, lời giải, ghi chú và barem."""
     cleaned = deepcopy(exam)
-    for secret_key in ("chat", "history", "aiConfig", "apiKey", "secret", "token", "notes"):
+    for secret_key in (
+        "chat",
+        "history",
+        "undo",
+        "redo",
+        "aiConfig",
+        "apiKey",
+        "secret",
+        "token",
+        "notes",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "draftWarnings",
+        "isDraft",
+        "aiNotes",
+        "aiPendingPatch",
+        "aiPlan",
+        "aiClarification",
+        "activeAIJob",
+        "markingGuidance",
+        "answerKey",
+        "studio",
+        "studioArtifacts",
+        "draftQuiz",
+    ):
         cleaned.pop(secret_key, None)
     questions = cleaned.get("questions")
     if isinstance(questions, list):
@@ -1123,11 +1176,24 @@ def redact_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
                 "truthValues",
                 "explanation",
                 "explanationDoc",
+                "solutionSteps",
+                "solutionStepsDoc",
+                "solutionDoc",
                 "rubric",
                 "solution",
                 "evidence",
                 "check",
                 "approval",
+                "independentCheck",
+                "comments",
+                "comment",
+                "teacherNote",
+                "reviewNotes",
+                "graderNote",
+                "draftWarnings",
+                "isDraft",
+                "aiNotes",
+                "verification",
             ):
                 q.pop(key, None)
     return cleaned
@@ -1801,7 +1867,11 @@ def export_matrix_specification_html(
     )
     html_out = _html_shell(f"Ma trận & Đặc tả — {data['title']}", matrix_sheet + spec_sheet)
     if orientation == "landscape":
-        html_out = html_out.replace("</style>", "@page{size:A4 landscape;}</style>", 1)
+        html_out = html_out.replace(
+            "</style>",
+            "@page{size:A4 landscape;}@media screen{.a4-sheet{width:min(297mm,100%);}}</style>",
+            1,
+        )
     return html_out
 
 
