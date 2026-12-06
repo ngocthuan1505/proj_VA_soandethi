@@ -9,6 +9,14 @@ from typing import Any
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from mach_backend.ai_contract import (
+    MATH_DELIMITERS,
+    MATH_STRUCTURE,
+    AIError,
+    validate_math_markers,
+)
+from mach_backend.ocr_structured import _has_completable_open_env
+
 MAX_PARSE_TEXT = 1_000_000
 MAX_PARSE_PAGES = 200
 MAX_IMAGES = 50
@@ -29,6 +37,7 @@ _OPTION_BOUNDARY = r"(?:^|\n[^\S\r\n]*|\t+|[^\S\r\n]{2,})"
 _OPTION_SPLIT_RE = re.compile(rf"{_OPTION_BOUNDARY}([A-F])[.)][^\S\r\n]*")
 _TRUEFALSE_SPLIT_RE = re.compile(rf"{_OPTION_BOUNDARY}([a-d])[.)][^\S\r\n]*")
 _OCR_UNCERTAIN_RE = re.compile(r"\[(?:không|chưa)\s+rõ[^\]]*\]|\ufffd", re.IGNORECASE)
+_BARE_ENV_TOKEN_RE = re.compile(r"\\(?P<environment>begin|end)\s*\{(?P<name>[^{}]+)\}|\\[\s\S]")
 
 
 def _reject_bool_int(value: Any) -> Any:
@@ -105,27 +114,197 @@ def _sanitize_images(images: Any) -> list[dict[str, str]]:
     return safe
 
 
-def _has_unbalanced_math(texts: list[str]) -> bool:
-    combined = "\n".join(texts)
-    unescaped_dollars = 0
+def _has_unbalanced_braces(text: str) -> bool:
     brace_depth = 0
     escaped = False
-    for ch in combined:
+    for ch in text:
         if escaped:
             escaped = False
             continue
         if ch == "\\":
             escaped = True
             continue
-        if ch == "$":
-            unescaped_dollars += 1
-        elif ch == "{":
+        if ch == "{":
             brace_depth += 1
         elif ch == "}":
             brace_depth -= 1
             if brace_depth < 0:
                 return True
-    return unescaped_dollars % 2 != 0 or brace_depth != 0
+    return brace_depth != 0
+
+
+def _single_dollar_multiline_unbalanced(body: str) -> bool:
+    if "\n" not in body:
+        return False
+    env_stack: list[str] = []
+    pos = 0
+    for token in MATH_STRUCTURE.finditer(body):
+        if "\n" in body[pos : token.start()] and not env_stack:
+            return True
+        env_kind, env_name = token.group("environment", "name")
+        if env_kind == "begin":
+            env_stack.append(env_name)
+        elif env_kind == "end":
+            if not env_stack or env_stack.pop() != env_name:
+                return True
+        elif "\n" in token.group(0) and not env_stack:
+            return True
+        pos = token.end()
+    if "\n" in body[pos:] and not env_stack:
+        return True
+    return bool(env_stack)
+
+
+def _part_has_unbalanced_math(part: str) -> bool:
+    if not part:
+        return False
+    if _has_unbalanced_braces(part):
+        return True
+    try:
+        validate_math_markers(part)
+    except AIError:
+        return True
+
+    closing = {"$": "$", "$$": "$$", r"\(": r"\)", r"\[": r"\]"}
+    pending: str | None = None
+    math_start = 0
+    plain_start = 0
+    bare_env_stack: list[str] = []
+
+    def _scan_plain_envs(segment: str) -> bool:
+        for token in _BARE_ENV_TOKEN_RE.finditer(segment):
+            env_kind, env_name = token.group("environment", "name")
+            if env_kind == "begin":
+                bare_env_stack.append(env_name)
+            elif env_kind == "end":
+                if not bare_env_stack or bare_env_stack.pop() != env_name:
+                    return True
+        return False
+
+    for match in MATH_DELIMITERS.finditer(part):
+        delimiter = match.group(1)
+        if pending is not None:
+            if pending == "$" and _single_dollar_multiline_unbalanced(
+                part[math_start : match.start(1)]
+            ):
+                return True
+            pending = None
+            plain_start = match.end(1)
+        elif delimiter in closing:
+            if _scan_plain_envs(part[plain_start : match.start(1)]):
+                return True
+            pending = closing[delimiter]
+            math_start = match.end(1)
+
+    if _scan_plain_envs(part[plain_start:]):
+        return True
+    return bool(bare_env_stack)
+
+
+def _has_unbalanced_math(texts: list[str]) -> bool:
+    return any(_part_has_unbalanced_math(part) for part in texts)
+
+
+def _protected_math_spans(body: str) -> list[tuple[int, int]]:
+    """Tìm các đoạn vùng toán đã đóng hợp lệ để tránh cắt nhầm phương án bên trong."""
+    spans: list[tuple[int, int]] = []
+    pending: str | None = None
+    open_pos = 0
+    body_start = 0
+    i = 0
+    n = len(body)
+
+    while i < n:
+        ch = body[i]
+        if ch == "\n" and pending == "$":
+            if _has_completable_open_env(body, body_start, i):
+                i += 1
+                continue
+            pending = None
+            i += 1
+            continue
+
+        if ch == "\\":
+            pair = body[i : i + 2]
+            if pair in {r"\(", r"\["}:
+                if pending is None:
+                    pending = r"\)" if pair == r"\(" else r"\]"
+                    open_pos = i
+                    body_start = i + 2
+                else:
+                    pending = None
+                i += 2
+                continue
+            if pair in {r"\)", r"\]"}:
+                if pending == pair:
+                    spans.append((open_pos, i + 2))
+                pending = None
+                i += 2
+                continue
+            i += 2
+            continue
+
+        if body[i : i + 2] == "$$":
+            if pending is None:
+                pending = "$$"
+                open_pos = i
+                body_start = i + 2
+            elif pending == "$$":
+                spans.append((open_pos, i + 2))
+                pending = None
+            else:
+                pending = None
+            i += 2
+            continue
+
+        if ch == "$":
+            if pending is None:
+                pending = "$"
+                open_pos = i
+                body_start = i + 1
+            elif pending == "$":
+                spans.append((open_pos, i + 1))
+                pending = None
+            else:
+                pending = None
+            i += 1
+            continue
+
+        i += 1
+
+    env_stack: list[str] = []
+    env_start = 0
+    pos = 0
+    while pos < n:
+        covered_end = next((end for start, end in spans if start <= pos < end), None)
+        if covered_end is not None:
+            env_stack.clear()
+            pos = covered_end
+            continue
+        token = _BARE_ENV_TOKEN_RE.match(body, pos)
+        if token is not None:
+            env_kind, env_name = token.group("environment", "name")
+            if env_kind == "begin":
+                if not env_stack:
+                    env_start = token.start()
+                env_stack.append(env_name)
+            elif env_kind == "end":
+                if env_stack and env_stack[-1] == env_name:
+                    env_stack.pop()
+                    if not env_stack:
+                        spans.append((env_start, token.end()))
+                else:
+                    env_stack.clear()
+            pos = token.end()
+            continue
+        pos += 1
+
+    spans.sort()
+    return spans
+
+
+def _in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
+    return any(start <= pos < end for start, end in spans)
 
 
 def _location_prefix(page: int | None, source_label: str) -> str:
@@ -237,12 +416,21 @@ def _parse_single_text(
                 message=f"{loc}: Có ký tự mờ từ OCR cần đối chiếu bản gốc.",
             )
 
-        option_matches = list(_OPTION_SPLIT_RE.finditer(body))
+        protected_spans = _protected_math_spans(body)
+        option_matches = [
+            match
+            for match in _OPTION_SPLIT_RE.finditer(body)
+            if not _in_spans(match.start(), protected_spans)
+        ]
         labels = "".join(match[1] for match in option_matches)
         is_mcq = 2 <= len(labels) <= 6 and labels == "ABCDEF"[: len(labels)]
         is_truefalse = False
         if not is_mcq and not essay:
-            statements = list(_TRUEFALSE_SPLIT_RE.finditer(body))
+            statements = [
+                match
+                for match in _TRUEFALSE_SPLIT_RE.finditer(body)
+                if not _in_spans(match.start(), protected_spans)
+            ]
             is_truefalse = "".join(match[1] for match in statements) == "abcd"
             if is_truefalse:
                 option_matches = statements

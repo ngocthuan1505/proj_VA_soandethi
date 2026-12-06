@@ -30,8 +30,14 @@ from mach_backend.word_export import (
 )
 
 _LATEX_MATH_RE = re.compile(
-    r"\$\$(.+?)\$\$|(?<!\\)(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)(?<!\$)\$(?!\$)"
-    r"|\\\[(.+?)\\\]|\\\((.+?)\\\)",
+    r"\$\$(.+?)\$\$"
+    r"|(?<!\\)(?<!\$)\$(?!\$)(?=.*\$)(?:\\[^\n]|[^$\n\\])*?"
+    r"\\begin\{(?P<menv>[A-Za-z*]+)\}(?:\\[\s\S]|[^$\\])*?\\end\{(?P=menv)\}"
+    r"(?:\\[^\n]|[^$\n\\])*?\$(?!\$)"
+    r"|(?<!\\)(?<!\$)\$(?!\$)((?:\\[^\n]|[^$\n\\])+?)\$(?!\$)"
+    r"|\\\[(.+?)\\\]|\\\((.+?)\\\)"
+    r"|\\begin\{(?P<senv>equation\*?|align\*?|gather\*?|cases|rcases|dcases|drcases"
+    r"|matrix|pmatrix|bmatrix|vmatrix|Vmatrix)\}(?:\\[\s\S]|[^\\])*?\\end\{(?P=senv)\}",
     re.S,
 )
 _LATEX_SPECIAL_RE = re.compile(r"(\\\$|\\|\{|\}|%|&|#|_|\$|~|\^)")
@@ -775,8 +781,14 @@ def export_exam_latex(
             r"{\IfFontExistsTF{DejaVu Serif}{\setmainfont{DejaVu Serif}}{}}"
         ),
         r"\usepackage{amsmath,amssymb}",
+        (
+            r"\IfFileExists{mathtools.sty}{\usepackage{mathtools}}"
+            r"{\newenvironment{dcases}{\left\{\begin{array}{@{}l@{\quad}l@{}}}{\end{array}\right.}"
+            r"\newenvironment{rcases}{\left.\begin{array}{@{}l@{\quad}l@{}}}{\end{array}\right\}}"
+            r"\newenvironment{drcases}{\left.\begin{array}{@{}l@{\quad}l@{}}}{\end{array}\right\}}}"
+        ),
         r"\IfFileExists{mhchem.sty}{\IfFileExists{chemgreek.sty}{\usepackage[version=4]{mhchem}}{}}{}",
-        r"\providecommand{\ce}[1]{\ensuremath{\mathrm{#1}}}",
+        r"\providecommand{\ce}[1]{\ensuremath{\mathrm{#1{}}}}",
         r"\IfFileExists{cancel.sty}{\usepackage{cancel}}{}",
         r"\providecommand{\cancel}[1]{#1}",
         r"\usepackage{graphicx}",
