@@ -296,6 +296,42 @@ def option_text_key(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+_QUESTION_TYPE_ALIASES = {
+    "mcq": "mcq",
+    "multiple_choice": "mcq",
+    "multiple-choice": "mcq",
+    "multiple choice": "mcq",
+    "multichoice": "mcq",
+    "trac_nghiem": "mcq",
+    "tracnghiem": "mcq",
+    "truefalse": "truefalse",
+    "true_false": "truefalse",
+    "true-false": "truefalse",
+    "true false": "truefalse",
+    "tf": "truefalse",
+    "dung_sai": "truefalse",
+    "dungsai": "truefalse",
+    "short": "short",
+    "short_answer": "short",
+    "short-answer": "short",
+    "short answer": "short",
+    "shortanswer": "short",
+    "tra_loi_ngan": "short",
+    "traloingan": "short",
+    "essay": "essay",
+    "tu_luan": "essay",
+    "tuluan": "essay",
+}
+
+
+def normalize_question_type(raw_type: Any, *, default: str = "mcq") -> str:
+    """Chuẩn hóa mã loại câu hỏi và các alias phổ biến về dạng chuẩn của hệ thống."""
+    cleaned = str(raw_type or "").strip().lower()
+    if not cleaned:
+        return default
+    return _QUESTION_TYPE_ALIASES.get(cleaned, cleaned)
+
+
 _TRUEFALSE_OPTION_PREFIX_RE = re.compile(r"^[ \t\u00a0]*[a-dA-D][\).:]\s+")
 _MCQ_OPTION_PREFIX_RE = re.compile(r"^[ \t\u00a0]*[A-F][\).]\s+")
 
@@ -382,7 +418,7 @@ def strip_option_label_prefix(
 ) -> tuple[str, Any]:
     """Tước tiền tố nhãn phương án lặp ở đầu chuỗi và bản sao richDoc mà không mutate đầu vào."""
     raw_text = str(text or "")
-    norm_type = str(q_type or "mcq").strip().lower()
+    norm_type = normalize_question_type(q_type)
     if norm_type == "truefalse":
         pattern = _TRUEFALSE_OPTION_PREFIX_RE
     elif norm_type == "mcq":

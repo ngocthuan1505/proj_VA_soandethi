@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import tempfile
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -15,7 +17,9 @@ from uuid import uuid4
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, normalize_question_type
+from mach_backend.ai_questions import short_answer_options
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_spec_export import redact_exam_for_student
 from mach_backend.local_documents import chrome_path, exam_variant
 
@@ -247,6 +251,13 @@ body {
   font-style: italic;
   margin: 1mm 0;
 }
+.omr-track-badge {
+  display: inline-block;
+  margin-left: 2px;
+  font-size: 7.5pt;
+  font-weight: 700;
+  color: #1d4ed8;
+}
 @media print {
   body { background: #ffffff; padding: 0; }
   .omr-sheet {
@@ -323,28 +334,122 @@ def _extract_mcq_answer_index(question: dict[str, Any], option_count: int) -> in
     return None
 
 
+def _parse_tf_value(value: Any) -> bool | None:
+    if type(value) is bool:
+        return value
+    if value is None:
+        return None
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in {"true", "1", "đúng", "dung", "đ", "d", "t"}:
+            return True
+        if low in {"false", "0", "sai", "s", "f"}:
+            return False
+    return None
+
+
 def _extract_truefalse_values(question: dict[str, Any]) -> list[bool | None]:
     if question.get("answerKnown") is False:
         return [None, None, None, None]
-    truth = question.get("truthValues")
-    if isinstance(truth, list) and len(truth) == 4 and all(type(v) is bool for v in truth):
-        return [bool(v) for v in truth]
-    ans = question.get("answer")
-    if isinstance(ans, list) and len(ans) == 4 and all(type(v) is bool for v in ans):
-        return [bool(v) for v in ans]
-    if isinstance(ans, str):
-        compact = ans.strip().upper()
-        if len(compact) == 4:
-            parsed: list[bool | None] = []
-            for ch in compact:
-                if ch in {"1", "T", "Đ", "D"}:
-                    parsed.append(True)
-                elif ch in {"0", "F", "S"}:
-                    parsed.append(False)
-                else:
-                    parsed.append(None)
-            return parsed
+    for candidate in (question.get("truthValues"), question.get("answer")):
+        if isinstance(candidate, (list, tuple)) and len(candidate) == 4:
+            if all(v is None or type(v) is bool or isinstance(v, str) for v in candidate):
+                parsed = [_parse_tf_value(v) for v in candidate]
+                # Nếu câu chưa có phần tử nào phân giải được mà ứng viên sau hợp lệ thì tiếp tục thử
+                if any(v is not None for v in parsed) or candidate is question.get("answer"):
+                    return parsed
+        elif isinstance(candidate, str):
+            compact = candidate.strip().upper()
+            if len(compact) == 4:
+                parsed = []
+                for ch in compact:
+                    if ch in {"1", "T", "Đ", "D"}:
+                        parsed.append(True)
+                    elif ch in {"0", "F", "S"}:
+                        parsed.append(False)
+                    else:
+                        parsed.append(None)
+                return parsed
     return [None, None, None, None]
+
+
+_STRICT_OMR_SHORT_RE = re.compile(r"^-?\d+(?:,\d+)?$|^-?\d+/\d+$")
+_OMR_SHORT_FRAC_RE = re.compile(r"^([+-]?)\s*\\(?:frac|dfrac|tfrac)\{([^{}]+)\}\{([^{}]+)\}$")
+
+
+def _strip_decimal_zeros_vi(text: str) -> str:
+    if "," not in text:
+        return text
+    int_part, frac_part = text.split(",", 1)
+    frac_trimmed = frac_part.rstrip("0")
+    cleaned = f"{int_part},{frac_trimmed}" if frac_trimmed else int_part
+    return "0" if cleaned == "-0" else cleaned
+
+
+def _simplify_overlong_short(candidate: str) -> str | None:
+    if "/" not in candidate:
+        return None
+    num_s, den_s = candidate.split("/", 1)
+    try:
+        num_val = int(num_s)
+        den_val = int(den_s)
+    except ValueError:
+        return None
+    if den_val == 0:
+        return None
+    frac = Fraction(num_val, den_val)
+    reduced_str = (
+        str(frac.numerator) if frac.denominator == 1 else f"{frac.numerator}/{frac.denominator}"
+    )
+    if len(reduced_str) <= SHORT_MAX_COLUMNS and _STRICT_OMR_SHORT_RE.fullmatch(reduced_str):
+        return reduced_str
+    den_rem = frac.denominator
+    while den_rem % 2 == 0:
+        den_rem //= 2
+    while den_rem % 5 == 0:
+        den_rem //= 5
+    if den_rem == 1:
+        try:
+            dec = Decimal(frac.numerator) / Decimal(frac.denominator)
+        except InvalidOperation:
+            return None
+        dec_text = _strip_decimal_zeros_vi(format(dec, "f").replace(".", ","))
+        if len(dec_text) <= SHORT_MAX_COLUMNS and _STRICT_OMR_SHORT_RE.fullmatch(dec_text):
+            return dec_text
+    return None
+
+
+def _normalize_omr_short_candidate(token: str) -> list[str] | None:
+    cleaned = token.replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-").strip()
+    if cleaned.startswith("$$") and cleaned.endswith("$$") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    elif (
+        cleaned.startswith("$")
+        and cleaned.endswith("$")
+        and len(cleaned) > 2
+        and "$" not in cleaned[1:-1]
+    ):
+        cleaned = cleaned[1:-1].strip()
+    elif cleaned.startswith(r"\(") and cleaned.endswith(r"\)") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    elif cleaned.startswith(r"\[") and cleaned.endswith(r"\]") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    if frac_match := _OMR_SHORT_FRAC_RE.fullmatch(cleaned):
+        sign, num, den = frac_match.groups()
+        cleaned = f"{sign}{num.strip()}/{den.strip()}"
+    cleaned = re.sub(r"\s+", "", cleaned).replace("{,}", ",").replace(".", ",")
+    if cleaned.startswith("+"):
+        cleaned = cleaned[1:]
+    if "," in cleaned and "/" not in cleaned and re.fullmatch(r"-?\d+,\d+", cleaned):
+        cleaned = _strip_decimal_zeros_vi(cleaned)
+    if not _STRICT_OMR_SHORT_RE.fullmatch(cleaned):
+        return None
+    if len(cleaned) <= SHORT_MAX_COLUMNS:
+        return list(cleaned)
+    simplified = _simplify_overlong_short(cleaned)
+    if simplified is not None:
+        return list(simplified)
+    return None
 
 
 def _extract_short_chars(question: dict[str, Any]) -> list[str]:
@@ -354,8 +459,14 @@ def _extract_short_chars(question: dict[str, Any]) -> list[str]:
     if not isinstance(raw, str) or not raw.strip():
         ans = question.get("answer")
         raw = str(ans) if isinstance(ans, (str, int, float)) and not isinstance(ans, bool) else ""
-    cleaned = raw.strip().replace(" ", "").replace(".", ",")
-    return [ch for ch in cleaned if ch in SHORT_ROW_SYMBOLS][:SHORT_MAX_COLUMNS]
+    raw_str = raw.strip()
+    if not raw_str:
+        return []
+    for part in short_answer_options(raw_str):
+        chars = _normalize_omr_short_candidate(part)
+        if chars is not None:
+            return chars
+    return []
 
 
 def _render_digit_grid(title: str, cols: int, filled_digits: list[str] | None = None) -> str:
@@ -380,7 +491,22 @@ def _render_digit_grid(title: str, cols: int, filled_digits: list[str] | None = 
     )
 
 
-def _render_part1_mcq(questions: list[dict[str, Any]], *, teacher: bool) -> str:
+def _track_badge_html(question: dict[str, Any], track_labels: dict[str, str] | None) -> str:
+    if not track_labels:
+        return ""
+    grp = str(question.get("_omrChoiceGroup") or question.get("choiceGroup") or "").strip()
+    if not grp:
+        return ""
+    label = track_labels.get(grp.casefold()) or grp[:12]
+    return f'<span class="omr-track-badge">({_esc(label)})</span>'
+
+
+def _render_part1_mcq(
+    questions: list[dict[str, Any]],
+    *,
+    teacher: bool,
+    track_labels: dict[str, str] | None = None,
+) -> str:
     if not questions:
         return (
             '<section class="omr-section omr-part-1">'
@@ -408,9 +534,10 @@ def _render_part1_mcq(questions: list[dict[str, Any]], *, teacher: bool) -> str:
                 _bubble(letter, filled=(correct_idx == opt_idx))
                 for opt_idx, letter in enumerate("ABCDEF"[: max(4, option_count)])
             )
+            badge = _track_badge_html(q, track_labels)
             rows.append(
                 f'<div class="mcq-row" data-q="{q_num}">'
-                f'<span class="mcq-num">{q_num}.</span>'
+                f'<span class="mcq-num">{q_num}.{badge}</span>'
                 f'<span class="{bubble_class}">{bubbles}</span>'
                 f"</div>"
             )
@@ -424,7 +551,12 @@ def _render_part1_mcq(questions: list[dict[str, Any]], *, teacher: bool) -> str:
     )
 
 
-def _render_part2_truefalse(questions: list[dict[str, Any]], *, teacher: bool) -> str:
+def _render_part2_truefalse(
+    questions: list[dict[str, Any]],
+    *,
+    teacher: bool,
+    track_labels: dict[str, str] | None = None,
+) -> str:
     if not questions:
         return (
             '<section class="omr-section omr-part-2">'
@@ -445,9 +577,10 @@ def _render_part2_truefalse(questions: list[dict[str, Any]], *, teacher: bool) -
                 f"<td>{_bubble('S', filled=(val is False))}</td>"
                 f"</tr>"
             )
+        badge = _track_badge_html(q, track_labels)
         cards.append(
             f'<div class="tf-card" data-tf-q="{idx}">'
-            f'<div class="tf-card-head">Câu {idx}</div>'
+            f'<div class="tf-card-head">Câu {idx}{badge}</div>'
             f'<table class="tf-table">'
             f"<thead><tr><th>Ý</th><th>Đúng</th><th>Sai</th></tr></thead>"
             f"<tbody>{''.join(rows)}</tbody>"
@@ -463,7 +596,12 @@ def _render_part2_truefalse(questions: list[dict[str, Any]], *, teacher: bool) -
     )
 
 
-def _render_part3_short(questions: list[dict[str, Any]], *, teacher: bool) -> str:
+def _render_part3_short(
+    questions: list[dict[str, Any]],
+    *,
+    teacher: bool,
+    track_labels: dict[str, str] | None = None,
+) -> str:
     if not questions:
         return (
             '<section class="omr-section omr-part-3">'
@@ -481,9 +619,10 @@ def _render_part3_short(questions: list[dict[str, Any]], *, teacher: bool) -> st
         for sym in SHORT_ROW_SYMBOLS:
             cells = "".join(f"<td>{_bubble(sym, filled=(ch == sym))}</td>" for ch in chars)
             body_rows.append(f"<tr>{cells}</tr>")
+        badge = _track_badge_html(q, track_labels)
         cards.append(
             f'<div class="short-card" data-short-q="{idx}">'
-            f'<div class="short-card-head">Câu {idx}</div>'
+            f'<div class="short-card-head">Câu {idx}{badge}</div>'
             f'<table class="short-table"><tbody>{"".join(body_rows)}</tbody></table>'
             f"</div>"
         )
@@ -507,12 +646,12 @@ def classify_omr_questions(
     for q in exam.get("questions") or []:
         if not isinstance(q, dict):
             continue
-        qtype = str(q.get("type") or "mcq").strip().lower()
-        if qtype in {"mcq", "multiple_choice"}:
+        qtype = normalize_question_type(q.get("type"))
+        if qtype == "mcq":
             mcq.append(q)
-        elif qtype in {"truefalse", "true_false"}:
+        elif qtype == "truefalse":
             truefalse.append(q)
-        elif qtype in {"short", "short_answer"}:
+        elif qtype == "short":
             short.append(q)
         elif qtype == "essay":
             essay_count += 1
@@ -545,7 +684,20 @@ def render_omr_sheet_html(
     variant_code: str = "101",
 ) -> tuple[str, dict[str, int]]:
     """Dựng HTML A4 Phiếu OMR chuẩn Bộ GD&ĐT 2025; tuyệt đối 0 rò đáp án khi teacher=False."""
-    working_exam = exam if teacher else redact_exam_for_student(exam)
+    working_exam = dict(exam) if teacher else redact_exam_for_student(exam)
+    raw_questions = working_exam.get("questions") or []
+    resolved_groups = exam_choice_groups(raw_questions, working_exam.get("matrix"))
+    track_labels: dict[str, str] = {}
+    tagged_questions: list[Any] = []
+    for item, grp in zip(raw_questions, resolved_groups, strict=True):
+        if isinstance(item, dict):
+            grp_clean = str(grp or "").strip()
+            if grp_clean and grp_clean.casefold() not in track_labels:
+                track_labels[grp_clean.casefold()] = f"H{len(track_labels) + 1}: {grp_clean}"
+            tagged_questions.append({**item, "_omrChoiceGroup": grp_clean})
+        else:
+            tagged_questions.append(item)
+    working_exam["questions"] = tagged_questions
     mcq, truefalse, short, counts = classify_omr_questions(working_exam)
     title = _esc(working_exam.get("title") or "Đề kiểm tra")
     subtitle_title = _wrap_omr_title_variant(title)
@@ -572,9 +724,9 @@ def render_omr_sheet_html(
     sbd_grid = _render_digit_grid("Số báo danh", 6, filled_digits=None)
     code_grid = _render_digit_grid("Mã đề thi", 3, filled_digits=variant_grid_digits)
 
-    part1_html = _render_part1_mcq(mcq, teacher=teacher)
-    part2_html = _render_part2_truefalse(truefalse, teacher=teacher)
-    part3_html = _render_part3_short(short, teacher=teacher)
+    part1_html = _render_part1_mcq(mcq, teacher=teacher, track_labels=track_labels)
+    part2_html = _render_part2_truefalse(truefalse, teacher=teacher, track_labels=track_labels)
+    part3_html = _render_part3_short(short, teacher=teacher, track_labels=track_labels)
 
     dots_long = "." * 72
     dots_mid = "." * 30

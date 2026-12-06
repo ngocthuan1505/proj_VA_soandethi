@@ -947,9 +947,13 @@ def rich(node, depth=0):
     if kind == "text":
         text = inline_html(node.get("text"))
         for mark in node.get("marks") or []:
-            tag = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s"}.get(
-                mark.get("type")
-            )
+            tag = {
+                "bold": "strong",
+                "italic": "em",
+                "underline": "u",
+                "strike": "s",
+                "code": "code",
+            }.get(mark.get("type"))
             if tag:
                 text = f"<{tag}>{text}</{tag}>"
             norm = normalize_text_mark_attrs(mark)
@@ -1071,6 +1075,13 @@ def rich(node, depth=0):
 
 def field(text, document=None, runs=None):
     return rich(field_document(text, document, runs))
+
+
+def _norm_qtype(raw_type: Any) -> str:
+    """Chuẩn hóa loại câu hỏi cho HTML, trộn mã đề và bản xuất."""
+    from mach_backend.ai_contract import normalize_question_type
+
+    return normalize_question_type(raw_type)
 
 
 def _audio_html(
@@ -1277,10 +1288,20 @@ def exam_html(
     body = banner_html + _exam_header_html(exam, teacher, header_config)
     if str(exam.get("instructions") or "").strip():
         body += f'<p class="exam-instructions">{inline_html(exam["instructions"])}</p>'
-    if exam.get("audio"):
-        body += _audio_html(
-            exam["audio"], scope="exam", label="Audio đề thi", audio_urls=audio_urls
+    passages_catalog = build_passages_catalog(exam)
+    top_audio = exam.get("audio")
+    if not top_audio and isinstance(passages_catalog.get("exam-listening"), dict):
+        top_audio = passages_catalog["exam-listening"].get("audio")
+    top_audio_fids: set[str] = set()
+    if top_audio:
+        top_audio_html = _audio_html(
+            top_audio, scope="exam", label="Audio đề thi", audio_urls=audio_urls
         )
+        if top_audio_html:
+            body += top_audio_html
+            for item in top_audio if isinstance(top_audio, list) else [top_audio]:
+                if isinstance(item, dict) and item.get("fileId"):
+                    top_audio_fids.add(str(item["fileId"]).strip())
     presenting = not teacher and rendered_math is not None and bool(exam["questions"])
     has_table = any(uses_table(q) for q in exam["questions"])
     has_passage = bool(exam.get("quote", {}).get("text"))
@@ -1317,34 +1338,44 @@ def exam_html(
     mcq_two_cols = layout.get("mcqColumns") == 2
     if presenting and has_reference:
         body += "</div>"
-    passages_catalog = build_passages_catalog(exam)
     rendered_passages: set[str] = set()
-    track_plan = build_choice_track_plan(exam["questions"])
+    track_plan = build_choice_track_plan(exam["questions"], matrix=exam.get("matrix"))
     rendered_common = False
+    in_common_block = False
     rendered_elective_box = False
     current_track_key: str | None = None
     for i, q in enumerate(exam["questions"]):
         section_id = ""
         if q.get("figure") and not figures:
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
+        q_type = _norm_qtype(q.get("type"))
         if track_plan is not None:
-            grp = str(q.get("choiceGroup") or "").strip()
+            groups = track_plan.get("question_groups") or ()
+            grp = str(groups[i] if i < len(groups) else (q.get("choiceGroup") or "")).strip()
             grp_key = grp.casefold() if grp else ""
             if not grp_key:
                 section_id = "common"
                 current_track_key = None
-                if not rendered_common:
-                    rendered_common = True
-                    pts_suffix = (
-                        f" ({format_points_vi(track_plan['common_p100'])})"
-                        if track_plan["common_p100"] > 0
-                        else ""
-                    )
-                    body += (
-                        '<h2 class="exam-part-heading" data-exam-section-header '
-                        f'data-section-id="common">PHẦN CHUNG{plain(pts_suffix)}</h2>'
-                    )
+                if not in_common_block:
+                    in_common_block = True
+                    if not rendered_common:
+                        rendered_common = True
+                        pts_suffix = (
+                            f" ({format_points_vi(track_plan['common_p100'])})"
+                            if track_plan["common_p100"] > 0
+                            else ""
+                        )
+                        body += (
+                            '<h2 class="exam-part-heading" data-exam-section-header '
+                            f'data-section-id="common">PHẦN CHUNG{plain(pts_suffix)}</h2>'
+                        )
+                    else:
+                        body += (
+                            '<h2 class="exam-part-heading" data-exam-section-header '
+                            'data-section-id="common">PHẦN CHUNG (tiếp)</h2>'
+                        )
             else:
+                in_common_block = False
                 t_idx = track_plan["track_index"][grp_key]
                 section_id = f"elective track-{t_idx}"
                 if not rendered_elective_box:
@@ -1387,6 +1418,25 @@ def exam_html(
                 body += f"<div>{rich(passage['richDoc'])}</div>"
             elif passage["text"]:
                 body += f"<p>{inline_html(passage['text'])}</p>"
+            if passage.get("audio"):
+                p_audio_items = (
+                    passage["audio"] if isinstance(passage["audio"], list) else [passage["audio"]]
+                )
+                filtered_p_audio = [
+                    item
+                    for item in p_audio_items
+                    if not (
+                        isinstance(item, dict)
+                        and str(item.get("fileId") or "").strip() in top_audio_fids
+                    )
+                ]
+                if filtered_p_audio:
+                    body += _audio_html(
+                        filtered_p_audio,
+                        scope="passage",
+                        label="Audio ngữ liệu",
+                        audio_urls=audio_urls,
+                    )
             body += "</div>"
         score = " (" + plain(points(q["points"])) + ")" if q.get("points") is not None else ""
         page_class = ' class="page-break"' if (has_page_break and passage is None) else ""
@@ -1398,7 +1448,7 @@ def exam_html(
             )
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
-        q_prefix = "Bài" if q.get("type") == "essay" else "Câu"
+        q_prefix = "Bài" if q_type == "essay" else "Câu"
         body += f"<section{page_class}{slide_attr}><b>{q_prefix} {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
@@ -1453,7 +1503,7 @@ def exam_html(
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
-            q_type_opt = str(q.get("type") or "mcq").strip().lower()
+            q_type_opt = q_type
             list_type = "a" if q_type_opt == "truefalse" else "A"
             opt_class = (
                 ' class="mcq-cols-2"'
@@ -1488,11 +1538,7 @@ def exam_html(
             show_steps = sol_mode in {"both", "steps"} and bool(raw_steps)
             body += (
                 "<p><b>"
-                + (
-                    "Lời giải tham khảo"
-                    if q.get("type") == "essay"
-                    else "Đáp án " + inline_html(label)
-                )
+                + ("Lời giải tham khảo" if q_type == "essay" else "Đáp án " + inline_html(label))
                 + ".</b>"
                 + (
                     (" " + field(q.get("explanation"), q.get("explanationDoc")))
@@ -1553,7 +1599,7 @@ def exam_html(
                 ]
                 raw_ind_ans = ind.get("answer")
                 if raw_ind_ans is not None:
-                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    q_type_norm = q_type
                     if q_type_norm == "mcq" and type(raw_ind_ans) is int and 0 <= raw_ind_ans < 8:
                         ind_ans_html = plain(chr(65 + raw_ind_ans))
                     elif q_type_norm == "truefalse" and isinstance(raw_ind_ans, (list, tuple)):
@@ -1585,7 +1631,7 @@ def exam_html(
                     )
                 verdicts = ind.get("optionVerdicts")
                 if isinstance(verdicts, list) and verdicts:
-                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    q_type_norm = q_type
                     verdict_parts = [
                         format_option_verdict_text(v_idx, v, q_type=q_type_norm)
                         for v_idx, v in enumerate(verdicts)
@@ -1636,7 +1682,12 @@ def exam_html(
             f'<script type="module">import katex from "{origin}/assets/katex/katex.mjs";'
             f'import "{origin}/assets/katex/contrib/mhchem.mjs";'
             'for(const n of document.querySelectorAll(".math")){'
-            "katex.render(n.textContent,n,{throwOnError:false,trust:false,"
+            'const norm=(n.textContent||"")'
+            '.replace(/\\\\(begin|end)\\{align\\*?\\}/g,"\\\\$1{aligned}")'
+            '.replace(/\\\\(begin|end)\\{gather\\*?\\}/g,"\\\\$1{gathered}")'
+            '.replace(/\\\\(?:begin|end)\\{equation\\*?\\}/g,"")'
+            ".trim();"
+            "katex.render(norm,n,{throwOnError:false,trust:false,"
             'displayMode:n.dataset.display==="true"});}</script>'
         )
     else:
@@ -2046,8 +2097,8 @@ def describe_variant_option_mapping(original_question, variant_question):
     if (
         not isinstance(original_question, dict)
         or not isinstance(variant_question, dict)
-        or original_question.get("type", "mcq") != "mcq"
-        or variant_question.get("type", "mcq") != "mcq"
+        or _norm_qtype(original_question.get("type")) != "mcq"
+        or _norm_qtype(variant_question.get("type")) != "mcq"
     ):
         return {
             "optionsShuffled": False,
@@ -2220,7 +2271,7 @@ def _plan_variant_units(questions, ids):
     first = questions[positions[0]]
     span_indices = list(range(positions[0], positions[-1] + 1))
     if any(
-        questions[i].get("type", "mcq") != first.get("type", "mcq")
+        _norm_qtype(questions[i].get("type")) != _norm_qtype(first.get("type"))
         or uses_table(questions[i]) != uses_table(first)
         or questions[i].get("sectionId") != first.get("sectionId")
         or str(questions[i].get("choiceGroup") or "").strip().casefold()
@@ -2330,7 +2381,7 @@ def shuffle_variant_question(question, offset):
     options = question.get("options")
     docs = question.get("optionDocs")
     if (
-        question.get("type", "mcq") != "mcq"
+        _norm_qtype(question.get("type")) != "mcq"
         or not isinstance(options, list)
         or not 2 <= len(options) <= len(_OPTION_LABELS)
         or any(not isinstance(option, str) or not option.strip() for option in options)
@@ -2849,7 +2900,7 @@ def export_variant_pack(payload, directory, origin):
                 source, orig_q = i + 1, exam["questions"][i]
             answer = (
                 "Xem hướng dẫn chấm"
-                if question.get("type") == "essay"
+                if _norm_qtype(question.get("type")) == "essay"
                 else saved_answer_label(question)
             )
             cell = f"{html.escape(answer)} <small>(gốc: {source})</small>"
