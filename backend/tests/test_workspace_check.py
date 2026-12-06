@@ -39,9 +39,11 @@ def setup(tmp_path):
     async def model(purpose, body):
         calls.append((purpose, body))
         data = json.loads(body["messages"][1]["content"])
-        evidence = [{**s, "quote": s["text"]} for s in data["sources"]]
-        for e in evidence:
-            del e["text"]
+        evidence = [
+            {k: v for k, v in s.items() if k not in {"text", "sourceKind"}} | {"quote": s["text"]}
+            for s in data["sources"]
+            if mode.get("include_catalog_evidence") or s.get("sourceKind") != "curriculum_catalog"
+        ]
         if mode.get("tamper"):
             state = app.state.store.get("state")["value"]
             state["exams"][0]["docs"][0]["pages"][0]["text"] = "Nguồn đã thay đổi khi AI chạy."
@@ -283,6 +285,7 @@ def test_bundled_lesson_is_resolved_by_id_version_and_selected_page(setup):
     )
     ok = client.post(path, json=body)
     assert ok.status_code == 200, ok.text
+    assert ok.json()["evidence"] == []
     _, request = calls.pop()
     [source] = json.loads(request["messages"][1]["content"])["sources"]
     assert source["text"] == (
@@ -303,6 +306,7 @@ def test_bundled_lesson_is_resolved_by_id_version_and_selected_page(setup):
     app.state.store.put("state", state)
     edited = client.post(path, json=body)
     assert edited.status_code == 200, edited.text
+    assert len(edited.json()["evidence"]) == 1
     _, request = calls.pop()
     [source] = json.loads(request["messages"][1]["content"])["sources"]
     assert source["text"] == "Bản sao đã bị thay thế."
@@ -465,3 +469,37 @@ def test_check_arithmetic_supports_fractions_latex_decimal_eq_and_zero_den():
     )
     res_zero = check_substitution(q_zero)
     assert res_zero is not None and res_zero[0] is None and "mẫu" in res_zero[1]
+
+
+def test_catalog_source_in_check_strips_accidental_citation_and_rejects_required_evidence(setup):
+    app, client, path, body, _, calls, mode = setup
+    collection = next(c for c in lesson_catalog() if len(c["lessons"]) > 1)
+    lesson = collection["lessons"][1]
+    state = app.state.store.get("state")["value"]
+    state["exams"][0]["docs"] = [
+        {
+            "id": collection["id"],
+            "version": collection["version"],
+            "pages": [{"number": lesson["number"], "text": "Bản sao chưa sửa."}],
+        }
+    ]
+    app.state.store.put("state", state)
+    body["sources"][0].update(
+        sourceId=collection["id"],
+        sourceVersion=collection["version"],
+        locator={"kind": "page", "index": lesson["number"]},
+    )
+
+    # 1. Model trả kèm trích dẫn trỏ tới curriculum_catalog khi requireEvidence=False -> lọc sạch
+    mode["include_catalog_evidence"] = True
+    ok = client.post(path, json={**body, "requireEvidence": False})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["evidence"] == []
+    assert len(calls) == 1
+    calls.clear()
+
+    # 2. Khi bật requireEvidence=True mà chỉ có curriculum_catalog -> chặn sớm HTTP 422
+    rejected = client.post(path, json={**body, "requireEvidence": True})
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["detail"]["code"] == "missing_source"
+    assert not calls

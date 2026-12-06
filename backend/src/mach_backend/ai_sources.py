@@ -80,6 +80,11 @@ def read_selected_sources(
     return tuple(selected)
 
 
+def has_citable_sources(sources: Sequence[SourceFragment]) -> bool:
+    """Trả về True khi danh sách có ít nhất một trang tài liệu thật được phép trích dẫn."""
+    return any(source.sourceKind == "document_page" for source in sources)
+
+
 _TOKEN_RE = re.compile(r"[0-9a-z]+")
 _MIN_BM25_SCORE = 1e-6
 _MIN_TRIGRAM_HIGH = 0.45

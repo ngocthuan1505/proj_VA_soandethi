@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 06/12/2026 — Đồng bộ `has_citable_sources` cho `/check`, `/generate`, `/patch` & Đóng gói Bản thử 74 (`fix/be03-workspace-check-catalog` → `main`)
+
+- **Bối cảnh:** Job `python` của Run `47654572820` trên `main` (`59a72e7`) báo `1634 passed, 8 skipped, 1 failed` tại `test_bundled_lesson_is_resolved_by_id_version_and_selected_page` (`tests/test_workspace_check.py`) do `curriculum_catalog` vẫn kích hoạt `requireEvidence=True` (`check_routes.py`) và mô phỏng trả `sourceKind` vào `Evidence` (`extra="forbid"`).
+- **Sửa lỗi (`cd22df9`):** Bổ sung helper dùng chung `has_citable_sources(sources)` (`ai_sources.py`) cho `check_routes.py`, `generation_submission.py` và `patch_submission.py` (chỉ bật `requireEvidence` mặc định khi có trang tài liệu thật `"document_page"`; chặn sớm HTTP `422 missing_source` nếu `requireEvidence=True` mà chỉ có `curriculum_catalog`); cập nhật `workspace_check.py` (cảnh báo trong prompt + lọc bỏ `evidence` trỏ `curriculum_catalog` khi `not job.requireEvidence`) và bổ sung ca test hồi quy trong `tests/test_workspace_check.py`.
+- **Kiểm chứng (`MACH_SECRETS_FILE` `{}` rỗng `%TEMP%`) & Bản thử 74:**
+  - `ruff check .` (`0` lỗi), `ruff format --check .` (`224` tệp đạt), `ty check src` (`All checks passed!`), toàn bộ **`pytest -rs -q`** trên `backend/` đạt **`1639 passed, 5 skipped, 1 warning, 3 subtests passed in 317.05s`** (`5` ca skip `--smoke-ollama-model`).
+  - `outputs/ung-vien-74/SoanDeThi-UngVien-74.zip`: `307` tệp nguồn / `308` entry, `3.685.103` byte, SHA-256 `78f390d5c30dfa7d7469a90417ab8f799d42f861e7e26dd64add4e596d232863`, `0` tệp cấm; giải nén sạch ra `%TEMP%` với `uvicorn` trả HTTP `200` trên `/api/status`.
+
 ### 06/12/2026 — Wave 3: Review & dung hòa PR #57 `BE03` (`@cyan-cpu`), nâng cấp đọc OMML `word_math_read.py` & Đóng gói Bản thử 73 (`feat/wave3-pr57-be03-omml-read` → `main`)
 
 - **Loại đánh giá & phạm vi:** **`[Review chéo nhóm + Kiểm tự động Chrome/FastAPI thật & kiểm gói phát hành cục bộ]`** tách nhánh `feat/wave3-pr57-be03-omml-read` từ `main` (`5c80a47` sau khi Run `47652209085` đạt xanh). Hợp nhất PR #57 (`origin/feat/be3-source-scope` `6790a7a` của `@cyan-cpu`) bằng merge `--no-ff` giữ đúng ancestor `6790a7a`, đồng thời vá 5 điểm hồi quy do PR #57 được tạo từ bản ZIP cũ hơn, và mở rộng đọc OMML Word Equation Editor trong `word_math_read.py`. Không chạm `ops/greennode/*`, `assets/editor-engine.js`, `assets/ui-polish.css`, `assets/usability.css`, `~/.mach-secrets/` hay DB `outputs/local-demo/data/workspace.sqlite`.
