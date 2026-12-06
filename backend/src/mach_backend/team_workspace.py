@@ -5,20 +5,27 @@ import os
 import re
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+import mach_backend.workspace_backup as workspace_backup
 from mach_backend.ai_contract import AIError
 from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.local_credentials import LocalConnectionStore
-from mach_backend.local_workspace import EXPLICIT_MEDIA_TYPES, ROOT, create_app
+from mach_backend.local_workspace import (
+    EXPLICIT_MEDIA_TYPES,
+    ROOT,
+    create_app,
+    enforce_request_size_limit,
+)
 from mach_backend.poc_connections import apply_config
 from mach_backend.team_accounts import SESSION_SECONDS, TeamAccounts, digest, identity
 from mach_backend.web_sources import DEFAULT_SEARCH
-from mach_backend.workspace_backup import BACKUP_PATHS, MAX_BACKUP
+from mach_backend.workspace_backup import BACKUP_PATHS
 from mach_backend.workspace_shares import install_shares
 from mach_backend.workspace_store import WorkspaceStore
 
@@ -177,12 +184,12 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             not isinstance(origin, str) or origin.lower() not in allowed_origins
         ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
-        length = request.headers.get("content-length", "0")
         limit = 8192 if request.url.path.startswith("/api/account/") else 30 * 1024 * 1024
         if request.url.path in BACKUP_PATHS:
-            limit = MAX_BACKUP
-        if not length.isdigit() or int(length) > limit:
-            return JSONResponse({"error": "Yêu cầu quá lớn."}, 413)
+            limit = workspace_backup.MAX_BACKUP
+        size_error = await enforce_request_size_limit(request, limit)
+        if size_error is not None:
+            return size_error
         expected = request.headers.get("X-Workspace-Context")
         if expected is not None and request.url.path.startswith("/api/"):
             current = user(request)
@@ -462,17 +469,17 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                     provider = child.state.provider
                     if (
                         master
-                        and master.connection_stamp != provider.connection_stamp
+                        and master.shared_connection_stamp != provider.shared_connection_stamp
                         and not child.state.ai_busy()
                     ):
                         master_ext = getattr(master, "extended_policy", None)
+                        routes_payload: dict[str, Any] = {"generate": master.provider_name}
+                        if master.review_provider_name:
+                            routes_payload["check"] = master.review_provider_name
                         apply_config(
                             provider,
                             {
-                                "routes": {
-                                    "generate": master.provider_name,
-                                    "check": master.review_provider_name or master.provider_name,
-                                },
+                                "routes": routes_payload,
                                 "enabledProviders": getattr(master, "enabled_ai_providers", None),
                                 "gemini": {
                                     "key": master.gemini_key,
@@ -529,7 +536,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                                     "agyEffort": getattr(master, "agy_effort", "medium"),
                                     "autoPilot": bool(getattr(master, "auto_pilot", True)),
                                     "workspaceAiConsent": bool(
-                                        getattr(master, "workspace_ai_consent", False)
+                                        getattr(provider, "workspace_ai_consent", False)
                                     ),
                                 },
                                 "ollama": {
@@ -541,7 +548,10 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                             },
                             LocalConnectionStore(directory / "users" / current["id"]),
                             persist=False,
+                            reset_breaker=False,
                         )
+                        if not master.review_provider_name:
+                            provider.review_provider_name = ""
                     if master:
                         provider.search_config = getattr(master, "search_config", DEFAULT_SEARCH)
 
