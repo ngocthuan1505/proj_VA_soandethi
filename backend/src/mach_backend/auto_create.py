@@ -6,6 +6,7 @@ import asyncio
 import copy
 import inspect
 import json
+import math
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
@@ -26,6 +27,7 @@ from mach_backend.agy_cli_model import (
     DEFAULT_AGY_ORCHESTRATOR_MODEL,
     AgyCliModel,
     resolve_agy_effort,
+    resolve_agy_runtime_model,
 )
 from mach_backend.ai_contract import AIError, option_text_key
 from mach_backend.ai_questions import (
@@ -77,16 +79,18 @@ from mach_backend.gemini_model import (
     GeminiModel,
     is_vertex_express_key,
 )
+from mach_backend.local_documents import parse_page_range
 from mach_backend.matrix_import import matrix_slots
 from mach_backend.mixed_questions import decode_answer
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import ExtendedCallBudget
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
-AUTO_CREATE_MAX_CONCURRENCY = 3
+AUTO_CREATE_MAX_CONCURRENCY = 4
 AUTO_CREATE_MAX_REPAIR_ROUNDS = 2
 AUTO_BATCH_MIN_SIZE = 3
 AUTO_BATCH_MAX_SIZE = 5
+AUTO_BLIND_BATCH_MAX_SIZE = 5
 AUTO_AI_PLANNING_MAX_QUESTIONS = 30
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
@@ -302,6 +306,43 @@ def partition_auto_batches(
     return batches
 
 
+def _non_empty_selected_pages(raw: Any) -> set[int] | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (list, tuple, set)):
+        nums = {
+            int(n) for n in raw if isinstance(n, int) and not isinstance(n, bool) and int(n) >= 1
+        }
+        return nums or None
+    if isinstance(raw, str) and raw.strip():
+        nums = set(parse_page_range(raw))
+        return nums or None
+    return None
+
+
+def _resolve_doc_allowed_pages(
+    doc_id: str,
+    raw_pages_map: Any,
+    *docs_or_items: Mapping[str, Any] | None,
+) -> set[int] | None:
+    allowed: set[int] | None = None
+    if doc_id and isinstance(raw_pages_map, dict) and isinstance(raw_pages_map.get(doc_id), list):
+        allowed = {
+            int(n)
+            for n in raw_pages_map[doc_id]
+            if isinstance(n, (int, float, str)) and str(n).strip().lstrip("-").isdigit()
+        }
+        if not allowed:
+            return set()
+    for candidate in docs_or_items:
+        if not isinstance(candidate, Mapping):
+            continue
+        selected = _non_empty_selected_pages(candidate.get("selectedPages"))
+        if selected is not None:
+            allowed = selected if allowed is None else (allowed & selected)
+    return allowed
+
+
 def _collect_sources_for_request(
     body: AutoCreateRequest,
     exam: dict[str, Any] | None,
@@ -355,18 +396,9 @@ def _collect_sources_for_request(
         if not text:
             continue
         page_num = int(item.get("page") or item.get("pageNumber") or 1)
-        if (
-            doc_id
-            and isinstance(raw_pages_map, dict)
-            and isinstance(raw_pages_map.get(doc_id), list)
-        ):
-            allowed_pages = {
-                int(n)
-                for n in raw_pages_map[doc_id]
-                if isinstance(n, (int, float, str)) and str(n).strip().lstrip("-").isdigit()
-            }
-            if page_num not in allowed_pages:
-                continue
+        allowed_pages = _resolve_doc_allowed_pages(doc_id, raw_pages_map, matching_doc, item)
+        if allowed_pages is not None and page_num not in allowed_pages:
+            continue
         name = str(item.get("name") or item.get("location") or "Tài liệu đính kèm").strip()
         key = (doc_id or name, page_num)
         if key in seen_keys:
@@ -419,15 +451,9 @@ def _collect_sources_for_request(
             if strict_teacher and not is_teacher_owned_source(doc):
                 continue
 
-            allowed_doc_pages: set[int] | None = None
-            if isinstance(raw_pages_map, dict) and isinstance(raw_pages_map.get(doc_id), list):
-                allowed_doc_pages = {
-                    int(n)
-                    for n in raw_pages_map[doc_id]
-                    if isinstance(n, (int, float, str)) and str(n).strip().lstrip("-").isdigit()
-                }
-                if not allowed_doc_pages:
-                    continue
+            allowed_doc_pages = _resolve_doc_allowed_pages(doc_id, raw_pages_map, doc)
+            if allowed_doc_pages is not None and not allowed_doc_pages:
+                continue
 
             name = str(doc.get("name") or "Tài liệu giáo viên").strip()
             doc_ver = int(doc.get("version") or 1)
@@ -1105,10 +1131,27 @@ def _build_auto_router(
 
     if has_agy:
         orch_model = getattr(provider, "agy_model", "") or DEFAULT_AGY_ORCHESTRATOR_MODEL
-        fast_model = getattr(provider, "agy_fast_model", "") or DEFAULT_AGY_FAST_MODEL
+        raw_fast_model = str(getattr(provider, "agy_fast_model", "") or "").strip()
+        explicit_fast_model = bool(
+            getattr(provider, "agy_fast_model_explicit", False)
+            or (raw_fast_model and raw_fast_model != DEFAULT_AGY_FAST_MODEL)
+        )
+        fast_model = resolve_agy_runtime_model(
+            raw_fast_model or DEFAULT_AGY_FAST_MODEL,
+            tier="fast",
+            time_preset=time_preset,
+            explicit_fast_model=explicit_fast_model,
+        )
         base_effort = getattr(provider, "agy_effort", "medium") or "medium"
 
         def _make_agy(target_model: str, tier: str):
+            runtime_model = resolve_agy_runtime_model(
+                target_model,
+                tier=tier,
+                time_preset=time_preset,
+                explicit_fast_model=explicit_fast_model if tier == "fast" else False,
+            )
+
             async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
                 eff = resolve_agy_effort(
                     p,
@@ -1121,7 +1164,7 @@ def _build_auto_router(
                     {
                         "custom_path": getattr(provider, "agy_custom_path", ""),
                         "budget": budget,
-                        "model": target_model,
+                        "model": runtime_model,
                         "effort": eff,
                     },
                 )
@@ -1447,6 +1490,82 @@ def _local_independent_check(
     ).model_dump(mode="json")
 
 
+def _phase1_plan_time_limit(time_preset: str, remaining_seconds: float) -> float:
+    """Giới hạn thời gian Pha 1 lập cơ cấu để dành ngân sách cho sinh và giải chéo."""
+    preset_norm = str(time_preset or "standard").strip().casefold()
+    if preset_norm == "fast":
+        return min(35.0, remaining_seconds / 5.0)
+    return min(150.0, remaining_seconds / 4.0)
+
+
+def _budget_near_deadline(budget: Any, *, reserve_seconds: float = 1.0) -> bool:
+    near_fn = getattr(budget, "near_deadline", None)
+    if callable(near_fn):
+        return bool(near_fn(reserve_seconds=reserve_seconds))
+    rem_fn = getattr(budget, "remaining", None)
+    if callable(rem_fn):
+        try:
+            return float(rem_fn()) <= reserve_seconds
+        except AIError:
+            return True
+    return False
+
+
+def _partition_blind_chunks(
+    group_items: list[tuple[int, dict[str, Any]]],
+    max_size: int | None = None,
+) -> list[list[tuple[int, dict[str, Any]]]]:
+    limit = AUTO_BLIND_BATCH_MAX_SIZE if max_size is None else max_size
+    if len(group_items) <= limit:
+        return [group_items]
+    chunk_count = math.ceil(len(group_items) / limit)
+    base, extra = divmod(len(group_items), chunk_count)
+    chunks: list[list[tuple[int, dict[str, Any]]]] = []
+    cursor = 0
+    for i in range(chunk_count):
+        size = base + (1 if i < extra else 0)
+        chunks.append(group_items[cursor : cursor + size])
+        cursor += size
+    return chunks
+
+
+def _strip_failed_channels_for_blind_fallback(
+    router: Any,
+    fallback_order: tuple[str, ...],
+    err: AIError,
+    *,
+    generator_family: str,
+    generator_model: str,
+) -> tuple[str, ...]:
+    failed: set[str] = set()
+    if hasattr(router, "candidate_chain"):
+        failed.update(
+            router.candidate_chain(
+                M06_BLIND_SOLVE,
+                generator_family=generator_family,
+                generator_model=generator_model,
+            )
+        )
+    cb = getattr(router, "circuit_breaker", None)
+    if cb is not None and hasattr(cb, "is_open"):
+        failed.update(ch for ch in fallback_order if cb.is_open(ch))
+    for attr in ("attempted_providers", "attemptedProviders"):
+        raw_attempted = getattr(err, attr, None)
+        if isinstance(raw_attempted, (list, tuple, set)):
+            failed.update(str(ch) for ch in raw_attempted if str(ch or "").strip())
+    for attr in ("provider_family", "providerFamily", "provider"):
+        raw_ch = getattr(err, attr, None)
+        if isinstance(raw_ch, str) and raw_ch.strip():
+            failed.add(raw_ch.strip())
+    diag = getattr(err, "detail", None) or getattr(err, "diagnostic", None)
+    if isinstance(diag, Mapping):
+        for key in ("providerFamily", "family", "provider"):
+            val = diag.get(key)
+            if isinstance(val, str) and val.strip():
+                failed.add(val.strip())
+    return tuple(ch for ch in fallback_order if ch not in failed)
+
+
 async def _run_auto_independent_checks(
     questions: list[dict[str, Any]],
     wrapped_sources: list[dict[str, Any]],
@@ -1491,130 +1610,166 @@ async def _run_auto_independent_checks(
         "required": ["reviews"],
     }
 
-    for group_gen_family, group_items in groups.items():
-        group_gen_model = group_models.get(group_gen_family, "")
-        blind_questions = [
-            {
-                "ordinal": idx,
-                "type": q.get("type", "mcq"),
-                "topic": q.get("topic", ""),
-                "level": q.get("level", 0),
-                "stem": q.get("stem", ""),
-                "options": list(q.get("options") or []),
-                **(
-                    {"passageTitle": q["passageTitle"]}
-                    if isinstance(q.get("passageTitle"), str) and q["passageTitle"].strip()
-                    else {}
-                ),
-                **(
-                    {"passageText": q["passageText"]}
-                    if isinstance(q.get("passageText"), str) and q["passageText"].strip()
-                    else {}
-                ),
-                **(
-                    {"formulas": list(q["formulas"])}
-                    if isinstance(q.get("formulas"), list) and q["formulas"]
-                    else {}
-                ),
-                **(
-                    {"tables": list(q["tables"])}
-                    if isinstance(q.get("tables"), list) and q["tables"]
-                    else {}
-                ),
-            }
-            for idx, q in group_items
-        ]
-        blind_body = {
-            "format": blind_schema,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "Giải độc lập từng câu hỏi chỉ từ đề bài, phương án và nguồn đính kèm "
-                        "(không có đáp án hay lời giải của người ra đề). Trả JSON "
-                        '{"reviews": [{"ordinal", "answer", "solution", '
-                        '"optionVerdicts", "uncertain"}]}. '
-                        "MCQ answer là chỉ số tính từ 0 trong danh sách options của chính câu đó. "
-                        "optionVerdicts phải có một giá trị cho từng phương án theo đúng thứ tự: "
-                        "correct/incorrect/unknown; truefalse trả 4 boolean trong answer và "
-                        "optionVerdicts 4 phần tử; short trả chuỗi ngắn; essay trả answer=null. "
-                        "Nếu thiếu dữ kiện hoặc chưa chắc, đặt uncertain=true."
-                        + gdpt2018_prompt_guard(curriculum_mode, subject=subject, grade=grade)
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {
-                            "subject": subject,
-                            "grade": grade,
-                            "questions": blind_questions,
-                            "sources": wrapped_sources,
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-        }
+    semaphore = asyncio.Semaphore(AUTO_CREATE_MAX_CONCURRENCY)
 
-        raw_res: dict[str, Any] | None = None
-        used_same_family_fallback = False
-        try:
-            if active_agent_call is not None:
-                out = active_agent_call(M06_BLIND_SOLVE, blind_body)
-                raw_res = await out if inspect.isawaitable(out) else out
-            elif router is not None and has_live:
-                try:
-                    raw_res = await router(
-                        M06_BLIND_SOLVE,
-                        blind_body,
-                        generator_family=group_gen_family,
-                        generator_model=group_gen_model,
-                        remaining_time=budget.remaining,
-                    )
-                except AIError as err:
-                    fallback_order = _same_family_fallback_order(router)
-                    if fallback_order and err.code in (
-                        FALLBACK_ERROR_CODES | {"provider_unconfigured"}
-                    ):
-                        used_same_family_fallback = True
+    async def _run_blind_chunk(
+        group_gen_family: str,
+        group_gen_model: str,
+        chunk_items: list[tuple[int, dict[str, Any]]],
+    ) -> tuple[str, list[tuple[int, dict[str, Any]]], dict[str, Any] | None, bool]:
+        async with semaphore:
+            if _budget_near_deadline(budget, reserve_seconds=1.0):
+                return group_gen_family, chunk_items, None, False
+            blind_questions = [
+                {
+                    "ordinal": idx,
+                    "type": q.get("type", "mcq"),
+                    "topic": q.get("topic", ""),
+                    "level": q.get("level", 0),
+                    "stem": q.get("stem", ""),
+                    "options": list(q.get("options") or []),
+                    **(
+                        {"passageTitle": q["passageTitle"]}
+                        if isinstance(q.get("passageTitle"), str) and q["passageTitle"].strip()
+                        else {}
+                    ),
+                    **(
+                        {"passageText": q["passageText"]}
+                        if isinstance(q.get("passageText"), str) and q["passageText"].strip()
+                        else {}
+                    ),
+                    **(
+                        {"formulas": list(q["formulas"])}
+                        if isinstance(q.get("formulas"), list) and q["formulas"]
+                        else {}
+                    ),
+                    **(
+                        {"tables": list(q["tables"])}
+                        if isinstance(q.get("tables"), list) and q["tables"]
+                        else {}
+                    ),
+                }
+                for idx, q in chunk_items
+            ]
+            blind_body = {
+                "format": blind_schema,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Giải độc lập từng câu hỏi chỉ từ đề bài, phương án và nguồn đính kèm "
+                            "(không có đáp án hay lời giải của người ra đề). Trả JSON "
+                            '{"reviews": [{"ordinal", "answer", "solution", '
+                            '"optionVerdicts", "uncertain"}]}. '
+                            "MCQ answer là chỉ số tính từ 0 trong danh sách options của "
+                            "chính câu đó. optionVerdicts phải có một giá trị cho từng "
+                            "phương án theo đúng thứ tự: correct/incorrect/unknown; "
+                            "truefalse trả 4 boolean trong answer và optionVerdicts 4 phần tử; "
+                            "short trả chuỗi ngắn; essay trả answer=null. "
+                            "Nếu thiếu dữ kiện hoặc chưa chắc, đặt uncertain=true."
+                            + gdpt2018_prompt_guard(curriculum_mode, subject=subject, grade=grade)
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": json.dumps(
+                            {
+                                "subject": subject,
+                                "grade": grade,
+                                "questions": blind_questions,
+                                "sources": wrapped_sources,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+            }
+
+            raw_res: dict[str, Any] | None = None
+            used_same_family_fallback = False
+            try:
+                if active_agent_call is not None:
+                    out = active_agent_call(M06_BLIND_SOLVE, blind_body)
+                    raw_res = await out if inspect.isawaitable(out) else out
+                elif router is not None and has_live:
+                    try:
                         raw_res = await router(
                             M06_BLIND_SOLVE,
                             blind_body,
                             generator_family=group_gen_family,
                             generator_model=group_gen_model,
-                            provider_order=fallback_order,
-                            remaining_time=budget.remaining,
+                            remaining_time=getattr(budget, "remaining", None),
                         )
-                    else:
-                        raise
-        except (
-            AIError,
-            AssertionError,
-            NotImplementedError,
-            TimeoutError,
-            httpx.HTTPError,
-            OSError,
-            ValueError,
-        ):
-            raw_res = None
+                    except AIError as err:
+                        if err.code in {
+                            "timeout",
+                            "provider_timeout",
+                            "call_budget",
+                        } or _budget_near_deadline(budget, reserve_seconds=1.0):
+                            raise
+                        fallback_order = _same_family_fallback_order(router)
+                        if err.code == "provider_unconfigured":
+                            pass
+                        elif err.code in FALLBACK_ERROR_CODES:
+                            fallback_order = _strip_failed_channels_for_blind_fallback(
+                                router,
+                                fallback_order,
+                                err,
+                                generator_family=group_gen_family,
+                                generator_model=group_gen_model,
+                            )
+                        else:
+                            raise
+                        if fallback_order:
+                            used_same_family_fallback = True
+                            raw_res = await router(
+                                M06_BLIND_SOLVE,
+                                blind_body,
+                                generator_family=group_gen_family,
+                                generator_model=group_gen_model,
+                                provider_order=fallback_order,
+                                remaining_time=getattr(budget, "remaining", None),
+                            )
+                        else:
+                            raise
+            except (
+                AIError,
+                AssertionError,
+                NotImplementedError,
+                TimeoutError,
+                httpx.HTTPError,
+                OSError,
+                ValueError,
+            ):
+                raw_res = None
+            return group_gen_family, chunk_items, raw_res, used_same_family_fallback
 
+    chunk_specs = [
+        (group_gen_family, group_models.get(group_gen_family, ""), chunk_items)
+        for group_gen_family, group_items in groups.items()
+        for chunk_items in _partition_blind_chunks(group_items)
+    ]
+    if not chunk_specs:
+        return
+
+    chunk_results = await asyncio.gather(
+        *(_run_blind_chunk(fam, mod, items) for fam, mod, items in chunk_specs)
+    )
+
+    by_ordinal: dict[int, tuple[dict[str, Any], str, str, bool | None]] = {}
+    duplicates: set[int] = set()
+    for _fam, _chunk_items, raw_res, used_same_family_fallback in chunk_results:
         reviews = _parse_blind_reviews(raw_res)
         if not reviews:
-            for _idx, q in group_items:
-                _gp, q_gm, q_gf = _question_generator_meta(q, default_family=group_gen_family)
-                q["independentCheck"] = _local_independent_check(
-                    q, generator_family=q_gf, generator_model=q_gm
-                )
             continue
-
         assert isinstance(raw_res, dict)
         solver_provider = str(raw_res.get("providerFamily") or raw_res.get("provider") or "")
         solver_model = str(raw_res.get("model") or "")
         if solver_model or solver_provider:
             record_model(solver_model or solver_provider)
-        by_ordinal = {}
-        duplicates = set()
+        res_same_fb = (
+            True if used_same_family_fallback or raw_res.get("sameFamilyFallback") is True else None
+        )
         for review in reviews:
             ordinal = review.get("ordinal")
             if type(ordinal) is not int:
@@ -1622,19 +1777,18 @@ async def _run_auto_independent_checks(
             if ordinal in by_ordinal:
                 duplicates.add(ordinal)
             else:
-                by_ordinal[ordinal] = review
-        res_same_fb = (
-            True if used_same_family_fallback or raw_res.get("sameFamilyFallback") is True else None
-        )
+                by_ordinal[ordinal] = (review, solver_provider, solver_model, res_same_fb)
 
+    for group_gen_family, group_items in groups.items():
         for idx, q in group_items:
             _gp, q_gm, q_gf = _question_generator_meta(q, default_family=group_gen_family)
-            rev = by_ordinal.get(idx)
-            if rev is None:
+            matched_entry = by_ordinal.get(idx)
+            if matched_entry is None:
                 q["independentCheck"] = _local_independent_check(
                     q, generator_family=q_gf, generator_model=q_gm
                 )
                 continue
+            rev, solver_provider, solver_model, res_same_fb = matched_entry
             q_type = str(q.get("type") or "mcq")
             raw_ans = rev.get("answer")
             uncertain = bool(rev.get("uncertain")) or is_unsure_answer(raw_ans)
@@ -1958,8 +2112,24 @@ def register_auto_create_routes(
                 },
                 status_code=400,
             )
+        ext_policy_outer = getattr(active_provider, "extended_policy", None)
+        time_preset_outer = (
+            str(getattr(ext_policy_outer, "timePreset", "standard") or "standard")
+            .strip()
+            .casefold()
+        )
+        raw_outer_fast = str(getattr(active_provider, "agy_fast_model", "") or "").strip()
+        explicit_outer_fast = bool(
+            getattr(active_provider, "agy_fast_model_explicit", False)
+            or (raw_outer_fast and raw_outer_fast != DEFAULT_AGY_FAST_MODEL)
+        )
         orch_model = getattr(active_provider, "agy_model", None) or DEFAULT_AGY_ORCHESTRATOR_MODEL
-        fast_model = getattr(active_provider, "agy_fast_model", None) or DEFAULT_AGY_FAST_MODEL
+        fast_model = resolve_agy_runtime_model(
+            raw_outer_fast or DEFAULT_AGY_FAST_MODEL,
+            tier="fast",
+            time_preset=time_preset_outer,
+            explicit_fast_model=explicit_outer_fast,
+        )
         log_root = (
             resolved.directory
             or getattr(active_provider, "directory", None)
@@ -2119,7 +2289,9 @@ def register_auto_create_routes(
                             try:
                                 # Luồng có cơ cấu dự phòng tại máy. Dành phần lớn thời gian
                                 # cho sinh câu và giải độc lập, kể cả khi kênh lập kế hoạch treo.
-                                plan_limit = min(150.0, budget.remaining() / 4)
+                                plan_limit = _phase1_plan_time_limit(
+                                    time_preset_outer, budget.remaining()
+                                )
                                 plan_deadline = asyncio.get_running_loop().time() + plan_limit
                                 async with asyncio.timeout_at(plan_deadline):
                                     plan = await propose_structure(
@@ -2192,7 +2364,7 @@ def register_auto_create_routes(
                             },
                         )
 
-                        # ===== PHA 2: SWARM (SONG SONG asyncio.gather + Semaphore(3)) =====
+                        # ===== PHA 2: SWARM (SONG SONG asyncio.gather + Semaphore) =====
                         swarm_started = time.perf_counter()
                         batches = partition_auto_batches(slots)
                         recommended_budget = recommended_budget_for_question_count(len(slots))
@@ -2725,9 +2897,25 @@ def register_auto_create_routes(
                             subject=exam_subject,
                             grade=exam_grade,
                         )
+                        repair_stop_reason = ""
                         while issues and repair_rounds < AUTO_CREATE_MAX_REPAIR_ROUNDS:
                             if budget.near_deadline(reserve_seconds=deadline_reserve):
                                 break
+                            prev_sig = {
+                                (iss.get("ordinal"), str(iss.get("code") or "")) for iss in issues
+                            }
+                            prev_codes = {str(iss.get("code") or "") for iss in issues}
+                            failing_ordinals = sorted(
+                                {
+                                    int(iss["ordinal"])
+                                    for iss in issues
+                                    if isinstance(iss.get("ordinal"), int)
+                                    and 0 <= int(iss["ordinal"]) < len(slots)
+                                }
+                            )
+                            prev_failing_count = len(failing_ordinals)
+                            if not failing_ordinals:
+                                failing_ordinals = list(range(len(slots)))
                             repair_rounds += 1
                             retry_count += 1
                             yield _sse_frame(
@@ -2740,16 +2928,6 @@ def register_auto_create_routes(
                                     "issues": issues[:12],
                                 },
                             )
-                            failing_ordinals = sorted(
-                                {
-                                    int(iss["ordinal"])
-                                    for iss in issues
-                                    if isinstance(iss.get("ordinal"), int)
-                                    and 0 <= int(iss["ordinal"]) < len(slots)
-                                }
-                            )
-                            if not failing_ordinals:
-                                failing_ordinals = list(range(len(slots)))
 
                             repair_slots_payload = [
                                 {
@@ -2841,6 +3019,27 @@ def register_auto_create_routes(
                                 subject=exam_subject,
                                 grade=exam_grade,
                             )
+                            if issues:
+                                new_sig = {
+                                    (iss.get("ordinal"), str(iss.get("code") or ""))
+                                    for iss in issues
+                                }
+                                new_codes = {str(iss.get("code") or "") for iss in issues}
+                                new_failing_count = len(
+                                    {
+                                        int(iss["ordinal"])
+                                        for iss in issues
+                                        if isinstance(iss.get("ordinal"), int)
+                                        and 0 <= int(iss["ordinal"]) < len(slots)
+                                    }
+                                )
+                                reduced_failing = new_failing_count < prev_failing_count
+                                eliminated_code = bool(prev_codes - new_codes)
+                                if new_sig == prev_sig or (
+                                    not reduced_failing and not eliminated_code
+                                ):
+                                    repair_stop_reason = "stopped_no_progress"
+                                    break
 
                         if any(iss.get("code") == "missing_evidence" for iss in issues):
                             raise AIError(
@@ -2894,7 +3093,11 @@ def register_auto_create_routes(
                                         q, generator_family=q_gf, generator_model=q_gm
                                     )
                                 continue
-                            total_calls += 1
+                            total_calls += max(
+                                1,
+                                (len(group) + AUTO_BLIND_BATCH_MAX_SIZE - 1)
+                                // AUTO_BLIND_BATCH_MAX_SIZE,
+                            )
                             await _run_auto_independent_checks(
                                 group,
                                 wrapped_sources,
@@ -2937,6 +3140,9 @@ def register_auto_create_routes(
                             ),
                             2,
                         )
+                        extra_stop = (
+                            {"stoppedReason": repair_stop_reason} if repair_stop_reason else {}
+                        )
                         yield _sse_frame(
                             "verify",
                             {
@@ -2949,6 +3155,7 @@ def register_auto_create_routes(
                                 "issues": report_issues,
                                 "mismatchCount": len(mismatch_issues),
                                 "repairRounds": repair_rounds,
+                                **extra_stop,
                             },
                         )
                         yield _sse_frame(
@@ -2959,6 +3166,7 @@ def register_auto_create_routes(
                                 "ok": not report_issues,
                                 "mismatchCount": len(mismatch_issues),
                                 "repairRounds": repair_rounds,
+                                **extra_stop,
                             },
                         )
 
@@ -2971,6 +3179,11 @@ def register_auto_create_routes(
                                         "Đề còn lỗi sau khi tự sửa; chưa lưu. Hãy thử soạn lại."
                                     ),
                                     "issues": report_issues,
+                                    **(
+                                        {"stoppedReason": repair_stop_reason}
+                                        if repair_stop_reason
+                                        else {}
+                                    ),
                                 },
                             )
                             return
@@ -2993,8 +3206,7 @@ def register_auto_create_routes(
                             models_used.append(orch_model)
                         summary_text = (
                             f"Đã tự động soạn xong {len(ordered_questions)} câu "
-                            f"({exam_subject} lớp {exam_grade}, tổng {total_points:.2f} điểm) "
-                            f"trong {elapsed_sec:.1f}s ({repair_rounds} vòng tự sửa). "
+                            f"({exam_subject} lớp {exam_grade}, tổng {total_points:.2f} điểm). "
                             "Mọi câu ở trạng thái bản nháp chờ thầy cô rà duyệt; "
                             "có thể Hoàn tác ngay."
                         )
