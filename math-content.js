@@ -31,7 +31,7 @@ export function mathParts(text){
  if(last<s.length)pushPlainText(result,s.slice(last));
  return result;
 }
-export function validateMath(text){if(/\\\\[_]/.test(text))throw Error('Công thức có ký tự gạch chéo thừa.');if(/```/.test(text))throw Error('Nội dung còn chứa khối mã.');for(const part of mathParts(text))if(part.latex)katex.renderToString(part.latex,{throwOnError:true,trust:false,displayMode:part.display,strict:'ignore'});const dollars=String(text).replace(/\\\$/g,'').split('$').length-1;if(dollars%2)throw Error('Công thức còn thiếu dấu đóng.');}
+export function validateMath(text){const s=String(text??'');if(/\\\\[_]/.test(s))throw Error('Công thức có ký tự gạch chéo thừa.');if(/```/.test(s))throw Error('Nội dung còn chứa khối mã.');for(const part of mathParts(s))if(part.latex)katex.renderToString(part.latex,{throwOnError:true,trust:false,displayMode:part.display,strict:'ignore'});const dollars=s.replace(/(?<!`)`[^`\n]+?`(?!`)/g,'').replace(/\\\$/g,'').split('$').length-1;if(dollars%2)throw Error('Công thức còn thiếu dấu đóng.');}
 export function richTextHTML(text,options){return mathParts(options?.normalize===false?text:explanationMathText(text)).map(p=>p.latex?katex.renderToString(p.latex,{throwOnError:false,trust:false,displayMode:p.display,strict:'ignore'}):plainSegmentHTML(p.text)).join('');}
 // Chuẩn hóa ký hiệu ở lớp trình bày; không sửa giá trị hay tự giải lại bài.
 export function explanationMathText(text){
@@ -42,7 +42,13 @@ export function explanationMathText(text){
  return result.split(/(https?:\/\/\S+|`[^`]*`)/g).map((chunk,index)=>index%2?chunk:parenthesizeMathUnits(chunk)).join('');
 }
 export function diffContentHTML(field,value){
- if(field==='rubric'&&Array.isArray(value))return value.map((r,i)=>`<p><b>Bước ${i+1}.</b> ${richTextHTML(r.text)} <span class="diff-points">(${esc(r.points)} điểm)</span></p>`).join('');
+ if(field==='rubric'&&Array.isArray(value))return value.map((r,i)=>{
+  const row=r&&typeof r==='object'?r:{};
+  const stepText=row.text??row.step??row.content??'';
+  const rawPts=row.points!=null&&row.points!==''&&typeof row.points!=='boolean'&&Number.isFinite(Number(row.points))?Number(row.points):null;
+  const pts=rawPts??(row.pointsQ4!=null&&row.pointsQ4!==''&&typeof row.pointsQ4!=='boolean'&&Number.isFinite(Number(row.pointsQ4))?Number(row.pointsQ4)/4:null);
+  return `<p><b>Bước ${i+1}.</b> ${richTextHTML(String(stepText))}${pts!=null?` <span class="diff-points">(${esc(pts)} điểm)</span>`:''}</p>`;
+ }).join('');
  if(field==='options'&&Array.isArray(value))return value.map((text,i)=>`<p><b>${esc('ABCDEF'[i]||i+1)}.</b> ${richTextHTML(text)}</p>`).join('');
  if(field==='answer'&&Number.isInteger(value)&&value>=0&&value<6)return 'ABCDEF'[value];
  if(field==='truthValues'&&Array.isArray(value))return value.map((v,i)=>`${String.fromCharCode(97+i)}. ${v?'Đúng':'Sai'}`).join('<br>');
