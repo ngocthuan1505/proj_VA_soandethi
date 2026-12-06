@@ -12,7 +12,7 @@ import {textbookCatalogHTML,mountTextbookCatalog,textbookAssetUrl} from './textb
 import {redactExamForStudent,auditExportOutputByRole} from './vip-tools.js';
 export {redactExamForStudent,auditExportOutputByRole};
 import {esc,uid,clone,touch,check,LEVELS,usesTable,commit,blank,isApproved,isConfirmedPreference,extractApiErrorMessage,evaluateQuestionCheckComparison,buildIndependentCheckPayload,translateKatexError,formatTeacherError} from './core.js';
-import {mountEditor,initEditor,flushEditor,format,equationHTML,newFormula,textToRich} from './editor.js';
+import {mountEditor,initEditor,flushEditor,hasPendingEditorChanges,format,equationHTML,newFormula,textToRich} from './editor.js';
 import katex from './assets/katex/katex.mjs';
 import * as db from './storage.js';
 import {selectedExamBackup} from './sharing.js';
@@ -1114,8 +1114,7 @@ async function readResult(index){const item=prepared.result.results[index];c.mod
 
 async function autoCheckQuestions(ids,examId,consentValue){if(!config?.[config?.routes?.check]?.model){c.toast('Đã rà soát tại máy. Chưa chọn mô hình để tự giải lại bằng AI.');return;}let done=0,failed=0;for(const id of ids){const e=c.getState().exams.find(e=>e.id===examId),q=e?.questions.find(q=>q.id===id);if(!q)continue;const version=q.v;try{const result=await api('/api/ai/check',{question:{type:q.type,stem:q.stem,options:q.options},sources:sourcesFor(e,q.source?.docId).map(s=>({...s,text:s.text.slice(0,14000)})),consent:consentValue});if(q.v!==version)continue;const {checkRecord,independentCheck}=evaluateLegacyCheckOutcome(q,result,'AI tự giải lại không nhận đáp án cũ');checkRecord.version=version;commit(e,'Tự giải lại câu '+(e.questions.indexOf(q)+1),()=>{q.check=checkRecord;q.independentCheck=independentCheck;});await c.persist();if(current().id===examId)c.refreshInline();done++;}catch(error){failed++;e.chat.push({role:'assistant',text:'Chưa giải lại được câu '+(e.questions.indexOf(q)+1)+': '+error.message});await c.persist();}}c.toast('Đã giải lại '+done+' câu bằng AI'+(failed?'; '+failed+' câu chưa xử lý được.':'.'));}
 
-export async function handleMVPAction(action,node){flushEditor();if(await handleReferenceAction(action,node))return true;if(action!=='menu')closeFloating();switch(action){
- case 'menu':menu(node.dataset.menu);return true;
+export async function handleMVPAction(action,node){if(action==='menu'){menu(node.dataset.menu);return true;}if(hasPendingEditorChanges())flushEditor();if(await handleReferenceAction(action,node))return true;closeFloating();switch(action){
  case 'workflow-sources':await c.act('assistant-sources');return true;
  case 'workflow-matrix':await c.act('matrix');return true;
  case 'workflow-export':await c.act('export');return true;
