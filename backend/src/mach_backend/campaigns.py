@@ -6,14 +6,14 @@ import inspect
 import json
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 type ConnectCallable = Callable[[], AbstractContextManager[sqlite3.Connection]]
 type OwnerResolver = Callable[[Request], str]
@@ -129,11 +129,31 @@ def _active_exams_map(
 
 
 def _is_question_approved(q: dict[str, Any]) -> bool:
+    if q.get("approvalStatus") == "draft":
+        return False
+    version = q.get("v", 1)
+    if isinstance(version, bool) or not isinstance(version, (str, int, float)):
+        return False
+    has_approval_obj = False
+    for field in ("approval", "check"):
+        if field in q:
+            has_approval_obj = True
+        info = q.get(field)
+        if not isinstance(info, dict) or info.get("status") != "approved":
+            continue
+        checked = info.get("version")
+        if checked == version and (
+            type(checked) is type(version)
+            or (type(checked) in (int, float) and type(version) in (int, float))
+        ):
+            return True
+    if has_approval_obj:
+        return False
     if q.get("approvalStatus") == "approved":
         return True
-    if q.get("approved") is True or q.get("approvedAt"):
-        return True
-    return False
+    if "v" in q and q.get("v") != 1:
+        return False
+    return q.get("approved") is True or bool(q.get("approvedAt"))
 
 
 def _serialize_campaign(
@@ -294,52 +314,54 @@ def _query_pending_room_grading(db: sqlite3.Connection, owner_id: str) -> dict[s
 
 
 class CampaignCreate(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
     subject: str = Field(default="", max_length=80)
     grade: str = Field(default="", max_length=40)
     targetCount: int = Field(default=5, ge=1, le=200)
     examIds: list[str] = Field(default_factory=list, max_length=200)
-    dueAt: int | None = None
+    dueAt: StrictInt | None = None
     note: str = Field(default="", max_length=1000)
 
 
 class CampaignPatch(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
     title: str | None = Field(default=None, min_length=1, max_length=200)
     subject: str | None = Field(default=None, max_length=80)
     grade: str | None = Field(default=None, max_length=40)
     targetCount: int | None = Field(default=None, ge=1, le=200)
     examIds: list[str] | None = Field(default=None, max_length=200)
-    dueAt: int | None = None
+    dueAt: StrictInt | None = None
     status: CampaignStatus | None = None
     note: str | None = Field(default=None, max_length=1000)
 
 
 class LinkExamPayload(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
     examId: str = Field(min_length=1, max_length=128)
 
 
 class ReminderCreate(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=240)
     kind: str = Field(default="general", max_length=40)
     targetType: str = Field(default="", max_length=40)
     targetId: str = Field(default="", max_length=128)
-    remindAt: int | None = None
-    dueAt: int | str | None = None
+    remindAt: StrictInt | None = None
+    dueAt: StrictInt | str | None = None
+    snoozedUntil: StrictInt | None = None
 
 
 class ReminderPatch(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
     title: str | None = Field(default=None, min_length=1, max_length=240)
     kind: str | None = Field(default=None, max_length=40)
     targetType: str | None = Field(default=None, max_length=40)
     targetId: str | None = Field(default=None, max_length=128)
-    remindAt: int | None = None
+    remindAt: StrictInt | None = None
     done: bool | None = None
-    snoozeHours: float | None = Field(default=None, gt=0, le=720)
+    snoozeHours: StrictInt | None = Field(default=None, gt=0, le=720)
+    snoozedUntil: StrictInt | None = None
 
 
 # ==================== BACKUP & RESTORE HELPERS ====================
@@ -416,12 +438,16 @@ def validate_and_restore_campaigns(
     owner_id: str,
     raw: Any,
     *,
+    exam_id_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
     dry_run: bool = False,
 ) -> int:
     if raw is None or raw == []:
         return 0
     if not isinstance(raw, list) or len(raw) > MAX_RESTORE_ITEMS:
         raise ValueError("Danh sách chiến dịch trong bản sao không hợp lệ.")
+    remap = dict(exam_id_remap or {})
+    skipped = set(skipped_exam_ids or ())
     cleaned: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     now = _now_ms()
@@ -443,7 +469,16 @@ def validate_and_restore_campaigns(
         status = str(item.get("status") or "active")
         if status not in ALLOWED_CAMPAIGN_STATUSES:
             status = "active"
-        exam_ids = _clean_exam_ids(item.get("examIds", item.get("exam_ids", [])))
+        raw_exam_ids = _clean_exam_ids(item.get("examIds", item.get("exam_ids", [])))
+        exam_ids: list[str] = []
+        seen_exam_ids: set[str] = set()
+        for eid in raw_exam_ids:
+            if eid in skipped:
+                continue
+            mapped_eid = remap.get(eid, eid)
+            if mapped_eid and mapped_eid not in seen_exam_ids:
+                seen_exam_ids.add(mapped_eid)
+                exam_ids.append(mapped_eid)
         due_at = item.get("dueAt", item.get("due_at"))
         if due_at is not None and (isinstance(due_at, bool) or not isinstance(due_at, int)):
             raise ValueError("Mốc hạn chiến dịch trong bản sao không hợp lệ.")
@@ -514,12 +549,16 @@ def validate_and_restore_reminders(
     owner_id: str,
     raw: Any,
     *,
+    exam_id_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
     dry_run: bool = False,
 ) -> int:
     if raw is None or raw == []:
         return 0
     if not isinstance(raw, list) or len(raw) > MAX_RESTORE_ITEMS:
         raise ValueError("Danh sách nhắc lịch trong bản sao không hợp lệ.")
+    remap = dict(exam_id_remap or {})
+    skipped = set(skipped_exam_ids or ())
     cleaned: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     now = _now_ms()
@@ -547,14 +586,20 @@ def validate_and_restore_reminders(
         snoozed_until = _opt_int(item, "snoozedUntil", "snoozed_until")
         done_at = _opt_int(item, "doneAt", "done_at")
         created_at = _opt_int(item, "createdAt", "created_at") or now
+        target_type = str(item.get("targetType", item.get("target_type", "")) or "").strip()[:40]
+        target_id = str(item.get("targetId", item.get("target_id", "")) or "").strip()[:128]
+        if target_type == "exam" and target_id:
+            if target_id in skipped:
+                continue
+            target_id = remap.get(target_id, target_id)[:128]
         cleaned.append(
             {
                 "id": rid,
                 "owner_id": owner_id,
                 "title": title,
                 "kind": kind,
-                "target_type": str(item.get("targetType", item.get("target_type", "")) or "")[:40],
-                "target_id": str(item.get("targetId", item.get("target_id", "")) or "")[:128],
+                "target_type": target_type,
+                "target_id": target_id,
                 "remind_at": remind_at,
                 "snoozed_until": snoozed_until,
                 "done_at": done_at,
@@ -878,7 +923,7 @@ def install_campaign_routes(
                 INSERT INTO teacher_reminders (
                     id, owner_id, title, kind, target_type, target_id,
                     remind_at, snoozed_until, done_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
                 """,
                 (
                     rid,
@@ -888,6 +933,7 @@ def install_campaign_routes(
                     payload.targetType.strip(),
                     payload.targetId.strip(),
                     remind_at,
+                    payload.snoozedUntil,
                     now,
                 ),
             )
@@ -948,6 +994,10 @@ def install_campaign_routes(
             snoozed_until = existing[7]
             if "snoozeHours" in fields and payload.snoozeHours is not None:
                 snoozed_until = now + int(round(payload.snoozeHours * 3600 * 1000))
+            elif "snoozedUntil" in fields:
+                snoozed_until = payload.snoozedUntil
+            elif "remindAt" in fields:
+                snoozed_until = None
             done_at = existing[8]
             if "done" in fields and payload.done is not None:
                 done_at = now if payload.done else None
