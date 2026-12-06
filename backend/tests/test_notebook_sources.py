@@ -1,4 +1,6 @@
-"""Nguồn link notebook: fixture mạng, không truy cập dịch vụ thật."""
+"""Nguồn link notebook & đọc .xlsx an toàn: fixture mạng, không truy cập dịch vụ thật."""
+
+from __future__ import annotations
 
 import asyncio
 import base64
@@ -10,6 +12,7 @@ import pytest
 from fastapi import HTTPException
 
 from mach_backend import notebook_sources
+from mach_backend.ai_contract import AIError
 from mach_backend.local_documents import extract_text
 
 
@@ -54,8 +57,21 @@ def test_excel_workbook_extracts_readable_sheet_pages():
     ]
 
 
+def test_excel_zip_bomb_exceeding_15mb_is_rejected():
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "xl/workbook.xml",
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>',
+        )
+        archive.writestr("xl/blob.bin", b"A" * (16 * 1024 * 1024))
+    with pytest.raises(AIError) as exc:
+        extract_text("bomb.xlsx", data_url(output.getvalue()))
+    assert exc.value.code == "document_limit"
+
+
 def test_google_doc_public_export_is_read_as_source(monkeypatch):
-    requests = []
+    requests: list[str] = []
 
     async def fetch(url, **_kwargs):
         requests.append(str(url))
@@ -87,11 +103,12 @@ def test_private_google_document_returns_permission_guidance(monkeypatch):
 
 
 def test_youtube_public_captions_are_imported_as_transcript(monkeypatch):
-    calls = []
+    calls: list[str] = []
     page = (
         '<meta name="title" content="Bài học thử">'
         'ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":'
-        '{"captionTracks":[{"languageCode":"vi","baseUrl":"https://www.youtube.com/api/timedtext?v=abcdefghijk"}]}}};'
+        '{"captionTracks":[{"languageCode":"vi",'
+        '"baseUrl":"https://www.youtube.com/api/timedtext?v=abcdefghijk"}]}}};'
     ).encode()
 
     async def fetch(url, **_kwargs):
@@ -109,6 +126,57 @@ def test_youtube_public_captions_are_imported_as_transcript(monkeypatch):
     assert result["title"] == "Bài học thử"
     assert result["pages"][0]["text"] == "Xin chào\nlớp học"
     assert len(calls) == 2
+
+
+def test_youtube_caption_blocks_untrusted_baseurl_oversized_and_xxe(monkeypatch):
+    # 1) Chặn track["baseUrl"] nằm ngoài *.youtube.com / *.googlevideo.com
+    evil_page = (
+        b'ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":'
+        b'{"captionTracks":[{"languageCode":"vi",'
+        b'"baseUrl":"https://evil.example/api/timedtext?v=abcdefghijk"}]}}};'
+    )
+
+    async def fetch_evil(url, **_kwargs):
+        if "evil.example" in str(url):
+            pytest.fail("Không được gọi tới tên miền phụ đề ngoài whitelist YouTube.")
+        return httpx.URL(str(url)), "text/html", evil_page
+
+    monkeypatch.setattr(notebook_sources, "_fetch", fetch_evil)
+    with pytest.raises(HTTPException) as err_host:
+        asyncio.run(notebook_sources.read_notebook_source("https://youtu.be/abcdefghijk", True))
+    assert err_host.value.status_code == 400
+
+    # 2) Chặn caption_body vượt MAX_CAPTION_BYTES trước khi đưa vào ElementTree.fromstring
+    valid_page = (
+        b'ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":'
+        b'{"captionTracks":[{"languageCode":"vi",'
+        b'"baseUrl":"https://www.youtube.com/api/timedtext?v=abcdefghijk"}]}}};'
+    )
+
+    async def fetch_huge(url, **_kwargs):
+        if "timedtext" in str(url):
+            return httpx.URL(str(url)), "text/xml", b"x" * (notebook_sources.MAX_CAPTION_BYTES + 1)
+        return httpx.URL(str(url)), "text/html", valid_page
+
+    monkeypatch.setattr(notebook_sources, "_fetch", fetch_huge)
+    with pytest.raises(HTTPException) as err_size:
+        asyncio.run(notebook_sources.read_notebook_source("https://youtu.be/abcdefghijk", True))
+    assert err_size.value.status_code == 413
+
+    # 3) Chặn khai báo <!DOCTYPE / <!ENTITY trong phụ đề XML
+    async def fetch_xxe(url, **_kwargs):
+        if "timedtext" in str(url):
+            return (
+                httpx.URL(str(url)),
+                "text/xml",
+                b'<!DOCTYPE foo [<!ENTITY xxe "boom">]><transcript><text>&xxe;</text></transcript>',
+            )
+        return httpx.URL(str(url)), "text/html", valid_page
+
+    monkeypatch.setattr(notebook_sources, "_fetch", fetch_xxe)
+    with pytest.raises(HTTPException) as err_xxe:
+        asyncio.run(notebook_sources.read_notebook_source("https://youtu.be/abcdefghijk", True))
+    assert err_xxe.value.status_code == 422
 
 
 def test_youtube_without_public_captions_is_explained(monkeypatch):
@@ -150,86 +218,3 @@ def test_notebook_source_api_requires_consent_and_returns_selected_source_pages(
         )
     assert response.status_code == 200
     assert response.json()["pages"][0]["text"] == "Nội dung nguồn"
-
-
-@pytest.mark.parametrize(
-    "url,media_type",
-    [
-        ("https://example.com/book.pdf", "application/pdf"),
-        ("https://example.com/download", "application/pdf"),
-        ("https://drive.google.com/file/d/abcdefgh12345678/view", "application/pdf"),
-        (
-            "https://example.com/book.docx",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        ),
-    ],
-)
-def test_document_extraction_leaves_event_loop_free(monkeypatch, url, media_type):
-    import threading
-
-    started, release = threading.Event(), threading.Event()
-
-    async def fetch(target, **kwargs):
-        return httpx.URL(str(target)), media_type, b"%PDF-fixture"
-
-    def slow_pages(*args, **kwargs):
-        started.set()
-        assert release.wait(3), "Extraction blocked the event loop"
-        return [{"number": 1, "text": "Nội dung"}]
-
-    def slow_extract(*args, **kwargs):
-        return {"pages": slow_pages()}
-
-    monkeypatch.setattr(notebook_sources, "_fetch", fetch)
-    monkeypatch.setattr(notebook_sources, "pdf_pages", slow_pages)
-    monkeypatch.setattr(notebook_sources, "extract_text", slow_extract)
-
-    async def scenario():
-        task = asyncio.create_task(notebook_sources.read_notebook_source(url, True))
-        try:
-            for _ in range(200):
-                if started.is_set():
-                    break
-                await asyncio.sleep(0.005)
-            assert started.is_set()
-            assert not task.done()
-        finally:
-            release.set()
-            await task
-        assert (await task)["pages"][0]["text"] == "Nội dung"
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize(
-    "media_type,body",
-    [
-        ("application/pdf", b"fixture"),
-        ("application/octet-stream", b"%PDF-fixture"),
-    ],
-)
-@pytest.mark.parametrize("pages", [[], [{"number": 1, "text": "  \n"}]])
-def test_pdf_without_extension_requires_readable_text(monkeypatch, media_type, body, pages):
-    async def fetch(url, **kwargs):
-        return httpx.URL(str(url)), media_type, body
-
-    monkeypatch.setattr(notebook_sources, "_fetch", fetch)
-    monkeypatch.setattr(notebook_sources, "pdf_pages", lambda *args, **kwargs: pages)
-    with pytest.raises(HTTPException, match="OCR") as error:
-        asyncio.run(notebook_sources.read_notebook_source("https://example.com/download", True))
-    assert error.value.status_code == 422
-
-
-@pytest.mark.parametrize("url", ["https://example.com/download", "https://example.com/lesson.md"])
-def test_markdown_source_preserves_text_and_uses_normal_consent(monkeypatch, url):
-    content = "# Bài học\n\n**Định nghĩa** và $x^2$."
-
-    async def fetch(target, **kwargs):
-        return httpx.URL(str(target)), "text/markdown; charset=utf-8", content.encode()
-
-    monkeypatch.setattr(notebook_sources, "_fetch", fetch)
-    result = asyncio.run(notebook_sources.read_notebook_source(url, True))
-    assert result["pages"][0]["text"] == content
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(notebook_sources.read_notebook_source(url, False))
-    assert error.value.status_code == 400

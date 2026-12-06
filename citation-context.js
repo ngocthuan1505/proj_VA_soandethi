@@ -54,6 +54,75 @@ function highlightContextHTML(content, range) {
  return `${esc(text.slice(0, range.start))}<mark>${esc(text.slice(range.start, range.end))}</mark>${esc(text.slice(range.end))}`;
 }
 
+export function findCitationQuoteRange(content, quote) {
+ const exactOrNorm = findQuoteRange(content, quote);
+ if (exactOrNorm) return exactOrNorm;
+ const text = String(content ?? '');
+ const needle = normalizeCitationText(quote);
+ if (!text || !needle) return null;
+ const lowerText = text.toLocaleLowerCase('vi-VN');
+ const lowerNeedle = needle.toLocaleLowerCase('vi-VN');
+ const ciIdx = lowerText.indexOf(lowerNeedle);
+ if (ciIdx >= 0) return {start: ciIdx, end: ciIdx + needle.length};
+ if (lowerNeedle.length > 24) {
+  const prefix = lowerNeedle.slice(0, Math.min(48, lowerNeedle.length)).trim();
+  const prefIdx = prefix ? lowerText.indexOf(prefix) : -1;
+  if (prefIdx >= 0) return {start: prefIdx, end: prefIdx + prefix.length};
+ }
+ return null;
+}
+
+export function highlightCitationPassageHTML(content, quote, {markId = 'citation-jump-target', markClass = 'citation-jump-mark'} = {}) {
+ const text = String(content ?? '');
+ const range = findCitationQuoteRange(text, quote);
+ if (!range) return {html: esc(text), matched: false, range: null};
+ const idAttr = markId ? ` id="${esc(markId)}"` : '';
+ const clsAttr = markClass ? ` class="${esc(markClass)}"` : '';
+ return {
+  html: `${esc(text.slice(0, range.start))}<mark${clsAttr}${idAttr}>${esc(text.slice(range.start, range.end))}</mark>${esc(text.slice(range.end))}`,
+  matched: true,
+  range,
+ };
+}
+
+export function classifySourceOrigin(doc, source = null, resolutionStatus = '') {
+ if (resolutionStatus === 'source_missing') return {channel: 'missing', label: 'Nguồn đã gỡ'};
+ if (!doc && !source) return {channel: 'unattached', label: 'Chưa gắn nguồn'};
+ const combinedHint = `${doc?.name ?? ''} ${doc?.sourceOrigin ?? ''} ${source?.location ?? ''}`;
+ if (
+  doc?.catalogKind === 'yccd' ||
+  doc?.contentType === 'summary_outline' ||
+  doc?.sourceOrigin === 'yccd_index' ||
+  source?.kind === 'yccd' ||
+  /(?:yccđ|chỉ mục|yêu cầu cần đạt)/i.test(combinedHint)
+ ) {
+  return {channel: 'yccd', label: 'Chỉ mục YCCĐ'};
+ }
+ if (doc?.communityToken || doc?.sourceOrigin === 'community') {
+  return {channel: 'community', label: 'Đề cộng đồng'};
+ }
+ if (
+  doc?.catalogKind === 'sgk' ||
+  Boolean(doc?.series) ||
+  (doc?.catalog && !doc?.personalLesson)
+ ) {
+  return {channel: 'sgk', label: 'Bài SGK'};
+ }
+ if (
+  doc?.personalLesson ||
+  doc?.sourceExamId ||
+  doc?.sourceOrigin === 'teacher_exam' ||
+  doc?.sourceOrigin === 'personal_lesson' ||
+  (doc && !doc.sample && !doc.catalog)
+ ) {
+  return {channel: 'teacher', label: 'Nguồn giáo viên'};
+ }
+ if (doc?.sourceOrigin === 'lesson_catalog' || doc?.sample) {
+  return {channel: 'sample', label: 'Học liệu mẫu'};
+ }
+ return {channel: 'teacher', label: 'Nguồn giáo viên'};
+}
+
 function detectStaleNotice(evidence, options, quote, sourceId, kind, index) {
  if (evidence?.stale === true) {
   if (evidence?.staleReason === 'quote_variant_changed') {
@@ -285,7 +354,8 @@ export function resolveCitationContext(evidence, docs = [], options = {}) {
   };
  }
 
- if (kind !== 'page') {
+ const isPageLikeKind = kind === 'page' || kind === 'section' || kind === 'exercise' || kind === 'paragraph';
+ if (!isPageLikeKind) {
   return {
    status: 'quote_mismatch',
    canOpen: false,
@@ -298,10 +368,12 @@ export function resolveCitationContext(evidence, docs = [], options = {}) {
    label,
    contextHtml: '',
    notice: `Không khớp nguyên văn đoạn trích tại ${locationLabel} ở bản v${sourceVersion}.`,
+   sourceOriginStatus: classifySourceOrigin(doc, options?.currentSource || evidence, 'quote_mismatch'),
   };
  }
 
- const page = documentPages(doc).find(item => item && item.number === index) || null;
+ const pageIndex = Number(rawLocator.page ?? index) || 1;
+ const page = documentPages(doc).find(item => item && item.number === pageIndex) || null;
  const content = typeof page?.text === 'string' ? page.text : '';
  const range = page ? findQuoteRange(content, quote) : null;
  if (!range) {
@@ -319,6 +391,7 @@ export function resolveCitationContext(evidence, docs = [], options = {}) {
    notice: page
     ? `Không khớp nguyên văn đoạn trích trong ${locationLabel} ở bản v${sourceVersion}.`
     : `Không tìm thấy ${locationLabel} hoặc trang đã thay đổi nên không khớp nguyên văn đoạn trích ở bản v${sourceVersion}.`,
+   sourceOriginStatus: classifySourceOrigin(doc, options?.currentSource || evidence, 'quote_mismatch'),
   };
  }
 
@@ -334,6 +407,7 @@ export function resolveCitationContext(evidence, docs = [], options = {}) {
   label,
   contextHtml: highlightContextHTML(content, range),
   notice: '',
+  sourceOriginStatus: classifySourceOrigin(doc, options?.currentSource || evidence, 'matched'),
  };
 }
 

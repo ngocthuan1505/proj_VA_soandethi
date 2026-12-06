@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import re
 import tempfile
 from pathlib import Path
 from typing import Any, Literal
@@ -14,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import AIError
 from mach_backend.browser_export import print_local_pdf
-from mach_backend.local_documents import chrome_path
+from mach_backend.exam_spec_export import redact_exam_for_student
+from mach_backend.local_documents import chrome_path, exam_variant
 
 OMR_CSS = """
 @page { size: A4; margin: 10mm; }
@@ -72,6 +74,9 @@ body {
   font-size: 10.5pt;
   text-align: center;
   color: #374151;
+}
+.omr-nowrap {
+  white-space: nowrap;
 }
 .teacher-badge {
   display: inline-block;
@@ -279,6 +284,7 @@ class OmrSheetRequest(BaseModel):
     teacher: bool = False
     variantCode: str = Field(default="101", max_length=12)
     format: Literal["html", "pdf"] = "html"
+    variant: dict[str, Any] | None = None
 
     @field_validator("exam")
     @classmethod
@@ -522,6 +528,15 @@ def classify_omr_questions(
     return mcq, truefalse, short, counts
 
 
+def _wrap_omr_title_variant(escaped_title: str) -> str:
+    """Bọc cụm `Mã đề ...` ở cuối tiêu đề bằng `.omr-nowrap` để không tách số khi xuống dòng."""
+    return re.sub(
+        r"(·\s*)(Mã đề\s+\S[^·\n]*?)\s*$",
+        r'\1<span class="omr-nowrap">\2</span>',
+        escaped_title,
+    )
+
+
 def render_omr_sheet_html(
     exam: dict[str, Any],
     *,
@@ -529,14 +544,15 @@ def render_omr_sheet_html(
     variant_code: str = "101",
 ) -> tuple[str, dict[str, int]]:
     """Dựng HTML A4 Phiếu OMR chuẩn Bộ GD&ĐT 2025; tuyệt đối 0 rò đáp án khi teacher=False."""
-    mcq, truefalse, short, counts = classify_omr_questions(exam)
-    title = _esc(exam.get("title") or "Đề kiểm tra")
-    subject = _esc(exam.get("subject") or "")
-    grade = _esc(exam.get("grade") or "")
+    working_exam = exam if teacher else redact_exam_for_student(exam)
+    mcq, truefalse, short, counts = classify_omr_questions(working_exam)
+    title = _esc(working_exam.get("title") or "Đề kiểm tra")
+    subtitle_title = _wrap_omr_title_variant(title)
+    subject = _esc(working_exam.get("subject") or "")
+    grade = _esc(working_exam.get("grade") or "")
     safe_variant = _esc(variant_code.strip() or "101")
-    meta_parts = [
-        p for p in (subject, f"Lớp {grade}" if grade else "", f"Mã đề {safe_variant}") if p
-    ]
+    variant_chip = f'<span class="omr-nowrap">Mã đề {safe_variant}</span>'
+    meta_parts = [p for p in (subject, f"Lớp {grade}" if grade else "", variant_chip) if p]
     meta_line = " · ".join(meta_parts)
 
     variant_digits_raw = [ch for ch in str(variant_code or "") if ch.isdigit()][-3:]
@@ -574,7 +590,7 @@ def render_omr_sheet_html(
         '<header class="omr-header">'
         '<div class="omr-info">'
         '<h1 class="omr-title">Phiếu trả lời trắc nghiệm</h1>'
-        f'<p class="omr-subtitle"><strong>{title}</strong>'
+        f'<p class="omr-subtitle"><strong>{subtitle_title}</strong>'
         + (f"<br>{meta_line}" if meta_line else "")
         + "</p>"
         f"{badge_html}"
@@ -620,10 +636,17 @@ def export_omr_sheet(
     exports_dir: Path,
 ) -> dict[str, Any]:
     """Xuất tệp HTML hoặc PDF phiếu OMR vào thư mục exports và trả metadata + HTML."""
+    target_exam = payload.exam
+    variant_code = payload.variantCode
+    if payload.variant is not None:
+        target_exam = exam_variant(payload.exam, payload.variant)
+        offset = payload.variant.get("offset")
+        if variant_code == "101" and type(offset) is int and offset >= 0:
+            variant_code = str(101 + offset)
     rendered_html, counts = render_omr_sheet_html(
-        payload.exam,
+        target_exam,
         teacher=payload.teacher,
-        variant_code=payload.variantCode,
+        variant_code=variant_code,
     )
     exports_dir.mkdir(parents=True, exist_ok=True)
     name = f"Phieu_OMR_{uuid4()}.{payload.format}"

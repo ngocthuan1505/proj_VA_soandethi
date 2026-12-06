@@ -142,6 +142,7 @@ function ensureCommandPaletteStyles() {
     }
     #${PALETTE_ID} .cmd-palette-body {
       flex: 1 1 auto;
+      min-height: 0;
       overflow-y: auto;
       padding: 8px;
       display: flex;
@@ -235,6 +236,7 @@ function ensureCommandPaletteStyles() {
       color: var(--ink-muted, #4b6075);
     }
     #${PALETTE_ID} .cmd-palette-foot {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -244,6 +246,10 @@ function ensureCommandPaletteStyles() {
       background: var(--bg-elevated, #fafcff);
       font-size: 11.5px;
       color: var(--ink-muted, #4b6075);
+    }
+    @media (max-width: 600px) {
+      #${INPUT_ID} { font-size: 14px; }
+      #${PALETTE_ID} .cmd-palette-panel { max-height: min(78dvh, 560px); }
     }
   `;
   document.head.appendChild(style);
@@ -261,7 +267,7 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
       headers,
     });
   } catch {
-    ctx?.toast?.('Không kết nối được máy chủ để nạp dữ liệu Workshop.');
+    ctx?.toast?.('Không kết nối được máy chủ để mở bộ đề mẫu.');
     return null;
   }
   if (!res || !res.ok) {
@@ -270,7 +276,7 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
       const errJson = await res.json();
       errText = errJson?.detail || errJson?.error || '';
     } catch {}
-    ctx?.toast?.(errText || `Chưa nạp được dữ liệu Workshop (HTTP ${res?.status || 'lỗi'}).`);
+    ctx?.toast?.(errText || 'Chưa mở được bộ đề mẫu các môn. Vui lòng thử lại.');
     return null;
   }
   const data = await res.json().catch(() => ({ ok: true }));
@@ -283,8 +289,8 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
     .join(', ');
   ctx?.toast?.(
     data?.already_present
-      ? `Dữ liệu Workshop đã sẵn sàng${summary ? ` (${summary})` : ''}.`
-      : `Đã nạp bộ dữ liệu Workshop thành công${summary ? `: ${summary}` : ''}!`,
+      ? `Bộ đề mẫu các môn đã sẵn sàng${summary ? ` (${summary})` : ''}.`
+      : `Đã mở bộ đề mẫu các môn thành công${summary ? `: ${summary}` : ''}!`,
   );
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('mach:workshop-seeded', { detail: data }));
@@ -483,10 +489,10 @@ export function buildCommandList(ctx = paletteCtx) {
       id: 'sys-seed-workshop',
       group: 'Giao diện & Hệ thống',
       ico: '⚡',
-      title: 'Nạp bộ dữ liệu Workshop',
-      desc: 'Nạp 6+ đề mẫu, 30+ câu ngân hàng và ma trận demo',
-      badge: 'Demo',
-      keywords: 'nap bo du lieu workshop seed demo mau',
+      title: 'Mở bộ đề mẫu các môn',
+      desc: 'Mở 6+ đề mẫu, 30+ câu ngân hàng và ma trận minh họa',
+      badge: 'Mẫu',
+      keywords: 'mo bo de mau workshop seed demo mau cac mon',
       run: () => runWorkshopSeedDemo(ctx),
     },
 
@@ -529,6 +535,46 @@ export function buildCommandList(ctx = paletteCtx) {
     })),
 
     // Xuất bản & Nhắc việc
+    {
+      id: 'tool-page-layout',
+      group: 'Xuất đề & Nhắc việc',
+      ico: '⊞',
+      title: 'Định dạng trang & Chia 2 cột trắc nghiệm',
+      desc: 'Phông chữ, cỡ chữ, giãn dòng, chia 2 cột trắc nghiệm, header/footer & watermark',
+      badge: 'Bố cục',
+      keywords: 'dinh dang trang 2 cot header footer watermark so trang',
+      run: () => ctx?.act?.('layout'),
+    },
+    {
+      id: 'tool-studio-layout',
+      group: 'Xuất đề & Nhắc việc',
+      ico: '▥',
+      title: 'Thiết lập trang',
+      desc: 'Khổ giấy A4/A5, hướng giấy, căn lề và màu giấy',
+      badge: 'Trang giấy',
+      keywords: 'thiet lap trang kho giay a4 a5 huong giay le mau giay studio layout',
+      run: () => ctx?.act?.('studio-layout'),
+    },
+    {
+      id: 'tool-quotes',
+      group: 'Xuất đề & Nhắc việc',
+      ico: '“',
+      title: 'Đối chiếu đoạn trích',
+      desc: 'So sánh các bản ngữ liệu và chọn bản dùng trong đề',
+      badge: 'Ngữ liệu',
+      keywords: 'doi chieu doan trich ngu lieu ban goc quotes',
+      run: () => ctx?.act?.('quotes'),
+    },
+    {
+      id: 'tool-extract',
+      group: 'Xuất đề & Nhắc việc',
+      ico: '⎘',
+      title: 'Rút trích đề thi',
+      desc: 'Tải ảnh/tệp đề gốc và lưu bản đối chiếu',
+      badge: 'Rút trích',
+      keywords: 'rut trich de thi scan pdf anh de goc extract',
+      run: () => ctx?.act?.('extract'),
+    },
     {
       id: 'tool-export',
       group: 'Xuất đề & Nhắc việc',
@@ -593,7 +639,7 @@ function ensurePaletteDOM() {
         <span class="cmd-palette-search-ico" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </span>
-        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm lệnh nhanh" placeholder="Gõ lệnh hoặc tìm công cụ (không dấu: ma tran, bgd 2025, toi, word)…">
+        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm lệnh nhanh" placeholder="Tìm lệnh hoặc công cụ (không dấu)…">
         <button type="button" class="cmd-palette-esc" data-cmd-close>Esc</button>
       </div>
       <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Danh sách lệnh"></div>

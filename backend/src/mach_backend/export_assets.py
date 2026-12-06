@@ -1,6 +1,7 @@
 """Dùng Chrome/KaTeX cục bộ để trình bày công thức/hình, không dùng Node API hoặc AI."""
 
 import json
+import subprocess
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -12,10 +13,63 @@ from mach_backend.browser_export import render_local_assets
 ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_RENDER = render_local_assets
 _ASSET_CACHE_LOCK = threading.Lock()
+_CHROME_RENDER_SEMAPHORE = threading.BoundedSemaphore(2)
 _MATH_CACHE: OrderedDict[tuple[str, str, int], str] = OrderedDict()
 _FIGURE_CACHE: OrderedDict[tuple[str, str, int], dict[str, Any]] = OrderedDict()
 _MAX_MATH_CACHE = 512
 _MAX_FIGURE_CACHE = 128
+
+
+def chrome_render_slot() -> threading.BoundedSemaphore:
+    """Giới hạn số tiến trình Chrome/Edge xuất bản chạy đồng thời để tránh nghẽn hoặc lỗi 409."""
+    return _CHROME_RENDER_SEMAPHORE
+
+
+def _stderr_snippet(exc: BaseException | None, *, limit: int = 400) -> str:
+    raw = getattr(exc, "stderr", None)
+    if isinstance(raw, bytes):
+        text = raw.decode("utf-8", errors="replace").strip()
+    elif isinstance(raw, str):
+        text = raw.strip()
+    else:
+        text = ""
+    if not text:
+        return ""
+    return text[:limit]
+
+
+def _render_error_diagnostic(
+    stage: str,
+    kind: str,
+    *,
+    chrome: str | None = None,
+    exc: BaseException | None = None,
+    cause: str | None = None,
+    attempt: int | None = None,
+) -> dict[str, Any]:
+    diag: dict[str, Any] = {"stage": stage, "kind": kind}
+    if chrome:
+        diag["browser"] = Path(chrome).name
+    if attempt is not None:
+        diag["attempts"] = attempt
+    if exc is not None:
+        diag["errorType"] = type(exc).__name__
+        rc = getattr(exc, "returncode", None)
+        if isinstance(rc, int):
+            diag["returncode"] = rc
+        stderr = _stderr_snippet(exc)
+        if stderr:
+            diag["stderr"] = stderr
+        elif str(exc).strip():
+            diag["cause"] = str(exc).strip()[:350]
+    if cause and "cause" not in diag:
+        diag["cause"] = cause[:350]
+    return diag
+
+
+def _attach_diagnostic(err: AIError, diag: dict[str, Any]) -> AIError:
+    err.__dict__["diagnostic"] = diag
+    return err
 
 
 def _cache_get(cache: OrderedDict[Any, Any], key: Any) -> Any:
@@ -88,7 +142,43 @@ def render_assets(math, figures, chrome):
                 "figures": [dict(cached_figures[key]) for key in fig_keys],
             }
         data = json.dumps({"math": missing_math, "figures": missing_figures}, ensure_ascii=False)
-    result = render_local_assets(chrome, module_path, json.loads(data))
+    result = None
+    for attempt in range(1, 3):
+        try:
+            with chrome_render_slot():
+                result = render_local_assets(chrome, module_path, json.loads(data))
+            if isinstance(result, dict) and result.get("error"):
+                raise _attach_diagnostic(
+                    AIError(
+                        "export_render_failed",
+                        "Chưa dựng được công thức/hình: " + str(result["error"])[:350],
+                        http_status=422,
+                    ),
+                    _render_error_diagnostic(
+                        "render_assets",
+                        "render_input_error",
+                        chrome=chrome,
+                        cause=str(result["error"]),
+                        attempt=attempt,
+                    ),
+                )
+            break
+        except (AIError, OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+            if isinstance(exc, AIError) and exc.http_status == 422:
+                raise
+            if attempt < 2:
+                continue
+            raise _attach_diagnostic(
+                AIError(
+                    "export_render_failed",
+                    "Chưa dựng được công thức/hình do lỗi "
+                    "trình duyệt cục bộ. Nội dung đề được giữ nguyên.",
+                    http_status=502,
+                ),
+                _render_error_diagnostic(
+                    "render_assets", "browser_render_error", chrome=chrome, exc=exc, attempt=attempt
+                ),
+            ) from exc
     if (
         not isinstance(result, dict)
         or result.get("error")
@@ -104,6 +194,7 @@ def render_assets(math, figures, chrome):
             "export_render_failed",
             "Chưa dựng đủ công thức/hình cho bản xuất: "
             + str(detail or "kết quả không hợp lệ")[:350],
+            http_status=502,
         )
     if not use_cache:
         return result

@@ -1,8 +1,10 @@
 """Hợp đồng Sinh, Sửa và Kiểm trước bước xác nhận."""
 
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Annotated, Literal
+from copy import deepcopy
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -263,3 +265,112 @@ def validate_evidence(
             for source in job.sources
         ):
             raise AIError("invalid_evidence", "Trích dẫn không khớp phiên bản hoặc vị trí nguồn.")
+
+
+def option_text_key(text: str) -> str:
+    """Giữ dấu, ranh giới từ và chữ hoa trong ký hiệu như Co/CO hay mW/MW."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+_TRUEFALSE_OPTION_PREFIX_RE = re.compile(r"^[ \t\u00a0]*[a-dA-D][\).:]\s+")
+_MCQ_OPTION_PREFIX_RE = re.compile(r"^[ \t\u00a0]*[A-F][\).]\s+")
+
+
+def _strip_doc_leading_prefix(doc: Any, expected_prefix: str) -> Any:
+    """Tạo bản sao richDoc đã tước tiền tố nhãn ở đoạn đầu, giữ nguyên công thức và marks."""
+    if not isinstance(doc, dict) or doc.get("type") != "doc":
+        return doc
+    blocks = doc.get("content")
+    if not isinstance(blocks, list) or not blocks:
+        return doc
+    first = blocks[0]
+    if not isinstance(first, dict) or first.get("type") != "paragraph":
+        return doc
+    inline_nodes = first.get("content")
+    if not isinstance(inline_nodes, list):
+        return doc
+
+    collected: list[str] = []
+    collected_len = 0
+    need = len(expected_prefix)
+    for node in inline_nodes:
+        if not isinstance(node, dict):
+            return doc
+        kind = node.get("type")
+        if kind == "text":
+            piece = node.get("text")
+            if not isinstance(piece, str):
+                return doc
+        elif kind == "hardBreak":
+            piece = "\n"
+        else:
+            break
+        collected.append(piece)
+        collected_len += len(piece)
+        if collected_len >= need:
+            break
+
+    leading = "".join(collected)
+    drop_first_paragraph = False
+    if len(leading) < need:
+        if (
+            len(blocks) > 1
+            and expected_prefix.startswith(leading)
+            and expected_prefix[len(leading) :] == "\n"
+        ):
+            drop_first_paragraph = True
+        else:
+            return doc
+    elif not leading.startswith(expected_prefix):
+        return doc
+
+    cloned = deepcopy(doc)
+    if drop_first_paragraph:
+        cloned["content"] = cloned["content"][1:]
+        return cloned
+
+    new_inline: list[Any] = []
+    remaining = need
+    for node in cloned["content"][0]["content"]:
+        if remaining <= 0:
+            new_inline.append(node)
+            continue
+        kind = node.get("type")
+        if kind == "text":
+            val = node["text"]
+            if len(val) <= remaining:
+                remaining -= len(val)
+                continue
+            node["text"] = val[remaining:]
+            remaining = 0
+            new_inline.append(node)
+        elif kind == "hardBreak":
+            remaining -= 1
+    cloned["content"][0]["content"] = new_inline
+    return cloned
+
+
+def strip_option_label_prefix(
+    text: Any,
+    doc: Any = None,
+    *,
+    q_type: str = "mcq",
+) -> tuple[str, Any]:
+    """Tước tiền tố nhãn phương án lặp ở đầu chuỗi và bản sao richDoc mà không mutate đầu vào."""
+    raw_text = str(text or "")
+    norm_type = str(q_type or "mcq").strip().lower()
+    if norm_type == "truefalse":
+        pattern = _TRUEFALSE_OPTION_PREFIX_RE
+    elif norm_type == "mcq":
+        pattern = _MCQ_OPTION_PREFIX_RE
+    else:
+        return raw_text, doc
+
+    match = pattern.match(raw_text)
+    if match is None:
+        return raw_text, doc
+
+    prefix = match.group(0)
+    stripped_text = raw_text[len(prefix) :]
+    stripped_doc = _strip_doc_leading_prefix(doc, prefix) if doc is not None else None
+    return stripped_text, stripped_doc

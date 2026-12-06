@@ -27,17 +27,21 @@ const commands=[
  ['design-alignment','Khớp ma trận & YCCĐ','Đối chiếu ô thiếu, lệch điểm, bù ô và sinh lời giải trên Bàn soạn','▥'],
  ['question-bank','Ngân hàng câu hỏi','Tìm không dấu, lọc, lưu và chèn lại câu hỏi','★'],
  ['exam-analytics','Phân tích chất lượng đề','Điểm sẵn sàng, mức độ nhận thức, trùng lặp','◔'],
+ ['share','Chia sẻ & kho cộng đồng','Tạo liên kết xem hoặc chia sẻ mẫu đề với đồng nghiệp','↗'],
  ['subject-library','Chèn nội dung theo môn','Công thức, phản ứng, ngữ liệu','ƒ'],
  ['studio-replace','Tìm và thay thế','Tìm nội dung trong đề và đáp án','⌕'],
  ['import-doc','Nhập học liệu','Word, PDF, hình ảnh, tài liệu','↗'],
  ['library','Mở kho đề','Tìm và tiếp tục các đề đã lưu','▤'],
  ['export','Xuất Word / PDF','Bản học sinh, giáo viên và phiếu OMR','↓'],
  ['metadata','Thông tin đề','Môn, lớp, thời gian và đầu đề','◷'],
+ ['studio-layout','Thiết lập trang','Khổ giấy A4/A5, hướng giấy, căn lề và màu giấy','▥'],
+ ['quotes','Đối chiếu đoạn trích','So sánh các bản ngữ liệu và chọn bản dùng trong đề','“'],
+ ['extract','Rút trích đề thi','Tải ảnh/tệp đề gốc và lưu bản đối chiếu','⎘'],
  ['connections','Kết nối AI','Mô hình cục bộ hoặc API','✦'],
 ];
 
 function showCommands(){
- ctx.modal('Bạn muốn làm gì?',`<input id="command-query" type="search" aria-label="Tìm thao tác" placeholder="Tìm công cụ, ví dụ: công thức, Word, ma trận…" autofocus><div id="command-results"></div><p class="command-hint">Ctrl+K để mở nhanh · Esc để đóng</p>`);
+ ctx.modal('Bạn muốn làm gì?',`<input id="command-query" type="search" aria-label="Tìm thao tác" placeholder="Tìm công cụ, ví dụ: công thức, Word, chia sẻ…" autofocus><div id="command-results"></div><p class="command-hint">Ctrl+K để mở nhanh · Esc để đóng</p>`);
  paintCommands('');
  $('#command-query').focus();
 }
@@ -50,6 +54,12 @@ function paintCommands(query){
 export function setActiveWorkspaceNav(action='design-workspace'){
  document.querySelectorAll('.design-rail button[data-action]').forEach(btn=>{
   btn.classList.toggle('rail-active',btn.dataset.action===action);
+ });
+ const teachingActive=action==='design-teaching-tools'||action==='exam-analytics';
+ document.querySelectorAll('.design-rail .teaching-nav').forEach(nav=>{
+  nav.classList.toggle('rail-active',teachingActive);
+  const summary=nav.querySelector(':scope > summary');
+  if(summary)summary.classList.toggle('rail-active',teachingActive);
  });
 }
 

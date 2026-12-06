@@ -11,6 +11,7 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import tempfile
 import unicodedata
 import zipfile
@@ -22,10 +23,15 @@ from xml.etree import ElementTree as ET
 from pypdf import PdfReader, apply_configuration
 from pypdf.errors import PyPdfError
 
-from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import saved_answer, saved_answer_label
+from mach_backend.ai_contract import AIError, strip_option_label_prefix
+from mach_backend.ai_questions import (
+    resolve_independent_verdict,
+    saved_answer,
+    saved_answer_label,
+)
+from mach_backend.ai_router import attach_error_diagnostic
 from mach_backend.browser_export import print_local_pdf
-from mach_backend.export_assets import render_assets
+from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
 from mach_backend.page_geometry import page_geometry
@@ -34,23 +40,31 @@ from mach_backend.word_export import (
     DRAFT_BANNER_TITLE,
     build_choice_track_plan,
     build_passages_catalog,
+    cell_span_value,
     exam_header_settings,
     export_docx,
     export_inputs,
     field_document,
     format_draft_warning,
+    format_option_verdict_text,
     format_points_vi,
     header_font_sizes,
+    heading_level,
     image_bytes,
+    inline_code_parts,
     match_question_warnings,
     math_parts,
+    node_attrs,
     normalize_draft_warnings,
+    normalize_text_mark_attrs,
+    ordered_list_start,
     recipient_line,
+    resolve_linked_data_labels,
     resolve_question_passage,
     uses_table,
     watermark_image_bytes,
 )
-from mach_backend.word_math_read import paragraph_text
+from mach_backend.word_math_read import M, paragraph_text
 
 MAX_DOCUMENT = 15 * 1024 * 1024
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -59,6 +73,67 @@ PRESENTATION = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PACKAGE_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 SLIDE_PART = re.compile(r"ppt/slides/slide\d+\.xml")
+_PAGE_LABEL_PREFIX_RE = re.compile(r"(?i)\b(?:trang|tr|pages?|pp?)\s*\.?\s*")
+_PAGE_RANGE_JOIN_RE = re.compile(r"(?i)\s*(?:đến|tới|to)\s*")
+_MAX_UNBOUNDED_PAGE_SPAN = 1000
+
+
+def parse_page_range(raw: Any, *, max_page: int | None = None) -> list[int]:
+    """Chuẩn hóa phạm vi trang ('tr. 12–18', '2-4, 7', int hoặc list) thành danh sách tăng dần."""
+    if raw is None or isinstance(raw, bool):
+        return []
+    if max_page is not None and max_page < 1:
+        return []
+
+    pages: set[int] = set()
+
+    def _add_page(num: int) -> None:
+        if num >= 1 and (max_page is None or num <= max_page):
+            pages.add(num)
+
+    def _add_span(start: int, end: int) -> None:
+        if start > end:
+            return
+        lo = max(1, start)
+        hi = min(end, max_page) if max_page is not None else min(end, lo + _MAX_UNBOUNDED_PAGE_SPAN)
+        if lo <= hi:
+            pages.update(range(lo, hi + 1))
+
+    if isinstance(raw, int):
+        _add_page(raw)
+        return sorted(pages)
+
+    if isinstance(raw, float):
+        if raw.is_integer():
+            _add_page(int(raw))
+        return sorted(pages)
+
+    if isinstance(raw, (list, tuple, set)):
+        for item in raw:
+            pages.update(parse_page_range(item, max_page=max_page))
+        return sorted(pages)
+
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return []
+        cleaned = cleaned.replace("–", "-").replace("—", "-").replace("−", "-")
+        cleaned = _PAGE_LABEL_PREFIX_RE.sub(" ", cleaned)
+        cleaned = _PAGE_RANGE_JOIN_RE.sub("-", cleaned)
+        cleaned = cleaned.replace(";", ",").replace("|", ",")
+        for part in cleaned.split(","):
+            token = part.strip()
+            if not token:
+                continue
+            range_match = re.fullmatch(r"(\d+)\s*-\s*(\d+)", token)
+            if range_match:
+                _add_span(int(range_match.group(1)), int(range_match.group(2)))
+                continue
+            if token.isdigit():
+                _add_page(int(token))
+        return sorted(pages)
+
+    return []
 
 
 class _PdfWhitespaceFilter(logging.Filter):
@@ -242,6 +317,15 @@ def pptx_slides(archive):
     return slides
 
 
+def _count_docx_images_outside_objects(node: ET.Element) -> int:
+    """Đếm số ảnh nhúng (`a:blip`, `w:pict`) nằm ngoài `<w:object>` của OLE/MathType."""
+    if node.tag == W + "object":
+        return 0
+    if node.tag in {DRAWING + "blip", W + "pict"}:
+        return 1
+    return sum(_count_docx_images_outside_objects(child) for child in node)
+
+
 def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str]]) -> list[dict]:
     warnings: list[dict] = []
     if ext == ".docx":
@@ -265,6 +349,19 @@ def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str
                     ),
                 }
             )
+        img_count = sum(_count_docx_images_outside_objects(root) for _, root, _ in slide_roots)
+        if img_count:
+            warnings.append(
+                {
+                    "code": "docx_embedded_images_skipped",
+                    "count": img_count,
+                    "message": (
+                        f"Tệp Word có {img_count} ảnh nhúng chưa tự đưa vào văn bản nguồn; "
+                        "hệ thống đã giữ chữ, bảng và công thức OMML — "
+                        "thầy cô có thể chèn ảnh riêng nếu cần."
+                    ),
+                }
+            )
     elif ext == ".pptx":
         image_only_slides = [
             number
@@ -285,6 +382,139 @@ def _extract_zip_warnings(ext: str, slide_roots: list[tuple[int, ET.Element, str
                 }
             )
     return warnings
+
+
+def _docx_paragraph_segments(node: ET.Element) -> list[str]:
+    """Tách đoạn Word theo ngắt trang `w:br[@w:type='page']` hoặc `w:lastRenderedPageBreak`."""
+    if node.tag == M + "oMath":
+        return [paragraph_text(node)]
+    if node.tag in {W + "t", M + "t"}:
+        return [node.text or ""]
+    if node.tag == W + "br":
+        if node.get(W + "type") == "page":
+            return ["", ""]
+        return ["\n"]
+    if node.tag == W + "lastRenderedPageBreak":
+        return ["", ""]
+    if node.tag == W + "tab":
+        return ["\t"]
+    parts = [""]
+    for child in node:
+        child_segs = _docx_paragraph_segments(child)
+        parts[-1] += child_segs[0]
+        if len(child_segs) > 1:
+            parts.extend(child_segs[1:])
+    return parts
+
+
+_DOCX_TABLE_CHOICE_CELL_RE = re.compile(r"^(?:[A-F][.)]\s*|[a-d][.)]\s*|(?:Câu|Bài)\s+\d+\b)")
+
+
+def _docx_normalize_cell_line(text: str) -> str:
+    return re.sub(r"[\r\n\t]+", " ", text).strip()
+
+
+def _docx_format_table_row(cells: list[str]) -> str | None:
+    if not any(cells):
+        return None
+    if len(cells) == 1:
+        return cells[0]
+    choice_hits = sum(1 for cell in cells if cell and _DOCX_TABLE_CHOICE_CELL_RE.match(cell))
+    if choice_hits >= 2:
+        return "\t".join(cell for cell in cells if cell)
+    return "| " + " | ".join(cells) + " |"
+
+
+def _docx_cell_pages(tc: ET.Element) -> list[str]:
+    """Đọc các đoạn trong một `<w:tc>`, gom cùng trang thành 1 dòng và giữ ngắt trang nếu có."""
+    cell_pages: list[list[str]] = [[]]
+
+    def walk_cell(el: ET.Element) -> None:
+        if el.tag == W + "p":
+            segs = _docx_paragraph_segments(el)
+            if segs[0].strip():
+                cell_pages[-1].append(segs[0].strip())
+            for seg in segs[1:]:
+                cell_pages.append([])
+                if seg.strip():
+                    cell_pages[-1].append(seg.strip())
+            return
+        if el.tag == W + "tbl":
+            nested_pages = _docx_table_pages(el)
+            if nested_pages[0]:
+                cell_pages[-1].extend(nested_pages[0])
+            for page_lines in nested_pages[1:]:
+                cell_pages.append(list(page_lines))
+            return
+        if el.tag == W + "lastRenderedPageBreak" or (
+            el.tag == W + "br" and el.get(W + "type") == "page"
+        ):
+            cell_pages.append([])
+            return
+        for child in el:
+            walk_cell(child)
+
+    for child in tc:
+        walk_cell(child)
+    return [_docx_normalize_cell_line(" ".join(lines)) for lines in cell_pages]
+
+
+def _docx_table_pages(tbl: ET.Element) -> list[list[str]]:
+    """Chuyển `<w:tbl>` thành danh sách dòng theo trang (giữ bảng Markdown hoặc đáp án cột)."""
+    table_pages: list[list[str]] = [[]]
+    for tr in tbl.findall(W + "tr"):
+        row_cells_pages = [_docx_cell_pages(tc) for tc in tr.findall(W + "tc")]
+        if not row_cells_pages:
+            continue
+        max_pages = max(len(chunks) for chunks in row_cells_pages)
+        for page_idx in range(max_pages):
+            if page_idx > 0:
+                table_pages.append([])
+            cells = [
+                chunks[page_idx] if page_idx < len(chunks) else "" for chunks in row_cells_pages
+            ]
+            line = _docx_format_table_row(cells)
+            if line:
+                table_pages[-1].append(line)
+    return table_pages
+
+
+def _docx_pages_from_root(root: ET.Element) -> list[Page]:
+    """Tách văn bản `.docx` theo ngắt trang Word; không có ngắt trang thì giữ 1 trang."""
+    pages_lines: list[list[str]] = [[]]
+
+    def walk(el: ET.Element) -> None:
+        if el.tag == W + "p":
+            segs = _docx_paragraph_segments(el)
+            if len(segs) == 1:
+                pages_lines[-1].append(segs[0])
+            else:
+                if segs[0]:
+                    pages_lines[-1].append(segs[0])
+                for seg in segs[1:]:
+                    pages_lines.append([])
+                    if seg:
+                        pages_lines[-1].append(seg)
+            return
+        if el.tag == W + "tbl":
+            tbl_pages = _docx_table_pages(el)
+            pages_lines[-1].extend(tbl_pages[0])
+            for extra_page in tbl_pages[1:]:
+                pages_lines.append(list(extra_page))
+            return
+        if el.tag == W + "lastRenderedPageBreak" or (
+            el.tag == W + "br" and el.get(W + "type") == "page"
+        ):
+            pages_lines.append([])
+            return
+        for child in el:
+            walk(child)
+
+    body = root.find(W + "body")
+    walk(body if body is not None else root)
+    while len(pages_lines) > 1 and not any(line.strip() for line in pages_lines[-1]):
+        pages_lines.pop()
+    return [{"number": idx, "text": "\n".join(lines)} for idx, lines in enumerate(pages_lines, 1)]
 
 
 def extract_text(name, data_url, *, keep_scan=False):
@@ -341,16 +571,19 @@ def extract_text(name, data_url, *, keep_scan=False):
                     ]
                     pages = []
                     slide_roots: list[tuple[int, ET.Element, str]] = []
-                    for number, root in parsed_parts:
-                        text = "\n".join(
-                            paragraph_text(p)
-                            if ext == ".docx"
-                            else "".join(t.text or "" for t in p.iter(DRAWING + "t"))
-                            for p in root.iter()
-                            if p.tag in {W + "p", DRAWING + "p"}
-                        )
-                        pages.append({"number": number, "text": text})
-                        slide_roots.append((number, root, text))
+                    if ext == ".docx":
+                        _, doc_root = parsed_parts[0]
+                        pages = _docx_pages_from_root(doc_root)
+                        slide_roots.append((1, doc_root, "\n".join(p["text"] for p in pages)))
+                    else:
+                        for number, root in parsed_parts:
+                            text = "\n".join(
+                                "".join(t.text or "" for t in p.iter(DRAWING + "t"))
+                                for p in root.iter()
+                                if p.tag in {W + "p", DRAWING + "p"}
+                            )
+                            pages.append({"number": number, "text": text})
+                            slide_roots.append((number, root, text))
                     warnings = _extract_zip_warnings(ext, slide_roots)
             except AIError:
                 raise
@@ -404,9 +637,16 @@ def points(value):
     return str(value).replace(".", ",") + " điểm" if value is not None else ""
 
 
+def _inline_text_html(text):
+    return "".join(
+        f"<code>{plain(chunk)}</code>" if is_code else plain(chunk)
+        for is_code, chunk in inline_code_parts(text)
+    )
+
+
 def inline_html(text):
     return "".join(
-        '<span class="math">' + plain(value) + "</span>" if is_math else plain(value)
+        '<span class="math">' + plain(value) + "</span>" if is_math else _inline_text_html(value)
         for is_math, value in math_parts(str(text or ""))
     )
 
@@ -440,49 +680,37 @@ def rich(node, depth=0):
     kind = node.get("type")
     if kind == "text":
         text = inline_html(node.get("text"))
-        for mark in node.get("marks", []):
+        for mark in node.get("marks") or []:
             tag = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s"}.get(
                 mark.get("type")
             )
             if tag:
                 text = f"<{tag}>{text}</{tag}>"
-            attrs = mark.get("attrs", {})
+            norm = normalize_text_mark_attrs(mark)
             if mark.get("type") in {"highlight", "textStyle"}:
                 styles = []
-                if re.fullmatch(r"#[0-9a-fA-F]{6}", attrs.get("color", "")):
+                if norm["color"]:
                     styles.append(
                         ("background-color:" if mark["type"] == "highlight" else "color:")
-                        + attrs["color"]
+                        + norm["color"]
                     )
-                if attrs.get("fontFamily") in {
-                    "Times New Roman",
-                    "Arial",
-                    "Calibri",
-                    "Cambria",
-                    "Georgia",
-                    "Verdana",
-                    "Tahoma",
-                    "Trebuchet MS",
-                    "Arial Narrow",
-                    "Courier New",
-                    "Garamond",
-                    "Palatino Linotype",
-                }:
-                    styles.append("font-family:" + attrs["fontFamily"])
-                if re.fullmatch(r"\d{1,2}(?:\.\d)?(?:px|pt)", str(attrs.get("fontSize", ""))):
-                    styles.append("font-size:" + attrs["fontSize"])
-                text = (
-                    '<span style="'
-                    + html.escape(";".join(styles), quote=True)
-                    + '">'
-                    + text
-                    + "</span>"
-                )
-            if mark.get("type") == "link" and re.match(r"https?://", attrs.get("href", "")):
-                text = '<a href="' + html.escape(attrs["href"], quote=True) + '">' + text + "</a>"
+                if norm["fontFamily"]:
+                    styles.append("font-family:" + norm["fontFamily"])
+                if norm["fontSize"]:
+                    styles.append("font-size:" + norm["fontSize"])
+                if styles:
+                    text = (
+                        '<span style="'
+                        + html.escape(";".join(styles), quote=True)
+                        + '">'
+                        + text
+                        + "</span>"
+                    )
+            if mark.get("type") == "link" and re.match(r"https?://", norm["href"], re.I):
+                text = '<a href="' + html.escape(norm["href"], quote=True) + '">' + text + "</a>"
         return text
     if kind == "mathInline":
-        attrs = node.get("attrs", {})
+        attrs = node_attrs(node)
         return (
             '<span class="math" data-display="'
             + str(bool(attrs.get("display"))).lower()
@@ -495,7 +723,7 @@ def rich(node, depth=0):
     if kind == "horizontalRule":
         return "<hr>"
     if kind == "image":
-        attrs = node.get("attrs", {})
+        attrs = node_attrs(node)
         return _image_html(
             attrs.get("src") or attrs.get("data"),
             attrs.get("alt") or attrs.get("caption") or "",
@@ -504,10 +732,10 @@ def rich(node, depth=0):
     if kind == "codeBlock":
         parts = [
             "<br>" if child.get("type") == "hardBreak" else plain(child.get("text"))
-            for child in node.get("content", [])
+            for child in node.get("content") or []
         ]
         return f'<pre class="code-block"><code>{"".join(parts)}</code></pre>'
-    children = "".join(rich(n, depth + 1) for n in node.get("content", []))
+    children = "".join(rich(n, depth + 1) for n in node.get("content") or [])
     tag = {
         "paragraph": "p",
         "heading": "h3",
@@ -520,19 +748,17 @@ def rich(node, depth=0):
         "tableCell": "td",
         "tableHeader": "th",
     }.get(kind)
-    attrs = node.get("attrs", {})
+    attrs = node_attrs(node)
     if kind == "doc":
         return children
     if tag is None:
         raise AIError("unsupported_document", "Cấu trúc chưa xuất được: " + str(kind))
     if kind == "heading":
-        level = attrs.get("level", 2)
-        if type(level) is not int or not 1 <= level <= 6:
-            raise AIError("invalid_document", "Cấp tiêu đề chưa hợp lệ.")
-        tag = "h" + str(level)
+        tag = "h" + str(heading_level(attrs))
+    raw_align = attrs.get("textAlign")
     style = (
-        (' style="text-align:' + attrs["textAlign"] + '"')
-        if attrs.get("textAlign") in {"left", "center", "right", "justify"}
+        f' style="text-align:{raw_align}"'
+        if isinstance(raw_align, str) and raw_align in {"left", "center", "right", "justify"}
         else ""
     )
     if kind in {"paragraph", "heading"}:
@@ -543,7 +769,11 @@ def rich(node, depth=0):
             ("firstLine", "text-indent"),
         ):
             value = attrs.get(key)
-            if type(value) in (int, float) and -120 <= value <= 240:
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and -120 <= value <= 240
+            ):
                 extra.append(f"{css}:{value}px")
         for key, css in (
             ("spaceBefore", "margin-top"),
@@ -551,7 +781,7 @@ def rich(node, depth=0):
             ("lineHeight", "line-height"),
         ):
             value = attrs.get(key)
-            if type(value) in (int, float) and 0 <= value <= 96:
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 96:
                 extra.append(f"{css}:{value}" + ("" if key == "lineHeight" else "px"))
         for key, css in (
             ("keepNext", "break-after"),
@@ -560,22 +790,16 @@ def rich(node, depth=0):
         ):
             if attrs.get(key):
                 extra.append(css + (":page" if key == "breakBefore" else ":avoid"))
-        if "widowControl" in attrs:
+        if attrs.get("widowControl") is not None:
             extra.append("orphans:2;widows:2" if attrs["widowControl"] else "orphans:1;widows:1")
         if extra:
             style = (style[:-1] + ";" if style else ' style="') + ";".join(extra) + '"'
     spans = ""
     if kind == "orderedList":
-        start = attrs.get("start", 1)
-        if type(start) is not int or not 1 <= start <= 10000:
-            raise AIError("invalid_document", "Số bắt đầu danh sách chưa hợp lệ.")
-        spans += f' start="{start}"'
+        spans += f' start="{ordered_list_start(attrs)}"'
     if kind in {"tableCell", "tableHeader"}:
         for key in ("colspan", "rowspan"):
-            value = attrs.get(key, 1)
-            if type(value) is not int or not 1 <= value <= 200:
-                raise AIError("invalid_table", "Ô gộp chưa hợp lệ.")
-            spans += f' {key}="{value}"'
+            spans += f' {key}="{cell_span_value(attrs, key, 200)}"'
     return f"<{tag}{style}{spans}>{children}</{tag}>" if tag else children
 
 
@@ -624,6 +848,8 @@ _STUDENT_REDACTED_QUESTION_FIELDS = frozenset(
         "truthValues",
         "explanation",
         "explanationDoc",
+        "solution",
+        "solutionDoc",
         "solutionSteps",
         "solutionStepsDoc",
         "rubric",
@@ -631,9 +857,50 @@ _STUDENT_REDACTED_QUESTION_FIELDS = frozenset(
         "check",
         "approval",
         "independentCheck",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "draftWarnings",
+        "isDraft",
+        "aiNotes",
+        "verification",
+        "source",
+        "sourceCitation",
+        "fromStudioArtifactId",
     }
 )
-_STUDENT_REDACTED_EXAM_FIELDS = frozenset({"chat", "history", "undo", "redo", "draftWarnings"})
+_STUDENT_REDACTED_EXAM_FIELDS = frozenset(
+    {
+        "chat",
+        "history",
+        "undo",
+        "redo",
+        "draftWarnings",
+        "isDraft",
+        "markingGuidance",
+        "notes",
+        "comments",
+        "comment",
+        "teacherNote",
+        "reviewNotes",
+        "graderNote",
+        "aiNotes",
+        "aiPendingPatch",
+        "aiPlan",
+        "aiClarification",
+        "activeAIJob",
+        "aiConfig",
+        "apiKey",
+        "secret",
+        "token",
+        "answerKey",
+        "studio",
+        "studioArtifacts",
+        "draftQuiz",
+    }
+)
 
 
 def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
@@ -658,24 +925,28 @@ def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
 def _exam_header_html(exam, teacher, header_config=None):
     official, suppress, department, school, code = exam_header_settings(exam, header_config)
     title = str(exam.get("title") or "Đề thi")
+    subject_text = str(exam.get("subject") or "").strip()
+    grade_text = str(exam.get("grade") or "").strip()
+    minutes_text = str(exam.get("minutes") or "").strip()
     metadata = " · ".join(
         inline_html(text)
         for text in (
-            f"Môn: {exam['subject']}" if exam.get("subject") else "",
-            f"Lớp {exam['grade']}" if exam.get("grade") else "",
+            f"Môn: {subject_text}" if subject_text else "",
+            f"Lớp {grade_text}" if grade_text else "",
         )
         if text
     )
     details = f'<h1 class="exam-title">{inline_html(title.upper() if official else title)}</h1>'
     if metadata:
         details += f'<p class="exam-meta">{metadata}</p>'
-    if exam.get("minutes"):
-        details += f'<p class="exam-time">Thời gian làm bài: {plain(exam["minutes"])} phút</p>'
-    if code:
-        details += f'<p class="exam-code">Mã đề {plain(code)}</p>'
+    if minutes_text:
+        details += f'<p class="exam-time">Thời gian làm bài: {plain(minutes_text)} phút</p>'
+    if code and f"Mã đề {code}" not in title:
+        details += f'<p class="exam-code exam-variant"><b>Mã đề {plain(code)}</b></p>'
     if official:
-        admin = f"<p>{inline_html(department.upper())}</p>" if department else ""
-        admin += f'<p class="exam-school">{inline_html(school.upper())}</p>'
+        admin = f'<p class="exam-dept">{inline_html(department.upper())}</p>' if department else ""
+        if school:
+            admin += f'<p class="exam-school">{inline_html(school.upper())}</p>'
         block = (
             f'<div class="exam-header exam-header-official"><div class="exam-admin">{admin}</div>'
             f'<div class="exam-heading">{details}</div></div>'
@@ -760,11 +1031,12 @@ def exam_html(
         )
     if has_table:
         if not figures:
-            raise AIError("unsupported_export", "Thiếu bản dựng biểu đồ Bảng 1; không bỏ dữ kiện.")
+            raise AIError("unsupported_export", "Thiếu bản dựng biểu đồ số liệu; không bỏ dữ kiện.")
+        table_title, chart_caption, col_headers = resolve_linked_data_labels(exam)
         body += (
             '<section class="linked-data" data-exam-linked-data>'
-            "<p><b>Bảng 1. Dữ kiện liên kết</b></p>"
-            "<table><tr><th>Mục</th><th>Giá trị</th></tr>"
+            f"<p><b>{inline_html(table_title)}</b></p>"
+            f"<table><tr><th>{plain(col_headers[0])}</th><th>{plain(col_headers[1])}</th></tr>"
         )
         body += "".join(
             "<tr><td>" + plain(row["label"]) + "</td><td>" + plain(row["value"]) + "</td></tr>"
@@ -773,7 +1045,7 @@ def exam_html(
         body += (
             "</table><figure>"
             + figures.pop(0)["svg"]
-            + "<figcaption>Biểu đồ dữ kiện Bảng 1</figcaption></figure></section>"
+            + f"<figcaption>{plain(chart_caption)}</figcaption></figure></section>"
         )
     layout = exam.get("layout") or {}
     mcq_two_cols = layout.get("mcqColumns") == 2
@@ -837,8 +1109,10 @@ def exam_html(
         gid = str(q.get("groupId") if q.get("groupId") is not None else "").strip()
         passage_key = html.escape(f"p:{pid}" if pid else f"g:{gid}" if gid else f"q:{i}")
         passage = resolve_question_passage(q, passages_catalog, rendered_passages)
+        has_page_break = bool(q.get("pageBreak"))
         if passage is not None:
-            body += f'<div class="passage" data-exam-passage="{passage_key}">'
+            passage_cls = "passage page-break" if has_page_break else "passage"
+            body += f'<div class="{passage_cls}" data-exam-passage="{passage_key}">'
             if passage["title"]:
                 body += f"<b>{inline_html(passage['title'])}</b>"
             if passage["lead"]:
@@ -849,7 +1123,7 @@ def exam_html(
                 body += f"<p>{inline_html(passage['text'])}</p>"
             body += "</div>"
         score = " (" + plain(points(q["points"])) + ")" if q.get("points") is not None else ""
-        page_class = ' class="page-break"' if q.get("pageBreak") else ""
+        page_class = ' class="page-break"' if (has_page_break and passage is None) else ""
         slide_attr = ""
         if presenting:
             slide_attr = (
@@ -858,7 +1132,8 @@ def exam_html(
             )
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
-        body += f"<section{page_class}{slide_attr}><b>Câu {i + 1}{score}.</b> " + field(
+        q_prefix = "Bài" if q.get("type") == "essay" else "Câu"
+        body += f"<section{page_class}{slide_attr}><b>{q_prefix} {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
         if q.get("audio"):
@@ -912,15 +1187,25 @@ def exam_html(
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
+            q_type_opt = str(q.get("type") or "mcq").strip().lower()
+            list_type = "a" if q_type_opt == "truefalse" else "A"
             opt_class = (
                 ' class="mcq-cols-2"'
-                if mcq_two_cols and q.get("type", "mcq") == "mcq" and len(q["options"]) == 4
+                if mcq_two_cols and q_type_opt == "mcq" and len(q["options"]) == 4
                 else ""
             )
             body += (
-                f'<ol type="A"{opt_class}>'
+                f'<ol type="{list_type}"{opt_class}>'
                 + "".join(
-                    "<li>" + field(o, docs[j] if j < len(docs) else None) + "</li>"
+                    "<li>"
+                    + field(
+                        *strip_option_label_prefix(
+                            o,
+                            docs[j] if j < len(docs) else None,
+                            q_type=q_type_opt,
+                        )
+                    )
+                    + "</li>"
                     for j, o in enumerate(q["options"])
                 )
                 + "</ol>"
@@ -971,6 +1256,85 @@ def exam_html(
                     )
                     + "</ul>"
                 )
+            ind = q.get("independentCheck")
+            if isinstance(ind, dict) and ind:
+                ind_verdict = resolve_independent_verdict(ind)
+                provider = str(ind.get("provider") or "").strip()
+                model = str(ind.get("model") or "").strip()
+                model_family = str(ind.get("modelFamily") or "").strip()
+                source_parts = [p for p in (provider, model) if p]
+                if (
+                    model_family
+                    and model_family.casefold()
+                    not in {"unknown", "local_verifier", "local_arithmetic"}
+                    and all(model_family.casefold() not in p.casefold() for p in source_parts)
+                ):
+                    source_parts.append(f"họ {model_family}")
+                source_model = " · ".join(source_parts)
+                status_label = (
+                    "Khớp đáp án"
+                    if ind_verdict == "matched"
+                    else (
+                        "Lệch đáp án"
+                        if ind_verdict == "mismatch"
+                        else "Chưa đủ căn cứ (cần giáo viên đối chiếu)"
+                    )
+                )
+                ind_parts = [
+                    '<p class="ind-check-head"><b>Đối chiếu giải độc lập'
+                    + (f" ({plain(source_model)})" if source_model else "")
+                    + f":</b> <i>{plain(status_label)}</i></p>"
+                ]
+                raw_ind_ans = ind.get("answer")
+                if raw_ind_ans is not None:
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    if q_type_norm == "mcq" and type(raw_ind_ans) is int and 0 <= raw_ind_ans < 8:
+                        ind_ans_html = plain(chr(65 + raw_ind_ans))
+                    elif q_type_norm == "truefalse" and isinstance(raw_ind_ans, (list, tuple)):
+                        ind_ans_html = plain(
+                            " · ".join(
+                                f"{chr(97 + idx)}) {'Đúng' if val else 'Sai'}"
+                                for idx, val in enumerate(raw_ind_ans[:4])
+                            )
+                        )
+                    else:
+                        ind_ans_text = str(raw_ind_ans).strip()
+                        ind_ans_html = field(ind_ans_text, None) if ind_ans_text else ""
+                    if ind_ans_html:
+                        ind_parts.append(
+                            f'<div class="ind-check-row"><b>Kết quả đối chiếu:</b> '
+                            f"{ind_ans_html}</div>"
+                        )
+                ind_sol = str(ind.get("solution") or ind.get("explanation") or "").strip()
+                if ind_sol:
+                    ind_parts.append(
+                        f'<div class="ind-check-row"><b>Lời giải đối chiếu:</b> '
+                        f"{field(ind_sol, None)}</div>"
+                    )
+                ind_reason = str(ind.get("reason") or "").strip()
+                if ind_reason and ind_reason not in ind_sol:
+                    ind_parts.append(
+                        f'<div class="ind-check-reason"><b>Ghi chú đối chiếu:</b> '
+                        f"{field(ind_reason, None)}</div>"
+                    )
+                verdicts = ind.get("optionVerdicts")
+                if isinstance(verdicts, list) and verdicts:
+                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    verdict_parts = [
+                        format_option_verdict_text(v_idx, v, q_type=q_type_norm)
+                        for v_idx, v in enumerate(verdicts)
+                        if v is not None and str(v).strip()
+                    ]
+                    verdict_str = "; ".join(part for part in verdict_parts if part)
+                    if verdict_str:
+                        ind_parts.append(
+                            f'<div class="ind-check-row"><b>Nhận định phương án:</b> '
+                            f"{field(verdict_str, None)}</div>"
+                        )
+                body += (
+                    f'<div class="independent-check is-{ind_verdict}" '
+                    f'data-independent-verdict="{ind_verdict}">' + "".join(ind_parts) + "</div>"
+                )
             approval, verification = q.get("approval") or {}, q.get("check") or {}
             approved = q.get("v") is not None and (
                 (approval.get("version") == q["v"] and approval.get("status") == "approved")
@@ -1015,7 +1379,19 @@ def exam_html(
             latex = html.unescape(match["text"].replace("<br>", "\n"))
             mathml = rendered_math.get(latex)
             if mathml is None:
-                raise AIError("export_render_failed", "Thiếu công thức đã dựng; chưa xuất tệp.")
+                err = AIError(
+                    "export_render_failed",
+                    "Thiếu công thức đã dựng; chưa xuất tệp.",
+                    http_status=502,
+                )
+                attach_error_diagnostic(
+                    err,
+                    {
+                        "stage": "embed_math",
+                        "missingLatex": latex[:80],
+                    },
+                )
+                raise err
             if match["display"] == "true":
                 mathml = mathml.replace("<math ", '<math display="block" ', 1)
             return mathml
@@ -1085,9 +1461,10 @@ def exam_html(
         f".exam-header .exam-title{{font-size:{title_size:g}pt;line-height:1.2;font-weight:700;"
         "margin:0 0 4pt;text-wrap:balance;overflow-wrap:anywhere;white-space:pre-line}"
         f".exam-header{{font-size:{meta_size:g}pt}}"
-        ".exam-header-official{display:grid;grid-template-columns:minmax(0,40fr) minmax(0,60fr);"
-        "column-gap:6mm;align-items:start}.exam-admin,.exam-heading{min-width:0}"
-        ".exam-admin p,.exam-school{text-wrap:balance;overflow-wrap:anywhere}"
+        ".exam-header-official{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);"
+        "column-gap:4mm;align-items:start}.exam-admin,.exam-heading{min-width:0}"
+        ".exam-header-official .exam-admin{font-size:10.5pt}"
+        ".exam-admin p,.exam-school{overflow-wrap:anywhere}"
         ".exam-school{font-weight:700}.exam-admin:after{content:'';display:block;"
         "border-top:1px solid;width:30mm;margin:6pt auto 0}.exam-code{font-weight:700}"
         f".exam-recipient{{font-size:{role_size:g}pt;line-height:1.2;"
@@ -1106,6 +1483,8 @@ def exam_html(
         "figure img{display:block;margin:auto}"
         "td img{max-width:100%;max-height:180px;display:block;margin:4px auto}"
         ".cell-caption{display:block;text-align:center;margin-top:4px}"
+        'code{font-family:"Consolas","Courier New",monospace;font-size:0.93em;'
+        "background:#f3f4f6;padding:0 3px;border-radius:3px}"
         ".code-block,pre{background:#f4f6f5;padding:10px 12px;border-radius:6px;"
         'border:1px solid #d7e0dc;font-family:Consolas,"Courier New",monospace;font-size:9.5pt;'
         "line-height:1.45;white-space:pre-wrap;tab-size:4;-moz-tab-size:4;"
@@ -1116,7 +1495,21 @@ def exam_html(
         "white-space:pre-wrap;tab-size:4;overflow-wrap:normal;word-break:normal}"
         ".passage{border:1px solid #cbd5e1;border-left:4px solid #0f4c81;background:#f8fafc;"
         "padding:10px 14px;border-radius:6px;margin:12px 0}"
-        ".passage-lead{margin:4px 0}"
+        + (
+            ".independent-check{border:1px solid #cbd5e1;border-left:4px solid #0f4c81;"
+            "background:#f8fafc;padding:8px 12px;border-radius:6px;margin:8px 0;"
+            "font-size:11.5pt;break-inside:avoid}"
+            ".independent-check.is-matched{border-left-color:#15803d;background:#f0fdf4}"
+            ".independent-check.is-mismatch{border-left-color:#b45309;background:#fffbeb}"
+            ".independent-check.is-inconclusive{border-left-color:#64748b;background:#f8fafc}"
+            ".independent-check p{margin:3px 0}"
+            ".ind-check-row p,.ind-check-reason p{display:inline;margin:0}"
+            ".ind-check-head{color:#0f4c81}"
+            ".ind-check-reason{color:#475569;font-size:10.5pt;margin:3px 0}"
+            if teacher
+            else ""
+        )
+        + ".passage-lead{margin:4px 0}"
         ".exam-part-heading,.choice-track-heading{font-size:1.08em;font-weight:700;"
         "color:#0f4c81;margin:16px 0 8px;break-after:avoid}"
         ".choice-track-banner{border:2px solid #0f4c81;background:#eff6ff;color:#0f172a;"
@@ -1129,7 +1522,7 @@ def exam_html(
         + "}"
         ".page-break{break-before:page}"
         "@media print{body{margin:0;max-width:none}section,ol,ul{break-inside:avoid}"
-        ".rubric-title{break-after:avoid}}"
+        ".passage{break-inside:avoid;break-after:avoid}.rubric-title{break-after:avoid}}"
         + (
             ".draft-banner{border:2px solid #b45309;background:#fffbeb;color:#78350f;"
             "padding:10px 14px;margin:12px 0;border-radius:6px}"
@@ -2318,11 +2711,14 @@ def export_variant_pack(payload, directory, origin):
             list(dict.fromkeys(all_formulas)), unique_figures, chrome_path()
         )
         fig_by_key = dict(zip(unique_fig_keys, shared_rendered.get("figures") or [], strict=True))
-    with tempfile.TemporaryDirectory(prefix="ma-de-", dir=directory) as temp:
+    with tempfile.TemporaryDirectory(
+        prefix="ma-de-", dir=directory, ignore_cleanup_errors=True
+    ) as temp:
         staging = Path(temp)
         bundle = staging / name
         with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for i, variant in enumerate(student_variants):
+                variant_code = str(101 + i)
                 variant_rendered = (
                     {
                         "math": shared_rendered["math"],
@@ -2333,13 +2729,30 @@ def export_variant_pack(payload, directory, origin):
                     if shared_rendered is not None
                     else None
                 )
-                result = export_file(
-                    {"type": "exam", "exam": variant, "format": format_},
-                    staging,
-                    origin,
-                    _rendered_assets=variant_rendered,
-                )
-                archive.write(staging / result["filename"], f"HOC_SINH/Ma_{101 + i}.{format_}")
+                try:
+                    result = export_file(
+                        {"type": "exam", "exam": variant, "format": format_},
+                        staging,
+                        origin,
+                        _rendered_assets=variant_rendered,
+                    )
+                except AIError as err:
+                    diag = err.__dict__.get("diagnostic")
+                    if isinstance(diag, dict):
+                        err.__dict__["diagnostic"] = {
+                            **diag,
+                            "variantCode": variant_code,
+                            "packFormat": format_,
+                        }
+                    else:
+                        err.__dict__["diagnostic"] = {
+                            "stage": "variant_pack",
+                            "variantCode": variant_code,
+                            "packFormat": format_,
+                            "cause": str(err)[:350],
+                        }
+                    raise
+                archive.write(staging / result["filename"], f"HOC_SINH/Ma_{variant_code}.{format_}")
             archive.writestr("GIAO_VIEN/Doi_chieu_dap_an.html", answer_key)
         bundle.replace(target)
     return {"filename": name, "bytes": target.stat().st_size, "url": "/api/exports/" + name}
@@ -2396,6 +2809,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
         header_config["officialHeader"] = payload["officialHeader"]
     is_draft = False
     draft_warnings: list[dict[str, Any]] | None = None
+    export_hc: dict[str, Any] = {}
     if kind == "variant-pack":
         return export_variant_pack(payload, directory, origin)
     if kind == "exam":
@@ -2425,6 +2839,14 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
             draft_warnings = normalize_draft_warnings(raw_warnings)
         elif is_teacher:
             draft_warnings = _collect_uc8_uc9_draft_warnings(exam)
+        raw_hc = (
+            payload.get("headerConfig")
+            if isinstance(payload.get("headerConfig"), dict)
+            else payload.get("header_config")
+        )
+        export_hc: dict[str, Any] = dict(raw_hc) if isinstance(raw_hc, dict) else {}
+        if "officialHeader" in payload and payload["officialHeader"] is not None:
+            export_hc["officialHeader"] = bool(payload["officialHeader"])
         rendered = {"figures": [], "math": {}}
         if format_ != "docx":
             if _rendered_assets is not None:
@@ -2441,10 +2863,10 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 rendered_math=rendered["math"] if format_ == "html" else None,
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
-                header_config=header_config,
                 audio_urls=payload.get("audioUrls")
                 if isinstance(payload.get("audioUrls"), dict)
                 else None,
+                header_config=export_hc or None,
             )
             if format_ != "docx"
             else ""
@@ -2476,14 +2898,84 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
         chrome = chrome_path()
         if not chrome:
             raise AIError(
-                "pdf_unavailable", "Cần Chrome/Edge để xuất PDF. Có thể mở bản HTML và chọn In."
+                "pdf_unavailable",
+                "Cần Chrome/Edge để xuất PDF. Có thể mở bản HTML và chọn In.",
+                http_status=503,
             )
-        with tempfile.TemporaryDirectory(prefix="exam-pdf-") as temp:
-            source = Path(temp) / "render.html"
-            source.write_text(content, encoding="utf-8")
-            print_local_pdf(chrome, source, target)
-        if not target.is_file() or not target.read_bytes().startswith(b"%PDF-"):
-            raise AIError("export_failed", "Chưa tạo được PDF. Bản đề được giữ nguyên.")
+
+        def _pdf_stderr_snippet(exc: BaseException | None) -> str:
+            raw = getattr(exc, "stderr", None)
+            if isinstance(raw, bytes):
+                return raw.decode("utf-8", errors="replace").strip()[:400]
+            if isinstance(raw, str):
+                return raw.strip()[:400]
+            return ""
+
+        def _build_pdf_error(
+            message: str,
+            *,
+            kind: str,
+            exc: BaseException | None = None,
+            attempts: int = 1,
+        ) -> AIError:
+            diag: dict[str, Any] = {
+                "stage": "pdf_print",
+                "kind": kind,
+                "browser": Path(chrome).name,
+                "attempts": attempts,
+            }
+            if exc is not None:
+                diag["errorType"] = type(exc).__name__
+                rc = getattr(exc, "returncode", None)
+                if isinstance(rc, int):
+                    diag["returncode"] = rc
+                stderr = _pdf_stderr_snippet(exc)
+                if stderr:
+                    diag["stderr"] = stderr
+                elif str(exc).strip():
+                    diag["cause"] = str(exc).strip()[:350]
+            err = AIError("export_failed", message, http_status=502)
+            err.__dict__["diagnostic"] = diag
+            return err
+
+        last_exc: BaseException | None = None
+        pdf_ok = False
+        attempts = 0
+        for attempt_idx in range(2):
+            attempts = attempt_idx + 1
+            with tempfile.TemporaryDirectory(
+                prefix="exam-pdf-", ignore_cleanup_errors=True
+            ) as temp:
+                source = Path(temp) / "source.html"
+                source.write_text(content, encoding="utf-8")
+                try:
+                    with chrome_render_slot():
+                        print_local_pdf(chrome, source, target)
+                except (AIError, OSError, subprocess.SubprocessError) as exc:
+                    last_exc = exc
+                    target.unlink(missing_ok=True)
+                    if attempt_idx == 0:
+                        continue
+                    raise _build_pdf_error(
+                        "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML.",
+                        kind="browser_pdf_error",
+                        exc=exc,
+                        attempts=attempts,
+                    ) from exc
+            if target.is_file() and target.read_bytes().startswith(b"%PDF-"):
+                pdf_ok = True
+                break
+            last_exc = RuntimeError("invalid_or_missing_pdf_output")
+            target.unlink(missing_ok=True)
+            if attempt_idx == 0:
+                continue
+        if not pdf_ok:
+            raise _build_pdf_error(
+                "Chưa tạo được PDF. Bản đề được giữ nguyên.",
+                kind="invalid_pdf_output",
+                exc=last_exc,
+                attempts=attempts,
+            ) from last_exc
     elif format_ == "docx":
         target.write_bytes(
             export_docx(
@@ -2492,7 +2984,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 chrome_path(),
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
-                header_config=header_config,
+                header_config=export_hc or None,
             )
         )
     else:

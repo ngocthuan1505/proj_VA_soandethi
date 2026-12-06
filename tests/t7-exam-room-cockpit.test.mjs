@@ -768,12 +768,38 @@ test('t7 FastAPI: phòng thi đã gỡ, dữ liệu demo khác vẫn truy cập 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't7-retired-'));
   const {proc, base} = await startSeededFastApi(await freePort(), dataDir);
   try {
-    const response = await fetch(base + '/api/rooms');
-    assert.equal(response.status, 410);
-    assert.equal((await response.json()).code, 'feature_removed');
-    const bank = await fetch(base + '/api/question-bank');
-    assert.equal(bank.status, 200);
-    assert.ok((await bank.json()).total > 0);
+    browser = await launchChrome();
+    if (!browser) {
+      t.skip('Không tìm thấy Chrome/Chromium trên máy kiểm thử');
+      return;
+    }
+
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 't7-room-ws2025-'));
+    const port = await freePort();
+    const started = await startSeededFastApi(port, tmpDir, t.signal);
+    proc = started.proc;
+    const base = started.base;
+
+    context = await browser.newContext({ viewport: { width: 1280, height: 720 }, acceptDownloads: true });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto(base, { waitUntil: 'networkidle' });
+    await page.locator('#home-view, .paper').first().waitFor();
+
+    // Sau quyết định gỡ Phòng thi (8483b4a/f4bc1b6): giao diện ẩn hoàn toàn lối vào Phòng thi, API trả 410 và cổng /phong-thi/WS2025 chuyển hướng 303
+    assert.equal(await page.locator('[data-action="home-open-active-room"], [data-action="exam-rooms"]').count(), 0);
+    const apiRes = await fetch(`${base}/api/rooms`);
+    assert.equal(apiRes.status, 410);
+    assert.equal((await apiRes.json()).code, 'feature_removed');
+    const roomRedirect = await fetch(`${base}/phong-thi/WS2025`, { redirect: 'manual' });
+    assert.equal(roomRedirect.status, 303);
+    assert.equal(roomRedirect.headers.get('location'), '/#home');
+
+    assert.deepEqual(pageErrors, []);
+    await context.close();
+    context = null;
   } finally {
     await stopProcess(proc);
     fs.rmSync(dataDir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});

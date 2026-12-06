@@ -75,7 +75,7 @@
 .mach .workspace aside.assistant .context-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .mach .workspace aside.assistant .context-chip small{display:none}
 .mach .workspace aside.assistant #chat-input{font-size:14px;line-height:1.6;min-height:48px;color:var(--ink);margin:0}
-.mach .workspace aside.assistant .compose-bottom{display:grid;grid-template-columns:auto minmax(0,1fr) 32px 32px;gap:6px;align-items:center}
+.mach .workspace aside.assistant .compose-bottom{display:grid;grid-template-columns:34px minmax(128px,1fr) 32px 32px;gap:6px;align-items:center}
 .mach .workspace aside.assistant .notebook-chat-count{grid-column:1/-1;min-width:0;margin:0;font-size:11px;line-height:1.4;white-space:nowrap;color:var(--ink-muted)}
 .mach .workspace aside.assistant .prompt-library-trigger{height:32px;min-height:32px;padding:4px 8px;border-radius:8px;font-size:11px}
 .mach .workspace aside.assistant .chat-time-select{min-width:0;max-width:100%;margin-left:0;justify-self:stretch}
@@ -264,3 +264,12 @@ html[data-theme="dark"] .mach #dialog .textbook-pdf-actions a:hover { color: #e0
 .chat-preview-option { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: baseline; gap: 6px; line-height: 1.6; }
 .chat-preview-option > div { min-width: 0; overflow-wrap: anywhere; }
 .chat-preview-option .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+/* Ghi chú phản chiếu khung Tài liệu: cùng cột, khoảng hở và chiều cao. */
+@media screen and (min-width:1101px){
+ .mach .workspace:has(>.notebook-note){position:relative;--note-panel-width:var(--sidebar-w);grid-template-columns:var(--sidebar-w) minmax(0,1fr) var(--sidebar-w)!important}
+ .mach .workspace:has(>.notebook-note)>.notebook-note{position:absolute;inset:8px 8px 8px auto;width:calc(var(--sidebar-w) - 16px);height:auto;max-height:none;margin:0;border-radius:20px;box-shadow:none}
+}
+
+/* Các công cụ ghi chú xuống hàng khi cột phải hẹp, tránh thanh cuộn ngang. */
+.mach .workspace .notebook-note .notebook-note-toolbar{flex-wrap:wrap;overflow-x:visible;overflow-y:visible;min-height:0}

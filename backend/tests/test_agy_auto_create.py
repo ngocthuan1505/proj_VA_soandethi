@@ -421,7 +421,6 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
         shared_server=True,
     )
     for hard_task in (
-        M01_OCR,
         M02_SOURCE_INDEX,
         M03_EXAM_BLUEPRINT,
         M05_GEN_HARD,
@@ -429,6 +428,9 @@ def test_classify_micro_task_ignores_system_level_rules_and_tiered_router():
         M09_SURGICAL_REPAIR,
     ):
         assert tiered.candidate_chain(hard_task)[0] == "agy_orchestrator"
+    ocr_chain = tiered.candidate_chain(M01_OCR)
+    assert ocr_chain[0].startswith("gemini")
+    assert not any(name.startswith(("agy", "deepseek")) or name == "ollama" for name in ocr_chain)
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="deep")[0] == "agy_orchestrator"
     assert tiered.candidate_chain(M04_GEN_STANDARD)[:2] == ["agy_fast", "agy_orchestrator"]
     assert tiered.candidate_chain(M11_FLEXIBLE_CHAT, time_preset="standard")[:2] == [
@@ -996,6 +998,11 @@ def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
     assert params["minutes"] == 60
     assert params["count"] == 12
     assert params["types"] == ["mcq"]
+    assert infer_exam_request_params("Soạn đề Toán lớp 5 gồm 22 câu trắc nghiệm")["types"] == [
+        "mcq"
+    ]
+    assert infer_exam_request_params("Đề gồm 5 câu tự luận")["types"] == ["essay"]
+    assert infer_exam_request_params("Đề gồm 8 câu trắc nghiệm và tự luận")["types"] is None
 
     slots_11 = [ExamSlot(type="mcq", topic="Chủ đề", level=i % 4, points=0.5) for i in range(11)]
     batches = partition_auto_batches(slots_11)

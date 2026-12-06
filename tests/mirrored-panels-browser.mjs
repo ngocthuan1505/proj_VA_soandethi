@@ -16,6 +16,9 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
  if(!await page.locator('.assistant').isVisible())await page.locator('header [data-action="toggle-ai"]').click();
+ await page.evaluate(()=>window.__headerBeforeRepeatView=document.querySelector('header.top'));
+ await page.locator('.ux-view-tabs [data-action="view-student"]').click();
+ assert.ok(await page.evaluate(()=>document.querySelector('header.top')===window.__headerBeforeRepeatView),'Repeated active view must not rebuild the page');
  for(const width of [1920,1440,1271]){
   await page.setViewportSize({width,height:1000});
   for(const theme of ['light','dark']){

@@ -1,6 +1,23 @@
-import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, uid} from './core.js';
+import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, matrix, uid} from './core.js';
 import {richTextHTML} from './math-content.js';
-import {documentPlain} from './rich-document.js';
+import {documentPlain, renderRichDocument} from './rich-document.js';
+
+const BANK_STRUCTURED_NODES = new Set([
+  'table',
+  'bulletList',
+  'orderedList',
+  'codeBlock',
+  'blockquote',
+  'heading',
+]);
+
+function renderBankStemHTML(q) {
+  const nodes = Array.isArray(q?.richDoc?.content) ? q.richDoc.content : null;
+  if (nodes && nodes.some((node) => BANK_STRUCTURED_NODES.has(node?.type))) {
+    return renderRichDocument(q.richDoc);
+  }
+  return richTextHTML(q?.stem || '(Chưa có nội dung)');
+}
 
 const LEVEL_COLORS = ['#0f4c81', '#1e78c8', '#d97706', '#dc2626'];
 const LEVEL_SHORT = ['NB', 'TH', 'VD', 'VDC'];
@@ -192,6 +209,27 @@ function ensureVipStyles() {
       border: 1px solid var(--border, var(--line, #dbe6f2));
       font-size: 13px;
     }
+    .qbank-stem table,
+    .qb-preview-section table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 6px 0;
+      font-size: 12.5px;
+    }
+    .qbank-stem th,
+    .qbank-stem td,
+    .qb-preview-section th,
+    .qb-preview-section td {
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      padding: 4px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .qbank-stem th,
+    .qb-preview-section th {
+      background: var(--bg-subtle, #edf3fa);
+      font-weight: 600;
+    }
     .qb-preview-foot {
       margin-top: auto;
       padding-top: 10px;
@@ -222,6 +260,15 @@ function ensureVipStyles() {
       font-size: 12.5px;
       font-weight: 600;
       color: var(--ink-muted, #4b6075);
+    }
+    .qbank-meta .qbank-badge-in-exam {
+      background: #e6f4ea;
+      color: #137333;
+      font-weight: 700;
+    }
+    html[data-theme="dark"] .qbank-meta .qbank-badge-in-exam {
+      background: #143625;
+      color: #a7f3d0;
     }
     .qbank-card-lead {
       display: flex;
@@ -279,8 +326,73 @@ function ensureVipStyles() {
       border-color: var(--brand, #0f4c81);
       background: var(--brand-soft, #eef5fc);
     }
+    .analytics-two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .analytics-subcard {
+      background: var(--bg-elevated, #fafcff);
+      border: 1px solid var(--border, var(--line, #dbe6f2));
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .analytics-progress-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--bg-subtle, #edf3fa);
+      overflow: hidden;
+    }
+    .analytics-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--brand, #0f4c81);
+      transition: width 0.2s ease;
+    }
+    .analytics-progress-fill.is-good { background: var(--ok, #15803d); }
+    .analytics-progress-fill.is-warn { background: var(--warn, #d97706); }
+    .analytics-progress-fill.is-bad { background: var(--danger, #dc2626); }
+    .analytics-source-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .analytics-balance-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .analytics-balance-table th,
+    .analytics-balance-table td {
+      padding: 5px 6px;
+      border-bottom: 1px solid var(--border, var(--line, #dbe6f2));
+      text-align: left;
+    }
+    .analytics-balance-table th.num,
+    .analytics-balance-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .analytics-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .analytics-badge.is-good { background: var(--ok-bg, #f0fdf4); color: var(--ok, #15803d); }
+    .analytics-badge.is-warn { background: var(--warn-bg, #fffbeb); color: var(--warn, #b45309); }
+    .analytics-badge.is-bad { background: var(--danger-bg, #fef2f2); color: var(--danger, #b91c1c); }
     @media (max-width: 820px) {
       .analytics-level-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .analytics-two-col { grid-template-columns: 1fr; }
       .qbank-workspace { flex-direction: column; }
       .qb-preview-drawer { width: 100%; flex: 0 0 auto; max-height: none; }
     }
@@ -334,6 +446,13 @@ function questionPoints(q) {
 
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function formatViNumber(value, maxDigits = 4) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value ?? '');
+  const clean = Object.is(num, -0) || Math.abs(num) < 1e-12 ? 0 : num;
+  return clean.toLocaleString('vi-VN', {maximumFractionDigits: maxDigits});
 }
 
 export function filterQuestionBankItems(items, filters = {}) {
@@ -552,7 +671,7 @@ export function computeClientAnalyticsSummary(exam) {
           questionIndex: idx,
         });
       } else {
-        const uniqueOpts = new Set(filled.map((o) => stripVietnameseDiacritics(o)));
+        const uniqueOpts = new Set(filled.map((option) => option.normalize('NFC').replace(/\s+/gu, ' ')));
         if (uniqueOpts.size < filled.length) {
           issues.push({
             severity: 'warning',
@@ -624,7 +743,7 @@ export function computeClientAnalyticsSummary(exam) {
       });
     }
 
-    if (q?.check?.version === q?.v && q.check.status === 'review') {
+    if (q?.check?.status === 'review' && q.check.version === q.v) {
       issues.push({
         severity: 'warning',
         code: 'needs_review',
@@ -658,7 +777,7 @@ export function computeClientAnalyticsSummary(exam) {
     issues.push({
       severity: 'warning',
       code: 'points_mismatch',
-      message: `Tổng điểm hiện tại là ${totalPoints} điểm (lệch ${pointsDelta > 0 ? '+' : ''}${pointsDelta} so với thang ${targetPoints} điểm).`,
+      message: `Tổng điểm hiện tại là ${formatViNumber(totalPoints, 2)} điểm (lệch ${pointsDelta > 0 ? '+' : ''}${formatViNumber(pointsDelta, 2)} so với thang ${formatViNumber(targetPoints, 2)} điểm).`,
       questionIndex: null,
     });
   }
@@ -739,6 +858,98 @@ export function computeClientAnalyticsSummary(exam) {
     );
   }
 
+  const examDocs = Array.isArray(exam?.docs) ? exam.docs : [];
+  const docMap = new Map(examDocs.filter((d) => d?.id).map((d) => [d.id, d]));
+  const bySourceMap = new Map();
+  const uncitedQuestions = [];
+  let citedQuestions = 0;
+  questions.forEach((q, idx) => {
+    if (!q) return;
+    const docId = String(q?.source?.docId || '').trim();
+    const doc = docId ? docMap.get(docId) : null;
+    const quote = String(q?.source?.quote || '').trim();
+    const isCited = Boolean(doc || (docId && examDocs.length === 0) || (docId && quote));
+    if (isCited) {
+      citedQuestions += 1;
+      const key = doc?.id || docId || '_attached';
+      const entry = bySourceMap.get(key) || {
+        docId: doc?.id || docId || '',
+        name: doc?.name || q?.source?.location || 'Nguồn đính kèm',
+        count: 0,
+        questionNumbers: [],
+      };
+      entry.count += 1;
+      entry.questionNumbers.push(idx + 1);
+      bySourceMap.set(key, entry);
+    } else {
+      uncitedQuestions.push({
+        questionId: q.id || '',
+        questionNumber: idx + 1,
+        questionIndex: idx,
+        topic: q.topic || '',
+        message: `Câu ${idx + 1} chưa gắn tài liệu nguồn trích dẫn.`,
+      });
+    }
+  });
+  const sourceCoverage = {
+    totalQuestions,
+    citedQuestions,
+    uncitedCount: uncitedQuestions.length,
+    coveragePercent: totalQuestions ? Math.round((citedQuestions / totalQuestions) * 100) : 0,
+    bySource: [...bySourceMap.values()],
+    uncitedQuestions,
+    docsCount: examDocs.length,
+  };
+
+  const matrixRows = Array.isArray(exam?.matrix) && exam.matrix.length ? matrix(exam) : [];
+  const hasMatrix = matrixRows.length > 0;
+  const mbLevels = LEVELS.map((label, level) => {
+    const target = matrixRows.reduce(
+      (sum, row) => sum + (Number(row?.cells?.[level]?.target ?? row?.targets?.[level]) || 0),
+      0,
+    );
+    const actual = levelCounts[level] || 0;
+    return {
+      level,
+      short: LEVEL_SHORT[level] || String(level),
+      label,
+      actual,
+      target,
+      delta: actual - target,
+    };
+  });
+  const mbWarnings = [];
+  if (hasMatrix) {
+    mbLevels.forEach((lv) => {
+      if (lv.delta !== 0) {
+        mbWarnings.push({
+          severity: 'warning',
+          message:
+            lv.delta > 0
+              ? `Mức ${lv.label} đang dư ${lv.delta} câu so với ma trận (${lv.actual}/${lv.target}).`
+              : `Mức ${lv.label} đang thiếu ${Math.abs(lv.delta)} câu so với ma trận (${lv.actual}/${lv.target}).`,
+        });
+      }
+    });
+  }
+  const mbRows = matrixRows.map((row) => {
+    const target = (row.cells || []).reduce((s, cell) => s + (Number(cell?.target) || 0), 0);
+    const actual = (row.cells || []).reduce((s, cell) => s + (Number(cell?.actual) || 0), 0);
+    return {
+      topic: String(row.topic || 'Chủ đề'),
+      actual,
+      target,
+      delta: actual - target,
+    };
+  });
+  const matrixBalance = {
+    hasMatrix,
+    balanced: hasMatrix ? mbLevels.every((lv) => lv.delta === 0) && mbRows.every((r) => r.delta === 0) : null,
+    levels: mbLevels,
+    rows: mbRows,
+    warnings: mbWarnings,
+  };
+
   return {
     readinessScore,
     totalQuestions,
@@ -757,6 +968,8 @@ export function computeClientAnalyticsSummary(exam) {
       imbalanced,
       streakQuestions,
     },
+    sourceCoverage,
+    matrixBalance,
     duplicates,
     issues,
   };
@@ -796,12 +1009,37 @@ export function resolveSelectedBankIds(selectedIds, availableItems = null) {
   return unique.filter((id) => availableSet.has(id));
 }
 
-export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds) {
+function normBankStemKey(text) {
+  return String(text || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('vi-VN');
+}
+
+function bankStemKeyFromQuestion(q) {
+  if (!q || typeof q !== 'object') return '';
+  const raw = String(q.stem || '').trim() || (q.richDoc ? documentPlain(q.richDoc) : '');
+  return normBankStemKey(raw);
+}
+
+export function renderQuestionBankItemsHTML(
+  items,
+  selectedIds = bankSelectedIds,
+  currentExam = activeCtx?.exam?.()
+) {
   const list = Array.isArray(items) ? items : [];
   const selectedSet = normalizeSelectedIdSet(selectedIds);
   if (!list.length) {
     return '<div class="qbank-empty">Chưa có câu hỏi nào khớp bộ lọc. Bấm biểu tượng <b>★</b> trên câu hỏi hoặc <b>★ Lưu cả đề vào kho</b> để tái sử dụng nhanh.</div>';
   }
+  const examStemOrd = new Map();
+  const examQuestions = Array.isArray(currentExam?.questions) ? currentExam.questions : [];
+  examQuestions.forEach((eq, idx) => {
+    const k = bankStemKeyFromQuestion(eq);
+    if (k.length >= 6 && !examStemOrd.has(k)) {
+      examStemOrd.set(k, idx + 1);
+    }
+  });
   return list
     .map((item) => {
       const q = item.question && typeof item.question === 'object' ? item.question : {};
@@ -828,6 +1066,8 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
       const itemId = String(item.id ?? '');
       const isSelected = Boolean(itemId && selectedSet.has(itemId));
       const selectLabel = `Chọn câu hỏi ${topic || subject || itemId}`;
+      const qStemKey = bankStemKeyFromQuestion(q) || normBankStemKey(item?.stem || '');
+      const inExamOrd = qStemKey.length >= 6 ? examStemOrd.get(qStemKey) || 0 : 0;
       return `<article class="qbank-card${isSelected ? ' is-selected' : ''}" data-bank-id="${esc(itemId)}">
         <div class="qbank-card-head">
           <div class="qbank-card-lead">
@@ -838,7 +1078,8 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
               <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
               <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
               <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelLabel)}</span>
-              ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
+              ${pts ? `<span class="qbank-badge">${esc(formatViNumber(pts))} điểm</span>` : ''}
+              ${inExamOrd ? `<span class="qbank-badge qbank-badge-in-exam" data-in-exam-ordinal="${inExamOrd}">Đã có trong đề (Câu ${inExamOrd})</span>` : ''}
             </div>
           </div>
           <div class="qbank-card-actions">
@@ -848,9 +1089,9 @@ export function renderQuestionBankItemsHTML(items, selectedIds = bankSelectedIds
           </div>
         </div>
         ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
-        <div class="qbank-stem read-formula">${richTextHTML(q.stem || '(Chưa có nội dung)')}</div>
+        <div class="qbank-stem read-formula">${renderBankStemHTML(q)}</div>
         ${thumbImg ? `<div class="qbank-thumb-wrap"><img class="qbank-thumb" src="${esc(thumbImg.data)}" alt="${esc(thumbImg.caption || 'Hình câu hỏi')}"></div>` : ''}
-        ${opts.length ? `<div class="qbank-options">${opts.map((opt, idx) => `<div class="qbank-opt"><b>${String.fromCharCode(65 + idx)}.</b> ${richTextHTML(opt)}</div>`).join('')}</div>` : ''}
+        ${opts.length ? `<div class="qbank-options">${opts.map((opt, idx) => `<div class="qbank-opt"><b>${qType === 'truefalse' ? `${String.fromCharCode(97 + idx)})` : `${String.fromCharCode(65 + idx)}.`}</b> ${richTextHTML(opt)}</div>`).join('')}</div>` : ''}
         ${tags.length ? `<div class="qbank-tags">${tags.map((t) => `<span class="qbank-tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       </article>`;
     })
@@ -865,12 +1106,19 @@ export function resolveAnalyticsIssueTarget(issue, exam = null, report = null) {
     if (byIdIdx >= 0) {
       return {questionIndex: byIdIdx, questionId: questions[byIdIdx].id};
     }
-    return null;
+    if (questions.length) return null;
   }
   const rawIdx = issue?.questionIndex;
   if (Number.isInteger(rawIdx) && rawIdx >= 0) {
     if (!questions.length || rawIdx < questions.length) {
-      return {questionIndex: rawIdx, questionId: questions[rawIdx]?.id || null};
+      return {questionIndex: rawIdx, questionId: questions[rawIdx]?.id || rawQId || null};
+    }
+  }
+  const rawNum = Number(issue?.questionNumber ?? issue?.ordinal ?? 0);
+  if (Number.isInteger(rawNum) && rawNum >= 1) {
+    const numIdx = rawNum - 1;
+    if (!questions.length || numIdx < questions.length) {
+      return {questionIndex: numIdx, questionId: questions[numIdx]?.id || rawQId || null};
     }
   }
   if (issue?.code === 'answer_imbalance') {
@@ -906,22 +1154,13 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
   const duplicates = Array.isArray(r.duplicates) ? r.duplicates : [];
   const issues = Array.isArray(r.issues) ? r.issues : [];
 
-  const levelBarSegments = levels
-    .map((item, idx) => {
-      const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
-      if (!pct) return '';
-      const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-      return `<span class="analytics-bar-seg" style="width:${pct}%;background:${color}" title="${esc(item.label)}: ${item.count} câu (${pct}%)"></span>`;
-    })
-    .join('');
-
   let svgOffset = 0;
   const levelSvgRects = levels
     .map((item, idx) => {
       const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
       if (!pct) return '';
       const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-      const rect = `<rect x="${svgOffset.toFixed(2)}%" y="0" width="${pct.toFixed(2)}%" height="18" fill="${color}"><title>${esc(item.label)}: ${item.count} câu (${pct}%)</title></rect>`;
+      const rect = `<rect x="${svgOffset.toFixed(2)}%" y="0" width="${pct.toFixed(2)}%" height="18" style="width:${pct}%" fill="${color}"><title>${esc(item.label)}: ${item.count} câu (${formatViNumber(pct, 1)}%)</title></rect>`;
       svgOffset += pct;
       return rect;
     })
@@ -949,45 +1188,203 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       return `<div class="analytics-ans-row">
         <b>${letter}</b>
         <div class="analytics-ans-track"><span style="width:${pct}%"></span></div>
-        <small>${count} (${pct}%)</small>
+        <small>${count} (${formatViNumber(pct, 1)}%)</small>
       </div>`;
     })
     .join('');
   const visibleTypes = types.filter((t) => Number(t?.count) > 0);
 
-  const issueItems = issues.length
-    ? issues
-        .map((issue) => {
-          const sev =
-            issue.severity === 'error'
-              ? 'error'
-              : issue.severity === 'warning' || issue.severity === 'warn'
-                ? 'warning'
-                : 'info';
-          const sevLabel = sev === 'error' ? 'Lỗi' : sev === 'warning' ? 'Cảnh báo' : 'Gợi ý';
-          const target = resolveAnalyticsIssueTarget(issue, exam, r);
-          if (target) {
-            const attrs = [
-              'data-action="jump-issue-question"',
-              `data-q-index="${target.questionIndex}"`,
-              target.questionId ? `data-q-id="${esc(target.questionId)}"` : '',
-              issue.code ? `data-issue-code="${esc(issue.code)}"` : '',
-            ]
-              .filter(Boolean)
-              .join(' ');
-            return `<button type="button" class="analytics-issue is-${sev}" ${attrs}>
-              <span class="analytics-sev">${sevLabel}</span>
-              <span class="analytics-issue-msg">${esc(issue.message)}</span>
-              <span class="analytics-jump">Đến Câu ${target.questionIndex + 1} →</span>
-            </button>`;
-          }
-          return `<div class="analytics-issue is-${sev} is-static">
-            <span class="analytics-sev">${sevLabel}</span>
-            <span class="analytics-issue-msg">${esc(issue.message)}</span>
-          </div>`;
-        })
-        .join('')
-    : '<p class="analytics-all-good">✓ Chưa phát hiện vấn đề cấu trúc đáng kể. Đề sẵn sàng để giáo viên rà soát cuối và xuất bản.</p>';
+  const fallbackExtra = (!r.sourceCoverage || !r.matrixBalance) && exam ? computeClientAnalyticsSummary(exam) : null;
+  const sc = r.sourceCoverage || fallbackExtra?.sourceCoverage || {
+    totalQuestions: totalQ,
+    citedQuestions: 0,
+    uncitedCount: totalQ,
+    coveragePercent: 0,
+    bySource: [],
+    uncitedQuestions: [],
+  };
+  const mb = r.matrixBalance || fallbackExtra?.matrixBalance || {
+    hasMatrix: false,
+    balanced: null,
+    levels: [],
+    rows: [],
+    warnings: [],
+  };
+
+  const renderIssueRow = (item, defaultSev = 'warning', defaultCode = '') => {
+    const obj = typeof item === 'string' ? {message: item, severity: defaultSev} : (item || {});
+    const sev =
+      obj.severity === 'error'
+        ? 'error'
+        : obj.severity === 'warning' || obj.severity === 'warn'
+          ? 'warning'
+          : obj.severity === 'info'
+            ? 'info'
+            : defaultSev;
+    const sevLabel = sev === 'error' ? 'Lỗi' : sev === 'warning' ? 'Cảnh báo' : 'Gợi ý';
+    const target = resolveAnalyticsIssueTarget(obj, exam, r);
+    const msgText = obj.message || (target ? `Câu ${target.questionIndex + 1} cần rà soát` : '');
+    if (!msgText) return '';
+    if (target) {
+      const attrs = [
+        'data-action="jump-issue-question"',
+        `data-q-index="${target.questionIndex}"`,
+        target.questionId ? `data-q-id="${esc(target.questionId)}"` : '',
+        obj.code || defaultCode ? `data-issue-code="${esc(obj.code || defaultCode)}"` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      return `<button type="button" class="analytics-issue is-${sev}" ${attrs}>
+        <span class="analytics-sev">${sevLabel}</span>
+        <span class="analytics-issue-msg">${esc(msgText)}</span>
+        <span class="analytics-jump">Đến Câu ${target.questionIndex + 1} →</span>
+      </button>`;
+    }
+    return `<div class="analytics-issue is-${sev} is-static">
+      <span class="analytics-sev">${sevLabel}</span>
+      <span class="analytics-issue-msg">${esc(msgText)}</span>
+    </div>`;
+  };
+
+  const scTotal = Number(sc.totalQuestions ?? sc.total ?? totalQ) || 0;
+  const scCited = Number(sc.citedQuestions ?? sc.citedCount ?? sc.coveredCount ?? 0) || 0;
+  const scUncitedNum =
+    typeof sc.uncitedQuestions === 'number'
+      ? sc.uncitedQuestions
+      : typeof sc.uncited === 'number'
+        ? sc.uncited
+        : null;
+  let scUncitedList = Array.isArray(sc.uncitedQuestions)
+    ? sc.uncitedQuestions
+    : Array.isArray(sc.uncited)
+      ? sc.uncited
+      : [];
+  const scUncitedCount = Number(sc.uncitedCount ?? scUncitedNum ?? (scUncitedList.length || Math.max(0, scTotal - scCited))) || 0;
+  if (!scUncitedList.length && scUncitedCount > 0) {
+    const issueUncited = issues.filter((it) => it && it.code === 'missing_source_citation');
+    if (issueUncited.length) {
+      scUncitedList = issueUncited;
+    } else if (exam) {
+      const clientFallbackSc = fallbackExtra?.sourceCoverage || computeClientAnalyticsSummary(exam).sourceCoverage;
+      if (Array.isArray(clientFallbackSc?.uncitedQuestions)) {
+        scUncitedList = clientFallbackSc.uncitedQuestions;
+      }
+    }
+  }
+  const scPct = Math.max(
+    0,
+    Math.min(100, Math.round(Number(sc.coveragePercent ?? sc.percent ?? (scTotal ? (scCited / scTotal) * 100 : 0)) || 0)),
+  );
+  const scTone = !scTotal ? 'is-warn' : scPct >= 80 ? 'is-good' : scPct >= 40 ? 'is-warn' : 'is-bad';
+  const scSources = Array.isArray(sc.bySource) ? sc.bySource : Array.isArray(sc.sources) ? sc.sources : [];
+  const scWarnings = Array.isArray(sc.warnings) ? sc.warnings : [];
+  const scUncitedDisplayed = scUncitedList.slice(0, 6);
+  const scAlertsToShow = [...scWarnings, ...scUncitedDisplayed];
+  const scAlertItems = scAlertsToShow
+    .map((item) => renderIssueRow(item, 'warning', 'missing_source_citation'))
+    .filter(Boolean)
+    .join('');
+
+  const sourceCoverageHTML = `<section class="analytics-section" data-analytics-source-coverage>
+    <div class="analytics-sec-head">
+      <h3>Độ phủ nguồn trích dẫn</h3>
+      <span class="analytics-badge ${scTone}">${scCited}/${scTotal} câu có trích nguồn (${formatViNumber(scPct, 1)}%)</span>
+    </div>
+    <div class="analytics-progress-track" aria-hidden="true"><div class="analytics-progress-fill ${scTone}" style="width:${scPct}%"></div></div>
+    ${scSources.length ? `<div class="analytics-source-chips">${scSources.map((src) => `<span class="pill">${esc(src.label || src.name || src.docName || 'Nguồn đính kèm')}: <b>${Number(src.count ?? src.questionCount) || 0}</b> câu</span>`).join('')}</div>` : '<p class="hint">Chưa có câu hỏi nào gắn tài liệu nguồn trích dẫn.</p>'}
+    ${scUncitedCount > 0 && !scAlertItems ? `<p class="hint">Còn ${scUncitedCount} câu chưa gắn tài liệu nguồn.</p>` : ''}
+    ${scAlertItems ? `<div class="analytics-issue-list">${scAlertItems}</div>` : ''}
+  </section>`;
+
+  const mbLevels = Array.isArray(mb.levels) ? mb.levels : Array.isArray(mb.byLevel) ? mb.byLevel : [];
+  const mbRows = Array.isArray(mb.rows) ? mb.rows : Array.isArray(mb.topics) ? mb.topics : [];
+  const explicitMbWarnings = Array.isArray(mb.warnings) ? mb.warnings : Array.isArray(mb.alerts) ? mb.alerts : [];
+  const issueMbWarnings = issues.filter((it) =>
+    it && ['matrix_level_mismatch', 'cognitive_imbalance', 'cognitive_verb_mismatch'].includes(it.code),
+  );
+  const mbWarnings = explicitMbWarnings.length ? explicitMbWarnings : issueMbWarnings;
+  const lvTargetVal = (lv) => Number(lv?.targetCount ?? lv?.target ?? lv?.expected ?? 0) || 0;
+  const lvActualVal = (lv) => Number(lv?.actualCount ?? lv?.actual ?? lv?.count ?? 0) || 0;
+  const lvDeltaVal = (lv) => Number(lv?.deltaCount ?? lv?.delta ?? (lvActualVal(lv) - lvTargetVal(lv))) || 0;
+  const hasMatrixData = Boolean(
+    mb.hasMatrix ??
+      (mbLevels.some((lv) => lvTargetVal(lv) > 0) || mbRows.length > 0),
+  );
+  const mbBalanced =
+    typeof mb.balanced === 'boolean'
+      ? mb.balanced
+      : mb.status === 'balanced'
+        ? true
+        : hasMatrixData
+          ? mbLevels.every((lv) => lvDeltaVal(lv) === 0) &&
+            mbRows.every((row) => Number(row?.deltaCount ?? row?.delta ?? ((Number(row?.actualCount ?? row?.actual ?? 0) || 0) - (Number(row?.targetCount ?? row?.target ?? 0) || 0))) === 0)
+          : null;
+  const mbBadgeCls = !hasMatrixData ? 'is-warn' : mbBalanced ? 'is-good' : 'is-warn';
+  const mbBadgeText = !hasMatrixData ? 'Chưa khai báo ma trận' : mbBalanced ? 'Cân đối ma trận' : 'Lệch so với ma trận';
+  const mbAlertItems = mbWarnings.map((w) => renderIssueRow(w, 'warning', 'matrix_balance')).filter(Boolean).join('');
+
+  const displayedMessages = new Set();
+  const recordDisplayedMessage = (item) => {
+    const norm = String(typeof item === 'string' ? item : item?.message || '').trim();
+    if (norm) displayedMessages.add(norm);
+  };
+  scAlertsToShow.forEach(recordDisplayedMessage);
+  mbWarnings.forEach(recordDisplayedMessage);
+
+  const uncitedDisplayedIds = new Set(scUncitedDisplayed.map((u) => u?.questionId).filter(Boolean));
+  const uncitedDisplayedIdxs = new Set(
+    scUncitedDisplayed
+      .map((u) => (Number.isInteger(u?.questionIndex) ? u.questionIndex : Number.isInteger(u?.questionNumber) ? u.questionNumber - 1 : null))
+      .filter((idx) => Number.isInteger(idx) && idx >= 0),
+  );
+  const mbCodesShown = new Set(mbWarnings.map((w) => w?.code).filter(Boolean));
+  const hasShownMbSection = Boolean(mbAlertItems);
+
+  const isIssueDisplayedAbove = (issue) => {
+    if (!issue) return false;
+    const code = String(issue.code || '').trim();
+    const msg = String(issue.message || '').trim();
+    if (code === 'duplicate_question' && duplicates.length > 0) return true;
+    if (code === 'missing_source_citation') {
+      if (issue.questionId && uncitedDisplayedIds.has(issue.questionId)) return true;
+      if (Number.isInteger(issue.questionIndex) && uncitedDisplayedIdxs.has(issue.questionIndex)) return true;
+      if (Number.isInteger(issue.questionNumber) && uncitedDisplayedIdxs.has(issue.questionNumber - 1)) return true;
+      if (msg && displayedMessages.has(msg)) return true;
+    }
+    if (['matrix_level_mismatch', 'cognitive_imbalance', 'cognitive_verb_mismatch'].includes(code) && hasShownMbSection) {
+      if (mbWarnings.includes(issue) || mbCodesShown.has(code) || (msg && displayedMessages.has(msg))) return true;
+      if (explicitMbWarnings.length && code === 'matrix_level_mismatch') return true;
+    }
+    return Boolean(msg && displayedMessages.has(msg));
+  };
+
+  const remainingIssues = issues.filter((issue) => !isIssueDisplayedAbove(issue));
+  const issueItems = remainingIssues.length
+    ? remainingIssues.map((issue) => renderIssueRow(issue, 'info')).filter(Boolean).join('')
+    : issues.length
+      ? '<p class="analytics-all-good">✓ Toàn bộ các cảnh báo và gợi ý chi tiết đã được tổng hợp theo từng mục phía trên.</p>'
+      : '<p class="analytics-all-good">✓ Chưa phát hiện vấn đề cấu trúc đáng kể. Đề sẵn sàng để giáo viên rà soát cuối và xuất bản.</p>';
+
+  const matrixBalanceHTML = `<section class="analytics-section" data-analytics-matrix-balance>
+    <div class="analytics-sec-head">
+      <h3>Cân đối ma trận nhận thức</h3>
+      <span class="analytics-badge ${mbBadgeCls}">${esc(mbBadgeText)}</span>
+    </div>
+    ${hasMatrixData && mbLevels.length ? `<table class="analytics-balance-table"><thead><tr><th>Mức nhận thức</th><th class="num">Hiện có</th><th class="num">Ma trận</th><th class="num">Chênh</th></tr></thead><tbody>${mbLevels.map((lv, idx) => {
+      const target = lvTargetVal(lv);
+      const actual = lvActualVal(lv);
+      const d = lvDeltaVal(lv);
+      const dStr = d > 0 ? `+${d}` : String(d);
+      return `<tr><td>${esc(lv.levelName || lv.label || LEVELS[lv.level ?? idx] || '')}</td><td class="num">${actual}</td><td class="num">${target}</td><td class="num">${d === 0 ? 'Khớp' : esc(dStr)}</td></tr>`;
+    }).join('')}</tbody></table>` : hasMatrixData && mbRows.length ? `<table class="analytics-balance-table"><thead><tr><th>Chủ đề ma trận</th><th class="num">Hiện có</th><th class="num">Ma trận</th><th class="num">Chênh</th></tr></thead><tbody>${mbRows.map((row) => {
+      const target = lvTargetVal(row);
+      const actual = lvActualVal(row);
+      const d = lvDeltaVal(row);
+      const dStr = d > 0 ? `+${d}` : String(d);
+      return `<tr><td>${esc(row.topic || row.name || 'Chủ đề')}</td><td class="num">${actual}</td><td class="num">${target}</td><td class="num">${d === 0 ? 'Khớp' : esc(dStr)}</td></tr>`;
+    }).join('')}</tbody></table>` : '<p class="hint">Chưa có ma trận mục tiêu để đối chiếu cân đối câu hỏi.</p>'}
+    ${mbAlertItems ? `<div class="analytics-issue-list">${mbAlertItems}</div>` : ''}
+  </section>`;
 
   const dupHTML = duplicates.length
     ? `<section class="analytics-section">
@@ -1000,7 +1397,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
             const q1Obj = Array.isArray(exam?.questions) ? exam.questions[q1] : null;
             const q2Obj = Array.isArray(exam?.questions) ? exam.questions[q2] : null;
             return `<div class="analytics-issue is-warning is-dup-row">
-              <span class="analytics-sev">${pct}%</span>
+              <span class="analytics-sev">${formatViNumber(pct, 1)}%</span>
               <span class="analytics-issue-msg">Câu ${q1 + 1} và Câu ${q2 + 1} có nội dung tương đồng cao</span>
               <div class="analytics-dup-actions">
                 <button type="button" class="analytics-jump analytics-jump-btn" data-action="jump-issue-question" data-q-index="${q1}"${q1Obj?.id ? ` data-q-id="${esc(q1Obj.id)}"` : ''} data-issue-code="duplicate_question">Xem Câu ${q1 + 1} →</button>
@@ -1021,7 +1418,7 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       </div>
       <div class="analytics-kpi ${ptsOk ? 'is-good' : 'is-warn'}">
         <small>Tổng điểm</small>
-        <strong>${esc(String(totalPts))}<span>/${esc(String(targetPts))}đ</span></strong>
+        <strong>${esc(formatViNumber(totalPts, 2))}<span>/${esc(formatViNumber(targetPts, 2))}đ</span></strong>
       </div>
       <div class="analytics-kpi ${estMin <= examMin ? 'is-good' : 'is-warn'}">
         <small>Thời lượng ước tính</small>
@@ -1037,7 +1434,6 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       <h3>Phân bố 4 mức độ nhận thức (NB / TH / VD / VDC)</h3>
       <div class="analytics-level-stack">
         <svg class="analytics-level-svg" viewBox="0 0 400 18" preserveAspectRatio="none" role="img" aria-label="Thanh phân bổ nhận thức NB TH VD VDC">${levelSvgRects}</svg>
-        <div class="analytics-level-bar" role="presentation">${levelBarSegments || '<span class="analytics-bar-empty"></span>'}</div>
         <div class="analytics-level-grid">
           ${levels
             .map((item, idx) => {
@@ -1045,8 +1441,8 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
               const code = LEVEL_SHORT[item.level ?? idx] || '';
               return `<div class="analytics-level-tile">
                 <div class="analytics-level-tile-head"><i style="background:${color}"></i><span>${esc(code)} · ${esc(item.label)}</span></div>
-                <div class="analytics-level-tile-val">${item.count} câu (${item.percent}%)</div>
-                <div class="analytics-level-tile-sub">${esc(String(round2(item.points ?? 0)))} điểm</div>
+                <div class="analytics-level-tile-val">${item.count} câu (${formatViNumber(item.percent ?? 0, 1)}%)</div>
+                <div class="analytics-level-tile-sub">${esc(formatViNumber(round2(item.points ?? 0), 2))} điểm</div>
               </div>`;
             })
             .join('')}
@@ -1057,11 +1453,11 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
           .map((item, idx) => {
             const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
             const code = LEVEL_SHORT[item.level ?? idx] || '';
-            return `<span class="analytics-legend-chip"><i style="background:${color}"></i><b>${esc(code)}</b> ${esc(item.label)}: ${item.count} câu (${item.percent}%)</span>`;
+            return `<span class="analytics-legend-chip"><i style="background:${color}"></i><b>${esc(code)}</b> ${esc(item.label)}: ${item.count} câu (${formatViNumber(item.percent ?? 0, 1)}%)</span>`;
           })
           .join('')}
       </div>
-      ${visibleTypes.length ? `<div class="analytics-type-chips">${visibleTypes.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(String(round2(t.points)))}đ` : ''}</span>`).join('')}</div>` : ''}
+      ${visibleTypes.length ? `<div class="analytics-type-chips">${visibleTypes.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(formatViNumber(round2(t.points), 2))}đ` : ''}</span>`).join('')}</div>` : ''}
     </section>
 
     <section class="analytics-section">
@@ -1073,10 +1469,12 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       ${ans.imbalanced ? '<div class="alert analytics-mini-alert">Phân bố đáp án chưa đều hoặc có chuỗi trùng đáp án dài. Cân nhắc trộn phương án khi tạo mã đề.</div>' : ''}
     </section>
 
+    <div class="analytics-two-col">${sourceCoverageHTML}${matrixBalanceHTML}</div>
+
     ${dupHTML}
 
     <section class="analytics-section">
-      <h3>Cảnh báo &amp; Gợi ý (${issues.length})</h3>
+      <h3>Cảnh báo &amp; Gợi ý (${remainingIssues.length})</h3>
       <div class="analytics-issue-list">${issueItems}</div>
     </section>
   </div>`;
@@ -1439,7 +1837,7 @@ export function renderBankPreviewDrawerHTML(item) {
       ${q.rubric
         .map(
           (r, i) =>
-            `<div class="qb-preview-opt"><b>Ý ${i + 1}:</b> ${richTextHTML(r.text || '')} (${esc(String(r.points ?? ''))} đ)</div>`,
+            `<div class="qb-preview-opt"><b>Ý ${i + 1}:</b> ${richTextHTML(r.text || '')} (${esc(r.points !== '' && r.points != null && Number.isFinite(Number(r.points)) ? formatViNumber(r.points) : String(r.points ?? ''))} đ)</div>`,
         )
         .join('')}
     </div>`;
@@ -1454,12 +1852,12 @@ export function renderBankPreviewDrawerHTML(item) {
       <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
       <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
       <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelShort)} · ${esc(levelLabel)}</span>
-      ${pts ? `<span class="qbank-badge">${esc(String(pts))} điểm</span>` : ''}
+      ${pts ? `<span class="qbank-badge">${esc(formatViNumber(pts))} điểm</span>` : ''}
     </div>
     ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
     <div class="qb-preview-section">
       <div class="qb-preview-label">Đề bài</div>
-      <div class="read-formula">${richTextHTML(q.stem || '(Chưa có nội dung)')}</div>
+      <div class="read-formula">${renderBankStemHTML(q)}</div>
       ${thumbImg ? `<div class="qbank-thumb-wrap"><img class="qbank-thumb" src="${esc(thumbImg.data)}" alt="${esc(thumbImg.caption || 'Hình câu hỏi')}"></div>` : ''}
     </div>
     ${answerBlockHTML}
@@ -1519,7 +1917,7 @@ export async function openQuestionBank(c) {
     'Ngân hàng câu hỏi thông minh',
     `<div class="qbank-modal">
       <div class="qbank-toolbar">
-        <input id="qbank-search" type="search" placeholder="Tìm nội dung, chủ đề, thẻ (hỗ trợ không dấu)…" aria-label="Tìm trong ngân hàng câu hỏi">
+        <input id="qbank-search" type="text" placeholder="Tìm câu hỏi, chủ đề, thẻ (không dấu)…" aria-label="Tìm trong ngân hàng câu hỏi">
         <button type="button" class="qbank-save-all-btn" data-action="save-all-to-bank">★ Lưu cả đề vào kho</button>
       </div>
       <div class="qbank-filters">
@@ -1624,6 +2022,13 @@ async function insertFromBank(c, itemId) {
   const res = await vipApi(`/api/question-bank/${encodeURIComponent(itemId)}/clone`, {method: 'POST'});
   const cloned = normalizeClonedBankQuestion(res?.question);
   if (!cloned) throw new Error('Không lấy được bản sao câu hỏi từ Ngân hàng.');
+  const clonedKey = bankStemKeyFromQuestion(cloned);
+  const currentExam = typeof c?.exam === 'function' ? c.exam() : activeCtx?.exam?.();
+  const existingQuestions = Array.isArray(currentExam?.questions) ? currentExam.questions : [];
+  const dupIdx =
+    clonedKey.length >= 6
+      ? existingQuestions.findIndex((eq) => bankStemKeyFromQuestion(eq) === clonedKey)
+      : -1;
   c.change('Chèn câu từ Ngân hàng câu hỏi', (e) => {
     if (!Array.isArray(e.docs)) e.docs = [];
     e.questions.push(cloned);
@@ -1633,7 +2038,12 @@ async function insertFromBank(c, itemId) {
     c.setViewMode?.('workspace');
   }
   c.setSelected?.(cloned.id);
-  c.toast('Đã chèn câu hỏi từ Ngân hàng vào đề (Ctrl+Z để hoàn tác).');
+  paintQuestionBankList();
+  c.toast(
+    dupIdx >= 0
+      ? `Đã chèn câu hỏi từ Ngân hàng vào đề (trùng nội dung với Câu ${dupIdx + 1} · Ctrl+Z để hoàn tác).`
+      : 'Đã chèn câu hỏi từ Ngân hàng vào đề (Ctrl+Z để hoàn tác).'
+  );
   return cloned;
 }
 
@@ -1888,6 +2298,36 @@ function collectStudentAllowlistCorpus(exam) {
   return chunks.join(' \n ');
 }
 
+function extractAuditTextChunks(value, out = [], depth = 0) {
+  if (value == null || depth > 5) return out;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed) out.push(trimmed);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) extractAuditTextChunks(item, out, depth + 1);
+    return out;
+  }
+  if (typeof value === 'object') {
+    if (value.type === 'doc' && Array.isArray(value.content)) {
+      const plain = String(documentPlain(value) || '').trim();
+      if (plain) out.push(plain);
+      return out;
+    }
+    for (const key of ['text', 'content', 'body', 'message', 'reason', 'explanation', 'solution', 'summary', 'note', 'comment', 'criterion', 'step', 'quote', 'answer', 'answerText']) {
+      if (value[key] != null) extractAuditTextChunks(value[key], out, depth + 1);
+    }
+    if (value.richDoc) extractAuditTextChunks(value.richDoc, out, depth + 1);
+    if (value.optionVerdicts && typeof value.optionVerdicts === 'object') {
+      extractAuditTextChunks(Object.values(value.optionVerdicts), out, depth + 1);
+    }
+    if (Array.isArray(value.issues)) extractAuditTextChunks(value.issues, out, depth + 1);
+    if (Array.isArray(value.steps)) extractAuditTextChunks(value.steps, out, depth + 1);
+  }
+  return out;
+}
+
 export function redactExamForStudent(exam) {
   if (!exam || typeof exam !== 'object') return {questions: []};
   const cleaned = clone(exam);
@@ -1902,11 +2342,24 @@ export function redactExamForStudent(exam) {
     'secret',
     'token',
     'notes',
+    'aiNotes',
+    'aiPendingPatch',
     'draftWarnings',
+    'isDraft',
     'activeAIJob',
     'aiPlan',
     'aiClarification',
     'markingGuidance',
+    'comments',
+    'comment',
+    'teacherNote',
+    'reviewNotes',
+    'graderNote',
+    'answerKey',
+    'solutionSteps',
+    'solutionStepsDoc',
+    'solutionDoc',
+    'independentCheck',
   ]) {
     delete cleaned[secretKey];
   }
@@ -1922,6 +2375,10 @@ export function redactExamForStudent(exam) {
         'explanationDoc',
         'rubric',
         'solution',
+        'solutionSteps',
+        'solutionStepsDoc',
+        'solutionDoc',
+        'independentCheck',
         'evidence',
         'check',
         'approval',
@@ -1929,6 +2386,21 @@ export function redactExamForStudent(exam) {
         'generated',
         'notes',
         'aiNotes',
+        'aiPendingPatch',
+        'aiPlan',
+        'aiClarification',
+        'activeAIJob',
+        'markingGuidance',
+        'comments',
+        'comment',
+        'teacherNote',
+        'reviewNotes',
+        'graderNote',
+        'draftWarnings',
+        'isDraft',
+        'answerKey',
+        'answerOriginal',
+        'answerReview',
       ]) {
         delete q[key];
       }
@@ -1951,7 +2423,7 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
     }
 
     if (
-      /class\s*=\s*["'][^"']*\b(?:is-correct-option|is-correct|question-draft-note|draft-banner|rubric-title|rubric-table|teacher-badge|is-filled)\b/i.test(
+      /class\s*=\s*["'][^"']*\b(?:is-correct-option|is-correct|question-draft-note|draft-banner|rubric-title|rubric-table|teacher-badge|is-filled|dual-solution-grid|dual-solution-col|solution-steps|solution-short-view|teacher-note|grader-note|q-matrix-bar|q-more-actions)\b/i.test(
         raw,
       )
     ) {
@@ -1961,7 +2433,7 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
       violations.push('Phát hiện ô tô sẵn đáp án trong bản học sinh.');
     }
     if (
-      /<b[^>]*>\s*(?:Lời giải tham khảo|Hướng dẫn giải|Hướng dẫn chấm|Đáp án lưu:|Đáp án\s+(?:[A-F]\b|Đúng|Sai|Chưa nhập đáp án|[0-9]+(?:[.,/][0-9]+)?))/i.test(
+      /<b[^>]*>\s*(?:Lời giải tham khảo|Hướng dẫn giải|Hướng dẫn chấm|Đáp án lưu:|Giải từng bước:|Đáp án\s+(?:[A-F]\b|Đúng|Sai|Chưa nhập đáp án|[0-9]+(?:[.,/][0-9]+)?))/i.test(
         raw,
       )
     ) {
@@ -1978,6 +2450,16 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
       'BẢN NHÁP — CẦN RÀ SOÁT TRƯỚC KHI PHÁT',
       'Giáo viên đã duyệt bản hiện tại.',
       'Chưa được giáo viên duyệt bản hiện tại.',
+      'Đối chiếu giải độc lập',
+      'Lời giải người ra đề',
+      'Giải từng bước:',
+      'Bản nháp do thầy cô biên soạn',
+      'VÍ DỤ MẪU',
+      'Ghi chú chấm',
+      'Ghi chú giáo viên',
+      'Đề mẫu dùng để trải nghiệm',
+      'Ngữ liệu tự soạn minh họa',
+      'Ngữ liệu chưa duyệt',
     ];
     for (const phrase of forbiddenPhrases) {
       if (plainNorm.includes(normalizeAuditText(phrase))) {
@@ -1986,7 +2468,7 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
     }
 
     if (
-      /(?:^|\n)\s*(?:Lời giải tham khảo|Hướng dẫn chấm|Hướng dẫn giải|Đáp án lưu:)/im.test(plainText) ||
+      /(?:^|\n)\s*(?:Lời giải tham khảo|Hướng dẫn chấm|Hướng dẫn giải|Đáp án lưu:|Giải từng bước:)/im.test(plainText) ||
       /(?:^|\n)\s*Đáp án\s+(?:[A-F]\b(?:\s*\(|[.:]|$)|Đúng\b|Sai\b|lưu:|chưa nhập)/im.test(plainText)
     ) {
       violations.push('Xuất hiện dòng đáp án hoặc hướng dẫn chấm trong bản học sinh.');
@@ -1994,6 +2476,16 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
 
     if (exam && Array.isArray(exam.questions)) {
       const allowCorpus = collectStudentAllowlistCorpus(exam);
+      const hasChunkLeak = (value, minLen = 6) => {
+        const chunks = extractAuditTextChunks(value);
+        for (const chunk of chunks) {
+          const norm = normalizeAuditText(chunk);
+          if (norm.length >= minLen && !allowCorpus.includes(norm) && plainNorm.includes(norm)) {
+            return true;
+          }
+        }
+        return false;
+      };
       exam.questions.forEach((q, idx) => {
         if (!q || typeof q !== 'object') return;
         const expText = q.explanation || (q.explanationDoc ? documentPlain(q.explanationDoc) : '');
@@ -2004,6 +2496,34 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
         const solNorm = normalizeAuditText(q.solution || '');
         if (solNorm.length >= 6 && !allowCorpus.includes(solNorm) && plainNorm.includes(solNorm)) {
           violations.push(`Lộ lời giải của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        if (hasChunkLeak([q.solutionSteps, q.solutionStepsDoc, q.solutionDoc], 6)) {
+          violations.push(`Lộ lời giải từng bước của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        if (q.independentCheck && hasChunkLeak(q.independentCheck, 6)) {
+          violations.push(`Lộ kết quả đối chiếu giải độc lập của Câu ${idx + 1} trong bản xuất học sinh.`);
+        }
+        if (
+          hasChunkLeak(
+            [
+              q.comments,
+              q.comment,
+              q.teacherNote,
+              q.reviewNotes,
+              q.graderNote,
+              q.notes,
+              q.aiNotes,
+              q.draftWarnings,
+              q.markingGuidance,
+              q.aiPendingPatch,
+              q.aiPlan,
+              q.aiClarification,
+              q.answerKey,
+            ],
+            6,
+          )
+        ) {
+          violations.push(`Lộ ghi chú giáo viên hoặc bản nháp của Câu ${idx + 1} trong bản xuất học sinh.`);
         }
         for (const step of Array.isArray(q.rubric) ? q.rubric : []) {
           const stepRaw =
@@ -2041,6 +2561,28 @@ export function auditExportOutputByRole(htmlContent, exam = null, {role = 'stude
           violations.push('Lộ nội dung hội thoại trợ lý trong bản xuất học sinh.');
           break;
         }
+      }
+      if (
+        hasChunkLeak(
+          [
+            exam.comments,
+            exam.comment,
+            exam.teacherNote,
+            exam.reviewNotes,
+            exam.graderNote,
+            exam.notes,
+            exam.aiNotes,
+            exam.draftWarnings,
+            exam.markingGuidance,
+            exam.aiPendingPatch,
+            exam.aiPlan,
+            exam.aiClarification,
+            exam.answerKey,
+          ],
+          6,
+        )
+      ) {
+        violations.push('Lộ ghi chú giáo viên hoặc dữ liệu nội bộ trong bản xuất học sinh.');
       }
     }
   } else {
@@ -2156,18 +2698,40 @@ export async function jumpToIssueQuestion(c, node) {
   return true;
 }
 
+function readExportVariantFromDom() {
+  if (typeof document === 'undefined') return null;
+  const codeEl = document.querySelector('#export-variant-code');
+  const rawCode = codeEl?.value;
+  if (rawCode === undefined || rawCode === null || rawCode === '') return null;
+  const offset = Number(rawCode);
+  if (!Number.isInteger(offset) || offset < 0) return null;
+  const checked = [...document.querySelectorAll('#export-variants input[data-kind]:checked')];
+  if (checked.length < 2) return null;
+  const unitCount = new Set(checked.map((el) => el.dataset.unit || el.value).filter(Boolean)).size;
+  if (unitCount < 2) return null;
+  const shuffleEl = document.querySelector('#export-shuffle-options');
+  return {
+    questionIds: checked.map((el) => el.value).filter(Boolean),
+    shuffleOptions: Boolean(shuffleEl?.checked && !shuffleEl.disabled),
+    offset,
+  };
+}
+
 export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {}) {
   const isTeacher = Boolean(teacher);
   const rawExam = clone(c.exam());
   const payloadExam = isTeacher ? rawExam : redactExamForStudent(rawExam);
+  const variant = typeof c?.getExportVariant === 'function' ? c.getExportVariant() : readExportVariantFromDom();
   const codeSelect = typeof document !== 'undefined' ? document.querySelector('#export-variant-code') : null;
   const rawCode = codeSelect?.value;
   const parsedCode = rawCode !== undefined && rawCode !== '' ? Number(rawCode) : NaN;
-  const variantCode = Number.isFinite(parsedCode) ? String(101 + parsedCode) : '101';
+  const fallbackOffset = variant && Number.isInteger(variant.offset) && variant.offset >= 0 ? variant.offset : NaN;
+  const resolvedOffset = Number.isFinite(parsedCode) ? parsedCode : fallbackOffset;
+  const variantCode = Number.isFinite(resolvedOffset) ? String(101 + resolvedOffset) : '101';
 
   const result = await vipApi('/api/exports/omr-sheet', {
     method: 'POST',
-    body: {exam: payloadExam, teacher: isTeacher, variantCode, format},
+    body: {exam: payloadExam, teacher: isTeacher, variantCode, format, ...(variant ? {variant} : {})},
   });
 
   if (format === 'pdf') {

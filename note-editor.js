@@ -15,6 +15,10 @@ const highlightCode=Extension.create({
  }}})];}
 });
 
+export function noteContentFromText(text){
+ return {type:'doc',content:String(text||'').split('\n').map(line=>({type:'paragraph',...(line?{content:[{type:'text',text:line}]}:{})}))};
+}
+
 export function createNoteEditor(element,doc,onUpdate,toolbar){
  const content=doc.noteDoc||{type:'doc',content:String(doc.text||'').split('\n').map(text=>({type:'paragraph',...(text?{content:[{type:'text',text}]}:{})}))};
  const editor=new Editor({element,extensions:[StarterKit,highlightCode],content,editorProps:{attributes:{'aria-label':'Nội dung ghi chú',role:'textbox','aria-multiline':'true'}},onUpdate:()=>onUpdate()});

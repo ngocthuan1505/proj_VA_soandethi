@@ -17,6 +17,26 @@ from mach_backend.team_workspace import create_team_app
 KEY = "sk-fake-server-key-only-for-tests"
 
 
+@pytest.mark.parametrize("channels", [(), ("deepseek",), ("gemini",), ("deepseek", "gemini")])
+def test_first_launch_keeps_configured_fallback_channels_eligible(tmp_path, monkeypatch, channels):
+    from mach_backend.workspace_agent import AgentGeneration
+
+    monkeypatch.setattr(AgentGeneration, "agy_available", property(lambda _: True))
+    monkeypatch.setattr(poc_connections.LocalConnectionStore, "load", lambda _: None)
+    for var in ("MACH_SECRETS_FILE", "AI_GATEWAY_API_KEY", "PYTEST_CURRENT_TEST"):
+        monkeypatch.delenv(var, raising=False)
+    fake_config = {}
+    if "deepseek" in channels:
+        fake_config["gatewayApiKey"] = KEY
+    if "gemini" in channels:
+        fake_config["geminiKeys"] = ("test-gemini-key",)
+    monkeypatch.setattr(poc_connections, "load_local_secrets_env", lambda *a, **k: fake_config)
+
+    provider = create_app(tmp_path).state.provider
+    assert (provider.provider_name == "agy") == (not channels)
+    assert provider.fixed_router_enabled
+
+
 def test_explicit_backend_file_overrides_saved_connection_without_writing_secrets(
     tmp_path, monkeypatch
 ):

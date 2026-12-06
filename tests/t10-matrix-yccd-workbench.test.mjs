@@ -595,8 +595,10 @@ test('t10 · Chrome E2E: #teaching-tools 4 mẫu -> Bàn soạn Khớp ma trận
   const rowCount = await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count();
   assert.equal(rowCount, 7, 'Mẫu CV 7991 phải có đủ 7 ô trong bảng Khớp ma trận & YCCĐ');
 
-  // 3) Bấm nút Bù ô trên dòng don-dieu-b -> mở hộp thoại xem trước duyệt
+  // 3) Bấm nút Bù ô trên dòng don-dieu-b -> xác nhận cho phép gửi AI (Vòng 21) -> mở hộp thoại xem trước duyệt
   await page.click('#workbench-alignment-panel tr[data-cell-id="don-dieu-b"] [data-action="matrix-fill-cell"]');
+  await page.waitForSelector('#dialog[open] [data-action="confirm-matrix-ai-consent"]', {timeout: 15000});
+  await page.click('#dialog[open] [data-action="confirm-matrix-ai-consent"]');
   await page.waitForSelector('.matrix-approval-modal', {timeout: 15000});
   const modalText = await page.locator('.matrix-approval-modal').innerText();
   assert.match(modalText, /Gemini Flash/);

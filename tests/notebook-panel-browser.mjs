@@ -1,89 +1,398 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {mkdtemp} from 'node:fs/promises';
+import {mkdir, mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {sample} from '../core.js';
-import {dependency,chromePath} from '../runtime.mjs';
-const root=fileURLToPath(new URL('../',import.meta.url));
-const data=await mkdtemp(path.join(os.tmpdir(),'examaker-lim-'));
-const port=48000+Math.floor(Math.random()*1000),base=`http://127.0.0.1:${port}`;
-const server=spawn(path.join(root,'backend/.venv/Scripts/python.exe'),['-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:data,PYTHONDONTWRITEBYTECODE:'1'},stdio:'ignore',windowsHide:true});
+import {blank} from '../core.js';
+import {chromePath, dependency} from '../runtime.mjs';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
+
+const data = await mkdtemp(path.join(os.tmpdir(), 'soande-ui07-'));
+const artifacts = process.env.QA_SCREENSHOT_DIR || data;
+await mkdir(artifacts, {recursive: true});
+const server = await startWorkspaceServer(data);
 let browser;
-try{
- for(let i=0;i<100;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,150));}
- browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
- const page=await browser.newPage({viewport:{width:1440,height:1100}}),errors=[];
- page.on('pageerror',e=>errors.push(e.message));
- const exam=sample('Toán'),q=exam.questions[0];exam.questions=[q];q.rule=null;
- q.stem='Tìm tiệm cận ngang của đồ thị hàm số $y=\\frac{2x-1}{x+3}$.';
- q.type='truefalse';q.truthValues=[true,true,false,false];
- q.options=['a) Hàm số có tiệm cận ngang $y=2$.','b) Hàm số xác định khi $x\\ne-3$.','Giới hạn bằng $0$.','d) Đồ thị không có tiệm cận.'];delete q.optionDocs;
- q.explanation='Đường tiệm cận ngang là $y=2$.';
- q.solutionSteps=[
-  'Xác định điều kiện và phương pháp: Hàm số xác định khi $x\\ne-3$. Xét giới hạn tại hai phía vô cực để tìm tiệm cận ngang.',
-  'Tính giới hạn khi $x\\to+\\infty$: Chia cả tử thức và mẫu thức cho $x$, ta được $\\lim_{x\\to+\\infty}\\frac{2x-1}{x+3}=\\lim_{x\\to+\\infty}\\frac{2-\\frac{1}{x}}{1+\\frac{3}{x}}=2$.',
-  'Tính giới hạn khi $x\\to-\\infty$: Tương tự, $\\lim_{x\\to-\\infty}\\frac{2x-1}{x+3}=2$.',
-  'Đối chiếu và kết luận: Cả hai giới hạn đều bằng $2$, nên đồ thị có đường tiệm cận ngang $y=2$.'
- ];delete q.solutionStepsDoc;delete q.explanationDoc;
- const seed=await fetch(base+'/api/kv',{method:'PUT',headers:{'Content-Type':'application/json',Origin:base},body:JSON.stringify({key:'state',value:{exams:[exam],current:exam.id,prefs:[]}})});
- assert.ok(seed.ok,await seed.text());
- await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
- await page.getByRole('button',{name:'＋ Tạo ghi chú',exact:true}).click();
- await page.locator('.notebook-note-body .tiptap').fill('Nội dung nguồn ghi chú thử nghiệm');
- const editor=page.locator('.notebook-note-body .tiptap');
- await editor.press('Control+a');await page.locator('.notebook-note').getByRole('button',{name:'In đậm',exact:true}).click();
- assert.equal(await editor.locator('strong').count(),1);
- await editor.press('ArrowRight');await editor.press('Enter');
- await page.locator('.notebook-note').getByRole('button',{name:'Khối code',exact:true}).click();await editor.pressSequentially('const value = 42;');
- assert.equal(await editor.locator('pre').count(),1);assert.ok(await editor.locator('.note-code-keyword').count());
- await page.locator('.notebook-note').getByRole('button',{name:'Hoàn tác',exact:true}).click();await page.locator('.notebook-note').getByRole('button',{name:'Làm lại',exact:true}).click();
- await page.locator('.notebook-note-title').fill('Ghi chú kiểm tra');
- assert.equal(await page.locator('[data-note-saving]').innerText(),'Saving…');
- await page.waitForFunction(()=>document.querySelector('[data-note-saving]')?.textContent==='Saving ✓');
- const geometry=await page.locator('.notebook-note').evaluate(n=>({top:n.getBoundingClientRect().top,toolbar:document.querySelector('.workspace').getBoundingClientRect().top}));assert.ok(geometry.top>geometry.toolbar);
- const fit=await page.evaluate(()=>({paper:document.querySelector('.paper').getBoundingClientRect().right,note:document.querySelector('.notebook-note').getBoundingClientRect().left}));assert.ok(fit.paper<=fit.note,JSON.stringify(fit));
- await page.locator('.notebook-note [data-note-style]').click();await page.locator('.app-select-menu').waitFor();assert.ok(await page.locator('.app-select-menu button').count()>=7);await page.locator('.app-select-menu button').filter({hasText:'Tiêu đề 2'}).click();assert.equal(await editor.locator('h2').count(),1);
- await page.screenshot({path:path.join(data,'note-paper-fit.png')});
 
- await page.getByRole('button',{name:'Đóng ghi chú',exact:true}).click();
- await page.locator('[data-note-source]').last().check();
- await page.reload();await page.locator('.paper').waitFor();
- assert.ok(await page.locator('[data-note-source]').last().isChecked());
- await page.locator('[data-note-open]').last().click();
- assert.ok((await page.locator('.notebook-note-body .tiptap').innerText()).includes('Nội dung nguồn ghi chú thử nghiệm'));assert.equal(await page.locator('.notebook-note-body .tiptap strong').count(),1);assert.equal(await page.locator('.notebook-note-body .tiptap h2').count(),1);
- assert.equal(await page.locator('.notebook-note-title').inputValue(),'Ghi chú kiểm tra');
- assert.equal(await page.locator('.chat-compose [data-action="import-doc"]').count(),0);
- await page.getByRole('button',{name:'Đóng ghi chú',exact:true}).click();
- await page.locator('[data-note-all]').check();assert.ok(await page.locator('[data-note-all]').isChecked());
- await page.getByRole('button',{name:'＋ Tạo ghi chú',exact:true}).click();
- await page.getByRole('button',{name:'Đóng ghi chú',exact:true}).click();
- assert.ok(!await page.locator('[data-note-all]').isChecked());
- await page.locator('[data-note-open]').filter({hasText:'Ghi chú mới'}).locator('..').locator('[data-note-source]').check();
- assert.ok(await page.locator('[data-note-all]').isChecked());
- await page.locator('.notebook-sort summary').click();await page.locator('[data-note-sort=title]').click();assert.equal(await page.locator('[data-note-sort=title]').getAttribute('aria-pressed'),'true');
- const docRow=page.locator('.notebook-source-row').filter({has:page.locator('[data-action="source"]')}).first();
- await docRow.locator('summary').click();await page.locator('.sidebar-title').click();assert.equal(await docRow.locator('details').getAttribute('open'),null);await docRow.locator('summary').click();
- page.once('dialog',d=>d.accept('Tài liệu có tiêu đề rất dài để kiểm tra hiển thị đầy đủ ở thanh nguồn bên trái'));
- await docRow.locator('[data-source-rename]').click();
- assert.ok(await page.locator('.notebook-source-name').filter({hasText:'Tài liệu có tiêu đề rất dài'}).count());
- const empty=page.locator('.notebook-source-row').filter({has:page.locator('[data-note-open]').filter({hasText:'Ghi chú mới'})}).first();
- await empty.locator('summary').click();await empty.locator('[data-source-delete]').click();await page.locator('[data-source-delete-confirm]').click();
- assert.equal(await page.locator('[data-note-source]:disabled').count(),0);
- const note=page.locator('.notebook-source-row').filter({has:page.locator('[data-note-open]')}).first();await note.locator('summary').click();
- assert.equal(await note.locator('[data-source-delete] svg').count(),1);
- await note.locator('[data-source-export]').click();
- assert.ok(await page.locator('.notebook-source-name').filter({hasText:'Ghi chú kiểm tra · Tài liệu'}).count());
- assert.ok(await page.locator('[data-note-open]').count());
+function buildSeedState() {
+  const filler = Array.from({length: 10}, (_, i) => `Dòng dẫn nhập ${i + 1}: Hệ thức lượng trong tam giác phẳng.`).join('\n');
+  const mainDoc = {
+    id: 'ui07-doc-primary',
+    name: 'Bài giảng Hình học 10 (nguồn chính).docx',
+    kind: 'text',
+    version: 1,
+    pages: [
+      {number: 1, text: 'Trang 1: Tổng quan chương hệ thức lượng.'},
+      {
+        number: 2,
+        text: `${filler}\nĐịnh lí côsin nêu rằng a² = b² + c² - 2bc cos A cho mọi tam giác ABC.\nGhi chú: Áp dụng trực tiếp khi biết hai cạnh và góc xen giữa.`,
+      },
+    ],
+    text: 'Bài giảng Hình học 10.',
+  };
+  const commDoc = {
+    id: 'ui07-doc-comm',
+    name: 'Đề cộng đồng · Hệ thức lượng Toán 10',
+    kind: 'text',
+    communityToken: 'tok-ui07-comm',
+    sourceOrigin: 'community',
+    version: 1,
+    pages: [{number: 1, text: 'Câu 1 cộng đồng: Công thức Heron tính diện tích tam giác khi biết độ dài ba cạnh a, b, c.'}],
+    text: 'Câu 1 cộng đồng: Công thức Heron tính diện tích tam giác khi biết độ dài ba cạnh a, b, c.',
+  };
 
- for(const theme of ['light','dark']){
-  await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
-  const layout=await page.locator('.notebook-sources').evaluate(n=>({display:getComputedStyle(n.querySelector('.notebook-actions')).display,row:getComputedStyle(n.querySelector('.notebook-source-row')).display,overflow:n.scrollWidth>n.clientWidth+1,padding:parseFloat(getComputedStyle(n).paddingLeft)}));
-  assert.equal(layout.display,'grid');assert.equal(layout.row,'flex');assert.equal(layout.overflow,false);assert.ok(layout.padding>=12);
- }
- await page.screenshot({path:path.join(data,'notebook-layout.png')});
- console.log('Ảnh kiểm tra: '+path.join(data,'notebook-layout.png'));
- assert.deepEqual(errors,[]);
- console.log('PASS: tạo/sửa/lưu ghi chú, chọn nguồn, tải lại giữ nội dung; chat gọn.');
-}finally{await browser?.close();server.kill();}
+  const examA = Object.assign(blank('Toán'), {
+    id: 'ui07-exam-a',
+    revision: 1,
+    title: 'Đề A · Chọn nhiều nguồn UI07',
+    subject: 'Toán',
+    grade: '10',
+    minutes: 45,
+    layout: {font: 'Times New Roman', fontSize: 15},
+    docs: [mainDoc, commDoc],
+    assistantSources: [],
+    assistantSourcePages: {},
+    chat: [
+      {
+        role: 'user',
+        text: 'Tóm tắt 2 công thức chính từ các nguồn đã chọn.',
+        sources: [
+          {id: mainDoc.id, name: mainDoc.name, version: 1, kind: 'text', group: 'primary'},
+          {id: commDoc.id, name: commDoc.name, version: 1, kind: 'text', group: 'supplementary'},
+        ],
+      },
+      {
+        role: 'assistant',
+        text: 'Định lí côsin dùng để tính cạnh còn lại [1], còn công thức Heron dùng để tính diện tích từ ba cạnh [2].',
+        citations: [
+          {
+            index: 1,
+            sourceId: mainDoc.id,
+            sourceVersion: 1,
+            page: 2,
+            section: 'Trang 2 · Định lí côsin',
+            excerpt: 'Định lí côsin nêu rằng a² = b² + c² - 2bc cos A cho mọi tam giác ABC.',
+          },
+          {
+            index: 2,
+            sourceId: commDoc.id,
+            sourceVersion: 1,
+            page: 1,
+            section: 'Câu 1 cộng đồng',
+            excerpt: 'Công thức Heron tính diện tích tam giác khi biết độ dài ba cạnh a, b, c.',
+          },
+        ],
+      },
+    ],
+    questions: [
+      {
+        id: 'ui07-q-1',
+        v: 1,
+        type: 'mcq',
+        stem: 'Trong tam giác ABC, công thức nào là định lí côsin?',
+        options: ['a² = b² + c² - 2bc cos A', 'a² = b² + c²', 'a = b + c', 'S = abc'],
+        answer: 0,
+        answerKnown: true,
+        points: 10,
+        explanation: 'Theo định lí côsin.',
+        topic: 'Hệ thức lượng',
+        level: 0,
+        source: {docId: mainDoc.id, version: 1, page: 2, location: 'Trang 2 · Định lí côsin'},
+        check: null,
+      },
+    ],
+  });
+
+  const examB = Object.assign(blank('Vật lí'), {
+    id: 'ui07-exam-b',
+    revision: 1,
+    title: 'Đề B · Cô lập bộ nguồn',
+    subject: 'Vật lí',
+    grade: '10',
+    minutes: 45,
+    layout: {font: 'Times New Roman', fontSize: 15},
+    docs: [],
+    assistantSources: [],
+    assistantSourcePages: {},
+    chat: [],
+    questions: [
+      {
+        id: 'ui07-qb-1',
+        v: 1,
+        type: 'mcq',
+        stem: 'Đơn vị lực trong hệ SI là gì?',
+        options: ['N', 'J', 'W', 'Pa'],
+        answer: 0,
+        answerKnown: true,
+        points: 10,
+        explanation: 'Đơn vị lực là Newton (N).',
+        topic: 'Động lực học',
+        level: 0,
+        source: null,
+        check: null,
+      },
+    ],
+  });
+
+  return {current: examA.id, exams: [examA, examB], prefs: [], trash: []};
+}
+
+try {
+  const seed = buildSeedState();
+  browser = await dependency('playwright-core').chromium.launch({
+    headless: true,
+    executablePath: chromePath(),
+  });
+  const context = await browser.newContext({viewport: {width: 1280, height: 720}});
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on('console', msg => { if (msg.type() === 'error') { consoleErrors.push(msg.text()); console.error('CONSOLE_ERR:', msg.text()); } });
+  page.on('pageerror', err => { pageErrors.push(err.message); console.error('PAGE_ERR:', err.message); });
+
+  const saved = await (await page.request.get(`${server.base}/api/kv?key=state`)).json();
+  const write = await page.request.put(`${server.base}/api/kv`, {
+    headers: {Origin: server.base, 'If-Match': String(saved.revision ?? 0)},
+    data: {key: 'state', value: {version: 1, ...seed}},
+  });
+  assert.ok(write.ok(), `Seed state thất bại: ${await write.text()}`);
+
+  await page.goto(`${server.base}/?view=workspace`, {waitUntil: 'networkidle'});
+  await page.locator('.paper .question').first().waitFor();
+
+  // 1. Mặc định sourceTab = false (vào bàn soạn mở Mục lục, KHÔNG tự mở tab Nguồn)
+  const initialTabs = await page.evaluate(() => ({
+    outlineVisible: !document.querySelector('.sidebar .side-content')?.hidden,
+    notebookHidden: Boolean(document.querySelector('.sidebar .notebook-sources')?.hidden),
+    tabPressed: document.querySelector('[data-notebook-tab]')?.getAttribute('aria-pressed'),
+  }));
+  assert.deepEqual(initialTabs, {outlineVisible: false, notebookHidden: false, tabPressed: 'true'}, 'Mặc định mở tab Nguồn của nhánh NotebookLM');
+
+  // Mở trợ lý -> kiểm 0 nguồn + giữ nguyên .quick-chip-btn + nút Chọn nguồn rõ ràng
+  if (!(await page.locator('aside.assistant.open').count())) {
+    await page.locator('[data-action="toggle-ai"]').first().click();
+  }
+  await page.locator('[data-notebook-chat-count][data-count="0"]').waitFor({state: 'visible', timeout: 3000});
+  assert.equal(await page.locator('.compose-box .quick-chip-btn').count(),0,'Không khôi phục các mẫu lệnh trùng trong ô nhập');
+
+  // Bấm "Chọn nguồn" ngay trước khung chat -> tự mở tab Nguồn ở cột trái
+  await page.locator('[data-notebook-chat-count] [data-action="notebook-choose-source"]').click();
+  await page.locator('.notebook-sources:not([hidden])').waitFor({timeout: 3000});
+
+  // All sources share one list, without group headings.
+  assert.equal(await page.locator('.notebook-source-list > .notebook-source-row').count(), 2);
+  assert.equal(await page.locator('.notebook-group-title').count(), 0);
+
+  // 2. Thử 0 -> 1 -> 2 nguồn bằng bàn phím (Space) và nút Chọn tất cả / Bỏ chọn
+  const primaryCb = page.locator('[data-note-source="ui07-doc-primary"]');
+  await primaryCb.focus();
+  await page.keyboard.press('Space');
+  await page.locator('[data-notebook-chat-count][data-count="1"]').waitFor({timeout: 3000});
+  assert.equal(await page.locator('[data-notebook-count]').getAttribute('data-used'), '1');
+
+  await page.locator('[data-note-all]').check();
+  await page.locator('[data-notebook-chat-count][data-count="2"]').waitFor({timeout: 3000});
+  assert.equal(await page.locator('[data-notebook-count]').getAttribute('data-used'), '2');
+
+  const shotLight = path.join(artifacts, 'ui07-notebook-light-1280.png');
+  await page.screenshot({path: shotLight});
+
+  // 3. Cô lập Đề A (2 nguồn) -> Đề B (0 nguồn) -> quay lại Đề A (vẫn 2 nguồn)
+  await page.locator('[data-action="library"]').first().click();
+  await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-b"]').waitFor({timeout: 4000});
+  await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-b"]').click();
+  await page.locator('[data-q="ui07-qb-1"]').waitFor({timeout: 4000});
+  assert.equal(await page.locator('[data-notebook-chat-count]').getAttribute('data-exam-id'), 'ui07-exam-b');
+  assert.equal(await page.locator('[data-notebook-chat-count]').getAttribute('data-count'), '0');
+  assert.equal(await page.locator('.notebook-empty').count(), 1);
+
+  await page.locator('[data-action="library"]').first().click();
+  await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-a"]').waitFor({timeout: 4000});
+  await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-a"]').click();
+  await page.locator('[data-q="ui07-q-1"]').waitFor({timeout: 4000});
+  assert.equal(await page.locator('[data-notebook-chat-count]').getAttribute('data-exam-id'), 'ui07-exam-a');
+  assert.equal(await page.locator('[data-notebook-chat-count]').getAttribute('data-count'), '2');
+
+  // 4. Kiểm tra mốc [1], [2] trong câu trả lời trợ lý (Chế độ Tối + mở đúng đoạn nguồn qua UI05)
+  await page.evaluate(() => {
+    localStorage.setItem('mach-theme', 'dark');
+    document.documentElement.dataset.theme = 'dark';
+  });
+  const m1 = page.locator('.assistant-body .chat-citation-marker[data-marker="1"]').first();
+  const m2 = page.locator('.assistant-body .chat-citation-marker[data-marker="2"]').first();
+  await m1.waitFor({state: 'visible', timeout: 3000});
+  await m2.waitFor({state: 'visible', timeout: 3000});
+
+  // Kích hoạt [1] bằng bàn phím Enter -> popover UI05 mở đúng trích dẫn nguồn 1
+  await m1.focus();
+  await page.keyboard.press('Enter');
+  const pop = page.locator('.citation-popover');
+  await pop.waitFor({state: 'visible', timeout: 3000});
+  const pop1Text = await pop.textContent();
+  assert.ok(pop1Text?.includes('Định lí côsin'), pop1Text);
+  const shotChatCitDark = path.join(artifacts, 'ui07-chat-citation-dark-1280.png');
+  await page.screenshot({path: shotChatCitDark});
+
+  // Bấm "Xem nguồn" trong popover -> mở đúng Trang 2 có <mark id="citation-jump-target">
+  await pop.locator('[data-action="citation-open-source"]').click();
+  await page.locator('#dialog[open] #citation-jump-target').waitFor({timeout: 5000});
+  const jump1 = await page.evaluate(() => ({
+    page: document.querySelector('#dialog[open] .source-jump-bar')?.dataset?.sourceActivePage,
+    mark: document.querySelector('#dialog[open] #citation-jump-target')?.textContent?.trim(),
+  }));
+  assert.equal(jump1.page, '2');
+  assert.ok(jump1.mark?.includes('Định lí côsin'), JSON.stringify(jump1));
+  await page.evaluate(() => document.querySelector('#dialog')?.close());
+
+  // Bấm [2] -> popover mở đúng Đề cộng đồng -> Escape đóng và trả focus về [2]
+  await m2.click();
+  await pop.waitFor({state: 'visible', timeout: 3000});
+  assert.ok((await pop.textContent())?.includes('Heron'));
+  await page.keyboard.press('Escape');
+  await pop.waitFor({state: 'hidden', timeout: 2000});
+  const focusBackM2 = await page.evaluate(() => document.activeElement?.dataset?.marker === '2');
+  assert.equal(focusBackM2, true, 'Escape phải trả focus về mốc [2]');
+
+  // 5. Tạo, sửa, lưu ghi chú nguồn -> kiểm cửa sổ nổi trên .assistant (1280x720 & 768x720) -> chọn làm nguồn -> tải lại
+  await page.locator('[data-note-new]').click();
+  await page.locator('.notebook-note').waitFor({state: 'visible', timeout: 3000});
+  assert.equal(await page.locator('.notebook-source-row [data-note-source]').last().isEnabled(), true,
+    'Ghi chú mới phải có thể được đánh dấu làm nguồn');
+  for (const [nw, nh] of [[1280, 720], [768, 720]]) {
+    await page.setViewportSize({width: nw, height: nh});
+    const noteReach = await page.evaluate(() => {
+      const hit = sel => {
+        const el = document.querySelector(sel);
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return Boolean(top && (el === top || el.contains(top)));
+      };
+      const note = document.querySelector('.notebook-note');
+      const r = note.getBoundingClientRect();
+      return {
+        close: hit('.notebook-note [data-note-close]'),
+        del: hit('.notebook-note [data-note-delete]'),
+        bold: hit('.notebook-note [data-note-command="bold"]'),
+        style: hit('.notebook-note [data-note-style]'),
+        withinViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+        belowToolbar: r.top >= (document.querySelector('.editor-toolbar')?.getBoundingClientRect().bottom || 0) - 1,
+      };
+    });
+    assert.deepEqual(noteReach, {close: true, del: true, bold: true, style: true, withinViewport: true, belowToolbar: true}, `Cửa sổ ghi chú bị che ở ${nw}x${nh}: ${JSON.stringify(noteReach)}`);
+  }
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.locator('.notebook-note-title').fill('Ghi chú kiểm tra UI07');
+  const noteEditor = page.locator('.notebook-note-body .tiptap');
+  await noteEditor.click();
+  await page.keyboard.type('Định lí sin và hệ quả thực tiễn');
+  await page.locator('.notebook-note [data-note-command="bold"]').click();
+  await page.keyboard.type(' in đậm');
+  await page.waitForFunction(() => document.querySelector('[data-note-saving]')?.textContent === 'Saving ✓', {timeout: 5000});
+
+  const shotNoteDark = path.join(artifacts, 'ui07-note-floating-dark-1280.png');
+  await page.screenshot({path: shotNoteDark});
+
+  // Đóng ghi chú bằng Escape -> chọn ghi chú làm nguồn (bộ đếm thành 3) -> reload
+  await page.keyboard.press('Escape');
+  await page.locator('.notebook-note').waitFor({state: 'hidden', timeout: 3000});
+  const noteRow = page.locator('.notebook-source-row').filter({hasText: 'Ghi chú kiểm tra UI07'}).first();
+  await noteRow.locator('[data-note-source]').check();
+  await page.locator('[data-notebook-chat-count][data-count="3"]').waitFor({timeout: 3000});
+  await page.waitForFunction(() => /Đã lưu/.test(document.querySelector('.saved')?.textContent || ''), {timeout: 5000});
+
+  const shotDark = path.join(artifacts, 'ui07-notebook-dark-1280.png');
+  await page.screenshot({path: shotDark});
+
+  await page.reload({waitUntil: 'networkidle'});
+  await page.locator('.paper .question').first().waitFor();
+  await page.locator('[data-notebook-tab]').click();
+  await page.locator('.notebook-sources:not([hidden])').waitFor({timeout: 3000});
+  const reloadedNoteRow = page.locator('.notebook-source-row').filter({hasText: 'Ghi chú kiểm tra UI07'}).first();
+  assert.equal(await reloadedNoteRow.locator('[data-note-source]').isChecked(), true, 'Tải lại phải giữ tick nguồn ghi chú');
+  await reloadedNoteRow.locator('[data-note-open]').click();
+  await page.locator('.notebook-note').waitFor({state: 'visible', timeout: 3000});
+  assert.equal(await page.locator('.notebook-note-title').inputValue(), 'Ghi chú kiểm tra UI07');
+  assert.ok((await page.locator('.notebook-note-body .tiptap').innerText()).includes('Định lí sin và hệ quả thực tiễn'));
+  assert.ok((await page.locator('.notebook-note-body .tiptap strong').count()) >= 1);
+  await page.locator('[data-note-close]').click();
+
+  // Bỏ chọn tất cả -> về 0 nguồn
+  await page.locator('[data-note-all]').uncheck();
+  await page.locator('[data-notebook-count][data-used="0"]').waitFor({timeout: 3000});
+
+  // 6. Kiểm tra tương phản WCAG AA (>= 4.5:1) Dark Mode trên tab Nguồn & bố cục Sáng/Tối ở 1440, 1280, 768
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(250);
+  const darkContrasts = await page.evaluate(() => {
+    const measure = sel => {
+      const node = document.querySelector(sel);
+      if (!node) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d', {willReadFrequently: true});
+      const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+      const lum = () => {
+        const rgb = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
+        const lin = Array.from(rgb, n => { const v = n / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+        return lin[0] * 0.2126 + lin[1] * 0.7152 + lin[2] * 0.0722;
+      };
+      const parents = [];
+      for (let el = node; el; el = el.parentElement) parents.unshift(el);
+      paint('#0b1220');
+      for (const p of parents) paint(getComputedStyle(p).backgroundColor);
+      const bg = lum();
+      paint(getComputedStyle(node).color);
+      const fg = lum();
+      return Number(((Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05)).toFixed(2));
+    };
+    return {
+      summary: measure('.notebook-summary'),
+      drop: measure('.notebook-drop'),
+      dropHint: measure('.notebook-drop small'),
+      groupTitle: measure('.notebook-group-title'),
+      groupCount: measure('.notebook-group-count'),
+      sourceName: measure('.notebook-source-name'),
+      badge: measure('.notebook-source-badge'),
+      rowTool: measure('.notebook-source-menu summary'),
+      chatCount: measure('.notebook-chat-count'),
+    };
+  });
+  for (const [k, ratio] of Object.entries(darkContrasts)) {
+    assert.ok(ratio !== null && ratio >= 4.5, `Dark Mode tương phản tab Nguồn không đạt WCAG AA ở ${k}: ${ratio} (${JSON.stringify(darkContrasts)})`);
+  }
+
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+    for (const [w, h] of [[1440, 900], [1280, 720], [768, 720]]) {
+      await page.setViewportSize({width: w, height: h});
+      if (w <= 1270 && !(await page.locator('.sidebar.open').count())) {
+        const toggle = page.locator('[data-action="toggle-left"]:visible').first();
+        if (await toggle.count()) await toggle.click();
+        else await page.evaluate(() => document.querySelector('.sidebar')?.classList.add('open'));
+      }
+      const layout = await page.locator('.notebook-sources').evaluate(el => {
+        const nameEl = el.querySelector('.notebook-source-name');
+        const nameRect = nameEl?.getBoundingClientRect();
+        return {
+          overflowX: el.scrollWidth > el.clientWidth + 1,
+          width: el.clientWidth,
+          nameWidth: nameRect ? Math.round(nameRect.width) : 0,
+        };
+      });
+      assert.equal(layout.overflowX, false, `Tràn ngang .notebook-sources ở ${theme} ${w}x${h}: ${JSON.stringify(layout)}`);
+      assert.ok(layout.nameWidth >= 85, `Tên nguồn bị ép quá hẹp ở ${theme} ${w}x${h}: ${JSON.stringify(layout)}`);
+    }
+  }
+
+  assert.deepEqual(consoleErrors, [], `Không được có consoleError: ${consoleErrors.join('; ')}`);
+  assert.deepEqual(pageErrors, [], `Không được có pageError: ${pageErrors.join('; ')}`);
+
+  console.log('UI07 PASS:', JSON.stringify({
+    initialTabs,
+    jump1,
+    screenshots: [shotLight, shotChatCitDark, shotDark],
+  }));
+} finally {
+  await browser?.close();
+  server.stop();
+}

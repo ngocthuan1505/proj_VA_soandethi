@@ -22,6 +22,8 @@ try{
   if(!response.ok)throw Error(await response.text());
  });
  await page.reload();await page.locator('.stem-editor .tiptap').first().waitFor();
+ const menuTimes=await page.evaluate(async()=>{const button=document.querySelector('.menu-button[data-menu="file"]'),times=[];for(let i=0;i<5;i++){const start=performance.now();button.click();await new Promise(requestAnimationFrame);if(!document.querySelector('.document-menu'))throw Error('Menu did not open by the next frame');times.push(Math.round(performance.now()-start));document.querySelector('.document-menu')?.remove();}return times;});
+ console.log('MENU_PERF '+JSON.stringify(menuTimes));
  await page.locator('.stem-editor .tiptap').first().click();
  const result=await page.evaluate(()=>{
   const count=()=>document.querySelectorAll('[data-editor-mounted="true"]').length;

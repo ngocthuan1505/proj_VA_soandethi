@@ -72,17 +72,61 @@ def _parse_sse(raw_text: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-def test_retired_rooms_do_not_open_teacher_workspace_to_lan(tmp_path):
+def test_lan_rooms_path_scoped_security_local_workspace(tmp_path, monkeypatch):
     app = create_app(tmp_path)
-    with TestClient(app, base_url="http://192.168.1.50:8000") as guest:
-        assert guest.get("/api/kv?key=state").status_code == 403
-        for path in ("/api/rooms", "/api/rooms/public/ABC123"):
-            response = guest.get(path)
-            assert response.status_code == 410
-            assert response.json()["code"] == "feature_removed"
-        response = guest.get("/phong-thi/ABC123", follow_redirects=False)
-        assert response.status_code == 303
-        assert response.headers["location"] == "/#home"
+    exam = _sample_exam()
+    lan_headers = {"Host": "192.168.1.50:8000", "Origin": "http://192.168.1.50:8000"}
+
+    with TestClient(app, headers=ORIGIN) as teacher:
+        teacher.put(
+            "/api/kv",
+            json={"key": "state", "value": {"exams": [exam], "prefs": []}},
+            headers={**ORIGIN, "If-Match": "0"},
+        ).raise_for_status()
+        retired_create = teacher.post(
+            "/api/rooms",
+            json={
+                "examId": exam["id"],
+                "title": "Phòng kiểm tra LAN",
+                "mode": "exam",
+                "durationMinutes": 30,
+                "allowLan": False,
+                "status": "open",
+            },
+        )
+        assert retired_create.status_code == 410, retired_create.text
+        assert retired_create.json()["code"] == "feature_removed"
+        retired_list = teacher.get("/api/rooms")
+        assert retired_list.status_code == 410
+        assert retired_list.json()["code"] == "feature_removed"
+
+        # Từ LAN bên ngoài: mọi route API/UI nội bộ khóa 403; route phòng thi đã gỡ (410 / 303)
+        with TestClient(app, base_url="http://192.168.1.50:8000", headers=lan_headers) as guest:
+            assert guest.get("/api/kv?key=state").status_code == 403
+            assert guest.get("/api/config").status_code == 403
+            assert guest.get("/").status_code == 403
+            assert guest.post("/api/kv", json={"key": "state", "value": {}}).status_code == 403
+            rooms_res = guest.get("/api/rooms")
+            assert rooms_res.status_code == 410
+            assert rooms_res.json()["code"] == "feature_removed"
+            pub_res = guest.get("/api/rooms/public/LAN123")
+            assert pub_res.status_code == 410
+            assert pub_res.json()["code"] == "feature_removed"
+            redir = guest.get("/phong-thi/LAN123", follow_redirects=False)
+            assert redir.status_code == 303
+            assert redir.headers["location"] == "/#home"
+
+        # Kể cả khi bật MACH_ALLOW_LAN_ROOMS=1 cũ, phòng thi không mở lại và API vẫn khóa 403
+        monkeypatch.setenv("MACH_ALLOW_LAN_ROOMS", "1")
+        with TestClient(app, base_url="http://192.168.1.50:8000", headers=lan_headers) as guest:
+            assert guest.get("/api/kv?key=state").status_code == 403
+            assert guest.get("/api/config").status_code == 403
+            pub_res = guest.get("/api/rooms/public/LAN123")
+            assert pub_res.status_code == 410
+            assert pub_res.json()["code"] == "feature_removed"
+            redir = guest.get("/phong-thi/LAN123", follow_redirects=False)
+            assert redir.status_code == 303
+            assert redir.headers["location"] == "/#home"
 
 
 def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
@@ -90,7 +134,7 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
 
     reset_shared_circuit_breaker()
     calls: list[str] = []
-    fail_mode = {"deepseek": False}
+    fail_mode = {"agy": False, "deepseek": False}
     structured_calls: list[dict] = []
 
     class FakeDeepSeek:
@@ -219,6 +263,8 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
 
             async def __call__(self, _purpose, _body):
                 calls.append("agy:agy-cli")
+                if fail_mode["agy"]:
+                    raise AIError("provider_unavailable", "AGY tạm bận.")
                 return {
                     "content": json.dumps({"message": "AGY standard sẵn sàng"}),
                     "provider": "agy",
@@ -240,8 +286,9 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
         assert done_std["modelUsed"] == "agy-cli"
         assert "AGY standard" in done_std["message"]
 
-        # 3. Failover trước token đầu khi DeepSeek trả 429 -> chuyển sang gemini_flash
+        # 3. Failover trước token đầu khi AGY bận và DeepSeek trả 429 -> chuyển sang gemini_flash
         calls.clear()
+        fail_mode["agy"] = True
         fail_mode["deepseek"] = True
         with client.stream(
             "POST",
@@ -254,8 +301,11 @@ def test_chat_stream_sse_and_pre_first_token_failover(tmp_path, monkeypatch):
         done2 = next(ev[1] for ev in events2 if ev[0] == "done")
         assert done2["message"] == "Dự phòng Gemini OK"
         assert done2["providerUsed"] == "gemini_flash"
-        assert done2["fallbackFrom"] == "deepseek_chat"
-        assert done2["attemptedProviders"] == ["deepseek_chat", "gemini_flash"]
+        assert done2["fallbackFrom"] == "agy"
+        assert done2["attemptedProviders"] == ["agy", "deepseek_chat", "gemini_flash"]
+        assert [name for name in calls if name.startswith("deepseek:")] == [
+            "deepseek:deepseek-v4.1-flash"
+        ]
         reset_shared_circuit_breaker()
 
 
@@ -645,12 +695,16 @@ def test_team_workspace_retired_rooms_and_config_sync(tmp_path, monkeypatch):
         assert cfg["deepseek"]["hasKey"] is True
         assert cfg["fixedRouter"]["timePreset"] == "deep"
 
-        # Giáo viên thành viên tạo và mở phòng thi trên Team Workspace
+        # Giáo viên thành viên lưu đề trên Team Workspace; cổng phòng thi cũ trả 410 feature_removed
         member.put(
             "/api/kv",
             json={"key": "state", "value": {"exams": [exam], "prefs": []}},
             headers={**ORIGIN, "If-Match": "0"},
         ).raise_for_status()
+        state_res = member.get("/api/kv?key=state").raise_for_status().json()
+        assert state_res["value"]["exams"][0]["id"] == exam["id"]
+        assert member.post("/api/config", json={"saveLocally": False}).status_code == 403
+
         room_res = member.post(
             "/api/rooms",
             json={
@@ -660,11 +714,17 @@ def test_team_workspace_retired_rooms_and_config_sync(tmp_path, monkeypatch):
                 "status": "open",
             },
         )
-        assert room_res.status_code == 410
+        assert room_res.status_code == 410, room_res.text
         assert room_res.json()["code"] == "feature_removed"
-        with TestClient(team_app, headers=ORIGIN) as guest:
-            assert guest.get("/api/rooms/public/ABC123").status_code == 410
-            assert guest.get("/api/kv?key=state").status_code == 401
+        assert member.get("/api/rooms").status_code == 410
+
+        with TestClient(team_app, headers=ORIGIN) as student:
+            join_res = student.post(
+                "/api/rooms/public/ABC123/join",
+                json={"studentName": "Lê Thu Hà", "studentClass": "10A3"},
+            )
+            assert join_res.status_code == 410, join_res.text
+            assert join_res.json()["code"] == "feature_removed"
 
 
 def test_ocr_selective_single_page_and_ollama_vision_fallback(tmp_path, monkeypatch):

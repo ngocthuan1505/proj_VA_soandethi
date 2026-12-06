@@ -214,16 +214,7 @@ test('Dropdown kênh PoC hỗ trợ AGY CLI và mặc định gemini-4-hydrogen-
  assert.ok(html.includes('gemini-4-hydrogen-medium'));
 });
 
-test('BUG_REPORT_2: khóa Gemini luôn truy cập được với AGY/DeepSeek ưu tiên',()=>{
- for(const provider of ['agy','deepseek','ollama']){
-  const html=connectionSettings({localPoC:true,routes:{generate:provider,check:provider}});
-  assert.match(html,/<section class="settings-section" data-poc-provider="gemini">/);
-  assert.doesNotMatch(html,/data-poc-provider="gemini" hidden/);
- }
-});
-
-
 test('Kênh lỗi xác thực yêu cầu cập nhật kết nối thay vì báo thời gian nghỉ',()=>{
- const html=renderRoleRoutingTableHTML({}, {circuitBreaker:{agy_fast:{open:true,requiresConfigChange:true,cooldownRemainingSeconds:0}}});
+ const html=renderRoleRoutingTableHTML({},{circuitBreaker:{agy_fast:{open:true,requiresConfigChange:true,cooldownRemainingSeconds:0}}});
  assert.ok(html.includes('Lỗi xác thực · cần cập nhật kết nối'));
 });

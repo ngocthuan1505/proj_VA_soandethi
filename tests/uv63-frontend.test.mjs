@@ -50,8 +50,17 @@ test('Chat gửi đủ cột và số liệu Bảng 1 kể cả khi đã bỏ ch
     data: [{label: 'Khu vực A', value: 120}, {label: 'Khu vực B', value: 240}, {label: 'Khu vực C', value: 0}],
   }, [], []);
   const table = ctx.find((item) => item.kind === 'exam-table');
-  assert.match(table.text, /Khu vực \| Số người/);
+  assert.match(table.text, /^Bảng 1\. Bảng số liệu\nMục \| Giá trị/);
   assert.match(table.text, /Khu vực A \| 120\nKhu vực B \| 240\nKhu vực C \| 0/);
+});
+
+test('Chat giữ đúng tiêu đề và đơn vị đo do giáo viên đặt', () => {
+  const ctx = buildFlexibleChatContext({
+    dataMeta: {title:'Lưu lượng nước', headers:['Trạm đo','Lưu lượng (m³/s)']},
+    data: [{label:'Trạm A', value:120}],
+  }, [], []);
+  assert.equal(ctx.find(item => item.kind === 'exam-table').text,
+    'Lưu lượng nước\nTrạm đo | Lưu lượng (m³/s)\nTrạm A | 120');
 });
 
 test('UV63 Home & Proactive Intent: parsePromptIntent nhận diện đúng môn, lớp và chiến dịch nhiều đề', () => {

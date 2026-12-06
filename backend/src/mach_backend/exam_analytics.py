@@ -5,12 +5,20 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from difflib import SequenceMatcher
+from fractions import Fraction
 from typing import Any
 
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field
 
-from mach_backend.ai_contract import AIError, validate_math_markers, validate_math_structure
+from mach_backend.ai_contract import (
+    AIError,
+    option_text_key,
+    validate_math_markers,
+    validate_math_structure,
+)
+from mach_backend.cognitive_rubrics import assess_cognitive_level, normalize_cognitive_level
 
 LEVEL_LABELS: tuple[str, str, str, str] = (
     "Nhận biết",
@@ -48,6 +56,42 @@ ESTIMATED_MINUTES_BY_TYPE_LEVEL: dict[str, tuple[float, float, float, float]] = 
 _VN_TOKEN_RE = re.compile(r"[0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+")
 _MINUTES_RE = re.compile(r"(\d+(?:[.,]\d+)?)")
 _MATRIX_POINT_SUFFIX_RE = re.compile(r"\s*\((?:[\d.,]+\s*đ|chưa có điểm)(?:\s*·\s*#\d+)?\)$")
+_LATEX_FRAC_RE = re.compile(
+    r"^\s*([+-])?\s*\\d?frac\s*\{\s*([+-]?\d+(?:[.,]\d+)?)\s*\}\s*\{\s*([+-]?\d+(?:[.,]\d+)?)\s*\}\s*$"
+)
+_PLAIN_FRAC_RE = re.compile(r"^\s*([+-]?\d+)\s*/\s*([+-]?\d+)\s*$")
+_PLAIN_NUM_RE = re.compile(r"^\s*([+-]?\d+(?:[.,]\d+)?)\s*(%?)\s*$")
+_OPT_PREFIX_RE = re.compile(r"^\s*[A-Fa-f]\s*[.)]\s*")
+_DANGLING_VISUAL_REF_RE = re.compile(
+    r"\b(?:hình\s+vẽ\s+bên|hình\s+bên|đồ\s+thị\s+bên|đồ\s+thị\s+như\s+hình|"
+    r"bảng\s+số\s+liệu\s+(?:trên|bên|sau)|bảng\s+bên|như\s+hình\s+vẽ)\b",
+    re.IGNORECASE,
+)
+_DANGLING_PASSAGE_REF_RE = re.compile(
+    r"\b(?:đoạn\s+văn\s+trên|ngữ\s+liệu\s+trên|bài\s+đọc\s+trên)\b",
+    re.IGNORECASE,
+)
+_OXYZ_ASK_RE = re.compile(
+    r"(?:trong\s+không\s+gian\s+\$?oxyz\$?|hệ\s+tọa\s+độ\s+\$?oxyz\$?)",
+    re.IGNORECASE,
+)
+_SPATIAL_GEOM_ASK_RE = re.compile(
+    r"\b(?:thể\s+tích|diện\s+tích|khoảng\s+cách|góc\s+giữa)\b.*\b(?:khối\s+chóp|hình\s+chóp|"
+    r"khối\s+lăng\s+trụ|hình\s+lăng\s+trụ|mặt\s+phẳng|đường\s+thẳng|mặt\s+cầu)\b",
+    re.IGNORECASE,
+)
+_PROB_ASK_RE = re.compile(
+    r"\b(?:tính|tìm)\s+xác\s+suất\b",
+    re.IGNORECASE,
+)
+_HAS_COORD_OR_EQ_RE = re.compile(r"(?:\([^()\n]*[;,][^()\n]*\)|[=≠<>≤≥]|\\frac|\d+(?:[.,]\d+)?)")
+_TEMPLATE_NUMBER_RE = re.compile(r"(?<![a-zA-Z\u00C0-\u1EFF])[-+]?\d+(?:[.,]\d+)?")
+_TEMPLATE_SINGLE_VAR_RE = re.compile(
+    r"(?<![a-zA-Z0-9\\_\u00C0-\u1EFF])[A-Za-z](?![a-zA-Z0-9\u00C0-\u1EFF])"
+)
+_TEMPLATE_LATEX_CMD_RE = re.compile(r"\\([a-zA-Z]+)")
+_TEMPLATE_TOKEN_RE = re.compile(r"<NUM>|<VAR>|[0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+")
+_VI_SINGLE_LETTER_WORDS = frozenset({"o", "a", "y", "u", "e", "i"})
 
 
 class ExamAnalyticsInput(BaseModel):
@@ -64,6 +108,14 @@ class ExamAnalyticsInput(BaseModel):
     title: str | None = None
     subject: str | None = None
     grade: str | None = None
+    data: list[Any] | dict[str, Any] | None = None
+    quote: dict[str, Any] | str | None = None
+    passages: list[Any] | dict[str, Any] | None = None
+    docs: list[Any] | None = None
+    figures: list[Any] | None = None
+    tables: list[Any] | None = None
+    images: list[Any] | None = None
+    strictTeacherOnly: bool | None = None
 
 
 class AnalyzeExamRequest(BaseModel):
@@ -125,11 +177,437 @@ def _normalize_level(question: dict[str, Any]) -> int:
         return 0
     if isinstance(raw, int) and 0 <= raw <= 3:
         return raw
-    if isinstance(raw, str) and raw.strip().isdigit():
-        val = int(raw.strip())
-        if 0 <= val <= 3:
-            return val
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped.isdigit():
+            val = int(stripped)
+            if 0 <= val <= 3:
+                return val
+        if stripped:
+            return normalize_cognitive_level(stripped, scale=4)
     return 0
+
+
+def _clean_topic_label(raw_topic: Any) -> str:
+    text = str(raw_topic or "").strip()
+    if not text:
+        return ""
+    stripped = _MATRIX_POINT_SUFFIX_RE.sub("", text).strip()
+    return stripped or text
+
+
+def _parse_float_point(raw: Any) -> float | None:
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        return val if math.isfinite(val) and val >= 0 else None
+    if isinstance(raw, str):
+        try:
+            val = float(raw.strip().replace(",", "."))
+            return val if math.isfinite(val) and val >= 0 else None
+        except ValueError:
+            return None
+    return None
+
+
+def _matrix_row_level_points(row: dict[str, Any], lv: int, count: int) -> float | None:
+    if count <= 0:
+        return 0.0
+    by_level = row.get("pointsByLevel")
+    if isinstance(by_level, list) and lv < len(by_level) and by_level[lv] is not None:
+        unit = _parse_float_point(by_level[lv])
+        if unit is not None:
+            return unit * count
+    by_level_q4 = row.get("pointsByLevelQ4")
+    if isinstance(by_level_q4, list) and lv < len(by_level_q4) and by_level_q4[lv] is not None:
+        unit_q4 = _parse_float_point(by_level_q4[lv])
+        if unit_q4 is not None:
+            return (unit_q4 / 4.0) * count
+    unit_pts = _parse_float_point(row.get("points"))
+    if unit_pts is not None:
+        return unit_pts * count
+    unit_q4 = _parse_float_point(row.get("pointsQ4"))
+    if unit_q4 is not None:
+        return (unit_q4 / 4.0) * count
+    return None
+
+
+def _doc_names_map(exam: dict[str, Any]) -> dict[str, str]:
+    doc_names: dict[str, str] = {}
+    raw_docs = exam.get("docs")
+    if not isinstance(raw_docs, list):
+        return doc_names
+    for idx, doc in enumerate(raw_docs, 1):
+        if not isinstance(doc, dict):
+            continue
+        doc_id = str(doc.get("id") or doc.get("sourceId") or "").strip()
+        doc_name = str(doc.get("name") or doc.get("title") or doc_id or f"Tài liệu {idx}").strip()
+        if doc_id:
+            doc_names[doc_id] = doc_name
+    return doc_names
+
+
+def _extract_question_sources(
+    question: dict[str, Any], doc_names_by_id: dict[str, str]
+) -> list[tuple[str, str]]:
+    """Trích các nguồn trích dẫn hợp lệ từ `source`, `sourceCitation`, `evidence` của câu hỏi."""
+    found: list[tuple[str, str]] = []
+    seen_keys: set[str] = set()
+
+    def _add(src_id: str, label: str) -> None:
+        clean_id = src_id.strip()
+        clean_lbl = label.strip() or clean_id
+        if not clean_id and not clean_lbl:
+            return
+        bucket_key = (clean_id or clean_lbl).casefold()
+        if bucket_key in seen_keys:
+            return
+        seen_keys.add(bucket_key)
+        found.append((clean_id or clean_lbl, clean_lbl))
+
+    src_obj = question.get("source")
+    if isinstance(src_obj, dict):
+        doc_id = str(
+            src_obj.get("docId") or src_obj.get("sourceId") or src_obj.get("id") or ""
+        ).strip()
+        doc_name = str(
+            src_obj.get("docName") or src_obj.get("name") or src_obj.get("title") or ""
+        ).strip()
+        loc = str(src_obj.get("location") or src_obj.get("quote") or "").strip()
+        has_page = (type(src_obj.get("page")) is int and src_obj["page"] >= 1) or (
+            type(src_obj.get("pageNumber")) is int and src_obj["pageNumber"] >= 1
+        )
+        is_manual_only = (
+            not doc_id
+            and not doc_name
+            and not has_page
+            and loc.casefold() in {"bản nhập tay", "nhập tay", "manual"}
+        )
+        if not is_manual_only and (doc_id or doc_name or loc or has_page):
+            resolved_label = doc_names_by_id.get(doc_id) or doc_name or loc or doc_id
+            _add(doc_id or resolved_label, resolved_label)
+    elif isinstance(src_obj, str) and src_obj.strip():
+        _add(src_obj.strip(), src_obj.strip())
+
+    citation_obj = question.get("sourceCitation")
+    if isinstance(citation_obj, dict):
+        c_id = str(
+            citation_obj.get("docId")
+            or citation_obj.get("sourceId")
+            or citation_obj.get("id")
+            or ""
+        ).strip()
+        c_lbl = str(
+            citation_obj.get("docName")
+            or citation_obj.get("name")
+            or citation_obj.get("title")
+            or citation_obj.get("label")
+            or citation_obj.get("location")
+            or citation_obj.get("quote")
+            or ""
+        ).strip()
+        has_c_page = type(citation_obj.get("page")) is int and citation_obj["page"] >= 1
+        if c_id or c_lbl or has_c_page:
+            resolved_label = (
+                doc_names_by_id.get(c_id) or c_lbl or c_id or f"Trang {citation_obj.get('page')}"
+            )
+            _add(c_id or resolved_label, resolved_label)
+    elif isinstance(citation_obj, str) and citation_obj.strip():
+        _add(citation_obj.strip(), citation_obj.strip())
+
+    evidence_list = question.get("evidence")
+    if isinstance(evidence_list, list):
+        for ev in evidence_list:
+            if isinstance(ev, dict):
+                ev_id = str(ev.get("sourceId") or ev.get("docId") or "").strip()
+                ev_lbl = str(
+                    ev.get("sourceName")
+                    or ev.get("docName")
+                    or ev.get("title")
+                    or ev.get("location")
+                    or ev.get("quote")
+                    or ev.get("excerpt")
+                    or ""
+                ).strip()
+                if ev_id or ev_lbl:
+                    resolved = doc_names_by_id.get(ev_id) or ev_lbl or ev_id
+                    _add(ev_id or resolved, resolved)
+            elif isinstance(ev, str) and ev.strip():
+                _add(ev.strip(), ev.strip())
+
+    return found
+
+
+def _compute_matrix_balance(
+    exam: dict[str, Any],
+    questions: list[dict[str, Any]],
+    groups: list[str],
+    raw_groups: list[str],
+    points: list[float],
+    primary_track: str | None,
+    level_counts: list[int],
+    level_points: list[float],
+    effective_question_count: int,
+    total_points_rounded: float,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Đối chiếu phân bố mức nhận thức & chủ đề thực tế với `exam['matrix']` theo `choiceGroup`."""
+    raw_matrix = exam.get("matrix")
+    matrix_rows = (
+        [r for r in raw_matrix if isinstance(r, dict)] if isinstance(raw_matrix, list) else []
+    )
+
+    primary_track_display: str | None = None
+    if primary_track is not None:
+        for raw_g, norm_g in zip(raw_groups, groups, strict=True):
+            if norm_g == primary_track and raw_g:
+                primary_track_display = raw_g
+                break
+
+    # Xác định nhánh ma trận hiệu lực nếu chưa có câu hỏi mang choiceGroup.
+    effective_matrix_track = primary_track
+    if effective_matrix_track is None and matrix_rows:
+        matrix_track_stats: dict[str, tuple[float, int, str]] = {}
+        for row in matrix_rows:
+            rg_raw = str(row.get("choiceGroup") or "").strip()
+            rg = rg_raw.casefold()
+            if not rg:
+                continue
+            targets = row.get("targets")
+            if not isinstance(targets, list):
+                continue
+            row_cnt = sum(c for c in targets[:4] if type(c) is int and c > 0)
+            row_pts = 0.0
+            for lv, cnt in enumerate(targets[:4]):
+                if type(cnt) is int and cnt > 0:
+                    p_lv = _matrix_row_level_points(row, lv, cnt)
+                    if p_lv is not None:
+                        row_pts += p_lv
+            prev_pts, prev_cnt, prev_disp = matrix_track_stats.get(rg, (0.0, 0, rg_raw))
+            matrix_track_stats[rg] = (prev_pts + row_pts, prev_cnt + row_cnt, prev_disp or rg_raw)
+        if matrix_track_stats:
+            effective_matrix_track = max(
+                matrix_track_stats,
+                key=lambda k: (round(matrix_track_stats[k][0], 4), matrix_track_stats[k][1]),
+            )
+            primary_track_display = matrix_track_stats[effective_matrix_track][2]
+
+    # Thống kê thực tế theo chủ đề trên phần hiệu lực (chung + primary_track).
+    topic_order: list[str] = []
+    topic_display: dict[str, str] = {}
+    actual_topic_counts: dict[str, list[int]] = {}
+    actual_topic_points: dict[str, list[float]] = {}
+    any_question_has_topic = False
+
+    for q, grp, pts in zip(questions, groups, points, strict=True):
+        if grp and grp != primary_track:
+            continue
+        raw_t = _clean_topic_label(q.get("topic") or q.get("chapter") or "")
+        if raw_t:
+            any_question_has_topic = True
+        disp_t = raw_t or "Chủ đề chung"
+        key_t = disp_t.casefold()
+        if key_t not in topic_display:
+            topic_order.append(key_t)
+            topic_display[key_t] = disp_t
+        actual_topic_counts.setdefault(key_t, [0, 0, 0, 0])
+        actual_topic_points.setdefault(key_t, [0.0, 0.0, 0.0, 0.0])
+        lv = _normalize_level(q)
+        actual_topic_counts[key_t][lv] += 1
+        actual_topic_points[key_t][lv] += pts
+
+    # Tổng hợp mục tiêu từ exam["matrix"] trên nhánh hiệu lực.
+    target_level_counts = [0, 0, 0, 0]
+    target_level_points = [0.0, 0.0, 0.0, 0.0]
+    level_points_known = [True, True, True, True]
+    target_topic_counts: dict[str, list[int]] = {}
+    target_topic_points: dict[str, list[float]] = {}
+    topic_points_known: dict[str, bool] = {}
+
+    for row in matrix_rows:
+        rg = str(row.get("choiceGroup") or "").strip().casefold()
+        if rg and rg != effective_matrix_track:
+            continue
+        targets = row.get("targets")
+        if not isinstance(targets, list):
+            continue
+        row_counts = [c if (type(c) is int and c > 0) else 0 for c in targets[:4]]
+        while len(row_counts) < 4:
+            row_counts.append(0)
+        if sum(row_counts) <= 0:
+            continue
+
+        disp_t = _clean_topic_label(row.get("topic") or "") or "Chủ đề chung"
+        key_t = disp_t.casefold()
+        if key_t not in topic_display:
+            topic_order.append(key_t)
+            topic_display[key_t] = disp_t
+        target_topic_counts.setdefault(key_t, [0, 0, 0, 0])
+        target_topic_points.setdefault(key_t, [0.0, 0.0, 0.0, 0.0])
+        topic_points_known.setdefault(key_t, True)
+
+        for lv in range(4):
+            cnt = row_counts[lv]
+            if cnt <= 0:
+                continue
+            target_level_counts[lv] += cnt
+            target_topic_counts[key_t][lv] += cnt
+            pts_lv = _matrix_row_level_points(row, lv, cnt)
+            if pts_lv is None:
+                level_points_known[lv] = False
+                topic_points_known[key_t] = False
+            else:
+                target_level_points[lv] += pts_lv
+                target_topic_points[key_t][lv] += pts_lv
+
+    target_total_count = sum(target_level_counts)
+    has_matrix_targets = target_total_count > 0
+    has_matrix_points = has_matrix_targets and all(
+        level_points_known[lv] for lv in range(4) if target_level_counts[lv] > 0
+    )
+    target_total_points = math.fsum(target_level_points) if has_matrix_points else 0.0
+
+    mismatched_levels: list[dict[str, Any]] = []
+    levels_summary: list[dict[str, Any]] = []
+    for lv in range(4):
+        act_cnt = level_counts[lv]
+        act_pts = round(level_points[lv], 4)
+        tgt_cnt = target_level_counts[lv] if has_matrix_targets else None
+        tgt_pts = (
+            round(target_level_points[lv], 4)
+            if (has_matrix_targets and level_points_known[lv])
+            else None
+        )
+        delta_cnt = (act_cnt - target_level_counts[lv]) if has_matrix_targets else None
+        delta_pts = round(act_pts - tgt_pts, 4) if tgt_pts is not None else None
+        row_info = {
+            "level": lv,
+            "label": LEVEL_LABELS[lv],
+            "actualCount": act_cnt,
+            "targetCount": tgt_cnt,
+            "deltaCount": delta_cnt,
+            "actualPoints": act_pts,
+            "targetPoints": tgt_pts,
+            "deltaPoints": delta_pts,
+            "actualPercent": round((act_cnt / effective_question_count) * 100, 1)
+            if effective_question_count
+            else 0.0,
+            "targetPercent": round((target_level_counts[lv] / target_total_count) * 100, 1)
+            if (has_matrix_targets and target_total_count)
+            else None,
+        }
+        levels_summary.append(row_info)
+        if has_matrix_targets and (
+            (delta_cnt is not None and delta_cnt != 0)
+            or (delta_pts is not None and abs(delta_pts) > 1e-4)
+        ):
+            mismatched_levels.append(row_info)
+
+    mismatched_topics: list[dict[str, Any]] = []
+    topic_rows: list[dict[str, Any]] = []
+    for key_t in topic_order:
+        act_cnts = actual_topic_counts.get(key_t, [0, 0, 0, 0])
+        act_pts_list = actual_topic_points.get(key_t, [0.0, 0.0, 0.0, 0.0])
+        tgt_cnts = target_topic_counts.get(key_t, [0, 0, 0, 0])
+        tgt_pts_list = target_topic_points.get(key_t, [0.0, 0.0, 0.0, 0.0])
+        act_sum_cnt = sum(act_cnts)
+        tgt_sum_cnt = sum(tgt_cnts)
+        act_sum_pts = round(math.fsum(act_pts_list), 4)
+        has_t_pts = has_matrix_targets and topic_points_known.get(key_t, False) and tgt_sum_cnt > 0
+        tgt_sum_pts = round(math.fsum(tgt_pts_list), 4) if has_t_pts else None
+        delta_t_cnt = (act_sum_cnt - tgt_sum_cnt) if has_matrix_targets else None
+        delta_t_pts = round(act_sum_pts - tgt_sum_pts, 4) if tgt_sum_pts is not None else None
+        topic_entry = {
+            "topic": topic_display[key_t],
+            "actualCount": act_sum_cnt,
+            "targetCount": tgt_sum_cnt if has_matrix_targets else None,
+            "deltaCount": delta_t_cnt,
+            "actualPoints": act_sum_pts,
+            "targetPoints": tgt_sum_pts,
+            "deltaPoints": delta_t_pts,
+            "byLevel": [
+                {
+                    "level": lv,
+                    "label": LEVEL_LABELS[lv],
+                    "actualCount": act_cnts[lv],
+                    "targetCount": tgt_cnts[lv] if has_matrix_targets else None,
+                    "actualPoints": round(act_pts_list[lv], 4),
+                    "targetPoints": round(tgt_pts_list[lv], 4) if has_t_pts else None,
+                }
+                for lv in range(4)
+            ],
+        }
+        topic_rows.append(topic_entry)
+        if has_matrix_targets and any_question_has_topic:
+            level_swap = act_cnts != tgt_cnts
+            pts_mismatch = delta_t_pts is not None and abs(delta_t_pts) > 1e-4
+            if level_swap or pts_mismatch:
+                mismatched_topics.append(topic_entry)
+
+    balance_issue: dict[str, Any] | None = None
+    total_questions = len(questions)
+    if has_matrix_targets and total_questions > 0:
+        if mismatched_levels or (any_question_has_topic and mismatched_topics):
+            parts: list[str] = []
+            if mismatched_levels:
+                lvl_desc = ", ".join(
+                    f"{item['label']} ({item['actualCount']}/{item['targetCount']} câu"
+                    + (
+                        f", {item['actualPoints']:g}/{item['targetPoints']:g}đ"
+                        if item["targetPoints"] is not None
+                        and abs(item["deltaPoints"] or 0.0) > 1e-4
+                        else ""
+                    )
+                    + ")"
+                    for item in mismatched_levels
+                )
+                parts.append(f"mức nhận thức lệch ma trận: {lvl_desc}")
+            elif mismatched_topics:
+                topic_desc = ", ".join(
+                    f"{item['topic']} ({item['actualCount']}/{item['targetCount']} câu)"
+                    for item in mismatched_topics[:3]
+                )
+                parts.append(f"chủ đề lệch ma trận: {topic_desc}")
+            balance_issue = {
+                "severity": "warn",
+                "code": "matrix_level_mismatch",
+                "message": "Phân bố đề thi chưa khớp ma trận mục tiêu (" + "; ".join(parts) + ").",
+                "suggestion": (
+                    "Điều chỉnh mức độ nhận thức, số lượng hoặc điểm câu hỏi để khớp với "
+                    "ma trận đặc tả đã lập."
+                ),
+            }
+    elif not has_matrix_targets and effective_question_count >= 5:
+        active_levels = [lv for lv, cnt in enumerate(level_counts) if cnt > 0]
+        if len(active_levels) == 1:
+            sole_lv = active_levels[0]
+            balance_issue = {
+                "severity": "warn",
+                "code": "cognitive_imbalance",
+                "message": (
+                    f"Đề có {effective_question_count} câu hiệu lực nhưng 100% đang dồn vào "
+                    f"mức '{LEVEL_LABELS[sole_lv]}'."
+                ),
+                "suggestion": (
+                    "Bổ sung câu hỏi ở các mức độ nhận thức khác (Thông hiểu, Vận dụng) "
+                    "hoặc lập ma trận mục tiêu để cân đối độ phân hóa đề thi."
+                ),
+            }
+
+    matrix_balance = {
+        "hasMatrix": has_matrix_targets,
+        "balanced": balance_issue is None,
+        "activeChoiceGroup": primary_track_display,
+        "effectiveQuestions": effective_question_count,
+        "targetTotalQuestions": target_total_count if has_matrix_targets else None,
+        "effectivePoints": total_points_rounded,
+        "targetTotalPoints": round(target_total_points, 4) if has_matrix_points else None,
+        "levels": levels_summary,
+        "topics": topic_rows,
+        "mismatchedLevels": mismatched_levels,
+        "mismatchedTopics": mismatched_topics if any_question_has_topic else [],
+    }
+    return matrix_balance, balance_issue
 
 
 def exam_choice_groups(questions: list[dict[str, Any]], matrix: Any) -> list[str]:
@@ -369,6 +847,256 @@ def _normalize_vietnamese_tokens(text: str) -> set[str]:
     return {tok for tok in tokens if tok}
 
 
+def _normalize_exact_stem(text: str) -> str:
+    nfc = unicodedata.normalize("NFC", str(text or "")).casefold()
+    cleaned = re.sub(r"[\s$.,;:!?()\[\]{}]+", " ", nfc).strip()
+    return cleaned
+
+
+def _template_skeleton_tokens(text: str) -> tuple[list[str], int]:
+    """Chuẩn hóa câu hỏi về khung cấu trúc `<NUM>`/`<VAR>` để bắt cặp câu đổi số cùng mẫu."""
+    nfc = unicodedata.normalize("NFC", str(text or ""))
+    if not nfc.strip():
+        return [], 0
+    placeholders = 0
+
+    # Giữ lại tên lệnh LaTeX (như frac, sqrt, sin, cos, vec) trước khi thay biến 1 ký tự
+    protected = _TEMPLATE_LATEX_CMD_RE.sub(lambda m: f" {m.group(1)} ", nfc)
+    protected = protected.replace("$", " ")
+
+    def _sub_num(_m: re.Match[str]) -> str:
+        nonlocal placeholders
+        placeholders += 1
+        return " <NUM> "
+
+    with_nums = _TEMPLATE_NUMBER_RE.sub(_sub_num, protected)
+
+    def _sub_var(m: re.Match[str]) -> str:
+        nonlocal placeholders
+        ch = m.group(0)
+        # Không thay từ đơn tiếng Việt thường gặp viết thường ở ngoài ngữ cảnh toán
+        if (
+            ch.islower()
+            and ch in _VI_SINGLE_LETTER_WORDS
+            and ch not in {"x", "y", "z", "t", "m", "n", "k", "p", "q", "r", "a", "b", "c", "i"}
+        ):
+            return ch
+        # Chỉ xem 'a', 'i', 'e', 'o', 'u' viết thường là biến nếu xuất hiện cạnh toán tử/số
+        if ch in {"o", "e", "u"}:
+            return ch
+        placeholders += 1
+        return " <VAR> "
+
+    with_vars = _TEMPLATE_SINGLE_VAR_RE.sub(_sub_var, with_nums)
+    raw_tokens = _TEMPLATE_TOKEN_RE.findall(with_vars)
+    tokens = [tok if tok in {"<NUM>", "<VAR>"} else tok.casefold() for tok in raw_tokens]
+    return tokens, placeholders
+
+
+def _parse_canonical_option_number(raw_opt: str) -> Fraction | None:
+    """Chuyển phương án số / phân số / phần trăm về Fraction chuẩn để bắt trùng giá trị."""
+    cleaned = _OPT_PREFIX_RE.sub("", str(raw_opt or "")).strip()
+    if cleaned.startswith("$$") and cleaned.endswith("$$") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    elif cleaned.startswith("$") and cleaned.endswith("$") and len(cleaned) > 2:
+        cleaned = cleaned[1:-1].strip()
+    elif cleaned.startswith(r"\(") and cleaned.endswith(r"\)") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    cleaned = cleaned.replace("{,}", ".").strip()
+    if not cleaned:
+        return None
+    m_frac = _LATEX_FRAC_RE.match(cleaned)
+    if m_frac:
+        sign_str, num_str, den_str = m_frac.groups()
+        try:
+            num = Fraction(num_str.replace(",", "."))
+            den = Fraction(den_str.replace(",", "."))
+            if den == 0:
+                return None
+            val = num / den
+            return -val if sign_str == "-" else val
+        except (ValueError, ZeroDivisionError):
+            return None
+    m_plain_frac = _PLAIN_FRAC_RE.match(cleaned)
+    if m_plain_frac:
+        try:
+            den_int = int(m_plain_frac.group(2))
+            if den_int == 0:
+                return None
+            return Fraction(int(m_plain_frac.group(1)), den_int)
+        except ValueError:
+            return None
+    m_num = _PLAIN_NUM_RE.match(cleaned)
+    if m_num:
+        num_str, pct = m_num.groups()
+        try:
+            val = Fraction(num_str.replace(",", "."))
+            return val / 100 if pct == "%" else val
+        except ValueError:
+            return None
+    return None
+
+
+def _normalize_option_text(raw_opt: str) -> str:
+    cleaned = _OPT_PREFIX_RE.sub("", unicodedata.normalize("NFC", str(raw_opt or ""))).strip()
+    cleaned = cleaned.replace("$", "").replace(r"\(", "").replace(r"\)", "")
+    return option_text_key(cleaned)
+
+
+def _detect_multiple_valid_options(question: dict[str, Any], qtype: str) -> tuple[int, int] | None:
+    """Phát hiện 2 phương án MCQ trùng nội dung/giá trị số hoặc cùng được đối chiếu đánh là đúng."""
+    if qtype != "mcq":
+        return None
+    options = question.get("options")
+    if not isinstance(options, list) or len(options) < 2:
+        return None
+    seen_text: dict[str, int] = {}
+    seen_num: dict[Fraction, int] = {}
+    for opt_idx, raw_opt in enumerate(options):
+        if not isinstance(raw_opt, str) or not raw_opt.strip():
+            continue
+        norm_text = _normalize_option_text(raw_opt)
+        if norm_text:
+            if norm_text in seen_text:
+                return seen_text[norm_text], opt_idx
+            seen_text[norm_text] = opt_idx
+        canon_num = _parse_canonical_option_number(raw_opt)
+        if canon_num is not None:
+            if canon_num in seen_num:
+                return seen_num[canon_num], opt_idx
+            seen_num[canon_num] = opt_idx
+    ind = question.get("independentCheck")
+    if isinstance(ind, dict) and isinstance(ind.get("optionVerdicts"), list):
+        correct_indices: list[int] = []
+        for v_idx, verdict in enumerate(ind["optionVerdicts"]):
+            if verdict is True:
+                correct_indices.append(v_idx)
+            elif isinstance(verdict, str):
+                low = verdict.strip().casefold()
+                if low in {"correct", "true", "đúng", "dung"} or low.startswith(
+                    ("đúng", "correct")
+                ):
+                    correct_indices.append(v_idx)
+        if len(correct_indices) >= 2:
+            return correct_indices[0], correct_indices[1]
+    return None
+
+
+def _rich_doc_has_visual(node: Any, depth: int = 0) -> bool:
+    if not isinstance(node, dict) or depth > 64:
+        return False
+    if node.get("type") in {"image", "table"}:
+        return True
+    children = node.get("content")
+    if isinstance(children, list):
+        return any(_rich_doc_has_visual(child, depth + 1) for child in children)
+    return False
+
+
+def _exam_has_passages(exam: dict[str, Any]) -> bool:
+    raw = exam.get("passages")
+    if isinstance(raw, list):
+        return any(
+            (isinstance(item, dict) and str(item.get("text") or item.get("content") or "").strip())
+            or (isinstance(item, str) and item.strip())
+            for item in raw
+        )
+    if isinstance(raw, dict):
+        return any(
+            (isinstance(val, dict) and str(val.get("text") or val.get("content") or "").strip())
+            or (isinstance(val, str) and val.strip())
+            for val in raw.values()
+        )
+    return False
+
+
+def _exam_has_docs(exam: dict[str, Any]) -> bool:
+    raw = exam.get("docs")
+    if not isinstance(raw, list):
+        return False
+    for doc in raw:
+        if isinstance(doc, dict):
+            if str(doc.get("text") or doc.get("content") or "").strip():
+                return True
+            pages = doc.get("pages")
+            if isinstance(pages, list) and any(
+                isinstance(p, dict) and str(p.get("text") or "").strip() for p in pages
+            ):
+                return True
+        elif isinstance(doc, str) and doc.strip():
+            return True
+    return False
+
+
+def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> str | None:
+    """Rà soát dấu hiệu thiếu giả thiết (mất hình/bảng/ngữ liệu hoặc thiếu dữ kiện định lượng)."""
+    stem = _stem_text(question).strip()
+    if not stem:
+        return None
+    has_tables = isinstance(question.get("tables"), list) and len(question["tables"]) > 0
+    has_figures = isinstance(question.get("figures"), list) and len(question["figures"]) > 0
+    raw_exam_data = exam.get("data")
+    has_exam_data = (isinstance(raw_exam_data, list) and len(raw_exam_data) > 0) or (
+        isinstance(raw_exam_data, dict) and len(raw_exam_data) > 0
+    )
+    has_exam_visual = any(
+        isinstance(exam.get(k), list) and len(exam[k]) > 0 for k in ("figures", "tables", "images")
+    )
+    has_visual = bool(
+        question.get("figure")
+        or has_figures
+        or question.get("image")
+        or question.get("images")
+        or question.get("table")
+        or has_tables
+        or question.get("dataLinked")
+        or has_exam_data
+        or has_exam_visual
+        or _rich_doc_has_visual(question.get("richDoc"))
+        or _rich_doc_has_visual(question.get("stemDoc"))
+    )
+    raw_quote = exam.get("quote")
+    has_exam_quote = (
+        isinstance(raw_quote, dict) and bool(str(raw_quote.get("text") or "").strip())
+    ) or (isinstance(raw_quote, str) and bool(raw_quote.strip()))
+    has_passage = bool(
+        question.get("passageId")
+        or question.get("passageText")
+        or question.get("groupId")
+        or has_exam_quote
+        or _exam_has_passages(exam)
+        or _exam_has_docs(exam)
+    )
+    if _DANGLING_VISUAL_REF_RE.search(stem) and not has_visual and not has_passage:
+        return "đề bài nhắc tới hình vẽ/đồ thị/bảng nhưng không đính kèm hình hay bảng dữ kiện"
+    if _DANGLING_PASSAGE_REF_RE.search(stem) and not has_passage:
+        return "đề bài nhắc tới ngữ liệu/đoạn văn trên nhưng chưa gắn đoạn ngữ liệu"
+    if has_visual or has_passage:
+        return None
+
+    # Kiểm câu Toán định lượng (Oxyz / hình không gian / xác suất) thiếu hoàn toàn dữ kiện
+    has_quant_data = bool(_HAS_COORD_OR_EQ_RE.search(stem))
+    if not has_quant_data:
+        if _OXYZ_ASK_RE.search(stem) and re.search(
+            r"\b(?:tính|tìm|xác\s+định)\b", stem, re.IGNORECASE
+        ):
+            return (
+                "bài toán Oxyz yêu cầu tính/tìm nhưng thiếu tọa độ điểm "
+                "hoặc phương trình mặt phẳng/đường thẳng"
+            )
+        if _SPATIAL_GEOM_ASK_RE.search(stem):
+            return (
+                "bài toán hình học không gian yêu cầu tính đại lượng "
+                "nhưng thiếu độ dài cạnh, góc hoặc chiều cao"
+            )
+        if _PROB_ASK_RE.search(stem):
+            return (
+                "bài toán xác suất yêu cầu tính xác suất "
+                "nhưng thiếu số liệu, số phần tử hoặc xác suất thành phần"
+            )
+    return None
+
+
 def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
     """Phân tích chất lượng đề thi trong bộ nhớ, thời gian chạy mục tiêu <20ms."""
     raw_questions = exam.get("questions")
@@ -387,7 +1115,8 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
         else 10.0
     )
     exam_minutes = _parse_exam_minutes(exam)
-    groups = [group.casefold() for group in exam_choice_groups(questions, exam.get("matrix"))]
+    raw_groups = exam_choice_groups(questions, exam.get("matrix"))
+    groups = [group.casefold() for group in raw_groups]
     points = [_parse_points(question) for question in questions]
     track_points: dict[str, list[float]] = {}
     for group, pts in zip(groups, points, strict=True):
@@ -412,10 +1141,33 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
     approved_count = 0
     issues: list[dict[str, Any]] = []
     token_sets: list[set[str]] = []
+    exact_stems: list[str] = []
+    skeleton_data: list[tuple[list[str], int]] = []
+    qtypes: list[str] = []
+    question_ids: list[str] = []
+
+    doc_names_by_id = _doc_names_map(exam)
+    strict_teacher_only = exam.get("strictTeacherOnly") is True
+    has_attached_docs = _exam_has_docs(exam) or (
+        isinstance(exam.get("docs"), list)
+        and any(
+            isinstance(doc, dict)
+            and bool(str(doc.get("id") or doc.get("name") or doc.get("title") or "").strip())
+            for doc in exam["docs"]
+        )
+    )
+    cited_questions = 0
+    uncited_questions = 0
+    source_buckets: dict[str, dict[str, Any]] = {}
+    exam_subject = str(exam.get("subject") or "")
 
     for idx, (q, group, pts) in enumerate(zip(questions, groups, points, strict=True)):
         qtype = _normalize_qtype(q)
         level = _normalize_level(q)
+        q_id = str(q.get("id") or f"q-{idx + 1}")
+        q_num = idx + 1
+        qtypes.append(qtype)
+        question_ids.append(q_id)
         if not group or group == primary_track:
             effective_points.append(pts)
             level_counts[level] += 1
@@ -424,7 +1176,8 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             type_points[qtype] += pts
             estimated_minutes += ESTIMATED_MINUTES_BY_TYPE_LEVEL[qtype][level]
 
-        if _is_approved(q):
+        q_is_approved = _is_approved(q)
+        if q_is_approved:
             approved_count += 1
 
         has_ans, mcq_idx = _has_valid_answer(q, qtype)
@@ -448,9 +1201,15 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                             "severity": "error",
                             "code": "empty_selected_option",
                             "message": (
-                                f"Câu {idx + 1}: Phương án đang chọn làm đáp án bị trống nội dung."
+                                f"Câu {q_num}: Phương án đang chọn làm đáp án bị trống nội dung."
                             ),
                             "questionIndex": idx,
+                            "questionNumber": q_num,
+                            "questionId": q_id,
+                            "suggestion": (
+                                "Nhập nội dung cho phương án đang chọn làm đáp án "
+                                "hoặc chọn lại phương án khác."
+                            ),
                         }
                     )
                 else:
@@ -458,8 +1217,11 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                         {
                             "severity": "error",
                             "code": "missing_answer",
-                            "message": f"Câu {idx + 1} chưa có đáp án đúng.",
+                            "message": f"Câu {q_num} chưa có đáp án đúng.",
                             "questionIndex": idx,
+                            "questionNumber": q_num,
+                            "questionId": q_id,
+                            "suggestion": "Chọn phương án đáp án đúng cho câu trắc nghiệm này.",
                         }
                     )
             elif mcq_idx is not None:
@@ -475,10 +1237,13 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                         "severity": "warn",
                         "code": "incomplete_options",
                         "message": (
-                            f"Câu {idx + 1} mới có {non_empty_opts}/{expected_opts} "
+                            f"Câu {q_num} mới có {non_empty_opts}/{expected_opts} "
                             "phương án có nội dung."
                         ),
                         "questionIndex": idx,
+                        "questionNumber": q_num,
+                        "questionId": q_id,
+                        "suggestion": "Điền đầy đủ nội dung cho các phương án còn trống.",
                     }
                 )
         elif not has_ans:
@@ -487,21 +1252,32 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                     "severity": "error" if qtype != "essay" else "warn",
                     "code": "missing_answer" if qtype != "essay" else "missing_rubric",
                     "message": (
-                        f"Câu {idx + 1} chưa có đáp án đúng."
+                        f"Câu {q_num} chưa có đáp án đúng."
                         if qtype != "essay"
-                        else f"Câu {idx + 1} (Tự luận) chưa có barem hoặc lời giải mẫu."
+                        else f"Câu {q_num} (Tự luận) chưa có barem hoặc lời giải mẫu."
                     ),
                     "questionIndex": idx,
+                    "questionNumber": q_num,
+                    "questionId": q_id,
+                    "suggestion": (
+                        "Nhập hoặc xác nhận đáp án đúng cho câu hỏi này."
+                        if qtype != "essay"
+                        else "Bổ sung barem chấm điểm từng ý hoặc lời giải mẫu cho câu tự luận."
+                    ),
                 }
             )
 
-        if not _explanation_text(q) and qtype != "essay":
+        expl_txt = _explanation_text(q)
+        if not expl_txt and qtype != "essay":
             issues.append(
                 {
                     "severity": "warn",
                     "code": "missing_explanation",
-                    "message": f"Câu {idx + 1} chưa có lời giải chi tiết.",
+                    "message": f"Câu {q_num} chưa có lời giải chi tiết.",
                     "questionIndex": idx,
+                    "questionNumber": q_num,
+                    "questionId": q_id,
+                    "suggestion": "Bổ sung lời giải ngắn gọn để hỗ trợ đối chiếu và chấm bài.",
                 }
             )
 
@@ -511,12 +1287,142 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                 {
                     "severity": "error",
                     "code": "math_syntax_error",
-                    "message": f"Câu {idx + 1}: {math_err}",
+                    "message": f"Câu {q_num}: {math_err}",
                     "questionIndex": idx,
+                    "questionNumber": q_num,
+                    "questionId": q_id,
+                    "suggestion": (
+                        "Kiểm tra lại dấu mở/đóng công thức $, ngoặc nhọn {} và lệnh LaTeX."
+                    ),
                 }
             )
 
-        token_sets.append(_normalize_vietnamese_tokens(_stem_text(q)))
+        dup_opt_pair = _detect_multiple_valid_options(q, qtype)
+        if dup_opt_pair is not None:
+            opt_a, opt_b = dup_opt_pair
+            lbl_a = MCQ_LETTERS[opt_a] if opt_a < len(MCQ_LETTERS) else str(opt_a + 1)
+            lbl_b = MCQ_LETTERS[opt_b] if opt_b < len(MCQ_LETTERS) else str(opt_b + 1)
+            issues.append(
+                {
+                    "severity": "error",
+                    "code": "multiple_valid_options",
+                    "message": (
+                        f"Câu {q_num}: Phương án {lbl_a} và {lbl_b} trùng nội dung/giá trị "
+                        "hoặc cùng được nhận định đúng (nguy cơ có từ 2 đáp án hợp lý)."
+                    ),
+                    "questionIndex": idx,
+                    "questionNumber": q_num,
+                    "questionId": q_id,
+                    "optionIndices": [opt_a, opt_b],
+                    "suggestion": (
+                        f"Chỉnh sửa phương án {lbl_a} hoặc {lbl_b} để tránh trùng giá trị "
+                        "và bảo đảm chỉ có một đáp án đúng."
+                    ),
+                }
+            )
+
+        premise_warn = _detect_missing_premise(q, exam)
+        if premise_warn is not None:
+            issues.append(
+                {
+                    "severity": "warn",
+                    "code": "missing_premise",
+                    "message": f"Câu {q_num}: Nghi thiếu giả thiết ({premise_warn}).",
+                    "questionIndex": idx,
+                    "questionNumber": q_num,
+                    "questionId": q_id,
+                    "suggestion": (
+                        "Bổ sung đầy đủ số liệu, hình vẽ, bảng hoặc ngữ liệu đi kèm vào câu hỏi."
+                    ),
+                }
+            )
+
+        stem_txt = _stem_text(q)
+
+        # Kiểm tra độ phủ nguồn trích dẫn cho câu hỏi.
+        q_sources = _extract_question_sources(q, doc_names_by_id)
+        if q_sources:
+            cited_questions += 1
+            for src_id, src_label in q_sources:
+                bucket_key = src_id.casefold()
+                bucket = source_buckets.setdefault(
+                    bucket_key,
+                    {
+                        "sourceId": src_id,
+                        "label": src_label,
+                        "count": 0,
+                        "questionNumbers": [],
+                    },
+                )
+                bucket["count"] += 1
+                bucket["questionNumbers"].append(q_num)
+        else:
+            uncited_questions += 1
+            if strict_teacher_only:
+                issues.append(
+                    {
+                        "severity": "error",
+                        "code": "missing_source_citation",
+                        "message": (
+                            f"Câu {q_num} chưa gắn trích dẫn nguồn tài liệu giáo viên "
+                            "khi đang bật chế độ chỉ bám nguồn."
+                        ),
+                        "questionIndex": idx,
+                        "questionNumber": q_num,
+                        "questionId": q_id,
+                        "suggestion": (
+                            "Gắn nguồn tài liệu (tên tài liệu và số trang) cho câu hỏi "
+                            "hoặc tắt chế độ chỉ bám nguồn."
+                        ),
+                    }
+                )
+            elif has_attached_docs:
+                issues.append(
+                    {
+                        "severity": "info",
+                        "code": "missing_source_citation",
+                        "message": (
+                            f"Câu {q_num} chưa gắn trích dẫn trang/mục từ tài liệu đính kèm."
+                        ),
+                        "questionIndex": idx,
+                        "questionNumber": q_num,
+                        "questionId": q_id,
+                        "suggestion": (
+                            "Gắn tên tài liệu và số trang căn cứ để giáo viên tiện đối chiếu."
+                        ),
+                    }
+                )
+
+        # Tích hợp nhẹ BE04: kiểm tra động từ/thao tác suy luận trên câu chưa duyệt.
+        if not q_is_approved and stem_txt.strip() and q.get("level") is not None:
+            cog_check = assess_cognitive_level(
+                {**q, "stem": stem_txt, "explanation": expl_txt},
+                subject=exam_subject,
+                declared_level=level,
+                scale=4,
+            )
+            if not cog_check.get("aligned", True) and cog_check.get("reason"):
+                issues.append(
+                    {
+                        "severity": "info",
+                        "code": "cognitive_verb_mismatch",
+                        "message": f"Câu {q_num}: {cog_check['reason']}",
+                        "questionIndex": idx,
+                        "questionNumber": q_num,
+                        "questionId": q_id,
+                        "declaredLevel": cog_check["declaredLevel"],
+                        "suggestedLevel": cog_check["suggestedLevel"],
+                        "sharedVerb": cog_check.get("sharedVerb"),
+                        "suggestion": (
+                            f"Cân nhắc điều chỉnh mức câu về '{cog_check['suggestedLevelName']}' "
+                            "hoặc bổ sung các bước suy luận tương ứng trong lời giải."
+                        ),
+                    }
+                )
+
+        token_sets.append(_normalize_vietnamese_tokens(stem_txt))
+        exact_stems.append(_normalize_exact_stem(stem_txt))
+        skeleton_data.append(_template_skeleton_tokens(stem_txt))
 
     effective_question_count = len(effective_points)
     total_points_rounded = round(math.fsum(effective_points), 4)
@@ -542,6 +1448,42 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
                 ),
             }
         )
+
+    matrix_balance, balance_issue = _compute_matrix_balance(
+        exam=exam,
+        questions=questions,
+        groups=groups,
+        raw_groups=raw_groups,
+        points=points,
+        primary_track=primary_track,
+        level_counts=level_counts,
+        level_points=level_points,
+        effective_question_count=effective_question_count,
+        total_points_rounded=total_points_rounded,
+    )
+    if balance_issue is not None:
+        issues.append(balance_issue)
+
+    source_coverage = {
+        "totalQuestions": total_questions,
+        "citedQuestions": cited_questions,
+        "uncitedQuestions": uncited_questions,
+        "coveragePercent": round((cited_questions / total_questions) * 100, 1)
+        if total_questions
+        else 0.0,
+        "bySource": [
+            {
+                "sourceId": bucket["sourceId"],
+                "label": bucket["label"],
+                "count": bucket["count"],
+                "percent": round((bucket["count"] / total_questions) * 100, 1)
+                if total_questions
+                else 0.0,
+                "questionNumbers": bucket["questionNumbers"],
+            }
+            for bucket in source_buckets.values()
+        ],
+    }
 
     # Phân bố đáp án MCQ và phát hiện chuỗi lặp liên tiếp
     total_mcq = len(mcq_letter_sequence)
@@ -598,13 +1540,14 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
-    # Phát hiện câu trùng lặp (Jaccard >= 0.65); giới hạn tối đa 15 cặp trong issues để tránh spam
+    # Phát hiện câu trùng nguyên văn, tương đồng cao và đổi số cùng mẫu (<NUM>/<VAR>)
     max_duplicate_issues = 15
     duplicates: list[dict[str, Any]] = []
     for i in range(total_questions):
         s1 = token_sets[i]
         if len(s1) < 2:
             continue
+        sk1, ph1 = skeleton_data[i]
         for j in range(i + 1, total_questions):
             s2 = token_sets[j]
             if len(s2) < 2:
@@ -612,20 +1555,67 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             union_len = len(s1 | s2)
             if union_len == 0:
                 continue
-            sim = len(s1 & s2) / union_len
-            if sim >= 0.65:
-                sim_rounded = round(sim, 4)
-                duplicates.append({"q1Index": i, "q2Index": j, "similarity": sim_rounded})
+            raw_sim = len(s1 & s2) / union_len
+            same_type = qtypes[i] == qtypes[j]
+
+            match_type: str | None = None
+            sim_score = raw_sim
+            if exact_stems[i] and exact_stems[i] == exact_stems[j]:
+                match_type = "exact"
+                sim_score = 1.0
+            else:
+                sk_sim = 0.0
+                sk2, ph2 = skeleton_data[j]
+                if same_type and ph1 >= 1 and ph2 >= 1 and len(sk1) >= 5 and len(sk2) >= 5:
+                    len_ratio = min(len(sk1), len(sk2)) / max(len(sk1), len(sk2))
+                    if len_ratio >= 0.75:
+                        sk_sim = SequenceMatcher(None, sk1, sk2, autojunk=False).ratio()
+                if sk_sim >= 0.82 and (
+                    raw_sim < 0.65 or (sk_sim >= 0.88 and sk_sim > raw_sim + 0.05)
+                ):
+                    match_type = "template_clone"
+                    sim_score = sk_sim
+                elif raw_sim >= 0.85 or (same_type and raw_sim >= 0.65):
+                    match_type = "near_duplicate"
+                    sim_score = raw_sim
+
+            if match_type is not None:
+                sim_rounded = round(sim_score, 4)
+                duplicates.append(
+                    {
+                        "q1Index": i,
+                        "q2Index": j,
+                        "q1Id": question_ids[i],
+                        "q2Id": question_ids[j],
+                        "matchType": match_type,
+                        "similarity": sim_rounded,
+                    }
+                )
                 if len(duplicates) <= max_duplicate_issues:
+                    if match_type == "exact":
+                        kind_msg = "trùng nguyên văn"
+                    elif match_type == "template_clone":
+                        kind_msg = "trùng mẫu đổi số (<NUM>/<VAR>)"
+                    else:
+                        kind_msg = "có độ tương đồng cao"
                     issues.append(
                         {
                             "severity": "warn",
                             "code": "duplicate_question",
+                            "matchType": match_type,
+                            "q1Id": question_ids[i],
+                            "q2Id": question_ids[j],
                             "message": (
-                                f"Câu {i + 1} và Câu {j + 1} có độ tương đồng cao "
+                                f"Câu {i + 1} và Câu {j + 1} {kind_msg} "
                                 f"({round(sim_rounded * 100, 1)}%)."
                             ),
                             "questionIndex": j,
+                            "questionNumber": j + 1,
+                            "questionId": question_ids[j],
+                            "suggestion": (
+                                f"Chỉnh sửa hoặc thay thế Câu {j + 1} để tránh trùng lặp nội dung "
+                                f"với Câu {i + 1}."
+                            ),
                         }
                     )
     if len(duplicates) > max_duplicate_issues:
@@ -683,10 +1673,8 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
             sev = issue["severity"]
             if sev == "error":
                 score -= 15
-            elif sev == "warn":
+            elif sev in {"warn", "warning"}:
                 score -= 5
-            else:
-                score -= 1
         readiness_score = max(0, min(100, score))
 
     return {
@@ -701,6 +1689,8 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
         "levelDistribution": level_distribution,
         "typeDistribution": type_distribution,
         "answerDistribution": answer_distribution,
+        "matrixBalance": matrix_balance,
+        "sourceCoverage": source_coverage,
         "duplicates": duplicates,
         "issues": issues,
     }
