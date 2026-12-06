@@ -1,8 +1,6 @@
 """Tự chọn nguồn sẵn có theo môn/lớp và chủ đề ma trận, không bịa trích dẫn."""
 
-from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any
 from uuid import UUID
 
 from mach_backend.ai_contract import AIError, Locator
@@ -13,47 +11,6 @@ from mach_backend.ai_sources import (
 )
 from mach_backend.hybrid_retrieval import normalize_vi_search
 from mach_backend.lesson_catalog import lesson_catalog
-from mach_backend.local_documents import parse_page_range
-
-
-def _non_empty_int_pages(raw: Any, *, allow_range_str: bool = False) -> set[int]:
-    if raw is None or isinstance(raw, bool):
-        return set()
-    if isinstance(raw, (list, tuple, set)):
-        return {
-            int(n) for n in raw if isinstance(n, int) and not isinstance(n, bool) and int(n) >= 1
-        }
-    if allow_range_str and isinstance(raw, str) and raw.strip():
-        return set(parse_page_range(raw))
-    return set()
-
-
-def _allowed_matrix_doc_pages(
-    doc: Mapping[str, Any], doc_id: str, raw_pages_map: Any
-) -> set[int] | None:
-    asp_pages: set[int] = set()
-    if doc_id and isinstance(raw_pages_map, Mapping) and doc_id in raw_pages_map:
-        raw_asp = raw_pages_map.get(doc_id)
-        if isinstance(raw_asp, (list, tuple, set)):
-            asp_pages = {
-                int(n)
-                for n in raw_asp
-                if isinstance(n, (int, float, str))
-                and not isinstance(n, bool)
-                and str(n).strip().lstrip("-").isdigit()
-                and int(n) >= 1
-            }
-            if not asp_pages:
-                asp_pages = set(parse_page_range(raw_asp))
-        else:
-            asp_pages = set(parse_page_range(raw_asp))
-    sel_pages = _non_empty_int_pages(doc.get("selectedPages"))
-    allowed: set[int] | None = None
-    if asp_pages:
-        allowed = asp_pages
-    if sel_pages:
-        allowed = sel_pages if allowed is None else (allowed & sel_pages)
-    return allowed
 
 
 def automatic_matrix_sources(exam, owner_id, db):
@@ -61,13 +18,6 @@ def automatic_matrix_sources(exam, owner_id, db):
     docs = deepcopy(exam.get("docs") or [])
     subject = normalize_vi_search(str(exam.get("subject", "")))
     grade = str(exam.get("grade", ""))
-    raw_attached = exam.get("assistantSources")
-    selected_doc_ids = (
-        {str(s).strip() for s in raw_attached if str(s or "").strip()}
-        if (strict and isinstance(raw_attached, list))
-        else None
-    )
-    raw_pages_map = exam.get("assistantSourcePages")
     if not strict:
         for collection in lesson_catalog():
             if (
@@ -110,9 +60,6 @@ def automatic_matrix_sources(exam, owner_id, db):
                 )
     candidates = []
     for doc in docs:
-        doc_id = str(doc.get("id") or doc.get("sourceId") or "").strip()
-        if selected_doc_ids is not None and doc_id not in selected_doc_ids:
-            continue
         if strict and not is_teacher_owned_source(doc):
             continue
         if (
@@ -126,17 +73,7 @@ def automatic_matrix_sources(exam, owner_id, db):
             continue
         if doc.get("grade") and str(doc["grade"]) != grade:
             continue
-        allowed_pages = _allowed_matrix_doc_pages(doc, doc_id, raw_pages_map)
-        if allowed_pages is not None and not allowed_pages:
-            continue
         for page in doc.get("pages") or [{"number": 1, "text": doc.get("text", "")}]:
-            page_num = page.get("number")
-            if allowed_pages is not None and (
-                not isinstance(page_num, int)
-                or isinstance(page_num, bool)
-                or page_num not in allowed_pages
-            ):
-                continue
             if page.get("needsOCR") or page.get("needsReview") or page.get("uncertain"):
                 continue
             try:
@@ -155,8 +92,18 @@ def automatic_matrix_sources(exam, owner_id, db):
                     }
                 )
     query = " ".join(str(row.get("topic", "")) for row in exam.get("matrix", []))
+    citable_candidates = [
+        item for item in candidates if item["fragment"].sourceKind == "document_page"
+    ]
+    catalog_candidates = [
+        item for item in candidates if item["fragment"].sourceKind == "curriculum_catalog"
+    ]
+    ranked = (
+        rank_source_fragments(query, citable_candidates, top_k=8)
+        + rank_source_fragments(query, catalog_candidates, top_k=4)
+    )
     chosen, names, used, total = [], [], set(), 0
-    for item in rank_source_fragments(query, candidates, top_k=24):
+    for item in ranked:
         fragment = item["fragment"]
         key = (fragment.sourceId, fragment.locator)
         if key in used or total + len(fragment.text) > 12000:

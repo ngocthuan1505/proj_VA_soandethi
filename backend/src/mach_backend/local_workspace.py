@@ -137,7 +137,6 @@ from mach_backend.source_policy import (
     require_citable_source,
 )
 from mach_backend.studio_artifacts import register_studio_artifact_routes
-from mach_backend.textbook_library import TextbookSourceRequest, read_textbook_source
 from mach_backend.tnmaker_export import export_tnmaker_pack
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
 from mach_backend.workshop_seed import (
@@ -3280,15 +3279,26 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 "baseRevision": exam["revision"],
                 "plan": plan_dict,
                 "sources": [
-                    source.model_dump(include={"sourceId", "sourceVersion", "locator"})
+                    source.model_dump(
+                        include={"sourceId", "sourceVersion", "locator", "sourceKind"}
+                    )
                     for source in sources
                 ],
             }
             if request.sourceMode == "auto":
                 response["sourceMode"] = "provided" if sources else "general"
+                has_citable_sources = any(
+                    source.sourceKind == "document_page" for source in sources
+                )
+                has_catalog_context = any(
+                    source.sourceKind == "curriculum_catalog" for source in sources
+                )
                 response["sourceNotice"] = (
-                    "Đã tự chọn nguồn phù hợp; AI sẽ gắn trích dẫn theo từng câu."
-                    if sources
+                    "Đã tự chọn trang tài liệu thật; AI có thể dẫn trích dẫn sau khi đối chiếu."
+                    if has_citable_sources
+                    else "Đã tìm thấy mục lục/YCCĐ để định hướng phạm vi; nội dung này không "
+                    "được hiển thị như trích dẫn SGK. Cần chọn tài liệu có trang thật để dẫn nguồn."
+                    if has_catalog_context
                     else "Chưa có nguồn phù hợp. Câu sinh dùng kiến thức chung."
                 )
             return response
@@ -3688,13 +3698,6 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
 
-    @app.post("/api/notebook/textbook")
-    async def textbook_source_route(body: TextbookSourceRequest):
-        try:
-            return await asyncio.to_thread(read_textbook_source, ROOT, body)
-        except HTTPException as error:
-            return JSONResponse({"error": error.detail}, error.status_code)
-
     @app.post("/api/notebook/source")
     async def notebook_source_route(body: NotebookSourceRequest):
         try:
@@ -3732,10 +3735,6 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 relative.parts[0] == "assets"
                 and candidate.suffix
                 in {".js", ".mjs", ".css", ".svg", ".woff", ".woff2", ".ttf", ".png", ".json"}
-            )
-            or (
-                relative.parts[:2] == ("assets", "textbooks")
-                and candidate.suffix.lower() in {".pdf", ".jpg", ".jpeg", ".webp"}
             )
             or relative.as_posix() == "assets/exam-room.html"
         )
