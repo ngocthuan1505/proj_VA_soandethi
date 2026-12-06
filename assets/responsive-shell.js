@@ -337,8 +337,8 @@ function isHeaderProtected(el) {
   if (el.closest('.mvp-document')) return true;
   if (el.closest('.account-control')) return true;
   if (el.closest('.teaching-nav-menu')) return true;
-  if (el.closest('.teaching-nav') && !el.matches('details.teaching-nav')) return true;
-  if (el.matches('.account-control, .priority-more-btn, .proactive-bell-btn, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
+  if (el.closest('.teaching-nav')) return true;
+  if (el.matches('.account-control, .priority-more-btn, .teaching-nav, details.teaching-nav, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
     return true;
   }
   return false;
@@ -348,9 +348,11 @@ function getHeaderCandidates(header) {
   const rail = header.querySelector('.design-rail');
   const actions = header.querySelector('.header-actions');
   const orderedSelectors = [
-    '.design-rail > button[data-action="design-command"]',
+    '.header-actions > button.header-new-btn',
     '.header-actions > button[data-action="new"]',
     '.header-actions > button[data-action="share"]',
+    '.design-rail > button[data-action="design-command"]',
+    '.header-actions > button.proactive-bell-btn',
     '.design-rail > button[data-action="question-bank"]',
     '.design-rail > button[data-action="library"]',
     '.design-rail > button[data-action="design-workspace"]',
@@ -595,6 +597,7 @@ function getToolbarCandidates(toolbar) {
   const lastToHide = [];
   const overflowFallback = [];
   const colorFallback = [];
+  const formulaFallback = [];
   const isMobile = (window.innerWidth || 0) <= 760;
   const protectedSel = isMobile
     ? '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav'
@@ -609,7 +612,9 @@ function getToolbarCandidates(toolbar) {
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     if (el.matches('.color-tools')) {
       colorFallback.push(el);
-    } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"], [data-action="formula"], .formula-tool')) {
+    } else if (el.matches('[data-action="formula"], .formula-tool')) {
+      formulaFallback.push(el);
+    } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"]')) {
       overflowFallback.push(el);
     } else if (el.matches('[data-editor-indent], [data-editor-spacing]')) {
       midToHide.push(el);
@@ -619,7 +624,7 @@ function getToolbarCandidates(toolbar) {
       candidates.push(el);
     }
   }
-  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback];
+  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback, ...formulaFallback];
 }
 
 function cleanupToolbarDividers(toolbar) {

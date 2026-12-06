@@ -837,6 +837,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     // 3c. Kiểm tra Phiếu OMR Học sinh vs Giáo viên qua mạng + đầu ra
     await page.locator('#dialog [data-action="export"]').click();
+    await page.locator('#dialog #export-omr-disclosure > summary').click();
     const [omrStuReq, omrStuRes] = await Promise.all([
       page.waitForRequest((r) => r.url().includes('/api/exports/omr-sheet') && r.method() === 'POST'),
       page.waitForResponse((r) => r.url().includes('/api/exports/omr-sheet') && r.request().method() === 'POST'),

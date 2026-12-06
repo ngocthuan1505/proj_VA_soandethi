@@ -444,10 +444,10 @@ export function mountNotebookPanel(c){
  panel.setAttribute('aria-label','Nguồn học liệu');
  panel.dataset.examId=e.id;
  content.before(panel);
- panel.innerHTML=`<div class="notebook-summary" role="status" aria-live="polite" data-notebook-count data-used="${usedCount}" data-total="${eligible.length}"><span>${usedCount?`Đang dùng <b>${usedCount}</b>/${eligible.length} nguồn`:'Chưa chọn nguồn nào'}</span>${usedCount?'':'<button type="button" class="tiny-btn notebook-choose-btn" data-action="lesson-sources">Chọn nguồn</button>'}</div>
+ panel.innerHTML=`<div class="notebook-summary" role="status" aria-live="polite" data-notebook-count data-used="${usedCount}" data-total="${eligible.length}"><span>${usedCount?`Đang dùng <b>${usedCount}</b>/${eligible.length} nguồn`:'Chưa chọn nguồn nào'}</span>${usedCount?'':`<button type="button" class="tiny-btn notebook-choose-btn" data-action="lesson-sources"${docs.length?'':' hidden'}>Chọn nguồn</button>`}</div>
  <div class="notebook-actions"><button type="button" data-action="import-doc">＋ Thêm nguồn</button><button type="button" data-note-new>＋ Tạo ghi chú</button></div>
  <div class="notebook-drop" tabindex="0" role="button" aria-label="Thêm hoặc thả tài liệu">Kéo và thả tài liệu vào đây<small>PDF, Word, PowerPoint, TXT, ảnh</small></div>
- <div class="notebook-source-tools"><button type="button" data-action="assistant-sources">Chọn trang &amp; tùy chọn</button><button type="button" data-note-select-all ${eligible.length&&usedCount<eligible.length?'':'disabled'}>Chọn tất cả</button><button type="button" data-note-clear-all ${usedCount?'':'disabled'}>Bỏ chọn</button></div>
+ <div class="notebook-source-tools"${docs.length?'':' hidden'}><button type="button" data-action="assistant-sources">Chọn trang &amp; tùy chọn</button><button type="button" data-note-select-all ${eligible.length&&usedCount<eligible.length?'':'disabled'}>Chọn tất cả</button><button type="button" data-note-clear-all ${usedCount?'':'disabled'}>Bỏ chọn</button></div>
  <div class="notebook-source-list">${docs.length?`${groupHTML('primary','Nguồn chính',primary,selected,e,editingPagesDocId)}${groupHTML('supplementary','Nguồn bổ sung',supplementary,selected,e,editingPagesDocId)}`:'<div class="notebook-empty" data-notebook-empty><p>Đề này chưa có nguồn nào.</p><div class="notebook-empty-actions"><button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Tải tài liệu</button></div></div>'}</div>`;
  mountSourceSearch(panel,c);
 
@@ -580,10 +580,10 @@ export function mountNotebookPanel(c){
  sync();
  if(noteId)openNote(c);
  if(pendingFocus){
-  const target=panel.querySelector(pendingFocus);
+  const ok=el=>!el.disabled&&!el.hidden&&!el.closest('[hidden]');
+  const target=[...panel.querySelectorAll(pendingFocus)].find(ok)||[...panel.querySelectorAll('button')].find(ok);
   pendingFocus='';
-  if(target&&!target.disabled)target.focus({preventScroll:true});
-  else panel.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+  if(target)target.focus({preventScroll:true});
  }
 }
 

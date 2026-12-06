@@ -29,6 +29,7 @@ def build(name=NAME, out=OUT, guide="HUONG_DAN_BAN_THU_18_11.md"):
         "docs/testing/DAP_AN_DEMO_TOAN_5.md",
         "assets/demo-ai-exam.json",
         "assets/reference-exam.json",
+        "assets/textbook-catalog.json",
         "assets/editor-engine.js.LEGAL.txt",
         "assets/responsive-shell.js",
         "assets/command-palette.js",

@@ -1056,9 +1056,19 @@ export function renderQuestionBankItemsHTML(
           ? Number(exactPts)
           : questionPoints(item) || questionPoints(q);
       const subject = item.subject || q.subject || 'Chưa rõ môn';
-      const grade = item.grade || q.grade ? `Lớp ${item.grade || q.grade}` : '';
+      const rawGrade = String(item.grade || q.grade || '').trim();
+      const grade = rawGrade ? `Lớp ${rawGrade}` : '';
       const topic = item.topic || q.topic || '';
-      const tags = Array.isArray(item.tags) ? item.tags.filter(Boolean).slice(0, 5) : [];
+      const normTagKey = (v) => String(v || '').trim().replace(/^#/, '').toLocaleLowerCase('vi-VN');
+      const seenTagKeys = new Set([subject, rawGrade, grade, topic].map(normTagKey).filter(Boolean));
+      const tags = (Array.isArray(item.tags) ? item.tags : [])
+        .filter((t) => {
+          const key = normTagKey(t);
+          if (!key || seenTagKeys.has(key)) return false;
+          seenTagKeys.add(key);
+          return true;
+        })
+        .slice(0, 5);
       const opts = Array.isArray(q.options) ? q.options.filter((o) => String(o || '').trim()) : [];
       const thumbImg = Array.isArray(q.images)
         ? q.images.find((im) => typeof im?.data === 'string' && SAFE_CELL_IMAGE_RE.test(im.data))
@@ -1632,14 +1642,21 @@ function syncBankSelectionUI() {
     clearBtn.disabled = totalSelected === 0;
   }
 
+  const batchActionsWrap = document.querySelector('.qbank-batch-actions');
+  if (batchActionsWrap) {
+    batchActionsWrap.hidden = totalSelected === 0;
+  }
+
   const batchInsertBtn = document.querySelector('#qbank-batch-insert');
   if (batchInsertBtn) {
+    batchInsertBtn.hidden = totalSelected === 0;
     batchInsertBtn.disabled = totalSelected === 0;
     batchInsertBtn.textContent = totalSelected ? `＋ Chèn đã chọn (${totalSelected})` : '＋ Chèn đã chọn';
   }
 
   const batchDeleteBtn = document.querySelector('#qbank-batch-delete');
   if (batchDeleteBtn) {
+    batchDeleteBtn.hidden = totalSelected === 0;
     batchDeleteBtn.disabled = totalSelected === 0;
     batchDeleteBtn.textContent = totalSelected ? `Xóa đã chọn (${totalSelected})` : 'Xóa đã chọn';
   }
@@ -1943,9 +1960,9 @@ export async function openQuestionBank(c) {
           <button type="button" id="qbank-clear-selection" class="tiny-btn ghost" data-action="bank-clear-selection" hidden disabled>Bỏ chọn</button>
           <span id="qbank-selected-count" class="qbank-selected-count" aria-live="polite">Chưa chọn câu nào</span>
         </div>
-        <div class="qbank-batch-actions">
-          <button type="button" id="qbank-batch-insert" class="primary tiny-btn" data-action="bank-batch-insert" disabled>＋ Chèn đã chọn</button>
-          <button type="button" id="qbank-batch-delete" class="danger tiny-btn" data-action="bank-batch-delete" disabled>Xóa đã chọn</button>
+        <div class="qbank-batch-actions" hidden>
+          <button type="button" id="qbank-batch-insert" class="primary tiny-btn" data-action="bank-batch-insert" hidden disabled>＋ Chèn đã chọn</button>
+          <button type="button" id="qbank-batch-delete" class="danger tiny-btn" data-action="bank-batch-delete" hidden disabled>Xóa đã chọn</button>
         </div>
       </div>
       <div class="qbank-workspace">

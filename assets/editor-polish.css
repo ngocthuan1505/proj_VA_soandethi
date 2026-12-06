@@ -7,12 +7,12 @@
   }
 
   /* 1. Khoảng cách: nhịp 4px, nhóm nhỏ 8px, vùng nội dung 16px (giữ thoáng khi màn hình rộng). */
-  .workspace .sidebar .notebook-sources { padding: 12px 14px 16px; }
+  .workspace .sidebar .notebook-sources { padding: 10px 8px 14px; }
   .workspace .notebook-actions { gap: 8px; }
   .workspace .notebook-actions button { min-height: 36px; padding: 8px; }
   .workspace .notebook-source-tools { gap: 8px; margin: 12px 0 8px; }
-  .workspace .notebook-source-row { gap: 8px; padding: 6px 8px; margin-bottom: 4px; }
-  .workspace .notebook-source-open { gap: 8px; padding: 4px 2px; min-height: 36px; }
+  .workspace .notebook-source-row { gap: 6px; padding: 6px 6px; margin-bottom: 4px; }
+  .workspace .notebook-source-open { gap: 5px; padding: 4px 0; min-height: 36px; }
   .workspace .notebook-search { margin-top: 12px; padding: 12px; }
   .workspace .notebook-search-input { gap: 8px; }
   .workspace .sidebar .tabs { gap: 4px; padding: 4px; }
@@ -20,9 +20,9 @@
     .workspace .assistant-head { padding: 14px 16px; gap: 8px; }
     .workspace .assistant-body { padding: 16px; }
     .workspace .suggestion-card { padding: 14px 16px; margin-block: 0 12px; }
-    .workspace .chat-compose { padding: 10px 12px; }
-    .workspace .compose-box { padding: 10px 12px; }
-    .workspace .compose-bottom { gap: 8px; }
+    .workspace .chat-compose { padding: 8px 10px; }
+    .workspace .compose-box { padding: 8px 10px; }
+    .workspace .compose-bottom { gap: 4px; }
   }
 
   /* 2. Màu: giấy và nội dung là trọng tâm, dùng biến hệ thống sáng/tối. */
@@ -49,6 +49,7 @@
   .workspace .notebook-note-toolbar .note-toolbar-icon {
     width: 18px; height: 18px; flex-shrink: 0; stroke-width: 1.5;
   }
+  .workspace .editor-toolbar .ico { width: 15px; height: 15px; }
   .workspace :is(.notebook-actions button, .notebook-source-tools, .notebook-source-tools label,
     .sidebar .tabs > button, .notebook-search-input input) {
     font: 400 14px/20px var(--font-ui);
@@ -132,3 +133,5 @@
     }
   }
 }
+
+
