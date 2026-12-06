@@ -155,8 +155,17 @@ def automatic_matrix_sources(exam, owner_id, db):
                     }
                 )
     query = " ".join(str(row.get("topic", "")) for row in exam.get("matrix", []))
+    citable_candidates = [
+        item for item in candidates if item["fragment"].sourceKind == "document_page"
+    ]
+    catalog_candidates = [
+        item for item in candidates if item["fragment"].sourceKind == "curriculum_catalog"
+    ]
+    ranked = rank_source_fragments(query, citable_candidates, top_k=8) + rank_source_fragments(
+        query, catalog_candidates, top_k=4
+    )
     chosen, names, used, total = [], [], set(), 0
-    for item in rank_source_fragments(query, candidates, top_k=24):
+    for item in ranked:
         fragment = item["fragment"]
         key = (fragment.sourceId, fragment.locator)
         if key in used or total + len(fragment.text) > 12000:
