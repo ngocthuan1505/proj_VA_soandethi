@@ -4,6 +4,7 @@ import {classifySourceOrigin} from './citation-context.js';
 import {citationItemFromEvidence} from './citation-popover.js';
 import {mountStudioPanel,isStudioTabActive,setStudioTabActive,closeStudioViewer} from './studio-panel.js';
 import {mountSourceSearch} from './notebook-search.js';
+import {sourceTypeIcon} from './source-icons.js';
 
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -312,10 +313,10 @@ function newId(prefix){return globalThis.crypto?.randomUUID?.()||`${prefix}-${Da
 export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
  const readable=isReadableSource(doc);
  const role=sourceRoleBadgeInfo(doc);
- const icon=doc.notebookNote?'▤':doc.sourceType==='youtube'?'▷':'▧';
+ const typeIcon=sourceTypeIcon(doc);
  const open=doc.notebookNote
-  ?`<button type="button" class="notebook-source-open" data-note-open data-doc="${escape(doc.id)}" title="${escape(doc.name)}"><span aria-hidden="true">${icon}</span> <span class="notebook-source-name">${escape(doc.name)}</span></button>`
-  :`<button type="button" class="notebook-source-open" data-action="source" data-doc="${escape(doc.id)}" title="Mở xem nguồn: ${escape(doc.name)}"><span aria-hidden="true">${icon}</span> <span class="notebook-source-name">${escape(doc.name)}</span></button>`;
+  ?`<button type="button" class="notebook-source-open" data-note-open data-doc="${escape(doc.id)}" title="${escape(doc.name)}">${typeIcon} <span class="notebook-source-name">${escape(doc.name)}</span></button>`
+  :`<button type="button" class="notebook-source-open" data-action="source" data-doc="${escape(doc.id)}" title="Mở xem nguồn: ${escape(doc.name)}">${typeIcon} <span class="notebook-source-name">${escape(doc.name)}</span></button>`;
  const hint=readable?'':(doc.notebookNote?' (ghi chú trống nên chưa dùng làm nguồn được)':' (chưa có chữ để dùng làm nguồn)');
  const allPages=documentPages(doc);
  const pageScopeLabel=formatSourcePageScopeLabel(exam,doc);

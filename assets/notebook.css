@@ -314,7 +314,7 @@ html[data-theme="dark"] .studio-draft-answer{background:#1e3a5f;border-color:#60
 .notebook-discovery-heading button{border:0;background:transparent;border-radius:8px;color:inherit}
 .notebook-preview-title{display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:10px;padding:6px;background:var(--bg-surface);margin:6px 0;font-size:13px}
 .notebook-preview-title>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.notebook-discovery-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px}
+.notebook-discovery-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:10px}
 .notebook-discovery-actions>span{margin-right:auto;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
 .notebook-discovery-actions button{border:1px solid var(--line-strong);border-radius:20px;padding:6px 12px;min-height:32px}
 .notebook-discovery-actions [data-clear-search]{background:transparent;color:inherit;border-color:transparent}

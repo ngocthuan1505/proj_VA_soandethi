@@ -39,12 +39,14 @@ from mach_backend.word_export import (
     build_choice_track_plan,
     build_passages_catalog,
     cell_span_value,
+    exam_header_settings,
     export_docx,
     export_inputs,
     field_document,
     format_draft_warning,
     format_option_verdict_text,
     format_points_vi,
+    header_font_sizes,
     heading_level,
     image_bytes,
     inline_code_parts,
@@ -909,6 +911,44 @@ def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
     return sanitized
 
 
+def _exam_header_html(exam, teacher, header_config=None):
+    official, suppress, department, school, code = exam_header_settings(exam, header_config)
+    title = str(exam.get("title") or "Đề thi")
+    subject_text = str(exam.get("subject") or "").strip()
+    grade_text = str(exam.get("grade") or "").strip()
+    minutes_text = str(exam.get("minutes") or "").strip()
+    metadata = " · ".join(
+        inline_html(text)
+        for text in (
+            f"Môn: {subject_text}" if subject_text else "",
+            f"Lớp {grade_text}" if grade_text else "",
+        )
+        if text
+    )
+    details = f'<h1 class="exam-title">{inline_html(title.upper() if official else title)}</h1>'
+    if metadata:
+        details += f'<p class="exam-meta">{metadata}</p>'
+    if minutes_text:
+        details += f'<p class="exam-time">Thời gian làm bài: {plain(minutes_text)} phút</p>'
+    if code and f"Mã đề {code}" not in title:
+        details += f'<p class="exam-code exam-variant"><b>Mã đề {plain(code)}</b></p>'
+    if official:
+        admin = f'<p class="exam-dept">{inline_html(department.upper())}</p>' if department else ""
+        if school:
+            admin += f'<p class="exam-school">{inline_html(school.upper())}</p>'
+        block = (
+            f'<div class="exam-header exam-header-official"><div class="exam-admin">{admin}</div>'
+            f'<div class="exam-heading">{details}</div></div>'
+        )
+    else:
+        institution = (
+            f'<p class="exam-school">{inline_html(school)}</p>' if school and not suppress else ""
+        )
+        block = f'<div class="exam-header">{institution}{details}</div>'
+    role = "exam-recipient exam-teacher" if teacher else "exam-recipient"
+    return block + f'<p class="{role}">{plain(recipient_line(teacher))}</p>'
+
+
 def exam_html(
     exam,
     teacher,
@@ -957,67 +997,9 @@ def exam_html(
             f'<p class="draft-banner-title">{plain(DRAFT_BANNER_TITLE)}</p>'
             f"{summary_html}</div>"
         )
-    raw_layout = exam.get("layout")
-    layout_cfg: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
-    raw_layout_hc = layout_cfg.get("headerConfig")
-    layout_hc: dict[str, Any] = raw_layout_hc if isinstance(raw_layout_hc, dict) else {}
-    merged_hc: dict[str, Any] = {
-        **layout_hc,
-        **(header_config if isinstance(header_config, dict) else {}),
-    }
-    explicit_official = (
-        bool(merged_hc["officialHeader"])
-        if "officialHeader" in merged_hc and merged_hc["officialHeader"] is not None
-        else (
-            bool(layout_cfg["officialHeader"])
-            if "officialHeader" in layout_cfg and layout_cfg["officialHeader"] is not None
-            else None
-        )
-    )
-    suppress_admin_header = explicit_official is False
-    dept_raw = merged_hc.get("department") if "department" in merged_hc else exam.get("department")
-    school_raw = merged_hc.get("school") if "school" in merged_hc else exam.get("school")
-    dept_text = "" if suppress_admin_header else str(dept_raw or "").strip()
-    school_text = "" if suppress_admin_header else str(school_raw or "").strip()
-    hc_variant = (
-        merged_hc.get("variantCode")
-        if "variantCode" in merged_hc and merged_hc.get("variantCode") is not None
-        else None
-    )
-    variant_code = str(
-        hc_variant if hc_variant is not None else (exam.get("variantCode") or "")
-    ).strip()
-    title_text = str(exam.get("title") or "")
-    subject_text = str(exam.get("subject") or "").strip()
-    grade_text = str(exam.get("grade") or "").strip()
-    minutes_text = str(exam.get("minutes") or "").strip()
-    meta_parts = [
-        part
-        for part in (
-            f"Môn {plain(subject_text)}" if subject_text else "",
-            f"Lớp {plain(grade_text)}" if grade_text else "",
-            f"{plain(minutes_text)} phút" if minutes_text else "",
-        )
-        if part
-    ]
-    admin_parts = []
-    if explicit_official and dept_text:
-        admin_parts.append(f'<p class="exam-dept">{inline_html(dept_text)}</p>')
-    if school_text:
-        admin_parts.append(f'<p class="exam-school">{inline_html(school_text)}</p>')
-    variant_html = (
-        f'<p class="exam-variant"><b>Mã đề {plain(variant_code)}</b></p>'
-        if variant_code and f"Mã đề {variant_code}" not in title_text
-        else ""
-    )
-    body = (
-        banner_html
-        + "".join(admin_parts)
-        + f"<h1>{inline_html(exam.get('title'))}</h1>"
-        + (f"<p>{' · '.join(meta_parts)}</p>" if meta_parts else "")
-        + variant_html
-    )
-    body += f"<p>{plain(recipient_line(teacher))}</p><p>{inline_html(exam.get('instructions'))}</p>"
+    body = banner_html + _exam_header_html(exam, teacher, header_config)
+    if str(exam.get("instructions") or "").strip():
+        body += f'<p class="exam-instructions">{inline_html(exam["instructions"])}</p>'
     if exam.get("audio"):
         body += _audio_html(
             exam["audio"], scope="exam", label="Audio đề thi", audio_urls=audio_urls
@@ -1429,6 +1411,7 @@ def exam_html(
         else "Times New Roman"
     )
     size = min(22, max(10, float(layout.get("fontSize") or 15)))
+    title_size, meta_size, role_size = header_font_sizes(size)
     raw_line_height = layout.get("lineHeight")
     line_height_css = ""
     if (
@@ -1462,6 +1445,21 @@ def exam_html(
         f'body{{font:{size}pt "{font}",serif;{line_height_css}'
         "max-width:760px;margin:30px auto;color:#111}"
         "h1{font-size:18pt;text-align:center}section{margin:20px 0}"
+        ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid;break-after:avoid}"
+        ".exam-header p{margin:0 0 4pt;line-height:1.15}"
+        f".exam-header .exam-title{{font-size:{title_size:g}pt;line-height:1.2;font-weight:700;"
+        "margin:0 0 4pt;text-wrap:balance;overflow-wrap:anywhere;white-space:pre-line}"
+        f".exam-header{{font-size:{meta_size:g}pt}}"
+        ".exam-header-official{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);"
+        "column-gap:4mm;align-items:start}.exam-admin,.exam-heading{min-width:0}"
+        ".exam-header-official .exam-admin{font-size:10.5pt}"
+        ".exam-admin p,.exam-school{overflow-wrap:anywhere}"
+        ".exam-school{font-weight:700}.exam-admin:after{content:'';display:block;"
+        "border-top:1px solid;width:30mm;margin:6pt auto 0}.exam-code{font-weight:700}"
+        f".exam-recipient{{font-size:{role_size:g}pt;line-height:1.2;"
+        "margin:8pt 0;break-inside:avoid;"
+        "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
+        ".exam-instructions{margin:8pt 0;line-height:1.35}"
         "section>b{display:block;break-after:avoid}"
         ".mcq-cols-2{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;padding-left:20px}"
         ".watermark-img{position:fixed;inset:0;display:flex;align-items:center;"
