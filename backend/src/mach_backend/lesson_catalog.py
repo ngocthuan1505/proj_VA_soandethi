@@ -37,7 +37,50 @@ def normalize_nfd_text(value: str) -> str:
 _SUBJECT_ALIASES: dict[str, frozenset[str]] = {
     "tieng viet": frozenset({"tieng viet", "ngu van"}),
     "ngu van": frozenset({"ngu van", "tieng viet"}),
+    "toan": frozenset({"toan", "toan hoc"}),
+    "toan hoc": frozenset({"toan hoc", "toan"}),
+    "vat li": frozenset({"vat li", "vat ly"}),
+    "vat ly": frozenset({"vat li"}),
+    "li": frozenset({"vat li"}),
+    "ly": frozenset({"vat li"}),
+    "hoa": frozenset({"hoa", "hoa hoc"}),
+    "hoa hoc": frozenset({"hoa hoc", "hoa"}),
+    "sinh": frozenset({"sinh", "sinh hoc"}),
+    "sinh hoc": frozenset({"sinh hoc", "sinh"}),
+    "tin": frozenset({"tin hoc"}),
+    "tin hoc": frozenset({"tin hoc", "tin", "khoa hoc may tinh"}),
+    "khoa hoc may tinh": frozenset({"tin hoc"}),
+    "anh": frozenset({"tieng anh"}),
+    "english": frozenset({"tieng anh"}),
+    "ngoai ngu": frozenset({"tieng anh"}),
+    "tieng anh": frozenset({"tieng anh"}),
+    "khtn": frozenset({"khtn", "khoa hoc tu nhien"}),
+    "khoa hoc tu nhien": frozenset({"khoa hoc tu nhien", "khtn"}),
+    "lich su": frozenset({"lich su", "lich su va dia li"}),
+    "su": frozenset({"lich su", "lich su va dia li"}),
+    "dia li": frozenset({"dia li", "lich su va dia li"}),
+    "dia ly": frozenset({"dia li", "lich su va dia li"}),
+    "dia": frozenset({"dia li", "lich su va dia li"}),
+    "lich su - dia li": frozenset({"lich su va dia li"}),
+    "lich su-dia li": frozenset({"lich su va dia li"}),
+    "lich su dia li": frozenset({"lich su va dia li"}),
+    "lich su va dia li": frozenset({"lich su va dia li"}),
 }
+
+
+def _normalize_grade_filter(grade: str | int | None) -> str:
+    if grade is None:
+        return ""
+    raw = str(grade).strip()
+    if not raw:
+        return ""
+    norm = normalize_vi_search(raw)
+    match = re.fullmatch(r"(?:(?:khoi|lop)[\s:.-]*)*(\d+)", norm)
+    if match:
+        num = int(match.group(1))
+        if 1 <= num <= 12:
+            return str(num)
+    return raw
 
 
 def _grade_level(grade: str | int) -> str:
@@ -10022,7 +10065,7 @@ def search_lesson_catalog(
 ) -> list[dict[str, Any]]:
     """Lọc danh mục học liệu mẫu theo lớp/môn/bộ sách/tập, chuẩn hóa i/y và đồng nghĩa."""
     query_variants = expand_vi_synonyms(query)
-    grade_str = str(grade).strip() if grade is not None else ""
+    grade_str = _normalize_grade_filter(grade)
     subject_norm = normalize_vi_search(subject) if subject else ""
     allowed_subjects = _SUBJECT_ALIASES.get(subject_norm, frozenset({subject_norm}))
     book_norm = normalize_vi_search(book) if book else ""
@@ -10045,7 +10088,7 @@ def search_lesson_catalog(
         if query_variants:
             subject_tokens = (
                 "Tiếng Việt Ngữ văn"
-                if col_subject_norm in _SUBJECT_ALIASES
+                if col_subject_norm in {"tieng viet", "ngu van"}
                 else collection["subject"]
             )
             filtered_lessons = []

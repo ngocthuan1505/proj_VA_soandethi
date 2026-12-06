@@ -14,12 +14,14 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import httpx
 from pydantic import ValidationError
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import GenerateJob
 from mach_backend.ai_router import structured_tool_request, structured_tool_response
+from mach_backend.ai_safety import _open_shielded_stream
 from mach_backend.ai_service import MAX_RESPONSE_BYTES, OllamaProvider
 from mach_backend.errors import sanitize_teacher_error_message
 from mach_backend.matrix_agent import run_matrix_agent, sha256_json
@@ -46,7 +48,10 @@ _FAST_LOOPBACK_PURPOSES = frozenset(
 
 
 def _is_loopback(base_url: str) -> bool:
-    return httpx.URL(base_url).host in {"localhost", "127.0.0.1", "::1"}
+    try:
+        return httpx.URL(base_url).host in {"localhost", "127.0.0.1", "::1"}
+    except (httpx.InvalidURL, ValueError):
+        return False
 
 
 def _is_fast_loopback_purpose(purpose: str) -> bool:
@@ -116,6 +121,63 @@ class RunLog:
         (self.directory / name).write_text(
             json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+
+
+def _parse_ollama_stream_line(
+    line_bytes: bytes,
+) -> tuple[str | None, bool, dict[str, Any]]:
+    raw_line = line_bytes.decode("utf-8", errors="replace").strip()
+    if not raw_line:
+        return None, False, {}
+    try:
+        chunk = json.loads(raw_line)
+    except ValueError:
+        return None, False, {}
+    if not isinstance(chunk, dict):
+        return None, False, {}
+    if chunk.get("error"):
+        raise AIError(
+            "provider_unavailable",
+            sanitize_teacher_error_message(
+                "provider_unavailable", f"Ollama báo lỗi: {chunk['error']}"
+            ),
+        )
+    if chunk.get("done_reason") not in (None, "", "stop", "tool_calls"):
+        raise AIError("incomplete_response", "Ollama stream chưa hoàn tất đầu ra.")
+    delta: str | None = None
+    msg = chunk.get("message")
+    if isinstance(msg, dict):
+        piece = str(msg.get("content") or "")
+        if piece:
+            delta = piece
+    if chunk.get("done") is True:
+        usage = {
+            k: chunk.get(k)
+            for k in (
+                "total_duration",
+                "load_duration",
+                "prompt_eval_count",
+                "eval_count",
+            )
+            if chunk.get(k) is not None
+        }
+        return delta, True, usage
+    return delta, False, {}
+
+
+async def _iter_ndjson_lines(response: httpx.Response) -> AsyncIterator[bytes]:
+    total_bytes = 0
+    buf = bytearray()
+    async for raw_bytes in response.aiter_bytes():
+        total_bytes += len(raw_bytes)
+        if total_bytes > MAX_RESPONSE_BYTES:
+            raise AIError("result_limit", "Phản hồi Ollama stream vượt giới hạn.")
+        buf.extend(raw_bytes)
+        while (nl := buf.find(b"\n")) >= 0:
+            yield bytes(buf[:nl])
+            del buf[: nl + 1]
+    if buf:
+        yield bytes(buf)
 
 
 class LocalModel:
@@ -213,7 +275,14 @@ class LocalModel:
                     if len(data) + len(chunk) > MAX_RESPONSE_BYTES:
                         raise AIError("result_limit", "Phản hồi model vượt giới hạn.")
                     data.extend(chunk)
-            raw = json.loads(data)
+            try:
+                raw = json.loads(data)
+            except (ValueError, TypeError):
+                raise AIError(
+                    "invalid_response", "Ollama trả dữ liệu không phải JSON hợp lệ."
+                ) from None
+            if not isinstance(raw, dict):
+                raise AIError("invalid_response", "Ollama trả dữ liệu sai cấu trúc.")
             if self.log is not None:
                 self.log.write(f"call-{index:02}-response.json", raw)
             if raw.get("done") is not True or raw.get("done_reason") == "length":
@@ -221,6 +290,10 @@ class LocalModel:
             message = raw.get("message")
             if not isinstance(message, dict) or message.get("role") != "assistant":
                 raise AIError("invalid_response", "Phản hồi thiếu message của assistant.")
+            tool_calls = message.get("tool_calls")
+            has_tool_calls = isinstance(tool_calls, list) and len(tool_calls) > 0
+            if not has_tool_calls and str(message.get("content") or "").strip() == "":
+                raise AIError("provider_empty_response", "Ollama chưa trả nội dung.")
             metrics = {
                 key: raw.get(key)
                 for key in (
@@ -303,12 +376,13 @@ class LocalModel:
 
         full_parts: list[str] = []
         usage: dict[str, Any] = {}
+        saw_done = False
         client = self.client or httpx.AsyncClient(trust_env=False, follow_redirects=False)
         owns_client = self.client is None
         timeout = _ollama_timeout(eff_base, self.budget, chat=True, fast_loopback=True)
         try:
-            async with client.stream(
-                "POST", eff_base + "/api/chat", json=payload, timeout=timeout
+            async with _open_shielded_stream(
+                client, "POST", eff_base + "/api/chat", json=payload, timeout=timeout
             ) as response:
                 if response.status_code == 429:
                     raise AIError("provider_quota", "Ollama gặp giới hạn 429.", http_status=429)
@@ -324,37 +398,25 @@ class LocalModel:
                         f"Ollama trả HTTP {response.status_code}.",
                         http_status=response.status_code,
                     )
-                async for line in response.aiter_lines():
-                    raw_line = line.strip()
-                    if not raw_line:
-                        continue
-                    try:
-                        chunk = json.loads(raw_line)
-                    except ValueError:
-                        continue
-                    msg = chunk.get("message")
-                    if isinstance(msg, dict):
-                        delta = str(msg.get("content") or "")
-                        if delta:
-                            full_parts.append(delta)
-                            yield {"type": "delta", "text": delta}
-                    if chunk.get("done") is True:
-                        usage = {
-                            k: chunk.get(k)
-                            for k in (
-                                "total_duration",
-                                "load_duration",
-                                "prompt_eval_count",
-                                "eval_count",
-                            )
-                            if chunk.get(k) is not None
-                        }
+                async for line_bytes in _iter_ndjson_lines(response):
+                    delta, is_done, chunk_usage = _parse_ollama_stream_line(line_bytes)
+                    if delta:
+                        full_parts.append(delta)
+                        yield {"type": "delta", "text": delta}
+                    if is_done:
+                        saw_done = True
+                        usage = chunk_usage
                         break
+            if not saw_done:
+                raise AIError("incomplete_response", "Ollama stream chưa hoàn tất phản hồi.")
+            if not "".join(full_parts).strip():
+                raise AIError("provider_empty_response", "Ollama chưa trả nội dung.")
         except httpx.HTTPError as exc:
             raise _ollama_error(exc, eff_base, chat=True) from None
         finally:
             if owns_client:
-                await client.aclose()
+                with anyio.CancelScope(shield=True):
+                    await client.aclose()
 
         yield {
             "type": "done",
@@ -427,13 +489,22 @@ class LocalModel:
                     if len(data) + len(chunk) > MAX_RESPONSE_BYTES:
                         raise AIError("result_limit", "Phản hồi Ollama Vision vượt giới hạn.")
                     data.extend(chunk)
-            raw = json.loads(data)
-            if raw.get("done") is not True:
+            try:
+                raw = json.loads(data)
+            except (ValueError, TypeError):
+                raise AIError(
+                    "invalid_response", "Ollama Vision trả dữ liệu không phải JSON hợp lệ."
+                ) from None
+            if not isinstance(raw, dict):
+                raise AIError("invalid_response", "Phản hồi Ollama Vision sai cấu trúc.")
+            if raw.get("done") is not True or raw.get("done_reason") == "length":
                 raise AIError("incomplete_response", "Ollama Vision chưa hoàn tất phản hồi.")
             msg = raw.get("message")
             if not isinstance(msg, dict) or msg.get("role") != "assistant":
                 raise AIError("invalid_response", "Phản hồi Ollama Vision không hợp lệ.")
             text = str(msg.get("content") or "")
+            if not text.strip():
+                raise AIError("provider_empty_response", "Ollama Vision chưa trả nội dung.")
             return {
                 "role": "assistant",
                 "content": text,
@@ -457,7 +528,8 @@ class LocalModel:
             ) from None
         finally:
             if owns_client:
-                await client.aclose()
+                with anyio.CancelScope(shield=True):
+                    await client.aclose()
 
 
 async def run(args):
