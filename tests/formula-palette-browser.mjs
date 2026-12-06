@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';import {spawn} from 'node:child_process'
 const data=await mkdtemp(path.join(os.tmpdir(),'mach-formula-palette-')),port=48000+Math.floor(Math.random()*1000),base=`http://127.0.0.1:${port}`;
 const server=spawn('uv',['run','--project','backend','--frozen','--no-dev','--python','3.12','python','-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{env:{...process.env,MACH_DATA_DIR:data},stdio:'ignore',windowsHide:true});let browser;
 try{
- for(let i=0;i<100;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
+ for(let i=0;i<250;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,100));}
  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);await page.locator('.stem-editor .tiptap').first().focus();await page.keyboard.press('Control+End');await page.locator('.editor-toolbar [data-action="formula"]').click();
  await page.waitForFunction(()=>document.querySelector('.fp-tabs')&&typeof document.querySelector('#visual-math-input')?.insert==='function');
