@@ -1225,6 +1225,7 @@ async def _run_matrix_agent_single(
     ] = 1 if (job.requireEvidence or strict_teacher) else 0
     attempts, tool_calls, last, report = 0, 0, None, {"ok": False, "errors": []}
     rejected = {}
+    failed_submissions: dict[str, int] = {}
     level_history = {} if recheck_level_drift else None
     passed_blind_cache = {} if reuse_passed_reviews else None
     single_started = time.perf_counter()
@@ -1343,11 +1344,12 @@ async def _run_matrix_agent_single(
                 attempts += 1
                 report = {"ok": False, "errors": [{"code": "invalid_arguments"}]}
                 last = None
+                digest = candidate_hash(job, arguments)
                 if not isinstance(arguments, dict):
-                    checks = CandidateChecks(candidate_hash(job, arguments), emit)
+                    checks = CandidateChecks(digest, emit)
                     checks.record("validate_schema", status="FAIL", findings=report["errors"])
                     report = checks.finish(report["errors"])
-                elif (digest := candidate_hash(job, arguments)) in rejected:
+                elif digest in rejected:
                     checked_attempt, checked_report = rejected[digest]
                     report = {
                         **checked_report,
@@ -1438,6 +1440,26 @@ async def _run_matrix_agent_single(
                     if k not in {"checks", "reviews", "explanations"}
                 }
                 emit("generation_result", generationAttempt=attempts, **report)
+                if not report.get("ok"):
+                    failed_submissions[digest] = failed_submissions.get(digest, 0) + 1
+                    # Cho cơ hội sửa sau phản hồi, dừng khi cùng bản lỗi xuất hiện bốn lần
+                    # (giữ nguyên đường chạm call_budget khi mock không chunking).
+                    if failed_submissions[digest] >= 4 and (
+                        budget is None
+                        or max_batch_calls is not None
+                        or reuse_passed_reviews
+                        or skip_explanation_on_blind_fail
+                        or loop_repeat_limit is not None
+                    ):
+                        emit("generation_stopped", reason="no_progress", candidateHash=digest)
+                        return {
+                            "status": "no_progress",
+                            "generationAttempts": attempts,
+                            "toolCalls": tool_calls,
+                            "report": report,
+                            "saved": False,
+                            "timings": _single_timings(),
+                        }
                 if auto_finish_on_ok and report.get("ok") and last is not None:
                     return {
                         "status": "ready_for_teacher_review",

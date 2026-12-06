@@ -566,7 +566,7 @@ def _parse_short_fraction(text: str) -> Fraction | None:
         if normalized.startswith(open_d) and normalized.endswith(close_d):
             normalized = normalized[len(open_d) : -len(close_d)].strip()
             break
-    normalized = normalized.replace(r"\,", "").replace(r"\ ", " ").strip()
+    normalized = normalized.replace(r"\,", "").replace(r"\ ", " ").replace("{,}", ".").strip()
     unit = 1
     if normalized.endswith("%"):
         normalized = normalized[:-1].removesuffix("\\").rstrip()
@@ -986,7 +986,7 @@ class GeneratedQuestion(ExamSlot):
 
 class GenerateProposal(JobIdentity):
     questions: Annotated[
-        tuple[GeneratedQuestion, ...], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS)
+        tuple[GeneratedQuestion, ...], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS * 2)
     ]
 
 
@@ -1190,6 +1190,10 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
             question.ordinal,
         ):
             raise AIError("invalid_plan", "Chương, YCCĐ hoặc định danh ô không khớp ma trận.")
+        slot_group = str(slot.choiceGroup or "").strip().casefold()
+        question_group = str(question.choiceGroup or "").strip().casefold()
+        if (slot_group or question_group) and slot_group != question_group:
+            raise AIError("invalid_plan", "Nhóm tự chọn của câu hỏi không khớp ma trận.")
         validate_ai_text(question.stem)
         validate_options(question.type, question.options)
         validate_answer(question.type, question.answer)

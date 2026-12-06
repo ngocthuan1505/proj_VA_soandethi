@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_spec_export import redact_exam_for_student
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.local_documents import _plan_variant_units, exam_variant, shuffle_variant_question
@@ -536,6 +537,8 @@ def _build_student_delivery(
     """Tạo đề biến thể an toàn cho 1 lượt làm bài, giữ delivery_map và xóa sạch đáp án."""
     questions = exam_snapshot["questions"]
     orig_by_id = {q["id"]: q for q in questions}
+    choice_groups = exam_choice_groups(questions, exam_snapshot.get("matrix"))
+    group_by_id = {q["id"]: grp for q, grp in zip(questions, choice_groups, strict=True)}
     variant_exam = deepcopy(exam_snapshot)
     variant_code = str(101 + variant_offset)
 
@@ -547,12 +550,13 @@ def _build_student_delivery(
             variant_exam = exam_variant(
                 variant_exam,
                 {"sections": explicit_sections, "offset": variant_offset},
+                choice_groups=choice_groups,
             )
         except AIError:
             pass
     elif shuffle_questions and isinstance(explicit_ids, list) and len(explicit_ids) >= 2:
         try:
-            plan = _plan_variant_units(questions, explicit_ids)
+            plan = _plan_variant_units(questions, explicit_ids, choice_groups=choice_groups)
             max_v = max(1, min(6, len(plan["units"])))
             variant_exam = exam_variant(
                 variant_exam,
@@ -561,20 +565,21 @@ def _build_student_delivery(
                     "shuffleOptions": shuffle_options,
                     "offset": variant_offset % max_v,
                 },
+                choice_groups=choice_groups,
             )
         except AIError:
             pass
     elif shuffle_questions:
-        # Gom các nhóm câu liên tiếp đồng nhất (loại câu, bảng dữ kiện, sectionId) để trộn hợp lệ.
+        # Gom các nhóm câu liên tiếp đồng nhất (loại, bảng dữ kiện, sectionId, nhánh) để trộn.
         sections: list[dict[str, Any]] = []
         current_sig: tuple[Any, ...] | None = None
         current_ids: list[str] = []
-        for q in questions:
+        for idx, q in enumerate(questions):
             sig = (
                 _normalize_qtype(q.get("type")),
                 uses_table(q),
                 q.get("sectionId"),
-                _question_choice_group(q),
+                choice_groups[idx].casefold(),
             )
             if sig != current_sig:
                 if len(current_ids) >= 2:
@@ -590,7 +595,13 @@ def _build_student_delivery(
             for sec in sections:
                 sec_ids = sec["questionIds"]
                 try:
-                    plan = _plan_variant_units(variant_exam["questions"], sec_ids)
+                    cur_groups = [
+                        group_by_id.get(q["id"], _question_choice_group(q))
+                        for q in variant_exam["questions"]
+                    ]
+                    plan = _plan_variant_units(
+                        variant_exam["questions"], sec_ids, choice_groups=cur_groups
+                    )
                     max_v = max(1, min(6, len(plan["units"])))
                     variant_exam = exam_variant(
                         variant_exam,
@@ -599,6 +610,7 @@ def _build_student_delivery(
                             "shuffleOptions": shuffle_options,
                             "offset": variant_offset % max_v,
                         },
+                        choice_groups=cur_groups,
                     )
                 except AIError:
                     if shuffle_options:

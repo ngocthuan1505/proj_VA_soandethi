@@ -13,7 +13,10 @@ from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import (
+    MATH_DELIMITERS,
+    MATH_STRUCTURE,
     AIError,
+    normalize_question_type,
     option_text_key,
     validate_math_markers,
     validate_math_structure,
@@ -92,6 +95,7 @@ _TEMPLATE_SINGLE_VAR_RE = re.compile(
 _TEMPLATE_LATEX_CMD_RE = re.compile(r"\\([a-zA-Z]+)")
 _TEMPLATE_TOKEN_RE = re.compile(r"<NUM>|<VAR>|[0-9a-zA-Z\u00C0-\u024F\u1E00-\u1EFF]+")
 _VI_SINGLE_LETTER_WORDS = frozenset({"o", "a", "y", "u", "e", "i"})
+_BARE_ENV_TOKEN_RE = re.compile(r"\\(?P<environment>begin|end)\s*\{(?P<name>[^{}]+)\}|\\[\s\S]")
 
 
 class ExamAnalyticsInput(BaseModel):
@@ -111,6 +115,7 @@ class ExamAnalyticsInput(BaseModel):
     data: list[Any] | dict[str, Any] | None = None
     quote: dict[str, Any] | str | None = None
     passages: list[Any] | dict[str, Any] | None = None
+    audio: dict[str, Any] | list[Any] | None = None
     docs: list[Any] | None = None
     figures: list[Any] | None = None
     tables: list[Any] | None = None
@@ -136,7 +141,8 @@ def _walk_rich_text(node: Any, depth: int = 0) -> list[str]:
     if kind == "mathInline":
         attrs = node.get("attrs")
         if isinstance(attrs, dict) and isinstance(attrs.get("latex"), str):
-            return [f"${attrs['latex']}$"]
+            delim = "$$" if attrs.get("display") else "$"
+            return [f"{delim}{attrs['latex']}{delim}"]
         return []
     out: list[str] = []
     children = node.get("content")
@@ -167,8 +173,8 @@ def _explanation_text(question: dict[str, Any]) -> str:
 
 
 def _normalize_qtype(question: dict[str, Any]) -> str:
-    raw = str(question.get("type") or "mcq").strip().lower()
-    return TYPE_ALIASES.get(raw, "mcq")
+    norm = normalize_question_type(question.get("type"))
+    return norm if norm in TYPE_LABELS else "mcq"
 
 
 def _normalize_level(question: dict[str, Any]) -> int:
@@ -189,7 +195,7 @@ def _normalize_level(question: dict[str, Any]) -> int:
 
 
 def _clean_topic_label(raw_topic: Any) -> str:
-    text = str(raw_topic or "").strip()
+    text = unicodedata.normalize("NFC", str(raw_topic or "")).strip()
     if not text:
         return ""
     stripped = _MATRIX_POINT_SUFFIX_RE.sub("", text).strip()
@@ -610,33 +616,120 @@ def _compute_matrix_balance(
     return matrix_balance, balance_issue
 
 
-def exam_choice_groups(questions: list[dict[str, Any]], matrix: Any) -> list[str]:
-    """Lấy nhánh từ câu hoặc suy ra từ ô ma trận khi chỉ có một nhánh khớp."""
+def _norm_choice_topic(raw: Any) -> str:
+    return unicodedata.normalize("NFC", _clean_topic_label(raw)).casefold()
+
+
+def exam_choice_groups(questions: list[dict[str, Any]], matrix: Any = None) -> list[str]:
+    """Lấy nhánh từ câu hoặc suy ra từ ô ma trận (ưu tiên khớp chính xác rồi phân bổ tuần tự)."""
     groups_by_cell: dict[tuple[str, str, int], dict[str, str]] = {}
+    groups_by_pair: dict[tuple[str, str], dict[str, str]] = {}
+    groups_by_topic: dict[str, dict[str, str]] = {}
+    cell_quota: dict[tuple[str, str, int], dict[str, int]] = {}
+    pair_quota: dict[tuple[str, str], dict[str, int]] = {}
+    topic_quota: dict[str, dict[str, int]] = {}
+
     for row in matrix if isinstance(matrix, list) else []:
         if not isinstance(row, dict):
             continue
-        topic = str(row.get("topic") or "").strip().casefold()
-        topic = _MATRIX_POINT_SUFFIX_RE.sub("", topic) or topic
+        topic = _norm_choice_topic(row.get("topic"))
         targets = row.get("targets")
         if not topic or not isinstance(targets, list):
             continue
         qtype = _normalize_qtype(row)
-        group = str(row.get("choiceGroup") or "").strip()
+        group = unicodedata.normalize(
+            "NFC", str(row.get("choiceGroup") or row.get("track") or "")
+        ).strip()
+        g_key = group.casefold()
         for level, count in enumerate(targets[:4]):
             if type(count) is int and count > 0:
-                groups_by_cell.setdefault((topic, qtype, level), {})[group.casefold()] = group
+                cell = (topic, qtype, level)
+                pair = (topic, qtype)
+                groups_by_cell.setdefault(cell, {})[g_key] = group
+                groups_by_pair.setdefault(pair, {})[g_key] = group
+                groups_by_topic.setdefault(topic, {})[g_key] = group
+                cq = cell_quota.setdefault(cell, {})
+                cq[g_key] = cq.get(g_key, 0) + count
+                pq = pair_quota.setdefault(pair, {})
+                pq[g_key] = pq.get(g_key, 0) + count
+                tq = topic_quota.setdefault(topic, {})
+                tq[g_key] = tq.get(g_key, 0) + count
 
-    result: list[str] = []
-    for question in questions:
-        group = str(question.get("choiceGroup") or "").strip()
-        if not group:
-            topic = str(question.get("topic") or question.get("chapter") or "").strip().casefold()
-            cell = (topic, _normalize_qtype(question), _normalize_level(question))
-            candidates = groups_by_cell.get(cell, {})
-            if len(candidates) == 1:
-                group = next(iter(candidates.values()))
-        result.append(group)
+    result = [""] * len(questions)
+    unresolved: list[tuple[int, str, str, int]] = []
+
+    def _consume_quota(
+        topic: str, qtype: str, level: int, g_key: str, *, include_cell: bool = True
+    ) -> None:
+        if include_cell:
+            cq = cell_quota.get((topic, qtype, level))
+            if cq and cq.get(g_key, 0) > 0:
+                cq[g_key] -= 1
+        pq = pair_quota.get((topic, qtype))
+        if pq and pq.get(g_key, 0) > 0:
+            pq[g_key] -= 1
+        tq = topic_quota.get(topic)
+        if tq and tq.get(g_key, 0) > 0:
+            tq[g_key] -= 1
+
+    for idx, question in enumerate(questions):
+        if not isinstance(question, dict):
+            continue
+        explicit = unicodedata.normalize(
+            "NFC", str(question.get("choiceGroup") or question.get("track") or "")
+        ).strip()
+        topic = _norm_choice_topic(question.get("topic") or question.get("chapter"))
+        qtype = _normalize_qtype(question)
+        level = _normalize_level(question)
+        if explicit:
+            result[idx] = explicit
+            if topic:
+                _consume_quota(topic, qtype, level, explicit.casefold())
+        elif topic:
+            unresolved.append((idx, topic, qtype, level))
+
+    still_unresolved: list[tuple[int, str, str, int]] = []
+    for idx, topic, qtype, level in unresolved:
+        cell = (topic, qtype, level)
+        candidates = groups_by_cell.get(cell, {})
+        if len(candidates) == 1:
+            g_key, g_val = next(iter(candidates.items()))
+            result[idx] = g_val
+            _consume_quota(topic, qtype, level, g_key)
+        elif len(candidates) >= 2:
+            cq = cell_quota.get(cell, {})
+            pq = pair_quota.get((topic, qtype), {})
+            chosen_key = next((k for k, rem in cq.items() if rem > 0 and pq.get(k, 0) > 0), None)
+            if chosen_key is None:
+                chosen_key = next((k for k, rem in cq.items() if rem > 0), None)
+            if chosen_key is not None:
+                result[idx] = candidates[chosen_key]
+                _consume_quota(topic, qtype, level, chosen_key)
+        else:
+            still_unresolved.append((idx, topic, qtype, level))
+
+    fallback_topic_only: list[tuple[int, str]] = []
+    for idx, topic, qtype, level in still_unresolved:
+        pair = (topic, qtype)
+        candidates = groups_by_pair.get(pair, {})
+        if len(candidates) == 1:
+            g_key, g_val = next(iter(candidates.items()))
+            result[idx] = g_val
+            _consume_quota(topic, qtype, level, g_key, include_cell=False)
+        elif len(candidates) >= 2:
+            pq = pair_quota.get(pair, {})
+            chosen_key = next((k for k, rem in pq.items() if rem > 0), None)
+            if chosen_key is not None:
+                result[idx] = candidates[chosen_key]
+                _consume_quota(topic, qtype, level, chosen_key, include_cell=False)
+        else:
+            fallback_topic_only.append((idx, topic))
+
+    for idx, topic in fallback_topic_only:
+        candidates = groups_by_topic.get(topic, {})
+        if len(candidates) == 1:
+            result[idx] = next(iter(candidates.values()))
+
     return result
 
 
@@ -729,10 +822,14 @@ def _has_valid_answer(question: dict[str, Any], qtype: str) -> tuple[bool, int |
 
     if qtype == "truefalse":
         truth = question.get("truthValues")
-        if isinstance(truth, list) and len(truth) == 4 and all(type(v) is bool for v in truth):
+        if (
+            isinstance(truth, (list, tuple))
+            and len(truth) == 4
+            and all(type(v) is bool for v in truth)
+        ):
             return True, None
         ans = question.get("answer")
-        if isinstance(ans, list) and len(ans) == 4 and all(type(v) is bool for v in ans):
+        if isinstance(ans, (list, tuple)) and len(ans) == 4 and all(type(v) is bool for v in ans):
             return True, None
         if isinstance(ans, str):
             compact = ans.strip().upper()
@@ -744,10 +841,18 @@ def _has_valid_answer(question: dict[str, Any], qtype: str) -> tuple[bool, int |
         ans_text = question.get("answerText")
         if isinstance(ans_text, str) and ans_text.strip():
             return True, None
+        if (
+            isinstance(ans_text, (int, float))
+            and not isinstance(ans_text, bool)
+            and math.isfinite(ans_text)
+        ):
+            return True, None
         ans = question.get("answer")
         if isinstance(ans, str) and ans.strip():
             return True, None
         if isinstance(ans, (int, float)) and not isinstance(ans, bool) and math.isfinite(ans):
+            if type(ans) is int and ans == 0 and question.get("answerKnown") is not True:
+                return False, None
             return True, None
         return False, None
 
@@ -797,15 +902,112 @@ def _has_unbalanced_dollars(text: str) -> bool:
     return False
 
 
+def _single_dollar_multiline_unbalanced(body: str) -> bool:
+    if "\n" not in body:
+        return False
+    env_stack: list[str] = []
+    pos = 0
+    for token in MATH_STRUCTURE.finditer(body):
+        if "\n" in body[pos : token.start()] and not env_stack:
+            return True
+        env_kind, env_name = token.group("environment", "name")
+        if env_kind == "begin":
+            env_stack.append(env_name)
+        elif env_kind == "end":
+            if not env_stack or env_stack.pop() != env_name:
+                return True
+        elif "\n" in token.group(0) and not env_stack:
+            return True
+        pos = token.end()
+    if "\n" in body[pos:] and not env_stack:
+        return True
+    return bool(env_stack)
+
+
+def _check_chunk_math_error(chunk: str) -> str | None:
+    if _has_unbalanced_dollars(chunk):
+        return "Công thức có dấu $ lẻ cặp."
+    if ("$" in chunk or "\\" in chunk) and _has_unbalanced_braces(chunk):
+        return "Công thức có cặp ngoặc {} không cân."
+    try:
+        validate_math_markers(chunk)
+    except AIError as err:
+        return str(err)
+
+    closing = {"$": "$", "$$": "$$", r"\(": r"\)", r"\[": r"\]"}
+    pending: str | None = None
+    math_start = 0
+    plain_start = 0
+    bare_env_stack: list[str] = []
+
+    def _scan_plain_envs(segment: str) -> bool:
+        for token in _BARE_ENV_TOKEN_RE.finditer(segment):
+            env_kind, env_name = token.group("environment", "name")
+            if env_kind == "begin":
+                bare_env_stack.append(env_name)
+            elif env_kind == "end":
+                if not bare_env_stack or bare_env_stack.pop() != env_name:
+                    return True
+        return False
+
+    for match in MATH_DELIMITERS.finditer(chunk):
+        delimiter = match.group(1)
+        if pending is not None:
+            if pending == "$" and _single_dollar_multiline_unbalanced(
+                chunk[math_start : match.start(1)]
+            ):
+                return "Công thức $ đơn không được xuống dòng ngoài môi trường toán."
+            pending = None
+            plain_start = match.end(1)
+        elif delimiter in closing:
+            if _scan_plain_envs(chunk[plain_start : match.start(1)]):
+                return "Môi trường công thức mở và đóng không khớp."
+            pending = closing[delimiter]
+            math_start = match.end(1)
+
+    if _scan_plain_envs(chunk[plain_start:]) or bare_env_stack:
+        return "Môi trường công thức mở và đóng không khớp."
+    return None
+
+
+def _rich_doc_text_for_math_check(doc: dict[str, Any]) -> str:
+    content = doc.get("content")
+    if isinstance(content, list) and content:
+        blocks: list[str] = []
+        for blk in content:
+            part = " ".join(_walk_rich_text(blk)).strip()
+            if part:
+                blocks.append(part)
+        return "\n".join(blocks)
+    return " ".join(_walk_rich_text(doc)).strip()
+
+
 def _question_math_error(question: dict[str, Any]) -> str | None:
     texts: list[str] = []
     for key in ("stem", "explanation", "answerText"):
         val = question.get(key)
         if isinstance(val, str) and val:
             texts.append(val)
+    if _normalize_qtype(question) == "short":
+        ans_val = question.get("answer")
+        if isinstance(ans_val, str) and ans_val:
+            texts.append(ans_val)
+    for doc_key in ("richDoc", "explanationDoc", "passageRichDoc"):
+        doc = question.get(doc_key)
+        if isinstance(doc, dict):
+            doc_txt = _rich_doc_text_for_math_check(doc)
+            if doc_txt:
+                texts.append(doc_txt)
     options = question.get("options")
     if isinstance(options, list):
         texts.extend(opt for opt in options if isinstance(opt, str) and opt)
+    option_docs = question.get("optionDocs")
+    if isinstance(option_docs, list):
+        for opt_doc in option_docs:
+            if isinstance(opt_doc, dict):
+                opt_txt = _rich_doc_text_for_math_check(opt_doc)
+                if opt_txt:
+                    texts.append(opt_txt)
     rubric = question.get("rubric")
     if isinstance(rubric, list):
         for step in rubric:
@@ -816,14 +1018,9 @@ def _question_math_error(question: dict[str, Any]) -> str | None:
                         texts.append(val)
 
     for chunk in texts:
-        if _has_unbalanced_dollars(chunk):
-            return "Công thức có dấu $ lẻ cặp."
-        if "$" in chunk and _has_unbalanced_braces(chunk):
-            return "Công thức có cặp ngoặc {} không cân."
-        try:
-            validate_math_markers(chunk)
-        except AIError as err:
-            return str(err)
+        err_msg = _check_chunk_math_error(chunk)
+        if err_msg is not None:
+            return err_msg
 
     formulas = question.get("formulas")
     if isinstance(formulas, list):
@@ -855,7 +1052,7 @@ def _normalize_exact_stem(text: str) -> str:
 
 def _template_skeleton_tokens(text: str) -> tuple[list[str], int]:
     """Chuẩn hóa câu hỏi về khung cấu trúc `<NUM>`/`<VAR>` để bắt cặp câu đổi số cùng mẫu."""
-    nfc = unicodedata.normalize("NFC", str(text or ""))
+    nfc = unicodedata.normalize("NFC", str(text or "")).replace("{,}", ".").replace("\u2212", "-")
     if not nfc.strip():
         return [], 0
     placeholders = 0
@@ -902,7 +1099,7 @@ def _parse_canonical_option_number(raw_opt: str) -> Fraction | None:
         cleaned = cleaned[1:-1].strip()
     elif cleaned.startswith(r"\(") and cleaned.endswith(r"\)") and len(cleaned) > 4:
         cleaned = cleaned[2:-2].strip()
-    cleaned = cleaned.replace("{,}", ".").strip()
+    cleaned = cleaned.replace("\u2212", "-").replace("{,}", ".").strip()
     if not cleaned:
         return None
     m_frac = _LATEX_FRAC_RE.match(cleaned)
@@ -993,20 +1190,48 @@ def _rich_doc_has_visual(node: Any, depth: int = 0) -> bool:
     return False
 
 
+def _has_non_empty_audio(raw_audio: Any) -> bool:
+    if isinstance(raw_audio, dict):
+        return any(
+            (isinstance(v, str) and bool(v.strip())) or (bool(v) and not isinstance(v, bool))
+            for v in raw_audio.values()
+        )
+    if isinstance(raw_audio, list):
+        return any(_has_non_empty_audio(item) for item in raw_audio)
+    return False
+
+
+def _has_rich_doc_content(node: Any) -> bool:
+    if not isinstance(node, dict):
+        return False
+    return bool(" ".join(_walk_rich_text(node)).strip()) or _rich_doc_has_visual(node)
+
+
+def _passage_item_has_content(item: Any) -> bool:
+    if isinstance(item, str):
+        return bool(item.strip())
+    if isinstance(item, dict):
+        if str(item.get("text") or item.get("content") or "").strip():
+            return True
+        if _has_rich_doc_content(item.get("richDoc")) or _has_rich_doc_content(
+            item.get("passageRichDoc")
+        ):
+            return True
+        if _has_non_empty_audio(item.get("audio")) or _has_non_empty_audio(
+            item.get("passageAudio")
+        ):
+            return True
+    return False
+
+
 def _exam_has_passages(exam: dict[str, Any]) -> bool:
+    if _has_non_empty_audio(exam.get("audio")):
+        return True
     raw = exam.get("passages")
     if isinstance(raw, list):
-        return any(
-            (isinstance(item, dict) and str(item.get("text") or item.get("content") or "").strip())
-            or (isinstance(item, str) and item.strip())
-            for item in raw
-        )
+        return any(_passage_item_has_content(item) for item in raw)
     if isinstance(raw, dict):
-        return any(
-            (isinstance(val, dict) and str(val.get("text") or val.get("content") or "").strip())
-            or (isinstance(val, str) and val.strip())
-            for val in raw.values()
-        )
+        return any(_passage_item_has_content(val) for val in raw.values())
     return False
 
 
@@ -1054,6 +1279,7 @@ def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> s
         or has_exam_visual
         or _rich_doc_has_visual(question.get("richDoc"))
         or _rich_doc_has_visual(question.get("stemDoc"))
+        or _rich_doc_has_visual(question.get("passageRichDoc"))
     )
     raw_quote = exam.get("quote")
     has_exam_quote = (
@@ -1062,6 +1288,10 @@ def _detect_missing_premise(question: dict[str, Any], exam: dict[str, Any]) -> s
     has_passage = bool(
         question.get("passageId")
         or question.get("passageText")
+        or _has_rich_doc_content(question.get("passageRichDoc"))
+        or _has_non_empty_audio(question.get("passageAudio"))
+        or _has_non_empty_audio(question.get("audio"))
+        or _has_non_empty_audio(exam.get("audio"))
         or question.get("groupId")
         or has_exam_quote
         or _exam_has_passages(exam)
@@ -1396,7 +1626,7 @@ def analyze_exam(exam: dict[str, Any]) -> dict[str, Any]:
         # Tích hợp nhẹ BE04: kiểm tra động từ/thao tác suy luận trên câu chưa duyệt.
         if not q_is_approved and stem_txt.strip() and q.get("level") is not None:
             cog_check = assess_cognitive_level(
-                {**q, "stem": stem_txt, "explanation": expl_txt},
+                {**q, "type": qtype, "stem": stem_txt, "explanation": expl_txt},
                 subject=exam_subject,
                 declared_level=level,
                 scale=4,
