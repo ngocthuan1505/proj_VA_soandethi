@@ -253,3 +253,14 @@ html[data-theme="dark"] .mach #dialog .textbook-page-range input { background: #
 .mach #dialog .textbook-pdf-actions a:focus-visible { outline: 2px solid #4d9afa; outline-offset: 2px; }
 html[data-theme="dark"] .mach #dialog .textbook-pdf-actions a { color: #b3d5ff; }
 html[data-theme="dark"] .mach #dialog .textbook-pdf-actions a:hover { color: #e0efff; background: #294565; }
+
+/* Nhật ký tiến trình gọn, không dùng hình minh họa lớn. */
+.ai-thoughts-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.ai-thought-item { padding: 8px 0; }
+.ai-thought-item + .ai-thought-item { border-top: 1px solid var(--line, #354863); }
+.ai-thought-title { font-weight: 600; }
+.ai-thought-detail { margin: 4px 0 0; line-height: 1.5; }
+.chat-preview-options { display: grid; gap: 8px; margin: 10px 0; }
+.chat-preview-option { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: baseline; gap: 6px; line-height: 1.6; }
+.chat-preview-option > div { min-width: 0; overflow-wrap: anywhere; }
+.chat-preview-option .katex-display { overflow-x: auto; overflow-y: hidden; }

@@ -52,3 +52,11 @@ Chạy ở thư mục dự án, với môi trường backend có `pypdf` và cô
 ```
 
 Script giữ nguyên tệp gốc, sao chép PDF và tạo bìa trang đầu, ghi metadata/danh mục và bảng phân loại. PDF/bìa nằm trong `assets/textbooks/oreilly/`, được Git bỏ qua; máy khác cần chạy lại lệnh hoặc nhận thư mục tệp riêng. Khởi động lại backend sau khi cập nhật mã và tải lại trang. Không gọi AI khi nhập bộ sưu tập hoặc đọc trang sách.
+
+## Ba SGK Toán cố định
+
+Đã bổ sung Toán 10, 11 và 12 — Tập 1, bộ Kết nối tri thức với cuộc sống, từ ba PDF người dùng cung cấp. Có thể lọc Chủ đề **Toán học phổ thông**, Trình độ **Lớp 10/11/12**. Xem chi tiết mở PDF đầy đủ; Tải PDF tải sách về máy.
+
+PDF và bìa được đóng kèm trong `assets/textbooks/sgk-toan-kntt/`, không phụ thuộc thư mục Downloads của máy gốc, không nằm trong quy tắc bỏ qua Git dành cho bộ O’Reilly. Khi triển khai hoặc chuyển bản web, cần mang cả thư mục này cùng `assets/textbook-catalog.json`; mọi máy truy cập cùng máy chủ sẽ dùng chung các sách. Chưa commit/push tự động.
+
+Ba PDF là bản scan ảnh (106, 133 và 103 trang tương ứng lớp 10, 11, 12). Xem/tải PDF hoạt động ngay; thêm trang làm nguồn sinh câu hỏi cần có lớp chữ qua OCR, bộ đọc hiện tại sẽ báo rõ khi trang chưa có chữ. Không suy ra năm xuất bản từ ngày tạo PDF.
