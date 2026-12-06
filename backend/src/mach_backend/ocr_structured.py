@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from mach_backend.ai_contract import AIError, validate_math_structure
+from mach_backend.ai_contract import MATH_STRUCTURE, AIError, validate_math_structure
 
 UNKNOWN_LABEL_PATTERN = re.compile(r"\[không rõ[^\]]*\]", re.IGNORECASE)
 REPLACEMENT_CHAR_PATTERN = re.compile(r"\ufffd+")
@@ -22,11 +22,14 @@ CAPTION_FIGURE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 MATH_ENV_PATTERN = re.compile(
-    r"\\begin\{(equation\*?|align\*?|gather\*?|cases|matrix|pmatrix|bmatrix)\}"
+    r"\\begin\{(equation\*?|align\*?|gather\*?|cases|rcases|dcases|drcases"
+    r"|aligned|gathered|array|matrix|pmatrix|bmatrix|vmatrix|Vmatrix|Bmatrix|smallmatrix)\}"
     r"(.*?)\\end\{\1\}",
     re.DOTALL,
 )
-BARE_MATH_COMMAND_PATTERN = re.compile(r"\\(?:dfrac|tfrac|frac|sqrt)\b")
+BARE_MATH_COMMAND_PATTERN = re.compile(
+    r"\\(?:dfrac|tfrac|frac|sqrt|ce|overline|underline|overrightarrow|widehat)\b"
+)
 PLAIN_EQUATION_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_\\/=])"
     r"([A-Za-z0-9()+\-*/^_.,\\]+(?:\s*[+\-*/^_,]\s*[A-Za-z0-9()+\-*/^_.,\\]+)*)"
@@ -175,6 +178,46 @@ def _check_balanced_math(body: str) -> tuple[bool, str | None]:
         return False, str(err)
 
 
+def _has_completable_open_env(text: str, body_start: int, newline_pos: int) -> bool:
+    """Kiểm tra có \\begin{env} đang mở trước \\n và được \\end{env} đóng khớp trước $ kế tiếp."""
+    stack: list[str] = []
+    for token in MATH_STRUCTURE.finditer(text[body_start:newline_pos]):
+        env_kind, env_name = token.group("environment", "name")
+        if env_kind == "begin":
+            stack.append(env_name)
+        elif env_kind == "end":
+            if not stack or stack.pop() != env_name:
+                return False
+    if not stack:
+        return False
+
+    pos = newline_pos
+    n = len(text)
+    close_pos = n
+    while pos < n:
+        ch = text[pos]
+        if ch == "\\":
+            pos += 2
+            continue
+        if ch == "$":
+            if pos + 1 < n and text[pos + 1] == "$":
+                return False
+            close_pos = pos
+            break
+        pos += 1
+
+    for token in MATH_STRUCTURE.finditer(text[newline_pos:close_pos]):
+        env_kind, env_name = token.group("environment", "name")
+        if env_kind == "begin":
+            stack.append(env_name)
+        elif env_kind == "end":
+            if not stack or stack.pop() != env_name:
+                return False
+            if not stack:
+                return True
+    return False
+
+
 def _scan_math_and_uncertain(
     text: str, page_number: int, excluded_spans: list[tuple[int, int]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -238,6 +281,9 @@ def _scan_math_and_uncertain(
 
         ch = text[i]
         if ch == "\n" and pending == "$":
+            if _has_completable_open_env(text, body_start, i):
+                i += 1
+                continue
             uncertain.append(
                 {
                     "page": page_number,
