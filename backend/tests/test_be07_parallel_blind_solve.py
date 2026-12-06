@@ -274,7 +274,7 @@ def test_be07_simulated_timing_comparison_2_5_22_questions(tmp_path, monkeypatch
     """So sánh thời gian mô phỏng trước (tuần tự/concurrency=3) vs sau (concurrency=4 + M06 //)."""
     import mach_backend.auto_create as auto_create_mod
 
-    per_question_delay = 0.015
+    per_question_delay = 0.06
 
     def _run_sim(label: str, q_count: int) -> tuple[float, float, float, int]:
         store, exam_id = _make_store_and_exam(tmp_path, f"sim-{label}-{q_count}")
@@ -387,8 +387,11 @@ def test_be07_simulated_timing_comparison_2_5_22_questions(tmp_path, monkeypatch
 
     assert after_2[3] == 4 and after_5[3] == 4 and after_22[3] == 4
     # Tỉ lệ tăng dần tự nhiên theo cỡ đề 2 -> 5 -> 22
+    after_2_ai = after_2[0] + after_2[1]
+    after_5_ai = after_5[0] + after_5[1]
+    after_22_ai = after_22[0] + after_22[1]
     assert after_2[1] < after_5[1] < after_22[1]
-    assert after_2[2] < after_5[2] < after_22[2]
+    assert after_2_ai < after_5_ai < after_22_ai
 
     # Đối chứng Trước (concurrency=3, M06 đơn 1 lô 22 câu) vs Sau (concurrency=4, M06 song song)
     with monkeypatch.context() as mp:
@@ -397,9 +400,10 @@ def test_be07_simulated_timing_comparison_2_5_22_questions(tmp_path, monkeypatch
         before_22 = _run_sim("before", 22)
 
     assert before_22[3] == 3
+    before_22_ai = before_22[0] + before_22[1]
     # Sau rút ngắn rõ rệt blindSolveSeconds cho 22 câu nhờ chia 5 lô chạy song song
-    assert after_22[1] < before_22[1] * 0.75
-    assert after_22[2] < before_22[2]
+    assert after_22[1] < before_22[1] * 0.55
+    assert after_22_ai < before_22_ai * 0.65
 
 
 @pytest.mark.parametrize("err_code", ["timeout", "provider_timeout", "call_budget"])

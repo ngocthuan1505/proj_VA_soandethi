@@ -34,21 +34,24 @@ export function mountInstructionMath(paper){
  preview.setAttribute('role','button');
  preview.setAttribute('aria-label','Sửa hướng dẫn làm bài');
  preview.title='Bấm để sửa hướng dẫn làm bài';
- input.after(preview);
  const resize=()=>document.dispatchEvent(new Event('editor-content-changed'));
  const show=()=>{
   const hasMath=mathParts(input.value).some(part=>part.latex);
   preview.hidden=!hasMath;
   input.hidden=hasMath;
   if(hasMath){
+   if(!preview.isConnected)input.after(preview);
    preview.innerHTML=richTextHTML(input.value,{normalize:false});
    preview.style.cssText=input.style.cssText;
    preview.style.removeProperty('height');
+  }else if(preview.isConnected){
+   preview.remove();
   }
   resize();
  };
  const edit=()=>{
   if(input.disabled)return;
+  if(preview.isConnected)preview.remove();
   preview.hidden=true;
   input.hidden=false;
   input.style.height='auto';

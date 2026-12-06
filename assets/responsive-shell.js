@@ -597,6 +597,7 @@ function getToolbarCandidates(toolbar) {
   const lastToHide = [];
   const overflowFallback = [];
   const colorFallback = [];
+  const formulaFallback = [];
   const isMobile = (window.innerWidth || 0) <= 760;
   const protectedSel = isMobile
     ? '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav'
@@ -611,7 +612,9 @@ function getToolbarCandidates(toolbar) {
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     if (el.matches('.color-tools')) {
       colorFallback.push(el);
-    } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"], [data-action="formula"], .formula-tool')) {
+    } else if (el.matches('[data-action="formula"], .formula-tool')) {
+      formulaFallback.push(el);
+    } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"]')) {
       overflowFallback.push(el);
     } else if (el.matches('[data-editor-indent], [data-editor-spacing]')) {
       midToHide.push(el);
@@ -621,7 +624,7 @@ function getToolbarCandidates(toolbar) {
       candidates.push(el);
     }
   }
-  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback];
+  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback, ...formulaFallback];
 }
 
 function cleanupToolbarDividers(toolbar) {
