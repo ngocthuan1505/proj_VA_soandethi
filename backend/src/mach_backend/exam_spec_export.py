@@ -411,13 +411,164 @@ def _non_empty_mrow(nodes: list[ET.Element]) -> ET.Element:
     return _wrap_mrow(nodes)
 
 
+_CHEM_ARROWS: tuple[tuple[str, str], ...] = (
+    ("<=>", "⇌"),
+    ("<->", "⇌"),
+    ("->", "→"),
+    ("<-", "←"),
+)
+_ROW_BREAK_SPACING_RE = re.compile(r"\s*-?\d+(?:\.\d+)?\s*(?:pt|mm|cm|em|ex|px|in)\s*")
+
+
+def _match_chem_arrow(text: str, pos: int) -> tuple[str, int] | None:
+    for token, symbol in _CHEM_ARROWS:
+        if text.startswith(token, pos):
+            return symbol, pos + len(token)
+    return None
+
+
+def _read_braced_from(text: str, pos: int) -> tuple[str, int]:
+    """Đọc nội dung trong cặp `{...}` kể cả ngoặc lồng và ký tự thoát `\\`."""
+    length = len(text)
+    if pos >= length or text[pos] != "{":
+        return "", pos
+    pos += 1
+    start = pos
+    depth = 1
+    while pos < length:
+        ch = text[pos]
+        if ch == "\\" and pos + 1 < length:
+            pos += 2
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:pos], pos + 1
+        pos += 1
+    return text[start:], length
+
+
+def _read_bracketed_from(text: str, pos: int) -> tuple[str, int]:
+    """Đọc nội dung trong cặp `[...]` kể cả ngoặc lồng và ký tự thoát `\\`."""
+    length = len(text)
+    if pos >= length or text[pos] != "[":
+        return "", pos
+    pos += 1
+    start = pos
+    bracket_depth = 1
+    brace_depth = 0
+    while pos < length:
+        ch = text[pos]
+        if ch == "\\" and pos + 1 < length:
+            pos += 2
+            continue
+        if ch == "{":
+            brace_depth += 1
+        elif ch == "}":
+            brace_depth = max(0, brace_depth - 1)
+        elif brace_depth == 0:
+            if ch == "[":
+                bracket_depth += 1
+            elif ch == "]":
+                bracket_depth -= 1
+                if bracket_depth == 0:
+                    return text[start:pos], pos + 1
+        pos += 1
+    return text[start:], length
+
+
+def _split_env_rows(body: str) -> list[str]:
+    """Tách các dòng `\\\\` của môi trường ở độ sâu lồng 0, bỏ qua khoảng cách dòng tùy chọn."""
+    rows: list[str] = []
+    env_depth = 0
+    start = 0
+    i = 0
+    length = len(body)
+    while i < length:
+        if body[i] == "\\":
+            if body.startswith(r"\begin{", i):
+                env_depth += 1
+                i += 7
+                continue
+            if body.startswith(r"\end{", i):
+                env_depth = max(0, env_depth - 1)
+                i += 5
+                continue
+            if env_depth == 0 and i + 1 < length and body[i + 1] == "\\":
+                rows.append(body[start:i])
+                i += 2
+                if i < length and body[i] == "[":
+                    opt_len, after_opt = _read_bracketed_from(body, i)
+                    if _ROW_BREAK_SPACING_RE.fullmatch(opt_len):
+                        i = after_opt
+                start = i
+                continue
+            i += 2 if i + 1 < length else 1
+            continue
+        i += 1
+    rows.append(body[start:])
+    return rows
+
+
+def _split_env_cells(row: str) -> list[str]:
+    """Tách các ô `&` trong một dòng môi trường ở độ sâu lồng 0."""
+    cells: list[str] = []
+    env_depth = 0
+    start = 0
+    i = 0
+    length = len(row)
+    while i < length:
+        ch = row[i]
+        if ch == "\\":
+            if row.startswith(r"\begin{", i):
+                env_depth += 1
+                i += 7
+                continue
+            if row.startswith(r"\end{", i):
+                env_depth = max(0, env_depth - 1)
+                i += 5
+                continue
+            i += 2 if i + 1 < length else 1
+            continue
+        if ch == "&" and env_depth == 0:
+            cells.append(row[start:i])
+            start = i + 1
+        i += 1
+    cells.append(row[start:])
+    return cells
+
+
+def _apply_chem_scripts(
+    base: ET.Element,
+    sub_nodes: list[ET.Element] | None,
+    sup_nodes: list[ET.Element] | None,
+) -> ET.Element:
+    """Gắn chỉ số dưới/trên cho nguyên tử hoặc nhóm hóa học (gộp `<msubsup>` khi có cả hai)."""
+    if sub_nodes is not None and sup_nodes is not None:
+        elem = _mm("msubsup")
+        elem.extend([base, _non_empty_mrow(sub_nodes), _non_empty_mrow(sup_nodes)])
+        return elem
+    if sub_nodes is not None:
+        elem = _mm("msub")
+        elem.extend([base, _non_empty_mrow(sub_nodes)])
+        return elem
+    if sup_nodes is not None:
+        elem = _mm("msup")
+        elem.extend([base, _non_empty_mrow(sup_nodes)])
+        return elem
+    return base
+
+
 class _LatexMathMLParser:
     """Bộ phân tích LaTeX thuần Python sang MathML tương thích mach_backend.math_word.omml."""
 
-    def __init__(self, source: str) -> None:
+    def __init__(self, source: str, *, preserve_spaces: bool = False) -> None:
         self.src = source.strip()
         self.pos = 0
         self.length = len(self.src)
+        self.preserve_spaces = preserve_spaces
 
     def _skip_ws(self) -> None:
         while self.pos < self.length and self.src[self.pos].isspace():
@@ -516,31 +667,306 @@ class _LatexMathMLParser:
         self.pos += 1
         return DELIM_MAP.get(ch, ch)
 
-    def _parse_chemistry(self, formula: str) -> ET.Element:
-        nodes: list[ET.Element] = []
-        tokens = re.findall(r"<->|->|[A-Za-z]+|\d+|\^?[+-]|[^\s]", formula)
-        for token in tokens:
-            if token == "->":
-                nodes.append(_mm("mo", "→"))
-            elif token == "<->":
-                nodes.append(_mm("mo", "⇌"))
-            elif token.isdigit() and nodes and nodes[-1].tag.endswith(("mi", "mrow")):
-                base = nodes.pop()
-                msub = _mm("msub")
-                msub.append(base)
-                msub.append(_mm("mn", token))
-                nodes.append(msub)
-            elif token.isdigit():
-                nodes.append(_mm("mn", token))
-            elif token.isalpha():
-                nodes.append(_mm("mi", token, mathvariant="normal"))
+    @staticmethod
+    def _read_chem_script(formula: str, pos: int, *, is_sup: bool) -> tuple[list[ET.Element], int]:
+        n = len(formula)
+        while pos < n and formula[pos].isspace():
+            pos += 1
+        if pos >= n:
+            return [_mm("mspace")], pos
+        if formula[pos] == "{":
+            inner, next_pos = _read_braced_from(formula, pos)
+            return _LatexMathMLParser(inner).parse_nodes() or [_mm("mspace")], next_pos
+        if is_sup:
+            if m := re.match(r"(\d+)([+-])(?![A-Za-z0-9])", formula[pos:]):
+                return [_mm("mn", m.group(1)), _mm("mo", m.group(2))], pos + m.end()
+            if m := re.match(r"([+-])(\d+)(?![A-Za-z0-9])", formula[pos:]):
+                return [_mm("mo", m.group(1)), _mm("mn", m.group(2))], pos + m.end()
+            if formula[pos] in "+-":
+                return [_mm("mo", formula[pos])], pos + 1
+        if formula[pos].isdigit():
+            start = pos
+            while pos < n and formula[pos].isdigit():
+                pos += 1
+            return [_mm("mn", formula[start:pos])], pos
+        sub_parser = _LatexMathMLParser(formula[pos:])
+        atom = sub_parser._parse_atom()
+        if atom is None:
+            return [_mm("mspace")], pos + sub_parser.pos
+        return [atom], pos + sub_parser.pos
+
+    @staticmethod
+    def _is_chem_trailing_charge(
+        formula: str,
+        pos: int,
+        *,
+        stop_char: str | None,
+        group_started_with_hyphen: bool,
+    ) -> bool:
+        n = len(formula)
+        nxt_pos = pos + 1
+        if nxt_pos >= n:
+            return True
+        nxt = formula[nxt_pos]
+        if nxt == ")" and stop_char == ")" and formula[pos] == "-" and group_started_with_hyphen:
+            return False
+        return nxt.isspace() or nxt in ",;.:)]" or _match_chem_arrow(formula, nxt_pos) is not None
+
+    @staticmethod
+    def _is_standalone_chem_marker(formula: str, pos: int, *, allow_plus_after: bool) -> bool:
+        if pos <= 0 or not formula[pos - 1].isspace():
+            return False
+        n = len(formula)
+        nxt_pos = pos + 1
+        if nxt_pos >= n:
+            return True
+        nxt = formula[nxt_pos]
+        if nxt.isspace() or nxt in ",;.):]" or _match_chem_arrow(formula, nxt_pos) is not None:
+            return True
+        if nxt == "+":
+            return allow_plus_after or nxt_pos + 1 >= n or formula[nxt_pos + 1].isspace()
+        return False
+
+    def _parse_chem_arrow_node(self, formula: str, pos: int) -> tuple[ET.Element, int] | None:
+        matched = _match_chem_arrow(formula, pos)
+        if matched is None:
+            return None
+        symbol, i = matched
+        arrow_node = _mm("mo", symbol)
+        n = len(formula)
+        if i >= n or formula[i] != "[":
+            return arrow_node, i
+        above_raw, i = _read_bracketed_from(formula, i)
+        below_raw: str | None = None
+        if i < n and formula[i] == "[":
+            below_raw, i = _read_bracketed_from(formula, i)
+        above_nodes = _LatexMathMLParser(above_raw, preserve_spaces=True).parse_nodes()
+        if below_raw is None:
+            mover = _mm("mover")
+            mover.extend([arrow_node, _non_empty_mrow(above_nodes)])
+            return mover, i
+        below_nodes = _LatexMathMLParser(below_raw, preserve_spaces=True).parse_nodes()
+        if not above_raw.strip() and below_raw.strip():
+            munder = _mm("munder")
+            munder.extend([arrow_node, _non_empty_mrow(below_nodes)])
+            return munder, i
+        if above_raw.strip() and not below_raw.strip():
+            mover = _mm("mover")
+            mover.extend([arrow_node, _non_empty_mrow(above_nodes)])
+            return mover, i
+        munderover = _mm("munderover")
+        munderover.extend([arrow_node, _non_empty_mrow(below_nodes), _non_empty_mrow(above_nodes)])
+        return munderover, i
+
+    def _parse_chem_base_and_scripts(
+        self,
+        formula: str,
+        pos: int,
+        *,
+        stop_char: str | None,
+        group_started_with_hyphen: bool,
+    ) -> tuple[ET.Element, int] | None:
+        n = len(formula)
+        if pos >= n:
+            return None
+        ch = formula[pos]
+        if ch in "([":
+            close_ch = ")" if ch == "(" else "]"
+            inner_nodes, next_i, closed = self._parse_chem_range(
+                formula, pos + 1, stop_char=close_ch
+            )
+            if not closed:
+                row = _mm("mrow")
+                row.append(_mm("mo", ch))
+                row.extend(inner_nodes)
+                return row, next_i
+            base_node = _mm("mrow")
+            base_node.append(_mm("mo", ch, fence="true"))
+            base_node.extend(inner_nodes or [_mm("mspace")])
+            base_node.append(_mm("mo", close_ch, fence="true"))
+            i = next_i
+        elif ch == "{":
+            inner, i = _read_braced_from(formula, pos)
+            inner_nodes, _, _ = self._parse_chem_range(inner, 0, stop_char=None)
+            base_node = _non_empty_mrow(inner_nodes)
+        elif "A" <= ch <= "Z":
+            end = pos + 2 if pos + 1 < n and "a" <= formula[pos + 1] <= "z" else pos + 1
+            base_node = _mm("mi", formula[pos:end], mathvariant="normal")
+            i = end
+        elif ch.isalpha():
+            end = pos + 1
+            while end < n and formula[end].isalpha() and not ("A" <= formula[end] <= "Z"):
+                end += 1
+            base_node = _mm("mi", formula[pos:end], mathvariant="normal")
+            i = end
+        else:
+            return None
+
+        sub_nodes: list[ET.Element] | None = None
+        sup_nodes: list[ET.Element] | None = None
+        while i < n:
+            nxt = formula[i]
+            if nxt == "_" and sub_nodes is None:
+                sub_nodes, i = self._read_chem_script(formula, i + 1, is_sup=False)
+            elif nxt == "^" and sup_nodes is None:
+                sup_nodes, i = self._read_chem_script(formula, i + 1, is_sup=True)
+            elif nxt.isdigit() and sub_nodes is None and sup_nodes is None:
+                start = i
+                while i < n and formula[i].isdigit():
+                    i += 1
+                sub_nodes = [_mm("mn", formula[start:i])]
+            elif (
+                nxt in "+-"
+                and sup_nodes is None
+                and self._is_chem_trailing_charge(
+                    formula,
+                    i,
+                    stop_char=stop_char,
+                    group_started_with_hyphen=group_started_with_hyphen,
+                )
+            ):
+                sup_nodes = [_mm("mo", nxt)]
+                i += 1
             else:
-                nodes.append(_mm("mo", token))
+                break
+        return _apply_chem_scripts(base_node, sub_nodes, sup_nodes), i
+
+    def _parse_chem_range(
+        self, formula: str, pos: int, *, stop_char: str | None
+    ) -> tuple[list[ET.Element], int, bool]:
+        nodes: list[ET.Element] = []
+        n = len(formula)
+        probe = pos
+        while probe < n and formula[probe].isspace():
+            probe += 1
+        group_started_with_hyphen = probe < n and formula[probe] == "-"
+
+        i = pos
+        while i < n:
+            ch = formula[i]
+            if ch.isspace():
+                i += 1
+                continue
+            if stop_char is not None and ch == stop_char:
+                return nodes, i + 1, True
+            if arrow := self._parse_chem_arrow_node(formula, i):
+                arrow_node, i = arrow
+                nodes.append(arrow_node)
+                continue
+            if ch == "^" and self._is_standalone_chem_marker(formula, i, allow_plus_after=False):
+                nodes.append(_mm("mo", "↑"))
+                i += 1
+                continue
+            if ch == "v" and self._is_standalone_chem_marker(formula, i, allow_plus_after=True):
+                nodes.append(_mm("mo", "↓"))
+                i += 1
+                continue
+            if ch in "^_":
+                pre_sub: list[ET.Element] | None = None
+                pre_sup: list[ET.Element] | None = None
+                while i < n and formula[i] in "^_":
+                    if formula[i] == "^" and pre_sup is None:
+                        pre_sup, i = self._read_chem_script(formula, i + 1, is_sup=True)
+                    elif formula[i] == "_" and pre_sub is None:
+                        pre_sub, i = self._read_chem_script(formula, i + 1, is_sup=False)
+                    else:
+                        break
+                if i < n and (formula[i].isalpha() or formula[i] in "([{"):
+                    target = self._parse_chem_base_and_scripts(
+                        formula,
+                        i,
+                        stop_char=stop_char,
+                        group_started_with_hyphen=group_started_with_hyphen,
+                    )
+                    if target is not None:
+                        target_node, i = target
+                        multi = _mm("mmultiscripts")
+                        multi.append(target_node)
+                        multi.append(_mm("mprescripts"))
+                        multi.append(
+                            _non_empty_mrow(pre_sub) if pre_sub is not None else _mm("none")
+                        )
+                        multi.append(
+                            _non_empty_mrow(pre_sup) if pre_sup is not None else _mm("none")
+                        )
+                        nodes.append(multi)
+                        continue
+                nodes.append(_apply_chem_scripts(_mm("mrow"), pre_sub, pre_sup))
+                continue
+            if ch == "\\":
+                sub_parser = _LatexMathMLParser(formula[i:])
+                cmd_node = sub_parser._parse_atom()
+                i += max(1, sub_parser.pos)
+                if cmd_node is not None:
+                    nodes.append(cmd_node)
+                continue
+            if parsed_base := self._parse_chem_base_and_scripts(
+                formula,
+                i,
+                stop_char=stop_char,
+                group_started_with_hyphen=group_started_with_hyphen,
+            ):
+                base_node, i = parsed_base
+                nodes.append(base_node)
+                continue
+            if ch.isdigit():
+                start = i
+                while i < n and formula[i].isdigit():
+                    i += 1
+                if i < n and formula[i] == "." and i + 1 < n and formula[i + 1].isdigit():
+                    i += 1
+                    while i < n and formula[i].isdigit():
+                        i += 1
+                nodes.append(_mm("mn", formula[start:i]))
+                continue
+            if ch == "#":
+                nodes.append(_mm("mo", "≡"))
+                i += 1
+                continue
+            if ch == "*":
+                nodes.append(_mm("mo", "·"))
+                i += 1
+                continue
+            nodes.append(_mm("mo", ch))
+            i += 1
+        return nodes, i, False
+
+    def _parse_chemistry(self, formula: str) -> ET.Element:
+        nodes, _, _ = self._parse_chem_range(formula, 0, stop_char=None)
         return _non_empty_mrow(nodes)
 
     def _parse_environment(self, env_name: str) -> ET.Element:
+        if env_name == "array":
+            self._skip_ws()
+            if self.pos < self.length and self.src[self.pos] == "[":
+                _, after_opt = _read_bracketed_from(self.src, self.pos)
+                probe = after_opt
+                while probe < self.length and self.src[probe].isspace():
+                    probe += 1
+                if probe < self.length and self.src[probe] == "{":
+                    self.pos = probe
+            if self.pos < self.length and self.src[self.pos] == "{":
+                _ = self._read_braced_raw()
+
+        begin_marker = f"\\begin{{{env_name}}}"
         end_marker = f"\\end{{{env_name}}}"
-        end_idx = self.src.find(end_marker, self.pos)
+        depth = 1
+        scan = self.pos
+        end_idx = -1
+        while scan < self.length:
+            if self.src[scan] == "\\":
+                if self.src.startswith(begin_marker, scan):
+                    depth += 1
+                    scan += len(begin_marker)
+                    continue
+                if self.src.startswith(end_marker, scan):
+                    depth -= 1
+                    if depth == 0:
+                        end_idx = scan
+                        break
+                    scan += len(end_marker)
+                    continue
+            scan += 1
         if end_idx == -1:
             body = self.src[self.pos :]
             self.pos = self.length
@@ -549,12 +975,11 @@ class _LatexMathMLParser:
             self.pos = end_idx + len(end_marker)
 
         table = _mm("mtable")
-        raw_rows = re.split(r"\\\\", body.strip())
-        for raw_row in raw_rows:
+        for raw_row in _split_env_rows(body.strip()):
             if not raw_row.strip():
                 continue
             mtr = _mm("mtr")
-            for raw_cell in raw_row.split("&"):
+            for raw_cell in _split_env_cells(raw_row):
                 mtd = _mm("mtd")
                 cell_nodes = _LatexMathMLParser(raw_cell).parse_nodes()
                 mtd.extend(cell_nodes or [_mm("mspace")])
@@ -563,6 +988,9 @@ class _LatexMathMLParser:
 
         fences = {
             "cases": ("{", ""),
+            "dcases": ("{", ""),
+            "rcases": ("", "}"),
+            "drcases": ("", "}"),
             "pmatrix": ("(", ")"),
             "bmatrix": ("[", "]"),
             "vmatrix": ("∣", "∣"),
@@ -594,7 +1022,7 @@ class _LatexMathMLParser:
             else:
                 break
         row = _mm("mrow")
-        row.append(_mm("mo", beg or ".", fence="true"))
+        row.append(_mm("mo", beg, fence="true"))
         row.extend(inner_nodes or [_mm("mspace")])
         if end:
             row.append(_mm("mo", end, fence="true"))
@@ -716,6 +1144,7 @@ class _LatexMathMLParser:
         sub_nodes: list[ET.Element] | None = None
         sup_nodes: list[ET.Element] | None = None
         while True:
+            before_ws = self.pos
             self._skip_ws()
             if self.pos >= self.length:
                 break
@@ -727,6 +1156,7 @@ class _LatexMathMLParser:
                 self.pos += 1
                 sup_nodes = self._read_group_nodes()
             else:
+                self.pos = before_ws
                 break
 
         if sub_nodes is None and sup_nodes is None:
@@ -749,15 +1179,37 @@ class _LatexMathMLParser:
         elem.extend([base, _non_empty_mrow(sup_nodes)])
         return elem
 
+    def _ended_with_alpha_command(self, ws_start: int) -> bool:
+        idx = ws_start - 1
+        while idx >= 0 and self.src[idx].isascii() and self.src[idx].isalpha():
+            idx -= 1
+        if idx == ws_start - 1 or idx < 0 or self.src[idx] != "\\":
+            return False
+        slashes = 0
+        probe = idx
+        while probe >= 0 and self.src[probe] == "\\":
+            slashes += 1
+            probe -= 1
+        return slashes % 2 == 1
+
     def parse_nodes(self) -> list[ET.Element]:
         nodes: list[ET.Element] = []
         while self.pos < self.length:
+            ws_start = self.pos
             self._skip_ws()
+            had_ws = self.pos > ws_start
             if self.pos >= self.length:
                 break
             if self.src[self.pos] == "}":
                 self.pos += 1
                 continue
+            if (
+                self.preserve_spaces
+                and had_ws
+                and nodes
+                and not self._ended_with_alpha_command(ws_start)
+            ):
+                nodes.append(_mm("mspace"))
             node = self._parse_scripted_atom()
             if node is not None:
                 nodes.append(node)

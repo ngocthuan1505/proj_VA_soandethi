@@ -416,6 +416,8 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                     "/api/assistant/chat",
                     "/api/assistant/chat/stream",
                     "/api/assistant/patch",
+                    "/api/assistant/solution",
+                    "/api/notebook/discover",
                     "/api/ai/matrix",
                     "/api/ai/exam-plan",
                     "/api/ocr",
