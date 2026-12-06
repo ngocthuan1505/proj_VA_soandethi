@@ -728,7 +728,7 @@ export async function openLessonPicker(context) {
   mergeAssistantSourceDraft(examId,addedIds,addedPages,removedIds);
  }
 
- function attachReferenceTextDoc(id,name,text,originTag,extra={}){
+ async function attachReferenceTextDoc(id,name,text,originTag,extra={}){
   if(!text.trim()){context.toast('Nội dung nguồn đang trống.');return;}
   if(context.exam().id!==examId)return;
   context.change('Đính kèm nguồn tham khảo',current=>{
@@ -747,7 +747,8 @@ export async function openLessonPicker(context) {
   });
   mergeAssistantSourceDraft(examId,[id],{[id]:[1]},[]);
   dialog.close();
-  if(openedFromHome)context.setViewMode?.('workspace');
+  if(useLayer2)await context.act?.('assistant-sources');
+  else if(openedFromHome)context.setViewMode?.('workspace');
   context.toast(`Đã đính kèm "${name}" làm nguồn tham khảo.`);
  }
 
@@ -897,7 +898,7 @@ export async function openLessonPicker(context) {
    const title=useCommunity.dataset.title;
    const meta=useCommunity.dataset.meta;
    const text=`Đề cộng đồng tham khảo: ${title}\n${meta}`;
-   attachReferenceTextDoc(`community-${token}`,`Đề cộng đồng · ${title}`,text,'community',{communityToken:token});
+   await attachReferenceTextDoc(`community-${token}`,`Đề cộng đồng · ${title}`,text,'community',{communityToken:token});
    return;
   }
   const useMyExam=event.target.closest('[data-use-my-exam]');
@@ -905,13 +906,13 @@ export async function openLessonPicker(context) {
    const targetExam=(context.getState?.().exams||[]).find(e=>e.id===useMyExam.dataset.useMyExam);
    if(!targetExam)return;
    const body=(targetExam.questions||[]).map((q,i)=>`Câu ${i+1}: ${q.stem||''}`).join('\n');
-   attachReferenceTextDoc(`my-exam-${targetExam.id}`,`Đề tham khảo · ${targetExam.title||'Đề của tôi'}`,body||targetExam.title||'Đề tham khảo','teacher_exam',{sourceExamId:targetExam.id});
+   await attachReferenceTextDoc(`my-exam-${targetExam.id}`,`Đề tham khảo · ${targetExam.title||'Đề của tôi'}`,body||targetExam.title||'Đề tham khảo','teacher_exam',{sourceExamId:targetExam.id});
    return;
   }
   const useMatrix=event.target.closest('[data-use-matrix]');
   if(useMatrix){
    const id=useMatrix.dataset.useMatrix, name=useMatrix.dataset.name, summary=useMatrix.dataset.summary;
-   attachReferenceTextDoc(`matrix-${id}`,`Ma trận · ${name}`,`Mẫu ma trận: ${name}\n${summary}`,'yccd_index',{catalogKind:'yccd'});
+   await attachReferenceTextDoc(`matrix-${id}`,`Ma trận · ${name}`,`Mẫu ma trận: ${name}\n${summary}`,'yccd_index',{catalogKind:'yccd'});
    return;
   }
  });
