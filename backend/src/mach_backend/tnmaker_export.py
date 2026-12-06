@@ -488,10 +488,15 @@ def export_tnmaker_pack(payload: dict[str, Any], directory: Path) -> dict[str, A
     sections = payload.get("sections")
     if isinstance(sections, list) and sections:
         settings = {"sections": sections}
-        count = min(6, max(variant_section_unit_counts(exam["questions"], sections)))
+        count = min(
+            6,
+            max(
+                variant_section_unit_counts(exam["questions"], sections, matrix=exam.get("matrix"))
+            ),
+        )
     elif isinstance(ids, list) and len(ids) >= 2:
         settings = {"questionIds": ids, "shuffleOptions": bool(payload.get("shuffleOptions"))}
-        plan = _plan_variant_units(exam["questions"], ids)
+        plan = _plan_variant_units(exam["questions"], ids, matrix=exam.get("matrix"))
         count = min(6, len(plan["units"]))
     else:
         settings = {}

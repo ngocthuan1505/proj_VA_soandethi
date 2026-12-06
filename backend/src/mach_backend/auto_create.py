@@ -83,6 +83,7 @@ from mach_backend.gemini_model import (
 from mach_backend.local_documents import parse_page_range
 from mach_backend.matrix_import import matrix_slots
 from mach_backend.mixed_questions import decode_answer
+from mach_backend.poc_connections import provider_family_enabled
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import ExtendedCallBudget
 from mach_backend.source_policy import collect_status_map, require_citable_source
@@ -1154,8 +1155,26 @@ def _build_auto_router(
     """Dựng FixedTaskRouter 2 tầng AGY (orchestrator/fast) + Gemini + DeepSeek + Ollama."""
     if provider is None:
         return None, False
-    has_agy = bool(getattr(provider, "agy_available", False))
-    agy_only = getattr(provider, "provider_name", "") == "agy"
+    agy_on = provider_family_enabled(provider, "agy")
+    gemini_on = provider_family_enabled(provider, "gemini")
+    ds_on = provider_family_enabled(provider, "deepseek")
+    ollama_on = provider_family_enabled(provider, "ollama")
+    has_agy = agy_on and bool(getattr(provider, "agy_available", False))
+    enabled = getattr(provider, "enabled_ai_providers", None)
+    reviewer_cfg = getattr(provider, "reviewer_config", None)
+    review_provider = (
+        reviewer_cfg.get("provider")
+        if isinstance(reviewer_cfg, dict)
+        else (
+            getattr(provider, "review_provider_name", None)
+            or getattr(provider, "provider_name", "")
+        )
+    )
+    agy_only = (
+        getattr(provider, "provider_name", "") == "agy"
+        and review_provider == "agy"
+        and (enabled is None or set(enabled) <= {"agy"})
+    )
     if agy_only:
         if not has_agy:
             return None, False
@@ -1163,11 +1182,11 @@ def _build_auto_router(
         has_ds = False
         local_model = ""
     else:
-        has_gemini = bool(
+        has_gemini = gemini_on and bool(
             getattr(provider, "gemini_key", "") and getattr(provider, "gemini_free_tier", False)
         )
-        has_ds = bool(getattr(provider, "deepseek_key", ""))
-        local_model = getattr(provider, "model", "")
+        has_ds = ds_on and bool(getattr(provider, "deepseek_key", ""))
+        local_model = getattr(provider, "model", "") if ollama_on else ""
     has_live = has_agy or has_ds or has_gemini or bool(local_model)
     if not has_live:
         return None, False
@@ -1293,7 +1312,7 @@ def _build_auto_router(
             providers[channel] = _make_ds(target_model)
             provider_models[channel] = target_model
 
-    local_model = "" if agy_only else getattr(provider, "model", "")
+    local_model = "" if (agy_only or not ollama_on) else getattr(provider, "model", "")
     if local_model:
 
         async def _call_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:

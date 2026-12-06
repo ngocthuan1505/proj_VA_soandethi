@@ -6,6 +6,7 @@ import html
 import io
 import math
 import re
+import unicodedata
 from collections.abc import Callable
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
@@ -78,9 +79,11 @@ TYPE_ALIASES: dict[str, QuestionType] = {
     "truefalse": "truefalse",
     "true_false": "truefalse",
     "đúng/sai": "truefalse",
+    "đúng / sai": "truefalse",
     "đúng - sai": "truefalse",
     "dung sai": "truefalse",
     "dung/sai": "truefalse",
+    "dung / sai": "truefalse",
     "short": "short",
     "short_answer": "short",
     "trả lời ngắn": "short",
@@ -1012,8 +1015,11 @@ class _LatexMathMLParser:
         end = ""
         while self.pos < self.length:
             self._skip_ws()
-            if self.src.startswith(r"\right", self.pos):
-                self.pos += len(r"\right")
+            right_end = self.pos + len(r"\right")
+            if self.src.startswith(r"\right", self.pos) and (
+                right_end >= self.length or not self.src[right_end].isalpha()
+            ):
+                self.pos = right_end
                 end = self._read_delim()
                 break
             node = self._parse_scripted_atom()
@@ -1043,8 +1049,11 @@ class _LatexMathMLParser:
             return None
 
         if ch == "\\":
-            if self.src.startswith(r"\left", self.pos):
-                self.pos += len(r"\left")
+            left_end = self.pos + len(r"\left")
+            if self.src.startswith(r"\left", self.pos) and (
+                left_end >= self.length or not self.src[left_end].isalpha()
+            ):
+                self.pos = left_end
                 return self._parse_left_right()
             cmd = self._read_command()
             if not cmd:
@@ -1377,7 +1386,7 @@ def _normalize_type(raw_type: Any, index: int) -> QuestionType:
         return "mcq"
     if not isinstance(raw_type, str):
         raise AIError("invalid_question", f"Loại câu ở câu {index} không hợp lệ.", http_status=422)
-    normalized = TYPE_ALIASES.get(raw_type.strip().casefold())
+    normalized = TYPE_ALIASES.get(unicodedata.normalize("NFC", raw_type).strip().casefold())
     if normalized is None:
         raise AIError(
             "invalid_question",
@@ -1401,7 +1410,7 @@ def _normalize_level(raw_level: Any, index: int) -> int:
             http_status=422,
         )
     if isinstance(raw_level, str):
-        mapped = LEVEL_ALIASES.get(raw_level.strip().casefold())
+        mapped = LEVEL_ALIASES.get(unicodedata.normalize("NFC", raw_level).strip().casefold())
         if mapped is not None:
             return mapped
     raise AIError(
@@ -1414,7 +1423,11 @@ def _normalize_level(raw_level: Any, index: int) -> int:
 
 def _choice_group_name(question: dict[str, Any]) -> str:
     raw_group = question.get("choiceGroup")
-    return raw_group.strip() if isinstance(raw_group, str) and raw_group.strip() else ""
+    if isinstance(raw_group, str):
+        cleaned = unicodedata.normalize("NFC", raw_group).strip()
+        if cleaned:
+            return cleaned
+    return ""
 
 
 def _effective_totals_by_choice_group(
@@ -1426,7 +1439,8 @@ def _effective_totals_by_choice_group(
     track_q4: dict[str, int | float] = {}
     track_counts: dict[str, int] = {}
     for grp_raw, q4 in entries:
-        grp_key = grp_raw.strip().casefold() if grp_raw.strip() else ""
+        grp_norm = unicodedata.normalize("NFC", grp_raw).strip()
+        grp_key = grp_norm.casefold() if grp_norm else ""
         if grp_key:
             track_q4[grp_key] = _add_q4(track_q4.get(grp_key, 0), q4)
             track_counts[grp_key] = track_counts.get(grp_key, 0) + 1
@@ -1460,7 +1474,7 @@ def _normalize_objective_question_for_label(question: dict[str, Any], kind: Ques
         letters = "ABCDEFGH"[:max_opts]
         ans = copied.get("answer")
         if isinstance(ans, str):
-            letter = ans.strip().upper()
+            letter = unicodedata.normalize("NFC", ans).strip().upper()
             if letter in letters:
                 copied["answer"] = letters.index(letter)
             else:
@@ -1479,10 +1493,18 @@ def _normalize_objective_question_for_label(question: dict[str, Any], kind: Ques
             for item in raw_tf:
                 if type(item) is bool:
                     converted.append(item)
-                elif isinstance(item, str) and item.strip().casefold() in {"đ", "đúng", "true"}:
-                    converted.append(True)
-                elif isinstance(item, str) and item.strip().casefold() in {"s", "sai", "false"}:
-                    converted.append(False)
+                elif isinstance(item, str):
+                    norm_item = unicodedata.normalize("NFC", item).strip().casefold()
+                    if norm_item in {"đ", "đúng", "true"}:
+                        converted.append(True)
+                    elif norm_item in {"s", "sai", "false"}:
+                        converted.append(False)
+                    else:
+                        raise AIError(
+                            "invalid_answer",
+                            "Đáp án đúng/sai phải gồm 4 giá trị boolean hoặc Đúng/Sai.",
+                            http_status=422,
+                        )
                 else:
                     raise AIError(
                         "invalid_answer",
@@ -1662,6 +1684,7 @@ def validate_and_normalize_answer_key(
             http_status=403,
         )
     exam_obj, questions = _validate_exam_base(exam)
+    choice_groups = exam_choice_groups(questions, exam_obj.get("matrix"))
 
     objective_answers: list[dict[str, Any]] = []
     essay_rubrics: list[dict[str, Any]] = []
@@ -1669,16 +1692,17 @@ def validate_and_normalize_answer_key(
     essay_entries: list[tuple[str, int | float]] = []
     all_entries: list[tuple[str, int | float]] = []
 
-    for idx, raw_q in enumerate(questions, 1):
+    for idx, (raw_q, choice_group) in enumerate(zip(questions, choice_groups, strict=True), 1):
         q_type = _normalize_type(raw_q.get("type"), idx)
         level_idx = _normalize_level(raw_q.get("level"), idx)
         q4 = _question_quarter_points(raw_q, idx)
         pts = _q4_to_float(q4)
-        choice_group = _choice_group_name(raw_q)
         all_entries.append((choice_group, q4))
-        topic = str(raw_q.get("topic") or raw_q.get("chapter") or "Chủ đề chung").strip()
-        lesson = str(
-            raw_q.get("lesson") or raw_q.get("unit") or raw_q.get("subtopic") or ""
+        topic = unicodedata.normalize(
+            "NFC", str(raw_q.get("topic") or raw_q.get("chapter") or "Chủ đề chung")
+        ).strip()
+        lesson = unicodedata.normalize(
+            "NFC", str(raw_q.get("lesson") or raw_q.get("unit") or raw_q.get("subtopic") or "")
         ).strip()
         explanation = str(raw_q.get("explanation") or "").strip()
         q_id = str(raw_q.get("id") or f"q-{idx}")
@@ -1799,7 +1823,7 @@ def _extract_competency(question: dict[str, Any], topic: str, lesson: str, level
     ):
         value = question.get(key)
         if isinstance(value, str) and value.strip():
-            return value.strip()
+            return unicodedata.normalize("NFC", value).strip()
     target = f"{topic} — {lesson}" if lesson else topic
     return f"Đạt yêu cầu mức {level_name} đối với nội dung {target}"
 
@@ -1850,13 +1874,16 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
     type_q4: dict[QuestionType, int | float] = {"mcq": 0, "truefalse": 0, "short": 0, "essay": 0}
 
     for idx, (raw_q, q_type, level_idx, q4, choice_group) in enumerate(parsed_items, 1):
-        topic = str(raw_q.get("topic") or raw_q.get("chapter") or "Chủ đề chung").strip()
-        lesson = str(
-            raw_q.get("lesson") or raw_q.get("unit") or raw_q.get("subtopic") or ""
+        topic = unicodedata.normalize(
+            "NFC", str(raw_q.get("topic") or raw_q.get("chapter") or "Chủ đề chung")
+        ).strip()
+        lesson = unicodedata.normalize(
+            "NFC", str(raw_q.get("lesson") or raw_q.get("unit") or raw_q.get("subtopic") or "")
         ).strip()
         competency = _extract_competency(raw_q, topic, lesson, LEVEL_NAMES[level_idx])
 
-        grp_key = choice_group.casefold()
+        norm_choice_group = unicodedata.normalize("NFC", str(choice_group or "")).strip()
+        grp_key = norm_choice_group.casefold()
         group_key = (topic.casefold(), lesson.casefold(), grp_key)
         group: dict[str, Any] | None = groups.get(group_key)
         if group is None:
@@ -1875,7 +1902,7 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
             group = {
                 "topic": topic,
                 "lesson": lesson,
-                "choice_group": choice_group,
+                "choice_group": norm_choice_group,
                 "levels": levels_map,
                 "question_types": [],
                 "competencies": [],
@@ -2155,11 +2182,12 @@ def export_answer_key_rubric_html(exam: dict[str, Any], *, teacher: bool = True)
 
 def export_student_exam_html(exam: dict[str, Any]) -> str:
     """Xuất HTML in A4 bản học sinh: ẩn hoàn toàn đáp án, lời giải và barem."""
-    _, questions = _validate_exam_base(exam)
+    exam_obj, questions = _validate_exam_base(exam)
+    choice_groups = exam_choice_groups(questions, exam_obj.get("matrix"))
     total_q4 = _effective_totals_by_choice_group(
         [
-            (_choice_group_name(q), _question_quarter_points(q, idx))
-            for idx, q in enumerate(questions, 1)
+            (choice_group, _question_quarter_points(q, idx))
+            for idx, (q, choice_group) in enumerate(zip(questions, choice_groups, strict=True), 1)
         ]
     )["effective_q4"]
     redacted = redact_exam_for_student(exam)
