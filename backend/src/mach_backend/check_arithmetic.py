@@ -7,12 +7,12 @@ from operator import add, mul, sub, truediv
 from mach_backend.ai_questions import BlindQuestion
 
 _SIGNED_INT = r"[+\-−]?\s*[0-9]{1,9}"
-FRAC_LATEX = rf"[+\-−]?\s*\\d?frac\{{\s*{_SIGNED_INT}\s*\}}\{{\s*{_SIGNED_INT}\s*\}}"
+FRAC_LATEX = rf"[+\-−]?\s*\\[dt]?frac\{{\s*{_SIGNED_INT}\s*\}}\{{\s*{_SIGNED_INT}\s*\}}"
 PLAIN_FRAC = r"[+\-−]?[0-9]{1,9}/[0-9]{1,9}"
-PLAIN_DEC = r"[+\-−]?[0-9]{1,9}(?:[.,][0-9]{1,2})?"
+PLAIN_DEC = r"[+\-−]?[0-9]{1,9}(?:(?:\{,\}|[.,])[0-9]{1,9})?"
 NUMBER = rf"(?:{FRAC_LATEX}|{PLAIN_FRAC}|{PLAIN_DEC})"
 _FRAC_MATCH = re.compile(
-    rf"([+\-−]?)\s*\\d?frac\{{\s*({_SIGNED_INT})\s*\}}\{{\s*({_SIGNED_INT})\s*\}}"
+    rf"([+\-−]?)\s*\\[dt]?frac\{{\s*({_SIGNED_INT})\s*\}}\{{\s*({_SIGNED_INT})\s*\}}"
 )
 OPERAND = rf"(?:x|{NUMBER})"
 EXPRESSION = re.compile(
@@ -41,7 +41,7 @@ def number(text: str) -> Fraction:
         num = int(m.group(2).replace("−", "-").replace(" ", ""))
         den = int(m.group(3).replace("−", "-").replace(" ", ""))
         return Fraction(sign * num, den)
-    return Fraction(cleaned.replace(",", "."))
+    return Fraction(cleaned.replace("{,}", ".").replace(",", "."))
 
 
 def check_substitution(question: BlindQuestion) -> tuple[int | None, str] | None:

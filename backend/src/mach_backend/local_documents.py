@@ -5,6 +5,7 @@ import binascii
 import html
 import io
 import json
+import logging
 import math
 import os
 import posixpath
@@ -29,6 +30,7 @@ from mach_backend.ai_questions import (
     saved_answer_label,
 )
 from mach_backend.ai_router import attach_error_diagnostic
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
@@ -132,6 +134,15 @@ def parse_page_range(raw: Any, *, max_page: int | None = None) -> list[int]:
         return sorted(pages)
 
     return []
+
+
+class _PdfWhitespaceFilter(logging.Filter):
+    def filter(self, record):
+        # Chỉ bỏ cảnh báo khoảng trắng vô hại; giữ lỗi/cảnh báo PDF khác.
+        return not str(record.msg).startswith("Superfluous whitespace found in object header")
+
+
+logging.getLogger("pypdf._reader").addFilter(_PdfWhitespaceFilter())
 
 
 class Page(TypedDict):
@@ -2248,7 +2259,7 @@ def _validate_relative_question_refs(
             )
 
 
-def _plan_variant_units(questions, ids):
+def _plan_variant_units(questions, ids, *, matrix=None, choice_groups=None):
     selected = set(ids)
     positions = [i for i, q in enumerate(questions) if q.get("id") in selected]
     if len(positions) != len(ids) or {questions[i]["id"] for i in positions} != selected:
@@ -2268,14 +2279,23 @@ def _plan_variant_units(questions, ids):
             "Có câu được nhắc theo số hoặc vị trí trước/sau trong đề. Hãy bỏ chọn câu đó.",
             http_status=400,
         )
+    resolved_groups = (
+        list(choice_groups)
+        if choice_groups is not None
+        else (
+            exam_choice_groups(questions, matrix)
+            if matrix is not None
+            else [str(q.get("choiceGroup") or q.get("track") or "").strip() for q in questions]
+        )
+    )
     first = questions[positions[0]]
+    first_group = resolved_groups[positions[0]].strip().casefold()
     span_indices = list(range(positions[0], positions[-1] + 1))
     if any(
         _norm_qtype(questions[i].get("type")) != _norm_qtype(first.get("type"))
         or uses_table(questions[i]) != uses_table(first)
         or questions[i].get("sectionId") != first.get("sectionId")
-        or str(questions[i].get("choiceGroup") or "").strip().casefold()
-        != str(first.get("choiceGroup") or "").strip().casefold()
+        or resolved_groups[i].strip().casefold() != first_group
         for i in span_indices
     ):
         raise AIError(
@@ -2403,9 +2423,14 @@ def shuffle_variant_question(question, offset):
     return result
 
 
-def variant_section_unit_counts(questions, sections):
+def variant_section_unit_counts(questions, sections, *, matrix=None, choice_groups=None):
     if any(not isinstance(question, dict) for question in questions):
         raise AIError("invalid_variant", "Danh sách câu hỏi không hợp lệ.", http_status=400)
+    resolved_groups = (
+        list(choice_groups)
+        if choice_groups is not None
+        else (exam_choice_groups(questions, matrix) if matrix is not None else None)
+    )
     counts = []
     seen_ids: set[str] = set()
     for section in sections:
@@ -2420,13 +2445,20 @@ def variant_section_unit_counts(questions, sections):
                 "Mỗi phần trộn phải có ít nhất hai câu và không trùng câu giữa các phần.",
                 http_status=400,
             )
-        counts.append(len(_plan_variant_units(questions, ids)["units"]))
+        counts.append(
+            len(_plan_variant_units(questions, ids, choice_groups=resolved_groups)["units"])
+        )
         seen_ids.update(ids)
     return counts
 
 
-def exam_variant(exam, variant):
+def exam_variant(exam, variant, *, choice_groups=None):
     questions = exam["questions"]
+    resolved_groups = (
+        list(choice_groups)
+        if choice_groups is not None
+        else exam_choice_groups(questions, exam.get("matrix"))
+    )
     if (
         isinstance(variant, dict)
         and isinstance(variant.get("sections"), list)
@@ -2438,9 +2470,20 @@ def exam_variant(exam, variant):
                 "invalid_variant", "Chọn ít nhất hai câu và một mã đề hợp lệ.", http_status=400
             )
         sections = variant["sections"]
-        unit_counts = variant_section_unit_counts(questions, sections)
+        unit_counts = variant_section_unit_counts(
+            questions, sections, choice_groups=resolved_groups
+        )
+        group_by_id = {
+            q["id"]: grp
+            for q, grp in zip(questions, resolved_groups, strict=True)
+            if isinstance(q, dict) and isinstance(q.get("id"), str)
+        }
         current_exam = {**exam, "questions": list(questions)}
         for sec, unit_count in zip(sections, unit_counts, strict=True):
+            cur_groups = [
+                group_by_id.get(q.get("id"), "") if isinstance(q, dict) else ""
+                for q in current_exam["questions"]
+            ]
             current_exam = exam_variant(
                 current_exam,
                 {
@@ -2448,6 +2491,7 @@ def exam_variant(exam, variant):
                     "shuffleOptions": bool(sec.get("shuffleOptions", False)),
                     "offset": offset % min(6, unit_count),
                 },
+                choice_groups=cur_groups,
             )
         code = str(101 + offset)
         return {**current_exam, "title": f"{exam.get('title') or 'Đề thi'} · Mã đề {code}"}
@@ -2467,7 +2511,7 @@ def exam_variant(exam, variant):
         raise AIError(
             "invalid_variant", "Chọn ít nhất hai câu và một mã đề hợp lệ.", http_status=400
         )
-    plan = _plan_variant_units(questions, ids)
+    plan = _plan_variant_units(questions, ids, choice_groups=resolved_groups)
     units = plan["units"]
     if not 0 <= offset < min(6, len(units)):
         raise AIError(
@@ -2737,11 +2781,21 @@ def preview_exam_variant(payload):
         and variant_cfg["sections"]
     ):
         max_variants = min(
-            6, max(variant_section_unit_counts(exam["questions"], variant_cfg["sections"]))
+            6,
+            max(
+                variant_section_unit_counts(
+                    exam["questions"], variant_cfg["sections"], matrix=exam.get("matrix")
+                )
+            ),
         )
     elif isinstance(variant_cfg, dict) and isinstance(variant_cfg.get("questionIds"), list):
         max_variants = min(
-            6, len(_plan_variant_units(exam["questions"], variant_cfg["questionIds"])["units"])
+            6,
+            len(
+                _plan_variant_units(
+                    exam["questions"], variant_cfg["questionIds"], matrix=exam.get("matrix")
+                )["units"]
+            ),
         )
 
     variant_passages_catalog = build_passages_catalog(variant)
@@ -2868,9 +2922,16 @@ def export_variant_pack(payload, directory, origin):
         )
     first = exam_variant(exam, {**settings, "offset": 0})
     if isinstance(sections, list) and sections:
-        variant_count = min(6, max(variant_section_unit_counts(exam["questions"], sections)))
+        variant_count = min(
+            6,
+            max(
+                variant_section_unit_counts(exam["questions"], sections, matrix=exam.get("matrix"))
+            ),
+        )
     else:
-        variant_count = min(6, len(_plan_variant_units(exam["questions"], ids)["units"]))
+        variant_count = min(
+            6, len(_plan_variant_units(exam["questions"], ids, matrix=exam.get("matrix"))["units"])
+        )
     variants = [
         first,
         *[exam_variant(exam, {**settings, "offset": offset}) for offset in range(1, variant_count)],

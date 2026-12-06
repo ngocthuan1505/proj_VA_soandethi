@@ -315,6 +315,24 @@ def render_assets(math, figures, chrome):
             raise err
         if not use_cache:
             rendered_math = result.get("math") or {}
+            if not isinstance(rendered_math, dict) or any(
+                not isinstance(v, str) or not v for v in rendered_math.values()
+            ):
+                err = _attach_diagnostic(
+                    AIError(
+                        "export_render_failed",
+                        "Chưa dựng đủ công thức/hình cho bản xuất.",
+                        http_status=502,
+                    ),
+                    _render_error_diagnostic(
+                        "render_assets",
+                        "invalid_render_payload",
+                        chrome=chrome,
+                        cause="Phản hồi công thức rỗng hoặc không hợp lệ.",
+                        attempt=attempts,
+                    ),
+                )
+                raise err
             return {
                 "math": {
                     raw: rendered_math[norm]
@@ -325,6 +343,24 @@ def render_assets(math, figures, chrome):
             }
         fresh_math = result.get("math") or {}
         fresh_figures = result.get("figures") or []
+        if not isinstance(fresh_math, dict) or any(
+            not isinstance(v, str) or not v for v in fresh_math.values()
+        ):
+            err = _attach_diagnostic(
+                AIError(
+                    "export_render_failed",
+                    "Chưa dựng đủ công thức/hình cho bản xuất.",
+                    http_status=502,
+                ),
+                _render_error_diagnostic(
+                    "render_assets",
+                    "invalid_render_payload",
+                    chrome=chrome,
+                    cause="Phản hồi công thức rỗng hoặc không hợp lệ.",
+                    attempt=attempts,
+                ),
+            )
+            raise err
         if len(fresh_figures) != len(missing_fig_keys):
             err = _attach_diagnostic(
                 AIError(

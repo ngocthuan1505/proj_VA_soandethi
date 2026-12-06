@@ -4,6 +4,12 @@ export function pdfSourceUrl(source){
  if(source.kind==='pdf'&&source.fileId)return '/api/source-file/'+encodeURIComponent(source.fileId);
  const raw=source.sourceUrl||source.url||'';
  try{
+  if(source.sourceType==='textbook'&&/^\/assets\/textbooks\/[^?#\\:\x00-\x1f]+\.pdf$/i.test(raw)){
+   const decoded=decodeURIComponent(raw);
+   if(!/[:\x00-\x1f]/.test(decoded)&&!decoded.split('/').includes('..'))return raw;
+  }
+ }catch{return '';}
+ try{
   const url=new URL(raw);
   if(!['http:','https:'].includes(url.protocol))return '';
   const isPdf=source.contentType==='application/pdf'||source.mediaType==='application/pdf'||/\.pdf$/i.test(url.pathname);

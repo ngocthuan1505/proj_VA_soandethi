@@ -445,7 +445,7 @@ def validate_backup(backup):
             _validate_exam_entry(exam, ids, require_full_fields=False) for exam in raw_exams
         ]
         state = {"exams": normalized_exams, "prefs": [], "current": normalized_exams[0]["id"]}
-        references = file_references(normalized_exams)
+        references = file_references([normalized_exams, backup.get("questionBank")])
         missing = references.keys() - files.keys()
         if missing:
             invalid(
@@ -474,7 +474,7 @@ def validate_backup(backup):
     current = state.get("current")
     if not isinstance(current, str) or current not in ids:
         invalid("Bản sao thiếu đề đang mở.")
-    references = file_references(state)
+    references = file_references([state, backup.get("questionBank")])
     missing = references.keys() - files.keys()
     if missing:
         invalid(
@@ -500,12 +500,22 @@ def apply_matrix_template_records(db, owner, backup, *, dry_run=False):
         invalid("Mẫu ma trận trong bản sao không hợp lệ.")
 
 
-def apply_question_bank_records(db, owner, backup, *, dry_run=False):
+def apply_question_bank_records(
+    db,
+    owner,
+    backup,
+    *,
+    file_remap: Mapping[str, str] | None = None,
+    dry_run: bool = False,
+):
     raw = backup.get("questionBank", [])
     if raw is None or raw == []:
         return 0
+    payload = deepcopy(raw)
+    if file_remap:
+        remap_file_ids_in_value(payload, file_remap)
     try:
-        return validate_and_restore_question_bank(db, owner, raw, dry_run=dry_run)
+        return validate_and_restore_question_bank(db, owner, payload, dry_run=dry_run)
     except (ValidationError, ValueError, TypeError) as exc:
         message = str(exc)
         if "trong bản sao" in message or "kho đích" in message or "bản sao" in message:
@@ -513,12 +523,27 @@ def apply_question_bank_records(db, owner, backup, *, dry_run=False):
         invalid("Ngân hàng câu hỏi trong bản sao không hợp lệ.")
 
 
-def apply_campaign_records(db, owner, backup, *, dry_run=False):
+def apply_campaign_records(
+    db,
+    owner,
+    backup,
+    *,
+    exam_id_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
+    dry_run: bool = False,
+):
     raw = backup.get("examCampaigns", [])
     if raw is None or raw == []:
         return 0
     try:
-        return validate_and_restore_campaigns(db, owner, raw, dry_run=dry_run)
+        return validate_and_restore_campaigns(
+            db,
+            owner,
+            raw,
+            exam_id_remap=exam_id_remap,
+            skipped_exam_ids=skipped_exam_ids,
+            dry_run=dry_run,
+        )
     except (ValidationError, ValueError, TypeError) as exc:
         message = str(exc)
         if "trong bản sao" in message or "kho đích" in message or "bản sao" in message:
@@ -526,12 +551,27 @@ def apply_campaign_records(db, owner, backup, *, dry_run=False):
         invalid("Chiến dịch soạn đề trong bản sao không hợp lệ.")
 
 
-def apply_reminder_records(db, owner, backup, *, dry_run=False):
+def apply_reminder_records(
+    db,
+    owner,
+    backup,
+    *,
+    exam_id_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
+    dry_run: bool = False,
+):
     raw = backup.get("teacherReminders", [])
     if raw is None or raw == []:
         return 0
     try:
-        return validate_and_restore_reminders(db, owner, raw, dry_run=dry_run)
+        return validate_and_restore_reminders(
+            db,
+            owner,
+            raw,
+            exam_id_remap=exam_id_remap,
+            skipped_exam_ids=skipped_exam_ids,
+            dry_run=dry_run,
+        )
     except (ValidationError, ValueError, TypeError) as exc:
         message = str(exc)
         if "trong bản sao" in message or "kho đích" in message or "bản sao" in message:
@@ -834,9 +874,29 @@ def restore(store, backup, base_revision):
             revision = store.put("state", merged_state, base_revision, db)
             insert_curriculum_records(db, store.owner, records)
             apply_matrix_template_records(db, store.owner, backup, dry_run=False)
-            apply_question_bank_records(db, store.owner, backup, dry_run=False)
-            apply_campaign_records(db, store.owner, backup, dry_run=False)
-            apply_reminder_records(db, store.owner, backup, dry_run=False)
+            apply_question_bank_records(
+                db,
+                store.owner,
+                backup,
+                file_remap=file_remap,
+                dry_run=False,
+            )
+            apply_campaign_records(
+                db,
+                store.owner,
+                backup,
+                exam_id_remap=exam_id_remap,
+                skipped_exam_ids=skipped_exam_ids,
+                dry_run=False,
+            )
+            apply_reminder_records(
+                db,
+                store.owner,
+                backup,
+                exam_id_remap=exam_id_remap,
+                skipped_exam_ids=skipped_exam_ids,
+                dry_run=False,
+            )
             apply_studio_artifact_records(
                 db,
                 store.owner,
@@ -956,8 +1016,6 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
             insert_curriculum_records(db, store.owner, records, dry_run=True)
             template_count = apply_matrix_template_records(db, store.owner, backup, dry_run=True)
             bank_count = apply_question_bank_records(db, store.owner, backup, dry_run=True)
-            campaign_count = apply_campaign_records(db, store.owner, backup, dry_run=True)
-            reminder_count = apply_reminder_records(db, store.owner, backup, dry_run=True)
             if is_batch:
                 (
                     _,
@@ -970,6 +1028,22 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
                     current_state,
                     state["exams"],
                     skip_colliding=_is_batch_skip_colliding(backup),
+                )
+                campaign_count = apply_campaign_records(
+                    db,
+                    store.owner,
+                    backup,
+                    exam_id_remap=exam_id_remap,
+                    skipped_exam_ids=skipped_exam_ids,
+                    dry_run=True,
+                )
+                reminder_count = apply_reminder_records(
+                    db,
+                    store.owner,
+                    backup,
+                    exam_id_remap=exam_id_remap,
+                    skipped_exam_ids=skipped_exam_ids,
+                    dry_run=True,
                 )
                 studio_count = apply_studio_artifact_records(
                     db,
@@ -992,6 +1066,8 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
                     dry_run=True,
                 )
             else:
+                campaign_count = apply_campaign_records(db, store.owner, backup, dry_run=True)
+                reminder_count = apply_reminder_records(db, store.owner, backup, dry_run=True)
                 valid_full_exam_ids = _collect_state_exam_ids(state)
                 studio_count = apply_studio_artifact_records(
                     db,

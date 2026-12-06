@@ -196,6 +196,11 @@ def apply_patch(state: ConfirmationState) -> tuple[ExamSnapshot, PatchReceipt]:
         if rich is not None:
             question["explanationDoc"] = update_rich(rich, target, edit.content)
         question[target.field] = edit.content
+        if target.field in {"stem", "options", "answer", "answerText", "truthValues"}:
+            question.pop("independentCheck", None)
+        if target.field in {"stem", "explanation"}:
+            question.pop("solutionSteps", None)
+            question.pop("solutionStepsDoc", None)
         question["v"] = target.questionVersion + 1
         question["check"] = None
         if "verification" in question:

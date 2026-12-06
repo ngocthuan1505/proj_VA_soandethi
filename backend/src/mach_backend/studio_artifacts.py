@@ -283,7 +283,14 @@ def _extract_source_facts(
             continue
 
         pages_collected: list[tuple[int, str, str]] = []
-        raw_pages = item.get("pages")
+        # The browser sends previews capped at 4,000 characters. Prefer the
+        # persisted document so page numbers and quotations remain verifiable.
+        content_item = (
+            server_doc
+            if isinstance(server_doc, dict) and (server_doc.get("pages") or server_doc.get("text"))
+            else item
+        )
+        raw_pages = content_item.get("pages")
         if isinstance(raw_pages, list) and raw_pages:
             for p_idx, p in enumerate(raw_pages, 1):
                 if isinstance(p, dict) and str(p.get("text") or "").strip():
@@ -299,17 +306,19 @@ def _extract_source_facts(
                     )
         else:
             direct = str(
-                item.get("content")
-                or item.get("excerpt")
-                or item.get("text")
-                or item.get("sourceText")
+                content_item.get("content")
+                or content_item.get("excerpt")
+                or content_item.get("text")
+                or content_item.get("sourceText")
                 or ""
             ).strip()
             if direct:
-                pno_raw = item.get("page") or item.get("pageNumber") or 1
+                pno_raw = content_item.get("page") or content_item.get("pageNumber") or 1
                 pno = int(pno_raw) if str(pno_raw).strip().isdigit() else 1
                 if allowed_pages is None or pno in allowed_pages:
-                    pages_collected.append((pno, str(item.get("section") or "").strip(), direct))
+                    pages_collected.append(
+                        (pno, str(content_item.get("section") or "").strip(), direct)
+                    )
             elif isinstance(server_doc, dict):
                 doc_pages = server_doc.get("pages")
                 if isinstance(doc_pages, list) and doc_pages:

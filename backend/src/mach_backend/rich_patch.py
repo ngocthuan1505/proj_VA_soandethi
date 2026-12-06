@@ -93,10 +93,68 @@ def project(
     return separator.join(parts)
 
 
-def inline_slice(paragraph, start, end):
+def _has_code_mark(node: JsonValue) -> bool:
+    if not isinstance(node, dict):
+        return False
+    marks = node.get("marks")
+    return isinstance(marks, list) and any(
+        isinstance(mark, dict) and mark.get("type") == "code" for mark in marks
+    )
+
+
+def _split_outside_math(text: str) -> list[str]:
+    """Tách theo \\n nhưng giữ nguyên \\n bên trong cặp công thức cân bằng."""
+    closing = {"$": "$", "$$": "$$", r"\(": r"\)", r"\[": r"\]"}
+    matches = list(MATH_DELIMITERS.finditer(text))
+    spans: list[tuple[int, int]] = []
+    idx = 0
+    while idx < len(matches):
+        delim = matches[idx].group(1)
+        expected = closing.get(delim)
+        if expected is None:
+            idx += 1
+            continue
+        close_idx = idx + 1
+        while close_idx < len(matches) and matches[close_idx].group(1) != expected:
+            close_idx += 1
+        if close_idx < len(matches):
+            spans.append((matches[idx].start(1), matches[close_idx].end(1)))
+            idx = close_idx + 1
+        else:
+            idx += 1
+    parts: list[str] = []
+    start = 0
+    span_i = 0
+    for pos, ch in enumerate(text):
+        if ch != "\n":
+            continue
+        while span_i < len(spans) and spans[span_i][1] <= pos:
+            span_i += 1
+        if span_i < len(spans) and spans[span_i][0] < pos < spans[span_i][1]:
+            continue
+        parts.append(text[start:pos])
+        start = pos + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _contains_image_node(node: JsonValue) -> bool:
+    if not isinstance(node, dict):
+        return False
+    if node.get("type") == "image":
+        return True
+    children = node.get("content")
+    return isinstance(children, list) and any(_contains_image_node(child) for child in children)
+
+
+def inline_slice(paragraph, start, end, *, include_start_zero: bool = True):
     result = []
     offset = 0
     for node in paragraph.get("content", []):
+        if isinstance(node, dict) and node.get("type") == "image":
+            if (offset > start or (include_start_zero and offset == start)) and offset <= end:
+                result.append(node)
+            continue
         text = project(node, [])
         next_offset = offset + len(text)
         left, right = max(start, offset), min(end, next_offset)
@@ -119,7 +177,7 @@ def replacement_lines(changed, marks, formulas: list[Leaf]):
     originals = [project(leaf.node, []) for leaf in formulas]
     lines = []
     count = 0
-    for line in changed.split("\n"):
+    for line in _split_outside_math(changed):
         nodes = []
         cursor = 0
         matches = list(MATH_DELIMITERS.finditer(line))
@@ -191,8 +249,33 @@ def replace_paragraphs(doc, start, end, changed, formulas):
     if not all(block["type"] == "paragraph" for block in span):
         raise rich_error()
     head, tail = span[0], span[-1]
-    prefix, suffix = inline_slice(head, 0, left), inline_slice(tail, right, length)
-    marks = prefix[-1].get("marks") if prefix else None
+    for block_idx, block in enumerate(span, i):
+        if i < block_idx < j:
+            if _contains_image_node(block):
+                raise rich_error()
+            continue
+        block_offset = 0
+        for child in block.get("content", []):
+            if isinstance(child, dict) and child.get("type") == "image":
+                if (
+                    (i == j and left < block_offset < right)
+                    or (i != j and block_idx == i and block_offset > left)
+                    or (i != j and block_idx == j and block_offset < right)
+                ):
+                    raise rich_error()
+                continue
+            block_offset += len(project(child, []))
+    prefix = inline_slice(head, 0, left)
+    suffix = inline_slice(tail, right, length, include_start_zero=(i != j or right > left))
+    raw_marks = prefix[-1].get("marks") if prefix else None
+    if isinstance(raw_marks, list) and MATH_DELIMITERS.search(changed):
+        marks = [
+            mark
+            for mark in raw_marks
+            if not (isinstance(mark, dict) and mark.get("type") == "code")
+        ] or None
+    else:
+        marks = raw_marks
     result = []
     lines = replacement_lines(changed, marks, formulas)
     for index, nodes in enumerate(lines):
@@ -245,9 +328,27 @@ def update_rich(doc: JsonValue, target: BlockTarget, replacement: str) -> JsonVa
     candidates = [leaf for leaf in leaves if leaf.start <= start <= end <= leaf.end]
     if (
         len(candidates) != 1
-        or "\n" in changed
+        or ("\n" in changed and candidates[0].node["type"] != "mathInline")
         or (candidates[0].node["type"] == "text" and MATH_DELIMITERS.search(changed))
     ):
+        touched_leaves = [
+            leaf
+            for leaf in leaves
+            if (
+                leaf.start <= start <= leaf.end
+                if start == end
+                else leaf.start < end and start < leaf.end
+            )
+        ]
+        if any(
+            _has_code_mark(leaf.node)
+            and (
+                MATH_DELIMITERS.search(target.text[leaf.start : leaf.end])
+                or MATH_DELIMITERS.search(changed)
+            )
+            for leaf in touched_leaves
+        ):
+            raise rich_error()
         formulas = [
             leaf
             for leaf in leaves
@@ -260,6 +361,12 @@ def update_rich(doc: JsonValue, target: BlockTarget, replacement: str) -> JsonVa
         replace_paragraphs(result, start, end, changed, formulas)
     elif (leaf := candidates[0]).node["type"] == "text":
         value = target.text[leaf.start : start] + changed + target.text[end : leaf.end]
+        if (
+            _has_code_mark(leaf.node)
+            and MATH_DELIMITERS.search(value)
+            and not MATH_DELIMITERS.search(target.text[leaf.start : leaf.end])
+        ):
+            raise rich_error()
         if value:
             leaf.node["text"] = value
         else:
@@ -355,7 +462,7 @@ def text_to_rich_doc(text: str) -> dict[str, Any]:
             "attrs": {"id": str(uuid4())},
             "content": _line_to_rich_nodes(line),
         }
-        for line in raw.split("\n")
+        for line in _split_outside_math(raw)
     ]
     doc: dict[str, Any] = {"type": "doc", "content": paragraphs}
     if project(doc, []) != raw:

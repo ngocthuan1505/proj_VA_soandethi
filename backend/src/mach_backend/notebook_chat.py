@@ -182,7 +182,13 @@ def _extract_segments_from_source(
     )
     section = str(raw_item.get("section") or raw_item.get("heading") or "").strip()
 
-    inline_pages = raw_item.get("pages")
+    # Client-provided pages are shortened previews; read the persisted source.
+    content_item = (
+        server_doc
+        if isinstance(server_doc, dict) and (server_doc.get("pages") or server_doc.get("text"))
+        else raw_item
+    )
+    inline_pages = content_item.get("pages")
     if isinstance(inline_pages, list) and inline_pages:
         for p_idx, page in enumerate(inline_pages, 1):
             if not isinstance(page, dict):
@@ -209,10 +215,10 @@ def _extract_segments_from_source(
             )
     else:
         direct_text = str(
-            raw_item.get("content")
-            or raw_item.get("excerpt")
-            or raw_item.get("text")
-            or raw_item.get("sourceText")
+            content_item.get("content")
+            or content_item.get("excerpt")
+            or content_item.get("text")
+            or content_item.get("sourceText")
             or ""
         ).strip()
         if direct_text:
@@ -386,7 +392,7 @@ def prepare_turn_source_grounding(
     query_bigrams = _content_bigrams(query)
     scored: list[tuple[float, dict[str, Any]]] = []
     for seg in all_segments:
-        seg_text_full = seg["text"] + " " + seg["sourceName"]
+        seg_text_full = seg["text"]
         seg_tokens = _meaningful_tokens(seg_text_full)
         overlap = query_tokens & seg_tokens
         if not overlap:

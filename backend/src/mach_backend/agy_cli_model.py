@@ -18,6 +18,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+import anyio
+
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_router import (
     attach_error_diagnostic,
@@ -775,22 +777,32 @@ class AgyCliModel:
         if inspect.isawaitable(out):
             await out
 
-    async def _kill_process_tree(self, proc: asyncio.subprocess.Process) -> None:
+    async def _kill_process_tree(
+        self, proc: asyncio.subprocess.Process, *, force_tree: bool = False
+    ) -> None:
         """Diệt cây tiến trình AGY CLI (taskkill /F /T /PID trên Windows) khi hủy/quá hạn."""
-        if proc.returncode is not None:
+        if proc.returncode is not None and not force_tree:
             return
-        if _is_windows() and proc.pid is not None:
-            with suppress(OSError):
-                await asyncio.to_thread(
-                    subprocess.run,
-                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                    capture_output=True,
-                    check=False,
-                )
-        with suppress(ProcessLookupError, OSError):
-            proc.kill()
-        with suppress(OSError, ValueError):
-            await proc.wait()
+        with anyio.CancelScope(shield=True):
+            if _is_windows() and proc.pid is not None:
+                with suppress(OSError):
+                    await asyncio.to_thread(
+                        subprocess.run,
+                        ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                        capture_output=True,
+                        check=False,
+                    )
+            if proc.returncode is None:
+                with suppress(ProcessLookupError, OSError):
+                    proc.kill()
+            with suppress(OSError, ValueError, TimeoutError):
+                await asyncio.wait_for(proc.wait(), timeout=2.0)
+            transport = getattr(proc, "_transport", None)
+            if transport is not None and hasattr(transport, "close"):
+                is_closing = getattr(transport, "is_closing", None)
+                if not callable(is_closing) or not is_closing():
+                    with suppress(OSError, RuntimeError, ValueError):
+                        transport.close()
 
     async def _run_non_streaming_subprocess(
         self,
@@ -820,23 +832,26 @@ class AgyCliModel:
             async with asyncio.timeout(timeout):
                 stdout_bytes, stderr_bytes = await comm_task
         except TimeoutError:
-            comm_task.cancel()
-            await self._kill_process_tree(proc)
-            with suppress(BaseException):
-                await comm_task
+            with anyio.CancelScope(shield=True):
+                comm_task.cancel()
+                await self._kill_process_tree(proc, force_tree=True)
+                with suppress(BaseException):
+                    await comm_task
             raise AIError(
                 "provider_timeout",
                 "AGY CLI quá thời gian xử lý; chuyển sang kênh dự phòng.",
             ) from None
         except asyncio.CancelledError:
-            comm_task.cancel()
-            await self._kill_process_tree(proc)
-            with suppress(BaseException):
-                await comm_task
+            with anyio.CancelScope(shield=True):
+                comm_task.cancel()
+                await self._kill_process_tree(proc, force_tree=True)
+                with suppress(BaseException):
+                    await comm_task
             raise
         finally:
-            if proc.returncode is None:
-                await self._kill_process_tree(proc)
+            with anyio.CancelScope(shield=True):
+                if proc.returncode is None:
+                    await self._kill_process_tree(proc, force_tree=True)
         if proc.returncode != 0:
             raise _agy_process_error(stderr_bytes, stdout_bytes)
         return (
@@ -917,23 +932,31 @@ class AgyCliModel:
             asyncio.create_task(read_stdout()),
             asyncio.create_task(stderr.read()),
         )
+        aborted = False
         try:
             async with asyncio.timeout(timeout):
                 _, _, stderr_bytes = await asyncio.gather(*tasks)
                 returncode = await proc.wait()
         except TimeoutError:
+            aborted = True
             raise AIError(
                 "provider_timeout",
                 "AGY CLI quá thời gian xử lý; chuyển sang kênh dự phòng.",
             ) from None
+        except BaseException:
+            aborted = True
+            raise
         finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            if proc.returncode is None:
-                await self._kill_process_tree(proc)
-                with suppress(OSError, ValueError):
-                    await proc.communicate()
+            with anyio.CancelScope(shield=True):
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                if aborted or proc.returncode is None:
+                    await self._kill_process_tree(proc, force_tree=True)
+                await asyncio.gather(*tasks, return_exceptions=True)
+                if proc.returncode is None:
+                    with suppress(OSError, ValueError, TimeoutError):
+                        await asyncio.wait_for(proc.wait(), timeout=2.0)
         if returncode != 0:
             raise _agy_process_error(stderr_bytes, "".join(raw_lines))
         if final_payload:
@@ -966,7 +989,9 @@ class AgyCliModel:
 
         raw_req_model = str(body.get("model") or "").strip() if isinstance(body, dict) else ""
         effective_model = self.model
-        if raw_req_model and raw_req_model != "agy-cli":
+        # Model được router chọn cho tầng nhanh/kiểm tra có ưu tiên cao hơn
+        # nhãn model chung còn lại trong payload của tác vụ.
+        if not effective_model and raw_req_model and raw_req_model != "agy-cli":
             effective_model = validate_agy_model(raw_req_model, default=self.model)
         model_label = effective_model or "agy-cli"
 
@@ -1015,7 +1040,9 @@ class AgyCliModel:
             with tempfile.TemporaryDirectory(
                 prefix="mach-agy-sandbox-", ignore_cleanup_errors=True
             ) as sandbox_dir:
-                send_on_stdin = len(prompt_bytes) > 5500
+                send_on_stdin = len(prompt_bytes) > 5500 or (
+                    self.runner is None and _is_windows() and exe.lower().endswith((".cmd", ".bat"))
+                )
                 stream_protocol = use_stream or send_on_stdin
                 if send_on_stdin:
                     prompt_args = ["--input-format", "stream-json"]
