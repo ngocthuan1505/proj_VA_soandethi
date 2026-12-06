@@ -420,12 +420,39 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   assert.equal(remsJson.reminders.length,1);
   assert.equal(remsJson.reminders[0].id,extrasFixture.teacherReminders[0].id);
 
-  if(restoreOut.extrasAfter!==null){
-   assert.equal(restoreOut.extrasAfter.studioArtifacts.length,1);
-   assert.equal(restoreOut.extrasAfter.studioArtifacts[0].kind,'draft_quiz');
-   assert.equal(restoreOut.extrasAfter.notebookChatTurns.length,1);
-   assert.equal(restoreOut.extrasAfter.notebookChatTurns[0].turn_id,'turn-wave5-1');
-  }
+  assert.equal(restoreOut.preview.studioArtifacts,1);
+  assert.equal(restoreOut.preview.notebookChatTurns,1);
+  assert.notEqual(restoreOut.extrasAfter,null);
+  assert.equal(restoreOut.extrasAfter.studioArtifacts.length,1);
+  assert.equal(restoreOut.extrasAfter.studioArtifacts[0].kind,'draft_quiz');
+  assert.equal(restoreOut.extrasAfter.notebookChatTurns.length,1);
+  assert.equal(restoreOut.extrasAfter.notebookChatTurns[0].turn_id,'turn-wave5-1');
+
+  // 4) Mở lại Workspace -> tab Studio thấy nguyên vẹn bài trắc nghiệm nháp vừa khôi phục,
+  // tạo thêm 1 bộ Thẻ hỏi-đáp thật vào SQLite rồi bấm Sao lưu JSON thật (không mock).
+  await page.goto('about:blank');
+  await page.goto(server.base+'/#workspace',{waitUntil:'domcontentloaded'});
+  await page.locator('.sidebar .tabs [data-studio-tab]').waitFor({state:'visible',timeout:15000});
+  await page.locator('.sidebar .tabs [data-studio-tab]').click();
+  await page.locator('[data-studio-list]').filter({hasText:'Bài trắc nghiệm nháp Wave 5'}).waitFor({timeout:15000});
+  await page.locator('[data-studio-create="flashcards"]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-studio-tab-count]')?.textContent?.trim()==='2',{},{timeout:15000});
+
+  await page.waitForTimeout(1400);
+  await page.locator('[data-action="library"]').first().click();
+  await page.locator('#dialog .wb-library-backup summary').click();
+  const [downloadReal]=await Promise.all([
+   page.waitForEvent('download'),
+   page.locator('#dialog [data-action="backup"]').click(),
+  ]);
+  const downloadedReal=JSON.parse(await readFile(await downloadReal.path(),'utf8'));
+  assert.equal(downloadedReal.studioArtifacts.length,2);
+  assert.ok(downloadedReal.studioArtifacts.some(a=>a.kind==='draft_quiz'&&a.title==='Bài trắc nghiệm nháp Wave 5'));
+  assert.ok(downloadedReal.studioArtifacts.some(a=>a.kind==='flashcards'));
+  assert.equal(downloadedReal.notebookChatTurns.length,1);
+  assert.equal(downloadedReal.notebookChatTurns[0].turn_id,'turn-wave5-1');
+  assert.equal(downloadedReal.examCampaigns.length,1);
+  assert.equal(downloadedReal.teacherReminders.length,1);
 
   assert.deepEqual(pageErrors,[]);
  }finally{
