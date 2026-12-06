@@ -898,3 +898,87 @@ test('t5 Kho đề · Chrome: xác nhận nhập JSON lô hiện Ghép đề và
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+test('Reload ngay sau khi PUT lên server đã tăng revision nhưng chưa kịp xóa __pending không gây 409 giả dù thứ tự key JSON khác',async()=>{
+ const h=await harness();
+ try{
+  let serverRev=1;
+  let serverState={title:'Ban đầu',exams:[{id:'e1',meta:{a:1,b:2},questions:[{id:'q1',stem:'1+1'}]}]};
+  const writes=[];
+  globalThis.fetch=async(_url,options)=>{
+   if(!options?.body)return {ok:true,status:200,json:async()=>({value:structuredClone(serverState),revision:serverRev})};
+   const body=JSON.parse(options.body);
+   writes.push({body,headers:options.headers});
+   const ifMatch=Number(options.headers['If-Match']);
+   if(ifMatch!==serverRev){
+    return {ok:false,status:409,json:async()=>({error:'Đề trên máy chủ đã đổi.',code:'stale_snapshot'})};
+   }
+   serverRev+=1;
+   serverState=structuredClone(body.value);
+   if(body.value?.title==='Đã lưu trước reload'){
+    // Giả lập server đã lưu và đổi thứ tự key JSON (giống SQLite/Python), nhưng tab reload trước khi nhận phản hồi xóa __pending.
+    serverState={
+     exams:[{questions:[{stem:'1+1',id:'q1'}],meta:{b:2,a:1},id:'e1'}],
+     title:'Đã lưu trước reload',
+     list:[1,null,2],
+    };
+    throw Error('Tải lại trang trước khi nhận phản hồi');
+   }
+   return {ok:true,status:200,json:async()=>({revision:serverRev})};
+  };
+
+  await h.storage.get('state');
+  const savedDraft={
+   title:'Đã lưu trước reload',
+   exams:[{id:'e1',meta:{a:1,b:2},questions:[{id:'q1',stem:'1+1'}],selectedPages:undefined}],
+   list:[1,undefined,2],
+  };
+  await assert.rejects(h.storage.put('state',savedDraft),/Tải lại trang/);
+  assert.equal(serverRev,2);
+  assert.equal(h.storage.hasPendingWrites(),true);
+
+  const reloaded=await h.open(h.session);
+  const loaded=await reloaded.storage.get('state');
+  assert.deepEqual(loaded,serverState);
+  assert.equal(reloaded.storage.hasStateConflict(),false);
+  assert.equal(reloaded.storage.hasPendingWrites(),false);
+  assert.equal(h.data.has(reloaded.pendingKey()),false);
+
+  // Lần put() kế tiếp dùng revision mới (2) và không bị 409.
+  await reloaded.storage.put('state',{title:'Sửa tiếp sau reload',exams:[{id:'e1',meta:{a:1,b:3},questions:[{id:'q1',stem:'1+1'}]}]});
+  assert.equal(serverRev,3);
+  assert.equal(writes.at(-1).headers['If-Match'],'2');
+  assert.equal(reloaded.storage.hasStateConflict(),false);
+  assert.equal(reloaded.storage.hasPendingWrites(),false);
+ }finally{
+  h.restore();
+ }
+});
+
+test('Reload khi giá trị trên server khác với bản nháp đang chờ vẫn phải bật hasStateConflict() === true',async()=>{
+ const h=await harness();
+ try{
+  let serverRev=1;
+  let serverState={title:'Ban đầu',exams:[{id:'e1',meta:{a:1,b:2}}]};
+  globalThis.fetch=async(_url,options)=>{
+   if(!options?.body)return {ok:true,status:200,json:async()=>({value:structuredClone(serverState),revision:serverRev})};
+   return {ok:false,status:503,json:async()=>({error:'Mất mạng'})};
+  };
+
+  await h.storage.get('state');
+  const localDraft={title:'Nháp sửa ở tab này',exams:[{id:'e1',meta:{a:1,b:2}}]};
+  await assert.rejects(h.storage.put('state',localDraft));
+
+  // Cửa sổ khác lưu bản khác lên server làm revision=2 và nội dung khác.
+  serverRev=2;
+  serverState={title:'Bản sửa ở cửa sổ khác',exams:[{id:'e1',meta:{a:1,b:99}}]};
+  const reloaded=await h.open(h.session);
+  const loaded=await reloaded.storage.get('state');
+  assert.deepEqual(loaded,localDraft);
+  assert.equal(reloaded.storage.hasStateConflict(),true);
+  assert.equal(reloaded.storage.hasPendingWrites(),true);
+  assert.equal(h.data.get(reloaded.pendingKey()).conflict,true);
+ }finally{
+  h.restore();
+ }
+});
