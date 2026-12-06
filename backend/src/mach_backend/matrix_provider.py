@@ -112,7 +112,10 @@ class MatrixProvider:
         schema["properties"]["evidenceIds"]["items"]["maximum"] = len(evidence) - 1
         try:
             async with httpx.AsyncClient(
-                transport=self.transport, trust_env=False, follow_redirects=False, timeout=None
+                transport=self.transport,
+                trust_env=False,
+                follow_redirects=False,
+                timeout=httpx.Timeout(180.0, connect=5.0),
             ) as client:
                 async with client.stream(
                     "POST",
@@ -139,7 +142,7 @@ class MatrixProvider:
                             raise AIError("result_limit", "Phản hồi model quá lớn.")
                         raw.extend(chunk)
             reply = OllamaResponse.model_validate_json(bytes(raw))
-            if not reply.done:
+            if not reply.done or reply.done_reason not in (None, "", "stop"):
                 raise AIError("invalid_result", "Model chưa hoàn tất câu trả lời.")
             draft = wire.model_validate_json(reply.message.content)
         except httpx.HTTPError:
@@ -148,9 +151,10 @@ class MatrixProvider:
             raise AIError(
                 "invalid_result", "Model trả nội dung sai cấu trúc hoặc chưa đầy đủ."
             ) from None
-        if any(index >= len(evidence) for index in draft.evidenceIds):
+        unique_ids = tuple(dict.fromkeys(draft.evidenceIds))
+        if any(index >= len(evidence) for index in unique_ids):
             raise AIError("invalid_evidence", "Model chọn mã đoạn nguồn không tồn tại.")
-        selected = tuple(evidence[index] for index in draft.evidenceIds)
+        selected = tuple(evidence[index] for index in unique_ids)
         identity = job.model_dump(include={"jobId", "examId", "baseRevision"})
         if isinstance(draft, QuestionDraft):
             pt_entry = (
