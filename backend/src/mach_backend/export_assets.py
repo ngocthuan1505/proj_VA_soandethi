@@ -21,6 +21,20 @@ _MATH_CACHE: OrderedDict[tuple[str, str, int], str] = OrderedDict()
 _FIGURE_CACHE: OrderedDict[tuple[str, str, int], dict[str, Any]] = OrderedDict()
 _MAX_MATH_CACHE = 512
 _MAX_FIGURE_CACHE = 128
+_KATEX_ALIGN_TAG_RE = re.compile(r"\\(begin|end)\{align\*?\}")
+_KATEX_GATHER_TAG_RE = re.compile(r"\\(begin|end)\{gather\*?\}")
+_KATEX_EQUATION_TAG_RE = re.compile(r"\\(?:begin|end)\{equation\*?\}")
+
+
+def normalize_latex_for_katex(latex: str) -> str:
+    """Chuẩn hóa môi trường display (`align*?`, `gather*?`, `equation*?`) sang dạng KaTeX hỗ trợ."""
+    if not isinstance(latex, str):
+        return ""
+    text = _KATEX_ALIGN_TAG_RE.sub(lambda m: f"\\{m.group(1)}{{aligned}}", latex)
+    text = _KATEX_GATHER_TAG_RE.sub(lambda m: f"\\{m.group(1)}{{gathered}}", text)
+    if _KATEX_EQUATION_TAG_RE.search(text):
+        text = _KATEX_EQUATION_TAG_RE.sub("", text).strip()
+    return text
 
 
 def chrome_render_slot() -> threading.BoundedSemaphore:
@@ -106,21 +120,23 @@ def render_assets(math, figures, chrome):
     ):
         raise AIError("export_limit", "Đề quá nhiều công thức/hình hoặc có công thức quá dài.")
     unique_math = list(dict.fromkeys(math))
-    data = json.dumps({"math": unique_math, "figures": figures}, ensure_ascii=False)
+    raw_to_norm = {raw: normalize_latex_for_katex(raw) for raw in unique_math}
+    norm_math = list(dict.fromkeys(raw_to_norm.values()))
+    data = json.dumps({"math": norm_math, "figures": figures}, ensure_ascii=False)
     if len(data) > 2_000_000:
         raise AIError("export_limit", "Dữ liệu công thức/hình quá lớn; tách đề trước khi xuất.")
     module_path = ROOT / "assets/export-render.mjs"
     use_cache = subprocess.run is _DEFAULT_SUBPROCESS_RUN and Path(chrome).is_file()
     render_mtime = module_path.stat().st_mtime_ns if use_cache and module_path.is_file() else 0
     cached_math: dict[str, str] = {}
-    missing_math = unique_math
+    missing_math = norm_math
     fig_keys: list[str] = []
     cached_figures: dict[str, dict[str, Any]] = {}
     missing_figures: list[Any] = []
     missing_fig_keys: list[str] = []
     if use_cache:
         missing_math = []
-        for latex in unique_math:
+        for latex in norm_math:
             hit = _cache_get(_MATH_CACHE, (chrome, latex, render_mtime))
             if hit is not None:
                 cached_math[latex] = hit
@@ -141,7 +157,11 @@ def render_assets(math, figures, chrome):
                 missing_figures.append(spec)
         if not missing_math and not missing_figures:
             return {
-                "math": cached_math,
+                "math": {
+                    raw: cached_math[norm]
+                    for raw, norm in raw_to_norm.items()
+                    if norm in cached_math
+                },
                 "figures": [dict(cached_figures[key]) for key in fig_keys],
             }
         data = json.dumps({"math": missing_math, "figures": missing_figures}, ensure_ascii=False)
@@ -294,7 +314,15 @@ def render_assets(math, figures, chrome):
             )
             raise err
         if not use_cache:
-            return result
+            rendered_math = result.get("math") or {}
+            return {
+                "math": {
+                    raw: rendered_math[norm]
+                    for raw, norm in raw_to_norm.items()
+                    if norm in rendered_math
+                },
+                "figures": result.get("figures") or [],
+            }
         fresh_math = result.get("math") or {}
         fresh_figures = result.get("figures") or []
         if len(fresh_figures) != len(missing_fig_keys):
@@ -323,8 +351,13 @@ def render_assets(math, figures, chrome):
                 _MAX_FIGURE_CACHE,
             )
             cached_figures[fig_key] = dict(rendered_fig)
+        combined_math = {**cached_math, **fresh_math}
         return {
-            "math": {**cached_math, **fresh_math},
+            "math": {
+                raw: combined_math[norm]
+                for raw, norm in raw_to_norm.items()
+                if norm in combined_math
+            },
             "figures": [dict(cached_figures[key]) for key in fig_keys],
         }
     except AIError:

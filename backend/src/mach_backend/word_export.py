@@ -19,14 +19,30 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Mm, Pt, RGBColor
 from PIL import Image, ImageOps
 
-from mach_backend.ai_contract import AIError, strip_option_label_prefix
+from mach_backend.ai_contract import AIError, normalize_question_type, strip_option_label_prefix
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.export_assets import render_assets
 from mach_backend.math_word import omml
 from mach_backend.page_geometry import page_geometry
 from mach_backend.rich_patch import project
 
-MATH = re.compile(r"\$\$(.+?)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.S)
+_MATH_DISPLAY_ENVS = (
+    r"cases|rcases|dcases|drcases|aligned|gathered|array|"
+    r"pmatrix|bmatrix|vmatrix|Vmatrix|Bmatrix|matrix|"
+    r"align\*?|gather\*?|equation\*?|split"
+)
+_MATH_NESTED_BRACES = r"(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*"
+MATH = re.compile(
+    rf"\$\$(?P<d_dollar>.+?)\$\$"
+    rf"|\\\[(?P<d_bracket>.+?)\\\]"
+    rf"|(?<!\\)(?<!\$)\$(?!\$)(?P<i_dollar_env>[^$]*?\\begin\{{(?P<_env1>{_MATH_DISPLAY_ENVS})\}}[^$]*?\\end\{{(?P=_env1)\}}[^$]*?)(?<!\\)(?<!\$)\$"
+    rf"|(?<!\\)(?<!\$)\$(?!\$)(?P<i_dollar>[^$\n]+?)(?<!\\)(?<!\$)\$"
+    rf"|\\\((?P<i_paren>.+?)\\\)"
+    rf"|(?P<d_env>\\begin\{{(?P<_env2>{_MATH_DISPLAY_ENVS})\}}[\s\S]*?\\end\{{(?P=_env2)\}})"
+    rf"|(?<!\\)(?P<i_ce>\\ce\{{{_MATH_NESTED_BRACES}\}})",
+    re.S,
+)
 INLINE_CODE = re.compile(r"(`[^`\n]+`)")
 FONTS = {
     "Times New Roman",
@@ -113,6 +129,9 @@ def _apply_run_marks(p: Any, run: Any, marks: list[dict[str, Any]], bold: bool) 
         t = mark["type"]
         if t in {"bold", "italic", "underline", "strike"}:
             setattr(run.font, t, True)
+            continue
+        if t == "code":
+            run.font.name = "Consolas"
             continue
         norm = normalize_text_mark_attrs(mark)
         if t == "textStyle":
@@ -201,15 +220,42 @@ def recipient_line(teacher):
     return "Họ và tên: ........................................ Lớp: .................."
 
 
-def math_parts(text):
+def math_tokens(text: str) -> list[tuple[bool, bool, str]]:
+    """Tách văn bản thành các phần `(is_math, is_display, value)`, hỗ trợ môi trường nhiều dòng."""
+    if not text:
+        return []
+    tokens: list[tuple[bool, bool, str]] = []
     at = 0
     for match in MATH.finditer(text):
         if match.start() > at:
-            yield False, text[at : match.start()]
-        yield True, next(x for x in match.groups() if x is not None)
+            tokens.append((False, False, text[at : match.start()]))
+        if match.group("d_dollar") is not None:
+            is_display, value = True, match.group("d_dollar")
+        elif match.group("d_bracket") is not None:
+            is_display, value = True, match.group("d_bracket")
+        elif match.group("d_env") is not None:
+            is_display, value = True, match.group("d_env")
+        elif match.group("i_dollar_env") is not None:
+            value = match.group("i_dollar_env")
+            is_display = "\n" in value or bool(
+                re.search(r"\\begin\{(?:align|gather|equation)\*?\}", value)
+            )
+        elif match.group("i_dollar") is not None:
+            is_display, value = False, match.group("i_dollar")
+        elif match.group("i_paren") is not None:
+            is_display, value = False, match.group("i_paren")
+        else:
+            is_display, value = False, match.group("i_ce") or ""
+        tokens.append((True, is_display, value))
         at = match.end()
     if at < len(text):
-        yield False, text[at:]
+        tokens.append((False, False, text[at:]))
+    return tokens
+
+
+def math_parts(text):
+    for is_math, _is_display, value in math_tokens(str(text or "")):
+        yield is_math, value
 
 
 def _strip_empty_text_nodes(node: Any, depth: int = 0) -> Any:
@@ -260,7 +306,7 @@ def field_document(text, doc=None, runs=None):
 
 
 def build_passages_catalog(exam: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Chuẩn hóa danh mục ngữ liệu từ exam['passages'] dạng list hoặc dict."""
+    """Chuẩn hóa danh mục ngữ liệu từ exam['passages'] và gom thêm ngữ liệu inline trên câu."""
     catalog: dict[str, dict[str, Any]] = {}
     raw = exam.get("passages")
     if isinstance(raw, list):
@@ -268,18 +314,54 @@ def build_passages_catalog(exam: dict[str, Any]) -> dict[str, dict[str, Any]]:
             if isinstance(item, dict) and item.get("id") is not None:
                 pid = str(item["id"]).strip()
                 if pid:
-                    catalog[pid] = item
+                    catalog[pid] = dict(item)
     elif isinstance(raw, dict):
         for key, item in raw.items():
             key_id = str(key).strip()
             if isinstance(item, dict):
+                copied = dict(item)
                 pid = str(item["id"]).strip() if item.get("id") is not None else key_id
                 if pid:
-                    catalog[pid] = item
+                    catalog[pid] = copied
                 if key_id and key_id not in catalog:
-                    catalog[key_id] = item
+                    catalog[key_id] = copied
             elif isinstance(item, str) and key_id:
                 catalog[key_id] = {"id": key_id, "text": item}
+
+    for q in exam.get("questions") or []:
+        if not isinstance(q, dict):
+            continue
+        raw_pid = q.get("passageId")
+        pid = str(raw_pid).strip() if raw_pid is not None and str(raw_pid).strip() else ""
+        if not pid:
+            continue
+        inline_entry: dict[str, Any] = {"id": pid}
+        title = q.get("passageTitle") or q.get("groupTitle")
+        lead = q.get("passageLead") or q.get("groupLead") or q.get("lead")
+        text = q.get("passageText")
+        rich_doc = q.get("passageRichDoc")
+        audio = q.get("passageAudio")
+        if isinstance(title, str) and title.strip():
+            inline_entry["title"] = title
+        if isinstance(lead, str) and lead.strip():
+            inline_entry["lead"] = lead
+        if isinstance(text, str) and text.strip():
+            inline_entry["text"] = text
+        if isinstance(rich_doc, dict):
+            inline_entry["richDoc"] = rich_doc
+        if isinstance(audio, (dict, list)) and audio:
+            inline_entry["audio"] = audio
+        if len(inline_entry) == 1:
+            continue
+        if pid not in catalog:
+            catalog[pid] = inline_entry
+        else:
+            existing = catalog[pid]
+            for field, val in inline_entry.items():
+                if field == "id":
+                    continue
+                if not existing.get(field):
+                    existing[field] = val
     return catalog
 
 
@@ -300,7 +382,14 @@ def resolve_question_passage(
     p_title = question.get("passageTitle") or question.get("groupTitle")
     p_lead = question.get("passageLead") or question.get("groupLead") or question.get("lead")
     p_text = question.get("passageText")
-    p_doc: dict[str, Any] | None = None
+    q_doc = question.get("passageRichDoc")
+    p_doc: dict[str, Any] | None = (
+        _strip_empty_text_nodes(q_doc) if isinstance(q_doc, dict) else None
+    )
+    q_audio = question.get("passageAudio")
+    p_audio: dict[str, Any] | list[Any] | None = (
+        q_audio if isinstance(q_audio, (dict, list)) and q_audio else None
+    )
 
     if passage_id and passage_id in passages_catalog:
         p_cat = passages_catalog[passage_id]
@@ -310,22 +399,44 @@ def resolve_question_passage(
             p_lead = p_cat.get("lead") or p_cat.get("passageLead") or p_cat.get("groupLead")
         if not (isinstance(p_text, str) and p_text.strip()):
             p_text = p_cat.get("text") or p_cat.get("passageText") or p_cat.get("description")
-        raw_doc = p_cat.get("richDoc")
-        if isinstance(raw_doc, dict) and not (
-            isinstance(question.get("passageText"), str) and question["passageText"].strip()
-        ):
-            plain_doc = project(raw_doc, [])
-            if not (isinstance(p_text, str) and p_text.strip()) or plain_doc == str(p_text or ""):
-                p_doc = raw_doc
+        if p_audio is None and isinstance(p_cat.get("audio"), (dict, list)) and p_cat.get("audio"):
+            p_audio = p_cat.get("audio")
+        raw_doc = p_doc or p_cat.get("richDoc") or p_cat.get("passageRichDoc")
+        if isinstance(raw_doc, dict):
+            cleaned_doc = _strip_empty_text_nodes(raw_doc)
+            plain_doc = project(cleaned_doc, [])
+            if (
+                not (isinstance(p_text, str) and p_text.strip())
+                or plain_doc == str(p_text or "")
+                or plain_doc.strip() == str(p_text or "").strip()
+            ):
+                p_doc = cleaned_doc
                 if not (isinstance(p_text, str) and p_text.strip()):
                     p_text = plain_doc
+            elif p_doc is raw_doc:
+                p_doc = None
+    elif p_doc is not None:
+        plain_doc = project(p_doc, [])
+        if (
+            isinstance(p_text, str)
+            and p_text.strip()
+            and plain_doc != str(p_text or "")
+            and plain_doc.strip() != str(p_text or "").strip()
+        ):
+            p_doc = None
+        elif not (isinstance(p_text, str) and p_text.strip()):
+            p_text = plain_doc
 
     clean_title = p_title.strip() if isinstance(p_title, str) and p_title.strip() else None
     clean_lead = p_lead.strip() if isinstance(p_lead, str) and p_lead.strip() else None
     clean_text = p_text if isinstance(p_text, str) and p_text.strip() else None
     if clean_lead and (clean_lead == clean_title or clean_lead == (clean_text or "").strip()):
         clean_lead = None
-    if not (clean_title or clean_lead or clean_text or p_doc is not None):
+    if passage_id == "exam-listening" and not (
+        clean_title or clean_lead or clean_text or p_doc is not None
+    ):
+        return None
+    if not (clean_title or clean_lead or clean_text or p_doc is not None or p_audio is not None):
         return None
     if dedup_key is not None:
         rendered_passages.add(dedup_key)
@@ -334,6 +445,7 @@ def resolve_question_passage(
         "lead": clean_lead,
         "text": clean_text,
         "richDoc": p_doc,
+        "audio": p_audio,
     }
 
 
@@ -359,14 +471,17 @@ def question_points_p100(question: dict[str, Any]) -> int:
     return 0
 
 
-def build_choice_track_plan(questions: list[dict[str, Any]]) -> dict[str, Any] | None:
+def build_choice_track_plan(
+    questions: list[dict[str, Any]], matrix: Any = None
+) -> dict[str, Any] | None:
+    resolved_groups = exam_choice_groups(questions, matrix)
     tracks: list[tuple[str, str]] = []
     seen_tracks: dict[str, str] = {}
     track_p100: dict[str, int] = {}
     common_p100 = 0
     has_common = False
-    for q in questions:
-        grp = str(q.get("choiceGroup") or "").strip()
+    for q, grp_val in zip(questions, resolved_groups, strict=True):
+        grp = str(grp_val or "").strip()
         p100 = question_points_p100(q)
         if grp:
             key = grp.casefold()
@@ -386,6 +501,7 @@ def build_choice_track_plan(questions: list[dict[str, Any]]) -> dict[str, Any] |
         "track_index": {key: idx for idx, (key, _) in enumerate(tracks, 1)},
         "track_names": seen_tracks,
         "track_p100": track_p100,
+        "question_groups": resolved_groups,
     }
 
 
@@ -424,7 +540,7 @@ def resolve_linked_data_labels(exam: dict[str, Any]) -> tuple[str, str, tuple[st
 
 def format_option_verdict_text(idx: int, verdict: Any, *, q_type: str = "mcq") -> str:
     """Chuẩn hóa nhãn nhận định từng phương án/ý để hiển thị thống nhất trên Word/HTML/LaTeX."""
-    norm_type = str(q_type or "mcq").strip().lower()
+    norm_type = normalize_question_type(q_type)
     prefix = f"{chr(97 + idx)})" if norm_type == "truefalse" else f"{chr(65 + idx)}:"
     state_labels = {"correct": "Đúng", "incorrect": "Sai", "unknown": "Chưa rõ"}
     if isinstance(verdict, dict):
@@ -466,7 +582,7 @@ def field_inputs(exam, teacher):
             if passage["text"] or passage["richDoc"] is not None:
                 yield passage["text"] or "", passage["richDoc"], None
         yield q.get("stem", ""), q.get("richDoc"), q.get("runs")
-        q_type = str(q.get("type") or "mcq").strip().lower()
+        q_type = normalize_question_type(q.get("type"))
         for i, text in enumerate(q.get("options", [])):
             docs = q.get("optionDocs") or []
             clean_opt, clean_doc = strip_option_label_prefix(
@@ -485,7 +601,8 @@ def field_inputs(exam, teacher):
                 for cell in row:
                     if isinstance(cell, dict):
                         if cell.get("type") == "doc":
-                            yield project(cell, []), cell, None
+                            clean_cell = _strip_empty_text_nodes(cell)
+                            yield project(clean_cell, []), clean_cell, None
                     else:
                         yield cell, None, None
         if teacher:
@@ -508,7 +625,7 @@ def field_inputs(exam, teacher):
                     yield ind_reason, None, None
                 verdicts = ind_check.get("optionVerdicts")
                 if isinstance(verdicts, list):
-                    q_type = str(q.get("type") or "mcq").strip().lower()
+                    q_type = normalize_question_type(q.get("type"))
                     for v_idx, v in enumerate(verdicts):
                         if v is not None and str(v).strip():
                             yield format_option_verdict_text(v_idx, v, q_type=q_type), None, None
@@ -1512,7 +1629,7 @@ class WordWriter:
 
         raw_ans = ind.get("answer")
         if raw_ans is not None:
-            q_type = str(question.get("type") or "mcq").strip().lower()
+            q_type = normalize_question_type(question.get("type"))
             if q_type == "mcq" and type(raw_ans) is int and 0 <= raw_ans < 8:
                 ans_text = chr(65 + raw_ans)
             elif q_type == "truefalse" and isinstance(raw_ans, (list, tuple)):
@@ -1535,7 +1652,7 @@ class WordWriter:
 
         verdicts = ind.get("optionVerdicts")
         if isinstance(verdicts, list) and verdicts:
-            q_type_norm = str(question.get("type") or "mcq").strip().lower()
+            q_type_norm = normalize_question_type(question.get("type"))
             verdict_parts = [
                 format_option_verdict_text(v_idx, v, q_type=q_type_norm)
                 for v_idx, v in enumerate(verdicts)
@@ -1636,26 +1753,37 @@ class WordWriter:
             self.figure_at += 1
         passages_catalog = build_passages_catalog(e)
         rendered_passages: set[str] = set()
-        track_plan = build_choice_track_plan(e["questions"])
+        track_plan = build_choice_track_plan(e["questions"], matrix=e.get("matrix"))
         rendered_common = False
+        in_common_block = False
         rendered_elective_box = False
         current_track_key: str | None = None
         for i, q in enumerate(e["questions"], 1):
             if q.get("pageBreak"):
                 self.doc.add_page_break()
+            q_type = normalize_question_type(q.get("type"))
             if track_plan is not None:
-                grp = str(q.get("choiceGroup") or "").strip()
+                groups = track_plan.get("question_groups") or ()
+                grp = str(
+                    groups[i - 1] if i - 1 < len(groups) else (q.get("choiceGroup") or "")
+                ).strip()
                 grp_key = grp.casefold() if grp else ""
                 if not grp_key:
-                    if not rendered_common:
-                        rendered_common = True
-                        pts_suffix = (
-                            f" ({format_points_vi(track_plan['common_p100'])})"
-                            if track_plan["common_p100"] > 0
-                            else ""
-                        )
-                        self._add_section_heading(f"PHẦN CHUNG{pts_suffix}")
+                    current_track_key = None
+                    if not in_common_block:
+                        in_common_block = True
+                        if not rendered_common:
+                            rendered_common = True
+                            pts_suffix = (
+                                f" ({format_points_vi(track_plan['common_p100'])})"
+                                if track_plan["common_p100"] > 0
+                                else ""
+                            )
+                            self._add_section_heading(f"PHẦN CHUNG{pts_suffix}")
+                        else:
+                            self._add_section_heading("PHẦN CHUNG (tiếp)")
                 else:
+                    in_common_block = False
                     if not rendered_elective_box:
                         rendered_elective_box = True
                         track_labels = " / ".join(
@@ -1693,7 +1821,7 @@ class WordWriter:
                 stem,
                 q.get("richDoc"),
                 q.get("runs"),
-                prefix=f"{'Bài' if q.get('type') == 'essay' else 'Câu'} {i}{score}. ",
+                prefix=f"{'Bài' if q_type == 'essay' else 'Câu'} {i}{score}. ",
             )
             if q.get("options") and len(self.doc.paragraphs) > stem_start_idx:
                 for sp in self.doc.paragraphs[stem_start_idx:]:
@@ -1747,7 +1875,7 @@ class WordWriter:
                                     else {
                                         "type": "tableCell",
                                         "content": (
-                                            cell["content"]
+                                            _strip_empty_text_nodes(cell)["content"]
                                             if isinstance(cell, dict) and cell.get("type") == "doc"
                                             else field_document(cell)["content"]
                                         ),
@@ -1770,7 +1898,6 @@ class WordWriter:
                 self.figure_at += 1
             options = q.get("options", [])
             docs = q.get("optionDocs") or []
-            q_type = str(q.get("type") or "mcq").strip().lower()
             mcq_cols = (
                 self._choose_mcq_columns(options, docs)
                 if q_type == "mcq" and isinstance(options, list) and len(options) == 4
@@ -1796,7 +1923,7 @@ class WordWriter:
                         op.paragraph_format.keep_together = True
             if self.teacher:
                 answer = saved_answer_label(q)
-                self.field("Lời giải tham khảo" if q.get("type") == "essay" else "Đáp án " + answer)
+                self.field("Lời giải tham khảo" if q_type == "essay" else "Đáp án " + answer)
                 raw_steps = [
                     str(step).strip()
                     for step in (q.get("solutionSteps") or ())
