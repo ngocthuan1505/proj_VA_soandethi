@@ -2,6 +2,7 @@
 
 import io
 import re
+import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import Any, TypedDict
 
@@ -144,8 +145,24 @@ def _row_points_complete(row: PDFRow) -> bool:
     return True
 
 
+def _nfc_preserve_columns(line: str) -> str:
+    """Chuẩn hóa NFD sang NFC theo từng cụm chữ nhưng giữ nguyên cột bằng khoảng trắng bù."""
+    out: list[str] = []
+    for part in re.split(r"(\s{2,})", line):
+        if not part or part.isspace():
+            out.append(part)
+            continue
+        nfc = unicodedata.normalize("NFC", part)
+        pad = len(part) - len(nfc)
+        out.append(nfc + (" " * pad if pad > 0 else ""))
+    return "".join(out)
+
+
 def read_pdf_matrix(data):
-    pages = pdf_pages(data)
+    pages = [
+        {**p, "text": unicodedata.normalize("NFC", str(p.get("text") or ""))}
+        for p in pdf_pages(data)
+    ]
     if len(pages) > 12:
         return None
     reader = PdfReader(io.BytesIO(data), strict=True)
@@ -163,6 +180,7 @@ def read_pdf_matrix(data):
         layout = page.extract_text(extraction_mode="layout")
         if len(layout) > 40000:
             return None
+        layout = "\n".join(_nfc_preserve_columns(line) for line in layout.splitlines())
         if re.search(r"II\s*\.\s*ĐẶC TẢ", layout, re.I):
             layout = re.split(r"II\s*\.\s*ĐẶC TẢ", layout, maxsplit=1, flags=re.I)[0]
 
