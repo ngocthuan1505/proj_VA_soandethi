@@ -109,7 +109,7 @@ class DraftQuestion(ContractModel):
 
 class DraftBatch(ContractModel):
     questions: Annotated[
-        tuple[DraftQuestion, ...], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS)
+        tuple[DraftQuestion, ...], Field(min_length=1, max_length=MAX_MATRIX_QUESTIONS * 2)
     ]
 
 
