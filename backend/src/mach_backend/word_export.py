@@ -6,6 +6,7 @@ import io
 import json
 import math
 import re
+import unicodedata
 from typing import Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
@@ -258,6 +259,23 @@ def math_parts(text):
         yield is_math, value
 
 
+def uppercase_outside_math(text: Any) -> str:
+    """In hoa phần chữ ngoài vùng toán `$...$`, `$$...$$`, `\\(...\\)`, `\\[...\\]`."""
+    raw = str(text or "")
+    if not raw:
+        return ""
+    parts: list[str] = []
+    at = 0
+    for match in MATH.finditer(raw):
+        if match.start() > at:
+            parts.append(raw[at : match.start()].upper())
+        parts.append(match.group(0))
+        at = match.end()
+    if at < len(raw):
+        parts.append(raw[at:].upper())
+    return "".join(parts)
+
+
 def _strip_empty_text_nodes(node: Any, depth: int = 0) -> Any:
     """Loại bỏ các nút `{"type": "text", "text": ""}` rỗng mà `rich_patch.project` từ chối."""
     if not isinstance(node, dict) or depth > 64:
@@ -405,33 +423,40 @@ def resolve_question_passage(
         if isinstance(raw_doc, dict):
             cleaned_doc = _strip_empty_text_nodes(raw_doc)
             plain_doc = project(cleaned_doc, [])
+            norm_doc = unicodedata.normalize("NFC", plain_doc)
+            norm_text = unicodedata.normalize("NFC", str(p_text or ""))
             if (
                 not (isinstance(p_text, str) and p_text.strip())
-                or plain_doc == str(p_text or "")
-                or plain_doc.strip() == str(p_text or "").strip()
+                or norm_doc == norm_text
+                or norm_doc.strip() == norm_text.strip()
             ):
                 p_doc = cleaned_doc
-                if not (isinstance(p_text, str) and p_text.strip()):
-                    p_text = plain_doc
+                p_text = plain_doc
             elif p_doc is raw_doc:
                 p_doc = None
     elif p_doc is not None:
         plain_doc = project(p_doc, [])
+        norm_doc = unicodedata.normalize("NFC", plain_doc)
+        norm_text = unicodedata.normalize("NFC", str(p_text or ""))
         if (
             isinstance(p_text, str)
             and p_text.strip()
-            and plain_doc != str(p_text or "")
-            and plain_doc.strip() != str(p_text or "").strip()
+            and norm_doc != norm_text
+            and norm_doc.strip() != norm_text.strip()
         ):
             p_doc = None
-        elif not (isinstance(p_text, str) and p_text.strip()):
+        else:
             p_text = plain_doc
 
     clean_title = p_title.strip() if isinstance(p_title, str) and p_title.strip() else None
     clean_lead = p_lead.strip() if isinstance(p_lead, str) and p_lead.strip() else None
     clean_text = p_text if isinstance(p_text, str) and p_text.strip() else None
-    if clean_lead and (clean_lead == clean_title or clean_lead == (clean_text or "").strip()):
-        clean_lead = None
+    if clean_lead:
+        norm_lead = unicodedata.normalize("NFC", clean_lead)
+        if (clean_title and norm_lead == unicodedata.normalize("NFC", clean_title)) or (
+            clean_text and norm_lead == unicodedata.normalize("NFC", clean_text.strip())
+        ):
+            clean_lead = None
     if passage_id == "exam-listening" and not (
         clean_title or clean_lead or clean_text or p_doc is not None
     ):
@@ -481,7 +506,7 @@ def build_choice_track_plan(
     common_p100 = 0
     has_common = False
     for q, grp_val in zip(questions, resolved_groups, strict=True):
-        grp = str(grp_val or "").strip()
+        grp = unicodedata.normalize("NFC", str(grp_val or "")).strip()
         p100 = question_points_p100(q)
         if grp:
             key = grp.casefold()
@@ -570,6 +595,15 @@ def field_inputs(exam, teacher):
         yield table_title, None, None
         yield col_headers[0], None, None
         yield col_headers[1], None, None
+        raw_data = exam.get("data")
+        if isinstance(raw_data, list):
+            for row in raw_data:
+                if isinstance(row, dict):
+                    label = row.get("label", "")
+                    if isinstance(label, str) and label:
+                        yield label, None, None
+                    elif label is not None and not isinstance(label, str):
+                        yield str(label), None, None
     passages_catalog = build_passages_catalog(exam)
     rendered_passages: set[str] = set()
     for q in exam["questions"]:
@@ -612,6 +646,11 @@ def field_inputs(exam, teacher):
                 if isinstance(step_text, str) and step_text.strip():
                     yield step_text, None, None
             yield from ((r.get("text", ""), r.get("richDoc"), None) for r in q.get("rubric", []))
+            for ev in q.get("evidence") or ():
+                if isinstance(ev, dict):
+                    quote = ev.get("quote")
+                    if isinstance(quote, str) and quote.strip():
+                        yield quote, None, None
             ind_check = q.get("independentCheck")
             if isinstance(ind_check, dict):
                 ind_ans = ind_check.get("answer")
@@ -1057,6 +1096,31 @@ class WordWriter:
             if isinstance(latex, str) and latex.strip():
                 p._p.append(parse_xml(ET.tostring(omml(self.assets["math"][latex]))))
             return
+        if kind == "image":
+            attrs = node_attrs(node)
+            src = attrs.get("src") or attrs.get("data")
+            caption = str(attrs.get("alt") or attrs.get("caption") or "").strip()
+            binary, width, height = image_bytes(src)
+            p_el = getattr(p, "_p", None)
+            parent_el = p_el.getparent() if p_el is not None else None
+            in_cell = parent_el is not None and parent_el.tag == qn("w:tc")
+            if in_cell:
+                parent_w = getattr(getattr(p, "_parent", None), "width", None)
+                max_w = (
+                    min(2.4, max(0.8, parent_w / 914400.0 - 0.15))
+                    if isinstance(parent_w, int) and parent_w > 0
+                    else 2.4
+                )
+            else:
+                max_w = min(6.85, self.content_width_mm / 25.4)
+            scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
+            shape = p.add_run().add_picture(
+                io.BytesIO(binary),
+                width=Inches(max(0.05, width * scale)),
+                height=Inches(max(0.05, height * scale)),
+            )
+            shape._inline.docPr.set("descr", caption or "Hình câu hỏi")
+            return
         if kind != "text":
             raise AIError("unsupported_document", "Nút trong dòng chưa xuất được: " + str(kind))
         marks = node.get("marks") or []
@@ -1398,13 +1462,13 @@ class WordWriter:
             p_dept = left_cell.add_paragraph()
             p_dept.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p_dept.paragraph_format.space_after = Pt(1)
-            r_dept = p_dept.add_run(dept.upper())
+            r_dept = p_dept.add_run(uppercase_outside_math(dept))
             r_dept.font.size = Pt(max(10, self.font_size - 2))
         if school:
             p_school = left_cell.add_paragraph()
             p_school.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p_school.paragraph_format.space_after = Pt(2)
-            r_school = p_school.add_run(school.upper())
+            r_school = p_school.add_run(uppercase_outside_math(school))
             r_school.bold = True
             r_school.font.size = Pt(max(11, self.font_size - 1))
         if dept or school:
@@ -1416,7 +1480,9 @@ class WordWriter:
             left_cell.add_paragraph()
 
         self._header_paragraph(
-            str(e.get("title") or "ĐỀ KIỂM TRA").upper(), container=right_cell, title=True
+            uppercase_outside_math(str(e.get("title") or "ĐỀ KIỂM TRA")),
+            container=right_cell,
+            title=True,
         )
 
         subject = str(e.get("subject", "") or "").strip()
@@ -1764,8 +1830,13 @@ class WordWriter:
             q_type = normalize_question_type(q.get("type"))
             if track_plan is not None:
                 groups = track_plan.get("question_groups") or ()
-                grp = str(
-                    groups[i - 1] if i - 1 < len(groups) else (q.get("choiceGroup") or "")
+                grp = unicodedata.normalize(
+                    "NFC",
+                    str(
+                        groups[i - 1]
+                        if i - 1 < len(groups)
+                        else (q.get("choiceGroup") or q.get("track") or "")
+                    ),
                 ).strip()
                 grp_key = grp.casefold() if grp else ""
                 if not grp_key:
@@ -1980,8 +2051,9 @@ class WordWriter:
                     for row in marking.rows:
                         for cell, width in zip(row.cells, (16, 132, 26), strict=True):
                             cell.width = Mm(width)
-                for evidence in q.get("evidence", []):
-                    self.field(evidence.get("quote", ""))
+                for evidence in q.get("evidence") or []:
+                    if isinstance(evidence, dict) and isinstance(evidence.get("quote"), str):
+                        self.field(evidence["quote"])
                 ind_check = q.get("independentCheck")
                 if isinstance(ind_check, dict) and ind_check:
                     self._add_independent_check_box(q, ind_check)
