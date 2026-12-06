@@ -368,6 +368,36 @@ export async function resolveStateConflict(mode, examId) {
   }
  }finally{ctx.restoring=false;}
 }
+function toJsonComparable(value){
+ if(value&&typeof value==='object'&&typeof value.toJSON==='function')value=value.toJSON();
+ if(typeof value==='number'&&!Number.isFinite(value))return null;
+ return value;
+}
+function isOmittedJsonProp(value){
+ return value===undefined||typeof value==='function'||typeof value==='symbol';
+}
+function canonicalJsonEqual(left,right){
+ const a=toJsonComparable(left),b=toJsonComparable(right);
+ if(a===b)return true;
+ if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
+ if(Array.isArray(a)||Array.isArray(b)){
+  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++){
+   const ai=isOmittedJsonProp(a[i])?null:a[i];
+   const bi=isOmittedJsonProp(b[i])?null:b[i];
+   if(!canonicalJsonEqual(ai,bi))return false;
+  }
+  return true;
+ }
+ const keysA=Object.keys(a).filter(k=>!isOmittedJsonProp(a[k]));
+ const keysB=Object.keys(b).filter(k=>!isOmittedJsonProp(b[k]));
+ if(keysA.length!==keysB.length)return false;
+ for(const key of keysA){
+  if(!Object.hasOwn(b,key)||isOmittedJsonProp(b[key]))return false;
+  if(!canonicalJsonEqual(a[key],b[key]))return false;
+ }
+ return true;
+}
 export async function get(key,{requireRemote=false}={}){
  const ctx=active;await ctx.remote;await ctx.disk;
  const stored=ctx.pending.has(key)?null:await readPending(ctx,key);
@@ -390,6 +420,18 @@ export async function get(key,{requireRemote=false}={}){
   if(latest){
    if(key==='state'){
     const conflict=result.revision!==(latest.base||0);
+    if(conflict&&result.value!=null&&canonicalJsonEqual(result.value,latest.value)){
+     await disk(ctx,async()=>{
+      await localPut(ctx,'state',result.value,result.revision);
+      await updatePending(ctx,'state',latest,null);
+     });
+     sameIdentity(ctx);
+     ctx.pending.delete('state');
+     ctx.revision=result.revision;
+     ctx.baseState=structuredClone(result.value);
+     ctx.stateConflict=false;
+     return result.value;
+    }
     ctx.stateConflict=conflict;
     if(conflict&&!latest.conflict){
      latest.conflict=true;
