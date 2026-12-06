@@ -7,7 +7,7 @@ import {mathParts,richTextHTML,explanationMathText} from './math-content.js';
 import {canonicalMathLatex} from './math-notation.js';
 import {schedulePages} from './pages.js';
 import {initPaperFlow,handlePaperFlowKeyDown} from './paper-flow.js';
-let documentSelection=false;
+let documentSelection=false,bulkFormatting=false;
 let ctx,focused=null,observer,richSchema,lastCursor=null;const editors=new Map(),dirty=new WeakSet(),localUserEdited=new WeakSet(),timers=new Map(),lastCursors=new Map();
 export const runsHTML=runs=>runs.map(r=>`<span style="${r.bold?'font-weight:700;':''}${r.italic?'font-style:italic;':''}${r.underline?'text-decoration:underline;':''}${r.color?'color:'+esc(r.color)+';':''}${r.highlight?'background-color:'+esc(r.highlight)+';':''}">${esc(r.text).replace(/\n/g,'<br>')}</span>`).join('');
 const StyledText=TextStyle.extend({addAttributes(){return {...this.parent?.(),fontFamily:{default:null,parseHTML:e=>e.style.fontFamily,renderHTML:a=>a.fontFamily?{style:'font-family:'+a.fontFamily}:{}},fontSize:{default:null,parseHTML:e=>e.style.fontSize,renderHTML:a=>a.fontSize?{style:'font-size:'+a.fontSize}:{}}};}});
@@ -106,6 +106,10 @@ function notationRichDocument(node){
   if(n.type!=='text')return [notationRichDocument(n)];
   return mathParts(explanationMathText(n.text)).map(p=>p.latex?{type:'mathInline',attrs:{latex:p.latex,display:p.display}}:{...n,text:p.text});
  })}:{})};
+}
+function richMatchesText(doc,text){
+ const plain=richPlain(doc);
+ return plain===text||plain===richPlain(notationRichDocument(textToRich(text)));
 }
 function getRuns(doc){const runs=[];for(const [index,b]of(doc.content||[]).entries()){if(index)runs.push({text:'\n'});if(b.type==='codeBlock'){const code=documentPlain(b);if(code)runs.push({text:code});continue;}for(const n of b.content||[]){const marks=Object.fromEntries((n.marks||[]).map(m=>[m.type,m.attrs||true]));runs.push({text:n.type==='text'?n.text:n.type==='mathInline'?(n.attrs.display?'$$':'$')+n.attrs.latex+(n.attrs.display?'$$':'$'):n.type==='hardBreak'?'\n':'',bold:!!marks.bold,italic:!!marks.italic,underline:!!marks.underline,...(marks.textStyle?.color?{color:marks.textStyle.color}:{}),...(marks.textStyle?.fontFamily?{fontFamily:marks.textStyle.fontFamily}:{}),...(marks.textStyle?.fontSize?{fontSize:marks.textStyle.fontSize}:{}),...(marks.highlight?.color?{highlight:marks.highlight.color}:{})});}}return runs;}
 function descriptor(editor){const n=editor.options.element,q=ctx.qget(n.dataset.richId),field=n.dataset.richField||'stem',index=Number(n.dataset.richIndex)||0;if(!q)return null;const holder=field==='rubric'?q.rubric?.[index]:q;return {q,field,index,holder,value:field==='solutionSteps'?solutionStepsText(q,n.dataset.initialText):field==='rubric'?holder?.text:field==='option'?q.options[index]:q[field],doc:field==='rubric'?holder?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc']};}
@@ -206,7 +210,7 @@ function syncEditorPlaceholderState(ed,container){
  container.classList.toggle('is-editor-empty',empty);
  ed.view?.dom?.classList?.toggle('is-editor-empty',empty);
 }
-function createEditor(container){if(container.dataset.editorMounted)return editors.get(container.dataset.editorKey)||null;container.dataset.editorMounted='true';const key=container.dataset.editorKey,q=ctx.qget(container.dataset.richId),field=container.dataset.richField||'stem',index=Number(container.dataset.richIndex)||0;if(!q)return null;let text=field==='solutionSteps'?solutionStepsText(q,container.dataset.initialText):field==='rubric'?q.rubric[index]?.text:field==='option'?q.options[index]:q[field];let saved=field==='rubric'?q.rubric[index]?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc'];const content=saved&&richPlain(saved)===text?saved:field==='stem'&&q.runs?.length?{type:'doc',content:[{type:'paragraph',content:q.runs.filter(r=>r.text).map(r=>({type:'text',text:r.text,marks:[...(r.bold?[{type:'bold'}]:[]),...(r.italic?[{type:'italic'}]:[]),...(r.underline?[{type:'underline'}]:[]),...(r.color?[{type:'textStyle',attrs:{color:r.color}}]:[]),...(r.highlight?[{type:'highlight',attrs:{color:r.highlight}}]:[])]}))}]}:textToRich(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text);container.innerHTML='';container.classList.remove('rich-pending');const placeholder=container.dataset.placeholder||'';const editor=new Editor({element:container,editable:!document.querySelector('.paper.ai-writing'),extensions:[ParagraphLayout,StarterKit.configure({undoRedo:{depth:100,newGroupDelay:400},link:{openOnClick:false}}),StyledText,Color,Highlight.configure({multicolor:true}),TextAlign.configure({types:['paragraph','heading']}),Table.configure({resizable:false}),TableRow,TableHeader,TableCell,UniqueID.configure({types:ID_NODE_TYPES,generateID:uid}),InlineMath],content:assignIds(notationRichDocument(content)),editorProps:{attributes:{'aria-label':container.getAttribute('aria-label'),...(placeholder?{'data-placeholder':placeholder}:{})},handleKeyDown(view,event){if(event.isComposing||view.composing)return false;if((event.ctrlKey||event.metaKey)&&!event.altKey){const k=event.key.toLowerCase();if(k==='z'||k==='y'){event.stopPropagation();event.preventDefault();if(k==='y'||(k==='z'&&event.shiftKey)){const applied=localUserEdited.has(editor)&&Boolean(editor.commands.redo?.());if(!applied&&ctx?.exam?.()?.redo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('redo');}}else{const applied=localUserEdited.has(editor)&&Boolean(editor.commands.undo?.());if(!applied&&ctx?.exam?.()?.undo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('undo');}}return true;}}if(handlePaperFlowKeyDown(view,event,editor))return true;return false;}},onFocus(){if(documentSelection)clearDocumentSelection();focused=editor;saveCursor(editor);ctx.setSelected(q.id);paintToolbar(editor);capture(editor);syncEditorPlaceholderState(editor,container);},onSelectionUpdate(){saveCursor(editor);if(!editor.state.selection.empty)capture(editor);else paintToolbar(editor);},onUpdate({transaction}){syncEditorPlaceholderState(editor,container);if(!transaction.docChanged||transaction.getMeta('addToHistory')===false||transaction.getMeta('__uniqueIDTransaction'))return;localUserEdited.add(editor);dirty.add(editor);document.querySelectorAll('[data-action="undo"]').forEach(button=>button.disabled=false);focused=editor;saveCursor(editor);clearTimeout(timers.get(key));document.querySelectorAll('[data-save-status]').forEach(n=>n.textContent='Đang lưu…');timers.set(key,setTimeout(()=>flush(editor),550));},onBlur(){saveCursor(editor);syncEditorPlaceholderState(editor,container);flush(editor);}});richSchema=editor.schema;editors.set(key,editor);syncEditorPlaceholderState(editor,container);return editor;}
+function createEditor(container){if(container.dataset.editorMounted)return editors.get(container.dataset.editorKey)||null;container.dataset.editorMounted='true';const key=container.dataset.editorKey,q=ctx.qget(container.dataset.richId),field=container.dataset.richField||'stem',index=Number(container.dataset.richIndex)||0;if(!q)return null;let text=field==='solutionSteps'?solutionStepsText(q,container.dataset.initialText):field==='rubric'?q.rubric[index]?.text:field==='option'?q.options[index]:q[field];let saved=field==='rubric'?q.rubric[index]?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc'];const content=saved&&richMatchesText(saved,text)?saved:field==='stem'&&q.runs?.length?{type:'doc',content:[{type:'paragraph',content:q.runs.filter(r=>r.text).map(r=>({type:'text',text:r.text,marks:[...(r.bold?[{type:'bold'}]:[]),...(r.italic?[{type:'italic'}]:[]),...(r.underline?[{type:'underline'}]:[]),...(r.color?[{type:'textStyle',attrs:{color:r.color}}]:[]),...(r.highlight?[{type:'highlight',attrs:{color:r.highlight}}]:[])]}))}]}:textToRich(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text);container.innerHTML='';container.classList.remove('rich-pending');const placeholder=container.dataset.placeholder||'';const editor=new Editor({element:container,editable:!document.querySelector('.paper.ai-writing'),extensions:[ParagraphLayout,StarterKit.configure({undoRedo:{depth:100,newGroupDelay:400},link:{openOnClick:false}}),StyledText,Color,Highlight.configure({multicolor:true}),TextAlign.configure({types:['paragraph','heading']}),Table.configure({resizable:false}),TableRow,TableHeader,TableCell,UniqueID.configure({types:ID_NODE_TYPES,generateID:uid}),InlineMath],content:assignIds(notationRichDocument(content)),editorProps:{attributes:{'aria-label':container.getAttribute('aria-label'),...(placeholder?{'data-placeholder':placeholder}:{})},handleKeyDown(view,event){if(event.isComposing||view.composing)return false;if((event.ctrlKey||event.metaKey)&&!event.altKey){const k=event.key.toLowerCase();if(k==='z'||k==='y'){event.stopPropagation();event.preventDefault();if(k==='y'||(k==='z'&&event.shiftKey)){const applied=localUserEdited.has(editor)&&Boolean(editor.commands.redo?.());if(!applied&&ctx?.exam?.()?.redo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('redo');}}else{const applied=localUserEdited.has(editor)&&Boolean(editor.commands.undo?.());if(!applied&&ctx?.exam?.()?.undo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('undo');}}return true;}}if(handlePaperFlowKeyDown(view,event,editor))return true;return false;}},onFocus(){if(documentSelection)clearDocumentSelection();focused=editor;saveCursor(editor);ctx.setSelected(q.id);paintToolbar(editor);capture(editor);syncEditorPlaceholderState(editor,container);},onSelectionUpdate(){if(bulkFormatting)return;saveCursor(editor);if(!editor.state.selection.empty)capture(editor);else paintToolbar(editor);},onUpdate({transaction}){syncEditorPlaceholderState(editor,container);if(bulkFormatting)return;if(!transaction.docChanged||transaction.getMeta('addToHistory')===false||transaction.getMeta('__uniqueIDTransaction'))return;localUserEdited.add(editor);dirty.add(editor);document.querySelectorAll('[data-action="undo"]').forEach(button=>button.disabled=false);focused=editor;saveCursor(editor);clearTimeout(timers.get(key));document.querySelectorAll('[data-save-status]').forEach(n=>n.textContent='Đang lưu…');timers.set(key,setTimeout(()=>flush(editor),550));},onBlur(){saveCursor(editor);syncEditorPlaceholderState(editor,container);flush(editor);}});richSchema=editor.schema;editors.set(key,editor);syncEditorPlaceholderState(editor,container);return editor;}
 function mountPendingAtPointer(container, event){
  if(container.dataset.editorMounted||event.button!==0)return;
  createEditor(container);
@@ -223,7 +227,7 @@ function mountPendingAtPointer(container, event){
 export function pendingRichPreviewHTML(q,field,index,text=''){
  if(!q)return richTextHTML(text||'');
  const saved=field==='rubric'?q.rubric?.[index]?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc'];
- if(saved&&richPlain(saved)===text)return renderRichDocument(notationRichDocument(saved));
+ if(saved&&richMatchesText(saved,text))return renderRichDocument(notationRichDocument(saved));
  if(field==='stem'&&Array.isArray(q.runs)&&q.runs.length&&q.runs.map(r=>r.text).join('')===text)return runsHTML(q.runs);
  return richTextHTML(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text||'');
 }
@@ -296,7 +300,6 @@ export function insertRichContent(qid,content,key=null,cursor=null){const actual
 
 function selectWholePaper(){
  const paper=document.querySelector('.paper');if(!paper||!flushEditor())return;
- paper.querySelectorAll('[data-editor-key]').forEach(node=>{if(!node.dataset.editorMounted)createEditor(node);});
  if(!paper.hasAttribute('tabindex'))paper.tabIndex=-1;
  documentSelection=true;paper.classList.add('document-selection');
  // Đưa focus ra khỏi .ProseMirror lên .paper để SelectionObserver không kéo selection về 0 ngay sau Ctrl+A.
@@ -304,12 +307,28 @@ function selectWholePaper(){
  const range=document.createRange();range.selectNodeContents(paper);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
 }
 function clearDocumentSelection(){documentSelection=false;document.querySelector('.paper')?.classList.remove('document-selection');}
+export function withDocumentTypography(doc,attribute,value){
+ const walk=node=>{
+  const next={...node};
+  if(node.type==='text'||node.type==='mathInline'){
+   const marks=node.marks||[],style=marks.find(mark=>mark.type==='textStyle');
+   next.marks=[...marks.filter(mark=>mark.type!=='textStyle'),{type:'textStyle',attrs:{...style?.attrs,[attribute]:value}}];
+  }
+  if(node.content)next.content=node.content.map(walk);
+  return next;
+ };
+ return walk(doc);
+}
 function formatWholeDocument(command,value){
  const supported=['bold','italic','underline','foreColor','hiliteColor','fontFamily','fontSize','left','right','center','justify','paragraphLayout','clear'];
  if(!supported.includes(command))return false;
+ const typography=['fontFamily','fontSize'].includes(command);
+ const pending=[...document.querySelectorAll('.paper [data-editor-key]:not([data-editor-mounted])')];
+ if(!typography)pending.forEach(createEditor);
  const live=[...editors.values()].filter(ed=>!ed.isDestroyed&&ed.options.element.isConnected);
  const enable=!live[0]?.isActive(command),updates=[];
- for(const ed of live){
+ bulkFormatting=true;
+ try{for(const ed of live){
   let chain=ed.chain().selectAll();
   if(command==='bold')chain=enable?chain.setBold():chain.unsetBold();
   else if(command==='italic')chain=enable?chain.setItalic():chain.unsetItalic();
@@ -323,6 +342,16 @@ function formatWholeDocument(command,value){
   else chain=chain.setTextAlign(command);
   chain.run();clearTimeout(timers.get(ed.options.element.dataset.editorKey));dirty.delete(ed);
   const d=descriptor(ed);if(d)updates.push({...d,doc:readEditorDoc(ed)});
+ }}finally{bulkFormatting=false;}
+ if(typography)for(const node of pending){
+  const q=ctx.qget(node.dataset.richId);if(!q)continue;
+  const field=node.dataset.richField||'stem',index=Number(node.dataset.richIndex)||0,holder=field==='rubric'?q.rubric?.[index]:q;
+  const text=field==='solutionSteps'?solutionStepsText(q,node.dataset.initialText):field==='rubric'?holder?.text:field==='option'?q.options?.[index]:q[field];
+  const saved=field==='rubric'?holder?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc'];
+  const doc=saved&&richMatchesText(saved,text)?saved:textToRich(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text);
+  updates.push({q,field,index,holder,doc:withDocumentTypography(doc,command,command==='fontSize'?value+'pt':value)});
+  node.style[command]=command==='fontSize'?value+'pt':value;
+  node.querySelectorAll('[style]').forEach(child=>{if(child.style[command])child.style[command]=command==='fontSize'?value+'pt':value;});
  }
  const css={bold:['fontWeight',enable?'700':'400'],italic:['fontStyle',enable?'italic':'normal'],underline:['textDecoration',enable?'underline':'none'],fontFamily:['fontFamily',value],fontSize:['fontSize',value+'pt'],foreColor:['color',value],hiliteColor:['backgroundColor',value],left:['textAlign','left'],center:['textAlign','center'],right:['textAlign','right'],justify:['textAlign','justify']}[command];
  ctx.change('Định dạng toàn bộ đề',e=>{

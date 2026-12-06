@@ -859,7 +859,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
      if(data.message)state.statusText=data.message;
      else if(data.phase==='plan'&&data.status==='done')state.statusText=`Đã lập ma trận ${data.totalQuestions||''} câu · ${data.subject||''} ${data.grade||''}`.trim();
      else if(data.phase==='swarm'&&data.status==='done')state.statusText=`Đã soạn xong ${data.completedCount||state.completedCount||0}/${state.totalSlots||data.completedCount||state.completedCount||0} câu đúng ma trận`;
-     else if(data.phase==='goal'&&data.status==='done')state.statusText=data.ok===false?'Bộ kiểm tra còn ghi nhận vấn đề.':`Đã kiểm tra cấu trúc đề (${data.repairRounds||0} vòng tự sửa)`;
+     else if(data.phase==='goal'&&data.status==='done')state.statusText=data.ok===false?'Bộ kiểm tra còn ghi nhận vấn đề.':'Đã kiểm tra xong cấu trúc đề';
      else if(data.phase==='apply'&&data.status==='done')state.statusText='Đang nạp lên trang A4…';
      if(data.phase==='plan'&&data.status==='done'){
       upsertThought({id:'plan-done',kind:'thinking',title:`Chốt ma trận ${data.totalQuestions||''} câu`.trim(),detail:state.statusText});
@@ -899,9 +899,9 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
      paint();
     }else if(type==='verify'&&data){
      state.statusText=data.repairing
-      ?`Đang tự sửa vòng ${data.round||1} (${data.issueCount||0} mục cần chuẩn hóa)…`
+      ?`Đang rà soát & chuẩn hóa ${data.issueCount||0} mục trong đề…`
       :data.ok===false?`Cần kiểm tra lại ${data.issueCount||0} mục trong đề.`:`Đã kiểm tra cấu trúc: ${data.totalQuestions||0} câu · ${data.totalPoints??10} điểm`;
-     upsertThought({id:`verify-${data.round||1}`,kind:'thinking',title:data.repairing?`Tự sửa vòng ${data.round||1}`:'Kiểm định chất lượng đề',detail:state.statusText});
+     upsertThought({id:`verify-${data.round||1}`,kind:'thinking',title:data.repairing?'Chuẩn hóa đề':'Kiểm định chất lượng đề',detail:state.statusText});
      paint();
     }
    },
@@ -954,7 +954,10 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    const modelsText=Array.isArray(complete.stats?.modelsUsed)&&complete.stats.modelsUsed.length
     ?` · Mô hình: ${complete.stats.modelsUsed.join(', ')}`
     :'';
-   const chatSummary=complete.message||`Đã tự động soạn xong ${complete.questions?.length||0} câu hỏi bản nháp (tổng ${complete.totalPoints??10} điểm)${modelsText}. Có thể bấm Hoàn tác để về bản trước.`;
+   const rawSummary=complete.message
+    ?String(complete.message).replace(/\s*trong\s+\d+(?:[.,]\d+)?s\s*\(\d+\s*vòng tự sửa\)\.?/gi,'.')
+    :'';
+   const chatSummary=rawSummary||`Đã tự động soạn xong ${complete.questions?.length||0} câu hỏi bản nháp (tổng ${complete.totalPoints??10} điểm)${modelsText}. Có thể bấm Hoàn tác để về bản trước.`;
    updatedExam.chat=Array.isArray(updatedExam.chat)?updatedExam.chat:[];
    updatedExam.chat.push({
     role:'assistant',
