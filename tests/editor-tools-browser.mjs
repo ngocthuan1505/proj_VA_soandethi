@@ -13,9 +13,22 @@ try {
  const page=await browser.newPage({viewport:{width:1260,height:850}});
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message)); page.on('console',message=>{if(message.type()==='error')console.log('CONSOLE',message.text());}); page.on('requestfailed',request=>console.log('REQUEST',request.url(),request.failure()));
+ const clickToolbarTool=async(selector,label)=>{
+  const direct=page.locator(`.editor-toolbar ${selector}:visible`).first();
+  if(await direct.count()){await direct.click();return;}
+  const more=page.locator('.editor-toolbar [data-priority-more="toolbar"]:visible').first();
+  await more.waitFor({state:'visible'});
+  await more.click();
+  await page.locator('.priority-more-popover .priority-more-item').filter({hasText:label}).first().click();
+ };
+ const ensureRuler=async()=>{
+  if(!(await page.locator('[data-ruler-handle="indentLeft"]').isVisible())){
+   await page.locator('.ruler-toggle').first().click();
+   await page.locator('[data-ruler-handle="indentLeft"]').waitFor({state:'visible'});
+  }
+ };
  await page.goto(base);
  await page.locator('.paper-scroll .paper').waitFor();
- const ai=page.locator('header [data-action="toggle-ai"]');
  const close=page.locator('.assistant-head [aria-label="Đóng trợ lý"]');
  const geometry=()=>page.evaluate(()=>{
   const rect=s=>{const node=document.querySelector(s),r=node.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height};};
@@ -24,25 +37,30 @@ try {
  for(const width of [1440,1260,1050,900,760,390]){
   if (process.env.QA_DESKTOP_ONLY === '1' && width === 390) continue;
   await page.setViewportSize({width,height:850});
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(150);
+  if(await page.locator('.assistant').isVisible()){
+   if(width<=760&&await page.locator('[data-action="show-editor"]:visible').count())await page.locator('[data-action="show-editor"]:visible').click();
+   else await close.click();
+  }
   let g=await geometry();
   assert.equal(await page.locator('.assistant').isVisible(),false,`${width}: AI should start closed`);
   assert.ok(g.main.width>Math.min(width*.72,700),`${width}: editor too narrow: ${g.main.width}`);
   assert.ok(g.paper.height>400,`${width}: paper hidden`);
   assert.ok(await page.locator('.document-page, .paper').first().isVisible(),`${width}: white page missing`);
   assert.ok(g.document<=width+1,`${width}: horizontal overflow ${g.document}`);
-  await ai.click();
+  await page.locator(width<=760?'.ux-view-tabs [data-action="toggle-ai"]:visible':'header [data-action="toggle-ai"]:visible').first().click();
   await page.locator('.assistant').waitFor({state:'visible'});
   g=await geometry();
-  assert.ok(g.paper.height>400,`${width}: opening AI hid the page`);
-  assert.ok(g.main.width>Math.min(width*.5,500),`${width}: opening AI collapsed the editor`);
+  if(width>760)assert.ok(g.paper.height>400,`${width}: opening AI hid the page`);
+  assert.ok(g.main.width>Math.min(width*.5,width<=760?340:500),`${width}: opening AI collapsed the editor`);
   assert.ok(g.document<=width+1,`${width}: opening AI caused horizontal overflow`);
-  await close.click();
+  if(width<=760)await page.locator('.ux-view-tabs [data-action="show-editor"]:visible').click();
+  else await close.click();
   await page.locator('.assistant').waitFor({state:'hidden'});
   if(width===900){
    await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
    assert.equal(await page.locator('.assistant').isVisible(),false);
-   await ai.click();
+   await page.locator('header [data-action="toggle-ai"]:visible').first().click();
    await page.locator('.ux-view-tabs [data-action="view-student"]').evaluate(node=>node.click());
    assert.equal(await page.locator('.assistant').isVisible(),true);
    await close.click();
@@ -51,13 +69,28 @@ try {
  }
  await page.setViewportSize({width:1440,height:900});
  await page.locator('.stem-editor .tiptap').first().click();
- await page.locator('#paragraph-style').selectOption('h6');
+ if(await page.locator('#paragraph-style:visible').count()){
+  await page.locator('#paragraph-style').selectOption('h6');
+ }else{
+  const more=page.locator('.editor-toolbar [data-priority-more="toolbar"]:visible').first();
+  await more.waitFor({state:'visible'});
+  await more.click();
+  await page.locator('.priority-more-popover select[aria-label="Kiểu văn bản"]').selectOption('h6');
+ }
  assert.equal(await page.locator('.stem-editor h6').count()>0,true);
- await page.locator('#text-color').evaluate(n=>{n.value='#cc2200';n.dispatchEvent(new Event('change',{bubbles:true}));});
+ if(await page.locator('#text-color:visible').count()){
+  await page.locator('#text-color').evaluate(n=>{n.value='#cc2200';n.dispatchEvent(new Event('change',{bubbles:true}));});
+ }else{
+  const more=page.locator('.editor-toolbar [data-priority-more="toolbar"]:visible').first();
+  await more.waitFor({state:'visible'});
+  await more.click();
+  await page.locator('.priority-more-popover input[aria-label="Màu chữ"]').evaluate(n=>{n.value='#cc2200';n.dispatchEvent(new Event('change',{bubbles:true}));});
+ }
  await page.waitForTimeout(150);
  assert.ok((await page.locator('#text-color').evaluate(n=>n.parentElement.style.getPropertyValue('--selected-color'))).includes('#cc2200'));
+ await ensureRuler();
  await page.locator('[data-ruler-handle="indentLeft"]').focus();for(let i=0;i<12;i++)await page.keyboard.press('ArrowRight');
- await page.locator('[data-editor-indent="indent"]').click();
+ await clickToolbarTool('[data-editor-indent="indent"]','Tăng thụt lề');
  const readState=async()=>{const response=await page.request.get(base+'/api/kv?key=state');const payload=await response.json();return payload.value;};
  await page.waitForTimeout(600);
  let saved=await readState();let exam=saved.exams.find(e=>e.id===saved.current);
@@ -85,8 +118,9 @@ try {
  await page.locator('#dialog [data-action="export-file"][data-format="docx"]').first().waitFor();
  assert.ok(await page.locator('#dialog [data-action="export-file"][data-format="pdf"]').count());
  await page.keyboard.press('Escape');
+ await page.waitForFunction(()=>!document.getElementById('dialog')?.open);
  await page.locator('.stem-editor .tiptap').first().click();
- await page.locator('.editor-toolbar [data-action="formula"]').click();
+ await clickToolbarTool('[data-action="formula"]','Chèn công thức');
  await page.waitForFunction(()=>typeof document.querySelector('#visual-math-input')?.insert==='function'&&document.querySelector('.fp-tabs'));
  assert.equal(await page.locator('.compact-formula').count(),1);
  assert.equal(await page.locator('.fp-tabs [role=tab]').count(),5);

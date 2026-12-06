@@ -32,25 +32,159 @@ export async function selectedExamBackup(selected){
 
 const SHARE_LINK_STYLE='display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:64px;padding:6px 12px;border:1px solid var(--line,#cbd5e1);border-radius:8px;white-space:nowrap;text-decoration:none;font-weight:500';
 const CLONE_ARRAY_FIELDS=['docs','matrix','history','undo','redo','chat','data','appliedPrefs','questions','passages'];
+const PRIVATE_EXAM_FIELDS=['assistantSources','assistantSourcePages','sourceSendConsent','aiConsent'];
+const PRIVATE_QUESTION_FIELDS=['source','sourceCitation','fromStudioArtifactId'];
 
 function linkButton(href,label,blank=true){
  return '<a href="'+esc(href)+'"'+(blank?' target="_blank" rel="noopener noreferrer"':'')+' style="'+SHARE_LINK_STYLE+'">'+esc(label)+'</a>';
 }
 
-function sanitizeClonedExam(cloned,answersIncluded){
+export function sanitizeClonedExam(cloned,answersIncluded){
  cloned.updated||=Date.now();
  cloned.workflowStatus||='draft';
  if(!cloned.quote||typeof cloned.quote!=='object')cloned.quote={text:'',source:''};
  for(const key of CLONE_ARRAY_FIELDS){if(!Array.isArray(cloned[key]))cloned[key]=[];}
- if(answersIncluded===true)return cloned;
+ for(const key of PRIVATE_EXAM_FIELDS)delete cloned[key];
+ cloned.docs=[];
  for(const q of cloned.questions){
   if(!q||typeof q!=='object')continue;
-  if(q.answerKnown===false||answersIncluded===false||q.answer==null){
-   if(q.type==='choice'||q.answerKnown===false||answersIncluded===false)q.answer=null;
-   q.answerKnown=false;
+  for(const key of PRIVATE_QUESTION_FIELDS)delete q[key];
+  const qType=q.type||'mcq';
+  if(qType==='truefalse'){
+   const validTf=Array.isArray(q.truthValues)&&q.truthValues.length===4?q.truthValues.map(v=>typeof v==='boolean'?v:null):[null,null,null,null];
+   if(answersIncluded===false||q.answerKnown===false){
+    q.answer=null;
+    q.answerKnown=false;
+    q.truthValues=[null,null,null,null];
+   }else{
+    q.truthValues=validTf;
+    if(answersIncluded===true){
+     q.answerKnown=q.answerKnown===true||validTf.every(v=>typeof v==='boolean');
+    }else if(!validTf.every(v=>typeof v==='boolean')&&q.answer==null){
+     q.answerKnown=false;
+    }
+   }
+  }else if(qType==='short'){
+   const hasText=typeof q.answerText==='string'&&q.answerText.trim()!=='';
+   if(answersIncluded===false||q.answerKnown===false){
+    q.answer=null;
+    q.answerKnown=false;
+    q.answerText='';
+   }else{
+    q.answerText=typeof q.answerText==='string'?q.answerText:'';
+    if(answersIncluded===true){
+     q.answerKnown=q.answerKnown===true||hasText;
+    }else if(!hasText&&q.answer==null){
+     q.answerKnown=false;
+    }
+   }
+  }else if(qType==='mcq'||qType==='choice'){
+   if(answersIncluded===false||q.answerKnown===false||(answersIncluded!==true&&q.answer==null)){
+    q.answer=null;
+    q.answerKnown=false;
+   }
+  }else{
+   if(answersIncluded===false||q.answerKnown===false||q.answer==null){
+    if(answersIncluded===false||q.answerKnown===false)q.answer=null;
+    q.answerKnown=false;
+   }
+  }
+  if(answersIncluded===false){
+   q.explanation='';
+   q.solutionSteps=[];
+   q.rubric=[];
+   delete q.explanationDoc;
+   delete q.independentCheck;
   }
  }
  return cloned;
+}
+
+export function prepareClonedSharedExam(rawExam,filesMap={},options={}){
+ const exam=structuredClone(rawExam&&typeof rawExam==='object'?rawExam:{});
+ const rawFiles=filesMap&&typeof filesMap==='object'?filesMap:{};
+ sanitizeClonedExam(exam,options?.answersIncluded);
+ exam.id=uid();
+ const baseTitle=String(exam.title||'Đề thi').trim()||'Đề thi';
+ exam.title=baseTitle.endsWith(' — Bản sao')?baseTitle:`${baseTitle} — Bản sao`;
+ exam.updated=Date.now();
+ exam.revision=1;
+ exam.workflowStatus='draft';
+ exam.chat=[];
+ exam.history=[];
+ exam.undo=[];
+ exam.redo=[];
+ for(const key of ['blockIds','activeAIJob','aiPlan','aiClarification','aiPendingPatch'])delete exam[key];
+ for(const row of exam.data){
+  if(row&&typeof row==='object')row.id=uid();
+ }
+ const passageIdMap=new Map();
+ for(const p of exam.passages){
+  if(!p||typeof p!=='object')continue;
+  const oldId=p.id;
+  if(oldId&&oldId!=='exam-listening'){
+   const nextId=uid();
+   passageIdMap.set(oldId,nextId);
+   p.id=nextId;
+  }else if(!oldId){
+   p.id=uid();
+  }
+ }
+ const fileIdMap=new Map();
+ const remappedFiles={};
+ const remapFileId=oldFid=>{
+  if(typeof oldFid!=='string'||!oldFid)return oldFid;
+  if(!fileIdMap.has(oldFid)){
+   const nextFid='aud-'+uid();
+   fileIdMap.set(oldFid,nextFid);
+   const dataUri=rawFiles[oldFid];
+   if(typeof dataUri==='string'&&dataUri)remappedFiles[nextFid]=dataUri;
+  }
+  return fileIdMap.get(oldFid);
+ };
+ const remapAudioField=audio=>{
+  if(!audio)return;
+  if(Array.isArray(audio)){
+   for(const item of audio){
+    if(item&&typeof item==='object'&&item.fileId)item.fileId=remapFileId(item.fileId);
+   }
+  }else if(typeof audio==='object'&&audio.fileId){
+   audio.fileId=remapFileId(audio.fileId);
+  }
+ };
+ remapAudioField(exam.audio);
+ for(const p of exam.passages){
+  if(p&&typeof p==='object')remapAudioField(p.audio);
+ }
+ for(const q of exam.questions){
+  if(!q||typeof q!=='object')continue;
+  q.id=uid();
+  q.v=1;
+  q.check=null;
+  delete q.blockIds;
+  delete q.approval;
+  delete q.verification;
+  if(q.passageId&&q.passageId!=='exam-listening'){
+   if(!passageIdMap.has(q.passageId))passageIdMap.set(q.passageId,uid());
+   q.passageId=passageIdMap.get(q.passageId);
+  }
+  for(const arrKey of ['formulas','images','rubric']){
+   if(Array.isArray(q[arrKey])){
+    for(const item of q[arrKey]){
+     if(item&&typeof item==='object')item.id=uid();
+    }
+   }
+  }
+  remapAudioField(q.audio);
+ }
+ for(const [fid,dataUri] of Object.entries(rawFiles)){
+  if(!fileIdMap.has(fid)&&typeof dataUri==='string'&&dataUri){
+   const nextFid='aud-'+uid();
+   fileIdMap.set(fid,nextFid);
+   remappedFiles[nextFid]=dataUri;
+  }
+ }
+ return {exam,files:remappedFiles};
 }
 
 function classroomShareHref(url,title='Đề kiểm tra'){

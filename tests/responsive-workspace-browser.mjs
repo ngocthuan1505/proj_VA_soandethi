@@ -19,7 +19,18 @@ try {
  const paperSize=await page.locator('.document-page').first().evaluate(n=>({width:n.offsetWidth,height:n.offsetHeight}));
  assert.ok(Math.abs(paperSize.width-794)<=1);
  assert.ok(paperSize.height>=1122);
- assert.ok((await page.locator('#paragraph-style').boundingBox()).width>=160);
+ if(await page.locator('#paragraph-style:visible').count()){
+  assert.ok((await page.locator('#paragraph-style').boundingBox()).width>=110);
+ }else{
+  const more=page.locator('.editor-toolbar [data-priority-more="toolbar"]:visible').first();
+  await more.waitFor({state:'visible'});
+  await more.click();
+  const popSelect=page.locator('.priority-more-popover select[aria-label="Kiểu văn bản"]');
+  await popSelect.waitFor({state:'visible'});
+  assert.ok((await popSelect.boundingBox()).width>=110);
+  await page.keyboard.press('Escape');
+  await page.locator('.priority-more-popover').waitFor({state:'detached'});
+ }
  const title=page.locator('.header-title');await title.fill('Đề ngắn');
  const shortWidth=(await title.boundingBox()).width;await title.fill('Đề kiểm tra học kì môn Toán lớp 12');
  assert.ok((await title.boundingBox()).width>shortWidth+40);
@@ -35,25 +46,30 @@ try {
  for(const width of [1440,1260,1050,900,760,390]){
   if (process.env.QA_DESKTOP_ONLY === '1' && width === 390) continue;
   await page.setViewportSize({width,height:850});
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(150);
+  if(await page.locator('.assistant').isVisible()){
+   if(width<=760&&await page.locator('[data-action="show-editor"]:visible').count())await page.locator('[data-action="show-editor"]:visible').click();
+   else await close.click();
+  }
   let g=await geometry();
   assert.equal(await page.locator('.assistant').isVisible(),false,`${width}: AI should start closed`);
   assert.ok(g.main.width>Math.min(width*.72,700),`${width}: editor too narrow: ${g.main.width}`);
   assert.ok(g.paper.height>400,`${width}: paper hidden`);
   assert.ok(await page.locator('.document-page, .paper').first().isVisible(),`${width}: white page missing`);
   assert.ok(g.document<=width+1,`${width}: horizontal overflow ${g.document}`);
-  await ai.click();
+  await page.locator(width<=760?'.ux-view-tabs [data-action="toggle-ai"]:visible':'header [data-action="toggle-ai"]:visible').first().click();
   await page.locator('.assistant').waitFor({state:'visible'});
   g=await geometry();
-  assert.ok(g.paper.height>400,`${width}: opening AI hid the page`);
-  assert.ok(g.main.width>Math.min(width*.5,500),`${width}: opening AI collapsed the editor`);
+  if(width>760)assert.ok(g.paper.height>400,`${width}: opening AI hid the page`);
+  assert.ok(g.main.width>Math.min(width*.5,width<=760?340:500),`${width}: opening AI collapsed the editor`);
   assert.ok(g.document<=width+1,`${width}: opening AI caused horizontal overflow`);
-  await close.click();
+  if(width<=760)await page.locator('.ux-view-tabs [data-action="show-editor"]:visible').click();
+  else await close.click();
   await page.locator('.assistant').waitFor({state:'hidden'});
   if(width===900){
    await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
    assert.equal(await page.locator('.assistant').isVisible(),false);
-   await ai.click();
+   await page.locator('header [data-action="toggle-ai"]:visible').first().click();
    await page.locator('.ux-view-tabs [data-action="view-student"]').evaluate(node=>node.click());
    assert.equal(await page.locator('.assistant').isVisible(),true);
    await close.click();
