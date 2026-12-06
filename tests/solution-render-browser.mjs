@@ -63,14 +63,23 @@ try{
  await page.route('**/api/assistant/solution',async route=>{
   solutionCalls++;
   assert.ok(route.request().headers()['x-poc-config']);
-  await new Promise(resolve=>setTimeout(resolve,600));
+  await new Promise(resolve=>setTimeout(resolve,1200));
   const result={status:'complete',jobId:'fixture-solution',proposal:{questions:[{...q,solutionSteps:['Xác định đạo hàm của hàm số.','Giải bất phương trình đạo hàm dương.','Kết luận khoảng đồng biến.']}]}};
   await route.fulfill({contentType:'text/event-stream',body:`event: progress\ndata: ${JSON.stringify({stage:'generating',message:'Đã gửi yêu cầu. Đang chờ AI.'})}\n\nevent: progress\ndata: ${JSON.stringify({stage:'validating',message:'Đang kiểm tra công thức.'})}\n\nevent: result\ndata: ${JSON.stringify(result)}\n\n`});
  });
  await page.locator('[data-action="q-generate-solution"]').first().click();
  await page.locator('.assistant.open .solution-chat-task').waitFor();
+ assert.equal(await page.locator('.assistant').evaluate(n=>n.classList.contains('is-processing')),true);
+ assert.equal(await page.locator('.assistant-body').getAttribute('aria-busy'),'true');
+ for(const selector of ['.welcome-prompts','.assistant-welcome','.assistant-shortcuts']){
+  for(const node of await page.locator('.assistant '+selector).all())assert.equal(await node.isVisible(),false);
+ }
+
  assert.equal(await page.locator('dialog[open]').count(),0);
  await page.locator('[data-action="preview-solution-task"]').waitFor();
+ assert.equal(await page.locator('.assistant').evaluate(n=>n.classList.contains('is-processing')),false);
+ assert.equal(await page.locator('.assistant-body').getAttribute('aria-busy'),'false');
+
  const progressDetails=page.locator('.solution-chat-task .ai-progress-details');
  assert.equal(await progressDetails.getAttribute('open'),null);
  await progressDetails.locator('summary').click();

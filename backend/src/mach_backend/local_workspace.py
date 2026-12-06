@@ -125,6 +125,7 @@ from mach_backend.source_policy import (
     is_source_revoked,
     require_citable_source,
 )
+from mach_backend.textbook_library import TextbookSourceRequest, read_textbook_source
 from mach_backend.tnmaker_export import export_tnmaker_pack
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
 from mach_backend.workshop_seed import (
@@ -3183,6 +3184,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
 
+    @app.post("/api/notebook/textbook")
+    async def textbook_source_route(body: TextbookSourceRequest):
+        try:
+            return await asyncio.to_thread(read_textbook_source, ROOT, body)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
     @app.post("/api/notebook/source")
     async def notebook_source_route(body: NotebookSourceRequest):
         try:
@@ -3220,6 +3228,10 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 relative.parts[0] == "assets"
                 and candidate.suffix
                 in {".js", ".mjs", ".css", ".svg", ".woff", ".woff2", ".ttf", ".png", ".json"}
+            )
+            or (
+                relative.parts[:2] == ("assets", "textbooks")
+                and candidate.suffix.lower() in {".pdf", ".jpg", ".jpeg", ".webp"}
             )
             or relative.as_posix() == "assets/exam-room.html"
         )

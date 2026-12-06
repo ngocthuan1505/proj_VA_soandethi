@@ -1,5 +1,29 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 06/12/2026 — Thư viện sách giáo khoa và icon nguồn
+
+- Nhánh `tinh-nang-nguon-notebookLM`: Sách giáo khoa mở cửa sổ riêng có nút quay lại, tìm theo tên/tác giả/nhà xuất bản, lọc chủ đề/trình độ/quốc gia, các hàng bìa kéo ngang, Xem tất cả, Xem chi tiết và chọn nhiều sách. Nút Thêm vào nguồn chỉ tải các tệp được chọn qua luồng nhập hiện có, kiểm tra đề đích và giới hạn tệp hiện hành.
+- Danh mục thật `assets/textbook-catalog.json` đang là mảng sách trống, hiển thị thông báo chờ sách người dùng cung cấp; không thêm các sách mẫu từ ảnh. Tệp/bìa tương lai đặt trong `assets/textbooks/`, có hướng dẫn tại `docs/HUONG_DAN_THEM_SACH_GIAO_KHOA.md`. Chỉ chấp nhận đường dẫn tệp trong thư mục sách, chống đường dẫn thư mục cha. Icon Trang web dùng nét liên kết kèm biểu tượng video; sách dùng nét sách mở màu xanh.
+- Kiểm: 51 kiểm tra core/reference/title/catalog đạt; E2E thư viện với danh mục fixture đạt tìm không dấu, lọc, chọn xuyên bộ lọc, chi tiết, xem tất cả, mobile và chỉ tải/nhập đúng hai sách được chọn. E2E danh mục thật trống và cửa sổ thêm nguồn đạt. Không gọi AI thật.
+
+### 06/12/2026 — Cửa sổ Thêm nguồn và chân trang
+
+- Bỏ hiển thị hai phần thống kê được đánh dấu ở chân trang; giữ chuyển trang, thanh quy trình và cảnh báo lưu. Cửa sổ Thêm nguồn dùng bố cục hai hàng nút bo tròn + vùng kéo thả, không có ô tìm web. Theo yêu cầu mới, chỉ còn Tải tệp lên, Trang web, Sách giáo khoa, Văn bản đã sao chép; đã bỏ Drive/Play Sách khỏi lựa chọn.
+- Giữ các luồng tải/kéo thả tệp, dán văn bản và đọc link đã có. Trang web mở form link có xác nhận quyền truy cập; Sách giáo khoa mở thư viện riêng. Modal vừa nội dung trên desktop/mobile, hỗ trợ sáng/tối và reduced motion.
+- E2E thực tế đạt tải tệp, kéo thả, dán, link (API fixture), không tràn ngang ở 390px, ẩn đúng thống kê và giữ ô chuyển trang. Hồi quy nhập tệp/link khi đổi đề giữa chừng đạt; không nhập nhầm đề. Kiểm rộng JS: 419/421 đạt ở lượt chung; ca legacy Node thiếu hai module mới đã sửa allowlist và chạy lại đạt; ca E2E khởi động server bị ECONNREFUSED chạy riêng lại 5/5 đạt.
+
+### 06/12/2026 — Căn icon câu hỏi và tên tab ExaMaker
+
+- Chuyển ký hiệu công thức/hình học/mũi tên lên-xuống sang cùng khung SVG, căn giữa các nút và icon ở thanh thao tác câu hỏi. Giữ nguyên action/ID/duyệt/di chuyển. Đổi title tab các trang HTML của ứng dụng thành ExaMaker, không thay tên đề hoặc tiêu đề tài liệu xuất.
+- Kiểm đo trên trình duyệt: tâm các nút cùng hàng và SVG giữa nút lệch không quá 1px ở sáng/tối. Kiểm title trang chính/đăng nhập và reference đạt. Cần Ctrl+F5 để nhận UI mới; chưa commit/push các thay đổi đợt này.
+
+### 06/12/2026 — Ẩn gợi ý cả khi luồng tạo lời giải đang chạy
+
+- Sửa trực tiếp `tinh-nang-nguon-notebookLM`: cờ xử lý của chat trước đây chỉ dựa trên `busy` của workbench, trong khi tạo lời giải dùng trạng thái riêng ở `solution-progress.js`. Thêm `solutionTaskRunning(examId)` và kết hợp hai trạng thái khi cập nhật phần gợi ý/aria-busy; không đổi khóa editor hay luồng API.
+- Chỉ lấy trạng thái của đề đang mở. Khi tác vụ hoàn tất, lỗi hoặc dừng, gỡ trạng thái xử lý theo dữ liệu thực; vẫn giữ ẩn gợi ý nếu người dùng đang nhập nháp.
+- Kiểm: 12 kiểm tra progress/chat đạt, gồm kết thúc/lỗi/dừng/cách ly theo đề. E2E một câu xác nhận gợi ý ẩn và aria-busy=true khi request đang chờ, trả false khi hoàn tất; E2E cả đề/bỏ qua câu đã có, chat-feedback và processing-details đều đạt. API fixture, không gọi AI thật. `graphify update .` đã cập nhật AST.
+- Ctrl+F5 để nhận bản mới trên nhánh NotebookLM. Chưa commit/push phần sửa này.
+
 ### 06/12/2026 — Đã gộp sửa Unslop vào nhánh NotebookLM
 
 - Nhánh nhận thực tế là `tinh-nang-nguon-notebookLM`, thư mục `D:/GITHUB/proj_VA_soandethi`. Phần giao diện và đầu đề đã có sẵn qua `53bbfa5`/`f084230`; không gộp lặp.
@@ -2325,3 +2349,17 @@ uv run --frozen python benchmark_fastapi.py
 - Đã triển khai hướng người dùng duyệt trên nhánh codex/unslop-ui, chỉ tại D:\GITHUB\proj_VA_soandethi-unslop: thêm editor-polish.css giới hạn lớp giao diện màn hình, tăng độ rõ chữ nguồn/chat, nhịp khoảng cách, SVG Mẫu lệnh và hover/focus, giữ màu xanh và định dạng giấy.
 - Header mobile dùng menu Priority+ sẵn có cho điều hướng/thao tác phụ, khôi phục khi về desktop; công cụ ghi chú dùng một hàng cuộn để không rơi nút đường ngang. Giữ chức năng định dạng và editor. Không thay API, quyền, dữ liệu hay mã nguồn ở worktree cũ.
 - Kiểm: 411 Node đạt, 14 ca/check-team đạt; Edge headless xác nhận sáng/tối và 4 chiều rộng 1440/1050/760/390, ghi chú, menu, theme, tương phản và reduced-motion. Không gọi AI thật; dữ liệu kiểm tra tạm. Báo cáo/đường chạy: docs/UI_UNSLOP_SOAN_DE.md. Chưa commit hoặc merge.
+
+
+### 06/12/2026 — Nhập bộ sách O’Reilly và phân loại nguồn
+
+- Nhập 16 PDF từ D:\GITHUB\oreilly_books_collection, phân thành 10 chủ đề; metadata tác giả/năm bản quyền, số trang, bìa thật trang đầu. Giữ nguyên nguồn gốc, đối chiếu SHA-256 cả 16 bản sao; Explainable AI là Early Release 74 trang. Báo cáo: docs/PHAN_LOAI_SACH_OREILLY.md.
+- Sách/bìa đặt local tại assets/textbooks/oreilly/ và được Git bỏ qua. Script scripts/nhap_sach_oreilly.py tái tạo danh mục/bìa, không gọi AI.
+- Thư viện cho chọn khoảng trang PDF (mặc định 1–20, tối đa 100 trang/200.000 ký tự/lần); backend chỉ đọc sách được khai báo, tối đa 50 MiB. Giữ giới hạn tải tệp thường 15 MB. Có thể mở bản PDF đầy đủ từ nguồn; phục vụ PDF/JPEG chỉ bổ sung trong thư mục sách.
+- Kiểm chứng: 61 pytest về thư viện/nguồn/tài liệu đạt; 3 Node danh mục đạt; browser fixture thư viện và cửa sổ nguồn đạt. Browser sách thật xác nhận 16 sách, nhập đúng AI Engineering trang 25–27 và 3D Data Science trang 30–31 (>15MB, 957 trang), mở PDF gốc bằng Range HTTP206. Đọc thử 1–20 trang của cả 16 sách đạt. Đã xem ảnh giao diện tối và bìa thật. Không gọi model, sửa bản gốc, commit hoặc push.
+
+
+### 06/12/2026 — Xem chi tiết sách mở PDF trực tiếp
+
+- Với sách PDF, Xem chi tiết mở ngay bản PDF đầy đủ trong tab mới; thêm liên kết Tải PDF ngay bên cạnh, có hover/focus cho sáng và tối. Không cần mở phần mô tả trước. Sách không phải PDF giữ phần mô tả cũ.
+- Kiểm chứng: browser sách thật đã bấm Xem chi tiết và xác nhận tab PDF đúng AI Engineering; kiểm thuộc tính tải PDF, nhập đúng khoảng trang và mở nguồn gốc vẫn đạt. Ba kiểm Node danh mục và browser thư viện fixture đạt. Không gọi AI, không commit/push.

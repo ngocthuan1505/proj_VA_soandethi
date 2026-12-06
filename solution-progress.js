@@ -11,6 +11,7 @@ export function setSolutionTask(examId,update){
  const task={...previous,...update,progressKey,events:events.slice(-80)};
  tasks.set(examId,task);return task;
 }
+export function solutionTaskRunning(examId){return tasks.get(examId)?.running===true;}
 export function solutionTaskHTML(examId){
  const task=tasks.get(examId);if(!task)return '';
  const current='current' in task?task.current:task.questionNumber;
