@@ -5,6 +5,7 @@ from __future__ import annotations
 import socket
 from typing import Any
 
+from mach_backend.poc_connections import provider_family_enabled
 from mach_backend.workspace_agent import AgentGeneration
 
 OFFLINE_MODE_INFO: dict[str, Any] = {
@@ -49,37 +50,45 @@ def _resolve_active_channel(
 
     fixed_enabled = bool(getattr(provider, "fixed_router_enabled", True))
     pname = str(getattr(provider, "provider_name", "ollama") or "ollama").strip().casefold()
+    agy_on = provider_family_enabled(provider, "agy")
+    deepseek_on = provider_family_enabled(provider, "deepseek")
+    gemini_on = provider_family_enabled(provider, "gemini")
+    ollama_on = provider_family_enabled(provider, "ollama")
 
     if fixed_enabled:
-        if bool(getattr(provider, "agy_available", False)):
+        if agy_on and bool(getattr(provider, "agy_available", False)):
             return "agy", "AGY CLI (Antigravity)"
-        if bool(getattr(provider, "deepseek_key", "")):
+        if deepseek_on and bool(getattr(provider, "deepseek_key", "")):
             return "deepseek", "DeepSeek API"
-        if bool(getattr(provider, "gemini_key", "")) and bool(
-            getattr(provider, "gemini_free_tier", False)
+        if (
+            gemini_on
+            and bool(getattr(provider, "gemini_key", ""))
+            and bool(getattr(provider, "gemini_free_tier", False))
         ):
             return "gemini", "Gemini API"
-        if _is_ollama_tcp_reachable():
+        if ollama_on and _is_ollama_tcp_reachable():
             model_label = str(getattr(provider, "model", "") or "qwen2.5:3b").strip()
             return "ollama", f"Ollama cục bộ ({model_label})"
         return "none", "Chưa kết nối AI"
 
     if pname == "agy":
-        if bool(getattr(provider, "agy_available", False)):
+        if agy_on and bool(getattr(provider, "agy_available", False)):
             return "agy", "AGY CLI (Antigravity)"
         return "none", "Chưa kết nối AI"
     if pname == "deepseek":
-        if bool(getattr(provider, "deepseek_key", "")):
+        if deepseek_on and bool(getattr(provider, "deepseek_key", "")):
             return "deepseek", "DeepSeek API"
         return "none", "Chưa kết nối AI"
     if pname == "gemini":
-        if bool(getattr(provider, "gemini_key", "")) and bool(
-            getattr(provider, "gemini_free_tier", False)
+        if (
+            gemini_on
+            and bool(getattr(provider, "gemini_key", ""))
+            and bool(getattr(provider, "gemini_free_tier", False))
         ):
             return "gemini", "Gemini API"
         return "none", "Chưa kết nối AI"
 
-    if _is_ollama_tcp_reachable():
+    if ollama_on and _is_ollama_tcp_reachable():
         model_label = str(getattr(provider, "model", "") or "qwen2.5:3b").strip()
         return "ollama", f"Ollama cục bộ ({model_label})"
     return "none", "Chưa kết nối AI"
