@@ -232,7 +232,7 @@ export async function openLessonPicker(context) {
    changed.add(collection.id);
   }
  }
- const select=(label,name,values,selected)=>`<label>${label}<select name="${name}"><option value="">Tất cả</option>${values.map(value=>`<option ${value===selected?'selected':''}>${esc(value)}</option>`).join('')}</select></label>`;
+ const select=(label,name,values,selected,attrs='')=>`<label${attrs?' '+attrs:''}>${label}<select name="${name}"><option value="">Tất cả</option>${values.map(value=>`<option ${value===selected?'selected':''}>${esc(value)}</option>`).join('')}</select></label>`;
  const grades=[...new Set(collections.map(c=>c.grade))].sort((a,b)=>Number(a)-Number(b));
  const subjects=uniqueSubjects(collections);
  const initialSubject=subjects.find(s=>foldSubject(s)===foldSubject(exam.subject))||subjects.find(s=>lessonSubjectMatches(exam.subject,s))||'';
@@ -280,7 +280,7 @@ export async function openLessonPicker(context) {
      <div class="sgk-filter-sub">
       <label>Kho<select name="library"><option value="">Tất cả</option><option value="sample">Học liệu mẫu</option><option value="personal">Kho cá nhân</option></select></label>
       ${select('Bộ học liệu','book',[])}
-      ${select('Tập','volume',[])}
+      ${select('Tập','volume',[],undefined,'hidden')}
      </div>
      <div class="sgk-volume-bar">
       <div class="sgk-volume-pills" data-sgk-volume-pills></div>
