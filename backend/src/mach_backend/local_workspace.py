@@ -3731,10 +3731,27 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.get("/{file_path:path}")
     def static(file_path: str, request: Request):
-        candidate = (ROOT / (file_path or "index.html")).resolve()
-        if not candidate.is_relative_to(ROOT) or not candidate.is_file():
+        rel_raw = (file_path or "index.html").lstrip("/") or "index.html"
+        if any(ord(ch) < 32 or ch in '\\:<>"|?*' for ch in rel_raw):
             raise HTTPException(404)
-        relative = candidate.relative_to(ROOT)
+        parts = [part for part in rel_raw.split("/") if part and part != "."]
+        if not parts or any(part == ".." or part.endswith((".", " ")) for part in parts):
+            raise HTTPException(404)
+        try:
+            root_base = ROOT.resolve()
+            cur = ROOT
+            for part in parts:
+                cur = cur / part
+                if cur.is_symlink() or cur.is_junction():
+                    raise HTTPException(404)
+            candidate = cur.resolve()
+            if not candidate.is_relative_to(root_base) or not candidate.is_file():
+                raise HTTPException(404)
+        except HTTPException:
+            raise
+        except (OSError, ValueError):
+            raise HTTPException(404) from None
+        relative = candidate.relative_to(root_base)
         allowed = (
             (len(relative.parts) == 1 and candidate.suffix in {".html", ".js", ".css"})
             or (
