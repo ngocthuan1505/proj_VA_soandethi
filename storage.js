@@ -516,6 +516,32 @@ export async function allMatrixTemplates(){
  return templates.map(({owner_id,...tpl})=>tpl);
 }
 
+export async function allWorkspaceExtras(){
+ const ctx=active;
+ const response=await fetch('/api/workspace/backup/extras',{headers:workspaceHeaders(ctx)}).catch(()=>null);
+ sameIdentity(ctx);
+ if(!response||response.status===404)return null;
+ let data=null,parsedOk=false;
+ try{data=await response.json();parsedOk=true;}catch{}
+ sameIdentity(ctx);
+ if(!response.ok){
+  if(response.status===503&&data?.code==='not_migrated')return null;
+  throw Error(extractApiErrorMessage(data,'Chưa đọc được dữ liệu sao lưu mở rộng (Studio, hội thoại, chiến dịch, nhắc lịch).'));
+ }
+ if(!parsedOk||!data||typeof data!=='object'||Array.isArray(data))throw Error('Dữ liệu sao lưu mở rộng trả về không hợp lệ.');
+ const stripOwner=(items,label)=>{
+  if(items===undefined||items===null)return [];
+  if(!Array.isArray(items))throw Error(`${label} trong dữ liệu sao lưu mở rộng không hợp lệ.`);
+  return items.map(entry=>entry&&typeof entry==='object'?(()=>{const {owner_id,...rest}=entry;return rest;})():entry);
+ };
+ return {
+  studioArtifacts:stripOwner(data.studioArtifacts,'Học liệu Studio'),
+  notebookChatTurns:stripOwner(data.notebookChatTurns,'Hội thoại theo nguồn'),
+  examCampaigns:stripOwner(data.examCampaigns,'Chiến dịch soạn đề'),
+  teacherReminders:stripOwner(data.teacherReminders,'Nhắc lịch giáo viên'),
+ };
+}
+
 export async function previewRestore(backup){
  const ctx=active;await ctx.remote;await ctx.disk;sameIdentity(ctx);
  if(ctx.pending.size)throw Error('Còn bản nháp chưa đồng bộ. Tải bản sao hiện tại và xử lý đồng bộ trước khi khôi phục.');
