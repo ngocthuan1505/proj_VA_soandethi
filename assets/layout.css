@@ -6316,3 +6316,63 @@ html[data-theme="dark"] .assistant-source-disclosure[open] > .assistant-source-s
 html[data-theme="dark"] .ai-progress-details { color: #e6edf7; }
 html[data-theme="dark"] .ai-progress-details > summary { color: inherit; }
 html[data-theme="dark"] .ai-progress-meta { color: #aabbd4; }
+
+@media (max-width: 480px) {
+  .workspace > .main > .editing-bar,
+  .editing-bar {
+    padding: 2px 4px;
+    gap: 4px;
+  }
+  .editing-bar .ux-view-tabs {
+    padding: 2px;
+    gap: 1px;
+  }
+  .editing-bar .ux-view-tabs .view-tab {
+    padding: 6px 6px;
+    font-size: 11px;
+  }
+  .editor-toolbar.is-priority-active button.tool:not(.media-tool):not(.priority-more-toolbar-btn),
+  .editor-toolbar.is-priority-active > button.priority-more-toolbar-btn {
+    width: 26px;
+    min-width: 26px;
+  }
+  .editor-toolbar.is-priority-active #zoom {
+    width: 40px;
+    max-width: 40px;
+    padding: 1px;
+    font-size: 10.5px;
+  }
+
+  .studio-find {
+    left: 6px;
+    right: 6px;
+    padding: 8px;
+  }
+  .studio-find .find-top {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .studio-find #find-query {
+    flex: 1 1 100%;
+    font-size: 13px;
+  }
+  .studio-find #find-count {
+    margin-right: auto;
+  }
+
+  dialog#dialog:has(#qbank-search) {
+    width: calc(100vw - 12px);
+  }
+  dialog#dialog:has(#qbank-search) .modal-body {
+    padding: 12px;
+  }
+  #dialog .qbank-toolbar #qbank-search {
+    flex: 1 1 100%;
+    font-size: 12px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  dialog#dialog .modal-body .qbank-toolbar button.qbank-save-all-btn {
+    min-height: 40px;
+  }
+}
