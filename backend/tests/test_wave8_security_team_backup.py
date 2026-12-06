@@ -472,7 +472,14 @@ def test_chat_orphan_exam_id_does_not_write_notebook_chat_turns(tmp_path: Path) 
 
     with app.state.store.connect() as db:
         assert list_chat_turns(db, owner_id="local", exam_id=orphan_exam_id) == []
-        row_count = db.execute("SELECT COUNT(*) FROM notebook_chat_turns").fetchone()[0]
+        table_row = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='notebook_chat_turns'"
+        ).fetchone()
+        row_count = (
+            db.execute("SELECT COUNT(*) FROM notebook_chat_turns").fetchone()[0]
+            if table_row is not None
+            else 0
+        )
         assert row_count == 0
 
 
