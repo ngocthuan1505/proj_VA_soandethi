@@ -27,7 +27,16 @@ try{
  await page.locator('.notebook-actions [data-action="import-notebook-source"]').click();
  await page.locator('[data-source-picker="book"]').click();
  await page.locator('.textbook-card').first().waitFor();
- assert.equal(await page.locator('.textbook-card').count(),16);
+ assert.equal(await page.locator('.textbook-card').count(),catalog.length);
+ for(const grade of [10,11,12]){
+  const book=catalog.find(b=>b.id===`sgk-toan-${grade}-tap-1-kntt`);
+  assert.ok(book);
+  const card=page.locator(`[data-textbook-card="${book.id}"]`);
+  assert.equal(await card.locator('.textbook-pdf-detail').getAttribute('href'),book.fileUrl);
+  const pdf=await page.request.get(base+book.fileUrl,{headers:{Range:'bytes=0-4'}});
+  assert.equal(pdf.status(),206);assert.equal((await pdf.body()).toString(),'%PDF-');
+  assert.equal((await page.request.get(base+book.coverUrl)).status(),200);
+ }
  const aiCard=page.locator(`[data-textbook-card="${ai.id}"]`);
  assert.equal(await aiCard.locator('.textbook-pdf-detail').getAttribute('href'),ai.fileUrl);
  assert.equal(await aiCard.locator('.textbook-pdf-detail').getAttribute('target'),'_blank');
@@ -76,5 +85,5 @@ try{
  await page.locator('.source-pdf-frame').waitFor();
  assert.equal(await page.locator('.source-pdf-frame').getAttribute('src'),large.fileUrl);
  assert.deepEqual(errors,[]);
- console.log('PASS 16 sách thật, bìa thật, PDF 957 trang >15MB, chọn đúng 25-27 và 30-31, nhập đúng 2 nguồn và mở PDF gốc. '+data);
+ console.log('PASS 3 SGK cố định xem/tải PDF và bìa; bộ O’Reilly bìa thật, PDF 957 trang >15MB, chọn đúng 25-27 và 30-31, nhập đúng 2 nguồn và mở PDF gốc. '+data);
 }finally{await browser?.close();server.kill();}

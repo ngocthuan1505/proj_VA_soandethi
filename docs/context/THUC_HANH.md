@@ -2363,3 +2363,32 @@ uv run --frozen python benchmark_fastapi.py
 
 - Với sách PDF, Xem chi tiết mở ngay bản PDF đầy đủ trong tab mới; thêm liên kết Tải PDF ngay bên cạnh, có hover/focus cho sáng và tối. Không cần mở phần mô tả trước. Sách không phải PDF giữ phần mô tả cũ.
 - Kiểm chứng: browser sách thật đã bấm Xem chi tiết và xác nhận tab PDF đúng AI Engineering; kiểm thuộc tính tải PDF, nhập đúng khoảng trang và mở nguồn gốc vẫn đạt. Ba kiểm Node danh mục và browser thư viện fixture đạt. Không gọi AI, không commit/push.
+
+
+### 06/12/2026 — Đóng kèm ba SGK Toán Kết nối tri thức
+
+- Sao chép nguyên vẹn ba PDF người dùng cung cấp từ Downloads vào assets/textbooks/sgk-toan-kntt/, tạo bìa thật trang đầu; thêm danh mục Toán học phổ thông, lớp 10/11/12, Tiếng Việt. Kiểm SHA-256 khớp nguồn, không sửa tệp gốc. Tệp này không bị Git bỏ qua, Docker assets đã bao gồm; chưa commit/push/triển khai.
+- Có 106/133/103 trang tương ứng lớp 10/11/12. Đây là PDF scan ảnh chưa có lớp chữ: mở/tải được bản gốc, cần OCR trước khi thêm nội dung làm nguồn AI. Không bịa năm/tác giả từ metadata trống.
+
+- Kiểm chứng: 3 kiểm Node danh mục đạt; browser xác nhận ba SGK có link PDF đúng, HTTP Range 206, bìa HTTP 200; chọn trang và mở PDF O’Reilly vẫn đạt. Đã xem cả ba bìa; git diff --check đạt.
+
+
+### 06/12/2026 — Gọn nhật ký AI và render LaTeX phương án đề xuất
+
+- Bỏ SVG hình não/tài liệu trong các dòng nhật ký AI; giữ tiêu đề, nội dung và mở/thu gọn, căn danh sách gọn có đường phân cách. Không thay luồng API.
+- Phương án trong confirmSuggestedActionModalHTML dùng richTextHTML thay escape chữ thuần; mỗi đáp án một dòng có nhãn A/B/C, giữ escape HTML không tin cậy và duyệt trước áp dụng.
+- Kiểm chứng: 15 kiểm Node UV61/chat đạt; browser fixture kiểm ReLU, phân số, vô cực render đủ ba KaTeX, không còn hình lớn, HTML độc hại được escape, không tràn sáng/tối ở 1440/390px. Đã xem ảnh tối desktop. Không gọi AI thật, không commit/push.
+
+
+### 06/12/2026 — Giảm trễ Ctrl+A và định dạng toàn đề
+
+- Ctrl+A chỉ chọn nội dung giấy, không mount các editor ngoài màn hình. Đổi font/cỡ chữ cập nhật richDoc của ô chưa mount bằng phép biến đổi giữ marks, node ID, bảng và công thức; ô live định dạng trong khối chặn capture/flush/timer từng ô. Ghi một transaction hoàn tác/lưu chung, giữ phân trang theo sự kiện hiện có. Các lệnh khác vẫn mount khi cần, không thay luồng AI/quyền.
+- Giữ richDoc khi plain LaTeX khác cách viết chuẩn hóa nhưng nội dung khớp, tránh mất font sau reload. Phát hiện và kiểm chứng bằng công thức x^2=4 trên fixture.
+- Cùng fixture 35 câu / 4 phương án có công thức: trước tối ưu Ctrl+A 515ms và đổi font 28.982,6ms; sau các lượt Ctrl+A 4,4–14,3ms và đổi font 135,6–207,2ms; lượt xác minh cuối 5,3ms/150,7ms. Đây là thời gian xử lý đồng bộ trên máy kiểm thử, không phải SLA hoặc benchmark mọi tài liệu. Số editor mount giữ 43 trước/sau hai thao tác, trước tối ưu tăng 43→214→280.
+- Kiểm: browser 35 câu đạt định dạng mọi câu/phương án, đúng một history định dạng, mount câu cuối giữ font/công thức, reload và undo/redo; browser document-selection đạt (sửa selector textarea để không nhầm bản xem trước công thức). 16 Node liên quan editor/UI và bảo toàn cấu trúc đạt; node --check và git diff --check đạt. Không dùng tài liệu thật hoặc gọi AI, chưa commit/push.
+
+
+### 06/12/2026 — Căn đối xứng hai thanh bên
+
+- Thanh Tài liệu và AI dùng chung chiều rộng clamp(320px,23vw,380px) trên desktop, margin 8px, bo góc 20px, viền và chiều cao giống nhau. Giữ chế độ thu gọn, mở rộng chat, panel ghi chú và mobile; tablet/mobile giữ bố cục thích ứng hiện có. Không sửa nội dung hoặc luồng AI.
+- Browser đo rộng/cao/vị trí trên-dưới/bo góc/viền khớp trong 1px tại 1920/1440/1271, sáng/tối, thu gọn trái đạt. Đã xem ảnh tối 1440. Hồi quy chat-panel đạt 12 cấu hình sáng/tối (1440x900,1024x768,390x844,360x640,390x560,740x390), Shift+Enter và Mẫu lệnh đạt, không lỗi JS. Không gọi AI thật, chưa commit/push.

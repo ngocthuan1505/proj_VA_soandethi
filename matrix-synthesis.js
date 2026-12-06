@@ -385,8 +385,6 @@ export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fe
   return {destination:[...new Set(destinations)].map(mapLabel).join(' và '),genModel:fallbackModel,revModel:status?.reviewer?.model||fallbackModel};
  }
 
-const THOUGHT_BRAIN_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5a3 3 0 0 1 5 0 3 3 0 0 1 3.5 3.5 3 3 0 0 1 1 5.5 3 3 0 0 1-2.5 4.5H15v2H9v-2H7.5A3 3 0 0 1 5 13.5 3 3 0 0 1 6 8a3 3 0 0 1 3.5-3.5Z"/><path d="M12 5v13"/></svg>';
-const THOUGHT_TOOL_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="m13.5 16.5 2 2"/></svg>';
 
 /** Làm sạch văn bản hiển thị trong chat: ẩn JSON thô khi stream và rút gọn dấu chấm kéo dài. */
 export function sanitizeChatDisplayText(raw){
@@ -415,7 +413,7 @@ export function renderThoughtsHTML(thoughts,{open=false,running=false,label='Qu�
  if(!items.length)return '';
  const rows=items.map(item=>{
   const isTool=item.kind==='tool';
-  return `<li class="ai-thought-item ${isTool?'is-tool':''}"><span class="ai-thought-icon">${isTool?THOUGHT_TOOL_SVG:THOUGHT_BRAIN_SVG}</span><div class="ai-thought-body">${item.title?`<div class="ai-thought-title">${esc(item.title)}</div>`:''}${item.detail?`<p class="ai-thought-detail">${esc(item.detail)}</p>`:''}</div></li>`;
+  return `<li class="ai-thought-item ${isTool?'is-tool':''}"><div class="ai-thought-body">${item.title?`<div class="ai-thought-title">${esc(item.title)}</div>`:''}${item.detail?`<p class="ai-thought-detail">${esc(item.detail)}</p>`:''}</div></li>`;
  }).join('');
  return `<details class="ai-thoughts-panel ${running?'is-running':''}" ${open?'open':''}><summary class="ai-thoughts-summary"><span class="ai-thoughts-dot" aria-hidden="true"></span><span>${esc(label)}</span><span class="ai-thoughts-chevron" aria-hidden="true"></span></summary><ul class="ai-thoughts-list">${rows}</ul></details>`;
 }
