@@ -1070,7 +1070,7 @@ function refreshPanelDom(c){
  <label class="studio-ai-toggle"><input type="checkbox" data-studio-use-ai ${useAiMode?'checked':''} ${busy?'disabled':''}> <span>Dùng AI mở rộng (cần cấp quyền gửi nguồn)</span></label>
  ${statusHTML}
  ${errorHTML}
- <div class="studio-list-head"><span>Học liệu đã tạo (${count})</span><button type="button" class="tiny-btn" data-studio-refresh ${busy?'disabled':''} title="Tải lại danh sách">Tải lại</button></div>
+ <div class="studio-list-head"><span>Học liệu đã tạo (${count})</span></div>
  <div class="studio-list" data-studio-list>${renderStudioArtifactListHTML(state.artifacts,openArtifactId||'')}</div>`;
 
  panel.querySelector('[data-studio-choose-sources]')?.addEventListener('click',()=>{
@@ -1084,7 +1084,6 @@ function refreshPanelDom(c){
  panel.querySelector('[data-studio-use-ai]')?.addEventListener('change',event=>{
   useAiMode=Boolean(event.target.checked);
  });
- panel.querySelector('[data-studio-refresh]')?.addEventListener('click',()=>fetchStudioArtifacts(c,exam.id,{force:true}));
  panel.querySelector('[data-studio-retry]')?.addEventListener('click',()=>{
   if(state.lastKind)createStudioArtifact(c,state.lastKind);
   else fetchStudioArtifacts(c,exam.id,{force:true});
