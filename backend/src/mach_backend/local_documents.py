@@ -61,6 +61,7 @@ from mach_backend.word_export import (
     recipient_line,
     resolve_linked_data_labels,
     resolve_question_passage,
+    uppercase_outside_math,
     uses_table,
     watermark_image_bytes,
 )
@@ -1224,7 +1225,10 @@ def _exam_header_html(exam, teacher, header_config=None):
         )
         if text
     )
-    details = f'<h1 class="exam-title">{inline_html(title.upper() if official else title)}</h1>'
+    details = (
+        f'<h1 class="exam-title">'
+        f"{inline_html(uppercase_outside_math(title) if official else title)}</h1>"
+    )
     if metadata:
         details += f'<p class="exam-meta">{metadata}</p>'
     if minutes_text:
@@ -1232,9 +1236,13 @@ def _exam_header_html(exam, teacher, header_config=None):
     if code and f"Mã đề {code}" not in title:
         details += f'<p class="exam-code exam-variant"><b>Mã đề {plain(code)}</b></p>'
     if official:
-        admin = f'<p class="exam-dept">{inline_html(department.upper())}</p>' if department else ""
+        admin = (
+            f'<p class="exam-dept">{inline_html(uppercase_outside_math(department))}</p>'
+            if department
+            else ""
+        )
         if school:
-            admin += f'<p class="exam-school">{inline_html(school.upper())}</p>'
+            admin += f'<p class="exam-school">{inline_html(uppercase_outside_math(school))}</p>'
         block = (
             f'<div class="exam-header exam-header-official"><div class="exam-admin">{admin}</div>'
             f'<div class="exam-heading">{details}</div></div>'
@@ -1337,7 +1345,7 @@ def exam_html(
             f"<table><tr><th>{plain(col_headers[0])}</th><th>{plain(col_headers[1])}</th></tr>"
         )
         body += "".join(
-            "<tr><td>" + plain(row["label"]) + "</td><td>" + plain(row["value"]) + "</td></tr>"
+            f"<tr><td>{inline_html(row['label'])}</td><td>{plain(row['value'])}</td></tr>"
             for row in exam["data"]
         )
         body += (
@@ -1362,7 +1370,10 @@ def exam_html(
         q_type = _norm_qtype(q.get("type"))
         if track_plan is not None:
             groups = track_plan.get("question_groups") or ()
-            grp = str(groups[i] if i < len(groups) else (q.get("choiceGroup") or "")).strip()
+            raw_grp = (
+                groups[i] if i < len(groups) else (q.get("choiceGroup") or q.get("track") or "")
+            )
+            grp = unicodedata.normalize("NFC", str(raw_grp)).strip()
             grp_key = grp.casefold() if grp else ""
             if not grp_key:
                 section_id = "common"
@@ -2029,6 +2040,7 @@ def _singular_q_word(word: str) -> str:
 def _update_range_in_text(text: str, start: int, end: int) -> str:
     if not isinstance(text, str) or not text.strip():
         return text
+    normalized = unicodedata.normalize("NFC", text)
 
     range_pattern = re.compile(
         r"(?i)\b(từ\s+|from\s+)?(questions?|câu(?:\s+hỏi)?(?:\s+số)?)\s+\d+"
@@ -2075,8 +2087,47 @@ def _update_range_in_text(text: str, start: int, end: int) -> str:
             return f"{word1} {start}{sep_char}{end}"
         return f"{word1} {start}–{end}"
 
-    updated = range_pattern.sub(_repl_range, text)
-    return list_pattern.sub(_repl_list, updated)
+    updated = range_pattern.sub(_repl_range, normalized)
+    updated = list_pattern.sub(_repl_list, updated)
+    return text if updated == normalized else updated
+
+
+def _has_non_empty_header_value(value: Any) -> bool:
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (dict, list)):
+        return bool(value)
+    return False
+
+
+def _update_range_in_rich_doc(doc: Any, start: int, end: int, depth: int = 0) -> Any:
+    if not isinstance(doc, dict) or depth > 64:
+        return doc
+    kind = doc.get("type")
+    if kind == "codeBlock":
+        return doc
+    if kind == "text":
+        marks = doc.get("marks")
+        has_code = isinstance(marks, list) and any(
+            isinstance(mark, dict) and mark.get("type") == "code" for mark in marks
+        )
+        text = doc.get("text")
+        if not has_code and isinstance(text, str) and text.strip():
+            updated = _update_range_in_text(text, start, end)
+            if updated != text:
+                return {**doc, "text": updated}
+        return doc
+    children = doc.get("content")
+    if not isinstance(children, list):
+        return doc
+    new_children: list[Any] = []
+    changed = False
+    for child in children:
+        updated_child = _update_range_in_rich_doc(child, start, end, depth + 1)
+        if updated_child is not child:
+            changed = True
+        new_children.append(updated_child)
+    return {**doc, "content": new_children} if changed else doc
 
 
 def _block_display_label(block_key, title=None):
@@ -2553,19 +2604,26 @@ def exam_variant(exam, variant, *, choice_groups=None):
                     head_idx,
                 )
                 if moved_idx != head_idx:
-                    for header_field in ("passageTitle", "passageLead", "passageText"):
+                    for header_field in (
+                        "passageTitle",
+                        "passageLead",
+                        "passageText",
+                        "groupTitle",
+                        "groupLead",
+                        "lead",
+                        "passageRichDoc",
+                        "passageAudio",
+                    ):
                         header_value = orig_head.get(header_field)
-                        if not (isinstance(header_value, str) and header_value.strip()):
+                        if not _has_non_empty_header_value(header_value):
                             continue
                         all_have_field = all(
-                            isinstance(questions[i].get(header_field), str)
-                            and bool(questions[i][header_field].strip())
+                            _has_non_empty_header_value(questions[i].get(header_field))
                             for i in block_indices
                         )
                         if not all_have_field:
-                            if not (
-                                isinstance(reordered[head_idx].get(header_field), str)
-                                and reordered[head_idx][header_field].strip()
+                            if not _has_non_empty_header_value(
+                                reordered[head_idx].get(header_field)
                             ):
                                 reordered[head_idx] = {
                                     **reordered[head_idx],
@@ -2688,6 +2746,11 @@ def exam_variant(exam, variant, *, choice_groups=None):
                     new_val = _update_range_in_text(val, start_num, end_num)
                     if new_val != val:
                         updates[header_field] = new_val
+            rich_doc = q_item.get("passageRichDoc")
+            if isinstance(rich_doc, dict):
+                new_doc = _update_range_in_rich_doc(rich_doc, start_num, end_num)
+                if new_doc != rich_doc:
+                    updates["passageRichDoc"] = new_doc
             if updates:
                 reordered[q_idx] = {**q_item, **updates}
 
@@ -2735,6 +2798,9 @@ def exam_variant(exam, variant, *, choice_groups=None):
                     for k in passage_fields:
                         if isinstance(p_copy.get(k), str):
                             p_copy[k] = _update_range_in_text(p_copy[k], p_start, p_end)
+                    for rk in ("richDoc", "passageRichDoc"):
+                        if isinstance(p_copy.get(rk), dict):
+                            p_copy[rk] = _update_range_in_rich_doc(p_copy[rk], p_start, p_end)
             updated_passages.append(p_copy)
         res_exam["passages"] = updated_passages
     elif isinstance(raw_passages, dict):
@@ -2755,6 +2821,9 @@ def exam_variant(exam, variant, *, choice_groups=None):
                     for k in passage_fields:
                         if isinstance(p_copy.get(k), str):
                             p_copy[k] = _update_range_in_text(p_copy[k], p_start, p_end)
+                    for rk in ("richDoc", "passageRichDoc"):
+                        if isinstance(p_copy.get(rk), dict):
+                            p_copy[rk] = _update_range_in_rich_doc(p_copy[rk], p_start, p_end)
                 updated_passages_dict[key] = p_copy
             elif isinstance(p, str):
                 span = _passage_range([key_str]) if key_str else None
