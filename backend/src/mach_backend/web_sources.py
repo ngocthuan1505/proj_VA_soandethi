@@ -203,15 +203,26 @@ class _PageText(HTMLParser):
         self.title: list[str] = []
         self.text: list[str] = []
 
+    def _pop_hidden_tag(self, tag: str) -> None:
+        for idx in range(len(self.hidden) - 1, -1, -1):
+            if self.hidden[idx] == tag:
+                del self.hidden[idx:]
+                return
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in HIDDEN_TAGS:
+        tag = tag.lower()
+        if tag == "body":
+            self._pop_hidden_tag("head")
+            self._pop_hidden_tag("title")
+        elif tag in HIDDEN_TAGS:
             self.hidden.append(tag)
         elif tag == "br" and not self.hidden:
             self.text.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if self.hidden and self.hidden[-1] == tag:
-            self.hidden.pop()
+        tag = tag.lower()
+        if tag in self.hidden:
+            self._pop_hidden_tag(tag)
         elif tag in BREAK_TAGS and not self.hidden:
             self.text.append("\n")
 
