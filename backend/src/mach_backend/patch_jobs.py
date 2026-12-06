@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
+import anyio
 from pydantic import model_serializer
 
 from mach_backend.ai_contract import (
@@ -141,7 +142,11 @@ class PatchJobRunner:
 
     @property
     def active(self):
-        return any(run.state.status == "running" for run in self._runs.values())
+        return any(
+            run.state.status == "running"
+            or ((task := getattr(run, "task", None)) is not None and not task.done())
+            for run in self._runs.values()
+        )
 
     def replay(
         self, owner_id: str, exam_id: UUID, request_id: UUID, digest: str
@@ -264,13 +269,17 @@ class PatchJobRunner:
                         break
                     get_task = asyncio.create_task(queue.get())
                     wait_task = asyncio.create_task(run.finished.wait())
-                    done, pending = await asyncio.wait(
-                        {get_task, wait_task}, return_when=asyncio.FIRST_COMPLETED
-                    )
-                    for task in pending:
-                        task.cancel()
-                    if pending:
-                        await asyncio.gather(*pending, return_exceptions=True)
+                    try:
+                        done, _ = await asyncio.wait(
+                            {get_task, wait_task}, return_when=asyncio.FIRST_COMPLETED
+                        )
+                    finally:
+                        # Người theo dõi ngắt kết nối vẫn phải dọn cả hai tác vụ chờ.
+                        with anyio.CancelScope(shield=True):
+                            for task in (get_task, wait_task):
+                                if not task.done():
+                                    task.cancel()
+                            await asyncio.gather(get_task, wait_task, return_exceptions=True)
                     if get_task in done:
                         ev = get_task.result()
                         if ev is None:

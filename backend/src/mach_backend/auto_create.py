@@ -20,7 +20,8 @@ import httpx
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from starlette.types import Send
+from starlette.requests import ClientDisconnect
+from starlette.types import Receive, Scope, Send
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -158,6 +159,39 @@ def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, 
 
 
 class _AutoCreateResponse(StreamingResponse):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            raw_ver = str(scope.get("asgi", {}).get("spec_version", "2.0"))
+            try:
+                spec_version = tuple(int(part) for part in raw_ver.split("."))
+            except ValueError:
+                spec_version = (2, 0)
+            if spec_version >= (2, 4):
+                disconnected_exc: ClientDisconnect | None = None
+                async with anyio.create_task_group() as task_group:
+
+                    async def _run_stream() -> None:
+                        nonlocal disconnected_exc
+                        try:
+                            await self.stream_response(send)
+                        except OSError:
+                            disconnected_exc = ClientDisconnect()
+                        finally:
+                            task_group.cancel_scope.cancel()
+
+                    async def _watch_disconnect() -> None:
+                        await self.listen_for_disconnect(receive)
+                        task_group.cancel_scope.cancel()
+
+                    task_group.start_soon(_watch_disconnect)
+                    await _run_stream()
+                if disconnected_exc is not None:
+                    raise disconnected_exc
+                if self.background is not None:
+                    await self.background()
+                return
+        await super().__call__(scope, receive, send)
+
     async def stream_response(self, send: Send) -> None:
         try:
             await super().stream_response(send)
@@ -610,6 +644,10 @@ def _normalize_question_for_slot(
         question["pointsQ4"] = slot.pointsQ4
     if slot.choiceGroup:
         question["choiceGroup"] = slot.choiceGroup
+    if slot.scoringMode is not None:
+        question["scoringMode"] = slot.scoringMode
+    if slot.subLevels is not None:
+        question["subLevels"] = list(slot.subLevels)
 
     raw_answer = raw_q.get("answer")
     if q_type == "mcq":
@@ -815,6 +853,15 @@ def verify_auto_questions(
                 }
             )
         grp = str(slot.choiceGroup or "").strip().casefold()
+        q_grp = str(q.get("choiceGroup") or "").strip().casefold()
+        if grp != q_grp:
+            issues.append(
+                {
+                    "ordinal": idx,
+                    "code": "choice_group_mismatch",
+                    "message": f"Câu {idx + 1}: nhóm tự chọn không khớp ma trận.",
+                }
+            )
         if grp:
             track_p100[grp] = track_p100.get(grp, 0) + actual_p100
         else:
@@ -2471,6 +2518,11 @@ def register_auto_create_routes(
                                         "levelName": _LEVEL_LABELS[slot.level],
                                         "points": _slot_points_float(slot),
                                         **(
+                                            {"choiceGroup": slot.choiceGroup}
+                                            if slot.choiceGroup is not None
+                                            else {}
+                                        ),
+                                        **(
                                             {"subLevels": list(slot.subLevels)}
                                             if slot.subLevels is not None
                                             else {}
@@ -2722,7 +2774,14 @@ def register_auto_create_routes(
                             all_batches = asyncio.gather(*batch_tasks)
                             all_batches.add_done_callback(lambda _: queue.put_nowait(None))
                             try:
-                                while (item := await queue.get()) is not None:
+                                while True:
+                                    try:
+                                        item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                                    except TimeoutError:
+                                        yield ": ping\n\n"
+                                        continue
+                                    if item is None:
+                                        break
                                     ev_name, ev_data = item
                                     yield _sse_frame(ev_name, ev_data)
                                 await all_batches
@@ -2937,6 +2996,21 @@ def register_auto_create_routes(
                                         "topic": slots[idx].topic,
                                         "level": slots[idx].level,
                                         "points": _slot_points_float(slots[idx]),
+                                        **(
+                                            {"choiceGroup": slots[idx].choiceGroup}
+                                            if slots[idx].choiceGroup is not None
+                                            else {}
+                                        ),
+                                        **(
+                                            {"subLevels": list(slots[idx].subLevels)}
+                                            if slots[idx].subLevels is not None
+                                            else {}
+                                        ),
+                                        **(
+                                            {"scoringMode": slots[idx].scoringMode}
+                                            if slots[idx].scoringMode is not None
+                                            else {}
+                                        ),
                                     },
                                     "currentQuestion": ordered_questions[idx],
                                 }
@@ -3119,7 +3193,7 @@ def register_auto_create_routes(
                             sum(
                                 float(q.get("points") or 0.0)
                                 for q in ordered_questions
-                                if not q.get("choiceGroup")
+                                if not str(q.get("choiceGroup") or "").strip()
                             )
                             + (
                                 max(
@@ -3127,12 +3201,13 @@ def register_auto_create_routes(
                                         sum(
                                             float(q.get("points") or 0.0)
                                             for q in ordered_questions
-                                            if q.get("choiceGroup") == grp
+                                            if str(q.get("choiceGroup") or "").strip().casefold()
+                                            == grp
                                         )
                                         for grp in {
-                                            q.get("choiceGroup")
+                                            str(q.get("choiceGroup") or "").strip().casefold()
                                             for q in ordered_questions
-                                            if q.get("choiceGroup")
+                                            if str(q.get("choiceGroup") or "").strip()
                                         }
                                     ),
                                     default=0.0,

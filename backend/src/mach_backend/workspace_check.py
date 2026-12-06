@@ -20,6 +20,7 @@ from mach_backend.ai_questions import (
     BlindQuestion,
     CheckProposal,
     infer_model_family,
+    normalize_question_type,
     register_check_solver_meta,
     saved_answer,
 )
@@ -46,6 +47,7 @@ from mach_backend.gemini_model import (
 )
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import CallBudget
+from mach_backend.rich_patch import project
 
 
 def _accepted_kwargs(callable_obj: Any, candidate: dict[str, Any]) -> dict[str, Any]:
@@ -302,7 +304,32 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
             for formula in question.get("formulas", []):
                 stem += "\nCông thức kèm câu: $" + formula["latex"] + "$"
             for table in question.get("tables", []):
-                stem += "\nBảng kèm câu:\n" + "\n".join(" | ".join(row) for row in table["rows"])
+                rows_text: list[str] = []
+                for row in table.get("rows", []) if isinstance(table, dict) else ():
+                    if not isinstance(row, (list, tuple)):
+                        continue
+                    cells: list[str] = []
+                    for cell in row:
+                        if isinstance(cell, dict):
+                            if cell.get("type") == "doc":
+                                cells.append(project(cell, []))
+                            else:
+                                cells.append(
+                                    str(
+                                        cell.get("text")
+                                        or cell.get("value")
+                                        or cell.get("caption")
+                                        or cell.get("label")
+                                        or ""
+                                    )
+                                )
+                        elif isinstance(cell, str):
+                            cells.append(cell)
+                        else:
+                            raise TypeError("invalid table cell")
+                    rows_text.append(" | ".join(cells))
+                if rows_text:
+                    stem += "\nBảng kèm câu:\n" + "\n".join(rows_text)
             strict_teacher = bool(exam.get("strictTeacherOnly"))
             with store.connect() as db:
                 sources = workspace_page_sources(
@@ -325,7 +352,7 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                         {
                             "questionId": question["id"],
                             "questionVersion": question["v"],
-                            "type": question["type"],
+                            "type": normalize_question_type(question.get("type")),
                             "stem": stem,
                             "options": question.get("options", []),
                         },
@@ -417,13 +444,6 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
                         gen_family = infer_model_family(gen_provider, gen_model)
             except AIError:
                 pass
-            if not gen_family:
-                fallback_prov = str(getattr(provider, "provider_name", "") or "").strip()
-                fallback_mod = str(getattr(provider, "active_model", "") or "").strip()
-                if fallback_prov or fallback_mod:
-                    gen_provider = gen_provider or fallback_prov
-                    gen_model = gen_model or fallback_mod
-                    gen_family = infer_model_family(fallback_prov, fallback_mod)
 
             used_same_family_fallback = False
             try:
@@ -620,7 +640,7 @@ def check_question_cognitive_and_rubric(
         scale=scale,
     )
     rubric_check: dict[str, Any] | None = None
-    if str(question.get("type") or "").strip().lower() == "essay":
+    if normalize_question_type(question.get("type")) == "essay":
         rubric_check = validate_open_essay_rubric(question)
     warnings: list[dict[str, Any]] = []
     if not cognitive["aligned"]:

@@ -208,6 +208,27 @@ def validate_math_structure(latex: str) -> None:
         raise AIError("invalid_math", "Công thức còn thiếu ngoặc nhóm hoặc lệnh đóng môi trường.")
 
 
+def _has_bare_inline_newline(latex: str) -> bool:
+    """Từ chối \\n trần ở độ sâu môi trường 0 trong $...$, trừ \\r?\\n kết thúc comment %..."""
+    env_depth = 0
+    cursor = 0
+    for token in MATH_STRUCTURE.finditer(latex):
+        if env_depth == 0 and "\n" in latex[cursor : token.start()]:
+            return True
+        environment = token.group("environment")
+        if environment == "begin":
+            env_depth += 1
+        elif environment == "end":
+            env_depth = max(0, env_depth - 1)
+        cursor = token.end()
+        if token.group().startswith("%"):
+            if latex[cursor : cursor + 2] == "\r\n":
+                cursor += 2
+            elif latex[cursor : cursor + 1] == "\n":
+                cursor += 1
+    return env_depth == 0 and "\n" in latex[cursor:]
+
+
 def validate_math_markers(text: str) -> None:
     # shortcut: kiểm cấu trúc, chưa biên dịch đầy đủ lệnh/đối số theo renderer.
     closing = {"$": "$", "$$": "$$", r"\(": r"\)", r"\[": r"\]"}
@@ -218,7 +239,10 @@ def validate_math_markers(text: str) -> None:
         if pending:
             if delimiter != pending:
                 raise AIError("invalid_math", "Dấu mở và đóng công thức không khớp.")
-            validate_math_structure(text[start : match.start(1)])
+            inner = text[start : match.start(1)]
+            if pending == "$" and _has_bare_inline_newline(inner):
+                raise AIError("invalid_math", "Công thức nội dòng chưa đóng trước khi xuống dòng.")
+            validate_math_structure(inner)
             pending = None
         elif delimiter in closing:
             pending = closing[delimiter]
