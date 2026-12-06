@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from copy import deepcopy
 from typing import Any
 from uuid import uuid4
 
@@ -35,6 +37,7 @@ _CREATE_TURNS_IDX_SQL = """
 CREATE INDEX IF NOT EXISTS idx_notebook_chat_turns_exam
     ON notebook_chat_turns (owner_id, exam_id, created_at ASC)
 """
+MAX_RESTORE_CHAT_TURNS = 20000
 
 _TOKEN_RE = re.compile(r"[0-9a-zA-Z]+")
 _CITATION_MARKER_RE = re.compile(r"\[(\d+)\]")
@@ -629,3 +632,297 @@ def list_chat_turns(
         }
         for row in rows
     ]
+
+
+def remap_file_ids_in_value(value: Any, mapping: Mapping[str, str] | None) -> None:
+    """Thay thế các trường `fileId` trong cấu trúc dict/list lồng nhau theo bảng ánh xạ."""
+    if not mapping:
+        return
+    stack: list[Any] = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            fid = item.get("fileId")
+            if isinstance(fid, str) and fid in mapping:
+                item["fileId"] = mapping[fid]
+            stack.extend(v for v in item.values() if isinstance(v, (dict, list)))
+        elif isinstance(item, list):
+            stack.extend(v for v in item if isinstance(v, (dict, list)))
+
+
+def list_owner_chat_turns(db: sqlite3.Connection, owner_id: str) -> list[dict[str, Any]]:
+    """Đọc toàn bộ lịch sử hỏi đáp nguồn của một chủ sở hữu để sao lưu."""
+    ensure_chat_turns_schema(db)
+    rows = db.execute(
+        """
+        SELECT turn_id, exam_id, user_text, assistant_message,
+               selected_sources_json, citations_json, missing_evidence, created_at
+        FROM notebook_chat_turns
+        WHERE owner_id = ?
+        ORDER BY created_at ASC, exam_id ASC, rowid ASC
+        """,
+        (owner_id,),
+    ).fetchall()
+    return [
+        {
+            "turn_id": row[0],
+            "exam_id": row[1],
+            "user_text": row[2],
+            "assistant_message": row[3],
+            "selected_sources": json.loads(row[4]),
+            "citations": json.loads(row[5]),
+            "missing_evidence": bool(row[6]),
+            "created_at": row[7],
+        }
+        for row in rows
+    ]
+
+
+def _validate_dict_list(raw: Any, label: str) -> list[dict[str, Any]]:
+    if not isinstance(raw, list) or not all(isinstance(entry, dict) for entry in raw):
+        raise ValueError(f"{label} trong bản sao không hợp lệ.")
+    copied = deepcopy(raw)
+    try:
+        json.dumps(copied, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} trong bản sao chứa dữ liệu không hợp lệ.") from None
+    return copied
+
+
+def _insert_chat_turn_row(
+    db: sqlite3.Connection,
+    owner_id: str,
+    rec: tuple[str, str, str, str, list[dict[str, Any]], list[dict[str, Any]], bool, float],
+) -> None:
+    (
+        turn_id,
+        target_exam_id,
+        user_text,
+        assistant_message,
+        final_selected,
+        final_citations,
+        missing_evidence,
+        created_val,
+    ) = rec
+    db.execute(
+        """
+        INSERT INTO notebook_chat_turns (
+            turn_id, owner_id, exam_id, user_text, assistant_message,
+            selected_sources_json, citations_json, missing_evidence, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            turn_id,
+            owner_id,
+            target_exam_id,
+            user_text,
+            assistant_message,
+            json.dumps(final_selected, ensure_ascii=False),
+            json.dumps(final_citations, ensure_ascii=False),
+            1 if missing_evidence else 0,
+            created_val,
+        ),
+    )
+
+
+def validate_and_restore_chat_turns(
+    db: sqlite3.Connection,
+    owner_id: str,
+    raw_items: Any,
+    *,
+    valid_exam_ids: Collection[str] | None = None,
+    exam_id_remap: Mapping[str, str] | None = None,
+    file_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
+    replace_owner: bool = False,
+    dry_run: bool = False,
+) -> int:
+    """Kiểm tra chặt và khôi phục bảng `notebook_chat_turns` trong transaction sao lưu."""
+    if raw_items is None:
+        if replace_owner and not dry_run:
+            ensure_chat_turns_schema(db)
+            db.execute("DELETE FROM notebook_chat_turns WHERE owner_id = ?", (owner_id,))
+        return 0
+    if not isinstance(raw_items, list) or len(raw_items) > MAX_RESTORE_CHAT_TURNS:
+        raise ValueError("Danh sách lịch sử hỏi đáp nguồn trong bản sao không hợp lệ.")
+
+    seen_pairs: set[tuple[str, str]] = set()
+    validated_items: list[
+        tuple[str, str, str, str, list[dict[str, Any]], list[dict[str, Any]], bool, float]
+    ] = []
+
+    for item in raw_items:
+        if not isinstance(item, dict):
+            raise ValueError("Mục lịch sử hỏi đáp nguồn trong bản sao không đúng cấu trúc.")
+        raw_turn_id = item["turn_id"] if "turn_id" in item else item.get("turnId")
+        if (
+            not isinstance(raw_turn_id, str)
+            or not raw_turn_id.strip()
+            or len(raw_turn_id) > 128
+            or len(raw_turn_id.strip()) > 128
+        ):
+            raise ValueError("Mã lượt hỏi đáp nguồn trong bản sao không hợp lệ.")
+        turn_id = raw_turn_id.strip()
+
+        raw_exam_id = item["exam_id"] if "exam_id" in item else item.get("examId")
+        if not isinstance(raw_exam_id, str) or not raw_exam_id.strip() or len(raw_exam_id) > 128:
+            raise ValueError("Mã đề của lượt hỏi đáp nguồn trong bản sao không hợp lệ.")
+        exam_id = raw_exam_id.strip()
+
+        pair = (exam_id, turn_id)
+        if pair in seen_pairs:
+            raise ValueError(
+                "Lịch sử hỏi đáp nguồn trong bản sao bị trùng mã lượt trong cùng một đề."
+            )
+        seen_pairs.add(pair)
+
+        raw_user_text = item["user_text"] if "user_text" in item else item.get("userText")
+        if (
+            not isinstance(raw_user_text, str)
+            or not raw_user_text.strip()
+            or len(raw_user_text) > 20000
+        ):
+            raise ValueError("Câu hỏi của lượt hỏi đáp nguồn trong bản sao không hợp lệ.")
+
+        raw_assistant = (
+            item["assistant_message"]
+            if "assistant_message" in item
+            else item.get("assistantMessage")
+        )
+        if (
+            not isinstance(raw_assistant, str)
+            or not raw_assistant.strip()
+            or len(raw_assistant) > 60000
+        ):
+            raise ValueError("Nội dung trả lời của lượt hỏi đáp nguồn trong bản sao không hợp lệ.")
+
+        raw_selected = (
+            item["selected_sources"] if "selected_sources" in item else item.get("selectedSources")
+        )
+        selected_sources = _validate_dict_list(raw_selected, "Nguồn chọn của lượt hỏi đáp")
+        citations = _validate_dict_list(item.get("citations"), "Trích dẫn của lượt hỏi đáp")
+
+        raw_missing = (
+            item["missing_evidence"] if "missing_evidence" in item else item.get("missingEvidence")
+        )
+        if type(raw_missing) is not bool:
+            raise ValueError("Trạng thái thiếu bằng chứng trong bản sao phải là kiểu bool.")
+
+        raw_created = item["created_at"] if "created_at" in item else item.get("createdAt")
+        if (
+            isinstance(raw_created, bool)
+            or not isinstance(raw_created, (int, float))
+            or not math.isfinite(float(raw_created))
+            or float(raw_created) <= 0
+        ):
+            raise ValueError("Mốc thời gian của lượt hỏi đáp nguồn trong bản sao không hợp lệ.")
+
+        validated_items.append(
+            (
+                turn_id,
+                exam_id,
+                raw_user_text,
+                raw_assistant,
+                selected_sources,
+                citations,
+                raw_missing,
+                float(raw_created),
+            )
+        )
+
+    skipped_set = set(skipped_exam_ids or ())
+    remap_exams = dict(exam_id_remap or {})
+    remap_files = dict(file_remap or {})
+    target_pairs: set[tuple[str, str]] = set()
+    prepared: list[
+        tuple[str, str, str, str, list[dict[str, Any]], list[dict[str, Any]], bool, float]
+    ] = []
+
+    for (
+        turn_id,
+        exam_id,
+        user_text,
+        assistant_message,
+        selected_sources,
+        citations,
+        missing_evidence,
+        created_val,
+    ) in validated_items:
+        if exam_id in skipped_set:
+            continue
+        target_exam_id = remap_exams.get(exam_id, exam_id)
+        if valid_exam_ids is not None and target_exam_id not in valid_exam_ids:
+            raise ValueError("Lịch sử hỏi đáp nguồn trong bản sao trỏ tới mã đề không tồn tại.")
+        target_pair = (target_exam_id, turn_id)
+        if target_pair in target_pairs:
+            raise ValueError("Lịch sử hỏi đáp nguồn trong bản sao bị trùng sau ánh xạ mã đề.")
+        target_pairs.add(target_pair)
+        final_selected = deepcopy(selected_sources)
+        final_citations = deepcopy(citations)
+        if remap_files:
+            remap_file_ids_in_value(final_selected, remap_files)
+            remap_file_ids_in_value(final_citations, remap_files)
+        prepared.append(
+            (
+                turn_id,
+                target_exam_id,
+                user_text,
+                assistant_message,
+                final_selected,
+                final_citations,
+                missing_evidence,
+                created_val,
+            )
+        )
+
+    ensure_chat_turns_schema(db)
+    if replace_owner:
+        if not dry_run:
+            db.execute("DELETE FROM notebook_chat_turns WHERE owner_id = ?", (owner_id,))
+            for rec in prepared:
+                _insert_chat_turn_row(db, owner_id, rec)
+        return len(prepared)
+
+    to_insert: list[
+        tuple[str, str, str, str, list[dict[str, Any]], list[dict[str, Any]], bool, float]
+    ] = []
+    for rec in prepared:
+        (
+            turn_id,
+            target_exam_id,
+            user_text,
+            assistant_message,
+            final_selected,
+            final_citations,
+            missing_evidence,
+            created_val,
+        ) = rec
+        existing = db.execute(
+            """
+            SELECT user_text, assistant_message, selected_sources_json,
+                   citations_json, missing_evidence, created_at
+            FROM notebook_chat_turns
+            WHERE owner_id = ? AND exam_id = ? AND turn_id = ?
+            """,
+            (owner_id, target_exam_id, turn_id),
+        ).fetchone()
+        if existing is not None:
+            same = (
+                existing[0] == user_text
+                and existing[1] == assistant_message
+                and json.loads(existing[2]) == final_selected
+                and json.loads(existing[3]) == final_citations
+                and bool(existing[4]) is missing_evidence
+                and abs(float(existing[5]) - created_val) < 1e-6
+            )
+            if not same:
+                raise ValueError(
+                    "Lịch sử hỏi đáp nguồn trùng mã với bản khác trong kho đích. Chưa thay dữ liệu."
+                )
+        else:
+            to_insert.append(rec)
+
+    if not dry_run:
+        for rec in to_insert:
+            _insert_chat_turn_row(db, owner_id, rec)
+    return len(prepared)
