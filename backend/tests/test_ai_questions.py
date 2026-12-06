@@ -7,7 +7,12 @@ import httpx
 import pytest
 
 from mach_backend.ai_contract import AIError
-from mach_backend.ai_questions import CheckJob, GenerateJob
+from mach_backend.ai_questions import (
+    CheckJob,
+    GenerateJob,
+    require_solution_schema,
+    validate_generation,
+)
 from mach_backend.ai_service import OLLAMA_CHAT, OllamaProvider, check_question, propose_exam
 
 FIXTURE = json.loads(
@@ -84,6 +89,34 @@ def check():
         "uncertain": False,
         "evidence": [EVIDENCE],
     }
+
+
+def test_new_generation_requires_detailed_solutions_and_keeps_legacy_readable(generation):
+    legacy_job, payload = generation
+    validate_generation(legacy_job, json.dumps(payload))
+    job = legacy_job.model_copy(update={"requireDetailedSolutions": True})
+    with pytest.raises(AIError) as error:
+        validate_generation(job, json.dumps(payload))
+    assert error.value.code == "missing_solution"
+    for question in payload["questions"]:
+        question["solutionSteps"] = [
+            "Đọc giả thiết và xác định dữ kiện cần dùng.",
+            "Áp dụng phương pháp để tìm kết quả trung gian.",
+            "Đối chiếu kết quả và kết luận đáp án.",
+        ]
+    result = validate_generation(job, json.dumps(payload))
+    assert all(len(q.solutionSteps) == 3 for q in result.questions)
+    payload["questions"][0]["solutionSteps"] = ["Cùng nội dung.", "Cùng nội dung."]
+    with pytest.raises(AIError, match="khác nhau"):
+        validate_generation(job, json.dumps(payload))
+
+
+def test_ai_schema_requires_steps_but_storage_model_remains_compatible():
+    from mach_backend.ai_questions import GeneratedQuestion
+
+    schema = require_solution_schema(GeneratedQuestion.model_json_schema())
+    assert "solutionSteps" in schema["required"]
+    assert schema["properties"]["solutionSteps"]["minItems"] == 2
 
 
 async def current(_job):

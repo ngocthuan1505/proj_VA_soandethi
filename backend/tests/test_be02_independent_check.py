@@ -556,6 +556,11 @@ def test_be02_auto_create_blind_solve_classifies_essay_unsure_short_and_wrong_mc
                             ],
                         }
                     )
+            for question in out_qs:
+                question["solutionSteps"] = [
+                    "Xác định dữ kiện và yêu cầu từ đề: " + question["stem"],
+                    "Áp dụng phép tính rồi đối chiếu đáp án: " + question["explanation"],
+                ]
             return {"model": DEFAULT_AGY_FAST_MODEL, "content": json.dumps({"questions": out_qs})}
         if purpose == M06_BLIND_SOLVE:
             b_payload = json.loads(body["messages"][1]["content"])

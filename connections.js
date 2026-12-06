@@ -97,7 +97,7 @@ export function connectionFormData(form){
     ...(hasWorkspaceConsent?{workspaceAiConsent:fd.has('workspace-ai-consent')}:{}),
    },
   }:{}),
-  search:{provider:fd.get('search-provider'),url:fd.get('search-url'),key:fd.get('search-key')},
+  ...(fd.has('search-provider')?{search:{provider:fd.get('search-provider'),url:fd.get('search-url'),key:fd.get('search-key')}}:{}),
  };
 }
 
@@ -120,7 +120,7 @@ export function renderRoleRoutingTableHTML(config={},health=null){
  const agyFast=fr.agyFastModel||DEFAULT_AGY_FAST_MODEL;
  const dsMain=d.model||'deepseek-chat';
  const dsReason=d.reasonerModel||'deepseek-reasoner';
- const gemMain=g.model||'gemini-2.5-flash';
+ const gemMain=g.model||'gemini-3.6-flash';
  const ollMain=oll.model||'qwen3:4b';
  const cooldownBadge=families=>{
   for(const f of families){
@@ -264,13 +264,13 @@ function pocConnectionSettings(config){
    <div class="router-tier-badge"><b>DeepSeek / Cổng API riêng</b><span>${d.hasKey?'Đã nạp khóa':'Chưa nạp khóa'} · Trần $${d.sessionLimitUsd??0.50}/phiên · $${d.totalLimitUsd??5.00}/tổng</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="deepseek">Thử kênh</button><span id="provider-test-status-deepseek" class="hint"></span></div></div>
    <div class="router-tier-badge"><b>Ollama trên máy</b><span>Dự phòng ngoại tuyến (${esc(config.ollama?.model||'qwen3:4b')})</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="ollama">Khám phá &amp; thử</button><span id="provider-test-status-ollama" class="hint"></span></div></div>
   </div>
-  <details class="poc-advanced" style="margin-top:10px"><summary>Cấu hình định tuyến &amp; thông số nâng cao</summary><p class="hint">Tự động chuyển kênh dự phòng &amp; phân công kênh theo từng tác vụ.</p><label class="fixed-timeout-label">Thời gian chờ tối đa (giây · tối đa 7200s)<input type="number" name="fixed-timeout-seconds" min="30" max="7200" value="${timeoutSeconds}"></label><div id="role-routing-host">${renderRoleRoutingTableHTML(config)}</div></details>
+  <details class="poc-advanced" style="margin-top:10px"><summary>Thông số kỹ thuật: phân công kênh &amp; tự động chuyển kênh dự phòng</summary><div id="role-routing-host">${renderRoleRoutingTableHTML(config)}</div></details>
  </section>
  <details class="poc-key-vault" ${fr.vaultOpen?'open':''}><summary>Tầng 2 · Quản lý khóa xoay vòng, Cổng riêng, AGY CLI &amp; Ollama</summary>
   <p class="hint">Cài một lần, mã hóa an toàn trên Windows. Thầy cô có thể chọn kênh ưu tiên và thử từng kết nối riêng biệt.</p>
   <div class="grid2 poc-routes"><label>Kênh soạn và sửa đề<select name="route-generate">${providers(selected)}</select></label><label>Kênh kiểm tra lại<select name="route-check">${providers(check)}</select></label></div>
   <section class="settings-section" data-poc-provider="ollama" ${selected!=='ollama'&&check!=='ollama'?'hidden':''}><div class="row space"><h3>Ollama trên máy (tự khám phá mô hình)</h3><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="ollama">Tự khám phá mô hình</button></div><p class="hint">Dùng mô hình chạy ngoại tuyến tại máy. Dữ liệu không rời khỏi máy tính.</p><input type="hidden" name="ollama-url" value="http://127.0.0.1:11434"><div class="grid2"><label>Mô hình soạn đề<input name="ollama-model" list="ollama-models-list" value="${esc(config.ollama?.model||'')}" spellcheck="false" autocomplete="off"></label><label>Mô hình kiểm đề<input name="ollama-check-model" list="ollama-models-list" value="${esc(config.ollama?.checkModel||config.ollama?.model||'')}" spellcheck="false" autocomplete="off"></label></div><datalist id="ollama-models-list"></datalist><div id="ollama-discovered-models" class="buttons" style="margin-top:6px"></div></section>
-  <section class="settings-section" data-poc-provider="gemini" ${selected!=='gemini'&&check!=='gemini'?'hidden':''}><div class="row space"><h3>Gemini Developer API</h3><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="gemini">Thử kênh Gemini</button></div><p class="hint">Ngữ liệu sẽ được gửi đến Google. Chọn nguồn tự soạn hoặc tài liệu được phép chia sẻ.</p><input type="hidden" name="gemini-url" value="https://generativelanguage.googleapis.com/v1beta">
+  <section class="settings-section" data-poc-provider="gemini"><div class="row space"><h3>Gemini Developer API</h3><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="gemini">Thử kênh Gemini</button></div><p class="hint">Ngữ liệu sẽ được gửi đến Google. Chọn nguồn tự soạn hoặc tài liệu được phép chia sẻ.</p><input type="hidden" name="gemini-url" value="https://generativelanguage.googleapis.com/v1beta">
   <div class="grid2"><label>Mô hình soạn đề<select name="gemini-model">${models(g.model)}</select></label><label>Mô hình kiểm đề<select name="gemini-check-model">${models(g.checkModel||g.model)}</select></label></div>
   <label>Khóa Google AI Studio chính<input name="gemini-key" type="password" autocomplete="off" placeholder="${g.hasKey?(config.persistence?.saved?'Đã lưu mã hóa trên máy — để trống để giữ':'Đã có khóa trong phiên — để trống để giữ'):'Nhập khóa Google AI Studio…'}"></label>
   <details class="poc-backup" ${g.hasBackupKey||extraCount?'open':''}><summary>${g.hasBackupKey?'Khóa dự phòng đã kết nối':'Thêm khóa API dự phòng'} <span>Không bắt buộc</span></summary><label>Khóa API dự phòng<input name="gemini-backup-key" type="password" autocomplete="off" placeholder="${g.hasBackupKey?'Đã có key dự phòng — để trống để giữ':'Nhập khóa của dự án thứ hai…'}"></label><label>Khóa Google AI Studio bổ sung (mỗi dòng một khóa)<textarea name="gemini-extra-keys" rows="3" spellcheck="false" autocomplete="off" placeholder="${extraCount?`Đã có ${extraCount} khóa bổ sung — để trống để giữ`:'Dán các khóa Google AI Studio theo thứ tự muốn thử'}"></textarea></label><label class="consent"><input type="checkbox" name="gemini-clear-extra-keys"> Xóa các khóa Gemini bổ sung</label><p class="hint">App thử khóa chính, dự phòng rồi các khóa bổ sung ở cùng mô hình. Nhiều khóa chung một project dùng chung hạn mức Google.</p></details>
@@ -307,7 +307,7 @@ function pocConnectionSettings(config){
     </div>
    </details>
   </section>
-  <details class="poc-advanced"><summary>Giới hạn lượt gọi &amp; Xóa khóa nhanh</summary><div class="grid2"><label>Số lượt gọi tối đa<input type="number" name="max-model-calls" min="4" max="64" required value="${config.runBudget?.maxModelCalls||24}"></label><label>Thời gian tối đa (giây)<input type="number" name="run-timeout" min="30" max="900" required value="${config.runBudget?.timeoutSeconds||900}"></label></div><div data-poc-provider="gemini" ${selected!=='gemini'&&check!=='gemini'?'hidden':''}><label class="consent"><input type="checkbox" name="gemini-clear-backup-key"> Xóa khóa dự phòng</label><label class="consent"><input type="checkbox" name="gemini-clear-key"> Xóa khóa chính</label></div></details>
+  <details class="poc-advanced"><summary>Giới hạn lượt gọi &amp; Xóa khóa nhanh</summary><div class="grid2"><label>Số lượt gọi tối đa<input type="number" name="max-model-calls" min="4" max="64" required value="${config.runBudget?.maxModelCalls||24}"></label><label>Thời gian tối đa (giây)<input type="number" name="run-timeout" min="30" max="900" required value="${config.runBudget?.timeoutSeconds||900}"></label></div><div data-poc-provider="gemini"><label class="consent"><input type="checkbox" name="gemini-clear-backup-key"> Xóa khóa dự phòng</label><label class="consent"><input type="checkbox" name="gemini-clear-key"> Xóa khóa chính</label></div></details>
  </details>
  <label class="consent poc-remember"><input type="checkbox" name="poc-save-local" ${config.saveLocally?'checked':''} ${config.persistence?.available?'':'disabled'}> Ghi nhớ cấu hình mã hóa trên máy này</label><p class="hint">${config.persistence?.available?'Windows mã hóa an toàn cho tài khoản hiện tại. Khóa không nằm trong đề thi hoặc tệp sao lưu.':'Máy chưa bật kho mã hóa; khóa chỉ giữ trong phiên làm việc hiện tại.'}</p>${config.persistence?.warning?`<p role="alert">${esc(config.persistence.warning)}</p>`:''}
  <div class="modal-foot"><span class="poc-save-note">Lưu xong có thể bấm Thử kênh để kiểm tra kết nối thật.</span><button class="primary" type="submit">Lưu kết nối</button></div></form>`;
@@ -316,5 +316,5 @@ function pocConnectionSettings(config){
 export function refreshPocConnections(form){
  if(!form?.elements.namedItem('poc-connection'))return;
  const used=['route-generate','route-check'].map(name=>form.elements.namedItem(name).value);
- form.querySelectorAll('[data-poc-provider]').forEach(section=>section.hidden=!used.includes(section.dataset.pocProvider));
+ form.querySelectorAll('[data-poc-provider]').forEach(section=>section.hidden=section.dataset.pocProvider!=='gemini'&&!used.includes(section.dataset.pocProvider));
 }

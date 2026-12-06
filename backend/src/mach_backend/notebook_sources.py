@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import html
 import json
@@ -16,8 +17,8 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
-from mach_backend.local_documents import extract_text
-from mach_backend.web_sources import _fetch, public_url, read_web
+from mach_backend.local_documents import extract_text, pdf_pages
+from mach_backend.web_sources import _fetch, _PageText, public_url
 
 MAX_SOURCE_CHARS = 100_000
 MAX_CAPTION_BYTES = 2 * 1024 * 1024
@@ -215,7 +216,8 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
             suffix = suffix_by_type.get(media_type, "")
             if not suffix:
                 raise HTTPException(415, "Tệp Google Drive cần là PDF, Word, Excel hoặc văn bản.")
-            extracted = extract_text(
+            extracted = await asyncio.to_thread(
+                extract_text,
                 f"nguon{suffix}",
                 "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
                 keep_scan=True,
@@ -233,6 +235,7 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
             "pages": pages,
             "fetchedAt": datetime.now(UTC).isoformat(),
             "resolvedUrl": str(final_url),
+            "contentType": media_type,
         }
     suffix = Path(url.path).suffix.casefold()
     extension_map = {
@@ -244,14 +247,19 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
         ".csv": ".txt",
     }
     if suffix in extension_map:
-        final_url, content_type, body = await _fetch(url)
+        final_url, content_type, body = await _fetch(url, max_body=50 * 1024 * 1024)
         media_type = content_type.partition(";")[0].strip().casefold()
         if media_type in {"text/html", "application/xhtml+xml"}:
             raise HTTPException(415, "Link này dẫn tới trang web thay vì tệp tải xuống.")
-        extracted = extract_text(
-            f"nguon{extension_map[suffix]}",
-            "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
-            keep_scan=True,
+        extracted = (
+            {"pages": await asyncio.to_thread(pdf_pages, body, max_pages=600)}
+            if suffix == ".pdf"
+            else await asyncio.to_thread(
+                extract_text,
+                f"nguon{extension_map[suffix]}",
+                "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
+                keep_scan=True,
+            )
         )
         pages = extracted["pages"]
         if not any(str(page.get("text", "")).strip() for page in pages):
@@ -263,10 +271,39 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
             "pages": pages,
             "fetchedAt": datetime.now(UTC).isoformat(),
             "resolvedUrl": str(final_url),
+            "contentType": media_type,
         }
-    data = await read_web(str(url), consent)
+    final_url, content_type, body = await _fetch(url, max_body=50 * 1024 * 1024)
+    media_type = content_type.partition(";")[0].strip().casefold()
+    title = final_url.host or "Nguồn web"
+    if media_type == "application/pdf" or body.startswith(b"%PDF-"):
+        pages = await asyncio.to_thread(pdf_pages, body, max_pages=600)
+        if not any(str(page.get("text", "")).strip() for page in pages):
+            raise HTTPException(422, "Tệp chưa có lớp chữ đọc được; hãy OCR hoặc dán nội dung.")
+        return {
+            "url": str(final_url),
+            "title": Path(final_url.path).name or title,
+            "sourceType": "web_file",
+            "contentType": "application/pdf",
+            "pages": pages,
+            "fetchedAt": datetime.now(UTC).isoformat(),
+        }
+    text = httpx.Response(200, headers={"content-type": content_type}, content=body).text
+    if media_type in {"text/html", "application/xhtml+xml"}:
+        page = _PageText()
+        page.feed(text)
+        title = " ".join("".join(page.title).split()) or title
+        text = "\n".join(" ".join(line.split()) for line in "".join(page.text).splitlines())
+    elif media_type not in {"text/plain", "text/markdown"}:
+        raise HTTPException(415, "Nguồn chưa có định dạng văn bản hoặc PDF đọc được.")
+    text = text[:MAX_SOURCE_CHARS].strip()
+    if not text:
+        raise HTTPException(422, "Nguồn chưa có nội dung đọc được.")
     return {
-        **data,
+        "url": str(final_url),
+        "title": title,
+        "text": text,
         "sourceType": "web",
-        "pages": [{"number": 1, "title": data["title"], "text": data["text"]}],
+        "pages": [{"number": 1, "title": title, "text": text}],
+        "fetchedAt": datetime.now(UTC).isoformat(),
     }

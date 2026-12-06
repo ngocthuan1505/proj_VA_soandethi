@@ -251,12 +251,6 @@ function ensureCommandPaletteStyles() {
       #${INPUT_ID} { font-size: 14px; }
       #${PALETTE_ID} .cmd-palette-panel { max-height: min(78dvh, 560px); }
     }
-    @media (max-width: 480px) {
-      #${PALETTE_ID} { padding: clamp(20px, 6vh, 64px) 8px 16px; }
-      #${PALETTE_ID} .cmd-palette-panel { width: calc(100vw - 16px); }
-      #${PALETTE_ID} .cmd-palette-head { gap: 8px; padding: 10px 10px; }
-      #${INPUT_ID} { font-size: 13px; }
-    }
   `;
   document.head.appendChild(style);
 }

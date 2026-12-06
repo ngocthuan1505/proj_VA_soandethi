@@ -458,6 +458,11 @@ def test_be06_same_family_fallback_flag_and_mismatch_in_issue_report(tmp_path) -
                             "rubric": [{"text": "Giải đúng", "points": pts}],
                         }
                     )
+            for question in qs_out:
+                question["solutionSteps"] = [
+                    "Xác định dữ kiện và yêu cầu từ đề: " + question["stem"],
+                    "Áp dụng phép tính rồi đối chiếu đáp án: " + question["explanation"],
+                ]
             return {
                 "providerFamily": "deepseek_chat" if is_hard else "agy_fast",
                 "model": "deepseek-v4.1-flash" if is_hard else "gemini-4-hydrogen-medium",

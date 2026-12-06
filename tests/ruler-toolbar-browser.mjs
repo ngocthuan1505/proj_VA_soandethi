@@ -33,7 +33,8 @@ try {
   assert.ok(Math.abs(g.left)<1.5&&Math.abs(g.right)<1.5,label+': ruler alignment '+JSON.stringify(g));assert.ok(g.labels>4);assert.equal(g.clipped,false,label+': clipped numbers');assert.equal(g.overlap,false,label+': numbers on tick lines');for(const icon of g.icons){assert.ok(Math.abs(icon.dx)<1);assert.ok(Math.abs(icon.dy)<=2.5);assert.equal(icon.w,18);assert.equal(icon.h,18);}
   console.log('PASS',label);
  };
- for(const width of [1440,1260,900]){
+ for(const width of [1440,1260,900,390]){
+  if (process.env.QA_DESKTOP_ONLY === '1' && width === 390) continue;
   await page.setViewportSize({width,height:900});await check(width+'px fit');
   await ai.click();await check(width+'px AI open');await close.click();
   await page.locator('#zoom').selectOption('100');await check(width+'px 100%');

@@ -523,6 +523,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     const openQuestionMeta = async (qid) => {
       const card = page.locator(`#q-${qid}`);
       await card.scrollIntoViewIfNeeded();
+      await page.locator('.sidebar [data-action="tab"][data-tab="outline"]').click();
       await page.locator(`.outline-item[data-id="${qid}"]`).click();
       await page.locator('.menu-button[data-menu="edit"]').click();
       await page.locator('.document-menu [data-action="question-meta"]').click();
@@ -669,7 +670,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     await page.locator('header [data-action="export"]').click();
     await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor();
     assert.match(await page.locator('#export-preflight-panel').textContent(), /Dự kiến Letter ngang/);
-    await page.keyboard.press('Escape');
+    await page.locator('#dialog .modal-head [data-action="close"]').click();
     await page.locator('#dialog').waitFor({state: 'hidden'});
 
     // 5. Ctrl+H giữ lệnh LaTeX khi tìm chữ thường

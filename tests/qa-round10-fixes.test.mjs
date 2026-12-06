@@ -78,6 +78,7 @@ test('Round 10 Chrome + FastAPI: ma trận không NaN/lặp cảnh báo, Priorit
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto(`${base}/#workspace`, {waitUntil: 'domcontentloaded'});
+    await page.locator('.sidebar .tabs [data-action="tab"]').first().click();
     await page.locator('.sidebar .outline-item .outline-title').first().waitFor({state: 'visible'});
 
     // 4a. Mục lục trái 2 dòng: hiển thị cả "(0,25đ) · " và thân câu

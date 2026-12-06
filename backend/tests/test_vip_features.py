@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import subprocess
 import time
-from pathlib import Path
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
@@ -744,17 +741,16 @@ def test_omr_sheet_html_zero_leakage_teacher_shading_and_pdf_export(tmp_path, mo
         assert '<td class="write-cell">,</td>' in tea_html
         assert '<td class="write-cell">5</td>' in tea_html
 
-        # 3. Xuất PDF qua Chrome headless (mock subprocess để test chạy nhanh độc lập máy)
+        # 3. Mock adapter PDF để kiểm hợp đồng HTTP độc lập browser.
         monkeypatch.setattr("mach_backend.omr_sheet.chrome_path", lambda: "/usr/bin/chromium")
-        calls: list[list[str]] = []
+        calls = []
 
-        def fake_pdf_run(args, **_kwargs):
-            calls.append(list(args))
-            pdf_arg = next(a for a in args if a.startswith("--print-to-pdf="))
-            Path(pdf_arg.split("=", 1)[1]).write_bytes(b"%PDF-1.4\n%OMR-OK\n")
-            return SimpleNamespace(returncode=0)
+        def fake_pdf_run(chrome, source, target):
+            calls.append((chrome, source))
+            assert source.is_file()
+            target.write_bytes(b"%PDF-1.4\n%OMR-OK\n")
 
-        monkeypatch.setattr("mach_backend.omr_sheet.subprocess.run", fake_pdf_run)
+        monkeypatch.setattr("mach_backend.omr_sheet.print_local_pdf", fake_pdf_run)
         pdf_res = client.post(
             "/api/exports/omr-sheet",
             json={"exam": exam, "teacher": False, "variantCode": "101", "format": "pdf"},
@@ -763,8 +759,7 @@ def test_omr_sheet_html_zero_leakage_teacher_shading_and_pdf_export(tmp_path, mo
         pdf_data = pdf_res.json()
         assert pdf_data["name"].endswith(".pdf")
         assert len(calls) == 1
-        assert "--host-resolver-rules=MAP * ~NOTFOUND" in calls[0]
-        assert "--no-proxy-server" in calls[0]
+        assert not calls[0][1].exists()
         dl_pdf = client.get(pdf_data["downloadUrl"])
         assert dl_pdf.status_code == 200
         assert dl_pdf.content.startswith(b"%PDF-1.4")
@@ -778,27 +773,25 @@ def test_omr_sheet_html_zero_leakage_teacher_shading_and_pdf_export(tmp_path, mo
         assert no_chrome.status_code == 409
         assert no_chrome.json()["code"] == "pdf_unavailable"
 
-        # 5. Nếu Chrome thất bại lần đầu trên Linux -> tự thử lại với --no-sandbox
-        monkeypatch.setattr("mach_backend.omr_sheet.os", SimpleNamespace(name="posix"))
+        # 5. PDF thất bại không để tệp đầu ra dở dang lại cho người tải.
+        from mach_backend.ai_contract import AIError
+
         monkeypatch.setattr("mach_backend.omr_sheet.chrome_path", lambda: "/usr/bin/chromium")
-        retry_calls: list[list[str]] = []
+        failed_outputs = []
 
-        def retry_pdf_run(args, **_kwargs):
-            retry_calls.append(list(args))
-            if len(retry_calls) == 1:
-                raise subprocess.CalledProcessError(1, args)
-            pdf_arg = next(a for a in args if a.startswith("--print-to-pdf="))
-            Path(pdf_arg.split("=", 1)[1]).write_bytes(b"%PDF-1.4\n%OMR-LINUX-RETRY\n")
-            return SimpleNamespace(returncode=0)
+        def fail_pdf(_chrome, _source, target):
+            target.write_bytes(b"partial")
+            failed_outputs.append(target)
+            raise AIError("export_failed", "fixture browser failed")
 
-        monkeypatch.setattr("mach_backend.omr_sheet.subprocess.run", retry_pdf_run)
-        linux_pdf = client.post(
+        monkeypatch.setattr("mach_backend.omr_sheet.print_local_pdf", fail_pdf)
+        failed = client.post(
             "/api/exports/omr-sheet",
             json={"exam": exam, "teacher": True, "variantCode": "101", "format": "pdf"},
         )
-        assert linux_pdf.status_code == 200, linux_pdf.text
-        assert len(retry_calls) == 2
-        assert "--no-sandbox" in retry_calls[1]
+        assert failed.status_code == 409
+        assert failed.json()["code"] == "export_failed"
+        assert len(failed_outputs) == 1 and not failed_outputs[0].exists()
 
 
 def test_exam_analytics_two_track_choice_group_effective_points():
@@ -844,3 +837,39 @@ def test_exam_analytics_two_track_choice_group_effective_points():
     assert report["totalPoints"] == 10.0
     assert report["pointsDelta"] == 0.0
     assert not any(issue["code"] == "points_mismatch" for issue in report["issues"])
+
+
+def test_question_bank_clone_remaps_rich_solution_steps(tmp_path):
+    app = create_app(tmp_path)
+    question = _rich_question_fixture()
+    step_id = str(uuid4())
+    question["blockIds"]["solutionSteps"] = step_id
+    question["solutionSteps"] = ["Bước 1: x = 1"]
+    question["solutionStepsDoc"] = {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "attrs": {"id": step_id},
+                "content": [{"type": "text", "text": "Bước 1: x = 1", "marks": [{"type": "bold"}]}],
+            }
+        ],
+    }
+    with TestClient(app, headers=ORIGIN) as client:
+        created = client.post("/api/question-bank", json={"subject": "Toán", "question": question})
+        assert created.status_code == 201
+        item_id = created.json()["item"]["id"]
+        clones = []
+        for _ in range(2):
+            response = client.post(f"/api/question-bank/{item_id}/clone")
+            assert response.status_code == 200
+            clone = response.json()["question"]
+            paragraph = clone["solutionStepsDoc"]["content"][0]
+            assert paragraph["attrs"]["id"] != step_id
+            assert paragraph["attrs"]["id"] == clone["blockIds"]["solutionSteps"]
+            assert paragraph["content"] == question["solutionStepsDoc"]["content"][0]["content"]
+            assert clone["solutionSteps"] == question["solutionSteps"]
+            clones.append(clone)
+        assert clones[0]["blockIds"]["solutionSteps"] != clones[1]["blockIds"]["solutionSteps"]
+        original = client.get("/api/question-bank").json()["items"][0]["question"]
+        assert original["solutionStepsDoc"] == question["solutionStepsDoc"]

@@ -547,6 +547,9 @@ def _build_default_patch_router(
     reviewer_cfg = getattr(provider, "reviewer_config", {}) or {}
     review_provider = reviewer_cfg.get("provider") or getattr(provider, "provider_name", "")
     agy_only_all = getattr(provider, "provider_name", "") == "agy" and review_provider == "agy"
+    enabled = getattr(provider, "enabled_ai_providers", None)
+    if enabled is not None:
+        agy_only_all = set(enabled) == {"agy"}
     explicit_single_gemini = (
         getattr(provider, "provider_name", "") == "gemini"
         and not getattr(provider, "agy_available", False)
