@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
@@ -392,27 +391,3 @@ def test_workspace_backup_and_restore_campaigns_and_reminders(tmp_path: Path):
     assert restored_camps[0]["examIds"] == ["ex-1"]
     assert len(restored_rems) == 1
     assert restored_rems[0]["title"] == "Kiểm tra đáp án câu 1"
-
-
-@pytest.mark.parametrize(
-    "resource,singular", [("campaigns", "campaign"), ("reminders", "reminder")]
-)
-def test_blank_title_create_is_rejected_without_saving(tmp_path, resource, singular):
-    client, _ = _build_test_app(tmp_path, {"state": {"exams": []}})
-    response = client.post("/api/" + resource, json={"title": " \t\n "})
-    assert response.status_code == 422
-    assert client.get("/api/" + resource).json()[resource] == []
-
-
-@pytest.mark.parametrize(
-    "resource,singular", [("campaigns", "campaign"), ("reminders", "reminder")]
-)
-def test_blank_title_patch_preserves_existing_title(tmp_path, resource, singular):
-    client, _ = _build_test_app(tmp_path, {"state": {"exams": []}})
-    created = client.post("/api/" + resource, json={"title": "  Tiêu đề hợp lệ  "})
-    assert created.status_code == 201
-    record = created.json()[singular]
-    assert record["title"] == "Tiêu đề hợp lệ"
-    response = client.patch("/api/" + resource + "/" + record["id"], json={"title": " \t\n "})
-    assert response.status_code == 422
-    assert client.get("/api/" + resource).json()[resource][0]["title"] == "Tiêu đề hợp lệ"

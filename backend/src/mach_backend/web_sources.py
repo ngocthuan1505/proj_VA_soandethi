@@ -72,7 +72,7 @@ def _web_client() -> httpx.AsyncClient:
 
 
 async def _fetch(
-    url: httpx.URL, *, headers: dict[str, str] | None = None, max_body: int = MAX_BODY
+    url: httpx.URL, *, headers: dict[str, str] | None = None
 ) -> tuple[httpx.URL, str, bytes]:
     initial_origin = (url.scheme, url.raw_host, url.port)
     try:
@@ -105,7 +105,7 @@ async def _fetch(
                         raise HTTPException(502, "Nguồn web trả định dạng nén chưa hỗ trợ.")
                     body = bytearray()
                     async for chunk in response.aiter_bytes():
-                        if len(body) + len(chunk) > max_body:
+                        if len(body) + len(chunk) > MAX_BODY:
                             raise HTTPException(502, "Trang nguồn quá lớn.")
                         body.extend(chunk)
                     return url, response.headers.get("content-type", ""), bytes(body)

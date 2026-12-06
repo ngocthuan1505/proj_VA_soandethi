@@ -204,11 +204,6 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
                             "rubric": [{"text": "Giải đúng x = 5.", "points": pts}],
                         }
                     )
-            for question in qs:
-                question["solutionSteps"] = [
-                    "Xác định dữ kiện và yêu cầu từ đề: " + question["stem"],
-                    "Áp dụng phép tính rồi đối chiếu đáp án: " + question["explanation"],
-                ]
             return {
                 "providerFamily": "agy_fast",
                 "model": "gemini-4-hydrogen-medium",

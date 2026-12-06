@@ -661,8 +661,8 @@ test('t12 · V1#1, V1#6, V1#7, V1#8: FastAPI ES module, tách đề cũ UI, ki�
     // 8483b4a đã gỡ Phòng thi: các đường dẫn cũ của Phòng thi phải chuyển hướng 303 về /#home
     for (const retiredPath of ['/exam-rooms.js', '/assets/exam-room.js']) {
       const r = await fetch(`${base}${retiredPath}`, {redirect: 'manual'});
-      assert.equal(r.status,410,`${retiredPath} phải trả 410 sau khi gỡ Phòng thi`);
-      assert.equal(r.headers.get('location'),null);
+      assert.equal(r.status, 303, `${retiredPath} phải trả 303 sau khi gỡ Phòng thi`);
+      assert.equal(r.headers.get('location'), '/#home');
     }
 
     // Seed mixedExam có đủ câu 2..6 phương án + tài liệu nguồn cho V1#7 & V1#6
@@ -1243,11 +1243,28 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
 // ---------------------------------------------------------------------------
 // Suite 3: ExamRoom-5opt & V2#9 (Phòng thi online trộn E/F và chấm Trả lời ngắn 75% == 3/4)
 // ---------------------------------------------------------------------------
-test('t12 · Đường dẫn phòng thi đã gỡ trả 410 và không phục vụ HTML như JavaScript', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't12-retired-'));
-  const {proc, base} = await startBackend(await freePort(), dataDir);
-  const chrome=findChrome(),roomExam=JSON.parse(readFileSync(FIXTURE_PATH,'utf8')).mixedExam,pageErrors=[];
+test('t12 · ExamRoom-5opt & V2#9: Phòng thi online trộn 5-6 phương án và chấm "75%" == "3/4" qua Chrome UI', async (t) => {
+  const chrome = findChrome();
+  if (!existsSync(PYTHON_EXE) || !chrome) {
+    t.skip('Thiếu Python backend hoặc Chrome.');
+    return;
+  }
+  const fixture = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'));
+  const roomExam = hydrateExam(fixture.mixedExam, {approvedIndices: [0, 1, 2, 3, 4, 5, 6, 7, 8]});
+  // Giữ 7 câu đủ 4-6 PA + Đ/S + Trả lời ngắn (Q3..Q9 = 7,2 điểm) để đạt preflight phòng thi & chấm tự động 100%
+  roomExam.questions = roomExam.questions.slice(2, 9);
+  roomExam.docs = [{id: 'doc-r1', name: 'Nguồn chuẩn', kind: 'text', text: 'Tài liệu', sample: false}];
+  roomExam.questions.forEach((q) => {
+    q.source = {docId: 'doc-r1', location: 'Trang 1'};
+    q.approval = {version: q.v, status: 'approved', at: 1700000000100};
+  });
+
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't12-s3-'));
+  const port = await freePort();
+  const {proc, base} = await startBackend(port, dataDir);
   let browser;
+  const pageErrors = [];
+
   try {
     await fetch(`${base}/api/kv`, {
       method: 'PUT',
@@ -1263,7 +1280,7 @@ test('t12 · Đường dẫn phòng thi đã gỡ trả 410 và không phục v�
     await teacherPage.goto(base, {waitUntil: 'networkidle'});
     await teacherPage.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved');
 
-    // Sau quyết định gỡ Phòng thi (8483b4a/f4bc1b6): menu Công cụ không còn nút Phòng thi, API trả 410 và /phong-thi/ trả 410
+    // Sau quyết định gỡ Phòng thi (8483b4a/f4bc1b6): menu Công cụ không còn nút Phòng thi, API trả 410 và /phong-thi/ chuyển hướng 303
     await teacherPage.locator('[data-action="menu"][data-menu="tools"]').first().click();
     assert.equal(await teacherPage.locator('.document-menu [data-action="exam-rooms"]').count(), 0);
     await teacherPage.keyboard.press('Escape');
@@ -1278,8 +1295,8 @@ test('t12 · Đường dẫn phòng thi đã gỡ trả 410 và không phục v�
     assert.equal(apiBody.code, 'feature_removed');
 
     const studentRedirect = await fetch(`${base}/phong-thi/DEMO01`, {redirect: 'manual'});
-    assert.equal(studentRedirect.status,410);
-    assert.equal(studentRedirect.headers.get('location'),null);
+    assert.equal(studentRedirect.status, 303);
+    assert.equal(studentRedirect.headers.get('location'), '/#home');
 
     assert.deepEqual(pageErrors, []);
     await teacherPage.close();
@@ -1289,6 +1306,7 @@ test('t12 · Đường dẫn phòng thi đã gỡ trả 410 và không phục v�
     removeDirSafe(dataDir);
   }
 });
+
 // ---------------------------------------------------------------------------
 // Suite 4: Desktop Integration Acceptance (1280x720 & 1440x900) + 25-code Report
 // ---------------------------------------------------------------------------

@@ -337,8 +337,8 @@ function isHeaderProtected(el) {
   if (el.closest('.mvp-document')) return true;
   if (el.closest('.account-control')) return true;
   if (el.closest('.teaching-nav-menu')) return true;
-  if (el.closest('.teaching-nav') && !el.matches('details.teaching-nav')) return true;
-  if (el.matches('.account-control, .priority-more-btn, .proactive-bell-btn, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
+  if (el.closest('.teaching-nav')) return true;
+  if (el.matches('.account-control, .priority-more-btn, .teaching-nav, details.teaching-nav, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
     return true;
   }
   return false;
@@ -348,9 +348,11 @@ function getHeaderCandidates(header) {
   const rail = header.querySelector('.design-rail');
   const actions = header.querySelector('.header-actions');
   const orderedSelectors = [
-    '.design-rail > button[data-action="design-command"]',
+    '.header-actions > button.header-new-btn',
     '.header-actions > button[data-action="new"]',
     '.header-actions > button[data-action="share"]',
+    '.design-rail > button[data-action="design-command"]',
+    '.header-actions > button.proactive-bell-btn',
     '.design-rail > button[data-action="question-bank"]',
     '.design-rail > button[data-action="library"]',
     '.design-rail > button[data-action="design-workspace"]',
@@ -518,23 +520,9 @@ function relayoutHeader(header) {
   const moreBtn = ensureHeaderMoreButton(header);
   if (!moreBtn) return;
 
-  // Bàn soạn mobile dùng cùng menu Priority+ để dành chiều cao cho tài liệu.
+  // On mobile (<= 760px), CSS wraps header naturally; disable Priority+ hiding.
   if ((window.innerWidth || 0) <= 760) {
-    if (header.classList.contains('document-header')) {
-      const nodes = [...header.querySelectorAll(
-        '.design-rail, .header-actions > .cmd-trigger-btn, ' +
-        '.header-actions > [data-theme-toggle], .header-actions > .proactive-bell-btn, ' +
-        '.header-actions > [data-action="new"], .header-actions > [data-action="share"]',
-      )];
-      nodes.forEach((node) => { node.dataset.priorityHidden = 'header'; });
-      const count = nodes.reduce((total, node) => total + (
-        node.matches('button') ? 1 : node.querySelectorAll('button').length
-      ), 0);
-      moreBtn.hidden = count === 0;
-      setHeaderMoreCount(moreBtn, count);
-    } else {
-      moreBtn.hidden = true;
-    }
+    moreBtn.hidden = true;
     return;
   }
 
@@ -609,10 +597,11 @@ function getToolbarCandidates(toolbar) {
   const lastToHide = [];
   const overflowFallback = [];
   const colorFallback = [];
+  const formulaFallback = [];
   const isMobile = (window.innerWidth || 0) <= 760;
   const protectedSel = isMobile
     ? '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav'
-    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav';
+    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav';
   const children = [...toolbar.children].reverse();
   for (const el of children) {
     if (el.matches(protectedSel)) {
@@ -623,7 +612,9 @@ function getToolbarCandidates(toolbar) {
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     if (el.matches('.color-tools')) {
       colorFallback.push(el);
-    } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"], [data-action="formula"], .formula-tool')) {
+    } else if (el.matches('[data-action="formula"], .formula-tool')) {
+      formulaFallback.push(el);
+    } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"]')) {
       overflowFallback.push(el);
     } else if (el.matches('[data-editor-indent], [data-editor-spacing]')) {
       midToHide.push(el);
@@ -633,7 +624,7 @@ function getToolbarCandidates(toolbar) {
       candidates.push(el);
     }
   }
-  return [...candidates, ...midToHide, ...colorFallback, ...overflowFallback, ...lastToHide];
+  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback, ...formulaFallback];
 }
 
 function cleanupToolbarDividers(toolbar) {

@@ -3,8 +3,6 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 export function pdfSourceUrl(source){
  if(source.kind==='pdf'&&source.fileId)return '/api/source-file/'+encodeURIComponent(source.fileId);
  const raw=source.sourceUrl||source.url||'';
- try{if(source.sourceType==='textbook'&&/^\/assets\/textbooks\/[^?#\\]+\.pdf$/i.test(raw)&&!decodeURIComponent(raw).split('/').includes('..'))return raw;}catch{return '';}
-
  try{
   const url=new URL(raw);
   if(!['http:','https:'].includes(url.protocol))return '';

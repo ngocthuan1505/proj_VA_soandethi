@@ -966,9 +966,7 @@ class AgyCliModel:
 
         raw_req_model = str(body.get("model") or "").strip() if isinstance(body, dict) else ""
         effective_model = self.model
-        # Model được router chọn cho tầng nhanh/kiểm tra có ưu tiên cao hơn
-        # nhãn model chung còn lại trong payload của tác vụ.
-        if not effective_model and raw_req_model and raw_req_model != "agy-cli":
+        if raw_req_model and raw_req_model != "agy-cli":
             effective_model = validate_agy_model(raw_req_model, default=self.model)
         model_label = effective_model or "agy-cli"
 

@@ -49,40 +49,61 @@ from mach_backend.local_documents import export_file
 from mach_backend.poc_matrix import RunLog
 
 
-def test_export_assets_uses_local_browser_adapter(monkeypatch):
-    calls = []
+def test_linux_ci_chrome_no_sandbox_retry_in_export_assets(monkeypatch):
+    monkeypatch.setattr("mach_backend.export_assets.os", SimpleNamespace(name="posix"))
+    calls: list[list[str]] = []
 
-    def render(chrome, module, payload):
-        calls.append((chrome, module, payload))
-        return {"math": {"x": "<math/>"}, "figures": []}
+    def fake_run(args, **_kwargs):
+        calls.append(list(args))
+        if len(calls) == 1:
+            raise subprocess.CalledProcessError(1, args)
+        return SimpleNamespace(
+            stdout=b'<pre id="result">{"math":{"x":"<math/>"},"figures":[]}</pre>'
+        )
 
-    monkeypatch.setattr("mach_backend.export_assets.render_local_assets", render)
-    assert render_assets(["x"], [], "/usr/bin/chromium") == {
-        "math": {"x": "<math/>"},
-        "figures": [],
-    }
-    assert len(calls) == 1
-    assert calls[0][2] == {"math": ["x"], "figures": []}
+    monkeypatch.setattr("mach_backend.export_assets.subprocess.run", fake_run)
+    result = render_assets(["x"], [], "/usr/bin/google-chrome")
+    assert result == {"math": {"x": "<math/>"}, "figures": []}
+    assert len(calls) == 2
+    assert "--no-sandbox" not in calls[0]
+    assert calls[1][1:4] == ["--headless", "--no-sandbox", "--disable-dev-shm-usage"]
+    assert "--host-resolver-rules=MAP * ~NOTFOUND" in calls[1]
+    assert "--no-proxy-server" in calls[1]
 
 
-def test_local_documents_pdf_waits_for_browser_adapter(tmp_path, monkeypatch):
+def test_linux_ci_chrome_no_sandbox_retry_in_local_documents_pdf(tmp_path, monkeypatch):
+    monkeypatch.setattr("mach_backend.local_documents.os", SimpleNamespace(name="posix"))
     monkeypatch.setattr("mach_backend.local_documents.chrome_path", lambda: "/usr/bin/chromium")
-    calls = []
-
-    def print_pdf(chrome, source, target):
-        calls.append((chrome, source))
-        assert source.is_file()
-        assert source.parent != tmp_path
-        target.write_bytes(b"%PDF-1.4\n%fixture\n")
-
-    monkeypatch.setattr("mach_backend.local_documents.print_local_pdf", print_pdf)
-    exam = {"title": "Đề kiểm thử", "questions": [{"stem": "Câu 1", "options": ["A", "B"]}]}
-    result = export_file(
-        {"type": "exam", "format": "pdf", "exam": exam}, tmp_path, "http://localhost"
+    monkeypatch.setattr(
+        "mach_backend.local_documents.render_assets",
+        lambda _m, _f, _c: {"math": {}, "figures": []},
     )
-    assert (tmp_path / result["filename"]).read_bytes().startswith(b"%PDF-")
-    assert len(calls) == 1
-    assert not calls[0][1].exists()
+    calls: list[list[str]] = []
+
+    def fake_run(args, **_kwargs):
+        calls.append(list(args))
+        if len(calls) == 1:
+            raise subprocess.CalledProcessError(1, args)
+        pdf_arg = next(a for a in args if a.startswith("--print-to-pdf="))
+        target_pdf = Path(pdf_arg.split("=", 1)[1])
+        target_pdf.write_bytes(b"%PDF-1.4\n%LinuxRetryOK\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr("mach_backend.local_documents.subprocess.run", fake_run)
+    exam = {
+        "title": "Đề kiểm thử Linux CI",
+        "questions": [{"stem": "Câu 1", "options": ["A", "B"], "answer": 0}],
+    }
+    res = export_file(
+        {"type": "exam", "format": "pdf", "teacher": False, "exam": exam},
+        tmp_path,
+        "http://localhost",
+    )
+    assert (tmp_path / res["filename"]).read_bytes().startswith(b"%PDF-1.4")
+    assert len(calls) == 2
+    assert calls[1][1:4] == ["--headless", "--no-sandbox", "--disable-dev-shm-usage"]
+    assert "--host-resolver-rules=MAP * ~NOTFOUND" in calls[1]
+    assert "--no-proxy-server" in calls[1]
 
 
 def test_wrap_untrusted_source_strips_fake_closing_tags_and_prompt_injection():

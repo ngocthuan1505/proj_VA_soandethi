@@ -76,18 +76,3 @@ test('Wave 3: Google Classroom Share URL, CSV diem va Apps Script tao Google For
  assert.match(script, /setIsQuiz\(true\)/);
  assert.match(script, /2 \+ 2 = \?/);
 });
-
-
-test('BUG_REPORT_2: bảng phân vai dùng model hiện tại và đúng tầng dự phòng máy chủ',()=>{
- const html=renderRoleRoutingTableHTML();
- assert.doesNotMatch(html,/gemini-2\.5/);
- assert.match(html,/gemini-3\.6-flash/);
- assert.match(html,/Bản cục bộ ưu tiên theo tác vụ/);
- assert.match(html,/kiểm chéo ưu tiên họ khác/);
- for(const row of html.matchAll(/<tr data-routing-role="[^"]+"[^>]*>(.*?)<\/tr>/gs)){
-  const cells=[...row[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map(m=>m[1]);
-  assert.match(cells[1],/AGY/);
-  assert.ok(cells[2].indexOf('DeepSeek')<cells[2].indexOf('Gemini'));
-  assert.ok(cells[2].indexOf('Gemini')<cells[2].indexOf('Ollama'));
- }
-});

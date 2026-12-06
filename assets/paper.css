@@ -413,18 +413,12 @@ body.view-teacher .option-answer-btn.is-correct {
 .solution-steps-pane [data-rich-field="solutionSteps"] {counter-reset:solution-step;}
 .solution-steps-pane [data-rich-field="solutionSteps"] .tiptap > p {
   counter-increment:solution-step;
-  margin:0 0 18px;
-  line-height:1.85;
+  margin:0 0 10px;
 }
 .solution-steps-pane [data-rich-field="solutionSteps"] .tiptap > p::before {
   content:"Bước " counter(solution-step);
-  display:block;width:fit-content;margin:0 0 6px;padding:1px 8px;border-radius:10px;
+  display:inline-block;margin-right:10px;padding:1px 8px;border-radius:10px;
   font:600 12px/1.6 var(--font-ui);color:#0f4c81;background:#e8f2fc;
-}
-.solution-steps-pane [data-rich-field="solutionSteps"] .math-atom {padding:3px 2px;}
-.matrix-action-steps li {margin:10px 0;line-height:1.85;}
-.solution-steps-pane [data-rich-field="solutionSteps"] .tiptap.is-editor-empty > p::before {
-  content:none;
 }
 .solution-steps-list {
   list-style: none;
@@ -467,23 +461,6 @@ body.view-teacher .option-answer-btn.is-correct {
   margin-top: 6px;
 }
 .solution-steps-foot .hint { margin: 0; font-size: 11px; }
-.bulk-solution-toolbar {
- display:flex;align-items:center;justify-content:space-between;gap:12px;
- width:var(--document-page-width,794px);box-sizing:border-box;margin:0 auto 14px;
- padding:8px 14px;border:1px solid var(--border-strong,#ccd8e8);border-radius:16px;
- background:var(--bg-surface,#fff);color:var(--ink,#152b42);
-}
-.bulk-solution-toolbar > div {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;}
-.bulk-solution-toolbar span {font-size:12px;}
-@media(max-width:720px){.bulk-solution-toolbar{flex-wrap:wrap;}.bulk-solution-toolbar button{width:100%;}}
-@media print{.paper-scroll .bulk-solution-toolbar{display:none;}}
-.solution-chat-task {padding:16px;margin:10px 0;border:1px solid var(--border-strong,#b8cbe2);border-radius:14px;background:var(--bg-surface,#fff);color:var(--ink,#152b42);}
-.solution-chat-task h3 {font-size:16px;margin:0 0 14px;}
-.solution-chat-task ol {list-style:none;padding:0;margin:0 0 12px;border-left:2px solid var(--border-strong,#b8cbe2);}
-.solution-chat-task li {padding:0 0 12px 14px;line-height:1.6;font-size:14px;overflow-wrap:anywhere;}
-.solution-chat-task [data-solution-stage="error"] {color:var(--danger,#b42318);}
-.solution-chat-task button {margin-top:8px;}
-.assistant-body:has(.solution-chat-task) :is(.assistant-welcome,.assistant-shortcuts) {display:none;}
 .source-jump-bar {
   display: flex;
   flex-wrap: wrap;
@@ -747,12 +724,42 @@ html[data-theme="dark"] .paper .rubric-point-input {
   }
 }
 .dual-solution-col.is-mismatch {
-  border-color: var(--danger-border);
-  background: var(--danger-bg);
+  border-color: var(--danger-border, #fecaca);
+  background: #fef2f2;
+  color: #1a2b3c;
+  padding: 10px 12px;
 }
 .dual-solution-col.is-inconclusive {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
+  border-color: var(--warn-border, #fde68a);
+  background: #fffbeb;
+  color: #1a2b3c;
+  padding: 10px 12px;
+}
+html[data-theme="dark"] .dual-solution-col.is-mismatch {
+  background: #3b171e;
+  border-color: #f87171;
+  color: #fee2e2;
+}
+html[data-theme="dark"] .dual-solution-col.is-inconclusive {
+  background: #36250f;
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+html[data-theme="dark"] .paper .dual-solution-col.is-mismatch {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #1a2b3c;
+}
+html[data-theme="dark"] .paper .dual-solution-col.is-inconclusive {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #1a2b3c;
+}
+html[data-theme="dark"] .paper .dual-solution-grid.is-matched .dual-solution-col,
+html[data-theme="dark"] .paper .dual-solution-grid[data-verdict="matched"] .dual-solution-col,
+html[data-theme="dark"] .paper .dual-solution-col.is-matched {
+  background: transparent;
+  color: #1a2b3c;
 }
 .dual-solution-head {
   display: flex;
@@ -910,11 +917,6 @@ html[data-theme="dark"] .paper .rubric-point-input {
   .dual-solution-grid { grid-template-columns: 1fr; }
 }
 
-/* Công thức trong hướng dẫn: xem dạng toán, bấm/Enter để sửa nguồn. */
-.workspace .paper .instructions[hidden] { display: none; }
-.paper .instructions-preview { box-sizing: border-box; cursor: text; min-height: 1.6em; }
-.paper .instructions-preview:focus-visible { outline: 2px solid #508bd1; outline-offset: 2px; }
-.paper .instructions-preview .katex { font-style: normal; }
 /* UI03: đồng bộ trạng thái Mở rộng & gom thao tác phụ theo câu */
 .design-rail .teaching-nav > summary.rail-active {
   background: var(--brand-soft);
@@ -1121,8 +1123,34 @@ html[data-theme="dark"] [data-action="approve-ready-questions"]:hover:not(:disab
   border-color: #4ade80;
   color: #ffffff;
 }
+.question .q-actions,
+.question button[data-action="toggle-solution-edit"] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+.workspace .paper .source-link-empty {
+  opacity: 0.05;
+  transition: opacity 150ms var(--ease-out), background-color 140ms, border-color 140ms, color 140ms;
+}
+.question:is(:hover, :focus-within, .selected) .q-actions,
+.question:has(.q-more-actions[open]) .q-actions,
+.question:is(:hover, :focus-within, .selected) button[data-action="toggle-solution-edit"],
+.question:is(:hover, :focus-within, .selected) .source-link-empty,
+.workspace .paper .source-link-empty:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .question .q-actions,
+  .question button[data-action="toggle-solution-edit"],
+  .workspace .paper .source-link-empty {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  [data-action="approve-ready-questions"] {
+  [data-action="approve-ready-questions"],
+  .question .q-actions,
+  .question button[data-action="toggle-solution-edit"],
+  .workspace .paper .source-link-empty {
     transition: none;
   }
 }

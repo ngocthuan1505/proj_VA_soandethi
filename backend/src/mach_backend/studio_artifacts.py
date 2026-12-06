@@ -7,10 +7,10 @@ import math
 import re
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from copy import deepcopy
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Query, Request
@@ -22,6 +22,7 @@ from mach_backend.ai_safety import sanitize_json_latex_escapes
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.exam_analytics import _detect_multiple_valid_options
 from mach_backend.local_documents import parse_page_range
+from mach_backend.notebook_chat import remap_file_ids_in_value
 from mach_backend.rich_patch import text_to_rich_doc
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
@@ -50,10 +51,6 @@ CREATE INDEX IF NOT EXISTS idx_studio_artifacts_owner_exam
 """
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
-_FRONT_MATTER_RE = re.compile(
-    r"\b(?:foreword|second edition|first edition|copyright|all rights reserved|"
-    r"isbn|published by|david foster)\b", re.IGNORECASE
-)
 _DEFAULT_TITLES: dict[StudioKind, str] = {
     "study_guide": "Đề cương ôn tập từ bộ nguồn",
     "flashcards": "Bộ thẻ hỏi–đáp từ bộ nguồn",
@@ -286,12 +283,7 @@ def _extract_source_facts(
             continue
 
         pages_collected: list[tuple[int, str, str]] = []
-        # The browser sends previews capped at 4,000 characters. Prefer the
-        # persisted document so page numbers and quotations remain verifiable.
-        content_item = server_doc if isinstance(server_doc, dict) and (
-            server_doc.get("pages") or server_doc.get("text")
-        ) else item
-        raw_pages = content_item.get("pages")
+        raw_pages = item.get("pages")
         if isinstance(raw_pages, list) and raw_pages:
             for p_idx, p in enumerate(raw_pages, 1):
                 if isinstance(p, dict) and str(p.get("text") or "").strip():
@@ -307,17 +299,17 @@ def _extract_source_facts(
                     )
         else:
             direct = str(
-                content_item.get("content")
-                or content_item.get("excerpt")
-                or content_item.get("text")
-                or content_item.get("sourceText")
+                item.get("content")
+                or item.get("excerpt")
+                or item.get("text")
+                or item.get("sourceText")
                 or ""
             ).strip()
             if direct:
-                pno_raw = content_item.get("page") or content_item.get("pageNumber") or 1
+                pno_raw = item.get("page") or item.get("pageNumber") or 1
                 pno = int(pno_raw) if str(pno_raw).strip().isdigit() else 1
                 if allowed_pages is None or pno in allowed_pages:
-                    pages_collected.append((pno, str(content_item.get("section") or "").strip(), direct))
+                    pages_collected.append((pno, str(item.get("section") or "").strip(), direct))
             elif isinstance(server_doc, dict):
                 doc_pages = server_doc.get("pages")
                 if isinstance(doc_pages, list) and doc_pages:
@@ -369,85 +361,6 @@ def _extract_source_facts(
     return sources_meta, facts
 
 
-def _content_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Prefer substantive pages while retaining page-one-only documents."""
-    substantive = [
-        fact for fact in facts
-        if not _FRONT_MATTER_RE.search(str(fact.get("text") or ""))
-    ]
-    if not substantive:
-        return facts
-    by_page: dict[tuple[str, int], list[dict[str, Any]]] = {}
-    for fact in substantive:
-        key = (str(fact.get("sourceId") or ""), int(fact.get("page") or 1))
-        by_page.setdefault(key, []).append(fact)
-    keys = sorted(by_page, key=lambda key: (key[1] == 1, key[1], key[0]))
-    ordered: list[dict[str, Any]] = []
-    depth = 0
-    while len(ordered) < len(substantive):
-        for key in keys:
-            if depth < len(by_page[key]):
-                ordered.append(by_page[key][depth])
-        depth += 1
-    return ordered
-
-
-def _ground_generated_items(
-    kind: StudioKind, payload: dict[str, Any], facts: list[dict[str, Any]]
-) -> dict[str, Any]:
-    """Attach only quotations that exist verbatim on a selected source page."""
-    if kind not in {"draft_quiz", "flashcards"}:
-        return payload
-    key = "questions" if kind == "draft_quiz" else "items"
-    for item in payload[key]:
-        if not isinstance(item, dict):
-            continue
-        quote = " ".join(str(item.get("quote") or "").split())
-        source_id = str(item.get("sourceId") or "").strip()
-        page = item.get("page")
-        matches = [
-            fact for fact in facts
-            if (not source_id or fact["sourceId"] == source_id)
-            and (page is None or fact["page"] == page)
-            and quote and quote in fact["text"]
-        ]
-        if not matches:
-            raise AIError(
-                "source_quote_unverified",
-                "AI chưa trích được đoạn nguyên văn đúng trang tài liệu; hãy tạo lại học liệu.",
-                http_status=422,
-            )
-        fact = matches[0]
-        item.update(sourceId=fact["sourceId"], sourceVersion=fact["sourceVersion"],
-                    page=fact["page"], quote=quote)
-    return payload
-
-
-def _verify_artifact_quote(item: Mapping[str, Any], exam: Mapping[str, Any]) -> None:
-    """Recheck citations against the current persisted document before applying."""
-    source_id = str(item.get("sourceId") or "").strip()
-    doc = next((d for d in exam.get("docs", []) if isinstance(d, dict)
-                and str(d.get("id") or d.get("sourceId") or "") == source_id), None)
-    if doc is None:
-        return
-    quote = " ".join(str(item.get("quote") or "").split())
-    page = item.get("page")
-    pages = doc.get("pages")
-    if not isinstance(pages, list):
-        pages = [{"number": 1, "text": doc.get("text") or ""}]
-    verified = any(
-        isinstance(p, dict) and (p.get("number") or idx) == page
-        and quote and quote in " ".join(str(p.get("text") or "").split())
-        for idx, p in enumerate(pages, 1)
-    )
-    if not verified:
-        raise AIError(
-            "source_quote_unverified",
-            "Đoạn trích không còn khớp với tài liệu gốc; hãy tạo lại học liệu trước khi đưa vào đề.",
-            http_status=422,
-        )
-
-
 def _build_study_guide_local(
     title: str,
     sources_meta: list[dict[str, Any]],
@@ -460,7 +373,7 @@ def _build_study_guide_local(
     sections: list[dict[str, Any]] = []
     md_lines: list[str] = [f"# {title}", ""]
     for src in sources_meta:
-        src_facts = _content_facts(by_source.get(src["sourceId"], []))[:6]
+        src_facts = by_source.get(src["sourceId"], [])[:6]
         if not src_facts:
             continue
         bullets = [f["text"] for f in src_facts]
@@ -491,7 +404,7 @@ def _build_flashcards_local(
     count: int,
 ) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
-    for idx, fact in enumerate(_content_facts(facts)[: max(1, count)], 1):
+    for idx, fact in enumerate(facts[: max(1, count)], 1):
         heading = fact["heading"]
         text = fact["text"]
         if ":" in text and len(text.split(":", 1)[0]) <= 80:
@@ -509,7 +422,6 @@ def _build_flashcards_local(
                 "sourceId": fact["sourceId"],
                 "sourceVersion": fact["sourceVersion"],
                 "page": fact["page"],
-                "quote": text,
             }
         )
     if not items:
@@ -525,9 +437,8 @@ def _build_draft_quiz_local(
     count: int,
 ) -> dict[str, Any]:
     questions: list[dict[str, Any]] = []
-    content_facts = _content_facts(facts)
-    pool = [fact["text"] for fact in content_facts]
-    for idx, fact in enumerate(content_facts[: max(1, count)], 1):
+    pool = [fact["text"] for fact in facts]
+    for idx, fact in enumerate(facts[: max(1, count)], 1):
         correct = fact["text"]
         fallback_distractors = [
             f"Nội dung này không được đề cập trong '{fact['sourceName']}'.",
@@ -570,7 +481,6 @@ def _build_draft_quiz_local(
                 "sourceId": fact["sourceId"],
                 "sourceVersion": fact["sourceVersion"],
                 "page": fact["page"],
-                "quote": correct,
             }
         )
     if not questions:
@@ -684,9 +594,7 @@ async def _generate_via_ai(
                     "'flashcards': {items: [{front, back}]}; "
                     "'draft_quiz': {questions: [{type, stem, options, answer, explanation}]}). "
                     "Với trắc nghiệm, answer là chỉ số nguyên tính từ 0 trong danh sách options. "
-                    "Mỗi câu hỏi/thẻ phải có sourceId, page và quote là một đoạn nguyên văn "
-                    "trong facts cùng nguồn và trang. Không dùng bìa sách, mục lục hoặc lời nói đầu "
-                    "làm kiến thức; không bịa dữ kiện ngoài nguồn."
+                    "Không bịa dữ kiện ngoài nguồn."
                 ),
             },
             {
@@ -697,7 +605,7 @@ async def _generate_via_ai(
                         "title": title,
                         "count": count,
                         "sources": sources_meta,
-                        "facts": _content_facts(facts)[:60],
+                        "facts": facts[:20],
                     },
                     ensure_ascii=False,
                 ),
@@ -714,8 +622,7 @@ async def _generate_via_ai(
         ) from None
     raw_content = resp.get("content") if isinstance(resp, dict) else None
     parsed = _extract_studio_json(raw_content)
-    validated = _validate_generated_payload(kind, parsed)
-    return _ground_generated_items(kind, validated, facts)
+    return _validate_generated_payload(kind, parsed)
 
 
 def _row_to_artifact(row: Any) -> dict[str, Any]:
@@ -751,6 +658,349 @@ def list_studio_artifacts(
         (owner_id, exam_id),
     ).fetchall()
     return [_row_to_artifact(r) for r in rows]
+
+
+def list_owner_studio_artifacts(db: sqlite3.Connection, owner_id: str) -> list[dict[str, Any]]:
+    """Đọc toàn bộ học liệu Studio của một chủ sở hữu để phục vụ sao lưu."""
+    ensure_studio_schema(db)
+    rows = db.execute(
+        """
+        SELECT id, exam_id, kind, title, payload_json, sources_json, created_at, updated_at
+        FROM studio_artifacts
+        WHERE owner_id = ?
+        ORDER BY created_at ASC, id ASC
+        """,
+        (owner_id,),
+    ).fetchall()
+    return [
+        {
+            "id": row[0],
+            "exam_id": row[1],
+            "kind": row[2],
+            "title": row[3],
+            "payload": json.loads(row[4]),
+            "sources": json.loads(row[5]),
+            "created_at": row[6],
+            "updated_at": row[7],
+        }
+        for row in rows
+    ]
+
+
+def _insert_studio_artifact_row(
+    db: sqlite3.Connection,
+    owner_id: str,
+    rec: tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float],
+) -> None:
+    art_id, target_exam_id, kind, title, payload_obj, sources_obj, created_val, updated_val = rec
+    db.execute(
+        """
+        INSERT INTO studio_artifacts (
+            id, owner_id, exam_id, kind, title,
+            payload_json, sources_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            art_id,
+            owner_id,
+            target_exam_id,
+            kind,
+            title,
+            json.dumps(payload_obj, ensure_ascii=False),
+            json.dumps(sources_obj, ensure_ascii=False),
+            created_val,
+            updated_val,
+        ),
+    )
+
+
+def validate_and_restore_studio_artifacts(
+    db: sqlite3.Connection,
+    owner_id: str,
+    raw_items: Any,
+    *,
+    valid_exam_ids: Collection[str] | None = None,
+    exam_id_remap: Mapping[str, str] | None = None,
+    file_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
+    replace_owner: bool = False,
+    dry_run: bool = False,
+) -> int:
+    """Kiểm tra chặt và khôi phục bảng `studio_artifacts` trong transaction sao lưu."""
+    if raw_items is None:
+        if replace_owner and not dry_run:
+            ensure_studio_schema(db)
+            db.execute("DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
+        return 0
+    if not isinstance(raw_items, list) or len(raw_items) > MAX_RESTORE_STUDIO_ARTIFACTS:
+        raise ValueError("Danh sách học liệu Studio trong bản sao không hợp lệ.")
+
+    seen_ids: set[str] = set()
+    validated_items: list[
+        tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
+    ] = []
+
+    for item in raw_items:
+        if not isinstance(item, dict):
+            raise ValueError("Mục học liệu Studio trong bản sao không đúng cấu trúc.")
+        raw_id = item.get("id")
+        if not isinstance(raw_id, str):
+            raise ValueError("Mã học liệu Studio trong bản sao không hợp lệ.")
+        try:
+            parsed_uuid = UUID(raw_id)
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError("Mã học liệu Studio trong bản sao không hợp lệ.") from None
+        if str(parsed_uuid) != raw_id or raw_id in seen_ids:
+            raise ValueError("Mã học liệu Studio trong bản sao bị sai hoặc trùng lặp.")
+        seen_ids.add(raw_id)
+
+        raw_exam_id = item["exam_id"] if "exam_id" in item else item.get("examId")
+        if not isinstance(raw_exam_id, str) or not raw_exam_id.strip() or len(raw_exam_id) > 128:
+            raise ValueError("Mã đề của học liệu Studio trong bản sao không hợp lệ.")
+        exam_id = raw_exam_id.strip()
+
+        raw_kind = item.get("kind")
+        if not isinstance(raw_kind, str) or raw_kind not in _ALLOWED_STUDIO_KINDS:
+            raise ValueError("Loại học liệu Studio trong bản sao không hợp lệ.")
+        kind = cast(StudioKind, raw_kind)
+
+        raw_title = item.get("title")
+        if not isinstance(raw_title, str) or not raw_title.strip() or len(raw_title) > 200:
+            raise ValueError("Tiêu đề học liệu Studio trong bản sao không hợp lệ.")
+        title = raw_title.strip()
+
+        raw_payload = item.get("payload")
+        if not isinstance(raw_payload, dict):
+            raise ValueError("Nội dung học liệu Studio trong bản sao không đúng cấu trúc.")
+        if kind == "study_guide":
+            if not isinstance(raw_payload.get("content"), str):
+                raise ValueError("Đề cương ôn tập trong bản sao thiếu nội dung văn bản hợp lệ.")
+            if (
+                "sections" in raw_payload
+                and raw_payload.get("sections") is not None
+                and not isinstance(raw_payload.get("sections"), list)
+            ):
+                raise ValueError("Danh sách mục trong đề cương Studio của bản sao không hợp lệ.")
+        try:
+            validated_payload = _validate_generated_payload(kind, raw_payload)
+        except AIError as exc:
+            raise ValueError(str(exc)) from None
+        if kind == "flashcards":
+            raw_cards = raw_payload.get("items")
+            if not isinstance(raw_cards, list) or len(validated_payload["items"]) != len(raw_cards):
+                raise ValueError("Bộ thẻ hỏi–đáp trong bản sao chứa thẻ không hợp lệ.")
+        payload_copy = deepcopy(validated_payload)
+        try:
+            json.dumps(payload_copy, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            raise ValueError("Nội dung học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
+
+        raw_sources = item.get("sources")
+        if (
+            not isinstance(raw_sources, list)
+            or len(raw_sources) > 100
+            or not all(isinstance(src, dict) for src in raw_sources)
+        ):
+            raise ValueError("Danh sách nguồn của học liệu Studio trong bản sao không hợp lệ.")
+        sources_copy = deepcopy(raw_sources)
+        try:
+            json.dumps(sources_copy, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            raise ValueError("Nguồn của học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
+
+        raw_created = item["created_at"] if "created_at" in item else item.get("createdAt")
+        raw_updated = item["updated_at"] if "updated_at" in item else item.get("updatedAt")
+        if (
+            isinstance(raw_created, bool)
+            or isinstance(raw_updated, bool)
+            or not isinstance(raw_created, (int, float))
+            or not isinstance(raw_updated, (int, float))
+        ):
+            raise ValueError("Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
+        created_val = float(raw_created)
+        updated_val = float(raw_updated)
+        if (
+            not math.isfinite(created_val)
+            or not math.isfinite(updated_val)
+            or created_val <= 0
+            or updated_val <= 0
+            or created_val > updated_val
+        ):
+            raise ValueError("Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
+
+        validated_items.append(
+            (
+                raw_id,
+                exam_id,
+                kind,
+                title,
+                payload_copy,
+                sources_copy,
+                created_val,
+                updated_val,
+            )
+        )
+
+    skipped_set = set(skipped_exam_ids or ())
+    remap_exams = dict(exam_id_remap or {})
+    remap_files = dict(file_remap or {})
+    filtered_items: list[
+        tuple[str, str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
+    ] = []
+
+    for (
+        art_id,
+        exam_id,
+        kind,
+        title,
+        payload_obj,
+        sources_obj,
+        created_val,
+        updated_val,
+    ) in validated_items:
+        if exam_id in skipped_set:
+            continue
+        target_exam_id = remap_exams.get(exam_id, exam_id)
+        if valid_exam_ids is not None and target_exam_id not in valid_exam_ids:
+            raise ValueError("Học liệu Studio trong bản sao trỏ tới mã đề không tồn tại.")
+        final_sources = deepcopy(sources_obj)
+        if remap_files:
+            remap_file_ids_in_value(final_sources, remap_files)
+        filtered_items.append(
+            (
+                art_id,
+                exam_id,
+                target_exam_id,
+                kind,
+                title,
+                payload_obj,
+                final_sources,
+                created_val,
+                updated_val,
+            )
+        )
+
+    ensure_studio_schema(db)
+    if replace_owner:
+        for art_id, *_ in filtered_items:
+            existing = db.execute(
+                "SELECT owner_id FROM studio_artifacts WHERE id = ?",
+                (art_id,),
+            ).fetchone()
+            if existing is not None and existing[0] != owner_id:
+                raise ValueError(
+                    "Học liệu Studio trùng mã với dữ liệu của tài khoản khác trong kho đích."
+                )
+        if not dry_run:
+            db.execute("DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
+            for (
+                art_id,
+                _orig_exam_id,
+                target_exam_id,
+                kind,
+                title,
+                payload_obj,
+                final_sources,
+                created_val,
+                updated_val,
+            ) in filtered_items:
+                _insert_studio_artifact_row(
+                    db,
+                    owner_id,
+                    (
+                        art_id,
+                        target_exam_id,
+                        kind,
+                        title,
+                        payload_obj,
+                        final_sources,
+                        created_val,
+                        updated_val,
+                    ),
+                )
+        return len(filtered_items)
+
+    allocated_ids: set[str] = {item[0] for item in filtered_items}
+    to_insert: list[
+        tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
+    ] = []
+    for (
+        art_id,
+        orig_exam_id,
+        target_exam_id,
+        kind,
+        title,
+        payload_obj,
+        final_sources,
+        created_val,
+        updated_val,
+    ) in filtered_items:
+        existing = db.execute(
+            """
+            SELECT owner_id, exam_id, kind, title, payload_json,
+                   sources_json, created_at, updated_at
+            FROM studio_artifacts
+            WHERE id = ?
+            """,
+            (art_id,),
+        ).fetchone()
+        if existing is not None:
+            if orig_exam_id in remap_exams:
+                new_art_id = str(uuid4())
+                while (
+                    new_art_id in allocated_ids
+                    or db.execute(
+                        "SELECT 1 FROM studio_artifacts WHERE id = ?", (new_art_id,)
+                    ).fetchone()
+                    is not None
+                ):
+                    new_art_id = str(uuid4())
+                allocated_ids.add(new_art_id)
+                to_insert.append(
+                    (
+                        new_art_id,
+                        target_exam_id,
+                        kind,
+                        title,
+                        payload_obj,
+                        final_sources,
+                        created_val,
+                        updated_val,
+                    )
+                )
+            else:
+                same = (
+                    existing[0] == owner_id
+                    and existing[1] == target_exam_id
+                    and existing[2] == kind
+                    and existing[3] == title
+                    and json.loads(existing[4]) == payload_obj
+                    and json.loads(existing[5]) == final_sources
+                    and abs(float(existing[6]) - created_val) < 1e-6
+                    and abs(float(existing[7]) - updated_val) < 1e-6
+                )
+                if not same:
+                    raise ValueError(
+                        "Học liệu Studio trùng mã với bản khác trong kho đích. Chưa thay dữ liệu."
+                    )
+        else:
+            to_insert.append(
+                (
+                    art_id,
+                    target_exam_id,
+                    kind,
+                    title,
+                    payload_obj,
+                    final_sources,
+                    created_val,
+                    updated_val,
+                )
+            )
+
+    if not dry_run:
+        for insert_rec in to_insert:
+            _insert_studio_artifact_row(db, owner_id, insert_rec)
+    return len(filtered_items)
 
 
 def _build_source_and_citation(
@@ -1173,9 +1423,6 @@ def register_studio_artifact_routes(
                 if isinstance(raw_sources_meta, list)
                 else []
             )
-            state, exam = store.exam(exam_id, db)
-            for idx in chosen_indices:
-                _verify_artifact_quote(raw_items[idx], exam)
             new_questions = [
                 _build_question_from_studio_item(
                     kind,
@@ -1188,6 +1435,7 @@ def register_studio_artifact_routes(
                 for idx in chosen_indices
             ]
 
+            state, exam = store.exam(exam_id, db)
             current_rev = int(exam.get("revision") or 1)
             if body.expectedRevision is not None and current_rev != body.expectedRevision:
                 raise AIError(
@@ -1262,348 +1510,3 @@ def register_studio_artifact_routes(
             },
             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
-
-
-def list_owner_studio_artifacts(db: sqlite3.Connection, owner_id: str) -> list[dict[str, Any]]:
-    """Đọc toàn bộ học liệu Studio của một chủ sở hữu để phục vụ sao lưu."""
-    ensure_studio_schema(db)
-    rows = db.execute(
-        """
-        SELECT id, exam_id, kind, title, payload_json, sources_json, created_at, updated_at
-        FROM studio_artifacts
-        WHERE owner_id = ?
-        ORDER BY created_at ASC, id ASC
-        """,
-        (owner_id,),
-    ).fetchall()
-    return [
-        {
-            "id": row[0],
-            "exam_id": row[1],
-            "kind": row[2],
-            "title": row[3],
-            "payload": json.loads(row[4]),
-            "sources": json.loads(row[5]),
-            "created_at": row[6],
-            "updated_at": row[7],
-        }
-        for row in rows
-    ]
-
-
-def _insert_studio_artifact_row(
-    db: sqlite3.Connection,
-    owner_id: str,
-    rec: tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float],
-) -> None:
-    art_id, target_exam_id, kind, title, payload_obj, sources_obj, created_val, updated_val = rec
-    db.execute(
-        """
-        INSERT INTO studio_artifacts (
-            id, owner_id, exam_id, kind, title,
-            payload_json, sources_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            art_id,
-            owner_id,
-            target_exam_id,
-            kind,
-            title,
-            json.dumps(payload_obj, ensure_ascii=False),
-            json.dumps(sources_obj, ensure_ascii=False),
-            created_val,
-            updated_val,
-        ),
-    )
-
-
-def validate_and_restore_studio_artifacts(
-    db: sqlite3.Connection,
-    owner_id: str,
-    raw_items: Any,
-    *,
-    valid_exam_ids: Collection[str] | None = None,
-    exam_id_remap: Mapping[str, str] | None = None,
-    file_remap: Mapping[str, str] | None = None,
-    skipped_exam_ids: Collection[str] | None = None,
-    replace_owner: bool = False,
-    dry_run: bool = False,
-) -> int:
-    """Kiểm tra chặt và khôi phục bảng `studio_artifacts` trong transaction sao lưu."""
-    if raw_items is None:
-        if replace_owner and not dry_run:
-            ensure_studio_schema(db)
-            db.execute("DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
-        return 0
-    if not isinstance(raw_items, list) or len(raw_items) > MAX_RESTORE_STUDIO_ARTIFACTS:
-        raise ValueError("Danh sách học liệu Studio trong bản sao không hợp lệ.")
-
-    seen_ids: set[str] = set()
-    validated_items: list[
-        tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
-    ] = []
-
-    for item in raw_items:
-        if not isinstance(item, dict):
-            raise ValueError("Mục học liệu Studio trong bản sao không đúng cấu trúc.")
-        raw_id = item.get("id")
-        if not isinstance(raw_id, str):
-            raise ValueError("Mã học liệu Studio trong bản sao không hợp lệ.")
-        try:
-            parsed_uuid = UUID(raw_id)
-        except (ValueError, TypeError, AttributeError):
-            raise ValueError("Mã học liệu Studio trong bản sao không hợp lệ.") from None
-        if str(parsed_uuid) != raw_id or raw_id in seen_ids:
-            raise ValueError("Mã học liệu Studio trong bản sao bị sai hoặc trùng lặp.")
-        seen_ids.add(raw_id)
-
-        raw_exam_id = item["exam_id"] if "exam_id" in item else item.get("examId")
-        if not isinstance(raw_exam_id, str) or not raw_exam_id.strip() or len(raw_exam_id) > 128:
-            raise ValueError("Mã đề của học liệu Studio trong bản sao không hợp lệ.")
-        exam_id = raw_exam_id.strip()
-
-        raw_kind = item.get("kind")
-        if not isinstance(raw_kind, str) or raw_kind not in _ALLOWED_STUDIO_KINDS:
-            raise ValueError("Loại học liệu Studio trong bản sao không hợp lệ.")
-        kind = cast(StudioKind, raw_kind)
-
-        raw_title = item.get("title")
-        if not isinstance(raw_title, str) or not raw_title.strip() or len(raw_title) > 200:
-            raise ValueError("Tiêu đề học liệu Studio trong bản sao không hợp lệ.")
-        title = raw_title.strip()
-
-        raw_payload = item.get("payload")
-        if not isinstance(raw_payload, dict):
-            raise ValueError("Nội dung học liệu Studio trong bản sao không đúng cấu trúc.")
-        if kind == "study_guide":
-            if not isinstance(raw_payload.get("content"), str):
-                raise ValueError("Đề cương ôn tập trong bản sao thiếu nội dung văn bản hợp lệ.")
-            if (
-                "sections" in raw_payload
-                and raw_payload.get("sections") is not None
-                and not isinstance(raw_payload.get("sections"), list)
-            ):
-                raise ValueError("Danh sách mục trong đề cương Studio của bản sao không hợp lệ.")
-        try:
-            validated_payload = _validate_generated_payload(kind, raw_payload)
-        except AIError as exc:
-            raise ValueError(str(exc)) from None
-        if kind == "flashcards":
-            raw_cards = raw_payload.get("items")
-            if not isinstance(raw_cards, list) or len(validated_payload["items"]) != len(raw_cards):
-                raise ValueError("Bộ thẻ hỏi–đáp trong bản sao chứa thẻ không hợp lệ.")
-        payload_copy = deepcopy(validated_payload)
-        try:
-            json.dumps(payload_copy, ensure_ascii=False, allow_nan=False)
-        except (TypeError, ValueError):
-            raise ValueError("Nội dung học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
-
-        raw_sources = item.get("sources")
-        if (
-            not isinstance(raw_sources, list)
-            or len(raw_sources) > 100
-            or not all(isinstance(src, dict) for src in raw_sources)
-        ):
-            raise ValueError("Danh sách nguồn của học liệu Studio trong bản sao không hợp lệ.")
-        sources_copy = deepcopy(raw_sources)
-        try:
-            json.dumps(sources_copy, ensure_ascii=False, allow_nan=False)
-        except (TypeError, ValueError):
-            raise ValueError("Nguồn của học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
-
-        raw_created = item["created_at"] if "created_at" in item else item.get("createdAt")
-        raw_updated = item["updated_at"] if "updated_at" in item else item.get("updatedAt")
-        if (
-            isinstance(raw_created, bool)
-            or isinstance(raw_updated, bool)
-            or not isinstance(raw_created, (int, float))
-            or not isinstance(raw_updated, (int, float))
-        ):
-            raise ValueError("Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
-        created_val = float(raw_created)
-        updated_val = float(raw_updated)
-        if (
-            not math.isfinite(created_val)
-            or not math.isfinite(updated_val)
-            or created_val <= 0
-            or updated_val <= 0
-            or created_val > updated_val
-        ):
-            raise ValueError("Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
-
-        validated_items.append(
-            (
-                raw_id,
-                exam_id,
-                kind,
-                title,
-                payload_copy,
-                sources_copy,
-                created_val,
-                updated_val,
-            )
-        )
-
-    skipped_set = set(skipped_exam_ids or ())
-    remap_exams = dict(exam_id_remap or {})
-    remap_files = dict(file_remap or {})
-    filtered_items: list[
-        tuple[str, str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
-    ] = []
-
-    for (
-        art_id,
-        exam_id,
-        kind,
-        title,
-        payload_obj,
-        sources_obj,
-        created_val,
-        updated_val,
-    ) in validated_items:
-        if exam_id in skipped_set:
-            continue
-        target_exam_id = remap_exams.get(exam_id, exam_id)
-        if valid_exam_ids is not None and target_exam_id not in valid_exam_ids:
-            raise ValueError("Học liệu Studio trong bản sao trỏ tới mã đề không tồn tại.")
-        final_sources = deepcopy(sources_obj)
-        if remap_files:
-            remap_file_ids_in_value(final_sources, remap_files)
-        filtered_items.append(
-            (
-                art_id,
-                exam_id,
-                target_exam_id,
-                kind,
-                title,
-                payload_obj,
-                final_sources,
-                created_val,
-                updated_val,
-            )
-        )
-
-    ensure_studio_schema(db)
-    if replace_owner:
-        for art_id, *_ in filtered_items:
-            existing = db.execute(
-                "SELECT owner_id FROM studio_artifacts WHERE id = ?",
-                (art_id,),
-            ).fetchone()
-            if existing is not None and existing[0] != owner_id:
-                raise ValueError(
-                    "Học liệu Studio trùng mã với dữ liệu của tài khoản khác trong kho đích."
-                )
-        if not dry_run:
-            db.execute("DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
-            for (
-                art_id,
-                _orig_exam_id,
-                target_exam_id,
-                kind,
-                title,
-                payload_obj,
-                final_sources,
-                created_val,
-                updated_val,
-            ) in filtered_items:
-                _insert_studio_artifact_row(
-                    db,
-                    owner_id,
-                    (
-                        art_id,
-                        target_exam_id,
-                        kind,
-                        title,
-                        payload_obj,
-                        final_sources,
-                        created_val,
-                        updated_val,
-                    ),
-                )
-        return len(filtered_items)
-
-    allocated_ids: set[str] = {item[0] for item in filtered_items}
-    to_insert: list[
-        tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
-    ] = []
-    for (
-        art_id,
-        orig_exam_id,
-        target_exam_id,
-        kind,
-        title,
-        payload_obj,
-        final_sources,
-        created_val,
-        updated_val,
-    ) in filtered_items:
-        existing = db.execute(
-            """
-            SELECT owner_id, exam_id, kind, title, payload_json,
-                   sources_json, created_at, updated_at
-            FROM studio_artifacts
-            WHERE id = ?
-            """,
-            (art_id,),
-        ).fetchone()
-        if existing is not None:
-            if orig_exam_id in remap_exams:
-                new_art_id = str(uuid4())
-                while (
-                    new_art_id in allocated_ids
-                    or db.execute(
-                        "SELECT 1 FROM studio_artifacts WHERE id = ?", (new_art_id,)
-                    ).fetchone()
-                    is not None
-                ):
-                    new_art_id = str(uuid4())
-                allocated_ids.add(new_art_id)
-                to_insert.append(
-                    (
-                        new_art_id,
-                        target_exam_id,
-                        kind,
-                        title,
-                        payload_obj,
-                        final_sources,
-                        created_val,
-                        updated_val,
-                    )
-                )
-            else:
-                same = (
-                    existing[0] == owner_id
-                    and existing[1] == target_exam_id
-                    and existing[2] == kind
-                    and existing[3] == title
-                    and json.loads(existing[4]) == payload_obj
-                    and json.loads(existing[5]) == final_sources
-                    and abs(float(existing[6]) - created_val) < 1e-6
-                    and abs(float(existing[7]) - updated_val) < 1e-6
-                )
-                if not same:
-                    raise ValueError(
-                        "Học liệu Studio trùng mã với bản khác trong kho đích. Chưa thay dữ liệu."
-                    )
-        else:
-            to_insert.append(
-                (
-                    art_id,
-                    target_exam_id,
-                    kind,
-                    title,
-                    payload_obj,
-                    final_sources,
-                    created_val,
-                    updated_val,
-                )
-            )
-
-    if not dry_run:
-        for insert_rec in to_insert:
-            _insert_studio_artifact_row(db, owner_id, insert_rec)
-    return len(filtered_items)
-
-

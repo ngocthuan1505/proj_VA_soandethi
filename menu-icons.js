@@ -18,7 +18,7 @@ const paths={
  teacher:'M2 11s4-6 10-6 10 6 10 6-4 6-10 6S2 11 2 11M12 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6M16 21l2 2 4-5',
  matrix:'M3 3h18v18H3zM3 9h18M9 3v18M15 9v12M3 15h18',ai:'M3 3h18v14H8l-5 4zM12 6l1 3 3 1-3 1-1 3-1-3-3-1 3-1z',
  'subject-library': 'M4 4h16v16H4zM8 9h8M8 14h5',
- formula:'M18 4H6l7 8-7 8h12',table:'M3 3h18v18H3zM3 8h18M9 8v13M15 8v13',media:'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M3 15l4-4 5 5 3-3 6 5M8 7h.01',
+ formula:'M18 4H6l7 8-7 8h12',table:'M3 3h18v18H3zM3 8h18M9 8v13M15 8v13',media:'M3 4h16v13H3zM3 13l4-4 5 5 3-3 4 4M8 7h.01M17 21l5-3-5-3z',
  image:'M3 4h18v16H3zM3 15l5-5 5 5 3-3 5 5M8 7h.01',sketch:'M4 20 18 6l-3-3L1 17zM12 6l3 3M7 21c3-5 6 3 10-2s5 1 6-2',geometry:'M3 20 12 3l9 17zM8 20v-5h5M12 3v17',
  heading:'M4 3h16v18H4zM8 8h8M8 12h3M8 16h8',question:'M4 3h16v18H4zM9 8a3 3 0 1 1 4 3c-1 1-1 1-1 3M12 17h.01',paragraph:'M20 4H10a5 5 0 0 0 0 10h2M12 4v17M17 4v17',
  link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',break:'M4 2h16v7H4zM4 15h16v7H4zM2 12h20',rule:'M3 12h18',

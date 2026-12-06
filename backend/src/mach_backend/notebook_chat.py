@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from copy import deepcopy
+import math
 import re
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from copy import deepcopy
 from typing import Any
 from uuid import uuid4
 
@@ -16,8 +17,6 @@ from mach_backend.ai_contract import AIError
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.local_documents import parse_page_range
 from mach_backend.source_policy import require_citable_source
-
-MAX_RESTORE_CHAT_TURNS = 20000
 
 _CREATE_TURNS_SQL = """
 CREATE TABLE IF NOT EXISTS notebook_chat_turns (
@@ -38,6 +37,7 @@ _CREATE_TURNS_IDX_SQL = """
 CREATE INDEX IF NOT EXISTS idx_notebook_chat_turns_exam
     ON notebook_chat_turns (owner_id, exam_id, created_at ASC)
 """
+MAX_RESTORE_CHAT_TURNS = 20000
 
 _TOKEN_RE = re.compile(r"[0-9a-zA-Z]+")
 _CITATION_MARKER_RE = re.compile(r"\[(\d+)\]")
@@ -182,11 +182,7 @@ def _extract_segments_from_source(
     )
     section = str(raw_item.get("section") or raw_item.get("heading") or "").strip()
 
-    # Client-provided pages are shortened previews; read the persisted source.
-    content_item = server_doc if isinstance(server_doc, dict) and (
-        server_doc.get("pages") or server_doc.get("text")
-    ) else raw_item
-    inline_pages = content_item.get("pages")
+    inline_pages = raw_item.get("pages")
     if isinstance(inline_pages, list) and inline_pages:
         for p_idx, page in enumerate(inline_pages, 1):
             if not isinstance(page, dict):
@@ -213,10 +209,10 @@ def _extract_segments_from_source(
             )
     else:
         direct_text = str(
-            content_item.get("content")
-            or content_item.get("excerpt")
-            or content_item.get("text")
-            or content_item.get("sourceText")
+            raw_item.get("content")
+            or raw_item.get("excerpt")
+            or raw_item.get("text")
+            or raw_item.get("sourceText")
             or ""
         ).strip()
         if direct_text:
@@ -390,7 +386,7 @@ def prepare_turn_source_grounding(
     query_bigrams = _content_bigrams(query)
     scored: list[tuple[float, dict[str, Any]]] = []
     for seg in all_segments:
-        seg_text_full = seg["text"]
+        seg_text_full = seg["text"] + " " + seg["sourceName"]
         seg_tokens = _meaningful_tokens(seg_text_full)
         overlap = query_tokens & seg_tokens
         if not overlap:
@@ -448,7 +444,7 @@ def prepare_turn_source_grounding(
                 "title": seg["sourceName"],
                 "pageNumber": seg["page"],
                 "section": seg["section"],
-                "excerpt": excerpt,
+                "excerpt": seg["text"][:3000],
             }
         )
 

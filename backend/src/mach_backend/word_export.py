@@ -130,6 +130,9 @@ def _apply_run_marks(p: Any, run: Any, marks: list[dict[str, Any]], bold: bool) 
         if t in {"bold", "italic", "underline", "strike"}:
             setattr(run.font, t, True)
             continue
+        if t == "code":
+            run.font.name = "Consolas"
+            continue
         norm = normalize_text_mark_attrs(mark)
         if t == "textStyle":
             if norm["color"]:
@@ -253,21 +256,6 @@ def math_tokens(text: str) -> list[tuple[bool, bool, str]]:
 def math_parts(text):
     for is_math, _is_display, value in math_tokens(str(text or "")):
         yield is_math, value
-
-
-def _strip_empty_text_nodes(node: Any, depth: int = 0) -> Any:
-    """Loại bỏ các nút `{"type": "text", "text": ""}` rỗng mà `rich_patch.project` từ chối."""
-    if not isinstance(node, dict) or depth > 64:
-        return node
-    children = node.get("content")
-    if not isinstance(children, list):
-        return node
-    cleaned_children = [
-        _strip_empty_text_nodes(child, depth + 1)
-        for child in children
-        if not (isinstance(child, dict) and child.get("type") == "text" and child.get("text") == "")
-    ]
-    return {**node, "content": cleaned_children}
 
 
 def _strip_empty_text_nodes(node: Any, depth: int = 0) -> Any:
@@ -552,7 +540,7 @@ def resolve_linked_data_labels(exam: dict[str, Any]) -> tuple[str, str, tuple[st
 
 def format_option_verdict_text(idx: int, verdict: Any, *, q_type: str = "mcq") -> str:
     """Chuẩn hóa nhãn nhận định từng phương án/ý để hiển thị thống nhất trên Word/HTML/LaTeX."""
-    norm_type = str(q_type or "mcq").strip().lower()
+    norm_type = normalize_question_type(q_type)
     prefix = f"{chr(97 + idx)})" if norm_type == "truefalse" else f"{chr(65 + idx)}:"
     state_labels = {"correct": "Đúng", "incorrect": "Sai", "unknown": "Chưa rõ"}
     if isinstance(verdict, dict):
@@ -594,7 +582,7 @@ def field_inputs(exam, teacher):
             if passage["text"] or passage["richDoc"] is not None:
                 yield passage["text"] or "", passage["richDoc"], None
         yield q.get("stem", ""), q.get("richDoc"), q.get("runs")
-        q_type = str(q.get("type") or "mcq").strip().lower()
+        q_type = normalize_question_type(q.get("type"))
         for i, text in enumerate(q.get("options", [])):
             docs = q.get("optionDocs") or []
             clean_opt, clean_doc = strip_option_label_prefix(
@@ -637,7 +625,7 @@ def field_inputs(exam, teacher):
                     yield ind_reason, None, None
                 verdicts = ind_check.get("optionVerdicts")
                 if isinstance(verdicts, list):
-                    q_type = str(q.get("type") or "mcq").strip().lower()
+                    q_type = normalize_question_type(q.get("type"))
                     for v_idx, v in enumerate(verdicts):
                         if v is not None and str(v).strip():
                             yield format_option_verdict_text(v_idx, v, q_type=q_type), None, None
@@ -1664,7 +1652,7 @@ class WordWriter:
 
         verdicts = ind.get("optionVerdicts")
         if isinstance(verdicts, list) and verdicts:
-            q_type_norm = str(question.get("type") or "mcq").strip().lower()
+            q_type_norm = normalize_question_type(question.get("type"))
             verdict_parts = [
                 format_option_verdict_text(v_idx, v, q_type=q_type_norm)
                 for v_idx, v in enumerate(verdicts)
@@ -1910,7 +1898,6 @@ class WordWriter:
                 self.figure_at += 1
             options = q.get("options", [])
             docs = q.get("optionDocs") or []
-            q_type = str(q.get("type") or "mcq").strip().lower()
             mcq_cols = (
                 self._choose_mcq_columns(options, docs)
                 if q_type == "mcq" and isinstance(options, list) and len(options) == 4

@@ -1079,7 +1079,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
             <div class="home-workshop-actions">
               <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Mở bộ đề mẫu các môn</button>
-              <button type="button" class="tiny-btn" data-command-palette-trigger>Bảng lệnh (Ctrl+K)</button>
             </div>
           </div>
         </section>

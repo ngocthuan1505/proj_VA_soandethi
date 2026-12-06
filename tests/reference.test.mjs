@@ -44,15 +44,12 @@ test('Lát B1: referenceCompose tách badge TÀI LIỆU CÁ NHÂN / HỌC LIỆU
  const personalDoc={id:'d-personal',name:'Bài giảng riêng',personalLesson:true};
  const sampleDoc={id:'d-sgk',name:'Toán 10 · Bài 1',catalog:{series:'KNTT'}};
  const originSampleDoc={id:'d-origin',name:'Học liệu gốc',sourceOrigin:'lesson_catalog'};
- const youtubeDoc={id:'d-youtube',name:'Phụ đề video',sourceOrigin:'external_link',sourceType:'youtube'};
  assert.equal(sourceBadge(personalDoc),'TÀI LIỆU CÁ NHÂN');
  assert.equal(sourceChannelKey(personalDoc),'personal');
  assert.equal(sourceBadge(sampleDoc),'HỌC LIỆU MẪU');
  assert.equal(sourceChannelKey(sampleDoc),'sample');
  assert.equal(sourceBadge(originSampleDoc),'HỌC LIỆU MẪU');
  assert.equal(sourceChannelKey(originSampleDoc),'sample');
- assert.equal(sourceBadge(youtubeDoc),'YOUTUBE');
- assert.equal(sourceChannelKey(youtubeDoc),'web');
  const html=referenceCompose({
   docs:[
    personalDoc,
@@ -65,10 +62,11 @@ test('Lát B1: referenceCompose tách badge TÀI LIỆU CÁ NHÂN / HỌC LIỆU
   questions:[],
   aiEffort:1,
  },null);
- assert.ok(html.includes('5 nguồn đã chọn'));
- assert.ok(!html.includes('data-action="detach-source"'));
- assert.ok(!html.includes('assistant-source-bar'));
-
+ for(const badge of ['>TÀI LIỆU CÁ NHÂN<','>HỌC LIỆU MẪU<','>ĐỀ<','>CỘNG ĐỒNG<','>TỆP<'])assert.ok(html.includes(badge),badge);
+ for(const id of ['d-personal','d-sgk','d-exam','d-comm','d-file']){
+  assert.ok(html.includes(`data-action="detach-source"`));
+  assert.ok(html.includes(`data-doc="${id}"`),id);
+ }
 });
 
 test('Ô bảng trên canvas giữ ảnh data:image và chú thích, chặn URL nguy hiểm và không in [object Object]',()=>{
@@ -159,17 +157,14 @@ test('Thao tác nhanh trên câu: nhân bản đổi UUID & xóa duyệt cũ, di
  assert.equal(isApproved(q0),true);
 
  const bar=questionQuickActionsHTML(q0,1,e.questions.length);
- assert.ok(!bar.includes('data-action="select"'));
- assert.match(bar, /data-action="quick-formula"[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"/);
+ assert.ok(bar.includes('data-action="select"'));
  assert.ok(bar.includes('data-action="quick-formula"'));
  assert.ok(!bar.includes('data-action="subject-library"'));
  assert.ok(bar.includes('data-action="quick-image"'));
  assert.ok(bar.includes('data-action="quick-table"'));
  assert.ok(bar.includes('data-action="quick-figure"'));
  assert.ok(bar.includes('data-action="toggle-approve-question"'));
- assert.ok(!bar.includes('data-action="duplicate-question"'));
- assert.ok(!bar.includes('data-action="quick-audio"'));
- assert.ok(bar.includes('M3 8h18M9 8v13M15 8v13'));
+ assert.ok(bar.includes('data-action="duplicate-question"'));
  assert.ok(bar.includes('data-action="quick-move-up"'));
  assert.ok(bar.includes('data-action="quick-move-down"'));
 });
@@ -246,15 +241,19 @@ test('Cột phải Trợ lý AI tách rõ ctx-badge/ctx-summary (không dính T�
  assert.equal((buttons.match(/class="suggestion-card/g)||[]).length,3);
 
  const composeHtml=referenceCompose({...e,aiTimePreset:'deep'},null);
- assert.ok(composeHtml.includes('nguồn đã chọn'));
- assert.ok(!composeHtml.includes('data-action="import-doc"'));
- assert.ok(!composeHtml.includes('assistant-source-bar'));
+ assert.ok(composeHtml.includes('NGUỒN CHO TRỢ LÝ'));
+ assert.ok(composeHtml.includes('data-action="import-doc"'));
+ assert.ok(composeHtml.includes('+ Kho tài liệu'));
+ assert.match(composeHtml,/data-action="lesson-sources"[^>]*>Bài SGK</);
+ assert.ok(composeHtml.includes('data-action="assistant-sources"'));
+ assert.ok(composeHtml.includes('data-action="community-exams"'));
+ assert.ok(composeHtml.includes('Đề cộng đồng'));
  assert.ok(composeHtml.includes('<select id="chat-time-preset" name="chat-time-preset" class="chat-time-select" aria-label="Thời gian chạy AI"'));
  for(const [id,label] of CHAT_TIME_PRESETS){
   assert.ok(composeHtml.includes(`value="${id}"`),id);
   assert.ok(composeHtml.includes(label),label);
  }
-  assert.ok(composeHtml.includes('<option value="deep" selected>Kỹ · 20 phút</option>'));
+  assert.ok(composeHtml.includes('<option value="deep" selected>Thời gian: Kỹ sâu (20 phút)</option>'));
  assert.ok(!composeHtml.includes('effort-toggle'));
  assert.ok(!composeHtml.includes('Mức: Trung bình'));
  assert.ok(!composeHtml.includes('time-preset-pill'));

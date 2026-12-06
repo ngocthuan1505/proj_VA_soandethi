@@ -645,10 +645,15 @@ def test_exam_exports_returns_url_and_is_draft(tmp_path):
         assert by_class["10A3"]["isDraft"] is True
 
 
-def test_team_workspace_retired_rooms_and_config_sync(tmp_path, monkeypatch):
-    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", "AdminPass999!!")
+def test_team_workspace_exam_rooms_and_config_sync(tmp_path):
     team_app = create_team_app(tmp_path)
     accounts = team_app.state.accounts
+    accounts.create(
+        "admin@school.test",
+        "AdminPass999!!",
+        "Trưởng bộ môn",
+        accounts.invite(bootstrap=True),
+    )
     accounts.create(
         "teacher@school.test",
         "TeacherPass999!!",
@@ -663,7 +668,7 @@ def test_team_workspace_retired_rooms_and_config_sync(tmp_path, monkeypatch):
     ):
         admin.post(
             "/api/account/login",
-            json={"email": "dev_test", "password": "AdminPass999!!"},
+            json={"email": "admin@school.test", "password": "AdminPass999!!"},
         ).raise_for_status()
         member.post(
             "/api/account/login",

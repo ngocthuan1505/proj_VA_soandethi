@@ -294,7 +294,7 @@ def _query_pending_room_grading(db: sqlite3.Connection, owner_id: str) -> dict[s
 
 
 class CampaignCreate(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="ignore")
     title: str = Field(min_length=1, max_length=200)
     subject: str = Field(default="", max_length=80)
     grade: str = Field(default="", max_length=40)
@@ -305,7 +305,7 @@ class CampaignCreate(BaseModel):
 
 
 class CampaignPatch(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="ignore")
     title: str | None = Field(default=None, min_length=1, max_length=200)
     subject: str | None = Field(default=None, max_length=80)
     grade: str | None = Field(default=None, max_length=40)
@@ -322,7 +322,7 @@ class LinkExamPayload(BaseModel):
 
 
 class ReminderCreate(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="ignore")
     title: str = Field(min_length=1, max_length=240)
     kind: str = Field(default="general", max_length=40)
     targetType: str = Field(default="", max_length=40)
@@ -332,7 +332,7 @@ class ReminderCreate(BaseModel):
 
 
 class ReminderPatch(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="ignore")
     title: str | None = Field(default=None, min_length=1, max_length=240)
     kind: str | None = Field(default=None, max_length=40)
     targetType: str | None = Field(default=None, max_length=40)

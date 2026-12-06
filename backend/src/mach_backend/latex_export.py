@@ -773,7 +773,6 @@ def export_exam_latex(
     geometry_opts = _build_geometry_option(layout)
     title_size, meta_size, role_size = header_font_sizes(layout.get("fontSize", 15))
 
-    title_size, meta_size, role_size = header_font_sizes(layout.get("fontSize", 15))
     sections: list[str] = [
         r"\documentclass[12pt,a4paper]{article}",
         r"\usepackage{fontspec}",
@@ -782,8 +781,14 @@ def export_exam_latex(
             r"{\IfFontExistsTF{DejaVu Serif}{\setmainfont{DejaVu Serif}}{}}"
         ),
         r"\usepackage{amsmath,amssymb}",
+        (
+            r"\IfFileExists{mathtools.sty}{\usepackage{mathtools}}"
+            r"{\newenvironment{dcases}{\left\{\begin{array}{@{}l@{\quad}l@{}}}{\end{array}\right.}"
+            r"\newenvironment{rcases}{\left.\begin{array}{@{}l@{\quad}l@{}}}{\end{array}\right\}}"
+            r"\newenvironment{drcases}{\left.\begin{array}{@{}l@{\quad}l@{}}}{\end{array}\right\}}}"
+        ),
         r"\IfFileExists{mhchem.sty}{\IfFileExists{chemgreek.sty}{\usepackage[version=4]{mhchem}}{}}{}",
-        r"\providecommand{\ce}[1]{\ensuremath{\mathrm{#1}}}",
+        r"\providecommand{\ce}[1]{\ensuremath{\mathrm{#1{}}}}",
         r"\IfFileExists{cancel.sty}{\usepackage{cancel}}{}",
         r"\providecommand{\cancel}[1]{#1}",
         r"\usepackage{graphicx}",
