@@ -337,8 +337,8 @@ function isHeaderProtected(el) {
   if (el.closest('.mvp-document')) return true;
   if (el.closest('.account-control')) return true;
   if (el.closest('.teaching-nav-menu')) return true;
-  if (el.closest('.teaching-nav') && !el.matches('details.teaching-nav')) return true;
-  if (el.matches('.account-control, .priority-more-btn, .proactive-bell-btn, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
+  if (el.closest('.teaching-nav')) return true;
+  if (el.matches('.account-control, .priority-more-btn, .teaching-nav, details.teaching-nav, [data-theme-toggle], .cmd-trigger-btn, [data-action="toggle-ai"]')) {
     return true;
   }
   return false;
@@ -348,9 +348,11 @@ function getHeaderCandidates(header) {
   const rail = header.querySelector('.design-rail');
   const actions = header.querySelector('.header-actions');
   const orderedSelectors = [
-    '.design-rail > button[data-action="design-command"]',
+    '.header-actions > button.header-new-btn',
     '.header-actions > button[data-action="new"]',
     '.header-actions > button[data-action="share"]',
+    '.design-rail > button[data-action="design-command"]',
+    '.header-actions > button.proactive-bell-btn',
     '.design-rail > button[data-action="question-bank"]',
     '.design-rail > button[data-action="library"]',
     '.design-rail > button[data-action="design-workspace"]',

@@ -400,6 +400,40 @@ function ensureHomeStyles() {
       padding: 16px;
       box-shadow: var(--shadow-xs, 0 1px 2px rgba(15, 30, 46, 0.05));
     }
+    .home-proactive-panel.is-empty,
+    .home-proactive-panel:has(.home-proactive-empty-note) {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      padding: 10px 14px;
+    }
+    .home-proactive-panel.is-empty .home-section-head,
+    .home-proactive-panel:has(.home-proactive-empty-note) .home-section-head {
+      display: contents;
+    }
+    .home-proactive-panel.is-empty .home-section-head h2,
+    .home-proactive-panel:has(.home-proactive-empty-note) .home-section-head h2 {
+      font-size: 14px;
+      margin: 0;
+    }
+    .home-proactive-panel.is-empty .home-section-head p,
+    .home-proactive-panel:has(.home-proactive-empty-note) .home-section-head p {
+      display: none;
+    }
+    .home-proactive-panel.is-empty .home-proactive-body,
+    .home-proactive-panel:has(.home-proactive-empty-note) .home-proactive-body {
+      order: 1;
+      flex: 1 1 220px;
+      font-size: 12.5px;
+      color: var(--ink-muted, #4b6075);
+    }
+    .home-proactive-panel.is-empty .home-section-head .buttons,
+    .home-proactive-panel:has(.home-proactive-empty-note) .home-section-head .buttons {
+      order: 2;
+      margin-left: auto;
+    }
     .home-proactive-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -840,7 +874,7 @@ export function renderProactiveCardsHTML(digest, state = null) {
 
 
   if (!cards.length) {
-    return `<p class="hint" style="margin:0">Chưa có chiến dịch dở dang hay nhắc rà soát nào. Thầy cô có thể tạo <b>Chiến dịch nhiều đề</b> (ví dụ bộ 10 đề ôn tập) hoặc đặt <b>Nhắc lịch</b> để Trợ lý Cá Voi theo dõi tiến độ giúp.</p>`;
+    return `<span class="home-proactive-empty-note">Chưa có chiến dịch hay nhắc lịch nào.</span>`;
   }
   return `<div class="home-proactive-grid">${cards.join('')}</div>`;
 }
@@ -921,6 +955,20 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
         .join('')
     : '<p class="hint">Chưa có đề nào. Bấm “Tạo đề mới” để tạo đề đầu tiên.</p>';
 
+  const proactiveHTML = renderProactiveCardsHTML(digest, state);
+  const proactiveEmpty = proactiveHTML.includes('home-proactive-empty-note');
+  const recentSectionHTML = `
+        <section aria-label="Đề gần đây">
+          <div class="home-section-head">
+            <div>
+              <h2>Đề gần đây</h2>
+              <p>Bấm vào đề để mở ngay trên Bàn soạn.</p>
+            </div>
+            <button type="button" class="tiny-btn" data-action="library">Xem toàn bộ kho đề</button>
+          </div>
+          <div class="home-recent-grid">${recentCards}</div>
+        </section>`;
+
   const quickSubjectCards = QUICK_BGD_SUBJECTS.map(
     (s) => `
       <button type="button" class="home-subj-btn" data-action="home-quick-subject" data-subject-id="${esc(s.id)}" data-subject="${esc(s.subject)}" data-grade="${esc(s.grade)}" data-label="${esc(s.label)}">
@@ -985,11 +1033,13 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </div>
         </div>
 
+        ${exams.length ? recentSectionHTML : ''}
+
         <section class="home-kpi-strip" aria-label="Tổng quan nhanh Command Center">
           <button type="button" class="home-kpi-card" data-action="library" data-kpi-card="exams" aria-label="Đề thi hiện có — Mở kho đề của tôi">
             <span class="home-kpi-head"><span class="home-kpi-label">Đề thi hiện có</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
             <strong class="home-kpi-val" data-home-kpi="exams">${kpi.examCount}</strong>
-            <span class="home-kpi-sub">Mở kho đề · Lưu cục bộ &amp; máy chủ</span>
+            <span class="home-kpi-sub">Mở kho đề · Tự động lưu an toàn</span>
           </button>
           <button type="button" class="home-kpi-card" data-action="question-bank" data-kpi-card="bank" aria-label="Câu hỏi ngân hàng — Mở ngân hàng câu hỏi">
             <span class="home-kpi-head"><span class="home-kpi-label">Câu hỏi ngân hàng</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
@@ -1029,12 +1079,11 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
             <div class="home-workshop-actions">
               <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Mở bộ đề mẫu các môn</button>
-              <button type="button" class="tiny-btn" data-command-palette-trigger>Bảng lệnh (Ctrl+K)</button>
             </div>
           </div>
         </section>
 
-        <section class="home-proactive-panel" aria-label="Trợ lý Chủ động">
+        <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
           <div class="home-section-head">
             <div>
               <h2>${esc(digest.greeting || 'Chào thầy cô')} · Trợ lý Chủ động</h2>
@@ -1045,19 +1094,10 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
               <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
             </div>
           </div>
-          <div class="home-proactive-body" data-home-proactive-body>${renderProactiveCardsHTML(digest, state)}</div>
+          <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
         </section>
 
-        <section aria-label="Đề gần đây">
-          <div class="home-section-head">
-            <div>
-              <h2>Đề gần đây</h2>
-              <p>Bấm vào đề để mở ngay trên Bàn soạn.</p>
-            </div>
-            <button type="button" class="tiny-btn" data-action="library">Xem toàn bộ kho đề</button>
-          </div>
-          <div class="home-recent-grid">${recentCards}</div>
-        </section>
+        ${exams.length ? '' : recentSectionHTML}
       </div>
     </section>
   `;
@@ -1172,6 +1212,8 @@ export async function refreshProactiveUI(ctx) {
     const focusedAction = active && body.contains?.(active) ? active.dataset?.action : '';
     const focusedId = active && body.contains?.(active) ? active.dataset?.id : '';
     body.innerHTML = renderProactiveCardsHTML(digest, ctx?.getState?.());
+    const panel = body.closest?.('.home-proactive-panel');
+    if (panel) panel.classList.toggle('is-empty', Boolean(body.querySelector?.('.home-proactive-empty-note')));
     if (focusedAction) {
       const target = [...body.querySelectorAll?.('[data-action]') || []].find(
         (el) => el.dataset?.action === focusedAction && (!focusedId || el.dataset?.id === focusedId),
