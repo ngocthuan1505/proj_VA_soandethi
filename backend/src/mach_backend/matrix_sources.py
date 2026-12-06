@@ -1,5 +1,6 @@
 """Tự chọn nguồn sẵn có theo môn/lớp và chủ đề ma trận, không bịa trích dẫn."""
 
+import sqlite3
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -47,7 +48,7 @@ def _allowed_matrix_doc_pages(
                 asp_pages = set(parse_page_range(raw_asp))
         else:
             asp_pages = set(parse_page_range(raw_asp))
-    sel_pages = _non_empty_int_pages(doc.get("selectedPages"))
+    sel_pages = _non_empty_int_pages(doc.get("selectedPages"), allow_range_str=True)
     allowed: set[int] | None = None
     if asp_pages:
         allowed = asp_pages
@@ -88,12 +89,22 @@ def automatic_matrix_sources(exam, owner_id, db):
                     ],
                 }
             )
-        records = db.execute(
-            "SELECT id, subject, title, content_excerpt, updated_at FROM curriculum_sources "
-            "WHERE owner_id=? AND grade=? AND license_status IN ('allowed','teacher_owned') "
-            "ORDER BY updated_at DESC LIMIT 100",
-            (owner_id, int(grade)),
-        ).fetchall()
+        grade_clean = grade.strip()
+        records: list[Any] = []
+        if db is not None and grade_clean.isascii() and grade_clean.isdigit():
+            grade_num = int(grade_clean)
+            if 1 <= grade_num <= 12:
+                try:
+                    records = db.execute(
+                        "SELECT id, subject, title, content_excerpt, updated_at "
+                        "FROM curriculum_sources "
+                        "WHERE owner_id=? AND grade=? "
+                        "AND license_status IN ('allowed','teacher_owned') "
+                        "ORDER BY updated_at DESC LIMIT 100",
+                        (owner_id, grade_num),
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    records = []
         for record in records:
             sid, record_subject, title, excerpt, version = record
             if normalize_vi_search(record_subject) == subject and not any(
@@ -115,11 +126,15 @@ def automatic_matrix_sources(exam, owner_id, db):
             continue
         if strict and not is_teacher_owned_source(doc):
             continue
+        doc_license = (
+            str(doc.get("licenseStatus") or doc.get("license_status") or "allowed")
+            .strip()
+            .casefold()
+        )
         if (
             doc.get("needsReview")
             or doc.get("needsOCR")
-            or doc.get("licenseStatus", doc.get("license_status", "allowed"))
-            not in {"allowed", "teacher_owned"}
+            or doc_license not in {"allowed", "teacher_owned"}
         ):
             continue
         if doc.get("subject") and normalize_vi_search(doc["subject"]) != subject:

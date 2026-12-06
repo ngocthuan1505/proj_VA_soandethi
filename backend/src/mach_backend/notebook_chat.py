@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_sources import is_teacher_owned_source
+from mach_backend.hybrid_retrieval import normalize_vi_search
 from mach_backend.local_documents import parse_page_range
 from mach_backend.source_policy import require_citable_source
 
@@ -101,8 +102,7 @@ _VI_STOPWORDS = frozenset(
 
 
 def _fold_ascii(text: str) -> str:
-    nfd = unicodedata.normalize("NFD", str(text or "").casefold().replace("đ", "d"))
-    return "".join(ch for ch in nfd if not unicodedata.combining(ch))
+    return normalize_vi_search(text)
 
 
 def _meaningful_token_list(text: str) -> list[str]:
@@ -127,6 +127,17 @@ def _content_bigrams(text: str) -> set[tuple[str, str]]:
     }
 
 
+def _non_empty_page_set(raw: Any) -> set[int] | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (list, tuple, set)) and not raw:
+        return None
+    if isinstance(raw, str) and not raw.strip():
+        return None
+    parsed = set(parse_page_range(raw))
+    return parsed or None
+
+
 def _resolve_allowed_pages(
     raw_item: Mapping[str, Any],
     server_doc: Mapping[str, Any] | None,
@@ -135,27 +146,28 @@ def _resolve_allowed_pages(
     assistant_source_pages: Mapping[str, Any] | None = None,
 ) -> set[int] | None:
     """Lấy tập trang cho phép theo `selectedPages`, `pageRange` hoặc `assistantSourcePages`."""
-    if raw_item.get("selectedPages") is not None:
-        return set(parse_page_range(raw_item.get("selectedPages")))
-    raw_range = raw_item.get("pageRange")
-    if raw_range is not None:
-        if not isinstance(raw_range, str) or raw_range.strip():
-            return set(parse_page_range(raw_range))
-    if (
-        isinstance(assistant_source_pages, Mapping)
-        and source_id in assistant_source_pages
-        and assistant_source_pages[source_id] is not None
-    ):
-        mapped = assistant_source_pages[source_id]
-        if not isinstance(mapped, str) or mapped.strip():
-            return set(parse_page_range(mapped))
+    item_pages = _non_empty_page_set(raw_item.get("selectedPages"))
+    if item_pages is None:
+        item_pages = _non_empty_page_set(raw_item.get("pageRange"))
+
+    asp_pages: set[int] | None = None
+    if isinstance(assistant_source_pages, Mapping) and source_id in assistant_source_pages:
+        asp_pages = _non_empty_page_set(assistant_source_pages[source_id])
+
+    turn_pages = item_pages if item_pages is not None else asp_pages
+
+    doc_pages: set[int] | None = None
     if isinstance(server_doc, Mapping):
-        if server_doc.get("selectedPages") is not None:
-            return set(parse_page_range(server_doc.get("selectedPages")))
-        doc_range = server_doc.get("pageRange")
-        if doc_range is not None and (not isinstance(doc_range, str) or doc_range.strip()):
-            return set(parse_page_range(doc_range))
-    return None
+        doc_sel = _non_empty_page_set(server_doc.get("selectedPages"))
+        doc_rng = _non_empty_page_set(server_doc.get("pageRange"))
+        if doc_sel is not None and doc_rng is not None:
+            doc_pages = doc_sel & doc_rng
+        else:
+            doc_pages = doc_sel if doc_sel is not None else doc_rng
+
+    if doc_pages is not None and turn_pages is not None:
+        return doc_pages & turn_pages
+    return doc_pages if doc_pages is not None else turn_pages
 
 
 def _extract_segments_from_source(
@@ -177,10 +189,15 @@ def _extract_segments_from_source(
     )
     page_num = (
         int(explicit_page)
-        if isinstance(explicit_page, (int, float, str)) and str(explicit_page).strip().isdigit()
+        if not isinstance(explicit_page, bool)
+        and isinstance(explicit_page, (int, float, str))
+        and str(explicit_page).strip().isdigit()
+        and int(explicit_page) >= 1
         else None
     )
-    section = str(raw_item.get("section") or raw_item.get("heading") or "").strip()
+    section = unicodedata.normalize(
+        "NFC", str(raw_item.get("section") or raw_item.get("heading") or "").strip()
+    )
 
     # Client-provided pages are shortened previews; read the persisted source.
     content_item = (
@@ -193,7 +210,7 @@ def _extract_segments_from_source(
         for p_idx, page in enumerate(inline_pages, 1):
             if not isinstance(page, dict):
                 continue
-            txt = str(page.get("text") or "").strip()
+            txt = unicodedata.normalize("NFC", str(page.get("text") or "").strip())
             if not txt:
                 continue
             pno = int(page.get("number") or p_idx)
@@ -201,7 +218,7 @@ def _extract_segments_from_source(
                 continue
             if allowed_pages is not None and pno not in allowed_pages:
                 continue
-            p_sec = str(page.get("title") or section or "").strip()
+            p_sec = unicodedata.normalize("NFC", str(page.get("title") or section or "").strip())
             segments.append(
                 {
                     "sourceId": source_id,
@@ -214,38 +231,38 @@ def _extract_segments_from_source(
                 }
             )
     else:
-        direct_text = str(
-            content_item.get("content")
-            or content_item.get("excerpt")
-            or content_item.get("text")
-            or content_item.get("sourceText")
-            or ""
-        ).strip()
+        direct_text = unicodedata.normalize(
+            "NFC",
+            str(
+                content_item.get("content")
+                or content_item.get("excerpt")
+                or content_item.get("text")
+                or content_item.get("sourceText")
+                or ""
+            ).strip(),
+        )
         if direct_text:
-            for p_idx, para in enumerate(
-                [p.strip() for p in re.split(r"\n{2,}", direct_text) if p.strip()], 1
-            ):
-                pno = page_num if page_num is not None else p_idx
-                if allowed_pages is not None and pno not in allowed_pages:
-                    continue
-                segments.append(
-                    {
-                        "sourceId": source_id,
-                        "sourceName": source_name,
-                        "sourceVersion": source_version,
-                        "kind": kind,
-                        "page": pno,
-                        "section": section,
-                        "text": para,
-                    }
-                )
+            pno = page_num if page_num is not None else 1
+            if allowed_pages is None or pno in allowed_pages:
+                for para in [p.strip() for p in re.split(r"\n{2,}", direct_text) if p.strip()]:
+                    segments.append(
+                        {
+                            "sourceId": source_id,
+                            "sourceName": source_name,
+                            "sourceVersion": source_version,
+                            "kind": kind,
+                            "page": pno,
+                            "section": section,
+                            "text": para,
+                        }
+                    )
         elif isinstance(server_doc, dict):
             doc_pages = server_doc.get("pages")
             if isinstance(doc_pages, list) and doc_pages:
                 for p_idx, page in enumerate(doc_pages, 1):
                     if not isinstance(page, dict):
                         continue
-                    txt = str(page.get("text") or "").strip()
+                    txt = unicodedata.normalize("NFC", str(page.get("text") or "").strip())
                     if not txt:
                         continue
                     pno = int(page.get("number") or p_idx)
@@ -260,7 +277,9 @@ def _extract_segments_from_source(
                             "sourceVersion": source_version,
                             "kind": kind,
                             "page": pno,
-                            "section": str(page.get("title") or section or "").strip(),
+                            "section": unicodedata.normalize(
+                                "NFC", str(page.get("title") or section or "").strip()
+                            ),
                             "text": txt,
                         }
                     )
@@ -275,25 +294,32 @@ def _extract_segments_from_source(
                             "kind": kind,
                             "page": pno,
                             "section": section,
-                            "text": server_doc["text"].strip(),
+                            "text": unicodedata.normalize("NFC", server_doc["text"].strip()),
                         }
                     )
     return segments
 
 
 def _best_excerpt(query: str, text: str, *, max_chars: int = 280) -> str:
-    clean = " ".join(str(text or "").split())
+    clean = unicodedata.normalize("NFC", " ".join(str(text or "").split()))
     if len(clean) <= max_chars:
         return clean
     q_tokens = _meaningful_tokens(query)
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
     if not sentences:
-        return clean[:max_chars].rstrip() + "..."
+        return clean[:max_chars].rstrip()
     best = max(
         sentences,
         key=lambda sent: len(q_tokens & _meaningful_tokens(sent)),
     )
-    return best if len(best) <= max_chars else best[:max_chars].rstrip() + "..."
+    if len(best) <= max_chars:
+        return best
+    cut = best[:max_chars].rstrip()
+    if len(best) > max_chars and not best[max_chars].isspace():
+        last_space = cut.rfind(" ")
+        if last_space >= max_chars // 2:
+            cut = cut[:last_space].rstrip()
+    return cut
 
 
 def prepare_turn_source_grounding(
@@ -341,18 +367,25 @@ def prepare_turn_source_grounding(
             if raw_item.get("sample") or raw_item.get("catalog") or raw_item.get("communityToken"):
                 continue
 
-        source_name = str(
-            raw_item.get("name")
-            or raw_item.get("title")
-            or (server_doc.get("name") if isinstance(server_doc, dict) else "")
-            or (server_doc.get("title") if isinstance(server_doc, dict) else "")
-            or f"Nguồn {idx}"
-        ).strip()
-        raw_ver = raw_item.get("version")
-        if raw_ver is None and isinstance(server_doc, dict):
-            raw_ver = server_doc.get("version")
+        source_name = unicodedata.normalize(
+            "NFC",
+            str(
+                raw_item.get("name")
+                or raw_item.get("title")
+                or (server_doc.get("name") if isinstance(server_doc, dict) else "")
+                or (server_doc.get("title") if isinstance(server_doc, dict) else "")
+                or f"Nguồn {idx}"
+            ).strip(),
+        )
+        raw_ver = (
+            server_doc.get("version")
+            if isinstance(server_doc, dict) and server_doc.get("version") is not None
+            else raw_item.get("version")
+        )
         try:
-            source_version = max(1, int(raw_ver)) if raw_ver is not None else 1
+            source_version = (
+                max(1, int(raw_ver)) if raw_ver is not None and not isinstance(raw_ver, bool) else 1
+            )
         except (TypeError, ValueError):
             source_version = 1
         kind = str(
@@ -463,6 +496,30 @@ def prepare_turn_source_grounding(
     }
 
 
+def _strip_invalid_citation_markers(text: str, valid_indices: Collection[int]) -> str:
+    if not _CITATION_MARKER_RE.search(text):
+        return text
+    changed = False
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal changed
+        num = int(match.group(1))
+        if num in valid_indices:
+            return match.group(0)
+        changed = True
+        return ""
+
+    cleaned = _CITATION_MARKER_RE.sub(_replace, text)
+    if not changed:
+        return text
+    lines = []
+    for line in cleaned.splitlines():
+        fixed = re.sub(r"[ \t]{2,}", " ", line)
+        fixed = re.sub(r"[ \t]+([,.;:!?])", r"\1", fixed).strip()
+        lines.append(fixed)
+    return "\n".join(lines).strip()
+
+
 def finalize_grounded_reply(
     message: str,
     *,
@@ -471,7 +528,8 @@ def finalize_grounded_reply(
 ) -> tuple[str, list[dict[str, Any]]]:
     """Căn chỉnh câu trả lời và mảng citations khớp mốc [1], [2] của đúng lượt hiện tại."""
     if missing_evidence:
-        low = _fold_ascii(message)
+        clean_msg = _strip_invalid_citation_markers(message.strip(), ())
+        low = _fold_ascii(clean_msg)
         has_notice = any(
             kw in low
             for kw in (
@@ -483,7 +541,6 @@ def finalize_grounded_reply(
                 "khong de cap",
             )
         )
-        clean_msg = message.strip()
         if not has_notice:
             notice = (
                 "Trong bộ nguồn đang chọn hiện chưa có bằng chứng trực tiếp cho câu hỏi này; "
@@ -498,14 +555,15 @@ def finalize_grounded_reply(
     # Nếu mô hình đã gắn mốc [1], [2] hợp lệ trong câu trả lời thì giữ đúng các mốc đó;
     # nếu mô hình bỏ quên mốc [1] dù có trích dẫn khớp thì bổ sung gọn danh sách mốc.
     by_idx = {int(c["index"]): c for c in citations}
+    clean_msg = _strip_invalid_citation_markers(message, by_idx)
     used_indices: list[int] = []
-    for match in _CITATION_MARKER_RE.finditer(message):
+    for match in _CITATION_MARKER_RE.finditer(clean_msg):
         num = int(match.group(1))
         if num in by_idx and num not in used_indices:
             used_indices.append(num)
     if used_indices:
-        return message, [by_idx[num] for num in used_indices]
-    return message, citations
+        return clean_msg, [by_idx[num] for num in used_indices]
+    return clean_msg, citations
 
 
 def _chat_turn_key(db: sqlite3.Connection) -> tuple[str, ...]:
@@ -565,6 +623,22 @@ def ensure_chat_turns_schema(db: sqlite3.Connection) -> None:
     db.execute(_CREATE_TURNS_IDX_SQL)
 
 
+_CHAT_TURN_TABLES = (
+    "notebook_chat_turns",
+    "notebook_chat_turns_legacy_pk",
+    "notebook_chat_turns_migrating",
+)
+
+
+def _existing_chat_turn_tables(db: sqlite3.Connection) -> list[str]:
+    rows = db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?, ?)",
+        _CHAT_TURN_TABLES,
+    ).fetchall()
+    present = {str(row[0]) for row in rows}
+    return [name for name in _CHAT_TURN_TABLES if name in present]
+
+
 def save_chat_turn(
     db: sqlite3.Connection,
     *,
@@ -577,6 +651,16 @@ def save_chat_turn(
     citations: list[dict[str, Any]],
     missing_evidence: bool,
 ) -> str:
+    clean_exam_id = exam_id.strip() if isinstance(exam_id, str) else ""
+    if (
+        not clean_exam_id
+        or len(clean_exam_id) > 128
+        or not isinstance(user_text, str)
+        or not user_text.strip()
+        or not isinstance(assistant_message, str)
+        or not assistant_message.strip()
+    ):
+        return ""
     ensure_chat_turns_schema(db)
     resolved_turn_id = (turn_id or "").strip() or str(uuid4())
     now = time.time()
@@ -597,7 +681,7 @@ def save_chat_turn(
         (
             resolved_turn_id,
             owner_id,
-            exam_id,
+            clean_exam_id,
             user_text,
             assistant_message,
             json.dumps(selected_sources, ensure_ascii=False),
@@ -615,17 +699,42 @@ def list_chat_turns(
     owner_id: str,
     exam_id: str,
 ) -> list[dict[str, Any]]:
-    ensure_chat_turns_schema(db)
-    rows = db.execute(
-        """
-        SELECT turn_id, user_text, assistant_message, selected_sources_json,
-               citations_json, missing_evidence, created_at
-        FROM notebook_chat_turns
-        WHERE owner_id = ? AND exam_id = ?
-        ORDER BY created_at ASC, rowid ASC
-        """,
-        (owner_id, exam_id),
-    ).fetchall()
+    tables = _existing_chat_turn_tables(db)
+    if not tables:
+        return []
+    if tables == ["notebook_chat_turns"]:
+        rows = db.execute(
+            """
+            SELECT turn_id, user_text, assistant_message, selected_sources_json,
+                   citations_json, missing_evidence, created_at
+            FROM notebook_chat_turns
+            WHERE owner_id = ? AND exam_id = ?
+            ORDER BY created_at ASC, rowid ASC
+            """,
+            (owner_id, exam_id),
+        ).fetchall()
+    else:
+        seen_turns: set[str] = set()
+        merged: list[tuple[float, int, tuple[Any, ...]]] = []
+        for table in tables:
+            t_rows = db.execute(
+                f"""
+                SELECT turn_id, user_text, assistant_message, selected_sources_json,
+                       citations_json, missing_evidence, created_at, rowid
+                FROM {table}
+                WHERE owner_id = ? AND exam_id = ?
+                ORDER BY created_at ASC, rowid ASC
+                """,
+                (owner_id, exam_id),
+            ).fetchall()
+            for r in t_rows:
+                tid = str(r[0])
+                if tid in seen_turns:
+                    continue
+                seen_turns.add(tid)
+                merged.append((float(r[6]), int(r[7]), r[:7]))
+        merged.sort(key=lambda entry: (entry[0], entry[1]))
+        rows = [entry[2] for entry in merged]
     return [
         {
             "turnId": row[0],
@@ -658,17 +767,42 @@ def remap_file_ids_in_value(value: Any, mapping: Mapping[str, str] | None) -> No
 
 def list_owner_chat_turns(db: sqlite3.Connection, owner_id: str) -> list[dict[str, Any]]:
     """Đọc toàn bộ lịch sử hỏi đáp nguồn của một chủ sở hữu để sao lưu."""
-    ensure_chat_turns_schema(db)
-    rows = db.execute(
-        """
-        SELECT turn_id, exam_id, user_text, assistant_message,
-               selected_sources_json, citations_json, missing_evidence, created_at
-        FROM notebook_chat_turns
-        WHERE owner_id = ?
-        ORDER BY created_at ASC, exam_id ASC, rowid ASC
-        """,
-        (owner_id,),
-    ).fetchall()
+    tables = _existing_chat_turn_tables(db)
+    if not tables:
+        return []
+    if tables == ["notebook_chat_turns"]:
+        rows = db.execute(
+            """
+            SELECT turn_id, exam_id, user_text, assistant_message,
+                   selected_sources_json, citations_json, missing_evidence, created_at
+            FROM notebook_chat_turns
+            WHERE owner_id = ?
+            ORDER BY created_at ASC, exam_id ASC, rowid ASC
+            """,
+            (owner_id,),
+        ).fetchall()
+    else:
+        seen_pairs: set[tuple[str, str]] = set()
+        merged: list[tuple[float, str, int, tuple[Any, ...]]] = []
+        for table in tables:
+            t_rows = db.execute(
+                f"""
+                SELECT turn_id, exam_id, user_text, assistant_message,
+                       selected_sources_json, citations_json, missing_evidence, created_at, rowid
+                FROM {table}
+                WHERE owner_id = ?
+                ORDER BY created_at ASC, exam_id ASC, rowid ASC
+                """,
+                (owner_id,),
+            ).fetchall()
+            for r in t_rows:
+                pair = (str(r[1]), str(r[0]))
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                merged.append((float(r[7]), str(r[1]), int(r[8]), r[:8]))
+        merged.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+        rows = [entry[3] for entry in merged]
     return [
         {
             "turn_id": row[0],

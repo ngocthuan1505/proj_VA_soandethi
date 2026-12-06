@@ -2,7 +2,6 @@
 
 import asyncio
 import hashlib
-import ipaddress
 import time
 import unicodedata
 from collections import OrderedDict
@@ -11,7 +10,7 @@ import httpx
 from fastapi import HTTPException
 
 from mach_backend.ai_safety import load_local_secrets_env
-from mach_backend.web_sources import public_url
+from mach_backend.web_sources import _is_public, public_url
 
 _cache: OrderedDict[str, tuple[float, list[dict]]] = OrderedDict()
 _pending: dict[str, asyncio.Task] = {}
@@ -92,11 +91,14 @@ async def _request_langsearch(query: str, key: str) -> list[dict]:
             continue
         try:
             target = public_url(str(page.get("url", "")))
+            host = (target.host or "").rstrip(".").casefold()
+            if host == "localhost" or host.endswith(".localhost"):
+                continue
             try:
-                address = ipaddress.ip_address(target.host)
+                is_non_public_ip = not _is_public(host)
             except ValueError:
-                address = None
-            if target.host == "localhost" or (address is not None and not address.is_global):
+                is_non_public_ip = False
+            if is_non_public_ip:
                 continue
             url = str(target).split("#")[0]
         except (HTTPException, ValueError):

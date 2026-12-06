@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
 from mach_backend.langsearch import search_langsearch
+from mach_backend.web_sources import public_url
 
 
 class DiscoveryRequest(BaseModel):
@@ -23,13 +24,27 @@ def normalize(text: str) -> str:
     return re.sub(r"\b(vat|dia) ly\b", r"\1 li", text)
 
 
+_NON_GRADE_NUMBER_RE = re.compile(r"\b(?:tap|hoc\s+k[iy]|k[iy]|bac)\s+(?:1[0-2]|[1-9])\b")
+
+
+def _extract_query_grade(normalized_query: str) -> str | None:
+    explicit = re.search(r"\blop\s*(1[0-2]|[1-9])\b", normalized_query)
+    if explicit:
+        return explicit.group(1)
+    cleaned = _NON_GRADE_NUMBER_RE.sub(" ", normalized_query)
+    fallback = re.search(r"\b(1[0-2]|[1-9])\b", cleaned)
+    return fallback.group(1) if fallback else None
+
+
 def relevance_score(query: str, item: dict) -> float:
     q = normalize(query)
     title = normalize(str(item.get("title", "")))
     text = normalize(" ".join(str(item.get(k, "")) for k in ("title", "snippet", "url")))
-    grade = re.search(r"\b(?:lop\s*)?(1[0-2]|[1-9])\b", q)
-    if grade and not re.search(rf"\b{grade[1]}\b", text):
-        return 0
+    grade = _extract_query_grade(q)
+    if grade:
+        text_for_grade = _NON_GRADE_NUMBER_RE.sub(" ", text)
+        if not re.search(rf"\b{grade}\b", text_for_grade):
+            return 0
     subjects = (
         "toan",
         "hoa",
@@ -62,7 +77,15 @@ def relevance_score(query: str, item: dict) -> float:
 
 
 def canonical_url(raw: str) -> str:
-    parts = urlsplit(raw)
+    try:
+        validated = public_url(str(raw or "").strip())
+        parts = urlsplit(str(validated))
+        _ = parts.port
+        host = parts.hostname
+    except (ValueError, HTTPException):
+        return ""
+    if parts.scheme.lower() not in {"http", "https"} or not host:
+        return ""
     params = [
         (k, v)
         for k, v in parse_qsl(parts.query, keep_blank_values=True)
@@ -77,8 +100,16 @@ def rank_candidates(query: str, candidates: list[dict]) -> list[dict]:
     ranked = []
     seen = set()
     for item in candidates:
-        url = canonical_url(str(item.get("url", "")))
-        if urlsplit(url).scheme not in {"http", "https"} or not urlsplit(url).hostname:
+        if not isinstance(item, dict):
+            continue
+        try:
+            url = canonical_url(str(item.get("url", "")))
+            if not url:
+                continue
+            parsed = urlsplit(url)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                continue
+        except (ValueError, HTTPException):
             continue
         score = relevance_score(query, item)
         if score <= 0 or url in seen:
