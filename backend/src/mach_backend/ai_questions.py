@@ -1,5 +1,6 @@
 """Kiểu dữ liệu và kiểm tra câu hỏi sinh mới hoặc giải lại."""
 
+import math
 import re
 import threading
 import unicodedata
@@ -19,6 +20,7 @@ from mach_backend.ai_contract import (
     Evidence,
     JobIdentity,
     Revision,
+    normalize_question_type,
     option_text_key,
     read_result,
     validate_ai_text,
@@ -781,7 +783,7 @@ def evaluate_independent_check(
     same_family_fallback: bool | None = None,
 ) -> IndependentCheck:
     """Phân loại kết quả giải mù độc lập thành 3 mức rõ ràng: matched / mismatch / inconclusive."""
-    norm_type = str(q_type or "mcq").strip().lower()
+    norm_type = normalize_question_type(q_type)
     verdicts: tuple[Literal["correct", "incorrect", "unknown"], ...] = tuple(
         v for v in option_verdicts if v in {"correct", "incorrect", "unknown"}
     )
@@ -1103,16 +1105,46 @@ def validate_answer(
 
 
 def saved_answer(question: dict) -> Answer:
-    kind = question.get("type", "mcq")
+    kind = normalize_question_type(question.get("type", "mcq"))
     if kind == "essay" or question.get("answerKnown") is False:
         return None
     answer = question.get("answer")
     if kind == "short":
-        answer = question.get("answerText") or answer
+        answer_text = question.get("answerText")
+        if isinstance(answer_text, str) and answer_text.strip():
+            answer = answer_text
+        elif (
+            isinstance(answer_text, (int, float))
+            and not isinstance(answer_text, bool)
+            and math.isfinite(float(answer_text))
+        ):
+            answer = str(answer_text)
+        elif (
+            isinstance(answer, (int, float))
+            and not isinstance(answer, bool)
+            and math.isfinite(float(answer))
+        ):
+            # Giữ nguyên quy tắc từ chối answer=0 legacy nếu chưa đánh dấu answerKnown=True
+            is_legacy_zero = (
+                type(answer) is int and answer == 0 and question.get("answerKnown") is not True
+            )
+            if not is_legacy_zero:
+                answer = str(answer)
     elif kind == "truefalse":
-        answer = question.get("truthValues") or answer
-        if isinstance(answer, list):
-            answer = tuple(answer)
+        truth_values = question.get("truthValues")
+        raw_truth = truth_values if truth_values is not None else answer
+        if (
+            isinstance(raw_truth, (list, tuple))
+            and len(raw_truth) == 4
+            and all(v is None or type(v) is bool for v in raw_truth)
+        ):
+            if any(v is None for v in raw_truth):
+                return None
+            answer = tuple(raw_truth)
+        else:
+            answer = raw_truth
+            if isinstance(answer, list):
+                answer = tuple(answer)
     elif kind == "mcq" and isinstance(answer, str):
         letter = answer.strip().upper()
         if len(letter) == 1 and letter in "ABCDEFGH":

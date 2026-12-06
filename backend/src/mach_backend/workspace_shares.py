@@ -12,7 +12,7 @@ import time
 import unicodedata
 from copy import deepcopy
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -135,6 +135,7 @@ def _collect_audio_ids(exam: dict) -> list[str]:
     for q in exam.get("questions") or []:
         if isinstance(q, dict):
             _add(q.get("audio"))
+            _add(q.get("passageAudio"))
     return seen
 
 
@@ -190,6 +191,73 @@ class ShareRequest(BaseModel):
 class RevokeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+def _remap_cloned_ids(cloned_exam: dict[str, Any], files_map: dict[str, str]) -> dict[str, str]:
+    """Cấp lại passageId (giữ nguyên 'exam-listening') và fileId audio khi nhân bản snapshot."""
+    passage_id_map: dict[str, str] = {}
+    audio_id_map: dict[str, str] = {}
+
+    def remap_audio(audio_obj: Any) -> None:
+        if isinstance(audio_obj, list):
+            for item in audio_obj:
+                remap_audio(item)
+            return
+        if not isinstance(audio_obj, dict):
+            return
+        old_fid = str(audio_obj.get("fileId") or "").strip()
+        if old_fid:
+            new_fid = audio_id_map.setdefault(old_fid, f"aud-{uuid4()}")
+            audio_obj["fileId"] = new_fid
+
+    remap_audio(cloned_exam.get("audio"))
+    raw_passages = cloned_exam.get("passages")
+    if isinstance(raw_passages, list):
+        for p in raw_passages:
+            if not isinstance(p, dict):
+                continue
+            pid = str(p.get("id") or "").strip()
+            if pid and pid != "exam-listening":
+                new_pid = passage_id_map.setdefault(pid, str(uuid4()))
+                p["id"] = new_pid
+            remap_audio(p.get("audio"))
+    elif isinstance(raw_passages, dict):
+        remapped_passages: dict[str, Any] = {}
+        for key, item in raw_passages.items():
+            key_str = str(key).strip()
+            if isinstance(item, dict):
+                pid = str(item.get("id") or key_str).strip()
+                if pid and pid != "exam-listening":
+                    new_pid = passage_id_map.setdefault(pid, str(uuid4()))
+                    item["id"] = new_pid
+                    if key_str and key_str != "exam-listening":
+                        passage_id_map.setdefault(key_str, new_pid)
+                    remapped_key = new_pid
+                else:
+                    remapped_key = key_str
+                remap_audio(item.get("audio"))
+                remapped_passages[remapped_key] = item
+            else:
+                if key_str and key_str != "exam-listening":
+                    remapped_key = passage_id_map.setdefault(key_str, str(uuid4()))
+                else:
+                    remapped_key = key_str
+                remapped_passages[remapped_key] = item
+        cloned_exam["passages"] = remapped_passages
+
+    for question in cloned_exam.get("questions", []):
+        if not isinstance(question, dict):
+            continue
+        raw_pid = question.get("passageId")
+        pid = str(raw_pid).strip() if raw_pid is not None and str(raw_pid).strip() else ""
+        if pid and pid != "exam-listening":
+            question["passageId"] = passage_id_map.setdefault(pid, str(uuid4()))
+        remap_audio(question.get("audio"))
+        remap_audio(question.get("passageAudio"))
+
+    return {
+        audio_id_map.get(old_fid) or f"aud-{uuid4()}": data for old_fid, data in files_map.items()
+    }
 
 
 def install_shares(
@@ -599,13 +667,21 @@ def install_shares(
             raise HTTPException(404, "Liên kết cộng đồng không tồn tại.")
         with connect() as db:
             row = db.execute(
-                "SELECT owner,exam_id,revision,revoked,allow_copy,snapshot "
+                "SELECT owner,exam_id,revision,revoked,allow_copy,snapshot,answers "
                 "FROM shared_snapshots WHERE token=?",
                 (token,),
             ).fetchone()
             if not row:
                 raise HTTPException(404, "Liên kết cộng đồng không tồn tại.")
-            author_id, source_exam_id, source_revision, revoked, allow_copy, raw_snapshot = row
+            (
+                author_id,
+                source_exam_id,
+                source_revision,
+                revoked,
+                allow_copy,
+                raw_snapshot,
+                raw_answers,
+            ) = row
             if revoked:
                 raise AIError(
                     "item_revoked",
@@ -645,7 +721,7 @@ def install_shares(
                 "SELECT file_id,data FROM shared_snapshot_files WHERE token=?",
                 (token,),
             ).fetchall()
-            files_map = {r[0]: r[1] for r in file_rows}
+            files_map = _remap_cloned_ids(cloned_exam, {r[0]: r[1] for r in file_rows})
             db.execute(
                 "INSERT INTO community_clone_audit VALUES(?,?,?,?,?,?,?,?,?)",
                 (
@@ -660,8 +736,11 @@ def install_shares(
                     json.dumps(cloned_exam, ensure_ascii=False),
                 ),
             )
+        has_answers = bool(raw_answers)
         return {
             "clonedExam": cloned_exam,
+            "answers": has_answers,
+            "answersIncluded": has_answers,
             **({"files": files_map} if files_map else {}),
             "cloneRecord": {
                 "clone_id": clone_id,
@@ -698,10 +777,13 @@ def install_shares(
     @app.get("/api/share/read/{token}")
     def shared_data(token: str, request: Request):
         row = read(token, request)
+        has_answers = bool(row[2])
         files_map = _read_shared_files(token) if row[3] else {}
         return JSONResponse(
             {
                 "allowCopy": bool(row[3]),
+                "answers": has_answers,
+                "answersIncluded": has_answers,
                 "revision": row[4],
                 **({"exam": json.loads(row[0])} if row[3] else {}),
                 **({"files": files_map} if row[3] and files_map else {}),
