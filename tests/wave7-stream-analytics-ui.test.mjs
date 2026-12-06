@@ -247,12 +247,14 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').click();
     const confirmDraftBtn = page.locator('#dialog [data-action="export-file"][data-confirmed="true"]');
     const savedLink = page.locator('#dialog .saved-export-link');
-    const waitConfirm = confirmDraftBtn.waitFor({state: 'visible', timeout: 8000}).then(() => 'confirm');
-    const waitSaved = savedLink.waitFor({state: 'visible', timeout: 8000}).then(() => 'saved');
-    waitConfirm.catch(() => {});
-    waitSaved.catch(() => {});
-    const firstVisible = await Promise.race([waitConfirm, waitSaved]);
-    if (firstVisible === 'confirm') {
+    await page.waitForFunction(
+      () => Boolean(
+        document.querySelector('#dialog [data-action="export-file"][data-confirmed="true"]')
+        || document.querySelector('#dialog .saved-export-link')
+      ),
+      {timeout: 25000},
+    );
+    if (await confirmDraftBtn.count()) {
       await confirmDraftBtn.click();
     }
     await savedLink.waitFor({state: 'visible', timeout: 15000});

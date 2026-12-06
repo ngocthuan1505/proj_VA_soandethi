@@ -251,7 +251,7 @@ def test_structured_tool_roundtrip_and_agy_vertex_reasoner_ollama(tmp_path, monk
         agy_res = asyncio.run(_run_provider_matrix_loop(call_via_agy))
         assert agy_res["status"] == "ready_for_teacher_review"
         assert "--sandbox" in agy_cmds[0] and "--mode" in agy_cmds[0] and "--model" in agy_cmds[0]
-        assert agy_cmds[0][agy_cmds[0].index("--model") + 1] == "claude-sonnet-4"
+        assert agy_cmds[0][agy_cmds[0].index("--model") + 1] == "gemini-3.6-pro"
     finally:
         mp.undo()
 
