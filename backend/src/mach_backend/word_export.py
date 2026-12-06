@@ -707,6 +707,47 @@ def _resolve_header_config(
     }
 
 
+def exam_header_settings(
+    exam: dict[str, Any], header_config: dict[str, Any] | None = None
+) -> tuple[bool, bool, str, str, str]:
+    """Dùng chung quy tắc đầu đề cho Word, PDF và HTML; không tự chèn tên trường mặc định."""
+    raw_layout = exam.get("layout")
+    layout: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
+    cfg = _resolve_header_config(exam, header_config)
+    explicit = (
+        bool(cfg["officialHeader"])
+        if "officialHeader" in cfg and cfg["officialHeader"] is not None
+        else (
+            bool(layout["officialHeader"])
+            if "officialHeader" in layout and layout["officialHeader"] is not None
+            else None
+        )
+    )
+    suppress = explicit is not None and not bool(explicit)
+    dept_raw = cfg.get("department") if "department" in cfg else exam.get("department")
+    school_raw = cfg.get("school") if "school" in cfg else exam.get("school")
+    hc_variant = (
+        cfg.get("variantCode") if "variantCode" in cfg and cfg["variantCode"] is not None else None
+    )
+    department = "" if suppress else str(dept_raw or "").strip()
+    school = "" if suppress else str(school_raw or "").strip()
+    code = str(hc_variant if hc_variant is not None else (exam.get("variantCode") or "")).strip()
+    official = not suppress and bool(explicit or department or code)
+    return official, suppress, department, school, code
+
+
+def header_font_sizes(body_size: Any = 15) -> tuple[float, float, float]:
+    """Cỡ chữ đầu đề (tiêu đề, metadata, đối tượng nhận) tỷ lệ theo cỡ chữ văn bản."""
+    try:
+        size = float(body_size)
+    except (TypeError, ValueError):
+        size = 15.0
+    if not math.isfinite(size):
+        size = 15.0
+    size = min(22.0, max(10.0, size))
+    return max(16.0, size + 1), max(11.0, size - 2), max(11.0, size - 3)
+
+
 class WordWriter:
     def __init__(
         self,
@@ -756,36 +797,16 @@ class WordWriter:
         self.font_name = font
         self.font_size = size
         self.content_width_mm = max(100.0, float(width) - float(margins[1]) - float(margins[3]))
-        explicit_official = (
-            bool(self.header_config["officialHeader"])
-            if "officialHeader" in self.header_config
-            and self.header_config["officialHeader"] is not None
-            else (
-                bool(layout["officialHeader"])
-                if "officialHeader" in layout and layout["officialHeader"] is not None
-                else None
-            )
-        )
-        hc_variant = (
-            self.header_config.get("variantCode")
-            if "variantCode" in self.header_config
-            and self.header_config.get("variantCode") is not None
-            else None
-        )
-        self.variant_code = str(
-            hc_variant if hc_variant is not None else (self.exam.get("variantCode") or "")
-        ).strip()
-        self.suppress_admin_header = explicit_official is False
-        self.official_header = (
-            False
-            if self.suppress_admin_header
-            else bool(
-                explicit_official
-                or str(
-                    self.header_config.get("department") or self.exam.get("department") or ""
-                ).strip()
-                or self.variant_code
-            )
+        (
+            self.official_header,
+            self.suppress_admin_header,
+            self.header_department,
+            self.header_school,
+            self.variant_code,
+        ) = exam_header_settings(self.exam, header_config)
+        self.header_variant = self.variant_code
+        self.header_title_size, self.header_meta_size, self.header_role_size = header_font_sizes(
+            size
         )
         self.mcq_columns = (
             4 if layout.get("mcqColumns") == 4 else (2 if layout.get("mcqColumns") == 2 else 1)
@@ -1218,9 +1239,33 @@ class WordWriter:
             if len(cell._tc) == 0 or cell._tc[-1].tag != qn("w:p"):
                 cell.add_paragraph()
 
+    def _header_paragraph(self, text, *, container=None, title=False, role=False, bold=False):
+        container = self.doc if container is None else container
+        p = container.add_paragraph(style="Title" if title else None)
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        fmt = p.paragraph_format
+        fmt.space_before, fmt.space_after = Pt(0), Pt(4)
+        fmt.line_spacing = 1.2 if title else 1.15
+        if title and container is self.doc:
+            fmt.left_indent = fmt.right_indent = Mm(self.content_width_mm * 0.10)
+        fmt.keep_with_next = True
+        fmt.keep_together = True
+        run = p.add_run(str(text))
+        run.font.name = self.font_name
+        run.font.size = Pt(
+            self.header_title_size
+            if title
+            else self.header_role_size
+            if role
+            else self.header_meta_size
+        )
+        run.bold = title or bold
+        run.italic = False
+        return p
+
     def _write_official_header(self, e: dict[str, Any]) -> None:
         """Tiêu đề hành chính 2 cột chuẩn Nghị định 30/2020/NĐ-CP & Bộ GD&ĐT."""
-        left_w = round(self.content_width_mm * 0.44, 1)
+        left_w = round(self.content_width_mm * 0.40, 1)
         right_w = round(self.content_width_mm - left_w, 1)
         tbl = self.doc.add_table(rows=1, cols=2)
         tbl.autofit = False
@@ -1231,16 +1276,7 @@ class WordWriter:
         left_cell._tc.clear_content()
         right_cell._tc.clear_content()
 
-        dept_raw = (
-            self.header_config.get("department")
-            if "department" in self.header_config
-            else e.get("department")
-        )
-        school_raw = (
-            self.header_config.get("school") if "school" in self.header_config else e.get("school")
-        )
-        dept = str(dept_raw or "").strip()
-        school = str(school_raw or "").strip()
+        dept, school = self.header_department, self.header_school
         if dept:
             p_dept = left_cell.add_paragraph()
             p_dept.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1262,12 +1298,9 @@ class WordWriter:
         if len(left_cell._tc) == 0 or left_cell._tc[-1].tag != qn("w:p"):
             left_cell.add_paragraph()
 
-        p_title = right_cell.add_paragraph()
-        p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p_title.paragraph_format.space_after = Pt(2)
-        r_title = p_title.add_run(str(e.get("title", "ĐỀ KIỂM TRA")).upper())
-        r_title.bold = True
-        r_title.font.size = Pt(self.font_size)
+        self._header_paragraph(
+            str(e.get("title") or "ĐỀ KIỂM TRA").upper(), container=right_cell, title=True
+        )
 
         subject = str(e.get("subject", "") or "").strip()
         grade = str(e.get("grade", "") or "").strip()
@@ -1286,7 +1319,7 @@ class WordWriter:
             p_meta.paragraph_format.space_after = Pt(1)
             r_meta = p_meta.add_run(" · ".join(meta_parts))
             r_meta.bold = True
-            r_meta.font.size = Pt(max(11, self.font_size - 1))
+            r_meta.font.size = Pt(self.header_meta_size)
 
         if minutes:
             p_time = right_cell.add_paragraph()
@@ -1317,14 +1350,17 @@ class WordWriter:
             r_code.bold = True
             r_code.font.size = Pt(max(11, self.font_size - 1))
 
-        p_rec = self.doc.add_paragraph()
-        p_rec.alignment = WD_ALIGN_PARAGRAPH.CENTER if self.teacher else WD_ALIGN_PARAGRAPH.LEFT
+        for cell in (left_cell, right_cell):
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.keep_together = True
+                paragraph.paragraph_format.keep_with_next = True
+                paragraph.paragraph_format.line_spacing = 1.2
+        cant_split = OxmlElement("w:cantSplit")
+        tbl.rows[0]._tr.get_or_add_trPr().append(cant_split)
+        p_rec = self._header_paragraph(recipient_line(self.teacher), role=True, bold=self.teacher)
         p_rec.paragraph_format.space_before = Pt(6)
-        p_rec.paragraph_format.space_after = Pt(6)
-        r_rec = p_rec.add_run(recipient_line(self.teacher))
-        if self.teacher:
-            r_rec.bold = True
-            r_rec.font.color.rgb = RGBColor(15, 76, 129)
+        if not self.teacher:
+            p_rec.alignment = WD_ALIGN_PARAGRAPH.LEFT
 
     @staticmethod
     def _apply_box_style(p_el: Any, border_xml: str, fill_hex: str) -> None:
@@ -1540,38 +1576,32 @@ class WordWriter:
         if self.official_header:
             self._write_official_header(e)
         else:
-            school_text = str(
-                (
-                    self.header_config.get("school")
-                    if "school" in self.header_config
-                    else e.get("school")
-                )
-                or ""
-            ).strip()
-            if not self.suppress_admin_header and school_text:
-                self.doc.add_paragraph(school_text).alignment = WD_ALIGN_PARAGRAPH.CENTER
-            self.doc.add_paragraph(
-                str(e.get("title", "Đề thi")), style="Title"
-            ).alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if not self.suppress_admin_header and self.header_school:
+                self._header_paragraph(self.header_school)
+            self._header_paragraph(str(e.get("title") or "Đề thi"), title=True)
             subject = str(e.get("subject", "") or "").strip()
             grade = str(e.get("grade", "") or "").strip()
             minutes = str(e.get("minutes", "") or "").strip()
             meta_parts = [
                 part
                 for part in (
-                    f"Môn {subject}" if subject else "",
+                    f"Môn: {subject}" if subject else "",
                     f"Lớp {grade}" if grade else "",
-                    f"{minutes} phút" if minutes else "",
                 )
                 if part
             ]
             if meta_parts:
-                self.doc.add_paragraph(" · ".join(meta_parts)).alignment = WD_ALIGN_PARAGRAPH.CENTER
+                self._header_paragraph(" · ".join(meta_parts))
+            if minutes:
+                self._header_paragraph(f"Thời gian làm bài: {minutes} phút")
             if self.variant_code:
-                p_var = self.doc.add_paragraph()
-                p_var.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_var.add_run(f"Mã đề {self.variant_code}").bold = True
-            self.doc.add_paragraph(recipient_line(self.teacher))
+                self._header_paragraph(f"Mã đề {self.variant_code}", bold=True)
+            recipient = self._header_paragraph(
+                recipient_line(self.teacher), role=True, bold=self.teacher
+            )
+            recipient.paragraph_format.space_before = Pt(6)
+            if not self.teacher:
+                recipient.alignment = WD_ALIGN_PARAGRAPH.LEFT
         self.field(e.get("instructions", ""))
         if e.get("quote", {}).get("text"):
             self.field(e["quote"]["text"])

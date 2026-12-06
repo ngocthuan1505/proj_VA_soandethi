@@ -22,6 +22,7 @@ from mach_backend.word_export import (
     build_passages_catalog,
     format_option_verdict_text,
     format_points_vi,
+    header_font_sizes,
     image_bytes,
     resolve_linked_data_labels,
     resolve_question_passage,
@@ -764,6 +765,7 @@ def export_exam_latex(
         hc_variant if hc_variant is not None else (working_exam.get("variantCode") or "")
     ).strip()
     geometry_opts = _build_geometry_option(layout)
+    title_size, meta_size, role_size = header_font_sizes(layout.get("fontSize", 15))
 
     sections: list[str] = [
         r"\documentclass[12pt,a4paper]{article}",
@@ -812,7 +814,10 @@ def export_exam_latex(
         if department or school:
             left_lines.append(r"\rule{3cm}{0.4pt}")
 
-        right_lines: list[str] = [f"\\textbf{{{escape_latex_preserving_math(title.upper())}}}"]
+        right_lines: list[str] = [
+            f"{{\\fontsize{{{title_size:g}}}{{{title_size * 1.2:g}}}\\selectfont"
+            f"\\bfseries {escape_latex_preserving_math(title.upper())}}}"
+        ]
         if meta_line:
             right_lines.append(meta_line)
         if time_line:
@@ -822,22 +827,24 @@ def export_exam_latex(
                 f"\\fbox{{\\textbf{{Mã đề {escape_latex_preserving_math(variant_code)}}}}}"
             )
 
-        left_body = " \\\\\n".join(left_lines) if left_lines else "~"
-        right_body = " \\\\\n".join(right_lines)
+        left_body = " \\\\[3pt]\n".join(left_lines) if left_lines else "~"
+        right_body = " \\\\[3pt]\n".join(right_lines)
         sections.append(
             "\\noindent\n"
-            "\\begin{tabular}{@{}p{0.44\\textwidth}@{\\hspace{0.04\\textwidth}}p{0.52\\textwidth}@{}}\n"
-            "\\begin{minipage}[t]{\\linewidth}\\centering\n"
+            "\\begin{minipage}[t]{0.40\\textwidth}\\vspace{0pt}\\centering\n"
+            f"\\fontsize{{{meta_size:g}}}{{{meta_size * 1.2:g}}}\\selectfont\n"
             f"{left_body}\n"
-            "\\end{minipage}\n"
-            "&\n"
-            "\\begin{minipage}[t]{\\linewidth}\\centering\n"
+            "\\end{minipage}\\hfill\n"
+            "\\begin{minipage}[t]{0.56\\textwidth}\\vspace{0pt}\\centering\n"
+            f"\\fontsize{{{meta_size:g}}}{{{meta_size * 1.2:g}}}\\selectfont\n"
             f"{right_body}\n"
-            "\\end{minipage}\n"
-            "\\end{tabular}\n\\par\\vspace{6pt}"
+            "\\end{minipage}\n\\par\\vspace{8pt}"
         )
     else:
-        center_lines = [f"{{\\Large\\bfseries {escape_latex_preserving_math(title)}}}"]
+        center_lines = [
+            f"{{\\fontsize{{{title_size:g}}}{{{title_size * 1.2:g}}}\\selectfont"
+            f"\\bfseries {escape_latex_preserving_math(title)}}}"
+        ]
         compact_meta = [item for item in (meta_line, time_line) if item]
         if compact_meta:
             center_lines.append(r" \quad $\cdot$ \quad ".join(compact_meta))
@@ -849,7 +856,8 @@ def export_exam_latex(
 
     if teacher:
         sections.append(
-            r"\begin{center}\textbf{BẢN GIÁO VIÊN --- ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM}\end{center}"
+            f"{{\\centering\\fontsize{{{role_size:g}}}{{{role_size * 1.2:g}}}\\selectfont"
+            "\\bfseries BẢN GIÁO VIÊN --- ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM\\par}\\vspace{6pt}"
         )
     else:
         sections.append(
