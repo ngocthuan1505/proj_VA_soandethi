@@ -3286,9 +3286,18 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             }
             if request.sourceMode == "auto":
                 response["sourceMode"] = "provided" if sources else "general"
+                has_citable_sources = any(
+                    source.sourceKind == "document_page" for source in sources
+                )
+                has_catalog_context = any(
+                    source.sourceKind == "curriculum_catalog" for source in sources
+                )
                 response["sourceNotice"] = (
-                    "Đã tự chọn nguồn phù hợp; AI sẽ gắn trích dẫn theo từng câu."
-                    if sources
+                    "Đã tự chọn trang tài liệu thật; AI có thể dẫn trích dẫn sau khi đối chiếu."
+                    if has_citable_sources
+                    else "Đã tìm thấy mục lục/YCCĐ để định hướng phạm vi; nội dung này không "
+                    "được hiển thị như trích dẫn SGK. Cần chọn tài liệu có trang thật để dẫn nguồn."
+                    if has_catalog_context
                     else "Chưa có nguồn phù hợp. Câu sinh dùng kiến thức chung."
                 )
             return response
