@@ -7,7 +7,15 @@ from copy import deepcopy
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+)
 
 Revision = Annotated[int, Field(ge=1)]
 LocatorIndex = Annotated[int, Field(ge=1)]
@@ -39,6 +47,21 @@ class SourceFragment(ContractModel):
     sourceVersion: Revision
     locator: Locator
     text: BlockText
+    # lesson_catalog chỉ mô tả bài/YCCĐ; không phải bản chụp/trích đoạn trang SGK.
+    # Mặc định document_page cho nguồn tài liệu cũ; snapshot catalog được current_sources
+    # resolve lại từ workspace và đánh stale nếu thiếu sourceKind.
+    sourceKind: Literal["document_page", "curriculum_catalog"] = "document_page"
+
+    @model_serializer(mode="wrap")
+    def _serialize_fragment(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        """Giữ tương thích wire legacy cho document_page mặc định khi serialize."""
+        data = handler(self)
+        explicitly_included = isinstance(info.include, (set, dict)) and "sourceKind" in info.include
+        if self.sourceKind == "document_page" and not explicitly_included:
+            data.pop("sourceKind", None)
+        return data
 
 
 class PatchQuestionContext(ContractModel):
@@ -258,7 +281,8 @@ def validate_evidence(
     for evidence in evidence_items:
         quote = " ".join(evidence.quote.split())
         if len(quote) < 8 or not any(
-            source.sourceId == evidence.sourceId
+            source.sourceKind == "document_page"
+            and source.sourceId == evidence.sourceId
             and source.sourceVersion == evidence.sourceVersion
             and source.locator == evidence.locator
             and quote in " ".join(source.text.split())
