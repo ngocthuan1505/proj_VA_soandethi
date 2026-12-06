@@ -1,12 +1,38 @@
 import asyncio
+import json
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 from mach_backend.agy_cli_model import AgyCliModel
 from mach_backend.ai_contract import AIError
+
+
+@pytest.mark.parametrize("selected", [None, "gemini-4-hydrogen-medium"])
+def test_router_selected_model_is_not_overwritten_by_payload(monkeypatch, selected):
+    monkeypatch.setattr("mach_backend.agy_cli_model.detect_agy_cli", lambda _: "agy.exe")
+    commands = []
+
+    def runner(cmd, **_kwargs):
+        commands.append(cmd)
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"message": "OK"}).encode())
+
+    model = AgyCliModel(log=None, runner=runner, model=selected)
+    asyncio.run(
+        model(
+            "solution_steps",
+            {
+                "model": "gemini-pro-orchestrator-neon",
+                "messages": [{"role": "user", "content": "Test"}],
+            },
+        )
+    )
+    assert commands[0][commands[0].index("--model") + 1] == (
+        selected or "gemini-pro-orchestrator-neon"
+    )
 
 
 def fake_agy_process(monkeypatch, script: str) -> list[asyncio.subprocess.Process]:

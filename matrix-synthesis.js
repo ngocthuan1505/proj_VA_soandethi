@@ -1,3 +1,6 @@
+import {processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
+import {detailedSolutionSteps,hasSavedAnswer} from './solution-steps.js';
+import {readSolutionResponse} from './solution-progress.js';
 import {randomUUID} from './uuid.js';
 import {richTextHTML,diffContentHTML,validateMath} from './math-content.js';
 import {esc, LEVELS, QUESTION_TYPES, MAX_MATRIX_QUESTIONS, clone, uid, touch, check, extractApiErrorMessage} from './core.js';
@@ -572,8 +575,6 @@ export async function streamProposalEvents(examId,jobId,{fetchImpl=globalThis.fe
   return {destination:[...new Set(destinations)].map(mapLabel).join(' và '),genModel:fallbackModel,revModel:status?.reviewer?.model||fallbackModel};
  }
 
-const THOUGHT_BRAIN_SVG='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5a3 3 0 0 1 5 0 3 3 0 0 1 3.5 3.5 3 3 0 0 1 1 5.5 3 3 0 0 1-2.5 4.5H15v2H9v-2H7.5A3 3 0 0 1 5 13.5 3 3 0 0 1 6 8a3 3 0 0 1 3.5-3.5Z"/><path d="M12 5v13"/></svg>';
-const THOUGHT_TOOL_SVG='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="m13.5 16.5 2 2"/></svg>';
 
 /** Làm sạch văn bản hiển thị trong chat: ẩn JSON thô khi stream và rút gọn dấu chấm kéo dài. */
 export function sanitizeChatDisplayText(raw){
@@ -602,7 +603,7 @@ export function renderThoughtsHTML(thoughts,{open=false,running=false,label='Qu�
  if(!items.length)return '';
  const rows=items.map(item=>{
   const isTool=item.kind==='tool';
-  return `<li class="ai-thought-item ${isTool?'is-tool':''}"><span class="ai-thought-icon">${isTool?THOUGHT_TOOL_SVG:THOUGHT_BRAIN_SVG}</span><div class="ai-thought-body">${item.title?`<div class="ai-thought-title">${esc(item.title)}</div>`:''}${item.detail?`<p class="ai-thought-detail">${esc(item.detail)}</p>`:''}</div></li>`;
+  return `<li class="ai-thought-item ${isTool?'is-tool':''}"><div class="ai-thought-body">${item.title?`<div class="ai-thought-title">${esc(item.title)}</div>`:''}${item.detail?`<p class="ai-thought-detail">${esc(item.detail)}</p>`:''}</div></li>`;
  }).join('');
  return `<details class="ai-thoughts-panel ${running?'is-running':''}" ${open?'open':''}><summary class="ai-thoughts-summary"><span class="ai-thoughts-dot" aria-hidden="true"></span><span>${esc(label)}</span><span class="ai-thoughts-chevron" aria-hidden="true"></span></summary><ul class="ai-thoughts-list">${rows}</ul></details>`;
 }
@@ -614,12 +615,12 @@ export function renderAutoCreateCardHTML(state){
   const cls=st==='done'?'is-done':st==='running'?'is-active':st==='error'?'is-error':'';
   return `<li class="auto-create-step ${cls}" data-phase="${step.phase}"><span class="auto-create-step-num">${st==='done'?'✓':idx+1}</span><span>${esc(step.label)}</span></li>`;
  }).join('');
- const thoughtsHTML=renderThoughtsHTML(state?.thoughts,{open:Boolean(state?.running),running:Boolean(state?.running)});
+ const thoughtsHTML=processingLogHTML((state?.thoughts||[]).map(item=>[item.title,item.detail].filter(Boolean).join(': ')));
  const sectionHTML=state?.currentSection
   ?`<p class="auto-create-section-meta" data-auto-create-section>Mục ma trận đang xử lý: <b>${esc(state.currentSection)}</b></p>`
   :'';
  const batchMeta=(state?.totalSlots||state?.completedCount)
-  ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedCount||0}/${state.totalSlots||state.completedCount||0} câu${state?.currentSection?` · ${esc(state.currentSection)}`:''}</p>`
+  ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedCount||0}/${state.totalSlots||state.completedCount||0} câu${state.totalBatches?` · ${state.completedBatches||0}/${state.totalBatches} lô`:""}${state?.currentSection?` · ${esc(state.currentSection)}`:''}</p>`
   :'';
  const draftQs=Array.isArray(state?.draftQuestions)?state.draftQuestions:[];
  const draftPreviewHTML=draftQs.length
@@ -655,7 +656,7 @@ export function renderAutoCreateCardHTML(state){
   ?'<button type="button" data-action="connections">⚙ Thiết lập kết nối AI</button>'
   :'';
  const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}${approvalBtns}${retryBtn}${connectBtn}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
- return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div><ol class="auto-create-steps" aria-live="polite">${stepsHTML}</ol>${thoughtsHTML}${sectionHTML}${batchMeta}${draftPreviewHTML}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
+ return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div>${processingDetailsHTML({key:state?.progressKey||"auto-create",label:state?.statusText||"Tiến độ soạn đề",running:Boolean(state?.running),meta:state?.totalSlots?`Đã tạo ${state.completedCount||0}/${state.totalSlots} câu`:"",content:`<ol class="auto-create-steps">${stepsHTML}</ol>${sectionHTML}${batchMeta}${thoughtsHTML}`})}${draftPreviewHTML}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
 }
 
 export async function streamAutoCreateExam(examId,payload,{fetchImpl=fetch,signal,headers={},onEvent}={}){
@@ -739,6 +740,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
  else opts.signal?.addEventListener?.('abort',onAbort,{once:true});
 
  const state={
+  progressKey:`auto-create-${examId}-${Date.now()}`,
   status:'running',
   running:true,
   statusText:'Đang lập kế hoạch & ma trận…',
@@ -859,7 +861,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
      if(data.message)state.statusText=data.message;
      else if(data.phase==='plan'&&data.status==='done')state.statusText=`Đã lập ma trận ${data.totalQuestions||''} câu · ${data.subject||''} ${data.grade||''}`.trim();
      else if(data.phase==='swarm'&&data.status==='done')state.statusText=`Đã soạn xong ${data.completedCount||state.completedCount||0}/${state.totalSlots||data.completedCount||state.completedCount||0} câu đúng ma trận`;
-     else if(data.phase==='goal'&&data.status==='done')state.statusText=data.ok===false?'Bộ kiểm tra còn ghi nhận vấn đề.':'Đã kiểm tra xong cấu trúc đề';
+     else if(data.phase==='goal'&&data.status==='done')state.statusText=data.ok===false?'Bộ kiểm tra còn ghi nhận vấn đề.':`Đã kiểm tra cấu trúc đề (${data.repairRounds||0} vòng tự sửa)`;
      else if(data.phase==='apply'&&data.status==='done')state.statusText='Đang nạp lên trang A4…';
      if(data.phase==='plan'&&data.status==='done'){
       upsertThought({id:'plan-done',kind:'thinking',title:`Chốt ma trận ${data.totalQuestions||''} câu`.trim(),detail:state.statusText});
@@ -899,9 +901,9 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
      paint();
     }else if(type==='verify'&&data){
      state.statusText=data.repairing
-      ?`Đang rà soát & chuẩn hóa ${data.issueCount||0} mục trong đề…`
+      ?`Đang tự sửa vòng ${data.round||1} (${data.issueCount||0} mục cần chuẩn hóa)…`
       :data.ok===false?`Cần kiểm tra lại ${data.issueCount||0} mục trong đề.`:`Đã kiểm tra cấu trúc: ${data.totalQuestions||0} câu · ${data.totalPoints??10} điểm`;
-     upsertThought({id:`verify-${data.round||1}`,kind:'thinking',title:data.repairing?'Chuẩn hóa đề':'Kiểm định chất lượng đề',detail:state.statusText});
+     upsertThought({id:`verify-${data.round||1}`,kind:'thinking',title:data.repairing?`Tự sửa vòng ${data.round||1}`:'Kiểm định chất lượng đề',detail:state.statusText});
      paint();
     }
    },
@@ -954,10 +956,7 @@ export async function runAutoCreateExam(ctx,promptText,opts={}){
    const modelsText=Array.isArray(complete.stats?.modelsUsed)&&complete.stats.modelsUsed.length
     ?` · Mô hình: ${complete.stats.modelsUsed.join(', ')}`
     :'';
-   const rawSummary=complete.message
-    ?String(complete.message).replace(/\s*trong\s+\d+(?:[.,]\d+)?s\s*\(\d+\s*vòng tự sửa\)\.?/gi,'.')
-    :'';
-   const chatSummary=rawSummary||`Đã tự động soạn xong ${complete.questions?.length||0} câu hỏi bản nháp (tổng ${complete.totalPoints??10} điểm)${modelsText}. Có thể bấm Hoàn tác để về bản trước.`;
+   const chatSummary=complete.message||`Đã tự động soạn xong ${complete.questions?.length||0} câu hỏi bản nháp (tổng ${complete.totalPoints??10} điểm)${modelsText}. Có thể bấm Hoàn tác để về bản trước.`;
    updatedExam.chat=Array.isArray(updatedExam.chat)?updatedExam.chat:[];
    updatedExam.chat.push({
     role:'assistant',
@@ -1117,7 +1116,7 @@ export async function openMatrixSynthesis(c, options={}){
  const errorNames={incomplete_response:'AI bị ngắt trước khi trả đủ bộ câu; bản đề giữ nguyên. Có thể giảm số câu hoặc thử lại; tải biên bản chi tiết để xem thêm',duplicate_question:'Câu hỏi bị trùng',invalid_options:'Phương án chưa hợp lệ',answer_disagreement:'Đáp án chưa khớp lượt giải lại',level_disagreement:'Mức thực tế chưa khớp ma trận',explanation_disagreement:'Lời giải chưa khớp',uncertain_answer:'Lượt giải chưa đủ chắc chắn',unsupported_answer:'Chưa đủ căn cứ',topic_disagreement:'Chưa đúng chủ đề',invalid_review:'Lượt rà trả dữ liệu chưa hợp lệ',attempt_limit:'Đã hết giới hạn của lượt thử cũ',call_budget:'Đã hết ngân sách gọi AI',timeout:'Hết thời gian xử lý — thử giảm số câu, chọn chế độ thời gian dài hơn hoặc bấm Thử lại',provider_http_error:'Dịch vụ AI đang trả lỗi',provider_quota:'Dịch vụ AI đang tạm hết hạn mức; hệ thống đã thử các kênh dự phòng',provider_auth:status.managedAi?'Dịch vụ AI đang từ chối kết nối; quản trị viên cần kiểm tra cấu hình hệ thống':'Dịch vụ AI đang từ chối kết nối. Bấm “Thiết lập kết nối AI” để kiểm tra lại khóa hoặc chọn kênh khác',provider_timeout:'Các kênh AI phản hồi quá lâu; bản đề giữ nguyên',check_not_completed:'Một số phép kiểm chưa hoàn tất',option_verdicts_failed:'Có nhiều đáp án đúng hoặc phương án chưa rõ',semantic_duplicate:'Câu hỏi trùng ý',uncertain_duplicate:'Chưa kết luận được trùng ý',interrupted:'App đã khởi động lại khi tác vụ chưa hoàn tất',stale_snapshot:'Đề hoặc nguồn đã thay đổi',provider_unavailable:'Chưa kết nối được AI của hệ thống'};
  Object.assign(errorNames,{invalid_history:'Lịch sử lượt sửa chưa hợp lệ. Mở lại ứng dụng và thử lại',no_tool_call:'AI chưa gửi bộ câu để kiểm tra; hãy thử lại',invalid_tool_call:'Trợ lý AI trả về định dạng câu hỏi chưa hoàn chỉnh',provider_auth:status.managedAi?'Dịch vụ AI đang từ chối kết nối; quản trị viên cần kiểm tra cấu hình hệ thống':'Dịch vụ AI đang từ chối kết nối. Bấm “Thiết lập kết nối AI” để kiểm tra lại khóa hoặc chọn kênh khác',provider_unconfigured:status.managedAi?'Hệ thống chưa bật dịch vụ AI. Vui lòng báo quản trị viên; bạn không cần nhập khóa hoặc cài model.':'Chưa thiết lập kết nối AI cho máy này. Bấm “Thiết lập kết nối AI” để nhập khóa hoặc chọn kênh phù hợp.'});
  const errorText=e=>(e.ordinal!==undefined?'Câu '+(e.ordinal+1)+': ':'')+(errorNames[e.code]||e.code)+(e.reason?' — '+e.reason:'')+(e.details?.length?' · '+e.details.map(d=>d.message).join('; '):'');
- const markup=`${inline?'<p>Trợ lý soạn, tự kiểm và sửa bộ câu. Xem lại trên trang đề rồi chọn chấp nhận hoặc bỏ.</p><details><summary>AI của hệ thống</summary>':''}<p>${status.managedAi?'Kết nối do máy chủ quản lý; bạn không cần nhập khóa API. ':''}Sinh bằng <b>${esc(engine.genModel)}</b> · kiểm bằng <b>${esc(engine.revModel)}</b>. Nguồn được gửi tới ${esc(destination)}. ${options.compact?'AI sẽ soạn và kiểm tra theo ma trận.':status.matrixAgent?`Trợ lý tự soạn, gọi công cụ kiểm và sửa theo lỗi trong ngân sách ${budget.maxModelCalls} lần gọi AI, tối đa ${budget.timeoutSeconds} giây. Thầy cô không cần xử lý từng vòng.`:'Bản thử cũ sinh từng ô, mỗi ô có giới hạn lượt riêng.'} Thầy cô xem lại trước khi xác nhận lưu.</p>${inline?'</details>':''}
+ const markup=`${inline?'<p>Trợ lý soạn, tự kiểm và sửa bộ câu. Xem lại trên trang đề rồi chọn chấp nhận hoặc bỏ.</p>':''}<details class="matrix-engine-details"><summary>Thông tin kết nối AI</summary><p>${status.managedAi?'Kết nối do máy chủ quản lý; bạn không cần nhập khóa API. ':''}Sinh bằng <b>${esc(engine.genModel)}</b> · kiểm bằng <b>${esc(engine.revModel)}</b>. Nguồn được gửi tới ${esc(destination)}. ${options.compact?'AI sẽ soạn và kiểm tra theo ma trận.':status.matrixAgent?`Trợ lý tự soạn, gọi công cụ kiểm và sửa theo lỗi trong ngân sách ${budget.maxModelCalls} lần gọi AI, tối đa ${budget.timeoutSeconds} giây. Thầy cô không cần xử lý từng vòng.`:'Bản thử cũ sinh từng ô, mỗi ô có giới hạn lượt riêng.'} Thầy cô xem lại trước khi xác nhận lưu.</p></details>
  <details class="matrix-chat-summary"><summary>Ma trận đã xác nhận · ${count} câu${storedCount!==count?` (${storedCount} ô cả hai nhánh)`:''}</summary><table class="matrix-full"><thead><tr><th>Chủ đề / loại câu</th>${LEVELS.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr><td>'+esc(r.topic)+' · '+esc(QUESTION_TYPES[r.type||'mcq'])+(r.choiceGroup?' · nhánh '+esc(r.choiceGroup):'')+'</td>'+r.targets.map(n=>'<td>'+n+'</td>').join('')+'</tr>').join('')}</tbody></table></details>
  ${inline?'<button type="button" id="matrix-edit-plan">Chỉnh / tải file ma trận</button>':''}<p>${count} / tối đa ${MAX_MATRIX_QUESTIONS} câu, bốn dạng · tổng 10 điểm. Chia điểm theo bước 0,25; phần dư phân theo thứ tự ô.</p>
  <label>Cách soạn<select id="matrix-source-mode">${sourceRefs.length?'<option value="attached" selected>Theo trang đã chọn trong kho</option>':''}<option value="provided">Theo ngữ liệu dán</option><option value="general" ${source?'':'selected'}>Theo kiến thức môn/lớp · không có tài liệu đối chiếu</option></select></label><div class="matrix-source-toggles" role="group" aria-label="Khóa nguồn và chương trình"><label class="source-toggle-pill"><input type="checkbox" id="matrix-strict-teacher-only" ${exam.strictTeacherOnly?'checked':''}> <span>Khóa nguồn (chỉ bám tài liệu đã chọn)</span></label><label class="source-toggle-pill"><input type="checkbox" id="matrix-curriculum-custom" ${exam.curriculumMode==='custom_source'?'checked':''}> <span>Dùng tài liệu ngoài thay SGK</span></label></div><p class="hint" id="matrix-general-note">Soạn không nguồn vẫn giải lại và rà lời giải, nhưng chưa xác minh với SGK/tài liệu. Giáo viên cần kiểm tra kiến thức và phạm vi.</p><details id="matrix-inputs" ${source?'open':''}><summary>Thêm tài liệu nguồn (tùy chọn)</summary><label>Tên nguồn<input id="matrix-source-name" maxlength="200" value="${esc(currentDocs.map(d=>d.name).join('; ').slice(0,200))}" placeholder="Ghi đúng tên hoặc ghi ngữ liệu tự viết"></label>
@@ -1613,6 +1612,32 @@ async function runProposalActionViaEndpoints(exam,slot,question,request,opts){
   }
   return data;
  }
+ const currentConfig=await getJson('/api/config');
+ if(!currentConfig?.fingerprint)throw Error('Chưa đọc được cấu hình AI hiện tại. Hãy tải lại trang rồi thử lại.');
+ apiHeaders['X-PoC-Config']=currentConfig.fingerprint;
+ if(request.action==='generate-solution'){
+  const controller=new AbortController();
+  const abort=()=>controller.abort();
+  opts.signal?.addEventListener('abort',abort,{once:true});
+  if(opts.signal?.aborted)controller.abort();
+  const timer=setTimeout(()=>controller.abort(),190000);
+  let response,job;
+  try{
+   response=await fetchImpl('/api/assistant/solution',{
+    method:'POST',headers:{...apiHeaders,Accept:'text/event-stream'},signal:controller.signal,
+    body:JSON.stringify({examId:exam.id,baseRevision:exam.revision,questionId:question.id,questionVersion:Number(question.v||1),consent:true}),
+   });
+   job=response.ok?await readSolutionResponse(response,opts.onProgress):await response.json().catch(()=>({}));
+  }catch(error){
+   if(error.name==='AbortError')throw Error('AI hết thời gian chờ tạo lời giải. Đề hiện tại được giữ nguyên.');
+   throw error;
+  }finally{clearTimeout(timer);opts.signal?.removeEventListener('abort',abort);}
+  if(!response.ok){
+   const error=Error(job.error||job.detail?.message||'AI chưa tạo được lời giải. Đề hiện tại được giữ nguyên.');
+   error.status=response.status;error.code=job.code||job.detail?.code||'server_error';throw error;
+  }
+  return {job,telemetry:createProposalTelemetryState({status:'complete',statusText:'Đã tạo lời giải chờ duyệt',providerFamily:job.providerFamily||'managed',totalSlots:1,passedCount:1}),serverConfirmUrl:null};
+ }
  const approval=await postJson(`/api/exams/${encodeURIComponent(exam.id)}/matrix/approve`,{
   baseRevision:exam.revision,
   sourceText:opts.sourceText||'',
@@ -1765,7 +1790,7 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
     const res=await runProposalActionViaEndpoints(exam,slot,question,request,opts);
     proposalJob=res.job;telemetry=res.telemetry;serverConfirmUrl=res.serverConfirmUrl;
    }catch(err){
-    if(err?.status===409||err?.code==='stale_snapshot'||!question||action==='fill-cell')throw err;
+    if(err?.status===409||err?.code==='stale_snapshot'||!question||action==='fill-cell'||action==='generate-solution')throw err;
     const patchPrompt=action==='generate-solution'
      ?`Chỉ sinh hoặc hoàn thiện lời giải chi tiết và barem chấm cho câu hỏi hiện tại. Giữ nguyên đề bài, phương án, đáp án và mọi công thức LaTeX.`
      :action==='change-level'
@@ -1826,14 +1851,25 @@ export async function buildMatrixActionDraft(c,request={},opts={}){
    };
    changes.push({id:nextQ.id,ordinal:cand.ordinal??slot.ordinal??(questions.length+i),insertAfterQuestionId:request.insertAfterQuestionId||null,before:null,after:nextQ});
   }else if(action==='generate-solution'){
+   const steps=detailedSolutionSteps(cand);
+   if(steps.length<2)throw Error('AI chưa trả lời giải từng bước đủ chi tiết. Hãy thử tạo lại; lời giải hiện tại được giữ.');
    const nextQ={
     ...clone(question),
-    explanation:cand.explanation||question.explanation||'',
-    ...(Array.isArray(cand.solutionSteps)&&cand.solutionSteps.length?{solutionSteps:cand.solutionSteps}:{}),
+    ...(!hasSavedAnswer(question)?{
+     answer:cand.answer,
+     answerKnown:cand.answerKnown!==false,
+     ...(question.type==='short'?{answerText:cand.answerText||cand.answer}:{}),
+     ...(question.type==='truefalse'?{truthValues:cand.truthValues||cand.answer}:{}),
+    }:{}),
+    explanation:detailedSolutionSteps(question).length&&question.explanation?question.explanation:(cand.explanation||question.explanation||''),
+    solutionSteps:detailedSolutionSteps(question).length?detailedSolutionSteps(question):steps,
+    explanationDoc:detailedSolutionSteps(question).length&&question.explanation?(question.explanationDoc||null):null,
+    solutionStepsDoc:detailedSolutionSteps(question).length?(question.solutionStepsDoc||null):null,
     ...(Array.isArray(cand.rubric)?{rubric:cand.rubric}:{}),
     v:Number(question.v||1)+1,
     approved:false,
    };
+   if(!hasSavedAnswer(nextQ))throw Error('AI chưa trả đáp án hợp lệ. Câu hỏi hiện tại được giữ nguyên.');
    changes.push({id:question.id,ordinal:qIndex,before:clone(question),after:nextQ});
   }else if(action==='change-level'){
    const nextLevel=Number(request.targetLevel??cand.level??targetLevel);
@@ -1981,6 +2017,7 @@ export function renderMatrixActionApprovalModalHTML(draft){
   const verText=b?`v${b.v||1} → v${a.v||1}`:`Thêm mới · v${a.v||1}`;
   const stemChanged=!b||b.stem!==a.stem;
   const expChanged=!b||(b.explanation||'')!==(a.explanation||'');
+  const stepsChanged=!b||JSON.stringify(b.solutionSteps||[])!==JSON.stringify(a.solutionSteps||[]);
   const levelChanged=b&&b.level!==a.level;
   const ptsChanged=b&&(b.points!==a.points||b.pointsP100!==a.pointsP100);
   return `<article class="matrix-action-diff-card">
@@ -1995,7 +2032,7 @@ export function renderMatrixActionApprovalModalHTML(draft){
     <div class="diff-col"><span class="diff-col-label">Đề xuất sau duyệt</span><div>${safeMathPreviewHTML(a.stem)}</div></div>
    </div>`:`<div class="matrix-action-kept-stem"><span class="diff-col-label">Giữ nguyên đề bài &amp; công thức</span><div>${safeMathPreviewHTML(a.stem)}</div></div>`}
    ${Array.isArray(a.options)&&a.options.length&&stemChanged?`<ol class="matrix-action-opts" type="A">${a.options.map(opt=>`<li>${safeMathPreviewHTML(opt)}</li>`).join('')}</ol>`:''}
-   ${expChanged?`<div class="matrix-action-exp"><b>Lời giải ngắn gọn:</b><div>${safeMathPreviewHTML(a.explanation||'')}</div>${Array.isArray(a.solutionSteps)&&a.solutionSteps.length?`<div class="matrix-action-steps"><b>Giải từng bước (Step-by-step):</b><ol>${a.solutionSteps.map(step=>`<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>`:''}</div>`:''}
+   ${expChanged||stepsChanged?`<div class="matrix-action-exp"><b>Lời giải ngắn gọn:</b><div>${safeMathPreviewHTML(a.explanation||'')}</div>${Array.isArray(a.solutionSteps)&&a.solutionSteps.length?`<div class="matrix-action-steps"><b>Giải từng bước (Step-by-step):</b><ol>${a.solutionSteps.map(step=>`<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>`:''}</div>`:''}
   </article>`;
  }).join('');
  return `<div class="matrix-approval-modal" data-draft-id="${esc(draft.draftId)}">

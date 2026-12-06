@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import html
 import io
+import json
+import re
 import struct
 import subprocess
 import zipfile
@@ -26,6 +29,22 @@ from mach_backend.local_workspace import create_app
 from mach_backend.rich_patch import project
 
 ORIGIN = {"Origin": "http://testserver"}
+
+
+def _render_fake(run):
+    def render(chrome, _module, _payload):
+        result = run([chrome])
+        raw = result.stdout.decode() if isinstance(result.stdout, bytes) else result.stdout
+        match = re.search(r'<pre id="result">(.*?)</pre>', raw, re.S)
+        if not match or not match[1].strip():
+            raise ValueError("empty_render_result")
+        return json.loads(html.unescape(match[1]))
+
+    return render
+
+
+def _pdf_fake(run):
+    return lambda chrome, _source, target: run([chrome, "--print-to-pdf=" + str(target)])
 
 
 def _make_png_data_url(width: int = 100, height: int = 64, *, seed: int = 1) -> str:
@@ -259,7 +278,7 @@ def test_be01_render_and_pdf_errors_preserve_cause_and_distinguish_from_prefligh
         def fail_render_run(args, **_kwargs):
             raise subprocess.CalledProcessError(139, args, stderr=b"Chrome render crash SIGSEGV")
 
-        monkeypatch.setattr(export_assets.subprocess, "run", fail_render_run)
+        monkeypatch.setattr(export_assets, "render_local_assets", _render_fake(fail_render_run))
         r_render = client.post(
             "/api/save-export",
             json={
@@ -286,7 +305,7 @@ def test_be01_render_and_pdf_errors_preserve_cause_and_distinguish_from_prefligh
                 stdout=b'<pre id="result">{"error":"KaTeX parse error: \\\\unknowncmd"}</pre>'
             )
 
-        monkeypatch.setattr(export_assets.subprocess, "run", bad_math_run)
+        monkeypatch.setattr(export_assets, "render_local_assets", _render_fake(bad_math_run))
         r_math = client.post(
             "/api/save-export",
             json={"type": "exam", "exam": exam, "format": "pdf", "teacher": False},
@@ -311,7 +330,7 @@ def test_be01_render_and_pdf_errors_preserve_cause_and_distinguish_from_prefligh
                 return SimpleNamespace(returncode=0)
             raise subprocess.CalledProcessError(21, args, stderr=b"PDF print engine failure")
 
-        monkeypatch.setattr(local_documents.subprocess, "run", fail_second_variant_pdf)
+        monkeypatch.setattr(local_documents, "print_local_pdf", _pdf_fake(fail_second_variant_pdf))
         r_pdf = client.post(
             "/api/save-export",
             json={
@@ -344,11 +363,13 @@ def test_be01_transient_windows_chrome_failure_recovers_on_retry(
         render_attempts += 1
         if render_attempts == 1:
             return SimpleNamespace(stdout=b'<pre id="result"></pre>')
-        return SimpleNamespace(stdout=b'<pre id="result">{"math":{},"figures":[]}</pre>')
+        return SimpleNamespace(
+            stdout=b'<pre id="result">{"math":{"x":"<math>x</math>"},"figures":[]}</pre>'
+        )
 
-    monkeypatch.setattr(export_assets.subprocess, "run", flaky_render)
+    monkeypatch.setattr(export_assets, "render_local_assets", _render_fake(flaky_render))
     out_assets = export_assets.render_assets(["x"], [], "fake-chrome.exe")
-    assert out_assets == {"math": {}, "figures": []}
+    assert out_assets == {"math": {"x": "<math>x</math>"}, "figures": []}
     assert render_attempts == 2
 
     # Lần 1 --print-to-pdf lỗi transient, lần 2 thành công -> tự phục hồi.
@@ -366,7 +387,7 @@ def test_be01_transient_windows_chrome_failure_recovers_on_retry(
         Path(pdf_arg.split("=", 1)[1]).write_bytes(b"%PDF-1.4\n%Recovered\n")
         return SimpleNamespace(returncode=0)
 
-    monkeypatch.setattr(local_documents.subprocess, "run", flaky_pdf)
+    monkeypatch.setattr(local_documents, "print_local_pdf", _pdf_fake(flaky_pdf))
     res = local_documents.export_file(
         {"type": "exam", "exam": exam, "format": "pdf", "teacher": False},
         tmp_path,
@@ -379,7 +400,7 @@ def test_be01_transient_windows_chrome_failure_recovers_on_retry(
     def always_fail(args, **_kwargs):
         raise subprocess.CalledProcessError(9, args, stderr=b"fatal stderr")
 
-    monkeypatch.setattr(local_documents.subprocess, "run", always_fail)
+    monkeypatch.setattr(local_documents, "print_local_pdf", _pdf_fake(always_fail))
     with pytest.raises(AIError) as exc_info:
         local_documents.export_file(
             {"type": "exam", "exam": exam, "format": "pdf", "teacher": False},

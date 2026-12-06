@@ -70,18 +70,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Backend startup check failed. See the error ab
 Write-Host 'Uvicorn address 0.0.0.0 is only a listen address; do not enter it in a browser.'
 Write-Host 'Starting shared server. Teachers use their own accounts and do not enter AI keys.'
 Write-Host 'AI order: AGY on this server -> DeepSeek -> Gemini -> Ollama.'
-$providedAdminPassword = $env:MACH_TEAM_ADMIN_PASSWORD
-try {
-    if (-not $providedAdminPassword) {
-        $securePassword = Read-Host 'Nhap mat khau quan tri dev_test (10-200 ky tu)' -AsSecureString
-        $env:MACH_TEAM_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $securePassword).Password
-    }
-    if (-not $env:MACH_TEAM_ADMIN_PASSWORD -or $env:MACH_TEAM_ADMIN_PASSWORD.Length -lt 10 -or $env:MACH_TEAM_ADMIN_PASSWORD.Length -gt 200) {
-        throw 'Admin password must contain 10-200 characters.'
-    }
-    uv run --project backend --frozen --no-dev --python 3.12 python -m uvicorn mach_backend.team_workspace:app --app-dir backend/src --host 0.0.0.0 --port $Port --workers 1 --no-proxy-headers
-    exit $LASTEXITCODE
-} finally {
-    if ($securePassword) { $securePassword.Dispose() }
-    $env:MACH_TEAM_ADMIN_PASSWORD = $providedAdminPassword
+# Existing dev_test credentials are persisted as a salted hash in backend SQLite.
+# An explicit environment value may still initialize or rotate the password.
+if ($env:MACH_TEAM_ADMIN_PASSWORD -and ($env:MACH_TEAM_ADMIN_PASSWORD.Length -lt 10 -or $env:MACH_TEAM_ADMIN_PASSWORD.Length -gt 200)) {
+    throw 'Admin password must contain 10-200 characters.'
 }
+Write-Host 'Using the saved dev_test administrator account. No startup password prompt.'
+uv run --project backend --frozen --no-dev --python 3.12 python -m uvicorn mach_backend.team_workspace:app --app-dir backend/src --host 0.0.0.0 --port $Port --workers 1 --no-proxy-headers
+exit $LASTEXITCODE

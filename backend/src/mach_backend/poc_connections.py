@@ -162,6 +162,7 @@ def connection_config(provider: AgentGeneration, *, mask_gateway_url: bool = Fal
     )
     return {
         "localPoC": True,
+        "enabledProviders": getattr(provider, "enabled_ai_providers", None),
         "ollama": {
             "url": "http://127.0.0.1:11434",
             "model": provider.model,
@@ -671,6 +672,16 @@ def _parse_search_config(current: SearchConfig, payload: object) -> SearchConfig
 def apply_config(provider, body, store, *, persist=True):
     if not isinstance(body, dict):
         raise HTTPException(400, "Cấu hình kết nối không hợp lệ.")
+    enabled = body.get("enabledProviders", getattr(provider, "enabled_ai_providers", None))
+    if enabled is not None and (
+        not isinstance(enabled, list)
+        or not enabled
+        or any(
+            not isinstance(name, str) or name not in {"agy", "gemini", "deepseek", "ollama"}
+            for name in enabled
+        )
+    ):
+        raise HTTPException(400, "Chọn ít nhất một dịch vụ AI được hỗ trợ.")
     search = _parse_search_config(
         getattr(provider, "search_config", DEFAULT_SEARCH), body.get("search", {})
     )
@@ -689,6 +700,8 @@ def apply_config(provider, body, store, *, persist=True):
         routes.get("check") is not None and not isinstance(routes["check"], str)
     ) or check_provider not in {"agy", "ollama", "gemini", "deepseek"}:
         raise HTTPException(400, "Chọn kênh kiểm đề trong danh sách được hỗ trợ.")
+    if enabled is not None and (selected not in enabled or check_provider not in enabled):
+        raise HTTPException(400, "Kênh soạn và kiểm đề phải nằm trong các dịch vụ đang bật.")
     if gemini.get("url", GEMINI_BASE) != GEMINI_BASE:
         raise HTTPException(400, "Chỉ gửi khóa tới endpoint Gemini chính thức.")
     gemini_model = gemini.get("model", provider.gemini_model)
@@ -772,6 +785,7 @@ def apply_config(provider, body, store, *, persist=True):
                 store.save(
                     {
                         "saveLocally": True,
+                        "enabledProviders": enabled,
                         "routes": {"generate": selected, "check": check_provider},
                         "gemini": {
                             "key": new_key,
@@ -821,6 +835,7 @@ def apply_config(provider, body, store, *, persist=True):
                 503, "Không lưu được cấu hình mã hóa. Cấu hình cũ được giữ nguyên."
             ) from None
     provider.persist_locally = save_locally
+    provider.enabled_ai_providers = list(dict.fromkeys(enabled)) if enabled is not None else None
     provider.connection_saved = store.path.is_file()
     provider.persistence_error = None
     provider.model = local_model

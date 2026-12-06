@@ -646,6 +646,13 @@ body.view-teacher .marking-guide{border-top:2px solid var(--ui-accent);padding-t
 .source-legend{display:flex;gap:5px;flex-wrap:wrap}
 .source-group-card{padding:12px 14px;border:1px solid var(--ui-line);border-radius:10px;background:#fff}
 .source-group-card.is-attached{border-color:#84baa4;background:#f5fbf8}
+.source-notebook-import{margin:12px 0;padding:12px 14px;border:1px solid var(--ui-line);border-radius:12px;background:var(--ui-surface,#fff)}
+.source-notebook-import h3{margin:0 0 10px;font-size:15px}
+.source-notebook-import form{display:grid;gap:8px}
+.source-notebook-import .consent{display:flex;align-items:flex-start;gap:8px}
+.source-notebook-import .consent input{width:auto;margin-top:3px}
+.source-notebook-import details>summary{cursor:pointer;font-weight:600}
+html[data-theme="dark"] .source-notebook-import{background:var(--ui-surface,#1b2430);color:var(--ui-ink,#edf3fa)}
 .source-group-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
 .source-group-label{display:flex!important;align-items:center;gap:8px;margin:0!important;cursor:pointer;min-width:0;flex:1 1 auto}
 .source-group-title{font-weight:600;color:var(--ui-ink);overflow-wrap:anywhere}

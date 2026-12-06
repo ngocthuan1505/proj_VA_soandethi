@@ -78,8 +78,8 @@ test('Round 15 Chrome + FastAPI: Ctrl+A toàn đề bền vững 5 lần lặp, 
     await page.locator('.paper .stem-editor .tiptap').first().waitFor({state: 'visible'});
 
     // 1. Xóa lời dặn, rồi nhấn Ctrl+A liên tiếp 5 lần từ .stem-editor .tiptap không bị collapsed về 0
-    await page.locator('.instructions').fill('');
-    await page.locator('.instructions').blur();
+    await page.locator('textarea.instructions').fill('');
+    await page.locator('textarea.instructions').blur();
     await page.waitForTimeout(1600);
 
     for (let run = 1; run <= 5; run += 1) {

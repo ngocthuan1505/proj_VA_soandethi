@@ -22,16 +22,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from mach_backend.ai_contract import AIError, normalize_question_type, strip_option_label_prefix
+from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import short_answer_options
-from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.rich_patch import project
 from mach_backend.word_export import (
-    MATH,
     _strip_empty_text_nodes,
     build_passages_catalog,
     format_points_vi,
-    math_tokens,
     node_attrs,
     normalize_text_mark_attrs,
     resolve_linked_data_labels,
@@ -39,7 +36,11 @@ from mach_backend.word_export import (
     uses_table,
 )
 
-_LATEX_MATH_RE = MATH
+_LATEX_MATH_RE = re.compile(
+    r"\$\$(.+?)\$\$|(?<!\\)(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)(?<!\$)\$(?!\$)"
+    r"|\\\[(.+?)\\\]|\\\((.+?)\\\)",
+    re.S,
+)
 _XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _NUMERIC_COMMA_RE = re.compile(r"^[+-]?\d+,\d+$")
 _NUMERIC_DOT_RE = re.compile(r"^[+-]?\d+\.\d+$")
@@ -152,14 +153,24 @@ def _format_plain_with_math_inline(text: Any) -> str:
     if not raw:
         return ""
     parts: list[str] = []
-    for is_math, is_display, val in math_tokens(raw):
-        if not is_math:
-            chunk = html.escape(val, quote=False)
+    pos = 0
+    for match in _LATEX_MATH_RE.finditer(raw):
+        if match.start() > pos:
+            chunk = html.escape(raw[pos : match.start()], quote=False)
             parts.append(chunk.replace("\n", "<br/>"))
-        elif is_display:
-            parts.append(f"$${_escape_math_body(val)}$$")
-        else:
-            parts.append(rf"\({_escape_math_body(val)}\)")
+        display_dollar, inline_dollar, display_bracket, inline_paren = match.groups()
+        if display_dollar is not None:
+            parts.append(f"$${_escape_math_body(display_dollar)}$$")
+        elif display_bracket is not None:
+            parts.append(f"$${_escape_math_body(display_bracket)}$$")
+        elif inline_dollar is not None:
+            parts.append(rf"\({_escape_math_body(inline_dollar)}\)")
+        elif inline_paren is not None:
+            parts.append(rf"\({_escape_math_body(inline_paren)}\)")
+        pos = match.end()
+    if pos < len(raw):
+        chunk = html.escape(raw[pos:], quote=False)
+        parts.append(chunk.replace("\n", "<br/>"))
     return "".join(parts)
 
 
@@ -172,12 +183,10 @@ def _split_pipe_row(line: str) -> list[str]:
     return [cell.strip() for cell in stripped.split("|")]
 
 
-def _render_pipe_table_lines(lines: list[str], restore_fn: Any = None) -> str:
+def _render_pipe_table_lines(lines: list[str]) -> str:
     parsed = [_split_pipe_row(line) for line in lines]
     if not parsed:
         return ""
-    if restore_fn is not None:
-        parsed = [[restore_fn(cell) for cell in row] for row in parsed]
     if (
         len(parsed) >= 2
         and parsed[1]
@@ -200,18 +209,7 @@ def _text_to_moodle_html(text: Any) -> str:
     raw = _strip_illegal_xml_chars(text).replace("\r\n", "\n").replace("\r", "\n").strip()
     if not raw:
         return ""
-    math_spans: list[str] = []
-
-    def _protect_math(match: re.Match[str]) -> str:
-        token = f"\x00M{len(math_spans)}\x00"
-        math_spans.append(match.group(0))
-        return token
-
-    def _restore_math(chunk: str) -> str:
-        return re.sub(r"\x00M(\d+)\x00", lambda m: math_spans[int(m.group(1))], chunk)
-
-    protected = _LATEX_MATH_RE.sub(_protect_math, raw)
-    paragraphs = [p.strip() for p in re.split(r"\n{2,}", protected) if p.strip()]
+    paragraphs = [p.strip() for p in re.split(r"\n{2,}", raw) if p.strip()]
     if not paragraphs:
         return ""
     html_parts: list[str] = []
@@ -226,10 +224,11 @@ def _text_to_moodle_html(text: Any) -> str:
                     run_end += 1
                 if run_end - idx >= 2:
                     if text_buf:
-                        restored = _restore_math("\n".join(text_buf))
-                        html_parts.append(f"<p>{_format_plain_with_math_inline(restored)}</p>")
+                        html_parts.append(
+                            f"<p>{_format_plain_with_math_inline(chr(10).join(text_buf))}</p>"
+                        )
                         text_buf.clear()
-                    tbl_html = _render_pipe_table_lines(lines[idx:run_end], _restore_math)
+                    tbl_html = _render_pipe_table_lines(lines[idx:run_end])
                     if tbl_html:
                         html_parts.append(tbl_html)
                     idx = run_end
@@ -237,8 +236,7 @@ def _text_to_moodle_html(text: Any) -> str:
             text_buf.append(lines[idx])
             idx += 1
         if text_buf:
-            restored = _restore_math("\n".join(text_buf))
-            html_parts.append(f"<p>{_format_plain_with_math_inline(restored)}</p>")
+            html_parts.append(f"<p>{_format_plain_with_math_inline(chr(10).join(text_buf))}</p>")
     return "".join(html_parts)
 
 
@@ -287,38 +285,20 @@ def _format_grade(value: float) -> str:
 
 
 def _normalize_qtype(raw_type: Any) -> str:
-    norm = normalize_question_type(raw_type)
-    if norm in {"mcq", "truefalse", "short", "essay"}:
-        return norm
+    norm = str(raw_type or "mcq").strip().lower()
+    if norm in {"mcq", "multichoice", "multiple_choice", "trac_nghiem"}:
+        return "mcq"
+    if norm in {"truefalse", "true_false", "tf", "dung_sai"}:
+        return "truefalse"
+    if norm in {"short", "shortanswer", "short_answer", "tra_loi_ngan"}:
+        return "short"
+    if norm in {"essay", "tu_luan"}:
+        return "essay"
     raise AIError(
         "unsupported_question_type",
         f"Dạng câu hỏi '{norm}' chưa được hỗ trợ khi xuất Moodle XML.",
         http_status=422,
     )
-
-
-def _render_table_cell_html(cell: Any) -> str:
-    if isinstance(cell, dict):
-        if cell.get("data") or cell.get("src"):
-            return _render_ast_image(
-                {
-                    "type": "image",
-                    "attrs": {
-                        "src": cell.get("data") or cell.get("src"),
-                        "alt": cell.get("alt") or cell.get("caption") or "",
-                    },
-                }
-            )
-        if cell.get("type") == "doc":
-            cleaned_doc = _strip_empty_text_nodes(cell)
-            children = cleaned_doc.get("content") if isinstance(cleaned_doc, dict) else None
-            if isinstance(children, list) and children:
-                rendered = _render_ast_children_or_unwrapped_p(children, 0)
-                if rendered:
-                    return rendered
-        cell_text = str(cell.get("text") or cell.get("alt") or "").strip()
-        return _format_plain_with_math_inline(cell_text)
-    return _format_plain_with_math_inline(cell if cell is not None else "")
 
 
 def _render_table_html(table: dict[str, Any]) -> str:
@@ -340,7 +320,13 @@ def _render_table_html(table: dict[str, Any]) -> str:
         for row in rows:
             if not isinstance(row, list):
                 continue
-            tds = [f"<td>{_render_table_cell_html(cell)}</td>" for cell in row]
+            tds: list[str] = []
+            for cell in row:
+                if isinstance(cell, dict):
+                    cell_text = str(cell.get("text") or cell.get("alt") or "").strip()
+                else:
+                    cell_text = str(cell if cell is not None else "")
+                tds.append(f"<td>{_format_plain_with_math_inline(cell_text)}</td>")
             if tds:
                 body_rows.append(f"<tr>{''.join(tds)}</tr>")
         if body_rows:
@@ -571,65 +557,30 @@ def _render_question_context_html(
     passage = resolve_question_passage(question, passages_catalog, set())
     if isinstance(passage, dict):
         p_title = str(passage.get("title") or passage.get("passageTitle") or "").strip()
-        p_lead = str(passage.get("lead") or passage.get("passageLead") or "").strip()
-        p_text = str(passage.get("text") or passage.get("passageText") or "").strip()
-        if not p_text and p_lead:
-            p_text = p_lead
-            p_lead = ""
-        p_doc = _pick_doc(passage, "richDoc", "passageRichDoc")
+        p_text = str(
+            passage.get("text")
+            or passage.get("passageText")
+            or passage.get("lead")
+            or passage.get("passageLead")
+            or ""
+        ).strip()
+        p_doc = _pick_doc(passage, "richDoc")
         p_body_html = _render_field_or_doc_html(p_text, p_doc)
-        if p_title or p_lead or p_body_html:
+        if p_title or p_body_html:
             inner = ""
             if p_title:
                 inner += f"<p><strong>{_format_plain_with_math_inline(p_title)}</strong></p>"
-            if p_lead and p_lead != p_title and p_lead != p_text:
-                inner += f"<p><em>{_format_plain_with_math_inline(p_lead)}</em></p>"
             inner += p_body_html
             blocks.append(f"<blockquote>{inner}</blockquote>")
-    if uses_table(question):
+    if isinstance(question.get("table"), dict):
+        table_html = _render_table_html(question["table"])
+        if table_html:
+            blocks.append(table_html)
+    elif uses_table(question):
         linked_html = _render_linked_data_html(exam)
         if linked_html:
             blocks.append(linked_html)
     return "".join(blocks)
-
-
-def _render_question_extras_html(question: dict[str, Any]) -> str:
-    """Dựng khối công thức, bảng và ảnh minh họa đính kèm trên từng câu hỏi."""
-    parts: list[str] = []
-    for formula in question.get("formulas") or []:
-        raw_latex = formula.get("latex") if isinstance(formula, dict) else formula
-        latex = _strip_illegal_xml_chars(raw_latex or "").strip()
-        if latex:
-            parts.append(f"<p>$${_escape_math_body(latex)}$$</p>")
-    raw_tables = question.get("tables")
-    tables_list: list[Any] = raw_tables if isinstance(raw_tables, list) else []
-    rendered_table = False
-    for tbl in tables_list:
-        if isinstance(tbl, dict):
-            tbl_html = _render_table_html(tbl)
-            if tbl_html:
-                parts.append(tbl_html)
-                rendered_table = True
-    if not rendered_table and isinstance(question.get("table"), dict):
-        tbl_html = _render_table_html(question["table"])
-        if tbl_html:
-            parts.append(tbl_html)
-    for image in question.get("images") or []:
-        if not isinstance(image, dict):
-            continue
-        raw_src = image.get("data") or image.get("src") or ""
-        if not str(raw_src).strip():
-            continue
-        alt_text = _strip_illegal_xml_chars(image.get("caption") or image.get("alt") or "").strip()
-        img_tag = _render_ast_image({"type": "image", "attrs": {"src": raw_src, "alt": alt_text}})
-        if alt_text:
-            parts.append(
-                f"<figure>{img_tag}<figcaption>{_format_plain_with_math_inline(alt_text)}"
-                "</figcaption></figure>"
-            )
-        else:
-            parts.append(f"<p>{img_tag}</p>")
-    return "".join(parts)
 
 
 def _render_general_feedback_html(question: dict[str, Any]) -> str:
@@ -648,7 +599,7 @@ def _render_general_feedback_html(question: dict[str, Any]) -> str:
     return "".join(parts)
 
 
-def _render_tags_xml(question: dict[str, Any], *, choice_group: str = "") -> str:
+def _render_tags_xml(question: dict[str, Any]) -> str:
     tags: list[str] = []
     topic_val = str(question.get("topic") or question.get("chapter") or "").strip()
     if topic_val:
@@ -659,9 +610,6 @@ def _render_tags_xml(question: dict[str, Any], *, choice_group: str = "") -> str
         level_val = _LEVEL_TAGS_VI.get(level_key, level_key)
         if level_val and level_val not in tags:
             tags.append(level_val)
-    grp_val = str(choice_group or "").strip()
-    if grp_val and grp_val not in tags:
-        tags.append(grp_val)
     if not tags:
         return ""
     tag_nodes = "".join(f"      <tag><text>{_xml_escape(t)}</text></tag>\n" for t in tags)
@@ -742,12 +690,9 @@ def _resolve_truefalse_truths(question: dict[str, Any], count: int, idx: int) ->
     return result
 
 
-_SHORT_FRAC_RE = re.compile(r"^([+-]?)\s*\\(?:frac|dfrac|tfrac)\{([^{}]+)\}\{([^{}]+)\}\s*(%?)$")
-
-
 def _unwrap_short_math_token(token: str) -> str:
-    """Bóc bọc toán và chuẩn hóa dấu trừ Unicode / phân số / phần trăm cho đáp án ngắn."""
-    cleaned = token.replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-").strip()
+    """Bóc cặp $...$ / $$...$$ / \\(...\\) bọc ngoài đáp án số ngắn."""
+    cleaned = token.strip()
     inner: str | None = None
     if cleaned.startswith("$$") and cleaned.endswith("$$") and len(cleaned) > 4:
         inner = cleaned[2:-2].strip()
@@ -760,23 +705,12 @@ def _unwrap_short_math_token(token: str) -> str:
         inner = cleaned[1:-1].strip()
     elif cleaned.startswith(r"\(") and cleaned.endswith(r"\)") and len(cleaned) > 4:
         inner = cleaned[2:-2].strip()
-    elif cleaned.startswith(r"\[") and cleaned.endswith(r"\]") and len(cleaned) > 4:
-        inner = cleaned[2:-2].strip()
-    candidate = inner if inner is not None else cleaned
-    plain = candidate.replace("{,}", ",").replace(r"\%", "%").strip()
-    if frac_match := _SHORT_FRAC_RE.fullmatch(plain):
-        sign, num, den, pct = frac_match.groups()
-        frac_str = f"{sign}{num.strip()}/{den.strip()}{pct}"
-        if re.fullmatch(r"[+-]?[^{}\s]+/[^{}\s]+%?", frac_str):
-            return frac_str
-    if inner is not None:
-        if re.fullmatch(
-            r"(?:[+-]?\d+(?:[.,]\d+)?%?|[+-]?\d+\s*/\s*[+-]?\d+%?)",
-            plain,
-        ):
-            return re.sub(r"\s*/\s*", "/", plain)
+    if inner is None:
         return cleaned
-    return plain if ("{,}" in cleaned or r"\%" in cleaned) else cleaned
+    plain = inner.replace("{,}", ",").replace(r"\%", "%").strip()
+    if _SHORT_NUMERIC_INNER_RE.fullmatch(plain):
+        return re.sub(r"\s*/\s*", "/", plain)
+    return cleaned
 
 
 def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
@@ -822,31 +756,6 @@ def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
     return variants
 
 
-def _render_option_html(
-    opt_text: str,
-    doc: Any = None,
-    *,
-    q_type: str = "mcq",
-    inline: bool = False,
-) -> str:
-    clean_opt, clean_doc = strip_option_label_prefix(opt_text, doc, q_type=q_type)
-    if isinstance(clean_doc, dict):
-        cleaned_doc = _strip_empty_text_nodes(clean_doc)
-        if _should_use_rich_doc(clean_opt, cleaned_doc):
-            if inline:
-                children = cleaned_doc.get("content") if isinstance(cleaned_doc, dict) else None
-                if isinstance(children, list) and children:
-                    rendered_inline = _render_ast_children_or_unwrapped_p(children, 0)
-                    if rendered_inline:
-                        return rendered_inline
-            rich_html = _render_ast_block(cleaned_doc)
-            if rich_html:
-                return rich_html
-    if inline:
-        return _format_plain_with_math_inline(clean_opt)
-    return _text_to_moodle_html(clean_opt) or f"<p>{_format_plain_with_math_inline(clean_opt)}</p>"
-
-
 def _render_mcq_question(
     idx: int,
     question: dict[str, Any],
@@ -867,20 +776,8 @@ def _render_mcq_question(
         )
     ans_idx = _resolve_mcq_answer_index(question, options, idx)
     q_html = context_html + stem_html
-    raw_docs = question.get("optionDocs")
-    docs: list[Any] = raw_docs if isinstance(raw_docs, list) else []
     choices = [(opt, 100 if i == ans_idx else 0) for i, opt in enumerate(options)]
-    return _single_choice_xml(
-        idx,
-        stem,
-        q_html,
-        points,
-        feedback_html,
-        tags_xml,
-        choices,
-        choice_docs=docs,
-        q_type="mcq",
-    )
+    return _single_choice_xml(idx, stem, q_html, points, feedback_html, tags_xml, choices)
 
 
 def _single_choice_xml(
@@ -893,14 +790,12 @@ def _single_choice_xml(
     choices: list[tuple[str, int]],
     *,
     shuffle: bool = True,
-    choice_docs: list[Any] | None = None,
-    q_type: str = "mcq",
 ) -> str:
     answer_nodes: list[str] = []
-    docs = choice_docs or []
-    for opt_idx, (opt_text, fraction) in enumerate(choices):
-        opt_doc = docs[opt_idx] if opt_idx < len(docs) else None
-        opt_html = _render_option_html(opt_text, opt_doc, q_type=q_type, inline=False)
+    for opt_text, fraction in choices:
+        opt_html = (
+            _text_to_moodle_html(opt_text) or f"<p>{_format_plain_with_math_inline(opt_text)}</p>"
+        )
         answer_nodes.append(
             f'    <answer fraction="{fraction}" format="html">\n'
             f"      <text>{_cdata(opt_html)}</text>\n"
@@ -945,20 +840,10 @@ def _render_truefalse_question(
             http_status=422,
         )
     truths = _resolve_truefalse_truths(question, len(options), idx)
-    raw_docs = question.get("optionDocs")
-    docs: list[Any] = raw_docs if isinstance(raw_docs, list) else []
     q_html = context_html + stem_html
     if question.get("scoringMode") == "cv7991_graduated":
         statements = "".join(
-            "<li>"
-            + _render_option_html(
-                option,
-                docs[o_idx] if o_idx < len(docs) else None,
-                q_type="truefalse",
-                inline=True,
-            )
-            + "</li>"
-            for o_idx, option in enumerate(options)
+            f"<li>{_format_plain_with_math_inline(option)}</li>" for option in options
         )
         q_html += f'<ol type="a">{statements}</ol><p>Chọn kết quả theo thứ tự a, b, c, d.</p>'
         fractions = (0, 10, 25, 50, 100)
@@ -973,9 +858,7 @@ def _render_truefalse_question(
     sub_items: list[str] = []
     for sub_idx, (opt_text, is_true) in enumerate(zip(options, truths, strict=True)):
         letter = chr(ord("a") + sub_idx)
-        opt_doc = docs[sub_idx] if sub_idx < len(docs) else None
-        rendered_opt = _render_option_html(opt_text, opt_doc, q_type="truefalse", inline=True)
-        label = f"<strong>{letter})</strong> {rendered_opt}"
+        label = f"<strong>{letter})</strong> {_format_plain_with_math_inline(opt_text)}"
         answer = "Đúng" if is_true else "Sai"
         sub_items.append(
             f'    <subquestion format="html"><text>{_cdata(label)}</text>'
@@ -1154,35 +1037,20 @@ def export_exam_moodle_xml(
         cat_name = cat_parts[0]
 
     passages_catalog = build_passages_catalog(exam)
-    choice_groups = exam_choice_groups(questions, exam.get("matrix"))
-    has_choice_tracks = any(str(grp or "").strip() for grp in choice_groups)
     blocks: list[str] = [
         '  <question type="category">\n'
         f"    <category><text>$course$/top/{_xml_escape(cat_name)}</text></category>\n"
         '    <info format="moodle_auto_format"><text></text></info>\n'
         "  </question>"
     ]
-    current_subcat: str | None = None
 
-    for idx, (raw_q, grp) in enumerate(zip(questions, choice_groups, strict=True), 1):
+    for idx, raw_q in enumerate(questions, 1):
         if not isinstance(raw_q, dict):
             raise AIError(
                 "invalid_question",
                 f"Câu {idx} không phải đối tượng hợp lệ.",
                 http_status=422,
             )
-        grp_clean = str(grp or "").strip()
-        if has_choice_tracks:
-            subcat = grp_clean or "Phần chung"
-            if subcat != current_subcat:
-                current_subcat = subcat
-                subcat_path = f"$course$/top/{_xml_escape(cat_name)}/{_xml_escape(subcat)}"
-                blocks.append(
-                    '  <question type="category">\n'
-                    f"    <category><text>{subcat_path}</text></category>\n"
-                    '    <info format="moodle_auto_format"><text></text></info>\n'
-                    "  </question>"
-                )
         q_type = _normalize_qtype(raw_q.get("type"))
         stem = _question_text(raw_q, "stem", "richDoc", "stemDoc")
         stem_html = _render_moodle_field_html(raw_q, "stem", "richDoc", "stemDoc")
@@ -1192,65 +1060,33 @@ def export_exam_moodle_xml(
                 f"Câu {idx} bị trống nội dung câu hỏi.",
                 http_status=422,
             )
-        stem_and_media_html = stem_html + _render_question_extras_html(raw_q)
         points = _parse_points(raw_q.get("points"), default=1.0)
         context_html = _render_question_context_html(exam, raw_q, passages_catalog)
         feedback_html = _render_general_feedback_html(raw_q)
-        tags_xml = _render_tags_xml(
-            raw_q,
-            choice_group=(grp_clean or ("Phần chung" if has_choice_tracks else "")),
-        )
+        tags_xml = _render_tags_xml(raw_q)
 
         if q_type == "mcq":
             blocks.append(
                 _render_mcq_question(
-                    idx,
-                    raw_q,
-                    context_html,
-                    stem,
-                    stem_and_media_html,
-                    points,
-                    feedback_html,
-                    tags_xml,
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
         elif q_type == "truefalse":
             blocks.append(
                 _render_truefalse_question(
-                    idx,
-                    raw_q,
-                    context_html,
-                    stem,
-                    stem_and_media_html,
-                    points,
-                    feedback_html,
-                    tags_xml,
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
         elif q_type == "short":
             blocks.append(
                 _render_short_question(
-                    idx,
-                    raw_q,
-                    context_html,
-                    stem,
-                    stem_and_media_html,
-                    points,
-                    feedback_html,
-                    tags_xml,
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
         else:
             blocks.append(
                 _render_essay_question(
-                    idx,
-                    raw_q,
-                    context_html,
-                    stem,
-                    stem_and_media_html,
-                    points,
-                    feedback_html,
-                    tags_xml,
+                    idx, raw_q, context_html, stem, stem_html, points, feedback_html, tags_xml
                 )
             )
 
