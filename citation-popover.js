@@ -17,9 +17,23 @@ function buildCitationOptions(e,q){
  };
 }
 
+function firstDocPageNumber(doc){
+ if(!doc)return 1;
+ const first=Number(documentPages(doc)[0]?.number);
+ return Number.isFinite(first)&&first>=1?first:1;
+}
+
+function resolveSourcePageNumber(doc,rawPage){
+ if(rawPage!==undefined&&rawPage!==null&&String(rawPage).trim()!==''){
+  const parsed=Number(rawPage);
+  if(Number.isFinite(parsed)&&parsed>=1)return parsed;
+ }
+ return firstDocPageNumber(doc);
+}
+
 function buildFallbackQuote(doc,source){
- const page=Number(source?.page)||1;
- const pageText=doc?.pages?.find(p=>p.number===page)?.text;
+ const page=resolveSourcePageNumber(doc,source?.page);
+ const pageText=doc?documentPages(doc).find(p=>Number(p.number)===page)?.text:'';
  const snippet=pageText||doc?.text||'';
  return source?.quote||snippet.slice(0,220)||source?.location||'';
 }
@@ -112,7 +126,7 @@ function buildPassageOptions(e,ev,docs,baseOpts){
 
 function buildItemFromSource(e,q,docs,opts){
  const doc=docs.find(d=>d.id===q.source?.docId)||null;
- const page=Number(q.source?.page)||1;
+ const page=resolveSourcePageNumber(doc,q.source?.page);
  const refHint=compactRefTag(q.source?.location);
  const parsedVer=Number(q.source?.version);
  const srcVer=Number.isFinite(parsedVer)&&parsedVer>=1?parsedVer:1;
@@ -125,7 +139,7 @@ function buildItemFromSource(e,q,docs,opts){
    quote:buildFallbackQuote(doc,q.source),
   },docs,{...opts,currentSource:q.source?.docId?q.source:undefined});
   const origin=classifyQuestionSource(doc,q.source,resolved);
-  const fallbackText=q.source?.location||doc?.pages?.find(p=>p.number===page)?.text?.slice(0,280)||doc?.text?.slice(0,280)||'';
+  const fallbackText=q.source?.location||(doc?documentPages(doc).find(p=>Number(p.number)===page)?.text?.slice(0,280):'')||doc?.text?.slice(0,280)||'';
   const title=q.source?.location&&doc?.name&&!resolved.label.includes(q.source.location)?`${doc.name} · ${q.source.location}`:resolved.label;
   const bodyHtml=resolved.contextHtml||(resolved.quote?`<p>${esc(resolved.quote)}</p>`:`<p>${esc(fallbackText||'Nguồn đã gắn với câu hỏi.')}</p>`);
   const ignoreEmptyQuoteMismatch=resolved.status==='quote_mismatch'&&!q.source?.quote;
@@ -190,8 +204,8 @@ export function citationItemFromEvidence(e,ev,{q=null,index=0,opts={}}={}){
  const doc=docs.find(d=>d.id===resolved.sourceId)||null;
  const locatorKind=resolved.locator?.kind||'page';
  const page=(locatorKind==='page'||locatorKind==='section'||locatorKind==='exercise'||locatorKind==='paragraph')
-  ?(Number(ev?.locator?.page??resolved.locator.index)||1)
-  :(Number(q?.source?.page)||Number(resolved.locator.index)||1);
+  ?resolveSourcePageNumber(doc,ev?.locator?.page??resolved.locator.index)
+  :resolveSourcePageNumber(doc,q?.source?.page??resolved.locator.index);
  const rawLoc=ev.location||q?.source?.location||'';
  const refHint=compactRefTag(rawLoc);
  const origin=classifyQuestionSource(doc,q?.source||ev,resolved);
@@ -405,7 +419,9 @@ function openChangeSourceModal(q,e,context){
   return `<option value="${esc(d.id)}" ${q.source?.docId===d.id?'selected':''}>[${esc(st.label)}] ${esc(d.name)} (v${Number(d.version)||1})</option>`;
  }).join('');
  const hasCurrentSource=Boolean(q.source?.docId||q.source?.location||q.source?.quote||(Array.isArray(q.evidence)&&q.evidence.length));
- context.modal('Đổi / gắn nguồn cho câu hỏi',`<form id="quick-attach-source-form" data-id="${esc(q.id)}" data-ui05-source-form="1"><label>Chọn tài liệu có trong đề<select name="docId" required>${docOptions}</select></label><div class="grid2"><div><label>Số trang / bài<input name="page" type="number" min="1" max="9999" value="${Number(q.source?.page)||1}"></label></div><div><label>Đoạn / bài tập / câu tham chiếu<input name="location" maxlength="180" placeholder="Ví dụ: Bài tập mẫu 2 · Đoạn kiến thức" value="${esc(q.source?.location||'')}"></label></div></div><label>Đoạn trích dẫn (tô sáng khi mở nguồn)<textarea name="quote" rows="3" maxlength="1200" placeholder="Dán đoạn căn cứ để hiển thị khi rê chuột và tô sáng khi bấm mở trang…">${esc(q.source?.quote||q.evidence?.[0]?.quote||'')}</textarea></label><div class="modal-foot"><button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Thêm tài liệu mới</button>${hasCurrentSource?`<button type="button" class="danger" data-action="citation-detach-source" data-id="${esc(q.id)}">Bỏ nguồn câu này</button>`:''}<button type="submit" class="primary">Lưu nguồn</button></div></form>`);
+ const activeDoc=docs.find(d=>d.id===q.source?.docId)||docs[0]||null;
+ const initialPage=resolveSourcePageNumber(activeDoc,q.source?.page);
+ context.modal('Đổi / gắn nguồn cho câu hỏi',`<form id="quick-attach-source-form" data-id="${esc(q.id)}" data-ui05-source-form="1"><label>Chọn tài liệu có trong đề<select name="docId" required>${docOptions}</select></label><div class="grid2"><div><label>Số trang / bài<input name="page" type="number" min="1" max="9999" value="${initialPage}"></label></div><div><label>Đoạn / bài tập / câu tham chiếu<input name="location" maxlength="180" placeholder="Ví dụ: Bài tập mẫu 2 · Đoạn kiến thức" value="${esc(q.source?.location||'')}"></label></div></div><label>Đoạn trích dẫn (tô sáng khi mở nguồn)<textarea name="quote" rows="3" maxlength="1200" placeholder="Dán đoạn căn cứ để hiển thị khi rê chuột và tô sáng khi bấm mở trang…">${esc(q.source?.quote||q.evidence?.[0]?.quote||'')}</textarea></label><div class="modal-foot"><button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Thêm tài liệu mới</button>${hasCurrentSource?`<button type="button" class="danger" data-action="citation-detach-source" data-id="${esc(q.id)}">Bỏ nguồn câu này</button>`:''}<button type="submit" class="primary">Lưu nguồn</button></div></form>`);
  const form=document.querySelector('#dialog #quick-attach-source-form[data-ui05-source-form="1"]');
  form?.addEventListener('submit',ev=>{
   ev.preventDefault();
@@ -415,7 +431,7 @@ function openChangeSourceModal(q,e,context){
   const curExam=context.exam?.();
   const targetDoc=curExam?.docs?.find(d=>d.id===docId);
   if(!targetDoc)return;
-  const srcPage=Math.max(1,Number(fd.get('page'))||1);
+  const srcPage=resolveSourcePageNumber(targetDoc,fd.get('page'));
   const loc=String(fd.get('location')||'').trim()||`${sourcePageLabel(targetDoc,srcPage)} · ${targetDoc.name}`;
   const quote=String(fd.get('quote')||'').trim();
   const docVersion=Number(targetDoc.version)||1;
@@ -448,10 +464,12 @@ export function handleCitationAction(action,node,context){
   }
   const e=context?.exam?.();
   if(!e)return true;
+  const chatDocId=node.dataset.doc||'';
+  const chatDoc=(Array.isArray(e.docs)?e.docs:[]).find(d=>d.id===chatDocId)||null;
   const ev={
-   sourceId:node.dataset.doc||'',
+   sourceId:chatDocId,
    sourceVersion:Number(node.dataset.version)||1,
-   locator:{kind:'page',index:Number(node.dataset.page)||1},
+   locator:{kind:'page',index:resolveSourcePageNumber(chatDoc,node.dataset.page)},
    location:node.dataset.location||'',
    quote:node.dataset.quote||'',
   };
@@ -462,14 +480,15 @@ export function handleCitationAction(action,node,context){
  if(action==='citation-open-source'){
   const qid=node.dataset.id||'';
   const docId=node.dataset.doc||'';
-  const page=Number(node.dataset.page)||1;
+  const e=context.exam?.();
+  const openDoc=(Array.isArray(e?.docs)?e.docs:[]).find(d=>d.id===docId)||null;
+  const page=resolveSourcePageNumber(openDoc,node.dataset.page);
   const quote=node.dataset.quote||'';
   const location=node.dataset.location||'';
   const version=Number(node.dataset.version)||1;
   const citIndex=Number(node.dataset.citIndex)||0;
   closeCitationPopover(false);
   if(qid)context.setSelected?.(qid);
-  const e=context.exam?.();
   const q=qid?context.qget?.(qid):null;
   const items=e&&q?questionCitationItems(e,q):[];
   const item=items[citIndex]||items[0]||(e&&docId?citationItemFromEvidence(e,{sourceId:docId,sourceVersion:version,locator:{kind:'page',index:page},location,quote},{index:citIndex}):null);

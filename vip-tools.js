@@ -11,12 +11,89 @@ const BANK_STRUCTURED_NODES = new Set([
   'heading',
 ]);
 
-function renderBankStemHTML(q) {
-  const nodes = Array.isArray(q?.richDoc?.content) ? q.richDoc.content : null;
-  if (nodes && nodes.some((node) => BANK_STRUCTURED_NODES.has(node?.type))) {
-    return renderRichDocument(q.richDoc);
+function hasRichDocContent(doc) {
+  if (!doc || typeof doc !== 'object') return false;
+  if (documentPlain(doc).trim()) return true;
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return false;
+    if (['mathInline', 'horizontalRule', 'table', 'image'].includes(node.type)) return true;
+    return Array.isArray(node.content) && node.content.some(walk);
+  };
+  return walk(doc);
+}
+
+function renderBankRichFieldHTML(text, richDoc, emptyFallback = '') {
+  const plain = String(text ?? '');
+  const nodes = Array.isArray(richDoc?.content) ? richDoc.content : null;
+  const hasDoc = Boolean(nodes && hasRichDocContent(richDoc));
+  if (
+    hasDoc &&
+    (nodes.some((node) => BANK_STRUCTURED_NODES.has(node?.type)) ||
+      !plain.trim() ||
+      documentPlain(richDoc).trim() !== plain.trim())
+  ) {
+    return renderRichDocument(richDoc);
   }
-  return richTextHTML(q?.stem || '(Chưa có nội dung)');
+  return plain.trim() ? richTextHTML(plain) : emptyFallback;
+}
+
+function renderBankStemHTML(q) {
+  return renderBankRichFieldHTML(q?.stem, q?.richDoc, richTextHTML('(Chưa có nội dung)'));
+}
+
+function hasQuestionContent(q) {
+  if (!q || typeof q !== 'object') return false;
+  if (String(q.stem || '').trim()) return true;
+  return hasRichDocContent(q.richDoc);
+}
+
+export function examAnalyticsSignature(ex) {
+  if (!ex || typeof ex !== 'object') return '';
+  return JSON.stringify({
+    id: ex.id ?? '',
+    title: ex.title ?? '',
+    subject: ex.subject ?? '',
+    grade: ex.grade ?? '',
+    minutes: ex.minutes ?? null,
+    matrix: Array.isArray(ex.matrix) ? ex.matrix : [],
+    passages: ex.passages ?? null,
+    docs: Array.isArray(ex.docs)
+      ? ex.docs.map((d) => ({id: d?.id ?? '', name: d?.name ?? '', version: d?.version ?? 1}))
+      : [],
+    quote: ex.quote ? {text: ex.quote.text ?? '', chosen: ex.quote.chosen ?? null} : null,
+    questions: (Array.isArray(ex.questions) ? ex.questions : []).map((q) => ({
+      id: q?.id ?? '',
+      v: q?.v ?? 1,
+      type: normalizeAnalyticsType(q?.type),
+      topic: String(q?.topic || '').normalize('NFC'),
+      choiceGroup: String(q?.choiceGroup || q?.track || '').normalize('NFC'),
+      level: q?.level ?? 0,
+      points: questionPoints(q),
+      stem: String(q?.stem || ''),
+      richDoc: q?.richDoc ?? null,
+      options: Array.isArray(q?.options) ? q.options : [],
+      optionDocs: q?.optionDocs ?? null,
+      answer: q?.answer ?? null,
+      answerText: q?.answerText ?? null,
+      truthValues: q?.truthValues ?? null,
+      answerKnown: q?.answerKnown ?? null,
+      explanation: q?.explanation ?? '',
+      explanationDoc: q?.explanationDoc ?? null,
+      solutionSteps: q?.solutionSteps ?? null,
+      solutionStepsDoc: q?.solutionStepsDoc ?? null,
+      rubric: q?.rubric ?? null,
+      passageId: q?.passageId ?? null,
+      passage: q?.passage ?? null,
+      passageTitle: q?.passageTitle ?? null,
+      passageText: q?.passageText ?? null,
+      passageRichDoc: q?.passageRichDoc ?? null,
+      images: q?.images ?? null,
+      source: q?.source ?? null,
+      evidence: q?.evidence ?? null,
+      check: q?.check ?? null,
+      approval: q?.approval ?? null,
+    })),
+  });
 }
 
 const LEVEL_COLORS = ['#0f4c81', '#1e78c8', '#d97706', '#dc2626'];
@@ -461,7 +538,7 @@ export function filterQuestionBankItems(items, filters = {}) {
   const subjectNeedle = stripVietnameseDiacritics(filters.subject || '');
   const gradeNeedle = String(filters.grade ?? '').trim();
   const topicNeedle = stripVietnameseDiacritics(filters.topic || '');
-  const typeNeedle = String(filters.qtype ?? '').trim();
+  const typeNeedle = String(filters.qtype ?? '').trim() ? normalizeAnalyticsType(filters.qtype) : '';
   const hasLevel = filters.level !== '' && filters.level !== null && filters.level !== undefined;
   const levelNeedle = hasLevel ? Number(filters.level) : null;
 
@@ -471,7 +548,7 @@ export function filterQuestionBankItems(items, filters = {}) {
     const subject = item.subject || q.subject || '';
     const grade = String(item.grade ?? q.grade ?? '').trim();
     const topic = item.topic || q.topic || '';
-    const qtype = item.qtype || q.type || 'mcq';
+    const qtype = normalizeAnalyticsType(item.qtype || q.type || 'mcq');
     const level = item.level != null ? Number(item.level) : Number(q.level ?? 0);
 
     if (subjectNeedle && stripVietnameseDiacritics(subject) !== subjectNeedle) return false;
@@ -481,15 +558,39 @@ export function filterQuestionBankItems(items, filters = {}) {
     if (hasLevel && Number.isFinite(levelNeedle) && level !== levelNeedle) return false;
 
     if (qNeedle) {
+      const snap = q.passageSnapshot && typeof q.passageSnapshot === 'object' ? q.passageSnapshot : null;
+      const passageText = typeof q.passage === 'string' ? q.passage : '';
       const haystack = stripVietnameseDiacritics(
         [
           item.topic,
           subject,
           grade,
           q.stem,
+          q.richDoc ? documentPlain(q.richDoc) : '',
           q.topic,
+          q.choiceGroup || q.track || item.choiceGroup || '',
           q.explanation,
+          q.explanationDoc ? documentPlain(q.explanationDoc) : '',
+          ...(Array.isArray(q.solutionSteps) ? q.solutionSteps : []),
+          q.solutionStepsDoc
+            ? (Array.isArray(q.solutionStepsDoc)
+                ? q.solutionStepsDoc.map((d) => (d ? documentPlain(d) : '')).join(' ')
+                : documentPlain(q.solutionStepsDoc))
+            : '',
+          q.passageTitle,
+          q.passageLead,
+          q.passageText,
+          passageText,
+          q.passageRichDoc ? documentPlain(q.passageRichDoc) : '',
+          snap?.title,
+          snap?.lead,
+          snap?.text,
+          snap?.richDoc ? documentPlain(snap.richDoc) : '',
           ...(Array.isArray(q.options) ? q.options : []),
+          ...(Array.isArray(q.optionDocs) ? q.optionDocs.map((d) => (d ? documentPlain(d) : '')) : []),
+          ...(Array.isArray(q.rubric)
+            ? q.rubric.flatMap((r) => [r?.text, r?.richDoc ? documentPlain(r.richDoc) : ''])
+            : []),
           ...(Array.isArray(item.tags) ? item.tags : []),
         ]
           .filter(Boolean)
@@ -517,49 +618,156 @@ function normalizeAnalyticsType(rawType) {
   );
 }
 
+function normalizeMatrixTopicKey(rawTopic) {
+  const raw = String(rawTopic || '').normalize('NFC').trim().toLocaleLowerCase('vi-VN');
+  return raw.replace(MATRIX_POINT_SUFFIX_RE, '').trim() || raw;
+}
+
 function resolveQuestionChoiceGroups(questions, matrixRows) {
-  const byCell = new Map();
-  const byTopicType = new Map();
+  const groupsByCell = new Map();
+  const groupsByPair = new Map();
+  const groupsByTopic = new Map();
+  const cellQuota = new Map();
+  const pairQuota = new Map();
+  const topicQuota = new Map();
+
+  const incQuota = (store, key, grpKey, n) => {
+    let bucket = store.get(key);
+    if (!bucket) {
+      bucket = new Map();
+      store.set(key, bucket);
+    }
+    bucket.set(grpKey, (bucket.get(grpKey) || 0) + n);
+  };
+  const consumeQuota = (topic, qtype, level, grpKey, includeCell = true) => {
+    if (includeCell) {
+      const cq = cellQuota.get(`${topic}\0${qtype}\0${level}`);
+      if (cq && (cq.get(grpKey) || 0) > 0) cq.set(grpKey, cq.get(grpKey) - 1);
+    }
+    const pq = pairQuota.get(`${topic}\0${qtype}`);
+    if (pq && (pq.get(grpKey) || 0) > 0) pq.set(grpKey, pq.get(grpKey) - 1);
+    const tq = topicQuota.get(topic);
+    if (tq && (tq.get(grpKey) || 0) > 0) tq.set(grpKey, tq.get(grpKey) - 1);
+  };
+
   for (const row of Array.isArray(matrixRows) ? matrixRows : []) {
     if (!row || typeof row !== 'object') continue;
-    const rawTopic = String(row.topic || '').trim().toLocaleLowerCase('vi-VN');
-    const topic = rawTopic.replace(MATRIX_POINT_SUFFIX_RE, '').trim() || rawTopic;
+    const topic = normalizeMatrixTopicKey(row.topic);
     const targets = Array.isArray(row.targets) ? row.targets : null;
     if (!topic || !targets) continue;
     const qtype = normalizeAnalyticsType(row.type);
-    const group = String(row.choiceGroup || '').trim();
+    const group = String(row.choiceGroup || row.track || '').normalize('NFC').trim();
     const groupKey = group.toLocaleLowerCase('vi-VN');
-    const ttKey = `${topic}\0${qtype}`;
-    if (!byTopicType.has(ttKey)) byTopicType.set(ttKey, new Map());
-    byTopicType.get(ttKey).set(groupKey, group);
     for (let lvl = 0; lvl < Math.min(4, targets.length); lvl += 1) {
       const cnt = targets[lvl];
       if (Number.isInteger(cnt) && cnt > 0) {
         const cellKey = `${topic}\0${qtype}\0${lvl}`;
-        if (!byCell.has(cellKey)) byCell.set(cellKey, new Map());
-        byCell.get(cellKey).set(groupKey, group);
+        const pairKey = `${topic}\0${qtype}`;
+        if (!groupsByCell.has(cellKey)) groupsByCell.set(cellKey, new Map());
+        groupsByCell.get(cellKey).set(groupKey, group);
+        if (!groupsByPair.has(pairKey)) groupsByPair.set(pairKey, new Map());
+        groupsByPair.get(pairKey).set(groupKey, group);
+        if (!groupsByTopic.has(topic)) groupsByTopic.set(topic, new Map());
+        groupsByTopic.get(topic).set(groupKey, group);
+        incQuota(cellQuota, cellKey, groupKey, cnt);
+        incQuota(pairQuota, pairKey, groupKey, cnt);
+        incQuota(topicQuota, topic, groupKey, cnt);
       }
     }
   }
-  return questions.map((q) => {
-    const direct = String(q?.choiceGroup || q?.track || '').trim();
-    if (direct) return direct;
-    const topic = String(q?.topic || q?.chapter || '').trim().toLocaleLowerCase('vi-VN');
-    if (!topic) return '';
+
+  const qList = Array.isArray(questions) ? questions : [];
+  const result = new Array(qList.length).fill('');
+  const unresolved = [];
+
+  qList.forEach((q, idx) => {
+    const direct = String(q?.choiceGroup || q?.track || '').normalize('NFC').trim();
+    const topic = normalizeMatrixTopicKey(q?.topic || q?.chapter);
     const qtype = normalizeAnalyticsType(q?.type);
     const lvl = Number.isInteger(q?.level) && q.level >= 0 && q.level <= 3 ? q.level : 0;
-    const cellCandidates = byCell.get(`${topic}\0${qtype}\0${lvl}`);
-    if (cellCandidates && cellCandidates.size === 1) {
-      return [...cellCandidates.values()][0];
+    if (direct) {
+      result[idx] = direct;
+      if (topic) consumeQuota(topic, qtype, lvl, direct.toLocaleLowerCase('vi-VN'), true);
+    } else if (topic) {
+      unresolved.push({idx, topic, qtype, lvl});
     }
-    if (!cellCandidates) {
-      const ttCandidates = byTopicType.get(`${topic}\0${qtype}`);
-      if (ttCandidates && ttCandidates.size === 1) {
-        return [...ttCandidates.values()][0];
-      }
-    }
-    return '';
   });
+
+  const stillUnresolved = [];
+  for (const entry of unresolved) {
+    const {idx, topic, qtype, lvl} = entry;
+    const cellKey = `${topic}\0${qtype}\0${lvl}`;
+    const candidates = groupsByCell.get(cellKey);
+    if (candidates && candidates.size === 1) {
+      const [gKey, gVal] = candidates.entries().next().value;
+      result[idx] = gVal;
+      consumeQuota(topic, qtype, lvl, gKey, true);
+    } else if (candidates && candidates.size >= 2) {
+      const cq = cellQuota.get(cellKey);
+      const pq = pairQuota.get(`${topic}\0${qtype}`);
+      let chosenKey = null;
+      if (cq) {
+        for (const [k, rem] of cq.entries()) {
+          if (rem > 0 && (pq?.get(k) || 0) > 0) {
+            chosenKey = k;
+            break;
+          }
+        }
+        if (chosenKey === null) {
+          for (const [k, rem] of cq.entries()) {
+            if (rem > 0) {
+              chosenKey = k;
+              break;
+            }
+          }
+        }
+      }
+      if (chosenKey !== null) {
+        result[idx] = candidates.get(chosenKey) || '';
+        consumeQuota(topic, qtype, lvl, chosenKey, true);
+      }
+    } else {
+      stillUnresolved.push(entry);
+    }
+  }
+
+  const fallbackTopicOnly = [];
+  for (const entry of stillUnresolved) {
+    const {idx, topic, qtype, lvl} = entry;
+    const pairKey = `${topic}\0${qtype}`;
+    const candidates = groupsByPair.get(pairKey);
+    if (candidates && candidates.size === 1) {
+      const [gKey, gVal] = candidates.entries().next().value;
+      result[idx] = gVal;
+      consumeQuota(topic, qtype, lvl, gKey, false);
+    } else if (candidates && candidates.size >= 2) {
+      const pq = pairQuota.get(pairKey);
+      let chosenKey = null;
+      if (pq) {
+        for (const [k, rem] of pq.entries()) {
+          if (rem > 0) {
+            chosenKey = k;
+            break;
+          }
+        }
+      }
+      if (chosenKey !== null) {
+        result[idx] = candidates.get(chosenKey) || '';
+        consumeQuota(topic, qtype, lvl, chosenKey, false);
+      }
+    } else {
+      fallbackTopicOnly.push(entry);
+    }
+  }
+
+  for (const {idx, topic} of fallbackTopicOnly) {
+    const candidates = groupsByTopic.get(topic);
+    if (candidates && candidates.size === 1) {
+      result[idx] = candidates.values().next().value;
+    }
+  }
+
+  return result;
 }
 
 function mcqSelectedIndex(question) {
@@ -585,23 +793,26 @@ export function computeClientAnalyticsSummary(exam) {
   const examMinutes = Number(exam?.minutes) > 0 ? Number(exam.minutes) : 45;
 
   const choiceGroups = resolveQuestionChoiceGroups(questions, exam?.matrix);
-  const groupKeys = choiceGroups.map((g) => g.toLocaleLowerCase('vi-VN'));
+  const groupKeys = choiceGroups.map((g) => g.normalize('NFC').toLocaleLowerCase('vi-VN'));
   const trackStats = new Map();
   questions.forEach((q, idx) => {
     const grpKey = groupKeys[idx];
     if (!grpKey) return;
-    const cur = trackStats.get(grpKey) || {points: 0, count: 0};
+    const cur = trackStats.get(grpKey) || {points: 0, count: 0, display: choiceGroups[idx]};
     cur.points += questionPoints(q);
     cur.count += 1;
+    if (!cur.display && choiceGroups[idx]) cur.display = choiceGroups[idx];
     trackStats.set(grpKey, cur);
   });
   let primaryTrackKey = null;
+  let primaryTrackDisplay = null;
   let bestScore = [-1, -1];
   for (const [grpKey, stat] of trackStats.entries()) {
     const roundedPts = Math.round(stat.points * 10000);
     if (roundedPts > bestScore[0] || (roundedPts === bestScore[0] && stat.count > bestScore[1])) {
       bestScore = [roundedPts, stat.count];
       primaryTrackKey = grpKey;
+      primaryTrackDisplay = stat.display || null;
     }
   }
 
@@ -642,10 +853,12 @@ export function computeClientAnalyticsSummary(exam) {
 
     if (isApproved(q)) approvedCount += 1;
 
-    const stemText = String(q?.stem || '').trim();
+    const stemText =
+      String(q?.stem || '').trim() || (q?.richDoc ? documentPlain(q.richDoc).trim() : '');
+    const hasStemContent = hasQuestionContent(q);
     tokenSets.push(normalizedTokens(stemText));
 
-    if (!stemText || /^nhập nội dung câu hỏi/i.test(stemText)) {
+    if (!hasStemContent || /^nhập nội dung câu hỏi/i.test(stemText)) {
       issues.push({
         severity: 'error',
         code: 'empty_stem',
@@ -656,13 +869,24 @@ export function computeClientAnalyticsSummary(exam) {
 
     if (qType === 'mcq') {
       const opts = Array.isArray(q?.options) ? q.options : [];
-      for (const letter of MCQ_LETTERS.slice(4, Math.min(MCQ_LETTERS.length, opts.length))) {
+      const optDocs = Array.isArray(q?.optionDocs) ? q.optionDocs : [];
+      const optCount = Math.max(opts.length, optDocs.length);
+      for (const letter of MCQ_LETTERS.slice(4, Math.min(MCQ_LETTERS.length, optCount))) {
         if (!Object.prototype.hasOwnProperty.call(answerCounts, letter)) {
           answerCounts[letter] = 0;
         }
       }
-      const filled = opts.map((o) => String(o || '').trim()).filter(Boolean);
-      const expectedOpts = opts.length ? Math.max(2, Math.min(MCQ_LETTERS.length, opts.length)) : 4;
+      const optTextAt = (oIdx) => {
+        const plain = String(opts[oIdx] || '').trim();
+        if (plain) return plain;
+        return optDocs[oIdx] ? documentPlain(optDocs[oIdx]).trim() : '';
+      };
+      const filled = [];
+      for (let oIdx = 0; oIdx < optCount; oIdx += 1) {
+        const val = optTextAt(oIdx);
+        if (val || hasRichDocContent(optDocs[oIdx])) filled.push(val || `__rich_${oIdx}`);
+      }
+      const expectedOpts = optCount ? Math.max(2, Math.min(MCQ_LETTERS.length, optCount)) : 4;
       if (filled.length < expectedOpts) {
         issues.push({
           severity: 'warning',
@@ -683,7 +907,7 @@ export function computeClientAnalyticsSummary(exam) {
       }
       const selectedIdx = mcqSelectedIndex(q);
       if (q?.answerKnown !== false) {
-        if (selectedIdx === null || opts.length < 2 || selectedIdx >= opts.length) {
+        if (selectedIdx === null || optCount < 2 || selectedIdx >= optCount) {
           issues.push({
             severity: 'error',
             code: 'missing_answer',
@@ -691,9 +915,9 @@ export function computeClientAnalyticsSummary(exam) {
             questionIndex: idx,
           });
         } else {
-          const selectedOptText = String(opts[selectedIdx] || '').trim();
+          const selectedOptText = optTextAt(selectedIdx);
           const letter = MCQ_LETTERS[selectedIdx];
-          if (!selectedOptText) {
+          if (!selectedOptText && !hasRichDocContent(optDocs[selectedIdx])) {
             issues.push({
               severity: 'error',
               code: 'empty_selected_option',
@@ -752,7 +976,12 @@ export function computeClientAnalyticsSummary(exam) {
       });
     }
 
-    if (!String(q?.explanation || '').trim()) {
+    const hasSolutionSteps =
+      (Array.isArray(q?.solutionSteps) && q.solutionSteps.some((s) => String(s || '').trim())) ||
+      (Array.isArray(q?.solutionStepsDoc)
+        ? q.solutionStepsDoc.some((d) => hasRichDocContent(d))
+        : hasRichDocContent(q?.solutionStepsDoc));
+    if (!String(q?.explanation || '').trim() && !hasRichDocContent(q?.explanationDoc) && !hasSolutionSteps) {
       issues.push({
         severity: 'info',
         code: 'missing_explanation',
@@ -901,7 +1130,87 @@ export function computeClientAnalyticsSummary(exam) {
     docsCount: examDocs.length,
   };
 
-  const matrixRows = Array.isArray(exam?.matrix) && exam.matrix.length ? matrix(exam) : [];
+  const rawMatrixList = Array.isArray(exam?.matrix) ? exam.matrix : [];
+  let effectiveMatrixTrackKey = primaryTrackKey;
+  let activeChoiceGroup = primaryTrackDisplay;
+  if (effectiveMatrixTrackKey === null && rawMatrixList.length) {
+    const matrixTrackStats = new Map();
+    for (const row of rawMatrixList) {
+      if (!row || typeof row !== 'object') continue;
+      const rgRaw = String(row.choiceGroup || row.track || '').normalize('NFC').trim();
+      const rgKey = rgRaw.toLocaleLowerCase('vi-VN');
+      if (!rgKey || !Array.isArray(row.targets)) continue;
+      let rowCnt = 0;
+      let rowPts = 0;
+      const fallbackPts = questionPoints(row);
+      for (let lv = 0; lv < Math.min(4, row.targets.length); lv += 1) {
+        const cnt = row.targets[lv];
+        if (!Number.isInteger(cnt) || cnt <= 0) continue;
+        rowCnt += cnt;
+        const lvQ4 = Array.isArray(row.pointsByLevelQ4) ? row.pointsByLevelQ4[lv] : null;
+        const lvDec = Array.isArray(row.pointsByLevel) ? row.pointsByLevel[lv] : null;
+        const perQ =
+          lvQ4 != null && Number.isFinite(Number(lvQ4))
+            ? Number(lvQ4) / 4
+            : lvDec != null && Number.isFinite(Number(lvDec))
+              ? Number(lvDec)
+              : fallbackPts;
+        rowPts += perQ * cnt;
+      }
+      const prev = matrixTrackStats.get(rgKey) || {points: 0, count: 0, display: rgRaw};
+      prev.points += rowPts;
+      prev.count += rowCnt;
+      if (!prev.display && rgRaw) prev.display = rgRaw;
+      matrixTrackStats.set(rgKey, prev);
+    }
+    let bestMatrixScore = [-1, -1];
+    for (const [rgKey, stat] of matrixTrackStats.entries()) {
+      const roundedPts = Math.round(stat.points * 10000);
+      if (
+        roundedPts > bestMatrixScore[0] ||
+        (roundedPts === bestMatrixScore[0] && stat.count > bestMatrixScore[1])
+      ) {
+        bestMatrixScore = [roundedPts, stat.count];
+        effectiveMatrixTrackKey = rgKey;
+        activeChoiceGroup = stat.display || null;
+      }
+    }
+  }
+
+  const effectiveMatrixInputRows = rawMatrixList
+    .filter((row) => {
+      if (!row || typeof row !== 'object') return false;
+      const rgKey = String(row.choiceGroup || row.track || '')
+        .normalize('NFC')
+        .trim()
+        .toLocaleLowerCase('vi-VN');
+      return !rgKey || rgKey === effectiveMatrixTrackKey;
+    })
+    .map((row) => ({
+      ...row,
+      topic: String(row.topic || '').normalize('NFC'),
+      ...(row.type ? {type: normalizeAnalyticsType(row.type)} : {}),
+      ...(row.choiceGroup || row.track
+        ? {choiceGroup: String(row.choiceGroup || row.track || '').normalize('NFC').trim()}
+        : {}),
+    }));
+
+  const effectiveQuestionSnapshots = [];
+  questions.forEach((q, idx) => {
+    if (!q || typeof q !== 'object') return;
+    const grpKey = groupKeys[idx];
+    if (grpKey && grpKey !== primaryTrackKey) return;
+    effectiveQuestionSnapshots.push({
+      ...q,
+      type: normalizeAnalyticsType(q.type),
+      topic: String(q.topic || q.chapter || '').normalize('NFC'),
+      ...(choiceGroups[idx] ? {choiceGroup: choiceGroups[idx]} : {}),
+    });
+  });
+
+  const matrixRows = effectiveMatrixInputRows.length
+    ? matrix({...(exam || {}), matrix: effectiveMatrixInputRows, questions: effectiveQuestionSnapshots})
+    : [];
   const hasMatrix = matrixRows.length > 0;
   const mbLevels = LEVELS.map((label, level) => {
     const target = matrixRows.reduce(
@@ -935,8 +1244,10 @@ export function computeClientAnalyticsSummary(exam) {
   const mbRows = matrixRows.map((row) => {
     const target = (row.cells || []).reduce((s, cell) => s + (Number(cell?.target) || 0), 0);
     const actual = (row.cells || []).reduce((s, cell) => s + (Number(cell?.actual) || 0), 0);
+    const rowGroup = String(row.choiceGroup || row.track || '').normalize('NFC').trim();
     return {
-      topic: String(row.topic || 'Chủ đề'),
+      topic: String(row.topic || 'Chủ đề').normalize('NFC'),
+      ...(rowGroup ? {choiceGroup: rowGroup} : {}),
       actual,
       target,
       delta: actual - target,
@@ -945,6 +1256,8 @@ export function computeClientAnalyticsSummary(exam) {
   const matrixBalance = {
     hasMatrix,
     balanced: hasMatrix ? mbLevels.every((lv) => lv.delta === 0) && mbRows.every((r) => r.delta === 0) : null,
+    activeChoiceGroup,
+    effectiveQuestions: effectiveCount,
     levels: mbLevels,
     rows: mbRows,
     warnings: mbWarnings,
@@ -953,6 +1266,8 @@ export function computeClientAnalyticsSummary(exam) {
   return {
     readinessScore,
     totalQuestions,
+    effectiveQuestions: effectiveCount,
+    activeChoiceGroup,
     totalPoints,
     targetPoints,
     pointsDelta,
@@ -1011,6 +1326,7 @@ export function resolveSelectedBankIds(selectedIds, availableItems = null) {
 
 function normBankStemKey(text) {
   return String(text || '')
+    .normalize('NFC')
     .trim()
     .replace(/\s+/g, ' ')
     .toLocaleLowerCase('vi-VN');
@@ -1020,6 +1336,69 @@ function bankStemKeyFromQuestion(q) {
   if (!q || typeof q !== 'object') return '';
   const raw = String(q.stem || '').trim() || (q.richDoc ? documentPlain(q.richDoc) : '');
   return normBankStemKey(raw);
+}
+
+function resolvePassageViewData(q, item = null) {
+  const snap = q?.passageSnapshot && typeof q.passageSnapshot === 'object' ? q.passageSnapshot : null;
+  const title = String(snap?.title || q?.passageTitle || q?.groupTitle || '').trim();
+  const lead = String(snap?.lead || q?.passageLead || q?.groupLead || q?.lead || '').trim();
+  const text = String(
+    snap?.text || q?.passageText || (typeof q?.passage === 'string' ? q.passage : '') || item?.passage || '',
+  ).trim();
+  const richDoc =
+    snap?.richDoc || q?.passageRichDoc || (q?.passage && typeof q.passage === 'object' ? q.passage : null) || null;
+  const audio = snap?.audio || q?.passageAudio || null;
+  const hasContent = Boolean(title || lead || text || hasRichDocContent(richDoc) || audio);
+  return {hasContent, title, lead, text, richDoc, audio};
+}
+
+function renderBankPassageHTML(q, item = null) {
+  const p = resolvePassageViewData(q, item);
+  if (!p.hasContent) return '';
+  const bodyHtml = renderBankRichFieldHTML(p.text, p.richDoc);
+  const titleHtml = p.title ? `<div class="qbank-passage-title"><b>${esc(p.title)}</b></div>` : '';
+  const leadHtml = p.lead ? `<div class="qbank-passage-lead">${richTextHTML(p.lead)}</div>` : '';
+  const audioHtml = p.audio
+    ? `<div class="qbank-passage-audio">Audio: ${esc(p.audio.title || p.audio.filename || 'Tệp nghe đính kèm')}</div>`
+    : '';
+  return `<div class="qbank-passage read-formula">${titleHtml}${leadHtml}${bodyHtml}${audioHtml}</div>`;
+}
+
+function renderBankSolutionStepsHTML(q) {
+  const doc = q?.solutionStepsDoc;
+  if (Array.isArray(doc)) {
+    const items = doc
+      .map((stepDoc, idx) => {
+        if (!hasRichDocContent(stepDoc)) return '';
+        return `<li>${renderBankRichFieldHTML(q?.solutionSteps?.[idx] || '', stepDoc)}</li>`;
+      })
+      .filter(Boolean);
+    if (items.length) return `<ol class="qbank-solution-steps">${items.join('')}</ol>`;
+  } else if (hasRichDocContent(doc)) {
+    return `<div class="qbank-solution-steps read-formula">${renderRichDocument(doc)}</div>`;
+  }
+  if (Array.isArray(q?.solutionSteps) && q.solutionSteps.some((s) => String(s || '').trim())) {
+    return `<ol class="qbank-solution-steps">${q.solutionSteps
+      .filter((s) => String(s || '').trim())
+      .map((s) => `<li>${richTextHTML(s)}</li>`)
+      .join('')}</ol>`;
+  }
+  return '';
+}
+
+function collectVisibleBankOptions(q) {
+  const rawOpts = Array.isArray(q?.options) ? q.options : [];
+  const rawOptDocs = Array.isArray(q?.optionDocs) ? q.optionDocs : [];
+  const len = Math.max(rawOpts.length, rawOptDocs.length);
+  const out = [];
+  for (let idx = 0; idx < len; idx += 1) {
+    const optText = String(rawOpts[idx] ?? '');
+    const optDoc = rawOptDocs[idx] || null;
+    if (optText.trim() || hasRichDocContent(optDoc)) {
+      out.push({idx, text: optText, doc: optDoc, html: renderBankRichFieldHTML(optText, optDoc)});
+    }
+  }
+  return out;
 }
 
 export function renderQuestionBankItemsHTML(
@@ -1043,7 +1422,7 @@ export function renderQuestionBankItemsHTML(
   return list
     .map((item) => {
       const q = item.question && typeof item.question === 'object' ? item.question : {};
-      const qType = item.qtype || q.type || 'mcq';
+      const qType = normalizeAnalyticsType(item.qtype || q.type || 'mcq');
       const typeLabel = QUESTION_TYPES[qType] || qType;
       const lvl = Number.isInteger(item.level) ? item.level : Number(q.level ?? 0);
       const levelLabel = LEVELS[lvl] || LEVELS[0];
@@ -1058,7 +1437,8 @@ export function renderQuestionBankItemsHTML(
       const subject = item.subject || q.subject || 'Chưa rõ môn';
       const rawGrade = String(item.grade || q.grade || '').trim();
       const grade = rawGrade ? `Lớp ${rawGrade}` : '';
-      const topic = item.topic || q.topic || '';
+      const topic = String(item.topic || q.topic || '').normalize('NFC');
+      const choiceGroup = String(q.choiceGroup || q.track || item.choiceGroup || '').normalize('NFC').trim();
       const normTagKey = (v) => String(v || '').trim().replace(/^#/, '').toLocaleLowerCase('vi-VN');
       const seenTagKeys = new Set([subject, rawGrade, grade, topic].map(normTagKey).filter(Boolean));
       const tags = (Array.isArray(item.tags) ? item.tags : [])
@@ -1069,7 +1449,11 @@ export function renderQuestionBankItemsHTML(
           return true;
         })
         .slice(0, 5);
-      const opts = Array.isArray(q.options) ? q.options.filter((o) => String(o || '').trim()) : [];
+      const visibleOpts = collectVisibleBankOptions(q);
+      const passageHTML = renderBankPassageHTML(q, item);
+      const stepsHTML = q?.solutionStepsDoc || (Array.isArray(q?.solutionSteps) && q.solutionSteps.length)
+        ? renderBankSolutionStepsHTML(q)
+        : '';
       const thumbImg = Array.isArray(q.images)
         ? q.images.find((im) => typeof im?.data === 'string' && SAFE_CELL_IMAGE_RE.test(im.data))
         : null;
@@ -1088,6 +1472,7 @@ export function renderQuestionBankItemsHTML(
               <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
               <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
               <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelLabel)}</span>
+              ${choiceGroup ? `<span class="qbank-badge qbank-badge-track">${esc(choiceGroup)}</span>` : ''}
               ${pts ? `<span class="qbank-badge">${esc(formatViNumber(pts))} điểm</span>` : ''}
               ${inExamOrd ? `<span class="qbank-badge qbank-badge-in-exam" data-in-exam-ordinal="${inExamOrd}">Đã có trong đề (Câu ${inExamOrd})</span>` : ''}
             </div>
@@ -1099,9 +1484,11 @@ export function renderQuestionBankItemsHTML(
           </div>
         </div>
         ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
+        ${passageHTML}
         <div class="qbank-stem read-formula">${renderBankStemHTML(q)}</div>
         ${thumbImg ? `<div class="qbank-thumb-wrap"><img class="qbank-thumb" src="${esc(thumbImg.data)}" alt="${esc(thumbImg.caption || 'Hình câu hỏi')}"></div>` : ''}
-        ${opts.length ? `<div class="qbank-options">${opts.map((opt, idx) => `<div class="qbank-opt"><b>${qType === 'truefalse' ? `${String.fromCharCode(97 + idx)})` : `${String.fromCharCode(65 + idx)}.`}</b> ${richTextHTML(opt)}</div>`).join('')}</div>` : ''}
+        ${visibleOpts.length ? `<div class="qbank-options">${visibleOpts.map((opt) => `<div class="qbank-opt"><b>${qType === 'truefalse' ? `${String.fromCharCode(97 + opt.idx)})` : `${String.fromCharCode(65 + opt.idx)}.`}</b> ${opt.html}</div>`).join('')}</div>` : ''}
+        ${stepsHTML ? `<div class="qbank-solution-preview">${stepsHTML}</div>` : ''}
         ${tags.length ? `<div class="qbank-tags">${tags.map((t) => `<span class="qbank-tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       </article>`;
     })
@@ -1419,7 +1806,8 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       </section>`
     : '';
 
-  return `<div class="analytics-modal">
+  const examIdAttr = exam?.id ? ` data-exam-id="${esc(exam.id)}"` : '';
+  return `<div class="analytics-modal"${examIdAttr}>
     ${clientFallback ? '<p class="hint">Đang hiển thị phân tích tính trực tiếp trên trình duyệt (máy chủ phân tích chưa phản hồi).</p>' : ''}
     <div class="analytics-kpi-grid">
       <div class="analytics-kpi ${scoreTone}">
@@ -1524,16 +1912,72 @@ async function vipApi(path, {method = 'GET', body} = {}) {
   return data;
 }
 
+function findPassageInExam(exam, passageId) {
+  const pid = String(passageId || '').trim();
+  if (!pid || !exam || typeof exam !== 'object') return null;
+  const raw = exam.passages;
+  if (Array.isArray(raw)) {
+    return raw.find((p) => p && String(p.id ?? '').trim() === pid) || null;
+  }
+  if (raw && typeof raw === 'object') {
+    const direct = raw[pid];
+    if (direct && typeof direct === 'object') return direct;
+    if (typeof direct === 'string') return {id: pid, text: direct};
+  }
+  return null;
+}
+
 export function buildBankPayload(exam, q) {
   const subject = String(q?.subject || exam?.subject || '').trim();
   const grade = String(q?.grade ?? exam?.grade ?? '').trim();
-  const topic = String(q?.topic || '').trim();
+  const topic = String(q?.topic || '').normalize('NFC').trim();
   const points = questionPoints(q) || 1;
   const tags = [subject, grade ? `Lớp ${grade}` : '', topic].filter(Boolean);
-  const questionCopy = clone(q);
+  const questionCopy = clone(q) || {};
+  questionCopy.type = normalizeAnalyticsType(questionCopy.type || q?.qtype);
+  if (typeof questionCopy.topic === 'string') questionCopy.topic = questionCopy.topic.normalize('NFC');
+  if (typeof questionCopy.choiceGroup === 'string') {
+    questionCopy.choiceGroup = questionCopy.choiceGroup.normalize('NFC').trim();
+  }
+  if (typeof questionCopy.track === 'string') {
+    questionCopy.track = questionCopy.track.normalize('NFC').trim();
+  }
   if (subject && !questionCopy.subject) questionCopy.subject = subject;
   if (grade && !questionCopy.grade) questionCopy.grade = grade;
   questionCopy.points = points;
+
+  const pid = String(q?.passageId || '').trim();
+  const matchedPassage = pid ? findPassageInExam(exam, pid) : null;
+  const pTitle = matchedPassage?.title || matchedPassage?.passageTitle || q?.passageTitle || q?.groupTitle || '';
+  const pLead = matchedPassage?.lead || matchedPassage?.passageLead || q?.passageLead || q?.groupLead || q?.lead || '';
+  const pText =
+    matchedPassage?.text ||
+    matchedPassage?.passageText ||
+    q?.passageText ||
+    (typeof q?.passage === 'string' ? q.passage : '') ||
+    '';
+  const pRichDoc =
+    matchedPassage?.richDoc ||
+    q?.passageRichDoc ||
+    (q?.passage && typeof q.passage === 'object' ? q.passage : null) ||
+    null;
+  const pAudio = matchedPassage?.audio || q?.passageAudio || null;
+  if (matchedPassage || pTitle || pLead || pText || pRichDoc || pAudio) {
+    questionCopy.passageSnapshot = {
+      ...(pid ? {sourcePassageId: pid} : {}),
+      ...(pTitle ? {title: String(pTitle)} : {}),
+      ...(pLead ? {lead: String(pLead)} : {}),
+      ...(pText ? {text: String(pText)} : {}),
+      ...(pRichDoc ? {richDoc: clone(pRichDoc)} : {}),
+      ...(pAudio ? {audio: clone(pAudio)} : {}),
+    };
+    if (pTitle && !questionCopy.passageTitle) questionCopy.passageTitle = String(pTitle);
+    if (pLead && !questionCopy.passageLead) questionCopy.passageLead = String(pLead);
+    if (pText && !questionCopy.passageText) questionCopy.passageText = String(pText);
+    if (pRichDoc && !questionCopy.passageRichDoc) questionCopy.passageRichDoc = clone(pRichDoc);
+    if (pAudio && !questionCopy.passageAudio) questionCopy.passageAudio = clone(pAudio);
+  }
+
   return {subject, grade, topic, points, question: questionCopy, tags};
 }
 
@@ -1746,6 +2190,7 @@ function populateQuestionBankFilterOptions(e) {
 }
 
 async function refreshQuestionBankList(c, {append = false} = {}) {
+  const originExamId = c?.exam?.()?.id;
   const listEl = document.querySelector('#qbank-list');
   const loadMoreBtn = document.querySelector('#qbank-load-more');
   const seq = ++bankRequestSeq;
@@ -1767,7 +2212,7 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
     params.set('offset', String(append ? bankCache.length : 0));
 
     const data = await vipApi(`/api/question-bank?${params.toString()}`);
-    if (seq !== bankRequestSeq) return;
+    if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId) return;
     const incoming = Array.isArray(data?.items) ? data.items : [];
     if (append) {
       const seen = new Set(bankCache.map((it) => it.id));
@@ -1783,7 +2228,7 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
     populateQuestionBankFilterOptions(c.exam());
     paintQuestionBankList();
   } catch (err) {
-    if (seq !== bankRequestSeq) return;
+    if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId) return;
     if (loadMoreBtn) loadMoreBtn.disabled = false;
     if (!append && listEl) {
       listEl.innerHTML = `<div class="alert">Chưa tải được Ngân hàng câu hỏi: ${esc(err.message)}</div>`;
@@ -1796,7 +2241,7 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
 export function renderBankPreviewDrawerHTML(item) {
   if (!item || typeof item !== 'object') return '';
   const q = item.question && typeof item.question === 'object' ? item.question : {};
-  const qType = item.qtype || q.type || 'mcq';
+  const qType = normalizeAnalyticsType(item.qtype || q.type || 'mcq');
   const typeLabel = QUESTION_TYPES[qType] || qType;
   const lvl = Number.isInteger(item.level) ? item.level : Number(q.level ?? 0);
   const levelLabel = LEVELS[lvl] || LEVELS[0];
@@ -1808,45 +2253,58 @@ export function renderBankPreviewDrawerHTML(item) {
     (questionPoints(item) || questionPoints(q));
   const subject = item.subject || q.subject || 'Chưa rõ môn';
   const grade = item.grade || q.grade ? `Lớp ${item.grade || q.grade}` : '';
-  const topic = item.topic || q.topic || '';
-  const opts = Array.isArray(q.options) ? q.options : [];
+  const topic = String(item.topic || q.topic || '').normalize('NFC');
+  const choiceGroup = String(q.choiceGroup || q.track || item.choiceGroup || '').normalize('NFC').trim();
+  const visibleOpts = collectVisibleBankOptions(q);
+  const passageHTML = renderBankPassageHTML(q, item);
   const thumbImg = Array.isArray(q.images)
     ? q.images.find((im) => typeof im?.data === 'string' && SAFE_CELL_IMAGE_RE.test(im.data))
     : null;
   const ansIdx = mcqSelectedIndex(q);
 
   let answerBlockHTML = '';
-  if (qType === 'mcq' && opts.length) {
+  if (qType === 'mcq' && visibleOpts.length) {
     answerBlockHTML = `<div class="qb-preview-section">
       <div class="qb-preview-label">Phương án &amp; Đáp án</div>
-      ${opts
-        .map((opt, idx) => {
-          const isAns = q.answerKnown !== false && ansIdx === idx;
+      ${visibleOpts
+        .map((opt) => {
+          const isAns = q.answerKnown !== false && ansIdx === opt.idx;
           return `<div class="qb-preview-opt ${isAns ? 'is-answer' : ''}">
-            <b>${String.fromCharCode(65 + idx)}.</b> ${richTextHTML(opt)}${isAns ? ' <span>✓ Đúng</span>' : ''}
+            <b>${String.fromCharCode(65 + opt.idx)}.</b> ${opt.html}${isAns ? ' <span>✓ Đúng</span>' : ''}
           </div>`;
         })
         .join('')}
     </div>`;
   } else if (qType === 'truefalse') {
     const tv = Array.isArray(q.truthValues) ? q.truthValues : [];
+    const tfOpts = visibleOpts.filter((opt) => opt.idx < 4);
     answerBlockHTML = `<div class="qb-preview-section">
       <div class="qb-preview-label">Các ý Đúng / Sai</div>
-      ${opts
-        .slice(0, 4)
-        .map((opt, idx) => {
-          const val = tv[idx];
+      ${tfOpts
+        .map((opt) => {
+          const val = tv[opt.idx];
           const tag = val === true ? 'Đúng' : val === false ? 'Sai' : 'Chưa xác nhận';
           return `<div class="qb-preview-opt ${val === true || val === false ? 'is-answer' : ''}">
-            <b>${String.fromCharCode(97 + idx)})</b> ${richTextHTML(opt)} — <b>${tag}</b>
+            <b>${String.fromCharCode(97 + opt.idx)})</b> ${opt.html} — <b>${tag}</b>
           </div>`;
         })
         .join('')}
     </div>`;
   } else if (qType === 'short') {
+    const hasAnswerText = q.answerText !== null && q.answerText !== undefined && String(q.answerText).trim() !== '';
+    const hasRawAnswer =
+      q.answer !== null && q.answer !== undefined && typeof q.answer !== 'boolean' && String(q.answer).trim() !== '';
+    const shortAnsText =
+      q.answerKnown === false
+        ? 'Chưa xác nhận'
+        : hasAnswerText
+          ? String(q.answerText)
+          : hasRawAnswer
+            ? String(q.answer)
+            : 'Chưa xác nhận';
     answerBlockHTML = `<div class="qb-preview-section">
       <div class="qb-preview-label">Đáp án ngắn</div>
-      <div class="qb-preview-opt is-answer">${esc(q.answerText || q.answer || 'Chưa xác nhận')}</div>
+      <div class="qb-preview-opt is-answer">${esc(shortAnsText)}</div>
     </div>`;
   } else if (qType === 'essay' && Array.isArray(q.rubric) && q.rubric.length) {
     answerBlockHTML = `<div class="qb-preview-section">
@@ -1854,11 +2312,15 @@ export function renderBankPreviewDrawerHTML(item) {
       ${q.rubric
         .map(
           (r, i) =>
-            `<div class="qb-preview-opt"><b>Ý ${i + 1}:</b> ${richTextHTML(r.text || '')} (${esc(r.points !== '' && r.points != null && Number.isFinite(Number(r.points)) ? formatViNumber(r.points) : String(r.points ?? ''))} đ)</div>`,
+            `<div class="qb-preview-opt"><b>Ý ${i + 1}:</b> ${renderBankRichFieldHTML(r.text || '', r.richDoc)} (${esc(r.points !== '' && r.points != null && Number.isFinite(Number(r.points)) ? formatViNumber(r.points) : String(r.points ?? ''))} đ)</div>`,
         )
         .join('')}
     </div>`;
   }
+
+  const hasExplanation = Boolean(String(q.explanation || '').trim() || hasRichDocContent(q.explanationDoc));
+  const explanationHTML = hasExplanation ? renderBankRichFieldHTML(q.explanation, q.explanationDoc) : '';
+  const solutionStepsHTML = renderBankSolutionStepsHTML(q);
 
   return `
     <div class="qb-preview-head">
@@ -1869,9 +2331,18 @@ export function renderBankPreviewDrawerHTML(item) {
       <span class="qbank-badge qbank-badge-subject">${esc(subject)}${grade ? ' · ' + esc(grade) : ''}</span>
       <span class="qbank-badge qbank-badge-type">${esc(typeLabel)}</span>
       <span class="qbank-badge qbank-badge-level" data-level="${lvl}">${esc(levelShort)} · ${esc(levelLabel)}</span>
+      ${choiceGroup ? `<span class="qbank-badge qbank-badge-track">${esc(choiceGroup)}</span>` : ''}
       ${pts ? `<span class="qbank-badge">${esc(formatViNumber(pts))} điểm</span>` : ''}
     </div>
     ${topic ? `<div class="qbank-topic">Chủ đề: <b>${esc(topic)}</b></div>` : ''}
+    ${
+      passageHTML
+        ? `<div class="qb-preview-section">
+            <div class="qb-preview-label">Ngữ liệu đọc hiểu / Bài nghe</div>
+            ${passageHTML}
+          </div>`
+        : ''
+    }
     <div class="qb-preview-section">
       <div class="qb-preview-label">Đề bài</div>
       <div class="read-formula">${renderBankStemHTML(q)}</div>
@@ -1879,10 +2350,10 @@ export function renderBankPreviewDrawerHTML(item) {
     </div>
     ${answerBlockHTML}
     ${
-      q.explanation
+      explanationHTML || solutionStepsHTML
         ? `<div class="qb-preview-section">
             <div class="qb-preview-label">Lời giải / Hướng dẫn</div>
-            <div class="qb-preview-solution read-formula">${richTextHTML(q.explanation)}</div>
+            <div class="qb-preview-solution read-formula">${explanationHTML}${solutionStepsHTML}</div>
           </div>`
         : ''
     }
@@ -2022,25 +2493,99 @@ export async function openQuestionBank(c) {
   await refreshQuestionBankList(c);
 }
 
-function normalizeClonedBankQuestion(rawQuestion) {
+function attachQuestionPassageToExam(exam, q) {
+  if (!exam || !q?.passageId) return;
+  const pid = String(q.passageId).trim();
+  if (!pid) return;
+  const title = q.passageTitle || q.groupTitle || '';
+  const lead = q.passageLead || q.groupLead || q.lead || '';
+  const text = q.passageText || (typeof q.passage === 'string' ? q.passage : '') || '';
+  const richDoc =
+    q.passageRichDoc || (q.passage && typeof q.passage === 'object' ? q.passage : null) || null;
+  const audio = q.passageAudio || null;
+  if (!title && !lead && !text && !richDoc && !audio) return;
+  if (!Array.isArray(exam.passages)) exam.passages = [];
+  if (exam.passages.some((p) => p && String(p.id ?? '').trim() === pid)) return;
+  exam.passages.push({
+    id: pid,
+    ...(title ? {title: String(title)} : {}),
+    ...(lead ? {lead: String(lead)} : {}),
+    ...(text ? {text: String(text)} : {}),
+    ...(richDoc ? {richDoc: clone(richDoc)} : {}),
+    ...(audio ? {audio: clone(audio)} : {}),
+  });
+}
+
+export function normalizeClonedBankQuestion(rawQuestion, options = {}) {
   const cloned = rawQuestion ? clone(rawQuestion) : null;
   if (!cloned) return null;
   if (!cloned.id) cloned.id = uid();
   cloned.v = 1;
   cloned.check = null;
-  if (!Array.isArray(cloned.options)) {
-    cloned.options = ['mcq', 'truefalse'].includes(cloned.type || 'mcq') ? ['', '', '', ''] : [];
+  for (const staleKey of [
+    'approval',
+    'verification',
+    'generated',
+    'answerReview',
+    'slotId',
+    'cellId',
+    'matrixCellId',
+  ]) {
+    delete cloned[staleKey];
   }
+  cloned.type = normalizeAnalyticsType(cloned.type || cloned.qtype);
+  if (typeof cloned.topic === 'string') cloned.topic = cloned.topic.normalize('NFC');
+  if (typeof cloned.choiceGroup === 'string') cloned.choiceGroup = cloned.choiceGroup.normalize('NFC').trim();
+  if (typeof cloned.track === 'string') cloned.track = cloned.track.normalize('NFC').trim();
+  if (!Array.isArray(cloned.options)) {
+    cloned.options = ['mcq', 'truefalse'].includes(cloned.type) ? ['', '', '', ''] : [];
+  }
+
+  const snap = cloned.passageSnapshot && typeof cloned.passageSnapshot === 'object' ? cloned.passageSnapshot : null;
+  const sourcePid = String(snap?.sourcePassageId || cloned.passageId || '').trim();
+  const hasPassagePayload = Boolean(
+    snap ||
+      sourcePid ||
+      cloned.passageTitle ||
+      cloned.passageLead ||
+      cloned.passageText ||
+      cloned.passageRichDoc ||
+      cloned.passageAudio ||
+      cloned.passage,
+  );
+  if (hasPassagePayload) {
+    const pidMap = options?.passageIdMap instanceof Map ? options.passageIdMap : null;
+    let nextPid = pidMap && sourcePid ? pidMap.get(sourcePid) : '';
+    if (!nextPid) {
+      nextPid = `p-${uid()}`;
+      if (pidMap && sourcePid) pidMap.set(sourcePid, nextPid);
+    }
+    cloned.passageId = nextPid;
+    if (snap) {
+      if (snap.title && !cloned.passageTitle) cloned.passageTitle = String(snap.title);
+      if (snap.lead && !cloned.passageLead) cloned.passageLead = String(snap.lead);
+      if (snap.text && !cloned.passageText) cloned.passageText = String(snap.text);
+      if (snap.richDoc && !cloned.passageRichDoc) cloned.passageRichDoc = clone(snap.richDoc);
+      if (snap.audio && !cloned.passageAudio) cloned.passageAudio = clone(snap.audio);
+    }
+  }
+  delete cloned.passageSnapshot;
+
   return cloned;
 }
 
 async function insertFromBank(c, itemId) {
   if (!itemId) return null;
+  const originExamId = typeof c?.exam === 'function' ? c.exam()?.id : activeCtx?.exam?.()?.id;
   const res = await vipApi(`/api/question-bank/${encodeURIComponent(itemId)}/clone`, {method: 'POST'});
+  const currentExam = typeof c?.exam === 'function' ? c.exam() : activeCtx?.exam?.();
+  if (!currentExam || currentExam.id !== originExamId) {
+    c.toast?.('Đã chuyển sang đề khác, thao tác chèn câu đã được hủy.');
+    return null;
+  }
   const cloned = normalizeClonedBankQuestion(res?.question);
   if (!cloned) throw new Error('Không lấy được bản sao câu hỏi từ Ngân hàng.');
   const clonedKey = bankStemKeyFromQuestion(cloned);
-  const currentExam = typeof c?.exam === 'function' ? c.exam() : activeCtx?.exam?.();
   const existingQuestions = Array.isArray(currentExam?.questions) ? currentExam.questions : [];
   const dupIdx =
     clonedKey.length >= 6
@@ -2049,6 +2594,7 @@ async function insertFromBank(c, itemId) {
   c.change('Chèn câu từ Ngân hàng câu hỏi', (e) => {
     if (!Array.isArray(e.docs)) e.docs = [];
     e.questions.push(cloned);
+    attachQuestionPassageToExam(e, cloned);
     check(e, cloned);
   });
   if (typeof c.getViewMode === 'function' && c.getViewMode() !== 'workspace') {
@@ -2065,25 +2611,37 @@ async function insertFromBank(c, itemId) {
 }
 
 export async function insertSelectedFromBank(c, explicitIds = null) {
+  const originExamId = typeof c?.exam === 'function' ? c.exam()?.id : activeCtx?.exam?.()?.id;
   const targetIds = resolveSelectedBankIds(explicitIds ?? [...bankSelectedIds]);
   if (!targetIds.length) {
     c.toast('Chọn ít nhất một câu hỏi trong Ngân hàng để chèn vào đề.');
     return [];
   }
 
+  const passageIdMap = new Map();
   const clonedQuestions = [];
   const succeededIds = [];
   let firstError = null;
   for (const id of targetIds) {
+    const loopExamId = typeof c?.exam === 'function' ? c.exam()?.id : activeCtx?.exam?.()?.id;
+    if (loopExamId !== originExamId) break;
     try {
       const res = await vipApi(`/api/question-bank/${encodeURIComponent(id)}/clone`, {method: 'POST'});
-      const cloned = normalizeClonedBankQuestion(res?.question);
+      const afterId = typeof c?.exam === 'function' ? c.exam()?.id : activeCtx?.exam?.()?.id;
+      if (afterId !== originExamId) break;
+      const cloned = normalizeClonedBankQuestion(res?.question, {passageIdMap});
       if (!cloned) throw new Error('Không lấy được bản sao câu hỏi từ Ngân hàng.');
       clonedQuestions.push(cloned);
       succeededIds.push(id);
     } catch (err) {
       if (!firstError) firstError = err;
     }
+  }
+
+  const currentExam = typeof c?.exam === 'function' ? c.exam() : activeCtx?.exam?.();
+  if (!currentExam || currentExam.id !== originExamId) {
+    c.toast?.('Đã chuyển sang đề khác, thao tác chèn hàng loạt đã được hủy.');
+    return [];
   }
 
   if (!clonedQuestions.length) {
@@ -2094,6 +2652,7 @@ export async function insertSelectedFromBank(c, explicitIds = null) {
     if (!Array.isArray(e.docs)) e.docs = [];
     for (const q of clonedQuestions) {
       e.questions.push(q);
+      attachQuestionPassageToExam(e, q);
       check(e, q);
     }
   });
@@ -2178,11 +2737,11 @@ export async function openExamAnalytics(c) {
   ensureVipStyles();
   const request = ++analyticsRequest;
   const e = clone(c.exam());
-  if (!e?.questions?.some(q => String(q.stem || '').trim())) {
+  if (!e?.questions?.some(hasQuestionContent)) {
     c.toast('Đề chưa có nội dung để phân tích.');
     return;
   }
-  const signature = JSON.stringify(e);
+  const signature = examAnalyticsSignature(e);
   c.modal(
     'Phân tích chất lượng & Ma trận đề',
     '<div class="busy"><span class="spinner"></span>Đang phân tích cấu trúc, mức độ nhận thức và đáp án của đề…</div>',
@@ -2203,7 +2762,7 @@ export async function openExamAnalytics(c) {
   if (request !== analyticsRequest || !dialog?.open || dialog !== openedDialog
       || dialog.querySelector('.modal-body') !== openedBody
       || openedBody?.innerHTML !== pendingHTML
-      || JSON.stringify(c.exam()) !== signature) return;
+      || examAnalyticsSignature(c.exam()) !== signature) return;
   const body = dialog.querySelector('.modal-body');
   if (body) {
     body.innerHTML = renderAnalyticsModalHTML(report, e, {clientFallback});
@@ -2661,6 +3220,15 @@ function getIssueFocusTarget(cardEl, issueCode) {
 
 export async function jumpToIssueQuestion(c, node) {
   const e = c.exam();
+  const originExamId = e?.id;
+  const modalEl =
+    node?.closest?.('.analytics-modal') ||
+    (typeof document !== 'undefined' ? document.querySelector('#dialog .analytics-modal') : null);
+  const modalExamId = modalEl?.dataset?.examId || '';
+  if (modalExamId && originExamId && modalExamId !== String(originExamId)) {
+    c.toast?.('Báo cáo phân tích thuộc đề khác với đề đang mở.');
+    return false;
+  }
   const qIdAttr = node?.dataset?.qId || '';
   const rawIdx = node?.dataset?.qIndex;
   const qIdx = rawIdx !== undefined && rawIdx !== null && String(rawIdx).trim() !== '' ? Number(rawIdx) : NaN;
@@ -2677,6 +3245,7 @@ export async function jumpToIssueQuestion(c, node) {
   }
   if (ANSWER_ISSUE_CODES.has(issueCode) && typeof c.isTeacher === 'function' && !c.isTeacher() && typeof c.act === 'function') {
     await c.act('view-teacher');
+    if (c.exam()?.id !== originExamId) return false;
   }
   c.setSelected?.(target.id);
   if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
@@ -2736,7 +3305,9 @@ function readExportVariantFromDom() {
 
 export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {}) {
   const isTeacher = Boolean(teacher);
-  const rawExam = clone(c.exam());
+  const originExam = typeof c?.exam === 'function' ? c.exam() : null;
+  const originExamId = originExam?.id;
+  const rawExam = clone(originExam);
   const payloadExam = isTeacher ? rawExam : redactExamForStudent(rawExam);
   const variant = typeof c?.getExportVariant === 'function' ? c.getExportVariant() : readExportVariantFromDom();
   const codeSelect = typeof document !== 'undefined' ? document.querySelector('#export-variant-code') : null;
@@ -2750,6 +3321,10 @@ export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {})
     method: 'POST',
     body: {exam: payloadExam, teacher: isTeacher, variantCode, format, ...(variant ? {variant} : {})},
   });
+  if (typeof c?.exam === 'function' && c.exam()?.id !== originExamId) {
+    c.toast?.('Đã chuyển sang đề khác, thao tác xuất phiếu OMR đã được hủy.');
+    return null;
+  }
 
   if (format === 'pdf') {
     if (!result?.downloadUrl) throw new Error('Máy chủ chưa trả đường dẫn tải phiếu OMR PDF.');

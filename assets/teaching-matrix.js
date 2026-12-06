@@ -3,6 +3,9 @@ import {esc,clone,LEVELS,validateMatrixRows} from '../core.js';
 import {workspaceHeaders} from '../storage.js';
 import {balanceParts,allocateLevels} from './matrix-allocation.js';
 
+const normalizeType=raw=>({mcq:'mcq',multiple_choice:'mcq',truefalse:'truefalse',true_false:'truefalse',short:'short',short_answer:'short',essay:'essay'}[String(raw||'mcq').trim().toLowerCase()]||'mcq');
+const normText=v=>String(v||'').normalize('NFC').trim();
+const normKey=v=>normText(v).toLocaleLowerCase('vi-VN').replace(/\s+/g,' ');
 const types=[['mcq','Nhiều lựa chọn'],['truefalse','Đúng / Sai (4 ý)'],['short','Trả lời ngắn'],['essay','Tự luận']];
 const levels=['Biết','Hiểu','Vận dụng'];
 const visibleLevels=m=>m.rows.some(r=>num(r.targets[3])>0)?[...levels,'Vận dụng cao']:levels;
@@ -15,7 +18,7 @@ const btn=(action,label,attrs='')=>`<button type="button" data-action="tm-${acti
 const selected=m=>ctx.state.teachingMatrices.find(x=>x.id===m);
 function catalog(state){
  if(!Array.isArray(state.teachingMatrices))state.teachingMatrices=[];
- for(const m of state.teachingMatrices){let repaired=false;for(const r of m.rows||[]){if(!types.some(([t])=>t===r.type)){r.type='mcq';repaired=true;}r.targets=Array.from({length:4},(_,i)=>num(r.targets?.[i]));}if(repaired)delete m.parts;}
+ for(const m of state.teachingMatrices){let repaired=false;for(const r of m.rows||[]){const canonical=normalizeType(r.type);if(r.type!==canonical){r.type=canonical;repaired=true;}if(!types.some(([t])=>t===r.type)){r.type='mcq';repaired=true;}r.targets=Array.from({length:4},(_,i)=>num(r.targets?.[i]));}if(repaired)delete m.parts;}
  return state.teachingMatrices;
 }
 const glyph=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${({folder:'M3 7V5h6l2 2h10v3M3 7h18l-3 12H3z',download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',chevron:'m6 9 6 6 6-6',file:'M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6',grid:'M3 3h18v18H3zM3 9h18M9 3v18M15 3v18M3 15h18',specs:'M8 4H5v17h14V4h-3M8 2h8v5H8zM8 11h8M8 15h8',print:'M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v7H6z'})[name]||''}"/></svg>`;
@@ -33,19 +36,31 @@ function fromExam(e){
  m.rows=m.rows.flatMap(r=>{r.chapter||='Chủ đề';r.requirements||=['','',''];const perLevel=r.pointsByLevel||r.pointsByLevelQ4?.map(p=>p==null?null:p/4);if(!perLevel)return [r];return r.targets.flatMap((n,i)=>n?[{chapter:r.chapter,topic:r.topic,type:r.type,choiceGroup:r.choiceGroup,requirements:clone(r.requirements),points:num(perLevel[i])||.25,targets:[0,0,0,0].map((_,k)=>k===i?n:0)}]:[]);});
  return m;
 }
+const rowPoint=(r,i)=>{
+ if(Array.isArray(r?.pointsByLevelQ4)&&r.pointsByLevelQ4[i]!=null)return num(r.pointsByLevelQ4[i])/4;
+ if(Array.isArray(r?.pointsByLevel)&&r.pointsByLevel[i]!=null)return num(r.pointsByLevel[i]);
+ return num(r?.points??(r?.pointsQ4!=null?r.pointsQ4/4:(r?.points_q4!=null?r.points_q4/4:0.25)));
+};
+const questionPoint=q=>num(q?.points_real??q?.points??(q?.pointsQ4!=null?q.pointsQ4/4:(q?.points_q4!=null?q.points_q4/4:0)));
 export function generationRows(m){
- return m.rows.filter(r=>r.targets.some(num)).map(r=>({
-  topic:r.topic,
-  type:r.type||'mcq',
-  ...(r.choiceGroup?{choiceGroup:r.choiceGroup}:{}),
-  ...(r.scoringMode?{scoringMode:r.scoringMode}:{}),
-  ...(Array.isArray(r.subLevels||r.statementLevels)?{subLevels:clone(r.subLevels||r.statementLevels)}:{}),
-  points:num(r.points??(r.pointsQ4!=null?r.pointsQ4/4:0.25)),
-  targets:[...r.targets.slice(0,3),num(r.targets[3])],
- }));
+ return m.rows.filter(r=>r.targets.some(num)).map(r=>{
+  const grp=rowGroup(r);
+  const type=normalizeType(r.type);
+  const perLvl=r.pointsByLevel||r.pointsByLevelQ4?.map(p=>p==null?null:p/4);
+  return {
+   topic:normText(r.topic),
+   type,
+   ...(grp?{choiceGroup:grp}:{}),
+   ...(r.scoringMode?{scoringMode:r.scoringMode}:{}),
+   ...(Array.isArray(r.subLevels||r.statementLevels)?{subLevels:clone(r.subLevels||r.statementLevels)}:{}),
+   ...(Array.isArray(perLvl)?{pointsByLevel:clone(perLvl)}:{points:point(r)}),
+   ...(r.pointsQ4!=null&&!Array.isArray(perLvl)?{pointsQ4:Number(r.pointsQ4)}:{}),
+   targets:[...r.targets.slice(0,3),num(r.targets[3])],
+  };
+ });
 }
-const point=r=>num(r.points??(r.pointsQ4!=null?r.pointsQ4/4:0.25));
-const rowGroup=r=>String(r?.choiceGroup||'').trim();
+const point=r=>num(r?.points??(r?.pointsQ4!=null?r.pointsQ4/4:(r?.points_q4!=null?r.points_q4/4:0.25)));
+const rowGroup=r=>normText(r?.choiceGroup||r?.track||'');
 const branchLabel=grp=>/^(?:nhánh|tự chọn)\b/iu.test(grp)?grp:'Nhánh '+grp;
 export function matrixSummary(m){
  const commonPoints=[0,0,0],bankPoints=[0,0,0];
@@ -54,37 +69,40 @@ export function matrixSummary(m){
  const groups=new Map();
  let commonTotal=0,commonCount=0,bankTotal=0,bankCount=0;
  for(const r of m.rows){
-  const grp=rowGroup(r);
+  const grp=rowGroup(r),grpKey=normKey(grp),rType=normalizeType(r.type);
   let bucket=null;
-  if(grp){
-   if(!groups.has(grp))groups.set(grp,{total:0,count:0,levelPoints:[0,0,0],typeCounts:Object.fromEntries(types.map(([t])=>[t,0]))});
-   bucket=groups.get(grp);
+  if(grpKey){
+   if(!groups.has(grpKey))groups.set(grpKey,{display:grp,total:0,count:0,levelPoints:[0,0,0],typeCounts:Object.fromEntries(types.map(([t])=>[t,0]))});
+   bucket=groups.get(grpKey);
   }
   r.targets.forEach((n,i)=>{
-   const qCount=num(n),p=qCount*point(r),lvl=Math.min(i,2);
+   const qCount=num(n),p=qCount*rowPoint(r,i),lvl=Math.min(i,2);
    bankPoints[lvl]+=p;bankTotal+=p;bankCount+=qCount;
-   bankCounts[r.type]=(bankCounts[r.type]||0)+qCount;
+   bankCounts[rType]=(bankCounts[rType]||0)+qCount;
    if(bucket){
     bucket.levelPoints[lvl]+=p;bucket.total+=p;bucket.count+=qCount;
-    bucket.typeCounts[r.type]=(bucket.typeCounts[r.type]||0)+qCount;
+    bucket.typeCounts[rType]=(bucket.typeCounts[rType]||0)+qCount;
    }else{
     commonPoints[lvl]+=p;commonTotal+=p;commonCount+=qCount;
-    commonCounts[r.type]=(commonCounts[r.type]||0)+qCount;
+    commonCounts[rType]=(commonCounts[rType]||0)+qCount;
    }
   });
  }
  if(!groups.size){
   return {total:commonTotal,points:commonPoints,counts:commonCounts,ratios:commonPoints.map(p=>commonTotal?p/commonTotal*100:0)};
  }
- const trackNames=[...groups.keys()];
- const tracks={};
- let refName=trackNames[0],maxTrackTotal=-1;
- for(const name of trackNames){
-  const g=groups.get(name);
-  tracks[name]=commonTotal+g.total;
-  if(g.total>maxTrackTotal){maxTrackTotal=g.total;refName=name;}
+ const trackKeys=[...groups.keys()];
+ const trackNames=trackKeys.map(k=>groups.get(k).display);
+ const tracks={},tracksByKey={};
+ let refKey=trackKeys[0],maxTrackTotal=-1;
+ for(const key of trackKeys){
+  const g=groups.get(key);
+  const trackTotal=commonTotal+g.total;
+  tracks[g.display]=trackTotal;
+  tracksByKey[key]=trackTotal;
+  if(g.total>maxTrackTotal){maxTrackTotal=g.total;refKey=key;}
  }
- const ref=groups.get(refName);
+ const ref=groups.get(refKey);
  const total=commonTotal+ref.total;
  const effectiveCount=commonCount+ref.count;
  const points=commonPoints.map((p,i)=>p+ref.levelPoints[i]);
@@ -94,16 +112,80 @@ export function matrixSummary(m){
  return {
   total,points,counts,ratios:points.map(p=>total?p/total*100:0),
   effectiveCount,bankTotal,bankCount,bankCounts,commonTotal,commonCount,
-  tracks,trackNames,trackMismatch,hasBranches:true,
+  tracks,tracksByKey,trackNames,refTrack:ref.display,refTrackKey:refKey,trackMismatch,hasBranches:true,
  };
 }
 export function compareMatrix(m,e){
- const expected=new Map(),actual=new Map(),issues=[];
- const add=(map,k,n)=>map.set(k,(map.get(k)||0)+n);
- for(const r of generationRows(m))r.targets.forEach((n,i)=>add(expected,JSON.stringify([r.topic,r.type,i,r.points]),num(n)));
- for(const q of e.questions||[])add(actual,JSON.stringify([q.topic,q.type,typeof q.level==='number'?q.level:LEVELS.indexOf(q.level),num(q.points??q.pointsQ4/4)]),1);
- for(const key of new Set([...expected.keys(),...actual.keys()])){const want=expected.get(key)||0,got=actual.get(key)||0;if(want!==got){const [topic,type,level,points]=JSON.parse(key);issues.push(`${topic} · ${types.find(t=>t[0]===type)?.[1]||type} · ${LEVELS[level]||'Chưa gán mức'} · ${fmt(points)} điểm: ${got}/${want}`);}}
- const summary=matrixSummary(m),actualPoints=(e.questions||[]).reduce((n,q)=>n+num(q.points),0),target=summary.hasBranches?summary.bankTotal:summary.total;
+ const summary=matrixSummary(m),questions=e?.questions||[],issues=[];
+ const inferGroupMap=new Map();
+ if(summary.hasBranches){
+  const byCell=new Map();
+  for(const r of m.rows||[]){
+   const tKey=normKey(r.topic),rType=normalizeType(r.type),grp=rowGroup(r);
+   if(!tKey)continue;
+   (r.targets||[]).forEach((n,i)=>{
+    if(num(n)<=0)return;
+    const ck=`${tKey}\0${rType}\0${i}`;
+    if(!byCell.has(ck))byCell.set(ck,new Map());
+    byCell.get(ck).set(normKey(grp),grp);
+   });
+  }
+  for(const [ck,candidates] of byCell.entries()){
+   if(candidates.size===1){
+    const onlyVal=[...candidates.values()][0];
+    if(onlyVal)inferGroupMap.set(ck,onlyVal);
+   }
+  }
+ }
+ const qBranches=questions.map(q=>{
+  const explicit=normText(q?.choiceGroup||q?.track||'');
+  if(explicit)return explicit;
+  if(!summary.hasBranches)return '';
+  const lvl=typeof q?.level==='number'?q.level:LEVELS.indexOf(q?.level);
+  const ck=`${normKey(q?.topic)}\0${normalizeType(q?.type)}\0${lvl}`;
+  return inferGroupMap.get(ck)||'';
+ });
+ const presentBranchKeys=new Set(qBranches.map(normKey).filter(Boolean));
+ let targetBranchKey=null,target=summary.total;
+ if(summary.hasBranches){
+  if(presentBranchKeys.size===1){
+   targetBranchKey=[...presentBranchKeys][0];
+   target=summary.tracksByKey?.[targetBranchKey]??summary.total;
+  }else if(presentBranchKeys.size>1){
+   target=summary.bankTotal;
+  }else{
+   targetBranchKey=summary.refTrackKey||null;
+   target=summary.total;
+  }
+ }
+ const expected=new Map(),actual=new Map(),labels=new Map();
+ const add=(map,k,n,meta)=>{map.set(k,(map.get(k)||0)+n);if(!labels.has(k))labels.set(k,meta);};
+ for(const r of generationRows(m)){
+  const grpKey=normKey(r.choiceGroup||'');
+  if(summary.hasBranches&&targetBranchKey&&grpKey&&grpKey!==targetBranchKey)continue;
+  r.targets.forEach((n,i)=>{
+   const cnt=num(n);
+   if(!cnt)return;
+   const pts=rowPoint(r,i),ptsKey=Math.round(pts*10000);
+   const rType=normalizeType(r.type);
+   const k=JSON.stringify([normKey(r.topic),rType,i,ptsKey,summary.hasBranches?grpKey:'']);
+   add(expected,k,cnt,[normText(r.topic),rType,i,pts,r.choiceGroup||'']);
+  });
+ }
+ questions.forEach((q,idx)=>{
+  const qType=normalizeType(q?.type),lvl=typeof q?.level==='number'?q.level:LEVELS.indexOf(q?.level),pts=questionPoint(q),ptsKey=Math.round(pts*10000);
+  const grp=qBranches[idx]||'',grpKey=normKey(grp);
+  const k=JSON.stringify([normKey(q?.topic),qType,lvl,ptsKey,summary.hasBranches?grpKey:'']);
+  add(actual,k,1,[normText(q?.topic),qType,lvl,pts,grp]);
+ });
+ for(const key of new Set([...expected.keys(),...actual.keys()])){
+  const want=expected.get(key)||0,got=actual.get(key)||0;
+  if(want!==got){
+   const [topic,type,level,points,grp]=labels.get(key);
+   issues.push(`${topic}${grp?` (${grp})`:''} · ${types.find(t=>t[0]===type)?.[1]||type} · ${LEVELS[level]||'Chưa gán mức'} · ${fmt(points)} điểm: ${got}/${want}`);
+  }
+ }
+ const actualPoints=questions.reduce((n,q)=>n+questionPoint(q),0);
  if(Math.abs(actualPoints-target)>.001)issues.push(`Tổng điểm ${fmt(actualPoints)}/${fmt(target)}`);
  return {ok:!issues.length,issues};
 }
@@ -276,7 +358,7 @@ function specs(m){
 function exams(m,state){const list=state.exams.filter(e=>e.teachingMatrixId===m.id);return `<div class="tm-exams">${list.map(e=>{const result=compareMatrix(m,e);return `<article class="tm-exam"><header>${btn('exam',esc(e.title),`data-id="${esc(e.id)}"`)}<span>${new Date(e.created||e.updated||Date.now()).toLocaleDateString('vi-VN')}</span></header><p>${e.questions.length} câu · ${result.ok?'✓ Khớp ma trận hiện tại':'⚠ Chưa khớp ma trận hiện tại'}</p><label><input type="checkbox" ${result.ok?'checked':''} disabled> Kiểm tra cấu trúc tự động</label>${result.issues.length?`<details><summary>Xem ${result.issues.length} chênh lệch</summary><ul>${result.issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''}</article>`;}).join('')||'<p class="tm-empty">Chưa có đề dùng ma trận này. Bấm Soạn đề theo ma trận để bắt đầu.</p>'}<p class="tm-muted">Đối chiếu với ma trận hiện tại. Mỗi đề cũng giữ bản ma trận tại thời điểm tạo.</p></div>`;}
 export function resetTeachingActiveMatrix(){activeId=null;tab='matrix';}
 export function teachingPage(state){styles();const m=catalog(state).find(x=>x.id===activeId);if(!m)return library(state);return `<section class="tm-page tm-editor-page" data-tm-active-id="${esc(m.id)}">${controls(m)}<nav class="tm-tabs" role="tablist">${[['matrix','Ma trận'],['specs','Bản đặc tả'],['exams',`Đề đã soạn (${state.exams.filter(e=>e.teachingMatrixId===m.id).length})`]].map(([id,label])=>btn('tab',label,`data-tab="${id}" role="tab" aria-selected="${tab===id}"`)).join('')}</nav>${statusChips(m)}${tab==='matrix'?table(m):tab==='specs'?specs(m):exams(m,state)}<p class="tm-muted" role="alert" data-tm-error></p></section>`;}
-async function save(){const m=selected(activeId);if(m)m.updated=Date.now();const label=document.querySelector('[data-tm-save]');if(label)label.textContent='Đang lưu…';try{await ctx.persist();if(label?.isConnected)label.textContent='✓ Đã lưu';return true;}catch(e){ctx.toast(e.message||'Chưa lưu được ma trận.');if(label?.isConnected)label.textContent='Chưa lưu được — thử lại';return false;}}
+async function save(targetId=activeId){const m=selected(targetId);if(m)m.updated=Date.now();const label=document.querySelector('[data-tm-save]');if(label)label.textContent='Đang lưu…';try{await ctx.persist();if(label?.isConnected)label.textContent='✓ Đã lưu';return true;}catch(e){ctx.toast(e.message||'Chưa lưu được ma trận.');if(label?.isConnected)label.textContent='Chưa lưu được — thử lại';return false;}}
 function refreshMatrixAfterInput(root,m){
  const scopeCount=root.querySelector('[data-tm-scope-count]');
  if(scopeCount)scopeCount.textContent=`Phạm vi: ${new Set(m.rows.map(requirementKey)).size} nội dung`;
@@ -293,16 +375,60 @@ function refreshMatrixAfterInput(root,m){
  }
  const allocation=root.querySelector('.tm-allocation-table');
  if(!allocation)return;
+ const activeEl=typeof document!=='undefined'?document.activeElement:null;
+ const focusInTable=Boolean(activeEl&&allocation.contains(activeEl));
+ const activeRow=focusInTable?activeEl.dataset?.row:null;
+ const activeLevel=focusInTable?activeEl.dataset?.level:null;
+ const activeField=focusInTable?activeEl.dataset?.tmRowField:null;
+ const selStart=focusInTable&&typeof activeEl.selectionStart==='number'?activeEl.selectionStart:null;
+ const selEnd=focusInTable&&typeof activeEl.selectionEnd==='number'?activeEl.selectionEnd:null;
  const template=document.createElement('template');
  template.innerHTML=table(m);
  const next=template.content.querySelector('.tm-allocation-table');
+ if(!next)return;
+ const curBodyRows=Array.from(allocation.tBodies[0]?.rows||[]);
+ const nextBodyRows=Array.from(next.tBodies[0]?.rows||[]);
+ const curHeadCols=Array.from(allocation.tHead?.rows||[]).map(r=>r.cells.length);
+ const nextHeadCols=Array.from(next.tHead?.rows||[]).map(r=>r.cells.length);
+ const layoutChanged=curBodyRows.length!==nextBodyRows.length
+  ||curHeadCols.length!==nextHeadCols.length
+  ||curHeadCols.some((c,idx)=>c!==nextHeadCols[idx])
+  ||curBodyRows.some((r,idx)=>r.cells.length!==nextBodyRows[idx]?.cells?.length);
+ if(layoutChanged){
+  allocation.replaceWith(next);
+  if(focusInTable&&activeRow!=null){
+   const sel=activeLevel!=null
+    ?`[data-row="${activeRow}"][data-level="${activeLevel}"]`
+    :(activeField?`[data-row="${activeRow}"][data-tm-row-field="${activeField}"]`:'');
+   let target=sel?next.querySelector(sel):null;
+   if(!target&&activeLevel!=null){
+    for(let fallbackLvl=Math.min(Number(activeLevel)-1,2);fallbackLvl>=0&&!target;fallbackLvl--){
+     target=next.querySelector(`[data-row="${activeRow}"][data-level="${fallbackLvl}"]`);
+    }
+   }
+   if(!target){
+    target=next.querySelector(`[data-row="${activeRow}"] input`);
+   }
+   if(target){
+    target.focus({preventScroll:true});
+    try{if(selStart!=null&&selEnd!=null&&target.dataset?.level===String(activeLevel))target.setSelectionRange(selStart,selEnd);}catch{}
+   }
+  }
+  return;
+ }
  allocation.tFoot.replaceWith(next.tFoot);
  // Giữ nguyên ô đang nhập để cập nhật mà không làm mất con trỏ.
- for(const [i,row] of Array.from(allocation.tBodies[0].rows).entries()){
+ for(const [i,row] of curBodyRows.entries()){
+  const incomingRow=nextBodyRows[i];
+  if(!incomingRow)continue;
   for(const [j,cell] of Array.from(row.cells).entries()){
-   const incoming=next.tBodies[0].rows[i].cells[j];
+   const incoming=incomingRow.cells[j];
+   if(!incoming)continue;
    if(!cell.querySelector('input'))cell.innerHTML=incoming.innerHTML;
-   else if(cell.classList.contains('tm-cell'))cell.querySelector('small').textContent=incoming.querySelector('small').textContent;
+   else if(cell.classList.contains('tm-cell')){
+    const smallEl=cell.querySelector('small'),nextSmall=incoming.querySelector('small');
+    if(smallEl&&nextSmall)smallEl.textContent=nextSmall.textContent;
+   }
   }
  }
 }
@@ -325,13 +451,14 @@ function refreshStructureUI(m){
 let menuDismissBound=false;
 export function mountTeachingPage(context){
  ctx=context;
+ const boundId=activeId;
  if(!menuDismissBound){document.addEventListener('click',event=>{document.querySelectorAll('.tm-controls details[open],.tm-download details[open]').forEach(menu=>{if(!menu.contains(event.target))menu.open=false;});},true);document.addEventListener('keydown',event=>{if(event.key==='Escape')document.querySelectorAll('.tm-controls details[open],.tm-download details[open]').forEach(menu=>{menu.open=false;menu.querySelector('summary')?.focus();});});menuDismissBound=true;}
  const title=document.querySelector('.tm-document-header [data-tm-field=title]');
  if(title){const measure=document.createElement('canvas').getContext('2d');const resize=()=>{measure.font=getComputedStyle(title).font;title.style.setProperty('--tm-title-width',Math.ceil(measure.measureText(title.value||'Tên ma trận').width)+20+'px');};resize();title.addEventListener('input',resize);}
- title?.addEventListener('change',async()=>{selected(activeId).title=title.value;await save();});
+ title?.addEventListener('change',async()=>{const target=selected(boundId);if(!target)return;target.title=title.value;await save(boundId);});
  const root=document.querySelector('.tm-page');
  root?.addEventListener('keydown',event=>{if(!event.target.matches('[data-requirement-draft]'))return;const action=event.key==='Escape'?'tm-requirement-cancel':event.key==='Enter'&&(event.ctrlKey||event.metaKey)?'tm-requirement-save':null;if(action){event.preventDefault();event.stopPropagation();void handleTeachingAction(action,event.target);}});
- root?.addEventListener('input',event=>{const n=event.target,m=selected(activeId);if(!m)return;
+ root?.addEventListener('input',event=>{const n=event.target,m=selected(boundId);if(!m)return;
   if(n.dataset.tmField?.startsWith('ratio-')){m.ratio[Number(n.dataset.tmField.slice(-1))]=n.value===''?'':Number(n.value);refreshRatioUI(m);}
   if(n.dataset.part&&n.dataset.kind){const kind=n.dataset.kind;m.parts[n.dataset.part][kind==='count'?'count':'points']=kind==='statement-points'?num(n.value)*4:num(n.value);m.structure='custom';refreshStructureUI(m);}
   const row=m.rows[Number(n.dataset.row)];
@@ -343,11 +470,11 @@ export function mountTeachingPage(context){
    refreshMatrixAfterInput(root,m);
   }
  });
- root?.addEventListener('change',async event=>{const n=event.target,m=selected(activeId);if(!m||n.matches('[data-requirement-draft]'))return;try{
+ root?.addEventListener('change',async event=>{const n=event.target,m=selected(boundId);if(!m||n.matches('[data-requirement-draft]'))return;try{
   if(n.dataset.tmField){const key=n.dataset.tmField;if(key.startsWith('ratio-')){m.ratio[Number(key.slice(-1))]=n.value===''?'':Number(n.value);refreshRatioUI(m);}else m[key]=n.type==='number'?num(n.value):n.value;}
   else if(n.dataset.part&&n.dataset.kind){const kind=n.dataset.kind,value=num(n.value);m.parts[n.dataset.part][kind==='count'?'count':'points']=kind==='count'?Math.max(0,Math.min(100,Math.floor(value))):kind==='statement-points'?Math.max(.05,value)*4:Math.max(.05,value);n.value=kind==='count'?m.parts[n.dataset.part].count:kind==='statement-points'?m.parts[n.dataset.part].points/4:m.parts[n.dataset.part].points;m.structure='custom';refreshStructureUI(m);}
-  else if(n.dataset.row!=null){const r=m.rows[Number(n.dataset.row)];if(n.dataset.level!=null)r.targets[Number(n.dataset.level)]=Math.max(0,Math.min(100,Math.floor(num(n.value))));else if(n.dataset.requirement!=null){r.requirements||=['','',''];r.requirements[Number(n.dataset.requirement)]=n.value;}else if(n.dataset.tmRowField)r[n.dataset.tmRowField]=n.type==='number'?Math.max(.05,num(n.value)):n.value;}
-  if(await save()){if(n.tagName==='TEXTAREA'||n.closest('.tm-pop')||n.dataset.tmField==='title')return;ctx.render();}
+  else if(n.dataset.row!=null){const r=m.rows[Number(n.dataset.row)];if(!r)return;if(n.dataset.level!=null)r.targets[Number(n.dataset.level)]=Math.max(0,Math.min(100,Math.floor(num(n.value))));else if(n.dataset.requirement!=null){r.requirements||=['','',''];r.requirements[Number(n.dataset.requirement)]=n.value;}else if(n.dataset.tmRowField)r[n.dataset.tmRowField]=n.type==='number'?Math.max(.05,num(n.value)):n.value;}
+  if(await save(boundId)){if(n.tagName==='TEXTAREA'||n.closest('.tm-pop')||n.dataset.tmField==='title')return;ctx.render();}
  }catch(e){ctx.toast(e.message);}});
 }
 export async function handleTeachingAction(action,n){
