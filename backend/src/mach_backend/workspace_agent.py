@@ -1090,40 +1090,49 @@ class AgentGeneration:
         )
         return {"provider": name, "model": self.deepseek_model if name == "deepseek" else model}
 
-    @property
-    def connection_stamp(self):
+    def _connection_stamp_payload(self, *, include_consent: bool) -> dict[str, Any]:
         cred_items: list[str] = [self.gemini_key, self.gemini_backup_key]
         if self.gemini_extra_keys:
             cred_items.extend(self.gemini_extra_keys)
         if self.deepseek_key:
             cred_items.append(self.deepseek_key)
-        return sha256_json(
-            {
-                "generator": {"provider": self.provider_name, "model": self.active_model},
-                "reviewer": self.reviewer_config,
-                "budget": self.run_policy.model_dump(),
-                "geminiReady": bool(self.gemini_key) and self.gemini_free_tier,
-                "geminiAutoFallback": self.gemini_auto_fallback,
-                "deepseekUrl": self.deepseek_url,
-                "deepseekModel": self.deepseek_model,
-                "deepseekReasonerModel": self.deepseek_reasoner_model,
-                "deepseekCrossModel": self.deepseek_cross_model,
-                "deepseekBackupModels": list(self.deepseek_backup_models),
-                "agyModel": self.agy_model,
-                "agyFastModel": self.agy_fast_model,
-                "agyEffort": self.agy_effort,
-                "agyCustomPath": self.agy_custom_path,
-                "fixedRouterEnabled": self.fixed_router_enabled,
-                "extendedPolicy": self.extended_policy.model_dump(),
-                "autoPilot": self.auto_pilot,
-                "workspaceAiConsent": self.workspace_ai_consent,
-                "gatewayLimits": [self.deepseek_session_limit_usd, self.deepseek_total_limit_usd],
-                "credentialHash": sha256_json(cred_items),
-                "enabledProviders": getattr(self, "enabled_ai_providers", None),
-            }
-        )
+        payload: dict[str, Any] = {
+            "generator": {"provider": self.provider_name, "model": self.active_model},
+            "reviewer": self.reviewer_config,
+            "budget": self.run_policy.model_dump(),
+            "geminiReady": bool(self.gemini_key) and self.gemini_free_tier,
+            "geminiAutoFallback": self.gemini_auto_fallback,
+            "deepseekUrl": self.deepseek_url,
+            "deepseekModel": self.deepseek_model,
+            "deepseekReasonerModel": self.deepseek_reasoner_model,
+            "deepseekCrossModel": self.deepseek_cross_model,
+            "deepseekBackupModels": list(self.deepseek_backup_models),
+            "agyModel": self.agy_model,
+            "agyFastModel": self.agy_fast_model,
+            "agyEffort": self.agy_effort,
+            "agyCustomPath": self.agy_custom_path,
+            "fixedRouterEnabled": self.fixed_router_enabled,
+            "extendedPolicy": self.extended_policy.model_dump(),
+            "autoPilot": self.auto_pilot,
+            "gatewayLimits": [self.deepseek_session_limit_usd, self.deepseek_total_limit_usd],
+            "credentialHash": sha256_json(cred_items),
+            "enabledProviders": getattr(self, "enabled_ai_providers", None),
+        }
+        if include_consent:
+            payload["workspaceAiConsent"] = self.workspace_ai_consent
+        return payload
+
+    @property
+    def connection_stamp(self):
+        return sha256_json(self._connection_stamp_payload(include_consent=True))
+
+    @property
+    def shared_connection_stamp(self):
+        return sha256_json(self._connection_stamp_payload(include_consent=False))
 
     async def __call__(self, job):
+        from mach_backend.poc_connections import provider_family_enabled
+
         if self.store is not None:
             try:
                 _, stored_exam = self.store.exam(job.examId)
@@ -1150,14 +1159,19 @@ class AgentGeneration:
         managed = os.environ.get("MACH_AI_MANAGED", "1") != "0"
         review_provider, review_model = self.reviewer_config.values()
         has_vertex_keys = any(is_vertex_express_key(k) for k in self.all_gemini_keys)
+        agy_on = provider_family_enabled(self, "agy")
+        deepseek_on = provider_family_enabled(self, "deepseek")
+        gemini_on = provider_family_enabled(self, "gemini")
+        ollama_on = provider_family_enabled(self, "ollama")
         use_fixed_router = (
             not self.call
             and self.fixed_router_enabled
             and (
-                self.agy_available
-                or bool(self.deepseek_key)
+                (agy_on and self.agy_available)
+                or (deepseek_on and bool(self.deepseek_key))
                 or (
-                    bool(api_key)
+                    gemini_on
+                    and bool(api_key)
                     and free_tier
                     and (
                         has_vertex_keys or self.team_mode or (managed and provider_name != "gemini")
@@ -1216,14 +1230,15 @@ class AgentGeneration:
         log = RunLog(self.directory / str(job.jobId), on_event=record_model_event)
         key_pool = (
             GeminiKeyPool.from_keys(self.all_gemini_keys, cooldown_seconds=60.0)
-            if use_fixed_router and api_key
+            if use_fixed_router and gemini_on and api_key
             else _make_gemini_key_pool(api_key, self.gemini_backup_key, self.gemini_extra_keys)
-            if api_key
+            if gemini_on and api_key
             else None
         )
         cost_tracker = (
             self.build_cost_tracker()
-            if self.deepseek_key
+            if deepseek_on
+            and self.deepseek_key
             and (use_fixed_router or "deepseek" in {provider_name, review_provider})
             else None
         )
@@ -1265,6 +1280,8 @@ class AgentGeneration:
         ) as client:
 
             def make_model(name, selected_model):
+                if not provider_family_enabled(self, name):
+                    raise AIError("provider_unconfigured", f"Kênh {name} đang tắt.")
                 if name == "agy":
                     if not self.agy_available:
                         raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
@@ -1333,7 +1350,7 @@ class AgentGeneration:
             if use_fixed_router:
                 router_providers: dict[str, Any] = {}
                 router_models: dict[str, str] = {}
-                if self.agy_available:
+                if agy_on and self.agy_available:
                     orch_model = self.agy_model or DEFAULT_AGY_ORCHESTRATOR_MODEL
                     fast_model = self.agy_fast_model or DEFAULT_AGY_FAST_MODEL
                     time_preset_val = self.extended_policy.timePreset
@@ -1368,8 +1385,19 @@ class AgentGeneration:
                     router_models["agy_fast"] = fast_model
                 elif "agy" in {provider_name, review_provider}:
                     raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
-                agy_only_all = provider_name == "agy" and review_provider == "agy"
-                if not agy_only_all and api_key and free_tier and key_pool is not None:
+                enabled = getattr(self, "enabled_ai_providers", None)
+                agy_only_all = (
+                    provider_name == "agy"
+                    and review_provider == "agy"
+                    and (enabled is None or set(enabled) <= {"agy"})
+                )
+                if (
+                    not agy_only_all
+                    and gemini_on
+                    and api_key
+                    and free_tier
+                    and key_pool is not None
+                ):
 
                     async def _call_router_gemini(p: str, b: dict[str, Any]) -> dict[str, Any]:
                         assert key_pool is not None
@@ -1394,7 +1422,7 @@ class AgentGeneration:
                         if review_provider == "gemini" and review_model
                         else self.gemini_model
                     )
-                if not agy_only_all and self.deepseek_key:
+                if not agy_only_all and deepseek_on and self.deepseek_key:
 
                     def _make_router_ds(target_model: str):
                         async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
@@ -1421,7 +1449,7 @@ class AgentGeneration:
                         router_providers[channel] = _make_router_ds(target_model)
                         router_models[channel] = target_model
 
-                if not agy_only_all:
+                if not agy_only_all and ollama_on:
 
                     async def _call_router_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
                         local = LocalModel(

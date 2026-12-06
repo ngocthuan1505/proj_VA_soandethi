@@ -149,6 +149,26 @@ def hydrate_provider_from_secrets_env(
     return hydrated
 
 
+def provider_family_enabled(provider: Any, family: str) -> bool:
+    """Kiểm tra họ kênh AI (agy/deepseek/gemini/ollama) có nằm trong enabledProviders hay không."""
+    enabled = getattr(provider, "enabled_ai_providers", None)
+    if enabled is None:
+        return True
+    norm = str(family or "").strip().casefold()
+    if norm.startswith("agy"):
+        canonical = "agy"
+    elif norm.startswith("deepseek") or norm in {"gateway_cross", "gateway"}:
+        canonical = "deepseek"
+    elif norm.startswith("gemini"):
+        canonical = "gemini"
+    elif norm.startswith("ollama") or norm == "local":
+        canonical = "ollama"
+    else:
+        canonical = norm
+    allowed = {str(item or "").strip().casefold() for item in enabled}
+    return canonical in allowed
+
+
 def connection_config(provider: AgentGeneration, *, mask_gateway_url: bool = False):
     search = getattr(provider, "search_config", DEFAULT_SEARCH)
     extra_keys = getattr(provider, "gemini_extra_keys", ())
@@ -669,7 +689,7 @@ def _parse_search_config(current: SearchConfig, payload: object) -> SearchConfig
     )
 
 
-def apply_config(provider, body, store, *, persist=True):
+def apply_config(provider, body, store, *, persist=True, reset_breaker: bool = True):
     if not isinstance(body, dict):
         raise HTTPException(400, "Cấu hình kết nối không hợp lệ.")
     enabled = body.get("enabledProviders", getattr(provider, "enabled_ai_providers", None))
@@ -695,13 +715,32 @@ def apply_config(provider, body, store, *, persist=True):
     selected = routes.get("generate", provider.provider_name)
     if not isinstance(selected, str) or selected not in {"agy", "ollama", "gemini", "deepseek"}:
         raise HTTPException(400, "Chọn kênh soạn đề trong danh sách được hỗ trợ.")
-    check_provider = routes.get("check") or provider.review_provider_name or selected
-    if (
-        routes.get("check") is not None and not isinstance(routes["check"], str)
-    ) or check_provider not in {"agy", "ollama", "gemini", "deepseek"}:
+    raw_check = routes.get("check")
+    if raw_check is not None and not isinstance(raw_check, str):
+        raise HTTPException(400, "Chọn kênh kiểm đề trong danh sách được hỗ trợ.")
+    has_explicit_check = "check" in routes
+    check_empty = has_explicit_check and not raw_check
+    generate_changed = "generate" in routes and selected != provider.provider_name
+    old_review_disabled = (
+        not has_explicit_check
+        and enabled is not None
+        and bool(provider.review_provider_name)
+        and provider.review_provider_name not in enabled
+    )
+    reset_review = check_empty or generate_changed or old_review_disabled
+    if raw_check:
+        check_provider = raw_check
+    elif reset_review:
+        check_provider = selected
+    else:
+        check_provider = provider.review_provider_name or selected
+    if check_provider not in {"agy", "ollama", "gemini", "deepseek"}:
         raise HTTPException(400, "Chọn kênh kiểm đề trong danh sách được hỗ trợ.")
     if enabled is not None and (selected not in enabled or check_provider not in enabled):
         raise HTTPException(400, "Kênh soạn và kiểm đề phải nằm trong các dịch vụ đang bật.")
+    next_review_provider = (
+        check_provider if raw_check else ("" if reset_review else provider.review_provider_name)
+    )
     if gemini.get("url", GEMINI_BASE) != GEMINI_BASE:
         raise HTTPException(400, "Chỉ gửi khóa tới endpoint Gemini chính thức.")
     gemini_model = gemini.get("model", provider.gemini_model)
@@ -786,7 +825,7 @@ def apply_config(provider, body, store, *, persist=True):
                     {
                         "saveLocally": True,
                         "enabledProviders": enabled,
-                        "routes": {"generate": selected, "check": check_provider},
+                        "routes": {"generate": selected, "check": next_review_provider or ""},
                         "gemini": {
                             "key": new_key,
                             "backupKey": backup_key,
@@ -862,14 +901,13 @@ def apply_config(provider, body, store, *, persist=True):
     provider.auto_pilot = auto_pilot
     provider.workspace_ai_consent = workspace_ai_consent
     provider.provider_name = selected
-    provider.review_provider_name = (
-        check_provider if routes.get("check") else provider.review_provider_name
-    )
+    provider.review_provider_name = next_review_provider
     provider.review_gemini_model = check_gemini_model
     provider.review_model = check_local_model
     provider.run_policy = policy
     provider.search_config = search
-    reset_shared_circuit_breaker()
+    if reset_breaker:
+        reset_shared_circuit_breaker()
     return connection_config(provider)
 
 
