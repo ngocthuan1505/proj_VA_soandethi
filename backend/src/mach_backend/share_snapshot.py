@@ -289,6 +289,7 @@ def snapshot(exam, answers):
             for secret_field in (
                 "independentCheck",
                 "explanationDoc",
+                "solutionStepsDoc",
                 "answerText",
                 "truthValues",
                 "solution",
@@ -420,6 +421,7 @@ def snapshot(exam, answers):
                 for hidden_key in (
                     "independentCheck",
                     "explanationDoc",
+                    "solutionStepsDoc",
                     "answerText",
                     "truthValues",
                     "solution",

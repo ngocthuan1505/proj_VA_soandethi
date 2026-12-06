@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend/src"), str(ROOT / "backend/tests")]
 
-from test_local_workspace import AgentModelFixture  # noqa: E402
+from test_local_workspace import AgentModelFixture
 
 CASES = (
     "repair",
@@ -84,6 +84,11 @@ class FixtureCase:
                             else {}
                         ),
                         "explanation": "Lời giải GIẢ LẬP để kiểm giao diện, không phải AI thật.",
+                        "solutionSteps": [
+                            "Đọc dữ kiện trong nguồn fixture.",
+                            "Đối chiếu dữ kiện với từng phương án fixture.",
+                            "Kết luận theo dữ kiện fixture đã cho.",
+                        ],
                         "uncertain": False,
                         "evidence": [
                             {
@@ -92,7 +97,9 @@ class FixtureCase:
                                 "locator": source["locator"],
                                 "quote": source["text"][:1000],
                             }
-                            for source in (data["sources"] if self.case != "unsupported" else [])
+                            for source in (
+                                data["sources"] if self.case != "unsupported" else []
+                            )
                         ],
                     },
                     ensure_ascii=False,
@@ -114,7 +121,9 @@ class FixtureCase:
                             revised = scope["text"] + " (đã sửa)"
                             if data["request"].startswith("Viết lại hai đoạn"):
                                 revised = "Tính giá trị.\nNêu lý do.\nKiểm tra lại."
-                            elif data["request"].startswith("Viết lại đoạn có công thức"):
+                            elif data["request"].startswith(
+                                "Viết lại đoạn có công thức"
+                            ):
                                 revised = "Đánh giá $x+2$ với $y+2$.\nNêu cách làm."
                             content = content.replace(scope["text"], revised, 1)
                     elif field == "rubric" and scope["index"] is not None:
@@ -153,7 +162,8 @@ class FixtureCase:
                                 else {
                                     "answer": answer,
                                     "optionVerdicts": [
-                                        "correct" if j == answer else "incorrect" for j in range(4)
+                                        "correct" if j == answer else "incorrect"
+                                        for j in range(4)
                                     ],
                                 }
                             ),
@@ -166,7 +176,8 @@ class FixtureCase:
             else:
                 value = {
                     "reviews": [
-                        {"ordinal": i, "agrees": True} for i in range(len(data["questions"]))
+                        {"ordinal": i, "agrees": True}
+                        for i in range(len(data["questions"]))
                     ]
                 }
             return {
@@ -184,7 +195,8 @@ class FixtureCase:
             if "questions" in args:
                 template = args["questions"][0]
                 args["questions"] = [
-                    {**template, "stem": f"Câu giả lập {i}?"} for i in range(len(self.slots))
+                    {**template, "stem": f"Câu giả lập {i}?"}
+                    for i in range(len(self.slots))
                 ]
                 if not first and self.case in {
                     "multiple_correct",
@@ -194,7 +206,9 @@ class FixtureCase:
                     "duplicate",
                 }:
                     target = 1 if self.case == "duplicate" else 0
-                    args["questions"][target]["stem"] = f"Câu giả lập {target} đã viết lại?"
+                    args["questions"][target]["stem"] = (
+                        f"Câu giả lập {target} đã viết lại?"
+                    )
         else:
             value = json.loads(response["content"])
             template = value["reviews"][0]
@@ -213,7 +227,8 @@ class FixtureCase:
                         answer=answer,
                         observedLevel=self.slots[ordinal]["level"],
                         optionVerdicts=[
-                            "correct" if index == answer else "incorrect" for index in range(4)
+                            "correct" if index == answer else "incorrect"
+                            for index in range(4)
                         ],
                     )
                 reviews.append(review)

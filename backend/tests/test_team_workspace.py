@@ -63,8 +63,11 @@ def test_developer_provision_uses_private_password_and_rotates_sessions(tmp_path
     admin = app.state.accounts.administrator()
     with signed_client(app, admin["email"]) as old_session:
         monkeypatch.delenv("MACH_TEAM_ADMIN_PASSWORD")
-        with pytest.raises(RuntimeError, match="MACH_TEAM_ADMIN_PASSWORD"):
-            create_team_app(tmp_path)
+        restarted = create_team_app(tmp_path)
+        assert restarted.state.accounts.administrator()["id"] == admin["id"]
+        assert old_session.get("/api/account").status_code == 200
+        with signed_client(restarted, admin["email"]) as after_restart:
+            assert after_restart.get("/api/account").status_code == 200
         new_password = "mat-khau-da-doi-test"
         monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", new_password)
         updated = create_team_app(tmp_path)

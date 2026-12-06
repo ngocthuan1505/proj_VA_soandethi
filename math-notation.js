@@ -54,7 +54,7 @@ function render(node){
  return a+(['*','×','·'].includes(node.op)?' \\cdot ':' '+node.op+' ')+b;
 }
 export function canonicalMathLatex(value){
- const text=String(value||'').trim(),parsed=parseExpression(text);
+ const text=String(value||'').trim().replace(/\\(limsup|liminf|lim)(?![A-Za-z])\s*(?:\\(?:no)?limits\s*)?(?=_)/g,'\\$1\\limits'),parsed=parseExpression(text);
  if(parsed&&parsed.end===text.length)return render(parsed.tree);
  // LaTeX có sẵn vẫn giữ nguyên các lệnh/nhóm; đổi dấu nhân nhập kiểu lập trình.
  return text.replace(/(?<=[\dA-Za-z})])\s*\*\s*(?=[\dA-Za-z({\\])/g,' \\cdot ').replace(new RegExp(`(\\d|[}])\\s*(?:\\\\[,;]\\s*)?(${units})$`,'u'),(_,n,unit)=>n+'\\,\\left('+latexUnit(unit)+'\\right)').replace(/(\d|})\s*(?:\\[,;]\s*)?\\mathrm\{(m|cm|km|kg|s|N|J|W|V|A)\}(\^\{?[23]\}?)?$/g,(_,n,unit,power='')=>n+'\\,\\left(\\mathrm{'+unit+'}'+power+'\\right)');

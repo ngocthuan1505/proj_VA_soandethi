@@ -72,6 +72,7 @@ test('UV61 Shell & Jargon purge: Header 1 tầng 5 không gian, giữ selector I
   for (const req of ['design-workspace', "'Mở kho đề'", 'question-bank', 'exam-analytics', "button('new'", 'Xuất đề']) {
     assert.ok(appSrc.includes(req), `app.js thiếu ${req}`);
   }
+  assert.ok(!appSrc.includes("button('exam-rooms'"), 'Không đưa Phòng thi đã gỡ trở lại menu');
   assert.ok(appSrc.includes('aria-label="${esc(aria)}"'), 'app.js gắn aria-label cho nút không gian');
   assert.ok(!/data-tab="docs"|data-tab="matrix"/.test(appSrc), 'Không còn tab ma docs/matrix');
   assert.ok(!/button\(['"]export['"],[^)]*Mã đề/.test(appSrc), 'Header không gắn nhãn sai Mã đề cho nút Xuất đề');
@@ -144,7 +145,7 @@ test('UV61 Listening Audio: kiểm tra .mp3/.wav, giới hạn maxPlays [1..20],
   assert.equal(meta.mimeType, 'audio/mpeg');
   const html = audioAttachmentCardHTML(meta, { scope: 'question', targetId: 'q1', label: 'Audio câu 1' });
   assert.ok(html.includes('<audio controls') && html.includes('Tối đa 20 lượt nghe') && html.includes('data-audio-file-id='));
-  assert.ok(readText('app.js').includes("db.put('file:'+fid,dataUri)"));
+  assert.match(readText('app.js'), /db\.put\('file:'\s*\+\s*fid,\s*dataUri\)/);
 });
 
 test('UV61 Providers Health & 2-tier Connections: hiển thị 4 kênh AI và format kết quả thử kênh', () => {
@@ -449,6 +450,6 @@ test('UV63 CSS restoration & 3 new features: đủ selector khôi phục, Trang 
   ];
 
   for (const sel of requiredSelectors) {
-    assert.ok(allCss.includes(sel), `Thiếu selector UV63: ${sel}`);
+    assert.ok(allCss.replace(/\s*>\s*/g, '>').includes(sel.replace(/\s*>\s*/g, '>')), `Thiếu selector UV63: ${sel}`);
   }
 });

@@ -768,12 +768,14 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('.design-rail [data-action="design-workspace"]').first().click();
+    await page.waitForFunction(async () => {const r=await fetch('/api/kv?key=state');const state=(await r.json()).value;return state.exams.find(e=>e.id===state.current)?.questions.length===10;}, {timeout:15000});
+    await page.locator('[data-action="home-open-exam"][data-id="exam-t6-audit"]').first().click();
     await page.locator('.paper').waitFor({state: 'visible', timeout: 5000});
 
     // 3. Kiểm tra đầu ra theo vai trò nhận đề: Học sinh HTML (0 đáp án/lời giải), Giáo viên HTML, OMR, ZIP mã đề
     await page.locator('.header-actions [data-action="export"]').click();
-    await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
+    await page.locator('#dialog[open] #export-preflight-panel').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#export-variants').count(), 1, await page.locator('#dialog').innerText());
     await page.locator('#export-variants summary').click();
     await page.locator('#export-variants [data-action="variant-select-all"]').click();
     assert.equal(await page.locator('#export-variants input[data-kind]:checked').count(), 10);

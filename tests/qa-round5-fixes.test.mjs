@@ -361,7 +361,6 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     await page.evaluate(() => {
       window.open = () => ({document: {open() {}, write() {}, close() {}}});
     });
-    await page.locator('#export-omr-disclosure > summary').click();
     await page.locator('[data-action="export-omr-teacher"]').click();
     await page.waitForFunction(() => true);
     await page.locator('[data-action="export-omr-student"]').click();

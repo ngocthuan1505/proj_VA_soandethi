@@ -30,11 +30,11 @@ test('Chọn DeepSeek cho soạn và kiểm đề, giữ đúng tên đã nhập
  assert.match(html,/name="deepseek-model" value="deepseek-chat"/);
  assert.match(html,/name="deepseek-reasoner-model" value="deepseek-reasoner"/);
 });
-test('Đổi dịch vụ chỉ hiện cấu hình đang dùng, không xóa giá trị form',()=>{
+test('Đổi dịch vụ luôn cho cấu hình Gemini dự phòng, không xóa giá trị form',()=>{
  const values={'poc-connection':{value:'1'},'route-generate':{value:'ollama'},'route-check':{value:'ollama'},'gemini-key':{value:'fixture-key'}};
  const nodes=['ollama','gemini','gemini'].map(name=>({dataset:{pocProvider:name},hidden:false}));
  const form={elements:{namedItem:name=>values[name]},querySelectorAll:()=>nodes};
- refreshPocConnections(form);assert.deepEqual(nodes.map(n=>n.hidden),[false,true,true]);
+ refreshPocConnections(form);assert.deepEqual(nodes.map(n=>n.hidden),[false,false,false]);
  values['route-generate'].value='gemini';refreshPocConnections(form);assert.deepEqual(nodes.map(n=>n.hidden),[false,false,false]);
  values['route-check'].value='gemini';refreshPocConnections(form);assert.deepEqual(nodes.map(n=>n.hidden),[true,false,false]);
  assert.equal(values['gemini-key'].value,'fixture-key');assert.doesNotThrow(()=>refreshPocConnections(null));

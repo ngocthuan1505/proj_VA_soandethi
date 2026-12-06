@@ -110,7 +110,7 @@ def test_bio_cancel_keeps_original_source_matrix_and_questions(bio):
 
 
 @pytest.mark.parametrize("bio", ["budget"], indirect=True)
-def test_bio_budget_stops_without_partial_save(bio):
+def test_bio_repeated_failure_stops_early_without_partial_save(bio):
     client, _, base, _, _ = bio
     before = client.get("/api/kv?key=state").json()
     for _ in range(200):
@@ -118,9 +118,9 @@ def test_bio_budget_stops_without_partial_save(bio):
         if result["status"] != "running":
             break
         time.sleep(0.02)
-    assert result["status"] == "failed" and result["errorCode"] == "call_budget"
+    assert result["status"] == "failed" and result["errorCode"] == "no_progress"
     trace = client.get(base + "/trace").json()
-    assert len([row for row in trace if row["event"] == "generation_result"]) > 2
+    assert len([row for row in trace if row["event"] == "generation_result"]) == 4
     assert client.get("/api/kv?key=state").json() == before
     assert client.get(base + "/review-pack").status_code == 409
 

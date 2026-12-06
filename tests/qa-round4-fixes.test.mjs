@@ -506,7 +506,7 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
       mimeType: 'text/plain',
       buffer: Buffer.from('Thông báo họp tổ chuyên môn tuần này vào thứ Năm lúc 14 giờ tại phòng A2.', 'utf8'),
     });
-    await page.locator('#dialog .source-controls [data-action="parse-old"]').waitFor({timeout: 20000});
+    await page.locator('#dialog .source-controls [data-action="parse-old"]').waitFor({timeout: 10000});
     await page.locator('#dialog .source-controls [data-action="parse-old"]').click();
     await page.locator('#dialog [data-parse-alert][role="alert"]').waitFor({timeout: 5000});
     await page.locator('#dialog [data-action="close"]').click();

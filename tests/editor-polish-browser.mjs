@@ -126,10 +126,6 @@ try {
     await page.locator('header [data-action="toggle-ai"]').click();
     await page.locator('.assistant.open').waitFor();
   }
-  const sourceDisclosure = page.locator('details.assistant-source-disclosure');
-  if (await sourceDisclosure.count() && !(await sourceDisclosure.evaluate(el => el.open))) {
-    await sourceDisclosure.locator('summary').click();
-  }
   const commFits = await page.evaluate(() => {
     const a = document.querySelector('.assistant')?.getBoundingClientRect();
     const comm = document.querySelector('[data-action="community-exams"]')?.getBoundingClientRect();

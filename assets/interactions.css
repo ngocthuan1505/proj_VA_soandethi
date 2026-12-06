@@ -1,4 +1,13 @@
 /* Phản hồi nhẹ, dùng chung cho bàn soạn, đăng nhập, phòng thi và bản chia sẻ. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .sidebar.sidebar-reveal { animation: examaker-sidebar-in 240ms cubic-bezier(.2,.8,.2,1) both; }
+  .document-outline-toggle:active { scale: .91 !important; }
+  .document-outline-toggle:hover { box-shadow: 0 3px 12px #2875c72b; }
+  @keyframes examaker-sidebar-in {
+    from { opacity: 0; translate: -18px 0; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}
 @media screen {
   :is(button, [role="button"], input[type="button"], input[type="submit"], summary,
       a[href]):not(:disabled, [aria-disabled="true"], .home-cta-row button) {
