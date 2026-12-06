@@ -358,7 +358,7 @@ def _normalize_text_and_option_marks(
     for entry in option_marks:
         if not isinstance(entry, dict):
             continue
-        offset = entry.get("offset")
+        offset = entry.get("offset") if entry.get("offset") is not None else entry.get("pos")
         if isinstance(offset, bool) or not isinstance(offset, int):
             continue
         mid = offset - bom_len

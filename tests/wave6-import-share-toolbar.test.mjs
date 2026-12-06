@@ -344,19 +344,21 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   assert.equal(docFileAudit.errAfterSecond.hidden,true);
   assert.equal(docFileAudit.errAfterSecond.value,'');
 
-  // (c1) optionMarks + apply-old-questions giữ answerKnown: true + sửa tay #source-text-form xóa p.optionMarks
+  // (c1) optionMarks + apply-old-questions gọi thẳng FastAPI /api/parse-questions thật (không mock) giữ answerKnown: true + sửa tay #source-text-form xóa p.optionMarks
   const seededState=(await (await page.request.get(base+'/api/kv?key=state')).json()).value;
   const curExam=seededState.exams.find(e=>e.id===seededState.current);
+  const sampleDocText='Câu 1. Thủ đô của Việt Nam là?\nA. TP.HCM\nB. Hà Nội\nC. Đà Nẵng\nD. Huế';
+  const expectedBOffset=sampleDocText.indexOf('B. Hà Nội');
   curExam.docs=[{
    id:'doc-marks-1',
    name:'de-cu-gach-chan.docx',
    kind:'text',
    version:1,
-   text:'Câu 1. Thủ đô của Việt Nam là?\nA. TP.HCM\nB. Hà Nội\nC. Đà Nẵng\nD. Huế',
+   text:sampleDocText,
    pages:[{
     number:1,
-    text:'Câu 1. Thủ đô của Việt Nam là?\nA. TP.HCM\nB. Hà Nội\nC. Đà Nẵng\nD. Huế',
-    optionMarks:[{offset:43,label:'B',underline:true}],
+    text:sampleDocText,
+    optionMarks:[{offset:expectedBOffset,label:'B',underline:true}],
    }],
   }];
   const putMarksRes=await page.request.put(base+'/api/kv',{
@@ -368,34 +370,9 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   await page.locator('.paper-scroll .paper').waitFor({state:'visible'});
 
   const parseRequests=[];
-  let interceptParse=true;
   await page.route('**/api/parse-questions',async route=>{
-   const postData=route.request().postDataJSON();
-   parseRequests.push(postData);
-   if(!interceptParse){
-    await route.continue();
-    return;
-   }
-   await route.fulfill({
-    status:200,
-    contentType:'application/json; charset=utf-8',
-    body:JSON.stringify({
-     questions:[{
-      stem:'Thủ đô của Việt Nam là?',
-      type:'mcq',
-      options:['TP.HCM','Hà Nội','Đà Nẵng','Huế'],
-      answer:1,
-      answerKnown:true,
-      incomplete:false,
-      needsReview:false,
-      sourcePage:1,
-      sourceLabel:'Câu 1',
-      questionNumber:1,
-     }],
-     issues:[],
-     summary:{totalQuestions:1,completeCount:1,incompleteCount:0,needsReviewCount:0,pagesScanned:1,issueCount:0},
-    }),
-   });
+   parseRequests.push(route.request().postDataJSON());
+   await route.continue();
   });
 
   await page.evaluate(()=>{
@@ -408,7 +385,7 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   });
   await page.locator('#dialog .generated-preview .small-card').first().waitFor({state:'visible'});
   assert.equal(parseRequests.length,1);
-  assert.deepEqual(parseRequests[0].optionMarks,[{offset:43,label:'B',underline:true}]);
+  assert.deepEqual(parseRequests[0].optionMarks,[{offset:expectedBOffset,label:'B',underline:true}]);
   const cardAudit=await page.evaluate(()=>{
    const card=document.querySelector('#dialog .generated-preview .small-card');
    return {
@@ -445,7 +422,6 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   const editedDoc=afterManualEdit.exams.find(e=>e.id===afterManualEdit.current).docs.find(d=>d.id==='doc-marks-1');
   assert.equal('optionMarks' in editedDoc.pages[0],false,'Sửa tay #source-text-form phải xóa p.optionMarks');
 
-  interceptParse=false;
   await page.locator('#dialog [data-action="parse-old"]').click();
   await page.locator('#dialog .generated-preview .small-card').first().waitFor({state:'visible'});
   assert.equal(parseRequests.length,2);
