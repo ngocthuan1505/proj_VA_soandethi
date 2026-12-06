@@ -7,14 +7,30 @@ export function serverAiSummary(status={}){
  const config=status.config||{},router=config.fixedRouter||{};
  const remote=router.enabled!==false;
  const agyOnly=config.routes?.generate==='agy'&&(config.routes?.check||'agy')==='agy';
+ const enabledList=Array.isArray(config.enabledProviders)?config.enabledProviders.map(p=>String(p||'').trim()).filter(Boolean):[];
+ const enabled=enabledList.length?new Set(enabledList):null;
+ const allow=id=>!enabled||enabled.has(id);
+ const agyReady=allow('agy')&&Boolean(router.agyAvailable);
+ const deepseekReady=allow('deepseek')&&Boolean(config.deepseek?.hasKey);
+ const geminiReady=allow('gemini')&&Boolean(config.gemini?.hasKey)&&(status.managedAi===true||Boolean(config.gemini?.freeTierConfirmed));
+ const ollamaReady=allow('ollama')&&status.aiProvider==='ollama'&&(status.managedAi===true||Boolean(config.ollama?.model));
  // In managed mode availability is a server-side concern. Do not gate the
  // teacher's one-click action on whether this browser can see a configured key.
- if(status.managedAi===true)return {configured:true,available:Boolean(router.agyAvailable||config.deepseek?.hasKey||config.gemini?.hasKey||status.aiProvider==='ollama'),provider:'Bộ điều phối AI của hệ thống',model:router.agyModel||config.deepseek?.model||config.gemini?.model||config.ollama?.model||'',reviewModel:agyOnly?(router.agyFastModel||router.agyModel||''):(config.deepseek?.reasonerModel||config.gemini?.checkModel||config.ollama?.checkModel||router.agyFastModel||'')};
- if(remote&&router.agyAvailable)return {configured:true,provider:'AI do máy chủ điều phối',model:router.agyModel,reviewModel:!agyOnly&&config.deepseek?.hasKey?config.deepseek.reasonerModel:(router.agyFastModel||router.agyModel)};
- if(remote&&config.deepseek?.hasKey)return {configured:true,provider:'DeepSeek / API của hệ thống',model:config.deepseek.model,reviewModel:config.deepseek.reasonerModel};
- if((remote||config.routes?.generate==='gemini')&&config.gemini?.hasKey&&config.gemini?.freeTierConfirmed)return {configured:true,provider:'Gemini của hệ thống',model:config.gemini.model,reviewModel:config.gemini.checkModel};
- if(status.aiProvider==='ollama'&&config.ollama?.model)return {configured:true,provider:'Ollama cục bộ · dự phòng cuối',model:config.ollama.model,reviewModel:config.ollama.checkModel||config.ollama.model};
- return {configured:false,provider:'Chưa cấu hình API của hệ thống',model:'',reviewModel:''};
+ if(status.managedAi===true){
+  const configured=Boolean(agyReady||deepseekReady||geminiReady||ollamaReady);
+  return {
+   configured:true,
+   available:Boolean(configured||(!enabled&&status.ai)),
+   provider:'Bộ điều phối AI của hệ thống',
+   model:(agyReady&&router.agyModel)||(deepseekReady&&config.deepseek?.model)||(geminiReady&&config.gemini?.model)||(ollamaReady&&config.ollama?.model)||(allow('agy')&&router.agyModel)||(allow('deepseek')&&config.deepseek?.model)||(allow('gemini')&&config.gemini?.model)||(allow('ollama')&&config.ollama?.model)||'',
+   reviewModel:agyOnly&&allow('agy')?(router.agyFastModel||router.agyModel||''):((deepseekReady&&config.deepseek?.reasonerModel)||(geminiReady&&config.gemini?.checkModel)||(ollamaReady&&config.ollama?.checkModel)||(agyReady&&router.agyFastModel)||(allow('deepseek')&&config.deepseek?.reasonerModel)||(allow('gemini')&&config.gemini?.checkModel)||(allow('ollama')&&config.ollama?.checkModel)||(allow('agy')&&router.agyFastModel)||''),
+  };
+ }
+ if(remote&&agyReady)return {configured:true,available:true,provider:'AI do máy chủ điều phối',model:router.agyModel,reviewModel:!agyOnly&&deepseekReady?config.deepseek.reasonerModel:(router.agyFastModel||router.agyModel)};
+ if(remote&&deepseekReady)return {configured:true,available:true,provider:'DeepSeek / API của hệ thống',model:config.deepseek.model,reviewModel:config.deepseek.reasonerModel};
+ if((remote||config.routes?.generate==='gemini')&&geminiReady)return {configured:true,available:true,provider:'Gemini của hệ thống',model:config.gemini.model,reviewModel:config.gemini.checkModel};
+ if(ollamaReady)return {configured:true,available:true,provider:'Ollama cục bộ · dự phòng cuối',model:config.ollama.model,reviewModel:config.ollama.checkModel||config.ollama.model};
+ return {configured:false,available:false,provider:'Chưa cấu hình API của hệ thống',model:'',reviewModel:''};
 }
 
 export function managedAiSettings(status={}){
