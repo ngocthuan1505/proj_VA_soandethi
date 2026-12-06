@@ -457,6 +457,17 @@ def workspace_page_sources(
                         sourceVersion=version,
                         locator=Locator(kind="page", index=number),
                         text=text,
+                        sourceKind=(
+                            "document_page"
+                            if edited_copy and page.get("method") == "manual"
+                            else "curriculum_catalog"
+                            if (
+                                collection is not None
+                                or doc.get("catalog") is True
+                                or doc.get("sourceOrigin") == "lesson_catalog"
+                            )
+                            else "document_page"
+                        ),
                     )
                 )
             except (ValidationError, ValueError):
