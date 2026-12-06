@@ -28,30 +28,8 @@ class SourceReading(ContractModel):
     notes: Annotated[str, Field(max_length=2000)]
 
 
-async def read_source(
-    request,
-    data,
-    call,
-    page_numbers: list[int] | None = None,
-    only_needs_ocr: bool = False,
-):
-    _, _, document = await asyncio.to_thread(decode_file, request.get("name"), data)
-    if document is None:
-        raise AIError("unsupported_document", "Nhận dạng bằng AI dành cho PDF hoặc ảnh.")
-    if request.get("consent") is not True:
-        raise AIError(
-            "document_ai_consent", "Chưa cho phép gửi tệp này tới Gemini. Bản đề được giữ nguyên."
-        )
-    explicit_pages = (
-        page_numbers
-        if page_numbers is not None
-        else (
-            request.get("pageNumbers") if "pageNumbers" in request else request.get("page_numbers")
-        )
-    )
-    selective_ocr_only = bool(
-        only_needs_ocr or request.get("onlyNeedsOcr") or request.get("only_needs_ocr")
-    )
+def _prepare_document(document, explicit_pages, selective_ocr_only):
+    """Đọc/chọn trang và tạo PDF con trong worker, không giữ event loop."""
     target_pages: list[int] | None = None
     count = 1
     if document["mimeType"] == "application/pdf":
@@ -80,7 +58,7 @@ async def read_source(
             target_pages = sorted(set(explicit_pages))
         if selective_ocr_only:
             selected = set(target_pages) if target_pages is not None else None
-            local_pages = await asyncio.to_thread(pdf_pages, raw_pdf)
+            local_pages = pdf_pages(raw_pdf)
             target_pages = [
                 page["number"]
                 for page in local_pages
@@ -89,24 +67,7 @@ async def read_source(
 
         if target_pages is not None:
             if not target_pages:
-                return {
-                    "pages": [],
-                    "method": "pypdf_local_text",
-                    "sentToAI": False,
-                    "needsReview": False,
-                    "notes": "Tất cả các trang PDF đã có văn bản sạch, không cần OCR.",
-                    "structured": {
-                        "method": "pypdf_local_text",
-                        "page_count": 0,
-                        "pages": [],
-                        "math_blocks": [],
-                        "figures": [],
-                        "uncertain_regions": [],
-                        "needs_teacher_review": False,
-                        "notes": "",
-                        "full_text": "",
-                    },
-                }
+                return document, [], 0
             if not 1 <= len(target_pages) <= 20:
                 raise AIError(
                     "document_limit",
@@ -131,6 +92,55 @@ async def read_source(
     elif explicit_pages is not None:
         if explicit_pages != [1]:
             raise AIError("invalid_page", "Ảnh đơn chỉ hỗ trợ trang 1.")
+    return document, target_pages, count
+
+
+async def read_source(
+    request,
+    data,
+    call,
+    page_numbers: list[int] | None = None,
+    only_needs_ocr: bool = False,
+):
+    _, _, document = await asyncio.to_thread(decode_file, request.get("name"), data)
+    if document is None:
+        raise AIError("unsupported_document", "Nhận dạng bằng AI dành cho PDF hoặc ảnh.")
+    if request.get("consent") is not True:
+        raise AIError(
+            "document_ai_consent", "Chưa cho phép gửi tệp này tới Gemini. Bản đề được giữ nguyên."
+        )
+    explicit_pages = (
+        page_numbers
+        if page_numbers is not None
+        else (
+            request.get("pageNumbers") if "pageNumbers" in request else request.get("page_numbers")
+        )
+    )
+    selective_ocr_only = bool(
+        only_needs_ocr or request.get("onlyNeedsOcr") or request.get("only_needs_ocr")
+    )
+    document, target_pages, count = await asyncio.to_thread(
+        _prepare_document, document, explicit_pages, selective_ocr_only
+    )
+    if target_pages == []:
+        return {
+            "pages": [],
+            "method": "pypdf_local_text",
+            "sentToAI": False,
+            "needsReview": False,
+            "notes": "Tất cả các trang PDF đã có văn bản sạch, không cần OCR.",
+            "structured": {
+                "method": "pypdf_local_text",
+                "page_count": 0,
+                "pages": [],
+                "math_blocks": [],
+                "figures": [],
+                "uncertain_regions": [],
+                "needs_teacher_review": False,
+                "notes": "",
+                "full_text": "",
+            },
+        }
     response = await call(
         "source_ocr",
         {

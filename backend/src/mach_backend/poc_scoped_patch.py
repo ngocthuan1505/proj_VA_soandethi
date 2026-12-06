@@ -31,7 +31,9 @@ from mach_backend.ai_questions import (
     ShortAnswer,
     gdpt2018_prompt_guard,
     normalize_curriculum_mode,
+    normalize_question_type,
     saved_answer,
+    short_answers_equivalent,
     strict_teacher_prompt_guard,
     validate_options,
 )
@@ -176,22 +178,23 @@ def checked_snapshot(store, request):
             or question.get("blockIds", {}).get(scope.field) != scope.blockId
         ):
             raise AIError("invalid_scope", "Vùng chọn đã đổi hoặc không thuộc đề này.")
-        if question.get("type") not in FIELDS_BY_TYPE:
+        q_type = normalize_question_type(question.get("type"))
+        if q_type not in FIELDS_BY_TYPE:
             raise AIError(
                 "unsupported_scope",
                 "Loại câu chưa được hỗ trợ trong lượt sửa này.",
             )
-        if question["type"] == "essay" and scope.field in {"options", "answer"}:
+        if q_type == "essay" and scope.field in {"options", "answer"}:
             raise AIError("invalid_scope", "Chọn đề bài, lời giải hoặc barem của câu tự luận.")
-        if scope.field not in FIELDS_BY_TYPE[question["type"]] or any(
-            f not in FIELDS_BY_TYPE[question["type"]] for f in scope.allowFields
+        if scope.field not in FIELDS_BY_TYPE[q_type] or any(
+            f not in FIELDS_BY_TYPE[q_type] for f in scope.allowFields
         ):
             raise AIError("invalid_scope", "Trường đang chọn không phù hợp dạng câu hỏi.")
         question = copy.deepcopy(question)
         question.setdefault("rubric", [])
-        if question["type"] == "short":
+        if q_type == "short":
             question.setdefault("answerText", saved_answer(question) or "")
-        if question["type"] == "truefalse":
+        if q_type == "truefalse":
             answer = saved_answer(question)
             question.setdefault("truthValues", list(answer) if isinstance(answer, tuple) else [])
         value = question[scope.field]
@@ -262,7 +265,7 @@ def _missing_dependent_blocks(selected: dict[str, Any], draft: Draft) -> list[di
     for qid, q in selected.items():
         if qid not in edited_stems or edited_stems[qid] == q.get("stem"):
             continue
-        for field in _dependent_fields(q["type"]):
+        for field in _dependent_fields(normalize_question_type(q.get("type"))):
             bid = q.get("blockIds", {}).get(field)
             if bid and bid not in seen:
                 missing.append({"questionId": qid, "field": field, "blockId": bid})
@@ -290,10 +293,11 @@ def validate_draft(request, selected, draft):
             if isinstance(edit.content, tuple)
             else edit.content
         )
-        if field not in FIELDS_BY_TYPE[selected[qid]["type"]]:
+        q_type = normalize_question_type(selected[qid].get("type"))
+        if field not in FIELDS_BY_TYPE[q_type]:
             raise AIError("invalid_scope", "Không đổi trường đáp án của dạng câu khác.")
         before = selected[qid][field]
-        if selected[qid]["type"] == "essay" and field in {"options", "answer"}:
+        if q_type == "essay" and field in {"options", "answer"}:
             raise AIError("invalid_scope", "Không đổi đáp án trắc nghiệm cho câu tự luận.")
         if value == before and not (
             field in {"answer", "answerText", "truthValues"}
@@ -379,7 +383,7 @@ def validate_draft(request, selected, draft):
         if field in {"answer", "answerText", "truthValues"}:
             candidates[qid]["answerKnown"] = True
     for qid, q in candidates.items():
-        dependencies = _dependent_fields(q["type"])
+        dependencies = _dependent_fields(normalize_question_type(q.get("type")))
         if q["stem"] != selected[qid]["stem"] and any(
             q["blockIds"].get(f) not in seen for f in dependencies
         ):
@@ -470,6 +474,11 @@ def prepare_questions(exam, selected, candidates, scopes):
                             question, old["richDoc"], old["text"], row["text"], field, own, i
                         )
             question[field] = value
+        if any(f in changed for f in ("stem", "options", "answer", "answerText", "truthValues")):
+            question.pop("independentCheck", None)
+        if any(f in changed for f in ("stem", "explanation")):
+            question.pop("solutionSteps", None)
+            question.pop("solutionStepsDoc", None)
         question.update(v=original["v"] + 1, check=None, approval=None)
         updated[qid] = question
     return updated
@@ -547,6 +556,9 @@ def _build_default_patch_router(
     reviewer_cfg = getattr(provider, "reviewer_config", {}) or {}
     review_provider = reviewer_cfg.get("provider") or getattr(provider, "provider_name", "")
     agy_only_all = getattr(provider, "provider_name", "") == "agy" and review_provider == "agy"
+    enabled = getattr(provider, "enabled_ai_providers", None)
+    if enabled is not None:
+        agy_only_all = set(enabled) == {"agy"}
     explicit_single_gemini = (
         getattr(provider, "provider_name", "") == "gemini"
         and not getattr(provider, "agy_available", False)
@@ -1008,7 +1020,7 @@ def install_scoped_patch(
                     blind = [
                         {
                             "ordinal": i,
-                            "type": q["type"],
+                            "type": normalize_question_type(q.get("type")),
                             "stem": q["stem"],
                             "options": q["options"],
                         }
@@ -1034,19 +1046,22 @@ def install_scoped_patch(
                     if [r.ordinal for r in answers.reviews] != list(range(len(questions))) or any(
                         r.uncertain
                         or (
-                            questions[i]["type"] == "essay" and not isinstance(r, EssayAnswerReview)
+                            normalize_question_type(questions[i].get("type")) == "essay"
+                            and not isinstance(r, EssayAnswerReview)
                         )
                         or (
-                            questions[i]["type"] == "short"
+                            normalize_question_type(questions[i].get("type")) == "short"
                             and (
                                 not isinstance(r, ShortAnswerReview)
                                 or r.answer is None
                                 or saved_answer(questions[i]) is None
-                                or r.answer.strip() != questions[i]["answerText"].strip()
+                                or not short_answers_equivalent(
+                                    r.answer, saved_answer(questions[i])
+                                )
                             )
                         )
                         or (
-                            questions[i]["type"] == "truefalse"
+                            normalize_question_type(questions[i].get("type")) == "truefalse"
                             and (
                                 not isinstance(r, TruthAnswerReview)
                                 or r.answer is None
@@ -1054,7 +1069,7 @@ def install_scoped_patch(
                             )
                         )
                         or (
-                            questions[i]["type"] == "mcq"
+                            normalize_question_type(questions[i].get("type")) == "mcq"
                             and (
                                 not isinstance(r, AnswerReview)
                                 or r.answer != questions[i]["answer"]
@@ -1084,7 +1099,7 @@ def install_scoped_patch(
                             "questions": [
                                 {
                                     "ordinal": i,
-                                    "type": q["type"],
+                                    "type": normalize_question_type(q.get("type")),
                                     **{f: q.get(f) for f in FIELDS},
                                     **(
                                         {"blindSolution": answers.reviews[i].solution}

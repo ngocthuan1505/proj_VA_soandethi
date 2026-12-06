@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+import anyio
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -27,6 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool
 
+from mach_backend.agy_chat_stream import stream_agy_chat
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
     DEFAULT_AGY_ORCHESTRATOR_MODEL,
@@ -2703,39 +2705,89 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                         ],
                                     },
                                 )
-                                agy_task = asyncio.create_task(
-                                    AgyCliModel(log, **agy_kwargs)(
-                                        "chat", prepared["structuredBody"]
+                                agy_inst = AgyCliModel(log, **agy_kwargs)
+                                streamed_text = ""
+                                if _accepts_kwarg(agy_inst.__call__, "stream") and _accepts_kwarg(
+                                    agy_inst.__call__, "on_delta"
+                                ):
+                                    stream_iter = stream_agy_chat(
+                                        agy_inst,
+                                        prepared["structuredBody"],
+                                        _sanitize_output_text,
                                     )
-                                )
-                                try:
-                                    while not agy_task.done():
-                                        done_set, _ = await asyncio.wait({agy_task}, timeout=10.0)
-                                        if not agy_task.done() and not done_set:
-                                            yield _sse_frame(
-                                                "status",
-                                                {
-                                                    "provider": "agy",
-                                                    "model": used_model,
-                                                    "phase": "waiting",
-                                                    "elapsedMs": int(
-                                                        (time.perf_counter() - started) * 1000
-                                                    ),
-                                                },
+                                    try:
+                                        async for event in stream_iter:
+                                            if event["type"] == "delta":
+                                                emitted_any = True
+                                                streamed_text += event["text"]
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": event["text"], "provider": "agy"},
+                                                )
+                                            elif event["type"] == "status":
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": "agy",
+                                                        "model": used_model,
+                                                        "phase": "waiting",
+                                                        "elapsedMs": int(
+                                                            (time.perf_counter() - started) * 1000
+                                                        ),
+                                                    },
+                                                )
+                                            elif event["type"] == "result":
+                                                resp = event["response"]
+                                    finally:
+                                        with anyio.CancelScope(shield=True):
+                                            await stream_iter.aclose()
+                                else:
+                                    agy_task = asyncio.create_task(
+                                        agy_inst("chat", prepared["structuredBody"])
+                                    )
+                                    try:
+                                        while not agy_task.done():
+                                            done_set, _ = await asyncio.wait(
+                                                {agy_task}, timeout=10.0
                                             )
-                                    resp = await agy_task
-                                finally:
-                                    if not agy_task.done():
-                                        agy_task.cancel()
+                                            if not agy_task.done() and not done_set:
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": "agy",
+                                                        "model": used_model,
+                                                        "phase": "waiting",
+                                                        "elapsedMs": int(
+                                                            (time.perf_counter() - started) * 1000
+                                                        ),
+                                                    },
+                                                )
+                                        resp = await agy_task
+                                    finally:
+                                        with anyio.CancelScope(shield=True):
+                                            if not agy_task.done():
+                                                agy_task.cancel()
+                                            await asyncio.gather(agy_task, return_exceptions=True)
                                 parsed_payload, text_msg = _parse_chat_payload(
                                     str(resp.get("content") or "")
                                 )
                                 used_model = str(resp.get("model") or used_model)
-                                for idx in range(0, len(text_msg), 48):
-                                    emitted_any = True
-                                    chunk = text_msg[idx : idx + 48]
-                                    chunks.append(chunk)
-                                    yield _sse_frame("delta", {"text": chunk, "provider": "agy"})
+                                if text_msg.startswith(streamed_text):
+                                    remainder = text_msg[len(streamed_text) :]
+                                    if remainder:
+                                        if not streamed_text:
+                                            for idx in range(0, len(remainder), 48):
+                                                emitted_any = True
+                                                chunk = remainder[idx : idx + 48]
+                                                yield _sse_frame(
+                                                    "delta", {"text": chunk, "provider": "agy"}
+                                                )
+                                        else:
+                                            emitted_any = True
+                                            yield _sse_frame(
+                                                "delta", {"text": remainder, "provider": "agy"}
+                                            )
+                                chunks[:] = [text_msg]
                             else:
                                 used_model = provider.model
                                 local_kwargs: dict[str, Any] = {"protocol": "structured"}

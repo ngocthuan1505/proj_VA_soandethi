@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import html
 import json
@@ -215,7 +216,8 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
             suffix = suffix_by_type.get(media_type, "")
             if not suffix:
                 raise HTTPException(415, "Tệp Google Drive cần là PDF, Word, Excel hoặc văn bản.")
-            extracted = extract_text(
+            extracted = await asyncio.to_thread(
+                extract_text,
                 f"nguon{suffix}",
                 "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
                 keep_scan=True,
@@ -248,7 +250,8 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
         media_type = content_type.partition(";")[0].strip().casefold()
         if media_type in {"text/html", "application/xhtml+xml"}:
             raise HTTPException(415, "Link này dẫn tới trang web thay vì tệp tải xuống.")
-        extracted = extract_text(
+        extracted = await asyncio.to_thread(
+            extract_text,
             f"nguon{extension_map[suffix]}",
             "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
             keep_scan=True,
