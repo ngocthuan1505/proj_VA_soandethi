@@ -153,7 +153,7 @@ test('Thao tác nhanh trên câu: nhân bản đổi UUID & xóa duyệt cũ, di
 
  const bar=questionQuickActionsHTML(q0,1,e.questions.length);
  assert.ok(!bar.includes('data-action="select"'));
- assert.ok(bar.includes('>∑</button>'));
+ assert.match(bar, /data-action="quick-formula"[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"/);
  assert.ok(bar.includes('data-action="quick-formula"'));
  assert.ok(!bar.includes('data-action="subject-library"'));
  assert.ok(bar.includes('data-action="quick-image"'));

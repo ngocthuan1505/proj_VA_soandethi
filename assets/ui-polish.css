@@ -101,3 +101,155 @@
  .mach .workspace aside.assistant #context-chips{max-height:32px}
  .mach .workspace aside.assistant .chat-foot{display:none}
 }
+
+/* Cùng tâm nút và khung hình cho thanh thao tác từng câu. */
+.mach .paper .q-actions { align-items: center; gap: 2px; }
+.mach .paper .q-actions .q-quick-btn {
+ display: inline-flex; align-items: center; justify-content: center;
+ gap: 4px; line-height: 1; vertical-align: middle;
+}
+.mach .paper .q-actions .q-quick-btn .ico {
+ display: block; width: 16px; height: 16px; flex: 0 0 16px;
+ margin: 0; fill: none; stroke: currentColor; stroke-width: 1.7;
+ stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* Chân trang chỉ giữ điều hướng, quy trình và cảnh báo lưu cần thiết. */
+.mach .main-footer :is(.footer-legacy-meta,.studio-q-count,.studio-word-count),
+.mach .main-footer .studio-page-controls > .footer-sep { display: none; }
+/* Cửa sổ chọn nguồn: các lựa chọn dạng viên và vùng thả tệp rộng. */
+.mach dialog#dialog:has(.source-import-picker) { width: min(780px,calc(100vw - 32px)); max-width: 780px; border-radius: 28px; padding: 0; }
+.mach dialog#dialog:has(.source-import-picker) .modal-head { position: relative; justify-content: center; text-align: center; border: 0; padding: 28px 64px 20px; }
+.mach dialog#dialog:has(.source-import-picker) .modal-head h2 { font-size: 23px; line-height: 1.35; font-weight: 600; }
+.mach dialog#dialog:has(.source-import-picker) .modal-head p { margin: 8px 0 0; font-size: 13px; color: var(--ink-muted); }
+.mach dialog#dialog:has(.source-import-picker) .modal-head > button { position: absolute; right: 18px; top: 18px; border-radius: 50%; }
+.mach dialog#dialog:has(.source-import-picker) .modal-body { padding: 12px 20px 24px; }
+.source-picker-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 8px 24px; }
+.source-picker-choices button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 10px 17px; min-height: 44px; border: 1px solid var(--line-strong,#c2d2e5); border-radius: 999px; background: transparent; color: inherit; font-size: 15px; transition: background-color .16s ease,border-color .16s ease; }
+.source-picker-choices button:hover,.source-picker-choices button[aria-pressed="true"] { background: rgba(75,139,218,.13); border-color: #508bd1; }
+.source-picker-icon { width: 20px; height: 20px; flex: 0 0 20px; }
+.source-picker-icon.web { color: #f06060; }.source-picker-icon.book { color: #37b578; }
+.source-picker-file[hidden],.source-picker-panel[hidden],.source-picker-error[hidden] { display: none; }
+.source-picker-drop { display: flex; width: 100%; min-height: 170px; padding: 26px 20px; align-items: center; justify-content: center; flex-direction: column; gap: 10px; border: 1px dashed var(--line-strong,#8b9db5); border-radius: 20px; background: transparent; color: inherit; font-size: 15px; line-height: 1.5; cursor: pointer; transition: background-color .16s ease,border-color .16s ease; }
+.source-picker-drop > svg { width: 27px; height: 27px; margin-bottom: 4px; }
+.source-picker-drop small { font-size: 13px; line-height: 1.5; color: var(--ink-muted); }
+.source-picker-drop:hover,.source-picker-drop.is-dragging { background: rgba(75,139,218,.10); border-color: #508bd1; }
+.source-picker-choices button:focus-visible,.source-picker-drop:focus-visible { outline: 2px solid #508bd1; outline-offset: 3px; }
+.source-picker-panel { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line-strong,#c2d2e5); }
+.source-picker-panel .consent { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.source-picker-panel .consent input { width: auto; margin-top: 3px; }
+.source-picker-form-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.source-picker-error { margin-top: 12px; color: #db5555; }
+html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { background: #172338; color: #e6edf7; border-color: #40516a; }
+html[data-theme="dark"] .source-import-picker { --ink-muted: #aabbd4; --line-strong: #40516a; }
+@media(max-width:600px){
+ .mach dialog#dialog:has(.source-import-picker) { width: calc(100vw - 20px); border-radius: 22px; }
+ .mach dialog#dialog:has(.source-import-picker) .modal-head { padding: 24px 42px 14px 20px; }
+ .mach dialog#dialog:has(.source-import-picker) .modal-head h2 { font-size: 20px; }
+ .mach dialog#dialog:has(.source-import-picker) .modal-body { padding: 8px 14px 18px; }
+ .source-picker-choices { gap: 8px; margin: 0 0 18px; }
+ .source-picker-choices button { padding: 9px 12px; font-size: 13px; }
+}
+@media(prefers-reduced-motion:reduce){.source-picker-choices button,.source-picker-drop{transition:none}}
+
+.mach dialog#dialog:has(.source-import-picker) .modal-head { background: transparent; color: inherit; }
+.mach dialog#dialog:has(.source-import-picker) .modal-head h2 { color: inherit; }
+.mach .source-import-picker .source-picker-choices button { min-height: 44px; padding: 10px 17px; border-radius: 999px; background: transparent; color: inherit; font-size: 15px; }
+.mach .source-import-picker .source-picker-choices button:hover,.mach .source-import-picker .source-picker-choices button[aria-pressed="true"] { background: rgba(75,139,218,.13); }
+.mach .source-import-picker .source-picker-drop { min-height: 170px; padding: 26px 20px; border-radius: 20px; background: transparent; color: inherit; font-size: 15px; }
+.mach .source-import-picker .source-picker-drop:hover,.mach .source-import-picker .source-picker-drop.is-dragging { background: rgba(75,139,218,.10); }
+html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) .modal-head p,
+html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) .hint { color: #aabbd4; }
+html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) .source-picker-panel label { color: #e6edf7; }
+html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) .source-picker-panel input:not([type=checkbox]),
+html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) .source-picker-panel textarea { background: #1d2b43; color: #e6edf7; border-color: #40516a; }
+@media(max-width:600px){.mach .source-import-picker .source-picker-choices button{padding:9px 12px;font-size:13px}}
+
+.mach dialog#dialog:has(.source-import-picker) { height: fit-content; min-height: 0; max-height: calc(100dvh - 24px); }
+.mach dialog#dialog:has(.source-import-picker) .modal-body { flex: 0 1 auto; }
+.source-picker-choices { display: grid; }
+.source-picker-choice-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+@media(max-width:600px){.source-picker-choice-row{gap:8px}}
+
+.source-web-icons { display: inline-flex; align-items: center; gap: 6px; }
+.source-web-icons .source-picker-icon { width: 18px; height: 18px; flex-basis: 18px; color: inherit; }
+.source-video-icon { display: block; width: 20px; height: 15px; flex: 0 0 20px; }
+/* Thư viện sách giáo khoa: thư viện rỗng cho đến khi được cung cấp sách. */
+.mach dialog#dialog:has(.textbook-picker) { width: min(1150px,calc(100vw - 32px)); max-width: 1150px; height: min(82dvh,820px); max-height: calc(100dvh - 24px); padding: 0; border-radius: 24px; }
+.mach dialog#dialog:has(.textbook-picker) .modal-head { padding: 14px 18px; background: transparent; color: inherit; }
+.mach dialog#dialog:has(.textbook-picker) .modal-head h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; color: inherit; }
+.mach dialog#dialog:has(.textbook-picker) .modal-body { display: flex; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+.textbook-title-icon { width: 24px; height: 24px; color: #37b578; }
+.mach #dialog .textbook-back { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-height: 32px; padding: 5px; border: 0; background: transparent; border-radius: 50%; color: inherit; }
+.textbook-back svg { transform: rotate(180deg); }
+.mach #dialog .textbook-back:hover { background: rgba(75,139,218,.13); }
+.textbook-picker { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.textbook-controls { flex: 0 0 auto; padding: 10px 20px 14px; }
+.mach #dialog .textbook-search { display: flex; align-items: center; gap: 8px; width: min(360px,100%); margin: 0 0 14px; padding: 0 12px; border: 1px solid var(--line-strong,#c2d2e5); border-radius: 999px; }
+.textbook-search svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.mach #dialog .textbook-search input { width: 100%; min-width: 0; height: 38px; min-height: 38px; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }
+.textbook-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.mach #dialog .textbook-filters select { width: auto; max-width: 100%; min-height: 30px; padding: 3px 24px 3px 10px; border: 1px solid var(--line-strong,#c2d2e5); border-radius: 999px; background: var(--bg-surface); color: inherit; font-size: 12px; }
+.textbook-galleries { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 18px; }
+.textbook-category { margin: 0 0 22px; }
+.textbook-category-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.mach #dialog .textbook-category-head h3 { margin: 0; font-size: 16px; font-weight: 500; color: inherit; }
+.mach #dialog .textbook-category-head button { padding: 4px 6px; border: 0; background: transparent; color: inherit; font-size: 12px; border-radius: 8px; }
+.textbook-book-row { display: flex; align-items: flex-start; gap: 20px; overflow-x: auto; padding: 4px 2px 14px; scrollbar-width: thin; }
+.textbook-book-row.is-full { display: grid; grid-template-columns: repeat(auto-fill,minmax(160px,1fr)); }
+.textbook-card { flex: 0 0 180px; min-width: 0; padding: 10px; border-radius: 20px; }
+.textbook-card:hover,.textbook-card.is-selected { background: rgba(75,139,218,.10); }
+.mach #dialog .textbook-cover { position: relative; display: block; width: 100%; aspect-ratio: 2/3; padding: 0; overflow: hidden; border: 1px solid transparent; border-radius: 22px; background: var(--brand-soft); color: inherit; }
+.textbook-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.textbook-cover img[hidden] { display: none; }
+.textbook-cover-fallback { display: grid; place-items: center; position: absolute; inset: 0; color: #37b578; }
+.textbook-cover-fallback svg { width: 54px; height: 54px; }
+.textbook-check { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: transparent; box-shadow: 0 1px 4px #0003; }
+.textbook-card.is-selected .textbook-check { background: #4285cf; color: white; }
+.textbook-card h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.textbook-card > p { margin: 3px 0; font-size: 12px; line-height: 1.5; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mach #dialog .textbook-book-details summary { min-height: 0; padding: 0; cursor: pointer; font-size: 12px; text-decoration: underline; list-style: none; }
+.textbook-book-details > summary::-webkit-details-marker { display: none; }
+.textbook-book-details p { margin: 6px 0; font-size: 12px; overflow-wrap: anywhere; }
+.textbook-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--line-strong,#c2d2e5); font-size: 12px; }
+.mach #dialog .textbook-footer button { border-radius: 999px; padding: 9px 22px; }
+.textbook-empty { display: flex; min-height: 260px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--ink-muted); }
+.textbook-empty > svg { width: 46px; height: 46px; color: #37b578; }
+.mach #dialog .textbook-empty h3 { margin: 0; font-size: 17px; color: inherit; }
+.textbook-empty p { margin: 0; font-size: 13px; }
+html[data-theme="dark"] .mach dialog#dialog:has(.textbook-picker) { background: #172338; color: #e6edf7; border-color: #40516a; --ink-muted: #aabbd4; --line-strong: #40516a; --bg-surface: #1d2b43; }
+@media(max-width:600px){
+ .mach dialog#dialog:has(.textbook-picker) { width: calc(100vw - 20px); height: calc(100dvh - 24px); border-radius: 20px; }
+ .textbook-controls { padding: 10px 14px 12px; }.textbook-galleries{padding:0 14px 14px}
+ .textbook-card{flex-basis:160px}.textbook-book-row{gap:10px}
+ .textbook-footer{padding:12px 14px}.textbook-footer>span{font-size:11px}
+}
+
+.mach #dialog .textbook-category-head button,.mach #dialog .textbook-book-details summary { color: #20364c; }
+.mach #dialog .textbook-card h4 { font-size: 15px; }
+.mach #dialog .textbook-card > p { font-size: 13px; }
+.textbook-check { opacity: 0; transition: opacity .15s ease; }
+.textbook-card:is(:hover,:focus-within,.is-selected) .textbook-check { opacity: 1; }
+.mach #dialog .textbook-footer button:disabled { background: var(--line-strong,#d5dde6); color: var(--ink-muted,#607087); border-color: transparent; opacity: 1; }
+html[data-theme="dark"] .mach #dialog .textbook-picker .textbook-category-head button,
+html[data-theme="dark"] .mach #dialog .textbook-picker .textbook-book-details summary,
+html[data-theme="dark"] .mach #dialog:has(.textbook-picker) .textbook-back,
+html[data-theme="dark"] .mach #dialog:has(.textbook-picker) .textbook-back .ico { color: #e6edf7; }
+@media(hover:none){.textbook-check{opacity:1}}
+@media(prefers-reduced-motion:reduce){.textbook-check{transition:none}}
+
+.mach #dialog .textbook-page-range { display: block; margin: 10px 0 0; font-size: 12px; color: inherit; }
+.mach #dialog .textbook-page-range[hidden] { display: none; }
+.mach #dialog .textbook-page-range input { width: 100%; min-height: 32px; padding: 4px 7px; border-radius: 8px; box-sizing: border-box; font-size: 12px; }
+.textbook-page-range small { display: block; font-size: 11px; line-height: 1.4; color: var(--ink-muted); }
+html[data-theme="dark"] .mach #dialog .textbook-page-range input { background: #1d2b43; color: #e6edf7; border-color: #40516a; }
+.textbook-open-pdf { display: inline-block; margin-top: 6px; font-size: 12px; }
+
+.textbook-cover img { object-fit: contain; background: #fff; }
+
+.textbook-pdf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; }
+.mach #dialog .textbook-pdf-actions a { display: inline-block; border-radius: 6px; padding: 4px 2px; font-size: 12px; color: #245b91; text-decoration: underline; text-underline-offset: 3px; transition: color .15s, background-color .15s; }
+.mach #dialog .textbook-pdf-actions a:hover { color: #104a82; background: #dceafa; }
+.mach #dialog .textbook-pdf-actions a:focus-visible { outline: 2px solid #4d9afa; outline-offset: 2px; }
+html[data-theme="dark"] .mach #dialog .textbook-pdf-actions a { color: #b3d5ff; }
+html[data-theme="dark"] .mach #dialog .textbook-pdf-actions a:hover { color: #e0efff; background: #294565; }

@@ -140,15 +140,16 @@ export function questionQuickActionsHTML(q,index,total,iconFn){
  const approved=isApproved(q);
  const needsReview=q.check?.version===q.v&&q.check.status==='review';
  const ico=typeof iconFn==='function'?iconFn:()=>'';
+ const actionIcon=path=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
  const tableIcon='<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 8h18M9 8v13M15 8v13"/></svg>';
  return [
-  b('quick-formula','∑',`class="q-quick-btn q-quick-symbol" data-id="${q.id}" data-editor-key="${q.id}" aria-label="Chèn công thức hoặc mẫu câu ${index+1}" title="Mở nhanh trình soạn công thức & mẫu"`),
+  b('quick-formula',actionIcon('M18 4H6l7 8-7 8h12'),`class="q-quick-btn q-quick-symbol" data-id="${q.id}" data-editor-key="${q.id}" aria-label="Chèn công thức hoặc mẫu câu ${index+1}" title="Mở nhanh trình soạn công thức & mẫu"`),
   b('quick-image',ico('image')||'Ảnh',`class="icon q-quick-btn" data-id="${q.id}" aria-label="Chèn ảnh câu ${index+1}" title="Chèn ảnh"`),
   b('quick-table',tableIcon,`class="icon q-quick-btn" data-id="${q.id}" aria-label="Chèn hoặc sửa bảng câu ${index+1}" title="Chèn bảng"`),
-  b('quick-figure','◇',`class="q-quick-btn q-quick-symbol" data-id="${q.id}" aria-label="Chèn hoặc sửa hình học câu ${index+1}" title="Hình học tọa độ"`),
+  b('quick-figure',actionIcon('M12 3l9 9-9 9-9-9z'),`class="q-quick-btn q-quick-symbol" data-id="${q.id}" aria-label="Chèn hoặc sửa hình học câu ${index+1}" title="Hình học tọa độ"`),
   b('toggle-approve-question',(ico('check')||'✓')+`<span>${approved?'Đã duyệt':'Duyệt'}</span>`,`class="q-quick-btn q-approve-btn${approved?' is-approved':needsReview?' is-review':''}" data-id="${q.id}" aria-pressed="${approved}" aria-label="${approved?'Bỏ duyệt':'Duyệt'} câu ${index+1}" title="${approved?'Bấm để bỏ duyệt câu':'Đánh dấu giáo viên đã duyệt'}"`),
-  b('quick-move-up','↑',`class="q-quick-btn q-quick-symbol" data-id="${q.id}" ${index===0?'disabled':''} aria-label="Đưa câu ${index+1} lên" title="Đưa câu lên"`),
-  b('quick-move-down','↓',`class="q-quick-btn q-quick-symbol" data-id="${q.id}" ${index>=total-1?'disabled':''} aria-label="Đưa câu ${index+1} xuống" title="Đưa câu xuống"`),
+  b('quick-move-up',actionIcon('M12 20V4M6 10l6-6 6 6'),`class="q-quick-btn q-quick-symbol" data-id="${q.id}" ${index===0?'disabled':''} aria-label="Đưa câu ${index+1} lên" title="Đưa câu lên"`),
+  b('quick-move-down',actionIcon('M12 4v16M6 14l6 6 6-6'),`class="q-quick-btn q-quick-symbol" data-id="${q.id}" ${index>=total-1?'disabled':''} aria-label="Đưa câu ${index+1} xuống" title="Đưa câu xuống"`),
   b('question-meta',ico('settings')||'⚙',`class="icon q-quick-btn" data-id="${q.id}" aria-label="Thông tin câu ${index+1}" title="Thuộc tính, nguồn & xóa câu"`),
  ].join('');
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSolutionResponse,setSolutionTask,solutionTaskHTML} from '../solution-progress.js';
+import {readSolutionResponse,setSolutionTask,solutionTaskHTML,solutionTaskRunning} from '../solution-progress.js';
 
 test('progress and result survive fragmented UTF-8 streaming',async()=>{
  const data='event: progress\ndata: '+JSON.stringify({stage:'generating',message:'Đang chờ AI.'})+'\n\nevent: progress\ndata: '+JSON.stringify({stage:'validating',message:'Đang kiểm tra công thức.'})+'\n\nevent: result\ndata: '+JSON.stringify({status:'complete',jobId:'test-job'})+'\n\n';
@@ -52,4 +52,16 @@ test('Tác vụ mới không kế thừa số câu của lần giải trước',
  const html=solutionTaskHTML('reset-progress');
  assert.match(html,/Đang xử lý câu 2/);
  assert.doesNotMatch(html,/7\/10|Lượt cũ|câu 8/);
+});
+
+
+test('Trạng thái lời giải riêng được tắt khi xong, lỗi hoặc dừng và cách ly theo đề',()=>{
+ assert.equal(solutionTaskRunning('missing-progress'),false);
+ for(const stage of ['ready','error','stopped']){
+  setSolutionTask('feedback-running',{events:[],running:true});
+  assert.equal(solutionTaskRunning('feedback-running'),true);
+  assert.equal(solutionTaskRunning('other-feedback-exam'),false);
+  setSolutionTask('feedback-running',{running:false,stage});
+  assert.equal(solutionTaskRunning('feedback-running'),false);
+ }
 });

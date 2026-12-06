@@ -60,6 +60,7 @@ try{
   await route.fulfill({json:{url:'https://example.test/source',title:'Nguồn từ link',sourceType:'web',pages:[{number:1,text:'Nội dung link thử'}]}});
  });
  await action('import-notebook-source');
+ await page.locator('.source-picker-choices [data-source-picker="web"]').click();
  await page.locator('#notebook-source-url').fill('https://example.test/source');
  await page.locator('#notebook-source-form [name="consent"]').check();
  await page.locator('#notebook-source-form [type="submit"]').click();
@@ -76,6 +77,7 @@ try{
  await page.unroute('**/api/notebook/source');
  await page.route('**/api/notebook/source',r=>r.fulfill({json:{url:'https://example.test/normal',title:'Nguồn link bình thường',pages:[{number:1,text:'Nội dung link hợp lệ'}]}}));
  await action('import-notebook-source');
+ await page.locator('.source-picker-choices [data-source-picker="web"]').click();
  await page.locator('#notebook-source-url').fill('https://example.test/normal');
  await page.locator('#notebook-source-form [name="consent"]').check();
  await page.locator('#notebook-source-form [type="submit"]').click();

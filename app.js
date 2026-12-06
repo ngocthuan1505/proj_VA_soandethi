@@ -1,3 +1,5 @@
+import {textbookCatalogHTML,mountTextbookCatalog,textbookAssetUrl} from './textbook-catalog.js';
+import {sourceImportHTML,mountSourceImport} from './source-import.js';
 import './select-menu.js';
 import {detailedSolutionSteps,hasSavedAnswer,needsAnswerOrSolution} from './solution-steps.js';
 import {statementIndexLabel} from './statement-index.js';
@@ -719,7 +721,44 @@ async function showSource(docId,qid,targetPage=0,targetQuote='',opts={}){
  modal('Tài liệu căn cứ',`<h3>${esc(doc.name)}</h3><p class="hint">${esc(q?.source?.location||doc.location||'Toàn bộ tài liệu')}${doc.sourceType?` · ${esc(doc.sourceType)}`:''}${doc.sample?' · Ngữ liệu minh họa do nhóm tự soạn':''}${originUrl?` · ${originUrl}`:''}</p>${jumpBarHTML}${bodyContent}${foot((q?button('source-reattach','Đổi trang / nguồn','',`data-id="${esc(q.id)}"`):'')+(original?button('download-original','Tải tệp gốc','',`data-doc="${esc(doc.id)}"`):''))}${q?`<p class="hint">Liên kết nguồn giúp nhảy đúng trang và đối chiếu đoạn trích. Thầy cô quyết định nội dung cuối cùng.</p>`:''}`);
  setTimeout(()=>{document.getElementById('citation-jump-target')?.scrollIntoView?.({block:'center',behavior:'smooth'});},40);
 }
-function showImport(){modal('Nguồn học liệu',`<p class="hint">Thêm nguồn vào đề rồi chọn nguồn cần dùng trong Trợ lý AI. Tệp được đọc tại máy; link công khai được tải về backend của bạn. Nội dung chỉ gửi tới AI khi bạn yêu cầu tạo đề.</p><section class="source-notebook-import"><h3>Thêm link</h3><form id="notebook-source-form"><label for="notebook-source-url">Link trang web, YouTube, Google Docs, Sheets hoặc Drive</label><input id="notebook-source-url" name="url" type="url" required maxlength="8192" placeholder="https://…"><label class="consent"><input name="consent" type="checkbox" required> Tôi có quyền truy cập và đồng ý tải nội dung nguồn này vào đề.</label><p class="hint">YouTube cần có phụ đề công khai. Google Drive/Docs cần bật “Bất kỳ ai có đường liên kết đều xem được”. Link riêng tư cần tải tệp về rồi thêm bên dưới.</p>${foot('<button class="primary" type="submit">Đọc và thêm nguồn</button>')}</form></section><section class="source-notebook-import"><h3>Tải tệp từ máy</h3><div class="upload-zone"><label for="doc-file">Chọn TXT, MD, PDF, Word, Excel, PowerPoint hoặc ảnh</label><input id="doc-file" type="file" accept=".txt,.md,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.webp"><p class="hint">Tối đa 15 MB/tệp. Đọc chữ từ PDF, DOCX, XLSX và PPTX tại backend; PDF scan/ảnh cần OCR riêng.</p></div></section><details class="source-notebook-import"><summary>Dán văn bản</summary><form id="paste-doc-form"><label>Tên tài liệu</label><input name="name" placeholder="Ví dụ: Bài 3 — Đô thị hóa" required maxlength="180"><label>Nội dung tư liệu</label><textarea name="text" rows="6" required maxlength="1000000"></textarea>${foot('<button class="primary" type="submit">Lưu tư liệu tại máy</button>')}</form></details>`);}
+function showImport(){
+ const targetExamId=exam().id;
+ modal('Thêm nguồn cho đề của bạn',sourceImportHTML(),'Chọn tài liệu, trang web hoặc văn bản đã sao chép.');
+ mountSourceImport(dialog,{onBooks:showTextbookCatalog,onFiles:async files=>{
+  for(const file of files){
+   if(exam().id!==targetExamId)throw Error('Đề đang mở đã đổi. Hãy thêm tệp vào đúng đề.');
+   await importFile(file);
+  }
+ },onError:error=>toast(error.message)});
+}
+function showTextbookCatalog(){
+ const targetExamId=exam().id;
+ const bookIcon='<svg class="textbook-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h6c2 0 3 1 3 2 0-1 1-2 3-2h6v15h-6c-2 0-3 1-3 2 0-1-1-2-3-2H3zM12 6v15M6 8h3M15 8h3"/></svg>';
+ modal(`<button type="button" class="textbook-back" data-textbook-back aria-label="Quay lại thêm nguồn">${icon('arrow')}</button>${bookIcon}<span>Chọn sách giáo khoa</span>`,textbookCatalogHTML());
+ mountTextbookCatalog(dialog,{onBack:showImport,onError:error=>toast(error.message),onAdd:async books=>{
+  for(const book of books){
+   if(exam().id!==targetExamId)throw Error('Đề đang mở đã đổi. Hãy chọn lại sách cho đúng đề.');
+   const fileUrl=textbookAssetUrl(book.fileUrl);
+   if(!fileUrl)throw Error('Đường dẫn sách chưa hợp lệ.');
+   if(book.pageCount&&/\.pdf$/i.test(fileUrl)){
+    const response=await fetch('/api/notebook/textbook',{method:'POST',headers:{'Content-Type':'application/json',...db.workspaceHeaders()},body:JSON.stringify({bookId:book.id,pages:book.pages,consent:true})});
+    const payload=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(payload.error||payload.detail||'Chưa đọc được các trang sách đã chọn.');
+    if(exam().id!==targetExamId)throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+    const pages=Array.isArray(payload.pages)?payload.pages:[];
+    const doc={id:uid(),name:`${payload.title} · Trang ${book.pages}`,kind:'pdf',sourceType:'textbook',textbookId:book.id,sourceUrl:payload.fileUrl,contentType:'application/pdf',pages,text:pages.map(page=>page.text||'').join('\n\n'),sample:false,version:1};
+    change('Thêm trang sách '+payload.title,e=>e.docs.push(doc));tab='outline';render();await showSource(doc.id);continue;
+   }
+   const response=await fetch(fileUrl);
+   if(!response.ok)throw Error(`Chưa tải được sách “${book.title}”. Hãy kiểm tra tệp sách.`);
+   const blob=await response.blob();
+   if(exam().id!==targetExamId)throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+   const name=decodeURIComponent(fileUrl.split('/').pop());
+   await importFile(new File([blob],name,{type:blob.type}));
+  }
+ }});
+}
+
 function prefScopeLabel(p){
  const s=p?.scopeType||'all';
  if(s==='subject')return p.subject?`Môn ${p.subject}`:'Môn cụ thể';
