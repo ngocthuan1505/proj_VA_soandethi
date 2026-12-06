@@ -15,6 +15,14 @@ function importErrorText(message){
  if(/timeout|hết thời gian|timed out/i.test(raw))return 'Website phản hồi quá chậm. Có thể thử lại.';
  return raw;
 }
+export function extractDiscoveryError(data,fallback='Chưa tìm được nguồn.'){
+ const detail=typeof data?.detail==='string'?data.detail:data?.detail?.message;
+ const raw=String(data?.error||detail||'').trim();
+ if(/LANGSEARCH_API_KEY/i.test(raw)){
+  return 'Chưa bật khóa tìm kiếm web tự động trên máy chủ. Thầy cô vẫn có thể bấm “Chọn bài SGK” hoặc “＋ Thêm nguồn” để tải tệp / dán liên kết trực tiếp.';
+ }
+ return raw||fallback;
+}
 function importErrorDetails(errors){
  return errors?.length?`<details class="source-import-errors"><summary>${errors.length} nguồn chưa nhập được · Xem chi tiết</summary><p>Link tìm được có thể đã hỏng hoặc bị website chặn. Bạn có thể mở trang gốc, tải tệp rồi thêm nguồn thủ công.</p><ul>${errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></details>`:'';
 }
@@ -31,7 +39,7 @@ export function mountSourceSearch(panel,c){
   const searchTimer=setTimeout(()=>controller.abort(),180000);
   try{
    const response=await fetch('/api/notebook/discover',{method:'POST',headers:{'Content-Type':'application/json',...c.workspaceHeaders()},body:JSON.stringify({query,consent:true}),signal:controller.signal});
-   const data=await response.json();if(!response.ok)throw Error(data.error||'Chưa tìm được nguồn.');next.data=data;
+   const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(extractDiscoveryError(data,'Chưa tìm được nguồn.'));next.data=data;
   }catch(error){next.error=controller.signal.aborted?'Tìm tài liệu đã quá 180 giây. Vui lòng thử lại.':error.message;}
   finally{clearTimeout(searchTimer);next.busy=false;if(c.exam().id===examId)c.render();}
  };
@@ -69,7 +77,7 @@ async function importFoundSources(results,c,examId,onProgress){
    onProgress(`Đang đọc nguồn ${++started}/${jobs.length}…`);
    try{
     const response=await fetch('/api/notebook/source',{method:'POST',headers:{'Content-Type':'application/json',...c.workspaceHeaders()},body:JSON.stringify({url:result.url,consent:true}),signal:AbortSignal.timeout(60000)});
-    const data=await response.json();if(!response.ok)throw Error(data.error||'Không đọc được nguồn');
+    const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(extractDiscoveryError(data,'Không đọc được nguồn'));
     const text=(data.pages||[]).map(p=>p.text||'').join('\n');if(!text.trim())throw Error('Nguồn chưa có nội dung đọc được');
     docs[index]={id:uid(),name:data.title||result.title,kind:'text',text,pages:data.pages,sourceUrl:data.url||result.url,sourceType:data.sourceType,contentType:data.contentType,resolvedUrl:data.resolvedUrl,sourceOrigin:'external_link',sourceFetchedAt:data.fetchedAt,version:1,updatedAt:Date.now()};
     delete result.importError;imported.add(result.url);
