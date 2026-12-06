@@ -7,6 +7,7 @@ import math
 import re
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from copy import deepcopy
@@ -17,12 +18,11 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from mach_backend.ai_contract import AIError, option_text_key
+from mach_backend.ai_contract import AIError, normalize_question_type, option_text_key
 from mach_backend.ai_safety import sanitize_json_latex_escapes
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.exam_analytics import _detect_multiple_valid_options
-from mach_backend.local_documents import parse_page_range
-from mach_backend.notebook_chat import remap_file_ids_in_value
+from mach_backend.notebook_chat import _resolve_allowed_pages, remap_file_ids_in_value
 from mach_backend.rich_patch import text_to_rich_doc
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
@@ -107,26 +107,13 @@ def _resolve_studio_allowed_pages(
     source_id: str,
     assistant_source_pages: Mapping[str, Any] | None,
 ) -> set[int] | None:
-    if item.get("selectedPages") is not None:
-        return set(parse_page_range(item.get("selectedPages")))
-    raw_range = item.get("pageRange")
-    if raw_range is not None and (not isinstance(raw_range, str) or raw_range.strip()):
-        return set(parse_page_range(raw_range))
-    if (
-        isinstance(assistant_source_pages, Mapping)
-        and source_id in assistant_source_pages
-        and assistant_source_pages[source_id] is not None
-    ):
-        mapped = assistant_source_pages[source_id]
-        if not isinstance(mapped, str) or mapped.strip():
-            return set(parse_page_range(mapped))
-    if isinstance(server_doc, Mapping):
-        if server_doc.get("selectedPages") is not None:
-            return set(parse_page_range(server_doc.get("selectedPages")))
-        doc_range = server_doc.get("pageRange")
-        if doc_range is not None and (not isinstance(doc_range, str) or doc_range.strip()):
-            return set(parse_page_range(doc_range))
-    return None
+    turn_item: Mapping[str, Any] = {} if (server_doc is not None and item is server_doc) else item
+    return _resolve_allowed_pages(
+        turn_item,
+        server_doc,
+        source_id=source_id,
+        assistant_source_pages=assistant_source_pages,
+    )
 
 
 def ensure_studio_schema(db: sqlite3.Connection) -> None:
@@ -154,7 +141,10 @@ def _extract_exam_question_facts(
         return None
 
     source_id = "exam-questions"
-    source_name = str(exam.get("title") or "").strip() or "Nội dung đề đang soạn"
+    source_name = (
+        unicodedata.normalize("NFC", str(exam.get("title") or "").strip())
+        or "Nội dung đề đang soạn"
+    )
     raw_rev = exam.get("revision")
     try:
         source_version = (
@@ -172,18 +162,46 @@ def _extract_exam_question_facts(
         chunks: list[str] = []
         stem = question.get("stem")
         if isinstance(stem, str) and stem.strip():
-            chunks.append(stem.strip())
+            chunks.append(unicodedata.normalize("NFC", stem.strip()))
+        qtype = normalize_question_type(question.get("type"), default="mcq")
+        answer_known = question.get("answerKnown")
         options = question.get("options")
-        if isinstance(options, list):
-            for opt in options:
+        if qtype == "mcq":
+            answer = question.get("answer")
+            if (
+                answer_known is not False
+                and isinstance(options, list)
+                and type(answer) is int
+                and 0 <= answer < len(options)
+            ):
+                opt = options[answer]
                 if isinstance(opt, str) and opt.strip():
-                    chunks.append(opt.strip())
+                    chunks.append(unicodedata.normalize("NFC", opt.strip()))
+        elif qtype == "truefalse":
+            truth_values = question.get("truthValues")
+            if (
+                answer_known is not False
+                and isinstance(options, list)
+                and isinstance(truth_values, (list, tuple))
+            ):
+                for idx, opt in enumerate(options):
+                    if (
+                        idx < len(truth_values)
+                        and truth_values[idx] is True
+                        and isinstance(opt, str)
+                        and opt.strip()
+                    ):
+                        chunks.append(unicodedata.normalize("NFC", opt.strip()))
+        elif qtype == "short":
+            answer_text = question.get("answerText")
+            if answer_known is not False and isinstance(answer_text, str) and answer_text.strip():
+                chunks.append(unicodedata.normalize("NFC", answer_text.strip()))
         explanation = question.get("explanation")
         if isinstance(explanation, str) and explanation.strip():
-            chunks.append(explanation.strip())
+            chunks.append(unicodedata.normalize("NFC", explanation.strip()))
         for chunk in chunks:
             for sent in _SENTENCE_SPLIT_RE.split(chunk):
-                clean_sent = " ".join(sent.split()).strip()
+                clean_sent = unicodedata.normalize("NFC", " ".join(sent.split()).strip())
                 key = clean_sent.casefold()
                 if len(clean_sent) >= 12 and key not in seen_texts:
                     seen_texts.add(key)
@@ -258,18 +276,25 @@ def _extract_source_facts(
             if item.get("sample") or item.get("catalog") or item.get("communityToken"):
                 continue
 
-        name = str(
-            item.get("name")
-            or item.get("title")
-            or (server_doc.get("name") if isinstance(server_doc, dict) else "")
-            or (server_doc.get("title") if isinstance(server_doc, dict) else "")
-            or f"Nguồn {idx}"
-        ).strip()
-        raw_ver = item.get("version")
-        if raw_ver is None and isinstance(server_doc, dict):
-            raw_ver = server_doc.get("version")
+        name = unicodedata.normalize(
+            "NFC",
+            str(
+                item.get("name")
+                or item.get("title")
+                or (server_doc.get("name") if isinstance(server_doc, dict) else "")
+                or (server_doc.get("title") if isinstance(server_doc, dict) else "")
+                or f"Nguồn {idx}"
+            ).strip(),
+        )
+        raw_ver = (
+            server_doc.get("version")
+            if isinstance(server_doc, dict) and server_doc.get("version") is not None
+            else item.get("version")
+        )
         try:
-            version = max(1, int(raw_ver)) if raw_ver is not None else 1
+            version = (
+                max(1, int(raw_ver)) if raw_ver is not None and not isinstance(raw_ver, bool) else 1
+            )
         except (TypeError, ValueError):
             version = 1
 
@@ -342,8 +367,9 @@ def _extract_source_facts(
             continue
         sources_meta.append({"sourceId": sid, "name": name, "version": version})
         for pno, heading, text in pages_collected:
+            clean_heading = unicodedata.normalize("NFC", heading) if heading else name
             for sent in _SENTENCE_SPLIT_RE.split(text):
-                clean_sent = " ".join(sent.split()).strip()
+                clean_sent = unicodedata.normalize("NFC", " ".join(sent.split()).strip())
                 if len(clean_sent) >= 12:
                     facts.append(
                         {
@@ -351,7 +377,7 @@ def _extract_source_facts(
                             "sourceName": name,
                             "sourceVersion": version,
                             "page": pno,
-                            "heading": heading or name,
+                            "heading": clean_heading,
                             "text": clean_sent,
                         }
                     )
@@ -455,15 +481,23 @@ def _build_draft_quiz_local(
             "Cả ba nhận định trên đều không có cơ sở trong bộ nguồn đã chọn.",
             "Tài liệu khẳng định mọi trường hợp đều có cùng kết quả.",
         ]
-        seen = {correct.strip().casefold()}
-        distractors = []
+        seen = {option_text_key(correct).casefold()}
+        distractors: list[str] = []
         for text in (*pool, *fallback_distractors):
-            key = text.strip().casefold()
-            if key and key not in seen:
-                seen.add(key)
-                distractors.append(text)
-                if len(distractors) == 3:
-                    break
+            key = option_text_key(text).casefold()
+            if not key or key in seen:
+                continue
+            if (
+                _detect_multiple_valid_options(
+                    {"type": "mcq", "options": [correct, *distractors, text]}, "mcq"
+                )
+                is not None
+            ):
+                continue
+            seen.add(key)
+            distractors.append(text)
+            if len(distractors) == 3:
+                break
         options = [correct, *distractors[:3]]
         answer_idx = idx % 4
         # Xoay vị trí đáp án đúng ổn định để không luôn nằm ở A
@@ -538,9 +572,10 @@ def _validate_generated_payload(kind: StudioKind, payload: Any) -> dict[str, Any
             and isinstance(q.get("stem"), str)
             and q["stem"].strip()
             and isinstance(options, list)
-            and len(options) >= 2
+            and 2 <= len(options) <= 6
             and all(isinstance(o, str) and o.strip() for o in options)
             and len({option_text_key(o) for o in options}) == len(options)
+            and _detect_multiple_valid_options({"type": "mcq", "options": options}, "mcq") is None
             and type(q.get("answer")) is int
             and 0 <= q["answer"] < len(options)
         ):
@@ -650,13 +685,23 @@ def _row_to_artifact(row: Any) -> dict[str, Any]:
     }
 
 
+def _studio_table_exists(db: sqlite3.Connection) -> bool:
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_artifacts'"
+        ).fetchone()
+        is not None
+    )
+
+
 def list_studio_artifacts(
     db: sqlite3.Connection,
     *,
     owner_id: str,
     exam_id: str,
 ) -> list[dict[str, Any]]:
-    ensure_studio_schema(db)
+    if not _studio_table_exists(db):
+        return []
     rows = db.execute(
         """
         SELECT id, exam_id, kind, title, payload_json, sources_json, created_at, updated_at
@@ -671,7 +716,8 @@ def list_studio_artifacts(
 
 def list_owner_studio_artifacts(db: sqlite3.Connection, owner_id: str) -> list[dict[str, Any]]:
     """Đọc toàn bộ học liệu Studio của một chủ sở hữu để phục vụ sao lưu."""
-    ensure_studio_schema(db)
+    if not _studio_table_exists(db):
+        return []
     rows = db.execute(
         """
         SELECT id, exam_id, kind, title, payload_json, sources_json, created_at, updated_at
@@ -954,7 +1000,7 @@ def validate_and_restore_studio_artifacts(
             (art_id,),
         ).fetchone()
         if existing is not None:
-            if orig_exam_id in remap_exams:
+            if orig_exam_id in remap_exams or existing[0] != owner_id:
                 new_art_id = str(uuid4())
                 while (
                     new_art_id in allocated_ids
@@ -1025,8 +1071,12 @@ def _build_source_and_citation(
         if isinstance(src, Mapping) and str(src.get("sourceId") or "").strip()
     }
     raw_sid = str(item.get("sourceId") or item.get("docId") or "").strip()
-    matched = by_id.get(raw_sid) or (sources_meta[0] if sources_meta else {})
-    source_id = raw_sid or str(matched.get("sourceId") or "").strip()
+    if raw_sid in by_id:
+        matched = by_id[raw_sid]
+        source_id = raw_sid
+    else:
+        matched = sources_meta[0] if sources_meta and isinstance(sources_meta[0], Mapping) else {}
+        source_id = str(matched.get("sourceId") or "").strip()
     source_name = str(item.get("sourceName") or matched.get("name") or "Tài liệu Studio").strip()
     raw_ver = (
         item.get("sourceVersion")
@@ -1052,7 +1102,7 @@ def _build_source_and_citation(
         "location": location,
         "quote": quote,
     }
-    if source_id:
+    if source_id and source_id != "exam-questions":
         source_obj["docId"] = source_id
         source_obj["sourceId"] = source_id
     if source_name:
@@ -1097,10 +1147,10 @@ def _build_question_from_studio_item(
                 http_status=422,
             )
         raw_options = raw_item.get("options")
-        if not isinstance(raw_options, list) or len(raw_options) < 2:
+        if not isinstance(raw_options, list) or not (2 <= len(raw_options) <= 6):
             raise AIError(
                 "invalid_options",
-                "Câu trắc nghiệm cần có ít nhất 2 phương án.",
+                "Câu trắc nghiệm cần có từ 2 đến 6 phương án.",
                 http_status=422,
             )
         if any(not isinstance(opt, str) or not opt.strip() for opt in raw_options):
