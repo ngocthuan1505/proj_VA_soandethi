@@ -14,6 +14,7 @@ from mach_backend.ai_service import Provider, check_question
 from mach_backend.ai_sources import (
     SourceKey,
     SourceSelection,
+    has_citable_sources,
     read_selected_sources,
     selected_source_keys,
 )
@@ -91,6 +92,12 @@ def build_check_router(
                 raise AIError("timeout", "Chưa đọc được câu và nguồn trong thời hạn.")
             if active >= max_active:
                 raise AIError("job_limit", "Đang có nhiều tác vụ kiểm đáp án. Hãy thử lại sau.")
+            has_citable = has_citable_sources(original.sources)
+            if request.requireEvidence and not has_citable:
+                raise AIError(
+                    "missing_source",
+                    "Mục lục/YCCĐ chỉ định hướng; cần trang tài liệu thật để tạo trích dẫn.",
+                )
             job = CheckJob(
                 jobId=uuid4(),
                 examId=exam_id,
@@ -98,7 +105,7 @@ def build_check_router(
                 ownerId=owner_id,
                 question=original.question,
                 sources=original.sources,
-                requireEvidence=bool(original.sources) or request.requireEvidence,
+                requireEvidence=has_citable or request.requireEvidence,
             )
 
             async def snapshot_is_current(_job: CheckJob) -> bool:
