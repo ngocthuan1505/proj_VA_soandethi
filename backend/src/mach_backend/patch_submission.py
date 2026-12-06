@@ -19,7 +19,13 @@ from mach_backend.ai_contract import (
     validate_patch_job,
     validate_sources,
 )
-from mach_backend.ai_sources import SourceKey, SourceSelection, WireUUID, read_selected_sources
+from mach_backend.ai_sources import (
+    SourceKey,
+    SourceSelection,
+    WireUUID,
+    has_citable_sources,
+    read_selected_sources,
+)
 from mach_backend.patch_confirmation import ExamSnapshot, changed_snapshot
 
 type Selection = Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=2, max_length=2)]
@@ -109,7 +115,7 @@ def build_patch_job(
         request=request.request,
         targets=tuple(targets),
         sources=sources,
-        requireEvidence=bool(sources) or request.requireEvidence,
+        requireEvidence=has_citable_sources(sources) or request.requireEvidence,
     )
     validate_patch_job(job)
     validate_sources(job)

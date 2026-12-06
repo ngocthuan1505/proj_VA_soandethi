@@ -15,7 +15,13 @@ from mach_backend.ai_questions import (
     normalize_curriculum_mode,
     validate_generation_plan,
 )
-from mach_backend.ai_sources import SourceKey, SourceSelection, WireUUID, read_selected_sources
+from mach_backend.ai_sources import (
+    SourceKey,
+    SourceSelection,
+    WireUUID,
+    has_citable_sources,
+    read_selected_sources,
+)
 from mach_backend.patch_confirmation import ExamSnapshot, changed_snapshot, matrix_repair_question
 
 
@@ -74,7 +80,7 @@ def build_generation_job(
         baseRevision=revision,
         ownerId=owner_id,
         sources=sources,
-        requireEvidence=bool(sources) or request.requireEvidence,
+        requireEvidence=has_citable_sources(sources) or request.requireEvidence,
         repairTarget=request.repairTarget,
         curriculumMode=curriculum_mode,
         strictTeacherOnly=strict_teacher,
