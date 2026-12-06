@@ -5,6 +5,7 @@ import {citationItemFromEvidence} from './citation-popover.js';
 import {mountStudioPanel,isStudioTabActive,setStudioTabActive,closeStudioViewer} from './studio-panel.js';
 import {mountSourceSearch} from './notebook-search.js';
 import {sourceTypeIcon} from './source-icons.js';
+import {referenceCompose} from './reference.js';
 
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -466,21 +467,96 @@ export function mountNotebookPanel(c){
  tabs.addEventListener('click',event=>{if(event.target.closest('[data-action="tab"]')){sourceTab=false;setStudioTabActive(false);closeStudioViewer();studioMount?.sync();sync();}},{signal:menuController.signal});
 
  const commit=(label,mutator,focusId='')=>{pendingFocus=focusId;c.change(label,mutator);};
+ const syncSelection=()=>{
+  const current=c.exam();
+  const currentDocs=Array.isArray(current?.docs)?current.docs:[];
+  const docsById=new Map(currentDocs.map(doc=>[doc.id,doc]));
+  const ids=new Set(Array.isArray(current?.assistantSources)?current.assistantSources:[]);
+  const currentEligible=currentDocs.filter(isReadableSource);
+  const picked=currentEligible.filter(doc=>ids.has(doc.id)).length;
+  panel.querySelectorAll('[data-note-source]').forEach(input=>{
+   const doc=docsById.get(input.dataset.noteSource);
+   const readable=isReadableSource(doc);
+   input.checked=readable&&ids.has(input.dataset.noteSource);
+   input.disabled=!readable;
+  });
+  const selectAllBtn=panel.querySelector('[data-note-select-all]');
+  if(selectAllBtn)selectAllBtn.disabled=!(currentEligible.length&&picked<currentEligible.length);
+  const clearAllBtn=panel.querySelector('[data-note-clear-all]');
+  if(clearAllBtn)clearAllBtn.disabled=!picked;
+  for(const kind of ['primary','supplementary']){
+   const groupEl=panel.querySelector(`.notebook-group[data-source-group-kind="${kind}"]`);
+   if(!groupEl)continue;
+   const groupDocs=currentDocs.filter(doc=>sourceGroupOf(doc)===kind);
+   const groupPicked=groupDocs.filter(doc=>ids.has(doc.id)&&isReadableSource(doc)).length;
+   const countEl=groupEl.querySelector('.notebook-group-count');
+   if(countEl)countEl.textContent=`${groupPicked}/${groupDocs.length}`;
+  }
+  const summary=panel.querySelector('[data-notebook-count]');
+  if(summary){
+   summary.dataset.used=String(picked);
+   summary.dataset.total=String(currentEligible.length);
+   const span=summary.querySelector('span');
+   if(span)span.innerHTML=picked?`Đang dùng <b>${picked}</b>/${currentEligible.length} nguồn`:'Chưa chọn nguồn nào';
+   const choose=summary.querySelector('[data-action="lesson-sources"]');
+   if(choose)choose.hidden=Boolean(picked)||!currentDocs.length;
+  }
+  const tabCount=toggle.querySelector('[data-notebook-tab-count]');
+  if(tabCount)tabCount.textContent=String(picked);
+  toggle.setAttribute('aria-label',`Nguồn học liệu, đang dùng ${picked} nguồn`);
+  const snapshot=selectedSourceSnapshot(current);
+  document.querySelectorAll('[data-notebook-chat-count], .notebook-chat-count, .notebook-chat-counter').forEach(counter=>{
+   if(counter.dataset.examId&&counter.dataset.examId!==current.id)return;
+   counter.dataset.count=String(snapshot.length);
+   counter.title=snapshot.map(item=>`${item.name} (v${item.version})`).join(', ')||'Chưa chọn nguồn nào cho lượt hỏi';
+   const label=counter.querySelector('.notebook-chat-label');
+   if(label)label.innerHTML=snapshot.length?`Đang dùng <b data-notebook-chat-number>${snapshot.length}</b> nguồn cho lượt hỏi`:'Chưa chọn nguồn nào cho lượt hỏi';
+   const chooseBtn=counter.querySelector('[data-action="notebook-choose-source"]');
+   if(chooseBtn)chooseBtn.textContent=snapshot.length?'Đổi nguồn':'Chọn nguồn';
+  });
+  const disclosure=document.querySelector('details.assistant-source-disclosure');
+  if(disclosure&&typeof document!=='undefined'){
+   const host=document.createElement('div');
+   host.innerHTML=referenceCompose(current,c.currentScope?.());
+   const nextDisclosure=host.querySelector('details.assistant-source-disclosure');
+   if(nextDisclosure){
+    disclosure.open=nextDisclosure.hasAttribute('open');
+    const curSummary=disclosure.querySelector('.assistant-source-summary');
+    const nextSummary=nextDisclosure.querySelector('.assistant-source-summary');
+    if(curSummary&&nextSummary)curSummary.innerHTML=nextSummary.innerHTML;
+    const curSources=disclosure.querySelector('.assistant-sources');
+    const nextSources=nextDisclosure.querySelector('.assistant-sources');
+    if(curSources&&nextSources)curSources.innerHTML=nextSources.innerHTML;
+    const curPerm=disclosure.querySelector('[data-source-permission-bar],[data-missing-source-guide],[data-missing-source-hint]');
+    const nextPerm=nextDisclosure.querySelector('[data-source-permission-bar],[data-missing-source-guide],[data-missing-source-hint]');
+    if(curPerm&&nextPerm)curPerm.replaceWith(nextPerm);
+   }
+  }
+ };
+ const commitSelection=(label,mutator)=>{c.change(label,mutator,{renderPage:'none'});syncSelection();};
  panel.querySelectorAll('[data-note-source]').forEach(input=>{
-  input.onchange=()=>commit('Đổi nguồn học liệu',ex=>{
+  input.onchange=()=>commitSelection('Đổi nguồn học liệu',ex=>{
    const set=new Set(ex.assistantSources||[]);
    const id=input.dataset.noteSource;
    if(input.checked)set.add(id);else{set.delete(id);if(ex.assistantSourcePages)delete ex.assistantSourcePages[id];}
    ex.assistantSources=[...set];
    if(!ex.assistantSources.length)ex.sourceSendConsent=false;
-  },`[data-note-source="${CSS.escape(input.dataset.noteSource)}"]`);
+  });
  });
- panel.querySelector('[data-note-select-all]').onclick=()=>commit('Chọn tất cả nguồn học liệu',ex=>{
-  ex.assistantSources=ex.docs.filter(isReadableSource).map(doc=>doc.id);
- },'[data-note-clear-all]');
- panel.querySelector('[data-note-clear-all]').onclick=()=>commit('Bỏ chọn nguồn học liệu',ex=>{
-  ex.assistantSources=[];ex.assistantSourcePages={};ex.sourceSendConsent=false;
- },'[data-note-select-all]');
+ panel.querySelector('[data-note-select-all]').onclick=()=>{
+  const wasFocused=document.activeElement===panel.querySelector('[data-note-select-all]');
+  commitSelection('Chọn tất cả nguồn học liệu',ex=>{
+   ex.assistantSources=ex.docs.filter(isReadableSource).map(doc=>doc.id);
+  });
+  if(wasFocused)panel.querySelector('[data-note-clear-all]')?.focus?.({preventScroll:true});
+ };
+ panel.querySelector('[data-note-clear-all]').onclick=()=>{
+  const wasFocused=document.activeElement===panel.querySelector('[data-note-clear-all]');
+  commitSelection('Bỏ chọn nguồn học liệu',ex=>{
+   ex.assistantSources=[];ex.assistantSourcePages={};ex.sourceSendConsent=false;
+  });
+  if(wasFocused)panel.querySelector('[data-note-select-all]')?.focus?.({preventScroll:true});
+ };
  panel.querySelectorAll('[data-source-rename]').forEach(button=>button.onclick=()=>{
   const doc=c.exam().docs.find(d=>d.id===button.dataset.sourceRename);
   if(!doc)return;
