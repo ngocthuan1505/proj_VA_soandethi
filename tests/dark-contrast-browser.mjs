@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdtemp,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,7 +8,8 @@ import {dependency,chromePath} from '../runtime.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const out=await mkdtemp(path.join(os.tmpdir(),'examaker-contrast-'));
 const port=49000+Math.floor(Math.random()*1000),base=`http://127.0.0.1:${port}`;
-const server=spawn(path.join(root,'backend/.venv/Scripts/python.exe'),['-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:out,PYTHONDONTWRITEBYTECODE:'1'},stdio:'ignore',windowsHide:true});
+const python=process.env.QA_PYTHON||path.join(root,process.platform==='win32'?'backend/.venv/Scripts/python.exe':'backend/.venv/bin/python');
+const server=spawn(python,['-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:out,MACH_SECRETS_FILE:process.env.MACH_SECRETS_FILE||path.join(out,'absent.env'),AI_GATEWAY_API_KEY:'',PYTHONDONTWRITEBYTECODE:'1'},stdio:'ignore',windowsHide:true});
 let browser;
 const audit=()=>{
  const rgb=v=>(v.match(/[\d.]+/g)||[]).map(Number);
@@ -54,8 +55,25 @@ try{
   await page.waitForTimeout(600);results[action]=await page.evaluate(audit);
  }
  for(const file of ['team-login.html','online-login.html','exam-room.html']){
-  await page.goto(base+'/assets/'+file);
-  await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+  if(file==='exam-room.html'){
+   await page.goto(base+'/assets/'+file);
+   await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+  }else{
+   if(!page.url().startsWith(base))await page.goto(base+'/');
+   await page.evaluate(()=>localStorage.setItem('theme','dark'));
+   const rawHtml=await readFile(path.join(root,'assets',file),'utf8');
+   const htmlWithBase=rawHtml.replace('<html lang="vi">',`<html lang="vi"><base href="${base}/">`);
+   assert.ok(htmlWithBase.includes(`<base href="${base}/">`),file);
+   await page.setContent(htmlWithBase,{waitUntil:'networkidle'});
+   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark',file);
+   await page.evaluate(()=>{localStorage.setItem('theme','dark');document.documentElement.dataset.theme='dark';});
+   const loginCheck=await page.evaluate(()=>({
+    hasForm:document.querySelector('form')!==null,
+    mainBg:getComputedStyle(document.querySelector('main')).backgroundColor,
+   }));
+   assert.equal(loginCheck.hasForm,true,file);
+   assert.notEqual(loginCheck.mainBg,'rgb(255, 255, 255)',file);
+  }
   await page.waitForTimeout(300);results[file]=await page.evaluate(audit);
  }
  await writeFile(path.join(out,'contrast.json'),JSON.stringify(results,null,2));

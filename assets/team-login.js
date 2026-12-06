@@ -1,3 +1,4 @@
+try{const t=localStorage.getItem('theme')??localStorage.getItem('mach_theme');if(t==='dark')document.documentElement.dataset.theme='dark';}catch{}
 const form=document.querySelector('#team-login'),feedback=document.querySelector('#login-feedback');
 let mode='login';
 function select(value){
