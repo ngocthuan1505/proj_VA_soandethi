@@ -132,3 +132,27 @@
     }
   }
 }
+
+/* Hai khung bên dùng chung kích thước và khoảng hở khi nằm cạnh trang giấy. */
+@media screen and (min-width: 1271px) {
+  .mach .workspace {
+    --workspace-side-width: clamp(320px, 23vw, 380px);
+    --sidebar-w: var(--workspace-side-width);
+    --assistant-w: var(--workspace-side-width);
+  }
+  .mach .workspace > aside.sidebar,
+  .mach .workspace > aside.assistant:not(.ux-expanded) {
+    margin: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 20px;
+    align-self: stretch;
+    min-height: 0;
+    box-shadow: none;
+  }
+  .mach .workspace:has(.assistant.is-matrix-wide):not(.chat-hidden):not(.focus-mode):not(:has(.notebook-note)) {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--assistant-w);
+  }
+  .mach .workspace.outline-collapsed:has(.assistant.is-matrix-wide):not(.chat-hidden):not(.focus-mode):not(:has(.notebook-note)) {
+    grid-template-columns: 0 minmax(0, 1fr) var(--assistant-w);
+  }
+}
