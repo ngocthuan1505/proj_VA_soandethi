@@ -29,19 +29,27 @@ function importErrorDetails(errors){
 export function mountSourceSearch(panel,c){
  const examId=c.exam().id,run=runs.get(examId);
  const host=document.createElement('section');host.className='notebook-search';
- host.innerHTML=`<form data-source-search><label for="source-search-query">Tìm nguồn trên web</label><div class="notebook-search-input"><input id="source-search-query" required minlength="2" maxlength="500" placeholder="Tìm sách, bài học, tài liệu…" value="${esc(run?.query||'')}"><button type="submit" aria-label="Tìm nguồn" ${run?.busy?'disabled':''}>${'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg>'}</button></div></form><div class="notebook-search-preview" aria-live="polite">${run?.busy?'<div class="source-search-wait" role="status" aria-label="Đang tìm nguồn"><span class="source-search-spinner" aria-hidden="true"></span><span>Đang tìm tài liệu…</span></div>':run?.error?`<p>${esc(run.error)}</p>`:run?.data?`<div class="notebook-discovery-heading"><b>${run.data.status==='complete'?'Nguồn tìm được trên web':'Kết quả tìm nguồn'}</b><button type="button" data-explore aria-label="Mở Khám phá nguồn" title="Khám phá nguồn">⤢</button></div><p class="hint">${esc(run.data.summary||'Chọn nguồn phù hợp để nhập.')}</p>${run.data.results.slice(0,3).map(r=>`<p class="notebook-preview-title" title="${esc(r.title)}">${sourceTypeIcon(r)}<span>${esc(r.title)}</span></p>`).join('')}<button type="button" data-explore>${run.data.results.length} nguồn · Xem và chọn</button>`:''}</div>`;
+ host.innerHTML=`<form data-source-search><label for="source-search-query">Tìm nguồn trên web</label><div class="notebook-search-input"><input id="source-search-query" required minlength="2" maxlength="500" placeholder="Tìm sách, bài học, tài liệu…" value="${esc(run?.query||'')}"><button type="submit" aria-label="Tìm nguồn" ${run?.busy?'disabled':''}>${'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg>'}</button></div></form><div class="notebook-search-preview" aria-live="polite">${run?.busy?'<div class="source-search-wait" role="status" aria-label="Đang tìm nguồn"><span class="source-search-spinner" aria-hidden="true"></span><span>Đang tìm tài liệu…</span><button type="button" class="tiny-btn" data-cancel-search>Hủy</button></div>':run?.error?`<p>${esc(run.error)}</p>`:run?.data?`<div class="notebook-discovery-heading"><b>${run.data.status==='complete'?'Nguồn tìm được trên web':'Kết quả tìm nguồn'}</b><button type="button" data-explore aria-label="Mở Khám phá nguồn" title="Khám phá nguồn">⤢</button></div><p class="hint">${esc(run.data.summary||'Chọn nguồn phù hợp để nhập.')}</p>${run.data.results.slice(0,3).map(r=>`<p class="notebook-preview-title" title="${esc(r.title)}">${sourceTypeIcon(r)}<span>${esc(r.title)}</span></p>`).join('')}<button type="button" data-explore>${run.data.results.length} nguồn · Xem và chọn</button>`:''}</div>`;
  panel.querySelector('.notebook-drop').after(host);
+ const cancelBtn=host.querySelector('[data-cancel-search]');
+ if(cancelBtn)cancelBtn.onclick=()=>run?.controller?.abort('user');
  host.querySelector('form').onsubmit=async event=>{
   event.preventDefault();event.stopPropagation();if(runs.get(examId)?.busy)return;
   const query=host.querySelector('input').value.trim();if(query.length<2)return;
   const next={query,consent:true,busy:true};runs.set(examId,next);c.render();
   const controller=new AbortController();next.controller=controller;
-  const searchTimer=setTimeout(()=>controller.abort(),180000);
+  const searchTimer=setTimeout(()=>controller.abort('timeout'),180000);
   try{
    const response=await fetch('/api/notebook/discover',{method:'POST',headers:{'Content-Type':'application/json',...c.workspaceHeaders()},body:JSON.stringify({query,consent:true}),signal:controller.signal});
    const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(extractDiscoveryError(data,'Chưa tìm được nguồn.'));next.data=data;
-  }catch(error){next.error=controller.signal.aborted?'Tìm tài liệu đã quá 180 giây. Vui lòng thử lại.':error.message;}
-  finally{clearTimeout(searchTimer);next.busy=false;if(c.exam().id===examId)c.render();}
+  }catch(error){
+   if(controller.signal.aborted){
+    next.error=controller.signal.reason==='user'?'Đã hủy tìm tài liệu.':'Tìm tài liệu đã quá 180 giây. Vui lòng thử lại.';
+   }else{
+    next.error=error?.message||'Chưa tìm được nguồn.';
+   }
+  }
+  finally{clearTimeout(searchTimer);next.busy=false;next.controller=null;if(c.exam().id===examId)c.render();}
  };
  host.querySelectorAll('[data-explore]').forEach(button=>button.onclick=()=>explore(run,c,examId));
  if(run?.data){

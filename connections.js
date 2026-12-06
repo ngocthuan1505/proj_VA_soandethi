@@ -18,10 +18,14 @@ const AGY_EFFORT_OPTIONS=[
  ['max','Tối đa'],
 ];
 
+function enabledProvidersFieldHTML(config){
+ return Array.isArray(config?.enabledProviders)?`<input type="hidden" name="enabledProviders" value="${esc(JSON.stringify(config.enabledProviders))}">`:'';
+}
+
 export function connectionSettings(config){
  if(config.localPoC)return pocConnectionSettings(config);
  const providerCard=p=>{const x=config[p]||{},info=PROVIDER_INFO[p];return `<section class="settings-section provider-card" data-provider-card="${p}"><h3>${esc(info.label)}</h3><label>${p==='greennode'?'Địa chỉ máy chủ JupyterLab':'Địa chỉ API'}<input name="${p}-url" value="${esc(x.url||info.url)}" spellcheck="false"></label><label>Tên mô hình<input name="${p}-model" value="${esc(x.model||'')}" list="${p}-models" placeholder="Kiểm tra kết nối rồi chọn mã mô hình" spellcheck="false"><datalist id="${p}-models"></datalist></label>${p!=='ollama'?`<label>${p==='greennode'?'Mã truy cập (nếu máy chủ yêu cầu)':'Khóa API'}<input name="${p}-key" type="password" autocomplete="off" placeholder="${x.hasKey?'Đã có khóa trong phiên — để trống để giữ':p==='greennode'?'Để trống nếu máy chủ không yêu cầu':'Chưa nhập khóa'}"></label><label class="consent"><input type="checkbox" name="${p}-clear-key"> Xóa khóa khỏi phiên</label>`:''}${p==='gemini'?'<p class="hint">Gợi ý cho kiểm tra đề: <b>gemini-3.8-flash</b> (bản ổn định). Cần thử sinh nội dung thật với khóa đang dùng.</p>':''}${info.keyURL?`<a href="${info.keyURL}" target="_blank" rel="noopener noreferrer">Mở trang lấy khóa API</a>`:''}<button type="button" data-action="test-provider" data-provider="${p}">Kiểm tra &amp; xem mô hình</button><div id="${p}-result" class="hint" role="status"></div></section>`;};
- return `<p class="hint">Chế độ cấu hình riêng theo phiên làm việc. Khóa kết nối không bao giờ được lưu vào đề thi hay tệp bản sao lưu.</p><form id="connections-form"><h3>Dịch vụ AI đám mây</h3><div class="grid3 cloud-provider-grid">${CLOUD_PROVIDERS.map(providerCard).join('')}</div><details class="local-connection-settings" open><summary>AI chạy tại máy &amp; máy chủ riêng</summary><div class="grid2">${['ollama','api','greennode'].map(providerCard).join('')}</div></details><h3 class="section-heading">Phân công mô hình theo tác vụ</h3><div class="grid3">${[['generate','Sinh đề'],['patch','Sửa vùng chọn'],['check','Giải lại / kiểm tra']].map(([task,label])=>`<label>${label}<select name="route-${task}">${AI_PROVIDERS.map(p=>`<option value="${p}" ${config.routes?.[task]===p?'selected':''}>${esc(PROVIDER_INFO[p].label)}</option>`).join('')}</select></label>`).join('')}</div><h3 class="section-heading">Tìm nguồn tham khảo trên web</h3><label>Dịch vụ tìm kiếm<select name="search-provider">${[['none','Chưa bật'],['bing','Bing RSS — không cần khóa'],['brave','Brave Search'],['searxng','Máy chủ SearXNG']].map(([id,label])=>`<option value="${id}" ${config.search?.provider===id?'selected':''}>${label}</option>`).join('')}</select></label><div class="grid2"><label>Địa chỉ SearXNG<input name="search-url" value="${esc(config.search?.url||'')}"></label><label>Khóa Brave<input type="password" name="search-key" autocomplete="off" placeholder="${config.search?.hasKey?'Đã có khóa trong phiên':'Chưa nhập'}"></label></div><div class="modal-foot"><button class="primary" type="submit">Lưu cấu hình</button></div></form>`;
+ return `<p class="hint">Chế độ cấu hình riêng theo phiên làm việc. Khóa kết nối không bao giờ được lưu vào đề thi hay tệp bản sao lưu.</p><form id="connections-form">${enabledProvidersFieldHTML(config)}<h3>Dịch vụ AI đám mây</h3><div class="grid3 cloud-provider-grid">${CLOUD_PROVIDERS.map(providerCard).join('')}</div><details class="local-connection-settings" open><summary>AI chạy tại máy &amp; máy chủ riêng</summary><div class="grid2">${['ollama','api','greennode'].map(providerCard).join('')}</div></details><h3 class="section-heading">Phân công mô hình theo tác vụ</h3><div class="grid3">${[['generate','Sinh đề'],['patch','Sửa vùng chọn'],['check','Giải lại / kiểm tra']].map(([task,label])=>`<label>${label}<select name="route-${task}">${AI_PROVIDERS.map(p=>`<option value="${p}" ${config.routes?.[task]===p?'selected':''}>${esc(PROVIDER_INFO[p].label)}</option>`).join('')}</select></label>`).join('')}</div><h3 class="section-heading">Tìm nguồn tham khảo trên web</h3><label>Dịch vụ tìm kiếm<select name="search-provider">${[['none','Chưa bật'],['bing','Bing RSS — không cần khóa'],['brave','Brave Search'],['searxng','Máy chủ SearXNG']].map(([id,label])=>`<option value="${id}" ${config.search?.provider===id?'selected':''}>${label}</option>`).join('')}</select></label><div class="grid2"><label>Địa chỉ SearXNG<input name="search-url" value="${esc(config.search?.url||'')}"></label><label>Khóa Brave<input type="password" name="search-key" autocomplete="off" placeholder="${config.search?.hasKey?'Đã có khóa trong phiên':'Chưa nhập'}"></label></div><div class="modal-foot"><button class="primary" type="submit">Lưu cấu hình</button></div></form>`;
 }
 
 function readFormData(form){
@@ -42,6 +46,38 @@ function readFormData(form){
    has:name=>{const v=lookup(name);return v!==undefined&&v!==null&&v!==false;},
   };
  }
+}
+
+function parseEnabledProvidersValue(raw){
+ if(Array.isArray(raw))return raw.flatMap(parseEnabledProvidersValue);
+ if(raw===undefined||raw===null||raw===false)return [];
+ const text=String(raw).trim();
+ if(!text)return [];
+ if(text.startsWith('[')){
+  try{
+   const parsed=JSON.parse(text);
+   if(Array.isArray(parsed))return parsed.map(x=>String(x||'').trim()).filter(Boolean);
+  }catch{}
+ }
+ return text.split(',').map(x=>x.trim()).filter(Boolean);
+}
+
+function readEnabledProviders(form,fd){
+ if(Array.isArray(form?.enabledProviders))return [...new Set(form.enabledProviders.map(s=>String(s||'').trim()).filter(Boolean))];
+ for(const key of ['enabledProviders','enabled-providers','enabled-provider']){
+  const hasKey=(typeof fd.has==='function'&&fd.has(key))||(form&&typeof form==='object'&&!(form instanceof Map)&&Array.isArray(form[key]));
+  const hasControl=typeof form?.elements?.namedItem==='function'&&Boolean(form.elements.namedItem(key));
+  if(!hasKey&&!hasControl)continue;
+  if(typeof fd.getAll==='function'){
+   const all=fd.getAll(key).flatMap(parseEnabledProvidersValue);
+   return [...new Set(all)];
+  }
+  const raw=typeof fd.get==='function'?fd.get(key):form?.[key];
+  return [...new Set(parseEnabledProvidersValue(raw))];
+ }
+ const ds=form?.dataset?.enabledProviders;
+ if(typeof ds==='string')return [...new Set(parseEnabledProvidersValue(ds))];
+ return undefined;
 }
 
 export function connectionFormData(form){
@@ -69,9 +105,12 @@ export function connectionFormData(form){
  const agyEffort=String(fd.get('agy-effort')||'').trim();
  const hasAutoPilot=fd.has('auto-pilot-field')||fd.has('auto-pilot');
  const hasWorkspaceConsent=fd.has('workspace-ai-consent-field')||fd.has('workspace-ai-consent');
+ const hasSearch=Boolean(fd.has('search-provider')&&fd.get('search-provider')!==null);
+ const enabledProviders=readEnabledProviders(form,fd);
  return {
   ...providers,
   routes:Object.fromEntries(['generate','patch','check'].map(t=>[t,fd.get('route-'+t)])),
+  ...(enabledProviders!==undefined?{enabledProviders}:{}),
   ...(poc?{
    saveLocally:fd.has('poc-save-local'),
    runBudget:{maxModelCalls:Number(fd.get('max-model-calls')),timeoutSeconds:Number(fd.get('run-timeout'))},
@@ -97,7 +136,7 @@ export function connectionFormData(form){
     ...(hasWorkspaceConsent?{workspaceAiConsent:fd.has('workspace-ai-consent')}:{}),
    },
   }:{}),
-  search:{provider:fd.get('search-provider'),url:fd.get('search-url'),key:fd.get('search-key')},
+  ...(hasSearch?{search:{provider:fd.get('search-provider'),url:fd.get('search-url'),key:fd.get('search-key')}}:{}),
  };
 }
 
@@ -247,7 +286,7 @@ function pocConnectionSettings(config){
   ['deep','Kỹ sâu · 20 phút (1200s · 80 lượt)','Đề 15–30 câu Toán/KHTN, kiểm tra điều kiện chi tiết'],
   ['extended','Chuyên sâu · 60 phút (3600s · 200 lượt)','Đề lớn 30–60 câu, nhiều chương, lưu tiến độ từng phần'],
  ];
- return `<form id="connections-form" class="poc-connections"><input type="hidden" name="poc-connection" value="1">
+ return `<form id="connections-form" class="poc-connections"><input type="hidden" name="poc-connection" value="1">${enabledProvidersFieldHTML(config)}
  <section class="settings-section poc-time-router-section">
   <div class="row space"><h3>Tầng 1 · Thời gian xử lý &amp; Trạng thái các kênh AI (Máy cá nhân)</h3><button type="button" class="tiny-btn" data-action="refresh-providers-health">Kiểm tra nhanh</button></div>
   <p class="poc-intro hint">Chế độ dành cho máy cá nhân (khác với máy dùng chung tại trường): hệ thống tự động chọn đường xử lý phù hợp cho từng yêu cầu và kiểm tra chéo để tăng độ tin cậy. Thầy cô chỉ cần chọn thời lượng xử lý.</p>

@@ -1,4 +1,5 @@
-import {createNoteEditor} from './note-editor.js';
+import {commit as commitExam} from './core.js';
+import {createNoteEditor,noteContentFromText} from './note-editor.js';
 import {documentPages,selectedDocumentPages} from './assistant-sources.js';
 import {classifySourceOrigin} from './citation-context.js';
 import {citationItemFromEvidence} from './citation-popover.js';
@@ -11,7 +12,7 @@ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 
 // Mặc định vào bàn soạn vẫn mở Mục lục; chỉ sang tab Nguồn khi giáo viên bấm tab hoặc "Chọn nguồn".
 let sourceTab=false,noteId=null,noteExam=null,noteEditor=null,noteSaveTimer=0,pendingFocus='',editingPagesDocId=null;
-let menuController=null,stampController=null,chatObserver=null;
+let menuController=null,stampController=null,chatObserver=null,flushActiveNote=null,syncActivePanel=null;
 
 const SUPPLEMENTARY_ORIGINS=new Set(['community','teacher_exam','matrix_template','yccd_index','note_export','web','youtube']);
 
@@ -362,11 +363,29 @@ function groupHTML(kind,title,docs,selected,exam,editingId){
  return `<section class="notebook-group" data-source-group-kind="${kind}" aria-label="${title}"><h4 class="notebook-group-title">${title} <span class="notebook-group-count">${picked}/${docs.length}</span></h4>${docs.map(doc=>renderSourceRowHTML(doc,selected,exam,editingId)).join('')}</section>`;
 }
 
-function closeNote(){
+function closeNote({flush=true}={}){
+ if(flush){
+  const pending=flushActiveNote;
+  flushActiveNote=null;
+  pending?.();
+ }else{
+  flushActiveNote=null;
+ }
  clearTimeout(noteSaveTimer);
+ noteSaveTimer=0;
  noteEditor?.destroy?.();
  noteEditor=null;
  document.querySelector('.notebook-note')?.remove();
+}
+
+export function unmountNotebookPanel(){
+ closeNote();
+ menuController?.abort();menuController=null;
+ stampController?.abort();stampController=null;
+ chatObserver?.disconnect();chatObserver=null;
+ document.querySelector('.sidebar .notebook-sources')?.remove();
+ document.querySelector('.sidebar .tabs [data-notebook-tab]')?.remove();
+ noteId=null;noteExam=null;editingPagesDocId=null;syncActivePanel=null;
 }
 
 /** Mở tab Nguồn ở cột trái (hiện lại cột trái nếu đang thu gọn). */
@@ -479,6 +498,18 @@ export function mountNotebookPanel(c){
    const readable=isReadableSource(doc);
    input.checked=readable&&ids.has(input.dataset.noteSource);
    input.disabled=!readable;
+   const rowEl=panel.querySelector(`[data-source-row="${CSS.escape(input.dataset.noteSource)}"]`);
+   if(doc&&rowEl){
+    rowEl.dataset.sourceVersion=String(Number(doc.version)||1);
+    const openBtn=rowEl.querySelector('.notebook-source-open[data-note-open]');
+    if(openBtn){
+     openBtn.title=doc.name||'';
+     const nameEl=openBtn.querySelector('.notebook-source-name');
+     if(nameEl)nameEl.textContent=doc.name||'';
+    }
+    const hintText=readable?'':(doc.notebookNote?' (ghi chú trống nên chưa dùng làm nguồn được)':' (chưa có chữ để dùng làm nguồn)');
+    input.setAttribute('aria-label',`Dùng làm nguồn cho trợ lý: ${doc.name||''}${hintText}`);
+   }
   });
   const selectAllBtn=panel.querySelector('[data-note-select-all]');
   if(selectAllBtn)selectAllBtn.disabled=!(currentEligible.length&&picked<currentEligible.length);
@@ -533,6 +564,7 @@ export function mountNotebookPanel(c){
    }
   }
  };
+ syncActivePanel=syncSelection;
  const commitSelection=(label,mutator)=>{c.change(label,mutator,{renderPage:'none'});syncSelection();};
  panel.querySelectorAll('[data-note-source]').forEach(input=>{
   input.onchange=()=>commitSelection('Đổi nguồn học liệu',ex=>{
@@ -571,7 +603,7 @@ export function mountNotebookPanel(c){
   const idx=curDocs.findIndex(d=>d.id===id);
   const nextDoc=curDocs[idx+1]||curDocs[idx-1]||null;
   const nextFocus=nextDoc?`[data-source-delete="${CSS.escape(nextDoc.id)}"]`:'[data-action="lesson-sources"], [data-action="import-doc"]';
-  if(noteId===id){noteId=null;closeNote();}
+  if(noteId===id){noteId=null;closeNote({flush:false});}
   commit('Xóa nguồn học liệu',ex=>{
    ex.docs=ex.docs.filter(d=>d.id!==id);
    ex.assistantSources=(ex.assistantSources||[]).filter(x=>x!==id);
@@ -665,46 +697,83 @@ export function mountNotebookPanel(c){
 
 function openNote(c){
  closeNote();
- const e=c.exam(),doc=e.docs.find(d=>d.id===noteId);
- if(!doc)return;
+ const e=c.exam?.(),doc=e?.docs?.find(d=>d.id===noteId);
+ if(!doc){noteId=null;return;}
+ const targetExamId=e.id,targetDocId=doc.id;
  const shell=document.createElement('aside');
  shell.className='notebook-note';
  shell.setAttribute('aria-label','Soạn ghi chú');
  shell.innerHTML=`<header><b>Ghi chú</b><button type="button" data-note-close aria-label="Đóng ghi chú">×</button></header><div class="notebook-note-title-row"><input class="notebook-note-title" aria-label="Tên ghi chú" maxlength="300" value="${escape(doc.name)}"><span data-note-saving role="status" aria-live="polite"></span><button type="button" class="notebook-note-delete" data-note-delete aria-label="Xóa ghi chú" title="Xóa ghi chú"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button></div><div class="notebook-note-toolbar" role="toolbar" aria-label="Định dạng ghi chú">${[['undo','↶','Hoàn tác'],['redo','↷','Làm lại']].map(([id,label,title])=>`<button type="button" data-note-command="${id}" title="${title}" aria-label="${title}">${noteToolbarIcon(id,label,c)}</button>`).join('')}<select data-note-style aria-label="Kiểu ghi chú"><option value="paragraph">Bình thường</option>${[1,2,3,4,5,6].map(n=>`<option value="${n}">Tiêu đề ${n}</option>`).join('')}</select>${[['bold','B','In đậm'],['italic','<i>I</i>','In nghiêng'],['code','&lt;&gt;','Code trong dòng'],['codeBlock','▣','Khối code'],['bulletList','• ≡','Danh sách đầu dòng'],['orderedList','1. ≡','Danh sách đánh số'],['blockquote','❞','Trích dẫn'],['rule','—','Đường phân chia']].map(([id,label,title])=>`<button type="button" data-note-command="${id}" title="${title}" aria-label="${title}">${noteToolbarIcon(id,label,c)}</button>`).join('')}</div><div class="notebook-note-body"></div><footer><span data-note-saved>Ghi chú có nội dung có thể được chọn làm nguồn.</span></footer>`;
  document.querySelector('.workspace').append(shell);
  const title=shell.querySelector('.notebook-note-title'),body=shell.querySelector('.notebook-note-body'),status=shell.querySelector('[data-note-saving]');
- let saveVersion=0;
+ let saveVersion=0,dirty=false;
+ const commitCurrent=(updateStatus=false)=>{
+  const token=saveVersion;
+  if(!noteEditor)return false;
+  const nextName=title.value.trim()||'Ghi chú mới';
+  const nextText=noteEditor.getText();
+  const nextDoc=noteEditor.getJSON();
+  const cur=c.exam?.();
+  const targetExam=cur?.id===targetExamId?cur:c.getState?.()?.exams?.find(x=>x?.id===targetExamId);
+  const targetDoc=targetExam?.docs?.find(x=>x?.id===targetDocId);
+  if(!targetExam||!targetDoc){dirty=false;return false;}
+  const prevName=String(targetDoc.name??'');
+  const prevText=String(targetDoc.text??'');
+  const prevDocJson=JSON.stringify(targetDoc.noteDoc||noteContentFromText(prevText));
+  const nextDocJson=JSON.stringify(nextDoc);
+  const changed=prevName!==nextName||prevText!==nextText||prevDocJson!==nextDocJson;
+  if(!dirty&&!changed)return false;
+  dirty=false;
+  if(!changed){
+   if(updateStatus&&token===saveVersion&&shell.isConnected)status.textContent='Đã lưu ✓';
+   return false;
+  }
+  const mutate=ex=>{
+   const d=ex.docs?.find(x=>x?.id===targetDocId);
+   if(!d)return;
+   d.name=nextName;
+   d.text=nextText;
+   d.noteDoc=nextDoc;
+   d.pages=[{number:1,text:nextText}];
+   d.updatedAt=Date.now();
+   d.version=(d.version||1)+1;
+  };
+  if(cur?.id===targetExamId){
+   c.change('Sửa ghi chú',mutate,{renderPage:false});
+   syncActivePanel?.();
+  }else{
+   commitExam(targetExam,'Sửa ghi chú',mutate);
+   c.persist?.()?.catch?.(()=>{});
+  }
+  if(updateStatus){
+   Promise.resolve(c.persist?.()).then(()=>{if(token===saveVersion&&shell.isConnected)status.textContent='Đã lưu ✓';}).catch(()=>{if(token===saveVersion&&shell.isConnected)status.textContent='Lưu chưa thành công';});
+  }
+  return true;
+ };
+ flushActiveNote=()=>{
+  if(!dirty)return false;
+  return commitCurrent(false);
+ };
  const save=()=>{
   const token=++saveVersion;
+  dirty=true;
   status.textContent='Đang lưu…';
   clearTimeout(noteSaveTimer);
   noteSaveTimer=setTimeout(()=>{
    if(!noteEditor||token!==saveVersion)return;
-   c.change('Sửa ghi chú',ex=>{
-    const d=ex.docs.find(x=>x.id===doc.id);
-    if(!d)return;
-    d.name=title.value.trim()||'Ghi chú mới';
-    d.text=noteEditor.getText();
-    d.noteDoc=noteEditor.getJSON();
-    d.pages=[{number:1,text:d.text}];
-    d.updatedAt=Date.now();
-    d.version=(d.version||1)+1;
-   },{renderPage:false});
-   c.persist().then(()=>{if(token===saveVersion&&shell.isConnected)status.textContent='Đã lưu ✓';}).catch(()=>{if(token===saveVersion)status.textContent='Lưu chưa thành công';});
+   commitCurrent(true);
   },350);
  };
  noteEditor=createNoteEditor(body,doc,save,shell.querySelector('.notebook-note-toolbar'));
  title.oninput=save;
  const close=()=>{
-  const dirty=saveVersion>0&&status.textContent==='Đang lưu…';
-  if(dirty){clearTimeout(noteSaveTimer);const d0=c.exam().docs.find(x=>x.id===doc.id);if(d0&&noteEditor){c.change('Sửa ghi chú',ex=>{const d=ex.docs.find(x=>x.id===doc.id);if(!d)return;d.name=title.value.trim()||'Ghi chú mới';d.text=noteEditor.getText();d.noteDoc=noteEditor.getJSON();d.pages=[{number:1,text:d.text}];d.updatedAt=Date.now();d.version=(d.version||1)+1;},{renderPage:false});}}
   noteId=null;closeNote();pendingFocus='[data-note-new]';c.render();
  };
  shell.querySelector('[data-note-close]').onclick=close;
  shell.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}});
  shell.querySelector('[data-note-delete]').onclick=()=>{
   if(!confirm('Xóa ghi chú này?'))return;
-  noteId=null;closeNote();
+  noteId=null;closeNote({flush:false});
   c.change('Xóa ghi chú',ex=>{
    ex.docs=ex.docs.filter(d=>d.id!==doc.id);
    ex.assistantSources=(ex.assistantSources||[]).filter(id=>id!==doc.id);
