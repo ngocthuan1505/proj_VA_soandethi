@@ -580,10 +580,10 @@ export function mountNotebookPanel(c){
  sync();
  if(noteId)openNote(c);
  if(pendingFocus){
-  const target=panel.querySelector(pendingFocus);
+  const ok=el=>!el.disabled&&!el.hidden&&!el.closest('[hidden]');
+  const target=[...panel.querySelectorAll(pendingFocus)].find(ok)||[...panel.querySelectorAll('button')].find(ok);
   pendingFocus='';
-  if(target&&!target.disabled)target.focus({preventScroll:true});
-  else panel.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+  if(target)target.focus({preventScroll:true});
  }
 }
 

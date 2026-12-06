@@ -8,6 +8,7 @@ import {managedAiSettings,mountManagedAiSettings,serverAiSummary} from './server
 import {markAiSettingsSaved} from './ai-settings-guard.js';
 import {connectionSettings,connectionFormData,refreshPocConnections,renderProvidersHealthHTML,renderRoleRoutingTableHTML,formatProviderTestResultHTML} from './connections.js';
 import {openPdfSource,pdfSourceUrl} from './source-pdf-preview.js';
+import {textbookCatalogHTML,mountTextbookCatalog,textbookAssetUrl} from './textbook-catalog.js';
 import {redactExamForStudent,auditExportOutputByRole} from './vip-tools.js';
 export {redactExamForStudent,auditExportOutputByRole};
 import {esc,uid,clone,touch,check,LEVELS,usesTable,commit,blank,isApproved,isConfirmedPreference,extractApiErrorMessage,evaluateQuestionCheckComparison,buildIndependentCheckPayload,translateKatexError,formatTeacherError} from './core.js';
@@ -460,7 +461,40 @@ async function requestCheck(){
 }
 function showFormula(id,formulaId){const q=c.qget(id||c.getSelected());if(!q)throw Error('Chọn câu cần chèn công thức.');const f=q.formulas?.find(f=>f.id===formulaId);prepared={type:'formula',id:q.id,formulaId};c.modal(f?'Sửa công thức':'Chèn công thức',`<form id="formula-form">${field('Công thức LaTeX',`<textarea id="formula-input" rows="3" required>${esc(f?.latex||'x^2 - 4x + 3 = 0')}</textarea>`)}<div class="formula-presets">${['\\frac{a}{b}','\\sqrt{x}','x^{2}','\\Delta = b^{2}-4ac'].map(l=>btn('formula-preset',esc(l),'tiny-btn',`type="button" data-latex="${esc(l)}"`)).join('')}</div><label>Xem trước</label><div id="formula-preview" class="formula-preview"></div>${note('Chỉ nhập công thức; không chạy lệnh hoặc tải tài nguyên ngoài. Công thức được lưu cùng câu và đưa vào Word/PDF.')}${foot((f?btn('formula-delete','Xóa công thức','danger','type="button"'):'')+'<button type="submit" class="primary">Lưu công thức</button>')}</form>`);previewFormula();}
 function previewFormula(){try{$('#formula-preview').innerHTML=katex.renderToString($('#formula-input').value,{throwOnError:true,trust:false,displayMode:true});$('#formula-input').setCustomValidity('');}catch(error){$('#formula-preview').textContent='Công thức chưa hợp lệ: '+translateKatexError(error.message);$('#formula-input').setCustomValidity('Kiểm tra cú pháp công thức.');}}
-function showImport(){c.modal('Thêm tài liệu vào đề',`${note(status?.localPoC?'Đọc TXT/MD, DOCX, PPTX và PDF có chữ tại máy. PDF scan và ảnh có thể lưu bản gốc để nhập chữ hoặc đọc bằng Gemini khi thầy cô cho phép.':'Đọc PDF có chữ, PPTX, DOCX, TXT/MD tại máy. Với trang scan hoặc ảnh, chạy rút trích tiếng Việt/Anh rồi đối chiếu bản gốc.')}<div class="upload-zone"><label for="mvp-file">Chọn hoặc kéo–thả tài liệu</label><input id="mvp-file" type="file" accept=".pdf,.pptx,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"><p class="hint">Tối đa 15 MB · hỗ trợ .docx, .pdf, .pptx, .txt, .md, ảnh. Không tự gửi tài liệu sang AI khi tải tệp.</p></div><form id="mvp-paste"><h3>Hoặc dán văn bản</h3>${field('Tên tài liệu','<input name="name" required maxlength="180">')}${field('Nội dung','<textarea name="text" rows="7" required></textarea>')}${foot('<button type="submit" class="primary">Lưu tài liệu</button>')}</form>`);}
+function showImport(){c.modal('Thêm tài liệu vào đề',`${note(status?.localPoC?'Đọc TXT/MD, DOCX, PPTX và PDF có chữ tại máy. PDF scan và ảnh có thể lưu bản gốc để nhập chữ hoặc đọc bằng Gemini khi thầy cô cho phép.':'Đọc PDF có chữ, PPTX, DOCX, TXT/MD tại máy. Với trang scan hoặc ảnh, chạy rút trích tiếng Việt/Anh rồi đối chiếu bản gốc.')}<div class="upload-zone"><label for="mvp-file">Chọn hoặc kéo–thả tài liệu</label><input id="mvp-file" type="file" accept=".pdf,.pptx,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"><p class="hint">Tối đa 15 MB · hỗ trợ .docx, .pdf, .pptx, .txt, .md, ảnh. Không tự gửi tài liệu sang AI khi tải tệp.</p></div><div class="toolbar-row" style="margin:10px 0">${btn('open-textbook-catalog','Chọn trang từ PDF Sách giáo khoa','','type="button"')}</div><form id="mvp-paste"><h3>Hoặc dán văn bản</h3>${field('Tên tài liệu','<input name="name" required maxlength="180">')}${field('Nội dung','<textarea name="text" rows="7" required></textarea>')}${foot('<button type="submit" class="primary">Lưu tài liệu</button>')}</form>`);}
+function showTextbookCatalog(){
+ const targetExamId=current().id;
+ const bookIcon='<svg class="textbook-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h6c2 0 3 1 3 2 0-1 1-2 3-2h6v15h-6c-2 0-3 1-3 2 0-1-1-2-3-2H3zM12 6v15M6 8h3M15 8h3"/></svg>';
+ c.modal(`<button type="button" class="textbook-back" data-textbook-back aria-label="Quay lại thêm nguồn">${menuIcon('arrow')}</button>${bookIcon}<span>Chọn sách giáo khoa</span>`,textbookCatalogHTML());
+ mountTextbookCatalog($('#dialog'),{
+  onBack:showImport,
+  onError:error=>c.toast?.(error.message),
+  onAdd:async books=>{
+   for(const book of books){
+    if(current().id!==targetExamId)throw Error('Đề đang mở đã đổi. Hãy chọn lại sách cho đúng đề.');
+    const fileUrl=textbookAssetUrl(book.fileUrl);
+    if(!fileUrl)throw Error('Đường dẫn sách chưa hợp lệ.');
+    if(book.pageCount&&/\.pdf$/i.test(fileUrl)){
+     const response=await fetch('/api/notebook/textbook',{method:'POST',headers:{'Content-Type':'application/json',...db.workspaceHeaders()},body:JSON.stringify({bookId:book.id,pages:book.pages,consent:true})});
+     const payload=await response.json().catch(()=>({}));
+     if(!response.ok)throw Error(payload.error||payload.detail||'Chưa đọc được các trang sách đã chọn.');
+     if(current().id!==targetExamId)throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+     const pages=Array.isArray(payload.pages)?payload.pages:[];
+     const doc={id:uid(),name:`${payload.title} · Trang ${book.pages}`,kind:'pdf',sourceType:'textbook',textbookId:book.id,sourceUrl:payload.fileUrl,contentType:'application/pdf',pages,selectedPages:Array.isArray(payload.selectedPages)?payload.selectedPages:undefined,text:pages.map(page=>page.text||'').join('\n\n'),sample:false,version:1};
+     c.change('Thêm trang sách '+payload.title,e=>{e.docs.push(doc);});
+     await showSource(doc.id,pages[0]?.number||1);
+     continue;
+    }
+    const response=await fetch(fileUrl);
+    if(!response.ok)throw Error(`Chưa tải được sách “${book.title}”. Hãy kiểm tra tệp sách.`);
+    const blob=await response.blob();
+    if(current().id!==targetExamId)throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+    const name=decodeURIComponent(fileUrl.split('/').pop());
+    await importFile(new File([blob],name,{type:blob.type}));
+   }
+  },
+ });
+}
 async function finishSourceImport(origin,result){
  if(current().id!==origin.examId)throw Error('Đã chuyển đề trong lúc đọc. Chưa thêm tài liệu; mở lại ở đúng đề.');
  if(origin.data){
@@ -1230,6 +1264,7 @@ export async function handleMVPAction(action,node){flushEditor();if(await handle
  case 'remove-doc':{const docId=node.dataset.doc;prepared={type:'remove-doc',docId};c.modal('Gỡ tài liệu khỏi đề?',`<p class="hint">Các câu gắn với tài liệu này sẽ cần rà soát nguồn. Có thể hoàn tác việc gỡ.</p>${foot(btn('confirm-remove-doc','Gỡ tài liệu','danger'))}`);return true;}
  case 'confirm-remove-doc':{const id=prepared.docId;c.change('Gỡ tài liệu khỏi đề',e=>{e.docs=e.docs.filter(d=>d.id!==id);e.questions.filter(q=>q.source?.docId===id).forEach(q=>{touch(q);check(e,q);});});$('#dialog').close();return true;}
  case 'import-doc':showImport();return true;
+ case 'open-textbook-catalog':showTextbookCatalog();return true;
  case 'source':{const q=c.qget(node.dataset.id||c.getSelected());await showSource(node.dataset.doc||q?.source?.docId,Number(node.dataset.page)||q?.source?.page||1,q?.id);return true;}
  case 'open-source':await showSource(node.dataset.doc,1);return true;
  case 'generate-from-source':{

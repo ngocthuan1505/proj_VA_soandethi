@@ -1107,6 +1107,7 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator(`#dialog [data-action="open-exam"][data-id="${omrExam.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('#dialog[open] #export-omr-disclosure > summary').click();
     await page.locator('#dialog[open] [data-action="export-omr-teacher"]').waitFor({state: 'visible'});
 
     const [omrTeacherPopup] = await Promise.all([
