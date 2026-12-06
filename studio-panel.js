@@ -1088,10 +1088,15 @@ function refreshPanelDom(c){
   if(state.lastKind)createStudioArtifact(c,state.lastKind);
   else fetchStudioArtifacts(c,exam.id,{force:true});
  });
- panel.querySelector('[data-studio-grant-retry]')?.addEventListener('click',()=>{
+ const grantRetryBtn=panel.querySelector('[data-studio-grant-retry]');
+ grantRetryBtn?.addEventListener('click',async()=>{
+  if(grantRetryBtn.disabled||state.creatingKind)return;
+  grantRetryBtn.disabled=true;
   c.change?.('Cấp quyền gửi tài liệu nguồn',ex=>{ex.sourceSendConsent=true;},{renderPage:false});
+  await c.persist?.().catch(()=>{});
   const targetKind=state.lastKind||'study_guide';
-  createStudioArtifact(c,targetKind);
+  await createStudioArtifact(c,targetKind);
+  if(grantRetryBtn.isConnected)grantRetryBtn.disabled=false;
  });
  panel.querySelectorAll('[data-studio-open]').forEach(btn=>{
   btn.addEventListener('click',()=>{

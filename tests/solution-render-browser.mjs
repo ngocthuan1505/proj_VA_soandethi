@@ -8,10 +8,10 @@ import {dependency,chromePath} from '../runtime.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const data=await mkdtemp(path.join(os.tmpdir(),'examaker-solution-'));
 const port=46000+Math.floor(Math.random()*1000),base=`http://127.0.0.1:${port}`;
-const server=spawn(path.join(root,'backend/.venv/Scripts/python.exe'),['-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:data,PYTHONDONTWRITEBYTECODE:'1'},stdio:'ignore',windowsHide:true});
+const server=spawn(path.join(root,'backend/.venv/Scripts/python.exe'),['-m','uvicorn','mach_backend.local_workspace:app','--app-dir','backend/src','--host','127.0.0.1','--port',String(port)],{cwd:root,env:{...process.env,MACH_DATA_DIR:data,MACH_SECRETS_FILE:path.join(data,'absent.env'),AI_GATEWAY_API_KEY:'',PYTHONDONTWRITEBYTECODE:'1'},stdio:'ignore',windowsHide:true});
 let browser;
 try{
- for(let i=0;i<100;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,150));}
+ for(let i=0;i<150;i++){try{if((await fetch(base+'/api/status')).ok)break;}catch{}await new Promise(r=>setTimeout(r,150));}
  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -26,10 +26,14 @@ try{
  await page.reload();await page.locator('.paper').waitFor();
  await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
  const area=page.locator('.answer-area').first();await area.scrollIntoViewIfNeeded();
+ await area.locator('.solution-short-view .katex').first().waitFor();
+ await area.locator('button[data-action="toggle-solution-edit"]').first().click();
  const short=area.locator('[data-rich-field="explanation"]');await short.locator('.math-atom').first().waitFor();
  assert.equal(await area.locator('.solution-short-preview').count(),0);
  assert.equal(await area.locator('.solution-short-pane .rich-field-editor').count(),1);
  await area.locator('[data-mode="steps"]').click();
+ const editStepsBtn=area.locator('button[data-action="toggle-steps-edit"]').first();
+ if(await editStepsBtn.isVisible())await editStepsBtn.click();
  const steps=area.locator('[data-rich-field="solutionSteps"]');
  await steps.locator('.tiptap').waitFor();assert.ok(await steps.locator('.math-atom').count()>=2);
  assert.equal(await area.locator('textarea[data-q-field="solutionSteps"],.solution-steps-preview').count(),0);
@@ -39,7 +43,10 @@ try{
  await page.reload();await page.locator('.paper').waitFor();
  if(!await page.locator('.answer-area').count())await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
  await page.locator('.answer-area [data-mode="steps"]').first().click();
- const restored=page.locator('.answer-area [data-rich-field="solutionSteps"]').first();
+ const restoredArea=page.locator('.answer-area').first();
+ const restoredEditBtn=restoredArea.locator('button[data-action="toggle-steps-edit"]').first();
+ if(await restoredEditBtn.isVisible())await restoredEditBtn.click();
+ const restored=restoredArea.locator('[data-rich-field="solutionSteps"]').first();
  await restored.scrollIntoViewIfNeeded();await restored.locator('.tiptap').waitFor();
  assert.ok((await restored.innerText()).includes('Ket luan.'));
  assert.ok(await restored.locator('.math-atom').count()>=2);
