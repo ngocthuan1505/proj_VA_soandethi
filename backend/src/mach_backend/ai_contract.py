@@ -303,13 +303,13 @@ def validate_evidence(
     if job.requireEvidence and not evidence_items and not allow_missing:
         raise AIError("missing_evidence", "Đề xuất chưa có trích dẫn để đối chiếu.")
     for evidence in evidence_items:
-        quote = " ".join(evidence.quote.split())
+        quote = unicodedata.normalize("NFC", " ".join(evidence.quote.split()))
         if len(quote) < 8 or not any(
             source.sourceKind == "document_page"
             and source.sourceId == evidence.sourceId
             and source.sourceVersion == evidence.sourceVersion
             and source.locator == evidence.locator
-            and quote in " ".join(source.text.split())
+            and quote in unicodedata.normalize("NFC", " ".join(source.text.split()))
             for source in job.sources
         ):
             raise AIError("invalid_evidence", "Trích dẫn không khớp phiên bản hoặc vị trí nguồn.")
