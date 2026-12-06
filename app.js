@@ -221,10 +221,33 @@ function persist(){saveRequested++;updateSaveBadges('Đang lưu…','saving');if
 
 let warnedApprovedRevision=null;
 function change(label,fn,{renderPage=true,coalesceKey=null}={}){const cur=exam(),wasLocked=['approved','printed'].includes(cur?.workflowStatus);const prevApprovedIds=new Set((cur?.questions||[]).filter(isApproved).map(q=>q.id));if(coalesceKey)commitTyping(cur,label,fn,coalesceKey);else commit(cur,label,fn);if(!wasLocked&&prevApprovedIds.size&&!/^(?:Duyệt|Bỏ duyệt|Đổi trạng thái duyệt)\b/.test(String(label||''))){const revokedIdx=(cur?.questions||[]).findIndex(q=>prevApprovedIds.has(q.id)&&!isApproved(q));if(revokedIdx>=0)toast(`Câu ${revokedIdx+1} vừa chỉnh sửa nên đã chuyển về chờ rà soát · Ctrl+Z để hoàn tác.`);}if(wasLocked&&cur.workflowStatus===exam().workflowStatus&&warnedApprovedRevision!==cur.id){warnedApprovedRevision=cur.id;toast('Đang sửa từ bản '+WORKFLOW_STATUS_LABELS[cur.workflowStatus]+'. Đã tạo bản nháp mới · Ctrl+Z để hoàn tác.');}persist().catch(()=>{});if(renderPage)render();else mountMatrixChat(mvpContext);}
+const MODAL_FOCUSABLE_SELECTOR='a[href]:not([tabindex="-1"]),button:not([disabled]):not([tabindex="-1"]),input:not([disabled]):not([tabindex="-1"]),select:not([disabled]):not([tabindex="-1"]),textarea:not([disabled]):not([tabindex="-1"]),summary:not([tabindex="-1"]),[tabindex]:not([tabindex="-1"])';
+function isHiddenByClosedDetails(el){
+ let cur=el?.parentElement;
+ while(cur&&cur.tagName!=='DIALOG'){
+  if(cur.tagName==='DETAILS'&&!cur.hasAttribute?.('open')){
+   if(el.tagName!=='SUMMARY'||el.parentElement!==cur)return true;
+  }
+  cur=cur.parentElement;
+ }
+ return false;
+}
+function modalFocusables(dlg){
+ if(!dlg)return [];
+ return [...dlg.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)].filter(el=>{
+  if(el.disabled||el.hasAttribute?.('hidden')||el.closest?.('[hidden],[inert]')||el.getAttribute?.('tabindex')==='-1'||isHiddenByClosedDetails(el))return false;
+  if(typeof getComputedStyle==='function'&&getComputedStyle(el).visibility==='hidden')return false;
+  return el.offsetParent!==null||(typeof el.getClientRects==='function'&&el.getClientRects().length>0);
+ });
+}
+function firstFocusableInModal(dlg){
+ return modalFocusables(dlg)[0]||null;
+}
 let modalReturnFocus=null,layer2ReturnFocus=null;
 function modal(title,body,subtitle='',opts={}){
  const useLayer2=(opts?.layer===2||(!opts?.layer&&opts?.nested))&&dialogLayer2;
  const target=useLayer2?dialogLayer2:dialog;
+ const wasOpen=Boolean(target.open);
  const titleId=useLayer2?'dialog2-title':'dialog-title';
  const documentMenu=document.querySelector('.floating-panel.document-menu');
  const trigger=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -232,15 +255,25 @@ function modal(title,body,subtitle='',opts={}){
   ?document.querySelector(`[data-action="menu"][data-menu="${CSS.escape(documentMenu.dataset.menuSource)}"]`)
   :trigger;
  documentMenu?.remove();
- if(!target.open&&returnFocus instanceof HTMLElement){
+ if(!wasOpen&&returnFocus instanceof HTMLElement){
   if(useLayer2)layer2ReturnFocus=returnFocus;
   else modalReturnFocus=returnFocus;
+ }
+ if(useLayer2){
+  if(dialog?.open)dialog.inert=true;
+ }else if(dialog){
+  dialog.inert=false;
  }
  target.querySelectorAll('[data-dialog-feedback]').forEach(el=>el.remove());
  $('#toast')?.classList.remove('show');clearTimeout(toastTimer);
  target.innerHTML=`<div class="modal-head"><div><h2 id="${titleId}">${title}</h2>${subtitle?`<p>${subtitle}</p>`:''}</div><button type="button" class="icon ghost" data-action="${useLayer2?'close-top-modal':'close'}" aria-label="Đóng">${icon('close')}</button></div><div class="modal-body">${body}</div>`;
  protectAiSettingsDialog(target);
  if(!target.open)target.showModal();
+ if(wasOpen||!target.contains(document.activeElement)){
+  const focusTarget=target.querySelector('[autofocus]')||firstFocusableInModal(target)||target;
+  if(focusTarget===target&&!target.hasAttribute('tabindex'))target.tabIndex=-1;
+  focusTarget?.focus?.({preventScroll:true});
+ }
 }
 const foot=html=>`<div class="modal-foot">${html}</div>`;
 const button=(action,label,cls='',attrs='')=>`<button type="button" data-action="${action}" class="${cls}" ${attrs}>${label}</button>`;
@@ -1933,20 +1966,45 @@ document.addEventListener('submit',async event=>{event.preventDefault();const f=
  }catch(err){if(!err?.isValidation)console.error(err);const cleanErr=formatTeacherError(err,friendlyClientMessage(err));toast(cleanErr);const topDlg=activeModalDialog();if(topDlg&&topDlg.querySelector('.busy'))modal('Chưa thực hiện được',`<div class="alert">${esc(cleanErr)}</div><p class="hint">Chưa áp dụng thay đổi. Kiểm tra kết nối hoặc dữ liệu đầu vào.</p>`,'',{layer:topDlg===dialogLayer2?2:1});}});
 function trapModalFocus(event,dlg){
  if(!dlg?.open||event.key!=='Tab')return;
- const focusables=[...dlg.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter(el=>el.offsetParent!==null||el.getClientRects().length);
- if(!focusables.length)return;
- const first=focusables[0],last=focusables.at(-1);
- if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
- else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+ if(dlg===dialog&&dialogLayer2?.open)return;
+ event.stopPropagation();
+ const focusables=modalFocusables(dlg);
+ if(!focusables.length){event.preventDefault();return;}
+ const first=focusables[0],last=focusables.at(-1),active=document.activeElement;
+ if(!dlg.contains(active)||active===dlg){
+  event.preventDefault();
+  (event.shiftKey?last:first).focus();
+  return;
+ }
+ if(event.shiftKey&&(active===first||(focusables.indexOf(active)===-1&&(first.compareDocumentPosition(active)&Node.DOCUMENT_POSITION_PRECEDING)))){event.preventDefault();last.focus();}
+ else if(!event.shiftKey&&(active===last||(focusables.indexOf(active)===-1&&(last.compareDocumentPosition(active)&Node.DOCUMENT_POSITION_FOLLOWING)))){event.preventDefault();first.focus();}
 }
 for(const [dlg,getFocus,clearFocus] of [[dialog,()=>modalReturnFocus,()=>{modalReturnFocus=null;}],[dialogLayer2,()=>layer2ReturnFocus,()=>{layer2ReturnFocus=null;}]]){
  if(!dlg)continue;
+ if(!dlg.hasAttribute('tabindex'))dlg.tabIndex=-1;
  dlg.addEventListener('click',event=>{if(event.target===dlg){if(isAiSettingsDialog(dlg)||dlg.querySelector('.busy'))return;const r=dlg.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dlg.close();}});
  dlg.addEventListener('cancel',event=>{if(!allowAiSettingsClose(dlg))event.preventDefault();});
  dlg.addEventListener('keydown',event=>{if(event.key==='Escape'&&isAiSettingsDialog(dlg)){event.preventDefault();event.stopPropagation();if(allowAiSettingsClose(dlg))dlg.close();return;}if(event.key==='Escape'&&dlg.open&&event.target?.id==='qbank-search'){event.preventDefault();event.stopPropagation();dlg.close();}},true);
- dlg.addEventListener('close',()=>{dlg.querySelectorAll('[data-dialog-feedback]').forEach(el=>el.remove());if(dlg===dialog){revokeActiveSourceBlob();activeSourceViewer=null;}if(viewMode==='home'){activeRailNav='design-home';setActiveWorkspaceNav('design-home');}const el=getFocus();clearFocus();if(el?.isConnected)el.focus();else if(viewMode==='home')document.querySelector('.design-rail button.rail-active, .design-rail button')?.focus();});
+ dlg.addEventListener('close',()=>{
+  dlg.querySelectorAll('[data-dialog-feedback]').forEach(el=>el.remove());
+  if(dlg===dialogLayer2&&dialog)dialog.inert=false;
+  if(dlg===dialog){dialog.inert=false;revokeActiveSourceBlob();activeSourceViewer=null;}
+  if(viewMode==='home'){activeRailNav='design-home';setActiveWorkspaceNav('design-home');}
+  const el=getFocus();clearFocus();
+  const elReachable=Boolean(el?.isConnected&&(!dialog||!dialog.contains(el)||dialog.open));
+  if(elReachable)el.focus();
+  else if(dlg===dialogLayer2&&dialog?.open&&!dialog.contains(document.activeElement))(dialog.querySelector('[autofocus]')||firstFocusableInModal(dialog)||dialog).focus();
+  else if(viewMode==='home'&&!activeModalDialog())document.querySelector('.design-rail button.rail-active, .design-rail button')?.focus();
+ });
  dlg.addEventListener('keydown',event=>{if(viewMode==='home'&&dlg.open&&event.key==='Enter'&&event.target?.id==='command-query'){const first=dlg.querySelector('#command-results .command-result');if(first){event.preventDefault();first.click();return;}}trapModalFocus(event,dlg);});
 }
+window.addEventListener('keydown',event=>{
+ if(event.key!=='Tab'||event.defaultPrevented)return;
+ const topDlg=activeModalDialog();
+ if(!topDlg||topDlg.contains(event.target))return;
+ if($('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])'))return;
+ trapModalFocus(event,topDlg);
+});
 const EDITABLE_SHORTCUT_SELECTOR='.tiptap,input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]),textarea,[contenteditable="true"],[contenteditable=""],.stem-editor,.rich-field-editor,math-field,.composer-shell';
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&dialogLayer2?.open){event.preventDefault();event.stopPropagation();dialogLayer2.close();return;}if(event.key==='Escape'&&dialog?.open&&!dialog.querySelector('#sketch-board')&&!$('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])')){event.preventDefault();event.stopPropagation();if(allowAiSettingsClose(dialog))dialog.close();return;}if(event.key==='Escape'&&!$('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])')&&closeSidebarDrawer()){event.preventDefault();document.querySelector('.ux-view-tabs [data-action="toggle-left"]')?.focus();return;}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'&&!event.isComposing){event.preventDefault();if(!flushEditor())return;document.activeElement?.blur();persist().then(()=>toast('Đã lưu đề trên máy')).catch(err=>toast(friendlyClientMessage(err)));}if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.isComposing&&!event.target.closest?.(EDITABLE_SHORTCUT_SELECTOR)&&!document.activeElement?.closest?.(EDITABLE_SHORTCUT_SELECTOR)){const k=event.key.toLowerCase();if(k==='y'||(k==='z'&&event.shiftKey)){event.preventDefault();event.stopPropagation();void handleAction('redo');}else if(k==='z'){event.preventDefault();event.stopPropagation();void handleAction('undo');}}},true);
 window.addEventListener('popstate',restoreNavigation);
