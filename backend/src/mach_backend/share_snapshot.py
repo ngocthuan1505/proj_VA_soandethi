@@ -236,7 +236,8 @@ def snapshot(exam, answers):
     try:
         result = fields(
             exam,
-            "id revision title department school subject grade minutes instructions updated "
+            "id revision title department school teacherTeam examPeriod academicYear "
+            "subject grade minutes instructions updated variantCode examCode classLabel "
             "dataTitle dataChartTitle",
         )
         raw_headers = exam.get("dataHeaders")
@@ -247,7 +248,13 @@ def snapshot(exam, answers):
                 raise AIError("invalid_document", "Tiêu đề cột số liệu chưa hợp lệ.")
             result["dataHeaders"] = [str(h) for h in raw_headers]
         result.update(
-            layout=fields(exam.get("layout") or {}, "font fontSize"),
+            layout=fields(
+                exam.get("layout") or {},
+                "font fontSize lineHeight mcqColumns mcqLayout officialHeader "
+                "showAdminHeaderOnWeb showPageNumbers solutionMode examPreset "
+                "showScoreBox writeOnPaper partGrouping partNumbering "
+                "teacherCleanRubric showSignatureBlock",
+            ),
             quote=_copy_quote(exam.get("quote")),
             data=[fields(row, "id label value unit") for row in (exam.get("data") or [])]
             if any(uses_table(q) for q in exam["questions"])

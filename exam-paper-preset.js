@@ -8,6 +8,7 @@ export const EXAM_PAPER_PRESETS_UI = [
     description: 'Khổ bàn soạn chuẩn 15pt, giữ nguyên trình bày cổ điển.',
     defaults: {
       examPreset: 'classic',
+      showAdminHeaderOnWeb: false,
       showScoreBox: false,
       writeOnPaper: false,
       partGrouping: 'none',

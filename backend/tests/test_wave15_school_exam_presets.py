@@ -268,6 +268,7 @@ def test_variant_pack_preserves_school_header_preset_and_frontmatter_filter(
         "title": "Kiểm tra Học kỳ I",
         "department": "SỞ GD&ĐT HÀ NỘI",
         "school": "TRƯỜNG THPT CHU VĂN AN",
+        "variantCode": "201",
         "subject": "Vật lí",
         "grade": "12",
         "minutes": 50,
@@ -309,6 +310,7 @@ def test_variant_pack_preserves_school_header_preset_and_frontmatter_filter(
         ma_101 = zf.read("HOC_SINH/Ma_101.html").decode("utf-8")
     assert "TRƯỜNG THPT CHU VĂN AN" in ma_101
     assert "Mã đề 101" in ma_101
+    assert "Mã đề 201" not in ma_101
     assert "PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn" in ma_101
 
     # Lọc front-matter tổng quát trong Studio

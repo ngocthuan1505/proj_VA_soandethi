@@ -1992,8 +1992,13 @@ document.addEventListener('submit',async event=>{event.preventDefault();const f=
   v.examCode=variantCode;
   change('Sửa thông tin đề & hồ sơ trường',target=>{
    const prevPreset=normalizeExamPresetKey(target.layout?.examPreset||target.examPreset);
+   const prevDept=target.department,prevSchool=target.school;
    const baseLayout=nextPreset!==prevPreset?applyExamPresetDefaults(target.layout,nextPreset):{...(target.layout||{})};
    Object.assign(target,v);
+   if(target.paperTextOverrides&&(target.department!==prevDept||target.school!==prevSchool)){
+    delete target.paperTextOverrides['exam-heading:0'];
+    delete target.paperTextOverrides['exam-heading:1'];
+   }
    target.layout={
     ...baseLayout,
     examPreset:nextPreset,
