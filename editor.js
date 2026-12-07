@@ -91,7 +91,9 @@ export function textToRich(text){
 }
 export function richPlain(doc){return documentPlain(doc);}
 function solutionStepsText(q,fallback=''){
- return detailedSolutionSteps(q).join('\n');
+ const steps=detailedSolutionSteps(q);
+ if(steps.length)return steps.join('\n');
+ return Array.isArray(q?.solutionSteps)&&q.solutionSteps.length?q.solutionSteps.join('\n'):fallback||q?.explanation||'';
 }
 function notationRichDocument(node){
  if(node.type==='codeBlock')return structuredClone(node);
@@ -301,6 +303,7 @@ export function insertRichContent(qid,content,key=null,cursor=null){const actual
 
 function selectWholePaper(){
  const paper=document.querySelector('.paper');if(!paper||!flushEditor())return;
+ if(!paper.hasAttribute('tabindex'))paper.tabIndex=-1;
  documentSelection=true;paper.classList.add('document-selection');
  // Đưa focus ra khỏi .ProseMirror lên .paper để SelectionObserver không kéo selection về 0 ngay sau Ctrl+A.
  paper.focus({preventScroll:true});
@@ -361,7 +364,10 @@ function formatWholeDocument(command,value){
     const formatted=cleanRichDoc(doc);
     if(field==='option')(q.optionDocs??=[])[index]=formatted;
     else if(field==='rubric')holder.richDoc=formatted;
-    else q[field==='stem'?'richDoc':field+'Doc']=formatted;
+    else{
+     q[field==='stem'?'richDoc':field+'Doc']=formatted;
+     if(field==='stem')q.runs=getRuns(formatted);
+    }
    }else{
     const nextText=applyRichFieldDoc(q,field,index,holder,doc);
     if(value!==nextText){touch(q);check(e,q);}

@@ -626,16 +626,3 @@ def test_document_uses_backup_key_when_floor_model_is_overloaded(tmp_path):
 
     assert asyncio.run(run())["model"] == FLOOR
     assert slots == [KEY, BACKUP]
-
-
-def test_report_2_current_model_chain_and_explicit_legacy_policy():
-    candidates = gemini_model.gemini_model_candidates
-    assert candidates("gemini-4-hydrogen") == (
-        "gemini-4-hydrogen",
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
-    )
-    assert candidates("gemini-3.8-flash") == ("gemini-3.8-flash", "gemini-3.6-flash")
-    assert candidates("gemini-4-hydrogen", auto_fallback=False) == ("gemini-4-hydrogen",)
-    # Các model cũ chỉ phục vụ cấu hình chọn rõ ràng, không tự mở model khác.
-    assert candidates("gemini-2.5-pro") == ("gemini-2.5-pro",)

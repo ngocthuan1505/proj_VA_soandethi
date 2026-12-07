@@ -59,7 +59,7 @@ function hasQuestionSolutionOrGradingData(q){
   ?q.solutionSteps.some(s=>String(s||'').trim())
   :Boolean(String(q.solutionSteps||'').trim());
  const hasSolutionDoc=hasRichDocText(q.solutionDoc)||hasRichDocText(q.solutionStepsDoc);
- const hasRubric=Array.isArray(q.rubric)&&q.rubric.some(r=>r&&(String(r.text||r.criterion||r.content||r.step||'').trim()||Number(r.points)>0||hasRichDocText(r.richDoc)));
+ const hasRubric=Array.isArray(q.rubric)&&q.rubric.some(r=>r&&(String(r.text||r.criterion||r.content||r.step||'').trim()||Number(r.points)>0||Number(r.pointsQ4)>0||hasRichDocText(r.richDoc)));
  const hasAnswerText=Boolean(String(q.answerText||'').trim());
  const hasAnswer=(q.answer!==null&&q.answer!==undefined&&q.answer!=='')
   ||(Array.isArray(q.truthValues)&&q.truthValues.some(v=>typeof v==='boolean'));
@@ -69,10 +69,27 @@ function hasQuestionSolutionOrGradingData(q){
  return hasExplanation||hasSteps||hasSolutionDoc||hasRubric||hasAnswerText||hasAnswer||hasPassage||hasPoints||hasIndependent;
 }
 
-function isQuestionEmpty(q){
+const PAPER_TYPE_ALIASES={
+ mcq:'mcq',choice:'mcq',multichoice:'mcq','multiple choice':'mcq','trac nghiem':'mcq',tracnghiem:'mcq',
+ truefalse:'truefalse','true false':'truefalse',tf:'truefalse','dung sai':'truefalse',dungsai:'truefalse',
+ short:'short','short answer':'short',shortanswer:'short','tra loi ngan':'short',traloingan:'short',
+ essay:'essay','tu luan':'essay',tuluan:'essay',
+};
+function normalizePaperQuestionType(rawType){
+ const raw=String(rawType??'').normalize('NFC').trim().toLowerCase();
+ if(!raw)return 'mcq';
+ const folded=raw.replace(/[-_\s]+/g,' ').trim();
+ return PAPER_TYPE_ALIASES[raw]||PAPER_TYPE_ALIASES[folded]||'mcq';
+}
+
+export function isQuestionEmpty(q){
  if(!q)return false;
  return !String(q.stem||'').trim()
+  &&!hasRichDocText(q.richDoc)
   &&!(q.options||[]).some(o=>String(o||'').trim())
+  &&!(q.optionDocs||[]).some(hasRichDocText)
+  &&!String(q.passageText||'').trim()
+  &&!hasRichDocText(q.passageRichDoc)
   &&!(q.images?.length)
   &&!(q.tables?.length)
   &&!(q.formulas?.length)
@@ -81,13 +98,14 @@ function isQuestionEmpty(q){
   &&!hasQuestionSolutionOrGradingData(q);
 }
 
-function canMergeQuestions(prevQ,curQ){
+export function canMergeQuestions(prevQ,curQ){
  if(!prevQ||!curQ||prevQ.id===curQ.id)return false;
  if(hasQuestionReferences(prevQ)||hasQuestionReferences(curQ))return false;
  if(hasQuestionSolutionOrGradingData(prevQ)||hasQuestionSolutionOrGradingData(curQ))return false;
- const pType=prevQ.type||'mcq',cType=curQ.type||'mcq';
+ const pType=normalizePaperQuestionType(prevQ.type),cType=normalizePaperQuestionType(curQ.type);
  if(['mcq','truefalse'].includes(pType)||['mcq','truefalse'].includes(cType))return false;
  if((prevQ.options||[]).some(o=>String(o||'').trim())||(curQ.options||[]).some(o=>String(o||'').trim()))return false;
+ if((prevQ.optionDocs||[]).some(hasRichDocText)||(curQ.optionDocs||[]).some(hasRichDocText))return false;
  if(prevQ.audio||curQ.audio||prevQ.figure||curQ.figure)return false;
  if((prevQ.tables?.length)||(curQ.tables?.length)||(prevQ.images?.length)||(curQ.images?.length))return false;
  return pType===cType;
@@ -358,12 +376,13 @@ export function handlePaperFlowKeyDown(view,event,editor){
      focusQuestionStem(prevQ.id,prevLen);
      return true;
     }
-    if((prevQ.type||'mcq')===(curQ.type||'mcq')&&['short','essay'].includes(curQ.type||'mcq')&&(hasQuestionReferences(prevQ)||hasQuestionReferences(curQ))&&curQ.compactTop){
+    const pType=normalizePaperQuestionType(prevQ.type),cType=normalizePaperQuestionType(curQ.type);
+    if(pType===cType&&['short','essay'].includes(cType)&&(hasQuestionReferences(prevQ)||hasQuestionReferences(curQ))&&curQ.compactTop){
      event.preventDefault();
      deps.ctx.toast?.('Câu đang gắn nguồn/dữ kiện; giữ nguyên ranh giới câu.');
      return focusSlot(prev,'end');
     }
-    if((prevQ.type||'mcq')===(curQ.type||'mcq')&&['short','essay'].includes(curQ.type||'mcq')&&(hasQuestionSolutionOrGradingData(prevQ)||hasQuestionSolutionOrGradingData(curQ))&&curQ.compactTop){
+    if(pType===cType&&['short','essay'].includes(cType)&&(hasQuestionSolutionOrGradingData(prevQ)||hasQuestionSolutionOrGradingData(curQ))&&curQ.compactTop){
      event.preventDefault();
      deps.ctx.toast?.('Câu đang có lời giải, barem, đáp án, điểm hoặc ngữ liệu; giữ nguyên ranh giới để tránh mất dữ liệu.');
      return focusSlot(prev,'end');
@@ -437,12 +456,13 @@ export function handlePaperFlowKeyDown(view,event,editor){
      focusQuestionStem(curQ.id,curLen);
      return true;
     }
-    if((curQ.type||'mcq')===(nextQ.type||'mcq')&&['short','essay'].includes(curQ.type||'mcq')&&(hasQuestionReferences(curQ)||hasQuestionReferences(nextQ))&&nextQ.compactTop){
+    const cType=normalizePaperQuestionType(curQ.type),nType=normalizePaperQuestionType(nextQ.type);
+    if(cType===nType&&['short','essay'].includes(cType)&&(hasQuestionReferences(curQ)||hasQuestionReferences(nextQ))&&nextQ.compactTop){
      event.preventDefault();
      deps.ctx.toast?.('Câu đang gắn nguồn/dữ kiện; giữ nguyên ranh giới câu.');
      return focusSlot(next,'start');
     }
-    if((curQ.type||'mcq')===(nextQ.type||'mcq')&&['short','essay'].includes(curQ.type||'mcq')&&(hasQuestionSolutionOrGradingData(curQ)||hasQuestionSolutionOrGradingData(nextQ))&&nextQ.compactTop){
+    if(cType===nType&&['short','essay'].includes(cType)&&(hasQuestionSolutionOrGradingData(curQ)||hasQuestionSolutionOrGradingData(nextQ))&&nextQ.compactTop){
      event.preventDefault();
      deps.ctx.toast?.('Câu đang có lời giải, barem, đáp án, điểm hoặc ngữ liệu; giữ nguyên ranh giới để tránh mất dữ liệu.');
      return focusSlot(next,'start');

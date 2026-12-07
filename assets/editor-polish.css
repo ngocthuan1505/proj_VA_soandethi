@@ -8,7 +8,7 @@
 
   /* 1. Khoảng cách: nhịp 4px, nhóm nhỏ 8px, vùng nội dung 16px (giữ thoáng khi màn hình rộng). */
   .workspace .sidebar .notebook-sources {
-    padding: 12px 14px 16px;
+    padding: 10px 8px 14px;
   }
 
   .workspace .notebook-actions {
@@ -26,14 +26,14 @@
   }
 
   .workspace .notebook-source-row {
-    gap: 8px;
-    padding: 6px 8px;
+    gap: 6px;
+    padding: 6px 6px;
     margin-bottom: 4px;
   }
 
   .workspace .notebook-source-open {
-    gap: 8px;
-    padding: 4px 2px;
+    gap: 5px;
+    padding: 4px 0;
     min-height: 36px;
   }
 
@@ -67,15 +67,15 @@
     }
 
     .workspace .chat-compose {
-      padding: 10px 12px;
+      padding: 8px 10px;
     }
 
     .workspace .compose-box {
-      padding: 10px 12px;
+      padding: 8px 10px;
     }
 
     .workspace .compose-bottom {
-      gap: 8px;
+      gap: 4px;
     }
   }
 
@@ -95,13 +95,9 @@
     box-shadow: none;
   }
 
-  .workspace :is(.notebook-source-row, .notebook-source-menu button):hover {
+  .workspace .notebook-source-row:hover {
     background-color: var(--bg-hover);
     color: var(--ink-strong);
-  }
-
-  .workspace .notebook-source-menu button {
-    color: var(--ink);
   }
 
   .workspace .assistant-welcome h2 {
@@ -130,9 +126,20 @@
     stroke-width: 1.5;
   }
 
-  .workspace :is(.notebook-actions button, .notebook-source-menu button,
-    .notebook-source-tools, .notebook-source-tools label, .sidebar .tabs > button,
-    .notebook-search-input input, .prompt-library-trigger) {
+  .workspace .editor-toolbar .ico {
+    width: 15px;
+    height: 15px;
+    flex-basis: 15px;
+  }
+
+  .workspace .editor-toolbar .color-tools label svg.ico {
+    width: 18px;
+    height: 18px;
+    flex-basis: 18px;
+  }
+
+  .workspace :is(.notebook-actions button, .notebook-source-tools, .notebook-source-tools label,
+    .sidebar .tabs > button, .notebook-search-input input) {
     font: 400 14px/20px var(--font-ui);
   }
 
@@ -157,7 +164,7 @@
 
   .workspace .notebook-note-title {
     font: 600 22px/28px var(--font-ui);
-    padding: 12px 0;
+    padding: 10px 0;
   }
 
   .workspace .notebook-note footer,
@@ -168,25 +175,31 @@
     line-height: 20px;
   }
 
-  .workspace .suggestion-card small {
-    font-size: 13px;
-    line-height: 20px;
-  }
+  @media (min-width: 1100px) and (min-height: 760px) {
+    .workspace .prompt-library-trigger {
+      font: 400 14px/20px var(--font-ui);
+    }
 
-  .workspace .suggestion-card :is(b, strong) {
-    font-size: 14px;
-    line-height: 20px;
-    font-weight: 500;
-  }
+    .workspace .suggestion-card small {
+      font-size: 13px;
+      line-height: 20px;
+    }
 
-  .workspace .assistant-welcome h2 {
-    font-size: 22px;
-    line-height: 28px;
-  }
+    .workspace .suggestion-card :is(b, strong) {
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 500;
+    }
 
-  .workspace .assistant-welcome>p {
-    font-size: 14px;
-    line-height: 22px;
+    .workspace .assistant-welcome h2 {
+      font-size: 22px;
+      line-height: 28px;
+    }
+
+    .workspace .assistant-welcome>p {
+      font-size: 14px;
+      line-height: 22px;
+    }
   }
 
   .workspace .editor-toolbar :is(button, select, input) {
@@ -196,7 +209,7 @@
   .workspace .prompt-library-trigger {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
   }
 
   .workspace :is(.main-footer, [data-note-saving], .notebook-chat-count) {
@@ -285,6 +298,41 @@
     border-radius: 12px;
   }
 
+  .workspace .notebook-note-toolbar [data-note-style] {
+    max-width: 112px;
+    font-size: 14px;
+  }
+
+  .workspace .notebook-note-toolbar [data-note-command] b {
+    font-weight: 600;
+  }
+
+  .workspace .notebook-note-toolbar [data-note-command] i {
+    font-size: 18px;
+  }
+
+  .workspace .notebook-note-toolbar :is(.ico, .note-toolbar-icon) {
+    width: 18px;
+    height: 18px;
+  }
+
+  .workspace .notebook-note-title-row {
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .workspace .notebook-note footer {
+    padding-top: 8px;
+  }
+
+  .workspace .editor-toolbar button.tool {
+    border-radius: 8px;
+  }
+
+  .workspace .notebook-actions button {
+    border-radius: 12px;
+  }
+
   /* 8–9. Chuyển động chỉ phản hồi thao tác; giữ bề mặt đứng yên khi hover (0 !important). */
   html body:has(.workspace) header.top :is(button, summary),
   html body:has(.workspace) .workspace :is(button, summary, select) {
@@ -347,32 +395,5 @@
       transition: none;
       scale: none;
     }
-  }
-}
-
-/* Hai khung bên dùng chung kích thước và khoảng hở khi nằm cạnh trang giấy. */
-@media screen and (min-width: 1271px) {
-  .mach .workspace {
-    --workspace-side-width: clamp(320px, 23vw, 380px);
-    --sidebar-w: var(--workspace-side-width);
-    --assistant-w: var(--workspace-side-width);
-  }
-
-  .mach .workspace>aside.sidebar,
-  .mach .workspace>aside.assistant:not(.ux-expanded) {
-    margin: 8px;
-    border: 1px solid var(--line-strong);
-    border-radius: 20px;
-    align-self: stretch;
-    min-height: 0;
-    box-shadow: none;
-  }
-
-  .mach .workspace:has(.assistant.is-matrix-wide):not(.chat-hidden):not(.focus-mode):not(:has(.notebook-note)) {
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--assistant-w);
-  }
-
-  .mach .workspace.outline-collapsed:has(.assistant.is-matrix-wide):not(.chat-hidden):not(.focus-mode):not(:has(.notebook-note)) {
-    grid-template-columns: 0 minmax(0, 1fr) var(--assistant-w);
   }
 }

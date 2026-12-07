@@ -134,10 +134,13 @@ class OllamaProvider:
                     "minimum": 0,
                     "maximum": 3,
                 }
-            if job.sources:
-                output_format["$defs"]["Evidence"] = evidence_format(job.sources)
-                if len(job.sources) == 1:
+            citable_sources = [s for s in job.sources if s.sourceKind == "document_page"]
+            if citable_sources:
+                output_format["$defs"]["Evidence"] = evidence_format(citable_sources)
+                if len(citable_sources) == 1:
                     output_format["properties"]["evidence"]["maxItems"] = 2
+            else:
+                output_format["properties"]["evidence"]["maxItems"] = 0
             instruction = (
                 "Giải độc lập câu hỏi từ đề bài, phương án và nguồn. "
                 "Giữ questionId và questionVersion. Đặt uncertain=true khi chưa đủ căn cứ. "
@@ -157,7 +160,10 @@ class OllamaProvider:
         ]
         try:
             async with httpx.AsyncClient(
-                transport=self.transport, trust_env=False, follow_redirects=False, timeout=None
+                transport=self.transport,
+                trust_env=False,
+                follow_redirects=False,
+                timeout=httpx.Timeout(180.0, connect=5.0),
             ) as client:
                 async with client.stream(
                     "POST",

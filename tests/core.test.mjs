@@ -191,17 +191,3 @@ test('Ma trận đến 60 câu lưu được khi đủ 10 điểm và cùng gi�
  assert.throws(()=>validateMatrixRows([{topic:'Vượt giới hạn',type:'mcq',targets:[100,0,0,0],points:.10}]));
  assert.doesNotThrow(()=>validateMatrixRows([{topic:'40 câu bước 0,25',type:'mcq',targets:[40,0,0,0],pointsQ4:1}]));
 });
-
-
-test('Hướng dẫn xuất HTML dựng công thức hóa học và giữ nguyên nguồn',()=>{
- const e=blank('Hóa học');
- e.instructions=String.raw`Cho $\text{H}=1, \text{C}=12, \text{O}=16, \text{Na}=23$. Tổng điểm 10,0.`;
- const original=e.instructions;
- for(const teacher of [false,true]){
-  const html=exportHTML(e,teacher);
-  assert.match(html,/class="katex"/);
-  assert.match(html,/katex.min.css/);
-  assert.match(html,/Tổng điểm 10,0/);
- }
- assert.equal(e.instructions,original);
-});

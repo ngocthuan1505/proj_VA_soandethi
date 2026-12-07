@@ -10,15 +10,15 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import urlencode
 from xml.etree import ElementTree
 
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
-from mach_backend.local_documents import extract_text, pdf_pages
-from mach_backend.web_sources import _fetch, _PageText, public_url
+from mach_backend.local_documents import extract_text
+from mach_backend.web_sources import _fetch, _RSSBuilder, public_url, read_web
 
 MAX_SOURCE_CHARS = 100_000
 MAX_CAPTION_BYTES = 2 * 1024 * 1024
@@ -124,20 +124,28 @@ async def _read_youtube(raw_url: str, consent: bool) -> dict[str, Any]:
     if not isinstance(track, dict):
         raise HTTPException(422, "Phụ đề video YouTube không đúng định dạng.")
     safe_caption_url = _validate_youtube_caption_url(track.get("baseUrl"))
-    _, _, caption_body = await _fetch(safe_caption_url)
+    final_caption_url, _, caption_body = await _fetch(safe_caption_url)
+    if not _is_allowed_youtube_caption_host(final_caption_url.host or ""):
+        raise HTTPException(
+            400,
+            "Đường dẫn phụ đề YouTube không thuộc tên miền hợp lệ "
+            "(*.youtube.com / *.googlevideo.com).",
+        )
     if len(caption_body) > MAX_CAPTION_BYTES:
         raise HTTPException(413, "Tệp phụ đề YouTube vượt giới hạn kích thước cho phép (2 MB).")
-    lowered_head = caption_body[:4096].lower()
-    if b"<!doctype" in lowered_head or b"<!entity" in lowered_head:
-        raise HTTPException(422, "Phụ đề YouTube chứa khai báo XML không an toàn.")
     try:
-        root = ElementTree.fromstring(caption_body)
+        root = ElementTree.fromstring(
+            caption_body,
+            parser=ElementTree.XMLParser(target=_RSSBuilder()),
+        )
         text = "\n".join(
             " ".join("".join(node.itertext()).split())
             for node in root.iter()
             if node.tag.rsplit("}", 1)[-1] in {"text", "p"}
         )
-    except ElementTree.ParseError:
+    except ElementTree.ParseError as exc:
+        if "DTD" in str(exc):
+            raise HTTPException(422, "Phụ đề YouTube chứa khai báo XML không an toàn.") from None
         raise HTTPException(502, "Phụ đề YouTube trả định dạng chưa hỗ trợ.") from None
     text = text[:MAX_SOURCE_CHARS].strip()
     if not text:
@@ -153,14 +161,14 @@ async def _read_youtube(raw_url: str, consent: bool) -> dict[str, Any]:
 
 def _google_export(url: httpx.URL) -> tuple[str, str] | None:
     host = (url.host or "").casefold()
-    parts = [part for part in url.path.split("/") if part]
     if host not in {"docs.google.com", "drive.google.com"}:
         return None
-    if len(parts) >= 3 and parts[0] in {"document", "spreadsheets", "presentation"}:
-        if parts[1] != "d" or not re.fullmatch(r"[-\w]{8,200}", parts[2]):
-            return None
-        source_id = parts[2]
-        kind = parts[0]
+    doc_match = re.match(
+        r"^/(document|spreadsheets|presentation)(?:/u/\d+)?/d/([-\w]{8,200})(?:/|$)",
+        url.path,
+    )
+    if doc_match:
+        kind, source_id = doc_match.group(1), doc_match.group(2)
         if kind == "document":
             return (
                 f"https://docs.google.com/document/d/{source_id}/export?format=txt",
@@ -172,8 +180,14 @@ def _google_export(url: httpx.URL) -> tuple[str, str] | None:
                 "google_sheet",
             )
         raise HTTPException(415, "Google Slides chưa hỗ trợ nhập trực tiếp; hãy tải về dạng PDF.")
-    match = re.search(r"/(?:file|document)/d/([-\w]{8,200})", url.path)
-    source_id = match.group(1) if match else parse_qs(url.query).get("id", [""])[0]
+    parts = [part for part in url.path.split("/") if part]
+    if parts and parts[0] in {"document", "spreadsheets", "presentation"}:
+        return None
+    match = re.search(
+        r"/(?:(?:file|document)(?:/u/\d+)?|u/\d+)/d/([-\w]{8,200})",
+        url.path,
+    )
+    source_id = match.group(1) if match else url.params.get("id", "")
     if source_id and re.fullmatch(r"[-\w]{8,200}", str(source_id)):
         return (
             f"https://drive.google.com/uc?{urlencode({'export': 'download', 'id': source_id})}",
@@ -235,7 +249,6 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
             "pages": pages,
             "fetchedAt": datetime.now(UTC).isoformat(),
             "resolvedUrl": str(final_url),
-            "contentType": media_type,
         }
     suffix = Path(url.path).suffix.casefold()
     extension_map = {
@@ -247,19 +260,15 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
         ".csv": ".txt",
     }
     if suffix in extension_map:
-        final_url, content_type, body = await _fetch(url, max_body=50 * 1024 * 1024)
+        final_url, content_type, body = await _fetch(url)
         media_type = content_type.partition(";")[0].strip().casefold()
         if media_type in {"text/html", "application/xhtml+xml"}:
             raise HTTPException(415, "Link này dẫn tới trang web thay vì tệp tải xuống.")
-        extracted = (
-            {"pages": await asyncio.to_thread(pdf_pages, body, max_pages=600)}
-            if suffix == ".pdf"
-            else await asyncio.to_thread(
-                extract_text,
-                f"nguon{extension_map[suffix]}",
-                "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
-                keep_scan=True,
-            )
+        extracted = await asyncio.to_thread(
+            extract_text,
+            f"nguon{extension_map[suffix]}",
+            "data:application/octet-stream;base64," + base64.b64encode(body).decode("ascii"),
+            keep_scan=True,
         )
         pages = extracted["pages"]
         if not any(str(page.get("text", "")).strip() for page in pages):
@@ -271,39 +280,10 @@ async def read_notebook_source(raw_url: str, consent: bool) -> dict[str, Any]:
             "pages": pages,
             "fetchedAt": datetime.now(UTC).isoformat(),
             "resolvedUrl": str(final_url),
-            "contentType": media_type,
         }
-    final_url, content_type, body = await _fetch(url, max_body=50 * 1024 * 1024)
-    media_type = content_type.partition(";")[0].strip().casefold()
-    title = final_url.host or "Nguồn web"
-    if media_type == "application/pdf" or body.startswith(b"%PDF-"):
-        pages = await asyncio.to_thread(pdf_pages, body, max_pages=600)
-        if not any(str(page.get("text", "")).strip() for page in pages):
-            raise HTTPException(422, "Tệp chưa có lớp chữ đọc được; hãy OCR hoặc dán nội dung.")
-        return {
-            "url": str(final_url),
-            "title": Path(final_url.path).name or title,
-            "sourceType": "web_file",
-            "contentType": "application/pdf",
-            "pages": pages,
-            "fetchedAt": datetime.now(UTC).isoformat(),
-        }
-    text = httpx.Response(200, headers={"content-type": content_type}, content=body).text
-    if media_type in {"text/html", "application/xhtml+xml"}:
-        page = _PageText()
-        page.feed(text)
-        title = " ".join("".join(page.title).split()) or title
-        text = "\n".join(" ".join(line.split()) for line in "".join(page.text).splitlines())
-    elif media_type not in {"text/plain", "text/markdown"}:
-        raise HTTPException(415, "Nguồn chưa có định dạng văn bản hoặc PDF đọc được.")
-    text = text[:MAX_SOURCE_CHARS].strip()
-    if not text:
-        raise HTTPException(422, "Nguồn chưa có nội dung đọc được.")
+    data = await read_web(str(url), consent)
     return {
-        "url": str(final_url),
-        "title": title,
-        "text": text,
+        **data,
         "sourceType": "web",
-        "pages": [{"number": 1, "title": title, "text": text}],
-        "fetchedAt": datetime.now(UTC).isoformat(),
+        "pages": [{"number": 1, "title": data["title"], "text": data["text"]}],
     }

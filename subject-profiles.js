@@ -24,24 +24,71 @@ export function intentOf(text,scopes=[]){const s=plain(text).trim();
  if(edit||/(?:tao|soan|viet|lam)\s+(?:lai\s+)?(?:cau|bai)\s*\d+/.test(s)||/(?:ap dung|dua vao|chen vao|dung (?:cau|bai|de xuat) (?:do|nay|vua))/.test(s)||scopes.length&&/(?:cho|tao|lam)\s+(?:(?:tui|toi|minh)\s+)?(?:1|mot)?\s*(?:cau|bai)(?: hoi)?\s+(?:moi|khac)/.test(s))return 'edit';return 'chat';}
 function formatsFor(text,count,type){const found=[...text.matchAll(/(\d{1,2})\s*(?:(?:cau|bai)\s*)?(trac nghiem|dung(?:-|\s*)sai|tra loi ngan|tu luan)/g)];const toType=name=>name.startsWith('trac')?'mcq':name.startsWith('dung')?'truefalse':name.startsWith('tra loi')?'short':'essay';if(found.length>1)return found.flatMap(m=>Array(Number(m[1])).fill(toType(m[2])));if(/trac nghiem/.test(text)&&/tu luan/.test(text))return Array.from({length:count},(_,i)=>i<Math.ceil(count*.6)?'mcq':'essay');return Array(count).fill(type);}
 function allocatePlanPoints(types){const n=types.length;if(n<1||n>MAX_MATRIX_QUESTIONS)throw Error(`Mỗi lần soạn từ 1 đến ${MAX_MATRIX_QUESTIONS} câu/bài. Chia ma trận lớn thành nhiều phần nhé.`);const scale=n>40?20:4,totalUnits=10*scale;if(new Set(types).size===1)return types.map((_,i)=>Number(((Math.floor(totalUnits/n)+(i<totalUnits%n?1:0))/scale).toFixed(2)));const weights=types.map(t=>t==='essay'?4:t==='truefalse'?2:1),total=weights.reduce((a,b)=>a+b,0),shares=weights.map(w=>(totalUnits-n)*w/total),units=shares.map(v=>Math.floor(v)+1);const order=shares.map((v,i)=>({i,f:v-Math.floor(v)})).sort((a,b)=>b.f-a.f||a.i-b.i);for(let spare=totalUnits-units.reduce((a,b)=>a+b,0),j=0;j<spare;j++)units[order[j].i]++;return units.map(x=>Number((x/scale).toFixed(2)));}
-export function makePlan(text,exam={},pending=null){
- const primary=plain(text),s=primary+' '+plain(pending?.request||''),aliases=[[/\bvat li\b|\b(?:mon|de|soan)\s+ly\b|^ly\b/,'Vật lí'],[/\bhoa hoc\b|\b(?:mon|de|soan)\s+hoa\b|^hoa\b/,'Hoá học'],[/\bsinh hoc\b|\b(?:mon|de|soan)\s+sinh\b|^sinh\b/,'Sinh học'],[/\b(?:mon|de|soan)\s+anh\b|^anh\b/,'Tiếng Anh'],[/\b(?:mon|de|soan)\s+van\b|^van\b/,'Ngữ văn']];
- const subject=Object.keys(SUBJECT_PROFILES).find(n=>primary.includes(plain(n)))||aliases.find(([re])=>re.test(primary))?.[1]||Object.keys(SUBJECT_PROFILES).find(n=>s.includes(plain(n)))||exam.subject||'Toán';
+function detectRequestSubject(plainText,allowShortAliases=false){
+ const s=String(plainText||'').replace(/\s+/g,' ').trim();
+ if(!s)return '';
+ const hoaScrubbed=s.replace(/\b(?:minh|chuyen|van|hang|bien|phan|tieu|so)\s+hoa\b/g,' ');
+ const vanScrubbed=s.replace(/\bvan\s+hoa\b/g,' ');
+ const sinhScrubbed=s.replace(/\b(?:tuyen|hoc)\s+sinh\b/g,' ');
+ const toanScrubbed=s.replace(/\bbai\s+toan\b/g,' ');
+ const rules=[
+  [/\bkhoa\s*hoc\s*tu\s*nhien\b|\bkhtn\b/,'Khoa học tự nhiên'],
+  [/\bkhoa\s*hoc\s*may\s*tinh\b|\btin\s*hoc\b/,'Tin học'],
+  [/\bgiao\s*duc\s*kinh\s*te\s*(?:va\s*)?phap\s*luat\b|\bkinh\s*te\s*(?:va\s*)?phap\s*luat\b|\bgdkt\s*&?\s*pl\b|\bktpl\b/,'Giáo dục kinh tế và pháp luật'],
+  [/\blich\s*su\s*(?:va|&)\s*dia\s*li\b/,'Lịch sử và Địa lí'],
+  [/\bcong\s*nghe\b/,'Công nghệ'],
+  [/\bvat\s*li\b/,'Vật lí'],
+  [/\bhoa\s*hoc\b/,'Hoá học'],
+  [/\bsinh\s*hoc\b/,'Sinh học'],
+  [/\blich\s*su\b/,'Lịch sử'],
+  [/\bdia\s*li\b/,'Địa lí'],
+  [/\btieng\s*anh\b|\benglish\b/,'Tiếng Anh'],
+  [/\btieng\s*viet\b/,'Tiếng Việt'],
+  [/\bngu\s*van\b|\bvan\s*hoc\b/,'Ngữ văn'],
+  [/\bgdcd\b|\bgiao\s*duc\s*cong\s*dan\b/,'GDCD'],
+  [/\b(?:mon|de|soan)\s+hoa\b|\bhoa\s*(?:lop\s*)?(?:1[0-2]|[89])\b/,'Hoá học',hoaScrubbed],
+  ...(allowShortAliases?[
+   [/\b(?:mon|de|soan)\s+li\b|^li\b/,'Vật lí'],
+   [/^hoa\b/,'Hoá học',hoaScrubbed],
+   [/\b(?:mon|de|soan)\s+sinh\b|^sinh\b/,'Sinh học',sinhScrubbed],
+   [/\b(?:mon|de|soan)\s+anh\b|^anh\b/,'Tiếng Anh'],
+   [/\b(?:mon|de|soan)\s+van\b|^van\b/,'Ngữ văn',vanScrubbed],
+  ]:[]),
+  [/\btoan(?:\s*hoc)?\b/,'Toán',toanScrubbed],
+ ];
+ for(const [re,subject,target]of rules){
+  if(re.test(target??s))return subject;
+ }
+ return '';
+}
+function extractRequestCount(plainText){
+ for(const m of String(plainText||'').matchAll(/(\d{1,2})\s*(cau|bai)\b(?:\s*(kiem\s*tra|thi|danh\s*gia))?/g)){
+  if(m[2]==='bai'&&m[3])continue;
+  return m[1];
+ }
+ return '';
+}
+export function makePlan(text='',exam={},pending=null){
+ const safeExam=exam&&typeof exam==='object'?exam:{};
+ const primary=plain(text),s=primary+' '+plain(pending?.request||'');
+ const subject=detectRequestSubject(primary,true)||detectRequestSubject(s,true)||safeExam.subject||'Toán';
  const defaultGrade=THPT_DEFAULT_SUBJECTS.has(subjectScopeKey(subject))?'10':'9';
- const grade=(s.match(/lop\s*(\d{1,2})/)||[])[1]||(s.match(/toan\s*(\d{1,2})/)||[])[1]||exam.grade||defaultGrade,periodText=/tuyen sinh|vao lop|giua|cuoi|hk/.test(primary)?primary:s;
+ const grade=(s.match(/\blop\s*(1[0-2]|[1-9])\b/)||[])[1]||(s.match(/\btoan\s*(1[0-2]|[1-9])\b/)||[])[1]||safeExam.grade||defaultGrade,periodText=/tuyen sinh|vao lop|giua|cuoi|hk/.test(primary)?primary:s;
  const period=/tuyen sinh|vao lop 10/.test(periodText)?'Tuyển sinh vào lớp 10':/giua/.test(periodText)?'Giữa kỳ':/hk\s*1|hoc ky\s*i\b|cuoi ky\s*1/.test(periodText)?'Cuối học kỳ I':/cuoi|hk\s*2/.test(periodText)?'Cuối học kỳ II':null;
  if(!period&&!pending)return {kind:'clarify',request:text,message:'Bạn muốn đề giữa kỳ, cuối kỳ hay tuyển sinh? Có thể cho biết thêm dạng câu hỏi và thời gian làm bài; phần chưa nêu mình sẽ chọn mặc định phù hợp.'};
- const count=Math.max(1,Number((s.match(/(\d{1,2})\s*(?:bai|cau)/)||[])[1])||5),minutes=Math.min(300,Math.max(15,Number((s.match(/(\d{2,3})\s*phut/)||[])[1])||(/tuyen sinh/.test(periodText)?120:90))),formatText=/trac nghiem|dung(?:-|\s*)sai|tra loi ngan|tu luan/.test(primary)?primary:s;
+ const count=Math.max(1,Number(extractRequestCount(s))||5),minutes=Math.min(300,Math.max(15,Number((s.match(/(\d{2,3})\s*phut/)||[])[1])||(/tuyen sinh/.test(periodText)?120:90))),formatText=/trac nghiem|dung(?:-|\s*)sai|tra loi ngan|tu luan/.test(primary)?primary:s;
  const type=/dung(?:-|\s*)sai/.test(formatText)?'truefalse':/tra loi ngan/.test(formatText)?'short':/trac nghiem/.test(formatText)&&!/tu luan/.test(formatText)?'mcq':'essay',types=formatsFor(formatText,count,type),points=allocatePlanPoints(types),profile=profileFor(subject);
  const slots=types.map((type,i)=>({id:randomUUID(),index:i+1,type,points:points[i],topic:profile.topics[i%profile.topics.length],level:i<2?0:i<types.length-1?1:2,figure:subject==='Toán'&&types.length>=4&&profile.topics[i%profile.topics.length]==='Hình học phẳng'}));
  const names={essay:'tự luận',mcq:'trắc nghiệm',truefalse:'đúng–sai',short:'trả lời ngắn'},summary=[...new Set(types)].map(t=>types.filter(v=>v===t).length+' '+names[t]).join(', ');
  return {kind:'plan',id:randomUUID(),subject,grade,period:period||'Tuyển sinh vào lớp 10',minutes,title:'Đề '+(period||'tuyển sinh vào lớp 10')+' — '+subject+' '+grade,slots,totalPoints:10,request:(pending?.request||'')+' '+text,message:'Mình đề xuất '+summary+', tổng 10 điểm, '+minutes+' phút. Bạn đồng ý để mình viết trực tiếp vào đề chứ?'};
 }
 
-export function examRequestDefaults(text,exam){
- text=text.normalize('NFC');
- const grade=text.match(/lớp\s*(1[0-2]|[1-9])(?!\d)/iu)?.[1]||exam.grade;
- const subject=['Toán','Vật lí','Vật lý','Hóa học','Hoá học','Sinh học','Ngữ văn','Tiếng Anh','Lịch sử','Địa lí','Địa lý','Tin học'].find(name=>text.toLocaleLowerCase().includes(name.toLocaleLowerCase()))||exam.subject;
- const types=/(?:chỉ|toàn bộ|100%)\s*(?:câu\s*)?tự luận/iu.test(text)?'essay':/(?:chỉ|toàn bộ|100%)\s*(?:câu\s*)?trắc nghiệm/iu.test(text)?'mcq':'';
- return {grade,subject,term:/k[ìỳ]\s*(?:ii|2)(?!\w)/iu.test(text)?'cuối học kì II':/k[ìỳ]\s*(?:i|1)(?!\w)/iu.test(text)?'cuối học kì I':'cuối kì (chưa nêu học kì)',count:text.match(/(\d+)\s*(?:câu|bài)/iu)?.[1]||'',minutes:text.match(/(\d+)\s*phút/iu)?.[1]||'',types};
+export function examRequestDefaults(text='',exam={}){
+ const src=String(text??'').normalize('NFC'),safeExam=exam&&typeof exam==='object'?exam:{};
+ const plainSrc=plain(src);
+ const grade=src.match(/lớp\s*(1[0-2]|[1-9])(?!\d)/iu)?.[1]||safeExam.grade||'';
+ const subject=detectRequestSubject(plainSrc,false)||safeExam.subject||'';
+ const types=/(?:chỉ|toàn bộ|100%)\s*(?:câu\s*)?tự luận/iu.test(src)?'essay':/(?:chỉ|toàn bộ|100%)\s*(?:câu\s*)?trắc nghiệm/iu.test(src)?'mcq':'';
+ const count=extractRequestCount(plainSrc);
+ return {grade,subject,term:/k[ìỳ]\s*(?:ii|2)(?!\w)/iu.test(src)?'cuối học kì II':/k[ìỳ]\s*(?:i|1)(?!\w)/iu.test(src)?'cuối học kì I':'cuối kì (chưa nêu học kì)',count,minutes:src.match(/(\d+)\s*phút/iu)?.[1]||'',types};
 }

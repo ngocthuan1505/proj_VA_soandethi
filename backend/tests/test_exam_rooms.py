@@ -1100,8 +1100,8 @@ def test_local_workspace_serves_exam_room_html_only_among_assets_html(tmp_path: 
     with TestClient(create_app(tmp_path)) as client:
         for retired_ui in ("/assets/exam-room.html", "/assets/exam-room.js", "/exam-rooms.js"):
             redirect = client.get(retired_ui, follow_redirects=False)
-            assert redirect.status_code == 410
-            assert "gỡ" in redirect.text or "không còn" in redirect.text
+            assert redirect.status_code == 303
+            assert redirect.headers["location"] == "/#home"
         rooms_api = client.get("/api/rooms")
         assert rooms_api.status_code == 410
         assert rooms_api.json()["code"] == "feature_removed"

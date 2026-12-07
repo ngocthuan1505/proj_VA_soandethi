@@ -16,6 +16,85 @@ const GRADING_STATUS_LABELS = {
   needs_manual: 'Đang chờ giáo viên chấm tự luận',
   graded: 'Đã chấm hoàn tất',
 };
+const QTYPE_ALIASES = {
+  mcq: 'mcq',
+  multiple_choice: 'mcq',
+  multiplechoice: 'mcq',
+  trac_nghiem: 'mcq',
+  tracnghiem: 'mcq',
+  tn: 'mcq',
+  single_choice: 'mcq',
+  singlechoice: 'mcq',
+  choice: 'mcq',
+  abcd: 'mcq',
+  truefalse: 'truefalse',
+  true_false: 'truefalse',
+  tf: 'truefalse',
+  dung_sai: 'truefalse',
+  dungsai: 'truefalse',
+  ds: 'truefalse',
+  short: 'short',
+  short_answer: 'short',
+  shortanswer: 'short',
+  tra_loi_ngan: 'short',
+  traloingan: 'short',
+  tln: 'short',
+  numeric: 'short',
+  fill: 'short',
+  essay: 'essay',
+  tu_luan: 'essay',
+  tuluan: 'essay',
+  tl: 'essay',
+  open: 'essay',
+  long: 'essay',
+};
+
+function normalizeQuestionType(raw) {
+  const folded = String(raw || '')
+    .normalize('NFC')
+    .trim()
+    .replace(/[đĐ]/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\s/\-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!folded) return 'mcq';
+  if (QTYPE_ALIASES[folded]) return QTYPE_ALIASES[folded];
+  const compact = folded.replace(/_/g, '');
+  return QTYPE_ALIASES[compact] || 'mcq';
+}
+
+function escapeSelectorAttr(value) {
+  const str = String(value ?? '');
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(str);
+  }
+  return str.replace(/(["\\\n\r\f])/g, '\\$1');
+}
+
+function safeImageSrc(raw) {
+  const src = String(raw || '').trim();
+  if (!src || /[\x00-\x1f\x7f]/.test(src)) return '';
+  if (/^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)) {
+    return src;
+  }
+  if (
+    src.startsWith('/') &&
+    !src.startsWith('//') &&
+    !src.startsWith('/\\') &&
+    !/\\/.test(src) &&
+    !/(?:^|\/)\.\.(?:\/|$)/.test(src)
+  ) {
+    return src;
+  }
+  return '';
+}
+
+function safeLinkHref(raw) {
+  const href = String(raw || '').trim();
+  return /^https?:\/\//i.test(href) ? href : '';
+}
 
 const appState = {
   screen: 'loading', // 'lookup' | 'join' | 'exam' | 'result'
@@ -220,31 +299,135 @@ async function apiFetch(path, { method = 'GET', body, token } = {}) {
   return data;
 }
 
+function nodePlainText(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(nodePlainText).join('');
+  if (typeof node !== 'object') return '';
+  if (node.type === 'text') return String(node.text || '');
+  if (node.type === 'hardBreak') return '\n';
+  if (node.type === 'math' || node.type === 'inlineMath' || node.type === 'mathInline') {
+    const latex = String(node.attrs?.latex || node.latex || node.text || '').trim();
+    return latex ? (node.attrs?.display ? `$$${latex}$$` : `$${latex}$`) : '';
+  }
+  const inner = Array.isArray(node.content) ? node.content.map(nodePlainText).join('') : '';
+  if (['paragraph', 'codeBlock', 'heading', 'blockquote', 'listItem'].includes(node.type)) {
+    return `${inner}\n`;
+  }
+  return inner;
+}
+
+function renderInlineCodeSegmentsHTML(segment) {
+  const src = String(segment ?? '');
+  let out = '';
+  let last = 0;
+  const re = /`([^`\n]+)`/g;
+  let match;
+  while ((match = re.exec(src)) !== null) {
+    if (match.index > last) {
+      out += esc(src.slice(last, match.index)).replace(/\n/g, '<br>');
+    }
+    out += `<code class="sr-inline-code">${esc(match[1])}</code>`;
+    last = re.lastIndex;
+  }
+  if (last < src.length) {
+    out += esc(src.slice(last)).replace(/\n/g, '<br>');
+  }
+  return out;
+}
+
+function renderPlainTextWithCodeHTML(text) {
+  const src = String(text ?? '');
+  if (!src) return '';
+  let out = '';
+  let last = 0;
+  const fenceRe = /```(?:[a-zA-Z0-9_+-]+)?\n?([\s\S]*?)```/g;
+  let match;
+  while ((match = fenceRe.exec(src)) !== null) {
+    if (match.index > last) {
+      out += renderInlineCodeSegmentsHTML(src.slice(last, match.index));
+    }
+    const codeBody = String(match[1] || '').replace(/\n$/, '');
+    out += `<pre class="sr-code-block"><code>${esc(codeBody)}</code></pre>`;
+    last = fenceRe.lastIndex;
+  }
+  if (last < src.length) {
+    out += renderInlineCodeSegmentsHTML(src.slice(last));
+  }
+  return out;
+}
+
+function renderSpanAttrsHTML(attrs) {
+  if (!attrs || typeof attrs !== 'object') return '';
+  let out = '';
+  const colspan = Number(attrs.colspan);
+  const rowspan = Number(attrs.rowspan);
+  if (Number.isInteger(colspan) && colspan > 1) out += ` colspan="${colspan}"`;
+  if (Number.isInteger(rowspan) && rowspan > 1) out += ` rowspan="${rowspan}"`;
+  return out;
+}
+
 function renderRunHTML(node) {
   if (!node || typeof node !== 'object') return '';
   if (node.type === 'hardBreak') return '<br>';
-  if (node.type === 'math' || node.type === 'inlineMath') {
-    const latex = node.attrs?.latex || node.text || '';
-    return `$${esc(latex)}$`;
+  if (node.type === 'horizontalRule') return '<hr style="border:none;border-top:1px solid #d5e2ef;margin:8px 0;">';
+  if (node.type === 'math' || node.type === 'inlineMath' || node.type === 'mathInline') {
+    const latex = String(node.attrs?.latex || node.latex || node.text || '').trim();
+    if (!latex) return '';
+    return node.attrs?.display ? `$$${esc(latex)}$$` : `$${esc(latex)}$`;
+  }
+  if (node.type === 'image') {
+    const src = safeImageSrc(node.attrs?.src || node.attrs?.data || node.src || '');
+    if (!src) return '';
+    const alt = esc(node.attrs?.alt || node.attrs?.caption || '');
+    return `<img src="${esc(src)}" alt="${alt}" style="max-width:100%;height:auto;border-radius:8px;margin:4px 0;">`;
+  }
+  if (node.type === 'codeBlock') {
+    const codeTxt = nodePlainText(node).replace(/\n$/, '');
+    return `<pre class="sr-code-block"><code>${esc(codeTxt)}</code></pre>`;
   }
   if (node.type === 'text') {
     let out = esc(node.text || '');
     const marks = Array.isArray(node.marks) ? node.marks : [];
+    const hasCode = marks.some((m) => (typeof m === 'string' ? m : m?.type) === 'code');
+    if (hasCode) {
+      out = `<code class="sr-inline-code">${out}</code>`;
+    }
+    let linkHref = '';
     for (const m of marks) {
       const mType = typeof m === 'string' ? m : m?.type;
+      if (mType === 'code') continue;
       if (mType === 'bold' || mType === 'strong') out = `<strong>${out}</strong>`;
       else if (mType === 'italic' || mType === 'em') out = `<em>${out}</em>`;
       else if (mType === 'underline') out = `<u>${out}</u>`;
+      else if (mType === 'strike') out = `<s>${out}</s>`;
       else if (mType === 'superscript') out = `<sup>${out}</sup>`;
       else if (mType === 'subscript') out = `<sub>${out}</sub>`;
+      else if (mType === 'link') {
+        linkHref = safeLinkHref(m?.attrs?.href || m?.href || '');
+      }
+    }
+    if (linkHref) {
+      out = `<a href="${esc(linkHref)}" target="_blank" rel="noopener noreferrer">${out}</a>`;
     }
     return out;
   }
   const inner = Array.isArray(node.content) ? node.content.map(renderRunHTML).join('') : '';
   if (node.type === 'paragraph') return `<p style="margin:0 0 6px;">${inner}</p>`;
+  if (node.type === 'heading') {
+    const lvl = Math.min(6, Math.max(1, Number(node.attrs?.level) || 3));
+    return `<h${lvl} style="margin:8px 0 4px;">${inner}</h${lvl}>`;
+  }
+  if (node.type === 'blockquote') {
+    return `<blockquote style="margin:6px 0;padding:4px 10px;border-left:3px solid #cbd5e1;color:#334155;">${inner}</blockquote>`;
+  }
   if (node.type === 'bulletList') return `<ul style="margin:4px 0 8px 18px;">${inner}</ul>`;
   if (node.type === 'orderedList') return `<ol style="margin:4px 0 8px 18px;">${inner}</ol>`;
   if (node.type === 'listItem') return `<li>${inner}</li>`;
+  if (node.type === 'table') return `<div class="sr-scroll-box"><table class="sr-table">${inner}</table></div>`;
+  if (node.type === 'tableRow') return `<tr>${inner}</tr>`;
+  if (node.type === 'tableHeader') return `<th${renderSpanAttrsHTML(node.attrs)}>${inner}</th>`;
+  if (node.type === 'tableCell') return `<td${renderSpanAttrsHTML(node.attrs)}>${inner}</td>`;
   return inner;
 }
 
@@ -293,7 +476,8 @@ export function stripTrueFalseOptionPrefix(stmt, richDoc = null) {
 function renderRichContent(text, richDoc) {
   if (richDoc && typeof richDoc === 'object') {
     if (Array.isArray(richDoc.content)) {
-      return renderRunHTML(richDoc);
+      const rendered = renderRunHTML(richDoc);
+      if (rendered) return rendered;
     }
     if (Array.isArray(richDoc.blocks)) {
       return richDoc.blocks
@@ -303,9 +487,11 @@ function renderRichContent(text, richDoc) {
               .map((r) => {
                 if (r.latex) return `$${esc(r.latex)}$`;
                 let out = esc(r.text || '');
+                if (r.code) return `<code class="sr-inline-code">${out}</code>`;
                 if (r.bold) out = `<strong>${out}</strong>`;
                 if (r.italic) out = `<em>${out}</em>`;
                 if (r.underline) out = `<u>${out}</u>`;
+                if (r.strike) out = `<s>${out}</s>`;
                 return out;
               })
               .join('')}</p>`;
@@ -315,7 +501,7 @@ function renderRichContent(text, richDoc) {
         .join('');
     }
   }
-  return esc(text || '').replace(/\n/g, '<br>');
+  return renderPlainTextWithCodeHTML(text || '');
 }
 
 function renderDataChartSVG(data) {
@@ -394,12 +580,21 @@ function initAudioEntries() {
       error: '',
     };
   };
-  seed(appState.exam?.audio);
+  const seedOneOrMany = (raw) => {
+    if (Array.isArray(raw)) {
+      raw.forEach(seed);
+    } else {
+      seed(raw);
+    }
+  };
+  seedOneOrMany(appState.exam?.audio);
   for (const q of appState.exam?.questions || []) {
-    seed(q?.audio);
+    seedOneOrMany(q?.audio);
+    seedOneOrMany(q?.passageAudio);
   }
   for (const p of getPassagesMap().values()) {
-    seed(p?.audio);
+    seedOneOrMany(p?.audio);
+    seedOneOrMany(p?.passageAudio);
   }
 }
 
@@ -469,12 +664,34 @@ export function renderAudioCardHTML(aud) {
   `;
 }
 
+function cleanChoiceGroup(raw) {
+  const text = String(raw || '')
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  const folded = text
+    .replace(/[đĐ]/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (
+    folded === 'phan chung' ||
+    folded === 'noi dung chung' ||
+    folded === 'bat buoc' ||
+    folded === 'common'
+  ) {
+    return '';
+  }
+  return text;
+}
+
 function getQuestionChoiceGroup(q) {
-  return String(q?.choiceGroup || q?.track || '').trim();
+  return cleanChoiceGroup(q?.choiceGroup || q?.track || '');
 }
 
 export function formatChoiceGroupLabel(grp) {
-  const clean = String(grp || '').trim();
+  const clean = cleanChoiceGroup(grp);
   if (!clean) return 'Phần chung';
   if (/^(?:tự\s*chọn|nhánh|hướng|phần)\b/i.test(clean)) return clean;
   return `Tự chọn ${clean}`;
@@ -485,8 +702,9 @@ function getExamChoiceGroups(questions) {
   const seen = new Set();
   for (const q of questions || []) {
     const grp = getQuestionChoiceGroup(q);
-    if (grp && !seen.has(grp)) {
-      seen.add(grp);
+    const key = grp.toLowerCase();
+    if (grp && !seen.has(key)) {
+      seen.add(key);
       groups.push(grp);
     }
   }
@@ -495,16 +713,27 @@ function getExamChoiceGroups(questions) {
 
 function isAnswerValueNonEmpty(val, qtype = '') {
   if (val === null || val === undefined) return false;
-  if (qtype === 'mcq' || typeof val === 'number') return Number.isInteger(val);
-  if (qtype === 'truefalse' || Array.isArray(val)) {
+  const normType = qtype ? normalizeQuestionType(qtype) : '';
+  if (normType === 'mcq') {
+    return typeof val === 'number' && Number.isInteger(val) && val >= 0;
+  }
+  if (normType === 'truefalse' || Array.isArray(val)) {
     return Array.isArray(val) && val.some((x) => x === true || x === false);
+  }
+  if (normType === 'short') {
+    if (typeof val === 'number') return Number.isFinite(val);
+    if (typeof val === 'string') return val.trim().length > 0;
+    return false;
+  }
+  if (typeof val === 'number') {
+    return Number.isInteger(val) ? val >= 0 : Number.isFinite(val);
   }
   if (typeof val === 'string') return val.trim().length > 0;
   return true;
 }
 
 function isQuestionAnswered(q) {
-  return isAnswerValueNonEmpty(appState.answers[q.id], q.type);
+  return isAnswerValueNonEmpty(appState.answers[q.id], normalizeQuestionType(q.type));
 }
 
 function countLocalAnswered() {
@@ -515,28 +744,69 @@ function countLocalAnswered() {
   return Object.values(appState.answers || {}).filter((v) => isAnswerValueNonEmpty(v)).length;
 }
 
+function renderTableCellContentHTML(cell) {
+  if (cell === null || cell === undefined) return '';
+  if (typeof cell !== 'object') return renderRichContent(String(cell), null);
+  const chunks = [];
+  const rawImg = cell.data || cell.src;
+  if (rawImg) {
+    const safeSrc = safeImageSrc(rawImg);
+    if (safeSrc) {
+      chunks.push(
+        `<figure class="sr-img-wrap" style="margin:2px 0;"><img src="${esc(safeSrc)}" alt="${esc(cell.caption || '')}">${
+          cell.caption ? `<figcaption class="sr-muted" style="margin-top:2px;">${esc(cell.caption)}</figcaption>` : ''
+        }</figure>`,
+      );
+    } else if (cell.caption) {
+      chunks.push(esc(cell.caption));
+    }
+  }
+  if (cell.doc && typeof cell.doc === 'object') {
+    chunks.push(renderRichContent(cell.text ?? '', cell.doc));
+  } else if (cell.text !== undefined && cell.text !== null) {
+    chunks.push(renderRichContent(String(cell.text), null));
+  } else if (Array.isArray(cell.content) || Array.isArray(cell.blocks)) {
+    chunks.push(renderRichContent('', cell));
+  } else if (!rawImg && cell.caption) {
+    chunks.push(renderRichContent(String(cell.caption), null));
+  }
+  return chunks.join('');
+}
+
+function renderAudioListHTML(rawAudio) {
+  const list = Array.isArray(rawAudio) ? rawAudio : rawAudio ? [rawAudio] : [];
+  return list
+    .filter((item) => item && typeof item === 'object' && item.fileId)
+    .map((item) => renderAudioCardHTML(item))
+    .join('');
+}
+
 function renderQuestionMediaHTML(q, passageMap) {
   const parts = [];
   if (q.passageId && passageMap.has(String(q.passageId))) {
     const p = passageMap.get(String(q.passageId));
+    const pAudioHtml = renderAudioListHTML(p.audio || p.passageAudio);
     parts.push(`
       <div class="sr-passage-box">
         ${p.title ? `<div style="font-weight:700;color:var(--sr-brand-dark, var(--sr-teal-dark, #0b3a63));margin-bottom:4px;">${esc(p.title)}</div>` : ''}
-        <div>${renderRichContent(p.text || p.passageText || '', p.richDoc)}</div>
-        ${p.audio ? `<div style="margin-top:10px;">${renderAudioCardHTML(p.audio)}</div>` : ''}
+        <div>${renderRichContent(p.text || p.passageText || '', p.richDoc || p.passageRichDoc)}</div>
+        ${pAudioHtml ? `<div style="margin-top:10px;">${pAudioHtml}</div>` : ''}
       </div>
     `);
-  } else if (q.passageText) {
+  } else if (q.passageText || q.passageRichDoc || q.passageAudio) {
+    const qPassageAudioHtml = renderAudioListHTML(q.passageAudio);
     parts.push(`
       <div class="sr-passage-box">
         ${q.passageTitle ? `<div style="font-weight:700;color:var(--sr-brand-dark, var(--sr-teal-dark, #0b3a63));margin-bottom:4px;">${esc(q.passageTitle)}</div>` : ''}
-        <div>${esc(q.passageText).replace(/\n/g, '<br>')}</div>
+        ${q.passageText || q.passageRichDoc ? `<div>${renderRichContent(q.passageText || '', q.passageRichDoc || null)}</div>` : ''}
+        ${qPassageAudioHtml ? `<div style="margin-top:10px;">${qPassageAudioHtml}</div>` : ''}
       </div>
     `);
   }
 
-  if (q.audio) {
-    parts.push(renderAudioCardHTML(q.audio));
+  const audioHtml = renderAudioListHTML(q.audio);
+  if (audioHtml) {
+    parts.push(audioHtml);
   }
 
   if (q.dataLinked && Array.isArray(appState.exam?.data) && appState.exam.data.length) {
@@ -579,9 +849,9 @@ function renderQuestionMediaHTML(q, passageMap) {
               <table class="sr-table">
                 ${rows
                   .map((r, rIdx) => {
-                    const cells = Array.isArray(r) ? r : [];
+                    const cells = Array.isArray(r) ? r : Array.isArray(r?.cells) ? r.cells : [];
                     const tag = rIdx === 0 ? 'th' : 'td';
-                    return `<tr>${cells.map((c) => `<${tag}>${esc(c)}</${tag}>`).join('')}</tr>`;
+                    return `<tr>${cells.map((c) => `<${tag}>${renderTableCellContentHTML(c)}</${tag}>`).join('')}</tr>`;
                   })
                   .join('')}
               </table>
@@ -596,8 +866,8 @@ function renderQuestionMediaHTML(q, passageMap) {
     parts.push(
       q.images
         .map((img) => {
-          const src = String(img?.data || img?.src || '');
-          if (!src.startsWith('data:image/') && !src.startsWith('/assets/')) return '';
+          const src = safeImageSrc(img?.data || img?.src || '');
+          if (!src) return '';
           return `
             <figure class="sr-img-wrap" style="margin:4px 0;">
               <img src="${esc(src)}" alt="${esc(img?.caption || 'Hình minh họa câu hỏi')}">
@@ -614,8 +884,9 @@ function renderQuestionMediaHTML(q, passageMap) {
 
 function renderQuestionInputHTML(q) {
   const ans = appState.answers[q.id];
+  const qtype = normalizeQuestionType(q.type);
 
-  if (q.type === 'mcq') {
+  if (qtype === 'mcq') {
     const opts = Array.isArray(q.options) ? q.options : [];
     const docs = Array.isArray(q.optionDocs) ? q.optionDocs : [];
     return `
@@ -636,7 +907,7 @@ function renderQuestionInputHTML(q) {
     `;
   }
 
-  if (q.type === 'truefalse') {
+  if (qtype === 'truefalse') {
     const opts = Array.isArray(q.options) ? q.options : ['', '', '', ''];
     const docs = Array.isArray(q.optionDocs) ? q.optionDocs : [];
     const cur = Array.isArray(ans) ? ans : [null, null, null, null];
@@ -662,8 +933,13 @@ function renderQuestionInputHTML(q) {
     `;
   }
 
-  if (q.type === 'short') {
-    const curStr = typeof ans === 'string' ? ans : '';
+  if (qtype === 'short') {
+    const curStr =
+      typeof ans === 'string'
+        ? ans
+        : typeof ans === 'number' && Number.isFinite(ans)
+          ? String(ans)
+          : '';
     return `
       <div class="sr-field">
         <label for="sr-short-${esc(q.id)}">Đáp án ngắn của bạn</label>
@@ -687,6 +963,7 @@ function renderQuestionInputHTML(q) {
 
 function renderQuestionCardHTML(q, index, total, passageMap, hasChoiceGroups = false) {
   const isFlagged = appState.flagged.has(q.id);
+  const qtype = normalizeQuestionType(q.type);
   const ptsTxt = q.points ? `${String(q.points).replace('.', ',')} điểm` : '';
   const grp = getQuestionChoiceGroup(q);
   const trackBadgeHTML = hasChoiceGroups
@@ -698,7 +975,7 @@ function renderQuestionCardHTML(q, index, total, passageMap, hasChoiceGroups = f
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <span class="sr-q-badge">Câu ${index + 1} / ${total}</span>
           ${trackBadgeHTML}
-          <span class="sr-q-pts">${esc(TYPE_LABELS[q.type] || q.type)}${ptsTxt ? ` · ${esc(ptsTxt)}` : ''}</span>
+          <span class="sr-q-pts">${esc(TYPE_LABELS[qtype] || qtype)}${ptsTxt ? ` · ${esc(ptsTxt)}` : ''}</span>
         </div>
         <button type="button" class="sr-flag-btn ${isFlagged ? 'is-flagged' : ''}" data-sr-action="toggle-flag" data-qid="${esc(q.id)}" aria-pressed="${isFlagged}">
           ${isFlagged ? 'Đã đánh dấu xem lại' : 'Đánh dấu xem lại'}
@@ -891,15 +1168,16 @@ function renderNavGridHTML(questions) {
   }
   const buckets = new Map();
   questions.forEach((q, idx) => {
-    const key = getQuestionChoiceGroup(q);
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push({ q, idx });
+    const grp = getQuestionChoiceGroup(q);
+    const key = grp.toLowerCase();
+    if (!buckets.has(key)) buckets.set(key, { label: grp, items: [] });
+    buckets.get(key).items.push({ q, idx });
   });
   return `
     <div class="sr-nav-map" data-question-nav-map aria-label="Bản đồ câu hỏi">
-      ${Array.from(buckets.entries())
+      ${Array.from(buckets.values())
         .map(
-          ([grp, items]) => `
+          ({ label: grp, items }) => `
             <div style="margin-top:6px;">
               <div style="font-size:11.5px;font-weight:700;color:var(--sr-muted);margin-bottom:4px;">${esc(formatChoiceGroupLabel(grp))}</div>
               <div class="sr-nav-grid">
@@ -942,15 +1220,16 @@ export function renderExamScreenHTML() {
 
   let shownQuestions;
   if (appState.viewMode === 'all') {
-    let lastGroup = null;
+    let lastGroupKey = null;
     shownQuestions = questions
       .map((q, idx) => {
         const curGroup = getQuestionChoiceGroup(q);
+        const curKey = curGroup.toLowerCase();
         const sectionHeading =
-          hasChoiceGroups && curGroup !== lastGroup
+          hasChoiceGroups && curKey !== lastGroupKey
             ? `<div class="sr-passage-box" data-track-section="${esc(curGroup || 'common')}" style="margin-top:8px;margin-bottom:4px;font-weight:700;color:var(--sr-brand-dark, #0b3a63);">${esc(formatChoiceGroupLabel(curGroup))}${curGroup ? ' (Nhánh tự chọn)' : ' (Bắt buộc)'}</div>`
             : '';
-        lastGroup = curGroup;
+        lastGroupKey = curKey;
         return sectionHeading + renderQuestionCardHTML(q, idx, total, passageMap, hasChoiceGroups);
       })
       .join('');
@@ -1105,16 +1384,17 @@ export function renderExamScreenHTML() {
 }
 
 function formatStudentAnsReview(q) {
+  const qtype = normalizeQuestionType(q.type);
   const resp = q.studentResponse;
   if (resp === null || resp === undefined || resp === '') return 'Chưa trả lời';
-  if (q.type === 'mcq') {
+  if (qtype === 'mcq') {
     const idx = Number(resp);
-    if (!Number.isInteger(idx)) return 'Chưa trả lời';
+    if (!Number.isInteger(idx) || idx < 0) return 'Chưa trả lời';
     const letter = String.fromCharCode(65 + idx);
     const optTxt = Array.isArray(q.options) && q.options[idx] !== undefined ? ` — ${q.options[idx]}` : '';
     return `${letter}${optTxt}`;
   }
-  if (q.type === 'truefalse') {
+  if (qtype === 'truefalse') {
     if (!Array.isArray(resp)) return 'Chưa trả lời';
     return resp
       .map((v, i) => `${String.fromCharCode(97 + i)}) ${v === true ? 'Đúng' : v === false ? 'Sai' : '—'}`)
@@ -1123,22 +1403,59 @@ function formatStudentAnsReview(q) {
   return String(resp);
 }
 
+function renderStudentAnsReviewHTML(q) {
+  const qtype = normalizeQuestionType(q.type);
+  const resp = q.studentResponse;
+  if (qtype === 'mcq') {
+    const idx = Number(resp);
+    if (!Number.isInteger(idx) || idx < 0 || resp === null || resp === undefined || resp === '') {
+      return 'Chưa trả lời';
+    }
+    const letter = String.fromCharCode(65 + idx);
+    const optTxt = Array.isArray(q.options) ? q.options[idx] : undefined;
+    const optDoc = Array.isArray(q.optionDocs) ? q.optionDocs[idx] : null;
+    if (optDoc && typeof optDoc === 'object') {
+      return `${esc(letter)} — ${renderRichContent(optTxt ?? '', optDoc)}`;
+    }
+    return esc(`${letter}${optTxt !== undefined ? ` — ${optTxt}` : ''}`);
+  }
+  return esc(formatStudentAnsReview(q));
+}
+
 function formatCorrectAnsReview(q) {
+  const qtype = normalizeQuestionType(q.type);
   const corr = q.correctAnswer;
   if (corr === null || corr === undefined || corr === '') return 'Chấm theo biểu điểm tự luận';
-  if (q.type === 'mcq') {
+  if (qtype === 'mcq') {
     const idx = Number(corr);
-    if (!Number.isInteger(idx)) return String(corr);
+    if (!Number.isInteger(idx) || idx < 0) return String(corr);
     const letter = String.fromCharCode(65 + idx);
     const optTxt = Array.isArray(q.options) && q.options[idx] !== undefined ? ` — ${q.options[idx]}` : '';
     return `${letter}${optTxt}`;
   }
-  if (q.type === 'truefalse' && Array.isArray(corr)) {
+  if (qtype === 'truefalse' && Array.isArray(corr)) {
     return corr
       .map((v, i) => `${String.fromCharCode(97 + i)}) ${v ? 'Đúng' : 'Sai'}`)
       .join(' · ');
   }
   return String(corr);
+}
+
+function renderCorrectAnsReviewHTML(q) {
+  const qtype = normalizeQuestionType(q.type);
+  const corr = q.correctAnswer;
+  if (qtype === 'mcq' && corr !== null && corr !== undefined && corr !== '') {
+    const idx = Number(corr);
+    if (Number.isInteger(idx) && idx >= 0) {
+      const letter = String.fromCharCode(65 + idx);
+      const optTxt = Array.isArray(q.options) ? q.options[idx] : undefined;
+      const optDoc = Array.isArray(q.optionDocs) ? q.optionDocs[idx] : null;
+      if (optDoc && typeof optDoc === 'object') {
+        return `${esc(letter)} — ${renderRichContent(optTxt ?? '', optDoc)}`;
+      }
+    }
+  }
+  return esc(formatCorrectAnsReview(q));
 }
 
 export function renderResultReviewSectionHTML(r) {
@@ -1158,39 +1475,49 @@ export function renderResultReviewSectionHTML(r) {
   }
   return r.questions
     .map((q) => {
+      const qtype = normalizeQuestionType(q.type);
       const maxP = Number(q.maxPointsP100 || 0);
       const earned = q.earnedPointsP100;
-      const stateCls =
-        earned === null || earned === undefined
+      const isOutOfTrackUnanswered =
+        q.inChosenTrack === false && !isAnswerValueNonEmpty(q.studentResponse, qtype);
+      const stateCls = isOutOfTrackUnanswered
+        ? ''
+        : earned === null || earned === undefined
           ? ''
           : earned >= maxP && maxP > 0
             ? 'is-correct'
             : earned > 0
               ? 'is-partial'
               : 'is-wrong';
+      const scoreBadgeTxt = isOutOfTrackUnanswered
+        ? 'Không thuộc nhánh tính điểm'
+        : earned === null || earned === undefined
+          ? 'Chờ chấm tay'
+          : `${formatPointsVi(earned)} / ${formatPointsVi(maxP)} điểm`;
+      const cleanGrp = cleanChoiceGroup(q.choiceGroup || q.track || '');
       return `
         <div class="sr-rev-item ${stateCls}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong>Câu ${esc(q.order)} (${esc(TYPE_LABELS[q.type] || q.type)})${q.choiceGroup ? ` · ${esc(formatChoiceGroupLabel(q.choiceGroup))}` : ''}</strong>
+            <strong>Câu ${esc(q.order)} (${esc(TYPE_LABELS[qtype] || qtype)})${cleanGrp ? ` · ${esc(formatChoiceGroupLabel(cleanGrp))}` : ''}</strong>
             <span class="sr-q-pts">
-              ${earned === null || earned === undefined ? 'Chờ chấm tay' : `${formatPointsVi(earned)} / ${formatPointsVi(maxP)} điểm`}
+              ${scoreBadgeTxt}
             </span>
           </div>
-          ${q.stem ? `<div style="font-size:14.5px;">${renderRichContent(q.stem, q.richDoc)}</div>` : ''}
+          ${q.stem || q.richDoc ? `<div style="font-size:14.5px;">${renderRichContent(q.stem || '', q.richDoc)}</div>` : ''}
           <div style="font-size:13.5px;">
-            <strong>Bài làm của bạn:</strong> ${esc(formatStudentAnsReview(q))}
+            <strong>Bài làm của bạn:</strong> ${renderStudentAnsReviewHTML(q)}
           </div>
           ${
             q.correctAnswer !== undefined && q.correctAnswer !== null
               ? `<div style="font-size:13.5px;color:#065f46;">
-                   <strong>Đáp án đúng:</strong> ${esc(formatCorrectAnsReview(q))}
+                   <strong>Đáp án đúng:</strong> ${renderCorrectAnsReviewHTML(q)}
                  </div>`
               : ''
           }
           ${
-            q.explanation
+            q.explanation || q.explanationDoc
               ? `<div class="sr-passage-box" style="margin-top:4px;font-size:13.5px;">
-                   <strong>Lời giải / Hướng dẫn:</strong> ${renderRichContent(q.explanation, null)}
+                   <strong>Lời giải / Hướng dẫn:</strong> ${renderRichContent(q.explanation || '', q.explanationDoc || null)}
                  </div>`
               : ''
           }
@@ -1224,7 +1551,10 @@ export function renderResultScreenHTML() {
     ? r.ungradedEssayCount
     : Array.isArray(r.questions)
       ? r.questions.filter(
-          (q) => q.type === 'essay' && (q.earnedPointsP100 === null || q.earnedPointsP100 === undefined),
+          (q) =>
+            q.inChosenTrack !== false &&
+            normalizeQuestionType(q.type) === 'essay' &&
+            (q.earnedPointsP100 === null || q.earnedPointsP100 === undefined),
         ).length
       : 0;
   const isProvisional = Boolean(
@@ -1327,6 +1657,7 @@ function renderKaTeX(root) {
         { left: '\\[', right: '\\]', display: true },
         { left: '\\(', right: '\\)', display: false },
       ],
+      ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
       throwOnError: false,
     });
   } catch {
@@ -1541,7 +1872,12 @@ async function resumeAttemptByToken(attemptId, attemptToken) {
   appState.exam = data.exam;
   const serverAns = data.answers && typeof data.answers === 'object' ? { ...data.answers } : {};
   const draft = loadSavedDraft(data.attemptId);
-  if (draft?.answers && data.status === 'in_progress') {
+  const hasDraftAnswers = Boolean(
+    draft?.answers &&
+      typeof draft.answers === 'object' &&
+      Object.keys(draft.answers).length > 0,
+  );
+  if (hasDraftAnswers && data.status === 'in_progress') {
     appState.answers = { ...serverAns, ...draft.answers };
     appState.flagged = new Set(Array.isArray(draft.flagged) ? draft.flagged : []);
   } else {
@@ -1563,6 +1899,9 @@ async function resumeAttemptByToken(attemptId, attemptToken) {
   updateSaveBadge('saved', 'Đã đồng bộ');
   renderApp();
   startExamTimers();
+  if (hasDraftAnswers) {
+    void flushAnswers();
+  }
   reportSecurityEvent('reconnect', { source: 'resume' });
 }
 
@@ -1854,7 +2193,9 @@ function bindGlobalListeners() {
       renderApp();
       if (appState.viewMode === 'all') {
         const q = appState.exam.questions[idx];
-        document.querySelector(`[data-q-card="${q.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document
+          .querySelector(`[data-q-card="${escapeSelectorAttr(q.id)}"]`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
       return;
     }
@@ -1931,8 +2272,8 @@ function bindGlobalListeners() {
         appState.mobileNavOpen = false;
         renderApp();
         if (appState.viewMode === 'all') {
-          const card = document.querySelector(`[data-q-card="${esc(questions[idx].id)}"]`);
-          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const card = document.querySelector(`[data-q-card="${escapeSelectorAttr(questions[idx].id)}"]`);
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }
       return;
@@ -1978,11 +2319,12 @@ function bindGlobalListeners() {
       const qid = t.dataset.qid;
       if (!qid) return;
       appState.answers[qid] = t.value;
-      const wc = root.querySelector(`[data-word-count="${qid}"]`);
+      const wc = root.querySelector(`[data-word-count="${escapeSelectorAttr(qid)}"]`);
       if (wc) {
         const cnt = t.value.trim() ? t.value.trim().split(/\s+/).length : 0;
         wc.textContent = `${cnt} từ`;
       }
+      syncExamProgressUI(qid);
       scheduleAnswerSave();
     }
   });
@@ -2206,7 +2548,21 @@ async function bootstrap() {
   }
 }
 
-export { appState, bindGlobalListeners, lockExhaustedAudio, updateSaveBadge };
+export {
+  appState,
+  bindGlobalListeners,
+  escapeSelectorAttr,
+  getExamChoiceGroups,
+  getQuestionChoiceGroup,
+  isAnswerValueNonEmpty,
+  lockExhaustedAudio,
+  normalizeQuestionType,
+  renderQuestionInputHTML,
+  renderQuestionMediaHTML,
+  renderRichContent,
+  safeImageSrc,
+  updateSaveBadge,
+};
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   bootstrap();

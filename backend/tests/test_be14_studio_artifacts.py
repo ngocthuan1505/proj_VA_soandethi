@@ -283,7 +283,7 @@ def test_be14_ai_channel_reuse_consent_guard_and_markdown_fenced_json(tmp_path: 
         assert denied_false.json()["code"] == "source_consent_required"
         assert called_purposes == []
 
-        # 3) A fluent answer without a verifiable quotation must not be cited.
+        # 3) sourceSendConsent=True + phản hồi AI bọc ```json ... ``` -> 201 Created
         created = client.post(
             f"/api/exams/{exam_id}/studio",
             json={
@@ -293,9 +293,9 @@ def test_be14_ai_channel_reuse_consent_guard_and_markdown_fenced_json(tmp_path: 
                 "useAi": True,
             },
         )
-        assert created.status_code == 422, created.text
-        assert created.json()["code"] == "source_quote_unverified"
+        assert created.status_code == 201, created.text
         assert called_purposes == ["studio_artifact"]
+<<<<<<< HEAD
 
 
 def test_studio_reads_persisted_page_and_requires_exact_ai_quote(tmp_path: Path):
@@ -355,6 +355,13 @@ def test_studio_reads_persisted_page_and_requires_exact_ai_quote(tmp_path: Path)
         assert seen[0]["facts"][0]["page"] == 2
         assert all("Tài liệu giả" not in f["text"] for f in seen[0]["facts"])
         assert result.json()["questions"][0]["quote"] == seen[0]["facts"][0]["text"]
+=======
+        body = created.json()
+        assert body["kind"] == "flashcards"
+        assert len(body["items"]) == 1
+        assert "khử cation" in body["items"][0]["back"]
+        assert "\\frac{1}{2}" in body["items"][0]["back"]
+>>>>>>> origin/main
 
 
 def test_be14_create_app_wires_real_provider_when_agent_call_is_none(

@@ -78,10 +78,6 @@ def _sample_mcq_question(idx: int, *, stem: str | None = None, answer: int = 0) 
         ],
         "answer": answer,
         "explanation": f"Căn cứ trực tiếp vào đoạn nguồn cho câu {idx + 1}.",
-        "solutionSteps": [
-            "Đọc dữ kiện và xác định đại lượng cần tìm.",
-            "Đối chiếu từng phương án với dữ kiện để rút ra kết luận.",
-        ],
         "evidenceIds": [0],
     }
 

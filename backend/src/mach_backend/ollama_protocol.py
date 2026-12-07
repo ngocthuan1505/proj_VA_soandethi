@@ -18,13 +18,7 @@ from mach_backend.ai_contract import (
     read_result,
     selection_parts,
 )
-from mach_backend.ai_questions import (
-    Choice,
-    GenerateJob,
-    GenerateProposal,
-    ShortAnswer,
-    require_solution_schema,
-)
+from mach_backend.ai_questions import Choice, GenerateJob, GenerateProposal, ShortAnswer
 
 
 class OllamaTextEdit(ContractModel):
@@ -54,14 +48,18 @@ def selected_targets(job: PatchJob) -> list[dict[str, object]]:
 def rebuild_patch(job: PatchJob, raw: str) -> str:
     draft = read_result(job, raw, OllamaPatchDraft)
     targets = {target.blockId: target for target in job.targets}
+    seen_block_ids = set()
     edits = []
     for edit in draft.edits:
+        if edit.blockId in seen_block_ids:
+            raise AIError("invalid_result", "Đề xuất sửa bị trùng vùng khối.")
+        seen_block_ids.add(edit.blockId)
         target = targets.get(edit.blockId)
         if target is None:
             raise AIError("invalid_scope", "Đề xuất sửa ngoài vùng chọn.")
         prefix, suffix = selection_parts(target)
         content = prefix + edit.replacement + suffix
-        if not content or len(content) > MAX_BLOCK_TEXT:
+        if not content.strip() or len(content) > MAX_BLOCK_TEXT:
             raise AIError("invalid_result", "Văn bản sau sửa rỗng hoặc vượt giới hạn.")
         edits.append(TextEdit(op=edit.op, blockId=edit.blockId, content=content))
     return PatchProposal(
@@ -79,6 +77,8 @@ def evidence_format(sources) -> dict:
     evidence = GenerateProposal.model_json_schema()["$defs"]["Evidence"]
     choices = []
     for source in sources:
+        if getattr(source, "sourceKind", "document_page") != "document_page":
+            continue
         quotes = [
             part.strip()
             for part in re.split(r"(?<=[.!?])\s+|\n+", source.text)
@@ -98,6 +98,8 @@ def evidence_format(sources) -> dict:
                 },
             }
         )
+    if not choices:
+        return {"not": {}}
     return choices[0] if len(choices) == 1 else {"anyOf": choices}
 
 
@@ -109,11 +111,11 @@ def generation_format(job: GenerateJob) -> dict:
         "essay": {"type": "null"},
     }
     schema = GenerateProposal.model_json_schema()
-    if job.requireDetailedSolutions:
-        require_solution_schema(schema)
-    if job.sources:
-        schema["$defs"]["Evidence"] = evidence_format(job.sources)
+    citable_sources = [s for s in job.sources if s.sourceKind == "document_page"]
+    if citable_sources:
+        schema["$defs"]["Evidence"] = evidence_format(citable_sources)
     question = schema["$defs"].pop("GeneratedQuestion")
+    evidence_max_items = 0 if not citable_sources else (2 if len(citable_sources) == 1 else 12)
     variants = [
         {
             **question,
@@ -127,7 +129,7 @@ def generation_format(job: GenerateJob) -> dict:
                 "evidence": {
                     **question["properties"]["evidence"],
                     "minItems": 1 if job.requireEvidence else 0,
-                    "maxItems": 2 if len(job.sources) == 1 else 12,
+                    "maxItems": evidence_max_items,
                 },
                 **(
                     {

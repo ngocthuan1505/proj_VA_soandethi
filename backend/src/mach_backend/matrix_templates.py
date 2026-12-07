@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -16,7 +17,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, normalize_question_type
 from mach_backend.ai_questions import MAX_MATRIX_QUESTIONS
 from mach_backend.matrix_row_details import MatrixRowDetails
 
@@ -62,6 +63,32 @@ def _strict_int(value: Any, message: str) -> int:
     return value
 
 
+_TEMPLATE_TYPE_ALIASES: dict[str, str] = {
+    "choice": "mcq",
+    "trắc nghiệm": "mcq",
+    "nhiều lựa chọn": "mcq",
+    "đúng sai": "truefalse",
+    "dung sai": "truefalse",
+    "trả lời ngắn": "short",
+    "tự luận": "essay",
+}
+
+
+def _normalize_template_type(value: Any) -> Any:
+    if value is None:
+        return "mcq"
+    if not isinstance(value, str):
+        raise ValueError("Loại câu hỏi trong mẫu ma trận không hợp lệ.")
+    cleaned = unicodedata.normalize("NFC", value).strip()
+    if not cleaned:
+        return "mcq"
+    norm = normalize_question_type(cleaned, default="")
+    if norm in {"mcq", "truefalse", "short", "essay"}:
+        return norm
+    folded = " ".join(re.sub(r"[-–—−_/]+", " ", cleaned.casefold()).split())
+    return _TEMPLATE_TYPE_ALIASES.get(folded, cleaned)
+
+
 def _strict_decimal_points(value: Any, message: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(message)
@@ -77,7 +104,7 @@ def _strict_decimal_points(value: Any, message: str) -> float:
     if abs(scaled - nearest) > Decimal("1e-6"):
         raise ValueError(message)
     p100 = int(nearest)
-    if not 5 <= p100 <= 1000 or p100 % 5 != 0:
+    if not 5 <= p100 <= 1000:
         raise ValueError(message)
     return round(p100 / 100, 2)
 
@@ -95,6 +122,11 @@ class MatrixTemplateRow(MatrixRowDetails):
     points: float | None = None
     pointsByLevel: list[float | None] | None = None
     choiceGroup: str | None = Field(default=None, max_length=80)
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def clean_type(cls, value: Any) -> Any:
+        return _normalize_template_type(value)
 
     @field_validator("topic", mode="after")
     @classmethod
@@ -142,7 +174,7 @@ class MatrixTemplateRow(MatrixRowDetails):
         if value is None:
             return None
         return _strict_decimal_points(
-            value, "Điểm/câu (points) phải từ 0,05 đến 10,00 điểm theo bội 0,05."
+            value, "Điểm/câu (points) phải từ 0,05 đến 10,00 điểm (tối đa 2 chữ số thập phân)."
         )
 
     @field_validator("pointsByLevelQ4", mode="before")
@@ -177,7 +209,9 @@ class MatrixTemplateRow(MatrixRowDetails):
                 continue
             cleaned.append(
                 _strict_decimal_points(
-                    item, "Điểm theo mức (pointsByLevel) phải từ 0,05 đến 10,00 điểm theo bội 0,05."
+                    item,
+                    "Điểm theo mức (pointsByLevel) phải từ 0,05 đến 10,00 điểm "
+                    "(tối đa 2 chữ số thập phân).",
                 )
             )
         return cleaned
@@ -199,6 +233,20 @@ class MatrixTemplateRow(MatrixRowDetails):
             and self.pointsByLevel[3] is None
         ):
             self.pointsByLevel = self.pointsByLevel[:3]
+        if (
+            self.pointsByLevelQ4 is not None
+            and len(self.targets) == 4
+            and self.targets[3] == 0
+            and len(self.pointsByLevelQ4) == 3
+        ):
+            self.pointsByLevelQ4 = [*self.pointsByLevelQ4, None]
+        if (
+            self.pointsByLevel is not None
+            and len(self.targets) == 4
+            and self.targets[3] == 0
+            and len(self.pointsByLevel) == 3
+        ):
+            self.pointsByLevel = [*self.pointsByLevel, None]
         if self.pointsByLevelQ4 is not None and len(self.pointsByLevelQ4) != len(self.targets):
             raise ValueError("pointsByLevelQ4 phải có cùng độ dài với targets.")
         if self.pointsByLevel is not None and len(self.pointsByLevel) != len(self.targets):
@@ -226,42 +274,61 @@ def _row_cell_p100(row: MatrixTemplateRow, level: int) -> int | None:
     return None
 
 
-def _compute_totals(rows: list[MatrixTemplateRow]) -> tuple[int, int]:
+def _summarize_rows_totals(rows: Sequence[MatrixTemplateRow]) -> tuple[int, int]:
+    """Trả về `(total_questions, total_p100)` cho ma trận một hoặc nhiều nhánh tự chọn."""
     common_q = 0
     track_q: dict[str, int] = {}
     common_fixed_p100 = 0
     track_fixed_p100: dict[str, int] = {}
+    common_has_auto = False
+    track_has_auto: dict[str, bool] = {}
 
     for row in rows:
-        grp = (row.choiceGroup or "").strip().casefold()
+        grp = _fold(row.choiceGroup or "")
         row_q = sum(row.targets)
         row_p100 = 0
+        row_has_auto = False
         for idx, count in enumerate(row.targets):
             if not count:
                 continue
             cell_p100 = _row_cell_p100(row, idx)
             if cell_p100 is not None:
                 row_p100 += cell_p100 * count
+            else:
+                row_has_auto = True
         if grp:
             track_q[grp] = track_q.get(grp, 0) + row_q
             track_fixed_p100[grp] = track_fixed_p100.get(grp, 0) + row_p100
+            track_has_auto[grp] = track_has_auto.get(grp, False) or row_has_auto
         else:
             common_q += row_q
             common_fixed_p100 += row_p100
+            common_has_auto = common_has_auto or row_has_auto
 
     total_questions = common_q + (max(track_q.values()) if track_q else 0)
-    if not 1 <= total_questions <= MAX_TEMPLATE_QUESTIONS:
-        raise ValueError(f"Tổng số câu trong mẫu ma trận phải từ 1 đến {MAX_TEMPLATE_QUESTIONS}.")
-
     if track_q:
-        has_explicit = common_fixed_p100 > 0 or any(v > 0 for v in track_fixed_p100.values())
-        if has_explicit:
-            total_p100 = max(common_fixed_p100 + track_fixed_p100.get(grp, 0) for grp in track_q)
-        else:
+        branch_totals: list[int] = []
+        for grp in track_q:
+            branch_fixed = common_fixed_p100 + track_fixed_p100.get(grp, 0)
+            if common_has_auto or track_has_auto.get(grp, False):
+                branch_totals.append(max(1000, branch_fixed))
+            else:
+                branch_totals.append(branch_fixed)
+        total_p100 = max(branch_totals) if branch_totals else 1000
+        if total_p100 <= 0:
             total_p100 = 1000
+    elif common_has_auto:
+        total_p100 = max(1000, common_fixed_p100)
     else:
         total_p100 = common_fixed_p100 if common_fixed_p100 > 0 else 1000
 
+    return total_questions, total_p100
+
+
+def _compute_totals(rows: list[MatrixTemplateRow]) -> tuple[int, int]:
+    total_questions, total_p100 = _summarize_rows_totals(rows)
+    if not 1 <= total_questions <= MAX_TEMPLATE_QUESTIONS:
+        raise ValueError(f"Tổng số câu trong mẫu ma trận phải từ 1 đến {MAX_TEMPLATE_QUESTIONS}.")
     return total_questions, round(total_p100 / 25)
 
 
@@ -352,32 +419,7 @@ def _exact_total_points_from_rows(rows_data: list[dict[str, Any]], fallback_q4: 
         parsed = [MatrixTemplateRow.model_validate(item) for item in rows_data]
     except Exception:
         return round(fallback_q4 * 0.25, 2)
-    common_fixed = 0
-    track_fixed: dict[str, int] = {}
-    has_track = False
-    for row in parsed:
-        grp = (row.choiceGroup or "").strip().casefold()
-        row_p100 = 0
-        for idx, count in enumerate(row.targets):
-            if not count:
-                continue
-            cell_p100 = _row_cell_p100(row, idx)
-            if cell_p100 is not None:
-                row_p100 += cell_p100 * count
-        if grp:
-            has_track = True
-            track_fixed[grp] = track_fixed.get(grp, 0) + row_p100
-        else:
-            common_fixed += row_p100
-    if has_track:
-        has_explicit = common_fixed > 0 or any(v > 0 for v in track_fixed.values())
-        total_p100 = (
-            max(common_fixed + track_fixed.get(grp, 0) for grp in track_fixed)
-            if has_explicit
-            else 1000
-        )
-    else:
-        total_p100 = common_fixed if common_fixed > 0 else 1000
+    _, total_p100 = _summarize_rows_totals(parsed)
     return round(total_p100 / 100, 2)
 
 

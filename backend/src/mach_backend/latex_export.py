@@ -26,6 +26,7 @@ from mach_backend.word_export import (
     image_bytes,
     resolve_linked_data_labels,
     resolve_question_passage,
+    uppercase_outside_math,
     uses_table,
 )
 
@@ -451,6 +452,16 @@ def _render_inline_nodes(nodes: list[Any], *, inline_breaks: bool = False) -> st
                     out.append(f"\\[{latex}\\]")
                 else:
                     out.append(f"${latex}$")
+        elif kind == "image":
+            attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
+            caption = str(attrs.get("alt") or attrs.get("caption") or "").strip()
+            out.append(
+                _tex_picture(
+                    attrs.get("src") or attrs.get("data"),
+                    caption,
+                    in_cell=inline_breaks,
+                )
+            )
         elif kind == "hardBreak":
             if inline_breaks:
                 out.append(" ")
@@ -772,6 +783,10 @@ def export_exam_latex(
     ).strip()
     geometry_opts = _build_geometry_option(layout)
     title_size, meta_size, role_size = header_font_sizes(layout.get("fontSize", 15))
+<<<<<<< HEAD
+=======
+
+>>>>>>> origin/main
     sections: list[str] = [
         r"\documentclass[12pt,a4paper]{article}",
         r"\usepackage{fontspec}",
@@ -819,15 +834,17 @@ def export_exam_latex(
     if official_header:
         left_lines: list[str] = []
         if department:
-            left_lines.append(escape_latex_preserving_math(department.upper()))
+            left_lines.append(escape_latex_preserving_math(uppercase_outside_math(department)))
         if school:
-            left_lines.append(f"\\textbf{{{escape_latex_preserving_math(school.upper())}}}")
+            left_lines.append(
+                f"\\textbf{{{escape_latex_preserving_math(uppercase_outside_math(school))}}}"
+            )
         if department or school:
             left_lines.append(r"\rule{3cm}{0.4pt}")
 
         right_lines: list[str] = [
             f"{{\\fontsize{{{title_size:g}}}{{{title_size * 1.2:g}}}\\selectfont"
-            f"\\bfseries {escape_latex_preserving_math(title.upper())}}}"
+            f"\\bfseries {escape_latex_preserving_math(uppercase_outside_math(title))}}}"
         ]
         if meta_line:
             right_lines.append(meta_line)
@@ -907,30 +924,46 @@ def export_exam_latex(
 
     passages_catalog = build_passages_catalog(working_exam)
     rendered_passages: set[str] = set()
-    track_plan = build_choice_track_plan([q for q in questions if isinstance(q, dict)])
+    dict_questions = [q for q in questions if isinstance(q, dict)]
+    track_plan = build_choice_track_plan(dict_questions, matrix=working_exam.get("matrix"))
     rendered_common = False
+    in_common_block = False
     rendered_elective_box = False
     current_track_key: str | None = None
 
-    for idx, q in enumerate(questions, 1):
-        if not isinstance(q, dict):
-            continue
+    for idx, q in enumerate(dict_questions, 1):
         if q.get("pageBreak"):
             sections.append(r"\newpage")
 
         if track_plan is not None:
-            grp = str(q.get("choiceGroup") or "").strip()
+            groups = track_plan.get("question_groups") or ()
+            grp = unicodedata.normalize(
+                "NFC",
+                str(
+                    groups[idx - 1]
+                    if idx - 1 < len(groups)
+                    else (q.get("choiceGroup") or q.get("track") or "")
+                ),
+            ).strip()
             grp_key = grp.casefold() if grp else ""
             if not grp_key:
-                if not rendered_common:
-                    rendered_common = True
-                    pts_suffix = (
-                        f" ({format_points_vi(track_plan['common_p100'])})"
-                        if track_plan["common_p100"] > 0
-                        else ""
-                    )
-                    sections.append(f"\\subsection*{{PHẦN CHUNG{escape_latex_text(pts_suffix)}}}")
+                current_track_key = None
+                if not in_common_block:
+                    in_common_block = True
+                    if not rendered_common:
+                        rendered_common = True
+                        pts_suffix = (
+                            f" ({format_points_vi(track_plan['common_p100'])})"
+                            if track_plan["common_p100"] > 0
+                            else ""
+                        )
+                        sections.append(
+                            f"\\subsection*{{PHẦN CHUNG{escape_latex_text(pts_suffix)}}}"
+                        )
+                    else:
+                        sections.append(r"\subsection*{PHẦN CHUNG (tiếp)}")
             else:
+                in_common_block = False
                 if not rendered_elective_box:
                     rendered_elective_box = True
                     track_labels = " / ".join(
