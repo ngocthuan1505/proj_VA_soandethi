@@ -276,6 +276,21 @@ def uppercase_outside_math(text: Any) -> str:
     return "".join(parts)
 
 
+def _strip_empty_text_nodes(node: Any, depth: int = 0) -> Any:
+    """Loại bỏ các nút `{"type": "text", "text": ""}` rỗng mà `rich_patch.project` từ chối."""
+    if not isinstance(node, dict) or depth > 64:
+        return node
+    children = node.get("content")
+    if not isinstance(children, list):
+        return node
+    cleaned_children = [
+        _strip_empty_text_nodes(child, depth + 1)
+        for child in children
+        if not (isinstance(child, dict) and child.get("type") == "text" and child.get("text") == "")
+    ]
+    return {**node, "content": cleaned_children}
+
+
 def field_document(text, doc=None, runs=None):
     text = str(text or "")
     if doc:
@@ -1954,10 +1969,7 @@ class WordWriter:
                 self.figure_at += 1
             options = q.get("options", [])
             docs = q.get("optionDocs") or []
-<<<<<<< HEAD
             q_type = normalize_question_type(q.get("type"))
-=======
->>>>>>> origin/main
             mcq_cols = (
                 self._choose_mcq_columns(options, docs)
                 if q_type == "mcq" and isinstance(options, list) and len(options) == 4

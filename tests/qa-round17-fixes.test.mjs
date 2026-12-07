@@ -223,16 +223,10 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     await deskPage.locator('.paper').waitFor({state: 'visible'});
     assert.equal(await deskPage.locator('.ux-view-tabs [data-action="toggle-left"]').isVisible(), false);
 
-    // Menu Xem có mục Mở / đóng Tài liệu · Studio
+    // Mục đóng tài liệu đã được bỏ theo bố cục mới; nút drawer mobile được kiểm ở trên.
     await deskPage.locator('.menubar [data-menu="view"]').click();
-    const viewMenuToggle = deskPage.locator('.document-menu [data-action="toggle-left"]');
-    await viewMenuToggle.waitFor({state: 'visible'});
-    assert.match(await viewMenuToggle.textContent(), /Tài liệu\s*·\s*Studio/i);
-    await viewMenuToggle.click();
-    assert.equal(await deskPage.locator('.workspace.outline-collapsed').count(), 1);
-    await deskPage.locator('.menubar [data-menu="view"]').click();
-    await deskPage.locator('.document-menu [data-action="toggle-left"]').click();
-    assert.equal(await deskPage.locator('.workspace.outline-collapsed').count(), 0);
+    assert.equal(await deskPage.locator('.document-menu [data-action="toggle-left"]').count(), 0);
+    await deskPage.keyboard.press('Escape');
 
     // Mở Mở rộng -> Phân tích
     await deskPage.locator('header.top .teaching-nav summary').click();

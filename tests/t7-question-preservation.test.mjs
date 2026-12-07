@@ -523,6 +523,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     const openQuestionMeta = async (qid) => {
       const card = page.locator(`#q-${qid}`);
       await card.scrollIntoViewIfNeeded();
+      await page.locator('.sidebar [data-tab="outline"]').click();
       await page.locator(`.outline-item[data-id="${qid}"]`).click();
       await page.locator('.menu-button[data-menu="edit"]').click();
       await page.locator('.document-menu [data-action="question-meta"]').click();

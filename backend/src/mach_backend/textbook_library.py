@@ -22,10 +22,7 @@ class TextbookSourceRequest(BaseModel):
 
 
 def page_numbers(spec: str, total: int) -> list[int]:
-<<<<<<< HEAD
-=======
     """Chuẩn hóa chuỗi chọn trang sách giáo khoa và kiểm tra giới hạn 100 trang."""
->>>>>>> origin/main
     normalized = spec.replace("–", "-").replace("—", "-").replace("−", "-")
     selected: set[int] = set()
     for raw_part in re.split(r"[,;]", normalized):
@@ -53,22 +50,12 @@ def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
         if catalog_path.stat().st_size > 2_000_000:
             raise ValueError("catalog size")
         catalog = json.loads(catalog_path.read_text(encoding="utf-8-sig"))
-<<<<<<< HEAD
-        books = (
-            catalog
-            if isinstance(catalog, list)
-            else catalog.get("books", [])
-            if isinstance(catalog, dict)
-            else []
-        )
-=======
         if isinstance(catalog, list):
             books = catalog
         elif isinstance(catalog, dict):
             books = catalog.get("books", [])
         else:
             books = []
->>>>>>> origin/main
         if not isinstance(books, list):
             books = []
         book = next(

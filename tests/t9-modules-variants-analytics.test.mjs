@@ -16,7 +16,7 @@ import {computeClientAnalyticsSummary, renderAnalyticsModalHTML} from '../vip-to
 const ROOT = process.cwd();
 const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
 const FIXTURE_PATH = path.join(ROOT, 'tests', 'fixtures', 'qa-25-bugs.json');
-const EIGHT_ROOT_MODULES = [
+const ROOT_CLIENT_MODULES = [
   'assistant-sources.js',
   'citation-context.js',
   'exam-rooms.js',
@@ -25,6 +25,8 @@ const EIGHT_ROOT_MODULES = [
   'sketch-board.js',
   'vip-tools.js',
   'voice-input.js',
+  'bulk-solutions.js',
+  'select-menu.js',
 ];
 
 async function freePort() {
@@ -180,13 +182,13 @@ function hydrateExamForApp(rawExam, {approvedIndices = []} = {}) {
   return exam;
 }
 
-test('t9 · mvp-server.mjs phục vụ đủ 8 root ES module với text/javascript và chạy sạch trên Chrome', async () => {
+test('t9 · mvp-server.mjs phục vụ đủ 10 root ES module với text/javascript và chạy sạch trên Chrome', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't9-mvp-srv-'));
   const port = await freePort();
   const {proc, base} = await startMvpServer(port, dataDir);
   let browser;
   try {
-    for (const file of EIGHT_ROOT_MODULES) {
+    for (const file of ROOT_CLIENT_MODULES) {
       const res = await fetch(`${base}/${file}`);
       assert.equal(res.status, 200, `${file} phải trả HTTP 200`);
       const ct = (res.headers.get('content-type') || '').toLowerCase();

@@ -522,12 +522,7 @@ function relayoutHeader(header) {
   const moreBtn = ensureHeaderMoreButton(header);
   if (!moreBtn) return;
 
-  // On mobile (<= 760px), CSS wraps header naturally; disable Priority+ hiding.
-  if ((window.innerWidth || 0) <= 760) {
-    moreBtn.hidden = true;
-    return;
-  }
-
+  // Header dùng các hàng cố định; Priority+ cũng giữ thanh điều hướng mobile vừa màn hình.
   moreBtn.hidden = true;
   if (!isHeaderOverflowing(header)) {
     return;
@@ -603,7 +598,7 @@ function getToolbarCandidates(toolbar) {
   const isMobile = (window.innerWidth || 0) <= 760;
   const protectedSel = isMobile
     ? '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav'
-    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav';
+    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .font-size-control, .mobile-nav';
   const children = [...toolbar.children].reverse();
   for (const el of children) {
     if (el.matches(protectedSel)) {

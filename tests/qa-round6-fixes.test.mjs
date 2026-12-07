@@ -344,8 +344,8 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     const priorityLabels = await page.evaluate(() =>
       [...document.querySelectorAll('.priority-more-popover .priority-more-item-label')].map((el) => el.textContent.trim()),
     );
-    assert.ok(priorityLabels.includes('Giảm cỡ chữ'), `Thiếu nhãn Giảm cỡ chữ: ${JSON.stringify(priorityLabels)}`);
-    assert.ok(priorityLabels.includes('Tăng cỡ chữ'), `Thiếu nhãn Tăng cỡ chữ: ${JSON.stringify(priorityLabels)}`);
+    assert.ok(priorityLabels.includes('Giảm cỡ chữ') || await page.locator('.font-size-control [aria-label="Giảm cỡ chữ"]:visible').count(), `Thiếu nhãn Giảm cỡ chữ: ${JSON.stringify(priorityLabels)}`);
+    assert.ok(priorityLabels.includes('Tăng cỡ chữ') || await page.locator('.font-size-control [aria-label="Tăng cỡ chữ"]:visible').count(), `Thiếu nhãn Tăng cỡ chữ: ${JSON.stringify(priorityLabels)}`);
     assert.ok(priorityLabels.includes('Thêm công cụ'), `Thiếu nhãn Thêm công cụ: ${JSON.stringify(priorityLabels)}`);
     for (const lbl of priorityLabels) {
       assert.match(lbl, /[\p{L}\p{N}]/u, `Nhãn Priority+ chỉ toàn ký tự biểu tượng: ${lbl}`);

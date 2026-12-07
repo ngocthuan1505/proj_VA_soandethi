@@ -77,11 +77,11 @@ test('UV64 Editor cursor & smart math spacing: lưu {key, from, to}, khôi phụ
   assert.match(editorJs, /const snap=\{key,from,to\};lastCursors\.set\(key,snap\)/);
   assert.match(editorJs, /smartInlineMathPayload/);
   assert.match(editorJs, /setTextSelection\(range\)\.insertContent\(payload\)/);
-  assert.match(referenceJs, /const savedCursor=captureEditorCursor\(/);
-  assert.match(referenceJs, /insertInlineMath\(q\.id,latex,display,savedFormula\.editorKey,savedFormula\.cursor\)/);
-  assert.match(referenceJs, /insertRichContent\(target\.id,content,targetKey,targetCursor\)/);
+  assert.match(referenceJs, /const\s+savedCursor\s*=\s*captureEditorCursor\(/);
+  assert.match(referenceJs, /insertInlineMath\(q\.id,\s*latex,\s*display,\s*savedFormula\.editorKey,\s*savedFormula\.cursor\)/);
+  assert.match(referenceJs, /insertRichContent\(target\.id,\s*content,\s*targetKey,\s*targetCursor\)/);
   assert.match(studioJs, /function showQuestion\(anchor\)[\s\S]*document-menu studio-question-menu/);
-  assert.match(referenceJs, /\.paper-scroll'\)\.addEventListener\('scroll',\(\)=>\{if\(!document\.querySelector\('\.inline-math-panel,\.document-menu,\.studio-question-menu'\)\)/);
+  assert.match(referenceJs, /\.paper-scroll'\)\.addEventListener\('scroll',\s*\(\)\s*=>\s*\{\s*if\s*\(!document\.querySelector\('\.inline-math-panel,\.document-menu,\.studio-question-menu'\)\)/);
 });
 
 test('UV64 SGK KNTT Modal & Citations & Ma trận 2 nhánh choiceGroup', () => {

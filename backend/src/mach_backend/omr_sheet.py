@@ -19,10 +19,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from mach_backend.ai_contract import AIError, normalize_question_type
 from mach_backend.ai_questions import short_answer_options
-<<<<<<< HEAD
-from mach_backend.browser_export import print_local_pdf
-=======
->>>>>>> origin/main
 from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_spec_export import redact_exam_for_student
 from mach_backend.local_documents import chrome_path, exam_variant

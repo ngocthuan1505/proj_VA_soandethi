@@ -1,3 +1,5 @@
+import { solutionTaskHTML, setSolutionTask } from './solution-progress.js';
+import { bulkSolutionToolbarHTML, buildBulkSolutionDraft, missingDetailedSolutions } from './bulk-solutions.js';
 import { prepareClonedSharedExam } from './sharing.js';
 import { openPdfSource } from './source-pdf-preview.js';
 import { textbookCatalogHTML, mountTextbookCatalog, textbookAssetUrl } from './textbook-catalog.js';
@@ -24,12 +26,13 @@ import { questionCitationHTML, mountCitationPopovers, handleCitationAction } fro
 import { initCommandPalette, openCommandPalette } from './assets/command-palette.js';
 import { mountResponsiveShell, toggleTheme, getTheme } from './assets/responsive-shell.js';
 import { linkedDataLabels, approveQuestion, isApproved, isConfirmedPreference, filterPrefsForExam, rebalanceMatrixRowsToTen, LEVELS, clone, uid, esc, sample, blank, commit, commitTyping, undo, redo, touch, derive, check, planDataUpdate, matrix, exportHTML, snapshot, usesTable, dataChartSVG, QUESTION_TYPES, validateMatrixRows, MAX_MATRIX_QUESTIONS, normalizeQuestionTypeTransition, extractApiErrorMessage, translateKatexError, formatTeacherError, extractIndependentAnswerUpdate, isQuestionReadyForBatchApproval } from './core.js';
-import { mountNotebookPanel, unmountNotebookPanel } from './notebook-panel.js';
+import { mountNotebookPanel, unmountNotebookPanel, closeActiveNotebookNote } from './notebook-panel.js';
 import * as db from './storage.js';
 const paths = { home: 'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0', search: 'M21 21l-5-5 M10 3a7 7 0 1 0 0 14a7 7 0 0 0 0-14', print: 'M6 9V3h12v6 M6 18H3V9h18v9h-3 M6 14h12v8H6z M17 12h1', image: 'M4 5h16v15H4z M4 16l5-5 5 5 3-3 3 3 M8 8h1', paperclip: 'M9 13l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8 M7 15l8-8', chemistry: 'M9 3h6 M10 3v7L5 19q-1 2 2 2h10q3 0 2-2l-5-9V3 M8 15h8', globe: 'M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0 M3 12h18 M12 3c-5 5-5 13 0 18c5-5 5-13 0-18', book: 'M4 4h6c2 0 2 2 2 2s0-2 2-2h6v15h-6c-2 0-2 1-2 1s0-1-2-1H4z M12 6v14', plus: 'M12 5v14 M5 12h14', folder: 'M3 6h7l2 3h9v11H3z', save: 'M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-7h8v7', download: 'M12 3v12 M7 10l5 5 5-5 M4 17v4h16v-4', undo: 'M8 4L3 9l5 5 M3 9h10a7 7 0 0 1 0 14', redo: 'M16 4l5 5-5 5 M21 9h-10a7 7 0 0 0 0 14', spark: 'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3z', check: 'M4 12l5 5L20 6', alert: 'M12 3l10 18H2z M12 9v5 M12 17v1', link: 'M9 15l6-6 M8 17H6a4 4 0 0 1 0-8h4 M14 7h4a4 4 0 0 1 0 8h-4', file: 'M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8 M8 16h8', grid: 'M3 3h18v18H3z M9 3v18 M15 3v18 M3 9h18 M3 15h18', clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M12 7v5l4 2', settings: 'M4 7h16 M4 17h16 M8 4v6 M16 14v6', close: 'M6 6l12 12 M18 6L6 18', arrow: 'M5 12h14 M14 7l5 5-5 5', send: 'M12 20V4 M5 11l7-7 7 7', trash: 'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7', chat: 'M3 3h18v14H8l-5 4z', list: 'M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1', memory: 'M12 3a7 7 0 0 0-5 12v4h10v-4A7 7 0 0 0 12 3 M9 22h6 M10 10l2 2 3-3', eye: 'M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6', edit: 'M4 16L16 4l4 4L8 20H4z M13 7l4 4' };
 const icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[n] || paths.file}"/></svg>`;
 const $ = s => document.querySelector(s);
 let inlineTimer;
+let bulkSolutionController = null;
 let state, tab = 'outline', selected = null, selection = null, teacher = false, assistantOpen = false, sidebarOpen = false, outlineCollapsed = false, saveChain = Promise.resolve(), pending = null, toastTimer, activeRailNav = 'design-workspace', viewMode = 'workspace', lastDigestFetchAt = 0, alignmentCollapsed = true, alignmentForcedOpen = false, pendingMatrixDraft = null, pendingMatrixAiConsent = null, activeMatrixTelemetry = null;
 const validationError = message => Object.assign(Error(message), { isValidation: true });
 const solutionModeById = new Map(), editingExplanationIds = new Set(), editingStepsIds = new Set();
@@ -175,8 +178,9 @@ const date = n => new Date(n).toLocaleString('vi-VN', { hour: '2-digit', minute:
 function activeModalDialog() { return dialogLayer2?.open ? dialogLayer2 : (dialog?.open ? dialog : null); }
 function closeTopModal() { const top = activeModalDialog(); if (top) top.close(); }
 function toast(text) { const topDialog = activeModalDialog(); if (topDialog) { let feedback = topDialog.querySelector('[data-dialog-feedback]'); if (!feedback) { feedback = document.createElement('p'); feedback.dataset.dialogFeedback = ''; feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite'); const foot = topDialog.querySelector('.modal-foot'); if (foot) foot.before(feedback); else topDialog.querySelector('.modal-body')?.append(feedback); } feedback.textContent = text; feedback.scrollIntoView({ block: 'nearest' }); return; } const composerFeedback = $('.composer-shell #composer-feedback'); if (composerFeedback) { composerFeedback.textContent = text; composerFeedback.scrollIntoView({ block: 'nearest' }); return; } $('#toast').textContent = text; $('#toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 3500); }
-let saveRequested = 0, persistRunning = false, saveWarning = false;
+let saveRequested = 0, persistRunning = false, saveWarning = false, lastSaveError = null;
 function saveWarningText() {
+  if (lastSaveError?.status === 413) return 'Chưa đồng bộ · Kho dữ liệu vượt giới hạn máy chủ. Bản tạm vẫn được giữ trên máy.';
   return db.hasStateConflict() ? 'Có bản mới ở cửa sổ khác. Bản đang soạn vẫn còn trên máy này.' : 'Chưa đồng bộ · Kiểm tra mạng hoặc đăng nhập lại';
 }
 function showSaveWarning(active) {
@@ -222,14 +226,14 @@ window.addEventListener('beforeunload', event => {
   }
 });
 function persist() {
-  saveRequested++; updateSaveBadges('Đang lưu…', 'saving'); if (persistRunning) return saveChain; persistRunning = true; saveChain = (async () => { let failure = null; try { for (; ;) { const epoch = saveRequested; try { await db.put('state', clone(state)); failure = null; } catch (err) { failure = err; } if (epoch === saveRequested) break; } if (failure) { const conflict = db.hasStateConflict(); updateSaveBadges(conflict ? 'Có bản mới ở cửa sổ khác' : 'Đã lưu tạm · chờ đồng bộ', conflict ? 'conflict' : 'pending'); showSaveWarning(true); throw failure; } updateSaveBadges(accountSaveLabel(), 'saved'); showSaveWarning(false); } finally { persistRunning = false; } })();
+  saveRequested++; updateSaveBadges('Đang lưu…', 'saving'); if (persistRunning) return saveChain; persistRunning = true; saveChain = (async () => { let failure = null; await new Promise(resolve => document.hidden ? setTimeout(resolve, 0) : requestAnimationFrame(() => setTimeout(resolve, 0))); try { for (; ;)  { const epoch = saveRequested; try { await db.put('state', state); failure = null; lastSaveError = null; } catch (err) { failure = err; lastSaveError = err; } if (epoch === saveRequested) break; } if (failure) { const conflict = db.hasStateConflict(); updateSaveBadges(conflict ? 'Có bản mới ở cửa sổ khác' : 'Đã lưu tạm · chờ đồng bộ', conflict ? 'conflict' : 'pending'); showSaveWarning(true); throw failure; } updateSaveBadges(accountSaveLabel(), 'saved'); showSaveWarning(false); } finally { persistRunning = false; } })();
   // Autosave hiển thị lỗi qua huy hiệu. Thao tác cần chờ lưu vẫn nhận promise gốc để xử lý lỗi.
   saveChain.catch(() => { });
   return saveChain;
 }
 
 let warnedApprovedRevision = null;
-function change(label, fn, { renderPage = true, coalesceKey = null } = {}) { const cur = exam(), wasLocked = ['approved', 'printed'].includes(cur?.workflowStatus); const prevApprovedIds = new Set((cur?.questions || []).filter(isApproved).map(q => q.id)); if (coalesceKey) commitTyping(cur, label, fn, coalesceKey); else commit(cur, label, fn); if (!wasLocked && prevApprovedIds.size && !/^(?:Duyệt|Bỏ duyệt|Đổi trạng thái duyệt)\b/.test(String(label || ''))) { const revokedIdx = (cur?.questions || []).findIndex(q => prevApprovedIds.has(q.id) && !isApproved(q)); if (revokedIdx >= 0) toast(`Câu ${revokedIdx + 1} vừa chỉnh sửa nên đã chuyển về chờ rà soát · Ctrl+Z để hoàn tác.`); } if (wasLocked && cur.workflowStatus === exam().workflowStatus && warnedApprovedRevision !== cur.id) { warnedApprovedRevision = cur.id; toast('Đang sửa từ bản ' + WORKFLOW_STATUS_LABELS[cur.workflowStatus] + '. Đã tạo bản nháp mới · Ctrl+Z để hoàn tác.'); } persist().catch(() => { }); if (renderPage === 'none') return; if (renderPage) render(); else mountMatrixChat(mvpContext); }
+function change(label, fn, { renderPage = true, coalesceKey = null, sourceSelectionOnly = false } = {}) { const cur = exam(), wasLocked = ['approved', 'printed'].includes(cur?.workflowStatus); const prevApprovedIds = new Set((cur?.questions || []).filter(isApproved).map(q => q.id)); if (sourceSelectionOnly) { fn(cur); cur.revision = (Number(cur.revision) || 0) + 1; cur.updated = Date.now(); } else if (coalesceKey) commitTyping(cur, label, fn, coalesceKey); else commit(cur, label, fn); if (!wasLocked && prevApprovedIds.size && !/^(?:Duyệt|Bỏ duyệt|Đổi trạng thái duyệt)\b/.test(String(label || ''))) { const revokedIdx = (cur?.questions || []).findIndex(q => prevApprovedIds.has(q.id) && !isApproved(q)); if (revokedIdx >= 0) toast(`Câu ${revokedIdx + 1} vừa chỉnh sửa nên đã chuyển về chờ rà soát · Ctrl+Z để hoàn tác.`); } if (!sourceSelectionOnly && wasLocked && cur.workflowStatus === exam().workflowStatus && warnedApprovedRevision !== cur.id) { warnedApprovedRevision = cur.id; toast('Đang sửa từ bản ' + WORKFLOW_STATUS_LABELS[cur.workflowStatus] + '. Đã tạo bản nháp mới · Ctrl+Z để hoàn tác.'); } persist().catch(() => { }); if (renderPage === 'none') return; if (renderPage) render(); else mountMatrixChat(mvpContext); }
 const MODAL_FOCUSABLE_SELECTOR = 'a[href]:not([tabindex="-1"]),button:not([disabled]):not([tabindex="-1"]),input:not([disabled]):not([tabindex="-1"]),select:not([disabled]):not([tabindex="-1"]),textarea:not([disabled]):not([tabindex="-1"]),summary:not([tabindex="-1"]),[tabindex]:not([tabindex="-1"])';
 function isHiddenByClosedDetails(el) {
   let cur = el?.parentElement;
@@ -606,6 +610,11 @@ function setAssistantVisibility(open, { skipFocus = false } = {}) {
 }
 function autosize() { document.querySelectorAll('textarea.stem,textarea.instructions').forEach(t => { const empty = t.matches('.instructions') && !t.value.trim(); t.classList.toggle('is-empty-instructions', empty); t.style.height = empty ? '0px' : 'auto'; if (!empty) t.style.height = t.scrollHeight + 'px'; }); }
 function syncAnswerControls(e) {
+  const bulkBar = document.querySelector('.bulk-solution-toolbar');
+  const bulkHTML = bulkSolutionToolbarHTML(e, { teacher });
+  if (bulkBar && bulkBar.outerHTML !== bulkHTML) bulkBar.outerHTML = bulkHTML;
+  else if (!bulkBar && bulkHTML) document.querySelector('.paper-scroll')?.insertAdjacentHTML('afterbegin', bulkHTML);
+
   for (const q of e.questions) {
     if (q.type && q.type !== 'mcq') continue; const cards = document.querySelectorAll('.paper [data-q="' + q.id + '"]'); for (const card of cards) {
       const known = q.answerKnown !== false && Number.isInteger(q.answer), pending = q.answerReview?.version === q.v && q.answerReview.status === 'pending';
@@ -706,7 +715,7 @@ function showAudioModal({ scope = 'question', questionId = null } = {}) {
   ${foot((cur ? button('remove-audio', 'Xóa Audio', 'danger', `type="button" data-scope="${esc(resolvedScope)}" data-id="${esc(q?.id || '')}"`) : '') + '<button type="submit" class="primary">Lưu Audio nghe</button>')}
  </form>`);
 }
-function rightHTML() { return referenceChat(exam()); }
+function rightHTML() { return solutionTaskHTML(exam().id) + referenceChat(exam()); }
 function selectQ(id, scroll = true) { const q = qget(id); if (!q) return; selected = id; selection = null; document.querySelectorAll('.question').forEach(n => n.classList.toggle('selected', n.dataset.q === id)); document.querySelectorAll('.outline-item').forEach(n => n.classList.toggle('active', n.dataset.id === id)); if (scroll) document.getElementById('q-' + id)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); sidebarOpen = false; document.querySelector('.sidebar')?.classList.remove('open'); if (typeof document !== 'undefined' && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('question-selected', { detail: { id } })); }
 function addChat(role, text) { exam().chat.push({ role, text, at: Date.now() }); persist(); }
 function currentScope() { const q = qget(selected); if (!q) return null; if (selection?.id === q.id) return clone(selection); return questionScope(q); }
@@ -1063,7 +1072,18 @@ async function showSource(docId, qid, targetPage = 0, targetQuote = '', opts = {
   modal('Tài liệu căn cứ', `<h3>${esc(doc.name)}</h3><p class="hint">${esc(q?.source?.location || doc.location || 'Toàn bộ tài liệu')}${doc.sample ? ' · Ngữ liệu minh họa do nhóm tự soạn' : ''}</p>${jumpBarHTML}${bodyContent}${foot((q ? button('source-reattach', 'Đổi trang / nguồn', '', `data-id="${esc(q.id)}"`) : '') + (original ? button('download-original', 'Tải tệp gốc', '', `data-doc="${esc(doc.id)}"`) : ''))}${q ? `<p class="hint">Liên kết nguồn giúp nhảy đúng trang và đối chiếu đoạn trích. Thầy cô quyết định nội dung cuối cùng.</p>` : ''}`);
   setTimeout(() => { document.getElementById('citation-jump-target')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, 40);
 }
-function showImport() { modal('Thêm tài liệu', `<p class="hint">Tài liệu được lưu tại trình duyệt này. Chưa gửi đi dịch vụ ngoài.</p><div class="upload-zone"><label for="doc-file">Chọn tệp TXT, MD, PDF, PPTX hoặc ảnh</label><input id="doc-file" type="file" accept=".txt,.md,.pdf,.pptx,.png,.jpg,.jpeg,.webp"><p class="hint">Tối đa 15 MB/tệp. TXT/MD đọc được ngay. PDF/PPTX/ảnh chỉ lưu bản gốc khi chưa có kết nối.</p></div><div class="alert">Chưa kết nối AI: hệ thống không tự sinh câu từ tệp vừa tải. Có thể đọc văn bản, thêm câu bằng tay và gắn nguồn.</div><h3>Hoặc dán nội dung</h3><form id="paste-doc-form"><label>Tên tài liệu</label><input name="name" placeholder="Ví dụ: Bài 3 — Đô thị hóa" required maxlength="180"><label>Nội dung tư liệu</label><textarea name="text" rows="6" required maxlength="1000000"></textarea>${foot('<button class="primary" type="submit">Lưu tư liệu tại máy</button>')}</form>`); }
+function showImport() {
+  const targetExamId = exam().id;
+  modal('Thêm nguồn cho đề của bạn', sourceImportHTML(), 'Chọn tài liệu, trang web hoặc văn bản đã sao chép.');
+  mountSourceImport(dialog, {
+    onBooks: showTextbookCatalog, onFiles: async files => {
+      for (const file of files) {
+        if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Hãy thêm tệp vào đúng đề.');
+        await importFile(file);
+      }
+    }, onError: error => toast(error.message)
+  });
+}
 function prefScopeLabel(p) {
   const s = p?.scopeType || 'all';
   if (s === 'subject') return p.subject ? `Môn ${p.subject}` : 'Môn cụ thể';
@@ -1185,6 +1205,17 @@ async function openMatrixActionPreview(action, n, opts = {}) {
   modal(draft.title, renderMatrixActionApprovalModalHTML(draft));
 }
 async function handleAction(a, n) {
+  if (a === 'preview-solution-task') {
+    if (!pendingMatrixDraft || pendingMatrixDraft.examId !== exam().id) return toast('Bản xem trước không còn khả dụng. Hãy tạo lại lời giải.');
+    modal(pendingMatrixDraft.title, renderMatrixActionApprovalModalHTML(pendingMatrixDraft)); return;
+  }
+  if (a === 'generate-all-solutions') {
+    if (!flushEditor()) return toast('Gõ xong chữ đang nhập rồi thử lại.');
+    await openBulkSolutions(); return;
+  }
+  if (a === 'stop-all-solutions') {
+    bulkSolutionController?.abort(); n.disabled = true; n.textContent = 'Đang dừng…'; return;
+  }
   if (viewMode === 'teaching-tools' && await handleTeachingAction(a, n)) return;
   if (commitBeforeAction.has(a) && !flushEditor()) { toast('Gõ xong chữ đang nhập rồi thử lại.'); return; }
   if (['design-home', 'design-workspace', 'design-teaching-tools', 'library', 'question-bank', 'exam-analytics'].includes(a)) { activeRailNav = a; setActiveWorkspaceNav(a); }
@@ -1202,12 +1233,13 @@ async function handleAction(a, n) {
       tab = 'outline'; alignmentCollapsed = true; alignmentForcedOpen = false;
       viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
       assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
-      await persist(); render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
+      persist().catch(() => { }); render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
     }
     viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
     assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
     render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
   }
+  if (a === 'menu') { if (n.dataset.menu === 'insert') await handleStudioAction(a, n); else await handleMVPAction(a, n); return; }
   if (await handleHomeAction(a, n, mvpContext)) return;
   const stayHome = new Set(['close', 'close-top-modal', 'open-proactive-center', 'open-new-campaign', 'open-new-reminder', 'design-teaching-tools', 'open-gdpt-presets', 'teaching-matrix-new', 'teaching-matrix-open', 'library', 'library-tab', 'library-select-all', 'library-batch-duplicate', 'library-batch-export', 'library-batch-delete', 'library-batch-restore', 'library-batch-purge', 'delete-exam', 'confirm-delete-exam', 'restore-trashed-exam', 'purge-trashed-exam', 'duplicate-exam', 'clone-exam-target', 'question-bank', 'save-to-bank', 'save-all-to-bank', 'delete-bank-item', 'load-more-bank', 'reset-bank-filters', 'exam-analytics', 'design-command', 'design-execute', 'new', 'backup', 'backup-local', 'import-backup', 'confirm-backup', 'community-exams', 'community-clone', 'community-source', 'share', 'copy-share', 'revoke-share', 'connections', 'refresh-providers-health', 'test-single-provider', 'pick-ollama-model', 'export', 'export-file', 'export-extended', 'export-tnmaker', 'export-pack', 'preview-variant', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf']);
   if (viewMode === 'home' && !stayHome.has(a) && !a.startsWith('home-') && !a.startsWith('proactive-') && !a.startsWith('er-')) {
@@ -1224,23 +1256,30 @@ async function handleAction(a, n) {
     }
     render();
   }
+  if (a === 'source' && n.closest?.('.notebook-source-row')) {
+    const doc = exam().docs.find(item => item.id === n.dataset.doc);
+    const firstPage = Number(doc?.pages?.[0]?.number) || 1;
+    if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(n.dataset.doc, Number(n.dataset.page) || firstPage, '');
+    else await showSource(n.dataset.doc);
+    return;
+  }
   if (handleCitationAction(a, n, mvpContext)) return; if (await handleStudioAction(a, n)) return; if (a !== 'menu' && !n?.closest?.('.floating-panel:not(.document-menu),.inline-math-panel,.composer-shell')) closeFloating(); if (await handleVipAction(a, n, mvpContext)) return; if (await handleWorkbenchAction(a, n)) return; if (await handleMVPAction(a, n)) return; const e = exam(); switch (a) {
-    case 'close': if (allowAiSettingsClose(dialog)) dialog.close(); break;
-    case 'close-top-modal': if (allowAiSettingsClose(dialogLayer2)) closeTopModal(); break;
-    case 'new': showNew(); break;
-    case 'create-sample': createExam(n.dataset.subject, true); break;
-    case 'create-blank': { const s = $('#new-subject').value.trim(); if (!s) return toast('Nhập môn học.'); createExam(s, false, $('#new-grade').value || null); break; }
-    case 'library': showLibrary(); break;
-    case 'teaching-matrix-new': { const options = state.exams.map(target => `<div class="small-card library-meta"><div><b>${esc(target.title || 'Đề chưa đặt tên')}</b><p>${esc(target.subject || 'Môn học')} · Lớp ${esc(target.grade || '—')} · ${target.matrix?.length || 0} chủ đề</p></div>${button('teaching-matrix-open', 'Soạn ma trận', 'primary', `data-id="${esc(target.id)}"`)}</div>`).join(''); modal('Chọn đề để soạn ma trận', options || `<p class="hint">Chưa có đề để gắn ma trận. Tạo đề trước rồi quay lại đây.</p>${button('design-workspace', 'Bắt đầu soạn đề', 'primary')}`); break; }
-    case 'teaching-matrix-open': { const target = state.exams.find(item => item.id === n.dataset.id); if (!target) { toast('Không tìm thấy đề này trong kho.'); break; } state.current = target.id; selected = null; selection = null; persist().catch(() => { }); dialog.close(); showMatrix(); break; }
-    case 'library-open-preview':
-    case 'open-exam': editingExplanationIds.clear(); editingStepsIds.clear(); state.current = n.dataset.id; selected = null; selection = null; alignmentCollapsed = true; alignmentForcedOpen = false; viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace'); dialog.close(); persist().catch(() => { }); render(); break;
-    case 'save-conflict': {
+case 'close': if (allowAiSettingsClose(dialog)) dialog.close(); break;
+case 'close-top-modal': if (allowAiSettingsClose(dialogLayer2)) closeTopModal(); break;
+case 'new': showNew(); break;
+case 'create-sample': createExam(n.dataset.subject, true); break;
+case 'create-blank': { const s = $('#new-subject').value.trim(); if (!s) return toast('Nhập môn học.'); createExam(s, false, $('#new-grade').value || null); break; }
+case 'library': showLibrary(); break;
+case 'teaching-matrix-new': { const options = state.exams.map(target => `<div class="small-card library-meta"><div><b>${esc(target.title || 'Đề chưa đặt tên')}</b><p>${esc(target.subject || 'Môn học')} · Lớp ${esc(target.grade || '—')} · ${target.matrix?.length || 0} chủ đề</p></div>${button('teaching-matrix-open', 'Soạn ma trận', 'primary', `data-id="${esc(target.id)}"`)}</div>`).join(''); modal('Chọn đề để soạn ma trận', options || `<p class="hint">Chưa có đề để gắn ma trận. Tạo đề trước rồi quay lại đây.</p>${button('design-workspace', 'Bắt đầu soạn đề', 'primary')}`); break; }
+case 'teaching-matrix-open': { const target = state.exams.find(item => item.id === n.dataset.id); if (!target) { toast('Không tìm thấy đề này trong kho.'); break; } state.current = target.id; selected = null; selection = null; persist().catch(() => { }); dialog.close(); showMatrix(); break; }
+case 'library-open-preview':
+case 'open-exam': editingExplanationIds.clear(); editingStepsIds.clear(); state.current = n.dataset.id; selected = null; selection = null; alignmentCollapsed = true; alignmentForcedOpen = false; viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace'); dialog.close(); persist().catch(() => { }); render(); break;
+case 'save-conflict': {
       if (!db.hasStateConflict()) break;
       modal('Chọn bản đề để tiếp tục', `<p>Đề đã được lưu ở cửa sổ khác. Hãy chọn cách giữ trọn sửa đổi mà không mất chữ:</p><div class="wb-conflict-grid"><div class="wb-conflict-card"><b>1. Gộp tự động hai cửa sổ (Khuyên dùng)</b><p class="hint">Giữ cả câu thầy cô sửa ở cửa sổ này và câu đã sửa ở cửa sổ kia nếu khác câu nhau.</p></div><div class="wb-conflict-card"><b>2. Tách thành đề riêng trong kho</b><p class="hint">Lưu toàn bộ bản đang soạn ở cửa sổ này thành một đề độc lập bên cạnh bản kia.</p></div></div><div class="toolbar-row">${button('backup', 'Tải bản đang soạn (.json)')}</div>${foot(button('save-conflict-resolve', 'Mở bản đã lưu', '', 'data-mode="remote"') + button('save-conflict-resolve', 'Lưu đè bản đang soạn', '', 'data-mode="keep-exam"') + button('save-conflict-resolve', 'Lưu bản này thành đề riêng', '', 'data-mode="save-as-copy"') + button('save-conflict-resolve', 'Gộp sửa đổi cả 2 cửa sổ', 'primary', 'data-mode="merge-exam"'))}`);
       break;
     }
-    case 'save-conflict-resolve': {
+case 'save-conflict-resolve': {
       if (!flushEditor()) break;
       const actionDialog = activeModalDialog();
       const buttons = [...(actionDialog?.querySelectorAll('[data-action="save-conflict-resolve"]') || [])];
@@ -1256,15 +1295,16 @@ async function handleAction(a, n) {
       } finally { buttons.forEach(button => button.disabled = false); }
       break;
     }
-    case 'delete-exam': { const target = state.exams.find(x => x.id === n.dataset.id); modal('Chuyển đề vào thùng rác?', `<p>${esc(target.title)}</p><p class="hint">Đề sẽ nằm trong Thùng rác để khôi phục nếu cần. Thầy cô cũng có thể tải một bản sao trước.</p>${foot(button('backup', 'Tải bản sao') + button('confirm-delete-exam', 'Chuyển vào thùng rác', 'danger', `data-id="${target.id}"`))}`); break; }
-    case 'confirm-delete-exam': { const victim = state.exams.find(x => x.id === n.dataset.id); if (victim) { state.trash = Array.isArray(state.trash) ? state.trash : []; state.trash.unshift({ ...clone(victim), deletedAt: Date.now() }); } state.exams = state.exams.filter(x => x.id !== n.dataset.id); if (!state.exams.length) state.exams.push(blank('Lịch sử', state.prefs, state.teacherProfile)); if (!state.exams.some(x => x.id === state.current)) state.current = state.exams[0].id; persist(); render(); await handleAction('library', n); break; }
-    case 'tab': tab = ['outline', 'templates'].includes(n.dataset.tab) ? n.dataset.tab : 'outline'; render(); break;
-    case 'select': selectQ(n.dataset.id); if (n.classList.contains('q-quick-btn') && !assistantOpen) setAssistantVisibility(true); document.dispatchEvent(new CustomEvent('question-selected')); refreshInline(); break;
-    case 'jump-first-review': { const target = qget(n.dataset.id) || e.questions.find(q => q.check?.version === q.v && q.check.status === 'review') || e.questions.find(q => !isApproved(q)) || e.questions[0]; if (!target) return toast('Chưa có câu hỏi trong đề.'); selectQ(target.id, true); document.dispatchEvent(new CustomEvent('question-selected')); refreshInline(); const focusEl = document.querySelector(`#q-${CSS.escape(target.id)} .tiptap`) || document.querySelector(`#q-${CSS.escape(target.id)} textarea.stem`); focusEl?.focus?.(); break; }
-    case 'toggle-ai': case 'toggle-chat': setAssistantVisibility(!assistantOpen); break;
-    case 'show-editor': setAssistantVisibility(false); closeSidebarDrawer(); break;
-    case 'collapse-outline':
-    case 'toggle-left': {
+case 'delete-exam': { const target = state.exams.find(x => x.id === n.dataset.id); modal('Chuyển đề vào thùng rác?', `<p>${esc(target.title)}</p><p class="hint">Đề sẽ nằm trong Thùng rác để khôi phục nếu cần. Thầy cô cũng có thể tải một bản sao trước.</p>${foot(button('backup', 'Tải bản sao') + button('confirm-delete-exam', 'Chuyển vào thùng rác', 'danger', `data-id="${target.id}"`))}`); break; }
+case 'confirm-delete-exam': { const victim = state.exams.find(x => x.id === n.dataset.id); if (victim) { state.trash = Array.isArray(state.trash) ? state.trash : []; state.trash.unshift({ ...clone(victim), deletedAt: Date.now() }); } state.exams = state.exams.filter(x => x.id !== n.dataset.id); if (!state.exams.length) state.exams.push(blank('Lịch sử', state.prefs, state.teacherProfile)); if (!state.exams.some(x => x.id === state.current)) state.current = state.exams[0].id; persist(); render(); await handleAction('library', n); break; }
+case 'tab': tab = ['outline', 'templates'].includes(n.dataset.tab) ? n.dataset.tab : 'outline'; render(); break;
+case 'select': selectQ(n.dataset.id); if (n.classList.contains('q-quick-btn') && !assistantOpen) setAssistantVisibility(true); document.dispatchEvent(new CustomEvent('question-selected')); refreshInline(); break;
+case 'jump-first-review': { const target = qget(n.dataset.id) || e.questions.find(q => q.check?.version === q.v && q.check.status === 'review') || e.questions.find(q => !isApproved(q)) || e.questions[0]; if (!target) return toast('Chưa có câu hỏi trong đề.'); selectQ(target.id, true); document.dispatchEvent(new CustomEvent('question-selected')); refreshInline(); const focusEl = document.querySelector(`#q-${CSS.escape(target.id)} .tiptap`) || document.querySelector(`#q-${CSS.escape(target.id)} textarea.stem`); focusEl?.focus?.(); break; }
+case 'toggle-ai':
+case 'toggle-chat': setAssistantVisibility(!assistantOpen); break;
+case 'show-editor': setAssistantVisibility(false); closeSidebarDrawer(); break;
+case 'collapse-outline':
+case 'toggle-left': {
       const workspace = $('.workspace'), sidebar = $('.sidebar');
       if (innerWidth > 1270) {
         outlineCollapsed = a === 'collapse-outline' || !outlineCollapsed;
@@ -1280,31 +1320,34 @@ async function handleAction(a, n) {
       if (outlineCollapsed || a === 'collapse-outline') { const deskBtn = $('.document-outline-toggle:not([hidden])'); if (deskBtn && deskBtn.offsetParent !== null) deskBtn.focus(); else if (!sidebarOpen) document.querySelector('.ux-view-tabs [data-action="toggle-left"]')?.focus(); }
       break;
     }
-    case 'view-student': teacher = false; editingExplanationIds.clear(); editingStepsIds.clear(); render(); break;
-    case 'view-teacher': teacher = true; render(); break;
-    case 'toggle-web-admin-header': change('Bật/tắt tiêu đề hành chính trên web', target => { target.layout = { ...(target.layout || {}), showAdminHeaderOnWeb: !target.layout?.showAdminHeaderOnWeb }; }); break;
-    case 'metadata': showMetadata(); break;
-    case 'question-meta': showQuestionMeta(n.dataset.id || selected); break;
-    case 'set-mcq-answer': { const qid = n.dataset.id, idx = Number(n.dataset.index), targetQ = qget(qid); if (!targetQ || targetQ.answer === idx && targetQ.answerKnown !== false) break; change('Đổi đáp án lưu Câu ' + (e.questions.indexOf(targetQ) + 1), target => { setQuestionMcqAnswer(target, qid, idx); check(target, targetQ); }, { renderPage: false }); refreshInline(); toast('Đã đổi đáp án lưu. Cần đối chiếu lại lời giải trước khi duyệt.'); break; }
-    case 'exam-audio': showAudioModal({ scope: 'exam' }); break;
-    case 'insert-audio': case 'quick-audio': showAudioModal({ scope: 'question', questionId: n.dataset.id || selected }); break;
-    case 'remove-audio': { const scope = n.dataset.scope || 'question', qid = n.dataset.id || selected; change('Xóa Audio nghe', target => { if (scope === 'exam') { delete target.audio; if (Array.isArray(target.passages)) target.passages = target.passages.filter(p => p?.id !== 'exam-listening'); } else { const q = target.questions.find(x => x.id === qid); if (q) delete q.audio; } }); dialog.close(); toast('Đã xóa tệp Audio nghe.'); break; }
-    case 'add-question': { const q = { id: uid(), v: 1, type: 'mcq', stem: '', options: ['', '', '', ''], answer: null, answerKnown: false, truthValues: [], explanation: '', topic: e.matrix[0]?.topic || 'Chủ đề mới', level: 0, source: null, check: null }; change('Thêm câu hỏi', e => { e.questions.push(q); check(e, q); }); selectQ(q.id); break; }
-    case 'duplicate-question': { const qid = n.dataset.id || selected; let copy = null; change('Nhân bản câu hỏi', target => { copy = duplicateQuestionInExam(target, qid); if (copy) check(target, copy); }); if (copy) { selectQ(copy.id); refreshInline(); toast('Đã nhân bản câu hỏi.'); } break; }
-    case 'toggle-approve-question': { const q = qget(n.dataset.id || selected); if (!q) return toast('Chọn câu cần duyệt.'); let approvedNow = false; change('Đổi trạng thái duyệt câu ' + (e.questions.indexOf(q) + 1), target => { approvedNow = toggleQuestionApprovalInExam(target, target.questions.find(x => x.id === q.id)); }, { renderPage: false }); refreshInline(); toast(approvedNow ? 'Đã đánh dấu duyệt câu.' : 'Đã đưa câu về chờ rà soát.'); break; }
-    case 'delete-question': { const id = n.dataset.id; modal('Xóa câu hỏi?', `<p class="hint">Câu sẽ được bỏ khỏi trang đề và số đếm ma trận. Có thể hoàn tác.</p>${foot(button('confirm-delete-question', 'Xóa câu', 'danger', `data-id="${id}"`))}`); break; }
-    case 'confirm-delete-question': change('Xóa câu hỏi', e => { e.questions = e.questions.filter(q => q.id !== n.dataset.id); }); dialog.close(); break;
-    case 'move-up': case 'move-down': { const i = e.questions.findIndex(q => q.id === n.dataset.id), j = i + (a === 'move-up' ? -1 : 1); if (j < 0 || j >= e.questions.length) return; change('Đổi thứ tự câu', e => { [e.questions[i], e.questions[j]] = [e.questions[j], e.questions[i]]; }); showQuestionMeta(n.dataset.id); break; }
-    case 'quick-move-up': case 'quick-move-down': { const qid = n.dataset.id || selected; let moved = false; change('Đổi thứ tự câu', target => { moved = moveQuestionInExam(target, qid, a === 'quick-move-up' ? -1 : 1); }); if (moved) selectQ(qid); break; }
-    case 'matrix': showMatrix(); break;
-    case 'open-matrix-file': {
+case 'view-student': teacher = false; editingExplanationIds.clear(); editingStepsIds.clear(); render(); break;
+case 'view-teacher': teacher = true; render(); break;
+case 'toggle-web-admin-header': change('Bật/tắt tiêu đề hành chính trên web', target => { target.layout = { ...(target.layout || {}), showAdminHeaderOnWeb: !target.layout?.showAdminHeaderOnWeb }; }); break;
+case 'metadata': showMetadata(); break;
+case 'question-meta': showQuestionMeta(n.dataset.id || selected); break;
+case 'set-mcq-answer': { const qid = n.dataset.id, idx = Number(n.dataset.index), targetQ = qget(qid); if (!targetQ || targetQ.answer === idx && targetQ.answerKnown !== false) break; change('Đổi đáp án lưu Câu ' + (e.questions.indexOf(targetQ) + 1), target => { setQuestionMcqAnswer(target, qid, idx); check(target, targetQ); }, { renderPage: false }); refreshInline(); toast('Đã đổi đáp án lưu. Cần đối chiếu lại lời giải trước khi duyệt.'); break; }
+case 'exam-audio': showAudioModal({ scope: 'exam' }); break;
+case 'insert-audio':
+case 'quick-audio': showAudioModal({ scope: 'question', questionId: n.dataset.id || selected }); break;
+case 'remove-audio': { const scope = n.dataset.scope || 'question', qid = n.dataset.id || selected; change('Xóa Audio nghe', target => { if (scope === 'exam') { delete target.audio; if (Array.isArray(target.passages)) target.passages = target.passages.filter(p => p?.id !== 'exam-listening'); } else { const q = target.questions.find(x => x.id === qid); if (q) delete q.audio; } }); dialog.close(); toast('Đã xóa tệp Audio nghe.'); break; }
+case 'add-question': { const q = { id: uid(), v: 1, type: 'mcq', stem: '', options: ['', '', '', ''], answer: null, answerKnown: false, truthValues: [], explanation: '', topic: e.matrix[0]?.topic || 'Chủ đề mới', level: 0, source: null, check: null }; change('Thêm câu hỏi', e => { e.questions.push(q); check(e, q); }); selectQ(q.id); break; }
+case 'duplicate-question': { const qid = n.dataset.id || selected; let copy = null; change('Nhân bản câu hỏi', target => { copy = duplicateQuestionInExam(target, qid); if (copy) check(target, copy); }); if (copy) { selectQ(copy.id); refreshInline(); toast('Đã nhân bản câu hỏi.'); } break; }
+case 'toggle-approve-question': { const q = qget(n.dataset.id || selected); if (!q) return toast('Chọn câu cần duyệt.'); let approvedNow = false; change('Đổi trạng thái duyệt câu ' + (e.questions.indexOf(q) + 1), target => { approvedNow = toggleQuestionApprovalInExam(target, target.questions.find(x => x.id === q.id)); }, { renderPage: false }); refreshInline(); toast(approvedNow ? 'Đã đánh dấu duyệt câu.' : 'Đã đưa câu về chờ rà soát.'); break; }
+case 'delete-question': { const id = n.dataset.id; modal('Xóa câu hỏi?', `<p class="hint">Câu sẽ được bỏ khỏi trang đề và số đếm ma trận. Có thể hoàn tác.</p>${foot(button('confirm-delete-question', 'Xóa câu', 'danger', `data-id="${id}"`))}`); break; }
+case 'confirm-delete-question': change('Xóa câu hỏi', e => { e.questions = e.questions.filter(q => q.id !== n.dataset.id); }); dialog.close(); break;
+case 'move-up':
+case 'move-down': { const i = e.questions.findIndex(q => q.id === n.dataset.id), j = i + (a === 'move-up' ? -1 : 1); if (j < 0 || j >= e.questions.length) return; change('Đổi thứ tự câu', e => { [e.questions[i], e.questions[j]] = [e.questions[j], e.questions[i]]; }); showQuestionMeta(n.dataset.id); break; }
+case 'quick-move-up':
+case 'quick-move-down': { const qid = n.dataset.id || selected; let moved = false; change('Đổi thứ tự câu', target => { moved = moveQuestionInExam(target, qid, a === 'quick-move-up' ? -1 : 1); }); if (moved) selectQ(qid); break; }
+case 'matrix': showMatrix(); break;
+case 'open-matrix-file': {
       await openMatrixSynthesis(mvpContext, { manual: true });
       const filePanel = document.querySelector('.matrix-chat-session .matrix-file-import');
       if (filePanel) filePanel.open = true;
       else toast('Hãy hoàn tất hoặc đóng lượt soạn đang mở trước khi đọc ma trận mới.');
       break;
     }
-    case 'reverse-matrix': {
+case 'reverse-matrix': {
       n.disabled = true;
       try {
         await persist();
@@ -1324,8 +1367,8 @@ async function handleAction(a, n) {
       } finally { if (n.isConnected) n.disabled = false; }
       break;
     }
-    case 'matrix-add': $('#matrix-rows').insertAdjacentHTML('beforeend', matrixRow('', [0, 0, 0, 0], [0, 0, 0, 0], $('#matrix-rows').children.length)); updateMatrixSummary($('#matrix-form')); break;
-    case 'matrix-rebalance': {
+case 'matrix-add': $('#matrix-rows').insertAdjacentHTML('beforeend', matrixRow('', [0, 0, 0, 0], [0, 0, 0, 0], $('#matrix-rows').children.length)); updateMatrixSummary($('#matrix-form')); break;
+case 'matrix-rebalance': {
       const form = $('#matrix-form'), tbody = $('#matrix-rows');
       if (!form || !tbody) break;
       const rawRows = [...form.querySelectorAll('[data-matrix-row]')].map(r => {
@@ -1354,14 +1397,14 @@ async function handleAction(a, n) {
       toast('Đã phân bổ lại điểm ma trận về đúng 10,00đ.');
       break;
     }
-    case 'matrix-remove': n.closest('tr').remove(); updateMatrixSummary($('#matrix-form')); break;
-    case 'matrix-cycle-group': { const tr = n.closest('tr'); if (!tr) break; const order = ['', 'Tự chọn A', 'Tự chọn B']; const cur = tr.dataset.choiceGroup || ''; const next = order.includes(cur) ? order[(order.indexOf(cur) + 1) % order.length] : ''; if (next) tr.dataset.choiceGroup = next; else delete tr.dataset.choiceGroup; const meta = tr.querySelector('.matrix-topic-meta'); if (meta) meta.innerHTML = `${next ? `<span class="pill matrix-group-pill">${esc(next)}</span>` : ''}<button type="button" class="matrix-group-toggle tiny-btn" data-action="matrix-cycle-group" title="Gắn hoặc đổi nhánh tự chọn">${next ? 'Đổi nhánh' : '+ Nhánh'}</button>`; updateMatrixSummary($('#matrix-form')); break; }
-    case 'matrix-export': download('Ma-tran.json', JSON.stringify(e.matrix, null, 2), 'application/json'); break;
-    case 'matrix-import': chooseFile('.json', async f => { let rows; try { rows = JSON.parse(await f.text()); validateMatrixRows(rows); } catch { throw Error('Không đọc được bản sao ma trận. Hãy chọn bản sao do ứng dụng xuất. Nếu dùng Word, Excel, PDF hoặc ảnh, chọn Đọc ma trận từ tệp.'); } change('Nhập ma trận (chưa xác nhận)', e => { e.matrix = rows.map(r => ({ topic: r.topic.trim(), targets: r.targets, ...(r.type ? { type: r.type } : {}), ...(r.choiceGroup ? { choiceGroup: r.choiceGroup } : {}), ...(r.pointsQ4 != null ? { pointsQ4: r.pointsQ4 } : {}), ...(r.pointsByLevelQ4 ? { pointsByLevelQ4: r.pointsByLevelQ4 } : {}), ...(r.points != null ? { points: r.points } : {}), ...(r.pointsByLevel ? { pointsByLevel: r.pointsByLevel } : {}), ...(r.type === 'truefalse' && Array.isArray(r.subLevels || r.statementLevels) ? { subLevels: r.subLevels || r.statementLevels } : {}), ...(r.type === 'truefalse' && ['uniform', 'cv7991_graduated'].includes(r.scoringMode) ? { scoringMode: r.scoringMode } : {}) })); e.matrixConfirmed = false; }); showMatrix(); }); break;
-    case 'replace': showReplace(); break;
-    case 'sample-suggestion': if (!e.sample) { toast('Gợi ý dựng sẵn chỉ dùng cho đề mẫu. Hãy sửa tay hoặc dùng “Đổi thành: …”.'); return; } showReplace(true); break;
-    case 'preview-replace': previewReplace($('#replacement').value); break;
-    case 'apply-replace': {
+case 'matrix-remove': n.closest('tr').remove(); updateMatrixSummary($('#matrix-form')); break;
+case 'matrix-cycle-group': { const tr = n.closest('tr'); if (!tr) break; const order = ['', 'Tự chọn A', 'Tự chọn B']; const cur = tr.dataset.choiceGroup || ''; const next = order.includes(cur) ? order[(order.indexOf(cur) + 1) % order.length] : ''; if (next) tr.dataset.choiceGroup = next; else delete tr.dataset.choiceGroup; const meta = tr.querySelector('.matrix-topic-meta'); if (meta) meta.innerHTML = `${next ? `<span class="pill matrix-group-pill">${esc(next)}</span>` : ''}<button type="button" class="matrix-group-toggle tiny-btn" data-action="matrix-cycle-group" title="Gắn hoặc đổi nhánh tự chọn">${next ? 'Đổi nhánh' : '+ Nhánh'}</button>`; updateMatrixSummary($('#matrix-form')); break; }
+case 'matrix-export': download('Ma-tran.json', JSON.stringify(e.matrix, null, 2), 'application/json'); break;
+case 'matrix-import': chooseFile('.json', async f => { let rows; try { rows = JSON.parse(await f.text()); validateMatrixRows(rows); } catch { throw Error('Không đọc được bản sao ma trận. Hãy chọn bản sao do ứng dụng xuất. Nếu dùng Word, Excel, PDF hoặc ảnh, chọn Đọc ma trận từ tệp.'); } change('Nhập ma trận (chưa xác nhận)', e => { e.matrix = rows.map(r => ({ topic: r.topic.trim(), targets: r.targets, ...(r.type ? { type: r.type } : {}), ...(r.choiceGroup ? { choiceGroup: r.choiceGroup } : {}), ...(r.pointsQ4 != null ? { pointsQ4: r.pointsQ4 } : {}), ...(r.pointsByLevelQ4 ? { pointsByLevelQ4: r.pointsByLevelQ4 } : {}), ...(r.points != null ? { points: r.points } : {}), ...(r.pointsByLevel ? { pointsByLevel: r.pointsByLevel } : {}), ...(r.type === 'truefalse' && Array.isArray(r.subLevels || r.statementLevels) ? { subLevels: r.subLevels || r.statementLevels } : {}), ...(r.type === 'truefalse' && ['uniform', 'cv7991_graduated'].includes(r.scoringMode) ? { scoringMode: r.scoringMode } : {}) })); e.matrixConfirmed = false; }); showMatrix(); }); break;
+case 'replace': showReplace(); break;
+case 'sample-suggestion': if (!e.sample) { toast('Gợi ý dựng sẵn chỉ dùng cho đề mẫu. Hãy sửa tay hoặc dùng “Đổi thành: …”.'); return; } showReplace(true); break;
+case 'preview-replace': previewReplace($('#replacement').value); break;
+case 'apply-replace': {
       const p = pending;
       flushEditor();
       editingExplanationIds.clear(); editingStepsIds.clear();
@@ -1380,17 +1423,17 @@ async function handleAction(a, n) {
       });
       selection = null; pending = null; dialog.close(); break;
     }
-    case 'data': showData(); break;
-    case 'apply-data': { const p = pending; flushEditor(); if (p?.type !== 'data' || p.examId !== e.id || p.revision !== e.revision) return toast('Dữ liệu đề đã đổi. Vui lòng xem lại ảnh hưởng.'); change('Cập nhật dữ kiện, bảng, biểu đồ & trạng thái câu', e => Object.assign(e, p.update)); pending = null; n.disabled = true; try { await saveChain; dialog.close(); } catch (error) { toast('Chưa đồng bộ dữ kiện. ' + error.message); } break; }
-    case 'check-one': runCheck(n.dataset.id || selected); break;
-    case 'check-all': change('Rà soát toàn đề', e => e.questions.forEach(q => check(e, q))); modal('Kết quả rà soát', `<p class="hint">Kiểm tra cấu trúc và phép tính của câu có liên kết bảng. Đây là rà soát tại máy; dùng nút giải lại bằng AI trong trợ lý để kiểm tra nội dung.</p>${e.questions.map((q, i) => `<div class="small-card"><b>Câu ${i + 1} · ${statusText(q)}</b><p>${esc(q.check.problems.join(' ') || q.check.evidence)}</p>${button('review', 'Xem căn cứ', '', `data-id="${q.id}"`)}</div>`).join('')}`); break;
-    case 'review': showReview(n.dataset.id || selected); break;
-    case 'repair-preview': showRepair(n.dataset.id); break;
-    case 'apply-repair': { const p = pending, q = qget(p?.id); if (p?.type !== 'repair' || !q || q.v !== p.version) return toast('Đề xuất đã cũ. Kiểm tra lại bản hiện tại.'); change('Sửa đáp án & kiểm tra lại câu ' + (e.questions.indexOf(q) + 1), () => { q.answer = p.answer; q.answerKnown = true; q.options = p.options; q.explanation = p.explanation; touch(q); check(e, q); }); pending = null; showReview(q.id); break; }
-    case 'approve-question': { const q = qget(n.dataset.id); if (!q || n.dataset.version && q.v !== Number(n.dataset.version)) throw Error('Câu đã đổi phiên bản; mở lại để duyệt.'); change('Giáo viên duyệt câu ' + (e.questions.indexOf(q) + 1), () => { approveQuestion(q); if (q.answerReview?.version === q.v) check(e, q); }); dialog.close(); break; }
-    case 'undo': if (undo(e)) { selection = null; persist().catch(() => { }); render(); toast('Đã hoàn tác cả phần liên quan'); } break;
-    case 'redo': if (redo(e)) { selection = null; persist().catch(() => { }); render(); toast('Đã làm lại thay đổi'); } break;
-    case 'solution-view-mode': {
+case 'data': showData(); break;
+case 'apply-data': { const p = pending; flushEditor(); if (p?.type !== 'data' || p.examId !== e.id || p.revision !== e.revision) return toast('Dữ liệu đề đã đổi. Vui lòng xem lại ảnh hưởng.'); change('Cập nhật dữ kiện, bảng, biểu đồ & trạng thái câu', e => Object.assign(e, p.update)); pending = null; n.disabled = true; try { await saveChain; dialog.close(); } catch (error) { toast('Chưa đồng bộ dữ kiện. ' + error.message); } break; }
+case 'check-one': runCheck(n.dataset.id || selected); break;
+case 'check-all': change('Rà soát toàn đề', e => e.questions.forEach(q => check(e, q))); modal('Kết quả rà soát', `<p class="hint">Kiểm tra cấu trúc và phép tính của câu có liên kết bảng. Đây là rà soát tại máy; dùng nút giải lại bằng AI trong trợ lý để kiểm tra nội dung.</p>${e.questions.map((q, i) => `<div class="small-card"><b>Câu ${i + 1} · ${statusText(q)}</b><p>${esc(q.check.problems.join(' ') || q.check.evidence)}</p>${button('review', 'Xem căn cứ', '', `data-id="${q.id}"`)}</div>`).join('')}`); break;
+case 'review': showReview(n.dataset.id || selected); break;
+case 'repair-preview': showRepair(n.dataset.id); break;
+case 'apply-repair': { const p = pending, q = qget(p?.id); if (p?.type !== 'repair' || !q || q.v !== p.version) return toast('Đề xuất đã cũ. Kiểm tra lại bản hiện tại.'); change('Sửa đáp án & kiểm tra lại câu ' + (e.questions.indexOf(q) + 1), () => { q.answer = p.answer; q.answerKnown = true; q.options = p.options; q.explanation = p.explanation; touch(q); check(e, q); }); pending = null; showReview(q.id); break; }
+case 'approve-question': { const q = qget(n.dataset.id); if (!q || n.dataset.version && q.v !== Number(n.dataset.version)) throw Error('Câu đã đổi phiên bản; mở lại để duyệt.'); change('Giáo viên duyệt câu ' + (e.questions.indexOf(q) + 1), () => { approveQuestion(q); if (q.answerReview?.version === q.v) check(e, q); }); dialog.close(); break; }
+case 'undo': if (undo(e)) { selection = null; persist().catch(() => { }); render(); toast('Đã hoàn tác cả phần liên quan'); } break;
+case 'redo': if (redo(e)) { selection = null; persist().catch(() => { }); render(); toast('Đã làm lại thay đổi'); } break;
+case 'solution-view-mode': {
       flushEditor();
       const qid = n.dataset.id, mode = n.dataset.mode === 'steps' ? 'steps' : 'short';
       if (!qid) break;
@@ -1413,34 +1456,36 @@ async function handleAction(a, n) {
       }
       break;
     }
-    case 'source': await showSource(n.dataset.doc, n.dataset.id, Number(n.dataset.page) || 0, n.dataset.quote || ''); break;
-    case 'source-jump-page': {
+case 'source': await showSource(n.dataset.doc, n.dataset.id, Number(n.dataset.page) || 0, n.dataset.quote || ''); break;
+case 'source-jump-page': {
       if (!activeSourceViewer) break;
       const nextPage = Math.max(1, Number(n.dataset.page) || 1);
       await showSource(activeSourceViewer.docId, activeSourceViewer.qid, nextPage, activeSourceViewer.quote);
       break;
     }
-    case 'source-reattach': {
+case 'source-reattach': {
       await showSource('', n.dataset.id || activeSourceViewer?.qid || '', 0, '', { forceAttach: true });
       break;
     }
-    case 'import-doc': showImport(); break;
-    case 'download-original': { const d = e.docs.find(d => d.id === n.dataset.doc), url = await db.get('file:' + d.fileId); const link = document.createElement('a'); link.href = url; link.download = d.name; link.click(); break; }
-    case 'memory': showMemory(); break;
-    case 'delete-pref': state.prefs = state.prefs.filter(p => p.id !== n.dataset.id); persist(); render(); showMemory(); break;
-    case 'edit-pref': { const p = state.prefs.find(p => p.id === n.dataset.id); const st = p?.scopeType || 'all'; modal('Xem và xác nhận yêu cầu', `<form id="pref-edit-form" data-id="${p.id}"><label>Nội dung yêu cầu</label><textarea name="text" rows="4" required maxlength="500">${esc(p.text)}</textarea><div class="grid3"><div><label>Phạm vi</label><select name="scopeType"><option value="all" ${st === 'all' ? 'selected' : ''}>Mọi môn &amp; mọi lớp</option><option value="subject" ${st === 'subject' ? 'selected' : ''}>Theo môn</option><option value="subject_grade" ${st === 'subject_grade' ? 'selected' : ''}>Đúng môn &amp; lớp</option></select></div><div><label>Môn</label><input name="subject" value="${esc(p.subject || e.subject || '')}" maxlength="80"></div><div><label>Lớp</label><input name="grade" value="${esc(p.grade || e.grade || '')}" maxlength="40"></div></div><p class="hint">Áp dụng đúng phạm vi môn/lớp cho các đề tạo sau.</p>${foot('<button type="submit" class="primary">Xác nhận yêu cầu mới</button>')}</form>`); break; }
-    case 'apply-prefs-current': change('Áp dụng yêu cầu đã xác nhận theo phạm vi', e => { e.appliedPrefs = clone(filterPrefsForExam(state.prefs, e.subject, e.grade)); e.questions.forEach(q => check(e, q)); }); showMemory(); break;
-    case 'quotes': showQuotes(); break;
-    case 'add-variant': showAddVariant(); break;
-    case 'web-search': modal('Tìm các bản trên web', '<div class="alert">Chưa bật tìm nguồn trên web trên máy. Chưa có truy vấn nào được gửi hoặc kết quả nào được tìm.</div><p class="hint">Thầy cô có thể tự tra cứu và dán bản tìm được kèm địa chỉ nguồn để đối chiếu ngay tại máy. Khi nối dịch vụ tìm kiếm, kết quả cần có URL, vị trí và nội dung truy cập được; không tự dùng làm ngữ liệu trước khi thầy cô chọn.</p>' + foot(button('add-variant', 'Nhập bản đã tìm được', 'primary'))); break;
-    case 'choose-variant': {
+case 'import-notebook-source': showImport(); break;
+case 'import-doc': showImport(); break;
+case 'open-textbook-catalog': showTextbookCatalog(); break;
+case 'download-original': { const d = e.docs.find(d => d.id === n.dataset.doc), url = await db.get('file:' + d.fileId); const link = document.createElement('a'); link.href = url; link.download = d.name; link.click(); break; }
+case 'memory': showMemory(); break;
+case 'delete-pref': state.prefs = state.prefs.filter(p => p.id !== n.dataset.id); persist(); render(); showMemory(); break;
+case 'edit-pref': { const p = state.prefs.find(p => p.id === n.dataset.id); const st = p?.scopeType || 'all'; modal('Xem và xác nhận yêu cầu', `<form id="pref-edit-form" data-id="${p.id}"><label>Nội dung yêu cầu</label><textarea name="text" rows="4" required maxlength="500">${esc(p.text)}</textarea><div class="grid3"><div><label>Phạm vi</label><select name="scopeType"><option value="all" ${st === 'all' ? 'selected' : ''}>Mọi môn &amp; mọi lớp</option><option value="subject" ${st === 'subject' ? 'selected' : ''}>Theo môn</option><option value="subject_grade" ${st === 'subject_grade' ? 'selected' : ''}>Đúng môn &amp; lớp</option></select></div><div><label>Môn</label><input name="subject" value="${esc(p.subject || e.subject || '')}" maxlength="80"></div><div><label>Lớp</label><input name="grade" value="${esc(p.grade || e.grade || '')}" maxlength="40"></div></div><p class="hint">Áp dụng đúng phạm vi môn/lớp cho các đề tạo sau.</p>${foot('<button type="submit" class="primary">Xác nhận yêu cầu mới</button>')}</form>`); break; }
+case 'apply-prefs-current': change('Áp dụng yêu cầu đã xác nhận theo phạm vi', e => { e.appliedPrefs = clone(filterPrefsForExam(state.prefs, e.subject, e.grade)); e.questions.forEach(q => check(e, q)); }); showMemory(); break;
+case 'quotes': showQuotes(); break;
+case 'add-variant': showAddVariant(); break;
+case 'web-search': modal('Tìm các bản trên web', '<div class="alert">Chưa bật tìm nguồn trên web trên máy. Chưa có truy vấn nào được gửi hoặc kết quả nào được tìm.</div><p class="hint">Thầy cô có thể tự tra cứu và dán bản tìm được kèm địa chỉ nguồn để đối chiếu ngay tại máy. Khi nối dịch vụ tìm kiếm, kết quả cần có URL, vị trí và nội dung truy cập được; không tự dùng làm ngữ liệu trước khi thầy cô chọn.</p>' + foot(button('add-variant', 'Nhập bản đã tìm được', 'primary'))); break;
+case 'choose-variant': {
       const v = e.quote.versions.find(v => v.id === n.dataset.id);
       if (!v) return toast('Bản ngữ liệu đã đổi. Mở lại danh sách để chọn.');
       pending = { type: 'quote', examId: e.id, id: v.id, revision: e.revision };
       modal('Chọn bản ngữ liệu dùng trong đề', `<div class="diff"><del>${esc(e.quote.text)}</del><ins>${diffText(e.quote.text, v.text)}</ins></div><p class="hint">Cập nhật ngữ liệu và đánh dấu các câu đọc hiểu liên quan cần kiểm tra lại. Không đổi phương án hoặc tự kết luận dị bản nào sai.</p>${foot(button('apply-quote', 'Xác nhận bản dùng', 'primary'))}`);
       break;
     }
-    case 'apply-quote': {
+case 'apply-quote': {
       const p = pending;
       if (p?.type !== 'quote' || p.examId !== e.id || p.revision !== e.revision) return toast('Đề đã thay đổi, chọn lại bản.');
       const v = e.quote.versions.find(v => v.id === p.id);
@@ -1468,20 +1513,20 @@ async function handleAction(a, n) {
       showQuotes();
       break;
     }
-    case 'history':
+case 'history':
       if (n?.classList?.contains('saved') && db.hasStateConflict()) { await handleAction('save-conflict', n); break; }
       showHistory();
       break;
-    case 'rename-history': { const h = e.history.find(x => x.id === n.dataset.id); if (!h) break; modal('Đặt tên mốc lịch sử', `<form id="history-rename-form" data-id="${esc(h.id)}"><label>Tên mốc (Bản đề ${h.revision})</label><input name="label" value="${esc(h.label)}" required maxlength="140">${foot(button('history', 'Quay lại') + '<button type="submit" class="primary">Lưu tên mốc</button>')}</form>`); break; }
-    case 'restore': { const h = e.history.find(h => h.id === n.dataset.id); pending = { type: 'restore', id: h.id }; modal('Xem bản đề ' + h.revision, `<h3>${esc(h.state.title)}</h3><p class="hint">${esc(h.label)} · ${date(h.at)}</p>${h.state.questions.map((q, i) => `<div class="small-card"><b>Câu ${i + 1} · v${q.v}</b><div class="read-formula">${richTextHTML(q.stem)}</div></div>`).join('')}${foot(button('apply-restore', 'Khôi phục bản này', 'primary'))}`); break; }
-    case 'apply-restore': { const h = e.history.find(h => h.id === pending?.id); if (!h) return; change('Khôi phục bản đề ' + h.revision, target => { const next = clone(h.state); for (const k of Object.keys(target)) { if (k !== 'history' && k !== 'undo' && k !== 'redo' && !(k in next)) delete target[k]; } Object.assign(target, next); }); selection = null; pending = null; dialog.close(); break; }
-    case 'export': showExport(); break;
-    case 'export-html': { const t = n.dataset.teacher === 'true'; download(safeName(e.title) + (t ? ' — Giao-vien' : ' — Hoc-sinh') + '.html', exportHTML(e, t), 'text/html;charset=utf-8'); break; }
-    case 'print': { const win = window.open('about:blank', '_blank'); if (!win) return toast('Cho phép mở cửa sổ để xem bản in.'); win.document.write(exportHTML(e, n.dataset.teacher === 'true')); win.document.close(); break; }
-    case 'backup': await backup(); break;
-    case 'backup-local': await backup(true); break;
-    case 'save-local': await saveLocal({ type: 'exam', exam: e, teacher: n.dataset.teacher === 'true' }); break;
-    case 'import-backup':
+case 'rename-history': { const h = e.history.find(x => x.id === n.dataset.id); if (!h) break; modal('Đặt tên mốc lịch sử', `<form id="history-rename-form" data-id="${esc(h.id)}"><label>Tên mốc (Bản đề ${h.revision})</label><input name="label" value="${esc(h.label)}" required maxlength="140">${foot(button('history', 'Quay lại') + '<button type="submit" class="primary">Lưu tên mốc</button>')}</form>`); break; }
+case 'restore': { const h = e.history.find(h => h.id === n.dataset.id); pending = { type: 'restore', id: h.id }; modal('Xem bản đề ' + h.revision, `<h3>${esc(h.state.title)}</h3><p class="hint">${esc(h.label)} · ${date(h.at)}</p>${h.state.questions.map((q, i) => `<div class="small-card"><b>Câu ${i + 1} · v${q.v}</b><div class="read-formula">${richTextHTML(q.stem)}</div></div>`).join('')}${foot(button('apply-restore', 'Khôi phục bản này', 'primary'))}`); break; }
+case 'apply-restore': { const h = e.history.find(h => h.id === pending?.id); if (!h) return; change('Khôi phục bản đề ' + h.revision, target => { const next = clone(h.state); for (const k of Object.keys(target)) { if (k !== 'history' && k !== 'undo' && k !== 'redo' && !(k in next)) delete target[k]; } Object.assign(target, next); }); selection = null; pending = null; dialog.close(); break; }
+case 'export': showExport(); break;
+case 'export-html': { const t = n.dataset.teacher === 'true'; download(safeName(e.title) + (t ? ' — Giao-vien' : ' — Hoc-sinh') + '.html', exportHTML(e, t), 'text/html;charset=utf-8'); break; }
+case 'print': { const win = window.open('about:blank', '_blank'); if (!win) return toast('Cho phép mở cửa sổ để xem bản in.'); win.document.write(exportHTML(e, n.dataset.teacher === 'true')); win.document.close(); break; }
+case 'backup': await backup(); break;
+case 'backup-local': await backup(true); break;
+case 'save-local': await saveLocal({ type: 'exam', exam: e, teacher: n.dataset.teacher === 'true' }); break;
+case 'import-backup':
       chooseFile('.json', async file => {
         if (!file || file.size === 0) throw Error('Tệp bản sao đang rỗng (0 byte). Hãy chọn bản sao .json hợp lệ đã tải từ ứng dụng.');
         if (file.size > 150 * 1024 * 1024) throw Error('Bản sao quá lớn.');
@@ -1507,7 +1552,7 @@ async function handleAction(a, n) {
         modal(modalTitle, `${summaryHTML}${preview.questionBank ? `<p>Có ${preview.questionBank} câu hỏi trong Ngân hàng câu hỏi.</p>` : ''}${preview.curriculumSources ? `<p>Có ${preview.curriculumSources} học liệu cá nhân. Học liệu mới trong kho đích cần được xác nhận lại quyền trước khi dùng cho AI.</p>` : ''}${preview.matrixTemplates ? `<p>Có ${preview.matrixTemplates} mẫu ma trận cá nhân.</p>` : ''}${alertHTML}${foot(button('backup', 'Tải bản sao hiện tại') + button('confirm-backup', confirmLabel, 'primary'))}`);
       });
       break;
-    case 'confirm-backup': {
+case 'confirm-backup': {
       const backup = pending;
       if (backup?.type !== 'backup' || n.disabled) return;
       n.disabled = true;
@@ -1522,9 +1567,9 @@ async function handleAction(a, n) {
       } finally { if (n.isConnected) n.disabled = false; }
       break;
     }
-    case 'connections': showConnections(); break;
-    case 'extract': await showExtract(); break;
-    case 'gdpt-apply-workspace': {
+case 'connections': showConnections(); break;
+case 'extract': await showExtract(); break;
+case 'gdpt-apply-workspace': {
       const built = buildExamMatrixFromPreset(n.dataset.presetId);
       if (!built) throw Error('Không tìm thấy mẫu ma trận GDPT 2018.');
       const target = blank(built.preset.subject, state.prefs, state.teacherProfile);
@@ -1544,7 +1589,7 @@ async function handleAction(a, n) {
       toast(`Đã mở mẫu “${built.preset.title}” trên Bàn soạn.`);
       break;
     }
-    case 'gdpt-open-in-tools': {
+case 'gdpt-open-in-tools': {
       state.teachingMatrices = Array.isArray(state.teachingMatrices) ? state.teachingMatrices : [];
       let model = state.teachingMatrices.find(m => m.gdptPresetId === n.dataset.presetId);
       if (!model) {
@@ -1557,7 +1602,7 @@ async function handleAction(a, n) {
       await handleTeachingAction('tm-open', { dataset: { id: model.id } });
       break;
     }
-    case 'gdpt-generate-active-multi': {
+case 'gdpt-generate-active-multi': {
       const model = (state.teachingMatrices || []).find(m => m.id === n.dataset.tmId);
       if (!model) throw Error('Không tìm thấy ma trận 2 hướng đang mở.');
       const genRows = generationRows(model);
@@ -1565,60 +1610,60 @@ async function handleAction(a, n) {
       await generateExamFromTeachingModel({ ...clone(model), generationMatrix: genRows }, { startAuto: true });
       break;
     }
-    case 'toggle-alignment-panel': {
+case 'toggle-alignment-panel': {
       alignmentCollapsed = !alignmentCollapsed;
       alignmentForcedOpen = true;
       render();
       break;
     }
-    case 'design-alignment': {
+case 'design-alignment': {
       mvpContext.openAlignmentPanel();
       break;
     }
-    case 'open-gdpt-presets': {
+case 'open-gdpt-presets': {
       resetTeachingActiveMatrix();
       viewMode = 'teaching-tools'; activeRailNav = 'design-teaching-tools'; syncHomeUrl('teaching-tools'); render();
       setTimeout(() => document.getElementById('gdpt-2018-presets')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 20);
       break;
     }
-    case 'matrix-fill-cell': {
+case 'matrix-fill-cell': {
       await openMatrixActionPreview('fill-cell', n);
       break;
     }
-    case 'matrix-fix-cell-points': {
+case 'matrix-fix-cell-points': {
       await openMatrixActionPreview('fix-cell-points', n);
       break;
     }
-    case 'matrix-sync-cell-yccd': {
+case 'matrix-sync-cell-yccd': {
       await openMatrixActionPreview('sync-cell-yccd', n);
       break;
     }
-    case 'q-equivalent': {
+case 'q-equivalent': {
       await openMatrixActionPreview('equivalent-question', n, { questionId: n.dataset.id || selected });
       break;
     }
-    case 'q-inline-edit': {
+case 'q-inline-edit': {
       const qid = n.dataset.id || selected, q = qget(qid);
       if (!q) throw Error('Không tìm thấy câu hỏi cần sửa.');
       selectQ(qid);
       openInlineQuestionEditModal(q, e.questions.indexOf(q));
       break;
     }
-    case 'q-recheck': {
+case 'q-recheck': {
       const qid = n.dataset.id || selected;
       if (!qget(qid)) throw Error('Không tìm thấy câu hỏi cần kiểm lại.');
       selectQ(qid);
       await handleAction('ai-check', n);
       break;
     }
-    case 'q-regenerate': {
+case 'q-regenerate': {
       const qid = n.dataset.id || selected;
       if (!qget(qid)) throw Error('Không tìm thấy câu hỏi cần sinh lại.');
       selectQ(qid);
       await openMatrixActionPreview('regenerate-question', n, { questionId: qid });
       break;
     }
-    case 'toggle-solution-edit': {
+case 'toggle-solution-edit': {
       const qid = n.dataset.id || selected;
       if (!qget(qid)) break;
       solutionModeById.set(qid, 'short');
@@ -1629,14 +1674,14 @@ async function handleAction(a, n) {
       requestAnimationFrame(() => { if (!document.activeElement?.closest?.('.tiptap')) openRichEditorField(qid, 'explanation'); });
       break;
     }
-    case 'close-solution-edit': {
+case 'close-solution-edit': {
       const qid = n.dataset.id || selected;
       if (!qid) break;
       editingExplanationIds.delete(qid);
       render();
       break;
     }
-    case 'toggle-steps-edit': {
+case 'toggle-steps-edit': {
       const qid = n.dataset.id || selected;
       if (!qget(qid)) break;
       solutionModeById.set(qid, 'steps');
@@ -1647,18 +1692,18 @@ async function handleAction(a, n) {
       requestAnimationFrame(() => { if (!document.activeElement?.closest?.('.tiptap')) openRichEditorField(qid, 'solutionSteps'); });
       break;
     }
-    case 'close-steps-edit': {
+case 'close-steps-edit': {
       const qid = n.dataset.id || selected;
       if (!qid) break;
       editingStepsIds.delete(qid);
       render();
       break;
     }
-    case 'q-generate-solution': {
+case 'q-generate-solution': {
       await openMatrixActionPreview('generate-solution', n, { questionId: n.dataset.id || selected });
       break;
     }
-    case 'q-change-level': {
+case 'q-change-level': {
       const qid = n.dataset.id || selected, q = qget(qid);
       if (!q) throw validationError('Chọn một câu hỏi để đổi mức nhận thức.');
       if (n.dataset.targetLevel != null && n.dataset.targetLevel !== '') {
@@ -1669,11 +1714,11 @@ async function handleAction(a, n) {
       modal(`Đổi mức nhận thức · Câu ${idx}`, `<p>Mức hiện tại: <b>${esc(LEVELS[q.level] || 'Nhận biết')}</b>. Chọn mức đích để AI tạo bản xem trước và giữ công thức toán:</p><div class="alignment-quick-presets">${LEVELS.map((lbl, lvl) => `<button type="button" class="alignment-preset-pill${lvl === q.level ? ' primary' : ''}" data-action="q-change-level-pick" data-id="${esc(q.id)}" data-cell-id="${esc(n.dataset.cellId || q.cellId || '')}" data-target-level="${lvl}">${esc(lbl)}${lvl === q.level ? ' (hiện tại)' : ''}</button>`).join('')}</div>${foot('<button type="button" data-action="close">Hủy</button>')}`);
       break;
     }
-    case 'q-change-level-pick': {
+case 'q-change-level-pick': {
       await openMatrixActionPreview('change-level', n, { questionId: n.dataset.id, targetLevel: Number(n.dataset.targetLevel) });
       break;
     }
-    case 'confirm-matrix-ai-consent': {
+case 'confirm-matrix-ai-consent': {
       if (!pendingMatrixAiConsent) throw validationError('Yêu cầu xác nhận đã hết hiệu lực. Hãy chọn lại thao tác trên câu hỏi.');
       const chk = document.getElementById('matrix-action-consent-check');
       if (chk && !chk.checked) throw validationError('Đánh dấu cho phép trước khi gửi tới Trợ lý AI.');
@@ -1686,13 +1731,13 @@ async function handleAction(a, n) {
       await openMatrixActionPreview(saved.action, null, saved.opts);
       break;
     }
-    case 'cancel-matrix-action': {
+case 'cancel-matrix-action': {
       pendingMatrixDraft = null;
       dialog.close();
       toast('Đã hủy đề xuất. Các câu trong đề được giữ nguyên.');
       break;
     }
-    case 'confirm-matrix-action': {
+case 'confirm-matrix-action': {
       if (!pendingMatrixDraft || (n.dataset.draftId && pendingMatrixDraft.draftId !== n.dataset.draftId)) {
         throw validationError('Bản xem trước đã hết hiệu lực. Hãy tạo lại đề xuất mới.');
       }
@@ -1706,7 +1751,7 @@ async function handleAction(a, n) {
       } finally { if (n.isConnected) n.disabled = false; }
       break;
     }
-    case 'preflight-jump-question': {
+case 'preflight-jump-question': {
       const qid = n.dataset.id || '', ordinal = Number(n.dataset.ordinal || 0), target = (n.dataset.target || '').toLowerCase();
       const targetQ = (qid && qget(qid)) || (ordinal >= 1 && e.questions[ordinal - 1]) || null;
       const resolvedId = targetQ?.id || qid;
@@ -1739,7 +1784,7 @@ async function handleAction(a, n) {
       }, 25);
       break;
     }
-    case 'q-apply-independent': {
+case 'q-apply-independent': {
       const qid = n.dataset.id || selected, q = qget(qid);
       if (!q || !q.independentCheck) throw validationError('Chưa có kết quả đối chiếu độc lập để áp dụng.');
       const candidate = extractIndependentAnswerUpdate(q, q.independentCheck);
@@ -1775,668 +1820,25 @@ async function handleAction(a, n) {
       toast(`Đã cập nhật đáp án Câu ${idx} thành ${candidate.label} · Ctrl+Z để hoàn tác.`);
       break;
     }
-    case 'approve-ready-questions': {
+case 'approve-ready-questions': {
       const readyIds = e.questions.filter(q => isQuestionReadyForBatchApproval(e, q)).map(q => q.id);
       if (!readyIds.length) {
         toast('Chưa có câu mới đạt chuẩn để duyệt nhanh (các câu còn cảnh báo hoặc lệch đối chiếu được giữ nguyên).');
         break;
       }
-      if (a === 'stop-all-solutions') {
-        bulkSolutionController?.abort(); n.disabled = true; n.textContent = 'Đang dừng…'; return;
-      }
-      if (viewMode === 'teaching-tools' && await handleTeachingAction(a, n)) return;
-      if (commitBeforeAction.has(a) && !flushEditor()) { toast('Gõ xong chữ đang nhập rồi thử lại.'); return; }
-      if (['design-home', 'design-workspace', 'design-teaching-tools', 'library', 'question-bank', 'exam-analytics'].includes(a)) { activeRailNav = a; setActiveWorkspaceNav(a); }
-      if (a === 'design-command') { openCommandPalette(); return; }
-      if (a === 'design-home') { viewMode = 'home'; activeRailNav = 'design-home'; syncHomeUrl('home'); render(); return; }
-      if (a === 'design-teaching-tools') { viewMode = 'teaching-tools'; activeRailNav = 'design-teaching-tools'; syncHomeUrl('teaching-tools'); render(); return; }
-      if (a === 'design-workspace') {
-        flushEditor();
-        editingExplanationIds.clear(); editingStepsIds.clear();
-        if (viewMode === 'workspace') {
-          const previous = exam();
-          const fresh = blank(previous?.subject || 'Toán', state.prefs, state.teacherProfile, previous?.grade);
-          fresh.instructions = '';
-          state.exams.push(fresh); state.current = fresh.id; selected = null; selection = null; teacher = false; pending = null;
-          tab = 'outline'; alignmentCollapsed = true; alignmentForcedOpen = false;
-          viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-          assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
-          persist().catch(() => { }); render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
+      const idSet = new Set(readyIds);
+      const now = Date.now();
+      change(`Duyệt nhanh ${readyIds.length} câu đạt chuẩn`, targetExam => {
+        for (const tq of targetExam.questions) {
+          if (!tq || !idSet.has(tq.id)) continue;
+          check(targetExam, tq);
+          approveQuestion(tq, now);
         }
-        viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-        assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
-        render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
-      }
-      if (a === 'menu') { if (n.dataset.menu === 'insert') await handleStudioAction(a, n); else await handleMVPAction(a, n); return; }
-      if (await handleHomeAction(a, n, mvpContext)) return;
-      const stayHome = new Set(['close', 'close-top-modal', 'open-proactive-center', 'open-new-campaign', 'open-new-reminder', 'design-teaching-tools', 'open-gdpt-presets', 'teaching-matrix-new', 'teaching-matrix-open', 'library', 'library-tab', 'library-select-all', 'library-batch-duplicate', 'library-batch-export', 'library-batch-delete', 'library-batch-restore', 'library-batch-purge', 'delete-exam', 'confirm-delete-exam', 'restore-trashed-exam', 'purge-trashed-exam', 'duplicate-exam', 'clone-exam-target', 'question-bank', 'save-to-bank', 'save-all-to-bank', 'delete-bank-item', 'load-more-bank', 'reset-bank-filters', 'exam-analytics', 'design-command', 'design-execute', 'new', 'backup', 'backup-local', 'import-backup', 'confirm-backup', 'community-exams', 'community-clone', 'community-source', 'share', 'copy-share', 'revoke-share', 'connections', 'refresh-providers-health', 'test-single-provider', 'pick-ollama-model', 'export', 'export-file', 'export-extended', 'export-tnmaker', 'export-pack', 'preview-variant', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf']);
-      if (viewMode === 'home' && !stayHome.has(a) && !a.startsWith('home-') && !a.startsWith('proactive-') && !a.startsWith('er-')) {
-        viewMode = 'workspace';
-        syncHomeUrl('workspace');
-        if (activeRailNav === 'design-home') activeRailNav = 'design-workspace';
-        if (a === 'toggle-ai' || a === 'toggle-chat') {
-          assistantOpen = true;
-          render();
-          $('.workspace')?.classList.remove('chat-hidden', 'focus-mode');
-          document.querySelector('[data-action="show-editor"]')?.classList.remove('active');
-          document.querySelector('.ux-view-tabs [data-action="toggle-ai"]')?.classList.add('active');
-          return;
-        }
-        render();
-      }
-      if (a === 'source' && n.closest?.('.notebook-source-row')) { if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(n.dataset.doc, Number(n.dataset.page) || 1, null); else await showSource(n.dataset.doc); return; }
-      if (handleCitationAction(a, n, mvpContext)) return; if (await handleStudioAction(a, n)) return; if (a !== 'menu' && !n?.closest?.('.floating-panel:not(.document-menu),.inline-math-panel,.composer-shell')) closeFloating(); if (await handleVipAction(a, n, mvpContext)) return; if (await handleWorkbenchAction(a, n)) return; if (await handleMVPAction(a, n)) return; const e = exam(); switch (a) {
-        case 'close': if (allowAiSettingsClose(dialog)) dialog.close(); break;
-        case 'close-top-modal': if (allowAiSettingsClose(dialogLayer2)) closeTopModal(); break;
-        case 'new': showNew(); break;
-        case 'create-sample': createExam(n.dataset.subject, true); break;
-        case 'create-blank': { const s = $('#new-subject').value.trim(); if (!s) return toast('Nhập môn học.'); createExam(s, false, $('#new-grade').value || null); break; }
-        case 'library': showLibrary(); break;
-        case 'teaching-matrix-new': { const options = state.exams.map(target => `<div class="small-card library-meta"><div><b>${esc(target.title || 'Đề chưa đặt tên')}</b><p>${esc(target.subject || 'Môn học')} · Lớp ${esc(target.grade || '—')} · ${target.matrix?.length || 0} chủ đề</p></div>${button('teaching-matrix-open', 'Soạn ma trận', 'primary', `data-id="${esc(target.id)}"`)}</div>`).join(''); modal('Chọn đề để soạn ma trận', options || `<p class="hint">Chưa có đề để gắn ma trận. Tạo đề trước rồi quay lại đây.</p>${button('design-workspace', 'Bắt đầu soạn đề', 'primary')}`); break; }
-        case 'teaching-matrix-open': { const target = state.exams.find(item => item.id === n.dataset.id); if (!target) { toast('Không tìm thấy đề này trong kho.'); break; } state.current = target.id; selected = null; selection = null; persist().catch(() => { }); dialog.close(); showMatrix(); break; }
-        case 'library-open-preview':
-        case 'open-exam': editingExplanationIds.clear(); editingStepsIds.clear(); state.current = n.dataset.id; selected = null; selection = null; alignmentCollapsed = true; alignmentForcedOpen = false; viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace'); dialog.close(); persist().catch(() => { }); render(); break;
-        case 'save-conflict': {
-          if (!db.hasStateConflict()) break;
-          modal('Chọn bản đề để tiếp tục', `<p>Đề đã được lưu ở cửa sổ khác. Hãy chọn cách giữ trọn sửa đổi mà không mất chữ:</p><div class="wb-conflict-grid"><div class="wb-conflict-card"><b>1. Gộp tự động hai cửa sổ (Khuyên dùng)</b><p class="hint">Giữ cả câu thầy cô sửa ở cửa sổ này và câu đã sửa ở cửa sổ kia nếu khác câu nhau.</p></div><div class="wb-conflict-card"><b>2. Tách thành đề riêng trong kho</b><p class="hint">Lưu toàn bộ bản đang soạn ở cửa sổ này thành một đề độc lập bên cạnh bản kia.</p></div></div><div class="toolbar-row">${button('backup', 'Tải bản đang soạn (.json)')}</div>${foot(button('save-conflict-resolve', 'Mở bản đã lưu', '', 'data-mode="remote"') + button('save-conflict-resolve', 'Lưu đè bản đang soạn', '', 'data-mode="keep-exam"') + button('save-conflict-resolve', 'Lưu bản này thành đề riêng', '', 'data-mode="save-as-copy"') + button('save-conflict-resolve', 'Gộp sửa đổi cả 2 cửa sổ', 'primary', 'data-mode="merge-exam"'))}`);
-          break;
-        }
-        case 'save-conflict-resolve': {
-          if (!flushEditor()) break;
-          const actionDialog = activeModalDialog();
-          const buttons = [...(actionDialog?.querySelectorAll('[data-action="save-conflict-resolve"]') || [])];
-          buttons.forEach(button => button.disabled = true);
-          try {
-            await saveChain.catch(() => { });
-            state = normalizeLoadedState(await db.resolveStateConflict(n.dataset.mode, exam().id));
-            editingExplanationIds.clear(); editingStepsIds.clear();
-            selected = null; selection = null; pending = null;
-            closeTopModal(); showSaveWarning(db.hasPendingWrites()); render();
-            const msgs = { 'merge-exam': 'Đã gộp sửa đổi cả 2 cửa sổ an toàn.', 'save-as-copy': 'Đã lưu bản này thành đề riêng; bản kia được giữ nguyên.', 'keep-exam': 'Đã lưu đề đang soạn.', 'remote': 'Đã mở bản mới nhất.' };
-            toast(msgs[n.dataset.mode] || 'Đã cập nhật bản đề.');
-          } finally { buttons.forEach(button => button.disabled = false); }
-          break;
-        }
-        case 'delete-exam': { const target = state.exams.find(x => x.id === n.dataset.id); modal('Chuyển đề vào thùng rác?', `<p>${esc(target.title)}</p><p class="hint">Đề sẽ nằm trong Thùng rác để khôi phục nếu cần. Thầy cô cũng có thể tải một bản sao trước.</p>${foot(button('backup', 'Tải bản sao') + button('confirm-delete-exam', 'Chuyển vào thùng rác', 'danger', `data-id="${target.id}"`))}`); break; }
-        case 'confirm-delete-exam': { const victim = state.exams.find(x => x.id === n.dataset.id); if (victim) { state.trash = Array.isArray(state.trash) ? state.trash : []; state.trash.unshift({ ...clone(victim), deletedAt: Date.now() }); } state.exams = state.exams.filter(x => x.id !== n.dataset.id); if (!state.exams.length) state.exams.push(blank('Lịch sử', state.prefs, state.teacherProfile)); if (!state.exams.some(x => x.id === state.current)) state.current = state.exams[0].id; persist(); render(); await handleAction('library', n); break; }
-        case 'tab': {
-          tab = ['outline', 'templates'].includes(n.dataset.tab) ? n.dataset.tab : 'outline';
-          document.querySelectorAll('.sidebar .tabs [data-action="tab"]').forEach(btnEl => {
-            const active = btnEl.dataset.tab === tab;
-            btnEl.classList.toggle('active', active);
-            btnEl.setAttribute('aria-pressed', String(active));
-          });
-          const sideContent = $('.side-content');
-          if (sideContent) {
-            const html = sideHTML();
-            sideContent.innerHTML = html;
-            sideContent._markup = html;
-          }
-          refreshReferenceScope(mvpContext);
-          refreshStudio();
-          break;
-        }
-        case 'select': selectQ(n.dataset.id); if (n.classList.contains('q-quick-btn') && !assistantOpen) setAssistantVisibility(true); document.dispatchEvent(new CustomEvent('question-selected')); refreshInline(); break;
-        case 'jump-first-review': { const target = qget(n.dataset.id) || e.questions.find(q => q.check?.version === q.v && q.check.status === 'review') || e.questions.find(q => !isApproved(q)) || e.questions[0]; if (!target) return toast('Chưa có câu hỏi trong đề.'); selectQ(target.id, true); document.dispatchEvent(new CustomEvent('question-selected')); refreshInline(); const focusEl = document.querySelector(`#q-${CSS.escape(target.id)} .tiptap`) || document.querySelector(`#q-${CSS.escape(target.id)} textarea.stem`); focusEl?.focus?.(); break; }
-        case 'toggle-ai': case 'toggle-chat': setAssistantVisibility(!assistantOpen); break;
-        case 'show-editor': setAssistantVisibility(false); closeSidebarDrawer(); break;
-        case 'collapse-outline':
-        case 'toggle-left': {
-          const workspace = $('.workspace'), sidebar = $('.sidebar');
-          if (innerWidth > 1270) {
-            outlineCollapsed = a === 'collapse-outline' || !outlineCollapsed;
-            sidebarOpen = false;
-          } else {
-            outlineCollapsed = false;
-            sidebarOpen = a !== 'collapse-outline' && !sidebar.classList.contains('open');
-            if (sidebarOpen && innerWidth <= 760 && assistantOpen) setAssistantVisibility(false, { skipFocus: true });
-          }
-          workspace.classList.toggle('outline-collapsed', outlineCollapsed);
-          sidebar.classList.toggle('open', sidebarOpen);
-          syncMobileWorkspaceTabs();
-          if (outlineCollapsed || a === 'collapse-outline') $('.document-outline-toggle:not([hidden])')?.focus();
-          break;
-        }
-        case 'view-student': if (teacher) { teacher = false; editingExplanationIds.clear(); editingStepsIds.clear(); render(); } break;
-        case 'view-teacher': if (!teacher) { teacher = true; render(); } break;
-        case 'toggle-web-admin-header': {
-          change('Bật/tắt tiêu đề hành chính trên web', target => { target.layout = { ...(target.layout || {}), showAdminHeaderOnWeb: !target.layout?.showAdminHeaderOnWeb }; }, { renderPage: false });
-          const nextShow = Boolean(exam().layout?.showAdminHeaderOnWeb);
-          const headingEl = $('.paper .exam-heading');
-          if (headingEl) {
-            headingEl.classList.toggle('is-compact-heading', !nextShow);
-            headingEl.querySelector('.school-column')?.remove();
-            if (nextShow) {
-              const curWf = normalizeWorkflowStatus(exam().workflowStatus);
-              const deptLbl = String(exam().department || '').trim() || 'Đơn vị quản lý';
-              const schLbl = String(exam().school || '').replace(/\s*[•·-]\s*BẢN\s*DEMO\b/iu, '').trim().replace(/^TRƯỜNG\s*HỌC$/iu, '') || 'Tên trường';
-              const badgeLbl = exam().sample ? 'ĐỀ MINH HỌA' : curWf === 'printed' ? 'BẢN ĐÃ IN' : curWf === 'approved' ? 'ĐỀ CHÍNH THỨC' : 'ĐỀ KIỂM TRA';
-              headingEl.insertAdjacentHTML('afterbegin', `<div class="school-column"><div>${esc(deptLbl)}</div><div>${esc(schLbl)}</div><span class="official-label">${badgeLbl}</span></div>`);
-            }
-            const toggleBtn = headingEl.querySelector('[data-action="toggle-web-admin-header"]');
-            if (toggleBtn) {
-              toggleBtn.title = nextShow ? 'Ẩn khối Sở/Phòng/Trường trên web' : 'Hiện khối Sở/Phòng/Trường trên tờ đề';
-              toggleBtn.textContent = nextShow ? 'Ẩn tiêu đề hành chính' : '+ Tiêu đề hành chính';
-            }
-          }
-          refreshInline();
-          break;
-        }
-        case 'metadata': showMetadata(); break;
-        case 'question-meta': showQuestionMeta(n.dataset.id || selected); break;
-        case 'set-mcq-answer': { const qid = n.dataset.id, idx = Number(n.dataset.index), targetQ = qget(qid); if (!targetQ || targetQ.answer === idx && targetQ.answerKnown !== false) break; change('Đổi đáp án lưu Câu ' + (e.questions.indexOf(targetQ) + 1), target => { setQuestionMcqAnswer(target, qid, idx); check(target, targetQ); }, { renderPage: false }); refreshInline(); toast('Đã đổi đáp án lưu. Cần đối chiếu lại lời giải trước khi duyệt.'); break; }
-        case 'exam-audio': showAudioModal({ scope: 'exam' }); break;
-        case 'insert-audio': case 'quick-audio': showAudioModal({ scope: 'question', questionId: n.dataset.id || selected }); break;
-        case 'remove-audio': { const scope = n.dataset.scope || 'question', qid = n.dataset.id || selected; change('Xóa Audio nghe', target => { if (scope === 'exam') { delete target.audio; if (Array.isArray(target.passages)) target.passages = target.passages.filter(p => p?.id !== 'exam-listening'); } else { const q = target.questions.find(x => x.id === qid); if (q) delete q.audio; } }); dialog.close(); toast('Đã xóa tệp Audio nghe.'); break; }
-        case 'add-question': { const q = { id: uid(), v: 1, type: 'mcq', stem: '', options: ['', '', '', ''], answer: null, answerKnown: false, truthValues: [], explanation: '', topic: e.matrix[0]?.topic || 'Chủ đề mới', level: 0, source: null, check: null }; change('Thêm câu hỏi', e => { e.questions.push(q); check(e, q); }); selectQ(q.id); break; }
-        case 'duplicate-question': { const qid = n.dataset.id || selected; let copy = null; change('Nhân bản câu hỏi', target => { copy = duplicateQuestionInExam(target, qid); if (copy) check(target, copy); }); if (copy) { selectQ(copy.id); refreshInline(); toast('Đã nhân bản câu hỏi.'); } break; }
-        case 'toggle-approve-question': { const q = qget(n.dataset.id || selected); if (!q) return toast('Chọn câu cần duyệt.'); let approvedNow = false; change('Đổi trạng thái duyệt câu ' + (e.questions.indexOf(q) + 1), target => { approvedNow = toggleQuestionApprovalInExam(target, target.questions.find(x => x.id === q.id)); }, { renderPage: false }); refreshInline(); toast(approvedNow ? 'Đã đánh dấu duyệt câu.' : 'Đã đưa câu về chờ rà soát.'); break; }
-        case 'delete-question': { const id = n.dataset.id; modal('Xóa câu hỏi?', `<p class="hint">Câu sẽ được bỏ khỏi trang đề và số đếm ma trận. Có thể hoàn tác.</p>${foot(button('confirm-delete-question', 'Xóa câu', 'danger', `data-id="${id}"`))}`); break; }
-        case 'confirm-delete-question': change('Xóa câu hỏi', e => { e.questions = e.questions.filter(q => q.id !== n.dataset.id); }); dialog.close(); break;
-        case 'move-up': case 'move-down': { const i = e.questions.findIndex(q => q.id === n.dataset.id), j = i + (a === 'move-up' ? -1 : 1); if (j < 0 || j >= e.questions.length) return; change('Đổi thứ tự câu', e => { [e.questions[i], e.questions[j]] = [e.questions[j], e.questions[i]]; }); showQuestionMeta(n.dataset.id); break; }
-        case 'quick-move-up': case 'quick-move-down': { const qid = n.dataset.id || selected; let moved = false; change('Đổi thứ tự câu', target => { moved = moveQuestionInExam(target, qid, a === 'quick-move-up' ? -1 : 1); }); if (moved) selectQ(qid); break; }
-        case 'matrix': showMatrix(); break;
-        case 'open-matrix-file': {
-          await openMatrixSynthesis(mvpContext, { manual: true });
-          const filePanel = document.querySelector('.matrix-chat-session .matrix-file-import');
-          if (filePanel) filePanel.open = true;
-          else toast('Hãy hoàn tất hoặc đóng lượt soạn đang mở trước khi đọc ma trận mới.');
-          break;
-        }
-        case 'reverse-matrix': {
-          n.disabled = true;
-          try {
-            await persist();
-            const res = await requestReverseMatrix(e);
-            const host = $('#matrix-reverse-warnings-host'), tbody = $('#matrix-rows'), mForm = $('#matrix-form');
-            if (!tbody || !mForm) break;
-            if (host) host.innerHTML = reverseMatrixWarningBannerHTML(res);
-            const { counts: revCounts } = computeMatrixRowActuals(res.matrix, e.questions);
-            tbody.innerHTML = res.matrix.map((r, idx) => matrixRow(r.topic, r.targets, revCounts[idx] || [0, 0, 0, 0], idx, r, res)).join('');
-            const confirmBox = $('#matrix-confirm');
-            if (confirmBox) confirmBox.checked = false;
-            updateMatrixSummary(mForm);
-            toast(res.warnings?.length ? 'Đã lập ma trận từ đề · có cảnh báo cần rà lại ở bảng trên.' : 'Đã lập ma trận ngược từ ' + res.totalQuestions + ' câu của đề.');
-            const dlgBody = mForm.closest('.modal-body');
-            if (dlgBody) dlgBody.scrollTop = 0;
-            if (host && host.innerHTML.trim()) host.scrollIntoView?.({ block: 'start', behavior: 'auto' });
-          } finally { if (n.isConnected) n.disabled = false; }
-          break;
-        }
-        case 'matrix-add': $('#matrix-rows').insertAdjacentHTML('beforeend', matrixRow('', [0, 0, 0, 0], [0, 0, 0, 0], $('#matrix-rows').children.length)); updateMatrixSummary($('#matrix-form')); break;
-        case 'matrix-rebalance': {
-          const form = $('#matrix-form'), tbody = $('#matrix-rows');
-          if (!form || !tbody) break;
-          const rawRows = [...form.querySelectorAll('[data-matrix-row]')].map(r => {
-            const pt = r.querySelector('[name=matrix-points]')?.value;
-            const parsedPt = parseMatrixPointInput(pt);
-            const lvlInputs = [...r.querySelectorAll('[name=matrix-level-points]')];
-            const lvlVals = lvlInputs.map(x => {
-              const p = parseMatrixPointInput(x.value);
-              return p.empty || !Number.isFinite(p.value) ? null : p.value;
-            });
-            const grp = r.dataset.choiceGroup?.trim();
-            return {
-              topic: (r.querySelector('.topic')?.value || '').trim() || 'Chủ đề',
-              type: r.querySelector('[name=matrix-type]')?.value || 'mcq',
-              ...(grp ? { choiceGroup: grp } : {}),
-              ...(!lvlInputs.length && !parsedPt.empty && Number.isFinite(parsedPt.value) ? { points: parsedPt.value } : {}),
-              ...(lvlInputs.length ? { pointsByLevel: lvlVals } : {}),
-              targets: [...r.querySelectorAll('[data-matrix-target]')].map(x => Math.max(0, Number(x.value) || 0)),
-            };
-          });
-          const balanced = rebalanceMatrixRowsToTen(rawRows);
-          const { counts: balCounts } = computeMatrixRowActuals(balanced, e.questions);
-          const revReport = getReverseMatrixReport(e.id, e.revision);
-          tbody.innerHTML = balanced.map((r, idx) => matrixRow(r.topic, r.targets, balCounts[idx] || [0, 0, 0, 0], idx, r, revReport)).join('');
-          updateMatrixSummary(form);
-          toast('Đã phân bổ lại điểm ma trận về đúng 10,00đ.');
-          break;
-        }
-        case 'matrix-remove': n.closest('tr').remove(); updateMatrixSummary($('#matrix-form')); break;
-        case 'matrix-cycle-group': { const tr = n.closest('tr'); if (!tr) break; const order = ['', 'Tự chọn A', 'Tự chọn B']; const cur = tr.dataset.choiceGroup || ''; const next = order.includes(cur) ? order[(order.indexOf(cur) + 1) % order.length] : ''; if (next) tr.dataset.choiceGroup = next; else delete tr.dataset.choiceGroup; const meta = tr.querySelector('.matrix-topic-meta'); if (meta) meta.innerHTML = `${next ? `<span class="pill matrix-group-pill">${esc(next)}</span>` : ''}<button type="button" class="matrix-group-toggle tiny-btn" data-action="matrix-cycle-group" title="Gắn hoặc đổi nhánh tự chọn">${next ? 'Đổi nhánh' : '+ Nhánh'}</button>`; updateMatrixSummary($('#matrix-form')); break; }
-        case 'matrix-export': download('Ma-tran.json', JSON.stringify(e.matrix, null, 2), 'application/json'); break;
-        case 'matrix-import': chooseFile('.json', async f => { let rows; try { rows = JSON.parse(await f.text()); validateMatrixRows(rows); } catch { throw Error('Không đọc được bản sao ma trận. Hãy chọn bản sao do ứng dụng xuất. Nếu dùng Word, Excel, PDF hoặc ảnh, chọn Đọc ma trận từ tệp.'); } change('Nhập ma trận (chưa xác nhận)', e => { e.matrix = rows.map(r => ({ topic: r.topic.trim(), targets: r.targets, ...(r.type ? { type: r.type } : {}), ...(r.choiceGroup ? { choiceGroup: r.choiceGroup } : {}), ...(r.pointsQ4 != null ? { pointsQ4: r.pointsQ4 } : {}), ...(r.pointsByLevelQ4 ? { pointsByLevelQ4: r.pointsByLevelQ4 } : {}), ...(r.points != null ? { points: r.points } : {}), ...(r.pointsByLevel ? { pointsByLevel: r.pointsByLevel } : {}), ...(r.type === 'truefalse' && Array.isArray(r.subLevels || r.statementLevels) ? { subLevels: r.subLevels || r.statementLevels } : {}), ...(r.type === 'truefalse' && ['uniform', 'cv7991_graduated'].includes(r.scoringMode) ? { scoringMode: r.scoringMode } : {}) })); e.matrixConfirmed = false; }); showMatrix(); }); break;
-        case 'replace': showReplace(); break;
-        case 'sample-suggestion': if (!e.sample) { toast('Gợi ý dựng sẵn chỉ dùng cho đề mẫu. Hãy sửa tay hoặc dùng “Đổi thành: …”.'); return; } showReplace(true); break;
-        case 'preview-replace': previewReplace($('#replacement').value); break;
-        case 'apply-replace': {
-          const p = pending;
-          flushEditor();
-          editingExplanationIds.clear(); editingStepsIds.clear();
-          const q = qget(p?.id);
-          if (p?.type !== 'replace' || p.examId !== e.id || !q || q.v !== p.version || q.stem.slice(p.start, p.end) !== p.text) {
-            toast('Đề xuất đã cũ. Chọn lại câu để sửa.'); break;
-          }
-          const rich = q.richDoc ? reconcileEditorRich(q.richDoc, q.stem, p.next) : null;
-          if (q.richDoc && !rich) throw Error('Chưa thể giữ định dạng của câu. Mở lại đề rồi chọn đoạn cần sửa.');
-          change('Sửa vùng chọn của câu ' + (e.questions.indexOf(q) + 1), () => {
-            q.stem = p.next;
-            if (rich) q.richDoc = rich;
-            q.runs = null;
-            if (q.rule && !q.rule.startsWith('math-')) { q.dataLinked = true; q.rule = null; }
-            touch(q); check(exam(), q);
-          });
-          selection = null; pending = null; dialog.close(); break;
-        }
-        case 'data': showData(); break;
-        case 'apply-data': { const p = pending; flushEditor(); if (p?.type !== 'data' || p.examId !== e.id || p.revision !== e.revision) return toast('Dữ liệu đề đã đổi. Vui lòng xem lại ảnh hưởng.'); change('Cập nhật dữ kiện, bảng, biểu đồ & trạng thái câu', e => Object.assign(e, p.update)); pending = null; n.disabled = true; try { await saveChain; dialog.close(); } catch (error) { toast('Chưa đồng bộ dữ kiện. ' + error.message); } break; }
-        case 'check-one': runCheck(n.dataset.id || selected); break;
-        case 'check-all': change('Rà soát toàn đề', e => e.questions.forEach(q => check(e, q))); modal('Kết quả rà soát', `<p class="hint">Kiểm tra cấu trúc và phép tính của câu có liên kết bảng. Đây là rà soát tại máy; dùng nút giải lại bằng AI trong trợ lý để kiểm tra nội dung.</p>${e.questions.map((q, i) => `<div class="small-card"><b>Câu ${i + 1} · ${statusText(q)}</b><p>${esc(q.check.problems.join(' ') || q.check.evidence)}</p>${button('review', 'Xem căn cứ', '', `data-id="${q.id}"`)}</div>`).join('')}`); break;
-        case 'review': showReview(n.dataset.id || selected); break;
-        case 'repair-preview': showRepair(n.dataset.id); break;
-        case 'apply-repair': { const p = pending, q = qget(p?.id); if (p?.type !== 'repair' || !q || q.v !== p.version) return toast('Đề xuất đã cũ. Kiểm tra lại bản hiện tại.'); change('Sửa đáp án & kiểm tra lại câu ' + (e.questions.indexOf(q) + 1), () => { q.answer = p.answer; q.answerKnown = true; q.options = p.options; q.explanation = p.explanation; touch(q); check(e, q); }); pending = null; showReview(q.id); break; }
-        case 'approve-question': { const q = qget(n.dataset.id); if (!q || n.dataset.version && q.v !== Number(n.dataset.version)) throw Error('Câu đã đổi phiên bản; mở lại để duyệt.'); change('Giáo viên duyệt câu ' + (e.questions.indexOf(q) + 1), () => { approveQuestion(q); if (q.answerReview?.version === q.v) check(e, q); }); dialog.close(); break; }
-        case 'undo': if (undo(e)) { selection = null; persist().catch(() => { }); render(); toast('Đã hoàn tác cả phần liên quan'); } break;
-        case 'redo': if (redo(e)) { selection = null; persist().catch(() => { }); render(); toast('Đã làm lại thay đổi'); } break;
-        case 'solution-view-mode': {
-          flushEditor();
-          const qid = n.dataset.id, mode = n.dataset.mode === 'steps' ? 'steps' : 'short';
-          if (!qid) break;
-          solutionModeById.set(qid, mode);
-          const card = document.querySelector(`[data-q="${CSS.escape(qid)}"]`);
-          const area = card?.querySelector('.answer-area');
-          if (area) {
-            area.dataset.solutionMode = mode;
-            area.querySelectorAll('.solution-mode-btn').forEach(btn => {
-              const active = btn.dataset.mode === mode;
-              btn.classList.toggle('is-active', active);
-              btn.setAttribute('aria-pressed', String(active));
-            });
-            const shortPane = area.querySelector('.solution-short-pane');
-            const stepsPane = area.querySelector('.solution-steps-pane');
-            if (shortPane) shortPane.hidden = mode === 'steps';
-            if (stepsPane) stepsPane.hidden = mode !== 'steps';
-            if (mode === 'steps' && editingStepsIds.has(qid)) openRichEditorField(qid, 'solutionSteps');
-            else if (mode === 'short' && editingExplanationIds.has(qid)) openRichEditorField(qid, 'explanation');
-          }
-          break;
-        }
-        case 'source': if (n.classList?.contains('notebook-source-open') && mvpContext?.openSourceViewer) { await mvpContext.openSourceViewer(n.dataset.doc, Number(n.dataset.page) || 1, null); break; } await showSource(n.dataset.doc, n.dataset.id, Number(n.dataset.page) || 0, n.dataset.quote || ''); break;
-        case 'source-jump-page': {
-          if (!activeSourceViewer) break;
-          const nextPage = Math.max(1, Number(n.dataset.page) || 1);
-          await showSource(activeSourceViewer.docId, activeSourceViewer.qid, nextPage, activeSourceViewer.quote);
-          break;
-        }
-        case 'source-reattach': {
-          await showSource('', n.dataset.id || activeSourceViewer?.qid || '', 0, '', { forceAttach: true });
-          break;
-        }
-        case 'import-notebook-source': showImport(); break;
-        case 'import-doc': showImport(); break;
-        case 'open-textbook-catalog': showTextbookCatalog(); break;
-        case 'download-original': { const d = e.docs.find(d => d.id === n.dataset.doc), url = await db.get('file:' + d.fileId); const link = document.createElement('a'); link.href = url; link.download = d.name; link.click(); break; }
-        case 'memory': showMemory(); break;
-        case 'delete-pref': { state.prefs = state.prefs.filter(p => p.id !== n.dataset.id); persist(); const memBtn = document.querySelector('.design-side-actions [data-action="memory"]'); if (memBtn) memBtn.innerHTML = icon('memory') + `Cách ra đề (${state.prefs.length})`; showMemory(); break; }
-        case 'edit-pref': { const p = state.prefs.find(p => p.id === n.dataset.id); const st = p?.scopeType || 'all'; modal('Xem và xác nhận yêu cầu', `<form id="pref-edit-form" data-id="${p.id}"><label>Nội dung yêu cầu</label><textarea name="text" rows="4" required maxlength="500">${esc(p.text)}</textarea><div class="grid3"><div><label>Phạm vi</label><select name="scopeType"><option value="all" ${st === 'all' ? 'selected' : ''}>Mọi môn &amp; mọi lớp</option><option value="subject" ${st === 'subject' ? 'selected' : ''}>Theo môn</option><option value="subject_grade" ${st === 'subject_grade' ? 'selected' : ''}>Đúng môn &amp; lớp</option></select></div><div><label>Môn</label><input name="subject" value="${esc(p.subject || e.subject || '')}" maxlength="80"></div><div><label>Lớp</label><input name="grade" value="${esc(p.grade || e.grade || '')}" maxlength="40"></div></div><p class="hint">Áp dụng đúng phạm vi môn/lớp cho các đề tạo sau.</p>${foot('<button type="submit" class="primary">Xác nhận yêu cầu mới</button>')}</form>`); break; }
-        case 'apply-prefs-current': change('Áp dụng yêu cầu đã xác nhận theo phạm vi', e => { e.appliedPrefs = clone(filterPrefsForExam(state.prefs, e.subject, e.grade)); e.questions.forEach(q => check(e, q)); }); showMemory(); break;
-        case 'quotes': showQuotes(); break;
-        case 'add-variant': showAddVariant(); break;
-        case 'web-search': modal('Tìm các bản trên web', '<div class="alert">Chưa bật tìm nguồn trên web trên máy. Chưa có truy vấn nào được gửi hoặc kết quả nào được tìm.</div><p class="hint">Thầy cô có thể tự tra cứu và dán bản tìm được kèm địa chỉ nguồn để đối chiếu ngay tại máy. Khi nối dịch vụ tìm kiếm, kết quả cần có URL, vị trí và nội dung truy cập được; không tự dùng làm ngữ liệu trước khi thầy cô chọn.</p>' + foot(button('add-variant', 'Nhập bản đã tìm được', 'primary'))); break;
-        case 'choose-variant': {
-          const v = e.quote.versions.find(v => v.id === n.dataset.id);
-          if (!v) return toast('Bản ngữ liệu đã đổi. Mở lại danh sách để chọn.');
-          pending = { type: 'quote', examId: e.id, id: v.id, revision: e.revision };
-          modal('Chọn bản ngữ liệu dùng trong đề', `<div class="diff"><del>${esc(e.quote.text)}</del><ins>${diffText(e.quote.text, v.text)}</ins></div><p class="hint">Cập nhật ngữ liệu và đánh dấu các câu đọc hiểu liên quan cần kiểm tra lại. Không đổi phương án hoặc tự kết luận dị bản nào sai.</p>${foot(button('apply-quote', 'Xác nhận bản dùng', 'primary'))}`);
-          break;
-        }
-        case 'apply-quote': {
-          const p = pending;
-          if (p?.type !== 'quote' || p.examId !== e.id || p.revision !== e.revision) return toast('Đề đã thay đổi, chọn lại bản.');
-          const v = e.quote.versions.find(v => v.id === p.id);
-          if (!v) return toast('Bản ngữ liệu đã đổi. Mở lại danh sách để chọn.');
-          const page = v.docId && Number.isInteger(v.page) && v.page > 0 ? v.page : null;
-          change('Giáo viên chọn bản ngữ liệu', e => {
-            e.quote.text = v.text;
-            e.quote.chosen = v.id;
-            e.questions.filter(q => q.quote).forEach(q => {
-              const prevVersion = q.v;
-              if (Array.isArray(q.evidence) && q.evidence.length) {
-                q.evidence = q.evidence.map(ev => ({
-                  ...ev,
-                  stale: true,
-                  staleReason: 'quote_variant_changed',
-                  questionVersion: ev.questionVersion ?? prevVersion,
-                }));
-              }
-              touch(q);
-              q.source = { docId: v.docId || null, location: v.location || v.url || 'Bản nhập tay', ...(page ? { page } : {}) };
-              check(e, q);
-            });
-          });
-          pending = null;
-          showQuotes();
-          break;
-        }
-        case 'history':
-          if (n?.classList?.contains('saved') && db.hasStateConflict()) { await handleAction('save-conflict', n); break; }
-          showHistory();
-          break;
-        case 'rename-history': { const h = e.history.find(x => x.id === n.dataset.id); if (!h) break; modal('Đặt tên mốc lịch sử', `<form id="history-rename-form" data-id="${esc(h.id)}"><label>Tên mốc (Bản đề ${h.revision})</label><input name="label" value="${esc(h.label)}" required maxlength="140">${foot(button('history', 'Quay lại') + '<button type="submit" class="primary">Lưu tên mốc</button>')}</form>`); break; }
-        case 'restore': { const h = e.history.find(h => h.id === n.dataset.id); pending = { type: 'restore', id: h.id }; modal('Xem bản đề ' + h.revision, `<h3>${esc(h.state.title)}</h3><p class="hint">${esc(h.label)} · ${date(h.at)}</p>${h.state.questions.map((q, i) => `<div class="small-card"><b>Câu ${i + 1} · v${q.v}</b><div class="read-formula">${richTextHTML(q.stem)}</div></div>`).join('')}${foot(button('apply-restore', 'Khôi phục bản này', 'primary'))}`); break; }
-        case 'apply-restore': { const h = e.history.find(h => h.id === pending?.id); if (!h) return; change('Khôi phục bản đề ' + h.revision, target => { const next = clone(h.state); for (const k of Object.keys(target)) { if (k !== 'history' && k !== 'undo' && k !== 'redo' && !(k in next)) delete target[k]; } Object.assign(target, next); }); selection = null; pending = null; dialog.close(); break; }
-        case 'export': showExport(); break;
-        case 'export-html': { const t = n.dataset.teacher === 'true'; download(safeName(e.title) + (t ? ' — Giao-vien' : ' — Hoc-sinh') + '.html', exportHTML(e, t), 'text/html;charset=utf-8'); break; }
-        case 'print': { const win = window.open('about:blank', '_blank'); if (!win) return toast('Cho phép mở cửa sổ để xem bản in.'); win.document.write(exportHTML(e, n.dataset.teacher === 'true')); win.document.close(); break; }
-        case 'backup': await backup(); break;
-        case 'backup-local': await backup(true); break;
-        case 'save-local': await saveLocal({ type: 'exam', exam: e, teacher: n.dataset.teacher === 'true' }); break;
-        case 'import-backup':
-          chooseFile('.json', async file => {
-            if (!file || file.size === 0) throw Error('Tệp bản sao đang rỗng (0 byte). Hãy chọn bản sao .json hợp lệ đã tải từ ứng dụng.');
-            if (file.size > 150 * 1024 * 1024) throw Error('Bản sao quá lớn.');
-            const content = await file.text();
-            let backup;
-            try { backup = JSON.parse(content); }
-            catch { throw Error('Ứng dụng không đọc được tệp này. Hãy chọn bản sao đã tải từ ứng dụng.'); }
-            await saveChain;
-            const preview = await db.previewRestore(backup);
-            pending = { type: 'backup', data: backup, revision: preview.revision };
-            const isMergeBatch = preview.mode === 'merge_batch';
-            const examCount = preview.examCount ?? preview.exams ?? 0;
-            const fileCount = preview.fileCount ?? preview.files ?? 0;
-            const duplicateNote = isMergeBatch && Array.isArray(preview.duplicateTitles) && preview.duplicateTitles.length ? `<p>Có ${preview.duplicateTitles.length} đề trùng tên sẽ được ghép thêm thành bản riêng trong kho hiện tại.</p>` : '';
-            const modalTitle = isMergeBatch ? 'Ghép đề vào kho hiện tại' : 'Khôi phục bản sao dữ liệu';
-            const summaryHTML = isMergeBatch
-              ? `<p>Đã kiểm tệp lô: ${examCount} đề và ${fileCount} tệp đính kèm.</p>${duplicateNote}`
-              : `<p>Đã kiểm bản sao: ${preview.exams ?? preview.examCount ?? 0} đề, ${preview.files ?? preview.fileCount ?? 0} tệp và ${preview.prefs ?? 0} yêu cầu đã xác nhận.</p>`;
-            const alertHTML = isMergeBatch
-              ? `<div class="alert">Ghép đề vào kho hiện tại và giữ nguyên các đề đang có. Khóa AI, tài khoản, liên kết chia sẻ và tác vụ AI cũ không bị thay đổi.</div>`
-              : `<div class="alert">Thay các đề trong tài khoản hiện tại bằng bản sao này, gồm lịch sử và hoàn tác. Hãy tải bản sao hiện tại nếu cần giữ lại. Khóa AI, tài khoản, liên kết chia sẻ và tác vụ AI cũ không được khôi phục từ bản sao.</div>`;
-            const confirmLabel = isMergeBatch ? 'Ghép đề vào kho hiện tại' : 'Khôi phục kho này';
-            modal(modalTitle, `${summaryHTML}${preview.questionBank ? `<p>Có ${preview.questionBank} câu hỏi trong Ngân hàng câu hỏi.</p>` : ''}${preview.curriculumSources ? `<p>Có ${preview.curriculumSources} học liệu cá nhân. Học liệu mới trong kho đích cần được xác nhận lại quyền trước khi dùng cho AI.</p>` : ''}${preview.matrixTemplates ? `<p>Có ${preview.matrixTemplates} mẫu ma trận cá nhân.</p>` : ''}${alertHTML}${foot(button('backup', 'Tải bản sao hiện tại') + button('confirm-backup', confirmLabel, 'primary'))}`);
-          });
-          break;
-        case 'confirm-backup': {
-          const backup = pending;
-          if (backup?.type !== 'backup' || n.disabled) return;
-          n.disabled = true;
-          try {
-            await saveChain;
-            if (pending !== backup || !n.isConnected || !dialog.open) return;
-            const result = await db.restoreBackup(backup.data, backup.revision);
-            pending = null;
-            dialog.close();
-            if (result.cacheWarning) toast(result.cacheWarning);
-            location.reload();
-          } finally { if (n.isConnected) n.disabled = false; }
-          break;
-        }
-        case 'connections': showConnections(); break;
-        case 'extract': await showExtract(); break;
-        case 'gdpt-apply-workspace': {
-          const built = buildExamMatrixFromPreset(n.dataset.presetId);
-          if (!built) throw Error('Không tìm thấy mẫu ma trận GDPT 2018.');
-          const target = blank(built.preset.subject, state.prefs, state.teacherProfile);
-          Object.assign(target, {
-            title: built.preset.title,
-            grade: built.preset.grade,
-            minutes: built.preset.minutes,
-            matrix: built.matrix,
-            matrixConfirmed: true,
-            matrixMeta: built.matrixMeta,
-            generationRequest: `Soạn đề theo mẫu ${built.preset.title}`,
-          });
-          state.exams.push(target); state.current = target.id; selected = null; selection = null;
-          viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-          alignmentForcedOpen = true; alignmentCollapsed = false;
-          await persist(); render();
-          toast(`Đã mở mẫu “${built.preset.title}” trên Bàn soạn.`);
-          break;
-        }
-        case 'gdpt-open-in-tools': {
-          state.teachingMatrices = Array.isArray(state.teachingMatrices) ? state.teachingMatrices : [];
-          let model = state.teachingMatrices.find(m => m.gdptPresetId === n.dataset.presetId);
-          if (!model) {
-            model = buildTeachingMatrixModelFromPreset(n.dataset.presetId, state.teacherProfile);
-            if (!model) throw Error('Không tìm thấy mẫu ma trận GDPT 2018.');
-            state.teachingMatrices.push(model);
-            await persist();
-          }
-          viewMode = 'teaching-tools'; activeRailNav = 'design-teaching-tools'; syncHomeUrl('teaching-tools');
-          await handleTeachingAction('tm-open', { dataset: { id: model.id } });
-          break;
-        }
-        case 'gdpt-generate-active-multi': {
-          const model = (state.teachingMatrices || []).find(m => m.id === n.dataset.tmId);
-          if (!model) throw Error('Không tìm thấy ma trận 2 hướng đang mở.');
-          const genRows = generationRows(model);
-          validateMatrixRows(genRows);
-          await generateExamFromTeachingModel({ ...clone(model), generationMatrix: genRows }, { startAuto: true });
-          break;
-        }
-        case 'toggle-alignment-panel': {
-          alignmentCollapsed = !alignmentCollapsed;
-          alignmentForcedOpen = true;
-          render();
-          break;
-        }
-        case 'design-alignment': {
-          mvpContext.openAlignmentPanel();
-          break;
-        }
-        case 'open-gdpt-presets': {
-          resetTeachingActiveMatrix();
-          viewMode = 'teaching-tools'; activeRailNav = 'design-teaching-tools'; syncHomeUrl('teaching-tools'); render();
-          setTimeout(() => document.getElementById('gdpt-2018-presets')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 20);
-          break;
-        }
-        case 'matrix-fill-cell': {
-          await openMatrixActionPreview('fill-cell', n);
-          break;
-        }
-        case 'matrix-fix-cell-points': {
-          await openMatrixActionPreview('fix-cell-points', n);
-          break;
-        }
-        case 'matrix-sync-cell-yccd': {
-          await openMatrixActionPreview('sync-cell-yccd', n);
-          break;
-        }
-        case 'q-equivalent': {
-          await openMatrixActionPreview('equivalent-question', n, { questionId: n.dataset.id || selected });
-          break;
-        }
-        case 'q-inline-edit': {
-          const qid = n.dataset.id || selected, q = qget(qid);
-          if (!q) throw Error('Không tìm thấy câu hỏi cần sửa.');
-          selectQ(qid);
-          openInlineQuestionEditModal(q, e.questions.indexOf(q));
-          break;
-        }
-        case 'q-recheck': {
-          const qid = n.dataset.id || selected;
-          if (!qget(qid)) throw Error('Không tìm thấy câu hỏi cần kiểm lại.');
-          selectQ(qid);
-          await handleAction('ai-check', n);
-          break;
-        }
-        case 'q-regenerate': {
-          const qid = n.dataset.id || selected;
-          if (!qget(qid)) throw Error('Không tìm thấy câu hỏi cần sinh lại.');
-          selectQ(qid);
-          await openMatrixActionPreview('regenerate-question', n, { questionId: qid });
-          break;
-        }
-        case 'toggle-solution-edit': {
-          const qid = n.dataset.id || selected;
-          if (!qget(qid)) break;
-          solutionModeById.set(qid, 'short');
-          editingExplanationIds.add(qid);
-          selectQ(qid);
-          render();
-          openRichEditorField(qid, 'explanation');
-          requestAnimationFrame(() => { if (!document.activeElement?.closest?.('.tiptap')) openRichEditorField(qid, 'explanation'); });
-          break;
-        }
-        case 'close-solution-edit': {
-          const qid = n.dataset.id || selected;
-          if (!qid) break;
-          editingExplanationIds.delete(qid);
-          render();
-          break;
-        }
-        case 'toggle-steps-edit': {
-          const qid = n.dataset.id || selected;
-          if (!qget(qid)) break;
-          solutionModeById.set(qid, 'steps');
-          editingStepsIds.add(qid);
-          selectQ(qid);
-          render();
-          openRichEditorField(qid, 'solutionSteps');
-          requestAnimationFrame(() => { if (!document.activeElement?.closest?.('.tiptap')) openRichEditorField(qid, 'solutionSteps'); });
-          break;
-        }
-        case 'close-steps-edit': {
-          const qid = n.dataset.id || selected;
-          if (!qid) break;
-          editingStepsIds.delete(qid);
-          render();
-          break;
-        }
-        case 'q-generate-solution': {
-          await openMatrixActionPreview('generate-solution', n, { questionId: n.dataset.id || selected });
-          break;
-        }
-        case 'q-change-level': {
-          const qid = n.dataset.id || selected, q = qget(qid);
-          if (!q) throw validationError('Chọn một câu hỏi để đổi mức nhận thức.');
-          if (n.dataset.targetLevel != null && n.dataset.targetLevel !== '') {
-            await openMatrixActionPreview('change-level', n, { questionId: qid, targetLevel: Number(n.dataset.targetLevel) });
-            break;
-          }
-          const idx = e.questions.indexOf(q) + 1;
-          modal(`Đổi mức nhận thức · Câu ${idx}`, `<p>Mức hiện tại: <b>${esc(LEVELS[q.level] || 'Nhận biết')}</b>. Chọn mức đích để AI tạo bản xem trước và giữ công thức toán:</p><div class="alignment-quick-presets">${LEVELS.map((lbl, lvl) => `<button type="button" class="alignment-preset-pill${lvl === q.level ? ' primary' : ''}" data-action="q-change-level-pick" data-id="${esc(q.id)}" data-cell-id="${esc(n.dataset.cellId || q.cellId || '')}" data-target-level="${lvl}">${esc(lbl)}${lvl === q.level ? ' (hiện tại)' : ''}</button>`).join('')}</div>${foot('<button type="button" data-action="close">Hủy</button>')}`);
-          break;
-        }
-        case 'q-change-level-pick': {
-          await openMatrixActionPreview('change-level', n, { questionId: n.dataset.id, targetLevel: Number(n.dataset.targetLevel) });
-          break;
-        }
-        case 'confirm-matrix-ai-consent': {
-          if (!pendingMatrixAiConsent) throw validationError('Yêu cầu xác nhận đã hết hiệu lực. Hãy chọn lại thao tác trên câu hỏi.');
-          const chk = document.getElementById('matrix-action-consent-check');
-          if (chk && !chk.checked) throw validationError('Đánh dấu cho phép trước khi gửi tới Trợ lý AI.');
-          const saved = pendingMatrixAiConsent;
-          pendingMatrixAiConsent = null;
-          e.aiConsent = true;
-          const aiChk = $('#ai-consent');
-          if (aiChk) aiChk.checked = true;
-          await persist();
-          await openMatrixActionPreview(saved.action, null, saved.opts);
-          break;
-        }
-        case 'cancel-matrix-action': {
-          if (pendingMatrixDraft && ['generate-solution', 'generate-all-solutions'].includes(pendingMatrixDraft.action)) publishSolutionProgress(pendingMatrixDraft.examId, { running: false, ready: false, stage: 'cancelled', message: 'Đã hủy bản đề xuất. Nội dung đề được giữ nguyên.' });
-          pendingMatrixDraft = null;
-          dialog.close();
-          toast('Đã hủy đề xuất. Các câu trong đề được giữ nguyên.');
-          break;
-        }
-        case 'confirm-matrix-action': {
-          if (!pendingMatrixDraft || (n.dataset.draftId && pendingMatrixDraft.draftId !== n.dataset.draftId)) {
-            throw validationError('Bản xem trước đã hết hiệu lực. Hãy tạo lại đề xuất mới.');
-          }
-          n.disabled = true;
-          try {
-            await applyApprovedMatrixAction(mvpContext, pendingMatrixDraft);
-            if (['generate-solution', 'generate-all-solutions'].includes(pendingMatrixDraft.action)) publishSolutionProgress(pendingMatrixDraft.examId, { running: false, ready: false, stage: 'saved', message: 'Đã duyệt và lưu lời giải vào đề.' });
-            pendingMatrixDraft = null;
-            dialog.close();
-            render();
-            toast('Đã duyệt và áp dụng thay đổi lên đề.');
-          } finally { if (n.isConnected) n.disabled = false; }
-          break;
-        }
-        case 'preflight-jump-question': {
-          const qid = n.dataset.id || '', ordinal = Number(n.dataset.ordinal || 0), target = (n.dataset.target || '').toLowerCase();
-          const targetQ = (qid && qget(qid)) || (ordinal >= 1 && e.questions[ordinal - 1]) || null;
-          const resolvedId = targetQ?.id || qid;
-          if (!resolvedId) throw validationError('Không tìm thấy câu hỏi cần sửa trong đề.');
-          modalReturnFocus = null; layer2ReturnFocus = null;
-          if (dialogLayer2?.open) dialogLayer2.close();
-          if (dialog?.open) dialog.close();
-          if (viewMode !== 'workspace') { viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace'); }
-          if (['answer', 'explanation', 'rubric', 'source', 'independent'].includes(target)) teacher = true;
-          if (target === 'explanation') editingExplanationIds.add(resolvedId);
-          selected = resolvedId; selection = null;
-          render();
-          setTimeout(() => {
-            selectQ(resolvedId, true);
-            const card = document.querySelector(`.paper [data-q="${CSS.escape(resolvedId)}"]`);
-            if (!card) return;
-            card.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-            let focusTarget = null;
-            if (target === 'answer') {
-              focusTarget = card.querySelector('[data-q-field="answer"], [data-q-field="answerText"], [data-q-field="truthValue"], .option-answer-btn');
-            } else if (target === 'explanation' || target === 'independent') {
-              focusTarget = card.querySelector('[data-q-field="explanation"], [data-action="toggle-solution-edit"], [data-action="q-apply-independent"]');
-            } else if (target === 'rubric') {
-              focusTarget = card.querySelector('[data-action="rubric"], [data-q-field="rubric"]');
-            } else if (target === 'source') {
-              focusTarget = card.querySelector('[data-action="open-source-citation"], [data-action="attach-source"], .q-citation-chip, textarea.stem');
-            }
-            if (!focusTarget) focusTarget = card.querySelector('textarea.stem, [contenteditable="true"], button, input, select');
-            focusTarget?.focus?.({ preventScroll: true });
-          }, 25);
-          break;
-        }
-        case 'q-apply-independent': {
-          const qid = n.dataset.id || selected, q = qget(qid);
-          if (!q || !q.independentCheck) throw validationError('Chưa có kết quả đối chiếu độc lập để áp dụng.');
-          const candidate = extractIndependentAnswerUpdate(q, q.independentCheck);
-          if (!candidate) throw validationError('Lượt đối chiếu chưa có đáp án hợp lệ để áp dụng cho dạng câu này.');
-          const idx = e.questions.indexOf(q) + 1;
-          change(`Áp dụng đáp án từ lượt giải đối chiếu · Câu ${idx}`, targetExam => {
-            const tq = targetExam.questions.find(item => item.id === q.id);
-            if (!tq) return;
-            if (candidate.type === 'mcq') {
-              setQuestionMcqAnswer(targetExam, tq.id, candidate.value);
-            } else if (candidate.type === 'truefalse') {
-              tq.truthValues = [...candidate.value];
-              tq.answer = null;
-              tq.answerKnown = true;
-              touch(tq);
-            } else if (candidate.type === 'short') {
-              tq.answerText = candidate.value;
-              tq.answer = null;
-              tq.answerKnown = true;
-              touch(tq);
-            }
-            const prevIc = tq.independentCheck || {};
-            tq.independentCheck = {
-              ...prevIc,
-              verdict: 'matched',
-              matched: true,
-              uncertain: false,
-              reason: `Đã áp dụng đáp án từ lượt giải độc lập (${candidate.label}).`,
-            };
-            if (tq.answerReview && tq.answerReview.version === tq.v) tq.answerReview.status = 'reviewed';
-            check(targetExam, tq);
-          });
-          toast(`Đã cập nhật đáp án Câu ${idx} thành ${candidate.label} · Ctrl+Z để hoàn tác.`);
-          break;
-        }
-        case 'approve-ready-questions': {
-          const readyIds = e.questions.filter(q => isQuestionReadyForBatchApproval(e, q)).map(q => q.id);
-          if (!readyIds.length) {
-            toast('Chưa có câu mới đạt chuẩn để duyệt nhanh (các câu còn cảnh báo hoặc lệch đối chiếu được giữ nguyên).');
-            break;
-          }
-          const idSet = new Set(readyIds);
-          const now = Date.now();
-          change(`Duyệt nhanh ${readyIds.length} câu đạt chuẩn`, targetExam => {
-            for (const tq of targetExam.questions) {
-              if (!tq || !idSet.has(tq.id)) continue;
-              check(targetExam, tq);
-              approveQuestion(tq, now);
-            }
-          });
-          toast(`Đã duyệt nhanh ${readyIds.length} câu đạt chuẩn · Ctrl+Z để hoàn tác.`);
-          break;
-        }
-        case 'q-cognitive-rubric': {
+      });
+      toast(`Đã duyệt nhanh ${readyIds.length} câu đạt chuẩn · Ctrl+Z để hoàn tác.`);
+      break;
+    }
+case 'q-cognitive-rubric': {
           const qid = n.dataset.id || selected, q = qget(qid);
           if (!q) throw Error('Chọn một câu hỏi để đối chiếu mức nhận thức.');
           const idx = e.questions.indexOf(q) + 1;
@@ -2473,7 +1875,7 @@ async function handleAction(a, n) {
   </div>${foot((!aligned && Number.isInteger(cog.suggestedLevel) ? button('q-change-level-pick', `Chuyển sang mức ${sugLabel}`, 'primary', `data-id="${esc(q.id)}" data-target-level="${cog.suggestedLevel}"`) : '') + button('close', 'Đóng'))}`);
           break;
         }
-        case 'shortcuts-help': {
+case 'shortcuts-help': {
           modal('Phím tắt bàn soạn', '<p class="hint">Sử dụng các tổ hợp phím sau để soạn đề nhanh hơn (trên macOS dùng <b>Cmd</b> thay cho <b>Ctrl</b>).</p><div class="shortcuts-grid">' + [
             ['Lưu đề tại máy', 'Ctrl + S'],
             ['Mở bảng lệnh nhanh', 'Ctrl + K'],
@@ -2484,317 +1886,215 @@ async function handleAction(a, n) {
           ].map(([lbl, keys]) => `<div class="shortcut-row"><span>${esc(lbl)}</span><span class="shortcut-keys">${keys.split(' · ').map(combo => `<kbd>${esc(combo)}</kbd>`).join(' / ')}</span></div>`).join('') + '</div>' + foot(button('close', 'Đã hiểu', 'primary')));
           break;
         }
-        default: break;
+default: break;
+}
+}
+
+document.addEventListener('click', async event => {
+  const n = event.target.closest('[data-action]');
+  if (!n) return;
+  if (n.dataset.action === 'math-inline-edit') {
+    const domSel = window.getSelection?.();
+    if (domSel && !domSel.isCollapsed && domSel.toString().trim()) return;
+    if (event.detail > 0) {
+      const visual = n.querySelector('.katex-html') || n.querySelector('.katex');
+      if (visual) {
+        const hitInside = visual.contains(event.target);
+        const rect = visual.getBoundingClientRect();
+        const inRect = event.clientX >= rect.left - 1 && event.clientX <= rect.right + 1 && event.clientY >= rect.top - 1 && event.clientY <= rect.bottom + 1;
+        if (!hitInside || !inRect) {
+          event.preventDefault();
+          placeEditorCursorAtPoint(n.dataset.editorKey, event.clientX, event.clientY);
+          return;
+        }
       }
     }
-      document.addEventListener('click', async event => {
-        const n = event.target.closest('[data-action]');
-        if (!n) return;
-        if (n.dataset.action === 'math-inline-edit') {
-          const domSel = window.getSelection?.();
-          if (domSel && !domSel.isCollapsed && domSel.toString().trim()) return;
-          if (event.detail > 0) {
-            const visual = n.querySelector('.katex-html') || n.querySelector('.katex');
-            if (visual) {
-              const hitInside = visual.contains(event.target);
-              const rect = visual.getBoundingClientRect();
-              const inRect = event.clientX >= rect.left - 1 && event.clientX <= rect.right + 1 && event.clientY >= rect.top - 1 && event.clientY <= rect.bottom + 1;
-              if (!hitInside || !inRect) {
-                event.preventDefault();
-                placeEditorCursorAtPoint(n.dataset.editorKey, event.clientX, event.clientY);
-                return;
-              }
-            }
+  }
+  event.preventDefault();
+  try { await handleAction(n.dataset.action, n); } catch (err) { if (!err?.isValidation) console.error(err); const cleanErr = formatTeacherError(err, friendlyClientMessage(err)); toast(cleanErr); if (dialog.open && dialog.querySelector('.busy')) modal('Chưa thực hiện được', `<div class="alert">${esc(cleanErr)}</div><p class="hint">Chưa áp dụng thay đổi. Có thể điều chỉnh kết nối hoặc thử lại.</p>`); }
+});
+document.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && !event.isComposing) { const btnEl = event.target.closest?.('.saved[data-action], .solution-short-view[data-action], .solution-steps-view[data-action]'); if (btnEl) { event.preventDefault(); btnEl.click(); } } });
+function restoreEmptyExamTitle(n) { const prevTitle = exam().title; n.value = prevTitle; n.removeAttribute('aria-invalid'); document.querySelectorAll('[data-exam-field="title"]').forEach(other => { other.value = prevTitle; other.removeAttribute('aria-invalid'); }); updateSaveBadges(); toast('Tên đề thi không được để trống — đã giữ lại tên cũ.'); }
+document.addEventListener('input', event => { const n = event.target; if (n.matches('textarea.stem,textarea.instructions')) { autosize(); document.dispatchEvent(new Event('editor-content-changed')); } if (n.dataset.examField === 'title') { if (!n.value.trim()) { clearTimeout(inlineTimer); n.setAttribute('aria-invalid', 'true'); updateSaveBadges('Nhập tên đề thi…', 'pending'); return; } n.removeAttribute('aria-invalid'); } if (n.dataset.qField || n.dataset.examField) { updateSaveBadges('Đang soạn…', db.hasStateConflict() ? 'conflict' : 'pending'); clearTimeout(inlineTimer); inlineTimer = setTimeout(() => n.dispatchEvent(new Event('change', { bubbles: true })), 450); } });
+document.addEventListener('focusout', event => { const n = event.target; if (n?.dataset?.examField === 'title' && !n.value.trim()) restoreEmptyExamTitle(n); });
+document.addEventListener('change', async event => { const n = event.target; try { if (n.dataset.qField || n.dataset.examField) clearTimeout(inlineTimer); if (n.dataset.examField) { const f = n.dataset.examField; if (f === 'title') { const clean = n.value.trim(); if (!clean) { restoreEmptyExamTitle(n); return; } if (clean !== exam().title) change('Sửa tên đề', e => { e.title = clean; }, { renderPage: false }); } else if (n.value !== exam()[f]) change('Sửa hướng dẫn', e => { e[f] = n.value; }, { renderPage: false }); if ($('.breadcrumb b')) $('.breadcrumb b').textContent = exam().title; const hdrTitle = $('.header-title'); if (hdrTitle && !hdrTitle.matches('input,textarea')) hdrTitle.textContent = exam().title; } if (n.dataset.examField === 'title') document.querySelectorAll('[data-exam-field="title"]').forEach(other => { other.removeAttribute('aria-invalid'); if (other !== n) other.value = exam().title; }); if (n.dataset.qField === 'answer' && (!qget(n.dataset.id)?.type || qget(n.dataset.id)?.type === 'mcq') && n.value !== '') { const q = qget(n.dataset.id), idx = Number(n.value); if (q.answer !== idx || q.answerKnown === false) { change('Đổi đáp án lưu', e => { setQuestionMcqAnswer(e, q.id, idx); check(e, q); }, { renderPage: false }); } refreshInline(); return; } if (n.dataset.qField === 'solutionSteps') { const q = qget(n.dataset.id); if (!q) return; const steps = String(n.value || '').split(/\r?\n+/).map(s => s.trim()).filter(Boolean); const prev = Array.isArray(q.solutionSteps) ? q.solutionSteps : []; if (JSON.stringify(prev) === JSON.stringify(steps)) return; change('Sửa lời giải từng bước câu ' + (exam().questions.indexOf(q) + 1), () => { if (steps.length) q.solutionSteps = steps; else delete q.solutionSteps; touch(q); check(exam(), q); }, { renderPage: false }); setTimeout(() => { if (!dialog.open) refreshInline(); }, 500); return; } if (n.dataset.qField) { const q = qget(n.dataset.id), f = n.dataset.qField; const value = f === 'answer' ? (n.value === '' ? null : Number(n.value)) : f === 'truthValue' ? (n.value === '' ? null : n.value === 'true') : n.value; const curTf = q.answerKnown === false && q.truthValues?.every(x => typeof x === 'boolean') ? null : q.truthValues?.[Number(n.dataset.index)]; const equal = f === 'option' ? q.options[Number(n.dataset.index)] === value : f === 'truthValue' ? curTf === value : f === 'answer' ? q[f] === value && q.answerKnown === (value !== null) : f === 'answerText' ? (q.answerText || '') === value && q.answerKnown === Boolean(String(value).trim()) : q[f] === value; if (equal) return; change('Sửa ' + (f === 'stem' ? 'thân câu' : f === 'option' ? 'phương án' : f === 'answer' ? 'đáp án' : f === 'answerText' ? 'đáp án ngắn' : f === 'truthValue' ? 'đáp án đúng–sai' : 'giải thích') + ' câu ' + (exam().questions.indexOf(q) + 1), () => { if (f === 'option') q.options[Number(n.dataset.index)] = value; else if (f === 'truthValue') { if (!Array.isArray(q.truthValues) || q.truthValues.length !== 4 || (q.answerKnown === false && q.truthValues.every(x => typeof x === 'boolean'))) q.truthValues = [null, null, null, null]; q.truthValues[Number(n.dataset.index)] = value; q.answer = null; q.answerKnown = q.truthValues.every(x => typeof x === 'boolean'); } else q[f] = value; if (f === 'answer') q.answerKnown = value !== null; if (f === 'answerText') { q.answerKnown = !!String(value).trim(); if (q.type === 'short') q.answer = null; } if (f === 'stem' && q.rule && !q.rule.startsWith('math-')) { q.dataLinked = true; q.rule = null; } touch(q); check(exam(), q); }, { renderPage: false }); if (f === 'explanation') { const explPreview = document.querySelector(`[data-explanation-preview="${CSS.escape(q.id)}"]`); if (explPreview) { const rendered = renderMarkdownKatexHTML(q.explanation); explPreview.innerHTML = rendered; explPreview.hidden = !rendered; } } selection = null; setTimeout(() => { if (!dialog.open) refreshInline(); }, 500); } if (n.id === 'source-page-select' && activeSourceViewer) { await showSource(activeSourceViewer.docId, activeSourceViewer.qid, Math.max(1, Number(n.value) || 1), activeSourceViewer.quote); return; } if (n.id === 'workflow-status-select') { const nextStatus = normalizeWorkflowStatus(n.value); if (nextStatus === n.value && nextStatus !== normalizeWorkflowStatus(exam().workflowStatus)) { change('Đổi trạng thái đề sang ' + (WORKFLOW_STATUS_LABELS[nextStatus] || nextStatus), e => { e.workflowStatus = nextStatus; e.approvalStatus = nextStatus === 'approved' || nextStatus === 'printed' ? 'approved' : 'draft'; }); } return; } if (n.matches('[data-audio-target-select]')) { const form = n.closest('#audio-attach-form'); if (form) { const val = String(n.value || 'exam'); if (val.startsWith('question:')) syncAudioModalScope(form, 'question', val.slice('question:'.length)); else syncAudioModalScope(form, 'exam', ''); } return; } if (n.id === 'doc-file' && n.files[0]) await importFile(n.files[0]); if (n.id === 'scan-doc') await showExtract(n.value); } catch (err) { toast(formatTeacherError(err, friendlyClientMessage(err))); } });
+function captureSelection(event) { const n = event.target; if (!n.matches('textarea.stem')) return; const q = qget(n.dataset.id); if (!q) return; const start = n.selectionStart, end = n.selectionEnd; if (start === end) return; selected = q.id; selection = { id: q.id, version: q.v, field: 'stem', start, end, text: n.value.slice(start, end) }; $('.assistant-body').innerHTML = rightHTML(); refreshReferenceScope(mvpContext); refreshWorkbench(); document.querySelectorAll('.question').forEach(el => el.classList.toggle('selected', el.dataset.q === selected)); document.querySelectorAll('.outline-item').forEach(el => el.classList.toggle('active', el.dataset.id === selected)); }
+document.addEventListener('pointerdown', event => {
+  if (event.button && event.button !== 0) return;
+  const qEl = event.target.closest?.('.paper [data-q]');
+  if (!qEl || event.target.closest?.('button,a,[data-action],summary,select,input,label')) return;
+  const qid = qEl.dataset.q;
+  if (qid && qid !== selected && qget(qid)) selectQ(qid, false);
+});
+document.addEventListener('mouseup', captureSelection); document.addEventListener('keyup', captureSelection);
+document.addEventListener('submit', async event => {
+  event.preventDefault(); const f = event.target, e = exam(); try {
+    if (await handleHomeSubmit(f, mvpContext)) return; if (handleStudioSubmit(f)) return; if (await handleWorkbenchSubmit(f)) return; if (await handleMVPSubmit(f)) return; if (f.id === 'chat-form') { const text = $('#chat-input').value.trim(); if (!text) return; addChat('user', text); if (/^đổi thành\s*:/i.test(text)) { const s = currentScope(); if (!s) { addChat('assistant', 'Chọn một câu trước khi thay nội dung.'); render(); return; } pending = { ...s, type: 'replace' }; previewReplace(text.replace(/^đổi thành\s*:\s*/i, '')); render(); } else if (/^kiểm tra/i.test(text) && selected) { runCheck(selected); } else { addChat('assistant', 'Chưa kết nối AI nên tôi chưa thể thực hiện yêu cầu tự do này. Thầy cô có thể chọn chữ và bấm “Sửa phần đã chọn”, hoặc nhập “Đổi thành: …” để xem trước thay đổi. Các nút kiểm tra, dữ kiện và đối chiếu đang hoạt động tại máy.'); render(); } return; }
+    if (f.id === 'audio-attach-form') {
+      const submitBtn = f.querySelector('button[type="submit"]');
+      if (submitBtn?.disabled) return;
+      if (submitBtn) submitBtn.disabled = true;
+      let closed = false;
+      try {
+        const fd = new FormData(f);
+        const rawTarget = String(fd.get('targetScope') || '').trim();
+        const scope = rawTarget === 'exam' ? 'exam' : rawTarget.startsWith('question:') ? 'question' : (f.dataset.scope || 'question');
+        const qid = rawTarget.startsWith('question:') ? rawTarget.slice('question:'.length) : rawTarget === 'exam' ? '' : (f.dataset.id || '');
+        const file = f.elements.audioFile?.files?.[0];
+        const title = String(fd.get('title') || '').trim();
+        const maxPlays = Number(fd.get('maxPlays') || 2);
+        const curTarget = scope === 'exam' ? e : qget(qid);
+        if (scope === 'question' && !curTarget) throw validationError('Không tìm thấy câu hỏi cần gắn Audio.');
+        let meta;
+        if (file && file.size === 0) throw validationError('Tệp âm thanh đang trống (0 byte).');
+        if (file && file.size > 0) {
+          const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+          const typeHint = /\.(mp3|wav)$/i.test(file.name || '') ? file.name : (file.type || file.name || '');
+          if (!hasValidAudioMagicBytes(head, typeHint) || (file.type && /^audio\//i.test(file.type) && !hasValidAudioMagicBytes(head, file.type))) {
+            throw validationError('Tệp âm thanh bị hỏng hoặc không đúng định dạng .mp3 / .wav hợp lệ.');
           }
+          const fid = 'aud-' + uid();
+          meta = buildAudioAttachmentMeta({ fileId: fid, filename: file.name, mimeType: file.type, sizeBytes: file.size, maxPlays, title });
+          const dataUri = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = () => rej(Error('Không đọc được tệp âm thanh.')); r.readAsDataURL(file); });
+          await db.put('file:' + fid, dataUri);
+        } else if (curTarget?.audio) {
+          meta = buildAudioAttachmentMeta({ ...curTarget.audio, maxPlays, title });
+        } else {
+          throw validationError('Chọn một tệp âm thanh .mp3 hoặc .wav.');
         }
-        event.preventDefault();
-        try { await handleAction(n.dataset.action, n); } catch (err) { if (!err?.isValidation) console.error(err); const cleanErr = formatTeacherError(err, friendlyClientMessage(err)); toast(cleanErr); if (dialog.open && dialog.querySelector('.busy')) modal('Chưa thực hiện được', `<div class="alert">${esc(cleanErr)}</div><p class="hint">Chưa áp dụng thay đổi. Có thể điều chỉnh kết nối hoặc thử lại.</p>`); }
+        change('Gắn Audio nghe', target => {
+          if (scope === 'exam') {
+            target.audio = meta;
+            target.passages = Array.isArray(target.passages) ? target.passages.filter(p => p?.id !== 'exam-listening') : [];
+            target.passages.unshift({ id: 'exam-listening', title: meta.title || meta.filename || 'Bài nghe', audio: clone(meta) });
+          } else {
+            const q = target.questions.find(x => x.id === qid);
+            if (q) { q.audio = meta; touch(q); }
+          }
+        });
+        if (persistRunning) await saveChain;
+        dialog.close();
+        closed = true;
+        const qIdx = scope === 'question' ? e.questions.findIndex(x => x.id === qid) : -1;
+        toast(scope === 'exam' ? 'Đã lưu Audio nghe vào đề.' : `Đã lưu Audio nghe cho Câu ${qIdx + 1}.`);
+      } finally {
+        if (!closed && submitBtn?.isConnected) submitBtn.disabled = false;
+      }
+      return;
+    }
+    if (f.id === 'matrix-form') { const rows = readMatrixFormRows(f); const confirmed = Boolean($('#matrix-confirm')?.checked); const syncPoints = $('#matrix-sync-points') ? Boolean($('#matrix-sync-points').checked) : true; let updatedPointCount = 0; clearReverseMatrixReport(e.id); change('Cập nhật ma trận' + (confirmed ? ' đã xác nhận' : ' (nháp)'), targetExam => { targetExam.matrix = rows; targetExam.matrixConfirmed = confirmed; if (syncPoints) updatedPointCount = syncMatrixPointsToQuestions(targetExam, rows); }); dialog.close(); tab = 'outline'; render(); if (confirmed) { toast(updatedPointCount ? `Đã lưu & xác nhận ma trận · đã cập nhật điểm cho ${updatedPointCount} câu (Ctrl+Z để hoàn tác).` : 'Đã lưu & xác nhận ma trận đề.'); } else { toast(updatedPointCount ? `Đã lưu nháp ma trận (chưa xác nhận) · đã cập nhật điểm cho ${updatedPointCount} câu. Hãy tích “Tôi xác nhận cơ cấu này” để chốt cơ cấu đề.` : 'Đã lưu nháp ma trận (chưa xác nhận). Hãy tích “Tôi xác nhận cơ cấu này” để chốt cơ cấu đề.'); } return; }
+    if (f.id === 'meta-form') { const v = Object.fromEntries(new FormData(f)); const cleanTitle = String(v.title || '').trim(); if (!cleanTitle) throw validationError('Tên đề thi không được để trống.'); v.title = cleanTitle; const saveDefault = Boolean(f.elements.saveProfileDefault?.checked); const showAdminHeaderOnWeb = Boolean(f.elements.showAdminHeaderOnWeb?.checked); delete v.saveProfileDefault; delete v.showAdminHeaderOnWeb; v.minutes = Number(v.minutes); if (saveDefault) { state.teacherProfile = { ...(state.teacherProfile || {}), school: String(v.school || '').trim(), department: String(v.department || '').trim(), layout: clone(e.layout || state.teacherProfile?.layout || null) }; } change('Sửa thông tin đề', e => { Object.assign(e, v); e.layout = { ...(e.layout || {}), showAdminHeaderOnWeb }; e.workflowStatus = normalizeWorkflowStatus(e.workflowStatus); e.approvalStatus = ['approved', 'printed'].includes(e.workflowStatus) ? 'approved' : 'draft'; }); dialog.close(); return; }
+    if (f.id === 'inline-question-edit-form') {
+      const q = qget(f.dataset.id); if (!q) throw validationError('Không tìm thấy câu hỏi cần lưu.');
+      const fd = new FormData(f), nextStem = String(fd.get('stem') || '').trim();
+      if (!nextStem) throw validationError('Nội dung câu hỏi không được để trống.');
+      change('Sửa câu ' + (e.questions.indexOf(q) + 1), targetExam => {
+        const tq = targetExam.questions.find(item => item.id === q.id); if (!tq) return;
+        if (tq.stem !== nextStem) { tq.stem = nextStem; delete tq.richDoc; tq.runs = null; }
+        const qType = tq.type || 'mcq';
+        if ((qType === 'mcq' || qType === 'truefalse') && Array.isArray(tq.options)) {
+          const nextOpts = tq.options.map((oldVal, j) => fd.has('opt-' + j) ? String(fd.get('opt-' + j) || '') : oldVal);
+          if (nextOpts.some((v, j) => v !== tq.options[j])) { tq.options = nextOpts; delete tq.optionDocs; }
+        }
+        if (qType === 'mcq') {
+          const rawAns = String(fd.get('answer') ?? '');
+          tq.answer = rawAns === '' ? null : Number(rawAns);
+          tq.answerKnown = Number.isInteger(tq.answer);
+        } else if (qType === 'short') {
+          const ansText = String(fd.get('answerText') ?? '');
+          tq.answerText = ansText; tq.answer = null; tq.answerKnown = Boolean(ansText.trim());
+        } else if (qType === 'truefalse') {
+          const nextTf = [0, 1, 2, 3].map(j => { const v = String(fd.get('tf-' + j) ?? ''); return v === 'true' ? true : v === 'false' ? false : null; });
+          tq.truthValues = nextTf; tq.answer = null; tq.answerKnown = nextTf.every(x => typeof x === 'boolean');
+        }
+        const nextExpl = String(fd.get('explanation') ?? '');
+        if ((tq.explanation || '') !== nextExpl) { tq.explanation = nextExpl; delete tq.explanationDoc; }
+        const stepsLines = String(fd.get('solutionSteps') ?? '').split(/\r?\n+/).map(s => s.trim()).filter(Boolean);
+        if (stepsLines.length) tq.solutionSteps = stepsLines; else delete tq.solutionSteps;
+        delete tq.solutionStepsDoc;
+        touch(tq); check(targetExam, tq);
       });
-      document.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && !event.isComposing) { const btnEl = event.target.closest?.('.saved[data-action], .solution-short-view[data-action], .solution-steps-view[data-action]'); if (btnEl) { event.preventDefault(); btnEl.click(); } } });
-      function restoreEmptyExamTitle(n) { const prevTitle = exam().title; n.value = prevTitle; n.removeAttribute('aria-invalid'); document.querySelectorAll('[data-exam-field="title"]').forEach(other => { other.value = prevTitle; other.removeAttribute('aria-invalid'); }); updateSaveBadges(); toast('Tên đề thi không được để trống — đã giữ lại tên cũ.'); }
-      document.addEventListener('input', event => { const n = event.target; if (n.matches('textarea.stem,textarea.instructions')) { autosize(); document.dispatchEvent(new Event('editor-content-changed')); } if (n.dataset.examField === 'title') { if (!n.value.trim()) { clearTimeout(inlineTimer); n.setAttribute('aria-invalid', 'true'); updateSaveBadges('Nhập tên đề thi…', 'pending'); return; } n.removeAttribute('aria-invalid'); } if (n.dataset.qField || n.dataset.examField) { updateSaveBadges('Đang soạn…', db.hasStateConflict() ? 'conflict' : 'pending'); clearTimeout(inlineTimer); inlineTimer = setTimeout(() => n.dispatchEvent(new Event('change', { bubbles: true })), 450); } });
-      document.addEventListener('focusout', event => { const n = event.target; if (n?.dataset?.examField === 'title' && !n.value.trim()) restoreEmptyExamTitle(n); });
-      document.addEventListener('change', async event => { const n = event.target; try { if (n.dataset.qField || n.dataset.examField) clearTimeout(inlineTimer); if (n.dataset.examField) { const f = n.dataset.examField; if (f === 'title') { const clean = n.value.trim(); if (!clean) { restoreEmptyExamTitle(n); return; } if (clean !== exam().title) change('Sửa tên đề', e => { e.title = clean; }, { renderPage: false }); } else if (n.value !== exam()[f]) change('Sửa hướng dẫn', e => { e[f] = n.value; }, { renderPage: false }); if ($('.breadcrumb b')) $('.breadcrumb b').textContent = exam().title; const hdrTitle = $('.header-title'); if (hdrTitle && !hdrTitle.matches('input,textarea')) hdrTitle.textContent = exam().title; } if (n.dataset.examField === 'title') document.querySelectorAll('[data-exam-field="title"]').forEach(other => { other.removeAttribute('aria-invalid'); if (other !== n) other.value = exam().title; }); if (n.dataset.qField === 'answer' && (!qget(n.dataset.id)?.type || qget(n.dataset.id)?.type === 'mcq') && n.value !== '') { const q = qget(n.dataset.id), idx = Number(n.value); if (q.answer !== idx || q.answerKnown === false) { change('Đổi đáp án lưu', e => { setQuestionMcqAnswer(e, q.id, idx); check(e, q); }, { renderPage: false }); } refreshInline(); return; } if (n.dataset.qField === 'solutionSteps') { const q = qget(n.dataset.id); if (!q) return; const steps = String(n.value || '').split(/\r?\n+/).map(s => s.trim()).filter(Boolean); const prev = Array.isArray(q.solutionSteps) ? q.solutionSteps : []; if (JSON.stringify(prev) === JSON.stringify(steps)) return; change('Sửa lời giải từng bước câu ' + (exam().questions.indexOf(q) + 1), () => { if (steps.length) q.solutionSteps = steps; else delete q.solutionSteps; touch(q); check(exam(), q); }, { renderPage: false }); setTimeout(() => { if (!dialog.open) refreshInline(); }, 500); return; } if (n.dataset.qField) { const q = qget(n.dataset.id), f = n.dataset.qField; const value = f === 'answer' ? (n.value === '' ? null : Number(n.value)) : f === 'truthValue' ? (n.value === '' ? null : n.value === 'true') : n.value; const curTf = q.answerKnown === false && q.truthValues?.every(x => typeof x === 'boolean') ? null : q.truthValues?.[Number(n.dataset.index)]; const equal = f === 'option' ? q.options[Number(n.dataset.index)] === value : f === 'truthValue' ? curTf === value : f === 'answer' ? q[f] === value && q.answerKnown === (value !== null) : f === 'answerText' ? (q.answerText || '') === value && q.answerKnown === Boolean(String(value).trim()) : q[f] === value; if (equal) return; change('Sửa ' + (f === 'stem' ? 'thân câu' : f === 'option' ? 'phương án' : f === 'answer' ? 'đáp án' : f === 'answerText' ? 'đáp án ngắn' : f === 'truthValue' ? 'đáp án đúng–sai' : 'giải thích') + ' câu ' + (exam().questions.indexOf(q) + 1), () => { if (f === 'option') q.options[Number(n.dataset.index)] = value; else if (f === 'truthValue') { if (!Array.isArray(q.truthValues) || q.truthValues.length !== 4 || (q.answerKnown === false && q.truthValues.every(x => typeof x === 'boolean'))) q.truthValues = [null, null, null, null]; q.truthValues[Number(n.dataset.index)] = value; q.answer = null; q.answerKnown = q.truthValues.every(x => typeof x === 'boolean'); } else q[f] = value; if (f === 'answer') q.answerKnown = value !== null; if (f === 'answerText') { q.answerKnown = !!String(value).trim(); if (q.type === 'short') q.answer = null; } if (f === 'stem' && q.rule && !q.rule.startsWith('math-')) { q.dataLinked = true; q.rule = null; } touch(q); check(exam(), q); }, { renderPage: false }); if (f === 'explanation') { const explPreview = document.querySelector(`[data-explanation-preview="${CSS.escape(q.id)}"]`); if (explPreview) { const rendered = renderMarkdownKatexHTML(q.explanation); explPreview.innerHTML = rendered; explPreview.hidden = !rendered; } } selection = null; setTimeout(() => { if (!dialog.open) refreshInline(); }, 500); } if (n.id === 'source-page-select' && activeSourceViewer) { await showSource(activeSourceViewer.docId, activeSourceViewer.qid, Math.max(1, Number(n.value) || 1), activeSourceViewer.quote); return; } if (n.id === 'workflow-status-select') { const nextStatus = normalizeWorkflowStatus(n.value); if (nextStatus === n.value && nextStatus !== normalizeWorkflowStatus(exam().workflowStatus)) { change('Đổi trạng thái đề sang ' + (WORKFLOW_STATUS_LABELS[nextStatus] || nextStatus), e => { e.workflowStatus = nextStatus; e.approvalStatus = nextStatus === 'approved' || nextStatus === 'printed' ? 'approved' : 'draft'; }); } return; } if (n.matches('[data-audio-target-select]')) { const form = n.closest('#audio-attach-form'); if (form) { const val = String(n.value || 'exam'); if (val.startsWith('question:')) syncAudioModalScope(form, 'question', val.slice('question:'.length)); else syncAudioModalScope(form, 'exam', ''); } return; } if (n.id === 'doc-file' && n.files[0]) await importFile(n.files[0]); if (n.id === 'scan-doc') await showExtract(n.value); } catch (err) { toast(formatTeacherError(err, friendlyClientMessage(err))); } });
-      function captureSelection(event) { const n = event.target; if (!n.matches('textarea.stem')) return; const q = qget(n.dataset.id); if (!q) return; const start = n.selectionStart, end = n.selectionEnd; if (start === end) return; selected = q.id; selection = { id: q.id, version: q.v, field: 'stem', start, end, text: n.value.slice(start, end) }; $('.assistant-body').innerHTML = rightHTML(); refreshReferenceScope(mvpContext); refreshWorkbench(); document.querySelectorAll('.question').forEach(el => el.classList.toggle('selected', el.dataset.q === selected)); document.querySelectorAll('.outline-item').forEach(el => el.classList.toggle('active', el.dataset.id === selected)); }
-      document.addEventListener('pointerdown', event => {
-        if (event.button && event.button !== 0) return;
-        const qEl = event.target.closest?.('.paper [data-q]');
-        if (!qEl || event.target.closest?.('button,a,[data-action],summary,select,input,label')) return;
-        const qid = qEl.dataset.q;
-        if (qid && qid !== selected && qget(qid)) selectQ(qid, false);
-      });
-      document.addEventListener('mouseup', captureSelection); document.addEventListener('keyup', captureSelection);
-      document.addEventListener('submit', async event => {
-        event.preventDefault(); const f = event.target, e = exam(); try {
-          if (await handleHomeSubmit(f, mvpContext)) return; if (handleStudioSubmit(f)) return; if (await handleWorkbenchSubmit(f)) return; if (await handleMVPSubmit(f)) return; if (f.id === 'chat-form') { const text = $('#chat-input').value.trim(); if (!text) return; addChat('user', text); if (/^đổi thành\s*:/i.test(text)) { const s = currentScope(); if (!s) { addChat('assistant', 'Chọn một câu trước khi thay nội dung.'); render(); return; } pending = { ...s, type: 'replace' }; previewReplace(text.replace(/^đổi thành\s*:\s*/i, '')); render(); } else if (/^kiểm tra/i.test(text) && selected) { runCheck(selected); } else { addChat('assistant', 'Chưa kết nối AI nên tôi chưa thể thực hiện yêu cầu tự do này. Thầy cô có thể chọn chữ và bấm “Sửa phần đã chọn”, hoặc nhập “Đổi thành: …” để xem trước thay đổi. Các nút kiểm tra, dữ kiện và đối chiếu đang hoạt động tại máy.'); render(); } return; }
-          if (f.id === 'audio-attach-form') {
-            const submitBtn = f.querySelector('button[type="submit"]');
-            if (submitBtn?.disabled) return;
-            if (submitBtn) submitBtn.disabled = true;
-            let closed = false;
-            try {
-              const fd = new FormData(f);
-              const rawTarget = String(fd.get('targetScope') || '').trim();
-              const scope = rawTarget === 'exam' ? 'exam' : rawTarget.startsWith('question:') ? 'question' : (f.dataset.scope || 'question');
-              const qid = rawTarget.startsWith('question:') ? rawTarget.slice('question:'.length) : rawTarget === 'exam' ? '' : (f.dataset.id || '');
-              const file = f.elements.audioFile?.files?.[0];
-              const title = String(fd.get('title') || '').trim();
-              const maxPlays = Number(fd.get('maxPlays') || 2);
-              const curTarget = scope === 'exam' ? e : qget(qid);
-              if (scope === 'question' && !curTarget) throw validationError('Không tìm thấy câu hỏi cần gắn Audio.');
-              let meta;
-              if (file && file.size === 0) throw validationError('Tệp âm thanh đang trống (0 byte).');
-              if (file && file.size > 0) {
-                const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-                const typeHint = /\.(mp3|wav)$/i.test(file.name || '') ? file.name : (file.type || file.name || '');
-                if (!hasValidAudioMagicBytes(head, typeHint) || (file.type && /^audio\//i.test(file.type) && !hasValidAudioMagicBytes(head, file.type))) {
-                  throw validationError('Tệp âm thanh bị hỏng hoặc không đúng định dạng .mp3 / .wav hợp lệ.');
-                }
-                const fid = 'aud-' + uid();
-                meta = buildAudioAttachmentMeta({ fileId: fid, filename: file.name, mimeType: file.type, sizeBytes: file.size, maxPlays, title });
-                const dataUri = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = () => rej(Error('Không đọc được tệp âm thanh.')); r.readAsDataURL(file); });
-                await db.put('file:' + fid, dataUri);
-              } else if (curTarget?.audio) {
-                meta = buildAudioAttachmentMeta({ ...curTarget.audio, maxPlays, title });
-              } else {
-                throw validationError('Chọn một tệp âm thanh .mp3 hoặc .wav.');
-              }
-              change('Gắn Audio nghe', target => {
-                if (scope === 'exam') {
-                  target.audio = meta;
-                  target.passages = Array.isArray(target.passages) ? target.passages.filter(p => p?.id !== 'exam-listening') : [];
-                  target.passages.unshift({ id: 'exam-listening', title: meta.title || meta.filename || 'Bài nghe', audio: clone(meta) });
-                } else {
-                  const q = target.questions.find(x => x.id === qid);
-                  if (q) { q.audio = meta; touch(q); }
-                }
-              });
-              if (persistRunning) await saveChain;
-              dialog.close();
-              closed = true;
-              const qIdx = scope === 'question' ? e.questions.findIndex(x => x.id === qid) : -1;
-              toast(scope === 'exam' ? 'Đã lưu Audio nghe vào đề.' : `Đã lưu Audio nghe cho Câu ${qIdx + 1}.`);
-            } finally {
-              if (!closed && submitBtn?.isConnected) submitBtn.disabled = false;
-            }
-            return;
-          }
-          document.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && !event.isComposing) { const btnEl = event.target.closest?.('.saved[data-action], .solution-short-view[data-action], .solution-steps-view[data-action]'); if (btnEl) { event.preventDefault(); btnEl.click(); } } });
-          function restoreEmptyExamTitle(n) { const prevTitle = exam().title; n.value = prevTitle; n.removeAttribute('aria-invalid'); document.querySelectorAll('[data-exam-field="title"]').forEach(other => { other.value = prevTitle; other.removeAttribute('aria-invalid'); }); updateSaveBadges(); toast('Tên đề thi không được để trống — đã giữ lại tên cũ.'); }
-          document.addEventListener('input', event => { const n = event.target; if (n.matches('textarea.stem,textarea.instructions')) { autosize(); document.dispatchEvent(new Event('editor-content-changed')); } if (n.dataset.examField === 'title') { if (!n.value.trim()) { clearTimeout(inlineTimer); n.setAttribute('aria-invalid', 'true'); updateSaveBadges('Nhập tên đề thi…', 'pending'); return; } n.removeAttribute('aria-invalid'); } if (n.dataset.qField || n.dataset.examField) { updateSaveBadges('Đang soạn…', db.hasStateConflict() ? 'conflict' : 'pending'); clearTimeout(inlineTimer); inlineTimer = setTimeout(() => n.dispatchEvent(new Event('change', { bubbles: true })), 450); } });
-          document.addEventListener('focusout', event => { const n = event.target; if (n?.dataset?.examField === 'title' && !n.value.trim()) restoreEmptyExamTitle(n); });
-          document.addEventListener('change', async event => { const n = event.target; try { if (n.dataset.qField || n.dataset.examField) clearTimeout(inlineTimer); if (n.dataset.examField) { const f = n.dataset.examField; if (f === 'title') { const clean = n.value.trim(); if (!clean) { restoreEmptyExamTitle(n); return; } if (clean !== exam().title) change('Sửa tên đề', e => { e.title = clean; }, { renderPage: false }); } else if (n.value !== exam()[f]) change('Sửa hướng dẫn', e => { e[f] = n.value; }, { renderPage: false }); if ($('.breadcrumb b')) $('.breadcrumb b').textContent = exam().title; const hdrTitle = $('.header-title'); if (hdrTitle && !hdrTitle.matches('input,textarea')) hdrTitle.textContent = exam().title; } if (n.dataset.examField === 'title') document.querySelectorAll('[data-exam-field="title"]').forEach(other => { other.removeAttribute('aria-invalid'); if (other !== n) other.value = exam().title; }); if (n.dataset.qField === 'answer' && (!qget(n.dataset.id)?.type || qget(n.dataset.id)?.type === 'mcq') && n.value !== '') { const q = qget(n.dataset.id), idx = Number(n.value); if (q.answer !== idx || q.answerKnown === false) { change('Đổi đáp án lưu', e => { setQuestionMcqAnswer(e, q.id, idx); check(e, q); }, { renderPage: false }); } refreshInline(); return; } if (n.dataset.qField === 'solutionSteps') { const q = qget(n.dataset.id); if (!q) return; const steps = String(n.value || '').split(/\r?\n+/).map(s => s.trim()).filter(Boolean); const prev = Array.isArray(q.solutionSteps) ? q.solutionSteps : []; if (JSON.stringify(prev) === JSON.stringify(steps)) return; change('Sửa lời giải từng bước câu ' + (exam().questions.indexOf(q) + 1), () => { if (steps.length) q.solutionSteps = steps; else delete q.solutionSteps; touch(q); check(exam(), q); }, { renderPage: false }); setTimeout(() => { if (!dialog.open) refreshInline(); }, 500); return; } if (n.dataset.qField) { const q = qget(n.dataset.id), f = n.dataset.qField; const value = f === 'answer' ? (n.value === '' ? null : Number(n.value)) : f === 'truthValue' ? (n.value === '' ? null : n.value === 'true') : n.value; const curTf = q.answerKnown === false && q.truthValues?.every(x => typeof x === 'boolean') ? null : q.truthValues?.[Number(n.dataset.index)]; const equal = f === 'option' ? q.options[Number(n.dataset.index)] === value : f === 'truthValue' ? curTf === value : f === 'answer' ? q[f] === value && q.answerKnown === (value !== null) : f === 'answerText' ? (q.answerText || '') === value && q.answerKnown === Boolean(String(value).trim()) : q[f] === value; if (equal) return; change('Sửa ' + (f === 'stem' ? 'thân câu' : f === 'option' ? 'phương án' : f === 'answer' ? 'đáp án' : f === 'answerText' ? 'đáp án ngắn' : f === 'truthValue' ? 'đáp án đúng–sai' : 'giải thích') + ' câu ' + (exam().questions.indexOf(q) + 1), () => { if (f === 'option') q.options[Number(n.dataset.index)] = value; else if (f === 'truthValue') { if (!Array.isArray(q.truthValues) || q.truthValues.length !== 4 || (q.answerKnown === false && q.truthValues.every(x => typeof x === 'boolean'))) q.truthValues = [null, null, null, null]; q.truthValues[Number(n.dataset.index)] = value; q.answer = null; q.answerKnown = q.truthValues.every(x => typeof x === 'boolean'); } else q[f] = value; if (f === 'answer') q.answerKnown = value !== null; if (f === 'answerText') { q.answerKnown = !!String(value).trim(); if (q.type === 'short') q.answer = null; } if (f === 'stem' && q.rule && !q.rule.startsWith('math-')) { q.dataLinked = true; q.rule = null; } touch(q); check(exam(), q); }, { renderPage: false }); if (f === 'explanation') { const explPreview = document.querySelector(`[data-explanation-preview="${CSS.escape(q.id)}"]`); if (explPreview) { const rendered = renderMarkdownKatexHTML(q.explanation); explPreview.innerHTML = rendered; explPreview.hidden = !rendered; } } selection = null; setTimeout(() => { if (!dialog.open) refreshInline(); }, 500); } if (n.id === 'source-page-select' && activeSourceViewer) { await showSource(activeSourceViewer.docId, activeSourceViewer.qid, Math.max(1, Number(n.value) || 1), activeSourceViewer.quote); return; } if (n.id === 'workflow-status-select') { const nextStatus = normalizeWorkflowStatus(n.value); if (nextStatus === n.value && nextStatus !== normalizeWorkflowStatus(exam().workflowStatus)) { change('Đổi trạng thái đề sang ' + (WORKFLOW_STATUS_LABELS[nextStatus] || nextStatus), e => { e.workflowStatus = nextStatus; e.approvalStatus = nextStatus === 'approved' || nextStatus === 'printed' ? 'approved' : 'draft'; }); } return; } if (n.matches('[data-audio-target-select]')) { const form = n.closest('#audio-attach-form'); if (form) { const val = String(n.value || 'exam'); if (val.startsWith('question:')) syncAudioModalScope(form, 'question', val.slice('question:'.length)); else syncAudioModalScope(form, 'exam', ''); } return; } if (n.id === 'doc-file' && n.files[0]) await importFile(n.files[0]); if (n.id === 'scan-doc') await showExtract(n.value); } catch (err) { toast(formatTeacherError(err, friendlyClientMessage(err))); } });
-          function captureSelection(event) { const n = event.target; if (!n.matches('textarea.stem')) return; const q = qget(n.dataset.id); if (!q) return; const start = n.selectionStart, end = n.selectionEnd; if (start === end) return; selected = q.id; selection = { id: q.id, version: q.v, field: 'stem', start, end, text: n.value.slice(start, end) }; $('.assistant-body').innerHTML = rightHTML(); refreshReferenceScope(mvpContext); refreshWorkbench(); document.querySelectorAll('.question').forEach(el => el.classList.toggle('selected', el.dataset.q === selected)); document.querySelectorAll('.outline-item').forEach(el => el.classList.toggle('active', el.dataset.id === selected)); }
-          document.addEventListener('pointerdown', event => {
-            if (event.button && event.button !== 0) return;
-            const qEl = event.target.closest?.('.paper [data-q]');
-            if (!qEl || event.target.closest?.('button,a,[data-action],summary,select,input,label')) return;
-            const qid = qEl.dataset.q;
-            if (qid && qid !== selected && qget(qid)) selectQ(qid, false);
-          });
-          document.addEventListener('mouseup', captureSelection); document.addEventListener('keyup', captureSelection);
-          document.addEventListener('submit', async event => {
-            event.preventDefault(); const f = event.target, e = exam(); try {
-              if (await handleHomeSubmit(f, mvpContext)) return; if (handleStudioSubmit(f)) return; if (await handleWorkbenchSubmit(f)) return; if (await handleMVPSubmit(f)) return; if (f.id === 'chat-form') { const text = $('#chat-input').value.trim(); if (!text) return; addChat('user', text); if (/^đổi thành\s*:/i.test(text)) { const s = currentScope(); if (!s) { addChat('assistant', 'Chọn một câu trước khi thay nội dung.'); render(); return; } pending = { ...s, type: 'replace' }; previewReplace(text.replace(/^đổi thành\s*:\s*/i, '')); render(); } else if (/^kiểm tra/i.test(text) && selected) { runCheck(selected); } else { addChat('assistant', 'Chưa kết nối AI nên tôi chưa thể thực hiện yêu cầu tự do này. Thầy cô có thể chọn chữ và bấm “Sửa phần đã chọn”, hoặc nhập “Đổi thành: …” để xem trước thay đổi. Các nút kiểm tra, dữ kiện và đối chiếu đang hoạt động tại máy.'); render(); } return; }
-              if (f.id === 'audio-attach-form') {
-                const submitBtn = f.querySelector('button[type="submit"]');
-                if (submitBtn?.disabled) return;
-                if (submitBtn) submitBtn.disabled = true;
-                let closed = false;
-                try {
-                  const fd = new FormData(f);
-                  const rawTarget = String(fd.get('targetScope') || '').trim();
-                  const scope = rawTarget === 'exam' ? 'exam' : rawTarget.startsWith('question:') ? 'question' : (f.dataset.scope || 'question');
-                  const qid = rawTarget.startsWith('question:') ? rawTarget.slice('question:'.length) : rawTarget === 'exam' ? '' : (f.dataset.id || '');
-                  const file = f.elements.audioFile?.files?.[0];
-                  const title = String(fd.get('title') || '').trim();
-                  const maxPlays = Number(fd.get('maxPlays') || 2);
-                  const curTarget = scope === 'exam' ? e : qget(qid);
-                  if (scope === 'question' && !curTarget) throw validationError('Không tìm thấy câu hỏi cần gắn Audio.');
-                  let meta;
-                  if (file && file.size === 0) throw validationError('Tệp âm thanh đang trống (0 byte).');
-                  if (file && file.size > 0) {
-                    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-                    const typeHint = /\.(mp3|wav)$/i.test(file.name || '') ? file.name : (file.type || file.name || '');
-                    if (!hasValidAudioMagicBytes(head, typeHint) || (file.type && /^audio\//i.test(file.type) && !hasValidAudioMagicBytes(head, file.type))) {
-                      throw validationError('Tệp âm thanh bị hỏng hoặc không đúng định dạng .mp3 / .wav hợp lệ.');
-                    }
-                    const fid = 'aud-' + uid();
-                    meta = buildAudioAttachmentMeta({ fileId: fid, filename: file.name, mimeType: file.type, sizeBytes: file.size, maxPlays, title });
-                    const dataUri = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = () => rej(Error('Không đọc được tệp âm thanh.')); r.readAsDataURL(file); });
-                    await db.put('file:' + fid, dataUri);
-                  } else if (curTarget?.audio) {
-                    meta = buildAudioAttachmentMeta({ ...curTarget.audio, maxPlays, title });
-                  } else {
-                    throw validationError('Chọn một tệp âm thanh .mp3 hoặc .wav.');
-                  }
-                  change('Gắn Audio nghe', target => {
-                    if (scope === 'exam') {
-                      target.audio = meta;
-                      target.passages = Array.isArray(target.passages) ? target.passages.filter(p => p?.id !== 'exam-listening') : [];
-                      target.passages.unshift({ id: 'exam-listening', title: meta.title || meta.filename || 'Bài nghe', audio: clone(meta) });
-                    } else {
-                      const q = target.questions.find(x => x.id === qid);
-                      if (q) { q.audio = meta; touch(q); }
-                    }
-                  });
-                  if (persistRunning) await saveChain;
-                  dialog.close();
-                  closed = true;
-                  const qIdx = scope === 'question' ? e.questions.findIndex(x => x.id === qid) : -1;
-                  toast(scope === 'exam' ? 'Đã lưu Audio nghe vào đề.' : `Đã lưu Audio nghe cho Câu ${qIdx + 1}.`);
-                } finally {
-                  if (!closed && submitBtn?.isConnected) submitBtn.disabled = false;
-                }
-                return;
-              }
-              if (f.id === 'matrix-form') { const rows = readMatrixFormRows(f); const confirmed = Boolean($('#matrix-confirm')?.checked); const syncPoints = $('#matrix-sync-points') ? Boolean($('#matrix-sync-points').checked) : true; let updatedPointCount = 0; clearReverseMatrixReport(e.id); change('Cập nhật ma trận' + (confirmed ? ' đã xác nhận' : ' (nháp)'), targetExam => { targetExam.matrix = rows; targetExam.matrixConfirmed = confirmed; if (syncPoints) updatedPointCount = syncMatrixPointsToQuestions(targetExam, rows); }); dialog.close(); tab = 'outline'; render(); if (confirmed) { toast(updatedPointCount ? `Đã lưu & xác nhận ma trận · đã cập nhật điểm cho ${updatedPointCount} câu (Ctrl+Z để hoàn tác).` : 'Đã lưu & xác nhận ma trận đề.'); } else { toast(updatedPointCount ? `Đã lưu nháp ma trận (chưa xác nhận) · đã cập nhật điểm cho ${updatedPointCount} câu. Hãy tích “Tôi xác nhận cơ cấu này” để chốt cơ cấu đề.` : 'Đã lưu nháp ma trận (chưa xác nhận). Hãy tích “Tôi xác nhận cơ cấu này” để chốt cơ cấu đề.'); } return; }
-              if (f.id === 'meta-form') { const v = Object.fromEntries(new FormData(f)); const cleanTitle = String(v.title || '').trim(); if (!cleanTitle) throw validationError('Tên đề thi không được để trống.'); v.title = cleanTitle; const saveDefault = Boolean(f.elements.saveProfileDefault?.checked); const showAdminHeaderOnWeb = Boolean(f.elements.showAdminHeaderOnWeb?.checked); delete v.saveProfileDefault; delete v.showAdminHeaderOnWeb; v.minutes = Number(v.minutes); if (saveDefault) { state.teacherProfile = { ...(state.teacherProfile || {}), school: String(v.school || '').trim(), department: String(v.department || '').trim(), layout: clone(e.layout || state.teacherProfile?.layout || null) }; } change('Sửa thông tin đề', e => { Object.assign(e, v); e.layout = { ...(e.layout || {}), showAdminHeaderOnWeb }; e.workflowStatus = normalizeWorkflowStatus(e.workflowStatus); e.approvalStatus = ['approved', 'printed'].includes(e.workflowStatus) ? 'approved' : 'draft'; }); dialog.close(); return; }
-              if (f.id === 'inline-question-edit-form') {
-                const q = qget(f.dataset.id); if (!q) throw validationError('Không tìm thấy câu hỏi cần lưu.');
-                const fd = new FormData(f), nextStem = String(fd.get('stem') || '').trim();
-                if (!nextStem) throw validationError('Nội dung câu hỏi không được để trống.');
-                change('Sửa câu ' + (e.questions.indexOf(q) + 1), targetExam => {
-                  const tq = targetExam.questions.find(item => item.id === q.id); if (!tq) return;
-                  if (tq.stem !== nextStem) { tq.stem = nextStem; delete tq.richDoc; tq.runs = null; }
-                  const qType = tq.type || 'mcq';
-                  if ((qType === 'mcq' || qType === 'truefalse') && Array.isArray(tq.options)) {
-                    const nextOpts = tq.options.map((oldVal, j) => fd.has('opt-' + j) ? String(fd.get('opt-' + j) || '') : oldVal);
-                    if (nextOpts.some((v, j) => v !== tq.options[j])) { tq.options = nextOpts; delete tq.optionDocs; }
-                  }
-                  if (qType === 'mcq') {
-                    const rawAns = String(fd.get('answer') ?? '');
-                    tq.answer = rawAns === '' ? null : Number(rawAns);
-                    tq.answerKnown = Number.isInteger(tq.answer);
-                  } else if (qType === 'short') {
-                    const ansText = String(fd.get('answerText') ?? '');
-                    tq.answerText = ansText; tq.answer = null; tq.answerKnown = Boolean(ansText.trim());
-                  } else if (qType === 'truefalse') {
-                    const nextTf = [0, 1, 2, 3].map(j => { const v = String(fd.get('tf-' + j) ?? ''); return v === 'true' ? true : v === 'false' ? false : null; });
-                    tq.truthValues = nextTf; tq.answer = null; tq.answerKnown = nextTf.every(x => typeof x === 'boolean');
-                  }
-                  const nextExpl = String(fd.get('explanation') ?? '');
-                  if ((tq.explanation || '') !== nextExpl) { tq.explanation = nextExpl; delete tq.explanationDoc; }
-                  const stepsLines = String(fd.get('solutionSteps') ?? '').split(/\r?\n+/).map(s => s.trim()).filter(Boolean);
-                  if (stepsLines.length) tq.solutionSteps = stepsLines; else delete tq.solutionSteps;
-                  delete tq.solutionStepsDoc;
-                  touch(tq); check(targetExam, tq);
-                });
-                dialog.close(); refreshInline(); toast('Đã lưu thay đổi câu hỏi.');
-                return;
-              }
-              if (f.id === 'q-meta-form') { const q = qget(f.dataset.id), v = Object.fromEntries(new FormData(f)); const prevType = q.type || 'mcq'; const lostChoices = ['mcq', 'truefalse'].includes(prevType) && ['short', 'essay'].includes(v.type) && ((Array.isArray(q.options) && q.options.some(o => String(o || '').trim() !== '')) || (q.answerKnown !== false && Number.isInteger(q.answer)) || (Array.isArray(q.truthValues) && q.truthValues.some(x => typeof x === 'boolean'))); change('Cập nhật thuộc tính câu ' + (e.questions.indexOf(q) + 1), () => { q.topic = v.topic.trim(); q.level = Number(v.level); q.points = Number(v.points); q.lockPosition = Boolean(f.elements.lockPosition?.checked); const nextChoiceGroup = String(v.choiceGroup || '').trim(); if (nextChoiceGroup) q.choiceGroup = nextChoiceGroup; else delete q.choiceGroup; applyQuestionPassageFields(e, q, v.passageGroup, v.passageTitle, v.passageText); const sameType = (q.type || 'mcq') === v.type, previousAnswer = q.answerKnown === false ? null : q.answer; normalizeQuestionTypeTransition(q, v); const srcPage = Math.max(1, Number(v.page) || 1); q.source = v.docId ? { ...(q.source?.docId === v.docId ? q.source : {}), docId: v.docId, page: srcPage, location: v.location } : null; q.explanation = v.explanation; touch(q); if (sameType && q.type === 'mcq' && q.answerKnown && q.answer !== previousAnswer) { if (!Object.hasOwn(q, 'answerOriginal')) q.answerOriginal = q.answerReview?.originalAnswer ?? q.answerReview?.previousAnswer ?? previousAnswer; q.answerReview = { version: q.v, originalAnswer: q.answerOriginal, previousAnswer, answer: q.answer, status: 'pending', at: Date.now() }; } check(e, q); }); dialog.close(); if (lostChoices) toast('Đã đổi loại câu và xóa phương án trắc nghiệm cũ (bấm Ctrl+Z để hoàn tác).'); return; }
-              if (f.id === 'data-form') { flushEditor(); if (f.dataset.exam !== e.id || Number(f.dataset.revision) !== e.revision) throw validationError('Dữ liệu đề đã đổi. Mở lại Sửa dữ kiện.'); showDataPreview([...f.querySelectorAll('[data-data-index]')].map(input => input.valueAsNumber)); return; }
-              if (f.id === 'quick-attach-source-form') { const q = qget(f.dataset.id), v = Object.fromEntries(new FormData(f)), doc = e.docs.find(d => d.id === v.docId); if (q && doc) { const srcPage = Math.max(1, Number(v.page) || 1); change('Gắn nguồn cho câu ' + (e.questions.indexOf(q) + 1), () => { q.source = { docId: doc.id, version: doc.version || 1, page: srcPage, location: String(v.location || '').trim() || `Trang ${srcPage} · ${doc.name}`, ...(String(v.quote || '').trim() ? { quote: String(v.quote).trim() } : {}) }; touch(q); check(e, q); }); } dialog.close(); return; }
-              if (f.id === 'notebook-source-form') { const ensureTarget = () => { if (exam() !== e) throw Error('Đề đang mở đã đổi. Nguồn chưa được thêm vào đề; hãy nhập lại link trong đề cần dùng.'); }; ensureTarget(); const submit = f.querySelector('[type=submit]'), url = String(new FormData(f).get('url') || '').trim(); if (!f.elements.consent.checked) throw Error('Xác nhận quyền truy cập nguồn trước khi nhập.'); submit.disabled = true; submit.textContent = 'Đang đọc nguồn…'; try { const response = await fetch('/api/notebook/source', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ url, consent: true }) }); const payload = await response.json().catch(() => ({})); if (!response.ok) throw Error(payload.error || payload.detail || 'Không đọc được nguồn này.'); const pages = Array.isArray(payload.pages) ? payload.pages : [], text = pages.map(page => String(page.text || '').trim()).filter(Boolean).join('\n\n'); if (!text) throw Error('Nguồn chưa có nội dung chữ để dùng.'); const d = { id: uid(), name: String(payload.title || new URL(url).hostname).slice(0, 180), kind: 'text', text, pages, sourceUrl: String(payload.url || url), sourceType: String(payload.sourceType || 'web'), contentType: payload.contentType, resolvedUrl: payload.resolvedUrl, sourceOrigin: 'external_link', sourceFetchedAt: payload.fetchedAt || new Date().toISOString(), sample: false, version: 1 }; ensureTarget(); change('Thêm nguồn ' + d.name, e => e.docs.push(d)); tab = 'outline'; render(); await showSource(d.id); toast('Đã đọc nguồn · mở Trợ lý AI để chọn nguồn dùng cho đề.'); } finally { if (submit.isConnected) { submit.disabled = false; submit.textContent = 'Đọc và thêm nguồn'; } } return; }
-              if (f.id === 'paste-doc-form') { const v = Object.fromEntries(new FormData(f)), d = { id: uid(), name: v.name.trim(), text: v.text, kind: 'text', sample: false }; change('Thêm tư liệu nhập tay', e => e.docs.push(d)); tab = 'outline'; render(); await showSource(d.id); return; }
-              if (f.id === 'pref-form') { if (!$('#pref-confirm').checked) throw validationError('Xác nhận yêu cầu trước khi ghi nhớ.'); const text = $('#pref-text').value.trim(); if (!text) throw validationError('Nhập yêu cầu trước khi xác nhận.'); const fd = new FormData(f); state.prefs.push({ id: uid(), text, kind: $('#pref-kind').value, maxWords: 30, scopeType: String(fd.get('scopeType') || 'all'), subject: String(fd.get('subject') || '').trim(), grade: String(fd.get('grade') || '').trim(), confirmedAt: Date.now() }); persist(); render(); showMemory(); return; }
-              if (f.id === 'pref-edit-form') { const p = state.prefs.find(p => p.id === f.dataset.id); if (!p) throw validationError('Không tìm thấy yêu cầu cần sửa.'); const fd = new FormData(f), text = String(fd.get('text') || '').trim(); if (!text) throw validationError('Nhập yêu cầu trước khi lưu.'); p.text = text; p.scopeType = String(fd.get('scopeType') || 'all'); p.subject = String(fd.get('subject') || '').trim(); p.grade = String(fd.get('grade') || '').trim(); p.confirmedAt = Date.now(); persist(); showMemory(); return; }
-              if (f.id === 'history-rename-form') { const h = e.history.find(x => x.id === f.dataset.id), label = String(new FormData(f).get('label') || '').trim(); if (!h || !label) throw validationError('Nhập tên mốc lịch sử.'); h.label = label; persist(); showHistory(); toast('Đã cập nhật tên mốc lịch sử.'); return; }
-              if (f.id === 'variant-form') { const v = Object.fromEntries(new FormData(f)); if (v.url && !/^https?:\/\//i.test(v.url)) throw validationError('Nguồn cần dùng địa chỉ http hoặc https.'); const variant = { ...v, id: uid(), external: true }; change('Thêm bản đối chiếu nhập tay', e => e.quote.versions.push(variant)); showQuotes(); return; }
-              if (f.id === 'scan-form') { const text = new FormData(f).get('text'), doc = e.docs.find(d => d.id === f.dataset.doc); if (!doc) throw validationError('Thêm bản gốc trước khi lưu bản đối chiếu.'); change('Lưu văn bản nhập tay từ bản gốc', e => { doc.manualText = text; const existing = e.docs.find(d => d.originalId === doc.id); if (existing) existing.text = text; else e.docs.push({ id: uid(), name: 'Bản nhập tay — ' + doc.name, kind: 'text', text, originalId: doc.id, sample: false }); }); toast('Đã lưu bản nhập tay · chưa có nhận dạng tự động'); await showExtract(doc.id); }
-            } catch (err) { if (!err?.isValidation) console.error(err); const cleanErr = formatTeacherError(err, friendlyClientMessage(err)); toast(cleanErr); const topDlg = activeModalDialog(); if (topDlg && topDlg.querySelector('.busy')) modal('Chưa thực hiện được', `<div class="alert">${esc(cleanErr)}</div><p class="hint">Chưa áp dụng thay đổi. Kiểm tra kết nối hoặc dữ liệu đầu vào.</p>`, '', { layer: topDlg === dialogLayer2 ? 2 : 1 }); }
-          });
-          function trapModalFocus(event, dlg) {
-            if (!dlg?.open || event.key !== 'Tab') return;
-            const focusables = [...dlg.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter(el => el.offsetParent !== null || el.getClientRects().length);
-            if (!focusables.length) return;
-            const first = focusables[0], last = focusables.at(-1), active = document.activeElement, inFocusables = focusables.includes(active);
-            if (event.shiftKey && (active === first || !inFocusables)) { event.preventDefault(); last.focus(); }
-            else if (!event.shiftKey && (active === last || !inFocusables)) { event.preventDefault(); first.focus(); }
-          }
-          for (const [dlg, getFocus, clearFocus] of [[dialog, () => modalReturnFocus, () => { modalReturnFocus = null; }], [dialogLayer2, () => layer2ReturnFocus, () => { layer2ReturnFocus = null; }]]) {
-            if (!dlg) continue;
-            dlg.addEventListener('click', event => { if (event.target === dlg) { if (isAiSettingsDialog(dlg) || dlg.querySelector('.busy')) return; const r = dlg.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dlg.close(); } });
-            dlg.addEventListener('cancel', event => { if (!allowAiSettingsClose(dlg)) event.preventDefault(); });
-            dlg.addEventListener('keydown', event => { if (event.key === 'Escape' && isAiSettingsDialog(dlg)) { event.preventDefault(); event.stopPropagation(); if (allowAiSettingsClose(dlg)) dlg.close(); return; } if (event.key === 'Escape' && dlg.open && event.target?.id === 'qbank-search') { event.preventDefault(); event.stopPropagation(); dlg.close(); } }, true);
-            dlg.addEventListener('close', () => { dlg.querySelectorAll('[data-dialog-feedback]').forEach(el => el.remove()); if (dlg === dialogLayer2 && dialog) dialog.inert = false; if (dlg === dialog) { revokeActiveSourceBlob(); activeSourceViewer = null; } if (viewMode === 'home') { activeRailNav = 'design-home'; setActiveWorkspaceNav('design-home'); } const el = getFocus(); clearFocus(); if (el?.isConnected) el.focus(); else if (viewMode === 'home') document.querySelector('.design-rail button.rail-active, .design-rail button')?.focus(); });
-            dlg.addEventListener('keydown', event => { if (viewMode === 'home' && dlg.open && event.key === 'Enter' && event.target?.id === 'command-query') { const first = dlg.querySelector('#command-results .command-result'); if (first) { event.preventDefault(); first.click(); return; } } trapModalFocus(event, dlg); });
-          }
-          const EDITABLE_SHORTCUT_SELECTOR = '.tiptap,input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]),textarea,[contenteditable="true"],[contenteditable=""],.stem-editor,.rich-field-editor,math-field,.composer-shell';
-          window.addEventListener('keydown', event => { const topModal = activeModalDialog(); if (topModal && event.key === 'Tab' && !topModal.contains(event.target)) { trapModalFocus(event, topModal); return; } if (event.key === 'Escape' && dialogLayer2?.open) { event.preventDefault(); event.stopPropagation(); dialogLayer2.close(); return; } if (event.key === 'Escape' && dialog?.open && !dialog.querySelector('#sketch-board') && !$('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])')) { event.preventDefault(); event.stopPropagation(); if (allowAiSettingsClose(dialog)) dialog.close(); return; } if (event.key === 'Escape' && !$('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])') && closeSidebarDrawer()) { event.preventDefault(); document.querySelector('.ux-view-tabs [data-action="toggle-left"]')?.focus(); return; } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.isComposing) { event.preventDefault(); if (!flushEditor()) return; document.activeElement?.blur(); persist().then(() => toast('Đã lưu đề trên máy')).catch(err => toast(friendlyClientMessage(err))); } if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing && !event.target.closest?.(EDITABLE_SHORTCUT_SELECTOR) && !document.activeElement?.closest?.(EDITABLE_SHORTCUT_SELECTOR)) { const k = event.key.toLowerCase(); if (k === 'y' || (k === 'z' && event.shiftKey)) { event.preventDefault(); event.stopPropagation(); void handleAction('redo'); } else if (k === 'z') { event.preventDefault(); event.stopPropagation(); void handleAction('undo'); } } }, true);
-          window.addEventListener('popstate', restoreNavigation);
-          window.addEventListener('hashchange', () => { if (detectInitialViewMode() !== viewMode) restoreNavigation(); });
-          async function reloadStateAfterWorkshopSeed() {
-            try {
-              await saveChain.catch(() => { });
-              const localExams = Array.isArray(state?.exams) ? state.exams : [];
-              const prevCurrent = state?.current;
-              let fresh = await db.get('state').catch(() => null);
-              if (!fresh || !Array.isArray(fresh.exams)) {
-                const res = await fetch('/api/kv?key=state', { headers: db.workspaceHeaders() }).catch(() => null);
-                const kvJson = res?.ok ? await res.json().catch(() => null) : null;
-                if (kvJson?.value && Array.isArray(kvJson.value.exams)) fresh = kvJson.value;
-              }
-              if (fresh && Array.isArray(fresh.exams)) {
-                const existingIds = new Set(fresh.exams.map(ex => ex?.id).filter(Boolean));
-                const localOnly = localExams.filter(ex => ex?.id && !existingIds.has(ex.id));
-                if (localOnly.length) {
-                  fresh.exams = [...localOnly, ...fresh.exams];
-                }
-                state = normalizeLoadedState(fresh);
-                if (prevCurrent && state.exams.some(ex => ex?.id === prevCurrent)) state.current = prevCurrent;
-                else if (!state.exams.some(ex => ex?.id === state.current)) state.current = state.exams[0]?.id || null;
-                updateSaveBadges();
-                showSaveWarning(db.hasPendingWrites());
-                render();
-              }
-            } catch (err) {
-              console.warn('Không đồng bộ lại được state sau khi nạp Workshop:', err);
-            }
-            if (f.id === 'q-meta-form') { const q = qget(f.dataset.id), v = Object.fromEntries(new FormData(f)); const prevType = q.type || 'mcq'; const lostChoices = ['mcq', 'truefalse'].includes(prevType) && ['short', 'essay'].includes(v.type) && ((Array.isArray(q.options) && q.options.some(o => String(o || '').trim() !== '')) || (q.answerKnown !== false && Number.isInteger(q.answer)) || (Array.isArray(q.truthValues) && q.truthValues.some(x => typeof x === 'boolean'))); change('Cập nhật thuộc tính câu ' + (e.questions.indexOf(q) + 1), () => { q.topic = v.topic.trim(); q.level = Number(v.level); q.points = Number(v.points); q.lockPosition = Boolean(f.elements.lockPosition?.checked); const nextChoiceGroup = String(v.choiceGroup || '').trim(); if (nextChoiceGroup) q.choiceGroup = nextChoiceGroup; else delete q.choiceGroup; applyQuestionPassageFields(e, q, v.passageGroup, v.passageTitle, v.passageText); const sameType = (q.type || 'mcq') === v.type, previousAnswer = q.answerKnown === false ? null : q.answer; normalizeQuestionTypeTransition(q, v); const srcPage = Math.max(1, Number(v.page) || 1); q.source = v.docId ? { ...(q.source?.docId === v.docId ? q.source : {}), docId: v.docId, page: srcPage, location: v.location } : null; q.explanation = v.explanation; touch(q); if (sameType && q.type === 'mcq' && q.answerKnown && q.answer !== previousAnswer) { if (!Object.hasOwn(q, 'answerOriginal')) q.answerOriginal = q.answerReview?.originalAnswer ?? q.answerReview?.previousAnswer ?? previousAnswer; q.answerReview = { version: q.v, originalAnswer: q.answerOriginal, previousAnswer, answer: q.answer, status: 'pending', at: Date.now() }; } check(e, q); }); dialog.close(); if (lostChoices) toast('Đã đổi loại câu và xóa phương án trắc nghiệm cũ (bấm Ctrl+Z để hoàn tác).'); return; }
-            if (f.id === 'data-form') { flushEditor(); if (f.dataset.exam !== e.id || Number(f.dataset.revision) !== e.revision) throw validationError('Dữ liệu đề đã đổi. Mở lại Sửa dữ kiện.'); showDataPreview([...f.querySelectorAll('[data-data-index]')].map(input => input.valueAsNumber)); return; }
-            if (f.id === 'quick-attach-source-form') { const q = qget(f.dataset.id), v = Object.fromEntries(new FormData(f)), doc = e.docs.find(d => d.id === v.docId); if (q && doc) { const srcPage = Math.max(1, Number(v.page) || 1); change('Gắn nguồn cho câu ' + (e.questions.indexOf(q) + 1), () => { q.source = { docId: doc.id, version: doc.version || 1, page: srcPage, location: String(v.location || '').trim() || `Trang ${srcPage} · ${doc.name}`, ...(String(v.quote || '').trim() ? { quote: String(v.quote).trim() } : {}) }; touch(q); check(e, q); }); } dialog.close(); return; }
-            if (f.id === 'paste-doc-form') { const v = Object.fromEntries(new FormData(f)), d = { id: uid(), name: v.name.trim(), text: v.text, kind: 'text', sample: false }; change('Thêm tư liệu nhập tay', e => e.docs.push(d)); tab = 'outline'; render(); await showSource(d.id); return; }
-            if (f.id === 'pref-form') { if (!$('#pref-confirm').checked) throw validationError('Xác nhận yêu cầu trước khi ghi nhớ.'); const text = $('#pref-text').value.trim(); if (!text) throw validationError('Nhập yêu cầu trước khi xác nhận.'); const fd = new FormData(f); state.prefs.push({ id: uid(), text, kind: $('#pref-kind').value, maxWords: 30, scopeType: String(fd.get('scopeType') || 'all'), subject: String(fd.get('subject') || '').trim(), grade: String(fd.get('grade') || '').trim(), confirmedAt: Date.now() }); persist(); render(); showMemory(); return; }
-            if (f.id === 'pref-edit-form') { const p = state.prefs.find(p => p.id === f.dataset.id); if (!p) throw validationError('Không tìm thấy yêu cầu cần sửa.'); const fd = new FormData(f), text = String(fd.get('text') || '').trim(); if (!text) throw validationError('Nhập yêu cầu trước khi lưu.'); p.text = text; p.scopeType = String(fd.get('scopeType') || 'all'); p.subject = String(fd.get('subject') || '').trim(); p.grade = String(fd.get('grade') || '').trim(); p.confirmedAt = Date.now(); persist(); showMemory(); return; }
-            if (f.id === 'history-rename-form') { const h = e.history.find(x => x.id === f.dataset.id), label = String(new FormData(f).get('label') || '').trim(); if (!h || !label) throw validationError('Nhập tên mốc lịch sử.'); h.label = label; persist(); showHistory(); toast('Đã cập nhật tên mốc lịch sử.'); return; }
-            if (f.id === 'variant-form') { const v = Object.fromEntries(new FormData(f)); if (v.url && !/^https?:\/\//i.test(v.url)) throw validationError('Nguồn cần dùng địa chỉ http hoặc https.'); const variant = { ...v, id: uid(), external: true }; change('Thêm bản đối chiếu nhập tay', e => e.quote.versions.push(variant)); showQuotes(); return; }
-            if (f.id === 'scan-form') { const text = new FormData(f).get('text'), doc = e.docs.find(d => d.id === f.dataset.doc); if (!doc) throw validationError('Thêm bản gốc trước khi lưu bản đối chiếu.'); change('Lưu văn bản nhập tay từ bản gốc', e => { doc.manualText = text; const existing = e.docs.find(d => d.originalId === doc.id); if (existing) existing.text = text; else e.docs.push({ id: uid(), name: 'Bản nhập tay — ' + doc.name, kind: 'text', text, originalId: doc.id, sample: false }); }); toast('Đã lưu bản nhập tay · chưa có nhận dạng tự động'); await showExtract(doc.id); }
-          }
-          let shellGlobalEventsBound = false;
-          function bindShellGlobalEvents() {
-            history.replaceState({ ...history.state, examakerNavigation: { mode: viewMode, examId: state.current } }, '', location.href);
-            if (shellGlobalEventsBound) return;
-            shellGlobalEventsBound = true;
-            document.addEventListener('click', event => {
-              const themeBtn = event.target?.closest?.('[data-theme-toggle]');
-              if (themeBtn) {
-                event.preventDefault();
-                toggleTheme();
-              }
-            });
-          }
-          for (const [dlg, getFocus, clearFocus] of [[dialog, () => modalReturnFocus, () => { modalReturnFocus = null; }], [dialogLayer2, () => layer2ReturnFocus, () => { layer2ReturnFocus = null; }]]) {
-            if (!dlg) continue;
-            if (!dlg.hasAttribute('tabindex')) dlg.tabIndex = -1;
-            dlg.addEventListener('click', event => { if (event.target === dlg) { if (isAiSettingsDialog(dlg) || dlg.querySelector('.busy')) return; const r = dlg.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dlg.close(); } });
-            dlg.addEventListener('cancel', event => { if (!allowAiSettingsClose(dlg)) event.preventDefault(); });
-            dlg.addEventListener('keydown', event => { if (event.key === 'Escape' && isAiSettingsDialog(dlg)) { event.preventDefault(); event.stopPropagation(); if (allowAiSettingsClose(dlg)) dlg.close(); return; } if (event.key === 'Escape' && dlg.open && event.target?.id === 'qbank-search') { event.preventDefault(); event.stopPropagation(); dlg.close(); } }, true);
-            dlg.addEventListener('close', () => {
-              dlg.querySelectorAll('[data-dialog-feedback]').forEach(el => el.remove());
-              if (dlg === dialogLayer2 && dialog) dialog.inert = false;
-              if (dlg === dialog) { dialog.inert = false; revokeActiveSourceBlob(); activeSourceViewer = null; }
-              if (viewMode === 'home') { activeRailNav = 'design-home'; setActiveWorkspaceNav('design-home'); }
-              const el = getFocus(); clearFocus();
-              const elReachable = Boolean(el?.isConnected && (!dialog || !dialog.contains(el) || dialog.open));
-              if (elReachable) el.focus();
-              else if (dlg === dialogLayer2 && dialog?.open && !dialog.contains(document.activeElement)) (dialog.querySelector('[autofocus]') || firstFocusableInModal(dialog) || dialog).focus();
-              else if (viewMode === 'home' && !activeModalDialog()) document.querySelector('.design-rail button.rail-active, .design-rail button')?.focus();
-            });
-            dlg.addEventListener('keydown', event => { if (viewMode === 'home' && dlg.open && event.key === 'Enter' && event.target?.id === 'command-query') { const first = dlg.querySelector('#command-results .command-result'); if (first) { event.preventDefault(); first.click(); return; } } trapModalFocus(event, dlg); });
-          }
-          window.addEventListener('keydown', event => {
-            if (event.key !== 'Tab' || event.defaultPrevented) return;
-            const topDlg = activeModalDialog();
-            if (!topDlg || topDlg.contains(event.target)) return;
-            if ($('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])')) return;
-            trapModalFocus(event, topDlg);
-          });
-        } catch { }
-      });
+      dialog.close(); refreshInline(); toast('Đã lưu thay đổi câu hỏi.');
+      return;
+    }
+    if (f.id === 'q-meta-form') { const q = qget(f.dataset.id), v = Object.fromEntries(new FormData(f)); const prevType = q.type || 'mcq'; const lostChoices = ['mcq', 'truefalse'].includes(prevType) && ['short', 'essay'].includes(v.type) && ((Array.isArray(q.options) && q.options.some(o => String(o || '').trim() !== '')) || (q.answerKnown !== false && Number.isInteger(q.answer)) || (Array.isArray(q.truthValues) && q.truthValues.some(x => typeof x === 'boolean'))); change('Cập nhật thuộc tính câu ' + (e.questions.indexOf(q) + 1), () => { q.topic = v.topic.trim(); q.level = Number(v.level); q.points = Number(v.points); q.lockPosition = Boolean(f.elements.lockPosition?.checked); const nextChoiceGroup = String(v.choiceGroup || '').trim(); if (nextChoiceGroup) q.choiceGroup = nextChoiceGroup; else delete q.choiceGroup; applyQuestionPassageFields(e, q, v.passageGroup, v.passageTitle, v.passageText); const sameType = (q.type || 'mcq') === v.type, previousAnswer = q.answerKnown === false ? null : q.answer; normalizeQuestionTypeTransition(q, v); const srcPage = Math.max(1, Number(v.page) || 1); q.source = v.docId ? { ...(q.source?.docId === v.docId ? q.source : {}), docId: v.docId, page: srcPage, location: v.location } : null; q.explanation = v.explanation; touch(q); if (sameType && q.type === 'mcq' && q.answerKnown && q.answer !== previousAnswer) { if (!Object.hasOwn(q, 'answerOriginal')) q.answerOriginal = q.answerReview?.originalAnswer ?? q.answerReview?.previousAnswer ?? previousAnswer; q.answerReview = { version: q.v, originalAnswer: q.answerOriginal, previousAnswer, answer: q.answer, status: 'pending', at: Date.now() }; } check(e, q); }); dialog.close(); if (lostChoices) toast('Đã đổi loại câu và xóa phương án trắc nghiệm cũ (bấm Ctrl+Z để hoàn tác).'); return; }
+    if (f.id === 'data-form') { flushEditor(); if (f.dataset.exam !== e.id || Number(f.dataset.revision) !== e.revision) throw validationError('Dữ liệu đề đã đổi. Mở lại Sửa dữ kiện.'); showDataPreview([...f.querySelectorAll('[data-data-index]')].map(input => input.valueAsNumber)); return; }
+    if (f.id === 'quick-attach-source-form') { const q = qget(f.dataset.id), v = Object.fromEntries(new FormData(f)), doc = e.docs.find(d => d.id === v.docId); if (q && doc) { const srcPage = Math.max(1, Number(v.page) || 1); change('Gắn nguồn cho câu ' + (e.questions.indexOf(q) + 1), () => { q.source = { docId: doc.id, version: doc.version || 1, page: srcPage, location: String(v.location || '').trim() || `Trang ${srcPage} · ${doc.name}`, ...(String(v.quote || '').trim() ? { quote: String(v.quote).trim() } : {}) }; touch(q); check(e, q); }); } dialog.close(); return; }
+    if (f.id === 'notebook-source-form') { const ensureTarget = () => { if (exam() !== e) throw Error('Đề đang mở đã đổi. Nguồn chưa được thêm vào đề; hãy nhập lại link trong đề cần dùng.'); }; ensureTarget(); const submit = f.querySelector('[type=submit]'), url = String(new FormData(f).get('url') || '').trim(); if (!f.elements.consent.checked) throw Error('Xác nhận quyền truy cập nguồn trước khi nhập.'); submit.disabled = true; submit.textContent = 'Đang đọc nguồn…'; try { const response = await fetch('/api/notebook/source', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ url, consent: true }) }); const payload = await response.json().catch(() => ({})); if (!response.ok) throw Error(payload.error || payload.detail || 'Không đọc được nguồn này.'); const pages = Array.isArray(payload.pages) ? payload.pages : [], text = pages.map(page => String(page.text || '').trim()).filter(Boolean).join('\n\n'); if (!text) throw Error('Nguồn chưa có nội dung chữ để dùng.'); const d = { id: uid(), name: String(payload.title || new URL(url).hostname).slice(0, 180), kind: 'text', text, pages, sourceUrl: String(payload.url || url), sourceType: String(payload.sourceType || 'web'), contentType: payload.contentType, resolvedUrl: payload.resolvedUrl, sourceOrigin: 'external_link', sourceFetchedAt: payload.fetchedAt || new Date().toISOString(), sample: false, version: 1 }; ensureTarget(); change('Thêm nguồn ' + d.name, e => e.docs.push(d)); tab = 'outline'; render(); await showSource(d.id); toast('Đã đọc nguồn · mở Trợ lý AI để chọn nguồn dùng cho đề.'); } finally { if (submit.isConnected) { submit.disabled = false; submit.textContent = 'Đọc và thêm nguồn'; } } return; }
+    if (f.id === 'paste-doc-form') { const v = Object.fromEntries(new FormData(f)), d = { id: uid(), name: v.name.trim(), text: v.text, kind: 'text', sample: false }; change('Thêm tư liệu nhập tay', e => e.docs.push(d)); tab = 'outline'; render(); await showSource(d.id); return; }
+    if (f.id === 'pref-form') { if (!$('#pref-confirm').checked) throw validationError('Xác nhận yêu cầu trước khi ghi nhớ.'); const text = $('#pref-text').value.trim(); if (!text) throw validationError('Nhập yêu cầu trước khi xác nhận.'); const fd = new FormData(f); state.prefs.push({ id: uid(), text, kind: $('#pref-kind').value, maxWords: 30, scopeType: String(fd.get('scopeType') || 'all'), subject: String(fd.get('subject') || '').trim(), grade: String(fd.get('grade') || '').trim(), confirmedAt: Date.now() }); persist(); render(); showMemory(); return; }
+    if (f.id === 'pref-edit-form') { const p = state.prefs.find(p => p.id === f.dataset.id); if (!p) throw validationError('Không tìm thấy yêu cầu cần sửa.'); const fd = new FormData(f), text = String(fd.get('text') || '').trim(); if (!text) throw validationError('Nhập yêu cầu trước khi lưu.'); p.text = text; p.scopeType = String(fd.get('scopeType') || 'all'); p.subject = String(fd.get('subject') || '').trim(); p.grade = String(fd.get('grade') || '').trim(); p.confirmedAt = Date.now(); persist(); showMemory(); return; }
+    if (f.id === 'history-rename-form') { const h = e.history.find(x => x.id === f.dataset.id), label = String(new FormData(f).get('label') || '').trim(); if (!h || !label) throw validationError('Nhập tên mốc lịch sử.'); h.label = label; persist(); showHistory(); toast('Đã cập nhật tên mốc lịch sử.'); return; }
+    if (f.id === 'variant-form') { const v = Object.fromEntries(new FormData(f)); if (v.url && !/^https?:\/\//i.test(v.url)) throw validationError('Nguồn cần dùng địa chỉ http hoặc https.'); const variant = { ...v, id: uid(), external: true }; change('Thêm bản đối chiếu nhập tay', e => e.quote.versions.push(variant)); showQuotes(); return; }
+    if (f.id === 'scan-form') { const text = new FormData(f).get('text'), doc = e.docs.find(d => d.id === f.dataset.doc); if (!doc) throw validationError('Thêm bản gốc trước khi lưu bản đối chiếu.'); change('Lưu văn bản nhập tay từ bản gốc', e => { doc.manualText = text; const existing = e.docs.find(d => d.originalId === doc.id); if (existing) existing.text = text; else e.docs.push({ id: uid(), name: 'Bản nhập tay — ' + doc.name, kind: 'text', text, originalId: doc.id, sample: false }); }); toast('Đã lưu bản nhập tay · chưa có nhận dạng tự động'); await showExtract(doc.id); }
+  } catch (err) { if (!err?.isValidation) console.error(err); const cleanErr = formatTeacherError(err, friendlyClientMessage(err)); toast(cleanErr); const topDlg = activeModalDialog(); if (topDlg && topDlg.querySelector('.busy')) modal('Chưa thực hiện được', `<div class="alert">${esc(cleanErr)}</div><p class="hint">Chưa áp dụng thay đổi. Kiểm tra kết nối hoặc dữ liệu đầu vào.</p>`, '', { layer: topDlg === dialogLayer2 ? 2 : 1 }); }
+});
+function trapModalFocus(event, dlg) {
+  if (!dlg?.open || event.key !== 'Tab') return;
+  const focusables = [...dlg.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])')].filter(el => el.offsetParent !== null || el.getClientRects().length);
+  if (!focusables.length) return;
+  const first = focusables[0], last = focusables.at(-1), active = document.activeElement, inFocusables = focusables.includes(active);
+  if (event.shiftKey && (active === first || !inFocusables)) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && (active === last || !inFocusables)) { event.preventDefault(); first.focus(); }
+}
+for (const [dlg, getFocus, clearFocus] of [[dialog, () => modalReturnFocus, () => { modalReturnFocus = null; }], [dialogLayer2, () => layer2ReturnFocus, () => { layer2ReturnFocus = null; }]]) {
+  if (!dlg) continue;
+  dlg.addEventListener('click', event => { if (event.target === dlg) { if (isAiSettingsDialog(dlg) || dlg.querySelector('.busy')) return; const r = dlg.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dlg.close(); } });
+  dlg.addEventListener('cancel', event => { if (!allowAiSettingsClose(dlg)) event.preventDefault(); });
+  dlg.addEventListener('keydown', event => { if (event.key === 'Escape' && isAiSettingsDialog(dlg)) { event.preventDefault(); event.stopPropagation(); if (allowAiSettingsClose(dlg)) dlg.close(); return; } if (event.key === 'Escape' && dlg.open && event.target?.id === 'qbank-search') { event.preventDefault(); event.stopPropagation(); dlg.close(); } }, true);
+  dlg.addEventListener('close', () => { dlg.querySelectorAll('[data-dialog-feedback]').forEach(el => el.remove()); if (dlg === dialogLayer2 && dialog) dialog.inert = false; if (dlg === dialog) { revokeActiveSourceBlob(); activeSourceViewer = null; } if (viewMode === 'home') { activeRailNav = 'design-home'; setActiveWorkspaceNav('design-home'); } const el = getFocus(); clearFocus(); if (el?.isConnected) el.focus(); else if (viewMode === 'home') document.querySelector('.design-rail button.rail-active, .design-rail button')?.focus(); });
+  dlg.addEventListener('keydown', event => { if (viewMode === 'home' && dlg.open && event.key === 'Enter' && event.target?.id === 'command-query') { const first = dlg.querySelector('#command-results .command-result'); if (first) { event.preventDefault(); first.click(); return; } } trapModalFocus(event, dlg); });
+}
+const EDITABLE_SHORTCUT_SELECTOR = '.tiptap,input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]),textarea,[contenteditable="true"],[contenteditable=""],.stem-editor,.rich-field-editor,math-field,.composer-shell';
+window.addEventListener('keydown', event => { const topModal = activeModalDialog(); if (topModal && event.key === 'Tab' && !topModal.contains(event.target)) { trapModalFocus(event, topModal); return; } if (event.key === 'Escape' && dialogLayer2?.open) { event.preventDefault(); event.stopPropagation(); dialogLayer2.close(); return; } if (event.key === 'Escape' && dialog?.open && !dialog.querySelector('#sketch-board') && !$('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])')) { event.preventDefault(); event.stopPropagation(); if (allowAiSettingsClose(dialog)) dialog.close(); return; } if (event.key === 'Escape' && !$('.composer-shell,.floating-panel,.priority-more-popover,#mach-command-palette:not([hidden])') && closeSidebarDrawer()) { event.preventDefault(); document.querySelector('.ux-view-tabs [data-action="toggle-left"]')?.focus(); return; } if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.isComposing) { event.preventDefault(); if (!flushEditor()) return; document.activeElement?.blur(); persist().then(() => toast('Đã lưu đề trên máy')).catch(err => toast(friendlyClientMessage(err))); } if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing && !event.target.closest?.(EDITABLE_SHORTCUT_SELECTOR) && !document.activeElement?.closest?.(EDITABLE_SHORTCUT_SELECTOR)) { const k = event.key.toLowerCase(); if (k === 'y' || (k === 'z' && event.shiftKey)) { event.preventDefault(); event.stopPropagation(); void handleAction('redo'); } else if (k === 'z') { event.preventDefault(); event.stopPropagation(); void handleAction('undo'); } } }, true);
+window.addEventListener('popstate', restoreNavigation);
+window.addEventListener('hashchange', () => { if (detectInitialViewMode() !== viewMode) restoreNavigation(); });
+async function reloadStateAfterWorkshopSeed() {
+  try {
+    await saveChain.catch(() => { });
+    const localExams = Array.isArray(state?.exams) ? state.exams : [];
+    const prevCurrent = state?.current;
+    let fresh = await db.get('state').catch(() => null);
+    if (!fresh || !Array.isArray(fresh.exams)) {
+      const res = await fetch('/api/kv?key=state', { headers: db.workspaceHeaders() }).catch(() => null);
+      const kvJson = res?.ok ? await res.json().catch(() => null) : null;
+      if (kvJson?.value && Array.isArray(kvJson.value.exams)) fresh = kvJson.value;
+    }
+    if (fresh && Array.isArray(fresh.exams)) {
+      const existingIds = new Set(fresh.exams.map(ex => ex?.id).filter(Boolean));
+      const localOnly = localExams.filter(ex => ex?.id && !existingIds.has(ex.id));
+      if (localOnly.length) {
+        fresh.exams = [...localOnly, ...fresh.exams];
+      }
+      state = normalizeLoadedState(fresh);
+      if (prevCurrent && state.exams.some(ex => ex?.id === prevCurrent)) state.current = prevCurrent;
+      else if (!state.exams.some(ex => ex?.id === state.current)) state.current = state.exams[0]?.id || null;
+      updateSaveBadges();
+      showSaveWarning(db.hasPendingWrites());
+      render();
+    }
+  } catch (err) {
+    console.warn('Không đồng bộ lại được state sau khi nạp Workshop:', err);
   }
 }
+
+let shellGlobalEventsBound = false;
+function bindShellGlobalEvents() {
+  history.replaceState({ ...history.state, examakerNavigation: { mode: viewMode, examId: state.current } }, '', location.href);
+  if (shellGlobalEventsBound) return;
+  shellGlobalEventsBound = true;
+  document.addEventListener('click', event => {
+    const themeBtn = event.target?.closest?.('[data-theme-toggle]');
+    if (themeBtn) {
+      event.preventDefault();
+      toggleTheme();
+    }
+  });
+  window.addEventListener('mach:workshop-seeded', () => { void reloadStateAfterWorkshopSeed(); });
+  window.addEventListener('mach:assistant-open-sync', ev => { assistantOpen = Boolean(ev?.detail?.open); });
+}
+
+
 async function init() {
   try {
     const capabilities = await bootstrapWorkbench();
@@ -2803,10 +2103,103 @@ async function init() {
       catch { console.warn('Chức năng Phòng thi không có trên máy chủ này.'); }
     }
     state = normalizeLoadedState(await db.get('state')); showSaveWarning(db.hasPendingWrites()); if (!state) { const e = sample(); e.questions.forEach(q => check(e, q)); state = normalizeLoadedState({ version: 1, current: e.id, exams: [e], prefs: [] }); await persist(); } const copyToken = new URLSearchParams(location.search).get('copy'); if (copyToken) { try { const shareRes = await fetch('/api/share/read/' + encodeURIComponent(copyToken), { headers: db.workspaceHeaders() }); if (shareRes.ok) { const shareData = await shareRes.json(); if (shareData?.allowCopy && shareData?.exam) { const { exam: cloned, files: remappedFiles } = prepareClonedSharedExam(shareData.exam, shareData.files || {}, { answersIncluded: shareData.answersIncluded }); for (const [fid, dataUri] of Object.entries(remappedFiles || {})) { if (typeof dataUri === 'string' && dataUri) await db.put('file:' + fid, dataUri); } (cloned.questions || []).forEach(q => check(cloned, q)); state.exams.push(cloned); state.current = cloned.id; await persist(); history.replaceState({ ...history.state, examakerNavigation: { mode: 'workspace', examId: cloned.id } }, '', location.pathname + '#workspace'); } } } catch { } } if (new URLSearchParams(location.search).get('demo') === 'toan') { let target = state.exams.find(e => e.subject === 'Toán' && e.sample); if (!target) { target = sample('Toán', state.prefs); target.questions.forEach(q => check(target, q)); state.exams.push(target); } state.current = target.id; await persist(); history.replaceState({}, '', location.pathname); } viewMode = detectInitialViewMode(); activeRailNav = viewMode === 'home' ? 'design-home' : viewMode === 'teaching-tools' ? 'design-teaching-tools' : 'design-workspace'; bindShellGlobalEvents(); initCommandPalette(mvpContext); render(); await initMVP(mvpContext); await initWorkbench(mvpContext);
-  } catch (err) { app.innerHTML = `<div style="padding:40px"><h1>Chưa mở được dữ liệu tại máy</h1><p>${esc(friendlyClientMessage(err))}</p><p>Mở trang trong cửa sổ trình duyệt thông thường có hỗ trợ lưu trữ cục bộ.</p></div>`; }
+  } catch (err) { console.error("Không mở được bàn soạn:", err); app.innerHTML = `<div style="padding:40px"><h1>Chưa mở được dữ liệu tại máy</h1><p>${esc(friendlyClientMessage(err))}</p><p>Mở trang trong cửa sổ trình duyệt thông thường có hỗ trợ lưu trữ cục bộ.</p></div>`; }
 }
 
 init();
 
 document.addEventListener("click", event => { document.querySelectorAll(".teaching-nav[open], .q-more-actions[open]").forEach(menu => { if (!menu.contains(event.target) || event.target.closest("[data-action]")) menu.open = false; }); });
 document.addEventListener("keydown", event => { if (event.key !== "Escape") return; const active = document.activeElement; document.querySelectorAll(".teaching-nav[open], .q-more-actions[open]").forEach(menu => { const hadFocus = menu.contains(active); menu.open = false; if (hadFocus) menu.querySelector("summary")?.focus({ preventScroll: true }); }); });
+
+// Khôi phục các luồng giao diện bị mất khi hợp nhất; giữ các hàm hiện tại.
+function showTextbookCatalog() {
+  const targetExamId = exam().id;
+  const bookIcon = '<svg class="textbook-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 4h6c2 0 3 1 3 2 0-1 1-2 3-2h6v15h-6c-2 0-3 1-3 2 0-1-1-2-3-2H3zM12 6v15M6 8h3M15 8h3"/></svg>';
+  modal(`<button type="button" class="textbook-back" data-textbook-back aria-label="Quay lại thêm nguồn">${icon('arrow')}</button>${bookIcon}<span>Chọn sách giáo khoa</span>`, textbookCatalogHTML());
+  mountTextbookCatalog(dialog, {
+    onBack: showImport, onError: error => toast(error.message), onAdd: async books => {
+      for (const book of books) {
+        if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Hãy chọn lại sách cho đúng đề.');
+        const fileUrl = textbookAssetUrl(book.fileUrl);
+        if (!fileUrl) throw Error('Đường dẫn sách chưa hợp lệ.');
+        if (/\.pdf$/i.test(fileUrl)) {
+          if (!String(book.pages || '').trim()) throw Error('Nhập khoảng trang muốn lấy (ví dụ: 1-20).');
+          const response = await fetch('/api/notebook/textbook', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, pages: book.pages, consent: true }) });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw Error(payload.error || payload.detail || 'Chưa đọc được các trang sách đã chọn.');
+          if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+          const pages = Array.isArray(payload.pages) ? payload.pages : [];
+          const doc = { id: uid(), name: `${payload.title} · Trang ${book.pages}`, kind: 'pdf', sourceType: 'textbook', textbookId: book.id, sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(page => page.text || '').join('\n\n'), sample: false, version: 1 };
+          change('Thêm trang sách ' + payload.title, e => e.docs.push(doc)); tab = 'outline'; render(); if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(doc.id); else await showSource(doc.id); continue;
+        }
+        const response = await fetch(fileUrl);
+        if (!response.ok) throw Error(`Chưa tải được sách “${book.title}”. Hãy kiểm tra tệp sách.`);
+        const blob = await response.blob();
+        if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+        const name = decodeURIComponent(fileUrl.split('/').pop());
+        await importFile(new File([blob], name, { type: blob.type }));
+      }
+    }
+  });
+}
+
+
+async function backup(){if(backupInFlight||Date.now()-lastBackupAt<1200)return;backupInFlight=true;try{flushEditor();closeActiveNotebookNote();await saveChain.catch(()=>{});const saved=clone(state),ids=collectFileIds(saved);const [rawFiles,curriculumSources,matrixTemplates,questionBank,workspaceExtras]=await Promise.all([db.allFiles(ids),db.allPersonalLessons(),db.allMatrixTemplates(),db.allQuestionBank(),db.allWorkspaceExtras()]);const activeAudioIds=collectActiveAudioIds(saved);stripCorruptHistoryAudio(saved,activeAudioIds,rawFiles);const referencedIds=collectFileIds(saved),files=Object.fromEntries([...referencedIds].map(id=>[id,rawFiles[id]]).filter(([,v])=>Boolean(v)));if([...referencedIds].some(id=>!files[id]))throw Error('Chưa tải đủ tệp gốc (kể cả lịch sử/hoàn tác). Kết nối lại rồi sao lưu; chưa tạo bản thiếu tệp.');const studioArtifacts=Array.isArray(workspaceExtras?.studioArtifacts)?workspaceExtras.studioArtifacts:[],notebookChatTurns=Array.isArray(workspaceExtras?.notebookChatTurns)?workspaceExtras.notebookChatTurns:[],examCampaigns=Array.isArray(workspaceExtras?.examCampaigns)?workspaceExtras.examCampaigns:[],teacherReminders=Array.isArray(workspaceExtras?.teacherReminders)?workspaceExtras.teacherReminders:[];const data={format:'tro-ly-soan-de',version:1,savedAt:new Date().toISOString(),state:saved,files,...(curriculumSources?{curriculumSources}:{}),...(matrixTemplates?.length?{matrixTemplates}:{}),...(questionBank?{questionBank}:{}),...(studioArtifacts.length?{studioArtifacts}:{}),...(notebookChatTurns.length?{notebookChatTurns}:{}),...(examCampaigns.length?{examCampaigns}:{}),...(teacherReminders.length?{teacherReminders}:{})},content=JSON.stringify(data,null,2);if(new Blob([content]).size>150*1024*1024)throw Error('Bản sao vượt 150MB. Tách bớt tài liệu trước khi sao lưu.');lastBackupAt=Date.now();download('Ban-sao-tro-ly-soan-de.json',content,'application/json');toast(curriculumSources===null&&questionBank===null?'Đã tải bản sao đề và tệp gốc. Kho học liệu và ngân hàng câu hỏi chưa có trong bản sao.':db.hasPendingWrites()?'Đã tải bản sao gồm cả nháp chưa đồng bộ':'Đã tải bản sao đề, tệp gốc, học liệu và ngân hàng câu hỏi.');}finally{backupInFlight=false;}}
+
+async function saveLocal(payload) { const response = await fetch('/api/save-export', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify(payload) }); if (!response.ok) throw Error(await response.text()); const result = await response.json(); modal('Tệp đã lưu tại máy', `<div class="alert success">Đã lưu tệp: ${esc(result.filename)} · ${result.bytes.toLocaleString('vi-VN')} byte</div><p class="hint">Tệp nằm trong thư mục xuất bản tại máy. Bản HTML có thể mở để in hoặc lưu PDF.</p><a class="saved-export-link" href="${esc(result.url)}" target="_blank" rel="noopener">Mở tệp vừa lưu</a>${foot(button('export', 'Quay lại xuất đề'))}`); }
+
+function chooseFile(accept, callback) { const input = document.createElement('input'); input.type = 'file'; input.accept = accept; input.onchange = () => { if (input.files[0]) Promise.resolve(callback(input.files[0])).catch(err => toast(err.message)); }; input.click(); }
+
+async function importFile(file){if(!file||file.size===0)throw Error('Tệp đang rỗng (0 byte), chưa thể nhập vào tài liệu.');const targetExam=exam(),ensureTarget=()=>{if(exam()!==targetExam)throw Error("Đề đang mở đã đổi. Tệp chưa được thêm vào đề; hãy chọn lại tệp trong đề cần nhập.");};if(file.size>15*1024*1024)throw Error('Tệp lớn hơn 15 MB. Chọn tệp nhỏ hơn.');const ext=file.name.split('.').pop().toLowerCase();if(!['txt','md','pdf','docx','xlsx','pptx','png','jpg','jpeg','webp'].includes(ext))throw Error('Định dạng chưa hỗ trợ.');const id=uid(),isPlain=['txt','md'].includes(ext),isImage=['png','jpg','jpeg','webp'].includes(ext),d={id,name:file.name,originalName:file.name,mimeType:file.type,sample:false,kind:ext==='pdf'?'pdf':ext==='pptx'?'slides':isImage?'image':'text'};if(isPlain){d.text=await file.text();d.pages=[{number:1,text:d.text}];}else{const dataUri=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result||''));r.onerror=()=>reject(Error('Không đọc được tệp'));r.readAsDataURL(file);}),fileId=uid();d.fileId=fileId;if(isImage){d.pages=[];d.needsOCR=true;}else{ensureTarget();let response;try{response=await fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json',...db.workspaceHeaders()},body:JSON.stringify({name:file.name,data:dataUri,keepScan:true})});}catch{throw Error('Không kết nối được backend để đọc tệp. Tệp chưa được thêm vào đề.');}const extracted=await response.json().catch(()=>({}));if(!response.ok)throw Error(extracted.detail||extracted.error||'Không đọc được nội dung tệp.');d.pages=Array.isArray(extracted.pages)?extracted.pages:[];d.text=d.pages.map(page=>page.text||'').filter(Boolean).join('\n\n');d.extractionMethod=extracted.method||'local';d.warnings=extracted.warnings||[];d.needsOCR=d.pages.some(page=>page.needsOCR||page.needsReview);}ensureTarget();await db.put('file:'+fileId,dataUri);}ensureTarget();change('Thêm tài liệu '+d.name,e=>e.docs.push(d));tab='outline';render();await showSource(d.id);toast(d.text?'Đã đọc và thêm nguồn tài liệu':'Đã lưu bản gốc · cần OCR để chọn nội dung');}
+// Only declarative data is restored from backups. No HTML or code is executed.
+
+
+function publishSolutionProgress(examId, update) {
+  setSolutionTask(examId, update);
+  if (exam().id === examId) {
+    refreshWorkbench();
+    const card = document.querySelector('.solution-chat-task');
+    card?.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function startSolutionChat(examId, title) {
+  setSolutionTask(examId, { events: [], title, running: true, ready: false, stage: 'preparing', message: 'Đang chuẩn bị câu hỏi và kết nối AI.' });
+  setAssistantVisibility(true); refreshWorkbench();
+  document.querySelector('.solution-chat-task')?.scrollIntoView({ block: 'start' });
+}
+
+async function openSingleSolution(e, q, slot) {
+  if (bulkSolutionController) return toast('Đang tạo lời giải. Hãy chờ hoặc bấm dừng trong chat AI.');
+  await persist();
+  const controller = new AbortController(); bulkSolutionController = controller; pendingMatrixDraft = null;
+  startSolutionChat(e.id, `Giải chi tiết Câu ${e.questions.indexOf(q) + 1}`);
+  try {
+    const draft = await buildMatrixActionDraft(mvpContext, { action: 'generate-solution', exam: e, questionId: q.id, slot }, { signal: controller.signal, onProgress: event => publishSolutionProgress(e.id, { ...event, questionNumber: e.questions.indexOf(q) + 1 }) });
+    pendingMatrixDraft = draft;
+    publishSolutionProgress(e.id, { running: false, ready: true, stage: 'ready', message: 'Đã tạo lời giải. Bấm “Xem lời giải chờ duyệt” để xem và áp dụng.' });
+  } catch (error) {
+    publishSolutionProgress(e.id, { running: false, ready: false, stage: controller.signal.aborted ? 'stopped' : 'error', message: controller.signal.aborted ? 'Đã dừng tạo lời giải. Đề được giữ nguyên.' : error.message });
+  } finally { bulkSolutionController = null; }
+}
+
+async function openBulkSolutions() {
+  if (bulkSolutionController) return toast('Đang giải chi tiết đề. Hãy chờ hoặc bấm dừng.');
+  await persist();
+  if (!missingDetailedSolutions(exam()).length) return toast('Tất cả câu hỏi đã có lời giải chi tiết.');
+  const controller = new AbortController(); bulkSolutionController = controller;
+  pendingMatrixDraft = null;
+  const examId = exam().id;
+  startSolutionChat(examId, 'Giải chi tiết toàn bộ đề');
+  try {
+    const draft = await buildBulkSolutionDraft(mvpContext, {
+      signal: controller.signal, onStage: event => publishSolutionProgress(examId, { ...event, message: `Câu ${event.questionNumber}: ${event.message}` }), onProgress: progress => {
+        publishSolutionProgress(examId, { ...progress, stage: 'progress', message: `Đã xử lý ${progress.completed}/${progress.total} câu · Có kết quả: ${progress.generated} · Lỗi: ${progress.failed} · Bỏ qua: ${progress.skipped}${progress.current ? ` · Đang giải câu ${progress.current}` : ''}` });
+      }
+    });
+    pendingMatrixDraft = draft.changes.length ? draft : null;
+    for (const failure of draft.bulk.failures) publishSolutionProgress(examId, { stage: 'error', message: `Câu ${failure.ordinal + 1}: ${failure.message}` });
+    publishSolutionProgress(examId, { running: false, ready: Boolean(draft.changes.length), stage: draft.bulk.cancelled ? 'stopped' : 'ready', message: `${draft.bulk.cancelled ? 'Đã dừng. ' : ''}Đã tạo ${draft.changes.length} lời giải · Bỏ qua ${draft.bulk.skipped} câu đã có. ${draft.changes.length ? 'Thầy cô có thể mở bản xem trước để duyệt.' : 'Đề hiện tại được giữ nguyên.'}` });
+  } catch (error) { publishSolutionProgress(examId, { running: false, ready: false, stage: 'error', message: error.message }); }
+  finally { bulkSolutionController = null; }
+}

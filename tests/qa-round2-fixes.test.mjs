@@ -85,7 +85,7 @@ function testStorageHarness() {
   };
 }
 
-test('Round 2A Unit 1: SVG THOUGHT_* có width/height <= 20, bỏ ngôn ngữ dev lô song song và thu gọn ai-thoughts-panel khi dừng', async () => {
+test('Round 2A Unit 1: tiến độ dùng spinner và bảng bước thu gọn, không có icon trang trí hay ngôn ngữ lô nội bộ', async () => {
   const htmlRunning = renderAutoCreateCardHTML({
     status: 'running',
     running: true,
@@ -104,7 +104,7 @@ test('Round 2A Unit 1: SVG THOUGHT_* có width/height <= 20, bỏ ngôn ngữ de
   });
 
   const svgs = [...htmlRunning.matchAll(/<svg\b([^>]*)>/g)].map((m) => m[1]);
-  assert.ok(svgs.length >= 2, 'Phải có SVG trong card thoughts');
+  assert.equal(svgs.length, 0, 'Tiến độ dùng spinner, không đưa icon trang trí trở lại');
   for (const attrs of svgs) {
     const w = Number(attrs.match(/\bwidth="(\d+)"/)?.[1] || 0);
     const h = Number(attrs.match(/\bheight="(\d+)"/)?.[1] || 0);
@@ -112,7 +112,8 @@ test('Round 2A Unit 1: SVG THOUGHT_* có width/height <= 20, bỏ ngôn ngữ de
     assert.ok(h > 0 && h <= 20, `SVG thiếu hoặc quá lớn height="${h}": ${attrs}`);
   }
   assert.ok(!/lô song song|\b\d+\/\d+\s*lô\b|Hoàn thành lô/i.test(htmlRunning), `Còn chữ dev trong running card: ${htmlRunning}`);
-  assert.match(htmlRunning, /details class="ai-thoughts-panel[^"]*" open/, 'Khi đang chạy phải mở panel suy nghĩ');
+  assert.match(htmlRunning, /details class="ai-progress-details"/);
+  assert.doesNotMatch(htmlRunning, /details class="ai-progress-details"[^>]* open/);
 
   const htmlDone = renderAutoCreateCardHTML({
     status: 'ready',
@@ -200,7 +201,7 @@ test('Round 2A Unit 2: lesson-picker render bảng Markdown sạch và reference
 
   const composeHtml = referenceCompose({ id: 'ex', docs: [], assistantSources: [], questions: [], aiTimePreset: 'standard' }, null);
   assert.ok(composeHtml.includes('id="chat-time-preset"'));
-  assert.ok(composeHtml.includes('Thời gian: Chuẩn (5 phút)'));
+  assert.ok(composeHtml.includes('Chuẩn · 5 phút'));
 });
 
 test('Round 2A Unit 3: CSS định nghĩa đủ 15 lớp AI Thoughts/Telemetry/Routing và giữ nguyên bất biến !important', async () => {
@@ -503,7 +504,7 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
         };
       });
       assert.equal(aiMetrics.noHScroll, true, `.assistant-body bị cuộn ngang (${theme}): ${JSON.stringify(aiMetrics)}`);
-      assert.ok(aiMetrics.svgs.length >= 1 && aiMetrics.svgs.every((s) => s.w <= 20 && s.h <= 20), `SVG icon lớn > 20px: ${JSON.stringify(aiMetrics.svgs)}`);
+      assert.ok(aiMetrics.svgs.every((s) => s.w <= 20 && s.h <= 20), `SVG icon lớn > 20px: ${JSON.stringify(aiMetrics.svgs)}`);
       assert.equal(aiMetrics.detailsOpen, false, '.ai-thoughts-panel phải thu gọn khi chạy xong');
       assert.ok(!/lô song song|Hoàn thành lô/i.test(aiMetrics.cardText), `Còn chữ dev trong card: ${aiMetrics.cardText}`);
 
@@ -519,22 +520,14 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     await page.evaluate(() => { document.documentElement.dataset.theme = ''; });
 
     // 5. SGK Modal & Kho đề không bị cắt đáy ở 1280x720 (kể cả sau khi tick bài hiện chip ở .sgk-footer)
-<<<<<<< HEAD
     const directLessonBtn = page.locator('[data-action="lesson-sources"]:visible').first();
     if (await directLessonBtn.count()) {
       await directLessonBtn.click();
     } else {
       await page.locator('[data-notebook-tab]').click();
-      await page.locator('.notebook-source-tools [data-action="assistant-sources"]').first().click();
+      await page.locator('.notebook-summary [data-action="assistant-sources"]').first().click();
       await page.locator('#dialog [data-action="lesson-sources"]').first().click();
     }
-=======
-    const srcDisclosure = page.locator('details.assistant-source-disclosure:not([open]) > summary');
-    if (!(await page.locator('[data-action="lesson-sources"]:visible').count()) && await srcDisclosure.count()) {
-      await srcDisclosure.first().click();
-    }
-    await page.locator('[data-action="lesson-sources"]:visible').first().click();
->>>>>>> origin/main
     await page.locator('.sgk-modal').waitFor();
     const firstCb = page.locator('.sgk-lesson-row input[type="checkbox"]').first();
     await firstCb.check();
