@@ -3551,17 +3551,21 @@ def export_variant_pack(payload, directory, origin):
                     if shared_rendered is not None
                     else None
                 )
+                variant_hc = {
+                    **(
+                        payload["headerConfig"]
+                        if isinstance(payload.get("headerConfig"), dict)
+                        else {}
+                    ),
+                    "variantCode": variant_code,
+                }
                 try:
                     result = export_file(
                         {
                             "type": "exam",
                             "exam": variant,
                             "format": format_,
-                            **(
-                                {"headerConfig": payload["headerConfig"]}
-                                if isinstance(payload.get("headerConfig"), dict)
-                                else {}
-                            ),
+                            "headerConfig": variant_hc,
                             **(
                                 {"officialHeader": payload["officialHeader"]}
                                 if "officialHeader" in payload

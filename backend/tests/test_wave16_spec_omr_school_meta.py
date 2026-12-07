@@ -14,6 +14,7 @@ from mach_backend.exam_spec_export import (
     export_matrix_specification_html,
 )
 from mach_backend.omr_sheet import render_omr_sheet_html
+from mach_backend.share_snapshot import snapshot
 
 
 def _sample_exam() -> dict:
@@ -98,3 +99,48 @@ def test_omr_sheet_renders_institutional_header_without_student_leaks() -> None:
     assert '<div class="school">' not in plain_html
     plain_omr, _ = render_omr_sheet_html(minimal, teacher=False, variant_code="101")
     assert '<p class="omr-org">' not in plain_omr
+
+
+def test_share_snapshot_preserves_institutional_meta_and_preset_layout() -> None:
+    exam = deepcopy(_sample_exam())
+    exam.update(
+        {
+            "id": "exam-w17-snap",
+            "revision": 3,
+            "variantCode": "104",
+            "examCode": "GK1-12A1",
+            "classLabel": "12A1",
+            "layout": {
+                "font": "times",
+                "fontSize": 12,
+                "lineHeight": 1.18,
+                "mcqColumns": 2,
+                "mcqLayout": "auto",
+                "officialHeader": True,
+                "showAdminHeaderOnWeb": True,
+                "showPageNumbers": True,
+                "solutionMode": "below",
+                "examPreset": "bgd_thpt_2025",
+                "showScoreBox": True,
+                "writeOnPaper": False,
+                "partGrouping": "auto",
+                "partNumbering": "global",
+                "teacherCleanRubric": True,
+                "showSignatureBlock": True,
+            },
+        }
+    )
+    snap = snapshot(exam, answers=False)
+    for key in (
+        "department",
+        "school",
+        "teacherTeam",
+        "examPeriod",
+        "academicYear",
+        "variantCode",
+        "examCode",
+        "classLabel",
+    ):
+        assert snap[key] == exam[key]
+    for key, val in exam["layout"].items():
+        assert snap["layout"][key] == val

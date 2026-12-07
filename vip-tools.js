@@ -3316,7 +3316,10 @@ export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {})
   const parsedCode = rawCode !== undefined && rawCode !== '' ? Number(rawCode) : NaN;
   const fallbackOffset = variant && Number.isInteger(variant.offset) && variant.offset >= 0 ? variant.offset : NaN;
   const resolvedOffset = Number.isFinite(parsedCode) ? parsedCode : fallbackOffset;
-  const variantCode = Number.isFinite(resolvedOffset) ? String(101 + resolvedOffset) : '101';
+  const dialogExamCode = typeof document !== 'undefined' ? String(document.querySelector('#export-exam-code')?.value || '').trim() : '';
+  const variantCode = Number.isFinite(resolvedOffset)
+    ? String(101 + resolvedOffset)
+    : (dialogExamCode || String(rawExam?.variantCode || rawExam?.examCode || '').trim() || '101');
 
   const result = await vipApi('/api/exports/omr-sheet', {
     method: 'POST',
