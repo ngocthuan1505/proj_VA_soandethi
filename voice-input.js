@@ -2,6 +2,8 @@
  * Nhập giọng nói tiếng Việt qua Web Speech API (SpeechRecognition / webkitSpeechRecognition).
  */
 
+import { esc } from './core.js';
+
 const MIC_ICON_SVG = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8"/></svg>`;
 const STOP_ICON_SVG = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>`;
 
@@ -152,8 +154,19 @@ export function mountVoiceButton(
 
   let recognition = null;
   let listening = false;
+  let starting = false;
   let baseSnapshot = '';
   let finalizedSegment = '';
+  let finalizedIndices = new Set();
+  let domObserver = null;
+  let boundForm = null;
+
+  const isDetached = () => btn.isConnected === false || inputEl?.isConnected === false;
+
+  const disconnectObserver = () => {
+    domObserver?.disconnect();
+    domObserver = null;
+  };
 
   const renderBtn = () => {
     btn.classList.toggle('is-listening', listening);
@@ -165,11 +178,12 @@ export function mountVoiceButton(
     btn.title = listening
       ? 'Đang nghe (tiếng Việt) · Bấm để dừng'
       : 'Nhập bằng giọng nói tiếng Việt (vi-VN)';
-    btn.innerHTML = (listening ? STOP_ICON_SVG : MIC_ICON_SVG) + (label ? `<span>${listening ? 'Đang nghe…' : label}</span>` : '');
+    const safeLabel = label ? esc(label) : '';
+    btn.innerHTML = (listening ? STOP_ICON_SVG : MIC_ICON_SVG) + (label ? `<span>${listening ? 'Đang nghe…' : safeLabel}</span>` : '');
   };
 
   const applyValue = (fullText, isFinal = false) => {
-    if (inputEl) {
+    if (inputEl && inputEl.isConnected !== false) {
       inputEl.value = fullText;
       inputEl.dispatchEvent(new Event('input', { bubbles: true }));
     }
@@ -178,17 +192,69 @@ export function mountVoiceButton(
     }
   };
 
-  const stop = () => {
-    if (!listening) return;
+  const abort = () => {
+    const rec = recognition;
+    recognition = null;
     listening = false;
-    try {
-      recognition?.stop();
-    } catch {}
+    starting = false;
+    finalizedIndices.clear();
+    disconnectObserver();
     if (activeSession === controller) activeSession = null;
+    try {
+      rec?.abort?.();
+    } catch {
+      try {
+        rec?.stop?.();
+      } catch {}
+    }
+    if (btn.isConnected !== false) renderBtn();
+  };
+
+  const onFormSubmit = () => abort();
+
+  const ensureFormListener = () => {
+    const form = btn.closest?.('form') || inputEl?.closest?.('form') || null;
+    if (form && form !== boundForm) {
+      boundForm?.removeEventListener?.('submit', onFormSubmit);
+      boundForm = form;
+      form.addEventListener?.('submit', onFormSubmit);
+    }
+  };
+
+  const watchDisconnect = () => {
+    disconnectObserver();
+    if (typeof MutationObserver !== 'function' || typeof document === 'undefined' || !btn.isConnected) return;
+    const root = btn.getRootNode?.() || document.body || document.documentElement;
+    if (!root) return;
+    domObserver = new MutationObserver(() => {
+      if (isDetached()) abort();
+    });
+    try {
+      domObserver.observe(root, { childList: true, subtree: true });
+    } catch {
+      disconnectObserver();
+    }
+  };
+
+  const stop = () => {
+    if (!listening && !starting) return;
+    const rec = recognition;
+    listening = false;
+    starting = false;
+    disconnectObserver();
+    if (activeSession === controller) activeSession = null;
+    try {
+      rec?.stop?.();
+    } catch {}
     renderBtn();
   };
 
   const start = () => {
+    if (isDetached()) {
+      abort();
+      return;
+    }
+    if (starting || listening) return;
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       notify('Trình duyệt hiện tại chưa hỗ trợ nhập giọng nói (Web Speech API). Thầy cô hãy dùng Chrome hoặc Edge.');
@@ -197,28 +263,47 @@ export function mountVoiceButton(
     if (activeSession && activeSession !== controller) {
       activeSession.stop();
     }
+    ensureFormListener();
     baseSnapshot = inputEl ? String(inputEl.value || '') : '';
     finalizedSegment = '';
-    recognition = new Ctor();
-    recognition.lang = lang || 'vi-VN';
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.maxAlternatives = 1;
+    finalizedIndices.clear();
+    starting = true;
+    const rec = new Ctor();
+    recognition = rec;
+    rec.lang = lang || 'vi-VN';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
 
-    recognition.onstart = () => {
+    rec.onstart = () => {
+      if (rec !== recognition) return;
+      if (isDetached()) {
+        abort();
+        return;
+      }
+      starting = false;
       listening = true;
       activeSession = controller;
       renderBtn();
     };
 
-    recognition.onresult = (event) => {
+    rec.onresult = (event) => {
+      if (rec !== recognition) return;
+      if (isDetached()) {
+        abort();
+        return;
+      }
       let interim = '';
       let finalChunk = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const res = event.results[i];
+      const startIdx = Math.max(0, Number(event?.resultIndex) || 0);
+      const results = event?.results || [];
+      for (let i = startIdx; i < results.length; i += 1) {
+        const res = results[i];
         const transcript = String(res?.[0]?.transcript || '').trim();
         if (!transcript) continue;
         if (res.isFinal) {
+          if (finalizedIndices.has(i)) continue;
+          finalizedIndices.add(i);
           finalChunk = joinTranscript(finalChunk, transcript);
         } else {
           interim = joinTranscript(interim, transcript);
@@ -234,18 +319,27 @@ export function mountVoiceButton(
       }
     };
 
-    recognition.onerror = (event) => {
-      const msg = translateVoiceError(event?.error);
-      if (msg) notify(msg);
+    rec.onerror = (event) => {
+      if (rec !== recognition) return;
+      starting = false;
       listening = false;
+      recognition = null;
+      disconnectObserver();
       if (activeSession === controller) activeSession = null;
-      renderBtn();
+      const msg = translateVoiceError(event?.error);
+      if (msg && !isDetached()) notify(msg);
+      if (btn.isConnected !== false) renderBtn();
     };
 
-    recognition.onend = () => {
+    rec.onend = () => {
+      if (rec !== recognition) return;
       const wasListening = listening;
+      starting = false;
       listening = false;
+      recognition = null;
+      disconnectObserver();
       if (activeSession === controller) activeSession = null;
+      if (isDetached()) return;
       if (wasListening && finalizedSegment && inputEl) {
         applyValue(joinTranscript(baseSnapshot, finalizedSegment), true);
       } else if (wasListening && !finalizedSegment) {
@@ -254,11 +348,17 @@ export function mountVoiceButton(
       renderBtn();
     };
 
+    watchDisconnect();
     try {
-      recognition.start();
+      rec.start();
     } catch {
-      notify('Không khởi động được micro. Hãy kiểm tra quyền truy cập micro rồi thử lại.');
+      if (rec !== recognition) return;
+      starting = false;
       listening = false;
+      recognition = null;
+      disconnectObserver();
+      if (activeSession === controller) activeSession = null;
+      notify('Không khởi động được micro. Hãy kiểm tra quyền truy cập micro rồi thử lại.');
       renderBtn();
     }
   };
@@ -267,14 +367,17 @@ export function mountVoiceButton(
     button: btn,
     start,
     stop,
+    abort,
     isListening: () => listening,
+    isStarting: () => starting,
   };
 
+  ensureFormListener();
   btn._voiceController = controller;
   btn.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    if (listening) stop();
+    if (listening || starting) stop();
     else start();
   });
 

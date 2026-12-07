@@ -52,10 +52,17 @@ function enhanceWithin(root) {
 function settleDialogFocus(dialog) {
   setTimeout(() => {
     const active = document.activeElement;
-    if (!dialog.open || !active || !active.matches('.modal-head > button[data-action="close"]')) return;
+    if (!dialog?.open || !active || !active.matches?.('.modal-head > button[data-action="close"], .modal-head > button[data-action="close-top-modal"]')) return;
     const finePointer = window.matchMedia?.('(pointer: fine)').matches;
-    const field = finePointer && dialog.querySelector('.modal-body :is(input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]), select, textarea):not(:disabled)');
-    if (field && field.offsetParent) {
+    const candidates = finePointer
+      ? [...dialog.querySelectorAll('.modal-body :is(input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]), select, textarea):not(:disabled)')]
+      : [];
+    const field = candidates.find((el) => {
+      const closedDetails = el.closest?.('details:not([open])');
+      if (closedDetails && !closedDetails.querySelector('summary')?.contains?.(el)) return false;
+      return Boolean(el.offsetParent);
+    });
+    if (field) {
       field.focus({ preventScroll: true });
       return;
     }
@@ -72,16 +79,66 @@ function settleDialogFocus(dialog) {
  * xuống chung hàng với thanh định dạng và ẩn thước cho tới khi người dùng bật.
  * Tờ đề nhờ vậy bắt đầu cao hơn khoảng 70px. Trên điện thoại giữ bố cục cũ.
  */
-/* Keep document menus below the title; the ruler is always visible. */
+const RULER_KEY = 'mach.hienThuoc';
+const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 761px)') : null;
+
+function readRulerPref() {
+  try {
+    return localStorage.getItem(RULER_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setRuler(show) {
+  document.documentElement.classList.toggle('hien-thuoc', show);
+  try {
+    localStorage.setItem(RULER_KEY, show ? '1' : '0');
+  } catch {
+    /* bộ nhớ trình duyệt bị chặn: chỉ đổi trong phiên này */
+  }
+  for (const button of document.querySelectorAll('.ruler-toggle')) {
+    button.setAttribute('aria-pressed', String(show));
+  }
+  dispatchEvent(new Event('resize'));
+}
+
+// Dưới bề rộng này (ví dụ 1280px khi mở khung Hỏi AI) trình đơn chiếm chỗ của thanh định dạng,
+// nên trả trình đơn về header như cũ.
+const MIN_BAR_WIDTH = 960;
+let observedBar = null;
+const barObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleCompact()) : null;
+
 export function compactWorkspace(root = document) {
   const html = root.documentElement;
   const menu = root.querySelector('.header-document-menu');
+  const bar = root.querySelector('.workspace .editing-bar');
   const header = root.querySelector('header.top.document-header');
-  html.classList.remove('ban-soan-gon');
-  html.classList.add('hien-thuoc');
-  if (menu && header && menu.parentElement !== header) header.append(menu);
-  root.querySelectorAll('.ruler-toggle').forEach(button => button.remove());
+  if (barObserver && bar !== observedBar) {
+    if (observedBar) barObserver.unobserve(observedBar);
+    if (bar) barObserver.observe(bar);
+    observedBar = bar;
+  }
+  const wide = (wideQuery ? wideQuery.matches : true) && !!bar && bar.clientWidth >= MIN_BAR_WIDTH;
+  html.classList.toggle('ban-soan-gon', wide);
+  if (menu) {
+    if (wide && bar && menu.parentElement !== bar) bar.prepend(menu);
+    else if (!wide && header && menu.parentElement !== header) header.append(menu);
+  }
+  if (bar && !bar.querySelector('.ruler-toggle')) {
+    const button = root.createElement('button');
+    button.type = 'button';
+    button.className = 'ruler-toggle';
+    button.textContent = 'Thước';
+    button.title = 'Hiện hoặc ẩn thước căn lề';
+    button.setAttribute('aria-pressed', String(html.classList.contains('hien-thuoc')));
+    button.addEventListener('click', () => setRuler(!html.classList.contains('hien-thuoc')));
+    const tabs = bar.querySelector('.ux-view-tabs');
+    if (tabs) tabs.before(button);
+    else bar.append(button);
+  }
 }
+
 let compactFrame = 0;
 function scheduleCompact() {
   if (compactFrame) return;
@@ -93,16 +150,16 @@ function scheduleCompact() {
 
 function start() {
   keepStylesheetLast();
-  document.documentElement.classList.add('hien-thuoc');
+  document.documentElement.classList.toggle('hien-thuoc', readRulerPref());
   compactWorkspace();
-
+  wideQuery?.addEventListener?.('change', scheduleCompact);
   new MutationObserver(keepStylesheetLast).observe(document.head, { childList: true });
   enhanceWithin(document);
   new MutationObserver((records) => {
     scheduleCompact();
     for (const record of records) {
       if (record.type === 'attributes') {
-        if (record.attributeName === 'open' && record.target.open) {
+        if (record.attributeName === 'open' && record.target?.matches?.('dialog[open]')) {
           settleDialogFocus(record.target);
           enhanceWithin(record.target);
         }

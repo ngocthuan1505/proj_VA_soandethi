@@ -38,13 +38,6 @@ loại tác vụ và chuỗi model; đổi cấu hình kết nối làm mất hi
 Áp dụng cho các luồng dùng FixedTaskRouter (sinh đề, giải độc lập, sửa câu),
 không cache trò chuyện tự do, lỗi dịch vụ hoặc nội dung không phải JSON hợp lệ.
 Các bước kiểm và kiểm revision vẫn chạy khi lấy kết quả cũ.
-Các yêu cầu trùng đầy đủ trong cùng kho và cùng vòng xử lý đang chạy được gộp:
-chỉ người dẫn đầu gọi model, các người chờ dùng bản sao kết quả khi đã có cache.
-Chế độ thời gian và lựa chọn chạy nhanh cũng thuộc khóa cache để không gộp nhầm mức xử lý.
-Mỗi người vẫn giữ thời hạn riêng; hủy người chờ không hủy người dẫn đầu.
-`forceFresh` và chat tự do đi riêng; xóa cache tách lượt mới khỏi nhóm đang chạy.
-Nhập nguồn web dùng tối đa ba request đồng thời, loại URL trùng trong lượt và giữ
-thứ tự nguồn khi lưu. Tìm nguồn vẫn xếp hạng bằng quy tắc, không gọi model AI.
 `POST /api/ai/cache/clear` xóa cache của tài khoản hiện tại khi cần gọi mới;
 tắt backend hoặc giải phóng kho khỏi bộ nhớ cũng xóa cache. Không lưu xuống đĩa.
 
@@ -66,8 +59,3 @@ Thêm phụ thuộc bằng `uv add`, thêm tool dev bằng `uv add --dev`, commi
 - BE-5: job/cancel/SSE, tích hợp pytest, CI và kiểm nghiệm lỗi.
 
 Luồng đối chiếu `npm run start:legacy` và các file `*.mjs` backend tại gốc là **legacy reference** để đọc hành vi và giữ demo trong quá trình chuyển đổi. Các kiểm tra cũ vẫn cần chạy để lập golden test; không dùng số lượng dòng Python hoặc đổi đuôi file để chứng minh đã đáp ứng quy định.
-
-
-## Trình duyệt xuất tài liệu
-
-Xuất công thức/hình, PDF và OMR dùng Playwright Python để chờ kết quả dựng trang thật và đóng browser trước khi dọn profile. Chạy `uv sync --frozen` sau khi cập nhật mã để cài đúng thư viện trong lockfile. Dùng Chrome/Edge/Chromium đã cài hoặc đặt `BROWSER_PATH` tới tệp thực thi; không cần chạy `playwright install` để tải thêm browser. Các trang xuất chặn tải HTTP/HTTPS ngoài máy; module, công thức và ảnh được dựng từ tài nguyên cục bộ. Không cần Node API để xuất tài liệu.

@@ -316,7 +316,6 @@ test('t10 · 4 thao tác bù ô, câu tương đương, đổi mức, sinh lời
      questions: [{
       id: origQuestion.id,
       stem: 'Đề bị model đổi nhầm không được phép ghi đè',
-      solutionSteps: ['Tính đạo hàm và đặt nhân tử chung $y\'=3x(x-2m)$.', 'Vì $x>2$ nên $3x>0$; cần $x-2m\ge0$ với mọi $x>2$.', 'Điều kiện là $2m\le2$, do đó $m\le1$.'],
       explanation: 'Ta có $y\' = 3x^2 - 6mx \\ge 0 \\;\\forall x > 2 \\Leftrightarrow m \\le 1$.',
      }],
     },

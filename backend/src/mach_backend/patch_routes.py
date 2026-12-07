@@ -37,6 +37,7 @@ def build_patch_confirmation_router(
     @router.post(
         "/api/exams/{exam_id}/proposals/{job_id}/confirm",
         responses={
+            403: {"description": "Nguồn học liệu bị hạn chế"},
             404: {"description": "Không tìm thấy đề xuất"},
             409: {"description": "Xung đột"},
         },
@@ -50,7 +51,12 @@ def build_patch_confirmation_router(
         try:
             return confirm_patch(repository, owner_id, exam_id, job_id, request.baseRevision)
         except AIError as error:
-            status = 404 if error.code == "proposal_not_found" else 409
+            if error.code == "source_license_restricted":
+                status = 403
+            elif error.code == "proposal_not_found":
+                status = 404
+            else:
+                status = 409
             raise HTTPException(
                 status_code=status, detail={"code": error.code, "message": str(error)}
             ) from None

@@ -2,7 +2,6 @@
 
 import asyncio
 import hashlib
-import ipaddress
 import time
 import unicodedata
 from collections import OrderedDict
@@ -11,7 +10,7 @@ import httpx
 from fastapi import HTTPException
 
 from mach_backend.ai_safety import load_local_secrets_env
-from mach_backend.web_sources import public_url
+from mach_backend.web_sources import _is_public, public_url
 
 _cache: OrderedDict[str, tuple[float, list[dict]]] = OrderedDict()
 _pending: dict[str, asyncio.Task] = {}
@@ -22,7 +21,11 @@ async def search_langsearch(query: str) -> list[dict]:
     key = load_local_secrets_env().get("langsearchApiKey", "")
     if not key:
         raise HTTPException(503, "Chưa cấu hình LANGSEARCH_API_KEY trên máy backend.")
+    if not isinstance(query, str):
+        raise HTTPException(400, "Nhập đoạn cần tìm, tối đa 2.000 ký tự.")
     query = " ".join(unicodedata.normalize("NFC", query).split())
+    if not query or len(query) > 2000:
+        raise HTTPException(400, "Nhập đoạn cần tìm, tối đa 2.000 ký tự.")
     cache_key = hashlib.sha256((key + "\0" + query.casefold()).encode()).hexdigest()
     cached = _cache.get(cache_key)
     if cached and cached[0] > time.monotonic():
@@ -60,8 +63,9 @@ async def search_langsearch(query: str) -> list[dict]:
 
 
 async def _request_langsearch(query: str, key: str) -> list[dict]:
+    timeout = httpx.Timeout(SEARCH_TIMEOUT_SECONDS, connect=min(5.0, float(SEARCH_TIMEOUT_SECONDS)))
     try:
-        async with httpx.AsyncClient(timeout=SEARCH_TIMEOUT_SECONDS, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             response = await client.post(
                 "https://api.langsearch.com/v1/web-search",
                 headers={"Authorization": f"Bearer {key}"},
@@ -77,9 +81,11 @@ async def _request_langsearch(query: str, key: str) -> list[dict]:
             )
         response.raise_for_status()
         payload = response.json()
-        if str(payload.get("code")) != "200":
+        if not isinstance(payload, dict) or str(payload.get("code")) != "200":
             raise ValueError("LangSearch rejected request")
-        pages = payload.get("data", {}).get("webPages", {}).get("value", [])
+        data_obj = payload.get("data")
+        web_pages = data_obj.get("webPages") if isinstance(data_obj, dict) else None
+        pages = web_pages.get("value", []) if isinstance(web_pages, dict) else None
         if not isinstance(pages, list):
             raise ValueError("Invalid search response")
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
@@ -92,23 +98,27 @@ async def _request_langsearch(query: str, key: str) -> list[dict]:
             continue
         try:
             target = public_url(str(page.get("url", "")))
+            host = (target.host or "").rstrip(".").casefold()
+            if host == "localhost" or host.endswith(".localhost"):
+                continue
             try:
-                address = ipaddress.ip_address(target.host)
+                is_non_public_ip = not _is_public(host)
             except ValueError:
-                address = None
-            if target.host == "localhost" or (address is not None and not address.is_global):
+                is_non_public_ip = False
+            if is_non_public_ip:
                 continue
             url = str(target).split("#")[0]
         except (HTTPException, ValueError):
             continue
-        title = str(page.get("name") or "").strip()[:300]
+        title = unicodedata.normalize("NFC", str(page.get("name") or "").strip())[:300]
         if not title:
             continue
+        snippet = unicodedata.normalize(
+            "NFC", str(page.get("snippet") or page.get("text") or page.get("summary") or "")
+        )[:1000]
         results[url] = {
             "title": title,
             "url": url,
-            "snippet": str(page.get("snippet") or page.get("text") or page.get("summary") or "")[
-                :1000
-            ],
+            "snippet": snippet,
         }
     return list(results.values())

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
+import anyio
 import httpx
 from fastapi import Request
 from fastapi.responses import StreamingResponse
@@ -17,12 +18,15 @@ from mach_backend.ai_questions import (
     SOLUTION_GUIDANCE,
     gdpt2018_prompt_guard,
     normalize_curriculum_mode,
+    normalize_question_type,
     saved_answer,
     strict_teacher_prompt_guard,
     validate_answer,
 )
 from mach_backend.ai_router import M10_SCOPED_PATCH
 from mach_backend.ai_sources import is_teacher_owned_source
+from mach_backend.local_documents import parse_page_range
+from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import RunLog
 from mach_backend.poc_policy import CallBudget
 from mach_backend.poc_scoped_patch import _build_default_patch_router, wait_for_disconnect
@@ -68,7 +72,9 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
             or question.get("v", 1) != submission.questionVersion
         ):
             raise AIError("stale_snapshot", "Câu hỏi đã đổi. Mở lại lời giải rồi thử lại.")
-        kind = question.get("type", "mcq")
+        kind = normalize_question_type(question.get("type", "mcq"))
+        if kind not in {"mcq", "essay", "short", "truefalse"}:
+            raise AIError("invalid_question", "Dạng câu hỏi đang lưu chưa hợp lệ.")
         needs_answer = False
         if kind != "essay":
             try:
@@ -76,12 +82,47 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
             except AIError:
                 needs_answer = True
         strict = bool(exam.get("strictTeacherOnly"))
-        sources = [
-            d.get("text", "") or "\n".join(p.get("text", "") for p in d.get("pages", []))
-            for d in exam.get("docs", [])
-            if d["id"] in exam.get("assistantSources", [])
-            and (not strict or is_teacher_owned_source(d))
-        ]
+        raw_pages_map = exam.get("assistantSourcePages")
+        selected_ids = {str(s) for s in (exam.get("assistantSources") or [])}
+        sources: list[str] = []
+        for d in exam.get("docs", []):
+            if not isinstance(d, dict):
+                continue
+            did = str(d.get("id") or "")
+            if did not in selected_ids or (strict and not is_teacher_owned_source(d)):
+                continue
+            allowed = _allowed_matrix_doc_pages(d, did, raw_pages_map)
+            if (
+                allowed is None
+                and isinstance(d.get("selectedPages"), str)
+                and d["selectedPages"].strip()
+            ):
+                allowed = set(parse_page_range(d["selectedPages"]))
+            doc_pages = d.get("pages")
+            if isinstance(doc_pages, list) and doc_pages:
+                if allowed is not None:
+                    chunk = "\n".join(
+                        str(p.get("text") or "")
+                        for idx, p in enumerate(doc_pages, 1)
+                        if isinstance(p, dict)
+                        and (
+                            p.get("number")
+                            if isinstance(p.get("number"), int)
+                            and not isinstance(p.get("number"), bool)
+                            else idx
+                        )
+                        in allowed
+                    )
+                else:
+                    chunk = str(d.get("text") or "") or "\n".join(
+                        str(p.get("text") or "") for p in doc_pages if isinstance(p, dict)
+                    )
+            elif allowed is None or 1 in allowed:
+                chunk = str(d.get("text") or "")
+            else:
+                chunk = ""
+            if chunk:
+                sources.append(chunk)
         if strict and not any(s.strip() for s in sources):
             raise AIError("missing_source", "Hãy chọn tài liệu giáo viên trước khi tạo lời giải.")
         if sum(map(len, sources)) > 12000:
@@ -118,9 +159,17 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 "answerKnown",
                 "topic",
                 "requirement",
+                "formulas",
+                "tables",
             )
             if k in question
         }
+        if exam.get("data") and (
+            question.get("dataLinked") is True
+            or question.get("rule") in {"max", "difference"}
+            or question.get("dataRefs")
+        ):
+            context["data"] = exam["data"]
         payload = {
             "model": provider.active_model,
             "stream": False,
@@ -190,6 +239,13 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
             except (ValidationError, KeyError, TypeError) as error:
                 raise AIError("invalid_result", "AI trả lời chưa đúng cấu trúc.") from error
 
+        cost_tracker = (
+            provider.build_cost_tracker()
+            if not fixture_call
+            and getattr(provider, "deepseek_key", "")
+            and hasattr(provider, "build_cost_tracker")
+            else None
+        )
         try:
             async with lock, httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
                 async with asyncio.timeout(180):
@@ -202,7 +258,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                             log,
                             provider,
                             budget=budget,
-                            cost_tracker=provider.build_cost_tracker(),
+                            cost_tracker=cost_tracker,
                         )
                         response = await router(
                             M10_SCOPED_PATCH,
@@ -220,7 +276,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 candidate = copy.deepcopy(question)
                 candidate.update(result.model_dump(exclude={"answer"}))
                 if needs_answer:
-                    candidate["answer"] = result.answer
+                    candidate["answer"] = result.answer if kind == "mcq" else 0
                     candidate["answerKnown"] = True
                     if kind == "short":
                         candidate["answerText"] = result.answer
@@ -255,6 +311,9 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
         except asyncio.CancelledError:
             log.emit("run_end", status="cancelled", saved=False)
             raise
+        finally:
+            if cost_tracker is not None and hasattr(provider, "sync_cost_tracker"):
+                provider.sync_cost_tracker(cost_tracker)
 
     @app.post("/api/assistant/solution")
     async def solution(submission: SolutionRequest, request: Request):
@@ -296,8 +355,10 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         if event in {"result", "error"}:
                             break
                 finally:
-                    work.cancel()
-                    await asyncio.gather(work, return_exceptions=True)
+                    with anyio.CancelScope(shield=True):
+                        if not work.done():
+                            work.cancel()
+                        await asyncio.gather(work, return_exceptions=True)
 
             return StreamingResponse(
                 stream(),
@@ -312,7 +373,8 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 raise AIError("cancelled", "Đã dừng tác vụ vì kết nối bị đóng.")
             return work.result()
         finally:
-            for task in (work, disconnected):
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(work, disconnected, return_exceptions=True)
+            with anyio.CancelScope(shield=True):
+                for task in (work, disconnected):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(work, disconnected, return_exceptions=True)

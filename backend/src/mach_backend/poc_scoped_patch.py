@@ -31,7 +31,9 @@ from mach_backend.ai_questions import (
     ShortAnswer,
     gdpt2018_prompt_guard,
     normalize_curriculum_mode,
+    normalize_question_type,
     saved_answer,
+    short_answers_equivalent,
     strict_teacher_prompt_guard,
     validate_options,
 )
@@ -47,9 +49,11 @@ from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
 from mach_backend.gemini_model import GeminiKeyPool, GeminiModel, is_vertex_express_key
 from mach_backend.matrix_agent import sha256_json
+from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import CallBudget
 from mach_backend.rich_patch import update_rich
+from mach_backend.source_policy import collect_status_map, require_citable_source
 
 FIELDS = ("stem", "options", "answer", "answerText", "truthValues", "explanation", "rubric")
 FIELDS_BY_TYPE = {
@@ -176,22 +180,23 @@ def checked_snapshot(store, request):
             or question.get("blockIds", {}).get(scope.field) != scope.blockId
         ):
             raise AIError("invalid_scope", "Vùng chọn đã đổi hoặc không thuộc đề này.")
-        if question.get("type") not in FIELDS_BY_TYPE:
+        q_type = normalize_question_type(question.get("type"))
+        if q_type not in FIELDS_BY_TYPE:
             raise AIError(
                 "unsupported_scope",
                 "Loại câu chưa được hỗ trợ trong lượt sửa này.",
             )
-        if question["type"] == "essay" and scope.field in {"options", "answer"}:
+        if q_type == "essay" and scope.field in {"options", "answer"}:
             raise AIError("invalid_scope", "Chọn đề bài, lời giải hoặc barem của câu tự luận.")
-        if scope.field not in FIELDS_BY_TYPE[question["type"]] or any(
-            f not in FIELDS_BY_TYPE[question["type"]] for f in scope.allowFields
+        if scope.field not in FIELDS_BY_TYPE[q_type] or any(
+            f not in FIELDS_BY_TYPE[q_type] for f in scope.allowFields
         ):
             raise AIError("invalid_scope", "Trường đang chọn không phù hợp dạng câu hỏi.")
         question = copy.deepcopy(question)
         question.setdefault("rubric", [])
-        if question["type"] == "short":
+        if q_type == "short":
             question.setdefault("answerText", saved_answer(question) or "")
-        if question["type"] == "truefalse":
+        if q_type == "truefalse":
             answer = saved_answer(question)
             question.setdefault("truthValues", list(answer) if isinstance(answer, tuple) else [])
         value = question[scope.field]
@@ -262,7 +267,7 @@ def _missing_dependent_blocks(selected: dict[str, Any], draft: Draft) -> list[di
     for qid, q in selected.items():
         if qid not in edited_stems or edited_stems[qid] == q.get("stem"):
             continue
-        for field in _dependent_fields(q["type"]):
+        for field in _dependent_fields(normalize_question_type(q.get("type"))):
             bid = q.get("blockIds", {}).get(field)
             if bid and bid not in seen:
                 missing.append({"questionId": qid, "field": field, "blockId": bid})
@@ -290,10 +295,11 @@ def validate_draft(request, selected, draft):
             if isinstance(edit.content, tuple)
             else edit.content
         )
-        if field not in FIELDS_BY_TYPE[selected[qid]["type"]]:
+        q_type = normalize_question_type(selected[qid].get("type"))
+        if field not in FIELDS_BY_TYPE[q_type]:
             raise AIError("invalid_scope", "Không đổi trường đáp án của dạng câu khác.")
         before = selected[qid][field]
-        if selected[qid]["type"] == "essay" and field in {"options", "answer"}:
+        if q_type == "essay" and field in {"options", "answer"}:
             raise AIError("invalid_scope", "Không đổi đáp án trắc nghiệm cho câu tự luận.")
         if value == before and not (
             field in {"answer", "answerText", "truthValues"}
@@ -379,7 +385,7 @@ def validate_draft(request, selected, draft):
         if field in {"answer", "answerText", "truthValues"}:
             candidates[qid]["answerKnown"] = True
     for qid, q in candidates.items():
-        dependencies = _dependent_fields(q["type"])
+        dependencies = _dependent_fields(normalize_question_type(q.get("type")))
         if q["stem"] != selected[qid]["stem"] and any(
             q["blockIds"].get(f) not in seen for f in dependencies
         ):
@@ -470,6 +476,11 @@ def prepare_questions(exam, selected, candidates, scopes):
                             question, old["richDoc"], old["text"], row["text"], field, own, i
                         )
             question[field] = value
+        if any(f in changed for f in ("stem", "options", "answer", "answerText", "truthValues")):
+            question.pop("independentCheck", None)
+        if any(f in changed for f in ("stem", "explanation")):
+            question.pop("solutionSteps", None)
+            question.pop("solutionStepsDoc", None)
         question.update(v=original["v"] + 1, check=None, approval=None)
         updated[qid] = question
     return updated
@@ -543,6 +554,7 @@ def _build_default_patch_router(
     cost_tracker=None,
 ) -> FixedTaskRouter:
     providers = {}
+    provider_models: dict[str, str] = {}
     all_gemini_keys = getattr(provider, "all_gemini_keys", ())
     reviewer_cfg = getattr(provider, "reviewer_config", {}) or {}
     review_provider = reviewer_cfg.get("provider") or getattr(provider, "provider_name", "")
@@ -588,6 +600,9 @@ def _build_default_patch_router(
         providers["agy_orchestrator"] = call_orch
         providers["agy_fast"] = call_fast
         providers["agy"] = call_orch
+        provider_models["agy_orchestrator"] = orch_model
+        provider_models["agy_fast"] = fast_model
+        provider_models["agy"] = orch_model
     elif agy_only_all:
         raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
     if (
@@ -610,6 +625,7 @@ def _build_default_patch_router(
                 )(p, b)
 
             providers["gemini_flash"] = _call_gemini_explicit
+            provider_models["gemini_flash"] = provider.active_model
         else:
 
             def _make_gemini(target_model: str):
@@ -627,6 +643,7 @@ def _build_default_patch_router(
                 return _caller
 
             providers["gemini_flash"] = _make_gemini(provider.gemini_model)
+            provider_models["gemini_flash"] = provider.gemini_model
     if not agy_only_all and getattr(provider, "deepseek_key", ""):
 
         def _make_ds(target_model: str):
@@ -654,6 +671,7 @@ def _build_default_patch_router(
 
         for channel, target_model in deepseek_routes(provider).items():
             providers[channel] = _make_ds(target_model)
+            provider_models[channel] = target_model
     if not agy_only_all and not explicit_single_gemini:
 
         async def _call_ollama(p, b):
@@ -662,6 +680,8 @@ def _build_default_patch_router(
             )(p, b)
 
         providers["ollama"] = _call_ollama
+        if getattr(provider, "model", ""):
+            provider_models["ollama"] = str(provider.model)
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     return FixedTaskRouter(
         providers,
@@ -670,6 +690,7 @@ def _build_default_patch_router(
         circuit_breaker=get_shared_circuit_breaker(),
         time_preset=time_preset,
         shared_server=bool(getattr(provider, "team_mode", False)),
+        provider_models=provider_models,
     )
 
 
@@ -734,12 +755,49 @@ def install_scoped_patch(
             if request.curriculumMode is not None
             else exam.get("curriculumMode")
         )
-        sources = [
-            d.get("text", "") or "\n".join(p.get("text", "") for p in d.get("pages", []))
-            for d in exam.get("docs", [])
-            if d["id"] in exam.get("assistantSources", [])
-            and (not strict_teacher or is_teacher_owned_source(d))
-        ]
+        raw_pages_map = exam.get("assistantSourcePages")
+        selected_ids = {
+            str(s).strip() for s in (exam.get("assistantSources") or []) if str(s or "").strip()
+        }
+        exam_docs = [d for d in (exam.get("docs") or []) if isinstance(d, dict)]
+        with store.connect() as db:
+            status_map = collect_status_map(db, [*exam_docs, *selected_ids])
+            for sid in selected_ids:
+                require_citable_source({"id": sid}, db=db, status_map=status_map)
+            sources: list[str] = []
+            for d in exam_docs:
+                did = str(d.get("id") or d.get("sourceId") or "").strip()
+                if not did or did not in selected_ids:
+                    continue
+                require_citable_source(d, db=db, status_map=status_map)
+                if strict_teacher and not is_teacher_owned_source(d):
+                    continue
+                allowed = _allowed_matrix_doc_pages(d, did, raw_pages_map)
+                doc_pages = d.get("pages")
+                if isinstance(doc_pages, list) and doc_pages:
+                    if allowed is not None:
+                        chunk = "\n".join(
+                            str(p.get("text") or "")
+                            for idx, p in enumerate(doc_pages, 1)
+                            if isinstance(p, dict)
+                            and (
+                                p.get("number")
+                                if isinstance(p.get("number"), int)
+                                and not isinstance(p.get("number"), bool)
+                                else idx
+                            )
+                            in allowed
+                        )
+                    else:
+                        chunk = str(d.get("text") or "") or "\n".join(
+                            str(p.get("text") or "") for p in doc_pages if isinstance(p, dict)
+                        )
+                elif allowed is None or 1 in allowed:
+                    chunk = str(d.get("text") or "")
+                else:
+                    chunk = ""
+                if chunk:
+                    sources.append(chunk)
         if strict_teacher and not any(s.strip() for s in sources):
             raise AIError(
                 "missing_source",
@@ -911,12 +969,29 @@ def install_scoped_patch(
                                 )
                             )
                         )
+
+                    def validate_result(candidate: dict[str, Any]) -> Any:
+                        try:
+                            return schema.model_validate_json(candidate["content"])
+                        except (ValidationError, KeyError, TypeError):
+                            raise AIError(
+                                "invalid_result",
+                                "AI chưa trả đề xuất đúng cấu trúc; chưa sửa đề.",
+                            ) from None
+
+                    router_kwargs = _accepted_kwargs(
+                        router,
+                        {
+                            "generator_family": generator_family,
+                            "provider_order": patch_order,
+                            "validate_result": validate_result,
+                        },
+                    )
                     try:
                         response = await router(
                             router_task or purpose,
                             payload,
-                            generator_family=generator_family,
-                            provider_order=patch_order,
+                            **router_kwargs,
                         )
                     except AIError as err:
                         if (
@@ -928,11 +1003,18 @@ def install_scoped_patch(
                             fallback_order = tuple(
                                 k for k in preferred_channels if k in router.providers
                             ) or tuple(router.providers)
+                            fallback_kwargs = _accepted_kwargs(
+                                router,
+                                {
+                                    "generator_family": generator_family,
+                                    "provider_order": fallback_order,
+                                    "validate_result": validate_result,
+                                },
+                            )
                             response = await router(
                                 router_task or purpose,
                                 payload,
-                                generator_family=generator_family,
-                                provider_order=fallback_order,
+                                **fallback_kwargs,
                             )
                         else:
                             raise
@@ -942,7 +1024,7 @@ def install_scoped_patch(
                     response = await model(review)(purpose, payload)
                 try:
                     return schema.model_validate_json(response["content"])
-                except (ValidationError, KeyError):
+                except (ValidationError, KeyError, TypeError):
                     raise AIError(
                         "invalid_result", "AI chưa trả đề xuất đúng cấu trúc; chưa sửa đề."
                     ) from None
@@ -1011,7 +1093,7 @@ def install_scoped_patch(
                     blind = [
                         {
                             "ordinal": i,
-                            "type": q["type"],
+                            "type": normalize_question_type(q.get("type")),
                             "stem": q["stem"],
                             "options": q["options"],
                         }
@@ -1037,19 +1119,22 @@ def install_scoped_patch(
                     if [r.ordinal for r in answers.reviews] != list(range(len(questions))) or any(
                         r.uncertain
                         or (
-                            questions[i]["type"] == "essay" and not isinstance(r, EssayAnswerReview)
+                            normalize_question_type(questions[i].get("type")) == "essay"
+                            and not isinstance(r, EssayAnswerReview)
                         )
                         or (
-                            questions[i]["type"] == "short"
+                            normalize_question_type(questions[i].get("type")) == "short"
                             and (
                                 not isinstance(r, ShortAnswerReview)
                                 or r.answer is None
                                 or saved_answer(questions[i]) is None
-                                or r.answer.strip() != questions[i]["answerText"].strip()
+                                or not short_answers_equivalent(
+                                    r.answer, saved_answer(questions[i])
+                                )
                             )
                         )
                         or (
-                            questions[i]["type"] == "truefalse"
+                            normalize_question_type(questions[i].get("type")) == "truefalse"
                             and (
                                 not isinstance(r, TruthAnswerReview)
                                 or r.answer is None
@@ -1057,7 +1142,7 @@ def install_scoped_patch(
                             )
                         )
                         or (
-                            questions[i]["type"] == "mcq"
+                            normalize_question_type(questions[i].get("type")) == "mcq"
                             and (
                                 not isinstance(r, AnswerReview)
                                 or r.answer != questions[i]["answer"]
@@ -1087,7 +1172,7 @@ def install_scoped_patch(
                             "questions": [
                                 {
                                     "ordinal": i,
-                                    "type": q["type"],
+                                    "type": normalize_question_type(q.get("type")),
                                     **{f: q.get(f) for f in FIELDS},
                                     **(
                                         {"blindSolution": answers.reviews[i].solution}

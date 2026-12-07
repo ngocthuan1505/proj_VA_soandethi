@@ -30,7 +30,7 @@ from mach_backend.ai_questions import (
     saved_answer_label,
 )
 from mach_backend.ai_router import attach_error_diagnostic
-from mach_backend.browser_export import print_local_pdf
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
@@ -61,6 +61,7 @@ from mach_backend.word_export import (
     recipient_line,
     resolve_linked_data_labels,
     resolve_question_passage,
+    uppercase_outside_math,
     uses_table,
     watermark_image_bytes,
 )
@@ -153,7 +154,7 @@ class Page(TypedDict):
     optionMarks: NotRequired[list[dict[str, Any]]]
 
 
-def pdf_pages(data, *, max_pages=100):
+def pdf_pages(data):
     if not data.startswith(b"%PDF-"):
         raise AIError("invalid_document", "Nội dung tệp không phải PDF.")
     try:
@@ -174,8 +175,8 @@ def pdf_pages(data, *, max_pages=100):
                     "encrypted_document",
                     "PDF có mật khẩu. Hãy mở và lưu bản không khóa trước khi nhập.",
                 )
-            if not 1 <= len(reader.pages) <= max_pages:
-                raise AIError("document_limit", f"Chọn PDF từ 1 đến {max_pages} trang.")
+            if not 1 <= len(reader.pages) <= 100:
+                raise AIError("document_limit", "Chọn PDF từ1đến100trang; hãy tách tệp lớn.")
             pages, size = [], 0
             for number, page in enumerate(reader.pages, 1):
                 contents = page.get_contents()
@@ -1224,7 +1225,10 @@ def _exam_header_html(exam, teacher, header_config=None):
         )
         if text
     )
-    details = f'<h1 class="exam-title">{inline_html(title.upper() if official else title)}</h1>'
+    details = (
+        f'<h1 class="exam-title">'
+        f"{inline_html(uppercase_outside_math(title) if official else title)}</h1>"
+    )
     if metadata:
         details += f'<p class="exam-meta">{metadata}</p>'
     if minutes_text:
@@ -1232,9 +1236,13 @@ def _exam_header_html(exam, teacher, header_config=None):
     if code and f"Mã đề {code}" not in title:
         details += f'<p class="exam-code exam-variant"><b>Mã đề {plain(code)}</b></p>'
     if official:
-        admin = f'<p class="exam-dept">{inline_html(department.upper())}</p>' if department else ""
+        admin = (
+            f'<p class="exam-dept">{inline_html(uppercase_outside_math(department))}</p>'
+            if department
+            else ""
+        )
         if school:
-            admin += f'<p class="exam-school">{inline_html(school.upper())}</p>'
+            admin += f'<p class="exam-school">{inline_html(uppercase_outside_math(school))}</p>'
         block = (
             f'<div class="exam-header exam-header-official"><div class="exam-admin">{admin}</div>'
             f'<div class="exam-heading">{details}</div></div>'
@@ -1337,7 +1345,7 @@ def exam_html(
             f"<table><tr><th>{plain(col_headers[0])}</th><th>{plain(col_headers[1])}</th></tr>"
         )
         body += "".join(
-            "<tr><td>" + plain(row["label"]) + "</td><td>" + plain(row["value"]) + "</td></tr>"
+            f"<tr><td>{inline_html(row['label'])}</td><td>{plain(row['value'])}</td></tr>"
             for row in exam["data"]
         )
         body += (
@@ -1362,7 +1370,10 @@ def exam_html(
         q_type = _norm_qtype(q.get("type"))
         if track_plan is not None:
             groups = track_plan.get("question_groups") or ()
-            grp = str(groups[i] if i < len(groups) else (q.get("choiceGroup") or "")).strip()
+            raw_grp = (
+                groups[i] if i < len(groups) else (q.get("choiceGroup") or q.get("track") or "")
+            )
+            grp = unicodedata.normalize("NFC", str(raw_grp)).strip()
             grp_key = grp.casefold() if grp else ""
             if not grp_key:
                 section_id = "common"
@@ -1459,7 +1470,7 @@ def exam_html(
             )
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
-        q_prefix = "Bài" if q.get("type") == "essay" else "Câu"
+        q_prefix = "Bài" if q_type == "essay" else "Câu"
         body += f"<section{page_class}{slide_attr}><b>{q_prefix} {i + 1}{score}.</b> " + field(
             q.get("stem"), q.get("richDoc"), q.get("runs")
         )
@@ -1514,7 +1525,7 @@ def exam_html(
             )
         if q.get("options"):
             docs = q.get("optionDocs") or []
-            q_type_opt = str(q.get("type") or "mcq").strip().lower()
+            q_type_opt = q_type
             list_type = "a" if q_type_opt == "truefalse" else "A"
             opt_class = (
                 ' class="mcq-cols-2"'
@@ -1610,7 +1621,7 @@ def exam_html(
                 ]
                 raw_ind_ans = ind.get("answer")
                 if raw_ind_ans is not None:
-                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    q_type_norm = q_type
                     if q_type_norm == "mcq" and type(raw_ind_ans) is int and 0 <= raw_ind_ans < 8:
                         ind_ans_html = plain(chr(65 + raw_ind_ans))
                     elif q_type_norm == "truefalse" and isinstance(raw_ind_ans, (list, tuple)):
@@ -1642,7 +1653,7 @@ def exam_html(
                     )
                 verdicts = ind.get("optionVerdicts")
                 if isinstance(verdicts, list) and verdicts:
-                    q_type_norm = str(q.get("type") or "mcq").strip().lower()
+                    q_type_norm = q_type
                     verdict_parts = [
                         format_option_verdict_text(v_idx, v, q_type=q_type_norm)
                         for v_idx, v in enumerate(verdicts)
@@ -1872,6 +1883,7 @@ def exam_html(
 
 
 def chrome_path():
+    import os
 
     candidates = [
         os.environ.get("BROWSER_PATH"),
@@ -2028,6 +2040,7 @@ def _singular_q_word(word: str) -> str:
 def _update_range_in_text(text: str, start: int, end: int) -> str:
     if not isinstance(text, str) or not text.strip():
         return text
+    normalized = unicodedata.normalize("NFC", text)
 
     range_pattern = re.compile(
         r"(?i)\b(từ\s+|from\s+)?(questions?|câu(?:\s+hỏi)?(?:\s+số)?)\s+\d+"
@@ -2074,8 +2087,47 @@ def _update_range_in_text(text: str, start: int, end: int) -> str:
             return f"{word1} {start}{sep_char}{end}"
         return f"{word1} {start}–{end}"
 
-    updated = range_pattern.sub(_repl_range, text)
-    return list_pattern.sub(_repl_list, updated)
+    updated = range_pattern.sub(_repl_range, normalized)
+    updated = list_pattern.sub(_repl_list, updated)
+    return text if updated == normalized else updated
+
+
+def _has_non_empty_header_value(value: Any) -> bool:
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (dict, list)):
+        return bool(value)
+    return False
+
+
+def _update_range_in_rich_doc(doc: Any, start: int, end: int, depth: int = 0) -> Any:
+    if not isinstance(doc, dict) or depth > 64:
+        return doc
+    kind = doc.get("type")
+    if kind == "codeBlock":
+        return doc
+    if kind == "text":
+        marks = doc.get("marks")
+        has_code = isinstance(marks, list) and any(
+            isinstance(mark, dict) and mark.get("type") == "code" for mark in marks
+        )
+        text = doc.get("text")
+        if not has_code and isinstance(text, str) and text.strip():
+            updated = _update_range_in_text(text, start, end)
+            if updated != text:
+                return {**doc, "text": updated}
+        return doc
+    children = doc.get("content")
+    if not isinstance(children, list):
+        return doc
+    new_children: list[Any] = []
+    changed = False
+    for child in children:
+        updated_child = _update_range_in_rich_doc(child, start, end, depth + 1)
+        if updated_child is not child:
+            changed = True
+        new_children.append(updated_child)
+    return {**doc, "content": new_children} if changed else doc
 
 
 def _block_display_label(block_key, title=None):
@@ -2258,7 +2310,7 @@ def _validate_relative_question_refs(
             )
 
 
-def _plan_variant_units(questions, ids):
+def _plan_variant_units(questions, ids, *, matrix=None, choice_groups=None):
     selected = set(ids)
     positions = [i for i, q in enumerate(questions) if q.get("id") in selected]
     if len(positions) != len(ids) or {questions[i]["id"] for i in positions} != selected:
@@ -2278,14 +2330,23 @@ def _plan_variant_units(questions, ids):
             "Có câu được nhắc theo số hoặc vị trí trước/sau trong đề. Hãy bỏ chọn câu đó.",
             http_status=400,
         )
+    resolved_groups = (
+        list(choice_groups)
+        if choice_groups is not None
+        else (
+            exam_choice_groups(questions, matrix)
+            if matrix is not None
+            else [str(q.get("choiceGroup") or q.get("track") or "").strip() for q in questions]
+        )
+    )
     first = questions[positions[0]]
+    first_group = resolved_groups[positions[0]].strip().casefold()
     span_indices = list(range(positions[0], positions[-1] + 1))
     if any(
         _norm_qtype(questions[i].get("type")) != _norm_qtype(first.get("type"))
         or uses_table(questions[i]) != uses_table(first)
         or questions[i].get("sectionId") != first.get("sectionId")
-        or str(questions[i].get("choiceGroup") or "").strip().casefold()
-        != str(first.get("choiceGroup") or "").strip().casefold()
+        or resolved_groups[i].strip().casefold() != first_group
         for i in span_indices
     ):
         raise AIError(
@@ -2413,9 +2474,14 @@ def shuffle_variant_question(question, offset):
     return result
 
 
-def variant_section_unit_counts(questions, sections):
+def variant_section_unit_counts(questions, sections, *, matrix=None, choice_groups=None):
     if any(not isinstance(question, dict) for question in questions):
         raise AIError("invalid_variant", "Danh sách câu hỏi không hợp lệ.", http_status=400)
+    resolved_groups = (
+        list(choice_groups)
+        if choice_groups is not None
+        else (exam_choice_groups(questions, matrix) if matrix is not None else None)
+    )
     counts = []
     seen_ids: set[str] = set()
     for section in sections:
@@ -2430,13 +2496,20 @@ def variant_section_unit_counts(questions, sections):
                 "Mỗi phần trộn phải có ít nhất hai câu và không trùng câu giữa các phần.",
                 http_status=400,
             )
-        counts.append(len(_plan_variant_units(questions, ids)["units"]))
+        counts.append(
+            len(_plan_variant_units(questions, ids, choice_groups=resolved_groups)["units"])
+        )
         seen_ids.update(ids)
     return counts
 
 
-def exam_variant(exam, variant):
+def exam_variant(exam, variant, *, choice_groups=None):
     questions = exam["questions"]
+    resolved_groups = (
+        list(choice_groups)
+        if choice_groups is not None
+        else exam_choice_groups(questions, exam.get("matrix"))
+    )
     if (
         isinstance(variant, dict)
         and isinstance(variant.get("sections"), list)
@@ -2448,9 +2521,20 @@ def exam_variant(exam, variant):
                 "invalid_variant", "Chọn ít nhất hai câu và một mã đề hợp lệ.", http_status=400
             )
         sections = variant["sections"]
-        unit_counts = variant_section_unit_counts(questions, sections)
+        unit_counts = variant_section_unit_counts(
+            questions, sections, choice_groups=resolved_groups
+        )
+        group_by_id = {
+            q["id"]: grp
+            for q, grp in zip(questions, resolved_groups, strict=True)
+            if isinstance(q, dict) and isinstance(q.get("id"), str)
+        }
         current_exam = {**exam, "questions": list(questions)}
         for sec, unit_count in zip(sections, unit_counts, strict=True):
+            cur_groups = [
+                group_by_id.get(q.get("id"), "") if isinstance(q, dict) else ""
+                for q in current_exam["questions"]
+            ]
             current_exam = exam_variant(
                 current_exam,
                 {
@@ -2458,6 +2542,7 @@ def exam_variant(exam, variant):
                     "shuffleOptions": bool(sec.get("shuffleOptions", False)),
                     "offset": offset % min(6, unit_count),
                 },
+                choice_groups=cur_groups,
             )
         code = str(101 + offset)
         return {**current_exam, "title": f"{exam.get('title') or 'Đề thi'} · Mã đề {code}"}
@@ -2477,7 +2562,7 @@ def exam_variant(exam, variant):
         raise AIError(
             "invalid_variant", "Chọn ít nhất hai câu và một mã đề hợp lệ.", http_status=400
         )
-    plan = _plan_variant_units(questions, ids)
+    plan = _plan_variant_units(questions, ids, choice_groups=resolved_groups)
     units = plan["units"]
     if not 0 <= offset < min(6, len(units)):
         raise AIError(
@@ -2519,19 +2604,26 @@ def exam_variant(exam, variant):
                     head_idx,
                 )
                 if moved_idx != head_idx:
-                    for header_field in ("passageTitle", "passageLead", "passageText"):
+                    for header_field in (
+                        "passageTitle",
+                        "passageLead",
+                        "passageText",
+                        "groupTitle",
+                        "groupLead",
+                        "lead",
+                        "passageRichDoc",
+                        "passageAudio",
+                    ):
                         header_value = orig_head.get(header_field)
-                        if not (isinstance(header_value, str) and header_value.strip()):
+                        if not _has_non_empty_header_value(header_value):
                             continue
                         all_have_field = all(
-                            isinstance(questions[i].get(header_field), str)
-                            and bool(questions[i][header_field].strip())
+                            _has_non_empty_header_value(questions[i].get(header_field))
                             for i in block_indices
                         )
                         if not all_have_field:
-                            if not (
-                                isinstance(reordered[head_idx].get(header_field), str)
-                                and reordered[head_idx][header_field].strip()
+                            if not _has_non_empty_header_value(
+                                reordered[head_idx].get(header_field)
                             ):
                                 reordered[head_idx] = {
                                     **reordered[head_idx],
@@ -2654,6 +2746,11 @@ def exam_variant(exam, variant):
                     new_val = _update_range_in_text(val, start_num, end_num)
                     if new_val != val:
                         updates[header_field] = new_val
+            rich_doc = q_item.get("passageRichDoc")
+            if isinstance(rich_doc, dict):
+                new_doc = _update_range_in_rich_doc(rich_doc, start_num, end_num)
+                if new_doc != rich_doc:
+                    updates["passageRichDoc"] = new_doc
             if updates:
                 reordered[q_idx] = {**q_item, **updates}
 
@@ -2701,6 +2798,9 @@ def exam_variant(exam, variant):
                     for k in passage_fields:
                         if isinstance(p_copy.get(k), str):
                             p_copy[k] = _update_range_in_text(p_copy[k], p_start, p_end)
+                    for rk in ("richDoc", "passageRichDoc"):
+                        if isinstance(p_copy.get(rk), dict):
+                            p_copy[rk] = _update_range_in_rich_doc(p_copy[rk], p_start, p_end)
             updated_passages.append(p_copy)
         res_exam["passages"] = updated_passages
     elif isinstance(raw_passages, dict):
@@ -2721,6 +2821,9 @@ def exam_variant(exam, variant):
                     for k in passage_fields:
                         if isinstance(p_copy.get(k), str):
                             p_copy[k] = _update_range_in_text(p_copy[k], p_start, p_end)
+                    for rk in ("richDoc", "passageRichDoc"):
+                        if isinstance(p_copy.get(rk), dict):
+                            p_copy[rk] = _update_range_in_rich_doc(p_copy[rk], p_start, p_end)
                 updated_passages_dict[key] = p_copy
             elif isinstance(p, str):
                 span = _passage_range([key_str]) if key_str else None
@@ -2747,11 +2850,21 @@ def preview_exam_variant(payload):
         and variant_cfg["sections"]
     ):
         max_variants = min(
-            6, max(variant_section_unit_counts(exam["questions"], variant_cfg["sections"]))
+            6,
+            max(
+                variant_section_unit_counts(
+                    exam["questions"], variant_cfg["sections"], matrix=exam.get("matrix")
+                )
+            ),
         )
     elif isinstance(variant_cfg, dict) and isinstance(variant_cfg.get("questionIds"), list):
         max_variants = min(
-            6, len(_plan_variant_units(exam["questions"], variant_cfg["questionIds"])["units"])
+            6,
+            len(
+                _plan_variant_units(
+                    exam["questions"], variant_cfg["questionIds"], matrix=exam.get("matrix")
+                )["units"]
+            ),
         )
 
     variant_passages_catalog = build_passages_catalog(variant)
@@ -2878,9 +2991,16 @@ def export_variant_pack(payload, directory, origin):
         )
     first = exam_variant(exam, {**settings, "offset": 0})
     if isinstance(sections, list) and sections:
-        variant_count = min(6, max(variant_section_unit_counts(exam["questions"], sections)))
+        variant_count = min(
+            6,
+            max(
+                variant_section_unit_counts(exam["questions"], sections, matrix=exam.get("matrix"))
+            ),
+        )
     else:
-        variant_count = min(6, len(_plan_variant_units(exam["questions"], ids)["units"]))
+        variant_count = min(
+            6, len(_plan_variant_units(exam["questions"], ids, matrix=exam.get("matrix"))["units"])
+        )
     variants = [
         first,
         *[exam_variant(exam, {**settings, "offset": offset}) for offset in range(1, variant_count)],
@@ -3131,10 +3251,6 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
     kind = payload.get("type")
     format_ = payload.get("format", "html")
     is_teacher = payload.get("teacher") is True
-    header_config = payload.get("headerConfig")
-    header_config = dict(header_config) if isinstance(header_config, dict) else {}
-    if isinstance(payload.get("officialHeader"), bool):
-        header_config["officialHeader"] = payload["officialHeader"]
     is_draft = False
     draft_warnings: list[dict[str, Any]] | None = None
     export_hc: dict[str, Any] = {}
@@ -3271,15 +3387,40 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
         attempts = 0
         for attempt_idx in range(2):
             attempts = attempt_idx + 1
+            use_no_sandbox = attempt_idx == 1 and os.name != "nt"
             with tempfile.TemporaryDirectory(
                 prefix="exam-pdf-", ignore_cleanup_errors=True
             ) as temp:
                 source = Path(temp) / "source.html"
                 source.write_text(content, encoding="utf-8")
+                tail_args = [
+                    "--disable-gpu",
+                    "--allow-file-access-from-files",
+                    "--host-resolver-rules=MAP * ~NOTFOUND",
+                    "--no-proxy-server",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--no-pdf-header-footer",
+                    "--user-data-dir=" + str(Path(temp) / "profile"),
+                    "--print-to-pdf=" + str(target.resolve()),
+                    "--virtual-time-budget=5000",
+                    source.resolve().as_uri(),
+                ]
+                args = (
+                    [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
+                    if use_no_sandbox
+                    else [chrome, "--headless", *tail_args]
+                )
                 try:
                     with chrome_render_slot():
-                        print_local_pdf(chrome, source, target)
-                except (AIError, OSError, subprocess.SubprocessError) as exc:
+                        subprocess.run(
+                            args,
+                            check=True,
+                            timeout=90,
+                            capture_output=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
+                except (OSError, subprocess.SubprocessError) as exc:
                     last_exc = exc
                     target.unlink(missing_ok=True)
                     if attempt_idx == 0:

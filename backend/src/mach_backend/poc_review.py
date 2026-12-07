@@ -56,10 +56,18 @@ def review_pack(pending, result, audit):
     )
     questions, answers = [], []
     for index, question in enumerate(pending.proposal.questions, 1):
+        if question.options:
+            list_type = "a" if question.type == "truefalse" else "A"
+            options_html = (
+                f"<ol type='{list_type}'>"
+                + "".join(f"<li>{formatted(option)}</li>" for option in question.options)
+                + "</ol>"
+            )
+        else:
+            options_html = ""
         questions.append(
-            f"<section><h2>Câu {index}</h2><p>{formatted(question.stem)}</p><ol type='A'>"
-            + "".join(f"<li>{formatted(option)}</li>" for option in question.options)
-            + "</ol><p>Đáp án tự giải / các phương án cùng hợp lý: __________________</p>"
+            f"<section><h2>Câu {index}</h2><p>{formatted(question.stem)}</p>{options_html}"
+            "<p>Đáp án tự giải / các phương án cùng hợp lý: __________________</p>"
             "<p>Đáp án/nhận định/lời giải có đủ căn cứ không? Lý do: __________________</p>"
             "<p>Học sinh cần thực hiện thao tác gì? __________________</p>"
             "<p>Mức thực tế (NB/TH/VD/VDC/chưa kết luận) và lý do: __________________</p></section>"

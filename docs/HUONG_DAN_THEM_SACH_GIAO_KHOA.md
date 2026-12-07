@@ -1,17 +1,17 @@
-# Thêm sách vào thư viện Sách giáo khoa
+# Hướng dẫn thêm sách giáo khoa cục bộ
 
-Thư viện hiện có 16 sách O’Reilly từ bộ sưu tập được cung cấp, phân loại thành 10 chủ đề. Xem bảng đầy đủ trong [PHAN_LOAI_SACH_OREILLY.md](PHAN_LOAI_SACH_OREILLY.md). Không dùng sách fixture kiểm thử làm dữ liệu ứng dụng.
+Danh mục sách giáo khoa trong `assets/textbook-catalog.json` mặc định để trống (`"books": []`) để giáo viên tự nạp đúng học liệu hợp lệ đang có tại máy, tránh đưa tệp có bản quyền vào mã nguồn chung.
 
-## Chuẩn bị tệp và bìa
+## Chuẩn bị tệp và bìa sách
 
-- Đặt các tệp sách được phép chia sẻ trong ứng dụng vào `assets/textbooks/`.
-- Bìa sách có thể là PNG, JPEG, WebP hoặc SVG trong cùng thư mục, ví dụ `assets/textbooks/covers/`.
-- Dùng tên tệp không có khoảng trắng để dễ khai báo URL. PDF có khai báo `pageCount` được đọc theo khoảng trang qua backend local: tối đa 50 MiB/sách, 100 trang và 200.000 ký tự/lần. Luồng tải tệp thông thường vẫn giới hạn 15 MB; PDF scan cần OCR riêng.
-- Thư mục này được phục vụ như tài nguyên chung của web. Không đặt tài liệu riêng tư hoặc khóa API ở đây.
+- Đặt các tệp sách được phép sử dụng (PDF, DOCX, XLSX, PPTX, TXT, MD hoặc ảnh) vào thư mục `assets/textbooks/`.
+- Bìa sách (nếu có) có thể là PNG, JPEG, WebP hoặc SVG đặt trong `assets/textbooks/covers/`.
+- Đặt tên tệp không có khoảng trắng hoặc ký tự đặc biệt để dễ khai báo đường dẫn. PDF có khai báo `pageCount` được đọc theo khoảng trang qua máy chủ cục bộ: tối đa 50 MiB/sách, 100 trang và 200.000 ký tự/lần. Luồng tải tệp thông thường giới hạn 15 MB; PDF scan cần chạy OCR riêng.
+- Thư mục `assets/textbooks/` phục vụ tài nguyên tĩnh cho ứng dụng cục bộ; không đặt tài liệu mật, dữ liệu riêng tư hoặc khóa API tại đây.
 
-## Khai báo danh mục
+## Khai báo danh mục trong `assets/textbook-catalog.json`
 
-Sửa `assets/textbook-catalog.json`, thêm một phần tử cho mỗi sách vào mảng `books`. Ví dụ cấu trúc (chỉ thêm sau khi có tệp tương ứng):
+Mở `assets/textbook-catalog.json` và thêm từng đầu sách vào mảng `books` sau khi đã chép tệp tương ứng vào `assets/textbooks/`:
 
 ```json
 {
@@ -21,13 +21,13 @@ Sửa `assets/textbook-catalog.json`, thêm một phần tử cho mỗi sách v�
       "id": "toan-11-tap-1",
       "title": "Toán 11 — Tập 1",
       "authors": ["Tên tác giả"],
-      "year": "Năm xuất bản",
-      "pageCount": 200,
+      "year": "2025",
+      "pageCount": 140,
       "publisher": "Nhà xuất bản",
-      "category": "Khoa học và toán học",
+      "category": "Toán học",
       "level": "Lớp 11",
       "country": "Việt Nam",
-      "description": "Mô tả ngắn của sách.",
+      "description": "Mô tả ngắn nội dung sách.",
       "fileUrl": "/assets/textbooks/toan-11-tap-1.pdf",
       "coverUrl": "/assets/textbooks/covers/toan-11-tap-1.jpg"
     }
@@ -35,28 +35,10 @@ Sửa `assets/textbook-catalog.json`, thêm một phần tử cho mỗi sách v�
 }
 ```
 
-`id`, `title`, `fileUrl` bắt buộc; ID phải khác nhau. Các trường còn lại có thể để trống. `fileUrl` và `coverUrl` chỉ nhận đường dẫn bên trong `/assets/textbooks/`; không dùng URL website khác hoặc đường dẫn lên thư mục cha. Nếu không có bìa, giao diện dùng biểu tượng sách.
+- `id`, `title` và `fileUrl` là các trường bắt buộc; `id` không được trùng nhau.
+- `fileUrl` và `coverUrl` chỉ chấp nhận đường dẫn bên trong `/assets/textbooks/`; không dùng URL ngoài hoặc đường dẫn ngược thư mục (`..`). Nếu chưa có ảnh bìa, giao diện tự dùng biểu tượng sách mặc định.
 
-## Sử dụng
+## Sử dụng trong bàn soạn
 
-Mở **Nguồn → Thêm nguồn → Sách giáo khoa**. Tìm tên/tác giả, lọc chủ đề, trình độ hoặc quốc gia; bấm bìa để chọn một hay nhiều sách. Với PDF, sau khi chọn sách sẽ hiện ô **Trang dùng làm nguồn**, mặc định 1–20. Sửa thành khoảng trang cần dùng, ví dụ `25-27` hoặc `5, 8-12`; số trang tính theo thứ tự trang PDF, có thể khác số in trên sách. **Thêm vào nguồn** chỉ đọc các trang đã chọn vào đề đang mở. Mục chi tiết và nguồn đã nhập cho phép mở bản PDF đầy đủ. Không tự gọi AI khi mở thư viện.
-
-Cần tải lại trang sau khi bổ sung danh mục/tệp. Nếu chưa có sách hoặc không có kết quả phù hợp, giao diện hiển thị trạng thái trống rõ ràng.
-
-## Nhập lại bộ sưu tập O’Reilly
-
-Chạy ở thư mục dự án, với môi trường backend có `pypdf` và công cụ `pdftoppm` trong PATH:
-
-```powershell
-.\backend\.venv\Scripts\python.exe scripts/nhap_sach_oreilly.py --source D:\GITHUB\oreilly_books_collection
-```
-
-Script giữ nguyên tệp gốc, sao chép PDF và tạo bìa trang đầu, ghi metadata/danh mục và bảng phân loại. PDF/bìa nằm trong `assets/textbooks/oreilly/`, được Git bỏ qua; máy khác cần chạy lại lệnh hoặc nhận thư mục tệp riêng. Khởi động lại backend sau khi cập nhật mã và tải lại trang. Không gọi AI khi nhập bộ sưu tập hoặc đọc trang sách.
-
-## Ba SGK Toán cố định
-
-Đã bổ sung Toán 10, 11 và 12 — Tập 1, bộ Kết nối tri thức với cuộc sống, từ ba PDF người dùng cung cấp. Có thể lọc Chủ đề **Toán học phổ thông**, Trình độ **Lớp 10/11/12**. Xem chi tiết mở PDF đầy đủ; Tải PDF tải sách về máy.
-
-PDF và bìa được đóng kèm trong `assets/textbooks/sgk-toan-kntt/`, không phụ thuộc thư mục Downloads của máy gốc, không nằm trong quy tắc bỏ qua Git dành cho bộ O’Reilly. Khi triển khai hoặc chuyển bản web, cần mang cả thư mục này cùng `assets/textbook-catalog.json`; mọi máy truy cập cùng máy chủ sẽ dùng chung các sách. Chưa commit/push tự động.
-
-Ba PDF là bản scan ảnh (106, 133 và 103 trang tương ứng lớp 10, 11, 12). Xem/tải PDF hoạt động ngay; thêm trang làm nguồn sinh câu hỏi cần có lớp chữ qua OCR, bộ đọc hiện tại sẽ báo rõ khi trang chưa có chữ. Không suy ra năm xuất bản từ ngày tạo PDF.
+- Khi danh mục chưa có sách, giao diện hiển thị gợi ý chuyển sang **Bài SGK** (mục lục theo bài học) hoặc **Tải tệp lên** trực tiếp từ máy.
+- Khi đã khai báo sách vào `assets/textbook-catalog.json`, mở mục sách giáo khoa, chọn sách và chỉnh khoảng **Trang dùng làm nguồn** (ví dụ `10-25, 40`) trước khi bấm **Thêm vào nguồn**. Không tự gọi AI khi duyệt hoặc đọc trang sách.

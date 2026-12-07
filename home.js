@@ -103,29 +103,35 @@ function stripAccentForMatch(v) {
 export function parsePromptIntent(rawPrompt) {
   const text = String(rawPrompt || '').trim();
   const search = text.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+  const hoaSearch = search.replace(/\b(?:minh|chuyen|van|hang|bien|phan|tieu|so)\s+hoa\b/g, ' ');
   const subjectRules = [
-    [/\btoan\b/, 'Toán'],
-    [/\bngu\s*van\b|\bvan\s*hoc\b|\bdoc\s*hieu\b/, 'Ngữ văn'],
-    [/\btieng\s*viet\b/, 'Tiếng Việt'],
-    [/\btieng\s*anh\b|\benglish\b/, 'Tiếng Anh'],
-    [/\bvat\s*l[iy]\b/, 'Vật lí'],
-    [/\bhoa(?:\s*hoc)?\b/, 'Hoá học'],
-    [/\bsinh\s*hoc\b/, 'Sinh học'],
     [/\bkhoa\s*hoc\s*tu\s*nhien\b|\bkhtn\b/, 'Khoa học tự nhiên'],
+    [/\bkhoa\s*hoc\s*may\s*tinh\b/, 'Tin học'],
+    [/\bgiao\s*duc\s*kinh\s*te\s*(?:va\s*)?phap\s*luat\b|\bkinh\s*te\s*(?:va\s*)?phap\s*luat\b|\bgdktpl\b|\bktpl\b/, 'Giáo dục kinh tế và pháp luật'],
+    [/\blich\s*su\s*(?:va|&)\s*dia\s*l[iy]\b/, 'Lịch sử và Địa lí'],
+    [/\bcong\s*nghe\b/, 'Công nghệ'],
+    [/\bsinh\s*hoc\b/, 'Sinh học'],
     [/\blich\s*su\b/, 'Lịch sử'],
     [/\bdia\s*l[iy]\b/, 'Địa lí'],
     [/\btin\s*hoc\b/, 'Tin học'],
+    [/\bvat\s*l[iy]\b/, 'Vật lí'],
+    [/\btieng\s*anh\b|\benglish\b/, 'Tiếng Anh'],
+    [/\btieng\s*viet\b/, 'Tiếng Việt'],
+    [/\bngu\s*van\b|\bvan\s*hoc\b/, 'Ngữ văn'],
     [/\bgdcd\b|\bgiao\s*duc\s*cong\s*dan\b/, 'GDCD'],
+    [/\bhoa\s*hoc\b|\bmon\s+hoa\b|\bhoa\s*(?:lop\s*)?(?:1[0-2]|[89])\b/, 'Hoá học', true],
+    [/\btoan\b/, 'Toán'],
+    [/\bdoc\s*hieu\b/, 'Ngữ văn'],
   ];
   let subject = 'Toán';
-  for (const [re, name] of subjectRules) {
-    if (re.test(search)) {
+  for (const [re, name, useHoaSearch] of subjectRules) {
+    if (re.test(useHoaSearch ? hoaSearch : search)) {
       subject = name;
       break;
     }
   }
   const gradeMatch = search.match(/\b(?:lop|khoi)\s*(1[0-2]|[1-9])\b/)
-    || search.match(/\b(?:toan|van|anh|viet|li|ly|hoa|sinh|su|dia|tin|hoc)\s*(1[0-2]|[1-9])\b/);
+    || hoaSearch.match(/\b(?:khoa\s*hoc\s*tu\s*nhien|khtn|khoa\s*hoc\s*may\s*tinh|giao\s*duc\s*kinh\s*te\s*(?:va\s*)?phap\s*luat|kinh\s*te\s*(?:va\s*)?phap\s*luat|gdktpl|ktpl|lich\s*su\s*(?:va|&)\s*dia\s*l[iy]|cong\s*nghe|giao\s*duc\s*cong\s*dan|gdcd|ngu\s*van|van\s*hoc|tieng\s*viet|tieng\s*anh|english|vat\s*l[iy]|hoa\s*hoc|sinh\s*hoc|lich\s*su|dia\s*l[iy]|tin\s*hoc|toan|van|anh|viet|li|ly|hoa|sinh|su|dia|tin)\s*(1[0-2]|[1-9])\b/);
   const grade = gradeMatch ? gradeMatch[1] : '10';
   const multiMatch = text.match(/(?:b[oộ]|chi[eế]n\s*d[iị]ch|chu[oỗ]i|lo[aạ]t|t[aạ]o|so[aạ]n)\s+(\d{1,2})\s+đ[eề]/i);
   const parsedCount = multiMatch ? Number(multiMatch[1]) : 0;
@@ -1079,7 +1085,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
             <div class="home-workshop-actions">
               <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Mở bộ đề mẫu các môn</button>
-              <button type="button" class="tiny-btn" data-command-palette-trigger>Bảng lệnh (Ctrl+K)</button>
             </div>
           </div>
         </section>

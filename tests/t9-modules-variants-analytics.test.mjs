@@ -19,7 +19,7 @@ const FIXTURE_PATH = path.join(ROOT, 'tests', 'fixtures', 'qa-25-bugs.json');
 const EIGHT_ROOT_MODULES = [
   'assistant-sources.js',
   'citation-context.js',
-  'notebook-search.js',
+  'exam-rooms.js',
   'home.js',
   'lesson-picker.js',
   'sketch-board.js',
@@ -206,7 +206,7 @@ test('t9 · mvp-server.mjs phục vụ đủ 8 root ES module với text/javascr
       }
     });
     await page.goto(base, {waitUntil: 'domcontentloaded'});
-    await page.waitForFunction(() => Boolean(document.querySelector('[data-unified-header="1"]')), {timeout: 15000});
+    await page.waitForFunction(() => Boolean(document.querySelector('header.top')), {timeout: 15000});
     await page.waitForTimeout(400);
     const bodyText = await page.locator('body').innerText();
     assert.ok(!bodyText.includes('Chưa tải được bàn soạn'), 'Không được hiện màn hình lỗi module');

@@ -13,9 +13,11 @@ export function createSketchHistory(){
 }
 
 export function openSketchBoard(context) {
- const selected=context.qget(context.getSelected());
- if(!selected){context.toast('Thêm hoặc chọn một câu để chèn hình.');return;}
- const examId=context.exam().id,questionId=selected.id,version=selected.v;
+ const originExam=context?.exam?.();
+ if(!originExam){context?.toast?.('Chọn hoặc tạo đề trước khi vẽ phác.');return false;}
+ const selected=context?.qget?.(context?.getSelected?.());
+ if(!selected){context?.toast?.('Thêm hoặc chọn một câu để chèn hình.');return false;}
+ const examId=originExam.id,questionId=selected.id,version=selected.v;
  context.modal('Vẽ phác cho câu hỏi',`
   <form id="sketch-board" class="sketch-board">
    <div class="sketch-tools">
@@ -95,26 +97,43 @@ export function openSketchBoard(context) {
   schedulePaint();
  }
  const pointAt=event=>{
+  if(!Number.isFinite(event?.clientX)||!Number.isFinite(event?.clientY))return null;
   const rect=canvas.getBoundingClientRect();
+  const cl=Number(canvas.clientLeft)||0,ct=Number(canvas.clientTop)||0;
+  const w=(Number(rect.width)||0)-cl*2,h=(Number(rect.height)||0)-ct*2;
+  if(!(w>0)||!(h>0))return null;
   return {
-   x:Math.max(0,Math.min(canvas.width,(event.clientX-rect.left)*canvas.width/rect.width)),
-   y:Math.max(0,Math.min(canvas.height,(event.clientY-rect.top)*canvas.height/rect.height)),
+   x:Math.max(0,Math.min(canvas.width,(event.clientX-rect.left-cl)*canvas.width/w)),
+   y:Math.max(0,Math.min(canvas.height,(event.clientY-rect.top-ct)*canvas.height/h)),
   };
  };
  canvas.addEventListener('pointerdown',event=>{
   if(event.button!==0||pointerId!==null)return;
+  const point=pointAt(event);
+  if(!point)return;
   event.preventDefault();
   canvas.focus();
   showCursor=false;
   pointerId=event.pointerId;
-  canvas.setPointerCapture(pointerId);
-  start(pointAt(event));
+  try{canvas.setPointerCapture(pointerId);}catch{}
+  start(point);
  });
  canvas.addEventListener('pointermove',event=>{
-  if(event.pointerId===pointerId)append(pointAt(event));
+  if(event.pointerId!==pointerId)return;
+  const point=pointAt(event);
+  if(point)append(point);
  });
  canvas.addEventListener('pointerup',event=>{
-  if(event.pointerId===pointerId)append(pointAt(event));
+  if(event.pointerId!==pointerId)return;
+  const point=pointAt(event);
+  if(point)append(point);
+  pointerId=null;
+  active=null;
+ });
+ canvas.addEventListener('pointercancel',event=>{
+  if(event.pointerId!==pointerId)return;
+  pointerId=null;
+  active=null;
  });
  canvas.addEventListener('lostpointercapture',()=>{pointerId=null;active=null;});
  canvas.addEventListener('focus',()=>{showCursor=canvas.matches(':focus-visible');schedulePaint();});
@@ -151,6 +170,20 @@ export function openSketchBoard(context) {
   schedulePaint();
  });
  const dlg=document.querySelector('#dialog');
+ let dialogObserver=null;
+ const cleanup=()=>{
+  if(frame!==null){
+   cancelAnimationFrame(frame);
+   frame=null;
+  }
+  pointerId=null;
+  active=null;
+  dlg?.removeEventListener('cancel',onCancel);
+  dlg?.removeEventListener('close',cleanup);
+  window.removeEventListener('keydown',onWindowEsc,true);
+  dialogObserver?.disconnect();
+  dialogObserver=null;
+ };
  const showDiscardGuard=event=>{
   if(strokes.length&&!allowDiscardClose){
    event.preventDefault();
@@ -162,49 +195,63 @@ export function openSketchBoard(context) {
   return false;
  };
  const onCancel=event=>{
+  if(!dlg?.contains(form)){
+   cleanup();
+   return;
+  }
   showDiscardGuard(event);
  };
  const onWindowEsc=event=>{
-  if(event.key!=='Escape'||!dlg?.open||!dlg.contains(form))return;
+  if(event.key!=='Escape')return;
+  if(!dlg?.contains(form)){
+   cleanup();
+   return;
+  }
+  if(!dlg.open)return;
   if(showDiscardGuard(event))return;
   event.preventDefault();
   event.stopPropagation();
   dlg.close();
  };
  dlg?.addEventListener('cancel',onCancel);
+ dlg?.addEventListener('close',cleanup);
  window.addEventListener('keydown',onWindowEsc,true);
+ if(typeof MutationObserver==='function'&&dlg){
+  dialogObserver=new MutationObserver(()=>{
+   if(!dlg.contains(form))cleanup();
+  });
+  dialogObserver.observe(dlg,{childList:true,subtree:true});
+ }
  keepBtn?.addEventListener('click',()=>{
   confirmBar.hidden=true;
   canvas.focus();
  });
  discardBtn?.addEventListener('click',()=>{
   allowDiscardClose=true;
-  dlg?.removeEventListener('cancel',onCancel);
-  window.removeEventListener('keydown',onWindowEsc,true);
+  cleanup();
   dlg?.close();
  });
  form.addEventListener('keydown',event=>{
+  const inTextField=event.target?.matches?.('input, textarea, select')||event.target?.isContentEditable;
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){
+   if(inTextField)return;
    event.preventDefault();
    if(event.shiftKey)redoBtn.click();
    else undo.click();
   }else if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='y'){
+   if(inTextField)return;
    event.preventDefault();
    redoBtn.click();
   }else if(event.key==='Escape'){
    if(showDiscardGuard(event))return;
   }
  });
- dlg?.addEventListener('close',()=>{
-  dlg.removeEventListener('cancel',onCancel);
-  window.removeEventListener('keydown',onWindowEsc,true);
- },{once:true});
  form.addEventListener('submit',event=>{
   event.preventDefault();
   event.stopPropagation();
   if(!strokes.length)return;
-  const current=context.exam(),question=context.qget(questionId);
-  if(current.id!==examId||question?.v!==version||document.querySelector('.paper.ai-writing')){
+  const current=context.exam?.(),question=context.qget?.(questionId);
+  if(!current||current.id!==examId||question?.v!==version||document.querySelector('.paper.ai-writing')){
    status.textContent='Câu đang chỉnh đã thay đổi. Mở lại bảng vẽ từ câu cần chèn.';
    return;
   }
@@ -219,11 +266,21 @@ export function openSketchBoard(context) {
   top=Math.max(0,Math.floor(top-margin));
   right=Math.min(canvas.width,Math.ceil(right+margin));
   bottom=Math.min(canvas.height,Math.ceil(bottom+margin));
-  cropped.width=right-left;
-  cropped.height=bottom-top;
-  cropped.getContext('2d').drawImage(canvas,left,top,cropped.width,cropped.height,0,0,cropped.width,cropped.height);
+  cropped.width=Math.max(1,right-left);
+  cropped.height=Math.max(1,bottom-top);
+  const croppedCtx=cropped.getContext('2d');
+  if(!croppedCtx){
+   status.textContent='Không tạo được ảnh từ bảng vẽ. Vui lòng thử lại.';
+   return;
+  }
+  croppedCtx.drawImage(canvas,left,top,cropped.width,cropped.height,0,0,cropped.width,cropped.height);
   const data=cropped.toDataURL('image/png'),caption=form.elements.caption.value.trim()||'Hình vẽ phác';
+  if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/i.test(data)){
+   status.textContent='Dữ liệu hình vẽ PNG chưa hợp lệ. Vui lòng vẽ lại nét rồi thử lại.';
+   return;
+  }
   allowDiscardClose=true;
+  cleanup();
   context.change('Chèn hình vẽ phác vào câu',()=>{
    (question.images??=[]).push({id:uid(),data,caption});
    touch(question);

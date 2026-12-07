@@ -18,8 +18,8 @@ export function mountPaperText(context){
   const span=document.createElement('span');span.className='paper-editable-text';span.dataset.paperText=key;span.contentEditable='plaintext-only';span.setAttribute('role','textbox');span.setAttribute('aria-label','Sửa chữ trên giấy');span.textContent=exam.paperTextOverrides?.[key]??text.textContent;
   Object.assign(span.style,exam.documentTypography||{});
   text.replaceWith(span);
-  span.addEventListener('blur',()=>{const value=span.textContent.normalize('NFC');if(value===(context.exam().paperTextOverrides?.[key]??text.textContent))return;context.change('Sửa chữ trên giấy',e=>{if(field)e[field]=value;(e.paperTextOverrides??={})[key]=value;},{renderPage:false});document.dispatchEvent(new Event('editor-content-changed'));});
-  span.addEventListener('keydown',event=>{if(event.key==='Escape'){span.textContent=context.exam().paperTextOverrides?.[key]??text.textContent;span.blur();}});
+  span.addEventListener('blur',()=>{const value=span.textContent.normalize('NFC');const previous=(context.exam().paperTextOverrides?.[key]??text.textContent).normalize('NFC');if(value===previous)return;context.change('Sửa chữ trên giấy',e=>{if(field)e[field]=value;(e.paperTextOverrides??={})[key]=value;},{renderPage:false});document.dispatchEvent(new Event('editor-content-changed'));});
+  span.addEventListener('keydown',event=>{if(event.key==='Escape'){span.textContent=(context.exam().paperTextOverrides?.[key]??text.textContent).normalize('NFC');span.blur();}});
  }
 }
 
@@ -34,21 +34,24 @@ export function mountInstructionMath(paper){
  preview.setAttribute('role','button');
  preview.setAttribute('aria-label','Sửa hướng dẫn làm bài');
  preview.title='Bấm để sửa hướng dẫn làm bài';
- input.after(preview);
  const resize=()=>document.dispatchEvent(new Event('editor-content-changed'));
  const show=()=>{
   const hasMath=mathParts(input.value).some(part=>part.latex);
   preview.hidden=!hasMath;
   input.hidden=hasMath;
   if(hasMath){
+   if(!preview.isConnected)input.after(preview);
    preview.innerHTML=richTextHTML(input.value,{normalize:false});
    preview.style.cssText=input.style.cssText;
    preview.style.removeProperty('height');
+  }else if(preview.isConnected){
+   preview.remove();
   }
   resize();
  };
  const edit=()=>{
   if(input.disabled)return;
+  if(preview.isConnected)preview.remove();
   preview.hidden=true;
   input.hidden=false;
   input.style.height='auto';

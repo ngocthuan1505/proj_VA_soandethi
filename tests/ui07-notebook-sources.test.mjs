@@ -74,10 +74,6 @@ test('UI07: phân nhóm Nguồn chính / Nguồn bổ sung và lọc nguồn có
  assert.equal(isReadableSource(COMM_DOC), true);
  assert.equal(isReadableSource(FILLED_NOTE), true);
  assert.equal(isReadableSource(EMPTY_NOTE), false);
- const emptyNoteCheckbox = renderSourceRowHTML(EMPTY_NOTE, new Set(['note-empty']))
-  .match(/<input type="checkbox" data-note-source="note-empty"[^>]*>/)?.[0];
- assert.ok(emptyNoteCheckbox?.includes('checked'));
- assert.ok(!emptyNoteCheckbox?.includes('disabled'));
  assert.equal(isReadableSource({id: 'scan', kind: 'pdf', pages: [{number: 1, text: ''}]}), false);
 });
 

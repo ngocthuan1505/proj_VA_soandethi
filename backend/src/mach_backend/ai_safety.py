@@ -6,10 +6,13 @@ import html
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+
+import anyio
 
 from mach_backend.ai_contract import AIError
 
@@ -374,3 +377,23 @@ class CostTracker:
         self.session_spent_usd += cost_usd
         self.total_spent_usd += cost_usd
         return cost_usd
+
+
+@asynccontextmanager
+async def _open_shielded_stream(
+    client: Any, method: str, url: str, **kwargs: Any
+) -> AsyncGenerator[Any]:
+    """Mở HTTPX stream và luôn đóng kết nối an toàn dưới anyio.CancelScope(shield=True)."""
+    cm = client.stream(method, url, **kwargs)
+    response = await cm.__aenter__()
+    suppress = False
+    try:
+        yield response
+    except BaseException as exc:
+        with anyio.CancelScope(shield=True):
+            suppress = bool(await cm.__aexit__(type(exc), exc, exc.__traceback__))
+        if not suppress:
+            raise
+    else:
+        with anyio.CancelScope(shield=True):
+            await cm.__aexit__(None, None, None)

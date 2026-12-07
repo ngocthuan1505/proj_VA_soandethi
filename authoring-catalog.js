@@ -1,4 +1,4 @@
-import {EXTRA_SUBJECTS,CURRICULUM_CATALOG,CATALOG_SOURCES} from './curriculum-catalog.js';
+import {EXTRA_SUBJECTS,CURRICULUM_CATALOG,CATALOG_SOURCES,gradesOf} from './curriculum-catalog.js';
 import {NOTATION_CATALOG} from './notation-catalog.js';
 export {CATALOG_SOURCES};
 export const SUBJECTS=[{id:'math',name:'Toán',symbol:'ƒ',hint:'Biểu thức, hệ và hình học'},{id:'physics',name:'Vật lí',symbol:'Ω',hint:'Đại lượng, đơn vị, công thức'},{id:'chemistry',name:'Hoá học',symbol:'H₂',hint:'Chất, ion và phản ứng'},{id:'biology',name:'Sinh học',symbol:'Aa',hint:'Di truyền và tế bào'},{id:'literature',name:'Ngữ văn',symbol:'“',hint:'Ngữ liệu, câu hỏi và dẫn nguồn'},{id:'english',name:'Tiếng Anh',symbol:'En',hint:'Đoạn đọc và bài điền từ'},...EXTRA_SUBJECTS];
@@ -37,9 +37,45 @@ export const CATALOG=[
  {id:'english-reading',subject:'english',title:'Đọc hiểu tiếng Anh',tags:['reading','comprehension'],kind:'english-reading'}
 ];
 export const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
-export function subjectId(name){const p=normalize(name).trim();const exact=SUBJECTS.find(s=>normalize(s.id)===p||normalize(s.name)===p);if(exact)return exact.id;const aliases=[['science',/khoa hoc|khtn|tu nhien/],['geography',/dia li|dia ly|geography/],['informatics',/tin hoc|informatics/],['technology',/cong nghe|technology/],['economics',/kinh te|tai chinh|ktpl|economics/],['history',/lich su|history/],['civics',/dao duc|gdcd|cong dan/],['music',/am nhac|music/],['art',/mi thuat|my thuat|art/],['pe',/the chat|the duc/],['defence',/quoc phong|gdqp|an ninh/],['experience',/trai nghiem|huong nghiep/],['languages',/ngoai ngu|tieng phap|tieng trung|tieng nhat|tieng han|tieng duc|tieng nga/],['chemistry',/hoa/],['physics',/vat|physics/],['biology',/sinh|biology/],['literature',/van|tieng viet|literature/],['english',/anh|english/]];return aliases.find(([,re])=>re.test(p))?.[0]||'math';}
+export function subjectId(name){
+ const p=normalize(name).replace(/\s+/g,' ').trim();
+ const exact=SUBJECTS.find(s=>normalize(s.id)===p||normalize(s.name)===p);
+ if(exact)return exact.id;
+ const cleaned=p.replace(/\b(?:minh\s+hoa|chuyen\s+hoa|van\s+hoa|tuyen\s+sinh|hoc\s+sinh|sinh\s+hoat|nhan\s+vat|dong\s+vat|thuc\s+vat)\b/g,' ');
+ const aliases=[
+  ['informatics',/\b(?:khoa\s+hoc\s+may\s+tinh|tin\s+hoc|informatics)\b/],
+  ['science',/\b(?:khoa\s+hoc\s+tu\s+nhien|khoa\s+hoc|khtn|tu\s+nhien)\b/],
+  ['geography',/\b(?:dia\s+l[iy]|geography)\b/],
+  ['technology',/\b(?:cong\s+nghe|technology)\b/],
+  ['economics',/\b(?:kinh\s+te|tai\s+chinh|ktpl|gdkt\s*&?\s*pl|economics)\b/],
+  ['history',/\b(?:lich\s+su|history)\b/],
+  ['civics',/\b(?:dao\s+duc|gdcd|cong\s+dan)\b/],
+  ['music',/\b(?:am\s+nhac|music)\b/],
+  ['art',/\b(?:m[iy]\s+thuat|art)\b/],
+  ['pe',/\b(?:the\s+chat|the\s+duc)\b/],
+  ['defence',/\b(?:quoc\s+phong|gdqp|an\s+ninh)\b/],
+  ['experience',/\b(?:trai\s+nghiem|huong\s+nghiep)\b/],
+  ['languages',/\b(?:ngoai\s+ngu|tieng\s+phap|tieng\s+trung|tieng\s+nhat|tieng\s+han|tieng\s+duc|tieng\s+nga)\b/],
+  ['chemistry',/\b(?:hoa\s+hoc|hoa)\b/],
+  ['physics',/\b(?:vat\s+l[iy]|physics)\b/],
+  ['biology',/\b(?:sinh\s+hoc|sinh)\b/],
+  ['literature',/\b(?:ngu\s+van|van\s+hoc|tieng\s+viet|van|literature)\b/],
+  ['english',/\b(?:tieng\s+anh|anh|english)\b/],
+  ['math',/\b(?:toan\s+hoc|toan|math)\b/],
+ ];
+ return aliases.find(([,re])=>re.test(cleaned))?.[0]||'math';
+}
 export function gradeLabel(t){if(t.gradeBasis==='tool')return 'Công cụ mọi lớp';const g=t.grades||[];const runs=[];for(let i=0;i<g.length;i++){const start=g[i];while(g[i+1]===g[i]+1)i++;runs.push(g[i]>start?`${start}–${g[i]}`:String(start));}return 'Lớp '+runs.join(', ');}
-export function searchCatalog(subject,query='',filters={}){const words=normalize(query).trim().split(/\s+/).filter(Boolean),members=SUBJECTS.find(s=>s.id===subject)?.members||[subject],grade=Number(filters.grade);return CATALOG.filter(t=>(!subject||members.includes(t.subject))&&(!grade||t.grades.some(g=>filters.includeEarlier?g<=grade:g===grade))&&(!filters.topic||t.topic===filters.topic)&&(!filters.type||t.type===filters.type)&&words.every(w=>normalize([t.title,...t.tags,t.latex||'',t.note,t.topic,SUBJECTS.find(s=>s.id===t.subject)?.name].join(' ')).includes(w)));}
+export function searchCatalog(subject,query='',filters={}){
+ const words=normalize(query).trim().split(/\s+/).filter(Boolean);
+ const members=SUBJECTS.find(s=>s.id===subject)?.members||[subject];
+ const rawGrade=filters?.grade;
+ const hasGradeFilter=rawGrade!==undefined&&rawGrade!==null&&rawGrade!==false&&String(rawGrade).trim()!=='';
+ const parsedGrades=hasGradeFilter?gradesOf(rawGrade):[];
+ if(hasGradeFilter&&!parsedGrades.length)return [];
+ const topicFilter=filters?.topic?String(filters.topic).normalize('NFC'):'';
+ return CATALOG.filter(t=>(!subject||members.includes(t.subject))&&(!hasGradeFilter||t.grades.some(g=>parsedGrades.some(target=>filters.includeEarlier?g<=target:g===target)))&&(!topicFilter||String(t.topic||'').normalize('NFC')===topicFilter)&&(!filters.type||t.type===filters.type)&&words.every(w=>normalize([t.title,...t.tags,t.latex||'',t.note,t.topic,SUBJECTS.find(s=>s.id===t.subject)?.name].join(' ')).includes(w)));
+}
 export function buildLatex(kind,v,pattern=''){const x=k=>String(v[k]??'').trim();switch(kind){case 'pattern':return pattern.replace(/\[\[(\w+)\]\]/g,(_,key)=>x(key));case 'fraction':return `\\frac{${x('numerator')}}{${x('denominator')}}`;case 'root':return `\\sqrt{${x('radicand')}}`;case 'nth-root':return `\\sqrt[${x('degree')}]{${x('radicand')}}`;case 'power':return `{${x('base')}}^{${x('exponent')}}`;case 'system':return '\\begin{cases}'+[x('row1'),x('row2'),x('row3')].filter(Boolean).join('\\\\')+'\\end{cases}';case 'reaction':case 'equilibrium':return '\\ce{'+x('reactants')+(kind==='reaction'?' ->':' <=>')+(x('condition')?'['+x('condition')+']':'')+' '+x('products')+'}';case 'substance':return '\\ce{'+x('substance')+'}';default:return '';}}
 // Only infer builders when the entire expression has a recognized structure. Advanced content remains intact.
 export function inferBuilder(latex){const system=String(latex).match(/^\\begin\{cases\}([\s\S]*)\\end\{cases\}$/);if(system){const rows=system[1].split(/\\\\/).map(s=>s.replace(/&/g,'').trim());if(rows.length<=3)return {id:'system',values:Object.fromEntries(rows.map((r,i)=>['row'+(i+1),r]))};}const chem=String(latex).match(/^\\ce\{([^{}]*)\}$/);if(chem){const m=chem[1].match(/^(.*?)\s*(->|<=>)(?:\[([^\]]*)\])?\s*(.*?)$/);return m?{id:m[2]==='->'?'reaction':'equilibrium',values:{reactants:m[1],products:m[4],condition:m[3]||''}}:{id:'substance',values:{substance:chem[1]}};}return null;}

@@ -68,7 +68,7 @@ class TeamAccounts:
             db.close()
 
     def provision_developer(self, password: str | None = None):
-        """Giữ tài khoản quản trị đã lưu; chỉ đổi mật khẩu khi được cung cấp chủ động."""
+        """Cấp quyền quản trị khi mật khẩu được cung cấp riêng lúc khởi động."""
         if password is not None and not 10 <= len(password) <= 200:
             raise RuntimeError("Mật khẩu quản trị máy chủ cần từ 10 đến 200 ký tự.")
         with self.connect() as db:
@@ -76,9 +76,7 @@ class TeamAccounts:
             row = db.execute("SELECT id,salt,password FROM users WHERE email='dev_test'").fetchone()
             if password is None:
                 if row:
-                    db.execute("UPDATE users SET role='admin' WHERE id=?", (row["id"],))
-                    db.execute("UPDATE users SET role='member' WHERE email!='dev_test'")
-                    db.execute("UPDATE invites SET role='member'")
+                    raise RuntimeError("Hãy đặt MACH_TEAM_ADMIN_PASSWORD để mở máy chủ dùng chung.")
                 return
             db.execute("UPDATE users SET role='member' WHERE email!='dev_test'")
             if row:

@@ -1,6 +1,9 @@
 """Ngân sách dùng chung và báo cáo kiểm đúng bản đề của một tác vụ PoC."""
 
+import math
+import re
 import time
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
@@ -96,7 +99,13 @@ class ExtendedRunPolicy(ContractModel):
 
 class CallBudget:
     def __init__(self, max_calls=24, seconds=900):
-        if type(max_calls) is not int or not 1 <= max_calls <= 64 or not 0 < seconds <= 900:
+        if (
+            type(max_calls) is not int
+            or not 1 <= max_calls <= 64
+            or type(seconds) not in (int, float)
+            or not math.isfinite(seconds)
+            or not 0 < seconds <= 900
+        ):
             raise ValueError("Ngân sách gọi AI hoặc thời gian không hợp lệ.")
         self.max_calls, self.seconds, self.calls = max_calls, seconds, 0
         self.started = time.monotonic()
@@ -120,6 +129,7 @@ class ExtendedCallBudget(CallBudget):
             type(max_calls) is not int
             or not 1 <= max_calls <= 240
             or type(seconds) not in (int, float)
+            or not math.isfinite(seconds)
             or not 0 < seconds <= 7200
         ):
             raise ValueError("Ngân sách gọi AI mở rộng hoặc thời gian không hợp lệ.")
@@ -127,6 +137,8 @@ class ExtendedCallBudget(CallBudget):
         self.started = time.monotonic()
 
     def near_deadline(self, reserve_seconds: float = 15.0) -> bool:
+        if type(reserve_seconds) not in (int, float) or not math.isfinite(reserve_seconds):
+            raise ValueError("Thời gian dự trữ không hợp lệ.")
         if self.calls >= self.max_calls:
             return True
         return (self.seconds - (time.monotonic() - self.started)) <= reserve_seconds
@@ -208,25 +220,49 @@ class CandidateChecks:
         }
 
 
+_CANDIDATE_HASH_RE = re.compile(r"^[a-f0-9]{64}$")
+
+
 def report_from_trace(events):
+    if not isinstance(events, Iterable) or isinstance(events, (str, bytes, Mapping)):
+        return {}
+    safe_events = [e for e in events if isinstance(e, Mapping)]
     start = next(
         (
             i
-            for i in range(len(events) - 1, -1, -1)
-            if events[i].get("event") == "tool_call" and events[i].get("tool") == "check_exam"
+            for i in range(len(safe_events) - 1, -1, -1)
+            if safe_events[i].get("event") == "tool_call"
+            and safe_events[i].get("tool") == "check_exam"
         ),
         None,
     )
     if start is None:
         return {}
-    current = events[start + 1 :]
+    current = safe_events[start + 1 :]
     complete = next((e for e in reversed(current) if e.get("event") == "generation_result"), None)
     if complete:
-        return complete
+        return dict(complete)
+    errors: list[Any] = []
+    for e in current:
+        if e.get("event") == "blind_content_check":
+            raw_errors = e.get("errors")
+            if isinstance(raw_errors, (list, tuple)):
+                errors.extend(raw_errors)
     rows = [e for e in current if e.get("event") == "check_report"]
-    if not rows:
-        return {"generationAttempt": events[start].get("generationAttempt")}
-    candidate = rows[-1]["candidateHash"]
+    candidate = next(
+        (
+            str(row.get("candidateHash"))
+            for row in reversed(rows)
+            if isinstance(row.get("candidateHash"), str)
+            and _CANDIDATE_HASH_RE.fullmatch(row["candidateHash"])
+        ),
+        None,
+    )
+    if not rows or candidate is None:
+        base: dict[str, Any] = {"generationAttempt": safe_events[start].get("generationAttempt")}
+        if errors:
+            base["errors"] = errors
+        return base
     checks = {
         name: CheckReport(toolName=name, candidateHash=candidate, status="UNKNOWN").model_dump(
             mode="json"
@@ -235,20 +271,22 @@ def report_from_trace(events):
     }
     for row in rows:
         if row.get("candidateHash") == candidate and row.get("toolName") in checks:
-            checks[row["toolName"]].update(
-                {k: row[k] for k in CheckReport.model_fields if k in row}
-            )
-    errors = [
-        error
-        for e in current
-        if e.get("event") == "blind_content_check"
-        for error in e.get("errors", [])
-    ]
+            tool_name = str(row["toolName"])
+            updated = {
+                **checks[tool_name],
+                **{k: row[k] for k in CheckReport.model_fields if k in row},
+            }
+            if isinstance(updated.get("findings"), list):
+                updated["findings"] = tuple(updated["findings"])
+            try:
+                checks[tool_name] = CheckReport.model_validate(updated).model_dump(mode="json")
+            except Exception:
+                continue
     missing = [name for name, row in checks.items() if row["status"] == "UNKNOWN"]
     if missing:
         errors.append({"code": "check_not_completed", "checks": missing})
     return {
-        "generationAttempt": events[start].get("generationAttempt"),
+        "generationAttempt": safe_events[start].get("generationAttempt"),
         "candidateHash": candidate,
         "checks": list(checks.values()),
         "errors": errors,

@@ -16,6 +16,7 @@ import httpx
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_router import structured_tool_request, structured_tool_response
 from mach_backend.ai_safety import (
+    _open_shielded_stream,
     extract_api_key_token,
     redact_secrets,
     sanitize_json_latex_escapes,
@@ -602,7 +603,8 @@ class GeminiModel:
         )
         try:
             data = bytearray()
-            async with self.client.stream(
+            async with _open_shielded_stream(
+                self.client,
                 "POST",
                 endpoint,
                 json=payload,
@@ -677,6 +679,10 @@ class GeminiModel:
             self.log.write(response_file, _redact_log(raw, self.key_pool.keys))
             if is_vertex:
                 candidates_resp = raw.get("candidates", [])
+                if not isinstance(candidates_resp, list) or any(
+                    not isinstance(c, dict) for c in candidates_resp
+                ):
+                    raise AIError("invalid_response", "Danh sách phản hồi Gemini không hợp lệ.")
                 if not candidates_resp or candidates_resp[0].get("finishReason") not in {
                     "STOP",
                     None,
@@ -686,12 +692,18 @@ class GeminiModel:
                         "incomplete_response",
                         "Vertex AI Express chưa hoàn tất phản hồi.",
                     )
+                cand_content = candidates_resp[0].get("content")
+                parts = cand_content.get("parts") if isinstance(cand_content, dict) else []
+                if not isinstance(parts, list):
+                    parts = []
                 raw_text = "".join(
                     str(p.get("text", ""))
-                    for p in candidates_resp[0].get("content", {}).get("parts", [])
+                    for p in parts
                     if isinstance(p, dict) and not p.get("thought") and "text" in p
                 )
                 content = sanitize_json_latex_escapes(raw_text)
+                if not content.strip():
+                    raise AIError("provider_empty_response", "Gemini chưa trả nội dung.")
                 self.log.emit(
                     "model_end",
                     modelCall=index,
@@ -916,7 +928,8 @@ class GeminiModel:
                 full_parts: list[str] = []
                 usage: dict[str, Any] = {}
                 try:
-                    async with self.client.stream(
+                    async with _open_shielded_stream(
+                        self.client,
                         "POST",
                         endpoint,
                         json=payload,
@@ -957,21 +970,39 @@ class GeminiModel:
                                 chunk = json.loads(data_part)
                             except ValueError:
                                 continue
+                            if not isinstance(chunk, dict):
+                                continue
                             if isinstance(chunk.get("usageMetadata"), dict):
                                 usage = chunk["usageMetadata"]
-                            cands = chunk.get("candidates", [])
-                            if not cands:
+                            cands = chunk.get("candidates")
+                            if not isinstance(cands, list) or not cands:
                                 continue
-                            parts = cands[0].get("content", {}).get("parts", [])
-                            delta_text = "".join(
-                                str(p.get("text", ""))
-                                for p in parts
-                                if isinstance(p, dict) and not p.get("thought") and "text" in p
-                            )
-                            if delta_text:
-                                safe_delta = str(redact_secrets(delta_text, self.key_pool.keys))
-                                full_parts.append(safe_delta)
-                                yield {"type": "delta", "text": safe_delta}
+                            cand0 = cands[0]
+                            if not isinstance(cand0, dict):
+                                continue
+                            content = cand0.get("content")
+                            if isinstance(content, dict):
+                                parts = content.get("parts")
+                                if isinstance(parts, list):
+                                    delta_text = "".join(
+                                        str(p.get("text", ""))
+                                        for p in parts
+                                        if isinstance(p, dict)
+                                        and not p.get("thought")
+                                        and "text" in p
+                                    )
+                                    if delta_text:
+                                        safe_delta = str(
+                                            redact_secrets(delta_text, self.key_pool.keys)
+                                        )
+                                        full_parts.append(safe_delta)
+                                        yield {"type": "delta", "text": safe_delta}
+                            finish_reason = cand0.get("finishReason")
+                            if finish_reason not in {None, "", "STOP", "stop", "tool_calls"}:
+                                raise AIError(
+                                    "incomplete_response",
+                                    "Gemini chưa hoàn tất phản hồi.",
+                                )
                         if not any(part.strip() for part in full_parts):
                             raise AIError("provider_empty_response", "Gemini chưa trả nội dung.")
                         yield {

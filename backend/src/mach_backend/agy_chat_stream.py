@@ -4,6 +4,8 @@ import asyncio
 import json
 import re
 
+import anyio
+
 
 def partial_chat_message(raw: str) -> str:
     text = re.sub(r"^```(?:json)?\s*", "", raw.lstrip())
@@ -92,6 +94,7 @@ async def stream_agy_chat(call, body, sanitize, *, heartbeat_seconds=10.0):
                 sent = public_text
         yield {"type": "result", "response": await task, "sent": sent}
     finally:
-        if not task.done():
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        with anyio.CancelScope(shield=True):
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

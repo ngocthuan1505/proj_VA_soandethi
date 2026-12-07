@@ -13,10 +13,20 @@ export const AI_PROVIDERS=Object.keys(PROVIDER_INFO);
 // Do not infer an upstream status/quota error or include raw provider payloads/keys.
 export function describeAIError(message,config,path){
  const text=String(message||'Mình chưa hoàn tất được tác vụ.');
- if(!/^Mình chưa (?:hoàn tất|thực hiện) được tác vụ/.test(text)||!/^\/api\/(?:ai|assistant)\//.test(path))return text;
- const task=/\/(?:check)$/.test(path)?'check':/\/(?:chat|patch)$/.test(path)?'patch':'generate';
- const describe=key=>{const provider=config?.routes?.[key],entry=config?.[provider];return provider&&entry?.model?`${PROVIDER_INFO[provider]?.label||provider} · ${String(entry.model).replace(/[\r\n]/g,' ').slice(0,90)}`:'';};
- const current=path.endsWith('/stream')?[describe('generate'),describe('check')].filter(Boolean).join(' / '):describe(task);
+ const normPath=String(path||'');
+ if(!/^Mình chưa (?:hoàn tất|thực hiện) được tác vụ/.test(text)||!/^\/api\/(?:ai|assistant)\//.test(normPath))return text;
+ const enabled=Array.isArray(config?.enabledProviders)?new Set(config.enabledProviders.map(s=>String(s||'').trim()).filter(Boolean)):null;
+ const isChatStream=/\/chat\/stream$/.test(normPath);
+ const task=/\/(?:check)$/.test(normPath)?'check':(isChatStream||/\/(?:chat|patch)$/.test(normPath))?'patch':'generate';
+ const describe=key=>{
+  const provider=config?.routes?.[key];
+  if(!provider||(enabled&&!enabled.has(provider)))return '';
+  const modelRaw=provider==='agy'?(config?.fixedRouter?.agyModel||config?.fixedRouter?.agyFastModel||config?.agy?.model):config?.[provider]?.model;
+  if(!modelRaw)return '';
+  const label=PROVIDER_INFO[provider]?.label||(provider==='agy'?'AGY':provider);
+  return `${label} · ${String(modelRaw).replace(/[\r\n]/g,' ').slice(0,90)}`;
+ };
+ const current=(!isChatStream&&normPath.endsWith('/stream'))?[describe('generate'),describe('check')].filter(Boolean).join(' / '):describe(task);
  return `Tác vụ AI chưa trả kết quả hợp lệ.${current?' Cấu hình đang dùng: '+current+'.':''} Mở Kết nối AI để kiểm tra model, quyền truy cập và hạn mức. Lấy được danh sách model chưa xác nhận rằng model đó sinh được nội dung. Thông báo từ server hiện chưa cho biết nguyên nhân chi tiết.`;
 }
 export async function aiRequestError(path,message,readStatus=async()=>{const r=await fetch('/api/status');if(!r.ok)throw Error('Status unavailable');return r.json();}){

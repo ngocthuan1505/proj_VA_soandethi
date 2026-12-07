@@ -1,7 +1,10 @@
 // Đơn vị nguyên 0,05 điểm để tránh tích lũy sai số trong bản xem trước.
 export function balanceParts(parts){
- const result=structuredClone(parts),entries=Object.entries(result).filter(([,p])=>p.count>0);
- for(const p of Object.values(result))if(!Number.isInteger(p.count)||p.count<0||p.count>100||!Number.isFinite(p.points)||p.points<=0||Math.abs(p.points*20-Math.round(p.points*20))>1e-6)throw Error('Số câu cần là số nguyên 0–100; điểm mỗi câu theo bước 0,05.');
+ const result=structuredClone(parts||{}),entries=Object.entries(result).filter(([,p])=>p&&p.count>0);
+ for(const p of Object.values(result)){
+  if(!p||!Number.isInteger(p.count)||p.count<0||p.count>100)throw Error('Số câu cần là số nguyên 0–100; điểm mỗi câu theo bước 0,05.');
+  if(p.count>0&&(!Number.isFinite(p.points)||p.points<=0||Math.abs(p.points*20-Math.round(p.points*20))>1e-6))throw Error('Số câu cần là số nguyên 0–100; điểm mỗi câu theo bước 0,05.');
+ }
  const count=entries.reduce((n,[,p])=>n+p.count,0),before=entries.reduce((n,[,p])=>n+p.count*p.points,0);
  if(!count||count>200)throw Error('Cần từ 1 đến 200 câu để chia 10 điểm, tối thiểu 0,05 điểm/câu.');
  if(Math.abs(before-10)<1e-6)return {parts:result,adjusted:false,before};
@@ -19,7 +22,7 @@ export function balanceParts(parts){
 }
 
 export function allocateLevels(parts,ratio){
- const items=Object.entries(parts).flatMap(([type,p])=>Array.from({length:p.count},(_,ordinal)=>({type,ordinal,units:Math.round(p.points*20)})));
+ const items=Object.entries(parts||{}).flatMap(([type,p])=>p&&p.count>0?Array.from({length:p.count},(_,ordinal)=>({type,ordinal,units:Math.round((Number(p.points)||0)*20)})):[]);
  const width=201,size=width*width,choices=[];
  let reachable=new Uint8Array(size);reachable[0]=1;
  let prefix=0;
@@ -30,7 +33,9 @@ export function allocateLevels(parts,ratio){
   }prefix+=p;choices.push(choice);reachable=next;
  }
  if(prefix!==200)throw Error('Cơ cấu cần đủ 10 điểm trước khi chia mức độ.');
- const target=ratio.map(v=>Number(v)*2);let best=-1,cost=Infinity;
+ const rawRatio=Array.isArray(ratio)?ratio.map(v=>Number(v)||0):[40,30,30];
+ const foldedRatio=rawRatio.length>=4?[rawRatio[0],rawRatio[1],rawRatio[2]+rawRatio[3]]:[rawRatio[0]||0,rawRatio[1]||0,rawRatio[2]||0];
+ const target=foldedRatio.map(v=>v*2);let best=-1,cost=Infinity;
  for(let b=0;b<=200;b++)for(let h=0;h<=200-b;h++){const index=b*width+h;if(!reachable[index])continue;const v=200-b-h,delta=(b-target[0])**2+(h-target[1])**2+(v-target[2])**2;if(delta<cost-1e-9){best=index;cost=delta;}}
  if(best<0)throw Error('Chưa tìm được cách chia mức độ.');
  const totals=[Math.floor(best/width),best%width,200-Math.floor(best/width)-best%width];

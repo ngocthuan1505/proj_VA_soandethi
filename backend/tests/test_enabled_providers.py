@@ -7,8 +7,22 @@ from mach_backend.ai_router import FixedTaskRouter
 from mach_backend.local_workspace import create_app
 
 
-def test_single_provider_configuration_does_not_require_other_keys(tmp_path):
+def test_single_provider_configuration_does_not_require_other_keys(tmp_path, monkeypatch):
     with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as client:
+        monkeypatch.setattr("mach_backend.poc_connections.detect_agy_cli", lambda _custom="": None)
+        missing_agy = client.post(
+            "/api/config",
+            json={
+                "enabledProviders": ["agy"],
+                "routes": {"generate": "agy", "check": "agy"},
+                "saveLocally": False,
+            },
+        )
+        assert missing_agy.status_code == 400
+
+        monkeypatch.setattr(
+            "mach_backend.poc_connections.detect_agy_cli", lambda _custom="": "/usr/local/bin/agy"
+        )
         result = client.post(
             "/api/config",
             json={

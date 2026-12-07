@@ -53,6 +53,7 @@ from mach_backend.studio_artifacts import (
 
 MAX_BACKUP = 150 * 1024 * 1024
 MAX_FILE = 15 * 1024 * 1024
+MAX_AUDIO_FILE = 20 * 1024 * 1024
 BACKUP_PATHS = {"/api/workspace/restore/preview", "/api/workspace/restore"}
 FILE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 OFFICE = {
@@ -174,7 +175,7 @@ def check_file(key, value, referenced_types):
     if not isinstance(key, str) or not FILE_ID.fullmatch(key) or not isinstance(value, str):
         invalid("Tệp đính kèm trong bản sao không hợp lệ.")
     match = re.fullmatch(r"data:([^;,]*)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)", value)
-    if match is None or len(value) > MAX_FILE * 4 // 3 + 200:
+    if match is None or len(value) > MAX_AUDIO_FILE * 4 // 3 + 200:
         invalid("Tệp đính kèm hỏng hoặc vượt 15 MB.")
     mime, encoded = match.groups()
     encoded = re.sub(r"\s+", "", encoded)
@@ -183,9 +184,16 @@ def check_file(key, value, referenced_types):
         if len(referenced_types) != 1:
             invalid("Tệp trong bản sao thiếu loại hoặc có tên tham chiếu không nhất quán.")
         mime = next(iter(referenced_types))
+    file_limit = MAX_AUDIO_FILE if mime.lower() in _AUDIO_MIME_ALIASES else MAX_FILE
+    if len(value) > file_limit * 4 // 3 + 200:
+        invalid(
+            "Tệp âm thanh đính kèm hỏng hoặc vượt 20 MB."
+            if file_limit == MAX_AUDIO_FILE
+            else "Tệp đính kèm hỏng hoặc vượt 15 MB."
+        )
     try:
         raw = base64.b64decode(encoded, validate=True)
-        if len(raw) > MAX_FILE:
+        if len(raw) > file_limit:
             raise ValueError
         if mime in {"image/png", "image/jpeg", "image/webp"}:
             with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as image:
@@ -445,7 +453,7 @@ def validate_backup(backup):
             _validate_exam_entry(exam, ids, require_full_fields=False) for exam in raw_exams
         ]
         state = {"exams": normalized_exams, "prefs": [], "current": normalized_exams[0]["id"]}
-        references = file_references(normalized_exams)
+        references = file_references([normalized_exams, backup.get("questionBank")])
         missing = references.keys() - files.keys()
         if missing:
             invalid(
@@ -474,7 +482,7 @@ def validate_backup(backup):
     current = state.get("current")
     if not isinstance(current, str) or current not in ids:
         invalid("Bản sao thiếu đề đang mở.")
-    references = file_references(state)
+    references = file_references([state, backup.get("questionBank")])
     missing = references.keys() - files.keys()
     if missing:
         invalid(
@@ -500,12 +508,22 @@ def apply_matrix_template_records(db, owner, backup, *, dry_run=False):
         invalid("Mẫu ma trận trong bản sao không hợp lệ.")
 
 
-def apply_question_bank_records(db, owner, backup, *, dry_run=False):
+def apply_question_bank_records(
+    db,
+    owner,
+    backup,
+    *,
+    file_remap: Mapping[str, str] | None = None,
+    dry_run: bool = False,
+):
     raw = backup.get("questionBank", [])
     if raw is None or raw == []:
         return 0
+    payload = deepcopy(raw)
+    if file_remap:
+        remap_file_ids_in_value(payload, file_remap)
     try:
-        return validate_and_restore_question_bank(db, owner, raw, dry_run=dry_run)
+        return validate_and_restore_question_bank(db, owner, payload, dry_run=dry_run)
     except (ValidationError, ValueError, TypeError) as exc:
         message = str(exc)
         if "trong bản sao" in message or "kho đích" in message or "bản sao" in message:
@@ -513,12 +531,27 @@ def apply_question_bank_records(db, owner, backup, *, dry_run=False):
         invalid("Ngân hàng câu hỏi trong bản sao không hợp lệ.")
 
 
-def apply_campaign_records(db, owner, backup, *, dry_run=False):
+def apply_campaign_records(
+    db,
+    owner,
+    backup,
+    *,
+    exam_id_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
+    dry_run: bool = False,
+):
     raw = backup.get("examCampaigns", [])
     if raw is None or raw == []:
         return 0
     try:
-        return validate_and_restore_campaigns(db, owner, raw, dry_run=dry_run)
+        return validate_and_restore_campaigns(
+            db,
+            owner,
+            raw,
+            exam_id_remap=exam_id_remap,
+            skipped_exam_ids=skipped_exam_ids,
+            dry_run=dry_run,
+        )
     except (ValidationError, ValueError, TypeError) as exc:
         message = str(exc)
         if "trong bản sao" in message or "kho đích" in message or "bản sao" in message:
@@ -526,12 +559,27 @@ def apply_campaign_records(db, owner, backup, *, dry_run=False):
         invalid("Chiến dịch soạn đề trong bản sao không hợp lệ.")
 
 
-def apply_reminder_records(db, owner, backup, *, dry_run=False):
+def apply_reminder_records(
+    db,
+    owner,
+    backup,
+    *,
+    exam_id_remap: Mapping[str, str] | None = None,
+    skipped_exam_ids: Collection[str] | None = None,
+    dry_run: bool = False,
+):
     raw = backup.get("teacherReminders", [])
     if raw is None or raw == []:
         return 0
     try:
-        return validate_and_restore_reminders(db, owner, raw, dry_run=dry_run)
+        return validate_and_restore_reminders(
+            db,
+            owner,
+            raw,
+            exam_id_remap=exam_id_remap,
+            skipped_exam_ids=skipped_exam_ids,
+            dry_run=dry_run,
+        )
     except (ValidationError, ValueError, TypeError) as exc:
         message = str(exc)
         if "trong bản sao" in message or "kho đích" in message or "bản sao" in message:
@@ -756,6 +804,14 @@ def export_workspace_backup(store):
         teacher_reminders = list_owner_reminders(db, store.owner)
         studio_artifacts = list_owner_studio_artifacts(db, store.owner)
         notebook_chat_turns = list_owner_chat_turns(db, store.owner)
+        if isinstance(state, dict):
+            valid_exam_ids = _collect_state_exam_ids(state)
+            studio_artifacts = [
+                item for item in studio_artifacts if item.get("exam_id") in valid_exam_ids
+            ]
+            notebook_chat_turns = [
+                item for item in notebook_chat_turns if item.get("exam_id") in valid_exam_ids
+            ]
         exam_exports_count = _count_owner_exam_exports(db, store.owner)
     return {
         "format": "tro-ly-soan-de",
@@ -780,6 +836,36 @@ def export_workspace_backup(store):
     }
 
 
+def _resolve_batch_files(
+    store,
+    db: sqlite3.Connection,
+    files: Mapping[str, str],
+    *,
+    apply_writes: bool,
+) -> tuple[dict[str, str], int]:
+    file_remap: dict[str, str] = {}
+    imported_files = 0
+    for key, value in files.items():
+        existing_file = store.get("file:" + key, db)["value"]
+        if existing_file is None:
+            if apply_writes:
+                store.put("file:" + key, value, db=db)
+            imported_files += 1
+        elif existing_file != value:
+            new_key = f"{key[:90]}-{uuid4().hex[:8]}"
+            while (
+                new_key in files
+                or new_key in file_remap.values()
+                or store.get("file:" + new_key, db)["value"] is not None
+            ):
+                new_key = f"{key[:90]}-{uuid4().hex[:8]}"
+            file_remap[key] = new_key
+            if apply_writes:
+                store.put("file:" + new_key, value, db=db)
+            imported_files += 1
+    return file_remap, imported_files
+
+
 def restore(store, backup, base_revision):
     state, files, records = validate_backup(backup)
     raw_files = backup.get("files") or {}
@@ -795,20 +881,7 @@ def restore(store, backup, base_revision):
             current_state = store.get("state", db)["value"]
             if not isinstance(current_state, dict):
                 current_state = {"current": None, "exams": [], "prefs": []}
-            file_remap: dict[str, str] = {}
-            imported_files = 0
-            for key, value in files.items():
-                existing_file = store.get("file:" + key, db)["value"]
-                if existing_file is None:
-                    store.put("file:" + key, value, db=db)
-                    imported_files += 1
-                elif existing_file != value:
-                    new_key = f"{key[:90]}-{uuid4().hex[:8]}"
-                    while new_key in files or store.get("file:" + new_key, db)["value"] is not None:
-                        new_key = f"{key[:90]}-{uuid4().hex[:8]}"
-                    file_remap[key] = new_key
-                    store.put("file:" + new_key, value, db=db)
-                    imported_files += 1
+            file_remap, imported_files = _resolve_batch_files(store, db, files, apply_writes=True)
 
             (
                 merged_exams,
@@ -834,9 +907,29 @@ def restore(store, backup, base_revision):
             revision = store.put("state", merged_state, base_revision, db)
             insert_curriculum_records(db, store.owner, records)
             apply_matrix_template_records(db, store.owner, backup, dry_run=False)
-            apply_question_bank_records(db, store.owner, backup, dry_run=False)
-            apply_campaign_records(db, store.owner, backup, dry_run=False)
-            apply_reminder_records(db, store.owner, backup, dry_run=False)
+            apply_question_bank_records(
+                db,
+                store.owner,
+                backup,
+                file_remap=file_remap,
+                dry_run=False,
+            )
+            apply_campaign_records(
+                db,
+                store.owner,
+                backup,
+                exam_id_remap=exam_id_remap,
+                skipped_exam_ids=skipped_exam_ids,
+                dry_run=False,
+            )
+            apply_reminder_records(
+                db,
+                store.owner,
+                backup,
+                exam_id_remap=exam_id_remap,
+                skipped_exam_ids=skipped_exam_ids,
+                dry_run=False,
+            )
             apply_studio_artifact_records(
                 db,
                 store.owner,
@@ -898,6 +991,7 @@ def restore(store, backup, base_revision):
             replace_owner=True,
             dry_run=False,
         )
+        db.execute("DELETE FROM kv WHERE key LIKE 'file:%'")
         for key, value in files.items():
             store.put("file:" + key, value, db=db)
         # Snapshot phục hồi không được nhận kết quả AI đang chờ của kho trước.
@@ -955,10 +1049,15 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
             current_state = current_entry["value"]
             insert_curriculum_records(db, store.owner, records, dry_run=True)
             template_count = apply_matrix_template_records(db, store.owner, backup, dry_run=True)
-            bank_count = apply_question_bank_records(db, store.owner, backup, dry_run=True)
-            campaign_count = apply_campaign_records(db, store.owner, backup, dry_run=True)
-            reminder_count = apply_reminder_records(db, store.owner, backup, dry_run=True)
             if is_batch:
+                file_remap, _ = _resolve_batch_files(store, db, files, apply_writes=False)
+                bank_count = apply_question_bank_records(
+                    db,
+                    store.owner,
+                    backup,
+                    file_remap=file_remap,
+                    dry_run=True,
+                )
                 (
                     _,
                     exam_id_remap,
@@ -970,6 +1069,23 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
                     current_state,
                     state["exams"],
                     skip_colliding=_is_batch_skip_colliding(backup),
+                    file_remap=file_remap,
+                )
+                campaign_count = apply_campaign_records(
+                    db,
+                    store.owner,
+                    backup,
+                    exam_id_remap=exam_id_remap,
+                    skipped_exam_ids=skipped_exam_ids,
+                    dry_run=True,
+                )
+                reminder_count = apply_reminder_records(
+                    db,
+                    store.owner,
+                    backup,
+                    exam_id_remap=exam_id_remap,
+                    skipped_exam_ids=skipped_exam_ids,
+                    dry_run=True,
                 )
                 studio_count = apply_studio_artifact_records(
                     db,
@@ -977,6 +1093,7 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
                     backup,
                     valid_exam_ids=valid_batch_exam_ids,
                     exam_id_remap=exam_id_remap,
+                    file_remap=file_remap,
                     skipped_exam_ids=skipped_exam_ids,
                     replace_owner=False,
                     dry_run=True,
@@ -987,11 +1104,15 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
                     backup,
                     valid_exam_ids=valid_batch_exam_ids,
                     exam_id_remap=exam_id_remap,
+                    file_remap=file_remap,
                     skipped_exam_ids=skipped_exam_ids,
                     replace_owner=False,
                     dry_run=True,
                 )
             else:
+                bank_count = apply_question_bank_records(db, store.owner, backup, dry_run=True)
+                campaign_count = apply_campaign_records(db, store.owner, backup, dry_run=True)
+                reminder_count = apply_reminder_records(db, store.owner, backup, dry_run=True)
                 valid_full_exam_ids = _collect_state_exam_ids(state)
                 studio_count = apply_studio_artifact_records(
                     db,

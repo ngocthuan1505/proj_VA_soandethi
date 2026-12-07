@@ -6,7 +6,9 @@ import json
 import os
 import subprocess
 import tempfile
+import unicodedata
 from pathlib import Path
+from typing import Any
 
 MAGIC = b"EXAM-AI-DPAPI-1\0"
 
@@ -48,25 +50,53 @@ def protect(data: bytes, *, decrypt=False):
             kernel.LocalFree(target.data)
 
 
+def _is_link(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    return bool(callable(is_junction) and is_junction())
+
+
+def _normalize_nfc_config(value: Any) -> Any:
+    if isinstance(value, str):
+        return unicodedata.normalize("NFC", value)
+    if isinstance(value, dict):
+        return {
+            (unicodedata.normalize("NFC", k) if isinstance(k, str) else k): _normalize_nfc_config(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_normalize_nfc_config(item) for item in value]
+    if isinstance(value, tuple):
+        return [_normalize_nfc_config(item) for item in value]
+    return value
+
+
 def restrict_to_current_user(path):
-    identity = subprocess.run(
-        ["whoami", "/user", "/fo", "csv", "/nh"],
-        capture_output=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        timeout=5,
-    )
+    try:
+        identity = subprocess.run(
+            ["whoami", "/user", "/fo", "csv", "/nh"],
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=5,
+        )
+    except (subprocess.SubprocessError, OSError):
+        raise OSError("Không đặt được quyền riêng cho file cấu hình AI.") from None
     try:
         sid = next(csv.reader(identity.stdout.decode(errors="replace").splitlines()))[1]
     except (StopIteration, IndexError):
         raise OSError("Không xác định được tài khoản Windows để bảo vệ file.") from None
     if identity.returncode or not sid.startswith("S-1-"):
         raise OSError("Không xác định được tài khoản Windows để bảo vệ file.")
-    result = subprocess.run(
-        ["icacls", str(path), "/inheritance:r", "/grant:r", f"*{sid}:(F)"],
-        capture_output=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        timeout=5,
-    )
+    try:
+        result = subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/grant:r", f"*{sid}:(F)"],
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=5,
+        )
+    except (subprocess.SubprocessError, OSError):
+        raise OSError("Không đặt được quyền riêng cho file cấu hình AI.") from None
     if result.returncode:
         raise OSError("Không đặt được quyền riêng cho file cấu hình AI.")
 
@@ -77,6 +107,8 @@ class LocalConnectionStore:
         self.available = os.name == "nt"
 
     def load(self):
+        if _is_link(self.path.parent) or _is_link(self.path):
+            raise OSError("File cấu hình mã hóa không hợp lệ.")
         if not self.path.exists():
             return None
         if self.path.stat().st_size > 131072:
@@ -93,7 +125,19 @@ class LocalConnectionStore:
             raise OSError("Không mở được file cấu hình mã hóa.") from None
 
     def save(self, config):
-        plain = json.dumps({"version": 1, "config": config}, ensure_ascii=False).encode()
+        if _is_link(self.path.parent) or _is_link(self.path):
+            raise OSError("File cấu hình mã hóa không hợp lệ.")
+        if not isinstance(config, dict):
+            raise OSError("Cấu hình AI không hợp lệ để lưu cục bộ.")
+        normalized = _normalize_nfc_config(config)
+        try:
+            plain = json.dumps(
+                {"version": 1, "config": normalized},
+                ensure_ascii=False,
+                allow_nan=False,
+            ).encode()
+        except (TypeError, ValueError):
+            raise OSError("Cấu hình AI không hợp lệ để lưu cục bộ.") from None
         if len(plain) > 65536:
             raise OSError("Cấu hình AI vượt giới hạn lưu cục bộ.")
         encrypted = MAGIC + protect(plain)
@@ -114,4 +158,6 @@ class LocalConnectionStore:
             temporary.unlink(missing_ok=True)
 
     def clear(self):
+        if _is_link(self.path.parent):
+            raise OSError("File cấu hình mã hóa không hợp lệ.")
         self.path.unlink(missing_ok=True)

@@ -5,6 +5,7 @@ import json
 from itertools import pairwise
 from pathlib import Path
 
+from mach_backend.errors import redact_sensitive_value
 from mach_backend.matrix_agent import sha256_json
 from mach_backend.poc_policy import CHECK_NAMES
 
@@ -14,26 +15,63 @@ def read_json(path):
 
 
 def tool_calls(response, protocol):
-    choices = response.get("choices", [])
-    message = response.get("message") or (choices[0]["message"] if len(choices) == 1 else {})
+    if not isinstance(response, dict):
+        return []
+    choices = response.get("choices")
+    if not isinstance(choices, list):
+        choices = []
+    raw_message = response.get("message")
+    if isinstance(raw_message, dict):
+        message = raw_message
+    elif (
+        len(choices) == 1
+        and isinstance(choices[0], dict)
+        and isinstance(choices[0].get("message"), dict)
+    ):
+        message = choices[0]["message"]
+    else:
+        message = {}
     if protocol == "structured":
-        action = json.loads(message.get("content", "{}"))
+        content = message.get("content", "{}")
+        if not isinstance(content, str):
+            return []
+        try:
+            action = json.loads(content)
+        except (ValueError, TypeError):
+            return []
         if isinstance(action, dict) and "action" in action:
             return [{"name": action["action"], "arguments": action.get("arguments")}]
         return []
+    raw_calls = message.get("tool_calls")
+    if not isinstance(raw_calls, list):
+        return []
     calls = []
-    for item in message.get("tool_calls", []):
-        function = item.get("function", {})
+    for item in raw_calls:
+        if not isinstance(item, dict):
+            continue
+        function = item.get("function")
+        if not isinstance(function, dict):
+            function = {}
         arguments = function.get("arguments")
         if isinstance(arguments, str):
-            arguments = json.loads(arguments)
+            try:
+                arguments = json.loads(arguments)
+            except (ValueError, TypeError):
+                arguments = None
         calls.append({**function, "arguments": arguments, "id": item.get("id")})
     return calls
 
 
 def feedback_matches(request, report, call_id=None):
+    if not isinstance(request, dict) or not isinstance(report, dict):
+        return False
     compact = {k: v for k, v in report.items() if k not in {"checks", "reviews", "explanations"}}
-    for message in request.get("messages", []):
+    raw_messages = request.get("messages")
+    if not isinstance(raw_messages, list):
+        return False
+    for message in raw_messages:
+        if not isinstance(message, dict):
+            continue
         try:
             content = json.loads(message.get("content", ""))
             if message.get("role") == "tool":
@@ -56,8 +94,12 @@ def feedback_matches(request, report, call_id=None):
 
 
 def repair_submission(request, arguments, previous):
-    messages = request.get("messages", [])
-    if len(messages) < 2 or messages[1].get("role") != "user":
+    if not isinstance(request, dict):
+        return arguments
+    messages = request.get("messages")
+    if not isinstance(messages, list) or len(messages) < 2 or not isinstance(messages[1], dict):
+        return arguments
+    if messages[1].get("role") != "user":
         return arguments
     try:
         assignment = json.loads(messages[1].get("content", ""))
@@ -65,20 +107,22 @@ def repair_submission(request, arguments, previous):
         return arguments
     if not isinstance(assignment, dict) or "repairOrdinals" not in assignment:
         return arguments
-    if previous is None or previous["report"] is None:
+    if not isinstance(previous, dict) or not isinstance(previous.get("report"), dict):
         raise ValueError("Thiếu lần kiểm gốc cho lượt sửa theo câu.")
-    baseline = (previous["arguments"] or {}).get("questions")
-    errors = previous["report"].get("errors", [])
+    prev_args = previous.get("arguments")
+    baseline = prev_args.get("questions") if isinstance(prev_args, dict) else None
+    errors = previous["report"].get("errors")
     indices = assignment["repairOrdinals"]
     if (
         not isinstance(baseline, list)
         or any(not isinstance(row, dict) for row in baseline)
+        or not isinstance(errors, list)
         or not isinstance(indices, list)
         or not indices
         or any(type(i) is not int or not 0 <= i < len(baseline) for i in indices)
-        or any(type(e.get("ordinal")) is not int for e in errors)
+        or any(not isinstance(e, dict) or type(e.get("ordinal")) is not int for e in errors)
         or indices != sorted({e["ordinal"] for e in errors})
-        or not feedback_matches(request, previous["report"], previous["callId"])
+        or not feedback_matches(request, previous["report"], previous.get("callId"))
     ):
         raise ValueError("Phạm vi sửa không khớp bộ câu và lỗi trước đó.")
     if "repairStemsHash" in assignment:
@@ -111,9 +155,9 @@ def repair_submission(request, arguments, previous):
 
 def inspect_run(directory):
     events = [
-        json.loads(line)
+        item
         for line in (directory / "events.jsonl").read_text(encoding="utf-8-sig").splitlines()
-        if line.strip()
+        if line.strip() and isinstance((item := json.loads(line)), dict)
     ]
     start = next((e for e in events if e.get("event") == "run_start"), {})
     protocol = start.get("toolProtocol", "native")
@@ -242,31 +286,35 @@ def inspect_run(directory):
                 ),
             }
         )
+    if not isinstance(result, dict):
+        result = {}
     if result.get("status") == "ready_for_teacher_review" and not finish_verified:
         issues.append("Kết quả báo sẵn sàng nhưng thiếu công cụ kết thúc sau lần kiểm đạt.")
     if result.get("saved") is True:
         issues.append("Log này báo đã lưu, vượt phạm vi bộ chạy PoC chỉ tạo đề xuất.")
-    return {
-        "trialId": start.get("trialId"),
-        "recordedMode": start.get("mode"),
-        "protocol": protocol,
-        "completed": bool(result),
-        "status": result.get("status", "incomplete"),
-        "checkedAttempts": len(checks),
-        "repairSteps": repairs,
-        "successfulRepairObserved": any(
-            r["feedbackInNextRequest"] and r["candidateChanged"] and r["recheckPassed"]
-            for r in repairs
-        )
-        and not issues,
-        "finishAfterPassedCheck": finish_verified,
-        "traceVerified": bool(result) and bool(calls) and bool(checks) and not issues,
-        "evidenceIssues": issues,
-        "limit": (
-            "Đối chiếu file log đã lưu. "
-            "Chưa xác nhận chất lượng sư phạm hoặc nguồn gốc model độc lập."
-        ),
-    }
+    return redact_sensitive_value(
+        {
+            "trialId": start.get("trialId"),
+            "recordedMode": start.get("mode"),
+            "protocol": protocol,
+            "completed": bool(result),
+            "status": result.get("status", "incomplete"),
+            "checkedAttempts": len(checks),
+            "repairSteps": repairs,
+            "successfulRepairObserved": any(
+                r["feedbackInNextRequest"] and r["candidateChanged"] and r["recheckPassed"]
+                for r in repairs
+            )
+            and not issues,
+            "finishAfterPassedCheck": finish_verified,
+            "traceVerified": bool(result) and bool(calls) and bool(checks) and not issues,
+            "evidenceIssues": issues,
+            "limit": (
+                "Đối chiếu file log đã lưu. "
+                "Chưa xác nhận chất lượng sư phạm hoặc nguồn gốc model độc lập."
+            ),
+        }
+    )
 
 
 def main():

@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, normalize_question_type
 
 type ConnectCallable = Callable[[], AbstractContextManager[sqlite3.Connection]]
 type OwnerResolver = Callable[[Request], str]
@@ -124,7 +124,13 @@ def _validate_question_dict(question: Any) -> dict[str, Any]:
         raise ValueError("Nội dung câu hỏi chứa dữ liệu không thể tuần tự hóa JSON.") from exc
     if len(serialized.encode("utf-8")) > MAX_QUESTION_JSON_BYTES:
         raise ValueError("Dữ liệu câu hỏi vượt giới hạn 2 MB.")
-    return copy.deepcopy(question)
+    copied = copy.deepcopy(question)
+    raw_q_type = copied.get("type")
+    if isinstance(raw_q_type, str) and raw_q_type.strip():
+        norm_q_type = normalize_question_type(raw_q_type)
+        if norm_q_type in ALLOWED_QTYPES:
+            copied["type"] = norm_q_type
+    return copied
 
 
 def _normalized_stem(question: dict[str, Any]) -> str:
@@ -150,7 +156,7 @@ def _derive_metadata(
     subject: str,
     grade: str,
     topic: str,
-    qtype: QuestionKind | None,
+    qtype: QuestionKind | str | None,
     level: int | None,
     points_q4: int | None,
     points: float | None = None,
@@ -164,7 +170,20 @@ def _derive_metadata(
     raw_topic = topic if topic.strip() else str(question.get("topic") or "")
     clean_topic = _norm_text(raw_topic)[:240]
 
-    raw_qtype = qtype if qtype is not None else str(question.get("type") or "mcq").strip().lower()
+    if qtype is not None:
+        raw_qtype = (
+            normalize_question_type(qtype)
+            if isinstance(qtype, str) and qtype.strip()
+            else str(qtype)
+        )
+    else:
+        raw_q = question.get("type")
+        if raw_q is None or (isinstance(raw_q, str) and not raw_q.strip()):
+            raw_qtype = "mcq"
+        elif isinstance(raw_q, str):
+            raw_qtype = normalize_question_type(raw_q)
+        else:
+            raw_qtype = str(raw_q)
     if raw_qtype not in ALLOWED_QTYPES:
         raise ValueError("Dạng câu hỏi phải thuộc mcq, truefalse, short hoặc essay.")
 
@@ -200,34 +219,76 @@ def _derive_metadata(
         else:
             clean_points_real = round(clean_points_q4 / 4, 4)
     else:
-        raw_pts = question.get("points")
-        if isinstance(raw_pts, bool):
-            raise ValueError("Điểm câu hỏi không hợp lệ.")
-        if isinstance(raw_pts, (int, float)):
-            if not math.isfinite(raw_pts) or raw_pts < 0 or raw_pts > 100:
-                raise ValueError("Điểm câu hỏi phải là số không âm hữu hạn từ 0..100.")
-            clean_points_real = round(float(raw_pts), 4)
-            clean_points_q4 = round(clean_points_real * 4)
+        raw_q_q4 = question.get("pointsQ4")
+        if raw_q_q4 is None:
+            raw_q_q4 = question.get("points_q4")
+        if (
+            raw_q_q4 is not None
+            and not isinstance(raw_q_q4, bool)
+            and isinstance(raw_q_q4, int)
+            and 0 <= raw_q_q4 <= 400
+        ):
+            clean_points_q4 = raw_q_q4
+            raw_pts = question.get("points")
+            if (
+                not isinstance(raw_pts, bool)
+                and isinstance(raw_pts, (int, float))
+                and math.isfinite(raw_pts)
+                and 0 <= raw_pts <= 100
+                and round(float(raw_pts) * 4) == clean_points_q4
+            ):
+                clean_points_real = round(float(raw_pts), 4)
+            else:
+                clean_points_real = round(clean_points_q4 / 4, 4)
         else:
-            clean_points_q4 = 1
-            clean_points_real = 0.25
+            raw_pts = question.get("points")
+            if isinstance(raw_pts, bool):
+                raise ValueError("Điểm câu hỏi không hợp lệ.")
+            if isinstance(raw_pts, (int, float)):
+                if not math.isfinite(raw_pts) or raw_pts < 0 or raw_pts > 100:
+                    raise ValueError("Điểm câu hỏi phải là số không âm hữu hạn từ 0..100.")
+                clean_points_real = round(float(raw_pts), 4)
+                clean_points_q4 = round(clean_points_real * 4)
+            else:
+                clean_points_q4 = 1
+                clean_points_real = 0.25
     if not 0 <= clean_points_q4 <= 400:
         raise ValueError("points_q4 phải nằm trong khoảng 0..400.")
 
     clean_tags = _normalize_tags(tags)
     search_parts: list[str] = [clean_subject, clean_grade, clean_topic, *clean_tags]
-    if isinstance(question.get("stem"), str):
-        search_parts.append(question["stem"])
-    if isinstance(question.get("explanation"), str):
-        search_parts.append(question["explanation"])
-    if isinstance(question.get("answerText"), str):
-        search_parts.append(question["answerText"])
+    for str_key in (
+        "stem",
+        "explanation",
+        "answerText",
+        "passageTitle",
+        "passageLead",
+        "passageText",
+        "groupTitle",
+        "groupLead",
+        "choiceGroup",
+    ):
+        val = question.get(str_key)
+        if isinstance(val, str):
+            search_parts.append(val)
+    if raw_qtype == "short" and isinstance(question.get("answer"), str):
+        search_parts.append(question["answer"])
     options = question.get("options")
     if isinstance(options, list):
         search_parts.extend(str(opt) for opt in options if isinstance(opt, str))
-    for doc_key in ("richDoc", "explanationDoc"):
+    formulas = question.get("formulas")
+    if isinstance(formulas, list):
+        for formula in formulas:
+            if isinstance(formula, dict) and isinstance(formula.get("latex"), str):
+                search_parts.append(formula["latex"])
+    for doc_key in ("richDoc", "explanationDoc", "passageRichDoc"):
         if isinstance(question.get(doc_key), dict):
             search_parts.extend(_walk_rich_text(question[doc_key]))
+    option_docs = question.get("optionDocs")
+    if isinstance(option_docs, list):
+        for opt_doc in option_docs:
+            if isinstance(opt_doc, dict):
+                search_parts.extend(_walk_rich_text(opt_doc))
     rubric = question.get("rubric")
     if isinstance(rubric, list):
         for step in rubric:
@@ -266,6 +327,15 @@ class QuestionBankCreate(BaseModel):
     points: float | None = Field(default=None, ge=0, le=100)
     tags: list[str] = Field(default_factory=list, max_length=30)
     question: dict[str, Any]
+
+    @field_validator("qtype", mode="before")
+    @classmethod
+    def normalize_qtype_field(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, str) and value.strip():
+            return normalize_question_type(value)
+        return value
 
     @field_validator("level", mode="before")
     @classmethod
@@ -316,6 +386,15 @@ class QuestionBankUpdate(BaseModel):
     points: float | None = Field(default=None, ge=0, le=100)
     tags: list[str] | None = Field(default=None, max_length=30)
     question: dict[str, Any] | None = None
+
+    @field_validator("qtype", mode="before")
+    @classmethod
+    def normalize_qtype_field(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, str) and value.strip():
+            return normalize_question_type(value)
+        return value
 
     @field_validator("level", mode="before")
     @classmethod
@@ -497,9 +576,21 @@ def clone_bank_question(question: dict[str, Any]) -> dict[str, Any]:
                 remapped_block_list.append(entry)
         cloned["blockIds"] = remapped_block_list
 
-    for doc_key in ("richDoc", "explanationDoc", "solutionStepsDoc"):
-        if isinstance(cloned.get(doc_key), dict):
-            _remap_rich_doc_ids(cloned[doc_key], block_id_map)
+    for doc_key in (
+        "richDoc",
+        "explanationDoc",
+        "passageRichDoc",
+        "stemDoc",
+        "solutionDoc",
+        "solutionStepsDoc",
+    ):
+        doc_val = cloned.get(doc_key)
+        if isinstance(doc_val, dict):
+            _remap_rich_doc_ids(doc_val, block_id_map)
+        elif isinstance(doc_val, list):
+            for step_doc in doc_val:
+                if isinstance(step_doc, dict):
+                    _remap_rich_doc_ids(step_doc, block_id_map)
     option_docs = cloned.get("optionDocs")
     if isinstance(option_docs, list):
         for opt_doc in option_docs:
@@ -514,6 +605,24 @@ def clone_bank_question(question: dict[str, Any]) -> dict[str, Any]:
                     entry["id"] = str(uuid4())
                     if isinstance(entry.get("richDoc"), dict):
                         _remap_rich_doc_ids(entry["richDoc"], block_id_map)
+                    if list_field == "tables" and isinstance(entry.get("rows"), list):
+                        for row in entry["rows"]:
+                            row_cells = (
+                                row.get("cells")
+                                if isinstance(row, dict)
+                                else (row if isinstance(row, list) else None)
+                            )
+                            if isinstance(row_cells, list):
+                                for cell in row_cells:
+                                    if isinstance(cell, dict):
+                                        if isinstance(cell.get("doc"), dict):
+                                            _remap_rich_doc_ids(cell["doc"], block_id_map)
+                                        if isinstance(cell.get("richDoc"), dict):
+                                            _remap_rich_doc_ids(cell["richDoc"], block_id_map)
+                                        if cell.get("type") == "doc" or isinstance(
+                                            cell.get("content"), list
+                                        ):
+                                            _remap_rich_doc_ids(cell, block_id_map)
 
     return cloned
 
@@ -769,7 +878,7 @@ def register_question_bank_routes(
         topic_needle = (
             strip_vietnamese_accents(topic).strip() if topic is not None and topic.strip() else ""
         )
-        qtype_needle = qtype.strip().lower() if qtype is not None and qtype.strip() else ""
+        qtype_needle = normalize_question_type(qtype) if qtype is not None and qtype.strip() else ""
         tag_needle = (
             strip_vietnamese_accents(tag).strip() if tag is not None and tag.strip() else ""
         )
@@ -934,18 +1043,38 @@ def register_question_bank_routes(
                 )
 
             merged_question = updates.get("question", existing["question"])
+            raw_q_q4 = merged_question.get("pointsQ4")
+            if raw_q_q4 is None:
+                raw_q_q4 = merged_question.get("points_q4")
+            has_q_points_q4 = (
+                raw_q_q4 is not None
+                and not isinstance(raw_q_q4, bool)
+                and isinstance(raw_q_q4, int)
+                and 0 <= raw_q_q4 <= 400
+            )
             if "points" in updates:
                 next_points: float | None = updates["points"]
                 next_points_q4: int | None = updates.get("points_q4")
             elif "points_q4" in updates:
                 next_points = None
                 next_points_q4 = updates["points_q4"]
-            elif "question" in updates and isinstance(merged_question.get("points"), (int, float)):
+            elif "question" in updates and (
+                has_q_points_q4 or isinstance(merged_question.get("points"), (int, float))
+            ):
                 next_points = None
                 next_points_q4 = None
             else:
                 next_points = existing["points"]
                 next_points_q4 = existing["points_q4"]
+            next_qtype = (
+                updates["qtype"]
+                if "qtype" in updates
+                else (
+                    None
+                    if ("question" in updates and merged_question.get("type") is not None)
+                    else existing["qtype"]
+                )
+            )
             try:
                 (
                     subject,
@@ -961,7 +1090,7 @@ def register_question_bank_routes(
                     subject=updates.get("subject", existing["subject"]),
                     grade=updates.get("grade", existing["grade"]),
                     topic=updates.get("topic", existing["topic"]),
-                    qtype=updates.get("qtype", existing["qtype"]),
+                    qtype=next_qtype,
                     level=updates.get("level", existing["level"]),
                     points_q4=next_points_q4,
                     points=next_points,

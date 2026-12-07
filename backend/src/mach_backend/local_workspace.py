@@ -20,13 +20,16 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+import anyio
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool
+from starlette.requests import ClientDisconnect
 
+import mach_backend.workspace_backup as workspace_backup
 from mach_backend.agy_chat_stream import stream_agy_chat
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -115,6 +118,7 @@ from mach_backend.patch_routes import build_generation_router, build_patch_job_r
 from mach_backend.poc_connections import (
     connection_config,
     install_poc_connections,
+    provider_family_enabled,
     test_single_provider,
 )
 from mach_backend.poc_matrix import LocalModel, RunLog
@@ -149,7 +153,6 @@ from mach_backend.workshop_seed import (
 from mach_backend.workspace_agent import AgentGeneration, _make_gemini_key_pool
 from mach_backend.workspace_backup import (
     BACKUP_PATHS,
-    MAX_BACKUP,
     _has_valid_audio_magic,
     install_backup,
 )
@@ -164,6 +167,36 @@ PUBLIC_ASSET_SUFFIXES = {".js", ".mjs", ".css", ".svg", ".json"}
 EXPLICIT_MEDIA_TYPES = {".js": "text/javascript", ".mjs": "text/javascript"}
 for suffix, media_type in EXPLICIT_MEDIA_TYPES.items():
     mimetypes.add_type(media_type, suffix)
+
+
+async def enforce_request_size_limit(request: Request, max_bytes: int) -> Response | None:
+    """Chặn request vượt trần kích thước cả qua Content-Length lẫn Transfer-Encoding: chunked."""
+    if request.method in {"GET", "HEAD", "OPTIONS"}:
+        return None
+    raw_len = request.headers.get("content-length")
+    if raw_len is not None:
+        stripped = raw_len.strip()
+        if not stripped.isdigit() or int(stripped) > max_bytes:
+            return JSONResponse({"error": "Yêu cầu quá lớn."}, 413)
+    cached = getattr(request, "_body", None)
+    if cached is not None:
+        if len(cached) > max_bytes:
+            return JSONResponse({"error": "Yêu cầu quá lớn."}, 413)
+        return None
+    total = 0
+    chunks: list[bytes] = []
+    try:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > max_bytes:
+                return JSONResponse({"error": "Yêu cầu quá lớn."}, 413)
+            chunks.append(chunk)
+    except ClientDisconnect:
+        return Response(status_code=499)
+    request._body = b"".join(chunks)
+    return None
+
+
 RETRYABLE = {
     "invalid_result",
     "wrong_job",
@@ -774,10 +807,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             not isinstance(origin, str) or origin.lower() not in allowed_origins
         ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
-        size = request.headers.get("content-length", "0")
-        limit = MAX_BACKUP if request.url.path in BACKUP_PATHS else 30 * 1024 * 1024
-        if not size.isdigit() or int(size) > limit:
-            return JSONResponse({"error": "Yêu cầu quá lớn."}, 413)
+        limit = (
+            workspace_backup.MAX_BACKUP if request.url.path in BACKUP_PATHS else 30 * 1024 * 1024
+        )
+        size_error = await enforce_request_size_limit(request, limit)
+        if size_error is not None:
+            return size_error
         configuring = request.method == "POST" and request.url.path == "/api/config"
         generating = request.method == "POST" and request.url.path.endswith("/proposals/generate")
         patching = request.method == "POST" and request.url.path in {
@@ -1051,14 +1086,23 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         agy_effort: str | None = None,
     ) -> FixedTaskRouter:
         providers: dict[str, Any] = {}
-        agy_only = active_provider.provider_name == "agy"
+        enabled = getattr(active_provider, "enabled_ai_providers", None)
+        agy_on = provider_family_enabled(active_provider, "agy")
+        gemini_on = provider_family_enabled(active_provider, "gemini")
+        deepseek_on = provider_family_enabled(active_provider, "deepseek")
+        ollama_on = provider_family_enabled(active_provider, "ollama")
+        agy_only = (
+            active_provider.provider_name == "agy"
+            and active_provider.reviewer_config["provider"] == "agy"
+            and (enabled is None or set(enabled) <= {"agy"})
+        )
         explicit_single_gemini = (
             active_provider.provider_name == "gemini"
-            and not active_provider.agy_available
-            and not active_provider.deepseek_key
+            and not (agy_on and active_provider.agy_available)
+            and not (deepseek_on and active_provider.deepseek_key)
             and not any(is_vertex_express_key(k) for k in active_provider.all_gemini_keys)
         )
-        if active_provider.agy_available:
+        if agy_on and active_provider.agy_available:
             selected_agy_model = _resolve_chat_agy_model(active_provider, time_preset)
 
             async def _call_agy(p: str, b: dict[str, Any]) -> dict[str, Any]:
@@ -1074,7 +1118,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             providers["agy"] = _call_agy
         elif agy_only:
             raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
-        if not agy_only and active_provider.gemini_key and active_provider.gemini_free_tier:
+        if (
+            not agy_only
+            and gemini_on
+            and active_provider.gemini_key
+            and active_provider.gemini_free_tier
+        ):
             pool = _make_gemini_key_pool(
                 active_provider.gemini_key,
                 active_provider.gemini_backup_key,
@@ -1113,7 +1162,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     return _caller
 
                 providers["gemini_flash"] = _make_gemini_caller(active_provider.gemini_model)
-        if not agy_only and active_provider.deepseek_key:
+        if not agy_only and deepseek_on and active_provider.deepseek_key:
 
             def _make_ds_caller(target_model: str):
                 async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
@@ -1133,7 +1182,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
             for channel, target_model in deepseek_routes(active_provider).items():
                 providers[channel] = _make_ds_caller(target_model)
-        if not agy_only and not explicit_single_gemini:
+        if not agy_only and ollama_on and not explicit_single_gemini:
 
             async def _call_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
                 local_kwargs: dict[str, Any] = {"protocol": "structured"}
@@ -1163,9 +1212,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     ) -> list[str]:
         if isinstance(router_or_families, FixedTaskRouter):
             router = router_or_families
-            available = set(router.providers)
+            available = {
+                fam for fam in router.providers if provider_family_enabled(active_provider, fam)
+            }
         else:
-            available = set(router_or_families)
+            available = {
+                fam for fam in router_or_families if provider_family_enabled(active_provider, fam)
+            }
             router = FixedTaskRouter(
                 {fam: (lambda *_a: None) for fam in available},
                 log_obj,
@@ -1173,6 +1226,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 fast_chat=fast_chat,
                 time_preset=time_preset,
                 shared_server=active_provider.team_mode,
+                cache_owner=active_provider,
             )
         chain = [f for f in router.candidate_chain("M11_FLEXIBLE_CHAT") if f in available]
         if active_provider.provider_name == "deepseek" and "deepseek_chat" in available:
@@ -1194,7 +1248,6 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         return await test_single_provider(target, provider, None, payload=body)
 
     if isinstance(provider, AgentGeneration):
-        install_solution_generation(app, store, provider, agent_call, directory, chat_lock)
         install_scoped_patch(
             app,
             store,
@@ -1336,16 +1389,21 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                 *([provider.deepseek_key] if provider.deepseek_key else []),
             ]
         if isinstance(provider, AgentGeneration) and "document" not in body:
+            agy_on = provider_family_enabled(provider, "agy")
+            deepseek_on = provider_family_enabled(provider, "deepseek")
+            gemini_on = provider_family_enabled(provider, "gemini")
             has_live_remote = bool(
-                provider.agy_available
-                or provider.deepseek_key
-                or (provider.gemini_key and provider.gemini_free_tier)
+                (agy_on and provider.agy_available)
+                or (deepseek_on and provider.deepseek_key)
+                or (gemini_on and provider.gemini_key and provider.gemini_free_tier)
             )
-            if provider.provider_name == "agy" or (
+            if (provider.provider_name == "agy" and agy_on) or (
                 provider.fixed_router_enabled and has_live_remote
             ):
                 log = RunLog(directory / "document-logs" / str(uuid4()))
-                cost_tracker = provider.build_cost_tracker() if provider.deepseek_key else None
+                cost_tracker = (
+                    provider.build_cost_tracker() if deepseek_on and provider.deepseek_key else None
+                )
                 budget = CallBudget(8, 180 if provider.provider_name == "agy" else 120)
                 try:
                     async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
@@ -1366,6 +1424,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             purpose == "exam_planning"
             and isinstance(provider, AgentGeneration)
             and provider.provider_name == "ollama"
+            and provider_family_enabled(provider, "ollama")
         ):
             log = RunLog(directory / "document-logs" / str(uuid4()))
             async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
@@ -1376,14 +1435,22 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         is_image_doc = isinstance(doc_payload, dict) and str(
             doc_payload.get("mimeType") or ""
         ).casefold().startswith("image/")
+        gemini_on = not isinstance(provider, AgentGeneration) or provider_family_enabled(
+            provider, "gemini"
+        )
+        ollama_on = not isinstance(provider, AgentGeneration) or provider_family_enabled(
+            provider, "ollama"
+        )
         gemini_ready = (
             isinstance(provider, AgentGeneration)
+            and gemini_on
             and bool(provider.gemini_key and provider.gemini_free_tier)
             and (provider.provider_name == "gemini" or provider.fixed_router_enabled)
         )
         can_try_ollama_vision = (
             is_image_doc
             and isinstance(provider, AgentGeneration)
+            and ollama_on
             and (
                 provider.provider_name == "ollama"
                 or provider.fixed_router_enabled
@@ -1440,7 +1507,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     log,
                     circuit_breaker=get_shared_circuit_breaker(),
                     shared_server=provider.team_mode,
-                    cache_owner=None,
+                    cache_owner=provider,
                     provider_capabilities=doc_caps,
                 )
                 try:
@@ -2067,6 +2134,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "missingEvidence": missing_evidence,
             "explicitTurnGrounding": explicit_turn_grounding,
             "examId": resolved_exam_id,
+            "examObj": exam_obj,
             "effectivePreset": effective_preset,
             "useFastChat": use_fast_chat,
             "agyEffort": agy_effort,
@@ -2086,10 +2154,14 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         )
         turn_id: str | None = (request.turnId or "").strip() or None
         exam_id_str = str(prepared.get("examId") or "").strip()
-        if exam_id_str and (
-            prepared.get("explicitTurnGrounding")
-            or final_citations
-            or prepared.get("missingEvidence")
+        if (
+            prepared.get("examObj") is not None
+            and exam_id_str
+            and (
+                prepared.get("explicitTurnGrounding")
+                or final_citations
+                or prepared.get("missingEvidence")
+            )
         ):
             with store.connect() as turn_db:
                 turn_id = save_chat_turn(
@@ -2210,6 +2282,109 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     def _sse_frame(event_name: str, payload: dict[str, Any]) -> str:
         return f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
+    def _build_channel_call(
+        client: httpx.AsyncClient,
+        log: RunLog,
+        *,
+        max_calls: int,
+        timeout_s: float,
+        time_preset: str,
+        fast_chat: bool,
+        agy_effort: str | None = None,
+    ) -> tuple[Any, Any]:
+        cost_tracker = None
+        agy_on = isinstance(provider, AgentGeneration) and provider_family_enabled(provider, "agy")
+        ds_on = isinstance(provider, AgentGeneration) and provider_family_enabled(
+            provider, "deepseek"
+        )
+        gem_on = isinstance(provider, AgentGeneration) and provider_family_enabled(
+            provider, "gemini"
+        )
+        ollama_on = not isinstance(provider, AgentGeneration) or provider_family_enabled(
+            provider, "ollama"
+        )
+        if isinstance(provider, AgentGeneration) and provider.provider_name == "agy":
+            if not agy_on or not provider.agy_available:
+                raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+            budget = ExtendedCallBudget(max_calls, timeout_s)
+            agy_kwargs: dict[str, Any] = {"custom_path": provider.agy_custom_path}
+            if _accepts_kwarg(AgyCliModel, "budget"):
+                agy_kwargs["budget"] = budget
+            agy_model = _resolve_chat_agy_model(provider, time_preset)
+            if agy_model and _accepts_kwarg(AgyCliModel, "model"):
+                agy_kwargs["model"] = agy_model
+            if agy_effort is not None and _accepts_kwarg(AgyCliModel, "effort"):
+                agy_kwargs["effort"] = agy_effort
+            return AgyCliModel(log, **agy_kwargs), cost_tracker
+        if (
+            isinstance(provider, AgentGeneration)
+            and provider.provider_name == "deepseek"
+            and not provider.fixed_router_enabled
+        ):
+            if not ds_on or not provider.deepseek_key:
+                raise AIError("provider_unconfigured", "Kênh DeepSeek chưa bật hoặc thiếu khóa.")
+            cost_tracker = provider.build_cost_tracker()
+            return (
+                DeepSeekModel(
+                    client,
+                    provider.deepseek_key,
+                    log,
+                    model=provider.deepseek_model,
+                    base_url=provider.deepseek_url,
+                    backup_models=provider.deepseek_backup_models,
+                    cost_tracker=cost_tracker,
+                ),
+                cost_tracker,
+            )
+        if (
+            isinstance(provider, AgentGeneration)
+            and provider.fixed_router_enabled
+            and (
+                (agy_on and provider.agy_available)
+                or (ds_on and provider.deepseek_key)
+                or (gem_on and provider.gemini_key and provider.gemini_free_tier)
+            )
+        ):
+            cost_tracker = (
+                provider.build_cost_tracker() if ds_on and provider.deepseek_key else None
+            )
+            budget = ExtendedCallBudget(max_calls, timeout_s)
+            return (
+                _build_fixed_router_call(
+                    client,
+                    log,
+                    provider,
+                    budget=budget,
+                    cost_tracker=cost_tracker,
+                    fast_chat=fast_chat,
+                    time_preset=time_preset,
+                    agy_effort=agy_effort,
+                ),
+                cost_tracker,
+            )
+        if isinstance(provider, AgentGeneration) and provider.provider_name == "gemini":
+            if not gem_on or not provider.gemini_key or not provider.gemini_free_tier:
+                raise AIError("provider_unconfigured", "Cần cấu hình Gemini và xác nhận Free tier.")
+            return (
+                GeminiModel(
+                    client,
+                    provider.gemini_key,
+                    log,
+                    model=provider.active_model,
+                    key_pool=_make_gemini_key_pool(
+                        provider.gemini_key,
+                        provider.gemini_backup_key,
+                        provider.gemini_extra_keys,
+                    ),
+                    auto_fallback=provider.gemini_auto_fallback,
+                ),
+                cost_tracker,
+            )
+        if ollama_on:
+            selected_model = provider.model if isinstance(provider, AgentGeneration) else model_name
+            return LocalModel(client, selected_model, log, protocol="structured"), cost_tracker
+        raise AIError("provider_unconfigured", "Chưa có kênh AI nào đang bật hoặc khả dụng.")
+
     @app.post("/api/assistant/chat")
     async def chat(request: ChatSubmission):
         started = time.perf_counter()
@@ -2226,80 +2401,19 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             ) as client,
         ):
             log = RunLog(directory / "chat-logs" / str(uuid4()))
-            cost_tracker = None
             if agent_call:
                 call = agent_call
-            elif isinstance(provider, AgentGeneration) and provider.provider_name == "agy":
-                if not provider.agy_available:
-                    raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
-                budget = ExtendedCallBudget(min(12, chat_policy.maxModelCalls), preset_timeout)
-                agy_kwargs: dict[str, Any] = {"custom_path": provider.agy_custom_path}
-                if _accepts_kwarg(AgyCliModel, "budget"):
-                    agy_kwargs["budget"] = budget
-                agy_model = _resolve_chat_agy_model(provider, effective_preset)
-                if agy_model and _accepts_kwarg(AgyCliModel, "model"):
-                    agy_kwargs["model"] = agy_model
-                if _accepts_kwarg(AgyCliModel, "effort"):
-                    agy_kwargs["effort"] = agy_effort
-                call = AgyCliModel(log, **agy_kwargs)
-            elif (
-                isinstance(provider, AgentGeneration)
-                and provider.provider_name == "deepseek"
-                and not provider.fixed_router_enabled
-            ):
-                cost_tracker = provider.build_cost_tracker()
-                call = DeepSeekModel(
-                    client,
-                    provider.deepseek_key,
-                    log,
-                    model=provider.deepseek_model,
-                    base_url=provider.deepseek_url,
-                    backup_models=provider.deepseek_backup_models,
-                    cost_tracker=cost_tracker,
-                )
-            elif (
-                isinstance(provider, AgentGeneration)
-                and provider.fixed_router_enabled
-                and (
-                    provider.agy_available
-                    or provider.deepseek_key
-                    or (provider.gemini_key and provider.gemini_free_tier)
-                )
-            ):
-                cost_tracker = provider.build_cost_tracker() if provider.deepseek_key else None
-                budget = ExtendedCallBudget(min(12, chat_policy.maxModelCalls), preset_timeout)
-                call = _build_fixed_router_call(
+                cost_tracker = None
+            else:
+                call, cost_tracker = _build_channel_call(
                     client,
                     log,
-                    provider,
-                    budget=budget,
-                    cost_tracker=cost_tracker,
-                    fast_chat=use_fast_chat,
+                    max_calls=min(12, chat_policy.maxModelCalls),
+                    timeout_s=preset_timeout,
                     time_preset=effective_preset,
+                    fast_chat=use_fast_chat,
                     agy_effort=agy_effort,
                 )
-            elif isinstance(provider, AgentGeneration) and provider.provider_name == "gemini":
-                if not provider.gemini_key or not provider.gemini_free_tier:
-                    raise AIError(
-                        "provider_unconfigured", "Cần cấu hình Gemini và xác nhận Free tier."
-                    )
-                call = GeminiModel(
-                    client,
-                    provider.gemini_key,
-                    log,
-                    model=provider.active_model,
-                    key_pool=_make_gemini_key_pool(
-                        provider.gemini_key,
-                        provider.gemini_backup_key,
-                        provider.gemini_extra_keys,
-                    ),
-                    auto_fallback=provider.gemini_auto_fallback,
-                )
-            else:
-                selected_model = (
-                    provider.model if isinstance(provider, AgentGeneration) else model_name
-                )
-                call = LocalModel(client, selected_model, log, protocol="structured")
             try:
                 if (
                     isinstance(call, FixedTaskRouter)
@@ -2384,7 +2498,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             not agent_call
             and isinstance(provider, AgentGeneration)
             and provider.provider_name == "agy"
-            and not provider.agy_available
+            and (not provider_family_enabled(provider, "agy") or not provider.agy_available)
         ):
             raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
         if (
@@ -2392,7 +2506,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             and isinstance(provider, AgentGeneration)
             and not provider.fixed_router_enabled
             and provider.provider_name == "gemini"
-            and (not provider.gemini_key or not provider.gemini_free_tier)
+            and (
+                not provider_family_enabled(provider, "gemini")
+                or not provider.gemini_key
+                or not provider.gemini_free_tier
+            )
         ):
             raise AIError("provider_unconfigured", "Cần cấu hình Gemini và xác nhận Free tier.")
 
@@ -2476,32 +2594,35 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                         return
 
                 cb = get_shared_circuit_breaker()
-                cost_tracker = provider.build_cost_tracker() if provider.deepseek_key else None
+                agy_on = provider_family_enabled(provider, "agy")
+                gemini_on = provider_family_enabled(provider, "gemini")
+                deepseek_on = provider_family_enabled(provider, "deepseek")
+                ollama_on = provider_family_enabled(provider, "ollama")
+                agy_ready = agy_on and provider.agy_available
+                gemini_ready = gemini_on and bool(provider.gemini_key and provider.gemini_free_tier)
+                deepseek_ready = deepseek_on and bool(provider.deepseek_key)
+                cost_tracker = provider.build_cost_tracker() if deepseek_ready else None
                 budget = ExtendedCallBudget(min(12, chat_policy.maxModelCalls), preset_timeout)
                 explicit_single_gemini = (
                     provider.provider_name == "gemini"
-                    and not provider.agy_available
-                    and not provider.deepseek_key
+                    and not agy_ready
+                    and not deepseek_ready
                     and not any(is_vertex_express_key(k) for k in provider.all_gemini_keys)
                 )
-                has_remote = bool(
-                    provider.agy_available
-                    or provider.deepseek_key
-                    or (provider.gemini_key and provider.gemini_free_tier)
-                )
+                has_remote = bool(agy_ready or deepseek_ready or gemini_ready)
                 enabled_families: set[str] = set()
                 if provider.provider_name == "agy":
-                    candidates = ["agy"]
+                    candidates = ["agy"] if agy_ready else []
                 elif provider.provider_name == "deepseek" and not provider.fixed_router_enabled:
-                    candidates = ["deepseek_chat"]
+                    candidates = ["deepseek_chat"] if deepseek_ready else []
                 elif provider.fixed_router_enabled and has_remote:
-                    if provider.agy_available:
+                    if agy_ready:
                         enabled_families.add("agy")
-                    if provider.gemini_key and provider.gemini_free_tier:
+                    if gemini_ready:
                         enabled_families.add("gemini_flash")
-                    if provider.deepseek_key:
+                    if deepseek_ready:
                         enabled_families.update(deepseek_routes(provider))
-                    if not explicit_single_gemini:
+                    if ollama_on and not explicit_single_gemini:
                         enabled_families.add("ollama")
                     ordered = _m11_router_order(
                         provider,
@@ -2513,9 +2634,11 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     )
                     candidates = [f for f in ordered if not cb.is_open(f)] or ordered
                 elif provider.provider_name == "gemini":
-                    candidates = ["gemini_explicit"]
-                else:
+                    candidates = ["gemini_explicit"] if gemini_ready else []
+                elif ollama_on:
                     candidates = ["ollama"]
+                else:
+                    candidates = []
 
                 gemini_pool = (
                     _make_gemini_key_pool(
@@ -2523,7 +2646,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                         provider.gemini_backup_key,
                         provider.gemini_extra_keys,
                     )
-                    if provider.gemini_key
+                    if gemini_on and provider.gemini_key
                     else None
                 )
                 attempted: list[str] = []
@@ -2576,31 +2699,41 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if not prepared["wantsQuestionAction"] and hasattr(
                                     ds_inst, "stream_chat"
                                 ):
-                                    async for ev in ds_inst.stream_chat(
+                                    stream_iter: Any = ds_inst.stream_chat(
                                         prepared["streamMessages"],
                                         model=target_model,
                                         max_tokens=2048,
-                                    ):
-                                        if ev.get("type") == "status" and ev.get("text"):
-                                            yield _sse_frame(
-                                                "status",
-                                                {
-                                                    "provider": family,
-                                                    "model": target_model,
-                                                    "phase": str(ev.get("phase") or "reasoning"),
-                                                    "text": _sanitize_output_text(str(ev["text"])),
-                                                },
-                                            )
-                                        elif ev.get("type") == "delta" and ev.get("text"):
-                                            emitted_any = True
-                                            piece = _sanitize_output_text(str(ev["text"]))
-                                            chunks.append(piece)
-                                            yield _sse_frame(
-                                                "delta",
-                                                {"text": piece, "provider": family},
-                                            )
-                                        elif ev.get("type") == "done":
-                                            used_model = str(ev.get("model") or target_model)
+                                    )
+                                    try:
+                                        async for ev in stream_iter:
+                                            if ev.get("type") == "status" and ev.get("text"):
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": family,
+                                                        "model": target_model,
+                                                        "phase": str(
+                                                            ev.get("phase") or "reasoning"
+                                                        ),
+                                                        "text": _sanitize_output_text(
+                                                            str(ev["text"])
+                                                        ),
+                                                    },
+                                                )
+                                            elif ev.get("type") == "delta" and ev.get("text"):
+                                                emitted_any = True
+                                                piece = _sanitize_output_text(str(ev["text"]))
+                                                chunks.append(piece)
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": piece, "provider": family},
+                                                )
+                                            elif ev.get("type") == "done":
+                                                used_model = str(ev.get("model") or target_model)
+                                    finally:
+                                        if hasattr(stream_iter, "aclose"):
+                                            with anyio.CancelScope(shield=True):
+                                                await stream_iter.aclose()
                                 else:
                                     resp = await ds_inst("chat", prepared["structuredBody"])
                                     parsed_payload, text_msg = _parse_chat_payload(
@@ -2642,31 +2775,41 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if not prepared["wantsQuestionAction"] and hasattr(
                                     gm_inst, "stream_chat"
                                 ):
-                                    async for ev in gm_inst.stream_chat(
+                                    stream_iter: Any = gm_inst.stream_chat(
                                         prepared["streamMessages"],
                                         model=target_model,
                                         max_tokens=2048,
-                                    ):
-                                        if ev.get("type") == "status" and ev.get("text"):
-                                            yield _sse_frame(
-                                                "status",
-                                                {
-                                                    "provider": family,
-                                                    "model": target_model,
-                                                    "phase": str(ev.get("phase") or "reasoning"),
-                                                    "text": _sanitize_output_text(str(ev["text"])),
-                                                },
-                                            )
-                                        elif ev.get("type") == "delta" and ev.get("text"):
-                                            emitted_any = True
-                                            piece = _sanitize_output_text(str(ev["text"]))
-                                            chunks.append(piece)
-                                            yield _sse_frame(
-                                                "delta",
-                                                {"text": piece, "provider": family},
-                                            )
-                                        elif ev.get("type") == "done":
-                                            used_model = str(ev.get("model") or target_model)
+                                    )
+                                    try:
+                                        async for ev in stream_iter:
+                                            if ev.get("type") == "status" and ev.get("text"):
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": family,
+                                                        "model": target_model,
+                                                        "phase": str(
+                                                            ev.get("phase") or "reasoning"
+                                                        ),
+                                                        "text": _sanitize_output_text(
+                                                            str(ev["text"])
+                                                        ),
+                                                    },
+                                                )
+                                            elif ev.get("type") == "delta" and ev.get("text"):
+                                                emitted_any = True
+                                                piece = _sanitize_output_text(str(ev["text"]))
+                                                chunks.append(piece)
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": piece, "provider": family},
+                                                )
+                                            elif ev.get("type") == "done":
+                                                used_model = str(ev.get("model") or target_model)
+                                    finally:
+                                        if hasattr(stream_iter, "aclose"):
+                                            with anyio.CancelScope(shield=True):
+                                                await stream_iter.aclose()
                                 else:
                                     resp = await gm_inst("chat", prepared["structuredBody"])
                                     parsed_payload, text_msg = _parse_chat_payload(
@@ -2710,31 +2853,64 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if _accepts_kwarg(agy_inst.__call__, "stream") and _accepts_kwarg(
                                     agy_inst.__call__, "on_delta"
                                 ):
-                                    async for event in stream_agy_chat(
-                                        agy_inst, prepared["structuredBody"], _sanitize_output_text
-                                    ):
-                                        if event["type"] == "delta":
-                                            emitted_any = True
-                                            streamed_text += event["text"]
-                                            yield _sse_frame(
-                                                "delta", {"text": event["text"], "provider": "agy"}
-                                            )
-                                        elif event["type"] == "status":
-                                            yield _sse_frame(
-                                                "status",
-                                                {
-                                                    "provider": "agy",
-                                                    "model": used_model,
-                                                    "phase": "waiting",
-                                                    "elapsedMs": int(
-                                                        (time.perf_counter() - started) * 1000
-                                                    ),
-                                                },
-                                            )
-                                        elif event["type"] == "result":
-                                            resp = event["response"]
+                                    stream_iter = stream_agy_chat(
+                                        agy_inst,
+                                        prepared["structuredBody"],
+                                        _sanitize_output_text,
+                                    )
+                                    try:
+                                        async for event in stream_iter:
+                                            if event["type"] == "delta":
+                                                emitted_any = True
+                                                streamed_text += event["text"]
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": event["text"], "provider": "agy"},
+                                                )
+                                            elif event["type"] == "status":
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": "agy",
+                                                        "model": used_model,
+                                                        "phase": "waiting",
+                                                        "elapsedMs": int(
+                                                            (time.perf_counter() - started) * 1000
+                                                        ),
+                                                    },
+                                                )
+                                            elif event["type"] == "result":
+                                                resp = event["response"]
+                                    finally:
+                                        with anyio.CancelScope(shield=True):
+                                            await stream_iter.aclose()
                                 else:
-                                    resp = await agy_inst("chat", prepared["structuredBody"])
+                                    agy_task = asyncio.create_task(
+                                        agy_inst("chat", prepared["structuredBody"])
+                                    )
+                                    try:
+                                        while not agy_task.done():
+                                            done_set, _ = await asyncio.wait(
+                                                {agy_task}, timeout=10.0
+                                            )
+                                            if not agy_task.done() and not done_set:
+                                                yield _sse_frame(
+                                                    "status",
+                                                    {
+                                                        "provider": "agy",
+                                                        "model": used_model,
+                                                        "phase": "waiting",
+                                                        "elapsedMs": int(
+                                                            (time.perf_counter() - started) * 1000
+                                                        ),
+                                                    },
+                                                )
+                                        resp = await agy_task
+                                    finally:
+                                        with anyio.CancelScope(shield=True):
+                                            if not agy_task.done():
+                                                agy_task.cancel()
+                                            await asyncio.gather(agy_task, return_exceptions=True)
                                 parsed_payload, text_msg = _parse_chat_payload(
                                     str(resp.get("content") or "")
                                 )
@@ -2742,10 +2918,18 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if text_msg.startswith(streamed_text):
                                     remainder = text_msg[len(streamed_text) :]
                                     if remainder:
-                                        emitted_any = True
-                                        yield _sse_frame(
-                                            "delta", {"text": remainder, "provider": "agy"}
-                                        )
+                                        if not streamed_text:
+                                            for idx in range(0, len(remainder), 48):
+                                                emitted_any = True
+                                                chunk = remainder[idx : idx + 48]
+                                                yield _sse_frame(
+                                                    "delta", {"text": chunk, "provider": "agy"}
+                                                )
+                                        else:
+                                            emitted_any = True
+                                            yield _sse_frame(
+                                                "delta", {"text": remainder, "provider": "agy"}
+                                            )
                                 chunks[:] = [text_msg]
                             else:
                                 used_model = provider.model
@@ -2769,21 +2953,27 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                                 if not prepared["wantsQuestionAction"] and hasattr(
                                     local_inst, "stream_chat"
                                 ):
-                                    async for ev in local_inst.stream_chat(
+                                    stream_iter: Any = local_inst.stream_chat(
                                         prepared["streamMessages"],
                                         model=provider.model,
                                         num_predict=2048,
-                                    ):
-                                        if ev.get("type") == "delta" and ev.get("text"):
-                                            emitted_any = True
-                                            piece = _sanitize_output_text(str(ev["text"]))
-                                            chunks.append(piece)
-                                            yield _sse_frame(
-                                                "delta",
-                                                {"text": piece, "provider": "ollama"},
-                                            )
-                                        elif ev.get("type") == "done":
-                                            used_model = str(ev.get("model") or used_model)
+                                    )
+                                    try:
+                                        async for ev in stream_iter:
+                                            if ev.get("type") == "delta" and ev.get("text"):
+                                                emitted_any = True
+                                                piece = _sanitize_output_text(str(ev["text"]))
+                                                chunks.append(piece)
+                                                yield _sse_frame(
+                                                    "delta",
+                                                    {"text": piece, "provider": "ollama"},
+                                                )
+                                            elif ev.get("type") == "done":
+                                                used_model = str(ev.get("model") or used_model)
+                                    finally:
+                                        if hasattr(stream_iter, "aclose"):
+                                            with anyio.CancelScope(shield=True):
+                                                await stream_iter.aclose()
                                 else:
                                     resp = await local_inst("chat", prepared["structuredBody"])
                                     parsed_payload, text_msg = _parse_chat_payload(
@@ -3520,75 +3710,14 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout_s) as client,
         ):
             log = RunLog(directory / "studio-logs" / str(uuid4()))
-            cost_tracker = None
-            if isinstance(provider, AgentGeneration) and provider.provider_name == "agy":
-                if not provider.agy_available:
-                    raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
-                budget = ExtendedCallBudget(min(6, studio_policy.maxModelCalls), timeout_s)
-                agy_kwargs: dict[str, Any] = {"custom_path": provider.agy_custom_path}
-                if _accepts_kwarg(AgyCliModel, "budget"):
-                    agy_kwargs["budget"] = budget
-                agy_model = _resolve_chat_agy_model(provider, studio_policy.timePreset)
-                if agy_model and _accepts_kwarg(AgyCliModel, "model"):
-                    agy_kwargs["model"] = agy_model
-                call = AgyCliModel(log, **agy_kwargs)
-            elif (
-                isinstance(provider, AgentGeneration)
-                and provider.provider_name == "deepseek"
-                and not provider.fixed_router_enabled
-            ):
-                cost_tracker = provider.build_cost_tracker()
-                call = DeepSeekModel(
-                    client,
-                    provider.deepseek_key,
-                    log,
-                    model=provider.deepseek_model,
-                    base_url=provider.deepseek_url,
-                    backup_models=provider.deepseek_backup_models,
-                    cost_tracker=cost_tracker,
-                )
-            elif (
-                isinstance(provider, AgentGeneration)
-                and provider.fixed_router_enabled
-                and (
-                    provider.agy_available
-                    or provider.deepseek_key
-                    or (provider.gemini_key and provider.gemini_free_tier)
-                )
-            ):
-                cost_tracker = provider.build_cost_tracker() if provider.deepseek_key else None
-                budget = ExtendedCallBudget(min(6, studio_policy.maxModelCalls), timeout_s)
-                call = _build_fixed_router_call(
-                    client,
-                    log,
-                    provider,
-                    budget=budget,
-                    cost_tracker=cost_tracker,
-                    fast_chat=False,
-                    time_preset=studio_policy.timePreset,
-                )
-            elif isinstance(provider, AgentGeneration) and provider.provider_name == "gemini":
-                if not provider.gemini_key or not provider.gemini_free_tier:
-                    raise AIError(
-                        "provider_unconfigured", "Cần cấu hình Gemini và xác nhận Free tier."
-                    )
-                call = GeminiModel(
-                    client,
-                    provider.gemini_key,
-                    log,
-                    model=provider.active_model,
-                    key_pool=_make_gemini_key_pool(
-                        provider.gemini_key,
-                        provider.gemini_backup_key,
-                        provider.gemini_extra_keys,
-                    ),
-                    auto_fallback=provider.gemini_auto_fallback,
-                )
-            else:
-                selected_model = (
-                    provider.model if isinstance(provider, AgentGeneration) else model_name
-                )
-                call = LocalModel(client, selected_model, log, protocol="structured")
+            call, cost_tracker = _build_channel_call(
+                client,
+                log,
+                max_calls=min(6, studio_policy.maxModelCalls),
+                timeout_s=timeout_s,
+                time_preset=studio_policy.timePreset,
+                fast_chat=False,
+            )
             try:
                 if (
                     isinstance(call, FixedTaskRouter)

@@ -23,7 +23,6 @@ try{
   await reset();await page.locator(`.menu-button[data-menu="${menu}"]`).click();
   const entries=await page.locator('.document-menu [data-action]').evaluateAll(nodes=>nodes.map(n=>({action:n.dataset.action,label:n.innerText,disabled:n.disabled})));for(const entry of entries)targets.push({...entry,menu});
  }
- if(process.env.PERF_TARGET)targets.splice(0,targets.length,...targets.filter(target=>target.action===process.env.PERF_TARGET));
  for(const target of targets){
   console.log('CHECK',target.menu||'workspace',target.action);
   if(target.disabled){results.push({...target,result:'disabled'});continue;}
@@ -32,7 +31,7 @@ try{
   const scope=target.menu?page.locator('.document-menu'):page;const button=scope.locator(`[data-action="${target.action}"]`).filter({visible:true}).first();
   if(!await button.count()){results.push({...target,result:'not-visible'});continue;}
   const before=await signature(),nErrors=errors.length;
-  try{const clickStart=performance.now();await button.click();const clickMs=Math.round(performance.now()-clickStart);await page.waitForTimeout(350);results.push({...target,clickMs,result:errors.length>nErrors?'javascript-error':before!==await signature()?'responded':'needs-review',errors:errors.slice(nErrors)});}catch(error){results.push({...target,result:'click-error',error:error.message.split('\n')[0]});}
+  try{await button.click();await page.waitForTimeout(350);results.push({...target,result:errors.length>nErrors?'javascript-error':before!==await signature()?'responded':'needs-review',errors:errors.slice(nErrors)});}catch(error){results.push({...target,result:'click-error',error:error.message.split('\n')[0]});}
  }
  if(process.env.QUICK_ONLY){await reset();await page.locator('.menu-button[data-menu="tools"]').click();await page.locator('.document-menu [data-action="check-all"]').click();await page.locator('#dialog [data-action="review"]').first().click();await page.locator('#dialog [data-action="check-one"]').click();results.push({action:'check-one',result:await page.locator('#dialog [data-action="check-one"]').isVisible()?'responded':'needs-review',context:'Rà soát / Xem căn cứ / Kiểm tra lại'});}
  await writeFile(path.join(output,reportName),JSON.stringify({results,errors,scope:'Kho tạm; chặn gọi AI thật. needs-review không tự động có nghĩa là nút chết.'},null,2));

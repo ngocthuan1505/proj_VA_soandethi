@@ -58,3 +58,71 @@ def test_export_rejects_negative_count():
     data["matrix"]["rows"][0]["targets"][0] = -1
     with pytest.raises(ValueError):
         MatrixExportRequest.model_validate(data)
+
+
+def test_wave13_choice_group_nfc_common_and_001_points_and_clean_meta():
+    import unicodedata
+
+    req = MatrixExportRequest.model_validate(
+        {
+            "matrix": {
+                "title": unicodedata.normalize("NFD", "Đề 2 nhánh"),
+                "subject": "Toán",
+                "grade": "Lớp 12",
+                "school": "",
+                "department": "",
+                "rows": [
+                    {
+                        "chapter": "Phần chung",
+                        "topic": "Mệnh đề",
+                        "choiceGroup": unicodedata.normalize("NFD", "PHẦN CHUNG"),
+                        "targets": [2, 0, 0, 0],
+                        "points": 0.01,
+                    },
+                    {
+                        "chapter": "Tổ hợp A",
+                        "topic": unicodedata.normalize("NFD", "Bài 1"),
+                        "choiceGroup": unicodedata.normalize("NFD", "Nhánh A"),
+                        "targets": [1, 0, 0, 0],
+                        "pointsByLevel": [0.99, None, None, None],
+                    },
+                    {
+                        "chapter": "Tổ hợp A",
+                        "topic": "Bài 2",
+                        "choiceGroup": "Nhánh A",
+                        "targets": [1, 0, 0, 0],
+                        "points": 1.0,
+                    },
+                ],
+            },
+            "format": "html",
+            "section": "all",
+        }
+    )
+    from mach_backend.teaching_matrix_export import export_tables
+
+    _, matrix_rows, _, _ = export_tables(req.matrix)
+    assert matrix_rows[0][0] == "Phần chung"
+    assert matrix_rows[-1][0] == "Tổng"
+    assert matrix_rows[-1][7] == "4"
+    assert matrix_rows[-1][8] == "2.01"
+
+    html = export_template(req)
+    assert "Lớp Lớp 12" not in html
+    assert "Toán · Lớp 12 · Thời gian: 45 phút" in html
+    assert "<p><br></p>" not in html
+
+    empty_grade = MatrixExportRequest.model_validate(
+        {
+            "matrix": {
+                "title": "T",
+                "subject": "",
+                "grade": "",
+                "rows": [{"topic": "C", "targets": [1, 0, 0, 0]}],
+            },
+            "format": "html",
+        }
+    )
+    html_empty = export_template(empty_grade)
+    assert "<p>Thời gian: 45 phút</p>" in html_empty
+    assert " · Lớp " not in html_empty

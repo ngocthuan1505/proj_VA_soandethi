@@ -136,7 +136,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     // 2. Vào bàn soạn, bật chế độ Đáp án, chèn ảnh PNG vào ô bảng & kiểm tra quick-table mở lại đúng bảng
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'networkidle'});
     await page.waitForSelector('.question');
-    await page.click('.ux-view-tabs [data-action="view-teacher"]');
+    await page.click('[data-action="view-teacher"]');
     await page.waitForSelector('.q-quick-btn[data-action="quick-table"]');
 
     const q1Card = page.locator('.paper .question').first();

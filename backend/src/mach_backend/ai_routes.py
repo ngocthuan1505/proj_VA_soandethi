@@ -50,7 +50,7 @@ def build_ai_router(
             authenticated_owner,
             read_check,
             provider,
-            timeout_seconds=timeout_seconds,
+            timeout_seconds=min(timeout_seconds, 300.0),
             max_active=max_active,
         )
     )

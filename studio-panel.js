@@ -57,19 +57,18 @@ let openCardIndex=0;
 let openCardFlipped=false;
 let showDraftAnswers=false;
 let useAiMode=false;
-let requestSeq=0;
 let viewerKeyController=null;
 let selectedQuizIndices=new Set();
 let selectedCardIndices=new Set();
 let viewerBusyAction='';
 
-/** @type {Map<string, {loaded:boolean,loading:boolean,creatingKind:string,error:string,errorCode:string,lastKind:string,artifacts:Array<object>}>} */
+/** @type {Map<string, {loaded:boolean,loading:boolean,creatingKind:string,error:string,errorCode:string,lastKind:string,artifacts:Array<object>,fetchSeq:number,createSeq:number}>} */
 const examStates=new Map();
 
 function getExamState(examId){
  const key=String(examId||'');
  if(!examStates.has(key)){
-  examStates.set(key,{loaded:false,loading:false,creatingKind:'',error:'',errorCode:'',lastKind:'',artifacts:[]});
+  examStates.set(key,{loaded:false,loading:false,creatingKind:'',error:'',errorCode:'',lastKind:'',artifacts:[],fetchSeq:0,createSeq:0});
  }
  return examStates.get(key);
 }
@@ -82,7 +81,6 @@ export function resetStudioStateForTest(){
  openCardFlipped=false;
  showDraftAnswers=false;
  useAiMode=false;
- requestSeq=0;
  selectedQuizIndices.clear();
  selectedCardIndices.clear();
  viewerBusyAction='';
@@ -385,6 +383,9 @@ export function buildQuestionsFromStudioArtifact(exam,artifact,selectedIndices){
 export async function applyStudioArtifactToExam(c,artifact,selectedIndices,options={}){
  const exam=c?.exam?.();
  if(!exam||!artifact)return null;
+ const originExamId=exam.id;
+ const isOriginCurrent=()=>c?.exam?.()?.id===originExamId;
+ const resolveOriginExam=()=>c?.getState?.()?.exams?.find(ex=>ex&&ex.id===originExamId)||(isOriginCurrent()?exam:exam);
  const indices=[...new Set((Array.isArray(selectedIndices)?selectedIndices:[]).map(Number).filter(i=>Number.isInteger(i)&&i>=0))].sort((a,b)=>a-b);
  if(!indices.length){
   c.toast?.('Chọn ít nhất một câu để đưa vào đề.');
@@ -395,12 +396,15 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
   c.flushEditor?.();
   if(typeof c.persist==='function')await c.persist().catch(()=>{});
  }
+ if(!isOriginCurrent())return null;
  const applyLocally=serverQuestions=>{
+  const targetOrigin=resolveOriginExam();
+  if(!targetOrigin)return 0;
   const incoming=Array.isArray(serverQuestions)&&serverQuestions.length
    ?serverQuestions
-   :buildQuestionsFromStudioArtifact(exam,artifact,indices);
+   :buildQuestionsFromStudioArtifact(targetOrigin,artifact,indices);
   if(!incoming.length)return 0;
-  if(typeof c.change==='function'){
+  if(isOriginCurrent()&&typeof c.change==='function'){
    c.change('Đưa câu hỏi từ Studio vào đề',target=>{
     target.questions=Array.isArray(target.questions)?target.questions:[];
     for(const rawQ of incoming){
@@ -415,14 +419,24 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
     }
    });
   }else{
-   exam.questions=Array.isArray(exam.questions)?exam.questions:[];
-   for(const q of incoming)exam.questions.push(q);
-   c.render?.();
+   targetOrigin.questions=Array.isArray(targetOrigin.questions)?targetOrigin.questions:[];
+   for(const rawQ of incoming){
+    const nextQ={
+     ...rawQ,
+     id:rawQ?.id||uid(),
+     v:Number(rawQ?.v)||1,
+     check:null,
+    };
+    targetOrigin.questions.push(nextQ);
+    try{check(targetOrigin,nextQ);}catch{}
+   }
+   if(isOriginCurrent())c.render?.();
+   else if(typeof c.persist==='function')c.persist().catch(()=>{});
   }
   return incoming.length;
  };
 
- const endpoint=`/api/exams/${encodeURIComponent(String(exam.id))}/studio/${encodeURIComponent(String(artifact.id))}/apply-quiz`;
+ const endpoint=`/api/exams/${encodeURIComponent(String(originExamId))}/studio/${encodeURIComponent(String(artifact.id))}/apply-quiz`;
  const res=await fetchImpl(endpoint,{
   method:'POST',
   headers:{'Content-Type':'application/json',...workspaceHeaders()},
@@ -442,12 +456,14 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
   if(addedCount>0){
    c.toast?.(`Đã thêm ${addedCount} câu hỏi vào cuối đề · bấm Ctrl+Z để hoàn tác nếu cần.`);
   }
-  return {ok:true,addedCount,fallback:true};
+  return {ok:true,addedCount,fallback:true,examId:originExamId};
  }
  const data=await res.json().catch(()=>({}));
  let syncedFromServer=false;
  const syncExamSnapshot=nextExam=>{
-  Object.assign(exam,nextExam,{
+  const targetOrigin=resolveOriginExam();
+  if(!targetOrigin)return;
+  Object.assign(targetOrigin,nextExam,{
    undo:Array.isArray(nextExam.undo)?nextExam.undo:[],
    redo:Array.isArray(nextExam.redo)?nextExam.redo:[],
    history:Array.isArray(nextExam.history)?nextExam.history:[],
@@ -455,21 +471,23 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
  };
  if(options.syncKv!==false&&typeof indexedDB!=='undefined'){
   const kvState=await kvGet('state').catch(()=>null);
-  const serverExam=kvState?.exams?.find(ex=>ex&&ex.id===exam.id);
-  if(serverExam&&Array.isArray(serverExam.questions)&&(Number(serverExam.revision||0)>Number(exam.revision||0)||(Number(serverExam.revision||0)>=Number(exam.revision||0)&&serverExam.questions.length!==exam.questions.length))){
+  const serverExam=kvState?.exams?.find(ex=>ex&&ex.id===originExamId);
+  const targetOrigin=resolveOriginExam();
+  if(serverExam&&targetOrigin&&Array.isArray(serverExam.questions)&&(Number(serverExam.revision||0)>Number(targetOrigin.revision||0)||(Number(serverExam.revision||0)>=Number(targetOrigin.revision||0)&&serverExam.questions.length!==targetOrigin.questions.length))){
    syncExamSnapshot(serverExam);
    syncedFromServer=true;
-   c.render?.();
+   if(isOriginCurrent())c.render?.();
   }
  }
+ const targetOrigin=resolveOriginExam();
  let addedCount=Number(data?.addedCount??data?.questions?.length??data?.addedQuestions?.length??indices.length);
  if(!syncedFromServer){
-  if(data?.exam&&Array.isArray(data.exam.questions)&&Number(data.exam.revision||0)>Number(exam.revision||0)){
+  if(data?.exam&&Array.isArray(data.exam.questions)&&Number(data.exam.revision||0)>Number(targetOrigin?.revision||0)){
    syncExamSnapshot(data.exam);
    if(options.syncKv!==false&&typeof indexedDB!=='undefined'){
     await kvGet('state').catch(()=>null);
    }
-   c.render?.();
+   if(isOriginCurrent())c.render?.();
   }else{
    const serverAdded=Array.isArray(data?.addedQuestions)?data.addedQuestions:(Array.isArray(data?.questions)?data.questions:null);
    addedCount=applyLocally(serverAdded);
@@ -478,7 +496,7 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
  if(addedCount>0){
   c.toast?.(`Đã thêm ${addedCount} câu hỏi vào cuối đề · bấm Ctrl+Z để hoàn tác nếu cần.`);
  }
- return {ok:true,addedCount,syncedFromServer};
+ return {ok:true,addedCount,syncedFromServer,examId:originExamId};
 }
 
 export async function saveStudioQuestionsToBank(c,artifact,selectedIndices,options={}){
@@ -908,9 +926,9 @@ function renderViewer(c,examId,focusSelector=''){
 
 async function fetchStudioArtifacts(c,examId,{force=false}={}){
  const state=getExamState(examId);
- if(state.loading)return;
+ if(state.loading&&!force)return;
  if(state.loaded&&!force)return;
- const token=++requestSeq;
+ const token=++state.fetchSeq;
  state.loading=true;
  state.error='';
  state.errorCode='';
@@ -922,18 +940,22 @@ async function fetchStudioArtifacts(c,examId,{force=false}={}){
    throw Object.assign(new Error(err.message),{code:err.code});
   }
   const data=await res.json();
-  if(c.exam?.()?.id!==examId||token!==requestSeq)return;
+  if(token!==state.fetchSeq)return;
   state.artifacts=Array.isArray(data?.artifacts)?data.artifacts:[];
   state.loaded=true;
   state.error='';
   state.errorCode='';
+  if(c.exam?.()?.id!==examId)return;
  }catch(error){
+  if(token!==state.fetchSeq)return;
   if(c.exam?.()?.id!==examId)return;
   state.error=friendlyStudioErrorMessage(error?.message,'Không tải được danh sách Studio.');
   state.errorCode=String(error?.code||'');
  }finally{
-  state.loading=false;
-  if(c.exam?.()?.id===examId)refreshPanelDom(c);
+  if(token===state.fetchSeq){
+   state.loading=false;
+   if(c.exam?.()?.id===examId)refreshPanelDom(c);
+  }
  }
 }
 
@@ -943,7 +965,7 @@ async function createStudioArtifact(c,kind){
  const examId=exam.id;
  const state=getExamState(examId);
  if(state.creatingKind)return;
- const token=++requestSeq;
+ const token=++state.createSeq;
  state.creatingKind=kind;
  state.lastKind=kind;
  state.error='';
@@ -965,6 +987,7 @@ async function createStudioArtifact(c,kind){
    throw new Error('Máy chủ trả về học liệu không hợp lệ.');
   }
   const targetState=getExamState(examId);
+  if(token!==targetState.createSeq)return;
   targetState.artifacts=[artifact,...targetState.artifacts.filter(a=>a.id!==artifact.id)];
   targetState.loaded=true;
   targetState.error='';
@@ -974,7 +997,6 @@ async function createStudioArtifact(c,kind){
    c.toast?.(`Đã tạo ${kindLabel} trong tab Studio.`);
    return;
   }
-  if(token!==requestSeq)return;
   if(!studioTab){
    c.toast?.(`Đã tạo ${kindLabel} trong tab Studio.`);
    refreshPanelDom(c);
@@ -985,12 +1007,15 @@ async function createStudioArtifact(c,kind){
   c.toast?.(`Đã tạo ${kindLabel}.`);
   renderViewer(c,examId,artifact.kind==='flashcards'?'[data-studio-flashcard]':'[data-studio-viewer-close]');
  }catch(error){
+  if(token!==state.createSeq)return;
   if(c.exam?.()?.id!==examId)return;
   state.error=friendlyStudioErrorMessage(error?.message,`Không tạo được ${formatStudioKindLabel(kind)}.`);
   state.errorCode=String(error?.code||'');
  }finally{
-  state.creatingKind='';
-  if(c.exam?.()?.id===examId)refreshPanelDom(c);
+  if(token===state.createSeq){
+   state.creatingKind='';
+   if(c.exam?.()?.id===examId)refreshPanelDom(c);
+  }
  }
 }
 
@@ -1070,7 +1095,7 @@ function refreshPanelDom(c){
  <label class="studio-ai-toggle"><input type="checkbox" data-studio-use-ai ${useAiMode?'checked':''} ${busy?'disabled':''}> <span>Dùng AI mở rộng (cần cấp quyền gửi nguồn)</span></label>
  ${statusHTML}
  ${errorHTML}
- <div class="studio-list-head"><span>Học liệu đã tạo (${count})</span><button type="button" class="tiny-btn" data-studio-refresh ${busy?'disabled':''} title="Tải lại danh sách">Tải lại</button></div>
+ <div class="studio-list-head"><span>Học liệu đã tạo (${count})</span></div>
  <div class="studio-list" data-studio-list>${renderStudioArtifactListHTML(state.artifacts,openArtifactId||'')}</div>`;
 
  panel.querySelector('[data-studio-choose-sources]')?.addEventListener('click',()=>{
@@ -1084,15 +1109,19 @@ function refreshPanelDom(c){
  panel.querySelector('[data-studio-use-ai]')?.addEventListener('change',event=>{
   useAiMode=Boolean(event.target.checked);
  });
- panel.querySelector('[data-studio-refresh]')?.addEventListener('click',()=>fetchStudioArtifacts(c,exam.id,{force:true}));
  panel.querySelector('[data-studio-retry]')?.addEventListener('click',()=>{
   if(state.lastKind)createStudioArtifact(c,state.lastKind);
   else fetchStudioArtifacts(c,exam.id,{force:true});
  });
- panel.querySelector('[data-studio-grant-retry]')?.addEventListener('click',()=>{
+ const grantRetryBtn=panel.querySelector('[data-studio-grant-retry]');
+ grantRetryBtn?.addEventListener('click',async()=>{
+  if(grantRetryBtn.disabled||state.creatingKind)return;
+  grantRetryBtn.disabled=true;
   c.change?.('Cấp quyền gửi tài liệu nguồn',ex=>{ex.sourceSendConsent=true;},{renderPage:false});
+  await c.persist?.().catch(()=>{});
   const targetKind=state.lastKind||'study_guide';
-  createStudioArtifact(c,targetKind);
+  await createStudioArtifact(c,targetKind);
+  if(grantRetryBtn.isConnected)grantRetryBtn.disabled=false;
  });
  panel.querySelectorAll('[data-studio-open]').forEach(btn=>{
   btn.addEventListener('click',()=>{

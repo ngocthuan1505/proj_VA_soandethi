@@ -106,6 +106,18 @@ def build_patch_job(
         )
 
     sources = read_selected_sources(owner_id, request, inputs.sources)
+    strict_teacher = exam.get("strictTeacherOnly") is True
+    if strict_teacher and not has_citable_sources(sources):
+        raise AIError(
+            "missing_source",
+            "Đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly); "
+            "cần chọn tài liệu nguồn có trang thật của giáo viên.",
+        )
+    if sources and request.requireEvidence and not has_citable_sources(sources):
+        raise AIError(
+            "missing_source",
+            "Mục lục/YCCĐ chỉ định hướng; cần trang tài liệu thật để tạo trích dẫn.",
+        )
 
     job = PatchJob(
         jobId=uuid4(),
@@ -115,7 +127,7 @@ def build_patch_job(
         request=request.request,
         targets=tuple(targets),
         sources=sources,
-        requireEvidence=has_citable_sources(sources) or request.requireEvidence,
+        requireEvidence=has_citable_sources(sources) if sources else request.requireEvidence,
     )
     validate_patch_job(job)
     validate_sources(job)

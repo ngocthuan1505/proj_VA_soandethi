@@ -519,6 +519,7 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     await page.evaluate(() => { document.documentElement.dataset.theme = ''; });
 
     // 5. SGK Modal & Kho đề không bị cắt đáy ở 1280x720 (kể cả sau khi tick bài hiện chip ở .sgk-footer)
+<<<<<<< HEAD
     const directLessonBtn = page.locator('[data-action="lesson-sources"]:visible').first();
     if (await directLessonBtn.count()) {
       await directLessonBtn.click();
@@ -527,6 +528,13 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
       await page.locator('.notebook-source-tools [data-action="assistant-sources"]').first().click();
       await page.locator('#dialog [data-action="lesson-sources"]').first().click();
     }
+=======
+    const srcDisclosure = page.locator('details.assistant-source-disclosure:not([open]) > summary');
+    if (!(await page.locator('[data-action="lesson-sources"]:visible').count()) && await srcDisclosure.count()) {
+      await srcDisclosure.first().click();
+    }
+    await page.locator('[data-action="lesson-sources"]:visible').first().click();
+>>>>>>> origin/main
     await page.locator('.sgk-modal').waitFor();
     const firstCb = page.locator('.sgk-lesson-row input[type="checkbox"]').first();
     await firstCb.check();

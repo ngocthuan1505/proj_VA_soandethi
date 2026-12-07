@@ -939,6 +939,19 @@ def reset_shared_circuit_breaker() -> CircuitBreaker:
         return _SHARED_CIRCUIT_BREAKER
 
 
+def _canonical_provider_group(family: str) -> str:
+    norm = str(family or "").strip().casefold()
+    if norm.startswith("agy"):
+        return "agy"
+    if norm.startswith("deepseek") or norm in {"gateway_cross", "gateway"}:
+        return "deepseek"
+    if norm.startswith("gemini"):
+        return "gemini"
+    if norm.startswith("ollama") or norm == "local":
+        return "ollama"
+    return norm
+
+
 class FixedTaskRouter:
     """Điều phối viên cố định 11 đầu việc vi mô M01..M11 với giải mù chéo họ model."""
 
@@ -956,18 +969,16 @@ class FixedTaskRouter:
         provider_models: Mapping[str, str] | None = None,
     ) -> None:
         self.shared_server = shared_server
+        self._cache_owner = cache_owner
         self.response_cache = owner_cache(cache_owner)
         self.providers = dict(providers)
         self.enabled_providers = getattr(cache_owner, "enabled_ai_providers", None)
         if self.enabled_providers is not None:
-
-            def group(name):
-                return "deepseek" if name == "gateway_cross" else name.split("_")[0]
-
+            allowed_groups = {str(item or "").strip().casefold() for item in self.enabled_providers}
             self.providers = {
                 name: fn
                 for name, fn in self.providers.items()
-                if group(name) in self.enabled_providers
+                if _canonical_provider_group(name) in allowed_groups
             }
         self.log = log
         self.circuit_breaker = circuit_breaker if circuit_breaker is not None else CircuitBreaker()
@@ -1371,15 +1382,62 @@ class FixedTaskRouter:
                 time_preset=use_time_preset,
                 require_vision=needs_vision,
             )
-        cache = self.response_cache
+        enabled_raw = (
+            getattr(self._cache_owner, "enabled_ai_providers", self.enabled_providers)
+            if self._cache_owner is not None
+            else self.enabled_providers
+        )
+        enabled_groups = (
+            {str(item or "").strip().casefold() for item in enabled_raw}
+            if enabled_raw is not None
+            else None
+        )
+        configured = [
+            family
+            for family in chain
+            if family in self.providers
+            and (enabled_groups is None or _canonical_provider_group(family) in enabled_groups)
+        ]
+        available = [family for family in configured if not self.circuit_breaker.is_open(family)]
+        if not available and configured:
+            raise AIError(
+                "provider_unavailable",
+                "Các kênh AI đang tạm nghỉ hoặc cần cập nhật cấu hình xác thực. "
+                "Thử lại sau hoặc kiểm tra Kết nối AI.",
+            )
+        if not available:
+            if needs_vision:
+                raise AIError(
+                    "provider_unconfigured",
+                    "Chưa có kênh AI hỗ trợ đọc ảnh/PDF "
+                    "(Vision/OCR: Gemini hoặc Ollama Vision) khả dụng.",
+                )
+            if task_code == M06_BLIND_SOLVE and gen_family:
+                raise AIError(
+                    "provider_unconfigured",
+                    "Chưa có kênh AI khác họ model để giải độc lập. "
+                    "Mở Kết nối để bổ sung rồi chạy lại.",
+                )
+            raise AIError(
+                "provider_unconfigured",
+                "Chưa có kênh AI khả dụng trong bộ điều phối cố định.",
+            )
+        cache = (
+            owner_cache(self._cache_owner) if self._cache_owner is not None else self.response_cache
+        )
         cache_key = None
         if cache is not None and task_code != M11_FLEXIBLE_CHAT:
+            available_models = [
+                [family, self.provider_models.get(family, "")] for family in available
+            ]
             cache_key = cache.key(
                 purpose,
                 task_code,
                 forwarded_body,
                 gen_family or generator_family,
                 list(chain),
+                available,
+                available_models,
                 repair_round,
                 hard_hint,
                 use_time_preset or self.time_preset,
@@ -1400,34 +1458,6 @@ class FixedTaskRouter:
                     if self.log is not None:
                         self.log.emit("ai_cache_hit", purpose=purpose, taskCode=task_code)
                     return cached
-            available = [
-                family
-                for family in chain
-                if family in self.providers and not self.circuit_breaker.is_open(family)
-            ]
-            if not available and any(family in self.providers for family in chain):
-                raise AIError(
-                    "provider_unavailable",
-                    "Các kênh AI đang tạm nghỉ hoặc cần cập nhật cấu hình xác thực. "
-                    "Thử lại sau hoặc kiểm tra Kết nối AI.",
-                )
-            if not available:
-                if needs_vision:
-                    raise AIError(
-                        "provider_unconfigured",
-                        "Chưa có kênh AI hỗ trợ đọc ảnh/PDF "
-                        "(Vision/OCR: Gemini hoặc Ollama Vision) khả dụng.",
-                    )
-                if task_code == M06_BLIND_SOLVE and gen_family:
-                    raise AIError(
-                        "provider_unconfigured",
-                        "Chưa có kênh AI khác họ model để giải độc lập. "
-                        "Mở Kết nối để bổ sung rồi chạy lại.",
-                    )
-                raise AIError(
-                    "provider_unconfigured",
-                    "Chưa có kênh AI khả dụng trong bộ điều phối cố định.",
-                )
 
             last_error: AIError | None = None
             quota_error: AIError | None = None
@@ -1462,10 +1492,10 @@ class FixedTaskRouter:
                             outcome = provider_fn(purpose, forwarded_body)
                             result = await outcome if inspect.isawaitable(outcome) else outcome
                     except TimeoutError:
-                        if not deadline.expired():
-                            raise
-                        request_deadline_expired = remaining_seconds is not None and (
-                            seconds < call_time_limit(task_code, None, has_fallback=False)
+                        request_deadline_expired = (
+                            deadline.expired()
+                            and remaining_seconds is not None
+                            and (seconds < call_time_limit(task_code, None, has_fallback=False))
                         )
                         raise AIError(
                             "provider_timeout",
