@@ -3,7 +3,8 @@ import {esc} from './core.js';
 
 const tasks=new Map();
 let taskSequence=0;
-export function setSolutionTask(examId,update){
+export function setSolutionTask(examId,update={}){
+ update=update&&typeof update==='object'?update:{};
  const previous=Array.isArray(update.events)?{events:[],running:true}:(tasks.get(examId)||{events:[],running:true});
  const events=[...(Array.isArray(update.events)?update.events:previous.events)];
  if(update.message&&events.at(-1)?.message!==update.message)events.push({stage:update.stage||'progress',message:update.message});
@@ -22,7 +23,13 @@ export function solutionTaskHTML(examId){
 }
 
 export async function readSolutionResponse(response,onProgress){
- if(!response.headers?.get('content-type')?.includes('text/event-stream'))return response.json();
+ if(!response.headers?.get('content-type')?.includes('text/event-stream')){
+  const payload=await response.json().catch(()=>null);
+  if(!response.ok){const error=Error(payload?.error||payload?.detail||`AI chưa tạo được lời giải (${response.status}).`);error.code=payload?.code||'server_error';error.status=response.status;throw error;}
+  if(!payload||typeof payload!=='object')throw Error('Phản hồi máy chủ không đúng định dạng JSON.');
+  return payload;
+ }
+ if(!response.body)throw Error('Kết nối bị gián đoạn trước khi AI trả kết quả. Đề hiện tại được giữ nguyên.');
  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='',result;
  const consume=()=>{
   const frames=buffer.split(/\n\n/);buffer=frames.pop();
@@ -37,8 +44,8 @@ export async function readSolutionResponse(response,onProgress){
   }
  };
  try{
-  for(;;){const chunk=await reader.read();if(chunk.done)break;buffer+=decoder.decode(chunk.value,{stream:true}).replace(/\r\n/g,'\n');consume();}
-  buffer+=decoder.decode();if(buffer.trim()){buffer+='\n\n';consume();}
+  for(;;){const chunk=await reader.read();if(chunk.done)break;buffer=(buffer+decoder.decode(chunk.value,{stream:true})).replace(/\r\n/g,'\n').replace(/\r(?!$)/g,'\n');consume();}
+  buffer=(buffer+decoder.decode()).replace(/\r\n?/g,'\n');if(buffer.trim()){buffer+='\n\n';consume();}
   if(!result)throw Error('Kết nối bị gián đoạn trước khi AI trả kết quả. Đề hiện tại được giữ nguyên.');
   return result;
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}

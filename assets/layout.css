@@ -6039,6 +6039,86 @@ dialog#dialog:has(#export-preflight-panel) .modal-body>.hint:first-child {
   margin: 0;
 }
 
+.export-school-preset-panel {
+  margin: 10px 0 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-school-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.export-preset-select-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.export-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 1fr));
+  gap: 6px 14px;
+}
+
+.export-toggle-grid .consent {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.export-a4-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elevated);
+}
+
+.export-a4-preview-box {
+  margin: 6px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.export-a4-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.export-a4-preview-frame {
+  display: block;
+  width: 100%;
+  height: 440px;
+  border: 0;
+  background: #ffffff;
+}
+
 .export-omr-panel {
   margin-top: 14px;
   padding: 14px 16px;
@@ -10021,7 +10101,19 @@ html[data-theme="dark"] .home-view {
 
 .assistant-head [data-action="toggle-chat"].mobile-nav {
   display: inline-flex;
+
+  .export-header-fields,
+  .export-toggle-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .export-header-fields>label,
+  .export-header-fields input {
+    min-width: 0;
+    width: 100%;
+  }
 }
+
 
 @media print {
 
@@ -10856,6 +10948,7 @@ header.top.document-header {
   font-size: 14px;
   font-weight: 400;
   display: -webkit-box;
+  line-clamp: 2;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   white-space: normal;
