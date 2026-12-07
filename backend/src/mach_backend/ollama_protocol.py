@@ -85,7 +85,10 @@ def evidence_format(sources) -> dict:
             if 8 <= len(part.strip()) <= 1000
         ]
         if not quotes:
-            quotes = [source.text[:1000]]
+            fallback = " ".join(source.text.strip()[:1000].split())
+            if len(fallback) < 8:
+                continue
+            quotes = [fallback]
         choices.append(
             {
                 **evidence,

@@ -114,7 +114,9 @@ def render_assets(math, figures, chrome):
             "Cần Chrome/Edge để xuất công thức hoặc hình. Đặt BROWSER_PATH rồi thử lại.",
         )
     if (
-        len(math) > 1000
+        not isinstance(math, (list, tuple))
+        or not isinstance(figures, (list, tuple))
+        or len(math) > 1000
         or len(figures) > 100
         or any(not isinstance(x, str) or len(x) > 12000 for x in math)
     ):
@@ -122,7 +124,12 @@ def render_assets(math, figures, chrome):
     unique_math = list(dict.fromkeys(math))
     raw_to_norm = {raw: normalize_latex_for_katex(raw) for raw in unique_math}
     norm_math = list(dict.fromkeys(raw_to_norm.values()))
-    data = json.dumps({"math": norm_math, "figures": figures}, ensure_ascii=False)
+    try:
+        data = json.dumps(
+            {"math": norm_math, "figures": figures}, ensure_ascii=False, allow_nan=False
+        )
+    except (TypeError, ValueError):
+        raise AIError("export_limit", "Dữ liệu công thức/hình không hợp lệ.") from None
     if len(data) > 2_000_000:
         raise AIError("export_limit", "Dữ liệu công thức/hình quá lớn; tách đề trước khi xuất.")
     module_path = ROOT / "assets/export-render.mjs"
@@ -144,7 +151,7 @@ def render_assets(math, figures, chrome):
                 missing_math.append(latex)
         seen_missing_figs: set[str] = set()
         for spec in figures:
-            fig_key = json.dumps(spec, sort_keys=True, ensure_ascii=False)
+            fig_key = json.dumps(spec, sort_keys=True, ensure_ascii=False, allow_nan=False)
             fig_keys.append(fig_key)
             if fig_key in cached_figures or fig_key in seen_missing_figs:
                 continue
@@ -164,7 +171,11 @@ def render_assets(math, figures, chrome):
                 },
                 "figures": [dict(cached_figures[key]) for key in fig_keys],
             }
-        data = json.dumps({"math": missing_math, "figures": missing_figures}, ensure_ascii=False)
+        data = json.dumps(
+            {"math": missing_math, "figures": missing_figures},
+            ensure_ascii=False,
+            allow_nan=False,
+        )
     module = module_path.as_uri()
     html_payload = (
         '<!doctype html><meta charset="utf-8"><pre id="input">'
@@ -314,9 +325,13 @@ def render_assets(math, figures, chrome):
             )
             raise err
         if not use_cache:
-            rendered_math = result.get("math") or {}
-            if not isinstance(rendered_math, dict) or any(
-                not isinstance(v, str) or not v for v in rendered_math.values()
+            rendered_math = result.get("math")
+            rendered_figures = result.get("figures")
+            if (
+                not isinstance(rendered_math, dict)
+                or not isinstance(rendered_figures, list)
+                or any(not isinstance(f, dict) for f in rendered_figures)
+                or any(not isinstance(v, str) or not v for v in rendered_math.values())
             ):
                 err = _attach_diagnostic(
                     AIError(
@@ -328,7 +343,7 @@ def render_assets(math, figures, chrome):
                         "render_assets",
                         "invalid_render_payload",
                         chrome=chrome,
-                        cause="Phản hồi công thức rỗng hoặc không hợp lệ.",
+                        cause="Phản hồi công thức/hình rỗng hoặc không hợp lệ.",
                         attempt=attempts,
                     ),
                 )
@@ -339,12 +354,15 @@ def render_assets(math, figures, chrome):
                     for raw, norm in raw_to_norm.items()
                     if norm in rendered_math
                 },
-                "figures": result.get("figures") or [],
+                "figures": rendered_figures,
             }
-        fresh_math = result.get("math") or {}
-        fresh_figures = result.get("figures") or []
-        if not isinstance(fresh_math, dict) or any(
-            not isinstance(v, str) or not v for v in fresh_math.values()
+        fresh_math = result.get("math")
+        fresh_figures = result.get("figures")
+        if (
+            not isinstance(fresh_math, dict)
+            or not isinstance(fresh_figures, list)
+            or any(not isinstance(f, dict) for f in fresh_figures)
+            or any(not isinstance(v, str) or not v for v in fresh_math.values())
         ):
             err = _attach_diagnostic(
                 AIError(
@@ -356,7 +374,7 @@ def render_assets(math, figures, chrome):
                     "render_assets",
                     "invalid_render_payload",
                     chrome=chrome,
-                    cause="Phản hồi công thức rỗng hoặc không hợp lệ.",
+                    cause="Phản hồi công thức/hình rỗng hoặc không hợp lệ.",
                     attempt=attempts,
                 ),
             )

@@ -1,6 +1,7 @@
 """Đọc phương trình OMML do exporter ghi, giữ cấu trúc khi dùng Word làm nguồn."""
 
 import re
+import unicodedata
 
 from mach_backend.ai_contract import AIError
 from mach_backend.math_word import M
@@ -104,12 +105,27 @@ _IGNORED_OMML_KINDS = frozenset(
         "commentReference",
         "del",
         "delText",
+        "lastRenderedPageBreak",
+        "softHyphen",
+        "brk",
     }
 )
 
 _OMML_WRAPPER_KINDS = frozenset({"ins", "smartTag", "sdt", "sdtContent", "hyperlink"})
 _RUN_TEXT_TAGS = frozenset(
-    {M + "t", W + "t", W + "ins", W + "smartTag", W + "sdt", W + "sdtContent", W + "hyperlink"}
+    {
+        M + "t",
+        W + "t",
+        W + "noBreakHyphen",
+        W + "br",
+        W + "cr",
+        W + "tab",
+        W + "ins",
+        W + "smartTag",
+        W + "sdt",
+        W + "sdtContent",
+        W + "hyperlink",
+    }
 )
 
 
@@ -154,8 +170,12 @@ def latex(node):
                 return "\\" + text + " "
             return r"\mathrm{" + text + "}"
         return text
+    if kind == "noBreakHyphen":
+        return "-"
+    if kind in {"br", "cr", "tab"}:
+        return " "
     if kind == "t":
-        text = re.sub(r"[\r\n]+", " ", node.text or "")
+        text = unicodedata.normalize("NFC", re.sub(r"[\r\n]+", " ", node.text or ""))
         if re.search(r"\s", text):
             escaped = (
                 text.replace("\\", r"\backslash ")
@@ -169,7 +189,14 @@ def latex(node):
                 .replace("^", r"\textasciicircum{}")
             )
             return r"\text{" + escaped + "}"
-        return text.replace("%", r"\%").replace("$", r"\$")
+        return (
+            text.replace("{", r"\{")
+            .replace("}", r"\}")
+            .replace("%", r"\%")
+            .replace("$", r"\$")
+            .replace("&", r"\&")
+            .replace("#", r"\#")
+        )
     if kind == "f":
         num, den = child("num"), child("den")
         style = node.find(M + "fPr/" + M + "type")
@@ -369,7 +396,7 @@ def paragraph_text(node):
     if node.tag in {W + "del", W + "delText"}:
         return ""
     if node.tag in {W + "t", M + "t"}:
-        return node.text or ""
+        return unicodedata.normalize("NFC", node.text or "")
     if node.tag in {W + "br", W + "cr"}:
         return "\n"
     if node.tag == W + "tab":

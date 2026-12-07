@@ -904,6 +904,79 @@ def header_font_sizes(body_size: Any = 15) -> tuple[float, float, float]:
     return max(16.0, size + 1), max(11.0, size - 2), max(11.0, size - 3)
 
 
+_OPT_FRAC_RE = re.compile(r"\\(?:d|t)?frac\{([^{}]*)\}\{([^{}]*)\}")
+_OPT_SQRT_RE = re.compile(r"\\sqrt(?:\[[^\[\]]*\])?\{([^{}]*)\}")
+_OPT_SYMBOL_RE = re.compile(
+    r"\\(?:infty|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|varphi|phi|psi|omega|"
+    r"Delta|Gamma|Theta|Lambda|Sigma|Phi|Psi|Omega|le|leq|ge|geq|ne|neq|pm|mp|times|cdot|div|approx|"
+    r"equiv|in|notin|subset|subseteq|supset|supseteq|cup|cap|emptyset|varnothing|forall|exists|to|"
+    r"rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftarrow|Leftrightarrow|implies|iff|perp|parallel|"
+    r"angle|triangle|prime)\b"
+)
+_OPT_WRAP_CMD_RE = re.compile(
+    r"\\(?:left|right|big|Big|bigg|Bigg|mathrm|mathbf|mathit|mathbb|mathsf|text|operatorname|displaystyle)\b"
+)
+
+
+def estimate_option_visual_length(text: Any) -> int:
+    """Ước lượng độ rộng hiển thị của phương án toán để chia 4/2/1 cột chính xác hơn."""
+    raw = str(text or "").strip()
+    if not raw:
+        return 0
+    vis = raw.replace("$$", "").replace("$", "")
+    vis = vis.replace(r"\(", "").replace(r"\)", "").replace(r"\[", "").replace(r"\]", "")
+    for _ in range(3):
+        next_vis = _OPT_FRAC_RE.sub(
+            lambda m: "x" * max(len(m.group(1).strip()), len(m.group(2).strip()), 1) + "/",
+            vis,
+        )
+        next_vis = _OPT_SQRT_RE.sub(lambda m: "√" + m.group(1).strip(), next_vis)
+        if next_vis == vis:
+            break
+        vis = next_vis
+    vis = _OPT_SYMBOL_RE.sub("x", vis)
+    vis = _OPT_WRAP_CMD_RE.sub("", vis)
+    vis = re.sub(r"\\[,;:!\s]", "", vis)
+    vis = vis.replace("{", "").replace("}", "")
+    vis = re.sub(r"\s+", " ", vis).strip()
+    return len(vis)
+
+
+def choose_mcq_columns(
+    options: list[str] | Any,
+    docs: list[Any] | Any = None,
+    *,
+    mcq_layout: str = "auto",
+    mcq_columns: int = 1,
+) -> int:
+    """Chọn số cột dàn phương án trắc nghiệm (4, 2 hoặc 1) bảo toàn độ dễ đọc."""
+    if not isinstance(options, list) or len(options) != 4:
+        return 1
+    if mcq_layout == "fixed":
+        return 4 if mcq_columns == 4 else (2 if mcq_columns == 2 else 1)
+    if mcq_layout != "auto":
+        return 1
+    docs_list = docs if isinstance(docs, list) else []
+    stripped_options = [strip_option_label_prefix(opt, q_type="mcq")[0] for opt in options]
+    for idx, opt in enumerate(stripped_options):
+        text = opt.strip()
+        if "\n" in text:
+            return 1
+        doc = docs_list[idx] if idx < len(docs_list) else None
+        if isinstance(doc, dict):
+            if len(doc.get("content") or []) > 1:
+                return 1
+            raw_json = json.dumps(doc, ensure_ascii=False)
+            if '"table"' in raw_json or '"image"' in raw_json or '"codeBlock"' in raw_json:
+                return 1
+    max_len = max((estimate_option_visual_length(opt) for opt in stripped_options), default=0)
+    if max_len <= 15:
+        return 4
+    if max_len <= 38:
+        return 2
+    return 1
+
+
 class WordWriter:
     def __init__(
         self,
@@ -988,7 +1061,7 @@ class WordWriter:
             )
             style.font.color.rgb = RGBColor(0, 0, 0)
             style.paragraph_format.space_before = Pt(0)
-            style.paragraph_format.space_after = Pt(6)
+            style.paragraph_format.space_after = Pt(3)
             if line_height is not None and name in {"Normal", "List Bullet", "List Number"}:
                 style.paragraph_format.line_spacing = line_height
         for border in self.doc.styles.element.findall(".//" + qn("w:pBdr")):
@@ -1375,28 +1448,12 @@ class WordWriter:
         tbl_pr.append(borders)
 
     def _choose_mcq_columns(self, options: list[str], docs: list[Any]) -> int:
-        if len(options) != 4:
-            return 1
-        if self.mcq_layout == "fixed":
-            return self.mcq_columns
-        if self.mcq_layout != "auto":
-            return 1
-        stripped_options = [strip_option_label_prefix(opt, q_type="mcq")[0] for opt in options]
-        for idx, opt in enumerate(stripped_options):
-            text = opt.strip()
-            if "\n" in text:
-                return 1
-            doc = docs[idx] if idx < len(docs) else None
-            if isinstance(doc, dict):
-                raw_json = json.dumps(doc, ensure_ascii=False)
-                if '"table"' in raw_json or '"image"' in raw_json:
-                    return 1
-        max_len = max((len(o.strip()) for o in stripped_options), default=0)
-        if max_len <= 14:
-            return 4
-        if max_len <= 38:
-            return 2
-        return 1
+        return choose_mcq_columns(
+            options,
+            docs,
+            mcq_layout=self.mcq_layout,
+            mcq_columns=self.mcq_columns,
+        )
 
     def _write_mcq_grid(self, options: list[str], docs: list[Any], cols: int) -> None:
         rows = 1 if cols == 4 else 2
@@ -1411,6 +1468,7 @@ class WordWriter:
             clean_opt, clean_doc = strip_option_label_prefix(
                 option, docs[j] if j < len(docs) else None, q_type="mcq"
             )
+            p_start = len(cell.paragraphs)
             self.field(
                 clean_opt,
                 clean_doc,
@@ -1419,6 +1477,9 @@ class WordWriter:
             )
             if len(cell._tc) == 0 or cell._tc[-1].tag != qn("w:p"):
                 cell.add_paragraph()
+            for p_obj in cell.paragraphs[p_start:]:
+                p_obj.paragraph_format.space_before = Pt(0)
+                p_obj.paragraph_format.space_after = Pt(1.5)
 
     def _header_paragraph(self, text, *, container=None, title=False, role=False, bold=False):
         container = self.doc if container is None else container
