@@ -159,13 +159,28 @@ def _nfc_preserve_columns(line: str) -> str:
 
 
 def read_pdf_matrix(data):
+    try:
+        raw_pages = pdf_pages(data)
+    except Exception:
+        return None
     pages = [
-        {**p, "text": unicodedata.normalize("NFC", str(p.get("text") or ""))}
-        for p in pdf_pages(data)
+        {**p, "text": unicodedata.normalize("NFC", str(p.get("text") or ""))} for p in raw_pages
     ]
     if len(pages) > 12:
         return None
-    reader = PdfReader(io.BytesIO(data), strict=True)
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=True)
+    except Exception:
+        try:
+            reader = PdfReader(io.BytesIO(data), strict=False)
+        except Exception:
+            return None
+    if getattr(reader, "is_encrypted", False):
+        try:
+            if reader.decrypt("") == 0:
+                return None
+        except Exception:
+            return None
     metadata: dict[str, Any] = {}
     total: list[int] | None = None
     active_starts: list[int] | None = None
@@ -177,7 +192,10 @@ def read_pdf_matrix(data):
     seen_placeholder_warning = False
 
     for page in reader.pages:
-        layout = page.extract_text(extraction_mode="layout")
+        try:
+            layout = str(page.extract_text(extraction_mode="layout") or "")
+        except Exception:
+            return None
         if len(layout) > 40000:
             return None
         layout = "\n".join(_nfc_preserve_columns(line) for line in layout.splitlines())
@@ -382,6 +400,8 @@ def read_pdf_matrix(data):
             try:
                 total_cell = Decimal(match[1].replace(",", "."))
                 per_q = total_cell / Decimal(pending["targets"][level])
+                if per_q <= 0:
+                    return None
                 scaled_q4 = per_q * Decimal("4")
                 scaled_p100 = per_q * Decimal("100")
             except (InvalidOperation, ZeroDivisionError):
@@ -426,6 +446,8 @@ def read_pdf_matrix(data):
     if not total or not rows:
         return None
     n_levels = len(rows[0]["targets"])
+    if any(len(r["targets"]) != n_levels for r in rows):
+        return None
     col_sums = [sum(r["targets"][i] for r in rows) for i in range(n_levels)]
     if col_sums != total[:n_levels]:
         return None
@@ -447,7 +469,7 @@ def read_pdf_matrix(data):
         metadata["minutes"] = int(minutes[1])
     if re.search(r"TUYỂN SINH.*LỚP\s*10", text, re.I):
         metadata.update(
-            subject="Toán" if "MÔN TOÁN" in text else "",
+            subject="Toán" if re.search(r"môn\s*:?\s*toán\b", text, re.I) else "",
             grade="9",
             title="Đề thi tuyển sinh lớp 10",
         )
