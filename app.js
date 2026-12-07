@@ -1,4 +1,4 @@
-import { solutionTaskHTML, setSolutionTask } from './solution-progress.js';
+import { solutionTaskHTML, setSolutionTask, getSolutionTask } from './solution-progress.js';
 import { bulkSolutionToolbarHTML, buildBulkSolutionDraft, missingDetailedSolutions } from './bulk-solutions.js';
 import { prepareClonedSharedExam } from './sharing.js';
 import { openPdfSource } from './source-pdf-preview.js';
@@ -7,16 +7,17 @@ import { sourceImportHTML, mountSourceImport } from './source-import.js';
 import './select-menu.js';
 import { detailedSolutionSteps, hasSavedAnswer, needsAnswerOrSolution } from './solution-steps.js';
 import { statementIndexLabel } from './statement-index.js';
-import { flushEditor, hasPendingEditorChanges, reconcileEditorRich, openRichEditorField, placeEditorCursorAtPoint } from './editor.js';
+import { flushEditor, hasPendingEditorChanges, reconcileEditorRich, openRichEditorField, placeEditorCursorAtPoint, mountEditor } from './editor.js';
+import { schedulePages } from './pages.js';
 import { protectAiSettingsDialog, isAiSettingsDialog, allowAiSettingsClose } from './ai-settings-guard.js';
 import { teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows, resetTeachingActiveMatrix } from './assets/teaching-matrix.js';
 import { richTextHTML, validateMath } from './math-content.js';
-import { mountStudio, refreshStudio, handleStudioAction, handleStudioSubmit } from './studio.js';
+import { mountStudio, refreshStudio, refreshStudioPaper, handleStudioAction, handleStudioSubmit } from './studio.js';
 import { openMatrixChat as openMatrixSynthesis, mountMatrixChat, reverseMatrixWarningBannerHTML, rowFlagForReverseReport, getReverseMatrixReport, clearReverseMatrixReport, requestReverseMatrix, buildExamMatrixFromPreset, buildTeachingMatrixModelFromPreset, computeMatrixYccdAlignment, renderGdptPresetsSectionHTML, renderWorkbenchAlignmentPanelHTML, ensureMatrixWorkbenchStyles, buildMatrixActionDraft, applyApprovedMatrixAction, renderMatrixActionApprovalModalHTML } from './matrix-chat.js';
 import { mountAccountControl, bootstrapWorkbench, scheduleAutoReconcile, friendlyClientMessage, accountSaveLabel, initWorkbench, mountWorkbench, refreshWorkbench, paintAccount, handleWorkbenchAction, handleWorkbenchSubmit } from './workbench.js';
 import { ensureBlocks, questionScope } from './blocks.js';
 import { referenceSide, referenceChat, questionQuickActionsHTML, rubricHTML, refreshReferenceScope, closeFloating, duplicateQuestionInExam, moveQuestionInExam, toggleQuestionApprovalInExam, setQuestionMcqAnswer, buildAudioAttachmentMeta, hasValidAudioMagicBytes, audioAttachmentCardHTML, emptyCanvasHTML, renderMarkdownKatexHTML, dualSolutionGridHTML } from './reference.js';
-import { mountMVP, initMVP, handleMVPAction, handleMVPSubmit, WORKFLOW_STATUS_LABELS, normalizeWorkflowStatus, formatFriendlyFileSize, getSelectedExportVariant } from './mvp.js';
+import { mountMVP, initMVP, refreshPaperAssets, handleMVPAction, handleMVPSubmit, WORKFLOW_STATUS_LABELS, normalizeWorkflowStatus, formatFriendlyFileSize, getSelectedExportVariant } from './mvp.js';
 import { mountVipTools, handleVipAction } from './vip-tools.js';
 import { mountDesign, setActiveWorkspaceNav } from './design.js';
 import { renderHomeViewHTML, renderTeachingToolsHTML, mountHomeView, mountTeachingToolsView, refreshProactiveUI, handleHomeAction, handleHomeSubmit } from './home.js';
@@ -233,15 +234,28 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
-function persist() {
-  saveRequested++; updateSaveBadges('Đang lưu…', 'saving'); if (persistRunning) return saveChain; persistRunning = true; saveChain = (async () => { let failure = null; await new Promise(resolve => document.hidden ? setTimeout(resolve, 0) : requestAnimationFrame(() => setTimeout(resolve, 0))); try { for (; ;) { const epoch = saveRequested; try { await db.put('state', state); failure = null; lastSaveError = null; } catch (err) { failure = err; lastSaveError = err; } if (epoch === saveRequested) break; } if (failure) { const conflict = db.hasStateConflict(); updateSaveBadges(conflict ? 'Có bản mới ở cửa sổ khác' : 'Đã lưu tạm · chờ đồng bộ', conflict ? 'conflict' : 'pending'); showSaveWarning(true); throw failure; } updateSaveBadges(accountSaveLabel(), 'saved'); showSaveWarning(false); } finally { persistRunning = false; } })();
+let persistDebounceTimer = null;
+function persist({ debounceMs = 0 } = {}) {
+  saveRequested++; updateSaveBadges('Đang lưu…', 'saving');
+  if (persistDebounceTimer) { clearTimeout(persistDebounceTimer); persistDebounceTimer = null; }
+  if (debounceMs > 0 && !persistRunning) {
+    saveChain = new Promise((resolve, reject) => {
+      persistDebounceTimer = setTimeout(() => {
+        persistDebounceTimer = null;
+        persist().then(resolve, reject);
+      }, debounceMs);
+    });
+    saveChain.catch(() => { });
+    return saveChain;
+  }
+  if (persistRunning) return saveChain; persistRunning = true; saveChain = (async () => { let failure = null; await new Promise(resolve => document.hidden ? setTimeout(resolve, 0) : requestAnimationFrame(() => setTimeout(resolve, 0))); try { for (; ;) { const epoch = saveRequested; try { await db.put('state', state); failure = null; lastSaveError = null; } catch (err) { failure = err; lastSaveError = err; } if (epoch === saveRequested) break; } if (failure) { const conflict = db.hasStateConflict(); updateSaveBadges(conflict ? 'Có bản mới ở cửa sổ khác' : 'Đã lưu tạm · chờ đồng bộ', conflict ? 'conflict' : 'pending'); showSaveWarning(true); throw failure; } updateSaveBadges(accountSaveLabel(), 'saved'); showSaveWarning(false); } finally { persistRunning = false; } })();
   // Autosave hiển thị lỗi qua huy hiệu. Thao tác cần chờ lưu vẫn nhận promise gốc để xử lý lỗi.
   saveChain.catch(() => { });
   return saveChain;
 }
 
 let warnedApprovedRevision = null;
-function change(label, fn, { renderPage = true, coalesceKey = null, sourceSelectionOnly = false } = {}) { const cur = exam(), wasLocked = ['approved', 'printed'].includes(cur?.workflowStatus); const prevApprovedIds = new Set((cur?.questions || []).filter(isApproved).map(q => q.id)); if (sourceSelectionOnly) { fn(cur); cur.revision = (Number(cur.revision) || 0) + 1; cur.updated = Date.now(); } else if (coalesceKey) commitTyping(cur, label, fn, coalesceKey); else commit(cur, label, fn); if (!wasLocked && prevApprovedIds.size && !/^(?:Duyệt|Bỏ duyệt|Đổi trạng thái duyệt)\b/.test(String(label || ''))) { const revokedIdx = (cur?.questions || []).findIndex(q => prevApprovedIds.has(q.id) && !isApproved(q)); if (revokedIdx >= 0) toast(`Câu ${revokedIdx + 1} vừa chỉnh sửa nên đã chuyển về chờ rà soát · Ctrl+Z để hoàn tác.`); } if (!sourceSelectionOnly && wasLocked && cur.workflowStatus === exam().workflowStatus && warnedApprovedRevision !== cur.id) { warnedApprovedRevision = cur.id; toast('Đang sửa từ bản ' + WORKFLOW_STATUS_LABELS[cur.workflowStatus] + '. Đã tạo bản nháp mới · Ctrl+Z để hoàn tác.'); } persist().catch(() => { }); if (renderPage === 'none') return; if (renderPage) render(); else mountMatrixChat(mvpContext); }
+function change(label, fn, { renderPage = true, coalesceKey = null, sourceSelectionOnly = false } = {}) { const cur = exam(), wasLocked = ['approved', 'printed'].includes(cur?.workflowStatus); const prevApprovedIds = new Set((cur?.questions || []).filter(isApproved).map(q => q.id)); if (sourceSelectionOnly) { fn(cur); cur.revision = (Number(cur.revision) || 0) + 1; cur.updated = Date.now(); } else if (coalesceKey) commitTyping(cur, label, fn, coalesceKey); else commit(cur, label, fn); if (!wasLocked && prevApprovedIds.size && !/^(?:Duyệt|Bỏ duyệt|Đổi trạng thái duyệt)\b/.test(String(label || ''))) { const revokedIdx = (cur?.questions || []).findIndex(q => prevApprovedIds.has(q.id) && !isApproved(q)); if (revokedIdx >= 0) toast(`Câu ${revokedIdx + 1} vừa chỉnh sửa nên đã chuyển về chờ rà soát · Ctrl+Z để hoàn tác.`); } if (!sourceSelectionOnly && wasLocked && cur.workflowStatus === exam().workflowStatus && warnedApprovedRevision !== cur.id) { warnedApprovedRevision = cur.id; toast('Đang sửa từ bản ' + WORKFLOW_STATUS_LABELS[cur.workflowStatus] + '. Đã tạo bản nháp mới · Ctrl+Z để hoàn tác.'); } persist(sourceSelectionOnly ? { debounceMs: 160 } : {}).catch(() => { }); if (renderPage === 'none') return; if (renderPage) render(); else mountMatrixChat(mvpContext); }
 const MODAL_FOCUSABLE_SELECTOR = 'a[href]:not([tabindex="-1"]),button:not([disabled]):not([tabindex="-1"]),input:not([disabled]):not([tabindex="-1"]),select:not([disabled]):not([tabindex="-1"]),textarea:not([disabled]):not([tabindex="-1"]),summary:not([tabindex="-1"]),[tabindex]:not([tabindex="-1"])';
 function isHiddenByClosedDetails(el) {
   let cur = el?.parentElement;
@@ -564,12 +578,8 @@ function effectiveExamTotals(e) {
 }
 function examFooterSummaryText(e) {
   if (!e?.questions?.length) return 'Đề trống · Chọn thao tác bên trên hoặc hỏi Trợ lý AI';
-  const totals = effectiveExamTotals(e), approved = e.questions.filter(isApproved).length;
-  if (totals.hasTracks) {
-    const pts = totals.effectivePoints.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return `${totals.effectiveCount} câu hiệu lực · ${pts} điểm (Phần chung + max/hướng) · ${approved} câu đã duyệt · Bản ${e.revision}`;
-  }
-  return `${e.questions.length} câu · ${totals.rawPoints.toLocaleString('vi-VN')} điểm · ${approved} câu đã duyệt · Bản ${e.revision}`;
+  const approved = e.questions.filter(isApproved).length;
+  return `${approved} câu đã duyệt`;
 }
 function syncDocumentSummary(e) {
   const totals = effectiveExamTotals(e);
@@ -659,8 +669,154 @@ async function generateExamFromTeachingModel(model, { startAuto = true } = {}) {
   await persist(); render();
   if (startAuto) await openMatrixSynthesis(mvpContext, { compact: true, autoStart: true, request: target.generationRequest });
 }
+function paperArticleHTML(e) {
+  const wf = normalizeWorkflowStatus(e.workflowStatus);
+  const activePreset = normalizeExamPresetKey(e.layout?.examPreset || e.examPreset);
+  const isSchoolPreset = activePreset !== 'classic';
+  const showAdminHeader = e.layout?.showAdminHeaderOnWeb !== undefined ? Boolean(e.layout.showAdminHeaderOnWeb) : isSchoolPreset;
+  const adminDeptLabel = String(e.department || '').trim() || 'Đơn vị quản lý';
+  const adminSchoolLabel = String(e.school || '').replace(/\s*[•·-]\s*BẢN\s*DEMO\b/iu, '').trim().replace(/^TRƯỜNG\s*HỌC$/iu, '') || 'Tên trường';
+  const officialHeaderLabel = e.layout?.officialLabel || (e.sample ? 'ĐỀ MINH HỌA' : wf === 'printed' ? 'BẢN ĐÃ IN' : wf === 'approved' ? 'ĐỀ CHÍNH THỨC' : 'ĐỀ KIỂM TRA');
+  const variantCodeVal = String(e.variantCode || e.examCode || '').trim();
+  const schoolColumnHTML = showAdminHeader ? `<div class="school-column" ><div>${esc(adminDeptLabel)}</div><div>${esc(adminSchoolLabel)}</div><div class="paper-team-line"><input class="paper-inline-field" aria-label="Tổ chuyên môn" data-exam-field="teacherTeam" maxlength="120" value="${esc(e.teacherTeam || '')}" placeholder="Tổ chuyên môn (tùy chọn)"></div><div class="paper-admin-rule" aria-hidden="true"></div><span class="official-label">${esc(officialHeaderLabel)}</span></div> ` : '';
+  const headingToggleHTML = `<button type = "button" class="web-admin-header-toggle tiny-btn" data-action="toggle-web-admin-header" title = "${showAdminHeader ? 'Ẩn khối Sở/Phòng/Trường trên web' : 'Hiện khối Sở/Phòng/Trường trên tờ đề'}" > ${showAdminHeader ? 'Ẩn tiêu đề hành chính' : '+ Tiêu đề hành chính'}</button> `;
+  const presetBarHTML = `<div class="paper-preset-bar" role = "toolbar" aria-label="Thể thức đề thi trường học" > ${EXAM_PAPER_PRESETS_UI.map(p => `<button type="button" class="paper-preset-chip ${activePreset === p.id ? 'is-active' : ''}" data-action="apply-paper-preset" data-preset="${p.id}" aria-pressed="${activePreset === p.id}" title="${esc(p.description)}">${esc(p.shortLabel)}</button>`).join('')}${showAdminHeader ? `<button type="button" class="paper-preset-save" data-action="save-school-profile" title="Lưu Sở/Phòng, Trường, Tổ, Năm học và Thể thức này cho đề mới">Lưu mặc định trường</button>` : ''} <datalist id="paper-exam-periods">${EXAM_PERIOD_SUGGESTIONS.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist></div> `;
+  const showScorePreview = showAdminHeader && (e.layout?.showScoreBox !== undefined ? Boolean(e.layout.showScoreBox) : (activePreset === 'school_periodic' || activePreset === 'primary_tt27'));
+  const scoreBoxLabel = activePreset === 'primary_tt27' ? 'NHẬN XÉT CỦA GIÁO VIÊN' : 'LỜI PHÊ CỦA THẦY, CÔ GIÁO';
+  const scoreBoxHTML = showScorePreview ? `<div class="paper-score-box-preview" aria-label="Khung điểm và lời phê" > <table><thead><tr><th class="score-col">ĐIỂM</th><th>${scoreBoxLabel}</th></tr></thead><tbody><tr><td></td><td></td></tr></tbody></table></div> ` : '';
+  const headingExtraTop = showAdminHeader ? `<input class="paper-inline-field paper-period-input" aria-label="Kỳ kiểm tra" data-exam-field="examPeriod" list = "paper-exam-periods" maxlength = "160" value = "${esc(e.examPeriod || '')}" placeholder = "Kỳ kiểm tra (VD: GIỮA HỌC KỲ I)" > ` : '';
+  const headingExtraYear = showAdminHeader ? `<div class="paper-year-line" > <input class="paper-inline-field" aria-label="Năm học" data-exam-field="academicYear" maxlength="60" value="${esc(e.academicYear || '')}" placeholder="Năm học 2025 - 2026"></div>` : '';
+  const headingExtraCode = showAdminHeader ? `<div class="paper-code-badge" > <input class="paper-code-input" aria-label="Mã đề" data-exam-field="variantCode" maxlength="20" value="${esc(variantCodeVal)}" placeholder="Mã đề: 101"></div>` : '';
+  const studentIdentityHTML = activePreset === 'bgd_thpt_2025'
+    ? `<span > Họ, tên thí sinh: ...........................................</span> <span>Số báo danh: ................. Lớp: ${esc(e.classLabel || '..........')}</span>`
+    : `<span > Họ và tên: ................................................</span> <span>Lớp: ${esc(e.classLabel || '.................')}</span>`;
+  return `<article class="paper ${!e.questions.length ? 'empty-paper' : ''}" data-exam-preset="${esc(activePreset)}"><span class="paper-ribbon">${e.sample ? 'VÍ DỤ MẪU' : 'BẢN NHÁP'}</span>${presetBarHTML}<div class="exam-heading ${showAdminHeader ? '' : 'is-compact-heading'}">${schoolColumnHTML}<div class="exam-heading-main">${headingExtraTop}<input class="title-input" aria-label="Tên đề" data-exam-field="title" value="${esc(e.title)}">${headingExtraYear}<div class="paper-subtitle">Môn: ${esc(e.subject)} &nbsp; | &nbsp; Lớp ${esc(e.grade)} &nbsp; | &nbsp; Thời gian: ${e.minutes} phút</div>${headingExtraCode}${headingToggleHTML}</div></div><div class="student-line">${studentIdentityHTML}</div>${scoreBoxHTML}<textarea class="instructions" aria-label="Hướng dẫn làm bài" data-exam-field="instructions" rows="1">${esc(e.instructions)}</textarea>${e.audio ? audioAttachmentCardHTML(e.audio, { scope: 'exam', label: 'Audio đề thi' }) : ''}${e.appliedPrefs.length ? `<div class="apply-pref">Yêu cầu đang áp dụng: ${e.appliedPrefs.map(p => esc(p.text)).join(' · ')}</div>` : ''}${e.questions.length ? `<div class="paper-section">${teacher ? 'ĐÁP ÁN & GIẢI THÍCH' : 'PHẦN ĐỀ THI'} <span>${e.questions.length} câu hỏi</span></div>` : ''}${(e.subject === 'Ngữ văn' || e.quote.chosen) && e.quote.text ? `<div class="quote-box">${esc(e.quote.text)}<div class="quote-caption"><span>${e.quote.chosen ? 'Đã chọn bản dùng' : 'Ngữ liệu tự soạn · chưa duyệt'}</span>${button('quotes', 'Đối chiếu', 'tiny-btn')}</div></div>` : ''}${e.questions.some(usesTable) ? dataHTML() : ''}${e.questions.map((q, i) => questionHTML(q, i)).join('')}${!e.questions.length ? emptyCanvasHTML(e) : ''}<div class="paper-add-actions">${button('add-question', icon('plus') + 'Thêm câu hỏi', 'add-question')}${button('studio-question', icon('plus') + 'Thêm câu theo dạng ▾', 'add-question')}</div><div class="paper-footer">— Hết —<br><span style="font-size:9px">${e.sample ? 'Ngữ liệu và số liệu tự tạo để trải nghiệm; thầy cô duyệt trước khi sử dụng.' : 'Bản nháp do thầy cô biên soạn.'}</span></div></article>`;
+}
+function capturePaperScrollAnchor(scrollEl) {
+  if (!scrollEl) return null;
+  const top = scrollEl.scrollTop;
+  const rootTop = scrollEl.getBoundingClientRect().top;
+  const cards = scrollEl.querySelectorAll('.paper .question[data-q]');
+  for (const card of cards) {
+    const rect = card.getBoundingClientRect();
+    if (rect.bottom >= rootTop + 24) {
+      return { qid: card.dataset.q, offset: rect.top - rootTop, scrollTop: top };
+    }
+  }
+  return { qid: null, offset: 0, scrollTop: top };
+}
+function restorePaperScrollAnchor(scrollEl, anchor, fallbackTop = 0) {
+  if (!scrollEl) return;
+  if (anchor?.qid) {
+    const card = scrollEl.querySelector(`.paper .question[data-q="${CSS.escape(anchor.qid)}"]`);
+    if (card) {
+      const rootTop = scrollEl.getBoundingClientRect().top;
+      const curOffset = card.getBoundingClientRect().top - rootTop;
+      scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + (curOffset - anchor.offset));
+      return;
+    }
+  }
+  scrollEl.scrollTop = Math.max(0, anchor?.scrollTop ?? fallbackTop ?? 0);
+}
+function syncQuestionTeacherExtrasInPlace(card, q, idx) {
+  const holder = document.createElement('div');
+  holder.innerHTML = questionHTML(q, idx);
+  const fresh = holder.querySelector('.question');
+  if (!fresh) return;
+  const qTop = card.querySelector('.q-top');
+  const freshTop = fresh.querySelector('.q-top');
+  if (qTop && freshTop) {
+    qTop.querySelector('.q-actions')?.remove();
+    qTop.querySelector('.q-status')?.remove();
+    const freshActions = freshTop.querySelector('.q-actions');
+    const freshStatus = freshTop.querySelector('.q-status');
+    if (freshActions) qTop.append(freshActions);
+    if (freshStatus) qTop.append(freshStatus);
+  }
+  const curOpts = [...card.querySelectorAll(':scope > .options > .option')];
+  const freshOpts = [...fresh.querySelectorAll(':scope > .options > .option')];
+  curOpts.forEach((optEl, j) => {
+    const fOpt = freshOpts[j];
+    if (!fOpt) return;
+    optEl.classList.toggle('is-correct-option', fOpt.classList.contains('is-correct-option'));
+    const curBadge = optEl.querySelector('.option-answer-btn, .option-answer-label');
+    const freshBadge = fOpt.querySelector('.option-answer-btn, .option-answer-label');
+    if (curBadge && freshBadge && curBadge.tagName !== freshBadge.tagName) curBadge.replaceWith(freshBadge);
+    else if (curBadge && freshBadge) {
+      curBadge.className = freshBadge.className;
+      curBadge.setAttribute('aria-pressed', freshBadge.getAttribute('aria-pressed') || 'false');
+    }
+  });
+  card.querySelector('.q-matrix-bar')?.remove();
+  const freshMatrixBar = fresh.querySelector('.q-matrix-bar');
+  if (freshMatrixBar) {
+    const anchor = card.querySelector('[data-q-citations]') || card.querySelector(':scope > .options');
+    if (anchor) anchor.after(freshMatrixBar);
+    else card.append(freshMatrixBar);
+  }
+  card.querySelector('.answer-area')?.remove();
+  card.querySelector('.rubric-box')?.remove();
+  card.querySelector('[data-dual-solution-grid]')?.remove();
+  const freshRubric = fresh.querySelector('.rubric-box');
+  const freshAnswer = fresh.querySelector('.answer-area');
+  const freshDual = fresh.querySelector(':scope > [data-dual-solution-grid]');
+  if (freshRubric) card.append(freshRubric);
+  if (freshAnswer) card.append(freshAnswer);
+  if (freshDual) card.append(freshDual);
+  card.dataset.teacherV = String(q.v || 1);
+  card.dataset.teacherMode = solutionModeById.get(q.id) === 'steps' ? 'steps' : 'short';
+}
+function switchTeacherView(nextTeacher) {
+  const want = Boolean(nextTeacher);
+  if (teacher === want && document.body.classList.contains(want ? 'view-teacher' : 'view-student')) return;
+  const paperScroll = $('.paper-scroll'), oldPaper = paperScroll?.querySelector('.paper');
+  const anchor = capturePaperScrollAnchor(paperScroll);
+  const prevTop = paperScroll?.scrollTop || 0;
+  teacher = want;
+  if (!teacher) { editingExplanationIds.clear(); editingStepsIds.clear(); }
+  document.body.classList.toggle('view-teacher', teacher);
+  document.body.classList.toggle('view-student', !teacher);
+  document.querySelectorAll('[data-action="view-student"]').forEach(btn => btn.classList.toggle('active', !teacher));
+  document.querySelectorAll('[data-action="view-teacher"]').forEach(btn => btn.classList.toggle('active', teacher));
+  const curExam = exam();
+  if (viewMode !== 'workspace' || !paperScroll || !oldPaper || (curExam?.fullExam && curExam.questions?.every(q => q.type === 'essay'))) { render(); return; }
+  const e = ensureBlocks(curExam);
+  const curTeacherBar = paperScroll.querySelector('[data-teacher-mode-bar]');
+  const nextTeacherBarHTML = teacherModeBarHTML(e);
+  if (curTeacherBar && nextTeacherBarHTML) curTeacherBar.outerHTML = nextTeacherBarHTML;
+  else if (curTeacherBar) curTeacherBar.remove();
+  else if (nextTeacherBarHTML) oldPaper.insertAdjacentHTML('beforebegin', nextTeacherBarHTML);
+  const sec = oldPaper.querySelector('.paper-section');
+  if (sec) sec.innerHTML = `${teacher ? 'ĐÁP ÁN &amp; GIẢI THÍCH' : 'PHẦN ĐỀ THI'} <span>${e.questions.length} câu hỏi</span>`;
+  if (teacher) {
+    const cards = oldPaper.querySelectorAll('.question[data-q]');
+    if (cards.length === e.questions.length) {
+      e.questions.forEach((q, idx) => {
+        const card = cards[idx];
+        const curMode = solutionModeById.get(q.id) === 'steps' ? 'steps' : 'short';
+        if (card && (card.dataset.teacherV !== String(q.v || 1) || card.dataset.teacherMode !== curMode || !card.querySelector('.answer-area, .rubric-box'))) {
+          syncQuestionTeacherExtrasInPlace(card, q, idx);
+        }
+      });
+    } else {
+      oldPaper.outerHTML = paperArticleHTML(e);
+      refreshPaperAssets(mvpContext);
+      refreshStudioPaper(mvpContext);
+    }
+  }
+  syncAnswerControls(e);
+  syncDocumentSummary(e);
+  restorePaperScrollAnchor(paperScroll, anchor, prevTop);
+  schedulePages();
+}
 function render() {
   ensureFinalEditorStyles(); const e = ensureBlocks(exam()); if (!['outline', 'templates'].includes(tab)) tab = 'outline'; if (!e.questions.some(q => q.id === selected)) { selected = e.questions[0]?.id || null; selection = null; }
+  const prevWorkspace = document.querySelector('.workspace');
+  const sameWorkspaceExam = viewMode === 'workspace' && prevWorkspace?.dataset?.examId === e.id;
+  const prevPaperScroll = sameWorkspaceExam ? ($('.paper-scroll')?.scrollTop || 0) : 0;
+  const prevAnchor = sameWorkspaceExam ? capturePaperScrollAnchor($('.paper-scroll')) : null;
+  const prevSidebarScroll = sameWorkspaceExam ? ($('.sidebar .notebook-sources')?.scrollTop || 0) : 0;
+  const prevChatScroll = sameWorkspaceExam ? ($('#assistant-body')?.scrollTop || 0) : 0;
   document.body.classList.toggle('view-teacher', teacher); document.body.classList.toggle('view-student', !teacher);
   const saveLabel = saveStatusLabel();
   const wf = normalizeWorkflowStatus(e.workflowStatus);
@@ -723,33 +879,14 @@ function render() {
     return;
   }
   ensureMatrixWorkbenchStyles();
-
-const activePreset = normalizeExamPresetKey(e.layout?.examPreset || e.examPreset);
-const isSchoolPreset = activePreset !== 'classic';
-const showAdminHeader = e.layout?.showAdminHeaderOnWeb !== undefined ? Boolean(e.layout.showAdminHeaderOnWeb) : isSchoolPreset;
-const adminDeptLabel = String(e.department || '').trim() || 'Đơn vị quản lý';
-const adminSchoolLabel = String(e.school || '').replace(/\s*[•·-]\s*BẢN\s*DEMO\b/iu, '').trim().replace(/^TRƯỜNG\s*HỌC$/iu, '') || 'Tên trường';
-const officialHeaderLabel = e.layout?.officialLabel || (e.sample ? 'ĐỀ MINH HỌA' : wf === 'printed' ? 'BẢN ĐÃ IN' : wf === 'approved' ? 'ĐỀ CHÍNH THỨC' : 'ĐỀ KIỂM TRA');
-const variantCodeVal = String(e.variantCode || e.examCode || '').trim();
-const schoolColumnHTML = showAdminHeader ? `<div class="school-column" ><div>${esc(adminDeptLabel)}</div><div>${esc(adminSchoolLabel)}</div><div class="paper-team-line"><input class="paper-inline-field" aria-label="Tổ chuyên môn" data-exam-field="teacherTeam" maxlength="120" value="${esc(e.teacherTeam || '')}" placeholder="Tổ chuyên môn (tùy chọn)"></div><div class="paper-admin-rule" aria-hidden="true"></div><span class="official-label">${esc(officialHeaderLabel)}</span></div> ` : '';
-const headingToggleHTML = `<button type = "button" class="web-admin-header-toggle tiny-btn" data-action="toggle-web-admin-header" title = "${showAdminHeader ? 'Ẩn khối Sở/Phòng/Trường trên web' : 'Hiện khối Sở/Phòng/Trường trên tờ đề'}" > ${showAdminHeader ? 'Ẩn tiêu đề hành chính' : '+ Tiêu đề hành chính'}</button> `;
-const presetBarHTML = `<div class="paper-preset-bar" role = "toolbar" aria-label="Thể thức đề thi trường học" > ${EXAM_PAPER_PRESETS_UI.map(p => `<button type="button" class="paper-preset-chip ${activePreset === p.id ? 'is-active' : ''}" data-action="apply-paper-preset" data-preset="${p.id}" aria-pressed="${activePreset === p.id}" title="${esc(p.description)}">${esc(p.shortLabel)}</button>`).join('')}${showAdminHeader ? `<button type="button" class="paper-preset-save" data-action="save-school-profile" title="Lưu Sở/Phòng, Trường, Tổ, Năm học và Thể thức này cho đề mới">Lưu mặc định trường</button>` : ''} <datalist id="paper-exam-periods">${EXAM_PERIOD_SUGGESTIONS.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist></div> `;
-const showScorePreview = showAdminHeader && (e.layout?.showScoreBox !== undefined ? Boolean(e.layout.showScoreBox) : (activePreset === 'school_periodic' || activePreset === 'primary_tt27'));
-const scoreBoxLabel = activePreset === 'primary_tt27' ? 'NHẬN XÉT CỦA GIÁO VIÊN' : 'LỜI PHÊ CỦA THẦY, CÔ GIÁO';
-const scoreBoxHTML = showScorePreview ? `<div class="paper-score-box-preview" aria-label="Khung điểm và lời phê" > <table><thead><tr><th class="score-col">ĐIỂM</th><th>${scoreBoxLabel}</th></tr></thead><tbody><tr><td></td><td></td></tr></tbody></table></div> ` : '';
-const headingExtraTop = showAdminHeader ? `<input class="paper-inline-field paper-period-input" aria-label="Kỳ kiểm tra" data-exam-field="examPeriod" list = "paper-exam-periods" maxlength = "160" value = "${esc(e.examPeriod || '')}" placeholder = "Kỳ kiểm tra (VD: GIỮA HỌC KỲ I)" > ` : '';
-const headingExtraYear = showAdminHeader ? `<div class="paper-year-line" > <input class="paper-inline-field" aria-label="Năm học" data-exam-field="academicYear" maxlength="60" value="${esc(e.academicYear || '')}" placeholder="Năm học 2025 - 2026"></div>` : '';
-const headingExtraCode = showAdminHeader ? `<div class="paper-code-badge" > <input class="paper-code-input" aria-label="Mã đề" data-exam-field="variantCode" maxlength="20" value="${esc(variantCodeVal)}" placeholder="Mã đề: 101"></div>` : '';
-const studentIdentityHTML = activePreset === 'bgd_thpt_2025'
-  ? `<span > Họ, tên thí sinh: ...........................................</span> <span>Số báo danh: ................. Lớp: ${esc(e.classLabel || '..........')}</span>`
-  : `<span > Họ và tên: ................................................</span> <span>Lớp: ${esc(e.classLabel || '.................')}</span>`;
+  const paperHTML = paperArticleHTML(e);
 app.innerHTML = headerHTML + `
-    <div class="workspace ${assistantOpen ? '' : 'chat-hidden'} ${outlineCollapsed ? 'outline-collapsed' : ''}" ><aside class="sidebar ${sidebarOpen ? 'open' : ''}"><div class="sidebar-top"><button type="button" class="icon ghost mobile-nav" data-action="toggle-left" style="float:right" aria-label="Đóng mục lục">${icon('close')}</button><div class="eyebrow">Tài liệu &amp; cấu trúc</div><h2>${esc(e.subject)} · Lớp ${esc(e.grade)}</h2><div class="meta">${e.questions.length} câu hỏi · ${e.minutes} phút ${e.sample ? '· Ví dụ mẫu' : ''}</div></div><nav class="tabs" aria-label="Nội dung bên trái">${[['outline', 'Mục lục'], ['templates', 'Mẫu đề thi']].map(([id, t]) => button('tab', t, tab === id ? 'active' : '', `data-tab="${id}"`)).join('')}</nav><div class="side-content">${sideHTML()}</div><div class="design-side-actions">${button('library', icon('folder') + 'Xem kho đề của tôi', 'design-library-open')}${button('memory', icon('memory') + `Cách ra đề (${(state.prefs || []).length})`, 'subtle')}</div></aside>
+    <div class="workspace ${assistantOpen ? '' : 'chat-hidden'} ${outlineCollapsed ? 'outline-collapsed' : ''}" data-exam-id="${esc(e.id)}" ><aside class="sidebar ${sidebarOpen ? 'open' : ''}"><div class="sidebar-top"><button type="button" class="icon ghost mobile-nav" data-action="toggle-left" style="float:right" aria-label="Đóng mục lục">${icon('close')}</button><div class="eyebrow">Tài liệu &amp; cấu trúc</div><h2>${esc(e.subject)} · Lớp ${esc(e.grade)}</h2><div class="meta">${e.questions.length} câu hỏi · ${e.minutes} phút ${e.sample ? '· Ví dụ mẫu' : ''}</div></div><nav class="tabs" aria-label="Nội dung bên trái">${[['outline', 'Mục lục'], ['templates', 'Mẫu đề thi']].map(([id, t]) => button('tab', t, tab === id ? 'active' : '', `data-tab="${id}"`)).join('')}</nav><div class="side-content">${sideHTML()}</div><div class="design-side-actions">${button('library', icon('folder') + 'Xem kho đề của tôi', 'design-library-open')}${button('memory', icon('memory') + `Cách ra đề (${(state.prefs || []).length})`, 'subtle')}</div></aside>
  <main class="main">
   <div class="menubar-row"><div class="menubar" aria-label="Trình đơn thao tác">${menus}</div><div class="breadcrumb">${button('toggle-left', icon('list'), 'icon mobile-nav', 'aria-label="Mở mục lục"')}<span>${esc(e.subject)} · Lớp ${esc(e.grade)}</span><span>·</span><b>${esc(e.title)}</b></div></div>
   <div class="editing-bar"><div class="editor-toolbar">${button('toggle-left', icon('list'), 'tool mobile-nav', 'aria-label="Mở mục lục"')}<div class="toolgroup">${button('undo', icon('undo'), 'tool', `title="Hoàn tác" aria-label="Hoàn tác" ${(e.undo.length || hasPendingEditorChanges()) ? '' : 'disabled'}`)}${button('redo', icon('redo'), 'tool', `title="Làm lại" aria-label="Làm lại" ${e.redo.length ? '' : 'disabled'}`)}${button('export', icon('print'), 'tool', 'title="In / Xuất Word, PDF" aria-label="Xuất đề"')}<select id="zoom" aria-label="Độ thu phóng"><option value="75">75%</option><option value="85">85%</option><option value="90">90%</option><option value="100" selected>100%</option><option value="110">110%</option></select></div><span class="toolbar-divider"></span><select id="doc-font" aria-label="Phông chữ">${['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Georgia', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Arial Narrow', 'Courier New', 'Garamond', 'Palatino Linotype'].map(font => `<option ${font === (e.layout?.font || 'Times New Roman') ? 'selected' : ''}>${font}</option>`).join('')}</select><input id="doc-fontsize" aria-label="Cỡ chữ" type="number" min="10" max="22" value="${e.layout?.fontSize || 15}"><span class="toolbar-divider"></span>${button('format', '<b>B</b>', 'tool', 'data-command="bold" title="In đậm" aria-label="In đậm"')}${button('format', '<i>I</i>', 'tool', 'data-command="italic" title="In nghiêng" aria-label="In nghiêng"')}${button('format', '<u>U</u>', 'tool', 'data-command="underline" title="Gạch chân" aria-label="Gạch chân"')}<span class="toolbar-divider"></span>${button('formula', '∑', 'tool formula-tool', 'title="Chèn công thức" aria-label="Chèn công thức"')}${button('studio-media', '<svg class="ico media-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18H3V3h15v7M3 13l4-4 5 5 3-3M7 6h.01"/><g transform="translate(1 1)"><path d="M12 14h3l3-2v9l-3-2h-3zM20 14a4 4 0 0 1 0 5"/></g></svg><span>Đa phương tiện</span><svg class="media-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>', 'tool media-tool', 'title="Chèn ảnh hoặc âm thanh" aria-label="Chèn đa phương tiện: ảnh hoặc âm thanh" aria-haspopup="menu"')}${button('align-left', '☰', 'tool', 'title="Căn trái" aria-label="Căn trái"')}${button('align-center', '☰', 'tool', 'title="Căn giữa" aria-label="Căn giữa"')}${button('align-right', '☰', 'tool', 'title="Căn phải" aria-label="Căn phải"')}<select id="doc-line-spacing" aria-label="Giãn dòng" title="Giãn dòng"><option value="1">1</option><option value="1.15">1,15</option><option value="1.5" selected>1,5</option><option value="2">2</option></select>${button('bullet-list', '☷', 'tool', 'title="Danh sách dấu đầu dòng" aria-label="Danh sách dấu đầu dòng"')}${button('number-list', '☷', 'tool', 'title="Danh sách đánh số" aria-label="Danh sách đánh số"')}${button('insert-table', icon('grid'), 'tool', 'title="Chèn bảng" aria-label="Chèn bảng"')}${button('menu', '⋮', 'tool', 'data-menu="insert" title="Thêm công cụ" aria-label="Thêm công cụ"')}</div><div class="ux-view-tabs" role="tablist" aria-label="Chế độ xem">${button('view-student', 'Đề', !teacher ? 'view-tab active' : 'view-tab')}${button('view-teacher', 'Đáp án', teacher ? 'view-tab active' : 'view-tab')}<button type="button" class="view-tab ux-mobile-only ${sidebarOpen ? 'active' : ''}" data-action="toggle-left" aria-label="Mở mục lục, nguồn và Studio" aria-expanded="${sidebarOpen}">Mục lục</button><button type="button" class="view-tab ux-mobile-only ${assistantOpen || sidebarOpen ? '' : 'active'}" data-action="show-editor">Bàn soạn</button><button type="button" class="view-tab ux-mobile-only ${assistantOpen ? 'active' : ''}" data-action="toggle-ai" aria-expanded="${assistantOpen}">Trợ lý</button></div></div>
   <div class="document-bar"><div class="ruler"><i></i>${Array.from({ length: 17 }, (_, i) => `<span>${i + 1}</span>`).join('')}<i></i></div></div>
-  <div class="paper-scroll">${renderWorkbenchAlignmentPanelHTML(e, { collapsed: alignmentCollapsed, forceOpen: alignmentForcedOpen, telemetry: activeMatrixTelemetry, selectedId: selected })}${teacherModeBarHTML(e)}<article class="paper ${!e.questions.length ? 'empty-paper' : ''}" data-exam-preset="${esc(activePreset)}"><span class="paper-ribbon">${e.sample ? 'VÍ DỤ MẪU' : 'BẢN NHÁP'}</span>${presetBarHTML}<div class="exam-heading ${showAdminHeader ? '' : 'is-compact-heading'}">${schoolColumnHTML}<div class="exam-heading-main">${headingExtraTop}<input class="title-input" aria-label="Tên đề" data-exam-field="title" value="${esc(e.title)}">${headingExtraYear}<div class="paper-subtitle">Môn: ${esc(e.subject)} &nbsp; | &nbsp; Lớp ${esc(e.grade)} &nbsp; | &nbsp; Thời gian: ${e.minutes} phút</div>${headingExtraCode}${headingToggleHTML}</div></div><div class="student-line">${studentIdentityHTML}</div>${scoreBoxHTML}<textarea class="instructions" aria-label="Hướng dẫn làm bài" data-exam-field="instructions" rows="1">${esc(e.instructions)}</textarea>${e.audio ? audioAttachmentCardHTML(e.audio, { scope: 'exam', label: 'Audio đề thi' }) : ''}${e.appliedPrefs.length ? `<div class="apply-pref">Yêu cầu đang áp dụng: ${e.appliedPrefs.map(p => esc(p.text)).join(' · ')}</div>` : ''}${e.questions.length ? `<div class="paper-section">${teacher ? 'ĐÁP ÁN & GIẢI THÍCH' : 'PHẦN ĐỀ THI'} <span>${e.questions.length} câu hỏi</span></div>` : ''}${(e.subject === 'Ngữ văn' || e.quote.chosen) && e.quote.text ? `<div class="quote-box">${esc(e.quote.text)}<div class="quote-caption"><span>${e.quote.chosen ? 'Đã chọn bản dùng' : 'Ngữ liệu tự soạn · chưa duyệt'}</span>${button('quotes', 'Đối chiếu', 'tiny-btn')}</div></div>` : ''}${e.questions.some(usesTable) ? dataHTML() : ''}${e.questions.map((q, i) => questionHTML(q, i)).join('')}${!e.questions.length ? emptyCanvasHTML(e) : ''}<div class="paper-add-actions">${button('add-question', icon('plus') + 'Thêm câu hỏi', 'add-question')}${button('studio-question', icon('plus') + 'Thêm câu theo dạng ▾', 'add-question')}</div><div class="paper-footer">— Hết —<br><span style="font-size:9px">${e.sample ? 'Ngữ liệu và số liệu tự tạo để trải nghiệm; thầy cô duyệt trước khi sử dụng.' : 'Bản nháp do thầy cô biên soạn.'}</span></div></article></div>
+  <div class="paper-scroll">${renderWorkbenchAlignmentPanelHTML(e, { collapsed: alignmentCollapsed, forceOpen: alignmentForcedOpen, telemetry: activeMatrixTelemetry, selectedId: selected })}${teacherModeBarHTML(e)}${paperHTML}</div>
   <div class="main-footer"><span class="footer-legacy-meta">${esc(summaryText)}</span><span data-save-warning role="status" ${saveWarning ? '' : 'hidden'}><span data-save-message>${saveWarningText()}</span> <button type="button" data-action="save-conflict" ${db.hasStateConflict() ? '' : 'hidden'}>Chọn bản để tiếp tục</button> <button type="button" data-action="backup" ${db.hasStateConflict() ? '' : 'hidden'}>Tải bản đang soạn</button></span></div>
  </main>
  <aside class="assistant ${assistantOpen ? 'open' : ''}"><div class="assistant-head"><div class="assistant-title"><span class="ai-symbol">${icon('spark')}</span><div>Trợ lý AI soạn đề<small>Chỉnh đúng câu · có nguồn để đối chiếu</small></div></div><div class="row">${button('connections', icon('settings'), 'icon ghost', 'aria-label="Kết nối AI & tìm nguồn"')}${button('toggle-chat', icon('close'), 'icon ghost mobile-nav', 'aria-label="Đóng trợ lý"')}</div></div><div class="mode-notice">Chưa kết nối AI · Đang dùng công cụ tại máy<br>Gợi ý mẫu luôn được ghi rõ trước khi áp dụng.</div><div class="assistant-body" id="assistant-body">${rightHTML()}</div><form id="chat-form" class="chat-compose"><div class="compose-box"><textarea id="chat-input" aria-label="Nhắn với trợ lý" placeholder="Nhập yêu cầu tạo, sửa hoặc kiểm tra đề…" rows="2"></textarea><div class="compose-bottom"><small>${selected ? 'Đang chọn câu ' + (e.questions.findIndex(q => q.id === selected) + 1) : 'Chưa chọn câu'}</small><button id="chat-send" class="primary" type="submit" aria-label="Gửi yêu cầu">${icon('send')}</button></div></div><div class="chat-foot">Thầy cô xem và xác nhận mọi đề xuất sửa.</div></form></aside></div> `;
@@ -761,6 +898,13 @@ if (Date.now() - lastDigestFetchAt > 30000) { lastDigestFetchAt = Date.now(); vo
 updateSaveBadges(saveLabel, saveStateKey());
 syncMobileWorkspaceTabs();
 mountResponsiveShell();
+if (sameWorkspaceExam) {
+  restorePaperScrollAnchor($('.paper-scroll'), prevAnchor, prevPaperScroll);
+  const nextSide = $('.sidebar .notebook-sources');
+  if (nextSide && prevSidebarScroll) nextSide.scrollTop = prevSidebarScroll;
+  const nextChat = $('#assistant-body');
+  if (nextChat && prevChatScroll) nextChat.scrollTop = prevChatScroll;
+}
 }
 
 function syncMobileWorkspaceTabs() {
@@ -857,7 +1001,14 @@ function questionPassageBannerHTML(q, i, e) {
   const bodyHTML = cur.text ? cur.text.split(/\n+/).map(line => line.trim() ? `<p > ${richTextHTML(line, { normalize: false })}</p> ` : '').join('') : '';
   return `<div class="q-passage-banner" data-passage-banner="${esc(cur.pid || 'inline')}" contenteditable = "false" > <div class="q-passage-banner-head"><b>${esc(cur.title || 'Ngữ liệu đọc hiểu')}</b><span class="q-passage-meta"><span class="q-passage-range">${rangeLabel}</span>${teacher ? button('question-meta', 'Sửa ngữ liệu', 'tiny-btn q-passage-edit-btn', `data-id="${esc(q.id)}"`) : ''}</span></div>${bodyHTML ? `<div class="q-passage-banner-body read-formula">${bodyHTML}</div>` : ''}</div> `;
 }
-function questionHTML(q, i) { const e = exam(), totals = effectiveExamTotals(e), trackGrp = totals.hasTracks ? questionChoiceGroup(e, q) : '', trackPill = totals.hasTracks ? `<span class="q-choice-track-pill" data-choice-track="${esc(trackGrp || 'common')}" contenteditable = "false" > ${trackGrp ? `Hướng: ${esc(trackGrp)}` : 'Phần chung'}</span> ` : '', sc = statusClass(q, e), st = statusText(q, e), isMcq = !q.type || q.type === 'mcq', solMode = solutionModeById.get(q.id) === 'steps' ? 'steps' : 'short', stepInfo = deriveSolutionSteps(q), stemPh = q.type === 'essay' ? 'Nhập nội dung bài tự luận…' : 'Nhập nội dung câu hỏi…', dualHtml = dualSolutionGridHTML(q, { teacher }), hasDual = Boolean(dualHtml), isEditingExpl = editingExplanationIds.has(q.id), isEditingSteps = editingStepsIds.has(q.id), stepsList = Array.isArray(q.solutionSteps) && q.solutionSteps.length ? q.solutionSteps : stepInfo.steps; return ` <section class="question ${selected === q.id ? 'selected' : ''} ${q.compactTop ? 'is-compact-top' : ''}" id = "q-${q.id}" data-q="${q.id}" > ${questionPassageBannerHTML(q, i, e)}<div class="q-top"><b class="q-label">Câu ${i + 1}.</b>${trackPill}${teacher ? `<div class="q-actions">${questionQuickActionsHTML(q, i, e.questions.length, icon)}${button('save-to-bank', '★', 'tiny-btn q-quick-btn q-bank-star', `data-id="${q.id}" title="Lưu vào Ngân hàng câu hỏi" aria-label="Lưu vào Ngân hàng câu hỏi"`)}</div><span class="q-status ${sc}"><span class="dot ${sc}"></span>${esc(st === 'Chưa thấy bất đồng trong phép tính' ? 'Phép tính chưa thấy bất đồng' : st)}</span>` : ''}</div><textarea class="stem" rows="1" data-q-field="stem" data-id="${q.id}" aria-label="Nội dung câu ${i + 1}" placeholder="${esc(stemPh)}" data-placeholder="${esc(stemPh)}">${esc(q.stem)}</textarea>${q.audio ? audioAttachmentCardHTML(q.audio, { scope: 'question', targetId: q.id, label: 'Audio câu ' + (i + 1) }) : ''} <div class="options">${(q.options ?? []).map((o, j) => { const isCorrect = teacher && isMcq && q.answerKnown !== false && q.answer === j; const tfIndex = isMcq ? '' : statementIndexLabel(o, j); return `<div class="option ${isCorrect ? 'is-correct-option' : ''}">${isMcq ? (teacher ? `<button type="button" class="option-answer-btn ${isCorrect ? 'is-correct' : ''}" data-action="set-mcq-answer" data-id="${q.id}" data-index="${j}" aria-pressed="${isCorrect}" title="Đánh dấu ${String.fromCharCode(65 + j)} là đáp án đúng" aria-label="Đánh dấu ${String.fromCharCode(65 + j)} là đáp án đúng câu ${i + 1}">${String.fromCharCode(65 + j)}</button>` : `<span class="option-answer-label" aria-hidden="true">${String.fromCharCode(65 + j)}</span>`) : (tfIndex ? `<span class="statement-index">${tfIndex}</span>` : '')}<input data-q-field="option" data-index="${j}" data-id="${q.id}" aria-label="Phương án ${String.fromCharCode(65 + j)} câu ${i + 1}" value="${esc(o)}"></div>`; }).join('')}</div>${questionCitationHTML(e, q, icon)}${questionMatrixBarHTML(q, i, e)}${q.type === 'essay' ? button('rubric', 'Lời giải & thang điểm', 'essay-rubric-link', `data-id="${q.id}"`) : ''}${teacher && q.type === 'essay' ? `${rubricHTML(q, { omitExplanation: hasDual })}${dualHtml}` : teacher ? `<div class="answer-area" data-solution-mode="${solMode}"><div class="row"><span>${q.answerKnown === false ? 'Chưa nhập đáp án (chọn lại để xác nhận):' : 'Đáp án lưu:'}</span>${answerInputs(q, i)}<span class="key">Câu v${q.v}</span></div><div class="solution-mode-bar" role="group" aria-label="Chế độ xem lời giải câu ${i + 1}"><button type="button" class="solution-mode-btn ${solMode === 'short' ? 'is-active' : ''}" data-action="solution-view-mode" data-id="${q.id}" data-mode="short" aria-pressed="${solMode === 'short'}">1. Giải ngắn gọn</button><button type="button" class="solution-mode-btn ${solMode === 'steps' ? 'is-active' : ''}" data-action="solution-view-mode" data-id="${q.id}" data-mode="steps" aria-pressed="${solMode === 'steps'}">2. Lời giải chi tiết từng bước</button></div><div class="solution-pane solution-short-pane" ${solMode === 'steps' || (hasDual && !isEditingExpl) ? 'hidden' : ''}>${isEditingExpl ? `<textarea data-q-field="explanation" data-id="${q.id}" aria-label="Giải thích câu ${i + 1}" rows="2" placeholder="Lời giải ngắn gọn / đáp án giải thích…">${esc(q.explanation)}</textarea><div class="solution-short-actions">${button('close-solution-edit', 'Xong', 'tiny-btn primary', `data-id="${esc(q.id)}"`)}</div>` : hasDual ? '' : `<div class="solution-short-view read-formula" data-action="toggle-solution-edit" data-id="${esc(q.id)}" tabindex="0" role="button" aria-label="Nhấn để sửa lời giải câu ${i + 1}">${String(q.explanation || '').trim() ? renderMarkdownKatexHTML(q.explanation) : '<span class="hint">Chưa có lời giải. Nhấn hoặc bấm “Sửa lời giải” để nhập…</span>'}</div><div class="solution-short-actions">${button('toggle-solution-edit', 'Sửa lời giải', 'tiny-btn', `data-id="${esc(q.id)}"`)}</div>`}</div><div class="solution-pane solution-steps-pane" ${solMode !== 'steps' ? 'hidden' : ''}>${isEditingSteps ? `<textarea class="rich-field" data-rich-field="solutionSteps" data-q-field="solutionSteps" data-id="${q.id}" aria-label="Giải từng bước câu ${i + 1}" rows="3" placeholder="Nhập mỗi bước trên một dòng (Bước 1, Bước 2, …)">${esc(stepsList.join('\n'))}</textarea><div class="solution-steps-foot"><span class="hint">Mỗi dòng lưu thành 1 bước giải độc lập khi in bản giáo viên.</span><div class="solution-steps-btns">${button('close-steps-edit', 'Xong', 'tiny-btn primary', `data-id="${esc(q.id)}"`)}${button('q-generate-solution', 'Tạo / tách bước bằng AI', 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}"`)}</div></div>` : `<div class="solution-steps-view" data-action="toggle-steps-edit" data-id="${esc(q.id)}" tabindex="0" role="button" aria-label="Nhấn để sửa lời giải từng bước câu ${i + 1}">${stepsList.length ? `<ol class="solution-steps-list">${stepsList.map((s, idx) => `<li><span class="step-badge">Bước ${idx + 1}</span><div class="step-body read-formula">${renderMarkdownKatexHTML(s)}</div></li>`).join('')}</ol>` : '<span class="hint">Chưa có lời giải từng bước. Nhấn hoặc bấm “Sửa từng bước” để nhập…</span>'}</div><div class="solution-steps-foot"><span class="hint">Mỗi dòng lưu thành 1 bước giải độc lập khi in bản giáo viên.</span><div class="solution-steps-btns">${button('toggle-steps-edit', 'Sửa từng bước', 'tiny-btn', `data-id="${esc(q.id)}"`)}${button('q-generate-solution', 'Tạo / tách bước bằng AI', 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}"`)}</div></div>`}</div>${dualHtml}</div>` : ''}</section> `; }
+function formatSolutionStepHTML(step) {
+  const raw = String(step || '').trim();
+  if (!raw) return '';
+  const m = raw.match(/^([^:$\\]{4,72}):\s+([\s\S]+)$/);
+  if (m) return `<strong class="step-lead">${esc(m[1].trim())}:</strong> ${renderMarkdownKatexHTML(m[2].trim())}`;
+  return renderMarkdownKatexHTML(raw);
+}
+function questionHTML(q, i) { const e = exam(), totals = effectiveExamTotals(e), trackGrp = totals.hasTracks ? questionChoiceGroup(e, q) : '', trackPill = totals.hasTracks ? `<span class="q-choice-track-pill" data-choice-track="${esc(trackGrp || 'common')}" contenteditable = "false" > ${trackGrp ? `Hướng: ${esc(trackGrp)}` : 'Phần chung'}</span> ` : '', sc = statusClass(q, e), st = statusText(q, e), isMcq = !q.type || q.type === 'mcq', solMode = solutionModeById.get(q.id) === 'steps' ? 'steps' : 'short', stepInfo = deriveSolutionSteps(q), stemPh = q.type === 'essay' ? 'Nhập nội dung bài tự luận…' : 'Nhập nội dung câu hỏi…', dualHtml = dualSolutionGridHTML(q, { teacher }), hasDual = Boolean(dualHtml), isEditingExpl = editingExplanationIds.has(q.id), isEditingSteps = editingStepsIds.has(q.id), stepsList = Array.isArray(q.solutionSteps) && q.solutionSteps.length ? q.solutionSteps : stepInfo.steps; return ` <section class="question ${selected === q.id ? 'selected' : ''} ${q.compactTop ? 'is-compact-top' : ''}" id = "q-${q.id}" data-q="${q.id}" > ${questionPassageBannerHTML(q, i, e)}<div class="q-top"><b class="q-label">Câu ${i + 1}.</b>${trackPill}${teacher ? `<div class="q-actions">${questionQuickActionsHTML(q, i, e.questions.length, icon)}${button('save-to-bank', '★', 'tiny-btn q-quick-btn q-bank-star', `data-id="${q.id}" title="Lưu vào Ngân hàng câu hỏi" aria-label="Lưu vào Ngân hàng câu hỏi"`)}</div><span class="q-status ${sc}"><span class="dot ${sc}"></span>${esc(st === 'Chưa thấy bất đồng trong phép tính' ? 'Phép tính chưa thấy bất đồng' : st)}</span>` : ''}</div><textarea class="stem" rows="1" data-q-field="stem" data-id="${q.id}" aria-label="Nội dung câu ${i + 1}" placeholder="${esc(stemPh)}" data-placeholder="${esc(stemPh)}">${esc(q.stem)}</textarea>${q.audio ? audioAttachmentCardHTML(q.audio, { scope: 'question', targetId: q.id, label: 'Audio câu ' + (i + 1) }) : ''} <div class="options">${(q.options ?? []).map((o, j) => { const isCorrect = teacher && isMcq && q.answerKnown !== false && q.answer === j; const tfIndex = isMcq ? '' : statementIndexLabel(o, j); return `<div class="option ${isCorrect ? 'is-correct-option' : ''}">${isMcq ? (teacher ? `<button type="button" class="option-answer-btn ${isCorrect ? 'is-correct' : ''}" data-action="set-mcq-answer" data-id="${q.id}" data-index="${j}" aria-pressed="${isCorrect}" title="Đánh dấu ${String.fromCharCode(65 + j)} là đáp án đúng" aria-label="Đánh dấu ${String.fromCharCode(65 + j)} là đáp án đúng câu ${i + 1}">${String.fromCharCode(65 + j)}</button>` : `<span class="option-answer-label" aria-hidden="true">${String.fromCharCode(65 + j)}</span>`) : (tfIndex ? `<span class="statement-index">${tfIndex}</span>` : '')}<input data-q-field="option" data-index="${j}" data-id="${q.id}" aria-label="Phương án ${String.fromCharCode(65 + j)} câu ${i + 1}" value="${esc(o)}"></div>`; }).join('')}</div>${questionCitationHTML(e, q, icon)}${questionMatrixBarHTML(q, i, e)}${q.type === 'essay' ? button('rubric', 'Lời giải & thang điểm', 'essay-rubric-link', `data-id="${q.id}"`) : ''}${teacher && q.type === 'essay' ? `${rubricHTML(q, { omitExplanation: hasDual })}${dualHtml}` : teacher ? `<div class="answer-area" data-solution-mode="${solMode}"><div class="row"><span>${q.answerKnown === false ? 'Chưa nhập đáp án (chọn lại để xác nhận):' : 'Đáp án lưu:'}</span>${answerInputs(q, i)}<span class="key">Câu v${q.v}</span></div><div class="solution-mode-bar" role="group" aria-label="Chế độ xem lời giải câu ${i + 1}"><button type="button" class="solution-mode-btn ${solMode === 'short' ? 'is-active' : ''}" data-action="solution-view-mode" data-id="${q.id}" data-mode="short" aria-pressed="${solMode === 'short'}">1. Giải ngắn gọn</button><button type="button" class="solution-mode-btn ${solMode === 'steps' ? 'is-active' : ''}" data-action="solution-view-mode" data-id="${q.id}" data-mode="steps" aria-pressed="${solMode === 'steps'}">2. Lời giải chi tiết từng bước</button></div><div class="solution-pane solution-short-pane" ${solMode === 'steps' || (hasDual && !isEditingExpl) ? 'hidden' : ''}>${isEditingExpl ? `<textarea data-q-field="explanation" data-id="${q.id}" aria-label="Giải thích câu ${i + 1}" rows="2" placeholder="Lời giải ngắn gọn / đáp án giải thích…">${esc(q.explanation)}</textarea><div class="solution-short-actions">${button('close-solution-edit', 'Xong', 'tiny-btn primary', `data-id="${esc(q.id)}"`)}</div>` : hasDual ? '' : `<div class="solution-short-view read-formula" data-action="toggle-solution-edit" data-id="${esc(q.id)}" tabindex="0" role="button" aria-label="Nhấn để sửa lời giải câu ${i + 1}">${String(q.explanation || '').trim() ? renderMarkdownKatexHTML(q.explanation) : '<span class="hint">Chưa có lời giải. Nhấn hoặc bấm “Sửa lời giải” để nhập…</span>'}</div><div class="solution-short-actions">${button('toggle-solution-edit', 'Sửa lời giải', 'tiny-btn', `data-id="${esc(q.id)}"`)}</div>`}</div><div class="solution-pane solution-steps-pane" ${solMode !== 'steps' ? 'hidden' : ''}>${isEditingSteps ? `<textarea class="rich-field" data-rich-field="solutionSteps" data-q-field="solutionSteps" data-id="${q.id}" aria-label="Giải từng bước câu ${i + 1}" rows="3" placeholder="Nhập mỗi bước trên một dòng (Bước 1, Bước 2, …)">${esc(stepsList.join('\n'))}</textarea><div class="solution-steps-foot"><span class="hint">Mỗi dòng lưu thành 1 bước giải độc lập khi in bản giáo viên.</span><div class="solution-steps-btns">${button('close-steps-edit', 'Xong', 'tiny-btn primary', `data-id="${esc(q.id)}"`)}${button('q-generate-solution', 'Tạo / tách bước bằng AI', 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}"`)}</div></div>` : `<div class="solution-steps-view" data-action="toggle-steps-edit" data-id="${esc(q.id)}" tabindex="0" role="button" aria-label="Nhấn để sửa lời giải từng bước câu ${i + 1}">${stepsList.length ? `<ol class="solution-steps-list">${stepsList.map((s, idx) => `<li><span class="step-badge">Bước ${idx + 1}</span><div class="step-body read-formula">${formatSolutionStepHTML(s)}</div></li>`).join('')}</ol>` : '<span class="hint">Chưa có lời giải từng bước. Nhấn hoặc bấm “Sửa từng bước” để nhập…</span>'}</div><div class="solution-steps-foot"><span class="hint">Mỗi dòng lưu thành 1 bước giải độc lập khi in bản giáo viên.</span><div class="solution-steps-btns">${button('toggle-steps-edit', 'Sửa từng bước', 'tiny-btn', `data-id="${esc(q.id)}"`)}${button('q-generate-solution', 'Tạo / tách bước bằng AI', 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}"`)}</div></div>`}</div>${dualHtml}</div>` : ''}</section> `; }
 function audioPreviewHTML(cur) { return cur ? `<div class="audio-attach-preview" > <span>🔊 Đang gắn: <b>${esc(cur.title || cur.filename)}</b> (${cur.maxPlays || 2} lượt nghe)</span></div> ` : ''; }
 function syncAudioModalScope(form, nextScope, nextId) {
   const e = exam();
@@ -1385,6 +1536,42 @@ function stripCorruptHistoryAudio(workspaceState, activeAudioIds, files) {
   }
 }
 
+let cachedStatusData = null, cachedStatusAt = 0;
+async function getQuickStatus(force = false) {
+  const now = Date.now();
+  if (!force && cachedStatusData && cachedStatusData.aiReadiness !== false && now - cachedStatusAt < 10000) {
+    return cachedStatusData;
+  }
+  const st = await fetch('/api/status', { headers: db.workspaceHeaders() }).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (st) { cachedStatusData = st; cachedStatusAt = Date.now(); }
+  return st;
+}
+function rerenderQuestionAnswerArea(qid) {
+  const e = exam(), idx = e.questions.findIndex(item => item.id === qid), q = idx >= 0 ? e.questions[idx] : null;
+  if (!q) return false;
+  const paperScroll = $('.paper-scroll'), prevTop = paperScroll?.scrollTop || 0;
+  const card = document.querySelector(`.paper [data-q="${CSS.escape(qid)}"]`);
+  const oldArea = card?.querySelector('.answer-area');
+  if (!card || !oldArea) return false;
+  const holder = document.createElement('div');
+  holder.innerHTML = questionHTML(q, idx);
+  const nextArea = holder.querySelector('.answer-area');
+  if (!nextArea) return false;
+  oldArea.replaceWith(nextArea);
+  card.dataset.teacherV = String(q.v || 1);
+  card.dataset.teacherMode = solutionModeById.get(qid) === 'steps' ? 'steps' : 'short';
+  nextArea.querySelectorAll('textarea[data-q-field="explanation"]').forEach(ta => {
+    ta.classList.add('rich-field');
+    ta.dataset.richField = 'explanation';
+  });
+  if (editingExplanationIds.has(qid) || editingStepsIds.has(qid)) mountEditor(mvpContext);
+  if (paperScroll) {
+    paperScroll.scrollTop = prevTop;
+    requestAnimationFrame(() => { if (paperScroll.isConnected) paperScroll.scrollTop = prevTop; });
+  }
+  schedulePages();
+  return true;
+}
 // Only declarative data is restored from backups. No HTML or code is executed.
 const commitBeforeAction = new Set(['ai-check', 'approve-question', 'toggle-approve-question', 'approve-ready-questions', 'duplicate-question', 'quick-move-up', 'quick-move-down', 'quick-formula', 'quick-image', 'quick-table', 'quick-figure', 'quick-audio', 'exam-audio', 'insert-audio', 'set-mcq-answer', 'q-apply-independent', 'reverse-matrix', 'apply-block-patch', 'show-block-diff', 'undo', 'redo', 'view-student', 'view-teacher', 'export', 'export-html', 'print', 'save-local', 'backup', 'backup-local', 'save-to-bank', 'save-all-to-bank', 'exam-analytics', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf', 'matrix-fill-cell', 'matrix-fix-cell-points', 'matrix-sync-cell-yccd', 'q-equivalent', 'q-change-level', 'q-change-level-pick', 'q-generate-solution', 'q-cognitive-rubric', 'confirm-matrix-action', 'toggle-solution-edit', 'close-solution-edit', 'toggle-steps-edit', 'close-steps-edit', 'q-inline-edit', 'q-recheck', 'q-regenerate']);
 async function openMatrixActionPreview(action, n, opts = {}) {
@@ -1396,10 +1583,23 @@ async function openMatrixActionPreview(action, n, opts = {}) {
   const cell = alignment.cells.find(c => c.cellId === cellId) || (q ? alignment.cells.find(c => c.matchedQuestions.some(m => m.question.id === q.id)) : null);
   const slot = opts.slot || cell?.primarySlot || (q ? { slotId: q.slotId || '', cellId: q.cellId || '', ordinal: e.questions.indexOf(q), topic: q.topic || '', chapter: q.chapter || '', requirement: q.requirement || '', type: q.type || 'mcq', level: q.level || 0, points: q.points ?? 0.25 } : null);
   if (!slot) throw validationError('Không xác định được ô ma trận cho thao tác này.');
+  if (action === 'generate-solution') {
+    if (!q) throw validationError('Chọn một câu hỏi để tạo lời giải.');
+    const hasFastConsent = Boolean(e.aiConsent || $('#ai-consent')?.checked || opts.consentConfirmed);
+    if (hasFastConsent) {
+      if (!e.aiConsent) {
+        e.aiConsent = true;
+        const aiChk = $('#ai-consent');
+        if (aiChk && !aiChk.checked) aiChk.checked = true;
+      }
+      if (dialog?.open) dialog.close();
+      await openSingleSolution(e, q, slot, { checkReadiness: true });
+      return;
+    }
+  }
   let configFingerprint = '';
   if (!['fix-cell-points', 'sync-cell-yccd'].includes(action)) {
-    await persist();
-    const stData = await fetch('/api/status', { headers: db.workspaceHeaders() }).then(r => r.ok ? r.json() : null).catch(() => null);
+    const [, stData] = await Promise.all([persist(), getQuickStatus()]);
     configFingerprint = stData?.config?.fingerprint || '';
     if (stData && stData.aiReadiness === false) {
       modal('Chưa có kết nối AI sẵn sàng', '<p>Hệ thống chưa có khóa hoặc kênh AI khả dụng để tạo bản xem trước. Thầy cô có thể mở Cài đặt AI để cấu hình hoặc tự nhập lời giải trên trang.</p>' + foot('<button type="button" data-action="close">Đóng</button><button type="button" class="primary" data-action="connections">Mở Cài đặt AI</button>'));
@@ -1415,12 +1615,12 @@ async function openMatrixActionPreview(action, n, opts = {}) {
       e.aiConsent = true;
       const aiChk = $('#ai-consent');
       if (aiChk && !aiChk.checked) aiChk.checked = true;
-      await persist();
+      persist().catch(() => { });
     }
     if (action === 'generate-solution') {
       if (!q) throw validationError('Chọn một câu hỏi để tạo lời giải.');
       dialog.close();
-      await openSingleSolution(e, q, slot);
+      await openSingleSolution(e, q, slot, { configFingerprint, skipPersist: true });
       return;
     }
     modal('Đang tạo bản xem trước…', '<p class="busy" role="status">Đang đối chiếu ma trận, YCCĐ và kiểm công thức qua kênh AI (chưa sửa đề)…</p>');
@@ -1451,6 +1651,19 @@ async function handleAction(a, n) {
   }
   if (a === 'stop-all-solutions') {
     bulkSolutionController?.abort(); n.disabled = true; n.textContent = 'Đang dừng…'; return;
+  }
+  if (a === 'retry-solution-task') {
+    if (bulkSolutionController) return toast('Đang tạo lời giải. Hãy chờ hoặc bấm dừng trong chat AI.');
+    if (!flushEditor()) return toast('Gõ xong chữ đang nhập rồi thử lại.');
+    const prevTask = getSolutionTask(exam().id);
+    const meta = prevTask?.retryMeta;
+    if (meta?.kind === 'bulk') { await openBulkSolutions(); return; }
+    if (meta?.kind === 'single') {
+      const e = exam(), q = e.questions.find(item => item.id === meta.questionId);
+      if (!q) return toast('Câu hỏi của tác vụ trước không còn trong đề.');
+      await openSingleSolution(e, q, meta.slot || null); return;
+    }
+    return toast('Chưa có tác vụ giải chi tiết gần đây để chạy lại.');
   }
   if (viewMode === 'teaching-tools' && await handleTeachingAction(a, n)) return;
   if (commitBeforeAction.has(a) && !flushEditor()) { toast('Gõ xong chữ đang nhập rồi thử lại.'); return; }
@@ -1556,9 +1769,11 @@ async function handleAction(a, n) {
       if (outlineCollapsed || a === 'collapse-outline') { const deskBtn = $('.document-outline-toggle:not([hidden])'); if (deskBtn && deskBtn.offsetParent !== null) deskBtn.focus(); else if (!sidebarOpen) document.querySelector('.ux-view-tabs [data-action="toggle-left"]')?.focus(); }
       break;
     }
-    case 'view-student': teacher = false; editingExplanationIds.clear(); editingStepsIds.clear(); render(); break;
-    case 'view-teacher': teacher = true; render(); break;
-    case 'toggle-web-admin-header': change('Bật/tắt tiêu đề hành chính trên web', target => { target.layout = { ...(target.layout || {}), showAdminHeaderOnWeb: !target.layout?.showAdminHeaderOnWeb }; }); break;
+    case 'view-student': switchTeacherView(false); break;
+    case 'view-teacher': switchTeacherView(true); break;
+    case 'toggle-web-admin-header': change('Bật/tắt tiêu đề hành chính trên web', target => { const pKey = normalizeExamPresetKey(target.layout?.examPreset || target.examPreset); const curShown = target.layout?.showAdminHeaderOnWeb !== undefined ? Boolean(target.layout.showAdminHeaderOnWeb) : pKey !== 'classic'; target.layout = { ...(target.layout || {}), showAdminHeaderOnWeb: !curShown }; }); break;
+    case 'apply-paper-preset': { const presetKey = normalizeExamPresetKey(n.dataset.preset); change('Chọn thể thức đề thi', target => { target.layout = applyExamPresetDefaults(target.layout, presetKey); }); break; }
+    case 'save-school-profile': mvpContext.saveSchoolProfile(); break;
     case 'metadata': showMetadata(); break;
     case 'question-meta': showQuestionMeta(n.dataset.id || selected); break;
     case 'set-mcq-answer': { const qid = n.dataset.id, idx = Number(n.dataset.index), targetQ = qget(qid); if (!targetQ || targetQ.answer === idx && targetQ.answerKnown !== false) break; change('Đổi đáp án lưu Câu ' + (e.questions.indexOf(targetQ) + 1), target => { setQuestionMcqAnswer(target, qid, idx); check(target, targetQ); }, { renderPage: false }); refreshInline(); toast('Đã đổi đáp án lưu. Cần đối chiếu lại lời giải trước khi duyệt.'); break; }
@@ -1904,17 +2119,18 @@ async function handleAction(a, n) {
       if (!qget(qid)) break;
       solutionModeById.set(qid, 'short');
       editingExplanationIds.add(qid);
-      selectQ(qid);
-      render();
+      selectQ(qid, false);
+      if (!rerenderQuestionAnswerArea(qid)) render();
       openRichEditorField(qid, 'explanation');
       requestAnimationFrame(() => { if (!document.activeElement?.closest?.('.tiptap')) openRichEditorField(qid, 'explanation'); });
       break;
     }
     case 'close-solution-edit': {
+      flushEditor();
       const qid = n.dataset.id || selected;
       if (!qid) break;
       editingExplanationIds.delete(qid);
-      render();
+      if (!rerenderQuestionAnswerArea(qid)) render();
       break;
     }
     case 'toggle-steps-edit': {
@@ -1922,17 +2138,18 @@ async function handleAction(a, n) {
       if (!qget(qid)) break;
       solutionModeById.set(qid, 'steps');
       editingStepsIds.add(qid);
-      selectQ(qid);
-      render();
+      selectQ(qid, false);
+      if (!rerenderQuestionAnswerArea(qid)) render();
       openRichEditorField(qid, 'solutionSteps');
       requestAnimationFrame(() => { if (!document.activeElement?.closest?.('.tiptap')) openRichEditorField(qid, 'solutionSteps'); });
       break;
     }
     case 'close-steps-edit': {
+      flushEditor();
       const qid = n.dataset.id || selected;
       if (!qid) break;
       editingStepsIds.delete(qid);
-      render();
+      if (!rerenderQuestionAnswerArea(qid)) render();
       break;
     }
     case 'q-generate-solution': {
@@ -1977,12 +2194,47 @@ async function handleAction(a, n) {
       if (!pendingMatrixDraft || (n.dataset.draftId && pendingMatrixDraft.draftId !== n.dataset.draftId)) {
         throw validationError('Bản xem trước đã hết hiệu lực. Hãy tạo lại đề xuất mới.');
       }
+      const appliedDraft = pendingMatrixDraft;
+      const appliedIds = (appliedDraft.changes || []).map(ch => ch?.after?.id || ch?.before?.id).filter(Boolean);
+      const isSolutionApply = appliedDraft.action === 'generate-solution' || Boolean(appliedDraft.bulk);
       n.disabled = true;
       try {
-        await applyApprovedMatrixAction(mvpContext, pendingMatrixDraft);
+        await applyApprovedMatrixAction(mvpContext, appliedDraft, { renderPage: false, waitForPersist: false });
         pendingMatrixDraft = null;
-        dialog.close();
-        render();
+        if (dialogLayer2?.open) dialogLayer2.close();
+        if (dialog?.open) dialog.close();
+        if (isSolutionApply) {
+          for (const qid of appliedIds) {
+            editingExplanationIds.delete(qid);
+            editingStepsIds.delete(qid);
+            const updatedQ = qget(qid);
+            if (updatedQ && Array.isArray(updatedQ.solutionSteps) && updatedQ.solutionSteps.length) {
+              solutionModeById.set(qid, 'steps');
+            }
+          }
+          setSolutionTask(exam().id, { running: false, ready: false, applied: true, stage: 'applied', message: 'Đã áp dụng lời giải lên đề.' });
+          switchTeacherView(true);
+          let allPatched = appliedIds.length > 0;
+          for (const qid of appliedIds) {
+            if (!rerenderQuestionAnswerArea(qid)) allPatched = false;
+          }
+          if (allPatched) refreshInline();
+          else render();
+        } else {
+          render();
+        }
+        if (appliedIds[0]) {
+          requestAnimationFrame(() => {
+            const scrollEl = $('.paper-scroll');
+            const targetCard = document.querySelector(`.paper [data-q="${CSS.escape(appliedIds[0])}"]`);
+            if (targetCard && scrollEl) {
+              const sRect = scrollEl.getBoundingClientRect(), cRect = targetCard.getBoundingClientRect();
+              if (cRect.top < sRect.top || cRect.bottom > sRect.bottom) {
+                targetCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              }
+            }
+          });
+        }
         toast('Đã duyệt và áp dụng thay đổi lên đề.');
       } finally { if (n.isConnected) n.disabled = false; }
       break;
@@ -2360,6 +2612,22 @@ function showTextbookCatalog() {
         const fileUrl = textbookAssetUrl(book.fileUrl);
         if (!fileUrl) throw Error('Đường dẫn sách chưa hợp lệ.');
         if (/\.pdf$/i.test(fileUrl)) {
+          const wantFull = Boolean(book.fullBook) || String(book.pages || '').trim().toLowerCase() === 'all';
+          if (wantFull) {
+            const response = await fetch('/api/notebook/textbook/index', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, consent: true }) });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw Error(payload.error || payload.detail || 'Chưa lập chỉ mục được toàn bộ sách giáo khoa.');
+            if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+            const chunks = Array.isArray(payload.chunks) ? payload.chunks : [];
+            const pages = chunks.map(ch => ({ number: ch.page, text: ch.text || '', location: ch.location || `Trang ${ch.page}`, chunkId: ch.chunkId || '', chapter: ch.chapter || '', lesson: ch.lesson || '', formulaCount: Number(ch.formulaCount) || 0 }));
+            const doc = { id: uid(), name: `${payload.title} · Toàn bộ (${payload.totalPages} trang)`, kind: 'pdf', sourceType: 'textbook', textbookId: book.id, fullBookIndexed: true, totalPages: Number(payload.totalPages) || 0, textPages: Number(payload.textPages) || 0, chunkCount: Number(payload.chunkCount) || 0, formulaChunkCount: Number(payload.formulaChunkCount) || 0, chapters: Array.isArray(payload.chapters) ? payload.chapters : [], ocrPageNumbers: Array.isArray(payload.ocrPageNumbers) ? payload.ocrPageNumbers : [], sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(p => p.text).filter(Boolean).join('\n\n'), sample: false, version: 1 };
+            change('Thêm toàn bộ sách ' + payload.title, e => { e.docs.push(doc); if (doc.text.trim()) e.assistantSources = [...new Set([...(e.assistantSources || []), doc.id])]; });
+            tab = 'outline'; render();
+            const ocrHint = doc.ocrPageNumbers.length ? ` · ${doc.ocrPageNumbers.length} trang scan có thể chạy OCR AI` : '';
+            toast(`Đã đọc 100% sách (${doc.totalPages} trang · ${doc.chunkCount} đoạn trích · ${doc.formulaChunkCount} đoạn có công thức${ocrHint}).`);
+            if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(doc.id); else await showSource(doc.id);
+            continue;
+          }
           if (!String(book.pages || '').trim()) throw Error('Nhập khoảng trang muốn lấy (ví dụ: 1-20).');
           const response = await fetch('/api/notebook/textbook', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, pages: book.pages, consent: true }) });
           const payload = await response.json().catch(() => ({}));
@@ -2400,19 +2668,30 @@ function publishSolutionProgress(examId, update) {
   }
 }
 
-function startSolutionChat(examId, title) {
-  setSolutionTask(examId, { events: [], title, running: true, ready: false, stage: 'preparing', message: 'Đang chuẩn bị câu hỏi và kết nối AI.' });
+function startSolutionChat(examId, title, retryMeta = null) {
+  setSolutionTask(examId, { events: [], title, retryMeta, running: true, ready: false, stage: 'preparing', message: 'Đang chuẩn bị câu hỏi và kết nối AI.' });
   setAssistantVisibility(true); refreshWorkbench();
   document.querySelector('.solution-chat-task')?.scrollIntoView({ block: 'start' });
 }
 
-async function openSingleSolution(e, q, slot) {
+async function openSingleSolution(e, q, slot, opts = {}) {
   if (bulkSolutionController) return toast('Đang tạo lời giải. Hãy chờ hoặc bấm dừng trong chat AI.');
-  await persist();
   const controller = new AbortController(); bulkSolutionController = controller; pendingMatrixDraft = null;
-  startSolutionChat(e.id, `Giải chi tiết Câu ${e.questions.indexOf(q) + 1}`);
+  startSolutionChat(e.id, `Giải chi tiết Câu ${e.questions.indexOf(q) + 1}`, { kind: 'single', questionId: q.id, slot: slot || null });
   try {
-    const draft = await buildMatrixActionDraft(mvpContext, { action: 'generate-solution', exam: e, questionId: q.id, slot }, { signal: controller.signal, onProgress: event => publishSolutionProgress(e.id, { ...event, questionNumber: e.questions.indexOf(q) + 1 }) });
+    let configFingerprint = opts.configFingerprint || '';
+    if (opts.checkReadiness) {
+      const [, stData] = await Promise.all([opts.skipPersist ? Promise.resolve() : persist(), getQuickStatus()]);
+      configFingerprint = stData?.config?.fingerprint || configFingerprint;
+      if (stData && stData.aiReadiness === false) {
+        publishSolutionProgress(e.id, { running: false, ready: false, stage: 'error', message: 'Chưa có kết nối AI sẵn sàng. Hãy kiểm tra Cài đặt AI.' });
+        modal('Chưa có kết nối AI sẵn sàng', '<p>Hệ thống chưa có khóa hoặc kênh AI khả dụng để tạo bản xem trước. Thầy cô có thể mở Cài đặt AI để cấu hình hoặc tự nhập lời giải trên trang.</p>' + foot('<button type="button" data-action="close">Đóng</button><button type="button" class="primary" data-action="connections">Mở Cài đặt AI</button>'));
+        return;
+      }
+    } else if (!opts.skipPersist) {
+      await persist();
+    }
+    const draft = await buildMatrixActionDraft(mvpContext, { action: 'generate-solution', exam: e, questionId: q.id, slot }, { signal: controller.signal, configFingerprint, onProgress: event => publishSolutionProgress(e.id, { ...event, questionNumber: e.questions.indexOf(q) + 1 }) });
     pendingMatrixDraft = draft;
     publishSolutionProgress(e.id, { running: false, ready: true, stage: 'ready', message: 'Đã tạo lời giải. Bấm “Xem lời giải chờ duyệt” để xem và áp dụng.' });
   } catch (error) {
@@ -2422,13 +2701,13 @@ async function openSingleSolution(e, q, slot) {
 
 async function openBulkSolutions() {
   if (bulkSolutionController) return toast('Đang giải chi tiết đề. Hãy chờ hoặc bấm dừng.');
-  await persist();
   if (!missingDetailedSolutions(exam()).length) return toast('Tất cả câu hỏi đã có lời giải chi tiết.');
   const controller = new AbortController(); bulkSolutionController = controller;
   pendingMatrixDraft = null;
   const examId = exam().id;
-  startSolutionChat(examId, 'Giải chi tiết toàn bộ đề');
+  startSolutionChat(examId, 'Giải chi tiết toàn bộ đề', { kind: 'bulk' });
   try {
+    await persist();
     const draft = await buildBulkSolutionDraft(mvpContext, {
       signal: controller.signal, onStage: event => publishSolutionProgress(examId, { ...event, message: `Câu ${event.questionNumber}: ${event.message}` }), onProgress: progress => {
         publishSolutionProgress(examId, { ...progress, stage: 'progress', message: `Đã xử lý ${progress.completed}/${progress.total} câu · Có kết quả: ${progress.generated} · Lỗi: ${progress.failed} · Bỏ qua: ${progress.skipped}${progress.current ? ` · Đang giải câu ${progress.current}` : ''}` });
