@@ -205,6 +205,9 @@ def apply_patch(state: ConfirmationState) -> tuple[ExamSnapshot, PatchReceipt]:
         question["check"] = None
         if "verification" in question:
             question["verification"] = None
+        if "approval" in question:
+            question["approval"] = None
+        question.pop("answerReview", None)
         question["verificationStatus"] = "unverified"
         question["approvalStatus"] = "draft"
         changed.append(target.questionId)
