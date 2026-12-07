@@ -5,6 +5,7 @@ import ipaddress
 import json
 import re
 import socket
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html import unescape
@@ -50,20 +51,46 @@ def _is_public(address: str) -> bool:
     return ip.is_global and not (ip.is_multicast or ip.is_reserved)
 
 
+def _ascii_host_and_netloc(url: httpx.URL) -> tuple[str, str]:
+    raw_host = (url.host or "").strip().rstrip(".")
+    if not raw_host:
+        raise HTTPException(400, "URL nguồn không hợp lệ.")
+    if ":" in raw_host:
+        ascii_host = raw_host
+        netloc_host = f"[{ascii_host}]"
+    else:
+        try:
+            ascii_host = raw_host.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise HTTPException(400, "URL nguồn không hợp lệ.") from None
+        netloc_host = ascii_host
+    host_header = f"{netloc_host}:{url.port}" if url.port else netloc_host
+    return ascii_host, host_header
+
+
+def _is_blocked_hostname(host: str) -> bool:
+    lowered = host.rstrip(".").casefold()
+    return lowered == "localhost" or lowered.endswith(".localhost")
+
+
 async def _pinned_url(url: httpx.URL) -> httpx.URL:
-    host = url.raw_host.decode("ascii")
+    ascii_host, _ = _ascii_host_and_netloc(url)
+    if _is_blocked_hostname(ascii_host):
+        raise HTTPException(400, "Chỉ được mở địa chỉ web công khai.")
     try:
-        literal = ipaddress.ip_address(host)
+        literal = ipaddress.ip_address(ascii_host)
     except ValueError:
         answers = await asyncio.get_running_loop().getaddrinfo(
-            host, url.port or (443 if url.scheme == "https" else 80), type=socket.SOCK_STREAM
+            ascii_host, url.port or (443 if url.scheme == "https" else 80), type=socket.SOCK_STREAM
         )
         addresses = [str(answer[4][0]) for answer in answers]
     else:
         addresses = [str(literal)]
     if not addresses or not all(_is_public(address) for address in addresses):
         raise HTTPException(400, "Chỉ được mở địa chỉ web công khai.")
-    return url.copy_with(host=addresses[0])
+    first_ip = addresses[0]
+    pinned_host = f"[{first_ip}]" if ":" in first_ip else first_ip
+    return url.copy_with(host=pinned_host)
 
 
 def _web_client() -> httpx.AsyncClient:
@@ -74,17 +101,19 @@ def _web_client() -> httpx.AsyncClient:
 async def _fetch(
     url: httpx.URL, *, headers: dict[str, str] | None = None
 ) -> tuple[httpx.URL, str, bytes]:
-    initial_origin = (url.scheme, url.raw_host, url.port)
+    initial_host, _ = _ascii_host_and_netloc(url)
+    initial_origin = (url.scheme, initial_host.casefold(), url.port)
     try:
         async with asyncio.timeout(15), _web_client() as client:
             for hop in range(MAX_REDIRECTS + 1):
+                ascii_host, host_header = _ascii_host_and_netloc(url)
                 pinned = await _pinned_url(url)
                 request_headers = {
                     "User-Agent": "Mozilla/5.0 (compatible; ExamWorkspace/2.0)",
                     "Accept-Encoding": "identity",
-                    "Host": url.netloc.decode("ascii"),
+                    "Host": host_header,
                 }
-                if (url.scheme, url.raw_host, url.port) == initial_origin:
+                if (url.scheme, ascii_host.casefold(), url.port) == initial_origin:
                     request_headers.update(headers or {})
                 client.cookies.clear()
                 # Kết nối thẳng tới IP đã kiểm để DNS không thể đổi đích giữa hai bước.
@@ -92,7 +121,7 @@ async def _fetch(
                     "GET",
                     pinned,
                     headers=request_headers,
-                    extensions={"sni_hostname": url.raw_host.decode("ascii")},
+                    extensions={"sni_hostname": ascii_host},
                     follow_redirects=False,
                 ) as response:
                     if response.has_redirect_location:
@@ -127,7 +156,23 @@ class _RSSBuilder(ElementTree.TreeBuilder):
         raise ElementTree.ParseError("RSS không hỗ trợ DTD.")
 
 
+def _has_xml_dtd(body: bytes) -> bool:
+    if re.search(rb"<!(?:DOCTYPE|ENTITY)\b", body, re.I):
+        return True
+    if body.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in body[:64]:
+        for enc in ("utf-16", "utf-16-le", "utf-16-be"):
+            try:
+                decoded = body.decode(enc, errors="ignore")
+            except LookupError:
+                continue
+            if re.search(r"<!(?:DOCTYPE|ENTITY)\b", decoded, re.I):
+                return True
+    return False
+
+
 def _rss_items(body: bytes) -> list[dict]:
+    if _has_xml_dtd(body):
+        raise ElementTree.ParseError("RSS không hỗ trợ DTD hoặc ENTITY.")
     root = ElementTree.fromstring(body, parser=ElementTree.XMLParser(target=_RSSBuilder()))
     return [
         {tag: item.findtext(tag, "") for tag in ("title", "link", "description")}
@@ -181,11 +226,20 @@ async def search_web(config: SearchConfig, query: str, consent: bool) -> dict:
             link = public_url(item[link_field].strip())
         except HTTPException:
             continue
+        link_host = (link.host or "").strip().rstrip(".")
+        if not link_host or _is_blocked_hostname(link_host):
+            continue
+        try:
+            is_non_public_ip = not _is_public(link_host)
+        except ValueError:
+            is_non_public_ip = False
+        if is_non_public_ip:
+            continue
         results.append(
             {
-                "title": _clean(item.get("title")),
+                "title": unicodedata.normalize("NFC", _clean(item.get("title"))),
                 "url": str(link),
-                "snippet": _clean(item.get(snippet_field)),
+                "snippet": unicodedata.normalize("NFC", _clean(item.get(snippet_field))),
             }
         )
     return {
@@ -240,7 +294,7 @@ async def read_web(raw_url: str, consent: bool) -> dict:
     media_type = content_type.partition(";")[0].strip().lower()
     title = url.host
     text = httpx.Response(200, headers={"content-type": content_type}, content=body).text
-    if media_type == "text/html":
+    if media_type in {"text/html", "application/xhtml+xml"}:
         page = _PageText()
         try:
             page.feed(text)
@@ -251,7 +305,10 @@ async def read_web(raw_url: str, consent: bool) -> dict:
         text = "".join(page.text)
     elif media_type != "text/plain":
         raise HTTPException(415, "Nguồn chưa hỗ trợ đọc văn bản. Dùng nhập PDF hoặc dán đoạn.")
-    text = "\n".join(filter(None, (" ".join(line.split()) for line in text.splitlines())))[:50000]
+    title = unicodedata.normalize("NFC", str(title or ""))
+    text = unicodedata.normalize(
+        "NFC", "\n".join(filter(None, (" ".join(line.split()) for line in text.splitlines())))
+    )[:50000]
     if not text:
         raise HTTPException(502, "Trang không có văn bản đọc được.")
     return {
