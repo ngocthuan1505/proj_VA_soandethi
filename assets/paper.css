@@ -65,6 +65,75 @@
   z-index: 0;
 }
 .paper-ribbon { font: 9.5px var(--font-ui); letter-spacing: 0.6px; color: var(--ink-faint); margin-bottom: 6px; display: block; }
+.paper-preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line-soft, #e2e8f0);
+  font-family: var(--font-ui);
+}
+.paper-preset-chip,
+.paper-preset-save {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font: 500 11.5px/1.4 var(--font-ui);
+  cursor: pointer;
+}
+.paper-preset-chip:hover,
+.paper-preset-save:hover { border-color: #0f4c81; color: #0f4c81; background: #eff6ff; }
+.paper-preset-chip.is-active {
+  background: #e0eefb;
+  border-color: #0f4c81;
+  color: #0f4c81;
+  font-weight: 600;
+}
+.paper-preset-save { margin-left: auto; background: #ffffff; color: #0f4c81; border-color: #93c5fd; }
+.paper-inline-field,
+.paper-code-input {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: center;
+  color: #111111;
+  font-family: var(--font-paper);
+  padding: 1px 4px;
+}
+.paper-inline-field:hover,
+.paper-inline-field:focus,
+.paper-code-input:hover,
+.paper-code-input:focus { background: #f1f5f9; outline: 1px solid #94a3b8; }
+.paper-team-line .paper-inline-field { font-size: 11pt; font-weight: 700; text-transform: uppercase; }
+.paper-admin-rule { border-top: 1px solid #222222; width: 38%; margin: 4px auto 4px; }
+.paper-period-input,
+.paper-year-line .paper-inline-field { font-size: 11.5pt; font-weight: 700; text-transform: uppercase; }
+.paper-code-badge {
+  margin: 6px auto 2px;
+  display: table;
+  border: 1.5px solid #111111;
+  padding: 1px 8px;
+}
+.paper-code-badge::before {
+  content: "Mã đề: ";
+  font: 700 11pt/1.4 var(--font-paper);
+  color: #111111;
+}
+.paper-code-input { font-size: 11pt; font-weight: 700; width: 58px; display: inline-block; text-align: left; }
+.paper-score-box-preview { margin: 0 0 14px; }
+.paper-score-box-preview table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.paper-score-box-preview th,
+.paper-score-box-preview td { border: 1px solid #222222; padding: 4px 8px; font-family: var(--font-paper); color: #111111; }
+.paper-score-box-preview th { font-size: 10.5pt; text-align: center; background: #f8fafc; }
+.paper-score-box-preview th.score-col { width: 26%; }
+.paper-score-box-preview td { height: 48px; vertical-align: top; }
+@media print { .paper-preset-bar, .web-admin-header-toggle { display: none; } }
 
 /* Tiêu đề hành chính 2 cột */
 .exam-heading {
