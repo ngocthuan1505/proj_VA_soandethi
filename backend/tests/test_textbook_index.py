@@ -36,7 +36,11 @@ def _make_pdf(path: Path, page_texts: list[str]) -> None:
                 }
             )
             page[NameObject("/Resources")] = DictionaryObject(
-                {NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})}
+                {
+                    NameObject("/Font"): DictionaryObject(
+                        {NameObject("/F1"): writer._add_object(font)}
+                    )
+                }
             )
             lines = [ln for ln in text.split("\n") if ln.strip()]
             ops = ["BT", "/F1 12 Tf", "40 780 Td", "16 TL"]
@@ -92,7 +96,8 @@ def test_index_full_book_125_pages_formulas_fts5_and_ocr(tmp_path: Path) -> None
             )
         else:
             pages.append(
-                f"Noi dung trang {num}: Ly thuyet va bai tap luyen tap cho hoc sinh lop 12 voi ham so y = 2x + {num}."
+                f"Noi dung trang {num}: Ly thuyet va bai tap luyen tap cho hoc sinh lop 12 "
+                f"voi ham so y = 2x + {num}."
             )
 
     pdf_path = tmp_path / "assets/textbooks/toan12.pdf"
@@ -103,9 +108,7 @@ def test_index_full_book_125_pages_formulas_fts5_and_ocr(tmp_path: Path) -> None
     db.row_factory = sqlite3.Row
 
     # 1. Index 100% of 125 pages
-    res = index_textbook_full(
-        tmp_path, db, TextbookIndexRequest(bookId="toan-12-t1", consent=True)
-    )
+    res = index_textbook_full(tmp_path, db, TextbookIndexRequest(bookId="toan-12-t1", consent=True))
     assert res["fullBookIndexed"] is True
     assert res["cached"] is False
     assert res["totalPages"] == 125
@@ -193,7 +196,7 @@ def test_textbook_index_with_workspace_store_default_tuple_connection(tmp_path: 
     assert first["ocrPageNumbers"] == [2]
     assert len(sample["chunks"]) >= 1
 
-    # 2. Second fresh connection (row_factory is None) -> cached lookup (previously raised TypeError)
+    # 2. Second fresh connection (row_factory is None) -> cached lookup
     with store.connect() as db:
         assert db.row_factory is None
         second = index_textbook_full(

@@ -514,6 +514,19 @@ function showTextbookCatalog() {
         const fileUrl = textbookAssetUrl(book.fileUrl);
         if (!fileUrl) throw Error('Đường dẫn sách chưa hợp lệ.');
         if (/\.pdf$/i.test(fileUrl)) {
+          const wantFull = Boolean(book.fullBook) || String(book.pages || '').trim().toLowerCase() === 'all';
+          if (wantFull) {
+            const response = await fetch('/api/notebook/textbook/index', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, consent: true }) });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw Error(extractApiErrorMessage(payload, 'Chưa lập chỉ mục được toàn bộ sách giáo khoa.'));
+            if (current().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
+            const chunks = Array.isArray(payload.chunks) ? payload.chunks : [];
+            const pages = chunks.map(ch => ({ number: ch.page, text: ch.text || '', location: ch.location || `Trang ${ch.page}`, chunkId: ch.chunkId || '', chapter: ch.chapter || '', lesson: ch.lesson || '', formulaCount: Number(ch.formulaCount) || 0 }));
+            const doc = { id: uid(), name: `${payload.title} · Toàn bộ (${payload.totalPages} trang)`, kind: 'pdf', sourceType: 'textbook', textbookId: book.id, fullBookIndexed: true, totalPages: Number(payload.totalPages) || 0, textPages: Number(payload.textPages) || 0, chunkCount: Number(payload.chunkCount) || 0, formulaChunkCount: Number(payload.formulaChunkCount) || 0, chapters: Array.isArray(payload.chapters) ? payload.chapters : [], ocrPageNumbers: Array.isArray(payload.ocrPageNumbers) ? payload.ocrPageNumbers : [], sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(p => p.text).filter(Boolean).join('\n\n'), sample: false, version: 1 };
+            c.change('Thêm toàn bộ sách ' + payload.title, e => { e.docs.push(doc); if (doc.text.trim()) e.assistantSources = [...new Set([...(e.assistantSources || []), doc.id])]; });
+            await showSource(doc.id, pages[0]?.number || 1);
+            continue;
+          }
           const response = await fetch('/api/notebook/textbook', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, pages: book.pages, consent: true }) });
           const payload = await response.json().catch(() => ({}));
           if (!response.ok) throw Error(extractApiErrorMessage(payload, 'Chưa đọc được các trang sách đã chọn.'));
@@ -929,7 +942,7 @@ function applyExportDialogToExam(exam, fallbackDataset = {}) {
     ...baseLayout,
     examPreset: cfg.examPreset,
     officialHeader: cfg.officialHeader,
-    mcqLayout: exam.layout?.mcqLayout || (Number(exam.layout?.mcqColumns) >= 1 ? 'fixed' : 'auto'),
+    mcqLayout:exam.layout?.mcqLayout||(Number(exam.layout?.mcqColumns)>=1?'fixed':'auto'),
     showPageNumbers: true,
     solutionMode: cfg.solutionMode,
     showScoreBox: cfg.showScoreBox,

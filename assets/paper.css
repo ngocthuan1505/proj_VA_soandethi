@@ -463,7 +463,8 @@ body.view-teacher .option-answer-btn.is-correct {
 .answer-area select[data-q-field="answer"],
 .answer-area select[data-q-field="truthValue"] {
   width: auto !important;
-  min-width: 72px;
+  min-width: 120px;
+  max-width: 175px;
   height: 32px;
   min-height: 32px;
   margin: 0;
@@ -520,19 +521,20 @@ body.view-teacher .option-answer-btn.is-correct {
 .solution-mode-btn:hover { background: rgba(15, 76, 129, 0.08); color: #0f4c81; }
 .workspace .paper .solution-mode-btn.is-active,
 .solution-mode-btn.is-active {
-  background: #0f4c81 !important;
-  border-color: #0f4c81 !important;
-  color: #ffffff !important;
+  background: #0f4c81;
+  border-color: #0f4c81;
+  color: #ffffff;
   box-shadow: 0 1px 2px rgba(15, 76, 129, 0.18);
 }
 .solution-pane[hidden] { display: none !important; }
 .solution-short-pane,
 .solution-steps-pane { margin-top: 10px; }
+.workspace .paper .solution-steps-view,
 .solution-steps-view {
-  border: 0 !important;
-  background: transparent !important;
-  padding: 0 !important;
-  margin: 0 !important;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
   cursor: pointer;
 }
 .solution-steps-pane [data-rich-field="solutionSteps"] {

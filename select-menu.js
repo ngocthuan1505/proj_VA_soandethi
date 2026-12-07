@@ -120,11 +120,11 @@ document.addEventListener('scroll', event => { if (popup && !popup.contains(even
 
 // Mở khi chuột dừng trên các mục có mũi tên/menu, giữ nguyên focus của editor và có hiệu ứng mượt.
 let hoverTimer, leaveTimer, hoverTarget = null, hoverPanel = null;
-const menuTriggers = 'select,button[aria-haspopup="menu"],[data-action="menu"],[data-action="studio-media"],[data-action="studio-table"],[data-action="studio-question"],[data-action="effort-menu"],[data-priority-more],summary';
+const menuTriggers = 'select,button[aria-haspopup="menu"],[data-action="menu"],[data-action="studio-media"],[data-action="studio-table"],[data-action="studio-question"],[data-action="effort-menu"],summary';
 
 function hoverTrigger(target) {
   const node = target?.closest?.(menuTriggers);
-  if (!node || node.disabled || node.hidden) return null;
+  if (!node || node.disabled || node.hidden || node.hasAttribute('data-priority-more')) return null;
   if (node.matches('select')) return !node.multiple && node.size <= 1 ? node : null;
   if (node.matches('summary')) {
     const parent = node.parentElement;

@@ -142,11 +142,6 @@ from mach_backend.source_policy import (
     require_citable_source,
 )
 from mach_backend.studio_artifacts import register_studio_artifact_routes
-from mach_backend.textbook_library import (
-    TextbookSourceRequest,
-    read_textbook_source,
-    resolve_textbook_entry,
-)
 from mach_backend.textbook_index import (
     MAX_FULL_BOOK_BYTES,
     TextbookIndexRequest,
@@ -155,6 +150,11 @@ from mach_backend.textbook_index import (
     index_textbook_full,
     search_textbook_chunks,
     update_textbook_pages_from_ocr,
+)
+from mach_backend.textbook_library import (
+    TextbookSourceRequest,
+    read_textbook_source,
+    resolve_textbook_entry,
 )
 from mach_backend.tnmaker_export import export_tnmaker_pack
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
@@ -3938,7 +3938,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
                     return valid, buf.getvalue()
 
             valid_pages, subset_bytes = await asyncio.to_thread(_slice_pdf)
-            data_uri = "data:application/pdf;base64," + base64.b64encode(subset_bytes).decode("ascii")
+            data_uri = "data:application/pdf;base64," + base64.b64encode(subset_bytes).decode(
+                "ascii"
+            )
             async with chat_lock:
                 reading = await read_source(
                     {"name": path.name, "consent": True},
@@ -3977,11 +3979,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             updated["ocrNotes"] = reading.get("notes") or ""
             return updated
         except AIError as error:
-            return JSONResponse({"error": error.message}, error.status)
+            return JSONResponse({"error": str(error), "code": error.code}, error.http_status or 400)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
-        except AIError as error:
-            return JSONResponse({"error": error.message, "code": error.code}, error.http_status)
 
     @app.post("/api/notebook/source")
     async def notebook_source_route(body: NotebookSourceRequest):

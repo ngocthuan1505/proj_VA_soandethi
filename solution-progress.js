@@ -113,8 +113,9 @@ export function solutionTaskHTML(examId){
  const checklistHTML=`<ul class="ag-step-list" role="list">${steps.map(s=>`<li class="ag-step-item is-${s.status}">${stepIconHTML(s.status)}<span class="ag-step-title">${esc(s.title)}</span></li>`).join('')}</ul>`;
  const pct=Number.isFinite(task.total)&&task.total>0?Math.min(100,Math.round(((task.completed||0)/task.total)*100)):null;
  const barHTML=pct!==null?`<div class="ag-step-progress-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>`:'';
- const summaryLabel=task.running?latestMsg:(task.applied?'Đã áp dụng lời giải lên đề':latestMsg);
- const meta=Number.isFinite(task.total)?`${task.completed||0}/${task.total} câu · ${elapsed}`:elapsed;
+ const summaryLabel=task.running?(current?`Đang xử lý câu ${current}…`:latestMsg):(task.applied?'Đã áp dụng lời giải lên đề':latestMsg);
+ const countsMeta=Number.isFinite(task.generated)?` · Có kết quả: ${task.generated} · Lỗi: ${task.failed||0} · Bỏ qua: ${task.skipped||0}`:'';
+ const meta=Number.isFinite(task.total)?`Đã xử lý ${task.completed||0}/${task.total} câu${countsMeta} · ${elapsed}`:elapsed;
  const timerAttr=task.running?` data-solution-timer data-started-at="${task.startedAt||Date.now()}"`:'';
  const details=processingDetailsHTML({
   key:task.progressKey,
