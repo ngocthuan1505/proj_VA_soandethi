@@ -69,6 +69,14 @@ body {
 .omr-info {
   flex: 1 1 auto;
 }
+.omr-org {
+  margin: 0 0 1.5mm;
+  font-size: 9.5pt;
+  font-weight: bold;
+  text-align: center;
+  text-transform: uppercase;
+  color: #1f2937;
+}
 .omr-title {
   margin: 0 0 2mm;
   font-size: 14pt;
@@ -721,9 +729,34 @@ def render_omr_sheet_html(
     raw_grade = unicodedata.normalize("NFC", str(working_exam.get("grade") or "")).strip()
     clean_grade = re.sub(r"^(?:lớp|khối)\s*", "", raw_grade, flags=re.IGNORECASE).strip()
     grade = _esc(clean_grade)
+    department = _esc(
+        unicodedata.normalize("NFC", str(working_exam.get("department") or "")).strip()
+    )
+    school = _esc(unicodedata.normalize("NFC", str(working_exam.get("school") or "")).strip())
+    teacher_team = _esc(
+        unicodedata.normalize("NFC", str(working_exam.get("teacherTeam") or "")).strip()
+    )
+    exam_period = _esc(
+        unicodedata.normalize("NFC", str(working_exam.get("examPeriod") or "")).strip()
+    )
+    academic_year = _esc(
+        unicodedata.normalize("NFC", str(working_exam.get("academicYear") or "")).strip()
+    )
+    org_parts = [p for p in (department, school, teacher_team) if p]
+    org_html = f'<p class="omr-org">{" · ".join(org_parts)}</p>' if org_parts else ""
     safe_variant = _esc(variant_code.strip() or "101")
     variant_chip = f'<span class="omr-nowrap">Mã đề {safe_variant}</span>'
-    meta_parts = [p for p in (subject, f"Lớp {grade}" if grade else "", variant_chip) if p]
+    meta_parts = [
+        p
+        for p in (
+            exam_period,
+            f"Năm học {academic_year}" if academic_year else "",
+            subject,
+            f"Lớp {grade}" if grade else "",
+            variant_chip,
+        )
+        if p
+    ]
     meta_line = " · ".join(meta_parts)
 
     variant_digits_raw = [ch for ch in str(variant_code or "") if ch.isdigit()][-3:]
@@ -760,6 +793,7 @@ def render_omr_sheet_html(
         '<span class="omr-mark br" aria-hidden="true"></span>'
         '<header class="omr-header">'
         '<div class="omr-info">'
+        f"{org_html}"
         '<h1 class="omr-title">Phiếu trả lời trắc nghiệm</h1>'
         f'<p class="omr-subtitle"><strong>{subtitle_title}</strong>'
         + (f"<br>{meta_line}" if meta_line else "")
