@@ -3308,6 +3308,7 @@ export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {})
   const originExam = typeof c?.exam === 'function' ? c.exam() : null;
   const originExamId = originExam?.id;
   const rawExam = clone(originExam);
+  c?.applyExportDialogOverrides?.(rawExam);
   const payloadExam = isTeacher ? rawExam : redactExamForStudent(rawExam);
   const variant = typeof c?.getExportVariant === 'function' ? c.getExportVariant() : readExportVariantFromDom();
   const codeSelect = typeof document !== 'undefined' ? document.querySelector('#export-variant-code') : null;
