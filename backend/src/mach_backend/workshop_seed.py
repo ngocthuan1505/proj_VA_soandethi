@@ -43,6 +43,17 @@ WORKSHOP_SEEDED_KEY = "workshop_seeded"
 DEMO_ROOM_ID = "ws-demo-room-bgd2025"
 DEMO_ROOM_CODE = "WS2025"
 DEMO_CAMPAIGN_ID = "ws-demo-campaign-workshop-2026"
+_QUESTION_BLOCK_FIELDS: tuple[str, ...] = (
+    "answer",
+    "answerText",
+    "explanation",
+    "figure",
+    "options",
+    "rubric",
+    "stem",
+    "truthValues",
+)
+_EXAM_BLOCK_FIELDS: tuple[str, ...] = ("heading", "general", "marking")
 
 _KV_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS kv (
@@ -101,13 +112,32 @@ CREATE TABLE IF NOT EXISTS community_clone_audit(
 """
 
 
-def _ws_uuid(key: str) -> str:
-    return str(uuid5(WORKSHOP_NAMESPACE, f"ws-demo:{key}"))
+def _ws_uuid(key: str, owner_id: str = "local") -> str:
+    seed = f"ws-demo:{key}" if owner_id == "local" else f"ws-demo:{owner_id}:{key}"
+    return str(uuid5(WORKSHOP_NAMESPACE, seed))
 
 
-def _ws_share_token(key: str) -> str:
-    digest = hashlib.sha256(f"ws-demo-share:{key}".encode()).digest()
+def _ws_share_token(key: str, owner_id: str = "local") -> str:
+    seed = f"ws-demo-share:{key}" if owner_id == "local" else f"ws-demo-share:{owner_id}:{key}"
+    digest = hashlib.sha256(seed.encode()).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def _workshop_seeded_key(owner_id: str = "local") -> str:
+    return WORKSHOP_SEEDED_KEY if owner_id == "local" else f"{WORKSHOP_SEEDED_KEY}:{owner_id}"
+
+
+def _owner_suffix(owner_id: str) -> str:
+    if owner_id == "local":
+        return ""
+    return "-" + hashlib.sha256(owner_id.encode("utf-8")).hexdigest()[:8]
+
+
+def _demo_room_identity(owner_id: str) -> tuple[str, str]:
+    if owner_id == "local":
+        return DEMO_ROOM_ID, DEMO_ROOM_CODE
+    tag = hashlib.sha256(owner_id.encode("utf-8")).hexdigest()[:8]
+    return f"{DEMO_ROOM_ID}-{tag}", f"{DEMO_ROOM_CODE}{tag.upper()}"
 
 
 def _ensure_shares_schema(db: sqlite3.Connection) -> None:
@@ -124,9 +154,10 @@ def _ensure_shares_schema(db: sqlite3.Connection) -> None:
 
 
 @contextmanager
-def _open_db(conn_or_store: Any) -> Generator[sqlite3.Connection]:
+def _open_db(conn_or_store: Any, *, read_only: bool = False) -> Generator[sqlite3.Connection]:
     if isinstance(conn_or_store, sqlite3.Connection):
-        conn_or_store.execute(_KV_SCHEMA_SQL)
+        if not read_only:
+            conn_or_store.execute(_KV_SCHEMA_SQL)
         yield conn_or_store
         return
     connect_fn = getattr(conn_or_store, "connect", None)
@@ -134,9 +165,10 @@ def _open_db(conn_or_store: Any) -> Generator[sqlite3.Connection]:
         with connect_fn() as db:
             if not isinstance(db, sqlite3.Connection):
                 raise TypeError("Kết nối cơ sở dữ liệu không phải sqlite3.Connection.")
-            db.execute(_KV_SCHEMA_SQL)
-            if not db.in_transaction:
-                db.execute("BEGIN IMMEDIATE")
+            if not read_only:
+                db.execute(_KV_SCHEMA_SQL)
+                if not db.in_transaction:
+                    db.execute("BEGIN IMMEDIATE")
             yield db
             return
     raise TypeError("conn_or_store phải là sqlite3.Connection hoặc WorkspaceStore.")
@@ -319,15 +351,37 @@ def _make_exam(
     workflow_status: str = "reviewed",
     full_exam: bool = False,
     quote_text: str = "",
+    owner_id: str = "local",
 ) -> dict[str, Any]:
-    doc_id = _ws_uuid(f"{key}-doc")
-    for q in questions:
+    doc_id = _ws_uuid(f"{key}-doc", owner_id=owner_id)
+    for idx, q in enumerate(questions):
+        if owner_id != "local":
+            q["id"] = _ws_uuid(f"{key}:q:{idx}:{q['id']}", owner_id=owner_id)
+            if isinstance(q.get("tables"), list):
+                for t_idx, tbl in enumerate(q["tables"]):
+                    if isinstance(tbl, dict) and tbl.get("id"):
+                        tbl["id"] = _ws_uuid(f"{key}:tbl:{idx}:{t_idx}", owner_id=owner_id)
         if isinstance(q.get("source"), dict):
             q["source"]["docId"] = doc_id
             q["source"]["location"] = doc_name
+        if not isinstance(q.get("blockIds"), dict):
+            q["blockIds"] = {
+                field: _ws_uuid(f"qblock:{q['id']}:{field}", owner_id=owner_id)
+                for field in _QUESTION_BLOCK_FIELDS
+            }
+        if workflow_status == "approved":
+            if "approval" not in q or q.get("approval") is None:
+                q["approval"] = {
+                    "version": q.get("v", 1),
+                    "status": "approved",
+                    "at": now_ms,
+                    "method": "Mẫu chuẩn Workshop",
+                }
+            if "approvalStatus" not in q:
+                q["approvalStatus"] = "approved"
     quote_obj: dict[str, Any] = {"text": "", "chosen": None, "versions": []}
     if quote_text:
-        ver_id = _ws_uuid(f"{key}-quote")
+        ver_id = _ws_uuid(f"{key}-quote", owner_id=owner_id)
         quote_obj = {
             "text": quote_text,
             "chosen": ver_id,
@@ -341,9 +395,14 @@ def _make_exam(
                 }
             ],
         }
+    demo_seed_key = f"ws-demo-{key}" if owner_id == "local" else f"ws-demo:{owner_id}:{key}"
     return {
-        "id": _ws_uuid(key),
-        "demoSeedKey": f"ws-demo-{key}",
+        "id": _ws_uuid(key, owner_id=owner_id),
+        "demoSeedKey": demo_seed_key,
+        "blockIds": {
+            field: _ws_uuid(f"{key}:block:{field}", owner_id=owner_id)
+            for field in _EXAM_BLOCK_FIELDS
+        },
         "title": title,
         "subject": subject,
         "grade": grade,
@@ -389,9 +448,9 @@ def _make_exam(
     }
 
 
-def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
+def _build_demo_exams(now_ms: int, *, owner_id: str = "local") -> list[dict[str, Any]]:
     # 1. Toán 12 — Cấu trúc BGD 2025 (12 TNKQ + 4 Đ/S + 6 TLN + 1 Tự luận mở rộng = 10,00 điểm)
-    m_doc_id = _ws_uuid("exam-toan12-doc")
+    m_doc_id = _ws_uuid("exam-toan12-doc", owner_id=owner_id)
     m_doc_name = "Khung đề minh họa Toán 12 · BGD 2025"
     math_questions = [
         _mcq(
@@ -715,8 +774,8 @@ def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
             3,
             (
                 "a) Với $m = 1$: $y' = 3x^2 - 6x = 0 \\Leftrightarrow x = 0$ (CĐ $0$) và $x "
-                "= 2$ (CT $-4$).\nb) Đường thẳng qua hai cực trị $AB: 2x + y - 2m(m^2 - 1) = "
-                "0$. Tính $AB = 2\\sqrt{5}$ và $d(O, AB) = \\frac{|2m(m^2-1)|}{\\sqrt{5}}$, "
+                "= 2$ (CT $-4$).\nb) Đường thẳng qua hai cực trị $AB: 2x + y - m(m^2 - 1) = "
+                "0$. Tính $AB = 2\\sqrt{5}$ và $d(O, AB) = \\frac{|m(m^2-1)|}{\\sqrt{5}}$, "
                 "giải $S_{\\triangle OAB} = 2$."
             ),
             [
@@ -793,10 +852,11 @@ def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
         ],
         now_ms=now_ms,
         workflow_status="approved",
+        owner_id=owner_id,
     )
 
     # 2. Tin học 12 — 2 hướng KHMT & Ứng dụng + câu 5 lựa chọn A-E
-    it_doc_id = _ws_uuid("exam-tinhoc12-doc")
+    it_doc_id = _ws_uuid("exam-tinhoc12-doc", owner_id=owner_id)
     it_doc_name = "Khung đề Tin học 12 · 2 định hướng KHMT & Ứng dụng"
     it_exam = _make_exam(
         key="exam-tinhoc12",
@@ -1009,13 +1069,14 @@ def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
             },
         ],
         now_ms=now_ms - 60_000,
+        owner_id=owner_id,
     )
 
     # 3. Vật lí 12 — Nhiệt học & Điện từ (kèm bảng thí nghiệm có caption & hasHeader)
-    p_doc_id = _ws_uuid("exam-vatli12-doc")
+    p_doc_id = _ws_uuid("exam-vatli12-doc", owner_id=owner_id)
     p_doc_name = "Tư liệu thí nghiệm Vật lí 12 · Nhiệt học & Điện từ"
     phys_table = {
-        "id": _ws_uuid("phys-table-1"),
+        "id": _ws_uuid("phys-table-1", owner_id=owner_id),
         "caption": "Bảng 1. Kết quả đo nhiệt độ nước theo thời gian đun (P = 120 W, m = 0,20 kg)",
         "hasHeader": True,
         "rows": [
@@ -1192,10 +1253,11 @@ def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
             },
         ],
         now_ms=now_ms - 120_000,
+        owner_id=owner_id,
     )
 
     # 4. Hóa học 12 — Este, Lipit & Pin điện hóa
-    c_doc_id = _ws_uuid("exam-hoahoc12-doc")
+    c_doc_id = _ws_uuid("exam-hoahoc12-doc", owner_id=owner_id)
     c_doc_name = "Chuyên đề Hóa học 12 · Este, Lipit & Pin điện hóa"
     chem_exam = _make_exam(
         key="exam-hoahoc12",
@@ -1350,10 +1412,11 @@ def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
             {"topic": "Tính toán Hóa 12", "type": "short", "targets": [0, 0, 1, 1], "points": 1.0},
         ],
         now_ms=now_ms - 180_000,
+        owner_id=owner_id,
     )
 
     # 5. Ngữ văn 12 — Đọc hiểu & Nghị luận kèm barem
-    v_doc_id = _ws_uuid("exam-nguvan12-doc")
+    v_doc_id = _ws_uuid("exam-nguvan12-doc", owner_id=owner_id)
     v_doc_name = "Ngữ liệu Đọc hiểu & Nghị luận Ngữ văn 12 · Workshop"
     v_quote = (
         "Tuổi trẻ đôi khi giống như khoảng lặng trước bình minh: vừa chênh vênh trước "
@@ -1482,10 +1545,11 @@ def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
             {"topic": "Nghị luận văn học", "type": "essay", "targets": [0, 0, 0, 1], "points": 4.0},
         ],
         now_ms=now_ms - 240_000,
+        owner_id=owner_id,
     )
 
     # 6. Tiếng Anh 12 — Cấu trúc BGD 2025
-    e_doc_id = _ws_uuid("exam-tienganh12-doc")
+    e_doc_id = _ws_uuid("exam-tienganh12-doc", owner_id=owner_id)
     e_doc_name = "Reading & Cloze Materials · English 12 BGD 2025"
     eng_quote = (
         "In an era where artificial intelligence generates articles within seconds, "
@@ -1668,12 +1732,13 @@ def _build_demo_exams(now_ms: int) -> list[dict[str, Any]]:
             {"topic": "Đọc hiểu", "type": "mcq", "targets": [1, 2, 1, 1], "points": 1.0},
         ],
         now_ms=now_ms - 300_000,
+        owner_id=owner_id,
     )
 
     return [math_exam, it_exam, phys_exam, chem_exam, lit_exam, eng_exam]
 
 
-def _build_question_bank_items() -> list[tuple[str, dict[str, Any]]]:
+def _build_question_bank_items(*, owner_id: str = "local") -> list[tuple[str, dict[str, Any]]]:
     """32 câu hỏi Ngân hàng trải rộng 9 môn, đủ 4 mức Nhận biết–Thông hiểu–Vận dụng–Vận dụng cao."""
     specs: list[tuple[str, str, str, str, str, int, float, list[str], dict[str, Any]]] = [
         (
@@ -2446,13 +2511,13 @@ def _build_question_bank_items() -> list[tuple[str, dict[str, Any]]]:
     out: list[tuple[str, dict[str, Any]]] = []
     for key, subject, grade, topic, qtype, level, points, tags, question in specs:
         q_copy = deepcopy(question)
-        q_copy["id"] = _ws_uuid(f"qb-q-{key}")
+        q_copy["id"] = _ws_uuid(f"qb-q-{key}", owner_id=owner_id)
         q_copy["points"] = points
         q_copy["topic"] = topic
         q_copy["level"] = level
         out.append(
             (
-                _ws_uuid(key),
+                _ws_uuid(key, owner_id=owner_id),
                 {
                     "subject": subject,
                     "grade": grade,
@@ -2468,7 +2533,7 @@ def _build_question_bank_items() -> list[tuple[str, dict[str, Any]]]:
     return out
 
 
-def _build_matrix_templates() -> list[tuple[str, dict[str, Any]]]:
+def _build_matrix_templates(*, owner_id: str = "local") -> list[tuple[str, dict[str, Any]]]:
     """6 mẫu ma trận chuẩn BGD 2025 & Công văn 7991."""
     templates = [
         (
@@ -2730,7 +2795,7 @@ def _build_matrix_templates() -> list[tuple[str, dict[str, Any]]]:
             },
         ),
     ]
-    return [(_ws_uuid(key), payload) for key, payload in templates]
+    return [(_ws_uuid(key, owner_id=owner_id), payload) for key, payload in templates]
 
 
 def _render_simple_share_html(exam: dict[str, Any]) -> str:
@@ -2769,10 +2834,11 @@ def _seed_exam_room_and_submissions(
     ensure_exam_rooms_schema(db)
     inserted_rooms = 0
     inserted_attempts = 0
+    room_id_target, room_code_target = _demo_room_identity(owner_id)
 
     existing_room = db.execute(
         "SELECT id, teacher_snapshot_json FROM exam_rooms WHERE id = ? OR room_code = ?",
-        (DEMO_ROOM_ID, DEMO_ROOM_CODE),
+        (room_id_target, room_code_target),
     ).fetchone()
 
     if existing_room is None:
@@ -2796,11 +2862,11 @@ def _seed_exam_room_and_submissions(
             )
             """,
             (
-                DEMO_ROOM_ID,
+                room_id_target,
                 owner_id,
                 math_exam["id"],
                 int(math_exam.get("revision") or 1),
-                DEMO_ROOM_CODE,
+                room_code_target,
                 "Phòng thi Workshop BGD 2025 · Toán 12",
                 "12A1 · Workshop",
                 int(math_exam.get("minutes") or 90),
@@ -2810,7 +2876,7 @@ def _seed_exam_room_and_submissions(
                 now_ms - 3_600_000,
             ),
         )
-        room_id = DEMO_ROOM_ID
+        room_id = room_id_target
         inserted_rooms = 1
     else:
         room_id = str(existing_room[0])
@@ -2842,7 +2908,7 @@ def _seed_exam_room_and_submissions(
             "short_correct": 5,
             "essay_text": (
                 "a) Với m = 1, y' = 3x² - 6x = 0 ⇔ x = 0 (CĐ y = 0) hoặc x = 2 (CT y = "
-                "-4).\nb) Đường thẳng qua hai điểm cực trị là 2x + y - 2m(m² - 1) = 0; tính "
+                "-4).\nb) Đường thẳng qua hai điểm cực trị là 2x + y - m(m² - 1) = 0; tính "
                 "được AB = 2√5 và giải phương trình diện tích tìm đúng m."
             ),
             "essay_score_p100": 150,
@@ -2877,7 +2943,7 @@ def _seed_exam_room_and_submissions(
                 "a) Khi m = 1 ta có y = x³ - 3x², y' = 3x² - 6x. Bảng biến thiên cho cực đại "
                 "tại x = 0 (y = 0) và cực tiểu tại x = 2 (y = -4).\nb) Với mọi m, y' = 3(x - "
                 "m + 1)(x - m - 1) = 0 có hai nghiệm phân biệt x₁ = m - 1, x₂ = m + 1. Đường "
-                "thẳng AB: y = -2x + 2m³ - 2m. Em tính d(O, AB) = |2m³ - 2m|/√5 và giải "
+                "thẳng AB: y = -2x + m³ - m. Em tính d(O, AB) = |m³ - m|/√5 và giải "
                 "S_OAB = 2."
             ),
             "essay_score_p100": None,  # Chờ giáo viên chấm trên Cockpit!
@@ -2951,8 +3017,9 @@ def _seed_exam_room_and_submissions(
     }
     delivery_json = json.dumps(delivery_map, ensure_ascii=False)
 
+    owner_suffix = _owner_suffix(owner_id)
     for idx, prof in enumerate(profiles):
-        att_id = str(prof["id"])
+        att_id = f"{prof['id']}{owner_suffix}"
         exists = db.execute("SELECT 1 FROM room_attempts WHERE id = ?", (att_id,)).fetchone()
         if exists is not None:
             continue
@@ -3112,10 +3179,12 @@ def _seed_reminders_and_campaign(
     day_5_ms = int((now_dt + timedelta(days=5)).timestamp() * 1000)
     day_7_ms = int((now_dt + timedelta(days=7)).timestamp() * 1000)
 
+    suffix = _owner_suffix(owner_id)
+    campaign_id = f"{DEMO_CAMPAIGN_ID}{suffix}"
+    room_id, _ = _demo_room_identity(owner_id)
+
     # 1 chiến dịch mẫu gắn 2 đề Toán & Tin
-    camp_exists = db.execute(
-        "SELECT 1 FROM exam_campaigns WHERE id = ?", (DEMO_CAMPAIGN_ID,)
-    ).fetchone()
+    camp_exists = db.execute("SELECT 1 FROM exam_campaigns WHERE id = ?", (campaign_id,)).fetchone()
     if camp_exists is None:
         db.execute(
             """
@@ -3125,7 +3194,7 @@ def _seed_reminders_and_campaign(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
             """,
             (
-                DEMO_CAMPAIGN_ID,
+                campaign_id,
                 owner_id,
                 "Bộ đề Kiểm tra Cuối kì I · Workshop 2026",
                 "Toán",
@@ -3145,7 +3214,7 @@ def _seed_reminders_and_campaign(
             "Chấm bài tự luận Phòng thi WS2025 · Toán 12",
             "grading",
             "room",
-            DEMO_ROOM_ID,
+            room_id,
             day_1_ms,
         ),
         (
@@ -3167,7 +3236,8 @@ def _seed_reminders_and_campaign(
     ]
     inserted = 0
     for rid, title, kind, target_type, target_id, remind_at in reminders:
-        exists = db.execute("SELECT 1 FROM teacher_reminders WHERE id = ?", (rid,)).fetchone()
+        rem_id = f"{rid}{suffix}"
+        exists = db.execute("SELECT 1 FROM teacher_reminders WHERE id = ?", (rem_id,)).fetchone()
         if exists is not None:
             continue
         db.execute(
@@ -3177,7 +3247,7 @@ def _seed_reminders_and_campaign(
                 remind_at, snoozed_until, done_at, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
             """,
-            (rid, owner_id, title, kind, target_type, target_id, remind_at, now_ms),
+            (rem_id, owner_id, title, kind, target_type, target_id, remind_at, now_ms),
         )
         inserted += 1
     return inserted
@@ -3197,7 +3267,7 @@ def _seed_community_shares(
     ]
     inserted = 0
     for idx, (share_key, exam, series, chapter) in enumerate(meta):
-        token = _ws_share_token(share_key)
+        token = _ws_share_token(share_key, owner_id=owner_id)
         exists = db.execute("SELECT 1 FROM shared_snapshots WHERE token = ?", (token,)).fetchone()
         if exists is not None:
             continue
@@ -3246,9 +3316,9 @@ def seed_workshop_demo_data(conn_or_store: Any, owner_id: str = "local") -> dict
     """Nạp trọn bộ dữ liệu mẫu Workshop (idempotent 100%, giữ nguyên dữ liệu người dùng)."""
     now_ms = int(time.time() * 1000)
     now_sec = float(now_ms) / 1000.0
-    demo_exams = _build_demo_exams(now_ms)
-    demo_qb = _build_question_bank_items()
-    demo_tpls = _build_matrix_templates()
+    demo_exams = _build_demo_exams(now_ms, owner_id=owner_id)
+    demo_qb = _build_question_bank_items(owner_id=owner_id)
+    demo_tpls = _build_matrix_templates(owner_id=owner_id)
 
     inserted_exams = 0
     inserted_qb = 0
@@ -3406,11 +3476,12 @@ def seed_workshop_demo_data(conn_or_store: Any, owner_id: str = "local") -> dict
         inserted_shares = _seed_community_shares(db, owner_id, demo_exams, now_ms)
 
         # 7. Đánh dấu workshop_seeded
-        marker, _ = _kv_get(db, WORKSHOP_SEEDED_KEY)
+        marker_key = _workshop_seeded_key(owner_id)
+        marker, _ = _kv_get(db, marker_key)
         if not marker:
             _kv_put(
                 db,
-                WORKSHOP_SEEDED_KEY,
+                marker_key,
                 {"seededAt": now_ms, "version": 1, "ownerId": owner_id},
                 now_ms,
             )
@@ -3450,9 +3521,29 @@ def seed_workshop_demo_data(conn_or_store: Any, owner_id: str = "local") -> dict
 
 def get_workshop_seed_status(conn_or_store: Any, owner_id: str = "local") -> dict[str, Any]:
     """Kiểm tra trạng thái dữ liệu mẫu Workshop mà không ghi vào DB trống."""
-    with _open_db(conn_or_store) as db:
-        marker, _ = _kv_get(db, WORKSHOP_SEEDED_KEY)
-        state_val, _ = _kv_get(db, "state")
+    with _open_db(conn_or_store, read_only=True) as db:
+
+        def _has_table(table: str) -> bool:
+            try:
+                has_table = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    (table,),
+                ).fetchone()
+                return has_table is not None
+            except sqlite3.OperationalError:
+                return False
+
+        def _safe_kv_get(key: str) -> Any:
+            if not _has_table("kv"):
+                return None
+            try:
+                val, _ = _kv_get(db, key)
+                return val
+            except (sqlite3.OperationalError, ValueError, TypeError):
+                return None
+
+        marker = _safe_kv_get(_workshop_seeded_key(owner_id))
+        state_val = _safe_kv_get("state")
         exams_count = (
             len(state_val.get("exams") or [])
             if isinstance(state_val, dict) and isinstance(state_val.get("exams"), list)
@@ -3460,14 +3551,32 @@ def get_workshop_seed_status(conn_or_store: Any, owner_id: str = "local") -> dic
         )
 
         def _table_count(table: str, where_sql: str = "", params: tuple[Any, ...] = ()) -> int:
-            has_table = db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-                (table,),
-            ).fetchone()
-            if not has_table:
+            if not _has_table(table):
                 return 0
-            row = db.execute(f"SELECT COUNT(*) FROM {table} {where_sql}", params).fetchone()
-            return int(row[0]) if row else 0
+            try:
+                row = db.execute(f"SELECT COUNT(*) FROM {table} {where_sql}", params).fetchone()
+                return int(row[0]) if row else 0
+            except sqlite3.OperationalError:
+                return 0
+
+        submissions_count = (
+            _table_count(
+                "room_attempts",
+                "WHERE room_id IN (SELECT id FROM exam_rooms WHERE owner_id = ?)",
+                (owner_id,),
+            )
+            if _has_table("exam_rooms")
+            else 0
+        )
+        community_shares_count = (
+            _table_count(
+                "community_listings",
+                "WHERE token IN (SELECT token FROM shared_snapshots WHERE owner = ?)",
+                (owner_id,),
+            )
+            if _has_table("shared_snapshots") and _has_table("community_listings")
+            else _table_count("community_listings")
+        )
 
         return {
             "ok": True,
@@ -3481,12 +3590,8 @@ def get_workshop_seed_status(conn_or_store: Any, owner_id: str = "local") -> dic
                     "matrix_templates", "WHERE owner_id = ?", (owner_id,)
                 ),
                 "exam_rooms": _table_count("exam_rooms", "WHERE owner_id = ?", (owner_id,)),
-                "submissions": _table_count(
-                    "room_attempts",
-                    "WHERE room_id IN (SELECT id FROM exam_rooms WHERE owner_id = ?)",
-                    (owner_id,),
-                ),
+                "submissions": submissions_count,
                 "reminders": _table_count("teacher_reminders", "WHERE owner_id = ?", (owner_id,)),
-                "community_shares": _table_count("community_listings"),
+                "community_shares": community_shares_count,
             },
         }
