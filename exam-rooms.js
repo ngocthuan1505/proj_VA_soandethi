@@ -1,5 +1,6 @@
 import { esc, QUESTION_TYPES } from './core.js';
 import { richTextHTML } from './math-content.js';
+import { renderRichDocument } from './rich-document.js';
 import { workspaceHeaders as fallbackWorkspaceHeaders } from './storage.js';
 
 const STYLE_ID = 'exam-rooms-styles';
@@ -30,6 +31,7 @@ const RESULT_POLICY_LABELS = {
 let activeCtx = null;
 let pollTimer = null;
 let pollRequest = null;
+let modalSessionEpoch = 0;
 let tabLoadEpoch = 0;
 let detailLoadEpoch = 0;
 let roomSwitchEpoch = 0;
@@ -41,6 +43,7 @@ let documentKeydownHandler = null;
 const handledKeyEvents = new WeakSet();
 let qrObjectUrl = '';
 let state = {
+  originExamId: '',
   rooms: [],
   selectedRoomId: '',
   roomDetail: null,
@@ -848,8 +851,12 @@ async function copyText(c, text, label = 'liên kết') {
 }
 
 function renderRichField(text, richDoc) {
+  if (richDoc && typeof richDoc === 'object' && !Array.isArray(richDoc)) {
+    const rendered = renderRichDocument(richDoc);
+    if (rendered) return rendered;
+  }
   if (typeof richTextHTML === 'function') {
-    return richTextHTML(text || '', richDoc);
+    return richTextHTML(text || '');
   }
   return esc(text || '').replace(/\n/g, '<br>');
 }
@@ -879,11 +886,19 @@ function attemptStatusBadge(status) {
 }
 
 function getVisibleRooms(c = activeCtx) {
-  const curId = c?.exam?.()?.id;
+  const curId = state.originExamId || c?.exam?.()?.id;
   if (state.scopeFilter === 'exam' && curId) {
     return state.rooms.filter((r) => r.examId === curId);
   }
   return state.rooms;
+}
+
+function isModalSessionActive(session = state, epoch = modalSessionEpoch) {
+  if (state !== session || epoch !== modalSessionEpoch) return false;
+  if (typeof document === 'undefined') return true;
+  const dialog = document.getElementById('dialog');
+  if (dialog && dialog.open === false) return false;
+  return Boolean(document.getElementById('exam-rooms-shell'));
 }
 
 function selectedRoom(c = activeCtx) {
@@ -891,10 +906,14 @@ function selectedRoom(c = activeCtx) {
 }
 
 function resolveExamMinutes(cur, fallback = 45) {
+  const safeFallback = Math.min(600, Math.max(1, Math.round(Number(fallback) || 45)));
   const raw = cur?.minutes;
-  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (raw === undefined || raw === null || raw === '' || typeof raw === 'boolean') {
+    return safeFallback;
+  }
   const num = Number(raw);
-  return Number.isFinite(num) && num >= 0 ? num : fallback;
+  if (!Number.isFinite(num)) return safeFallback;
+  return Math.min(600, Math.max(1, Math.round(num)));
 }
 
 function buildCreateFormHTML(cur) {
@@ -1474,15 +1493,28 @@ export function buildGradingTabHTML(
                             rubric.length
                               ? rubric
                                   .map((step, sIdx) => {
+                                    const rawPts = step?.points;
+                                    const parsedPts =
+                                      rawPts !== undefined && rawPts !== null && String(rawPts).trim() !== ''
+                                        ? Number(String(rawPts).trim().replace(',', '.'))
+                                        : NaN;
+                                    const rawQ4 = step?.pointsQ4;
+                                    const parsedQ4 =
+                                      rawQ4 !== undefined && rawQ4 !== null && String(rawQ4).trim() !== ''
+                                        ? Number(String(rawQ4).trim().replace(',', '.')) / 4
+                                        : NaN;
                                     const stepPts =
-                                      step.pointsQ4 !== undefined
-                                        ? Number(step.pointsQ4) / 4
-                                        : Number(step.points || 0);
+                                      Number.isFinite(parsedPts) && parsedPts >= 0
+                                        ? parsedPts
+                                        : Number.isFinite(parsedQ4) && parsedQ4 >= 0
+                                          ? parsedQ4
+                                          : 0;
+                                    const stepText = step?.text ?? step?.step ?? step?.content ?? '';
                                     return `
                                       <label class="er-rubric-row">
                                         <span style="display:flex;gap:6px;align-items:flex-start;">
                                           <input type="checkbox" class="er-rubric-step-chk" data-step-pts="${esc(stepPts)}">
-                                          <span><strong>Ý ${sIdx + 1}:</strong> ${renderRichField(step.text, step.richDoc)}</span>
+                                          <span><strong>Ý ${sIdx + 1}:</strong> ${renderRichField(stepText, step?.richDoc)}</span>
                                         </span>
                                         <strong style="color:var(--er-teal-dark);white-space:nowrap;">+${esc(formatPointsVi(Math.round(stepPts * 100)))} đ</strong>
                                       </label>
@@ -1690,8 +1722,8 @@ export function buildHardestQuestionsSvg(qStats) {
   </svg>`;
 }
 
-function buildAnalyticsTabHTML(room) {
-  const an = state.analytics;
+function buildAnalyticsTabHTML(room, analytics = state.analytics) {
+  const an = analytics;
   if (!an) {
     return `<div class="er-empty">Đang tổng hợp thống kê…</div>`;
   }
@@ -1777,7 +1809,7 @@ function buildAnalyticsTabHTML(room) {
                       <tr>
                         <td><strong>Câu ${esc(q.order)}</strong></td>
                         <td>${esc(QUESTION_TYPES[q.type] || q.type)}</td>
-                        <td style="max-width:300px;">${q.stem ? richTextHTML(q.stem) : '—'}</td>
+                        <td style="max-width:300px;">${q.stem || q.richDoc ? renderRichField(q.stem, q.richDoc) || '—' : '—'}</td>
                         <td>${esc(formatPointsVi(q.maxPointsP100))}</td>
                         <td><strong>${esc(q.correctRate)}%</strong></td>
                         <td>${esc(q.correctCount)} / ${esc(q.partialCount)} / ${esc(q.wrongCount)}</td>
@@ -1886,7 +1918,7 @@ function buildShellHTML(c) {
         <div>
           <div class="er-exam-title">${esc(cur?.title || 'Chưa chọn đề thi')}</div>
           <div class="er-exam-meta">
-            ${cur ? `${esc(cur.subject || '')} · Lớp ${esc(cur.grade || '')} · ${esc(cur.questions?.length || 0)} câu · ${esc(cur.minutes || 45)} phút` : 'Mở một đề thi để tạo phòng thi trực tuyến hoặc giao bài tập về nhà.'}
+            ${cur ? `${esc(cur.subject || '')} · Lớp ${esc(cur.grade || '')} · ${esc(cur.questions?.length || 0)} câu · ${esc(resolveExamMinutes(cur, 45))} phút` : 'Mở một đề thi để tạo phòng thi trực tuyến hoặc giao bài tập về nhà.'}
           </div>
         </div>
         <div class="er-btn-row">
@@ -2168,6 +2200,8 @@ function renderShell(c, options = {}) {
           { left: '$$', right: '$$', display: true },
           { left: '$', right: '$', display: false },
         ],
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
+        ignoredClasses: ['katex', 'inline-code'],
         throwOnError: false,
       });
     } catch {
@@ -2183,6 +2217,7 @@ async function refreshQrImage(c) {
   const room = selectedRoom(c);
   if (!room) return;
   const session = state;
+  const modalEpoch = modalSessionEpoch;
   const roomId = room.id;
   const baseUrl = state.qrBaseOrigin || (typeof location !== 'undefined' ? location.origin : '');
   try {
@@ -2190,7 +2225,7 @@ async function refreshQrImage(c) {
       c,
       `/api/rooms/${encodeURIComponent(roomId)}/qr.svg?baseUrl=${encodeURIComponent(baseUrl)}`,
     );
-    if (state !== session || state.selectedRoomId !== roomId) return;
+    if (!isModalSessionActive(session, modalEpoch) || state.selectedRoomId !== roomId) return;
     revokeQrUrl();
     qrObjectUrl = URL.createObjectURL(blob);
     const box = document.getElementById('er-qr-box');
@@ -2202,10 +2237,14 @@ async function refreshQrImage(c) {
   }
 }
 
-async function loadRooms(c, { preferredRoomId = '', revealPreferredRoom = false } = {}) {
+async function loadRooms(
+  c,
+  { preferredRoomId = '', revealPreferredRoom = false, session = state, modalEpoch = modalSessionEpoch } = {},
+) {
   const res = await roomApi(c, '/api/rooms');
+  if (state !== session || modalEpoch !== modalSessionEpoch) return;
   state.rooms = Array.isArray(res?.rooms) ? res.rooms : [];
-  const curId = c?.exam?.()?.id;
+  const curId = state.originExamId || c?.exam?.()?.id;
   if (
     revealPreferredRoom &&
     preferredRoomId &&
@@ -2227,6 +2266,7 @@ async function loadActiveTabData(c) {
   const tab = state.activeTab;
   const room = selectedRoom();
   if (!room) return;
+  const modalEpoch = modalSessionEpoch;
   if (state.activeTab === 'share') {
     await refreshQrImage(c);
   } else if (tab === 'monitor' || tab === 'keys') {
@@ -2237,7 +2277,13 @@ async function loadActiveTabData(c) {
       c,
       `/api/rooms/${encodeURIComponent(room.id)}/grading-queue?includeGraded=true`,
     );
-    if (state !== session || state.activeTab !== tab || state.selectedRoomId !== room.id) return;
+    if (
+      !isModalSessionActive(session, modalEpoch) ||
+      state.activeTab !== tab ||
+      state.selectedRoomId !== room.id
+    ) {
+      return;
+    }
     state.gradingQueue = queue;
     syncActiveGradeKey(state.gradingQueue, state.onlyPendingGrading);
     const idx = state.rooms.findIndex((r) => r.id === room.id);
@@ -2256,7 +2302,13 @@ async function loadActiveTabData(c) {
       roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}/analytics`),
       roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}`).catch(() => null),
     ]);
-    if (state !== session || state.activeTab !== tab || state.selectedRoomId !== room.id) return;
+    if (
+      !isModalSessionActive(session, modalEpoch) ||
+      state.activeTab !== tab ||
+      state.selectedRoomId !== room.id
+    ) {
+      return;
+    }
     state.analytics = analytics;
     if (detail?.room?.id === room.id && Array.isArray(detail?.attempts)) {
       state.roomDetail = detail;
@@ -2286,11 +2338,12 @@ async function loadActiveTabData(c) {
 async function loadRoomDetail(c, roomId, tab, signal) {
   const epoch = ++detailLoadEpoch;
   const session = state;
+  const modalEpoch = modalSessionEpoch;
   const detail = await roomApi(c, `/api/rooms/${encodeURIComponent(roomId)}`, { signal });
   if (
     signal?.aborted ||
     epoch !== detailLoadEpoch ||
-    state !== session ||
+    !isModalSessionActive(session, modalEpoch) ||
     state.activeTab !== tab ||
     state.selectedRoomId !== roomId ||
     (signal && !shouldPollMonitor())
@@ -2456,9 +2509,16 @@ async function persistBeforeCreate(c) {
   }
 }
 
-async function loadRoomPreflight(c, examSnapshot) {
+async function loadRoomPreflight(
+  c,
+  examSnapshot,
+  session = state,
+  modalEpoch = modalSessionEpoch,
+) {
   if (!examSnapshot?.id) {
-    state.preflight = null;
+    if (state === session && modalEpoch === modalSessionEpoch) {
+      state.preflight = null;
+    }
     return null;
   }
   try {
@@ -2466,19 +2526,38 @@ async function loadRoomPreflight(c, examSnapshot) {
       method: 'POST',
       body: { exam: examSnapshot },
     });
+    if (
+      state !== session ||
+      modalEpoch !== modalSessionEpoch ||
+      (session.originExamId && String(examSnapshot.id) !== session.originExamId)
+    ) {
+      return null;
+    }
     state.preflight = report && typeof report === 'object' ? report : null;
   } catch {
-    state.preflight = null;
+    if (state === session && modalEpoch === modalSessionEpoch) {
+      state.preflight = null;
+    }
   }
   return state.preflight;
 }
 
 async function createRoomFromPayload(c, payload) {
+  const session = state;
+  const modalEpoch = modalSessionEpoch;
   const cur = c?.exam?.();
   if (!cur?.id) {
     throw new Error('Cần mở một đề thi trước khi tạo phòng.');
   }
+  if (session.originExamId && String(cur.id) !== session.originExamId) {
+    throw new Error('Đề thi đang mở đã thay đổi; vui lòng mở lại hộp thoại Phòng thi.');
+  }
   await persistBeforeCreate(c);
+  if (!isModalSessionActive(session, modalEpoch)) return;
+  const latestCur = c?.exam?.();
+  if (!latestCur?.id || String(latestCur.id) !== String(cur.id)) {
+    throw new Error('Đề thi đang mở đã thay đổi; vui lòng mở lại hộp thoại Phòng thi.');
+  }
   let created;
   try {
     created = await roomApi(c, '/api/rooms', {
@@ -2489,6 +2568,7 @@ async function createRoomFromPayload(c, payload) {
       },
     });
   } catch (err) {
+    if (!isModalSessionActive(session, modalEpoch)) return;
     const detail = err?.data?.detail;
     const blockingIssues =
       detail?.blockingIssues ||
@@ -2505,12 +2585,15 @@ async function createRoomFromPayload(c, payload) {
     }
     throw err;
   }
+  if (!isModalSessionActive(session, modalEpoch)) return;
   state.createPanelOpen = false;
   state.error = '';
   state.qrBaseOrigin = typeof location !== 'undefined' ? location.origin : '';
-  await loadRooms(c, { preferredRoomId: created.id });
+  await loadRooms(c, { preferredRoomId: created.id, session, modalEpoch });
+  if (!isModalSessionActive(session, modalEpoch)) return;
   state.activeTab = 'share';
   await loadActiveTabData(c);
+  if (!isModalSessionActive(session, modalEpoch)) return;
   renderShell(c);
   syncPolling(c);
   notify(c, `Đã mở phòng ${created.roomCode}.`);
@@ -2518,6 +2601,8 @@ async function createRoomFromPayload(c, payload) {
 
 async function switchTab(c, nextTab, { focusTab = false } = {}) {
   const targetTab = VALID_TABS.includes(nextTab) ? nextTab : 'share';
+  const session = state;
+  const modalEpoch = modalSessionEpoch;
   const epoch = ++tabLoadEpoch;
   pendingAdvanceKey = '';
   gradeSubmitInFlight = false;
@@ -2532,10 +2617,10 @@ async function switchTab(c, nextTab, { focusTab = false } = {}) {
   try {
     await loadActiveTabData(c);
   } catch (err) {
-    if (epoch !== tabLoadEpoch) return;
+    if (!isModalSessionActive(session, modalEpoch) || epoch !== tabLoadEpoch) return;
     state.error = err.message || 'Không tải được dữ liệu tab.';
   } finally {
-    if (epoch === tabLoadEpoch) {
+    if (isModalSessionActive(session, modalEpoch) && epoch === tabLoadEpoch) {
       state.loadingTab = '';
       const stillInTabs =
         typeof document !== 'undefined' &&
@@ -2706,8 +2791,10 @@ function setRoomMutationControlsDisabled(shell, disabled) {
 
 function csvEscapeCell(val) {
   const s = String(val ?? '');
-  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
+  const safe =
+    /^[=+\-@\t\r]/.test(s) && !/^[+-]\d+(?:[.,]\d+)?$/.test(s) ? `'${s}` : s;
+  if (/[",\r\n]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+  return safe;
 }
 
 export function buildRoomCsvUTF8Bom(room, attempts = []) {
@@ -2813,26 +2900,102 @@ export function buildGoogleClassroomCsvUTF8Bom(room, attempts = []) {
   return '\uFEFF' + rows.join('\r\n');
 }
 
+function extractPlainTextFromRichDoc(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(extractPlainTextFromRichDoc).join('');
+  if (typeof node !== 'object') return '';
+  if (node.type === 'text') return String(node.text || '');
+  if (node.type === 'mathInline') {
+    const latex = String(node.attrs?.latex || node.latex || '').trim();
+    return latex ? (node.attrs?.display ? `$$${latex}$$` : `$${latex}$`) : '';
+  }
+  if (node.type === 'hardBreak') return '\n';
+  if (node.type === 'horizontalRule') return '\n---\n';
+  const children = Array.isArray(node.content) ? node.content.map(extractPlainTextFromRichDoc).join('') : '';
+  if (['paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'tableRow'].includes(node.type)) {
+    return `${children}\n`;
+  }
+  return children;
+}
+
+async function resolveExamForGoogleForms(c, room) {
+  const curExam = typeof c?.exam === 'function' ? c.exam() : null;
+  if (!room) return curExam || {};
+  if (curExam?.id && room.examId && String(curExam.id) === String(room.examId)) {
+    return curExam;
+  }
+  let detail =
+    state.roomDetail?.room?.id === room.id && Array.isArray(state.roomDetail?.answerKeys)
+      ? state.roomDetail
+      : null;
+  if (!detail && room.id) {
+    detail = await roomApi(c, `/api/rooms/${encodeURIComponent(room.id)}`);
+    if (detail?.room?.id === room.id && selectedRoom()?.id === room.id) {
+      state.roomDetail = detail;
+    }
+  }
+  const detailRoom = detail?.room || room;
+  if (curExam?.id && detailRoom?.examId && String(curExam.id) === String(detailRoom.examId)) {
+    return curExam;
+  }
+  if (Array.isArray(detail?.answerKeys) && detail.answerKeys.length) {
+    return {
+      id: detailRoom.examId || room.examId || '',
+      title: detailRoom.title || room.title || 'Đề kiểm tra',
+      minutes: Number(detailRoom.durationMinutes) > 0 ? Number(detailRoom.durationMinutes) : 0,
+      questions: detail.answerKeys.map((k) => ({
+        id: k.questionId,
+        type: k.type,
+        stem: k.stem || '',
+        options: Array.isArray(k.options) ? k.options : [],
+        answer: k.answer,
+        truthValues: k.truthValues,
+        answerText: k.answerText || '',
+        points: k.points,
+      })),
+    };
+  }
+  if (!room.examId && curExam) return curExam;
+  throw new Error('Không tải được danh sách câu hỏi của phòng đang chọn để xuất Google Forms.');
+}
+
 export function buildGoogleFormsAppsScript(exam = {}, room = null) {
   const title = String(room?.title || exam?.title || 'Đề kiểm tra').trim();
+  const minutesVal =
+    Number(room?.durationMinutes) > 0
+      ? Number(room.durationMinutes)
+      : Number(exam?.minutes) > 0
+        ? Number(exam.minutes)
+        : 0;
   const desc = [
     exam?.subject ? `Môn: ${exam.subject}` : '',
     exam?.grade ? `Lớp ${exam.grade}` : '',
-    exam?.minutes ? `Thời gian: ${exam.minutes} phút` : '',
+    minutesVal ? `Thời gian: ${minutesVal} phút` : '',
     exam?.instructions ? String(exam.instructions).trim() : '',
   ]
     .filter(Boolean)
     .join(' · ');
-  const questions = (Array.isArray(exam?.questions) ? exam.questions : []).map((q, idx) => ({
-    index: idx + 1,
-    type: q?.type || 'mcq',
-    stem: String(q?.stem || '').trim(),
-    options: Array.isArray(q?.options) ? q.options.map((o) => String(o || '').trim()) : [],
-    answer: Number.isInteger(q?.answer) ? q.answer : -1,
-    answerText: String(q?.answerText || '').trim(),
-    points: Math.max(1, Math.round((Number(q?.points) || 1) * 4)),
-    explanation: String(q?.explanation || '').trim(),
-  }));
+  const questions = (Array.isArray(exam?.questions) ? exam.questions : []).map((q, idx) => {
+    const rawPts =
+      q?.points !== undefined && q?.points !== null
+        ? Number(q.points)
+        : q?.pointsQ4 !== undefined && q?.pointsQ4 !== null
+          ? Number(q.pointsQ4) / 4
+          : 1;
+    const pts = Number.isFinite(rawPts) && rawPts > 0 ? rawPts : 1;
+    const stemText = String(q?.stem || extractPlainTextFromRichDoc(q?.richDoc) || '').trim();
+    return {
+      index: idx + 1,
+      type: q?.type || 'mcq',
+      stem: stemText,
+      options: Array.isArray(q?.options) ? q.options.map((o) => String(o || '').trim()) : [],
+      answer: Number.isInteger(q?.answer) ? q.answer : -1,
+      answerText: String(q?.answerText ?? '').trim(),
+      points: Math.max(1, Math.round(pts * 4)),
+      explanation: String(q?.explanation || extractPlainTextFromRichDoc(q?.explanationDoc) || '').trim(),
+    };
+  });
   const payload = JSON.stringify({ title, description: desc, questions }, null, 2);
   return `/**
  * Tạo nhanh Google Forms Quiz từ đề thi và giao lên Google Classroom.
@@ -3131,16 +3294,17 @@ function bindShellEvents(c) {
           state.activeGradeKey = '';
           pendingAdvanceKey = '';
           gradeSubmitInFlight = false;
+          const modalEpoch = modalSessionEpoch;
           try {
             if (state.selectedRoomId) {
               await loadActiveTabData(c);
             }
           } finally {
-            if (epoch === roomSwitchEpoch && state === session) {
+            if (epoch === roomSwitchEpoch && state === session && modalEpoch === modalSessionEpoch) {
               state.switchingRoom = false;
             }
           }
-          if (epoch !== roomSwitchEpoch || state !== session) return;
+          if (epoch !== roomSwitchEpoch || !isModalSessionActive(session, modalEpoch)) return;
         }
         renderShell(c);
         syncPolling(c);
@@ -3149,6 +3313,7 @@ function bindShellEvents(c) {
       if (action === 'select-room') {
         const epoch = ++roomSwitchEpoch;
         const session = state;
+        const modalEpoch = modalSessionEpoch;
         stopPolling();
         state.switchingRoom = true;
         setRoomMutationControlsDisabled(shell, true);
@@ -3164,11 +3329,11 @@ function bindShellEvents(c) {
         try {
           await loadActiveTabData(c);
         } finally {
-          if (epoch === roomSwitchEpoch && state === session) {
+          if (epoch === roomSwitchEpoch && state === session && modalEpoch === modalSessionEpoch) {
             state.switchingRoom = false;
           }
         }
-        if (epoch !== roomSwitchEpoch || state !== session) return;
+        if (epoch !== roomSwitchEpoch || !isModalSessionActive(session, modalEpoch)) return;
         renderShell(c, { resetScroll: true });
         syncPolling(c);
         return;
@@ -3336,7 +3501,10 @@ function bindShellEvents(c) {
       }
       if (action === 'export-google-forms') {
         const room = selectedRoom();
-        const examObj = typeof c.exam === 'function' ? c.exam() : {};
+        const session = state;
+        const modalEpoch = modalSessionEpoch;
+        const examObj = await resolveExamForGoogleForms(c, room);
+        if (!isModalSessionActive(session, modalEpoch)) return;
         const script = buildGoogleFormsAppsScript(examObj || {}, room);
         const blob = new Blob([script], { type: 'text/plain;charset=utf-8;' });
         triggerBlobDownload(blob, `Tao_Google_Forms_${room?.roomCode || 'DeThi'}.gs`);
@@ -3588,24 +3756,28 @@ function bindShellEvents(c) {
         if (!keys.length) return;
         const updates = [];
         for (const k of keys) {
-          const ptsInput = form.querySelector(`[name="key_pts_${CSS?.escape ? CSS.escape(k.questionId) : k.questionId}"]`);
+          const escapedQid = escapeAttrValue(k.questionId);
+          const ptsInput = form.querySelector(`[name="key_pts_${escapedQid}"]`);
           const ptsNum = ptsInput ? Number(String(ptsInput.value || '').replace(',', '.')) : k.points;
           if (!Number.isFinite(ptsNum) || ptsNum < 0) {
             throw new Error(`Điểm câu ${k.order} không hợp lệ.`);
           }
           const item = { questionId: k.questionId, points: ptsNum };
           if (k.type === 'mcq') {
-            const sel = form.querySelector(`[name="key_mcq_${CSS?.escape ? CSS.escape(k.questionId) : k.questionId}"]`);
+            const sel = form.querySelector(`[name="key_mcq_${escapedQid}"]`);
             if (sel) item.answer = Number(sel.value);
           } else if (k.type === 'truefalse') {
             const tv = [0, 1, 2, 3].map((i) => {
-              const chk = form.querySelector(`[name="key_tf_${CSS?.escape ? CSS.escape(k.questionId) : k.questionId}_${i}"]`);
+              const chk = form.querySelector(`[name="key_tf_${escapedQid}_${i}"]`);
               return Boolean(chk?.checked);
             });
             item.truthValues = tv;
           } else if (k.type === 'short') {
-            const inp = form.querySelector(`[name="key_short_${CSS?.escape ? CSS.escape(k.questionId) : k.questionId}"]`);
-            if (inp) item.answerText = String(inp.value || '').trim();
+            const inp = form.querySelector(`[name="key_short_${escapedQid}"]`);
+            if (inp) {
+              const trimmed = String(inp.value || '').trim();
+              if (trimmed) item.answerText = trimmed;
+            }
           }
           updates.push(item);
         }
@@ -3632,6 +3804,12 @@ let dialogCloseHandler = null;
 export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate = false, preferredRoomId = '' } = {}) {
   if (c) activeCtx = c;
   injectStyles();
+  const prevDialog = typeof document !== 'undefined' ? document.getElementById('dialog') : null;
+  if (prevDialog && dialogCloseHandler) {
+    prevDialog.removeEventListener('close', dialogCloseHandler);
+    dialogCloseHandler = null;
+  }
+  const modalEpoch = ++modalSessionEpoch;
   tabLoadEpoch += 1;
   roomSwitchEpoch += 1;
   gradeSubmitInFlight = false;
@@ -3641,7 +3819,10 @@ export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate =
   detachDocumentKeydownListener();
   revokeQrUrl();
 
-  state = {
+  const originExam = typeof c?.exam === 'function' ? c.exam() : null;
+  const pinnedExamId = originExam?.id ? String(originExam.id) : '';
+  const session = {
+    originExamId: pinnedExamId,
     rooms: [],
     selectedRoomId: '',
     roomDetail: null,
@@ -3649,7 +3830,7 @@ export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate =
     analytics: null,
     preflight: null,
     activeTab: VALID_TABS.includes(tab) ? tab : 'share',
-    scopeFilter: c?.exam?.() ? 'exam' : 'all',
+    scopeFilter: originExam ? 'exam' : 'all',
     onlyPendingGrading: true,
     createPanelOpen: !!openCreate,
     autoRefresh: true,
@@ -3662,6 +3843,7 @@ export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate =
     error: '',
     qrBaseOrigin: typeof location !== 'undefined' ? location.origin : '',
   };
+  state = session;
 
   c.modal(
     'Phòng thi trực tuyến & Bài tập về nhà',
@@ -3671,10 +3853,8 @@ export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate =
 
   const dialog = document.getElementById('dialog');
   if (dialog) {
-    if (dialogCloseHandler) {
-      dialog.removeEventListener('close', dialogCloseHandler);
-    }
     dialogCloseHandler = () => {
+      modalSessionEpoch += 1;
       tabLoadEpoch += 1;
       roomSwitchEpoch += 1;
       gradeSubmitInFlight = false;
@@ -3692,18 +3872,23 @@ export async function openExamRooms(c = activeCtx, { tab = 'share', openCreate =
 
   try {
     await Promise.all([
-      loadRooms(c, { preferredRoomId, revealPreferredRoom: true }),
-      loadRoomPreflight(c, c?.exam?.()),
+      loadRooms(c, { preferredRoomId, revealPreferredRoom: true, session, modalEpoch }),
+      loadRoomPreflight(c, originExam, session, modalEpoch),
     ]);
+    if (!isModalSessionActive(session, modalEpoch)) return;
     if (selectedRoom()) {
       await loadActiveTabData(c);
     }
   } catch (err) {
+    if (!isModalSessionActive(session, modalEpoch)) return;
     state.error = err.message || 'Không tải được danh sách phòng thi.';
   } finally {
-    state.loading = false;
+    if (isModalSessionActive(session, modalEpoch)) {
+      state.loading = false;
+    }
   }
 
+  if (!isModalSessionActive(session, modalEpoch)) return;
   renderShell(c, { resetScroll: true });
   syncPolling(c);
 }
@@ -3746,4 +3931,11 @@ export async function handleExamRoomSubmit() {
   return false;
 }
 
-export { buildAnalyticsTabHTML, buildMonitorTabHTML, buildShellHTML, renderShell, syncPolling };
+export {
+  buildAnalyticsTabHTML,
+  buildMonitorTabHTML,
+  buildShellHTML,
+  csvEscapeCell,
+  renderShell,
+  syncPolling,
+};

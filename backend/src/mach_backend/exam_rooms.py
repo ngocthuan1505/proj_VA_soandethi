@@ -22,16 +22,18 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 from uuid import uuid4
 from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from starlette.requests import ClientDisconnect
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import saved_answer
@@ -57,6 +59,19 @@ SAFE_KATEX_SUBPATH_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
 MAX_SNAPSHOT_BYTES = 25 * 1024 * 1024
 MAX_ESSAY_CHARS = 50_000
 MAX_SHORT_CHARS = 1_000
+_SMALL_ROOM_BODY_LIMIT = 16 * 1024
+_LARGE_ROOM_BODY_LIMIT = 2 * 1024 * 1024
+MAX_EVENTS_PER_ATTEMPT = 500
+_COMMON_CHOICE_GROUPS = frozenset({"phần chung", "nội dung chung", "bắt buộc", "common"})
+_REQUIRED_TABLES = frozenset(
+    {
+        "exam_rooms",
+        "room_attempts",
+        "attempt_answers",
+        "attempt_events",
+        "attempt_audio_plays",
+    }
+)
 
 TF_RATIO_PCT: dict[int, int] = {0: 0, 1: 10, 2: 25, 3: 50, 4: 100}
 VALID_ROOM_STATUSES = ("draft", "open", "closed", "archived")
@@ -232,28 +247,71 @@ def is_public_room_path(path: str) -> bool:
     return False
 
 
-def _ensure_schema(db: sqlite3.Connection) -> None:
-    db.executescript(_SCHEMA_SQL)
+def _table_exists(db: sqlite3.Connection, table_name: str) -> bool:
+    row = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _schema_ready(db: sqlite3.Connection) -> bool:
+    tables = {
+        str(row[0])
+        for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    }
+    if not _REQUIRED_TABLES.issubset(tables):
+        return False
     attempt_cols = {
         str(row[1]) for row in db.execute("PRAGMA table_info(room_attempts)").fetchall()
     }
-    if "score_adjustment_p100" not in attempt_cols:
-        db.execute(
-            "ALTER TABLE room_attempts ADD COLUMN score_adjustment_p100 INTEGER NOT NULL DEFAULT 0"
-        )
-    if "adjustment_note" not in attempt_cols:
-        db.execute("ALTER TABLE room_attempts ADD COLUMN adjustment_note TEXT NOT NULL DEFAULT ''")
+    if not {"score_adjustment_p100", "adjustment_note"}.issubset(attempt_cols):
+        return False
     audio_cols = {
         str(row[1]) for row in db.execute("PRAGMA table_info(attempt_audio_plays)").fetchall()
     }
-    if "active_lease_id" not in audio_cols:
-        db.execute(
-            "ALTER TABLE attempt_audio_plays ADD COLUMN active_lease_id TEXT NOT NULL DEFAULT ''"
-        )
-    if "active_lease_at" not in audio_cols:
-        db.execute(
-            "ALTER TABLE attempt_audio_plays ADD COLUMN active_lease_at INTEGER NOT NULL DEFAULT 0"
-        )
+    return {"active_lease_id", "active_lease_at"}.issubset(audio_cols)
+
+
+def _is_readonly_sqlite_error(err: sqlite3.OperationalError) -> bool:
+    msg = str(err).lower()
+    return "readonly" in msg or "read-only" in msg
+
+
+def _ensure_schema(db: sqlite3.Connection) -> None:
+    if _schema_ready(db):
+        return
+    try:
+        db.executescript(_SCHEMA_SQL)
+        attempt_cols = {
+            str(row[1]) for row in db.execute("PRAGMA table_info(room_attempts)").fetchall()
+        }
+        if "score_adjustment_p100" not in attempt_cols:
+            db.execute(
+                "ALTER TABLE room_attempts "
+                "ADD COLUMN score_adjustment_p100 INTEGER NOT NULL DEFAULT 0"
+            )
+        if "adjustment_note" not in attempt_cols:
+            db.execute(
+                "ALTER TABLE room_attempts ADD COLUMN adjustment_note TEXT NOT NULL DEFAULT ''"
+            )
+        audio_cols = {
+            str(row[1]) for row in db.execute("PRAGMA table_info(attempt_audio_plays)").fetchall()
+        }
+        if "active_lease_id" not in audio_cols:
+            db.execute(
+                "ALTER TABLE attempt_audio_plays "
+                "ADD COLUMN active_lease_id TEXT NOT NULL DEFAULT ''"
+            )
+        if "active_lease_at" not in audio_cols:
+            db.execute(
+                "ALTER TABLE attempt_audio_plays "
+                "ADD COLUMN active_lease_at INTEGER NOT NULL DEFAULT 0"
+            )
+    except sqlite3.OperationalError as err:
+        if _is_readonly_sqlite_error(err):
+            return
+        raise
 
 
 def _begin_immediate(db: sqlite3.Connection) -> None:
@@ -320,24 +378,12 @@ def _parse_epoch_ms(value: int | float | str | None, *, field_name: str) -> int 
     raise HTTPException(422, f"Trường {field_name} không hợp lệ.")
 
 
-def _to_p100(value: Any) -> int | None:
+def _to_decimal(value: Any) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, float) and not math.isfinite(value):
         return None
-    try:
-        dec = Decimal(str(value).strip().replace(",", "."))
-    except (InvalidOperation, ValueError):
-        return None
-    if not dec.is_finite() or dec < Decimal("0"):
-        return None
-    return int((dec * Decimal("100")).to_integral_value())
-
-
-def _to_signed_p100(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, float) and not math.isfinite(value):
+    if not isinstance(value, (int, float, str, Decimal)):
         return None
     try:
         clean = (
@@ -349,9 +395,37 @@ def _to_signed_p100(value: Any) -> int | None:
         dec = Decimal(clean)
     except (InvalidOperation, ValueError):
         return None
-    if not dec.is_finite():
+    return dec if dec.is_finite() else None
+
+
+def _to_p100(value: Any) -> int | None:
+    dec = _to_decimal(value)
+    if dec is None or dec < Decimal("0"):
         return None
-    return int((dec * Decimal("100")).to_integral_value())
+    try:
+        return int((dec * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _to_signed_p100(value: Any) -> int | None:
+    dec = _to_decimal(value)
+    if dec is None:
+        return None
+    try:
+        return int((dec * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _q4_to_p100(value: Any) -> int | None:
+    dec = _to_decimal(value)
+    if dec is None or dec < Decimal("0"):
+        return None
+    try:
+        return int((dec * Decimal("25")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError):
+        return None
 
 
 def _apply_score_adjustment(
@@ -369,9 +443,9 @@ def _question_points_p100(question: dict[str, Any]) -> int:
         if parsed is not None:
             return parsed
     if question.get("pointsQ4") is not None:
-        raw_q4 = question["pointsQ4"]
-        if not isinstance(raw_q4, bool) and isinstance(raw_q4, (int, float)) and raw_q4 >= 0:
-            return round(float(raw_q4) * 25)
+        parsed_q4 = _q4_to_p100(question["pointsQ4"])
+        if parsed_q4 is not None:
+            return parsed_q4
     rubric = question.get("rubric")
     if isinstance(rubric, list) and rubric:
         total = 0
@@ -385,31 +459,90 @@ def _question_points_p100(question: dict[str, Any]) -> int:
                     total += p
                     has_any = True
             elif step.get("pointsQ4") is not None:
-                raw_sq4 = step["pointsQ4"]
-                if (
-                    not isinstance(raw_sq4, bool)
-                    and isinstance(raw_sq4, (int, float))
-                    and raw_sq4 >= 0
-                ):
-                    total += round(float(raw_sq4) * 25)
+                p_q4 = _q4_to_p100(step["pointsQ4"])
+                if p_q4 is not None:
+                    total += p_q4
                     has_any = True
         if has_any:
             return total
     return 100
 
 
+_QTYPE_ALIASES: dict[str, Literal["mcq", "truefalse", "short", "essay"]] = {
+    "mcq": "mcq",
+    "choice": "mcq",
+    "single_choice": "mcq",
+    "single choice": "mcq",
+    "singlechoice": "mcq",
+    "multiple_choice": "mcq",
+    "multiple-choice": "mcq",
+    "multiple choice": "mcq",
+    "multichoice": "mcq",
+    "trac_nghiem": "mcq",
+    "trac nghiem": "mcq",
+    "tracnghiem": "mcq",
+    "trắc nghiệm": "mcq",
+    "tn": "mcq",
+    "abcd": "mcq",
+    "nhiều lựa chọn": "mcq",
+    "nhieu lua chon": "mcq",
+    "truefalse": "truefalse",
+    "true_false": "truefalse",
+    "true-false": "truefalse",
+    "true false": "truefalse",
+    "tf": "truefalse",
+    "đúng sai": "truefalse",
+    "đúng/sai": "truefalse",
+    "đúng / sai": "truefalse",
+    "đúng - sai": "truefalse",
+    "đúng–sai": "truefalse",
+    "dung_sai": "truefalse",
+    "dungsai": "truefalse",
+    "dung sai": "truefalse",
+    "dung/sai": "truefalse",
+    "dung / sai": "truefalse",
+    "ds": "truefalse",
+    "short": "short",
+    "short_answer": "short",
+    "short-answer": "short",
+    "short answer": "short",
+    "shortanswer": "short",
+    "trả lời ngắn": "short",
+    "tra_loi_ngan": "short",
+    "traloingan": "short",
+    "tra loi ngan": "short",
+    "tln": "short",
+    "numeric": "short",
+    "fill": "short",
+    "essay": "essay",
+    "tu_luan": "essay",
+    "tuluan": "essay",
+    "tu luan": "essay",
+    "tự luận": "essay",
+    "tl": "essay",
+    "open": "essay",
+    "long": "essay",
+}
+
+
+def _strip_vi_accents_lower(text: str) -> str:
+    replaced = text.replace("đ", "d").replace("Đ", "d")
+    decomposed = unicodedata.normalize("NFD", replaced)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").casefold()
+
+
 def _normalize_qtype(raw_type: Any) -> Literal["mcq", "truefalse", "short", "essay"]:
-    val = str(raw_type or "mcq").strip().lower()
-    mapping: dict[str, Literal["mcq", "truefalse", "short", "essay"]] = {
-        "mcq": "mcq",
-        "multiple_choice": "mcq",
-        "truefalse": "truefalse",
-        "true_false": "truefalse",
-        "short": "short",
-        "short_answer": "short",
-        "essay": "essay",
-    }
-    return mapping.get(val, "mcq")
+    cleaned = unicodedata.normalize("NFC", str(raw_type or "")).strip()
+    if not cleaned:
+        return "mcq"
+    lowered = cleaned.casefold()
+    if lowered in _QTYPE_ALIASES:
+        return _QTYPE_ALIASES[lowered]
+    folded = " ".join(re.sub(r"[-–—−_/]+", " ", lowered).split())
+    if folded in _QTYPE_ALIASES:
+        return _QTYPE_ALIASES[folded]
+    unaccented = " ".join(re.sub(r"[-–—−_/]+", " ", _strip_vi_accents_lower(cleaned)).split())
+    return _QTYPE_ALIASES.get(unaccented, "mcq")
 
 
 def _normalize_audio_entry(audio: Any) -> dict[str, Any] | None:
@@ -426,20 +559,97 @@ def _normalize_audio_entry(audio: Any) -> dict[str, Any] | None:
     return copy_audio
 
 
+def _normalize_audio_field(raw_audio: Any) -> Any:
+    if isinstance(raw_audio, dict):
+        return _normalize_audio_entry(raw_audio)
+    if isinstance(raw_audio, list):
+        return [
+            _normalize_audio_entry(item) if isinstance(item, dict) else item for item in raw_audio
+        ]
+    return raw_audio
+
+
+_COMMON_SENTINEL = "__MACH_COMMON_CHOICE_GROUP__"
+
+
+def _clean_choice_group(raw: Any) -> str:
+    if raw is None or isinstance(raw, bool):
+        return ""
+    cleaned = " ".join(unicodedata.normalize("NFC", str(raw)).split())
+    if not cleaned or cleaned.casefold() in _COMMON_CHOICE_GROUPS:
+        return ""
+    return cleaned
+
+
 def _question_choice_group(question: dict[str, Any]) -> str:
-    return str(question.get("choiceGroup") or question.get("track") or "").strip()
+    raw = question.get("choiceGroup")
+    if raw is not None and str(raw).strip():
+        return _clean_choice_group(raw)
+    return _clean_choice_group(question.get("track"))
+
+
+def _resolve_exam_choice_groups(questions: list[dict[str, Any]], matrix: Any = None) -> list[str]:
+    """Suy nhánh qua exam_choice_groups, chuẩn NFC/khoảng trắng và khử trùng casefold."""
+    q_copies: list[dict[str, Any]] = []
+    for q in questions:
+        if not isinstance(q, dict):
+            q_copies.append({})
+            continue
+        qc = dict(q)
+        raw_grp = q.get("choiceGroup")
+        if raw_grp is None or not str(raw_grp).strip():
+            raw_grp = q.get("track")
+        if raw_grp is not None and str(raw_grp).strip():
+            cleaned = _clean_choice_group(raw_grp)
+            qc["choiceGroup"] = cleaned if cleaned else _COMMON_SENTINEL
+        else:
+            qc.pop("choiceGroup", None)
+        qc.pop("track", None)
+        q_copies.append(qc)
+
+    m_copies: list[dict[str, Any]] | None = None
+    if isinstance(matrix, list):
+        m_copies = []
+        for row in matrix:
+            if not isinstance(row, dict):
+                continue
+            rc = dict(row)
+            raw_rgrp = row.get("choiceGroup")
+            if raw_rgrp is None or not str(raw_rgrp).strip():
+                raw_rgrp = row.get("track")
+            cleaned_r = _clean_choice_group(raw_rgrp)
+            rc["choiceGroup"] = cleaned_r if cleaned_r else _COMMON_SENTINEL
+            rc.pop("track", None)
+            m_copies.append(rc)
+
+    raw_resolved = exam_choice_groups(q_copies, m_copies)
+    canonical_by_fold: dict[str, str] = {}
+    out: list[str] = []
+    for item in raw_resolved:
+        if item == _COMMON_SENTINEL:
+            out.append("")
+            continue
+        cleaned = _clean_choice_group(item)
+        if not cleaned:
+            out.append("")
+            continue
+        canonical = canonical_by_fold.setdefault(cleaned.casefold(), cleaned)
+        out.append(canonical)
+    return out
 
 
 def _extract_choice_groups(exam_snapshot: dict[str, Any]) -> list[str]:
     groups: list[str] = []
-    seen: set[str] = set()
+    seen_fold: set[str] = set()
     for q in exam_snapshot.get("questions") or []:
         if not isinstance(q, dict):
             continue
         grp = _question_choice_group(q)
-        if grp and grp not in seen:
-            seen.add(grp)
-            groups.append(grp)
+        if grp:
+            fold = grp.casefold()
+            if fold not in seen_fold:
+                seen_fold.add(fold)
+                groups.append(grp)
     return groups
 
 
@@ -454,9 +664,26 @@ def _snapshot_exam_for_room(exam: dict[str, Any]) -> tuple[dict[str, Any], int]:
     for transient in ("undo", "redo", "history", "chat", "aiConfig", "apiKey", "secret", "token"):
         snap.pop(transient, None)
 
+    if isinstance(snap.get("matrix"), list):
+        cleaned_matrix: list[Any] = []
+        for row in snap["matrix"]:
+            if isinstance(row, dict):
+                rc = dict(row)
+                raw_rgrp = rc.get("choiceGroup")
+                if raw_rgrp is None or not str(raw_rgrp).strip():
+                    raw_rgrp = rc.get("track")
+                cleaned_r = _clean_choice_group(raw_rgrp)
+                if cleaned_r:
+                    rc["choiceGroup"] = cleaned_r
+                else:
+                    rc.pop("choiceGroup", None)
+                rc.pop("track", None)
+                cleaned_matrix.append(rc)
+            else:
+                cleaned_matrix.append(row)
+        snap["matrix"] = cleaned_matrix
+
     questions: list[dict[str, Any]] = []
-    common_p100 = 0
-    track_totals_p100: dict[str, int] = {}
     for idx, raw_q in enumerate(raw_questions, 1):
         if not isinstance(raw_q, dict):
             raise HTTPException(422, f"Câu {idx} không hợp lệ.")
@@ -465,15 +692,27 @@ def _snapshot_exam_for_room(exam: dict[str, Any]) -> tuple[dict[str, Any], int]:
         q["type"] = _normalize_qtype(q.get("type"))
         if isinstance(q.get("audio"), dict):
             q["audio"] = _normalize_audio_entry(q["audio"])
+        if isinstance(q.get("passageAudio"), (dict, list)):
+            q["passageAudio"] = _normalize_audio_field(q["passageAudio"])
         p100 = _question_points_p100(q)
         q["_maxPointsP100"] = p100
-        grp = _question_choice_group(q)
+        questions.append(q)
+
+    resolved_groups = _resolve_exam_choice_groups(questions, snap.get("matrix"))
+    common_p100 = 0
+    track_totals_p100: dict[str, int] = {}
+    for q, grp in zip(questions, resolved_groups, strict=True):
+        p100 = int(q["_maxPointsP100"])
         if grp:
             q["choiceGroup"] = grp
-            track_totals_p100[grp] = track_totals_p100.get(grp, 0) + p100
+            q.pop("track", None)
+            grp_fold = grp.casefold()
+            track_totals_p100[grp_fold] = track_totals_p100.get(grp_fold, 0) + p100
         else:
+            q.pop("choiceGroup", None)
+            q.pop("track", None)
             common_p100 += p100
-        questions.append(q)
+
     snap["questions"] = questions
     total_p100 = common_p100 + (max(track_totals_p100.values()) if track_totals_p100 else 0)
 
@@ -483,14 +722,23 @@ def _snapshot_exam_for_room(exam: dict[str, Any]) -> tuple[dict[str, Any], int]:
     raw_passages = snap.get("passages")
     if isinstance(raw_passages, list):
         for p in raw_passages:
-            if isinstance(p, dict) and isinstance(p.get("audio"), dict):
-                p["audio"] = _normalize_audio_entry(p["audio"])
+            if isinstance(p, dict):
+                if isinstance(p.get("audio"), dict):
+                    p["audio"] = _normalize_audio_entry(p["audio"])
+                if isinstance(p.get("passageAudio"), (dict, list)):
+                    p["passageAudio"] = _normalize_audio_field(p["passageAudio"])
     elif isinstance(raw_passages, dict):
         for p in raw_passages.values():
-            if isinstance(p, dict) and isinstance(p.get("audio"), dict):
-                p["audio"] = _normalize_audio_entry(p["audio"])
+            if isinstance(p, dict):
+                if isinstance(p.get("audio"), dict):
+                    p["audio"] = _normalize_audio_entry(p["audio"])
+                if isinstance(p.get("passageAudio"), (dict, list)):
+                    p["passageAudio"] = _normalize_audio_field(p["passageAudio"])
 
-    encoded = json.dumps(snap, ensure_ascii=False, allow_nan=False)
+    try:
+        encoded = json.dumps(snap, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        raise HTTPException(422, "Đề thi chứa giá trị số không hợp lệ (NaN/Infinity).") from None
     if len(encoded.encode("utf-8")) > MAX_SNAPSHOT_BYTES:
         raise HTTPException(413, "Kích thước đề thi vượt giới hạn tạo phòng.")
     return snap, total_p100
@@ -498,17 +746,24 @@ def _snapshot_exam_for_room(exam: dict[str, Any]) -> tuple[dict[str, Any], int]:
 
 def _collect_audio_entries(exam_snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
-    if isinstance(exam_snapshot.get("audio"), dict):
-        aud = exam_snapshot["audio"]
-        fid = str(aud.get("fileId") or "").strip()
-        if fid:
-            found[fid] = aud
-    for q in exam_snapshot.get("questions") or []:
-        if isinstance(q, dict) and isinstance(q.get("audio"), dict):
-            aud = q["audio"]
-            fid = str(aud.get("fileId") or "").strip()
+
+    def _add_audio(raw_audio: Any) -> None:
+        if isinstance(raw_audio, dict):
+            fid = str(raw_audio.get("fileId") or "").strip()
             if fid:
-                found[fid] = aud
+                found[fid] = raw_audio
+        elif isinstance(raw_audio, list):
+            for item in raw_audio:
+                if isinstance(item, dict):
+                    fid = str(item.get("fileId") or "").strip()
+                    if fid:
+                        found[fid] = item
+
+    _add_audio(exam_snapshot.get("audio"))
+    for q in exam_snapshot.get("questions") or []:
+        if isinstance(q, dict):
+            _add_audio(q.get("audio"))
+            _add_audio(q.get("passageAudio"))
     raw_passages = exam_snapshot.get("passages")
     passage_items = (
         raw_passages
@@ -518,11 +773,9 @@ def _collect_audio_entries(exam_snapshot: dict[str, Any]) -> dict[str, dict[str,
         else []
     )
     for p in passage_items:
-        if isinstance(p, dict) and isinstance(p.get("audio"), dict):
-            aud = p["audio"]
-            fid = str(aud.get("fileId") or "").strip()
-            if fid:
-                found[fid] = aud
+        if isinstance(p, dict):
+            _add_audio(p.get("audio"))
+            _add_audio(p.get("passageAudio"))
     return found
 
 
@@ -535,11 +788,18 @@ def _build_student_delivery(
     variant_config: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Tạo đề biến thể an toàn cho 1 lượt làm bài, giữ delivery_map và xóa sạch đáp án."""
-    questions = exam_snapshot["questions"]
-    orig_by_id = {q["id"]: q for q in questions}
-    choice_groups = exam_choice_groups(questions, exam_snapshot.get("matrix"))
-    group_by_id = {q["id"]: grp for q, grp in zip(questions, choice_groups, strict=True)}
     variant_exam = deepcopy(exam_snapshot)
+    questions = variant_exam["questions"]
+    choice_groups = _resolve_exam_choice_groups(questions, variant_exam.get("matrix"))
+    for q, grp in zip(questions, choice_groups, strict=True):
+        if grp:
+            q["choiceGroup"] = grp
+            q.pop("track", None)
+        else:
+            q.pop("choiceGroup", None)
+            q.pop("track", None)
+    orig_by_id = {q["id"]: q for q in questions}
+    group_by_id = {q["id"]: grp for q, grp in zip(questions, choice_groups, strict=True)}
     variant_code = str(101 + variant_offset)
 
     explicit_sections = variant_config.get("sections") if isinstance(variant_config, dict) else None
@@ -649,6 +909,16 @@ def _build_student_delivery(
                 updated_qs.append(q)
         variant_exam["questions"] = updated_qs
 
+    for q in variant_exam["questions"]:
+        qid = str(q.get("id") or "")
+        grp = group_by_id.get(qid, _question_choice_group(q))
+        if grp:
+            q["choiceGroup"] = grp
+            q.pop("track", None)
+        else:
+            q.pop("choiceGroup", None)
+            q.pop("track", None)
+
     question_order: list[str] = []
     option_order: dict[str, list[int]] = {}
     for q in variant_exam["questions"]:
@@ -685,6 +955,14 @@ def _scrub_audio_dict(audio: Any) -> dict[str, Any] | None:
     return cleaned
 
 
+def _scrub_audio_field(raw_audio: Any) -> Any:
+    if isinstance(raw_audio, dict):
+        return _scrub_audio_dict(raw_audio)
+    if isinstance(raw_audio, list):
+        return [_scrub_audio_dict(item) if isinstance(item, dict) else item for item in raw_audio]
+    return raw_audio
+
+
 def _scrub_student_exam(exam: dict[str, Any]) -> None:
     """Xóa mọi trường nội bộ của giáo viên hoặc dữ liệu âm thanh thô khỏi bản gửi học sinh."""
     for extra_key in (
@@ -718,6 +996,16 @@ def _scrub_student_exam(exam: dict[str, Any]) -> None:
         "studio",
         "studioArtifacts",
         "draftQuiz",
+        "answerReview",
+        "optionMarks",
+        "sourceCitation",
+        "generatorFamily",
+        "assistantSources",
+        "assistantSourcePages",
+        "strictTeacherOnly",
+        "notebookNotes",
+        "sourceNotes",
+        "exportHistory",
     ):
         exam.pop(extra_key, None)
 
@@ -728,6 +1016,13 @@ def _scrub_student_exam(exam: dict[str, Any]) -> None:
             q["dataLinked"] = True
         q["answer"] = None
         q["answerKnown"] = False
+        grp = _question_choice_group(q)
+        if grp:
+            q["choiceGroup"] = grp
+            q.pop("track", None)
+        else:
+            q.pop("choiceGroup", None)
+            q.pop("track", None)
         for secret_q_key in (
             "source",
             "rule",
@@ -755,13 +1050,27 @@ def _scrub_student_exam(exam: dict[str, Any]) -> None:
             "draftWarnings",
             "isDraft",
             "aiNotes",
+            "answerReview",
+            "optionMarks",
+            "sourceCitation",
+            "generatorFamily",
+            "assistantSources",
+            "assistantSourcePages",
+            "strictTeacherOnly",
+            "notebookNotes",
+            "sourceNotes",
+            "exportHistory",
         ):
             q.pop(secret_q_key, None)
         p100 = q.pop("_maxPointsP100", None)
-        if p100 is not None and "points" not in q and "pointsQ4" not in q:
+        if p100 is None and q.get("points") is None and q.get("pointsQ4") is not None:
+            p100 = _question_points_p100(q)
+        if p100 is not None and q.get("points") is None:
             q["points"] = round(p100 / 100.0, 2)
         if isinstance(q.get("audio"), dict):
             q["audio"] = _scrub_audio_dict(q["audio"])
+        if isinstance(q.get("passageAudio"), (dict, list)):
+            q["passageAudio"] = _scrub_audio_field(q["passageAudio"])
 
     if isinstance(exam.get("audio"), dict):
         exam["audio"] = _scrub_audio_dict(exam["audio"])
@@ -769,12 +1078,18 @@ def _scrub_student_exam(exam: dict[str, Any]) -> None:
     raw_passages = exam.get("passages")
     if isinstance(raw_passages, list):
         for p in raw_passages:
-            if isinstance(p, dict) and isinstance(p.get("audio"), dict):
-                p["audio"] = _scrub_audio_dict(p["audio"])
+            if isinstance(p, dict):
+                if isinstance(p.get("audio"), dict):
+                    p["audio"] = _scrub_audio_dict(p["audio"])
+                if isinstance(p.get("passageAudio"), (dict, list)):
+                    p["passageAudio"] = _scrub_audio_field(p["passageAudio"])
     elif isinstance(raw_passages, dict):
         for p in raw_passages.values():
-            if isinstance(p, dict) and isinstance(p.get("audio"), dict):
-                p["audio"] = _scrub_audio_dict(p["audio"])
+            if isinstance(p, dict):
+                if isinstance(p.get("audio"), dict):
+                    p["audio"] = _scrub_audio_dict(p["audio"])
+                if isinstance(p.get("passageAudio"), (dict, list)):
+                    p["passageAudio"] = _scrub_audio_field(p["passageAudio"])
 
 
 def _attach_audio_play_counts(
@@ -785,6 +1100,10 @@ def _attach_audio_play_counts(
     audio_summary: dict[str, dict[str, Any]] = {}
 
     def enrich(aud: Any) -> None:
+        if isinstance(aud, list):
+            for item in aud:
+                enrich(item)
+            return
         if not isinstance(aud, dict):
             return
         fid = str(aud.get("fileId") or "").strip()
@@ -814,6 +1133,7 @@ def _attach_audio_play_counts(
     for q in exam.get("questions") or []:
         if isinstance(q, dict):
             enrich(q.get("audio"))
+            enrich(q.get("passageAudio"))
     enrich(exam.get("audio"))
 
     raw_passages = exam.get("passages")
@@ -827,6 +1147,7 @@ def _attach_audio_play_counts(
     for p in passage_items:
         if isinstance(p, dict):
             enrich(p.get("audio"))
+            enrich(p.get("passageAudio"))
     return audio_summary
 
 
@@ -865,7 +1186,7 @@ def _parse_truefalse_key(question: dict[str, Any]) -> tuple[bool, bool, bool, bo
 
 
 _SHORT_DECIMAL_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
-_SHORT_LATEX_FRACTION_RE = re.compile(r"([+-]?)\s*\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
+_SHORT_LATEX_FRACTION_RE = re.compile(r"([+-]?)\s*\\(?:[dt]?frac)\s*\{([^{}]+)\}\s*\{([^{}]+)\}")
 _MAX_SHORT_NUMERIC_LEN = 32
 
 
@@ -877,10 +1198,15 @@ def _parse_short_decimal(text: str) -> Fraction | None:
     normalized = _normalize_short_raw(text)
     if not normalized or len(normalized) > _MAX_SHORT_NUMERIC_LEN:
         return None
-    for delimiter in ("$$", "$"):
-        if normalized.startswith(delimiter) and normalized.endswith(delimiter):
-            normalized = normalized[len(delimiter) : -len(delimiter)].strip()
+    for left_delim, right_delim in (("$$", "$$"), ("$", "$"), ("\\[", "\\]"), ("\\(", "\\)")):
+        if (
+            len(normalized) >= len(left_delim) + len(right_delim)
+            and normalized.startswith(left_delim)
+            and normalized.endswith(right_delim)
+        ):
+            normalized = normalized[len(left_delim) : -len(right_delim)].strip()
             break
+    normalized = normalized.replace("{,}", ",")
     unit = 1
     if normalized.endswith("%"):
         normalized = normalized[:-1].removesuffix("\\").rstrip()
@@ -921,19 +1247,80 @@ def _parse_short_decimal(text: str) -> Fraction | None:
         return None
 
 
+_NONFINITE_SHORT_LITERALS = frozenset(
+    {"nan", "+nan", "-nan", "inf", "+inf", "-inf", "infinity", "+infinity", "-infinity"}
+)
+
+
+def _is_nonfinite_short_literal(text: str) -> bool:
+    return unicodedata.normalize("NFC", text).strip().casefold() in _NONFINITE_SHORT_LITERALS
+
+
+def _extract_short_key(question: Mapping[str, Any]) -> str | None:
+    """Trích xuất khóa trả lời ngắn; bỏ qua answerKnown=False, answer=0 chưa xác nhận, NaN/Inf."""
+    if question.get("answerKnown") is False:
+        return None
+    raw_text = question.get("answerText")
+    if isinstance(raw_text, str):
+        clean_text = unicodedata.normalize("NFC", raw_text).strip()
+        if clean_text and not _is_nonfinite_short_literal(clean_text):
+            return clean_text
+        if clean_text:
+            return None
+    elif isinstance(raw_text, (int, float)) and not isinstance(raw_text, bool):
+        if not math.isfinite(float(raw_text)):
+            return None
+        return str(raw_text)
+
+    ans = question.get("answer")
+    if isinstance(ans, str):
+        clean_ans = unicodedata.normalize("NFC", ans).strip()
+        if clean_ans and not _is_nonfinite_short_literal(clean_ans):
+            return clean_ans
+        if clean_ans:
+            return None
+    elif isinstance(ans, (int, float)) and not isinstance(ans, bool):
+        if not math.isfinite(float(ans)):
+            return None
+        if type(ans) is int and ans == 0 and question.get("answerKnown") is not True:
+            return None
+        return str(ans)
+
+    try:
+        fallback = saved_answer(dict(question))
+    except AIError:
+        return None
+    if fallback is None:
+        return None
+    if isinstance(fallback, (int, float)) and not isinstance(fallback, bool):
+        if not math.isfinite(float(fallback)):
+            return None
+        return str(fallback)
+    if isinstance(fallback, str):
+        clean_fb = unicodedata.normalize("NFC", fallback).strip()
+        if not clean_fb or _is_nonfinite_short_literal(clean_fb):
+            return None
+        return clean_fb
+    return None
+
+
 def _short_matches(student_raw: Any, key_raw: Any) -> bool:
     if not isinstance(student_raw, str):
         if isinstance(student_raw, (int, float)) and not isinstance(student_raw, bool):
+            if not math.isfinite(float(student_raw)):
+                return False
             student_str = str(student_raw)
         else:
             return False
     else:
         student_str = student_raw
     s_norm = _normalize_short_raw(student_str)
-    if not s_norm:
+    if not s_norm or _is_nonfinite_short_literal(s_norm):
         return False
 
     if isinstance(key_raw, (int, float)) and not isinstance(key_raw, bool):
+        if not math.isfinite(float(key_raw)):
+            return False
         key_str = str(key_raw)
     elif isinstance(key_raw, str):
         key_str = key_raw
@@ -949,6 +1336,8 @@ def _short_matches(student_raw: Any, key_raw: Any) -> bool:
 
     for cand in candidates:
         k_norm = _normalize_short_raw(cand)
+        if _is_nonfinite_short_literal(k_norm):
+            continue
         k_num = _parse_short_decimal(k_norm)
         if s_num is not None and k_num is not None:
             if s_num == k_num:
@@ -1010,15 +1399,12 @@ def grade_question_response(
     # short
     if isinstance(student_response, dict):
         student_response = student_response.get("answerText", student_response.get("answer"))
-    key_raw = orig_question.get("answerText")
-    if key_raw is None or (isinstance(key_raw, str) and not key_raw.strip()):
-        key_raw = orig_question.get("answer")
-    if key_raw is None:
-        key_raw = saved_answer(orig_question)
+    key_raw = _extract_short_key(orig_question)
     return 1, (max_points_p100 if _short_matches(student_response, key_raw) else 0)
 
 
 def _is_student_response_answered(qtype: str, response_val: Any) -> bool:
+    qtype = _normalize_qtype(qtype)
     if response_val is None:
         return False
     if qtype == "mcq":
@@ -1038,7 +1424,7 @@ def _is_student_response_answered(qtype: str, response_val: Any) -> bool:
             "answerText", response_val.get("text", response_val.get("answer"))
         )
     if isinstance(response_val, (int, float)) and not isinstance(response_val, bool):
-        return True
+        return math.isfinite(float(response_val))
     return isinstance(response_val, str) and bool(response_val.strip())
 
 
@@ -1048,14 +1434,16 @@ def _summarize_attempt_scores(
 ) -> dict[str, Any]:
     """Tính điểm hiệu lực và trạng thái chấm bài, hỗ trợ đề có nhánh tự chọn (choiceGroup)."""
     groups: list[str] = []
-    seen_groups: set[str] = set()
+    canonical_by_fold: dict[str, str] = {}
     for q in orig_questions:
         if not isinstance(q, dict):
             continue
         grp = _question_choice_group(q)
-        if grp and grp not in seen_groups:
-            seen_groups.add(grp)
-            groups.append(grp)
+        if grp:
+            fold = grp.casefold()
+            if fold not in canonical_by_fold:
+                canonical_by_fold[fold] = grp
+                groups.append(grp)
 
     common_auto = 0
     common_manual = 0
@@ -1081,7 +1469,8 @@ def _summarize_attempt_scores(
         qid = str(q.get("id") or "")
         qtype = _normalize_qtype(q.get("type"))
         max_p100 = int(q.get("_maxPointsP100", _question_points_p100(q)))
-        grp = _question_choice_group(q)
+        raw_grp = _question_choice_group(q)
+        grp = canonical_by_fold.get(raw_grp.casefold(), raw_grp) if raw_grp else ""
         row_data = answer_data_by_qid.get(qid)
         if row_data is not None:
             qtype = row_data[0] or qtype
@@ -1175,8 +1564,8 @@ def _summarize_attempt_scores(
             for q in orig_questions
             if isinstance(q, dict)
             and _normalize_qtype(q.get("type")) == "essay"
-            and (g := _question_choice_group(q))
-            and g != chosen_track
+            and (raw_g := _question_choice_group(q))
+            and (g := canonical_by_fold.get(raw_g.casefold(), raw_g)) != chosen_track
             and g in attempted
             and (
                 (r_data := answer_data_by_qid.get(str(q.get("id") or ""))) is not None
@@ -1328,9 +1717,13 @@ def _validate_student_answer_value(qtype: str, value: Any, option_count: int) ->
         return cleaned
     if qtype == "short":
         if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if not math.isfinite(float(value)):
+                raise HTTPException(422, "Câu trả lời ngắn phải là số hữu hạn hợp lệ.")
             value = str(value)
         if not isinstance(value, str):
             raise HTTPException(422, "Câu trả lời ngắn phải là văn bản.")
+        if _is_nonfinite_short_literal(value):
+            raise HTTPException(422, "Câu trả lời ngắn phải là số hữu hạn hợp lệ.")
         if len(value) > MAX_SHORT_CHARS:
             raise HTTPException(422, f"Đáp án trả lời ngắn tối đa {MAX_SHORT_CHARS} ký tự.")
         return value
@@ -1927,6 +2320,17 @@ def _safe_math_truncate(text: str, limit: int = 160) -> str:
     i = 0
     n = len(text)
     while i < n:
+        if open_delim is None:
+            if text.startswith("```", i):
+                end_fence = text.find("```", i + 3)
+                if end_fence != -1:
+                    i = end_fence + 3
+                    continue
+            if text[i] == "`":
+                end_bt = text.find("`", i + 1)
+                if end_bt != -1 and "\n" not in text[i + 1 : end_bt]:
+                    i = end_bt + 1
+                    continue
         if text[i] == "$" and _is_unescaped_dollar(text, i):
             if open_delim is None:
                 if i + 1 < n and text[i + 1] == "$":
@@ -1966,6 +2370,202 @@ def _safe_math_truncate(text: str, limit: int = 160) -> str:
         return text[:unclosed_start].rstrip()
 
     return text[:limit]
+
+
+def _rich_doc_plain_text(node: Any, depth: int = 0) -> str:
+    """Trích xuất văn bản thuần từ cây TipTap richDoc (khớp semantics documentPlain)."""
+    if not isinstance(node, dict) or depth > 64:
+        return ""
+    kind = node.get("type")
+    if kind == "text":
+        text = node.get("text")
+        return text if isinstance(text, str) else ""
+    if kind == "mathInline":
+        attrs = node.get("attrs")
+        if isinstance(attrs, dict):
+            latex = str(attrs.get("latex") or "")
+            if latex.strip():
+                return f"$${latex}$$" if attrs.get("display") else f"${latex}$"
+        return ""
+    if kind == "hardBreak":
+        return "\n"
+    if kind in ("image", "horizontalRule"):
+        return ""
+    children = node.get("content")
+    if not isinstance(children, list):
+        return ""
+    parts = [_rich_doc_plain_text(child, depth + 1) for child in children]
+    if kind == "codeBlock":
+        return "".join(parts)
+    if kind == "tableRow":
+        return " | ".join(parts)
+    if kind in (
+        "doc",
+        "blockquote",
+        "listItem",
+        "bulletList",
+        "orderedList",
+        "table",
+        "tableCell",
+        "tableHeader",
+    ):
+        return "\n".join(parts)
+    return "".join(parts)
+
+
+def _question_display_stem(question: Mapping[str, Any]) -> str:
+    raw_stem = question.get("stem")
+    if isinstance(raw_stem, str) and raw_stem.strip():
+        return raw_stem
+    rich_doc = question.get("richDoc")
+    if isinstance(rich_doc, dict):
+        plain = _rich_doc_plain_text(rich_doc).strip()
+        if plain:
+            return plain
+    return str(raw_stem or "")
+
+
+def _norm_student_identity(value: Any) -> str:
+    if value is None:
+        return ""
+    return " ".join(unicodedata.normalize("NFC", str(value)).split()).casefold()
+
+
+def _validate_qr_base_url(raw_base: str | None) -> str | None:
+    if not raw_base or not isinstance(raw_base, str):
+        return None
+    candidate = raw_base.strip()
+    if not candidate or any(ch.isspace() or ch in "<>\"'\\" for ch in candidate):
+        return None
+    if "?" in candidate or "#" in candidate:
+        return None
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
+        return None
+    if not parsed.hostname:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    if parsed.query or parsed.fragment:
+        return None
+    if parsed.path not in ("", "/"):
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    host = parsed.hostname
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = f"{host}:{port}" if port is not None else host
+    return f"{scheme}://{netloc}"
+
+
+def _truncate_event_detail_json(detail: Any, max_len: int = 2000) -> str:
+    payload = detail if isinstance(detail, dict) else {}
+    try:
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Chi tiết sự kiện không hợp lệ.") from None
+    if len(encoded) <= max_len:
+        return encoded
+    trimmed: dict[str, Any] = {}
+    for key, val in payload.items():
+        s_key = str(key)[:80]
+        if isinstance(val, str):
+            trimmed[s_key] = val[:200]
+        elif isinstance(val, (int, float, bool)) or val is None:
+            trimmed[s_key] = val
+        else:
+            trimmed[s_key] = str(val)[:200]
+        candidate = json.dumps(
+            {**trimmed, "_truncated": True, "_originalLength": len(encoded)},
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        if len(candidate) > max_len:
+            trimmed.pop(s_key, None)
+            break
+    summary = json.dumps(
+        {**trimmed, "_truncated": True, "_originalLength": len(encoded)},
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    if len(summary) <= max_len:
+        return summary
+    return json.dumps({"_truncated": True, "_originalLength": len(encoded)})
+
+
+def _room_body_limit_bytes(method: str, path: str) -> int | None:
+    if method in {"GET", "HEAD", "OPTIONS"}:
+        return None
+    if path != "/api/rooms" and not path.startswith("/api/rooms/"):
+        return None
+    if (
+        path.endswith("/join")
+        or path.endswith("/events")
+        or path.endswith("/ack")
+        or path.endswith("/lock")
+        or "/grades/" in path
+        or path.endswith("/adjustment")
+    ):
+        return _SMALL_ROOM_BODY_LIMIT
+    if (
+        path.endswith("/answers")
+        or path.endswith("/submit")
+        or path.endswith("/regrade")
+        or path == "/api/rooms"
+        or re.fullmatch(r"/api/rooms/[^/]+", path) is not None
+    ):
+        return _LARGE_ROOM_BODY_LIMIT
+    return _SMALL_ROOM_BODY_LIMIT
+
+
+async def _enforce_room_body_limit(request: Request, max_bytes: int) -> Response | None:
+    raw_len = request.headers.get("content-length")
+    if raw_len is not None:
+        stripped = raw_len.strip()
+        if not stripped.isdigit() or int(stripped) > max_bytes:
+            return JSONResponse(
+                {
+                    "error": "Nội dung gửi lên vượt giới hạn cho phép.",
+                    "code": "payload_too_large",
+                },
+                status_code=413,
+            )
+    cached = getattr(request, "_body", None)
+    if cached is not None:
+        if len(cached) > max_bytes:
+            return JSONResponse(
+                {
+                    "error": "Nội dung gửi lên vượt giới hạn cho phép.",
+                    "code": "payload_too_large",
+                },
+                status_code=413,
+            )
+        return None
+    total = 0
+    chunks: list[bytes] = []
+    try:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > max_bytes:
+                return JSONResponse(
+                    {
+                        "error": "Nội dung gửi lên vượt giới hạn cho phép.",
+                        "code": "payload_too_large",
+                    },
+                    status_code=413,
+                )
+            chunks.append(chunk)
+    except ClientDisconnect:
+        return Response(status_code=499)
+    request._body = b"".join(chunks)
+    return None
 
 
 def _validate_room_exam_ready(snap: dict[str, Any]) -> dict[str, Any]:
@@ -2188,9 +2788,26 @@ def install_exam_rooms(
 
         app.add_exception_handler(AIError, _ai_error)
 
+    if not getattr(app.state, "_exam_rooms_size_middleware", False):
+        app.state._exam_rooms_size_middleware = True
+
+        @app.middleware("http")
+        async def _rooms_request_size_limit(request: Request, call_next):
+            limit = _room_body_limit_bytes(request.method, request.url.path)
+            if limit is not None:
+                size_err = await _enforce_room_body_limit(request, limit)
+                if size_err is not None:
+                    return size_err
+            return await call_next(request)
+
     with connect() as db:
-        db.execute("PRAGMA journal_mode=WAL")
-        _ensure_schema(db)
+        if not _schema_ready(db):
+            try:
+                db.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError as err:
+                if not _is_readonly_sqlite_error(err):
+                    raise
+            _ensure_schema(db)
 
     def _require_owner(request: Request) -> str:
         uid = owner_resolver(request)
@@ -2250,11 +2867,24 @@ def install_exam_rooms(
                 """,
                 (expires_at, auto_s, manual_s, total_s, g_status, attempt_row[0]),
             )
-            db.execute(
-                "INSERT INTO attempt_events (attempt_id, event_type, detail_json, created_at) "
-                "VALUES (?, 'submit', ?, ?)",
-                (attempt_id := attempt_row[0], '{"autoSubmit":true,"reason":"expired"}', now_ms),
+            event_cnt = int(
+                db.execute(
+                    "SELECT COUNT(*) FROM attempt_events WHERE attempt_id = ?",
+                    (attempt_row[0],),
+                ).fetchone()[0]
             )
+            if event_cnt < MAX_EVENTS_PER_ATTEMPT:
+                db.execute(
+                    "INSERT INTO attempt_events (attempt_id, event_type, detail_json, created_at) "
+                    "VALUES (?, 'submit', ?, ?)",
+                    (
+                        attempt_id := attempt_row[0],
+                        '{"autoSubmit":true,"reason":"expired"}',
+                        now_ms,
+                    ),
+                )
+            else:
+                attempt_id = attempt_row[0]
             refreshed = db.execute(
                 f"SELECT {_ATTEMPT_PUBLIC_COLS} FROM room_attempts WHERE id = ?",
                 (attempt_id,),
@@ -2262,6 +2892,27 @@ def install_exam_rooms(
             assert refreshed is not None
             return refreshed
         return attempt_row
+
+    def _sync_expired_room_attempts(
+        db: sqlite3.Connection, room_row: tuple[Any, ...], now_ms: int
+    ) -> None:
+        if not _table_exists(db, "room_attempts"):
+            return
+        overdue = db.execute(
+            "SELECT 1 FROM room_attempts WHERE room_id = ? "
+            "AND status = 'in_progress' AND expires_at IS NOT NULL AND expires_at < ? LIMIT 1",
+            (room_row[0], now_ms),
+        ).fetchone()
+        if overdue is None:
+            return
+        _begin_immediate(db)
+        overdue_rows = db.execute(
+            f"SELECT {_ATTEMPT_PUBLIC_COLS} FROM room_attempts WHERE room_id = ? "
+            "AND status = 'in_progress' AND expires_at IS NOT NULL AND expires_at < ?",
+            (room_row[0], now_ms),
+        ).fetchall()
+        for raw_a in overdue_rows:
+            _expire_attempt_if_needed(db, raw_a, room_row, now_ms)
 
     def _require_attempt(
         db: sqlite3.Connection,
@@ -2297,19 +2948,23 @@ def install_exam_rooms(
         room_id = room_row[0]
         snap = json.loads(room_row[23])
         total_points_p100 = int(room_row[24])
-        attempts = db.execute(
-            """
-            SELECT id, student_name, student_code, student_class, status,
-                   auto_score_p100, manual_score_p100, total_score_p100,
-                   grading_status, tab_switch_count, fullscreen_exit_count,
-                   started_at, submitted_at, variant_code, attempt_no,
-                   score_adjustment_p100, adjustment_note
-            FROM room_attempts
-            WHERE room_id = ?
-            ORDER BY started_at ASC
-            """,
-            (room_id,),
-        ).fetchall()
+        attempts: list[tuple[Any, ...]] = (
+            db.execute(
+                """
+                SELECT id, student_name, student_code, student_class, status,
+                       auto_score_p100, manual_score_p100, total_score_p100,
+                       grading_status, tab_switch_count, fullscreen_exit_count,
+                       started_at, submitted_at, variant_code, attempt_no,
+                       score_adjustment_p100, adjustment_note
+                FROM room_attempts
+                WHERE room_id = ?
+                ORDER BY started_at ASC
+                """,
+                (room_id,),
+            ).fetchall()
+            if _table_exists(db, "room_attempts")
+            else []
+        )
 
         finalized = [a for a in attempts if a[4] != "in_progress"]
         # Chỉ đưa bài đã chấm đủ vào thống kê chính thức
@@ -2356,25 +3011,59 @@ def install_exam_rooms(
                     break
 
         finalized_ids = {a[0] for a in finalized}
-        answer_rows = db.execute(
-            """
-            SELECT attempt_id, question_id, response_json, earned_points_p100
-            FROM attempt_answers
-            WHERE attempt_id IN (SELECT id FROM room_attempts WHERE room_id = ?)
-            """,
-            (room_id,),
-        ).fetchall()
+        answer_rows = (
+            db.execute(
+                """
+                SELECT attempt_id, question_id, question_type, max_points_p100,
+                       response_json, is_auto_graded, earned_points_p100
+                FROM attempt_answers
+                WHERE attempt_id IN (SELECT id FROM room_attempts WHERE room_id = ?)
+                """,
+                (room_id,),
+            ).fetchall()
+            if (_table_exists(db, "attempt_answers") and _table_exists(db, "room_attempts"))
+            else []
+        )
+        orig_questions = [q for q in (snap.get("questions") or []) if isinstance(q, dict)]
+        has_choice_groups = bool(_extract_choice_groups(snap))
+        ans_data_by_aid: dict[str, dict[str, tuple[str, int, Any, int, int | None]]] = {}
         answers_by_qid: dict[str, list[tuple[str, Any, int | None]]] = {}
-        for aid, qid, resp_json, earned in answer_rows:
+        for aid, qid, aq_type, aq_max, resp_json, is_auto, earned in answer_rows:
             if aid in finalized_ids:
-                answers_by_qid.setdefault(qid, []).append((aid, json.loads(resp_json), earned))
+                parsed_resp = json.loads(resp_json)
+                answers_by_qid.setdefault(qid, []).append((aid, parsed_resp, earned))
+                if has_choice_groups:
+                    ans_data_by_aid.setdefault(aid, {})[qid] = (
+                        str(aq_type),
+                        int(aq_max),
+                        parsed_resp,
+                        int(is_auto),
+                        earned,
+                    )
+
+        chosen_fold_by_aid: dict[str, str] = {}
+        if has_choice_groups:
+            for aid in finalized_ids:
+                att_sum = _summarize_attempt_scores(orig_questions, ans_data_by_aid.get(aid, {}))
+                chosen_fold_by_aid[aid] = (att_sum["chosenTrack"] or "").casefold()
 
         question_stats: list[dict[str, Any]] = []
-        for idx, q in enumerate(snap.get("questions") or [], 1):
+        for idx, q in enumerate(orig_questions, 1):
             qid = str(q["id"])
             qtype = _normalize_qtype(q.get("type"))
             q_max_p100 = int(q.get("_maxPointsP100", _question_points_p100(q)))
-            q_entries = answers_by_qid.get(qid, [])
+            q_grp_fold = _question_choice_group(q).casefold() if has_choice_groups else ""
+            raw_entries = answers_by_qid.get(qid, [])
+            if q_grp_fold:
+                q_entries = [
+                    e
+                    for e in raw_entries
+                    if chosen_fold_by_aid.get(e[0], "") == q_grp_fold
+                    or _is_student_response_answered(qtype, e[1])
+                    or (qtype == "essay" and e[2] is not None)
+                ]
+            else:
+                q_entries = raw_entries
             graded_entries = [e for e in q_entries if e[2] is not None]
             correct_cnt = sum(1 for e in graded_entries if e[2] == q_max_p100 and q_max_p100 > 0)
             partial_cnt = sum(
@@ -2394,7 +3083,7 @@ def install_exam_rooms(
                     "order": idx,
                     "questionId": qid,
                     "type": qtype,
-                    "stem": _safe_math_truncate(str(q.get("stem") or ""), 160),
+                    "stem": _safe_math_truncate(_question_display_stem(q), 160),
                     "maxPointsP100": q_max_p100,
                     "attemptCount": len(q_entries),
                     "gradedCount": len(graded_entries),
@@ -2545,27 +3234,52 @@ def install_exam_rooms(
             params.append(status)
         where_sql = " AND ".join(clauses)
         with connect() as db:
-            rows = db.execute(
-                f"""
-                SELECT r.id, r.owner_id, r.exam_id, r.exam_revision, r.room_code,
-                       r.pin_hash, r.pin_salt, r.mode, r.title, r.class_label,
-                       r.status, r.allow_lan, r.duration_minutes, r.opens_at,
-                       r.deadline_at, r.max_attempts, r.shuffle_questions,
-                       r.shuffle_options, r.variant_config_json, r.result_policy,
-                       r.release_results_after_close, r.require_fullscreen,
-                       r.max_tab_switches, r.teacher_snapshot_json,
-                       r.total_points_p100, r.created_at, r.updated_at,
-                       COUNT(a.id) AS attempt_count,
-                       SUM(CASE WHEN a.grading_status = 'needs_manual' AND a.status != 'in_progress'
-                                THEN 1 ELSE 0 END) AS needs_manual_count
-                FROM exam_rooms r
-                LEFT JOIN room_attempts a ON a.room_id = r.id
-                WHERE {where_sql}
-                GROUP BY r.id
-                ORDER BY r.created_at DESC, r.rowid DESC
-                """,
-                params,
-            ).fetchall()
+            if not _table_exists(db, "exam_rooms"):
+                return {"rooms": []}
+            if _table_exists(db, "room_attempts"):
+                rows = db.execute(
+                    f"""
+                    SELECT r.id, r.owner_id, r.exam_id, r.exam_revision, r.room_code,
+                           r.pin_hash, r.pin_salt, r.mode, r.title, r.class_label,
+                           r.status, r.allow_lan, r.duration_minutes, r.opens_at,
+                           r.deadline_at, r.max_attempts, r.shuffle_questions,
+                           r.shuffle_options, r.variant_config_json, r.result_policy,
+                           r.release_results_after_close, r.require_fullscreen,
+                           r.max_tab_switches, r.teacher_snapshot_json,
+                           r.total_points_p100, r.created_at, r.updated_at,
+                           COUNT(a.id) AS attempt_count,
+                           SUM(
+                               CASE WHEN a.grading_status = 'needs_manual'
+                                         AND a.status != 'in_progress'
+                                    THEN 1 ELSE 0 END
+                           ) AS needs_manual_count
+                    FROM exam_rooms r
+                    LEFT JOIN room_attempts a ON a.room_id = r.id
+                    WHERE {where_sql}
+                    GROUP BY r.id
+                    ORDER BY r.created_at DESC, r.rowid DESC
+                    """,
+                    params,
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    f"""
+                    SELECT r.id, r.owner_id, r.exam_id, r.exam_revision, r.room_code,
+                           r.pin_hash, r.pin_salt, r.mode, r.title, r.class_label,
+                           r.status, r.allow_lan, r.duration_minutes, r.opens_at,
+                           r.deadline_at, r.max_attempts, r.shuffle_questions,
+                           r.shuffle_options, r.variant_config_json, r.result_policy,
+                           r.release_results_after_close, r.require_fullscreen,
+                           r.max_tab_switches, r.teacher_snapshot_json,
+                           r.total_points_p100, r.created_at, r.updated_at,
+                           0 AS attempt_count,
+                           0 AS needs_manual_count
+                    FROM exam_rooms r
+                    WHERE {where_sql}
+                    ORDER BY r.created_at DESC, r.rowid DESC
+                    """,
+                    params,
+                ).fetchall()
         base_url = str(request.base_url)
         rooms = [
             _room_to_dict(
@@ -2581,19 +3295,24 @@ def install_exam_rooms(
     @app.get("/api/rooms/{room_id}")
     def get_room_detail(room_id: str, request: Request) -> dict[str, Any]:
         owner_id = _require_owner(request)
+        now_ms = _now_ms(clock)
         with connect() as db:
-            _begin_immediate(db)
+            if not _table_exists(db, "exam_rooms"):
+                raise HTTPException(404, "Không tìm thấy phòng thi thuộc quyền quản lý của bạn.")
             room_row = _load_owned_room(db, room_id, owner_id)
-            now_ms = _now_ms(clock)
-            raw_attempts = db.execute(
-                f"SELECT {_ATTEMPT_PUBLIC_COLS} FROM room_attempts WHERE room_id = ? "
-                "ORDER BY started_at DESC",
-                (room_id,),
-            ).fetchall()
+            _sync_expired_room_attempts(db, room_row, now_ms)
+            raw_attempts = (
+                db.execute(
+                    f"SELECT {_ATTEMPT_PUBLIC_COLS} FROM room_attempts WHERE room_id = ? "
+                    "ORDER BY started_at DESC",
+                    (room_id,),
+                ).fetchall()
+                if _table_exists(db, "room_attempts")
+                else []
+            )
             attempts_out: list[dict[str, Any]] = []
             needs_manual = 0
-            for raw_a in raw_attempts:
-                a_row = _expire_attempt_if_needed(db, raw_a, room_row, now_ms)
+            for a_row in raw_attempts:
                 if a_row[17] == "needs_manual" and a_row[10] != "in_progress":
                     needs_manual += 1
                 summary_tuple = (
@@ -2631,7 +3350,7 @@ def install_exam_rooms(
                 "order": q_idx,
                 "questionId": str(q.get("id") or f"q-{q_idx}"),
                 "type": qtype,
-                "stem": _safe_math_truncate(str(q.get("stem") or ""), 200),
+                "stem": _safe_math_truncate(_question_display_stem(q), 200),
                 "points": round(int(q.get("_maxPointsP100", _question_points_p100(q))) / 100.0, 2),
             }
             if qtype == "mcq":
@@ -2644,11 +3363,7 @@ def install_exam_rooms(
                     list(tf) if tf is not None else [False, False, False, False]
                 )
             elif qtype == "short":
-                key_val = q.get("answerText")
-                if key_val is None or (isinstance(key_val, str) and not key_val.strip()):
-                    key_val = q.get("answer")
-                if key_val is None:
-                    key_val = saved_answer(q)
+                key_val = _extract_short_key(q)
                 key_item["answerText"] = "" if key_val is None else str(key_val)
             answer_keys.append(key_item)
 
@@ -2758,37 +3473,47 @@ def install_exam_rooms(
     ) -> dict[str, Any]:
         owner_id = _require_owner(request)
         summary_by_aid: dict[str, dict[str, Any]] = {}
+        now_ms = _now_ms(clock)
         with connect() as db:
-            _begin_immediate(db)
+            if not _table_exists(db, "exam_rooms"):
+                raise HTTPException(404, "Không tìm thấy phòng thi thuộc quyền quản lý của bạn.")
             room_row = _load_owned_room(db, room_id, owner_id)
             snap = json.loads(room_row[23])
             orig_questions = [q for q in (snap.get("questions") or []) if isinstance(q, dict)]
             has_choice_groups = bool(_extract_choice_groups(snap))
-            now_ms = _now_ms(clock)
-            raw_attempts = db.execute(
-                f"SELECT {_ATTEMPT_PUBLIC_COLS} FROM room_attempts WHERE room_id = ? "
-                "ORDER BY submitted_at ASC, started_at ASC",
-                (room_id,),
-            ).fetchall()
-            finalized_attempts: list[tuple[Any, ...]] = []
-            for raw_a in raw_attempts:
-                checked_a = _expire_attempt_if_needed(db, raw_a, room_row, now_ms)
-                if checked_a[10] != "in_progress":
-                    finalized_attempts.append(checked_a)
+            _sync_expired_room_attempts(db, room_row, now_ms)
+            has_attempts = _table_exists(db, "room_attempts")
+            has_answers = _table_exists(db, "attempt_answers")
+            raw_attempts = (
+                db.execute(
+                    f"SELECT {_ATTEMPT_PUBLIC_COLS} FROM room_attempts WHERE room_id = ? "
+                    "ORDER BY submitted_at ASC, started_at ASC",
+                    (room_id,),
+                ).fetchall()
+                if has_attempts
+                else []
+            )
+            finalized_attempts = [a for a in raw_attempts if a[10] != "in_progress"]
 
-            rows = db.execute(
-                """
-                SELECT a.id, a.student_name, a.student_code, a.student_class,
-                       a.attempt_no, a.status, a.submitted_at, a.total_score_p100,
-                       ans.question_id, ans.max_points_p100, ans.response_json,
-                       ans.earned_points_p100, ans.grader_note, ans.graded_at
-                FROM room_attempts a
-                JOIN attempt_answers ans ON ans.attempt_id = a.id
-                WHERE a.room_id = ? AND a.status != 'in_progress' AND ans.question_type = 'essay'
-                ORDER BY (ans.earned_points_p100 IS NOT NULL) ASC, a.submitted_at ASC
-                """,
-                (room_id,),
-            ).fetchall()
+            rows = (
+                db.execute(
+                    """
+                    SELECT a.id, a.student_name, a.student_code, a.student_class,
+                           a.attempt_no, a.status, a.submitted_at, a.total_score_p100,
+                           ans.question_id, ans.max_points_p100, ans.response_json,
+                           ans.earned_points_p100, ans.grader_note, ans.graded_at
+                    FROM room_attempts a
+                    JOIN attempt_answers ans ON ans.attempt_id = a.id
+                    WHERE a.room_id = ?
+                      AND a.status != 'in_progress'
+                      AND ans.question_type = 'essay'
+                    ORDER BY (ans.earned_points_p100 IS NOT NULL) ASC, a.submitted_at ASC
+                    """,
+                    (room_id,),
+                ).fetchall()
+                if (has_attempts and has_answers)
+                else []
+            )
 
             if has_choice_groups and rows:
                 all_ans_rows = db.execute(
@@ -2828,8 +3553,9 @@ def install_exam_rooms(
                         answered_in_grp = (
                             att_summary["trackStats"].get(q_grp, {}).get("answeredCount", 0) > 0
                         )
+                        chosen_t = att_summary["chosenTrack"] or ""
                         if (
-                            q_grp != att_summary["chosenTrack"]
+                            q_grp.casefold() != chosen_t.casefold()
                             and not answered_in_grp
                             and r[11] is None
                         ):
@@ -2854,7 +3580,7 @@ def install_exam_rooms(
                     "questionId": r[8],
                     "questionNumber": q_num,
                     "choiceGroup": _question_choice_group(q_obj) or None,
-                    "stem": str(q_obj.get("stem") or ""),
+                    "stem": _question_display_stem(q_obj),
                     "richDoc": q_obj.get("richDoc"),
                     "rubric": q_obj.get("rubric") or [],
                     "explanation": str(q_obj.get("explanation") or ""),
@@ -3323,8 +4049,12 @@ def install_exam_rooms(
     @app.get("/api/rooms/{room_id}/analytics")
     def get_room_analytics(room_id: str, request: Request) -> dict[str, Any]:
         owner_id = _require_owner(request)
+        now_ms = _now_ms(clock)
         with connect() as db:
+            if not _table_exists(db, "exam_rooms"):
+                raise HTTPException(404, "Không tìm thấy phòng thi thuộc quyền quản lý của bạn.")
             room_row = _load_owned_room(db, room_id, owner_id)
+            _sync_expired_room_attempts(db, room_row, now_ms)
             data = _room_analytics_data(db, room_row)
         data.pop("attempts", None)
         return data
@@ -3332,23 +4062,35 @@ def install_exam_rooms(
     @app.get("/api/rooms/{room_id}/export.xlsx")
     def export_room_xlsx(room_id: str, request: Request) -> Response:
         owner_id = _require_owner(request)
+        now_ms = _now_ms(clock)
         with connect() as db:
+            if not _table_exists(db, "exam_rooms"):
+                raise HTTPException(404, "Không tìm thấy phòng thi thuộc quyền quản lý của bạn.")
             room_row = _load_owned_room(db, room_id, owner_id)
+            _sync_expired_room_attempts(db, room_row, now_ms)
             data = _room_analytics_data(db, room_row)
-            dmap_rows = db.execute(
-                "SELECT id, delivery_map_json FROM room_attempts WHERE room_id = ?",
-                (room_id,),
-            ).fetchall()
-            detail_ans_rows = db.execute(
-                """
-                SELECT ans.attempt_id, ans.question_id, ans.question_type,
-                       ans.max_points_p100, ans.response_json, ans.is_auto_graded,
-                       ans.earned_points_p100
-                FROM attempt_answers ans
-                WHERE ans.attempt_id IN (SELECT id FROM room_attempts WHERE room_id = ?)
-                """,
-                (room_id,),
-            ).fetchall()
+            dmap_rows = (
+                db.execute(
+                    "SELECT id, delivery_map_json FROM room_attempts WHERE room_id = ?",
+                    (room_id,),
+                ).fetchall()
+                if _table_exists(db, "room_attempts")
+                else []
+            )
+            detail_ans_rows = (
+                db.execute(
+                    """
+                    SELECT ans.attempt_id, ans.question_id, ans.question_type,
+                           ans.max_points_p100, ans.response_json, ans.is_auto_graded,
+                           ans.earned_points_p100
+                    FROM attempt_answers ans
+                    WHERE ans.attempt_id IN (SELECT id FROM room_attempts WHERE room_id = ?)
+                    """,
+                    (room_id,),
+                ).fetchall()
+                if (_table_exists(db, "attempt_answers") and _table_exists(db, "room_attempts"))
+                else []
+            )
 
         snap = json.loads(room_row[23])
         orig_questions = [q for q in (snap.get("questions") or []) if isinstance(q, dict)]
@@ -3512,12 +4254,12 @@ def install_exam_rooms(
     ) -> Response:
         owner_id = _require_owner(request)
         with connect() as db:
+            if not _table_exists(db, "exam_rooms"):
+                raise HTTPException(404, "Không tìm thấy phòng thi thuộc quyền quản lý của bạn.")
             row = _load_owned_room(db, room_id, owner_id)
         room_code = str(row[4])
-        if baseUrl and re.match(r"^https?://[^\s<>]+$", baseUrl.strip(), re.I):
-            base = baseUrl.strip().rstrip("/")
-        else:
-            base = str(request.base_url).rstrip("/")
+        validated_base = _validate_qr_base_url(baseUrl)
+        base = validated_base if validated_base is not None else str(request.base_url).rstrip("/")
         join_url = f"{base}/phong-thi/{room_code}"
         svg = _build_qr_svg(join_url)
         return Response(
@@ -3558,6 +4300,8 @@ def install_exam_rooms(
     @app.get("/api/rooms/public/{room_code}")
     def get_public_room_metadata(room_code: str) -> JSONResponse:
         with connect() as db:
+            if not _table_exists(db, "exam_rooms"):
+                raise HTTPException(404, "Không tìm thấy phòng thi với mã này.")
             row = _load_room_by_code(db, room_code)
         return JSONResponse(
             {**_public_room_metadata(row), "serverNow": _now_ms(clock)},
@@ -3597,22 +4341,25 @@ def install_exam_rooms(
             if not _verify_pin(body.pin, pin_hash, pin_salt):
                 raise HTTPException(403, "Mã PIN phòng thi chưa đúng.")
 
-            if body.studentCode:
-                existing_count = int(
-                    db.execute(
-                        "SELECT COUNT(*) FROM room_attempts "
-                        "WHERE room_id = ? AND LOWER(student_code) = LOWER(?)",
-                        (room_id, body.studentCode),
-                    ).fetchone()[0]
+            req_code = _norm_student_identity(body.studentCode)
+            req_name = _norm_student_identity(body.studentName)
+            req_class = _norm_student_identity(body.studentClass)
+            existing_rows = db.execute(
+                "SELECT student_name, student_code, student_class "
+                "FROM room_attempts WHERE room_id = ?",
+                (room_id,),
+            ).fetchall()
+            if req_code:
+                existing_count = sum(
+                    1 for r in existing_rows if _norm_student_identity(r[1]) == req_code
                 )
             else:
-                existing_count = int(
-                    db.execute(
-                        "SELECT COUNT(*) FROM room_attempts "
-                        "WHERE room_id = ? AND student_code = '' "
-                        "AND LOWER(student_name) = LOWER(?) AND LOWER(student_class) = LOWER(?)",
-                        (room_id, body.studentName, body.studentClass),
-                    ).fetchone()[0]
+                existing_count = sum(
+                    1
+                    for r in existing_rows
+                    if not _norm_student_identity(r[1])
+                    and _norm_student_identity(r[0]) == req_name
+                    and _norm_student_identity(r[2]) == req_class
                 )
             if existing_count >= max_attempts:
                 raise HTTPException(
@@ -3620,11 +4367,7 @@ def install_exam_rooms(
                     f"Bạn đã sử dụng tối đa {max_attempts} lượt làm bài cho phòng này.",
                 )
 
-            total_room_attempts = int(
-                db.execute(
-                    "SELECT COUNT(*) FROM room_attempts WHERE room_id = ?", (room_id,)
-                ).fetchone()[0]
-            )
+            total_room_attempts = len(existing_rows)
             variant_offset = (total_room_attempts % 6) if (shuffle_q or shuffle_o) else 0
             snap = json.loads(room_row[23])
             redacted_exam, delivery_map, variant_code = _build_student_delivery(
@@ -3718,21 +4461,42 @@ def install_exam_rooms(
     def get_attempt_state(attempt_id: str, request: Request) -> JSONResponse:
         now_ms = _now_ms(clock)
         with connect() as db:
-            _begin_immediate(db)
-            attempt_row, room_row = _require_attempt(db, attempt_id, request)
-            db.execute(
-                "UPDATE room_attempts SET last_heartbeat_at = ? WHERE id = ?",
-                (now_ms, attempt_id),
+            if not _table_exists(db, "exam_rooms") or not _table_exists(db, "room_attempts"):
+                raise HTTPException(404, "Không tìm thấy lượt làm bài.")
+            attempt_row, room_row = _require_attempt(db, attempt_id, request, auto_expire=False)
+            is_overdue = (
+                attempt_row[10] == "in_progress"
+                and attempt_row[12] is not None
+                and now_ms > attempt_row[12]
             )
-            ans_rows = db.execute(
-                "SELECT question_id, response_json FROM attempt_answers WHERE attempt_id = ?",
-                (attempt_id,),
-            ).fetchall()
-            play_rows = db.execute(
-                "SELECT file_id, play_count, max_plays, active_lease_id "
-                "FROM attempt_audio_plays WHERE attempt_id = ?",
-                (attempt_id,),
-            ).fetchall()
+            try:
+                _begin_immediate(db)
+                if is_overdue:
+                    attempt_row = _expire_attempt_if_needed(db, attempt_row, room_row, now_ms)
+                db.execute(
+                    "UPDATE room_attempts SET last_heartbeat_at = ? WHERE id = ?",
+                    (now_ms, attempt_id),
+                )
+            except sqlite3.OperationalError as err:
+                if not _is_readonly_sqlite_error(err):
+                    raise
+            ans_rows = (
+                db.execute(
+                    "SELECT question_id, response_json FROM attempt_answers WHERE attempt_id = ?",
+                    (attempt_id,),
+                ).fetchall()
+                if _table_exists(db, "attempt_answers")
+                else []
+            )
+            play_rows = (
+                db.execute(
+                    "SELECT file_id, play_count, max_plays, active_lease_id "
+                    "FROM attempt_audio_plays WHERE attempt_id = ?",
+                    (attempt_id,),
+                ).fetchall()
+                if _table_exists(db, "attempt_audio_plays")
+                else []
+            )
 
         answers = {r[0]: val for r in ans_rows if (val := json.loads(r[1])) is not None}
         play_map = {r[0]: (int(r[1]), int(r[2]), str(r[3] or "")) for r in play_rows}
@@ -3832,6 +4596,7 @@ def install_exam_rooms(
         attempt_id: str, body: RecordEventRequest, request: Request
     ) -> JSONResponse:
         now_ms = _now_ms(clock)
+        detail_str = _truncate_event_detail_json(body.detail or {}, 2000)
         with connect() as db:
             _begin_immediate(db)
             attempt_row, room_row = _require_attempt(db, attempt_id, request)
@@ -3840,15 +4605,22 @@ def install_exam_rooms(
             fs_count = int(attempt_row[19])
             max_tab_switches = int(room_row[22] or 0)
 
-            detail_str = json.dumps(body.detail or {}, ensure_ascii=False, allow_nan=False)[:2000]
-            db.execute(
-                "INSERT INTO attempt_events (attempt_id, event_type, detail_json, created_at) "
-                "VALUES (?, ?, ?, ?)",
-                (attempt_id, body.eventType, detail_str, now_ms),
-            )
-
             auto_locked = False
             if status == "in_progress":
+                event_count = int(
+                    db.execute(
+                        "SELECT COUNT(*) FROM attempt_events WHERE attempt_id = ?",
+                        (attempt_id,),
+                    ).fetchone()[0]
+                )
+                if event_count < MAX_EVENTS_PER_ATTEMPT:
+                    db.execute(
+                        "INSERT INTO attempt_events "
+                        "(attempt_id, event_type, detail_json, created_at) VALUES (?, ?, ?, ?)",
+                        (attempt_id, body.eventType, detail_str, now_ms),
+                    )
+                    event_count += 1
+
                 if body.eventType in ("tab_hidden", "window_blur"):
                     tab_count += 1
                 elif body.eventType == "fullscreen_exit":
@@ -3890,22 +4662,23 @@ def install_exam_rooms(
                             attempt_id,
                         ),
                     )
-                    db.execute(
-                        "INSERT INTO attempt_events "
-                        "(attempt_id, event_type, detail_json, created_at) "
-                        "VALUES (?, 'auto_lock', ?, ?)",
-                        (
-                            attempt_id,
-                            json.dumps(
-                                {
-                                    "reason": "max_tab_switches_exceeded",
-                                    "tabSwitchCount": tab_count,
-                                    "maxTabSwitches": max_tab_switches,
-                                }
+                    if event_count < MAX_EVENTS_PER_ATTEMPT:
+                        db.execute(
+                            "INSERT INTO attempt_events "
+                            "(attempt_id, event_type, detail_json, created_at) "
+                            "VALUES (?, 'auto_lock', ?, ?)",
+                            (
+                                attempt_id,
+                                json.dumps(
+                                    {
+                                        "reason": "max_tab_switches_exceeded",
+                                        "tabSwitchCount": tab_count,
+                                        "maxTabSwitches": max_tab_switches,
+                                    }
+                                ),
+                                now_ms,
                             ),
-                            now_ms,
-                        ),
-                    )
+                        )
                 else:
                     db.execute(
                         """
@@ -3916,11 +4689,6 @@ def install_exam_rooms(
                         """,
                         (tab_count, fs_count, now_ms, attempt_id),
                     )
-            else:
-                db.execute(
-                    "UPDATE room_attempts SET last_heartbeat_at = ? WHERE id = ?",
-                    (now_ms, attempt_id),
-                )
 
         return JSONResponse(
             {
@@ -3952,7 +4720,8 @@ def install_exam_rooms(
 
             if status == "in_progress":
                 is_expired = expires_at is not None and now_ms > expires_at
-                if body and body.answers and not is_expired:
+                room_closed = str(room_row[10]) != "open"
+                if body and body.answers and not is_expired and not room_closed:
                     q_by_id = {str(q["id"]): q for q in snap.get("questions") or []}
                     for qid, raw_val in body.answers.items():
                         orig_q = q_by_id.get(qid)
@@ -3985,7 +4754,7 @@ def install_exam_rooms(
 
                 final_status = (
                     "auto_submitted"
-                    if (is_expired or (body is not None and body.autoSubmit))
+                    if (is_expired or room_closed or (body is not None and body.autoSubmit))
                     else "submitted"
                 )
                 sub_time = expires_at if (is_expired and expires_at is not None) else now_ms
@@ -4017,15 +4786,26 @@ def install_exam_rooms(
                         attempt_id,
                     ),
                 )
-                db.execute(
-                    "INSERT INTO attempt_events (attempt_id, event_type, detail_json, created_at) "
-                    "VALUES (?, 'submit', ?, ?)",
-                    (
-                        attempt_id,
-                        json.dumps({"autoSubmit": final_status == "auto_submitted"}),
-                        now_ms,
-                    ),
+                submit_detail: dict[str, Any] = {"autoSubmit": final_status == "auto_submitted"}
+                if room_closed and not is_expired:
+                    submit_detail["reason"] = "room_closed"
+                event_cnt = int(
+                    db.execute(
+                        "SELECT COUNT(*) FROM attempt_events WHERE attempt_id = ?",
+                        (attempt_id,),
+                    ).fetchone()[0]
                 )
+                if event_cnt < MAX_EVENTS_PER_ATTEMPT:
+                    db.execute(
+                        "INSERT INTO attempt_events "
+                        "(attempt_id, event_type, detail_json, created_at) "
+                        "VALUES (?, 'submit', ?, ?)",
+                        (
+                            attempt_id,
+                            json.dumps(submit_detail, ensure_ascii=False),
+                            now_ms,
+                        ),
+                    )
                 submitted_at = sub_time
                 grading_status = g_status
                 status = final_status
@@ -4068,21 +4848,34 @@ def install_exam_rooms(
     def get_attempt_result(attempt_id: str, request: Request) -> JSONResponse:
         now_ms = _now_ms(clock)
         with connect() as db:
-            _begin_immediate(db)
-            attempt_row, room_row = _require_attempt(db, attempt_id, request)
+            if not _table_exists(db, "exam_rooms") or not _table_exists(db, "room_attempts"):
+                raise HTTPException(404, "Không tìm thấy lượt làm bài.")
+            attempt_row, room_row = _require_attempt(db, attempt_id, request, auto_expire=False)
+            if (
+                attempt_row[10] == "in_progress"
+                and attempt_row[12] is not None
+                and now_ms > attempt_row[12]
+            ):
+                _begin_immediate(db)
+                attempt_row = _expire_attempt_if_needed(db, attempt_row, room_row, now_ms)
             status = str(attempt_row[10])
             if status == "in_progress":
                 raise HTTPException(409, "Bài làm chưa được nộp; hãy nộp bài để xem kết quả.")
 
             snap = json.loads(room_row[23])
             total_questions = len(snap.get("questions") or [])
-            synced_answer_count = int(
-                db.execute(
-                    "SELECT COUNT(DISTINCT question_id) FROM attempt_answers "
-                    "WHERE attempt_id = ? AND response_json IS NOT NULL "
-                    "AND response_json != 'null'",
-                    (attempt_id,),
-                ).fetchone()[0]
+            has_answers = _table_exists(db, "attempt_answers")
+            synced_answer_count = (
+                int(
+                    db.execute(
+                        "SELECT COUNT(DISTINCT question_id) FROM attempt_answers "
+                        "WHERE attempt_id = ? AND response_json IS NOT NULL "
+                        "AND response_json != 'null'",
+                        (attempt_id,),
+                    ).fetchone()[0]
+                )
+                if has_answers
+                else 0
             )
 
             result_policy = str(room_row[19])
@@ -4112,12 +4905,16 @@ def install_exam_rooms(
                     headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
                 )
 
-            ans_rows = db.execute(
-                "SELECT question_id, question_type, max_points_p100, response_json, "
-                "is_auto_graded, earned_points_p100, grader_note "
-                "FROM attempt_answers WHERE attempt_id = ?",
-                (attempt_id,),
-            ).fetchall()
+            ans_rows = (
+                db.execute(
+                    "SELECT question_id, question_type, max_points_p100, response_json, "
+                    "is_auto_graded, earned_points_p100, grader_note "
+                    "FROM attempt_answers WHERE attempt_id = ?",
+                    (attempt_id,),
+                ).fetchall()
+                if has_answers
+                else []
+            )
 
         orig_questions = [q for q in (snap.get("questions") or []) if isinstance(q, dict)]
         ans_data_map = {
@@ -4126,6 +4923,7 @@ def install_exam_rooms(
         summary = _summarize_attempt_scores(orig_questions, ans_data_map)
         ungraded_essay_count = int(summary["ungradedEssayCount"])
         is_provisional = bool(attempt_row[17] == "needs_manual" or ungraded_essay_count > 0)
+        chosen_track = summary["chosenTrack"]
 
         question_results: list[dict[str, Any]] = []
         if result_policy != "score_only":
@@ -4150,6 +4948,10 @@ def install_exam_rooms(
                 earned_p100 = a_row[5] if a_row is not None else None
                 grader_note = a_row[6] if a_row is not None else ""
 
+                q_grp = _question_choice_group(orig_q)
+                in_chosen_track = (not q_grp) or bool(
+                    chosen_track and q_grp.casefold() == chosen_track.casefold()
+                )
                 item: dict[str, Any] = {
                     "order": idx,
                     "questionId": qid,
@@ -4157,17 +4959,27 @@ def install_exam_rooms(
                     "maxPointsP100": max_p100,
                     "earnedPointsP100": earned_p100,
                     "studentResponse": student_resp,
+                    "inChosenTrack": in_chosen_track,
                 }
-                q_grp = _question_choice_group(orig_q)
                 if q_grp:
                     item["choiceGroup"] = q_grp
 
                 if result_policy in ("score_and_answers", "full_explanation"):
-                    item["stem"] = str(orig_q.get("stem") or "")
+                    item["stem"] = _question_display_stem(orig_q)
+                    if isinstance(orig_q.get("richDoc"), dict):
+                        item["richDoc"] = deepcopy(orig_q["richDoc"])
                     opt_order = option_order_map.get(qid)
                     orig_opts = orig_q.get("options") or []
+                    orig_opt_docs = orig_q.get("optionDocs")
                     if qtype == "mcq" and opt_order and len(opt_order) == len(orig_opts):
                         item["options"] = [orig_opts[o_idx] for o_idx in opt_order]
+                        if isinstance(orig_opt_docs, list) and orig_opt_docs:
+                            item["optionDocs"] = [
+                                deepcopy(orig_opt_docs[o_idx])
+                                if o_idx < len(orig_opt_docs)
+                                else None
+                                for o_idx in opt_order
+                            ]
                         orig_ans = _parse_mcq_answer(orig_q)
                         item["correctAnswer"] = (
                             opt_order.index(orig_ans)
@@ -4176,20 +4988,24 @@ def install_exam_rooms(
                         )
                     elif qtype == "mcq":
                         item["options"] = orig_opts
+                        if isinstance(orig_opt_docs, list) and orig_opt_docs:
+                            item["optionDocs"] = deepcopy(orig_opt_docs)
                         item["correctAnswer"] = _parse_mcq_answer(orig_q)
                     elif qtype == "truefalse":
                         item["options"] = orig_opts
+                        if isinstance(orig_opt_docs, list) and orig_opt_docs:
+                            item["optionDocs"] = deepcopy(orig_opt_docs)
                         tf = _parse_truefalse_key(orig_q)
                         item["correctAnswer"] = list(tf) if tf is not None else None
                     elif qtype == "short":
-                        item["correctAnswer"] = (
-                            orig_q.get("answerText") or orig_q.get("answer") or saved_answer(orig_q)
-                        )
+                        item["correctAnswer"] = _extract_short_key(orig_q)
                     else:
                         item["correctAnswer"] = None
 
                 if result_policy == "full_explanation":
                     item["explanation"] = str(orig_q.get("explanation") or "")
+                    if isinstance(orig_q.get("explanationDoc"), dict):
+                        item["explanationDoc"] = deepcopy(orig_q["explanationDoc"])
                     item["rubric"] = orig_q.get("rubric") or []
                     item["graderNote"] = grader_note
 
