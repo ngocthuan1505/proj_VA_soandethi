@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from decimal import Decimal
 from html import escape
 from typing import Annotated, Any, Literal
@@ -44,10 +46,10 @@ class MatrixRow(BaseModel):
     choiceGroup: str = Field(default="", max_length=200)
     type: Literal["mcq", "truefalse", "short", "essay"] = "mcq"
     targets: list[Annotated[int, Field(ge=0, le=100)]] = Field(min_length=3, max_length=4)
-    points: float | None = Field(default=None, ge=0.05, le=10, allow_inf_nan=False)
+    points: float | None = Field(default=None, ge=0.01, le=10, allow_inf_nan=False)
     pointsQ4: int | None = Field(default=None, ge=1, le=40)
     pointsByLevel: (
-        list[Annotated[float, Field(ge=0.05, le=10, allow_inf_nan=False)] | None] | None
+        list[Annotated[float, Field(ge=0.01, le=10, allow_inf_nan=False)] | None] | None
     ) = Field(default=None, min_length=3, max_length=4)
     pointsByLevelQ4: list[Annotated[int, Field(ge=1, le=40)] | None] | None = Field(
         default=None, min_length=3, max_length=4
@@ -63,12 +65,36 @@ class MatrixRow(BaseModel):
             return copied
         return data
 
+    @field_validator("chapter", "topic", mode="before")
+    @classmethod
+    def _normalize_nfc_text(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return unicodedata.normalize("NFC", value)
+        return value
+
+    @field_validator("requirements", mode="before")
+    @classmethod
+    def _normalize_nfc_requirements(cls, value: Any) -> Any:
+        if isinstance(value, (list, tuple)):
+            return [
+                unicodedata.normalize("NFC", item) if isinstance(item, str) else item
+                for item in value
+            ]
+        return value
+
     @field_validator("choiceGroup", mode="before")
     @classmethod
     def _clean_choice_group(cls, value: Any) -> str:
         if value is None:
             return ""
-        return str(value).strip()
+        text = unicodedata.normalize("NFC", str(value)).strip()
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFD", text) if unicodedata.category(ch) != "Mn"
+        ).lower()
+        folded = " ".join(folded.replace("đ", "d").split())
+        if folded == "phan chung":
+            return ""
+        return text
 
     @field_validator("type", mode="before")
     @classmethod
@@ -140,6 +166,13 @@ class MatrixTemplate(BaseModel):
     department: str = Field(default="", max_length=1000)
     minutes: int = Field(default=45, ge=1, le=300)
     rows: list[MatrixRow] = Field(max_length=200)
+
+    @field_validator("title", "subject", "school", "department", mode="before")
+    @classmethod
+    def _normalize_nfc_header(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return unicodedata.normalize("NFC", value)
+        return value
 
 
 class MatrixExportRequest(BaseModel):
@@ -232,7 +265,15 @@ def export_template(body: MatrixExportRequest) -> bytes | str:
         sections.append(("BẢNG MA TRẬN", mh, mr, [35, 60, 30, 18, 18, 18, 18, 20, 25]))
     if body.section in {"all", "specs"}:
         sections.append(("BẢN ĐẶC TẢ", sh, sr, [35, 50, 100, 26, 30, 16]))
-    meta = f"{m.subject} · Lớp {m.grade} · Thời gian: {m.minutes} phút"
+    grade_raw = unicodedata.normalize("NFC", str(m.grade or "")).strip()
+    if grade_raw:
+        grade_part = (
+            grade_raw if re.match(r"^(?:lớp|khối)\b", grade_raw, re.I) else f"Lớp {grade_raw}"
+        )
+    else:
+        grade_part = ""
+    meta_parts = [p for p in (m.subject.strip(), grade_part, f"Thời gian: {m.minutes} phút") if p]
+    meta = " · ".join(meta_parts)
     if body.format == "docx":
         builder = _DocxSpecBuilder(orientation="landscape")
         for value in (m.department, m.school, m.title, meta):
@@ -254,6 +295,8 @@ def export_template(body: MatrixExportRequest) -> bytes | str:
         f"<tbody>{html_rows(rows)}</tbody></table>"
         for title, headers, rows, _ in sections
     )
+    header_org = [v for v in (m.department.strip(), m.school.strip()) if v]
+    org_html = f"<p>{'<br>'.join(escape(v) for v in header_org)}</p>" if header_org else ""
     return (
         '<!doctype html><html lang="vi"><meta charset="utf-8">'
         f"<title>{escape(m.title)}</title><style>@page{{size:A4 landscape;margin:12mm}}"
@@ -261,7 +304,7 @@ def export_template(body: MatrixExportRequest) -> bytes | str:
         "table{width:100%;border-collapse:collapse;margin-bottom:20px}"
         "th,td{border:1px solid #888;padding:6px;vertical-align:top;overflow-wrap:anywhere}"
         "th{background:#f4f4f4}thead{display:table-header-group}tr{break-inside:avoid}</style>"
-        f"<body><p>{escape(m.department)}<br>{escape(m.school)}</p><h1>{escape(m.title)}</h1><p>{escape(meta)}</p>{tables}</body></html>"
+        f"<body>{org_html}<h1>{escape(m.title)}</h1><p>{escape(meta)}</p>{tables}</body></html>"
     )
 
 
