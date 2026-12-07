@@ -278,6 +278,10 @@ def _build_qr_matrix(payload: str) -> tuple[list[list[bool]], int]:
 
 def encode_qr_png(payload: str, *, box_size: int = 8, border: int = 4) -> bytes:
     """Sinh ảnh PNG mã QR chuẩn ISO 18004 (ECC L) thuần Python + PIL."""
+    if isinstance(box_size, bool) or not isinstance(box_size, int) or box_size < 1:
+        raise ValueError("box_size phải là số nguyên >= 1.")
+    if isinstance(border, bool) or not isinstance(border, int) or border < 0:
+        raise ValueError("border phải là số nguyên >= 0.")
     mat, size = _build_qr_matrix(payload)
     dim = (size + 2 * border) * box_size
     img = Image.new("L", (dim, dim), 255)
@@ -345,7 +349,12 @@ def _xlsx_cell_xml(col_idx: int, row_idx: int, val: Any) -> str:
             return f'<c r="{ref}"><v>{val}</v></c>'
         return f'<c r="{ref}" t="inlineStr"><is><t></t></is></c>'
     escaped = xml_escape(_clean_xml_text(str(val)))
-    return f'<c r="{ref}" t="inlineStr"><is><t>{escaped}</t></is></c>'
+    space_attr = (
+        ' xml:space="preserve"'
+        if escaped != escaped.strip() or any(ch in escaped for ch in ("\n", "\r", "\t"))
+        else ""
+    )
+    return f'<c r="{ref}" t="inlineStr"><is><t{space_attr}>{escaped}</t></is></c>'
 
 
 def build_xlsx_workbook(sheets: Sequence[tuple[str, Sequence[Sequence[Any]]]]) -> bytes:
@@ -435,6 +444,34 @@ def _build_dapan_xlsx(rows: list[list[str]]) -> bytes:
     return build_xlsx_workbook([("DapAn", rows)])
 
 
+def _rich_node_has_content(node: Any) -> bool:
+    if not isinstance(node, dict):
+        return False
+    node_type = node.get("type")
+    if node_type == "text":
+        return bool(str(node.get("text") or "").strip())
+    if node_type == "mathInline":
+        attrs = node.get("attrs")
+        return isinstance(attrs, dict) and bool(str(attrs.get("latex") or "").strip())
+    if node_type == "image":
+        attrs = node.get("attrs")
+        return isinstance(attrs, dict) and bool(str(attrs.get("src") or "").strip())
+    if node_type == "table":
+        return True
+    content = node.get("content")
+    return isinstance(content, list) and any(_rich_node_has_content(child) for child in content)
+
+
+def _option_has_content(q: dict[str, Any], idx: int) -> bool:
+    raw_options = q.get("options")
+    options = raw_options if isinstance(raw_options, list) else []
+    if idx < len(options) and isinstance(options[idx], str) and options[idx].strip():
+        return True
+    raw_option_docs = q.get("optionDocs")
+    option_docs = raw_option_docs if isinstance(raw_option_docs, list) else []
+    return idx < len(option_docs) and _rich_node_has_content(option_docs[idx])
+
+
 def _mcq_keys_for_exam(exam_obj: dict[str, Any]) -> list[tuple[int, str]]:
     keys: list[tuple[int, str]] = []
     missing: list[int] = []
@@ -444,12 +481,19 @@ def _mcq_keys_for_exam(exam_obj: dict[str, Any]) -> list[tuple[int, str]]:
         if q.get("answerKnown") is False:
             missing.append(idx)
             continue
-        ans = saved_answer(q)
-        options = q.get("options") or []
-        if type(ans) is not int or not 0 <= ans < len(options) or ans >= 26:
+        try:
+            ans = saved_answer(q)
+        except AIError:
+            ans = None
+        raw_options = q.get("options")
+        options = raw_options if isinstance(raw_options, list) else []
+        raw_option_docs = q.get("optionDocs")
+        option_docs = raw_option_docs if isinstance(raw_option_docs, list) else []
+        opt_len = max(len(options), len(option_docs))
+        if type(ans) is not int or not 0 <= ans < opt_len or ans >= 26:
             missing.append(idx)
             continue
-        if not isinstance(options[ans], str) or not options[ans].strip():
+        if not _option_has_content(q, ans):
             raise AIError(
                 "empty_selected_option",
                 f"Câu {idx} đang chọn đáp án {chr(65 + ans)} nhưng phương án bị trống.",

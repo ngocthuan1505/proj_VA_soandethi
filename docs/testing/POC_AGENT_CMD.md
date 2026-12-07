@@ -1,6 +1,6 @@
 # PoC sinh bộ câu theo ma trận bằng vòng gọi công cụ
 
-> Cập nhật 14/11: hướng dẫn và kết quả hiện hành ở [DEMO_LOCAL.md](../../DEMO_LOCAL.md). Các mục 1–11 dưới đây giữ mốc lịch sử, gồm giới hạn hai lần nộp/tám API call và key chỉ ở RAM của bản cũ; không dùng chúng mô tả app nâng cấp.
+> Cập nhật 14/11: hướng dẫn và kết quả hiện hành ở [HUONG_DAN_TEST_NHOM.md](../../HUONG_DAN_TEST_NHOM.md). Các mục 1–11 dưới đây giữ mốc lịch sử, gồm giới hạn hai lần nộp/tám API call và key chỉ ở RAM của bản cũ; không dùng chúng mô tả app nâng cấp.
 
 Ngày làm: 12/11/2026. Đây là bản thử trên nhánh `codex/sinh-ma-tran-app-that`, kế thừa PR #39 ở `ab11137`; chưa merge vào app chung. Các lượt chạy model thật được lưu riêng, không lấy test giả lập làm kết quả AI.
 

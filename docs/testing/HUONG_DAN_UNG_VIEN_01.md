@@ -50,7 +50,7 @@ Dùng số bản trong tên ZIP khi báo kết quả. Ghi số bản, thao tác,
 
 Để ôn tập trên lớp, xuất **Bản học sinh → HTML**, mở tệp vừa tải và chọn **Trình chiếu**. Dùng nút **Câu trước / Câu sau** hoặc phím mũi tên để chuyển câu. Nhấn `Esc` để quay lại toàn đề. Tệp HTML hoạt động ngoại tuyến ngay cả khi đã tắt app.
 
-Để đối chiếu khi demo Toán 5, gói có sẵn [đề mẫu đã hiệu chỉnh](docs/testing/DE_DEMO_TOAN_5.md) và [đáp án, hướng dẫn chấm](docs/testing/DAP_AN_DEMO_TOAN_5.md).
+Để đối chiếu khi demo Toán 5, gói có sẵn đề mẫu đã hiệu chỉnh tại `docs/testing/DE_DEMO_TOAN_5.md` và đáp án, hướng dẫn chấm tại `docs/testing/DAP_AN_DEMO_TOAN_5.md`.
 
 ## Xem log và chuyển kho
 
