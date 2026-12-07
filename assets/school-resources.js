@@ -69,6 +69,10 @@ const HCM_MATH_STRUCTURE = [
   topic, type: 'essay', targets: [0, 1, 2, 3].map(index => Number(index === level)), pointsQ4: points * 4,
 }));
 
+export function isSafeSchoolResourceUrl(url) {
+  return /^https?:\/\//i.test(String(url ?? '').trim());
+}
+
 export const SCHOOL_MATRIX_PRESETS = {
   'ts10-bac-lieu-matrix': {
     title: 'Tuyển sinh 10 · Toán · Bạc Liêu', rows: BAC_LIEU_MATH_MATRIX,

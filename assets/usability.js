@@ -2,7 +2,7 @@ import {mountEditorTools} from './editor-tools.js';
 // Trạng thái trình bày giữ tách biệt khỏi dữ liệu đề, lịch sử hoàn tác và phạm vi trợ lý.
 let ctx,body,observer,layoutObserver,initialized=false,expanded=false,fitZoom=true,workspaceObserver;
 const positions=new Map(),$=s=>document.querySelector(s);
-const state=()=>{const id=ctx.exam().id;if(!positions.has(id))positions.set(id,{top:0,follow:true,unread:false});return positions.get(id);};
+const state=()=>{const id=ctx?.exam?.()?.id;if(!id)return {top:0,follow:true,unread:false};if(!positions.has(id))positions.set(id,{top:0,follow:true,unread:false});return positions.get(id);};
 function resizeInput(){const input=$('#chat-input');if(!input)return;const limit=innerHeight<600?64:120;input.style.height='auto';input.style.height=Math.min(limit,Math.max(42,input.scrollHeight))+'px';input.style.overflowY=input.scrollHeight>limit?'auto':'hidden';}
 function paintJump(){const button=$('[data-ux-action=latest]');if(!button||!body)return;const s=state();button.hidden=isShowingWelcome()||s.follow||body.scrollHeight-body.clientHeight<30;button.textContent=s.unread?'↓ Có tin mới':'↓ Cuối hội thoại';}
 function scrollConsentIntoView(){if(!body)return false;const card=body.querySelector('.chat-consent-card, .chat-consent-request');if(!card)return false;body.scrollTop=body.scrollHeight;const target=card.querySelector('[data-action="chat-consent-send"]')||card;if(typeof target.scrollIntoView==='function')target.scrollIntoView({block:'end',inline:'nearest',behavior:'auto'});body.scrollTop=Math.max(body.scrollTop,body.scrollHeight-body.clientHeight);return true;}
@@ -66,7 +66,7 @@ export function mountUsability(context){
   toolbar.setAttribute('aria-label','Công cụ định dạng, cuộn ngang để xem thêm');
   const views=document.createElement('div');views.className='ux-view-tabs';
   for(const tab of toolbar.querySelectorAll('.view-tab'))views.append(tab);
-  toolbar.parentElement.append(views);
+  toolbar.parentElement?.append(views);
  }
  const attachments=$('.compose-attachments');
  if(attachments&&!$('#chat-attachments')){
@@ -81,7 +81,7 @@ export function mountUsability(context){
   attachments.innerHTML='<button type="button" data-ux-action="attach" aria-label="Thêm tài liệu, nguồn hoặc công thức" aria-expanded="false" aria-controls="chat-attachments">＋</button>';
   assistant.append(menu);
  }
- const sources=$('.assistant-sources');if(sources){sources.classList.add('ux-source-summary');sources.hidden=!(ctx.exam().assistantSources||[]).some(id=>ctx.exam().docs.some(d=>d.id===id));}
+ const ex=ctx?.exam?.(),sources=$('.assistant-sources');if(sources){sources.classList.add('ux-source-summary');sources.hidden=!(ex?.assistantSources||[]).some(id=>(ex?.docs||[]).some(d=>d.id===id));}
  const footer=$('.chat-foot');if(footer&&$('#chat-input'))$('#chat-input').title='Enter gửi · Shift+Enter xuống dòng';
  if(!$('.ux-jump-latest'))$('.chat-compose')?.insertAdjacentHTML('beforebegin','<button type="button" class="ux-jump-latest" data-ux-action="latest" hidden>↓ Cuối hội thoại</button>');
  body=$('.assistant-body');
@@ -93,9 +93,12 @@ export function mountUsability(context){
   observer=new MutationObserver(()=>{const s=state();const hasConsent=!!body?.querySelector('.chat-consent-card, .chat-consent-request');if(hasConsent){s.follow=true;s.unread=false;}else if(!s.follow)s.unread=true;requestAnimationFrame(()=>{if(mountedBody!==body)return;resizeInput();if(s.follow||hasConsent){goLatest();if(hasConsent)requestAnimationFrame(()=>{if(mountedBody===body)scrollConsentIntoView();});}else paintJump();});});
   observer.observe(body,{childList:true,subtree:true});
   layoutObserver=new ResizeObserver(()=>{fitPaper();const form=$('.chat-compose');assistant.style.setProperty('--chat-form-height',(form?.getBoundingClientRect().height||160)+'px');if(state().follow||body.querySelector('.chat-consent-card, .chat-consent-request'))goLatest();else paintJump();});
-  layoutObserver.observe($('.chat-compose'));layoutObserver.observe(body);layoutObserver.observe($('.paper-scroll'));
-  workspaceObserver=new MutationObserver(()=>{const focus=$('.workspace').classList.contains('focus-mode'),button=$('[data-action=design-focus]');if(button){button.setAttribute('aria-pressed',String(focus));const span=button.querySelector('span');if(span)span.textContent=focus?'Thoát tập trung':'Tập trung';}});
-  workspaceObserver.observe($('.workspace'),{attributes:true,attributeFilter:['class']});
+  for(const targetEl of [$('.chat-compose'),body,$('.paper-scroll')])if(targetEl)layoutObserver.observe(targetEl);
+  const ws=$('.workspace');
+  if(ws){
+   workspaceObserver=new MutationObserver(()=>{const focus=ws.classList.contains('focus-mode'),button=$('[data-action=design-focus]');if(button){button.setAttribute('aria-pressed',String(focus));const span=button.querySelector('span');if(span)span.textContent=focus?'Thoát tập trung':'Tập trung';}});
+   workspaceObserver.observe(ws,{attributes:true,attributeFilter:['class']});
+  }
   requestAnimationFrame(()=>{if(mountedState.follow)goLatest();else{body.scrollTop=mountedState.top;paintJump();}});
  }
  setExpanded(expanded);updateViewport();refreshUsability();
@@ -103,11 +106,10 @@ export function mountUsability(context){
   document.addEventListener('change',event=>{if(event.target.matches('[data-ux-time-select]')){const preset=event.target.value;const pill=document.querySelector(`.time-preset-bar [data-action="set-time-preset"][data-preset="${preset}"]`);if(pill)pill.click();else if(ctx?.exam()){ctx.exam().aiTimePreset=preset;ctx.persist?.();}return;}if(event.target.id==='zoom'){fitZoom=event.target.value==='fit';if(fitZoom){event.stopImmediatePropagation();fitPaper();}}if(['ai-consent','auto-update-answers'].includes(event.target.id))refreshUsability();},true);
   document.addEventListener('input',event=>{if(event.target.id==='chat-input')resizeInput();});
   document.addEventListener('submit',event=>{if(event.target.id==='chat-form'){const s=state();s.follow=true;s.unread=false;}},true);
-  document.addEventListener('click',event=>{if(event.target.closest('.ux-attach-menu [data-action]'))closeAttachments();const button=event.target.closest('[data-ux-action]');if(!button)return;const action=button.dataset.uxAction;if(action==='latest')goLatest();if(action==='expand')setExpanded(!expanded);if(action==='mobile-show-editor'){$('.workspace')?.classList.remove('mobile-ai-view');$('aside.assistant')?.classList.remove('open');document.querySelector('[data-ux-action="mobile-show-editor"]')?.classList.add('active');document.querySelector('.ux-view-tabs [data-action="toggle-ai"]')?.classList.remove('active');updateViewport();}if(action==='attach'){closeOptions();const menu=$('.ux-attach-menu');menu.hidden=!menu.hidden;button.setAttribute('aria-expanded',String(!menu.hidden));if(!menu.hidden)menu.querySelector('button')?.focus();}if(action==='options'){closeAttachments();const panel=$('.ux-chat-options');panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)panel.querySelector('input,button,select')?.focus();}});
-  document.addEventListener('pointerdown',event=>{if(!event.target.closest('.ux-chat-options,[data-ux-action=options]'))closeOptions();if(!event.target.closest('.ux-attach-menu,[data-ux-action=attach]'))closeAttachments();});
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#dialog')?.open&&!$('#dialog-layer2')?.open&&!$('.composer-shell')){if(!$('.ux-chat-options')?.hidden){event.preventDefault();closeOptions(true);}else if(expanded){event.preventDefault();setExpanded(false);$('[data-ux-action=expand]')?.focus();}}
-   if(event.key==='Escape'&&!$('.ux-attach-menu')?.hidden){event.preventDefault();closeAttachments(true);}
-   if(event.target.id==='chat-input'&&event.key==='Enter'&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();$('#chat-form')?.requestSubmit();}});
+  document.addEventListener('click',event=>{if(event.target.closest?.('.ux-attach-menu [data-action]'))closeAttachments();const button=event.target.closest?.('[data-ux-action]');if(!button)return;const action=button.dataset.uxAction;if(action==='latest')goLatest();if(action==='expand')setExpanded(!expanded);if(action==='mobile-show-editor'){$('.workspace')?.classList.remove('mobile-ai-view');$('aside.assistant')?.classList.remove('open');document.querySelector('[data-ux-action="mobile-show-editor"]')?.classList.add('active');document.querySelector('.ux-view-tabs [data-action="toggle-ai"]')?.classList.remove('active');updateViewport();}if(action==='attach'){closeOptions();const menu=$('.ux-attach-menu');if(menu){menu.hidden=!menu.hidden;button.setAttribute('aria-expanded',String(!menu.hidden));if(!menu.hidden)menu.querySelector('button')?.focus();}}if(action==='options'){closeAttachments();const panel=$('.ux-chat-options');if(panel){panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)panel.querySelector('input,button,select')?.focus();}}});
+  document.addEventListener('pointerdown',event=>{if(!event.target.closest?.('.ux-chat-options,[data-ux-action=options]'))closeOptions();if(!event.target.closest?.('.ux-attach-menu,[data-ux-action=attach]'))closeAttachments();});
+  document.addEventListener('keydown',event=>{if(!event||event.defaultPrevented)return;const modalOpen=Boolean($('#dialog')?.open||$('#dialog-layer2')?.open||$('#mach-command-palette:not([hidden])')||$('.composer-shell')||$('.priority-more-popover:not([hidden])'));if(event.key==='Escape'&&!modalOpen){const attachMenu=$('.ux-attach-menu');if(attachMenu&&!attachMenu.hidden){event.preventDefault();event.stopPropagation();closeAttachments(true);return;}const chatOpts=$('.ux-chat-options');if(chatOpts&&!chatOpts.hidden){event.preventDefault();event.stopPropagation();closeOptions(true);return;}if(expanded){event.preventDefault();event.stopPropagation();setExpanded(false);$('[data-ux-action=expand]')?.focus();return;}}
+   if(event.target?.id==='chat-input'&&event.key==='Enter'&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();$('#chat-form')?.requestSubmit();}});
   window.addEventListener('resize',updateViewport,{passive:true});window.visualViewport?.addEventListener('resize',updateViewport,{passive:true});
  }
 }
