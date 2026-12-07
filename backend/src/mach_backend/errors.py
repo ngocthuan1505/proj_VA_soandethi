@@ -8,6 +8,76 @@ from typing import Any
 
 from mach_backend.ai_safety import redact_secrets
 
+_EXTRA_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{10,}", re.IGNORECASE),
+    re.compile(r"\btvly-[A-Za-z0-9._\-]{6,}"),
+)
+
+_KEY_ASSIGN_RE = re.compile(
+    r"(?i)(\b(?:[a-z0-9_]*_)?(?:api[_-]?key|access[_-]?token|secret|password)\b\s*=\s*)"
+    r"(?:(['\"])([^'\"\r\n]*)\2|([^\s'\",;&)}\]]+))"
+)
+_KEY_JSON_RE = re.compile(
+    r"(?i)(\b(?:[a-z0-9_]*_)?(?:api[_-]?key|access[_-]?token|secret|password)\b\"?\s*:\s*)"
+    r"(['\"])([^'\"\r\n]+)\2"
+)
+_KEY_COLON_RE = re.compile(
+    r"(?i)(\b(?:[a-z0-9_]*_)?(?:api[_-]?key|access[_-]?token|secret|password)\b:[ \t]*)"
+    r"([^\s'\",;&)}\]]+)"
+)
+
+_PATH_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(['\"])[A-Za-z]:\\[^'\"\r\n]+\1"), r"\1[REDACTED]\1"),
+    (re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:\\[^\s'\"<>|*?,;)\]]+"), "[REDACTED]"),
+    (re.compile(r"(['\"])[A-Za-z]:/(?!/)[^'\"\r\n]+\1"), r"\1[REDACTED]\1"),
+    (re.compile(r"(?<![A-Za-z0-9_:])[A-Za-z]:/(?!/)[^\s'\"<>|*?,;)\]]*"), "[REDACTED]"),
+    (
+        re.compile(r"(?<![\\A-Za-z0-9_:])\\\\[A-Za-z0-9._-]+\\[^\s'\"<>|*?,;)\]]+"),
+        "[REDACTED]",
+    ),
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9_:/])/(?:home|Users|root|tmp|var|etc|opt|private|mnt|proc|usr)"
+            r"(?:/[^\s'\"<>|*?,;)\]]*)?(?=$|[\s'\",;)\].:])"
+        ),
+        "[REDACTED]",
+    ),
+)
+
+
+def _replace_assign_secret(match: re.Match[str]) -> str:
+    prefix, quote, quoted_val, _ = match.groups()
+    if quote:
+        return f"{prefix}{quote}[REDACTED]{quote}" if quoted_val else match.group(0)
+    return f"{prefix}[REDACTED]"
+
+
+def redact_sensitive_text(text: Any) -> str:
+    """Che token mở rộng, tham số nhạy cảm và đường dẫn hệ thống tệp trong thông điệp."""
+    cleaned = str(redact_secrets(str(text or "")))
+    for pattern in _EXTRA_SECRET_PATTERNS:
+        cleaned = pattern.sub("[REDACTED]", cleaned)
+    cleaned = _KEY_ASSIGN_RE.sub(_replace_assign_secret, cleaned)
+    cleaned = _KEY_JSON_RE.sub(r"\1\2[REDACTED]\2", cleaned)
+    cleaned = _KEY_COLON_RE.sub(r"\1[REDACTED]", cleaned)
+    for path_re, repl in _PATH_PATTERNS:
+        cleaned = path_re.sub(repl, cleaned)
+    return cleaned
+
+
+def redact_sensitive_value(value: Any) -> Any:
+    """Che đệ quy dict/list/tuple/str bằng redact_sensitive_text."""
+    if isinstance(value, dict):
+        return {k: redact_sensitive_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_sensitive_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(redact_sensitive_value(item) for item in value)
+    if isinstance(value, str):
+        return redact_sensitive_text(value)
+    return value
+
+
 _CONNECTION_TECH_RE = re.compile(
     r"all connection attempts failed"
     r"|connection refused"
@@ -182,13 +252,33 @@ def _translate_pydantic_item(err: Mapping[str, Any]) -> str:
         )
 
     if err_type == "greater_than_equal":
-        return f"{prefix}giá trị phải lớn hơn hoặc bằng {ctx.get('ge')}."
+        bound = ctx.get("ge")
+        return (
+            f"{prefix}giá trị phải lớn hơn hoặc bằng {bound}."
+            if bound is not None
+            else f"{prefix}giá trị quá nhỏ."
+        )
     if err_type == "greater_than":
-        return f"{prefix}giá trị phải lớn hơn {ctx.get('gt')}."
+        bound = ctx.get("gt")
+        return (
+            f"{prefix}giá trị phải lớn hơn {bound}."
+            if bound is not None
+            else f"{prefix}giá trị quá nhỏ."
+        )
     if err_type == "less_than_equal":
-        return f"{prefix}giá trị phải nhỏ hơn hoặc bằng {ctx.get('le')}."
+        bound = ctx.get("le")
+        return (
+            f"{prefix}giá trị phải nhỏ hơn hoặc bằng {bound}."
+            if bound is not None
+            else f"{prefix}giá trị quá lớn."
+        )
     if err_type == "less_than":
-        return f"{prefix}giá trị phải nhỏ hơn {ctx.get('lt')}."
+        bound = ctx.get("lt")
+        return (
+            f"{prefix}giá trị phải nhỏ hơn {bound}."
+            if bound is not None
+            else f"{prefix}giá trị quá lớn."
+        )
 
     if err_type in {"int_type", "int_parsing"}:
         return f"{prefix}cần là số nguyên hợp lệ."
@@ -209,7 +299,9 @@ def _translate_pydantic_item(err: Mapping[str, Any]) -> str:
     if err_type == "json_invalid":
         return "Dữ liệu gửi lên chưa đúng định dạng."
 
-    cleaned_msg = re.sub(r"^Value error,\s*", "", raw_msg, flags=re.IGNORECASE).strip()
+    cleaned_msg = redact_sensitive_text(
+        re.sub(r"^Value error,\s*", "", raw_msg, flags=re.IGNORECASE).strip()
+    )
     if not cleaned_msg or _PYDANTIC_PHRASE_RE.search(cleaned_msg):
         return f"{prefix}giá trị nhập chưa hợp lệ."
     return f"{prefix}{cleaned_msg}" if prefix and field_label not in cleaned_msg else cleaned_msg
@@ -223,7 +315,7 @@ def format_pydantic_errors_vi(errors: Iterable[Mapping[str, Any]] | Any) -> str:
     for err in errors:
         if not isinstance(err, Mapping):
             continue
-        msg = _translate_pydantic_item(err)
+        msg = redact_sensitive_text(_translate_pydantic_item(err))
         if msg and msg not in translated:
             translated.append(msg)
         if len(translated) >= 3:
@@ -240,7 +332,7 @@ def sanitize_teacher_error_message(code: str, message: str) -> str:
     chỉ chuyển đổi khi phát hiện chuỗi kỹ thuật mạng/socket, HTTP status, Pydantic hoặc schema.
     """
     normalized_code = str(code or "").strip()
-    raw = str(redact_secrets(str(message or ""))).strip()
+    raw = redact_sensitive_text(message).strip()
     if not raw:
         return _DEFAULT_CODE_MESSAGES_VI.get(
             normalized_code, "Đã xảy ra lỗi khi xử lý yêu cầu. Thầy cô vui lòng thử lại."

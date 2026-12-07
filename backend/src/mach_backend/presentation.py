@@ -56,7 +56,7 @@ PRESENTATION_SCRIPT = """
  const root = document.documentElement;
  const toolbar = document.querySelector('.exam-presentation-toolbar');
  const questions = [...document.querySelectorAll('[data-exam-question]')];
- const headings = document.querySelectorAll('[data-exam-section-header]');
+ const headings = [...document.querySelectorAll('[data-exam-section-header]')];
  const passages = document.querySelectorAll('[data-exam-passage]');
  const linkedData = document.querySelector('[data-exam-linked-data]');
  const start = document.querySelector('#exam-present');
@@ -69,13 +69,39 @@ PRESENTATION_SCRIPT = """
  const exit = document.querySelector('#exam-exit');
  let index = 0;
 
+ function pauseHiddenMedia(pauseAll = false) {
+  document.querySelectorAll('audio, video').forEach(media => {
+   const isHiddenInSlide = pauseAll || Boolean(
+    media.closest(
+     '[data-exam-intro], [data-exam-question]:not(.is-current), '
+     + '[data-exam-passage]:not(.is-current), [data-exam-section-header]:not(.is-current), '
+     + '[data-exam-linked-data]:not(.is-current), #exam-reading:not(.is-open), [hidden]'
+    )
+   );
+   if (isHiddenInSlide && typeof media.pause === 'function' && media.paused !== true) {
+    media.pause();
+   }
+  });
+ }
+
  function goTo(nextIndex) {
   index = Math.max(0, Math.min(questions.length - 1, nextIndex));
   questions.forEach((question, i) => question.classList.toggle('is-current', i === index));
   const current = questions[index];
-  const sections = new Set(current.dataset.sectionId.split(' '));
+  const sections = new Set((current.dataset.sectionId || '').split(' ').filter(Boolean));
+  const activeHeadings = new Set();
+  for (const secId of sections) {
+   let matched = null;
+   for (const heading of headings) {
+    if (heading.dataset.sectionId !== secId) continue;
+    if (heading.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING) {
+     matched = heading;
+    }
+   }
+   if (matched) activeHeadings.add(matched);
+  }
   headings.forEach(heading => {
-   heading.classList.toggle('is-current', sections.delete(heading.dataset.sectionId));
+   heading.classList.toggle('is-current', activeHeadings.has(heading));
   });
   passages.forEach(passage => {
    const relevant = passage.dataset.examPassage === current.dataset.passageId;
@@ -88,12 +114,14 @@ PRESENTATION_SCRIPT = """
    reading?.classList.remove('is-open');
    reference.setAttribute('aria-expanded', 'false');
   }
+  pauseHiddenMedia(false);
   progress.value = 'Câu ' + (index + 1) + ' / ' + questions.length;
   previous.disabled = index === 0;
   next.disabled = index === questions.length - 1;
   window.scrollTo(0, 0);
  }
  function leave() {
+  pauseHiddenMedia(true);
   root.classList.remove('exam-presenting');
   nav.hidden = true;
   start.hidden = false;
@@ -119,7 +147,11 @@ PRESENTATION_SCRIPT = """
   if (next.disabled) previous.focus();
  });
  reference.addEventListener('click', () => {
-  if (reading) reference.setAttribute('aria-expanded', String(reading.classList.toggle('is-open')));
+  if (reading) {
+   const isOpen = reading.classList.toggle('is-open');
+   reference.setAttribute('aria-expanded', String(isOpen));
+   if (!isOpen) pauseHiddenMedia(false);
+  }
  });
  exit.addEventListener('click', leave);
  document.addEventListener('keydown', event => {
@@ -129,6 +161,8 @@ PRESENTATION_SCRIPT = """
   if (event.key === 'Escape') {
    leave();
   } else if (Object.hasOwn(positions, event.key)) {
+   const activeTarget = event.target instanceof Element ? event.target : null;
+   if (activeTarget?.closest('input,textarea,select,audio,video')) return;
    event.preventDefault();
    goTo(positions[event.key]);
    if (document.activeElement === previous && previous.disabled) next.focus();
