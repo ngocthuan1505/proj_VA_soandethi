@@ -98,7 +98,7 @@ test('UV60 BUG-P1-06: shouldDeferPageLayout hoãn layout khi đang gõ trong edi
 
   const appSrc = readText('app.js');
   assert.ok(appSrc.includes("window.addEventListener('beforeunload'"));
-  assert.ok(appSrc.includes('persistRunning||db.hasPendingWrites()||hasPendingEditorChanges()'));
+  assert.ok(/persistRunning\s*\|\|\s*db\.hasPendingWrites\(\)\s*\|\|\s*hasPendingEditorChanges\(\)/.test(appSrc));
 });
 
 test('UV60 BUG-P2-01: shouldConfirmStudentExport bảo vệ khi xuất Bản học sinh có lớp/đã duyệt mà chưa duyệt hết câu, không chặn đề nháp E2E', () => {
@@ -259,8 +259,8 @@ test('Blue Whale workflow reviewed + UC8 preflight draft gate + UC9 apply-quote 
   const mvpSrc = readText('mvp.js');
   assert.ok(appSrc.includes('data-unified-header="1"'));
   assert.ok(appSrc.includes('aria-label="Soạn đề thi · Bàn soạn"'));
-  assert.ok(appSrc.includes("staleReason:'quote_variant_changed'"));
-  assert.ok(appSrc.includes('currentSource:q.source'));
+  assert.ok(/staleReason:\s*'quote_variant_changed'/.test(appSrc));
+  assert.ok(/currentSource:\s*q\.source/.test(appSrc));
   assert.ok(mvpSrc.includes('allowDraft:true'));
   assert.ok(mvpSrc.includes('requiresDraftConfirmation'));
   assert.ok(mvpSrc.includes('Vẫn tải bản nháp'));

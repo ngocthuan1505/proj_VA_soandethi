@@ -13477,6 +13477,7 @@ html[data-theme="dark"] header.top .saved[data-action="history"]:focus-visible {
 /* Giữ vùng bấm đủ lớn trên màn hình hẹp sau khi ghép giao diện hai nhánh. */
 @media (max-width: 760px) {
   body:has(.workspace) header.top .design-rail [data-action="design-teaching-tools"],
+  body:has(.workspace) header.top .design-rail .teaching-nav > summary,
   .export-formats > button {
     min-height: 40px;
     min-width: 40px;

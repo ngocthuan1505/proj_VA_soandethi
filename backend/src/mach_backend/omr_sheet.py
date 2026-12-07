@@ -15,8 +15,10 @@ from uuid import uuid4
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import AIError, normalize_question_type
+from mach_backend.ai_questions import short_answer_options
 from mach_backend.browser_export import print_local_pdf
+from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_spec_export import redact_exam_for_student
 from mach_backend.local_documents import chrome_path, exam_variant
 
@@ -681,7 +683,20 @@ def render_omr_sheet_html(
     variant_code: str = "101",
 ) -> tuple[str, dict[str, int]]:
     """Dựng HTML A4 Phiếu OMR chuẩn Bộ GD&ĐT 2025; tuyệt đối 0 rò đáp án khi teacher=False."""
-    working_exam = exam if teacher else redact_exam_for_student(exam)
+    working_exam = dict(exam) if teacher else redact_exam_for_student(exam)
+    raw_questions = working_exam.get("questions") or []
+    resolved_groups = exam_choice_groups(raw_questions, working_exam.get("matrix"))
+    track_labels: dict[str, str] = {}
+    tagged_questions: list[Any] = []
+    for item, grp in zip(raw_questions, resolved_groups, strict=True):
+        if isinstance(item, dict):
+            grp_clean = str(grp or "").strip()
+            if grp_clean and grp_clean.casefold() not in track_labels:
+                track_labels[grp_clean.casefold()] = f"H{len(track_labels) + 1}: {grp_clean}"
+            tagged_questions.append({**item, "_omrChoiceGroup": grp_clean})
+        else:
+            tagged_questions.append(item)
+    working_exam["questions"] = tagged_questions
     mcq, truefalse, short, counts = classify_omr_questions(working_exam)
     title = _esc(working_exam.get("title") or "Đề kiểm tra")
     subtitle_title = _wrap_omr_title_variant(title)

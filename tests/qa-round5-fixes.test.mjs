@@ -232,7 +232,9 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     assert.equal(qsP[2].passageId, undefined, 'Xóa trắng phải gỡ passageId khỏi Q3');
 
     // 2. Chặn Audio giả (.exe đổi tên .wav), chấp nhận .wav hợp lệ & backup() làm sạch rác lịch sử
-    await page.locator(`[data-q="${q1Id}"] [data-action="quick-audio"]`).click();
+    await page.locator(`[data-q="${q1Id}"] .stem-editor`).click();
+    await page.locator('[data-action="menu"][data-menu="insert"]').first().click();
+    await page.locator('.document-menu [data-action="insert-audio"]').click();
     await page.locator('#dialog[open] #audio-attach-form input[name="audioFile"]').setInputFiles({
       name: 'fake_exe.wav',
       mimeType: 'audio/wav',
@@ -361,6 +363,9 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     await page.evaluate(() => {
       window.open = () => ({document: {open() {}, write() {}, close() {}}});
     });
+    if (await page.locator('#dialog #export-omr-disclosure:not([open]) > summary').count()) {
+      await page.locator('#dialog #export-omr-disclosure > summary').click();
+    }
     await page.locator('[data-action="export-omr-teacher"]').click();
     await page.waitForFunction(() => true);
     await page.locator('[data-action="export-omr-student"]').click();

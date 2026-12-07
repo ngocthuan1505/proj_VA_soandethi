@@ -305,28 +305,52 @@ def test_studio_reads_persisted_page_and_requires_exact_ai_quote(tmp_path: Path)
         request = json.loads(body["messages"][1]["content"])
         seen.append(request)
         fact = next(f for f in request["facts"] if f["page"] == 2)
-        return {"content": json.dumps({"questions": [{
-            "stem": "Câu hỏi về nội dung trang hai?",
-            "options": ["Đúng theo tài liệu", "Sai theo tài liệu"],
-            "answer": 0,
-            "sourceId": fact["sourceId"], "page": 2, "quote": fact["text"],
-        }]}, ensure_ascii=False)}
+        return {
+            "content": json.dumps(
+                {
+                    "questions": [
+                        {
+                            "stem": "Câu hỏi về nội dung trang hai?",
+                            "options": ["Đúng theo tài liệu", "Sai theo tài liệu"],
+                            "answer": 0,
+                            "sourceId": fact["sourceId"],
+                            "page": 2,
+                            "quote": fact["text"],
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            )
+        }
 
     with TestClient(create_app(tmp_path, agent_call=grounded_ai), headers=ORIGIN) as client:
         exam_id, exam, sources = _seed_exam_with_sources(client)
         exam["docs"][0]["pages"] = [
             {"number": 1, "text": "Second Edition David Foster Foreword by Karl Friston"},
-            {"number": 2, "text": "Mạng nơ-ron học biểu diễn qua nhiều tầng xử lý dữ liệu đầu vào."},
+            {
+                "number": 2,
+                "text": "Mạng nơ-ron học biểu diễn qua nhiều tầng xử lý dữ liệu đầu vào.",
+            },
         ]
-        client.put("/api/kv", headers={"If-Match": "1"}, json={
-            "key": "state", "value": {"exams": [exam], "prefs": [], "current": exam_id}
-        }).raise_for_status()
-        result = client.post(f"/api/exams/{exam_id}/studio", json={
-            "kind": "draft_quiz", "useAi": True, "sourceSendConsent": True,
-            "selectedSources": [{"id": sources[0]["id"], "pages": [
-                {"number": 1, "text": "Tài liệu giả do giao diện gửi lên."}
-            ]}],
-        })
+        client.put(
+            "/api/kv",
+            headers={"If-Match": "1"},
+            json={"key": "state", "value": {"exams": [exam], "prefs": [], "current": exam_id}},
+        ).raise_for_status()
+        result = client.post(
+            f"/api/exams/{exam_id}/studio",
+            json={
+                "kind": "draft_quiz",
+                "useAi": True,
+                "sourceSendConsent": True,
+                "selectedSources": [
+                    {
+                        "id": sources[0]["id"],
+                        "pages": [{"number": 1, "text": "Tài liệu giả do giao diện gửi lên."}],
+                    }
+                ],
+            },
+        )
         assert result.status_code == 201, result.text
         assert seen[0]["facts"][0]["page"] == 2
         assert all("Tài liệu giả" not in f["text"] for f in seen[0]["facts"])

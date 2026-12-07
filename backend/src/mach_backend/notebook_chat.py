@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from copy import deepcopy
+import math
 import re
 import sqlite3
 import time
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from copy import deepcopy
 from typing import Any
 from uuid import uuid4
 
@@ -183,9 +184,11 @@ def _extract_segments_from_source(
     section = str(raw_item.get("section") or raw_item.get("heading") or "").strip()
 
     # Client-provided pages are shortened previews; read the persisted source.
-    content_item = server_doc if isinstance(server_doc, dict) and (
-        server_doc.get("pages") or server_doc.get("text")
-    ) else raw_item
+    content_item = (
+        server_doc
+        if isinstance(server_doc, dict) and (server_doc.get("pages") or server_doc.get("text"))
+        else raw_item
+    )
     inline_pages = content_item.get("pages")
     if isinstance(inline_pages, list) and inline_pages:
         for p_idx, page in enumerate(inline_pages, 1):

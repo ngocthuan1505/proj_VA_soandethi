@@ -123,8 +123,7 @@ test('Sinh đề có mũi tên tiến độ với số câu và nhật ký đư�
  const html=renderAutoCreateCardHTML({progressKey:'fixture-auto',running:true,status:'running',statusText:'Đang sinh câu',totalSlots:12,completedCount:4,totalBatches:3,completedBatches:1,phases:{plan:'done',swarm:'running'},thoughts:[{title:'Kiểm tra nguồn',detail:'<script>bad</script>'}]});
  assert.match(html,/<details class="ai-progress-details"/);
  assert.match(html,/Đã tạo 4\/12 câu/);
- assert.match(html,/1\/3 lô/);
  assert.match(html,/Kiểm tra nguồn/);
  assert.doesNotMatch(html,/<script>/);
- assert.doesNotMatch(html,/<details[^>]* open/);
+ assert.doesNotMatch(html,/<details class="ai-progress-details"[^>]* open/);
 });

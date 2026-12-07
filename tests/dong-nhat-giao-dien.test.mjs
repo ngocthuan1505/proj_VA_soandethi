@@ -57,13 +57,10 @@ test('ô chọn tệp được bọc tại chỗ, giữ nguyên phần tử inpu
   delete globalThis.document;
 });
 
-test('Bàn soạn gọn: chỉ dời trình đơn khi thanh đủ rộng, thước ẩn mặc định và bật lại được', () => {
-  const css = readFileSync(new URL('../assets/components.css', import.meta.url), 'utf8');
+test('Trình đơn ở trên thanh công cụ; thước luôn hiện và không có nút bật/tắt', () => {
   const js = readFileSync(new URL('../assets/components.js', import.meta.url), 'utf8');
-  assert.match(css, /html\.ban-soan-gon header\.top\.document-header \{[^}]*height: 48px/);
-  assert.match(css, /html:not\(\.hien-thuoc\) \.workspace \.document-bar \.ruler \{ display: none; \}/);
-  assert.match(css, /\.ruler-toggle\[aria-pressed="true"\]/);
-  assert.match(js, /const MIN_BAR_WIDTH = 960;/, 'trả trình đơn về header khi khung Hỏi AI làm thanh hẹp');
-  assert.match(js, /bar\.clientWidth >= MIN_BAR_WIDTH/);
-  assert.match(js, /localStorage\.setItem\(RULER_KEY/);
+  assert.match(js, /html\.classList\.remove\('ban-soan-gon'\)/);
+  assert.match(js, /html\.classList\.add\('hien-thuoc'\)/);
+  assert.match(js, /header\.append\(menu\)/);
+  assert.match(js, /querySelectorAll\('\.ruler-toggle'\)\.forEach\(button => button\.remove\(\)\)/);
 });

@@ -5,7 +5,7 @@ const paths={upload:'M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6',web:'M10 13l4-4M8 16H6a
 export function sourceImportHTML(){
  const choices=[['upload','Tải tệp lên'],['web','Trang web'],['book','Sách giáo khoa'],['paste','Văn bản đã sao chép']];
  const choiceHTML=([id,label])=>`<button type="button" data-source-picker="${id}" ${id==='book'?'aria-haspopup="dialog"':`aria-controls="${id==='upload'?'doc-file':'source-picker-'+(id==='paste'?'paste':'link')}"`}>${id==='web'?`<span class="source-web-icons">${icon(paths.web)}${videoIcon}</span>`:icon(paths[id],id)}<span>${label}</span></button>`;
- return `<section class="source-import-picker"><div class="source-picker-choices" role="group" aria-label="Chọn loại nguồn"><div class="source-picker-choice-row">${choices.slice(0,2).map(choiceHTML).join('')}</div><div class="source-picker-choice-row">${choices.slice(2).map(choiceHTML).join('')}</div></div><input id="doc-file" class="source-picker-file" type="file" hidden accept=".txt,.md,.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.webp"><button type="button" class="source-picker-drop" data-source-picker="upload">${icon(paths.upload)}<span>Kéo và thả tệp để tải lên.</span><small>PDF, Word, Excel, PowerPoint, văn bản và hình ảnh.<br>Tối đa 15 MB/tệp.</small></button><div id="source-picker-link" class="source-picker-panel" hidden><form id="notebook-source-form"><label for="notebook-source-url">Link trang web hoặc YouTube</label><input id="notebook-source-url" name="url" type="url" required maxlength="8192" placeholder="https://…"><p class="hint" data-source-picker-hint>Link phải đọc được công khai. YouTube cần có phụ đề; PDF scan cần OCR riêng.</p><label class="consent"><input name="consent" type="checkbox" required> Tôi có quyền truy cập và đồng ý tải nội dung nguồn này vào đề.</label><div class="source-picker-form-actions"><button type="submit" class="primary">Thêm nguồn</button></div></form></div><div id="source-picker-paste" class="source-picker-panel" hidden><form id="paste-doc-form"><label for="source-picker-name">Tên tài liệu</label><input id="source-picker-name" name="name" required maxlength="180" placeholder="Ví dụ: Bài 3 — Đô thị hóa"><label for="source-picker-text">Nội dung đã sao chép</label><textarea id="source-picker-text" name="text" rows="6" required maxlength="1000000" placeholder="Dán nội dung vào đây…"></textarea><div class="source-picker-form-actions"><button type="submit" class="primary">Thêm văn bản</button></div></form></div><p class="source-picker-error" role="alert" hidden></p></section>`;
+ return `<section class="source-import-picker"><div class="source-picker-choices" role="group" aria-label="Chọn loại nguồn"><div class="source-picker-choice-row">${choices.slice(0,2).map(choiceHTML).join('')}</div><div class="source-picker-choice-row">${choices.slice(2).map(choiceHTML).join('')}</div></div><input id="doc-file" class="source-picker-file" type="file" hidden accept=".txt,.md,.pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp"><button type="button" class="source-picker-drop" data-source-picker="upload">${icon(paths.upload)}<span>Kéo và thả tệp để tải lên.</span><small>PDF, Word, PowerPoint, văn bản và hình ảnh.<br>Tối đa 15 MB/tệp.</small></button><div id="source-picker-link" class="source-picker-panel" hidden><form id="notebook-source-form"><label for="notebook-source-url">Link trang web hoặc YouTube</label><input id="notebook-source-url" name="url" type="url" required maxlength="8192" placeholder="https://…"><p class="hint" data-source-picker-hint>Link phải đọc được công khai. YouTube cần có phụ đề; PDF scan cần OCR riêng.</p><label class="consent"><input name="consent" type="checkbox" required> Tôi có quyền truy cập và đồng ý tải nội dung nguồn này vào đề.</label><div class="source-picker-form-actions"><button type="submit" class="primary">Thêm nguồn</button></div></form></div><div id="source-picker-paste" class="source-picker-panel" hidden><form id="paste-doc-form"><label for="source-picker-name">Tên tài liệu</label><input id="source-picker-name" name="name" required maxlength="180" placeholder="Ví dụ: Bài 3 — Đô thị hóa"><label for="source-picker-text">Nội dung đã sao chép</label><textarea id="source-picker-text" name="text" rows="6" required maxlength="1000000" placeholder="Dán nội dung vào đây…"></textarea><div class="source-picker-form-actions"><button type="submit" class="primary">Thêm văn bản</button></div></form></div><p class="source-picker-error" role="alert" hidden></p></section>`;
 }
 export function mountSourceImport(dialog,{onFiles,onBooks,onError=()=>{}}={}){
  const root=dialog.querySelector('.source-import-picker'),input=root.querySelector('#doc-file');
@@ -27,16 +27,24 @@ export function mountSourceImport(dialog,{onFiles,onBooks,onError=()=>{}}={}){
   }
  });
  let importing=false;
- const drop=root.querySelector('.source-picker-drop');
+ const drop=root.querySelector('.source-picker-drop'),warning=root.querySelector('.source-picker-error');
+ const handleFiles=async files=>{
+  if(!files.length||importing)return;
+  importing=true;drop.disabled=true;root.setAttribute('aria-busy','true');
+  if(warning){warning.textContent='';warning.hidden=true;}
+  try{await onFiles?.(files);}catch(error){
+   if(warning){warning.textContent=error.message;warning.hidden=false;}
+   onError(error);
+  }finally{importing=false;drop.disabled=false;root.setAttribute('aria-busy','false');input.value='';}
+ };
+ input.addEventListener('change',async event=>{
+  event.stopPropagation();
+  await handleFiles([...(input.files||[])]);
+ });
  drop.addEventListener('dragover',event=>{event.preventDefault();drop.classList.add('is-dragging');});
  drop.addEventListener('dragleave',()=>drop.classList.remove('is-dragging'));
  drop.addEventListener('drop',async event=>{
   event.preventDefault();event.stopPropagation();drop.classList.remove('is-dragging');
-  const files=[...(event.dataTransfer?.files||[])];
-  if(!files.length||importing)return;
-  importing=true;drop.disabled=true;root.setAttribute('aria-busy','true');
-  try{await onFiles?.(files);}catch(error){
-   const warning=root.querySelector('.source-picker-error');warning.textContent=error.message;warning.hidden=false;onError(error);
-  }finally{importing=false;drop.disabled=false;root.setAttribute('aria-busy','false');}
+  await handleFiles([...(event.dataTransfer?.files||[])]);
  });
 }

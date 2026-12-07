@@ -445,6 +445,9 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     await page.waitForTimeout(400);
     assert.equal(downloads.length, 1, `Bấm đúp backup-local tải ${downloads.length} tệp thay vì 1`);
     await page.keyboard.press('Escape');
+    if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {
+      await page.keyboard.press('Escape');
+    }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // 4. Trợ lý AI Auto-Create: mock SSE stream, icon <= 20px, không tràn ngang, Sáng/Tối >= 4.5:1, select không cắt chữ
@@ -516,14 +519,21 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     await page.evaluate(() => { document.documentElement.dataset.theme = ''; });
 
     // 5. SGK Modal & Kho đề không bị cắt đáy ở 1280x720 (kể cả sau khi tick bài hiện chip ở .sgk-footer)
-    await page.locator('[data-action="lesson-sources"]:visible').first().click();
+    const directLessonBtn = page.locator('[data-action="lesson-sources"]:visible').first();
+    if (await directLessonBtn.count()) {
+      await directLessonBtn.click();
+    } else {
+      await page.locator('[data-notebook-tab]').click();
+      await page.locator('.notebook-source-tools [data-action="assistant-sources"]').first().click();
+      await page.locator('#dialog [data-action="lesson-sources"]').first().click();
+    }
     await page.locator('.sgk-modal').waitFor();
     const firstCb = page.locator('.sgk-lesson-row input[type="checkbox"]').first();
     await firstCb.check();
     await page.locator('[data-lesson-selected-chips]:not([hidden])').waitFor();
     await page.waitForTimeout(150);
     const sgkCheck = await page.evaluate(() => {
-      const dlg = document.querySelector('#dialog').getBoundingClientRect();
+      const dlg = (document.querySelector('.sgk-modal')?.closest('dialog') || document.querySelector('#dialog')).getBoundingClientRect();
       const foot = document.querySelector('.sgk-footer').getBoundingClientRect();
       const btns = [...document.querySelectorAll('.sgk-footer button')];
       const allBtnsInside = btns.every((b) => {
@@ -542,6 +552,9 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     assert.equal(sgkCheck.chipsVisible, true, 'Phải hiện chip bài đã chọn');
     assert.equal(sgkCheck.footInside && sgkCheck.allBtnsInside, true, `Nút đáy SGK bị cắt ở 1280x720: ${JSON.stringify(sgkCheck)}`);
     await page.keyboard.press('Escape');
+    if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {
+      await page.keyboard.press('Escape');
+    }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     await page.locator('[data-action="library"]:visible').first().click();
@@ -553,19 +566,34 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     });
     assert.equal(libCheck.footInside, true, `Đáy Kho đề bị cắt ở 1280x720: ${JSON.stringify(libCheck)}`);
     await page.keyboard.press('Escape');
+    if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {
+      await page.keyboard.press('Escape');
+    }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // 6. Xóa [data-dialog-feedback] cũ khi đóng/mở hộp thoại
-    await page.locator('[data-action="import-doc"]:visible').first().click();
+    const directImport = page.locator('[data-action="import-doc"]:visible');
+    if ((await directImport.count()) > 0) {
+      await directImport.first().click();
+    } else {
+      await page.locator('[data-action="menu"][data-menu="file"]').click();
+      await page.locator('.document-menu [data-action="import-doc"]').click();
+    }
     await page.locator('#mvp-file').waitFor({ state: 'attached' });
     await page.locator('#mvp-file').setInputFiles({ name: 'bad.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') });
     await page.locator('#dialog [data-dialog-feedback]').waitFor();
     await page.keyboard.press('Escape');
+    if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {
+      await page.keyboard.press('Escape');
+    }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
     await page.locator('[data-action="export"]').first().click();
     await page.locator('#export-preflight-panel').waitFor();
     assert.equal(await page.locator('#dialog [data-dialog-feedback]').count(), 0, 'Phải dọn [data-dialog-feedback] cũ khi mở modal mới');
     await page.keyboard.press('Escape');
+    if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {
+      await page.keyboard.press('Escape');
+    }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // 7. Hai tab Chrome song song (HTTP 409): Tab A sửa Câu 1, Tab B sửa Câu 2 -> Gộp giữ đủ cả hai

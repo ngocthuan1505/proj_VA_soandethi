@@ -32,7 +32,7 @@ import {validateMath} from '../math-content.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = process.cwd();
-const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
+const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
 
 test('t7 · Lưu metadata giữ nguyên E/F (5–6 phương án) và bỏ chọn đáp án trả null', () => {
   const q5 = {

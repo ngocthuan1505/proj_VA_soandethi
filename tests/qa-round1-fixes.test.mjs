@@ -267,7 +267,8 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
 
     // Hoàn tác 1 lần phải trả cả ma trận lẫn điểm các câu về ban đầu
     await page.click('[data-action="undo"]');
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(200);
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
     const stateAfterUndo = await (await fetch(`${base}/api/kv?key=state`)).json();
     const undoneExam = stateAfterUndo.value.exams.find((x) => x.id === exam.id);
     assert.equal(undoneExam.questions[0].points, 0.25);

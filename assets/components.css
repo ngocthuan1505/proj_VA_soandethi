@@ -164,7 +164,7 @@
   header.top .header-actions { flex-wrap: nowrap; margin-left: auto; gap: 4px; }
   header.top .header-actions #btn-command-palette,
   header.top .header-actions .theme-toggle-label { display: none; }
-  header.top .header-actions button { padding: 6px; min-width: var(--touch-min); }
+  header.top .header-actions button { padding: 6px; min-width: max(40px, var(--touch-min)); min-height: max(40px, var(--touch-min)); }
   header.top .header-actions .header-export-btn span { display: none; }
   header.top .design-rail {
     flex-wrap: nowrap;
@@ -174,7 +174,7 @@
   }
   header.top .design-rail::-webkit-scrollbar { display: none; }
   header.top .design-rail > * { flex: none; }
-  header.top .design-rail summary { min-height: var(--touch-min); display: flex; align-items: center; }
+  header.top .design-rail summary { min-height: max(40px, var(--touch-min)); height: auto; display: flex; align-items: center; }
   :is(#dialog, #dialog-layer2, .floating-panel) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):not([type="file"]), select, textarea) {
     font-size: var(--fs-lg);
   }
