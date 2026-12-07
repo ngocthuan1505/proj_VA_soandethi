@@ -430,7 +430,14 @@ export function blank(subject,prefs=[],profile=null,grade=null){
  const level=Number(e.grade);
  e.school=profile?.school||(level>=10?'TRƯỜNG THPT':level>=6?'TRƯỜNG THCS':level>=1?'TRƯỜNG TIỂU HỌC':'');
  e.department=profile?.department||'';
+ if(profile?.teacherTeam)e.teacherTeam=String(profile.teacherTeam);
+ if(profile?.academicYear)e.academicYear=String(profile.academicYear);
+ if(profile?.examPeriod)e.examPeriod=String(profile.examPeriod);
  if(profile?.layout&&typeof profile.layout==='object')e.layout=clone(profile.layout);
+ if(profile?.defaultExamPreset&&profile.defaultExamPreset!=='classic'){
+  e.layout={...(e.layout||{}),examPreset:e.layout?.examPreset||profile.defaultExamPreset};
+  if(e.layout.showAdminHeaderOnWeb===undefined)e.layout.showAdminHeaderOnWeb=true;
+ }
  e.workflowStatus='draft';
  e.appliedPrefs=clone(filterPrefsForExam(prefs,subject,e.grade));
  e.sample=false;
