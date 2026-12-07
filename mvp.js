@@ -1041,7 +1041,7 @@ async function exportFile(node,batch=false){
   const headerSchool=($('#export-header-school')?.value??exam.school??'').trim();
   exam.department=headerDepartment;
   exam.school=headerSchool;
-  exam.layout={...(exam.layout||{}),officialHeader,mcqLayout:officialHeader?'auto':(exam.layout?.mcqLayout||'single'),showPageNumbers:true,solutionMode};
+  exam.layout={...(exam.layout||{}),officialHeader,mcqLayout:exam.layout?.mcqLayout||(Number(exam.layout?.mcqColumns)>=1?'fixed':'auto'),showPageNumbers:true,solutionMode};
   const {settings,code}=resolveExportDraftSettings(exam);
   const {questionIds}=settings;
   let cachedPreflight=latestExportPreflight&&latestExportPreflight.examId===exam.id&&latestExportPreflight.revision===exam.revision?latestExportPreflight.report:null;

@@ -13,6 +13,7 @@ Khóa cứng kênh học sinh (`teacher=False` hoặc `audience != "teacher"` tr
 from __future__ import annotations
 
 import html
+import math
 import re
 import unicodedata
 from itertools import product
@@ -92,7 +93,7 @@ class MoodleExportRequest(BaseModel):
 
 
 def _strip_illegal_xml_chars(text: Any) -> str:
-    return _XML_ILLEGAL_CTRL_RE.sub("", str(text or ""))
+    return unicodedata.normalize("NFC", _XML_ILLEGAL_CTRL_RE.sub("", str(text or "")))
 
 
 def _xml_escape(text: Any) -> str:
@@ -270,14 +271,29 @@ def _parse_points(value: Any, default: float = 1.0) -> float:
         return default
     if isinstance(value, (int, float)):
         pts = float(value)
-        return pts if pts > 0 else default
+        return pts if math.isfinite(pts) and pts > 0 else default
     if isinstance(value, str):
         cleaned = value.strip().replace(",", ".")
         try:
             pts = float(cleaned)
-            return pts if pts > 0 else default
+            return pts if math.isfinite(pts) and pts > 0 else default
         except ValueError:
             return default
+    return default
+
+
+def _resolve_obj_points(obj: dict[str, Any], default: float) -> float:
+    pts = _parse_points(obj.get("points"), default=-1.0)
+    if pts > 0:
+        return pts
+    raw_q4 = obj.get("pointsQ4")
+    if (
+        isinstance(raw_q4, (int, float))
+        and not isinstance(raw_q4, bool)
+        and math.isfinite(float(raw_q4))
+        and raw_q4 > 0
+    ):
+        return float(raw_q4) * 0.25
     return default
 
 
@@ -372,7 +388,7 @@ def _render_linked_data_html(exam: dict[str, Any]) -> str:
 
 
 def _norm_ws(text: str) -> str:
-    return " ".join(str(text or "").split())
+    return unicodedata.normalize("NFC", " ".join(str(text or "").split()))
 
 
 def _doc_has_block_markup(node: Any, depth: int = 0) -> bool:
@@ -650,16 +666,18 @@ def _render_general_feedback_html(question: dict[str, Any]) -> str:
 
 def _render_tags_xml(question: dict[str, Any], *, choice_group: str = "") -> str:
     tags: list[str] = []
-    topic_val = str(question.get("topic") or question.get("chapter") or "").strip()
+    topic_val = unicodedata.normalize(
+        "NFC", str(question.get("topic") or question.get("chapter") or "")
+    ).strip()
     if topic_val:
         tags.append(topic_val)
     raw_level = question.get("level")
     if raw_level is not None and not isinstance(raw_level, bool):
-        level_key = str(raw_level).strip()
+        level_key = unicodedata.normalize("NFC", str(raw_level)).strip()
         level_val = _LEVEL_TAGS_VI.get(level_key, level_key)
         if level_val and level_val not in tags:
             tags.append(level_val)
-    grp_val = str(choice_group or "").strip()
+    grp_val = unicodedata.normalize("NFC", str(choice_group or "")).strip()
     if grp_val and grp_val not in tags:
         tags.append(grp_val)
     if not tags:
@@ -722,7 +740,7 @@ def _resolve_truefalse_truths(question: dict[str, Any], count: int, idx: int) ->
         if isinstance(item, bool):
             result.append(item)
         elif isinstance(item, str):
-            low = item.strip().lower()
+            low = unicodedata.normalize("NFC", item).strip().lower()
             if low in {"true", "1", "đúng", "dung", "đ", "d", "t"}:
                 result.append(True)
             elif low in {"false", "0", "sai", "s", "f"}:
@@ -787,9 +805,20 @@ def _extract_short_variants(question: dict[str, Any], idx: int) -> list[str]:
             http_status=422,
         )
     raw = question.get("answerText")
-    if raw is None or not str(raw).strip():
+    from_answer_field = False
+    if not isinstance(raw, str) or not raw.strip():
         raw = question.get("answer")
-    raw_str = str(raw if raw is not None else "").strip()
+        from_answer_field = True
+    if isinstance(raw, bool) or (isinstance(raw, float) and not math.isfinite(raw)):
+        raw = None
+    elif (
+        from_answer_field
+        and type(raw) is int
+        and raw == 0
+        and question.get("answerKnown") is not True
+    ):
+        raw = None
+    raw_str = unicodedata.normalize("NFC", str(raw if raw is not None else "")).strip()
     if not raw_str:
         raise AIError(
             "missing_answer_key",
@@ -1061,7 +1090,7 @@ def _render_essay_graderinfo_html(question: dict[str, Any], points: float) -> st
                     step_html = _format_plain_with_math_inline(step_text)
             else:
                 step_html = _format_plain_with_math_inline(step_text)
-            step_pts = _parse_points(item.get("points"), default=0.0)
+            step_pts = _resolve_obj_points(item, 0.0)
             pts_label = format_points_vi(round(step_pts * 100)) if step_pts > 0 else ""
             if step_html or pts_label:
                 rows.append(f"<tr><td>{step_html}</td><td>{html.escape(pts_label)}</td></tr>")
@@ -1140,18 +1169,20 @@ def export_exam_moodle_xml(
         str(category or "").strip(),
     ]
     if not cat_parts[0]:
+        raw_grade = unicodedata.normalize("NFC", str(exam.get("grade") or "")).strip()
+        clean_grade = re.sub(r"^(?:lớp|khối)\s*", "", raw_grade, flags=re.IGNORECASE).strip()
         meta = " / ".join(
             part
             for part in (
-                str(exam.get("subject") or "").strip(),
-                f"Lớp {str(exam.get('grade')).strip()}" if exam.get("grade") else "",
-                str(exam.get("title") or "Đề thi").strip(),
+                unicodedata.normalize("NFC", str(exam.get("subject") or "")).strip(),
+                f"Lớp {clean_grade}" if clean_grade else "",
+                unicodedata.normalize("NFC", str(exam.get("title") or "Đề thi")).strip(),
             )
             if part
         )
         cat_name = meta or "Đề thi"
     else:
-        cat_name = cat_parts[0]
+        cat_name = unicodedata.normalize("NFC", cat_parts[0])
 
     passages_catalog = build_passages_catalog(exam)
     choice_groups = exam_choice_groups(questions, exam.get("matrix"))
@@ -1171,7 +1202,7 @@ def export_exam_moodle_xml(
                 f"Câu {idx} không phải đối tượng hợp lệ.",
                 http_status=422,
             )
-        grp_clean = str(grp or "").strip()
+        grp_clean = unicodedata.normalize("NFC", str(grp or "")).strip()
         if has_choice_tracks:
             subcat = grp_clean or "Phần chung"
             if subcat != current_subcat:
@@ -1193,7 +1224,7 @@ def export_exam_moodle_xml(
                 http_status=422,
             )
         stem_and_media_html = stem_html + _render_question_extras_html(raw_q)
-        points = _parse_points(raw_q.get("points"), default=1.0)
+        points = _resolve_obj_points(raw_q, 1.0)
         context_html = _render_question_context_html(exam, raw_q, passages_catalog)
         feedback_html = _render_general_feedback_html(raw_q)
         tags_xml = _render_tags_xml(

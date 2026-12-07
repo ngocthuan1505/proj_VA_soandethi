@@ -31,7 +31,10 @@ from mach_backend.curriculum_sources import (
     CurriculumSourceCreate,
     compute_source_sha256,
 )
-from mach_backend.local_documents import pdf_pages
+from mach_backend.curriculum_sources import (
+    SCHEMA_DDL as CURRICULUM_SCHEMA_DDL,
+)
+from mach_backend.local_documents import _decode_plain_text, pdf_pages
 from mach_backend.matrix_import import MIME
 from mach_backend.matrix_templates import (
     list_owner_matrix_templates,
@@ -206,10 +209,24 @@ def check_file(key, value, referenced_types):
             pdf_pages(raw)
         elif mime in OFFICE:
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                if not any(name.startswith(OFFICE[mime]) for name in archive.namelist()):
+                infos = archive.infolist()
+                if (
+                    len(infos) > 2000
+                    or sum(max(0, info.file_size) for info in infos) > MAX_FILE * 3
+                ):
+                    raise ValueError
+                for info in infos:
+                    entry_name = info.filename
+                    if (
+                        entry_name.startswith(("/", "\\"))
+                        or ":" in entry_name
+                        or ".." in entry_name.replace("\\", "/").split("/")
+                    ):
+                        raise ValueError
+                if not any(info.filename.startswith(OFFICE[mime]) for info in infos):
                     raise ValueError
         elif mime in {"text/plain", "text/markdown"}:
-            raw.decode("utf-8-sig")
+            _decode_plain_text(raw)
         elif mime.lower() in _AUDIO_MIME_ALIASES:
             if not _has_valid_audio_magic(mime, raw):
                 raise ValueError
@@ -256,6 +273,21 @@ def curriculum_records(backup):
 
 
 def insert_curriculum_records(db, owner, records, *, dry_run=False):
+    if not records:
+        return
+    has_table = (
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='curriculum_sources'"
+        ).fetchone()
+        is not None
+    )
+    if not has_table:
+        if dry_run:
+            return
+        for stmt in CURRICULUM_SCHEMA_DDL.split(";"):
+            sql = stmt.strip()
+            if sql:
+                db.execute(sql)
     for source_id, (payload, created_at, updated_at, digest) in records.items():
         restored = dict(payload)
         if restored["license_status"] in CITABLE_LICENSE_STATUSES:
@@ -311,6 +343,8 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
     title = exam.get("title")
     if not isinstance(title, str) or not title.strip():
         invalid("Đề trong bản sao thiếu tên đề hợp lệ.")
+    if "revision" in exam and (type(exam["revision"]) is not int or exam["revision"] < 1):
+        invalid("Phiên bản đề trong bản sao không hợp lệ.")
 
     required_lists = (
         ("questions", "docs", "matrix", "history", "undo", "redo", "chat", "data")
@@ -336,8 +370,15 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
     question_ids = set()
     normalized_questions = []
     for q in exam["questions"]:
-        if not isinstance(q, dict) or not isinstance(q.get("id"), str) or q["id"] in question_ids:
+        if (
+            not isinstance(q, dict)
+            or not isinstance(q.get("id"), str)
+            or not q["id"].strip()
+            or q["id"] in question_ids
+        ):
             invalid("Mã câu bị thiếu hoặc trùng trong cùng đề.")
+        if "v" in q and (type(q["v"]) is not int or q["v"] < 1):
+            invalid("Phiên bản câu hỏi trong bản sao không hợp lệ.")
         question_ids.add(q["id"])
         kind, options, answer = q.get("type", "mcq"), q.get("options"), q.get("answer")
         if (
@@ -414,6 +455,7 @@ def _validate_exam_entry(exam: Any, ids: set[str], *, require_full_fields: bool)
     if require_full_fields:
         return normalized_exam
     normalized_exam = deepcopy(normalized_exam)
+    normalized_exam.setdefault("revision", 1)
     for k in ("docs", "matrix", "history", "undo", "redo", "chat", "data"):
         if not isinstance(normalized_exam.get(k), list):
             normalized_exam[k] = []
@@ -453,7 +495,14 @@ def validate_backup(backup):
             _validate_exam_entry(exam, ids, require_full_fields=False) for exam in raw_exams
         ]
         state = {"exams": normalized_exams, "prefs": [], "current": normalized_exams[0]["id"]}
-        references = file_references([normalized_exams, backup.get("questionBank")])
+        references = file_references(
+            [
+                normalized_exams,
+                backup.get("questionBank"),
+                backup.get("studioArtifacts"),
+                backup.get("notebookChatTurns"),
+            ]
+        )
         missing = references.keys() - files.keys()
         if missing:
             invalid(
@@ -482,7 +531,14 @@ def validate_backup(backup):
     current = state.get("current")
     if not isinstance(current, str) or current not in ids:
         invalid("Bản sao thiếu đề đang mở.")
-    references = file_references([state, backup.get("questionBank")])
+    references = file_references(
+        [
+            state,
+            backup.get("questionBank"),
+            backup.get("studioArtifacts"),
+            backup.get("notebookChatTurns"),
+        ]
+    )
     missing = references.keys() - files.keys()
     if missing:
         invalid(
@@ -812,6 +868,10 @@ def export_workspace_backup(store):
             notebook_chat_turns = [
                 item for item in notebook_chat_turns if item.get("exam_id") in valid_exam_ids
             ]
+            used_file_ids = set(
+                file_references([state, question_bank, studio_artifacts, notebook_chat_turns])
+            )
+            files = {fid: val for fid, val in files.items() if fid in used_file_ids}
         exam_exports_count = _count_owner_exam_exports(db, store.owner)
     return {
         "format": "tro-ly-soan-de",
@@ -1134,8 +1194,8 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
         raw_backup_exports_count = backup.get("examExportsCount")
         backup_exports_list = backup.get("examExports")
         backup_exports_count = (
-            int(raw_backup_exports_count)
-            if isinstance(raw_backup_exports_count, int)
+            raw_backup_exports_count
+            if type(raw_backup_exports_count) is int and raw_backup_exports_count >= 0
             else (len(backup_exports_list) if isinstance(backup_exports_list, list) else 0)
         )
         has_printed_exam = any(

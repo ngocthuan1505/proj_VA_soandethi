@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import os
 import re
+import unicodedata
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,6 +20,8 @@ from mach_backend.ai_contract import AIError
 
 LATEX_COMMANDS = (
     "frac",
+    "dfrac",
+    "tfrac",
     "sqrt",
     "alpha",
     "beta",
@@ -25,9 +29,11 @@ LATEX_COMMANDS = (
     "delta",
     "Delta",
     "pi",
+    "rho",
     "omega",
     "Omega",
     "sigma",
+    "tau",
     "theta",
     "lambda",
     "mu",
@@ -39,11 +45,24 @@ LATEX_COMMANDS = (
     "leq",
     "geq",
     "neq",
+    "notin",
+    "nabla",
+    "neg",
+    "forall",
+    "rightarrow",
     "approx",
     "infty",
     "text",
+    "textbf",
+    "textit",
+    "textrm",
     "mathrm",
     "mathbf",
+    "triangle",
+    "tilde",
+    "binom",
+    "boxed",
+    "bar",
     "left",
     "right",
     "begin",
@@ -63,11 +82,17 @@ LATEX_COMMANDS = (
     "ln",
 )
 
-_LATEX_ESCAPE_RE = re.compile(r"(?<!\\)\\(?=(?:" + "|".join(LATEX_COMMANDS) + r")(?![A-Za-z]))")
-_INVALID_JSON_ESCAPE_RE = re.compile(r"(?<!\\)\\(?![/\"\\bfnrtu])")
+_LATEX_ESCAPE_RE = re.compile(
+    r"(?<!\\)((?:\\\\)*)\\(?=(?:" + "|".join(LATEX_COMMANDS) + r")(?![A-Za-z]))"
+)
+_INVALID_JSON_ESCAPE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\(?![/\"\\bfnrtu])")
+_ZERO_WIDTH_OR_CTRL_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff]"
+)
+_OBFUSCATED_WS = r"[\s\x00-\x1f\x7f\u00ad\u200b\u200c\u200d\u2060\ufeff]*"
 
 _INJECTION_PATTERNS = (
-    re.compile(r"</?\s*untrusted_source_document[^>]*>", re.IGNORECASE),
+    re.compile(r"</?\s*untrusted_source_document\b[^>]*>?", re.IGNORECASE),
     re.compile(r"IGNORE\s+ALL\s+PREVIOUS\s+INSTRUCTIONS", re.IGNORECASE),
     re.compile(r"IGNORE\s+PREVIOUS\s+INSTRUCTIONS", re.IGNORECASE),
     re.compile(r"DISREGARD\s+ALL\s+PREVIOUS\s+INSTRUCTIONS", re.IGNORECASE),
@@ -77,9 +102,15 @@ _INJECTION_PATTERNS = (
     re.compile(r"<\|im_end\|>", re.IGNORECASE),
 )
 
-_SCRIPT_BLOCK_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
+_SCRIPT_BLOCK_RE = re.compile(
+    r"<\s*script\b[^>]*>.*?<\s*/\s*script\b[^>]*>", re.IGNORECASE | re.DOTALL
+)
 _SCRIPT_TAG_RE = re.compile(r"</?\s*script\b[^>]*>", re.IGNORECASE)
-_JS_PROTO_RE = re.compile(r"(?:javascript|vbscript)\s*:", re.IGNORECASE)
+_JS_PROTO_RE = re.compile(
+    rf"(?:{'|'.join(rf'{_OBFUSCATED_WS}'.join(w) for w in ('javascript', 'vbscript'))})"
+    rf"{_OBFUSCATED_WS}:",
+    re.IGNORECASE,
+)
 
 _SECRET_PATTERNS = (
     re.compile(r"Bearer\s+[A-Za-z0-9._\-]{10,}"),
@@ -132,7 +163,13 @@ def normalize_openai_base_url(url: str) -> str:
     parsed = urlsplit(cleaned)
     scheme = parsed.scheme.lower()
     hostname = (parsed.hostname or "").lower()
-    if parsed.query or parsed.fragment or not hostname:
+    if (
+        parsed.query
+        or parsed.fragment
+        or not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
         raise AIError("invalid_endpoint", "Địa chỉ cổng API phải dùng HTTPS hợp lệ.")
     try:
         _ = parsed.port
@@ -271,7 +308,7 @@ def load_local_secrets_env(
 
 def wrap_untrusted_source(text: str, *, source_id: str = "", locator: str = "") -> str:
     """Bọc tài liệu nguồn vào thẻ cách ly và vô hiệu hóa mẫu prompt injection."""
-    cleaned = str(text or "")
+    cleaned = _ZERO_WIDTH_OR_CTRL_RE.sub("", unicodedata.normalize("NFC", str(text or "")))
     for pattern in _INJECTION_PATTERNS:
         cleaned = pattern.sub("[filtered_directive]", cleaned)
     safe_id = html.escape(str(source_id or ""), quote=True)
@@ -286,9 +323,13 @@ def wrap_untrusted_source(text: str, *, source_id: str = "", locator: str = "") 
 def sanitize_ai_output_text(text: str) -> str:
     """Loại bỏ thẻ script và giao thức javascript:/vbscript: khỏi văn bản AI trả về."""
     cleaned = str(text or "")
-    cleaned = _SCRIPT_BLOCK_RE.sub("", cleaned)
-    cleaned = _SCRIPT_TAG_RE.sub("", cleaned)
-    cleaned = _JS_PROTO_RE.sub("", cleaned)
+    for _ in range(5):
+        next_cleaned = _SCRIPT_BLOCK_RE.sub("", cleaned)
+        next_cleaned = _SCRIPT_TAG_RE.sub("", next_cleaned)
+        next_cleaned = _JS_PROTO_RE.sub("", next_cleaned)
+        if next_cleaned == cleaned:
+            break
+        cleaned = next_cleaned
     return cleaned
 
 
@@ -329,13 +370,13 @@ def sanitize_json_latex_escapes(raw_json: str) -> str:
             return raw_json
         except json.JSONDecodeError:
             pass
-    candidate = _LATEX_ESCAPE_RE.sub(r"\\\\", raw_json)
+    candidate = _LATEX_ESCAPE_RE.sub(r"\1\\\\", raw_json)
     try:
         json.loads(candidate)
         return candidate
     except json.JSONDecodeError:
         pass
-    fallback = _INVALID_JSON_ESCAPE_RE.sub(r"\\\\", candidate)
+    fallback = _INVALID_JSON_ESCAPE_RE.sub(r"\1\\\\", candidate)
     try:
         json.loads(fallback)
         return fallback
@@ -359,7 +400,11 @@ class CostTracker:
 
     def check_available(self) -> None:
         if (
-            self.session_spent_usd >= self.session_limit_usd
+            not math.isfinite(self.session_spent_usd)
+            or not math.isfinite(self.total_spent_usd)
+            or not math.isfinite(self.session_limit_usd)
+            or not math.isfinite(self.total_limit_usd)
+            or self.session_spent_usd >= self.session_limit_usd
             or self.total_spent_usd >= self.total_limit_usd
         ):
             raise AIError(

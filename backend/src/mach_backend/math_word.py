@@ -1,9 +1,12 @@
 """MathML từ KaTeX → phương trình Word sửa được; không giữ annotation LaTeX trong bản xuất."""
 
+import re
 import unicodedata
 from xml.etree import ElementTree as ET
 
 from mach_backend.ai_contract import AIError
+
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 ET.register_namespace("m", M[1:-1])
@@ -20,9 +23,10 @@ def element(name, children=(), value=None):
 def omml(source):
     if not isinstance(source, str) or len(source) > 1_000_000 or "<!" in source:
         raise AIError("invalid_math", "Dữ liệu công thức chưa hợp lệ để xuất Word.")
+    source = unicodedata.normalize("NFC", _XML_CTRL_RE.sub("", source))
     try:
         root = ET.fromstring(source)
-    except ET.ParseError:
+    except (ET.ParseError, RecursionError):
         raise AIError("invalid_math", "Chưa đọc được công thức MathML.") from None
 
     def run(text, variant=None, script=None):
@@ -286,6 +290,8 @@ def omml(source):
                     ]
             return result_nodes
         if tag in {"msqrt", "mroot"}:
+            if tag == "mroot" and len(children) != 2:
+                raise AIError("invalid_math", "Căn bậc n trong công thức chưa đủ thành phần.")
             return [
                 element(
                     "rad",
@@ -301,6 +307,8 @@ def omml(source):
                 )
             ]
         if tag == "mfrac":
+            if len(children) != 2:
+                raise AIError("invalid_math", "Phân số trong công thức chưa đủ tử và mẫu.")
             props = (
                 [element("fPr", [element("type", value="noBar")])]
                 if node.get("linethickness") in {"0", "0px"}
@@ -325,7 +333,10 @@ def omml(source):
         if tag in {"mover", "munder", "munderover"}:
             if (text := accented_text(node)) is not None:
                 return [run(text, "p")]
-            symbol = "".join(children[1].itertext()) if len(children) > 1 else ""
+            expected_children = 3 if tag == "munderover" else 2
+            if len(children) != expected_children:
+                raise AIError("invalid_math", "Thành phần trên/dưới trong công thức chưa hợp lệ.")
+            symbol = "".join(children[1].itertext())
             if tag in {"mover", "munder"} and symbol in {"⏞", "⏟"}:
                 top = tag == "mover"
                 return [

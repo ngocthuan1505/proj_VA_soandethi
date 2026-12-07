@@ -36,16 +36,36 @@ def _is_ollama_tcp_reachable(
         return False
 
 
+def _has_nonempty_secret(raw: Any) -> bool:
+    return isinstance(raw, str) and bool(raw.strip())
+
+
+def _has_gemini_credentials(provider: Any) -> bool:
+    if _has_nonempty_secret(getattr(provider, "gemini_key", "")):
+        return True
+    extra = getattr(provider, "all_gemini_keys", None)
+    if isinstance(extra, (list, tuple)):
+        return any(_has_nonempty_secret(k) for k in extra)
+    return False
+
+
+def _ollama_ready_model_label(provider: Any) -> str:
+    raw_model = str(getattr(provider, "model", "") or "").strip()
+    if not raw_model or raw_model.casefold().endswith((":cloud", "-cloud")):
+        return ""
+    return raw_model
+
+
 def _resolve_active_channel(
     provider: Any,
     *,
     has_custom_agent_call: bool = False,
 ) -> tuple[str, str]:
-    if (
-        has_custom_agent_call
-        or not isinstance(provider, AgentGeneration)
-        or provider.call is not None
-    ):
+    if has_custom_agent_call:
+        return "custom", "Trợ lý AI đã kết nối"
+    if provider is None:
+        return "none", "Chưa kết nối AI"
+    if not isinstance(provider, AgentGeneration) or provider.call is not None:
         return "custom", "Trợ lý AI đã kết nối"
 
     fixed_enabled = bool(getattr(provider, "fixed_router_enabled", True))
@@ -58,16 +78,16 @@ def _resolve_active_channel(
     if fixed_enabled:
         if agy_on and bool(getattr(provider, "agy_available", False)):
             return "agy", "AGY CLI (Antigravity)"
-        if deepseek_on and bool(getattr(provider, "deepseek_key", "")):
+        if deepseek_on and _has_nonempty_secret(getattr(provider, "deepseek_key", "")):
             return "deepseek", "DeepSeek API"
         if (
             gemini_on
-            and bool(getattr(provider, "gemini_key", ""))
+            and _has_gemini_credentials(provider)
             and bool(getattr(provider, "gemini_free_tier", False))
         ):
             return "gemini", "Gemini API"
-        if ollama_on and _is_ollama_tcp_reachable():
-            model_label = str(getattr(provider, "model", "") or "qwen2.5:3b").strip()
+        model_label = _ollama_ready_model_label(provider) if ollama_on else ""
+        if ollama_on and model_label and _is_ollama_tcp_reachable():
             return "ollama", f"Ollama cục bộ ({model_label})"
         return "none", "Chưa kết nối AI"
 
@@ -76,20 +96,20 @@ def _resolve_active_channel(
             return "agy", "AGY CLI (Antigravity)"
         return "none", "Chưa kết nối AI"
     if pname == "deepseek":
-        if deepseek_on and bool(getattr(provider, "deepseek_key", "")):
+        if deepseek_on and _has_nonempty_secret(getattr(provider, "deepseek_key", "")):
             return "deepseek", "DeepSeek API"
         return "none", "Chưa kết nối AI"
     if pname == "gemini":
         if (
             gemini_on
-            and bool(getattr(provider, "gemini_key", ""))
+            and _has_gemini_credentials(provider)
             and bool(getattr(provider, "gemini_free_tier", False))
         ):
             return "gemini", "Gemini API"
         return "none", "Chưa kết nối AI"
 
-    if ollama_on and _is_ollama_tcp_reachable():
-        model_label = str(getattr(provider, "model", "") or "qwen2.5:3b").strip()
+    model_label = _ollama_ready_model_label(provider) if ollama_on else ""
+    if ollama_on and model_label and _is_ollama_tcp_reachable():
         return "ollama", f"Ollama cục bộ ({model_label})"
     return "none", "Chưa kết nối AI"
 
