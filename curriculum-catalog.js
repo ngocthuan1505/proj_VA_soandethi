@@ -1,7 +1,31 @@
 // Curated teaching reference: grade tags are indicative, not a textbook pacing certificate.
 export const CATALOG_SOURCES=[{id:'curriculum',title:'Danh mục chương trình GDPT 2018 – Bộ GD&ĐT, cổng trường công lập',url:'https://thcsminhduc.hcm.edu.vn/thong-tin-tu-bo-gddt/bo-gddt-cong-bo-chuong-trinh-giao-duc-pho-thong-moi/ctmb/91870/476970'},{id:'math-program',title:'Chương trình môn Toán 2018 – bản lưu Đại học Cần Thơ',url:'https://se.ctu.edu.vn/images/upload/thongbao/TT32.pdf'},{id:'physics',title:'OpenStax Physics – thuật ngữ và công thức nền tảng',url:'https://openstax.org/books/physics/pages/index'},{id:'physics12',title:'Hội thảo Vật lí 12 CT2018 – THCS/THPT Nguyễn Khuyến, 2024',url:'https://filethpt.hcm.edu.vn/data/doc/2024/thcs-thptnguyenkhuyen/2024_9/20/to-li-kh-hoi-thao-ngay-07092024-full_209202414.pdf'},{id:'chemistry',title:'OpenStax Chemistry 2e – tài liệu tham chiếu',url:'https://openstax.org/books/chemistry-2e/pages/1-introduction'},{id:'biology',title:'OpenStax Biology 2e – di truyền quần thể',url:'https://openstax.org/books/biology-2e/pages/19-1-population-evolution'}];
 export const EXTRA_SUBJECTS=[{id:'science',name:'Khoa học / KHTN',symbol:'⚛',hint:'Khoa học tiểu học, Lý – Hóa – Sinh tích hợp',members:['physics','chemistry','biology','science']},{id:'geography',name:'Địa lí',symbol:'◎',hint:'Bản đồ, dân số, khí hậu và số liệu'},{id:'informatics',name:'Tin học',symbol:'01',hint:'Dữ liệu, bảng tính và thuật toán'},{id:'technology',name:'Công nghệ',symbol:'⚙',hint:'Kĩ thuật, điện và trồng trọt'},{id:'economics',name:'Kinh tế & tài chính',symbol:'₫',hint:'Ngân sách, lãi suất và hiệu quả'},{id:'history',name:'Lịch sử',symbol:'↔',hint:'Niên biểu và phân tích tư liệu'},{id:'civics',name:'Đạo đức / GDCD',symbol:'◇',hint:'Tình huống, quyền và trách nhiệm'},{id:'music',name:'Âm nhạc',symbol:'♪',hint:'Nhịp, trường độ và tiết tấu'},{id:'art',name:'Mĩ thuật',symbol:'◩',hint:'Tỉ lệ, bố cục và phân tích tác phẩm'},{id:'pe',name:'Giáo dục thể chất',symbol:'↗',hint:'Thời gian, tốc độ và kết quả vận động'},{id:'defence',name:'GDQP & an ninh',symbol:'▣',hint:'Khung câu hỏi nhận thức và an toàn'},{id:'languages',name:'Ngoại ngữ khác',symbol:'文',hint:'Mẫu từ vựng, hội thoại và cấu trúc ngôn ngữ'},{id:'experience',name:'Trải nghiệm / hướng nghiệp',symbol:'✧',hint:'Kế hoạch, khảo sát và tự đánh giá'}];
-export function gradesOf(s){return [...new Set(String(s).split(',').flatMap(x=>{const [a,b]=x.split('-').map(Number);return b?Array.from({length:b-a+1},(_,i)=>a+i):[a];}))].sort((a,b)=>a-b);}
+export function gradesOf(s){
+ if(s===null||s===undefined||s===false)return [];
+ const raw=String(s).trim();
+ if(!raw)return [];
+ const norm=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
+ const out=new Set();
+ for(const part of norm.split(',')){
+  const token=part.trim();
+  if(!token)continue;
+  const rangeMatch=token.match(/^(?:(?:khoi|lop)[\s:.-]*)*(\d+)\s*[-–—]\s*(?:(?:khoi|lop)[\s:.-]*)*(\d+)$/);
+  if(rangeMatch){
+   const a=Number(rangeMatch[1]),b=Number(rangeMatch[2]);
+   if(Number.isInteger(a)&&Number.isInteger(b)&&a>=1&&b<=12&&a<=b){
+    for(let g=a;g<=b;g+=1)out.add(g);
+   }
+   continue;
+  }
+  const singleMatch=token.match(/^(?:(?:khoi|lop)[\s:.-]*)*(\d+)$/);
+  if(singleMatch){
+   const g=Number(singleMatch[1]);
+   if(Number.isInteger(g)&&g>=1&&g<=12)out.add(g);
+  }
+ }
+ return [...out].sort((a,b)=>a-b);
+}
 function rows(subject,source,body){return body.trim().split('\n').filter(s=>s.trim()&&!s.startsWith('//')).map(line=>{const [id,grade,topic,title,latex,note]=line.split('|');return {id:'f-'+id,subject,grades:gradesOf(grade),topic,title,latex,note,tags:[topic,title],sourceIds:[source],gradeBasis:'indicative',type:'formula'};});}
 const M=String.raw;
 export const CURRICULUM_CATALOG=[
