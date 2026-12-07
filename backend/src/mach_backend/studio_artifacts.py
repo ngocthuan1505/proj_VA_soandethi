@@ -51,6 +51,36 @@ CREATE INDEX IF NOT EXISTS idx_studio_artifacts_owner_exam
 """
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_FRONT_MATTER_RE = re.compile(
+    r"\b(?:foreword|second edition|first edition|copyright|all rights reserved|"
+    r"isbn|published by|nhà xuất bản|chịu trách nhiệm xuất bản)\b",
+    re.IGNORECASE,
+)
+
+
+def _content_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ưu tiên câu nội dung chính khi tài liệu có cả trang bìa/bản quyền."""
+    substantive = [
+        fact for fact in facts if not _FRONT_MATTER_RE.search(str(fact.get("text") or ""))
+    ]
+    if not substantive:
+        return facts
+    by_page: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for fact in substantive:
+        key = (str(fact.get("sourceId") or ""), int(fact.get("page") or 1))
+        by_page.setdefault(key, []).append(fact)
+    non_page_one = [fact for fact in substantive if int(fact.get("page") or 1) > 1]
+    if non_page_one and len(by_page.get((str(substantive[0].get("sourceId") or ""), 1), [])) <= 2:
+        filtered = [
+            fact
+            for fact in substantive
+            if int(fact.get("page") or 1) > 1
+            or len(by_page.get((str(fact.get("sourceId") or ""), 1), [])) > 2
+        ]
+        return filtered or substantive
+    return substantive
+
+
 _DEFAULT_TITLES: dict[StudioKind, str] = {
     "study_guide": "Đề cương ôn tập từ bộ nguồn",
     "flashcards": "Bộ thẻ hỏi–đáp từ bộ nguồn",
@@ -393,7 +423,7 @@ def _extract_source_facts(
             "Cần chọn ít nhất một nguồn có nội dung chữ hợp lệ để tạo học liệu Studio.",
             http_status=422,
         )
-    return sources_meta, facts
+    return sources_meta, _content_facts(facts)
 
 
 def _build_study_guide_local(

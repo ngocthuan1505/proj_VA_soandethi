@@ -6,7 +6,6 @@ import html
 import io
 import json
 import logging
-import math
 import os
 import posixpath
 import re
@@ -31,6 +30,14 @@ from mach_backend.ai_questions import (
 )
 from mach_backend.ai_router import attach_error_diagnostic
 from mach_backend.exam_analytics import exam_choice_groups
+from mach_backend.exam_paper_format import (
+    build_exam_parts_plan,
+    build_teacher_answer_summary,
+    effective_page_geometry,
+    essay_blank_line_count,
+    resolve_exam_paper_config,
+    student_identity_lines,
+)
 from mach_backend.export_assets import chrome_render_slot, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
@@ -42,7 +49,6 @@ from mach_backend.word_export import (
     build_passages_catalog,
     cell_span_value,
     choose_mcq_columns,
-    exam_header_settings,
     export_docx,
     export_inputs,
     field_document,
@@ -1212,40 +1218,99 @@ def _sanitize_exam_for_student(exam: dict[str, Any]) -> dict[str, Any]:
     return sanitized
 
 
-def _exam_header_html(exam, teacher, header_config=None):
-    official, suppress, department, school, code = exam_header_settings(exam, header_config)
+def _exam_header_html(exam, teacher, header_config=None, *, paper_cfg=None):
+    cfg = paper_cfg or resolve_exam_paper_config(exam, header_config)
+    official = bool(cfg["official"])
+    suppress = bool(cfg["suppress_admin"])
+    department = str(cfg["department"])
+    school = str(cfg["school"])
+    code = str(cfg["variant_code"])
+    is_school_preset = cfg["preset"] != "classic"
+
     title = str(exam.get("title") or "Đề thi")
     subject_text = str(exam.get("subject") or "").strip()
     grade_text = str(exam.get("grade") or "").strip()
+    class_label = str(cfg["class_label"] or "").strip()
     minutes_text = str(exam.get("minutes") or "").strip()
+    grade_part = (
+        f"Lớp {grade_text}"
+        if grade_text
+        else (f"Khối/Lớp {class_label}" if is_school_preset and class_label else "")
+    )
     metadata = " · ".join(
         inline_html(text)
         for text in (
             f"Môn: {subject_text}" if subject_text else "",
-            f"Lớp {grade_text}" if grade_text else "",
+            grade_part,
         )
         if text
     )
-    details = (
+    details_parts: list[str] = []
+    if is_school_preset and cfg["exam_period"]:
+        details_parts.append(
+            f'<p class="exam-period">{inline_html(uppercase_outside_math(cfg["exam_period"]))}</p>'
+        )
+    details_parts.append(
         f'<h1 class="exam-title">'
         f"{inline_html(uppercase_outside_math(title) if official else title)}</h1>"
     )
-    if metadata:
-        details += f'<p class="exam-meta">{metadata}</p>'
-    if minutes_text:
-        details += f'<p class="exam-time">Thời gian làm bài: {plain(minutes_text)} phút</p>'
-    if code and f"Mã đề {code}" not in title:
-        details += f'<p class="exam-code exam-variant"><b>Mã đề {plain(code)}</b></p>'
-    if official:
-        admin = (
-            f'<p class="exam-dept">{inline_html(uppercase_outside_math(department))}</p>'
-            if department
-            else ""
+    if is_school_preset and cfg["academic_year"]:
+        yr = cfg["academic_year"]
+        yr_text = yr if yr.upper().startswith("NĂM HỌC") else f"NĂM HỌC {yr}"
+        details_parts.append(
+            f'<p class="exam-year">{inline_html(uppercase_outside_math(yr_text))}</p>'
         )
+    if metadata:
+        details_parts.append(f'<p class="exam-meta">{metadata}</p>')
+    if minutes_text:
+        time_str = (
+            f"Thời gian làm bài: {plain(minutes_text)} phút (không kể thời gian phát đề)"
+            if is_school_preset
+            else f"Thời gian làm bài: {plain(minutes_text)} phút"
+        )
+        details_parts.append(f'<p class="exam-time">{time_str}</p>')
+    if code and f"Mã đề {code}" not in title:
+        code_cls = (
+            "exam-code exam-variant exam-code-boxed"
+            if is_school_preset
+            else "exam-code exam-variant"
+        )
+        details_parts.append(f'<p class="{code_cls}"><b>Mã đề {plain(code)}</b></p>')
+    details = "".join(details_parts)
+
+    if official:
+        admin_parts: list[str] = []
+        if department:
+            admin_parts.append(
+                f'<p class="exam-dept">{inline_html(uppercase_outside_math(department))}</p>'
+            )
         if school:
-            admin += f'<p class="exam-school">{inline_html(uppercase_outside_math(school))}</p>'
+            admin_parts.append(
+                f'<p class="exam-school">{inline_html(uppercase_outside_math(school))}</p>'
+            )
+        if is_school_preset and cfg["teacher_team"]:
+            admin_parts.append(
+                '<p class="exam-team">'
+                f"{inline_html(uppercase_outside_math(cfg['teacher_team']))}</p>"
+            )
+        if department or school or (is_school_preset and cfg["teacher_team"]):
+            admin_parts.append('<div class="exam-admin-rule" aria-hidden="true"></div>')
+        if is_school_preset and cfg["official_label"]:
+            admin_parts.append(
+                '<p class="exam-official-label">'
+                f"{inline_html(uppercase_outside_math(cfg['official_label']))}</p>"
+            )
+        if cfg["show_page_count"] and (not teacher or is_school_preset):
+            total_pages = cfg.get("total_pages")
+            pages_txt = (
+                f"{total_pages:02d}" if isinstance(total_pages, int) and total_pages >= 1 else "..."
+            )
+            admin_parts.append(
+                f'<p class="exam-page-count"><i>(Đề thi có {pages_txt} trang)</i></p>'
+            )
         block = (
-            f'<div class="exam-header exam-header-official"><div class="exam-admin">{admin}</div>'
+            f'<div class="exam-header exam-header-official">'
+            f'<div class="exam-admin">{"".join(admin_parts)}</div>'
             f'<div class="exam-heading">{details}</div></div>'
         )
     else:
@@ -1253,8 +1318,89 @@ def _exam_header_html(exam, teacher, header_config=None):
             f'<p class="exam-school">{inline_html(school)}</p>' if school and not suppress else ""
         )
         block = f'<div class="exam-header">{institution}{details}</div>'
-    role = "exam-recipient exam-teacher" if teacher else "exam-recipient"
-    return block + f'<p class="{role}">{plain(recipient_line(teacher))}</p>'
+
+    if teacher:
+        role_text = "ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM" if is_school_preset else recipient_line(teacher)
+        return block + f'<p class="exam-recipient exam-teacher">{plain(role_text)}</p>'
+    if not is_school_preset:
+        return block + f'<p class="exam-recipient">{plain(recipient_line(False))}</p>'
+
+    id_html = "".join(
+        f'<p class="exam-recipient exam-student-line">{plain(line)}</p>'
+        for line in student_identity_lines(cfg)
+    )
+    score_box_html = ""
+    if cfg["show_score_box"]:
+        comment_lbl = (
+            "NHẬN XÉT CỦA GIÁO VIÊN"
+            if cfg["preset"] == "primary_tt27"
+            else "LỜI PHÊ CỦA THẦY, CÔ GIÁO"
+        )
+        score_box_html = (
+            '<table class="exam-score-box" aria-label="Khung điểm và lời phê">'
+            f"<thead><tr><th>ĐIỂM</th><th>{plain(comment_lbl)}</th></tr></thead>"
+            '<tbody><tr><td class="score-cell"></td><td class="comment-cell"></td></tr></tbody>'
+            "</table>"
+        )
+    return block + id_html + score_box_html
+
+
+def _teacher_answer_summary_html(exam: dict[str, Any], part_plan: dict[str, Any] | None) -> str:
+    summary = build_teacher_answer_summary(exam.get("questions") or [], part_plan=part_plan)
+    if not (summary["mcq"] or summary["truefalse"] or summary["short"]):
+        return ""
+    parts = ['<section class="teacher-answer-summary"><h2>BẢNG ĐÁP ÁN NHANH</h2>']
+    if summary["mcq"]:
+        chunk_size = 10
+        items = summary["mcq"]
+        for start in range(0, len(items), chunk_size):
+            chunk = items[start : start + chunk_size]
+            row_q = "".join(f"<th>{plain(it['num'])}</th>" for it in chunk)
+            row_a = "".join(f"<td><b>{plain(it['answer'])}</b></td>" for it in chunk)
+            parts.append(
+                '<table class="answer-summary-grid">'
+                f"<tr><th>Câu</th>{row_q}</tr>"
+                f"<tr><th>Đáp án</th>{row_a}</tr>"
+                "</table>"
+            )
+    if summary["truefalse"]:
+        tf_rows = "".join(
+            f"<tr><th>{plain(it['num'])}</th>"
+            + "".join(f"<td><b>{plain(c)}</b></td>" for c in it["cells"])
+            + "</tr>"
+            for it in summary["truefalse"]
+        )
+        parts.append(
+            '<table class="answer-summary-tf">'
+            "<thead><tr><th>Câu (Đ/S)</th><th>Ý a)</th><th>Ý b)</th>"
+            "<th>Ý c)</th><th>Ý d)</th></tr></thead>"
+            f"<tbody>{tf_rows}</tbody></table>"
+        )
+    if summary["short"]:
+        sh_rows = "".join(
+            f"<tr><th>{plain(it['num'])}</th><td><b>{plain(it['answer'])}</b></td></tr>"
+            for it in summary["short"]
+        )
+        parts.append(
+            '<table class="answer-summary-short">'
+            "<thead><tr><th>Câu (TL ngắn)</th><th>Đáp án / Đáp số</th></tr></thead>"
+            f"<tbody>{sh_rows}</tbody></table>"
+        )
+    parts.append("</section>")
+    return "".join(parts)
+
+
+def _write_answer_lines_html(q: dict[str, Any], q_type: str) -> str:
+    if q_type == "short":
+        return (
+            '<p class="write-answer-short"><i>Trả lời / Đáp số:</i> '
+            '<span class="write-blank-span"></span></p>'
+        )
+    if q_type == "essay":
+        count = essay_blank_line_count(q)
+        lines = "".join('<div class="write-dotted-line"></div>' for _ in range(count))
+        return f'<div class="write-answer-essay"><p><i>Bài làm:</i></p>{lines}</div>'
+    return ""
 
 
 _LEADING_P_OPEN_RE = re.compile(r"^<p(?:\s[^>]*)?>")
@@ -1321,6 +1467,7 @@ def exam_html(
     draft_warnings: list[dict[str, Any]] | None = None,
     audio_urls: dict[str, str] | None = None,
     header_config: dict[str, Any] | None = None,
+    total_pages: int | None = None,
 ):
     figures = list(figures or [])
     if (
@@ -1331,8 +1478,13 @@ def exam_html(
         raise AIError("invalid_exam", "Đề xuất chưa hợp lệ.")
     if not teacher:
         exam = _sanitize_exam_for_student(exam)
+    paper_cfg = resolve_exam_paper_config(exam, header_config, total_pages=total_pages)
+    is_school_preset = paper_cfg["preset"] != "classic"
+    clean_teacher = bool(teacher and paper_cfg["teacher_clean_rubric"])
     normalized_warnings = normalize_draft_warnings(draft_warnings)
-    show_draft_banner = bool(teacher) and (bool(is_draft) or bool(normalized_warnings))
+    show_draft_banner = (
+        bool(teacher) and not clean_teacher and (bool(is_draft) or bool(normalized_warnings))
+    )
     banner_html = ""
     if show_draft_banner:
         if normalized_warnings:
@@ -1358,7 +1510,7 @@ def exam_html(
             f'<p class="draft-banner-title">{plain(DRAFT_BANNER_TITLE)}</p>'
             f"{summary_html}</div>"
         )
-    body = banner_html + _exam_header_html(exam, teacher, header_config)
+    body = banner_html + _exam_header_html(exam, teacher, header_config, paper_cfg=paper_cfg)
     if str(exam.get("instructions") or "").strip():
         body += f'<p class="exam-instructions">{inline_html(exam["instructions"])}</p>'
     passages_catalog = build_passages_catalog(exam)
@@ -1422,6 +1574,16 @@ def exam_html(
         body += "</div>"
     rendered_passages: set[str] = set()
     track_plan = build_choice_track_plan(exam["questions"], matrix=exam.get("matrix"))
+    part_plan = build_exam_parts_plan(
+        exam["questions"],
+        part_grouping=paper_cfg["part_grouping"],
+        part_numbering=paper_cfg["part_numbering"],
+        write_on_paper=paper_cfg["write_on_paper"],
+        preset=paper_cfg["preset"],
+        has_track_plan=track_plan is not None,
+    )
+    if teacher and paper_cfg["show_answer_summary"]:
+        body += _teacher_answer_summary_html(exam, part_plan)
     rendered_common = False
     in_common_block = False
     rendered_elective_box = False
@@ -1431,6 +1593,21 @@ def exam_html(
         if q.get("figure") and not figures:
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
         q_type = _norm_qtype(q.get("type"))
+        has_page_break = bool(q.get("pageBreak"))
+        if part_plan is not None and i in part_plan["headers_by_index"]:
+            p_info = part_plan["headers_by_index"][i]
+            part_pb_cls = " page-break" if has_page_break else ""
+            has_page_break = False
+            instr_html = (
+                f'<p class="exam-part-instr"><i>{plain(p_info["instruction"])}</i></p>'
+                if p_info.get("instruction")
+                else ""
+            )
+            body += (
+                f'<div class="exam-section-part{part_pb_cls}">'
+                f'<h2 class="exam-part-title">{plain(p_info["heading"])}</h2>'
+                f"{instr_html}</div>"
+            )
         if track_plan is not None:
             groups = track_plan.get("question_groups") or ()
             raw_grp = (
@@ -1491,7 +1668,6 @@ def exam_html(
         gid = str(q.get("groupId") if q.get("groupId") is not None else "").strip()
         passage_key = html.escape(f"p:{pid}" if pid else f"g:{gid}" if gid else f"q:{i}")
         passage = resolve_question_passage(q, passages_catalog, rendered_passages)
-        has_page_break = bool(q.get("pageBreak"))
         if passage is not None:
             passage_cls = "passage page-break" if has_page_break else "passage"
             body += f'<div class="{passage_cls}" data-exam-passage="{passage_key}">'
@@ -1534,9 +1710,14 @@ def exam_html(
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
         q_prefix = "Bài" if q_type == "essay" else "Câu"
+        display_num = (
+            part_plan["display_numbers"][i]
+            if part_plan is not None and i < len(part_plan["display_numbers"])
+            else (i + 1)
+        )
         stem_html = field(q.get("stem"), q.get("richDoc"), q.get("runs"))
         body += f"<section{page_class}{slide_attr}>" + _prepend_html_prefix(
-            f"<b>{q_prefix} {i + 1}{score}.</b> ", stem_html
+            f"<b>{q_prefix} {display_num}{score}.</b> ", stem_html
         )
         if q.get("audio"):
             body += _audio_html(
@@ -1602,7 +1783,7 @@ def exam_html(
                 else 1
             )
             opt_class = f' class="mcq-cols-{mcq_cols}"' if mcq_cols in {2, 4} else ""
-            body += (
+            ol_html = (
                 f'<ol type="{list_type}"{opt_class}>'
                 + "".join(
                     "<li>"
@@ -1618,6 +1799,9 @@ def exam_html(
                 )
                 + "</ol>"
             )
+            body += f'<div class="exam-tf-list">{ol_html}</div>' if list_type == "a" else ol_html
+        if not teacher and paper_cfg["write_on_paper"]:
+            body += _write_answer_lines_html(q, q_type)
         if teacher:
             label = saved_answer_label(q)
             sol_mode = str((exam.get("layout") or {}).get("solutionMode") or "both").strip().lower()
@@ -1647,8 +1831,9 @@ def exam_html(
                     + "".join("<li>" + field(step, None) + "</li>" for step in raw_steps)
                     + "</ol></div>"
                 )
-            for e in q.get("evidence", []):
-                body += "<blockquote>" + plain(e.get("quote")) + "</blockquote>"
+            if not clean_teacher:
+                for e in q.get("evidence", []):
+                    body += "<blockquote>" + plain(e.get("quote")) + "</blockquote>"
             if q.get("rubric"):
                 body += (
                     '<p class="rubric-title"><b>Hướng dẫn chấm</b></p><ul>'
@@ -1663,7 +1848,7 @@ def exam_html(
                     + "</ul>"
                 )
             ind = q.get("independentCheck")
-            if isinstance(ind, dict) and ind:
+            if not clean_teacher and isinstance(ind, dict) and ind:
                 ind_verdict = resolve_independent_verdict(ind)
                 provider = str(ind.get("provider") or "").strip()
                 model = str(ind.get("model") or "").strip()
@@ -1741,16 +1926,17 @@ def exam_html(
                     f'<div class="independent-check is-{ind_verdict}" '
                     f'data-independent-verdict="{ind_verdict}">' + "".join(ind_parts) + "</div>"
                 )
-            approved = _is_export_question_approved(q, exam)
-            body += (
-                "<small>"
-                + (
-                    "Giáo viên đã duyệt bản hiện tại."
-                    if approved
-                    else "Chưa được giáo viên duyệt bản hiện tại."
+            if not clean_teacher:
+                approved = _is_export_question_approved(q, exam)
+                body += (
+                    "<small>"
+                    + (
+                        "Giáo viên đã duyệt bản hiện tại."
+                        if approved
+                        else "Chưa được giáo viên duyệt bản hiện tại."
+                    )
+                    + "</small>"
                 )
-                + "</small>"
-            )
             if show_draft_banner:
                 for warn in match_question_warnings(q, i + 1, normalized_warnings):
                     w_code = html.escape(str(warn.get("code") or "").strip(), quote=True)
@@ -1761,6 +1947,31 @@ def exam_html(
                         "</div>"
                     )
         body += "</section>"
+    if paper_cfg["show_end_marker_html"] or paper_cfg["show_signature_block"]:
+        body += '<div class="exam-end-block">'
+        if paper_cfg["show_end_marker_html"]:
+            body += '<p class="exam-end-marker"><b>——— HẾT ———</b></p>'
+        if (
+            not teacher
+            and (paper_cfg["official"] or paper_cfg["show_exam_rule_note"])
+            and paper_cfg["show_exam_rule_note"]
+            and paper_cfg["rule_note"]
+        ):
+            body += f'<p class="exam-rule-note"><i>{plain(paper_cfg["rule_note"])}</i></p>'
+        if paper_cfg["show_signature_block"]:
+            head_nm = plain(paper_cfg["head_teacher"]) if paper_cfg["head_teacher"] else ""
+            auth_nm = plain(paper_cfg["author_teacher"]) if paper_cfg["author_teacher"] else ""
+            body += (
+                '<div class="exam-signature-grid">'
+                "<div><p><b>DUYỆT CỦA TỔ CHUYÊN MÔN</b></p>"
+                '<p class="sig-hint"><i>(Ký và ghi rõ họ tên)</i></p>'
+                + (f'<p class="sig-name"><b>{head_nm}</b></p>' if head_nm else "")
+                + "</div><div><p><b>GIÁO VIÊN RA ĐỀ</b></p>"
+                '<p class="sig-hint"><i>(Ký và ghi rõ họ tên)</i></p>'
+                + (f'<p class="sig-name"><b>{auth_nm}</b></p>' if auth_nm else "")
+                + "</div></div>"
+            )
+        body += "</div>"
     origin = html.escape(origin.rstrip("/"), quote=True)
     math_css, math_script = "", ""
     if rendered_math is None:
@@ -1825,18 +2036,103 @@ def exam_html(
         }
         else "Times New Roman"
     )
-    size = min(22, max(10, float(layout.get("fontSize") or 15)))
+    size = float(paper_cfg["font_size"])
     title_size, meta_size, role_size = header_font_sizes(size)
-    raw_line_height = layout.get("lineHeight")
-    line_height_css = ""
-    if (
-        not isinstance(raw_line_height, bool)
-        and isinstance(raw_line_height, (int, float))
-        and math.isfinite(raw_line_height)
-    ):
-        lh = min(2.5, max(1.0, float(raw_line_height)))
-        line_height_css = f"line-height:{lh:g};"
-    page_width, page_height, page_margins, page_color = page_geometry(layout)
+    lh_val = paper_cfg["line_height"]
+    line_height_css = (
+        f"line-height:{lh_val:g};"
+        if isinstance(lh_val, (int, float))
+        else ("line-height:1.25;" if is_school_preset else "")
+    )
+    page_width, page_height, page_margins, page_color = effective_page_geometry(
+        layout, paper_cfg, page_geometry
+    )
+    running_footer_css = ""
+    if paper_cfg["show_running_footer"] and not presenting:
+        left_footer = (
+            f"Mã đề {paper_cfg['variant_code']}"
+            if paper_cfg["variant_code"]
+            else (paper_cfg["school"] or "")
+        )
+        left_escaped = left_footer.replace("\\", "\\\\").replace('"', '\\"')
+        running_footer_css = (
+            '@top-left{content:""}@top-center{content:""}@top-right{content:""}'
+            f'@bottom-left{{content:"{left_escaped}";font-family:"{font}",serif;'
+            "font-size:9.5pt;font-style:italic;color:#333}"
+            '@bottom-center{content:""}'
+            f'@bottom-right{{content:"Trang " counter(page) " / " counter(pages);'
+            f'font-family:"{font}",serif;font-size:9.5pt;color:#333}}'
+        )
+    school_preset_css = ""
+    if is_school_preset:
+        is_primary_student = not teacher and paper_cfg["preset"] == "primary_tt27"
+        tf_pad = "64px" if is_primary_student else "28px"
+        tf_before = (
+            r'"[\00a0\00a0] " counter(tf_c,lower-alpha) ") ";left:-3.45em;width:3.35em'
+            if is_primary_student
+            else 'counter(tf_c,lower-alpha) ") ";left:-1.55em;width:1.45em'
+        )
+        justify_css = (
+            "section>p:first-child,.passage>p{text-align:justify}"
+            if paper_cfg["justify_text"]
+            else ""
+        )
+        school_preset_css = (
+            f"{justify_css}"
+            ".exam-header-official{column-gap:6mm;border-bottom:none;margin-bottom:6pt}"
+            ".exam-period,.exam-year{font-weight:700;margin:0 0 2pt}"
+            ".exam-team{font-weight:700;margin:0 0 2pt}"
+            ".exam-admin-rule{border-top:1px solid #111;width:36%;margin:4pt auto 4pt}"
+            ".exam-official-label{font-weight:700;margin:2pt 0 1pt}"
+            ".exam-page-count{font-size:9.5pt;margin:1pt 0 0}"
+            "p.exam-code-boxed{display:inline-block;border:1.5px solid #111;padding:2pt 10pt;"
+            "margin:4pt auto 0}"
+            ".exam-student-line{margin:5pt 0 4pt;font-weight:400}"
+            ".exam-score-box{border-collapse:collapse;width:100%;margin:4pt 0 8pt;"
+            "break-inside:avoid;page-break-inside:avoid}"
+            ".exam-score-box th{border:1px solid #111;padding:3pt 6pt;font-size:10.5pt;"
+            "text-align:center}"
+            ".exam-score-box td{border:1px solid #111;height:18mm;vertical-align:top}"
+            ".exam-score-box .score-cell{width:28%}.exam-score-box .comment-cell{width:72%}"
+            ".teacher-answer-summary{margin:6pt 0 10pt;break-inside:avoid;page-break-inside:avoid}"
+            ".teacher-answer-summary h2{font-size:11.5pt;margin:0 0 4pt;text-align:center}"
+            ".teacher-answer-summary table{margin:4pt 0 6pt;font-size:10.5pt}"
+            ".teacher-answer-summary th,.teacher-answer-summary td{border:1px solid #333;"
+            "padding:2.5pt 5pt;text-align:center}"
+            ".exam-section-part{margin:10pt 0 4pt;break-inside:avoid;page-break-inside:avoid;"
+            "break-after:avoid;page-break-after:avoid}"
+            ".exam-part-title{font-size:1em;font-weight:700;margin:0 0 2pt;color:#111;"
+            "break-after:avoid;page-break-after:avoid}"
+            ".exam-part-instr{font-size:.95em;margin:0 0 4pt;color:#111;"
+            "break-after:avoid;page-break-after:avoid}"
+            ".mcq-cols-2,.mcq-cols-4{column-gap:32px;padding-left:28px}"
+            'ol[type="A"]{counter-reset:mcq_c;list-style:none;padding-left:28px}'
+            'ol[type="A"]>li{counter-increment:mcq_c;position:relative}'
+            'ol[type="A"]>li::before{content:counter(mcq_c,upper-alpha) ". ";font-weight:700;'
+            "position:absolute;left:-1.55em;width:1.45em;text-align:left}"
+            f'.exam-tf-list>ol[type="a"]{{counter-reset:tf_c;list-style:none;padding-left:{tf_pad}}}'
+            '.exam-tf-list>ol[type="a"]>li{counter-increment:tf_c;position:relative}'
+            f'.exam-tf-list>ol[type="a"]>li::before{{content:{tf_before};font-weight:700;'
+            "position:absolute;text-align:left}"
+            ".write-answer-short{margin:4pt 0 6pt}"
+            ".write-blank-span{display:inline-block;width:62%;"
+            "border-bottom:1px dotted #333;height:1em}"
+            ".write-answer-essay{margin:4pt 0 8pt}.write-answer-essay p{margin:0 0 4pt}"
+            ".write-dotted-line{border-bottom:1px dotted #444;height:15pt;margin-bottom:3pt}"
+            ".exam-end-block{margin:14pt 0 4pt;text-align:center;break-inside:avoid}"
+            ".exam-end-marker{margin:0 0 3pt;letter-spacing:0.5pt}"
+            ".exam-rule-note{font-size:10pt;margin:0 0 6pt;color:#111}"
+            ".exam-signature-grid{display:grid;grid-template-columns:1fr 1fr;"
+            "gap:16mm;margin-top:8pt;text-align:center}"
+            ".exam-signature-grid .sig-hint{font-size:10pt;margin:1pt 0 22pt}"
+            ".exam-signature-grid .sig-name{margin:0}"
+        )
+    admin_rule_css = (
+        ""
+        if is_school_preset
+        else ".exam-admin:after{content:'';display:block;border-top:1px solid;"
+        "width:30mm;margin:6pt auto 0}"
+    )
     watermark_html = ""
     raw_wm_img = layout.get("watermarkImage")
     if isinstance(raw_wm_img, str) and raw_wm_img.strip():
@@ -1846,6 +2142,11 @@ def exam_html(
             '<div class="watermark-img" aria-hidden="true">'
             f'<img src="{html.escape(wm_src, quote=True)}" alt=""></div>'
         )
+    body_wrap_css = (
+        "max-width:190mm;margin:14mm auto;color:#111"
+        if is_school_preset
+        else "max-width:760px;margin:30px auto;color:#111"
+    )
     return (
         '<!doctype html><html lang="vi"><meta charset="utf-8"><title>'
         + plain(exam.get("title"))
@@ -1857,23 +2158,21 @@ def exam_html(
         )
         + math_css
         + "<style>"
-        f'body{{font:{size}pt "{font}",serif;{line_height_css}'
-        "max-width:760px;margin:30px auto;color:#111}"
+        f'body{{font:{size:g}pt "{font}",serif;{line_height_css}{body_wrap_css}}}'
         "h1{font-size:18pt;text-align:center}section{margin:7pt 0}"
         "section p{margin:2pt 0}ol,ul{margin:2.5pt 0;padding-left:24px}li{margin:1pt 0}"
         "section>small{display:block;margin-top:1pt;font-size:9.5pt;"
         "line-height:1.25;color:#555;break-before:avoid}"
         ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid;break-after:avoid}"
-        ".exam-header p{margin:0 0 4pt;line-height:1.15}"
+        ".exam-header p{margin:0 0 3pt;line-height:1.15}"
         f".exam-header .exam-title{{font-size:{title_size:g}pt;line-height:1.2;font-weight:700;"
-        "margin:0 0 4pt;text-wrap:balance;overflow-wrap:anywhere;white-space:pre-line}"
+        "margin:0 0 3pt;text-wrap:balance;overflow-wrap:anywhere;white-space:pre-line}"
         f".exam-header{{font-size:{meta_size:g}pt}}"
         ".exam-header-official{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);"
         "column-gap:4mm;align-items:start}.exam-admin,.exam-heading{min-width:0}"
         ".exam-header-official .exam-admin{font-size:10.5pt}"
         ".exam-admin p,.exam-school{overflow-wrap:anywhere}"
-        ".exam-school{font-weight:700}.exam-admin:after{content:'';display:block;"
-        "border-top:1px solid;width:30mm;margin:6pt auto 0}.exam-code{font-weight:700}"
+        f".exam-school{{font-weight:700}}{admin_rule_css}.exam-code{{font-weight:700}}"
         f".exam-recipient{{font-size:{role_size:g}pt;line-height:1.2;"
         "margin:8pt 0;break-inside:avoid;"
         "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
@@ -1884,6 +2183,7 @@ def exam_html(
         ".mcq-cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
         "gap:2pt 28px;padding-left:28px}"
         "ol.mcq-cols-2 li,ol.mcq-cols-4 li{min-width:0;padding-right:4px}"
+        f"{school_preset_css}"
         ".watermark-img{position:fixed;inset:0;display:flex;align-items:center;"
         "justify-content:center;pointer-events:none;z-index:-1;opacity:0.12}"
         ".watermark-img img{max-width:65%;max-height:65%;object-fit:contain}"
@@ -1930,6 +2230,7 @@ def exam_html(
         "blockquote,small{font-size:11pt;color:#444}"
         f"body{{background:{page_color}}}@page{{size:{page_width:g}mm {page_height:g}mm;margin:"
         + " ".join(f"{m:g}mm" for m in page_margins)
+        + (f";{running_footer_css}" if running_footer_css else "")
         + "}"
         ".page-break{break-before:page}"
         "@media print{body{margin:0;max-width:none}"
@@ -3252,7 +3553,22 @@ def export_variant_pack(payload, directory, origin):
                 )
                 try:
                     result = export_file(
-                        {"type": "exam", "exam": variant, "format": format_},
+                        {
+                            "type": "exam",
+                            "exam": variant,
+                            "format": format_,
+                            **(
+                                {"headerConfig": payload["headerConfig"]}
+                                if isinstance(payload.get("headerConfig"), dict)
+                                else {}
+                            ),
+                            **(
+                                {"officialHeader": payload["officialHeader"]}
+                                if "officialHeader" in payload
+                                else {}
+                            ),
+                            **({"classLabel": class_label} if class_label else {}),
+                        },
                         staging,
                         origin,
                         _rendered_assets=variant_rendered,
@@ -3455,69 +3771,104 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
             err.__dict__["diagnostic"] = diag
             return err
 
-        last_exc: BaseException | None = None
-        pdf_ok = False
-        attempts = 0
-        for attempt_idx in range(2):
-            attempts = attempt_idx + 1
-            use_no_sandbox = attempt_idx == 1 and os.name != "nt"
-            with tempfile.TemporaryDirectory(
-                prefix="exam-pdf-", ignore_cleanup_errors=True
-            ) as temp:
-                source = Path(temp) / "source.html"
-                source.write_text(content, encoding="utf-8")
-                tail_args = [
-                    "--disable-gpu",
-                    "--allow-file-access-from-files",
-                    "--host-resolver-rules=MAP * ~NOTFOUND",
-                    "--no-proxy-server",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--no-pdf-header-footer",
-                    "--user-data-dir=" + str(Path(temp) / "profile"),
-                    "--print-to-pdf=" + str(target.resolve()),
-                    "--virtual-time-budget=5000",
-                    source.resolve().as_uri(),
-                ]
-                args = (
-                    [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
-                    if use_no_sandbox
-                    else [chrome, "--headless", *tail_args]
+        pdf_origin = Path(__file__).resolve().parents[3].as_uri()
+        paper_cfg_pdf = resolve_exam_paper_config(exam, export_hc or None)
+
+        def _render_pdf_from_html(html_str: str) -> None:
+            last_exc_inner: BaseException | None = None
+            pdf_ok_inner = False
+            attempts_inner = 0
+            for attempt_idx in range(2):
+                attempts_inner = attempt_idx + 1
+                use_no_sandbox = attempt_idx == 1 and os.name != "nt"
+                with tempfile.TemporaryDirectory(
+                    prefix="exam-pdf-", ignore_cleanup_errors=True
+                ) as temp:
+                    source = Path(temp) / "source.html"
+                    source.write_text(html_str, encoding="utf-8")
+                    tail_args = [
+                        "--disable-gpu",
+                        "--allow-file-access-from-files",
+                        "--host-resolver-rules=MAP * ~NOTFOUND",
+                        "--no-proxy-server",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        "--no-pdf-header-footer",
+                        "--user-data-dir=" + str(Path(temp) / "profile"),
+                        "--print-to-pdf=" + str(target.resolve()),
+                        "--virtual-time-budget=5000",
+                        source.resolve().as_uri(),
+                    ]
+                    args = (
+                        [
+                            chrome,
+                            "--headless",
+                            "--no-sandbox",
+                            "--disable-dev-shm-usage",
+                            *tail_args,
+                        ]
+                        if use_no_sandbox
+                        else [chrome, "--headless", *tail_args]
+                    )
+                    try:
+                        with chrome_render_slot():
+                            subprocess.run(
+                                args,
+                                check=True,
+                                timeout=90,
+                                capture_output=True,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                            )
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        last_exc_inner = exc
+                        target.unlink(missing_ok=True)
+                        if attempt_idx == 0:
+                            continue
+                        raise _build_pdf_error(
+                            "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML.",
+                            kind="browser_pdf_error",
+                            exc=exc,
+                            attempts=attempts_inner,
+                        ) from exc
+                if target.is_file() and target.read_bytes().startswith(b"%PDF-"):
+                    pdf_ok_inner = True
+                    break
+                last_exc_inner = RuntimeError("invalid_or_missing_pdf_output")
+                target.unlink(missing_ok=True)
+                if attempt_idx == 0:
+                    continue
+            if not pdf_ok_inner:
+                raise _build_pdf_error(
+                    "Chưa tạo được PDF. Bản đề được giữ nguyên.",
+                    kind="invalid_pdf_output",
+                    exc=last_exc_inner,
+                    attempts=attempts_inner,
+                ) from last_exc_inner
+
+        _render_pdf_from_html(content)
+        if paper_cfg_pdf["show_page_count"] and (
+            not is_teacher or paper_cfg_pdf["preset"] != "classic"
+        ):
+            try:
+                actual_pages = len(PdfReader(str(target)).pages)
+            except (OSError, PyPdfError):
+                actual_pages = 0
+            if actual_pages >= 1:
+                updated_html = exam_html(
+                    exam,
+                    is_teacher,
+                    pdf_origin,
+                    rendered["figures"],
+                    rendered_math=None,
+                    is_draft=is_draft,
+                    draft_warnings=draft_warnings,
+                    audio_urls=payload.get("audioUrls")
+                    if isinstance(payload.get("audioUrls"), dict)
+                    else None,
+                    header_config=export_hc or None,
+                    total_pages=actual_pages,
                 )
-                try:
-                    with chrome_render_slot():
-                        subprocess.run(
-                            args,
-                            check=True,
-                            timeout=90,
-                            capture_output=True,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                        )
-                except (OSError, subprocess.SubprocessError) as exc:
-                    last_exc = exc
-                    target.unlink(missing_ok=True)
-                    if attempt_idx == 0:
-                        continue
-                    raise _build_pdf_error(
-                        "Chưa tạo được PDF. Hãy thử lại hoặc xuất HTML.",
-                        kind="browser_pdf_error",
-                        exc=exc,
-                        attempts=attempts,
-                    ) from exc
-            if target.is_file() and target.read_bytes().startswith(b"%PDF-"):
-                pdf_ok = True
-                break
-            last_exc = RuntimeError("invalid_or_missing_pdf_output")
-            target.unlink(missing_ok=True)
-            if attempt_idx == 0:
-                continue
-        if not pdf_ok:
-            raise _build_pdf_error(
-                "Chưa tạo được PDF. Bản đề được giữ nguyên.",
-                kind="invalid_pdf_output",
-                exc=last_exc,
-                attempts=attempts,
-            ) from last_exc
+                _render_pdf_from_html(updated_html)
     elif format_ == "docx":
         target.write_bytes(
             export_docx(
