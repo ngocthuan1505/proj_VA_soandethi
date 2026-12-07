@@ -27,9 +27,7 @@ _CHAPTER_RE = re.compile(
     r"(?im)^\s*(?:CHƯƠNG|CHUONG|CHỦ\s*ĐỀ|CHU\s*DE|PHẦN|PHAN)\s+"
     r"(?:[IVXLCDM]+|\d+)\b[^\n]{0,140}"
 )
-_LESSON_RE = re.compile(
-    r"(?im)^\s*(?:BÀI|BAI|§)\s*\d+[A-Za-z]?(?:\s*[\.:–—-]\s*|\s+)[^\n]{0,160}"
-)
+_LESSON_RE = re.compile(r"(?im)^\s*(?:BÀI|BAI|§)\s*\d+[A-Za-z]?(?:\s*[\.:–—-]\s*|\s+)[^\n]{0,160}")
 _FRONT_MATTER_RE = re.compile(
     r"(?i)\b(?:nhà xuất bản|chịu trách nhiệm xuất bản|biên tập|thiết kế sách|"
     r"mục lục|bản quyền|isbn|all rights reserved|copyright|tổng chủ biên)\b"
@@ -275,7 +273,9 @@ def _file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _summarize_chapters(pages: list[dict[str, Any]], chunks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _summarize_chapters(
+    pages: list[dict[str, Any]], chunks: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
     by_ch: dict[str, dict[str, Any]] = {}
     order: list[str] = []
     chunk_counts: dict[str, int] = {}
@@ -419,17 +419,27 @@ def index_textbook_full(
         db.execute("DELETE FROM textbook_chunks_fts WHERE book_id = ?", (request.bookId,))
         db.executemany(
             """
-            INSERT INTO textbook_pages
-            (book_id, page_number, text, needs_ocr, ocr_done, formula_count, chapter, lesson, is_front_matter)
-            VALUES (:book_id, :page_number, :text, :needs_ocr, :ocr_done, :formula_count, :chapter, :lesson, :is_front_matter)
+            INSERT INTO textbook_pages (
+                book_id, page_number, text, needs_ocr, ocr_done,
+                formula_count, chapter, lesson, is_front_matter
+            )
+            VALUES (
+                :book_id, :page_number, :text, :needs_ocr, :ocr_done,
+                :formula_count, :chapter, :lesson, :is_front_matter
+            )
             """,
             pages_records,
         )
         db.executemany(
             """
-            INSERT INTO textbook_chunks
-            (chunk_id, book_id, page_start, page_end, chapter, lesson, text, folded_text, formula_count, is_front_matter, ord)
-            VALUES (:chunk_id, :book_id, :page_start, :page_end, :chapter, :lesson, :text, :folded_text, :formula_count, :is_front_matter, :ord)
+            INSERT INTO textbook_chunks (
+                chunk_id, book_id, page_start, page_end, chapter, lesson,
+                text, folded_text, formula_count, is_front_matter, ord
+            )
+            VALUES (
+                :chunk_id, :book_id, :page_start, :page_end, :chapter, :lesson,
+                :text, :folded_text, :formula_count, :is_front_matter, :ord
+            )
             """,
             chunks_records,
         )
@@ -462,9 +472,7 @@ def index_textbook_full(
             ),
         )
 
-    row = db.execute(
-        "SELECT * FROM textbook_books WHERE book_id = ?", (request.bookId,)
-    ).fetchone()
+    row = db.execute("SELECT * FROM textbook_books WHERE book_id = ?", (request.bookId,)).fetchone()
     return _book_summary_from_row(row, cached=False)
 
 
@@ -475,9 +483,7 @@ def update_textbook_pages_from_ocr(
 ) -> dict[str, Any]:
     """Cập nhật nội dung trang đã OCR (kèm công thức LaTeX) vào bảng trang & FTS5."""
     ensure_textbook_index_schema(db)
-    book_row = db.execute(
-        "SELECT * FROM textbook_books WHERE book_id = ?", (book_id,)
-    ).fetchone()
+    book_row = db.execute("SELECT * FROM textbook_books WHERE book_id = ?", (book_id,)).fetchone()
     if book_row is None:
         raise HTTPException(404, "Sách chưa được lập chỉ mục. Hãy đọc toàn bộ sách trước.")
 
@@ -491,7 +497,8 @@ def update_textbook_pages_from_ocr(
             if not text:
                 continue
             existing_page = db.execute(
-                "SELECT chapter, lesson, is_front_matter FROM textbook_pages WHERE book_id = ? AND page_number = ?",
+                "SELECT chapter, lesson, is_front_matter "
+                "FROM textbook_pages WHERE book_id = ? AND page_number = ?",
                 (book_id, num),
             ).fetchone()
             chapter = existing_page["chapter"] if existing_page else ""
@@ -502,7 +509,8 @@ def update_textbook_pages_from_ocr(
             db.execute(
                 """
                 UPDATE textbook_pages
-                SET text = ?, needs_ocr = 0, ocr_done = 1, formula_count = ?, chapter = ?, lesson = ?
+                SET text = ?, needs_ocr = 0, ocr_done = 1,
+                    formula_count = ?, chapter = ?, lesson = ?
                 WHERE book_id = ? AND page_number = ?
                 """,
                 (text, f_count, chapter, lesson, book_id, num),
@@ -523,15 +531,22 @@ def update_textbook_pages_from_ocr(
             new_chunks = _split_page_into_chunks(book_id, num, text, chapter, lesson, front)
             db.executemany(
                 """
-                INSERT INTO textbook_chunks
-                (chunk_id, book_id, page_start, page_end, chapter, lesson, text, folded_text, formula_count, is_front_matter, ord)
-                VALUES (:chunk_id, :book_id, :page_start, :page_end, :chapter, :lesson, :text, :folded_text, :formula_count, :is_front_matter, :ord)
+                INSERT INTO textbook_chunks (
+                    chunk_id, book_id, page_start, page_end, chapter, lesson,
+                    text, folded_text, formula_count, is_front_matter, ord
+                )
+                VALUES (
+                    :chunk_id, :book_id, :page_start, :page_end, :chapter, :lesson,
+                    :text, :folded_text, :formula_count, :is_front_matter, :ord
+                )
                 """,
                 new_chunks,
             )
             db.executemany(
                 """
-                INSERT INTO textbook_chunks_fts (chunk_id, book_id, chapter, lesson, text, folded_text)
+                INSERT INTO textbook_chunks_fts (
+                    chunk_id, book_id, chapter, lesson, text, folded_text
+                )
                 VALUES (:chunk_id, :book_id, :chapter, :lesson, :text, :folded_text)
                 """,
                 new_chunks,
@@ -559,7 +574,8 @@ def update_textbook_pages_from_ocr(
         db.execute(
             """
             UPDATE textbook_books
-            SET text_pages = ?, ocr_pages_json = ?, chunk_count = ?, formula_chunk_count = ?, chapters_json = ?, indexed_at = ?
+            SET text_pages = ?, ocr_pages_json = ?, chunk_count = ?,
+                formula_chunk_count = ?, chapters_json = ?, indexed_at = ?
             WHERE book_id = ?
             """,
             (
@@ -581,7 +597,25 @@ def update_textbook_pages_from_ocr(
 
 def _fts_query_tokens(query: str) -> str:
     folded = fold_vi(query)
-    tokens = [tok for tok in re.findall(r"[a-z0-9]{2,}", folded) if tok not in {"cac", "cua", "cho", "voi", "trong", "theo", "hay", "mot", "cau", "hoi", "bai", "thi"}]
+    tokens = [
+        tok
+        for tok in re.findall(r"[a-z0-9]{2,}", folded)
+        if tok
+        not in {
+            "cac",
+            "cua",
+            "cho",
+            "voi",
+            "trong",
+            "theo",
+            "hay",
+            "mot",
+            "cau",
+            "hoi",
+            "bai",
+            "thi",
+        }
+    ]
     if not tokens:
         return ""
     unique = list(dict.fromkeys(tokens))[:14]
@@ -647,7 +681,7 @@ def search_textbook_chunks(
             SELECT c.*
             FROM textbook_chunks_fts f
             JOIN textbook_chunks c ON c.chunk_id = f.chunk_id
-            WHERE textbook_chunks_fts MATCH ? AND {' AND '.join(where)}
+            WHERE textbook_chunks_fts MATCH ? AND {" AND ".join(where)}
             ORDER BY bm25(textbook_chunks_fts) ASC, c.page_start ASC, c.ord ASC
             LIMIT ?
         """
@@ -658,7 +692,7 @@ def search_textbook_chunks(
         sql = f"""
             SELECT c.*
             FROM textbook_chunks c
-            WHERE {' AND '.join(where)}
+            WHERE {" AND ".join(where)}
             ORDER BY c.page_start ASC, c.ord ASC
             LIMIT ?
         """

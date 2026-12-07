@@ -333,7 +333,7 @@
     border-radius: 12px;
   }
 
-  /* 8–9. Chuyển động chỉ phản hồi thao tác; giữ bề mặt đứng yên khi hover (0 !important). */
+  /* 8–9. Chuyển động chỉ phản hồi thao tác; giữ bề mặt đứng yên khi hover (ưu tiên selector tự nhiên). */
   html body:has(.workspace) header.top :is(button, summary),
   html body:has(.workspace) .workspace :is(button, summary, select) {
     transition: background-color var(--editor-feedback) var(--editor-ease),
@@ -571,7 +571,7 @@
     text-align: start; white-space: nowrap; font: 400 14px/20px var(--font-ui);
   }
   .workspace :is(.notebook-sort-menu, .notebook-source-menu > div) button:hover { background: var(--bg-hover); }
-  .workspace .notebook-source-menu svg { width: 18px; height: 18px; flex: 0 0 18px; stroke-width: 1.5; }
+  .workspace .notebook-source-menu svg { width: 18px; min-width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; stroke-width: 1.5; }
   .workspace .notebook-sort-menu button > :last-child { margin-inline-start: auto; }
   .workspace .notebook-select-all { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; font-size: 14px; cursor: pointer; }
   .workspace :is([data-note-source], [data-note-all]) {
@@ -692,7 +692,7 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
   }
   .workspace .compose-box .compose-bottom .prompt-library-trigger span { display:inline; font-size:13px; white-space:nowrap; }
   .workspace .compose-box .compose-bottom :is(.chat-time-select,.app-select-trigger[data-select-id="chat-time-preset"]) {
-    flex:0 1 122px; width:122px; min-width:88px; max-width:122px;
+    flex:0 1 122px; width:122px; min-width:112px; max-width:122px;
     margin:0 0 0 auto; height:34px; min-height:34px; font-size:12px;
   }
   .workspace .compose-box .compose-bottom :is(.voice-mic-btn,#chat-send,.stop-ai-button) {
@@ -713,7 +713,6 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
   .workspace :is(button,[role="button"],summary,a[href]):focus-visible {
     outline:2px solid var(--brand); outline-offset:2px;
   }
-  .workspace #workbench-quick-chips { display:none; }
 }
 
 @container assistant-panel (max-width:420px) {
@@ -722,7 +721,7 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
   .workspace .compose-box .compose-bottom .prompt-library-trigger { gap:3px; padding:4px; }
   .workspace .compose-box .compose-bottom .prompt-library-trigger span { font-size:11px; }
   .workspace .compose-box .compose-bottom .prompt-library-trigger svg { display:none; }
-  .workspace .compose-box .compose-bottom :is(.chat-time-select,.app-select-trigger[data-select-id="chat-time-preset"]) { width:110px; min-width:100px; max-width:110px; flex-basis:110px; font-size:11px; padding-left:5px; padding-right:18px; }
+  .workspace .compose-box .compose-bottom :is(.chat-time-select,.app-select-trigger[data-select-id="chat-time-preset"]) { width:114px; min-width:112px; max-width:118px; flex-basis:114px; font-size:11px; padding-left:5px; padding-right:18px; }
   .workspace .compose-box .compose-bottom .voice-mic-btn { width:28px; min-width:28px; flex-basis:28px; padding:4px; }
   .workspace .compose-box .compose-bottom :is(#chat-send,.stop-ai-button) { width:32px; min-width:32px; flex-basis:32px; padding:5px; }
 }
@@ -1132,40 +1131,40 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
       gap: 2px;
     }
     .workspace .chat-compose .compose-bottom .compose-lesson-picker {
-      width: 28px;
-      min-width: 28px;
-      flex-basis: 28px;
+      width: 24px;
+      min-width: 24px;
+      flex-basis: 24px;
     }
     .workspace .chat-compose .compose-bottom .prompt-library-trigger {
-      gap: 3px;
-      padding: 4px 6px;
+      gap: 2px;
+      padding: 4px 3px;
     }
     .workspace .chat-compose .compose-bottom .prompt-library-trigger span {
-      font-size: 11px;
+      font-size: 10.5px;
     }
     .workspace .chat-compose .compose-bottom .prompt-library-trigger svg {
       display: none;
     }
     .workspace .chat-compose .compose-bottom :is(.chat-time-select, .app-select-trigger[data-select-id="chat-time-preset"]) {
-      width: 108px;
-      min-width: 96px;
-      max-width: 108px;
-      flex-basis: 108px;
+      width: 112px;
+      min-width: 112px;
+      max-width: 114px;
+      flex-basis: 112px;
       font-size: 11px;
-      padding-left: 6px;
-      padding-right: 18px;
+      padding-left: 5px;
+      padding-right: 16px;
     }
     .workspace .chat-compose .compose-bottom .voice-mic-btn {
+      width: 24px;
+      min-width: 24px;
+      flex-basis: 24px;
+      padding: 2px;
+    }
+    .workspace .chat-compose .compose-bottom :is(#chat-send, .stop-ai-button) {
       width: 28px;
       min-width: 28px;
       flex-basis: 28px;
-      padding: 4px;
-    }
-    .workspace .chat-compose .compose-bottom :is(#chat-send, .stop-ai-button) {
-      width: 32px;
-      min-width: 32px;
-      flex-basis: 32px;
-      padding: 5px;
+      padding: 3px;
     }
   }
   .workspace .chat-compose .chat-foot {
@@ -1178,19 +1177,19 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
   }
 
   /* ===== Hình 2: ẩn số câu dư bên phải thanh đáy (giữ Trang X / Y) ===== */
-  .workspace .main-footer .studio-q-count,
-  .workspace .main-footer .footer-sep:has(+ .studio-q-count) {
-    display: none !important;
+  html body .workspace .main-footer .studio-q-count,
+  html body .workspace .main-footer .footer-sep:has(+ .studio-q-count) {
+    display: none;
   }
 
   /* ===== Mục 3: Hiệu ứng mượt mà cho mọi menu có mũi tên & hover mở ===== */
   @keyframes unslop-menu-in-down {
-    from { opacity: 0; transform: translateY(-6px) scale(0.975); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
   }
   @keyframes unslop-menu-in-up {
-    from { opacity: 0; transform: translateY(6px) scale(0.975); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 
   .app-select-menu,
@@ -1268,8 +1267,8 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
   [aria-haspopup="menu"][aria-expanded="true"] svg[class*="chevron"] {
     transform: rotate(180deg);
   }
-  select.is-menu-open {
-    border-color: var(--brand) !important;
+  html body select.is-menu-open {
+    border-color: var(--brand);
   }
 
   /* ===== Tiến độ giải chi tiết kiểu Antigravity/Codex (checklist động + đồng hồ thực) ===== */
@@ -1370,9 +1369,9 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
     place-content: center;
     width: 16px;
     height: 16px;
-    border: 0 !important;
-    background: transparent !important;
-    animation: none !important;
+    border: 0;
+    background: transparent;
+    animation: none;
   }
   .workspace .solution-chat-task .ag-step-icon.is-running i {
     display: block;
@@ -1516,30 +1515,80 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
     height: 14px;
     flex-shrink: 0;
   }
+}
+
+html[data-theme="dark"] .tiny-btn.danger,
+html[data-theme="dark"] dialog#dialog .tiny-btn.danger {
+  color: #fecaca;
+}
+
+@media screen {
 
   /* Instant CSS-driven student/teacher view toggle without tearing down TipTap editors */
-  body.view-student .paper .q-actions,
-  body.view-student .paper .q-status,
-  body.view-student .paper .q-matrix-bar,
-  body.view-student .paper .answer-area,
-  body.view-student .paper .rubric-box,
-  body.view-student .paper [data-dual-solution-grid],
-  body.view-student .paper [data-answer-notice],
-  body.view-student [data-teacher-mode-bar],
-  body.view-student .bulk-solution-toolbar {
-    display: none !important;
+  html body.view-student .paper .q-actions,
+  html body.view-student .paper .q-status,
+  html body.view-student .paper .q-matrix-bar,
+  html body.view-student .paper .answer-area,
+  html body.view-student .paper .essay-answer,
+  html body.view-student .paper .rubric-box,
+  html body.view-student .paper [data-dual-solution-grid],
+  html body.view-student .paper [data-answer-notice],
+  html body.view-student [data-teacher-mode-bar],
+  html body.view-student .bulk-solution-toolbar {
+    display: none;
   }
-  body.view-student .paper .option.is-correct-option {
-    background: transparent !important;
-    border-color: transparent !important;
-    box-shadow: none !important;
+
+@media (max-width: 520px) {
+  body.mach dialog#dialog .modal-body {
+    max-width: 100%;
+    overflow-x: hidden;
   }
-  body.view-student .paper .option-answer-btn {
+  body.mach dialog#dialog .modal-body * {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  body.mach dialog#dialog .modal-body :is(div, details, fieldset, section, form, label, summary, button, input, select, p) {
+    min-width: 0;
+  }
+  body.mach dialog#dialog .modal-body label.consent,
+  body.mach dialog#dialog .modal-body label.consent > span {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  body.mach dialog#dialog .grid2,
+  body.mach dialog#dialog .export-cards-grid,
+  body.mach dialog#dialog #export-school-preset-panel .export-school-checks,
+  body.mach dialog#dialog #export-school-preset-panel .export-header-fields {
+    grid-template-columns: 1fr;
+  }
+  body.mach dialog#dialog #export-school-preset-panel {
+    overflow-x: hidden;
+  }
+  body.mach dialog#dialog #export-school-preset-panel .row {
+    flex-wrap: wrap;
+  }
+  body.mach dialog#dialog #export-school-preset-panel label.consent {
+    width: 100%;
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+  body.mach dialog#dialog .export-formats button,
+  body.mach dialog#dialog #export-variants button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+  html body.view-student .paper .option.is-correct-option {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  html body.view-student .paper .option-answer-btn {
     pointer-events: none;
-    background: transparent !important;
-    border-color: transparent !important;
-    color: inherit !important;
-    box-shadow: none !important;
+    background: transparent;
+    border-color: transparent;
+    color: inherit;
+    box-shadow: none;
     font-weight: 700;
   }
 
@@ -1556,8 +1605,8 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
     .workspace aside.assistant .suggestion-card > span:last-child:not(:first-child),
     .workspace .solution-chat-task .ag-step-icon.is-running i,
     .workspace .solution-chat-task.is-running .ai-progress-details > summary .ai-progress-label {
-      animation: none !important;
-      transition: none !important;
+      animation: none;
+      transition: none;
     }
     .workspace .solution-chat-task.is-running .ai-progress-details > summary .ai-progress-label {
       color: var(--ink-strong);

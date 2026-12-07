@@ -27,12 +27,10 @@ from mach_backend.rich_patch import text_to_rich_doc
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 StudioKind = Literal["study_guide", "flashcards", "draft_quiz"]
-_ALLOWED_STUDIO_KINDS: frozenset[str] = frozenset(
-    {"study_guide", "flashcards", "draft_quiz"})
+_ALLOWED_STUDIO_KINDS: frozenset[str] = frozenset({"study_guide", "flashcards", "draft_quiz"})
 MAX_RESTORE_STUDIO_ARTIFACTS = 5000
 ConnectCallable = Callable[[], AbstractContextManager[sqlite3.Connection]]
-_FENCE_BLOCK_RE = re.compile(
-    r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+_FENCE_BLOCK_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 
 _CREATE_STUDIO_SQL = """
 CREATE TABLE IF NOT EXISTS studio_artifacts (
@@ -72,8 +70,7 @@ class StudioCreateRequest(BaseModel):
 
     kind: StudioKind
     title: str | None = Field(default=None, max_length=200)
-    selectedSources: list[dict[str, Any]] | None = Field(
-        default=None, max_length=50)
+    selectedSources: list[dict[str, Any]] | None = Field(default=None, max_length=50)
     sourceIds: list[str] | None = Field(default=None, max_length=50)
     count: int = Field(default=4, ge=1, le=20)
     teacher: bool = True
@@ -115,8 +112,7 @@ def _resolve_studio_allowed_pages(
     source_id: str,
     assistant_source_pages: Mapping[str, Any] | None,
 ) -> set[int] | None:
-    turn_item: Mapping[str, Any] = {} if (
-        server_doc is not None and item is server_doc) else item
+    turn_item: Mapping[str, Any] = {} if (server_doc is not None and item is server_doc) else item
     return _resolve_allowed_pages(
         turn_item,
         server_doc,
@@ -157,8 +153,7 @@ def _extract_exam_question_facts(
     raw_rev = exam.get("revision")
     try:
         source_version = (
-            max(1, int(raw_rev)) if raw_rev is not None and not isinstance(
-                raw_rev, bool) else 1
+            max(1, int(raw_rev)) if raw_rev is not None and not isinstance(raw_rev, bool) else 1
         )
     except (TypeError, ValueError):
         source_version = 1
@@ -201,20 +196,17 @@ def _extract_exam_question_facts(
                         and isinstance(opt, str)
                         and opt.strip()
                     ):
-                        chunks.append(
-                            unicodedata.normalize("NFC", opt.strip()))
+                        chunks.append(unicodedata.normalize("NFC", opt.strip()))
         elif qtype == "short":
             answer_text = question.get("answerText")
             if answer_known is not False and isinstance(answer_text, str) and answer_text.strip():
-                chunks.append(unicodedata.normalize(
-                    "NFC", answer_text.strip()))
+                chunks.append(unicodedata.normalize("NFC", answer_text.strip()))
         explanation = question.get("explanation")
         if isinstance(explanation, str) and explanation.strip():
             chunks.append(unicodedata.normalize("NFC", explanation.strip()))
         for chunk in chunks:
             for sent in _SENTENCE_SPLIT_RE.split(chunk):
-                clean_sent = unicodedata.normalize(
-                    "NFC", " ".join(sent.split()).strip())
+                clean_sent = unicodedata.normalize("NFC", " ".join(sent.split()).strip())
                 key = clean_sent.casefold()
                 if len(clean_sent) >= 12 and key not in seen_texts:
                     seen_texts.add(key)
@@ -231,8 +223,7 @@ def _extract_exam_question_facts(
 
     if not facts:
         return None
-    sources_meta = [{"sourceId": source_id,
-                     "name": source_name, "version": source_version}]
+    sources_meta = [{"sourceId": source_id, "name": source_name, "version": source_version}]
     return sources_meta, facts
 
 
@@ -256,21 +247,18 @@ def _extract_source_facts(
 
     raw_items: list[dict[str, Any]] = []
     if selected_sources is not None:
-        raw_items = [
-            item for item in selected_sources if isinstance(item, dict)]
+        raw_items = [item for item in selected_sources if isinstance(item, dict)]
     elif source_ids is not None:
         for sid in source_ids:
             clean = str(sid or "").strip()
             if clean and clean in docs_by_id:
                 raw_items.append(docs_by_id[clean])
     else:
-        raw_items = [doc for doc in (
-            exam.get("docs") or []) if isinstance(doc, dict)]
+        raw_items = [doc for doc in (exam.get("docs") or []) if isinstance(doc, dict)]
 
     status_map = collect_status_map(db, [*raw_items, *docs_by_id.values()])
     raw_page_map = exam.get("assistantSourcePages")
-    assistant_source_pages = raw_page_map if isinstance(
-        raw_page_map, Mapping) else None
+    assistant_source_pages = raw_page_map if isinstance(raw_page_map, Mapping) else None
 
     sources_meta: list[dict[str, Any]] = []
     facts: list[dict[str, Any]] = []
@@ -278,8 +266,7 @@ def _extract_source_facts(
 
     for idx, item in enumerate(raw_items, 1):
         sid = str(
-            item.get("id") or item.get("sourceId") or item.get(
-                "docId") or f"src-{idx}"
+            item.get("id") or item.get("sourceId") or item.get("docId") or f"src-{idx}"
         ).strip()
         if not sid or sid in seen_ids:
             continue
@@ -311,8 +298,7 @@ def _extract_source_facts(
         )
         try:
             version = (
-                max(1, int(raw_ver)) if raw_ver is not None and not isinstance(
-                    raw_ver, bool) else 1
+                max(1, int(raw_ver)) if raw_ver is not None and not isinstance(raw_ver, bool) else 1
             )
         except (TypeError, ValueError):
             version = 1
@@ -357,8 +343,7 @@ def _extract_source_facts(
                 or ""
             ).strip()
             if direct:
-                pno_raw = content_item.get(
-                    "page") or content_item.get("pageNumber") or 1
+                pno_raw = content_item.get("page") or content_item.get("pageNumber") or 1
                 pno = int(pno_raw) if str(pno_raw).strip().isdigit() else 1
                 if allowed_pages is None or pno in allowed_pages:
                     pages_collected.append(
@@ -381,19 +366,15 @@ def _extract_source_facts(
                             )
                 elif isinstance(server_doc.get("text"), str) and server_doc["text"].strip():
                     if allowed_pages is None or 1 in allowed_pages:
-                        pages_collected.append(
-                            (1, "", server_doc["text"].strip()))
+                        pages_collected.append((1, "", server_doc["text"].strip()))
 
         if not pages_collected:
             continue
-        sources_meta.append(
-            {"sourceId": sid, "name": name, "version": version})
+        sources_meta.append({"sourceId": sid, "name": name, "version": version})
         for pno, heading, text in pages_collected:
-            clean_heading = unicodedata.normalize(
-                "NFC", heading) if heading else name
+            clean_heading = unicodedata.normalize("NFC", heading) if heading else name
             for sent in _SENTENCE_SPLIT_RE.split(text):
-                clean_sent = unicodedata.normalize(
-                    "NFC", " ".join(sent.split()).strip())
+                clean_sent = unicodedata.normalize("NFC", " ".join(sent.split()).strip())
                 if len(clean_sent) >= 12:
                     facts.append(
                         {
@@ -432,8 +413,7 @@ def _content_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for fact in substantive:
         key = (str(fact.get("sourceId") or ""), int(fact.get("page") or 1))
         by_page.setdefault(key, []).append(fact)
-    non_page_one = [fact for fact in substantive if int(
-        fact.get("page") or 1) > 1]
+    non_page_one = [fact for fact in substantive if int(fact.get("page") or 1) > 1]
     if non_page_one:
         filtered = [
             fact
@@ -445,8 +425,7 @@ def _content_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
             substantive = filtered
             by_page = {}
             for fact in substantive:
-                key = (str(fact.get("sourceId") or ""),
-                       int(fact.get("page") or 1))
+                key = (str(fact.get("sourceId") or ""), int(fact.get("page") or 1))
                 by_page.setdefault(key, []).append(fact)
     keys = sorted(by_page, key=lambda key: (key[1] == 1, key[1], key[0]))
     ordered: list[dict[str, Any]] = []
@@ -623,8 +602,7 @@ def _build_draft_quiz_local(
                 continue
             if (
                 _detect_multiple_valid_options(
-                    {"type": "mcq", "options": [
-                        correct, *distractors, text]}, "mcq"
+                    {"type": "mcq", "options": [correct, *distractors, text]}, "mcq"
                 )
                 is not None
             ):
@@ -636,8 +614,7 @@ def _build_draft_quiz_local(
         options = [correct, *distractors[:3]]
         answer_idx = idx % 4
         # Xoay vị trí đáp án đúng ổn định để không luôn nằm ở A
-        rotated = options[-answer_idx:] + \
-            options[:-answer_idx] if answer_idx else options
+        rotated = options[-answer_idx:] + options[:-answer_idx] if answer_idx else options
         actual_ans = rotated.index(correct)
         questions.append(
             {
@@ -679,16 +656,13 @@ def _validate_generated_payload(kind: StudioKind, payload: Any) -> dict[str, Any
     if kind == "study_guide":
         content = str(payload.get("content") or "").strip()
         if not content:
-            raise AIError("generation_failed",
-                          "Đề cương ôn tập tạo ra bị rỗng.", http_status=502)
-        sections = payload.get("sections") if isinstance(
-            payload.get("sections"), list) else []
+            raise AIError("generation_failed", "Đề cương ôn tập tạo ra bị rỗng.", http_status=502)
+        sections = payload.get("sections") if isinstance(payload.get("sections"), list) else []
         return {"content": content, "sections": sections}
     if kind == "flashcards":
         raw_items = payload.get("items")
         if not isinstance(raw_items, list) or not raw_items:
-            raise AIError("generation_failed",
-                          "Bộ thẻ hỏi–đáp tạo ra bị rỗng.", http_status=502)
+            raise AIError("generation_failed", "Bộ thẻ hỏi–đáp tạo ra bị rỗng.", http_status=502)
         clean_items = [
             item
             for item in raw_items
@@ -703,8 +677,7 @@ def _validate_generated_payload(kind: StudioKind, payload: Any) -> dict[str, Any
         return {"items": clean_items}
     raw_qs = payload.get("questions")
     if not isinstance(raw_qs, list) or not raw_qs:
-        raise AIError("generation_failed",
-                      "Bài trắc nghiệm nháp tạo ra bị rỗng.", http_status=502)
+        raise AIError("generation_failed", "Bài trắc nghiệm nháp tạo ra bị rỗng.", http_status=502)
     for q in raw_qs:
         options = q.get("options") if isinstance(q, dict) else None
         if not (
@@ -733,8 +706,7 @@ def _extract_studio_json(raw_content: Any) -> Any:
         return raw_content
     text = str(raw_content or "").strip()
     if not text:
-        raise AIError("generation_failed",
-                      "Phản hồi AI cho Studio bị rỗng.", http_status=502)
+        raise AIError("generation_failed", "Phản hồi AI cho Studio bị rỗng.", http_status=502)
     candidates: list[str] = []
     for match in _FENCE_BLOCK_RE.finditer(text):
         inner = match.group(1).strip()
@@ -744,7 +716,7 @@ def _extract_studio_json(raw_content: Any) -> Any:
     start_obj = text.find("{")
     end_obj = text.rfind("}")
     if 0 <= start_obj < end_obj:
-        sliced = text[start_obj: end_obj + 1].strip()
+        sliced = text[start_obj : end_obj + 1].strip()
         if sliced and sliced not in candidates:
             candidates.append(sliced)
     for cand in candidates:
@@ -929,70 +901,57 @@ def validate_and_restore_studio_artifacts(
     if raw_items is None:
         if replace_owner and not dry_run:
             ensure_studio_schema(db)
-            db.execute(
-                "DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
+            db.execute("DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
         return 0
     if not isinstance(raw_items, list) or len(raw_items) > MAX_RESTORE_STUDIO_ARTIFACTS:
-        raise ValueError(
-            "Danh sách học liệu Studio trong bản sao không hợp lệ.")
+        raise ValueError("Danh sách học liệu Studio trong bản sao không hợp lệ.")
 
     seen_ids: set[str] = set()
     validated_items: list[
-        tuple[str, str, StudioKind, str, dict[str, Any],
-              list[dict[str, Any]], float, float]
+        tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
     ] = []
 
     for item in raw_items:
         if not isinstance(item, dict):
-            raise ValueError(
-                "Mục học liệu Studio trong bản sao không đúng cấu trúc.")
+            raise ValueError("Mục học liệu Studio trong bản sao không đúng cấu trúc.")
         raw_id = item.get("id")
         if not isinstance(raw_id, str):
             raise ValueError("Mã học liệu Studio trong bản sao không hợp lệ.")
         try:
             parsed_uuid = UUID(raw_id)
         except (ValueError, TypeError, AttributeError):
-            raise ValueError(
-                "Mã học liệu Studio trong bản sao không hợp lệ.") from None
+            raise ValueError("Mã học liệu Studio trong bản sao không hợp lệ.") from None
         if str(parsed_uuid) != raw_id or raw_id in seen_ids:
-            raise ValueError(
-                "Mã học liệu Studio trong bản sao bị sai hoặc trùng lặp.")
+            raise ValueError("Mã học liệu Studio trong bản sao bị sai hoặc trùng lặp.")
         seen_ids.add(raw_id)
 
-        raw_exam_id = item["exam_id"] if "exam_id" in item else item.get(
-            "examId")
+        raw_exam_id = item["exam_id"] if "exam_id" in item else item.get("examId")
         if not isinstance(raw_exam_id, str) or not raw_exam_id.strip() or len(raw_exam_id) > 128:
-            raise ValueError(
-                "Mã đề của học liệu Studio trong bản sao không hợp lệ.")
+            raise ValueError("Mã đề của học liệu Studio trong bản sao không hợp lệ.")
         exam_id = raw_exam_id.strip()
 
         raw_kind = item.get("kind")
         if not isinstance(raw_kind, str) or raw_kind not in _ALLOWED_STUDIO_KINDS:
-            raise ValueError(
-                "Loại học liệu Studio trong bản sao không hợp lệ.")
+            raise ValueError("Loại học liệu Studio trong bản sao không hợp lệ.")
         kind = cast(StudioKind, raw_kind)
 
         raw_title = item.get("title")
         if not isinstance(raw_title, str) or not raw_title.strip() or len(raw_title) > 200:
-            raise ValueError(
-                "Tiêu đề học liệu Studio trong bản sao không hợp lệ.")
+            raise ValueError("Tiêu đề học liệu Studio trong bản sao không hợp lệ.")
         title = raw_title.strip()
 
         raw_payload = item.get("payload")
         if not isinstance(raw_payload, dict):
-            raise ValueError(
-                "Nội dung học liệu Studio trong bản sao không đúng cấu trúc.")
+            raise ValueError("Nội dung học liệu Studio trong bản sao không đúng cấu trúc.")
         if kind == "study_guide":
             if not isinstance(raw_payload.get("content"), str):
-                raise ValueError(
-                    "Đề cương ôn tập trong bản sao thiếu nội dung văn bản hợp lệ.")
+                raise ValueError("Đề cương ôn tập trong bản sao thiếu nội dung văn bản hợp lệ.")
             if (
                 "sections" in raw_payload
                 and raw_payload.get("sections") is not None
                 and not isinstance(raw_payload.get("sections"), list)
             ):
-                raise ValueError(
-                    "Danh sách mục trong đề cương Studio của bản sao không hợp lệ.")
+                raise ValueError("Danh sách mục trong đề cương Studio của bản sao không hợp lệ.")
         try:
             validated_payload = _validate_generated_payload(kind, raw_payload)
         except AIError as exc:
@@ -1000,14 +959,12 @@ def validate_and_restore_studio_artifacts(
         if kind == "flashcards":
             raw_cards = raw_payload.get("items")
             if not isinstance(raw_cards, list) or len(validated_payload["items"]) != len(raw_cards):
-                raise ValueError(
-                    "Bộ thẻ hỏi–đáp trong bản sao chứa thẻ không hợp lệ.")
+                raise ValueError("Bộ thẻ hỏi–đáp trong bản sao chứa thẻ không hợp lệ.")
         payload_copy = deepcopy(validated_payload)
         try:
             json.dumps(payload_copy, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError):
-            raise ValueError(
-                "Nội dung học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
+            raise ValueError("Nội dung học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
 
         raw_sources = item.get("sources")
         if (
@@ -1015,27 +972,22 @@ def validate_and_restore_studio_artifacts(
             or len(raw_sources) > 100
             or not all(isinstance(src, dict) for src in raw_sources)
         ):
-            raise ValueError(
-                "Danh sách nguồn của học liệu Studio trong bản sao không hợp lệ.")
+            raise ValueError("Danh sách nguồn của học liệu Studio trong bản sao không hợp lệ.")
         sources_copy = deepcopy(raw_sources)
         try:
             json.dumps(sources_copy, ensure_ascii=False, allow_nan=False)
         except (TypeError, ValueError):
-            raise ValueError(
-                "Nguồn của học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
+            raise ValueError("Nguồn của học liệu Studio trong bản sao chứa dữ liệu hỏng.") from None
 
-        raw_created = item["created_at"] if "created_at" in item else item.get(
-            "createdAt")
-        raw_updated = item["updated_at"] if "updated_at" in item else item.get(
-            "updatedAt")
+        raw_created = item["created_at"] if "created_at" in item else item.get("createdAt")
+        raw_updated = item["updated_at"] if "updated_at" in item else item.get("updatedAt")
         if (
             isinstance(raw_created, bool)
             or isinstance(raw_updated, bool)
             or not isinstance(raw_created, (int, float))
             or not isinstance(raw_updated, (int, float))
         ):
-            raise ValueError(
-                "Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
+            raise ValueError("Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
         created_val = float(raw_created)
         updated_val = float(raw_updated)
         if (
@@ -1045,8 +997,7 @@ def validate_and_restore_studio_artifacts(
             or updated_val <= 0
             or created_val > updated_val
         ):
-            raise ValueError(
-                "Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
+            raise ValueError("Mốc thời gian học liệu Studio trong bản sao không hợp lệ.")
 
         validated_items.append(
             (
@@ -1065,8 +1016,7 @@ def validate_and_restore_studio_artifacts(
     remap_exams = dict(exam_id_remap or {})
     remap_files = dict(file_remap or {})
     filtered_items: list[
-        tuple[str, str, str, StudioKind, str, dict[str, Any],
-              list[dict[str, Any]], float, float]
+        tuple[str, str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
     ] = []
 
     for (
@@ -1083,8 +1033,7 @@ def validate_and_restore_studio_artifacts(
             continue
         target_exam_id = remap_exams.get(exam_id, exam_id)
         if valid_exam_ids is not None and target_exam_id not in valid_exam_ids:
-            raise ValueError(
-                "Học liệu Studio trong bản sao trỏ tới mã đề không tồn tại.")
+            raise ValueError("Học liệu Studio trong bản sao trỏ tới mã đề không tồn tại.")
         final_sources = deepcopy(sources_obj)
         if remap_files:
             remap_file_ids_in_value(final_sources, remap_files)
@@ -1114,8 +1063,7 @@ def validate_and_restore_studio_artifacts(
                     "Học liệu Studio trùng mã với dữ liệu của tài khoản khác trong kho đích."
                 )
         if not dry_run:
-            db.execute(
-                "DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
+            db.execute("DELETE FROM studio_artifacts WHERE owner_id = ?", (owner_id,))
             for (
                 art_id,
                 _orig_exam_id,
@@ -1145,8 +1093,7 @@ def validate_and_restore_studio_artifacts(
 
     allocated_ids: set[str] = {item[0] for item in filtered_items}
     to_insert: list[
-        tuple[str, str, StudioKind, str, dict[str, Any],
-              list[dict[str, Any]], float, float]
+        tuple[str, str, StudioKind, str, dict[str, Any], list[dict[str, Any]], float, float]
     ] = []
     for (
         art_id,
@@ -1174,8 +1121,7 @@ def validate_and_restore_studio_artifacts(
                 while (
                     new_art_id in allocated_ids
                     or db.execute(
-                        "SELECT 1 FROM studio_artifacts WHERE id = ?", (
-                            new_art_id,)
+                        "SELECT 1 FROM studio_artifacts WHERE id = ?", (new_art_id,)
                     ).fetchone()
                     is not None
                 ):
@@ -1245,11 +1191,9 @@ def _build_source_and_citation(
         matched = by_id[raw_sid]
         source_id = raw_sid
     else:
-        matched = sources_meta[0] if sources_meta and isinstance(
-            sources_meta[0], Mapping) else {}
+        matched = sources_meta[0] if sources_meta and isinstance(sources_meta[0], Mapping) else {}
         source_id = str(matched.get("sourceId") or "").strip()
-    source_name = str(item.get("sourceName") or matched.get(
-        "name") or "Tài liệu Studio").strip()
+    source_name = str(item.get("sourceName") or matched.get("name") or "Tài liệu Studio").strip()
     raw_ver = (
         item.get("sourceVersion")
         if item.get("sourceVersion") is not None
@@ -1261,8 +1205,7 @@ def _build_source_and_citation(
         source_version = 1
     raw_page = item.get("page")
     page_no = raw_page if type(raw_page) is int and raw_page >= 1 else 1
-    section = str(item.get("topic") or item.get("heading")
-                  or item.get("section") or "").strip()
+    section = str(item.get("topic") or item.get("heading") or item.get("section") or "").strip()
     location = (
         f"{source_name} · {section} (trang {page_no})"
         if section
@@ -1340,8 +1283,7 @@ def _build_question_from_studio_item(
                 "Câu trắc nghiệm thiếu chỉ số đáp án hợp lệ.",
                 http_status=422,
             )
-        dup = _detect_multiple_valid_options(
-            {"type": "mcq", "options": options}, "mcq")
+        dup = _detect_multiple_valid_options({"type": "mcq", "options": options}, "mcq")
         if dup is not None:
             i, j = dup
             raise AIError(
@@ -1352,15 +1294,13 @@ def _build_question_from_studio_item(
             )
         explanation = str(raw_item.get("explanation") or "").strip()
         raw_lvl = raw_item.get("level")
-        level = raw_lvl if type(
-            raw_lvl) is int and 0 <= raw_lvl <= 3 else default_level
+        level = raw_lvl if type(raw_lvl) is int and 0 <= raw_lvl <= 3 else default_level
         source_obj, citation_obj, default_topic = _build_source_and_citation(
             raw_item,
             sources_meta,
             fallback_quote=explanation or options[raw_answer] or stem,
         )
-        topic = str(raw_item.get("topic")
-                    or default_topic or "Studio").strip()[:120]
+        topic = str(raw_item.get("topic") or default_topic or "Studio").strip()[:120]
         return {
             "id": str(uuid4()),
             "v": 1,
@@ -1402,8 +1342,7 @@ def _build_question_from_studio_item(
             sources_meta,
             fallback_quote=back,
         )
-        topic = str(raw_item.get("topic")
-                    or default_topic or "Ôn tập Studio").strip()[:120]
+        topic = str(raw_item.get("topic") or default_topic or "Ôn tập Studio").strip()[:120]
         return {
             "id": str(uuid4()),
             "v": 1,
@@ -1443,8 +1382,7 @@ def register_studio_artifact_routes(
     store: Any,
     *,
     owner_id: str = "local",
-    agent_call: Callable[[str, dict[str, Any]],
-                         Awaitable[dict[str, Any]]] | None = None,
+    agent_call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
 ) -> None:
     """Đăng ký tuyến `GET/POST/DELETE /api/exams/{exam_id}/studio` (khóa cứng kênh học sinh)."""
     with store.connect() as db:
@@ -1461,12 +1399,10 @@ def register_studio_artifact_routes(
         _require_teacher_channel(teacher=teacher, audience=audience)
         store.exam(exam_id)
         with store.connect() as db:
-            artifacts = list_studio_artifacts(
-                db, owner_id=owner_id, exam_id=str(exam_id))
+            artifacts = list_studio_artifacts(db, owner_id=owner_id, exam_id=str(exam_id))
         return JSONResponse(
             {"examId": str(exam_id), "artifacts": artifacts},
-            headers={"Cache-Control": "no-store",
-                     "X-Content-Type-Options": "nosniff"},
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
 
     @app.post("/api/exams/{exam_id}/studio", status_code=201)
@@ -1489,8 +1425,7 @@ def register_studio_artifact_routes(
                 body.selectedSources,
                 body.sourceIds,
                 db=db,
-                strict_teacher=body.strictTeacherOnly or bool(
-                    exam.get("strictTeacherOnly")),
+                strict_teacher=body.strictTeacherOnly or bool(exam.get("strictTeacherOnly")),
             )
 
         title = (body.title or "").strip() or _DEFAULT_TITLES[body.kind]
@@ -1552,8 +1487,7 @@ def register_studio_artifact_routes(
         return JSONResponse(
             artifact,
             status_code=201,
-            headers={"Cache-Control": "no-store",
-                     "X-Content-Type-Options": "nosniff"},
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
 
     @app.delete("/api/exams/{exam_id}/studio/{artifact_id}")
@@ -1579,8 +1513,7 @@ def register_studio_artifact_routes(
                 )
         return JSONResponse(
             {"ok": True, "deletedId": artifact_id},
-            headers={"Cache-Control": "no-store",
-                     "X-Content-Type-Options": "nosniff"},
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
 
     @app.post("/api/exams/{exam_id}/studio/{artifact_id}/apply-quiz")
@@ -1591,15 +1524,13 @@ def register_studio_artifact_routes(
         teacher_q: bool | None = Query(default=None, alias="teacher"),
         audience_q: str | None = Query(default=None, alias="audience"),
     ) -> JSONResponse:
-        effective_teacher = body.teacher if teacher_q is None else (
-            body.teacher and teacher_q)
+        effective_teacher = body.teacher if teacher_q is None else (body.teacher and teacher_q)
         effective_audience = (
             audience_q
             if (audience_q is not None and audience_q.strip().lower() != "teacher")
             else body.audience
         )
-        _require_teacher_channel(
-            teacher=effective_teacher, audience=effective_audience)
+        _require_teacher_channel(teacher=effective_teacher, audience=effective_audience)
         if not math.isfinite(body.pointsPerQuestion) or body.pointsPerQuestion <= 0:
             raise AIError(
                 "invalid_request", "Điểm mỗi câu phải là số dương hợp lệ.", http_status=422
@@ -1722,8 +1653,7 @@ def register_studio_artifact_routes(
                 {"label": label, "state": previous},
             ][-60:]
             exam["redo"] = []
-            history_state = {k: v for k, v in exam.items() if k not in {
-                "history", "undo", "redo"}}
+            history_state = {k: v for k, v in exam.items() if k not in {"history", "undo", "redo"}}
             exam["history"] = [
                 *history,
                 {
@@ -1735,8 +1665,7 @@ def register_studio_artifact_routes(
                 },
             ][-100:]
             state["exams"] = [
-                exam if isinstance(e, dict) and e.get(
-                    "id") == str(exam_id) else e
+                exam if isinstance(e, dict) and e.get("id") == str(exam_id) else e
                 for e in state.get("exams", [])
             ]
             store.put("state", state, db=db)
@@ -1754,6 +1683,5 @@ def register_studio_artifact_routes(
                 "previousRevision": current_rev,
                 "exam": exam,
             },
-            headers={"Cache-Control": "no-store",
-                     "X-Content-Type-Options": "nosniff"},
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )

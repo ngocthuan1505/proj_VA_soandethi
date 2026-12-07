@@ -149,7 +149,7 @@ export function friendlySourceImportError(error) {
 
 export function selectedSourceSnapshot(exam) {
   const ids = new Set(Array.isArray(exam?.assistantSources) ? exam.assistantSources : []);
-  return (Array.isArray(exam?.docs) ? exam.docs : []).filter(doc => ids.has(doc.id) && isSelectableSource(doc)).map(doc => ({
+  return (Array.isArray(exam?.docs) ? exam.docs : []).filter(doc => ids.has(doc.id) && isReadableSource(doc)).map(doc => ({
     id: doc.id,
     name: String(doc.name || 'Nguồn'),
     version: Number(doc.version) || 1,
