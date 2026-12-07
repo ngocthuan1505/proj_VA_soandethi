@@ -460,9 +460,10 @@ def install_shares(
             exam = json.loads(raw)
             if mine and author != current:
                 continue
-            if subject and search_text(subject) != search_text(str(exam.get("subject", ""))):
+            if subject and search_text(subject) != search_text(str(exam.get("subject") or "")):
                 continue
-            if grade and str(exam.get("grade", "")) != grade:
+            exam_grade = str(exam.get("grade") or "").strip()
+            if grade and exam_grade != grade.strip():
                 continue
             if search_text(q) not in _snapshot_search_blob(raw):
                 continue
@@ -471,7 +472,7 @@ def install_shares(
                     "token": token,
                     "title": exam.get("title", "Đề thi"),
                     "subject": exam.get("subject", ""),
-                    "grade": exam.get("grade", ""),
+                    "grade": exam.get("grade") if exam.get("grade") is not None else "",
                     "questions": len(exam.get("questions", [])),
                     "created": created,
                     "allowCopy": bool(allow_copy),
@@ -703,6 +704,32 @@ def install_shares(
                 "sourceExamId": source_exam_id,
                 "revision": int(source_revision),
             }
+
+            def _regenerate_rich_ids(node: Any) -> None:
+                if isinstance(node, list):
+                    for item in node:
+                        _regenerate_rich_ids(item)
+                    return
+                if not isinstance(node, dict):
+                    return
+                attrs = node.get("attrs")
+                if isinstance(attrs, dict) and "id" in attrs:
+                    attrs["id"] = str(uuid4())
+                if "content" in node:
+                    _regenerate_rich_ids(node["content"])
+
+            passages_obj = cloned_exam.get("passages")
+            if isinstance(passages_obj, list):
+                for p in passages_obj:
+                    if isinstance(p, dict):
+                        _regenerate_rich_ids(p.get("richDoc"))
+                        _regenerate_rich_ids(p.get("passageRichDoc"))
+            elif isinstance(passages_obj, dict):
+                for p in passages_obj.values():
+                    if isinstance(p, dict):
+                        _regenerate_rich_ids(p.get("richDoc"))
+                        _regenerate_rich_ids(p.get("passageRichDoc"))
+
             for data_row in cloned_exam.get("data", []):
                 if isinstance(data_row, dict) and "id" in data_row:
                     data_row["id"] = str(uuid4())
@@ -710,11 +737,30 @@ def install_shares(
                 if isinstance(question, dict):
                     question["id"] = str(uuid4())
                     for key in ("formulas", "images", "rubric"):
-                        for sub in question.get(key, []):
+                        for sub in question.get(key) or []:
                             if isinstance(sub, dict) and "id" in sub:
                                 sub["id"] = str(uuid4())
+                            if key == "rubric" and isinstance(sub, dict):
+                                _regenerate_rich_ids(sub.get("richDoc"))
                     if isinstance(question.get("blockIds"), list):
                         question["blockIds"] = [str(uuid4()) for _ in question["blockIds"]]
+                    elif isinstance(question.get("blockIds"), dict):
+                        question["blockIds"] = {k: str(uuid4()) for k in question["blockIds"]}
+                    for rich_key in ("richDoc", "explanationDoc", "passageRichDoc"):
+                        _regenerate_rich_ids(question.get(rich_key))
+                    for opt_doc in question.get("optionDocs") or []:
+                        _regenerate_rich_ids(opt_doc)
+                    for tbl in question.get("tables") or []:
+                        if isinstance(tbl, dict):
+                            for row in tbl.get("rows") or []:
+                                if isinstance(row, list):
+                                    for cell in row:
+                                        if isinstance(cell, dict):
+                                            _regenerate_rich_ids(
+                                                cell.get("doc")
+                                                if isinstance(cell.get("doc"), dict)
+                                                else cell
+                                            )
             clone_id = str(uuid4())
             cloned_at = int(clock() * 1000)
             file_rows = db.execute(

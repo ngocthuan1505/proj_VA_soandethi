@@ -4,15 +4,16 @@ import asyncio
 import base64
 import io
 import json
+import unicodedata
 from typing import Annotated
 
 from pydantic import Field, ValidationError
 from pypdf import PdfReader, PdfWriter
-from pypdf.errors import PyPdfError
+from pypdf.errors import LimitReachedError, PyPdfError
 
 from mach_backend.ai_contract import AIError, ContractModel
 from mach_backend.ai_safety import sanitize_json_latex_escapes
-from mach_backend.local_documents import pdf_pages
+from mach_backend.local_documents import MAX_DOCUMENT, pdf_pages
 from mach_backend.matrix_import import decode_file
 from mach_backend.ocr_structured import structure_ocr_reading
 
@@ -36,61 +37,78 @@ def _prepare_document(document, explicit_pages, selective_ocr_only):
         raw_pdf = base64.b64decode(document["data"])
         try:
             pdf = PdfReader(io.BytesIO(raw_pdf), strict=True)
-            if pdf.is_encrypted:
+            if pdf.is_encrypted and pdf.decrypt("") == 0:
                 raise AIError(
                     "encrypted_document", "PDF có mật khẩu; lưu bản không khóa trước khi nhập."
                 )
             total_pages = len(pdf.pages)
+
+            if explicit_pages is not None:
+                if (
+                    not isinstance(explicit_pages, list)
+                    or not explicit_pages
+                    or any(
+                        type(num) is not int or not 1 <= num <= total_pages
+                        for num in explicit_pages
+                    )
+                ):
+                    raise AIError("invalid_page", "Danh sách số trang cần nhận dạng không hợp lệ.")
+                target_pages = sorted(set(explicit_pages))
+            if selective_ocr_only:
+                selected = set(target_pages) if target_pages is not None else None
+                local_pages = pdf_pages(raw_pdf)
+                target_pages = [
+                    page["number"]
+                    for page in local_pages
+                    if page["needsOCR"] and (selected is None or page["number"] in selected)
+                ]
+
+            if target_pages is not None:
+                if not target_pages:
+                    return document, [], 0
+                if not 1 <= len(target_pages) <= 20:
+                    raise AIError(
+                        "document_limit",
+                        "Tách PDF cần nhận dạng thành tối đa 20 trang; chưa gửi tệp.",
+                    )
+                writer = PdfWriter()
+                for orig_num in target_pages:
+                    writer.add_page(pdf.pages[orig_num - 1])
+                subset_buf = io.BytesIO()
+                writer.write(subset_buf)
+                subset_bytes = subset_buf.getvalue()
+                if len(subset_bytes) > MAX_DOCUMENT:
+                    raise AIError("document_limit", "PDF sau tách trang vượt quá 15 MB.")
+                document = {
+                    "mimeType": "application/pdf",
+                    "data": base64.b64encode(subset_bytes).decode(),
+                }
+                count = len(target_pages)
+            else:
+                count = total_pages
+                if not 1 <= count <= 20:
+                    raise AIError(
+                        "document_limit",
+                        "Tách PDF cần nhận dạng thành tối đa 20 trang; chưa gửi tệp.",
+                    )
         except AIError:
             raise
-        except (PyPdfError, ValueError, OSError, RecursionError):
+        except (
+            PyPdfError,
+            LimitReachedError,
+            KeyError,
+            IndexError,
+            ValueError,
+            OSError,
+            RecursionError,
+        ):
             raise AIError("invalid_document", "Tệp PDF không đọc được; chưa gửi tới AI.") from None
-
-        if explicit_pages is not None:
-            if (
-                not isinstance(explicit_pages, list)
-                or not explicit_pages
-                or any(
-                    type(num) is not int or not 1 <= num <= total_pages for num in explicit_pages
-                )
-            ):
-                raise AIError("invalid_page", "Danh sách số trang cần nhận dạng không hợp lệ.")
-            target_pages = sorted(set(explicit_pages))
-        if selective_ocr_only:
-            selected = set(target_pages) if target_pages is not None else None
-            local_pages = pdf_pages(raw_pdf)
-            target_pages = [
-                page["number"]
-                for page in local_pages
-                if page["needsOCR"] and (selected is None or page["number"] in selected)
-            ]
-
-        if target_pages is not None:
-            if not target_pages:
-                return document, [], 0
-            if not 1 <= len(target_pages) <= 20:
-                raise AIError(
-                    "document_limit",
-                    "Tách PDF cần nhận dạng thành tối đa20trang; chưa gửi tệp.",
-                )
-            writer = PdfWriter()
-            for orig_num in target_pages:
-                writer.add_page(pdf.pages[orig_num - 1])
-            subset_buf = io.BytesIO()
-            writer.write(subset_buf)
-            document = {
-                "mimeType": "application/pdf",
-                "data": base64.b64encode(subset_buf.getvalue()).decode(),
-            }
-            count = len(target_pages)
-        else:
-            count = total_pages
-            if not 1 <= count <= 20:
-                raise AIError(
-                    "document_limit", "Tách PDF cần nhận dạng thành tối đa20trang; chưa gửi tệp."
-                )
     elif explicit_pages is not None:
-        if explicit_pages != [1]:
+        if (
+            not isinstance(explicit_pages, list)
+            or not explicit_pages
+            or any(type(num) is not int or num != 1 for num in explicit_pages)
+        ):
             raise AIError("invalid_page", "Ảnh đơn chỉ hỗ trợ trang 1.")
     return document, target_pages, count
 
@@ -184,7 +202,11 @@ async def read_source(
             "invalid_document_reading",
             "AI chưa trả đủ văn bản/trang hợp lệ. Chưa thêm tài liệu; hãy thử lại với tệp rõ hơn.",
         ) from None
-    pages = reading.model_dump(mode="json")["pages"]
+    pages = [
+        {**p, "text": unicodedata.normalize("NFC", p["text"])}
+        for p in reading.model_dump(mode="json")["pages"]
+    ]
+    notes_nfc = unicodedata.normalize("NFC", reading.notes)
     numbers = [p["number"] for p in pages]
     if (
         numbers != list(range(1, count + 1))
@@ -210,7 +232,7 @@ async def read_source(
                 }
                 for page in remapped_pages
             ],
-            "notes": reading.notes,
+            "notes": notes_nfc,
             "method": "gemini_document_ocr",
         }
     )
@@ -232,6 +254,6 @@ async def read_source(
         "method": "gemini_document_ocr",
         "sentToAI": True,
         "needsReview": True,
-        "notes": reading.notes,
+        "notes": notes_nfc,
         "structured": structured,
     }

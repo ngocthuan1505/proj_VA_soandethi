@@ -294,11 +294,25 @@ def replace_paragraphs(doc, start, end, changed, formulas):
     blocks[i : j + 1] = result
 
 
+def _strip_empty_text_in_doc(node: Any, depth: int = 0) -> Any:
+    if not isinstance(node, dict) or depth > 64:
+        return node
+    children = node.get("content")
+    if not isinstance(children, list):
+        return node
+    cleaned_children = [
+        _strip_empty_text_in_doc(child, depth + 1)
+        for child in children
+        if not (isinstance(child, dict) and child.get("type") == "text" and child.get("text") == "")
+    ]
+    return {**node, "content": cleaned_children}
+
+
 def update_rich(doc: JsonValue, target: BlockTarget, replacement: str) -> JsonValue:
     """Sửa một nút hoặc các đoạn văn liền nhau."""
     if not isinstance(doc, dict) or doc.get("type") != "doc":
         raise rich_error()
-    result = deepcopy(doc)
+    result = _strip_empty_text_in_doc(deepcopy(doc))
     leaves: list[Leaf] = []
     if project(result, leaves) != target.text:
         raise rich_error()
@@ -361,11 +375,9 @@ def update_rich(doc: JsonValue, target: BlockTarget, replacement: str) -> JsonVa
         replace_paragraphs(result, start, end, changed, formulas)
     elif (leaf := candidates[0]).node["type"] == "text":
         value = target.text[leaf.start : start] + changed + target.text[end : leaf.end]
-        if (
-            _has_code_mark(leaf.node)
-            and MATH_DELIMITERS.search(value)
-            and not MATH_DELIMITERS.search(target.text[leaf.start : leaf.end])
-        ):
+        has_code = _has_code_mark(leaf.node)
+        had_delims = MATH_DELIMITERS.search(target.text[leaf.start : leaf.end])
+        if MATH_DELIMITERS.search(value) and (has_code or not had_delims):
             raise rich_error()
         if value:
             leaf.node["text"] = value
@@ -377,14 +389,19 @@ def update_rich(doc: JsonValue, target: BlockTarget, replacement: str) -> JsonVa
         if not isinstance(attrs, dict):
             raise rich_error()
         marker = "$$" if attrs.get("display") else "$"
-        latex = value[len(marker) : -len(marker)]
         if (
-            not value.startswith(marker)
+            len(value) <= 2 * len(marker)
+            or not value.startswith(marker)
             or not value.endswith(marker)
-            or not latex.strip()
-            or MATH_DELIMITERS.search(latex)
         ):
             raise rich_error()
+        latex = value[len(marker) : -len(marker)]
+        if not latex.strip() or MATH_DELIMITERS.search(latex):
+            raise rich_error()
+        try:
+            validate_math_markers(value)
+        except AIError:
+            raise rich_error() from None
         attrs["latex"] = latex
 
     if project(result, []) != replacement:

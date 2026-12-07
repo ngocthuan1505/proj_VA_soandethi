@@ -93,6 +93,13 @@ class OllamaProvider:
         payload = job.model_dump(mode="json", exclude={"ownerId", "sources"})
         if isinstance(job, PatchJob):
             output_format = OllamaPatchDraft.model_json_schema()
+            citable_sources = [s for s in job.sources if s.sourceKind == "document_page"]
+            if citable_sources:
+                output_format["$defs"]["Evidence"] = evidence_format(citable_sources)
+                if len(citable_sources) == 1:
+                    output_format["properties"]["evidence"]["maxItems"] = 2
+            else:
+                output_format["properties"]["evidence"]["maxItems"] = 0
             payload["targets"] = selected_targets(job)
             instruction = (
                 "Mỗi targets[].text là đoạn được chọn. "
@@ -197,7 +204,7 @@ class OllamaProvider:
             reply = OllamaResponse.model_validate_json(bytes(data))
         except ValidationError:
             raise AIError("invalid_result", "Ollama trả phản hồi sai cấu trúc.") from None
-        if not reply.done or reply.done_reason not in (None, "stop"):
+        if not reply.done or reply.done_reason not in (None, "", "stop"):
             raise AIError("invalid_result", "Ollama chưa hoàn tất đề xuất.")
         raw = reply.message.content
         return rebuild_patch(job, raw) if isinstance(job, PatchJob) else raw
@@ -213,7 +220,7 @@ async def _run_ai[JobT: AIJob, ResultT](
     validate_sources(job)
     if provider is None:
         raise AIError("provider_unconfigured", "Chọn kết nối Ollama cục bộ để gửi yêu cầu.")
-    if not 0 < timeout_seconds <= MAX_AI_SECONDS:
+    if isinstance(timeout_seconds, bool) or not 0 < timeout_seconds <= MAX_AI_SECONDS:
         raise ValueError(f"Thời hạn xử lý phải lớn hơn 0 và tối đa {MAX_AI_SECONDS} giây.")
 
     task = asyncio.current_task()

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import html
+import math
 import os
 import re
 import subprocess
 import tempfile
+import unicodedata
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from pathlib import Path
@@ -21,6 +23,7 @@ from mach_backend.ai_contract import AIError, normalize_question_type
 from mach_backend.ai_questions import short_answer_options
 from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_spec_export import redact_exam_for_student
+from mach_backend.export_assets import chrome_render_slot
 from mach_backend.local_documents import chrome_path, exam_variant
 
 OMR_CSS = """
@@ -328,7 +331,12 @@ def _extract_mcq_answer_index(question: dict[str, Any], option_count: int) -> in
         return None
     if isinstance(ans, str):
         letter = ans.strip().upper()
-        ans = ord(letter) - ord("A") if len(letter) == 1 else None
+        if len(letter) == 1 and "A" <= letter <= "H":
+            ans = ord(letter) - ord("A")
+        elif letter.isdigit():
+            ans = int(letter)
+        else:
+            ans = None
     if isinstance(ans, int) and 0 <= ans < option_count:
         return ans
     return None
@@ -340,7 +348,7 @@ def _parse_tf_value(value: Any) -> bool | None:
     if value is None:
         return None
     if isinstance(value, str):
-        low = value.strip().lower()
+        low = unicodedata.normalize("NFC", value).strip().lower()
         if low in {"true", "1", "đúng", "dung", "đ", "d", "t"}:
             return True
         if low in {"false", "0", "sai", "s", "f"}:
@@ -458,8 +466,16 @@ def _extract_short_chars(question: dict[str, Any]) -> list[str]:
     raw = question.get("answerText")
     if not isinstance(raw, str) or not raw.strip():
         ans = question.get("answer")
-        raw = str(ans) if isinstance(ans, (str, int, float)) and not isinstance(ans, bool) else ""
-    raw_str = raw.strip()
+        if (
+            isinstance(ans, (str, int, float))
+            and not isinstance(ans, bool)
+            and not (isinstance(ans, float) and not math.isfinite(ans))
+            and not (type(ans) is int and ans == 0 and question.get("answerKnown") is not True)
+        ):
+            raw = str(ans)
+        else:
+            raw = ""
+    raw_str = unicodedata.normalize("NFC", raw).strip()
     if not raw_str:
         return []
     for part in short_answer_options(raw_str):
@@ -691,7 +707,7 @@ def render_omr_sheet_html(
     tagged_questions: list[Any] = []
     for item, grp in zip(raw_questions, resolved_groups, strict=True):
         if isinstance(item, dict):
-            grp_clean = str(grp or "").strip()
+            grp_clean = unicodedata.normalize("NFC", str(grp or "")).strip()
             if grp_clean and grp_clean.casefold() not in track_labels:
                 track_labels[grp_clean.casefold()] = f"H{len(track_labels) + 1}: {grp_clean}"
             tagged_questions.append({**item, "_omrChoiceGroup": grp_clean})
@@ -699,10 +715,12 @@ def render_omr_sheet_html(
             tagged_questions.append(item)
     working_exam["questions"] = tagged_questions
     mcq, truefalse, short, counts = classify_omr_questions(working_exam)
-    title = _esc(working_exam.get("title") or "Đề kiểm tra")
+    title = _esc(unicodedata.normalize("NFC", str(working_exam.get("title") or "Đề kiểm tra")))
     subtitle_title = _wrap_omr_title_variant(title)
-    subject = _esc(working_exam.get("subject") or "")
-    grade = _esc(working_exam.get("grade") or "")
+    subject = _esc(unicodedata.normalize("NFC", str(working_exam.get("subject") or "")).strip())
+    raw_grade = unicodedata.normalize("NFC", str(working_exam.get("grade") or "")).strip()
+    clean_grade = re.sub(r"^(?:lớp|khối)\s*", "", raw_grade, flags=re.IGNORECASE).strip()
+    grade = _esc(clean_grade)
     safe_variant = _esc(variant_code.strip() or "101")
     variant_chip = f'<span class="omr-nowrap">Mã đề {safe_variant}</span>'
     meta_parts = [p for p in (subject, f"Lớp {grade}" if grade else "", variant_chip) if p]
@@ -771,7 +789,7 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
             "pdf_unavailable",
             "Cần Chrome/Edge để xuất PDF phiếu OMR. Có thể xuất bản HTML rồi chọn In A4.",
         )
-    with tempfile.TemporaryDirectory(prefix="omr-pdf-") as temp:
+    with tempfile.TemporaryDirectory(prefix="omr-pdf-", ignore_cleanup_errors=True) as temp:
         source = Path(temp) / "omr.html"
         source.write_text(html_content, encoding="utf-8")
         base_args = [
@@ -790,31 +808,32 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
             source.resolve().as_uri(),
         ]
         try:
-            try:
-                subprocess.run(
-                    base_args,
-                    check=True,
-                    timeout=90,
-                    capture_output=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            except subprocess.SubprocessError:
-                if os.name == "nt":
-                    raise
-                retry_args = [
-                    chrome,
-                    "--headless",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                    *base_args[2:],
-                ]
-                subprocess.run(
-                    retry_args,
-                    check=True,
-                    timeout=90,
-                    capture_output=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
+            with chrome_render_slot():
+                try:
+                    subprocess.run(
+                        base_args,
+                        check=True,
+                        timeout=90,
+                        capture_output=True,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                except subprocess.SubprocessError:
+                    if os.name == "nt":
+                        raise
+                    retry_args = [
+                        chrome,
+                        "--headless",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                        *base_args[2:],
+                    ]
+                    subprocess.run(
+                        retry_args,
+                        check=True,
+                        timeout=90,
+                        capture_output=True,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
         except (OSError, subprocess.SubprocessError):
             target_pdf.unlink(missing_ok=True)
             raise AIError(
