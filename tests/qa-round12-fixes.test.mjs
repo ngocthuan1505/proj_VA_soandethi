@@ -149,7 +149,10 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
       await page.locator('header.top [data-action="export"]:visible').first().click();
       await page.locator(`#dialog [data-action="export-file"][data-format="docx"][data-teacher="${isTeacher}"]`).waitFor({state: 'visible'});
       const [exportRes] = await Promise.all([
-        page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST'),
+        page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST').catch(async error => {
+          error.message += '\nHộp thoại khi xuất: ' + await page.locator('#dialog').innerText();
+          throw error;
+        }),
         page.locator(`#dialog [data-action="export-file"][data-format="docx"][data-teacher="${isTeacher}"]`).click(),
       ]);
       const exportBody = exportRes.status() === 200 ? '' : await exportRes.text();

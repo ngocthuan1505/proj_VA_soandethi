@@ -674,3 +674,110 @@ html[data-theme="dark"] .workspace :is(input[data-note-source],input[data-note-a
 html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { background:#172338; }
 .mach dialog#dialog .modal-body .source-import-picker .source-picker-choices button { border-radius:999px; }
 .mach dialog#dialog .modal-body .source-import-picker button.source-picker-drop { border-radius:20px; }
+
+/* Hàng thao tác chat co theo chiều rộng panel, giữ rõ nhãn và nút gửi. */
+@media screen {
+  .workspace .assistant { container-type:inline-size; container-name:assistant-panel; }
+  .workspace .chat-compose { overflow:visible; z-index:2; }
+  .workspace .compose-box .compose-bottom {
+    display:flex; flex-wrap:nowrap; align-items:center; gap:6px;
+  }
+  .workspace .compose-box .compose-bottom .compose-lesson-picker {
+    flex:0 0 30px; width:30px; min-width:30px; height:34px;
+    padding:0; border-radius:8px; font-size:20px;
+  }
+  .workspace .compose-box .compose-bottom .prompt-library-trigger {
+    display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center;
+    gap:6px; width:auto; min-width:0; max-width:none; height:34px; padding:6px 8px;
+  }
+  .workspace .compose-box .compose-bottom .prompt-library-trigger span { display:inline; font-size:13px; white-space:nowrap; }
+  .workspace .compose-box .compose-bottom :is(.chat-time-select,.app-select-trigger[data-select-id="chat-time-preset"]) {
+    flex:0 1 122px; width:122px; min-width:88px; max-width:122px;
+    margin:0 0 0 auto; height:34px; min-height:34px; font-size:12px;
+  }
+  .workspace .compose-box .compose-bottom :is(.voice-mic-btn,#chat-send,.stop-ai-button) {
+    flex:0 0 34px; width:34px; min-width:34px; height:34px; min-height:34px; margin:0;
+  }
+  .workspace .assistant.is-processing .compose-box .compose-bottom .prompt-library-trigger { display:none; }
+  .workspace .notebook-checkbox-hitbox { transition:background-color .15s ease,box-shadow .15s ease; }
+  .workspace .notebook-checkbox-hitbox:is(:hover,:focus-within) {
+    background:color-mix(in srgb,var(--brand) 16%,transparent);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 8%,transparent);
+  }
+  .workspace .notebook-source-row { transition:border-color .15s ease,background-color .15s ease; }
+  .workspace .notebook-source-row:has(.notebook-checkbox-hitbox:hover) { border-color:var(--brand); }
+  .workspace :is(button,[role="button"],summary,a[href]) { cursor:pointer; }
+  html body:has(.workspace) :is(header.top,.workspace,dialog) :is(button,[role="button"],summary):not(:disabled):hover {
+    filter:brightness(1.1);
+  }
+  .workspace :is(button,[role="button"],summary,a[href]):focus-visible {
+    outline:2px solid var(--brand); outline-offset:2px;
+  }
+  .workspace #workbench-quick-chips { display:none; }
+}
+
+@container assistant-panel (max-width:420px) {
+  .workspace .compose-box .compose-bottom { gap:2px; }
+  .workspace .compose-box .compose-bottom .compose-lesson-picker { width:28px; min-width:28px; flex-basis:28px; }
+  .workspace .compose-box .compose-bottom .prompt-library-trigger { gap:3px; padding:4px; }
+  .workspace .compose-box .compose-bottom .prompt-library-trigger span { font-size:11px; }
+  .workspace .compose-box .compose-bottom .prompt-library-trigger svg { display:none; }
+  .workspace .compose-box .compose-bottom :is(.chat-time-select,.app-select-trigger[data-select-id="chat-time-preset"]) { width:110px; min-width:100px; max-width:110px; flex-basis:110px; font-size:11px; padding-left:5px; padding-right:18px; }
+  .workspace .compose-box .compose-bottom .voice-mic-btn { width:28px; min-width:28px; flex-basis:28px; padding:4px; }
+  .workspace .compose-box .compose-bottom :is(#chat-send,.stop-ai-button) { width:32px; min-width:32px; flex-basis:32px; padding:5px; }
+}
+
+/* Unslop — Damir Sokolovsky, CC BY 4.0: hai cụm thao tác quanh bàn soạn. */
+@media screen {
+  .workspace .bulk-solution-toolbar {
+    box-sizing:border-box; display:flex; align-items:center; justify-content:space-between;
+    flex-wrap:wrap; gap:12px; width:var(--paper-visible-width,100%); max-width:100%; margin:0 auto 12px;
+    padding:12px 16px; border:1px solid var(--line); border-radius:12px;
+    background:var(--bg-surface); color:var(--ink); font:400 13px/20px var(--font-ui);
+  }
+  .workspace .bulk-solution-summary { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .workspace .bulk-solution-summary b { font-size:14px; font-weight:600; }
+  .workspace .bulk-solution-summary span { color:var(--ink-muted); font-variant-numeric:tabular-nums; }
+  .workspace .bulk-solution-toolbar button {
+    flex:0 0 auto; height:40px; min-height:40px; padding:8px 16px; border-radius:8px;
+    white-space:nowrap; font:500 13px/20px var(--font-ui);
+  }
+  .workspace .chat-compose { padding:12px 12px 0; }
+  .workspace .chat-compose .source-permission-bar:is(.is-pending,.is-granted,.is-missing,.is-empty) {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+    gap:8px; margin:0 0 8px; padding:0 0 8px; border:0;
+    border-bottom:1px solid var(--line); border-radius:0;
+    background:transparent; color:var(--ink-muted); font:400 12px/20px var(--font-ui);
+  }
+  .workspace .chat-compose .source-permission-bar > span {
+    overflow:visible; text-overflow:clip; white-space:normal;
+  }
+  .workspace .chat-compose .source-permission-bar .tiny-btn {
+    min-height:28px; padding:4px 8px; border:1px solid var(--line);
+    border-radius:8px; background:var(--bg-surface); color:var(--ink);
+    font:500 12px/18px var(--font-ui); white-space:nowrap;
+  }
+  .workspace .chat-compose .compose-box {
+    padding:12px; border:1px solid var(--line); border-radius:12px;
+    background:var(--bg-surface); box-shadow:none;
+  }
+  .workspace .chat-compose .compose-box:focus-within { border-color:var(--brand); }
+  .workspace .compose-sources-summary {
+    margin:0 0 8px; color:var(--ink-muted); font:400 12px/16px var(--font-ui);
+    font-variant-numeric:tabular-nums;
+  }
+  .workspace .chat-compose #chat-input {
+    min-height:64px; padding:0; margin:0; font:400 14px/20px var(--font-ui);
+    border:0; border-radius:0; background:transparent; color:var(--ink);
+  }
+  .workspace .chat-compose .compose-bottom {
+    padding-top:12px; margin-top:8px; border-top:1px solid var(--line);
+  }
+  .workspace .chat-compose .compose-bottom :is(.compose-lesson-picker,.prompt-library-trigger,.chat-time-select,.voice-mic-btn) {
+    background:var(--bg-surface); color:var(--ink); border-color:var(--line);
+  }
+  .workspace .chat-compose .chat-foot {
+    margin:0; padding:8px 0; font:400 11px/16px var(--font-ui);
+    white-space:normal; text-align:center; color:var(--ink-muted);
+  }
+}

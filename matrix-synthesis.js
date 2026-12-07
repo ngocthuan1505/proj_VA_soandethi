@@ -1,4 +1,5 @@
 import {processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
+import {mountChatFeedback} from './assets/chat-feedback.js';
 import { readSolutionResponse } from './solution-progress.js';
 import { randomUUID } from './uuid.js';
 import { richTextHTML, diffContentHTML, validateMath } from './math-content.js';
@@ -724,6 +725,7 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
   const exam = ctx.exam();
   if (!exam?.id) throw new Error('Chưa có đề đang mở để tự động soạn.');
   const examId = opts.examId || exam.id;
+  ctx.setAssistantOpen?.(true);
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
   const doc = typeof document !== 'undefined' ? document : null;
   if (doc) {
@@ -776,6 +778,7 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
   let commitComplete = null;
   const paint = () => {
     if (!container) return;
+    mountChatFeedback(doc?.querySelector('.assistant'),{busy:state.running});
     const liveHost = doc?.querySelector('.assistant-body');
     if (liveHost && !liveHost.contains(container)) liveHost.append(container);
     container.innerHTML = renderAutoCreateCardHTML(state);

@@ -1,4 +1,5 @@
 import {examRequestDefaults} from './subject-profiles.js';
+import {mountChatFeedback} from './assets/chat-feedback.js';
 import {esc, LEVELS, QUESTION_TYPES, MAX_MATRIX_QUESTIONS, validateMatrixRows, clone, uid} from './core.js';
 import {richTextHTML} from './math-content.js';
 import {
@@ -390,6 +391,7 @@ function showStartError(c,flow,error){
 export async function openMatrixChat(c,options={}){
  flushEditor();
  document.querySelector('#dialog')?.close();
+ c.setAssistantOpen?.(true);
  const exam=c.exam();
  document.querySelector('.workspace')?.classList.remove('chat-hidden');
  document.querySelector('.assistant')?.classList.add('open');
@@ -453,6 +455,7 @@ function placeChatControls(c,flow){
   if(flow.phase==='review')compose.before(flow.dock);else if(!flow.root.contains(flow.dock))flow.root.append(flow.dock);
  }
  const running=flow?.phase==='running',send=compose.querySelector('button[type=submit]');
+ if(flow) mountChatFeedback(assistant,{busy:running});
  const input=compose.querySelector('#chat-input');if(input){if(running&&input.dataset.matrixHeld===undefined){input.dataset.matrixHeld=String(input.disabled);input.disabled=true;}else if(!running&&input.dataset.matrixHeld!==undefined){input.disabled=input.dataset.matrixHeld==='true';delete input.dataset.matrixHeld;}}
  let stop=compose.querySelector('#matrix-composer-stop');
  if(running&&!stop){stop=document.createElement('button');stop.type='button';stop.id='matrix-composer-stop';stop.textContent='■';stop.setAttribute('aria-label','Dừng tác vụ');stop.title='Dừng tác vụ';send.after(stop);}
