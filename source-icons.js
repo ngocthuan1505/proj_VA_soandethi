@@ -9,12 +9,14 @@ function extension(raw){
 }
 export function sourceTypeInfo(source={}){
  if(typeof source==='string')source={url:source};
+ else if(!source||typeof source!=='object')source={};
  const urls=[source.sourceUrl,source.url,source.resolvedUrl].map(webUrl).filter(Boolean);
  const host=u=>u.hostname.toLowerCase();
+ const format=String(source.sourceFormat||'').trim().toLowerCase();
  let type='';
  if(source.notebookNote)type='note';
  else if(source.sourceType==='youtube'||urls.some(u=>/^(?:(?:www|m|music)\.)?youtube\.com$|^(?:www\.)?youtu\.be$|^(?:www\.)?youtube-nocookie\.com$/.test(host(u))))type='youtube';
- else if(Object.hasOwn(labels,source.sourceFormat))type=source.sourceFormat;
+ else if(Object.hasOwn(labels,format))type=format;
  const mime=String(source.contentType||source.mimeType||source.mediaType||'').split(';')[0].trim().toLowerCase();
  if(!type){
   if(mime==='application/pdf')type='pdf';

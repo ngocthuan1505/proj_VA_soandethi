@@ -10,7 +10,7 @@ function parseExpression(source){
   const root=source.slice(pos).match(/^(?:căn(?:\s+bậc\s+hai)?|sqrt|√)\s*/iu);
   if(root){pos+=root[0].length;let value;if(peek()==='('){pos++;value=expr(0,comma);if(peek()!==')')fail();pos++;}else value=expr(31,comma);operations++;return {kind:'function',name:'sqrt',value};}
   if(char==='+'||char==='-'||char==='−'){pos++;operations++;return {kind:'unary',op:char==='−'?'-':char,value:expr(25,comma)};}
-  if(char==='('||char==='{'){const end=char==='('?')':'}';pos++;const value=expr(0,comma);if(peek()!==end)fail();pos++;return {kind:'group',value};}
+  if(char==='('||char==='{'){const end=char==='('?')':'}';pos++;const value=expr(0,comma);if(peek()!==end)fail();pos++;return {kind:'group',value,brace:char==='{'};}
   const number=source.slice(pos).match(comma?/^\d+(?:\.\d+)?/:/^\d+(?:[.,]\d+)?/);
   if(number){pos+=number[0].length;return {kind:'atom',text:number[0].replace(',','{,}')};}
   const name=source.slice(pos).match(/^[A-Za-z]+/);
@@ -42,7 +42,7 @@ function parseExpression(source){
 const ungroup=n=>n.kind==='group'?n.value:n;
 function render(node){
  if(node.kind==='atom')return node.text;
- if(node.kind==='group')return '\\left('+render(node.value)+'\\right)';
+ if(node.kind==='group')return node.brace?'{'+render(node.value)+'}':'\\left('+render(node.value)+'\\right)';
  if(node.kind==='unary')return node.op+render(node.value);
  if(node.kind==='factorial')return render(node.value)+'!';
  if(node.kind==='choice')return `\\mathrm{${node.name}}_{${render(ungroup(node.n))}}^{${render(ungroup(node.k))}}`;
@@ -54,12 +54,13 @@ function render(node){
  return a+(['*','×','·'].includes(node.op)?' \\cdot ':' '+node.op+' ')+b;
 }
 export function canonicalMathLatex(value){
- const text=String(value||'').trim().replace(/\\(limsup|liminf|lim)(?![A-Za-z])\s*(?:\\(?:no)?limits\s*)?(?=_)/g,'\\$1\\limits'),parsed=parseExpression(text);
+ const text=String(value??'').normalize('NFC').trim().replace(/\\(limsup|liminf|lim)(?![A-Za-z])\s*(?:\\(?:no)?limits\s*)?(?=_)/g,'\\$1\\limits'),parsed=parseExpression(text);
  if(parsed&&parsed.end===text.length)return render(parsed.tree);
  // LaTeX có sẵn vẫn giữ nguyên các lệnh/nhóm; đổi dấu nhân nhập kiểu lập trình.
  return text.replace(/(?<=[\dA-Za-z})])\s*\*\s*(?=[\dA-Za-z({\\])/g,' \\cdot ').replace(new RegExp(`(\\d|[}])\\s*(?:\\\\[,;]\\s*)?(${units})$`,'u'),(_,n,unit)=>n+'\\,\\left('+latexUnit(unit)+'\\right)').replace(/(\d|})\s*(?:\\[,;]\s*)?\\mathrm\{(m|cm|km|kg|s|N|J|W|V|A)\}(\^\{?[23]\}?)?$/g,(_,n,unit,power='')=>n+'\\,\\left(\\mathrm{'+unit+'}'+power+'\\right)');
 }
-export function proseMathNotation(text){
+export function proseMathNotation(raw){
+ const text=String(raw??'').normalize('NFC');
  let output='',pos=0;
  while(pos<text.length){
   if(text[pos]==='('){const length=unitGroupLength(text.slice(pos));if(length){output+=text.slice(pos,pos+length);pos+=length;continue;}}
@@ -76,7 +77,8 @@ export function proseMathNotation(text){
 }
 const units='triệu đồng|tỉ đồng|tỷ đồng|vòng quay|kg/m(?:\\^?3|³)|km/h|m/s(?:\\^?2|²)?|km(?:\\^?[23]|[²³])?|cm(?:\\^?[23]|[²³])?|mm(?:\\^?[23]|[²³])?|m(?:\\^?[23]|[²³])?|kg|mg|g|ml|mL|lít|l|L|ha|kWh|kW|MW|W|kPa|Pa|MPa|kJ|J|kN|N|mol|Hz|kHz|MHz|°C|°F|K|V|A|đồng|USD|VND|học sinh|người|quyển|chiếc|vé|cái|bài|lần|rad|năm|tháng|ngày|giờ|phút|giây|vòng|%';
 function unitGroupLength(text){return text.match(new RegExp(`^\\((?:${units})\\)`,'u'))?.[0].length||0;}
-function latexUnit(unit){const parts=unit.split('/').map(part=>{const value=part.replace(/²/g,'^2').replace(/³/g,'^3'),match=value.match(/^(.*?)(?:\^([23]))?$/);return '\\mathrm{'+match[1]+'}'+(match[2]?'^{'+match[2]+'}':'');});return parts.length===2?'\\frac{'+parts[0]+'}{'+parts[1]+'}':parts[0];}
-export function parenthesizeMathUnits(text){
- return text.replace(new RegExp(`(\\$[^$\\n]+\\$|\\b\\d+(?:[.,]\\d+)?)([ \\t]+)(${units})(?![\\p{L}\\p{N}_])`,'gu'),(_,value,space,unit)=>value+space+'('+unit.replace(/\^([23])/g,(_,n)=>n==='2'?'²':'³')+')').replace(/(\$[^$\n]+\$|\b\d+(?:[.,]\d+)?)\s*%/g,'$1 (%)');
+function latexUnit(unit){const parts=unit.split('/').map(part=>{const value=part.replace(/²/g,'^2').replace(/³/g,'^3'),match=value.match(/^(.*?)(?:\^([23]))?$/);return '\\mathrm{'+match[1].replace(/%/g,'\\$&')+'}'+(match[2]?'^{'+match[2]+'}':'');});return parts.length===2?'\\frac{'+parts[0]+'}{'+parts[1]+'}':parts[0];}
+export function parenthesizeMathUnits(raw){
+ const text=String(raw??'').normalize('NFC');
+ return text.replace(new RegExp(`(\\$[^$\\n]+\\$|\\b\\d+(?:[.,]\\d+)?)([ \\t]+)(${units})(?![\\p{L}\\p{N}_\\p{M}])`,'gu'),(_,value,space,unit)=>value+space+'('+unit.replace(/\^([23])/g,(_,n)=>n==='2'?'²':'³')+')').replace(/(\$[^$\n]+\$|\b\d+(?:[.,]\d+)?)\s*%/g,'$1 (%)');
 }

@@ -38,6 +38,21 @@ def format_points_vi(value: int | float | None) -> str:
     return f"{float(value):.2f}".replace(".", ",") + " điểm"
 
 
+def _extract_institutional_meta(exam_obj: dict[str, Any]) -> dict[str, str]:
+    """Trích xuất metadata trường/sở/tổ/kỳ thi/năm học chuẩn NFC."""
+
+    def _clean(key: str) -> str:
+        return unicodedata.normalize("NFC", str(exam_obj.get(key) or "")).strip()
+
+    return {
+        "department": _clean("department"),
+        "school": _clean("school"),
+        "teacher_team": _clean("teacherTeam"),
+        "exam_period": _clean("examPeriod"),
+        "academic_year": _clean("academicYear"),
+    }
+
+
 MATHML_NS = "http://www.w3.org/1998/Math/MathML"
 LEVEL_NAMES: tuple[str, str, str, str] = (
     "Nhận biết",
@@ -1789,10 +1804,11 @@ def validate_and_normalize_answer_key(
     total_pts = _q4_to_float(total_q4)
     obj_pts = _q4_to_float(objective_q4)
     ess_pts = _q4_to_float(essay_q4)
+    inst = _extract_institutional_meta(exam_obj)
     return {
         "audience": "teacher",
         "title": str(exam_obj.get("title") or "Đề kiểm tra").strip(),
-        "school": str(exam_obj.get("school") or "").strip(),
+        **inst,
         "subject": str(exam_obj.get("subject") or "").strip(),
         "grade": str(exam_obj.get("grade") or "").strip(),
         "minutes": exam_obj.get("minutes"),
@@ -2051,9 +2067,10 @@ def build_matrix_and_specification(exam: dict[str, Any]) -> dict[str, Any]:
     ):
         by_type[qt]["percentage"] = pct
 
+    inst = _extract_institutional_meta(exam_obj)
     return {
         "title": str(exam_obj.get("title") or "Đề kiểm tra").strip(),
-        "school": str(exam_obj.get("school") or "").strip(),
+        **inst,
         "subject": str(exam_obj.get("subject") or "").strip(),
         "grade": str(exam_obj.get("grade") or "").strip(),
         "minutes": exam_obj.get("minutes"),
@@ -2083,8 +2100,19 @@ def _html_shell(title: str, sheets_html: str) -> str:
 
 
 def _header_block(data: dict[str, Any], subtitle: str, badge: str) -> str:
-    school_html = f'<div class="school">{_esc(data["school"])}</div>' if data.get("school") else ""
+    unit_parts = [
+        p for p in (data.get("department"), data.get("school"), data.get("teacher_team")) if p
+    ]
+    school_html = (
+        f'<div class="school">{_esc(" · ".join(str(p) for p in unit_parts))}</div>'
+        if unit_parts
+        else ""
+    )
     parts = []
+    if data.get("exam_period"):
+        parts.append(str(data["exam_period"]))
+    if data.get("academic_year"):
+        parts.append(f"Năm học {_esc(data['academic_year'])}")
     if data.get("subject"):
         parts.append(f"Môn: {_esc(data['subject'])}")
     if data.get("grade"):
@@ -2191,9 +2219,10 @@ def export_student_exam_html(exam: dict[str, Any]) -> str:
         ]
     )["effective_q4"]
     redacted = redact_exam_for_student(exam)
+    inst = _extract_institutional_meta(redacted)
     header_data = {
         "title": str(redacted.get("title") or "Đề kiểm tra").strip(),
-        "school": str(redacted.get("school") or "").strip(),
+        **inst,
         "subject": str(redacted.get("subject") or "").strip(),
         "grade": str(redacted.get("grade") or "").strip(),
         "minutes": redacted.get("minutes"),
@@ -2481,8 +2510,11 @@ def export_answer_key_rubric_docx(exam: dict[str, Any], *, teacher: bool = True)
     """Xuất DOCX chuẩn OOXML (w:tbl + m:oMath) cho Đáp án & Barem cả đề giáo viên."""
     data = validate_and_normalize_answer_key(exam, teacher=teacher)
     builder = _DocxSpecBuilder()
-    if data["school"]:
-        builder.add_rich_paragraph(data["school"], bold=True, align=WD_ALIGN_PARAGRAPH.CENTER)
+    unit_line = " · ".join(
+        p for p in (data.get("department"), data.get("school"), data.get("teacher_team")) if p
+    )
+    if unit_line:
+        builder.add_rich_paragraph(unit_line, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER)
     builder.add_rich_paragraph(
         f"ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM — {data['title']}",
         bold=True,
@@ -2490,6 +2522,10 @@ def export_answer_key_rubric_docx(exam: dict[str, Any], *, teacher: bool = True)
         style="Title",
     )
     meta_parts = []
+    if data.get("exam_period"):
+        meta_parts.append(str(data["exam_period"]))
+    if data.get("academic_year"):
+        meta_parts.append(f"Năm học {data['academic_year']}")
     if data["subject"]:
         meta_parts.append(f"Môn: {data['subject']}")
     if data["grade"]:
@@ -2565,8 +2601,11 @@ def export_matrix_specification_docx(
     data = build_matrix_and_specification(exam)
     builder = _DocxSpecBuilder(orientation=orientation)
     is_landscape = orientation == "landscape"
-    if data["school"]:
-        builder.add_rich_paragraph(data["school"], bold=True, align=WD_ALIGN_PARAGRAPH.CENTER)
+    unit_line = " · ".join(
+        p for p in (data.get("department"), data.get("school"), data.get("teacher_team")) if p
+    )
+    if unit_line:
+        builder.add_rich_paragraph(unit_line, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER)
     builder.add_rich_paragraph(
         f"MA TRẬN VÀ BẢNG ĐẶC TẢ ĐỀ KIỂM TRA — {data['title']}",
         bold=True,
@@ -2574,6 +2613,10 @@ def export_matrix_specification_docx(
         style="Title",
     )
     meta_parts = []
+    if data.get("exam_period"):
+        meta_parts.append(str(data["exam_period"]))
+    if data.get("academic_year"):
+        meta_parts.append(f"Năm học {data['academic_year']}")
     if data["subject"]:
         meta_parts.append(f"Môn: {data['subject']}")
     if data["grade"]:

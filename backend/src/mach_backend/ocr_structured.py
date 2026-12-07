@@ -7,7 +7,7 @@ from typing import Any
 
 from mach_backend.ai_contract import MATH_STRUCTURE, AIError, validate_math_structure
 
-UNKNOWN_LABEL_PATTERN = re.compile(r"\[không rõ[^\]]*\]", re.IGNORECASE)
+UNKNOWN_LABEL_PATTERN = re.compile(r"\[kh(?:ô|o\u0302)ng\s+r(?:õ|o\u0303)[^\]]*\]", re.IGNORECASE)
 REPLACEMENT_CHAR_PATTERN = re.compile(r"\ufffd+")
 FIGURE_TAG_PATTERN = re.compile(r"<figure\b[^>]*>.*?</figure>", re.IGNORECASE | re.DOTALL)
 SVG_TAG_PATTERN = re.compile(r"<svg\b[^>]*>.*?</svg>", re.IGNORECASE | re.DOTALL)
@@ -16,9 +16,14 @@ CLOSE_FIGURE_TAG_PATTERN = re.compile(r"</figure>", re.IGNORECASE)
 OPEN_SVG_TAG_PATTERN = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
 CLOSE_SVG_TAG_PATTERN = re.compile(r"</svg>", re.IGNORECASE)
 MARKDOWN_IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\(([^)\n]+)\)")
-PLACEHOLDER_FIGURE_PATTERN = re.compile(r"\[(?:HÌNH|HINH|SƠ\s*ĐỒ|SO\s*DO)\b[^\]]*\]", re.IGNORECASE)
+PLACEHOLDER_FIGURE_PATTERN = re.compile(
+    r"\[(?:H(?:Ì|I\u0300)NH|HINH|S(?:Ơ|O\u031b)\s*Đ(?:Ồ|\xd4\u0300|O\u0302\u0300|O\u0300\u0302)|SO\s*DO)"
+    r"(?![^\W_]|[\u0300-\u036f])[^\]]*\]",
+    re.IGNORECASE,
+)
 CAPTION_FIGURE_PATTERN = re.compile(
-    r"(?<!\[)\b(?:Hình|Hinh|Sơ\s*đồ|So\s*do)\s+\d+(?:\.\d+)*[a-zA-Z]?\s*[:.](?:[^\n]*)",
+    r"(?<!\[)\b(?:H(?:ì|i\u0300)nh|Hinh|S(?:ơ|o\u031b)\s*đ(?:ồ|\xf4\u0300|o\u0302\u0300|o\u0300\u0302)|So\s*do)"
+    r"\s+\d+(?:\.\d+)*[a-zA-Z]?\s*[:.](?:[^\n]*)",
     re.IGNORECASE,
 )
 MATH_ENV_PATTERN = re.compile(
@@ -30,11 +35,14 @@ MATH_ENV_PATTERN = re.compile(
 BARE_MATH_COMMAND_PATTERN = re.compile(
     r"\\(?:dfrac|tfrac|frac|sqrt|ce|overline|underline|overrightarrow|widehat)\b"
 )
+_EQ_SIDE = (
+    r"[A-Za-z0-9()+\-*/^_.,\\]+(?:(?:[ \t]+[+\-*/^_,][ \t]*|(?<=[+\-*/^_,])[ \t]+)"
+    r"[A-Za-z0-9()+\-*/^_.,\\]+)*"
+)
 PLAIN_EQUATION_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9_\\/=])"
-    r"([A-Za-z0-9()+\-*/^_.,\\]+(?:\s*[+\-*/^_,]\s*[A-Za-z0-9()+\-*/^_.,\\]+)*)"
-    r"\s*(?:=|\\le|\\ge|\\neq|\\approx|<=|>=)\s*"
-    r"([A-Za-z0-9()+\-*/^_.,\\]+(?:\s*[+\-*/^_,]\s*[A-Za-z0-9()+\-*/^_.,\\]+)*)"
+    rf"(?<![A-Za-z0-9_\\/=])({_EQ_SIDE})"
+    r"[ \t]*(?:=|\\le|\\ge|\\neq|\\approx|<=|>=)[ \t]*"
+    rf"({_EQ_SIDE})"
 )
 MATH_INDICATOR_PATTERN = re.compile(r"[+\-*/^_()\\]|(?:\b[a-zA-Z]\b)")
 

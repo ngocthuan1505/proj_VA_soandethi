@@ -4,6 +4,7 @@ import base64
 import json
 import math
 import re
+import unicodedata
 from typing import Any
 
 from mach_backend.ai_contract import AIError, normalize_question_type
@@ -75,17 +76,26 @@ def rich_copy(node, *, depth=0, budget=None):
             ):
                 raise AIError("invalid_table", "Độ rộng cột chưa hợp lệ.")
             result["attrs"]["colwidth"] = widths[:]
-    if "content" in node:
+    if "content" in node and node["content"] is not None:
+        raw_content = node["content"]
+        if not isinstance(raw_content, list):
+            raise AIError("invalid_document", "Nội dung soạn thảo chưa hợp lệ.")
         result["content"] = [
             rich_copy(child, depth=depth + 1, budget=budget)
-            for child in node["content"]
-            if not (
+            for child in raw_content
+            if child is not None
+            and not (
                 isinstance(child, dict) and child.get("type") == "text" and child.get("text") == ""
             )
         ]
-    if "marks" in node:
+    if "marks" in node and node["marks"] is not None:
+        raw_marks = node["marks"]
+        if not isinstance(raw_marks, list):
+            raise AIError("invalid_document", "Định dạng văn bản chưa hợp lệ.")
         result["marks"] = []
-        for mark in node["marks"]:
+        for mark in raw_marks:
+            if not isinstance(mark, dict) or not isinstance(mark.get("type"), str):
+                raise AIError("invalid_document", "Định dạng văn bản chưa hợp lệ.")
             kind = mark["type"]
             if kind not in {
                 "bold",
@@ -116,7 +126,10 @@ def rich_copy(node, *, depth=0, budget=None):
                 or not re.fullmatch(r"\d{1,2}(?:\.\d)?(?:px|pt)", attrs["fontSize"])
             ):
                 raise AIError("invalid_document", "Cỡ chữ chưa hợp lệ để chia sẻ.")
-            if kind == "link" and not re.match(r"https?://", attrs.get("href", "")):
+            if kind == "link" and (
+                not isinstance(attrs.get("href"), str)
+                or not re.match(r"^https?://\S+$", attrs["href"], re.I)
+            ):
                 raise AIError(
                     "invalid_document", "Liên kết trong nội dung cần bắt đầu bằng http/https."
                 )
@@ -223,7 +236,8 @@ def snapshot(exam, answers):
     try:
         result = fields(
             exam,
-            "id revision title department school subject grade minutes instructions updated "
+            "id revision title department school teacherTeam examPeriod academicYear "
+            "subject grade minutes instructions updated variantCode examCode classLabel "
             "dataTitle dataChartTitle",
         )
         raw_headers = exam.get("dataHeaders")
@@ -234,9 +248,15 @@ def snapshot(exam, answers):
                 raise AIError("invalid_document", "Tiêu đề cột số liệu chưa hợp lệ.")
             result["dataHeaders"] = [str(h) for h in raw_headers]
         result.update(
-            layout=fields(exam.get("layout") or {}, "font fontSize"),
+            layout=fields(
+                exam.get("layout") or {},
+                "font fontSize lineHeight mcqColumns mcqLayout officialHeader "
+                "showAdminHeaderOnWeb showPageNumbers solutionMode examPreset "
+                "showScoreBox writeOnPaper partGrouping partNumbering "
+                "teacherCleanRubric showSignatureBlock",
+            ),
             quote=_copy_quote(exam.get("quote")),
-            data=[fields(row, "id label value unit") for row in exam.get("data", [])]
+            data=[fields(row, "id label value unit") for row in (exam.get("data") or [])]
             if any(uses_table(q) for q in exam["questions"])
             else [],
             questions=[],
@@ -278,6 +298,11 @@ def snapshot(exam, answers):
             q["type"] = normalize_question_type(q.get("type"))
             if resolved_grp and not str(q.get("choiceGroup") or "").strip():
                 q["choiceGroup"] = resolved_grp
+            if "choiceGroup" in q:
+                norm_cg = unicodedata.normalize("NFC", str(q.get("choiceGroup") or "")).strip()
+                q["choiceGroup"] = (
+                    "" if norm_cg.casefold() in {"phần chung", "phan chung"} else norm_cg
+                )
             q.update(
                 answer=None,
                 answerKnown=False,
@@ -313,7 +338,7 @@ def snapshot(exam, answers):
                 q["passageRichDoc"] = rich_copy(_strip_empty_text_nodes(original["passageRichDoc"]))
             if isinstance(original.get("passageAudio"), (dict, list)) and original["passageAudio"]:
                 q["passageAudio"] = audio_copy(original["passageAudio"])
-            q["options"] = original.get("options", [])[:]
+            q["options"] = (original.get("options") or [])[:]
             if any(not isinstance(text, str) for text in q["options"]):
                 raise AIError("invalid_document", "Phương án cần là văn bản.")
             q["richDoc"] = rich_copy(
@@ -321,15 +346,21 @@ def snapshot(exam, answers):
             )
             if answers and original.get("explanationDoc"):
                 q["explanationDoc"] = rich_copy(_strip_empty_text_nodes(original["explanationDoc"]))
-            if "optionDocs" in original:
+            if "optionDocs" in original and original["optionDocs"] is not None:
+                if not isinstance(original["optionDocs"], list):
+                    raise AIError("invalid_document", "Phương án định dạng chưa hợp lệ.")
                 q["optionDocs"] = [
-                    rich_copy(_strip_empty_text_nodes(doc)) for doc in original["optionDocs"] or []
+                    rich_copy(_strip_empty_text_nodes(doc))
+                    for doc in original["optionDocs"]
+                    if doc is not None
                 ]
-            q["formulas"] = [fields(f, "id latex display") for f in original.get("formulas", [])]
+            q["formulas"] = [
+                fields(f, "id latex display") for f in (original.get("formulas") or [])
+            ]
             q["tables"] = []
-            for table in original.get("tables", []):
+            for table in original.get("tables") or []:
                 rows = []
-                for row in table.get("rows", []):
+                for row in table.get("rows") or []:
                     copied_row = []
                     for cell in row:
                         if isinstance(cell, dict):
@@ -344,6 +375,14 @@ def snapshot(exam, answers):
                                 )
                             elif cell.get("type") == "doc":
                                 copied_row.append(rich_copy(_strip_empty_text_nodes(cell)))
+                            elif isinstance(cell.get("doc"), dict):
+                                copied_row.append(rich_copy(_strip_empty_text_nodes(cell["doc"])))
+                            elif type(cell.get("text")) in {str, float, int}:
+                                if isinstance(cell["text"], float) and not math.isfinite(
+                                    cell["text"]
+                                ):
+                                    raise AIError("invalid_table", "Số trong bảng phải hữu hạn.")
+                                copied_row.append(str(cell["text"]))
                             else:
                                 raise AIError("invalid_table", "Ô bảng chưa hợp lệ để chia sẻ.")
                         elif type(cell) in {str, float, int}:
@@ -363,7 +402,7 @@ def snapshot(exam, answers):
                     entry["headers"] = headers[:]
                 q["tables"].append(entry)
             q["images"] = []
-            for image in original.get("images", []):
+            for image in original.get("images") or []:
                 binary, _, _ = image_bytes(image.get("data"))
                 q["images"].append(
                     {
@@ -406,10 +445,15 @@ def snapshot(exam, answers):
                     )
                 q["rubric"] = [
                     {
-                        **fields(step, "id text points"),
-                        **({"richDoc": rich_copy(step["richDoc"])} if step.get("richDoc") else {}),
+                        **fields(step, "id text points pointsQ4"),
+                        **(
+                            {"richDoc": rich_copy(_strip_empty_text_nodes(step["richDoc"]))}
+                            if step.get("richDoc")
+                            else {}
+                        ),
                     }
-                    for step in original.get("rubric", [])
+                    for step in (original.get("rubric") or [])
+                    if isinstance(step, dict)
                 ]
                 if original.get("approval"):
                     q["approval"] = fields(original["approval"], "version status")

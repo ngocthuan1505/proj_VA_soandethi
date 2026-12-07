@@ -396,13 +396,17 @@ def _strip_doc_leading_prefix(doc: Any, expected_prefix: str) -> Any:
 
     leading = "".join(collected)
     drop_first_paragraph = False
+    tail_prefix = ""
     if len(leading) < need:
-        if (
-            len(blocks) > 1
-            and expected_prefix.startswith(leading)
-            and expected_prefix[len(leading) :] == "\n"
-        ):
-            drop_first_paragraph = True
+        if len(blocks) > 1 and expected_prefix.startswith(leading):
+            rest = expected_prefix[len(leading) :]
+            if rest == "\n":
+                drop_first_paragraph = True
+            elif rest.startswith("\n"):
+                drop_first_paragraph = True
+                tail_prefix = rest[1:]
+            else:
+                return doc
         else:
             return doc
     elif not leading.startswith(expected_prefix):
@@ -411,7 +415,7 @@ def _strip_doc_leading_prefix(doc: Any, expected_prefix: str) -> Any:
     cloned = deepcopy(doc)
     if drop_first_paragraph:
         cloned["content"] = cloned["content"][1:]
-        return cloned
+        return _strip_doc_leading_prefix(cloned, tail_prefix) if tail_prefix else cloned
 
     new_inline: list[Any] = []
     remaining = need
