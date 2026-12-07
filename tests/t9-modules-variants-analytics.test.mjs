@@ -212,6 +212,9 @@ test('t9 · mvp-server.mjs phục vụ đủ 10 root ES module với text/javasc
     await page.waitForTimeout(400);
     const bodyText = await page.locator('body').innerText();
     assert.ok(!bodyText.includes('Chưa tải được bàn soạn'), 'Không được hiện màn hình lỗi module');
+    assert.equal(await page.locator('.workspace > .sidebar').count(), 1, 'Nguồn phải nằm trong workspace hợp lệ sau merge');
+    assert.equal(await page.locator('.workspace .paper').count(), 1, 'Tờ đề phải nằm trong workspace');
+    assert.doesNotMatch(bodyText, /<\s+(?:div|section|input|button|span)\b/, 'Không hiển thị thẻ HTML bị tách khoảng trắng thành văn bản');
     assert.deepEqual(failedModules, [], `Module lỗi HTTP: ${failedModules.join(', ')}`);
     assert.deepEqual(pageErrors, [], `Lỗi JS trên trang: ${pageErrors.join(', ')}`);
   } finally {

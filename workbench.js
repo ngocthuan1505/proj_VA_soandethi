@@ -1,5 +1,6 @@
 import {mountProcessingDetails,processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
 import {mountChatFeedback} from './assets/chat-feedback.js';
+import {syncComposeSourceSummary} from './reference.js';
 import {openSharing,createSharing,openCommunity,attachCommunitySource,cloneCommunityExam,prepareClonedSharedExam} from './sharing.js';
 import {solutionTaskHTML,solutionTaskRunning} from './solution-progress.js';
 import {documentPages,selectedDocumentPages,sourcePageLabel} from './assistant-sources.js';
@@ -209,6 +210,7 @@ function updateStageClockDOM() {
     el.textContent = `${stageElapsedSeconds()}s`;
 }
 function startStageTimer(label) {
+    c?.setAssistantOpen?.(true);
     stopStageTimer();
     stageEvents = [];
     stage = label;
@@ -718,6 +720,7 @@ export function formatAssistantSourceChipLabel(exam, doc) {
 }
 export function syncAssistantSourceChips(exam, root = typeof document !== 'undefined' ? document : null) {
     if (!root || !exam) return 0;
+    syncComposeSourceSummary(exam,root);
     const docs = Array.isArray(exam.docs) ? exam.docs : [];
     let updated = 0;
     root.querySelectorAll('.assistant-sources .source-chip[data-doc]').forEach(chip => {

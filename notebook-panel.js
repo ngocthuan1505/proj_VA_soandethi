@@ -8,7 +8,7 @@ import { citationItemFromEvidence } from './citation-popover.js';
 import { mountStudioPanel, isStudioTabActive, setStudioTabActive, closeStudioViewer } from './studio-panel.js';
 import { mountSourceSearch } from './notebook-search.js';
 import { sourceTypeIcon } from './source-icons.js';
-import { referenceCompose } from './reference.js';
+import { referenceCompose, syncComposeSourceSummary } from './reference.js';
 
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -576,6 +576,7 @@ export function mountNotebookPanel(c) {
     if (tabCount) tabCount.textContent = String(picked);
     toggle.setAttribute('aria-label', `Nguồn học liệu, đang dùng ${picked} nguồn`);
     const snapshot = selectedSourceSnapshot(current);
+    syncComposeSourceSummary(current);
     document.querySelectorAll('[data-notebook-chat-count], .notebook-chat-count, .notebook-chat-counter').forEach(counter => {
       if (counter.dataset.examId && counter.dataset.examId !== current.id) return;
       counter.dataset.count = String(snapshot.length);

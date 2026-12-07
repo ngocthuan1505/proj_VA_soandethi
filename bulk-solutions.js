@@ -10,7 +10,7 @@ export function bulkSolutionToolbarHTML(exam,{teacher=false}={}){
  if(!teacher||!exam?.questions?.length)return '';
  const missing=missingDetailedSolutions(exam).length,done=exam.questions.length-missing;
  if(!missing)return '';
- return `<div class="bulk-solution-toolbar"><div><b>Lời giải chi tiết</b><span>${missing?`Còn ${missing} câu chưa có · Bỏ qua ${done} câu đã có`:'Tất cả câu hỏi đã có lời giải chi tiết'}</span></div><button type="button" class="primary" data-action="generate-all-solutions"${missing?'':' disabled'}>Giải chi tiết toàn bộ đề${missing?` (${missing} câu)`:''}</button></div>`;
+ return `<div class="bulk-solution-toolbar" role="region" aria-label="Bổ sung lời giải chi tiết"><div class="bulk-solution-summary"><b>Lời giải chi tiết</b><span>${missing} câu cần bổ sung${done?` · ${done} câu đã có`:''}</span></div><button type="button" class="primary" data-action="generate-all-solutions" aria-label="Giải chi tiết ${missing} câu còn thiếu">Giải ${missing} câu</button></div>`;
 }
 
 // Gửi tuần tự để không tranh hạn mức model. Mỗi câu vẫn do backend kiểm snapshot,

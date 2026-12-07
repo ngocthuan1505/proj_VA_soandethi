@@ -1,5 +1,35 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 07/12/2026 — Unslop hai cụm thao tác giải đề và nhập chat
+
+- Chế độ polish theo phong cách xanh hiện tại: thanh giải chi tiết tách tiêu đề/số câu, nút “Giải N câu”, bám kích thước tờ giấy qua biến giao diện `--paper-visible-width`; hỗ trợ khổ giấy/thu phóng mà không đổi dữ liệu đề.
+- Ô chat có khoảng đệm 12px, đường phân cách hàng nút, nhãn nguồn 12px, thông báo quyền gửi ngắn và trung tính. Giữ nguyên bước xác nhận quyền gửi; giữ hàng nút và đủ chữ Kỹ/Sâu trong panel hẹp.
+- Chrome `chat-composer-recovery.test.mjs` đạt: căn hai mép thanh giải với tờ giấy, cập nhật nguồn, Mẫu lệnh/SGK, một hàng không tràn desktop/mobile, đo độ rộng nhãn thời gian. Đã xem ảnh thực tế sáng/tối; không thêm hình trang trí hoặc chuyển động lặp. Ghi công Unslop/Damir Sokolovsky/CC BY 4.0 trong stylesheet.
+
+### 07/12/2026 — Đồng bộ nguồn chat và hàng nút nhập
+
+- Chọn/bỏ nguồn trong sidebar cập nhật cục bộ bộ đếm và thông báo quyền nguồn bên chat bằng `syncComposeSourceSummary`, không dựng lại textarea hoặc xóa yêu cầu đang gõ. Không còn thông báo “Chưa gắn nguồn” khi đã chọn nguồn.
+- Ẩn nhóm chip gợi ý phía trên ô nhập theo yêu cầu. Thay bố cục hai hàng trước đó bằng một hàng co theo chiều rộng panel; vẫn hiện nhãn Mẫu lệnh, đủ chiều rộng cho Kỹ/Sâu.
+- Chrome `chat-composer-recovery.test.mjs` đạt: chọn/bỏ nguồn, giữ draft nhập, ẩn chip, mở Mẫu lệnh/SGK, một hàng không tràn ở viewport 1440/390 khi panel thật sự mở; đo chữ Kỹ/Sâu theo font đang dùng. 8 test `uv64-sources-citation.test.mjs` đạt.
+
+### 07/12/2026 — Khôi phục điều hướng và tiến độ AI theo luồng cũ
+
+- Đối chiếu bản `94fd229`: hàm `openSingleSolution()` còn tồn tại nhưng nhánh `generate-solution` bị mất đường gọi sau merge. Đã nối lại sau kiểm tra cấu hình/quyền gửi AI, đóng modal và hiển thị tác vụ giải chi tiết trong chat. Kết quả vẫn chờ duyệt trước khi áp dụng.
+- Tạo đề theo ma trận, tự động tạo đề và tác vụ chat cập nhật qua `setAssistantOpen(true)` để trạng thái mở panel không bị mất khi render. Đồng bộ trạng thái đang xử lý để thu gọn gợi ý khi đang chạy.
+- Chrome `solution-chat-recovery.test.mjs` đạt với SSE giả lập: tự mở chat, vòng xoay, mở danh sách giai đoạn, cập nhật câu đang xử lý và giữ nguyên nội dung đề trước khi duyệt. 15 test tiến độ/SSE/tạo đề/hủy tác vụ đạt. Không gọi AI thật trong đợt kiểm thử này.
+
+### 07/12/2026 — Khôi phục thanh chat và phản hồi hover
+
+- Bỏ hai checkbox Khóa nguồn/Dùng tài liệu ngoài ở ô chat; khôi phục nút `+` mở luồng chọn bài SGK. Hiện nhãn Mẫu lệnh, sửa nút cập nhật `aria-expanded` và lớp hiển thị drawer tránh bị lịch sử chat che/cắt.
+- Thu gọn bộ chọn thời gian; panel hẹp chia hai hàng theo chiều rộng thực tế để không cắt nhãn. Thêm hover/focus cho ô chọn nguồn, hàng nguồn và các nút giao diện.
+- Chrome `tests/chat-composer-recovery.test.mjs`: đạt; xác minh mở/đóng Mẫu lệnh, mở SGK và không tràn ngang ở viewport 1440/390. CSS qua esbuild không có cảnh báo; chưa chạy lại toàn bộ CI cho thay đổi UI này.
+
+### 07/12/2026 — Sửa lỗi khởi động và HTML sau merge trên nhánh tích hợp
+
+- Đã sửa phạm vi `render()` và `renderList()` trong `app.js`, thẻ HTML/thuộc tính bị chèn khoảng trắng và selector nút duyệt/vùng lời giải. Bổ sung kiểm tra hồi quy cấu trúc workspace/tờ giấy bằng Chrome.
+- Đã kiểm tra cú pháp 289 tệp JS/MJS, AST 277 tệp Python và 23 tệp CSS; `ruff check backend/src --no-cache` đạt. Chrome khởi động bàn soạn, FINAL04 và Round 11 đã đạt khi chạy lại; nhóm Python API kiểm câu đạt 40 passed/1 skipped, Studio và Wave 14–16 đạt 29 passed.
+- Lượt cuối QA-R1 và Round 12 chạy tuần tự đạt 5 passed/0 failed, gồm lưu ma trận và xuất DOCX. Lượt test đầy đủ không hoàn tất nên chưa kết luận toàn nhánh xanh. Chi tiết và giới hạn: [Rà soát sau merge](../testing/RA_SOAT_SAU_MERGE_2026-12-07.md). Không dùng bản ghi này thay bằng chứng CI của main.
+
 ### 07/12/2026 — Wave 14: Duyệt đề toàn cục & nén PDF 2–4 cột, cứng hóa OCR/OMML/Moodle/Safety/Share, 7 helper JS & Đóng gói Bản thử 85 (`feat/wave14-export-compact-safety-qa` → `main`)
 
 - **Phạm vi hợp nhất lên `main` (`731ef4e` merge `--no-ff` → `a9142ba`, `35` tệp thay đổi, `+1915 / -345`):**
