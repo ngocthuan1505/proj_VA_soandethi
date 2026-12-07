@@ -1586,13 +1586,16 @@ def test_local_credentials_save_normalizes_nfc_and_converts_nan_to_oserror(
     tmp_path: Path,
 ) -> None:
     store = lc.LocalConnectionStore(tmp_path)
-    with patch.object(lc, "restrict_to_current_user"):
+    with (
+        patch.object(lc, "restrict_to_current_user"),
+        patch.object(lc, "protect", side_effect=lambda data, *, decrypt=False: data),
+    ):
         store.save({"kho\u0301a": "gia\u0301 tri\u0323"})
-    loaded = store.load()
-    assert loaded == {"khóa": "giá trị"}
+        loaded = store.load()
+        assert loaded == {"khóa": "giá trị"}
 
-    with pytest.raises(OSError):
-        store.save({"bad": float("nan")})
+        with pytest.raises(OSError):
+            store.save({"bad": float("nan")})
 
 
 def test_local_credentials_load_preserves_corrupt_file_bytes(tmp_path: Path) -> None:
