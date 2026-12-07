@@ -89,13 +89,7 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     assert.equal(await page.locator('.menubar .menu-button').count(), 5);
 
     await page.locator('.menubar .menu-button[data-menu="file"]').click();
-    await page.locator('.document-menu [data-action="layout"]').waitFor({state: 'visible'});
-    await page.locator('.document-menu [data-action="layout"]').click();
-    await page.locator('#layout-form').waitFor({state: 'visible'});
-    await page.locator('#dialog [data-action="close"]').click();
-    await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-
-    await page.locator('.menubar .menu-button[data-menu="file"]').click();
+    assert.equal(await page.locator('.document-menu [data-action="layout"]').count(), 0);
     await page.locator('.document-menu [data-action="studio-layout"]').click();
     await page.locator('#studio-layout-form').waitFor({state: 'visible'});
     await page.locator('#studio-layout-form button[data-action="layout"]').click();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
@@ -683,7 +684,8 @@ def test_export_assets_katex_env_normalization_and_mapping(monkeypatch):
 
     seen_payloads = []
 
-    def fake_render(chrome, module_path, data):
+    def fake_run(cmd, **kwargs):
+        del kwargs
         payload = {
             "math": {
                 r"\begin{aligned} a &= 1 \\ b &= 2 \end{aligned}": "<math><mi>0</mi></math>",
@@ -692,11 +694,19 @@ def test_export_assets_katex_env_normalization_and_mapping(monkeypatch):
             },
             "figures": [],
         }
-        seen_payloads.append(data)
-        assert data["math"] == list(payload["math"])
-        return payload
+        seen_payloads.append(cmd)
+        # export-render ghi JSON vào #result trong DOM trả về từ Chrome --dump-dom
+        return type(
+            "_Proc",
+            (),
+            {
+                "returncode": 0,
+                "stderr": "",
+                "stdout": f'<pre id="result">{json.dumps(payload)}</pre>',
+            },
+        )()
 
-    monkeypatch.setattr("mach_backend.export_assets.render_local_assets", fake_render)
+    monkeypatch.setattr("mach_backend.export_assets.subprocess.run", fake_run)
     res = render_assets([align_expr, gather_expr, eq_expr], [], "chrome.exe")
     assert len(seen_payloads) == 1
     assert set(res["math"]) == {align_expr, gather_expr, eq_expr}

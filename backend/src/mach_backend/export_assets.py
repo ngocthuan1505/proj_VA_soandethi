@@ -413,34 +413,4 @@ def render_assets(math, figures, chrome):
                 attempt=attempts or 1,
             ),
         )
-<<<<<<< HEAD
-    if not use_cache:
-        return {
-            "math": {raw: result["math"][norm] for raw, norm in raw_to_norm.items()},
-            "figures": result["figures"],
-        }
-    fresh_math = result.get("math") or {}
-    fresh_figures = result.get("figures") or []
-    if len(fresh_figures) != len(missing_fig_keys):
-        raise AIError(
-            "export_render_failed",
-            "Chưa dựng đủ hình vẽ cho bản xuất.",
-        )
-    for latex, mathml in fresh_math.items():
-        _cache_put(_MATH_CACHE, (chrome, latex, render_mtime), mathml, _MAX_MATH_CACHE)
-    for fig_key, rendered_fig in zip(missing_fig_keys, fresh_figures, strict=True):
-        _cache_put(
-            _FIGURE_CACHE,
-            (chrome, fig_key, render_mtime),
-            dict(rendered_fig),
-            _MAX_FIGURE_CACHE,
-        )
-        cached_figures[fig_key] = dict(rendered_fig)
-    combined_math = {**cached_math, **fresh_math}
-    return {
-        "math": {raw: combined_math[norm] for raw, norm in raw_to_norm.items()},
-        "figures": [dict(cached_figures[key]) for key in fig_keys],
-    }
-=======
         raise err from exc
->>>>>>> origin/main

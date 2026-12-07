@@ -117,7 +117,6 @@ test('renderAutoCreateCardHTML có nút đóng khi hoàn tất/lỗi và không 
   assert.ok(doneHtml.includes('Đã áp 5 câu (10 điểm) lên trang A4.'));
   assert.ok(!doneHtml.includes(longNote));
 });
-<<<<<<< HEAD
 
 
 test('Sinh đề có mũi tên tiến độ với số câu và nhật ký được escape',()=>{
@@ -128,5 +127,3 @@ test('Sinh đề có mũi tên tiến độ với số câu và nhật ký đư�
  assert.doesNotMatch(html,/<script>/);
  assert.doesNotMatch(html,/<details class="ai-progress-details"[^>]* open/);
 });
-=======
->>>>>>> origin/main

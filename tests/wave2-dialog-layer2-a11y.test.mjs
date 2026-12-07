@@ -84,7 +84,7 @@ test('Wave 2 Chrome + FastAPI: #dialog và #dialog-layer2 hỗ trợ aria-modal,
     await page.locator('.paper .question').first().waitFor({state: 'visible', timeout: 10000});
 
     await page.locator('[data-notebook-tab]').click();
-    const openSourcesBtn = page.locator('.notebook-source-tools [data-action="assistant-sources"]').first();
+    const openSourcesBtn = page.locator('.notebook-summary [data-action="assistant-sources"]').first();
     await openSourcesBtn.waitFor({state: 'visible', timeout: 10000});
     await openSourcesBtn.focus();
     await openSourcesBtn.click();
@@ -278,7 +278,7 @@ test('Wave 2 Chrome + FastAPI: #dialog và #dialog-layer2 hỗ trợ aria-modal,
     await page.waitForFunction(() => !document.getElementById('dialog')?.open, null, {timeout: 5000});
     const afterSecondEsc = await page.evaluate(() => {
       const d1 = document.getElementById('dialog');
-      const btn = document.querySelector('.notebook-source-tools [data-action="assistant-sources"]');
+      const btn = document.querySelector('.notebook-summary [data-action="assistant-sources"]');
       return {
         d1Open: Boolean(d1?.open),
         d1Inert: Boolean(d1?.inert),
@@ -315,7 +315,7 @@ test('Wave 2 Chrome + FastAPI: #dialog và #dialog-layer2 hỗ trợ aria-modal,
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('dialog')?.open, null, {timeout: 5000});
     const afterInPlaceEsc = await page.evaluate(() => {
-      const btn = document.querySelector('.notebook-source-tools [data-action="assistant-sources"]');
+      const btn = document.querySelector('.notebook-summary [data-action="assistant-sources"]');
       return document.activeElement === btn;
     });
     assert.equal(afterInPlaceEsc, true, 'Escape sau khi đổi nội dung tại chỗ vẫn khôi phục focus về nút mở #dialog ban đầu');

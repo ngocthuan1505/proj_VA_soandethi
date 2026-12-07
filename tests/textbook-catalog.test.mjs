@@ -9,11 +9,21 @@ import {
  textbookCatalogHTML,
 } from '../textbook-catalog.js';
 
-test('assets/textbook-catalog.json có schema sạch mặc định không chứa sách bản quyền', async () => {
+test('Danh mục khôi phục có PDF và bìa SGK thật, ID và đường dẫn hợp lệ', async () => {
  const raw = JSON.parse(await fs.readFile(new URL('../assets/textbook-catalog.json', import.meta.url), 'utf8'));
  assert.equal(raw.version, 1);
- assert.deepEqual(raw.books, []);
- assert.deepEqual(normalizeTextbooks(raw), []);
+ const books = normalizeTextbooks(raw);
+ assert.equal(books.length, raw.books.length);
+ const sgk = raw.books.filter(book => book.sourceCollection?.startsWith('sgk-'));
+ assert.equal(sgk.length, 13);
+ for (const book of sgk) {
+  const pdf = await fs.open(new URL('..' + book.fileUrl, import.meta.url));
+  try { const header = Buffer.alloc(5); await pdf.read(header, 0, 5, 0); assert.equal(header.toString(), '%PDF-'); } finally { await pdf.close(); }
+  assert.ok(book.pageCount > 0);
+  const cover = await fs.readFile(new URL('..' + book.coverUrl, import.meta.url));
+  assert.equal(cover.readUInt16BE(0), 0xffd8);
+  assert.ok(cover.length < 150000, 'Bìa đủ nhẹ để hiển thị trong thư viện');
+ }
 });
 
 test('emptyTextbookCatalogHTML hướng dẫn chọn Bài SGK hoặc Tải tệp lên', () => {

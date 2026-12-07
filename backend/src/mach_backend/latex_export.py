@@ -783,10 +783,7 @@ def export_exam_latex(
     ).strip()
     geometry_opts = _build_geometry_option(layout)
     title_size, meta_size, role_size = header_font_sizes(layout.get("fontSize", 15))
-<<<<<<< HEAD
-=======
 
->>>>>>> origin/main
     sections: list[str] = [
         r"\documentclass[12pt,a4paper]{article}",
         r"\usepackage{fontspec}",

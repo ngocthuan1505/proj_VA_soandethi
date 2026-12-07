@@ -9168,8 +9168,8 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
 }
 
 /* ==================== STEP 3: PRIORITY+ OVERFLOW, THEME & COMMAND TRIGGERS, SHORT VIEWPORTS & DARK MODE ==================== */
-header.top [data-priority-hidden],
-.editor-toolbar [data-priority-hidden] {
+body.mach header.top [data-priority-hidden],
+body.mach .editor-toolbar [data-priority-hidden] {
   display: none !important;
 }
 

@@ -75,8 +75,19 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') clos
 
 // Một lần bấm thật sau khi hover mở menu giữ menu mở thay vì đóng ngay.
 document.addEventListener('click', event => {
-    if (!event.isTrusted || event.detail === 0 || !hoverPanel?.isConnected || !hoverTarget) return;
+    if (!event.isTrusted || event.detail === 0) return;
+    clearTimeout(hoverTimer);
+    if (!hoverPanel?.isConnected || !hoverTarget) return;
     if (event.target === hoverTarget || hoverTarget.contains(event.target)) {
-        if (!hoverTarget.matches('select')) { event.preventDefault(); event.stopImmediatePropagation(); }
+        if (!hoverTarget.matches('select')) {
+            event.preventDefault(); event.stopImmediatePropagation();
+            // Ghim menu ở lần bấm đầu; lần bấm kế tiếp dùng thao tác đóng bình thường.
+            clearTimeout(leaveTimer); hoverTarget = null; hoverPanel = null;
+        }
     }
+}, true);
+document.addEventListener('pointerdown', event => {
+    document.querySelectorAll('.notebook-source-menu[open],.notebook-sort[open]').forEach(menu => {
+        if (!menu.contains(event.target)) menu.open = false;
+    });
 }, true);

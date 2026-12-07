@@ -31,7 +31,7 @@ function syncTimePresetSelect(){
   select.setAttribute('data-ux-time-select','');
   select.setAttribute('aria-label','Thời gian chạy AI');
   select.title='Thời gian chạy AI';
-  select.innerHTML='<option value="fast">Thời gian: Nhanh (2 phút)</option><option value="standard">Thời gian: Chuẩn (5 phút)</option><option value="deep">Thời gian: Kỹ sâu (20 phút)</option><option value="extended">Thời gian: Sâu (60 phút)</option>';
+  select.innerHTML='<option value="fast">Nhanh · 2 phút</option><option value="standard">Chuẩn · 5 phút</option><option value="deep">Kỹ · 20 phút</option><option value="extended">Sâu · 60 phút</option>';
   const send=bottom.querySelector('button[type=submit]');
   if(send)send.before(select);else bottom.append(select);
  }

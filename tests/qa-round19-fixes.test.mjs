@@ -59,9 +59,9 @@ test('Round 19 Unit: collectFindMatches tách snippet theo ranh giới khoảng 
 
 test('Round 19 Source: menu Chèn chứa insert-audio/exam-audio và #find-query gọn cho 390px', () => {
   const studioSrc = fs.readFileSync(path.join(ROOT, 'studio.js'), 'utf8');
-  assert.match(studioSrc, /menuItem\('studio-media','Đa phương tiện'/);
-  assert.match(studioSrc, /menuItem\('insert-audio','Gắn Audio nghe cho câu'\)/);
-  assert.match(studioSrc, /menuItem\('exam-audio','Gắn Audio nghe cho đề'\)/);
+  assert.match(studioSrc, /menuItem\('studio-media',\s*'Đa phương tiện'/);
+  assert.match(studioSrc, /menuItem\('insert-audio',\s*'Gắn Audio nghe cho câu'\)/);
+  assert.match(studioSrc, /menuItem\('exam-audio',\s*'Gắn Audio nghe cho đề'\)/);
   assert.match(studioSrc, /placeholder="Tìm chữ, bảng, công thức…"/);
 
   const layoutSrc = fs.readFileSync(path.join(ROOT, 'assets', 'layout.css'), 'utf8');

@@ -362,7 +362,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 0);
     assert.ok(!(await page.locator('.paper').innerText()).includes('Giải độc lập:'));
 
-    await page.locator('.ux-view-tabs [data-action="view-teacher"], [data-action="view-teacher"]').first().click();
+    await page.locator('.view-tab[data-action="view-teacher"]:visible').click();
     await page.locator('.paper .dual-solution-grid').first().waitFor({state: 'visible'});
     assert.ok((await page.locator('.paper .q-more-actions').count()) >= 1);
     assert.deepEqual(
@@ -424,8 +424,13 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('#workbench-quick-chips .quick-chip-btn').first().click();
     assert.match(await page.locator('#chat-input').inputValue(), /câu 2/i);
 
-    await page.locator('#toggle-strict-teacher-only').check();
-    await page.locator('#toggle-custom-source').check();
+    await page.locator('[data-notebook-tab]').click();
+    await page.locator('.notebook-summary [data-action="assistant-sources"]').click();
+    await page.locator('#assistant-source-form [name="strictTeacherOnly"]').check();
+    await page.locator('#assistant-source-form [name="curriculumCustomSource"]').check();
+    await page.locator('#source-send-consent').check();
+    await page.locator('#assistant-source-form button[type="submit"]').click();
+    await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('#chat-input').fill('Giải thích giúp tôi câu 1 theo tài liệu nguồn giáo viên?');
     await page.locator('#chat-form button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.assistant-message').length > 0);
@@ -441,7 +446,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.ok(autoCreatePayload);
     assert.equal(autoCreatePayload.strictTeacherOnly, true);
     assert.equal(autoCreatePayload.curriculumMode, 'custom_source');
-    const autoText = await page.locator('.assistant-body .ai-thoughts-panel').last().textContent();
+    const autoText = await page.locator('.assistant-body .ai-progress-details').last().textContent();
     assert.match(autoText || '', /Phương trình bậc hai/);
     assert.match(autoText || '', /Vận dụng/);
 

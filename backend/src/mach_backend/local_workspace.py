@@ -169,6 +169,23 @@ for suffix, media_type in EXPLICIT_MEDIA_TYPES.items():
     mimetypes.add_type(media_type, suffix)
 
 
+def workspace_request_size_limit(request: Request) -> int:
+    """Kho đề gồm lịch sử lớn hơn một tệp; vẫn giữ giới hạn hữu hạn."""
+    if request.url.path in BACKUP_PATHS:
+        return workspace_backup.MAX_BACKUP
+    if (
+        request.method == "PUT"
+        and request.url.path == "/api/kv"
+        and request.headers.get("X-Workspace-Write") == "state"
+    ):
+        try:
+            megabytes = int(os.environ.get("MACH_WORKSPACE_MAX_MB", "512"))
+        except ValueError:
+            megabytes = 512
+        return max(32, min(megabytes, 1024)) * 1024 * 1024
+    return 30 * 1024 * 1024
+
+
 async def enforce_request_size_limit(request: Request, max_bytes: int) -> Response | None:
     """Chặn request vượt trần kích thước cả qua Content-Length lẫn Transfer-Encoding: chunked."""
     if request.method in {"GET", "HEAD", "OPTIONS"}:
@@ -807,9 +824,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             not isinstance(origin, str) or origin.lower() not in allowed_origins
         ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
-        limit = (
-            workspace_backup.MAX_BACKUP if request.url.path in BACKUP_PATHS else 30 * 1024 * 1024
-        )
+        limit = workspace_request_size_limit(request)
         size_error = await enforce_request_size_limit(request, limit)
         if size_error is not None:
             return size_error
@@ -3348,9 +3363,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.put("/api/kv")
     def put_value(
-        body: WorkspaceWrite, if_match: str | None = Header(default=None)
+        body: WorkspaceWrite,
+        if_match: str | None = Header(default=None),
+        x_workspace_write: str | None = Header(default=None),
     ) -> WorkspaceRevision:
         key, value = body.key, body.value
+        if x_workspace_write == "state" and key != "state":
+            raise HTTPException(400, "Giới hạn kho đề chỉ áp dụng cho state.")
         if key != "state" and re.fullmatch(r"file:[\w-]+", key) is None:
             raise HTTPException(400, "Khóa không hợp lệ.")
         if (
