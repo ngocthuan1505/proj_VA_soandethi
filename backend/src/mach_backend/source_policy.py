@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -29,7 +30,7 @@ def _get_field(item: Any, key: str) -> Any:
 def extract_source_candidate_ids(item: Any) -> tuple[str, ...]:
     """Trích các định danh nguồn có thể có (docId, sourceId, id, curriculumSourceId...)."""
     if isinstance(item, str):
-        cleaned = item.strip()
+        cleaned = unicodedata.normalize("NFC", item).strip()
         return (cleaned,) if cleaned else ()
     seen: list[str] = []
     seen_set: set[str] = set()
@@ -37,7 +38,7 @@ def extract_source_candidate_ids(item: Any) -> tuple[str, ...]:
         raw = _get_field(item, field)
         if raw is None:
             continue
-        cleaned = str(raw).strip()
+        cleaned = unicodedata.normalize("NFC", str(raw)).strip()
         if cleaned and cleaned not in seen_set:
             seen.append(cleaned)
             seen_set.add(cleaned)
@@ -50,8 +51,13 @@ def embedded_license_status(item: Any) -> str | None:
         return None
     for key in ("licenseStatus", "license_status"):
         raw = _get_field(item, key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip().casefold()
+        if raw is None:
+            continue
+        if not isinstance(raw, str):
+            return "invalid"
+        cleaned = unicodedata.normalize("NFC", raw).strip()
+        if cleaned:
+            return cleaned.casefold()
     return None
 
 
@@ -63,32 +69,51 @@ def lookup_curriculum_license_statuses(
     if db is None:
         return {}
     unique_ids: list[str] = []
-    seen: set[str] = set()
+    seen_folds: set[str] = set()
     for cid in candidate_ids:
-        cleaned = str(cid or "").strip()
-        if cleaned and cleaned not in seen:
+        cleaned = unicodedata.normalize("NFC", str(cid or "")).strip()
+        fold = cleaned.casefold()
+        if cleaned and fold not in seen_folds:
             unique_ids.append(cleaned)
-            seen.add(cleaned)
+            seen_folds.add(fold)
     if not unique_ids:
         return {}
 
     statuses: dict[str, str] = {}
-    chunk_size = 400
+    chunk_size = 200
+    has_non_ascii = False
     for start in range(0, len(unique_ids), chunk_size):
         chunk = unique_ids[start : start + chunk_size]
+        lowered = [c.lower() for c in chunk]
+        if any(not c.isascii() for c in chunk):
+            has_non_ascii = True
         placeholders = ",".join("?" for _ in chunk)
         try:
             rows = db.execute(
-                f"SELECT id, license_status FROM curriculum_sources WHERE id IN ({placeholders})",
-                tuple(chunk),
+                f"SELECT id, license_status FROM curriculum_sources "
+                f"WHERE id IN ({placeholders}) OR LOWER(id) IN ({placeholders})",
+                (*chunk, *lowered),
             ).fetchall()
         except sqlite3.OperationalError:
             return {}
         for row in rows:
-            row_id = str(row[0] or "").strip()
-            row_status = str(row[1] or "").strip().casefold()
+            row_id = unicodedata.normalize("NFC", str(row[0] or "")).strip()
+            row_status = unicodedata.normalize("NFC", str(row[1] or "")).strip().casefold()
             if row_id:
-                statuses[row_id] = row_status
+                statuses[row_id.casefold()] = row_status
+
+    if has_non_ascii and len(statuses) < len(seen_folds):
+        try:
+            all_rows = db.execute("SELECT id, license_status FROM curriculum_sources").fetchall()
+        except sqlite3.OperationalError:
+            return statuses
+        for row in all_rows:
+            row_id = unicodedata.normalize("NFC", str(row[0] or "")).strip()
+            row_fold = row_id.casefold()
+            if row_fold in seen_folds and row_fold not in statuses:
+                statuses[row_fold] = (
+                    unicodedata.normalize("NFC", str(row[1] or "")).strip().casefold()
+                )
     return statuses
 
 
@@ -129,9 +154,15 @@ def is_source_revoked(
         else lookup_curriculum_license_statuses(db, candidate_ids)
     )
     for cid in candidate_ids:
-        if cid in resolved_map:
-            if resolved_map[cid] not in CITABLE_LICENSE_STATUSES:
-                return True
+        norm_cid = unicodedata.normalize("NFC", cid).strip()
+        fold_cid = norm_cid.casefold()
+        for key in (norm_cid, fold_cid):
+            if key in resolved_map:
+                if (
+                    unicodedata.normalize("NFC", str(resolved_map[key])).strip().casefold()
+                    not in CITABLE_LICENSE_STATUSES
+                ):
+                    return True
 
     embedded = embedded_license_status(item)
     if embedded is not None and embedded not in CITABLE_LICENSE_STATUSES:
@@ -161,12 +192,21 @@ def filter_allowed_docs_for_hybrid[DocEntryT: tuple[Any, ...]](
     """Loại bỏ khỏi allowed_docs các doc_id có bản ghi thu hồi trong curriculum_sources."""
     if not allowed_docs:
         return []
-    status_map = lookup_curriculum_license_statuses(db, [entry[0] for entry in allowed_docs])
+    valid_entries = [entry for entry in allowed_docs if len(entry) > 0]
+    if not valid_entries:
+        return []
+    status_map = lookup_curriculum_license_statuses(db, [entry[0] for entry in valid_entries])
     if not status_map:
-        return list(allowed_docs)
-    return [
-        entry
-        for entry in allowed_docs
-        if str(entry[0]).strip() not in status_map
-        or status_map[str(entry[0]).strip()] in CITABLE_LICENSE_STATUSES
-    ]
+        return list(valid_entries)
+    kept: list[DocEntryT] = []
+    for entry in valid_entries:
+        norm_id = unicodedata.normalize("NFC", str(entry[0])).strip()
+        fold_id = norm_id.casefold()
+        matched_status = status_map.get(fold_id) or status_map.get(norm_id)
+        if (
+            matched_status is None
+            or unicodedata.normalize("NFC", str(matched_status)).strip().casefold()
+            in CITABLE_LICENSE_STATUSES
+        ):
+            kept.append(entry)
+    return kept

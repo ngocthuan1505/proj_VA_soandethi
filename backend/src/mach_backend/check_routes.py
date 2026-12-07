@@ -18,6 +18,7 @@ from mach_backend.ai_sources import (
     read_selected_sources,
     selected_source_keys,
 )
+from mach_backend.errors import sanitize_teacher_error_message
 
 
 class CheckSubmission(SourceSelection):
@@ -139,11 +140,13 @@ def build_check_router(
                     code = 404
                 case "stale_snapshot":
                     code = 409
-                case "job_limit" | "rate_limited":
+                case (
+                    "job_limit" | "rate_limited" | "provider_quota" | "cost_budget" | "call_budget"
+                ):
                     code = 429
-                case "provider_unconfigured" | "provider_unavailable":
+                case "provider_unconfigured" | "provider_unavailable" | "provider_auth":
                     code = 503
-                case "timeout":
+                case "timeout" | "provider_timeout":
                     code = 504
                 case (
                     "invalid_result"
@@ -154,10 +157,20 @@ def build_check_router(
                     | "invalid_answer"
                     | "invalid_math"
                     | "invalid_options"
+                    | "provider_http_error"
+                    | "provider_empty_response"
+                    | "incomplete_response"
+                    | "invalid_response"
                 ):
                     code = 502
                 case _:
                     code = 422
-            raise HTTPException(code, detail={"code": error.code, "message": str(error)}) from None
+            raise HTTPException(
+                code,
+                detail={
+                    "code": error.code,
+                    "message": sanitize_teacher_error_message(error.code, str(error)),
+                },
+            ) from None
 
     return router

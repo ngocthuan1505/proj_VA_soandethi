@@ -68,11 +68,17 @@ def build_generation_job(
     curriculum_mode = normalize_curriculum_mode(
         request.curriculumMode if request.curriculumMode is not None else exam.get("curriculumMode")
     )
-    strict_teacher = bool(
+    strict_teacher = (
         request.strictTeacherOnly
         if request.strictTeacherOnly is not None
-        else exam.get("strictTeacherOnly")
+        else (exam.get("strictTeacherOnly") is True)
     )
+    if strict_teacher and not has_citable_sources(sources):
+        raise AIError(
+            "missing_source",
+            "Đang bật chế độ chỉ bám tài liệu giáo viên (strictTeacherOnly); "
+            "cần chọn tài liệu nguồn có trang thật của giáo viên.",
+        )
     job = GenerateJob(
         **inputs.approved_plan.model_dump(),
         jobId=uuid4(),
@@ -80,7 +86,7 @@ def build_generation_job(
         baseRevision=revision,
         ownerId=owner_id,
         sources=sources,
-        requireEvidence=has_citable_sources(sources) or request.requireEvidence,
+        requireEvidence=has_citable_sources(sources) if sources else request.requireEvidence,
         repairTarget=request.repairTarget,
         curriculumMode=curriculum_mode,
         strictTeacherOnly=strict_teacher,
