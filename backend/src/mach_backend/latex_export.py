@@ -15,6 +15,14 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from mach_backend.ai_contract import AIError, strip_option_label_prefix
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
+from mach_backend.exam_paper_format import (
+    build_exam_parts_plan,
+    build_teacher_answer_summary,
+    effective_page_geometry,
+    essay_blank_line_count,
+    resolve_exam_paper_config,
+    student_identity_lines,
+)
 from mach_backend.page_geometry import page_geometry
 from mach_backend.rich_patch import project
 from mach_backend.word_export import (
@@ -731,8 +739,8 @@ def _render_framed_box(lines: list[str]) -> str:
     )
 
 
-def _build_geometry_option(layout: dict[str, Any]) -> str:
-    width, height, margins, _ = page_geometry(layout)
+def _build_geometry_option(layout: dict[str, Any], paper_cfg: dict[str, Any] | None = None) -> str:
+    width, height, margins, _ = effective_page_geometry(layout, paper_cfg, page_geometry)
     top, right, bottom, left = margins
     paper_size = str(layout.get("paperSize") or "A4")
     parts: list[str] = []
@@ -767,25 +775,41 @@ def export_exam_latex(
     working_exam = exam if teacher else _sanitize_exam_for_student(exam)
     raw_layout = working_exam.get("layout")
     layout: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
-    official_header, department, school = _resolve_header_settings(working_exam, header_config)
+    paper_cfg = resolve_exam_paper_config(working_exam, header_config)
+    is_school_preset = paper_cfg["preset"] != "classic"
+    clean_teacher = bool(teacher and paper_cfg["teacher_clean_rubric"])
+    if is_school_preset:
+        official_header = bool(paper_cfg["official"])
+    elif paper_cfg.get("explicit_official") is not None:
+        official_header = bool(paper_cfg["explicit_official"])
+    elif isinstance(header_config, dict) and (
+        str(header_config.get("department") or "").strip()
+        or str(header_config.get("school") or "").strip()
+    ):
+        official_header = True
+    else:
+        official_header = False
+    department = str(paper_cfg["department"]) if official_header else ""
+    school = str(paper_cfg["school"]) if official_header else ""
 
     title = str(working_exam.get("title") or "Đề kiểm tra").strip()
     subject = str(working_exam.get("subject") or "").strip()
     grade = str(working_exam.get("grade") or "").strip()
+    class_label = str(paper_cfg["class_label"] or "").strip()
     minutes = str(working_exam.get("minutes") or "").strip()
-    hc_variant = (
-        header_config.get("variantCode")
-        if isinstance(header_config, dict) and "variantCode" in header_config
-        else None
-    )
-    variant_code = str(
-        hc_variant if hc_variant is not None else (working_exam.get("variantCode") or "")
-    ).strip()
-    geometry_opts = _build_geometry_option(layout)
-    title_size, meta_size, role_size = header_font_sizes(layout.get("fontSize", 15))
+    variant_code = str(paper_cfg["variant_code"] or "").strip()
+    geometry_opts = _build_geometry_option(layout, paper_cfg)
+    title_size, meta_size, role_size = header_font_sizes(paper_cfg["font_size"])
 
+    body_pt = float(paper_cfg["font_size"])
+    doc_cls = r"\documentclass[12pt,a4paper]{article}"
+    left_foot = (
+        f"\\fancyfoot[L]{{\\small\\textit{{Mã đề {escape_latex_preserving_math(variant_code)}}}}}"
+        if is_school_preset and variant_code
+        else ""
+    )
     sections: list[str] = [
-        r"\documentclass[12pt,a4paper]{article}",
+        doc_cls,
         r"\usepackage{fontspec}",
         (
             r"\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}"
@@ -813,19 +837,37 @@ def export_exam_latex(
         r"\pagestyle{fancy}",
         r"\fancyhf{}",
         r"\renewcommand{\headrulewidth}{0pt}",
+        left_foot,
         r"\fancyfoot[R]{\small Trang \thepage{} / \pageref{LastPage}}",
         "",
         r"\begin{document}",
     ]
+    if is_school_preset:
+        sections.append(f"\\fontsize{{{body_pt:g}}}{{{body_pt * 1.2:g}}}\\selectfont")
 
-    # Tiêu đề đầu đề: chỉ đưa phần hành chính (department/school) khi được bật hoặc tùy chỉnh.
+    grade_item = (
+        f"Lớp: {escape_latex_preserving_math(grade)}"
+        if grade
+        else (
+            f"Khối/Lớp: {escape_latex_preserving_math(class_label)}"
+            if is_school_preset and class_label
+            else ""
+        )
+    )
     meta_items = [
         f"Môn: {escape_latex_preserving_math(subject)}" if subject else "",
-        f"Lớp: {escape_latex_preserving_math(grade)}" if grade else "",
+        grade_item,
     ]
     meta_line = r" \quad $\cdot$ \quad ".join(item for item in meta_items if item)
     time_line = (
-        f"Thời gian làm bài: {escape_latex_preserving_math(minutes)} phút" if minutes else ""
+        (
+            f"Thời gian làm bài: {escape_latex_preserving_math(minutes)} phút "
+            "(không kể thời gian phát đề)"
+            if is_school_preset
+            else f"Thời gian làm bài: {escape_latex_preserving_math(minutes)} phút"
+        )
+        if minutes
+        else ""
     )
 
     if official_header:
@@ -836,13 +878,40 @@ def export_exam_latex(
             left_lines.append(
                 f"\\textbf{{{escape_latex_preserving_math(uppercase_outside_math(school))}}}"
             )
-        if department or school:
+        if is_school_preset and paper_cfg["teacher_team"]:
+            left_lines.append(
+                "\\textbf{"
+                + escape_latex_preserving_math(uppercase_outside_math(paper_cfg["teacher_team"]))
+                + "}"
+            )
+        if department or school or (is_school_preset and paper_cfg["teacher_team"]):
             left_lines.append(r"\rule{3cm}{0.4pt}")
+        if is_school_preset and paper_cfg["official_label"]:
+            left_lines.append(
+                "\\textbf{"
+                + escape_latex_preserving_math(uppercase_outside_math(paper_cfg["official_label"]))
+                + "}"
+            )
+        if paper_cfg["show_page_count"] and (not teacher or is_school_preset):
+            left_lines.append(r"\textit{(Đề thi có \pageref{LastPage} trang)}")
 
-        right_lines: list[str] = [
+        right_lines: list[str] = []
+        if is_school_preset and paper_cfg["exam_period"]:
+            right_lines.append(
+                "\\textbf{"
+                + escape_latex_preserving_math(uppercase_outside_math(paper_cfg["exam_period"]))
+                + "}"
+            )
+        right_lines.append(
             f"{{\\fontsize{{{title_size:g}}}{{{title_size * 1.2:g}}}\\selectfont"
             f"\\bfseries {escape_latex_preserving_math(uppercase_outside_math(title))}}}"
-        ]
+        )
+        if is_school_preset and paper_cfg["academic_year"]:
+            yr = paper_cfg["academic_year"]
+            yr_text = yr if yr.upper().startswith("NĂM HỌC") else f"NĂM HỌC {yr}"
+            right_lines.append(
+                f"\\textbf{{{escape_latex_preserving_math(uppercase_outside_math(yr_text))}}}"
+            )
         if meta_line:
             right_lines.append(meta_line)
         if time_line:
@@ -884,11 +953,32 @@ def export_exam_latex(
             f"{{\\centering\\fontsize{{{role_size:g}}}{{{role_size * 1.2:g}}}\\selectfont"
             "\\bfseries BẢN GIÁO VIÊN --- ĐÁP ÁN VÀ HƯỚNG DẪN CHẤM\\par}\\vspace{6pt}"
         )
-    else:
+    elif not is_school_preset:
         sections.append(
             r"\noindent\textbf{Họ và tên:} \dotfill \quad "
             r"\textbf{Lớp:} \makebox[3cm]{\dotfill}\par\vspace{6pt}"
         )
+    else:
+        for id_line in student_identity_lines(paper_cfg):
+            sections.append(
+                f"\\noindent {escape_latex_preserving_math(id_line)}\\par\\vspace{{4pt}}"
+            )
+        if paper_cfg["show_score_box"]:
+            comment_title = (
+                "NHẬN XÉT CỦA GIÁO VIÊN"
+                if paper_cfg["preset"] == "primary_tt27"
+                else "LỜI PHÊ CỦA THẦY, CÔ GIÁO"
+            )
+            sections.append(
+                _format_latex_tabular(
+                    [
+                        [r"\textbf{ĐIỂM}", f"\\textbf{{{comment_title}}}"],
+                        [r"\vspace{1.2cm}~", r"\vspace{1.2cm}~"],
+                    ],
+                    2,
+                    col_widths=["3.8cm", "11.6cm"],
+                )
+            )
 
     instructions = str(working_exam.get("instructions") or "").strip()
     if instructions:
@@ -923,6 +1013,48 @@ def export_exam_latex(
     rendered_passages: set[str] = set()
     dict_questions = [q for q in questions if isinstance(q, dict)]
     track_plan = build_choice_track_plan(dict_questions, matrix=working_exam.get("matrix"))
+    part_plan = build_exam_parts_plan(
+        dict_questions,
+        part_grouping=paper_cfg["part_grouping"],
+        part_numbering=paper_cfg["part_numbering"],
+        write_on_paper=paper_cfg["write_on_paper"],
+        preset=paper_cfg["preset"],
+        has_track_plan=track_plan is not None,
+    )
+    if teacher and paper_cfg["show_answer_summary"]:
+        summary = build_teacher_answer_summary(dict_questions, part_plan=part_plan)
+        if summary["mcq"] or summary["truefalse"] or summary["short"]:
+            sections.append(r"\subsection*{BẢNG ĐÁP ÁN NHANH}")
+            if summary["mcq"]:
+                for start in range(0, len(summary["mcq"]), 10):
+                    chunk = summary["mcq"][start : start + 10]
+                    q_row = [r"\textbf{Câu}", *[f"\\textbf{{{it['num']}}}" for it in chunk]]
+                    a_row = [r"\textbf{Đáp án}", *[escape_latex_text(it["answer"]) for it in chunk]]
+                    sections.append(_format_latex_tabular([q_row, a_row], len(q_row)))
+            if summary["truefalse"]:
+                tf_tbl = [
+                    [
+                        r"\textbf{Câu}",
+                        r"\textbf{a)}",
+                        r"\textbf{b)}",
+                        r"\textbf{c)}",
+                        r"\textbf{d)}",
+                    ],
+                    *[
+                        [str(it["num"]), *[escape_latex_text(c) for c in it["cells"]]]
+                        for it in summary["truefalse"]
+                    ],
+                ]
+                sections.append(_format_latex_tabular(tf_tbl, 5))
+            if summary["short"]:
+                sh_tbl = [
+                    [r"\textbf{Câu}", r"\textbf{Đáp án / Đáp số}"],
+                    *[
+                        [str(it["num"]), escape_latex_preserving_math(it["answer"])]
+                        for it in summary["short"]
+                    ],
+                ]
+                sections.append(_format_latex_tabular(sh_tbl, 2))
     rendered_common = False
     in_common_block = False
     rendered_elective_box = False
@@ -931,6 +1063,16 @@ def export_exam_latex(
     for idx, q in enumerate(dict_questions, 1):
         if q.get("pageBreak"):
             sections.append(r"\newpage")
+        if part_plan is not None and (idx - 1) in part_plan["headers_by_index"]:
+            p_info = part_plan["headers_by_index"][idx - 1]
+            sections.append(
+                f"\\subsection*{{{escape_latex_text(p_info['heading'])}}}\n"
+                + (
+                    f"\\noindent\\textit{{{escape_latex_text(p_info['instruction'])}}}\\par\\smallskip"
+                    if p_info.get("instruction")
+                    else ""
+                )
+            )
 
         if track_plan is not None:
             groups = track_plan.get("question_groups") or ()
@@ -1001,12 +1143,17 @@ def export_exam_latex(
 
         q_type = str(q.get("type") or "mcq").strip().lower()
         q_label = "Bài" if q_type == "essay" else "Câu"
+        display_num = (
+            part_plan["display_numbers"][idx - 1]
+            if part_plan is not None and idx - 1 < len(part_plan["display_numbers"])
+            else idx
+        )
         score_text = _format_score_vi(q.get("points"))
         score_suffix = f" ({score_text} điểm)" if score_text else ""
         stem_raw = str(q.get("stem") or "")
         if not q.get("richDoc") and not q.get("runs"):
             stem_raw = _LEADING_Q_NUM_RE.sub("", stem_raw)
-        prefix = f"\\noindent\\textbf{{{q_label} {idx}{escape_latex_text(score_suffix)}.}} "
+        prefix = f"\\noindent\\textbf{{{q_label} {display_num}{escape_latex_text(score_suffix)}.}} "
         sections.append(_render_field(stem_raw, q.get("richDoc"), prefix=prefix))
 
         for formula in q.get("formulas") or []:
@@ -1066,6 +1213,11 @@ def export_exam_latex(
             )
         elif q_type == "short" and not teacher:
             sections.append(r"\noindent\textit{Trả lời:} \dotfill\par")
+        elif q_type == "essay" and not teacher and paper_cfg["write_on_paper"]:
+            blank_lines = "\n".join(
+                r"\noindent\dotfill\par\vspace{4pt}" for _ in range(essay_blank_line_count(q))
+            )
+            sections.append(r"\noindent\textit{Bài làm:}\par" + "\n" + blank_lines)
 
         if teacher:
             teacher_lines: list[str] = []
@@ -1129,7 +1281,7 @@ def export_exam_latex(
                     )
 
             ind = q.get("independentCheck")
-            if isinstance(ind, dict) and ind:
+            if not clean_teacher and isinstance(ind, dict) and ind:
                 ind_lines: list[str] = []
                 provider = str(ind.get("provider") or "").strip()
                 model = str(ind.get("model") or "").strip()
