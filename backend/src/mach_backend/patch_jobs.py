@@ -4,6 +4,7 @@ import asyncio
 import contextvars
 import json
 import logging
+import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
@@ -53,6 +54,22 @@ class _EarlyStopCaptured(Exception):
     def __init__(self, payload: dict[str, Any]) -> None:
         super().__init__("early_stopped")
         self.payload = payload
+
+
+def _safe_nonneg_int(value: Any, default: int) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    if isinstance(value, int):
+        return value if value >= 0 else default
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) and value >= 0 else default
+    if isinstance(value, str):
+        try:
+            parsed = int(value.strip())
+        except ValueError:
+            return default
+        return parsed if parsed >= 0 else default
+    return default
 
 
 def emit_patch_progress(event_type: str, **fields: Any) -> None:
@@ -170,11 +187,23 @@ class PatchJobRunner:
             if prior.job != job:
                 raise AIError("job_conflict", "Mã tác vụ đã dùng cho yêu cầu khác.")
             return prior.state
-        active = sum(run.task is not None and not run.task.done() for run in self._runs.values())
+        active = sum(
+            run.state.status == "running" or (run.task is not None and not run.task.done())
+            for run in self._runs.values()
+        )
         if active >= self._max_active:
             raise AIError("job_limit", "Đang có nhiều tác vụ AI. Hãy thử lại sau.")
         if len(self._runs) >= self._max_retained:
-            expired = next(key for key, run in self._runs.items() if run.task and run.task.done())
+            expired = next(
+                (
+                    key
+                    for key, run in self._runs.items()
+                    if (run.task is None or run.task.done()) and run.state.status != "running"
+                ),
+                None,
+            )
+            if expired is None:
+                raise AIError("job_limit", "Đang có nhiều tác vụ AI. Hãy thử lại sau.")
             del self._runs[expired]
 
         run = _Run(
@@ -250,7 +279,22 @@ class PatchJobRunner:
                 return
 
             queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+            prior_history = list(run.progress_history)
             run.subscribers.add(queue)
+            last_sent_id = len(prior_history) if after >= 1 else 0
+            sent_ids: set[int] = {id(ev) for ev in prior_history} if after >= 1 else set()
+
+            def _mark_new(ev: dict[str, Any]) -> bool:
+                nonlocal last_sent_id
+                ev_id = id(ev)
+                if ev_id in sent_ids or (
+                    last_sent_id > 0 and any(ev is prev for prev in prior_history[:last_sent_id])
+                ):
+                    return False
+                sent_ids.add(ev_id)
+                last_sent_id += 1
+                return True
+
             try:
                 if run.state.sequence == 1 and after < 1:
                     yield PatchStreamFrame(
@@ -259,7 +303,9 @@ class PatchJobRunner:
                         data_json=run.state.model_dump_json(),
                     )
                 if after < 1:
-                    for prior_ev in list(run.progress_history):
+                    for prior_ev in prior_history:
+                        if not _mark_new(prior_ev):
+                            continue
                         yield PatchStreamFrame(
                             event="progress",
                             data_json=json.dumps(prior_ev, ensure_ascii=False),
@@ -284,6 +330,8 @@ class PatchJobRunner:
                         ev = get_task.result()
                         if ev is None:
                             break
+                        if not _mark_new(ev):
+                            continue
                         yield PatchStreamFrame(
                             event="progress",
                             data_json=json.dumps(ev, ensure_ascii=False),
@@ -293,6 +341,8 @@ class PatchJobRunner:
                             ev = queue.get_nowait()
                             if ev is None:
                                 break
+                            if not _mark_new(ev):
+                                continue
                             yield PatchStreamFrame(
                                 event="progress",
                                 data_json=json.dumps(ev, ensure_ascii=False),
@@ -328,6 +378,18 @@ class PatchJobRunner:
     ) -> None:
         if run.state.status != "running":
             return
+        next_state = PatchJobStatus(
+            jobId=run.job.jobId,
+            examId=run.job.examId,
+            baseRevision=run.job.baseRevision,
+            sequence=2,
+            status=status,
+            proposal=proposal,
+            errorCode=error_code,
+            partialQuestions=partial_questions,
+            passedCount=passed_count,
+            totalSlots=total_slots,
+        )
         if status in {"complete", "early_stopped"}:
             terminal_progress = {
                 "type": status,
@@ -350,18 +412,7 @@ class PatchJobRunner:
             run.progress_history.append(compact)
             for queue in tuple(run.subscribers):
                 queue.put_nowait(compact)
-        run.state = PatchJobStatus(
-            jobId=run.job.jobId,
-            examId=run.job.examId,
-            baseRevision=run.job.baseRevision,
-            sequence=2,
-            status=status,
-            proposal=proposal,
-            errorCode=error_code,
-            partialQuestions=partial_questions,
-            passedCount=passed_count,
-            totalSlots=total_slots,
-        )
+        run.state = next_state
         if run.deadline is not None:
             run.deadline.cancel()
         for queue in tuple(run.subscribers):
@@ -383,17 +434,27 @@ class PatchJobRunner:
             validate_patch_job(job)
         if provider_fn is None:
             raise AIError("provider_unconfigured", "Chọn kết nối AI để gửi yêu cầu.")
+        current_task = asyncio.current_task()
+        initial_cancels = current_task.cancelling() if current_task is not None else 0
+
+        def check_interruption() -> None:
+            if current_task is not None and current_task.cancelling() > initial_cancels:
+                raise asyncio.CancelledError
+
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 if not await self._snapshot_is_current(job):
                     raise AIError("stale_snapshot", "Đề hoặc nguồn đã đổi. Hãy tải lại.")
+                check_interruption()
                 raw = await provider_fn(job)
+                check_interruption()
                 if len(raw.encode("utf-8")) > MAX_RESPONSE_BYTES:
                     raise AIError("result_limit", "Phản hồi AI vượt giới hạn kích thước.")
                 if isinstance(job, GenerateJob):
                     proposal_gen = validate_generation(job, raw)
                     if not await self._snapshot_is_current(job):
                         raise AIError("stale_snapshot", "Đề hoặc nguồn đã đổi trong lúc AI xử lý.")
+                    check_interruption()
                     if not await publish(PendingGeneration(job=job, proposal=proposal_gen)):
                         raise AIError(
                             "stale_snapshot",
@@ -403,6 +464,7 @@ class PatchJobRunner:
                     proposal_patch = validate_proposal(job, raw)
                     if not await self._snapshot_is_current(job):
                         raise AIError("stale_snapshot", "Đề hoặc nguồn đã đổi trong lúc AI xử lý.")
+                    check_interruption()
                     if not await publish(PendingPatch(job=job, proposal=proposal_patch)):
                         raise AIError(
                             "stale_snapshot",
@@ -467,25 +529,24 @@ class PatchJobRunner:
             payload = captured_early or stopped.payload
             questions = payload.get("questions") if isinstance(payload, dict) else []
             partial = list(questions) if isinstance(questions, list) else []
+            default_total = (
+                len(run.job.generation_slots) if isinstance(run.job, GenerateJob) else len(partial)
+            )
             raw_total = payload.get("totalSlots") if isinstance(payload, dict) else None
-            total = (
-                int(raw_total)
-                if raw_total is not None
-                else (
-                    len(run.job.generation_slots)
-                    if isinstance(run.job, GenerateJob)
-                    else len(partial)
-                )
-            )
+            total = _safe_nonneg_int(raw_total, default_total)
             raw_passed = payload.get("passedCount") if isinstance(payload, dict) else None
-            passed = int(raw_passed) if raw_passed is not None else len(partial)
-            self._finish(
-                run,
-                "early_stopped",
-                partial_questions=partial,
-                passed_count=passed,
-                total_slots=total,
-            )
+            passed = _safe_nonneg_int(raw_passed, len(partial))
+            try:
+                self._finish(
+                    run,
+                    "early_stopped",
+                    partial_questions=partial,
+                    passed_count=passed,
+                    total_slots=total,
+                )
+            except Exception:
+                logger.error("Dữ liệu early_stopped không hợp lệ, job_id=%s", run.job.jobId)
+                self._finish(run, "failed", error_code="invalid_result")
         except asyncio.CancelledError:
             self._finish(run, "cancelled")
             raise

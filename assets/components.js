@@ -52,10 +52,17 @@ function enhanceWithin(root) {
 function settleDialogFocus(dialog) {
   setTimeout(() => {
     const active = document.activeElement;
-    if (!dialog.open || !active || !active.matches('.modal-head > button[data-action="close"]')) return;
+    if (!dialog?.open || !active || !active.matches?.('.modal-head > button[data-action="close"], .modal-head > button[data-action="close-top-modal"]')) return;
     const finePointer = window.matchMedia?.('(pointer: fine)').matches;
-    const field = finePointer && dialog.querySelector('.modal-body :is(input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]), select, textarea):not(:disabled)');
-    if (field && field.offsetParent) {
+    const candidates = finePointer
+      ? [...dialog.querySelectorAll('.modal-body :is(input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]), select, textarea):not(:disabled)')]
+      : [];
+    const field = candidates.find((el) => {
+      const closedDetails = el.closest?.('details:not([open])');
+      if (closedDetails && !closedDetails.querySelector('summary')?.contains?.(el)) return false;
+      return Boolean(el.offsetParent);
+    });
+    if (field) {
       field.focus({ preventScroll: true });
       return;
     }
@@ -152,7 +159,7 @@ function start() {
     scheduleCompact();
     for (const record of records) {
       if (record.type === 'attributes') {
-        if (record.attributeName === 'open' && record.target.open) {
+        if (record.attributeName === 'open' && record.target?.matches?.('dialog[open]')) {
           settleDialogFocus(record.target);
           enhanceWithin(record.target);
         }

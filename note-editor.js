@@ -6,15 +6,27 @@ export function noteContentFromText(text){
  return {type:'doc',content:String(text||'').split('\n').map(line=>({type:'paragraph',...(line?{content:[{type:'text',text:line}]}:{})}))};
 }
 
+function isValidNoteDocShape(noteDoc){
+ return Boolean(noteDoc&&typeof noteDoc==='object'&&!Array.isArray(noteDoc)&&noteDoc.type==='doc'&&Array.isArray(noteDoc.content)&&noteDoc.content.every(node=>node&&typeof node==='object'&&typeof node.type==='string'));
+}
+
 export function createNoteEditor(element,doc,onUpdate,toolbar){
- const content=doc.noteDoc&&typeof doc.noteDoc==='object'?doc.noteDoc:noteContentFromText(doc.text);
- const editor=new Editor({
+ const safeDoc=doc&&typeof doc==='object'?doc:{};
+ const fallbackContent=noteContentFromText(safeDoc.text);
+ const candidate=isValidNoteDocShape(safeDoc.noteDoc)?safeDoc.noteDoc:fallbackContent;
+ const editorOptions=content=>({
   element,
   extensions:[StarterKit],
   content,
   editorProps:{attributes:{'aria-label':'Nội dung ghi chú',role:'textbox','aria-multiline':'true'}},
-  onUpdate:()=>onUpdate(),
+  onUpdate:()=>onUpdate?.(),
  });
+ let editor;
+ try{
+  editor=new Editor(editorOptions(candidate));
+ }catch{
+  editor=new Editor(editorOptions(fallbackContent));
+ }
  const commands={
   undo:()=>editor.chain().focus().undo().run(),
   redo:()=>editor.chain().focus().redo().run(),
@@ -27,11 +39,11 @@ export function createNoteEditor(element,doc,onUpdate,toolbar){
   blockquote:()=>editor.chain().focus().toggleBlockquote().run(),
   rule:()=>editor.chain().focus().setHorizontalRule().run(),
  };
- toolbar.querySelectorAll('[data-note-command]').forEach(button=>{
+ toolbar?.querySelectorAll?.('[data-note-command]').forEach(button=>{
   button.onmousedown=event=>event.preventDefault();
   button.onclick=()=>commands[button.dataset.noteCommand]?.();
  });
- const styles=toolbar.querySelector('[data-note-style]');
+ const styles=toolbar?.querySelector?.('[data-note-style]');
  if(styles){
   styles.onchange=()=>{
    const chain=editor.chain().focus();
@@ -40,7 +52,7 @@ export function createNoteEditor(element,doc,onUpdate,toolbar){
   };
  }
  const sync=()=>{
-  toolbar.querySelectorAll('[data-note-command]').forEach(button=>{
+  toolbar?.querySelectorAll?.('[data-note-command]').forEach(button=>{
    const key=button.dataset.noteCommand;
    button.setAttribute('aria-pressed',String(editor.isActive(key)));
    if(key==='undo')button.disabled=!editor.can().undo();
