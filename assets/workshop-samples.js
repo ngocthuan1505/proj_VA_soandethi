@@ -10,12 +10,78 @@ const normKey = s => String(s ?? '')
   .replace(/([bcdfghklmnpqrstvwxz])y(?![aeiou])/g, '$1i')
   .replace(/\s+/g, ' ');
 
-const subjectKey = s => {
-  const k = normKey(s);
-  if (k === 'tieng viet' || k === 'ngu van') return 'ngu van';
-  if (k === 'toan hoc' || k === 'toan') return 'toan';
-  return k;
+const WORKSHOP_SUBJECT_ALIASES = {
+  'toan': 'toan',
+  'toan hoc': 'toan',
+  'math': 'toan',
+  'mathematics': 'toan',
+  'ngu van': 'ngu van',
+  'tieng viet': 'ngu van',
+  'van': 'ngu van',
+  'van hoc': 'ngu van',
+  'literature': 'ngu van',
+  'tieng anh': 'tieng anh',
+  'anh': 'tieng anh',
+  'anh van': 'tieng anh',
+  'ngoai ngu': 'tieng anh',
+  'english': 'tieng anh',
+  'vat li': 'vat li',
+  'li': 'vat li',
+  'physics': 'vat li',
+  'hoa hoc': 'hoa hoc',
+  'hoa': 'hoa hoc',
+  'chemistry': 'hoa hoc',
+  'sinh hoc': 'sinh hoc',
+  'sinh': 'sinh hoc',
+  'biology': 'sinh hoc',
+  'lich su': 'lich su',
+  'su': 'lich su',
+  'history': 'lich su',
+  'dia li': 'dia li',
+  'dia': 'dia li',
+  'geography': 'dia li',
+  'tin hoc': 'tin hoc',
+  'tin': 'tin hoc',
+  'khoa hoc may tinh': 'tin hoc',
+  'informatics': 'tin hoc',
+  'computer science': 'tin hoc',
+  'cs': 'tin hoc',
+  'cong nghe': 'cong nghe',
+  'khoa hoc tu nhien': 'khoa hoc tu nhien',
+  'khtn': 'khoa hoc tu nhien',
+  'gdcd': 'gdcd',
+  'giao duc cong dan': 'gdcd',
+  'gdktpl': 'giao duc kinh te va phap luat',
+  'gdkt pl': 'giao duc kinh te va phap luat',
+  'giao duc kinh te va phap luat': 'giao duc kinh te va phap luat',
+  'kinh te phap luat': 'giao duc kinh te va phap luat',
 };
+
+const subjectKey = s => {
+  const k = normKey(s).replace(/&/g, ' ').replace(/\s+/g, ' ').trim();
+  return WORKSHOP_SUBJECT_ALIASES[k] || k;
+};
+
+const isConfirmedPref = pref => Number.isSafeInteger(pref?.confirmedAt) && pref.confirmedAt > 0;
+
+function filterScopedPrefs(prefs = [], subject = '', grade = '') {
+  if (!Array.isArray(prefs)) return [];
+  const eSub = subjectKey(subject);
+  const eGrade = normKey(grade);
+  return prefs.filter(pref => {
+    if (!isConfirmedPref(pref)) return false;
+    const scope = pref?.scopeType || (pref?.subject && pref?.grade ? 'subject_grade' : pref?.subject ? 'subject' : 'all');
+    if (scope === 'all') return true;
+    const pSub = String(pref?.subject || '').trim();
+    if (scope === 'subject' || scope === 'subject_grade') {
+      if (pSub && eSub && subjectKey(pSub) !== eSub) return false;
+      if (scope === 'subject') return true;
+      const pGrade = normKey(pref?.grade || '');
+      return !pGrade || !eGrade || pGrade === eGrade;
+    }
+    return true;
+  });
+}
 
 const escHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
   '&': '&amp;',
@@ -24,6 +90,8 @@ const escHtml = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
   '"': '&quot;',
   "'": '&#39;',
 }[ch]));
+
+const cellText = cell => (cell && typeof cell === 'object' ? String(cell.text ?? cell.label ?? '') : String(cell ?? ''));
 
 const freshId = () => (globalThis.crypto?.randomUUID
   ? globalThis.crypto.randomUUID()
@@ -40,11 +108,11 @@ export function renderWorkshopTableHTML(table) {
   const hasHeader = table.hasHeader !== false && table.rows.length > 1;
   if (hasHeader) {
     const [headRow, ...bodyRows] = table.rows;
-    const thead = `<thead><tr>${headRow.map(cell => `<th scope="col">${escHtml(cell)}</th>`).join('')}</tr></thead>`;
-    const tbody = `<tbody>${bodyRows.map(row => `<tr>${row.map(cell => `<td>${escHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    const thead = `<thead><tr>${headRow.map(cell => `<th scope="col">${escHtml(cellText(cell))}</th>`).join('')}</tr></thead>`;
+    const tbody = `<tbody>${bodyRows.map(row => `<tr>${row.map(cell => `<td>${escHtml(cellText(cell))}</td>`).join('')}</tr>`).join('')}</tbody>`;
     return `<table class="inserted-table workshop-data-table">${caption}${thead}${tbody}</table>`;
   }
-  const tbody = `<tbody>${table.rows.map(row => `<tr>${row.map(cell => `<td>${escHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const tbody = `<tbody>${table.rows.map(row => `<tr>${row.map(cell => `<td>${escHtml(cellText(cell))}</td>`).join('')}</tr>`).join('')}</tbody>`;
   return `<table class="inserted-table workshop-data-table">${caption}${tbody}</table>`;
 }
 
@@ -736,7 +804,7 @@ export function buildWorkshopExam(templateOrId, prefs = [], profile = null) {
     matrix: deepClone(tpl.matrix || []),
     matrixConfirmed: false,
     quote: quoteObj,
-    appliedPrefs: deepClone(Array.isArray(prefs) ? prefs : []),
+    appliedPrefs: deepClone(filterScopedPrefs(prefs, tpl.subject, String(tpl.grade || profile?.grade || '12'))),
     chat: [{
       role: 'assistant',
       text: `Đã mở mẫu đề Workshop: ${tpl.title} (${questions.length} câu/bài). Thầy cô có thể chỉnh sửa trực tiếp trên giấy A4, xem ma trận, và xuất đề để sử dụng.`,

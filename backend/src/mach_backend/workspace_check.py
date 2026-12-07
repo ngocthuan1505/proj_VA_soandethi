@@ -2,12 +2,14 @@
 
 import inspect
 import json
+import math
+import unicodedata
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -15,7 +17,7 @@ from mach_backend.agy_cli_model import (
     AgyCliModel,
     resolve_agy_effort,
 )
-from mach_backend.ai_contract import AIError
+from mach_backend.ai_contract import MAX_BLOCK_TEXT, AIError
 from mach_backend.ai_questions import (
     BlindQuestion,
     CheckProposal,
@@ -45,6 +47,7 @@ from mach_backend.gemini_model import (
     GeminiModel,
     is_vertex_express_key,
 )
+from mach_backend.poc_connections import provider_family_enabled
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import CallBudget
 from mach_backend.rich_patch import project
@@ -85,7 +88,7 @@ def build_check_router_for_provider(
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     providers: dict[str, Any] = {}
     provider_models: dict[str, str] = {}
-    if getattr(provider, "agy_available", False):
+    if getattr(provider, "agy_available", False) and provider_family_enabled(provider, "agy"):
         orch_model = getattr(provider, "agy_model", "") or DEFAULT_AGY_ORCHESTRATOR_MODEL
         fast_model = getattr(provider, "agy_fast_model", "") or DEFAULT_AGY_FAST_MODEL
 
@@ -121,7 +124,7 @@ def build_check_router_for_provider(
 
     gemini_key = getattr(provider, "gemini_key", "")
     free_tier = bool(getattr(provider, "gemini_free_tier", False))
-    if gemini_key and free_tier and all_gemini_keys:
+    if gemini_key and free_tier and all_gemini_keys and provider_family_enabled(provider, "gemini"):
         pool = GeminiKeyPool.from_keys(all_gemini_keys, cooldown_seconds=60.0)
         explicit_single_gemini = (
             name == "gemini"
@@ -169,7 +172,7 @@ def build_check_router_for_provider(
             provider_models["gemini_flash"] = target_gem
 
     deepseek_key = getattr(provider, "deepseek_key", "")
-    if deepseek_key:
+    if deepseek_key and provider_family_enabled(provider, "deepseek"):
 
         def _make_ds(target_model: str):
             async def _caller(p: str, b: dict[str, Any]) -> dict[str, Any]:
@@ -200,12 +203,16 @@ def build_check_router_for_provider(
     if name == "deepseek":
         if not deepseek_key:
             raise AIError("provider_unconfigured", "Chưa cấu hình khóa DeepSeek / Cổng API riêng.")
+        if not provider_family_enabled(provider, "deepseek"):
+            raise AIError("provider_unconfigured", "Kênh DeepSeek đang tắt trong Kết nối AI.")
         if not fixed_router_enabled:
             providers = {"deepseek_chat": providers["deepseek_chat"]}
             provider_models = {k: v for k, v in provider_models.items() if k in providers}
     elif name == "agy":
         if not getattr(provider, "agy_available", False):
             raise AIError("provider_unconfigured", "Chưa tìm thấy AGY CLI trên máy.")
+        if not provider_family_enabled(provider, "agy"):
+            raise AIError("provider_unconfigured", "Kênh AGY đang tắt trong Kết nối AI.")
         providers = {
             k: v for k, v in providers.items() if k in {"agy_orchestrator", "agy_fast", "agy"}
         }
@@ -216,7 +223,7 @@ def build_check_router_for_provider(
         if (name != "agy" and (name != "deepseek" or fixed_router_enabled))
         else ""
     )
-    if local_model:
+    if local_model and provider_family_enabled(provider, "ollama"):
 
         async def _call_ollama(p: str, b: dict[str, Any]) -> dict[str, Any]:
             return await LocalModel(client, local_model, log, protocol="structured", budget=budget)(
@@ -225,6 +232,9 @@ def build_check_router_for_provider(
 
         providers["ollama"] = _call_ollama
         provider_models["ollama"] = local_model
+
+    if not providers:
+        raise AIError("provider_unconfigured", "Chọn kết nối AI để kiểm đáp án.")
 
     time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
     return FixedTaskRouter(
@@ -277,6 +287,107 @@ def _filter_citable_check_evidence(job: Any, evidence_items: Any) -> Any:
     )
 
 
+def _contains_rich_image(node: Any, depth: int = 0) -> bool:
+    if depth > 64:
+        return False
+    if isinstance(node, (list, tuple)):
+        return any(_contains_rich_image(item, depth + 1) for item in node)
+    if isinstance(node, dict):
+        if node.get("type") == "image":
+            return True
+        content = node.get("content")
+        if isinstance(content, list):
+            return any(_contains_rich_image(child, depth + 1) for child in content)
+    return False
+
+
+def _table_cell_has_image(cell: Any) -> bool:
+    if not isinstance(cell, dict):
+        return False
+    if cell.get("type") == "image":
+        return True
+    if cell.get("type") == "doc":
+        return _contains_rich_image(cell)
+    return (cell.get("data") not in (None, "")) or (cell.get("src") not in (None, ""))
+
+
+def _table_cell_text(cell: Any) -> str:
+    if isinstance(cell, dict):
+        if _table_cell_has_image(cell):
+            raise AIError(
+                "unsupported_check",
+                "Bộ giải riêng chưa đọc hình đính kèm; chưa gửi câu thiếu hình.",
+            )
+        if cell.get("type") == "doc":
+            return project(cell, [])
+        for key in ("text", "value", "caption", "label"):
+            val = cell.get(key)
+            if val is not None and val != "":
+                return str(val)
+        return ""
+    if isinstance(cell, str):
+        return cell
+    raise TypeError("invalid table cell")
+
+
+def _extract_question_passage_text(exam: dict[str, Any], question: dict[str, Any]) -> str:
+    parts: list[str] = []
+
+    def _add_part(raw: Any) -> None:
+        if isinstance(raw, str):
+            cleaned = raw.strip()
+            if cleaned and cleaned not in parts:
+                parts.append(cleaned)
+
+    raw_pid = question.get("passageId")
+    pid = (
+        unicodedata.normalize("NFC", str(raw_pid).strip())
+        if raw_pid is not None and str(raw_pid).strip()
+        else ""
+    )
+    passages = exam.get("passages")
+    if pid and isinstance(passages, list):
+        for p in passages:
+            if not isinstance(p, dict):
+                continue
+            cand_id = unicodedata.normalize(
+                "NFC", str(p.get("id") or p.get("passageId") or "").strip()
+            )
+            if cand_id != pid:
+                continue
+            if p.get("audio"):
+                raise AIError(
+                    "unsupported_check",
+                    "Bộ giải riêng chưa đọc âm thanh đính kèm; chưa gửi câu thiếu dữ liệu.",
+                )
+            for doc_key in ("richDoc", "passageRichDoc"):
+                if _contains_rich_image(p.get(doc_key)):
+                    raise AIError(
+                        "unsupported_check",
+                        "Bộ giải riêng chưa đọc hình đính kèm; chưa gửi câu thiếu hình.",
+                    )
+            _add_part(p.get("title") or p.get("passageTitle"))
+            _add_part(p.get("lead"))
+            p_doc = (
+                p.get("richDoc") if isinstance(p.get("richDoc"), dict) else p.get("passageRichDoc")
+            )
+            p_body = project(p_doc, []) if isinstance(p_doc, dict) else ""
+            if p_body.strip():
+                _add_part(p_body)
+            else:
+                _add_part(p.get("text") or p.get("passageText"))
+            break
+
+    _add_part(question.get("passageTitle"))
+    q_doc = question.get("passageRichDoc")
+    q_doc_text = project(q_doc, []) if isinstance(q_doc, dict) else ""
+    if q_doc_text.strip():
+        _add_part(q_doc_text)
+    else:
+        _add_part(question.get("passageText"))
+    return "\n".join(parts)
+
+
 def install_workspace_check(app, store, provider, fixture_call, directory, *, owner_id="local"):
     async def read_inputs(owner, exam_id, question_id, keys):
         try:
@@ -287,49 +398,67 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
             question = next((q for q in exam["questions"] if q["id"] == str(question_id)), None)
             if question is None:
                 return None
-            if question.get("figure") or question.get("images"):
+            if (
+                question.get("figure")
+                or question.get("images")
+                or _contains_rich_image(question.get("richDoc"))
+                or _contains_rich_image(question.get("optionDocs"))
+                or _contains_rich_image(question.get("passageRichDoc"))
+            ):
                 raise AIError(
                     "unsupported_check",
                     "Bộ giải riêng chưa đọc hình đính kèm; chưa gửi câu thiếu hình.",
                 )
-            stem = question["stem"]
+            if question.get("audio") or question.get("passageAudio"):
+                raise AIError(
+                    "unsupported_check",
+                    "Bộ giải riêng chưa đọc âm thanh đính kèm; chưa gửi câu thiếu dữ liệu.",
+                )
+            raw_stem = question["stem"]
+            if not isinstance(raw_stem, str):
+                raise TypeError("invalid question stem")
+            stem = raw_stem
+            if not stem.strip() and isinstance(question.get("richDoc"), dict):
+                stem = project(question["richDoc"], [])
+
+            extras: list[str] = []
             if question.get("dataLinked") is True or question.get("rule") in {"max", "difference"}:
                 if not exam.get("data"):
                     raise AIError(
                         "missing_data", "Câu đang liên kết bảng nhưng bảng dữ kiện trống."
                     )
-                stem += "\nBảng 1 · dữ kiện đang lưu:\n" + "\n".join(
-                    str(row["label"]) + ": " + str(row["value"]) for row in exam["data"]
+                extras.append(
+                    "\nBảng 1 · dữ kiện đang lưu:\n"
+                    + "\n".join(
+                        str(row["label"]) + ": " + str(row["value"]) for row in exam["data"]
+                    )
                 )
-            for formula in question.get("formulas", []):
-                stem += "\nCông thức kèm câu: $" + formula["latex"] + "$"
-            for table in question.get("tables", []):
+            for formula in question.get("formulas") or []:
+                extras.append("\nCông thức kèm câu: $" + formula["latex"] + "$")
+            for table in question.get("tables") or []:
+                if not isinstance(table, dict):
+                    continue
                 rows_text: list[str] = []
-                for row in table.get("rows", []) if isinstance(table, dict) else ():
+                headers = table.get("headers")
+                if isinstance(headers, (list, tuple)) and headers:
+                    rows_text.append(" | ".join(_table_cell_text(h) for h in headers))
+                for row in table.get("rows", []):
                     if not isinstance(row, (list, tuple)):
                         continue
-                    cells: list[str] = []
-                    for cell in row:
-                        if isinstance(cell, dict):
-                            if cell.get("type") == "doc":
-                                cells.append(project(cell, []))
-                            else:
-                                cells.append(
-                                    str(
-                                        cell.get("text")
-                                        or cell.get("value")
-                                        or cell.get("caption")
-                                        or cell.get("label")
-                                        or ""
-                                    )
-                                )
-                        elif isinstance(cell, str):
-                            cells.append(cell)
-                        else:
-                            raise TypeError("invalid table cell")
-                    rows_text.append(" | ".join(cells))
+                    rows_text.append(" | ".join(_table_cell_text(cell) for cell in row))
                 if rows_text:
-                    stem += "\nBảng kèm câu:\n" + "\n".join(rows_text)
+                    extras.append("\nBảng kèm câu:\n" + "\n".join(rows_text))
+
+            passage_ctx = _extract_question_passage_text(exam, question)
+            if passage_ctx:
+                extras.append("\nNgữ liệu kèm câu:\n" + passage_ctx)
+
+            if len(stem) <= MAX_BLOCK_TEXT:
+                for block in extras:
+                    remaining = MAX_BLOCK_TEXT - len(stem)
+                    if remaining <= 0:
+                        break
+                    stem += block[:remaining]
             strict_teacher = bool(exam.get("strictTeacherOnly"))
             with store.connect() as db:
                 sources = workspace_page_sources(
@@ -381,7 +510,11 @@ def install_workspace_check(app, store, provider, fixture_call, directory, *, ow
             if hasattr(provider, "build_cost_tracker") and getattr(provider, "deepseek_key", "")
             else None
         )
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            follow_redirects=False,
+            timeout=httpx.Timeout(180.0, connect=5.0),
+        ) as client:
             data = job.model_dump(mode="json", exclude={"ownerId", "sources"})
             data["sources"] = [s.model_dump(mode="json", exclude={"ownerId"}) for s in job.sources]
             schema = MCQCheck if job.question.type == "mcq" else CheckProposal
@@ -608,11 +741,33 @@ class CognitiveCheckRequest(BaseModel):
     scale: Literal[3, 4] = 4
 
 
+def _validate_finite_rubric_num(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Điểm barem không được là kiểu boolean.")
+    if isinstance(value, (int, float)) and not math.isfinite(value):
+        raise ValueError("Điểm barem phải là số hữu hạn.")
+    return value
+
+
 class RubricItemAdjustment(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=2000)]
-    points: Annotated[float, Field(gt=0, le=10)]
+    points: Annotated[float, Field(ge=0, le=10)] | None = None
+    pointsQ4: Annotated[float, Field(ge=0, le=40)] | None = None
     criterion: Annotated[str, Field(max_length=200)] | None = None
     required: bool | None = None
+
+    @field_validator("points", "pointsQ4", mode="before")
+    @classmethod
+    def _validate_points(cls, value: Any) -> Any:
+        return _validate_finite_rubric_num(value)
+
+    @model_validator(mode="after")
+    def _require_points_or_q4(self) -> "RubricItemAdjustment":
+        if self.points is None and self.pointsQ4 is None:
+            raise ValueError("Mỗi ý barem cần có points hoặc pointsQ4.")
+        return self
 
 
 class RubricAdjustmentRequest(BaseModel):
@@ -621,6 +776,11 @@ class RubricAdjustmentRequest(BaseModel):
     rubric: Annotated[list[RubricItemAdjustment], Field(min_length=1, max_length=40)]
     acceptAlternativeReasoning: bool | None = None
     alternativeReasoningCriteria: Annotated[str, Field(max_length=1000)] | None = None
+
+    @field_validator("questionPoints", mode="before")
+    @classmethod
+    def _validate_question_points(cls, value: Any) -> Any:
+        return _validate_finite_rubric_num(value)
 
 
 def check_question_cognitive_and_rubric(
@@ -743,6 +903,10 @@ def _build_be04_rubric_router(store) -> APIRouter:
                 )
                 if exam is None:
                     raise AIError("exam_not_found", "Không tìm thấy đề đang mở.")
+                if exam.get("draftStatus", "draft") not in ("draft", "ready"):
+                    raise AIError(
+                        "exam_read_only", "Trạng thái hiện tại của đề không cho phép sửa."
+                    )
                 if (
                     body.expectedRevision is not None
                     and int(exam.get("revision") or 1) != body.expectedRevision
@@ -766,6 +930,14 @@ def _build_be04_rubric_router(store) -> APIRouter:
                     alternative_reasoning_criteria=body.alternativeReasoningCriteria,
                 )
                 updated_q["v"] = int(updated_q.get("v") or 1) + 1
+                updated_q.pop("check", None)
+                updated_q.pop("approval", None)
+                updated_q.pop("answerReview", None)
+                updated_q.pop("verification", None)
+                if "verificationStatus" in updated_q:
+                    updated_q["verificationStatus"] = "unverified"
+                if "approvalStatus" in updated_q:
+                    updated_q["approvalStatus"] = "draft"
                 questions[q_idx] = updated_q
                 exam["revision"] = int(exam.get("revision") or 1) + 1
                 store.put("state", state, base=kv_rev, db=db)
@@ -774,7 +946,7 @@ def _build_be04_rubric_router(store) -> APIRouter:
                 404
                 if err.code in {"exam_not_found", "question_not_found"}
                 else 409
-                if err.code == "stale_snapshot"
+                if err.code in {"stale_snapshot", "exam_read_only"}
                 else 422
             )
             raise HTTPException(status, detail={"code": err.code, "message": str(err)}) from None

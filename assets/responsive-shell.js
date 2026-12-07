@@ -367,8 +367,8 @@ function getHeaderCandidates(header) {
   const pushIfEligible = (el) => {
     if (!el || seen.has(el) || isHeaderProtected(el)) return;
     if (el.hidden) return;
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden') return;
+    const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return;
     seen.add(el);
     if (el.classList.contains('rail-active')) {
       activeRail.push(el);
@@ -432,11 +432,11 @@ function sameRowVertically(a, b) {
 }
 
 function getVisibleRect(el) {
-  if (!el || el.hidden || el.dataset.priorityHidden) return null;
-  const style = window.getComputedStyle(el);
-  if (style.display === 'none' || style.visibility === 'hidden') return null;
-  const rect = el.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
+  if (!el || el.hidden || el.dataset?.priorityHidden) return null;
+  const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+  if (style && (style.display === 'none' || style.visibility === 'hidden')) return null;
+  const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
   return rect;
 }
 
@@ -740,15 +740,21 @@ function bindGlobalListenersOnce() {
   }, { passive: true });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && openPopover) {
+    if (!event || event.defaultPrevented) return;
+    if (event.key === 'Escape' && openPopover && openPopover.isConnected !== false) {
       event.preventDefault();
       event.stopPropagation();
+      event.stopImmediatePropagation?.();
       closePriorityPopover({ restoreFocus: true });
     }
   });
 
   document.addEventListener('pointerdown', (event) => {
     if (!openPopover) return;
+    if (openPopover.isConnected === false) {
+      closePriorityPopover();
+      return;
+    }
     if (openPopover.contains(event.target)) return;
     if (openPopoverTrigger?.contains(event.target)) return;
     closePriorityPopover();

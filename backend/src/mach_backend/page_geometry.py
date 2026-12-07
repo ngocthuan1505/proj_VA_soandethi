@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections.abc import Mapping
 
 SIZES = {
     "A4": (210.0, 297.0),
@@ -12,6 +13,7 @@ SIZES = {
 
 
 def page_geometry(layout):
+    layout = layout if isinstance(layout, Mapping) else {}
     width, height = SIZES.get(layout.get("paperSize"), SIZES["A4"])
     if layout.get("orientation") == "landscape":
         width, height = height, width
@@ -26,8 +28,11 @@ def page_geometry(layout):
         return max(5.0, min(50.0, float(value)))
 
     old = layout.get("pageMargin")
-    has_legacy = type(old) in (int, float)
-    legacy = number(old / (920 / 210), 18.0) if has_legacy else None
+    legacy = (
+        number(old / (920 / 210), 18.0)
+        if isinstance(old, (int, float)) and not isinstance(old, bool) and math.isfinite(old)
+        else None
+    )
     # Mặc định theo chuẩn Nghị định 30/2020/NĐ-CP khổ A4:
     # trên 20mm, phải 18mm, dưới 20mm, trái 28mm.
     nd30_defaults = {"Top": 20.0, "Right": 18.0, "Bottom": 20.0, "Left": 28.0}

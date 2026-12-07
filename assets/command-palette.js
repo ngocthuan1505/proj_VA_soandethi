@@ -3,7 +3,7 @@
  */
 
 import { toggleTheme, getTheme } from './responsive-shell.js';
-import { esc, clone, uid, check } from '../core.js';
+import { esc, clone, uid, check, extractApiErrorMessage, filterPrefsForExam } from '../core.js';
 
 const PALETTE_ID = 'mach-command-palette';
 const INPUT_ID = 'mach-command-palette-input';
@@ -277,11 +277,11 @@ export async function runWorkshopSeedDemo(ctx = paletteCtx) {
     return null;
   }
   if (!res || !res.ok) {
-    let errText = '';
+    let rawErr = '';
     try {
-      const errJson = await res.json();
-      errText = errJson?.detail || errJson?.error || '';
+      rawErr = await res.text();
     } catch {}
+    const errText = extractApiErrorMessage(rawErr, '');
     ctx?.toast?.(errText || 'Chưa mở được bộ đề mẫu các môn. Vui lòng thử lại.');
     return null;
   }
@@ -318,13 +318,21 @@ const QUICK_SUBJECTS = [
 
 export async function openOrCreateSubjectSample(ctx, { id, label, subject, grade } = {}) {
   if (!ctx) return;
-  const st = ctx.getState?.();
   let sampleMod = null;
   try {
     sampleMod = await import('./workshop-samples.js');
   } catch {
     sampleMod = null;
   }
+  const st = ctx.getState?.();
+  const rawPrefs = Array.isArray(st?.prefs) ? st.prefs : [];
+  const normalizeScope = (list, sub, grd) => filterPrefsForExam(
+    list.map((p) => (p && typeof p === 'object' && !p.scopeType && (p.subject || p.grade)
+      ? { ...p, scopeType: p.subject && p.grade ? 'subject_grade' : 'subject' }
+      : p)),
+    sub,
+    grd,
+  );
 
   let matchedExam = null;
   if (sampleMod) {
@@ -338,7 +346,8 @@ export async function openOrCreateSubjectSample(ctx, { id, label, subject, grade
         (Array.isArray(bySub) && bySub[0]) ||
         (typeof sampleMod.getWorkshopTemplateById === 'function' ? sampleMod.getWorkshopTemplateById(id) : null);
       if (tpl) {
-        matchedExam = sampleMod.buildWorkshopExam(tpl, st?.prefs || [], st?.teacherProfile || null);
+        const scopedPrefs = normalizeScope(rawPrefs, tpl.subject || subject || '', tpl.grade || grade || '');
+        matchedExam = sampleMod.buildWorkshopExam(tpl, scopedPrefs, st?.teacherProfile || null);
       }
     }
     if (!matchedExam) {
@@ -353,7 +362,8 @@ export async function openOrCreateSubjectSample(ctx, { id, label, subject, grade
   }
 
   if (matchedExam && st && Array.isArray(st.exams)) {
-    const built = typeof matchedExam === 'function' ? matchedExam(st.prefs || []) : clone(matchedExam);
+    const initialScoped = normalizeScope(rawPrefs, subject || '', grade || '');
+    const built = typeof matchedExam === 'function' ? matchedExam(initialScoped) : clone(matchedExam);
     built.id = uid();
     built.updated = Date.now();
     built.revision = built.revision || 1;
@@ -362,7 +372,7 @@ export async function openOrCreateSubjectSample(ctx, { id, label, subject, grade
     built.redo = Array.isArray(built.redo) ? built.redo : [];
     built.docs = Array.isArray(built.docs) ? built.docs : [];
     built.data = Array.isArray(built.data) ? built.data : [];
-    built.appliedPrefs = Array.isArray(built.appliedPrefs) ? built.appliedPrefs : [];
+    built.appliedPrefs = clone(normalizeScope(rawPrefs, built.subject || subject || '', built.grade || grade || ''));
     built.chat = Array.isArray(built.chat) ? built.chat : [];
     built.quote = built.quote || { text: '', chosen: null, versions: [] };
     built.questions = (built.questions || []).map((q) => {
@@ -789,7 +799,7 @@ export function initCommandPalette(ctx) {
     'keydown',
     (ev) => {
       if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.isComposing && ev.key.toLowerCase() === 'k') {
-        if (document.querySelector('.composer-shell')) return;
+        if (ev.defaultPrevented || document.querySelector('.composer-shell') || document.querySelector('dialog[open]')) return;
         ev.preventDefault();
         ev.stopPropagation();
         ev.stopImmediatePropagation();
@@ -799,6 +809,20 @@ export function initCommandPalette(ctx) {
 
       const el = document.getElementById(PALETTE_ID);
       if (!el || el.hidden) return;
+
+      if (ev.key === 'Tab') {
+        const focusables = [...el.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+          .filter((node) => !node.hidden && !node.closest?.('[hidden]'));
+        if (!focusables.length) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const idx = focusables.indexOf(document.activeElement);
+        const nextIdx = ev.shiftKey
+          ? (idx <= 0 ? focusables.length - 1 : idx - 1)
+          : (idx === -1 || idx >= focusables.length - 1 ? 0 : idx + 1);
+        focusables[nextIdx]?.focus?.();
+        return;
+      }
 
       if (ev.key === 'Escape') {
         ev.preventDefault();
