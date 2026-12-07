@@ -3204,6 +3204,11 @@ def register_auto_create_routes(
                                         "Đề còn lỗi sau khi tự sửa; chưa lưu. Hãy thử soạn lại."
                                     ),
                                     "issues": report_issues,
+                                    **(
+                                        {"stoppedReason": repair_stop_reason}
+                                        if repair_stop_reason
+                                        else {}
+                                    ),
                                 },
                             )
                             return

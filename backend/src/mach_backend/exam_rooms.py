@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS attempt_audio_plays (
 
 def retired_room_response(path: str):
     """Đóng lối vào chức năng đã gỡ; giữ nguyên dữ liệu phòng thi trên đĩa."""
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import JSONResponse, RedirectResponse
 
     if path == "/api/rooms" or path.startswith("/api/rooms/"):
         return JSONResponse(
@@ -209,11 +209,7 @@ def retired_room_response(path: str):
             headers={"Cache-Control": "no-store"},
         )
     if path == "/phong-thi" or path.startswith("/phong-thi/"):
-        return JSONResponse(
-            {"error": "Chức năng phòng thi đã được gỡ.", "code": "feature_removed"},
-            status_code=410,
-            headers={"Cache-Control": "no-store"},
-        )
+        return RedirectResponse("/#home", status_code=303)
     return None
 
 

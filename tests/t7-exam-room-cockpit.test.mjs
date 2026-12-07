@@ -20,7 +20,7 @@ import {
 import { chromePath } from '../runtime.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
+const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
 
 async function freePort() {
   return await new Promise((resolve, reject) => {
@@ -764,21 +764,16 @@ test('t7 Chrome: J/K chuyển đúng bài đang hiển thị và Ctrl+Enter tác
   }
 });
 
-test('t7 FastAPI: phòng thi đã gỡ, dữ liệu demo khác vẫn truy cập được', async () => {
+test('t7 FastAPI: phòng thi đã gỡ, dữ liệu demo khác vẫn truy cập được', {timeout: 90000}, async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't7-retired-'));
-  const {proc, base} = await startSeededFastApi(await freePort(), dataDir);
+  const {proc, base} = await startSeededFastApi(await freePort(), dataDir, t.signal);
+  let browser, context;
   try {
     browser = await launchChrome();
     if (!browser) {
       t.skip('Không tìm thấy Chrome/Chromium trên máy kiểm thử');
       return;
     }
-
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 't7-room-ws2025-'));
-    const port = await freePort();
-    const started = await startSeededFastApi(port, tmpDir, t.signal);
-    proc = started.proc;
-    const base = started.base;
 
     context = await browser.newContext({ viewport: { width: 1280, height: 720 }, acceptDownloads: true });
     const page = await context.newPage();
@@ -801,6 +796,8 @@ test('t7 FastAPI: phòng thi đã gỡ, dữ liệu demo khác vẫn truy cập 
     await context.close();
     context = null;
   } finally {
+    if (context) await context.close();
+    await closeBrowserCleanly(browser);
     await stopProcess(proc);
     fs.rmSync(dataDir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
   }

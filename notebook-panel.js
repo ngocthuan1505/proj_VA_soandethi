@@ -422,6 +422,15 @@ function confirmDeleteSource(c,doc){
   event.currentTarget.disabled=true;
   if(c.exam().id!==examId){c.act('close');c.toast('Đề đang mở đã đổi. Chưa xóa nguồn.');return;}
   if(noteId===doc.id){closeNote();noteId=null;}
+  const nextDocId=c.exam().docs.find((d,idx,arr)=>arr[idx-1]?.id===doc.id)?.id||c.exam().docs.find(d=>d.id!==doc.id)?.id||'';
+  const focusSel=nextDocId
+   ?`[data-source-row="${CSS.escape(nextDocId)}"] .notebook-source-menu > summary`
+   :'.notebook-empty-actions [data-action="lesson-sources"], .notebook-empty-actions [data-action="import-doc"], [data-action="import-notebook-source"]';
+  pendingFocus=focusSel;
+  document.getElementById('dialog')?.addEventListener('close',()=>{
+   const el=document.querySelector(`.sidebar ${focusSel}`)||document.querySelector('.sidebar [data-action="import-notebook-source"]');
+   el?.focus?.({preventScroll:true});
+  },{once:true});
   c.act('close');
   c.change(doc.notebookNote?'Xóa ghi chú':'Xóa nguồn học liệu',ex=>{
    ex.docs=ex.docs.filter(d=>d.id!==doc.id);
@@ -466,7 +475,7 @@ export function mountNotebookPanel(c){
  panel.innerHTML=`<div class="notebook-summary" role="status" aria-live="polite" data-notebook-count data-used="${usedCount}" data-total="${eligible.length}"><span>${summaryText}</span>${usedCount?'':'<button type="button" class="tiny-btn notebook-choose-btn" data-action="lesson-sources">Chọn nguồn</button>'}</div>
  <div class="notebook-actions"><button type="button" data-action="import-notebook-source">＋ Thêm nguồn</button><button type="button" data-note-new>＋ Tạo ghi chú</button></div>
  <div class="notebook-drop" hidden tabindex="0" role="button" aria-label="Thêm hoặc thả tài liệu">Kéo và thả tài liệu vào đây<small>PDF, Word, PowerPoint, TXT, ảnh</small></div>
- <div class="notebook-source-tools" ${docs.length?'':'hidden'}><details class="notebook-sort"><summary aria-label="Phân loại nguồn" title="Phân loại nguồn">☰</summary><div class="notebook-sort-menu" role="group" aria-label="Thứ tự nguồn">${[['recent','Gần đây'],['title','Tiêu đề'],['type','Loại']].map(([id,label])=>`<button type="button" data-note-sort="${id}" aria-pressed="${sortMode===id}"><span>${label}</span><span aria-hidden="true">${sortMode===id?'✓':''}</span></button>`).join('')}</div></details><label class="notebook-select-all">Chọn tất cả <input type="checkbox" data-note-all ${eligible.length&&usedCount===eligible.length?'checked':''} ${eligible.length?'':'disabled'}></label><button type="button" data-note-select-all hidden>Chọn tất cả</button><button type="button" data-note-clear-all hidden>Bỏ chọn</button></div>
+ <div class="notebook-source-tools" ${docs.length?'':'hidden'}><button type="button" data-action="assistant-sources">Chọn nguồn cho trợ lý</button><details class="notebook-sort"><summary aria-label="Phân loại nguồn" title="Phân loại nguồn">☰</summary><div class="notebook-sort-menu" role="group" aria-label="Thứ tự nguồn">${[['recent','Gần đây'],['title','Tiêu đề'],['type','Loại']].map(([id,label])=>`<button type="button" data-note-sort="${id}" aria-pressed="${sortMode===id}"><span>${label}</span><span aria-hidden="true">${sortMode===id?'✓':''}</span></button>`).join('')}</div></details><label class="notebook-select-all">Chọn tất cả <input type="checkbox" data-note-all ${eligible.length&&usedCount===eligible.length?'checked':''} ${eligible.length?'':'disabled'}></label><button type="button" data-note-select-all hidden>Chọn tất cả</button><button type="button" data-note-clear-all hidden>Bỏ chọn</button></div>
  <div class="notebook-source-list">${docs.length?docs.map(doc=>renderSourceRowHTML(doc,selected,e,editingPagesDocId)).join(''):'<div class="notebook-empty" data-notebook-empty><p>Các nguồn đã lưu sẽ xuất hiện ở đây. Thêm tệp hoặc trang web để bắt đầu.</p><div class="notebook-empty-actions"><button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Tải tài liệu</button></div></div>'}</div>`;
  mountSourceSearch(panel,c);
 
@@ -677,7 +686,7 @@ function openNote(c){
  const close=()=>{
   const dirty=saveVersion>0&&status.textContent==='Saving…';
   if(dirty){clearTimeout(noteSaveTimer);const d0=c.exam().docs.find(x=>x.id===doc.id);if(d0&&noteEditor){c.change('Sửa ghi chú',ex=>{const d=ex.docs.find(x=>x.id===doc.id);if(!d)return;d.name=title.value.trim()||'Ghi chú mới';d.text=noteEditor.getText();d.noteDoc=noteEditor.getJSON();d.pages=[{number:1,text:d.text}];d.updatedAt=Date.now();d.version=(d.version||1)+1;},{renderPage:false});}}
-  noteId=null;closeNote();pendingFocus='[data-note-new]';c.render();
+  noteId=null;closeNote();pendingFocus='[data-note-new]';mountNotebookPanel(c);
  };
  shell.querySelector('[data-note-close]').onclick=close;
  shell.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}});

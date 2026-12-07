@@ -178,9 +178,6 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   await page.goto(base+'/#workspace',{waitUntil:'domcontentloaded'});
   await page.locator('.paper-scroll .paper').waitFor({state:'visible'});
 
-  const rulerToggle=page.locator('.ruler-toggle').first();
-  await rulerToggle.waitFor({state:'visible'});
-  await rulerToggle.click();
   await page.waitForFunction(()=>document.documentElement.classList.contains('hien-thuoc'));
   await page.locator('[data-ruler-handle="indentLeft"]').waitFor({state:'visible'});
 
@@ -268,7 +265,7 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   });
   await page.locator('.menubar .menu-button[data-menu="file"]').click();
   await page.locator('.document-menu [data-action="import-doc"]').click();
-  await page.locator('#dialog [data-action="open-textbook-catalog"]').click();
+  await page.locator('#dialog [data-source-picker="book"], #dialog [data-action="open-textbook-catalog"]').first().click();
   await page.locator('[data-textbook-select="sgk-toan-10-zero"]').waitFor({state:'visible'});
   await page.locator('[data-textbook-select="sgk-toan-10-zero"]').click();
   const pageRangeLabel=page.locator('[data-textbook-card="sgk-toan-10-zero"] .textbook-page-range');

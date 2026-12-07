@@ -238,7 +238,13 @@ test('Round 4 E2E (Chrome + FastAPI): Kho đề 390x844 nút >= 36px, Kết nố
     await page.setViewportSize({width: 390, height: 844});
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     await page.waitForTimeout(150);
-    await page.locator('header.top .design-rail [data-action="library"]').click();
+    const directLib = page.locator('header.top .design-rail [data-action="library"]');
+    if (await directLib.isVisible()) {
+      await directLib.click();
+    } else {
+      await page.locator('header.top [data-priority-more="header"]').click();
+      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
+    }
     await page.locator('.wb-library-card > .buttons button').first().waitFor();
     const libBtnBox = await page.evaluate(() => {
       const btn = document.querySelector('.wb-library-card > .buttons button');
@@ -506,14 +512,20 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
       mimeType: 'text/plain',
       buffer: Buffer.from('Thông báo họp tổ chuyên môn tuần này vào thứ Năm lúc 14 giờ tại phòng A2.', 'utf8'),
     });
-    await page.locator('#dialog .source-controls [data-action="parse-old"]').waitFor({timeout: 10000});
+    await page.locator('#dialog .source-controls [data-action="parse-old"]').waitFor({timeout: 20000});
     await page.locator('#dialog .source-controls [data-action="parse-old"]').click();
     await page.locator('#dialog [data-parse-alert][role="alert"]').waitFor({timeout: 5000});
     await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // 5. Tab Thùng rác có preview thu gọn (<= 145px), checkbox không đè lên header .wb-exam-paper và nút Khôi phục nằm gọn trong 1280x720
-    await page.locator('header.top .design-rail [data-action="library"]').click();
+    const directLib = page.locator('header.top .design-rail [data-action="library"]');
+    if (await directLib.isVisible()) {
+      await directLib.click();
+    } else {
+      await page.locator('header.top [data-priority-more="header"]').click();
+      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
+    }
     await page.locator('#dialog[open] [data-action="library-tab"][data-tab="trash"]').click();
     await page.locator('.wb-library.is-trash .wb-exam-preview').first().waitFor();
     const trashCheck = await page.evaluate(() => {

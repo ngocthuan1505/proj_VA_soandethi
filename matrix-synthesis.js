@@ -603,7 +603,10 @@ export function renderThoughtsHTML(thoughts,{open=false,running=false,label='Qu�
  if(!items.length)return '';
  const rows=items.map(item=>{
   const isTool=item.kind==='tool';
-  return `<li class="ai-thought-item ${isTool?'is-tool':''}"><div class="ai-thought-body">${item.title?`<div class="ai-thought-title">${esc(item.title)}</div>`:''}${item.detail?`<p class="ai-thought-detail">${esc(item.detail)}</p>`:''}</div></li>`;
+  const iconSvg=isTool
+   ?'<span class="ai-thought-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span>'
+   :'<span class="ai-thought-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>';
+  return `<li class="ai-thought-item ${isTool?'is-tool':''}">${iconSvg}<div class="ai-thought-body">${item.title?`<div class="ai-thought-title">${esc(item.title)}</div>`:''}${item.detail?`<p class="ai-thought-detail">${esc(item.detail)}</p>`:''}</div></li>`;
  }).join('');
  return `<details class="ai-thoughts-panel ${running?'is-running':''}" ${open?'open':''}><summary class="ai-thoughts-summary"><span class="ai-thoughts-dot" aria-hidden="true"></span><span>${esc(label)}</span><span class="ai-thoughts-chevron" aria-hidden="true"></span></summary><ul class="ai-thoughts-list">${rows}</ul></details>`;
 }
@@ -615,12 +618,12 @@ export function renderAutoCreateCardHTML(state){
   const cls=st==='done'?'is-done':st==='running'?'is-active':st==='error'?'is-error':'';
   return `<li class="auto-create-step ${cls}" data-phase="${step.phase}"><span class="auto-create-step-num">${st==='done'?'✓':idx+1}</span><span>${esc(step.label)}</span></li>`;
  }).join('');
- const thoughtsHTML=processingLogHTML((state?.thoughts||[]).map(item=>[item.title,item.detail].filter(Boolean).join(': ')));
+ const thoughtsHTML=renderThoughtsHTML(state?.thoughts,{open:Boolean(state?.running),running:Boolean(state?.running),label:'Quá trình suy nghĩ'});
  const sectionHTML=state?.currentSection
   ?`<p class="auto-create-section-meta" data-auto-create-section>Mục ma trận đang xử lý: <b>${esc(state.currentSection)}</b></p>`
   :'';
  const batchMeta=(state?.totalSlots||state?.completedCount)
-  ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedCount||0}/${state.totalSlots||state.completedCount||0} câu${state.totalBatches?` · ${state.completedBatches||0}/${state.totalBatches} lô`:""}${state?.currentSection?` · ${esc(state.currentSection)}`:''}</p>`
+  ?`<p class="auto-create-batch-meta">Tiến độ: ${state.completedCount||0}/${state.totalSlots||state.completedCount||0} câu${state?.currentSection?` · ${esc(state.currentSection)}`:''}</p>`
   :'';
  const draftQs=Array.isArray(state?.draftQuestions)?state.draftQuestions:[];
  const draftPreviewHTML=draftQs.length

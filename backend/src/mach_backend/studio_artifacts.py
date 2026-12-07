@@ -7,10 +7,10 @@ import math
 import re
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from copy import deepcopy
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Query, Request
@@ -22,6 +22,7 @@ from mach_backend.ai_safety import sanitize_json_latex_escapes
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.exam_analytics import _detect_multiple_valid_options
 from mach_backend.local_documents import parse_page_range
+from mach_backend.notebook_chat import remap_file_ids_in_value
 from mach_backend.rich_patch import text_to_rich_doc
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
@@ -52,7 +53,8 @@ CREATE INDEX IF NOT EXISTS idx_studio_artifacts_owner_exam
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _FRONT_MATTER_RE = re.compile(
     r"\b(?:foreword|second edition|first edition|copyright|all rights reserved|"
-    r"isbn|published by|david foster)\b", re.IGNORECASE
+    r"isbn|published by|david foster)\b",
+    re.IGNORECASE,
 )
 _DEFAULT_TITLES: dict[StudioKind, str] = {
     "study_guide": "Đề cương ôn tập từ bộ nguồn",
@@ -288,9 +290,11 @@ def _extract_source_facts(
         pages_collected: list[tuple[int, str, str]] = []
         # The browser sends previews capped at 4,000 characters. Prefer the
         # persisted document so page numbers and quotations remain verifiable.
-        content_item = server_doc if isinstance(server_doc, dict) and (
-            server_doc.get("pages") or server_doc.get("text")
-        ) else item
+        content_item = (
+            server_doc
+            if isinstance(server_doc, dict) and (server_doc.get("pages") or server_doc.get("text"))
+            else item
+        )
         raw_pages = content_item.get("pages")
         if isinstance(raw_pages, list) and raw_pages:
             for p_idx, p in enumerate(raw_pages, 1):
@@ -317,7 +321,9 @@ def _extract_source_facts(
                 pno_raw = content_item.get("page") or content_item.get("pageNumber") or 1
                 pno = int(pno_raw) if str(pno_raw).strip().isdigit() else 1
                 if allowed_pages is None or pno in allowed_pages:
-                    pages_collected.append((pno, str(content_item.get("section") or "").strip(), direct))
+                    pages_collected.append(
+                        (pno, str(content_item.get("section") or "").strip(), direct)
+                    )
             elif isinstance(server_doc, dict):
                 doc_pages = server_doc.get("pages")
                 if isinstance(doc_pages, list) and doc_pages:
@@ -352,6 +358,7 @@ def _extract_source_facts(
                             "page": pno,
                             "heading": heading or name,
                             "text": clean_sent,
+                            "pageText": " ".join(text.split()),
                         }
                     )
 
@@ -372,8 +379,7 @@ def _extract_source_facts(
 def _content_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Prefer substantive pages while retaining page-one-only documents."""
     substantive = [
-        fact for fact in facts
-        if not _FRONT_MATTER_RE.search(str(fact.get("text") or ""))
+        fact for fact in facts if not _FRONT_MATTER_RE.search(str(fact.get("text") or ""))
     ]
     if not substantive:
         return facts
@@ -406,10 +412,12 @@ def _ground_generated_items(
         source_id = str(item.get("sourceId") or "").strip()
         page = item.get("page")
         matches = [
-            fact for fact in facts
+            fact
+            for fact in facts
             if (not source_id or fact["sourceId"] == source_id)
             and (page is None or fact["page"] == page)
-            and quote and quote in fact["text"]
+            and quote
+            and quote in fact.get("pageText", fact["text"])
         ]
         if not matches:
             raise AIError(
@@ -418,16 +426,26 @@ def _ground_generated_items(
                 http_status=422,
             )
         fact = matches[0]
-        item.update(sourceId=fact["sourceId"], sourceVersion=fact["sourceVersion"],
-                    page=fact["page"], quote=quote)
+        item.update(
+            sourceId=fact["sourceId"],
+            sourceVersion=fact["sourceVersion"],
+            page=fact["page"],
+            quote=quote,
+        )
     return payload
 
 
 def _verify_artifact_quote(item: Mapping[str, Any], exam: Mapping[str, Any]) -> None:
     """Recheck citations against the current persisted document before applying."""
     source_id = str(item.get("sourceId") or "").strip()
-    doc = next((d for d in exam.get("docs", []) if isinstance(d, dict)
-                and str(d.get("id") or d.get("sourceId") or "") == source_id), None)
+    doc = next(
+        (
+            d
+            for d in exam.get("docs", [])
+            if isinstance(d, dict) and str(d.get("id") or d.get("sourceId") or "") == source_id
+        ),
+        None,
+    )
     if doc is None:
         return
     quote = " ".join(str(item.get("quote") or "").split())
@@ -436,14 +454,17 @@ def _verify_artifact_quote(item: Mapping[str, Any], exam: Mapping[str, Any]) -> 
     if not isinstance(pages, list):
         pages = [{"number": 1, "text": doc.get("text") or ""}]
     verified = any(
-        isinstance(p, dict) and (p.get("number") or idx) == page
-        and quote and quote in " ".join(str(p.get("text") or "").split())
+        isinstance(p, dict)
+        and (p.get("number") or idx) == page
+        and quote
+        and quote in " ".join(str(p.get("text") or "").split())
         for idx, p in enumerate(pages, 1)
     )
     if not verified:
         raise AIError(
             "source_quote_unverified",
-            "Đoạn trích không còn khớp với tài liệu gốc; hãy tạo lại học liệu trước khi đưa vào đề.",
+            "Đoạn trích không còn khớp với tài liệu gốc; "
+            "hãy tạo lại học liệu trước khi đưa vào đề.",
             http_status=422,
         )
 
@@ -685,7 +706,8 @@ async def _generate_via_ai(
                     "'draft_quiz': {questions: [{type, stem, options, answer, explanation}]}). "
                     "Với trắc nghiệm, answer là chỉ số nguyên tính từ 0 trong danh sách options. "
                     "Mỗi câu hỏi/thẻ phải có sourceId, page và quote là một đoạn nguyên văn "
-                    "trong facts cùng nguồn và trang. Không dùng bìa sách, mục lục hoặc lời nói đầu "
+                    "trong facts cùng nguồn và trang. Không dùng bìa sách, "
+                    "mục lục hoặc lời nói đầu "
                     "làm kiến thức; không bịa dữ kiện ngoài nguồn."
                 ),
             },
@@ -1605,5 +1627,3 @@ def validate_and_restore_studio_artifacts(
         for insert_rec in to_insert:
             _insert_studio_artifact_row(db, owner_id, insert_rec)
     return len(filtered_items)
-
-

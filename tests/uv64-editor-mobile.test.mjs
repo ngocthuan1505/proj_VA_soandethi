@@ -104,7 +104,7 @@ test('UV64 SGK KNTT Modal & Citations & Ma trận 2 nhánh choiceGroup', () => {
   assert.match(appJs, /rowUnitPointsForLevel/);
   assert.match(appJs, /effectiveExamTotals/);
   assert.match(appJs, /Phần chung \+ max\/hướng/);
-  assert.match(appJs, /const parsedSrcVer=Number\(q\.source\.version\);[\s\S]*?const srcVer=Number\.isFinite\(parsedSrcVer\)&&parsedSrcVer>=1\?parsedSrcVer:1;/);
+  assert.match(appJs, /const parsedSrcVer\s*=\s*Number\(q\.source\.version\);[\s\S]*?const srcVer\s*=\s*Number\.isFinite\(parsedSrcVer\)\s*&&\s*parsedSrcVer\s*>=\s*1\s*\?\s*parsedSrcVer\s*:\s*1;/);
 
   const html = citationContextHTML(
     {
@@ -144,9 +144,9 @@ test('UV64 Responsive Mobile 390x844, bàn phím ảo 390x560 và ngưỡng !imp
 
 test('UV64 onAutoCreateExam không gán sẵn cur.aiConsent=true hoặc bật saveWorkspaceConsent ngoài luồng Hoàn tác', () => {
   const appJs = readText('app.js');
-  const match = appJs.match(/onAutoCreateExam:\([^)]*\)=>\{[\s\S]*?\},\s*setTab:/);
+  const match = appJs.match(/onAutoCreateExam:\s*\([^)]*\)\s*=>\s*\{[\s\S]*?\},\s*setTab:/);
   assert.ok(match, 'Phải tìm thấy onAutoCreateExam trong app.js');
   const body = match[0];
   assert.doesNotMatch(body, /\.aiConsent\s*=\s*true/);
-  assert.match(body, /saveWorkspaceConsent:\s*saveWorkspaceConsent===true/);
+  assert.match(body, /saveWorkspaceConsent:\s*saveWorkspaceConsent\s*===\s*true/);
 });

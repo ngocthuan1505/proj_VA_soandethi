@@ -105,13 +105,14 @@ export function toggleTheme() {
 
 function closePriorityPopover({ restoreFocus = false } = {}) {
   const trigger = openPopoverTrigger;
-  if (openPopover) {
-    openPopover.remove();
-    openPopover = null;
+  const popover = openPopover;
+  openPopover = null;
+  openPopoverTrigger = null;
+  if (popover?.isConnected) {
+    popover.remove();
   }
-  if (openPopoverTrigger) {
-    openPopoverTrigger.setAttribute('aria-expanded', 'false');
-    openPopoverTrigger = null;
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'false');
   }
   if (restoreFocus && trigger?.isConnected) {
     trigger.focus();
@@ -206,8 +207,8 @@ function buildPopoverItemsForNode(node) {
       mirror.value = ctrl.value;
       mirror.addEventListener('change', () => {
         ctrl.value = mirror.value;
-        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
         closePriorityPopover();
+        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
       items.push(row);
@@ -226,8 +227,8 @@ function buildPopoverItemsForNode(node) {
       });
       mirror.addEventListener('change', () => {
         ctrl.value = mirror.value;
-        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
         closePriorityPopover();
+        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
       items.push(row);
@@ -249,6 +250,7 @@ function buildPopoverItemsForNode(node) {
       });
       mirror.addEventListener('change', () => {
         ctrl.value = mirror.value;
+        closePriorityPopover();
         ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
@@ -591,7 +593,7 @@ function ensureToolbarMoreButton(toolbar) {
     btn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      const hiddenNodes = [...toolbar.querySelectorAll('[data-priority-hidden="toolbar"]')].filter(
+      const hiddenNodes = [...toolbar.querySelectorAll(':scope > [data-priority-hidden="toolbar"]')].filter(
         (el) => !el.classList.contains('toolbar-divider'),
       );
       openPriorityPopover(btn, hiddenNodes, 'toolbar');
@@ -625,7 +627,7 @@ function getToolbarCandidates(toolbar) {
       colorFallback.push(el);
     } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"], [data-action="formula"], .formula-tool')) {
       overflowFallback.push(el);
-    } else if (el.matches('[data-editor-indent], [data-editor-spacing]')) {
+    } else if (el.matches('[data-editor-indent], [data-editor-spacing], .font-size-control')) {
       midToHide.push(el);
     } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-action="bullet-list"], [data-action="number-list"], #doc-font, #doc-fontsize')) {
       lastToHide.push(el);
@@ -696,6 +698,9 @@ function relayoutToolbar(toolbar) {
   for (const el of candidates) {
     if (!isToolbarOverflowing(toolbar)) break;
     el.dataset.priorityHidden = 'toolbar';
+    if (el.classList.contains('font-size-control')) {
+      el.querySelectorAll('#doc-fontsize').forEach((sub) => { sub.dataset.priorityHidden = 'toolbar'; });
+    }
     hiddenCount += 1;
     setToolbarMoreCount(moreBtn, hiddenCount);
   }

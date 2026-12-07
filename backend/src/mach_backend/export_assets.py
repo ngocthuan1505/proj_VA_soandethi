@@ -87,58 +87,6 @@ def _attach_diagnostic(err: AIError, diag: dict[str, Any]) -> AIError:
     return err
 
 
-def chrome_render_slot() -> threading.BoundedSemaphore:
-    """Giới hạn số tiến trình Chrome/Edge xuất bản chạy đồng thời để tránh nghẽn hoặc lỗi 409."""
-    return _CHROME_RENDER_SEMAPHORE
-
-
-def _stderr_snippet(exc: BaseException | None, *, limit: int = 400) -> str:
-    raw = getattr(exc, "stderr", None)
-    if isinstance(raw, bytes):
-        text = raw.decode("utf-8", errors="replace").strip()
-    elif isinstance(raw, str):
-        text = raw.strip()
-    else:
-        text = ""
-    if not text:
-        return ""
-    return text[:limit]
-
-
-def _render_error_diagnostic(
-    stage: str,
-    kind: str,
-    *,
-    chrome: str | None = None,
-    exc: BaseException | None = None,
-    cause: str | None = None,
-    attempt: int | None = None,
-) -> dict[str, Any]:
-    diag: dict[str, Any] = {"stage": stage, "kind": kind}
-    if chrome:
-        diag["browser"] = Path(chrome).name
-    if attempt is not None:
-        diag["attempts"] = attempt
-    if exc is not None:
-        diag["errorType"] = type(exc).__name__
-        rc = getattr(exc, "returncode", None)
-        if isinstance(rc, int):
-            diag["returncode"] = rc
-        stderr = _stderr_snippet(exc)
-        if stderr:
-            diag["stderr"] = stderr
-        elif str(exc).strip():
-            diag["cause"] = str(exc).strip()[:350]
-    if cause and "cause" not in diag:
-        diag["cause"] = cause[:350]
-    return diag
-
-
-def _attach_diagnostic(err: AIError, diag: dict[str, Any]) -> AIError:
-    err.__dict__["diagnostic"] = diag
-    return err
-
-
 def _cache_get(cache: OrderedDict[Any, Any], key: Any) -> Any:
     with _ASSET_CACHE_LOCK:
         value = cache.get(key)
@@ -270,7 +218,10 @@ def render_assets(math, figures, chrome):
             http_status=502,
         )
     if not use_cache:
-        return result
+        return {
+            "math": {raw: result["math"][norm] for raw, norm in raw_to_norm.items()},
+            "figures": result["figures"],
+        }
     fresh_math = result.get("math") or {}
     fresh_figures = result.get("figures") or []
     if len(fresh_figures) != len(missing_fig_keys):
@@ -288,7 +239,8 @@ def render_assets(math, figures, chrome):
             _MAX_FIGURE_CACHE,
         )
         cached_figures[fig_key] = dict(rendered_fig)
+    combined_math = {**cached_math, **fresh_math}
     return {
-        "math": {**cached_math, **fresh_math},
+        "math": {raw: combined_math[norm] for raw, norm in raw_to_norm.items()},
         "figures": [dict(cached_figures[key]) for key in fig_keys],
     }

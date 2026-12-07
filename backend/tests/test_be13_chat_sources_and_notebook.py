@@ -13,7 +13,10 @@ from fastapi.testclient import TestClient
 
 from mach_backend.local_workspace import create_app
 from mach_backend.notebook_chat import (
-    ensure_chat_turns_schema, list_chat_turns, prepare_turn_source_grounding, save_chat_turn,
+    ensure_chat_turns_schema,
+    list_chat_turns,
+    prepare_turn_source_grounding,
+    save_chat_turn,
 )
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -21,19 +24,31 @@ ORIGIN = {"Origin": "http://testserver"}
 
 def test_chat_cites_persisted_document_body_not_client_preview_or_title():
     doc = {
-        "id": "book", "name": "Generative Deep Learning", "version": 1,
+        "id": "book",
+        "name": "Generative Deep Learning",
+        "version": 1,
         "pages": [
             {"number": 1, "text": "Second Edition David Foster Foreword by Karl Friston"},
             {"number": 2, "text": "Mạng nơ-ron học biểu diễn qua nhiều tầng xử lý dữ liệu."},
         ],
     }
-    request = [{"id": "book", "name": doc["name"], "pages": [
-        {"number": 1, "text": "Mạng nơ-ron học biểu diễn qua nhiều tầng xử lý dữ liệu."}
-    ]}]
+    request = [
+        {
+            "id": "book",
+            "name": doc["name"],
+            "pages": [
+                {"number": 1, "text": "Mạng nơ-ron học biểu diễn qua nhiều tầng xử lý dữ liệu."}
+            ],
+        }
+    ]
     grounded = prepare_turn_source_grounding(
-        "Mạng nơ-ron học biểu diễn như thế nào?", request,
-        exam_docs_by_id={"book": doc}, status_map=None, strict_teacher=False,
-        source_send_consent=True, fallback_consent=False,
+        "Mạng nơ-ron học biểu diễn như thế nào?",
+        request,
+        exam_docs_by_id={"book": doc},
+        status_map=None,
+        strict_teacher=False,
+        source_send_consent=True,
+        fallback_consent=False,
     )
     assert grounded["citations"][0]["page"] == 2
     assert grounded["contextFragments"][0]["excerpt"] == grounded["citations"][0]["excerpt"]

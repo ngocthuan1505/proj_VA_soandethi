@@ -135,33 +135,33 @@ export function renderRoleRoutingTableHTML(config={},health=null){
    id:'gen-standard',
    role:'Soạn câu chuẩn (Nhận biết / Thông hiểu)',
    primary:`${agyFast} (AGY nhanh) / ${dsMain}`,
-   fallbacks:[`Gemini (${gemMain})`, `AGY (${agyModel})`, `Ollama (${ollMain})`],
+   fallbacks:[`DeepSeek (${dsMain})`, `Gemini (${gemMain})`, `Ollama (${ollMain})`],
    families:['agy_fast','deepseek_chat','gemini_flash'],
   },
   {
    id:'gen-hard-verify',
    role:'Câu vận dụng & Kiểm tra đối chiếu độc lập',
-   primary:`${agyModel} ↔ ${dsReason} (khác họ mô hình)`,
-   fallbacks:[`Gemini (${gemMain})`, `DeepSeek (${dsMain})`, `Ollama (${ollMain})`],
+   primary:`${agyModel} (AGY) ↔ ${dsReason} (khác họ mô hình)`,
+   fallbacks:[`DeepSeek (${dsMain})`, `Gemini (${gemMain})`, `Ollama (${ollMain})`],
    families:['agy_orchestrator','deepseek_reasoner','gemini_pro'],
   },
   {
    id:'ocr-sources',
    role:'Đọc ảnh / PDF & Trích nguồn tài liệu',
-   primary:`${agyModel} / Gemini (${gemMain})`,
-   fallbacks:[`DeepSeek (${dsMain})`, `Ollama (${ollMain})`],
+   primary:`${agyModel} (AGY) / Gemini (${gemMain})`,
+   fallbacks:[`DeepSeek (${dsMain})`, `Gemini (${gemMain})`, `Ollama (${ollMain})`],
    families:['agy_orchestrator','gemini_flash'],
   },
   {
    id:'chat-patch',
    role:'Chat trợ lý & Sửa từng phần đề',
-   primary:`${agyFast} / ${dsMain}`,
-   fallbacks:[`Gemini (${gemMain})`, `AGY (${agyModel})`, `Ollama (${ollMain})`],
+   primary:`${agyFast} (AGY nhanh) / ${dsMain}`,
+   fallbacks:[`DeepSeek (${dsMain})`, `Gemini (${gemMain})`, `Ollama (${ollMain})`],
    families:['agy_fast','deepseek_chat','gemini_flash'],
   },
  ];
  return `<section class="role-routing-panel" id="role-routing-table" data-role-routing="1" aria-label="Bảng phân công kênh AI và tự động chuyển kênh dự phòng" style="margin-top:12px;border:1px solid var(--brand-border,#b6d4f0);border-radius:10px;padding:10px 12px;background:var(--bg-surface,#ffffff)">
-  <div class="row space" style="margin-bottom:6px"><strong style="font-size:13px;color:var(--brand,#0f4c81)">Phân công kênh AI theo tác vụ &amp; Tự động chuyển kênh dự phòng</strong><span class="pill ok" style="font-size:11px">4 vai trò · tự đổi kênh khi bận</span></div>
+  <div class="row space" style="margin-bottom:6px"><strong style="font-size:13px;color:var(--brand,#0f4c81)">Phân công kênh AI theo tác vụ &amp; Tự động chuyển kênh dự phòng</strong><span class="pill ok" style="font-size:11px">4 vai trò · Bản cục bộ ưu tiên theo tác vụ · kiểm chéo ưu tiên họ khác</span></div>
   <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
    <thead><tr style="text-align:left;border-bottom:1px solid var(--line,#dbe6f2);color:var(--ink-muted,#4b6075)"><th style="padding:5px 6px">Vai trò tác vụ</th><th style="padding:5px 6px">Kênh ưu tiên</th><th style="padding:5px 6px">Kênh dự phòng khi quá tải</th><th style="padding:5px 6px">Trạng thái</th></tr></thead>
    <tbody>${rows.map(r=>{
@@ -258,6 +258,7 @@ function pocConnectionSettings(config){
    <label class="consent"><input type="checkbox" name="workspace-ai-consent" ${workspaceAiConsent?'checked':''}> Cho phép gửi nội dung tới AI cho toàn không gian làm việc (không hỏi lặp từng đề)</label>
   </div>
   <div class="time-preset-grid" role="radiogroup" aria-label="Chế độ thời gian và độ kỹ">${presets.map(([id,title,desc])=>`<label class="time-preset-card ${timePreset===id?'is-active':''}"><input type="radio" name="fixed-time-preset" value="${id}" ${timePreset===id?'checked':''}><div><b>${esc(title)}</b><small>${esc(desc)}</small></div></label>`).join('')}</div>
+  <label>Thời gian tối đa (giây)<input type="number" name="fixed-timeout-seconds" min="30" max="7200" value="${timeoutSeconds}"></label>
   <div id="providers-health-strip" class="fixed-router-status-strip" role="status" aria-label="Trạng thái 4 kênh AI">
    <div class="router-tier-badge" data-agy-neon-card="1"><b>AGY CLI (Antigravity)</b><span>${fr.agyAvailable?'Sẵn sàng (Ưu tiên việc khó & chat sâu)':'Tự động bật khi có AGY CLI'}</span><small class="hint" style="margin:0">Không cần nhập khóa API trên máy đã đăng nhập AGY</small><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="agy">Thử kênh</button><span id="provider-test-status-agy" class="hint"></span></div></div>
    <div class="router-tier-badge"><b>Gemini xoay vòng</b><span>${totalGeminiKeys} khóa xoay vòng</span><div class="buttons"><button type="button" class="tiny-btn" data-action="test-single-provider" data-provider="gemini">Thử kênh</button><span id="provider-test-status-gemini" class="hint"></span></div></div>

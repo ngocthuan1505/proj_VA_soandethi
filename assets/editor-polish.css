@@ -269,6 +269,18 @@
     border-radius: 8px;
   }
 
+  .workspace .editor-toolbar button.tool svg.ico {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+  }
+
+  .workspace .editor-toolbar .color-tools label svg.ico {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+  }
+
   .workspace .notebook-actions button {
     border-radius: 12px;
   }

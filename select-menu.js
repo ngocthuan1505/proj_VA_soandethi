@@ -21,7 +21,8 @@ window.addEventListener('resize',()=>close());
 document.addEventListener('scroll',event=>{if(popup&&!popup.contains(event.target))close();},true);
 
 // Mở khi chuột dừng trên nút, giữ nguyên focus/vùng chọn của editor.
-let hoverTimer,leaveTimer,hoverTarget=null,hoverPanel=null;
+let hoverTimer,leaveTimer,hoverTarget=null,hoverPanel=null,lastPointerMove=0;
+document.addEventListener('pointermove',event=>{if(event.pointerType==='mouse')lastPointerMove=Date.now();},{passive:true});
 const menuTriggers='select,button[aria-haspopup="menu"],[data-action="menu"],[data-action="studio-media"],[data-action="studio-table"],[data-action="studio-question"],[data-priority-more],summary';
 function hoverTrigger(target){
  const node=target.closest?.(menuTriggers);
@@ -45,6 +46,7 @@ document.addEventListener('pointerover',event=>{
  const node=hoverTrigger(event.target);
  if(hoverPanel?.contains(event.target)){clearTimeout(leaveTimer);if(!node||node===hoverTarget)return;}
  if(!node)return;
+ if(Date.now()-lastPointerMove>300)return;
  if(node===hoverTarget){clearTimeout(leaveTimer);return;}
  clearTimeout(hoverTimer);
  hoverTimer=setTimeout(()=>{

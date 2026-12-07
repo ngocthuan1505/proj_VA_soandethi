@@ -1278,8 +1278,8 @@ test('t12 · Đường dẫn phòng thi đã gỡ trả 410 và không phục v�
     assert.equal(apiBody.code, 'feature_removed');
 
     const studentRedirect = await fetch(`${base}/phong-thi/DEMO01`, {redirect: 'manual'});
-    assert.equal(studentRedirect.status,410);
-    assert.equal(studentRedirect.headers.get('location'),null);
+    assert.equal(studentRedirect.status, 303);
+    assert.equal(studentRedirect.headers.get('location'), '/#home');
 
     assert.deepEqual(pageErrors, []);
     await teacherPage.close();

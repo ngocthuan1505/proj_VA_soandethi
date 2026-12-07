@@ -996,11 +996,11 @@ function renderLibraryCards() {
 }
 function filterLibrary() { renderLibraryCards(); }
 async function persistAndShowLibrary(tabName, toastMsg = '', afterPersist = null) {
+    afterPersist?.();
+    showLibrary(tabName);
+    if (toastMsg) c.toast(toastMsg);
     try {
         await c.persist();
-        afterPersist?.();
-        showLibrary(tabName);
-        if (toastMsg) c.toast(toastMsg);
     } catch (err) {
         showLibrary(tabName);
         throw err;

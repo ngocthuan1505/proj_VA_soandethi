@@ -4,8 +4,8 @@ import math
 import re
 import threading
 import unicodedata
-from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -818,7 +818,7 @@ def evaluate_independent_check(
     same_family_fallback: bool | None = None,
 ) -> IndependentCheck:
     """Phân loại kết quả giải mù độc lập thành 3 mức rõ ràng: matched / mismatch / inconclusive."""
-    norm_type = str(q_type or "mcq").strip().lower()
+    norm_type = normalize_question_type(q_type)
     verdicts: tuple[Literal["correct", "incorrect", "unknown"], ...] = tuple(
         v for v in option_verdicts if v in {"correct", "incorrect", "unknown"}
     )
