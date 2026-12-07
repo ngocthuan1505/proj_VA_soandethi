@@ -120,7 +120,7 @@ function start() {
   new MutationObserver(keepStylesheetLast).observe(document.head, { childList: true });
   enhanceWithin(document);
   new MutationObserver((records) => {
-    scheduleCompact();
+    let needsCompact = false;
     for (const record of records) {
       if (record.type === 'attributes') {
         if (record.attributeName === 'open' && record.target?.matches?.('dialog[open]')) {
@@ -131,10 +131,14 @@ function start() {
       }
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue;
+        if (!needsCompact && (node.matches?.('header.top, .header-document-menu, .ruler-toggle') || node.querySelector?.('header.top.document-header, .ruler-toggle'))) {
+          needsCompact = true;
+        }
         if (node.matches?.('input[type="file"]')) enhanceWithin(node.parentElement);
         else enhanceWithin(node);
       }
     }
+    if (needsCompact) scheduleCompact();
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
 }
 

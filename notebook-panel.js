@@ -1,5 +1,5 @@
 let sortMode = "recent";
-const isSelectableSource = doc => Boolean(doc?.notebookNote) || isReadableSource(doc);
+export const isSelectableSource = doc => Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
 import { commit as commitExam } from './core.js';
 import { createNoteEditor, noteContentFromText } from './note-editor.js';
 import { documentPages, selectedDocumentPages } from './assistant-sources.js';
@@ -149,7 +149,7 @@ export function friendlySourceImportError(error) {
 
 export function selectedSourceSnapshot(exam) {
   const ids = new Set(Array.isArray(exam?.assistantSources) ? exam.assistantSources : []);
-  return (Array.isArray(exam?.docs) ? exam.docs : []).filter(doc => ids.has(doc.id) && isReadableSource(doc)).map(doc => ({
+  return (Array.isArray(exam?.docs) ? exam.docs : []).filter(doc => ids.has(doc.id) && isSelectableSource(doc)).map(doc => ({
     id: doc.id,
     name: String(doc.name || 'Nguồn'),
     version: Number(doc.version) || 1,
@@ -322,7 +322,7 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
  const open=doc.notebookNote
   ?`<button type="button" class="notebook-source-open" data-note-open data-doc="${escape(doc.id)}" title="${escape(doc.name)}">${typeIcon} <span class="notebook-source-name">${escape(doc.name)}</span></button>`
   :`<button type="button" class="notebook-source-open" data-action="source" data-doc="${escape(doc.id)}" title="Mở xem nguồn: ${escape(doc.name)}">${typeIcon} <span class="notebook-source-name">${escape(doc.name)}</span></button>`;
- const hint=readable?'':(doc.notebookNote?' (ghi chú trống nên chưa dùng làm nguồn được)':' (chưa có chữ để dùng làm nguồn)');
+ const hint=readable?'':(doc.notebookNote?' (ghi chú trống nên chưa dùng làm nguồn được)':(doc.textbookId||doc.fullBookIndexed)?' (PDF scan · mở nguồn để chạy OCR AI)':' (chưa có chữ để dùng làm nguồn)');
  const allPages=documentPages(doc);
  const pageScopeLabel=formatSourcePageScopeLabel(exam,doc);
  const rawSel=Array.isArray(exam?.assistantSourcePages?.[doc.id])?exam.assistantSourcePages[doc.id]:null;
@@ -363,7 +363,7 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
 
 function groupHTML(kind, title, docs, selected, exam, editingId) {
   if (!docs.length) return '';
-  const picked = docs.filter(doc => selected.has(doc.id) && isReadableSource(doc)).length;
+  const picked = docs.filter(doc => selected.has(doc.id) && isSelectableSource(doc)).length;
   return `<section class="notebook-group" data-source-group-kind="${kind}" aria-label="${title}">${docs.map(doc => renderSourceRowHTML(doc, selected, exam, editingId)).join('')}</section>`;
 }
 
@@ -386,6 +386,10 @@ function closeNote({ flush = true } = {}) {
 export function closeActiveNotebookNote() {
   closeNote();
   noteId = null;
+}
+
+export function refreshNotebookSelection() {
+  syncActivePanel?.();
 }
 
 export function unmountNotebookPanel() {
@@ -606,7 +610,7 @@ export function mountNotebookPanel(c) {
     }
   };
   syncActivePanel = syncSelection;
-  const commitSelection = (label, mutator) => { c.change(label, mutator, { renderPage: 'none', sourceSelectionOnly: true }); syncSelection(); };
+  const commitSelection = (label, mutator) => { c.change(label, mutator, { renderPage: 'none', sourceSelectionOnly: true }); syncSelection(); document.dispatchEvent(new CustomEvent('studio-refreshed')); };
   panel.querySelectorAll('[data-note-source]').forEach(input => {
     input.onchange = () => commitSelection('Đổi nguồn học liệu', ex => {
       const set = new Set(ex.assistantSources || []);

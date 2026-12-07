@@ -1994,8 +1994,8 @@ export async function applyApprovedMatrixAction(c, draft, opts = {}) {
         }
       }
     }
-  });
-  await c.persist();
+  }, opts.renderPage === false ? { renderPage: false } : {});
+  if (opts.waitForPersist !== false) await c.persist();
   return { ok: true, examRevision: c.exam().revision, appliedCount: draft.changes.length };
 }
 
