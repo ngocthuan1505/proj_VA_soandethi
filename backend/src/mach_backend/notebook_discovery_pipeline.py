@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
 from mach_backend.langsearch import search_langsearch
-from mach_backend.web_sources import public_url
+from mach_backend.web_sources import _is_blocked_hostname, _is_public, public_url
 
 
 class DiscoveryRequest(BaseModel):
@@ -24,11 +24,18 @@ def normalize(text: str) -> str:
     return re.sub(r"\b(vat|dia) ly\b", r"\1 li", text)
 
 
-_NON_GRADE_NUMBER_RE = re.compile(r"\b(?:tap|hoc\s+k[iy]|k[iy]|bac)\s+(?:1[0-2]|[1-9])\b")
+_NON_GRADE_NUMBER_RE = re.compile(
+    r"\b(?:tap|hoc\s+k[iy]|k[iy]|bac|chuong|bai(?:\s+hoc)?|phan|muc|de(?:\s+so)?|tiet|lan)"
+    r"\s+(?:1[0-2]|[1-9])\b"
+)
+_HOA_NON_SUBJECT_RE = re.compile(
+    r"\b(?:minh|chuyen|van|bien|tieu|oxi)\s+hoa\b|\bhoa\s+(?:hoc\s+sinh|chat|dong|giai|hop)\b"
+)
+_SINH_NON_SUBJECT_RE = re.compile(r"\b(?:hoc|thi|tuyen|phat|ve|vi)\s+sinh\b|\bsinh\s+vien\b")
 
 
 def _extract_query_grade(normalized_query: str) -> str | None:
-    explicit = re.search(r"\blop\s*(1[0-2]|[1-9])\b", normalized_query)
+    explicit = re.search(r"\b(?:lop|khoi)\s*(1[0-2]|[1-9])\b", normalized_query)
     if explicit:
         return explicit.group(1)
     cleaned = _NON_GRADE_NUMBER_RE.sub(" ", normalized_query)
@@ -36,8 +43,15 @@ def _extract_query_grade(normalized_query: str) -> str | None:
     return fallback.group(1) if fallback else None
 
 
+def _strip_subject_false_positives(normalized_text: str) -> str:
+    cleaned = _HOA_NON_SUBJECT_RE.sub(" ", normalized_text)
+    return _SINH_NON_SUBJECT_RE.sub(" ", cleaned)
+
+
 def relevance_score(query: str, item: dict) -> float:
     q = normalize(query)
+    if not q:
+        return 0
     title = normalize(str(item.get("title", "")))
     text = normalize(" ".join(str(item.get(k, "")) for k in ("title", "snippet", "url")))
     grade = _extract_query_grade(q)
@@ -57,11 +71,20 @@ def relevance_score(query: str, item: dict) -> float:
         "tin hoc",
         "cong nghe",
     )
+    q_subj = _strip_subject_false_positives(q)
+    text_subj = _strip_subject_false_positives(text)
+    matched_subjects = 0
     for subject in subjects:
-        if re.search(rf"\b{subject}\b", q) and not re.search(rf"\b{subject}\b", text):
-            return 0
-    stop = {"sach", "giao", "khoa", "pdf", "lop", "file", "tai", "lieu", "tim", "cho", "ve"}
+        target_q = q_subj if subject in {"hoa", "sinh"} else q
+        target_t = text_subj if subject in {"hoa", "sinh"} else text
+        if re.search(rf"\b{subject}\b", target_q):
+            matched_subjects += 1
+            if not re.search(rf"\b{subject}\b", target_t):
+                return 0
+    stop = {"sach", "giao", "khoa", "pdf", "lop", "khoi", "file", "tai", "lieu", "tim", "cho", "ve"}
     tokens = set(q.split()) - stop
+    if not tokens and not grade and not matched_subjects:
+        return 0
     overlap = len(tokens & set(text.split())) / max(1, len(tokens))
     if tokens and overlap < 0.4:
         return 0
@@ -84,8 +107,13 @@ def canonical_url(raw: str) -> str:
         host = parts.hostname
     except (ValueError, HTTPException):
         return ""
-    if parts.scheme.lower() not in {"http", "https"} or not host:
+    if parts.scheme.lower() not in {"http", "https"} or not host or _is_blocked_hostname(host):
         return ""
+    try:
+        if not _is_public(host):
+            return ""
+    except ValueError:
+        pass
     params = [
         (k, v)
         for k, v in parse_qsl(parts.query, keep_blank_values=True)
@@ -134,6 +162,8 @@ async def discover_sources(body: DiscoveryRequest, provider=None) -> dict:
     if not body.consent:
         raise HTTPException(400, "Cần đồng ý gửi từ khóa tìm nguồn tới LangSearch.")
     query = re.sub(r"sách giáo(?! khoa)", "sách giáo khoa", body.query.strip(), flags=re.I)
+    if not normalize(query):
+        raise HTTPException(400, "Từ khóa tìm nguồn chưa có chữ hoặc số hợp lệ.")
     candidates = await search_langsearch(query)
     results = rank_candidates(query, candidates)
     return {

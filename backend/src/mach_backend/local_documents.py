@@ -41,6 +41,7 @@ from mach_backend.word_export import (
     build_choice_track_plan,
     build_passages_catalog,
     cell_span_value,
+    choose_mcq_columns,
     exam_header_settings,
     export_docx,
     export_inputs,
@@ -1256,6 +1257,59 @@ def _exam_header_html(exam, teacher, header_config=None):
     return block + f'<p class="{role}">{plain(recipient_line(teacher))}</p>'
 
 
+_LEADING_P_OPEN_RE = re.compile(r"^<p(?:\s[^>]*)?>")
+
+
+def _prepend_html_prefix(prefix_html: str, block_html: str) -> str:
+    """Chèn nhãn in đậm vào đầu đoạn `<p>` đầu tiên thay vì tạo thẻ `<p>` lồng nhau."""
+    if not block_html:
+        return f"<p>{prefix_html.rstrip()}</p>"
+    match = _LEADING_P_OPEN_RE.match(block_html)
+    if match:
+        end = match.end()
+        return block_html[:end] + prefix_html + block_html[end:]
+    return f"<p>{prefix_html.rstrip()}</p>" + block_html
+
+
+def _is_export_question_approved(question: dict[str, Any], exam: dict[str, Any]) -> bool:
+    """Xác định câu hỏi đã duyệt bản hiện tại (kể cả khi đề ở trạng thái Bản duyệt/Bản đã in)."""
+    version = question.get("v")
+    raw_app = question.get("approval")
+    approval: dict[str, Any] = raw_app if isinstance(raw_app, dict) else {}
+    raw_ver = question.get("check")
+    verification: dict[str, Any] = raw_ver if isinstance(raw_ver, dict) else {}
+    if approval.get("status") == "approved" and (
+        version is None or approval.get("version") == version
+    ):
+        return True
+    if verification.get("status") == "approved" and (
+        version is None or verification.get("version") == version
+    ):
+        return True
+    has_stale_approval = (
+        version is not None
+        and isinstance(approval.get("version"), int)
+        and approval.get("version") != version
+    )
+    if has_stale_approval:
+        return False
+    q_status = str(question.get("approvalStatus") or "").strip().casefold()
+    if q_status == "approved":
+        return True
+    if q_status == "rejected":
+        return False
+    if q_status != "draft" and question.get("approved") is True:
+        return True
+    exam_wf = str(exam.get("workflowStatus") or "").strip().casefold()
+    exam_app = str(exam.get("approvalStatus") or "").strip().casefold()
+    exam_draft = str(exam.get("draftStatus") or "").strip().casefold()
+    return (
+        exam_wf in {"approved", "printed"}
+        or exam_app == "approved"
+        or exam_draft in {"approved", "finalized"}
+    )
+
+
 def exam_html(
     exam,
     teacher,
@@ -1353,8 +1407,17 @@ def exam_html(
             + figures.pop(0)["svg"]
             + f"<figcaption>{plain(chart_caption)}</figcaption></figure></section>"
         )
-    layout = exam.get("layout") or {}
-    mcq_two_cols = layout.get("mcqColumns") == 2
+    raw_layout = exam.get("layout")
+    layout: dict[str, Any] = raw_layout if isinstance(raw_layout, dict) else {}
+    raw_mcq_cols = layout.get("mcqColumns")
+    mcq_columns = 4 if raw_mcq_cols == 4 else (2 if raw_mcq_cols == 2 else 1)
+    raw_mcq_layout = str(layout.get("mcqLayout") or "").strip().lower()
+    if raw_mcq_layout in {"fixed", "auto", "single"}:
+        mcq_layout = raw_mcq_layout
+    elif raw_mcq_cols in {1, 2, 4}:
+        mcq_layout = "fixed"
+    else:
+        mcq_layout = "single" if presenting else "auto"
     if presenting and has_reference:
         body += "</div>"
     rendered_passages: set[str] = set()
@@ -1471,8 +1534,9 @@ def exam_html(
             if uses_table(q):
                 slide_attr += " data-uses-linked-data"
         q_prefix = "Bài" if q_type == "essay" else "Câu"
-        body += f"<section{page_class}{slide_attr}><b>{q_prefix} {i + 1}{score}.</b> " + field(
-            q.get("stem"), q.get("richDoc"), q.get("runs")
+        stem_html = field(q.get("stem"), q.get("richDoc"), q.get("runs"))
+        body += f"<section{page_class}{slide_attr}>" + _prepend_html_prefix(
+            f"<b>{q_prefix} {i + 1}{score}.</b> ", stem_html
         )
         if q.get("audio"):
             body += _audio_html(
@@ -1527,11 +1591,17 @@ def exam_html(
             docs = q.get("optionDocs") or []
             q_type_opt = q_type
             list_type = "a" if q_type_opt == "truefalse" else "A"
-            opt_class = (
-                ' class="mcq-cols-2"'
-                if mcq_two_cols and q_type_opt == "mcq" and len(q["options"]) == 4
-                else ""
+            mcq_cols = (
+                choose_mcq_columns(
+                    q["options"],
+                    docs,
+                    mcq_layout=mcq_layout,
+                    mcq_columns=mcq_columns,
+                )
+                if q_type_opt == "mcq" and len(q["options"]) == 4
+                else 1
             )
+            opt_class = f' class="mcq-cols-{mcq_cols}"' if mcq_cols in {2, 4} else ""
             body += (
                 f'<ol type="{list_type}"{opt_class}>'
                 + "".join(
@@ -1558,17 +1628,19 @@ def exam_html(
             ]
             show_short = sol_mode != "steps" or not raw_steps
             show_steps = sol_mode in {"both", "steps"} and bool(raw_steps)
-            body += (
-                "<p><b>"
-                + ("Lời giải tham khảo" if q_type == "essay" else "Đáp án " + inline_html(label))
-                + ".</b>"
-                + (
-                    (" " + field(q.get("explanation"), q.get("explanationDoc")))
-                    if show_short
-                    else ""
-                )
-                + "</p>"
+            answer_head = (
+                "<b>Lời giải tham khảo.</b>"
+                if q_type == "essay"
+                else "<b>Đáp án " + inline_html(label) + ".</b>"
             )
+            if show_short:
+                expl_html = field(q.get("explanation"), q.get("explanationDoc"))
+                body += _prepend_html_prefix(
+                    answer_head + (" " if expl_html else ""),
+                    expl_html,
+                )
+            else:
+                body += f"<p>{answer_head}</p>"
             if show_steps:
                 body += (
                     '<div class="solution-steps-box"><p><b>Giải từng bước:</b></p><ol>'
@@ -1669,14 +1741,7 @@ def exam_html(
                     f'<div class="independent-check is-{ind_verdict}" '
                     f'data-independent-verdict="{ind_verdict}">' + "".join(ind_parts) + "</div>"
                 )
-            approval, verification = q.get("approval") or {}, q.get("check") or {}
-            approved = q.get("v") is not None and (
-                (approval.get("version") == q["v"] and approval.get("status") == "approved")
-                or (
-                    verification.get("version") == q["v"]
-                    and verification.get("status") == "approved"
-                )
-            )
+            approved = _is_export_question_approved(q, exam)
             body += (
                 "<small>"
                 + (
@@ -1794,7 +1859,10 @@ def exam_html(
         + "<style>"
         f'body{{font:{size}pt "{font}",serif;{line_height_css}'
         "max-width:760px;margin:30px auto;color:#111}"
-        "h1{font-size:18pt;text-align:center}section{margin:20px 0}"
+        "h1{font-size:18pt;text-align:center}section{margin:7pt 0}"
+        "section p{margin:2pt 0}ol,ul{margin:2.5pt 0;padding-left:24px}li{margin:1pt 0}"
+        "section>small{display:block;margin-top:1pt;font-size:9.5pt;"
+        "line-height:1.25;color:#555;break-before:avoid}"
         ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid;break-after:avoid}"
         ".exam-header p{margin:0 0 4pt;line-height:1.15}"
         f".exam-header .exam-title{{font-size:{title_size:g}pt;line-height:1.2;font-weight:700;"
@@ -1810,8 +1878,12 @@ def exam_html(
         "margin:8pt 0;break-inside:avoid;"
         "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
         ".exam-instructions{margin:8pt 0;line-height:1.35}"
-        "section>b{display:block;break-after:avoid}"
-        ".mcq-cols-2{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;padding-left:20px}"
+        "section>p:first-child{break-after:avoid}"
+        ".mcq-cols-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));"
+        "gap:2pt 28px;padding-left:28px}"
+        ".mcq-cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
+        "gap:2pt 28px;padding-left:28px}"
+        "ol.mcq-cols-2 li,ol.mcq-cols-4 li{min-width:0;padding-right:4px}"
         ".watermark-img{position:fixed;inset:0;display:flex;align-items:center;"
         "justify-content:center;pointer-events:none;z-index:-1;opacity:0.12}"
         ".watermark-img img{max-width:65%;max-height:65%;object-fit:contain}"
@@ -1860,8 +1932,9 @@ def exam_html(
         + " ".join(f"{m:g}mm" for m in page_margins)
         + "}"
         ".page-break{break-before:page}"
-        "@media print{body{margin:0;max-width:none}section,ol,ul{break-inside:avoid}"
-        ".passage{break-inside:avoid;break-after:avoid}.rubric-title{break-after:avoid}}"
+        "@media print{body{margin:0;max-width:none}"
+        + ("ol,ul{break-inside:avoid}" if teacher else "section,ol,ul{break-inside:avoid}")
+        + ".passage{break-inside:avoid;break-after:avoid}.rubric-title{break-after:avoid}}"
         + (
             ".draft-banner{border:2px solid #b45309;background:#fffbeb;color:#78350f;"
             "padding:10px 14px;margin:12px 0;border-radius:6px}"

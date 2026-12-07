@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -103,14 +104,24 @@ def _validate_grade_int(value: Any) -> Any:
     return value
 
 
+_INVISIBLE_META_RE = re.compile(r"[\x00-\x1f\x7f\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff]")
+_INVISIBLE_EXCERPT_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff]"
+)
+
+
 def _normalize_metadata(value: str) -> str:
-    """Chuẩn hóa NFC và cắt khoảng trắng hai đầu cho trường metadata."""
-    return unicodedata.normalize("NFC", value).strip()
+    """Chuẩn hóa NFC, loại bỏ ký tự vô hình/điều khiển và cắt khoảng trắng hai đầu."""
+    cleaned = _INVISIBLE_META_RE.sub("", unicodedata.normalize("NFC", value))
+    return cleaned.strip()
 
 
 def _clean_metadata_field(value: str, field_name: str | None) -> str:
     """Làm sạch chuỗi metadata và chặn giá trị rỗng cho trường bắt buộc."""
-    cleaned = _normalize_metadata(value)
+    if field_name in {"license_note"}:
+        cleaned = _INVISIBLE_EXCERPT_RE.sub("", unicodedata.normalize("NFC", value)).strip()
+    else:
+        cleaned = _normalize_metadata(value)
     if field_name in {"subject", "title"} and not cleaned:
         raise ValueError(f"Trường '{field_name}' không được để trống.")
     return cleaned
@@ -126,7 +137,8 @@ def _source_not_found() -> CurriculumSourceError:
 
 def _normalize_search(value: str) -> str:
     """Chuẩn hóa tiếng Việt không dấu, gấp chữ và quy đồng i/y khi tìm kiếm."""
-    return normalize_vi_search(value)
+    cleaned = _INVISIBLE_META_RE.sub("", str(value or ""))
+    return normalize_vi_search(cleaned)
 
 
 def compute_source_sha256(payload: Mapping[str, Any]) -> str:
@@ -200,6 +212,24 @@ class CurriculumSourceCreate(BaseModel):
     @classmethod
     def normalize_excerpt_nfc(cls, value: Any) -> Any:
         if isinstance(value, str):
+            return _INVISIBLE_EXCERPT_RE.sub("", unicodedata.normalize("NFC", value))
+        return value
+
+    @field_validator(
+        "subject",
+        "series",
+        "volume",
+        "chapter",
+        "lesson",
+        "title",
+        "license_note",
+        "source_origin",
+        "locator",
+        mode="before",
+    )
+    @classmethod
+    def pre_normalize_metadata_nfc(cls, value: Any) -> Any:
+        if isinstance(value, str):
             return unicodedata.normalize("NFC", value)
         return value
 
@@ -267,6 +297,24 @@ class CurriculumSourceUpdate(BaseModel):
     @field_validator("content_excerpt", mode="before")
     @classmethod
     def normalize_excerpt_nfc(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return _INVISIBLE_EXCERPT_RE.sub("", unicodedata.normalize("NFC", value))
+        return value
+
+    @field_validator(
+        "subject",
+        "series",
+        "volume",
+        "chapter",
+        "lesson",
+        "title",
+        "license_note",
+        "source_origin",
+        "locator",
+        mode="before",
+    )
+    @classmethod
+    def pre_normalize_metadata_nfc(cls, value: Any) -> Any:
         if isinstance(value, str):
             return unicodedata.normalize("NFC", value)
         return value
@@ -397,10 +445,15 @@ def _matches_if_match(expected: str, current_updated_at: int) -> bool:
     return False
 
 
-def read_usable_curriculum_source(db: sqlite3.Connection, owner_id: str, source_id: str):
-    row = db.execute(
-        _SELECT_SQL + " WHERE id = ? AND owner_id = ?", (source_id, owner_id)
-    ).fetchone()
+def read_usable_curriculum_source(db: sqlite3.Connection | None, owner_id: str, source_id: str):
+    if db is None:
+        raise _source_not_found()
+    try:
+        row = db.execute(
+            _SELECT_SQL + " WHERE id = ? AND owner_id = ?", (source_id, owner_id)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        row = None
     if row is None:
         raise _source_not_found()
     record = _row_to_record(row)
