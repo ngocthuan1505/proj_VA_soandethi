@@ -1074,9 +1074,7 @@ def install_scoped_patch(
                                     "blockId": q["blockIds"][field],
                                 }
                                 for qid, q in selected.items()
-                                for field in FIELDS_BY_TYPE[
-                                    normalize_question_type(q.get("type"))
-                                ]
+                                for field in FIELDS_BY_TYPE[normalize_question_type(q.get("type"))]
                                 if field in (q.get("blockIds") or {})
                             ]
                             draft = await ask(

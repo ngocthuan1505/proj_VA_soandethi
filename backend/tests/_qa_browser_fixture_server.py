@@ -521,9 +521,7 @@ def build_agent_call(state: FixtureState):
                 if has_sources and isinstance(source_list[0], dict)
                 else 0
             )
-            is_mixed_batch = any(
-                str(slot.get("type") or "mcq").lower() != "mcq" for slot in slots
-            )
+            is_mixed_batch = any(str(slot.get("type") or "mcq").lower() != "mcq" for slot in slots)
             q_list = []
             for i, slot in enumerate(slots):
                 s_type = str(slot.get("type") or "mcq").lower()
@@ -598,9 +596,7 @@ def build_agent_call(state: FixtureState):
                 ord_val = int(q.get("ordinal", 0))
                 q_type = str(q.get("type") or "mcq").lower()
                 lvl_raw = (
-                    state.last_slots[ord_val].get("level")
-                    if ord_val < len(state.last_slots)
-                    else 0
+                    state.last_slots[ord_val].get("level") if ord_val < len(state.last_slots) else 0
                 )
                 lvl_idx = int(lvl_raw) if isinstance(lvl_raw, (int, float)) else 0
                 lvl_name = level_names[max(0, min(3, lvl_idx))]
