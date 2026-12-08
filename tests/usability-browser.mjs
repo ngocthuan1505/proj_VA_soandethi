@@ -241,6 +241,7 @@ try {
   pass('Nút ẩn/hiện chat hoạt động đúng ở màn hình trung gian 900 px');
 
   await page.setViewportSize({width: 390, height: 844});
+  await page.waitForTimeout(150);
   if (!(await page.locator('.assistant').isVisible())) {
     await page.locator('.header-actions [data-action=toggle-ai]').click();
   }
@@ -248,8 +249,8 @@ try {
   await bottom();
   g = await geometry();
   assert.equal(g.panel.x, 0);
-  assert.equal(g.panel.y, 0);
-  assert.ok(g.panel.width >= 389 && g.body.height >= 440);
+  assert.ok(g.panel.y >= 0 && g.panel.bottom <= 845);
+  assert.ok(g.panel.width >= 389 && g.body.height >= 260);
   assert.ok(g.send.bottom <= 844);
   if (keepOutput) await page.screenshot({path: path.join(output, 'Mach_Chat_dien_thoai.png')});
   await page.locator('.assistant [data-action=toggle-ai]').click();

@@ -295,7 +295,8 @@ try {
   log('Contract UI sửa qua chat FastAPI: diff, cập nhật câu chọn và tách bộ giải mù');
 
   await page.setViewportSize({width: 390, height: 844});
-  if (!(await page.locator('aside.assistant.open').count())) {
+  await page.waitForTimeout(150);
+  if (!(await page.locator('aside.assistant').isVisible())) {
     await act('toggle-ai').click();
   }
   assert.ok(await page.locator('aside.assistant').isVisible());
