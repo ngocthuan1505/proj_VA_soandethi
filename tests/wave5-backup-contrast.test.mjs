@@ -1,3 +1,4 @@
+import {openWorkspaceFileMenu} from './open-workspace-file-menu.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -315,10 +316,10 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   });
 
   await page.locator('[data-action="library"]').first().click();
-  await page.locator('#dialog .wb-library-backup summary').click();
+  await openWorkspaceFileMenu(page);
   const [download200]=await Promise.all([
    page.waitForEvent('download'),
-   page.locator('#dialog [data-action="backup"]').click(),
+   page.locator('.floating-panel [data-action="backup-local"]').click(),
   ]);
   const downloaded200=JSON.parse(await readFile(await download200.path(),'utf8'));
   assert.equal(downloaded200.format,'tro-ly-soan-de');
@@ -336,9 +337,10 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
    await route.fulfill({status:404,contentType:'application/json; charset=utf-8',body:JSON.stringify({detail:'Not Found'})});
   });
   await page.waitForTimeout(1400);
+  await openWorkspaceFileMenu(page);
   const [download404]=await Promise.all([
    page.waitForEvent('download'),
-   page.locator('#dialog [data-action="backup"]').click(),
+   page.locator('.floating-panel [data-action="backup-local"]').click(),
   ]);
   const downloaded404=JSON.parse(await readFile(await download404.path(),'utf8'));
   assert.equal(downloaded404.format,'tro-ly-soan-de');
@@ -440,10 +442,10 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
 
   await page.waitForTimeout(1400);
   await page.locator('[data-action="library"]').first().click();
-  await page.locator('#dialog .wb-library-backup summary').click();
+  await openWorkspaceFileMenu(page);
   const [downloadReal]=await Promise.all([
    page.waitForEvent('download'),
-   page.locator('#dialog [data-action="backup"]').click(),
+   page.locator('.floating-panel [data-action="backup-local"]').click(),
   ]);
   const downloadedReal=JSON.parse(await readFile(await downloadReal.path(),'utf8'));
   assert.equal(downloadedReal.studioArtifacts.length,2);

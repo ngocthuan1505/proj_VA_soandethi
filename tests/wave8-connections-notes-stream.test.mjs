@@ -1,3 +1,4 @@
+import {openWorkspaceFileMenu} from './open-workspace-file-menu.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -665,10 +666,10 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await noteEditorBody.click();
     await page.keyboard.type(' Lưu kịp trước khi backup.');
     await page.locator('button[data-action="library"]').first().click();
-    await page.locator('.wb-library-backup summary').waitFor({state: 'visible'});
-    await page.locator('.wb-library-backup summary').click();
+    
+    await openWorkspaceFileMenu(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#dialog [data-action="backup"]').click();
+    await page.locator('.floating-panel [data-action="backup-local"]').click();
     const download = await downloadPromise;
     const dlPath = await download.path();
     const backupJson = JSON.parse(fs.readFileSync(dlPath, 'utf8'));

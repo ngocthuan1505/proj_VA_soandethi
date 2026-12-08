@@ -106,6 +106,17 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     await page.locator('.paper .school-column').waitFor({state: 'visible'});
     assert.equal(await page.locator('.paper .school-column').count(), 1);
 
+    // Ẩn tiêu đề phải về Mặc định, giữ nguyên các panel ngoài tờ giấy.
+    await page.evaluate(() => {
+      window.__presetPanels = [document.querySelector('header.top'), document.querySelector('.sidebar'), document.querySelector('aside.assistant'), document.querySelector('.editor-toolbar')];
+    });
+    await page.locator('.paper [data-action="toggle-web-admin-header"]').click();
+    assert.equal(await page.locator('.paper .school-column').count(), 0);
+    assert.equal(await page.locator('.paper-preset-chip.is-active').getAttribute('data-preset'), 'classic');
+    assert.ok(await page.evaluate(() => window.__presetPanels.every(node => node?.isConnected)));
+    await page.locator('.paper-preset-chip[data-preset="bgd_thpt_2025"]').click();
+    assert.ok(await page.evaluate(() => window.__presetPanels.every(node => node?.isConnected)));
+
     // Nhập trực tiếp Tổ chuyên môn, Kỳ thi, Năm học, Mã đề trên tờ đề
     await page.locator('.paper [data-exam-field="teacherTeam"]').fill('TỔ TOÁN - TIN');
     await page.locator('.paper [data-exam-field="teacherTeam"]').dispatchEvent('change');
