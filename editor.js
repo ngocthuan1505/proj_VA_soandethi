@@ -234,31 +234,7 @@ export function pendingRichPreviewHTML(q,field,index,text=''){
  if(field==='stem'&&Array.isArray(q.runs)&&q.runs.length&&q.runs.map(r=>r.text).join('')===text)return runsHTML(q.runs);
  return richTextHTML(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text||'');
 }
-let idleMountHandle=0;
-function cancelIdleMount(){
- if(!idleMountHandle)return;
- if(typeof cancelIdleCallback==='function')cancelIdleCallback(idleMountHandle);
- else clearTimeout(idleMountHandle);
- idleMountHandle=0;
-}
-function scheduleIdleStems(queue){
- cancelIdleMount();
- if(!queue.length)return;
- const step=deadline=>{
-  idleMountHandle=0;
-  let mounted=0;
-  while(queue.length&&mounted<2&&(!deadline||deadline.timeRemaining()>6)){
-   const node=queue.shift();
-   if(!node?.isConnected||node.dataset.editorMounted)continue;
-   observer?.unobserve?.(node);
-   createEditor(node);
-   mounted++;
-  }
-  if(queue.length)scheduleIdleStems(queue);
- };
- idleMountHandle=typeof requestIdleCallback==='function'?requestIdleCallback(step,{timeout:350}):setTimeout(()=>step(null),32);
-}
-export function mountEditor(context){documentSelection=false;ctx=context;cancelIdleMount();initPaperFlow({ctx,editors,createEditor,flush,clearTimers,dirty,richPlain,textToRich,assignIds,touch,check,schedulePagesImmediate:()=>schedulePages()});for(const [key,editor]of editors)if(!editor.options.element.isConnected){editor.destroy();editors.delete(key);}observer?.disconnect();observer=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);createEditor(e.target);}},{root:document.querySelector('.paper-scroll'),rootMargin:'450px'});const selectedId=ctx?.getSelected?.()||null;let stemCount=0;const deferredStems=[];document.querySelectorAll('textarea.stem,textarea.rich-field').forEach(textarea=>{const q=ctx.qget(textarea.dataset.id);if(!q)return;const container=document.createElement('div'),field=textarea.dataset.richField||'stem',index=textarea.dataset.richIndex||'0';const eagerStem=field==='stem'&&(stemCount<4||q.id===selectedId);if(field==='stem')stemCount++;container.className=field==='stem'?(eagerStem?'stem-editor':'stem-editor rich-pending'):'rich-field-editor rich-pending';const ph=textarea.getAttribute('placeholder')||textarea.dataset.placeholder||'';Object.assign(container.dataset,{richId:q.id,richField:field,richIndex:index,editorKey:field==='stem'?q.id:q.id+':'+field+':'+index,...(field==='solutionSteps'?{initialText:textarea.value}:{}),...(ph?{placeholder:ph}:{})});container.setAttribute('role','textbox');container.setAttribute('aria-label',textarea.getAttribute('aria-label'));container.setAttribute('aria-multiline','true');container.innerHTML=pendingRichPreviewHTML(q,field,Number(index),textarea.value||'');textarea.replaceWith(container);if(eagerStem)createEditor(container);else{observer.observe(container);container.addEventListener('pointerdown',event=>mountPendingAtPointer(container,event));if(field==='stem')deferredStems.push(container);}});if(deferredStems.length)scheduleIdleStems(deferredStems);}
+export function mountEditor(context){documentSelection=false;ctx=context;initPaperFlow({ctx,editors,createEditor,flush,clearTimers,dirty,richPlain,textToRich,assignIds,touch,check,schedulePagesImmediate:()=>schedulePages()});for(const [key,editor]of editors)if(!editor.options.element.isConnected){editor.destroy();editors.delete(key);}observer?.disconnect();observer=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);createEditor(e.target);}},{root:document.querySelector('.paper-scroll'),rootMargin:'450px'});const selectedId=ctx?.getSelected?.()||null;let stemCount=0;document.querySelectorAll('textarea.stem,textarea.rich-field').forEach(textarea=>{const q=ctx.qget(textarea.dataset.id);if(!q)return;const container=document.createElement('div'),field=textarea.dataset.richField||'stem',index=textarea.dataset.richIndex||'0';const eagerStem=field==='stem'&&(stemCount<4||q.id===selectedId);if(field==='stem')stemCount++;container.className=field==='stem'?(eagerStem?'stem-editor':'stem-editor rich-pending'):'rich-field-editor rich-pending';const ph=textarea.getAttribute('placeholder')||textarea.dataset.placeholder||'';Object.assign(container.dataset,{richId:q.id,richField:field,richIndex:index,editorKey:field==='stem'?q.id:q.id+':'+field+':'+index,...(field==='solutionSteps'?{initialText:textarea.value}:{}),...(ph?{placeholder:ph}:{})});container.setAttribute('role','textbox');container.setAttribute('aria-label',textarea.getAttribute('aria-label'));container.setAttribute('aria-multiline','true');container.innerHTML=pendingRichPreviewHTML(q,field,Number(index),textarea.value||'');textarea.replaceWith(container);if(eagerStem)createEditor(container);else{observer.observe(container);container.addEventListener('pointerdown',event=>mountPendingAtPointer(container,event));}});}
 export function openRichEditorField(qid,field='explanation'){
  if(!qid||typeof document==='undefined')return false;
  const node=document.querySelector(`.paper [data-rich-id="${CSS.escape(String(qid))}"][data-rich-field="${CSS.escape(String(field))}"]`);

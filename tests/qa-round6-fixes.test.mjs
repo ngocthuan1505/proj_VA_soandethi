@@ -205,18 +205,10 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    // 5b. Kho đề: giữ collapsed mặc định và đổi nhãn <summary>
+    // 5b. Kho đề không còn vùng Sao lưu & khôi phục ở đáy.
     await page.locator('header.top [data-action="library"]').click();
-    await page.locator('#dialog .wb-library-backup').waitFor({state: 'visible'});
-    const backupState = await page.evaluate(() => {
-      const det = document.querySelector('#dialog .wb-library-backup');
-      return {
-        open: Boolean(det?.open),
-        summary: det?.querySelector('summary')?.textContent?.trim() || '',
-      };
-    });
-    assert.equal(backupState.open, false);
-    assert.equal(backupState.summary, 'Sao lưu & khôi phục (.json)');
+    await page.locator('#dialog .wb-library').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#dialog .wb-library-backup').count(), 0);
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     });

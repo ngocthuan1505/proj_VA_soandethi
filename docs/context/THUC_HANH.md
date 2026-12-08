@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 08/12/2026 — Thu gọn trạng thái quyền nguồn trong chat
+
+- Bỏ hai checkbox Khóa nguồn/Dùng tài liệu ngoài thay SGK khỏi ô nhập chat. Các cài đặt nguồn trong cửa sổ quản lý nguồn vẫn sử dụng luồng hiện có.
+- Trạng thái đã cấp quyền dùng `details` mặc định đóng, chỉ chiếm một dòng; mở ra để xem số nguồn và Thu hồi. Sau xác nhận cấp quyền, dòng này tự thu gọn; không thay đổi cơ chế xin quyền gửi tài liệu.
+- Chrome `chat-composer-recovery.test.mjs` đạt: không còn nhóm checkbox, cấp quyền -> thu gọn <=36px -> mở/thu hồi, giữ nội dung đang nhập, đồng bộ bộ đếm nguồn và hàng nút desktop/mobile. Cú pháp JS và kiểm tra CSS đạt.
+
 ### 07/12/2026 — Unslop hai cụm thao tác giải đề và nhập chat
 
 - Chế độ polish theo phong cách xanh hiện tại: thanh giải chi tiết tách tiêu đề/số câu, nút “Giải N câu”, bám kích thước tờ giấy qua biến giao diện `--paper-visible-width`; hỗ trợ khổ giấy/thu phóng mà không đổi dữ liệu đề.
@@ -2928,3 +2934,22 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
   - Đóng gói **`SoanDeThi-UngVien-86.zip`** (`312` tệp nguồn / `313` entry, `3.819.898 B`, SHA-256 `4162212b80b1f844226c31492db9bb6fb2ffb732d074e1d2e28aea0bd8c8b647`, `0` tệp cấm) chạy sạch không `node`/`npm` đạt `CLEAN_ZIP_86_SMOKE: PASS`.
 - **Phần giữ nguyên trạng thái mở:** khảo sát/phỏng vấn giáo viên thật ngoài Workshop (`CT06-GV` / `CT-01` Issue `#31`), đo AI live `22` câu `M06` trên mạng trường học/4G (`BE07`), thẩm định sư phạm `LOP01–LOP12` đa môn và vận hành GreenNode (`@ngocthuan1505`).
 
+
+
+### 08/12/2026 — Bỏ gợi ý nhỏ trong ô chat, sửa nhãn điều khiển
+- `workbench.js`: không tạo lại các nút gợi ý nhanh trong ô nhập khi đổi câu; giữ ngữ cảnh đang chọn và các gợi ý trong thân chat.
+- `assets/editor-polish.css`: giữ nhãn Mẫu lệnh và đầy đủ tên mức thời gian; panel rất hẹp đưa Mẫu lệnh lên hàng riêng để tránh tràn. Giữ nút chọn chương SGK, micro và gửi.
+- Bằng chứng: `node --check workbench.js` đạt; Chrome fixture `node --test --test-timeout=90000 tests/chat-composer-recovery.test.mjs` đạt 1/1, ở viewport 1440, 1280, 390; xác minh không còn nút quick-chip, nhãn nằm trọn trong nút, mở mẫu lệnh/SGK, đồng bộ số nguồn và thu gọn quyền gửi nguồn. Không gọi AI thật; chưa chạy lại toàn bộ CI.
+
+### 08/12/2026 — Trạng thái và render nút thể thức đề
+- Khi ẩn tiêu đề hành chính, áp dụng bố cục Mặc định (`classic`) để nút mẫu và tờ đề đồng nhất; giữ các thông tin trường/kỳ thi đã nhập.
+- Chọn thể thức/ẩn hiện tiêu đề chỉ thay tờ giấy, tái gắn editor, công thức và phân trang bằng luồng hiện có; không dựng lại header, sidebar, chat, toolbar. Bỏ qua commit/render khi chọn mẫu không làm thay đổi layout. Giữ undo/redo, lưu dữ liệu và vị trí cuộn.
+- Bằng chứng: `node --check app.js` và bộ `tests/wave16-school-header-and-preview.test.mjs` đạt 2/2 (unit + Chrome fixture), gồm xác minh về Mặc định khi ẩn và giữ nguyên DOM của bốn panel. Chưa đo thời gian trên dữ liệu giáo viên thực, chưa chạy toàn bộ CI.
+
+### 08/12/2026 — Tối ưu phản hồi tương tác và lưu theo lô
+- `app.js`: chọn câu chỉ cập nhật các mục đang/được chọn, phát một sự kiện thay vì hai; bỏ đồng bộ lại toàn bộ câu khi chỉ điều hướng. Chuyển Mục lục/Mẫu đề chỉ cập nhật vùng sidebar. Đo vị trí và cuộn tới câu sau khung hình thay vì ép tính bố cục ngay trong click; gộp lượt cuộn liên tiếp.
+- Gom các thay đổi dữ liệu trong cửa sổ 160 ms trước khi lưu; dùng chung promise cho các lượt chờ, giải quyết promise cũ khi lưu ngay. Giữ cảnh báo rời trang khi còn lượt lưu hẹn giờ, trạng thái lỗi và bảo vệ xung đột.
+- `workbench.js`: nhớ HTML nội dung tin nhắn theo đối tượng + text + role (tự mất cache khi đối tượng được giải phóng); không dựng lại Markdown/LaTeX không đổi; lấy chỉ mục tin nhắn bằng Map thay cho tìm lại từng phần tử.
+- `editor.js`: bỏ khởi tạo nền editor cho toàn bộ câu ngoài màn hình; giữ bản xem trước, IntersectionObserver và mở editor khi bấm. Luồng định dạng toàn đề vẫn xử lý cả trường chưa mở. `assets/editor-tools.js`: gom phép đo cuộn thước theo khung hình, bỏ đo khi không có tràn ngang.
+- Bằng chứng: 17/17 unit về typography, nguồn/trích dẫn và tiến trình AI đạt. 4/4 ca ở ba tệp `ui-response`, `chat-composer-recovery`, `wave16-school-header-and-preview` đạt; fixture 60 câu/30 tin nhắn xác minh giữ panel + draft, không mở 60 editor, 11 lần chọn nguồn chỉ lưu tối đa 2 lượt và giữ đúng sau reload. Kiểm tra cú pháp và diff đạt.
+- Đo chẩn đoán trên cùng fixture: trước khi hoãn phép đo bố cục, xử lý sự kiện chọn câu khoảng 264–348 ms; lượt kiểm cuối khoảng 6–10 ms. Đây là thời gian xử lý sự kiện, không phải toàn bộ render: mốc hai khung hình vẫn khoảng 351–1246 ms trên môi trường chạy; chưa khẳng định mọi nút hoặc dữ liệu thật đều đạt dưới 100 ms. Chưa chạy toàn bộ CI hoặc AI thật.
