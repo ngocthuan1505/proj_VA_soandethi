@@ -170,3 +170,61 @@ def test_stream_timeout_reaps_process_and_reports_provider_timeout(monkeypatch, 
 
     assert error.value.code == "provider_timeout"
     assert processes[0].returncode is not None
+
+
+def test_agy_quota_failover_uses_backup_profile_and_cross_family_model(monkeypatch, tmp_path):
+    monkeypatch.setattr("mach_backend.agy_cli_model.detect_agy_cli", lambda _: "agy.exe")
+    backup_a = tmp_path / "profile-backup-a"
+    backup_a.mkdir()
+    missing_profile = tmp_path / "does-not-exist"
+    monkeypatch.setenv("AGY_BACKUP_PROFILES", f"{missing_profile};{backup_a};{backup_a}")
+
+    seen_calls: list[tuple[str | None, str | None]] = []
+
+    def backup_succeeds_runner(cmd, **kwargs):
+        model_used = cmd[cmd.index("--model") + 1] if "--model" in cmd else None
+        home_used = kwargs.get("env", {}).get("USERPROFILE")
+        seen_calls.append((model_used, home_used))
+        if len(seen_calls) == 1:
+            raise subprocess.CalledProcessError(1, cmd, output=b"", stderr=b"HTTP 429 quota")
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"response": "Backup OK"}).encode())
+
+    model = AgyCliModel(log=None, runner=backup_succeeds_runner, model="gemini-4-hydrogen-medium")
+    assert model.backup_profiles == (str(backup_a.resolve()),)
+    res = asyncio.run(model("chat", {"messages": [{"role": "user", "content": "Test"}]}))
+    assert res["content"] == "Backup OK"
+    assert len(seen_calls) == 2
+    assert seen_calls[1] == ("gemini-4-hydrogen-medium", str(backup_a.resolve()))
+
+    # Khi hồ sơ chính lẫn dự phòng cùng hết quota Gemini -> tự đổi sang claude-sonnet-5-5-low
+    monkeypatch.delenv("AGY_BACKUP_PROFILES", raising=False)
+    cross_models: list[str | None] = []
+
+    def cross_model_runner(cmd, **_kwargs):
+        chosen = cmd[cmd.index("--model") + 1] if "--model" in cmd else None
+        cross_models.append(chosen)
+        if chosen == "gemini-4-hydrogen-medium":
+            raise subprocess.CalledProcessError(1, cmd, output=b"", stderr=b"RESOURCE_EXHAUSTED")
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"response": "Claude OK"}).encode())
+
+    model_cross = AgyCliModel(log=None, runner=cross_model_runner, model="gemini-4-hydrogen-medium")
+    res_cross = asyncio.run(
+        model_cross("chat", {"messages": [{"role": "user", "content": "Test"}]})
+    )
+    assert res_cross["content"] == "Claude OK"
+    assert res_cross["model"] == "claude-sonnet-5-5-low"
+    assert cross_models == ["gemini-4-hydrogen-medium", "claude-sonnet-5-5-low"]
+
+    # Lỗi auth không được nhảy sang model dự phòng
+    auth_calls = 0
+
+    def auth_fail_runner(cmd, **_kwargs):
+        nonlocal auth_calls
+        auth_calls += 1
+        raise subprocess.CalledProcessError(1, cmd, output=b"", stderr=b"HTTP 401 unauthorized")
+
+    model_auth = AgyCliModel(log=None, runner=auth_fail_runner, model="gemini-4-hydrogen-medium")
+    with pytest.raises(AIError) as auth_err:
+        asyncio.run(model_auth("chat", {"messages": [{"role": "user", "content": "Test"}]}))
+    assert auth_err.value.code == "provider_auth"
+    assert auth_calls == 1

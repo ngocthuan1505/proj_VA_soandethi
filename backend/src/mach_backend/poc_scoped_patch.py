@@ -1066,29 +1066,58 @@ def install_scoped_patch(
                     try:
                         candidates = validate_draft(request, selected, draft)
                     except AIError as draft_err:
-                        if fixture_call is not None or draft_err.code != "invalid_result":
+                        if draft_err.code == "invalid_scope":
+                            allowed_block_ids = [
+                                {
+                                    "questionId": qid,
+                                    "field": field,
+                                    "blockId": q["blockIds"][field],
+                                }
+                                for qid, q in selected.items()
+                                for field in FIELDS_BY_TYPE[normalize_question_type(q.get("type"))]
+                                if field in (q.get("blockIds") or {})
+                            ]
+                            draft = await ask(
+                                "scoped_patch_repair",
+                                Draft,
+                                patch_instruction
+                                + " BỔ SUNG SỬA LỖI PHẠM VI: Lượt trước có blockId ngoài vùng chọn "
+                                "hoặc sửa lặp khối. Chỉ dùng đúng các blockId liệt kê trong "
+                                "allowedBlockIds.",
+                                {
+                                    **patch_data,
+                                    "previousDraft": draft.model_dump(),
+                                    "validationError": str(draft_err),
+                                    "allowedBlockIds": allowed_block_ids,
+                                },
+                                router_task=M10_SCOPED_PATCH,
+                            )
+                            patch_generator_family = last_provider_family
+                            candidates = validate_draft(request, selected, draft)
+                        elif fixture_call is None and draft_err.code == "invalid_result":
+                            missing_deps = _missing_dependent_blocks(selected, draft)
+                            if not missing_deps:
+                                raise
+                            draft = await ask(
+                                "scoped_patch_repair",
+                                Draft,
+                                patch_instruction
+                                + " BỔ SUNG SỬA LỖI: Lượt trước bị từ chối vì thiếu khối phụ thuộc "
+                                "trong edits. Trả lại ĐẦY ĐỦ các phần tử {op:'replace', blockId, "
+                                "content} gồm cả phần đã sửa và toàn bộ blockId liệt kê trong "
+                                "missingDependentBlocks.",
+                                {
+                                    **patch_data,
+                                    "previousDraft": draft.model_dump(),
+                                    "validationError": str(draft_err),
+                                    "missingDependentBlocks": missing_deps,
+                                },
+                                router_task=M10_SCOPED_PATCH,
+                            )
+                            patch_generator_family = last_provider_family
+                            candidates = validate_draft(request, selected, draft)
+                        else:
                             raise
-                        missing_deps = _missing_dependent_blocks(selected, draft)
-                        if not missing_deps:
-                            raise
-                        draft = await ask(
-                            "scoped_patch_repair",
-                            Draft,
-                            patch_instruction
-                            + " BỔ SUNG SỬA LỖI: Lượt trước bị từ chối vì thiếu khối phụ thuộc "
-                            "trong edits. Trả lại ĐẦY ĐỦ các phần tử {op:'replace', blockId, "
-                            "content} gồm cả phần đã sửa và toàn bộ blockId liệt kê trong "
-                            "missingDependentBlocks.",
-                            {
-                                **patch_data,
-                                "previousDraft": draft.model_dump(),
-                                "validationError": str(draft_err),
-                                "missingDependentBlocks": missing_deps,
-                            },
-                            router_task=M10_SCOPED_PATCH,
-                        )
-                        patch_generator_family = last_provider_family
-                        candidates = validate_draft(request, selected, draft)
                     questions = list(candidates.values())
                     blind = [
                         {

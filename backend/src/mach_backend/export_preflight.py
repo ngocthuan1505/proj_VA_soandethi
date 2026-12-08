@@ -642,18 +642,43 @@ def _estimate_question_height_mm(
     return round(height, 2)
 
 
-def _is_question_approved(question: dict[str, Any]) -> bool:
-    if question.get("approved") is True:
-        return True
+def _is_question_approved(question: dict[str, Any], exam: dict[str, Any] | None = None) -> bool:
     version = question.get("v")
-    approval = question.get("approval")
-    if isinstance(approval, dict) and approval.get("status") == "approved":
-        if version is None or approval.get("version") == version:
-            return True
-    verification = question.get("check")
-    if isinstance(verification, dict) and verification.get("status") == "approved":
-        if version is None or verification.get("version") == version:
-            return True
+    raw_app = question.get("approval")
+    approval: dict[str, Any] = raw_app if isinstance(raw_app, dict) else {}
+    raw_ver = question.get("check")
+    verification: dict[str, Any] = raw_ver if isinstance(raw_ver, dict) else {}
+    if approval.get("status") == "approved" and (
+        version is None or approval.get("version") == version
+    ):
+        return True
+    if verification.get("status") == "approved" and (
+        version is None or verification.get("version") == version
+    ):
+        return True
+    has_stale_approval = (
+        version is not None
+        and isinstance(approval.get("version"), int)
+        and approval.get("version") != version
+    )
+    if has_stale_approval:
+        return False
+    q_status = str(question.get("approvalStatus") or "").strip().casefold()
+    if q_status == "approved":
+        return True
+    if q_status == "rejected":
+        return False
+    if q_status != "draft" and question.get("approved") is True:
+        return True
+    if isinstance(exam, dict):
+        exam_wf = str(exam.get("workflowStatus") or "").strip().casefold()
+        exam_app = str(exam.get("approvalStatus") or "").strip().casefold()
+        exam_draft = str(exam.get("draftStatus") or "").strip().casefold()
+        return (
+            exam_wf in {"approved", "printed"}
+            or exam_app == "approved"
+            or exam_draft in {"approved", "finalized"}
+        )
     return False
 
 
@@ -2058,7 +2083,7 @@ def audit_export_preflight(
             q_type = "mcq"
 
         # 2b. Kiểm tra trạng thái duyệt giáo viên.
-        if _is_question_approved(q):
+        if _is_question_approved(q, exam):
             approved_count += 1
         else:
             unapproved_count += 1
