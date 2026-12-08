@@ -699,7 +699,9 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('[data-source-search] button[type="submit"]').click();
     await page.locator('[data-cancel-search]').waitFor({state: 'visible'});
     assert.equal((await page.locator('[data-cancel-search]').textContent()).trim(), 'Hủy');
+    const abortedReqPromise = page.waitForEvent('requestfailed', req => req.url().includes('/api/notebook/discover'));
     await page.locator('[data-cancel-search]').click();
+    await abortedReqPromise;
     await page.waitForFunction(() => !document.querySelector('[data-source-search] button[type="submit"]')?.disabled);
     assert.equal(discoverAborted, true);
     await page.unroute('**/api/notebook/discover');
