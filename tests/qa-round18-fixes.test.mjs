@@ -150,12 +150,13 @@ test('Round 18 Unit: buildStudioPrintHTML render KaTeX, escape XSS và chèn sty
 
 test('Round 18 Source: modal xung đột 2 tab dùng nút phụ có viền đồng nhất, không dùng ghost', () => {
   const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-  const conflictBlock = appSrc.match(/case 'save-conflict':\{([\s\S]*?)break;\s*\}/)?.[1] || '';
+  const conflictBlock = appSrc.match(/case 'save-conflict':\s*\{([\s\S]*?)break;\s*\}/)?.[1] || '';
   assert.ok(conflictBlock, 'Phải tìm thấy nhánh save-conflict trong app.js');
-  assert.match(conflictBlock, /button\('save-conflict-resolve','Mở bản đã lưu','','data-mode="remote"'\)/);
-  assert.match(conflictBlock, /button\('save-conflict-resolve','Lưu đè bản đang soạn','','data-mode="keep-exam"'\)/);
-  assert.match(conflictBlock, /button\('save-conflict-resolve','Lưu bản này thành đề riêng','','data-mode="save-as-copy"'\)/);
-  assert.match(conflictBlock, /button\('save-conflict-resolve','Gộp sửa đổi cả 2 cửa sổ','primary','data-mode="merge-exam"'\)/);
+  const compactBlock = conflictBlock.replace(/,\s+/g, ',');
+  assert.match(compactBlock, /button\('save-conflict-resolve','Mở bản đã lưu','','data-mode="remote"'\)/);
+  assert.match(compactBlock, /button\('save-conflict-resolve','Lưu đè bản đang soạn','','data-mode="keep-exam"'\)/);
+  assert.match(compactBlock, /button\('save-conflict-resolve','Lưu bản này thành đề riêng','','data-mode="save-as-copy"'\)/);
+  assert.match(compactBlock, /button\('save-conflict-resolve','Gộp sửa đổi cả 2 cửa sổ','primary','data-mode="merge-exam"'\)/);
   assert.doesNotMatch(conflictBlock, /'ghost'/);
 });
 

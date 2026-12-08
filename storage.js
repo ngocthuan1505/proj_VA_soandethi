@@ -119,7 +119,7 @@ function send(ctx,key,record,saved=Promise.resolve()){
  const operation=ctx.remote.then(async()=>{
   await saved;sameIdentity(ctx);
   if(key==='state')record.base=ctx.revision;
-  const response=await fetch('/api/kv',{method:'PUT',headers:{...workspaceHeaders(ctx),'Content-Type':'application/json',...(key==='state'?{'If-Match':String(record.base)}:{})},body:JSON.stringify({key,value:record.value})});
+  const response=await fetch('/api/kv',{method:'PUT',headers:{...workspaceHeaders(ctx),'Content-Type':'application/json',...(key==='state'?{'If-Match':String(record.base),'X-Workspace-Write':'state'}:{})},body:JSON.stringify({key,value:record.value})});
   let result;try{result=await response.json();}catch{throw Error('Máy chủ chưa trả kết quả lưu hợp lệ. Bản tạm vẫn được giữ.');}
   if(!response.ok){
    if(key==='state'&&response.status===409&&result.code==='stale_snapshot'){
@@ -130,7 +130,7 @@ function send(ctx,key,record,saved=Promise.resolve()){
      await disk(ctx,()=>updatePending(ctx,key,latest,latest));
     }
    }
-   throw Error(extractApiErrorMessage(result,'Không lưu được dữ liệu trên máy chủ. Bản tạm vẫn được giữ.'));
+   throw Object.assign(Error(extractApiErrorMessage(result,'Không lưu được dữ liệu trên máy chủ. Bản tạm vẫn được giữ.')),{status:response.status});
   }
   if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;ctx.baseState=structuredClone(record.value);}
   await disk(ctx,async()=>{
@@ -351,7 +351,7 @@ export async function resolveStateConflict(mode, examId) {
    }
    const result=await fetch('/api/kv',{
     method:'PUT',
-    headers:{...workspaceHeaders(ctx),'Content-Type':'application/json','If-Match':String(revision)},
+    headers:{...workspaceHeaders(ctx),'Content-Type':'application/json','If-Match':String(revision),'X-Workspace-Write':'state'},
     body:JSON.stringify({key:'state',value:next}),
    });
    if(!result.ok)throw Error('Bản đã lưu vừa thay đổi hoặc chưa lưu được. Bản đang soạn vẫn còn trên máy.');

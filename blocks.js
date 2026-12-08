@@ -1,6 +1,8 @@
 import {uid,clone} from './core.js';
 import {solveFigure,verifyGeometryStatement} from './geometry.js';
 import {verifyQuestionMath} from './math-content.js';
+import {canonicalMathLatex} from './math-notation.js';
+import {documentPlain,richPositionMap} from './rich-document.js';
 const FIELDS=['stem','explanation','rubric','figure','options','answer','answerText','truthValues'];
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),normal=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();
 const BLOCK_TYPE_ALIASES={
@@ -31,7 +33,27 @@ export const contentEqual=(field,a,b)=>same(field==='rubric'?(a||[]).map(r=>({te
 export const FIELD_LABELS={stem:'Đề bài',explanation:'Lời giải',rubric:'Barem',options:'Phương án',answer:'Đáp án',answerText:'Đáp án ngắn',truthValues:'Đúng–sai',figure:'Hình vẽ'};
 export function scopeValue(q,s){if(s.field==='rubric'&&Number.isInteger(s.index))return q.rubric?.[s.index]?.text??'';if(s.field==='options'&&Number.isInteger(s.index))return q.options?.[s.index]??'';const value=q[s.field||'stem'];return typeof value==='string'?value:JSON.stringify(value??'');}
 export function questionScope(q,field='stem',index=null){const s={id:q.id,version:q.v,field,...(Number.isInteger(index)?{index}:{}),wholeField:true,origin:'question',blockId:q.blockIds?.[field]};const text=scopeValue(q,s);return {...s,start:0,end:text.length,text};}
-export function refreshScope(exam,scope){const q=exam.questions.find(q=>q.id===scope.id);if(!q)throw Error('Bài đã bị xóa. Chọn lại vùng cần sửa.');const s={...scope,field:scope.field||'stem'},value=scopeValue(q,s);if(s.wholeField)return {...questionScope(q,s.field,s.index),...s,version:q.v,start:0,end:value.length,text:value};if(!Number.isInteger(s.start)||!Number.isInteger(s.end)||s.start<0||s.end<=s.start||s.end>value.length||value.slice(s.start,s.end)!==s.text)throw Error('Đoạn đã chọn đã đổi. Bôi đen lại đoạn mới trước khi gửi.');return {...s,version:q.v,blockId:q.blockIds?.[s.field]};}
+const canonicalizeMathDoc=node=>!node||typeof node!=='object'?node:node.type==='mathInline'?{...node,attrs:{...(node.attrs||{}),latex:canonicalMathLatex(node.attrs?.latex)}}:{...node,...(Array.isArray(node.content)?{content:node.content.map(canonicalizeMathDoc)}:{})};
+const offsetToRichPos=(map,offset,endPoint)=>{
+ const textUnits=map.units.filter(u=>u.type==='text'&&offset>=u.start&&offset<=u.end);
+ if(textUnits.length){const u=endPoint?textUnits.at(-1):textUnits[0];return u.from+offset-u.start;}
+ const unit=map.units.find(u=>offset===(endPoint?u.end:u.start));
+ if(unit)return endPoint?unit.to:unit.from;
+ const entries=map.offsets.map((val,pos)=>({val,pos})).filter(x=>x.val===offset);
+ return entries.length?(endPoint?entries[0]:entries.at(-1)).pos:null;
+};
+function remapScopeAcrossMathCanon(q,s,value){
+ const savedDoc=s.field==='rubric'?q.rubric?.[s.index]?.richDoc:s.field==='options'?q.optionDocs?.[s.index]:q[s.field==='stem'?'richDoc':s.field+'Doc'];
+ if(!savedDoc||documentPlain(savedDoc)!==value)return null;
+ const canonDoc=canonicalizeMathDoc(savedDoc),canonMap=richPositionMap(canonDoc),savedMap=richPositionMap(savedDoc);
+ if(canonMap.offsets.length!==savedMap.offsets.length||canonMap.text.slice(s.start,s.end)!==s.text)return null;
+ const from=offsetToRichPos(canonMap,s.start,false),to=offsetToRichPos(canonMap,s.end,true);
+ if(from===null||to===null)return null;
+ const start=savedMap.offsets[from],end=savedMap.offsets[to];
+ if(!Number.isInteger(start)||!Number.isInteger(end)||end<=start)return null;
+ return {...s,version:q.v,start,end,text:value.slice(start,end),blockId:q.blockIds?.[s.field]};
+}
+export function refreshScope(exam,scope){const q=exam.questions.find(q=>q.id===scope.id);if(!q)throw Error('Bài đã bị xóa. Chọn lại vùng cần sửa.');const s={...scope,field:scope.field||'stem'},value=scopeValue(q,s);if(s.wholeField)return {...questionScope(q,s.field,s.index),...s,version:q.v,start:0,end:value.length,text:value};if(Number.isInteger(s.start)&&Number.isInteger(s.end)&&s.start>=0&&s.end>s.start&&s.end<=value.length&&value.slice(s.start,s.end)===s.text)return {...s,version:q.v,blockId:q.blockIds?.[s.field]};const remapped=Number.isInteger(s.start)&&Number.isInteger(s.end)&&s.start>=0&&s.end>s.start?remapScopeAcrossMathCanon(q,s,value):null;if(remapped)return remapped;throw Error('Đoạn đã chọn đã đổi. Bôi đen lại đoạn mới trước khi gửi.');}
 export function requestScopes(exam,text,{scopes=[],fallback=null,muted=false,intent='edit'}={}){// Chỉ suy phạm vi từ yêu cầu thao tác; chữ được trích và phần giữ nguyên không là vùng sửa.
 const t=normal(text).replace(/“[^”]*”|"[^"\n]*"|‘[^’]*’|'[^'\n]*'|`[^`]*`/g,' ').replace(/\b(?:giu nguyen|giu lai|khong (?:sua|doi|thay doi|chinh sua))\b[^.;!?\n]*?(?=\b(?:nhung|chi (?:sua|doi|viet)|hay (?:sua|doi|viet))\b|[.;!?\n]|$)/g,' '),numbers=[];for(const m of t.matchAll(/(?:bai|cau)\s*(?:so\s*)?(\d{1,3}(?:\s*(?:den|-)\s*\d{1,3})?(?:\s*(?:,|va)\s*(?:(?:bai|cau)\s*)?\d{1,3})*)/g)){for(const range of m[1].matchAll(/(\d{1,3})(?:\s*(?:den|-)\s*(\d{1,3}))?/g)){const a=Number(range[1]),b=Number(range[2]||a);if(b<a||b-a>100)throw Error('Phạm vi bài cần sửa chưa rõ.');for(let n=a;n<=b;n++)numbers.push(n);}}const all=/(?:toan bo|tat ca|ca|toan)\s+(?:de|dap an|loi giai|barem|cac bai|cac cau)|(?:soan|viet|sua|chinh) lai (?:de hien tai|ca de)/.test(t);const field=intent==='verify'?'explanation':/barem|thang diem/.test(t)?'rubric':/loi giai|giai thich cua bai/.test(t)?'explanation':/(?:sua|doi|chinh|cap nhat)\s+(?:lai\s+)?dap an/.test(t)?'answer':/(?:sua|doi|chinh|cap nhat)\s+(?:lai\s+)?(?:phuong an|nhan dinh)/.test(t)?'options':'stem';const pick=q=>questionScope(q,field==='answer'?({short:'answerText',truefalse:'truthValues',mcq:'answer'}[normalizeBlockQuestionType(q.type)]||'explanation'):field);let selected;
  if(all)selected=exam.questions.map(pick);else if(numbers.length)selected=[...new Set(numbers)].map(n=>{const q=exam.questions[n-1];if(!q)throw Error(`Đề hiện tại không có bài ${n}.`);return pick(q);});else{selected=scopes.length?scopes:!muted&&fallback?[fallback]:[];selected=selected.map(s=>refreshScope(exam,s));if(intent==='verify')selected=[...new Set(selected.map(s=>s.id))].map(id=>questionScope(exam.questions.find(q=>q.id===id),'explanation'));else if(field!=='stem')selected=selected.map(s=>s.field==='stem'?pick(exam.questions.find(q=>q.id===s.id)):s);}

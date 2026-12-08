@@ -2,12 +2,38 @@
 
 import asyncio
 import json
+import os
+import tempfile
+from pathlib import Path
 
 import httpx
 import pytest
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_service import OLLAMA_CHAT, OllamaProvider
+
+# Một số module xuất app ngay lúc import. Cô lập trước collection, không đợi fixture:
+# pytest không được mở kho tài khoản/tài liệu đang dùng của người phát triển.
+_IMPORT_ENV_KEYS = (
+    "MACH_DATA_DIR",
+    "MACH_TEAM_DATA_DIR",
+    "MACH_SECRETS_FILE",
+    "MACH_TEAM_ADMIN_PASSWORD",
+)
+_IMPORT_ENV_BEFORE = {key: os.environ.get(key) for key in _IMPORT_ENV_KEYS}
+_IMPORT_TEST_ROOT = Path(tempfile.mkdtemp(prefix="examaker-pytest-import-"))
+os.environ["MACH_DATA_DIR"] = str(_IMPORT_TEST_ROOT / "local")
+os.environ["MACH_TEAM_DATA_DIR"] = str(_IMPORT_TEST_ROOT / "team")
+os.environ["MACH_SECRETS_FILE"] = str(_IMPORT_TEST_ROOT / "absent.env")
+os.environ.pop("MACH_TEAM_ADMIN_PASSWORD", None)
+
+
+def pytest_unconfigure(config):
+    for key, value in _IMPORT_ENV_BEFORE.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
 
 
 @pytest.fixture(autouse=True)
