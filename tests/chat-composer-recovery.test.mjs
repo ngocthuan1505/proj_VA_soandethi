@@ -66,10 +66,12 @@ test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn',
       assert.ok(bounds.scroll<=bounds.width+1,JSON.stringify(bounds));
       const tops=await page.locator('.compose-bottom').evaluate(el=>[...el.children].filter(n=>n.getBoundingClientRect().width>0).map(n=>{const r=n.getBoundingClientRect();return Math.round(r.top+r.height/2);}));
       assert.ok(Math.max(...tops)-Math.min(...tops)<=3,JSON.stringify(tops));
-      const textFit=await page.locator('#chat-time-preset').evaluate(el=>{
+      const control=page.locator('#chat-time-preset:visible, .app-select-trigger[data-select-id="chat-time-preset"]:visible').first();
+      await control.waitFor();
+      const textFit=await control.evaluate(el=>{
         const style=getComputedStyle(el),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
         ctx.font=style.font;
-        return [...el.options].filter(o=>['deep','extended'].includes(o.value)).map(o=>({label:o.text,width:ctx.measureText(o.text).width,available:el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)}));
+        return [...document.querySelector('#chat-time-preset').options].filter(o=>['deep','extended'].includes(o.value)).map(o=>({label:o.text,width:ctx.measureText(o.text).width,available:el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)}));
       });
       assert.ok(textFit.every(item=>item.width<=item.available),JSON.stringify(textFit));
     }

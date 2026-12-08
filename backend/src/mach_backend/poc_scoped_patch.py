@@ -1182,6 +1182,27 @@ def install_scoped_patch(
                         )
                         for i, r in enumerate(answers.reviews)
                     ):
+                        if len(questions) == len(answers.reviews) == 1:
+                            review = answers.reviews[0]
+                            proposed = questions[0].get("answer")
+                            if (
+                                isinstance(review, AnswerReview)
+                                and review.ordinal == 0
+                                and not review.uncertain
+                                and review.answer is not None
+                                and type(proposed) is int
+                                and 0 <= proposed <= 3
+                                and proposed != review.answer
+                                and review.optionVerdicts.count("correct") == 1
+                                and "unknown" not in review.optionVerdicts
+                                and review.optionVerdicts[review.answer] == "correct"
+                            ):
+                                raise AIError(
+                                    "answer_disagreement",
+                                    f"Lượt giải độc lập chưa khớp: bản nháp chọn "
+                                    f"{'ABCD'[proposed]}, lượt giải lại chọn "
+                                    f"{'ABCD'[review.answer]}. Chưa sửa đề.",
+                                )
                         raise AIError(
                             "answer_disagreement",
                             "Lượt giải độc lập chưa khớp hoặc phương án chưa có duy nhất "

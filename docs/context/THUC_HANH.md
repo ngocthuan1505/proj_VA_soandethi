@@ -2931,3 +2931,5 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 ### 08/12/2026 · Ghép bản bàn soạn của Tú với các sửa đổi Antigravity
 
 Tích hợp từ nhánh Tú tại dd51e52 và các thay đổi cục bộ trên nền Wave 17. Danh mục phát hành sạch. Tách việc kiểm thử đọc sách với dữ liệu mẫu khỏi các bản sách trên máy.
+
+Bản PC tích hợp đã mở từ shortcut và đối chiếu mã UI với máy chủ 4182. Lượt kiểm ngày 08/12 trên đề thử Toán trả đề xuất có duyệt sau 54,6 giây (Gemini cho cả ba bước), đề gốc giữ nguyên. Một lượt trước có bản nháp chọn A, giải lại chọn B. Tách thông báo bất đồng khỏi nút thiết lập kết nối. DeepSeek trả 401, AGY Hydrogen quá thời gian ở phép thử 95 giây; chưa xác nhận giải chéo họ thật.

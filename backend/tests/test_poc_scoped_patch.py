@@ -439,6 +439,7 @@ def test_blind_disagreement_blocks_preview(setup):
     response = client.post("/api/assistant/patch", json=request)
     assert response.status_code == 409
     assert response.json()["code"] == "answer_disagreement"
+    assert "bản nháp chọn A, lượt giải lại chọn B" in response.text
     assert app.state.store.exam(exam["id"])[1] == exam
 
 
