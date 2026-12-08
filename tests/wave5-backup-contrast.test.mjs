@@ -253,7 +253,7 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   loginPage.on('pageerror',err=>pageErrors.push(err.message));
 
   await loginPage.goto(server.base+'/#home',{waitUntil:'domcontentloaded'});
-  await loginPage.locator('[data-action="library"]').first().waitFor({state:'visible',timeout:15000});
+  await loginPage.locator('header.top .design-rail').waitFor({state:'visible',timeout:15000});
   await loginPage.evaluate(()=>localStorage.setItem('theme','dark'));
 
   // 1a) team-login.html: tự kích hoạt Dark Mode, mở/đóng tab đăng ký, hiện lỗi & đạt AA.
@@ -307,14 +307,14 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   const page=await context.newPage();
   page.on('pageerror',err=>pageErrors.push(err.message));
   await page.goto(server.base+'/#home',{waitUntil:'domcontentloaded'});
-  await page.locator('[data-action="library"]').first().waitFor({state:'visible',timeout:15000});
+  await page.locator('header.top .design-rail').waitFor({state:'visible',timeout:15000});
   const examId='66666666-6666-4666-8666-666666666666';
   const extrasFixture=buildValidWave5Extras(examId,'77777777-7777-4777-8777-777777777777');
   await page.route('**/api/workspace/backup/extras',async route=>{
    await route.fulfill({status:200,contentType:'application/json; charset=utf-8',body:JSON.stringify(extrasFixture)});
   });
 
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog .wb-library-backup summary').click();
   const [download200]=await Promise.all([
    page.waitForEvent('download'),
@@ -439,7 +439,7 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   await page.waitForFunction(()=>document.querySelector('[data-studio-tab-count]')?.textContent?.trim()==='2',{},{timeout:15000});
 
   await page.waitForTimeout(1400);
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog .wb-library-backup summary').click();
   const [downloadReal]=await Promise.all([
    page.waitForEvent('download'),

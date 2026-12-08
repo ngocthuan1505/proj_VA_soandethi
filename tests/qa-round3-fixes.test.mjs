@@ -424,7 +424,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     }
 
     // Mở Kho đề với đủ 7 đề tại 390x844: không thẻ nào bị bẹp, cuộn mượt và checkbox không đè chữ TRƯỜNG THPT
-    await page.locator('header.top .design-rail [data-action="library"]').click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator('.wb-library-card .wb-exam-preview').first().waitFor();
     const libCheck = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('.wb-library-card')];

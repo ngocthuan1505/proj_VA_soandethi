@@ -62,10 +62,12 @@ try {
   }));
   const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
   assert.ok(!overlaps(positions.note,positions.toolbar),`Note overlaps toolbar at ${width}`);
-  for(const key of ['width','height','top','bottom'])assert.ok(Math.abs(positions.note[key]-positions.sidebar[key])<=1,`Note not mirrored at ${width}: ${key}`);
-  assert.equal(positions.noteRadius,positions.sidebarRadius,`Note border radius differs at ${width}`);
+  // Ghi chú là thẻ nổi gọn ở góc phải dưới, không làm hẹp tờ đề.
+  assert.ok(positions.note.width<=400,`Note too wide at ${width}: ${positions.note.width}`);
+  assert.ok(positions.note.height<positions.sidebar.height,`Note should be shorter than the sidebar at ${width}`);
+  assert.ok(positions.note.right<=width,`Note extends past the right edge at ${width}`);
   assert.ok(positions.note.bottom<=720,`Note extends below viewport at ${width}`);
   assert.ok(positions.noteToolbarOverflow<=1,`Note toolbar scrolls horizontally at ${width}`);
  }
- console.log(`PASS: source click ${clickMs}ms, persisted selection, stable header, note mirrored to sidebar without covering toolbar`);
+ console.log(`PASS: source click ${clickMs}ms, persisted selection, stable header, note floats as a compact card without covering toolbar`);
 } finally {await browser?.close();server.stop();}

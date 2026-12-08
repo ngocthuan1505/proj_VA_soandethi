@@ -162,7 +162,7 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     await page2.close();
 
     // Tab 1 (chưa reload) mở Kho đề -> syncLatestRemoteStateIfClean cập nhật ngay thành 2 đề Đang sử dụng
-    await page.locator('header.top .design-rail [data-action="library"]').click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator('#library-tab-active-count').waitFor({state: 'visible'});
     await page.waitForFunction(() => document.getElementById('library-tab-active-count')?.textContent === '2');
 

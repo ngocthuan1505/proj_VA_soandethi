@@ -21,13 +21,6 @@
 .editor-toolbar .color-tools label:has(#text-color)::after{width:24px;left:50%;transform:translateX(-50%)}
 .editor-toolbar .media-icon{border-radius:4px;overflow:hidden}
 @media(min-width:1271px){.workspace{--sidebar-w:clamp(270px,20vw,320px)}}
-@media(min-width:1101px){
- .workspace:has(.notebook-note){--note-panel-width:clamp(360px,30vw,490px);grid-template-columns:var(--sidebar-w) minmax(0,1fr) var(--note-panel-width)!important}
- .workspace.outline-collapsed:has(.notebook-note){grid-template-columns:0 minmax(0,1fr) var(--note-panel-width)!important}
- .workspace:has(.notebook-note)>.main{grid-column:2;min-width:0}
- .workspace:has(.notebook-note)>aside.assistant{visibility:hidden;pointer-events:none}
- .workspace:has(.notebook-note)>.notebook-note{width:calc(var(--note-panel-width) - 18px);right:9px}
-}
 @media(prefers-reduced-motion:reduce){.app-select-menu{animation:none}}
 .mach .workspace>aside.sidebar{margin:8px;border:1px solid var(--line-strong,#c2d2e5);border-radius:20px;min-height:0;align-self:stretch;overflow:hidden}
 .mach .workspace>aside.sidebar .sidebar-top{padding-top:14px}
@@ -265,11 +258,7 @@ html[data-theme="dark"] .mach #dialog .textbook-pdf-actions a:hover { color: #e0
 .chat-preview-option > div { min-width: 0; overflow-wrap: anywhere; }
 .chat-preview-option .katex-display { overflow-x: auto; overflow-y: hidden; }
 
-/* Ghi chú phản chiếu khung Tài liệu: cùng cột, khoảng hở và chiều cao. */
-@media screen and (min-width:1101px){
- .mach .workspace:has(>.notebook-note){position:relative;--note-panel-width:var(--sidebar-w);grid-template-columns:var(--sidebar-w) minmax(0,1fr) var(--sidebar-w)!important}
- .mach .workspace:has(>.notebook-note)>.notebook-note{position:absolute;inset:8px 8px 8px auto;width:calc(var(--sidebar-w) - 16px);height:auto;max-height:none;margin:0;border-radius:20px;box-shadow:none}
-}
+/* Ghi chú: tờ giấy note nổi ở góc phải dưới (kiểu trong components.css), không chiếm cột của tờ đề. */
 
 /* Các công cụ ghi chú xuống hàng khi cột phải hẹp, tránh thanh cuộn ngang. */
 .mach .workspace .notebook-note .notebook-note-toolbar{flex-wrap:wrap;overflow-x:visible;overflow-y:visible;min-height:0}

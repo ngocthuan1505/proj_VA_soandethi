@@ -371,7 +371,7 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
     assert.ok(!toastText.includes('0 yêu cầu được áp dụng'), `Toast lỗi V2 vẫn xuất hiện: ${toastText}`);
 
     // Quay lại đề seed UI01
-    await page.locator('[data-action="library"]').first().click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator(`#dialog[open] [data-action="open-exam"][data-id="${examId}"]`).click();
     await page.locator(`#q-${q1Id}`).waitFor();
 

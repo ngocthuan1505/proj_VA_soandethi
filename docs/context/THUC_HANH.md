@@ -1,5 +1,16 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 09/12/2026 — Bàn soạn 3 cột, giao diện Tối dịu và rút gọn nút trùng
+
+Đã chạy trên nhánh `codex/UI-main-gon-header` (chỉ giao diện, không đổi backend):
+- Từ 1101px: thanh điều hướng dọc bên trái; header 2 tầng (tên đề, menu Tệp…Công cụ); cột trái "Cấu trúc tài liệu" có thẻ môn/số câu/phút; thanh công cụ, thước và nút Đề/Đáp án rộng đúng bằng tờ đề (`components.js` đo `--paper-x/--paper-w`). Thước luôn hiện, bỏ nút Thước.
+- Mục lục 2 dòng ("Câu 1 (0,25đ)" rồi nội dung, văn bản vẫn đọc là "Câu 1 (0,25đ) · …"); ghi chú thành thẻ trắng gọn; bảng Ma trận đề thẳng hàng, "Có X" nằm dưới ô số.
+- Nút "Hỏi AI" thành bot nổi góc phải (chỉ gương mặt chuyển động để nút luôn bấm được); nút Sáng/Tối ra header; Xuất đề chỉ còn icon.
+- Giao diện Tối của bàn soạn: ba tầng nền, viền `--line-soft`, bỏ mảng xanh chói.
+- Bỏ nút trùng: In/Xuất trên thanh công cụ, "Xem kho đề của tôi" ở cột trái; chân trang thành dòng tiến độ chữ (Đã duyệt · Nguồn · Ma trận). Trang chủ chỉ hiện 3 đề gần nhất, nút "Xem toàn bộ kho đề (N)" nổi bật.
+
+Kiểm thử: `dong-nhat-giao-dien` 5/5, `storage` 31/31, t9/t10 đạt, `notebook-note-layout-browser` đạt. Test mở kho đề đổi sang gọi lệnh `library` trên nút ẩn (kho đề nay nằm trong menu Đề thi); test mở ma trận dùng Xem → Ma trận. Round 3, 4, 4.2, 13, 22 vẫn hỏng — cũng hỏng trên main gốc 3db9f53. Chưa chạy lại toàn bộ `npm test` sau loạt thay đổi cuối; chưa kiểm tra mobile kỹ cho bố cục mới.
+
 ### 06/12/2026 — Thư viện sách giáo khoa và icon nguồn
 
 - Nhánh `tinh-nang-nguon-notebookLM`: Sách giáo khoa mở cửa sổ riêng có nút quay lại, tìm theo tên/tác giả/nhà xuất bản, lọc chủ đề/trình độ/quốc gia, các hàng bìa kéo ngang, Xem tất cả, Xem chi tiết và chọn nhiều sách. Nút Thêm vào nguồn chỉ tải các tệp được chọn qua luồng nhập hiện có, kiểm tra đề đích và giới hạn tệp hiện hành.

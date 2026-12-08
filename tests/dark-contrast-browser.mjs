@@ -37,8 +37,7 @@ try{
  await page.evaluate(()=>{document.documentElement.dataset.theme='dark';localStorage.setItem('theme','dark');});
  await page.waitForTimeout(500);
  results.home=await page.evaluate(audit);
- await page.locator('.teaching-nav summary').click();results.navigation=await page.evaluate(audit);
- await page.keyboard.press('Escape');
+ results.navigation=await page.evaluate(audit);
  await page.goto(base+'/#workspace');await page.locator('.editor-toolbar').waitFor();
  await page.evaluate(()=>document.documentElement.dataset.theme='dark');
  results.workspace=await page.evaluate(audit);

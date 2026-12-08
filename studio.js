@@ -68,6 +68,10 @@ export function latexToReadableUnicode(latex){
   .replace(/\\mathbb\{([A-Za-z])\}/g,(_,ch)=>({R:'ℝ',N:'ℕ',Z:'ℤ',Q:'ℚ',C:'ℂ'}[ch]||ch))
   .replace(/\\triangle\s*/g,'△')
   .replace(/\\pi\b/g,'π')
+  .replace(/\^\{?([0-9n+-]{1,3})\}?/g,(_,e)=>[...e].map(ch=>({0:'⁰',1:'¹',2:'²',3:'³',4:'⁴',5:'⁵',6:'⁶',7:'⁷',8:'⁸',9:'⁹',n:'ⁿ','+':'⁺','-':'⁻'})[ch]).join(''))
+  .replace(/\\cap\b/g,'∩')
+  .replace(/\\cup\b/g,'∪')
+  .replace(/\\mid\b/g,'|')
   .replace(/\\(?:geq|ge)\b/g,'≥')
   .replace(/\\(?:leq|le)\b/g,'≤')
   .replace(/\\(?:neq|ne)\b/g,'≠')
@@ -89,7 +93,7 @@ export function formatOutlineTitleUnicode(title){
   return readable.length>28?readable.slice(0,27)+'…':readable;
  }).join('');
 }
-function decorateOutline(){document.querySelectorAll('.outline-item .outline-title').forEach(n=>{if(n.dataset.mathRendered)return;n.dataset.mathRendered='true';const title=n.textContent.split('\n')[0];n.textContent=formatOutlineTitleUnicode(title);});const root=$('.paper-scroll');if(root&&!root.dataset.outlineScroll){root.dataset.outlineScroll='true';let queued=false;root.addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;paintOutline();});}},{passive:true});}paintOutline();}
+function decorateOutline(){document.querySelectorAll('.outline-item .outline-title').forEach(n=>{if(n.dataset.mathRendered)return;n.dataset.mathRendered='true';const target=n.querySelector('.outline-stem')||n;const title=target.textContent.split('\n')[0];target.textContent=formatOutlineTitleUnicode(title);});const root=$('.paper-scroll');if(root&&!root.dataset.outlineScroll){root.dataset.outlineScroll='true';let queued=false;root.addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;paintOutline();});}},{passive:true});}paintOutline();}
 function paintOutline(){const root=$('.paper-scroll');if(!root)return;const limit=root.getBoundingClientRect().top+90,nodes=[...document.querySelectorAll('.paper .question,.paper #marking-guide,.paper #marking-general,.paper #marking-table')];let current=null;for(const node of nodes)if(node.getClientRects().length&&node.getBoundingClientRect().top<=limit)current=node;document.querySelectorAll('.outline-item,.outline-section').forEach(n=>{const match=current?(current.dataset.q?n.dataset.id===current.dataset.q:n.dataset.action==='scroll-marking'&&(n.dataset.target||'marking-guide')===current.id):n.dataset.action==='scroll-heading';n.classList.toggle('in-view',match);if(match)n.setAttribute('aria-current','location');else n.removeAttribute('aria-current');});}
 
 export function mountStudio(context){c=context;document.body.classList.add('studio');prepareHeading();prepareSections();inlineAnswers();compactCompose();const footer=$('.main-footer');if(footer&&!$('.studio-page-controls'))footer.insertAdjacentHTML('beforeend',`<div class="studio-page-controls"><span class="studio-page-status" hidden>Trang 1</span><div class="page-navigation"><label for="page-jump">Trang</label><input id="page-jump" type="number" min="1" value="1" aria-label="Đến trang"><span id="page-total"></span></div><span class="footer-sep" aria-hidden="true">·</span><span class="studio-q-count"></span><span class="footer-sep" aria-hidden="true">·</span><span class="studio-word-count"></span></div>`);mountPaperText(c);mountPages(c);mountDesign(c);mountUsability(c);decorateOutline();paintWords();if(document.querySelector('.paper.ai-writing'))document.querySelectorAll('.paper input,.paper textarea').forEach(n=>n.disabled=true);

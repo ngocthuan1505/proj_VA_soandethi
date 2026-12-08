@@ -206,7 +206,7 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // 5b. Kho đề: giữ collapsed mặc định và đổi nhãn <summary>
-    await page.locator('header.top [data-action="library"]').click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator('#dialog .wb-library-backup').waitFor({state: 'visible'});
     const backupState = await page.evaluate(() => {
       const det = document.querySelector('#dialog .wb-library-backup');

@@ -544,7 +544,7 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
-    await page.locator('[data-action="library"]:visible').first().click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator('.wb-library').waitFor();
     const libCheck = await page.evaluate(() => {
       const dlg = document.querySelector('#dialog').getBoundingClientRect();

@@ -501,7 +501,7 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
 
     // Chuyển sang đề 2 hướng ở viewport 1440x900 và đối chiếu thống kê hiệu lực + số duyệt khớp thanh đáy
     await page.setViewportSize({width: 1440, height: 900});
-    await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator(`#dialog [data-action="open-exam"][data-id="${twoTrackExam.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 

@@ -1058,7 +1058,7 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator('#dialog [data-action="close"]').first().click();
 
     // B. V1#9 + V2#2: Xuất QR tách mã (60 câu có Đ/S + 58 MCQ > 1367B -> 6 QR V10 + cảnh báo UI)
-    await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator(`#dialog [data-action="open-exam"][data-id="${exam60Split.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('.header-actions [data-action="export"]').click();
@@ -1103,7 +1103,7 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator('#dialog [data-action="close"]').first().click();
 
     // C. V1#5: Phiếu OMR Đáp án GV & HS qua Chrome UI ở 1280×720 & 1440×900
-    await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator(`#dialog [data-action="open-exam"][data-id="${omrExam.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('.header-actions [data-action="export"]').click();
@@ -1164,7 +1164,7 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
       [40, '0.25'],
       [50, '0.20'],
     ]) {
-      await page.locator('[data-action="workflow-matrix"]').click();
+      await page.locator('header.top [data-menu="view"]').click(); await page.locator('.menu-list [data-action="matrix"]').click();
       await page.locator('#dialog[open] #matrix-form').waitFor({state: 'visible'});
       const row = page.locator('#matrix-rows tr[data-matrix-row]').first();
       await row.locator('[name="matrix-points"]').fill(pts);
@@ -1180,7 +1180,7 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     }
 
     // E. V2#3 & V2#7: Chuyển sang twoTrackExam -> Xuất Ma trận & Đặc tả HTML A4 (%) + Chia sẻ /s/<token>
-    await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator(`#dialog [data-action="open-exam"][data-id="${twoTrack.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 

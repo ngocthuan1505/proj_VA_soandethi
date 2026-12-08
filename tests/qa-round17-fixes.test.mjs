@@ -69,7 +69,7 @@ test('Round 17 Unit: menuIcon toggle-left dùng sidebar không fallback more; re
   assert.ok(html.includes('data-analytics-matrix-balance'));
   assert.match(html, /<h3>Cảnh báo &amp; Gợi ý \(1\)<\/h3>/);
 
-  const bottomSection = html.split(/<h3>Cảnh báo &amp; Gợi ý \(\d+\)<\/h3>/)[1] || '';
+  const bottomSection = (html.split(/<h3>Cảnh báo &amp; Gợi ý \(\d+\)<\/h3>/)[1] || '').split('</section>')[0];
   assert.ok(bottomSection.includes('Câu 2 chưa có đáp án đúng.'));
   assert.equal(bottomSection.includes('missing_source_citation'), false);
   assert.equal(bottomSection.includes('matrix_level_mismatch'), false);
@@ -242,7 +242,7 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     const analyticsAudit = await deskPage.evaluate(() => {
       const modal = document.querySelector('#dialog .analytics-modal');
       const sections = [...modal.querySelectorAll('.analytics-section')];
-      const bottomSection = sections.at(-1);
+      const bottomSection = modal.querySelector('[data-analytics-issues]') || sections.at(-1);
       const svg = modal.querySelector('.analytics-level-svg');
       const rects = [...(svg?.querySelectorAll('rect') || [])];
       return {

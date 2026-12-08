@@ -23,8 +23,7 @@ try{
  assert.equal(await page.locator('[data-cmd-item="nav-rooms"],[data-command-id="nav-rooms"]').count(),0);
  await page.keyboard.press('Escape');
  const originalId=await page.locator('.home-recent-card').first().getAttribute('data-id');
- await page.locator('.teaching-nav summary').click();
- await page.locator('.teaching-nav-menu [data-action="design-teaching-tools"]').click();
+ await page.locator('.design-rail [data-action="design-teaching-tools"]').click();
  await page.locator('.tm-library-page').waitFor();
  await page.goBack();await page.locator('.home-view').waitFor();
  assert.equal(new URL(page.url()).hash,'#home');

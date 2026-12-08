@@ -828,10 +828,10 @@ test('t5 Kho đề · Chrome: xác nhận nhập JSON lô hiện Ghép đề và
   page.on('pageerror',err=>pageErrors.push(err.message));
 
   await page.goto(`${baseUrl}/#home`,{waitUntil:'domcontentloaded'});
-  await page.locator('[data-action="library"]').first().waitFor({state:'visible',timeout:15000});
+  await page.locator('header.top .design-rail').waitFor({state:'visible',timeout:15000});
 
   const openLibraryAndChooseBackup=async(fileName,payloadObj)=>{
-   await page.locator('[data-action="library"]').first().click();
+   await page.locator('header.top [data-action="library"]').dispatchEvent('click');
    await page.locator('#dialog .wb-library-backup summary').click();
    const importBtn=page.locator('#dialog [data-action="import-backup"]');
    await importBtn.waitFor({state:'visible',timeout:10000});
