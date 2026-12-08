@@ -2,8 +2,8 @@ import {esc} from './core.js';
 const bookIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4h6c2 0 3 1 3 2 0-1 1-2 3-2h6v15h-6c-2 0-3 1-3 2 0-1-1-2-3-2H3zM12 6v15M6 8h3M6 11h3M15 8h3M15 11h3"/></svg>';
 export function textbookAssetUrl(value){
  const raw=String(value||'');
- if(!raw.startsWith('/assets/textbooks/')||/[\\?#:\x00-\x1f]/.test(raw))return '';
- try{const decoded=decodeURIComponent(raw);if(/[\\?#:\x00-\x1f]/.test(decoded)||decoded.split('/').some(part=>part==='.'||part==='..'))return '';}catch{return '';}
+ if(!raw.startsWith('/assets/textbooks/')||/[\\?#:\x00-\x1f\x7f]/.test(raw))return '';
+ try{const decoded=decodeURIComponent(raw);if(/[\\?#:\x00-\x1f\x7f]/.test(decoded)||decoded.split('/').some(part=>part==='.'||part==='..'))return '';}catch{return '';}
  return raw;
 }
 export function normalizeTextbooks(raw){

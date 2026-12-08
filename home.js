@@ -284,7 +284,7 @@ function ensureHomeStyles() {
     .home-demo-paper-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding-bottom:10px; border-bottom:1px solid #e6ebf0; }
     .home-demo-paper-head b { font-size:12px; }
     .home-demo-paper-head small { color:#758496; font:10px/1.4 Arial,sans-serif; }
-    .home-demo-placeholder { display:grid; place-items:center; min-height:116px; color:#8b98a7; font:12px/1.5 Arial,sans-serif; text-align:center; }
+    .home-demo-placeholder { display:grid; place-items:center; min-height:116px; color:#52667a; font:12px/1.5 Arial,sans-serif; text-align:center; }
     .home-demo-question { margin-top:12px; font-size:13px; line-height:1.55; }
     .home-demo-options { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin-top:8px; font-size:12px; }
     .home-demo-chat { display:flex; flex-direction:column; gap:7px; font-family:Arial,"Segoe UI",sans-serif; }
@@ -744,7 +744,7 @@ function ensureHomeStyles() {
     .home-demo-paper{height:470px;min-height:0;box-sizing:border-box;overflow:hidden;padding:30px 34px;border:1px solid var(--border,#dbe6f2);border-radius:var(--radius-md,10px);background:#ffffff;box-shadow:var(--shadow-sm,0 2px 8px rgba(15,30,46,.07));color:#1a2b3c;transition:opacity .4s ease;flex:none}
     .home-demo-paper-head{display:grid;grid-template-columns:1fr;text-align:center;align-items:center;justify-items:center;gap:4px;padding:6px 0 18px;border-bottom:1px solid #777;font:700 14px/1.65 "Times New Roman",Times,serif;letter-spacing:normal;font-synthesis:none}
     .home-demo-paper-head b{font-size:14px}.home-demo-paper-head small{display:block;font:400 13px/1.6 "Times New Roman",Times,serif;color:inherit;margin-top:3px}
-    .home-demo-placeholder{min-height:225px;text-align:left;place-items:start;padding-top:32px;font-size:14px;color:#687c91}
+    .home-demo-placeholder{min-height:225px;text-align:left;place-items:start;padding-top:32px;font-size:14px;color:#52667a}
     .home-demo-question{margin-top:18px;font:15.5px/1.65 "Times New Roman",Times,serif;font-synthesis:none;letter-spacing:normal;opacity:0;transform:translateY(7px);transition:opacity .55s ease,transform .55s cubic-bezier(.2,.7,.3,1)}
     .home-demo-question.is-revealed{opacity:1;transform:translateY(0)}.home-demo-options{grid-template-columns:1fr 1fr;font:15px/1.55 "Times New Roman",Times,serif;font-synthesis:none;letter-spacing:normal;gap:6px 20px;margin-top:8px}
     .home-demo-question .katex{font-size:1.04em}.home-demo-skeleton{display:flex;flex-direction:column;gap:7px;margin-top:18px;opacity:.6;transition:opacity .4s}

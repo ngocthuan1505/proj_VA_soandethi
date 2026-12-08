@@ -1048,7 +1048,9 @@ class WordWriter:
             )
             style.font.color.rgb = RGBColor(0, 0, 0)
             style.paragraph_format.space_before = Pt(0)
-            style.paragraph_format.space_after = Pt(3)
+            style.paragraph_format.space_after = Pt(
+                2 if self.paper_cfg["preset"] != "classic" else 3
+            )
             if line_height is not None and name in {"Normal", "List Bullet", "List Number"}:
                 style.paragraph_format.line_spacing = line_height
         for border in self.doc.styles.element.findall(".//" + qn("w:pBdr")):

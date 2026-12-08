@@ -105,16 +105,17 @@ export function toggleTheme() {
 
 function closePriorityPopover({ restoreFocus = false } = {}) {
   const trigger = openPopoverTrigger;
-  if (openPopover) {
-    openPopover.remove();
-    openPopover = null;
+  const popover = openPopover;
+  openPopover = null;
+  openPopoverTrigger = null;
+  if (popover?.isConnected) {
+    popover.remove();
   }
-  if (openPopoverTrigger) {
-    openPopoverTrigger.setAttribute('aria-expanded', 'false');
-    openPopoverTrigger = null;
-  }
-  if (restoreFocus && trigger?.isConnected) {
-    trigger.focus();
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && trigger.isConnected) {
+      trigger.focus();
+    }
   }
 }
 
@@ -206,8 +207,8 @@ function buildPopoverItemsForNode(node) {
       mirror.value = ctrl.value;
       mirror.addEventListener('change', () => {
         ctrl.value = mirror.value;
-        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
         closePriorityPopover();
+        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
       items.push(row);
@@ -226,8 +227,8 @@ function buildPopoverItemsForNode(node) {
       });
       mirror.addEventListener('change', () => {
         ctrl.value = mirror.value;
-        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
         closePriorityPopover();
+        ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
       items.push(row);

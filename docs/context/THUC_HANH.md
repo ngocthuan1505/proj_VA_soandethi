@@ -1,5 +1,22 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 08/12/2026 — Đồng bộ Wave 18, cơ chế dự phòng AGY CLI & kiểm tra kết nối AI/GitHub (`main` ← `e2a8cc7`)
+
+- **Phạm vi triển khai & kiểm chứng thực tế trên `main` (`0` thay đổi tệp cấm / `0` PDF bản quyền):**
+  1. **Dự phòng AGY CLI & Kiểm định 3 kênh AI live ([agy_cli_model.py](../../backend/src/mach_backend/agy_cli_model.py), [test_agy_cli_pipes.py](../../backend/tests/test_agy_cli_pipes.py)):**
+     - Bổ sung `resolve_agy_backup_profiles` (`AGY_BACKUP_PROFILES`), `build_sanitized_env(..., home_override=...)` và `resolve_quota_fallback_model` (tự chuyển từ nhóm `gemini-*` sang `claude-sonnet-5-5-low` khi gặp `provider_quota`, tôn trọng ngân sách cuộc gọi và không kích hoạt nhầm trên lỗi `provider_auth`/`provider_timeout`); bổ sung pytest đạt `24 passed` cho `test_agy_cli_pipes.py` (`95/95` cụm AGY).
+     - Đo thực tế lúc `12:04–12:51` ngày `08/12/2026`:
+       - **AGY CLI `v1.5.25` (tài khoản `nguyenhuungoct155@gmail.com`):** `agy usage` còn `99% Weekly / 97% Five-Hour` Gemini và `100%` Claude; gọi trực tiếp `agy.exe -p ... --model gemini-4-hydrogen-low --print-timeout 60s` đạt `rc=0, status: "SUCCESS", response: "OK\n"` (`38.55s` do khởi động MCP nền trước khi gửi prompt).
+       - **Gemini API:** `6/6` khóa tại máy hợp lệ với `gemini-3.6-flash`, kiểm tra trực tiếp `/api/providers/gemini/test` đạt `200 OK` (`7.6s`).
+       - **DeepSeek API:** cổng cũ trả `410 Gone` (`api_origin_moved`); thử cổng mới `https://api.vibi.top/v1` trả `200` trên `/models` nhưng `401 Invalid token` ở `/chat/completions` — cần người dùng cấp khóa mới phát hành tại `api.vibi.top` nếu muốn bật DeepSeek.
+  2. **Sửa lỗi xuất đề, tương phản WCAG AA, `invalid_scope` & Chrome Browser QA trên FastAPI ([export_preflight.py](../../backend/src/mach_backend/export_preflight.py), [poc_scoped_patch.py](../../backend/src/mach_backend/poc_scoped_patch.py), [_qa_browser_fixture_server.py](../../backend/tests/_qa_browser_fixture_server.py), [usability.js](../../assets/usability.js), [layout.css](../../assets/layout.css), [mvp.js](../../mvp.js), [app.js](../../app.js)):**
+     - Sửa lỗi xuất đề đã duyệt & nén PDF, cân đối tương phản Sáng/Tối WCAG AA, bổ sung retry 1 lần `scoped_patch_repair` cho `invalid_scope`, nâng cấp các kịch bản `tests/*-browser.mjs` từ server cũ sang FastAPI Python ([qa-workspace-server.mjs](../../tests/qa-workspace-server.mjs)), sửa kẹt `follow`/`unread` và bố cục trợ lý mobile `390×844` / `844×390` (giữ core CSS `!important = 0 + 7 + 5 = 12`), đưa `usability-browser.mjs` (`13/13`), `mvp-browser.mjs` (`12/12`), `workbench-browser.mjs` (`10/10`) về `EXIT:0`.
+     - Lấy chọn lọc sửa `abortedReqPromise` chống flaky hủy tìm nguồn cho [wave8-connections-notes-stream.test.mjs](../../tests/wave8-connections-notes-stream.test.mjs); **chủ động không merge thô** nhánh `origin/codex/tich-hop-notebooklm-main` (`dd51e52`) vì nhánh này đang kèm `29` tệp `.pdf` SGK/O'Reilly bản quyền, chạm tệp bảo vệ `assets/teaching-matrix.js`, xóa 2 tài liệu hướng dẫn gốc và ghi trạng thái `(chưa hoàn thiện)`. Đồng bộ gộp `origin/main` (`e2a8cc7` — thêm `CI_JOB_FAILURE.md`).
+- **Kiểm định thực chạy trước khi push:**
+  - `ruff format --check backend` (`252` tệp đạt), `ruff check backend` (`All checks passed!`), `ty check` (`All checks passed!`).
+  - Toàn bộ Pytest sạch offline (`PATH` tước Node/npm, `MACH_SECRETS_FILE` `{}` rỗng): **`2129 passed, 5 skipped, 1 warning, 3 subtests passed`** (`381.59s`).
+  - Toàn bộ `tests/*.test.mjs`: `622/624 passed` trong 1 lượt tuần tự (`--test-concurrency=1`, 2 ca timeout/lỗi mạng thoáng qua `ERR_NETWORK_CHANGED` ở `qa-round22` và `qa-round23` đã chạy lại ngay và đạt `2/2 passed` trong `11.22s`); `scripts/check-team.mjs` (`Team plan OK`).
+
 ### 07/12/2026 — Wave 14: Duyệt đề toàn cục & nén PDF 2–4 cột, cứng hóa OCR/OMML/Moodle/Safety/Share, 7 helper JS & Đóng gói Bản thử 85 (`feat/wave14-export-compact-safety-qa` → `main`)
 
 - **Phạm vi hợp nhất lên `main` (`731ef4e` merge `--no-ff` → `a9142ba`, `35` tệp thay đổi, `+1915 / -345`):**
