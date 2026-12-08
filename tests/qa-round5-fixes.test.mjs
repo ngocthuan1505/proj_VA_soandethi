@@ -1,3 +1,5 @@
+// Kiểm tra nội dung mã, không phụ thuộc khoảng trắng do formatter.
+const hasSource = (source, fragment) => source.replace(/\s+/g, '').includes(fragment.replace(/\s+/g, ''));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -105,9 +107,9 @@ test('Round 5 unit: giữ ngân sách !important và quy tắc CSS cho toast 409
   assert.equal((fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/usability\.css/g) || []).length, 0);
 
   const layoutCss = fs.readFileSync(path.join(ROOT, 'assets/layout.css'), 'utf8');
-  assert.ok(layoutCss.includes('[data-save-warning]:not([hidden])) #toast'));
-  assert.ok(layoutCss.includes('.export-formats > button'));
-  assert.ok(layoutCss.includes('min-height: 38px'));
+  assert.ok(hasSource(layoutCss, '[data-save-warning]:not([hidden])) #toast'));
+  assert.ok(hasSource(layoutCss, '.export-formats > button'));
+  assert.ok(hasSource(layoutCss, 'min-height: 38px'));
 });
 
 test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn fake audio & dọn backup, dblclick Bộ Word, #toast không đè 409 & nút mobile >= 38px', async () => {
@@ -232,7 +234,9 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     assert.equal(qsP[2].passageId, undefined, 'Xóa trắng phải gỡ passageId khỏi Q3');
 
     // 2. Chặn Audio giả (.exe đổi tên .wav), chấp nhận .wav hợp lệ & backup() làm sạch rác lịch sử
-    await page.locator(`[data-q="${q1Id}"] [data-action="quick-audio"]`).click();
+    await page.locator(`[data-q="${q1Id}"] .stem-editor`).click();
+    await page.locator('[data-action="menu"][data-menu="insert"]').first().click();
+    await page.locator('.document-menu [data-action="insert-audio"]').click();
     await page.locator('#dialog[open] #audio-attach-form input[name="audioFile"]').setInputFiles({
       name: 'fake_exe.wav',
       mimeType: 'audio/wav',
@@ -361,7 +365,9 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
     await page.evaluate(() => {
       window.open = () => ({document: {open() {}, write() {}, close() {}}});
     });
-    await page.locator('#export-omr-disclosure > summary').click();
+    if (await page.locator('#dialog #export-omr-disclosure:not([open]) > summary').count()) {
+      await page.locator('#dialog #export-omr-disclosure > summary').click();
+    }
     await page.locator('[data-action="export-omr-teacher"]').click();
     await page.waitForFunction(() => true);
     await page.locator('[data-action="export-omr-student"]').click();

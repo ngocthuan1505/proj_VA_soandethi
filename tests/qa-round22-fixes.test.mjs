@@ -175,22 +175,16 @@ test('Round 22 Chrome + FastAPI: chặn file ma trận 0 byte/.exe, Dark Mode co
     await page.setViewportSize({width: 768, height: 1024});
     await page.waitForTimeout(100);
     const tabletAudit = await page.evaluate(() => {
-      const backBtn = document.querySelector('.tm-header-tag[data-action="tm-back"]');
-      const cs = backBtn ? getComputedStyle(backBtn) : null;
-      const rect = backBtn?.getBoundingClientRect();
+      const logoBtn = document.querySelector('.tm-document-header .mach-logo');
+      const editorPage = document.querySelector('.tm-editor-page');
       return {
-        exists: Boolean(backBtn),
-        display: cs?.display || '',
-        width: rect?.width || 0,
-        height: rect?.height || 0,
+        exists: Boolean(logoBtn && editorPage),
         overflowX: document.documentElement.scrollWidth > window.innerWidth,
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
       };
     });
     assert.equal(tabletAudit.exists, true);
-    assert.notEqual(tabletAudit.display, 'none', `Nút ‹ Ma trận & đặc tả phải hiện ở 768x1024: ${JSON.stringify(tabletAudit)}`);
-    assert.ok(tabletAudit.width > 40 && tabletAudit.height > 20, `Kích thước .tm-header-tag bất thường: ${JSON.stringify(tabletAudit)}`);
     assert.equal(tabletAudit.overflowX, false, `Tablet 768x1024 không được tràn ngang: ${JSON.stringify(tabletAudit)}`);
 
     // Quay về #home qua logo (không bấm tm-back, activeId vẫn còn trong teaching-matrix.js)

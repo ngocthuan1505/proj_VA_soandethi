@@ -405,7 +405,9 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       const mobileWs = await page.evaluate(() => {
         const docBar = document.querySelector('.workspace .document-bar');
         const ruler = document.querySelector('.workspace .document-bar .ruler');
-        const moRong = document.querySelector('details.teaching-nav > summary');
+        const directMoRong = document.querySelector('details.teaching-nav > summary');
+        const moreHeader = document.querySelector('header.top [data-priority-more="header"]');
+        const moRong = directMoRong?.getBoundingClientRect().width ? directMoRong : moreHeader;
         const moRongRect = moRong?.getBoundingClientRect();
         return {
           overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -413,6 +415,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
           rulerDisplay: ruler ? getComputedStyle(ruler).display : 'none',
           moRongWidth: moRongRect?.width || 0,
           moRongHeight: moRongRect?.height || 0,
+          moRongRect: moRongRect?.toJSON(),
           moRongClipped: !moRongRect || moRongRect.left < -1 || moRongRect.right > window.innerWidth + 1,
         };
       });
@@ -420,11 +423,17 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       assert.equal(mobileWs.docBarHeight, 0, `Mobile 390x844 (${theme}) phải ẩn .document-bar`);
       assert.equal(mobileWs.rulerDisplay, 'none', `Mobile 390x844 (${theme}) phải ẩn .ruler`);
       assert.ok(mobileWs.moRongWidth > 20 && mobileWs.moRongHeight >= 40, `Nút Mở rộng trên mobile (${theme}) phải đạt kích thước chạm >= 40px`);
-      assert.equal(mobileWs.moRongClipped, false, `Nút Mở rộng trên mobile (${theme}) không được bị cắt khỏi 390px`);
+      assert.equal(mobileWs.moRongClipped, false, `Nút Mở rộng trên mobile (${theme}) không được bị cắt khỏi 390px: ${JSON.stringify(mobileWs)}`);
     }
 
     // Mở Kho đề với đủ 7 đề tại 390x844: không thẻ nào bị bẹp, cuộn mượt và checkbox không đè chữ TRƯỜNG THPT
-    await page.locator('header.top .design-rail [data-action="library"]').click();
+    const directLib = page.locator('header.top .design-rail [data-action="library"]');
+    if (await directLib.isVisible()) {
+      await directLib.click();
+    } else {
+      await page.locator('header.top [data-priority-more="header"]').click();
+      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
+    }
     await page.locator('.wb-library-card .wb-exam-preview').first().waitFor();
     const libCheck = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('.wb-library-card')];

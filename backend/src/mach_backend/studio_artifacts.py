@@ -56,31 +56,6 @@ _FRONT_MATTER_RE = re.compile(
     r"isbn|published by|nhà xuất bản|chịu trách nhiệm xuất bản)\b",
     re.IGNORECASE,
 )
-
-
-def _content_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Ưu tiên câu nội dung chính khi tài liệu có cả trang bìa/bản quyền."""
-    substantive = [
-        fact for fact in facts if not _FRONT_MATTER_RE.search(str(fact.get("text") or ""))
-    ]
-    if not substantive:
-        return facts
-    by_page: dict[tuple[str, int], list[dict[str, Any]]] = {}
-    for fact in substantive:
-        key = (str(fact.get("sourceId") or ""), int(fact.get("page") or 1))
-        by_page.setdefault(key, []).append(fact)
-    non_page_one = [fact for fact in substantive if int(fact.get("page") or 1) > 1]
-    if non_page_one and len(by_page.get((str(substantive[0].get("sourceId") or ""), 1), [])) <= 2:
-        filtered = [
-            fact
-            for fact in substantive
-            if int(fact.get("page") or 1) > 1
-            or len(by_page.get((str(fact.get("sourceId") or ""), 1), [])) > 2
-        ]
-        return filtered or substantive
-    return substantive
-
-
 _DEFAULT_TITLES: dict[StudioKind, str] = {
     "study_guide": "Đề cương ôn tập từ bộ nguồn",
     "flashcards": "Bộ thẻ hỏi–đáp từ bộ nguồn",
@@ -409,6 +384,7 @@ def _extract_source_facts(
                             "page": pno,
                             "heading": clean_heading,
                             "text": clean_sent,
+                            "pageText": " ".join(text.split()),
                         }
                     )
 
@@ -424,6 +400,113 @@ def _extract_source_facts(
             http_status=422,
         )
     return sources_meta, _content_facts(facts)
+
+
+def _content_facts(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ưu tiên trang nội dung chính và phân phối đều facts giữa các trang."""
+    substantive = [
+        fact for fact in facts if not _FRONT_MATTER_RE.search(str(fact.get("text") or ""))
+    ]
+    if not substantive:
+        return facts
+    by_page: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for fact in substantive:
+        key = (str(fact.get("sourceId") or ""), int(fact.get("page") or 1))
+        by_page.setdefault(key, []).append(fact)
+    non_page_one = [fact for fact in substantive if int(fact.get("page") or 1) > 1]
+    if non_page_one:
+        filtered = [
+            fact
+            for fact in substantive
+            if int(fact.get("page") or 1) > 1
+            or len(by_page.get((str(fact.get("sourceId") or ""), 1), [])) > 2
+        ]
+        if filtered:
+            substantive = filtered
+            by_page = {}
+            for fact in substantive:
+                key = (str(fact.get("sourceId") or ""), int(fact.get("page") or 1))
+                by_page.setdefault(key, []).append(fact)
+    keys = sorted(by_page, key=lambda key: (key[1] == 1, key[1], key[0]))
+    ordered: list[dict[str, Any]] = []
+    depth = 0
+    while len(ordered) < len(substantive):
+        for key in keys:
+            if depth < len(by_page[key]):
+                ordered.append(by_page[key][depth])
+        depth += 1
+    return ordered
+
+
+def _ground_generated_items(
+    kind: StudioKind, payload: dict[str, Any], facts: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Attach only quotations that exist verbatim on a selected source page."""
+    if kind not in {"draft_quiz", "flashcards"}:
+        return payload
+    key = "questions" if kind == "draft_quiz" else "items"
+    for item in payload[key]:
+        if not isinstance(item, dict):
+            continue
+        quote = " ".join(str(item.get("quote") or "").split())
+        source_id = str(item.get("sourceId") or "").strip()
+        page = item.get("page")
+        matches = [
+            fact
+            for fact in facts
+            if (not source_id or fact["sourceId"] == source_id)
+            and (page is None or fact["page"] == page)
+            and quote
+            and quote in fact.get("pageText", fact["text"])
+        ]
+        if not matches:
+            raise AIError(
+                "source_quote_unverified",
+                "AI chưa trích được đoạn nguyên văn đúng trang tài liệu; hãy tạo lại học liệu.",
+                http_status=422,
+            )
+        fact = matches[0]
+        item.update(
+            sourceId=fact["sourceId"],
+            sourceVersion=fact["sourceVersion"],
+            page=fact["page"],
+            quote=quote,
+        )
+    return payload
+
+
+def _verify_artifact_quote(item: Mapping[str, Any], exam: Mapping[str, Any]) -> None:
+    """Recheck citations against the current persisted document before applying."""
+    source_id = str(item.get("sourceId") or "").strip()
+    doc = next(
+        (
+            d
+            for d in exam.get("docs", [])
+            if isinstance(d, dict) and str(d.get("id") or d.get("sourceId") or "") == source_id
+        ),
+        None,
+    )
+    if doc is None:
+        return
+    quote = " ".join(str(item.get("quote") or "").split())
+    page = item.get("page")
+    pages = doc.get("pages")
+    if not isinstance(pages, list):
+        pages = [{"number": 1, "text": doc.get("text") or ""}]
+    verified = any(
+        isinstance(p, dict)
+        and (p.get("number") or idx) == page
+        and quote
+        and quote in " ".join(str(p.get("text") or "").split())
+        for idx, p in enumerate(pages, 1)
+    )
+    if not verified:
+        raise AIError(
+            "source_quote_unverified",
+            "Đoạn trích không còn khớp với tài liệu gốc; "
+            "hãy tạo lại học liệu trước khi đưa vào đề.",
+            http_status=422,
+        )
 
 
 def _build_study_guide_local(
@@ -668,7 +751,10 @@ async def _generate_via_ai(
                     "'flashcards': {items: [{front, back}]}; "
                     "'draft_quiz': {questions: [{type, stem, options, answer, explanation}]}). "
                     "Với trắc nghiệm, answer là chỉ số nguyên tính từ 0 trong danh sách options. "
-                    "Không bịa dữ kiện ngoài nguồn."
+                    "Mỗi câu hỏi/thẻ phải có sourceId, page và quote là một đoạn nguyên văn "
+                    "trong facts cùng nguồn và trang. Không dùng bìa sách, "
+                    "mục lục hoặc lời nói đầu "
+                    "làm kiến thức; không bịa dữ kiện ngoài nguồn."
                 ),
             },
             {

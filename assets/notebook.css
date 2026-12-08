@@ -360,7 +360,9 @@ html[data-theme="dark"] .source-type-image{color:#c9a6f7}
 .mach dialog#dialog:has(.textbook-picker){width:min(1150px,calc(100vw - 32px));max-width:1150px;height:min(82dvh,820px);max-height:calc(100dvh - 24px);padding:0;border-radius:24px}
 .mach dialog#dialog:has(.textbook-picker) .modal-head{padding:14px 18px;background:transparent;color:inherit}
 .mach dialog#dialog:has(.textbook-picker) .modal-head h2{display:flex;align-items:center;gap:10px;font-size:17px;color:inherit}
-.mach dialog#dialog:has(.textbook-picker) .modal-body{display:flex;flex:1;min-height:0;padding:0;overflow:hidden}
+.mach dialog#dialog:has(.textbook-picker) .modal-body{display:flex;flex-direction:column;flex:1;min-height:0;padding:0;overflow:hidden}
+.mach dialog#dialog:has(.textbook-picker) .modal-body>[data-dialog-feedback]{flex:0 0 auto;margin:8px 20px 0}
+.mach dialog#dialog:has(.textbook-picker-error:not([hidden])) .modal-body>[data-dialog-feedback]{display:none}
 .textbook-title-icon{width:24px;height:24px;color:#37b578}
 .mach #dialog .textbook-back{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-height:32px;padding:5px;border:0;background:transparent;border-radius:50%;color:inherit}
 .textbook-back svg{transform:rotate(180deg)}

@@ -11,7 +11,17 @@ function goLatest(){if(!body)return;if(isShowingWelcome()){body.scrollTop=0;pain
 function closeOptions(focus=false){const panel=$('.ux-chat-options');if(!panel||panel.hidden)return;panel.hidden=true;const button=$('[data-ux-action=options]');button?.setAttribute('aria-expanded','false');if(focus)button?.focus();}
 function closeAttachments(focus=false){const panel=$('.ux-attach-menu');if(!panel||panel.hidden)return;panel.hidden=true;const button=$('[data-ux-action=attach]');button?.setAttribute('aria-expanded','false');if(focus)button?.focus();}
 function setExpanded(value){expanded=value;$('.assistant')?.classList.toggle('ux-expanded',value);const button=$('[data-ux-action=expand]');if(button){button.setAttribute('aria-pressed',String(value));button.setAttribute('aria-label',value?'Thu gọn trò chuyện':'Mở rộng trò chuyện');button.title=button.getAttribute('aria-label');button.textContent=value?'⤡':'⤢';}}
-function fitPaper(){if(!fitZoom)return;const paper=$('.paper'),scroll=$('.paper-scroll'),select=$('#zoom');if(!paper||!scroll||!select)return;const style=getComputedStyle(scroll),available=scroll.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-4,width=paper.querySelector('.document-page')?.offsetWidth||paper.offsetWidth||920,scale=Math.max(.2,Math.min(1,available/width));if(Math.abs((Number(paper.style.zoom)||1)-scale)>.001)paper.style.zoom=String(scale);const fitOpt=select.querySelector('[value=fit]');if(fitOpt)fitOpt.textContent=Math.round(scale*100)+'%';}
+function fitPaper(){
+ const paper=$('.paper'),scroll=$('.paper-scroll'),select=$('#zoom');
+ if(!paper||!scroll||!select)return;
+ if(fitZoom){
+  const style=getComputedStyle(scroll),available=scroll.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-4,width=paper.querySelector('.document-page')?.offsetWidth||paper.offsetWidth||920,scale=Math.max(.2,Math.min(1,available/width));
+  if(Math.abs((Number(paper.style.zoom)||1)-scale)>.001)paper.style.zoom=String(scale);
+  const fitOpt=select.querySelector('[value=fit]');if(fitOpt)fitOpt.textContent=Math.round(scale*100)+'%';
+ }
+ const visibleWidth=paper.getBoundingClientRect().width;
+ if(visibleWidth>0)scroll.style.setProperty('--paper-visible-width',visibleWidth+'px');
+}
 function updateViewport(){const viewport=window.visualViewport;if(!viewport||viewport.scale===1)document.documentElement.style.setProperty('--chat-viewport-height',(viewport?.height||innerHeight)+'px');const ws=$('.workspace'),barBottom=$('.editing-bar')?.getBoundingClientRect().bottom;if(ws&&innerWidth<=760&&barBottom>0)ws.style.setProperty('--mobile-ai-top',Math.ceil(barBottom)+'px');else ws?.style.removeProperty('--mobile-ai-top');resizeInput();fitPaper();}
 function syncTimePresetSelect(){
  const compose=$('.chat-compose');
@@ -31,7 +41,7 @@ function syncTimePresetSelect(){
   select.setAttribute('data-ux-time-select','');
   select.setAttribute('aria-label','Thời gian chạy AI');
   select.title='Thời gian chạy AI';
-  select.innerHTML='<option value="fast">Thời gian: Nhanh (2 phút)</option><option value="standard">Thời gian: Chuẩn (5 phút)</option><option value="deep">Thời gian: Kỹ sâu (20 phút)</option><option value="extended">Thời gian: Sâu (60 phút)</option>';
+  select.innerHTML='<option value="fast">Nhanh · 2 phút</option><option value="standard">Chuẩn · 5 phút</option><option value="deep">Kỹ · 20 phút</option><option value="extended">Sâu · 60 phút</option>';
   const send=bottom.querySelector('button[type=submit]');
   if(send)send.before(select);else bottom.append(select);
  }
@@ -113,4 +123,4 @@ export function mountUsability(context){
   window.addEventListener('resize',updateViewport,{passive:true});window.visualViewport?.addEventListener('resize',updateViewport,{passive:true});
  }
 }
-export function refreshUsability(){if(!ctx||!$('.ux-chat-options'))return;resizeInput();syncTimePresetSelect();const mode=$('.chat-context-mode');if(mode&&!$('.ux-mode-slot').contains(mode))$('.ux-mode-slot').replaceChildren(mode);const effort=$('.effort-toggle');if(effort)effort.textContent=effort.textContent.replace(/^Mức:\s*/,'');const on=$('#ai-consent')?.checked,automatic=$('#auto-update-answers')?.checked,button=$('[data-ux-action=options]');if(button){button.title='Cài đặt trò chuyện · AI '+(on?'bật':'tắt')+' · Tự cập nhật '+(automatic?'bật':'tắt');button.classList.toggle('ux-auto-on',!!automatic);}paintJump();}
+export function refreshUsability(){if(!ctx||!$('.ux-chat-options'))return;fitPaper();resizeInput();syncTimePresetSelect();const mode=$('.chat-context-mode');if(mode&&!$('.ux-mode-slot').contains(mode))$('.ux-mode-slot').replaceChildren(mode);const effort=$('.effort-toggle');if(effort)effort.textContent=effort.textContent.replace(/^Mức:\s*/,'');const on=$('#ai-consent')?.checked,automatic=$('#auto-update-answers')?.checked,button=$('[data-ux-action=options]');if(button){button.title='Cài đặt trò chuyện · AI '+(on?'bật':'tắt')+' · Tự cập nhật '+(automatic?'bật':'tắt');button.classList.toggle('ux-auto-on',!!automatic);}paintJump();}
