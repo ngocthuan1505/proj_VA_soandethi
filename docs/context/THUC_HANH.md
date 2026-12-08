@@ -2953,3 +2953,12 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 - `editor.js`: bỏ khởi tạo nền editor cho toàn bộ câu ngoài màn hình; giữ bản xem trước, IntersectionObserver và mở editor khi bấm. Luồng định dạng toàn đề vẫn xử lý cả trường chưa mở. `assets/editor-tools.js`: gom phép đo cuộn thước theo khung hình, bỏ đo khi không có tràn ngang.
 - Bằng chứng: 17/17 unit về typography, nguồn/trích dẫn và tiến trình AI đạt. 4/4 ca ở ba tệp `ui-response`, `chat-composer-recovery`, `wave16-school-header-and-preview` đạt; fixture 60 câu/30 tin nhắn xác minh giữ panel + draft, không mở 60 editor, 11 lần chọn nguồn chỉ lưu tối đa 2 lượt và giữ đúng sau reload. Kiểm tra cú pháp và diff đạt.
 - Đo chẩn đoán trên cùng fixture: trước khi hoãn phép đo bố cục, xử lý sự kiện chọn câu khoảng 264–348 ms; lượt kiểm cuối khoảng 6–10 ms. Đây là thời gian xử lý sự kiện, không phải toàn bộ render: mốc hai khung hình vẫn khoảng 351–1246 ms trên môi trường chạy; chưa khẳng định mọi nút hoặc dữ liệu thật đều đạt dưới 100 ms. Chưa chạy toàn bộ CI hoặc AI thật.
+
+### 08/12/2026 — Menu con trong Chèn
+
+- Trong `studio.js`, menu Chèn mở bộ chọn kích thước bảng dạng menu con sát cạnh, khi rê chuột qua “Bảng”; menu cha vẫn mở. Ở sát mép phải màn hình, menu con lật sang trái. Chọn ô tiếp tục dùng hành động chèn bảng hiện có.
+- `studio.css`: menu con nổi trên menu cha.
+- Chưa chạy test theo yêu cầu không thêm/chạy test nếu chưa được yêu cầu; đã rà diff. Git status/diff bị chặn bởi bộ lọc Git LFS của tài liệu SGK (`clean filter 'lfs' failed`), không liên quan tới hai tệp UI đã sửa.- Đính chính: khi bỏ qua bộ lọc LFS để đọc trạng thái, Git báo hai PDF `sgk-12-21.pdf` và `sgk-12-25.pdf` đang sửa. Không đụng tới hai tệp này; trạng thái có từ trước hay không chưa xác định được do lỗi kiểm tra ban đầu.
+- Dùng chung cơ chế panel kề cạnh cho “Đa phương tiện”, “Hình minh họa SVG” và “Câu hỏi”; rê chuột giữa các mục sẽ đổi panel con, menu Chèn vẫn hiện. Panel tự lật sang trái khi thiếu chỗ bên phải.
+- Bên trong, các lựa chọn ảnh/audio, loại câu hỏi và đường vào công cụ hình vẫn gọi hành động sẵn có. Hình minh họa hiện panel phụ có nút mở công cụ vẽ.
+- `node --check studio.js` đạt. Chưa chạy test; chưa kiểm tra trực quan qua trình duyệt.
