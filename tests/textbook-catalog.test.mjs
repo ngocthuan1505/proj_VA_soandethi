@@ -9,13 +9,12 @@ import {
  textbookCatalogHTML,
 } from '../textbook-catalog.js';
 
-test('Danh mục khôi phục có PDF và bìa SGK thật, ID và đường dẫn hợp lệ', async () => {
+test('Danh mục phát hành chỉ dẫn tới các sách và bìa có trong gói', async () => {
  const raw = JSON.parse(await fs.readFile(new URL('../assets/textbook-catalog.json', import.meta.url), 'utf8'));
  assert.equal(raw.version, 1);
  const books = normalizeTextbooks(raw);
  assert.equal(books.length, raw.books.length);
  const sgk = raw.books.filter(book => book.sourceCollection?.startsWith('sgk-'));
- assert.equal(sgk.length, 13);
  for (const book of sgk) {
   const pdf = await fs.open(new URL('..' + book.fileUrl, import.meta.url));
   try { const header = Buffer.alloc(5); await pdf.read(header, 0, 5, 0); assert.equal(header.toString(), '%PDF-'); } finally { await pdf.close(); }

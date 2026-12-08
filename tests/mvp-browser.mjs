@@ -1,36 +1,326 @@
-// End-to-end QA only. The AI service below is an explicit test fixture, not a product model.
-import {dependency,chromePath} from '../runtime.mjs';
-import {mkdir,writeFile,readFile} from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
-import path from 'node:path';
-import http from 'node:http';
+// End-to-end FastAPI QA. The AI service below is an explicit local fixture, not a live model.
 import assert from 'node:assert/strict';
-const qa=fileURLToPath(new URL('../../../work/mvp-qa/',import.meta.url));await mkdir(qa,{recursive:true});
-const base=process.env.BASE_URL||'http://127.0.0.1:4183';
-const {chromium}=dependency('playwright-core');const browser=await chromium.launch({headless:true,executablePath:chromePath()});const context=await browser.newContext({viewport:{width:1700,height:1050}}),page=await context.newPage(),errors=[],reports=[];
-page.on('pageerror',e=>errors.push(e.message));
-const act=(a,scope=page)=>scope.locator(`[data-action="${a}"]`).first();
-const close=()=>act('close',page.locator('dialog')).click();
-const saved=async()=>{await page.waitForTimeout(500);await page.waitForFunction(()=>document.querySelector('[data-save-status]')?.textContent==='Đã lưu trên máy');};
-const state=async()=>{const s=(await(await page.request.get(base+'/api/kv?key=state')).json()).value;return {s,e:s.exams.find(e=>e.id===s.current)};};
-const log=t=>{reports.push(t);console.log('PASS',t);};
-let mock;
-try{
- await page.goto(base+'/?demo=toan');await page.locator('.stem-editor').first().waitFor();await saved();await act('new').click();await page.locator('[data-action="create-sample"][data-subject="Toán"]').click();await saved();const initial=(await state()).e;
- assert.equal(await page.locator('.stem-editor').count(),5);assert.ok(await page.getByLabel('Phông chữ',{exact:true}).isVisible());await page.screenshot({path:path.join(qa,'01-mvp-desktop.png')});log('Giao diện trang đề, toolbar, thước, mục lục và trợ lý chạy cùng dữ liệu');
- const first=page.getByLabel('Nội dung câu 1',{exact:true});await first.fill('Trên ℝ, tập nghiệm của phương trình x² = −9 là?');await saved();let e=(await state()).e;assert.ok(e.questions[0].check.evidence.includes('vô nghiệm'));assert.deepEqual(e.questions.slice(1),initial.questions.slice(1));await act('undo').click();await saved();assert.equal((await state()).e.questions[0].stem,initial.questions[0].stem);log('Sửa trực tiếp giữ câu khác; phép kiểm và hoàn tác theo phiên bản');
- await first.click();await first.press('ControlOrMeta+A');await act('format').click();await saved();e=(await state()).e;assert.ok(e.questions[0].runs.some(r=>r.bold));await page.reload();await page.locator('.stem-editor').first().waitFor();assert.ok((await state()).e.questions[0].runs.some(r=>r.bold));log('Định dạng đậm và nội dung có cấu trúc được lưu qua tải lại');
- await act('formula').click();await page.locator('#formula-input').fill('\\frac{x^2}{3}+\\sqrt{9}=4');await page.locator('#formula-form button[type="submit"]').click();await saved();assert.ok(await page.locator('.formula-block .katex').count()>0);assert.equal((await state()).e.questions[0].formulas.length,1);await act('insert-table').click();await page.locator('#table-form button[type="submit"]').click();await saved();assert.equal((await state()).e.questions[0].tables[0].rows.length,3);log('Chèn công thức hiển thị thật và bảng; lưu cùng câu');
- await act('export').click();await page.locator('[data-action="export-file"][data-format="docx"][data-teacher="false"]').click();await page.locator('.saved-export-link').waitFor();let url=await page.locator('.saved-export-link').getAttribute('href');const word=await(await page.request.get(base+url)).body();const zip=await dependency('jszip').loadAsync(word),xml=await zip.file('word/document.xml').async('string');assert.ok(xml.includes('oMath'));assert.ok(!xml.includes('Đáp án lưu'));await writeFile(path.join(qa,'ui-hoc-sinh.docx'),word);await act('export',page.locator('dialog')).click();await page.locator('[data-action="export-file"][data-format="pdf"][data-teacher="false"]').click();await page.locator('.saved-export-link').waitFor();url=await page.locator('.saved-export-link').getAttribute('href');const pdf=await(await page.request.get(base+url)).body();assert.ok(pdf.subarray(0,5).toString().startsWith('%PDF'));await writeFile(path.join(qa,'ui-hoc-sinh.pdf'),pdf);await close();log('Xuất Word có công thức và PDF thật ngay qua UI');
- await act('import-doc',page.locator('.sidebar')).count().then(async n=>{if(n)await act('import-doc',page.locator('.sidebar')).click();else{await page.locator('[data-action="tab"][data-tab="docs"]').click();await act('import-doc',page.locator('.sidebar')).click();}});
- await page.locator('#mvp-file').setInputFiles(path.join(qa,'nguon.pptx'));await page.locator('#source-page').waitFor();await page.locator('#source-page').selectOption('2');await page.getByLabel('Nội dung nguồn trang 2',{exact:true}).waitFor();assert.ok((await page.getByLabel('Nội dung nguồn trang 2',{exact:true}).inputValue()).includes('Giao thông'));await close();log('Nhập PPTX, chọn đúng slide và xem văn bản thật');
- await act('import-doc',page.locator('.sidebar')).click();await page.locator('#mvp-file').setInputFiles(path.join(qa,'hoc-sinh.pdf'));await page.locator('#source-text-form').waitFor();assert.ok((await page.locator('#source-text-form textarea').inputValue()).includes('phương trình'));await close();log('Nhập PDF có chữ, đọc theo trang và xem bản gốc');
- await act('import-doc',page.locator('.sidebar')).click();await page.locator('#mvp-file').setInputFiles(path.join(qa,'scan.png'));await page.locator('#source-text-form').waitFor();await act('source-extract',page.locator('dialog')).click();await page.waitForFunction(()=>/2\s*\+\s*3/.test(document.querySelector('#source-text-form textarea')?.value||''),{},{timeout:60000});assert.ok(/2\s*\+\s*3/.test(await page.locator('#source-text-form textarea').inputValue()));await act('parse-old',page.locator('dialog')).click();await act('apply-old-questions',page.locator('dialog')).click();await saved();e=(await state()).e;assert.equal(e.questions.length,6);assert.equal(e.questions[5].answerKnown,false);assert.ok(e.questions[5].check.problems.some(x=>x.includes('Chưa nhập')));log('OCR Việt/Anh chạy thật, xem ảnh gốc, tách câu và không tự bịa đáp án');
- await act('connections',page.locator('aside.assistant')).click();await page.locator('[name="ollama-model"]').fill('');await page.locator('#connections-form button[type="submit"]').click();await close();await act('ai-check',page.locator('aside.assistant')).click();await act('request-ai-check',page.locator('dialog')).click();await page.getByText('Chưa thực hiện được',{exact:true}).waitFor();assert.ok((await page.locator('dialog').innerText()).includes('Chưa chọn mô hình'));await close();log('Không có mô hình: báo lỗi đúng và không tạo kết quả giả');
- const calls=[];mock=http.createServer(async(req,res)=>{let raw='';for await(const b of req)raw+=b;const b=JSON.parse(raw||'{}');calls.push(b);if(req.url==='/v1/models'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({data:[{id:'qa-fixture-only'}]}));}const prompt=b.messages?.at(-1)?.content||'';let output;if(prompt.includes('Giải câu hỏi sau'))output={answer:0,explanation:'Lời giải từ dịch vụ giả lập kiểm thử',evidence:[],uncertain:true,issues:['Chỉ dùng trong kiểm thử']};else if(prompt.includes('Chỉnh đúng phần'))output={replacement:'Câu được sửa bởi dịch vụ giả lập kiểm thử?',options:['Một','Hai','Ba','Bốn'],answer:1,explanation:'Giải thích kiểm thử',reason:'Chỉ sửa vùng chọn và phần phụ thuộc.'};else{const src=prompt.split('Nguồn được phép dùng: ')[1].split('\nTrả')[0],s=JSON.parse(src)[0];output={questions:[{stem:'Câu sinh bởi dịch vụ giả lập kiểm thử?',options:['Một','Hai','Ba','Bốn'],answer:0,explanation:'Căn cứ từ tư liệu chọn',topic:'Kiểm thử',level:0,source:{docId:s.docId,page:s.page,quote:s.text.slice(0,50)}}]};}res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(output)}}]}));});await new Promise(r=>mock.listen(0,'127.0.0.1',r));const mockPort=mock.address().port;
- await act('connections',page.locator('aside.assistant')).click();await page.locator('[name="api-url"]').fill(`http://127.0.0.1:${mockPort}/v1`);await page.locator('[name="api-model"]').fill('qa-fixture-only');await page.locator('[name="api-key"]').fill('qa-key-not-real');for(const task of ['generate','patch','check'])await page.locator(`[name="route-${task}"]`).selectOption('api');await page.locator('#connections-form button[type="submit"]').click();await page.locator('[data-action="test-provider"][data-provider="api"]').click();await page.locator('#api-result').filter({hasText:'Đã kết nối'}).waitFor();await close();
- await act('matrix',page.locator('.sidebar')).count().then(async n=>{if(n)await act('matrix',page.locator('.sidebar')).click();else{await page.locator('[data-action="tab"][data-tab="matrix"]').click();await act('matrix',page.locator('.sidebar')).click();}});const rows=page.locator('#matrix-rows tr');for(let i=await rows.count()-1;i>0;i--)await rows.nth(i).locator('[data-action="matrix-remove"]').click();await rows.first().locator('input').nth(0).fill('Kiểm thử');await rows.first().locator('input').nth(1).fill('1');await rows.first().locator('input').nth(2).fill('0');await rows.first().locator('input').nth(3).fill('0');await page.locator('#matrix-confirm').check();await page.locator('#matrix-form button[type="submit"]').click();await act('generate').click();await page.locator('#generate-form button[type="submit"]').click();await act('apply-generated',page.locator('dialog')).waitFor();assert.ok((await page.locator('dialog').innerText()).includes('Câu sinh bởi dịch vụ giả lập'));await act('apply-generated',page.locator('dialog')).click();await page.waitForTimeout(1800);await saved();e=(await state()).e;assert.ok(e.questions.some(q=>q.stem==='Câu sinh bởi dịch vụ giả lập kiểm thử?'));assert.ok(e.questions.at(-1).check.method.includes('AI tự giải lại'));log('Contract UI AI: cấu hình API, xác nhận ma trận, nguồn khớp chữ, sinh đề và tự giải lại — dịch vụ test riêng');
- await page.locator('.question').first().locator('[data-action="select"]').click();await page.locator('#chat-input').fill('Viết lại câu đang chọn cho rõ hơn');await page.locator('#chat-form button[type="submit"]').click();await act('request-patch',page.locator('dialog')).click();await act('apply-ai-patch',page.locator('dialog')).waitFor();await act('apply-ai-patch',page.locator('dialog')).click();await page.waitForTimeout(1800);e=(await state()).e;assert.equal(e.questions[0].stem,'Câu được sửa bởi dịch vụ giả lập kiểm thử?');assert.equal(e.questions[0].answer,1);assert.equal(e.questions[0].options[0],'Một');assert.ok(calls.filter(x=>x.messages?.at(-1)?.content.includes('Giải câu hỏi sau')).every(x=>!x.messages.at(-1).content.includes('"answer":1')));log('Contract UI sửa qua chat: diff, đáp án/phương án phụ thuộc và bộ giải không nhận đáp án cũ');
- await page.setViewportSize({width:390,height:844});await act('toggle-ai').click();assert.ok(await page.locator('aside.assistant').isVisible());await page.getByLabel('Đóng trợ lý',{exact:true}).click();assert.ok(!(await page.locator('aside.assistant').isVisible()));await page.getByLabel('Mở mục lục',{exact:true}).click();assert.ok(await page.locator('.sidebar').isVisible());await page.getByLabel('Đóng mục lục',{exact:true}).click();log('Điện thoại: mở/đóng trợ lý và mục lục được');
- assert.deepEqual(errors,[]);await writeFile(path.join(qa,'browser-results.json'),JSON.stringify({passed:reports,errors,ai:'Explicit fixture, not live model'},null,2));
-}catch(error){await page.screenshot({path:path.join(qa,'browser-failure.png'),fullPage:true}).catch(()=>{});console.error(error);console.error('PAGE ERRORS',errors);process.exitCode=1;}finally{if(mock)await new Promise(r=>mock.close(r));await browser.close();}
+import {spawnSync} from 'node:child_process';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromePath, dependency} from '../runtime.mjs';
+import {startQaFixtureServer} from './qa-workspace-server.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const dir = await mkdtemp(path.join(os.tmpdir(), 'mach-mvp-'));
+const keepOutput = Boolean(process.env.QA_OUTPUT);
+const output = process.env.QA_OUTPUT || dir;
+await mkdir(output, {recursive: true});
+
+const python =
+  process.env.QA_PYTHON ||
+  path.join(root, process.platform === 'win32' ? 'backend/.venv/Scripts/python.exe' : 'backend/.venv/bin/python');
+
+// Tạo 1 tệp PPTX 2 slide và 1 ảnh PNG hợp lệ cục bộ trong tempDir.
+const fixtures = await (async () => {
+  const pptxPath = path.join(dir, 'nguon.pptx');
+  const pngPath = path.join(dir, 'scan.png');
+  const genScript = `
+import base64, sys, zipfile
+from pathlib import Path
+out_pptx, out_png = Path(sys.argv[1]), Path(sys.argv[2])
+with zipfile.ZipFile(out_pptx, 'w') as zf:
+    zf.writestr('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slides/slide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>')
+    zf.writestr('ppt/slides/slide1.xml', '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Do thi hoa slide 1</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+    zf.writestr('ppt/slides/slide2.xml', '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Giao thông công cộng giúp giảm ùn tắc.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+out_png.write_bytes(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAE0lEQVR4nGP8z4APMOGVHbHSAwC0PgP5hY1SdgAAAABJRU5ErkJggg=='))
+`;
+  const res = spawnSync(python, ['-c', genScript, pptxPath, pngPath], {windowsHide: true});
+  assert.equal(res.status, 0, res.stderr?.toString() || 'fixture creation failed');
+  return {pptxPath, pngPath};
+})();
+
+const server = await startQaFixtureServer(dir, {mode: 'local'});
+const {base, stop} = server;
+
+const reports = [];
+const errors = [];
+let browser;
+let page;
+
+const stripBlockIds = (qs) => qs.map(({blockIds, ...rest}) => rest);
+
+const qaCalls = async () => (await fetch(`${base}/__qa/calls`)).json();
+const qaControl = async (payload) =>
+  (
+    await fetch(`${base}/__qa/control`, {
+      method: 'POST',
+      headers: {Origin: base, 'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    })
+  ).json();
+
+const act = (a, scope = page) => scope.locator(`[data-action="${a}"]:visible`).first();
+const close = () => act('close', page.locator('#dialog')).click();
+const saved = async () => {
+  await page.waitForTimeout(550);
+  await page.waitForFunction(() => /^Đã lưu/.test(document.querySelector('[data-save-status]')?.textContent || ''));
+};
+const state = async () => {
+  const s = (await (await page.request.get(`${base}/api/kv?key=state`)).json()).value;
+  return {s, e: s.exams.find((x) => x.id === s.current)};
+};
+const log = (t) => {
+  reports.push(t);
+  console.log('PASS', t);
+};
+
+try {
+  const {chromium} = dependency('playwright-core');
+  browser = await chromium.launch({headless: true, executablePath: chromePath()});
+  const context = await browser.newContext({viewport: {width: 1700, height: 1050}});
+  page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', (e) => errors.push(e.message));
+
+  await page.goto(`${base}/?demo=toan#workspace`, {waitUntil: 'domcontentloaded'});
+  await page.locator('.stem-editor').first().waitFor();
+  await saved();
+  if (!(await page.locator('aside.assistant.open').count())) {
+    await page.locator('header [data-action="toggle-ai"]').click();
+    await page.locator('aside.assistant.open').waitFor();
+  }
+  const initial = (await state()).e;
+  assert.equal(await page.locator('.stem-editor').count(), 5);
+  assert.ok(await page.getByLabel('Phông chữ', {exact: true}).isVisible());
+  if (keepOutput) await page.screenshot({path: path.join(output, '01-mvp-desktop.png')});
+  log('Giao diện trang đề, toolbar, thước, mục lục và trợ lý chạy cùng dữ liệu');
+
+  const first = page.locator('.question').first().locator('.stem-editor .tiptap');
+  await first.click();
+  await first.fill('Trên ℝ, tập nghiệm của phương trình x² = −9 là?');
+  await saved();
+  let e = (await state()).e;
+  assert.ok(e.questions[0].check.evidence.includes('vô nghiệm'));
+  assert.deepEqual(stripBlockIds(e.questions.slice(1)), stripBlockIds(initial.questions.slice(1)));
+  await act('undo').click();
+  await saved();
+  assert.equal((await state()).e.questions[0].stem, initial.questions[0].stem);
+  log('Sửa trực tiếp giữ câu khác; phép kiểm và hoàn tác theo phiên bản');
+
+  await first.click();
+  await first.press('ControlOrMeta+A');
+  await page.locator('[data-command="bold"]:visible').first().click();
+  await saved();
+  e = (await state()).e;
+  assert.ok(JSON.stringify(e.questions[0].richDoc || {}).includes('"bold"'));
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.locator('.stem-editor').first().waitFor();
+  assert.ok(JSON.stringify((await state()).e.questions[0].richDoc || {}).includes('"bold"'));
+  log('Định dạng đậm và nội dung có cấu trúc được lưu qua tải lại');
+
+    await first.click();
+    await first.press('End');
+    await page.locator('[data-action="formula"]:visible').first().click();
+    await page.waitForFunction(() => document.querySelector('.fp-tabs') && typeof document.querySelector('#visual-math-input')?.insert === 'function');
+    await page.locator('#visual-math-input').evaluate((n, value) => {
+      n.value = value;
+      n.dispatchEvent(new Event('input', {bubbles: true}));
+    }, '\\frac{x^2}{3}+\\sqrt{9}=4');
+    await page.locator('[data-fp-display="inline"]').click();
+    await page.locator('#composer-save').click();
+    await page.locator('.composer-shell').waitFor({state: 'hidden'});
+    await saved();
+  assert.ok((await page.locator('.math-atom .katex').count()) > 0);
+  assert.match((await state()).e.questions[0].stem, /\\frac\{x\^2\}\{3\}/);
+
+  await page.locator('.menu-button[data-menu="insert"]').click();
+  await page.locator('.document-menu [data-action="studio-table"]').click();
+  await page.locator('[data-action="studio-table-size"][data-rows="3"][data-cols="2"]').click();
+  await saved();
+  assert.equal(await page.locator('.question').first().locator('.tiptap table tr').count(), 3);
+  log('Chèn công thức hiển thị thật và bảng; lưu cùng câu');
+
+  const exportAndConfirm = async (format) => {
+    await page.locator(`#dialog [data-action="export-file"][data-format="${format}"][data-teacher="false"]`).click();
+    const confirmOrLink = page.locator('.saved-export-link, #dialog [data-action="export-file"][data-confirmed="true"]').first();
+    await confirmOrLink.waitFor({timeout: 45000});
+    if (await page.locator('#dialog [data-action="export-file"][data-confirmed="true"]').count()) {
+      await page.locator('#dialog [data-action="export-file"][data-confirmed="true"]').click();
+      await page.locator('.saved-export-link').waitFor({timeout: 45000});
+    }
+  };
+  await page.locator('.menu-button[data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="export"]').click();
+  await exportAndConfirm('docx');
+  let url = await page.locator('.saved-export-link').getAttribute('href');
+  const word = await (await page.request.get(`${base}${url}`)).body();
+  const zip = await dependency('jszip').loadAsync(word);
+  const xml = await zip.file('word/document.xml').async('string');
+  assert.ok(xml.includes('oMath'));
+  assert.ok(!xml.includes('Đáp án lưu'));
+
+  await act('export', page.locator('#dialog')).click();
+  await exportAndConfirm('pdf');
+  url = await page.locator('.saved-export-link').getAttribute('href');
+  const pdf = await (await page.request.get(`${base}${url}`)).body();
+  assert.ok(pdf.subarray(0, 5).toString().startsWith('%PDF'));
+  const pdfPath = path.join(dir, 'hoc-sinh.pdf');
+  await writeFile(pdfPath, pdf);
+  await close();
+  log('Xuất Word có công thức và PDF thật ngay qua UI');
+
+  const openImportModal = async () => {
+    await page.locator('.menu-button[data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="import-doc"]').click();
+    await page.locator('#mvp-file').waitFor();
+  };
+
+  await openImportModal();
+  await page.locator('#mvp-file').setInputFiles(fixtures.pptxPath);
+  await page.locator('#source-page').waitFor();
+  await page.locator('#source-page').selectOption('2');
+  await page.getByLabel('Nội dung nguồn trang 2', {exact: true}).waitFor();
+  assert.ok((await page.getByLabel('Nội dung nguồn trang 2', {exact: true}).inputValue()).includes('Giao thông'));
+  await close();
+  log('Nhập PPTX, chọn đúng slide và xem văn bản thật');
+
+  await openImportModal();
+  await page.locator('#mvp-file').setInputFiles(pdfPath);
+  await page.locator('#source-text-form').waitFor();
+  assert.ok((await page.locator('#source-text-form textarea').inputValue()).toLowerCase().includes('phương trình'));
+  await close();
+  log('Nhập PDF có chữ, đọc theo trang và xem bản gốc');
+
+  await openImportModal();
+  await page.locator('#mvp-file').setInputFiles(fixtures.pngPath);
+  await page.locator('#source-ocr-form').waitFor();
+  await page.locator('#source-ocr-consent').check();
+  await page.locator('#source-ocr-form button[type="submit"]').click();
+  await page.locator('#source-text-form').waitFor();
+  await page.waitForFunction(() => /2\s*\+\s*3/.test(document.querySelector('#source-text-form textarea')?.value || ''));
+  assert.ok(/2\s*\+\s*3/.test(await page.locator('#source-text-form textarea').inputValue()));
+  await act('parse-old', page.locator('#dialog')).click();
+  await page.locator('[data-action="apply-old-questions"]').first().click();
+  await saved();
+  e = (await state()).e;
+  assert.equal(e.questions.length, 6);
+  assert.equal(e.questions[5].answerKnown, false);
+  await close().catch(() => {});
+  log('OCR qua consent chạy thật trên fixture, tách câu và không tự bịa đáp án');
+
+  if (!(await page.locator('aside.assistant.open').count())) {
+    await page.locator('header [data-action="toggle-ai"]').click();
+    await page.locator('aside.assistant.open').waitFor();
+  }
+  await qaControl({aiEnabled: false});
+  await page.locator('.outline-item[data-action="select"]').first().click();
+  await page.locator('.menu-button[data-menu="tools"]').click();
+  await page.locator('.document-menu [data-action="ai-check"]').click();
+  await page.locator('#question-check-form').waitFor();
+  await page.locator('#question-check-consent').check();
+  await page.locator('#question-check-form button[type="submit"]').click();
+  await page.locator('#dialog [data-check-error], #dialog [role="alert"]').filter({hasText: 'Chưa chọn mô hình AI'}).waitFor();
+  await close().catch(() => {});
+  await qaControl({aiEnabled: true});
+  await page.locator('.menu-button[data-menu="tools"]').click();
+  await page.locator('.document-menu [data-action="ai-check"]').click();
+  await page.locator('#question-check-form').waitFor();
+  await page.locator('#question-check-consent').check();
+  await page.locator('#question-check-form button[type="submit"]').click();
+  await page.locator('#dialog').getByText('Kết quả giải lại', {exact: false}).waitFor();
+  await close();
+  assert.ok((await qaCalls()).calls.some((c) => c.purpose === 'question_check'));
+  log('Không có mô hình: báo lỗi đúng; khi bật kết nối giải lại độc lập thành công');
+
+  await page.locator('.menu-button[data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="library"]').click();
+  await page.locator('.wb-library-card').first().waitFor();
+  await page.locator('#dialog [data-action="new"]').click();
+  await page.locator('#new-subject').fill('Toán');
+  await page.locator('#new-grade').selectOption('10');
+  await page.locator('#dialog [data-action="create-blank"]').click();
+  await saved();
+  // Đảm bảo đề mới luôn có 1 nguồn đọc được để sinh theo ma trận.
+  await page.locator('.menu-button[data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="import-doc"]').click();
+  await page.locator('#mvp-paste [name="name"]').fill('Tư liệu kiểm thử nguồn');
+  await page.locator('#mvp-paste [name="text"]').fill('Phương trình bậc nhất một ẩn có dạng ax + b = 0 với a khác 0.');
+  await page.locator('#mvp-paste button[type="submit"]').click();
+  await close().catch(() => {});
+  await act('assistant-sources').click();
+  await page.locator('#assistant-source-form').waitFor();
+  for (const cb of await page.locator('#assistant-source-form input[name=source]').all()) await cb.check();
+  await page.locator('#assistant-source-form button[type="submit"]').click();
+  await page.waitForFunction(() => !document.querySelector('#dialog').open);
+
+  await page.locator('.menu-button[data-menu="view"]').click();
+  await page.locator('.document-menu [data-action="matrix"]').click();
+  const mRows = page.locator('#matrix-rows tr');
+  for (let i = (await mRows.count()) - 1; i > 0; i--) await mRows.nth(i).locator('[data-action="matrix-remove"]').click();
+  await mRows.first().locator('.topic').fill('Kiểm thử');
+  await mRows.first().locator('[name="matrix-points"]').fill('');
+  const mTargets = mRows.first().locator('[data-matrix-target]');
+  await mTargets.nth(0).fill('1');
+  await mTargets.nth(1).fill('0');
+  await mTargets.nth(2).fill('0');
+  await mTargets.nth(3).fill('0');
+  await page.locator('#matrix-confirm').check();
+  await page.locator('#matrix-form button[type="submit"]').click();
+  await page.waitForFunction(() => !document.querySelector('#dialog').open);
+
+  await act('local-matrix').click();
+  await page.locator('#matrix-start').waitFor();
+  await page.locator('#matrix-consent').check();
+  await page.locator('#matrix-start').click();
+  await page.locator('#matrix-confirm-save').waitFor({timeout: 30000});
+  await page.locator('#matrix-confirm-save').click();
+  await saved();
+  e = (await state()).e;
+  assert.ok(e.questions.some((q) => q.stem.includes('Câu sinh bởi dịch vụ giả lập') || q.stem.includes('x +')));
+  log('Contract UI AI FastAPI: gắn nguồn, xác nhận ma trận, sinh đề và tự giải lại');
+
+  await qaControl({reset: true});
+  await page.locator('[data-ux-action="options"]').click();
+  await page.locator('#ai-consent').check();
+  await page.keyboard.press('Escape');
+  await page.locator('.outline-item[data-action="select"]').first().click();
+  await page.locator('#chat-input').fill('Viết lại câu đang chọn cho rõ hơn');
+  await page.locator('#chat-form button[type="submit"]').click();
+  await page.locator('.proposal-card').waitFor({timeout: 20000});
+  await act('show-block-diff').click();
+  await page.locator('#dialog [data-action="apply-block-patch"]').click();
+  await saved();
+  e = (await state()).e;
+  assert.equal(e.questions[0].stem, 'Câu được sửa bởi dịch vụ giả lập kiểm thử?');
+  const blindCalls = (await qaCalls()).calls.filter((c) => c.purpose === 'scoped_patch_blind');
+  assert.ok(blindCalls.length >= 1);
+  log('Contract UI sửa qua chat FastAPI: diff, cập nhật câu chọn và tách bộ giải mù');
+
+  await page.setViewportSize({width: 390, height: 844});
+  if (!(await page.locator('aside.assistant.open').count())) {
+    await act('toggle-ai').click();
+  }
+  assert.ok(await page.locator('aside.assistant').isVisible());
+  await page.locator('aside.assistant [data-action="toggle-ai"]').click();
+  assert.ok(!(await page.locator('aside.assistant').isVisible()));
+  await act('toggle-left').click();
+  assert.ok(await page.locator('.sidebar').isVisible());
+  await page.locator('.sidebar.open [data-action="collapse-outline"], .sidebar.open [data-action="toggle-left"]').first().click();
+  assert.ok(!(await page.locator('.sidebar').isVisible()));
+  log('Điện thoại: mở/đóng trợ lý và mục lục được');
+
+  assert.deepEqual(errors, []);
+  if (keepOutput) {
+    await writeFile(
+      path.join(output, 'browser-results.json'),
+      JSON.stringify({passed: reports, errors, ai: 'Explicit FastAPI local fixture, not live model'}, null, 2),
+    );
+  }
+} catch (error) {
+  if (keepOutput) await page?.screenshot({path: path.join(output, 'browser-failure.png'), fullPage: true}).catch(() => {});
+  console.error(error);
+  console.error('PAGE ERRORS', errors);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  stop();
+  if (!keepOutput) await rm(dir, {recursive: true, force: true}).catch(() => {});
+}

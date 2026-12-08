@@ -5637,6 +5637,13 @@ dialog#dialog:has(.er-shell) .modal-body {
   border-color: var(--line-strong);
 }
 
+.mach .assistant-sources.ux-source-summary { padding: 2px 4px; margin: 0 0 2px; border: 0; border-radius: 0; background: none; max-height: 34px; overflow: hidden; }
+.mach .assistant-sources.ux-source-summary > div:first-child { display: none; }
+.mach .assistant-sources.ux-source-summary .source-chips { display: flex; gap: 4px; max-height: 28px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; align-items: center; flex-wrap: nowrap; }
+.mach .assistant-sources.ux-source-summary .source-chip { flex-shrink: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.mach .assistant-sources.ux-source-summary .add-source { display: none; }
+@media (max-width: 1599px) { .header-actions .ux-desktop-focus { display: none; } }
+
 .ux-source-summary .source-channel-badge {
   font-size: 9px;
   padding: 1px 4px;
@@ -11242,13 +11249,13 @@ header.top.document-header {
 .fp-segment button.active,
 .fp-tabs [aria-selected=true] {
   background: #fff;
-  color: #0878f9;
+  color: #0f4c81;
   box-shadow: 0 1px 3px #0000000d;
 }
 
 .fp-help {
   font: 12px/1.8 var(--font-ui);
-  color: #7c8794;
+  color: #525e6b;
   margin: 7px 0;
 }
 
@@ -11348,7 +11355,7 @@ header.top.document-header {
 }
 
 .fp-controls [data-fp-command=deleteAll] {
-  color: #e33;
+  color: #b91c1c;
   font-size: 15px;
 }
 

@@ -2871,7 +2871,6 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 
 Đã tái hiện lỗi một giá trị nhận xét sai kiểu làm dừng cả lượt giải. Bộ đọc M06 hiện giữ vị trí từng phương án và đánh dấu câu thiếu căn cứ khi ordinal lặp hoặc nhận xét trắc nghiệm không hợp lệ. Các câu khác vẫn được đối chiếu. Lúc chuyển kênh dự phòng, hai bí danh AGY trỏ tới cùng hàm chỉ gọi một lần. Bốn bộ hồi quy đạt 40/40. Phần sửa chờ review độc lập. BE07 còn mở về thời gian và đo lặp; BE06 còn cần kết quả chéo họ thật.
 
-<<<<<<< HEAD
 ### 07/12/2026 · Sửa conflict sau merge và đồng nhất UI bàn soạn
 
 - Thực hiện trên `codex/tich-hop-notebooklm-main`, từ `24dff14`. Giữ hai thay đổi cục bộ đã có ở `assets/editor-tools.js` và `assets/teaching-matrix.js`; chưa commit hoặc push.
@@ -2928,3 +2927,7 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
   - Đóng gói **`SoanDeThi-UngVien-86.zip`** (`312` tệp nguồn / `313` entry, `3.819.898 B`, SHA-256 `4162212b80b1f844226c31492db9bb6fb2ffb732d074e1d2e28aea0bd8c8b647`, `0` tệp cấm) chạy sạch không `node`/`npm` đạt `CLEAN_ZIP_86_SMOKE: PASS`.
 - **Phần giữ nguyên trạng thái mở:** khảo sát/phỏng vấn giáo viên thật ngoài Workshop (`CT06-GV` / `CT-01` Issue `#31`), đo AI live `22` câu `M06` trên mạng trường học/4G (`BE07`), thẩm định sư phạm `LOP01–LOP12` đa môn và vận hành GreenNode (`@ngocthuan1505`).
 
+
+### 08/12/2026 · Ghép bản bàn soạn của Tú với các sửa đổi Antigravity
+
+Tích hợp từ nhánh Tú tại dd51e52 và các thay đổi cục bộ trên nền Wave 17. Danh mục phát hành sạch. Tách việc kiểm thử đọc sách với dữ liệu mẫu khỏi các bản sách trên máy.
