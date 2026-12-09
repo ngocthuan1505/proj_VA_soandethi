@@ -225,10 +225,13 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
         assert client.post(discarded + "/confirm").json()["code"] == "proposal_not_found"
         assert client.app.state.store.get("state")["value"] == original
         stale, ready = proposal(), proposal()
+        for invalid in ({"explanation": "Thiếu bước."}, {"solutionSteps": 7}, []):
+            assert client.post(ready + "/confirm", json=invalid).status_code == 422
         reviewed = {"explanation": "Bản GV.", "solutionSteps": ["Phương pháp cộng.", "Tính 2+3=5."]}
         receipt = client.post(ready + "/confirm", json=reviewed).json()
         assert receipt["revision"] == 2
         assert client.post(ready + "/confirm", json=reviewed).json() == receipt
+        assert client.post(ready + "/confirm", json={}).json() == receipt
         assert client.post(stale + "/confirm").json()["code"] == "stale_snapshot"
         _, saved = client.app.state.store.exam(body["examId"])
         assert saved["questions"][0]["solutionSteps"] == reviewed["solutionSteps"]

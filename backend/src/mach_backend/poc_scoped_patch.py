@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -495,6 +495,12 @@ class ReviewedSolution(BaseModel):
     ]
 
 
+# Các client cũ gửi {} để duyệt nguyên bản.
+ConfirmSolutionBody = Annotated[
+    ReviewedSolution | None, BeforeValidator(lambda value: None if value == {} else value)
+]
+
+
 def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | None = None):
     key = "scoped-patch:" + str(proposal_id)
     with store.connect() as db:
@@ -723,7 +729,7 @@ def install_scoped_patch(
     router_factory=None,
 ):
     @app.post("/api/exams/{exam_id}/edits/{proposal_id}/confirm")
-    def confirm_edit(exam_id: UUID, proposal_id: UUID, reviewed: ReviewedSolution | None = None):
+    def confirm_edit(exam_id: UUID, proposal_id: UUID, reviewed: ConfirmSolutionBody = None):
         return commit_questions(store, exam_id, proposal_id, reviewed)
 
     @app.post("/api/exams/{exam_id}/edits/{proposal_id}/discard")

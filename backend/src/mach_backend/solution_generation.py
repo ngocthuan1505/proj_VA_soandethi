@@ -412,7 +412,8 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         db=db,
                     )
                     db.execute(
-                        "DELETE FROM kv WHERE key IN (SELECT key FROM kv WHERE key LIKE 'scoped-patch:%' ORDER BY rowid DESC LIMIT -1 OFFSET 50)"
+                        "DELETE FROM kv WHERE key IN (SELECT key FROM kv "
+                        "WHERE key LIKE 'scoped-patch:%' ORDER BY rowid DESC LIMIT -1 OFFSET 50)"
                     )
                 log.write("result.json", result.model_dump())
                 log.emit("run_end", status="complete", saved=False)
