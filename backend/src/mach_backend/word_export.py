@@ -828,6 +828,7 @@ _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "check",
     "approval",
     "independentCheck",
+    "variantOptionNote",
     "comments",
     "comment",
     "teacherNote",
@@ -2356,6 +2357,8 @@ class WordWriter:
                 self._write_answer_lines(q, q_type)
             if self.teacher:
                 answer = saved_answer_label(q)
+                if q.get("variantOptionNote"):
+                    self.field(q["variantOptionNote"])
                 self.field("Lời giải tham khảo" if q_type == "essay" else "Đáp án " + answer)
                 raw_steps = [
                     str(step).strip()

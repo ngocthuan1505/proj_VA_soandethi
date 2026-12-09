@@ -1153,6 +1153,7 @@ _STUDENT_REDACTED_QUESTION_FIELDS = frozenset(
         "check",
         "approval",
         "independentCheck",
+        "variantOptionNote",
         "comments",
         "comment",
         "teacherNote",
@@ -1803,6 +1804,8 @@ def exam_html(
         if not teacher and paper_cfg["write_on_paper"]:
             body += _write_answer_lines_html(q, q_type)
         if teacher:
+            if q.get("variantOptionNote"):
+                body += "<p><i>" + plain(q["variantOptionNote"]) + "</i></p>"
             label = saved_answer_label(q)
             sol_mode = str((exam.get("layout") or {}).get("solutionMode") or "both").strip().lower()
             raw_steps = [
@@ -2845,8 +2848,35 @@ def shuffle_variant_question(question, offset):
     result = {**question, "options": [options[i] for i in order]}
     if docs is not None:
         result["optionDocs"] = [docs[i] if i < len(docs) else None for i in order]
-    if type(answer) is int:
-        result["answer"] = order.index(answer)
+    labels = {old: order.index(old) for old in range(size)}
+    if type(answer) is int and answer in labels:
+        result["answer"] = labels[answer]
+    check = question.get("independentCheck")
+    if isinstance(check, dict):
+        check = dict(check)
+        independent = check.get("answer")
+        if type(independent) is int and independent in labels:
+            check["answer"] = labels[independent]
+        elif isinstance(independent, str) and independent.strip().upper() in list(
+            _OPTION_LABELS[:size]
+        ):
+            check["answer"] = labels[_OPTION_LABELS.index(independent.strip().upper())]
+        verdicts = check.get("optionVerdicts")
+        if isinstance(verdicts, (list, tuple)) and len(verdicts) <= size:
+            moved = [None] * size
+            for old, verdict in enumerate(verdicts):
+                if isinstance(verdict, dict):
+                    verdict = dict(verdict)
+                    for key in ("option", "label"):
+                        label = str(verdict.get(key, "")).strip().upper()
+                        if label in list(_OPTION_LABELS[:size]):
+                            old = _OPTION_LABELS.index(label)
+                            verdict[key] = _OPTION_LABELS[labels[old]]
+                moved[labels[old]] = verdict
+            check["optionVerdicts"] = moved
+        result["independentCheck"] = check
+    pairs = ", ".join(f"{_OPTION_LABELS[old]}→{_OPTION_LABELS[new]}" for old, new in labels.items())
+    result["variantOptionNote"] = f"Tra chữ cái trong lời giải gốc theo mã đang in: {pairs}."
     return result
 
 
@@ -2921,7 +2951,12 @@ def exam_variant(exam, variant, *, choice_groups=None):
                 choice_groups=cur_groups,
             )
         code = str(101 + offset)
-        return {**current_exam, "title": f"{exam.get('title') or 'Đề thi'} · Mã đề {code}"}
+        return {
+            **current_exam,
+            "variantCode": code,
+            "examCode": code,
+            "title": f"{exam.get('title') or 'Đề thi'} · Mã đề {code}",
+        }
     ids = variant.get("questionIds") if isinstance(variant, dict) else None
     offset = variant.get("offset") if isinstance(variant, dict) else None
     shuffle = variant.get("shuffleOptions", False) if isinstance(variant, dict) else False
@@ -3133,6 +3168,8 @@ def exam_variant(exam, variant, *, choice_groups=None):
     code = str(101 + offset)
     res_exam = {
         **exam,
+        "variantCode": code,
+        "examCode": code,
         "title": f"{exam.get('title') or 'Đề thi'} · Mã đề {code}",
         "questions": reordered,
     }
@@ -3287,6 +3324,7 @@ def preview_exam_variant(payload):
         question_mappings.append(
             {
                 "questionNumber": i + 1,
+                "questionId": qid,
                 "originalNumber": orig_num,
                 "locked": bool(q.get("lockPosition") is True),
                 "passageId": q.get("passageId"),
@@ -3684,6 +3722,8 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
             else payload.get("header_config")
         )
         export_hc: dict[str, Any] = dict(raw_hc) if isinstance(raw_hc, dict) else {}
+        if "variant" in payload:
+            export_hc["variantCode"] = exam["variantCode"]
         if "officialHeader" in payload and payload["officialHeader"] is not None:
             export_hc["officialHeader"] = bool(payload["officialHeader"])
         rendered = {"figures": [], "math": {}}
