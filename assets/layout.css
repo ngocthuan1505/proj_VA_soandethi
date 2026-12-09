@@ -5642,6 +5642,13 @@ dialog#dialog:has(.er-shell) .modal-body {
   padding: 1px 4px;
 }
 
+.mach .assistant-sources.ux-source-summary { padding: 2px 4px; margin: 0 0 2px; border: 0; border-radius: 0; background: none; max-height: 34px; overflow: hidden; }
+.mach .assistant-sources.ux-source-summary > div:first-child { display: none; }
+.mach .assistant-sources.ux-source-summary .source-chips { display: flex; gap: 4px; max-height: 28px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; align-items: center; flex-wrap: nowrap; }
+.mach .assistant-sources.ux-source-summary .source-chip { flex-shrink: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.mach .assistant-sources.ux-source-summary .add-source { display: none; }
+@media (max-width: 1599px) { .header-actions .ux-desktop-focus { display: none; } }
+
 .source-tabs {
   display: flex;
   gap: 6px;
@@ -8779,14 +8786,12 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
   }
 
   aside.assistant .assistant-body {
-    min-height: 120px;
-  }
-
-  aside.assistant .chat-compose {
-    max-height: calc(100dvh - 170px);
-    overflow-y: auto;
-  }
-
+    min-height: 160px; }
+  aside.assistant .chat-compose { max-height: min(320px, 56%); overflow-y: auto; }
+  aside.assistant .assistant-source-disclosure[open] { max-height: 84px; overflow-y: auto; }
+  aside.assistant .workbench-quick-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  aside.assistant .workbench-quick-chips .quick-chip-btn { flex-shrink: 0; white-space: nowrap; }
+  aside.assistant .chat-foot { display: none; }
   .wf-step,
   .wf-mode-pill,
   .source-quick-btn,
@@ -11242,13 +11247,13 @@ header.top.document-header {
 .fp-segment button.active,
 .fp-tabs [aria-selected=true] {
   background: #fff;
-  color: #0878f9;
+  color: #0f4c81;
   box-shadow: 0 1px 3px #0000000d;
 }
 
 .fp-help {
   font: 12px/1.8 var(--font-ui);
-  color: #7c8794;
+  color: #525e6b;
   margin: 7px 0;
 }
 
@@ -11348,7 +11353,7 @@ header.top.document-header {
 }
 
 .fp-controls [data-fp-command=deleteAll] {
-  color: #e33;
+  color: #b91c1c;
   font-size: 15px;
 }
 
@@ -12513,6 +12518,17 @@ header.top .design-rail .teaching-nav>summary {
   .workspace .chat-foot {
     display: none;
   }
+}
+@media (max-height: 520px) {
+  .workspace aside.assistant .assistant-source-disclosure,
+  .workspace aside.assistant .notebook-chat-count,
+  .workspace aside.assistant .workbench-quick-chips,
+  .workspace aside.assistant .chat-context-mode,
+  .workspace aside.assistant .chat-foot { display: none; }
+  .workspace aside.assistant .assistant-body { min-height: 160px; }
+  .workspace aside.assistant .chat-compose { padding: 2px 6px; overflow: visible; }
+  .workspace aside.assistant .compose-box { padding: 3px 6px; }
+  .workspace aside.assistant #chat-input { min-height: 28px; }
 }
 
 @media (min-width: 761px) and (max-width: 960px) {

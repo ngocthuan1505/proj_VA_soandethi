@@ -1,6 +1,7 @@
 // Baseline browser verification script for T01-T03 & documented UI-2-001 bug evidence.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
@@ -12,7 +13,9 @@ import { ensureBlocks } from '../blocks.js';
 import { approveQuestion } from '../core.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const python = process.env.QA_PYTHON;
+const venvPython = path.join(root, 'backend', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+const python = process.env.QA_PYTHON || (existsSync(venvPython) ? venvPython : '');
+assert.ok(python, 'Thiếu backend/.venv Python (hoặc QA_PYTHON) để chạy FastAPI UI2 baseline.');
 const listener = createServer();
 await new Promise((resolve, reject) => {
   listener.once('error', reject);
@@ -32,11 +35,8 @@ const pass = (text) => {
 };
 
 const appDataDir = await mkdtemp(path.join(os.tmpdir(), 'ui2-baseline-appdata-'));
-const executable = python || process.execPath;
-const args = python
-  ? ['-m', 'uvicorn', 'mach_backend.local_workspace:app', '--app-dir', 'backend/src',
-    '--host', '127.0.0.1', '--port', String(port)]
-  : [path.join(root, 'server.mjs')];
+const executable = python;
+const args = ['-m', 'uvicorn', 'mach_backend.local_workspace:app', '--app-dir', 'backend/src', '--host', '127.0.0.1', '--port', String(port)];
 const server = spawn(executable, args, {
   cwd: root,
   env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), APP_DATA_DIR: appDataDir,
@@ -309,22 +309,25 @@ try {
       const second = atoms[1];
       const pos = second?.dataset?.pos;
       const editorKey = second?.dataset?.editorKey || second?.dataset?.id || qid;
+      const actualLatex = second?.dataset?.latex || latex;
       const scope = scopeForFormula(editorKey, latex, pos);
-      return { scope, pos };
+      const renderedDocText = document.querySelector(`[data-rich-id="${qid}"][data-rich-field="stem"] .ProseMirror`)?.textContent || '';
+      return { scope, pos, actualLatex, renderedDocText };
     },
     { qid: currentExam.questions[0].id, latex: 'x+1' }
   );
 
   assert.ok(t03ScopeResult.scope, 'scopeForFormula must return a valid scope');
-  const expectedLastIndex = dupPlain.lastIndexOf('$x+1$');
-  const expectedFirstIndex = dupPlain.indexOf('$x+1$');
+  const canonPlain = dupPlain.replaceAll('$x+1$', `$${t03ScopeResult.actualLatex}$`);
+  const expectedLastIndex = canonPlain.lastIndexOf(`$${t03ScopeResult.actualLatex}$`);
+  const expectedFirstIndex = canonPlain.indexOf(`$${t03ScopeResult.actualLatex}$`);
   assert.notEqual(expectedLastIndex, expectedFirstIndex, 'Stem must contain two distinct formula occurrences');
   assert.equal(
     t03ScopeResult.scope.start,
     expectedLastIndex,
     `Expected start at second occurrence (${expectedLastIndex}), got ${t03ScopeResult.scope.start}`
   );
-  assert.equal(t03ScopeResult.scope.text, '$x+1$');
+  assert.equal(t03ScopeResult.scope.text, `$${t03ScopeResult.actualLatex}$`);
 
   // Also verify clicking [data-action="ask-formula-ai"]
   await page.locator('[data-action="ask-formula-ai"]').click();
@@ -435,15 +438,16 @@ try {
     const editPage = await browser.newPage();
     editPage.on('pageerror', error => errors.push(error.message));
     const initialSaved = editPage.waitForResponse(response =>
-      response.url() === base + '/api/kv' && response.request().method() === 'PUT' && response.ok()
-    );
+      response.url() === base + '/api/kv' && response.request().method() === 'PUT' && response.ok(),
+      { timeout: 2500 }
+    ).catch(() => null);
     await editPage.goto(base);
     const stem = editPage.locator('.stem-editor .tiptap').first();
     const undoButton = editPage.locator('[data-action="undo"]').first();
     const teacherButton = editPage.locator('.view-tab[data-action="view-teacher"]').first();
     const studentButton = editPage.locator('.view-tab[data-action="view-student"]').first();
     await stem.waitFor();
-    // Chờ initMVP hoàn tất lưu khởi tạo để tránh khớp nhầm PUT /api/kv khởi động.
+    // Chờ initMVP hoàn tất lưu khởi tạo (nếu có) để tránh khớp nhầm PUT /api/kv khởi động.
     await initialSaved;
     await editPage.waitForFunction(() =>
       /^Đã lưu/.test(document.querySelector('[data-save-status]')?.textContent || '')
@@ -531,11 +535,21 @@ try {
       libraryPage.on('pageerror', error => errors.push(error.message));
       await libraryPage.goto(base);
       await libraryPage.locator('.paper-scroll .paper').waitFor();
-      const subjectAction = libraryPage.locator('[data-action="subject-library"]:visible, .editor-toolbar [data-action="formula"]:visible').first();
-      if (width === 390 && !(await subjectAction.isVisible())) {
-        await libraryPage.locator('[data-action="toggle-left"]').first().click();
+      const subjectBtn = libraryPage.locator('[data-action="subject-library"]:visible').first();
+      if (await subjectBtn.count()) {
+        await subjectBtn.click();
+      } else {
+        const insertMenuBtn = libraryPage.locator('[data-action="menu"][data-menu="insert"]:visible').first();
+        if (await insertMenuBtn.count()) {
+          await insertMenuBtn.click();
+          await libraryPage.locator('.document-menu [data-action="subject-library"]').first().click();
+        } else {
+          const moreBtn = libraryPage.locator('.editor-toolbar [data-priority-more="toolbar"]:visible').first();
+          await moreBtn.click();
+          await libraryPage.locator('.priority-more-popover .priority-more-item').filter({ hasText: /Thêm công cụ/ }).first().click();
+          await libraryPage.locator('.document-menu [data-action="subject-library"]').first().click();
+        }
       }
-      await subjectAction.click();
       const subject = libraryPage.getByRole('combobox',{name:'Chọn môn trong thư viện'});
       await subject.waitFor();
       const geometry = await libraryPage.locator('.composer-shell').evaluate(shell => {

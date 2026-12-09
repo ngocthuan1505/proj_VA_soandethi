@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 10/12/2026 — Gộp conflict, giữ tạo mã đề và các sửa đổi trên nhánh
+
+- Đọc GRAPH_REPORT.md và truy vấn graph.json trước khi đối chiếu ba phía. Gộp sáu file conflict; giữ luồng showAddVariant/buildVariantPlan, chọn chương SGK, xuất/in đề gọn, chat và các tối ưu hiện có. Giữ cả hai phần lịch sử bàn giao.
+- Ghép sửa duyệt đề và trạng thái câu từ incoming, mở AI khi đang tập trung, kiểm tra khoảng trang SGK và cải thiện CSS mobile/tương phản. Giữ các xử lý popover và kiểm tra đường dẫn SGK an toàn của nhánh hiện tại.
+- Phát hiện máy chủ Node cũ trả 404 textbook-chapters.js làm giao diện không khởi động; đã thêm module vào danh sách phục vụ. Bài test khởi động lỗi trước sửa và đạt khi chạy lại.
+- Kiểm chứng: 34 pytest tạo mã đề/nhóm ngữ liệu/gói PDF và xuất đúng đáp án đạt; 8 test Node tạo mã đề/xuất/ma trận đạt (bài khởi động chạy lại sau sửa); 6 test SGK/chat/bản in công thức đạt. Chrome E2E tạo/xuất mã đề đạt ở 1280×720 và 1440×900. Cú pháp JS và CSS không có lỗi/cảnh báo; chưa chạy toàn bộ CI, chưa merge --continue/commit/push.
+
 ### 09/12/2026 — Chặn trang OCR chưa đối chiếu
 - workspace_page_sources từ chối trang needsOCR/needsReview kể cả có văn bản; trang được sửa và lưu đối chiếu có thể dùng lại. Thông báo vượt giới hạn chỉ rõ phải chọn ít trang hoặc chia nội dung, không tự cắt nguồn.
 - Prompt ai_service yêu cầu căn cứ trực tiếp, không dùng trang bìa hoặc tên tài liệu thay bằng chứng. Đây là tăng chỉ dẫn, chưa phải bộ xác minh ngữ nghĩa độc lập; chưa bảo đảm AI hiểu đúng 100% hoặc toàn bộ đường provider áp dụng guard này.
@@ -50,6 +57,22 @@
 - Đã sửa phạm vi `render()` và `renderList()` trong `app.js`, thẻ HTML/thuộc tính bị chèn khoảng trắng và selector nút duyệt/vùng lời giải. Bổ sung kiểm tra hồi quy cấu trúc workspace/tờ giấy bằng Chrome.
 - Đã kiểm tra cú pháp 289 tệp JS/MJS, AST 277 tệp Python và 23 tệp CSS; `ruff check backend/src --no-cache` đạt. Chrome khởi động bàn soạn, FINAL04 và Round 11 đã đạt khi chạy lại; nhóm Python API kiểm câu đạt 40 passed/1 skipped, Studio và Wave 14–16 đạt 29 passed.
 - Lượt cuối QA-R1 và Round 12 chạy tuần tự đạt 5 passed/0 failed, gồm lưu ma trận và xuất DOCX. Lượt test đầy đủ không hoàn tất nên chưa kết luận toàn nhánh xanh. Chi tiết và giới hạn: [Rà soát sau merge](../testing/RA_SOAT_SAU_MERGE_2026-12-07.md). Không dùng bản ghi này thay bằng chứng CI của main.
+### 08/12/2026 — Đồng bộ Wave 18, cơ chế dự phòng AGY CLI & kiểm tra kết nối AI/GitHub (`main` ← `e2a8cc7`)
+
+- **Phạm vi triển khai & kiểm chứng thực tế trên `main` (`0` thay đổi tệp cấm / `0` PDF bản quyền):**
+  1. **Dự phòng AGY CLI & Kiểm định 3 kênh AI live ([agy_cli_model.py](../../backend/src/mach_backend/agy_cli_model.py), [test_agy_cli_pipes.py](../../backend/tests/test_agy_cli_pipes.py)):**
+     - Bổ sung `resolve_agy_backup_profiles` (`AGY_BACKUP_PROFILES`), `build_sanitized_env(..., home_override=...)` và `resolve_quota_fallback_model` (tự chuyển từ nhóm `gemini-*` sang `claude-sonnet-5-5-low` khi gặp `provider_quota`, tôn trọng ngân sách cuộc gọi và không kích hoạt nhầm trên lỗi `provider_auth`/`provider_timeout`); bổ sung pytest đạt `24 passed` cho `test_agy_cli_pipes.py` (`95/95` cụm AGY).
+     - Đo thực tế lúc `12:04–12:51` ngày `08/12/2026`:
+       - **AGY CLI `v1.5.25` (tài khoản `nguyenhuungoct155@gmail.com`):** `agy usage` còn `99% Weekly / 97% Five-Hour` Gemini và `100%` Claude; gọi trực tiếp `agy.exe -p ... --model gemini-4-hydrogen-low --print-timeout 60s` đạt `rc=0, status: "SUCCESS", response: "OK\n"` (`38.55s` do khởi động MCP nền trước khi gửi prompt).
+       - **Gemini API:** `6/6` khóa tại máy hợp lệ với `gemini-3.6-flash`, kiểm tra trực tiếp `/api/providers/gemini/test` đạt `200 OK` (`7.6s`).
+       - **DeepSeek API:** cổng cũ trả `410 Gone` (`api_origin_moved`); thử cổng mới `https://api.vibi.top/v1` trả `200` trên `/models` nhưng `401 Invalid token` ở `/chat/completions` — cần người dùng cấp khóa mới phát hành tại `api.vibi.top` nếu muốn bật DeepSeek.
+  2. **Sửa lỗi xuất đề, tương phản WCAG AA, `invalid_scope` & Chrome Browser QA trên FastAPI ([export_preflight.py](../../backend/src/mach_backend/export_preflight.py), [poc_scoped_patch.py](../../backend/src/mach_backend/poc_scoped_patch.py), [_qa_browser_fixture_server.py](../../backend/tests/_qa_browser_fixture_server.py), [usability.js](../../assets/usability.js), [layout.css](../../assets/layout.css), [mvp.js](../../mvp.js), [app.js](../../app.js)):**
+     - Sửa lỗi xuất đề đã duyệt & nén PDF, cân đối tương phản Sáng/Tối WCAG AA, bổ sung retry 1 lần `scoped_patch_repair` cho `invalid_scope`, nâng cấp các kịch bản `tests/*-browser.mjs` từ server cũ sang FastAPI Python ([qa-workspace-server.mjs](../../tests/qa-workspace-server.mjs)), sửa kẹt `follow`/`unread` và bố cục trợ lý mobile `390×844` / `844×390` (giữ core CSS `!important = 0 + 7 + 5 = 12`), đưa `usability-browser.mjs` (`13/13`), `mvp-browser.mjs` (`12/12`), `workbench-browser.mjs` (`10/10`) về `EXIT:0`.
+     - Lấy chọn lọc sửa `abortedReqPromise` chống flaky hủy tìm nguồn cho [wave8-connections-notes-stream.test.mjs](../../tests/wave8-connections-notes-stream.test.mjs); **chủ động không merge thô** nhánh `origin/codex/tich-hop-notebooklm-main` (`dd51e52`) vì nhánh này đang kèm `29` tệp `.pdf` SGK/O'Reilly bản quyền, chạm tệp bảo vệ `assets/teaching-matrix.js`, xóa 2 tài liệu hướng dẫn gốc và ghi trạng thái `(chưa hoàn thiện)`. Đồng bộ gộp `origin/main` (`e2a8cc7` — thêm `CI_JOB_FAILURE.md`).
+- **Kiểm định thực chạy trước khi push:**
+  - `ruff format --check backend` (`252` tệp đạt), `ruff check backend` (`All checks passed!`), `ty check` (`All checks passed!`).
+  - Toàn bộ Pytest sạch offline (`PATH` tước Node/npm, `MACH_SECRETS_FILE` `{}` rỗng): **`2129 passed, 5 skipped, 1 warning, 3 subtests passed`** (`381.59s`).
+  - Toàn bộ `tests/*.test.mjs`: `622/624 passed` trong 1 lượt tuần tự (`--test-concurrency=1`, 2 ca timeout/lỗi mạng thoáng qua `ERR_NETWORK_CHANGED` ở `qa-round22` và `qa-round23` đã chạy lại ngay và đạt `2/2 passed` trong `11.22s`); `scripts/check-team.mjs` (`Team plan OK`).
 
 ### 07/12/2026 — Wave 14: Duyệt đề toàn cục & nén PDF 2–4 cột, cứng hóa OCR/OMML/Moodle/Safety/Share, 7 helper JS & Đóng gói Bản thử 85 (`feat/wave14-export-compact-safety-qa` → `main`)
 
