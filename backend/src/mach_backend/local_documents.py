@@ -2125,10 +2125,9 @@ def exam_html(
         is_primary_student = not teacher and paper_cfg["preset"] == "primary_tt27"
         tf_primary_css = (
             '.exam-tf-list>ol[type="a"]{counter-reset:tf_c;list-style:none;padding-left:64px}'
-            '.exam-tf-list>ol[type="a"]>li{position:relative}'
-            '.exam-tf-list>ol[type="a"]>li::before{'
+            '.exam-tf-list>ol[type="a"]>li::marker{'
             r'content:"[\00a0\00a0] " counter(tf_c,lower-alpha) ") ";'
-            "font-weight:700;position:absolute;left:-3.45em;width:3.35em;text-align:left}"
+            "font-weight:700}"
             if is_primary_student
             else ""
         )
@@ -2168,9 +2167,10 @@ def exam_html(
             ".exam-part-instr{font-size:.95em;margin:0 0 4pt;color:#111;"
             "break-after:avoid;page-break-after:avoid}"
             ".mcq-cols-2,.mcq-cols-4{column-gap:32px;padding-left:28px}"
-            'ol[type="A"]{counter-reset:mcq_c;list-style:none;padding-left:28px}'
-            'ol[type="A"]>li{counter-increment:mcq_c;position:relative}'
-            'ol[type="A"]>li::before{content:counter(mcq_c,upper-alpha) ". ";font-weight:700;'
+            ':not(.exam-tf-list)>ol[type="A"]{counter-reset:mcq_c;list-style:none;padding-left:28px}'
+            ':not(.exam-tf-list)>ol[type="A"]>li{counter-increment:mcq_c;position:relative}'
+            ':not(.exam-tf-list)>ol[type="A"]>li::before{content:counter(mcq_c,upper-alpha) ". ";'
+            "font-weight:700;"
             "position:absolute;left:-1.55em;width:1.45em;text-align:left}"
             f"{tf_primary_css}"
             ".write-answer-short{margin:4pt 0 6pt}"

@@ -387,7 +387,11 @@ def solution_step_fields(question):
         ]
         rendered_steps = {text.strip() for text, _ in result}
         for text in texts:
-            if isinstance(text, str) and text.strip() and text.strip() not in rendered_steps:
+            if (
+                isinstance(text, str)
+                and text.strip()
+                and (project(solution_document(text), []).strip() not in rendered_steps)
+            ):
                 result.append((text, None))
         return result
     docs = docs if isinstance(docs, list) else []
@@ -399,7 +403,7 @@ def solution_step_fields(question):
             clean_doc = _strip_empty_text_nodes(doc)
             projected = project(clean_doc, [])
             result.append((projected, clean_doc))
-            if text.strip() and text.strip() != projected.strip():
+            if text.strip() and project(solution_document(text), []).strip() != projected.strip():
                 result.append((text, None))
         elif doc or text.strip():
             result.append((text, doc))
