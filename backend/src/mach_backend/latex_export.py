@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 import re
 import unicodedata
 import zlib
@@ -20,6 +21,7 @@ from mach_backend.exam_paper_format import (
     build_teacher_answer_summary,
     effective_page_geometry,
     essay_blank_line_count,
+    question_points_value,
     resolve_exam_paper_config,
     student_identity_lines,
 )
@@ -739,6 +741,38 @@ def _render_framed_box(lines: list[str]) -> str:
     )
 
 
+def _render_audio_notice_tex(
+    audio: Any, *, label: str, skip_fids: set[str] | None = None
+) -> tuple[list[str], list[str]]:
+    items = audio if isinstance(audio, list) else [audio]
+    lines: list[str] = []
+    fids: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        fid = str(item.get("fileId") or "").strip()
+        if fid and skip_fids and fid in skip_fids:
+            continue
+        title = str(item.get("title") or item.get("filename") or "").strip()
+        url = str(item.get("url") or "").strip()
+        if not (title or fid or url):
+            continue
+        display_title = title or "Bài nghe"
+        max_plays = item.get("maxPlays")
+        plays_note = (
+            f" · Tối đa {int(max_plays)} lượt nghe"
+            if isinstance(max_plays, (int, float))
+            and not isinstance(max_plays, bool)
+            and math.isfinite(max_plays)
+            else ""
+        )
+        msg = f"[Nghe — {label}: {display_title}{plays_note}]"
+        lines.append(f"\\noindent\\textit{{{escape_latex_preserving_math(msg)}}}\\par\\smallskip")
+        if fid:
+            fids.append(fid)
+    return lines, fids
+
+
 def _build_geometry_option(layout: dict[str, Any], paper_cfg: dict[str, Any] | None = None) -> str:
     width, height, margins, _ = effective_page_geometry(layout, paper_cfg, page_geometry)
     top, right, bottom, left = margins
@@ -1010,6 +1044,14 @@ def export_exam_latex(
             sections.append(_format_latex_tabular(tbl_rows, 2))
 
     passages_catalog = build_passages_catalog(working_exam)
+    top_audio = working_exam.get("audio")
+    if not top_audio and isinstance(passages_catalog.get("exam-listening"), dict):
+        top_audio = passages_catalog["exam-listening"].get("audio")
+    top_audio_fids: set[str] = set()
+    if top_audio:
+        top_audio_lines, top_fids = _render_audio_notice_tex(top_audio, label="Audio đề thi")
+        sections.extend(top_audio_lines)
+        top_audio_fids.update(top_fids)
     rendered_passages: set[str] = set()
     dict_questions = [q for q in questions if isinstance(q, dict)]
     track_plan = build_choice_track_plan(dict_questions, matrix=working_exam.get("matrix"))
@@ -1139,6 +1181,11 @@ def export_exam_latex(
                 p_lines.append(f"\\textit{{{escape_latex_preserving_math(passage['lead'])}}}")
             if passage.get("text") or passage.get("richDoc") is not None:
                 p_lines.append(_render_field(passage.get("text") or "", passage.get("richDoc")))
+            if passage.get("audio"):
+                p_audio_lines, _ = _render_audio_notice_tex(
+                    passage["audio"], label="Audio ngữ liệu", skip_fids=top_audio_fids
+                )
+                p_lines.extend(p_audio_lines)
             sections.append(_render_framed_box(p_lines))
 
         q_type = str(q.get("type") or "mcq").strip().lower()
@@ -1148,13 +1195,18 @@ def export_exam_latex(
             if part_plan is not None and idx - 1 < len(part_plan["display_numbers"])
             else idx
         )
-        score_text = _format_score_vi(q.get("points"))
+        score_text = _format_score_vi(question_points_value(q))
         score_suffix = f" ({score_text} điểm)" if score_text else ""
         stem_raw = str(q.get("stem") or "")
         if not q.get("richDoc") and not q.get("runs"):
             stem_raw = _LEADING_Q_NUM_RE.sub("", stem_raw)
         prefix = f"\\noindent\\textbf{{{q_label} {display_num}{escape_latex_text(score_suffix)}.}} "
         sections.append(_render_field(stem_raw, q.get("richDoc"), prefix=prefix))
+        if q.get("audio"):
+            q_audio_lines, _ = _render_audio_notice_tex(
+                q["audio"], label=f"Audio câu {display_num}"
+            )
+            sections.extend(q_audio_lines)
 
         for formula in q.get("formulas") or []:
             if not isinstance(formula, dict):
@@ -1267,7 +1319,7 @@ def export_exam_latex(
                         or ""
                     )
                     step_tex = _render_field(step_raw, step.get("richDoc"), inline_only=True)
-                    pts_tex = escape_latex_text(_format_score_vi(step.get("points")))
+                    pts_tex = escape_latex_text(_format_score_vi(question_points_value(step)))
                     rubric_rows.append([str(r_idx), step_tex, pts_tex])
                 if len(rubric_rows) > 1:
                     teacher_lines.append(
