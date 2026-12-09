@@ -5,9 +5,13 @@ export function documentPages(doc) {
 export function selectedDocumentPages(exam, doc) {
   const selected = exam?.assistantSourcePages?.[doc?.id];
   const docSelected = Array.isArray(doc?.selectedPages) && doc.selectedPages.length ? doc.selectedPages : null;
+  const chapterTitles = doc?.selectedChapters;
+  const chapters = Array.isArray(chapterTitles) && chapterTitles.length
+    ? (doc.chapters || []).filter(ch => chapterTitles.includes(ch.title)) : null;
   return documentPages(doc).filter(
     (page) =>
       (!Array.isArray(selected) || selected.includes(page.number)) &&
+      (!chapters || chapters.some(ch => page.number >= ch.pageStart && page.number <= ch.pageEnd)) &&
       (!docSelected || docSelected.includes(page.number)),
   );
 }
