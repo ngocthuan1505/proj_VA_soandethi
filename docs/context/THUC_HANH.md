@@ -2877,7 +2877,6 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 
 Đã tái hiện lỗi một giá trị nhận xét sai kiểu làm dừng cả lượt giải. Bộ đọc M06 hiện giữ vị trí từng phương án và đánh dấu câu thiếu căn cứ khi ordinal lặp hoặc nhận xét trắc nghiệm không hợp lệ. Các câu khác vẫn được đối chiếu. Lúc chuyển kênh dự phòng, hai bí danh AGY trỏ tới cùng hàm chỉ gọi một lần. Bốn bộ hồi quy đạt 40/40. Phần sửa chờ review độc lập. BE07 còn mở về thời gian và đo lặp; BE06 còn cần kết quả chéo họ thật.
 
-<<<<<<< HEAD
 ### 07/12/2026 · Sửa conflict sau merge và đồng nhất UI bàn soạn
 
 - Thực hiện trên `codex/tich-hop-notebooklm-main`, từ `24dff14`. Giữ hai thay đổi cục bộ đã có ở `assets/editor-tools.js` và `assets/teaching-matrix.js`; chưa commit hoặc push.

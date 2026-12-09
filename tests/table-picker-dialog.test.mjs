@@ -81,6 +81,27 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
     assert.equal(await page.locator(`#q-${q2.id} .tiptap table th`).count(), 0);
     assert.equal(await page.locator(`#q-${q2.id} .tiptap table td`).count(), 6);
 
+    // Hover submenus must retain the parent and the local custom table controls.
+    await page.locator('[data-action="menu"][data-menu="insert"]').first().click();
+    const insertMenu = page.locator('.studio-insert-menu');
+    await insertMenu.locator('[data-action="studio-table"]').hover();
+    const submenu = page.locator('.insert-submenu.table-picker-panel');
+    await submenu.waitFor({state: 'visible'});
+    assert.equal(await submenu.locator('.table-grid button').count(), 50);
+    assert.equal(await insertMenu.isVisible(), true);
+    await insertMenu.locator('[data-action="studio-media"]').hover();
+    await page.locator('.insert-submenu.media-menu-panel').waitFor({state: 'visible'});
+    assert.equal(await page.locator('.insert-submenu').count(), 1);
+    await insertMenu.locator('[data-action="studio-question"]').hover();
+    await page.locator('.insert-submenu.studio-question-menu').waitFor({state: 'visible'});
+    await insertMenu.locator('[data-action="geometry"]').hover();
+    await page.locator('.insert-submenu.figure-menu-panel').waitFor({state: 'visible'});
+    await insertMenu.locator('[data-action="studio-table"]').hover();
+    await submenu.locator('[data-action="studio-table-custom"]').click();
+    await form.waitFor({state: 'visible'});
+    assert.equal(await page.locator('.insert-submenu').count(), 0);
+    assert.equal(await insertMenu.count(), 0);
+
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
