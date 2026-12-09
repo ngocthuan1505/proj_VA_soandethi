@@ -553,6 +553,16 @@ export function buildCommandList(ctx = paletteCtx) {
 
     // Xuất bản & Nhắc việc
     {
+      id: 'tool-variant-studio',
+      group: 'Xuất đề & Nhắc việc',
+      ico: '#',
+      title: 'Chia mã đề (Trộn đề thi)',
+      desc: 'Trộn câu hỏi theo phần/mức độ, đảo đáp án A/B/C/D thông minh, xem trước & xuất gói .ZIP',
+      badge: 'Mã đề',
+      keywords: 'chia ma de tron de thi shuffle variant 101 102 dap an zip',
+      run: () => ctx?.act?.('open-variant-studio'),
+    },
+    {
       id: 'tool-page-layout',
       group: 'Xuất đề & Nhắc việc',
       ico: '⊞',
