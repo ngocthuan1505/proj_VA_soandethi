@@ -69,7 +69,8 @@ def test_downloaded_pdf_and_docx_preserve_print_data(tmp_path):
         if fmt == "pdf":
             pdf = PdfReader(path)
             text = "".join(page.extract_text() for page in pdf.pages)
-            assert "COTCUOI" in text and "ENDCODE" in "".join(text.split())
+            compact = "".join(text.split())
+            assert "COTCUOI" in compact and "ENDCODE" in compact
             assert any(page.images for page in pdf.pages)
         else:
             with ZipFile(path) as archive:

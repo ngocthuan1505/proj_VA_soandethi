@@ -560,10 +560,6 @@ def test_s1_headers_roles_solution_mode_and_word_footer(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Lỗi backend Codex S1–S5 trên 863f9f2; dùng --runxfail để tái kiểm.",
-)
 def test_s1_markdown_bold_italic_in_teacher_solutions(tmp_path: Path) -> None:
     """Kiểm định: lời giải GV dùng Markdown **đậm** *nghiêng* không được lộ **/*."""
     out_dir = _audit_root() / "s1"
@@ -717,10 +713,6 @@ def _build_s2_exam() -> dict[str, Any]:
     }
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Lỗi backend Codex S1–S5 trên 863f9f2; dùng --runxfail để tái kiểm.",
-)
 def test_s2_math_pdf_render_and_visual_pngs(tmp_path: Path) -> None:
     out_dir = _audit_root() / "s2"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1072,10 +1064,6 @@ def _build_s3_exam(paper_size: str) -> tuple[dict[str, Any], bytes]:
     return exam, png_bytes
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Lỗi backend Codex S1–S5 trên 863f9f2; dùng --runxfail để tái kiểm.",
-)
 def test_s3_1400x500_images_step2_8col_table_and_long_code_a4_a5(tmp_path: Path) -> None:
     out_dir = _audit_root() / "s3"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1119,12 +1107,16 @@ def test_s3_1400x500_images_step2_8col_table_and_long_code_a4_a5(tmp_path: Path)
                     doc_xml = zf.read("word/document.xml").decode("utf-8")
 
                 docx_text = _extract_docx_text(docx_bytes)
+                # Trên A5 các ô có thể xuống dòng. So cả hàng để lời giải GV
+                # nhắc lại cột cuối không che việc mất dữ liệu trong bảng.
+                row_tokens = exam["questions"][1]["tables"][0]["rows"][0]
+                has_printed_row = "".join(row_tokens) in "".join(full_text.split())
                 results[f"{paper_size}_{role}"] = {
                     "pdf_pages": pinfo["pages"],
                     "page_sizes_pt": pinfo["page_sizes_pt"],
                     "images_per_page": pinfo["images_per_page"],
                     "total_pdf_images": total_images,
-                    "has_col8_text": "COL8_CUOI_BANG" in full_text,
+                    "has_col8_text": has_printed_row,
                     "has_col8_docx": "COL8_CUOI_BANG" in docx_text,
                     "has_code_end_text": "CODE_END_MARKER_99" in full_text,
                     "has_code_end_docx": "CODE_END_MARKER_99" in docx_text,
@@ -1132,7 +1124,7 @@ def test_s3_1400x500_images_step2_8col_table_and_long_code_a4_a5(tmp_path: Path)
                     "pngs": [str(p) for p in pngs],
                 }
 
-                if "COL8_CUOI_BANG" not in full_text:
+                if not has_printed_row:
                     bugs.append(
                         f"S3 ({paper_size} {role} PDF): Bảng 8 cột chuỗi dài không dấu cách "
                         "bị tràn cắt ngang mép phải trang in, mất cột cuối (COL8_CUOI_BANG "
@@ -1155,11 +1147,13 @@ def test_s3_1400x500_images_step2_8col_table_and_long_code_a4_a5(tmp_path: Path)
                             f"KHÔNG được render ảnh trong HTML/PDF "
                             f"(chỉ có {html_str.count('<img ')} <img>; bỏ qua solutionStepsDoc)."
                         )
-                    if len(media_files) < 4:
+                    blip_count = len(re.findall(r"<a:blip\b", doc_xml))
+                    has_step2_descr = "Hình ở bước 2 lời giải" in doc_xml
+                    if not media_files or blip_count < 4 or not has_step2_descr:
                         bugs.append(
                             f"S3 ({paper_size} GV DOCX): Bước 2 lời giải "
-                            "(solutionStepsDoc[1]) KHÔNG nhúng ảnh vào Word "
-                            f"(word/media chỉ có {len(media_files)} ảnh)."
+                            "(solutionStepsDoc[1]) KHÔNG nhúng đủ ảnh vào Word "
+                            f"(chỉ có {blip_count} <a:blip>, word/media có {len(media_files)} tệp)."
                         )
 
                 # Kiểm hình trong richDoc không có max-width:100% ở CSS -> tràn mép phải A5
@@ -1313,10 +1307,6 @@ def test_s4_paper_sizes_and_matrix_spec_orientations(tmp_path: Path) -> None:
     _record_json("s4/sizes/paper_sizes_report.json", recorded)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Lỗi backend Codex S1–S5 trên 863f9f2; dùng --runxfail để tái kiểm.",
-)
 def test_s4_orphan_headings_variant_pagebreak_2col_and_truefalse(tmp_path: Path) -> None:
     out_dir = _audit_root() / "s4" / "pagination"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1507,10 +1497,6 @@ def test_s4_orphan_headings_variant_pagebreak_2col_and_truefalse(tmp_path: Path)
         pytest.fail("\n".join(bugs))
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Lỗi backend Codex S1–S5 trên 863f9f2; dùng --runxfail để tái kiểm.",
-)
 def test_s4_preflight_estimate_vs_real_pdf_25_questions(tmp_path: Path) -> None:
     """Đo số trang preflight vs số trang PDF thật HS & GV trên đề 25 câu."""
     out_dir = _audit_root() / "s4" / "preflight_25q"
@@ -1651,6 +1637,8 @@ def test_s4_preflight_estimate_vs_real_pdf_25_questions(tmp_path: Path) -> None:
         }
         preflight = audit_export_preflight(exam)
         est_pages = preflight["summary"]["estimatedA4PageCount"]
+        est_stu = preflight["summary"]["estimatedStudentPageCount"]
+        est_tea = preflight["summary"]["estimatedTeacherPageCount"]
 
         stu_meta = export_file(
             {"type": "exam", "exam": exam, "format": "pdf", "teacher": False},
@@ -1671,10 +1659,12 @@ def test_s4_preflight_estimate_vs_real_pdf_25_questions(tmp_path: Path) -> None:
             _render_pdf_to_pngs(tea_pdf, out_dir, "25q_bgd_a4_tea")
         measurements[f"{preset}_{paper_size}"] = {
             "preflight_estimated_pages": est_pages,
+            "estimated_student_pages": est_stu,
+            "estimated_teacher_pages": est_tea,
             "actual_student_pdf_pages": stu_pages,
             "actual_teacher_pdf_pages": tea_pages,
-            "student_diff": stu_pages - est_pages,
-            "teacher_diff": tea_pages - est_pages,
+            "student_diff": stu_pages - est_stu,
+            "teacher_diff": tea_pages - est_tea,
         }
 
     _record_json("s4/preflight_25q/measurements.json", measurements)
@@ -1692,10 +1682,6 @@ def test_s4_preflight_estimate_vs_real_pdf_25_questions(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Lỗi backend Codex S1–S5 trên 863f9f2; dùng --runxfail để tái kiểm.",
-)
 def test_s4_invalid_print_config_audio_watermarks_margins_and_xelatex(tmp_path: Path) -> None:
     out_dir = _audit_root() / "s4" / "dot5"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2195,10 +2181,6 @@ def _build_s5_exam() -> dict[str, Any]:
     }
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Lỗi backend Codex S1–S5 trên 863f9f2; dùng --runxfail để tái kiểm.",
-)
 def test_s5_multi_variant_isolation_verdicts_and_history_immutability(tmp_path: Path) -> None:
     out_dir = _audit_root() / "s5"
     out_dir.mkdir(parents=True, exist_ok=True)
