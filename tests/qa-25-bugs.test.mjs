@@ -1137,8 +1137,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
       });
       assert.deepEqual(omrMetrics.q4, ['E']);
       assert.deepEqual(omrMetrics.q5, ['F']);
-      assert.deepEqual(omrMetrics.s1.cells, ['3', '/', '4', '']);
-      assert.deepEqual(omrMetrics.s2.cells, ['-', '1', '2', ',', '5']);
+      assert.deepEqual(omrMetrics.s1.cells, ['3', '/', '4', '', '', '']);
+      assert.deepEqual(omrMetrics.s2.cells, ['-', '1', '2', ',', '5', '']);
       assert.deepEqual(omrMetrics.s3.cells, ['-', '1', '2', '3', ',', '5']);
       assert.equal(omrMetrics.overflowX, false);
       await saveShot(omrTeacherPopup, `v1-5-omr-teacher-${vp.width}x${vp.height}.png`);
