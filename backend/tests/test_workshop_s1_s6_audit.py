@@ -480,7 +480,14 @@ def test_s1_headers_roles_solution_mode_and_word_footer(tmp_path: Path) -> None:
     no_off_html = (out_dir / "s1_student_no_official.html").read_text(encoding="utf-8")
     no_off_pdf = "\n".join(_pdf_info(out_dir / "s1_student_no_official.pdf")["pages_text"])
     no_off_docx = _extract_docx_text((out_dir / "s1_student_no_official.docx").read_bytes())
-    for label, text in (("HTML", no_off_html), ("PDF", no_off_pdf), ("DOCX", no_off_docx)):
+    no_off_tex = export_exam_latex(exam, header_config={"officialHeader": False})
+    for label, text in (
+        ("HTML", no_off_html),
+        ("PDF", no_off_pdf),
+        ("DOCX", no_off_docx),
+        ("TeX", no_off_tex),
+    ):
+        assert "KIỂM TRA GIỮA HỌC KỲ I" not in text.upper(), label
         assert "SỞ GD&ĐT KIỂM CHỨNG" not in text.upper(), label
         assert "TRƯỜNG THPT ĐỘC LẬP" not in text.upper(), label
         assert "Sở GD&ĐT Kiểm Chứng" not in text, label
@@ -831,6 +838,13 @@ def test_s2_math_pdf_render_and_visual_pngs(tmp_path: Path) -> None:
     assert r"\begin{cases}" not in tea_pdf_text
     assert r"\int_0^1" not in tea_pdf_text
     assert r"\sum_{i=1}" not in tea_pdf_text
+    assert '<span class="punctuated-math">' in tea_html_text
+    if pdftotext := _find_exe("MACH_PDFTOTEXT", "pdftotext"):
+        for pdf in (pdf_tea, pdf_stu):
+            layout_text = subprocess.check_output(
+                [pdftotext, "-layout", "-enc", "UTF-8", str(pdf), "-"], encoding="utf-8"
+            )
+            assert any(line.split() in (["αx."], ["αx", "."]) for line in layout_text.splitlines())
 
     bugs: list[str] = []
     # 1. $\alpha\nx$ và $$\alpha\nx$$ trong PDF (mất <br> khi đọc textContent -> \alphax)
@@ -1668,18 +1682,11 @@ def test_s4_preflight_estimate_vs_real_pdf_25_questions(tmp_path: Path) -> None:
         }
 
     _record_json("s4/preflight_25q/measurements.json", measurements)
-    # Kiểm chứng chênh lệch với bản GV vì preflight bỏ qua explanation/solutionSteps/check
+    # Giữ ngưỡng tái hiện cũ trên đúng số ước tính dành cho GV.
     bgd_a4 = measurements["bgd_thpt_2025_A4"]
     assert bgd_a4["actual_student_pdf_pages"] >= 1
     assert bgd_a4["actual_teacher_pdf_pages"] > bgd_a4["actual_student_pdf_pages"]
-    if bgd_a4["actual_teacher_pdf_pages"] - bgd_a4["preflight_estimated_pages"] >= 3:
-        pytest.fail(
-            f"S4 Preflight lệch lớn ở bản GV (25 câu {bgd_a4}): preflight ước lượng "
-            f"{bgd_a4['preflight_estimated_pages']} trang (dùng chung HS & GV, không tính "
-            "explanation/solutionSteps/independentCheck/preset margins) trong khi PDF thật "
-            f"HS = {bgd_a4['actual_student_pdf_pages']} trang, "
-            f"GV = {bgd_a4['actual_teacher_pdf_pages']} trang."
-        )
+    assert bgd_a4["teacher_diff"] < 3, bgd_a4
 
 
 def test_s4_invalid_print_config_audio_watermarks_margins_and_xelatex(tmp_path: Path) -> None:
@@ -1853,6 +1860,20 @@ def test_s4_invalid_print_config_audio_watermarks_margins_and_xelatex(tmp_path: 
     wm_pdf_path = out_dir / "wm_png" / wm_pdf_res["filename"]
     wm_pngs = _render_pdf_to_pngs(wm_pdf_path, out_dir / "wm_png", "wm_png")
     wm_pdf_text = "\n".join(_pdf_info(wm_pdf_path)["pages_text"])
+    if pdftohtml := _find_exe("MACH_PDFTOHTML", "pdftohtml"):
+        placement = wm_pdf_path.with_name("placement.xml")
+        subprocess.run([pdftohtml, "-xml", "-hidden", str(wm_pdf_path), str(placement)], check=True)
+        for page in ET.parse(placement).getroot().findall("page"):
+            label = next(
+                t for t in page.findall("text") if "BAN_NHAP_WM_S4" in "".join(t.itertext())
+            )
+            # Nhận diện dấu ảnh 300 x 120 giữa các hình nội dung khác trên trang.
+            logo = next(
+                im
+                for im in page.findall("image")
+                if abs(int(im.attrib["width"]) / int(im.attrib["height"]) - 2.5) < 0.02
+            )
+            assert int(label.attrib["top"]) + int(label.attrib["height"]) < int(logo.attrib["top"])
     wm_docx_bytes = export_docx(chrome_ex, False, chrome_path())
     with zipfile.ZipFile(io.BytesIO(wm_docx_bytes)) as zf:
         docx_hdr_xml = (
@@ -1866,6 +1887,14 @@ def test_s4_invalid_print_config_audio_watermarks_margins_and_xelatex(tmp_path: 
             else ""
         )
     wm_tex = export_exam_latex(chrome_ex, teacher=False)
+    assert '<div class="watermark-pair">' in wm_html
+    for field in ("headerText", "footerText", "watermarkText"):
+        assert chrome_ex["layout"][field].replace("_", r"\_") in wm_tex
+    if _find_exe("MACH_XELATEX", "xelatex"):
+        _, wm_pages = _compile_xelatex(wm_tex, out_dir / "xelatex_watermark", "thong_tin_in")
+        for page in wm_pages:
+            for field in ("headerText", "footerText", "watermarkText"):
+                assert chrome_ex["layout"][field] in page.replace(" ", "")
 
     # Kiểm WebP watermark trực tiếp vào backend
     webp_ex = deepcopy(base_exam)
@@ -1892,8 +1921,8 @@ def test_s4_invalid_print_config_audio_watermarks_margins_and_xelatex(tmp_path: 
         "pdf_has_headerText": "HEADER_TUY_CHINH_S4" in wm_pdf_text,
         "pdf_has_footerText": "FOOTER_TUY_CHINH_S4" in wm_pdf_text,
         "pdf_has_watermarkText": "BAN_NHAP_WM_S4" in wm_pdf_text,
-        "tex_has_headerText": "HEADER_TUY_CHINH_S4" in wm_tex,
-        "tex_has_watermarkText": "BAN_NHAP_WM_S4" in wm_tex,
+        "tex_has_headerText": r"HEADER\_TUY\_CHINH\_S4" in wm_tex,
+        "tex_has_watermarkText": r"BAN\_NHAP\_WM\_S4" in wm_tex,
         "webp_html_error": webp_html_err,
         "webp_docx_error": webp_docx_err,
         "wm_pngs": [str(p) for p in wm_pngs],

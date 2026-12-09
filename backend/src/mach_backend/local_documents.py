@@ -1277,7 +1277,7 @@ def _exam_header_html(exam, teacher, header_config=None, *, paper_cfg=None):
         if text
     )
     details_parts: list[str] = []
-    if is_school_preset and cfg["exam_period"]:
+    if is_school_preset and not suppress and cfg["exam_period"]:
         details_parts.append(
             f'<p class="exam-period">{inline_html(uppercase_outside_math(cfg["exam_period"]))}</p>'
         )
@@ -1285,7 +1285,7 @@ def _exam_header_html(exam, teacher, header_config=None, *, paper_cfg=None):
         f'<h1 class="exam-title">'
         f"{inline_html(uppercase_outside_math(title) if official else title)}</h1>"
     )
-    if is_school_preset and cfg["academic_year"]:
+    if is_school_preset and not suppress and cfg["academic_year"]:
         yr = cfg["academic_year"]
         yr_text = yr if yr.upper().startswith("NĂM HỌC") else f"NĂM HỌC {yr}"
         details_parts.append(
@@ -2051,6 +2051,12 @@ def exam_html(
     if custom_footer_text:
         body += f'<div class="exam-custom-footer">{plain(custom_footer_text)}</div>'
     origin = html.escape(origin.rstrip("/"), quote=True)
+    # Dấu câu thuộc văn bản nhưng cần in trên cùng dòng với khối toán đứng trước.
+    body = re.sub(
+        r'(<span class="math" data-display="true">[^<]*</span>)([.,;:!?]+)',
+        r'<span class="punctuated-math">\1<span>\2</span></span>',
+        body,
+    )
     math_css, math_script = "", ""
     if rendered_math is None:
         math_css = f'<link rel="stylesheet" href="{origin}/assets/katex/katex.min.css">'
@@ -2201,6 +2207,8 @@ def exam_html(
             '<div class="watermark-img" aria-hidden="true">'
             f'<img src="{html.escape(wm_src, quote=True)}" alt=""></div>'
         )
+        if raw_wm_text:
+            watermark_html = f'<div class="watermark-pair">{watermark_html}</div>'
     body_wrap_css = (
         "max-width:190mm;margin:14mm auto;color:#111"
         if is_school_preset
@@ -2232,6 +2240,9 @@ def exam_html(
         ".exam-audio-bar,.question-audio-card{margin:6pt 0;padding:5pt 8pt;"
         "border:1px solid #cbd5e1;border-radius:4px;font-size:10pt;background:#f8fafc}"
         '.math[data-display="true"]{display:block;text-align:center;margin:4pt 0}'
+        ".punctuated-math{display:flex;align-items:baseline;justify-content:center;"
+        "break-inside:avoid;margin:4pt 0}"
+        ".punctuated-math>.math,.punctuated-math .katex-display{margin:0}"
         ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid;break-after:avoid}"
         ".exam-header p{margin:0 0 3pt;line-height:1.15}"
         f".exam-header .exam-title{{font-size:{title_size:g}pt;line-height:1.2;font-weight:700;"
@@ -2259,6 +2270,11 @@ def exam_html(
         ".watermark-img{position:fixed;inset:0;display:flex;align-items:center;"
         "justify-content:center;pointer-events:none;z-index:-1;opacity:0.12}"
         ".watermark-img img{max-width:65%;max-height:65%;object-fit:contain}"
+        ".watermark-pair{position:fixed;inset:0;display:flex;flex-direction:column;"
+        "align-items:center;justify-content:center;gap:6mm;pointer-events:none;z-index:-1}"
+        ".watermark-pair>div{position:static;z-index:auto;transform:none;width:80%}"
+        ".watermark-pair>.watermark-text{font-size:26pt;overflow-wrap:anywhere}"
+        ".watermark-pair img{max-height:30vh}"
         "table{border-collapse:collapse;width:100%;table-layout:fixed}"
         "td,th{border:1px solid;padding:5px;vertical-align:top;overflow-wrap:anywhere;"
         "word-break:break-word}"

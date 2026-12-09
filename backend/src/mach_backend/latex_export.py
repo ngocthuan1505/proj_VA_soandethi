@@ -36,6 +36,7 @@ from mach_backend.word_export import (
     image_bytes,
     resolve_linked_data_labels,
     resolve_question_passage,
+    solution_step_fields,
     uppercase_outside_math,
     uses_table,
 )
@@ -842,6 +843,19 @@ def export_exam_latex(
         if is_school_preset and variant_code
         else ""
     )
+    page_chrome = []
+    for key, command in (("headerText", r"\fancyhead[R]"), ("footerText", r"\fancyfoot[C]")):
+        label = " ".join(str(layout.get(key) or "").split())
+        if label:
+            page_chrome.append(command + r"{\small " + escape_latex_text(label) + "}")
+    watermark = " ".join(str(layout.get("watermarkText") or "").split())[:80]
+    if watermark:
+        page_chrome.append(
+            r"\AddToHook{shipout/background}{\put(.5\paperwidth,-.5\paperheight)"
+            r"{\makebox[0pt]{\rotatebox{35}{\textcolor{black!12}{\Large\bfseries "
+            + escape_latex_text(watermark)
+            + "}}}}}"
+        )
     sections: list[str] = [
         doc_cls,
         r"\usepackage{fontspec}",
@@ -872,6 +886,7 @@ def export_exam_latex(
         r"\fancyhf{}",
         r"\renewcommand{\headrulewidth}{0pt}",
         left_foot,
+        *page_chrome,
         r"\fancyfoot[R]{\small Trang \thepage{} / \pageref{LastPage}}",
         "",
         r"\begin{document}",
@@ -1286,15 +1301,10 @@ def export_exam_latex(
                     _render_field(exp_text, exp_doc, prefix=r"\textbf{Lời giải:} ", markdown=True)
                 )
 
-            raw_steps = [
-                str(step).strip()
-                for step in (q.get("solutionSteps") or ())
-                if isinstance(step, str) and str(step).strip()
-            ]
+            raw_steps = solution_step_fields(q)
             if raw_steps:
                 step_items = "\n".join(
-                    f"  \\item {escape_latex_preserving_math(step, markdown=True)}"
-                    for step in raw_steps
+                    f"  \\item {_render_field(step, doc, markdown=True)}" for step, doc in raw_steps
                 )
                 teacher_lines.append(
                     "\\textbf{Giải từng bước:}\n"
