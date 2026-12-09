@@ -382,7 +382,14 @@ def solution_step_fields(question):
             ]
         else:
             docs = [{"type": "doc", "content": [block]} for block in blocks]
-        return [(project(_strip_empty_text_nodes(doc), []), doc) for doc in docs]
+        result: list[tuple[str, Any]] = [
+            (project(_strip_empty_text_nodes(doc), []), doc) for doc in docs
+        ]
+        rendered_joined = "\n".join(item[0] for item in result)
+        for text in texts:
+            if isinstance(text, str) and text.strip() and text.strip() not in rendered_joined:
+                result.append((text, None))
+        return result
     docs = docs if isinstance(docs, list) else []
     result = []
     for i in range(max(len(texts), len(docs))):
@@ -804,7 +811,10 @@ def watermark_image_bytes(data: Any, *, fade_alpha: float = 0.16) -> tuple[bytes
         or len(data) > 20 * 1024 * 1024
         or not re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
     ):
-        raise AIError("invalid_image", "Ảnh hình mờ phải là định dạng PNG, JPEG hoặc WebP hợp lệ.")
+        raise AIError(
+            "invalid_image",
+            "Chỉ hỗ trợ ảnh hình mờ định dạng PNG hoặc JPEG (hoặc WebP) hợp lệ.",
+        )
     try:
         raw = base64.b64decode(data.split(",", 1)[1], validate=True)
         if len(raw) > 15 * 1024 * 1024:

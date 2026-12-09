@@ -2118,10 +2118,11 @@ def exam_html(
     if is_school_preset:
         is_primary_student = not teacher and paper_cfg["preset"] == "primary_tt27"
         tf_primary_css = (
-            '.exam-tf-list>ol[type="a"]{padding-left:64px}'
+            '.exam-tf-list>ol[type="a"]{counter-reset:tf_c;list-style:none;padding-left:64px}'
+            '.exam-tf-list>ol[type="a"]>li{position:relative}'
             '.exam-tf-list>ol[type="a"]>li::before{'
             r'content:"[\00a0\00a0] " counter(tf_c,lower-alpha) ") ";'
-            "left:-3.45em;width:3.35em}"
+            "font-weight:700;position:absolute;left:-3.45em;width:3.35em;text-align:left}"
             if is_primary_student
             else ""
         )
@@ -2222,10 +2223,10 @@ def exam_html(
         "ol,ul{margin:2.5pt 0;padding-left:24px}li{margin:1pt 0}"
         "section>small{display:block;margin-top:1pt;font-size:9.5pt;"
         "line-height:1.25;color:#555;break-before:avoid}"
-        '.exam-tf-list>ol[type="a"]{counter-reset:tf_c;list-style:none;padding-left:28px}'
-        '.exam-tf-list>ol[type="a"]>li{counter-increment:tf_c;position:relative}'
-        '.exam-tf-list>ol[type="a"]>li::before{content:counter(tf_c,lower-alpha) ") ";'
-        "font-weight:700;position:absolute;left:-1.55em;width:1.45em;text-align:left}"
+        '.exam-tf-list>ol[type="a"]{counter-reset:tf_c;padding-left:28px}'
+        '.exam-tf-list>ol[type="a"]>li{counter-increment:tf_c}'
+        '.exam-tf-list>ol[type="a"]>li::marker{'
+        'content:counter(tf_c,lower-alpha) ") ";font-weight:700}'
         ".exam-custom-header{text-align:right;font-size:9.5pt;color:#475569;margin:0 0 6pt}"
         ".exam-custom-footer{text-align:center;font-size:9.5pt;color:#475569;margin:10pt 0 0}"
         ".exam-audio-bar,.question-audio-card{margin:6pt 0;padding:5pt 8pt;"
@@ -2314,7 +2315,7 @@ def exam_html(
         ".code-block,pre,.code-block code,pre code{overflow-wrap:anywhere;word-break:break-word}"
         ".exam-audio-bar audio,.question-audio-card audio{display:none}"
         ".passage{break-inside:avoid;break-after:avoid}"
-        ".rubric-title,.solution-steps-box>p{break-after:avoid}}"
+        ".rubric-title{break-after:avoid}.solution-steps-box>p{break-after:avoid}}"
         + (
             ".draft-banner{border:2px solid #b45309;background:#fffbeb;color:#78350f;"
             "padding:10px 14px;margin:12px 0;border-radius:6px}"
