@@ -45,7 +45,12 @@ export function enhanceFileInput(input) {
 }
 
 function enhanceWithin(root) {
-  if (!root || !root.querySelectorAll) return;
+  if (!root) return;
+  if (root instanceof HTMLInputElement) {
+    if (root.type === 'file') enhanceFileInput(root);
+    return;
+  }
+  if (!root.querySelectorAll || root.classList?.contains('wb-library') || root.classList?.contains('wb-library-card') || root.classList?.contains('wb-exam-paper')) return;
   root.querySelectorAll('#dialog input[type="file"], #dialog-layer2 input[type="file"], .floating-panel input[type="file"]').forEach(enhanceFileInput);
 }
 

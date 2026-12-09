@@ -200,3 +200,21 @@ def test_solution_rejects_invalid_math_and_revision_change(tmp_path):
             "solutionSteps"
             not in client.app.state.store.get("state")["value"]["exams"][0]["questions"][0]
         )
+
+
+def test_solution_rejects_summary_copied_as_steps_without_saving(tmp_path):
+    async def call(*_args):
+        return {
+            "content": json.dumps(
+                {
+                    "explanation": "Hai số hạng là 2 và 3. Tổng là 5.",
+                    "solutionSteps": ["Bước 1: Hai số hạng là 2 và 3.", "Bước 2: Tổng là 5."],
+                }
+            )
+        }
+
+    client, body, state = setup_client(tmp_path, call)
+    with client:
+        response = client.post("/api/assistant/solution", json=body)
+        assert response.json()["code"] == "invalid_result"
+        assert client.app.state.store.get("state")["value"] == state

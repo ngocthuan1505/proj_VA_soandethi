@@ -23,6 +23,7 @@ from mach_backend.ai_questions import (
     strict_teacher_prompt_guard,
     validate_answer,
     validate_gdpt2018_text,
+    validate_solution_content,
 )
 from mach_backend.ai_router import M10_SCOPED_PATCH
 from mach_backend.ai_safety import sanitize_ai_output_text, wrap_untrusted_source
@@ -306,11 +307,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         curriculum_mode=curriculum_mode,
                         context_label="Lời giải AI",
                     )
-                normalized = [" ".join(s.casefold().split()) for s in result.solutionSteps]
-                if len(set(normalized)) < 2:
-                    raise AIError(
-                        "invalid_result", "AI chưa trả các bước giải khác biệt. Chưa sửa đề."
-                    )
+                validate_solution_content(result.explanation, result.solutionSteps)
                 return result
             except (ValidationError, KeyError, TypeError) as error:
                 raise AIError("invalid_result", "AI trả lời chưa đúng cấu trúc.") from error

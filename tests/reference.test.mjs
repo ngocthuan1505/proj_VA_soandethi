@@ -158,16 +158,15 @@ test('Thao tác nhanh trên câu: nhân bản đổi UUID & xóa duyệt cũ, di
  assert.equal(isApproved(q0),true);
 
  const bar=questionQuickActionsHTML(q0,1,e.questions.length);
- assert.ok(bar.includes('data-action="select"'));
- assert.ok(bar.includes('data-action="quick-formula"'));
  assert.ok(!bar.includes('data-action="subject-library"'));
  assert.ok(bar.includes('data-action="quick-image"'));
  assert.ok(bar.includes('data-action="quick-table"'));
  assert.ok(bar.includes('data-action="quick-figure"'));
+ assert.ok(bar.includes('data-action="quick-audio"'));
  assert.ok(bar.includes('data-action="toggle-approve-question"'));
- assert.ok(bar.includes('data-action="duplicate-question"'));
  assert.ok(bar.includes('data-action="quick-move-up"'));
  assert.ok(bar.includes('data-action="quick-move-down"'));
+ assert.ok(bar.includes('data-action="question-meta"'));
 });
 
 test('Gợi ý Trợ lý AI đổi linh hoạt theo đủ 5 trạng thái ngữ cảnh của đề',()=>{

@@ -14962,3 +14962,43 @@ html[data-theme="dark"] .ai-progress-meta {
     min-height: 40px;
   }
 }
+/* Cửa sổ xuất đề: thao tác thường dùng trước, giữ tùy chọn nâng cao trong disclosure. */
+dialog#dialog:has(#export-header-disclosure) { width:min(920px,calc(100vw - 32px)); background:var(--bg-surface); }
+dialog:has(#export-header-disclosure) .export-cards-grid { gap:16px; margin:12px 0 16px; }
+dialog:has(#export-header-disclosure) .export-choice-card { min-height:0; padding:20px; gap:12px; }
+dialog:has(#export-header-disclosure) .export-choice-card h3 { margin:0; font-size:16px; line-height:24px; }
+dialog:has(#export-header-disclosure) .export-choice-card p { margin:0; font-size:13px; line-height:20px; }
+dialog:has(#export-header-disclosure) .export-choice-card > .export-formats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+dialog:has(#export-header-disclosure) .export-formats button { min-height:36px; margin:0; }
+dialog:has(#export-header-disclosure) .export-formats button:not(.primary) { background:var(--bg-elevated); color:var(--ink); border-color:var(--line); }
+dialog:has(#export-header-disclosure) .export-formats button:not(.primary):hover:not(:disabled) { background:var(--brand-soft); border-color:var(--brand); }
+
+dialog:has(#export-header-disclosure) .export-school-preset-panel { padding:16px; margin:0 0 12px; }
+dialog:has(#export-header-disclosure) .export-school-head { margin-bottom:8px; }
+dialog:has(#export-header-disclosure) #export-preset-desc { margin:8px 0 12px; font-size:12px; line-height:18px; }
+dialog:has(#export-header-disclosure) details { margin:8px 0; border:1px solid var(--line); border-radius:8px; padding:0 12px; }
+dialog:has(#export-header-disclosure) summary { min-height:40px; padding:10px 0; font-size:13px; line-height:20px; font-weight:500; cursor:pointer; color:var(--ink); }
+dialog:has(#export-header-disclosure) summary:hover { color:var(--brand); }
+dialog:has(#export-header-disclosure) summary:focus-visible { outline:2px solid var(--brand); outline-offset:2px; border-radius:4px; }
+dialog:has(#export-header-disclosure) details[open] > :last-child:not(summary) { margin-bottom:12px; }
+dialog:has(#export-header-disclosure) .export-extra-formats { margin:0; border:0; padding:0; }
+dialog:has(#export-header-disclosure) .export-extra-formats summary { min-height:32px; padding:4px 0; color:var(--ink-muted); font-size:12px; }
+dialog:has(#export-header-disclosure) .export-approval-note { margin:12px 0 0; font-size:12px; }
+dialog:has(#export-header-disclosure) .export-backup-action { margin-top:12px; }
+@media(max-width:640px) {
+  dialog#dialog:has(#export-header-disclosure) { width:calc(100vw - 16px); }
+  dialog:has(#export-header-disclosure) .export-cards-grid { grid-template-columns:1fr; gap:12px; }
+  dialog:has(#export-header-disclosure) .export-choice-card { padding:16px; }
+  dialog:has(#export-header-disclosure) .export-header-fields { grid-template-columns:1fr; }
+}
+
+/* Bản PDF gốc trong màn đối chiếu phải dùng chiều cao vùng xem, không dùng mặc định iframe 150px. */
+.scan-layout iframe.source-frame {
+  display:block;
+  height:clamp(360px,calc(100dvh - 280px),840px);
+  max-height:none;
+  min-height:360px;
+}
+@media(max-width:640px) {
+  .scan-layout iframe.source-frame { height:60dvh; min-height:320px; }
+}

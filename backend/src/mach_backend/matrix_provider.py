@@ -7,8 +7,14 @@ from typing import Annotated
 import httpx
 from pydantic import Field, ValidationError
 
-from mach_backend.ai_contract import AIError, ContractModel, Evidence
-from mach_backend.ai_questions import CheckJob, CheckProposal, GenerateJob, GenerateProposal
+from mach_backend.ai_contract import AIError, BlockText, ContractModel, Evidence
+from mach_backend.ai_questions import (
+    SOLUTION_GUIDANCE,
+    CheckJob,
+    CheckProposal,
+    GenerateJob,
+    GenerateProposal,
+)
 from mach_backend.ai_service import MAX_RESPONSE_BYTES, OLLAMA_CHAT, OllamaProvider, OllamaResponse
 from mach_backend.math_presentation import MATH_PRESENTATION
 
@@ -21,6 +27,7 @@ class QuestionDraft(ContractModel):
     options: Annotated[tuple[Text, ...], Field(min_length=4, max_length=4)]
     answer: Annotated[int, Field(ge=0, le=3)]
     explanation: Text
+    solutionSteps: Annotated[tuple[BlockText, ...], Field(min_length=2, max_length=12)]
     evidenceIds: AnchorIds
 
 
@@ -107,6 +114,8 @@ class MatrixProvider:
             )
         else:
             raise AIError("invalid_request", "Adapter chỉ hỗ trợ sinh và kiểm trắc nghiệm.")
+        if isinstance(job, GenerateJob):
+            instruction += SOLUTION_GUIDANCE
         instruction += MATH_PRESENTATION
         schema = wire.model_json_schema()
         schema["properties"]["evidenceIds"]["items"]["maximum"] = len(evidence) - 1

@@ -1,3 +1,4 @@
+import { solutionInputKey } from './solution-request-state.js';
 import {processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
 import {mountChatFeedback} from './assets/chat-feedback.js';
 import { readSolutionResponse } from './solution-progress.js';
@@ -1979,6 +1980,7 @@ export async function applyApprovedMatrixAction(c, draft, opts = {}) {
         const idx = target.questions.findIndex(q => q.id === item.before.id);
         if (idx >= 0) {
           target.questions[idx] = clone(item.after);
+          if (draft.action === 'generate-solution' || draft.bulk) target.questions[idx].solutionBasis = solutionInputKey(target.questions[idx]);
         } else {
           target.questions.push(clone(item.after));
         }
@@ -2019,7 +2021,8 @@ export function renderMatrixActionApprovalModalHTML(draft) {
     const b = item.before, a = item.after;
     const verText = b ? `v${b.v || 1} → v${a.v || 1}` : `Thêm mới · v${a.v || 1}`;
     const stemChanged = !b || b.stem !== a.stem;
-    const expChanged = !b || (b.explanation || '') !== (a.explanation || '');
+    const stepsChanged = !b || JSON.stringify(b.solutionSteps || []) !== JSON.stringify(a.solutionSteps || []);
+    const expChanged = !b || (b.explanation || '') !== (a.explanation || '') || stepsChanged;
     const levelChanged = b && b.level !== a.level;
     const ptsChanged = b && (b.points !== a.points || b.pointsP100 !== a.pointsP100);
     return `<article class="matrix-action-diff-card">
@@ -2034,7 +2037,11 @@ export function renderMatrixActionApprovalModalHTML(draft) {
     <div class="diff-col"><span class="diff-col-label">Đề xuất sau duyệt</span><div>${safeMathPreviewHTML(a.stem)}</div></div>
    </div>`: `<div class="matrix-action-kept-stem"><span class="diff-col-label">Giữ nguyên đề bài &amp; công thức</span><div>${safeMathPreviewHTML(a.stem)}</div></div>`}
    ${Array.isArray(a.options) && a.options.length && stemChanged ? `<ol class="matrix-action-opts" type="A">${a.options.map(opt => `<li>${safeMathPreviewHTML(opt)}</li>`).join('')}</ol>` : ''}
-   ${expChanged ? `<div class="matrix-action-exp"><b>Lời giải ngắn gọn:</b><div>${safeMathPreviewHTML(a.explanation || '')}</div>${Array.isArray(a.solutionSteps) && a.solutionSteps.length ? `<div class="matrix-action-steps"><b>Giải từng bước (Step-by-step):</b><ol>${a.solutionSteps.map(step => `<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>` : ''}</div>` : ''}
+   ${draft.action === 'generate-solution' && b ? `<div class="diff diff-side-by-side solution-comparison">
+    <div class="diff-col"><span class="diff-col-label">Lời giải hiện tại</span><div>${safeMathPreviewHTML(b.explanation || 'Chưa có giải thích đáp án.')}</div><ol>${(b.solutionSteps || []).map(step => `<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>
+    <div class="diff-col"><span class="diff-col-label">Lời giải mới · chỉ lưu khi Áp dụng</span><div>${safeMathPreviewHTML(a.explanation || '')}</div><ol>${(a.solutionSteps || []).map(step => `<li>${safeMathPreviewHTML(step)}</li>`).join('')}</ol></div>
+   </div>` : ''}
+   ${expChanged && draft.action !== 'generate-solution' ? `<div class="matrix-action-exp"><b>${a.type === 'essay' ? 'Giải thích đáp án:' : 'Lời giải ngắn gọn:'}</b><div>${safeMathPreviewHTML(a.explanation || '')}</div>${Array.isArray(a.solutionSteps) && a.solutionSteps.length ? `<div class="matrix-action-steps"><b>${a.type === 'essay' ? 'Đáp án chi tiết từng bước:' : 'Giải từng bước (Step-by-step):'}</b><ol>${a.solutionSteps.map((step, idx) => `<li><b>Bước ${idx + 1}:</b> ${safeMathPreviewHTML(String(step || '').replace(/^Bước\s*\d+\s*[:.)-]\s*/i, ''))}</li>`).join('')}</ol></div>` : ''}</div>` : ''}
   </article>`;
   }).join('');
   return `<div class="matrix-approval-modal" data-draft-id="${esc(draft.draftId)}">

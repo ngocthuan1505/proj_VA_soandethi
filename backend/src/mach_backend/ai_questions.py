@@ -37,8 +37,39 @@ SOLUTION_GUIDANCE = (
     "Với đúng/sai, giải rõ từng ý a–d; môn xã hội/ngôn ngữ dẫn căn cứ rồi phân tích. "
     "Không sao chép explanation hoặc chỉ tách câu của bản tóm tắt thành các bước; "
     "không thêm bước chung chung hoặc tự nhận là đã kiểm chứng. Dùng LaTeX $...$ "
-    "cho công thức, không viết mã ^ hay dấu * ngoài vùng toán."
+    "cho công thức, không viết mã ^ hay dấu * ngoài vùng toán. "
+    "Công thức chính đặt thành dòng riêng trong $$...$$; chuỗi biến đổi dùng "
+    r"$$\begin{aligned}...\end{aligned}$$, căn dấu bằng và xuống dòng bằng \\. "
+    "Tách đoạn lập luận bằng dòng trống, không dồn cả lời giải vào một đoạn. "
+    "Mỗi phần tử solutionSteps là một bước độc lập, không nhét cả danh sách bước vào một chuỗi."
 )
+
+
+def solution_content_key(text: str) -> str:
+    text = unicodedata.normalize("NFC", str(text)).casefold()
+    for marker in ("$", r"\(", r"\)", r"\[", r"\]", "**", "#"):
+        text = text.replace(marker, "")
+    text = re.sub(
+        r"(?m)^\s*(?:[-*]\s*)?(?:(?:bước|step)\s*\d+\s*[:.)-]?|\d+[.)](?=\s))\s*", "", text
+    )
+    return re.sub(r"\s+", "", text).strip()
+
+
+def validate_solution_content(explanation: str, steps: Sequence[str] | None) -> None:
+    if not str(explanation).strip() or not steps or not 2 <= len(steps) <= 12:
+        raise AIError("invalid_result", "Cần giải thích đáp án và ít nhất hai bước giải chi tiết.")
+    keys = [solution_content_key(step) for step in steps]
+    if any(not key for key in keys) or len(set(keys)) != len(keys):
+        raise AIError("invalid_result", "Các bước lời giải phải có nội dung riêng, không lặp lại.")
+    summary = solution_content_key(explanation)
+    if summary == solution_content_key("\n".join(steps)):
+        raise AIError(
+            "invalid_result",
+            "Giải thích đáp án đang trùng lời giải chi tiết. Cần tóm tắt căn cứ chọn đáp án "
+            "ở explanation và triển khai phép biến đổi/lập luận cụ thể trong solutionSteps.",
+        )
+
+
 QuestionType = Literal["mcq", "essay", "short", "truefalse"]
 CurriculumMode = Literal["gdpt2018", "custom_source"]
 Choice = Annotated[int, Field(ge=0, le=3)]
@@ -952,9 +983,7 @@ class GeneratedQuestion(ExamSlot):
     options: Annotated[tuple[BlockText, ...], Field(max_length=4)]
     answer: Answer
     explanation: BlockText
-    solutionSteps: Annotated[tuple[BlockText, ...], Field(max_length=12)] | None = Field(
-        default=None, exclude_if=lambda v: v is None
-    )
+    solutionSteps: Annotated[tuple[BlockText, ...], Field(min_length=2, max_length=12)]
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
     acceptAlternativeReasoning: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     alternativeReasoningCriteria: Annotated[str, Field(max_length=1000)] | None = Field(
@@ -1198,6 +1227,7 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
         validate_options(question.type, question.options)
         validate_answer(question.type, question.answer)
         validate_ai_text(question.explanation)
+        validate_solution_content(question.explanation, question.solutionSteps)
         for step_text in question.solutionSteps or ():
             validate_ai_text(step_text)
         total = sum(points_p100(step) for step in question.rubric)

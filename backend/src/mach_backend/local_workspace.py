@@ -3345,10 +3345,22 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             raise HTTPException(404)
         return FileResponse(target, filename=name if target.suffix != ".html" else None)
 
-    @app.get("/api/kv")
-    def get_value(key: str) -> WorkspaceSnapshot:
+    @app.get("/api/kv", response_model=WorkspaceSnapshot)
+    def get_value(
+        key: str,
+        x_known_revision: str | None = Header(default=None),
+    ) -> WorkspaceSnapshot | JSONResponse:
         if key != "state" and re.fullmatch(r"file:[\w-]+", key) is None:
             raise HTTPException(400, "Khóa không hợp lệ.")
+        if x_known_revision is not None:
+            try:
+                known_rev = int(x_known_revision.strip())
+            except ValueError:
+                known_rev = -1
+            if known_rev >= 0 and hasattr(store, "get_revision"):
+                cur_rev = store.get_revision(key)
+                if cur_rev <= known_rev:
+                    return JSONResponse({"unchanged": True, "revision": cur_rev})
         return WorkspaceSnapshot(**store.get(key))
 
     _MAX_KV_AUDIO_BYTES = 20 * 1024 * 1024

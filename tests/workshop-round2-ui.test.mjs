@@ -410,19 +410,23 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    // W5 toggles & payload + W9 dynamic chips
+    // W5 toggles & payload + W9 selected question sync (compact composer hides quick chips)
     await page.locator('header [data-action="toggle-ai"]').click();
-    await page.locator('#workbench-quick-chips').waitFor({state: 'visible'});
-    await page.locator('#q-q-r2-2 [data-action="select"]').click();
-    const chipTexts = await page.locator('#workbench-quick-chips .quick-chip-btn').allInnerTexts();
-    assert.deepEqual(chipTexts, [
+    await page.locator('#chat-input').waitFor({state: 'visible'});
+    await page.locator('#q-q-r2-2 .q-label').click();
+    assert.equal(await page.locator('#workbench-quick-chips').isVisible(), false);
+    const dynamicChips = await page.evaluate(async () => {
+      const mod = await import('/workbench.js');
+      const rec = await (await fetch('/api/kv?key=state')).json();
+      const ex = rec.value.exams[0];
+      return mod.buildDynamicQuickChips(ex, 'q-r2-2').map((c) => c.label);
+    });
+    assert.deepEqual(dynamicChips, [
       'Viết lại câu 2',
       'Giải độc lập kiểm tra câu 2',
       'Tăng độ khó câu 2',
       'Sửa đáp án câu 2',
     ]);
-    await page.locator('#workbench-quick-chips .quick-chip-btn').first().click();
-    assert.match(await page.locator('#chat-input').inputValue(), /câu 2/i);
 
     await page.locator('[data-notebook-tab]').click();
     await page.locator('.notebook-summary [data-action="assistant-sources"]').click();

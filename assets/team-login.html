@@ -16,7 +16,7 @@
   </div>
   <form id="team-login">
     <label data-registration hidden>Họ tên<input name="name" autocomplete="name" maxlength="100" disabled required></label>
-    <label><span data-login-identity-label>Tài khoản hoặc email</span><input name="email" type="text" autocomplete="username" maxlength="254" required></label>
+    <label><span data-login-identity-label>Tài khoản hoặc email</span><input name="email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-identity-hint" maxlength="254" required><small id="login-identity-hint" aria-live="polite">Nhập tên tài khoản hoặc email đã được cấp.</small></label>
     <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="10" maxlength="200" required></label>
     <label data-registration hidden>Mã mời<input name="inviteCode" autocomplete="off" minlength="20" maxlength="100" disabled required></label>
     <p id="login-feedback" role="alert" aria-live="polite"></p>

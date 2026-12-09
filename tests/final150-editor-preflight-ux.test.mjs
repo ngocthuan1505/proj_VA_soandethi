@@ -554,16 +554,13 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await analyticsJump.click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
-    // Kiểm Preflight trong Xuất đề có nút Sửa Câu X -> bấm nhảy tới câu đích
+    // Khung kiểm tra đã bỏ khỏi UI xuất; dữ liệu kiểm tra vẫn có cho luồng xuất.
     await page.click('header.top [data-action="export"]');
-    await page.waitForSelector('#export-preflight-panel[data-preflight-loaded="true"]');
-    const jumpBtn = page.locator('#export-preflight-panel [data-action="preflight-jump-question"]').first();
-    assert.ok((await jumpBtn.count()) >= 1, 'Preflight phải có nút Sửa Câu X -> cho câu thiếu nguồn');
-    const jumpLabel = (await jumpBtn.textContent()).trim();
-    assert.match(jumpLabel, /^Sửa Câu \d+ →$/);
-    await jumpBtn.click();
+    await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset.preflightLoaded === 'true');
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
+    assert.equal(await page.locator('#export-preflight-panel [data-action="preflight-jump-question"]').count(), 0);
+    await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
-    assert.equal(await page.locator('.paper .question.selected').count(), 1);
 
     assert.deepEqual(pageErrors, [], `Không được có pageerror JS: ${pageErrors.join(' | ')}`);
   } finally {

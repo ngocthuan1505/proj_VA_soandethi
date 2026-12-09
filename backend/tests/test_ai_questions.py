@@ -364,3 +364,21 @@ def test_find_gdpt2018_outdated_terms_distinguishes_phan_so_phuc_tap_from_so_phu
     assert find_gdpt2018_outdated_terms(
         "Tính môđun số phức z = 3 + 4i.", subject="Toán", grade="12"
     ) == ["môđun số phức"]
+
+
+@pytest.mark.parametrize("failure", ["missing", "one_step", "copied"])
+def test_generated_exam_requires_distinct_detailed_solution(generation, failure):
+    from mach_backend.ai_questions import validate_generation
+
+    job, payload = generation
+    question = payload["questions"][0]
+    if failure == "missing":
+        question.pop("solutionSteps")
+    elif failure == "one_step":
+        question["solutionSteps"] = ["Kết luận là 3."]
+    else:
+        question["explanation"] = "Thay x=2. Kết quả là 3."
+        question["solutionSteps"] = ["Bước 1: Thay x=2.", "Bước 2: Kết quả là 3."]
+    with pytest.raises(AIError) as error:
+        validate_generation(job, json.dumps(payload))
+    assert error.value.code == "invalid_result"

@@ -65,6 +65,10 @@ def draft(answer=2):
                 "options": ["Lan", "Nam", "Cô Loan", "Bảo vệ"],
                 "answer": answer,
                 "explanation": "Mai báo với cô Loan.",
+                "solutionSteps": [
+                    "Đọc và xác định dữ kiện trong đoạn nguồn.",
+                    "Đối chiếu các dữ kiện để kết luận theo yêu cầu câu hỏi.",
+                ],
                 "evidenceIds": [0],
             }
         ]
@@ -648,6 +652,10 @@ def test_reuse_passed_reviews_and_skip_explanation_on_blind_fail(job, changed_pr
             "options": ["A", "B", "C", "D"],
             "answer": ans,
             "explanation": f"Lời giải cho câu {i}.",
+            "solutionSteps": [
+                "Đọc và xác định dữ kiện trong đoạn nguồn.",
+                "Đối chiếu các dữ kiện để kết luận theo yêu cầu câu hỏi.",
+            ],
             "evidenceIds": [0],
         }
 
@@ -763,6 +771,10 @@ def test_mixed_invalid_rubric_carries_ordinal(job):
         "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
         "answer": "0",
         "explanation": "Giải thích câu 1.",
+        "solutionSteps": [
+            "Đọc và xác định dữ kiện trong đoạn nguồn.",
+            "Đối chiếu các dữ kiện để kết luận theo yêu cầu câu hỏi.",
+        ],
         "rubric": [{"text": "Chọn đúng", "pointsQ4": job.slots[0].pointsQ4}],
         "evidenceIds": [0],
     }
@@ -771,6 +783,10 @@ def test_mixed_invalid_rubric_carries_ordinal(job):
         "options": [],
         "answer": "",
         "explanation": "Lời giải mẫu đầy đủ.",
+        "solutionSteps": [
+            "Đọc và xác định dữ kiện trong đoạn nguồn.",
+            "Đối chiếu các dữ kiện để kết luận theo yêu cầu câu hỏi.",
+        ],
         "rubric": [{"text": "Bước 1", "pointsQ4": 3}, {"text": "Bước 2", "pointsQ4": 4}],
         "evidenceIds": [0],
     }

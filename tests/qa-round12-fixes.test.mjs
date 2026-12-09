@@ -235,7 +235,7 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
         scrollWidth: document.documentElement.scrollWidth,
       };
     });
-    assert.equal(paletteAudit.placeholder, 'Tìm lệnh hoặc công cụ (không dấu)…');
+    assert.equal(paletteAudit.placeholder, 'Tìm đề, môn, lớp hoặc công cụ (không dấu)…');
     assert.ok(
       paletteAudit.inputClientWidth >= paletteAudit.neededPhWidth,
       `Placeholder Ctrl+K bị cắt ở 390px: ${JSON.stringify(paletteAudit)}`,
