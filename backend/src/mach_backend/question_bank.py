@@ -896,12 +896,15 @@ def register_question_bank_routes(
                 )
             if item["grade"]:
                 facet_grades.setdefault(_norm_text(item["grade"]).casefold(), item["grade"])
-            if item["topic"]:
+            subject_matches = (
+                not subj_needle or strip_vietnamese_accents(item["subject"]).strip() == subj_needle
+            )
+            if item["topic"] and subject_matches:
                 facet_topics.setdefault(
                     strip_vietnamese_accents(item["topic"]).strip(), item["topic"]
                 )
             search_text = str(row[11] or "")
-            if subj_needle and strip_vietnamese_accents(item["subject"]).strip() != subj_needle:
+            if not subject_matches:
                 continue
             if grade_needle and _norm_text(item["grade"]).casefold() != grade_needle:
                 continue

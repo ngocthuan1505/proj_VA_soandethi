@@ -63,6 +63,7 @@ export function filterCommands(commands, rawQuery = '') {
       const fScore = fuzzySubsequenceScore(titleNorm.replace(/\s+/g, ''), compactQuery);
       if (fScore > 0) score += fScore;
     }
+    if (score > 0 && cmd.kind === 'exam' && tokens.every(t => full.includes(t))) score += 80;
     if (score > 0) scored.push({ cmd, score });
   }
   scored.sort((a, b) => b.score - a.score);
@@ -633,7 +634,27 @@ export function buildCommandList(ctx = paletteCtx) {
     },
   ];
 
-  return commands;
+  const exams = ctx?.getState?.()?.exams || [];
+  const examCommands = exams.filter(e => e?.id && !e.deletedAt)
+    .slice().sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0))
+    .map(e => ({
+      id: `exam-${e.id}`,
+      kind: 'exam',
+      group: 'Đề đã lưu',
+      ico: '▤',
+      title: String(e.title || 'Đề chưa đặt tên'),
+      desc: [e.subject || 'Môn học', e.grade ? `Lớp ${e.grade}` : '', `${e.questions?.length || 0} câu`, `${e.minutes || 45} phút`].filter(Boolean).join(' · '),
+      badge: e.id === ctx?.exam?.()?.id ? 'Đang mở' : 'Đề',
+      keywords: [e.subject, e.grade, e.grade ? `lop${e.grade}` : '', `${e.subject || ''}${e.grade || ''}`, e.school, e.department].filter(Boolean).join(' '),
+      run: () => {
+        if (ctx?.flushEditor?.() === false) { ctx?.toast?.('Gõ xong chữ đang nhập rồi thử lại.'); return; }
+        if (!ctx?.getState?.()?.exams?.some(item => item.id === e.id && !item.deletedAt)) {
+          ctx?.toast?.('Đề không còn trong kho. Hãy tìm lại.'); return;
+        }
+        ctx?.openExamInWorkspace?.(e.id);
+      },
+    }));
+  return [...commands, ...examCommands];
 }
 
 function ensurePaletteDOM() {
@@ -647,7 +668,7 @@ function ensurePaletteDOM() {
   el.className = 'cmd-palette-backdrop';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
-  el.setAttribute('aria-label', 'Bảng lệnh nhanh');
+  el.setAttribute('aria-label', 'Tìm đề và công cụ');
   el.hidden = true;
   el.innerHTML = `
     <div class="cmd-palette-panel" role="document">
@@ -655,12 +676,12 @@ function ensurePaletteDOM() {
         <span class="cmd-palette-search-ico" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </span>
-        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm lệnh nhanh" placeholder="Tìm lệnh hoặc công cụ (không dấu)…">
+        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm đề hoặc công cụ" placeholder="Tìm đề, môn, lớp hoặc công cụ (không dấu)…">
         <button type="button" class="cmd-palette-esc" data-cmd-close>Esc</button>
       </div>
-      <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Danh sách lệnh"></div>
+      <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Kết quả tìm kiếm"></div>
       <div class="cmd-palette-foot">
-        <span>↑↓ Di chuyển · Enter Thực thi · Esc Đóng</span>
+        <span>↑↓ Di chuyển · Enter Chọn · Esc Đóng</span>
         <span>Ctrl+K / ⌘K</span>
       </div>
     </div>
@@ -696,11 +717,12 @@ function renderCommandItems(query = '') {
   const listEl = document.getElementById('mach-command-palette-list');
   if (!listEl) return;
   const all = buildCommandList(paletteCtx);
-  filteredList = filterCommands(all, query);
+  const matches = filterCommands(all, query);
+  filteredList = matches.slice(0, 40);
   if (activeIdx >= filteredList.length) activeIdx = Math.max(0, filteredList.length - 1);
 
   if (!filteredList.length) {
-    listEl.innerHTML = `<div class="cmd-empty">Không tìm thấy lệnh khớp “${esc(query)}”. Thử từ khóa ngắn hơn (ví dụ: <b>toi</b>, <b>ma tran</b>, <b>word</b>, <b>toan 12</b>).</div>`;
+    listEl.innerHTML = `<div class="cmd-empty">Không tìm thấy đề hoặc công cụ khớp “${esc(query)}”. Thử từ khóa ngắn hơn (ví dụ: <b>toi</b>, <b>ma tran</b>, <b>word</b>, <b>toan 12</b>).</div>`;
     return;
   }
 
@@ -725,6 +747,7 @@ function renderCommandItems(query = '') {
       </button>
     `);
   });
+  if (matches.length > filteredList.length) htmlParts.push(`<p class="cmd-group-label" role="status">Hiển thị ${filteredList.length}/${matches.length} kết quả · Nhập thêm từ khóa để thu hẹp</p>`);
   listEl.innerHTML = htmlParts.join('');
 }
 

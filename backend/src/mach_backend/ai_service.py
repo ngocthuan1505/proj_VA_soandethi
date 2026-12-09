@@ -20,6 +20,7 @@ from mach_backend.ai_contract import (
     validate_sources,
 )
 from mach_backend.ai_questions import (
+    SOLUTION_GUIDANCE,
     Answer,
     CheckJob,
     CheckProposal,
@@ -131,6 +132,7 @@ class OllamaProvider:
                 "Đáp án là chỉ số 0–3 cho mcq, bốn boolean cho truefalse, "
                 "văn bản cho short và null cho essay."
             )
+            instruction += SOLUTION_GUIDANCE
         else:
             output_format = CheckProposal.model_json_schema()
             output_format["properties"]["questionId"] = {"const": str(job.question.questionId)}

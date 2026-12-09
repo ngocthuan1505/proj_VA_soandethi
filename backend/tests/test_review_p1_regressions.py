@@ -211,6 +211,10 @@ def test_generated_fractional_scores_export_without_rounding_and_keep_q4_compati
         options=("A", "B", "C", "D"),
         answer=0,
         explanation="Giải thích Q4.",
+        solutionSteps=[
+            "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+            "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+        ],
         rubric=({"text": "Chọn đúng phương án.", "pointsQ4": 2},),
         evidence=(),
     ).model_dump(mode="json")
@@ -229,6 +233,10 @@ def test_generated_fractional_scores_export_without_rounding_and_keep_q4_compati
             options=(),
             answer=None,
             explanation="Sample solution.",
+            solutionSteps=[
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             rubric=tuple({"text": "Sample step.", "points": score} for score in rubric),
             evidence=(),
         ).model_dump(mode="json")
@@ -298,6 +306,10 @@ def test_ollama_provider_supports_decimal_slots_in_prompt_and_validation():
                 "options": ["1", "2", "3", "4"],
                 "answer": 1,
                 "explanation": "1 + 1 = 2.",
+                "solutionSteps": [
+                    "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                    "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+                ],
                 "rubric": [{"text": "Chọn đúng phương án.", "points": 0.4}],
                 "evidence": [],
             },
@@ -310,6 +322,10 @@ def test_ollama_provider_supports_decimal_slots_in_prompt_and_validation():
                 "options": [],
                 "answer": None,
                 "explanation": "x = 3.",
+                "solutionSteps": [
+                    "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                    "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+                ],
                 "rubric": [{"text": "Tìm đúng x = 3.", "points": 9.6}],
                 "evidence": [],
             },

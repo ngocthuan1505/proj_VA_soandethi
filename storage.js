@@ -158,9 +158,11 @@ export async function syncLatestRemoteStateIfClean({canApply=()=>true}={}){
  const ctx=active;
  if(ctx.pending.has('state')||ctx.stateConflict||!canApply())return {updated:false};
  try{
-  const response=await fetch('/api/kv?key=state',{headers:workspaceHeaders(ctx),cache:'no-store'});
+  const headers={...workspaceHeaders(ctx),...(ctx.revision>0?{'X-Known-Revision':String(ctx.revision)}:{})};
+  const response=await fetch('/api/kv?key=state',{headers,cache:'no-store'});
   if(!response.ok)return {updated:false};
   const result=await response.json();
+  if(result?.unchanged)return {updated:false};
   if(ctx!==active||ctx.pending.has('state')||ctx.stateConflict||!canApply())return {updated:false};
   if(!Number.isSafeInteger(result?.revision)||result.revision<=ctx.revision||!Array.isArray(result?.value?.exams))return {updated:false};
   await disk(ctx,()=>localPut(ctx,'state',result.value,result.revision));

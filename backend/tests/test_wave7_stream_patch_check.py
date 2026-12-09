@@ -763,6 +763,10 @@ def test_math_markers_decimal_brace_and_check_arithmetic():
             "options": ["1", "2", "3", "4"],
             "answer": 0,
             "explanation": "Giải.",
+            "solutionSteps": [
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             "rubric": [{"text": "Đúng.", "points": s.points}],
             "evidence": [],
         }

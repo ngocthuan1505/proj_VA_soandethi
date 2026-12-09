@@ -149,6 +149,26 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     // 3. Mở modal Xuất đề: các ô Preset + Sở/Phòng + Trường + Tổ + Năm học hiển thị ngay không cần mở details
     await page.locator('header.top [data-action="export"]:visible').first().click();
     await page.locator('#export-school-preset-panel').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
+    assert.equal(await page.locator('#export-header-disclosure').getAttribute('open'), null);
+    assert.equal(await page.locator('#export-header-team').isVisible(), false);
+    assert.equal(await page.locator('.export-choice-card > .export-formats [data-action="export-file"]:visible').count(), 4);
+    assert.equal(await page.locator('.export-choice-card > .export-formats [data-action="preview-export-a4"]:visible').count(), 2);
+    assert.equal(await page.locator('.export-choice-card .export-extra-formats [data-action="export-latex"]:visible').count(), 0);
+    const exportDesktopViewport = page.viewportSize();
+    assert.ok(await page.locator('#dialog').evaluate(n => !getComputedStyle(n).backgroundColor.includes('rgba')));
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.locator('#dialog .modal-body').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    if (captureDir) await page.screenshot({path:path.join(captureDir,'export-compact-mobile.png')});
+    await page.setViewportSize(exportDesktopViewport);
+    if (captureDir) {
+      await page.screenshot({path:path.join(captureDir,'export-compact-initial.png')});
+      await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+      await page.waitForTimeout(200);
+      await page.screenshot({path:path.join(captureDir,'export-compact-dark.png')});
+      await page.evaluate(()=>document.documentElement.dataset.theme='light');
+    }
+
     assert.equal(await page.locator('#export-exam-preset').inputValue(), 'school_periodic');
     assert.equal(await page.locator('#export-header-department').inputValue(), 'SỞ GD&ĐT TP. HỒ CHÍ MINH');
     assert.equal(await page.locator('#export-header-team').inputValue(), 'TỔ TOÁN - TIN');
