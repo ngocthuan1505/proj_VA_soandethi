@@ -31,3 +31,4 @@
 .sketch-board canvas:focus-visible { outline:3px solid #176853; outline-offset:3px; }
 .sketch-board #sketch-help { margin-top:.75rem; }
 .sketch-board [data-sketch-status]:empty { display:none; }
+.insert-submenu, .table-picker-panel { z-index:31; }
