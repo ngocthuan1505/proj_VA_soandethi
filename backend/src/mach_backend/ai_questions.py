@@ -1248,6 +1248,11 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
         for step in question.rubric:
             validate_ai_text(step.text)
         if job.strictTeacherOnly:
+            if not question.evidence:
+                raise AIError(
+                    "missing_evidence",
+                    f"Câu {index}: chưa có trích dẫn từ tài liệu đã chọn để đối chiếu.",
+                )
             if not job.sources:
                 raise AIError(
                     "missing_source",

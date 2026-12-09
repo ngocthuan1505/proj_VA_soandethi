@@ -467,7 +467,9 @@ export async function get(key,{requireRemote=false}={}){
 export function put(key,value){
  const ctx=active,prevPending=ctx.pending.get(key),record={id:randomUUID(),value:structuredClone(value),base:key==='state'?ctx.revision:0};
  if(key==='state'){
-  const baseSnap=prevPending?.baseSnapshot||(ctx.baseState?structuredClone(ctx.baseState):null);
+  // baseState is an immutable snapshot replaced after reads/writes, never edited in place.
+  // Reuse it here; IndexedDB performs its own clone when persisting the record.
+  const baseSnap=prevPending?.baseSnapshot||ctx.baseState||null;
   if(baseSnap)record.baseSnapshot=baseSnap;
  }
  if(ctx.restoring)return Promise.reject(Error('Đang khôi phục kho. Chờ hoàn tất trước khi sửa.'));

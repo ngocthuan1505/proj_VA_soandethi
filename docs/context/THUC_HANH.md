@@ -1,5 +1,20 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 09/12/2026 — Chặn trang OCR chưa đối chiếu
+- workspace_page_sources từ chối trang needsOCR/needsReview kể cả có văn bản; trang được sửa và lưu đối chiếu có thể dùng lại. Thông báo vượt giới hạn chỉ rõ phải chọn ít trang hoặc chia nội dung, không tự cắt nguồn.
+- Prompt ai_service yêu cầu căn cứ trực tiếp, không dùng trang bìa hoặc tên tài liệu thay bằng chứng. Đây là tăng chỉ dẫn, chưa phải bộ xác minh ngữ nghĩa độc lập; chưa bảo đảm AI hiểu đúng 100% hoặc toàn bộ đường provider áp dụng guard này.
+- Hồi quy nguồn/sinh câu: 83 passed, 1 skipped; gồm từ chối OCR có chữ nhưng chưa duyệt và nhận lại sau đối chiếu. Chưa triển khai chia lô tài liệu dài tự động hoặc phân trang tăng dần. Chưa gọi AI thật, commit/push.
+
+### 09/12/2026 — Kiểm tra nguồn trong sinh câu hỏi
+- Đối chiếu generation_submission, ai_sources và ai_service: nguồn được đọc theo owner/phiên bản/trang, văn bản trang được đưa vào payload sources; validate_evidence kiểm trích dẫn nằm trong văn bản đúng trang/phiên bản.
+- ai_questions: chặn kết quả thiếu evidence khi strictTeacherOnly=true kể cả requireEvidence=false. Trước đây allow_missing=false chưa tự bắt buộc evidence nếu requireEvidence tắt.
+- Pytest ai_questions, generation_submission, be03_source_scope: 81 passed, 1 skipped. Chưa gọi AI thật; không khẳng định mô hình hiểu đúng mọi nguồn hoặc OCR chính xác toàn bộ. Chưa commit/push.
+
+### 09/12/2026 — Giảm công việc lặp trên luồng UI
+- Nhập nguồn chỉ render một lần; phân trang dùng lại kết quả đo chiều cao, lấy vị trí vùng cuộn một lần và gom yêu cầu vào một animation frame. Lưu dữ liệu dùng lại baseState bất biến thay vì clone toàn kho thêm lần nữa; giữ snapshot của bản sửa, IndexedDB và kiểm tra revision.
+- Kiểm tra storage/UI đạt 34/34; phân trang và bảo vệ focus đạt 4/4. Fixture 60 câu/30 tin nhắn: xử lý chọn câu 2–5 ms, tới hai khung hình 90–306 ms. Không có benchmark trước/sau cùng môi trường để khẳng định tỷ lệ tăng tốc. Syntax/diff check đạt.
+- Đây là tối ưu công việc lặp, chưa triển khai API lưu từng phần hoặc thuật toán phân trang tăng dần; chưa chạy toàn bộ CI, chưa commit/push.
+
 ### 08/12/2026 — Thu gọn trạng thái quyền nguồn trong chat
 
 - Bỏ hai checkbox Khóa nguồn/Dùng tài liệu ngoài thay SGK khỏi ô nhập chat. Các cài đặt nguồn trong cửa sổ quản lý nguồn vẫn sử dụng luồng hiện có.
