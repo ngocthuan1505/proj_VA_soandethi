@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ from mach_backend.ai_safety import redact_secrets, sanitize_json_latex_escapes
 
 DEFAULT_AGY_ORCHESTRATOR_MODEL = "gemini-4-hydrogen-medium"
 DEFAULT_AGY_FAST_MODEL = "gemini-4-hydrogen-medium"
+DEFAULT_AGY_QUOTA_FALLBACK_MODEL = "claude-sonnet-5-5-low"
 AGY_RECOMMENDED_MODELS: tuple[str, ...] = (
     "gemini-4-hydrogen-medium",
     "gemini-4-hydrogen-low",
@@ -442,7 +443,57 @@ def detect_agy_cli(custom_path: str = "") -> str | None:
     return None
 
 
-def build_sanitized_env(source_env: Mapping[str, str] | None = None) -> dict[str, str]:
+def resolve_agy_backup_profiles(explicit: Sequence[str] | None = None) -> tuple[str, ...]:
+    """Đọc danh sách thư mục hồ sơ AGY dự phòng hợp lệ từ tham số hoặc AGY_BACKUP_PROFILES."""
+    raw_entries: list[str] = []
+    if explicit is not None:
+        raw_entries.extend(str(item) for item in explicit if item is not None)
+    else:
+        env_raw = os.environ.get("AGY_BACKUP_PROFILES", "").strip()
+        if env_raw:
+            raw_entries.extend(re.split(r"[;,]", env_raw))
+    profiles: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_entries:
+        cleaned = os.path.expandvars(entry.strip().strip('"')).strip()
+        if not cleaned:
+            continue
+        candidate = Path(cleaned).expanduser()
+        try:
+            if not candidate.is_dir():
+                continue
+            resolved = str(candidate.resolve())
+        except OSError:
+            continue
+        norm = os.path.normcase(resolved)
+        if norm not in seen:
+            seen.add(norm)
+            profiles.append(resolved)
+    return tuple(profiles)
+
+
+def resolve_quota_fallback_model(
+    model_name: str | None,
+    *,
+    explicit_fallback: str | None = None,
+) -> str | None:
+    """Chọn model AGY độc lập hạn mức khi nhóm Gemini trong AGY CLI báo provider_quota."""
+    if explicit_fallback is not None:
+        cleaned = validate_agy_model(explicit_fallback, default=None)
+        if not cleaned or (model_name and cleaned == model_name):
+            return None
+        return cleaned
+    if isinstance(model_name, str) and model_name.strip().casefold().startswith("gemini-"):
+        if model_name.strip().casefold() != DEFAULT_AGY_QUOTA_FALLBACK_MODEL.casefold():
+            return DEFAULT_AGY_QUOTA_FALLBACK_MODEL
+    return None
+
+
+def build_sanitized_env(
+    source_env: Mapping[str, str] | None = None,
+    *,
+    home_override: str | None = None,
+) -> dict[str, str]:
     """Chỉ giữ các biến môi trường hệ thống tối thiểu và tước bỏ hoàn toàn khóa/token bí mật."""
     env_map = os.environ if source_env is None else source_env
     allowed = {k.upper() for k in SAFE_ENV_KEYS}
@@ -454,6 +505,11 @@ def build_sanitized_env(source_env: Mapping[str, str] | None = None) -> dict[str
         if any(token in upper for token in _FORBIDDEN_ENV_SUBSTRINGS):
             continue
         sanitized[key] = str(value)
+    if home_override:
+        sanitized["HOME"] = home_override
+        sanitized["USERPROFILE"] = home_override
+        sanitized.pop("HOMEDRIVE", None)
+        sanitized.pop("HOMEPATH", None)
     return sanitized
 
 
@@ -733,6 +789,8 @@ class AgyCliModel:
         runner: Callable[..., Any] | None = None,
         effort: str | None = None,
         model: str | None = None,
+        backup_profiles: Sequence[str] | None = None,
+        quota_fallback_model: str | None = None,
     ) -> None:
         self.log = log
         self.custom_path = custom_path
@@ -745,6 +803,12 @@ class AgyCliModel:
         cleaned_effort = str(effort).strip().lower() if isinstance(effort, str) else ""
         self.effort: str | None = cleaned_effort if cleaned_effort in VALID_EFFORT_LEVELS else None
         self.model: str | None = validate_agy_model(model, default=None)
+        self.backup_profiles: tuple[str, ...] = resolve_agy_backup_profiles(backup_profiles)
+        self.quota_fallback_model: str | None = (
+            validate_agy_model(quota_fallback_model, default=None)
+            if quota_fallback_model is not None
+            else None
+        )
 
     def _build_prompt(self, purpose: str, body: dict[str, Any]) -> str:
         parts = [
@@ -979,6 +1043,64 @@ class AgyCliModel:
                 "provider_unconfigured",
                 "Chưa tìm thấy AGY CLI trên máy; tự động chuyển sang kênh dự phòng.",
             )
+
+        raw_req_model = str(body.get("model") or "").strip() if isinstance(body, dict) else ""
+        effective_model = self.model
+        # Model được router chọn cho tầng nhanh/kiểm tra có ưu tiên cao hơn
+        # nhãn model chung còn lại trong payload của tác vụ.
+        if not effective_model and raw_req_model and raw_req_model != "agy-cli":
+            effective_model = validate_agy_model(raw_req_model, default=self.model)
+
+        attempts: list[tuple[str | None, str | None]] = [(effective_model, None)]
+        for profile_dir in self.backup_profiles:
+            attempts.append((effective_model, profile_dir))
+        fallback_model = resolve_quota_fallback_model(
+            effective_model,
+            explicit_fallback=self.quota_fallback_model,
+        )
+        if fallback_model:
+            attempts.append((fallback_model, None))
+
+        last_quota_error: AIError | None = None
+        for idx, (attempt_model, home_override) in enumerate(attempts):
+            if idx > 0 and self.log is not None:
+                self.log.emit(
+                    "agy_quota_failover",
+                    purpose=purpose,
+                    fromModel=effective_model or "agy-cli",
+                    toModel=attempt_model or "agy-cli",
+                    backupProfile=bool(home_override),
+                )
+            try:
+                return await self._invoke_attempt(
+                    exe,
+                    purpose,
+                    body,
+                    effective_model=attempt_model,
+                    home_override=home_override,
+                    stream=stream,
+                    on_delta=on_delta,
+                )
+            except AIError as exc:
+                if last_quota_error is not None and exc.code == "call_budget":
+                    raise last_quota_error from None
+                if exc.code != "provider_quota" or idx == len(attempts) - 1:
+                    raise
+                last_quota_error = exc
+        assert last_quota_error is not None
+        raise last_quota_error
+
+    async def _invoke_attempt(
+        self,
+        exe: str,
+        purpose: str,
+        body: dict[str, Any],
+        *,
+        effective_model: str | None,
+        home_override: str | None = None,
+        stream: bool = False,
+        on_delta: Callable[[str], Any] | None = None,
+    ) -> dict[str, Any]:
         if self.budget is not None:
             self.budget.spend()
 
@@ -987,12 +1109,6 @@ class AgyCliModel:
             eff_timeout = max(0.5, min(float(self.timeout_seconds), float(self.budget.remaining())))
         cli_print_timeout = max(1, int(eff_timeout))
 
-        raw_req_model = str(body.get("model") or "").strip() if isinstance(body, dict) else ""
-        effective_model = self.model
-        # Model được router chọn cho tầng nhanh/kiểm tra có ưu tiên cao hơn
-        # nhãn model chung còn lại trong payload của tác vụ.
-        if not effective_model and raw_req_model and raw_req_model != "agy-cli":
-            effective_model = validate_agy_model(raw_req_model, default=self.model)
         model_label = effective_model or "agy-cli"
 
         use_stream = bool(stream or (isinstance(body, dict) and body.get("stream") is True))
@@ -1016,7 +1132,7 @@ class AgyCliModel:
 
         prompt_text = self._build_prompt(purpose, effective_body)
         prompt_bytes = prompt_text.encode("utf-8")
-        sanitized_env = build_sanitized_env()
+        sanitized_env = build_sanitized_env(home_override=home_override)
 
         if self.log is not None:
             self.log.index += 1
