@@ -200,3 +200,37 @@ def test_solution_rejects_invalid_math_and_revision_change(tmp_path):
             "solutionSteps"
             not in client.app.state.store.get("state")["value"]["exams"][0]["questions"][0]
         )
+
+
+def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
+    order = ["Nêu phương pháp", "Tính tổng"]
+
+    async def call(_purpose, payload):
+        instructions = json.loads(payload["messages"][1]["content"])
+        assert instructions["teacherGuidance"] == "Dùng phép cộng"
+        assert instructions["stepOrder"] == order
+        return {"content": json.dumps({"explanation": "Cộng hai số.", "solutionSteps": order})}
+
+    client, body, original = setup_client(tmp_path, call)
+    body.update(teacherGuidance="Dùng phép cộng", stepOrder=order)
+    with client:
+
+        def proposal():
+            res = client.post("/api/assistant/solution", json=body)
+            assert res.status_code == 200, res.text
+            return f"/api/exams/{body['examId']}/edits/{res.json()['confirmationId']}"
+
+        discarded = proposal()
+        assert client.post(discarded + "/discard").is_success
+        assert client.post(discarded + "/confirm").json()["code"] == "proposal_not_found"
+        assert client.app.state.store.get("state")["value"] == original
+        stale, ready = proposal(), proposal()
+        reviewed = {"explanation": "Bản GV.", "solutionSteps": ["Phương pháp cộng.", "Tính 2+3=5."]}
+        receipt = client.post(ready + "/confirm", json=reviewed).json()
+        assert receipt["revision"] == 2
+        assert client.post(ready + "/confirm", json=reviewed).json() == receipt
+        assert client.post(stale + "/confirm").json()["code"] == "stale_snapshot"
+        _, saved = client.app.state.store.exam(body["examId"])
+        assert saved["questions"][0]["solutionSteps"] == reviewed["solutionSteps"]
+        assert saved["questions"][0]["v"] == 2 and len(saved["history"]) == 1
+        assert saved["questions"][1] == original["exams"][0]["questions"][1]

@@ -486,7 +486,16 @@ def prepare_questions(exam, selected, candidates, scopes):
     return updated
 
 
-def commit_questions(store, exam_id, proposal_id):
+class ReviewedSolution(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    explanation: Annotated[str, Field(min_length=1, max_length=12000)]
+    solutionSteps: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=12000)]],
+        Field(min_length=2, max_length=12),
+    ]
+
+
+def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | None = None):
     key = "scoped-patch:" + str(proposal_id)
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -498,7 +507,16 @@ def commit_questions(store, exam_id, proposal_id):
         state, exam = store.exam(exam_id, db)
         if sha256_json(exam) != entry["snapshot"]:
             raise AIError("stale_snapshot", "Đề đã đổi. Chưa áp dụng đề xuất sửa.")
-        label = "AI sửa các khối được chọn và phần phụ thuộc"
+        if reviewed is not None:
+            if entry.get("kind") != "solution":
+                raise AIError("invalid_scope", "Chỉ được chỉnh các bước của đề xuất lời giải.")
+            candidate = next(iter(entry["updates"].values()))
+            candidate.update(reviewed.model_dump())
+        label = (
+            entry.get("message")
+            if entry.get("kind") == "solution"
+            else "AI sửa các khối được chọn và phần phụ thuộc"
+        )
         previous = copy.deepcopy(exam)
         for field in ("history", "undo", "redo"):
             previous.pop(field, None)
@@ -705,8 +723,8 @@ def install_scoped_patch(
     router_factory=None,
 ):
     @app.post("/api/exams/{exam_id}/edits/{proposal_id}/confirm")
-    def confirm_edit(exam_id: UUID, proposal_id: UUID):
-        return commit_questions(store, exam_id, proposal_id)
+    def confirm_edit(exam_id: UUID, proposal_id: UUID, reviewed: ReviewedSolution | None = None):
+        return commit_questions(store, exam_id, proposal_id, reviewed)
 
     @app.post("/api/exams/{exam_id}/edits/{proposal_id}/discard")
     def discard_edit(exam_id: UUID, proposal_id: UUID):
