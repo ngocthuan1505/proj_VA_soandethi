@@ -371,3 +371,112 @@ header.top .ai-button .ai-bot { display: none; }
     box-shadow: var(--shadow-md);
   }
 }
+
+/* ===== Mục lục (07/12): dòng 1 "Câu 1 (0,25đ)", dòng 2 nội dung câu rút gọn ===== */
+html .mach .workspace .outline-item {
+  display: block;
+  min-height: 0;
+  height: auto;
+  padding: 8px 12px;
+  margin: 1px 0;
+  border-radius: var(--radius-md);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+html .mach .workspace .outline-item .outline-document-icon { display: none; }
+html .mach .workspace .outline-item .outline-title {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal !important;
+  overflow: hidden;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--ink);
+}
+html .mach .workspace .outline-item .outline-num {
+  font-weight: 600;
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+/* Dấu " · " vẫn có trong văn bản (đọc màn hình, sao chép) nhưng được dùng để xuống dòng. */
+html .mach .workspace .outline-item .outline-sep { font-size: 0; white-space: pre; }
+html .mach .workspace .outline-item .outline-sep::after { content: "\A"; white-space: pre; }
+html .mach .workspace .outline-item .outline-stem {
+  font-size: var(--fs-sm);
+  color: var(--ink-muted);
+}
+html .mach .workspace .outline-item:hover { background: var(--bg-subtle) !important; }
+html .mach .workspace .outline-item.in-view:not(.active) { background: transparent !important; }
+html .mach .workspace .outline-item.in-view:not(.active) .outline-title,
+html .mach .workspace .outline-item.in-view:not(.active) .outline-num { color: var(--brand) !important; }
+html .mach .workspace .outline-item.active { background: var(--brand-soft) !important; }
+html .mach .workspace .outline-item.active .outline-title,
+html .mach .workspace .outline-item.active .outline-num { color: var(--brand) !important; font-weight: 600; }
+@media (min-width:1101px){
+  html.ui-sua .workspace > .sidebar {
+    margin: 12px 0 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-xs);
+  }
+  html.ui-sua .workspace .sidebar-top { padding: 16px 18px 6px; border: 0; }
+  html.ui-sua .workspace .sidebar-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--fs-lg, 16px);
+    font-weight: 600;
+    color: var(--ink-strong);
+  }
+  html.ui-sua .workspace .sidebar-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  html.ui-sua .workspace .sidebar-chip {
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  html.ui-sua .workspace .sidebar > nav.tabs {
+    margin: 8px 16px 6px;
+    padding: 4px;
+    border-radius: var(--radius-lg);
+    background: var(--bg-subtle);
+  }
+  html[data-theme="dark"].ui-sua .workspace > .sidebar {
+    background: var(--bg-surface);
+    border-color: var(--line-soft);
+    box-shadow: none;
+  }
+  html[data-theme="dark"].ui-sua .workspace .sidebar > nav.tabs { background: var(--bg-canvas); }
+  html[data-theme="dark"].ui-sua .workspace .sidebar :is(.notebook-search, .notebook-source-list > *, .notebook-summary) {
+    background: var(--bg-subtle);
+    border-color: transparent;
+    box-shadow: none;
+  }
+  html[data-theme="dark"].ui-sua .workspace .sidebar :is(.notebook-actions button, .design-side-actions button) {
+    background: transparent;
+    border-color: var(--line-soft);
+  }
+  html[data-theme="dark"].ui-sua .workspace .sidebar-chip {
+    background: var(--bg-elevated);
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"].ui-sua .workspace .sidebar > nav.tabs button { color: var(--ink-faint); }
+  html[data-theme="dark"].ui-sua .workspace .sidebar > nav.tabs button.active {
+    background: var(--bg-elevated);
+    color: var(--ink-strong);
+    box-shadow: none;
+  }
+  html[data-theme="dark"].ui-sua .workspace .sidebar > nav.tabs button :is(b, span, small) { background: var(--bg-subtle); color: var(--ink-muted); }
+  html[data-theme="dark"].ui-sua .workspace .sidebar :is(button, .tiny-btn):not(.active) {
+    border-color: var(--line);
+    color: var(--ink);
+  }
+  html[data-theme="dark"].ui-sua .workspace .outline-item.active { background: var(--bg-elevated); }
+  html[data-theme="dark"].ui-sua .workspace .outline-item.active :is(.outline-title, .outline-num) { color: var(--ink-strong); }
+}

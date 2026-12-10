@@ -207,6 +207,10 @@ export function latexToReadableUnicode(latex) {
     .replace(/\\angle\b/g, '∠')
     .replace(/\\in\b/g, '∈')
     .replace(/\^\\circ|\\circ\b/g, '°')
+    .replace(/\^\{?([0-9n+-]{1,3})\}?/g, (_, e) => [...e].map(ch => ({0:'⁰',1:'¹',2:'²',3:'³',4:'⁴',5:'⁵',6:'⁶',7:'⁷',8:'⁸',9:'⁹',n:'ⁿ','+':'⁺','-':'⁻'})[ch]).join(''))
+    .replace(/\\cap\b/g, ' ∩ ')
+    .replace(/\\cup\b/g, ' ∪ ')
+    .replace(/\\mid\b/g, '|')
     .replace(/[{}$\\]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -218,7 +222,7 @@ export function formatOutlineTitleUnicode(title) {
     return readable.length > 28 ? readable.slice(0, 27) + '…' : readable;
   }).join('');
 }
-function decorateOutline() { document.querySelectorAll('.outline-item .outline-title').forEach(n => { if (n.dataset.mathRendered) return; n.dataset.mathRendered = 'true'; const title = n.textContent.split('\n')[0]; n.textContent = formatOutlineTitleUnicode(title); }); const root = $('.paper-scroll'); if (root && !root.dataset.outlineScroll) { root.dataset.outlineScroll = 'true'; let queued = false; root.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paintOutline(); }); } }, { passive: true }); } paintOutline(); }
+function decorateOutline() { document.querySelectorAll('.outline-item .outline-title').forEach(n => { if (n.dataset.mathRendered) return; n.dataset.mathRendered = 'true'; const target = n.querySelector('.outline-stem') || n; const title = target.textContent.split('\n')[0]; target.textContent = formatOutlineTitleUnicode(title); }); const root = $('.paper-scroll'); if (root && !root.dataset.outlineScroll) { root.dataset.outlineScroll = 'true'; let queued = false; root.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paintOutline(); }); } }, { passive: true }); } paintOutline(); }
 function paintOutline() { const root = $('.paper-scroll'); if (!root) return; const limit = root.getBoundingClientRect().top + 90, nodes = [...document.querySelectorAll('.paper .paper-section[data-section-part],.paper .question,.paper #marking-guide,.paper #marking-general,.paper #marking-table')]; let current = null; for (const node of nodes) if (node.getClientRects().length && node.getBoundingClientRect().top <= limit) current = node; document.querySelectorAll('.outline-item,.outline-section').forEach(n => { const match = current ? (current.dataset.q ? n.dataset.id === current.dataset.q : current.dataset.sectionPart != null ? (n.dataset.action === 'scroll-heading' && n.dataset.sectionPart === current.dataset.sectionPart) : n.dataset.action === 'scroll-marking' && (n.dataset.target || 'marking-guide') === current.id) : (n.dataset.action === 'scroll-heading' && (!n.dataset.sectionPart || n.dataset.sectionPart === '0')); n.classList.toggle('in-view', match); if (match) n.setAttribute('aria-current', 'location'); else n.removeAttribute('aria-current'); }); }
 
 export function refreshStudioPaper(context) {
