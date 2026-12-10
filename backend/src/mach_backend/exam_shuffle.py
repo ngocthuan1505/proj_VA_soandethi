@@ -1136,6 +1136,8 @@ def build_answer_key_html(
             cells_html.append(f"<td>{cell_body}</td>")
         rows_html.append(f"<tr><th scope='row'>{q_prefix} {q_num}</th>{''.join(cells_html)}</tr>")
 
+    raw_orig_qs = exam.get("questions")
+    orig_questions: list[Any] = raw_orig_qs if isinstance(raw_orig_qs, list) else []
     per_code_sections = []
     for v in variants:
         code = html.escape(str(v.get("code") or ""))
@@ -1147,10 +1149,19 @@ def build_answer_key_html(
             type_lbl = html.escape(SHORT_TYPE_LABELS.get(cat_key, cat_key))
             orig_ans_html = html.escape(str(m.get("originalAnswer") or "—"))
             m_prefix = "Bài" if m.get("type") == "essay" else "Câu"
+            orig_num = m.get("originalNumber")
+            orig_idx = (orig_num - 1) if isinstance(orig_num, int) and orig_num >= 1 else -1
+            orig_type = (
+                _canonical_qtype(orig_questions[orig_idx].get("type"))
+                if 0 <= orig_idx < len(orig_questions)
+                and isinstance(orig_questions[orig_idx], dict)
+                else m.get("type")
+            )
+            orig_prefix = "Bài" if orig_type == "essay" else "Câu"
             detail_rows.append(
                 f"<tr><td>{m_prefix} {m.get('questionNumber')}</td>"
                 f"<td><strong>{html.escape(str(m.get('variantAnswer') or '—'))}</strong></td>"
-                f"<td>{m_prefix} {m.get('originalNumber')} ({orig_ans_html})</td>"
+                f"<td>{orig_prefix} {orig_num} ({orig_ans_html})</td>"
                 f"<td>{type_lbl}</td>"
                 f"<td style='text-align:left'>{html.escape(pairs)}</td></tr>"
             )
@@ -1300,6 +1311,8 @@ def build_answer_key_docx_bytes(
             r_cells[c_idx].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
             _set_cell_font_pt(r_cells[c_idx], table_pt)
 
+    raw_orig_qs = exam.get("questions")
+    orig_questions: list[Any] = raw_orig_qs if isinstance(raw_orig_qs, list) else []
     for v in variants:
         code = str(v.get("code") or "")
         doc.add_paragraph()
@@ -1320,10 +1333,20 @@ def build_answer_key_docx_bytes(
             _set_cell_font_pt(vt.rows[0].cells[ci], 10.5, bold=True)
         for ri, m in enumerate(mappings, 1):
             cat_key = str(m.get("category") or m.get("type") or "mcq")
+            m_prefix = "Bài" if m.get("type") == "essay" else "Câu"
+            orig_num = m.get("originalNumber", ri)
+            orig_idx = (orig_num - 1) if isinstance(orig_num, int) and orig_num >= 1 else -1
+            orig_type = (
+                _canonical_qtype(orig_questions[orig_idx].get("type"))
+                if 0 <= orig_idx < len(orig_questions)
+                and isinstance(orig_questions[orig_idx], dict)
+                else m.get("type")
+            )
+            orig_prefix = "Bài" if orig_type == "essay" else "Câu"
             vals = (
-                f"Câu {m.get('questionNumber', ri)}",
+                f"{m_prefix} {m.get('questionNumber', ri)}",
                 str(m.get("variantAnswer") or "—"),
-                f"Câu {m.get('originalNumber', ri)} ({m.get('originalAnswer') or '—'})",
+                f"{orig_prefix} {orig_num} ({m.get('originalAnswer') or '—'})",
                 SHORT_TYPE_LABELS.get(cat_key, cat_key),
                 describe_mapping_permutation(m),
             )

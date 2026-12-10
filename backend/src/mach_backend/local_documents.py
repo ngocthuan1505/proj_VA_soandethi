@@ -1616,7 +1616,12 @@ def exam_html(
     current_track_key: str | None = None
     for i, q in enumerate(exam["questions"]):
         section_id = ""
-        if q.get("figure") and not figures:
+        q_figs: list[dict[str, Any]] = []
+        if isinstance(q.get("figure"), dict):
+            q_figs.append(q["figure"])
+        if isinstance(q.get("figures"), list):
+            q_figs.extend(fig for fig in q["figures"] if isinstance(fig, dict))
+        if len(q_figs) > len(figures):
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
         q_type = _norm_qtype(q.get("type"))
         has_page_break = i > 0 and bool(q.get("pageBreak"))
@@ -1791,12 +1796,12 @@ def exam_html(
                 align=image.get("align") or "center",
                 width_px=image.get("width"),
             )
-        if q.get("figure"):
+        for fig in q_figs:
             body += (
                 '<figure style="text-align:center">'
                 + figures.pop(0)["svg"]
                 + "<figcaption>"
-                + plain(q["figure"].get("caption"))
+                + plain(fig.get("caption"))
                 + "</figcaption></figure>"
             )
         if q.get("options"):
@@ -2196,7 +2201,7 @@ def exam_html(
         "section p{margin:2pt 0}ol,ul{margin:2.5pt 0;padding-left:24px}li{margin:1pt 0}"
         "section>small{display:block;margin-top:1pt;font-size:9.5pt;"
         "line-height:1.25;color:#555;break-before:avoid}"
-        ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid;break-after:avoid}"
+        ".exam-header{text-align:center;margin:0 0 8pt;break-inside:avoid}"
         ".exam-header p{margin:0 0 3pt;line-height:1.15}"
         f".exam-header .exam-title{{font-size:{title_size:g}pt;line-height:1.2;font-weight:700;"
         "margin:0 0 3pt;text-wrap:balance;overflow-wrap:anywhere;white-space:pre-line}"
@@ -2207,8 +2212,8 @@ def exam_html(
         ".exam-admin p,.exam-school{overflow-wrap:anywhere}"
         f".exam-school{{font-weight:700}}{admin_rule_css}.exam-code{{font-weight:700}}"
         f".exam-recipient{{font-size:{role_size:g}pt;line-height:1.2;"
-        "margin:8pt 0;break-inside:avoid;"
-        "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
+        "margin:8pt 0;break-inside:avoid}"
+        ".exam-teacher{text-align:center;font-weight:700}"
         ".exam-instructions{margin:8pt 0;line-height:1.35}"
         "p.exam-code-boxed{display:inline-block;border:1.5px solid #111;padding:2pt 10pt;"
         "margin:4pt auto 0}"
