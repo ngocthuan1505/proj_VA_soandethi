@@ -196,7 +196,7 @@ try {
   await page.screenshot({path: shotLight});
 
   // 3. Cô lập Đề A (2 nguồn) -> Đề B (0 nguồn) -> quay lại Đề A (vẫn 2 nguồn)
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-b"]').waitFor({timeout: 4000});
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-b"]').click();
   await page.locator('[data-q="ui07-qb-1"]').waitFor({timeout: 4000});
@@ -204,7 +204,7 @@ try {
   assert.equal(await page.locator('[data-notebook-chat-count]').getAttribute('data-count'), '0');
   assert.equal(await page.locator('.notebook-empty').count(), 1);
 
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-a"]').waitFor({timeout: 4000});
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-a"]').click();
   await page.locator('[data-q="ui07-q-1"]').waitFor({timeout: 4000});

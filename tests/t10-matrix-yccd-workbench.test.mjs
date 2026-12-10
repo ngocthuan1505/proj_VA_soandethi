@@ -588,7 +588,7 @@ test('t10 · Chrome E2E: #teaching-tools 4 mẫu -> Bàn soạn Khớp ma trận
   assert.ok(darkTeaching.titleRatio >= 4.5, `Dark Mode tiêu đề mẫu GDPT phải >= 4.5:1 (thực tế ${darkTeaching.titleRatio.toFixed(2)})`);
   assert.ok(darkTeaching.badgeRatio >= 4.5, `Dark Mode nhãn mẫu GDPT phải >= 4.5:1 (thực tế ${darkTeaching.badgeRatio.toFixed(2)})`);
 
-  // 2) Bấm "Mở trên Bàn soạn" cho mẫu CV 7991
+  // 2) Bấm "Soạn đề" cho mẫu CV 7991
   await page.click('#gdpt-2018-presets [data-action="gdpt-apply-workspace"][data-preset-id="cv7991-21"]');
   await page.waitForSelector('#workbench-alignment-panel .alignment-table tbody tr', {timeout: 15000});
   const rowCount = await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count();

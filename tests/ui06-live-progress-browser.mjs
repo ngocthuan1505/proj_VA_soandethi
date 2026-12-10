@@ -323,7 +323,7 @@ try {
   assert.match(chip3AnswerPrompt || '', /thang điểm.*câu 3.*Hình học không gian.*Tự luận.*Vận dụng/i);
 
   // --- Phần 2: Tiến trình sống SSE + ngắt/nối lại (Last-Event-ID) + không ghi đè đề chính trước khi duyệt ---
-  await page.locator('.workflow-strip [data-action="workflow-matrix"]').click();
+  await page.locator('header.top [data-menu="view"]').click(); await page.locator('.menu-list [data-action="matrix"]').click();
   await page.locator('#open-matrix-synthesis').waitFor({state: 'visible'});
   await page.locator('#open-matrix-synthesis').click();
   await page.locator('#matrix-start').waitFor({state: 'visible'});

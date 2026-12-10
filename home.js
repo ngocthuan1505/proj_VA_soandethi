@@ -922,10 +922,10 @@ export function renderProactiveCardsHTML(digest, state = null) {
         : null;
     const attachedExamTitle = String(dl.targetTitle || dl.examTitle || localExam?.title || '').trim();
     cards.push(`
-      <article class="proactive-card ${dl.overdue ? 'is-warn' : ''}" data-deadline-id="${esc(dl.id)}">
+      <article class="proactive-card ${dl.overdue ? 'is-warn is-overdue' : 'is-due'}" data-deadline-id="${esc(dl.id)}">
         <div class="proactive-card-head">
           <h3 class="proactive-card-title">${esc(dl.title)}</h3>
-          <span class="pill ${dl.overdue ? 'warn' : ''}">${dl.overdue ? 'Quá hạn' : 'Sắp đến hạn'}</span>
+          <span class="pill proactive-due-pill ${dl.overdue ? 'warn is-overdue' : 'is-due'}">${dl.overdue ? 'Quá hạn' : 'Sắp đến hạn'}</span>
         </div>
         <p class="proactive-card-msg">${esc(dl.message)}${dl.dueAt ? ` · ${esc(formatDateShort(dl.dueAt))}` : ''}</p>
         ${
@@ -1009,6 +1009,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
   const exams = [...(state?.exams || [])]
     .sort((a, b) => Number(b.updated || 0) - Number(a.updated || 0))
     .slice(0, 3);
+  const totalExams = (state?.exams || []).length;
   const kpi = computeHomeKpiSnapshot(state, digest, cachedSeedStatus);
 
   const recentCards = exams.length
@@ -1036,10 +1037,10 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
         <section class="home-recent-section" aria-label="Đề gần đây">
           <div class="home-section-head">
             <div>
-              <h2>Tiếp tục bàn soạn</h2>
-              <p>Những đề thầy cô đang làm gần đây</p>
+              <h2>Đề gần đây</h2>
+              <p>3 đề bạn sửa gần nhất. Bấm vào đề để mở.</p>
             </div>
-            <button type="button" class="tiny-btn" data-action="library">Xem kho đề <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+            <button type="button" class="primary home-view-all-btn" data-action="library">Xem toàn bộ kho đề${totalExams > 3 ? ` (${totalExams})` : ''} <span aria-hidden="true">→</span></button>
           </div>
           <div class="home-recent-grid">${recentCards}</div>
         </section>`;
@@ -1109,6 +1110,21 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </div>
         </div>
 
+        <!-- Trợ lý Chủ động đặt ngay dưới phần tạo đề để thầy cô thấy việc cần làm trước. -->
+        <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
+          <div class="home-section-head">
+            <div>
+              <h2>${esc(digest.greeting || 'Chào thầy cô')} · Trợ lý Chủ động</h2>
+              <p>Theo dõi chiến dịch nhiều đề, nhắc rà soát đề hôm qua và hạn nộp sắp tới.</p>
+            </div>
+            <div class="buttons">
+              <button type="button" class="tiny-btn primary proactive-campaign-btn" data-action="open-new-campaign"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10l-1.5 3L14 10H4"/><path d="M4 4v17"/></svg>Chiến dịch mới</button>
+              <button type="button" class="tiny-btn primary proactive-remind-btn" data-action="open-new-reminder"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Nhắc lịch</button>
+            </div>
+          </div>
+          <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
+        </section>
+
         ${exams.length ? recentSectionHTML : ''}
 
         <section class="home-kpi-strip" aria-label="Tổng quan đề và công việc">
@@ -1157,19 +1173,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </div>
         </section>
 
-        <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
-          <div class="home-section-head">
-            <div>
-              <h2>${esc(digest.greeting || 'Chào thầy cô')} · Trợ lý Chủ động</h2>
-              <p>Theo dõi chiến dịch nhiều đề, nhắc rà soát đề hôm qua và hạn nộp sắp tới.</p>
-            </div>
-            <div class="buttons">
-              <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
-              <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
-            </div>
-          </div>
-          <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
-        </section>
+
 
         ${exams.length ? '' : recentSectionHTML}
       </div>
@@ -1329,8 +1333,8 @@ export async function openProactiveCenterModal(ctx) {
       <div class="proactive-center-head">
         <p class="hint" style="margin:0">${esc(digest.greeting)} · ${digest.badgeCount} mục cần chú ý</p>
         <div class="buttons">
-          <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
-          <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
+          <button type="button" class="tiny-btn primary proactive-campaign-btn" data-action="open-new-campaign"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10l-1.5 3L14 10H4"/><path d="M4 4v17"/></svg>Chiến dịch mới</button>
+          <button type="button" class="tiny-btn primary proactive-remind-btn" data-action="open-new-reminder"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Nhắc lịch</button>
         </div>
       </div>
       ${renderProactiveCardsHTML(digest, ctx?.getState?.())}

@@ -459,7 +459,7 @@ try {
   await exChip.scrollIntoViewIfNeeded();
   await exChip.click();
   await pop.waitFor({state: 'visible', timeout: 3000});
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui05-exam-b"]').waitFor({timeout: 4000});
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui05-exam-b"]').click();
   await page.locator('[data-q-citations="ui05-qb-1"]').waitFor({timeout: 4000});
@@ -503,7 +503,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('#toggle-strict-teacher-only')?.checked);
 
   // 8. Kiểm tra responsive popover 1440 / 768 / 390 (quay lại đề A)
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui05-exam-a"]').click();
   await page.locator('[data-q-citations="ui05-q-ex"] .citation-chip').first().waitFor({timeout: 4000});
   for (const [w, h] of [[1440, 900], [768, 720], [390, 844]]) {

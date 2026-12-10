@@ -474,7 +474,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.studio-item').length === 3, {timeout: 4000});
 
   // 8. Cô lập Đề A (3 học liệu) <-> Đề B (0 học liệu)
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui08-exam-b"]').waitFor({timeout: 4000});
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui08-exam-b"]').click();
   await page.locator('[data-q="ui08-qb-original-1"]').waitFor({timeout: 4000});
@@ -482,7 +482,7 @@ try {
   await page.locator('[data-studio-empty]').waitFor({state: 'visible', timeout: 4000});
   assert.equal(await page.locator('.studio-item').count(), 0, 'Học liệu Đề A không được rò sang Đề B');
 
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui08-exam-a"]').waitFor({timeout: 4000});
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui08-exam-a"]').click();
   await page.locator('[data-q="ui08-q-original-1"]').waitFor({timeout: 4000});

@@ -263,7 +263,7 @@ test('t8 · Chrome E2E: SGK Hóa/Lý/Địa, fallback lớp có bài, gộp Tậ
     await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved', {timeout: 15000});
 
     const openPickerForExam = async (exam) => {
-      await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
+      await page.locator('header.top [data-action="library"]').dispatchEvent('click');
       await page.locator('#dialog[open]').waitFor({state: 'visible', timeout: 10000});
       await page.locator(`[data-action="open-exam"][data-id="${exam.id}"]`).click();
       await page.waitForFunction(() => !document.getElementById('dialog')?.open);

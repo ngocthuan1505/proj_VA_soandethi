@@ -324,12 +324,13 @@ async function loadProvidersHealth() {
     updateOllamaModelsUI(ollamaModels);
   } catch { }
 }
-let workflowBound = false;
-function workflowStripHTML(e) {
-  const attached = (e.assistantSources || []).filter(id => e.docs.some(d => d.id === id)).length;
-  const srcCount = attached || e.docs.length;
-  const qCount = e.questions.length, approved = e.questions.filter(isApproved).length;
-  return `<nav class="workflow-strip" aria-label="Quy trình đề"><div class="wf-steps">${btn('workflow-edit', `${c.icon('file')}<b>Đề gốc</b>${qCount ? `<small>${approved}/${qCount}</small>` : ''}`, 'wf-step wf-step-edit is-active')}${btn('workflow-sources', `<b>Nguồn</b>${srcCount ? `<small>${attached || srcCount}</small>` : ''}`, 'wf-step' + (attached ? ' is-done' : ''))}${btn('workflow-matrix', `<b>Ma trận</b>${e.matrixConfirmed ? '<small>✓</small>' : ''}`, 'wf-step' + (e.matrixConfirmed ? ' is-done' : ''))}${btn('workflow-export', `${c.icon('grid')}<b>Tạo mã đề</b>`, 'wf-step wf-step-export')}${btn('question-bank', '<b>Ngân hàng</b>', 'wf-step wf-step-vip', 'title="Mở Ngân hàng câu hỏi thông minh"')}${btn('exam-analytics', '<b>Phân tích</b>', 'wf-step wf-step-vip', 'title="Phân tích chất lượng & Ma trận đề"')}</div></nav>`;
+let workflowBound=false;
+function workflowStripHTML(e){
+ const attached=(e.assistantSources||[]).filter(id=>e.docs.some(d=>d.id===id)).length;
+ const srcCount=attached||e.docs.length;
+ const qCount=e.questions.length,approved=e.questions.filter(isApproved).length;
+ // Chân trang chỉ còn dòng tiến độ (chữ, không nút): các thao tác đã có ở cột trái, menu Xem và nút Xuất đề.
+ return `<div class="workflow-strip workflow-status" role="status" aria-label="Tiến độ đề">${qCount?`<span class="wf-step wf-step-edit">Đã duyệt <small>${approved}/${qCount}</small></span>`:'<span class="wf-step wf-step-edit">Đề trống</span>'}<span class="wf-step${attached?' is-done':''}">Nguồn <small>${attached||srcCount}</small></span><span class="wf-step${e.matrixConfirmed?' is-done':''}">Ma trận <small>${e.matrixConfirmed?'✓':'chưa chốt'}</small></span></div>`;
 }
 function formatViPoints(points) {
   const num = Number(points);

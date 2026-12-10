@@ -213,32 +213,1015 @@
   }
   html.ban-soan-gon .editing-bar > .editor-toolbar { flex: 1 1 auto; min-width: 0; }
 
-  html .ruler-toggle {
-    flex: none;
-    min-height: var(--ctl-sm);
+}
+
+/* ===== Header gọn (07/12): menu "Đề thi", nút chỉ icon, Lệnh nhanh + Sáng/Tối trong ⋯ ===== */
+html header.top .exam-nav { position: relative; flex: none; }
+html header.top .exam-nav > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+  font: 500 14px var(--font-ui);
+  color: var(--ink);
+}
+html header.top .exam-nav > summary::-webkit-details-marker { display: none; }
+html header.top .exam-nav > summary:hover,
+html header.top .exam-nav[open] > summary { background: var(--bg-subtle); }
+html header.top .exam-nav.rail-active > summary { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand); font-weight: 600; }
+html header.top .exam-nav-chevron { width: 14px; height: 14px; transition: transform .15s; }
+html header.top .exam-nav[open] .exam-nav-chevron { transform: rotate(180deg); }
+html header.top .exam-nav-menu {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: var(--z-popover);
+  width: 320px;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+html header.top .design-rail :is(.exam-nav-menu, .teaching-nav-menu) button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}
+html header.top .design-rail .exam-nav-menu button:hover { background: var(--bg-subtle); }
+html header.top .exam-nav-menu .ico { flex: none; margin-top: 3px; }
+html header.top .exam-nav-menu button > span { display: flex; flex-direction: column; gap: 3px; }
+html header.top .exam-nav-menu b { font-size: 15px; font-weight: 600; color: var(--ink); }
+html header.top .exam-nav-menu button > span > span { font-size: var(--fs-sm); color: var(--ink-muted); line-height: 1.45; }
+/* "Mở rộng" bị thanh điều hướng cắt (lỗi có sẵn): nổi trên trang, vị trí do app.js đặt khi mở. */
+@media (min-width: 761px) {
+  html header.top .teaching-nav-menu { position: fixed; right: auto; }
+}
+/* Nút chỉ có icon trên header (Tạo đề mới, Xuất đề): vuông, gọn, có tooltip. */
+html header.top .header-actions .header-icon-btn {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* ===== Mục lục (07/12): dòng 1 "Câu 1 (0,25đ)", dòng 2 nội dung câu rút gọn ===== */
+html .mach .workspace .outline-item {
+  display: block;
+  min-height: 0;
+  height: auto;
+  padding: 8px 12px;
+  margin: 1px 0;
+  border-radius: var(--radius-md);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+html .mach .workspace .outline-item .outline-document-icon { display: none; }
+html .mach .workspace .outline-item .outline-title {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal !important;
+  overflow: hidden;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--ink);
+}
+html .mach .workspace .outline-item .outline-num {
+  font-weight: 600;
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+/* Dấu " · " vẫn có trong văn bản (đọc màn hình, sao chép) nhưng được dùng để xuống dòng. */
+html .mach .workspace .outline-item .outline-sep { font-size: 0; white-space: pre; }
+html .mach .workspace .outline-item .outline-sep::after { content: "\A"; white-space: pre; }
+html .mach .workspace .outline-item .outline-stem {
+  font-size: var(--fs-sm);
+  color: var(--ink-muted);
+}
+html .mach .workspace .outline-item:hover { background: var(--bg-subtle) !important; }
+html .mach .workspace .outline-item.in-view:not(.active) { background: transparent !important; }
+html .mach .workspace .outline-item.in-view:not(.active) .outline-title,
+html .mach .workspace .outline-item.in-view:not(.active) .outline-num { color: var(--brand) !important; }
+html .mach .workspace .outline-item.active { background: var(--brand-soft) !important; }
+html .mach .workspace .outline-item.active .outline-title,
+html .mach .workspace .outline-item.active .outline-num { color: var(--brand) !important; font-weight: 600; }
+
+/* ===== Tờ đề (07/12) ===== */
+/* Phương án ngắn xếp 4 cột / 2 cột như đề minh họa (lớp do optionLayoutClass gán). */
+html .paper .question .options.options-row4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; column-gap: 16px; }
+html .paper .question .options.options-row2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; column-gap: 24px; }
+html .paper .question .options.options-row4 > .option,
+html .paper .question .options.options-row2 > .option { min-width: 0; }
+/* Nhãn nguồn "Học liệu mẫu · Tr. n": ẩn trên đề, chỉ hiện khi rê chuột hoặc đang chọn câu. */
+html body.view-student .paper .question .question-citations { opacity: 0; transition: opacity .15s; }
+html body.view-student .paper .question:hover .question-citations,
+html body.view-student .paper .question.selected .question-citations,
+html body.view-student .paper .question .question-citations:focus-within { opacity: 1; }
+/* 4 cột chỉ dùng cho phương án ngắn: giữ phương án trên một dòng (công thức không rơi xuống dòng). */
+html .paper .question .options.options-row4 > .option .rich-field-editor p { white-space: nowrap; }
+
+/* ===== Nhắc lịch (07/12): nút "Nhắc lịch" nổi bật, việc sắp đến hạn / quá hạn báo đỏ ===== */
+html .proactive-remind-btn,
+html .proactive-campaign-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--bg-surface);
+  font-weight: 600;
+}
+html .proactive-campaign-btn:hover,
+html .proactive-remind-btn:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+html .proactive-card.is-due,
+html .proactive-card.is-overdue { border-color: var(--danger-border); border-left: 4px solid var(--danger); }
+html .proactive-card.is-overdue { background: var(--danger-bg); }
+html .proactive-due-pill.is-due {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+  font-weight: 600;
+}
+html .proactive-due-pill.is-overdue {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--bg-surface);
+  font-weight: 600;
+}
+
+/* ===== Ghi chú (08/12): thẻ trắng gọn ở góc phải dưới, cùng kiểu với các khung khác ===== */
+html .workspace .notebook-note {
+  top: auto;
+  bottom: 48px;
+  right: 16px;
+  width: min(392px, calc(100vw - 32px));
+  height: min(460px, calc(100vh - 150px));
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+html .workspace .notebook-note::before { content: none; }
+html .workspace .notebook-note > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+html .workspace .notebook-note > header b {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-strong);
+}
+html .workspace .notebook-note > header button {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 18px;
+}
+html .workspace .notebook-note > header button:hover { background: var(--bg-hover); color: var(--ink-strong); }
+html .workspace .notebook-note .notebook-note-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 6px 16px;
+  border: 0;
+}
+html .workspace .notebook-note .notebook-note-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  margin-left: -8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--ink-strong);
+  outline: none;
+  box-shadow: none;
+}
+html .workspace .notebook-note .notebook-note-title:hover { border-color: var(--line); }
+html .workspace .notebook-note .notebook-note-title:focus { border-color: var(--brand-border); box-shadow: 0 0 0 3px var(--brand-glow); }
+html .workspace .notebook-note .notebook-note-delete {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-faint);
+}
+html .workspace .notebook-note .notebook-note-delete:hover { background: var(--danger-bg); color: var(--danger); }
+html body .workspace .notebook-note .notebook-note-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 1px;
+  margin: 0 12px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+html .workspace .notebook-note .notebook-note-toolbar::-webkit-scrollbar { display: none; }
+html .workspace .notebook-note .notebook-note-toolbar > * { flex: none; }
+html body .workspace .notebook-note .notebook-note-toolbar button {
+  width: 26px;
+  min-width: 26px;
+  height: 28px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+html .workspace .notebook-note .notebook-note-toolbar button:hover { background: var(--bg-surface); }
+html body .workspace .notebook-note .notebook-note-toolbar select { width: 88px; max-width: 88px; height: 28px; border: 0; background: transparent; }
+html .workspace .notebook-note .notebook-note-body {
+  flex: 1 1 auto;
+  min-height: 120px;
+  padding: 12px 16px;
+  overflow: auto;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--ink);
+}
+html .workspace .notebook-note > footer {
+  padding: 8px 16px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* ===== Phân tích đề (07/12): gọn hơn, Cảnh báo & Gợi ý nằm ngay dưới số liệu ===== */
+html .analytics-modal .analytics-kpi-grid { gap: 10px; }
+html .analytics-modal .analytics-kpi { padding: 10px 14px; }
+html .analytics-modal .analytics-kpi strong { font-size: 24px; }
+html .analytics-modal .analytics-section { padding: 14px 16px; }
+html .analytics-modal .analytics-section h3 { font-size: 15px; margin-bottom: 10px; }
+html .analytics-modal .analytics-issues-top { border-color: var(--warn-border); background: var(--warn-bg); }
+html .analytics-modal .analytics-issues-top .analytics-issue { background: var(--bg-surface); }
+html .analytics-modal .analytics-issues-top:has(.analytics-all-good) { border-color: var(--ok-border); background: var(--ok-bg); }
+html .analytics-modal .analytics-level-tile { padding: 8px 12px; }
+html .analytics-modal .analytics-level-tile-val { font-size: 15px; }
+
+/* ===== Bàn soạn 3 cột (07/12, từ 1101px) =====
+ * Thanh điều hướng dọc tối bên trái · header 2 tầng (tên đề, trình đơn) · cột trái "Cấu trúc tài liệu"
+ * · thanh công cụ và dòng Đề/Đáp án rộng đúng bằng tờ đề (components.js đo --paper-x, --paper-w). */
+@media (min-width: 1101px) {
+  html.bo-cuc-ban-soan #app { padding-left: 68px; }
+
+  /* Thanh điều hướng dọc */
+  html.bo-cuc-ban-soan header.top .mach-logo {
+    position: fixed;
+    top: 10px;
+    left: 14px;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    z-index: calc(var(--z-drawer) + 1);
+  }
+  html.bo-cuc-ban-soan header.top .design-rail {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 68px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 60px 6px 10px;
+    margin: 0;
+    overflow: visible;
+    background: var(--brand-deep);
+    z-index: var(--z-drawer);
+  }
+  html.bo-cuc-ban-soan header.top .design-rail > button,
+  html.bo-cuc-ban-soan header.top .design-rail > details > summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 52px;
+    height: auto;
+    padding: 6px 2px;
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: transparent;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+    box-shadow: none;
+    cursor: pointer;
+  }
+  html.bo-cuc-ban-soan header.top .design-rail > details { width: 100%; }
+  html.bo-cuc-ban-soan header.top .design-rail svg { width: 20px; height: 20px; }
+  html.bo-cuc-ban-soan header.top .design-rail :is(.exam-nav-chevron, .teaching-nav-chevron) { display: none; }
+  html.bo-cuc-ban-soan header.top .design-rail .rail-label { display: inline; font-size: 11px; }
+  html.bo-cuc-ban-soan header.top .design-rail > button:hover,
+  html.bo-cuc-ban-soan header.top .design-rail > details > summary:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+  }
+  html.bo-cuc-ban-soan header.top .design-rail > .rail-active,
+  html.bo-cuc-ban-soan header.top .design-rail > details.rail-active > summary,
+  html.bo-cuc-ban-soan header.top .design-rail > details[open] > summary {
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+  }
+  html.bo-cuc-ban-soan header.top .design-rail > .rail-icon-only { min-height: 44px; margin-top: auto; }
+
+  /* Header 2 tầng: tên đề + trạng thái, rồi trình đơn Tệp…Công cụ; nút thao tác bên phải */
+  html.bo-cuc-ban-soan header.top.document-header {
+    height: auto;
+    min-height: 84px;
+    padding: 10px 20px 6px 18px;
+    align-items: center;
+    gap: 16px;
+  }
+  html.bo-cuc-ban-soan header.top.document-header .mvp-document {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 2px;
+    min-width: 0;
+  }
+  html.bo-cuc-ban-soan header.top.document-header .header-title {
+    max-width: min(560px, 40vw);
+    font-size: var(--fs-xl, 20px);
+    font-weight: 600;
+    color: var(--ink-strong);
+  }
+  html.bo-cuc-ban-soan header.top.document-header .mvp-document > .header-document-menu {
+    position: static;
+    display: flex;
+    flex: 0 0 100%;
+    gap: 2px;
+    margin: 0 0 0 -8px;
+    padding: 0;
+    border: 0;
+  }
+  html.bo-cuc-ban-soan header.top.document-header .header-document-menu .menu-button {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: var(--fs-md, 14px);
+    color: var(--ink);
+  }
+  html.bo-cuc-ban-soan header.top.document-header .header-actions { flex: none; align-self: center; gap: 4px; }
+
+  /* Ba cột có khoảng thở, cột trái là một thẻ */
+  html.bo-cuc-ban-soan .workspace { background: var(--bg-canvas); }
+  html.bo-cuc-ban-soan .workspace > .sidebar {
+    margin: 12px 0 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-xs);
+  }
+  html.bo-cuc-ban-soan .workspace .sidebar-top { padding: 16px 18px 6px; border: 0; }
+  html.bo-cuc-ban-soan .workspace .sidebar-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--fs-lg, 16px);
+    font-weight: 600;
+    color: var(--ink-strong);
+  }
+  html.bo-cuc-ban-soan .workspace .sidebar-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  html.bo-cuc-ban-soan .workspace .sidebar-chip {
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  html.bo-cuc-ban-soan .workspace .sidebar > nav.tabs {
+    margin: 8px 16px 6px;
+    padding: 4px;
+    border-radius: var(--radius-lg);
+    background: var(--bg-subtle);
+  }
+
+  /* Cột giữa: thẻ thanh công cụ + dòng Đề/Đáp án, cùng bề rộng tờ đề */
+  html.bo-cuc-ban-soan .workspace .editing-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    height: auto;
+    padding: 12px 0 6px var(--paper-x, 0px);
+    padding-right: max(0px, calc(100% - var(--paper-x, 0px) - var(--paper-w, 100%)));
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  html.bo-cuc-ban-soan .workspace .editing-bar > .editor-toolbar {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 46px;
+    overflow: hidden;
     padding: 0 10px;
     border: 1px solid var(--line);
-    border-radius: var(--radius-ctl);
+    border-radius: var(--radius-lg);
     background: var(--bg-surface);
-    color: var(--muted);
-    font-size: var(--fs-sm);
+    box-shadow: var(--shadow-xs);
   }
-  html .ruler-toggle[aria-pressed="true"] {
+  /* Nút Đề / Đáp án nằm cùng hàng, cuối thanh công cụ */
+  html.bo-cuc-ban-soan .workspace .editing-bar { flex-wrap: nowrap; }
+  html.bo-cuc-ban-soan .workspace .editing-bar > .ux-view-tabs {
+    order: 1;
+    flex: none;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: 0;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-subtle);
+  }
+  html.bo-cuc-ban-soan .workspace .editing-bar > .ux-view-tabs button {
+    min-height: 0;
+    height: 100%;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--ink-muted);
+    font-weight: 600;
+  }
+  html.bo-cuc-ban-soan .workspace .editing-bar > .ux-view-tabs button:is(.active, [aria-pressed="true"], [aria-selected="true"]) {
+    background: var(--bg-surface);
+    color: var(--brand);
+    box-shadow: var(--shadow-xs);
+  }
+  html.bo-cuc-ban-soan .workspace .editing-bar > .paper-status { display: none; }
+  html.bo-cuc-ban-soan .workspace .editing-bar > .paper-status {
+    order: 2;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-sm);
+    color: var(--ink-muted);
+  }
+  html.bo-cuc-ban-soan .workspace .main { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+}
+html:not(.bo-cuc-ban-soan) .editing-bar > .paper-status { display: none; }
+
+/* Chế độ Tối: --brand-deep chuyển sang xanh nhạt nên thanh dọc dùng nền bề mặt tối, chữ dịu. */
+@media (min-width: 1101px) {
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail {
+    background: var(--bg-surface);
+    border-right: 1px solid var(--line);
+  }
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .mach-logo {
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail > button,
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail > details > summary { color: var(--ink-muted); }
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail > button:hover,
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail > details > summary:hover {
+    background: var(--bg-hover);
+    color: var(--ink-strong);
+  }
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail > .rail-active,
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail > details.rail-active > summary,
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top .design-rail > details[open] > summary {
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+}
+
+/* Kiểm tra trước khi xuất: các nút "Sửa Câu N →" cùng kích thước, thẳng hàng bên phải. */
+html #export-preflight-panel .preflight-issue-actions {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  min-width: 128px;
+}
+html #export-preflight-panel .preflight-issue-actions .tiny-btn,
+html #export-preflight-panel [data-action="preflight-jump-question"] {
+  box-sizing: border-box;
+  width: 128px;
+  min-height: var(--ctl-sm);
+  margin: 0;
+  padding: 0 10px;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+
+/* Thanh quy trình ở chân (Đề gốc · Nguồn · Ma trận · Tạo mã đề): một dải gọn, thẳng mép trái với tờ đề. */
+@media (min-width: 1101px) {
+  html.bo-cuc-ban-soan .workspace .main-footer {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 0 0 var(--paper-x, 10px);
+    border-top: 1px solid var(--line);
+    background: var(--bg-canvas);
+  }
+}
+html .workspace .main-footer .workflow-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+html .workspace .main-footer .workflow-strip.workflow-status { flex: none; width: auto; justify-content: flex-start; padding: 0; border: 0; background: none; }
+html .workspace .main-footer .workflow-status .wf-step {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 4px;
+  width: auto;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+html .workspace .main-footer .workflow-status .wf-step + .wf-step::before { content: "·"; margin: 0 8px; color: var(--line-strong); }
+html .workspace .main-footer .workflow-status small { font-size: inherit; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+html .workspace .main-footer .workflow-status .is-done small { color: var(--ok); }
+
+/* Bảng ma trận (Công cụ → Ma trận): mọi ô nhập cùng một hàng; "Có X" nằm dưới ô số; khung cao hơn, đầu bảng dính. */
+html dialog#dialog:has(#matrix-form) .matrix-table-scroll { max-height: clamp(260px, 46dvh, 520px); }
+html #matrix-form .matrix-full thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-subtle);
+}
+html #matrix-form .matrix-full td { vertical-align: top; }
+html #matrix-form .matrix-full td:has(> .matrix-cell-actual) {
+  position: relative;
+  padding-bottom: 24px;
+}
+html #matrix-form .matrix-full td > .matrix-cell-actual {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 54px;
+  margin: 0;
+  text-align: center;
+}
+html #matrix-form .matrix-full td:first-child [data-action="matrix-add-branch"],
+html #matrix-form .matrix-full td:first-child button {
+  min-height: 26px;
+  margin-top: 6px;
+  padding: 0 10px;
+  font-size: var(--fs-sm);
+}
+
+/* ===== Bot Hỏi AI (08/12): nút tròn nổi góc phải dưới, nhún nhẹ khi rảnh, nảy + gợn sóng khi bấm.
+ * Khi mở trợ lý, bot trượt sang trái khung trợ lý và đổi thành dấu × để đóng. ===== */
+header.top .ai-button .ai-bot { display: none; }
+@media (min-width: 1101px) {
+  html.bo-cuc-ban-soan header.top .header-actions .ai-button {
+    position: fixed;
+    right: 24px;
+    bottom: 60px;
+    z-index: var(--z-floating);
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: linear-gradient(145deg, var(--accent), var(--brand));
+    color: #ffffff;
+    box-shadow: 0 10px 24px var(--brand-glow), var(--shadow-md);
+    cursor: pointer;
+    transition: right .45s var(--ease-out), transform .2s var(--ease-out), box-shadow .2s;
+  }
+  html.bo-cuc-ban-soan header.top .ai-button > .ico,
+  html.bo-cuc-ban-soan header.top .ai-button > svg:not(.ai-bot) { display: none; }
+  /* Chỉ mặt bot nhún; bản thân nút đứng yên để luôn bấm được (kể cả công cụ tự động). */
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot {
+    animation: ai-bot-float 3.6s ease-in-out infinite;
+    display: block;
+    width: 40px;
+    height: 40px;
+    overflow: visible;
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-head { fill: #ffffff; stroke: none; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-ear { fill: #ffffff; stroke: none; opacity: .85; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-stick { stroke: #ffffff; stroke-width: 2; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-antenna { fill: var(--warn-border); stroke: #ffffff; stroke-width: 1.2; animation: ai-bot-glow 1.8s ease-in-out infinite; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-face { fill: var(--brand-deep); stroke: none; }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .ai-button .ai-bot-face { fill: var(--bg-surface); }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-eyes { fill: #ffffff; stroke: none; transform-box: fill-box; transform-origin: center; animation: ai-bot-blink 4.2s infinite; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-shine { fill: var(--brand-deep); stroke: none; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-cheeks { fill: rgba(255, 140, 170, .75); stroke: none; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-mouth { fill: none; stroke: #ffffff; stroke-width: 1.6; }
+  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-close { opacity: 0; fill: none; stroke: #ffffff; stroke-width: 2.4; }
+  /* Nhãn "Hỏi AI" thành bong bóng bên trái khi rê chuột */
+  html.bo-cuc-ban-soan header.top .ai-button .ai-button-label {
+    position: absolute;
+    right: calc(100% + 10px);
+    top: 50%;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--ink-strong);
+    color: var(--bg-surface);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translate(6px, -50%);
+    pointer-events: none;
+    transition: opacity .18s, transform .18s var(--ease-out);
+  }
+  html.bo-cuc-ban-soan header.top .ai-button:hover {
+    transform: translateY(-3px) scale(1.06);
+    box-shadow: 0 14px 30px var(--brand-glow), var(--shadow-lg);
+  }
+  html.bo-cuc-ban-soan header.top .ai-button:hover .ai-button-label,
+  html.bo-cuc-ban-soan header.top .ai-button:focus-visible .ai-button-label { opacity: 1; transform: translate(0, -50%); }
+  html.bo-cuc-ban-soan header.top .ai-button:hover .ai-bot-eyes { animation: none; transform: scale(1.12); }
+  html.bo-cuc-ban-soan header.top .ai-button:active { transform: scale(.92); }
+  /* Gợn sóng khi bấm */
+  html.bo-cuc-ban-soan header.top .ai-button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  html.bo-cuc-ban-soan header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
+  html.bo-cuc-ban-soan header.top .ai-button.is-tapped::after { animation: ai-bot-ripple .6s ease-out; }
+  html.bo-cuc-ban-soan header.top .ai-button.is-tapped .ai-bot { animation: ai-bot-wiggle .55s ease-in-out; }
+  /* Đang mở trợ lý: trượt sang trái khung trợ lý, mặt bot đổi thành × */
+  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .header-actions .ai-button {
+    right: calc(var(--assistant-live-w, var(--assistant-w)) + 18px);
+    animation: none;
+  }
+  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
+  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button :is(.ai-bot-eyes, .ai-bot-shine, .ai-bot-cheeks, .ai-bot-mouth) { opacity: 0; }
+  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-bot-close { opacity: 1; }
+  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-button-label { visibility: hidden; }
+  /* Ghi chú nổi chừa chỗ cho bot */
+  html.bo-cuc-ban-soan .workspace .notebook-note { right: 96px; }
+}
+@keyframes ai-bot-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes ai-bot-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes ai-bot-glow { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes ai-bot-tap {
+  0% { transform: scale(1); }
+  30% { transform: scale(.86); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes ai-bot-ripple { 0% { opacity: .8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.7); } }
+@keyframes ai-bot-wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-14deg); }
+  55% { transform: rotate(10deg); }
+  80% { transform: rotate(-4deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.bo-cuc-ban-soan header.top .ai-button,
+  html.bo-cuc-ban-soan header.top .ai-button *,
+  html.bo-cuc-ban-soan header.top .ai-button::after { animation: none !important; transition: none !important; }
+}
+
+/* Nút Sáng/Tối trên header: chỉ biểu tượng (mặt trăng khi đang Sáng, mặt trời khi đang Tối), cùng cỡ nút Tạo đề mới. */
+html header.top .header-actions .theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-width: 34px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctl);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+}
+html header.top .header-actions .theme-toggle-btn:hover { background: var(--bg-hover); color: var(--ink-strong); }
+html header.top .header-actions .theme-toggle-btn svg { width: 18px; height: 18px; }
+html header.top .header-actions .theme-toggle-btn .theme-toggle-label { display: none; }
+
+/* Thứ tự nút header: thao tác với đề (Tạo đề mới, Xuất đề) | tiện ích (Thông báo, Sáng/Tối) | tài khoản. */
+html header.top .header-actions { gap: 4px; }
+html header.top .header-actions > .header-new-btn { order: 1; }
+html header.top .header-actions > .header-export-btn { order: 2; }
+html header.top .header-actions > .proactive-bell-btn { order: 3; margin-left: 0; }
+html header.top .header-actions > .theme-toggle-btn { order: 4; }
+html header.top .header-actions > .priority-more-btn { order: 5; }
+html header.top .header-actions > .account-control { order: 6; margin-left: 4px; }
+/* Thông báo và Sáng/Tối cùng một kiểu nút viền, không nền xám */
+html header.top .header-actions > .proactive-bell-btn {
+  width: 34px;
+  min-width: 34px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctl);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+}
+html header.top .header-actions > .proactive-bell-btn:hover { background: var(--bg-hover); color: var(--ink-strong); }
+
+/* Thanh công cụ: nút cùng cỡ, căn giữa; gạch chân màu chữ/tô nằm gọn trong nút; vạch ngăn nhóm mảnh. */
+@media (min-width: 1101px) {
+  html.bo-cuc-ban-soan .workspace .editor-toolbar .toolgroup { display: flex; align-items: center; gap: 2px; }
+  html.bo-cuc-ban-soan .workspace .editor-toolbar :is(.tool, .toolgroup > button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+  }
+  html.bo-cuc-ban-soan .workspace .editor-toolbar :is(select, .app-select-trigger) { height: 32px; min-height: 32px; }
+  html.bo-cuc-ban-soan .workspace .editor-toolbar > :is(select, .app-select, .app-select-trigger) { flex: none; }
+  html.bo-cuc-ban-soan .workspace .editor-toolbar #zoom { width: 78px; }
+  html.bo-cuc-ban-soan .workspace .editor-toolbar #doc-font { width: 150px; min-width: 150px; max-width: none; }
+  html.bo-cuc-ban-soan .workspace .editor-toolbar .toolgroup + .toolgroup {
+    margin-left: 4px;
+    padding-left: 6px;
+    border-left: 1px solid var(--line);
+  }
+}
+
+/* Khung xem tài liệu nguồn: thanh thao tác gọn bên phải nhãn, "Gỡ tài liệu" nhẹ ở cuối; ô văn bản vừa phải, nút Lưu nằm phải. */
+html #dialog .source-jump-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+}
+html #dialog .source-jump-bar > .pill { margin-right: auto; }
+html #dialog .source-jump-bar > :is(button, a, select) {
+  flex: none;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctl);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+html #dialog .source-jump-bar > :is(button, a):hover { background: var(--bg-hover); }
+html #dialog .source-jump-bar > [data-action="remove-doc"] {
+  order: 10;
+  margin-left: 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--danger);
+}
+html #dialog .source-jump-bar > [data-action="remove-doc"]:hover { background: var(--danger-bg); border-color: var(--danger-border); }
+html #dialog .modal-body > :is(.source-preview, .matched-quote) { margin: 10px 0 0; }
+html #dialog .source-text-layout { margin-top: 14px; }
+html #dialog .source-text-layout h3 { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 600; color: var(--ink-strong); }
+html #dialog #source-text-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+html #dialog #source-text-form > textarea {
+  grid-column: 1 / -1;
+  height: clamp(140px, 26vh, 260px);
+  min-height: 120px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  line-height: 1.6;
+}
+html #dialog #source-text-form > :is(.hint, .uncertain-words) { grid-column: 1; margin: 0; font-size: 12.5px; }
+html #dialog #source-text-form > button[type="submit"] { grid-column: 2; justify-self: end; height: 32px; min-height: 32px; padding: 0 14px; }
+html #dialog .source-text-layout ~ :not(.modal-foot) { margin-top: 12px; }
+
+/* ===== Giao diện Tối cho bàn soạn (08/12): ít viền, ít mảng sáng, ba tầng nền rõ ràng =====
+ * nền ngoài (canvas) · khung (surface) · ô bên trong (subtle). Viền dùng --line-soft, nút chính dịu lại. */
+@media (min-width: 1101px) {
+  html[data-theme="dark"].bo-cuc-ban-soan,
+  html[data-theme="dark"].bo-cuc-ban-soan body,
+  html[data-theme="dark"].bo-cuc-ban-soan #app,
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace,
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .main,
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .paper-scroll { background: var(--bg-canvas); }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top.document-header {
+    background: var(--bg-canvas);
+    border-bottom: 1px solid var(--line-soft);
+    box-shadow: none;
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .design-rail {
+    background: var(--bg-canvas);
+    border-right: 1px solid var(--line-soft);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .header-actions > :is(.header-new-btn, .proactive-bell-btn, .theme-toggle-btn) {
+    border-color: var(--line-soft);
+    background: transparent;
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .header-actions > .header-export-btn {
+    border: 1px solid var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  /* Cột trái */
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace > .sidebar {
+    background: var(--bg-surface);
+    border-color: var(--line-soft);
+    box-shadow: none;
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar > nav.tabs { background: var(--bg-canvas); }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar :is(.notebook-search, .notebook-source-list > *, .notebook-summary) {
+    background: var(--bg-subtle);
+    border-color: transparent;
+    box-shadow: none;
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar :is(.notebook-actions button, .design-side-actions button) {
+    background: transparent;
+    border-color: var(--line-soft);
+  }
+  /* Cột giữa */
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .editing-bar > :is(.editor-toolbar, .ux-view-tabs) {
+    background: var(--bg-surface);
+    border-color: var(--line-soft);
+    box-shadow: none;
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .editing-bar > .ux-view-tabs button:is(.active, [aria-pressed="true"], [aria-selected="true"]) {
+    background: var(--bg-elevated);
+    color: var(--ink-strong);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .document-bar,
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .document-bar .ruler {
+    background: transparent;
+    border-color: var(--line-soft);
+    color: var(--ink-faint);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .paper-scroll > :is(.bulk-solution-toolbar, .teacher-mode-bar) {
+    background: var(--bg-surface);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-lg);
+    box-shadow: none;
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .paper-scroll > :is(.bulk-solution-toolbar, .teacher-mode-bar) :is(b, strong) { color: var(--ink); }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .paper-scroll > :is(.bulk-solution-toolbar, .teacher-mode-bar) button {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--ink);
+    box-shadow: none;
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .paper-scroll > :is(.bulk-solution-toolbar, .teacher-mode-bar) :is(button.primary, .primary) {
     background: var(--brand-soft);
     border-color: var(--brand-border);
     color: var(--brand);
   }
-
-  /* Thước ẩn mặc định; nút mục lục vẫn nổi ở lề trái tờ đề. */
-  html:not(.hien-thuoc) .workspace > .main { grid-template-rows: 44px 0 minmax(0, 1fr) 32px; }
-  html:not(.hien-thuoc) .workspace .document-bar {
-    height: 0;
-    min-height: 0;
-    border: 0;
-    overflow: visible;
+  /* Tờ đề vẫn trắng để giống bản in, nhưng bớt chói */
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .paper {
+    filter: brightness(.92);
+    box-shadow: none;
+    border-color: transparent;
   }
-  html:not(.hien-thuoc) .workspace .document-bar .ruler { display: none; }
+  /* Chân trang và bot */
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .main-footer { background: var(--bg-canvas); border-top-color: var(--line-soft); }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .header-actions .ai-button {
+    background: var(--bg-elevated);
+    border: 1px solid var(--brand-border);
+    box-shadow: var(--shadow-md);
+  }
 }
-@media (max-width: 760px) {
-  .ruler-toggle { display: none; }
+
+/* Tối: bỏ các mảng xanh nổi (thẻ môn/câu/phút, trạng thái lưu, Bản duyệt, tab đang chọn, mục đang chọn ở thanh dọc,
+ * nút viền xanh). Dùng sắc xám-xanh trung tính; màu xanh chỉ còn ở chữ nhấn nhỏ. */
+@media (min-width: 1101px) {
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar-chip {
+    background: var(--bg-elevated);
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .mvp-document :is(.saved, .workflow-status-select) {
+    border-color: var(--line);
+    background: transparent;
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .design-rail > .rail-active,
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .design-rail > details.rail-active > summary,
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .design-rail > details[open] > summary {
+    background: var(--bg-elevated);
+    color: var(--ink-strong);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan header.top .mach-logo { background: var(--bg-elevated); color: var(--ink); }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar > nav.tabs button { color: var(--ink-faint); }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar > nav.tabs button.active {
+    background: var(--bg-elevated);
+    color: var(--ink-strong);
+    box-shadow: none;
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar > nav.tabs button :is(b, span, small) { background: var(--bg-subtle); color: var(--ink-muted); }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .sidebar :is(button, .tiny-btn):not(.active) {
+    border-color: var(--line);
+    color: var(--ink);
+  }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .outline-item.active { background: var(--bg-elevated); }
+  html[data-theme="dark"].bo-cuc-ban-soan .workspace .outline-item.active :is(.outline-title, .outline-num) { color: var(--ink-strong); }
+}
+
+/* Trang chủ · Đề gần đây: nút "Xem toàn bộ kho đề" nổi bật */
+html .home-section-head .home-view-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ctl-md);
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  box-shadow: 0 6px 16px var(--brand-glow);
+}
+html .home-section-head .home-view-all-btn span { transition: transform .15s var(--ease-out); }
+html .home-section-head .home-view-all-btn:hover span { transform: translateX(3px); }
+
+/* Đổi tỷ lệ hai khung bên: Trợ lý AI rộng hơn để đọc chat, Cấu trúc tài liệu gọn lại. */
+@media screen and (min-width: 1271px) {
+  html.bo-cuc-ban-soan .mach .workspace,
+  html.bo-cuc-ban-soan .workspace {
+    --sidebar-w: clamp(260px, 18vw, 300px);
+    --assistant-w: clamp(360px, 28vw, 460px);
+  }
 }

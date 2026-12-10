@@ -121,6 +121,8 @@ function closePriorityPopover({ restoreFocus = false } = {}) {
 
 function describeElement(el) {
   if (!el) return 'Công cụ';
+  const menuLabel = el.dataset?.menuLabel?.trim();
+  if (menuLabel) return menuLabel;
   const aria = el.getAttribute('aria-label')?.trim();
   const title = el.getAttribute('title')?.trim();
   const text = el.textContent?.replace(/\s+/g, ' ').trim();
@@ -346,8 +348,14 @@ function isHeaderProtected(el) {
   return false;
 }
 
+function isVerticalRail(header) {
+  const rail = header?.querySelector('.design-rail');
+  return !!rail && window.getComputedStyle(rail).position === 'fixed';
+}
+
 function getHeaderCandidates(header) {
-  const rail = header.querySelector('.design-rail');
+  const vertical = isVerticalRail(header);
+  const rail = vertical ? null : header.querySelector('.design-rail');
   const actions = header.querySelector('.header-actions');
   const orderedSelectors = [
     '.header-actions > button.header-new-btn',
@@ -368,6 +376,7 @@ function getHeaderCandidates(header) {
 
   const pushIfEligible = (el) => {
     if (!el || seen.has(el) || isHeaderProtected(el)) return;
+    if (vertical && el.closest('.design-rail')) return;
     if (el.hidden) return;
     const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
     if (style && (style.display === 'none' || style.visibility === 'hidden')) return;
@@ -474,8 +483,9 @@ function isHeaderOverflowing(header) {
     if (tRect.width < 52) return true;
   }
 
-  const rail = header.querySelector('.design-rail');
-  const railRect = getVisibleRect(rail);
+  // Bố cục 3 cột: thanh điều hướng đứng dọc (position: fixed) nên không chiếm chỗ trên hàng header.
+  const rail = isVerticalRail(header) ? null : header.querySelector('.design-rail');
+  const railRect = rail ? getVisibleRect(rail) : null;
   if (rail && railRect) {
     if (rail.scrollWidth > rail.clientWidth + 1) return true;
     if (railRect.right > vw - 1 || railRect.left < -0.5) return true;
@@ -524,6 +534,19 @@ function relayoutHeader(header) {
 
   // Header dùng các hàng cố định; Priority+ cũng giữ thanh điều hướng mobile vừa màn hình.
   moreBtn.hidden = true;
+
+  // Stage 0: nút ít dùng (đánh dấu data-header-overflow) luôn nằm trong menu ⋯
+  // để thanh đầu trang chỉ còn điều hướng chính, Xuất đề, Hỏi AI và tài khoản.
+  let hiddenCount = 0;
+  for (const el of header.querySelectorAll('[data-header-overflow]')) {
+    if (el.hidden || window.getComputedStyle(el).display === 'none') continue;
+    el.dataset.priorityHidden = 'header';
+    hiddenCount += 1;
+  }
+  if (hiddenCount) {
+    moreBtn.hidden = false;
+    setHeaderMoreCount(moreBtn, hiddenCount);
+  }
   if (!isHeaderOverflowing(header)) {
     return;
   }
@@ -541,11 +564,11 @@ function relayoutHeader(header) {
   }
 
   moreBtn.hidden = false;
-  setHeaderMoreCount(moreBtn, 1);
-  let hiddenCount = 0;
+  setHeaderMoreCount(moreBtn, Math.max(1, hiddenCount));
 
   for (const el of candidates) {
     if (!isHeaderOverflowing(header)) break;
+    if (el.dataset.priorityHidden) continue;
     el.dataset.priorityHidden = 'header';
     hiddenCount += 1;
     setHeaderMoreCount(moreBtn, hiddenCount);

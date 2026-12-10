@@ -1828,6 +1828,11 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       </div>
     </div>
 
+    <section class="analytics-section analytics-issues-top" data-analytics-issues>
+      <h3>Cảnh báo &amp; Gợi ý (${remainingIssues.length})</h3>
+      <div class="analytics-issue-list">${issueItems}</div>
+    </section>
+
     <section class="analytics-section">
       <h3>Phân bố 4 mức độ nhận thức (NB / TH / VD / VDC)</h3>
       <div class="analytics-level-stack">
@@ -1846,15 +1851,6 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
             .join('')}
         </div>
       </div>
-      <div class="analytics-level-legend">
-        ${levels
-          .map((item, idx) => {
-            const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-            const code = LEVEL_SHORT[item.level ?? idx] || '';
-            return `<span class="analytics-legend-chip"><i style="background:${color}"></i><b>${esc(code)}</b> ${esc(item.label)}: ${item.count} câu (${formatViNumber(item.percent ?? 0, 1)}%)</span>`;
-          })
-          .join('')}
-      </div>
       ${visibleTypes.length ? `<div class="analytics-type-chips">${visibleTypes.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(formatViNumber(round2(t.points), 2))}đ` : ''}</span>`).join('')}</div>` : ''}
     </section>
 
@@ -1864,17 +1860,13 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
         <span class="hint">${ans.totalMcq ? `${ans.totalMcq} câu trắc nghiệm · Chuỗi dài nhất: ${ans.maxStreak || 0}` : 'Chưa có câu trắc nghiệm đã xác nhận đáp án'}</span>
       </div>
       <div class="analytics-ans-grid">${answerBars}</div>
-      ${ans.imbalanced ? '<div class="alert analytics-mini-alert">Phân bố đáp án chưa đều hoặc có chuỗi trùng đáp án dài. Cân nhắc trộn phương án khi tạo mã đề.</div>' : ''}
+      ${ans.imbalanced && !remainingIssues.some((issue) => /đáp án/i.test(String(issue.message || ''))) ? '<div class="alert analytics-mini-alert">Phân bố đáp án chưa đều hoặc có chuỗi trùng đáp án dài. Cân nhắc trộn phương án khi tạo mã đề.</div>' : ''}
     </section>
 
     <div class="analytics-two-col">${sourceCoverageHTML}${matrixBalanceHTML}</div>
 
     ${dupHTML}
 
-    <section class="analytics-section">
-      <h3>Cảnh báo &amp; Gợi ý (${remainingIssues.length})</h3>
-      <div class="analytics-issue-list">${issueItems}</div>
-    </section>
   </div>`;
 }
 

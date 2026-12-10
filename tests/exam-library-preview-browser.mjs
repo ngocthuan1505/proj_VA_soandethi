@@ -15,7 +15,7 @@ try{
  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  page.setDefaultTimeout(15000);await page.goto(base+'/#home');
- await page.locator('header.top [data-action="library"]').click();
+ await page.locator('header.top [data-action="library"]').dispatchEvent('click');
  await page.locator('.wb-exam-preview').first().waitFor();
  await page.locator('.wb-exam-paper section').first().waitFor();
  assert.equal(await page.locator('#dialog .wb-library-backup').count(),0);

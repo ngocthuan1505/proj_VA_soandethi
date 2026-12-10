@@ -955,8 +955,8 @@ export function renderGdptPresetsSectionHTML(){
       <span>${p.cells.length} ô ma trận &amp; YCCĐ</span>
      </div>
      <div class="gdpt-preset-actions">
-      <button type="button" class="primary" data-action="gdpt-apply-workspace" data-preset-id="${esc(p.id)}">Mở trên Bàn soạn</button>
-      <button type="button" data-action="gdpt-open-in-tools" data-preset-id="${esc(p.id)}">Chỉnh trong Ma trận &amp; Đặc tả</button>
+      <button type="button" class="primary" data-action="gdpt-apply-workspace" data-preset-id="${esc(p.id)}">Soạn đề</button>
+      <button type="button" data-action="gdpt-open-in-tools" data-preset-id="${esc(p.id)}">Xem và sửa ma trận</button>
      </div>
     </article>`;
    }).join('')}

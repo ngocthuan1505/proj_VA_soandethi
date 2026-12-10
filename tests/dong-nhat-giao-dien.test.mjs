@@ -57,10 +57,14 @@ test('ô chọn tệp được bọc tại chỗ, giữ nguyên phần tử inpu
   delete globalThis.document;
 });
 
-test('Trình đơn ở trên thanh công cụ; thước luôn hiện và không có nút bật/tắt', () => {
+test('Bàn soạn 3 cột: trình đơn dưới tên đề, thanh công cụ khớp tờ đề, thước luôn hiện (không còn nút Thước)', () => {
+  const css = readFileSync(new URL('../assets/components.css', import.meta.url), 'utf8');
   const js = readFileSync(new URL('../assets/components.js', import.meta.url), 'utf8');
-  assert.match(js, /html\.classList\.remove\('ban-soan-gon'\)/);
-  assert.match(js, /html\.classList\.add\('hien-thuoc'\)/);
-  assert.match(js, /header\.append\(menu\)/);
-  assert.match(js, /querySelectorAll\('\.ruler-toggle'\)\.forEach\(button => button\.remove\(\)\)/);
+  assert.match(css, /html\.bo-cuc-ban-soan header\.top \.design-rail \{[^}]*position: fixed/);
+  assert.match(css, /html\.bo-cuc-ban-soan header\.top\.document-header \.mvp-document > \.header-document-menu/);
+  assert.match(css, /padding: 12px 0 6px var\(--paper-x, 0px\)/);
+  assert.doesNotMatch(css, /\.ruler-toggle/);
+  assert.match(js, /matchMedia\('\(min-width: 1101px\)'\)/);
+  assert.match(js, /'--paper-w'/);
+  assert.match(js, /classList\.add\('hien-thuoc'\)/);
 });
