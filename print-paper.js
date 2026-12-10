@@ -153,6 +153,12 @@ function printOptions(question) {
     : (Array.isArray(question?.optionDocs) ? question.optionDocs.map(documentPlain) : []);
 }
 
+function docContainsBlockMedia(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (['image', 'table', 'bulletList', 'orderedList', 'codeBlock'].includes(node.type)) return true;
+  return Array.isArray(node.content) && node.content.some(docContainsBlockMedia);
+}
+
 export function choosePrintOptionColumns(question, layout = null) {
   const qType = normalizePrintType(question?.type);
   const options = printOptions(question);
@@ -165,7 +171,7 @@ export function choosePrintOptionColumns(question, layout = null) {
   let maxLen = 0;
   for (let j = 0; j < options.length; j++) {
     const doc = docs[j];
-    if (doc && Array.isArray(doc.content) && doc.content.some(n => n?.type === 'table' || n?.type === 'bulletList' || n?.type === 'orderedList' || doc.content.length > 1)) {
+    if (doc && (docContainsBlockMedia(doc) || (Array.isArray(doc.content) && doc.content.length > 1))) {
       return 1;
     }
     const { plainBody } = formatPrintOptionParts(options[j], doc, qType, j, layout);
@@ -219,8 +225,11 @@ function renderQuestionAssetsForPrint(q) {
   }
   for (const im of q?.images || []) {
     if (typeof im?.data === 'string' && SAFE_PRINT_IMAGE_RE.test(im.data.trim())) {
+      const imgAlign = ['left', 'center', 'right'].includes(im.align) ? im.align : 'center';
+      const w = Number(im.width);
+      const wStyle = Number.isFinite(w) && w >= 80 ? ` style="width:${Math.min(680, Math.round(w))}px;max-width:100%;height:auto"` : '';
       parts.push(
-        `<figure class="print-figure"><img src="${esc(im.data.trim())}" alt="${esc(im.caption || 'Hình câu hỏi')}">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`,
+        `<figure class="print-figure is-align-${imgAlign}"><img src="${esc(im.data.trim())}" alt="${esc(im.caption || 'Hình câu hỏi')}"${wStyle}>${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`,
       );
     }
   }
@@ -454,9 +463,11 @@ p { orphans: 3; widows: 3; }
 .print-table thead, .print-q table thead { display: table-header-group; }
 .print-table tr, .print-q table tr { break-inside: avoid; }
 .print-table caption { font-weight: 700; margin-bottom: 3pt; }
-.print-figure { margin: 6pt auto; text-align: center; break-inside: avoid; }
-.print-figure img, .print-figure svg { max-width: 100%; max-height: 220px; height: auto; }
-.print-figure figcaption { font-size: 0.92em; font-style: italic; margin-top: 2pt; }
+.print-figure, .rich-doc-figure { margin: 6pt auto; text-align: center; break-inside: avoid; }
+.print-figure.is-align-left, .rich-doc-figure.is-align-left { text-align: left; }
+.print-figure.is-align-right, .rich-doc-figure.is-align-right { text-align: right; }
+.print-figure img, .print-figure svg, .rich-doc-figure img { max-width: 100%; height: auto; }
+.print-figure figcaption, .rich-doc-figure figcaption { font-size: 0.92em; font-style: italic; margin-top: 2pt; }
 .print-formula { margin: 4pt 0; text-align: center; }
 .print-teacher-box { margin: 4pt 0 6pt; padding: 4pt 8pt; border-left: 2pt solid #222222; font-size: 0.96em; }
 .print-teacher-expl p { margin: 2pt 0; }
