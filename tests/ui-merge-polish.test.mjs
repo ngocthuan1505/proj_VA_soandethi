@@ -48,9 +48,9 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
       await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
       const metrics = await page.evaluate(() => {
         const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-        return {header: rect('header.top'), left: rect('.sidebar'), note: rect('.notebook-note'), menuInHeader: Boolean(document.querySelector('header.top > .header-document-menu')), overflow: document.documentElement.scrollWidth > innerWidth};
+        return {header: rect('header.top'), left: rect('.sidebar'), note: rect('.notebook-note'), menuVisible: Boolean(document.querySelector('.menubar [data-menu="file"]')?.getBoundingClientRect().width), overflow: document.documentElement.scrollWidth > innerWidth};
       });
-      assert.equal(metrics.menuInHeader, true);
+      assert.equal(metrics.menuVisible, true);
       assert.equal(metrics.overflow, false);
       assert.ok(Math.abs(metrics.left.width - metrics.note.width) < 1);
       assert.ok(Math.abs(metrics.left.height - metrics.note.height) < 1);
@@ -84,7 +84,6 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
     assert.equal(await page.locator('#dialog').evaluate(node => node.scrollWidth > node.clientWidth), false);
     await page.setViewportSize({width:1440,height:900});
     await page.waitForTimeout(250);
-    await page.screenshot({path: 'C:/Users/admin/AppData/Local/Temp/examaker-source-picker.png'});
     await page.locator('[data-source-picker="paste"]').click();
     await page.locator('#source-picker-paste').waitFor({state:'visible'});
     await page.keyboard.press('Escape');

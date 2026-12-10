@@ -187,6 +187,7 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
 
   // 3. Điền đầy đủ tuỳ chọn Xuất & thử đi qua hộp "Vẫn tải bản nháp" -> "Quay lại phần xuất"
   await page.locator('#export-exam-preset').selectOption('school_periodic');
+  await page.locator('#export-header-disclosure:not([open]) summary').click();
   await page.locator('#export-class-label').fill('Lớp 12A1 · Thi thử');
   await page.locator('#export-header-department').fill('SỞ GD&ĐT HẢI PHÒNG');
   await page.locator('#export-header-school').fill('THPT CHUYÊN TRẦN PHÚ');
@@ -255,6 +256,7 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
   // 5. Kiểm tra HTML GV (có <strong>/<em> & tên trường) và HTML HS (sạch 100%, tắt officialHeader)
   await page.locator('#dialog [data-action="export"]').click();
   await page.locator('#export-header-school').waitFor({state:'visible',timeout:10_000});
+  await page.locator('#dialog .is-teacher .export-extra-formats summary').click();
   await page.locator('#dialog [data-action="export-file"][data-teacher="true"][data-format="html"]').click();
   await draftConfirmBtn.waitFor({state:'visible',timeout:10_000});
   await draftConfirmBtn.click();
@@ -273,6 +275,7 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
    await page.locator('#export-print-disclosure summary').click();
   }
   await page.locator('#export-official-header').uncheck();
+  await page.locator('#dialog .is-student .export-extra-formats summary').click();
   await page.locator('#dialog [data-action="export-file"][data-teacher="false"][data-format="html"]').click();
   await draftConfirmBtn.waitFor({state:'visible',timeout:10_000});
   assert.equal(await draftConfirmBtn.getAttribute('data-official-header'),'false');
@@ -340,6 +343,7 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
    null,
    {timeout:15_000},
   );
+  await page.locator('#export-header-disclosure:not([open]) summary').click();
   await page.locator('#export-header-department').fill('SỞ GD&ĐT ĐÀ NẴNG');
   await page.locator('#export-header-school').fill('THPT LÊ QUÝ ĐÔN');
   if(!(await page.locator('#export-print-disclosure').evaluate(el=>el.open))){
@@ -367,7 +371,8 @@ test('Đợt 3 & Đợt 5 E2E Chrome + FastAPI: Tuỳ chọn xuất, giữ qua b
   assert.deepEqual(consoleErrors,[],'#doc-fontsize không hợp lệ không được gây console.error');
 
   await page.locator('.menubar [data-menu="file"]').click();
-  await page.locator('.document-menu [data-action="layout"]').click();
+  await page.locator('.document-menu [data-action="studio-layout"]').click();
+  await page.locator('#studio-layout-form [data-action="layout"]').click();
   await page.locator('#layout-form').waitFor({state:'visible',timeout:10_000});
   assert.equal(await page.locator('#layout-form input[name="showPageNumbers"]').isChecked(),true);
 

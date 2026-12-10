@@ -326,7 +326,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     await page.waitForFunction(() => !document.querySelector('#dialog[open]'), {timeout: 5000});
     assert.equal(await page.locator('#dialog[open]').count(), 0, 'Nhấn Esc lần đầu trong #qbank-search phải đóng #dialog ngay');
     assert.equal(await page.locator('#qbank-search').isVisible(), false, 'Ngân hàng câu hỏi phải ẩn sau 1 lần Esc');
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.action), 'question-bank', 'Đóng Ngân hàng câu hỏi bằng Esc phải trả focus về nút mở');
+    await page.waitForFunction(() => document.activeElement?.matches('.menubar [data-menu="tools"]'));
 
     // 5. 768x720 (Sáng & Tối) và 961x720 (Sáng, kèm mở AI để ép Priority+): media-tool không cắt/đè color-tools, ⋮ không bị ruler-toggle che
     for (const [w, h, theme, withAi] of [[768, 720, 'light', false], [768, 720, 'dark', false], [961, 720, 'light', true]]) {

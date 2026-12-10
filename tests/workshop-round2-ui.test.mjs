@@ -335,9 +335,9 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Ma trận & đặc tả và Phân tích chất lượng đề (bỏ Phòng thi)
-    const railDirectCount = await page.locator('.design-rail > button').count();
-    assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
+    // W5 top-rail: nhóm Đề thi giữ Kho đề và Ngân hàng, nhóm Mở rộng giữ Ma trận và Phân tích.
+    assert.deepEqual(await page.locator('.design-rail .exam-nav-menu [data-action]').evaluateAll(
+      buttons => buttons.map(button => button.dataset.action)), ['library', 'question-bank']);
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
     assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(
       buttons => buttons.map(button => button.dataset.action).sort()),
@@ -382,7 +382,8 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
 
     // W5 export .tex button calls POST /api/export/latex & downloads real .tex
     await page.locator('.header-actions [data-action="export"], .editing-bar [data-action="export"]').first().click();
-    await page.locator('#dialog[open] [data-action="export-latex"]').first().waitFor({state: 'visible'});
+    await page.locator('#dialog .is-teacher .export-extra-formats summary').click();
+    await page.locator('#dialog .is-teacher [data-action="export-latex"]').waitFor({state: 'visible'});
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.locator('#dialog [data-action="export-latex"][data-teacher="true"]').click(),
@@ -397,6 +398,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     const capabilities = await (await fetch(base + '/api/status')).json();
     assert.equal(await page.locator('#dialog .is-student [data-action="export-moodle"]').count(), 0);
     if (capabilities.moodleXml) {
+      await page.locator('#export-header-disclosure summary').click();
       await page.locator('#export-class-label').fill('9A');
       const [xmlDownload] = await Promise.all([page.waitForEvent('download'), moodleButton.click()]);
       assert.match(xmlDownload.suggestedFilename(), /9A.*_GV\.xml$/);

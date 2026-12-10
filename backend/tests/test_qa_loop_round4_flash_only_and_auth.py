@@ -741,6 +741,10 @@ def test_workspace_agent_deepseek_flash_fallback_opens_cb_60s(
                                                 "options": ["2", "1", "-2", "0"],
                                                 "answer": 0,
                                                 "explanation": "Hệ số góc a = 2.",
+                                                "solutionSteps": [
+                                                    "Đọc hệ số đứng trước biến x.",
+                                                    "So sánh hệ số 2 với 0 để xét đồng biến.",
+                                                ],
                                                 "evidenceIds": [],
                                             }
                                         ]

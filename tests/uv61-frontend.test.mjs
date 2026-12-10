@@ -71,7 +71,7 @@ test('UV61 Shell & Jargon purge: Header 1 tầng 5 không gian, giữ selector I
   const mvpSrc = readText('mvp.js');
   assert.ok(hasSource(appSrc, 'data-unified-header="1"'));
   assert.ok(hasSource(mvpSrc, "header?.dataset.unifiedHeader==='1'"));
-  for (const req of ['design-workspace', "'Mở kho đề'", 'question-bank', 'exam-analytics', "button('new'", 'Xuất đề']) {
+  for (const req of ['design-workspace', 'aria-label="Mở kho đề"', 'question-bank', 'exam-analytics', "button('new'", 'Xuất đề']) {
     assert.ok(hasSource(appSrc, req), `app.js thiếu ${req}`);
   }
   assert.ok(hasSource(appSrc, 'aria-label="${esc(aria)}"'), 'app.js gắn aria-label cho nút không gian');

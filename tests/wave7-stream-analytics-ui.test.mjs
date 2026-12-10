@@ -242,7 +242,8 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.ok(limMatches.length >= 2, `HTML xuất phải chứa \\lim\\limits ở cả stem và instructions, nhận ${limMatches.length}`);
     assert.doesNotMatch(exportedHtml, /a\)\s*a\)|A\.\s*a\)/i);
 
-    await page.locator('.editor-toolbar [data-action="export"]').first().click();
+    await page.locator('header.top [data-action="export"]:visible').first().click();
+    await page.locator('#dialog .is-student .export-extra-formats summary').click();
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').click();
     const confirmDraftBtn = page.locator('#dialog [data-action="export-file"][data-confirmed="true"]');

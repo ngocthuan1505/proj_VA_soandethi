@@ -60,7 +60,7 @@ test('Wave 14 Cụm A UI: exportHTML & touch đồng bộ duyệt bản hiện t
 
   const appSrc = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /id\s*===\s*'workflow-status-select'[\s\S]*?applyExamWorkflowApproval\(e, nextStatus\)/);
-  assert.match(appSrc, /function applyExamWorkflowApproval[\s\S]*?approveQuestion\(q,approvedAt\)/);
+  assert.match(appSrc, /function applyExamWorkflowApproval[\s\S]*?approveQuestion\(q,\s*approvedAt\)/);
 
   const mvpSrc = fs.readFileSync(new URL('../mvp.js', import.meta.url), 'utf8');
   assert.match(mvpSrc, /mcqLayout:exam\.layout\?\.mcqLayout\|\|\(Number\(exam\.layout\?\.mcqColumns\)>=1\?'fixed':'auto'\)/);

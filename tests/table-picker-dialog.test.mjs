@@ -25,6 +25,15 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
 
     browser = await dependency('playwright-core').chromium.launch({headless: true, executablePath: chromePath()});
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+    const openTablePicker = async () => {
+      const toolbarButton = page.locator('.editor-toolbar [data-action="studio-table"]');
+      if (await toolbarButton.isVisible()) {
+        await toolbarButton.click();
+        return;
+      }
+      await page.locator('.editor-toolbar [data-priority-more="toolbar"]').click();
+      await page.locator('.priority-more-popover').getByText('Chèn bảng', {exact:true}).click();
+    };
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
 
@@ -33,7 +42,7 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
     await q1Editor.waitFor({state: 'visible'});
     await q1Editor.click();
 
-    await page.locator('.editor-toolbar [data-action="studio-table"]').click();
+    await openTablePicker();
     const picker = page.locator('.floating-panel.table-picker-panel');
     await picker.waitFor({state: 'visible'});
 
@@ -68,7 +77,7 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
 
     const q2Editor = page.locator(`#q-${q2.id} .stem-editor .tiptap`);
     await q2Editor.click();
-    await page.locator('.editor-toolbar [data-action="studio-table"]').click();
+    await openTablePicker();
     await page.locator('.table-picker-panel [data-action="studio-table-custom"]').click();
     await form.waitFor({state: 'visible'});
     await form.locator('[name="rows"]').fill('2');

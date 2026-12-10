@@ -665,7 +665,8 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     // 4. Gõ nội dung mới chưa hết 350ms -> mở backup() phải gọi unmountNotebookPanel() và đẩy vào file JSON tải xuống
     await noteEditorBody.click();
     await page.keyboard.type(' Lưu kịp trước khi backup.');
-    await page.locator('button[data-action="library"]').first().click();
+    await page.locator('.exam-nav > summary').click();
+    await page.locator('.exam-nav[open] [data-action="library"]').click();
 
     await openWorkspaceFileMenu(page);
     const downloadPromise = page.waitForEvent('download');

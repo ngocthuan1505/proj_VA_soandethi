@@ -223,6 +223,7 @@ test('Round 7 Chrome + FastAPI: bảo vệ Esc #sketch-board, #q-meta-form đổ
       page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST'),
       (async () => {
         await page.locator('header.top [data-action="export"]:visible').first().click();
+        await page.locator('#dialog .is-student .export-extra-formats summary').click();
         await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').click();
       })(),
     ]);

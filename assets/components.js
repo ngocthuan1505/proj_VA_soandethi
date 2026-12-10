@@ -181,7 +181,7 @@ function start() {
   keepStylesheetLast();
   document.documentElement.classList.add('hien-thuoc');
   compactWorkspace();
-  addEventListener('resize', scheduleCompact);
+  document.defaultView?.addEventListener('resize', scheduleCompact);
   // Bot Hỏi AI: hiệu ứng nảy + gợn sóng mỗi lần bấm (lớp tự gỡ khi hoạt ảnh xong).
   document.addEventListener('pointerdown', (event) => {
     const bot = event.target.closest?.('header.top .ai-button');
