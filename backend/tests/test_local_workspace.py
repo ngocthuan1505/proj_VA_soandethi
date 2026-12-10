@@ -49,6 +49,10 @@ class FixtureProvider:
                 "options": ["A", "B", "C", "D"],
                 "answer": 0,
                 "explanation": "Phản hồi soạn sẵn cho test, không dùng trong demo AI thật.",
+                "solutionSteps": [
+                    "Đọc đoạn trích về việc mở cửa thư viện.",
+                    "Xác định nhân vật rồi đối chiếu với phương án.",
+                ],
                 "rubric": [{"text": "Chọn đáp án", "pointsQ4": slot.pointsQ4}],
                 "evidence": [
                     {
