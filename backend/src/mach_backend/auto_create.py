@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import anyio
@@ -85,7 +85,7 @@ from mach_backend.matrix_import import matrix_slots
 from mach_backend.mixed_questions import decode_answer
 from mach_backend.poc_connections import provider_family_enabled
 from mach_backend.poc_matrix import LocalModel, RunLog
-from mach_backend.poc_policy import ExtendedCallBudget
+from mach_backend.poc_policy import ExtendedCallBudget, ExtendedRunPolicy
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 AUTO_CREATE_MAX_CONCURRENCY = 4
@@ -144,6 +144,7 @@ class AutoCreateRequest(BaseModel):
     saveWorkspaceConsent: bool = False
     campaignId: str | None = Field(default=None, max_length=120)
     persistToStore: bool = True
+    timePreset: Literal["fast", "standard", "deep", "extended"] | None = None
     strictTeacherOnly: bool | None = None
     curriculumMode: str | None = None
 
@@ -1151,6 +1152,7 @@ def _build_auto_router(
     *,
     budget: ExtendedCallBudget,
     cost_tracker: Any = None,
+    time_preset: str | None = None,
 ) -> tuple[FixedTaskRouter | None, bool]:
     """Dựng FixedTaskRouter 2 tầng AGY (orchestrator/fast) + Gemini + DeepSeek + Ollama."""
     if provider is None:
@@ -1191,7 +1193,9 @@ def _build_auto_router(
     if not has_live:
         return None, False
 
-    time_preset = getattr(getattr(provider, "extended_policy", None), "timePreset", "standard")
+    time_preset = time_preset or getattr(
+        getattr(provider, "extended_policy", None), "timePreset", "standard"
+    )
     providers: dict[str, Any] = {}
     provider_models: dict[str, str] = {}
 
@@ -2179,6 +2183,8 @@ def register_auto_create_routes(
                 status_code=400,
             )
         ext_policy_outer = getattr(active_provider, "extended_policy", None)
+        if body.timePreset is not None:
+            ext_policy_outer = ExtendedRunPolicy.from_preset(body.timePreset)
         time_preset_outer = (
             str(getattr(ext_policy_outer, "timePreset", "standard") or "standard")
             .strip()
@@ -2217,7 +2223,7 @@ def register_auto_create_routes(
 
             async with active_lock:
                 run_log = RunLog(Path(log_root) / "auto-create-logs" / str(uuid4()))
-                ext_policy = getattr(active_provider, "extended_policy", None)
+                ext_policy = ext_policy_outer
                 raw_max_calls = getattr(ext_policy, "maxModelCalls", None)
                 raw_timeout_sec = getattr(ext_policy, "timeoutSeconds", None)
                 max_calls = (
@@ -2247,6 +2253,7 @@ def register_auto_create_routes(
                             active_provider,
                             budget=budget,
                             cost_tracker=cost_tracker,
+                            time_preset=time_preset_outer,
                         )
                         offline_only = not has_live and active_agent_call is None
 

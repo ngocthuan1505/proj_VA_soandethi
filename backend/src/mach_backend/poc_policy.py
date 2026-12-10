@@ -147,7 +147,7 @@ class ExtendedCallBudget(CallBudget):
 def matrix_run_policy(
     policy: RunPolicy | ExtendedRunPolicy, *, slot_count: int, batch_count: int
 ) -> RunPolicy | ExtendedRunPolicy:
-    """Tính ngân sách toàn lượt cho ma trận dài theo chi phí sinh, rà và sửa."""
+    """Tăng số lượt cho ma trận dài, giữ nguyên hạn thời gian người dùng chọn."""
     if slot_count <= 6 or (
         isinstance(policy, ExtendedRunPolicy) and policy.timePreset in {"fast", "custom"}
     ):
@@ -156,7 +156,6 @@ def matrix_run_policy(
     spec = policy.model_dump()
     spec.update(
         maxModelCalls=min(240, max(policy.maxModelCalls, 6 * batch_count + 3 * slot_count)),
-        timeoutSeconds=max(policy.timeoutSeconds, min(3600, 75 * batch_count + 6 * slot_count)),
     )
     return ExtendedRunPolicy.model_validate(spec)
 

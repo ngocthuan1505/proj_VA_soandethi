@@ -17,6 +17,7 @@ from mach_backend.poc_policy import (
     ExtendedCallBudget,
     ExtendedRunPolicy,
     RunPolicy,
+    matrix_run_policy,
 )
 
 G_KEY_1 = "fake-gemini-key-slot-01-test"
@@ -24,6 +25,32 @@ G_KEY_2 = "fake-gemini-key-slot-02-test"
 G_KEY_3 = "fake-gemini-key-slot-03-test"
 G_KEY_4 = "fake-gemini-key-slot-04-test"
 DS_KEY = "sk-fake-deepseek-key-only-for-test-99"
+
+
+@pytest.mark.parametrize("preset", ["fast", "standard", "deep", "extended", "custom"])
+@pytest.mark.parametrize("slot_count,batch_count", [(6, 1), (40, 8), (200, 40)])
+def test_large_matrix_preserves_selected_deadline(preset, slot_count, batch_count, monkeypatch):
+    policy = ExtendedRunPolicy.from_preset(preset)
+    adjusted = matrix_run_policy(policy, slot_count=slot_count, batch_count=batch_count)
+    assert adjusted.timeoutSeconds == policy.timeoutSeconds
+    assert adjusted.maxModelCalls >= policy.maxModelCalls
+    assert adjusted.maxRepairRounds == policy.maxRepairRounds
+    now = [1000.0]
+    monkeypatch.setattr("mach_backend.poc_policy.time.monotonic", lambda: now[0])
+    budget = ExtendedCallBudget(adjusted.maxModelCalls, adjusted.timeoutSeconds)
+    now[0] += policy.timeoutSeconds
+    with pytest.raises(AIError, match="thời gian"):
+        budget.remaining()
+
+
+def test_large_matrix_preserves_legacy_and_explicit_deadlines():
+    for policy in (
+        RunPolicy(timeoutSeconds=90),
+        ExtendedRunPolicy.from_preset("standard", timeout_seconds=180),
+        ExtendedRunPolicy.from_preset("custom", timeout_seconds=7200),
+    ):
+        adjusted = matrix_run_policy(policy, slot_count=100, batch_count=20)
+        assert adjusted.timeoutSeconds == policy.timeoutSeconds
 
 
 @pytest.mark.parametrize(

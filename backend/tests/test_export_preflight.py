@@ -15,6 +15,48 @@ from mach_backend.ai_contract import AIError
 from mach_backend.export_preflight import audit_export_preflight, install_export_preflight
 
 
+def test_save_export_preflight_does_not_block_event_loop(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import threading
+
+    from mach_backend.local_workspace import create_app
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_audit(exam):
+        entered.set()
+        assert release.wait(3), "Preflight chặn vòng lặp xử lý yêu cầu."
+        return {"ready": False, "blockingIssues": [{"message": "Cần rà lại"}]}
+
+    monkeypatch.setattr("mach_backend.local_workspace.audit_export_preflight", slow_audit)
+    app = create_app(tmp_path)
+    endpoint = next(
+        route.endpoint for route in app.routes if getattr(route, "path", None) == "/api/save-export"
+    )
+
+    async def check():
+        async def receive():
+            return {
+                "type": "http.request",
+                "body": json.dumps({"type": "exam", "exam": {"title": "Đề"}}).encode(),
+            }
+
+        request = Request({"type": "http", "method": "POST", "path": "/api/save-export"}, receive)
+        task = asyncio.create_task(endpoint(request))
+        try:
+            assert await asyncio.to_thread(entered.wait, 1)
+            # Tác vụ khác phải được chạy trước khi kiểm tra bản in kết thúc.
+            assert not task.done()
+        finally:
+            release.set()
+        response = await task
+        assert response.status_code == 409
+
+    asyncio.run(check())
+
+
 def _make_clean_exam() -> dict[str, Any]:
     return {
         "title": "Đề kiểm tra giữa kỳ I Toán 9",

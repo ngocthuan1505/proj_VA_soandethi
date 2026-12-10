@@ -3237,7 +3237,8 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         is_draft_export: bool | None = None
         draft_warnings: list[dict[str, Any]] = []
         if kind in {"exam", "variant-pack"} and isinstance(exam_payload, dict):
-            preflight = audit_export_preflight(exam_payload)
+            async with export_slot:
+                preflight = await asyncio.to_thread(audit_export_preflight, exam_payload)
             allow_draft = payload.get("allowDraft") is True
             blocking_issues = [
                 w for w in (preflight.get("blockingIssues") or []) if isinstance(w, dict)
