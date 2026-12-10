@@ -11219,6 +11219,165 @@ header.top.document-header {
   display: inline;
 }
 
+.compact-formula.fp-chemistry-active .composer-heading,
+.compact-formula.fp-chemistry-active .catalog-filters,
+.compact-formula.fp-chemistry-active .composer-mobile-tabs,
+.compact-formula.fp-chemistry-active .composer-library,
+.compact-formula.fp-chemistry-active .composer-work-top,
+.compact-formula.fp-chemistry-active #builder-fields,
+.compact-formula.fp-chemistry-active #composer-template-meta,
+.compact-formula.fp-chemistry-active #composer-template-note,
+.compact-formula.fp-chemistry-active .composer-preview-label,
+.compact-formula.fp-chemistry-active .composer-advanced,
+.compact-formula.fp-chemistry-active .fp-palette {
+  display: none !important;
+}
+
+.compact-formula.fp-chemistry-active .composer-columns {
+  display: block;
+  overflow: visible;
+}
+
+.compact-formula.fp-chemistry-active .composer-work {
+  max-height: none;
+  padding: 12px 16px;
+  overflow: visible;
+}
+
+.compact-formula .fp-top {
+  padding: 3px 0 10px;
+}
+
+.compact-formula .fp-segment {
+  background: #f3f3f1;
+  border: 1px solid #ececea;
+  padding: 2px;
+  border-radius: 10px;
+}
+
+.compact-formula .fp-segment button.active {
+  background: #fff;
+  color: #0759a8;
+  box-shadow: 0 1px 3px #00000012;
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-editor {
+  padding: 0 0 10px;
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  box-sizing: border-box;
+  border: 1px solid #3186ff;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 3px #dceaff;
+  color: #333;
+  padding: 0 14px;
+  font: 16px/1.4 Consolas, "Segoe UI", sans-serif;
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-input:focus {
+  outline: none;
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-input::placeholder {
+  color: #a0a0a0;
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 8px;
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-symbols button {
+  min-width: 38px;
+  min-height: 31px;
+  padding: 4px 9px;
+  border: 1px solid #e4e4e2;
+  border-radius: 8px;
+  background: #fff;
+  color: #444;
+  font: 14px/1.2 var(--font-ui);
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-symbols button:hover {
+  background: #f4f7fb;
+  border-color: #b7cce5;
+}
+
+.compact-formula.fp-chemistry-active .fp-chemistry-help {
+  margin: 7px 0 8px;
+  color: #858585;
+  font: 12px/1.5 var(--font-ui);
+}
+
+.compact-formula.fp-chemistry-active #inline-math-preview.formula-preview {
+  min-height: 46px;
+  margin: 0;
+  padding: 10px 14px;
+  border-color: #e5e4e1;
+  border-radius: 11px;
+  background: #f8f7f5;
+  color: #555;
+  font-size: 16px;
+}
+
+.compact-formula.fp-chemistry-active .math-editor-foot {
+  min-height: 62px;
+  padding: 10px 14px;
+}
+
+.compact-formula.fp-chemistry-active .math-editor-foot .danger {
+  margin-right: auto;
+  border: 0;
+  background: transparent;
+  color: #cf3030;
+}
+
+.compact-formula.fp-chemistry-active .math-editor-foot .primary {
+  min-width: 84px;
+  background: #34322f;
+  border-color: #34322f;
+}
+
+.compact-formula.fp-chemistry-active #composer-math-area {
+  display: none;
+}
+
+/* Unslop by Damir Sokolovsky, CC BY 4.0: shared formula controls */
+.compact-formula.fp-chemistry-active .fp-chemistry-input {
+  height:84px; border-radius:16px; background:transparent; color:inherit;
+  border:1px solid var(--line); box-shadow:none; font-size:20px;
+}
+.compact-formula.fp-chemistry-active .fp-chemistry-input:focus {
+  border-color:#3986ff; outline:2px solid #3986ff40; outline-offset:2px;
+}
+.compact-formula.fp-chemistry-active .fp-chemistry-symbols {
+  padding:8px; gap:4px; margin-top:12px;
+  border:1px solid var(--line); border-radius:12px;
+}
+.compact-formula.fp-chemistry-active .fp-chemistry-symbols button {
+  height:48px; min-width:52px; background:transparent; color:inherit;
+  border:1px solid var(--line); border-radius:8px;
+}
+.compact-formula.fp-chemistry-active .fp-chemistry-symbols button:hover {background:#3986ff18}
+.compact-formula.fp-chemistry-active .fp-chemistry-help {color:var(--muted)}
+.compact-formula.fp-chemistry-active #inline-math-preview.formula-preview {
+  display:flex; min-height:56px; margin-top:8px;
+  background:transparent; color:inherit; border:1px solid var(--line);
+}
+.compact-formula.fp-chemistry-active .math-editor-foot .primary {
+  background:#2867b2; border-color:#2867b2; color:white;
+}
+.compact-formula .fp-chemistry-editor[hidden] {
+  display: none;
+}
+
 .fp-top {
   display: flex;
   justify-content: space-between;
