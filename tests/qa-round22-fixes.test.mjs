@@ -75,7 +75,8 @@ test('Round 22 Chrome + FastAPI: chặn file ma trận 0 byte/.exe, Dark Mode co
 
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper .question').first().waitFor({state: 'visible', timeout: 10000});
-    await page.locator('.main-footer [data-action="workflow-matrix"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="view"]').click();
+    await page.locator('.document-menu [data-action="matrix"]').click();
     await page.locator('#dialog[open]').waitFor({state: 'visible'});
     await page.getByRole('button', {name: 'Đọc ma trận từ tệp'}).click();
     await page.locator('.matrix-chat-session .matrix-file-import[open] [data-matrix-file]').waitFor({state: 'visible'});

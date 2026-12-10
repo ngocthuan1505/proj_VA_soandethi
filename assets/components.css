@@ -480,3 +480,47 @@ html .mach .workspace .outline-item.active .outline-num { color: var(--brand) !i
   html[data-theme="dark"].ui-sua .workspace .outline-item.active { background: var(--bg-elevated); }
   html[data-theme="dark"].ui-sua .workspace .outline-item.active :is(.outline-title, .outline-num) { color: var(--ink-strong); }
 }
+
+/* Thanh quy trình ở chân (Đề gốc · Nguồn · Ma trận · Tạo mã đề): một dải gọn, thẳng mép trái với tờ đề. */
+@media (min-width: 1101px) {
+  html.ui-sua .workspace .main-footer {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 0 0 var(--paper-x, 10px);
+    border-top: 1px solid var(--line);
+    background: var(--bg-canvas);
+  }
+}
+html .workspace .main-footer .workflow-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+html .workspace .main-footer .workflow-strip.workflow-status { flex: none; width: auto; justify-content: flex-start; padding: 0; border: 0; background: none; }
+html .workspace .main-footer .workflow-status .wf-step {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 4px;
+  width: auto;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink-faint);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+html .workspace .main-footer .workflow-status .wf-step + .wf-step::before { content: "·"; margin: 0 8px; color: var(--line-strong); }
+html .workspace .main-footer .workflow-status small { font-size: inherit; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+html .workspace .main-footer .workflow-status .is-done small { color: var(--ok); }
+html .mach .main-footer :is(.footer-legacy-meta,.studio-q-count,.studio-word-count),
+html .mach .main-footer .studio-page-controls > .footer-sep {display:none;}
+html[data-theme="dark"].ui-sua .workspace .main-footer {background:var(--bg-canvas);border-top-color:var(--line-soft);}
