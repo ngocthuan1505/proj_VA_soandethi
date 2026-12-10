@@ -25,7 +25,7 @@ Cập nhật: 04/11/2026. Thuận chia hai chat trong cùng dự án: một bên
 - Thiết kế/slide mô tả đích đến; code và test mới chứng minh đã triển khai. Không viết báo cáo rằng tính năng đã chuyển Python, chạy AI thật hoặc đạt số đo nếu chưa có bằng chứng.
 - Giữ ID/phiên bản/phạm vi sửa, công thức và rich document. Đề xuất AI phải được xác nhận trước khi lưu. Không gộp trạng thái kiểm tra hệ thống, duyệt câu của giáo viên và trạng thái cả đề.
 - Nhóm 3 UI + 5 backend, Thuận là BE-1; chưa biết đủ username thì không tự gán danh tính. [Phân vai](../team/ROLES.md). Nhóm 8 người cần lưu xác nhận của giảng viên theo đề bài, không tự bỏ thành viên.
-- Chỉ Thuận thao tác GreenNode. Không đưa khóa, server URL thật, tài liệu giáo viên hoặc toàn bộ hội thoại vào GitHub. Repo giữ Private.
+- Chỉ Thuận thao tác GreenNode. Không đưa khóa, server URL thật, tài liệu giáo viên hoặc toàn bộ hội thoại vào GitHub. Repo được phép để Public theo quy tắc dữ liệu trong [AGENTS.md](../../AGENTS.md).
 - Thay đổi ảnh hưởng cả hai mảng: ghi tác động trong bản bàn giao, dẫn issue/PR; khi chưa thống nhất thì ghi rõ đang đề xuất, không tự sửa slide hoặc schema/code để che khác biệt.
 
 ## Tránh mất thay đổi khi hai chat cùng làm
