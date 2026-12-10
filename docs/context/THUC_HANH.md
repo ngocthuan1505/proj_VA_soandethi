@@ -1,5 +1,28 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 10/12/2026 — Đối chiếu nền sạch 9062793: chưa nghiệm thu toàn bộ
+
+- Tạo detached worktree `D:/GITHUB/va-nen-9062793` đúng commit 9062793, working tree sạch; `npm ci` đạt (98 packages). Dùng npm-cli đi kèm Visual Studio và cùng Python QA với bản gộp; không sửa mã nền.
+- Log hồi quy bản gộp có 664 test: 647 đạt, 17 lỗi. Không coi log nền cũ là đối chứng sạch. Lượt npm test nền sạch đã khởi động nhưng dừng trước tổng kết để tránh chạy chồng với đối chiếu từng file; chưa có số tổng nền sạch.
+- Chạy riêng theo cặp: qa-round1 đỏ trên cả hai bản nhưng khác điểm dừng (nền sai điểm câu 0.25/0.4, bản gộp timeout khi lưu Ma trận), chưa phân loại dứt khoát; qa-round2 đỏ trên cả hai ở panel kiểm tra xuất đã ẩn; qa-round3 đỏ trên cả hai ở nhãn SGK. qa-round4 nền sạch tái hiện đúng timeout parse-old của bản gộp tại luồng nhập tài liệu, xác nhận lỗi có sẵn; lượt chạy lại toàn file bản gộp chưa kết thúc và đã dừng.
+- Chưa đối chiếu sạch các file đỏ còn lại, đặc biệt Round7; chưa phân loại đầy đủ đỏ sẵn/chập chờn/do gộp. Không tuyên bố hoàn tất hoặc CI xanh, không tăng timeout hay sửa backend/NotebookLM.
+- Xác nhận lại diff backend trống; chuỗi editing-bar và hàm menu() giống hệt 9062793. Các thay đổi test lối vào menu và bản vá MutationObserver từ lượt trước vẫn chưa commit, được giữ nguyên. Bản bàn giao/log/script phụ không đưa vào commit.
+- Theo điều kiện dừng khi kiểm chứng thất bại, đã dừng tiến trình đối chiếu. Không push/reset; nhánh dự phòng nguyên vẹn. Muốn quay lui cần bảo toàn patch working tree trước, không chuyển nhánh khi chưa xử lý thay đổi chưa commit.
+
+### 10/12/2026 — Đã gộp ba phần UI từ sua-ui, chờ tổng kết hồi quy toàn trang
+
+- Các commit chọn lọc: 6a78800 (bot AI/header), 12c3cc9 (thanh tài liệu/mục lục hai dòng), bc32366 (footer trạng thái/menu). Không merge/cherry-pick cả nhánh, không push. Điểm dự phòng ui/gop-tu-sua-ui giữ 9062793.
+- Kiểm chứng theo bước: 17/17, 11/11, 9/9 đạt. Ca ZIP timeout trước đây đã đạt khi chạy riêng/tuần tự sau khi hết tải test chồng nhau; không đổi timeout hoặc sửa backend.
+- Test tổng hợp đã kiểm Sáng/Tối, 1600/1280/1100/390px, bot mở/đóng và nằm trong khung nhìn, không che ghi chú, đủ năm menu và gỡ ui-sua khi về home. Đã xem ảnh giao diện Sáng/Tối.
+- Đối chiếu mã: thanh công cụ và menu() giữ nguyên; backend/NotebookLM/home không đổi. Hồi quy toàn trang đang chạy, chưa tuyên bố toàn CI xanh. Bản bàn giao BAN_GIAO_GOP_UI.md ghi log, giới hạn và việc còn lại; mục dừng Bước 1 bên dưới là lịch sử đã được xử lý tiếp.
+
+### 10/12/2026 — Gộp chọn lọc UI từ sua-ui: chưa nghiệm thu Bước 1
+
+- Đã xác nhận bốn ref nhánh đích/dự phòng local và origin cùng nền 9062793; làm trên codex/tich-hop-notebooklm-main, không push.
+- Commit 0359646 cập nhật các test lỗi thời theo hộp xuất đề/công thức hiện tại; kiểm thử QA-R1/11 chạy lại đạt 5/5, ca kiểm đếm CSS đạt 1/1.
+- Nút bot AI và lối vào menu Xuất đề/Chia mã đề đang sửa trong working tree, chưa commit. Test Bước 1 đạt 19/21; chạy lại tuần tự hai bộ lỗi đạt 10/11, còn ca ZIP chờ phản hồi POST /api/variants/export-pack quá 30 giây (exam-shuffle.test.mjs:409).
+- Dừng theo điều kiện người dùng khi kiểm thử thất bại; chưa gộp thanh tài liệu/footer, chưa xác nhận nguyên nhân ZIP. Diff backend trống. Chi tiết và log tại BAN_GIAO_GOP_UI.md. Không dùng trạng thái này làm bằng chứng tính năng đã nghiệm thu.
+
 ### 10/12/2026 — Rà soát đối kháng & Cứng hóa toàn diện Ma trận, Chia mã đề, Mục lục và Xuất PDF/Word (`codex/tich-hop-notebooklm-main`)
 
 - **Phạm vi rà soát & khắc phục (10 lỗi thực tế phát hiện qua rà soát đối kháng toàn diff + kiểm thử màn hình `1280×720`/`1024×700`):**
