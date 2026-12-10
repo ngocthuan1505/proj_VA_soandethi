@@ -845,6 +845,7 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
     subject: opts.subject ?? exam.subject ?? null,
     grade: opts.grade ?? exam.grade ?? null,
     durationMinutes: opts.durationMinutes ?? exam.minutes ?? null,
+    timePreset: opts.timePreset ?? exam.aiTimePreset ?? undefined,
     expectedRevision: exam.revision ?? null,
     sourceIds: opts.sourceIds ?? (exam.assistantSources || []),
     sources: attachedSources,

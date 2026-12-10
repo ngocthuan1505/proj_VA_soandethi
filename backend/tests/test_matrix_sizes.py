@@ -366,7 +366,7 @@ def test_workshop_matrix_generation_and_targeted_repair(workspace, tmp_path, cou
         if count == 50:
             run = app.state.store.get("matrix-agent-result:" + created["jobId"])["value"]
             assert run["modelCalls"] == 3 * len(generation_batches) > 30
-            assert run["budget"]["timeoutSeconds"] > 900
+            assert run["budget"]["timeoutSeconds"] == 900
             saved[0]["stemDoc"] = {
                 "type": "doc",
                 "content": [{"type": "paragraph", "content": [{"type": "text", "text": "a²"}]}],

@@ -15,7 +15,7 @@ import {
   initWorkbench,
   streamAssistantChat,
 } from '../workbench.js';
-import {streamAutoCreateExam, streamProposalEvents} from '../matrix-synthesis.js';
+import {runAutoCreateExam, streamAutoCreateExam, streamProposalEvents} from '../matrix-synthesis.js';
 import {applyStudioArtifactToExam, resetStudioStateForTest} from '../studio-panel.js';
 import {blank} from '../core.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
@@ -48,6 +48,23 @@ function makeSseResponse(chunks, {onCancel, errorAfterFirstRead} = {}) {
     getCancelCount: () => cancelCalls,
   };
 }
+
+test('Tạo đề gửi chế độ thời gian trong yêu cầu, không phụ thuộc lần lưu cấu hình nền', async () => {
+  for (const preset of ['fast', 'standard', 'deep', 'extended']) {
+    const exam = {id: 'time-preset-exam', aiTimePreset: preset, docs: [], assistantSources: []};
+    let sent;
+    const result = await runAutoCreateExam({exam: () => exam}, 'Soạn đề Toán', {
+      requireApproval: true,
+      fetchImpl: async (_url, options) => {
+        sent = JSON.parse(options.body);
+        return makeSseResponse(['event: complete\ndata: {"questions":[]}\n\n']);
+      },
+    });
+    assert.equal(sent.timePreset, preset);
+    assert.equal(result.awaitingApproval, true);
+    assert.equal(exam.questions, undefined);
+  }
+});
 
 function makeFakeElement(initialValue = '') {
   const el = {

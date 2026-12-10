@@ -1,5 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 11/12/2026 — Giữ đúng ngân sách sinh đề và giảm nghẽn backend
+
+- Định vị bằng graphify-out/GRAPH_REPORT.md và graph.json dựng từ aa0e16d, sau đó đối chiếu mã nguồn. Không sửa các đầu ra graph.
+- matrix_run_policy không tự kéo dài timeout của ma trận nhiều câu nữa. Giữ ngân sách thời gian đã chọn (Nhanh 120 giây, Chuẩn 300, Kỹ 1200, Sâu 3600, hoặc thời gian tùy chỉnh); vẫn cấp số lượt cần cho kiểm chứng và sửa câu. Kiểm thử ma trận 50 câu đổi kỳ vọng tự tăng quá 900 giây thành giữ đúng 900 giây; giữ nguyên assertion về sinh đủ câu, sửa đúng câu và dữ liệu.
+- Luồng tự động tạo đề gửi timePreset trong chính yêu cầu, thay vì chỉ dựa vào lần lưu /api/config chạy nền. Backend chốt chính sách cho lượt chạy và dùng cùng preset cho ngân sách, lập kế hoạch và router; không sửa cấu hình dùng chung khi nhận yêu cầu. Client cũ không gửi trường này vẫn dùng cấu hình hiện có.
+- /api/save-export chuyển kiểm tra tiền xuất sang luồng nền có semaphore xuất hiện có. Giữ nguyên chặn 409 và xác nhận bản nháp; bước kiểm tra không giữ vòng lặp xử lý các yêu cầu khác. Test dùng tác vụ kiểm tra bị chặn chủ động để xác minh vòng lặp vẫn chạy, không đo bằng độ trễ ngẫu nhiên.
+- Kiểm chứng: pytest toàn backend đạt 2195, bỏ qua 5, thêm 3 subtest đạt (518,83 giây). Vì thay đổi truyền preset được hoàn thiện trong khi lượt toàn bộ đang chạy, đã chạy lại toàn bộ 14 file liên quan auto-create trên bản cuối: 188/188 đạt. Nhóm hồi quy ma trận/router/preflight đạt 171; JS đơn vị chat/SSE/preset đạt 6/6; kiểm tra nhóm 14/14 và check-team đạt. Ruff toàn backend, format 262 file, ty src và node --check matrix-synthesis.js đạt. Còn một cảnh báo thư viện Starlette/httpx cũ, không có test lỗi. Log latency-full-python.log, latency-final-request-suite.log và latency-regression.log ở thư mục OneDrive của phiên; không commit log. Không chạy lại toàn bộ npm test hoặc kiểm tra thủ công mọi màn hình trong đợt này.
+- Chưa đo bằng dịch vụ AI thật hoặc dữ liệu người dùng. Thời gian chọn là ngân sách AI, không bảo đảm mọi đề đều hoàn tất đủ câu trong mốc đó; kiểm chứng/duyệt giáo viên và cơ chế hủy vẫn giữ nguyên. Không khẳng định đã loại bỏ mọi nguy cơ crash hoặc đo toàn bộ trang web. Chưa push.
+
 ### 11/12/2026 — Hoàn tất sửa các lỗi đã tái hiện sau gộp UI
 
 Mục này là kết quả mới nhất, thay thế các trạng thái đang chạy bên dưới. UI đã gộp ở 3300cb2 nên không gộp lại sua-ui.
