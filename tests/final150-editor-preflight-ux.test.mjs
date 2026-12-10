@@ -555,7 +555,8 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // Khung kiểm tra đã bỏ khỏi UI xuất; dữ liệu kiểm tra vẫn có cho luồng xuất.
-    await page.click('header.top [data-action="export"]');
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset.preflightLoaded === 'true');
     assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
     assert.equal(await page.locator('#export-preflight-panel [data-action="preflight-jump-question"]').count(), 0);

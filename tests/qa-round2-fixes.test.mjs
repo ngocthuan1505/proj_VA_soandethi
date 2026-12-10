@@ -431,7 +431,8 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     assert.equal(activeIsEditor, true, 'Bấm Sửa lời giải phải đặt focus ngay vào .solution-short-pane .ProseMirror');
     await page.locator('.solution-short-pane [data-action="close-solution-edit"]').first().click();
 
-    await page.locator('header [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset?.preflightLoaded === 'true');
     const preflightPill = await page.locator('#export-preflight-panel .pill').innerText();
     assert.ok(!preflightPill.includes('Cần rà soát ngắt trang / OCR trước khi in'), `Preflight GV bật cờ ngắt trang giả: ${preflightPill}`);
@@ -588,7 +589,8 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
       await page.keyboard.press('Escape');
     }
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
-    await page.locator('[data-action="export"]').first().click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#export-preflight-panel').waitFor();
     assert.equal(await page.locator('#dialog [data-dialog-feedback]').count(), 0, 'Phải dọn [data-dialog-feedback] cũ khi mở modal mới');
     await page.keyboard.press('Escape');

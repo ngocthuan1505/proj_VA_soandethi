@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
+import {blank} from '../core.js';
 
 test('Gộp UI chọn lọc: bot, mục lục, footer và menu giữ chức năng ở các kích thước',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mach-selective-ui-'));
@@ -22,6 +23,8 @@ test('Gộp UI chọn lọc: bot, mục lục, footer và menu giữ chức năn
     const bot=page.locator('header.top .ai-button');await bot.click();
     await page.waitForFunction(()=>!document.querySelector('.workspace').classList.contains('chat-hidden'));
     assert.equal(await bot.locator('.ai-bot').isVisible(),true);
+    const box=await bot.boundingBox();
+    assert.ok(box.x>=0&&box.x+box.width<=width&&box.y+box.height<=900,'Bot phải nằm trong khung nhìn');
     await bot.click();await page.waitForFunction(()=>document.querySelector('.workspace').classList.contains('chat-hidden'));
     assert.match(await page.locator('.sidebar-title').innerText(),/Cấu trúc tài liệu/);
     assert.ok(await page.locator('.sidebar-chip').count()>=2);
@@ -32,15 +35,35 @@ test('Gộp UI chọn lọc: bot, mục lục, footer và menu giữ chức năn
    }
    assert.equal(await page.locator('header.top .header-export-btn,header.top .header-variant-btn').count(),0);
    assert.equal(await page.locator('.editor-toolbar [data-action="print-exam"]').count(),1);
+   if(process.env.EXAMAKER_CAPTURE_UI&&width===1600)await page.screenshot({path:path.join(process.env.EXAMAKER_CAPTURE_UI,`ui-merged-${theme}.png`)});
   }
   await page.setViewportSize({width:1600,height:900});
+  await page.locator('.sidebar [data-notebook-tab]').click();
+  await page.locator('[data-note-new]').click();
+  await page.locator('.notebook-note').waitFor();
+  const note=await page.locator('.notebook-note').boundingBox(),bot=await page.locator('header.top .ai-button').boundingBox();
+  const sidebar=await page.locator('.sidebar').boundingBox();
+  assert.ok(Math.abs(note.width-sidebar.width)<1&&Math.abs(note.height-sidebar.height)<1,'Ghi chú giữ kích thước đối xứng cột tài liệu');
+  assert.ok(bot.x>=note.x+note.width||bot.x+bot.width<=note.x||bot.y>=note.y+note.height||bot.y+bot.height<=note.y,'Bot không che ghi chú');
+  await page.locator('[data-note-close]').click();
   for(const name of ['file','edit','view','insert','tools']){
    await page.locator(`header.top [data-action="menu"][data-menu="${name}"]`).click();
    assert.ok(await page.locator('.document-menu .menu-item').count()>0);
    await page.keyboard.press('Escape');
   }
+  const empty=blank('Toán');
+  const saved=await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{version:1,current:empty.id,exams:[empty],prefs:[]}})});
+  assert.equal(saved.status,200);
+  await page.reload();await page.locator('.main-footer .workflow-status').waitFor();
+  assert.match(await page.locator('.main-footer .workflow-status').innerText(),/Đề trống/);
+  assert.match(await page.locator('.sidebar-chips').innerText(),/0 câu/);
   await page.goto(base+'/#home');await page.waitForFunction(()=>!document.querySelector('.workspace'));
   await page.waitForFunction(()=>!document.documentElement.classList.contains('ui-sua'));
+  await page.goto(base+'/#teaching-tools');
+  await page.reload();
+  await page.locator('.tm-library').waitFor();
+  assert.match(await page.locator('.tm-library').innerText(),/[Mm]a trận/);
+  assert.equal(await page.locator('html.ui-sua').count(),0);
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();await stop();await fs.rm(dir,{recursive:true,force:true});}
 });

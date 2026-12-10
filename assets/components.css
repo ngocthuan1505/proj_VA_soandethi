@@ -342,6 +342,12 @@ header.top .ai-button .ai-bot { display: none; }
   /* Ghi chú nổi chừa chỗ cho bot */
   html.ui-sua .workspace .notebook-note { right: 96px; }
 }
+@media screen and (min-width:1280px) {
+  html.ui-sua .workspace > .notebook-note { right: auto; margin: 12px 12px 12px 0; }
+  html.ui-sua:has(.workspace > .notebook-note) header.top .header-actions .ai-button {
+    right: calc(var(--workspace-panel-width) + 18px);
+  }
+}
 @keyframes ai-bot-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes ai-bot-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
 @keyframes ai-bot-glow { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }

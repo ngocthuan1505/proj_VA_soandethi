@@ -772,7 +772,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     await page.locator('.paper').waitFor({state: 'visible', timeout: 5000});
 
     // 3. Kiểm tra đầu ra theo vai trò nhận đề: Học sinh HTML (0 đáp án/lời giải), Giáo viên HTML, OMR, ZIP mã đề
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
     await page.locator('#export-variants [data-action="variant-select-all"]').click();

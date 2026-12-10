@@ -381,7 +381,8 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.equal(await page.evaluate(() => Boolean(window.__xss1)), false);
 
     // W5 export .tex button calls POST /api/export/latex & downloads real .tex
-    await page.locator('.header-actions [data-action="export"], .editing-bar [data-action="export"]').first().click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] [data-action="export-latex"]').first().waitFor({state: 'visible'});
     const [download] = await Promise.all([
       page.waitForEvent('download'),

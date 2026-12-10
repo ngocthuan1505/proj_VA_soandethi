@@ -162,7 +162,7 @@ function start() {
         else enhanceWithin(node);
       }
     }
-    if (needsCompact || records.some(r=>r.removedNodes?.length || [...r.addedNodes].some(n=>n.matches?.('.workspace,.main,.assistant') || n.querySelector?.('.workspace,.paper')))) scheduleCompact();
+    if (needsCompact || records.some(r=>[...(r.removedNodes || []),...(r.addedNodes || [])].some(n=>n.matches?.('.workspace,.main,.assistant,.paper') || n.querySelector?.('.workspace,.paper')))) scheduleCompact();
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
 }
 

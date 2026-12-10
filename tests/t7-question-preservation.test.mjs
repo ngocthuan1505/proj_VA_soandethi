@@ -667,7 +667,8 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     assert.equal(await page.locator('#page-jump').evaluate((input) => Boolean(input.closest('.main-footer'))), true);
     await page.locator('#page-jump').click();
     assert.equal(await page.locator('#page-jump').evaluate((input) => input === document.activeElement), true);
-    await page.locator('header [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor();
     assert.match(await page.locator('#export-preflight-panel').textContent(), /Dự kiến Letter ngang/);
     await page.keyboard.press('Escape');
