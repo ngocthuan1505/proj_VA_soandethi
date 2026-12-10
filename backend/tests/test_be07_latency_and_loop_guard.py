@@ -166,6 +166,10 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
                             ],
                             "answer": 0,
                             "explanation": f"{ord_num} + 1 = {ord_num + 1}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": pts}],
                         }
                     )
@@ -181,6 +185,10 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
                             ],
                             "truthValues": [True, False, True, False],
                             "explanation": "Thay x trực tiếp.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": pts}],
                         }
                     )
@@ -191,6 +199,10 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
                             "options": [],
                             "answerText": str(2 * ord_num),
                             "explanation": f"2 * {ord_num} = {2 * ord_num}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": pts}],
                         }
                     )
@@ -201,6 +213,10 @@ def test_be07_auto_create_phase_timings_and_ceilings_for_2_5_22_questions(
                             "options": [],
                             "answer": None,
                             "explanation": "x = 5.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Giải đúng x = 5.", "points": pts}],
                         }
                     )
@@ -381,6 +397,10 @@ def test_be07_partial_batch_keeps_only_questions_from_generator(tmp_path, failur
                                 ],
                                 "answer": 0,
                                 "explanation": "Tính trực tiếp.",
+                                "solutionSteps": [
+                                    "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                    "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                ],
                                 "rubric": [{"text": "Đúng", "points": s["points"]}],
                             }
                             for s in payload["slots"]
@@ -480,6 +500,10 @@ def test_be07_call_limit_stops_cleanly_between_batches(tmp_path):
                             ],
                             "answer": 0,
                             "explanation": "Cộng trực tiếp.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": s["points"]}],
                         }
                         for s in payload["slots"]
@@ -569,6 +593,10 @@ def test_be07_matrix_agent_per_batch_call_cap_and_loop_guard_preserve_batches() 
                                             ],
                                             "answer": 0,
                                             "explanation": f"{i + 1} + 1 = {i + 2}.",
+                                            "solutionSteps": [
+                                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                            ],
                                             "evidenceIds": [],
                                         }
                                         for i in range(slot_count)
@@ -594,6 +622,10 @@ def test_be07_matrix_agent_per_batch_call_cap_and_loop_guard_preserve_batches() 
                                         "options": ["Trùng", "Trùng", "C", "D"],
                                         "answer": 0,
                                         "explanation": "Lỗi trùng phương án.",
+                                        "solutionSteps": [
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                        ],
                                         "evidenceIds": [],
                                     }
                                     for i in range(slot_count)

@@ -445,8 +445,8 @@ def workspace_page_sources(
             readable = {
                 p.get("number")
                 for p in pages
-                if isinstance(p.get("text"), str)
-                and p["text"].strip()
+                if isinstance(text := p.get("text"), str)
+                and text.strip()
                 and not p.get("needsOCR")
                 and not p.get("needsReview")
             }

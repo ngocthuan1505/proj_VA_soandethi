@@ -425,6 +425,10 @@ def test_be06_same_family_fallback_flag_and_mismatch_in_issue_report(tmp_path) -
                             ],
                             "answer": 0,
                             "explanation": f"1 + {ord_num} = {1 + ord_num}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": pts}],
                         }
                     )
@@ -435,6 +439,10 @@ def test_be06_same_family_fallback_flag_and_mismatch_in_issue_report(tmp_path) -
                             "options": [],
                             "answerText": "3",  # cố ý lưu sai để tạo mismatch
                             "explanation": "Ghi nhầm 3.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": pts}],
                         }
                     )
@@ -445,6 +453,10 @@ def test_be06_same_family_fallback_flag_and_mismatch_in_issue_report(tmp_path) -
                             "options": ["y(1)=1", "y(0)=2", "y(2)=2", "y(3)=9"],
                             "truthValues": [True, False, True, False],
                             "explanation": "Thay trực tiếp.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": pts}],
                         }
                     )
@@ -455,6 +467,10 @@ def test_be06_same_family_fallback_flag_and_mismatch_in_issue_report(tmp_path) -
                             "options": [],
                             "answer": None,
                             "explanation": "x = 2.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Giải đúng", "points": pts}],
                         }
                     )
@@ -738,6 +754,10 @@ def test_be06_workspace_check_and_matrix_agent_preserve_per_question_cross_famil
                                             ],
                                             "answer": 0,
                                             "explanation": "Hệ số góc a = 2 > 0 nên hàm đồng biến.",
+                                            "solutionSteps": [
+                                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                            ],
                                             "evidenceIds": [],
                                         }
                                     ]

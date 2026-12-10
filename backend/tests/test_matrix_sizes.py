@@ -48,6 +48,10 @@ def test_changed_matrix_size_repairs_previews_and_saves_exact_count(workspace, t
                                         "options": ["Mai", "Nam", "Hà", "Lan"],
                                         "answer": 1 if attempts == 1 else 0,
                                         "explanation": "Mai mở cửa thư viện.",
+                                        "solutionSteps": [
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                        ],
                                         "evidenceIds": [0],
                                     }
                                     for i in range(count)
@@ -213,6 +217,10 @@ def test_workshop_matrix_generation_and_targeted_repair(workspace, tmp_path, cou
                     "options": options,
                     "answer": answer if mixed else 0,
                     "explanation": "Giải từng bước theo dữ kiện.",
+                    "solutionSteps": [
+                        "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                        "Đối chiếu dữ kiện, tính toán và kết luận.",
+                    ],
                     "evidenceIds": [],
                 }
                 if mixed:

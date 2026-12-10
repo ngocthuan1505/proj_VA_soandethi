@@ -5,6 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {revealExportControl} from './export-controls.mjs';
 import JSZip from 'jszip';
 import {chromium} from 'playwright-core';
 
@@ -783,6 +784,7 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     // 3a. Xuất Bản học sinh HTML (xác nhận bản nháp nếu được hỏi)
     const triggerExportWithDraftConfirm = async (selector) => {
+      await revealExportControl(page, selector);
       await page.locator(selector).click();
       await page.waitForFunction(
         () =>

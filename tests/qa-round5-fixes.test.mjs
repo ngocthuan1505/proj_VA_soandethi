@@ -1,6 +1,7 @@
 // Kiểm tra nội dung mã, không phụ thuộc khoảng trắng do formatter.
 const hasSource = (source, fragment) => source.replace(/\s+/g, '').includes(fragment.replace(/\s+/g, ''));
 import test from 'node:test';
+import {revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -314,6 +315,7 @@ test('Round 5 E2E (Chrome + FastAPI): nhóm passageId, OMR kèm variant, chặn 
 
     await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
+    await revealExportControl(page, '#dialog [data-action="backup-local"]');
     await page.locator('#dialog[open] [data-action="backup-local"]').waitFor();
     const [backupDownload] = await Promise.all([
       page.waitForEvent('download'),

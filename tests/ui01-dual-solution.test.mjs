@@ -5,6 +5,7 @@ import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {openExportWithPreflight} from './export-controls.mjs';
 import {fileURLToPath} from 'node:url';
 
 import {dependency, chromePath} from '../runtime.mjs';
@@ -451,10 +452,10 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Kiểm tra Lỗi 45 preflight không gắn nhầm nhãn OCR khi chỉ có cảnh báo kiểm độc lập
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
-    await page.locator('.document-menu [data-action="export"]').click();
-    await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor({state: 'visible'});
-    const preflightText = await page.locator('#export-preflight-panel').innerText();
+    const preflightReport = await openExportWithPreflight(page);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(),false);
+    assert.equal(preflightReport.ocrReviewItems?.length || 0,0);
+    const preflightText = JSON.stringify(preflightReport.warnings || []);
     assert.ok(!preflightText.includes('Cần rà soát ngắt trang / OCR trước khi in'), `Preflight gắn sai nhãn OCR: ${preflightText}`);
     assert.match(preflightText, /đối chiếu|căn cứ/i);
     await page.locator('#dialog [data-action="close"]').first().click();

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {openExportWithPreflight,revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -431,15 +432,15 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     assert.equal(activeIsEditor, true, 'Bấm Sửa lời giải phải đặt focus ngay vào .solution-short-pane .ProseMirror');
     await page.locator('.solution-short-pane [data-action="close-solution-edit"]').first().click();
 
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
-    await page.locator('.document-menu [data-action="export"]').click();
-    await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset?.preflightLoaded === 'true');
-    const preflightPill = await page.locator('#export-preflight-panel .pill').innerText();
+    const report = await openExportWithPreflight(page);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
+    const preflightPill = JSON.stringify(report.warnings || []);
     assert.ok(!preflightPill.includes('Cần rà soát ngắt trang / OCR trước khi in'), `Preflight GV bật cờ ngắt trang giả: ${preflightPill}`);
 
     // Bấm đúp nút backup-local chỉ tải 1 tệp
     const downloads = [];
     page.on('download', (d) => downloads.push(d.suggestedFilename()));
+    await revealExportControl(page, '#dialog [data-action="backup-local"]');
     await Promise.all([
       page.waitForEvent('download', { timeout: 8000 }),
       page.locator('#dialog [data-action="backup-local"]').dblclick(),
@@ -591,7 +592,8 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
     await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
-    await page.locator('#export-preflight-panel').waitFor();
+    await page.locator('#export-preflight-panel').waitFor({state:'attached'});
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(),false);
     assert.equal(await page.locator('#dialog [data-dialog-feedback]').count(), 0, 'Phải dọn [data-dialog-feedback] cũ khi mở modal mới');
     await page.keyboard.press('Escape');
     if (await page.evaluate(() => Boolean(document.querySelector('#dialog')?.open))) {

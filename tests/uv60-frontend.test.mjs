@@ -134,7 +134,7 @@ test('UV60 BUG-P2-02 & P2-04 CSS: save-warning nổi trên footer, responsive mo
   assert.match(layoutCss, /\.wf-mode-pill\s*\{[^}]*display:\s*inline-flex/);
   assert.match(layoutCss, /\.menubar\s*\{[^}]*display:\s*flex;[^}]*overflow-x:\s*auto/);
   assert.match(paperCss, /\.q-status\.review,\s*\.q-status\.is-stale-source\s*\{[^}]*display:\s*inline-flex/);
-  assert.ok(!html.includes('studio.css') && !hasSource(layoutCss, '.menubar button:nth-child(n+5){display:none}'));
+  assert.ok(!/href=["'](?:\.\/)?studio\.css["']/.test(html) && !hasSource(layoutCss, '.menubar button:nth-child(n+5){display:none}'));
 });
 
 test('UV60 BUG-P2-05: Quy tắc phạm vi Toán 9 không rò sang Ngữ văn 7C và blank() kế thừa teacherProfile', () => {

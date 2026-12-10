@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -244,6 +245,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
 
     await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
+    await revealExportControl(page, '#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]');
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').click();
     const confirmDraftBtn = page.locator('#dialog [data-action="export-file"][data-confirmed="true"]');

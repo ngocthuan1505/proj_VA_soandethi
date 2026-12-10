@@ -802,6 +802,10 @@ def test_mixed_and_matrix_batches_capacity_and_decode_answer() -> None:
             "options": ("A", "B", "C", "D"),
             "answer": 0,
             "explanation": "Giải thích chi tiết cho đáp án đúng.",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
             "evidenceIds": (0,),
         }
         for i in range(max_items)
@@ -812,6 +816,10 @@ def test_mixed_and_matrix_batches_capacity_and_decode_answer() -> None:
             "options": ("A", "B", "C", "D"),
             "answer": "0",
             "explanation": "Giải thích chi tiết cho đáp án đúng.",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
             "rubric": ({"text": "Chọn đúng đáp án.", "points": 0.25},),
             "evidenceIds": (0,),
         }

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {openExportWithPreflight} from './export-controls.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -667,10 +668,9 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     assert.equal(await page.locator('#page-jump').evaluate((input) => Boolean(input.closest('.main-footer'))), true);
     await page.locator('#page-jump').click();
     assert.equal(await page.locator('#page-jump').evaluate((input) => input === document.activeElement), true);
-    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
-    await page.locator('.document-menu [data-action="export"]').click();
-    await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor();
-    assert.match(await page.locator('#export-preflight-panel').textContent(), /Dự kiến Letter ngang/);
+    const preflightReport = await openExportWithPreflight(page);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(),false);
+    assert.match(preflightReport.pageBreakAlignment.paperLabel, /Letter ngang/);
     await page.keyboard.press('Escape');
     await page.locator('#dialog').waitFor({state: 'hidden'});
 
