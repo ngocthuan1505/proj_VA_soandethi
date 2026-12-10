@@ -1,5 +1,20 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 10/12/2026 — Hoàn tất đối chiếu 17 file đỏ của đợt gộp UI
+
+Mục này thay thế các trạng thái dừng/chưa đối chiếu bên dưới; không phải xác nhận toàn bộ CI xanh.
+
+- Đã chạy riêng tuần tự đủ 17 file đỏ trên detached worktree sạch `D:/GITHUB/va-nen-9062793` và bản gộp, cùng Python QA. Mỗi bản có 75 test: 58 đạt, 17 lỗi. Log `paired-results.json`, `paired-{baseline|merged}-*.log` nằm trong thư mục OneDrive chứa log; không commit log/worktree nền.
+- Lỗi có sẵn: Round2 (preflight ẩn), Round3 (nhãn SGK), Round4 (parse-old), Round5 (backup trong disclosure đóng), Round7 (save-export), t6 (HTML ẩn), t7/UI01 (preflight ẩn), UV60/UV64/Wave14 (assertion mã nguồn cũ), Wave9 (vị trí con trỏ Ma trận), Workshop2 (LaTeX trong disclosure đóng). Wave7 nền dùng selector toolbar đã mất từ trước; bản gộp đã đi qua menu rồi gặp HTML trong disclosure đóng. Không sửa các hành vi này trong phạm vi gộp UI.
+- Chưa kết luận nguyên nhân Round1: nền sai điểm 0.25/0.4, bản gộp timeout lưu Ma trận; có lượt trước đạt. Ca ZIP rich-image đỏ trên cả hai ở chờ phản hồi, nhưng từng đạt khi chạy riêng. Xếp nhóm cần điều tra/chập chờn, không khẳng định do gộp hoặc đã sửa.
+- Lỗi do gộp đã sửa: các test còn dùng nút Xuất đề/Chia mã đề trên header chuyển qua menu Tệp/Công cụ, giữ assertion dữ liệu. MutationObserver xử lý an toàn bản ghi attributes và chỉ đo lại bố cục khi thay đổi cấu trúc liên quan. Khung ghi chú giữ kích thước đối xứng cột trái; bot được đặt cạnh khung thay vì đẩy lệch ghi chú.
+- Kiểm tra cuối: test `ui-selective-merge` đạt ở Sáng/Tối, 1600/1280/1100/390px, bot mở/đóng, đề trống/có câu, ghi chú đối xứng và không bị bot che, đủ năm menu, không có pageerror, không giữ class ui-sua ở Home/trang công cụ Ma trận. `ui-merge-polish` sau bản sửa đi qua kiểm tra ghi chú rồi dừng ở `composer.height <= 48`, cùng lỗi nền sạch; không sửa ô chat ngoài phạm vi.
+- `editing-bar` và `menu()` giống nguyên văn 9062793. Diff backend, home.js, notebook-panel.js, matrix-chat.js, assets/notebook.css và assets/editor-polish.css trống; kiểm tra cú pháp và diff whitespace đạt. Fetch xác nhận hai remote đích/dự phòng vẫn ở 9062793.
+- Hồi quy toàn trang đã có 664 test: 647 đạt, 17 lỗi (trước bản sửa ghi chú cuối). Không dùng 75 test đối chiếu để thay cho số tổng toàn suite, không tuyên bố toàn CI xanh. `check-team` còn lỗi thiếu DOC_REPO_TRONG_5_PHUT.md, cũng thiếu ở nền.
+- Kiểm bổ sung sau bản sửa: `exam-shuffle`, FINAL04, Round1 và t9 đạt 22/26. FINAL04 đạt 8/8; Round1 vẫn timeout lưu Ma trận. Hai ca ZIP exam-shuffle và ca save-export t9 được chạy riêng lại trên nền sạch: lần lượt 8/10 và 3/4, tái hiện cùng endpoint/điểm chờ như bản gộp. Không sửa dịch vụ xuất, không tăng timeout. Log: `ui-final-menu-retry.log`, `ui-baseline-zip-retry.log`, `ui-baseline-t9-retry.log`.
+- Checklist cuối chạy lại đạt 1/1 (`ui-final-checklist.log`), có chờ đúng `.tm-library` của trang Ma trận thực tế. Các lượt thử trước dùng selector của hàm giao diện cũ không còn được gọi đã được sửa trong test, không sửa mã trang Ma trận. Không chạy lại toàn 664 test sau bản CSS cuối; kết luận nghiệm thu giới hạn ở phạm vi gộp và bằng chứng nêu trên.
+- Chưa push; không sửa nhánh dự phòng. Nếu cần quay lui: bảo toàn các commit/patch hiện tại rồi dùng nhánh ui/gop-tu-sua-ui tại 9062793, không tự reset --hard. Phần nghiên cứu chỉ dùng các bằng chứng đã nêu, không coi lỗi có sẵn là đã được khắc phục.
+
 ### 10/12/2026 — Đối chiếu nền sạch 9062793: chưa nghiệm thu toàn bộ
 
 - Tạo detached worktree `D:/GITHUB/va-nen-9062793` đúng commit 9062793, working tree sạch; `npm ci` đạt (98 packages). Dùng npm-cli đi kèm Visual Studio và cùng Python QA với bản gộp; không sửa mã nền.

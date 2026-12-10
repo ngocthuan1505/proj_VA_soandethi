@@ -320,7 +320,8 @@ test('E2E Browser: 8 hướng (4 góc thu phóng, 4 cạnh che hình), ăng-ten 
     assert.match(movedHtml, /rotate\(90deg\)/);
 
     // 7. Mở Chia mã đề để xác nhận ảnh đã cắt & xoay hiển thị đúng + xuất Word .ZIP 200 OK!
-    await page.locator('[data-action="open-variant-studio"]:visible').first().click();
+    await page.locator('header.top [data-action="menu"][data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="open-variant-studio"]').click();
     const studioDialog = page.locator('#variant-studio-dialog[open]');
     await studioDialog.waitFor({ timeout: 5000 });
     assert.ok((await studioDialog.locator('.vs-paper .rich-doc-figure img').count()) >= 1, 'Xem trước Chia mã đề phải hiển thị ảnh trong phương án');

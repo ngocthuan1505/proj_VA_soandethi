@@ -399,7 +399,8 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Mở Xuất đề: kiểm tra LaTeX, chọn đủ 10 câu (gồm Tự luận 1 đơn vị), gửi variant.sections, preview và tải ZIP + QR
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
 

@@ -451,7 +451,8 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Kiểm tra Lỗi 45 preflight không gắn nhầm nhãn OCR khi chỉ có cảnh báo kiểm độc lập
-    await page.locator('.header-actions [data-action="export"], .editing-bar [data-action="export"]').first().click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#export-preflight-panel[data-preflight-loaded="true"]').waitFor({state: 'visible'});
     const preflightText = await page.locator('#export-preflight-panel').innerText();
     assert.ok(!preflightText.includes('Cần rà soát ngắt trang / OCR trước khi in'), `Preflight gắn sai nhãn OCR: ${preflightText}`);
