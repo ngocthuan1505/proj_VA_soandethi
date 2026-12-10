@@ -59,3 +59,10 @@ Thêm phụ thuộc bằng `uv add`, thêm tool dev bằng `uv add --dev`, commi
 - BE-5: job/cancel/SSE, tích hợp pytest, CI và kiểm nghiệm lỗi.
 
 Luồng đối chiếu `npm run start:legacy` và các file `*.mjs` backend tại gốc là **legacy reference** để đọc hành vi và giữ demo trong quá trình chuyển đổi. Các kiểm tra cũ vẫn cần chạy để lập golden test; không dùng số lượng dòng Python hoặc đổi đuôi file để chứng minh đã đáp ứng quy định.
+
+
+### Giới hạn mỗi lần lưu kho đề
+
+PUT `/api/kv` với marker `X-Workspace-Write: state` mặc định nhận tối đa 512 MiB cho toàn bộ kho đề và lịch sử. Đặt biến môi trường `MACH_WORKSPACE_MAX_MB` trước khi khởi động backend để đổi mức này (32–1024 MiB; giá trị không phải số dùng mặc định 512). Ví dụ PowerShell: `$env:MACH_WORKSPACE_MAX_MB = '768'`. Áp dụng chung local/team, vẫn giữ kiểm Origin, kho riêng và If-Match. Đây là giới hạn mỗi request lưu, không phải dung lượng tổng của thư mục trên đĩa. Giới hạn tệp thông thường và khôi phục backup là các giới hạn riêng, không thay theo biến này.
+
+Bìa SGK dùng JPEG tĩnh lấy từ trang PDF đầu. Khi bổ sung PDF/danh mục, chạy `python scripts/tao-bia-sgk.py` từ gốc repo trong môi trường có `pypdfium2` và `Pillow`; không cần cài hai gói này thêm vào backend chỉ để hiển thị bìa có sẵn.

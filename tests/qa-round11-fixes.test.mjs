@@ -158,6 +158,7 @@ test('Round 11 Chrome + FastAPI: giãn dòng giữ căn giữa nhiều đoạn +
     // 3 & 4. Modal Xuất đề ở 1280x800: #export-header-department đủ rộng chứa placeholder & gói ZIP báo rõ chỉ gồm MCQ
     await page.locator('header.top [data-action="export"]:visible').first().click();
     await page.locator('#export-print-disclosure > summary').click();
+    await page.locator('#export-header-disclosure summary').click();
     await page.locator('#export-header-department').waitFor({state: 'visible'});
     const deptAudit = await page.evaluate(() => {
       const inp = document.getElementById('export-header-department');

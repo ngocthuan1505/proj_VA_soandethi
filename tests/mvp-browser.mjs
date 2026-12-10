@@ -211,7 +211,8 @@ try {
     await page.locator('aside.assistant.open').waitFor();
   }
   await qaControl({aiEnabled: false});
-  await page.locator('.outline-item[data-action="select"]').first().click();
+  await page.locator('.sidebar [data-tab="outline"]').click();
+  await page.locator('.side-content .outline-item[data-action="select"]').first().click();
   await page.locator('.menu-button[data-menu="tools"]').click();
   await page.locator('.document-menu [data-action="ai-check"]').click();
   await page.locator('#question-check-form').waitFor();
@@ -281,7 +282,8 @@ try {
   await page.locator('[data-ux-action="options"]').click();
   await page.locator('#ai-consent').check();
   await page.keyboard.press('Escape');
-  await page.locator('.outline-item[data-action="select"]').first().click();
+  await page.locator('.sidebar [data-tab="outline"]').click();
+  await page.locator('.side-content .outline-item[data-action="select"]').first().click();
   await page.locator('#chat-input').fill('Viết lại câu đang chọn cho rõ hơn');
   await page.locator('#chat-form button[type="submit"]').click();
   await page.locator('.proposal-card').waitFor({timeout: 20000});

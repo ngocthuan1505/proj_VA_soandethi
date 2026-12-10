@@ -221,6 +221,10 @@ def test_w1_gdpt2018_filter_blocks_outdated_math12_and_allows_custom_source(tmp_
                 "options": ["3", "4", "5", "7"],
                 "answer": 2,
                 "explanation": "Môđun của số phức là $\\sqrt{3^2+4^2}=5$.",
+                "solutionSteps": [
+                    "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                    "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+                ],
                 "rubric": [{"text": "Chọn đáp án đúng.", "pointsQ4": 40}],
                 "evidence": [],
             }
@@ -674,6 +678,10 @@ def test_w2_independent_check_attached_across_check_matrix_agent_and_auto_create
                                         "options": ["5", "4", "6", "7"],
                                         "answer": 0,
                                         "explanation": "Tổng 2 + 3 = 5.",
+                                        "solutionSteps": [
+                                            "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                                            "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+                                        ],
                                         "evidenceIds": [0],
                                     }
                                 ]
@@ -1092,6 +1100,10 @@ def test_w7_sse_matrix_topic_level_and_agy_router_compatibility(tmp_path):
                             "options": [f"A{idx}", f"B{idx}", f"C{idx}", f"D{idx}"],
                             "answer": 0,
                             "explanation": f"Giải #{idx}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+                            ],
                             "evidenceIds": [],
                         }
                     )
@@ -1102,6 +1114,10 @@ def test_w7_sse_matrix_topic_level_and_agy_router_compatibility(tmp_path):
                             "options": [],
                             "answer": str(idx),
                             "explanation": f"Giải dãy #{idx}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng", "points": slot_pts}],
                             "evidenceIds": [],
                         }

@@ -1,3 +1,5 @@
+// Kiểm tra nội dung mã, không phụ thuộc khoảng trắng do formatter.
+const hasSource = (source, fragment) => source.replace(/\s+/g, '').includes(fragment.replace(/\s+/g, ''));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -1757,21 +1759,21 @@ test('design: chuẩn hóa tìm lệnh tiếng Việt không dấu/NFD, chặn C
 
 test('studio.js giữ nguyên 4 chuỗi nguồn bắt buộc của uv60-frontend.test.mjs', () => {
   const src = readFileSync(resolve(ROOT, 'studio.js'), 'utf8');
-  assert.ok(src.includes('min="0.05" max="10" step="0.05"'));
-  assert.ok(src.includes('Math.abs(value*20-Math.round(value*20))>0.001'));
-  assert.ok(src.includes('reconcileEditorRich'));
-  assert.ok(src.includes('if(!countEl||!resultsEl)return;'));
+  assert.ok(hasSource(src, 'min="0.05" max="10" step="0.05"'));
+  assert.ok(hasSource(src, 'Math.abs(value*20-Math.round(value*20))>0.001'));
+  assert.ok(hasSource(src, 'reconcileEditorRich'));
+  assert.ok(hasSource(src, 'if(!countEl||!resultsEl)return;'));
 });
 
 test('pages.js giữ nguyên selector .paper input, .paper textarea, .paper select', () => {
   const src = readFileSync(resolve(ROOT, 'pages.js'), 'utf8');
-  assert.ok(src.includes('.paper input, .paper textarea, .paper select'));
+  assert.ok(hasSource(src, '.paper input, .paper textarea, .paper select'));
 });
 
 test('sketch-board.js giữ nguyên canvas 960x540 và margin=16 cho bài kiểm 48x48', () => {
   const src = readFileSync(resolve(ROOT, 'sketch-board.js'), 'utf8');
-  assert.ok(src.includes('width="960" height="540"'));
-  assert.ok(src.includes('margin=16'));
+  assert.ok(hasSource(src, 'width="960" height="540"'));
+  assert.ok(hasSource(src, 'margin=16'));
 });
 
 test('Không đưa từ cấm UI (PoC / MVP / Guardrail / giải mù chéo / M01–M11) vào 23 module', () => {
@@ -1845,7 +1847,7 @@ test('composer & formula-palette chuẩn hóa ký hiệu toán học Việt Nam 
 
 test('voice-input & command-palette giữ nguyên chuỗi CSS thiết kế gốc', () => {
   const voiceSrc = readFileSync(resolve(ROOT, 'voice-input.js'), 'utf8');
-  assert.ok(voiceSrc.includes('.voice-mic-btn {'));
+  assert.ok(hasSource(voiceSrc, '.voice-mic-btn {'));
   const paletteSrc = readFileSync(resolve(ROOT, 'assets/command-palette.js'), 'utf8');
-  assert.ok(paletteSrc.includes('.cmd-palette-panel {'));
+  assert.ok(hasSource(paletteSrc, '.cmd-palette-panel {'));
 });

@@ -121,6 +121,8 @@ function closePriorityPopover({ restoreFocus = false } = {}) {
 
 function describeElement(el) {
   if (!el) return 'Công cụ';
+  const menuLabel = el.dataset?.menuLabel?.trim();
+  if (menuLabel) return menuLabel;
   const aria = el.getAttribute('aria-label')?.trim();
   const title = el.getAttribute('title')?.trim();
   const text = el.textContent?.replace(/\s+/g, ' ').trim();
@@ -250,6 +252,7 @@ function buildPopoverItemsForNode(node) {
       });
       mirror.addEventListener('change', () => {
         ctrl.value = mirror.value;
+        closePriorityPopover();
         ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
@@ -345,8 +348,14 @@ function isHeaderProtected(el) {
   return false;
 }
 
+function isVerticalRail(header) {
+  const rail = header?.querySelector('.design-rail');
+  return !!rail && window.getComputedStyle(rail).position === 'fixed';
+}
+
 function getHeaderCandidates(header) {
-  const rail = header.querySelector('.design-rail');
+  const vertical = isVerticalRail(header);
+  const rail = vertical ? null : header.querySelector('.design-rail');
   const actions = header.querySelector('.header-actions');
   const orderedSelectors = [
     '.header-actions > button.header-new-btn',
@@ -367,6 +376,7 @@ function getHeaderCandidates(header) {
 
   const pushIfEligible = (el) => {
     if (!el || seen.has(el) || isHeaderProtected(el)) return;
+    if (vertical && el.closest('.design-rail')) return;
     if (el.hidden) return;
     const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
     if (style && (style.display === 'none' || style.visibility === 'hidden')) return;
@@ -473,8 +483,9 @@ function isHeaderOverflowing(header) {
     if (tRect.width < 52) return true;
   }
 
-  const rail = header.querySelector('.design-rail');
-  const railRect = getVisibleRect(rail);
+  // Bố cục 3 cột: thanh điều hướng đứng dọc (position: fixed) nên không chiếm chỗ trên hàng header.
+  const rail = isVerticalRail(header) ? null : header.querySelector('.design-rail');
+  const railRect = rail ? getVisibleRect(rail) : null;
   if (rail && railRect) {
     if (rail.scrollWidth > rail.clientWidth + 1) return true;
     if (railRect.right > vw - 1 || railRect.left < -0.5) return true;
@@ -521,13 +532,21 @@ function relayoutHeader(header) {
   const moreBtn = ensureHeaderMoreButton(header);
   if (!moreBtn) return;
 
-  // On mobile (<= 760px), CSS wraps header naturally; disable Priority+ hiding.
-  if ((window.innerWidth || 0) <= 760) {
-    moreBtn.hidden = true;
-    return;
-  }
-
+  // Header dùng các hàng cố định; Priority+ cũng giữ thanh điều hướng mobile vừa màn hình.
   moreBtn.hidden = true;
+
+  // Stage 0: nút ít dùng (đánh dấu data-header-overflow) luôn nằm trong menu ⋯
+  // để thanh đầu trang chỉ còn điều hướng chính, Xuất đề, Hỏi AI và tài khoản.
+  let hiddenCount = 0;
+  for (const el of header.querySelectorAll('[data-header-overflow]')) {
+    if (el.hidden || window.getComputedStyle(el).display === 'none') continue;
+    el.dataset.priorityHidden = 'header';
+    hiddenCount += 1;
+  }
+  if (hiddenCount) {
+    moreBtn.hidden = false;
+    setHeaderMoreCount(moreBtn, hiddenCount);
+  }
   if (!isHeaderOverflowing(header)) {
     return;
   }
@@ -545,11 +564,11 @@ function relayoutHeader(header) {
   }
 
   moreBtn.hidden = false;
-  setHeaderMoreCount(moreBtn, 1);
-  let hiddenCount = 0;
+  setHeaderMoreCount(moreBtn, Math.max(1, hiddenCount));
 
   for (const el of candidates) {
     if (!isHeaderOverflowing(header)) break;
+    if (el.dataset.priorityHidden) continue;
     el.dataset.priorityHidden = 'header';
     hiddenCount += 1;
     setHeaderMoreCount(moreBtn, hiddenCount);
@@ -580,7 +599,7 @@ function ensureToolbarMoreButton(toolbar) {
     btn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      const hiddenNodes = [...toolbar.querySelectorAll('[data-priority-hidden="toolbar"]')].filter(
+      const hiddenNodes = [...toolbar.querySelectorAll(':scope > [data-priority-hidden="toolbar"]')].filter(
         (el) => !el.classList.contains('toolbar-divider'),
       );
       openPriorityPopover(btn, hiddenNodes, 'toolbar');
@@ -599,10 +618,11 @@ function getToolbarCandidates(toolbar) {
   const overflowFallback = [];
   const colorFallback = [];
   const formulaFallback = [];
+  const textStyleFallback = [];
   const isMobile = (window.innerWidth || 0) <= 760;
   const protectedSel = isMobile
     ? '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav'
-    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav';
+    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .font-size-control, .mobile-nav';
   const children = [...toolbar.children].reverse();
   for (const el of children) {
     if (el.matches(protectedSel)) {
@@ -611,13 +631,15 @@ function getToolbarCandidates(toolbar) {
     if (el.hidden) continue;
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
-    if (el.matches('.color-tools')) {
+    if (!isMobile && el.matches('[data-command="bold"], [data-command="italic"], [data-command="underline"]')) {
+      textStyleFallback.push(el);
+    } else if (el.matches('.color-tools')) {
       colorFallback.push(el);
     } else if (el.matches('[data-action="formula"], .formula-tool')) {
       formulaFallback.push(el);
     } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"]')) {
       overflowFallback.push(el);
-    } else if (el.matches('[data-editor-indent], [data-editor-spacing]')) {
+    } else if (el.matches('[data-editor-indent], [data-editor-spacing], .font-size-control')) {
       midToHide.push(el);
     } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-action="bullet-list"], [data-action="number-list"], #doc-font, #doc-fontsize')) {
       lastToHide.push(el);
@@ -625,7 +647,7 @@ function getToolbarCandidates(toolbar) {
       candidates.push(el);
     }
   }
-  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback, ...formulaFallback];
+  return [...candidates, ...midToHide, ...lastToHide, ...overflowFallback, ...colorFallback, ...formulaFallback, ...textStyleFallback];
 }
 
 function cleanupToolbarDividers(toolbar) {
@@ -688,6 +710,9 @@ function relayoutToolbar(toolbar) {
   for (const el of candidates) {
     if (!isToolbarOverflowing(toolbar)) break;
     el.dataset.priorityHidden = 'toolbar';
+    if (el.classList.contains('font-size-control')) {
+      el.querySelectorAll('#doc-fontsize').forEach((sub) => { sub.dataset.priorityHidden = 'toolbar'; });
+    }
     hiddenCount += 1;
     setToolbarMoreCount(moreBtn, hiddenCount);
   }

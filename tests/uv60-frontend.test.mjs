@@ -1,3 +1,5 @@
+// Kiểm tra nội dung mã, không phụ thuộc khoảng trắng do formatter.
+const hasSource = (source, fragment) => source.replace(/\s+/g, '').includes(fragment.replace(/\s+/g, ''));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -26,9 +28,9 @@ const readText = (relPath) => readFileSync(new URL(`../${relPath}`, import.meta.
 
 test('UV60 BUG-P0-01: app.js gọi allQuestionBank() khi backup và hiển thị preview.questionBank khi import-backup', () => {
   const appSrc = readText('app.js');
-  assert.ok(appSrc.includes('db.allQuestionBank()'));
-  assert.ok(appSrc.includes('...(questionBank?{questionBank}:{})'));
-  assert.ok(appSrc.includes('preview.questionBank'));
+  assert.ok(hasSource(appSrc, 'db.allQuestionBank()'));
+  assert.ok(hasSource(appSrc, '...(questionBank?{questionBank}:{})'));
+  assert.ok(hasSource(appSrc, 'preview.questionBank'));
 });
 
 test('UV60 BUG-P1-01 & BUG-P1-02: buildBankPayload gửi top-level subject/grade/topic/points và UI dùng step="0.05"', () => {
@@ -48,26 +50,26 @@ test('UV60 BUG-P1-01 & BUG-P1-02: buildBankPayload gửi top-level subject/grade
   ];
   assert.deepEqual(filterQuestionBankItems(items, {topic: 'ham so'}).map((x) => x.id), ['1']);
 
-  assert.ok(readText('app.js').includes('min="0.05" max="10" step="0.05"'));
-  assert.ok(readText('reference.js').includes('min="0.05" max="10" step="0.05"'));
+  assert.ok(hasSource(readText('app.js'), 'min="0.05" max="10" step="0.05"'));
+  assert.ok(hasSource(readText('reference.js'), 'min="0.05" max="10" step="0.05"'));
   const studioSrc = readText('studio.js');
-  assert.ok(studioSrc.includes('min="0.05" max="10" step="0.05"'));
-  assert.ok(studioSrc.includes('Math.abs(value*20-Math.round(value*20))>0.001'));
+  assert.ok(hasSource(studioSrc, 'min="0.05" max="10" step="0.05"'));
+  assert.ok(hasSource(studioSrc, 'Math.abs(value*20-Math.round(value*20))>0.001'));
 });
 
 test('UV60 BUG-P1-05: Nhãn thời gian đồng nhất, không gắn cứng nhà cung cấp và CSS tắt đánh số mặc định', () => {
   const expected = new Map([
-    ['fast', 'Thời gian: Nhanh (2 phút)'],
-    ['standard', 'Thời gian: Chuẩn (5 phút)'],
-    ['deep', 'Thời gian: Kỹ sâu (20 phút)'],
-    ['extended', 'Thời gian: Sâu (60 phút)'],
+    ['fast', 'Nhanh · 2 phút'],
+    ['standard', 'Chuẩn · 5 phút'],
+    ['deep', 'Kỹ · 20 phút'],
+    ['extended', 'Sâu · 60 phút'],
   ]);
   for (const [id, label] of CHAT_TIME_PRESETS) {
     assert.equal(label, expected.get(id));
   }
   const usabilityJs = readText('assets/usability.js');
   for (const label of expected.values()) {
-    assert.ok(usabilityJs.includes(label), label);
+    assert.ok(hasSource(usabilityJs, label), label);
   }
   const workbenchSrc = readText('workbench.js');
   assert.ok(/teacherFilesOnly\s*:\s*Boolean\(e\.strictTeacherOnly\)/.test(workbenchSrc));
@@ -97,8 +99,8 @@ test('UV60 BUG-P1-06: shouldDeferPageLayout hoãn layout khi đang gõ trong edi
   }
 
   const appSrc = readText('app.js');
-  assert.ok(appSrc.includes("window.addEventListener('beforeunload'"));
-  assert.ok(appSrc.includes('persistRunning||db.hasPendingWrites()||hasPendingEditorChanges()'));
+  assert.ok(hasSource(appSrc, "window.addEventListener('beforeunload'"));
+  assert.ok(/persistRunning\s*\|\|\s*db\.hasPendingWrites\(\)\s*\|\|\s*hasPendingEditorChanges\(\)/.test(appSrc));
 });
 
 test('UV60 BUG-P2-01: shouldConfirmStudentExport bảo vệ khi xuất Bản học sinh có lớp/đã duyệt mà chưa duyệt hết câu, không chặn đề nháp E2E', () => {
@@ -132,7 +134,7 @@ test('UV60 BUG-P2-02 & P2-04 CSS: save-warning nổi trên footer, responsive mo
   assert.match(layoutCss, /\.wf-mode-pill\s*\{[^}]*display:\s*inline-flex/);
   assert.match(layoutCss, /\.menubar\s*\{[^}]*display:\s*flex;[^}]*overflow-x:\s*auto/);
   assert.match(paperCss, /\.q-status\.review,\s*\.q-status\.is-stale-source\s*\{[^}]*display:\s*inline-flex/);
-  assert.ok(!html.includes('studio.css') && !layoutCss.includes('.menubar button:nth-child(n+5){display:none}'));
+  assert.ok(!/href=["'](?:assets\/)?studio\.css["']/.test(html) && !hasSource(layoutCss, '.menubar button:nth-child(n+5){display:none}'));
 });
 
 test('UV60 BUG-P2-05: Quy tắc phạm vi Toán 9 không rò sang Ngữ văn 7C và blank() kế thừa teacherProfile', () => {
@@ -221,28 +223,28 @@ test('UV60 VIP M05-01 & UX-02/03/04 & P3: rebalanceMatrixRowsToTen cân về 10,
 
   assert.equal(separateMarking({fullExam: true, questions: []}), false);
   assert.equal(separateMarking({fullExam: true, questions: [{type: 'essay'}]}), true);
-  assert.ok(readText('mvp.js').includes("'studio-replace','Tìm và thay thế (Ctrl+H)'"));
-  assert.ok(readText('design.js').includes("'studio-replace','Tìm và thay thế'"));
-  assert.ok(readText('reference.js').includes('captureAssistantSourceDraft'));
-  assert.ok(readText('reference.js').includes('strictTeacherOnly'));
+  assert.ok(hasSource(readText('mvp.js'), "'studio-replace','Tìm và thay thế (Ctrl+H)'"));
+  assert.ok(hasSource(readText('design.js'), "'studio-replace','Tìm và thay thế'"));
+  assert.ok(hasSource(readText('reference.js'), 'captureAssistantSourceDraft'));
+  assert.ok(hasSource(readText('reference.js'), 'strictTeacherOnly'));
 });
 
 test('UV60 M02-03/UX-05: studio.js tích hợp reconcileEditorRich để bảo toàn richDoc khi Tìm & Thay thế', () => {
   const studioSrc = readText('studio.js');
-  assert.ok(studioSrc.includes('reconcileEditorRich'));
-  assert.ok(studioSrc.includes('preserveRich'));
-  assert.ok(studioSrc.includes('replaceStringPreservingRich'));
-  assert.ok(studioSrc.includes('captureFindState'));
-  assert.ok(studioSrc.includes('restoreFindAfterChange'));
-  assert.ok(studioSrc.includes('if(!countEl||!resultsEl)return;'));
+  assert.ok(hasSource(studioSrc, 'reconcileEditorRich'));
+  assert.ok(hasSource(studioSrc, 'preserveRich'));
+  assert.ok(hasSource(studioSrc, 'replaceStringPreservingRich'));
+  assert.ok(hasSource(studioSrc, 'captureFindState'));
+  assert.ok(hasSource(studioSrc, 'restoreFindAfterChange'));
+  assert.ok(hasSource(studioSrc, 'if(!countEl||!resultsEl)return;'));
 });
 
 test('UV60 BUG-IT01-01: pages.js bảo vệ input/textarea/select trong .paper khỏi mất focus khi layoutPages', () => {
   const pagesSrc = readText('pages.js');
-  assert.ok(pagesSrc.includes('.paper input, .paper textarea, .paper select'));
-  assert.ok(pagesSrc.includes('paper.contains(active)'));
-  assert.ok(pagesSrc.includes('setSelectionRange'));
-  assert.ok(pagesSrc.includes("document.fonts?.status!=='loaded'"));
+  assert.ok(hasSource(pagesSrc, '.paper input, .paper textarea, .paper select'));
+  assert.ok(hasSource(pagesSrc, 'paper.contains(active)'));
+  assert.ok(hasSource(pagesSrc, 'setSelectionRange'));
+  assert.ok(hasSource(pagesSrc, "document.fonts?.status!=='loaded'"));
 });
 
 test('Blue Whale workflow reviewed + UC8 preflight draft gate + UC9 apply-quote stale tracking', () => {
@@ -257,22 +259,22 @@ test('Blue Whale workflow reviewed + UC8 preflight draft gate + UC9 apply-quote 
 
   const appSrc = readText('app.js');
   const mvpSrc = readText('mvp.js');
-  assert.ok(appSrc.includes('data-unified-header="1"'));
-  assert.ok(appSrc.includes('aria-label="Soạn đề thi · Bàn soạn"'));
-  assert.ok(appSrc.includes("staleReason:'quote_variant_changed'"));
-  assert.ok(appSrc.includes('currentSource:q.source'));
-  assert.ok(mvpSrc.includes('allowDraft:true'));
-  assert.ok(mvpSrc.includes('requiresDraftConfirmation'));
-  assert.ok(mvpSrc.includes('Vẫn tải bản nháp'));
-  assert.ok(mvpSrc.includes('latestExportPreflightPromise'));
-  assert.ok(mvpSrc.includes('data-official-header='));
-  assert.ok(mvpSrc.includes('data-solution-mode='));
+  assert.ok(hasSource(appSrc, 'data-unified-header="1"'));
+  assert.ok(hasSource(appSrc, 'aria-label="Soạn đề thi · Bàn soạn"'));
+  assert.ok(/staleReason:\s*'quote_variant_changed'/.test(appSrc));
+  assert.ok(/currentSource:\s*q\.source/.test(appSrc));
+  assert.ok(hasSource(mvpSrc, 'allowDraft:true'));
+  assert.ok(hasSource(mvpSrc, 'requiresDraftConfirmation'));
+  assert.ok(hasSource(mvpSrc, 'Vẫn tải bản nháp'));
+  assert.ok(hasSource(mvpSrc, 'latestExportPreflightPromise'));
+  assert.ok(hasSource(mvpSrc, 'data-official-header='));
+  assert.ok(hasSource(mvpSrc, 'data-solution-mode='));
 
   const ownedFiles = ['app.js', 'mvp.js', 'workbench.js', 'reference.js', 'studio.js', 'lesson-picker.js', 'connections.js', 'citation-context.js', 'exam-rooms.js', 'assets/exam-room.js', 'vip-tools.js', 'sharing.js', 'sketch-board.js'];
   for (const file of ownedFiles) {
     const src = readText(file);
     for (const forbidden of ['bản PoC', 'Điểm MVP', 'Guardrail', 'giải mù chéo', 'M01–M11', 'M01-M11']) {
-      assert.ok(!src.includes(forbidden), `${file} chứa từ cấm: ${forbidden}`);
+      assert.ok(!hasSource(src, forbidden), `${file} chứa từ cấm: ${forbidden}`);
     }
   }
 });

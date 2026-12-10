@@ -23,11 +23,13 @@ from mach_backend.ai_questions import (
     strict_teacher_prompt_guard,
     validate_answer,
     validate_gdpt2018_text,
+    validate_solution_content,
 )
 from mach_backend.ai_router import M10_SCOPED_PATCH
 from mach_backend.ai_safety import sanitize_ai_output_text, wrap_untrusted_source
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.local_documents import parse_page_range
+from mach_backend.matrix_agent import sha256_json
 from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import RunLog
 from mach_backend.poc_policy import CallBudget
@@ -42,6 +44,10 @@ class SolutionRequest(BaseModel):
     questionId: str
     questionVersion: Annotated[int, Field(ge=1)]
     consent: bool
+    teacherGuidance: Annotated[str, Field(max_length=2000)] = ""
+    stepOrder: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=500)]], Field(max_length=12)
+    ] = Field(default_factory=list)
 
 
 class SolutionResult(BaseModel):
@@ -254,6 +260,16 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 },
             ],
         }
+        if submission.teacherGuidance.strip() or submission.stepOrder:
+            request_data = json.loads(payload["messages"][1]["content"])
+            request_data.update(
+                teacherGuidance=submission.teacherGuidance.strip(), stepOrder=submission.stepOrder
+            )
+            payload["messages"][1]["content"] = json.dumps(request_data, ensure_ascii=False)
+            payload["messages"][0]["content"] += (
+                " Theo hướng giải teacherGuidance của giáo viên và trình bày các bước "
+                "theo đúng trình tự stepOrder. Giữ nguyên câu hỏi và đáp án đã lưu."
+            )
         if needs_answer:
             payload["format"]["required"].append("answer")
             payload["format"]["properties"]["answer"] = (
@@ -306,11 +322,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         curriculum_mode=curriculum_mode,
                         context_label="Lời giải AI",
                     )
-                normalized = [" ".join(s.casefold().split()) for s in result.solutionSteps]
-                if len(set(normalized)) < 2:
-                    raise AIError(
-                        "invalid_result", "AI chưa trả các bước giải khác biệt. Chưa sửa đề."
-                    )
+                validate_solution_content(result.explanation, result.solutionSteps)
                 return result
             except (ValidationError, KeyError, TypeError) as error:
                 raise AIError("invalid_result", "AI trả lời chưa đúng cấu trúc.") from error
@@ -375,11 +387,37 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         candidate["truthValues"] = result.answer
                 candidate.pop("solutionStepsDoc", None)
                 candidate.pop("explanationDoc", None)
+                with store.connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    _, current = store.exam(submission.examId, db)
+                    if current != exam:
+                        raise AIError("stale_snapshot", "Đề đã đổi trong lúc AI giải.")
+                    store.put(
+                        "scoped-patch:" + job_id,
+                        {
+                            "examId": submission.examId,
+                            "kind": "solution",
+                            "snapshot": sha256_json(exam),
+                            "message": "Duyệt lời giải từng bước",
+                            "updates": {
+                                submission.questionId: {
+                                    **candidate,
+                                    "v": submission.questionVersion + 1,
+                                }
+                            },
+                        },
+                        db=db,
+                    )
+                    db.execute(
+                        "DELETE FROM kv WHERE key IN (SELECT key FROM kv "
+                        "WHERE key LIKE 'scoped-patch:%' ORDER BY rowid DESC LIMIT -1 OFFSET 50)"
+                    )
                 log.write("result.json", result.model_dump())
                 log.emit("run_end", status="complete", saved=False)
                 notify("ready", "Lời giải đã sẵn sàng để thầy cô xem và duyệt.")
                 return {
                     "jobId": job_id,
+                    "confirmationId": job_id,
                     "status": "complete",
                     "providerFamily": response.get("providerFamily", "managed"),
                     "proposal": {"questions": [candidate]},

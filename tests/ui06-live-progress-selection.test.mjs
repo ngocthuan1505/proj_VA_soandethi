@@ -210,7 +210,9 @@ test('UI06 Unit: hủy giữa chừng và requireApproval giữ nguyên đề ch
     chat: [],
   };
   let changeCalls = 0;
+  const assistantVisibility = [];
   const ctx = {
+    setAssistantOpen: open => assistantVisibility.push(open),
     exam: () => exam,
     change: (_label, fn) => {
       changeCalls++;
@@ -233,6 +235,7 @@ test('UI06 Unit: hủy giữa chừng và requireApproval giữ nguyên đề ch
   });
 
   assert.equal(res.ok, true);
+  assert.equal(assistantVisibility[0], true, 'Tạo đề phải cập nhật trạng thái mở chat, không chỉ sửa CSS');
   assert.equal(res.awaitingApproval, true);
   assert.equal(changeCalls, 0, 'Chưa bấm duyệt thì tuyệt đối không được gọi ctx.change');
   assert.deepEqual(exam.questions, originalQuestions);

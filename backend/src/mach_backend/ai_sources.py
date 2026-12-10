@@ -428,6 +428,34 @@ def workspace_page_sources(
             ]
             version = collection["version"]
         selected_pages: set[int] | None = None
+        chapter_titles = doc.get("selectedChapters")
+        if chapter_titles:
+            if not isinstance(chapter_titles, list) or not all(
+                isinstance(t, str) for t in chapter_titles
+            ):
+                raise AIError("invalid_source", "Phạm vi chương không hợp lệ.")
+            chapter_map = {ch.get("title"): ch for ch in doc.get("chapters", [])}
+            selected_pages = set()
+            for title in chapter_titles:
+                chapter = chapter_map.get(title, {})
+                start, end = chapter.get("pageStart"), chapter.get("pageEnd")
+                if type(start) is not int or type(end) is not int or not 1 <= start <= end <= 2000:
+                    raise AIError("invalid_source", "Chưa xác định đúng trang của chương đã chọn.")
+                selected_pages.update(range(start, end + 1))
+            readable = {
+                p.get("number")
+                for p in pages
+                if isinstance(text := p.get("text"), str)
+                and text.strip()
+                and not p.get("needsOCR")
+                and not p.get("needsReview")
+            }
+            if selected_pages - readable:
+                raise AIError(
+                    "invalid_source",
+                    "Chưa đọc đủ các chương đã chọn. Đọc hoặc đối chiếu các trang còn thiếu "
+                    "trước khi sinh đề; các chương khác không cần đọc.",
+                )
         if is_teacher_owned_source(doc):
             raw_selected = doc.get("selectedPages")
             if isinstance(raw_selected, (list, tuple, set)) and raw_selected:
@@ -437,11 +465,19 @@ def workspace_page_sources(
                     if isinstance(n, int) and not isinstance(n, bool) and int(n) >= 1
                 }
                 if parsed_selected:
-                    selected_pages = parsed_selected
+                    selected_pages = (
+                        parsed_selected
+                        if selected_pages is None
+                        else selected_pages & parsed_selected
+                    )
             elif isinstance(raw_selected, str) and raw_selected.strip():
                 parsed_selected = set(parse_page_range(raw_selected))
                 if parsed_selected:
-                    selected_pages = parsed_selected
+                    selected_pages = (
+                        parsed_selected
+                        if selected_pages is None
+                        else selected_pages & parsed_selected
+                    )
             raw_pages_map = exam.get("assistantSourcePages")
             if isinstance(raw_pages_map, Mapping) and doc_id in raw_pages_map:
                 raw_asp = raw_pages_map.get(doc_id)
@@ -464,11 +500,22 @@ def workspace_page_sources(
             if type(number) is not int or (doc_id, number) not in chosen:
                 continue
             text = page.get("text")
+            if page.get("needsOCR") or page.get("needsReview"):
+                raise AIError(
+                    "invalid_source",
+                    f"Trang {number} của tài liệu {doc.get('name', doc_id)} chưa được "
+                    "đọc hoặc đối chiếu đầy đủ. Mở nguồn, đọc lại tài liệu hoặc sửa "
+                    "và lưu bản đối chiếu trước khi dùng AI.",
+                )
             if not isinstance(text, str) or not text.strip():
                 raise AIError("invalid_source", "Trang nguồn không có văn bản hợp lệ.")
             text = unicodedata.normalize("NFC", text)
             if len(text) > 12000:
-                raise AIError("source_limit", "Trang nguồn vượt 12.000 ký tự.")
+                raise AIError(
+                    "source_limit",
+                    f"Trang {number} vượt 12.000 ký tự. Chọn đoạn liên quan hoặc tách "
+                    "nội dung thành các trang nhỏ hơn; chưa gửi trang này cho AI.",
+                )
             try:
                 sources.append(
                     SourceFragment(

@@ -286,12 +286,23 @@ def test_word_and_html_pdf_do_not_duplicate_truefalse_or_mcq_option_labels(
         )
         for pdf_text, is_teacher in ((stu_pdf_text, False), (tea_pdf_text, True)):
             normalized = " ".join(pdf_text.split())
-            for duplicated in ("a. a)", "b. b)", "c. c.", "d. d:", "A. A.", "B. B)"):
+            for duplicated in (
+                "a) a)",
+                "a. a)",
+                "b) b)",
+                "b. b)",
+                "c) c.",
+                "c. c.",
+                "d) d:",
+                "d. d:",
+                "A. A.",
+                "B. B)",
+            ):
                 assert duplicated not in normalized, f"PDF lặp nhãn: {duplicated}"
-            assert "a. Đạo hàm của hàm số là" in normalized
-            assert "b. Hàm số đạt cực đại tại" in normalized
-            assert "c. Hàm số đồng biến trên khoảng" in normalized
-            assert "a. Mệnh đề thứ nhất không tiền tố." in normalized
+            assert "a) Đạo hàm của hàm số là" in normalized
+            assert "b) Hàm số đạt cực đại tại" in normalized
+            assert "c) Hàm số đồng biến trên khoảng" in normalized
+            assert "a) Mệnh đề thứ nhất không tiền tố." in normalized
             assert "A. Phương án một khá dài" in normalized
             assert "A. A + B" in normalized
             assert "C. A: 10 cm" in normalized

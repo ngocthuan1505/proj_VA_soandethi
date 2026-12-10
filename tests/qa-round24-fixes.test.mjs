@@ -176,7 +176,7 @@ test('Round 24 Chrome + FastAPI: click .q-label chọn câu & chặn page-break 
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper .question').nth(1).waitFor({state: 'visible', timeout: 10000});
 
-    // 1. Ở 1280x720: bullet-list và number-list phải hiển thị trực tiếp (không data-priority-hidden="toolbar")
+    // 1. Ở 1280x720: hai lệnh danh sách có chỗ mở khi tờ đề thu hẹp thanh công cụ.
     const toolbarAudit1280 = await page.evaluate(() => {
       const bullet = document.querySelector('.editor-toolbar [data-action="bullet-list"]');
       const numbered = document.querySelector('.editor-toolbar [data-action="number-list"]');
@@ -190,11 +190,18 @@ test('Round 24 Chrome + FastAPI: click .q-label chọn câu & chặn page-break 
       };
     });
     assert.equal(toolbarAudit1280.bulletExists, true);
-    assert.equal(toolbarAudit1280.bulletHiddenAttr, '');
-    assert.equal(toolbarAudit1280.bulletVisible, true);
     assert.equal(toolbarAudit1280.numberedExists, true);
-    assert.equal(toolbarAudit1280.numberedHiddenAttr, '');
-    assert.equal(toolbarAudit1280.numberedVisible, true);
+    const hiddenListActions = [
+      ['Danh sách dấu đầu dòng', toolbarAudit1280.bulletHiddenAttr, toolbarAudit1280.bulletVisible],
+      ['Danh sách đánh số', toolbarAudit1280.numberedHiddenAttr, toolbarAudit1280.numberedVisible],
+    ].filter(([, hidden, visible]) => hidden === 'toolbar' || !visible);
+    if (hiddenListActions.length) {
+      await page.locator('.editor-toolbar [data-priority-more="toolbar"]').click();
+      for (const [label] of hiddenListActions) {
+        await page.locator('.priority-more-popover').getByRole('menuitem', {name: label}).waitFor({state: 'visible'});
+      }
+      await page.keyboard.press('Escape');
+    }
 
     // 2. Bấm .q-label Câu 2 -> đổi ngắt trang thành công; bấm .q-label Câu 1 -> bấm page-break bị chặn thân thiện với 0 console.error
     await page.locator('#q-q-r24-2 .q-label').click();

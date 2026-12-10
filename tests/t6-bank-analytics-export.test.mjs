@@ -727,7 +727,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
       }
     });
 
-    await page.locator('.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[0]}"]`).waitFor({state: 'visible'});
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[0]}"]`).check();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[2]}"]`).check();
@@ -755,7 +756,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     // Mở lại từ Trang chủ -> xóa lô chỉ đúng bankIds[1] và giữ nguyên không thoát Trang chủ
     await page.locator('.design-rail [data-action="design-home"]').first().click();
     await page.locator('.home-shell').waitFor({state: 'visible', timeout: 5000});
-    await page.locator('.design-rail [data-action="question-bank"], .home-shell [data-action="question-bank"]').first().click();
+    await page.locator('.design-rail .exam-nav > summary').click();
+    await page.locator('.exam-nav[open] [data-action="question-bank"]').click();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[1]}"]`).waitFor({state: 'visible'});
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[1]}"]`).check();
     await page.locator('#qbank-batch-delete').click();
@@ -782,7 +784,12 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
 
     // 3a. Xuất Bản học sinh HTML (xác nhận bản nháp nếu được hỏi)
     const triggerExportWithDraftConfirm = async (selector) => {
-      await page.locator(selector).click();
+      const action = page.locator(selector);
+      const disclosure = action.locator('xpath=ancestor::details[contains(@class, "export-extra-formats")]');
+      if (await disclosure.count() && await disclosure.getAttribute('open') === null) {
+        await disclosure.locator('summary').click();
+      }
+      await action.click();
       await page.waitForFunction(
         () =>
           Boolean(

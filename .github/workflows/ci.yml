@@ -24,6 +24,13 @@ jobs:
           version: '0.13.6'
           python-version: '3.12'
       - run: uv sync --frozen
+      - name: Chọn Chrome cho kiểm thử xuất PDF
+        shell: bash
+        run: |
+          browser_path="$(command -v google-chrome || command -v google-chrome-stable || true)"
+          test -n "$browser_path"
+          "$browser_path" --version
+          echo "BROWSER_PATH=$browser_path" >> "$GITHUB_ENV"
       - run: uv run pytest
       - run: uv run ruff check .
       - run: uv run ruff format --check .

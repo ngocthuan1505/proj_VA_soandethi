@@ -464,7 +464,10 @@ def effective_page_geometry(
     base_geometry_fn: Any,
 ) -> tuple[float, float, list[float], str]:
     """Lấy kích thước và lề trang thực tế theo preset nếu người dùng chưa đặt lề tùy chỉnh."""
-    width, height, margins, page_color = base_geometry_fn(layout)
+    merged_layout = dict(layout) if isinstance(layout, dict) else {}
+    if isinstance(cfg, dict) and cfg.get("preset") and not merged_layout.get("examPreset"):
+        merged_layout["examPreset"] = cfg["preset"]
+    width, height, margins, page_color = base_geometry_fn(merged_layout)
     override = cfg.get("default_margins_mm") if isinstance(cfg, dict) else None
     if isinstance(override, (tuple, list)) and len(override) == 4:
         margins = [float(x) for x in override]
@@ -517,6 +520,23 @@ def _part_instruction(
     )
 
 
+def question_points_value(item: Any) -> float | None:
+    """Lấy điểm số thực từ `points` hoặc quy đổi từ `pointsQ4` (4 đơn vị = 1 điểm)."""
+    if not isinstance(item, dict):
+        return None
+    raw_pts = item.get("points")
+    if (
+        isinstance(raw_pts, (int, float))
+        and not isinstance(raw_pts, bool)
+        and math.isfinite(raw_pts)
+    ):
+        return float(raw_pts)
+    raw_q4 = item.get("pointsQ4")
+    if isinstance(raw_q4, (int, float)) and not isinstance(raw_q4, bool) and math.isfinite(raw_q4):
+        return round(float(raw_q4) / 4.0, 2)
+    return None
+
+
 def build_exam_parts_plan(
     questions: list[dict[str, Any]],
     *,
@@ -533,14 +553,8 @@ def build_exam_parts_plan(
     blocks: list[dict[str, Any]] = []
     for idx, q in enumerate(questions):
         q_type = normalize_question_type(q.get("type"))
-        raw_pts = q.get("points")
-        pts = (
-            float(raw_pts)
-            if isinstance(raw_pts, (int, float))
-            and not isinstance(raw_pts, bool)
-            and math.isfinite(raw_pts)
-            else 0.0
-        )
+        resolved_pts = question_points_value(q)
+        pts = resolved_pts if resolved_pts is not None else 0.0
         if not blocks or blocks[-1]["q_type"] != q_type:
             blocks.append({"q_type": q_type, "indices": [idx], "points": pts})
         else:
@@ -695,13 +709,8 @@ def student_identity_lines(cfg: dict[str, Any]) -> list[str]:
 
 def essay_blank_line_count(question: dict[str, Any]) -> int:
     """Số dòng chấm làm bài theo điểm của câu tự luận khi in làm bài trực tiếp trên đề."""
-    raw = question.get("points")
-    try:
-        pts = float(raw) if raw is not None and not isinstance(raw, bool) else 1.0
-    except (TypeError, ValueError):
-        pts = 1.0
-    if not math.isfinite(pts) or pts <= 0:
-        pts = 1.0
+    resolved = question_points_value(question)
+    pts = resolved if resolved is not None and resolved > 0 else 1.0
     return max(4, min(14, int(round(pts * 5))))
 
 

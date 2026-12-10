@@ -78,6 +78,13 @@ class WorkspaceStore:
         finally:
             connection.close()
 
+    def get_revision(self, key: str, db=None) -> int:
+        if db is None:
+            with self.connect() as connection:
+                return self.get_revision(key, connection)
+        row = db.execute("SELECT rev FROM kv WHERE key=?", (key,)).fetchone()
+        return int(row[0]) if row else 0
+
     def get(self, key: str, db=None) -> dict[str, Any]:
         if db is None:
             with self.connect() as connection:

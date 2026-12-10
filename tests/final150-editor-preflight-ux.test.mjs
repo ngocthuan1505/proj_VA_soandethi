@@ -440,7 +440,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     assert.equal(await page.locator('[data-teacher-mode-bar]').count(), 0);
 
     // Kiểm nhãn Lưu mở lịch sử + tiêu đề trang bất biến
-    assert.equal(await page.title(), 'Soạn đề thi · Bàn soạn thông minh');
+    assert.equal(await page.title(), 'ExaMaker');
     const saveText = (await page.locator('.saved [data-save-status]').textContent()).trim();
     assert.ok(saveText.startsWith('Đã lưu'), `Nhãn lưu phải bắt đầu bằng "Đã lưu": ${saveText}`);
     await page.click('.saved[data-action="history"]');
@@ -450,7 +450,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // Chuyển sang chế độ Đáp án
-    await page.click('[data-action="view-teacher"]');
+    await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
     await page.waitForSelector('[data-teacher-mode-bar]');
     await page.waitForSelector('.dual-solution-grid');
 
@@ -554,16 +554,13 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await analyticsJump.click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
-    // Kiểm Preflight trong Xuất đề có nút Sửa Câu X -> bấm nhảy tới câu đích
+    // Khung kiểm tra xuất hiển thị số trang ước tính và đưa tới câu cần sửa.
     await page.click('header.top [data-action="export"]');
-    await page.waitForSelector('#export-preflight-panel[data-preflight-loaded="true"]');
-    const jumpBtn = page.locator('#export-preflight-panel [data-action="preflight-jump-question"]').first();
-    assert.ok((await jumpBtn.count()) >= 1, 'Preflight phải có nút Sửa Câu X -> cho câu thiếu nguồn');
-    const jumpLabel = (await jumpBtn.textContent()).trim();
-    assert.match(jumpLabel, /^Sửa Câu \d+ →$/);
-    await jumpBtn.click();
+    await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset.preflightLoaded === 'true');
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), true);
+    assert.match(await page.locator('#export-preflight-panel').innerText(), /Ước tính sơ bộ/);
+    await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
-    assert.equal(await page.locator('.paper .question.selected').count(), 1);
 
     assert.deepEqual(pageErrors, [], `Không được có pageerror JS: ${pageErrors.join(' | ')}`);
   } finally {

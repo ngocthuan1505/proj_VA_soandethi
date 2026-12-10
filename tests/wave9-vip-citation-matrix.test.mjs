@@ -633,7 +633,8 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.locator('[data-action="save-to-bank"][data-id="w9-q2"]').click();
     await page.waitForFunction(() => /Ngân hàng câu hỏi/i.test(document.getElementById('toast')?.textContent || ''));
 
-    await page.locator('nav.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
     await page.locator('#qbank-search').fill('cuc tieu');
     await page.locator('#qbank-list .qbank-card').first().waitFor({state: 'visible'});
@@ -647,10 +648,12 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Chuyển sang Đề B và chèn từ Ngân hàng -> phải cấp passageId mới và giữ nguyên Đề A
-    await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
+    await page.locator('.exam-nav > summary').click();
+    await page.locator('.exam-nav[open] [data-action="library"]').click();
     await page.locator(`#dialog [data-action="open-exam"][data-id="${examB.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('nav.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
     await page.locator('#qbank-search').fill('cuc tieu');
     await page.locator('#dialog[open] #qbank-list .qbank-insert-btn').first().waitFor({state: 'visible'});
@@ -672,7 +675,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
 
     // 4. Lesson picker layer 2: mở assistant-sources (#dialog) -> mở chọn nguồn (#dialog-layer2) -> gắn Mẫu ma trận -> tự làm mới #dialog
     await page.locator('[data-notebook-tab]').click();
-    const openSourcesBtn = page.locator('.notebook-source-tools [data-action="assistant-sources"]').first();
+    const openSourcesBtn = page.locator('.notebook-summary [data-action="assistant-sources"]').first();
     await openSourcesBtn.waitFor({state: 'visible', timeout: 10000});
     await openSourcesBtn.click();
     await page.locator('#dialog[open] #assistant-source-form').waitFor({state: 'visible'});

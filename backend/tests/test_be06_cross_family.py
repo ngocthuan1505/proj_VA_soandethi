@@ -738,6 +738,10 @@ def test_be06_workspace_check_and_matrix_agent_preserve_per_question_cross_famil
                                             ],
                                             "answer": 0,
                                             "explanation": "Hệ số góc a = 2 > 0 nên hàm đồng biến.",
+                                            "solutionSteps": [
+                                                "Lấy x₂ > x₁.",
+                                                "Hiệu 2(x₂ - x₁) dương nên giá trị hàm tăng.",
+                                            ],
                                             "evidenceIds": [],
                                         }
                                     ]

@@ -12,7 +12,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-import mach_backend.workspace_backup as workspace_backup
 from mach_backend.ai_contract import AIError
 from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.local_credentials import LocalConnectionStore
@@ -21,11 +20,11 @@ from mach_backend.local_workspace import (
     ROOT,
     create_app,
     enforce_request_size_limit,
+    workspace_request_size_limit,
 )
 from mach_backend.poc_connections import apply_config
 from mach_backend.team_accounts import SESSION_SECONDS, TeamAccounts, digest, identity
 from mach_backend.web_sources import DEFAULT_SEARCH
-from mach_backend.workspace_backup import BACKUP_PATHS
 from mach_backend.workspace_shares import install_shares
 from mach_backend.workspace_store import WorkspaceStore
 
@@ -34,7 +33,7 @@ COOKIE = "soande_team_session"
 
 class SignIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    email: str = Field(min_length=3, max_length=254)
+    email: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=10, max_length=200)
 
 
@@ -184,9 +183,11 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             not isinstance(origin, str) or origin.lower() not in allowed_origins
         ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
-        limit = 8192 if request.url.path.startswith("/api/account/") else 30 * 1024 * 1024
-        if request.url.path in BACKUP_PATHS:
-            limit = workspace_backup.MAX_BACKUP
+        limit = (
+            8192
+            if request.url.path.startswith("/api/account/")
+            else workspace_request_size_limit(request)
+        )
         size_error = await enforce_request_size_limit(request, limit)
         if size_error is not None:
             return size_error

@@ -16,7 +16,7 @@ import {computeClientAnalyticsSummary, renderAnalyticsModalHTML} from '../vip-to
 const ROOT = process.cwd();
 const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
 const FIXTURE_PATH = path.join(ROOT, 'tests', 'fixtures', 'qa-25-bugs.json');
-const EIGHT_ROOT_MODULES = [
+const ROOT_CLIENT_MODULES = [
   'assistant-sources.js',
   'citation-context.js',
   'exam-rooms.js',
@@ -25,6 +25,8 @@ const EIGHT_ROOT_MODULES = [
   'sketch-board.js',
   'vip-tools.js',
   'voice-input.js',
+  'bulk-solutions.js',
+  'select-menu.js',
 ];
 
 async function freePort() {
@@ -180,13 +182,13 @@ function hydrateExamForApp(rawExam, {approvedIndices = []} = {}) {
   return exam;
 }
 
-test('t9 · mvp-server.mjs phục vụ đủ 8 root ES module với text/javascript và chạy sạch trên Chrome', async () => {
+test('t9 · mvp-server.mjs phục vụ đủ 10 root ES module với text/javascript và chạy sạch trên Chrome', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't9-mvp-srv-'));
   const port = await freePort();
   const {proc, base} = await startMvpServer(port, dataDir);
   let browser;
   try {
-    for (const file of EIGHT_ROOT_MODULES) {
+    for (const file of ROOT_CLIENT_MODULES) {
       const res = await fetch(`${base}/${file}`);
       assert.equal(res.status, 200, `${file} phải trả HTTP 200`);
       const ct = (res.headers.get('content-type') || '').toLowerCase();
@@ -210,6 +212,9 @@ test('t9 · mvp-server.mjs phục vụ đủ 8 root ES module với text/javascr
     await page.waitForTimeout(400);
     const bodyText = await page.locator('body').innerText();
     assert.ok(!bodyText.includes('Chưa tải được bàn soạn'), 'Không được hiện màn hình lỗi module');
+    assert.equal(await page.locator('.workspace > .sidebar').count(), 1, 'Nguồn phải nằm trong workspace hợp lệ sau merge');
+    assert.equal(await page.locator('.workspace .paper').count(), 1, 'Tờ đề phải nằm trong workspace');
+    assert.doesNotMatch(bodyText, /<\s+(?:div|section|input|button|span)\b/, 'Không hiển thị thẻ HTML bị tách khoảng trắng thành văn bản');
     assert.deepEqual(failedModules, [], `Module lỗi HTTP: ${failedModules.join(', ')}`);
     assert.deepEqual(pageErrors, [], `Lỗi JS trên trang: ${pageErrors.join(', ')}`);
   } finally {
@@ -501,7 +506,7 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
 
     // Chuyển sang đề 2 hướng ở viewport 1440x900 và đối chiếu thống kê hiệu lực + số duyệt khớp thanh đáy
     await page.setViewportSize({width: 1440, height: 900});
-    await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
+    await page.locator('header.top [data-action="library"]').dispatchEvent('click');
     await page.locator(`#dialog [data-action="open-exam"][data-id="${twoTrackExam.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 

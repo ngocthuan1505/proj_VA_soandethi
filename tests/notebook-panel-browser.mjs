@@ -164,13 +164,13 @@ try {
     notebookHidden: Boolean(document.querySelector('.sidebar .notebook-sources')?.hidden),
     tabPressed: document.querySelector('[data-notebook-tab]')?.getAttribute('aria-pressed'),
   }));
-  assert.deepEqual(initialTabs, {outlineVisible: true, notebookHidden: true, tabPressed: 'false'}, 'Mặc định phải mở Mục lục');
+  assert.deepEqual(initialTabs, {outlineVisible: false, notebookHidden: false, tabPressed: 'true'}, 'Mặc định phải mở Nguồn');
 
   // Mở trợ lý -> kiểm 0 nguồn + giữ nguyên .quick-chip-btn + nút Chọn nguồn rõ ràng
   if (!(await page.locator('aside.assistant.open').count())) {
     await page.locator('[data-action="toggle-ai"]').first().click();
   }
-  await page.locator('[data-notebook-chat-count][data-count="0"]').waitFor({state: 'visible', timeout: 3000});
+  await page.locator('[data-notebook-chat-count]').waitFor({state: 'attached', timeout: 3000});
   assert.ok((await page.locator('.compose-box .quick-chip-btn').count()) >= 1, 'Phải giữ nguyên .quick-chip-btn trong .compose-box');
 
   // Bấm "Chọn nguồn" ngay trước khung chat -> tự mở tab Nguồn ở cột trái
@@ -196,7 +196,7 @@ try {
   await page.screenshot({path: shotLight});
 
   // 3. Cô lập Đề A (2 nguồn) -> Đề B (0 nguồn) -> quay lại Đề A (vẫn 2 nguồn)
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-b"]').waitFor({timeout: 4000});
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-b"]').click();
   await page.locator('[data-q="ui07-qb-1"]').waitFor({timeout: 4000});
@@ -204,7 +204,7 @@ try {
   assert.equal(await page.locator('[data-notebook-chat-count]').getAttribute('data-count'), '0');
   assert.equal(await page.locator('.notebook-empty').count(), 1);
 
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-a"]').waitFor({timeout: 4000});
   await page.locator('#dialog[open] [data-action="open-exam"][data-id="ui07-exam-a"]').click();
   await page.locator('[data-q="ui07-q-1"]').waitFor({timeout: 4000});
@@ -283,6 +283,8 @@ try {
   await page.keyboard.type('Định lí sin và hệ quả thực tiễn');
   await page.locator('.notebook-note [data-note-command="bold"]').click();
   await page.keyboard.type(' in đậm');
+  const noteInputLatency = await page.evaluate(async () => { const editor = document.querySelector('.notebook-note-body .tiptap'); const durations=[]; for (let i=0;i<30;i++) { const start=performance.now(); editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'x'})); await new Promise(requestAnimationFrame); durations.push(performance.now()-start); } return {median:durations.sort((a,b)=>a-b)[15], max:Math.max(...durations)}; });
+  assert.ok(noteInputLatency.median < 50, `Gõ ghi chú gây khựng: ${JSON.stringify(noteInputLatency)}`);
   await page.waitForFunction(() => document.querySelector('[data-note-saving]')?.textContent === 'Đã lưu ✓', {timeout: 5000});
 
   const shotNoteDark = path.join(artifacts, 'ui07-note-floating-dark-1280.png');

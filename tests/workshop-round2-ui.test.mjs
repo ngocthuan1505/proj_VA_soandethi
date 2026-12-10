@@ -335,9 +335,9 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: 4 core buttons + command + dropdown Mở rộng chứa Ma trận & đặc tả và Phân tích chất lượng đề (bỏ Phòng thi)
-    const railDirectCount = await page.locator('.design-rail > button').count();
-    assert.equal(railDirectCount, 5); // Trang chủ, Soạn đề, Kho đề, Ngân hàng, Tìm nhanh
+    // W5 top-rail: nhóm Đề thi giữ Kho đề và Ngân hàng, nhóm Mở rộng giữ Ma trận và Phân tích.
+    assert.deepEqual(await page.locator('.design-rail .exam-nav-menu [data-action]').evaluateAll(
+      buttons => buttons.map(button => button.dataset.action)), ['library', 'question-bank']);
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
     assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(
       buttons => buttons.map(button => button.dataset.action).sort()),
@@ -362,7 +362,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 0);
     assert.ok(!(await page.locator('.paper').innerText()).includes('Giải độc lập:'));
 
-    await page.locator('.ux-view-tabs [data-action="view-teacher"], [data-action="view-teacher"]').first().click();
+    await page.locator('.view-tab[data-action="view-teacher"]:visible').click();
     await page.locator('.paper .dual-solution-grid').first().waitFor({state: 'visible'});
     assert.ok((await page.locator('.paper .q-more-actions').count()) >= 1);
     assert.deepEqual(
@@ -382,7 +382,8 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
 
     // W5 export .tex button calls POST /api/export/latex & downloads real .tex
     await page.locator('.header-actions [data-action="export"], .editing-bar [data-action="export"]').first().click();
-    await page.locator('#dialog[open] [data-action="export-latex"]').first().waitFor({state: 'visible'});
+    await page.locator('#dialog .is-teacher .export-extra-formats summary').click();
+    await page.locator('#dialog .is-teacher [data-action="export-latex"]').waitFor({state: 'visible'});
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.locator('#dialog [data-action="export-latex"][data-teacher="true"]').click(),
@@ -397,6 +398,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     const capabilities = await (await fetch(base + '/api/status')).json();
     assert.equal(await page.locator('#dialog .is-student [data-action="export-moodle"]').count(), 0);
     if (capabilities.moodleXml) {
+      await page.locator('#export-header-disclosure summary').click();
       await page.locator('#export-class-label').fill('9A');
       const [xmlDownload] = await Promise.all([page.waitForEvent('download'), moodleButton.click()]);
       assert.match(xmlDownload.suggestedFilename(), /9A.*_GV\.xml$/);
@@ -410,22 +412,31 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    // W5 toggles & payload + W9 dynamic chips
+    // W5 toggles & payload + W9 selected question sync (compact composer hides quick chips)
     await page.locator('header [data-action="toggle-ai"]').click();
-    await page.locator('#workbench-quick-chips').waitFor({state: 'visible'});
-    await page.locator('#q-q-r2-2 [data-action="select"]').click();
-    const chipTexts = await page.locator('#workbench-quick-chips .quick-chip-btn').allInnerTexts();
-    assert.deepEqual(chipTexts, [
+    await page.locator('#chat-input').waitFor({state: 'visible'});
+    await page.locator('#q-q-r2-2 .q-label').click();
+    assert.equal(await page.locator('#workbench-quick-chips').isVisible(), false);
+    const dynamicChips = await page.evaluate(async () => {
+      const mod = await import('/workbench.js');
+      const rec = await (await fetch('/api/kv?key=state')).json();
+      const ex = rec.value.exams[0];
+      return mod.buildDynamicQuickChips(ex, 'q-r2-2').map((c) => c.label);
+    });
+    assert.deepEqual(dynamicChips, [
       'Viết lại câu 2',
       'Giải độc lập kiểm tra câu 2',
       'Tăng độ khó câu 2',
       'Sửa đáp án câu 2',
     ]);
-    await page.locator('#workbench-quick-chips .quick-chip-btn').first().click();
-    assert.match(await page.locator('#chat-input').inputValue(), /câu 2/i);
 
-    await page.locator('#toggle-strict-teacher-only').check();
-    await page.locator('#toggle-custom-source').check();
+    await page.locator('[data-notebook-tab]').click();
+    await page.locator('.notebook-summary [data-action="assistant-sources"]').click();
+    await page.locator('#assistant-source-form [name="strictTeacherOnly"]').check();
+    await page.locator('#assistant-source-form [name="curriculumCustomSource"]').check();
+    await page.locator('#source-send-consent').check();
+    await page.locator('#assistant-source-form button[type="submit"]').click();
+    await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('#chat-input').fill('Giải thích giúp tôi câu 1 theo tài liệu nguồn giáo viên?');
     await page.locator('#chat-form button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.assistant-message').length > 0);
@@ -441,7 +452,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.ok(autoCreatePayload);
     assert.equal(autoCreatePayload.strictTeacherOnly, true);
     assert.equal(autoCreatePayload.curriculumMode, 'custom_source');
-    const autoText = await page.locator('.assistant-body .ai-thoughts-panel').last().textContent();
+    const autoText = await page.locator('.assistant-body .ai-progress-details').last().textContent();
     assert.match(autoText || '', /Phương trình bậc hai/);
     assert.match(autoText || '', /Vận dụng/);
 

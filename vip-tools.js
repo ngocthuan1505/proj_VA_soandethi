@@ -1,4 +1,4 @@
-import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, matrix, uid} from './core.js';
+import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, matrix, uid, usesTable} from './core.js';
 import {richTextHTML} from './math-content.js';
 import {documentPlain, renderRichDocument} from './rich-document.js';
 
@@ -1828,6 +1828,11 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
       </div>
     </div>
 
+    <section class="analytics-section analytics-issues-top" data-analytics-issues>
+      <h3>Cảnh báo &amp; Gợi ý (${remainingIssues.length})</h3>
+      <div class="analytics-issue-list">${issueItems}</div>
+    </section>
+
     <section class="analytics-section">
       <h3>Phân bố 4 mức độ nhận thức (NB / TH / VD / VDC)</h3>
       <div class="analytics-level-stack">
@@ -1846,15 +1851,6 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
             .join('')}
         </div>
       </div>
-      <div class="analytics-level-legend">
-        ${levels
-          .map((item, idx) => {
-            const color = LEVEL_COLORS[item.level ?? idx] || LEVEL_COLORS[0];
-            const code = LEVEL_SHORT[item.level ?? idx] || '';
-            return `<span class="analytics-legend-chip"><i style="background:${color}"></i><b>${esc(code)}</b> ${esc(item.label)}: ${item.count} câu (${formatViNumber(item.percent ?? 0, 1)}%)</span>`;
-          })
-          .join('')}
-      </div>
       ${visibleTypes.length ? `<div class="analytics-type-chips">${visibleTypes.map((t) => `<span class="pill">${esc(t.label)}: <b>${t.count}</b> câu${t.points ? ` · ${esc(formatViNumber(round2(t.points), 2))}đ` : ''}</span>`).join('')}</div>` : ''}
     </section>
 
@@ -1864,17 +1860,13 @@ export function renderAnalyticsModalHTML(report, exam = null, {clientFallback = 
         <span class="hint">${ans.totalMcq ? `${ans.totalMcq} câu trắc nghiệm · Chuỗi dài nhất: ${ans.maxStreak || 0}` : 'Chưa có câu trắc nghiệm đã xác nhận đáp án'}</span>
       </div>
       <div class="analytics-ans-grid">${answerBars}</div>
-      ${ans.imbalanced ? '<div class="alert analytics-mini-alert">Phân bố đáp án chưa đều hoặc có chuỗi trùng đáp án dài. Cân nhắc trộn phương án khi tạo mã đề.</div>' : ''}
+      ${ans.imbalanced && !remainingIssues.some((issue) => /đáp án/i.test(String(issue.message || ''))) ? '<div class="alert analytics-mini-alert">Phân bố đáp án chưa đều hoặc có chuỗi trùng đáp án dài. Cân nhắc trộn phương án khi tạo mã đề.</div>' : ''}
     </section>
 
     <div class="analytics-two-col">${sourceCoverageHTML}${matrixBalanceHTML}</div>
 
     ${dupHTML}
 
-    <section class="analytics-section">
-      <h3>Cảnh báo &amp; Gợi ý (${remainingIssues.length})</h3>
-      <div class="analytics-issue-list">${issueItems}</div>
-    </section>
   </div>`;
 }
 
@@ -2178,13 +2170,14 @@ function populateQuestionBankFilterOptions(e) {
     gradeSel.innerHTML = `<option value="">Tất cả lớp</option>${grades.map((g) => `<option value="${esc(g)}" ${bankFilters.grade === g ? 'selected' : ''}>Lớp ${esc(g)}</option>`).join('')}`;
   }
   if (topicSel) {
-    const topics = [
-      ...new Set([
-        ...(facetTopics.length ? facetTopics : []),
-        ...(bankFilters.topic ? [bankFilters.topic] : []),
-        ...(!facetTopics.length ? bankCache.map((it) => it.topic || it.question?.topic) : []),
-      ].filter(Boolean)),
-    ].sort((a, b) => a.localeCompare(b, 'vi-VN'));
+    // Server facets cover the entire selected subject, including pages not loaded yet.
+    const topicValues = Array.isArray(bankFacets?.topics)
+      ? facetTopics
+      : bankCache.filter(it => !bankFilters.subject || stripVietnameseDiacritics(it.subject || it.question?.subject || '') === stripVietnameseDiacritics(bankFilters.subject))
+        .map(it => it.topic || it.question?.topic);
+    const topics = [...new Set(topicValues.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi-VN'));
+    if (bankFilters.topic && !topics.includes(bankFilters.topic)) bankFilters.topic = '';
+    topicSel.disabled = false;
     topicSel.innerHTML = `<option value="">Tất cả chủ đề</option>${topics.map((t) => `<option value="${esc(t)}" ${bankFilters.topic === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}`;
   }
 }
@@ -2224,11 +2217,21 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
     bankHasMore = typeof data?.hasMore === 'boolean' ? data.hasMore : bankCache.length < bankTotal;
     if (data?.facets && typeof data.facets === 'object') {
       bankFacets = data.facets;
+    } else {
+      bankFacets = null;
     }
+    const previousTopic = bankFilters.topic;
     populateQuestionBankFilterOptions(c.exam());
+    if (previousTopic && !bankFilters.topic) {
+      // A topic may disappear after deletion; fetch again with the visible filter state.
+      await refreshQuestionBankList(c);
+      return;
+    }
     paintQuestionBankList();
   } catch (err) {
     if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId) return;
+    const topicSelect = document.querySelector('#qbank-topic');
+    if (topicSelect) topicSelect.disabled = false;
     if (loadMoreBtn) loadMoreBtn.disabled = false;
     if (!append && listEl) {
       listEl.innerHTML = `<div class="alert">Chưa tải được Ngân hàng câu hỏi: ${esc(err.message)}</div>`;
@@ -2470,7 +2473,15 @@ export async function openQuestionBank(c) {
         return;
       }
       const id = target?.id;
-      if (id === 'qbank-subject') bankFilters.subject = target.value;
+      if (id === 'qbank-subject') {
+        bankFilters.subject = target.value;
+        bankFilters.topic = '';
+        const topicSelect = modalRoot.querySelector('#qbank-topic');
+        if (topicSelect) {
+          topicSelect.innerHTML = '<option value="">Tất cả chủ đề</option>';
+          topicSelect.disabled = true;
+        }
+      }
       else if (id === 'qbank-grade') bankFilters.grade = target.value;
       else if (id === 'qbank-topic') bankFilters.topic = target.value;
       else if (id === 'qbank-qtype') bankFilters.qtype = target.value;
@@ -3284,21 +3295,88 @@ export async function jumpToIssueQuestion(c, node) {
   return true;
 }
 
-function readExportVariantFromDom() {
+function readExportVariantFromDom(originExam = null) {
   if (typeof document === 'undefined') return null;
   const codeEl = document.querySelector('#export-variant-code');
   const rawCode = codeEl?.value;
   if (rawCode === undefined || rawCode === null || rawCode === '') return null;
   const offset = Number(rawCode);
   if (!Number.isInteger(offset) || offset < 0) return null;
-  const checked = [...document.querySelectorAll('#export-variants input[data-kind]:checked')];
-  if (checked.length < 2) return null;
-  const unitCount = new Set(checked.map((el) => el.dataset.unit || el.value).filter(Boolean)).size;
-  if (unitCount < 2) return null;
+  const allInputs = [...document.querySelectorAll('#export-variants input[data-kind]')];
+  if (allInputs.length < 2) return null;
+
+  const questions = Array.isArray(originExam?.questions) ? originExam.questions : [];
+  const qById = new Map();
+  const resolvedGroups = questions.length ? resolveQuestionChoiceGroups(questions, originExam?.matrix) : [];
+  const groupById = new Map();
+  questions.forEach((q, idx) => {
+    if (q?.id) {
+      qById.set(String(q.id), q);
+      groupById.set(String(q.id), resolvedGroups[idx] || '');
+    }
+  });
+
+  const runs = [];
+  let curSig = null;
+  let curItems = [];
+  for (const el of allInputs) {
+    const id = String(el.value || '').trim();
+    if (!id) continue;
+    const q = qById.get(id);
+    const type = String(el.dataset.kind || q?.type || 'mcq').trim() || 'mcq';
+    const hasTable =
+      el.dataset.hasTable === 'true' ||
+      el.dataset.table === 'true' ||
+      (q ? usesTable(q) : false);
+    const secId = el.dataset.sectionId ?? (q?.sectionId == null ? null : String(q.sectionId));
+    const rawGroup =
+      el.dataset.choiceGroup ?? groupById.get(id) ?? q?.choiceGroup ?? q?.track ?? '';
+    const choiceGroup = String(rawGroup).normalize('NFC').trim().toLocaleLowerCase('vi-VN');
+    const sig = JSON.stringify([type, hasTable, secId, choiceGroup]);
+    const item = {
+      id,
+      type,
+      checked: Boolean(el.checked),
+      unitKey: el.dataset.unit || id,
+    };
+    if (sig !== curSig) {
+      if (curItems.length) runs.push(curItems);
+      curSig = sig;
+      curItems = [item];
+    } else {
+      curItems.push(item);
+    }
+  }
+  if (curItems.length) runs.push(curItems);
+
   const shuffleEl = document.querySelector('#export-shuffle-options');
+  const shuffleOptions = Boolean(shuffleEl?.checked && !shuffleEl.disabled);
+  const activeSections = [];
+  for (const run of runs) {
+    const chosen = run.filter((item) => item.checked);
+    if (chosen.length < 2) continue;
+    const unitCount = new Set(chosen.map((item) => item.unitKey).filter(Boolean)).size;
+    if (unitCount < 2) continue;
+    const secType = chosen[0].type;
+    activeSections.push({
+      unitCount,
+      questionIds: chosen.map((item) => item.id),
+      shuffleOptions: (secType === 'mcq' || secType === 'multiple_choice') && shuffleOptions,
+    });
+  }
+
+  const maxUnits = activeSections.length
+    ? Math.max(...activeSections.map((sec) => sec.unitCount))
+    : 0;
+  if (!activeSections.length || maxUnits < 2) return null;
+
   return {
-    questionIds: checked.map((el) => el.value).filter(Boolean),
-    shuffleOptions: Boolean(shuffleEl?.checked && !shuffleEl.disabled),
+    questionIds: activeSections.flatMap((sec) => sec.questionIds),
+    shuffleOptions,
+    sections: activeSections.map(({questionIds, shuffleOptions: shuf}) => ({
+      questionIds,
+      shuffleOptions: shuf,
+    })),
     offset,
   };
 }
@@ -3310,16 +3388,27 @@ export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {})
   const rawExam = clone(originExam);
   c?.applyExportDialogOverrides?.(rawExam);
   const payloadExam = isTeacher ? rawExam : redactExamForStudent(rawExam);
-  const variant = typeof c?.getExportVariant === 'function' ? c.getExportVariant() : readExportVariantFromDom();
+  const variant =
+    typeof c?.getExportVariant === 'function'
+      ? c.getExportVariant()
+      : readExportVariantFromDom(originExam);
+  const hasValidVariantOffset = Boolean(
+    variant && Number.isInteger(variant.offset) && variant.offset >= 0,
+  );
   const codeSelect = typeof document !== 'undefined' ? document.querySelector('#export-variant-code') : null;
   const rawCode = codeSelect?.value;
   const parsedCode = rawCode !== undefined && rawCode !== '' ? Number(rawCode) : NaN;
-  const fallbackOffset = variant && Number.isInteger(variant.offset) && variant.offset >= 0 ? variant.offset : NaN;
-  const resolvedOffset = Number.isFinite(parsedCode) ? parsedCode : fallbackOffset;
   const dialogExamCode = typeof document !== 'undefined' ? String(document.querySelector('#export-exam-code')?.value || '').trim() : '';
-  const variantCode = Number.isFinite(resolvedOffset)
-    ? String(101 + resolvedOffset)
-    : (dialogExamCode || String(rawExam?.variantCode || rawExam?.examCode || '').trim() || '101');
+  const variantCode = hasValidVariantOffset
+    ? String(101 + variant.offset)
+    : Number.isInteger(parsedCode) && parsedCode >= 0
+      ? String(101 + parsedCode)
+      : (dialogExamCode || String(rawExam?.variantCode || rawExam?.examCode || '').trim() || '101');
+
+  if (payloadExam && typeof payloadExam === 'object') {
+    payloadExam.variantCode = variantCode;
+    payloadExam.examCode = variantCode;
+  }
 
   const result = await vipApi('/api/exports/omr-sheet', {
     method: 'POST',

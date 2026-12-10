@@ -69,7 +69,7 @@ test('Round 17 Unit: menuIcon toggle-left dùng sidebar không fallback more; re
   assert.ok(html.includes('data-analytics-matrix-balance'));
   assert.match(html, /<h3>Cảnh báo &amp; Gợi ý \(1\)<\/h3>/);
 
-  const bottomSection = html.split(/<h3>Cảnh báo &amp; Gợi ý \(\d+\)<\/h3>/)[1] || '';
+  const bottomSection = (html.split(/<h3>Cảnh báo &amp; Gợi ý \(\d+\)<\/h3>/)[1] || '').split('</section>')[0];
   assert.ok(bottomSection.includes('Câu 2 chưa có đáp án đúng.'));
   assert.equal(bottomSection.includes('missing_source_citation'), false);
   assert.equal(bottomSection.includes('matrix_level_mismatch'), false);
@@ -223,16 +223,10 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     await deskPage.locator('.paper').waitFor({state: 'visible'});
     assert.equal(await deskPage.locator('.ux-view-tabs [data-action="toggle-left"]').isVisible(), false);
 
-    // Menu Xem có mục Mở / đóng Tài liệu · Studio
+    // Mục đóng tài liệu đã được bỏ theo bố cục mới; nút drawer mobile được kiểm ở trên.
     await deskPage.locator('.menubar [data-menu="view"]').click();
-    const viewMenuToggle = deskPage.locator('.document-menu [data-action="toggle-left"]');
-    await viewMenuToggle.waitFor({state: 'visible'});
-    assert.match(await viewMenuToggle.textContent(), /Tài liệu\s*·\s*Studio/i);
-    await viewMenuToggle.click();
-    assert.equal(await deskPage.locator('.workspace.outline-collapsed').count(), 1);
-    await deskPage.locator('.menubar [data-menu="view"]').click();
-    await deskPage.locator('.document-menu [data-action="toggle-left"]').click();
-    assert.equal(await deskPage.locator('.workspace.outline-collapsed').count(), 0);
+    assert.equal(await deskPage.locator('.document-menu [data-action="toggle-left"]').count(), 0);
+    await deskPage.keyboard.press('Escape');
 
     // Mở Mở rộng -> Phân tích
     await deskPage.locator('header.top .teaching-nav summary').click();
@@ -242,7 +236,7 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     const analyticsAudit = await deskPage.evaluate(() => {
       const modal = document.querySelector('#dialog .analytics-modal');
       const sections = [...modal.querySelectorAll('.analytics-section')];
-      const bottomSection = sections.at(-1);
+      const bottomSection = modal.querySelector('[data-analytics-issues]') || sections.at(-1);
       const svg = modal.querySelector('.analytics-level-svg');
       const rects = [...(svg?.querySelectorAll('rect') || [])];
       return {

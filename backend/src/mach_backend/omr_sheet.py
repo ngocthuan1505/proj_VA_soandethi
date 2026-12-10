@@ -35,95 +35,116 @@ body {
   background: #f3f4f6;
   color: #111827;
   font-family: "Times New Roman", Times, serif;
-  font-size: 10.5pt;
-  line-height: 1.25;
+  font-size: 9.5pt;
+  line-height: 1.2;
 }
 .omr-sheet {
   position: relative;
   width: 190mm;
-  min-height: 277mm;
+  min-height: 274mm;
   margin: 0 auto;
-  padding: 6mm 7mm;
+  padding: 6.8mm 7mm;
   background: #ffffff;
-  border: 1.2px solid #111827;
+  border: 1px solid #111827;
 }
 .omr-mark {
   position: absolute;
-  width: 5mm;
-  height: 5mm;
+  width: 4.5mm;
+  height: 4.5mm;
   background: #111827;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
-.omr-mark.tl { top: 2mm; left: 2mm; }
-.omr-mark.tr { top: 2mm; right: 2mm; }
-.omr-mark.bl { bottom: 2mm; left: 2mm; }
-.omr-mark.br { bottom: 2mm; right: 2mm; }
+.omr-mark.tl { top: 1.5mm; left: 1.5mm; }
+.omr-mark.tr { top: 1.5mm; right: 1.5mm; }
+.omr-mark.bl { bottom: 1.5mm; left: 1.5mm; }
+.omr-mark.br { bottom: 1.5mm; right: 1.5mm; }
 .omr-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 8mm;
-  border-bottom: 1.5px solid #111827;
-  padding-bottom: 4mm;
-  margin-bottom: 4mm;
+  gap: 4mm;
+  border-bottom: 1.2px solid #111827;
+  padding-bottom: 2.2mm;
+  margin-bottom: 2.2mm;
 }
 .omr-info {
   flex: 1 1 auto;
+  min-width: 0;
 }
 .omr-org {
-  margin: 0 0 1.5mm;
-  font-size: 9.5pt;
+  margin: 0 0 1mm;
+  font-size: 8.5pt;
+  line-height: 1.2;
   font-weight: bold;
   text-align: center;
   text-transform: uppercase;
   color: #1f2937;
 }
 .omr-title {
-  margin: 0 0 2mm;
-  font-size: 14pt;
+  margin: 0 0 1mm;
+  font-size: 12.5pt;
+  line-height: 1.15;
   font-weight: bold;
   text-transform: uppercase;
   text-align: center;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
 }
 .omr-subtitle {
-  margin: 0 0 2.5mm;
-  font-size: 10.5pt;
+  margin: 0 0 1mm;
+  font-size: 9pt;
+  line-height: 1.25;
   text-align: center;
   color: #374151;
 }
 .omr-nowrap {
   white-space: nowrap;
 }
+.omr-badge-slot {
+  height: 5.5mm;
+  min-height: 5.5mm;
+  margin: 0 0 1mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
 .teacher-badge {
   display: inline-block;
-  margin: 0 auto 2mm;
-  padding: 1.5px 8px;
-  border: 1.2px solid #991b1b;
+  margin: 0;
+  padding: 1px 7px;
+  border: 1.1px solid #991b1b;
   color: #991b1b;
   font-weight: bold;
-  font-size: 9.5pt;
+  font-size: 8pt;
+  line-height: 1.15;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .student-fields {
-  margin-top: 2mm;
-  font-size: 10pt;
+  margin-top: 1mm;
+  font-size: 8.8pt;
+  line-height: 1.25;
 }
 .student-fields .field-row {
-  margin: 1.8mm 0;
+  margin: 1mm 0;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .omr-id-grids {
   display: flex;
-  gap: 4mm;
+  gap: 2.5mm;
   flex-shrink: 0;
 }
 .digit-grid-box {
   border: 1px solid #111827;
-  padding: 2mm;
+  padding: 1.2mm 1.5mm;
   text-align: center;
 }
 .digit-grid-box h3 {
-  margin: 0 0 1.5mm;
-  font-size: 8.5pt;
+  margin: 0 0 1mm;
+  font-size: 7.5pt;
+  line-height: 1.15;
   text-transform: uppercase;
 }
 .digit-table {
@@ -131,28 +152,38 @@ body {
   margin: 0 auto;
 }
 .digit-table th, .digit-table td {
-  padding: 0.7mm 0.8mm;
+  padding: 0.35mm 0.5mm;
   text-align: center;
+  line-height: 1;
 }
 .digit-table .write-cell {
   border: 1px solid #111827;
-  width: 5.2mm;
-  height: 5.5mm;
+  width: 4.2mm;
+  height: 4.3mm;
+  padding: 0;
   font-weight: bold;
-  font-size: 9.5pt;
+  font-size: 8pt;
+  line-height: 4.1mm;
+  vertical-align: middle;
 }
 .bubble {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 4.6mm;
-  height: 4.6mm;
+  width: 3.4mm;
+  height: 3.4mm;
   border-radius: 50%;
-  border: 1px solid #111827;
-  font-size: 7.5pt;
+  border: 0.9px solid #111827;
+  font-size: 6.5pt;
   font-weight: 600;
+  line-height: 1;
   color: #111827;
   background: #ffffff;
+}
+.digit-table .bubble, .short-table .bubble {
+  width: 3.2mm;
+  height: 3.2mm;
+  font-size: 6.2pt;
 }
 .bubble.filled {
   background: #111827;
@@ -162,61 +193,67 @@ body {
   print-color-adjust: exact;
 }
 .omr-section {
-  margin-top: 3.5mm;
+  margin-top: 2mm;
   break-inside: avoid;
 }
 .omr-section-title {
-  margin: 0 0 2mm;
-  padding: 1mm 2.5mm;
+  margin: 0 0 1.4mm;
+  padding: 0.7mm 2mm;
   background: #f3f4f6;
   border-left: 3px solid #111827;
-  font-size: 10pt;
+  font-size: 9pt;
+  line-height: 1.2;
   font-weight: bold;
   text-transform: uppercase;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 .mcq-columns {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 3mm;
+  gap: 2mm;
 }
 .mcq-col {
   border: 1px solid #374151;
-  padding: 1.5mm 2mm;
+  padding: 1mm 1.5mm;
 }
 .mcq-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.7mm 0;
+  padding: 0.42mm 0;
   border-bottom: 0.5px dotted #d1d5db;
+  min-height: 4.2mm;
 }
 .mcq-row:last-child { border-bottom: none; }
 .mcq-num {
   font-weight: bold;
-  font-size: 9pt;
-  min-width: 6mm;
+  font-size: 8pt;
+  line-height: 1;
+  min-width: 5.5mm;
 }
 .mcq-bubbles {
   display: flex;
-  gap: 1.6mm;
+  gap: 1.2mm;
 }
-.mcq-bubbles-wide { gap: 0.65mm; }
+.mcq-bubbles-wide { gap: 0.5mm; }
 .tf-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 3mm;
+  gap: 2mm;
 }
 .tf-card {
   border: 1px solid #374151;
-  padding: 1.5mm 2mm;
+  padding: 1mm 1.5mm;
 }
 .tf-card-head {
   font-weight: bold;
-  font-size: 9.5pt;
+  font-size: 8.5pt;
+  line-height: 1.2;
   text-align: center;
   border-bottom: 1px solid #9ca3af;
-  padding-bottom: 1mm;
-  margin-bottom: 1mm;
+  padding-bottom: 0.7mm;
+  margin-bottom: 0.7mm;
 }
 .tf-table {
   width: 100%;
@@ -224,40 +261,48 @@ body {
 }
 .tf-table th, .tf-table td {
   text-align: center;
-  padding: 0.7mm 0.5mm;
-  font-size: 8.5pt;
+  padding: 0.4mm 0.4mm;
+  font-size: 7.8pt;
+  line-height: 1;
 }
 .short-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3mm;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1.6mm;
 }
 .short-card {
   border: 1px solid #374151;
-  padding: 1.5mm 2mm;
+  padding: 1mm 1mm;
+  min-width: 0;
 }
 .short-card-head {
   font-weight: bold;
-  font-size: 9.5pt;
+  font-size: 8.5pt;
+  line-height: 1.2;
   text-align: center;
-  margin-bottom: 1.2mm;
+  margin-bottom: 0.8mm;
 }
 .short-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
 }
 .short-table td {
   text-align: center;
-  padding: 0.5mm 0.4mm;
+  padding: 0.28mm 0.15mm;
+  line-height: 1;
 }
 .short-table .write-cell {
   border: 1px solid #111827;
-  height: 5.5mm;
+  height: 4.3mm;
+  padding: 0;
   font-weight: bold;
-  font-size: 9.5pt;
+  font-size: 8pt;
+  line-height: 4.1mm;
+  vertical-align: middle;
 }
 .omr-empty-note {
-  font-size: 9pt;
+  font-size: 8.5pt;
   color: #6b7280;
   font-style: italic;
   margin: 1mm 0;
@@ -265,16 +310,16 @@ body {
 .omr-track-badge {
   display: inline-block;
   margin-left: 2px;
-  font-size: 7.5pt;
+  font-size: 6.8pt;
   font-weight: 700;
   color: #1d4ed8;
 }
 @media print {
   body { background: #ffffff; padding: 0; }
   .omr-sheet {
-    width: auto;
-    min-height: auto;
-    margin: 0;
+    width: 190mm;
+    min-height: 274mm;
+    margin: 0 auto;
     border-width: 1px;
   }
 }
@@ -635,9 +680,9 @@ def _render_part3_short(
         )
     cards: list[str] = []
     for idx, q in enumerate(questions, 1):
-        # Phiếu học sinh đủ ô mà không lộ độ dài đáp án.
+        # Phiếu học sinh đủ ô không lộ độ dài đáp án; luôn đủ SHORT_MAX_COLUMNS cột cho 2 vai trò.
         chars = _extract_short_chars(q) if teacher else [""] * SHORT_MAX_COLUMNS
-        chars += [""] * max(0, 4 - len(chars))
+        chars += [""] * max(0, SHORT_MAX_COLUMNS - len(chars))
         write_row = "".join(f'<td class="write-cell">{_esc(ch)}</td>' for ch in chars)
         body_rows = [f"<tr>{write_row}</tr>"]
         for sym in SHORT_ROW_SYMBOLS:
@@ -692,6 +737,35 @@ def classify_omr_questions(
     return mcq, truefalse, short, counts
 
 
+_OMR_TITLE_VARIANT_PART_RE = re.compile(
+    r"(?:^|\s*[·\-—]\s*|\s+)Mã\s+đề\s+([^\s·\-—]+)",
+    re.IGNORECASE,
+)
+
+
+def _clean_omr_title(raw_title: str, active_code: str) -> str:
+    """Loại cụm `Mã đề X` không trùng mã đang xuất và rút gọn lặp mã đề trùng trong tiêu đề."""
+    normalized = unicodedata.normalize("NFC", str(raw_title or "")).strip()
+    if not normalized:
+        return "Đề kiểm tra"
+    target_key = active_code.strip().casefold()
+    seen_same = False
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal seen_same
+        code_token = match.group(1).strip()
+        if code_token.casefold() == target_key and not seen_same:
+            seen_same = True
+            return match.group(0)
+        return ""
+
+    cleaned = _OMR_TITLE_VARIANT_PART_RE.sub(_replace, normalized)
+    cleaned = re.sub(r"^\s*[·\-—]\s*", "", cleaned)
+    cleaned = re.sub(r"\s*[·\-—]\s*$", "", cleaned)
+    cleaned = re.sub(r"\s*·\s*(?:·\s*)+", " · ", cleaned).strip()
+    return cleaned or "Đề kiểm tra"
+
+
 def _wrap_omr_title_variant(escaped_title: str) -> str:
     """Bọc cụm `Mã đề ...` ở cuối tiêu đề bằng `.omr-nowrap` để không tách số khi xuống dòng."""
     return re.sub(
@@ -723,7 +797,9 @@ def render_omr_sheet_html(
             tagged_questions.append(item)
     working_exam["questions"] = tagged_questions
     mcq, truefalse, short, counts = classify_omr_questions(working_exam)
-    title = _esc(unicodedata.normalize("NFC", str(working_exam.get("title") or "Đề kiểm tra")))
+    resolved_code = variant_code.strip() or "101"
+    raw_title = str(working_exam.get("title") or "Đề kiểm tra")
+    title = _esc(_clean_omr_title(raw_title, resolved_code))
     subtitle_title = _wrap_omr_title_variant(title)
     subject = _esc(unicodedata.normalize("NFC", str(working_exam.get("subject") or "")).strip())
     raw_grade = unicodedata.normalize("NFC", str(working_exam.get("grade") or "")).strip()
@@ -744,7 +820,7 @@ def render_omr_sheet_html(
     )
     org_parts = [p for p in (department, school, teacher_team) if p]
     org_html = f'<p class="omr-org">{" · ".join(org_parts)}</p>' if org_parts else ""
-    safe_variant = _esc(variant_code.strip() or "101")
+    safe_variant = _esc(resolved_code)
     variant_chip = f'<span class="omr-nowrap">Mã đề {safe_variant}</span>'
     meta_parts = [
         p
@@ -759,17 +835,17 @@ def render_omr_sheet_html(
     ]
     meta_line = " · ".join(meta_parts)
 
-    variant_digits_raw = [ch for ch in str(variant_code or "") if ch.isdigit()][-3:]
+    variant_digits_raw = [ch for ch in resolved_code if ch.isdigit()][-3:]
     while len(variant_digits_raw) < 3:
         variant_digits_raw.insert(0, "0")
     variant_grid_digits = variant_digits_raw if teacher else ["", "", ""]
 
     badge_html = (
-        '<div style="text-align:center">'
+        '<div class="omr-badge-slot">'
         '<span class="teacher-badge">Bản đáp án giáo viên · Đã tô sẵn đáp án đúng</span>'
         "</div>"
         if teacher
-        else ""
+        else '<div class="omr-badge-slot" aria-hidden="true"></div>'
     )
 
     sbd_grid = _render_digit_grid("Số báo danh", 6, filled_digits=None)
@@ -779,9 +855,9 @@ def render_omr_sheet_html(
     part2_html = _render_part2_truefalse(truefalse, teacher=teacher, track_labels=track_labels)
     part3_html = _render_part3_short(short, teacher=teacher, track_labels=track_labels)
 
-    dots_long = "." * 72
-    dots_mid = "." * 30
-    dots_short = "." * 24
+    dots_long = "." * 54
+    dots_mid = "." * 22
+    dots_short = "." * 18
     doc_html = (
         '<!doctype html><html lang="vi"><head><meta charset="utf-8">'
         f"<title>Phiếu trả lời trắc nghiệm · {title}</title>"
@@ -888,9 +964,13 @@ def export_omr_sheet(
     variant_code = payload.variantCode
     if payload.variant is not None:
         target_exam = exam_variant(payload.exam, payload.variant)
-        offset = payload.variant.get("offset")
-        if variant_code == "101" and type(offset) is int and offset >= 0:
-            variant_code = str(101 + offset)
+        resolved_code = str(target_exam.get("variantCode") or "").strip()
+        if resolved_code:
+            variant_code = resolved_code
+        else:
+            offset = payload.variant.get("offset")
+            if type(offset) is int and offset >= 0:
+                variant_code = str(101 + offset)
     rendered_html, counts = render_omr_sheet_html(
         target_exam,
         teacher=payload.teacher,

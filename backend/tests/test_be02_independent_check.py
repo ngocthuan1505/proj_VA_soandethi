@@ -816,6 +816,10 @@ def test_be02_matrix_agent_short_equiv_and_essay_inconclusive() -> None:
                                         "options": [],
                                         "answer": "0,5",
                                         "explanation": "1 chia 2 bằng 0,5.",
+                                        "solutionSteps": [
+                                            "Viết phân số dưới dạng phép chia 1 : 2.",
+                                            "Tính thương rồi ghi 0,5.",
+                                        ],
                                         "rubric": [{"text": "Đúng 0,5.", "pointsQ4": 20}],
                                         "evidenceIds": [],
                                     },
@@ -824,6 +828,10 @@ def test_be02_matrix_agent_short_equiv_and_essay_inconclusive() -> None:
                                         "options": [],
                                         "answer": "",
                                         "explanation": "Lời giải có thể cần rà lại: x = 3.",
+                                        "solutionSteps": [
+                                            "Chia cả hai vế phương trình cho 2.",
+                                            "Kiểm lại bằng cách thay x = 3 vào vế trái.",
+                                        ],
                                         "rubric": [{"text": "Nêu đủ bước giải.", "pointsQ4": 20}],
                                         "evidenceIds": [],
                                     },

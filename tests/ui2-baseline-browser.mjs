@@ -149,7 +149,7 @@ try {
 
   // --- Step 2: T01 - Long paginated exam, reload & undo ---
   // Switch to longPaginatedExam via library modal
-  await page.locator('[data-action="library"]').first().click();
+  await page.locator('header.top [data-action="library"]').dispatchEvent('click');
   await page.locator('#dialog[open]').waitFor();
   await page.locator(`[data-action="open-exam"][data-id="${longPaginatedExam.id}"]`).click();
   await page.waitForFunction(() => !document.querySelector('#dialog')?.open);

@@ -173,8 +173,8 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.locator('#dialog[open]').waitFor({state: 'visible'});
     const centerBtns = page.locator('#dialog .proactive-center-head .buttons button');
     assert.equal(await centerBtns.count(), 2);
-    assert.equal((await centerBtns.nth(0).innerText()).trim(), '+ Chiến dịch mới');
-    assert.equal((await centerBtns.nth(1).innerText()).trim(), '+ Nhắc lịch');
+    assert.equal((await centerBtns.nth(0).innerText()).trim(), 'Chiến dịch mới');
+    assert.equal((await centerBtns.nth(1).innerText()).trim(), 'Nhắc lịch');
 
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -205,18 +205,11 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    // 5b. Kho đề: giữ collapsed mặc định và đổi nhãn <summary>
-    await page.locator('header.top [data-action="library"]').click();
-    await page.locator('#dialog .wb-library-backup').waitFor({state: 'visible'});
-    const backupState = await page.evaluate(() => {
-      const det = document.querySelector('#dialog .wb-library-backup');
-      return {
-        open: Boolean(det?.open),
-        summary: det?.querySelector('summary')?.textContent?.trim() || '',
-      };
-    });
-    assert.equal(backupState.open, false);
-    assert.equal(backupState.summary, 'Sao lưu & khôi phục (.json)');
+    // 5b. Kho đề không còn vùng Sao lưu & khôi phục ở đáy.
+    await page.locator('.design-rail .exam-nav > summary').click();
+    await page.locator('.exam-nav[open] [data-action="library"]').click();
+    await page.locator('#dialog .wb-library').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#dialog .wb-library-backup').count(), 0);
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     });
@@ -344,8 +337,8 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     const priorityLabels = await page.evaluate(() =>
       [...document.querySelectorAll('.priority-more-popover .priority-more-item-label')].map((el) => el.textContent.trim()),
     );
-    assert.ok(priorityLabels.includes('Giảm cỡ chữ'), `Thiếu nhãn Giảm cỡ chữ: ${JSON.stringify(priorityLabels)}`);
-    assert.ok(priorityLabels.includes('Tăng cỡ chữ'), `Thiếu nhãn Tăng cỡ chữ: ${JSON.stringify(priorityLabels)}`);
+    assert.ok(priorityLabels.includes('Giảm cỡ chữ') || await page.locator('.font-size-control [aria-label="Giảm cỡ chữ"]:visible').count(), `Thiếu nhãn Giảm cỡ chữ: ${JSON.stringify(priorityLabels)}`);
+    assert.ok(priorityLabels.includes('Tăng cỡ chữ') || await page.locator('.font-size-control [aria-label="Tăng cỡ chữ"]:visible').count(), `Thiếu nhãn Tăng cỡ chữ: ${JSON.stringify(priorityLabels)}`);
     assert.ok(priorityLabels.includes('Thêm công cụ'), `Thiếu nhãn Thêm công cụ: ${JSON.stringify(priorityLabels)}`);
     for (const lbl of priorityLabels) {
       assert.match(lbl, /[\p{L}\p{N}]/u, `Nhãn Priority+ chỉ toàn ký tự biểu tượng: ${lbl}`);
@@ -418,7 +411,8 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     assert.equal(savedExam.questions[0].audio?.title, 'Audio riêng câu 1');
 
     // 6. Dấu phẩy tiếng Việt trong Ngân hàng câu hỏi & Phân tích đề trên Chrome thật
-    await page.locator('.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#dialog .qbank-card').first().waitFor({state: 'visible'});
     const bankText = await page.locator('#dialog').innerText();
     assert.ok(bankText.includes('0,5 điểm'), `Ngân hàng câu hỏi chưa hiện 0,5 điểm: ${bankText}`);
