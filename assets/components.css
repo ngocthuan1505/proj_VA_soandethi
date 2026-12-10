@@ -376,7 +376,8 @@ html .workspace .notebook-note {
   bottom: 48px;
   right: 16px;
   width: min(392px, calc(100vw - 32px));
-  height: min(460px, calc(100vh - 150px));
+  height: min(460px, calc(100dvh - var(--workspace-top, var(--header-h)) - 56px));
+  margin: 0;
   gap: 0;
   padding: 0;
   overflow: hidden;

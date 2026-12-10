@@ -482,25 +482,11 @@
   .workspace .assistant.is-processing .compose-box .compose-bottom .chat-time-select { grid-column: 1 / 3; }
   .workspace :is(.font-size-control button, .notebook-note-toolbar button):hover:not(:disabled) { background: var(--bg-hover); }
   .workspace :is(button, select, input):focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-  @media (min-width: 1280px) {
-    .workspace:has(> .notebook-note) { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--assistant-w); }
-    .workspace.outline-collapsed:has(> .notebook-note) { grid-template-columns: 0 minmax(0, 1fr) var(--assistant-w); }
-    .workspace:has(> .notebook-note) > .assistant { display: none; }
-    .workspace > .notebook-note {
-      position: relative; inset: auto; grid-column: 3; grid-row: 1; width: auto;
-      max-width: none; margin: 8px 8px 8px 0; z-index: 2;
-    }
-  }
   @media (max-width: 1279px) {
     .workspace > .sidebar.open { width: min(var(--workspace-panel-width), calc(100vw - 24px)); }
-    .workspace > .notebook-note {
-      top: calc(var(--header-h) + 8px); bottom: 8px; right: 8px;
-      width: min(360px, calc(100vw - 16px)); max-width: calc(100vw - 16px);
-    }
   }
   @media (max-width: 760px) {
     .workspace .compose-box .compose-bottom { gap: 4px; }
-    .workspace > .notebook-note { width: calc(100vw - 16px); }
   }
 }
 
@@ -513,12 +499,6 @@
   }
 }
 
-@media screen and (max-width: 1279px) {
-  .workspace > .notebook-note {
-    top: calc(var(--workspace-top, var(--header-h)) + 8px);
-    margin: 0; left: auto; right: 8px;
-  }
-}
 @media screen and (max-width: 760px) {
   body:has(.workspace) header.top.document-header {
     display: grid; grid-template-columns: minmax(0, 1fr);

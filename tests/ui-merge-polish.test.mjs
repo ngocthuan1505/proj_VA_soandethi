@@ -7,7 +7,7 @@ import {blank} from '../core.js';
 import {chromePath, dependency} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
-test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn nguồn không reset header và chat không cắt nút', {timeout: 90000}, async t => {
+test('Bàn soạn sau merge: ghi chú nổi, menu bàn soạn, chọn nguồn không reset header và chat không cắt nút', {timeout: 90000}, async t => {
   const chrome = chromePath();
   if (!chrome) return t.skip('Cần Chrome để kiểm tra bố cục');
   const data = await mkdtemp(path.join(os.tmpdir(), 'examaker-polish-'));
@@ -52,8 +52,8 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
       });
       assert.equal(metrics.menuVisible, true);
       assert.equal(metrics.overflow, false);
-      assert.ok(Math.abs(metrics.left.width - metrics.note.width) < 1);
-      assert.ok(Math.abs(metrics.left.height - metrics.note.height) < 1);
+      assert.ok(metrics.note.x >= metrics.left.right);
+      assert.ok(metrics.note.width >= 280 && metrics.note.height >= 320);
       assert.ok(metrics.note.y >= metrics.header.bottom + 7);
       assert.ok(metrics.note.bottom <= 893);
     }
