@@ -133,6 +133,32 @@ def _seed_exam_with_sources(client: TestClient) -> tuple[str, dict[str, Any], li
     return exam_id, exam, sources
 
 
+def test_studio_catalog_lesson_number_is_not_a_book_page(tmp_path: Path):
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        exam_id, exam, docs = _seed_exam_with_sources(client)
+        catalog = docs[0]
+        catalog.update(catalog=True, sourceOrigin="lesson_catalog")
+        catalog["pages"][0]["number"] = 12
+        client.put(
+            "/api/kv",
+            headers={"If-Match": "1"},
+            json={"key": "state", "value": {"exams": [exam], "prefs": [], "current": exam_id}},
+        ).raise_for_status()
+        url = f"/api/exams/{exam_id}/studio"
+        artifact = (
+            client.post(url, json={"kind": "draft_quiz", "sourceIds": [catalog["id"]], "count": 1})
+            .raise_for_status()
+            .json()
+        )
+        question = artifact["questions"][0]
+        assert question.get("page") is None and not question.get("quote")
+        assert "trang 12" not in question["stem"] + question["explanation"]
+        client.post(f"{url}/{artifact['id']}/apply-quiz", json={}).raise_for_status()
+        applied = client.get("/api/kv?key=state").json()["value"]["exams"][0]["questions"][-1]
+        assert applied["source"]["docId"] == catalog["id"] and applied["source"]["catalog"]
+        assert not applied["source"].get("page") and not applied["sourceCitation"]["quote"]
+
+
 def test_be14_create_all_three_kinds_persist_across_restart_and_delete(tmp_path: Path):
     """Cùng 1 bộ nguồn tạo đủ 3 loại -> khởi động lại app mở lại đúng sản phẩm & phiên bản nguồn."""
     with TestClient(create_app(tmp_path), headers=ORIGIN) as client:

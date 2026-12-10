@@ -10,6 +10,7 @@ from mach_backend.ai_sources import (
     is_teacher_owned_source,
     rank_source_fragments,
     source_id_adapter,
+    workspace_document_pages,
     workspace_page_sources,
 )
 from mach_backend.hybrid_retrieval import normalize_vi_search
@@ -144,7 +145,7 @@ def automatic_matrix_sources(exam, owner_id, db):
         allowed_pages = _allowed_matrix_doc_pages(doc, doc_id, raw_pages_map)
         if allowed_pages is not None and not allowed_pages:
             continue
-        for page in doc.get("pages") or [{"number": 1, "text": doc.get("text", "")}]:
+        for page in workspace_document_pages(doc):
             page_num = page.get("number")
             if allowed_pages is not None and (
                 not isinstance(page_num, int)

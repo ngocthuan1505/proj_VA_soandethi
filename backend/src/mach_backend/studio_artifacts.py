@@ -370,7 +370,12 @@ def _extract_source_facts(
 
         if not pages_collected:
             continue
-        sources_meta.append({"sourceId": sid, "name": name, "version": version})
+        origin = server_doc or item
+        catalog = origin.get("catalog") is True or origin.get("sourceOrigin") == "lesson_catalog"
+        metadata = {"sourceId": sid, "name": name, "version": version}
+        if catalog:
+            metadata["catalog"] = True
+        sources_meta.append(metadata)
         for pno, heading, text in pages_collected:
             clean_heading = unicodedata.normalize("NFC", heading) if heading else name
             for sent in _SENTENCE_SPLIT_RE.split(text):
@@ -381,7 +386,7 @@ def _extract_source_facts(
                             "sourceId": sid,
                             "sourceName": name,
                             "sourceVersion": version,
-                            "page": pno,
+                            "page": None if catalog else pno,
                             "heading": clean_heading,
                             "text": clean_sent,
                             "pageText": unicodedata.normalize("NFC", " ".join(text.split())),
@@ -455,7 +460,7 @@ def _ground_generated_items(
             fact
             for fact in facts
             if fact["sourceId"] == source_id
-            and type(page) is int
+            and (type(page) is int or page is None)
             and fact["page"] == page
             and quote
             and quote in fact.get("pageText", fact["text"])
@@ -471,7 +476,7 @@ def _ground_generated_items(
             sourceId=fact["sourceId"],
             sourceVersion=fact["sourceVersion"],
             page=fact["page"],
-            quote=quote,
+            quote=quote if page is not None else "",
         )
     return payload
 
@@ -588,7 +593,7 @@ def _build_flashcards_local(
                 "id": f"fc-{idx}",
                 "front": front,
                 "back": back,
-                "quote": text,
+                "quote": text if fact["page"] is not None else "",
                 "sourceId": fact["sourceId"],
                 "sourceVersion": fact["sourceVersion"],
                 "page": fact["page"],
@@ -638,6 +643,7 @@ def _build_draft_quiz_local(
         # Xoay vị trí đáp án đúng ổn định để không luôn nằm ở A
         rotated = options[-answer_idx:] + options[:-answer_idx] if answer_idx else options
         actual_ans = rotated.index(correct)
+        location = f"trang {fact['page']}" if fact["page"] is not None else "mục lục/YCCĐ"
         questions.append(
             {
                 "id": str(uuid4()),
@@ -646,16 +652,16 @@ def _build_draft_quiz_local(
                 "points": round(10.0 / max(1, min(len(facts), count)), 2),
                 "topic": fact["heading"][:120],
                 "stem": (
-                    f"Theo tài liệu '{fact['sourceName']}' (trang {fact['page']}), "
+                    f"Theo tài liệu '{fact['sourceName']}' ({location}), "
                     f"nhận định nào sau đây là chính xác về '{fact['heading']}'?"
                 ),
                 "options": rotated,
                 "answer": actual_ans,
-                "quote": correct,
+                "quote": correct if fact["page"] is not None else "",
                 "answerKnown": True,
                 "explanation": (
                     f"Dẫn chứng trực tiếp từ {fact['sourceName']} "
-                    f"(v{fact['sourceVersion']}, trang {fact['page']}): {correct}"
+                    f"(v{fact['sourceVersion']}, {location}): {correct}"
                 ),
                 "sourceId": fact["sourceId"],
                 "sourceVersion": fact["sourceVersion"],
@@ -775,7 +781,8 @@ async def _generate_via_ai(
                     "'draft_quiz': {questions: [{type, stem, options, answer, explanation}]}). "
                     "Với trắc nghiệm, answer là chỉ số nguyên tính từ 0 trong danh sách options. "
                     "Mỗi câu hỏi/thẻ phải có sourceId, page và quote là một đoạn nguyên văn "
-                    "trong facts cùng nguồn và trang. Không dùng bìa sách, "
+                    "trong facts cùng nguồn và trang. Với YCCĐ có page=null, giữ page=null, "
+                    "chỉ dùng làm ngữ cảnh chương/bài, không nêu trang sách. Không dùng bìa sách, "
                     "mục lục hoặc lời nói đầu "
                     "làm kiến thức; không bịa dữ kiện ngoài nguồn."
                 ),
@@ -1225,7 +1232,11 @@ def _build_source_and_citation(
     except (TypeError, ValueError):
         source_version = 1
     raw_page = item.get("page")
-    page_no = raw_page if source_id and type(raw_page) is int and raw_page >= 1 else None
+    page_no = (
+        raw_page
+        if source_id and not matched.get("catalog") and type(raw_page) is int and raw_page >= 1
+        else None
+    )
     section = str(item.get("topic") or item.get("heading") or item.get("section") or "").strip()
     location = f"{source_name} · {section}" if section else source_name
     if page_no is not None:
@@ -1233,6 +1244,7 @@ def _build_source_and_citation(
     quote = str(item.get("quote") or "").strip() if page_no is not None else ""
     source_obj: dict[str, Any] = {
         "version": source_version,
+        **({"catalog": True} if matched.get("catalog") else {}),
         **({"page": page_no} if page_no is not None else {}),
         "location": location,
         "quote": quote,
@@ -1249,6 +1261,7 @@ def _build_source_and_citation(
         "sourceId": source_id,
         "sourceName": source_name,
         "sourceVersion": source_version,
+        **({"catalog": True} if matched.get("catalog") else {}),
         **({"page": page_no} if page_no is not None else {}),
         "section": section,
         "location": location,
@@ -1615,6 +1628,16 @@ def register_studio_artifact_routes(
                 if isinstance(raw_sources_meta, list)
                 else []
             )
+            state, exam = store.exam(exam_id, db)
+            catalog_ids = {
+                str(doc.get("id") or doc.get("sourceId"))
+                for doc in exam.get("docs", [])
+                if isinstance(doc, dict)
+                and (doc.get("catalog") or doc.get("sourceOrigin") == "lesson_catalog")
+            }
+            for source in sources_meta:
+                if source.get("sourceId") in catalog_ids:
+                    source["catalog"] = True
             new_questions = [
                 _build_question_from_studio_item(
                     kind,
@@ -1627,7 +1650,6 @@ def register_studio_artifact_routes(
                 for idx in chosen_indices
             ]
 
-            state, exam = store.exam(exam_id, db)
             current_rev = int(exam.get("revision") or 1)
             if body.expectedRevision is not None and current_rev != body.expectedRevision:
                 raise AIError(
