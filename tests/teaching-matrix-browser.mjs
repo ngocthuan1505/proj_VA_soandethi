@@ -33,15 +33,45 @@ try {
  assert((await pointInput.boundingBox()).width>=80);
  const structure=page.locator('[data-tm-menu="structure"]');
  await structure.locator('summary').click();
- assert.equal(await structure.locator('.tm-structure-options button').count(),3);
+ assert.equal(await structure.locator('.tm-structure-options button').count(),4);
  assert.equal(await structure.locator('[data-part="truefalse"][data-kind="statement-points"]').inputValue(),'0.25');
  await structure.locator('[data-part="mcq"][data-delta="1"]').click();
  await page.getByText('10,25 điểm',{exact:true}).waitFor();
  await structure.locator('[data-structure="graduation"]').click();
  assert.equal(await structure.locator('[data-structure-total]').innerText(),'10 điểm');
+ // Chọn môn Lịch sử (6 - 4 điểm, không có Trả lời ngắn) trong menu con tốt nghiệp THPT
+ await structure.locator('[data-grad-subject="lich_su"]').waitFor({state:'visible'});
+ await structure.locator('[data-grad-subject="lich_su"]').click();
+ assert.equal(await structure.locator('[data-structure-total]').innerText(),'10 điểm');
+ assert.equal(await structure.locator('[data-part-locked="short"]').count(),1);
+ assert.equal(await page.locator('[data-tm-total-count]').innerText(),'28');
+ // Chọn Ngoại ngữ (10 điểm chỉ Nhiều lựa chọn) rồi quay lại Toán (22 câu) để giữ luồng kiểm thử tiếp theo
+ await structure.locator('[data-structure="graduation"]').click();
+ await structure.locator('[data-grad-subject="ngoai_ngu"]').click();
+ assert.equal(await page.locator('[data-tm-total-count]').innerText(),'40');
+ assert.equal(await structure.locator('[data-part-locked="truefalse"]').count(),1);
+ assert.equal(await structure.locator('[data-part-locked="short"]').count(),1);
+ await structure.locator('[data-structure="graduation"]').click();
+ await structure.locator('[data-grad-subject="toan"]').click();
+ assert.equal(await page.locator('[data-tm-total-count]').innerText(),'22');
  await page.screenshot({path:path.join(data,'matrix-structure-menu.png'),fullPage:true});
  await page.mouse.click(1400,900);
  assert.equal(await structure.getAttribute('open'),null);
+ // Kéo thả giữa hai ô cùng dạng (chế độ giữ nguyên cấu trúc) -> giữ đủ 22 câu & 10 điểm
+ const dragSrc=page.locator('.tm-allocation-table td.tm-cell.is-draggable').first();
+ const srcRow=await dragSrc.getAttribute('data-drop-row');
+ const srcLvl=Number(await dragSrc.getAttribute('data-drop-level'));
+ const dstLvl=(srcLvl+1)%3;
+ const dragDst=page.locator(`.tm-allocation-table td.tm-cell[data-drop-row="${srcRow}"][data-drop-level="${dstLvl}"]`);
+ const beforeSrcVal=Number(await dragSrc.locator('input').inputValue());
+ const beforeDstVal=Number(await dragDst.locator('input').inputValue());
+ await dragSrc.dragTo(dragDst);
+ const afterSrcVal=Number(await page.locator(`.tm-allocation-table td.tm-cell[data-drop-row="${srcRow}"][data-drop-level="${srcLvl}"] input`).inputValue());
+ const afterDstVal=Number(await page.locator(`.tm-allocation-table td.tm-cell[data-drop-row="${srcRow}"][data-drop-level="${dstLvl}"] input`).inputValue());
+ assert.equal(afterSrcVal+afterDstVal,beforeSrcVal+beforeDstVal);
+ assert.equal(await page.locator('[data-tm-total-count]').innerText(),'22');
+ // Khôi phục lại phân bổ ban đầu để các bước kiểm thử phía dưới giữ nguyên trạng thái
+ await page.locator('[data-action="tm-distribute"]').click();
  assert.equal(await page.locator('.tm-controls [data-tm-menu="scope"] summary svg').count(),2);
  await page.screenshot({path:path.join(data,'matrix-editor.png'),fullPage:true});
  console.log('Ảnh trình soạn: '+path.join(data,'matrix-editor.png'));

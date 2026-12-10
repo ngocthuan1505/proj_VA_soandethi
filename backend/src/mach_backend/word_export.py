@@ -2279,7 +2279,7 @@ class WordWriter:
         rendered_elective_box = False
         current_track_key: str | None = None
         for i, q in enumerate(e["questions"], 1):
-            if q.get("pageBreak"):
+            if i > 1 and q.get("pageBreak"):
                 self.doc.add_page_break()
             if part_plan is not None and (i - 1) in part_plan["headers_by_index"]:
                 self._write_part_heading(part_plan["headers_by_index"][i - 1])

@@ -593,11 +593,16 @@ function renderQuestionAssetsPreview(q) {
   if (Array.isArray(q.formulas) && q.formulas.length) {
     parts.push(...q.formulas.map(f => `<div class="vs-formula-block">${richTextHTML(`$$${canonicalMathLatex(f.latex || '')}$$`, { normalize: false })}</div>`));
   }
-  if (Array.isArray(q.figures) && q.figures.length) {
-    parts.push(...q.figures.map(fig => {
+  const allFigures = [
+    ...(q.figure && typeof q.figure === 'object' ? [q.figure] : []),
+    ...(Array.isArray(q.figures) ? q.figures.filter(fig => fig && typeof fig === 'object') : []),
+  ];
+  if (allFigures.length) {
+    parts.push(...allFigures.map(fig => {
       try {
         const svg = renderFigure(fig);
-        return `<figure>${svg}${fig.caption ? `<figcaption>${esc(fig.caption)}</figcaption>` : ''}</figure>`;
+        const width = Math.min(540, Math.max(180, Number(fig.width) || 440));
+        return `<figure style="max-width:${width}px;margin:8px auto;text-align:center">${svg}${fig.caption ? `<figcaption>${esc(fig.caption)}</figcaption>` : ''}</figure>`;
       } catch {
         return '';
       }
@@ -954,7 +959,7 @@ function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null }
       optionsHTML = teacher
         ? `<div class="vs-solution-box"><b>Đáp án trả lời ngắn:</b> ${shortAns ? renderRichOrMath(shortAns) : 'Chưa nhập đáp án'}</div>`
         : '<p class="vs-short-line">Trả lời: ……………………………………</p>';
-    } else if (qType === 'essay' && !teacher) {
+    } else if (qType === 'essay' && !teacher && targetExam?.layout?.writeOnPaper) {
       optionsHTML = '<div class="vs-essay-lines" aria-hidden="true"><span></span><span></span><span></span></div>';
     }
 

@@ -1267,6 +1267,13 @@ def _exam_header_html(exam, teacher, header_config=None, *, paper_cfg=None):
         )
         if text
     )
+    if code and re.search(rf"\s*[·•\-–—]\s*Mã\s+đề\s+{re.escape(code)}\s*$", title, re.IGNORECASE):
+        title = re.sub(
+            rf"\s*[·•\-–—]\s*Mã\s+đề\s+{re.escape(code)}\s*$",
+            "",
+            title,
+            flags=re.IGNORECASE,
+        ).strip()
     details_parts: list[str] = []
     if is_school_preset and cfg["exam_period"]:
         details_parts.append(
@@ -1292,12 +1299,9 @@ def _exam_header_html(exam, teacher, header_config=None, *, paper_cfg=None):
         )
         details_parts.append(f'<p class="exam-time">{time_str}</p>')
     if code and f"Mã đề {code}" not in title:
-        code_cls = (
-            "exam-code exam-variant exam-code-boxed"
-            if is_school_preset
-            else "exam-code exam-variant"
+        details_parts.append(
+            f'<p class="exam-code exam-variant exam-code-boxed"><b>Mã đề {plain(code)}</b></p>'
         )
-        details_parts.append(f'<p class="{code_cls}"><b>Mã đề {plain(code)}</b></p>')
     details = "".join(details_parts)
 
     if official:
@@ -1615,7 +1619,7 @@ def exam_html(
         if q.get("figure") and not figures:
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
         q_type = _norm_qtype(q.get("type"))
-        has_page_break = bool(q.get("pageBreak"))
+        has_page_break = i > 0 and bool(q.get("pageBreak"))
         if part_plan is not None and i in part_plan["headers_by_index"]:
             p_info = part_plan["headers_by_index"][i]
             part_pb_cls = " page-break" if has_page_break else ""
@@ -2206,7 +2210,20 @@ def exam_html(
         "margin:8pt 0;break-inside:avoid;"
         "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
         ".exam-instructions{margin:8pt 0;line-height:1.35}"
-        "section>p:first-child{break-after:avoid}"
+        "p.exam-code-boxed{display:inline-block;border:1.5px solid #111;padding:2pt 10pt;"
+        "margin:4pt auto 0}"
+        ".exam-section-part{margin:10pt 0 4pt;break-inside:avoid;page-break-inside:avoid;"
+        "break-after:avoid;page-break-after:avoid}"
+        ".exam-part-title{font-size:1.05em;font-weight:700;margin:0 0 2pt;color:#111;"
+        "break-after:avoid;page-break-after:avoid}"
+        ".exam-part-instr{font-size:.95em;margin:0 0 4pt;color:#111;"
+        "break-after:avoid;page-break-after:avoid}"
+        ".write-answer-short{margin:4pt 0 6pt}"
+        ".write-blank-span{display:inline-block;width:62%;"
+        "border-bottom:1px dotted #333;height:1em}"
+        ".write-answer-essay{margin:4pt 0 8pt}.write-answer-essay p{margin:0 0 4pt}"
+        ".write-dotted-line{border-bottom:1px dotted #444;height:15pt;margin-bottom:3pt}"
+        "section>p:first-child:not(:last-child){break-after:avoid}"
         ".mcq-cols-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));"
         "gap:2pt 28px;padding-left:28px}"
         ".mcq-cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
