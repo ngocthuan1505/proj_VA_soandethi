@@ -88,6 +88,22 @@ let observedHeader = null;
 const headerObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleCompact()) : null;
 
 // Menu thuộc header; thước luôn hiện để tránh thay đổi bố cục khi thao tác.
+const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width:1101px)') : null;
+const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleCompact()) : null;
+let observedNodes = [];
+function syncUiSua(root) {
+ const html=root.documentElement, workspace=root.querySelector('.workspace');
+ html.classList.toggle('ui-sua',!!workspace && !(wideQuery && !wideQuery.matches));
+ const paper=root.querySelector('.workspace .paper-scroll .paper'), scroll=paper?.parentElement;
+ const assistant=root.querySelector('.workspace aside.assistant');
+ const nodes=[paper,scroll,assistant].filter(Boolean);
+ if(sizeObserver && (nodes.length!==observedNodes.length || nodes.some((n,i)=>n!==observedNodes[i]))){sizeObserver.disconnect();nodes.forEach(n=>sizeObserver.observe(n));observedNodes=nodes;}
+ const width=assistant?Math.round(assistant.getBoundingClientRect().width):0;
+ if(width)html.style.setProperty('--assistant-live-w',width+'px');
+ const main=root.querySelector('.workspace .main');
+ if(main && paper){const x=Math.round(Math.max(0,paper.getBoundingClientRect().left-main.getBoundingClientRect().left))+'px';if(main.style.getPropertyValue('--paper-x')!==x)main.style.setProperty('--paper-x',x);}
+}
+
 export function compactWorkspace(root = document) {
   const html = root.documentElement;
   html.classList.remove('ban-soan-gon');
@@ -106,6 +122,7 @@ export function compactWorkspace(root = document) {
   }
 
   root.querySelectorAll('.ruler-toggle').forEach(button => button.remove());
+  syncUiSua(root);
 }
 
 let compactFrame = 0;
@@ -118,6 +135,8 @@ function scheduleCompact() {
 }
 
 function start() {
+  document.addEventListener('pointerdown',event=>{const bot=event.target.closest?.('header.top .ai-button');if(!bot)return;bot.classList.remove('is-tapped');void bot.offsetWidth;bot.classList.add('is-tapped');});
+  document.addEventListener('animationend',event=>{if(event.animationName==='ai-bot-tap')event.target.closest?.('.ai-button')?.classList.remove('is-tapped');});
   keepStylesheetLast();
   document.documentElement.classList.add('hien-thuoc');
   compactWorkspace();
@@ -143,7 +162,7 @@ function start() {
         else enhanceWithin(node);
       }
     }
-    if (needsCompact) scheduleCompact();
+    if (needsCompact || records.some(r=>r.removedNodes?.length || [...r.addedNodes].some(n=>n.matches?.('.workspace,.main,.assistant') || n.querySelector?.('.workspace,.paper')))) scheduleCompact();
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
 }
 

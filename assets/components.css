@@ -242,3 +242,132 @@
 @media (max-width: 760px) {
   .ruler-toggle { display: none; }
 }
+
+/* ===== Bot Hỏi AI (08/12): nút tròn nổi góc phải dưới, nhún nhẹ khi rảnh, nảy + gợn sóng khi bấm.
+ * Khi mở trợ lý, bot trượt sang trái khung trợ lý và đổi thành dấu × để đóng. ===== */
+header.top .ai-button .ai-bot { display: none; }
+@media (min-width: 1101px) {
+  html.ui-sua header.top .header-actions .ai-button {
+    position: fixed;
+    right: 24px;
+    bottom: 60px;
+    z-index: var(--z-floating);
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: linear-gradient(145deg, var(--accent), var(--brand));
+    color: #ffffff;
+    box-shadow: 0 10px 24px var(--brand-glow), var(--shadow-md);
+    cursor: pointer;
+    transition: right .45s var(--ease-out), transform .2s var(--ease-out), box-shadow .2s;
+  }
+  html.ui-sua header.top .ai-button > .ico,
+  html.ui-sua header.top .ai-button > svg:not(.ai-bot) { display: none; }
+  /* Chỉ mặt bot nhún; bản thân nút đứng yên để luôn bấm được (kể cả công cụ tự động). */
+  html.ui-sua header.top .ai-button .ai-bot {
+    animation: ai-bot-float 3.6s ease-in-out infinite;
+    display: block;
+    width: 40px;
+    height: 40px;
+    overflow: visible;
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  html.ui-sua header.top .ai-button .ai-bot-head { fill: #ffffff; stroke: none; }
+  html.ui-sua header.top .ai-button .ai-bot-ear { fill: #ffffff; stroke: none; opacity: .85; }
+  html.ui-sua header.top .ai-button .ai-bot-stick { stroke: #ffffff; stroke-width: 2; }
+  html.ui-sua header.top .ai-button .ai-bot-antenna { fill: var(--warn-border); stroke: #ffffff; stroke-width: 1.2; animation: ai-bot-glow 1.8s ease-in-out infinite; }
+  html.ui-sua header.top .ai-button .ai-bot-face { fill: var(--brand-deep); stroke: none; }
+  html[data-theme="dark"].ui-sua header.top .ai-button .ai-bot-face { fill: var(--bg-surface); }
+  html.ui-sua header.top .ai-button .ai-bot-eyes { fill: #ffffff; stroke: none; transform-box: fill-box; transform-origin: center; animation: ai-bot-blink 4.2s infinite; }
+  html.ui-sua header.top .ai-button .ai-bot-shine { fill: var(--brand-deep); stroke: none; }
+  html.ui-sua header.top .ai-button .ai-bot-cheeks { fill: rgba(255, 140, 170, .75); stroke: none; }
+  html.ui-sua header.top .ai-button .ai-bot-mouth { fill: none; stroke: #ffffff; stroke-width: 1.6; }
+  html.ui-sua header.top .ai-button .ai-bot-close { opacity: 0; fill: none; stroke: #ffffff; stroke-width: 2.4; }
+  /* Nhãn "Hỏi AI" thành bong bóng bên trái khi rê chuột */
+  html.ui-sua header.top .ai-button .ai-button-label {
+    position: absolute;
+    right: calc(100% + 10px);
+    top: 50%;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--ink-strong);
+    color: var(--bg-surface);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translate(6px, -50%);
+    pointer-events: none;
+    transition: opacity .18s, transform .18s var(--ease-out);
+  }
+  html.ui-sua header.top .ai-button:hover {
+    transform: translateY(-3px) scale(1.06);
+    box-shadow: 0 14px 30px var(--brand-glow), var(--shadow-lg);
+  }
+  html.ui-sua header.top .ai-button:hover .ai-button-label,
+  html.ui-sua header.top .ai-button:focus-visible .ai-button-label { opacity: 1; transform: translate(0, -50%); }
+  html.ui-sua header.top .ai-button:hover .ai-bot-eyes { animation: none; transform: scale(1.12); }
+  html.ui-sua header.top .ai-button:active { transform: scale(.92); }
+  /* Gợn sóng khi bấm */
+  html.ui-sua header.top .ai-button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  html.ui-sua header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
+  html.ui-sua header.top .ai-button.is-tapped::after { animation: ai-bot-ripple .6s ease-out; }
+  html.ui-sua header.top .ai-button.is-tapped .ai-bot { animation: ai-bot-wiggle .55s ease-in-out; }
+  /* Đang mở trợ lý: trượt sang trái khung trợ lý, mặt bot đổi thành × */
+  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .header-actions .ai-button {
+    right: calc(var(--assistant-live-w, var(--assistant-w)) + 18px);
+    animation: none;
+  }
+  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
+  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button :is(.ai-bot-eyes, .ai-bot-shine, .ai-bot-cheeks, .ai-bot-mouth) { opacity: 0; }
+  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-bot-close { opacity: 1; }
+  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-button-label { visibility: hidden; }
+  /* Ghi chú nổi chừa chỗ cho bot */
+  html.ui-sua .workspace .notebook-note { right: 96px; }
+}
+@keyframes ai-bot-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes ai-bot-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes ai-bot-glow { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes ai-bot-tap {
+  0% { transform: scale(1); }
+  30% { transform: scale(.86); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes ai-bot-ripple { 0% { opacity: .8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.7); } }
+@keyframes ai-bot-wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-14deg); }
+  55% { transform: rotate(10deg); }
+  80% { transform: rotate(-4deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.ui-sua header.top .ai-button,
+  html.ui-sua header.top .ai-button *,
+  html.ui-sua header.top .ai-button::after { animation: none !important; transition: none !important; }
+}
+
+@media (min-width:1101px) {
+  html[data-theme="dark"].ui-sua header.top .header-actions .ai-button {
+    background: var(--bg-elevated);
+    border: 1px solid var(--brand-border);
+    box-shadow: var(--shadow-md);
+  }
+}
