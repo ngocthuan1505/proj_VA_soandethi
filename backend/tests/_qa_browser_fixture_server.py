@@ -548,6 +548,14 @@ def build_agent_call(state: FixtureState):
                                 if slot.get("figure") or i == 3
                                 else f"Lời giải kiểm thử: ${coef}x = {4 * coef}$, suy ra $x = 4$."
                             ),
+                            "solutionSteps": (
+                                ["Xác định AD là đường cao từ A.", "Suy ra AD vuông góc BC."]
+                                if slot.get("figure") or i == 3
+                                else [
+                                    f"Trừ 3 ở hai vế, được {coef}x = {4 * coef}.",
+                                    f"Chia hai vế cho {coef}, được x = 4.",
+                                ]
+                            ),
                             "rubric": [
                                 {"text": "Biến đổi đúng", "points": round(s_pts / 2, 2)},
                                 {"text": "Kết luận đúng", "points": round(s_pts / 2, 2)},
@@ -567,6 +575,10 @@ def build_agent_call(state: FixtureState):
                         "options": opts,
                         "answer": ans_token,
                         "explanation": "Căn cứ từ tư liệu chọn (giả lập).",
+                        "solutionSteps": [
+                            "Xác định dữ kiện liên quan trong tài liệu.",
+                            "Đối chiếu dữ kiện với yêu cầu của câu hỏi.",
+                        ],
                         "evidenceIds": ev_ids,
                     }
                     if is_mixed_batch:

@@ -2,6 +2,8 @@
 
 ### 10/12/2026 — Hợp nhất nâng cấp của nhóm và đợt sửa workshop
 
+- Chrome với FastAPI và AI mô phỏng đạt đủ 12 bước MVP, gồm xuất Word/PDF, nhập nguồn, OCR, sinh đề theo ma trận, xác nhận sửa qua chat và bố cục điện thoại. Bộ kiểm chọn lọc sau cập nhật xoay/cắt ảnh đạt 39 ca Python. Ca sửa riêng mã đề và đồng bộ mục lục qua Chrome đạt trên bản ghép mới.
+
 - Đã khôi phục hộp thoại xuất gọn, giữ tùy chọn khi quay lại từ xác nhận bản nháp, cho phép mở công cụ ít dùng từ nút ⋮ và giữ nhóm chữ đậm/nghiêng/gạch chân trên desktop khi còn chỗ. Đã nối dùng chung logic duyệt đề giữa bộ chọn trạng thái và hộp thông tin. Các fixture tạo đề bổ sung lời giải từng bước theo lược đồ hiện hành. Kiểm chọn lọc Windows đạt 73 ca frontend, 19 ca bàn soạn/Chrome và kiểm tra ở 1280px, 1440px. CI toàn bộ của bản cập nhật đang được kiểm lại.
 
 - Qua kiểm hồi quy trên bản tích hợp, đã dựng lại công thức trong chú thích ảnh. Nhóm 39 ca Python về công thức PDF, tạo đề từ nguồn, sửa ma trận và lưu phiên bản đạt. Nhóm 13 ca Node/Chrome về in, chia mã và ảnh tương tác đạt. Hai luồng Chrome xuất nháp và duyệt lời giải cũng đạt. Các lượt này dùng đề mẫu và phản hồi AI giả lập. GitHub CI chạy lại toàn bộ sau khi cập nhật thao tác kiểm theo bố cục mới.
