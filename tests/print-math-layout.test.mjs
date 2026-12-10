@@ -28,7 +28,8 @@ test('Chrome: công thức trong bản in có CSS nội tuyến, không lộ l�
    else await route.continue();
   });
   await page.goto(base+'/#workspace');
-  await page.locator('.editor-toolbar [data-action="print-exam"]').click();
+  await page.locator('.menubar [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="print-exam"]').click();
   await page.waitForFunction(()=>document.querySelector('#exam-print-frame')?.contentWindow?.__didPrint);
   const iframe=page.frameLocator('#exam-print-frame');
   assert.equal(await iframe.locator('style[data-print-katex]').count(),1);

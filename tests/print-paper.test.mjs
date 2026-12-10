@@ -54,8 +54,8 @@ test('Chrome: In đề/Ctrl+P chỉ in bản giấy, chờ font, giữ dữ li�
   await page.addInitScript(()=>{window.print=()=>{window.__paperPrintCalls=(window.__paperPrintCalls||0)+1;};});
   await page.route('**/assets/katex/fonts/**',async route=>{await fontGate;await route.continue();});
   await page.goto(base+'/#workspace');
-  const toolbarPrinter=page.locator('.editor-toolbar [data-action="print-exam"]');
-  await toolbarPrinter.click();
+  await page.locator('.menubar [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="print-exam"]').click();
   assert.equal(await page.locator('#dialog[open] .export-a4-preview-frame').count(),0);
   const frame=page.frameLocator('#exam-print-frame');
   await frame.locator('.print-exam-header').waitFor({state:'attached'});
@@ -78,7 +78,8 @@ test('Chrome: In đề/Ctrl+P chỉ in bản giấy, chờ font, giữ dữ li�
    await paper.pdf({path:path.join(process.env.PRINT_PAPER_CAPTURE,'teacher-exam.pdf'),preferCSSPageSize:true});
   }
   await paper.close();
-  await page.locator('header [data-action="print-exam"]').click();
+  await page.locator('.menubar [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="print-exam"]').click();
   await page.waitForFunction(()=>document.querySelector('#exam-print-frame')?.contentWindow?.__paperPrintCalls===1);
   assert.equal(await page.locator('#dialog[open]').count(),0);
   await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();

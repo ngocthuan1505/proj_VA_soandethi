@@ -162,7 +162,8 @@ test('E2E Browser: tải ảnh từ Đa phương tiện, di chuyển, chỉnh c�
     assert.match(movedHtml, /280/);
 
     // Mở Chia mã đề để xác nhận câu hỏi vẫn giữ đủ 100% tính năng trộn đề & xem trước kèm ảnh!
-    await page.locator('[data-action="open-variant-studio"]:visible').first().click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="open-variant-studio"]').click();
     const studioDialog = page.locator('#variant-studio-dialog[open]');
     await studioDialog.waitFor({ timeout: 5000 });
     assert.ok((await studioDialog.locator('.vs-paper .rich-doc-figure img').count()) >= 1, 'Xem trước Chia mã đề phải hiển thị ảnh trong phương án');

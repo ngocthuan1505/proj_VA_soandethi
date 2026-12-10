@@ -344,8 +344,9 @@ test('E2E Browser: mở phòng Chia mã đề 2 cột, sửa mã đề, cố đ�
     await page.goto(`${base}/#workspace`);
     await page.locator('.paper').waitFor({ timeout: 10000 });
 
-    // Open via dedicated header button "Chia mã đề"
-    await page.locator('[data-action="open-variant-studio"]:visible').first().click();
+    // Mở Chia mã đề từ trình đơn Công cụ.
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="open-variant-studio"]').click();
     const dialog = page.locator('#variant-studio-dialog[open]');
     await dialog.waitFor({ timeout: 5000 });
 
@@ -425,7 +426,8 @@ test('E2E Browser: mở phòng Chia mã đề 2 cột, sửa mã đề, cố đ�
     // Close Chia mã đề completely, reopen freshly -> MUST reset back to default 4 codes (101..104) & Lần trộn #1!
     await dialog.locator('[data-vs-action="close"]').click();
     assert.equal(await page.locator('#variant-studio-dialog[open]').count(), 0);
-    await page.locator('[data-action="open-variant-studio"]:visible').first().click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="open-variant-studio"]').click();
     await dialog.waitFor({ timeout: 5000 });
     assert.equal(await dialog.locator('.vs-tab[data-tab^="code:"]').count(), 4);
     assert.match(await dialog.locator('#vs-header-meta').innerText(), /4 mã · Lần trộn #1/);
