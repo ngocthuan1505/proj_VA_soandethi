@@ -40,6 +40,7 @@ from mach_backend.local_documents import (
     chrome_path,
     describe_variant_option_mapping,
     export_file,
+    remap_variant_comparison,
 )
 from mach_backend.word_export import normalize_draft_warnings, uses_table
 
@@ -701,6 +702,7 @@ def shuffle_question_options(
             else:
                 q_copy["answer"] = mapped[0]
 
+    remap_variant_comparison(q_copy, order, labels)
     option_mapping = {labels[old_i]: labels[new_i] for new_i, old_i in enumerate(order)}
     return {
         "question": q_copy,

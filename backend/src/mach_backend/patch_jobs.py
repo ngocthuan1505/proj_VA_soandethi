@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-import anyio
 from pydantic import model_serializer
 
 from mach_backend.ai_contract import (
@@ -128,7 +127,7 @@ class _Run:
     task: asyncio.Task[None] | None = None
     deadline: asyncio.TimerHandle | None = None
     progress_history: list[dict[str, Any]] = field(default_factory=list)
-    subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
+    subscribers: set[asyncio.Event] = field(default_factory=set)
 
 
 class PatchJobRunner:
@@ -239,8 +238,8 @@ class PatchJobRunner:
         if run.state.status != "running":
             return
         run.progress_history.append(event)
-        for queue in tuple(run.subscribers):
-            queue.put_nowait(event)
+        for changed in run.subscribers:
+            changed.set()
 
     def events(
         self, owner_id: str, exam_id: UUID, job_id: UUID, *, after: int = 0
@@ -263,99 +262,37 @@ class PatchJobRunner:
         run = self._owned(owner_id, exam_id, job_id)
 
         async def follow() -> AsyncIterator[PatchStreamFrame]:
-            if run.state.sequence == 2:
-                if after < 1:
-                    for prior_ev in list(run.progress_history):
-                        yield PatchStreamFrame(
-                            event="progress",
-                            data_json=json.dumps(prior_ev, ensure_ascii=False),
-                        )
-                if after < run.state.sequence:
-                    yield PatchStreamFrame(
-                        event="patch",
-                        event_id=run.state.sequence,
-                        data_json=run.state.model_dump_json(),
-                    )
-                return
-
-            queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-            prior_history = list(run.progress_history)
-            run.subscribers.add(queue)
-            last_sent_id = len(prior_history) if after >= 1 else 0
-            sent_ids: set[int] = {id(ev) for ev in prior_history} if after >= 1 else set()
-
-            def _mark_new(ev: dict[str, Any]) -> bool:
-                nonlocal last_sent_id
-                ev_id = id(ev)
-                if ev_id in sent_ids or (
-                    last_sent_id > 0 and any(ev is prev for prev in prior_history[:last_sent_id])
-                ):
-                    return False
-                sent_ids.add(ev_id)
-                last_sent_id += 1
-                return True
-
+            changed = asyncio.Event()
+            run.subscribers.add(changed)
+            # id 1 là trạng thái đầu, lịch sử tiến độ bắt đầu từ id 2.
+            index = max(0, after - 1)
             try:
-                if run.state.sequence == 1 and after < 1:
+                if after == 0 and run.state.sequence == 1:
                     yield PatchStreamFrame(
-                        event="patch",
-                        event_id=1,
-                        data_json=run.state.model_dump_json(),
+                        event="patch", event_id=1, data_json=run.state.model_dump_json()
                     )
-                if after < 1:
-                    for prior_ev in prior_history:
-                        if not _mark_new(prior_ev):
-                            continue
+                while True:
+                    changed.clear()
+                    while index < len(run.progress_history):
+                        event = run.progress_history[index]
+                        index += 1
                         yield PatchStreamFrame(
                             event="progress",
-                            data_json=json.dumps(prior_ev, ensure_ascii=False),
+                            event_id=index + 1,
+                            data_json=json.dumps(event, ensure_ascii=False),
                         )
-                while not run.finished.is_set() or not queue.empty():
-                    if run.finished.is_set() and queue.empty():
-                        break
-                    get_task = asyncio.create_task(queue.get())
-                    wait_task = asyncio.create_task(run.finished.wait())
-                    try:
-                        done, _ = await asyncio.wait(
-                            {get_task, wait_task}, return_when=asyncio.FIRST_COMPLETED
-                        )
-                    finally:
-                        # Người theo dõi ngắt kết nối vẫn phải dọn cả hai tác vụ chờ.
-                        with anyio.CancelScope(shield=True):
-                            for task in (get_task, wait_task):
-                                if not task.done():
-                                    task.cancel()
-                            await asyncio.gather(get_task, wait_task, return_exceptions=True)
-                    if get_task in done:
-                        ev = get_task.result()
-                        if ev is None:
-                            break
-                        if not _mark_new(ev):
-                            continue
-                        yield PatchStreamFrame(
-                            event="progress",
-                            data_json=json.dumps(ev, ensure_ascii=False),
-                        )
-                    else:
-                        while not queue.empty():
-                            ev = queue.get_nowait()
-                            if ev is None:
-                                break
-                            if not _mark_new(ev):
-                                continue
+                    if run.finished.is_set():
+                        terminal_id = len(run.progress_history) + 2
+                        if after < terminal_id:
                             yield PatchStreamFrame(
-                                event="progress",
-                                data_json=json.dumps(ev, ensure_ascii=False),
+                                event="patch",
+                                event_id=terminal_id,
+                                data_json=run.state.model_dump_json(),
                             )
-                        break
-                if after < run.state.sequence:
-                    yield PatchStreamFrame(
-                        event="patch",
-                        event_id=run.state.sequence,
-                        data_json=run.state.model_dump_json(),
-                    )
+                        return
+                    await changed.wait()
             finally:
-                run.subscribers.discard(queue)
+                run.subscribers.discard(changed)
 
         return follow()
 
@@ -390,7 +327,7 @@ class PatchJobRunner:
             passedCount=passed_count,
             totalSlots=total_slots,
         )
-        if status in {"complete", "early_stopped"}:
+        if run.progress_history and status in {"complete", "early_stopped"}:
             terminal_progress = {
                 "type": status,
                 "timestamp": round(time.time(), 3),
@@ -410,13 +347,11 @@ class PatchJobRunner:
             }
             compact = {k: v for k, v in terminal_progress.items() if v is not None}
             run.progress_history.append(compact)
-            for queue in tuple(run.subscribers):
-                queue.put_nowait(compact)
         run.state = next_state
         if run.deadline is not None:
             run.deadline.cancel()
-        for queue in tuple(run.subscribers):
-            queue.put_nowait(None)
+        for changed in run.subscribers:
+            changed.set()
         run.finished.set()
 
     async def _run_extended_job(

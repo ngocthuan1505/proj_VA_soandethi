@@ -1,10 +1,15 @@
+import io
 import json
+import zipfile
 from copy import deepcopy
 from uuid import uuid4
 
+from docx import Document
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 from mach_backend.ai_contract import AIError
+from mach_backend.local_documents import chrome_path
 from mach_backend.local_workspace import create_app
 
 
@@ -230,6 +235,28 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
         return {"content": json.dumps({"explanation": "Cộng hai số.", "solutionSteps": order})}
 
     client, body, original = setup_client(tmp_path, call)
+    exam = original["exams"][0]
+    doc_id = str(uuid4())
+    quote = "Có hai số hạng 2 và 3."
+    exam.update(
+        title="Đề fixture",
+        variantCode="108",
+        subject="Toán",
+        grade="6",
+        docs=[
+            {
+                "id": doc_id,
+                "version": 3,
+                "name": "Phiếu fixture",
+                "pages": [{"number": 7, "text": quote}],
+            }
+        ],
+    )
+    exam["questions"][0].update(
+        source={"docId": doc_id, "version": 3, "page": 7, "quote": quote},
+        independentCheck={"answer": 0, "solution": "Đối chứng fixture.", "matched": True},
+    )
+    client.app.state.store.put("state", original)
     body.update(teacherGuidance="Dùng phép cộng", stepOrder=order)
     with client:
 
@@ -255,3 +282,50 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
         assert saved["questions"][0]["solutionSteps"] == reviewed["solutionSteps"]
         assert saved["questions"][0]["v"] == 2 and len(saved["history"]) == 1
         assert saved["questions"][1] == original["exams"][0]["questions"][1]
+
+    with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as reopened:
+        exam = reopened.get("/api/kv?key=state").json()["value"]["exams"][0]
+        assert exam["questions"][0]["source"] == original["exams"][0]["questions"][0]["source"]
+        variants = (
+            reopened.post(
+                "/api/variants/shuffle",
+                json={
+                    "exam": exam,
+                    "config": {"codes": ["102"], "seed": "workshop"},
+                },
+            )
+            .raise_for_status()
+            .json()["variants"]
+        )
+        variant_q = next(
+            q for q in variants[0]["exam"]["questions"] if q["id"] == body["questionId"]
+        )
+        assert variant_q["options"][variant_q["independentCheck"]["answer"]] == "5"
+        for fmt in ("docx", "pdf") if chrome_path() else ("docx",):
+            result = (
+                reopened.post(
+                    "/api/variants/export-pack",
+                    json={
+                        "exam": exam,
+                        "variants": variants,
+                        "format": fmt,
+                        "allowDraft": True,
+                        "includeTeacherCopies": True,
+                    },
+                )
+                .raise_for_status()
+                .json()
+            )
+            with zipfile.ZipFile(
+                io.BytesIO(reopened.get(result["url"]).raise_for_status().content)
+            ) as pack:
+                for teacher, path in [(True, "GIAO_VIEN/Ma_102_GV"), (False, "HOC_SINH/Ma_102")]:
+                    file = io.BytesIO(pack.read(f"{path}.{fmt}"))
+                    if fmt == "pdf":
+                        text = " ".join(page.extract_text() for page in PdfReader(file).pages)
+                    else:
+                        text = " ".join(Document(file).element.body.itertext())
+                    text = " ".join(text.split())
+                    assert "102" in text and "108" not in text
+                    for private in ("Phương pháp cộng.", "Tính 2+3=5.", "Đối chứng fixture."):
+                        assert (private in text) == teacher

@@ -181,6 +181,13 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
             for line in response.text.splitlines()
             if line.startswith("data: ")
         ]
+        frames = response.text.strip().split("\n\n")
+        ids = [int(frame.splitlines()[0].removeprefix("id: ")) for frame in frames]
+        assert ids == list(range(ids[0], ids[-1] + 1))
+        cursor = next(i for i, ev in enumerate(events) if ev.get("type") == "candidate_preview")
+        for last in (cursor - 1, cursor, len(ids) - 1):
+            replay_frames = client.get(base + "/events", headers={"Last-Event-ID": str(ids[last])})
+            assert replay_frames.raise_for_status().text.strip() == "\n\n".join(frames[last + 1 :])
         replay = (
             client.post(prefix + "/proposals/generate", headers=headers, json=request)
             .raise_for_status()
@@ -196,6 +203,13 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
         questions = client.get("/api/kv?key=state").json()["value"]["exams"][0]["questions"]
 
     assert accepted == list(range(50))
+    preview_index = next(i for i, e in enumerate(events) if e.get("type") == "candidate_preview")
+    preview = events[preview_index]
+    assert preview_index < next(i for i, e in enumerate(events) if e.get("type") == "blind_check")
+    assert preview["matrixTopic"] == "Lực"
+    assert preview["previewQuestions"][0]["ordinal"] == 1
+    assert preview["previewQuestions"][0]["options"][0] == "Niutơn"
+    assert "passedCount" not in preview and "answer" not in preview["previewQuestions"][0]
     assert all(q["requirement"] == requirement and q["points"] == 0.2 for q in questions)
     assert len({q["id"] for q in questions}) == 50
     assert {q["answer"] for q in questions} == {0, 1, 2, 3}

@@ -183,5 +183,9 @@ def test_level_mismatch_is_repaired_and_checked_again_before_teacher_preview():
     assert result["status"] == "ready_for_teacher_review", result.get("report", {}).get("errors")
     assert result["saved"] is False
     assert len(submitted) == 2 and len(submitted[1]) == 1
+    previews = [r["previewQuestions"] for r in log if r["event"] == "candidate_preview"]
+    assert [[q["ordinal"] for q in attempt] for attempt in previews] == [[1, 2], [1, 2]]
+    assert previews[0][0]["stem"] != previews[1][0]["stem"]
+    assert previews[0][1] == previews[1][1]
     assert [row["ok"] for row in log if row["event"] == "generation_result"] == [False, True]
     assert result["proposal"]["questions"][1]["stem"] == questions[1]["stem"]

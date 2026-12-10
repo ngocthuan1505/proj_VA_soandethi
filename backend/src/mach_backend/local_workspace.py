@@ -3378,7 +3378,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     def exported(name: str):
         if (
             re.fullmatch(
-                r"(?:De_thi|Phieu_OMR)_[A-Za-z0-9_-]{6,130}\.(html|pdf|docx|json|zip)",
+                r"(?:De_thi|Phieu_OMR)_[A-Za-z0-9_-]{6,130}\.(html|pdf|docx|json|zip|csv)",
                 name,
             )
             is None

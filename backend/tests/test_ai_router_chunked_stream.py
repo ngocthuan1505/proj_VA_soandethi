@@ -1076,10 +1076,10 @@ def test_chunked_28q_and_40q_checkpoint_surgical_repair_and_early_stop(tmp_path)
                 f"/api/exams/{job_28.examId}/proposals/{job_28.jobId}/events",
                 headers={"Last-Event-ID": "1"},
             )
-            assert ev_1.status_code == 200 and ev_1.text.startswith("id: 2\nevent: patch\n")
+            assert ev_1.status_code == 200 and ev_1.text.startswith("id: 2\nevent: progress\n")
             ev_2 = http_client.get(
                 f"/api/exams/{job_28.examId}/proposals/{job_28.jobId}/events",
-                headers={"Last-Event-ID": "2"},
+                headers={"Last-Event-ID": frames[-1].split(":", 2)[1]},
             )
             assert ev_2.status_code == 200 and ev_2.text == ""
 
@@ -1099,7 +1099,7 @@ def test_chunked_28q_and_40q_checkpoint_surgical_repair_and_early_stop(tmp_path)
     assert "blind_check" in progress_types
     assert "batch_done" in progress_types
     assert "early_stopped" in progress_types
-    assert frames[-1].startswith("patch:2:")
+    assert frames[-1].startswith(f"patch:{len(frames)}:")
 
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from mach_backend.ai_contract import (
     AIError,
@@ -16,6 +16,7 @@ from mach_backend.ai_contract import (
     Locator,
     Revision,
     SourceFragment,
+    SourceId,
     validate_locator,
 )
 from mach_backend.curriculum_sources import (
@@ -31,11 +32,12 @@ from mach_backend.lesson_catalog import lesson_catalog
 from mach_backend.local_documents import parse_page_range
 
 type WireUUID = Annotated[UUID, Field(strict=False)]
-type SourceKey = tuple[UUID, Locator]
+source_id_adapter = TypeAdapter(SourceId)
+type SourceKey = tuple[SourceId, Locator]
 
 
 class SelectedSource(ContractModel):
-    sourceId: WireUUID
+    sourceId: SourceId
     sourceVersion: Revision
     locator: Locator
 
@@ -520,7 +522,7 @@ def workspace_page_sources(
                 sources.append(
                     SourceFragment(
                         ownerId=owner_id,
-                        sourceId=UUID(doc_id),
+                        sourceId=source_id_adapter.validate_python(doc_id),
                         sourceVersion=version,
                         locator=Locator(kind="page", index=number),
                         text=text,

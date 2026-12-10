@@ -230,10 +230,17 @@ def test_be14_ai_channel_reuse_consent_guard_and_markdown_fenced_json(tmp_path: 
     async def ok_ai(purpose: str, body: dict[str, Any]) -> dict[str, Any]:
         called_purposes.append(purpose)
         assert "messages" in body
+        fact = json.loads(body["messages"][1]["content"])["facts"][0]
+        anchor = json.dumps(
+            {"sourceId": fact["sourceId"], "page": fact["page"], "quote": fact["text"]},
+            ensure_ascii=False,
+        )[1:-1]
         fenced_reply = (
             "Dưới đây là bộ thẻ hỏi–đáp bám sát nguồn:\n"
             "```json\n"
             '{"items": [{"front": "Tại catot trong bình điện phân xảy ra quá trình nào?", '
+            + anchor
+            + ", "
             '"back": "Quá trình khử cation (ví dụ $n = \\frac{1}{2}$ mol electron)."}]}\n'
             "```\n"
         )
@@ -304,6 +311,7 @@ def test_be14_ai_channel_reuse_consent_guard_and_markdown_fenced_json(tmp_path: 
 
 def test_studio_reads_persisted_page_and_requires_exact_ai_quote(tmp_path: Path):
     seen: list[dict[str, Any]] = []
+    quote_override = ""
 
     async def grounded_ai(_purpose: str, body: dict[str, Any]) -> dict[str, Any]:
         request = json.loads(body["messages"][1]["content"])
@@ -319,7 +327,7 @@ def test_studio_reads_persisted_page_and_requires_exact_ai_quote(tmp_path: Path)
                             "answer": 0,
                             "sourceId": fact["sourceId"],
                             "page": 2,
-                            "quote": fact["text"],
+                            "quote": quote_override or fact["text"],
                         }
                     ]
                 },
@@ -359,6 +367,29 @@ def test_studio_reads_persisted_page_and_requires_exact_ai_quote(tmp_path: Path)
         assert seen[0]["facts"][0]["page"] == 2
         assert all("Tài liệu giả" not in f["text"] for f in seen[0]["facts"])
         assert result.json()["questions"][0]["quote"] == seen[0]["facts"][0]["text"]
+        assert result.json()["questions"][0]["sourceVersion"] == exam["docs"][0]["version"]
+        quote_override = "Nội dung chỉ có trên trang khác."
+        rejected = client.post(
+            f"/api/exams/{exam_id}/studio",
+            json={
+                "kind": "draft_quiz",
+                "useAi": True,
+                "sourceSendConsent": True,
+                "selectedSources": [{"id": sources[0]["id"]}],
+            },
+        )
+        assert rejected.status_code == 422 and rejected.json()["code"] == "source_quote_unverified"
+        exam["docs"][0]["version"] += 1
+        client.put(
+            "/api/kv",
+            headers={"If-Match": "2"},
+            json={"key": "state", "value": {"exams": [exam], "prefs": [], "current": exam_id}},
+        ).raise_for_status()
+        applied = client.post(
+            f"/api/exams/{exam_id}/studio/{result.json()['id']}/apply-quiz", json={}
+        )
+        assert applied.status_code == 409 and applied.json()["code"] == "stale_snapshot"
+        assert client.get("/api/kv?key=state").json()["value"]["exams"][0] == exam
 
 
 def test_be14_create_app_wires_real_provider_when_agent_call_is_none(

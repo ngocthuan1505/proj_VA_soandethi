@@ -528,8 +528,12 @@ class WorkspaceTransaction:
             q["source"] = (
                 {
                     "docId": evidence[0]["sourceId"],
+                    "version": evidence[0]["sourceVersion"],
                     "page": evidence[0]["locator"]["index"],
-                    "location": "Đoạn nguồn " + str(evidence[0]["locator"]["index"]),
+                    "location": (
+                        "Trang " if evidence[0]["locator"]["kind"] == "page" else "Đoạn nguồn "
+                    )
+                    + str(evidence[0]["locator"]["index"]),
                     "quote": evidence[0]["quote"],
                 }
                 if evidence

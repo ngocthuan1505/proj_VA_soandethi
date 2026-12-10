@@ -413,7 +413,7 @@ def test_matrix_approve_auto_mode_keeps_wire_schema_and_distinguishes_catalog_no
     from mach_backend.local_workspace import create_app
 
     exam_id = str(uuid4())
-    teacher_doc_id = str(uuid4())
+    teacher_doc_id = f"exam-src-{uuid4()}"
     base_exam = {
         "id": exam_id,
         "revision": 1,
@@ -488,6 +488,21 @@ def test_matrix_approve_auto_mode_keeps_wire_schema_and_distinguishes_catalog_no
         assert doc_res.status_code == 200, doc_res.text
         doc_body = doc_res.json()
         assert "trang tài liệu thật" in doc_body["sourceNotice"]
+        personal = next(s for s in doc_body["sources"] if s["sourceId"] == teacher_doc_id)
+        request = {
+            "baseRevision": 1,
+            "sourceMode": "provided",
+            "sourceName": "Thư viện cá nhân",
+            "sourceText": "",
+            "sources": [personal],
+        }
+        attached = client.post(f"/api/exams/{exam_id}/matrix/approve", json=request)
+        assert attached.raise_for_status().json()["sources"] == [personal]
+        other = {**personal, "sourceId": f"exam-src-{uuid4()}"}
+        denied = client.post(
+            f"/api/exams/{exam_id}/matrix/approve", json={**request, "sources": [other]}
+        )
+        assert denied.json()["code"] == "source_not_found"
         for item in doc_body["sources"]:
             assert "sourceKind" not in item
             SelectedSource.model_validate(item)

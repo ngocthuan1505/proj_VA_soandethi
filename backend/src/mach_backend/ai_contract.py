@@ -18,6 +18,10 @@ from pydantic import (
 )
 
 Revision = Annotated[int, Field(ge=1)]
+type ExamSourceId = Annotated[
+    str, Field(pattern=r"^exam-src-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+]
+type SourceId = Annotated[UUID, Field(strict=False)] | ExamSourceId
 LocatorIndex = Annotated[int, Field(ge=1)]
 MAX_BLOCK_TEXT = 12000
 BlockText = Annotated[str, Field(min_length=1, max_length=MAX_BLOCK_TEXT)]
@@ -35,7 +39,7 @@ class Locator(ContractModel):
 
 
 class Evidence(ContractModel):
-    sourceId: UUID
+    sourceId: SourceId
     sourceVersion: Revision
     locator: Locator
     quote: Quote
@@ -43,7 +47,7 @@ class Evidence(ContractModel):
 
 class SourceFragment(ContractModel):
     ownerId: str
-    sourceId: UUID
+    sourceId: SourceId
     sourceVersion: Revision
     locator: Locator
     text: BlockText
