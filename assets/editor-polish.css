@@ -565,6 +565,8 @@
   }
   .workspace .notebook-sort-menu { top: 36px; left: 0; }
   .workspace .notebook-source-menu > div { right: 0; bottom: 36px; }
+  html.bo-cuc-ban-soan .workspace .notebook-source-meta { position: relative; }
+  html.bo-cuc-ban-soan .workspace .notebook-source-meta .notebook-source-menu { position: static; }
   .workspace .notebook-source-row:first-child .notebook-source-menu[open] > div {
     inset-block: 100% auto;
     transform-origin: top center;

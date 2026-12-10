@@ -256,8 +256,8 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     }
     await page.locator('header.top .saved[data-save-state="saved"]').waitFor({timeout: 10000});
 
-    // Focus vào checkbox .source-toggle-pill input rồi bấm Ctrl+Z và Ctrl+Y
-    await page.locator('.assistant-source-toggles input[type="checkbox"]').first().focus();
+    // Đặt focus vào nút cấp quyền nguồn rồi bấm Ctrl+Z và Ctrl+Y.
+    await page.locator('[data-action="ask-source-consent"]').focus();
     await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 2, {timeout: 10000});
 

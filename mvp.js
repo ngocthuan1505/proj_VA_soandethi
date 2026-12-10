@@ -836,14 +836,15 @@ async function loadExportPreflight(examSnapshot){
  const panel=$('#export-preflight-panel');
  if(!panel)return;
  try{
-  const report=await api('/api/exports/preflight',{exam:examSnapshot,editorPages:collectEditorPages()});
+  const isTeacherView=Boolean(c?.isTeacher?.());
+  const editorPages=collectEditorPages().map(page=>isTeacherView?{...page,oversize:false}:page);
+  const report=await api('/api/exports/preflight',{exam:examSnapshot,editorPages});
   if(!panel.isConnected||!$('#dialog').open||current().id!==examSnapshot.id||current().revision!==examSnapshot.revision)return;
   latestExportPreflight={examId:examSnapshot.id,revision:examSnapshot.revision,report};
   const align=report.pageBreakAlignment||{},ocr=report.ocrReviewItems||[],blocking=report.blockingIssues||[],warnings=report.warnings||[];
   const rawMismatches=Array.isArray(align.pageMismatches)?align.pageMismatches:[];
   const explicitBreaks=Array.isArray(align.explicitPageBreakOrdinals)?align.explicitPageBreakOrdinals:[];
   const oversizePages=Array.isArray(align.oversizePages)?align.oversizePages:[];
-  const isTeacherView=Boolean(c?.isTeacher?.());
   const mismatchMessages=rawMismatches.map(m=>m.message||`Câu ${m.ordinal}: bàn soạn trang ${m.editorPage} / dự kiến ${align.paperLabel||'A4 dọc'} trang ${m.estimatedA4Page}`);
   const icIssues=[...blocking,...warnings].filter(issue=>['independent_check_mismatch','independent_check_inconclusive'].includes(String(issue?.code||issue?.type||'')));
   const icMismatchCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_mismatch').length;
