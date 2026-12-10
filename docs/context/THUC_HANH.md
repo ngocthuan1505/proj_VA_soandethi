@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 10/12/2026 — Hợp nhất nâng cấp của nhóm và đợt sửa workshop
+
+- PR #63 tập hợp các nhánh #60, #61, #62 và phần sửa workshop đến `9724b79`. Phạm vi gồm nguồn NotebookLM, ảnh RichImage và ghi chú, bàn soạn ba cột, chia mã đề, PDF/Word, phiếu OMR và dẫn hướng lời giải. Cây tệp ghép không bổ sung PDF sách. Quy định Public và bảo vệ dữ liệu đã cập nhật trên `main` tại `7da3772`.
+- Kiểm tích hợp đã xác nhận OMR mã 102 một mặt A4 và luồng tải mô-đun Node tương thích, cùng trình xuất nhiều phần và phân tích trên hai cỡ màn hình. Kết quả kiểm bản in độc lập 31/31 thuộc bản workshop `ac85c54`. Bộ hồi quy toàn phần của PR #63 còn mở, gồm dữ liệu phản hồi mẫu cho lược đồ lời giải mới và ca trình duyệt sau khi ghép giao diện.
+- Đã dọn các nhánh cũ `codex/UI-dong-nhat-giao-dien`, `feat/be3-source-scope` và `tinh-nang-nguon-notebookLM` sau khi đối chiếu chúng đã nằm trong `main`. Các PR nguồn còn mở. Hai đoạn ghi âm workshop và phần nghiệm thu với giáo viên thực tế vẫn cần đối chiếu.
+
+
 ### 10/12/2026 — Nâng cấp Hình ảnh tương tác tự do (`RichImage`) trong đề thi trên `codex/tich-hop-notebooklm-main`
 
 - **Phạm vi triển khai (Phương án 2 — hình ảnh là khối nội dung chuẩn trong `richDoc` / `optionDocs` / `explanationDoc`, tương thích ngược 100% ảnh cũ `q.images[]`):**

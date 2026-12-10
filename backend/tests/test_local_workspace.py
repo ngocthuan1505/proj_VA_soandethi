@@ -490,6 +490,10 @@ class AgentModelFixture:
                             "options": ["Mai", "Nam", "Lan", "Hà"],
                             "answer": 1 if self.attempts == 1 or self.always_wrong else 0,
                             "explanation": "Mai mở cửa thư viện.",
+                            "solutionSteps": [
+                                "Tìm đoạn nói về lúc mở thư viện.",
+                                "Đối chiếu tên người xuất hiện trong đoạn với danh sách.",
+                            ],
                             "evidenceIds": [0],
                         }
                         for i in range(2)
