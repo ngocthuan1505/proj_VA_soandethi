@@ -74,6 +74,21 @@ test('Các lần lưu chồng nhau phải tuần tự, dùng revision mới và 
  }finally{h.restore();}
 });
 
+test('Lưu kho dùng giới hạn state, giữ nháp khi 413 và đồng bộ lại sau khi máy chủ phục hồi',async()=>{
+ const h=await harness();try{
+  await h.storage.get('state');
+  h.responses.push(()=>({ok:false,status:413,json:async()=>({error:'Yêu cầu quá lớn.'})}));
+  await assert.rejects(h.storage.put('state',{title:'Bản cần giữ'}),error=>error.status===413);
+  assert.equal(h.writes[0].headers['X-Workspace-Write'],'state');
+  assert.equal(h.storage.hasPendingWrites(),true);
+  assert.equal(h.data.get(h.pendingKey()).value.title,'Bản cần giữ');
+  await h.storage.retryPendingWrites();
+  assert.equal(h.storage.hasPendingWrites(),false);
+  await h.storage.put('file:fixture','Dữ liệu thử');
+  assert.equal(h.writes.at(-1).headers['X-Workspace-Write'],undefined);
+ }finally{h.restore();}
+});
+
 test('Hết phiên rõ ràng 401 không được coi là mất mạng để mở cache riêng',async()=>{
  const h=await harness();try{
   h.storage.setIdentity('nguoi-a');await h.storage.get('state');

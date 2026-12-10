@@ -97,6 +97,10 @@ def _make_questions(count: int) -> list[dict]:
             "options": [str(i + 2), str(i + 3), str(i + 4), str(i + 5)],
             "answer": 0,
             "explanation": f"{i + 1} + 1 = {i + 2}.",
+            "solutionSteps": [
+                f"Bắt đầu từ số {i + 1}, cộng thêm một đơn vị.",
+                f"Kết quả là {i + 2}, tương ứng phương án A.",
+            ],
             "generatorProvider": "agy_fast",
             "generatorModel": DEFAULT_AGY_FAST_MODEL,
             "generatorFamily": "gemini",
@@ -313,6 +317,10 @@ def test_be07_simulated_timing_comparison_2_5_22_questions(tmp_path, monkeypatch
                                     ],
                                     "answer": 0,
                                     "explanation": "Tính trực tiếp.",
+                                    "solutionSteps": [
+                                        "Thay các số đã cho vào phép cộng.",
+                                        "Thực hiện phép cộng và đối chiếu với phương án A.",
+                                    ],
                                     "rubric": [{"text": "Đúng", "points": s["points"]}],
                                 }
                                 for s in payload["slots"]
@@ -619,6 +627,10 @@ def test_be07_repair_no_progress_breaks_early_and_summary_hides_timing_jargon(tm
                                 ),
                                 "answer": 0,
                                 "explanation": "Giải.",
+                                "solutionSteps": [
+                                    "Xác định các số hạng trong biểu thức.",
+                                    "Cộng các số hạng rồi đối chiếu các phương án.",
+                                ],
                                 "rubric": [{"text": "Đúng", "points": s["points"]}],
                             }
                             for s in payload["slots"]
@@ -710,6 +722,10 @@ def test_be07_repair_no_progress_breaks_early_and_summary_hides_timing_jargon(tm
                                 ],
                                 "answer": 0,
                                 "explanation": "Tính trực tiếp.",
+                                "solutionSteps": [
+                                    "Thay các số đã cho vào phép cộng.",
+                                    "Thực hiện phép cộng và đối chiếu với phương án A.",
+                                ],
                                 "rubric": [{"text": "Đúng", "points": s["points"]}],
                             }
                             for s in payload["slots"]
@@ -820,6 +836,10 @@ def test_be07_phase1_fast_plan_limit_and_repair_continues_when_progressing(tmp_p
                                 ),
                                 "answer": 0,
                                 "explanation": "Giải.",
+                                "solutionSteps": [
+                                    "Xác định các số hạng trong biểu thức.",
+                                    "Cộng các số hạng rồi đối chiếu các phương án.",
+                                ],
                                 "rubric": [{"text": "Đúng", "points": s["points"]}],
                             }
                             for s in payload["slots"]

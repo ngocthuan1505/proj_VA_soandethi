@@ -408,8 +408,9 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
         } else {
           await page.locator('[data-action="tm-new"]').click();
         }
-        await page.locator('.tm-header-tag').click();
-        await page.locator('.tm-library-page').waitFor();
+        await page.locator('.tm-editor-page').waitFor();
+        await page.locator('.tm-document-header .mach-logo').click();
+        await page.locator('#home-prompt-submit').waitFor();
       }
 
       // B. Kiểm tra trực tiếp Bàn soạn (Workspace): badge chuông, Avatar M, B/I/U, CSS giáo viên/học sinh, Chưa xác nhận, Composer & xung đột/toast

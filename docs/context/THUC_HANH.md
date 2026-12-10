@@ -16,6 +16,35 @@
   - `ruff format --check backend` (`252` tệp đạt), `ruff check backend` (`All checks passed!`), `ty check` (`All checks passed!`).
   - Toàn bộ Pytest sạch offline (`PATH` tước Node/npm, `MACH_SECRETS_FILE` `{}` rỗng): **`2129 passed, 5 skipped, 1 warning, 3 subtests passed`** (`381.59s`).
   - Toàn bộ `tests/*.test.mjs`: `622/624 passed` trong 1 lượt tuần tự (`--test-concurrency=1`, 2 ca timeout/lỗi mạng thoáng qua `ERR_NETWORK_CHANGED` ở `qa-round22` và `qa-round23` đã chạy lại ngay và đạt `2/2 passed` trong `11.22s`); `scripts/check-team.mjs` (`Team plan OK`).
+### 07/12/2026 — Unslop hai cụm thao tác giải đề và nhập chat
+
+- Chế độ polish theo phong cách xanh hiện tại: thanh giải chi tiết tách tiêu đề/số câu, nút “Giải N câu”, bám kích thước tờ giấy qua biến giao diện `--paper-visible-width`; hỗ trợ khổ giấy/thu phóng mà không đổi dữ liệu đề.
+- Ô chat có khoảng đệm 12px, đường phân cách hàng nút, nhãn nguồn 12px, thông báo quyền gửi ngắn và trung tính. Giữ nguyên bước xác nhận quyền gửi; giữ hàng nút và đủ chữ Kỹ/Sâu trong panel hẹp.
+- Chrome `chat-composer-recovery.test.mjs` đạt: căn hai mép thanh giải với tờ giấy, cập nhật nguồn, Mẫu lệnh/SGK, một hàng không tràn desktop/mobile, đo độ rộng nhãn thời gian. Đã xem ảnh thực tế sáng/tối; không thêm hình trang trí hoặc chuyển động lặp. Ghi công Unslop/Damir Sokolovsky/CC BY 4.0 trong stylesheet.
+
+### 07/12/2026 — Đồng bộ nguồn chat và hàng nút nhập
+
+- Chọn/bỏ nguồn trong sidebar cập nhật cục bộ bộ đếm và thông báo quyền nguồn bên chat bằng `syncComposeSourceSummary`, không dựng lại textarea hoặc xóa yêu cầu đang gõ. Không còn thông báo “Chưa gắn nguồn” khi đã chọn nguồn.
+- Ẩn nhóm chip gợi ý phía trên ô nhập theo yêu cầu. Thay bố cục hai hàng trước đó bằng một hàng co theo chiều rộng panel; vẫn hiện nhãn Mẫu lệnh, đủ chiều rộng cho Kỹ/Sâu.
+- Chrome `chat-composer-recovery.test.mjs` đạt: chọn/bỏ nguồn, giữ draft nhập, ẩn chip, mở Mẫu lệnh/SGK, một hàng không tràn ở viewport 1440/390 khi panel thật sự mở; đo chữ Kỹ/Sâu theo font đang dùng. 8 test `uv64-sources-citation.test.mjs` đạt.
+
+### 07/12/2026 — Khôi phục điều hướng và tiến độ AI theo luồng cũ
+
+- Đối chiếu bản `94fd229`: hàm `openSingleSolution()` còn tồn tại nhưng nhánh `generate-solution` bị mất đường gọi sau merge. Đã nối lại sau kiểm tra cấu hình/quyền gửi AI, đóng modal và hiển thị tác vụ giải chi tiết trong chat. Kết quả vẫn chờ duyệt trước khi áp dụng.
+- Tạo đề theo ma trận, tự động tạo đề và tác vụ chat cập nhật qua `setAssistantOpen(true)` để trạng thái mở panel không bị mất khi render. Đồng bộ trạng thái đang xử lý để thu gọn gợi ý khi đang chạy.
+- Chrome `solution-chat-recovery.test.mjs` đạt với SSE giả lập: tự mở chat, vòng xoay, mở danh sách giai đoạn, cập nhật câu đang xử lý và giữ nguyên nội dung đề trước khi duyệt. 15 test tiến độ/SSE/tạo đề/hủy tác vụ đạt. Không gọi AI thật trong đợt kiểm thử này.
+
+### 07/12/2026 — Khôi phục thanh chat và phản hồi hover
+
+- Bỏ hai checkbox Khóa nguồn/Dùng tài liệu ngoài ở ô chat; khôi phục nút `+` mở luồng chọn bài SGK. Hiện nhãn Mẫu lệnh, sửa nút cập nhật `aria-expanded` và lớp hiển thị drawer tránh bị lịch sử chat che/cắt.
+- Thu gọn bộ chọn thời gian; panel hẹp chia hai hàng theo chiều rộng thực tế để không cắt nhãn. Thêm hover/focus cho ô chọn nguồn, hàng nguồn và các nút giao diện.
+- Chrome `tests/chat-composer-recovery.test.mjs`: đạt; xác minh mở/đóng Mẫu lệnh, mở SGK và không tràn ngang ở viewport 1440/390. CSS qua esbuild không có cảnh báo; chưa chạy lại toàn bộ CI cho thay đổi UI này.
+
+### 07/12/2026 — Sửa lỗi khởi động và HTML sau merge trên nhánh tích hợp
+
+- Đã sửa phạm vi `render()` và `renderList()` trong `app.js`, thẻ HTML/thuộc tính bị chèn khoảng trắng và selector nút duyệt/vùng lời giải. Bổ sung kiểm tra hồi quy cấu trúc workspace/tờ giấy bằng Chrome.
+- Đã kiểm tra cú pháp 289 tệp JS/MJS, AST 277 tệp Python và 23 tệp CSS; `ruff check backend/src --no-cache` đạt. Chrome khởi động bàn soạn, FINAL04 và Round 11 đã đạt khi chạy lại; nhóm Python API kiểm câu đạt 40 passed/1 skipped, Studio và Wave 14–16 đạt 29 passed.
+- Lượt cuối QA-R1 và Round 12 chạy tuần tự đạt 5 passed/0 failed, gồm lưu ma trận và xuất DOCX. Lượt test đầy đủ không hoàn tất nên chưa kết luận toàn nhánh xanh. Chi tiết và giới hạn: [Rà soát sau merge](../testing/RA_SOAT_SAU_MERGE_2026-12-07.md). Không dùng bản ghi này thay bằng chứng CI của main.
 
 ### 07/12/2026 — Wave 14: Duyệt đề toàn cục & nén PDF 2–4 cột, cứng hóa OCR/OMML/Moodle/Safety/Share, 7 helper JS & Đóng gói Bản thử 85 (`feat/wave14-export-compact-safety-qa` → `main`)
 
@@ -1202,13 +1231,13 @@ Cập nhật: 29/11/2026.
 
 - [Bộ hồi quy backend](../../backend/tests/test_qa_25_bugs_regression.py) đạt **62 ca, 0 ca bỏ qua** qua `uv run pytest -q -rs tests/test_qa_25_bugs_regression.py`. Kết quả theo mã QA được đối chiếu trên fixture và kho thử độc lập.
 
-| Mã QA | Hành vi đã kiểm |
-| --- | --- |
-| V1#1, V1#8 | JavaScript và ES module giữ MIME khi giả lập Windows đoán `text/plain`, kể cả gzip và Range. HTTP/DNS giả lập xác nhận từ chối đích private, loopback, link-local và DNS hỗn hợp trước khi kết nối, gồm các đích sau redirect. |
-| V1#3, V1#6, V2#5, V2#6a | Tách A–F và Đúng/Sai, giữ điểm bước 0,05. Xuất–nhập JSON toàn kho/theo lô giữ UUID, nội dung và đáp án F. Đáp án cũ hợp lệ được chuẩn hóa, dữ liệu sai kiểu bị từ chối và kho giữ nguyên. |
-| V1#4, V2#1, V2#3 | Bỏ qua duyệt sai phiên bản, đếm đáp án E/F, tính phân bố trên một hướng hiệu lực 10 điểm. Hai bảng xuất có tỷ lệ 20%/80% theo từng hướng. Nhận ma trận 40/50/60 câu và từ chối 61. |
-| V1#5, V1#9, V2#2 | OMR giáo viên tô E/F và giữ phân số cùng số âm tối đa sáu ký tự trong fixture. Giải mã QR và kiểm ECC ở biên V9/V10/V26, kiểm tách QR khi gói vượt dung lượng. Đối chiếu từng khóa MCQ trong QR với đề đã trộn, đồng thời kiểm đáp án Đúng/Sai và Trả lời ngắn trong ZIP giáo viên. |
-| ExamRoom-5opt, V2#7, V2#9 | Qua HTTP tạo phòng, vào thi, nộp bài và đọc kết quả, đáp án E được chấm theo vị trí đã trộn. `75%` tương đương `3/4` và bài đúng đạt 10/10. Phương án sai cùng `75%%` đạt 0/10. API chia sẻ giữ nhóm tự chọn, ngữ liệu và tiêu đề bảng. |
+| Mã QA                     | Hành vi đã kiểm                                                                                                                                                                                                                                                                     |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V1#1, V1#8                | JavaScript và ES module giữ MIME khi giả lập Windows đoán `text/plain`, kể cả gzip và Range. HTTP/DNS giả lập xác nhận từ chối đích private, loopback, link-local và DNS hỗn hợp trước khi kết nối, gồm các đích sau redirect.                                                      |
+| V1#3, V1#6, V2#5, V2#6a   | Tách A–F và Đúng/Sai, giữ điểm bước 0,05. Xuất–nhập JSON toàn kho/theo lô giữ UUID, nội dung và đáp án F. Đáp án cũ hợp lệ được chuẩn hóa, dữ liệu sai kiểu bị từ chối và kho giữ nguyên.                                                                                           |
+| V1#4, V2#1, V2#3          | Bỏ qua duyệt sai phiên bản, đếm đáp án E/F, tính phân bố trên một hướng hiệu lực 10 điểm. Hai bảng xuất có tỷ lệ 20%/80% theo từng hướng. Nhận ma trận 40/50/60 câu và từ chối 61.                                                                                                  |
+| V1#5, V1#9, V2#2          | OMR giáo viên tô E/F và giữ phân số cùng số âm tối đa sáu ký tự trong fixture. Giải mã QR và kiểm ECC ở biên V9/V10/V26, kiểm tách QR khi gói vượt dung lượng. Đối chiếu từng khóa MCQ trong QR với đề đã trộn, đồng thời kiểm đáp án Đúng/Sai và Trả lời ngắn trong ZIP giáo viên. |
+| ExamRoom-5opt, V2#7, V2#9 | Qua HTTP tạo phòng, vào thi, nộp bài và đọc kết quả, đáp án E được chấm theo vị trí đã trộn. `75%` tương đương `3/4` và bài đúng đạt 10/10. Phương án sai cùng `75%%` đạt 0/10. API chia sẻ giữ nhóm tự chọn, ngữ liệu và tiêu đề bảng.                                             |
 
 - `uv sync --frozen`, `uv run ruff check .`, `uv run ruff format --check .` (147 tệp) và `uv run ty check src` đã đạt. Bên lý thuyết có thể dẫn các kết quả trên làm bằng chứng hồi quy backend với fixture. Nghiệm thu tổng hợp cần kết quả cổng JavaScript và Chrome trên bản tích hợp.
 - Giải mã QR dùng bộ đọc ảnh PNG của pytest và đối chiếu với bản xem trước đã trộn. Kiểm khả năng quét bằng trình đọc ngoài thuộc nghiệm thu tích hợp.
@@ -2715,12 +2744,12 @@ Khi tạo đề, thông báo ghi môn và lớp, nằm trên thanh chân trang. 
 
 Chạy `node tests/ui02-assistant-browser.mjs` với Chrome và Python của backend. Cả 16 tổ hợp đều đạt khi thử hội thoại trống hoặc có 48 tin, hai giao diện và bốn kích thước. Màu chữ nguồn đạt 6,04:1 ở giao diện sáng và 9,46:1 ở giao diện tối. Bộ `node scripts/kiem-resize-matrix.mjs` đạt 10/10 tổ hợp và 6/6 kích thước biên. Hội thoại dùng dữ liệu thử cục bộ. Các phép đo này dùng cho đánh giá giao diện PC.
 
-| Cửa sổ | Ảnh sáng | Ảnh tối |
-| --- | --- | --- |
-+| 1280 × 720 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1280.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1280.png) |
-| 1366 × 768 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1366.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1366.png) |
-| 1440 × 900 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1440.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1440.png) |
-| 768 × 720 | [Xem ảnh](../testing/evidence/ui02/ui02-light-768.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-768.png) |
+| Cửa sổ     | Ảnh sáng                                                | Ảnh tối                                                 |
+| ---------- | ------------------------------------------------------- | ------------------------------------------------------- |
+| +          | 1280 × 720                                              | [Xem ảnh](../testing/evidence/ui02/ui02-light-1280.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1280.png) |
+| 1366 × 768 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1366.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1366.png)  |
+| 1440 × 900 | [Xem ảnh](../testing/evidence/ui02/ui02-light-1440.png) | [Xem ảnh](../testing/evidence/ui02/ui02-dark-1440.png)  |
+| 768 × 720  | [Xem ảnh](../testing/evidence/ui02/ui02-light-768.png)  | [Xem ảnh](../testing/evidence/ui02/ui02-dark-768.png)   |
 
 ### 03/12/2026 · BE08 — đối chiếu bàn soạn với bản in
 
@@ -2858,6 +2887,51 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 
 Đã tái hiện lỗi một giá trị nhận xét sai kiểu làm dừng cả lượt giải. Bộ đọc M06 hiện giữ vị trí từng phương án và đánh dấu câu thiếu căn cứ khi ordinal lặp hoặc nhận xét trắc nghiệm không hợp lệ. Các câu khác vẫn được đối chiếu. Lúc chuyển kênh dự phòng, hai bí danh AGY trỏ tới cùng hàm chỉ gọi một lần. Bốn bộ hồi quy đạt 40/40. Phần sửa chờ review độc lập. BE07 còn mở về thời gian và đo lặp; BE06 còn cần kết quả chéo họ thật.
 
+### 07/12/2026 · Sửa conflict sau merge và đồng nhất UI bàn soạn
+
+- Thực hiện trên `codex/tich-hop-notebooklm-main`, từ `24dff14`. Giữ hai thay đổi cục bộ đã có ở `assets/editor-tools.js` và `assets/teaching-matrix.js`; chưa commit hoặc push.
+- Đã gỡ dấu conflict trong mã Python và kiểm thử. Khôi phục cấu trúc một handler thao tác/sự kiện ở `app.js` thay cho hai bản bị lồng nhau; nối lại các hàm chọn tệp, thêm nguồn, sách giáo khoa, sao lưu và tiến độ lời giải. Khôi phục `bulk-solutions.js` bị mất; giữ đường API lời giải có tiến độ và các thao tác ma trận của main.
+- Hướng UI đã được chủ dự án duyệt: giấy là trọng tâm, giữ sắc xanh và họ chữ hiện tại, hỗ trợ sáng/tối. Thanh tài liệu, trợ lý và ghi chú dùng cùng biến bề rộng 280–360px, cùng khoảng hở 8px. Ghi chú có cột riêng trên desktop; trên màn hình hẹp vị trí bám theo chiều cao header thực. Menu Tệp/Chỉnh sửa/... ở header, thước luôn hiện, nhóm cỡ chữ có +/- và ô số tròn. Menu nguồn và dropdown dùng icon nhỏ, hover/focus trong bảng màu; sửa hover/click khiến menu không đóng được. Dấu tích không tô xanh cả ô.
+- Giữ danh sách nguồn phẳng và chọn tất cả bên phải; khôi phục menu ba chấm, xuất ghi chú, cửa sổ xác nhận xóa, thanh chat gọn và nhãn thời gian đọc được. Nguồn chỉ cập nhật vùng liên quan, giữ DOM header/tờ đề. Ghi chú đang gõ được lưu trước khi sao lưu; đóng editor không làm mất tab Nguồn. Sửa mở tài liệu cắt trang về trang đầu thực tế thay vì luôn trang 1. Tiến độ sinh đề dùng một bảng bước thu gọn và spinner, bỏ biểu tượng não và khung tiến độ lồng nhau.
+- Bằng chứng trên trạng thái đã sửa: nhóm backend từng lỗi đạt **249/249**; kiểm tra mã frontend/nguồn và tương thích formatter **86/86**; bộ ghi chú/sao lưu/desktop/mobile **10/10**; kiểm tra tiến độ **4/4**; kiểm tra nhóm **14/14** và `check-team` đạt. `ruff check`, `ruff format --check` (247 tệp) và `ty check src` đạt. `ui-merge-polish.test.mjs` kiểm desktop sáng/tối, mobile 390px, khoảng hở header, giữ DOM khi chọn nguồn, nhập/đóng/mở lại ghi chú và hàng gửi chat.
+- **Giới hạn nghiệm thu:** chưa chạy lại toàn bộ Python/Node suite trên trạng thái cuối. Các lượt toàn phần trong lúc sửa có lỗi ở module bị merge mất và các kiểm thử còn đòi UI cũ; không dùng số đếm đó để tuyên bố CI xanh. Cần chạy lại full CI trước khi hợp nhất.
+- **Sự cố kiểm thử cần bàn giao rõ:** lượt pytest ban đầu dùng nhầm kho nhóm cục bộ và cấu hình mật khẩu thử đã tác động tới tài khoản `dev_test`. Chủ máy cần đặt lại `MACH_TEAM_ADMIN_PASSWORD` bằng mật khẩu tự chọn trước khi khởi động chế độ nhóm. Không lưu mật khẩu hoặc giá trị thử vào repo. Đã sửa `backend/tests/conftest.py` để cô lập kho local/team và tệp cấu hình ngay trước collection, phục hồi biến môi trường khi kết thúc. Lượt kiểm lại đạt **30/30** và đối chiếu thời điểm ghi xác nhận kho nhóm cục bộ không thay đổi thêm.
+- Không gọi AI trả phí để nghiệm thu; dữ liệu và luồng AI trong các kiểm thử là fixture. Không vận hành GreenNode hoặc thay đổi GitHub trong lượt này.
+
+
+### 07/12/2026 — Khôi phục chọn nguồn và cửa sổ Thêm nguồn, sửa lưu 413
+
+- Đã khôi phục riêng CSS cửa sổ nguồn từ `1812af2:assets/ui-polish.css`, không ghi đè các file UI từ main: bốn nút dạng viên, hai hàng, icon có kích thước cố định, vùng thả tệp rộng; nền sáng/tối đục và hỗ trợ màn hình 390 px. Không thêm Drive/Play Sách hoặc ô tìm kiếm trong dialog.
+- Ô chọn nguồn và chọn tất cả có vùng hover tròn 32 px, dấu tích SVG mảnh; icon sắp xếp là SVG, mũi tên gửi tìm kiếm 26 px với hover tròn.
+- Chọn nguồn chỉ cập nhật metadata lựa chọn, revision và thời điểm; không chụp toàn bộ đề vào undo/history. Không render lại header/paper/chat. Các chỉnh sửa nội dung khác vẫn giữ lịch sử như cũ. Persist nhường một khung hình trước khi chụp dữ liệu và bỏ bản clone thừa ở app; storage vẫn giữ bản sao độc lập và hàng đợi CAS.
+- Nguyên nhân xác định trong code và thông báo ảnh: mỗi lựa chọn trước đây nhân bản nội dung vào lịch sử; lưu toàn kho vượt trần request 30 MiB, API trả 413 “Yêu cầu quá lớn.”, nên còn bản nháp local và huy hiệu chờ đồng bộ. Không xóa lịch sử hoặc tài liệu để né lỗi.
+- PUT `/api/kv` có `X-Workspace-Write: state` dùng trần hữu hạn 150 MiB giống backup, áp dụng thống nhất local/team. Route từ chối marker state với khóa file; trần tệp thông thường 30 MiB và tài khoản 8 KiB giữ nguyên. If-Match, kho riêng, kiểm Origin và nháp chờ ACK giữ nguyên. Lỗi 413 được gắn status để thông báo đúng nguyên nhân, không hướng dẫn đăng nhập lại sai trường hợp.
+- Bằng chứng: 20 pytest (kho lớn + team) đạt; fixture 31 MiB được lưu và đọc nguyên vẹn, stale revision 409, giả marker cho file 400, quá 150 MiB bị 413. Storage 32/32 đạt, gồm giữ nháp khi 413 và retry thành công. UI Chrome kiểm sáng/tối/mobile đạt: history không tăng khi tích, header giữ nguyên, SVG đúng kích thước, dialog không tràn và các luồng note/chat trước đó vẫn đạt. Ruff toàn backend và ty src đạt. Chưa chạy lại toàn bộ CI trong lượt này.
+- Cần khởi động lại backend đang phục vụ người dùng và Ctrl+F5 để nhận cả JS/CSS lẫn middleware mới. Không xóa dữ liệu trang web/IndexedDB khi còn nháp; chưa dùng kho thật để xác nhận đồng bộ vì toàn bộ kiểm thử dùng dữ liệu giả và thư mục tạm. Chưa commit/push.
+
+- Kiểm tra bổ sung Wave 7/8: 7/8 đạt; E2E Wave 8 đầy đủ (ghi chú, SGK, chat, tìm nguồn, Studio) đạt. Wave 7 đi qua các bước chọn nguồn/giữ DOM và lưu nguồn, nhưng timeout tại `tests/wave7-stream-analytics-ui.test.mjs:250` khi chờ xác nhận/link xuất HTML; lặp riêng với reporter TAP vẫn timeout. Chưa xác định và chưa sửa lỗi luồng xuất trong lượt sửa nguồn này; không kết luận toàn bộ CI xanh. Một lần chạy không nâng quyền trước đó không khởi chạy được Edge; đã chạy lại với quyền phù hợp để loại lỗi môi trường đó.
+
+
+### 07/12/2026 — Tăng trần lưu kho, bổ sung bìa SGK
+
+- Theo yêu cầu chủ dự án, trần mỗi PUT state tăng từ 150 lên 512 MiB; `MACH_WORKSPACE_MAX_MB` cấu hình 32–1024 MiB, không phải số về mặc định. Local/team dùng chung helper; giới hạn tệp, tài khoản, backup, Origin, If-Match và chủ kho giữ nguyên. Không chạy thử tải 512 MiB thật vào RAM: test kiểm giá trị trần và Content-Length, lưu/đọc lại fixture 31 MiB, kiểm stale revision và giả marker cho file.
+- Tìm thấy catalog trên nhánh tích hợp đang rỗng. Khôi phục 29 mục từ `tinh-nang-nguon-notebookLM`: 16 PDF công nghệ đã có trên máy, 13 SGK (3 Toán KNTT cũ + 10 SGK cung cấp có trong danh mục nhánh cũ). Khôi phục 13 PDF thiếu từ Git/source `D:/GITHUB/SGK` bằng khớp kích thước duy nhất. Không khôi phục 17 mục đã bị bỏ trước đây.
+- Tạo 13 ảnh bìa đúng trang đầu (đã xem contact sheet); JPEG tổng khoảng 519 KiB, gắn coverUrl/pageCount vào catalog. Công cụ `scripts/tao-bia-sgk.py` dùng pypdfium2 + Pillow khi chuẩn bị sách, không thêm phụ thuộc backend chạy web. Đã thêm LFS attributes riêng hai thư mục PDF SGK để tránh đưa binary thường vào lần commit tới; không stage/commit/push.
+- Bằng chứng: 2 pytest giới hạn kho đạt (cấu hình, giá trị sai, cap, giữ dữ liệu và CAS); 5 Node/Chrome kiểm catalog, JPEG/PDF headers, bìa hiển thị, liên kết PDF, màn hình 390px đạt. Ảnh kiểm thực tế xác nhận Hóa học 10 hiện đúng bìa. Không gọi web/AI hoặc sửa kho dữ liệu/tài khoản thật. Cần restart backend + tải lại trang để dùng trần/catalog mới (catalog tải no-cache).
+
+
+### 07/12/2026 — Sửa 11 test Node trong failed-tests-summary
+
+- Nhận báo cáo 609/620 pass, 11 fail. Phân biệt kiểm thử điều hướng theo UI cũ với lỗi runtime thật; không xóa test hoặc bỏ kiểm payload.
+- Test QA-R1/workshop chọn nút Đáp án đang hiển thị, QA-R10/t7 mở tab Mục lục trước khi dùng outline. Giữ tab Nguồn mặc định như yêu cầu UI. Lối mở Quản lý nguồn gọn trong summary thanh Nguồn; QA-R2/Wave2/Wave9 đi qua lối mở này thay nút cũ trong source-tools. Các kiểm thử focus/2 lớp dialog, nguồn/consent vẫn giữ.
+- Header mobile: CSS mới dùng hàng cố định/không wrap nhưng Priority+ còn bỏ qua <=760px. Bật đo tràn mobile, tăng specificity ngay quy tắc ẩn Priority+ đã có trong layout (không tăng số important). Các kiểm tra 390px và menu Kho đề qua popover đã đạt riêng.
+- Không dùng important mới trong editor-polish: thay bằng specificity đủ thắng component global, giữ màu nền đục, bo tròn nút source-picker. Kiểm tra UI merge light/dark/mobile và ràng buộc CSS đã đạt.
+- Máy chủ Node legacy bổ sung bulk-solutions.js và select-menu.js vào whitelist tĩnh; test T9 kiểm HTTP/MIME cho đủ 10 module và khởi chạy Chrome. Không chuyển business logic Python sang Node.
+- Bắt thêm lỗi thật của quick chips: pointerdown/focus trên chip làm lớp is-composing ẩn chính chip trước click nên mẫu lệnh không vào input. Loại quick chips khỏi việc ẩn trước click; handler điền input rồi focus textarea vẫn ẩn gợi ý đúng yêu cầu. Workshop kiểm điền câu 2, cấu hình nguồn qua dialog, payload chat/auto-create và log tiến độ mới đều đạt lại.
+- Các nhóm lỗi được kiểm lại sau sửa đều đạt (44 test nhóm ban đầu, kiểm lại riêng nhóm 8 test mobile/module và 6 test workshop/UI). Đang chạy toàn bộ Node suite với concurrency=2; cập nhật số cuối ở dưới khi hoàn tất. Chưa commit/push; không sửa thêm hai file user-dirty editor-tools.js, teaching-matrix.js.
+
+- **Kết quả cuối trên trạng thái sau sửa:** chạy `node --test --test-concurrency=2 --test-reporter=tap "tests/*.test.mjs"` hoàn tất exit code 0: **621 pass, 0 fail, 0 skipped**, 575.101 giây (khoảng 9 phút 35 giây). Reporter có 620 mục top-level và tổng 621 khi tính subtest. Log máy kiểm: `C:/Users/admin/AppData/Local/Temp/examaker-node-full.tap`. Các nhóm 11 lỗi ban đầu, source-picker UI sau bỏ important, mobile, quick chips/payload, dialog lớp 2 đều qua trong lượt đầy đủ. Wave 7 xuất HTML từng timeout ở lượt trước cũng qua, không còn là blocker Node ở trạng thái này. Không suy kết quả này thành Python CI/Linux đã chạy; lượt này sửa và kiểm bộ Node trên Windows. Chưa commit/push.
+
 ### 07/12/2026 · Waves 15–17 (`2ea360d` → `80895e8` → `9a2825d`, Bản thử 86) · Thể thức đề thi chuẩn Bộ GD&ĐT 2025, Hồ sơ trường học & Kiểm toán chéo toàn tuyến
 
 - **Thể thức xuất đề chuẩn 3 preset (`Wave 15` `2ea360d`):** mở rộng [exam_paper_format.py](../../backend/src/mach_backend/exam_paper_format.py), [word_export.py](../../backend/src/mach_backend/word_export.py), [local_documents.py](../../backend/src/mach_backend/local_documents.py) và [latex_export.py](../../backend/src/mach_backend/latex_export.py) hỗ trợ `bgd_thpt_2025`, `school_periodic`, `primary_tt27` đồng thời giữ mặc định `classic` `15pt` (`w:val="30"`). Đã khắc phục lỗi Chrome `ol[type="a" s]` bằng lớp bọc `.exam-tf-list` (giữ nguyên `<section>` và `<ol type="a">`), đồng bộ khung Điểm/Lời phê, dòng chấm làm bài trên đề, gom `PHẦN I–IV` và khung ký duyệt cuối đề.
@@ -2868,3 +2942,10 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
   - Bất biến kiến trúc trên `9a2825d`: `!important` lõi giữ **`12`** (`tokens=0, layout=7, paper=5`); Python đạt **`58,41%`** byte (`7.251.287 B` / `275` tệp vs `5.162.208 B` / `265` tệp JS tự viết), `backend/src` đạt `59,24%` so với JS ứng dụng.
   - Đóng gói **`SoanDeThi-UngVien-86.zip`** (`312` tệp nguồn / `313` entry, `3.819.898 B`, SHA-256 `4162212b80b1f844226c31492db9bb6fb2ffb732d074e1d2e28aea0bd8c8b647`, `0` tệp cấm) chạy sạch không `node`/`npm` đạt `CLEAN_ZIP_86_SMOKE: PASS`.
 - **Phần giữ nguyên trạng thái mở:** khảo sát/phỏng vấn giáo viên thật ngoài Workshop (`CT06-GV` / `CT-01` Issue `#31`), đo AI live `22` câu `M06` trên mạng trường học/4G (`BE07`), thẩm định sư phạm `LOP01–LOP12` đa môn và vận hành GreenNode (`@ngocthuan1505`).
+
+
+### 08/12/2026 · Ghép bản bàn soạn của Tú với các sửa đổi Antigravity
+
+Tích hợp từ nhánh Tú tại dd51e52 và các thay đổi cục bộ trên nền Wave 17. Danh mục phát hành sạch. Tách việc kiểm thử đọc sách với dữ liệu mẫu khỏi các bản sách trên máy.
+
+Bản PC tích hợp đã mở từ shortcut và đối chiếu mã UI với máy chủ 4182. Lượt kiểm ngày 08/12 trên đề thử Toán trả đề xuất có duyệt sau 54,6 giây (Gemini cho cả ba bước), đề gốc giữ nguyên. Một lượt trước có bản nháp chọn A, giải lại chọn B. Tách thông báo bất đồng khỏi nút thiết lập kết nối. DeepSeek trả 401, AGY Hydrogen quá thời gian ở phép thử 95 giây; chưa xác nhận giải chéo họ thật.

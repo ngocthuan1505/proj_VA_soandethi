@@ -142,7 +142,20 @@ from mach_backend.source_policy import (
     require_citable_source,
 )
 from mach_backend.studio_artifacts import register_studio_artifact_routes
-from mach_backend.textbook_library import TextbookSourceRequest, read_textbook_source
+from mach_backend.textbook_index import (
+    MAX_FULL_BOOK_BYTES,
+    TextbookIndexRequest,
+    TextbookOcrPagesRequest,
+    TextbookSearchRequest,
+    index_textbook_full,
+    search_textbook_chunks,
+    update_textbook_pages_from_ocr,
+)
+from mach_backend.textbook_library import (
+    TextbookSourceRequest,
+    read_textbook_source,
+    resolve_textbook_entry,
+)
 from mach_backend.tnmaker_export import export_tnmaker_pack
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
 from mach_backend.workshop_seed import (
@@ -167,6 +180,23 @@ PUBLIC_ASSET_SUFFIXES = {".js", ".mjs", ".css", ".svg", ".json"}
 EXPLICIT_MEDIA_TYPES = {".js": "text/javascript", ".mjs": "text/javascript"}
 for suffix, media_type in EXPLICIT_MEDIA_TYPES.items():
     mimetypes.add_type(media_type, suffix)
+
+
+def workspace_request_size_limit(request: Request) -> int:
+    """Kho đề gồm lịch sử lớn hơn một tệp; vẫn giữ giới hạn hữu hạn."""
+    if request.url.path in BACKUP_PATHS:
+        return workspace_backup.MAX_BACKUP
+    if (
+        request.method == "PUT"
+        and request.url.path == "/api/kv"
+        and request.headers.get("X-Workspace-Write") == "state"
+    ):
+        try:
+            megabytes = int(os.environ.get("MACH_WORKSPACE_MAX_MB", "512"))
+        except ValueError:
+            megabytes = 512
+        return max(32, min(megabytes, 1024)) * 1024 * 1024
+    return 30 * 1024 * 1024
 
 
 async def enforce_request_size_limit(request: Request, max_bytes: int) -> Response | None:
@@ -807,9 +837,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             not isinstance(origin, str) or origin.lower() not in allowed_origins
         ):
             return JSONResponse({"error": "Nguồn yêu cầu không hợp lệ."}, 403)
-        limit = (
-            workspace_backup.MAX_BACKUP if request.url.path in BACKUP_PATHS else 30 * 1024 * 1024
-        )
+        limit = workspace_request_size_limit(request)
         size_error = await enforce_request_size_limit(request, limit)
         if size_error is not None:
             return size_error
@@ -3348,9 +3376,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.put("/api/kv")
     def put_value(
-        body: WorkspaceWrite, if_match: str | None = Header(default=None)
+        body: WorkspaceWrite,
+        if_match: str | None = Header(default=None),
+        x_workspace_write: str | None = Header(default=None),
     ) -> WorkspaceRevision:
         key, value = body.key, body.value
+        if x_workspace_write == "state" and key != "state":
+            raise HTTPException(400, "Giới hạn kho đề chỉ áp dụng cho state.")
         if key != "state" and re.fullmatch(r"file:[\w-]+", key) is None:
             raise HTTPException(400, "Khóa không hợp lệ.")
         if (
@@ -3841,6 +3873,113 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     async def textbook_source_route(body: TextbookSourceRequest):
         try:
             return await asyncio.to_thread(read_textbook_source, ROOT, body)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/notebook/textbook/index")
+    async def textbook_index_route(body: TextbookIndexRequest):
+        def _run():
+            with store.connect() as db:
+                summary = index_textbook_full(ROOT, db, body)
+                sample = search_textbook_chunks(
+                    db,
+                    TextbookSearchRequest(
+                        bookId=body.bookId,
+                        query="",
+                        limit=24,
+                        excludeFrontMatter=True,
+                    ),
+                )
+                summary["chunks"] = sample["chunks"]
+                return summary
+
+        try:
+            return await asyncio.to_thread(_run)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/notebook/textbook/search")
+    async def textbook_search_route(body: TextbookSearchRequest):
+        def _run():
+            with store.connect() as db:
+                return search_textbook_chunks(db, body)
+
+        try:
+            return await asyncio.to_thread(_run)
+        except HTTPException as error:
+            return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/notebook/textbook/ocr-pages")
+    async def textbook_ocr_pages_route(body: TextbookOcrPagesRequest):
+        if not body.consent:
+            return JSONResponse({"error": "Cần xác nhận trước khi gửi trang sách tới AI OCR."}, 400)
+        try:
+            _, _, path = await asyncio.to_thread(
+                resolve_textbook_entry, ROOT, body.bookId, MAX_FULL_BOOK_BYTES
+            )
+            selected_pages = sorted(set(int(n) for n in body.pageNumbers if int(n) >= 1))
+            if not selected_pages:
+                return JSONResponse({"error": "Chưa chọn trang hợp lệ để OCR."}, 400)
+
+            def _slice_pdf():
+                from pypdf import PdfReader, PdfWriter
+
+                with path.open("rb") as fh:
+                    reader = PdfReader(fh, strict=False, xref_stream_maximum_entries=200000)
+                    total = len(reader.pages)
+                    valid = [n for n in selected_pages if 1 <= n <= total]
+                    if not valid:
+                        raise HTTPException(400, f"Số trang vượt phạm vi sách (1–{total}).")
+                    writer = PdfWriter()
+                    for num in valid:
+                        writer.add_page(reader.pages[num - 1])
+                    buf = io.BytesIO()
+                    writer.write(buf)
+                    return valid, buf.getvalue()
+
+            valid_pages, subset_bytes = await asyncio.to_thread(_slice_pdf)
+            data_uri = "data:application/pdf;base64," + base64.b64encode(subset_bytes).decode(
+                "ascii"
+            )
+            async with chat_lock:
+                reading = await read_source(
+                    {"name": path.name, "consent": True},
+                    data_uri,
+                    document_model,
+                    page_numbers=None,
+                    only_needs_ocr=False,
+                )
+            raw_ocr_pages = reading.get("pages") or []
+            ocr_pages = []
+            for idx, item in enumerate(raw_ocr_pages):
+                phys = int(item.get("number") or (idx + 1))
+                orig_num = (
+                    valid_pages[phys - 1]
+                    if 1 <= phys <= len(valid_pages)
+                    else (valid_pages[idx] if idx < len(valid_pages) else phys)
+                )
+                ocr_pages.append({**item, "number": orig_num})
+
+            def _save():
+                with store.connect() as db:
+                    summary = update_textbook_pages_from_ocr(db, body.bookId, ocr_pages)
+                    sample = search_textbook_chunks(
+                        db,
+                        TextbookSearchRequest(
+                            bookId=body.bookId,
+                            query="",
+                            limit=40,
+                            excludeFrontMatter=False,
+                        ),
+                    )
+                    summary["chunks"] = sample["chunks"]
+                    return summary
+
+            updated = await asyncio.to_thread(_save)
+            updated["ocrNotes"] = reading.get("notes") or ""
+            return updated
+        except AIError as error:
+            return JSONResponse({"error": str(error), "code": error.code}, error.http_status or 400)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
 

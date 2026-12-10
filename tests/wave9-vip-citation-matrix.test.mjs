@@ -672,7 +672,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
 
     // 4. Lesson picker layer 2: mở assistant-sources (#dialog) -> mở chọn nguồn (#dialog-layer2) -> gắn Mẫu ma trận -> tự làm mới #dialog
     await page.locator('[data-notebook-tab]').click();
-    const openSourcesBtn = page.locator('.notebook-source-tools [data-action="assistant-sources"]').first();
+    const openSourcesBtn = page.locator('.notebook-summary [data-action="assistant-sources"]').first();
     await openSourcesBtn.waitFor({state: 'visible', timeout: 10000});
     await openSourcesBtn.click();
     await page.locator('#dialog[open] #assistant-source-form').waitFor({state: 'visible'});

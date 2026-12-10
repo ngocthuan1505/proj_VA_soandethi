@@ -616,7 +616,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
       return btn?.dataset.doc || '';
     });
     assert.ok(noteDocId);
-    assert.equal(await page.locator(`[data-note-source="${noteDocId}"]`).isDisabled(), true);
+    assert.equal(await page.locator(`[data-note-source="${noteDocId}"]`).isDisabled(), false);
 
     await page.locator('.notebook-note-title').fill('Ghi chú Wave 8');
     const noteEditorBody = page.locator('.notebook-note-body .ProseMirror, .notebook-note-body [contenteditable="true"]').first();

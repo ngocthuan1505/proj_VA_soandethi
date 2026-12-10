@@ -32,7 +32,7 @@ import {validateMath} from '../math-content.js';
 import {chromePath} from '../runtime.mjs';
 
 const ROOT = process.cwd();
-const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', 'Scripts', 'python.exe');
+const PYTHON_EXE = path.join(ROOT, 'backend', '.venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']));
 
 test('t7 · Lưu metadata giữ nguyên E/F (5–6 phương án) và bỏ chọn đáp án trả null', () => {
   const q5 = {
@@ -523,6 +523,7 @@ test('t7 · Chrome E2E + FastAPI restore: giữ E/F, bỏ chọn null, chuyển 
     const openQuestionMeta = async (qid) => {
       const card = page.locator(`#q-${qid}`);
       await card.scrollIntoViewIfNeeded();
+      await page.locator('.sidebar [data-tab="outline"]').click();
       await page.locator(`.outline-item[data-id="${qid}"]`).click();
       await page.locator('.menu-button[data-menu="edit"]').click();
       await page.locator('.document-menu [data-action="question-meta"]').click();

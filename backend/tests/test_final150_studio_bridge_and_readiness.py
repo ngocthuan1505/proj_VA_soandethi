@@ -468,7 +468,10 @@ def test_text_to_rich_doc_invariant_and_apply_quiz_bridge_and_docx_export(tmp_pa
         "answerKnown": True,
         "explanation": "Giải thích câu gốc.",
     }
-    page_text = "Hàm số bậc hai $y = x^2 - 2x + 1$ đạt giá trị nhỏ nhất tại $x = 1$."
+    page_text = (
+        "Hàm số bậc hai $y = x^2 - 2x + 1$ đạt giá trị nhỏ nhất tại $x = 1$. "
+        "CO là cacbon monoxit; Co là coban."
+    )
     exam = {
         "id": exam_id,
         "revision": 1,
@@ -516,6 +519,10 @@ def test_text_to_rich_doc_invariant_and_apply_quiz_bridge_and_docx_export(tmp_pa
                             "options": ["CO", "Co", "CO2", "C"],
                             "answer": 0,
                             "explanation": "CO là cacbon monoxit; Co là coban.",
+                            "sourceId": "src-toan-1",
+                            "sourceVersion": 2,
+                            "page": 4,
+                            "quote": "CO là cacbon monoxit; Co là coban.",
                         },
                     ]
                 },
