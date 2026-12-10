@@ -7,7 +7,7 @@ import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {blank} from '../core.js';
 
-test('Gộp UI chọn lọc: bot, mục lục, footer và menu giữ chức năng ở các kích thước',async()=>{
+test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ chức năng ở các kích thước',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mach-selective-ui-'));
  const {base,stop}=await startWorkspaceServer(dir);let browser;
  try{
@@ -20,12 +20,6 @@ test('Gộp UI chọn lọc: bot, mục lục, footer và menu giữ chức năn
    await page.evaluate(async t=>(await import('/assets/responsive-shell.js')).setTheme(t),theme);
    await page.waitForFunction(w=>document.documentElement.classList.contains('ui-sua')===(w>=1101),width);
    if(width>=1101){
-    const bot=page.locator('header.top .ai-button');await bot.click();
-    await page.waitForFunction(()=>!document.querySelector('.workspace').classList.contains('chat-hidden'));
-    assert.equal(await bot.locator('.ai-bot').isVisible(),true);
-    const box=await bot.boundingBox();
-    assert.ok(box.x>=0&&box.x+box.width<=width&&box.y+box.height<=900,'Bot phải nằm trong khung nhìn');
-    await bot.click();await page.waitForFunction(()=>document.querySelector('.workspace').classList.contains('chat-hidden'));
     assert.match(await page.locator('.sidebar-title').innerText(),/Cấu trúc tài liệu/);
     assert.ok(await page.locator('.sidebar-chip').count()>=2);
     assert.ok(await page.locator('.outline-num').count()>0);
@@ -34,6 +28,7 @@ test('Gộp UI chọn lọc: bot, mục lục, footer và menu giữ chức năn
     assert.equal(await page.locator('#page-jump').isVisible(),true);
    }
    assert.equal(await page.locator('header.top .header-export-btn,header.top .header-variant-btn').count(),0);
+   assert.equal(await page.locator('header.top .header-print-btn,header.top .ai-button').count(),0);
    assert.equal(await page.locator('.editor-toolbar [data-action="print-exam"]').count(),1);
    if(process.env.EXAMAKER_CAPTURE_UI&&width===1600)await page.screenshot({path:path.join(process.env.EXAMAKER_CAPTURE_UI,`ui-merged-${theme}.png`)});
   }
@@ -41,14 +36,18 @@ test('Gộp UI chọn lọc: bot, mục lục, footer và menu giữ chức năn
   await page.locator('.sidebar [data-notebook-tab]').click();
   await page.locator('[data-note-new]').click();
   await page.locator('.notebook-note').waitFor();
-  const note=await page.locator('.notebook-note').boundingBox(),bot=await page.locator('header.top .ai-button').boundingBox();
+  const note=await page.locator('.notebook-note').boundingBox();
   const sidebar=await page.locator('.sidebar').boundingBox();
   assert.ok(Math.abs(note.width-sidebar.width)<1&&Math.abs(note.height-sidebar.height)<1,'Ghi chú giữ kích thước đối xứng cột tài liệu');
-  assert.ok(bot.x>=note.x+note.width||bot.x+bot.width<=note.x||bot.y>=note.y+note.height||bot.y+bot.height<=note.y,'Bot không che ghi chú');
   await page.locator('[data-note-close]').click();
   for(const name of ['file','edit','view','insert','tools']){
    await page.locator(`header.top [data-action="menu"][data-menu="${name}"]`).click();
    assert.ok(await page.locator('.document-menu .menu-item').count()>0);
+   if(name==='view'){
+    const wasHidden=await page.locator('.workspace').evaluate(n=>n.classList.contains('chat-hidden'));
+    await page.locator('.document-menu [data-action="toggle-ai"]').click();
+    await page.waitForFunction(hidden=>document.querySelector('.workspace').classList.contains('chat-hidden')!==hidden,wasHidden);
+   }
    await page.keyboard.press('Escape');
   }
   const empty=blank('Toán');

@@ -1,5 +1,9 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 11/12/2026 — Gỡ nút In đề và Hỏi AI khỏi header
+
+- Theo yêu cầu mới, bỏ hai nút trên header, bao gồm nút bot nổi dùng chung phần tử Hỏi AI. Giữ thông báo, nút in trên thanh công cụ, menu Tệp/In đề, Ctrl+P và menu Xem/Ẩn hiện trợ lý. Test UI cập nhật theo yêu cầu này đã đạt ở 1600/1280/1100/390 px, hai giao diện sáng/tối; kiểm tra menu mở trợ lý, toolbar in, ghi chú và console. node --check app.js và git diff --check đạt. Chưa push.
+
 ### 11/12/2026 — Giữ đúng ngân sách sinh đề và giảm nghẽn backend
 
 - Định vị bằng graphify-out/GRAPH_REPORT.md và graph.json dựng từ aa0e16d, sau đó đối chiếu mã nguồn. Không sửa các đầu ra graph.
