@@ -357,7 +357,7 @@ function modal(title, body, subtitle = '', opts = {}) {
 const foot = html => `<div class="modal-foot">${html}</div>`;
 const button = (action, label, cls = '', attrs = '') => `<button type="button" data-action="${action}" class="${cls}" ${attrs}>${label}</button>`;
 const empty = message => `<div class="empty">${message}</div>`;
-const mvpContext = {
+const mvpContext = { reloadWorkspaceState,
   setAssistantOpen: setAssistantVisibility,
   flushEditor,
 
