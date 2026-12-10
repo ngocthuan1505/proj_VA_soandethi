@@ -7,6 +7,7 @@ from uuid import uuid4
 from docx import Document
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
+from test_source_documents import data_url, pdf
 
 from mach_backend.ai_contract import AIError
 from mach_backend.local_documents import chrome_path
@@ -29,7 +30,7 @@ def setup_client(tmp_path, call):
         "revision": 1,
         "questions": [question, {**question, "id": str(uuid4()), "stem": "PRIVATE OTHER QUESTION"}],
     }
-    state = {"current": exam["id"], "exams": [exam]}
+    state = {"current": exam["id"], "exams": [exam], "prefs": []}
     app.state.store.put("state", state)
     stamp = client.get("/api/config").json()["fingerprint"]
     client.headers["X-PoC-Config"] = stamp
@@ -237,7 +238,18 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
     client, body, original = setup_client(tmp_path, call)
     exam = original["exams"][0]
     doc_id = str(uuid4())
-    quote = "Có hai số hạng 2 và 3."
+    quote = "Add the two numbers 2 and 3."
+    file_id = str(uuid4())
+    source_pdf = pdf("First page for the fixture.", quote)
+    client.put(
+        "/api/kv", json={"key": f"file:{file_id}", "value": data_url(source_pdf)}
+    ).raise_for_status()
+    extracted = (
+        client.post("/api/extract", json={"fileId": file_id, "name": "phieu-fixture.pdf"})
+        .raise_for_status()
+        .json()
+    )
+    assert extracted["sentToAI"] is False and quote in extracted["pages"][1]["text"]
     exam.update(
         title="Đề fixture",
         variantCode="108",
@@ -248,15 +260,19 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
                 "id": doc_id,
                 "version": 3,
                 "name": "Phiếu fixture",
-                "pages": [{"number": 7, "text": quote}],
+                "fileId": file_id,
+                "pages": extracted["pages"],
             }
         ],
     )
     exam["questions"][0].update(
-        source={"docId": doc_id, "version": 3, "page": 7, "quote": quote},
+        source={"docId": doc_id, "version": 3, "page": 2, "quote": quote},
         independentCheck={"answer": 0, "solution": "Đối chứng fixture.", "matched": True},
     )
-    client.app.state.store.put("state", original)
+    revision = client.get("/api/kv?key=state").json()["revision"]
+    client.put(
+        "/api/kv", headers={"If-Match": str(revision)}, json={"key": "state", "value": original}
+    ).raise_for_status()
     body.update(teacherGuidance="Dùng phép cộng", stepOrder=order)
     with client:
 
@@ -286,6 +302,14 @@ def test_teacher_guides_edits_and_confirms_one_revision(tmp_path):
     with TestClient(create_app(tmp_path), headers={"Origin": "http://testserver"}) as reopened:
         exam = reopened.get("/api/kv?key=state").json()["value"]["exams"][0]
         assert exam["questions"][0]["source"] == original["exams"][0]["questions"][0]["source"]
+        citation = exam["questions"][0]["source"]
+        doc = next(d for d in exam["docs"] if d["id"] == citation["docId"])
+        downloaded = reopened.get(f"/api/source-file/{doc['fileId']}").raise_for_status().content
+        assert downloaded == source_pdf and doc["version"] == citation["version"]
+        assert (
+            citation["quote"]
+            in PdfReader(io.BytesIO(downloaded)).pages[citation["page"] - 1].extract_text()
+        )
         variants = (
             reopened.post(
                 "/api/variants/shuffle",
