@@ -136,7 +136,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     // 2. Vào bàn soạn, bật chế độ Đáp án, chèn ảnh PNG vào ô bảng & kiểm tra quick-table mở lại đúng bảng
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'networkidle'});
     await page.waitForSelector('.question');
-    await page.click('[data-action="view-teacher"]');
+    await page.locator('.view-tab[data-action="view-teacher"]:visible').click();
     await page.waitForSelector('.q-quick-btn[data-action="quick-table"]');
 
     const q1Card = page.locator('.paper .question').first();
@@ -162,6 +162,10 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await q1Card.locator('.inserted-table img.cell-image').waitFor({state: 'visible'});
 
+    await page.waitForFunction(async id => {
+      const {value} = await (await fetch('/api/kv?key=state')).json();
+      return Boolean(value.exams.find(e => e.id === id)?.questions[0]?.tables?.[0]?.rows?.[1]?.[1]?.id);
+    }, exam.id);
     const stateAfterTable = await (await fetch(`${base}/api/kv?key=state`)).json();
     const savedExam1 = stateAfterTable.value.exams.find((x) => x.id === exam.id);
     const savedCell = savedExam1.questions[0].tables?.[0]?.rows?.[1]?.[1];
@@ -250,6 +254,10 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     );
 
     // Kiểm tra q.points đã đồng bộ đúng 10,00 và giữ nguyên UUID
+    await page.waitForFunction(async id => {
+      const {value} = await (await fetch('/api/kv?key=state')).json();
+      return value.exams.find(e => e.id === id)?.questions[0]?.points === 0.4;
+    }, exam.id);
     const stateAfterSync = await (await fetch(`${base}/api/kv?key=state`)).json();
     const syncedExam = stateAfterSync.value.exams.find((x) => x.id === exam.id);
     assert.equal(syncedExam.matrixConfirmed, false);
@@ -267,7 +275,10 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
 
     // Hoàn tác 1 lần phải trả cả ma trận lẫn điểm các câu về ban đầu
     await page.click('[data-action="undo"]');
-    await page.waitForTimeout(400);
+    await page.waitForFunction(async id => {
+      const {value} = await (await fetch('/api/kv?key=state')).json();
+      return value.exams.find(e => e.id === id)?.questions[0]?.points === 0.25;
+    }, exam.id);
     const stateAfterUndo = await (await fetch(`${base}/api/kv?key=state`)).json();
     const undoneExam = stateAfterUndo.value.exams.find((x) => x.id === exam.id);
     assert.equal(undoneExam.questions[0].points, 0.25);

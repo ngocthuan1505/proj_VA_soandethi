@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 
 from mach_backend.agy_cli_model import (
     DEFAULT_AGY_FAST_MODEL,
@@ -486,7 +486,22 @@ def prepare_questions(exam, selected, candidates, scopes):
     return updated
 
 
-def commit_questions(store, exam_id, proposal_id):
+class ReviewedSolution(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    explanation: Annotated[str, Field(min_length=1, max_length=12000)]
+    solutionSteps: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=12000)]],
+        Field(min_length=2, max_length=12),
+    ]
+
+
+# Các client cũ gửi {} để duyệt nguyên bản.
+ConfirmSolutionBody = Annotated[
+    ReviewedSolution | None, BeforeValidator(lambda value: None if value == {} else value)
+]
+
+
+def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | None = None):
     key = "scoped-patch:" + str(proposal_id)
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -498,7 +513,16 @@ def commit_questions(store, exam_id, proposal_id):
         state, exam = store.exam(exam_id, db)
         if sha256_json(exam) != entry["snapshot"]:
             raise AIError("stale_snapshot", "Đề đã đổi. Chưa áp dụng đề xuất sửa.")
-        label = "AI sửa các khối được chọn và phần phụ thuộc"
+        if reviewed is not None:
+            if entry.get("kind") != "solution":
+                raise AIError("invalid_scope", "Chỉ được chỉnh các bước của đề xuất lời giải.")
+            candidate = next(iter(entry["updates"].values()))
+            candidate.update(reviewed.model_dump())
+        label = (
+            entry.get("message")
+            if entry.get("kind") == "solution"
+            else "AI sửa các khối được chọn và phần phụ thuộc"
+        )
         previous = copy.deepcopy(exam)
         for field in ("history", "undo", "redo"):
             previous.pop(field, None)
@@ -705,8 +729,8 @@ def install_scoped_patch(
     router_factory=None,
 ):
     @app.post("/api/exams/{exam_id}/edits/{proposal_id}/confirm")
-    def confirm_edit(exam_id: UUID, proposal_id: UUID):
-        return commit_questions(store, exam_id, proposal_id)
+    def confirm_edit(exam_id: UUID, proposal_id: UUID, reviewed: ConfirmSolutionBody = None):
+        return commit_questions(store, exam_id, proposal_id, reviewed)
 
     @app.post("/api/exams/{exam_id}/edits/{proposal_id}/discard")
     def discard_edit(exam_id: UUID, proposal_id: UUID):
@@ -1182,6 +1206,27 @@ def install_scoped_patch(
                         )
                         for i, r in enumerate(answers.reviews)
                     ):
+                        if len(questions) == len(answers.reviews) == 1:
+                            review = answers.reviews[0]
+                            proposed = questions[0].get("answer")
+                            if (
+                                isinstance(review, AnswerReview)
+                                and review.ordinal == 0
+                                and not review.uncertain
+                                and review.answer is not None
+                                and type(proposed) is int
+                                and 0 <= proposed <= 3
+                                and proposed != review.answer
+                                and review.optionVerdicts.count("correct") == 1
+                                and "unknown" not in review.optionVerdicts
+                                and review.optionVerdicts[review.answer] == "correct"
+                            ):
+                                raise AIError(
+                                    "answer_disagreement",
+                                    f"Lượt giải độc lập chưa khớp: bản nháp chọn "
+                                    f"{'ABCD'[proposed]}, lượt giải lại chọn "
+                                    f"{'ABCD'[review.answer]}. Chưa sửa đề.",
+                                )
                         raise AIError(
                             "answer_disagreement",
                             "Lượt giải độc lập chưa khớp hoặc phương án chưa có duy nhất "

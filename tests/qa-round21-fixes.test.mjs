@@ -8,7 +8,7 @@ import {blank} from '../core.js';
 import {buildMatrixActionDraft} from '../matrix-chat.js';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
-test('Round 21 Unit: buildMatrixActionDraft gửi header X-PoC-Config tới cả /proposals/generate và fallback /api/assistant/patch', async () => {
+test('Round 21 Unit: buildMatrixActionDraft gửi header X-PoC-Config tới /assistant/solution và fallback câu tương đương', async () => {
   const exam = blank('Toán');
   exam.id = 'exam-r21-unit';
   exam.revision = 2;
@@ -38,17 +38,18 @@ test('Round 21 Unit: buildMatrixActionDraft gửi header X-PoC-Config tới cả
   const proposalCalls = [];
   const fetchProposalOk = async (url, init = {}) => {
     proposalCalls.push({url, method: init.method || 'GET', headers: init.headers || {}});
+    if (url === '/api/config') return Response.json({fingerprint: 'fp-r21-abc'});
     if (url.endsWith('/matrix/approve')) {
       return Response.json({ok: true, plan: {slots: [{...slot}]}, sources: []});
     }
-    if (url.endsWith('/proposals/generate')) {
+    if (url === '/api/assistant/solution') {
       return Response.json({
         jobId: 'job-r21-1',
         status: 'complete',
         providerFamily: 'managed',
         proposal: {
           questions: [
-            {id: 'q-unit-1', stem: exam.questions[0].stem, explanation: 'Thay $x=1$ ta có $y = 3$.'},
+            {id: 'q-unit-1', stem: exam.questions[0].stem, explanation: 'Thay $x=1$ ta có $y = 3$.', solutionSteps: ['Thay x=1 vào biểu thức 2x+1.', 'Tính 2 nhân 1 cộng 1 bằng 3.']},
           ],
         },
       });
@@ -61,13 +62,14 @@ test('Round 21 Unit: buildMatrixActionDraft gửi header X-PoC-Config tới cả
     {fetchImpl: fetchProposalOk, configFingerprint: 'fp-r21-abc'},
   );
   assert.match(solDraft.changes[0].after.explanation, /y = 3/);
-  const genCall = proposalCalls.find(c => c.url.endsWith('/proposals/generate'));
+  const genCall = proposalCalls.find(c => c.url === '/api/assistant/solution');
   assert.equal(genCall?.headers['X-PoC-Config'], 'fp-r21-abc');
 
   // 2) Nhánh fallback /api/assistant/patch khi /proposals/generate lỗi 500
   const patchCalls = [];
   const fetchFallbackPatch = async (url, init = {}) => {
     patchCalls.push({url, method: init.method || 'GET', headers: init.headers || {}});
+    if (url === '/api/config') return Response.json({fingerprint: 'fp-r21-xyz'});
     if (url.endsWith('/matrix/approve')) {
       return Response.json({ok: true, plan: {slots: [{...slot}]}, sources: []});
     }
@@ -84,7 +86,7 @@ test('Round 21 Unit: buildMatrixActionDraft gửi header X-PoC-Config tới cả
   };
   const fallbackDraft = await buildMatrixActionDraft(
     ctx,
-    {action: 'generate-solution', questionId: 'q-unit-1', slot},
+    {action: 'equivalent-question', questionId: 'q-unit-1', slot},
     {fetchImpl: fetchFallbackPatch, configFingerprint: 'fp-r21-xyz'},
   );
   assert.match(fallbackDraft.changes[0].after.explanation, /fallback patch/);
@@ -226,22 +228,23 @@ test('Round 21 Chrome + FastAPI: consent q-generate-solution, validation #matrix
 
     // 4. [data-source-delete] giữ focus trong .sidebar (không rơi về BODY)
     await page.locator('[data-notebook-tab]').click();
+    await page.locator('[data-source-row="doc-r21-1"] .notebook-source-menu > summary').click();
     await page.locator('[data-source-delete="doc-r21-1"]').waitFor({state: 'visible'});
-    await page.evaluate(() => {
-      window.confirm = () => true;
-    });
     await page.locator('[data-source-delete="doc-r21-1"]').focus();
     await page.locator('[data-source-delete="doc-r21-1"]').click();
+    await page.locator('[data-source-delete-confirm]').click();
     await page.waitForFunction(() => !document.querySelector('[data-source-delete="doc-r21-1"]'));
     const focusAfterFirstDelete = await page.evaluate(() => ({
       tag: document.activeElement?.tagName,
       insideSidebar: Boolean(document.activeElement?.closest('.sidebar')),
-      targetAttr: document.activeElement?.getAttribute?.('data-source-delete') || '',
+      targetAttr: document.activeElement?.closest('[data-source-row]')?.getAttribute('data-source-row') || '',
     }));
     assert.equal(focusAfterFirstDelete.insideSidebar, true, `Focus phải ở trong .sidebar: ${JSON.stringify(focusAfterFirstDelete)}`);
     assert.equal(focusAfterFirstDelete.targetAttr, 'doc-r21-2');
 
+    await page.locator('[data-source-row="doc-r21-2"] .notebook-source-menu > summary').click();
     await page.locator('[data-source-delete="doc-r21-2"]').click();
+    await page.locator('[data-source-delete-confirm]').click();
     await page.waitForFunction(() => !document.querySelector('[data-source-delete="doc-r21-2"]'));
     const focusAfterLastDelete = await page.evaluate(() => ({
       tag: document.activeElement?.tagName,
@@ -249,11 +252,12 @@ test('Round 21 Chrome + FastAPI: consent q-generate-solution, validation #matrix
       actionAttr: document.activeElement?.getAttribute?.('data-action') || '',
     }));
     assert.equal(focusAfterLastDelete.insideSidebar, true, `Xóa nguồn cuối vẫn giữ focus trong .sidebar: ${JSON.stringify(focusAfterLastDelete)}`);
-    assert.ok(['lesson-sources', 'import-doc'].includes(focusAfterLastDelete.actionAttr));
+    assert.ok(['lesson-sources', 'import-doc', 'import-notebook-source'].includes(focusAfterLastDelete.actionAttr));
 
     // 5. Mobile 390x844 Dark Mode Ngân hàng câu hỏi: #qbank-search không cắt placeholder & overflowX = false
     await page.locator('[data-theme-toggle]').click();
-    await page.locator('.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#qbank-search').waitFor({state: 'visible'});
     await page.setViewportSize({width: 390, height: 844});
     await page.waitForTimeout(150);

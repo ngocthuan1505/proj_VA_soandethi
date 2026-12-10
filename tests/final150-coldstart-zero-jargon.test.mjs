@@ -186,7 +186,7 @@ test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi
   assert.ok(srvHtml.includes('Chế độ máy dùng chung'));
 
   const homeHtml = renderHomeViewHTML({exams: [], bank: [], teachingMatrices: []}, {});
-  assert.ok(homeHtml.includes('Bộ đề mẫu các môn · Dùng thử ngay'));
+  assert.ok(homeHtml.includes('Có một bộ đề<br>để bắt đầu ngay'));
   assert.ok(homeHtml.includes('id="btn-seed-workshop"'));
   assert.ok(homeHtml.includes('data-seed-workshop'));
   assert.ok(homeHtml.includes('data-action="home-seed-workshop"'));
@@ -392,7 +392,7 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
     await page.goto(`${backend.base}/?view=home`, {waitUntil: 'domcontentloaded'});
     await page.locator('#btn-seed-workshop').waitFor({state: 'visible', timeout: 10000});
     const workshopTitle = await page.locator('.home-workshop-card h2').innerText();
-    assert.equal(workshopTitle.trim(), 'Bộ đề mẫu các môn · Dùng thử ngay');
+    assert.equal(workshopTitle.replace(/\s+/g, ' ').trim(), 'Có một bộ đề để bắt đầu ngay');
   } finally {
     await page?.unrouteAll({behavior: 'ignoreErrors'}).catch(() => {});
     await context?.close().catch(() => {});

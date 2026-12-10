@@ -163,7 +163,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
 
     // (a) Mở trợ lý + tab Nguồn, lưu tham chiếu DOM của .paper và từng .question rồi bấm tích chọn nguồn
     await page.locator('header [data-action="toggle-ai"]:visible').first().click();
-    await page.locator('aside.assistant [data-notebook-chat-count]').waitFor({state: 'visible'});
+    assert.equal(await page.locator('aside.assistant [data-notebook-chat-count]').count(), 0);
     await page.locator('[data-notebook-tab]').click();
     await page.locator('[data-note-source="doc-w7-1"]').waitFor({state: 'visible'});
 
@@ -174,14 +174,14 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     });
 
     await page.locator('[data-note-source="doc-w7-1"]').check();
-    await page.waitForFunction(() => document.querySelector('[data-notebook-chat-count]')?.dataset.count === '1');
+    await page.waitForFunction(() => document.querySelector('[data-notebook-count]')?.dataset.used === '1');
 
     const afterSinglePick = await page.evaluate(() => ({
       samePaper: document.querySelector('.paper') === window.__w7PaperRef,
       sameQ1: document.getElementById('q-q-w7-1') === window.__w7Q1Ref,
       sameQ2: document.getElementById('q-q-w7-2') === window.__w7Q2Ref,
-      chatCount: document.querySelector('[data-notebook-chat-count]')?.dataset.count,
-      chatLabel: document.querySelector('.notebook-chat-label')?.textContent || '',
+      chatCount: document.querySelector('[data-notebook-count]')?.dataset.used,
+      chatLabel: document.querySelector('[data-notebook-count]')?.textContent || '',
       disclosureOpen: Boolean(document.querySelector('details.assistant-source-disclosure')?.open),
       disclosureSummary: document.querySelector('details.assistant-source-disclosure .assistant-source-summary')?.textContent || '',
       disclosureHeading: document.querySelector('details.assistant-source-disclosure .assistant-sources b')?.textContent || '',
@@ -192,11 +192,11 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.equal(afterSinglePick.sameQ1, true, 'commitSelection phải giữ nguyên reference #q-q-w7-1');
     assert.equal(afterSinglePick.sameQ2, true, 'commitSelection phải giữ nguyên reference #q-q-w7-2');
     assert.equal(afterSinglePick.chatCount, '1');
-    assert.match(afterSinglePick.chatLabel, /Đang dùng 1 nguồn/);
-    assert.equal(afterSinglePick.disclosureOpen, true);
-    assert.match(afterSinglePick.disclosureSummary, /1 đã gắn/);
-    assert.match(afterSinglePick.disclosureHeading, /NGUỒN ĐÃ GẮN \(1\)/);
-    assert.equal(afterSinglePick.disclosureChips, 1);
+    assert.match(afterSinglePick.chatLabel, /Đang dùng 1\/2 nguồn/);
+    assert.equal(afterSinglePick.disclosureOpen, false);
+    assert.equal(afterSinglePick.disclosureSummary, '');
+    assert.equal(afterSinglePick.disclosureHeading, '');
+    assert.equal(afterSinglePick.disclosureChips, 0);
     assert.equal(afterSinglePick.notebookUsed, '1');
 
     await page.waitForFunction(async () => {
@@ -206,15 +206,15 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
       return Array.isArray(ex?.assistantSources) && ex.assistantSources.length === 1 && ex.assistantSources[0] === 'doc-w7-1';
     });
 
-    await page.locator('[data-note-select-all]').click();
-    await page.waitForFunction(() => document.querySelector('[data-notebook-chat-count]')?.dataset.count === '2');
+    await page.locator('[data-note-all]').check();
+    await page.waitForFunction(() => document.querySelector('[data-notebook-count]')?.dataset.used === '2');
     assert.equal(await page.evaluate(() => document.querySelector('.paper') === window.__w7PaperRef && document.getElementById('q-q-w7-1') === window.__w7Q1Ref), true);
-    assert.match(await page.locator('details.assistant-source-disclosure .assistant-source-summary').textContent(), /2 đã gắn/);
+    assert.equal(await page.locator('details.assistant-source-disclosure').count(), 0);
 
-    await page.locator('[data-note-clear-all]').click();
-    await page.waitForFunction(() => document.querySelector('[data-notebook-chat-count]')?.dataset.count === '0');
+    await page.locator('[data-note-all]').uncheck();
+    await page.waitForFunction(() => document.querySelector('[data-notebook-count]')?.dataset.used === '0');
     assert.equal(await page.evaluate(() => document.querySelector('.paper') === window.__w7PaperRef && document.getElementById('q-q-w7-1') === window.__w7Q1Ref), true);
-    assert.match(await page.locator('details.assistant-source-disclosure .assistant-source-summary').textContent(), /Tự do \/ SGK/);
+    assert.equal(await page.locator('details.assistant-source-disclosure').count(), 0);
 
     // Đóng trợ lý để tránh che vùng câu hỏi/công cụ nếu cần
     await page.locator('.assistant-head [data-action="toggle-ai"]').click();
@@ -242,7 +242,8 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     assert.ok(limMatches.length >= 2, `HTML xuất phải chứa \\lim\\limits ở cả stem và instructions, nhận ${limMatches.length}`);
     assert.doesNotMatch(exportedHtml, /a\)\s*a\)|A\.\s*a\)/i);
 
-    await page.locator('.editor-toolbar [data-action="export"]').first().click();
+    await page.locator('header.top [data-action="export"]:visible').first().click();
+    await page.locator('#dialog .is-student .export-extra-formats summary').click();
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="export-file"][data-format="html"][data-teacher="false"]').click();
     const confirmDraftBtn = page.locator('#dialog [data-action="export-file"][data-confirmed="true"]');

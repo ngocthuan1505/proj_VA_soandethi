@@ -106,6 +106,17 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     await page.locator('.paper .school-column').waitFor({state: 'visible'});
     assert.equal(await page.locator('.paper .school-column').count(), 1);
 
+    // Ẩn tiêu đề phải về Mặc định, giữ nguyên các panel ngoài tờ giấy.
+    await page.evaluate(() => {
+      window.__presetPanels = [document.querySelector('header.top'), document.querySelector('.sidebar'), document.querySelector('aside.assistant'), document.querySelector('.editor-toolbar')];
+    });
+    await page.locator('.paper [data-action="toggle-web-admin-header"]').click();
+    assert.equal(await page.locator('.paper .school-column').count(), 0);
+    assert.equal(await page.locator('.paper-preset-chip.is-active').getAttribute('data-preset'), 'classic');
+    assert.ok(await page.evaluate(() => window.__presetPanels.every(node => node?.isConnected)));
+    await page.locator('.paper-preset-chip[data-preset="bgd_thpt_2025"]').click();
+    assert.ok(await page.evaluate(() => window.__presetPanels.every(node => node?.isConnected)));
+
     // Nhập trực tiếp Tổ chuyên môn, Kỳ thi, Năm học, Mã đề trên tờ đề
     await page.locator('.paper [data-exam-field="teacherTeam"]').fill('TỔ TOÁN - TIN');
     await page.locator('.paper [data-exam-field="teacherTeam"]').dispatchEvent('change');
@@ -138,6 +149,26 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     // 3. Mở modal Xuất đề: các ô Preset + Sở/Phòng + Trường + Tổ + Năm học hiển thị ngay không cần mở details
     await page.locator('header.top [data-action="export"]:visible').first().click();
     await page.locator('#export-school-preset-panel').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), true);
+    assert.equal(await page.locator('#export-header-disclosure').getAttribute('open'), null);
+    assert.equal(await page.locator('#export-header-team').isVisible(), false);
+    assert.equal(await page.locator('.export-choice-card > .export-formats [data-action="export-file"]:visible').count(), 4);
+    assert.equal(await page.locator('.export-choice-card > .export-formats [data-action="preview-export-a4"]:visible').count(), 2);
+    assert.equal(await page.locator('.export-choice-card .export-extra-formats [data-action="export-latex"]:visible').count(), 0);
+    const exportDesktopViewport = page.viewportSize();
+    assert.ok(await page.locator('#dialog').evaluate(n => !getComputedStyle(n).backgroundColor.includes('rgba')));
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await page.locator('#dialog .modal-body').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    if (captureDir) await page.screenshot({path:path.join(captureDir,'export-compact-mobile.png')});
+    await page.setViewportSize(exportDesktopViewport);
+    if (captureDir) {
+      await page.screenshot({path:path.join(captureDir,'export-compact-initial.png')});
+      await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+      await page.waitForTimeout(200);
+      await page.screenshot({path:path.join(captureDir,'export-compact-dark.png')});
+      await page.evaluate(()=>document.documentElement.dataset.theme='light');
+    }
+
     assert.equal(await page.locator('#export-exam-preset').inputValue(), 'school_periodic');
     assert.equal(await page.locator('#export-header-department').inputValue(), 'SỞ GD&ĐT TP. HỒ CHÍ MINH');
     assert.equal(await page.locator('#export-header-team').inputValue(), 'TỔ TOÁN - TIN');

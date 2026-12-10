@@ -497,6 +497,7 @@ def test_qa03_html_export_teacher_vs_student():
     for expected in (
         c["mcq1_expl"],
         c["mcq1_step"],
+        c["mcq1_steps_doc"],
         c["mcq1_ind_sol"],
         c["mcq1_ind_reason"],
         c["mcq1_ind_verdict"],
@@ -545,6 +546,8 @@ def test_qa03_docx_export_teacher_vs_student(tmp_path: Path):
     teacher_xml = _read_all_docx_xml(teacher_docx_bytes)
     for expected in (
         c["mcq1_expl"],
+        c["mcq1_step"],
+        c["mcq1_steps_doc"],
         c["mcq1_ind_sol"],
         c["mcq1_ind_reason"],
         c["short_ans"],
@@ -613,6 +616,8 @@ def test_qa03_pdf_export_teacher_vs_student(tmp_path: Path):
     )
     for expected in (
         c["mcq1_expl"],
+        c["mcq1_step"],
+        c["mcq1_steps_doc"],
         c["short_ans"],
         c["essay_rubric_1"],
         c["top_draft_warn"],
@@ -632,6 +637,8 @@ def test_qa03_tex_export_teacher_vs_student_and_http_route(tmp_path: Path):
     teacher_tex = export_exam_latex(exam, teacher=True)
     for expected in (
         c["mcq1_expl"],
+        c["mcq1_step"],
+        c["mcq1_steps_doc"],
         c["mcq1_ind_sol"],
         c["mcq1_ind_reason"],
         c["short_ans"],

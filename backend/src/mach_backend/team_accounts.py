@@ -23,12 +23,16 @@ def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1, dklen=64)
 
 
-def identity(email, password, name=None):
+def identity(email, password, name=None, *, allow_username=False):
     email = email.strip().lower()
-    developer_login = email == "dev_test" and name is None
-    if not developer_login and not re.fullmatch(
-        r"[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,50}", email
-    ):
+    if allow_username and "@" not in email:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,99}", email):
+            raise HTTPException(
+                400,
+                "Tên tài khoản cần từ 3 đến 100 ký tự, bắt đầu bằng chữ hoặc số; "
+                "chỉ dùng chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.",
+            )
+    elif not re.fullmatch(r"[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,50}", email):
         raise HTTPException(400, "Nhập email hợp lệ.")
     if not 10 <= len(password) <= 200:
         raise HTTPException(400, "Mật khẩu cần từ 10 đến 200 ký tự.")
@@ -149,7 +153,7 @@ class TeamAccounts:
             return (current, self.new_session(user_id, db)) if with_session else current
 
     def login(self, email, password, address, *, with_session=False):
-        email = identity(email, password)
+        email = identity(email, password, allow_username=True)
         key, now = digest(address + "\0" + email), int(self.clock())
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -163,7 +167,8 @@ class TeamAccounts:
             row = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
         given = password_hash(password, row["salt"] if row else b"\0" * 16)
         if not row or not hmac.compare_digest(given, row["password"]):
-            raise HTTPException(401, "Email hoặc mật khẩu chưa đúng.")
+            kind = "Email" if "@" in email else "Tên tài khoản"
+            raise HTTPException(401, f"{kind} hoặc mật khẩu chưa đúng.")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             latest = db.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
@@ -209,7 +214,7 @@ class TeamAccounts:
 
     def reset_password(self, email, password):
         """Chỉ CLI của người quản lý máy; đổi mật khẩu và thu hồi mọi phiên."""
-        email = identity(email, password)
+        email = identity(email, password, allow_username=True)
         salt = secrets.token_bytes(16)
         hashed = password_hash(password, salt)
         with self.connect() as db:

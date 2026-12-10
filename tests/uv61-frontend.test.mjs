@@ -1,3 +1,5 @@
+// Kiểm tra nội dung mã, không phụ thuộc khoảng trắng do formatter.
+const hasSource = (source, fragment) => source.replace(/\s+/g, '').includes(fragment.replace(/\s+/g, ''));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,12 +69,12 @@ test('UV61 CSS architecture: 3 tệp CSS sạch có tổng < 30 !important và i
 test('UV61 Shell & Jargon purge: Header 1 tầng 5 không gian, giữ selector IT, bỏ tab ma docs/matrix và sạch thuật ngữ kỹ thuật', () => {
   const appSrc = readText('app.js');
   const mvpSrc = readText('mvp.js');
-  assert.ok(appSrc.includes('data-unified-header="1"'));
-  assert.ok(mvpSrc.includes("header?.dataset.unifiedHeader==='1'"));
-  for (const req of ['design-workspace', "'Mở kho đề'", 'question-bank', 'exam-analytics', "button('new'", 'Xuất đề']) {
-    assert.ok(appSrc.includes(req), `app.js thiếu ${req}`);
+  assert.ok(hasSource(appSrc, 'data-unified-header="1"'));
+  assert.ok(hasSource(mvpSrc, "header?.dataset.unifiedHeader==='1'"));
+  for (const req of ['design-workspace', 'aria-label="Mở kho đề"', 'question-bank', 'exam-analytics', "button('new'", 'Xuất đề']) {
+    assert.ok(hasSource(appSrc, req), `app.js thiếu ${req}`);
   }
-  assert.ok(appSrc.includes('aria-label="${esc(aria)}"'), 'app.js gắn aria-label cho nút không gian');
+  assert.ok(hasSource(appSrc, 'aria-label="${esc(aria)}"'), 'app.js gắn aria-label cho nút không gian');
   assert.ok(!/data-tab="docs"|data-tab="matrix"/.test(appSrc), 'Không còn tab ma docs/matrix');
   assert.ok(!/button\(['"]export['"],[^)]*Mã đề/.test(appSrc), 'Header không gắn nhãn sai Mã đề cho nút Xuất đề');
 
@@ -144,7 +146,7 @@ test('UV61 Listening Audio: kiểm tra .mp3/.wav, giới hạn maxPlays [1..20],
   assert.equal(meta.mimeType, 'audio/mpeg');
   const html = audioAttachmentCardHTML(meta, { scope: 'question', targetId: 'q1', label: 'Audio câu 1' });
   assert.ok(html.includes('<audio controls') && html.includes('Tối đa 20 lượt nghe') && html.includes('data-audio-file-id='));
-  assert.ok(readText('app.js').includes("db.put('file:'+fid,dataUri)"));
+  assert.ok(hasSource(readText('app.js'), "db.put('file:'+fid,dataUri)"));
 });
 
 test('UV61 Providers Health & 2-tier Connections: hiển thị 4 kênh AI và format kết quả thử kênh', () => {
@@ -265,12 +267,12 @@ test('UV61 P2 Bugs: tìm explanation trong Kho đề, Trash khôi phục hàng l
   sketchHist.undo();
   sketchHist.push({ color: '#176853', points: [{ x: 3, y: 3 }] });
   assert.equal(sketchHist.canRedo, false);
-  assert.ok(readText('sketch-board.js').includes('data-sketch-confirm-close'));
+  assert.ok(hasSource(readText('sketch-board.js'), 'data-sketch-confirm-close'));
 
   assert.equal(computeAttachmentState(true, true).label, 'Đang gắn');
   assert.equal(computeAttachmentState(false, true).label, 'Sắp gắn (chưa lưu)');
   assert.equal(computeAttachmentState(true, false).label, 'Sẽ gỡ khi lưu');
-  assert.ok(readText('lesson-picker.js').includes('dialog-layer2') && readText('sharing.js').includes('dialog-layer2'));
+  assert.ok(hasSource(readText('lesson-picker.js'), 'dialog-layer2') && hasSource(readText('sharing.js'), 'dialog-layer2'));
 });
 
 test('Whale UX: strictTeacherOnly, in-place SSE, room preflight, exam-room a) prefix + score_only, Ollama error VN', () => {
@@ -305,7 +307,7 @@ test('Whale UX: strictTeacherOnly, in-place SSE, room preflight, exam-room a) pr
   assert.equal(stabilizeStreamingMarkdown('$$x^2 + 1'), '$$x^2 + 1\n$$');
 
   const wbSrc = readText('workbench.js');
-  assert.ok(wbSrc.includes('paintStreamingReplyInPlace(examId)'));
+  assert.ok(hasSource(wbSrc, 'paintStreamingReplyInPlace(examId)'));
   assert.ok(/examId\s*:\s*e\.id,\s*text,\s*effort:/.test(wbSrc));
   assert.ok(/modelUsed\s*:\s*result\.modelUsed\s*\|\|\s*streamedModel/.test(wbSrc));
   assert.ok(/retryPrompt\s*:\s*text/.test(wbSrc));
@@ -449,6 +451,6 @@ test('UV63 CSS restoration & 3 new features: đủ selector khôi phục, Trang 
   ];
 
   for (const sel of requiredSelectors) {
-    assert.ok(allCss.includes(sel), `Thiếu selector UV63: ${sel}`);
+    assert.ok(hasSource(allCss, sel), `Thiếu selector UV63: ${sel}`);
   }
 });

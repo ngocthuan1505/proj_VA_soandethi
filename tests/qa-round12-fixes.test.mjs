@@ -149,7 +149,10 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
       await page.locator('header.top [data-action="export"]:visible').first().click();
       await page.locator(`#dialog [data-action="export-file"][data-format="docx"][data-teacher="${isTeacher}"]`).waitFor({state: 'visible'});
       const [exportRes] = await Promise.all([
-        page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST'),
+        page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST').catch(async error => {
+          error.message += '\nHộp thoại khi xuất: ' + await page.locator('#dialog').innerText();
+          throw error;
+        }),
         page.locator(`#dialog [data-action="export-file"][data-format="docx"][data-teacher="${isTeacher}"]`).click(),
       ]);
       const exportBody = exportRes.status() === 200 ? '' : await exportRes.text();
@@ -185,7 +188,8 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
     await page.locator('header.top .design-rail [data-action="design-workspace"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 0);
 
-    await page.locator('header.top .design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator(`#dialog [data-action="insert-from-bank"][data-id="${savedBankItemId}"]`).waitFor({state: 'visible'});
     await page.locator(`#dialog [data-action="insert-from-bank"][data-id="${savedBankItemId}"]`).click();
     await page.locator('.paper .question .stem-editor .tiptap table').waitFor({state: 'visible'});
@@ -232,7 +236,7 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
         scrollWidth: document.documentElement.scrollWidth,
       };
     });
-    assert.equal(paletteAudit.placeholder, 'Tìm lệnh hoặc công cụ (không dấu)…');
+    assert.equal(paletteAudit.placeholder, 'Tìm đề, môn, lớp hoặc công cụ…');
     assert.ok(
       paletteAudit.inputClientWidth >= paletteAudit.neededPhWidth,
       `Placeholder Ctrl+K bị cắt ở 390px: ${JSON.stringify(paletteAudit)}`,

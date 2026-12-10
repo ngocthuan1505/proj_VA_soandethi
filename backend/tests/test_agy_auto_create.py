@@ -541,6 +541,10 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                         "options": [f"Đúng {q_idx}", f"B{q_idx}", f"C{q_idx}", f"D{q_idx}"],
                         "answer": "0" if is_mixed else 0,
                         "explanation": f"Giải câu {q_idx}.",
+                        "solutionSteps": [
+                            f"Xác định giá trị cần tìm ở câu {q_idx}.",
+                            f"Đối chiếu các lựa chọn và chọn Đúng {q_idx}.",
+                        ],
                         "evidenceIds": [0],
                     }
                     if is_mixed:
@@ -553,6 +557,10 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                             "options": [],
                             "answer": str(q_idx),
                             "explanation": f"Giải ngắn câu {q_idx}.",
+                            "solutionSteps": [
+                                f"Xác định dữ kiện của câu {q_idx}.",
+                                f"Ghi đáp số {q_idx}.",
+                            ],
                             "rubric": [{"text": "Đúng.", "points": slot["points"]}],
                             "evidenceIds": [0],
                         }
@@ -645,6 +653,10 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                                         "options": ["A", "B", "C", "D"],
                                         "answer": 0,
                                         "explanation": "Giải.",
+                                        "solutionSteps": [
+                                            "Xác định câu mẫu cần kiểm tra.",
+                                            "Đối chiếu kết quả với phương án A.",
+                                        ],
                                         "evidenceIds": [0],
                                     }
                                 ]

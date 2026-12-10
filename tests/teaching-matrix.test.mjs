@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {distribute,matrixSummary,generationRows,compareMatrix,teachingHeader,validateRatio,structureMatches,specificationData} from '../assets/teaching-matrix.js';
+import {distribute,matrixSummary,generationRows,compareMatrix,teachingHeader,validateRatio,structureMatches,specificationData,GRADUATION_SUBJECTS,applyGraduationSubject,moveMatrixCell,canDropMatrixCell,allowedTypesForMatrix,presetParts,structureName} from '../assets/teaching-matrix.js';
 const model=()=>({ratio:[40,30,30],rows:[{chapter:'I',topic:'Hàm số',type:'mcq',points:.25,targets:[1,0,0,0],requirements:['Biết','Hiểu','Vận dụng']},{chapter:'II',topic:'Xác suất',type:'mcq',points:.25,targets:[0,0,0,0]}],parts:{mcq:{count:12,points:.25},truefalse:{count:4,points:1},short:{count:6,points:.5},essay:{count:0,points:1}}});
 test('phân bổ giữ số câu từng dạng, đủ 10 điểm và các yêu cầu',()=>{const m=model();distribute(m);const s=matrixSummary(m);assert.deepEqual(s.counts,{mcq:12,truefalse:4,short:6,essay:0});assert.equal(s.total,10);assert(m.rows.every(r=>r.targets.every(Number.isInteger)));assert.equal(m.rows.find(r=>r.topic==='Hàm số').requirements[0],'Biết');assert(generationRows(m).every(r=>r.targets.length===4));});
 test('đối chiếu dùng mức dạng số, phát hiện thiếu câu và đổi điểm dù tổng điểm giữ nguyên',()=>{const m=model();distribute(m);const questions=generationRows(m).flatMap(r=>r.targets.flatMap((n,level)=>Array.from({length:n},()=>({topic:r.topic,type:r.type,level,points:r.points}))));assert.equal(compareMatrix(m,{questions}).ok,true);assert.equal(compareMatrix(m,{questions:questions.slice(1)}).ok,false);const changed=structuredClone(questions);changed[0].points+=.1;changed[1].points-=.1;assert.equal(compareMatrix(m,{questions:changed}).ok,false);});
@@ -13,3 +13,91 @@ test('cơ cấu mặc định tìm được tỉ lệ chính xác thay vì chia 
 test('không thể khớp tuyệt đối thì báo tỉ lệ gần nhất, giữ mục tiêu',()=>{const m=model();m.ratio=[33.3,33.3,33.4];m.parts={mcq:{count:10,points:1},truefalse:{count:0,points:1},short:{count:0,points:.5},essay:{count:0,points:1}};const result=distribute(m);assert.equal(result.exact,false);assert(result.notice.includes('không thể khớp chính xác'));assert.deepEqual(m.ratio,[33.3,33.3,33.4]);assert.equal(matrixSummary(m).total,10);assert.equal(structureMatches(m),false);});
 test('cơ cấu không thể cân đúng 10 theo bước 0,05 thì không sửa mẫu',()=>{const m=model();m.parts={mcq:{count:3,points:1},truefalse:{count:0,points:1},short:{count:0,points:.5},essay:{count:0,points:1}};const original=structuredClone(m);assert.throws(()=>distribute(m),/Không thể giữ số câu/);assert.deepEqual(m,original);});
 test('bản đặc tả gom theo chương/nội dung, giữ tổng câu và mã vị trí theo dạng',()=>{const m=model();distribute(m);const groups=specificationData(m);assert.equal(groups.length,2);assert.equal(groups.flatMap(g=>g.counts).flatMap(c=>Object.values(c)).reduce((a,n)=>a+n,0),22);const refs=groups.flatMap(g=>g.refs).flatMap(r=>r.mcq||[]);assert.equal(new Set(refs).size,12);assert(refs.includes('C1'));assert(refs.includes('C12'));assert(m.rows[0].requirements[0]==='Biết');});
+
+test('cấu trúc đề tốt nghiệp THPT QĐ 764 đúng điểm từng môn và khóa 0 điểm các phần không có',()=>{
+  assert.equal(GRADUATION_SUBJECTS.length,8);
+  const expected={
+    toan:{mcq:[12,.25],truefalse:[4,1],short:[6,.5],essay:[0,0]},
+    vat_li:{mcq:[18,.25],truefalse:[4,1],short:[6,.25],essay:[0,0]},
+    hoa_hoc:{mcq:[18,.25],truefalse:[4,1],short:[6,.25],essay:[0,0]},
+    sinh_hoc:{mcq:[18,.25],truefalse:[4,1],short:[6,.25],essay:[0,0]},
+    dia_li:{mcq:[18,.25],truefalse:[4,1],short:[6,.25],essay:[0,0]},
+    lich_su:{mcq:[24,.25],truefalse:[4,1],short:[0,0],essay:[0,0]},
+    gdktpl:{mcq:[24,.25],truefalse:[4,1],short:[0,0],essay:[0,0]},
+    ngoai_ngu:{mcq:[40,.25],truefalse:[0,0],short:[0,0],essay:[0,0]},
+  };
+  for(const [subId,spec] of Object.entries(expected)){
+    const m=model();
+    applyGraduationSubject(m,subId,{redistribute:true});
+    const s=matrixSummary(m);
+    assert.equal(m.structure,'graduation');
+    assert.equal(m.graduationSubject,subId);
+    assert(Math.abs(s.total-10)<1e-6,`Tổng điểm ${subId} phải bằng 10`);
+    for(const [type,[cnt,pts]] of Object.entries(spec)){
+      assert.equal(s.counts[type],cnt,`${subId}.${type} phải có ${cnt} câu`);
+      assert.equal(m.parts[type].count,cnt);
+      assert.equal(m.parts[type].points,pts);
+    }
+    assert.equal(structureMatches(m),true,`${subId} phải khớp cấu trúc`);
+  }
+  // Lịch sử không có Trả lời ngắn và Tự luận -> cố thêm điểm/câu vào phần không có phải bị đánh dấu không khớp
+  const hist=model();
+  applyGraduationSubject(hist,'lich_su',{redistribute:true});
+  assert.deepEqual(allowedTypesForMatrix(hist),['mcq','truefalse']);
+  assert.equal(hist.rows.some(r=>r.type==='short'||r.type==='essay'),false);
+  assert.match(structureName(hist),/Lịch sử.*6 - 4 điểm/);
+  hist.rows.push({chapter:'I',topic:'Hàm số',type:'short',points:.5,targets:[1,0,0,0]});
+  assert.equal(structureMatches(hist),false);
+
+  // Phần CV 7991 giữ nguyên
+  assert.deepEqual(presetParts('mixed'),{mcq:{count:12,points:.25},truefalse:{count:2,points:1},short:{count:4,points:.5},essay:{count:3,points:1}});
+  assert.deepEqual(presetParts('no-short'),{mcq:{count:12,points:.25},truefalse:{count:4,points:1},short:{count:0,points:.5},essay:{count:3,points:1}});
+});
+
+test('kéo thả giữa các ô: giữ nguyên cấu trúc khi ở chế độ cố định và tự do mọi ô khi ở Cấu trúc tự do',()=>{
+  const m=model();
+  m.structure='graduation';
+  m.graduationSubject='toan';
+  distribute(m);
+  const beforeCounts=structuredClone(matrixSummary(m).counts);
+  const mcqIdx=m.rows.findIndex(r=>r.type==='mcq'&&r.targets.some(n=>n>0));
+  const tfIdx=m.rows.findIndex(r=>r.type==='truefalse');
+  const srcLvl=m.rows[mcqIdx].targets.findIndex(n=>n>0);
+  const dstLvl=(srcLvl+1)%3;
+  const origSrc=m.rows[mcqIdx].targets[srcLvl];
+  const origDst=m.rows[mcqIdx].targets[dstLvl];
+
+  // 1. Kéo thả giữa các mức độ khó trong cùng dạng câu (được phép, giữ nguyên cấu trúc điểm & số câu)
+  const sameTypeRes=moveMatrixCell(m,{row:mcqIdx,level:srcLvl},{row:mcqIdx,level:dstLvl});
+  assert.equal(sameTypeRes.ok,true);
+  assert.deepEqual(matrixSummary(m).counts,beforeCounts);
+  assert.equal(matrixSummary(m).total,10);
+  if(origDst===0){
+    assert.equal(m.rows[mcqIdx].targets[srcLvl],0);
+    assert.equal(m.rows[mcqIdx].targets[dstLvl],origSrc);
+  }else{
+    assert.equal(m.rows[mcqIdx].targets[srcLvl],origDst);
+    assert.equal(m.rows[mcqIdx].targets[dstLvl],origSrc);
+  }
+
+  // 2. Kéo thả sang dạng câu khác (Nhiều lựa chọn -> Đúng/Sai) bị CHẶN khi giữ cấu trúc cố định
+  const blockedCheck=canDropMatrixCell(m,{row:mcqIdx,level:dstLvl},{row:tfIdx,level:0,type:'truefalse'});
+  assert.equal(blockedCheck.ok,false);
+  const blockedRes=moveMatrixCell(m,{row:mcqIdx,level:dstLvl},{row:tfIdx,level:0,type:'truefalse'});
+  assert.equal(blockedRes.ok,false);
+  assert.deepEqual(matrixSummary(m).counts,beforeCounts);
+
+  // 3. Chuyển sang Cấu trúc tự do -> cho phép kéo thả tự do sang dạng câu khác (kể cả Tự luận chưa có dòng!)
+  m.structure='free';
+  const freeCheck=canDropMatrixCell(m,{row:mcqIdx,level:dstLvl},{row:mcqIdx,level:2,type:'essay'});
+  assert.equal(freeCheck.ok,true);
+  const movedCount=m.rows[mcqIdx].targets[dstLvl];
+  const freeRes=moveMatrixCell(m,{row:mcqIdx,level:dstLvl},{row:mcqIdx,level:2,type:'essay'},{single:true});
+  assert.equal(freeRes.ok,true);
+  assert.equal(freeRes.createdRow,true);
+  assert.equal(m.rows[mcqIdx].targets[dstLvl],movedCount-1);
+  const essayRow=m.rows.find(r=>r.type==='essay');
+  assert.ok(essayRow);
+  assert.equal(essayRow.targets[2],1);
+  assert.equal(m.parts.essay.count,1);
+});

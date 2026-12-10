@@ -77,11 +77,11 @@ test('UV64 Editor cursor & smart math spacing: lưu {key, from, to}, khôi phụ
   assert.match(editorJs, /const snap=\{key,from,to\};lastCursors\.set\(key,snap\)/);
   assert.match(editorJs, /smartInlineMathPayload/);
   assert.match(editorJs, /setTextSelection\(range\)\.insertContent\(payload\)/);
-  assert.match(referenceJs, /const savedCursor=captureEditorCursor\(/);
-  assert.match(referenceJs, /insertInlineMath\(q\.id,latex,display,savedFormula\.editorKey,savedFormula\.cursor\)/);
-  assert.match(referenceJs, /insertRichContent\(target\.id,content,targetKey,targetCursor\)/);
-  assert.match(studioJs, /function showQuestion\(anchor\)[\s\S]*document-menu studio-question-menu/);
-  assert.match(referenceJs, /\.paper-scroll'\)\.addEventListener\('scroll',\(\)=>\{if\(!document\.querySelector\('\.inline-math-panel,\.document-menu,\.studio-question-menu'\)\)/);
+  assert.match(referenceJs, /const\s+savedCursor\s*=\s*captureEditorCursor\(/);
+  assert.match(referenceJs, /insertInlineMath\(q\.id,\s*latex,\s*display,\s*savedFormula\.editorKey,\s*savedFormula\.cursor\)/);
+  assert.match(referenceJs, /insertRichContent\(target\.id,\s*content,\s*targetKey,\s*targetCursor\)/);
+  assert.match(studioJs, /function showQuestion\(anchor\)[\s\S]*adjacentInsertPanel\(anchor, html, 'studio-question-menu'\)/);
+  assert.match(referenceJs, /\.paper-scroll'\)\.addEventListener\('scroll',\s*\(\)\s*=>\s*\{\s*if\s*\(!document\.querySelector\('\.inline-math-panel,\.document-menu,\.studio-question-menu'\)\)/);
 });
 
 test('UV64 SGK KNTT Modal & Citations & Ma trận 2 nhánh choiceGroup', () => {
@@ -104,7 +104,7 @@ test('UV64 SGK KNTT Modal & Citations & Ma trận 2 nhánh choiceGroup', () => {
   assert.match(appJs, /rowUnitPointsForLevel/);
   assert.match(appJs, /effectiveExamTotals/);
   assert.match(appJs, /Phần chung \+ max\/hướng/);
-  assert.match(appJs, /const parsedSrcVer=Number\(q\.source\.version\);[\s\S]*?const srcVer=Number\.isFinite\(parsedSrcVer\)&&parsedSrcVer>=1\?parsedSrcVer:1;/);
+  assert.match(appJs, /const parsedSrcVer\s*=\s*Number\(q\.source\.version\);[\s\S]*?const srcVer\s*=\s*Number\.isFinite\(parsedSrcVer\)\s*&&\s*parsedSrcVer\s*>=\s*1\s*\?\s*parsedSrcVer\s*:\s*1;/);
 
   const html = citationContextHTML(
     {
@@ -144,9 +144,9 @@ test('UV64 Responsive Mobile 390x844, bàn phím ảo 390x560 và ngưỡng !imp
 
 test('UV64 onAutoCreateExam không gán sẵn cur.aiConsent=true hoặc bật saveWorkspaceConsent ngoài luồng Hoàn tác', () => {
   const appJs = readText('app.js');
-  const match = appJs.match(/onAutoCreateExam:\([^)]*\)=>\{[\s\S]*?\},\s*setTab:/);
+  const match = appJs.match(/onAutoCreateExam:\s*\([^)]*\)\s*=>\s*\{[\s\S]*?\},\s*setTab:/);
   assert.ok(match, 'Phải tìm thấy onAutoCreateExam trong app.js');
   const body = match[0];
   assert.doesNotMatch(body, /\.aiConsent\s*=\s*true/);
-  assert.match(body, /saveWorkspaceConsent:\s*saveWorkspaceConsent===true/);
+  assert.match(body, /saveWorkspaceConsent:\s*saveWorkspaceConsent\s*===\s*true/);
 });

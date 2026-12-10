@@ -427,7 +427,8 @@ test('Round 25 Chrome + FastAPI: không PUT /api/kv khi mở tab 2, click badge 
       );
     };
 
-    await page1.locator('.design-rail [data-action="question-bank"]').click();
+    await page1.locator('.menubar [data-menu="tools"]').click();
+    await page1.locator('.document-menu [data-action="question-bank"]').click();
     await page1.locator('#qbank-list .qbank-card').first().waitFor({state: 'visible', timeout: 10000});
 
     const lightAudit = await readBadgeContrast();
@@ -440,7 +441,8 @@ test('Round 25 Chrome + FastAPI: không PUT /api/kv khi mở tab 2, click badge 
     await page1.locator('#dialog [data-action="close"]').first().click();
     await page1.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page1.locator('[data-theme-toggle]').click();
-    await page1.locator('.design-rail [data-action="question-bank"]').click();
+    await page1.locator('.menubar [data-menu="tools"]').click();
+    await page1.locator('.document-menu [data-action="question-bank"]').click();
     await page1.locator('#qbank-list .qbank-card').first().waitFor({state: 'visible', timeout: 10000});
     await page1.setViewportSize({width: 390, height: 844});
     await page1.waitForTimeout(150);

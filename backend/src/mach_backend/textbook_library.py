@@ -41,10 +41,10 @@ def page_numbers(spec: str, total: int) -> list[int]:
     return sorted(selected)
 
 
-def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
-    """Đọc các trang đã chọn của sách giáo khoa local với kiểm soát đường dẫn và PDF."""
-    if not request.consent:
-        raise HTTPException(400, "Xác nhận thêm sách vào nguồn trước khi đọc.")
+def resolve_textbook_entry(
+    project: Path, book_id: str, max_bytes: int = 50 * 1024 * 1024
+) -> tuple[dict, str, Path]:
+    """Xác thực bookId, chống path traversal/symlink và trả về (book, fileUrl, path)."""
     try:
         catalog_path = project / "assets/textbook-catalog.json"
         if catalog_path.stat().st_size > 2_000_000:
@@ -59,7 +59,7 @@ def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
         if not isinstance(books, list):
             books = []
         book = next(
-            (book for book in books if isinstance(book, dict) and book.get("id") == request.bookId),
+            (b for b in books if isinstance(b, dict) and b.get("id") == book_id),
             None,
         )
     except (OSError, ValueError, TypeError):
@@ -99,8 +99,17 @@ def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
         raise HTTPException(400, "Đường dẫn sách chưa hợp lệ.") from None
     if not is_file:
         raise HTTPException(404, "Chưa tìm thấy tệp sách trên máy chủ.")
-    if path.stat().st_size > 50 * 1024 * 1024:
-        raise HTTPException(413, "Sách vượt 50 MB; hãy tách tệp trước khi thêm.")
+    if path.stat().st_size > max_bytes:
+        limit_mb = max_bytes // (1024 * 1024)
+        raise HTTPException(413, f"Sách vượt {limit_mb} MB; hãy tách tệp trước khi thêm.")
+    return book, raw, path
+
+
+def read_textbook_source(project: Path, request: TextbookSourceRequest) -> dict:
+    """Đọc các trang đã chọn của sách giáo khoa local với kiểm soát đường dẫn và PDF."""
+    if not request.consent:
+        raise HTTPException(400, "Xác nhận thêm sách vào nguồn trước khi đọc.")
+    book, raw, path = resolve_textbook_entry(project, request.bookId)
     try:
         with (
             path.open("rb") as stream,

@@ -175,17 +175,24 @@ try {
       !document.querySelector('#chat-form button[type=submit]')?.hidden &&
       !document.querySelector('#chat-form button[type=submit]')?.disabled,
   );
-  await qaControl({delayMs: 1200});
-  await input.click();
+  const chatRoute = '**/api/assistant/chat{,/stream}';
+  const replies = page.locator('.assistant-message.role-assistant');
+  const beforeReply = await replies.count();
+  let releaseReply;
+  const gate = new Promise(resolve => { releaseReply = resolve; });
+  await page.route(chatRoute, async route => { await gate; await route.continue(); }, {times: 1});
+  const pending = page.waitForRequest(request => request.url().includes('/api/assistant/chat'));
   await input.fill('Giải thích thêm giúp mình');
   await input.press('Enter');
-  await page.waitForFunction(() => !!document.querySelector('.ai-stage, .streaming-reply'));
-  await page.locator('.assistant-body').evaluate((n) => {
-    n.scrollTop = 0;
-  });
-  await page.waitForFunction(() => !document.querySelector('.ai-stage, .streaming-reply') && (document.querySelectorAll('.assistant-message').length >= 28));
-  await ux('latest').waitFor({state: 'visible'});
-  assert.ok((await ux('latest').innerText()).includes('tin mới'));
+  try {
+    await pending;
+    await page.locator('.assistant-body').evaluate(n => { n.scrollTop = 0; });
+    await ux('latest').waitFor({state: 'visible'});
+  } finally {
+    releaseReply();
+  }
+  await replies.nth(beforeReply).filter({hasText: 'trả lời giả lập'}).waitFor();
+  await ux('latest').filter({hasText: 'tin mới'}).waitFor();
   assert.ok(await page.locator('.assistant-body').evaluate((n) => n.scrollTop < 20));
   await ux('latest').click();
   await bottom();

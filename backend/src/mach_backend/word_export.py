@@ -24,10 +24,12 @@ from mach_backend.ai_contract import AIError, normalize_question_type, strip_opt
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_paper_format import (
+    _short_answer_display,
     build_exam_parts_plan,
     build_teacher_answer_summary,
     effective_page_geometry,
     essay_blank_line_count,
+    question_points_value,
     resolve_exam_paper_config,
     student_identity_lines,
 )
@@ -47,6 +49,7 @@ MATH = re.compile(
     rf"|\\\[(?P<d_bracket>.+?)\\\]"
     rf"|(?<!\\)(?<!\$)\$(?!\$)(?P<i_dollar_env>[^$]*?\\begin\{{(?P<_env1>{_MATH_DISPLAY_ENVS})\}}[^$]*?\\end\{{(?P=_env1)\}}[^$]*?)(?<!\\)(?<!\$)\$"
     rf"|(?<!\\)(?<!\$)\$(?!\$)(?P<i_dollar>[^$\n]+?)(?<!\\)(?<!\$)\$"
+    rf"|(?<!\\)(?<!\$)\$(?!\$)(?P<i_dollar_nl>(?:[^$\n]|(?:\n(?!\s*\n)))*?\\[A-Za-z]+(?:[^$\n]|(?:\n(?!\s*\n)))*?)(?<!\\)(?<!\$)\$"
     rf"|\\\((?P<i_paren>.+?)\\\)"
     rf"|(?P<d_env>\\begin\{{(?P<_env2>{_MATH_DISPLAY_ENVS})\}}[\s\S]*?\\end\{{(?P=_env2)\}})"
     rf"|(?<!\\)(?P<i_ce>\\ce\{{{_MATH_NESTED_BRACES}\}})",
@@ -251,6 +254,8 @@ def math_tokens(text: str) -> list[tuple[bool, bool, str]]:
             )
         elif match.group("i_dollar") is not None:
             is_display, value = False, match.group("i_dollar")
+        elif match.group("i_dollar_nl") is not None:
+            is_display, value = False, match.group("i_dollar_nl")
         elif match.group("i_paren") is not None:
             is_display, value = False, match.group("i_paren")
         else:
@@ -329,6 +334,80 @@ def field_document(text, doc=None, runs=None):
             {"type": "paragraph", "content": [{"type": "text", "text": text}] if text else []}
         ],
     }
+
+
+def solution_document(text, doc=None):
+    if doc:
+        return field_document(text, doc)
+    nodes = []
+    for is_math, display, value in math_tokens(str(text or "")):
+        if is_math:
+            nodes.append({"type": "mathInline", "attrs": {"latex": value, "display": display}})
+            continue
+        for is_code, chunk in inline_code_parts(value):
+            if is_code:
+                nodes.append({"type": "text", "text": chunk, "marks": [{"type": "code"}]})
+                continue
+            start = 0
+            for m in re.finditer(
+                r"(?<!\w)(__)(?=\S)(.+?)\1(?!\w)|(\*\*|\*)(?=\S)(.+?)\3|(?<!\w)(_)(?=\S)(.+?)\5(?!\w)",
+                chunk,
+            ):
+                if m.start() > start:
+                    nodes.append({"type": "text", "text": chunk[start : m.start()]})
+                marker = m[1] or m[3] or m[5]
+                nodes.append(
+                    {
+                        "type": "text",
+                        "text": m[2] or m[4] or m[6],
+                        "marks": [{"type": "bold" if len(marker) == 2 else "italic"}],
+                    }
+                )
+                start = m.end()
+            if start < len(chunk):
+                nodes.append({"type": "text", "text": chunk[start:]})
+    return {"type": "doc", "content": [{"type": "paragraph", "content": nodes}]}
+
+
+def solution_step_fields(question):
+    texts = question.get("solutionSteps")
+    texts = texts if isinstance(texts, list) else []
+    docs = question.get("solutionStepsDoc")
+    if isinstance(docs, dict) and docs.get("content"):
+        blocks = docs["content"]
+        if len(blocks) == 1 and blocks[0].get("type") == "orderedList":
+            docs = [
+                {"type": "doc", "content": item.get("content", [])}
+                for item in blocks[0].get("content", [])
+            ]
+        else:
+            docs = [{"type": "doc", "content": [block]} for block in blocks]
+        result: list[tuple[str, Any]] = [
+            (project(_strip_empty_text_nodes(doc), []), doc) for doc in docs
+        ]
+        rendered_steps = {text.strip() for text, _ in result}
+        for text in texts:
+            if (
+                isinstance(text, str)
+                and text.strip()
+                and (project(solution_document(text), []).strip() not in rendered_steps)
+            ):
+                result.append((text, None))
+        return result
+    docs = docs if isinstance(docs, list) else []
+    result = []
+    for i in range(max(len(texts), len(docs))):
+        doc = docs[i] if i < len(docs) else None
+        text = texts[i] if i < len(texts) and isinstance(texts[i], str) else ""
+        if isinstance(doc, dict):
+            clean_doc = _strip_empty_text_nodes(doc)
+            projected = project(clean_doc, [])
+            result.append((projected, clean_doc))
+            if text.strip() and project(solution_document(text), []).strip() != projected.strip():
+                result.append((text, None))
+        elif doc or text.strip():
+            result.append((text, doc))
+    return result
 
 
 def build_passages_catalog(exam: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -599,7 +678,8 @@ def field_inputs(exam, teacher):
     yield from ((exam.get(k, ""), None, None) for k in ("title", "school", "instructions"))
     yield exam.get("quote", {}).get("text", ""), None, None
     if any(uses_table(q) for q in exam["questions"]):
-        table_title, _, col_headers = resolve_linked_data_labels(exam)
+        table_title, chart_caption, col_headers = resolve_linked_data_labels(exam)
+        yield chart_caption, None, None
         yield table_title, None, None
         yield col_headers[0], None, None
         yield col_headers[1], None, None
@@ -631,6 +711,9 @@ def field_inputs(exam, teacher):
                 text, docs[i] if i < len(docs) else None, q_type=q_type
             )
             yield clean_opt, clean_doc, None
+        for image in [*(q.get("images") or []), q.get("figure")]:
+            if isinstance(image, dict):
+                yield image.get("caption") or "", None, None
         for table in q.get("tables", []):
             cap = str(table.get("caption") or table.get("title") or "").strip()
             if cap:
@@ -642,6 +725,8 @@ def field_inputs(exam, teacher):
             for row in table["rows"]:
                 for cell in row:
                     if isinstance(cell, dict):
+                        if cell.get("caption"):
+                            yield cell["caption"], None, None
                         if cell.get("type") == "doc":
                             clean_cell = _strip_empty_text_nodes(cell)
                             yield project(clean_cell, []), clean_cell, None
@@ -649,10 +734,11 @@ def field_inputs(exam, teacher):
                         yield cell, None, None
         if teacher:
             yield saved_answer_label(q), None, None
+            if q_type == "short":
+                yield _short_answer_display(q), None, None
             yield q.get("explanation", ""), q.get("explanationDoc"), None
-            for step_text in q.get("solutionSteps") or ():
-                if isinstance(step_text, str) and step_text.strip():
-                    yield step_text, None, None
+            for step_text, step_doc in solution_step_fields(q):
+                yield step_text, step_doc, None
             yield from ((r.get("text", ""), r.get("richDoc"), None) for r in q.get("rubric", []))
             for ev in q.get("evidence") or ():
                 if isinstance(ev, dict):
@@ -698,13 +784,56 @@ def data_chart(exam):
     return {"dataChart": [{"label": r["label"], "value": r["value"]} for r in data]}
 
 
-def image_bytes(data):
+def normalize_image_transform(
+    attrs: dict[str, Any] | None,
+) -> tuple[float, float, float, float, int]:
+    """Chuẩn hóa thông số che hình (crop 0..85%) và góc xoay (0..359°) khớp trình duyệt."""
+    a = attrs if isinstance(attrs, dict) else {}
+
+    def _clamp_pct(val: Any) -> float:
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return 0.0
+        if isinstance(val, float) and not math.isfinite(val):
+            return 0.0
+        return round(float(max(0, min(85, val))), 1)
+
+    ct = _clamp_pct(a.get("cropTop"))
+    cr = _clamp_pct(a.get("cropRight"))
+    cb = _clamp_pct(a.get("cropBottom"))
+    cl = _clamp_pct(a.get("cropLeft"))
+    if cl + cr > 85.0:
+        cr = max(0.0, round(85.0 - cl, 1))
+        if cl + cr > 85.0:
+            cl = max(0.0, round(85.0 - cr, 1))
+    if ct + cb > 85.0:
+        cb = max(0.0, round(85.0 - ct, 1))
+        if ct + cb > 85.0:
+            ct = max(0.0, round(85.0 - cb, 1))
+    raw_rot = a.get("rotate")
+    if (
+        isinstance(raw_rot, (int, float))
+        and not isinstance(raw_rot, bool)
+        and (isinstance(raw_rot, int) or math.isfinite(raw_rot))
+    ):
+        rot = (raw_rot if isinstance(raw_rot, int) else math.floor(raw_rot + 0.5)) % 360
+    else:
+        rot = 0
+    return ct, cr, cb, cl, rot
+
+
+def image_bytes_transformed(
+    data: Any,
+    attrs: dict[str, Any] | None = None,
+    width_px: Any = None,
+) -> tuple[bytes, int, int, float | None]:
+    """Giải mã ảnh nhúng và áp dụng cắt (che hình) + xoay bằng Pillow cho bản xuất Word/PDF."""
     if (
         not isinstance(data, str)
         or len(data) > 20 * 1024 * 1024
         or not re.fullmatch(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
     ):
         raise AIError("invalid_image", "Chỉ xuất ảnh PNG/JPEG/WebP nhúng trong đề, tối đa 15 MB.")
+    ct, cr, cb, cl, rot = normalize_image_transform(attrs)
     try:
         raw = base64.b64decode(data.split(",", 1)[1], validate=True)
         if len(raw) > 15 * 1024 * 1024:
@@ -714,30 +843,67 @@ def image_bytes(data):
                 raise ValueError
             image = ImageOps.exif_transpose(image)
             image.thumbnail((2560, 2560))
-            if image.mode not in {"RGB", "RGBA"}:
+            if ct or cr or cb or cl:
+                w0, h0 = image.size
+                x0 = int(round(w0 * cl / 100.0))
+                y0 = int(round(h0 * ct / 100.0))
+                x1 = max(x0 + 1, min(w0, int(round(w0 * (100.0 - cr) / 100.0))))
+                y1 = max(y0 + 1, min(h0, int(round(h0 * (100.0 - cb) / 100.0))))
+                image = image.crop((x0, y0, x1, y1))
+            pre_w, pre_h = image.size
+            eff_w: float | None = None
+            if (
+                isinstance(width_px, (int, float))
+                and not isinstance(width_px, bool)
+                and 48 <= width_px <= 680
+            ):
+                fw = float(width_px)
+                if rot:
+                    fh = fw * (pre_h / max(1, pre_w))
+                    rad = math.radians(rot)
+                    eff_w = min(680.0, fw * abs(math.cos(rad)) + fh * abs(math.sin(rad)))
+                else:
+                    eff_w = fw
+            if rot:
+                rgba = image.convert("RGBA")
+                image = rgba.rotate(
+                    -rot,
+                    expand=True,
+                    resample=Image.Resampling.BICUBIC,
+                    fillcolor=(255, 255, 255, 0),
+                )
+            elif image.mode not in {"RGB", "RGBA"}:
                 image = image.convert("RGBA")
             out = io.BytesIO()
             image.save(out, format="PNG")
-            return out.getvalue(), image.width, image.height
+            return out.getvalue(), image.width, image.height, eff_w
     except (ValueError, OSError, binascii.Error, Image.DecompressionBombError):
         raise AIError(
             "invalid_image", "Ảnh hỏng, ảnh động hoặc vượt 20 triệu pixel; chưa xuất tệp."
         ) from None
 
 
+def image_bytes(data):
+    binary, width, height, _ = image_bytes_transformed(data)
+    return binary, width, height
+
+
 def watermark_image_bytes(data: Any, *, fade_alpha: float = 0.16) -> tuple[bytes, int, int]:
-    """Xác thực ảnh hình mờ PNG/JPEG qua Pillow và tạo bản PNG an toàn."""
+    """Xác thực ảnh hình mờ PNG/JPEG/WebP qua Pillow và tạo bản PNG an toàn."""
     if (
         not isinstance(data, str)
         or len(data) > 20 * 1024 * 1024
-        or not re.fullmatch(r"data:image/(?:png|jpeg);base64,[A-Za-z0-9+/=]+", data)
+        or not re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
     ):
-        raise AIError("invalid_image", "Ảnh hình mờ phải là định dạng PNG hoặc JPEG hợp lệ.")
+        raise AIError(
+            "invalid_image",
+            "Chỉ hỗ trợ ảnh hình mờ định dạng PNG hoặc JPEG (hoặc WebP) hợp lệ.",
+        )
     try:
         raw = base64.b64decode(data.split(",", 1)[1], validate=True)
         if len(raw) > 15 * 1024 * 1024:
             raise ValueError
-        with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG")) as image:
+        with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as image:
             if image.width * image.height > 20_000_000 or getattr(image, "n_frames", 1) != 1:
                 raise ValueError
             image = ImageOps.exif_transpose(image)
@@ -751,7 +917,7 @@ def watermark_image_bytes(data: Any, *, fade_alpha: float = 0.16) -> tuple[bytes
             return out.getvalue(), rgba.width, rgba.height
     except (ValueError, OSError, binascii.Error, Image.DecompressionBombError):
         raise AIError(
-            "invalid_image", "Ảnh hình mờ PNG/JPEG bị hỏng hoặc vượt giới hạn cho phép."
+            "invalid_image", "Ảnh hình mờ PNG/JPEG/WebP bị hỏng hoặc vượt giới hạn cho phép."
         ) from None
 
 
@@ -770,6 +936,11 @@ def export_inputs(exam, teacher):
             latex = node_attrs(n).get("latex")
             if isinstance(latex, str) and latex.strip():
                 formulas.append(latex)
+        elif n.get("type") == "image":
+            attrs = node_attrs(n)
+            formulas.extend(
+                v for is_math, v in math_parts(attrs.get("alt") or attrs.get("caption")) if is_math
+            )
         elif n.get("type") == "text":
             formulas.extend(value for is_math, value in math_parts(n.get("text") or "") if is_math)
         for child in n.get("content") or []:
@@ -828,6 +999,7 @@ _STUDENT_STRIP_KEYS: tuple[str, ...] = (
     "check",
     "approval",
     "independentCheck",
+    "variantOptionNote",
     "comments",
     "comment",
     "teacherNote",
@@ -1164,7 +1336,9 @@ class WordWriter:
             attrs = node_attrs(node)
             src = attrs.get("src") or attrs.get("data")
             caption = str(attrs.get("alt") or attrs.get("caption") or "").strip()
-            binary, width, height = image_bytes(src)
+            binary, width, height, eff_w = image_bytes_transformed(
+                src, attrs=attrs, width_px=attrs.get("width")
+            )
             p_el = getattr(p, "_p", None)
             parent_el = p_el.getparent() if p_el is not None else None
             in_cell = parent_el is not None and parent_el.tag == qn("w:tc")
@@ -1177,7 +1351,11 @@ class WordWriter:
                 )
             else:
                 max_w = min(6.85, self.content_width_mm / 25.4)
-            scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
+            if eff_w is not None:
+                target_w = min(max_w, eff_w / 96.0)
+                scale = min(target_w / max(1, width), 4.5 / max(1, height))
+            else:
+                scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
             shape = p.add_run().add_picture(
                 io.BytesIO(binary),
                 width=Inches(max(0.05, width * scale)),
@@ -1335,7 +1513,14 @@ class WordWriter:
                 src = attrs.get("src") or attrs.get("data")
                 caption = attrs.get("alt") or attrs.get("caption") or ""
                 align = attrs.get("align") or "center"
-                self.picture(src, caption, align, container=container)
+                self.picture(
+                    src,
+                    caption,
+                    align,
+                    container=container,
+                    width_px=attrs.get("width"),
+                    attrs=attrs,
+                )
             elif kind == "horizontalRule":
                 p = container.add_paragraph()
                 borders = OxmlElement("w:pBdr")
@@ -1395,20 +1580,33 @@ class WordWriter:
             justify=justify,
         )
 
-    def picture(self, data, caption="", align="center", container=None):
-        binary, width, height = image_bytes(data)
-        max_w = 2.4 if container is not None and container is not self.doc else 6.85
-        scale = min(max_w / width, 3.2 / height, 1 / 96)
+    def picture(self, data, caption="", align="center", container=None, width_px=None, attrs=None):
+        binary, width, height, eff_w = image_bytes_transformed(data, attrs=attrs, width_px=width_px)
+        in_cell = container is not None and container is not self.doc
+        available = getattr(container, "width", None) or Mm(self.content_width_mm)
+        max_w = min(6.85, max(0.1, available / 914400.0 - 0.12))
+        max_h = 3.2 if in_cell else 6.0
+        if eff_w is not None:
+            target_w = min(max_w, eff_w / 96.0)
+            scale = min(target_w / max(1, width), max_h / max(1, height))
+        else:
+            scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
         target = container if container is not None else self.doc
+        resolved_align = ALIGN.get(
+            align if isinstance(align, str) else "", WD_ALIGN_PARAGRAPH.CENTER
+        )
         p = target.add_paragraph()
-        p.alignment = ALIGN.get(align if isinstance(align, str) else "", WD_ALIGN_PARAGRAPH.CENTER)
+        p.alignment = resolved_align
         shape = p.add_run().add_picture(
-            io.BytesIO(binary), width=Inches(width * scale), height=Inches(height * scale)
+            io.BytesIO(binary),
+            width=Inches(max(0.05, width * scale)),
+            height=Inches(max(0.05, height * scale)),
         )
         shape._inline.docPr.set("descr", caption or "Hình câu hỏi")
         if caption:
-            p = target.add_paragraph(caption)
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p = target.add_paragraph()
+            self.inline(p, {"type": "text", "text": caption})
+            p.alignment = resolved_align
             for run in p.runs:
                 run.italic = True
 
@@ -1827,10 +2025,14 @@ class WordWriter:
                         WD_ALIGN_PARAGRAPH.CENTER if c_idx == 0 else WD_ALIGN_PARAGRAPH.LEFT
                     )
                     p.paragraph_format.space_after = Pt(1)
-                    r = p.add_run(txt)
-                    r.font.size = Pt(max(10, self.font_size - 1))
                     if c_idx == 0:
+                        r = p.add_run(txt)
+                        r.font.size = Pt(max(10, self.font_size - 1))
                         r.bold = True
+                    else:
+                        self.inline(p, {"type": "text", "text": txt})
+                        for r in p.runs:
+                            r.font.size = Pt(max(10, self.font_size - 1))
 
     def _write_answer_lines(self, q: dict[str, Any], q_type: str) -> None:
         """Chèn dòng trả lời / dòng chấm làm bài cho bản Học sinh khi bật làm trên đề."""
@@ -1959,7 +2161,52 @@ class WordWriter:
         r_body.bold = True
         r_body.font.color.rgb = RGBColor(15, 23, 42)
 
-    def _add_passage_box(self, passage: dict[str, Any]) -> None:
+    def _add_audio_notice(
+        self,
+        audio: Any,
+        *,
+        label: str,
+        skip_fids: set[str] | None = None,
+    ) -> list[str]:
+        """In thông tin tệp nghe và số lượt lên bản Word để thí sinh và giám thị theo dõi."""
+        items = audio if isinstance(audio, list) else [audio]
+        rendered_fids: list[str] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            fid = str(item.get("fileId") or "").strip()
+            if fid and skip_fids and fid in skip_fids:
+                continue
+            title = str(item.get("title") or item.get("filename") or "").strip()
+            url = str(item.get("url") or "").strip()
+            if not (title or fid or url):
+                continue
+            display_title = title or "Bài nghe"
+            max_plays = item.get("maxPlays")
+            plays_note = (
+                f" · Tối đa {int(max_plays)} lượt nghe"
+                if isinstance(max_plays, (int, float))
+                and not isinstance(max_plays, bool)
+                and math.isfinite(max_plays)
+                else ""
+            )
+            p = self.doc.add_paragraph()
+            p.paragraph_format.space_before = Pt(2)
+            p.paragraph_format.space_after = Pt(3)
+            p.paragraph_format.keep_with_next = True
+            r_lbl = p.add_run(f"Audio ({label}): ")
+            r_lbl.bold = True
+            r_lbl.font.size = Pt(max(10, self.font_size - 1))
+            r_txt = p.add_run(f"{display_title}{plays_note}")
+            r_txt.italic = True
+            r_txt.font.size = Pt(max(10, self.font_size - 1))
+            if fid:
+                rendered_fids.append(fid)
+        return rendered_fids
+
+    def _add_passage_box(
+        self, passage: dict[str, Any], *, skip_fids: set[str] | None = None
+    ) -> None:
         start_idx = len(self.doc.paragraphs)
         if passage.get("title"):
             self.blocks(self.doc, field_document(passage["title"]).get("content", []), bold=True)
@@ -1967,6 +2214,8 @@ class WordWriter:
             self.field(passage["lead"])
         if passage.get("text") or passage.get("richDoc") is not None:
             self.field(passage.get("text") or "", passage.get("richDoc"))
+        if passage.get("audio"):
+            self._add_audio_notice(passage["audio"], label="Audio ngữ liệu", skip_fids=skip_fids)
         border_xml = (
             '<w:pBdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
             '<w:top w:val="single" w:sz="6" w:space="6" w:color="CBD5E1"/>'
@@ -2158,6 +2407,12 @@ class WordWriter:
             self.picture(self.assets["figures"][self.figure_at]["png"], chart_caption)
             self.figure_at += 1
         passages_catalog = build_passages_catalog(e)
+        top_audio = e.get("audio")
+        if not top_audio and isinstance(passages_catalog.get("exam-listening"), dict):
+            top_audio = passages_catalog["exam-listening"].get("audio")
+        top_audio_fids: set[str] = set()
+        if top_audio:
+            top_audio_fids.update(self._add_audio_notice(top_audio, label="Audio đề thi"))
         rendered_passages: set[str] = set()
         track_plan = build_choice_track_plan(e["questions"], matrix=e.get("matrix"))
         part_plan = build_exam_parts_plan(
@@ -2175,7 +2430,7 @@ class WordWriter:
         rendered_elective_box = False
         current_track_key: str | None = None
         for i, q in enumerate(e["questions"], 1):
-            if q.get("pageBreak"):
+            if i > 1 and q.get("pageBreak"):
                 self.doc.add_page_break()
             if part_plan is not None and (i - 1) in part_plan["headers_by_index"]:
                 self._write_part_heading(part_plan["headers_by_index"][i - 1])
@@ -2225,12 +2480,22 @@ class WordWriter:
                         self._add_section_heading(f"Hướng {idx}: {name}{pts_suffix}")
             passage = resolve_question_passage(q, passages_catalog, rendered_passages)
             if passage is not None:
-                self._add_passage_box(passage)
-            score = (
-                " (" + str(q["points"]).replace(".", ",") + " điểm)"
+                self._add_passage_box(passage, skip_fids=top_audio_fids)
+            resolved_q_pts = (
+                str(q["points"]).replace(".", ",")
                 if q.get("points") is not None
-                else ""
+                else (
+                    f"{int(val)}"
+                    if (val := question_points_value(q)) is not None
+                    and abs(val - round(val)) < 0.001
+                    else (
+                        f"{val:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+                        if val is not None
+                        else ""
+                    )
+                )
             )
+            score = f" ({resolved_q_pts} điểm)" if resolved_q_pts else ""
             stem = str(q.get("stem") or "")
             if not q.get("richDoc") and not q.get("runs"):
                 stem = re.sub(
@@ -2248,6 +2513,8 @@ class WordWriter:
                 prefix=f"{'Bài' if q_type == 'essay' else 'Câu'} {display_num}{score}. ",
                 justify=bool(cfg["justify_text"]),
             )
+            if q.get("audio"):
+                self._add_audio_notice(q["audio"], label=f"Audio câu {display_num}")
             if q.get("options") and len(self.doc.paragraphs) > stem_start_idx:
                 for sp in self.doc.paragraphs[stem_start_idx:]:
                     sp.paragraph_format.keep_together = True
@@ -2313,7 +2580,12 @@ class WordWriter:
                 if table_rows_doc:
                     self.table(self.doc, table_rows_doc)
             for image in q.get("images", []):
-                self.picture(image["data"], image.get("caption", ""))
+                self.picture(
+                    image["data"],
+                    image.get("caption", ""),
+                    image.get("align") or "center",
+                    width_px=image.get("width"),
+                )
             if q.get("figure"):
                 self.picture(
                     self.assets["figures"][self.figure_at]["png"],
@@ -2323,6 +2595,7 @@ class WordWriter:
                 self.figure_at += 1
             options = q.get("options", [])
             docs = q.get("optionDocs") or []
+            q_type = normalize_question_type(q.get("type"))
             mcq_cols = (
                 self._choose_mcq_columns(options, docs)
                 if q_type == "mcq" and isinstance(options, list) and len(options) == 4
@@ -2356,14 +2629,15 @@ class WordWriter:
                 self._write_answer_lines(q, q_type)
             if self.teacher:
                 answer = saved_answer_label(q)
+                if q.get("variantOptionNote"):
+                    self.field(q["variantOptionNote"])
                 self.field("Lời giải tham khảo" if q_type == "essay" else "Đáp án " + answer)
-                raw_steps = [
-                    str(step).strip()
-                    for step in (q.get("solutionSteps") or ())
-                    if isinstance(step, str) and str(step).strip()
-                ]
+                raw_steps = solution_step_fields(q)
                 if self.solution_mode != "steps" or not raw_steps:
-                    self.field(q.get("explanation", ""), q.get("explanationDoc"))
+                    self.blocks(
+                        self.doc,
+                        solution_document(q.get("explanation"), q.get("explanationDoc"))["content"],
+                    )
                 if self.solution_mode in {"both", "steps"} and raw_steps:
                     p_steps_head = self.doc.add_paragraph()
                     p_steps_head.paragraph_format.keep_with_next = True
@@ -2372,8 +2646,12 @@ class WordWriter:
                     r_sh = p_steps_head.add_run("Giải từng bước:")
                     r_sh.bold = True
                     r_sh.font.color.rgb = RGBColor(15, 76, 129)
-                    for step_idx, step_text in enumerate(raw_steps, 1):
-                        self.field(step_text, prefix=f"Bước {step_idx}. ")
+                    for step_idx, (text, doc) in enumerate(raw_steps, 1):
+                        self.blocks(
+                            self.doc,
+                            solution_document(text, doc)["content"],
+                            prefix=f"Bước {step_idx}. ",
+                        )
                 if q.get("rubric"):
                     self.doc.add_heading("Hướng dẫn chấm", level=2)
                     rows = [
@@ -2401,7 +2679,21 @@ class WordWriter:
                                     {
                                         "type": "tableCell",
                                         "content": field_document(
-                                            str(step.get("points", "")).replace(".", ",")
+                                            str(step["points"]).replace(".", ",")
+                                            if step.get("points") is not None
+                                            else (
+                                                f"{int(r_val)}"
+                                                if (r_val := question_points_value(step))
+                                                is not None
+                                                and abs(r_val - round(r_val)) < 0.001
+                                                else (
+                                                    f"{r_val:.2f}".rstrip("0")
+                                                    .rstrip(".")
+                                                    .replace(".", ",")
+                                                    if r_val is not None
+                                                    else ""
+                                                )
+                                            )
                                         )["content"],
                                     },
                                 ]

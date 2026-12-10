@@ -45,7 +45,12 @@ export function enhanceFileInput(input) {
 }
 
 function enhanceWithin(root) {
-  if (!root || !root.querySelectorAll) return;
+  if (!root) return;
+  if (root instanceof HTMLInputElement) {
+    if (root.type === 'file') enhanceFileInput(root);
+    return;
+  }
+  if (!root.querySelectorAll || root.classList?.contains('wb-library') || root.classList?.contains('wb-library-card') || root.classList?.contains('wb-exam-paper')) return;
   root.querySelectorAll('#dialog input[type="file"], #dialog-layer2 input[type="file"], .floating-panel input[type="file"]').forEach(enhanceFileInput);
 }
 
@@ -75,67 +80,90 @@ function settleDialogFocus(dialog) {
 }
 
 /*
- * Bàn soạn gọn (từ 761px trở lên): đưa trình đơn Tệp/Chỉnh sửa/Xem/Chèn/Công cụ
- * xuống chung hàng với thanh định dạng và ẩn thước cho tới khi người dùng bật.
- * Tờ đề nhờ vậy bắt đầu cao hơn khoảng 70px. Trên điện thoại giữ bố cục cũ.
+ * Bàn soạn 3 cột (từ 1101px): thanh điều hướng dọc bên trái, trình đơn dưới tên đề,
+ * thanh công cụ, thước và dòng Đề/Đáp án rộng đúng bằng tờ đề.
  */
-const RULER_KEY = 'mach.hienThuoc';
-const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 761px)') : null;
-
-function readRulerPref() {
-  try {
-    return localStorage.getItem(RULER_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function setRuler(show) {
-  document.documentElement.classList.toggle('hien-thuoc', show);
-  try {
-    localStorage.setItem(RULER_KEY, show ? '1' : '0');
-  } catch {
-    /* bộ nhớ trình duyệt bị chặn: chỉ đổi trong phiên này */
-  }
-  for (const button of document.querySelectorAll('.ruler-toggle')) {
-    button.setAttribute('aria-pressed', String(show));
-  }
-  dispatchEvent(new Event('resize'));
-}
-
-// Dưới bề rộng này (ví dụ 1280px khi mở khung Hỏi AI) trình đơn chiếm chỗ của thanh định dạng,
-// nên trả trình đơn về header như cũ.
-const MIN_BAR_WIDTH = 960;
-let observedBar = null;
-const barObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleCompact()) : null;
+// Từ bề rộng này dùng bố cục 3 cột (thanh điều hướng dọc bên trái, thanh công cụ khớp tờ đề).
+let observedHeader = null;
+const headerObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleCompact()) : null;
+const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 1101px)') : null;
 
 export function compactWorkspace(root = document) {
   const html = root.documentElement;
   const menu = root.querySelector('.header-document-menu');
-  const bar = root.querySelector('.workspace .editing-bar');
   const header = root.querySelector('header.top.document-header');
-  if (barObserver && bar !== observedBar) {
-    if (observedBar) barObserver.unobserve(observedBar);
-    if (bar) barObserver.observe(bar);
-    observedBar = bar;
+  const bar = root.querySelector('.workspace .editing-bar');
+  // Bố cục 3 cột: trình đơn Tệp…Công cụ luôn nằm dưới tên đề, thanh công cụ là một thẻ riêng trên tờ đề.
+  html.classList.toggle('bo-cuc-ban-soan', !!bar && !(wideQuery && !wideQuery.matches));
+  html.classList.remove('ban-soan-gon');
+  if (menu && header) {
+    const doc = header.querySelector('.mvp-document');
+    const target = doc || header;
+    if (menu.parentElement !== target) target.append(menu);
   }
-  const wide = (wideQuery ? wideQuery.matches : true) && !!bar && bar.clientWidth >= MIN_BAR_WIDTH;
-  html.classList.toggle('ban-soan-gon', wide);
-  if (menu) {
-    if (wide && bar && menu.parentElement !== bar) bar.prepend(menu);
-    else if (!wide && header && menu.parentElement !== header) header.append(menu);
+  // Thước luôn hiện (đã bỏ nút bật/tắt Thước).
+  html.classList.add('hien-thuoc');
+  if (headerObserver && header !== observedHeader) {
+    if (observedHeader) headerObserver.unobserve(observedHeader);
+    if (header) headerObserver.observe(header);
+    observedHeader = header;
   }
-  if (bar && !bar.querySelector('.ruler-toggle')) {
-    const button = root.createElement('button');
-    button.type = 'button';
-    button.className = 'ruler-toggle';
-    button.textContent = 'Thước';
-    button.title = 'Hiện hoặc ẩn thước căn lề';
-    button.setAttribute('aria-pressed', String(html.classList.contains('hien-thuoc')));
-    button.addEventListener('click', () => setRuler(!html.classList.contains('hien-thuoc')));
-    const tabs = bar.querySelector('.ux-view-tabs');
-    if (tabs) tabs.before(button);
-    else bar.append(button);
+  if (header) {
+    const top = Math.ceil(header.getBoundingClientRect().bottom) + 'px';
+    if (html.style.getPropertyValue('--workspace-top') !== top) html.style.setProperty('--workspace-top', top);
+  }
+
+  root.querySelectorAll('.ruler-toggle').forEach(button => button.remove());
+  if (bar) {
+    // Dòng trạng thái cạnh nút Đề/Đáp án: lấy từ tóm tắt đề ở chân trang (đã có sẵn số câu, điểm, bản).
+    let status = bar.querySelector('.paper-status');
+    if (!status) {
+      status = root.createElement('span');
+      status.className = 'paper-status';
+      status.setAttribute('aria-live', 'polite');
+      bar.append(status);
+    }
+    const text = (root.querySelector('.main-footer .footer-legacy-meta')?.textContent || '').trim();
+    if (status.textContent !== text) status.textContent = text;
+  }
+}
+/* Thanh công cụ và dòng Đề/Đáp án rộng đúng bằng tờ đề, thẳng hai mép với tờ đề. */
+const paperObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => scheduleCompact()) : null;
+let observedPaper = null;
+export function alignToolbarToPaper(root = document) {
+  const bar = root.querySelector('.workspace .editing-bar');
+  const paper = root.querySelector('.workspace .paper-scroll .paper');
+  if (paperObserver && paper !== observedPaper) {
+    // Theo dõi cả khung cuộn: khi cột trái đổi bề rộng, tờ đề dời chỗ mà không đổi kích thước.
+    paperObserver.disconnect();
+    if (paper) {
+      paperObserver.observe(paper);
+      if (paper.parentElement) paperObserver.observe(paper.parentElement);
+    }
+    observedPaper = paper;
+  }
+  if (!bar) return;
+  let left = 0;
+  let width = 0;
+  if (paper && root.documentElement.classList.contains('bo-cuc-ban-soan')) {
+    const barBox = bar.getBoundingClientRect();
+    const paperBox = paper.getBoundingClientRect();
+    left = Math.round(Math.max(0, paperBox.left - barBox.left));
+    width = Math.round(Math.min(paperBox.width, barBox.width - left));
+    if (width < 480) {
+      left = 0;
+      width = 0;
+    }
+  }
+  const values = { '--paper-x': left + 'px', '--paper-w': width ? width + 'px' : '100%' };
+  // Bề rộng thật của khung Trợ lý, để bot Hỏi AI dừng sát mép trái khung khi mở.
+  const assistant = root.querySelector('.workspace aside.assistant');
+  const assistantWidth = assistant ? Math.round(assistant.getBoundingClientRect().width) : 0;
+  if (assistantWidth) root.documentElement.style.setProperty('--assistant-live-w', assistantWidth + 'px');
+  // Đặt trên .main để thanh công cụ (ở trên) và thanh quy trình (ở chân) cùng thẳng mép với tờ đề.
+  const host = bar.closest('.main') || bar;
+  for (const [key, value] of Object.entries(values)) {
+    if (host.style.getPropertyValue(key) !== value) host.style.setProperty(key, value);
   }
 }
 
@@ -145,18 +173,31 @@ function scheduleCompact() {
   compactFrame = requestAnimationFrame(() => {
     compactFrame = 0;
     compactWorkspace();
+    alignToolbarToPaper();
   });
 }
 
 function start() {
   keepStylesheetLast();
-  document.documentElement.classList.toggle('hien-thuoc', readRulerPref());
+  document.documentElement.classList.add('hien-thuoc');
   compactWorkspace();
-  wideQuery?.addEventListener?.('change', scheduleCompact);
+  document.defaultView?.addEventListener('resize', scheduleCompact);
+  // Bot Hỏi AI: hiệu ứng nảy + gợn sóng mỗi lần bấm (lớp tự gỡ khi hoạt ảnh xong).
+  document.addEventListener('pointerdown', (event) => {
+    const bot = event.target.closest?.('header.top .ai-button');
+    if (!bot) return;
+    bot.classList.remove('is-tapped');
+    void bot.offsetWidth;
+    bot.classList.add('is-tapped');
+  });
+  document.addEventListener('animationend', (event) => {
+    if (event.animationName === 'ai-bot-tap') event.target.closest?.('.ai-button')?.classList.remove('is-tapped');
+  });
+
   new MutationObserver(keepStylesheetLast).observe(document.head, { childList: true });
   enhanceWithin(document);
   new MutationObserver((records) => {
-    scheduleCompact();
+    let needsCompact = false;
     for (const record of records) {
       if (record.type === 'attributes') {
         if (record.attributeName === 'open' && record.target?.matches?.('dialog[open]')) {
@@ -167,10 +208,14 @@ function start() {
       }
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue;
+        if (!needsCompact && (node.matches?.('header.top, .header-document-menu, .ruler-toggle') || node.querySelector?.('header.top.document-header, .ruler-toggle'))) {
+          needsCompact = true;
+        }
         if (node.matches?.('input[type="file"]')) enhanceWithin(node.parentElement);
         else enhanceWithin(node);
       }
     }
+    if (needsCompact) scheduleCompact();
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
 }
 

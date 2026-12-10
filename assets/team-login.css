@@ -154,3 +154,5 @@ button:not(:disabled):active { transform: scale(0.98); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+#login-identity-hint { font-size:12px; line-height:1.5; font-weight:400; color:inherit; }

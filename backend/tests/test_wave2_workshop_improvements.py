@@ -7,6 +7,7 @@ import json
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from mach_backend.ai_contract import AIError
 from mach_backend.ai_questions import ExamSlot, GeneratedQuestion, GenerateJob, validate_generation
@@ -26,7 +27,7 @@ def _sample_slot(ordinal: int = 0) -> ExamSlot:
     )
 
 
-def test_generated_question_solution_steps_optional_and_validated():
+def test_generated_question_solution_steps_required_and_validated():
     slot = _sample_slot()
     exam_id = uuid4()
     job = GenerateJob(
@@ -74,21 +75,20 @@ def test_generated_question_solution_steps_optional_and_validated():
 
     # Công thức lỗi trong solutionSteps phải bị chặn giống explanation.
     bad_payload = json.loads(json.dumps(payload_with_steps, ensure_ascii=False))
-    bad_payload["questions"][0]["solutionSteps"] = [r"Bước 1: $\frac{1}{2$."]
+    bad_payload["questions"][0]["solutionSteps"] = [r"Bước 1: $\frac{1}{2$.", "Kết luận."]
     with pytest.raises(AIError) as exc:
         validate_generation(job, json.dumps(bad_payload, ensure_ascii=False))
     assert exc.value.code == "invalid_math"
 
-    # Tương thích ngược: không truyền solutionSteps vẫn hợp lệ và không xuất key null.
-    legacy_raw = {
+    # Kết quả AI sinh mới phải có đủ các bước; dữ liệu đã lưu không dùng model này.
+    missing_steps = {
         k: v for k, v in payload_with_steps["questions"][0].items() if k != "solutionSteps"
     }
-    legacy = GeneratedQuestion.model_validate_json(json.dumps(legacy_raw, ensure_ascii=False))
-    assert legacy.solutionSteps is None
-    assert "solutionSteps" not in legacy.model_dump(mode="json")
+    with pytest.raises(ValidationError):
+        GeneratedQuestion.model_validate_json(json.dumps(missing_steps, ensure_ascii=False))
 
 
-def test_draft_models_accept_optional_solution_steps():
+def test_draft_models_accept_required_solution_steps():
     d = DraftQuestion.model_validate_json(
         json.dumps(
             {

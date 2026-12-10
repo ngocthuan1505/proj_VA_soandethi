@@ -128,7 +128,7 @@ test('Round 14 Chrome + FastAPI: Tin học 12 hiện nút 2 hướng & 10/10đ, 
     await page.locator('#workbench-alignment-panel .alignment-table tbody tr').first().waitFor({state: 'visible'});
     assert.equal(await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count(), 10);
 
-    // Kiểm tra nút Mở trên Bàn soạn (gdpt-apply-workspace) từ danh sách Ma trận & đặc tả chạy sạch không lỗi
+    // Kiểm tra nút Soạn đề (gdpt-apply-workspace) từ danh sách Ma trận & đặc tả chạy sạch không lỗi
     await page.locator('header.top .teaching-nav summary').click();
     await page.locator('header.top [data-action="design-teaching-tools"]').click();
     await page.locator('[data-action="tm-back"]').first().click();

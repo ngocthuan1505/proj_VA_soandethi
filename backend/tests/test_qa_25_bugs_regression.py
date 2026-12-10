@@ -35,6 +35,7 @@ from mach_backend.exam_rooms import (
 )
 from mach_backend.local_workspace import create_app
 from mach_backend.matrix_import import matrix_slots
+from mach_backend.omr_sheet import SHORT_MAX_COLUMNS
 from mach_backend.team_workspace import create_team_app
 from mach_backend.tnmaker_export import encode_qr_png
 
@@ -736,7 +737,7 @@ def test_t5_omr_teacher_ef_and_short_grid(local_client, qa_export_fixture):
         assert card is not None
         assert re.findall(r'class="write-cell">(.*?)</td>', card[1]) == [
             *expected,
-            *([""] * max(0, 4 - len(expected))),
+            *([""] * max(0, SHORT_MAX_COLUMNS - len(expected))),
         ]
         filled = {}
         for row in re.findall(r"<tr>(.*?)</tr>", card[1])[1:]:

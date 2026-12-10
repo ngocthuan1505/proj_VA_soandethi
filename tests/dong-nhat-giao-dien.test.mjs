@@ -57,13 +57,14 @@ test('ô chọn tệp được bọc tại chỗ, giữ nguyên phần tử inpu
   delete globalThis.document;
 });
 
-test('Bàn soạn gọn: chỉ dời trình đơn khi thanh đủ rộng, thước ẩn mặc định và bật lại được', () => {
+test('Bàn soạn 3 cột: trình đơn dưới tên đề, thanh công cụ khớp tờ đề, thước luôn hiện (không còn nút Thước)', () => {
   const css = readFileSync(new URL('../assets/components.css', import.meta.url), 'utf8');
   const js = readFileSync(new URL('../assets/components.js', import.meta.url), 'utf8');
-  assert.match(css, /html\.ban-soan-gon header\.top\.document-header \{[^}]*height: 48px/);
-  assert.match(css, /html:not\(\.hien-thuoc\) \.workspace \.document-bar \.ruler \{ display: none; \}/);
-  assert.match(css, /\.ruler-toggle\[aria-pressed="true"\]/);
-  assert.match(js, /const MIN_BAR_WIDTH = 960;/, 'trả trình đơn về header khi khung Hỏi AI làm thanh hẹp');
-  assert.match(js, /bar\.clientWidth >= MIN_BAR_WIDTH/);
-  assert.match(js, /localStorage\.setItem\(RULER_KEY/);
+  assert.match(css, /html\.bo-cuc-ban-soan header\.top \.design-rail \{[^}]*position: fixed/);
+  assert.match(css, /html\.bo-cuc-ban-soan header\.top\.document-header \.mvp-document > \.header-document-menu/);
+  assert.match(css, /padding: 12px 0 6px var\(--paper-x, 0px\)/);
+  assert.doesNotMatch(css, /\.ruler-toggle/);
+  assert.match(js, /matchMedia\('\(min-width: 1101px\)'\)/);
+  assert.match(js, /'--paper-w'/);
+  assert.match(js, /classList\.add\('hien-thuoc'\)/);
 });

@@ -40,9 +40,7 @@ class MixedDraftQuestion(ContractModel):
     options: Annotated[tuple[BlockText, ...], Field(max_length=4)]
     answer: Annotated[str, Field(max_length=1000)]
     explanation: BlockText
-    solutionSteps: Annotated[tuple[BlockText, ...], Field(max_length=12)] | None = Field(
-        default=None, exclude_if=lambda v: v is None
-    )
+    solutionSteps: Annotated[tuple[BlockText, ...], Field(min_length=2, max_length=12)]
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
     evidenceIds: Annotated[tuple[int, ...], Field(max_length=12)]
 

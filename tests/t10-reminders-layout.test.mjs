@@ -408,8 +408,9 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
         } else {
           await page.locator('[data-action="tm-new"]').click();
         }
-        await page.locator('.tm-header-tag').click();
-        await page.locator('.tm-library-page').waitFor();
+        await page.locator('.tm-editor-page').waitFor();
+        await page.locator('.tm-document-header .mach-logo').click();
+        await page.locator('#home-prompt-submit').waitFor();
       }
 
       // B. Kiểm tra trực tiếp Bàn soạn (Workspace): badge chuông, Avatar M, B/I/U, CSS giáo viên/học sinh, Chưa xác nhận, Composer & xung đột/toast
@@ -473,15 +474,15 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
           fontFits: font?.width >= 95 && font.left >= toolbar.left && font.right <= toolbar.right,
           moreFits: more?.width > 20 && more.right <= toolbar.right + 1,
           separated: pageJump?.top >= ruler?.bottom,
-          exportLabel: (() => {
-            const label = document.querySelector('.main-footer [data-action="workflow-export"] b');
-            const rect = label?.getBoundingClientRect();
+          statusFits: (() => {
+            const status = document.querySelector('.main-footer .workflow-status');
+            const rect = status?.getBoundingClientRect();
             const footer = box('.main-footer');
-            return label?.textContent === 'Tạo mã đề' && rect.width > 35 && rect.right <= footer.right;
+            return /Đã duyệt|Đề trống/.test(status?.textContent || '') && rect.width > 35 && rect.right <= footer.right;
           })(),
         };
       });
-      assert.deepEqual(fit, {fontFits: true, moreFits: true, separated: true, exportLabel: true});
+      assert.deepEqual(fit, {fontFits: true, moreFits: true, separated: true, statusFits: true});
       await page.locator('.editor-toolbar .priority-more-btn:visible').click();
       await page.getByText('Chèn liên kết', {exact: true}).first().waitFor({timeout: 5000});
       await page.keyboard.press('Escape');
@@ -495,7 +496,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
         assert.match(await details.locator('.chat-provider-meta').innerText(), /Ollama · fixture-local-model/);
         await details.locator('summary').click();
 
-        await page.locator('.main-footer [data-action="workflow-matrix"]').click();
+        await page.locator('header.top [data-menu="view"]').click(); await page.locator('.menu-list [data-action="matrix"]').click();
         const matrixDialog = page.locator('#dialog[open]');
         assert.doesNotMatch(await matrixDialog.innerText(), /JSON|Python/);
         assert.equal(await matrixDialog.getByRole('button', {name: 'Tải bản sao ma trận'}).isVisible(), false);

@@ -569,6 +569,10 @@ def test_be07_matrix_agent_per_batch_call_cap_and_loop_guard_preserve_batches() 
                                             ],
                                             "answer": 0,
                                             "explanation": f"{i + 1} + 1 = {i + 2}.",
+                                            "solutionSteps": [
+                                                f"Bắt đầu từ {i + 1}.",
+                                                f"Tăng một đơn vị để được {i + 2}.",
+                                            ],
                                             "evidenceIds": [],
                                         }
                                         for i in range(slot_count)
@@ -594,6 +598,10 @@ def test_be07_matrix_agent_per_batch_call_cap_and_loop_guard_preserve_batches() 
                                         "options": ["Trùng", "Trùng", "C", "D"],
                                         "answer": 0,
                                         "explanation": "Lỗi trùng phương án.",
+                                        "solutionSteps": [
+                                            "Xác định giá trị cần kiểm trong câu mẫu.",
+                                            "Đối chiếu giá trị đó với danh sách phương án.",
+                                        ],
                                         "evidenceIds": [],
                                     }
                                     for i in range(slot_count)

@@ -49,6 +49,10 @@ class FixtureProvider:
                 "options": ["A", "B", "C", "D"],
                 "answer": 0,
                 "explanation": "Phản hồi soạn sẵn cho test, không dùng trong demo AI thật.",
+                "solutionSteps": [
+                    "Đọc đoạn trích về việc mở cửa thư viện.",
+                    "Xác định nhân vật rồi đối chiếu với phương án.",
+                ],
                 "rubric": [{"text": "Chọn đáp án", "pointsQ4": slot.pointsQ4}],
                 "evidence": [
                     {
@@ -198,6 +202,18 @@ def test_workspace_write_openapi_and_invalid_input_keep_saved_revision(workspace
     )
     assert res.status_code == 400
     assert client.get(path, params={"key": "state"}).json() == before
+    short_circuit = client.get(
+        path,
+        params={"key": "state"},
+        headers={"X-Known-Revision": str(before["revision"])},
+    ).json()
+    assert short_circuit == {"unchanged": True, "revision": before["revision"]}
+    stale_check = client.get(
+        path,
+        params={"key": "state"},
+        headers={"X-Known-Revision": str(max(0, before["revision"] - 1))},
+    ).json()
+    assert stale_check == before
 
 
 def test_repeated_save_keeps_workspace_revision_but_stale_write_still_conflicts(workspace):
@@ -478,6 +494,10 @@ class AgentModelFixture:
                             "options": ["Mai", "Nam", "Lan", "Hà"],
                             "answer": 1 if self.attempts == 1 or self.always_wrong else 0,
                             "explanation": "Mai mở cửa thư viện.",
+                            "solutionSteps": [
+                                "Tìm đoạn nói về lúc mở thư viện.",
+                                "Đối chiếu tên người xuất hiện trong đoạn với danh sách.",
+                            ],
                             "evidenceIds": [0],
                         }
                         for i in range(2)
