@@ -843,12 +843,12 @@ test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng 
     ]);
     assert.equal(packRes.status(), 200);
 
-    // 4. Đổi Câu 1 về Đề gốc sang Tự luận -> đóng Chia mã đề -> Mục lục (Cấu trúc tài liệu) và tờ đề phải khớp 100% PHẦN I. TỰ LUẬN + PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN
-    await dialog.locator('.vs-tab', { hasText: 'Mã 101' }).click();
+    // 4. Đổi Câu 1 trên Đề gốc sang Tự luận -> đóng Chia mã đề -> Mục lục (Cấu trúc tài liệu) và tờ đề phải khớp 100% PHẦN I. TỰ LUẬN + PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN
+    await dialog.locator('.vs-tab', { hasText: 'Đề gốc' }).click();
     const firstOriginalCard = dialog.locator(`.vs-q-card[data-vs-card-qid="${firstOriginalId}"]`);
     await firstOriginalCard.locator('[data-vs-action="open-q-editor"][data-mode="full"]').click();
     await dialog.locator('.vs-qe-panel [data-vs-qe-field="category"]').selectOption('essay');
-    await dialog.locator('.vs-qe-panel input[name="vs-qe-scope"][value="original"]').check();
+    await dialog.locator('.vs-qe-panel [data-vs-qe-field="points"]').fill('3');
     await dialog.locator('.vs-qe-panel [data-vs-action="qe-save"]').click();
     await dialog.locator('[data-vs-action="close"]').click();
 

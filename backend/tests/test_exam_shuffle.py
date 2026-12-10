@@ -564,3 +564,108 @@ def test_python_essay_first_uses_sequential_part_i_ii_and_exports_custom_variant
         assert "6xy" in html_102
         assert "Bài 1" in key_html
         assert "4đ" in key_html
+
+
+def test_pdf_export_does_not_leave_page1_blank_before_essay_questions(tmp_path: Path):
+    """Đề tự luận nhiều bài kèm hình ở bài sau không được bị đẩy toàn bộ Bài 1..5 sang trang 2."""
+    from pypdf import PdfReader
+
+    from mach_backend.local_documents import chrome_path, exam_html, export_file
+
+    exam = {
+        "title": "Đề minh họa AI — Toán 9 · Mã đề 101",
+        "subject": "Toán",
+        "grade": "9",
+        "minutes": 90,
+        "school": "TRƯỜNG THCS",
+        "instructions": "Thí sinh trình bày lời giải cho từng bài.",
+        "questions": [
+            {
+                "id": "q1",
+                "type": "essay",
+                "points": 2,
+                "pageBreak": True,
+                "stem": "Một người đi xe máy từ A đến B với vận tốc 40 km/h rồi quay về 30 km/h.",
+            },
+            {
+                "id": "q2",
+                "type": "essay",
+                "points": 2,
+                "stem": "Giải phương trình $x^2 - 5x + 6 = 0$.",
+            },
+            {
+                "id": "q3",
+                "type": "essay",
+                "points": 2,
+                "stem": "Vẽ đồ thị hàm số $y = -2x + 4$.",
+            },
+            {
+                "id": "q4",
+                "type": "essay",
+                "points": 2,
+                "stem": "Trong tam giác nhọn ABC có đường cao AD.",
+                "figure": {
+                    "points": {"A": "free", "B": "free", "C": "free"},
+                    "constraints": [
+                        "D=foot(A,B,C)",
+                        "O=circumcenter(A,B,C)",
+                        "H=orthocenter(A,B,C)",
+                    ],
+                    "objects": [
+                        "segment(A,B)",
+                        "segment(A,C)",
+                        "segment(B,C)",
+                        {"type": "segment", "points": ["A", "D"], "dashed": True},
+                        "circle(O,A)",
+                    ],
+                    "conditions": ["AB<AC", "acute(A,B,C)"],
+                    "labels": {"A": "above", "B": "left", "C": "right", "D": "below"},
+                    "caption": "Tam giác ABC và đường cao AD",
+                    "width": 480,
+                    "align": "center",
+                },
+            },
+            {
+                "id": "q5",
+                "type": "essay",
+                "points": 2,
+                "stem": "Một lớp có 40 học sinh thích Toán và Văn.",
+            },
+        ],
+    }
+    hc = {
+        "examPreset": "classic",
+        "officialHeader": True,
+        "school": "TRƯỜNG THCS",
+        "variantCode": "101",
+        "partGrouping": "auto",
+        "partNumbering": "continuous",
+    }
+    html_out = exam_html(
+        exam,
+        False,
+        "http://127.0.0.1:4182",
+        figures=[{"svg": '<svg width="480" height="340"></svg>'}],
+        header_config=hc,
+    )
+    assert "section>p:first-child:not(:last-child){break-after:avoid}" in html_out
+    assert "exam-code-boxed" in html_out
+    assert ".exam-part-title{font-size:1.05em" in html_out
+    if chrome_path():
+        res = export_file(
+            {
+                "type": "exam",
+                "exam": exam,
+                "format": "pdf",
+                "teacher": False,
+                "headerConfig": hc,
+                "allowDraft": True,
+            },
+            tmp_path,
+            "http://127.0.0.1:4182",
+        )
+        reader = PdfReader(str(tmp_path / res["filename"]))
+        page1_text = reader.pages[0].extract_text()
+        assert "Bài 1" in page1_text, f"Trang 1 không được trống trước Bài 1:\n{page1_text}"
+        assert "Bài 2" in page1_text
+        assert "Mã đề 101" in page1_text
