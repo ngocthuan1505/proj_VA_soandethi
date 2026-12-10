@@ -802,7 +802,8 @@ test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng 
     await page.locator('.paper').waitFor({ timeout: 10000 });
 
     // Mở Chia mã đề trên đề mẫu Địa lí 10
-    await page.locator('[data-action="open-variant-studio"]:visible').first().click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="open-variant-studio"]').click();
     const dialog = page.locator('#variant-studio-dialog[open]');
     await dialog.waitFor({ timeout: 5000 });
 
