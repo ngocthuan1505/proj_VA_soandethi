@@ -983,7 +983,9 @@ class GeneratedQuestion(ExamSlot):
     options: Annotated[tuple[BlockText, ...], Field(max_length=4)]
     answer: Answer
     explanation: BlockText
-    solutionSteps: Annotated[tuple[BlockText, ...], Field(min_length=2, max_length=12)]
+    solutionSteps: Annotated[tuple[BlockText, ...], Field(max_length=12)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     rubric: Annotated[tuple[RubricStep, ...], Field(min_length=1, max_length=40)]
     acceptAlternativeReasoning: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     alternativeReasoningCriteria: Annotated[str, Field(max_length=1000)] | None = Field(
@@ -1227,7 +1229,8 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
         validate_options(question.type, question.options)
         validate_answer(question.type, question.answer)
         validate_ai_text(question.explanation)
-        validate_solution_content(question.explanation, question.solutionSteps)
+        if question.solutionSteps:
+            validate_solution_content(question.explanation, question.solutionSteps)
         for step_text in question.solutionSteps or ():
             validate_ai_text(step_text)
         total = sum(points_p100(step) for step in question.rubric)
