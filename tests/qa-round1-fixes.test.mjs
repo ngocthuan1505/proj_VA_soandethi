@@ -254,6 +254,10 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     );
 
     // Kiểm tra q.points đã đồng bộ đúng 10,00 và giữ nguyên UUID
+    await page.waitForFunction(async id => {
+      const {value} = await (await fetch('/api/kv?key=state')).json();
+      return value.exams.find(e => e.id === id)?.questions[0]?.points === 0.4;
+    }, exam.id);
     const stateAfterSync = await (await fetch(`${base}/api/kv?key=state`)).json();
     const syncedExam = stateAfterSync.value.exams.find((x) => x.id === exam.id);
     assert.equal(syncedExam.matrixConfirmed, false);
@@ -271,8 +275,10 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
 
     // Hoàn tác 1 lần phải trả cả ma trận lẫn điểm các câu về ban đầu
     await page.click('[data-action="undo"]');
-    await page.waitForTimeout(200);
-    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+    await page.waitForFunction(async id => {
+      const {value} = await (await fetch('/api/kv?key=state')).json();
+      return value.exams.find(e => e.id === id)?.questions[0]?.points === 0.25;
+    }, exam.id);
     const stateAfterUndo = await (await fetch(`${base}/api/kv?key=state`)).json();
     const undoneExam = stateAfterUndo.value.exams.find((x) => x.id === exam.id);
     assert.equal(undoneExam.questions[0].points, 0.25);

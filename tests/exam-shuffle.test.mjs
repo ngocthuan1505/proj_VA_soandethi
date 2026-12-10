@@ -801,6 +801,9 @@ test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng 
     await page.goto(`${base}/#workspace`);
     await page.locator('.paper').waitFor({ timeout: 10000 });
 
+    const firstOriginalId = await page.locator('.paper .question').first().getAttribute('data-q');
+    assert.ok(firstOriginalId);
+
     // Mở Chia mã đề trên đề mẫu Địa lí 10
     await page.locator('.menubar [data-menu="tools"]').click();
     await page.locator('.document-menu [data-action="open-variant-studio"]').click();
@@ -842,7 +845,9 @@ test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng 
 
     // 4. Đổi Câu 1 về Đề gốc sang Tự luận -> đóng Chia mã đề -> Mục lục (Cấu trúc tài liệu) và tờ đề phải khớp 100% PHẦN I. TỰ LUẬN + PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN
     await dialog.locator('.vs-tab', { hasText: 'Mã 101' }).click();
-    await dialog.locator('.vs-q-card').first().locator('[data-vs-action="open-q-editor"][data-mode="full"]').click();
+    const firstOriginalCard = dialog.locator(`.vs-q-card[data-vs-card-qid="${firstOriginalId}"]`);
+    await firstOriginalCard.locator('[data-vs-action="open-q-editor"][data-mode="full"]').click();
+    await dialog.locator('.vs-qe-panel [data-vs-qe-field="category"]').selectOption('essay');
     await dialog.locator('.vs-qe-panel input[name="vs-qe-scope"][value="original"]').check();
     await dialog.locator('.vs-qe-panel [data-vs-action="qe-save"]').click();
     await dialog.locator('[data-vs-action="close"]').click();

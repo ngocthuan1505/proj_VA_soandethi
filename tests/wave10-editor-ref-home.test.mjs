@@ -617,7 +617,9 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Nhân bản câu 1 -> xóa independentCheck/answerReview/slotId/cellId và đổi UUID nút richDoc
-    await page.locator('.paper .question .stem-editor .tiptap').first().click();
+    const sourceId = seedExam.questions[0].id;
+    await page.locator(`.paper .question[data-q="${sourceId}"] .stem-editor .tiptap`).click();
+    await page.locator(`.paper .question.selected[data-q="${sourceId}"]`).waitFor();
     await page.locator('.menubar [data-menu="edit"]').click();
     await page.locator('.floating-panel [data-action="duplicate-question"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 3);
@@ -625,11 +627,14 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
       const snapshot = await (await fetch('/api/kv?key=state')).json();
       return snapshot.value.exams.find(x => x.id === 'exam-w10-e2e')?.questions.length === 3;
     });
-    const dupCheck = await page.evaluate(async () => {
+    const originalIds = seedExam.questions.map(q => q.id);
+    const {duplicate: dupCheck, previousId} = await page.evaluate(async ids => {
       const rec = await (await fetch('/api/kv?key=state')).json();
       const ex = rec.value.exams.find((x) => x.id === 'exam-w10-e2e');
-      return ex.questions[1];
-    });
+      const pos = ex.questions.findIndex(q => !ids.includes(q.id));
+      return {duplicate: ex.questions[pos], previousId: ex.questions[pos - 1]?.id};
+    }, originalIds);
+    assert.equal(previousId, sourceId);
     assert.equal(dupCheck.independentCheck, undefined);
     assert.equal(dupCheck.answerReview, undefined);
     assert.equal(dupCheck.slotId, undefined);
