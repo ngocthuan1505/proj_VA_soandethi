@@ -1614,3 +1614,417 @@ html[data-theme="dark"] dialog#dialog .tiny-btn.danger {
     }
   }
 }
+
+/* Quyền đã cấp chỉ chiếm một dòng; mở ra khi cần xem hoặc thu hồi. */
+@media screen {
+  .workspace .chat-compose details.source-permission-bar.is-granted {
+    display:block; margin:0 0 8px; padding:0; min-height:0;
+    border:0; border-radius:8px; border-left:0;
+    background:transparent; box-shadow:none; color:var(--ink-muted);
+  }
+  .workspace .chat-compose details.source-permission-bar.is-granted > summary {
+    display:flex; align-items:center; gap:8px; padding:4px 8px;
+    min-height:28px; border-radius:8px; list-style:none;
+    font:400 12px/20px var(--font-ui); cursor:pointer;
+  }
+  .workspace .chat-compose details.source-permission-bar.is-granted > summary::-webkit-details-marker { display:none; }
+  .workspace .chat-compose details.source-permission-bar.is-granted > summary .source-perm-icon {
+    width:16px; height:16px; flex:0 0 16px;
+  }
+  .workspace .chat-compose .source-perm-chevron {
+    width:6px; height:6px; margin-left:auto; margin-right:4px;
+    border-right:1px solid currentColor; border-bottom:1px solid currentColor;
+    transform:rotate(45deg);
+  }
+  .workspace .chat-compose details[open] .source-perm-chevron { transform:rotate(225deg); }
+  .workspace .chat-compose .source-perm-expanded {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:8px; border-top:1px solid var(--line); font:400 12px/20px var(--font-ui);
+  }
+  .workspace .chat-compose details.source-permission-bar.is-granted > summary:hover {
+    background:var(--bg-hover);
+  }
+  .workspace .chat-compose details.source-permission-bar.is-granted > summary:focus-visible {
+    outline:2px solid var(--brand); outline-offset:2px;
+  }
+}
+
+/* Giữ nhãn điều khiển chat đọc được, kể cả panel hẹp. */
+@media screen {
+  html body .workspace .chat-compose .compose-box .compose-bottom {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 4px;
+  }
+  html body .workspace .chat-compose .compose-box .compose-bottom .prompt-library-trigger {
+    display: inline-flex; align-items: center; justify-content: center;
+    flex: 0 0 auto; width: auto; min-width: max-content; max-width: none;
+    height: 36px; min-height: 36px; padding: 0 8px;
+    font: 500 12px/18px var(--font-ui); white-space: nowrap;
+  }
+  html body .workspace .chat-compose .compose-box .compose-bottom .prompt-library-trigger span {
+    display: inline; font: inherit; overflow: visible; white-space: nowrap;
+  }
+  html body .workspace .chat-compose .compose-box .compose-bottom :is(.chat-time-select, .app-select-trigger[data-select-id="chat-time-preset"]) {
+    flex: 0 0 126px; width: 126px; min-width: 126px; max-width: none;
+    height: 36px; min-height: 36px; padding: 0 20px 0 8px;
+    margin-left: auto; font: 400 12px/18px var(--font-ui);
+  }
+  html body .workspace .assistant.is-processing .compose-box .compose-bottom .prompt-library-trigger { display: none; }
+  @container assistant-panel (max-width: 360px) {
+    html body .workspace .chat-compose .compose-box .compose-bottom { gap: 2px; }
+    html body .workspace .chat-compose .compose-box .compose-bottom .prompt-library-trigger {
+      padding-inline: 4px; font-size: 11px;
+    }
+    html body .workspace .chat-compose .compose-box .compose-bottom :is(.chat-time-select, .app-select-trigger[data-select-id="chat-time-preset"]) {
+      flex-basis: 112px; width: 112px; min-width: 112px;
+      font-size: 11px; padding-left: 5px; padding-right: 16px;
+    }
+  }
+}
+
+@media screen {
+  @container assistant-panel (max-width: 320px) {
+    html body .workspace .chat-compose .compose-box .compose-bottom {
+      display: grid; grid-template-columns: 24px minmax(112px, 1fr) 24px 28px;
+      gap: 4px 2px;
+    }
+    html body .workspace .chat-compose .compose-box .compose-bottom .prompt-library-trigger {
+      grid-column: 1 / -1; grid-row: 1; justify-self: start; padding-inline: 8px;
+    }
+    html body .workspace .chat-compose .compose-box .compose-bottom .compose-lesson-picker { grid-column: 1; grid-row: 2; }
+    html body .workspace .chat-compose .compose-box .compose-bottom :is(.chat-time-select, .app-select-trigger[data-select-id="chat-time-preset"]) {
+      grid-column: 2; grid-row: 2; width: 100%; margin: 0;
+    }
+    html body .workspace .chat-compose .compose-box .compose-bottom .voice-mic-btn { grid-column: 3; grid-row: 2; }
+    html body .workspace .chat-compose .compose-box .compose-bottom :is(#chat-send, .stop-ai-button) { grid-column: 4; grid-row: 2; }
+  }
+}
+
+@media screen {
+  html body .workspace .chat-compose .compose-box .compose-bottom #chat-time-preset {
+    appearance: none; -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23899bb3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position: right 7px center; background-repeat: no-repeat;
+  }
+}
+
+/* Popover chọn kích thước bảng 5x10 & hộp thoại Chèn bảng tùy chỉnh */
+@media screen {
+  html body .floating-panel.table-picker-panel {
+    padding: 0;
+    border-radius: 14px;
+    border: 1px solid #e4e6eb;
+    background: #ffffff;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+    min-width: 0;
+  }
+  html body .floating-panel.table-picker-panel .table-picker {
+    display: flex;
+    flex-direction: column;
+  }
+  html body .floating-panel.table-picker-panel .table-picker-body {
+    padding: 16px 18px 12px;
+  }
+  html body .floating-panel.table-picker-panel .table-grid {
+    display: grid;
+    grid-template-columns: repeat(10, 22px);
+    gap: 6px;
+    padding: 0;
+    margin: 0;
+  }
+  :is(#dialog, .floating-panel.table-picker-panel) .table-grid button:not(.icon):not(.composer-close):not([data-action="close"]) {
+    width: 22px;
+    min-width: 22px;
+    height: 22px;
+    min-height: 22px;
+    padding: 0;
+    margin: 0;
+    border-radius: 2px;
+    border: 1.5px solid #e2e4e9;
+    background: #f4f4f6;
+    box-shadow: none;
+    cursor: pointer;
+    transition: background-color 90ms ease, border-color 90ms ease;
+  }
+  :is(#dialog, .floating-panel.table-picker-panel) .table-grid button.hover-cell:not(.icon):not(.composer-close):not([data-action="close"]) {
+    background: #eaf3ff;
+    border-color: #1a82f7;
+  }
+  html body .floating-panel.table-picker-panel .table-size-label {
+    margin-top: 12px;
+    text-align: center;
+    font: 500 14px/20px var(--font-ui);
+    color: #27272a;
+    user-select: none;
+  }
+  :is(#dialog, .floating-panel.table-picker-panel) button.table-picker-more:not(.icon):not(.composer-close):not([data-action="close"]) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-height: 42px;
+    padding: 10px 18px;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid #eceef2;
+    border-radius: 0;
+    background: transparent;
+    color: #3f3f46;
+    font: 500 13.5px/20px var(--font-ui);
+    box-shadow: none;
+    cursor: pointer;
+  }
+  :is(#dialog, .floating-panel.table-picker-panel) button.table-picker-more:hover:not(:disabled) {
+    background: #f6f7f9;
+    color: #18181b;
+  }
+  html body .floating-panel.table-picker-panel .table-picker-sliders-ico {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    color: #71717a;
+  }
+
+  dialog#dialog:has(#studio-table-form) {
+    width: min(468px, 94vw);
+    border-radius: 16px;
+    border: 1px solid #e5e7eb;
+    background: #ffffff;
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.18);
+  }
+  dialog#dialog:has(#studio-table-form) .modal-head {
+    padding: 20px 22px 8px;
+    border-bottom: 0;
+    background: transparent;
+  }
+  dialog#dialog:has(#studio-table-form) .modal-head h2 {
+    font-size: 17px;
+    font-weight: 600;
+    color: #1f1f1f;
+  }
+  dialog#dialog:has(#studio-table-form) .studio-table-modal-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+  }
+  dialog#dialog:has(#studio-table-form) .studio-table-head-ico {
+    width: 19px;
+    height: 19px;
+    flex: 0 0 19px;
+    color: #2f2f2f;
+  }
+  dialog#dialog:has(#studio-table-form) .modal-head p {
+    margin: 8px 0 0;
+    font-size: 14px;
+    color: #6b7280;
+  }
+  dialog#dialog:has(#studio-table-form) .modal-body {
+    padding: 12px 22px 20px;
+  }
+  dialog#dialog #studio-table-form .studio-table-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  dialog#dialog #studio-table-form .studio-table-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: #374151;
+  }
+  dialog#dialog #studio-table-form .studio-table-field input {
+    height: 42px;
+    min-height: 42px;
+    padding: 0 13px;
+    border-radius: 8px;
+    border: 1px solid #e2e5ea;
+    background: #ffffff;
+    color: #1f2937;
+    font-size: 14.5px;
+    box-shadow: none;
+  }
+  dialog#dialog #studio-table-form .studio-table-field input:focus {
+    border-color: #1a82f7;
+    outline: 2px solid rgba(26, 130, 247, 0.18);
+    outline-offset: 0;
+  }
+  dialog#dialog #studio-table-form label.studio-table-header-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin: 16px 0 0;
+    font-size: 14px;
+    font-weight: 400;
+    color: #2f2f33;
+    cursor: pointer;
+    user-select: none;
+  }
+  dialog#dialog #studio-table-form .studio-table-t-ico {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    color: #3f3f46;
+  }
+  dialog#dialog #studio-table-form .studio-table-header-row input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    margin: 0;
+    accent-color: #1a82f7;
+    cursor: pointer;
+  }
+  dialog#dialog #studio-table-form .modal-foot.studio-table-foot {
+    margin-top: 18px;
+    padding-top: 0;
+    border-top: 0;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+  }
+  dialog#dialog #studio-table-form .modal-foot button.studio-table-cancel {
+    min-height: 38px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #3f3f46;
+    font-size: 14px;
+    font-weight: 500;
+    box-shadow: none;
+  }
+  dialog#dialog #studio-table-form .modal-foot button.studio-table-cancel:hover:not(:disabled) {
+    background: #f4f4f6;
+    color: #18181b;
+  }
+  dialog#dialog #studio-table-form .modal-foot button.studio-table-submit {
+    min-height: 38px;
+    padding: 0 18px;
+    border: 1px solid #2f2d2b;
+    border-radius: 8px;
+    background: #2f2d2b;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: none;
+  }
+  dialog#dialog #studio-table-form .modal-foot button.studio-table-submit:hover:not(:disabled) {
+    background: #1c1b1a;
+    border-color: #1c1b1a;
+  }
+
+  html[data-theme="dark"] body .floating-panel.table-picker-panel {
+    background: var(--bg-elevated);
+    border-color: var(--line-strong);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  }
+  html[data-theme="dark"] :is(#dialog, .floating-panel.table-picker-panel) .table-grid button:not(.icon):not(.composer-close):not([data-action="close"]) {
+    background: rgba(148, 163, 184, 0.1);
+    border-color: rgba(148, 163, 184, 0.25);
+  }
+  html[data-theme="dark"] :is(#dialog, .floating-panel.table-picker-panel) .table-grid button.hover-cell:not(.icon):not(.composer-close):not([data-action="close"]) {
+    background: rgba(59, 130, 246, 0.24);
+    border-color: #60a5fa;
+  }
+  html[data-theme="dark"] body .floating-panel.table-picker-panel .table-size-label {
+    color: var(--ink-strong);
+  }
+  html[data-theme="dark"] :is(#dialog, .floating-panel.table-picker-panel) button.table-picker-more:not(.icon):not(.composer-close):not([data-action="close"]) {
+    border-top-color: var(--line);
+    color: var(--ink);
+  }
+  html[data-theme="dark"] :is(#dialog, .floating-panel.table-picker-panel) button.table-picker-more:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--ink-strong);
+  }
+  html[data-theme="dark"] dialog#dialog:has(#studio-table-form) {
+    background: var(--bg-surface);
+    border-color: var(--line-strong);
+  }
+  html[data-theme="dark"] dialog#dialog:has(#studio-table-form) .modal-head h2,
+  html[data-theme="dark"] dialog#dialog:has(#studio-table-form) .studio-table-head-ico,
+  html[data-theme="dark"] dialog#dialog #studio-table-form label.studio-table-header-row,
+  html[data-theme="dark"] dialog#dialog #studio-table-form .studio-table-t-ico {
+    color: var(--ink-strong);
+  }
+  html[data-theme="dark"] dialog#dialog:has(#studio-table-form) .modal-head p,
+  html[data-theme="dark"] dialog#dialog #studio-table-form .studio-table-field {
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"] dialog#dialog #studio-table-form .studio-table-field input {
+    background: var(--bg-elevated);
+    border-color: var(--line-strong);
+    color: var(--ink-strong);
+  }
+  html[data-theme="dark"] dialog#dialog #studio-table-form .modal-foot button.studio-table-cancel {
+    color: var(--ink);
+  }
+  html[data-theme="dark"] dialog#dialog #studio-table-form .modal-foot button.studio-table-cancel:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--ink-strong);
+  }
+  html[data-theme="dark"] dialog#dialog #studio-table-form .modal-foot button.studio-table-submit {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #ffffff;
+  }
+}
+
+
+/* Nút "In đề" trên thanh đầu trang: viền nhẹ giống "Tạo đề mới". */
+@media screen {
+  header.top .header-actions .header-print-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg-surface);
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-weight: 500;
+  }
+  header.top .header-actions .header-print-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--ink-strong);
+  }
+  header.top .header-actions .header-print-btn .ico {
+    width: 15px;
+    height: 15px;
+  }
+}
+@media screen and (max-width: 600px) {
+  header.top .header-actions .header-print-btn span { display: none; }
+}
+
+/* In trực tiếp từ menu trình duyệt: tờ đề giấy, A. B. C. D. không khoanh tròn. */
+@media print {
+  .paper .option-answer-btn,
+  .paper .option-answer-label {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    margin-top: 0;
+    color: #000000;
+  }
+  .paper .option-answer-btn::after,
+  .paper .option-answer-label::after { content: "."; }
+  .paper .option,
+  body.view-teacher .paper .option.is-correct-option {
+    background: transparent;
+    border-color: transparent;
+  }
+  .paper-ribbon,
+  .apply-pref,
+  .paper-add-actions,
+  .bulk-solution-toolbar,
+  [data-teacher-mode-bar],
+  #exam-print-frame { display: none; }
+  .paper .ProseMirror.is-editor-empty[data-placeholder]::before { content: none; }
+}

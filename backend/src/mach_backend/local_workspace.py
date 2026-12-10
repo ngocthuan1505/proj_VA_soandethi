@@ -81,6 +81,11 @@ from mach_backend.exam_planning import (
     reverse_matrix,
 )
 from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
+from mach_backend.exam_shuffle import (
+    export_answer_key_file,
+    export_custom_variant_pack,
+    shuffle_exam_variants,
+)
 from mach_backend.exam_spec_export import install_extended_exports
 from mach_backend.export_preflight import audit_export_preflight, install_export_preflight
 from mach_backend.gemini_model import GeminiModel, is_vertex_express_key
@@ -3181,6 +3186,46 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     def preview_variant(payload: dict):
         return preview_exam_variant(payload)
 
+    @app.post("/api/variants/shuffle")
+    def variants_shuffle(payload: dict):
+        if not isinstance(payload, dict):
+            raise HTTPException(400, "Dữ liệu trộn đề không hợp lệ.")
+        return shuffle_exam_variants(payload.get("exam"), payload.get("config"))
+
+    @app.post("/api/variants/export-pack")
+    async def variants_export_pack(request: Request):
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise HTTPException(400, "Dữ liệu xuất bộ mã đề không hợp lệ.")
+        exam_payload = payload.get("exam")
+        async with export_slot:
+            result = await asyncio.to_thread(
+                export_custom_variant_pack,
+                payload,
+                directory / "exports",
+                str(request.base_url),
+            )
+        if isinstance(exam_payload, dict) and isinstance(result, dict):
+            _record_exam_export(
+                exam=exam_payload,
+                class_label=str(payload.get("classLabel") or payload.get("class_label") or ""),
+                audience="bundle",
+                fmt="zip",
+                filename=str(result["filename"]),
+                download_url=str(result["url"]),
+                size_bytes=int(result.get("bytes", 0)),
+                is_draft_override=payload.get("allowDraft") is True,
+            )
+        return result
+
+    @app.post("/api/variants/export-answer-key")
+    async def variants_export_answer_key(request: Request):
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise HTTPException(400, "Dữ liệu xuất bảng đáp án không hợp lệ.")
+        async with export_slot:
+            return await asyncio.to_thread(export_answer_key_file, payload, directory / "exports")
+
     @app.post("/api/save-export")
     async def save_export(request: Request):
         payload = await request.json()
@@ -3345,10 +3390,22 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             raise HTTPException(404)
         return FileResponse(target, filename=name if target.suffix != ".html" else None)
 
-    @app.get("/api/kv")
-    def get_value(key: str) -> WorkspaceSnapshot:
+    @app.get("/api/kv", response_model=WorkspaceSnapshot)
+    def get_value(
+        key: str,
+        x_known_revision: str | None = Header(default=None),
+    ) -> WorkspaceSnapshot | JSONResponse:
         if key != "state" and re.fullmatch(r"file:[\w-]+", key) is None:
             raise HTTPException(400, "Khóa không hợp lệ.")
+        if x_known_revision is not None:
+            try:
+                known_rev = int(x_known_revision.strip())
+            except ValueError:
+                known_rev = -1
+            if known_rev >= 0 and hasattr(store, "get_revision"):
+                cur_rev = store.get_revision(key)
+                if cur_rev <= known_rev:
+                    return JSONResponse({"unchanged": True, "revision": cur_rev})
         return WorkspaceSnapshot(**store.get(key))
 
     _MAX_KV_AUDIO_BYTES = 20 * 1024 * 1024

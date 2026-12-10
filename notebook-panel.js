@@ -768,9 +768,7 @@ function openNote(c) {
     if (!targetExam || !targetDoc) { dirty = false; return false; }
     const prevName = String(targetDoc.name ?? '');
     const prevText = String(targetDoc.text ?? '');
-    const prevDocJson = JSON.stringify(targetDoc.noteDoc || noteContentFromText(prevText));
-    const nextDocJson = JSON.stringify(nextDoc);
-    const changed = prevName !== nextName || prevText !== nextText || prevDocJson !== nextDocJson;
+    const changed = prevName !== nextName || prevText !== nextText;
     if (!dirty && !changed) return false;
     dirty = false;
     if (!changed) {
@@ -788,14 +786,18 @@ function openNote(c) {
       d.version = (d.version || 1) + 1;
     };
     if (cur?.id === targetExamId) {
-      c.change('Sửa ghi chú', mutate, { renderPage: false });
+      c.change('Sửa ghi chú', mutate, { renderPage: false, coalesceKey: 'notebook-note', coalesceHistoryState: true });
       syncActivePanel?.();
     } else {
       commitExam(targetExam, 'Sửa ghi chú', mutate);
       c.persist?.()?.catch?.(() => { });
     }
     if (updateStatus) {
-      Promise.resolve(c.persist?.()).then(() => { if (token === saveVersion && shell.isConnected) status.textContent = 'Đã lưu ✓'; }).catch(() => { if (token === saveVersion && shell.isConnected) status.textContent = 'Lưu chưa thành công'; });
+      if (cur?.id === targetExamId) {
+        if (token === saveVersion && shell.isConnected) status.textContent = 'Đã lưu ✓';
+      } else {
+        Promise.resolve(c.persist?.()).then(() => { if (token === saveVersion && shell.isConnected) status.textContent = 'Đã lưu ✓'; }).catch(() => { if (token === saveVersion && shell.isConnected) status.textContent = 'Lưu chưa thành công'; });
+      }
     }
     return true;
   };

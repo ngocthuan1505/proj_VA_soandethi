@@ -7,14 +7,14 @@ import {blank,uid} from '../core.js';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 
-test('Chrome: giải chi tiết mở chat, hiện tiến độ và giữ đề tới khi duyệt', async () => {
+for (const questionType of ['mcq','essay']) test(`Chrome: giải chi tiết ${questionType} mở chat, hiện tiến độ và giữ đề tới khi duyệt`, async () => {
  const data=await fs.mkdtemp(path.join(os.tmpdir(),'examaker-solution-chat-'));
  const {base,stop}=await startWorkspaceServer(data);
  let browser,release;
  const pending=new Promise(resolve=>{release=resolve;});
  try{
   const exam=blank('Toán');exam.aiConsent=true;
-  const q={id:uid(),v:1,type:'mcq',stem:'Giá trị của $1+1$ bằng bao nhiêu?',options:['1','2','3','4'],answer:1,answerKnown:true,points:1,level:0,topic:'Số học',explanation:''};
+  const q={id:uid(),v:1,type:questionType,stem:'Giá trị của $1+1$ bằng bao nhiêu?',options:questionType==='essay'?[]:['1','2','3','4'],answer:questionType==='essay'?null:1,answerKnown:true,points:1,level:0,topic:'Số học',explanation:''};
   exam.questions=[q];
   const saved=await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{version:1,current:exam.id,exams:[exam],prefs:[]}})});
   assert.equal(saved.status,200);
@@ -24,7 +24,7 @@ test('Chrome: giải chi tiết mở chat, hiện tiến độ và giữ đề t
   await page.route('**/api/status',async route=>{const res=await route.fetch();const body=await res.json();await route.fulfill({response:res,json:{...body,aiReadiness:true}});});
   await page.route('**/api/assistant/solution',async route=>{
    await pending;
-   const frames=[['progress',{stage:'generating',message:'Đang giải câu 1.'}],['progress',{stage:'validating',message:'Đang kiểm tra công thức câu 1.'}],['result',{status:'complete',proposal:{questions:[{...q,explanation:'Cộng hai số: $1+1=2$.',solutionSteps:['Cộng $1+1=2$.','Chọn đáp án B.']}]}}]];
+   const frames=[['progress',{stage:'generating',message:'Đang giải câu 1.'}],['progress',{stage:'validating',message:'Đang kiểm tra công thức câu 1.'}],['result',{status:'complete',proposal:{questions:[{...q,explanation:'Cộng hai số: $1+1=2$.',solutionSteps:['Cộng $1+1=2$.',questionType==='essay'?'Kết luận tổng bằng $2$.':'Chọn đáp án B.']}]}}]];
    await route.fulfill({contentType:'text/event-stream',body:frames.map(([type,data])=>`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`).join('')});
   });
   await page.goto(base+'/#workspace');

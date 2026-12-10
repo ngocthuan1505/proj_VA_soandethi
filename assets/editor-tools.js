@@ -47,6 +47,7 @@ function mountDocumentControls(context) {
     const paint = () => {
         const page = $('.document-page'), barRect = bar.getBoundingClientRect(); if (!page || !ruler.isConnected) return;
         const rect = page.getBoundingClientRect(); if (page.offsetWidth <= 0 || rect.width <= 0) return;
+        needsHorizontalSync = Boolean(scroll && scroll.scrollWidth > scroll.clientWidth + 1);
         const scale = rect.width / page.offsetWidth, style = getComputedStyle(page), left = parseFloat(style.paddingLeft), right = parseFloat(style.paddingRight), content = page.offsetWidth - left - right;
         ruler.style.width = rect.width + 'px'; ruler.style.left = (rect.left - barRect.left - bar.clientLeft) + 'px'; ruler.style.marginLeft = '0px'; const isSidebarOpen = !workspace.classList.contains('outline-collapsed') && innerWidth > 1270; const toggle = bar.querySelector('.document-outline-toggle'); if (toggle) { toggle.hidden = isSidebarOpen; if (!isSidebarOpen) { const gutter = rect.left - barRect.left; toggle.style.left = (barRect.left + (gutter >= 72 ? 12 : 6)) + 'px'; toggle.style.top = (gutter >= 72 ? barRect.top : gutter >= 42 ? barRect.top + 1 : barRect.bottom + 6) + 'px'; } }
         ruler.querySelector('.ruler-ticks')?.remove(); const ticks = document.createElement('div'); ticks.className = 'ruler-ticks';
@@ -69,11 +70,18 @@ function mountDocumentControls(context) {
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(paint); };
     const observer = new ResizeObserver(schedule); observer.observe(bar); if ($('.paper')) observer.observe($('.paper'));
     const mutations = new MutationObserver(schedule); if ($('.paper')) mutations.observe($('.paper'), { attributes: true, attributeFilter: ['style', 'class'] }); mutations.observe(workspace, { attributes: true, attributeFilter: ['class'] });
-    const scroll = $('.paper-scroll'); let oldLeft = scroll?.scrollLeft;
-    const onScroll = () => { if (scroll.scrollLeft !== oldLeft) { oldLeft = scroll.scrollLeft; schedule(); } };
+    const scroll = $('.paper-scroll'); let oldLeft = scroll?.scrollLeft, scrollFrame = 0, needsHorizontalSync = true;
+    const onScroll = () => {
+        if (!needsHorizontalSync || scrollFrame) return;
+        scrollFrame = requestAnimationFrame(() => {
+            scrollFrame = 0;
+            const left = scroll.scrollLeft;
+            if (left !== oldLeft) { oldLeft = left; schedule(); }
+        });
+    };
     scroll?.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('editor-format-state', schedule); window.addEventListener('resize', schedule, { passive: true });
-    disposeDocumentControls = () => { cancelAnimationFrame(frame); observer.disconnect(); mutations.disconnect(); document.removeEventListener('editor-format-state', schedule); window.removeEventListener('resize', schedule); scroll?.removeEventListener('scroll', onScroll); };
+    disposeDocumentControls = () => { cancelAnimationFrame(frame); cancelAnimationFrame(scrollFrame); observer.disconnect(); mutations.disconnect(); document.removeEventListener('editor-format-state', schedule); window.removeEventListener('resize', schedule); scroll?.removeEventListener('scroll', onScroll); };
     schedule();
 }
 function showSpacing(anchor, context) {

@@ -16,7 +16,344 @@ const paragraphStyles={indentLeft:'margin-left',indentRight:'margin-right',first
 const ParagraphLayout=Node.create({name:'paragraphLayout',addGlobalAttributes(){return [{types:['paragraph','heading'],attributes:Object.fromEntries(Object.entries(paragraphStyles).map(([key,css])=>[key,{default:key==='widowControl'?true:key==='lineHeight'?null:0,parseHTML:el=>{const v=el.style.getPropertyValue(css);return key==='lineHeight'?Number.parseFloat(v)||null:['keepNext','keepLines'].includes(key)?v==='avoid':key==='breakBefore'?v==='page':key==='widowControl'?v!=='1':Number.parseFloat(v)||0;},renderHTML:attrs=>{const value=attrs[key];if(value==null)return {};const v=['keepNext','keepLines'].includes(key)?(value?'avoid':'auto'):key==='breakBefore'?(value?'page':'auto'):key==='widowControl'?(value?'2':'1'):key==='lineHeight'?String(value):String(Number(value)||0)+'px';return {style:css+':'+v};}}]))}];}});
 export function currentParagraphLayout(){if(!focused||focused.isDestroyed)return {};return focused.getAttributes(focused.isActive('heading')?'heading':'paragraph');}
 const InlineMath=Node.create({name:'mathInline',group:'inline',inline:true,atom:true,addAttributes(){return {latex:{default:''},display:{default:false},id:{default:null}};},parseHTML(){return [{tag:'span[data-math-latex]',getAttrs:n=>({latex:n.dataset.mathLatex,display:n.dataset.display==='true',id:n.dataset.blockId})}];},renderHTML({node}){return ['span',{'data-math-latex':node.attrs.latex,'data-display':String(node.attrs.display),'data-block-id':node.attrs.id},'$'+node.attrs.latex+'$'];},addNodeView(){return ({node,getPos,editor})=>{const dom=document.createElement('span');const paint=n=>{dom.className='math-atom '+(n.attrs.display?'math-display':'');dom.contentEditable='false';dom.tabIndex=0;dom.setAttribute('role','button');dom.setAttribute('aria-label','Sửa công thức '+n.attrs.latex);Object.assign(dom.dataset,{action:'math-inline-edit',latex:n.attrs.latex,display:String(n.attrs.display),id:editor.options.element.dataset.richId,editorKey:editor.options.element.dataset.editorKey});try{dom.innerHTML=katex.renderToString(canonicalMathLatex(n.attrs.latex),{throwOnError:true,trust:false,displayMode:n.attrs.display});}catch{dom.textContent=n.attrs.latex;}};paint(node);dom.addEventListener('mousedown',()=>{dom.dataset.pos=String(getPos());});dom.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();dom.dataset.pos=String(getPos());ctx.act('math-inline-edit',dom);}});return {dom,update(n){if(n.type.name!=='mathInline')return false;paint(n);return true;}};}}});
-const ID_NODE_TYPES=['paragraph','heading','table','mathInline'];
+const SAFE_EDITOR_IMAGE_RE=/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_EDITOR_IMAGE_BYTES=3e6;
+function sanitizeEditorImageSrc(value){
+ const s=String(value??'').trim().replace(/\s+/g,'');
+ return SAFE_EDITOR_IMAGE_RE.test(s)?s:'';
+}
+function normalizeImageAlign(value){
+ return ['left','center','right'].includes(value)?value:'center';
+}
+function normalizeImageWidth(value){
+ if(value==null||value==='')return null;
+ const n=Math.round(Number(value));
+ return Number.isFinite(n)&&n>=80?Math.min(680,n):null;
+}
+export function docHasImage(node){
+ if(!node||typeof node!=='object')return false;
+ if(node.type==='image')return true;
+ return Array.isArray(node.content)&&node.content.some(docHasImage);
+}
+function countImageNodes(node){
+ if(!node||typeof node!=='object')return 0;
+ let n=node.type==='image'?1:0;
+ if(Array.isArray(node.content))for(const c of node.content)n+=countImageNodes(c);
+ return n;
+}
+export function readImageFileAsDataUrl(file){
+ if(!file)return Promise.reject(Error('Chưa chọn tệp hình ảnh.'));
+ const mime=String(file.type||'').toLowerCase();
+ const nameOk=/\.(?:png|jpe?g|webp)$/i.test(String(file.name||''));
+ if(mime&&!['image/png','image/jpeg','image/jpg','image/webp'].includes(mime)){
+  return Promise.reject(Error('Chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP.'));
+ }
+ if(!mime&&!nameOk){
+  return Promise.reject(Error('Chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP.'));
+ }
+ if(file.size>MAX_EDITOR_IMAGE_BYTES){
+  return Promise.reject(Error('Hình tối đa 3 MB. Hãy nén nhẹ hoặc cắt gọn trước khi chèn.'));
+ }
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onerror=()=>reject(Error('Không đọc được tệp hình ảnh.'));
+  reader.onload=()=>{
+   const raw=String(reader.result||'').replace(/^data:image\/jpg;/i,'data:image/jpeg;');
+   const clean=sanitizeEditorImageSrc(raw);
+   if(!clean)return reject(Error('Định dạng ảnh chưa được hỗ trợ (dùng PNG, JPEG hoặc WebP).'));
+   resolve(clean);
+  };
+  reader.readAsDataURL(file);
+ });
+}
+function canMoveImageInDoc(doc,pos,dir){
+ if(!Number.isInteger(pos)||pos<0||pos>doc.content.size)return false;
+ const $pos=doc.resolve(pos);
+ const idx=$pos.index();
+ return dir<0?idx>0:idx<$pos.parent.childCount-1;
+}
+function moveImageInEditor(editor,pos,dir){
+ if(!editor||editor.isDestroyed||!editor.isEditable)return false;
+ const {state}=editor;
+ const node=state.doc.nodeAt(pos);
+ if(!node||node.type.name!=='image')return false;
+ const $pos=state.doc.resolve(pos);
+ const parent=$pos.parent,idx=$pos.index();
+ const targetIdx=idx+dir;
+ if(targetIdx<0||targetIdx>=parent.childCount)return false;
+ const sib=parent.child(targetIdx);
+ const Fragment=state.doc.content.constructor;
+ const from=dir<0?pos-sib.nodeSize:pos;
+ const to=dir<0?pos+node.nodeSize:pos+node.nodeSize+sib.nodeSize;
+ const pair=dir<0?[node,sib]:[sib,node];
+ const tr=state.tr.replaceWith(from,to,Fragment.fromArray(pair));
+ const nextPos=dir<0?from:from+sib.nodeSize;
+ editor.view.dispatch(tr);
+ try{editor.commands.setNodeSelection(nextPos);}catch{}
+ focused=editor;saveCursor(editor);flush(editor);schedulePages();
+ return true;
+}
+function deleteImageNodeInEditor(editor,pos,node){
+ const {doc,schema}=editor.state;
+ const $pos=doc.resolve(pos);
+ const tr=$pos.parent.childCount===1&&schema.nodes.paragraph
+  ?editor.state.tr.replaceWith(pos,pos+node.nodeSize,schema.nodes.paragraph.create())
+  :editor.state.tr.delete(pos,pos+node.nodeSize);
+ editor.view.dispatch(tr);
+}
+
+const RichImage=Node.create({
+ name:'image',
+ group:'block',
+ atom:true,
+ draggable:true,
+ selectable:true,
+ addAttributes(){
+  return {
+   src:{default:''},
+   alt:{default:''},
+   width:{default:null,parseHTML:el=>normalizeImageWidth(el.dataset?.width??el.getAttribute?.('data-width')??el.style?.width?.replace?.('px','')),renderHTML:a=>a.width?{'data-width':String(a.width)}:{}},
+   align:{default:'center',parseHTML:el=>normalizeImageAlign(el.dataset?.align??el.getAttribute?.('data-align')),renderHTML:a=>({'data-align':normalizeImageAlign(a.align)})},
+   id:{default:null},
+  };
+ },
+ parseHTML(){
+  return [
+   {
+    tag:'figure[data-rich-image]',
+    getAttrs:el=>{
+     const img=el.querySelector?.('img');
+     const src=sanitizeEditorImageSrc(el.dataset?.src||img?.getAttribute?.('src')||'');
+     if(!src)return false;
+     const cap=el.dataset?.alt??el.querySelector?.('figcaption')?.textContent??img?.getAttribute?.('alt')??'';
+     return {
+      src,
+      alt:String(cap||'').trim(),
+      width:normalizeImageWidth(el.dataset?.width||img?.style?.width?.replace?.('px','')),
+      align:normalizeImageAlign(el.dataset?.align),
+      id:el.dataset?.blockId||null,
+     };
+    },
+   },
+   {
+    tag:'img[src]',
+    getAttrs:el=>{
+     const src=sanitizeEditorImageSrc(el.getAttribute?.('src')||'');
+     if(!src)return false;
+     return {
+      src,
+      alt:String(el.getAttribute?.('alt')||'').trim(),
+      width:normalizeImageWidth(el.dataset?.width||el.style?.width?.replace?.('px','')),
+      align:normalizeImageAlign(el.dataset?.align),
+      id:el.dataset?.blockId||null,
+     };
+    },
+   },
+  ];
+ },
+ renderHTML({node}){
+  const align=normalizeImageAlign(node.attrs.align);
+  const w=normalizeImageWidth(node.attrs.width);
+  const alt=String(node.attrs.alt||'').trim();
+  return [
+   'figure',
+   {
+    'data-rich-image':'true',
+    'data-src':node.attrs.src,
+    'data-align':align,
+    ...(w?{'data-width':String(w)}:{}),
+    ...(alt?{'data-alt':alt}:{}),
+    ...(node.attrs.id?{'data-block-id':node.attrs.id}:{}),
+    class:'rich-doc-figure is-align-'+align,
+   },
+   ['img',{src:node.attrs.src,alt:alt||'Hình câu hỏi',...(w?{style:'width:'+w+'px;max-width:100%;height:auto'}:{})}],
+  ];
+ },
+ addNodeView(){
+  return ({node,getPos,editor})=>{
+   let curNode=node;
+   const dom=document.createElement('figure');
+   dom.contentEditable='false';
+   dom.draggable=true;
+   dom.dataset.richImage='true';
+
+   const toolbar=document.createElement('div');
+   toolbar.className='rich-image-toolbar';
+   toolbar.setAttribute('role','toolbar');
+   toolbar.setAttribute('aria-label','Công cụ chỉnh hình ảnh');
+   toolbar.innerHTML=`
+    <button type="button" class="ri-btn" data-ri-act="move-up" title="Đưa hình lên trên">Lên</button>
+    <button type="button" class="ri-btn" data-ri-act="move-down" title="Đưa hình xuống dưới">Xuống</button>
+    <span class="ri-sep" aria-hidden="true"></span>
+    <button type="button" class="ri-btn" data-ri-act="align" data-val="left" title="Căn trái">Trái</button>
+    <button type="button" class="ri-btn" data-ri-act="align" data-val="center" title="Căn giữa">Giữa</button>
+    <button type="button" class="ri-btn" data-ri-act="align" data-val="right" title="Căn phải">Phải</button>
+    <span class="ri-sep" aria-hidden="true"></span>
+    <button type="button" class="ri-btn" data-ri-act="edit" title="Chỉnh kích thước, chú thích, thay ảnh hoặc chuyển sang câu khác">Sửa / Chuyển</button>
+    <button type="button" class="ri-btn is-danger" data-ri-act="delete" title="Xóa hình">Xóa</button>
+   `;
+
+   const frame=document.createElement('div');
+   frame.className='rich-image-frame';
+   const img=document.createElement('img');
+   img.draggable=false;
+   const handle=document.createElement('span');
+   handle.className='rich-image-handle';
+   handle.title='Kéo để đổi kích thước ảnh';
+   const badge=document.createElement('span');
+   badge.className='rich-image-size-badge';
+   badge.hidden=true;
+   frame.append(img,handle,badge);
+
+   const captionEl=document.createElement('figcaption');
+   captionEl.className='rich-image-caption';
+   captionEl.title='Bấm để sửa chú thích hoặc thuộc tính ảnh';
+
+   dom.append(toolbar,frame,captionEl);
+
+   const syncMoveButtons=()=>{
+    const pos=typeof getPos==='function'?getPos():null;
+    const upBtn=toolbar.querySelector('[data-ri-act="move-up"]');
+    const downBtn=toolbar.querySelector('[data-ri-act="move-down"]');
+    if(upBtn)upBtn.disabled=!canMoveImageInDoc(editor.state.doc,pos,-1);
+    if(downBtn)downBtn.disabled=!canMoveImageInDoc(editor.state.doc,pos,1);
+   };
+
+   const paint=n=>{
+    curNode=n;
+    const align=normalizeImageAlign(n.attrs.align);
+    const w=normalizeImageWidth(n.attrs.width);
+    const alt=String(n.attrs.alt||'').trim();
+    dom.className='rich-image-node is-align-'+align+(dom.classList.contains('is-selected')?' is-selected':'');
+    dom.dataset.align=align;
+    dom.dataset.width=w?String(w):'';
+    dom.dataset.editorKey=editor.options.element.dataset.editorKey||'';
+    dom.dataset.id=editor.options.element.dataset.richId||'';
+    img.src=n.attrs.src||'';
+    img.alt=alt||'Hình câu hỏi';
+    frame.style.width=w?`${w}px`:'';
+    captionEl.textContent=alt;
+    captionEl.hidden=!alt;
+    toolbar.querySelectorAll('[data-ri-act="align"]').forEach(b=>{
+     const active=b.dataset.val===align;
+     b.classList.toggle('is-active',active);
+     b.setAttribute('aria-pressed',String(active));
+    });
+    syncMoveButtons();
+   };
+
+   toolbar.addEventListener('pointerdown',ev=>ev.stopPropagation());
+   toolbar.addEventListener('click',ev=>{
+    const btn=ev.target?.closest?.('[data-ri-act]');
+    if(!btn||btn.disabled)return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if(!editor.isEditable)return;
+    const pos=typeof getPos==='function'?getPos():null;
+    if(!Number.isInteger(pos))return;
+    const act=btn.dataset.riAct;
+    if(act==='move-up')moveImageInEditor(editor,pos,-1);
+    else if(act==='move-down')moveImageInEditor(editor,pos,1);
+    else if(act==='align'){
+     const align=normalizeImageAlign(btn.dataset.val);
+     editor.view.dispatch(editor.state.tr.setNodeMarkup(pos,undefined,{...curNode.attrs,align}));
+     focused=editor;saveCursor(editor);flush(editor);schedulePages();
+    }else if(act==='delete'){
+     deleteImageNodeInEditor(editor,pos,curNode);
+     focused=editor;saveCursor(editor);flush(editor);schedulePages();
+    }else if(act==='edit'){
+     dom.dataset.pos=String(pos);
+     ctx?.act?.('rich-image-edit',dom);
+    }
+   });
+
+   captionEl.addEventListener('click',ev=>{
+    if(!editor.isEditable)return;
+    ev.stopPropagation();
+    const pos=typeof getPos==='function'?getPos():null;
+    if(!Number.isInteger(pos))return;
+    dom.dataset.pos=String(pos);
+    ctx?.act?.('rich-image-edit',dom);
+   });
+
+   dom.addEventListener('dblclick',ev=>{
+    if(!editor.isEditable||ev.target.closest?.('.rich-image-toolbar,.rich-image-handle'))return;
+    ev.stopPropagation();
+    const pos=typeof getPos==='function'?getPos():null;
+    if(!Number.isInteger(pos))return;
+    dom.dataset.pos=String(pos);
+    ctx?.act?.('rich-image-edit',dom);
+   });
+   frame.addEventListener('click',ev=>{
+    if(!editor.isEditable||ev.target.closest?.('.rich-image-handle'))return;
+    const pos=typeof getPos==='function'?getPos():null;
+    if(Number.isInteger(pos)){
+     try{editor.commands.setNodeSelection(pos);}catch{}
+    }
+   });
+
+   handle.addEventListener('pointerdown',ev=>{
+    if(!editor.isEditable||ev.button!==0)return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const startX=ev.clientX;
+    const startW=Math.max(80,Math.round(frame.getBoundingClientRect().width||img.getBoundingClientRect().width||320));
+    const maxW=Math.min(680,Math.max(160,Math.round((dom.parentElement?.clientWidth||640)-8)));
+    const align=normalizeImageAlign(curNode.attrs.align);
+    const mult=align==='center'?2:align==='right'?-1:1;
+    let latestW=startW;
+    dom.classList.add('is-resizing');
+    badge.hidden=false;
+    badge.textContent=`${latestW} px`;
+    try{handle.setPointerCapture(ev.pointerId);}catch{}
+
+    const onMove=mEv=>{
+     latestW=Math.max(80,Math.min(maxW,Math.round(startW+(mEv.clientX-startX)*mult)));
+     frame.style.width=`${latestW}px`;
+     badge.textContent=`${latestW} px`;
+    };
+    const onEnd=()=>{
+     handle.removeEventListener('pointermove',onMove);
+     handle.removeEventListener('pointerup',onEnd);
+     handle.removeEventListener('pointercancel',onEnd);
+     dom.classList.remove('is-resizing');
+     badge.hidden=true;
+     const pos=typeof getPos==='function'?getPos():null;
+     if(Number.isInteger(pos)&&latestW!==normalizeImageWidth(curNode.attrs.width)){
+      editor.view.dispatch(editor.state.tr.setNodeMarkup(pos,undefined,{...curNode.attrs,width:latestW}));
+      focused=editor;saveCursor(editor);flush(editor);schedulePages();
+     }
+    };
+    handle.addEventListener('pointermove',onMove);
+    handle.addEventListener('pointerup',onEnd);
+    handle.addEventListener('pointercancel',onEnd);
+   });
+
+   paint(node);
+   return {
+    dom,
+    update(n){
+     if(n.type.name!=='image')return false;
+     paint(n);
+     return true;
+    },
+    selectNode(){
+     dom.classList.add('is-selected');
+     syncMoveButtons();
+    },
+    deselectNode(){
+     dom.classList.remove('is-selected');
+    },
+    stopEvent(ev){
+     if(ev.type==='dragstart'||ev.type==='dragover'||ev.type==='drop')return false;
+     return Boolean(ev.target?.closest?.('.rich-image-toolbar,.rich-image-handle,.rich-image-caption'));
+    },
+    ignoreMutation(){return true;},
+   };
+  };
+ },
+});
+const ID_NODE_TYPES=['paragraph','heading','table','mathInline','image'];
 function assignIds(doc){
  const copy=structuredClone(doc),seen=new Set();
  function walk(node){
@@ -95,8 +432,9 @@ function solutionStepsText(q,fallback=''){
  if(steps.length)return steps.join('\n');
  return Array.isArray(q?.solutionSteps)&&q.solutionSteps.length?q.solutionSteps.join('\n'):fallback||q?.explanation||'';
 }
-function notationRichDocument(node){
- if(node.type==='codeBlock')return structuredClone(node);
+export function notationRichDocument(node){
+ if(!node||typeof node!=='object')return node;
+ if(node.type==='codeBlock'||node.type==='image')return structuredClone(node);
  if(node.type==='mathInline')return {...node,attrs:{...node.attrs,latex:canonicalMathLatex(node.attrs.latex)}};
  if(['paragraph','heading'].includes(node.type)&&(node.content||[]).every(n=>['text','mathInline','hardBreak'].includes(n.type))){
   const texts=(node.content||[]).filter(n=>n.type==='text'),marks=texts[0]?.marks||[];
@@ -158,7 +496,7 @@ function flush(editor){if(!editor)return;const key=editor.options?.element?.data
   if(key)timers.set(key,setTimeout(()=>flush(editor),550));
   return;
  }
- const d=descriptor(editor);if(!d?.holder)return;const {q,field,index,holder}=d,doc=readEditorDoc(editor),text=richPlain(doc);dirty.delete(editor);if(JSON.stringify(cleanRichDoc(d.doc))===JSON.stringify(doc)&&d.value===text)return;const changed=d.value!==text;ctx.change('Sửa '+({stem:'đề bài',explanation:'lời giải',rubric:'bước chấm',option:'phương án'}[field]||'nội dung')+' '+(ctx.exam().questions.indexOf(q)+1),()=>{applyRichFieldDoc(q,field,index,holder,doc);if(changed){if(field==='stem'&&q.rule&&!q.rule.startsWith('math-')){q.dataLinked=true;q.rule=null;}touch(q);check(ctx.exam(),q);}},{renderPage:false,coalesceKey:q.id+':'+field+':'+index});if(changed&&(focused===editor||ctx.getSelected?.()===q.id))capture(editor);else ctx.refreshInline();if(changed&&field==='stem')ctx.onManualChange?.(q);document.dispatchEvent(new CustomEvent('editor-content-changed',{detail:{id:q.id,field}}));}
+ const d=descriptor(editor);if(!d?.holder)return;const {q,field,index,holder}=d,doc=readEditorDoc(editor),text=richPlain(doc);dirty.delete(editor);if(JSON.stringify(cleanRichDoc(d.doc))===JSON.stringify(doc)&&d.value===text)return;const changed=d.value!==text,imagesChanged=countImageNodes(d.doc)!==countImageNodes(doc);ctx.change('Sửa '+({stem:'đề bài',explanation:'lời giải',rubric:'bước chấm',option:'phương án'}[field]||'nội dung')+' '+(ctx.exam().questions.indexOf(q)+1),()=>{applyRichFieldDoc(q,field,index,holder,doc);if(changed||imagesChanged){if(changed&&field==='stem'&&q.rule&&!q.rule.startsWith('math-')){q.dataLinked=true;q.rule=null;}touch(q);check(ctx.exam(),q);}},{renderPage:false,coalesceKey:q.id+':'+field+':'+index});if((changed||imagesChanged)&&(focused===editor||ctx.getSelected?.()===q.id))capture(editor);else ctx.refreshInline();if(changed&&field==='stem')ctx.onManualChange?.(q);document.dispatchEvent(new CustomEvent('editor-content-changed',{detail:{id:q.id,field}}));}
 export function hasPendingEditorChanges(){
  return [...editors.values()].some(editor=>dirty.has(editor)&&!editor.isDestroyed&&editor.options.element.isConnected);
 }
@@ -205,6 +543,7 @@ function isRichEditorEmpty(ed){
  if(ed.isEmpty)return true;
  const doc=ed.getJSON();
  if(richPlain(doc).trim())return false;
+ if(docHasImage(doc))return false;
  return !(doc?.content||[]).some(n=>n.type==='table'||n.type==='codeBlock'||(n.content||[]).some(c=>c.type==='mathInline'));
 }
 function syncEditorPlaceholderState(ed,container){
@@ -213,7 +552,7 @@ function syncEditorPlaceholderState(ed,container){
  container.classList.toggle('is-editor-empty',empty);
  ed.view?.dom?.classList?.toggle('is-editor-empty',empty);
 }
-function createEditor(container){if(container.dataset.editorMounted)return editors.get(container.dataset.editorKey)||null;container.dataset.editorMounted='true';const key=container.dataset.editorKey,q=ctx.qget(container.dataset.richId),field=container.dataset.richField||'stem',index=Number(container.dataset.richIndex)||0;if(!q)return null;let text=field==='solutionSteps'?solutionStepsText(q,container.dataset.initialText):field==='rubric'?q.rubric[index]?.text:field==='option'?q.options[index]:q[field];let saved=field==='rubric'?q.rubric[index]?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc'];const content=saved&&richMatchesText(saved,text)?saved:field==='stem'&&q.runs?.length?{type:'doc',content:[{type:'paragraph',content:q.runs.filter(r=>r.text).map(r=>({type:'text',text:r.text,marks:[...(r.bold?[{type:'bold'}]:[]),...(r.italic?[{type:'italic'}]:[]),...(r.underline?[{type:'underline'}]:[]),...(r.color?[{type:'textStyle',attrs:{color:r.color}}]:[]),...(r.highlight?[{type:'highlight',attrs:{color:r.highlight}}]:[])]}))}]}:textToRich(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text);container.innerHTML='';container.classList.remove('rich-pending');const placeholder=container.dataset.placeholder||'';const editor=new Editor({element:container,editable:!document.querySelector('.paper.ai-writing'),extensions:[ParagraphLayout,StarterKit.configure({undoRedo:{depth:100,newGroupDelay:400},link:{openOnClick:false}}),StyledText,Color,Highlight.configure({multicolor:true}),TextAlign.configure({types:['paragraph','heading']}),Table.configure({resizable:false}),TableRow,TableHeader,TableCell,UniqueID.configure({types:ID_NODE_TYPES,generateID:uid}),InlineMath],content:assignIds(notationRichDocument(content)),editorProps:{attributes:{'aria-label':container.getAttribute('aria-label'),...(placeholder?{'data-placeholder':placeholder}:{})},handleKeyDown(view,event){if(event.isComposing||view.composing)return false;if((event.ctrlKey||event.metaKey)&&!event.altKey){const k=event.key.toLowerCase();if(k==='z'||k==='y'){event.stopPropagation();event.preventDefault();if(k==='y'||(k==='z'&&event.shiftKey)){const applied=localUserEdited.has(editor)&&Boolean(editor.commands.redo?.());if(!applied&&ctx?.exam?.()?.redo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('redo');}}else{const applied=localUserEdited.has(editor)&&Boolean(editor.commands.undo?.());if(!applied&&ctx?.exam?.()?.undo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('undo');}}return true;}}if(handlePaperFlowKeyDown(view,event,editor))return true;return false;}},onFocus(){if(documentSelection)clearDocumentSelection();focused=editor;saveCursor(editor);ctx.setSelected(q.id);paintToolbar(editor);capture(editor);syncEditorPlaceholderState(editor,container);},onSelectionUpdate(){if(bulkFormatting)return;saveCursor(editor);if(!editor.state.selection.empty)capture(editor);else paintToolbar(editor);},onUpdate({transaction}){syncEditorPlaceholderState(editor,container);if(bulkFormatting)return;if(!transaction.docChanged||transaction.getMeta('addToHistory')===false||transaction.getMeta('__uniqueIDTransaction'))return;localUserEdited.add(editor);dirty.add(editor);document.querySelectorAll('[data-action="undo"]').forEach(button=>button.disabled=false);focused=editor;saveCursor(editor);clearTimeout(timers.get(key));document.querySelectorAll('[data-save-status]').forEach(n=>n.textContent='Đang lưu…');timers.set(key,setTimeout(()=>flush(editor),550));},onBlur(){saveCursor(editor);syncEditorPlaceholderState(editor,container);flush(editor);}});richSchema=editor.schema;editors.set(key,editor);syncEditorPlaceholderState(editor,container);return editor;}
+function createEditor(container){if(container.dataset.editorMounted)return editors.get(container.dataset.editorKey)||null;container.dataset.editorMounted='true';const key=container.dataset.editorKey,q=ctx.qget(container.dataset.richId),field=container.dataset.richField||'stem',index=Number(container.dataset.richIndex)||0;if(!q)return null;let text=field==='solutionSteps'?solutionStepsText(q,container.dataset.initialText):field==='rubric'?q.rubric[index]?.text:field==='option'?q.options[index]:q[field];let saved=field==='rubric'?q.rubric[index]?.richDoc:field==='option'?q.optionDocs?.[index]:q[field==='stem'?'richDoc':field+'Doc'];const content=saved&&richMatchesText(saved,text)?saved:field==='stem'&&q.runs?.length?{type:'doc',content:[{type:'paragraph',content:q.runs.filter(r=>r.text).map(r=>({type:'text',text:r.text,marks:[...(r.bold?[{type:'bold'}]:[]),...(r.italic?[{type:'italic'}]:[]),...(r.underline?[{type:'underline'}]:[]),...(r.color?[{type:'textStyle',attrs:{color:r.color}}]:[]),...(r.highlight?[{type:'highlight',attrs:{color:r.highlight}}]:[])]}))}]}:textToRich(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text);container.innerHTML='';container.classList.remove('rich-pending');const placeholder=container.dataset.placeholder||'';const editor=new Editor({element:container,editable:!document.querySelector('.paper.ai-writing'),extensions:[ParagraphLayout,StarterKit.configure({undoRedo:{depth:100,newGroupDelay:400},link:{openOnClick:false}}),StyledText,Color,Highlight.configure({multicolor:true}),TextAlign.configure({types:['paragraph','heading']}),Table.configure({resizable:false}),TableRow,TableHeader,TableCell,UniqueID.configure({types:ID_NODE_TYPES,generateID:uid}),InlineMath,RichImage],content:assignIds(notationRichDocument(content)),editorProps:{attributes:{'aria-label':container.getAttribute('aria-label'),...(placeholder?{'data-placeholder':placeholder}:{})},handlePaste(view,event){if(!editor.isEditable)return false;const items=Array.from(event.clipboardData?.items||[]);const imgItem=items.find(it=>it.kind==='file'&&/^image\/(?:png|jpe?g|webp)$/i.test(it.type||''));if(!imgItem)return false;const file=imgItem.getAsFile?.();if(!file)return false;event.preventDefault();readImageFileAsDataUrl(file).then(src=>{if(editor.isDestroyed)return;const node={type:'image',attrs:{id:uid(),src,alt:'',align:'center',width:null}};editor.chain().focus().insertContent(node).run();focused=editor;saveCursor(editor);flush(editor);schedulePages();ctx?.toast?.('Đã dán hình ảnh vào vị trí con trỏ.');}).catch(err=>ctx?.toast?.(err?.message||'Chưa dán được hình ảnh.'));return true;},handleDrop(view,event,_slice,moved){if(moved||!editor.isEditable)return false;const files=Array.from(event.dataTransfer?.files||[]);const imgFile=files.find(f=>/^image\/(?:png|jpe?g|webp)$/i.test(f.type||'')||/\.(?:png|jpe?g|webp)$/i.test(f.name||''));if(!imgFile)return false;event.preventDefault();const hit=view.posAtCoords({left:event.clientX,top:event.clientY});readImageFileAsDataUrl(imgFile).then(src=>{if(editor.isDestroyed)return;const node={type:'image',attrs:{id:uid(),src,alt:'',align:'center',width:null}};const chain=editor.chain().focus();if(hit&&Number.isInteger(hit.pos))chain.setTextSelection(hit.pos);chain.insertContent(node).run();focused=editor;saveCursor(editor);flush(editor);schedulePages();ctx?.toast?.('Đã thả hình ảnh vào đúng vị trí.');}).catch(err=>ctx?.toast?.(err?.message||'Chưa thả được hình ảnh.'));return true;},handleKeyDown(view,event){if(event.isComposing||view.composing)return false;if(event.key==='Enter'&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&view.state.selection?.node?.type?.name==='image'){event.preventDefault();const afterPos=view.state.selection.to;editor.chain().focus().insertContentAt(afterPos,{type:'paragraph',attrs:{id:uid()}}).setTextSelection(afterPos+1).run();return true;}if((event.ctrlKey||event.metaKey)&&!event.altKey){const k=event.key.toLowerCase();if(k==='z'||k==='y'){event.stopPropagation();event.preventDefault();if(k==='y'||(k==='z'&&event.shiftKey)){const applied=localUserEdited.has(editor)&&Boolean(editor.commands.redo?.());if(!applied&&ctx?.exam?.()?.redo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('redo');}}else{const applied=localUserEdited.has(editor)&&Boolean(editor.commands.undo?.());if(!applied&&ctx?.exam?.()?.undo?.length){dirty.delete(editor);clearTimers();void ctx.act?.('undo');}}return true;}}if(handlePaperFlowKeyDown(view,event,editor))return true;return false;}},onFocus(){if(documentSelection)clearDocumentSelection();focused=editor;saveCursor(editor);ctx.setSelected(q.id);paintToolbar(editor);capture(editor);syncEditorPlaceholderState(editor,container);},onSelectionUpdate(){if(bulkFormatting)return;saveCursor(editor);if(!editor.state.selection.empty)capture(editor);else paintToolbar(editor);},onUpdate({transaction}){syncEditorPlaceholderState(editor,container);if(bulkFormatting)return;if(!transaction.docChanged||transaction.getMeta('addToHistory')===false||transaction.getMeta('__uniqueIDTransaction'))return;localUserEdited.add(editor);dirty.add(editor);document.querySelectorAll('[data-action="undo"]').forEach(button=>button.disabled=false);focused=editor;saveCursor(editor);clearTimeout(timers.get(key));document.querySelectorAll('[data-save-status]').forEach(n=>n.textContent='Đang lưu…');timers.set(key,setTimeout(()=>flush(editor),550));},onBlur(){saveCursor(editor);syncEditorPlaceholderState(editor,container);flush(editor);}});richSchema=editor.schema;editors.set(key,editor);syncEditorPlaceholderState(editor,container);return editor;}
 function mountPendingAtPointer(container, event){
  if(container.dataset.editorMounted||event.button!==0)return;
  createEditor(container);
@@ -234,31 +573,7 @@ export function pendingRichPreviewHTML(q,field,index,text=''){
  if(field==='stem'&&Array.isArray(q.runs)&&q.runs.length&&q.runs.map(r=>r.text).join('')===text)return runsHTML(q.runs);
  return richTextHTML(['explanation','rubric','solutionSteps'].includes(field)?explanationMathText(text):text||'');
 }
-let idleMountHandle=0;
-function cancelIdleMount(){
- if(!idleMountHandle)return;
- if(typeof cancelIdleCallback==='function')cancelIdleCallback(idleMountHandle);
- else clearTimeout(idleMountHandle);
- idleMountHandle=0;
-}
-function scheduleIdleStems(queue){
- cancelIdleMount();
- if(!queue.length)return;
- const step=deadline=>{
-  idleMountHandle=0;
-  let mounted=0;
-  while(queue.length&&mounted<2&&(!deadline||deadline.timeRemaining()>6)){
-   const node=queue.shift();
-   if(!node?.isConnected||node.dataset.editorMounted)continue;
-   observer?.unobserve?.(node);
-   createEditor(node);
-   mounted++;
-  }
-  if(queue.length)scheduleIdleStems(queue);
- };
- idleMountHandle=typeof requestIdleCallback==='function'?requestIdleCallback(step,{timeout:350}):setTimeout(()=>step(null),32);
-}
-export function mountEditor(context){documentSelection=false;ctx=context;cancelIdleMount();initPaperFlow({ctx,editors,createEditor,flush,clearTimers,dirty,richPlain,textToRich,assignIds,touch,check,schedulePagesImmediate:()=>schedulePages()});for(const [key,editor]of editors)if(!editor.options.element.isConnected){editor.destroy();editors.delete(key);}observer?.disconnect();observer=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);createEditor(e.target);}},{root:document.querySelector('.paper-scroll'),rootMargin:'450px'});const selectedId=ctx?.getSelected?.()||null;let stemCount=0;const deferredStems=[];document.querySelectorAll('textarea.stem,textarea.rich-field').forEach(textarea=>{const q=ctx.qget(textarea.dataset.id);if(!q)return;const container=document.createElement('div'),field=textarea.dataset.richField||'stem',index=textarea.dataset.richIndex||'0';const eagerStem=field==='stem'&&(stemCount<4||q.id===selectedId);if(field==='stem')stemCount++;container.className=field==='stem'?(eagerStem?'stem-editor':'stem-editor rich-pending'):'rich-field-editor rich-pending';const ph=textarea.getAttribute('placeholder')||textarea.dataset.placeholder||'';Object.assign(container.dataset,{richId:q.id,richField:field,richIndex:index,editorKey:field==='stem'?q.id:q.id+':'+field+':'+index,...(field==='solutionSteps'?{initialText:textarea.value}:{}),...(ph?{placeholder:ph}:{})});container.setAttribute('role','textbox');container.setAttribute('aria-label',textarea.getAttribute('aria-label'));container.setAttribute('aria-multiline','true');container.innerHTML=pendingRichPreviewHTML(q,field,Number(index),textarea.value||'');textarea.replaceWith(container);if(eagerStem)createEditor(container);else{observer.observe(container);container.addEventListener('pointerdown',event=>mountPendingAtPointer(container,event));if(field==='stem')deferredStems.push(container);}});if(deferredStems.length)scheduleIdleStems(deferredStems);}
+export function mountEditor(context){documentSelection=false;ctx=context;initPaperFlow({ctx,editors,createEditor,flush,clearTimers,dirty,richPlain,textToRich,assignIds,touch,check,schedulePagesImmediate:()=>schedulePages()});for(const [key,editor]of editors)if(!editor.options.element.isConnected){editor.destroy();editors.delete(key);}observer?.disconnect();observer=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);createEditor(e.target);}},{root:document.querySelector('.paper-scroll'),rootMargin:'450px'});const selectedId=ctx?.getSelected?.()||null;let stemCount=0;document.querySelectorAll('textarea.stem,textarea.rich-field').forEach(textarea=>{const q=ctx.qget(textarea.dataset.id);if(!q)return;const container=document.createElement('div'),field=textarea.dataset.richField||'stem',index=textarea.dataset.richIndex||'0';const eagerStem=field==='stem'&&(stemCount<4||q.id===selectedId);if(field==='stem')stemCount++;container.className=field==='stem'?(eagerStem?'stem-editor':'stem-editor rich-pending'):'rich-field-editor rich-pending';const ph=textarea.getAttribute('placeholder')||textarea.dataset.placeholder||'';Object.assign(container.dataset,{richId:q.id,richField:field,richIndex:index,editorKey:field==='stem'?q.id:q.id+':'+field+':'+index,...(field==='solutionSteps'?{initialText:textarea.value}:{}),...(ph?{placeholder:ph}:{})});container.setAttribute('role','textbox');container.setAttribute('aria-label',textarea.getAttribute('aria-label'));container.setAttribute('aria-multiline','true');container.innerHTML=pendingRichPreviewHTML(q,field,Number(index),textarea.value||'');textarea.replaceWith(container);if(eagerStem)createEditor(container);else{observer.observe(container);container.addEventListener('pointerdown',event=>mountPendingAtPointer(container,event));}});}
 export function openRichEditorField(qid,field='explanation'){
  if(!qid||typeof document==='undefined')return false;
  const node=document.querySelector(`.paper [data-rich-id="${CSS.escape(String(qid))}"][data-rich-field="${CSS.escape(String(field))}"]`);
@@ -290,7 +605,7 @@ export function placeEditorCursorAtPoint(editorKey,clientX,clientY){
 }
 export function initEditor(context){ctx=context;initPaperFlow({ctx,editors,createEditor,flush,clearTimers,dirty,richPlain,textToRich,assignIds,touch,check,schedulePagesImmediate:()=>schedulePages()});document.addEventListener('mousedown',event=>{if(event.target.closest('[data-action="format"]'))event.preventDefault();});}
 export function currentEditorKey(){return focused&&!focused.isDestroyed?focused.options.element.dataset.editorKey:null;}
-export function format(command,value=null){if(documentSelection&&formatWholeDocument(command,value))return;const editor=focused&&!focused.isDestroyed&&focused.options.element.isConnected?focused:editors.get(ctx.getSelected());if(!editor)return ctx.toast('Chọn chữ trong nội dung cần định dạng.');const chain=command==='paragraphLayout'?editor.chain():editor.chain().focus();if(command==='bold')chain.toggleBold().run();else if(command==='italic')chain.toggleItalic().run();else if(command==='underline')chain.toggleUnderline().run();else if(command==='foreColor')chain.setColor(value).run();else if(command==='hiliteColor')chain.setHighlight({color:value}).run();else if(command==='fontFamily')chain.setMark('textStyle',{fontFamily:value}).run();else if(command==='fontSize')chain.setMark('textStyle',{fontSize:value+'pt'}).run();else if(command==='paragraphLayout'){chain.updateAttributes('paragraph',value).updateAttributes('heading',value).run();}else if(command==='indent'||command==='outdent'){const type=editor.isActive('heading')?'heading':'paragraph',attrs=editor.getAttributes(type);chain.updateAttributes(type,{indentLeft:Math.max(0,Math.min(240,(Number(attrs.indentLeft)||0)+(command==='indent'?24:-24)))}).run();}else if(command==='heading')chain.toggleHeading({level:Number(value)||2}).run();else if(command==='normal')chain.setParagraph().run();else if(['left','right','center','justify'].includes(command))chain.setTextAlign(command).run();else if(command==='bulletList')chain.toggleBulletList().run();else if(command==='orderedList')chain.toggleOrderedList().run();else if(command==='insertTable')chain.insertTable({rows:value?.rows||3,cols:value?.cols||3,withHeaderRow:true}).run();else if(command==='link')chain.extendMarkRange('link').setLink({href:value}).run();else if(command==='paragraph')chain.insertContent({type:'paragraph'}).run();else if(command==='horizontalRule')chain.setHorizontalRule().run();else if(command==='clear')chain.unsetAllMarks().clearNodes().run();paintToolbar(editor);flush(editor);}
+export function format(command,value=null){if(documentSelection&&formatWholeDocument(command,value))return;let editor=command==='insertTable'&&value?.editorKey?editors.get(value.editorKey):null;if(!editor||editor.isDestroyed||!editor.options?.element?.isConnected){editor=focused&&!focused.isDestroyed&&focused.options.element.isConnected?focused:editors.get(ctx.getSelected());}if((!editor||editor.isDestroyed)&&command==='insertTable'&&typeof document!=='undefined'){const fallbackKey=value?.editorKey||ctx.getSelected()||ctx.exam?.()?.questions?.[0]?.id;const pendingNode=fallbackKey?document.querySelector(`.paper [data-editor-key="${CSS.escape(String(fallbackKey))}"]`):null;if(pendingNode){observer?.unobserve?.(pendingNode);editor=createEditor(pendingNode)||editors.get(fallbackKey);}}if(!editor)return ctx.toast('Chọn chữ trong nội dung cần định dạng.');const chain=command==='paragraphLayout'?editor.chain():editor.chain().focus();if(command==='bold')chain.toggleBold().run();else if(command==='italic')chain.toggleItalic().run();else if(command==='underline')chain.toggleUnderline().run();else if(command==='foreColor')chain.setColor(value).run();else if(command==='hiliteColor')chain.setHighlight({color:value}).run();else if(command==='fontFamily')chain.setMark('textStyle',{fontFamily:value}).run();else if(command==='fontSize')chain.setMark('textStyle',{fontSize:value+'pt'}).run();else if(command==='paragraphLayout'){chain.updateAttributes('paragraph',value).updateAttributes('heading',value).run();}else if(command==='indent'||command==='outdent'){const type=editor.isActive('heading')?'heading':'paragraph',attrs=editor.getAttributes(type);chain.updateAttributes(type,{indentLeft:Math.max(0,Math.min(240,(Number(attrs.indentLeft)||0)+(command==='indent'?24:-24)))}).run();}else if(command==='heading')chain.toggleHeading({level:Number(value)||2}).run();else if(command==='normal')chain.setParagraph().run();else if(['left','right','center','justify'].includes(command))chain.setTextAlign(command).run();else if(command==='bulletList')chain.toggleBulletList().run();else if(command==='orderedList')chain.toggleOrderedList().run();else if(command==='insertTable'){const targetKey=editor.options?.element?.dataset?.editorKey||'';const range=value?.cursor?resolveInsertRange(editor,targetKey,value.cursor):null;const tblOpts={rows:Math.max(1,Math.min(50,Math.trunc(Number(value?.rows)||3))),cols:Math.max(1,Math.min(20,Math.trunc(Number(value?.cols)||3))),withHeaderRow:value?.withHeaderRow!==false};if(range)chain.setTextSelection(range).insertTable(tblOpts).run();else chain.insertTable(tblOpts).run();}else if(command==='link')chain.extendMarkRange('link').setLink({href:value}).run();else if(command==='paragraph')chain.insertContent({type:'paragraph'}).run();else if(command==='horizontalRule')chain.setHorizontalRule().run();else if(command==='clear')chain.unsetAllMarks().clearNodes().run();paintToolbar(editor);flush(editor);}
 function resolveInsertRange(editor,targetKey,cursor=null){
  const docSize=editor.state.doc.content.size;
  const maxPos=Math.max(1,docSize-1);
@@ -321,9 +636,120 @@ export function selectedTypography(command,value){if(documentSelection){format(c
 
 export function scopeForFormula(key,latex,position){const editor=editors.get(key),d=editor&&!editor.isDestroyed&&editor.options.element.isConnected&&descriptor(editor);if(!d)return null;flush(editor);const doc=editor.state.doc,matches=[],canon=canonicalMathLatex(latex);doc.descendants((n,pos)=>{if(n.type.name==='mathInline'&&(n.attrs.latex===latex||canonicalMathLatex(n.attrs.latex)===canon))matches.push({node:n,pos});});const match=position!==undefined?matches.find(m=>m.pos===Number(position)):matches.length===1?matches[0]:null;if(!match)return null;const range=richSelection(doc.toJSON(),match.pos,match.pos+match.node.nodeSize);if(!range)return null;const field=d.field==='option'?'options':d.field;return {id:d.q.id,version:d.q.v,field,...(['rubric','options'].includes(field)?{index:d.index}:{}),...range,origin:'selection',wholeField:false,blockId:d.q.blockIds[field]};}
 function retainUnchangedRichNodes(original,result){const originals=new Map();const index=n=>{if(n.attrs?.id)originals.set(n.attrs.id,n);for(const child of n.content||[])index(child);};index(original);const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!==null).map(k=>[k,canonical(value[k])])):value;const normalized=n=>JSON.stringify(canonical(n));const walk=n=>{const prior=n.attrs?.id&&originals.get(n.attrs.id);if(prior&&normalized(prior)===normalized(n))return structuredClone(prior);if(n.content)n.content=n.content.map(walk);return n;};return walk(result);}
-export function reconcileEditorRich(doc,before,after){if(!doc||documentPlain(doc)!==before||!richSchema)return null;if(before===after)return structuredClone(doc);const pm=richSchema.nodeFromJSON(doc),projection=richPositionMap(doc);let start=0;while(start<before.length&&start<after.length&&before[start]===after[start])start++;let tail=0;while(tail<before.length-start&&tail<after.length-start&&before[before.length-1-tail]===after[after.length-1-tail])tail++;let end=before.length-tail;for(const u of projection.units)if(u.type==='mathInline'){if(start>u.start&&start<u.end)start=u.start;if(end>u.start&&end<u.end)end=u.end;}const offsetPosition=(offset,endPoint)=>{const exact=projection.units.filter(u=>offset>=u.start&&offset<=u.end&&u.type==='text');if(exact.length){const u=endPoint?exact.at(-1):exact[0];return u.from+offset-u.start;}const unit=projection.units.find(u=>offset===(endPoint?u.end:u.start));if(unit)return endPoint?unit.to:unit.from;const entries=projection.offsets.map((value,pos)=>({value,pos})).filter(x=>x.value===offset);return entries.length?(endPoint?entries[0]:entries.at(-1)).pos:null;};const from=offsetPosition(start,false),to=offsetPosition(end,true);if(from===null||to===null)throw Error('Chọn riêng một đoạn văn hoặc một ô bảng để giữ định dạng khi sửa.');const replacement=after.slice(start,after.length-(before.length-end));const Slice=pm.slice(0,0).constructor,Fragment=pm.content.constructor;const $from=pm.resolve(from),$to=pm.resolve(to);if($from.parent.type.name==='codeBlock'&&$from.parent===$to.parent){try{const slice=new Slice(Fragment.fromArray(replacement?[richSchema.text(replacement)]:[]),0,0),result=pm.replace(from,to,slice).toJSON();if(documentPlain(result)!==after)throw Error('Projection mismatch');return retainUnchangedRichNodes(doc,result);}catch{throw Error('Không thể giữ cấu trúc bảng/đoạn với thay đổi này. Chọn một ô hoặc đoạn nhỏ hơn để sửa.');}}const marks=$from.marks(),fragment=textToRich(replacement);for(const p of fragment.content)for(const n of p.content||[])if(n.type==='text')n.marks=marks.map(m=>m.toJSON());const content=richSchema.nodeFromJSON(fragment);try{const multiline=replacement.includes('\n'),slice=multiline?new Slice(content.content,1,1):new Slice(Fragment.fromArray(content.firstChild?.content.content||[]),0,0),result=pm.replace(from,to,slice).toJSON();if(documentPlain(result)!==after)throw Error('Projection mismatch');return retainUnchangedRichNodes(doc,result);}catch{throw Error('Không thể giữ cấu trúc bảng/đoạn với thay đổi này. Chọn một ô hoặc đoạn nhỏ hơn để sửa.');}}
+export function reconcileEditorRich(doc,before,after){if(!doc||documentPlain(doc)!==before||!richSchema)return null;if(before===after)return structuredClone(doc);const beforeImageCount=countImageNodes(doc);const pm=richSchema.nodeFromJSON(doc),projection=richPositionMap(doc);let start=0;while(start<before.length&&start<after.length&&before[start]===after[start])start++;let tail=0;while(tail<before.length-start&&tail<after.length-start&&before[before.length-1-tail]===after[after.length-1-tail])tail++;let end=before.length-tail;for(const u of projection.units)if(u.type==='mathInline'){if(start>u.start&&start<u.end)start=u.start;if(end>u.start&&end<u.end)end=u.end;}const offsetPosition=(offset,endPoint)=>{const exact=projection.units.filter(u=>offset>=u.start&&offset<=u.end&&u.type==='text');if(exact.length){const u=endPoint?exact.at(-1):exact[0];return u.from+offset-u.start;}const unit=projection.units.find(u=>offset===(endPoint?u.end:u.start));if(unit)return endPoint?unit.to:unit.from;const entries=projection.offsets.map((value,pos)=>({value,pos})).filter(x=>x.value===offset);return entries.length?(endPoint?entries[0]:entries.at(-1)).pos:null;};const from=offsetPosition(start,false),to=offsetPosition(end,true);if(from===null||to===null)throw Error('Chọn riêng một đoạn văn hoặc một ô bảng để giữ định dạng khi sửa.');const replacement=after.slice(start,after.length-(before.length-end));const Slice=pm.slice(0,0).constructor,Fragment=pm.content.constructor;const $from=pm.resolve(from),$to=pm.resolve(to);if($from.parent.type.name==='codeBlock'&&$from.parent===$to.parent){try{const slice=new Slice(Fragment.fromArray(replacement?[richSchema.text(replacement)]:[]),0,0),result=pm.replace(from,to,slice).toJSON();if(documentPlain(result)!==after)throw Error('Projection mismatch');return retainUnchangedRichNodes(doc,result);}catch{throw Error('Không thể giữ cấu trúc bảng/đoạn với thay đổi này. Chọn một ô hoặc đoạn nhỏ hơn để sửa.');}}const marks=$from.marks(),fragment=textToRich(replacement);for(const p of fragment.content)for(const n of p.content||[])if(n.type==='text')n.marks=marks.map(m=>m.toJSON());const content=richSchema.nodeFromJSON(fragment);try{const multiline=replacement.includes('\n'),slice=multiline?new Slice(content.content,1,1):new Slice(Fragment.fromArray(content.firstChild?.content.content||[]),0,0),result=pm.replace(from,to,slice).toJSON();if(beforeImageCount>0&&countImageNodes(result)<beforeImageCount)throw Error('IMAGE_LOST');if(documentPlain(result)!==after)throw Error('Projection mismatch');return retainUnchangedRichNodes(doc,result);}catch(err){if(err?.message==='IMAGE_LOST')throw Error('Chọn đoạn văn riêng phía trên hoặc dưới hình ảnh để giữ nguyên hình khi sửa chữ.');throw Error('Không thể giữ cấu trúc bảng/đoạn với thay đổi này. Chọn một ô hoặc đoạn nhỏ hơn để sửa.');}}
 
 export function insertRichContent(qid,content,key=null,cursor=null){const actualKey=cursor?.key||key||currentEditorKey()||qid;const editor=editors.get(actualKey)||editors.get(key||currentEditorKey()||qid);if(!editor||editor.isDestroyed)throw Error('Chọn lại vị trí cần chèn trên trang.');const editorKey=editor.options.element.dataset.editorKey;const range=resolveInsertRange(editor,editorKey,cursor);const payload=content&&!Array.isArray(content)&&content.type==='mathInline'?smartInlineMathPayload(editor.state.doc,range.from,range.to,content):content;editor.chain().focus().setTextSelection(range).insertContent(payload).run();focused=editor;saveCursor(editor);flush(editor);}
+
+function ensureMountedEditor(editorKey){
+ if(!editorKey)return null;
+ let editor=editors.get(editorKey);
+ if(editor&&!editor.isDestroyed&&editor.options?.element?.isConnected)return editor;
+ if(typeof document!=='undefined'){
+  const node=document.querySelector(`.paper [data-editor-key="${CSS.escape(String(editorKey))}"]`);
+  if(node){
+   observer?.unobserve?.(node);
+   editor=createEditor(node)||editors.get(editorKey);
+   if(editor&&!editor.isDestroyed)return editor;
+  }
+ }
+ return null;
+}
+
+export function insertRichImage(qid,rawAttrs,key=null,cursor=null){
+ const src=sanitizeEditorImageSrc(rawAttrs?.src??rawAttrs?.data);
+ if(!src)throw Error('Dữ liệu hình ảnh chưa hợp lệ (hỗ trợ PNG, JPEG, WebP).');
+ const attrs={
+  id:rawAttrs?.id||uid(),
+  src,
+  alt:String(rawAttrs?.alt??rawAttrs?.caption??'').trim(),
+  width:normalizeImageWidth(rawAttrs?.width),
+  align:normalizeImageAlign(rawAttrs?.align),
+ };
+ const preferredKey=cursor?.key||key||currentEditorKey()||qid;
+ let editor=ensureMountedEditor(preferredKey)||ensureMountedEditor(qid);
+ if(editor&&!editor.isDestroyed&&editor.isEditable){
+  const editorKey=editor.options.element.dataset.editorKey;
+  const range=resolveInsertRange(editor,editorKey,cursor);
+  const field=editor.options.element.dataset.richField||'stem';
+  const atEnd=range.to>=editor.state.doc.content.size-1;
+  const payload=(field==='stem'||field==='explanation')&&atEnd
+   ?[{type:'image',attrs},{type:'paragraph',attrs:{id:uid()}}]
+   :{type:'image',attrs};
+  editor.chain().focus().setTextSelection(range).insertContent(payload).run();
+  focused=editor;saveCursor(editor);flush(editor);schedulePages();
+  return true;
+ }
+ const q=ctx?.qget?.(qid);
+ if(!q)throw Error('Chọn một câu trên trang để chèn hình.');
+ ctx.change('Chèn hình vào câu',()=>{
+  const base=q.richDoc&&richMatchesText(q.richDoc,q.stem||'')?structuredClone(q.richDoc):textToRich(q.stem||'');
+  base.content=[...(base.content||[]),{type:'image',attrs},{type:'paragraph',attrs:{id:uid()}}];
+  applyRichFieldDoc(q,'stem',0,q,base);
+  touch(q);check(ctx.exam(),q);
+ });
+ return true;
+}
+
+export function getRichImageInfo(editorKey,pos){
+ const editor=ensureMountedEditor(editorKey);
+ if(!editor||editor.isDestroyed)return null;
+ const at=Number(pos),node=editor.state.doc.nodeAt(at);
+ if(!node||node.type.name!=='image')return null;
+ const d=descriptor(editor);
+ if(!d)return null;
+ return {editorKey,pos:at,qid:d.q.id,field:d.field,index:d.index,attrs:{...node.attrs}};
+}
+
+export function updateRichImage(editorKey,pos,nextAttrs,remove=false){
+ const editor=ensureMountedEditor(editorKey);
+ if(!editor||editor.isDestroyed)throw Error('Chọn lại hình ảnh sau khi trang thay đổi.');
+ const at=Number(pos),node=editor.state.doc.nodeAt(at);
+ if(!node||node.type.name!=='image')throw Error('Vị trí hình ảnh đã đổi. Hãy bấm lại vào hình.');
+ if(remove){
+  deleteImageNodeInEditor(editor,at,node);
+ }else{
+  const merged={
+   ...node.attrs,
+   ...(nextAttrs?.src!==undefined?{src:sanitizeEditorImageSrc(nextAttrs.src)||node.attrs.src}:{}),
+   ...(nextAttrs?.alt!==undefined?{alt:String(nextAttrs.alt||'').trim()}:{}),
+   ...(nextAttrs?.width!==undefined?{width:normalizeImageWidth(nextAttrs.width)}:{}),
+   ...(nextAttrs?.align!==undefined?{align:normalizeImageAlign(nextAttrs.align)}:{}),
+  };
+  editor.view.dispatch(editor.state.tr.setNodeMarkup(at,undefined,merged));
+ }
+ focused=editor;saveCursor(editor);flush(editor);schedulePages();
+ return true;
+}
+
+export function moveRichImageAcrossFields(sourceKey,pos,targetQid,targetField='stem',targetIndex=0){
+ const srcEditor=ensureMountedEditor(sourceKey);
+ if(!srcEditor||srcEditor.isDestroyed)throw Error('Không tìm thấy hình ảnh nguồn để chuyển.');
+ const at=Number(pos),node=srcEditor.state.doc.nodeAt(at);
+ if(!node||node.type.name!=='image')throw Error('Vị trí hình ảnh đã thay đổi. Hãy mở lại hình.');
+ const srcDesc=descriptor(srcEditor);
+ const targetQ=ctx?.qget?.(targetQid);
+ if(!srcDesc||!targetQ)throw Error('Không tìm thấy câu hỏi đích để chuyển hình.');
+ const targetIdx=Number(targetIndex)||0;
+ if(srcDesc.q.id===targetQ.id&&srcDesc.field===targetField&&srcDesc.index===targetIdx)return false;
+ const imgNode={type:'image',attrs:{...node.attrs,id:uid()}};
+ const srcTr=srcEditor.state.tr.delete(at,at+node.nodeSize);
+ const nextSrcDoc=cleanRichDoc(srcTr.doc.toJSON());
+
+ ctx.change('Chuyển hình ảnh sang vị trí khác',e=>{
+  applyRichFieldDoc(srcDesc.q,srcDesc.field,srcDesc.index,srcDesc.holder,nextSrcDoc);
+  touch(srcDesc.q);check(e,srcDesc.q);
+
+  const holder=targetField==='rubric'?targetQ.rubric?.[targetIdx]:targetQ;
+  if(!holder)throw Error('Mục đích đến chưa tồn tại.');
+  const curText=targetField==='rubric'?holder.text:targetField==='option'?targetQ.options?.[targetIdx]:targetQ[targetField];
+  const curDoc=targetField==='rubric'?holder.richDoc:targetField==='option'?targetQ.optionDocs?.[targetIdx]:targetQ[targetField==='stem'?'richDoc':targetField+'Doc'];
+  const base=curDoc&&richMatchesText(curDoc,curText||'')?structuredClone(curDoc):textToRich(curText||'');
+  base.content=[...(base.content||[]),imgNode,...(targetField==='stem'||targetField==='explanation'?[{type:'paragraph',attrs:{id:uid()}}]:[])];
+  applyRichFieldDoc(targetQ,targetField,targetIdx,holder,base);
+  touch(targetQ);check(e,targetQ);
+ });
+ return true;
+}
 
 function selectWholePaper(){
  const paper=document.querySelector('.paper');if(!paper||!flushEditor())return;

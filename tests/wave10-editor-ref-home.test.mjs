@@ -601,7 +601,10 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
     assert.ok(updatedRubricText.includes('0.4'));
 
     // Kiểm tra Giải lại & đối chiếu chỉ hiển thị trang 2 trong vùng khóa trang
-    await page.locator('#q-22222222-2222-4222-8222-222222222222 [data-action="select"]').click();
+    if (await page.locator('.workspace.chat-hidden').count()) {
+      await page.locator('header.top [data-action="toggle-ai"]').first().click();
+    }
+    await page.locator('#q-22222222-2222-4222-8222-222222222222 .q-label').click();
     await page.locator('aside.assistant [data-action="ai-check"]').first().click();
     await page.locator('#dialog[open] #question-check-form').waitFor({state: 'visible'});
     const checkLabels = await page.evaluate(() =>
@@ -614,7 +617,8 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Nhân bản câu 1 -> xóa independentCheck/answerReview/slotId/cellId và đổi UUID nút richDoc
-    await page.locator('#q-22222222-2222-4222-8222-222222222222 [data-action="duplicate-question"]').click();
+    await page.locator('.menubar [data-menu="edit"]').click();
+    await page.locator('.floating-panel [data-action="duplicate-question"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 3);
     const dupCheck = await page.evaluate(async () => {
       const rec = await (await fetch('/api/kv?key=state')).json();

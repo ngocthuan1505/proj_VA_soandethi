@@ -39,7 +39,10 @@ export function renderRichDocument(doc){
    if(!src)return '';
    const alt=String(n.attrs?.alt??n.attrs?.caption??'').trim();
    const title=String(n.attrs?.title??'').trim();
-   return '<img src="'+esc(src)+'" alt="'+esc(alt)+'"'+(title?' title="'+esc(title)+'"':'')+'>';
+   const imgAlign=['left','center','right'].includes(n.attrs?.align)?n.attrs.align:'center';
+   const rawW=Number(n.attrs?.width);
+   const wStyle=Number.isFinite(rawW)&&rawW>=80?' style="width:'+Math.min(680,Math.round(rawW))+'px;max-width:100%;height:auto"':'';
+   return '<figure class="rich-doc-figure is-align-'+imgAlign+'"><img src="'+esc(src)+'" alt="'+esc(alt||'Hình câu hỏi')+'"'+(title?' title="'+esc(title)+'"':'')+wStyle+'>'+(alt?'<figcaption>'+esc(alt)+'</figcaption>':'')+'</figure>';
   }
   if(n.type==='hardBreak')return '<br>';
   if(n.type==='horizontalRule')return '<hr>';

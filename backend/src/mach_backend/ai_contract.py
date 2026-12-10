@@ -157,7 +157,11 @@ def validate_sources(job: AIJob) -> None:
     if not job.ownerId.strip():
         raise AIError("invalid_request", "Yêu cầu thiếu chủ sở hữu đề.")
     if sum(len(source.text) for source in job.sources) > 50000:
-        raise AIError("source_limit", "Mỗi lượt dùng tối đa 50.000 ký tự nguồn.")
+        raise AIError(
+            "source_limit",
+            "Nguồn đã chọn vượt 50.000 ký tự. Chọn ít trang hơn và sinh theo từng phần; "
+            "chưa gửi nguồn cho AI, không tự cắt bỏ nội dung.",
+        )
     for source in job.sources:
         if source.ownerId != job.ownerId:
             raise AIError("forbidden_source", "Nguồn nằm ngoài phạm vi được phép dùng.")

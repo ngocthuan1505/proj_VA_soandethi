@@ -48,6 +48,10 @@ def mixed():
             "options": ["Lan", "Nam", "Cô Loan", "Hà"] if slot.type in {"mcq", "truefalse"} else [],
             "answer": ["2", "1010", "Mai", ""][i],
             "explanation": "Lời giải giả lập có căn cứ.",
+            "solutionSteps": [
+                "Đọc thông tin Mai báo cô Loan về cửa sổ hỏng.",
+                "Đối chiếu nhân vật và sự việc để kết luận theo yêu cầu câu hỏi.",
+            ],
             "rubric": [{"text": "Bước giải giả lập.", "pointsQ4": 10}],
             "evidenceIds": [0],
         }

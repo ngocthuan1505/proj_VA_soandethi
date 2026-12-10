@@ -114,6 +114,7 @@ class TextbookSearchRequest(BaseModel):
     bookId: str = Field(min_length=1, max_length=160)
     query: str = Field(default="", max_length=500)
     chapter: str = Field(default="", max_length=200)
+    chapters: list[str] = Field(default_factory=list, max_length=100)
     pageStart: int | None = Field(default=None, ge=1, le=MAX_FULL_BOOK_PAGES)
     pageEnd: int | None = Field(default=None, ge=1, le=MAX_FULL_BOOK_PAGES)
     limit: int = Field(default=12, ge=1, le=60)
@@ -662,6 +663,9 @@ def search_textbook_chunks(
 
     where = ["c.book_id = ?"]
     params: list[Any] = [request.bookId]
+    if request.chapters:
+        where.append("c.chapter IN (" + ",".join("?" for _ in request.chapters) + ")")
+        params.extend(request.chapters)
     if request.excludeFrontMatter:
         where.append("c.is_front_matter = 0")
     if request.chapter.strip():

@@ -769,6 +769,75 @@ function ensureHomeStyles() {
     @media(max-width:760px){.home-demo-paper{height:455px;padding:22px 24px}.home-demo-paper-head{font-size:12px}.home-demo-paper-head b{font-size:12px}.home-demo-options{grid-template-columns:1fr 1fr;font-size:13px;gap:5px 10px}.home-demo-question{font-size:14px}#home-prompt-form.home-floating-composer{width:92%;padding:12px;margin-top:-70px}.home-prompt-chips{margin-left:8%}.home-prompt-bar button{min-height:33px}}
     @media(prefers-reduced-motion:reduce){.home-demo-question,.home-demo-paper,.home-demo-chat,.home-demo-skeleton{transition:none}.home-demo-caret,.home-demo-bubble,.home-demo-skeleton i{animation:none}}
   `;
+
+  style.textContent += `
+    /* Bố cục phần tiếp tục bàn soạn; giữ bảng màu và token theme hiện tại. */
+    .home-view .home-recent-section { margin-top:24px; }
+    .home-view .home-recent-section .home-section-head { align-items:center; gap:16px; margin-bottom:28px; }
+    .home-view :is(.home-recent-section,.home-bento-row) .home-section-head h2 { font-size:28px; line-height:1.3; font-weight:500; }
+    .home-view :is(.home-recent-section,.home-bento-row) .home-section-head p { margin:8px 0 0; font-size:14px; line-height:1.6; }
+    .home-view .home-recent-section .home-section-head > button { display:inline-flex; align-items:center; gap:12px; background:transparent; border:0; box-shadow:none; font-size:14px; font-weight:400; }
+    .home-view :is(.home-recent-bottom,.home-section-head,.home-sample-link) svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+    .home-view .home-recent-grid { gap:24px; }
+    .home-view .home-recent-card { min-height:224px; padding:28px; gap:24px; align-items:stretch; border-radius:14px; box-shadow:none; transition:border-color 160ms ease,background-color 160ms ease; }
+    .home-view .home-recent-card:first-child { border-color:var(--brand); }
+    .home-view .home-recent-card:hover { transform:none; box-shadow:none; }
+    .home-view .home-recent-top { display:flex; justify-content:space-between; align-items:center; gap:12px; color:var(--ink-muted); font-size:13px; line-height:20px; }
+    .home-view .home-recent-status { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
+    .home-view .home-recent-status::before { content:''; width:6px; height:6px; border-radius:50%; background:currentColor; }
+    .home-view .home-recent-card b { font-size:20px; line-height:1.5; font-weight:500; }
+    .home-view .home-recent-bottom { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-top:auto; }
+    .home-view .home-recent-meta { font-size:13px; line-height:20px; }
+    .home-view .home-recent-meta small { display:block; font-size:11px; margin-top:4px; }
+    /* Polish theo unslop — Damir Sokolovsky (@heydamir), CC BY 4.0, https://heydamir.design/unslop */
+    .home-view .home-kpi-strip { grid-template-columns:repeat(3,minmax(0,1fr)); margin:24px 0 32px; padding:0; gap:16px; border:0; }
+    .home-view .home-kpi-card { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr auto; gap:12px; align-items:start; align-content:stretch; min-height:152px; padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--bg-surface); box-shadow:none; transform:none; text-align:left; transition:border-color 160ms ease,background-color 160ms ease; }
+    .home-view .home-kpi-card:hover:not(:disabled) { border-color:var(--brand-border,var(--brand)); background:var(--bg-elevated,var(--bg-surface)); box-shadow:none; transform:none; }
+    .home-view .home-kpi-card:focus-visible { outline:2px solid var(--brand); outline-offset:4px; }
+    .home-view .home-kpi-head { grid-column:1; grid-row:1; width:100%; gap:16px; }
+    .home-view .home-kpi-label { font-size:14px; line-height:20px; font-weight:500; color:var(--ink-muted); }
+    .home-view .home-kpi-val { grid-column:1; grid-row:2; align-self:center; min-width:0; font-size:32px; line-height:36px; font-weight:500; font-variant-numeric:tabular-nums; color:var(--ink-strong); }
+    .home-view .home-kpi-sub { grid-column:1; grid-row:3; font-size:13px; line-height:20px; white-space:normal; overflow:visible; color:var(--ink-muted); }
+    .home-view .home-kpi-arrow { display:inline-flex; align-items:center; opacity:1; color:var(--ink-muted); transform:none; transition:color 160ms ease; }
+    .home-view .home-kpi-arrow svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    .home-view .home-kpi-card:is(:hover,:focus-visible) .home-kpi-arrow { color:var(--brand); transform:none; }
+    .home-view .home-bento-row { grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:40px; }
+    .home-view .home-subject-panel { padding:0; gap:24px; background:transparent; border:0; border-radius:0; box-shadow:none; }
+    .home-view .home-subject-panel .home-section-head { margin-bottom:0; }
+    .home-view .home-quick-subjects { gap:0; border-top:1px solid var(--line); }
+    .home-view .home-subj-btn { min-height:64px; padding:16px; border:0; border-bottom:1px solid var(--line); border-radius:0; background:transparent; font-size:16px; font-weight:400; box-shadow:none; }
+    .home-view .home-subj-btn:hover { background:var(--brand-soft); }
+    .home-view .home-subj-number { font:400 12px/1.5 Consolas,monospace; color:var(--ink-muted); }
+    .home-view .home-subject-tools { display:flex; flex-wrap:wrap; gap:8px 20px; }
+    .home-view .home-subject-tools button { padding:4px 0; min-height:32px; background:transparent; border:0; box-shadow:none; font-size:12px; font-weight:400; }
+    .home-view .home-workshop-card { padding:32px; gap:24px; min-height:300px; border:0; box-shadow:none; border-radius:16px; }
+    .home-view .home-sample-eyebrow { font:400 12px/1.5 Consolas,monospace; color:var(--ink-muted); }
+    .home-view .home-workshop-card .home-section-head p { margin-top:12px; }
+    .home-view .home-workshop-actions { margin-top:auto; }
+    .home-view .home-sample-link { display:inline-flex; align-items:center; gap:12px; padding:8px 0; min-height:40px; border:0; background:transparent; color:var(--brand); box-shadow:none; font-size:14px; font-weight:400; }
+    .home-view .home-sample-link:hover:not(:disabled) { background:transparent; color:var(--brand); text-decoration:underline; text-underline-offset:4px; }
+    @media(max-width:1100px) {
+      .home-view .home-recent-card { padding:24px; }
+      .home-view .home-recent-top { flex-wrap:wrap; gap:8px; }
+      .home-view .home-kpi-card { padding:20px; gap:12px; }
+      .home-view .home-bento-row { gap:24px; }
+    }
+    @media(max-width:760px) {
+      .home-view .home-recent-section { margin-top:16px; }
+      .home-view .home-recent-section .home-section-head { gap:12px; margin-bottom:20px; }
+      .home-view :is(.home-recent-section,.home-bento-row) .home-section-head h2 { font-size:24px; }
+      .home-view .home-recent-grid { grid-template-columns:1fr; gap:12px; }
+      .home-view .home-recent-card { min-height:180px; padding:20px; gap:16px; }
+      .home-view .home-recent-card b { font-size:18px; }
+      .home-view .home-kpi-strip { grid-template-columns:1fr; padding:0; gap:12px; margin-block:16px 24px; }
+      .home-view .home-kpi-card { min-height:136px; padding:20px; gap:8px; }
+      .home-view .home-kpi-val { font-size:28px; line-height:32px; }
+      .home-view .home-bento-row { grid-template-columns:1fr; gap:32px; }
+      .home-view .home-quick-subjects { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .home-view .home-subj-btn { min-height:56px; padding:12px; }
+      .home-view .home-workshop-card { padding:24px; min-height:280px; }
+    }
+  `;
   style.textContent+='.home-demo-placeholder[hidden],[data-demo-question][hidden]{display:none}';
   document.head.appendChild(style);
 }
@@ -939,7 +1008,7 @@ function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
 export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
   const exams = [...(state?.exams || [])]
     .sort((a, b) => Number(b.updated || 0) - Number(a.updated || 0))
-    .slice(0, 6);
+    .slice(0, 3);
   const kpi = computeHomeKpiSnapshot(state, digest, cachedSeedStatus);
 
   const recentCards = exams.length
@@ -949,12 +1018,12 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           const statusCls = ex.workflowStatus === 'approved' || ex.workflowStatus === 'printed' ? 'ok' : '';
           return `
             <button type="button" class="home-recent-card" data-action="home-open-exam" data-id="${esc(ex.id)}">
-              <div class="row space" style="width:100%">
-                <span class="pill">${esc(ex.subject || 'Môn học')} · Lớp ${esc(ex.grade || '—')}</span>
-                <span class="pill ${statusCls}">${esc(wf)}</span>
+              <div class="home-recent-top">
+                <span>${esc(ex.subject || 'Môn học')} · Lớp ${esc(ex.grade || '—')}</span>
+                <span class="home-recent-status ${statusCls}">${esc(wf)}</span>
               </div>
               <b>${esc(ex.title || 'Đề chưa đặt tên')}</b>
-              <div class="home-recent-meta">${ex.questions?.length || 0} câu hỏi · ${ex.minutes || 45} phút · ${esc(formatDateShort(ex.updated))}${ex.sample ? ' · Mẫu' : ''}</div>
+              <div class="home-recent-bottom"><div class="home-recent-meta">${ex.questions?.length || 0} câu · ${ex.minutes || 45} phút<small>${esc(formatDateShort(ex.updated))}${ex.sample ? ' · Mẫu' : ''}</small></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></div>
             </button>
           `;
         })
@@ -964,22 +1033,23 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
   const proactiveHTML = renderProactiveCardsHTML(digest, state);
   const proactiveEmpty = proactiveHTML.includes('home-proactive-empty-note');
   const recentSectionHTML = `
-        <section aria-label="Đề gần đây">
+        <section class="home-recent-section" aria-label="Đề gần đây">
           <div class="home-section-head">
             <div>
-              <h2>Đề gần đây</h2>
-              <p>Bấm vào đề để mở ngay trên Bàn soạn.</p>
+              <h2>Tiếp tục bàn soạn</h2>
+              <p>Những đề thầy cô đang làm gần đây</p>
             </div>
-            <button type="button" class="tiny-btn" data-action="library">Xem toàn bộ kho đề</button>
+            <button type="button" class="tiny-btn" data-action="library">Xem kho đề <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
           </div>
           <div class="home-recent-grid">${recentCards}</div>
         </section>`;
 
-  const quickSubjectCards = QUICK_BGD_SUBJECTS.map(
-    (s) => `
-      <button type="button" class="home-subj-btn" data-action="home-quick-subject" data-subject-id="${esc(s.id)}" data-subject="${esc(s.subject)}" data-grade="${esc(s.grade)}" data-label="${esc(s.label)}">
-        <span>${esc(s.label)}</span>
-        <span class="home-subj-tag">${esc(s.tag)}</span>
+  const subjectOrder = ['toan-12', 'van-12', 'anh-12', 'ly-12', 'hoa-12', 'sinh-11', 'su-12', 'dia-12', 'tin-12'];
+  const quickSubjectCards = [...QUICK_BGD_SUBJECTS].sort((a, b) => subjectOrder.indexOf(a.id) - subjectOrder.indexOf(b.id)).map(
+    (s, index) => `
+      <button type="button" class="home-subj-btn" data-action="home-quick-subject" data-subject-id="${esc(s.id)}" data-subject="${esc(s.subject)}" data-grade="${esc(s.grade)}" data-label="${esc(s.label)}" title="${esc(s.label)} · ${esc(s.tag)}">
+        <span>${esc(s.subject)}</span>
+        <span class="home-subj-number" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
       </button>
     `,
   ).join('');
@@ -1041,50 +1111,48 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
 
         ${exams.length ? recentSectionHTML : ''}
 
-        <section class="home-kpi-strip" aria-label="Tổng quan nhanh Command Center">
+        <section class="home-kpi-strip" aria-label="Tổng quan đề và công việc">
           <button type="button" class="home-kpi-card" data-action="library" data-kpi-card="exams" aria-label="Đề thi hiện có — Mở kho đề của tôi">
-            <span class="home-kpi-head"><span class="home-kpi-label">Đề thi hiện có</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
+            <span class="home-kpi-head"><span class="home-kpi-label">Đề thi hiện có</span><span class="home-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></span>
             <strong class="home-kpi-val" data-home-kpi="exams">${kpi.examCount}</strong>
-            <span class="home-kpi-sub">Mở kho đề · Tự động lưu an toàn</span>
+            <span class="home-kpi-sub">Tiếp tục soạn hoặc mở đề đã lưu</span>
           </button>
           <button type="button" class="home-kpi-card" data-action="question-bank" data-kpi-card="bank" aria-label="Câu hỏi ngân hàng — Mở ngân hàng câu hỏi">
-            <span class="home-kpi-head"><span class="home-kpi-label">Câu hỏi ngân hàng</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
+            <span class="home-kpi-head"><span class="home-kpi-label">Câu hỏi ngân hàng</span><span class="home-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></span>
             <strong class="home-kpi-val" data-home-kpi="bank">${kpi.bankCount != null ? kpi.bankCount : '—'}</strong>
-            <span class="home-kpi-sub">Tìm không dấu · Chèn nhanh 1 chạm</span>
+            <span class="home-kpi-sub">Tìm và chèn câu hỏi vào đề</span>
           </button>
           <button type="button" class="home-kpi-card" data-action="open-proactive-center" data-kpi-card="reminders" aria-label="Nhắc việc sắp tới — Mở Trợ lý Chủ động">
-            <span class="home-kpi-head"><span class="home-kpi-label">Nhắc việc sắp tới</span><span class="home-kpi-arrow" aria-hidden="true">→</span></span>
+            <span class="home-kpi-head"><span class="home-kpi-label">Nhắc việc sắp tới</span><span class="home-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></span>
             <strong class="home-kpi-val" data-home-kpi="reminders">${kpi.reminderCount}</strong>
-            <span class="home-kpi-sub">Rà soát đề, hạn nộp &amp; chiến dịch</span>
+            <span class="home-kpi-sub">Theo dõi rà soát và hạn nộp đề</span>
           </button>
         </section>
 
         <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Bộ đề mẫu các môn">
-          <div class="home-bento-card">
-            <div class="home-section-head" style="margin-bottom:0">
+          <div class="home-bento-card home-subject-panel">
+            <div class="home-section-head">
               <div>
-                <h2>Tạo nhanh 9 môn · Chuẩn BGD 2025</h2>
-                <p>Mở ngay cấu trúc mẫu BGD 2025 hoặc tạo đề mới theo môn học.</p>
+                <h2>Bắt đầu theo môn học</h2>
+                <p>Chọn môn để xem cấu trúc đề và ma trận có sẵn</p>
               </div>
-              <div class="buttons">
-                <button type="button" class="tiny-btn" data-action="open-gdpt-presets">Ma trận GDPT 2018</button>
-                <button type="button" class="tiny-btn" data-action="new">+ Tùy chọn môn khác</button>
-              </div>
+
             </div>
-            <div class="home-quick-subjects">${quickSubjectCards}</div>
+            <div class="home-quick-subjects">${quickSubjectCards}</div><div class="home-subject-tools"><button type="button" class="tiny-btn" data-action="open-gdpt-presets">Ma trận GDPT 2018</button><button type="button" class="tiny-btn" data-action="new">Tùy chọn môn khác</button></div>
           </div>
 
           <div class="home-bento-card home-workshop-card">
+            <span class="home-sample-eyebrow">ExaMaker / Thư viện mẫu</span>
             <div>
               <div class="home-section-head" style="margin-bottom:6px">
                 <div>
-                  <h2>Bộ đề mẫu các môn · Dùng thử ngay</h2>
-                  <p>Mở sẵn 6+ đề mẫu BGD 2025, 30+ câu ngân hàng và ma trận minh họa mà không ghi đè đề riêng của thầy cô.</p>
+                  <h2>Có một bộ đề<br>để bắt đầu ngay</h2>
+                  <p>Xem đề mẫu, cấu trúc câu hỏi và ma trận trước khi tự soạn.</p>
                 </div>
               </div>
             </div>
             <div class="home-workshop-actions">
-              <button type="button" id="btn-seed-workshop" class="primary" data-seed-workshop data-action="home-seed-workshop">Mở bộ đề mẫu các môn</button>
+              <button type="button" id="btn-seed-workshop" class="primary home-sample-link" data-seed-workshop data-action="home-seed-workshop">Khám phá đề mẫu <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></button>
             </div>
           </div>
         </section>

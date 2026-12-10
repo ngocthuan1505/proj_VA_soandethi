@@ -2178,13 +2178,14 @@ function populateQuestionBankFilterOptions(e) {
     gradeSel.innerHTML = `<option value="">Tất cả lớp</option>${grades.map((g) => `<option value="${esc(g)}" ${bankFilters.grade === g ? 'selected' : ''}>Lớp ${esc(g)}</option>`).join('')}`;
   }
   if (topicSel) {
-    const topics = [
-      ...new Set([
-        ...(facetTopics.length ? facetTopics : []),
-        ...(bankFilters.topic ? [bankFilters.topic] : []),
-        ...(!facetTopics.length ? bankCache.map((it) => it.topic || it.question?.topic) : []),
-      ].filter(Boolean)),
-    ].sort((a, b) => a.localeCompare(b, 'vi-VN'));
+    // Server facets cover the entire selected subject, including pages not loaded yet.
+    const topicValues = Array.isArray(bankFacets?.topics)
+      ? facetTopics
+      : bankCache.filter(it => !bankFilters.subject || stripVietnameseDiacritics(it.subject || it.question?.subject || '') === stripVietnameseDiacritics(bankFilters.subject))
+        .map(it => it.topic || it.question?.topic);
+    const topics = [...new Set(topicValues.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi-VN'));
+    if (bankFilters.topic && !topics.includes(bankFilters.topic)) bankFilters.topic = '';
+    topicSel.disabled = false;
     topicSel.innerHTML = `<option value="">Tất cả chủ đề</option>${topics.map((t) => `<option value="${esc(t)}" ${bankFilters.topic === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}`;
   }
 }
@@ -2224,11 +2225,21 @@ async function refreshQuestionBankList(c, {append = false} = {}) {
     bankHasMore = typeof data?.hasMore === 'boolean' ? data.hasMore : bankCache.length < bankTotal;
     if (data?.facets && typeof data.facets === 'object') {
       bankFacets = data.facets;
+    } else {
+      bankFacets = null;
     }
+    const previousTopic = bankFilters.topic;
     populateQuestionBankFilterOptions(c.exam());
+    if (previousTopic && !bankFilters.topic) {
+      // A topic may disappear after deletion; fetch again with the visible filter state.
+      await refreshQuestionBankList(c);
+      return;
+    }
     paintQuestionBankList();
   } catch (err) {
     if (seq !== bankRequestSeq || c?.exam?.()?.id !== originExamId) return;
+    const topicSelect = document.querySelector('#qbank-topic');
+    if (topicSelect) topicSelect.disabled = false;
     if (loadMoreBtn) loadMoreBtn.disabled = false;
     if (!append && listEl) {
       listEl.innerHTML = `<div class="alert">Chưa tải được Ngân hàng câu hỏi: ${esc(err.message)}</div>`;
@@ -2470,7 +2481,15 @@ export async function openQuestionBank(c) {
         return;
       }
       const id = target?.id;
-      if (id === 'qbank-subject') bankFilters.subject = target.value;
+      if (id === 'qbank-subject') {
+        bankFilters.subject = target.value;
+        bankFilters.topic = '';
+        const topicSelect = modalRoot.querySelector('#qbank-topic');
+        if (topicSelect) {
+          topicSelect.innerHTML = '<option value="">Tất cả chủ đề</option>';
+          topicSelect.disabled = true;
+        }
+      }
       else if (id === 'qbank-grade') bankFilters.grade = target.value;
       else if (id === 'qbank-topic') bankFilters.topic = target.value;
       else if (id === 'qbank-qtype') bankFilters.qtype = target.value;

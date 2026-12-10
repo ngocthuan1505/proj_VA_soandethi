@@ -198,6 +198,18 @@ def test_workspace_write_openapi_and_invalid_input_keep_saved_revision(workspace
     )
     assert res.status_code == 400
     assert client.get(path, params={"key": "state"}).json() == before
+    short_circuit = client.get(
+        path,
+        params={"key": "state"},
+        headers={"X-Known-Revision": str(before["revision"])},
+    ).json()
+    assert short_circuit == {"unchanged": True, "revision": before["revision"]}
+    stale_check = client.get(
+        path,
+        params={"key": "state"},
+        headers={"X-Known-Revision": str(max(0, before["revision"] - 1))},
+    ).json()
+    assert stale_check == before
 
 
 def test_repeated_save_keeps_workspace_revision_but_stale_write_still_conflicts(workspace):

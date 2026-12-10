@@ -426,7 +426,178 @@ body.view-teacher .option-answer-btn.is-correct {
 .geometry-figure svg { width: 100%; height: auto; display: block; margin: auto; }
 .geometry-figure figcaption { font: 11.5px var(--font-ui); color: var(--ink-muted); margin-top: 6px; }
 .question-assets figure { margin: 14px 0; text-align: center; }
+.question-assets figure.is-align-left { text-align: left; }
+.question-assets figure.is-align-right { text-align: right; }
 .question-assets figure img { max-width: 100%; max-height: 280px; object-fit: contain; }
+
+/* Hình ảnh tương tác trực tiếp trong trình soạn thảo TipTap (kéo-thả, đổi cỡ, căn lề) */
+.rich-image-node,
+.rich-doc-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 10px 0;
+  position: relative;
+  user-select: none;
+}
+.rich-image-node.is-align-left,
+.rich-doc-figure.is-align-left { align-items: flex-start; }
+.rich-image-node.is-align-right,
+.rich-doc-figure.is-align-right { align-items: flex-end; }
+.rich-doc-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.rich-doc-figure figcaption,
+.rich-image-caption {
+  margin-top: 5px;
+  font: italic 12px/1.4 var(--font-ui);
+  color: var(--ink-muted);
+  max-width: 100%;
+  text-align: center;
+  cursor: pointer;
+}
+.rich-image-node.is-align-left .rich-image-caption,
+.rich-doc-figure.is-align-left figcaption { text-align: left; }
+.rich-image-node.is-align-right .rich-image-caption,
+.rich-doc-figure.is-align-right figcaption { text-align: right; }
+
+.rich-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1.5px solid transparent;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  cursor: grab;
+}
+.rich-image-frame:active { cursor: grabbing; }
+.rich-image-node:hover .rich-image-frame,
+.rich-image-node.is-selected .rich-image-frame,
+.rich-image-node.is-resizing .rich-image-frame {
+  border-color: var(--brand, #0f4c81);
+  box-shadow: 0 0 0 2px var(--brand-soft, #e8f2fc);
+}
+.rich-image-frame img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  object-fit: contain;
+}
+.rich-image-handle {
+  position: absolute;
+  top: 50%;
+  right: -6px;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--brand, #0f4c81);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 30, 46, 0.28);
+  cursor: ew-resize;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.rich-image-node.is-align-right .rich-image-handle {
+  right: auto;
+  left: -6px;
+}
+.rich-image-node:hover .rich-image-handle,
+.rich-image-node.is-selected .rich-image-handle,
+.rich-image-node.is-resizing .rich-image-handle {
+  opacity: 1;
+}
+.rich-image-size-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15, 30, 46, 0.84);
+  color: #ffffff;
+  font: 600 11px/1.3 var(--font-mono, ui-monospace, monospace);
+  pointer-events: none;
+}
+.rich-image-toolbar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 3px 5px;
+  border-radius: var(--radius-sm, 7px);
+  border: 1px solid var(--border-strong, #c2d4e8);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: var(--shadow-sm, 0 4px 14px rgba(15, 30, 46, 0.1));
+  font-family: var(--font-ui);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.question.selected .rich-image-toolbar,
+.rich-image-node:hover .rich-image-toolbar,
+.rich-image-node.is-selected .rich-image-toolbar,
+.rich-image-node:focus-within .rich-image-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.rich-image-toolbar .ri-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink, #1a2b3c);
+  font: 600 11.5px/1.2 var(--font-ui);
+  padding: 4px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rich-image-toolbar .ri-btn:hover:not(:disabled) {
+  background: var(--bg-subtle, #edf3fa);
+  color: var(--brand, #0f4c81);
+}
+.rich-image-toolbar .ri-btn.is-active {
+  background: var(--brand, #0f4c81);
+  color: #ffffff;
+}
+.rich-image-toolbar .ri-btn.is-danger {
+  color: var(--danger, #b91c1c);
+}
+.rich-image-toolbar .ri-btn.is-danger:hover:not(:disabled) {
+  background: var(--danger-bg, #fef2f2);
+  color: var(--danger, #b91c1c);
+}
+.rich-image-toolbar .ri-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+.rich-image-toolbar .ri-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line, #dbe6f2);
+  margin: 0 2px;
+}
+.paper.ai-writing .rich-image-toolbar,
+.paper.ai-writing .rich-image-handle {
+  display: none;
+}
+@media print {
+  .rich-image-toolbar,
+  .rich-image-handle,
+  .rich-image-size-badge {
+    display: none;
+  }
+  .rich-image-frame {
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
 
 .source-link, .essay-rubric-link {
   border: 0;
@@ -575,13 +746,13 @@ body.view-teacher .option-answer-btn.is-correct {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
 }
 .solution-steps-list li {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 14px 16px;
   border-radius: 8px;
   background: #ffffff;
   border: 1px solid #dce6f2;
@@ -620,7 +791,7 @@ body.view-teacher .option-answer-btn.is-correct {
 }
 .step-body > p + p,
 .solution-short-view > p + p {
-  margin-top: 6px !important;
+  margin-top: 12px !important;
 }
 .step-body .step-lead {
   font-weight: 700;
@@ -633,7 +804,7 @@ body.view-teacher .option-answer-btn.is-correct {
   line-height: 1.3;
 }
 .solution-short-view {
-  padding: 10px 12px;
+  padding: 14px 16px;
   border-radius: 8px;
   background: #ffffff;
   border: 1px solid #dce6f2;
@@ -1366,3 +1537,16 @@ html[data-theme="dark"] [data-action="approve-ready-questions"]:hover:not(:disab
     transition: none;
   }
 }
+
+/* Mathematical working stays separate from prose and scrolls only inside long formulas. */
+.step-body .md-katex-display,
+.solution-short-view .md-katex-display {
+  display: block;
+  margin: 12px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+.step-body .katex-display,
+.solution-short-view .katex-display { margin: 0; }

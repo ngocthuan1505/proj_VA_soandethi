@@ -689,6 +689,10 @@ def test_matrix_provider_guards_timeout_done_reason_and_deduplicates_evidence_id
             "options": ["A", "B", "C", "D"],
             "answer": 0,
             "explanation": "Giải thích ngắn.",
+            "solutionSteps": [
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             "evidenceIds": [0],
         }
         return httpx.Response(
@@ -712,6 +716,10 @@ def test_matrix_provider_guards_timeout_done_reason_and_deduplicates_evidence_id
             "options": ["A", "B", "C", "D"],
             "answer": 0,
             "explanation": "Giải thích ngắn.",
+            "solutionSteps": [
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             "evidenceIds": [0, 0],
         }
         return httpx.Response(
@@ -777,6 +785,10 @@ def test_review_pack_uses_lowercase_ol_for_truefalse_uppercase_for_mcq_and_omits
             "options": ["Lan", "Nam", "Cô Loan", "Hà"],
             "answer": "2",
             "explanation": "Giải thích 1.",
+            "solutionSteps": [
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             "rubric": [{"text": "Bước 1", "pointsQ4": 10}],
             "evidenceIds": [0],
         },
@@ -785,6 +797,10 @@ def test_review_pack_uses_lowercase_ol_for_truefalse_uppercase_for_mcq_and_omits
             "options": ["Ý a", "Ý b", "Ý c", "Ý d"],
             "answer": "1010",
             "explanation": "Giải thích 2.",
+            "solutionSteps": [
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             "rubric": [{"text": "Bước 2", "pointsQ4": 10}],
             "evidenceIds": [0],
         },
@@ -793,6 +809,10 @@ def test_review_pack_uses_lowercase_ol_for_truefalse_uppercase_for_mcq_and_omits
             "options": [],
             "answer": "Mai",
             "explanation": "Giải thích 3.",
+            "solutionSteps": [
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             "rubric": [{"text": "Bước 3", "pointsQ4": 10}],
             "evidenceIds": [0],
         },
@@ -801,6 +821,10 @@ def test_review_pack_uses_lowercase_ol_for_truefalse_uppercase_for_mcq_and_omits
             "options": [],
             "answer": "",
             "explanation": "Giải thích 4.",
+            "solutionSteps": [
+                "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+                "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+            ],
             "rubric": [{"text": "Bước 4", "pointsQ4": 10}],
             "evidenceIds": [0],
         },

@@ -33,11 +33,26 @@ test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn',
       return {left:a.left,paperLeft:p.left,width:a.width,paperWidth:p.width};
     });
     assert.ok(Math.abs(alignment.left-alignment.paperLeft)<=2&&Math.abs(alignment.width-alignment.paperWidth)<=2,JSON.stringify(alignment));
+    assert.equal(await page.locator('.q-quick-btn:is([data-action="select"],[data-action="quick-formula"],[data-action="duplicate-question"])').count(),0);
+    assert.equal(await page.locator('.q-quick-btn[data-action="quick-table"] svg').innerHTML(),await page.locator('.editor-toolbar [data-action="studio-table"] svg').innerHTML());
+    assert.equal(await page.locator('.q-quick-btn[data-action="quick-figure"] svg').count(),1);
     const source=page.locator('[data-note-source]').first();
     await page.locator('#chat-input').fill('Giữ yêu cầu đang nhập');
     await source.check();
     await page.waitForFunction(()=>document.querySelector('.compose-sources-summary')?.textContent==='1 nguồn đã chọn');
     assert.equal(await page.locator('[data-missing-source-hint]').count(),0);
+    assert.equal(await page.locator('#chat-input').inputValue(),'Giữ yêu cầu đang nhập');
+    assert.equal(await page.locator('.chat-compose .assistant-source-toggles').count(),0);
+    await page.locator('.chat-compose [data-action="ask-source-consent"]').click();
+    await page.locator('#dialog [data-action="confirm-source-consent"]').click();
+    const granted=page.locator('.chat-compose details.source-permission-bar.is-granted');
+    await granted.waitFor({state:'visible'});
+    assert.equal(await granted.getAttribute('open'),null,'Sau khi cấp quyền phải tự thu gọn');
+    assert.ok((await granted.boundingBox()).height<=36,'Trạng thái đã cấp quyền chỉ chiếm một dòng');
+    assert.equal(await granted.locator('[data-action="revoke-source-consent"]').isVisible(),false);
+    await granted.locator('summary').click();
+    await granted.locator('[data-action="revoke-source-consent"]').click();
+    await page.locator('.chat-compose .source-permission-bar.is-pending').waitFor();
     assert.equal(await page.locator('#chat-input').inputValue(),'Giữ yêu cầu đang nhập');
     if(process.env.EXAMAKER_CAPTURE_UI){
       for(const theme of ['dark','light']){
@@ -48,6 +63,7 @@ test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn',
     await source.uncheck();
     await page.waitForFunction(()=>document.querySelector('.compose-sources-summary')?.textContent==='0 nguồn đã chọn');
     assert.equal(await page.locator('#workbench-quick-chips').isVisible(),false);
+    assert.equal(await page.locator('#workbench-quick-chips button').count(),0);
     assert.equal(await prompt.locator('span').isVisible(),true);
     assert.equal(await page.locator('.compose-box .assistant-source-toggles').count(),0);
     await prompt.click();
@@ -58,20 +74,24 @@ test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn',
     await page.locator('#dialog[open]').waitFor();
     assert.match(await page.locator('#dialog').innerText(),/SGK/);
     await page.locator('#dialog [data-action="close"]').first().click();
-    for(const width of [1440,390]){
+    for(const width of [1440,1280,390]){
       await page.setViewportSize({width,height:900});
       if(!await prompt.isVisible()) await page.locator('.ux-view-tabs [data-action="toggle-ai"]').click();
       await prompt.waitFor({state:'visible'});
-      const bounds=await page.locator('.compose-bottom').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}));
+      const bounds=await page.locator('.compose-bottom').evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,layout:getComputedStyle(el).display}));
       assert.ok(bounds.scroll<=bounds.width+1,JSON.stringify(bounds));
       const tops=await page.locator('.compose-bottom').evaluate(el=>[...el.children].filter(n=>n.getBoundingClientRect().width>0).map(n=>{const r=n.getBoundingClientRect();return Math.round(r.top+r.height/2);}));
-      assert.ok(Math.max(...tops)-Math.min(...tops)<=3,JSON.stringify(tops));
-      const control=page.locator('#chat-time-preset:visible, .app-select-trigger[data-select-id="chat-time-preset"]:visible').first();
-      await control.waitFor();
-      const textFit=await control.evaluate(el=>{
+      if(bounds.layout!=='grid') assert.ok(Math.max(...tops)-Math.min(...tops)<=3,JSON.stringify(tops));
+      const promptFit=await prompt.evaluate(el=>{
+        const span=el.querySelector('span'),r=span.getBoundingClientRect(),b=el.getBoundingClientRect();
+        return r.left>=b.left && r.right<=b.right && r.top>=b.top && r.bottom<=b.bottom && span.scrollWidth<=span.clientWidth;
+      });
+      assert.ok(promptFit,'Nhãn Mẫu lệnh phải nằm trọn trong nút');
+      const textFit=await page.locator('#chat-time-preset').evaluate(el=>{
         const style=getComputedStyle(el),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
         ctx.font=style.font;
-        return [...document.querySelector('#chat-time-preset').options].filter(o=>['deep','extended'].includes(o.value)).map(o=>({label:o.text,width:ctx.measureText(o.text).width,available:el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)}));
+        if(style.appearance!=='none') throw Error('Native arrow still reserves text space');
+        return [...el.options].map(o=>({label:o.text,width:ctx.measureText(o.text).width,available:el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)}));
       });
       assert.ok(textFit.every(item=>item.width<=item.available),JSON.stringify(textFit));
     }

@@ -154,18 +154,21 @@ function send(ctx,key,record,saved=Promise.resolve()){
 export function hasStateConflict(){return active.stateConflict;}
 export function hasPendingWrites(){return active.pending.size>0;}
 export function hasRemoteState(){return active.revision>0&&active.baseState!==null;}
-export async function syncLatestRemoteStateIfClean(){
+export async function syncLatestRemoteStateIfClean({canApply=()=>true}={}){
  const ctx=active;
- if(ctx.pending.has('state')||ctx.stateConflict)return {updated:false};
+ if(ctx.pending.has('state')||ctx.stateConflict||!canApply())return {updated:false};
  try{
-  const response=await fetch('/api/kv?key=state',{headers:workspaceHeaders(ctx),cache:'no-store'});
+  const headers={...workspaceHeaders(ctx),...(ctx.revision>0?{'X-Known-Revision':String(ctx.revision)}:{})};
+  const response=await fetch('/api/kv?key=state',{headers,cache:'no-store'});
   if(!response.ok)return {updated:false};
   const result=await response.json();
-  if(ctx!==active||ctx.pending.has('state')||ctx.stateConflict)return {updated:false};
+  if(result?.unchanged)return {updated:false};
+  if(ctx!==active||ctx.pending.has('state')||ctx.stateConflict||!canApply())return {updated:false};
   if(!Number.isSafeInteger(result?.revision)||result.revision<=ctx.revision||!Array.isArray(result?.value?.exams))return {updated:false};
+  await disk(ctx,()=>localPut(ctx,'state',result.value,result.revision));
+  if(ctx!==active||ctx.pending.has('state')||ctx.stateConflict||!canApply())return {updated:false};
   ctx.revision=result.revision;
   ctx.baseState=structuredClone(result.value);
-  await disk(ctx,()=>localPut(ctx,'state',result.value,result.revision));
   return {updated:true,value:result.value};
  }catch{
   return {updated:false};
@@ -464,7 +467,9 @@ export async function get(key,{requireRemote=false}={}){
 export function put(key,value){
  const ctx=active,prevPending=ctx.pending.get(key),record={id:randomUUID(),value:structuredClone(value),base:key==='state'?ctx.revision:0};
  if(key==='state'){
-  const baseSnap=prevPending?.baseSnapshot||(ctx.baseState?structuredClone(ctx.baseState):null);
+  // baseState is an immutable snapshot replaced after reads/writes, never edited in place.
+  // Reuse it here; IndexedDB performs its own clone when persisting the record.
+  const baseSnap=prevPending?.baseSnapshot||ctx.baseState||null;
   if(baseSnap)record.baseSnapshot=baseSnap;
  }
  if(ctx.restoring)return Promise.reject(Error('Đang khôi phục kho. Chờ hoàn tất trước khi sửa.'));
