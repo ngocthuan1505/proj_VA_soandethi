@@ -936,7 +936,14 @@ def inline_html(text):
     )
 
 
-def _image_html(data: Any, caption: Any = "", *, in_cell: bool = False) -> str:
+def _image_html(
+    data: Any,
+    caption: Any = "",
+    *,
+    in_cell: bool = False,
+    align: Any = "center",
+    width_px: Any = None,
+) -> str:
     if (
         not isinstance(data, str)
         or len(data) > MAX_DOCUMENT * 2
@@ -946,20 +953,36 @@ def _image_html(data: Any, caption: Any = "", *, in_cell: bool = False) -> str:
     binary, _, _ = image_bytes(data)
     encoded = "data:image/png;base64," + base64.b64encode(binary).decode()
     alt = html.escape(str(caption or "Hình câu hỏi"), quote=True)
+    safe_align = (
+        align if isinstance(align, str) and align in {"left", "center", "right"} else "center"
+    )
+    w_css = ""
+    if (
+        isinstance(width_px, (int, float))
+        and not isinstance(width_px, bool)
+        and 80 <= float(width_px) <= 680
+    ):
+        w_css = f"width:{int(round(float(width_px)))}px;"
     if in_cell:
         caption_text = str(caption or "").strip()
         caption_html = (
             f'<small class="cell-caption">{plain(caption_text)}</small>' if caption_text else ""
         )
-        return f'<img src="{html.escape(encoded, quote=True)}" alt="{alt}">{caption_html}'
+        img_style = f' style="{w_css}max-width:100%;height:auto"' if w_css else ""
+        return (
+            f'<img{img_style} src="{html.escape(encoded, quote=True)}" alt="{alt}">{caption_html}'
+        )
+    cap_text = str(caption or "").strip()
+    cap_html = f"<figcaption>{plain(cap_text)}</figcaption>" if cap_text else ""
+    img_style = f"{w_css}max-width:100%;height:auto" if w_css else "max-width:100%;max-height:250px"
     return (
-        f'<figure><img style="max-width:100%;max-height:250px" '
+        f'<figure style="text-align:{safe_align}"><img style="{img_style}" '
         f'src="{html.escape(encoded, quote=True)}" alt="{alt}">'
-        f"<figcaption>{plain(caption)}</figcaption></figure>"
+        f"{cap_html}</figure>"
     )
 
 
-def rich(node, depth=0):
+def rich(node, depth=0, *, in_cell: bool = False):
     if not isinstance(node, dict) or depth > 64:
         return ""
     kind = node.get("type")
@@ -1016,7 +1039,9 @@ def rich(node, depth=0):
         return _image_html(
             attrs.get("src") or attrs.get("data"),
             attrs.get("alt") or attrs.get("caption") or "",
-            in_cell=True,
+            in_cell=in_cell,
+            align=attrs.get("align") or "center",
+            width_px=attrs.get("width"),
         )
     if kind == "codeBlock":
         parts = [
@@ -1024,7 +1049,8 @@ def rich(node, depth=0):
             for child in node.get("content") or []
         ]
         return f'<pre class="code-block"><code>{"".join(parts)}</code></pre>'
-    children = "".join(rich(n, depth + 1) for n in node.get("content") or [])
+    child_in_cell = in_cell or kind in {"tableCell", "tableHeader"}
+    children = "".join(rich(n, depth + 1, in_cell=child_in_cell) for n in node.get("content") or [])
     tag = {
         "paragraph": "p",
         "heading": "h3",
@@ -1759,7 +1785,12 @@ def exam_html(
                 + "</tbody></table>"
             )
         for image in q.get("images", []):
-            body += _image_html(image.get("data", ""), image.get("caption", ""))
+            body += _image_html(
+                image.get("data", ""),
+                image.get("caption", ""),
+                align=image.get("align") or "center",
+                width_px=image.get("width"),
+            )
         if q.get("figure"):
             body += (
                 '<figure style="text-align:center">'
