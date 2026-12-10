@@ -1,4 +1,4 @@
-import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, matrix, uid} from './core.js';
+import {LEVELS, QUESTION_TYPES, check, clone, esc, isApproved, matrix, uid, usesTable} from './core.js';
 import {richTextHTML} from './math-content.js';
 import {documentPlain, renderRichDocument} from './rich-document.js';
 
@@ -3295,21 +3295,88 @@ export async function jumpToIssueQuestion(c, node) {
   return true;
 }
 
-function readExportVariantFromDom() {
+function readExportVariantFromDom(originExam = null) {
   if (typeof document === 'undefined') return null;
   const codeEl = document.querySelector('#export-variant-code');
   const rawCode = codeEl?.value;
   if (rawCode === undefined || rawCode === null || rawCode === '') return null;
   const offset = Number(rawCode);
   if (!Number.isInteger(offset) || offset < 0) return null;
-  const checked = [...document.querySelectorAll('#export-variants input[data-kind]:checked')];
-  if (checked.length < 2) return null;
-  const unitCount = new Set(checked.map((el) => el.dataset.unit || el.value).filter(Boolean)).size;
-  if (unitCount < 2) return null;
+  const allInputs = [...document.querySelectorAll('#export-variants input[data-kind]')];
+  if (allInputs.length < 2) return null;
+
+  const questions = Array.isArray(originExam?.questions) ? originExam.questions : [];
+  const qById = new Map();
+  const resolvedGroups = questions.length ? resolveQuestionChoiceGroups(questions, originExam?.matrix) : [];
+  const groupById = new Map();
+  questions.forEach((q, idx) => {
+    if (q?.id) {
+      qById.set(String(q.id), q);
+      groupById.set(String(q.id), resolvedGroups[idx] || '');
+    }
+  });
+
+  const runs = [];
+  let curSig = null;
+  let curItems = [];
+  for (const el of allInputs) {
+    const id = String(el.value || '').trim();
+    if (!id) continue;
+    const q = qById.get(id);
+    const type = String(el.dataset.kind || q?.type || 'mcq').trim() || 'mcq';
+    const hasTable =
+      el.dataset.hasTable === 'true' ||
+      el.dataset.table === 'true' ||
+      (q ? usesTable(q) : false);
+    const secId = el.dataset.sectionId ?? (q?.sectionId == null ? null : String(q.sectionId));
+    const rawGroup =
+      el.dataset.choiceGroup ?? groupById.get(id) ?? q?.choiceGroup ?? q?.track ?? '';
+    const choiceGroup = String(rawGroup).normalize('NFC').trim().toLocaleLowerCase('vi-VN');
+    const sig = JSON.stringify([type, hasTable, secId, choiceGroup]);
+    const item = {
+      id,
+      type,
+      checked: Boolean(el.checked),
+      unitKey: el.dataset.unit || id,
+    };
+    if (sig !== curSig) {
+      if (curItems.length) runs.push(curItems);
+      curSig = sig;
+      curItems = [item];
+    } else {
+      curItems.push(item);
+    }
+  }
+  if (curItems.length) runs.push(curItems);
+
   const shuffleEl = document.querySelector('#export-shuffle-options');
+  const shuffleOptions = Boolean(shuffleEl?.checked && !shuffleEl.disabled);
+  const activeSections = [];
+  for (const run of runs) {
+    const chosen = run.filter((item) => item.checked);
+    if (chosen.length < 2) continue;
+    const unitCount = new Set(chosen.map((item) => item.unitKey).filter(Boolean)).size;
+    if (unitCount < 2) continue;
+    const secType = chosen[0].type;
+    activeSections.push({
+      unitCount,
+      questionIds: chosen.map((item) => item.id),
+      shuffleOptions: (secType === 'mcq' || secType === 'multiple_choice') && shuffleOptions,
+    });
+  }
+
+  const maxUnits = activeSections.length
+    ? Math.max(...activeSections.map((sec) => sec.unitCount))
+    : 0;
+  if (!activeSections.length || maxUnits < 2) return null;
+
   return {
-    questionIds: checked.map((el) => el.value).filter(Boolean),
-    shuffleOptions: Boolean(shuffleEl?.checked && !shuffleEl.disabled),
+    questionIds: activeSections.flatMap((sec) => sec.questionIds),
+    shuffleOptions,
+    sections: activeSections.map(({questionIds, shuffleOptions: shuf}) => ({
+      questionIds,
+      shuffleOptions: shuf,
+    })),
     offset,
   };
 }
@@ -3321,16 +3388,27 @@ export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {})
   const rawExam = clone(originExam);
   c?.applyExportDialogOverrides?.(rawExam);
   const payloadExam = isTeacher ? rawExam : redactExamForStudent(rawExam);
-  const variant = typeof c?.getExportVariant === 'function' ? c.getExportVariant() : readExportVariantFromDom();
+  const variant =
+    typeof c?.getExportVariant === 'function'
+      ? c.getExportVariant()
+      : readExportVariantFromDom(originExam);
+  const hasValidVariantOffset = Boolean(
+    variant && Number.isInteger(variant.offset) && variant.offset >= 0,
+  );
   const codeSelect = typeof document !== 'undefined' ? document.querySelector('#export-variant-code') : null;
   const rawCode = codeSelect?.value;
   const parsedCode = rawCode !== undefined && rawCode !== '' ? Number(rawCode) : NaN;
-  const fallbackOffset = variant && Number.isInteger(variant.offset) && variant.offset >= 0 ? variant.offset : NaN;
-  const resolvedOffset = Number.isFinite(parsedCode) ? parsedCode : fallbackOffset;
   const dialogExamCode = typeof document !== 'undefined' ? String(document.querySelector('#export-exam-code')?.value || '').trim() : '';
-  const variantCode = Number.isFinite(resolvedOffset)
-    ? String(101 + resolvedOffset)
-    : (dialogExamCode || String(rawExam?.variantCode || rawExam?.examCode || '').trim() || '101');
+  const variantCode = hasValidVariantOffset
+    ? String(101 + variant.offset)
+    : Number.isInteger(parsedCode) && parsedCode >= 0
+      ? String(101 + parsedCode)
+      : (dialogExamCode || String(rawExam?.variantCode || rawExam?.examCode || '').trim() || '101');
+
+  if (payloadExam && typeof payloadExam === 'object') {
+    payloadExam.variantCode = variantCode;
+    payloadExam.examCode = variantCode;
+  }
 
   const result = await vipApi('/api/exports/omr-sheet', {
     method: 'POST',

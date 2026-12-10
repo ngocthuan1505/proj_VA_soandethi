@@ -666,7 +666,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await noteEditorBody.click();
     await page.keyboard.type(' Lưu kịp trước khi backup.');
     await page.locator('button[data-action="library"]').first().click();
-    
+
     await openWorkspaceFileMenu(page);
     const downloadPromise = page.waitForEvent('download');
     await page.locator('.floating-panel [data-action="backup-local"]').click();

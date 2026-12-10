@@ -276,6 +276,21 @@ function flushPersistWrites() {
   saveChain.catch(() => { });
   return saveChain;
 }
+async function reloadWorkspaceState(){
+ await saveChain.catch(()=>{});
+ const prevCurrent=state?.current;
+ const fresh=await db.get('state',{requireRemote:true});
+ if(!fresh||!Array.isArray(fresh.exams))throw Error('Chưa tải được bản đề mới nhất từ máy chủ.');
+ editingExplanationIds.clear();
+ editingStepsIds.clear();
+ state=normalizeLoadedState(fresh);
+ if(prevCurrent&&state.exams.some(ex=>ex?.id===prevCurrent))state.current=prevCurrent;
+ else if(!state.exams.some(ex=>ex?.id===state.current))state.current=state.exams[0]?.id||null;
+ updateSaveBadges();
+ showSaveWarning(db.hasPendingWrites());
+ render();
+ return state;
+}
 
 let warnedApprovedRevision = null;
 function change(label, fn, { renderPage = true, coalesceKey = null, coalesceHistoryState = false, sourceSelectionOnly = false } = {}) { const cur = exam(), wasLocked = ['approved', 'printed'].includes(cur?.workflowStatus); const prevApprovedIds = new Set((cur?.questions || []).filter(isApproved).map(q => q.id)); if (sourceSelectionOnly) { fn(cur); cur.revision = (Number(cur.revision) || 0) + 1; cur.updated = Date.now(); } else if (coalesceKey) commitTyping(cur, label, fn, coalesceKey, { historyState: coalesceHistoryState ? { ...cur, history: undefined, undo: undefined, redo: undefined } : undefined }); else commit(cur, label, fn); if (!wasLocked && prevApprovedIds.size && !/^(?:Duyệt|Bỏ duyệt|Đổi trạng thái duyệt)\b/.test(String(label || ''))) { const revokedIdx = (cur?.questions || []).findIndex(q => prevApprovedIds.has(q.id) && !isApproved(q)); if (revokedIdx >= 0) toast(`Câu ${revokedIdx + 1} vừa chỉnh sửa nên đã chuyển về chờ rà soát · Ctrl+Z để hoàn tác.`); } if (!sourceSelectionOnly && wasLocked && cur.workflowStatus === exam().workflowStatus && warnedApprovedRevision !== cur.id) { warnedApprovedRevision = cur.id; toast('Đang sửa từ bản ' + WORKFLOW_STATUS_LABELS[cur.workflowStatus] + '. Đã tạo bản nháp mới · Ctrl+Z để hoàn tác.'); } persist({ debounceMs: coalesceKey === 'notebook-note' ? 900 : 160 }).catch(() => { }); if (renderPage === 'none') return; if (renderPage) render(); else mountMatrixChat(mvpContext); }
@@ -1070,7 +1085,8 @@ function solutionButtonFor(q) {
 }
 function solutionGenerateButtonHTML(q) {
   const info = solutionButtonFor(q);
-  return button('q-generate-solution', info.label, 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}" title="${esc(info.title)}" aria-busy="${info.label === 'Đang tạo…'}" ${info.disabled ? 'disabled' : ''}`);
+  return button('q-guided-solution', 'H??ng d?n l?i gi?i', 'tiny-btn', `data-id="${esc(q.id)}"`)
+    + button('q-generate-solution', info.label, 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}" title="${esc(info.title)}" aria-busy="${info.label === 'Đang tạo…'}" ${info.disabled ? 'disabled' : ''}`);
 }
 function syncSolutionButtons() {
   document.querySelectorAll('[data-action="q-generate-solution"]').forEach(el => {
@@ -1692,7 +1708,7 @@ function rerenderQuestionAnswerArea(qid) {
   return true;
 }
 // Only declarative data is restored from backups. No HTML or code is executed.
-const commitBeforeAction = new Set(['ai-check', 'approve-question', 'toggle-approve-question', 'approve-ready-questions', 'duplicate-question', 'quick-move-up', 'quick-move-down', 'quick-formula', 'quick-image', 'quick-table', 'quick-figure', 'quick-audio', 'exam-audio', 'insert-audio', 'set-mcq-answer', 'q-apply-independent', 'reverse-matrix', 'apply-block-patch', 'show-block-diff', 'undo', 'redo', 'view-student', 'view-teacher', 'export', 'export-html', 'print', 'print-exam', 'save-local', 'backup', 'backup-local', 'save-to-bank', 'save-all-to-bank', 'exam-analytics', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf', 'matrix-fill-cell', 'matrix-fix-cell-points', 'matrix-sync-cell-yccd', 'q-equivalent', 'q-change-level', 'q-change-level-pick', 'q-generate-solution', 'q-cognitive-rubric', 'confirm-matrix-action', 'toggle-solution-edit', 'close-solution-edit', 'toggle-steps-edit', 'close-steps-edit', 'q-inline-edit', 'q-recheck', 'q-regenerate']);
+const commitBeforeAction = new Set(['q-guided-solution', 'ai-check', 'approve-question', 'toggle-approve-question', 'approve-ready-questions', 'duplicate-question', 'quick-move-up', 'quick-move-down', 'quick-formula', 'quick-image', 'quick-table', 'quick-figure', 'quick-audio', 'exam-audio', 'insert-audio', 'set-mcq-answer', 'q-apply-independent', 'reverse-matrix', 'apply-block-patch', 'show-block-diff', 'undo', 'redo', 'view-student', 'view-teacher', 'export', 'export-html', 'print', 'print-exam', 'save-local', 'backup', 'backup-local', 'save-to-bank', 'save-all-to-bank', 'exam-analytics', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf', 'matrix-fill-cell', 'matrix-fix-cell-points', 'matrix-sync-cell-yccd', 'q-equivalent', 'q-change-level', 'q-change-level-pick', 'q-generate-solution', 'q-cognitive-rubric', 'confirm-matrix-action', 'toggle-solution-edit', 'close-solution-edit', 'toggle-steps-edit', 'close-steps-edit', 'q-inline-edit', 'q-recheck', 'q-regenerate']);
 async function openMatrixActionPreview(action, n, opts = {}) {
   const e = exam();
   const alignment = computeMatrixYccdAlignment(e);
@@ -2302,6 +2318,12 @@ async function handleAction(a, n) {
       if (!qid) break;
       editingStepsIds.delete(qid);
       if (!rerenderQuestionAnswerArea(qid)) render();
+      break;
+    }
+    case 'q-guided-solution': {
+      const question = qget(n.dataset.id || selected);
+      if (!question) throw validationError('Ch?n m?t c?u h?i ?? so?n l?i gi?i.');
+      await openGuidedSolutionModal(mvpContext, question.id);
       break;
     }
     case 'q-generate-solution': {

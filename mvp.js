@@ -832,267 +832,284 @@ function collectEditorPages() {
     oversize: sheet.classList.contains('oversize-page'),
   }));
 }
-async function loadExportPreflight(examSnapshot) {
-  const panel = $('#export-preflight-panel');
-  if (!panel) return;
-  try {
-    const report = await api('/api/exports/preflight', { exam: examSnapshot, editorPages: collectEditorPages() });
-    if (!panel.isConnected || !$('#dialog').open || current().id !== examSnapshot.id || current().revision !== examSnapshot.revision) return;
-    latestExportPreflight = { examId: examSnapshot.id, revision: examSnapshot.revision, report };
-    if (panel.hidden) {
-      panel.dataset.preflightLoaded = 'true';
-      panel.dataset.preflightReady = String(Boolean(report.ready));
-      return;
-    }
-    const align = report.pageBreakAlignment || {}, ocr = report.ocrReviewItems || [], blocking = report.blockingIssues || [], warnings = report.warnings || [];
-    const rawMismatches = Array.isArray(align.pageMismatches) ? align.pageMismatches : [];
-    const explicitBreaks = Array.isArray(align.explicitPageBreakOrdinals) ? align.explicitPageBreakOrdinals : [];
-    const oversizePages = Array.isArray(align.oversizePages) ? align.oversizePages : [];
-    const isTeacherView = Boolean(c?.isTeacher?.());
-    const mismatchMessages = rawMismatches.map(m => m.message || `Câu ${m.ordinal}: bàn soạn trang ${m.editorPage} / dự kiến ${align.paperLabel || 'A4 dọc'} trang ${m.estimatedA4Page}`);
-    const icIssues = [...blocking, ...warnings].filter(issue => ['independent_check_mismatch', 'independent_check_inconclusive'].includes(String(issue?.code || issue?.type || '')));
-    const icMismatchCount = icIssues.filter(issue => String(issue?.code || issue?.type || '') === 'independent_check_mismatch').length;
-    const icInconclusiveCount = icIssues.filter(issue => String(issue?.code || issue?.type || '') === 'independent_check_inconclusive').length;
-    const hasRealPageIssue = Boolean((explicitBreaks.length && rawMismatches.length) || oversizePages.length || blocking.some(issue => /page|break|ocr|source|overflow/i.test(String(issue?.code || issue?.type || ''))));
-    const hasOcrIssue = Boolean(ocr.length || warnings.some(issue => /ocr|source|oversize|overflow/i.test(String(issue?.code || issue?.type || ''))));
-    const hasPageOrOcr = hasRealPageIssue || hasOcrIssue;
-    const isPageMismatchWarning = issue => String(issue?.code || issue?.type || '') === 'page_break_mismatch';
-    const effectiveWarnings = hasRealPageIssue ? warnings : warnings.filter(issue => !isPageMismatchWarning(issue));
-    const showAttention = Boolean(report.ready && (effectiveWarnings.length || ocr.length || (report.needsAttention && !rawMismatches.length)));
-    const statusClass = !report.ready ? 'preflight-status-block' : showAttention ? 'preflight-status-warn' : 'preflight-status-ok';
-    let statusLabel = 'Bản in đạt kiểm tra cơ bản';
-    if (!report.ready) {
-      statusLabel = `Có ${blocking.length} lỗi cần sửa trước khi in`;
-    } else if (showAttention) {
-      if (hasPageOrOcr && icIssues.length) statusLabel = 'Cần rà soát ngắt trang/OCR và đối chiếu đáp án độc lập';
-      else if (icMismatchCount && icInconclusiveCount) statusLabel = `Có ${icMismatchCount} câu lệch đối chiếu & ${icInconclusiveCount} câu chưa đủ căn cứ`;
-      else if (icMismatchCount) statusLabel = `Có ${icMismatchCount} câu lệch đối chiếu độc lập`;
-      else if (icInconclusiveCount) statusLabel = `Có ${icInconclusiveCount} câu chưa đủ căn cứ đối chiếu`;
-      else if (hasPageOrOcr) statusLabel = 'Cần rà soát ngắt trang / OCR trước khi in';
-      else statusLabel = `Có ${effectiveWarnings.length || 1} cảnh báo cần rà soát trước khi in`;
-    }
-    const editorText = align.editorPageCount != null ? `Bàn soạn: ${align.editorPageCount} trang${isTeacherView ? ' (đang mở Đáp án · GV)' : ''} · ` : '';
-    const paperLabel = align.paperLabel || 'A4 dọc';
-    const pageLine = `${editorText}Dự kiến ${paperLabel}: ${align.estimatedPageCount ?? align.estimatedA4PageCount ?? 0} trang${explicitBreaks.length ? ` · Ngắt trang tay trước câu ${explicitBreaks.join(', ')}` : ''}${oversizePages.length ? ` · Trang vượt khổ ${paperLabel}: ${oversizePages.join(', ')}` : ''}`;
-    const seenIssues = new Set(hasRealPageIssue ? mismatchMessages : []);
-    const mismatchHtml = hasRealPageIssue && rawMismatches.length
-      ? `<ul class="preflight-list">${rawMismatches.slice(0, 5).map((m, idx) => renderPreflightIssueItemHTML({ ...m, message: mismatchMessages[idx] }, examSnapshot)).join('')}</ul>`
-      : (!hasRealPageIssue && rawMismatches.length ? `<p class="hint">Thông tin tham khảo: Số trang trên bàn soạn${isTeacherView ? ' (đang hiện đáp án & lời giải GV)' : ''} chỉ mang tính xem trước; bản in ${paperLabel} tự ngắt gọn ${align.estimatedPageCount ?? align.estimatedA4PageCount ?? 0} trang.</p>` : '');
-    const ocrHtml = ocr.length ? `<div class="preflight-ocr"><b>Thành phần OCR / nguồn cần giáo viên duyệt (${ocr.length}):</b><ul class="preflight-list">${ocr.slice(0, 6).map(item => renderPreflightIssueItemHTML({ ...item, actionTarget: item?.actionTarget || 'source' }, examSnapshot)).join('')}</ul></div>` : '';
-    const icCheckHtml = icIssues.length ? `<div class="preflight-check-warnings"><b>Đối chiếu giải độc lập (${icIssues.length}):</b><ul class="preflight-list">${icIssues.slice(0, 6).map(item => { if (item?.message) seenIssues.add(item.message); return renderPreflightIssueItemHTML({ ...item, actionTarget: item?.actionTarget || 'independent' }, examSnapshot, 'Cần rà soát kết quả giải độc lập.'); }).join('')}</ul></div>` : '';
-    const uniqueIssues = [...blocking, ...effectiveWarnings].filter(issue => issue?.message && !seenIssues.has(issue.message) && (seenIssues.add(issue.message), true));
-    const issuesHtml = uniqueIssues.length ? `<ul class="preflight-list">${uniqueIssues.slice(0, 6).map(issue => renderPreflightIssueItemHTML(issue, examSnapshot)).join('')}</ul>` : '';
-    panel.dataset.preflightLoaded = 'true';
-    panel.dataset.preflightReady = String(Boolean(report.ready));
-    const isCleanGreen = Boolean(report.ready && !showAttention && !hasRealPageIssue && !ocr.length && !icIssues.length && !uniqueIssues.length);
-    if (isCleanGreen) {
-      panel.innerHTML = `<div class="preflight-head"><b>Kiểm tra trước khi xuất</b><span class="pill ${statusClass}">${esc(statusLabel)}</span><span class="hint" style="margin:0 0 0 auto">${esc(pageLine)}</span></div>`;
-    } else {
-      panel.innerHTML = `<div class="preflight-head"><b>Kiểm tra trước khi xuất</b><span class="pill ${statusClass}">${esc(statusLabel)}</span></div><p class="hint">${esc(pageLine)}</p>${mismatchHtml}${ocrHtml}${icCheckHtml}${issuesHtml}`;
-    }
-  } catch (error) {
-    if (!panel.isConnected) return;
-    panel.dataset.preflightLoaded = 'error';
-    panel.innerHTML = `<p class="hint" role="status">Chưa tải được đối chiếu bản in: ${esc(formatTeacherError(error, 'Không thể kết nối kiểm tra bản in.'))} ${btn('export', 'Thử lại', 'tiny-btn', 'type="button"')}</p>`;
+async function loadExportPreflight(examSnapshot){
+ const panel=$('#export-preflight-panel');
+ if(!panel)return;
+ try{
+  const report=await api('/api/exports/preflight',{exam:examSnapshot,editorPages:collectEditorPages()});
+  if(!panel.isConnected||!$('#dialog').open||current().id!==examSnapshot.id||current().revision!==examSnapshot.revision)return;
+  latestExportPreflight={examId:examSnapshot.id,revision:examSnapshot.revision,report};
+  const align=report.pageBreakAlignment||{},ocr=report.ocrReviewItems||[],blocking=report.blockingIssues||[],warnings=report.warnings||[];
+  const rawMismatches=Array.isArray(align.pageMismatches)?align.pageMismatches:[];
+  const explicitBreaks=Array.isArray(align.explicitPageBreakOrdinals)?align.explicitPageBreakOrdinals:[];
+  const oversizePages=Array.isArray(align.oversizePages)?align.oversizePages:[];
+  const isTeacherView=Boolean(c?.isTeacher?.());
+  const mismatchMessages=rawMismatches.map(m=>m.message||`Câu ${m.ordinal}: bàn soạn trang ${m.editorPage} / dự kiến ${align.paperLabel||'A4 dọc'} trang ${m.estimatedA4Page}`);
+  const icIssues=[...blocking,...warnings].filter(issue=>['independent_check_mismatch','independent_check_inconclusive'].includes(String(issue?.code||issue?.type||'')));
+  const icMismatchCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_mismatch').length;
+  const icInconclusiveCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_inconclusive').length;
+  const hasRealPageIssue=Boolean((explicitBreaks.length&&rawMismatches.length)||oversizePages.length||blocking.some(issue=>/page|break|ocr|source|overflow/i.test(String(issue?.code||issue?.type||''))));
+  const hasOcrIssue=Boolean(ocr.length||warnings.some(issue=>/ocr|source|oversize|overflow/i.test(String(issue?.code||issue?.type||''))));
+  const hasPageOrOcr=hasRealPageIssue||hasOcrIssue;
+  const isPageMismatchWarning=issue=>String(issue?.code||issue?.type||'')==='page_break_mismatch';
+  const effectiveWarnings=hasRealPageIssue?warnings:warnings.filter(issue=>!isPageMismatchWarning(issue));
+  const showAttention=Boolean(report.ready&&(effectiveWarnings.length||ocr.length||(report.needsAttention&&!rawMismatches.length)));
+  const statusClass=!report.ready?'preflight-status-block':showAttention?'preflight-status-warn':'preflight-status-ok';
+  let statusLabel='Bản in đạt kiểm tra cơ bản';
+  if(!report.ready){
+   statusLabel=`Có ${blocking.length} lỗi cần sửa trước khi in`;
+  }else if(showAttention){
+   if(hasPageOrOcr&&icIssues.length)statusLabel='Cần rà soát ngắt trang/OCR và đối chiếu đáp án độc lập';
+   else if(icMismatchCount&&icInconclusiveCount)statusLabel=`Có ${icMismatchCount} câu lệch đối chiếu & ${icInconclusiveCount} câu chưa đủ căn cứ`;
+   else if(icMismatchCount)statusLabel=`Có ${icMismatchCount} câu lệch đối chiếu độc lập`;
+   else if(icInconclusiveCount)statusLabel=`Có ${icInconclusiveCount} câu chưa đủ căn cứ đối chiếu`;
+   else if(hasPageOrOcr)statusLabel='Cần rà soát ngắt trang / OCR trước khi in';
+   else statusLabel=`Có ${effectiveWarnings.length||1} cảnh báo cần rà soát trước khi in`;
   }
-}
-async function loadExportHistory(examId) {
-  const box = $('#export-history-list');
-  if (!box) return;
-  try {
-    const res = await fetch('/api/exams/' + encodeURIComponent(examId) + '/exports', { headers: db.workspaceHeaders() });
-    if (!box.isConnected || !$('#dialog').open || current().id !== examId) return;
-    if (res.status === 404 || !res.ok) {
-      box.innerHTML = '<p class="hint">Chưa có lịch sử bản đã xuất cho đề này.</p>';
-      return;
-    }
-    const data = await res.json();
-    const rows = Array.isArray(data?.exports) ? data.exports : (Array.isArray(data?.items) ? data.items : []);
-    box.innerHTML = renderExportHistoryHTML(rows);
-  } catch {
-    if (box.isConnected) box.innerHTML = '<p class="hint">Chưa tải được lịch sử bản đã xuất.</p>';
+  const editorText=align.editorPageCount!=null?`Bàn soạn: ${align.editorPageCount} trang${isTeacherView?' (đang mở Đáp án · GV)':''} · `:'';
+  const paperLabel=align.paperLabel||'A4 dọc';
+  const estPages=align.estimatedPageCount??align.estimatedA4PageCount??0;
+  const roleEstParts=[];
+  if(align.estimatedStudentPageCount!=null)roleEstParts.push(`HS ~${align.estimatedStudentPageCount} trang`);
+  if(align.estimatedTeacherPageCount!=null)roleEstParts.push(`GV ~${align.estimatedTeacherPageCount} trang`);
+  const roleEstText=roleEstParts.length?` (${roleEstParts.join(' · ')})`:'';
+  const pageLine=`${editorText}Dự kiến ${paperLabel} · Ước tính sơ bộ ${paperLabel}: ~${estPages} trang (chưa phải số trang in thực tế)${roleEstText}${explicitBreaks.length?` · Ngắt trang tay trước câu ${explicitBreaks.join(', ')}`:''}${oversizePages.length?` · Trang vượt khổ ${paperLabel}: ${oversizePages.join(', ')}`:''}`;
+  const seenIssues=new Set(hasRealPageIssue?mismatchMessages:[]);
+  const mismatchHtml=hasRealPageIssue&&rawMismatches.length
+   ?`<ul class="preflight-list">${rawMismatches.slice(0,5).map((m,idx)=>renderPreflightIssueItemHTML({...m,message:mismatchMessages[idx]},examSnapshot)).join('')}</ul>`
+   :(!hasRealPageIssue&&rawMismatches.length?`<p class="hint">Thông tin tham khảo: Số trang trên bàn soạn${isTeacherView?' (đang hiện đáp án & lời giải GV)':''} chỉ mang tính xem trước; bản in ${paperLabel} ước tính sơ bộ ~${estPages} trang (chưa phải số trang in thực tế).</p>`:'');
+  const ocrHtml=ocr.length?`<div class="preflight-ocr"><b>Thành phần OCR / nguồn cần giáo viên duyệt (${ocr.length}):</b><ul class="preflight-list">${ocr.slice(0,6).map(item=>renderPreflightIssueItemHTML({...item,actionTarget:item?.actionTarget||'source'},examSnapshot)).join('')}</ul></div>`:'<p class="hint">Không có vùng OCR chưa duyệt cần gắn cờ.</p>';
+  const icCheckHtml=icIssues.length?`<div class="preflight-check-warnings"><b>Đối chiếu giải độc lập (${icIssues.length}):</b><ul class="preflight-list">${icIssues.slice(0,6).map(item=>{if(item?.message)seenIssues.add(item.message);return renderPreflightIssueItemHTML({...item,actionTarget:item?.actionTarget||'independent'},examSnapshot,'Cần rà soát kết quả giải độc lập.');}).join('')}</ul></div>`:'';
+  const uniqueIssues=[...blocking,...effectiveWarnings].filter(issue=>issue?.message&&!seenIssues.has(issue.message)&&(seenIssues.add(issue.message),true));
+  const issuesHtml=uniqueIssues.length?`<ul class="preflight-list">${uniqueIssues.slice(0,6).map(issue=>renderPreflightIssueItemHTML(issue,examSnapshot)).join('')}</ul>`:'';
+  panel.dataset.preflightLoaded='true';
+  panel.dataset.preflightReady=String(Boolean(report.ready));
+  const isCleanGreen=Boolean(report.ready&&!showAttention&&!hasRealPageIssue&&!ocr.length&&!icIssues.length&&!uniqueIssues.length);
+  if(isCleanGreen){
+   panel.innerHTML=`<div class="preflight-head"><b>1. Đối chiếu bản in, OCR &amp; kiểm đáp án</b><span class="pill ${statusClass}">${esc(statusLabel)}</span><span class="hint" style="margin:0 0 0 auto">${esc(pageLine)}</span></div>`;
+  }else{
+   panel.innerHTML=`<div class="preflight-head"><b>1. Đối chiếu bản in, OCR &amp; kiểm đáp án</b><span class="pill ${statusClass}">${esc(statusLabel)}</span></div><p class="hint">${esc(pageLine)}</p>${mismatchHtml}${ocrHtml}${icCheckHtml}${issuesHtml}`;
   }
+ }catch(error){
+  if(!panel.isConnected)return;
+  panel.dataset.preflightLoaded='error';
+  panel.innerHTML=`<p class="hint" role="status">Chưa tải được đối chiếu bản in: ${esc(formatTeacherError(error,'Không thể kết nối kiểm tra bản in.'))} ${btn('export','Thử lại','tiny-btn','type="button"')}</p>`;
+ }
 }
-
-function readExportDialogConfig(exam, fallbackDataset = {}) {
-  const presetSel = $('#export-exam-preset');
-  const examPreset = normalizeExamPresetKey(presetSel?.value || fallbackDataset.examPreset || exam?.layout?.examPreset || exam?.examPreset);
-  const baseLayout = examPreset !== normalizeExamPresetKey(exam?.layout?.examPreset || exam?.examPreset) ? applyExamPresetDefaults(exam?.layout, examPreset) : (exam?.layout || {});
-  const officialHeaderEl = $('#export-official-header');
-  const solModeEl = $('#export-solution-mode');
-  const officialHeader = officialHeaderEl ? officialHeaderEl.checked : (fallbackDataset.officialHeader !== undefined ? fallbackDataset.officialHeader !== 'false' : examPreset !== 'classic' || exam?.layout?.officialHeader !== false);
-  const solutionMode = solModeEl?.value || fallbackDataset.solutionMode || exam?.layout?.solutionMode || 'both';
-  const department = ($('#export-header-department')?.value ?? fallbackDataset.department ?? exam?.department ?? '').trim();
-  const school = ($('#export-header-school')?.value ?? fallbackDataset.school ?? exam?.school ?? '').trim();
-  const teacherTeam = ($('#export-header-team')?.value ?? fallbackDataset.teacherTeam ?? exam?.teacherTeam ?? '').trim();
-  const examPeriod = ($('#export-exam-period')?.value ?? fallbackDataset.examPeriod ?? exam?.examPeriod ?? '').trim();
-  const academicYear = ($('#export-academic-year')?.value ?? fallbackDataset.academicYear ?? exam?.academicYear ?? '').trim();
-  const classLabel = ($('#export-class-label')?.value ?? fallbackDataset.classLabel ?? exam?.classLabel ?? '').trim();
-  const variantCode = ($('#export-exam-code')?.value ?? fallbackDataset.examCode ?? exam?.variantCode ?? exam?.examCode ?? '').trim();
-  const readBool = (id, fallbackKey, defaultVal) => { const el = $(id); if (el) return Boolean(el.checked); if (fallbackDataset[fallbackKey] !== undefined) return fallbackDataset[fallbackKey] === 'true'; return Boolean(defaultVal); };
-  const showScoreBox = readBool('#export-show-score-box', 'showScoreBox', baseLayout.showScoreBox);
-  const writeOnPaper = readBool('#export-write-on-paper', 'writeOnPaper', baseLayout.writeOnPaper);
-  const pgEl = $('#export-part-grouping');
-  const partGrouping = pgEl
-    ? (pgEl.checked ? 'auto' : 'none')
-    : (fallbackDataset.partGrouping !== undefined
-      ? (['auto', 'true'].includes(String(fallbackDataset.partGrouping)) ? 'auto' : 'none')
-      : (baseLayout.partGrouping || 'none'));
-  const partNumbering = baseLayout.partNumbering || (partGrouping === 'auto' && examPreset !== 'classic' ? 'per_part' : 'continuous');
-  const teacherCleanRubric = readBool('#export-teacher-clean-rubric', 'teacherCleanRubric', baseLayout.teacherCleanRubric);
-  const showSignatureBlock = readBool('#export-show-signature', 'showSignatureBlock', baseLayout.showSignatureBlock);
-  return {
-    examPreset,
-    officialHeader,
-    solutionMode,
-    department,
-    school,
-    teacherTeam,
-    examPeriod,
-    academicYear,
-    classLabel,
-    variantCode,
-    showScoreBox,
-    writeOnPaper,
-    partGrouping,
-    partNumbering,
-    teacherCleanRubric,
-    showSignatureBlock,
-  };
-}
-function applyExportDialogToExam(exam, fallbackDataset = {}) {
-  const cfg = readExportDialogConfig(exam, fallbackDataset);
-  exam.department = cfg.department;
-  exam.school = cfg.school;
-  exam.teacherTeam = cfg.teacherTeam;
-  exam.examPeriod = cfg.examPeriod;
-  exam.academicYear = cfg.academicYear;
-  exam.classLabel = cfg.classLabel;
-  exam.variantCode = cfg.variantCode;
-  exam.examCode = cfg.variantCode;
-  const baseLayout = cfg.examPreset !== normalizeExamPresetKey(exam.layout?.examPreset || exam.examPreset) ? applyExamPresetDefaults(exam.layout, cfg.examPreset) : (exam.layout || {});
-  exam.layout = {
-    ...baseLayout,
-    examPreset: cfg.examPreset,
-    officialHeader: cfg.officialHeader,
-    mcqLayout:exam.layout?.mcqLayout||(Number(exam.layout?.mcqColumns)>=1?'fixed':'auto'),
-    showPageNumbers: true,
-    solutionMode: cfg.solutionMode,
-    showScoreBox: cfg.showScoreBox,
-    writeOnPaper: cfg.writeOnPaper,
-    partGrouping: cfg.partGrouping,
-    partNumbering: cfg.partNumbering,
-    teacherCleanRubric: cfg.teacherCleanRubric,
-    showSignatureBlock: cfg.showSignatureBlock,
-  };
-  const headerConfig = {
-    examPreset: cfg.examPreset,
-    officialHeader: cfg.officialHeader,
-    department: cfg.department,
-    school: cfg.school,
-    teacherTeam: cfg.teacherTeam,
-    examPeriod: cfg.examPeriod,
-    academicYear: cfg.academicYear,
-    classLabel: cfg.classLabel,
-    variantCode: cfg.variantCode,
-    showScoreBox: cfg.showScoreBox,
-    writeOnPaper: cfg.writeOnPaper,
-    partGrouping: cfg.partGrouping,
-    partNumbering: cfg.partNumbering,
-    teacherCleanRubric: cfg.teacherCleanRubric,
-    showSignatureBlock: cfg.showSignatureBlock,
-  };
-  return { cfg, headerConfig };
-}
-function showExport() {
-  latestExportPreflight = null; latestExportPreflightPromise = null;
-  const e = current(), snapshot = clone(e);
-  const curPreset = normalizeExamPresetKey(e.layout?.examPreset || e.examPreset);
-  const curMeta = getExamPresetMeta(curPreset);
-  const hasOfficialHeader = e.layout?.officialHeader !== undefined ? Boolean(e.layout.officialHeader) : true;
-  const variantCodeVal = String(e.variantCode || e.examCode || '').trim();
-  const showScoreChecked = e.layout?.showScoreBox !== undefined ? Boolean(e.layout.showScoreBox) : (curPreset === 'school_periodic' || curPreset === 'primary_tt27');
-  const writePaperChecked = e.layout?.writeOnPaper !== undefined ? Boolean(e.layout.writeOnPaper) : (curPreset === 'school_periodic' || curPreset === 'primary_tt27');
-  const partGroupChecked = (e.layout?.partGrouping || (curPreset !== 'classic' ? 'auto' : 'none')) === 'auto';
-  const cleanRubricChecked = Boolean(e.layout?.teacherCleanRubric);
-  const showSignatureChecked = e.layout?.showSignatureBlock !== undefined ? Boolean(e.layout.showSignatureBlock) : curPreset === 'bgd_thpt_2025';
-  c.modal('Xuất đề & Mã đề', `${note('Xuất Word, PDF, HTML hoặc mã nguồn LaTeX (.tex). Bản Word giữ công thức sửa được; hình học được nhúng dưới dạng ảnh.')} <section id = "export-preflight-panel" class= "small-card export-preflight-panel" aria-live="polite" data-preflight-loaded="false" > <p class="hint">Đang đối chiếu ngắt trang bàn soạn ↔ A4 và thành phần OCR…</p></section> ${status?.matrixPython && e.questions.length >= 2 ? `<details id="export-variants"><summary>Tạo nhiều mã đề (trộn câu &amp; phương án)</summary><fieldset><legend>Câu được đổi thứ tự</legend><p>Chọn câu theo từng phần để trộn thứ tự. Thứ tự phương án và đáp án từng câu được giữ.</p>${e.questions.map((q, i) => `<label class="consent"><input type="checkbox" value="${esc(q.id)}" data-kind="${esc(q.type || 'mcq')}" data-unit="${esc(variantUnitKey(q))}"><span>Câu ${i + 1} · ${variantStemPreviewHTML(q.stem)}</span></label>`).join('')}</fieldset><label for="export-variant-code">Bản xuất</label><select id="export-variant-code"></select><p data-variant-status role="status"></p></details>` : ''}<h3 class="export-section-title">2. Tách bản Học sinh &amp; Giáo viên</h3><div class="export-class-row"><label for="export-class-label">Lớp / đợt thi (tùy chọn)</label><input id="export-class-label" maxlength="80" placeholder="Ví dụ: Lớp 9A · Giữa kỳ I" value="${esc(lastExportClassLabel)}"></div><div class="grid2 export-cards-grid">${[false, true].map(t => `<div class="choice-card export-choice-card ${t ? 'is-teacher' : 'is-student'}"><span class="pill ${t ? 'export-badge-teacher' : 'export-badge-student'}">${t ? 'GIÁO VIÊN · ĐỦ ĐÁP ÁN &amp; BAREM' : 'HỌC SINH · SẠCH 100% ĐÁP ÁN'}</span><h3>${t ? 'Bản giáo viên' : 'Bản học sinh'}</h3><p>${t ? 'Có đáp án, lời giải, nguồn căn cứ và trạng thái rà soát.' : 'Chỉ chứa câu hỏi và ngữ liệu; không lộ đáp án hay hội thoại.'}</p><div class="export-formats">${['docx', 'pdf', 'html'].map(format => btn('export-file', format === 'docx' ? 'Word (.docx)' : format === 'pdf' ? 'PDF' : 'HTML', format === 'docx' ? 'primary' : '', `data-teacher="${t}" data-format="${format}"`)).join('')}${btn('export-latex', 'Tải mã nguồn LaTeX (.tex)', '', 'data-teacher="' + t + '"')}</div></div>`).join('')}</div><div class="export-a4-preview-bar"><span><b>Xem trước bản in A4 chuẩn</b> <small class="hint" style="margin:0 0 0 6px">Kiểm tra bố cục 2 cột &amp; ngắt trang thực tế</small></span><div class="export-formats">${btn('preview-export-a4', 'Xem trước A4 Học sinh', '', 'type="button" data-teacher="false"')}${btn('preview-export-a4', 'Xem trước A4 Giáo viên', '', 'type="button" data-teacher="true"')}</div></div><div id="export-a4-preview-box" class="export-a4-preview-box" hidden aria-live="polite"></div><section id="export-school-preset-panel" class="small-card export-school-preset-panel"><div class="export-school-head"><h3 class="export-section-title" style="margin:0">3. Thể thức đề thi &amp; Hồ sơ trường / kỳ thi</h3>${btn('save-export-school-profile', 'Lưu mặc định trường tôi', 'tiny-btn', 'type="button"')}</div><label class="export-preset-select-label">Mẫu thể thức chuẩn trường học<select id="export-exam-preset">${EXAM_PAPER_PRESETS_UI.map(p => `<option value="${p.id}" ${curPreset === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label><p class="hint" id="export-preset-desc">${esc(curMeta.description)}</p><div class="export-header-fields"><label>Sở / Phòng GD&amp;ĐT (bản xuất)<input id="export-header-department" maxlength="180" value="${esc(e.department ?? '')}" placeholder="Ví dụ: SỞ GD&amp;ĐT / PHÒNG GD&amp;ĐT"></label><label>Trường / Đơn vị (bản xuất)<input id="export-header-school" maxlength="180" value="${esc(e.school ?? '')}" placeholder="Ví dụ: TRƯỜNG THPT ..."></label><label>Tổ chuyên môn<input id="export-header-team" maxlength="120" value="${esc(e.teacherTeam ?? '')}" placeholder="Ví dụ: TỔ TOÁN - TIN"></label><label>Tên kỳ kiểm tra<input id="export-exam-period" list="export-exam-periods-list" maxlength="160" value="${esc(e.examPeriod ?? '')}" placeholder="Ví dụ: KIỂM TRA GIỮA HỌC KỲ I"></label><label>Năm học<input id="export-academic-year" maxlength="60" value="${esc(e.academicYear ?? '')}" placeholder="Ví dụ: 2025 - 2026"></label><label>Mã đề / Mã phách<input id="export-exam-code" maxlength="20" value="${esc(variantCodeVal)}" placeholder="Ví dụ: 101"></label></div><datalist id="export-exam-periods-list">${EXAM_PERIOD_SUGGESTIONS.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist><div class="export-toggle-grid"><label class="consent"><input type="checkbox" id="export-show-score-box" ${showScoreChecked ? 'checked' : ''}> Hiện Khung Điểm &amp; Lời phê</label><label class="consent"><input type="checkbox" id="export-write-on-paper" ${writePaperChecked ? 'checked' : ''}> Sinh dòng chấm / ô làm bài trên đề</label><label class="consent"><input type="checkbox" id="export-part-grouping" ${partGroupChecked ? 'checked' : ''}> Tự động gom PHẦN I–IV (BGD 2025)</label><label class="consent"><input type="checkbox" id="export-teacher-clean-rubric" ${cleanRubricChecked ? 'checked' : ''}> Bản GV sạch nộp tổ (ẩn nhật ký AI)</label><label class="consent"><input type="checkbox" id="export-show-signature" ${showSignatureChecked ? 'checked' : ''}> Khung ký duyệt cuối đề</label></div></section><details id="export-print-disclosure" class="poc-advanced"><summary>Tùy chọn trình bày chuẩn Bộ GD&amp;ĐT &amp; lời giải</summary><div class="export-print-options"><label class="consent"><input type="checkbox" id="export-official-header" ${hasOfficialHeader ? 'checked' : ''}> <b>Chuẩn in Bộ GD&amp;ĐT (NĐ 30/2020)</b> — tiêu đề 2 cột, lề chuẩn A4, căn cột A/B/C/D tự động &amp; số Trang X/Y</label><label class="export-sol-label">Lời giải bản GV:<select id="export-solution-mode"><option value="both" selected>Cả 2 (Ngắn gọn + Từng bước)</option><option value="short">Chỉ giải ngắn gọn</option><option value="steps">Chỉ giải từng bước</option></select></label></div></details><details id="export-extended-a4"><summary>4. Đáp án/Barem, Ma trận/Đặc tả A4 &amp; Gói khóa QR</summary><label class="consent"><input type="checkbox" id="export-matrix-landscape"> Khổ A4 ngang (landscape) cho Ma trận &amp; Đặc tả</label><div class="export-formats">${btn('export-extended', 'Đáp án &amp; Barem (HTML A4)', '', 'data-kind="answer-key-rubric" data-format="html"')}${btn('export-extended', 'Đáp án &amp; Barem (Word)', '', 'data-kind="answer-key-rubric" data-format="docx"')}${btn('export-extended', 'Ma trận &amp; Đặc tả (HTML A4)', '', 'data-kind="matrix-specification" data-format="html"')}${btn('export-extended', 'Ma trận &amp; Đặc tả (Word)', '', 'data-kind="matrix-specification" data-format="docx"')}${btn('export-tnmaker', 'Gói khóa đáp án &amp; QR (.zip)', '', 'type="button"')}</div><p class="hint">Gói khóa đáp án &amp; QR xuất bảng <code>DapAn.xlsx</code> và ảnh <code>QR_DapAn.png</code> theo định dạng chuẩn chung (chưa xác minh tương thích trực tiếp phần mềm TNMaker bên thứ ba).</p></details><details id="export-omr-disclosure" class="poc-advanced"><summary>5. Phiếu trả lời trắc nghiệm OMR (Bộ GD&amp;ĐT 2025)</summary><section id="export-omr-panel" class="small-card export-omr-panel"><div class="export-omr-head"><b>5. Phiếu trả lời trắc nghiệm OMR (Bộ GD&amp;ĐT 2025)</b><span class="pill export-badge-student">CHUẨN A4 2025</span></div><p class="hint">Xuất phiếu tô đáp án chuẩn Bộ GD&amp;ĐT 2025 (Phần I Trắc nghiệm, Phần II Đúng–Sai, Phần III Trả lời ngắn) sẵn sàng in A4 hoặc PDF.</p><div class="export-formats">${btn('export-omr-student', 'Phiếu OMR Học sinh (A4)', 'primary', 'type="button"')}${btn('export-omr-pdf', 'Phiếu OMR Học sinh (PDF)', '', 'type="button"')}${btn('export-omr-teacher', 'Phiếu OMR Đáp án GV', '', 'type="button"')}</div></section></details><details id="export-history-disclosure" class="poc-advanced"><summary>6. Lịch sử bản đã xuất</summary><section id="export-history-panel" class="small-card export-history-panel" aria-live="polite"><div class="export-history-head"><b>6. Lịch sử bản đã xuất</b></div><div id="export-history-list"><p class="hint">Đang tải lịch sử bản đã xuất…</p><p class="hint export-history-scope-note">${esc(EXPORT_HISTORY_SCOPE_NOTICE)}</p></div></section></details><div class="alert">${e.questions.filter(q => !isApprovedForExam(q, e)).length} câu chưa được giáo viên duyệt.</div>${foot(btn('backup-local', 'Tải bản sao tất cả đề'))} `);
-  const presetSelect = $('#export-exam-preset');
-  presetSelect?.addEventListener('change', () => {
-    const nextKey = normalizeExamPresetKey(presetSelect.value);
-    const nextMeta = getExamPresetMeta(nextKey);
-    const descEl = $('#export-preset-desc');
-    if (descEl) descEl.textContent = nextMeta.description;
-    const defaults = applyExamPresetDefaults(current().layout, nextKey);
-    const officialEl = $('#export-official-header'); if (officialEl && nextKey !== 'classic') officialEl.checked = true;
-    const sbEl = $('#export-show-score-box'); if (sbEl) sbEl.checked = Boolean(defaults.showScoreBox);
-    const wpEl = $('#export-write-on-paper'); if (wpEl) wpEl.checked = Boolean(defaults.writeOnPaper);
-    const pgEl = $('#export-part-grouping'); if (pgEl) pgEl.checked = defaults.partGrouping === 'auto';
-    const sigEl = $('#export-show-signature'); if (sigEl) sigEl.checked = Boolean(defaults.showSignatureBlock);
-    const previewBox = $('#export-a4-preview-box');
-    if (previewBox && !previewBox.hidden && !previewBox.dataset.loading) previewBox.replaceChildren(), previewBox.hidden = true;
-  });
-  if (status?.moodleXml) {
-    $('#dialog .is-teacher .export-extra-formats .export-formats')?.insertAdjacentHTML('beforeend',
-      btn('export-moodle', 'Đề gốc Moodle XML (.xml)', '', 'type="button"'));
+async function loadExportHistory(examId){
+ const box=$('#export-history-list');
+ if(!box)return;
+ try{
+  const res=await fetch('/api/exams/'+encodeURIComponent(examId)+'/exports',{headers:db.workspaceHeaders()});
+  if(!box.isConnected||!$('#dialog').open||current().id!==examId)return;
+  if(res.status===404||!res.ok){
+   box.innerHTML='<p class="hint">Chưa có lịch sử bản đã xuất cho đề này.</p>';
+   return;
   }
-  const preflightTask = loadExportPreflight(snapshot).finally(() => {
-    if (latestExportPreflightPromise === preflightTask) latestExportPreflightPromise = null;
-  });
-  latestExportPreflightPromise = preflightTask;
-  void loadExportHistory(snapshot.id);
-  const variants = $('#export-variants');
-  if (!variants) return;
-  const guide = variants.querySelector('fieldset p');
-  guide.textContent = 'Chọn câu theo từng phần (trắc nghiệm, đúng–sai, trả lời ngắn…). Phần có từ hai đơn vị độc lập trở lên sẽ được trộn; phần chỉ có một đơn vị giữ nguyên thứ tự.';
-  guide.insertAdjacentHTML('afterend', `<div class="buttons" style = "margin:6px 0" > ${btn('open-variant-studio', 'Mở phòng Chia mã đề đầy đủ', 'tiny-btn primary', 'type="button"')}${btn('variant-select-all', 'Chọn tất cả', 'tiny-btn', 'type="button"')}${btn('variant-clear-all', 'Bỏ chọn', 'tiny-btn ghost', 'type="button"')}</div> `);
-  variants.insertAdjacentHTML('beforeend', `<label class="consent" ><input type="checkbox" id="export-shuffle-options"> Trộn phương án trắc nghiệm phù hợp và đổi đáp án theo</label>
+  const data=await res.json();
+  const rows=Array.isArray(data?.exports)?data.exports:(Array.isArray(data?.items)?data.items:[]);
+  box.innerHTML=renderExportHistoryHTML(rows);
+  }catch{
+   if(box.isConnected)box.innerHTML='<p class="hint">Chưa tải được lịch sử bản đã xuất.</p>';
+  }
+ }
+function readExportDialogConfig(exam,fallbackDataset={}){
+ const presetSel=$('#export-exam-preset');
+ const examPreset=normalizeExamPresetKey(presetSel?.value||fallbackDataset.examPreset||exam?.layout?.examPreset||exam?.examPreset);
+ const baseLayout=examPreset!==normalizeExamPresetKey(exam?.layout?.examPreset||exam?.examPreset)?applyExamPresetDefaults(exam?.layout,examPreset):(exam?.layout||{});
+ const officialHeaderEl=$('#export-official-header');
+ const solModeEl=$('#export-solution-mode');
+ const officialHeader=officialHeaderEl?officialHeaderEl.checked:(fallbackDataset.officialHeader!==undefined?String(fallbackDataset.officialHeader)!=='false':examPreset!=='classic'||exam?.layout?.officialHeader!==false);
+ const solutionMode=solModeEl?.value||fallbackDataset.solutionMode||exam?.layout?.solutionMode||'both';
+ const department=($('#export-header-department')?.value??fallbackDataset.department??exam?.department??'').trim();
+ const school=($('#export-header-school')?.value??fallbackDataset.school??exam?.school??'').trim();
+ const teacherTeam=($('#export-header-team')?.value??fallbackDataset.teacherTeam??exam?.teacherTeam??'').trim();
+ const examPeriod=($('#export-exam-period')?.value??fallbackDataset.examPeriod??exam?.examPeriod??'').trim();
+ const academicYear=($('#export-academic-year')?.value??fallbackDataset.academicYear??exam?.academicYear??'').trim();
+ const classLabel=($('#export-class-label')?.value??fallbackDataset.classLabel??exam?.classLabel??'').trim();
+ const variantCode=($('#export-exam-code')?.value??fallbackDataset.examCode??exam?.variantCode??exam?.examCode??'').trim();
+ const readBool=(id,fallbackKey,defaultVal,altKey='')=>{
+  const el=$(id);
+  if(el)return Boolean(el.checked);
+  if(fallbackDataset[fallbackKey]!==undefined)return String(fallbackDataset[fallbackKey])==='true';
+  if(altKey&&fallbackDataset[altKey]!==undefined)return String(fallbackDataset[altKey])==='true';
+  return Boolean(defaultVal);
+ };
+ const showPageNumbers=readBool('#export-show-page-numbers','showPageNumbers',exam?.layout?.showPageNumbers!==false);
+ const showScoreBox=readBool('#export-show-score-box','showScoreBox',baseLayout.showScoreBox);
+ const writeOnPaper=readBool('#export-write-on-paper','writeOnPaper',baseLayout.writeOnPaper);
+ const pgEl=$('#export-part-grouping');
+ const partGrouping=pgEl
+  ?(pgEl.checked?'auto':'none')
+  :(fallbackDataset.partGrouping!==undefined
+    ?(['auto','true'].includes(String(fallbackDataset.partGrouping))?'auto':'none')
+    :(baseLayout.partGrouping||'none'));
+ const partNumbering=baseLayout.partNumbering||(partGrouping==='auto'&&examPreset!=='classic'?'per_part':'continuous');
+ const teacherCleanRubric=readBool('#export-teacher-clean-rubric','teacherCleanRubric',baseLayout.teacherCleanRubric);
+ const showSignatureBlock=readBool('#export-show-signature','showSignatureBlock',baseLayout.showSignatureBlock,'showSignature');
+ return {
+  examPreset,
+  officialHeader,
+  showPageNumbers,
+  solutionMode,
+  department,
+  school,
+  teacherTeam,
+  examPeriod,
+  academicYear,
+  classLabel,
+  variantCode,
+  showScoreBox,
+  writeOnPaper,
+  partGrouping,
+  partNumbering,
+  teacherCleanRubric,
+  showSignatureBlock,
+ };
+}
+function applyExportDialogToExam(exam,fallbackDataset={}){
+ const cfg=readExportDialogConfig(exam,fallbackDataset);
+ exam.department=cfg.department;
+ exam.school=cfg.school;
+ exam.teacherTeam=cfg.teacherTeam;
+ exam.examPeriod=cfg.examPeriod;
+ exam.academicYear=cfg.academicYear;
+ exam.classLabel=cfg.classLabel;
+ exam.variantCode=cfg.variantCode;
+ exam.examCode=cfg.variantCode;
+ const baseLayout=cfg.examPreset!==normalizeExamPresetKey(exam.layout?.examPreset||exam.examPreset)?applyExamPresetDefaults(exam.layout,cfg.examPreset):(exam.layout||{});
+ exam.layout={
+  ...baseLayout,
+  examPreset:cfg.examPreset,
+  officialHeader:cfg.officialHeader,
+  mcqLayout:exam.layout?.mcqLayout||(Number(exam.layout?.mcqColumns)>=1?'fixed':'auto'),
+  showPageNumbers:cfg.showPageNumbers,
+  solutionMode:cfg.solutionMode,
+  showScoreBox:cfg.showScoreBox,
+  writeOnPaper:cfg.writeOnPaper,
+  partGrouping:cfg.partGrouping,
+  partNumbering:cfg.partNumbering,
+  teacherCleanRubric:cfg.teacherCleanRubric,
+  showSignatureBlock:cfg.showSignatureBlock,
+ };
+ const headerConfig={
+  examPreset:cfg.examPreset,
+  officialHeader:cfg.officialHeader,
+  showPageNumbers:cfg.showPageNumbers,
+  department:cfg.department,
+  school:cfg.school,
+  teacherTeam:cfg.teacherTeam,
+  examPeriod:cfg.examPeriod,
+  academicYear:cfg.academicYear,
+  classLabel:cfg.classLabel,
+  variantCode:cfg.variantCode,
+  showScoreBox:cfg.showScoreBox,
+  writeOnPaper:cfg.writeOnPaper,
+  partGrouping:cfg.partGrouping,
+  partNumbering:cfg.partNumbering,
+  teacherCleanRubric:cfg.teacherCleanRubric,
+  showSignatureBlock:cfg.showSignatureBlock,
+ };
+ return {cfg,headerConfig};
+}
+function showExport(){
+ latestExportPreflight=null;latestExportPreflightPromise=null;
+ const e=current(),snapshot=clone(e);
+ const draftOv=(latestDraftExportOverrides&&latestDraftExportOverrides.examId===e.id?latestDraftExportOverrides:null)||(lastExportDialogConfig&&lastExportDialogConfig.examId===e.id?lastExportDialogConfig:null);
+ if(latestDraftExportOverrides)latestDraftExportOverrides=null;
+ const curPreset=normalizeExamPresetKey(draftOv?.examPreset??e.layout?.examPreset??e.examPreset);
+ const curMeta=getExamPresetMeta(curPreset);
+ const hasOfficialHeader=draftOv?.officialHeader!==undefined?Boolean(draftOv.officialHeader):(e.layout?.officialHeader!==undefined?Boolean(e.layout.officialHeader):true);
+ const showPageNumbersChecked=draftOv?.showPageNumbers!==undefined?Boolean(draftOv.showPageNumbers):(e.layout?.showPageNumbers!==false);
+ const curSolutionMode=draftOv?.solutionMode||e.layout?.solutionMode||'both';
+ const openPrintDisclosure=Boolean(draftOv&&(!hasOfficialHeader||!showPageNumbersChecked||curSolutionMode!=='both'));
+ const deptVal=draftOv?.department??e.department??'';
+ const schoolVal=draftOv?.school??e.school??'';
+ const teamVal=draftOv?.teacherTeam??e.teacherTeam??'';
+ const periodVal=draftOv?.examPeriod??e.examPeriod??'';
+ const academicYearVal=draftOv?.academicYear??e.academicYear??'';
+ const classLabelVal=draftOv?.classLabel!==undefined?draftOv.classLabel:lastExportClassLabel;
+ const variantCodeVal=String(draftOv?.variantCode??e.variantCode??e.examCode??'').trim();
+ const showScoreChecked=draftOv?.showScoreBox!==undefined?Boolean(draftOv.showScoreBox):(e.layout?.showScoreBox!==undefined?Boolean(e.layout.showScoreBox):(curPreset==='school_periodic'||curPreset==='primary_tt27'));
+ const writePaperChecked=draftOv?.writeOnPaper!==undefined?Boolean(draftOv.writeOnPaper):(e.layout?.writeOnPaper!==undefined?Boolean(e.layout.writeOnPaper):(curPreset==='school_periodic'||curPreset==='primary_tt27'));
+ const partGroupChecked=(draftOv?.partGrouping??e.layout?.partGrouping??(curPreset!=='classic'?'auto':'none'))==='auto';
+ const cleanRubricChecked=draftOv?.teacherCleanRubric!==undefined?Boolean(draftOv.teacherCleanRubric):Boolean(e.layout?.teacherCleanRubric);
+ const showSignatureChecked=draftOv?.showSignatureBlock!==undefined?Boolean(draftOv.showSignatureBlock):(e.layout?.showSignatureBlock!==undefined?Boolean(e.layout.showSignatureBlock):curPreset==='bgd_thpt_2025');
+ c.modal('Xuất đề & Mã đề',`${note('Xuất Word, PDF, HTML hoặc mã nguồn LaTeX (.tex). Bản Word giữ công thức sửa được; hình học được nhúng dưới dạng ảnh.')}<section id="export-preflight-panel" class="small-card export-preflight-panel" aria-live="polite" data-preflight-loaded="false"><p class="hint">Đang đối chiếu ngắt trang bàn soạn ↔ A4 và thành phần OCR…</p></section>${status?.matrixPython&&e.questions.length>=2?`<details id="export-variants"><summary>Tạo nhiều mã đề (trộn câu &amp; phương án)</summary><fieldset><legend>Câu được đổi thứ tự</legend><p>Chọn câu theo từng phần để trộn thứ tự. Thứ tự phương án và đáp án từng câu được giữ.</p>${e.questions.map((q,i)=>`<label class="consent"><input type="checkbox" value="${esc(q.id)}" data-kind="${esc(q.type||'mcq')}" data-unit="${esc(variantUnitKey(q))}" data-choice-group="${esc(q.choiceGroup||'')}"><span>Câu ${i+1} · ${variantStemPreviewHTML(q.stem)}</span></label>`).join('')}</fieldset><label for="export-variant-code">Bản xuất</label><select id="export-variant-code"></select><p data-variant-status role="status"></p></details>`:''}<h3 class="export-section-title">2. Tách bản Học sinh &amp; Giáo viên</h3><div class="export-class-row"><label for="export-class-label">Lớp / đợt thi (tùy chọn)</label><input id="export-class-label" maxlength="80" placeholder="Ví dụ: Lớp 9A · Giữa kỳ I" value="${esc(classLabelVal)}"></div><div class="grid2 export-cards-grid">${[false,true].map(t=>`<div class="choice-card export-choice-card ${t?'is-teacher':'is-student'}"><span class="pill ${t?'export-badge-teacher':'export-badge-student'}">${t?'GIÁO VIÊN · ĐỦ ĐÁP ÁN &amp; BAREM':'HỌC SINH · SẠCH 100% ĐÁP ÁN'}</span><h3>${t?'Bản giáo viên':'Bản học sinh'}</h3><p>${t?'Có đáp án, lời giải, nguồn căn cứ và trạng thái rà soát.':'Chỉ chứa câu hỏi và ngữ liệu; không lộ đáp án hay hội thoại.'}</p><div class="export-formats">${['docx','pdf','html'].map(format=>btn('export-file',format==='docx'?'Word (.docx)':format==='pdf'?'PDF':'HTML',format==='docx'?'primary':'',`data-teacher="${t}" data-format="${format}"`)).join('')}${btn('export-latex','Tải mã nguồn LaTeX (.tex)','','data-teacher="'+t+'"')}</div></div>`).join('')}</div><div class="export-a4-preview-bar"><span><b>Xem trước bản in A4 chuẩn</b> <small class="hint" style="margin:0 0 0 6px">Kiểm tra bố cục 2 cột &amp; ngắt trang thực tế</small></span><div class="export-formats">${btn('preview-export-a4','Xem trước A4 Học sinh','','type="button" data-teacher="false"')}${btn('preview-export-a4','Xem trước A4 Giáo viên','','type="button" data-teacher="true"')}</div></div><div id="export-a4-preview-box" class="export-a4-preview-box" hidden aria-live="polite"></div><section id="export-school-preset-panel" class="small-card export-school-preset-panel"><div class="export-school-head"><h3 class="export-section-title" style="margin:0">3. Thể thức đề thi &amp; Hồ sơ trường / kỳ thi</h3>${btn('save-export-school-profile','Lưu mặc định trường tôi','tiny-btn','type="button"')}</div><label class="export-preset-select-label">Mẫu thể thức chuẩn trường học<select id="export-exam-preset">${EXAM_PAPER_PRESETS_UI.map(p=>`<option value="${p.id}" ${curPreset===p.id?'selected':''}>${esc(p.label)}</option>`).join('')}</select></label><p class="hint" id="export-preset-desc">${esc(curMeta.description)}</p><div class="export-header-fields"><label>Sở / Phòng GD&amp;ĐT (bản xuất)<input id="export-header-department" maxlength="180" value="${esc(deptVal)}" placeholder="Ví dụ: SỞ GD&amp;ĐT / PHÒNG GD&amp;ĐT"></label><label>Trường / Đơn vị (bản xuất)<input id="export-header-school" maxlength="180" value="${esc(schoolVal)}" placeholder="Ví dụ: TRƯỜNG THPT ..."></label><label>Tổ chuyên môn<input id="export-header-team" maxlength="120" value="${esc(teamVal)}" placeholder="Ví dụ: TỔ TOÁN - TIN"></label><label>Tên kỳ kiểm tra<input id="export-exam-period" list="export-exam-periods-list" maxlength="160" value="${esc(periodVal)}" placeholder="Ví dụ: KIỂM TRA GIỮA HỌC KỲ I"></label><label>Năm học<input id="export-academic-year" maxlength="60" value="${esc(academicYearVal)}" placeholder="Ví dụ: 2025 - 2026"></label><label>Mã đề / Mã phách<input id="export-exam-code" maxlength="20" value="${esc(variantCodeVal)}" placeholder="Ví dụ: 101"></label></div><datalist id="export-exam-periods-list">${EXAM_PERIOD_SUGGESTIONS.map(s=>`<option value="${esc(s)}"></option>`).join('')}</datalist><div class="export-toggle-grid"><label class="consent"><input type="checkbox" id="export-show-score-box" ${showScoreChecked?'checked':''}> Hiện Khung Điểm &amp; Lời phê</label><label class="consent"><input type="checkbox" id="export-write-on-paper" ${writePaperChecked?'checked':''}> Sinh dòng chấm / ô làm bài trên đề</label><label class="consent"><input type="checkbox" id="export-part-grouping" ${partGroupChecked?'checked':''}> Tự động gom PHẦN I–IV (BGD 2025)</label><label class="consent"><input type="checkbox" id="export-teacher-clean-rubric" ${cleanRubricChecked?'checked':''}> Bản GV sạch nộp tổ (ẩn nhật ký AI)</label><label class="consent"><input type="checkbox" id="export-show-signature" ${showSignatureChecked?'checked':''}> Khung ký duyệt cuối đề</label></div></section><details id="export-print-disclosure" class="poc-advanced" ${openPrintDisclosure?'open':''}><summary>Tùy chọn trình bày chuẩn Bộ GD&amp;ĐT &amp; lời giải</summary><div class="export-print-options"><label class="consent"><input type="checkbox" id="export-official-header" ${hasOfficialHeader?'checked':''}> <b>Chuẩn in Bộ GD&amp;ĐT (NĐ 30/2020)</b> — tiêu đề 2 cột, lề chuẩn A4, căn cột A/B/C/D tự động &amp; số Trang X/Y</label><label class="consent"><input type="checkbox" id="export-show-page-numbers" ${showPageNumbersChecked?'checked':''}> Hiện số trang (Trang X / Y) khi xuất Word / bản in</label><label class="export-sol-label">Lời giải bản GV:<select id="export-solution-mode"><option value="both" ${curSolutionMode==='both'?'selected':''}>Cả 2 (Ngắn gọn + Từng bước)</option><option value="short" ${curSolutionMode==='short'?'selected':''}>Chỉ giải ngắn gọn</option><option value="steps" ${curSolutionMode==='steps'?'selected':''}>Chỉ giải từng bước</option></select></label></div></details><details id="export-extended-a4"><summary>4. Đáp án/Barem, Ma trận/Đặc tả A4 &amp; Gói khóa QR</summary><label class="consent"><input type="checkbox" id="export-matrix-landscape"> Khổ A4 ngang (landscape) cho Ma trận &amp; Đặc tả</label><div class="export-formats">${btn('export-extended','Đáp án &amp; Barem (HTML A4)','','data-kind="answer-key-rubric" data-format="html"')}${btn('export-extended','Đáp án &amp; Barem (Word)','','data-kind="answer-key-rubric" data-format="docx"')}${btn('export-extended','Ma trận &amp; Đặc tả (HTML A4)','','data-kind="matrix-specification" data-format="html"')}${btn('export-extended','Ma trận &amp; Đặc tả (Word)','','data-kind="matrix-specification" data-format="docx"')}${btn('export-tnmaker','Gói khóa đáp án &amp; QR (.zip)','','type="button"')}</div><p class="hint">Gói khóa đáp án &amp; QR xuất bảng <code>DapAn.xlsx</code> và ảnh <code>QR_DapAn.png</code> theo định dạng chuẩn chung (chưa xác minh tương thích trực tiếp phần mềm TNMaker bên thứ ba).</p></details><details id="export-omr-disclosure" class="poc-advanced"><summary>5. Phiếu trả lời trắc nghiệm OMR (Bộ GD&amp;ĐT 2025)</summary><section id="export-omr-panel" class="small-card export-omr-panel"><div class="export-omr-head"><b>5. Phiếu trả lời trắc nghiệm OMR (Bộ GD&amp;ĐT 2025)</b><span class="pill export-badge-student">CHUẨN A4 2025</span></div><p class="hint">Xuất phiếu tô đáp án chuẩn Bộ GD&amp;ĐT 2025 (Phần I Trắc nghiệm, Phần II Đúng–Sai, Phần III Trả lời ngắn) sẵn sàng in A4 hoặc PDF.</p><div class="export-formats">${btn('export-omr-student','Phiếu OMR Học sinh (A4)','primary','type="button"')}${btn('export-omr-pdf','Phiếu OMR Học sinh (PDF)','','type="button"')}${btn('export-omr-teacher','Phiếu OMR Đáp án GV','','type="button"')}</div></section></details><details id="export-history-disclosure" class="poc-advanced"><summary>6. Lịch sử bản đã xuất</summary><section id="export-history-panel" class="small-card export-history-panel" aria-live="polite"><div class="export-history-head"><b>6. Lịch sử bản đã xuất</b></div><div id="export-history-list"><p class="hint">Đang tải lịch sử bản đã xuất…</p><p class="hint export-history-scope-note">${esc(EXPORT_HISTORY_SCOPE_NOTICE)}</p></div></section></details>${(()=>{const unapp=e.questions.filter(q=>!isApprovedForExam(q,e)).length;return e.questions.length&&unapp===0?`<div class="alert success">Tất cả ${e.questions.length} câu hỏi trong đề đã được giáo viên duyệt.</div>`:`<div class="alert">${unapp} câu chưa được giáo viên duyệt.</div>`;})()}${foot(btn('backup-local','Tải bản sao tất cả đề'))}`);
+ const presetSelect=$('#export-exam-preset');
+ presetSelect?.addEventListener('change',()=>{
+  const nextKey=normalizeExamPresetKey(presetSelect.value);
+  const nextMeta=getExamPresetMeta(nextKey);
+  const descEl=$('#export-preset-desc');
+  if(descEl)descEl.textContent=nextMeta.description;
+  const defaults=applyExamPresetDefaults(current().layout,nextKey);
+  const officialEl=$('#export-official-header');if(officialEl&&nextKey!=='classic')officialEl.checked=true;
+  const sbEl=$('#export-show-score-box');if(sbEl)sbEl.checked=Boolean(defaults.showScoreBox);
+  const wpEl=$('#export-write-on-paper');if(wpEl)wpEl.checked=Boolean(defaults.writeOnPaper);
+  const pgEl=$('#export-part-grouping');if(pgEl)pgEl.checked=defaults.partGrouping==='auto';
+  const sigEl=$('#export-show-signature');if(sigEl)sigEl.checked=Boolean(defaults.showSignatureBlock);
+  const previewBox=$('#export-a4-preview-box');
+  if(previewBox&&!previewBox.hidden&&!previewBox.dataset.loading)previewBox.replaceChildren(),previewBox.hidden=true;
+ });
+ if(status?.moodleXml){
+  $('#dialog .is-teacher .export-formats')?.insertAdjacentHTML('beforeend',
+   btn('export-moodle','Đề gốc Moodle XML (.xml)','','type="button"'));
+ }
+ const preflightTask=loadExportPreflight(snapshot).finally(()=>{
+  if(latestExportPreflightPromise===preflightTask)latestExportPreflightPromise=null;
+ });
+ latestExportPreflightPromise=preflightTask;
+ void loadExportHistory(snapshot.id);
+ const variants=$('#export-variants');
+ if(!variants)return;
+ const guide=variants.querySelector('fieldset p');
+ guide.textContent='Chọn câu theo từng phần (trắc nghiệm, đúng–sai, trả lời ngắn…). Phần có từ hai đơn vị độc lập trở lên sẽ được trộn; phần chỉ có một đơn vị giữ nguyên thứ tự.';
+ guide.insertAdjacentHTML('afterend',`<div class="buttons" style="margin:6px 0">${btn('variant-select-all','Chọn tất cả','tiny-btn','type="button"')}${btn('variant-clear-all','Bỏ chọn','tiny-btn ghost','type="button"')}</div>`);
+ variants.insertAdjacentHTML('beforeend',`<label class="consent"><input type="checkbox" id="export-shuffle-options"> Trộn phương án trắc nghiệm phù hợp và đổi đáp án theo</label>
  <p class="hint">Phương án phụ thuộc vị trí, ví dụ “Cả hai phương án trên”, được giữ theo thứ tự gốc.</p>
  <button type="button" data-action="preview-variant">Xem trước mã đã chọn</button>`);
-  variants.insertAdjacentHTML('beforeend', `<div data-variant-pack hidden >
+ variants.insertAdjacentHTML('beforeend',`<div data-variant-pack hidden>
   <p>Mỗi mã có một bản học sinh sạch đáp án. Bảng đối chiếu đáp án nằm trong thư mục giáo viên.</p>
-  <div class="export-formats">${['docx', 'pdf', 'html'].map(format => btn('export-pack', 'Bộ ' + ({ docx: 'Word', pdf: 'PDF', html: 'HTML' }[format]), '', `data-format="${format}"`)).join('')}${btn('export-tnmaker', 'Gói khóa đáp án &amp; QR (.zip)', '', 'type="button"')}</div>
- </div> <div data-variant-preview aria-live="polite"></div>`);
-  const code = $('#export-variant-code'), previous = exportVariantSelection?.examId === e.id ? exportVariantSelection : null;
-  const shuffle = $('#export-shuffle-options');
-  const previousChecked = previous?.checkedIds || previous?.questionIds || [];
-  for (const input of variants.querySelectorAll('input[data-kind]')) input.checked = previousChecked.includes(input.value) === true;
-  shuffle.checked = previous?.shuffleOptions === true;
-  variants.open = Boolean(previousChecked.length);
-  function update(preferred) {
-    const selectedIds = [...variants.querySelectorAll('input[data-kind]:checked')].map(input => input.value);
-    const prePlan = buildVariantPlan(e, selectedIds, false);
-    shuffle.disabled = !prePlan.valid || !prePlan.hasMcqSection;
-    const plan = buildVariantPlan(e, selectedIds, shuffle.checked && !shuffle.disabled);
-    const valid = plan.valid;
-    code.replaceChildren(new Option('Đề gốc', ''));
-    if (valid) for (let i = 0; i < plan.variantCount; i++)code.add(new Option('Mã đề ' + (101 + i), String(i)));
-    code.value = [...code.options].some(option => option.value === preferred) ? preferred : '';
-    variants.querySelector('[data-action="preview-variant"]').disabled = !code.value;
-    variants.querySelector('[data-variant-pack]').hidden = !valid;
-    const fixedNote = plan.fixedSections.length ? ' Phần chỉ có một đơn vị giữ nguyên thứ tự gốc.' : '';
-    variants.querySelector('[data-variant-status]').textContent = valid
-      ? `Chọn mã để xem trước hoặc tải(${plan.sections.length} phần trộn · tối đa ${plan.variantCount} mã).${fixedNote} `
-      : 'Chọn ít nhất hai câu hoặc nhóm câu độc lập trong cùng một phần/dạng để tạo mã.';
-  }
-
-  update(previous?.code);
-  variants.addEventListener('change', () => {
-    update(code.value);
-    variants.querySelector('[data-variant-preview]').replaceChildren();
-  });
-  variants.addEventListener('click', ev => {
-    const trigger = ev.target?.closest?.('[data-action="variant-select-all"], [data-action="variant-clear-all"]');
-    if (!trigger) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const checked = trigger.dataset.action === 'variant-select-all';
-    for (const input of variants.querySelectorAll('input[data-kind]')) input.checked = checked;
-    update(code.value);
-    variants.querySelector('[data-variant-preview]').replaceChildren();
-  });
+  <div class="export-formats">${['docx','pdf','html'].map(format=>btn('export-pack','Bộ '+({docx:'Word',pdf:'PDF',html:'HTML'}[format]),'',`data-format="${format}"`)).join('')}${btn('export-tnmaker','Gói khóa đáp án &amp; QR (.zip)','','type="button"')}</div>
+ </div><div data-variant-preview aria-live="polite"></div>`);
+ const code=$('#export-variant-code'), previous=exportVariantSelection?.examId===e.id?exportVariantSelection:null;
+ const shuffle=$('#export-shuffle-options');
+ const previousChecked=previous?.checkedIds||previous?.questionIds||[];
+ for(const input of variants.querySelectorAll('input[data-kind]'))input.checked=previousChecked.includes(input.value)===true;
+ shuffle.checked=previous?.shuffleOptions===true;
+ variants.open=Boolean(previousChecked.length);
+ function update(preferred){
+  const selectedIds=[...variants.querySelectorAll('input[data-kind]:checked')].map(input=>input.value);
+  const prePlan=buildVariantPlan(e,selectedIds,false);
+  shuffle.disabled=!prePlan.valid||!prePlan.hasMcqSection;
+  const plan=buildVariantPlan(e,selectedIds,shuffle.checked&&!shuffle.disabled);
+  const valid=plan.valid;
+  code.replaceChildren(new Option('Đề gốc',''));
+  if(valid)for(let i=0;i<plan.variantCount;i++)code.add(new Option('Mã đề '+(101+i),String(i)));
+  code.value=[...code.options].some(option=>option.value===preferred)?preferred:'';
+  variants.querySelector('[data-action="preview-variant"]').disabled=!code.value;
+  variants.querySelector('[data-variant-pack]').hidden=!valid;
+  const fixedNote=plan.fixedSections.length?' Phần chỉ có một đơn vị giữ nguyên thứ tự gốc.':'';
+  variants.querySelector('[data-variant-status]').textContent=valid
+   ?`Chọn mã để xem trước hoặc tải (${plan.sections.length} phần trộn · tối đa ${plan.variantCount} mã).${fixedNote}`
+   :'Chọn ít nhất hai câu hoặc nhóm câu độc lập trong cùng một phần/dạng để tạo mã.';
+ }
+ update(previous?.code);
+ variants.addEventListener('change',()=>{
+  update(code.value);
+  variants.querySelector('[data-variant-preview]').replaceChildren();
+ });
+ variants.addEventListener('click',ev=>{
+  const trigger=ev.target?.closest?.('[data-action="variant-select-all"], [data-action="variant-clear-all"]');
+  if(!trigger)return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const checked=trigger.dataset.action==='variant-select-all';
+  for(const input of variants.querySelectorAll('input[data-kind]'))input.checked=checked;
+  update(code.value);
+  variants.querySelector('[data-variant-preview]').replaceChildren();
+ });
 }
-
 export function exportVariantSettings(){
  const exam=current();
  const selectedIds=[...document.querySelectorAll('#export-variants input[data-kind]:checked')].map(input=>input.value);
@@ -1105,249 +1122,171 @@ export function exportVariantSettings(){
   ...(plan.sections.length?{sections:plan.sections}:{}),
  };
 }
-export async function verifySavedExportRole(result, exam, { role = 'student', kind = 'exam' } = {}) {
-  let htmlText = '';
-  if (result?.url) {
-    try {
-      const res = await fetch(result.url, { headers: db.workspaceHeaders() });
-      if (res?.ok) {
-        const ct = String(res.headers?.get?.('content-type') || '');
-        const bodyText = await res.text();
-        if (bodyText && (ct.includes('html') || /^\s*</.test(bodyText))) {
-          htmlText = bodyText;
-        }
-      }
-    } catch { }
-  } else if (typeof result?.html === 'string') {
-    htmlText = result.html;
+async function previewVariant(node){
+ if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
+ const exam=clone(current()),view=node.parentElement.querySelector('[data-variant-preview]');
+ const code=$('#export-variant-code').value;
+ if(!code)return;
+ const pending=document.createElement('p');
+ pending.textContent='Đang chuẩn bị thứ tự câu…';
+ view.replaceChildren(pending);
+ try{
+  const result=await api('/api/preview-variant',{exam,variant:{...exportVariantSettings(),offset:Number(code)}});
+  if(!pending.isConnected||!$('#dialog').open||current().id!==exam.id||current().revision!==exam.revision)return;
+  let prevPassageKey='';
+  view.innerHTML=`<section class="small-card variant-preview"><h3>${esc(result.title)}</h3><p>Đối chiếu đề gốc theo số ghi cạnh mỗi câu.</p><ol tabindex="0" aria-label="Thứ tự câu hỏi và phương án">${result.questions.map((q,i)=>{const pInfo=result.questionPassages?.[i]||q;const pKey=(pInfo?.passageTitle||pInfo?.passageText)?`${pInfo.passageId||pInfo.groupId||''}::${pInfo.passageTitle||''}::${pInfo.passageText||''}`:'';const showPassage=Boolean(pKey&&pKey!==prevPassageKey);prevPassageKey=pKey;return `<li>${showPassage?`<div class="passage-box" style="margin-bottom:6px;background:var(--bg-subtle,#edf3fa);padding:6px 10px;border-left:3px solid var(--brand,#0f4c81);border-radius:4px;"><b>${esc(pInfo.passageTitle||'')}</b><p style="margin:2px 0 0;">${esc(pInfo.passageText||'')}</p></div>`:''}<p>${katexFragment(String(q.stem||''))} <small>· Câu gốc ${q.originalNumber}</small></p>${Array.isArray(q.options)&&q.options.length?`<ol type="A">${q.options.map(o=>`<li>${katexFragment(String(o))}</li>`).join('')}</ol>`:''}</li>`;}).join('')}</ol></section>`;
+  view.scrollIntoView({block:'nearest'});
+ }catch(error){
+  if(pending.isConnected){
+   const alertEl=document.createElement('div');
+   alertEl.className='alert';
+   alertEl.setAttribute('role','alert');
+   alertEl.textContent=error?.message||'Chưa xem trước được mã đề này.';
+   pending.replaceWith(alertEl);
+   alertEl.scrollIntoView({block:'nearest'});
   }
-  if (!htmlText.trim()) return { checked: false, ok: false, role, kind, violations: [] };
-  const audit = auditExportOutputByRole(htmlText, exam, { role, kind });
-  return { checked: true, html: htmlText, ...audit };
+ }
 }
-
-async function previewExportA4(node) {
-  if (!flushEditor()) throw Error('Gõ xong chữ đang nhập rồi thử lại.');
-  const box = $('#export-a4-preview-box');
-  if (!box) return;
-  const teacher = node?.dataset?.teacher === 'true';
-  const exam = clone(current());
-  const { cfg, headerConfig } = applyExportDialogToExam(exam, node?.dataset);
-  const { settings, code } = resolveExportDraftSettings(exam);
-  const variant = code ? { ...settings, offset: Number(code) } : null;
-  box.hidden = false;
-  box.dataset.loading = '1';
-  box.innerHTML = '<div class="busy"><span class="spinner"></span><span role="status">Đang dựng bản xem trước A4 chuẩn…</span></div>';
-  try {
-    const result = await api('/api/save-export', { type: 'exam', exam, format: 'html', teacher, headerConfig, ...(variant ? { variant } : {}), ...(cfg.classLabel ? { classLabel: cfg.classLabel } : {}), allowDraft: true });
-    const role = teacher ? 'teacher' : 'student';
-    const roleAudit = await verifySavedExportRole(result, exam, { role, kind: 'exam' });
-    if (!roleAudit.checked || !roleAudit.ok) {
-      throw Error(roleAudit.violations?.join(' ') || 'Không kiểm tra được nội dung bản xem trước A4.');
-    }
-    if (!box.isConnected || !$('#dialog')?.open) return;
-    box.innerHTML = `<div class="export-a4-preview-head" ><span>${teacher ? 'Bản Giáo viên (kèm đáp án & barem)' : 'Bản Học sinh (sạch 100% đáp án)'} · ${esc(cfg.examPreset === 'classic' ? 'Mặc định' : getExamPresetMeta(cfg.examPreset).shortLabel)}</span><a class="tiny-btn" href="${esc(result.url)}" target="_blank" rel="noopener">Mở tab riêng ↗</a></div> <iframe class="export-a4-preview-frame" sandbox="allow-same-origin" title="Xem trước bản in A4"></iframe>`;
-    const frame = box.querySelector('iframe.export-a4-preview-frame');
-    if (frame) frame.srcdoc = roleAudit.html;
-    box.scrollIntoView({ block: 'nearest' });
-  } catch (error) {
-    if (box.isConnected) box.innerHTML = `<p class="alert" role = "alert" > ${esc(formatTeacherError(error, 'Chưa tải được bản xem trước A4.'))}</p> `;
-  } finally {
-    if (box.isConnected) delete box.dataset.loading;
+async function exportExtended(node){
+ if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
+ const kind=node.dataset.kind,format=node.dataset.format;
+ if(kind==='answer-key-rubric'&&(node.dataset.teacher==='false'||node.dataset.audience==='student')){
+  throw Error('Bản Đáp án & Barem chỉ dành cho vai trò Giáo viên.');
+ }
+ const orientation=$('#export-matrix-landscape')?.checked?'landscape':'portrait';
+ const examSnapshot=clone(current());
+ applyExportDialogToExam(examSnapshot,node.dataset);
+ const role=kind==='answer-key-rubric'?'teacher':'student';
+ let response;
+ try{
+  response=await fetch('/api/exports/'+encodeURIComponent(kind),{
+   method:'POST',
+   headers:{...db.workspaceHeaders(),'Content-Type':'application/json'},
+   body:JSON.stringify(kind==='answer-key-rubric'?{exam:examSnapshot,audience:'teacher',teacher:true,format}:{exam:examSnapshot,format,orientation}),
+  });
+ }catch{
+  throw Error('Không thể kết nối máy chủ để xuất bản tổng hợp. Thầy cô vui lòng thử lại.');
+ }
+ if(!response.ok){
+  let message='Chưa xuất được bản tổng hợp.';
+  try{const err=await response.json();message=extractApiErrorMessage(err,message);}catch{}
+  throw Error(message);
+ }
+ let blob;
+ if(format==='html'){
+  const htmlText=await response.text();
+  const audit=auditExportOutputByRole(htmlText,examSnapshot,{role,kind});
+  if(!audit.ok){
+   throw Error(audit.violations.join(' ')||'Đầu ra HTML chưa đạt kiểm tra theo vai trò nhận đề.');
   }
+  blob=new Blob([htmlText],{type:'text/html;charset=utf-8'});
+ }else{
+  blob=await response.blob();
+ }
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement('a');
+ link.href=url;
+ link.download=`${kind==='answer-key-rubric'?'Dap_an_barem':'Ma_tran_dac_ta'}.${format}`;
+ document.body.append(link);link.click();link.remove();
+ c.toast?.(`Đã tải ${kind==='answer-key-rubric'?'Đáp án & Barem':'Ma trận & Đặc tả'} (${format.toUpperCase()}).`);
+ setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
-
-async function previewVariant(node) {
-  if (!flushEditor()) throw Error('Gõ xong chữ đang nhập rồi thử lại.');
-  const exam = clone(current()), view = node.parentElement.querySelector('[data-variant-preview]');
-  const code = $('#export-variant-code').value;
-  if (!code) return;
-  const pending = document.createElement('p');
-  pending.textContent = 'Đang chuẩn bị thứ tự câu…';
-  view.replaceChildren(pending);
-  try {
-    const result = await api('/api/preview-variant', { exam, variant: { ...exportVariantSettings(), offset: Number(code) } });
-    if (!pending.isConnected || !$('#dialog').open || current().id !== exam.id || current().revision !== exam.revision) return;
-    let prevPassageKey = '';
-    view.innerHTML = `<section class="small-card variant-preview" ><h3>${esc(result.title)}</h3><p>Đối chiếu đề gốc theo số ghi cạnh mỗi câu.</p><ol tabindex="0" aria-label="Thứ tự câu hỏi và phương án">${result.questions.map((q, i) => { const pInfo = result.questionPassages?.[i] || q; const pKey = (pInfo?.passageTitle || pInfo?.passageText) ? `${pInfo.passageId || pInfo.groupId || ''}::${pInfo.passageTitle || ''}::${pInfo.passageText || ''}` : ''; const showPassage = Boolean(pKey && pKey !== prevPassageKey); prevPassageKey = pKey; return `<li>${showPassage ? `<div class="passage-box" style="margin-bottom:6px;background:var(--bg-subtle,#edf3fa);padding:6px 10px;border-left:3px solid var(--brand,#0f4c81);border-radius:4px;"><b>${esc(pInfo.passageTitle || '')}</b><p style="margin:2px 0 0;">${esc(pInfo.passageText || '')}</p></div>` : ''}<p>${katexFragment(String(q.stem || ''))} <small>· Câu gốc ${q.originalNumber}</small></p>${Array.isArray(q.options) && q.options.length ? `<ol type="A">${q.options.map(o => `<li>${katexFragment(String(o))}</li>`).join('')}</ol>` : ''}</li>`; }).join('')}</ol></section> `;
-    view.scrollIntoView({ block: 'nearest' });
-  } catch (error) {
-    if (pending.isConnected) {
-      const alertEl = document.createElement('div');
-      alertEl.className = 'alert';
-      alertEl.setAttribute('role', 'alert');
-      alertEl.textContent = error?.message || 'Chưa xem trước được mã đề này.';
-      pending.replaceWith(alertEl);
-      alertEl.scrollIntoView({ block: 'nearest' });
+export async function verifySavedExportRole(result,exam,{role='student',kind='exam'}={}){
+ let htmlText='';
+ if(result?.url){
+  try{
+   const res=await fetch(result.url,{headers:db.workspaceHeaders()});
+   if(res?.ok){
+    const ct=String(res.headers?.get?.('content-type')||'');
+    const bodyText=await res.text();
+    if(bodyText&&(ct.includes('html')||/^\s*</.test(bodyText))){
+     htmlText=bodyText;
     }
-  }
+   }
+  }catch{}
+ }else if(typeof result?.html==='string'){
+  htmlText=result.html;
+ }
+ if(!htmlText.trim())return {checked:false,ok:false,role,kind,violations:[]};
+ const audit=auditExportOutputByRole(htmlText,exam,{role,kind});
+ return {checked:true,html:htmlText,...audit};
 }
-async function exportExtended(node) {
-  if (!flushEditor()) throw Error('Gõ xong chữ đang nhập rồi thử lại.');
-  const kind = node.dataset.kind, format = node.dataset.format;
-  if (kind === 'answer-key-rubric' && (node.dataset.teacher === 'false' || node.dataset.audience === 'student')) {
-    throw Error('Bản Đáp án & Barem chỉ dành cho vai trò Giáo viên.');
+async function previewExportA4(node){
+ if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
+ const box=$('#export-a4-preview-box');
+ if(!box)return;
+ const teacher=node?.dataset?.teacher==='true';
+ const exam=clone(current());
+ const {cfg,headerConfig}=applyExportDialogToExam(exam,node?.dataset);
+ const {settings,code}=resolveExportDraftSettings(exam);
+ const variant=code?{...settings,offset:Number(code)}:null;
+ box.hidden=false;
+ box.dataset.loading='1';
+ box.innerHTML='<div class="busy"><span class="spinner"></span><span role="status">Đang dựng bản xem trước A4 chuẩn…</span></div>';
+ try{
+  const result=await api('/api/save-export',{type:'exam',exam,format:'html',teacher,officialHeader:cfg.officialHeader,headerConfig,...(variant?{variant}:{}),...(cfg.classLabel?{classLabel:cfg.classLabel}:{}),allowDraft:true});
+  const role=teacher?'teacher':'student';
+  const roleAudit=await verifySavedExportRole(result,exam,{role,kind:'exam'});
+  if(!roleAudit.checked||!roleAudit.ok){
+   throw Error(roleAudit.violations?.join(' ')||'Không kiểm tra được nội dung bản xem trước A4.');
   }
-  const orientation = $('#export-matrix-landscape')?.checked ? 'landscape' : 'portrait';
-  const examSnapshot = clone(current());
-  const role = kind === 'answer-key-rubric' ? 'teacher' : 'student';
-  let response;
-  try {
-    response = await fetch('/api/exports/' + encodeURIComponent(kind), {
-      method: 'POST',
-      headers: { ...db.workspaceHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(kind === 'answer-key-rubric' ? { exam: examSnapshot, audience: 'teacher', teacher: true, format } : { exam: examSnapshot, format, orientation }),
-    });
-  } catch {
-    throw Error('Không thể kết nối máy chủ để xuất bản tổng hợp. Thầy cô vui lòng thử lại.');
-  }
-  if (!response.ok) {
-    let message = 'Chưa xuất được bản tổng hợp.';
-    try { const err = await response.json(); message = extractApiErrorMessage(err, message); } catch { }
-    throw Error(message);
-  }
-  let blob;
-  if (format === 'html') {
-    const htmlText = await response.text();
-    const audit = auditExportOutputByRole(htmlText, examSnapshot, { role, kind });
-    if (!audit.ok) {
-      throw Error(audit.violations.join(' ') || 'Đầu ra HTML chưa đạt kiểm tra theo vai trò nhận đề.');
-    }
-    blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
-  } else {
-    blob = await response.blob();
-  }
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${kind === 'answer-key-rubric' ? 'Dap_an_barem' : 'Ma_tran_dac_ta'}.${format}`;
-  document.body.append(link); link.click(); link.remove();
-  c.toast?.(`Đã tải ${kind === 'answer-key-rubric' ? 'Đáp án & Barem' : 'Ma trận & Đặc tả'} (${format.toUpperCase()}).`);
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  if(!box.isConnected||!$('#dialog')?.open)return;
+  box.innerHTML=`<div class="export-a4-preview-head"><span>${teacher?'Bản Giáo viên (kèm đáp án & barem)':'Bản Học sinh (sạch 100% đáp án)'} · ${esc(cfg.examPreset==='classic'?'Mặc định':getExamPresetMeta(cfg.examPreset).shortLabel)}</span><a class="tiny-btn" href="${esc(result.url)}" target="_blank" rel="noopener">Mở tab riêng ↗</a></div><iframe class="export-a4-preview-frame" sandbox="allow-same-origin" title="Xem trước bản in A4"></iframe>`;
+  const frame=box.querySelector('iframe.export-a4-preview-frame');
+  if(frame)frame.srcdoc=roleAudit.html;
+  box.scrollIntoView({block:'nearest'});
+ }catch(error){
+  if(box.isConnected)box.innerHTML=`<p class="alert" role="alert">${esc(formatTeacherError(error,'Chưa tải được bản xem trước A4.'))}</p>`;
+ }finally{
+  if(box.isConnected)delete box.dataset.loading;
+ }
 }
-
-async function exportFile(node, batch = false) {
-  if (!flushEditor()) throw Error('Gõ xong chữ đang nhập rồi thử lại.');
-  if (node?.dataset?.exportBusy === '1') return;
-  if (node?.dataset) node.dataset.exportBusy = '1';
-  try {
-    const exam = clone(current()), format = node.dataset.format;
-    const isBatch = Boolean(batch || node.dataset.batch === 'true');
-    const confirmed = node.dataset.confirmed === 'true';
-    const teacher = node.dataset.teacher === 'true';
-    const fallbackCfg = confirmed && latestDraftExportOverrides ? { ...node.dataset, ...Object.fromEntries(Object.entries(latestDraftExportOverrides).map(([k, v]) => [k === 'variantCode' ? 'examCode' : k, String(v)])) } : node.dataset;
-    const { cfg, headerConfig } = applyExportDialogToExam(exam, fallbackCfg);
-    if (confirmed) latestDraftExportOverrides = null;
-    const classLabel = cfg.classLabel;
-    if (classLabel) lastExportClassLabel = classLabel;
-    const officialHeader = cfg.officialHeader;
-    const solutionMode = cfg.solutionMode;
-    const { settings, code } = resolveExportDraftSettings(exam);
-    const { questionIds } = settings;
-    let cachedPreflight = latestExportPreflight && latestExportPreflight.examId === exam.id && latestExportPreflight.revision === exam.revision ? latestExportPreflight.report : null;
-    if (!confirmed && !cachedPreflight && latestExportPreflightPromise) {
-      await Promise.race([latestExportPreflightPromise.catch(() => { }), new Promise(resolve => setTimeout(resolve, 2000))]);
-      if (!node.isConnected || !$('#dialog')?.open || current().id !== exam.id || current().revision !== exam.revision) return;
-      cachedPreflight = latestExportPreflight && latestExportPreflight.examId === exam.id && latestExportPreflight.revision === exam.revision ? latestExportPreflight.report : null;
-    }
-    const preflightPanel = $('#export-preflight-panel');
-    const preflightFailed = cachedPreflight ? cachedPreflight.ready === false : (preflightPanel?.dataset.preflightLoaded === 'true' && preflightPanel?.dataset.preflightReady === 'false');
-    const blockingIssues = Array.isArray(cachedPreflight?.blockingIssues) ? cachedPreflight.blockingIssues : [];
-    const unapprovedCount = exam.questions.filter(q => !isApprovedForExam(q, exam)).length;
-    if (shouldRequireDraftConfirmation({ batch: isBatch, teacher, confirmed, classLabel, workflowStatus: normalizeWorkflowStatus(exam.workflowStatus), unapprovedCount, preflightFailed })) {
-      showDraftExportConfirmationModal({ format, isBatch, teacher, classLabel, unapprovedCount, preflightFailed, blockingIssues, officialHeader, solutionMode, cfg });
-      return;
-    }
-    const variant = code ? { ...settings, offset: Number(code) } : null;
-    c.modal('Đang xuất tệp', `<div class="busy" ><span class="spinner"></span><span role="status">Đang tạo ${format.toUpperCase()} từ đề hiện tại…</span></div> `);
-    const pendingExport = document.querySelector('#dialog .busy');
-    try {
-      const allowDraft = confirmed ? { allowDraft: true } : {};
-      const role = teacher ? 'teacher' : 'student';
-      const result = await api('/api/save-export', isBatch
-        ? { type: 'variant-pack', exam, format, headerConfig, ...settings, ...(classLabel ? { classLabel } : {}), ...allowDraft }
-        : { type: 'exam', exam, format, teacher, headerConfig, ...(variant ? { variant } : {}), ...(classLabel ? { classLabel } : {}), ...allowDraft });
-      let roleAudit = null;
-      if (!isBatch && format === 'html') {
-        roleAudit = await verifySavedExportRole(result, exam, { role, kind: 'exam' });
-        if (!roleAudit.checked) {
-          throw Error('Chưa thể kiểm tra nội dung tệp HTML theo vai trò người nhận. Vui lòng thử xuất lại.');
-        }
-        if (!roleAudit.ok) {
-          throw Error('Phát hiện nội dung lệch vai trò người nhận: ' + roleAudit.violations.join(' '));
-        }
-      }
-      if (!pendingExport.isConnected || !$('#dialog').open) { c.toast('Đã tạo tệp ' + result.filename); return; }
-      if (isBatch) {
-        const plan = buildVariantPlan(exam, questionIds, settings.shuffleOptions);
-        const unitCount = plan.variantCount || Math.min(6, countIndependentVariantUnits((exam.questions || []).filter(q => questionIds.includes(q.id))) || questionIds.length);
-        c.modal('Bộ mã đề đã sẵn sàng', `<p > ${unitCount} mã đề · ${format.toUpperCase()} · ${formatFriendlyFileSize(result.bytes)}</p><p class="hint">Đã tách thư mục <code>HOC_SINH/</code> (0 đáp án, 0 lời giải) và <code>GIAO_VIEN/</code> (có đáp án đối chiếu).</p><a class="saved-export-link" href="${esc(result.url)}" download>Tải bộ mã đề (.zip)</a>${foot(btn('export', 'Quay lại phần xuất'))} `);
-        return;
-      }
-      const extraNote = exportConfirmationNote(format);
-      const formatReadyLabel = format === 'docx' ? 'Tệp Word (.docx) sẵn sàng in' : format === 'pdf' ? 'Tệp PDF sẵn sàng in' : format === 'html' ? 'Tệp HTML sẵn sàng in' : `Tệp ${format.toUpperCase()} sẵn sàng in `;
-      const roleAuditNote = roleAudit?.checked
-        ? `<p class="hint" data-role-audit="passed" data-role="${role}" > ${teacher ? 'Đã kiểm tra đầu ra Bản giáo viên: có đủ đáp án và hướng dẫn chấm.' : 'Đã kiểm tra đầu ra Bản học sinh: 0 đáp án, 0 lời giải và 0 barem.'}</p> `
-        : '';
-      c.modal('Tệp đã lưu tại máy', `<div class="alert success" > ${esc(result.filename)} <br>${formatFriendlyFileSize(result.bytes)} · ${esc(formatReadyLabel)}</div>${roleAuditNote} <a class="saved-export-link" href="${esc(result.url)}" target="_blank" rel="noopener" ${format === 'docx' ? 'download' : ''}>Mở / tải tệp vừa xuất</a>${note('Bản xuất: ' + esc(exam.title) + (variant ? ' · Mã đề ' + (101 + variant.offset) : '') + ' · bản ' + exam.revision)}${extraNote ? note(extraNote) : ''}${foot(btn('export', 'Xuất bản khác'))} `);
-    } catch (error) {
-      if (error?.status === 409 && (error?.data?.requiresDraftConfirmation === true || Array.isArray(error?.data?.blockingIssues) || Array.isArray(error?.data?.preflight?.blockingIssues))) {
-        const serverReport = error.data.preflight || null;
-        if (serverReport) latestExportPreflight = { examId: exam.id, revision: exam.revision, report: serverReport };
-        const serverIssues = Array.isArray(error.data.blockingIssues) ? error.data.blockingIssues : (Array.isArray(serverReport?.blockingIssues) ? serverReport.blockingIssues : blockingIssues);
-        if ($('#dialog').open) {
-          showDraftExportConfirmationModal({ format, isBatch, teacher, classLabel, unapprovedCount, preflightFailed: true, blockingIssues: serverIssues, extraMessage: error.message, officialHeader, solutionMode, cfg });
-          return;
-        }
-      }
-      const cleanErr = formatTeacherError(error, 'Chưa xuất được tệp.');
-      if (!pendingExport.isConnected || !$('#dialog').open) { c.toast(cleanErr); return; }
-      c.modal('Chưa xuất được tệp', `<p class="alert" role = "alert" > ${esc(cleanErr)}</p> ${note('Nội dung đề được giữ nguyên. Sửa nội dung được báo lỗi hoặc chọn định dạng khác rồi thử lại.')}${foot(btn('export', 'Quay lại phần xuất', 'primary'))} `);
-    }
-  } finally {
-    if (node?.isConnected && node?.dataset) delete node.dataset.exportBusy;
-  }
+function resolveExportDraftSettings(exam){
+ const hasDomVariants=Boolean($('#export-variants'));
+ const codeEl=$('#export-variant-code');
+ if(hasDomVariants||codeEl){
+  const checkedIds=[...document.querySelectorAll('#export-variants input[data-kind]:checked')].map(input=>input.value);
+  const settings=exportVariantSettings();
+  const code=codeEl?.value;
+  exportVariantSelection={examId:exam.id,...settings,checkedIds,code};
+  return {settings,code};
+ }
+ if(exportVariantSelection?.examId===exam.id){
+  return {
+   settings:{
+    questionIds:Array.isArray(exportVariantSelection.questionIds)?[...exportVariantSelection.questionIds]:[],
+    shuffleOptions:Boolean(exportVariantSelection.shuffleOptions),
+    ...(Array.isArray(exportVariantSelection.sections)&&exportVariantSelection.sections.length?{sections:clone(exportVariantSelection.sections)}:{}),
+   },
+   code:exportVariantSelection.code,
+  };
+ }
+ return {settings:exportVariantSettings(),code:undefined};
 }
-function resolveExportDraftSettings(exam) {
-  const hasDomVariants = Boolean($('#export-variants'));
-  const codeEl = $('#export-variant-code');
-  if (hasDomVariants || codeEl) {
-    const checkedIds = [...document.querySelectorAll('#export-variants input[data-kind]:checked')].map(input => input.value);
-    const settings = exportVariantSettings();
-    const code = codeEl?.value;
-    exportVariantSelection = { examId: exam.id, ...settings, checkedIds, code };
-    return { settings, code };
-  }
-  if (exportVariantSelection?.examId === exam.id) {
-    return {
-      settings: {
-        questionIds: Array.isArray(exportVariantSelection.questionIds) ? [...exportVariantSelection.questionIds] : [],
-        shuffleOptions: Boolean(exportVariantSelection.shuffleOptions),
-        ...(Array.isArray(exportVariantSelection.sections) && exportVariantSelection.sections.length ? { sections: clone(exportVariantSelection.sections) } : {}),
-      },
-      code: exportVariantSelection.code,
-    };
-  }
-  return { settings: exportVariantSettings(), code: undefined };
-}
-export function getSelectedExportVariant(examSnapshot = c?.exam?.()) {
-  if (!examSnapshot) return null;
-  const { settings, code } = resolveExportDraftSettings(examSnapshot);
-  if (code === undefined || code === null || code === '') return null;
-  const offset = Number(code);
-  if (!Number.isInteger(offset) || offset < 0) return null;
-  const hasSections = Array.isArray(settings.sections) && settings.sections.length > 0;
-  const selectedSet = new Set(Array.isArray(settings.questionIds) ? settings.questionIds : []);
-  const selectedQs = (examSnapshot.questions || []).filter(q => selectedSet.has(q.id));
-  if (!hasSections && countIndependentVariantUnits(selectedQs) < 2) return null;
-  return { ...settings, offset };
+export function getSelectedExportVariant(examSnapshot=c?.exam?.()){
+ if(!examSnapshot)return null;
+ const {settings,code}=resolveExportDraftSettings(examSnapshot);
+ if(code===undefined||code===null||code==='')return null;
+ const offset=Number(code);
+ if(!Number.isInteger(offset)||offset<0)return null;
+ const hasSections=Array.isArray(settings.sections)&&settings.sections.length>0;
+ const selectedSet=new Set(Array.isArray(settings.questionIds)?settings.questionIds:[]);
+ const selectedQs=(examSnapshot.questions||[]).filter(q=>selectedSet.has(q.id));
+ if(!hasSections&&countIndependentVariantUnits(selectedQs)<2)return null;
+ return {...settings,offset};
 }
 let latestDraftExportOverrides=null;
 function showDraftExportConfirmationModal({format,isBatch,teacher,classLabel,unapprovedCount,preflightFailed,blockingIssues=[],extraMessage='',officialHeader=true,solutionMode='both',cfg=null}){
- latestDraftExportOverrides=cfg||null;
+ const examSnapshot=current();
+ const dCfg=cfg?{...cfg,examId:examSnapshot.id}:null;
+ latestDraftExportOverrides=dCfg;
+ const dlg=$('#dialog');
+ if(dlg&&!dlg.dataset.draftResetBound){
+  dlg.dataset.draftResetBound='1';
+  dlg.addEventListener('close',()=>{latestDraftExportOverrides=null;lastExportDialogConfig=null;});
+ }
  const title=isBatch?'Xác nhận xuất Bộ mã đề':teacher?'Xác nhận xuất Bản giáo viên':'Xác nhận xuất Bản học sinh';
  const heading=isBatch?'Cần lưu ý trước khi xuất Bộ mã đề':teacher?'Cần lưu ý trước khi xuất Bản giáo viên':'Cần lưu ý trước khi phát đề cho học sinh';
- const examSnapshot=current();
  const reportBlocking=Array.isArray(latestExportPreflight?.report?.blockingIssues)?latestExportPreflight.report.blockingIssues:[];
  const items=Array.isArray(blockingIssues)?blockingIssues.map(item=>{
   if(item&&typeof item==='object')return item;
@@ -1356,77 +1295,177 @@ function showDraftExportConfirmationModal({format,isBatch,teacher,classLabel,una
   return reportBlocking.find(x=>x?.message===msg)||msg;
  }).filter(Boolean):[];
  const issuesHTML=items.length?`<ul class="preflight-list">${items.slice(0,10).map(item=>renderPreflightIssueItemHTML(item,examSnapshot)).join('')}</ul>`:'';
- c.modal(title,`<div class="alert" role="alert"><b>${heading}</b><p>${unapprovedCount?`Còn ${unapprovedCount} câu chưa được giáo viên duyệt. `:''}${preflightFailed?'Kiểm tra bản in vẫn còn lỗi chặn cần rà soát. ':''}${classLabel?`Đợt/lớp: <b>${esc(classLabel)}</b>.`:''}</p>${extraMessage?`<p>${esc(extraMessage)}</p>`:''}${issuesHTML}</div>${foot(btn('review-first-unapproved','Quay lại duyệt câu')+btn('export-file','Vẫn tải bản nháp','primary',`data-teacher="${teacher}" data-batch="${isBatch}" data-format="${esc(format)}" data-confirmed="true" data-class-label="${esc(classLabel)}" data-official-header="${officialHeader}" data-solution-mode="${esc(solutionMode)}"`)+btn('export','Quay lại phần xuất'))}`);
+ const confirmAttrs=[
+  `data-teacher="${teacher}"`,
+  `data-batch="${isBatch}"`,
+  `data-format="${esc(format)}"`,
+  `data-confirmed="true"`,
+  `data-class-label="${esc(dCfg?.classLabel??classLabel??'')}"`,
+  `data-official-header="${dCfg?Boolean(dCfg.officialHeader):Boolean(officialHeader)}"`,
+  `data-solution-mode="${esc(dCfg?.solutionMode??solutionMode??'both')}"`,
+  `data-show-page-numbers="${dCfg?Boolean(dCfg.showPageNumbers!==false):(examSnapshot.layout?.showPageNumbers!==false)}"`,
+  `data-department="${esc(dCfg?.department??examSnapshot.department??'')}"`,
+  `data-school="${esc(dCfg?.school??examSnapshot.school??'')}"`,
+  `data-teacher-team="${esc(dCfg?.teacherTeam??examSnapshot.teacherTeam??'')}"`,
+  `data-exam-period="${esc(dCfg?.examPeriod??examSnapshot.examPeriod??'')}"`,
+  `data-academic-year="${esc(dCfg?.academicYear??examSnapshot.academicYear??'')}"`,
+  `data-exam-code="${esc(dCfg?.variantCode??examSnapshot.variantCode??examSnapshot.examCode??'')}"`,
+  `data-exam-preset="${esc(dCfg?.examPreset??examSnapshot.layout?.examPreset??examSnapshot.examPreset??'classic')}"`,
+  `data-show-score-box="${Boolean(dCfg?.showScoreBox)}"`,
+  `data-write-on-paper="${Boolean(dCfg?.writeOnPaper)}"`,
+  `data-part-grouping="${esc(dCfg?.partGrouping??'none')}"`,
+  `data-teacher-clean-rubric="${Boolean(dCfg?.teacherCleanRubric)}"`,
+  `data-show-signature="${Boolean(dCfg?.showSignatureBlock)}"`,
+ ].join(' ');
+ c.modal(title,`<div class="alert" role="alert"><b>${heading}</b><p>${unapprovedCount?`Còn ${unapprovedCount} câu chưa được giáo viên duyệt. `:''}${preflightFailed?'Kiểm tra bản in vẫn còn lỗi chặn cần rà soát. ':''}${classLabel?`Đợt/lớp: <b>${esc(classLabel)}</b>.`:''}</p>${extraMessage?`<p>${esc(extraMessage)}</p>`:''}${issuesHTML}</div>${foot(btn('review-first-unapproved','Quay lại duyệt câu')+btn('export-file','Vẫn tải bản nháp','primary',confirmAttrs)+btn('export','Quay lại phần xuất'))}`);
 }
-function downloadExportBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const link = Object.assign(document.createElement('a'), { href: url, download: filename });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
-  c.toast('Đã tải tệp ' + filename);
+function downloadExportBlob(blob, filename){
+ const url=URL.createObjectURL(blob);
+ const link=Object.assign(document.createElement('a'),{href:url,download:filename});
+ document.body.append(link);
+ link.click();
+ link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);
+ c.toast('Đã tải tệp '+filename);
 }
-async function exportMoodle(node) {
-  if (!flushEditor()) throw Error('Gõ xong chữ đang nhập rồi thử lại.');
-  if (node.disabled) return;
-  node.disabled = true;
-  try {
-    const classLabel = $('#export-class-label')?.value.trim() || '';
-    const result = await api('/api/export/moodle', {
-      exam: clone(current()), teacher: true, audience: 'teacher', format: 'json', classLabel,
-    });
-    if (!result.xml || !result.filename) throw Error('Máy chủ chưa trả về tệp Moodle XML.');
-    downloadExportBlob(new Blob([result.xml], { type: 'application/xml;charset=utf-8' }), result.filename);
-  } finally {
-    node.disabled = false;
+async function exportMoodle(node){
+ if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
+ if(node.disabled)return;
+ node.disabled=true;
+ try{
+  const classLabel=$('#export-class-label')?.value.trim()||'';
+  const result=await api('/api/export/moodle',{
+   exam:clone(current()),teacher:true,audience:'teacher',format:'json',classLabel,
+  });
+  if(!result.xml||!result.filename)throw Error('Máy chủ chưa trả về tệp Moodle XML.');
+  downloadExportBlob(new Blob([result.xml],{type:'application/xml;charset=utf-8'}),result.filename);
+ }finally{
+  node.disabled=false;
+ }
+}
+async function exportLatex(node){
+ if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
+ if(node?.dataset?.exportBusy==='1')return;
+ if(node?.dataset)node.dataset.exportBusy='1';
+ try{
+  const exam=clone(current());
+  const teacher=node?.dataset?.teacher==='true';
+  const {cfg,headerConfig}=applyExportDialogToExam(exam,node?.dataset);
+  const officialHeader=cfg.officialHeader;
+  const response=await fetch('/api/export/latex',{
+   method:'POST',
+   headers:{...db.workspaceHeaders(),'Content-Type':'application/json'},
+   body:JSON.stringify({exam,teacher,officialHeader,headerConfig,...(cfg.classLabel?{classLabel:cfg.classLabel}:{})}),
+  });
+  if(!response.ok){
+   let err={};
+   try{err=await response.json();}catch{}
+   throw Error(extractApiErrorMessage(err,'Chưa xuất được mã nguồn LaTeX (.tex).'));
   }
-}
-async function exportLatex(node) {
-  if (!flushEditor()) throw Error('Gõ xong chữ đang nhập rồi thử lại.');
-  if (node?.dataset?.exportBusy === '1') return;
-  if (node?.dataset) node.dataset.exportBusy = '1';
-  try {
-    const exam = clone(current());
-    const teacher = node?.dataset?.teacher === 'true';
-    const officialHeaderEl = $('#export-official-header');
-    const officialHeader = officialHeaderEl ? officialHeaderEl.checked : (node?.dataset?.officialHeader !== 'false');
-    const department = ($('#export-header-department')?.value ?? exam.department ?? '').trim();
-    const school = ($('#export-header-school')?.value ?? exam.school ?? '').trim();
-    const solutionMode = $('#export-solution-mode')?.value || exam.layout?.solutionMode || 'both';
-    const headerConfig = { officialHeader, department, school };
-    exam.department = department;
-    exam.school = school;
-    exam.layout = { ...(exam.layout || {}), officialHeader, solutionMode };
-    const response = await fetch('/api/export/latex', {
-      method: 'POST',
-      headers: { ...db.workspaceHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ exam, teacher, officialHeader, headerConfig }),
-    });
-    if (!response.ok) {
-      let err = {};
-      try { err = await response.json(); } catch { }
-      throw Error(extractApiErrorMessage(err, 'Chưa xuất được mã nguồn LaTeX (.tex).'));
-    }
-    const ct = String(response.headers?.get?.('content-type') || '');
-    const disp = String(response.headers?.get?.('content-disposition') || '');
-    const dispMatch = disp.match(/filename="?([^";]+)"?/i);
-    let filename = dispMatch?.[1] || (`de - thi - ${teacher ? 'giao-vien' : 'hoc-sinh'}.tex`);
-    let blob;
-    if (ct.includes('application/json')) {
-      const payload = await response.json();
-      if (payload?.filename) filename = String(payload.filename);
-      blob = new Blob([String(payload?.latex || '')], { type: 'text/x-tex;charset=utf-8' });
-    } else {
-      const text = await response.text();
-      blob = new Blob([text], { type: 'text/x-tex;charset=utf-8' });
-    }
-    downloadExportBlob(blob, filename);
-  } finally {
-    if (node?.isConnected && node?.dataset) delete node.dataset.exportBusy;
+  const ct=String(response.headers?.get?.('content-type')||'');
+  const disp=String(response.headers?.get?.('content-disposition')||'');
+  const dispMatch=disp.match(/filename="?([^";]+)"?/i);
+  let filename=dispMatch?.[1]||(`de-thi-${teacher?'giao-vien':'hoc-sinh'}.tex`);
+  let blob;
+  if(ct.includes('application/json')){
+   const payload=await response.json();
+   if(payload?.filename)filename=String(payload.filename);
+   blob=new Blob([String(payload?.latex||'')],{type:'text/x-tex;charset=utf-8'});
+  }else{
+   const text=await response.text();
+   blob=new Blob([text],{type:'text/x-tex;charset=utf-8'});
   }
+  downloadExportBlob(blob,filename);
+ }finally{
+  if(node?.isConnected&&node?.dataset)delete node.dataset.exportBusy;
+ }
 }
-
+async function exportFile(node,batch=false){
+ if(!flushEditor())throw Error('Gõ xong chữ đang nhập rồi thử lại.');
+ if(node?.dataset?.exportBusy==='1')return;
+ if(node?.dataset)node.dataset.exportBusy='1';
+ try{
+  const exam=clone(current()),format=node.dataset.format;
+  const isBatch=Boolean(batch||node.dataset.batch==='true');
+  const confirmed=node.dataset.confirmed==='true';
+  const teacher=node.dataset.teacher==='true';
+  const fallbackCfg=confirmed&&latestDraftExportOverrides&&latestDraftExportOverrides.examId===exam.id
+   ?{...node.dataset,...Object.fromEntries(Object.entries(latestDraftExportOverrides).filter(([k])=>k!=='examId').map(([k,v])=>[k==='variantCode'?'examCode':k,String(v)]))}
+   :node.dataset;
+  const {cfg,headerConfig}=applyExportDialogToExam(exam,fallbackCfg);
+  const classLabel=cfg.classLabel;
+  if($('#export-class-label'))lastExportClassLabel=classLabel;
+  else if(classLabel)lastExportClassLabel=classLabel;
+  const officialHeader=cfg.officialHeader;
+  const solutionMode=cfg.solutionMode;
+  const {settings,code}=resolveExportDraftSettings(exam);
+  const {questionIds}=settings;
+  let cachedPreflight=latestExportPreflight&&latestExportPreflight.examId===exam.id&&latestExportPreflight.revision===exam.revision?latestExportPreflight.report:null;
+  if(!confirmed&&!cachedPreflight&&latestExportPreflightPromise){
+   await Promise.race([latestExportPreflightPromise.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,2000))]);
+   if(!node.isConnected||!$('#dialog')?.open||current().id!==exam.id||current().revision!==exam.revision)return;
+   cachedPreflight=latestExportPreflight&&latestExportPreflight.examId===exam.id&&latestExportPreflight.revision===exam.revision?latestExportPreflight.report:null;
+  }
+  const preflightPanel=$('#export-preflight-panel');
+  const preflightFailed=cachedPreflight?cachedPreflight.ready===false:(preflightPanel?.dataset.preflightLoaded==='true'&&preflightPanel?.dataset.preflightReady==='false');
+  const blockingIssues=Array.isArray(cachedPreflight?.blockingIssues)?cachedPreflight.blockingIssues:[];
+  const unapprovedCount=exam.questions.filter(q=>!isApprovedForExam(q,exam)).length;
+  if(shouldRequireDraftConfirmation({batch:isBatch,teacher,confirmed,classLabel,workflowStatus:normalizeWorkflowStatus(exam.workflowStatus),unapprovedCount,preflightFailed})){
+   showDraftExportConfirmationModal({format,isBatch,teacher,classLabel,unapprovedCount,preflightFailed,blockingIssues,officialHeader,solutionMode,cfg});
+   return;
+  }
+  const variant=code?{...settings,offset:Number(code)}:null;
+  c.modal('Đang xuất tệp',`<div class="busy"><span class="spinner"></span><span role="status">Đang tạo ${format.toUpperCase()} từ đề hiện tại…</span></div>`);
+  const pendingExport=document.querySelector('#dialog .busy');
+  try{
+   const allowDraft=confirmed?{allowDraft:true}:{};
+   const role=teacher?'teacher':'student';
+   const result=await api('/api/save-export',isBatch
+    ?{type:'variant-pack',exam,format,officialHeader:cfg.officialHeader,headerConfig,...settings,...(classLabel?{classLabel}:{}),...allowDraft}
+    :{type:'exam',exam,format,teacher,officialHeader:cfg.officialHeader,headerConfig,...(variant?{variant}:{}),...(classLabel?{classLabel}:{}),...allowDraft});
+   let roleAudit=null;
+   if(!isBatch&&format==='html'){
+    roleAudit=await verifySavedExportRole(result,exam,{role,kind:'exam'});
+    if(!roleAudit.checked){
+     throw Error('Chưa thể kiểm tra nội dung tệp HTML theo vai trò người nhận. Vui lòng thử xuất lại.');
+    }
+    if(!roleAudit.ok){
+     throw Error('Phát hiện nội dung lệch vai trò người nhận: '+roleAudit.violations.join(' '));
+    }
+   }
+   lastExportDialogConfig={...cfg,examId:exam.id};
+   if(confirmed)latestDraftExportOverrides=null;
+   if(!pendingExport.isConnected||!$('#dialog').open){c.toast('Đã tạo tệp '+result.filename);return;}
+   if(isBatch){
+    const plan=buildVariantPlan(exam,questionIds,settings.shuffleOptions);
+    const unitCount=plan.variantCount||Math.min(6,countIndependentVariantUnits((exam.questions||[]).filter(q=>questionIds.includes(q.id)))||questionIds.length);
+    c.modal('Bộ mã đề đã sẵn sàng',`<p>${unitCount} mã đề · ${format.toUpperCase()} · ${formatFriendlyFileSize(result.bytes)}</p><p class="hint">Đã tách thư mục <code>HOC_SINH/</code> (0 đáp án, 0 lời giải) và <code>GIAO_VIEN/</code> (có đáp án đối chiếu).</p><a class="saved-export-link" href="${esc(result.url)}" download>Tải bộ mã đề (.zip)</a>${foot(btn('export','Quay lại phần xuất'))}`);
+    return;
+   }
+   const extraNote=exportConfirmationNote(format);
+   const formatReadyLabel=format==='docx'?'Tệp Word (.docx) sẵn sàng in':format==='pdf'?'Tệp PDF sẵn sàng in':format==='html'?'Tệp HTML sẵn sàng in':`Tệp ${format.toUpperCase()} sẵn sàng in`;
+   const roleAuditNote=roleAudit?.checked
+    ?`<p class="hint" data-role-audit="passed" data-role="${role}">${teacher?'Đã kiểm tra đầu ra Bản giáo viên: có đủ đáp án và hướng dẫn chấm.':'Đã kiểm tra đầu ra Bản học sinh: 0 đáp án, 0 lời giải và 0 barem.'}</p>`
+    :'';
+   c.modal('Tệp đã lưu tại máy',`<div class="alert success">${esc(result.filename)}<br>${formatFriendlyFileSize(result.bytes)} · ${esc(formatReadyLabel)}</div>${roleAuditNote}<a class="saved-export-link" href="${esc(result.url)}" target="_blank" rel="noopener" ${format==='docx'?'download':''}>Mở / tải tệp vừa xuất</a>${note('Bản xuất: '+esc(exam.title)+(variant?' · Mã đề '+(101+variant.offset):'')+' · bản '+exam.revision)}${extraNote?note(extraNote):''}${foot(btn('export','Xuất bản khác'))}`);
+  }catch(error){
+   if(error?.status===409&&(error?.data?.requiresDraftConfirmation===true||Array.isArray(error?.data?.blockingIssues)||Array.isArray(error?.data?.preflight?.blockingIssues))){
+    const serverReport=error.data.preflight||null;
+    if(serverReport)latestExportPreflight={examId:exam.id,revision:exam.revision,report:serverReport};
+    const serverIssues=Array.isArray(error.data.blockingIssues)?error.data.blockingIssues:(Array.isArray(serverReport?.blockingIssues)?serverReport.blockingIssues:blockingIssues);
+    if($('#dialog').open){
+     showDraftExportConfirmationModal({format,isBatch,teacher,classLabel,unapprovedCount,preflightFailed:true,blockingIssues:serverIssues,extraMessage:error.message,officialHeader,solutionMode,cfg});
+     return;
+    }
+   }
+   const cleanErr=formatTeacherError(error,'Chưa xuất được tệp.');
+   if(!pendingExport.isConnected||!$('#dialog').open){c.toast(cleanErr);return;}
+   c.modal('Chưa xuất được tệp',`<p class="alert" role="alert">${esc(cleanErr)}</p>${note('Nội dung đề được giữ nguyên. Sửa nội dung được báo lỗi hoặc chọn định dạng khác rồi thử lại.')}${foot(btn('export','Quay lại phần xuất','primary'))}`);
+  }
+ }finally{
+  if(node?.isConnected&&node?.dataset)delete node.dataset.exportBusy;
+ }
+}
 function showSearch() { c.modal('Tìm các bản trên web', `<form id = "web-form" > ${field('Đoạn trích hoặc cụm từ cần tìm', `<textarea name="query" rows="4" required maxlength="2000">${esc(current().quote.text.slice(0, 600))}</textarea>`)}${note('Tìm kiếm trực tiếp qua dịch vụ đã chọn. Kết quả tìm kiếm chỉ là gợi ý nguồn; cần mở bản nguồn và chọn đoạn trước khi đưa vào đề.')} <p class="hint">Dịch vụ hiện tại: ${esc(config?.search?.provider || 'chưa bật')}</p>${consent('web-consent')}${foot(btn('connections', 'Cấu hình tìm kiếm', '', 'type="button"') + '<button type="submit" class="primary">Tìm nguồn</button>')}</form> `); }
 async function searchSubmit(f) { const query = new FormData(f).get('query'), consentValue = $('#web-consent').checked; c.modal('Đang tìm nguồn', '<div class="busy"><span class="spinner"></span>Đang truy vấn dịch vụ tìm kiếm…</div>'); const result = await api('/api/search', { query, consent: consentValue }); prepared = { type: 'search', result }; c.modal('Nguồn tìm được trên web', `${note('Kết quả trực tiếp từ ' + esc(result.provider) + ' · ' + new Date(result.at).toLocaleString('vi-VN') + '. Chưa xác minh nội dung hoặc chọn bản dùng.')} <div class="search-results">${result.results.length ? result.results.map((r, i) => `<article class="small-card"><b><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></b><small>${esc(new URL(r.url).hostname)}</small><p>${esc(r.snippet)}</p>${btn('read-web-result', 'Đọc nội dung & chọn đoạn', '', `data-index="${i}"`)}</article>`).join('') : note('Không tìm thấy bản phù hợp trong lượt tìm này. Có thể đổi cụm từ hoặc nhập nguồn đã có.')}</div>${foot(btn('web-search', 'Tìm lại') + btn('add-variant', 'Nhập bản khác'))} `); }
 async function readResult(index) { const item = prepared.result.results[index]; c.modal('Đang mở bản nguồn', '<div class="busy"><span class="spinner"></span>Đang lấy văn bản có thể truy cập…</div>'); const result = await api('/api/read-web', { url: item.url, consent: true }); prepared = { type: 'web-source', result }; c.modal('Chọn đoạn từ bản nguồn', `<form id = "web-source-form" ><h3>${esc(result.title)}</h3><a href="${esc(result.url)}" target="_blank" rel="noopener">Mở trang gốc</a>${note('Nội dung truy cập trực tiếp; có thể chứa phần điều hướng hoặc thiếu nội dung tải bằng JavaScript. Chỉ giữ đoạn thầy cô muốn đối chiếu, không coi trang web là bản chuẩn.')}<label>Văn bản lấy được — sửa ô này để giữ đúng đoạn cần đối chiếu</label><textarea name="text" rows="14" required maxlength="6000">${esc(result.text.slice(0, 6000))}</textarea>${foot('<button type="submit" class="primary">Thêm bản để đối chiếu</button>')}</form> `); }
@@ -1806,6 +1845,43 @@ export async function handleMVPAction(action, node) {
     default: return false;
   }
 }
+async function readWatermarkImageDataUrl(file){
+ if(!file||file.size===0)throw Object.assign(Error('Tệp hình mờ đang rỗng (0 byte).'),{isValidation:true});
+ if(file.size>2e6)throw Object.assign(Error('Hình mờ ảnh tối đa 2 MB.'),{isValidation:true});
+ const rawUrl=await new Promise((res,rej)=>{
+  const r=new FileReader();
+  r.onload=()=>res(String(r.result||''));
+  r.onerror=()=>rej(Object.assign(Error('Không đọc được tệp hình mờ ảnh.'),{isValidation:true}));
+  r.readAsDataURL(file);
+ });
+ if(!SAFE_LAYOUT_IMAGE_RE.test(rawUrl)){
+  throw Object.assign(Error('Hình mờ ảnh chỉ hỗ trợ định dạng PNG, JPG hoặc WebP.'),{isValidation:true});
+ }
+ const img=await new Promise((res,rej)=>{
+  const el=new Image();
+  el.onload=()=>{
+   if(!(el.naturalWidth>0&&el.naturalHeight>0)){
+    rej(Object.assign(Error('Tệp hình mờ ảnh không hợp lệ hoặc đã bị hỏng.'),{isValidation:true}));
+    return;
+   }
+   res(el);
+  };
+  el.onerror=()=>rej(Object.assign(Error('Không đọc được hình mờ ảnh (tệp có thể bị hỏng). Hãy chọn ảnh PNG, JPG hoặc WebP hợp lệ.'),{isValidation:true}));
+  el.src=rawUrl;
+ });
+ if(!/^data:image\/webp;/i.test(rawUrl))return rawUrl;
+ const canvas=document.createElement('canvas');
+ canvas.width=img.naturalWidth;
+ canvas.height=img.naturalHeight;
+ const ctx=canvas.getContext('2d');
+ if(!ctx)throw Object.assign(Error('Trình duyệt không hỗ trợ chuyển đổi ảnh WebP sang PNG.'),{isValidation:true});
+ ctx.drawImage(img,0,0);
+ const pngUrl=canvas.toDataURL('image/png');
+ if(!/^data:image\/png;base64,/i.test(pngUrl)){
+  throw Object.assign(Error('Chưa chuyển đổi được hình mờ WebP sang PNG để xuất Word.'),{isValidation:true});
+ }
+ return pngUrl;
+}
 export async function handleMVPSubmit(f) {
   if (handleReferenceSubmit(f) || handleRubricSubmit(f)) return true; switch (f.id) {
     case 'rich-image-form': {
@@ -1926,7 +2002,7 @@ export async function handleMVPSubmit(f) {
     case 'web-form': await searchSubmit(f); return true;
     case 'web-source-form': { const text = new FormData(f).get('text'), source = prepared.result; c.change('Thêm bản truy cập từ web để đối chiếu', e => e.quote.versions.push({ id: uid(), label: source.title, text, url: source.url, location: 'Trang web truy cập ' + new Date(source.fetchedAt).toLocaleString('vi-VN'), external: true, fetchedAt: source.fetchedAt, webRetrieved: true })); c.showQuotes(); return true; }
     case 'table-form': { const q = c.qget(prepared.id), tokens = prepared.cellTokens, rows = readVisualTableRows(f, tokens); if (!rows.length || rows.length > 20 || rows.some(r => r.length > 8)) throw Error('Bảng tối đa 20 hàng, 8 cột.'); c.change(prepared.tableId || prepared.tableIndex >= 0 ? 'Cập nhật bảng của câu' : 'Chèn bảng vào câu', () => { q.tables ??= []; const table = (prepared.tableId ? q.tables.find(t => t.id === prepared.tableId) : null) || (prepared.tableIndex >= 0 ? q.tables[prepared.tableIndex] : null); if (table) { table.id ||= uid(); table.rows = rows; } else q.tables.push({ id: uid(), rows }); touch(q); check(current(), q); }); $('#dialog').close(); return true; }
-    case 'layout-form': { const values = Object.fromEntries(new FormData(f)); const wmFile = f.elements.watermarkImageFile?.files?.[0]; let nextWatermarkImg = f.elements.clearWatermarkImage?.checked ? '' : (current().layout?.watermarkImage || ''); if (wmFile && wmFile.size > 0) { if (wmFile.size > 2e6) throw Error('Hình mờ ảnh tối đa 2 MB.'); nextWatermarkImg = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.onerror = rej; r.readAsDataURL(wmFile); }); } c.change('Đổi định dạng trang', e => e.layout = { ...e.layout, font: values.font, fontSize: Number(values.fontSize), lineHeight: Number(values.lineHeight) || 1.5, mcqColumns: f.elements.mcqColumns?.checked ? 2 : 1, headerText: String(values.headerText || '').trim(), footerText: String(values.footerText || '').trim(), watermarkText: String(values.watermarkText || '').trim(), watermarkImage: nextWatermarkImg, showPageNumbers: Boolean(f.elements.showPageNumbers?.checked), showAdminHeaderOnWeb: Boolean(f.elements.showAdminHeaderOnWeb?.checked) }); $('#dialog').close(); return true; }
+    case 'layout-form': { const values = Object.fromEntries(new FormData(f)); const wmFile = f.elements.watermarkImageFile?.files?.[0]; let nextWatermarkImg = f.elements.clearWatermarkImage?.checked ? '' : (current().layout?.watermarkImage || ''); if (wmFile && wmFile.size > 0) { if (wmFile.size > 2e6) throw Error('Hình mờ ảnh tối đa 2 MB.'); nextWatermarkImg = await readWatermarkImageDataUrl(wmFile); } c.change('Đổi định dạng trang', e => e.layout = { ...e.layout, font: values.font, fontSize: Number(values.fontSize), lineHeight: Number(values.lineHeight) || 1.5, mcqColumns: f.elements.mcqColumns?.checked ? 2 : 1, headerText: String(values.headerText || '').trim(), footerText: String(values.footerText || '').trim(), watermarkText: String(values.watermarkText || '').trim(), watermarkImage: nextWatermarkImg, showPageNumbers: Boolean(f.elements.showPageNumbers?.checked), showAdminHeaderOnWeb: Boolean(f.elements.showAdminHeaderOnWeb?.checked) }); $('#dialog').close(); return true; }
     default: return false;
   }
 }

@@ -66,7 +66,7 @@ const server = http.createServer(async (req, res) => {
             'lesson-picker.js', 'server-ai.js', 'sketch-board.js', 'vip-tools.js',
             'voice-input.js', 'matrix-chat.js', 'matrix-chat.css', 'matrix-synthesis.js',
             'question-check.js', 'sharing.js', 'core.js', 'storage.js', 'style.css',
-            'mvp.css', 'mvp.js', 'editor.js', 'ai-providers.js', 'connections.js',
+            'mvp.css', 'mvp.js', 'guided-solution.js', 'editor.js', 'ai-providers.js', 'connections.js',
             'client-services.js', 'reference.js', 'reference.css', 'workbench.js',
             'workbench.css', 'geometry.js', 'blocks.js', 'math-content.js',
             'subject-profiles.js', 'rich-document.js', 'studio.js', 'studio.css',

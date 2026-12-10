@@ -11,6 +11,12 @@ SIZES = {
     "Legal": (215.9, 355.6),
 }
 
+PRESET_DEFAULT_MARGINS = {
+    "bgd_thpt_2025": {"Top": 18.0, "Right": 15.0, "Bottom": 18.0, "Left": 22.0},
+    "school_periodic": {"Top": 18.0, "Right": 15.0, "Bottom": 18.0, "Left": 22.0},
+    "primary_tt27": {"Top": 18.0, "Right": 15.0, "Bottom": 18.0, "Left": 20.0},
+}
+
 
 def page_geometry(layout):
     layout = layout if isinstance(layout, Mapping) else {}
@@ -33,11 +39,17 @@ def page_geometry(layout):
         if isinstance(old, (int, float)) and not isinstance(old, bool) and math.isfinite(old)
         else None
     )
+    header_cfg = layout.get("headerConfig")
+    raw_preset = layout.get("examPreset") or (
+        header_cfg.get("examPreset") if isinstance(header_cfg, Mapping) else None
+    )
+    preset_key = str(raw_preset or "").strip().lower()
     # Mặc định theo chuẩn Nghị định 30/2020/NĐ-CP khổ A4:
-    # trên 20mm, phải 18mm, dưới 20mm, trái 28mm.
+    # trên 20mm, phải 18mm, dưới 20mm, trái 28mm; hoặc theo lề từng preset trường học.
     nd30_defaults = {"Top": 20.0, "Right": 18.0, "Bottom": 20.0, "Left": 28.0}
+    defaults = PRESET_DEFAULT_MARGINS.get(preset_key, nd30_defaults)
     margins = [
-        number(layout.get("margin" + side), legacy if legacy is not None else nd30_defaults[side])
+        number(layout.get("margin" + side), legacy if legacy is not None else defaults[side])
         for side in ("Top", "Right", "Bottom", "Left")
     ]
     color = layout.get("pageColor", "#ffffff")

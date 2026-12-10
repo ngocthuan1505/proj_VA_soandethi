@@ -9,10 +9,10 @@
 - Existing root Node API files are legacy references. Do not satisfy the Python requirement with a Python proxy that delegates core business logic to Node. Do not claim the FastAPI foundation has migrated features it does not implement.
 - Preserve user data, UUIDs, revision conflicts, formulas and rich documents when porting behavior. Add focused pytest/contract tests for migrated slices and compare with legacy fixtures.
 - Only the human project owner Thuận (`ngocthuan1505`, BE-1) operates GreenNode. Prepare code, tests and runbooks for review; do not log into or modify that server, start/stop services, or deploy from CI as part of ordinary development.
-- Keep repo Private. Never commit real server URLs, keys, invitation codes, `.env`, `.data`, `.runtime`, model weights or teacher documents. Do not send real data to paid AI services without authorization.
+- Repo ???c ph?p ?? Public. Kh?ng commit URL m?y ch? th?t, kh?a, m? m?i, `.env`, `.data`, `.runtime`, tr?ng s? m? h?nh, t?i li?u gi?o vi?n ho?c d? li?u c? nh?n. Ch? ??a t?i li?u v? t?i s?n c? quy?n ph?n ph?i l?n repo. Kh?ng g?i d? li?u th?t t?i d?ch v? AI tr? ph? khi ch?a ???c cho ph?p.
 - Do not invent usernames or invite collaborators without the owner's specified recipients. Update `docs/team/roster.json` only from known team identities.
 - Coordinate shared files through the task issue; use small PRs with criteria and validation. Do not add frameworks or move all source merely to split ownership.
 - UI/UX được phép học hỏi và áp dụng các mô hình bố cục, phân cấp thao tác và trải nghiệm tốt hơn từ công cụ tham chiếu (như luồng soandethi) rồi tinh chỉnh theo hướng của đồ án; tự triển khai sạch trên nền HTML/CSS/JS hiện có (không thêm framework, không chép mã nguồn/logo/thương hiệu có bản quyền, không gắn cơ chế nạp tiền) và giữ xanh toàn bộ test/E2E hiện hành.
 - Python: from `backend`, run `uv sync --frozen`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check src`.
 - Legacy/UI regression: `npm ci`, `npm test`, `npm run check:team`; rebuild editor with `npm run build-editor` when needed. CI uses fixtures only.
-- GitHub synchronization mutates issues/labels/milestones only with explicit `--apply` and verified Private/admin access. Preserve existing human edits, status and assignees.
+- GitHub synchronization mutates issues/labels/milestones only with explicit `--apply` and verified admin access. Preserve existing human edits, status and assignees.
