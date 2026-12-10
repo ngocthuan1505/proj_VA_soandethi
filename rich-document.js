@@ -10,6 +10,46 @@ const safeImageSrc=value=>{
  if(/^https?:\/\/[^\s]+$/i.test(s))return s;
  return null;
 };
+const round1=v=>Math.round(v*10)/10;
+const posInt=v=>{const n=Math.round(Number(v));return Number.isFinite(n)&&n>0?n:0;};
+export function normalizeImageCrop(attrs){
+ const a=attrs||{};
+ const clamp=v=>{const n=Number(v);return Number.isFinite(n)?Math.max(0,Math.min(85,round1(n))):0;};
+ let cropTop=clamp(a.cropTop),cropRight=clamp(a.cropRight),cropBottom=clamp(a.cropBottom),cropLeft=clamp(a.cropLeft);
+ if(cropLeft+cropRight>85){const over=cropLeft+cropRight-85;cropRight=Math.max(0,round1(cropRight-over));if(cropLeft+cropRight>85)cropLeft=Math.max(0,round1(85-cropRight));}
+ if(cropTop+cropBottom>85){const over=cropTop+cropBottom-85;cropBottom=Math.max(0,round1(cropBottom-over));if(cropTop+cropBottom>85)cropTop=Math.max(0,round1(85-cropBottom));}
+ return {cropTop,cropRight,cropBottom,cropLeft};
+}
+export function normalizeImageRotate(value){
+ const n=Number(value);
+ if(!Number.isFinite(n))return 0;
+ return ((Math.round(n)%360)+360)%360;
+}
+export function hasImageTransform(attrs){
+ const c=normalizeImageCrop(attrs);
+ return Boolean(c.cropTop||c.cropRight||c.cropBottom||c.cropLeft||normalizeImageRotate(attrs?.rotate));
+}
+export function computeImageGeometry(attrs,fallbackW=0,fallbackH=0){
+ const c=normalizeImageCrop(attrs);
+ const visW=Math.max(0.15,(100-c.cropLeft-c.cropRight)/100);
+ const visH=Math.max(0.15,(100-c.cropTop-c.cropBottom)/100);
+ const cropped=Boolean(c.cropTop||c.cropRight||c.cropBottom||c.cropLeft);
+ const rotate=normalizeImageRotate(attrs?.rotate);
+ const natW=posInt(attrs?.natW)||posInt(fallbackW);
+ const natH=posInt(attrs?.natH)||posInt(fallbackH);
+ const aspect=natW&&natH?(natW*visW)/(natH*visH):cropped?(1.5*visW)/visH:null;
+ const rawW=Number(attrs?.width);
+ const explicitW=Number.isFinite(rawW)&&rawW>=48?Math.min(680,Math.round(rawW)):null;
+ const frameW=explicitW||(natW?Math.min(480,Math.max(48,Math.round(natW*visW))):cropped||rotate?320:null);
+ const frameH=aspect&&frameW?Math.max(24,Math.round(frameW/aspect)):null;
+ let boxW=frameW,boxH=frameH;
+ if(rotate&&frameW&&frameH){
+  const rad=rotate*Math.PI/180,cos=Math.abs(Math.cos(rad)),sin=Math.abs(Math.sin(rad));
+  boxW=Math.ceil(frameW*cos+frameH*sin-1e-6);
+  boxH=Math.ceil(frameW*sin+frameH*cos-1e-6);
+ }
+ return {...c,visW,visH,cropped,rotate,natW,natH,aspect,explicitW,frameW,frameH,boxW,boxH};
+}
 export function renderRichDocument(doc){
  if(!doc||typeof doc!=='object'||Array.isArray(doc))return '';
  const node=n=>{
@@ -40,9 +80,28 @@ export function renderRichDocument(doc){
    const alt=String(n.attrs?.alt??n.attrs?.caption??'').trim();
    const title=String(n.attrs?.title??'').trim();
    const imgAlign=['left','center','right'].includes(n.attrs?.align)?n.attrs.align:'center';
-   const rawW=Number(n.attrs?.width);
-   const wStyle=Number.isFinite(rawW)&&rawW>=80?' style="width:'+Math.min(680,Math.round(rawW))+'px;max-width:100%;height:auto"':'';
-   return '<figure class="rich-doc-figure is-align-'+imgAlign+'"><img src="'+esc(src)+'" alt="'+esc(alt||'Hình câu hỏi')+'"'+(title?' title="'+esc(title)+'"':'')+wStyle+'>'+(alt?'<figcaption>'+esc(alt)+'</figcaption>':'')+'</figure>';
+   const g=computeImageGeometry(n.attrs);
+   const titleAttr=title?' title="'+esc(title)+'"':'';
+   if(!g.cropped&&!g.rotate){
+    const wStyle=g.explicitW?' style="width:'+g.explicitW+'px;max-width:100%;height:auto"':'';
+    return '<figure class="rich-doc-figure is-align-'+imgAlign+'"><img src="'+esc(src)+'" alt="'+esc(alt||'Hình câu hỏi')+'"'+titleAttr+wStyle+'>'+(alt?'<figcaption>'+esc(alt)+'</figcaption>':'')+'</figure>';
+   }
+   const stageStyle=g.rotate&&g.boxW&&g.boxH
+    ?`width:${g.boxW}px;height:${g.boxH}px;max-width:100%;display:inline-flex;align-items:center;justify-content:center`
+    :'display:inline-block;max-width:100%';
+   const frameParts=[];
+   if(g.frameW)frameParts.push(`width:${g.frameW}px`);
+   if(g.rotate&&g.frameH)frameParts.push(`height:${g.frameH}px;flex:0 0 auto`);
+   else frameParts.push('max-width:100%');
+   frameParts.push('display:block');
+   if(g.rotate)frameParts.push(`transform:rotate(${g.rotate}deg)`);
+   const vpStyle=g.cropped
+    ?`display:block;position:relative;overflow:hidden;width:100%;${g.aspect?`aspect-ratio:${g.aspect.toFixed(5)}`:''}`
+    :`display:block;width:100%;height:${g.rotate&&g.frameH?'100%':'auto'}`;
+   const imgStyle=g.cropped
+    ?`position:absolute;width:${(100/g.visW).toFixed(4)}%;height:${(100/g.visH).toFixed(4)}%;left:${(-g.cropLeft/g.visW).toFixed(4)}%;top:${(-g.cropTop/g.visH).toFixed(4)}%;max-width:none;max-height:none;display:block`
+    :`display:block;width:100%;height:${g.rotate&&g.frameH?'100%':'auto'};object-fit:contain`;
+   return `<figure class="rich-doc-figure is-align-${imgAlign} is-transformed"><span class="rich-doc-stage" style="${stageStyle}"><span class="rich-doc-frame" style="${frameParts.join(';')}"><span class="rich-doc-viewport${g.cropped?' is-cropped':''}" style="${vpStyle}"><img src="${esc(src)}" alt="${esc(alt||'Hình câu hỏi')}"${titleAttr} style="${imgStyle}"></span></span></span>${alt?'<figcaption>'+esc(alt)+'</figcaption>':''}</figure>`;
   }
   if(n.type==='hardBreak')return '<br>';
   if(n.type==='horizontalRule')return '<hr>';

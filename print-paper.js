@@ -341,19 +341,32 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
     short: 'Câu trắc nghiệm trả lời ngắn',
     essay: 'Tự luận',
   };
-  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const perPartNum = l.partNumbering === 'per_part';
   let prevPartType = null;
   let partIdx = 0;
+  let localInPart = 0;
 
   const questionBlocks = questions.map((q, i) => {
     const qType = normalizePrintType(q?.type);
     let partHeadingHTML = '';
     if (autoPartHeaders && qType !== prevPartType) {
       prevPartType = qType;
+      localInPart = 0;
       const roman = romans[partIdx] || String(partIdx + 1);
       partIdx += 1;
-      partHeadingHTML = `<div class="print-part-heading"><b>PHẦN ${roman}. ${esc(partTitles[qType] || '')}</b></div>`;
+      let blockPts = 0;
+      for (let k = i; k < questions.length; k++) {
+        if (normalizePrintType(questions[k]?.type) !== qType) break;
+        const pVal = Number(questions[k]?.points);
+        if (Number.isFinite(pVal) && pVal > 0) blockPts += pVal;
+      }
+      const ptsSuffix = blockPts > 0
+        ? ` (${blockPts.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} điểm)`
+        : '';
+      partHeadingHTML = `<div class="print-part-heading"><b>PHẦN ${roman}. ${esc(partTitles[qType] || '')}${esc(ptsSuffix)}</b></div>`;
     }
+    localInPart += 1;
 
     let passageHTML = '';
     const curPassage = resolveQuestionPassageForPrint(e, q);
@@ -370,8 +383,9 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
     }
 
     const qPrefix = qType === 'essay' ? 'Bài' : 'Câu';
-    const pts = qType === 'essay' ? formatViPoints(q?.points) : '';
-    const labelHTML = `<b class="print-q-num">${qPrefix} ${i + 1}${pts ? ` (${pts} điểm)` : ''}.</b>`;
+    const displayNum = (autoPartHeaders && perPartNum) ? localInPart : (i + 1);
+    const pts = formatViPoints(q?.points);
+    const labelHTML = `<b class="print-q-num">${qPrefix} ${displayNum}${pts ? ` (${pts} điểm)` : ''}.</b>`;
     const plainStem = String(q?.stem || '').trim() || documentPlain(q?.richDoc).trim();
     const rawStemHTML = renderInlineOrRich(q?.stem || '', q?.richDoc || q?.stemDoc, q?.runs);
     const stemBlockHTML = mergeLabelIntoStemHTML(labelHTML, rawStemHTML);
@@ -468,6 +482,11 @@ p { orphans: 3; widows: 3; }
 .print-figure.is-align-right, .rich-doc-figure.is-align-right { text-align: right; }
 .print-figure img, .print-figure svg, .rich-doc-figure img { max-width: 100%; height: auto; }
 .print-figure figcaption, .rich-doc-figure figcaption { font-size: 0.92em; font-style: italic; margin-top: 2pt; }
+.rich-doc-figure .rich-doc-stage { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; }
+.rich-doc-figure .rich-doc-frame { display: block; max-width: 100%; }
+.rich-doc-figure .rich-doc-viewport { display: block; }
+.rich-doc-figure .rich-doc-viewport.is-cropped { position: relative; overflow: hidden; }
+.rich-doc-figure .rich-doc-viewport.is-cropped img { max-width: none; max-height: none; }
 .print-formula { margin: 4pt 0; text-align: center; }
 .print-teacher-box { margin: 4pt 0 6pt; padding: 4pt 8pt; border-left: 2pt solid #222222; font-size: 0.96em; }
 .print-teacher-expl p { margin: 2pt 0; }

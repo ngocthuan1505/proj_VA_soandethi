@@ -109,7 +109,10 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     await page.locator('#layout-form button[type="submit"]').click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('.paper.mcq-two-col').waitFor({state: 'visible'});
-    await page.locator('header.top .saved[data-save-state="saved"]').waitFor({timeout: 10000});
+    await page.waitForFunction(async id => {
+      const saved = await (await fetch('/api/kv?key=state')).json();
+      return saved.value.exams.find(e => e.id === id)?.layout?.mcqColumns === 2;
+    }, seedExam.id);
 
     await page.reload({waitUntil: 'domcontentloaded'});
     await page.locator('.paper.mcq-two-col').waitFor({state: 'visible'});

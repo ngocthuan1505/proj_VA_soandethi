@@ -14,6 +14,13 @@ import {
   partitionExamSections,
   formatQuestionAnswer,
   describeMappingPermutation,
+  buildExamDisplayPlan,
+  extractEditableNumbers,
+  applyNumericEditsToText,
+  applyNumericEditsToRichDoc,
+  suggestNumericVariantEdits,
+  convertQuestionToCategory,
+  applyVariantOverridesToResult,
   generateShuffledVariants,
   answerKeyMatrixToTSV,
   answerKeyMatrixToCSV,
@@ -675,5 +682,166 @@ test('exam-shuffle: hỗ trợ đầy đủ Đúng–Sai đảo ý a–d, Nhiề
     const ids = v.exam.questions.map(q => q.id);
     const p1Idx = ids.indexOf('p1');
     assert.deepEqual(ids.slice(p1Idx, p1Idx + 3), ['p1', 'p2', 'p3'], `Khối đọc hiểu bị tách ở by-level: ${ids.join(',')}`);
+  }
+});
+
+test('exam-shuffle: đề Tự luận trước + Trắc nghiệm sau luôn đánh PHẦN I, PHẦN II tuần tự (không còn PHẦN IV trên PHẦN I) + sửa số liệu & đổi dạng theo mã', () => {
+  const essayFirstExam = {
+    id: 'essay-first-prof',
+    title: 'Kiểm tra Giải tích',
+    subject: 'Toán',
+    grade: 'ĐH',
+    minutes: 90,
+    questions: [
+      {
+        id: 'b1',
+        type: 'essay',
+        points: 3,
+        stem: 'Tìm cực trị hàm số $f(x,y) = x^3 + y^3 - 3xy$.',
+        richDoc: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                { type: 'text', text: 'Tìm cực trị hàm số ' },
+                { type: 'mathInline', attrs: { latex: 'f(x,y) = x^3 + y^3 - 3xy', display: false } },
+                { type: 'text', text: '.' },
+              ],
+            },
+            {
+              type: 'image',
+              attrs: { id: 'keep-img', src: 'data:image/png;base64,AAAA', alt: 'Minh họa' },
+            },
+          ],
+        },
+        rubric: [{ text: 'Tính đạo hàm riêng', points: 1.5 }, { text: 'Kết luận cực trị', points: 1.5 }],
+      },
+      { id: 'b2', type: 'essay', points: 3.5, stem: 'Tính tích phân $I = \\iint_D (x + 2y)\\,dx\\,dy$.' },
+      { id: 'b3', type: 'essay', points: 3.5, stem: "Giải $y' + \\frac{2}{x}y = x^2$ với $y(1) = 1$." },
+      {
+        id: 'c4',
+        type: 'mcq',
+        points: 0.25,
+        stem: 'Nhiệt nóng chảy riêng có đơn vị SI là:',
+        options: ['J/kg', 'J/(kg.K)', 'W/m', 'N/m'],
+        answer: 0,
+        answerKnown: true,
+      },
+    ],
+  };
+
+  // 1. Thứ tự PHẦN phải là PHẦN I. TỰ LUẬN (10,0 điểm) rồi mới tới PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN (0,25 điểm)
+  const planCont = buildExamDisplayPlan(essayFirstExam, { partNumbering: 'continuous' });
+  assert.equal(planCont.parts.length, 2);
+  assert.equal(planCont.parts[0].title, 'PHẦN I. TỰ LUẬN (10,0 điểm)');
+  assert.equal(planCont.parts[1].title, 'PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN (0,25 điểm)');
+  assert.deepEqual(planCont.items.map(it => it.shortLabel), ['Bài 1', 'Bài 2', 'Bài 3', 'Câu 4']);
+
+  const planPerPart = buildExamDisplayPlan(essayFirstExam, { partNumbering: 'per_part' });
+  assert.deepEqual(planPerPart.items.map(it => it.shortLabel), ['Bài 1', 'Bài 2', 'Bài 3', 'Câu 1']);
+  assert.equal(planPerPart.items[3].fullLabel, 'Phần II · Câu 1');
+
+  const sections = partitionExamSections(essayFirstExam, 'by-part');
+  assert.match(sections[0].title, /^PHẦN I\. TỰ LUẬN/);
+  assert.match(sections[1].title, /^PHẦN II\. TRẮC NGHIỆM NHIỀU LỰA CHỌN/);
+
+  // 2. Sửa số liệu bảo toàn công thức mathInline và hình ảnh RichImage trong richDoc
+  const nums = extractEditableNumbers(essayFirstExam.questions[0].stem);
+  assert.equal(nums.length, 3); // 3, 3, 3
+  assert.equal(nums[0].isExponent, true);
+  assert.equal(nums[2].isExponent, false);
+  const editedStem = applyNumericEditsToText(essayFirstExam.questions[0].stem, { 2: '6' });
+  assert.equal(editedStem, 'Tìm cực trị hàm số $f(x,y) = x^3 + y^3 - 6xy$.');
+  const editedRich = applyNumericEditsToRichDoc(
+    essayFirstExam.questions[0].richDoc,
+    essayFirstExam.questions[0].stem,
+    { 2: '6' }
+  );
+  assert.equal(editedRich.content[0].content[1].attrs.latex, 'f(x,y) = x^3 + y^3 - 6xy');
+  assert.equal(editedRich.content[1].type, 'image');
+
+  const suggested = suggestNumericVariantEdits(nums, '102');
+  assert.equal(suggested[0], undefined, 'Không tự đổi số mũ khi gợi ý đổi số');
+  assert.ok(suggested[2] && suggested[2] !== '3', 'Phải gợi ý đổi hệ số 3 sang số khác');
+
+  // 3. Chuyển đổi dạng câu & áp dụng chỉnh sửa riêng theo mã đề
+  const shortQ = convertQuestionToCategory(essayFirstExam.questions[3], 'short');
+  assert.equal(shortQ.type, 'short');
+  shortQ.answerText = 'J/kg';
+  shortQ.answer = 'J/kg';
+  shortQ.answerKnown = true;
+
+  const baseRes = generateShuffledVariants(essayFirstExam, { codes: ['101', '102'], seed: 'prof-seed' });
+  const patchedRes = applyVariantOverridesToResult(baseRes, {
+    102: {
+      b1: { stem: editedStem, richDoc: editedRich },
+      c4: shortQ,
+    },
+  });
+  const v101 = patchedRes.variants.find(v => v.code === '101');
+  const v102 = patchedRes.variants.find(v => v.code === '102');
+  assert.equal(v101.exam.questions.find(q => q.id === 'b1').stem, essayFirstExam.questions[0].stem);
+  assert.equal(v102.exam.questions.find(q => q.id === 'b1').stem, editedStem);
+  assert.equal(v102.exam.questions.find(q => q.id === 'c4').type, 'short');
+  assert.equal(v102.questionMappings.find(m => m.questionId === 'c4').variantAnswer, 'J/kg');
+  assert.equal(v102.questionMappings.find(m => m.questionId === 'c4').customized, true);
+});
+
+test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng theo mã + không bao giờ để PHẦN IV trên PHẦN I', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'mach-vs-edit-'));
+  const { base, stop } = await startWorkspaceServer(dataDir);
+  let browser;
+  const pageErrors = [];
+  try {
+    browser = await chromium.launch({ headless: true, executablePath: chromePath() });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.on('pageerror', err => pageErrors.push(err.message));
+
+    await page.goto(`${base}/#workspace`);
+    await page.locator('.paper').waitFor({ timeout: 10000 });
+
+    // Mở Chia mã đề trên đề mẫu Địa lí 10
+    await page.locator('[data-action="open-variant-studio"]:visible').first().click();
+    const dialog = page.locator('#variant-studio-dialog[open]');
+    await dialog.waitFor({ timeout: 5000 });
+
+    // 1. Đổi Câu 1 trên Mã 101 sang Tự luận -> phần đầu phải mang nhãn PHẦN I. TỰ LUẬN, phần sau là PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN!
+    const firstCard = dialog.locator('.vs-q-card').first();
+    await firstCard.locator('[data-vs-action="open-q-editor"][data-mode="full"]').click();
+    await dialog.locator('.vs-qe-panel [data-vs-qe-field="category"]').selectOption('essay');
+    await dialog.locator('.vs-qe-panel [data-vs-qe-field="points"]').fill('3');
+    await dialog.locator('.vs-qe-panel [data-vs-qe-field="stem"]').fill('Giải phương trình $x^2 + 3x - 4 = 0$.');
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-save"]').click();
+
+    const partHeadings = await dialog.locator('.vs-part-heading').allInnerTexts();
+    assert.ok(partHeadings.length >= 2, `Phải có ít nhất 2 phần sau khi đổi câu 1 sang Tự luận: ${partHeadings.join(' | ')}`);
+    assert.match(partHeadings[0], /^PHẦN I\. TỰ LUẬN/, `Phần đầu phải là PHẦN I. TỰ LUẬN, không được là PHẦN IV: ${partHeadings[0]}`);
+    assert.match(partHeadings[1], /^PHẦN II\. TRẮC NGHIỆM NHIỀU LỰA CHỌN/, `Phần hai phải là PHẦN II: ${partHeadings[1]}`);
+
+    // 2. Mở Sửa số liệu ngay trên bài Tự luận vừa sửa -> đổi hệ số 3 -> 7 riêng cho Mã 101
+    await dialog.locator('.vs-q-card').first().locator('[data-vs-action="open-q-editor"][data-mode="numbers"]').click();
+    const numInputs = dialog.locator('.vs-qe-panel input[data-vs-qe-num]');
+    assert.ok((await numInputs.count()) >= 3, 'Phải trích xuất được các số liệu 2, 3, 4, 0');
+    await numInputs.nth(1).fill('7');
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-save"]').click();
+    assert.match(await dialog.locator('.vs-q-card').first().innerText(), /7/);
+    assert.match(await dialog.locator('.vs-q-card').first().innerText(), /Đã sửa riêng Mã 101/);
+
+    // Kiểm tra Mã 102 vẫn giữ nguyên đề gốc (không bị ảnh hưởng bởi bản sửa riêng Mã 101)
+    await dialog.locator('.vs-tab', { hasText: 'Mã 102' }).click();
+    assert.equal(await dialog.locator('.vs-q-card.is-customized').count(), 0);
+
+    // 3. Xuất gói Word (.zip) kèm bản sửa riêng Mã 101 -> HTTP 200 OK
+    const [packRes] = await Promise.all([
+      page.waitForResponse(r => r.url().includes('/api/variants/export-pack') && r.request().method() === 'POST'),
+      dialog.locator('[data-vs-action="export-zip"]').click(),
+    ]);
+    assert.equal(packRes.status(), 200);
+
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await browser?.close().catch(() => {});
+    stop();
   }
 });

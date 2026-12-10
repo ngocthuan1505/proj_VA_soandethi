@@ -47,13 +47,22 @@ OPTION_LABELS = ("A", "B", "C", "D", "E", "F")
 STATEMENT_LABELS = ("a", "b", "c", "d", "e", "f")
 MAX_VARIANT_COUNT = 24
 LEVEL_LABELS = ("Nhận biết", "Thông hiểu", "Vận dụng", "Vận dụng cao")
-PART_LABELS = {
-    "mcq": "PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN",
-    "multi": "PHẦN I. TRẮC NGHIỆM CHỌN NHIỀU ĐÁP ÁN",
-    "truefalse": "PHẦN II. TRẮC NGHIỆM ĐÚNG – SAI",
-    "short": "PHẦN III. TRẮC NGHIỆM TRẢ LỜI NGẮN",
-    "essay": "PHẦN IV. TỰ LUẬN",
+PART_TYPE_TITLES = {
+    "mcq": "TRẮC NGHIỆM NHIỀU LỰA CHỌN",
+    "multi": "TRẮC NGHIỆM CHỌN NHIỀU ĐÁP ÁN",
+    "truefalse": "TRẮC NGHIỆM ĐÚNG – SAI",
+    "short": "TRẢ LỜI NGẮN",
+    "essay": "TỰ LUẬN",
 }
+_ROMAN_NUMERALS = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII")
+
+
+def _to_roman(num: int) -> str:
+    if 1 <= num <= len(_ROMAN_NUMERALS):
+        return _ROMAN_NUMERALS[num - 1]
+    return str(max(1, num))
+
+
 SHORT_TYPE_LABELS = {
     "mcq": "Trắc nghiệm",
     "multi": "Nhiều đáp án",
@@ -483,7 +492,9 @@ def partition_exam_sections(
         key: tuple[Any, ...] = (category, has_table, sec_id, choice_group.casefold(), level_token)
         if key != cur_key or cur_bucket is None:
             cur_key = key
-            base_title = PART_LABELS.get(category, f"PHẦN {len(buckets) + 1}")
+            part_roman = _to_roman(len(buckets) + 1)
+            base_name = PART_TYPE_TITLES.get(category, "CÂU HỎI")
+            base_title = f"PHẦN {part_roman}. {base_name}"
             extras = [x for x in (choice_group, "Bảng dữ kiện" if has_table else "") if x]
             title = f"{base_title} — {' · '.join(extras)}" if extras else base_title
             eff_level = level_val if (group_mode == "by-level" and bkey is None) else None
@@ -1106,6 +1117,7 @@ def build_answer_key_html(
     rows_html = []
     for row in matrix.get("rows") or []:
         q_num = row.get("questionNumber")
+        q_prefix = "Bài" if row.get("type") == "essay" else "Câu"
         cells_html = []
         for cell in row.get("cells") or []:
             ans = html.escape(str(cell.get("answer") or "—"))
@@ -1115,7 +1127,7 @@ def build_answer_key_html(
                 pairs = ", ".join(f"{o}→{n}" for o, n in cell["optionMapping"].items())
                 cell_body += f"<br><small class='map'>{html.escape(pairs)}</small>"
             cells_html.append(f"<td>{cell_body}</td>")
-        rows_html.append(f"<tr><th scope='row'>Câu {q_num}</th>{''.join(cells_html)}</tr>")
+        rows_html.append(f"<tr><th scope='row'>{q_prefix} {q_num}</th>{''.join(cells_html)}</tr>")
 
     per_code_sections = []
     for v in variants:
@@ -1127,10 +1139,11 @@ def build_answer_key_html(
             cat_key = str(m.get("category") or m.get("type") or "mcq")
             type_lbl = html.escape(SHORT_TYPE_LABELS.get(cat_key, cat_key))
             orig_ans_html = html.escape(str(m.get("originalAnswer") or "—"))
+            m_prefix = "Bài" if m.get("type") == "essay" else "Câu"
             detail_rows.append(
-                f"<tr><td>Câu {m.get('questionNumber')}</td>"
+                f"<tr><td>{m_prefix} {m.get('questionNumber')}</td>"
                 f"<td><strong>{html.escape(str(m.get('variantAnswer') or '—'))}</strong></td>"
-                f"<td>Câu {m.get('originalNumber')} ({orig_ans_html})</td>"
+                f"<td>{m_prefix} {m.get('originalNumber')} ({orig_ans_html})</td>"
                 f"<td>{type_lbl}</td>"
                 f"<td style='text-align:left'>{html.escape(pairs)}</td></tr>"
             )
@@ -1269,7 +1282,8 @@ def build_answer_key_docx_bytes(
 
     for r_idx, row in enumerate(rows, 1):
         r_cells = table.rows[r_idx].cells
-        r_cells[0].text = f"Câu {row.get('questionNumber', r_idx)}"
+        r_prefix = "Bài" if row.get("type") == "essay" else "Câu"
+        r_cells[0].text = f"{r_prefix} {row.get('questionNumber', r_idx)}"
         r_cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_cell_font_pt(r_cells[0], table_pt, bold=True)
         for c_idx, cell_data in enumerate(row.get("cells") or [], 1):
@@ -1429,7 +1443,7 @@ def _normalize_incoming_variants(
                     "optionMapping": dict(opt_map["optionMapping"]),
                     "originalAnswer": format_question_answer(orig_q),
                     "variantAnswer": format_question_answer(q),
-                    "rubricSummary": _format_essay_rubric_summary(orig_q),
+                    "rubricSummary": _format_essay_rubric_summary(q),
                 }
             )
         normalized.append(

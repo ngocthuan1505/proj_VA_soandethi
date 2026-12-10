@@ -58,7 +58,7 @@ from mach_backend.word_export import (
     format_points_vi,
     header_font_sizes,
     heading_level,
-    image_bytes,
+    image_bytes_transformed,
     inline_code_parts,
     match_question_warnings,
     math_parts,
@@ -963,6 +963,7 @@ def _image_html(
     in_cell: bool = False,
     align: Any = "center",
     width_px: Any = None,
+    attrs: dict[str, Any] | None = None,
 ) -> str:
     if (
         not isinstance(data, str)
@@ -970,19 +971,13 @@ def _image_html(
         or not re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
     ):
         raise AIError("invalid_image", "Hình trong câu chưa có dữ liệu hợp lệ để xuất.")
-    binary, _, _ = image_bytes(data)
+    binary, _, _, eff_w = image_bytes_transformed(data, attrs=attrs, width_px=width_px)
     encoded = "data:image/png;base64," + base64.b64encode(binary).decode()
     alt = html.escape(str(caption or "Hình câu hỏi"), quote=True)
     safe_align = (
         align if isinstance(align, str) and align in {"left", "center", "right"} else "center"
     )
-    w_css = ""
-    if (
-        isinstance(width_px, (int, float))
-        and not isinstance(width_px, bool)
-        and 80 <= float(width_px) <= 680
-    ):
-        w_css = f"width:{int(round(float(width_px)))}px;"
+    w_css = f"width:{int(round(eff_w))}px;" if eff_w is not None else ""
     if in_cell:
         caption_text = str(caption or "").strip()
         caption_html = (
@@ -1064,6 +1059,7 @@ def rich(node, depth=0, *, in_cell: bool = False):
             in_cell=in_cell,
             align=attrs.get("align") or "center",
             width_px=attrs.get("width"),
+            attrs=attrs,
         )
     if kind == "codeBlock":
         parts = [

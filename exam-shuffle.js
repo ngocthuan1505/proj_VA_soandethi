@@ -12,13 +12,153 @@ export const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export const STATEMENT_LABELS = ['a', 'b', 'c', 'd', 'e', 'f'];
 export const MAX_VARIANT_COUNT = 24;
 
+export const PART_TYPE_TITLES = {
+  mcq: 'TRẮC NGHIỆM NHIỀU LỰA CHỌN',
+  multi: 'TRẮC NGHIỆM CHỌN NHIỀU ĐÁP ÁN',
+  truefalse: 'TRẮC NGHIỆM ĐÚNG – SAI',
+  short: 'TRẢ LỜI NGẮN',
+  essay: 'TỰ LUẬN',
+};
+
 export const PART_LABELS = {
   mcq: 'PHẦN I. TRẮC NGHIỆM NHIỀU LỰA CHỌN',
   multi: 'PHẦN I. TRẮC NGHIỆM CHỌN NHIỀU ĐÁP ÁN',
   truefalse: 'PHẦN II. TRẮC NGHIỆM ĐÚNG – SAI',
-  short: 'PHẦN III. TRẮC NGHIỆM TRẢ LỜI NGẮN',
+  short: 'PHẦN III. TRẢ LỜI NGẮN',
   essay: 'PHẦN IV. TỰ LUẬN',
 };
+
+const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
+export function toRoman(num) {
+  const n = Math.floor(Number(num) || 0);
+  if (n >= 1 && n <= ROMAN_NUMERALS.length) return ROMAN_NUMERALS[n - 1];
+  return String(Math.max(1, n));
+}
+
+export function resolveExamPartNumbering(exam, overrideMode = null) {
+  if (overrideMode === 'per_part' || overrideMode === 'continuous') return overrideMode;
+  const layout = exam?.layout || {};
+  if (layout.partNumbering === 'per_part' || layout.partNumbering === 'continuous') {
+    return layout.partNumbering;
+  }
+  const preset = String(layout.examPreset || exam?.examPreset || 'classic').trim().toLowerCase();
+  const grouping = layout.partGrouping || 'auto';
+  if (grouping !== 'none' && preset && preset !== 'classic') return 'per_part';
+  return 'continuous';
+}
+
+function questionPointsNumber(q) {
+  if (q?.points != null && q.points !== '' && typeof q.points !== 'boolean') {
+    const n = Number(q.points);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  if (q?.pointsQ4 != null && q.pointsQ4 !== '' && typeof q.pointsQ4 !== 'boolean') {
+    const q4 = Number(q.pointsQ4);
+    if (Number.isFinite(q4) && q4 > 0) return q4 / 4;
+  }
+  return 0;
+}
+
+export function formatSectionPointsVi(points) {
+  const n = Number(points);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return `${n.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} điểm`;
+}
+
+/**
+ * Build canonical sequential PHẦN I, II, III, IV... headings and question display
+ * labels strictly in the order contiguous blocks appear in `exam.questions`.
+ * Guarantees PHẦN IV never appears above PHẦN I, and matches the main workspace
+ * (`studio.js` / `mvp.js`) and Python export (`exam_paper_format.py`).
+ *
+ * @param {any} exam
+ * @param {{ partNumbering?: 'continuous'|'per_part'|null }} [opts]
+ */
+export function buildExamDisplayPlan(exam, opts = {}) {
+  const questions = Array.isArray(exam?.questions) ? exam.questions : [];
+  const partNumbering = resolveExamPartNumbering(exam, opts?.partNumbering || null);
+  const perPart = partNumbering === 'per_part';
+  const parts = [];
+  const items = new Array(questions.length);
+
+  let idx = 0;
+  while (idx < questions.length) {
+    const q = questions[idx];
+    const cat = resolveQuestionCategory(q);
+    const type = normalizeQuestionType(q?.type);
+    const choiceGroup = normalizeChoiceGroup(q?.choiceGroup || q?.track);
+    const groupKey = `${choiceGroup.toLocaleLowerCase('vi-VN')}\0${cat}`;
+    const indices = [idx];
+    let j = idx + 1;
+    while (j < questions.length) {
+      const jq = questions[j];
+      const jCat = resolveQuestionCategory(jq);
+      const jGrp = normalizeChoiceGroup(jq?.choiceGroup || jq?.track);
+      if (`${jGrp.toLocaleLowerCase('vi-VN')}\0${jCat}` !== groupKey) break;
+      indices.push(j);
+      j += 1;
+    }
+
+    const partIndex = parts.length + 1;
+    const partRoman = toRoman(partIndex);
+    const baseName = PART_TYPE_TITLES[cat] || PART_TYPE_TITLES[type] || 'CÂU HỎI';
+    const totalPoints = indices.reduce((sum, k) => sum + questionPointsNumber(questions[k]), 0);
+    const ptsText = formatSectionPointsVi(totalPoints);
+    const prefixGrp = choiceGroup ? `${choiceGroup} · ` : '';
+    const partTitle = `PHẦN ${partRoman}. ${prefixGrp}${baseName}${ptsText ? ` (${ptsText})` : ''}`;
+
+    parts.push({
+      partIndex,
+      partRoman,
+      category: cat,
+      type,
+      choiceGroup,
+      totalPoints: Math.round(totalPoints * 100) / 100,
+      title: partTitle,
+      indices,
+    });
+
+    indices.forEach((qIdx, localPos) => {
+      const itemQ = questions[qIdx];
+      const itemType = normalizeQuestionType(itemQ?.type);
+      const prefix = itemType === 'essay' ? 'Bài' : 'Câu';
+      const displayNumber = perPart ? localPos + 1 : qIdx + 1;
+      const shortLabel = `${prefix} ${displayNumber}`;
+      const fullLabel = perPart && parts.length > 1 ? `Phần ${partRoman} · ${shortLabel}` : shortLabel;
+      items[qIdx] = {
+        index: qIdx,
+        partIndex,
+        partRoman,
+        partTitle,
+        isPartStart: localPos === 0,
+        displayNumber,
+        prefix,
+        shortLabel,
+        fullLabel,
+        type: itemType,
+        category: cat,
+      };
+    });
+
+    idx = j;
+  }
+
+  // If perPart and total parts > 1, ensure Part I items also carry "Phần I · ..." in fullLabel for unambiguous cross-reference
+  if (perPart && parts.length > 1) {
+    for (const it of items) {
+      if (it && it.partIndex === 1) {
+        it.fullLabel = `Phần ${it.partRoman} · ${it.shortLabel}`;
+      }
+    }
+  }
+
+  return {
+    partNumbering,
+    parts,
+    items,
+  };
+}
 
 export const SHORT_TYPE_LABELS = {
   mcq: 'Trắc nghiệm',
@@ -505,7 +645,8 @@ function blockIdentityKey(q) {
 
 function sectionDisplayTitle(q, partIdx) {
   const category = resolveQuestionCategory(q);
-  const base = PART_LABELS[category] || `PHẦN ${partIdx + 1}`;
+  const baseName = PART_TYPE_TITLES[category] || 'CÂU HỎI';
+  const base = `PHẦN ${toRoman(partIdx + 1)}. ${baseName}`;
   const grp = normalizeChoiceGroup(q?.choiceGroup || q?.track);
   const extras = [];
   if (grp) extras.push(grp);
@@ -1089,24 +1230,35 @@ export function buildAnswerKeyMatrix(originalExam, variants) {
   const srcQuestions = Array.isArray(originalExam?.questions) ? originalExam.questions : [];
   const codes = variants.map(v => v.code);
   const rows = [];
+  const origPlan = buildExamDisplayPlan(originalExam);
+  const variantPlans = variants.map(v => buildExamDisplayPlan(v.exam));
 
   for (let i = 0; i < srcQuestions.length; i++) {
-    const cells = variants.map(v => {
+    const firstPlanItem = variantPlans[0]?.items?.[i] || origPlan.items[i];
+    const rowLabel = firstPlanItem?.fullLabel || `${normalizeQuestionType(srcQuestions[i]?.type) === 'essay' ? 'Bài' : 'Câu'} ${i + 1}`;
+    const cells = variants.map((v, vIdx) => {
       const mapping = v.questionMappings[i];
+      const origIdx = Math.max(0, (mapping?.originalNumber ?? (i + 1)) - 1);
+      const origItem = origPlan.items[origIdx];
+      const varItem = variantPlans[vIdx]?.items?.[i];
       return {
         code: v.code,
         answer: mapping?.variantAnswer ?? '—',
         originalNumber: mapping?.originalNumber ?? (i + 1),
+        originalLabel: origItem?.shortLabel || `Câu ${mapping?.originalNumber ?? (i + 1)}`,
+        displayLabel: varItem?.shortLabel || rowLabel,
         originalAnswer: mapping?.originalAnswer ?? '—',
         type: mapping?.type ?? 'mcq',
         category: mapping?.category ?? mapping?.type ?? 'mcq',
         optionsShuffled: Boolean(mapping?.optionsShuffled),
         optionMapping: mapping?.optionMapping || {},
         lockedPosition: Boolean(mapping?.lockedPosition),
+        customized: Boolean(mapping?.customized),
       };
     });
     rows.push({
       questionNumber: i + 1,
+      rowLabel,
       type: cells[0]?.type || normalizeQuestionType(srcQuestions[i]?.type),
       category: cells[0]?.category || resolveQuestionCategory(srcQuestions[i]),
       cells,
@@ -1317,11 +1469,16 @@ export function buildAnswerKeyPrintHTML(originalExam, variants, opts = {}) {
     : null;
 
   const isLandscape = mode === 'all' && matrix.codes.length >= 6;
+  const origPlan = buildExamDisplayPlan(originalExam);
   let bodyHTML = '';
   if (mode === 'single' && targetVariant) {
-    const rowsHtml = targetVariant.questionMappings.map(m => {
+    const varPlan = buildExamDisplayPlan(targetVariant.exam);
+    const rowsHtml = targetVariant.questionMappings.map((m, idx) => {
       const pairs = describeMappingPermutation(m);
-      return `<tr><td><b>Câu ${m.questionNumber}</b></td><td><b>${esc(m.variantAnswer)}</b></td><td>Câu ${m.originalNumber} (${esc(m.originalAnswer)})</td><td>${esc(SHORT_TYPE_LABELS[m.category || m.type] || m.type)}</td><td style="text-align:left">${esc(pairs)}</td></tr>`;
+      const varLbl = varPlan.items[idx]?.fullLabel || `${m.type === 'essay' ? 'Bài' : 'Câu'} ${m.questionNumber}`;
+      const origLbl = origPlan.items[Math.max(0, (m.originalNumber || 1) - 1)]?.fullLabel || `Câu ${m.originalNumber}`;
+      const note = m.customized ? `${pairs} · Đã chỉnh riêng mã này` : pairs;
+      return `<tr><td><b>${esc(varLbl)}</b></td><td><b>${esc(m.variantAnswer)}</b></td><td>${esc(origLbl)} (${esc(m.originalAnswer)})</td><td>${esc(SHORT_TYPE_LABELS[m.category || m.type] || m.type)}</td><td style="text-align:left">${esc(note)}</td></tr>`;
     }).join('');
     bodyHTML = `<h2>Đáp án chi tiết — Mã đề ${esc(targetVariant.code)}</h2>
       <table><thead><tr><th>Câu</th><th>Đáp án đúng</th><th>Đối chiếu đề gốc</th><th>Dạng câu</th><th style="text-align:left">Hoán vị / Ghi chú</th></tr></thead>
@@ -1329,8 +1486,8 @@ export function buildAnswerKeyPrintHTML(originalExam, variants, opts = {}) {
   } else {
     const headCols = matrix.codes.map(c => `<th>Mã ${esc(c)}</th>`).join('');
     const rowsHtml = matrix.rows.map(row => {
-      const cols = row.cells.map(cell => `<td><b>${esc(cell.answer)}</b> <small>(Gốc ${cell.originalNumber})</small></td>`).join('');
-      return `<tr><th>Câu ${row.questionNumber}</th>${cols}</tr>`;
+      const cols = row.cells.map(cell => `<td><b>${esc(cell.answer)}</b> <small>(Gốc ${esc(cell.originalLabel || `#${cell.originalNumber}`)}${cell.customized ? ' · Sửa riêng' : ''})</small></td>`).join('');
+      return `<tr><th>${esc(row.rowLabel || `Câu ${row.questionNumber}`)}</th>${cols}</tr>`;
     }).join('');
     bodyHTML = `<h2>Bảng tổng hợp đáp án tất cả mã đề (${matrix.codes.map(c => `Mã ${esc(c)}`).join(', ')})</h2>
       <table><thead><tr><th>Câu</th>${headCols}</tr></thead><tbody>${rowsHtml}</tbody></table>`;
@@ -1352,4 +1509,332 @@ small{color:#555;font-size:9pt}
 <p class="sub">${title}${subject ? ` · Môn ${subject}` : ''}${grade ? ` · Lớp ${grade}` : ''}</p>
 ${bodyHTML}
 </body></html>`;
+}
+
+/**
+ * Extract editable numeric tokens (integers and decimals) from plain text or LaTeX math,
+ * capturing surrounding context so teachers can tweak numbers/parameters per exam code.
+ *
+ * @param {string} rawText
+ * @returns {Array<{ index: number, value: string, start: number, end: number, before: string, after: string, inMath: boolean, isExponent: boolean, isSubscript: boolean }>}
+ */
+export function extractEditableNumbers(rawText) {
+  const text = String(rawText ?? '');
+  if (!text) return [];
+  const mathRanges = [];
+  const mathRe = /\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g;
+  let m;
+  while ((m = mathRe.exec(text)) !== null) {
+    mathRanges.push([m.index, m.index + m[0].length]);
+  }
+  const isInsideMath = pos => mathRanges.some(([s, e]) => pos >= s && pos < e);
+
+  const tokens = [];
+  const numRe = /\d+(?:[.,]\d+)?/g;
+  while ((m = numRe.exec(text)) !== null) {
+    const start = m.index;
+    const end = start + m[0].length;
+    const prev = start > 0 ? text[start - 1] : '';
+    const next = end < text.length ? text[end] : '';
+    // Skip digits embedded inside alphanumeric identifiers like "x1" in LaTeX commands or words like "CO2" only when preceded by a backslash command
+    if (prev === '\\') continue;
+    // Skip URL/hex-like tokens
+    if (/[A-Za-zÀ-ỹ]/.test(prev) && /[A-Za-zÀ-ỹ]/.test(next) && !isInsideMath(start)) continue;
+    const beforeRaw = text.slice(Math.max(0, start - 18), start);
+    const afterRaw = text.slice(end, Math.min(text.length, end + 18));
+    const trimmedBefore = beforeRaw.trimEnd();
+    const isExponent = /\^(?:\{)?$/.test(trimmedBefore);
+    const isSubscript = /_(?:\{)?$/.test(trimmedBefore);
+    tokens.push({
+      index: tokens.length,
+      value: m[0],
+      start,
+      end,
+      before: beforeRaw.replace(/\s+/g, ' '),
+      after: afterRaw.replace(/\s+/g, ' '),
+      inMath: isInsideMath(start),
+      isExponent,
+      isSubscript,
+    });
+  }
+  return tokens;
+}
+
+/**
+ * Apply numeric token replacements (keyed by token index) safely from right to left.
+ * @param {string} rawText
+ * @param {Record<number, string> | Map<number, string>} edits
+ * @returns {string}
+ */
+export function applyNumericEditsToText(rawText, edits) {
+  const text = String(rawText ?? '');
+  const tokens = extractEditableNumbers(text);
+  if (!tokens.length || !edits) return text;
+  const getEdit = idx => (edits instanceof Map ? edits.get(idx) : edits[idx]);
+  let out = text;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const replacement = getEdit(i);
+    if (replacement === undefined || replacement === null) continue;
+    const clean = String(replacement).trim();
+    if (!clean || clean === tokens[i].value) continue;
+    out = out.slice(0, tokens[i].start) + clean + out.slice(tokens[i].end);
+  }
+  return out;
+}
+
+/**
+ * Apply numeric token edits directly inside a TipTap richDoc (preserving images,
+ * tables, marks, and block IDs) whenever `documentPlain(doc) === originalText`.
+ *
+ * @param {any} doc
+ * @param {string} originalText
+ * @param {Record<number, string> | Map<number, string>} edits
+ * @returns {any|null}
+ */
+export function applyNumericEditsToRichDoc(doc, originalText, edits) {
+  if (!doc || typeof doc !== 'object') return null;
+  const plainDoc = documentPlain(doc);
+  const srcText = String(originalText || '');
+  let baseShift = 0;
+  if (plainDoc !== srcText) {
+    const trimmedSrc = srcText.trim();
+    if (!trimmedSrc || plainDoc.trim() !== trimmedSrc) return null;
+    const idxInDoc = plainDoc.indexOf(trimmedSrc);
+    const idxInSrc = srcText.indexOf(trimmedSrc);
+    if (idxInDoc < 0 || idxInSrc < 0) return null;
+    baseShift = idxInDoc - idxInSrc;
+  }
+  const tokens = extractEditableNumbers(srcText);
+  if (!tokens.length || !edits) return clone(doc);
+  const getEdit = idx => (edits instanceof Map ? edits.get(idx) : edits[idx]);
+  const activeEdits = tokens
+    .map(tok => ({
+      ...tok,
+      start: tok.start + baseShift,
+      end: tok.end + baseShift,
+      nextVal: getEdit(tok.index),
+    }))
+    .filter(tok => tok.nextVal !== undefined && tok.nextVal !== null && String(tok.nextVal).trim() !== '' && String(tok.nextVal).trim() !== tok.value)
+    .map(tok => ({ ...tok, nextVal: String(tok.nextVal).trim() }));
+  if (!activeEdits.length) return clone(doc);
+
+  const nextDoc = clone(doc);
+  let cursor = 0;
+
+  const applySpansInString = (str, baseOffset) => {
+    const endOffset = baseOffset + str.length;
+    const overlapping = activeEdits.filter(e => e.start >= baseOffset && e.end <= endOffset);
+    if (!overlapping.length) return str;
+    let out = str;
+    for (let i = overlapping.length - 1; i >= 0; i--) {
+      const e = overlapping[i];
+      const relStart = e.start - baseOffset;
+      const relEnd = e.end - baseOffset;
+      out = out.slice(0, relStart) + e.nextVal + out.slice(relEnd);
+    }
+    return out;
+  };
+
+  const walk = node => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'text') {
+      const s = String(node.text || '');
+      node.text = applySpansInString(s, cursor);
+      cursor += s.length;
+      return;
+    }
+    if (node.type === 'mathInline') {
+      const latex = node.attrs?.latex == null ? '' : String(node.attrs.latex);
+      if (!latex.trim()) return;
+      const delim = node.attrs?.display ? '$$' : '$';
+      const innerStart = cursor + delim.length;
+      node.attrs = { ...node.attrs, latex: applySpansInString(latex, innerStart) };
+      cursor += delim.length * 2 + latex.length;
+      return;
+    }
+    if (node.type === 'hardBreak') {
+      cursor += 1;
+      return;
+    }
+    if (node.type === 'image' || node.type === 'horizontalRule') return;
+    const children = Array.isArray(node.content) ? node.content : [];
+    const sep = node.type === 'tableRow'
+      ? ' | '
+      : ['doc', 'blockquote', 'listItem', 'bulletList', 'orderedList', 'table', 'tableCell', 'tableHeader'].includes(node.type)
+        ? '\n'
+        : '';
+    children.forEach((child, i) => {
+      if (i > 0 && sep) cursor += sep.length;
+      walk(child);
+    });
+  };
+
+  walk(nextDoc);
+  return nextDoc;
+}
+
+/**
+ * Deterministically propose clean numeric parameter tweaks for a variant code
+ * (skips subscripts and preserves positive exponents so formulas stay structurally valid).
+ *
+ * @param {ReturnType<typeof extractEditableNumbers>} tokens
+ * @param {string} seedStr
+ * @returns {Record<number, string>}
+ */
+export function suggestNumericVariantEdits(tokens, seedStr = '101') {
+  const rng = createSeededRng(`num-suggest::${seedStr}`);
+  const out = {};
+  for (const tok of tokens || []) {
+    if (tok.isSubscript || tok.isExponent) continue;
+    const hasComma = tok.value.includes(',');
+    const norm = tok.value.replace(',', '.');
+    const num = Number(norm);
+    if (!Number.isFinite(num)) continue;
+    if (Number.isInteger(num)) {
+      const deltas = num <= 1 ? [1, 2, 3] : num <= 5 ? [1, 2, -1, 3] : [1, 2, -1, -2, 3];
+      const delta = deltas[Math.floor(rng() * deltas.length)] || 1;
+      const nextNum = Math.max(1, num + delta);
+      if (nextNum !== num) out[tok.index] = String(nextNum);
+    } else {
+      const decPlaces = (norm.split('.')[1] || '').length;
+      const step = Math.pow(10, -Math.min(2, decPlaces)) * (rng() < 0.5 ? 5 : 2);
+      const nextNum = Math.max(step, Number((num + step).toFixed(decPlaces)));
+      const formatted = nextNum.toFixed(decPlaces);
+      out[tok.index] = hasComma ? formatted.replace('.', ',') : formatted;
+    }
+  }
+  return out;
+}
+
+/**
+ * Convert a question object cleanly to a target display category
+ * ('mcq' | 'multi' | 'truefalse' | 'short' | 'essay') without losing stem/images/explanation.
+ *
+ * @param {any} rawQuestion
+ * @param {'mcq'|'multi'|'truefalse'|'short'|'essay'} targetCategory
+ */
+export function convertQuestionToCategory(rawQuestion, targetCategory) {
+  const q = clone(rawQuestion || {});
+  const cat = ['mcq', 'multi', 'truefalse', 'short', 'essay'].includes(targetCategory) ? targetCategory : 'mcq';
+  const prevCat = resolveQuestionCategory(q);
+  if (cat === prevCat) return q;
+
+  delete q.multiSelect;
+  delete q.allowMultiple;
+  delete q.answers;
+  delete q.correctAnswers;
+
+  if (cat === 'mcq') {
+    q.type = 'mcq';
+    if (!Array.isArray(q.options) || q.options.length < 2) {
+      q.options = ['Phương án A', 'Phương án B', 'Phương án C', 'Phương án D'];
+      q.optionDocs = [null, null, null, null];
+    }
+    const curAns = extractMcqCorrectIndices(q);
+    q.answer = curAns.length ? curAns[0] : 0;
+    q.answerKnown = true;
+    delete q.truthValues;
+  } else if (cat === 'multi') {
+    q.type = 'mcq';
+    q.multiSelect = true;
+    if (!Array.isArray(q.options) || q.options.length < 2) {
+      q.options = ['Phương án A', 'Phương án B', 'Phương án C', 'Phương án D'];
+      q.optionDocs = [null, null, null, null];
+    }
+    const curAns = extractMcqCorrectIndices(q);
+    q.answers = curAns.length ? curAns : [0];
+    q.answer = q.answers[0];
+    q.answerKnown = true;
+    delete q.truthValues;
+  } else if (cat === 'truefalse') {
+    q.type = 'truefalse';
+    if (!Array.isArray(q.options) || q.options.length < 2) {
+      q.options = ['Nhận định a', 'Nhận định b', 'Nhận định c', 'Nhận định d'];
+      q.optionDocs = [null, null, null, null];
+    }
+    q.truthValues = q.options.map((_, i) => (Array.isArray(q.truthValues) && typeof q.truthValues[i] === 'boolean' ? q.truthValues[i] : i % 2 === 0));
+    q.answer = q.truthValues.map(v => (v ? 'Đ' : 'S')).join('');
+    q.answerKnown = true;
+  } else if (cat === 'short') {
+    q.type = 'short';
+    q.options = [];
+    q.optionDocs = [];
+    delete q.truthValues;
+    q.answerText = extractShortAnswerText(q) || '';
+    q.answer = q.answerText;
+    q.answerKnown = Boolean(q.answerText);
+  } else if (cat === 'essay') {
+    q.type = 'essay';
+    q.options = [];
+    q.optionDocs = [];
+    delete q.truthValues;
+    q.answer = null;
+    q.answerKnown = false;
+    if (!Array.isArray(q.rubric)) q.rubric = [];
+  }
+  return q;
+}
+
+/**
+ * Apply per-code question overrides onto a shuffle result (non-mutating on `originalExam`),
+ * refreshing questionMappings and answerKeyMatrix so preview, answer key, and ZIP export match 100%.
+ *
+ * @param {ReturnType<typeof generateShuffledVariants>} baseResult
+ * @param {Record<string, Record<string, any>>} overridesByCode
+ * @param {{ partNumbering?: 'continuous'|'per_part'|null }} [opts]
+ */
+export function applyVariantOverridesToResult(baseResult, overridesByCode = {}, opts = {}) {
+  if (!baseResult || !Array.isArray(baseResult.variants)) return baseResult;
+  const partNumbering = opts?.partNumbering || null;
+  const origExam = clone(baseResult.originalExam);
+  if (partNumbering) {
+    origExam.layout = { ...(origExam.layout || {}), partNumbering };
+  }
+  const origById = new Map();
+  (origExam.questions || []).forEach((q, idx) => {
+    if (q?.id != null) origById.set(String(q.id), { idx, q });
+  });
+
+  const variants = baseResult.variants.map(v => {
+    const codeOverrides = overridesByCode?.[v.code] || null;
+    const vExam = clone(v.exam);
+    if (partNumbering) {
+      vExam.layout = { ...(vExam.layout || {}), partNumbering };
+    }
+    const vMappings = (v.questionMappings || []).map((m, qIdx) => {
+      const nextM = { ...m, customized: false };
+      const q = vExam.questions?.[qIdx];
+      if (!q) return nextM;
+      const qid = String(q.id || '');
+      const patch = codeOverrides && qid ? codeOverrides[qid] : null;
+      if (patch && typeof patch === 'object') {
+        const merged = { ...q, ...clone(patch), id: q.id };
+        vExam.questions[qIdx] = merged;
+        const nextType = normalizeQuestionType(merged.type);
+        const nextCat = resolveQuestionCategory(merged);
+        const origEntry = origById.get(qid);
+        const origQ = origEntry?.q || q;
+        nextM.type = nextType;
+        nextM.category = nextCat;
+        nextM.variantAnswer = formatQuestionAnswer(merged);
+        nextM.rubricSummary = formatEssayRubricSummary(merged);
+        nextM.originalAnswer = formatQuestionAnswer(origQ);
+        nextM.customized = true;
+      }
+      return nextM;
+    });
+    return {
+      ...v,
+      exam: vExam,
+      questionMappings: vMappings,
+    };
+  });
+
+  const answerKeyMatrix = buildAnswerKeyMatrix(origExam, variants);
+  return {
+    ...baseResult,
+    originalExam: origExam,
+    variants,
+    answerKeyMatrix,
+  };
 }
