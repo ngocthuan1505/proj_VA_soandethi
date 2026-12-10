@@ -202,10 +202,10 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       await page.waitForFunction(() => !document.querySelector('.workspace.chat-hidden'));
     }
 
-    // 1. 1280x720: nút pill "Dùng tài liệu ngoài thay SGK" không bị cắt mép phải panel 316px
+    // 1. Ở 1280x720, thanh quyền gửi nguồn và nút xác nhận nằm trong khung trợ lý.
     const sgkPillCheck = await page.evaluate(() => {
       const aside = document.querySelector('aside.assistant');
-      const pills = [...document.querySelectorAll('.assistant-source-toggles .source-toggle-pill')];
+      const pills = [...document.querySelectorAll('[data-source-permission-bar], [data-source-permission-bar] button')];
       const asideRect = aside?.getBoundingClientRect();
       return {
         hasAside: Boolean(asideRect && asideRect.width > 0),
@@ -318,7 +318,8 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       assert.equal(await page.evaluate(() => Boolean(document.activeElement?.hasAttribute?.('data-editor-spacing'))), true, 'Esc khỏi menu giãn dòng phải trả focus về nút mở');
     }
 
-    await page.locator('header.top .design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#qbank-search').waitFor();
     await page.locator('#qbank-search').fill('hình');
     await page.keyboard.press('Escape');

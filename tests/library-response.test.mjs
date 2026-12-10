@@ -29,7 +29,8 @@ test('Chrome: Kho đề mở trước đồng bộ, chỉ dựng thumbnail nhìn
     let finished = false;
     await page.route('**/api/kv?key=state', async route => { await gate; await route.continue(); finished = true; });
     await page.evaluate(() => { window.libraryPanels = [document.querySelector('header.top'), document.querySelector('.paper')]; });
-    await page.locator('header.top [data-action="library"]').click();
+    await page.locator('.menubar [data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="library"]').click();
     await page.locator('#dialog[open] .wb-library-card').first().waitFor();
     assert.equal(finished, false, 'Kho phải hiện khi yêu cầu đồng bộ vẫn đang bị giữ');
     assert.equal(await page.locator('.wb-library-card').count(), 40);

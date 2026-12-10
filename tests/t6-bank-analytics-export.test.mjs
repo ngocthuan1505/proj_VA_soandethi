@@ -727,7 +727,8 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
       }
     });
 
-    await page.locator('.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[0]}"]`).waitFor({state: 'visible'});
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[0]}"]`).check();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[2]}"]`).check();

@@ -256,7 +256,8 @@ test('Round 21 Chrome + FastAPI: consent q-generate-solution, validation #matrix
 
     // 5. Mobile 390x844 Dark Mode Ngân hàng câu hỏi: #qbank-search không cắt placeholder & overflowX = false
     await page.locator('[data-theme-toggle]').click();
-    await page.locator('.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#qbank-search').waitFor({state: 'visible'});
     await page.setViewportSize({width: 390, height: 844});
     await page.waitForTimeout(150);

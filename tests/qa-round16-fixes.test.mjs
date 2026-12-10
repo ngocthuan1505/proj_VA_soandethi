@@ -184,7 +184,8 @@ test('Round 16 Chrome + FastAPI: Bảng Ngân hàng câu hỏi, không rớt ph�
     await page.locator('[data-action="save-to-bank"][data-id="r16-essay"]').click();
     await page.waitForFunction(() => /Ngân hàng câu hỏi/i.test(document.getElementById('toast')?.textContent || ''));
 
-    await page.locator('nav.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
     await page.locator('#qbank-search').fill('ham so');
     await page.locator('#qbank-list .qbank-card').first().waitFor({state: 'visible'});

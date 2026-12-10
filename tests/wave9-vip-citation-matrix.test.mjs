@@ -633,7 +633,8 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.locator('[data-action="save-to-bank"][data-id="w9-q2"]').click();
     await page.waitForFunction(() => /Ngân hàng câu hỏi/i.test(document.getElementById('toast')?.textContent || ''));
 
-    await page.locator('nav.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
     await page.locator('#qbank-search').fill('cuc tieu');
     await page.locator('#qbank-list .qbank-card').first().waitFor({state: 'visible'});
@@ -650,7 +651,8 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
     await page.locator(`#dialog [data-action="open-exam"][data-id="${examB.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('nav.design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator('#dialog[open] #qbank-search').waitFor({state: 'visible'});
     await page.locator('#qbank-search').fill('cuc tieu');
     await page.locator('#dialog[open] #qbank-list .qbank-insert-btn').first().waitFor({state: 'visible'});

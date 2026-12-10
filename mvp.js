@@ -848,8 +848,8 @@ async function loadExportPreflight(examSnapshot){
   const icIssues=[...blocking,...warnings].filter(issue=>['independent_check_mismatch','independent_check_inconclusive'].includes(String(issue?.code||issue?.type||'')));
   const icMismatchCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_mismatch').length;
   const icInconclusiveCount=icIssues.filter(issue=>String(issue?.code||issue?.type||'')==='independent_check_inconclusive').length;
-  const hasRealPageIssue=Boolean((explicitBreaks.length&&rawMismatches.length)||oversizePages.length||blocking.some(issue=>/page|break|ocr|source|overflow/i.test(String(issue?.code||issue?.type||''))));
-  const hasOcrIssue=Boolean(ocr.length||warnings.some(issue=>/ocr|source|oversize|overflow/i.test(String(issue?.code||issue?.type||''))));
+  const hasRealPageIssue=Boolean((explicitBreaks.length&&rawMismatches.length)||oversizePages.length||blocking.some(issue=>/page_break|oversize|ocr|overflow/i.test(String(issue?.code||issue?.type||''))));
+  const hasOcrIssue=Boolean(ocr.length||warnings.some(issue=>/ocr|oversize|overflow/i.test(String(issue?.code||issue?.type||''))));
   const hasPageOrOcr=hasRealPageIssue||hasOcrIssue;
   const isPageMismatchWarning=issue=>String(issue?.code||issue?.type||'')==='page_break_mismatch';
   const effectiveWarnings=hasRealPageIssue?warnings:warnings.filter(issue=>!isPageMismatchWarning(issue));

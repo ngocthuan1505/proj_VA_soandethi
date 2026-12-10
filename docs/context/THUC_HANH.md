@@ -2,6 +2,8 @@
 
 ### 10/12/2026 — Hợp nhất nâng cấp của nhóm và đợt sửa workshop
 
+- Qua kiểm hồi quy trên bản tích hợp, đã dựng lại công thức trong chú thích ảnh. Nhóm 39 ca Python về công thức PDF, tạo đề từ nguồn, sửa ma trận và lưu phiên bản đạt. Nhóm 13 ca Node/Chrome về in, chia mã và ảnh tương tác đạt. Hai luồng Chrome xuất nháp và duyệt lời giải cũng đạt. Các lượt này dùng đề mẫu và phản hồi AI giả lập. GitHub CI chạy lại toàn bộ sau khi cập nhật thao tác kiểm theo bố cục mới.
+
 - PR #63 tập hợp các nhánh #60, #61, #62 và phần sửa workshop đến `9724b79`. Phạm vi gồm nguồn NotebookLM, ảnh RichImage và ghi chú, bàn soạn ba cột, chia mã đề, PDF/Word, phiếu OMR và dẫn hướng lời giải. Cây tệp ghép không bổ sung PDF sách. Quy định Public và bảo vệ dữ liệu đã cập nhật trên `main` tại `7da3772`.
 - Kiểm tích hợp đã xác nhận OMR mã 102 một mặt A4 và luồng tải mô-đun Node tương thích, cùng trình xuất nhiều phần và phân tích trên hai cỡ màn hình. Kết quả kiểm bản in độc lập 31/31 thuộc bản workshop `ac85c54`. Bộ hồi quy toàn phần của PR #63 còn mở, gồm dữ liệu phản hồi mẫu cho lược đồ lời giải mới và ca trình duyệt sau khi ghép giao diện.
 - Đã dọn các nhánh cũ `codex/UI-dong-nhat-giao-dien`, `feat/be3-source-scope` và `tinh-nang-nguon-notebookLM` sau khi đối chiếu chúng đã nằm trong `main`. Các PR nguồn còn mở. Hai đoạn ghi âm workshop và phần nghiệm thu với giáo viên thực tế vẫn cần đối chiếu.

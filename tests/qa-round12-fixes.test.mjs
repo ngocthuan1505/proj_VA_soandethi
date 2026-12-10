@@ -188,7 +188,8 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
     await page.locator('header.top .design-rail [data-action="design-workspace"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 0);
 
-    await page.locator('header.top .design-rail [data-action="question-bank"]').click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
     await page.locator(`#dialog [data-action="insert-from-bank"][data-id="${savedBankItemId}"]`).waitFor({state: 'visible'});
     await page.locator(`#dialog [data-action="insert-from-bank"][data-id="${savedBankItemId}"]`).click();
     await page.locator('.paper .question .stem-editor .tiptap table').waitFor({state: 'visible'});

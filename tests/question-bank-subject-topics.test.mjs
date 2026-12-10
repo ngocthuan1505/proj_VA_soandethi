@@ -17,7 +17,8 @@ test('Chrome: chủ đề lọc theo môn, bỏ chủ đề cũ khi đổi môn 
   browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/#workspace');
-  await page.locator('header [data-action="question-bank"]').first().click();
+    await page.locator('.menubar [data-menu="tools"]').click();
+    await page.locator('.document-menu [data-action="question-bank"]').click();
   const subject=page.locator('#qbank-subject'),topic=page.locator('#qbank-topic');
   await page.waitForFunction(()=>document.querySelectorAll('#qbank-subject option').length===3);
   await subject.selectOption('Lịch sử',{force:true});

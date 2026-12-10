@@ -554,11 +554,11 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await analyticsJump.click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
-    // Khung kiểm tra đã bỏ khỏi UI xuất; dữ liệu kiểm tra vẫn có cho luồng xuất.
+    // Khung kiểm tra xuất hiển thị số trang ước tính và đưa tới câu cần sửa.
     await page.click('header.top [data-action="export"]');
     await page.waitForFunction(() => document.querySelector('#export-preflight-panel')?.dataset.preflightLoaded === 'true');
-    assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
-    assert.equal(await page.locator('#export-preflight-panel [data-action="preflight-jump-question"]').count(), 0);
+    assert.equal(await page.locator('#export-preflight-panel').isVisible(), true);
+    assert.match(await page.locator('#export-preflight-panel').innerText(), /Ước tính sơ bộ/);
     await page.locator('#dialog [data-action="close"]').click();
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
