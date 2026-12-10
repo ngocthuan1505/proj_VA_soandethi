@@ -233,11 +233,15 @@ function renderQuestionAssetsForPrint(q) {
       );
     }
   }
-  if (q?.figure) {
+  const allPrintFigures = [
+    ...(q?.figure && typeof q.figure === 'object' ? [q.figure] : []),
+    ...(Array.isArray(q?.figures) ? q.figures.filter(fig => fig && typeof fig === 'object') : []),
+  ];
+  for (const fig of allPrintFigures) {
     try {
-      const width = Math.min(640, Math.max(180, Number(q.figure.width) || 420));
+      const width = Math.min(640, Math.max(180, Number(fig.width) || 420));
       parts.push(
-        `<figure class="print-figure" style="max-width:${width}px">${renderFigure(q.figure)}${q.figure.caption ? `<figcaption>${esc(q.figure.caption)}</figcaption>` : ''}</figure>`,
+        `<figure class="print-figure" style="max-width:${width}px">${renderFigure(fig)}${fig.caption ? `<figcaption>${esc(fig.caption)}</figcaption>` : ''}</figure>`,
       );
     } catch { }
   }
