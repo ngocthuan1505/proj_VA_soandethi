@@ -115,7 +115,8 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     await page.locator('.paper.mcq-two-col').waitFor({state: 'visible'});
 
     // 2. Khử lặp .passage-box trong xem trước mã đề (.variant-preview)
-    await page.locator('header.top [data-action="export"]:visible').first().click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#export-variants summary').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
     await page.locator('#export-variants [data-action="variant-select-all"]').click();

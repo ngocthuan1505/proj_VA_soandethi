@@ -147,7 +147,8 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
     assert.equal(await page.locator('.paper [data-exam-field="variantCode"]').inputValue(), '102');
 
     // 3. Mở modal Xuất đề: các ô Preset + Sở/Phòng + Trường + Tổ + Năm học hiển thị ngay không cần mở details
-    await page.locator('header.top [data-action="export"]:visible').first().click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#export-school-preset-panel').waitFor({state: 'visible'});
     assert.equal(await page.locator('#export-preflight-panel').isVisible(), false);
     assert.equal(await page.locator('#export-header-disclosure').getAttribute('open'), null);

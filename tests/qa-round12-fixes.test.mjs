@@ -146,7 +146,8 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
 
     // Kiểm tra xuất Word Học sinh & Giáo viên qua /api/save-export: HTTP 200, 0 lỗi 409, bảng 2x3 + <m:oMath>, HS không lộ đáp án
     for (const isTeacher of [false, true]) {
-      await page.locator('header.top [data-action="export"]:visible').first().click();
+      await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
       await page.locator(`#dialog [data-action="export-file"][data-format="docx"][data-teacher="${isTeacher}"]`).waitFor({state: 'visible'});
       const [exportRes] = await Promise.all([
         page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST').catch(async error => {
