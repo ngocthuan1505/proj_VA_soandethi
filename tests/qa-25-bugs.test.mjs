@@ -1018,7 +1018,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.waitForFunction(() => document.querySelector('.saved')?.dataset.saveState === 'saved', {timeout: 15000});
 
     // A. V1#9 + V2#2: Xuất QR V11 từ UI cho exam45 và giải mã trong JS
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
     const boxCount45 = await page.locator('#export-variants input[data-kind]').count();
@@ -1061,7 +1062,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
     await page.locator(`#dialog [data-action="open-exam"][data-id="${exam60Split.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-variants').waitFor({state: 'visible'});
     await page.locator('#export-variants summary').click();
     await page.evaluate(() => {
@@ -1106,7 +1108,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator('.header-actions [data-action="library"], [data-action="library"]:visible').first().click();
     await page.locator(`#dialog [data-action="open-exam"][data-id="${omrExam.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-omr-disclosure > summary').click();
     await page.locator('#dialog[open] [data-action="export-omr-teacher"]').waitFor({state: 'visible'});
 
@@ -1164,7 +1167,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
       [40, '0.25'],
       [50, '0.20'],
     ]) {
-      await page.locator('[data-action="workflow-matrix"]').click();
+      await page.locator('header.top [data-action="menu"][data-menu="view"]').click();
+    await page.locator('.document-menu [data-action="matrix"]').click();
       await page.locator('#dialog[open] #matrix-form').waitFor({state: 'visible'});
       const row = page.locator('#matrix-rows tr[data-matrix-row]').first();
       await row.locator('[name="matrix-points"]').fill(pts);
@@ -1184,7 +1188,8 @@ test('t12 · V1#9, V2#2, V1#5, V2#1, V2#3, V2#7: QR V10+/tách mã từ UI, OMR 
     await page.locator(`#dialog [data-action="open-exam"][data-id="${twoTrack.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    await page.locator('.header-actions [data-action="export"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
+    await page.locator('.document-menu [data-action="export"]').click();
     await page.locator('#dialog[open] #export-extended-a4').waitFor({state: 'visible'});
     await page.locator('#export-extended-a4 summary').click();
     const [specDownload] = await Promise.all([

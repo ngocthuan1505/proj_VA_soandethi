@@ -460,7 +460,8 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
         },
       });
     });
-    await page.locator('.main-footer [data-action="workflow-matrix"]').click();
+    await page.locator('header.top [data-action="menu"][data-menu="view"]').click();
+    await page.locator('.document-menu [data-action="matrix"]').click();
     await page.locator('#dialog[open]').waitFor();
     await page.getByRole('button', {name: 'Đọc ma trận từ tệp'}).click();
     await page.locator('.matrix-chat-session .matrix-file-import[open] [data-matrix-file]').waitFor();

@@ -475,10 +475,10 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
           moreFits: more?.width > 20 && more.right <= toolbar.right + 1,
           separated: pageJump?.top >= ruler?.bottom,
           exportLabel: (() => {
-            const label = document.querySelector('.main-footer [data-action="workflow-export"] b');
+            const label = document.querySelector('.main-footer .workflow-status');
             const rect = label?.getBoundingClientRect();
             const footer = box('.main-footer');
-            return label?.textContent === 'Tạo mã đề' && rect.width > 35 && rect.right <= footer.right;
+            return label?.textContent.includes('Đã duyệt') && rect.width > 35 && rect.right <= footer.right;
           })(),
         };
       });
@@ -496,7 +496,8 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
         assert.match(await details.locator('.chat-provider-meta').innerText(), /Ollama · fixture-local-model/);
         await details.locator('summary').click();
 
-        await page.locator('.main-footer [data-action="workflow-matrix"]').click();
+        await page.locator('header.top [data-action="menu"][data-menu="view"]').click();
+    await page.locator('.document-menu [data-action="matrix"]').click();
         const matrixDialog = page.locator('#dialog[open]');
         assert.doesNotMatch(await matrixDialog.innerText(), /JSON|Python/);
         assert.equal(await matrixDialog.getByRole('button', {name: 'Tải bản sao ma trận'}).isVisible(), false);
