@@ -995,7 +995,7 @@ def _image_html(
             f'<img{img_style} src="{html.escape(encoded, quote=True)}" alt="{alt}">{caption_html}'
         )
     cap_text = str(caption or "").strip()
-    cap_html = f"<figcaption>{plain(cap_text)}</figcaption>" if cap_text else ""
+    cap_html = f"<figcaption>{inline_html(cap_text)}</figcaption>" if cap_text else ""
     img_style = f"{w_css}max-width:100%;height:auto" if w_css else "max-width:100%;max-height:250px"
     return (
         f'<figure style="text-align:{safe_align}"><img style="{img_style}" '
