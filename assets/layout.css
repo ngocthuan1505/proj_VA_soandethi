@@ -776,6 +776,10 @@ header.top.home-top .mvp-document {
   white-space: normal;
 }
 
+.outline-item + .outline-section {
+  margin-top: 8px;
+}
+
 .outline-item {
   width: 100%;
   justify-content: flex-start;

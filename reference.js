@@ -11,6 +11,7 @@ import { captureDOMSelection, captureEditorCursor, flushEditor, updateInlineMath
 import { classifySourceOrigin } from './citation-context.js';
 import { mountNotebookPanel, openNotebookSourceTab, chatSourceCounterHTML, refreshNotebookSelection } from './notebook-panel.js';
 import { closeCitationPopover } from './citation-popover.js';
+import { buildExamDisplayPlan, resolveExamPartNumbering } from './exam-shuffle.js';
 let c, formula = null, initialized = false, dropInitialized = false, activeDropHost = null, sourceModalDraft = null, mountedRefExamId = null;
 const $ = s => document.querySelector(s);
 const b = (action, label, attrs = '') => `<button type="button" data-action="${action}" ${attrs}>${label}</button>`;
@@ -681,7 +682,22 @@ export function referenceSide(e, selected, tab) {
   }
   if (tab !== 'outline') return null;
   if (!e.questions.length) return '<p class="outline-empty">Các tiêu đề và câu hỏi trong tài liệu sẽ xuất hiện ở đây.</p>';
-  return `<button class="outline-section" data-action="scroll-heading">${e.questions.every(q => normalizeRefQuestionType(q.type) === 'essay') ? 'PHẦN I. CÂU HỎI TỰ LUẬN' : 'PHẦN I. CÂU HỎI'}</button>${e.questions.map((q, i) => { const qType = normalizeRefQuestionType(q.type), qPts = rubricStepPoints(q), qStem = q.stem || documentPlain(q.richDoc), grp = String(q.choiceGroup || '').trim(); return `<button class="outline-item ${selected === q.id ? 'active' : ''}" data-action="select" data-id="${esc(q.id)}" title="${esc(qStem)}"><svg class="outline-document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="outline-title">${qType === 'essay' ? 'Bài' : 'Câu'} ${i + 1}${qPts ? ' (' + formatOutlinePoints(qPts) + 'đ)' : ''}${grp ? ` [${esc(grp)}]` : ''} · ${esc(qStem || 'Câu hỏi mới')}</span></button>`; }).join('')}${b(separateMarking(e) ? 'scroll-marking' : 'view-teacher', 'HƯỚNG DẪN CHẤM VÀ THANG ĐIỂM', 'class="outline-section"')}${separateMarking(e) ? b('scroll-marking', 'A. HƯỚNG DẪN CHUNG', 'class="outline-section" data-target="marking-general"') + b('scroll-marking', 'B. ĐÁP ÁN VÀ THANG ĐIỂM', 'class="outline-section" data-target="marking-table"') : ''}`;
+  const outlinePlan = buildExamDisplayPlan(e, { partNumbering: resolveExamPartNumbering(e) });
+  const outlinePartsHTML = outlinePlan.parts.map(part => {
+    const partDomIdx = part.partIndex - 1;
+    const partItemsHTML = part.indices.map(i => {
+      const q = e.questions[i];
+      const itemMeta = outlinePlan.items[i];
+      const qType = normalizeRefQuestionType(q.type);
+      const qPts = rubricStepPoints(q);
+      const qStem = q.stem || documentPlain(q.richDoc);
+      const grp = String(q.choiceGroup || '').trim();
+      const qLabel = itemMeta?.shortLabel || `${qType === 'essay' ? 'Bài' : 'Câu'} ${i + 1}`;
+      return `<button class="outline-item ${selected === q.id ? 'active' : ''}" data-action="select" data-id="${esc(q.id)}" title="${esc(qStem)}"><svg class="outline-document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="outline-title">${esc(qLabel)}${qPts ? ' (' + formatOutlinePoints(qPts) + 'đ)' : ''}${grp ? ` [${esc(grp)}]` : ''} · ${esc(qStem || 'Câu hỏi mới')}</span></button>`;
+    }).join('');
+    return `<button class="outline-section" data-action="scroll-heading" data-section-part="${partDomIdx}" title="${esc(part.title)}">${esc(part.title)}</button>${partItemsHTML}`;
+  }).join('');
+  return `${outlinePartsHTML}${b(separateMarking(e) ? 'scroll-marking' : 'view-teacher', 'HƯỚNG DẪN CHẤM VÀ THANG ĐIỂM', 'class="outline-section"')}${separateMarking(e) ? b('scroll-marking', 'A. HƯỚNG DẪN CHUNG', 'class="outline-section" data-target="marking-general"') + b('scroll-marking', 'B. ĐÁP ÁN VÀ THANG ĐIỂM', 'class="outline-section" data-target="marking-table"') : ''}`;
 }
 export function referenceChat(e, options = {}) {
   const welcome = e.chat.length <= 1;
@@ -875,7 +891,15 @@ export async function handleReferenceAction(action, node) {
     case 'inline-math-delete': { const q = validFormula(); if (formula.inlinePos !== undefined) { updateInlineMath(q.id, formula.inlinePos, {}, true, formula.editorKey); closeFloating(); return true; } closeFloating(); c.change('Xóa công thức', () => { q.formulas = q.formulas.filter(x => x.id !== formula.id); touch(q); check(c.exam(), q); }); return true; }
     case 'floating-close': closeFloating(); return true;
     case 'font-smaller': case 'font-larger': { const n = $('#doc-fontsize'); n.value = Math.min(22, Math.max(10, Number(n.value) + (action === 'font-larger' ? 1 : -1))); n.dispatchEvent(new Event('change', { bubbles: true })); return true; }
-    case 'scroll-heading': $('.paper-scroll').scrollTo({ top: 0, behavior: 'smooth' }); return true;
+    case 'scroll-heading': {
+      const partIdx = node?.dataset?.sectionPart;
+      const targetPart = partIdx != null && partIdx !== ''
+        ? document.querySelector(`.paper-section[data-section-part="${CSS.escape(partIdx)}"]`)
+        : null;
+      if (targetPart) targetPart.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      else $('.paper-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
+    }
     case 'ask-selection': { const scope = c.currentScope(); if (!scope) return true; $('.selection-ask')?.remove(); $('.workspace').classList.remove('chat-hidden'); $('aside.assistant').classList.add('open'); $('.chat-compose').innerHTML = referenceCompose(c.exam(), scope); $('#chat-input').focus(); return true; }
     case 'scope-details': { const q = c.qget(c.getSelected()); if (q) c.modal('Nội dung đang chọn', `<p>${esc(c.currentScope()?.text)}</p><div class="buttons">${b('question-meta', 'Thuộc tính câu', `data-id="${esc(q.id)}"`)}${b('review', 'Xem rà soát và căn cứ', `data-id="${esc(q.id)}"`)}${b('ai-check', 'Giải lại bằng AI')}</div>`); return true; }
     case 'chat-suggestion': $('#chat-input').value = node.dataset.prompt; $('#chat-input').focus(); return true;
