@@ -235,7 +235,8 @@ test('FINAL05 · Sạch thuật ngữ Dev cho giáo viên, giữ nguyên chuỗi
   const layoutCss = readText('assets/layout.css');
   const paperCss = readText('assets/paper.css');
   const homeSrc = readText('home.js');
-  assert.equal(countImp(tokensCss) + countImp(layoutCss) + countImp(paperCss), 12);
+  // Có thêm quy tắc ẩn các phần thư viện khi soạn công thức hóa học.
+  assert.equal(countImp(tokensCss) + countImp(layoutCss) + countImp(paperCss), 13);
   assert.equal(countImp(homeSrc), 0);
   assert.match(paperCss, /\.dual-solution-body\s*\{[^}]*overflow-x:\s*auto;[^}]*overflow-y:\s*hidden;/);
 });
