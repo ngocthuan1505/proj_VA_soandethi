@@ -1,3 +1,4 @@
+import { openGuidedSolutionModal } from './guided-solution.js';
 import { printExamPaper } from './print-paper.js';
 import { openVariantStudio } from './variant-studio.js';
 import { solutionInputKey, hasDetailedSolution, solutionButtonState, pendingSolutionMatches } from './solution-request-state.js';
@@ -1722,7 +1723,7 @@ async function openMatrixActionPreview(action, n, opts = {}) {
     if (reopenPendingSolution(e, q)) return;
     if (bulkSolutionController) { setAssistantVisibility(true); return toast('Đang tạo lời giải. Hãy chờ hoặc bấm dừng trong chat AI.'); }
     const hasFastConsent = Boolean(e.aiConsent || $('#ai-consent')?.checked || opts.consentConfirmed);
-    if (hasFastConsent) {
+    if (hasFastConsent && !opts.guided) {
       if (!e.aiConsent) {
         e.aiConsent = true;
         const aiChk = $('#ai-consent');
@@ -1756,7 +1757,12 @@ async function openMatrixActionPreview(action, n, opts = {}) {
     if (action === 'generate-solution') {
       if (!q) throw validationError('Chọn một câu hỏi để tạo lời giải.');
       dialog.close();
-      await openSingleSolution(e, q, slot, { configFingerprint, skipPersist: true });
+      if (opts.guided) {
+        await persist();
+        await openGuidedSolutionModal(mvpContext, q.id, { statusData: stData });
+      } else {
+        await openSingleSolution(e, q, slot, { configFingerprint, skipPersist: true });
+      }
       return;
     }
     modal('Đang tạo bản xem trước…', '<p class="busy" role="status">Đang đối chiếu ma trận, YCCĐ và kiểm công thức qua kênh AI (chưa sửa đề)…</p>');
@@ -2320,9 +2326,7 @@ async function handleAction(a, n) {
       break;
     }
     case 'q-guided-solution': {
-      const question = qget(n.dataset.id || selected);
-      if (!question) throw validationError('Ch?n m?t c?u h?i ?? so?n l?i gi?i.');
-      await openGuidedSolutionModal(mvpContext, question.id);
+      await openMatrixActionPreview('generate-solution', n, { questionId: n.dataset.id || selected, guided: true });
       break;
     }
     case 'q-generate-solution': {

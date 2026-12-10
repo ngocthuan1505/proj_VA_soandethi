@@ -22,7 +22,7 @@ print(json.dumps({
  "text": "\\n".join((p.extract_text() or "") for p in reader.pages)
 }, ensure_ascii=False))
 `;
- const res=spawnSync(python,['-c',script,pdfPath],{cwd:root,encoding:'utf8',windowsHide:true});
+ const res=spawnSync(python,['-X','utf8','-c',script,pdfPath],{cwd:root,encoding:'utf8',windowsHide:true});
  assert.equal(res.status,0,`pypdf đọc PDF thất bại: ${res.stderr||res.stdout}`);
  return JSON.parse(res.stdout.trim());
 }
