@@ -45,19 +45,46 @@ try {
  assert.equal(await structure.locator('[data-structure-total]').innerText(),'10 điểm');
  assert.equal(await structure.locator('[data-part-locked="short"]').count(),1);
  assert.equal(await page.locator('[data-tm-total-count]').innerText(),'28');
- // Chọn Ngoại ngữ (10 điểm chỉ Nhiều lựa chọn) rồi quay lại Toán (22 câu) để giữ luồng kiểm thử tiếp theo
+ // Kéo thả chéo dạng (Nhiều lựa chọn -> Đúng/Sai) khi đang ở Lịch sử PHẢI BỊ CHẶN & không để lại class kéo thừa
+ await page.mouse.click(1400,900);
+ const histMcq=page.locator('.tm-allocation-table td.tm-cell.is-draggable[data-drop-type="mcq"]').first();
+ const histTf=page.locator('.tm-allocation-table td.tm-cell[data-drop-type="truefalse"]').first();
+ const histMcqBefore=await histMcq.locator('input').inputValue();
+ const histTfBefore=await histTf.locator('input').inputValue();
+ await histMcq.dragTo(histTf);
+ assert.equal(await histMcq.locator('input').inputValue(),histMcqBefore,'Chế độ Lịch sử phải chặn kéo thả sang dạng khác');
+ assert.equal(await histTf.locator('input').inputValue(),histTfBefore);
+ assert.equal(await page.locator('.tm-allocation-table td.is-dragging, .tm-allocation-table td.is-drop-over, .tm-allocation-table td.is-drop-forbidden').count(),0);
+ // Chuyển từ Lịch sử -> Cấu trúc tự do: điểm của Trả lời ngắn & Tự luận phải tự khôi phục > 0 (không kẹt 0) và kéo dòng Đúng/Sai duy nhất sang Tự luận phải đổi tại chỗ (không copy dòng!)
+ await structure.locator('summary').click();
+ await structure.locator('[data-structure="free"]').click();
+ assert.equal(await structure.locator('[data-part="short"][data-kind="points"]').inputValue(),'0.5');
+ assert.equal(await structure.locator('[data-part="essay"][data-kind="points"]').inputValue(),'1');
+ await page.mouse.click(1400,900);
+ const freeRowCountBefore=await page.locator('.tm-allocation-table tbody tr').count();
+ const freeTfCell=page.locator('.tm-allocation-table td.tm-cell.is-draggable[data-drop-type="truefalse"]').first();
+ const freeTfRow=await freeTfCell.getAttribute('data-drop-row');
+ const freeEssayDrop=page.locator(`.tm-allocation-table td.tm-unused.tm-free-drop[data-drop-row="${freeTfRow}"][data-drop-type="essay"][data-drop-level="2"]`);
+ await freeTfCell.locator('input').focus();
+ await freeTfCell.dragTo(freeEssayDrop);
+ assert.equal(await page.locator('.tm-allocation-table tbody tr').count(),freeRowCountBefore,'Đổi toàn bộ câu của 1 dòng sang Tự luận phải đổi tại chỗ, không nhân bản dòng');
+ assert.equal(await page.locator(`.tm-allocation-table td.tm-cell[data-drop-row="${freeTfRow}"][data-drop-type="essay"][data-drop-level="2"] input`).inputValue(),'4');
+ assert.equal(await page.locator('.tm-allocation-table td.is-dragging, .tm-allocation-table td.is-drop-allowed').count(),0);
+ // Quay lại mở Cấu trúc -> chọn Ngoại ngữ (10đ chỉ Nhiều lựa chọn, phải lọc sạch Tự luận!) rồi quay lại Toán (22 câu)
+ await structure.locator('summary').click();
  await structure.locator('[data-structure="graduation"]').click();
  await structure.locator('[data-grad-subject="ngoai_ngu"]').click();
  assert.equal(await page.locator('[data-tm-total-count]').innerText(),'40');
  assert.equal(await structure.locator('[data-part-locked="truefalse"]').count(),1);
  assert.equal(await structure.locator('[data-part-locked="short"]').count(),1);
+ assert.equal(await structure.locator('[data-part-locked="essay"]').count(),1);
  await structure.locator('[data-structure="graduation"]').click();
  await structure.locator('[data-grad-subject="toan"]').click();
  assert.equal(await page.locator('[data-tm-total-count]').innerText(),'22');
  await page.screenshot({path:path.join(data,'matrix-structure-menu.png'),fullPage:true});
  await page.mouse.click(1400,900);
  assert.equal(await structure.getAttribute('open'),null);
- // Kéo thả giữa hai ô cùng dạng (chế độ giữ nguyên cấu trúc) -> giữ đủ 22 câu & 10 điểm
+ // Kéo thả giữa hai ô cùng dạng (chế độ giữ nguyên cấu trúc) kể cả khi ô nguồn vừa được focus -> ô cũ PHẢI cập nhật ngay về 0 / đúng số hoán đổi
  const dragSrc=page.locator('.tm-allocation-table td.tm-cell.is-draggable').first();
  const srcRow=await dragSrc.getAttribute('data-drop-row');
  const srcLvl=Number(await dragSrc.getAttribute('data-drop-level'));
@@ -65,10 +92,12 @@ try {
  const dragDst=page.locator(`.tm-allocation-table td.tm-cell[data-drop-row="${srcRow}"][data-drop-level="${dstLvl}"]`);
  const beforeSrcVal=Number(await dragSrc.locator('input').inputValue());
  const beforeDstVal=Number(await dragDst.locator('input').inputValue());
+ await dragSrc.locator('input').focus();
  await dragSrc.dragTo(dragDst);
  const afterSrcVal=Number(await page.locator(`.tm-allocation-table td.tm-cell[data-drop-row="${srcRow}"][data-drop-level="${srcLvl}"] input`).inputValue());
  const afterDstVal=Number(await page.locator(`.tm-allocation-table td.tm-cell[data-drop-row="${srcRow}"][data-drop-level="${dstLvl}"] input`).inputValue());
- assert.equal(afterSrcVal+afterDstVal,beforeSrcVal+beforeDstVal);
+ assert.equal(afterSrcVal,beforeDstVal,'Ô nguồn phải cập nhật giá trị mới ngay cả khi vừa focus input');
+ assert.equal(afterDstVal,beforeSrcVal);
  assert.equal(await page.locator('[data-tm-total-count]').innerText(),'22');
  // Khôi phục lại phân bổ ban đầu để các bước kiểm thử phía dưới giữ nguyên trạng thái
  await page.locator('[data-action="tm-distribute"]').click();

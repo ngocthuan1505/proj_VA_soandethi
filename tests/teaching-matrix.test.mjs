@@ -101,3 +101,82 @@ test('kéo thả giữa các ô: giữ nguyên cấu trúc khi ở chế độ c
   assert.equal(essayRow.targets[2],1);
   assert.equal(m.parts.essay.count,1);
 });
+
+test('kéo thả tự do chuyển toàn bộ câu của 1 dòng sang dạng khác sẽ đổi tại chỗ (không nhân bản dòng) và không hoán đổi ngược số từ dòng khác về ô cũ',()=>{
+  const m={
+    structure:'free',
+    ratio:[40,30,30],
+    parts:{mcq:{count:4,points:.25},truefalse:{count:1,points:1},short:{count:0,points:.5},essay:{count:0,points:1}},
+    rows:[
+      {chapter:'I',topic:'Hàm số',type:'mcq',points:.25,targets:[4,0,0,0],requirements:['','','']},
+      {chapter:'I',topic:'Hàm số',type:'truefalse',points:1,targets:[1,0,0,0],requirements:['','','']},
+    ],
+  };
+
+  // 1. Kéo ô duy nhất (1 câu) của dòng Đúng/Sai sang cột Tự luận trên cùng dòng -> ĐỔI DẠNG TẠI CHỖ, vẫn chỉ có 2 dòng (không copy thành 3 dòng!)
+  const convertRes=moveMatrixCell(m,{row:1,level:0},{row:1,level:2,type:'essay'});
+  assert.equal(convertRes.ok,true);
+  assert.equal(convertRes.convertedInPlace,true);
+  assert.equal(convertRes.createdRow,false);
+  assert.equal(m.rows.length,2);
+  assert.equal(m.rows[1].type,'essay');
+  assert.deepEqual(m.rows[1].targets,[0,0,1,0]);
+
+  // 2. Kéo ô 1 câu ở Tự luận (row 1) thả vào ô gạch chéo Nhiều lựa chọn · Biết (nơi dòng 0 cùng chủ đề đang có 4 câu) -> CỘNG dồn 4+1=5 (KHÔNG đổi ngược 4 về ô cũ!) và dọn sạch dòng Tự luận rỗng
+  const mergeRes=moveMatrixCell(m,{row:1,level:2},{row:1,level:0,type:'mcq'});
+  assert.equal(mergeRes.ok,true);
+  assert.equal(mergeRes.removedEmptyRow,true);
+  assert.equal(m.rows.length,1);
+  assert.equal(m.rows[0].type,'mcq');
+  assert.deepEqual(m.rows[0].targets,[5,0,0,0]);
+  assert.equal(m.parts.mcq.count,5);
+  assert.equal(m.parts.essay.count,0);
+});
+
+test('ca biên: tỉ lệ sai khi chọn môn THPT vẫn lọc sạch dạng cấm, nhánh tự chọn chặn kéo xuyên nhánh, mức Vận dụng cao và Alt/Shift hoạt động chuẩn',()=>{
+  // 1. Tỉ lệ lỗi (100/30/30) khi áp môn Lịch sử -> không crash và vẫn xóa sạch dòng Trả lời ngắn / Tự luận
+  const badRatio=model();
+  badRatio.ratio=[100,30,30];
+  badRatio.rows.push({chapter:'II',topic:'Xác suất',type:'short',points:.5,targets:[2,0,0,0]});
+  badRatio.rows.push({chapter:'II',topic:'Xác suất',type:'essay',points:1,targets:[1,0,0,0]});
+  applyGraduationSubject(badRatio,'lich_su',{redistribute:true});
+  assert.equal(badRatio.rows.some(r=>r.type==='short'||r.type==='essay'),false);
+  assert.equal(badRatio.parts.short.points,0);
+  assert.equal(badRatio.parts.essay.points,0);
+
+  // 2. Kéo thả ở chế độ phân nhánh (Chung + KHMT/Ứng dụng) bị chặn nếu khác nhánh, cho phép trong cùng nhánh
+  const branched={
+    structure:'custom',
+    ratio:[40,30,30],
+    rows:[
+      {chapter:'I',topic:'A',type:'mcq',choiceGroup:'KHMT',points:.25,targets:[2,1,0,0]},
+      {chapter:'I',topic:'B',type:'mcq',choiceGroup:'Ứng dụng',points:.25,targets:[3,0,0,0]},
+    ],
+  };
+  assert.equal(canDropMatrixCell(branched,{row:0,level:0},{row:1,level:1}).ok,false);
+  const sameBranchMerge=moveMatrixCell(branched,{row:0,level:0},{row:0,level:1},{merge:true});
+  assert.equal(sameBranchMerge.ok,true);
+  assert.equal(sameBranchMerge.action,'merge');
+  assert.deepEqual(branched.rows[0].targets,[0,3,0,0]);
+
+  // 3. Kéo thả mức Vận dụng cao (level 3) & Alt (chuyển đúng 1 câu) & kéo ô 0 (bị từ chối) & thả đúng ô cũ (bị từ chối)
+  const vdc={
+    structure:'free',
+    ratio:[40,30,30],
+    parts:{mcq:{count:4,points:.25},truefalse:{count:0,points:1},short:{count:0,points:.5},essay:{count:0,points:1}},
+    rows:[{chapter:'I',topic:'Hàm số',type:'mcq',points:.25,targets:[1,0,0,3]}],
+  };
+  assert.equal(canDropMatrixCell(vdc,{row:0,level:1},{row:0,level:2}).ok,false); // ô nguồn = 0
+  assert.equal(canDropMatrixCell(vdc,{row:0,level:3},{row:0,level:3}).ok,false); // cùng 1 ô
+  const singleMove=moveMatrixCell(vdc,{row:0,level:3},{row:0,level:2},{single:true});
+  assert.equal(singleMove.ok,true);
+  assert.deepEqual(vdc.rows[0].targets,[1,0,1,2]);
+
+  // 4. distribute() ở chế độ free vẫn giữ structure === 'free'
+  const freeBal=model();
+  freeBal.structure='free';
+  freeBal.parts={mcq:{count:4,points:.25},truefalse:{count:5,points:1},short:{count:8,points:.5},essay:{count:6,points:.25}};
+  distribute(freeBal);
+  assert.equal(freeBal.structure,'free');
+  assert(Math.abs(matrixSummary(freeBal).total-10)<1e-6);
+});

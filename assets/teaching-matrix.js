@@ -199,7 +199,7 @@ export function distribute(m) {
     if (!topics.length) throw Error('Thêm ít nhất một nội dung trong Phạm vi.');
     const balanced = balanceParts(source), allocation = allocateLevels(balanced.parts, m.ratio), rows = [];
     for (const [type] of types) { const p = balanced.parts[type]; if (!p?.count) continue; const group = topics.map(t => ({ ...clone(t), type, points: p.points, targets: [0, 0, 0, 0] })); for (const item of allocation.items.filter(q => q.type === type)) group[item.ordinal % group.length].targets[item.level]++; rows.push(...group); }
-    m.parts = balanced.parts; m.rows = rows; if (balanced.adjusted) m.structure = 'custom';
+    m.parts = balanced.parts; m.rows = rows; if (balanced.adjusted && m.structure !== 'free') m.structure = 'custom';
     const notice = [balanced.adjusted ? 'Đã cân điểm từ ' + fmt(balanced.before) + ' về 10, giữ nguyên số câu từng dạng.' : '', !allocation.exact ? 'Tỉ lệ gần nhất là ' + allocation.ratios.map(fmt).join('/') + '; số câu và điểm/câu hiện tại không thể khớp chính xác ' + m.ratio.join('/') + '.' : ''].filter(Boolean).join(' ');
     return { adjusted: balanced.adjusted, exact: allocation.exact, notice };
 }
@@ -237,7 +237,7 @@ function styles() {
 `;
     s.textContent += `
 .tm-controls details>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;box-sizing:border-box;padding:7px 12px;font-size:14.5px;line-height:1.4;background:var(--bg-surface,#ffffff)}.tm-controls summary::after{display:none}.tm-controls summary::-webkit-details-marker{display:none}.tm-controls summary>svg,.tm-summary-content>svg{width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}.tm-controls summary>svg{width:15px;height:15px;color:var(--ink-muted,#4b6075);transition:transform .15s}.tm-controls details[open]>summary>svg{transform:rotate(180deg)}.tm-summary-content{display:flex;align-items:center;gap:7px;min-width:0}.tm-summary-muted{color:var(--ink-muted,#4b6075)}.tm-controls [data-tm-menu=structure] .tm-summary-content{max-width:280px;white-space:nowrap;overflow:hidden}.tm-controls [data-structure-name]{overflow:hidden;text-overflow:ellipsis}.tm-controls .tm-pop{font-size:14.5px;line-height:1.45;padding:12px}.tm-controls details[open]>summary{border-color:var(--brand,#0f4c81);box-shadow:0 0 0 3px var(--brand-soft,#e8f2fc)}
-[data-tm-menu=structure] .tm-pop{width:468px;padding:0;overflow:visible;max-height:none;box-sizing:border-box}.tm-pop-inner{max-height:70vh;overflow:auto;padding:10px;box-sizing:border-box}.tm-structure-options{display:flex;flex-direction:column;gap:2px}.tm-structure-options>button,.tm-grad-trigger{display:flex;align-items:flex-start;gap:9px;width:100%;padding:10px 8px;text-align:left;border:1px solid transparent;border-radius:8px;background:var(--bg-surface,#ffffff)}.tm-structure-options button[aria-pressed=true]{background:var(--brand-soft,#e8f2fc);border-color:var(--brand-border,#b6d4f0)}.tm-structure-options button[aria-pressed=true] b{font-weight:700;color:var(--brand,#0f4c81)}.tm-option-check{width:18px;flex:none;color:var(--brand,#0f4c81);font-size:18px;line-height:1.3}.tm-structure-options b{display:block;font-size:15px;font-weight:500}.tm-structure-options small{display:block;color:var(--ink-muted,#4b6075);font-size:13px;line-height:1.5;margin-top:3px}.tm-grad-trigger-body{flex:1;min-width:0}.tm-grad-trigger-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.tm-grad-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--bg-subtle,#edf3fa);color:var(--brand,#0f4c81);border:1px solid var(--brand-border,#b6d4f0);white-space:nowrap}.tm-submenu-arrow{flex:none;align-self:center;font-size:18px;line-height:1;color:var(--ink-muted,#4b6075);padding:0 2px;transition:transform .15s}.tm-grad-flyout{position:absolute;top:46px;left:calc(100% + 6px);width:320px;max-height:70vh;overflow:auto;padding:10px;border:1px solid var(--border,#dbe6f2);border-radius:var(--radius-lg,14px);background:var(--bg-surface,#ffffff);color:var(--ink,#1a2b3c);box-shadow:var(--shadow-md,0 10px 28px rgba(15,30,46,.18));z-index:55;display:none;box-sizing:border-box}[data-tm-menu=structure].is-grad-open .tm-grad-flyout{display:block}[data-tm-menu=structure].is-grad-open .tm-submenu-arrow{color:var(--brand,#0f4c81);transform:translateX(2px)}.tm-grad-flyout-head{padding:4px 8px 8px;border-bottom:1px solid var(--border,#dbe6f2);margin-bottom:6px}.tm-grad-flyout-head b{display:block;font-size:13.5px;color:var(--ink-strong,#0f1e2e)}.tm-grad-flyout-head small{display:block;font-size:12px;color:var(--ink-muted,#4b6075);margin-top:2px}.tm-grad-subject-list{display:flex;flex-direction:column;gap:3px}.tm-grad-subject-btn{display:flex;align-items:flex-start;gap:8px;width:100%;padding:8px 9px;text-align:left;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink,#1a2b3c)}.tm-grad-subject-btn:hover{background:var(--bg-hover,#edf3fa);border-color:var(--brand-border,#b6d4f0)}.tm-grad-subject-btn[aria-pressed=true]{background:var(--brand-soft,#e8f2fc);border-color:var(--brand-border,#b6d4f0)}.tm-grad-subject-btn .tm-grad-sub-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}.tm-grad-subject-btn b{font-size:14px;font-weight:600;color:var(--ink-strong,#0f1e2e)}.tm-grad-subject-btn[aria-pressed=true] b{color:var(--brand,#0f4c81)}.tm-grad-subject-btn .tm-grad-sub-pts{font-size:12px;font-weight:600;color:var(--brand,#0f4c81);white-space:nowrap}.tm-grad-subject-btn small{display:block;font-size:11.5px;line-height:1.4;color:var(--ink-muted,#4b6075);margin-top:2px}.tm-structure-part.is-locked{opacity:.65}.tm-part-locked-badge{grid-column:2 / -1;font-size:12.5px;font-weight:600;color:var(--ink-muted,#4b6075);background:var(--bg-subtle,#edf3fa);border:1px dashed var(--border-strong,#c2d4e8);border-radius:7px;padding:6px 10px;text-align:center}.tm-pop hr{border:0;border-top:1px solid var(--border,#dbe6f2);margin:12px 0}.tm-menu-heading{font-size:13.5px;font-weight:600;color:var(--ink-muted,#4b6075);margin:10px 8px}.tm-structure-part{display:grid;grid-template-columns:minmax(0,1fr) 112px 14px 64px;gap:9px;align-items:center;margin:10px 8px;font-size:14.5px}.tm-structure-part>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tm-count-stepper{display:flex;align-items:center;border:1px solid var(--border-strong,#c2d4e8);border-radius:8px;height:36px;overflow:hidden;background:var(--bg-surface,#ffffff)}.tm-count-stepper button{border:0;background:transparent;padding:0;width:30px;height:34px;font-size:18px;color:var(--ink-muted,#4b6075)}.tm-count-stepper input{border:0;width:48px;min-width:0;text-align:center;font-weight:700;padding:4px;background:transparent}.tm-count-stepper input::-webkit-inner-spin-button,.tm-structure-part>input::-webkit-inner-spin-button{appearance:none}.tm-count-stepper input,.tm-structure-part>input{appearance:textfield;-moz-appearance:textfield}.tm-structure-part>input{width:64px;box-sizing:border-box;border-radius:6px;padding:5px 6px;text-align:center}.tm-times{text-align:center;color:var(--ink-muted,#4b6075)}.tm-structure-total{display:flex;justify-content:space-between;margin:12px 10px}.tm-structure-total strong{color:var(--brand,#0f4c81)}.tm-menu-note{font-size:13px;color:var(--ink-muted,#4b6075);margin:8px 6px;line-height:1.5}.tm-note-box{padding:10px;background:var(--bg-subtle,#edf3fa);border-radius:8px}
+[data-tm-menu=structure] .tm-pop{width:468px;padding:0;overflow:visible;max-height:none;box-sizing:border-box}.tm-pop-inner{max-height:70vh;overflow:auto;padding:10px;box-sizing:border-box}.tm-structure-options{display:flex;flex-direction:column;gap:2px}.tm-structure-options>button,.tm-grad-trigger{display:flex;align-items:flex-start;gap:9px;width:100%;padding:10px 8px;text-align:left;border:1px solid transparent;border-radius:8px;background:var(--bg-surface,#ffffff)}.tm-structure-options button[aria-pressed=true]{background:var(--brand-soft,#e8f2fc);border-color:var(--brand-border,#b6d4f0)}.tm-structure-options button[aria-pressed=true] b{font-weight:700;color:var(--brand,#0f4c81)}.tm-option-check{width:18px;flex:none;color:var(--brand,#0f4c81);font-size:18px;line-height:1.3}.tm-structure-options b{display:block;font-size:15px;font-weight:500}.tm-structure-options small{display:block;color:var(--ink-muted,#4b6075);font-size:13px;line-height:1.5;margin-top:3px}.tm-grad-trigger-body{flex:1;min-width:0}.tm-grad-trigger-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.tm-grad-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--bg-subtle,#edf3fa);color:var(--brand,#0f4c81);border:1px solid var(--brand-border,#b6d4f0);white-space:nowrap}.tm-submenu-arrow{flex:none;align-self:center;font-size:18px;line-height:1;color:var(--ink-muted,#4b6075);padding:0 2px;transition:transform .15s}.tm-grad-flyout{position:absolute;top:46px;left:calc(100% + 6px);width:320px;max-height:70vh;overflow:auto;padding:10px;border:1px solid var(--border,#dbe6f2);border-radius:var(--radius-lg,14px);background:var(--bg-surface,#ffffff);color:var(--ink,#1a2b3c);box-shadow:var(--shadow-md,0 10px 28px rgba(15,30,46,.18));z-index:55;display:none;box-sizing:border-box}.tm-grad-flyout::before{content:'';position:absolute;top:0;bottom:0;left:-14px;width:14px}[data-tm-menu=structure].is-flyout-left .tm-grad-flyout{left:auto;right:calc(100% + 6px)}[data-tm-menu=structure].is-flyout-left .tm-grad-flyout::before{left:auto;right:-14px}[data-tm-menu=structure].is-flyout-inline .tm-grad-flyout{position:static;width:100%;max-height:none;margin:6px 0 8px;box-shadow:none}[data-tm-menu=structure].is-flyout-inline .tm-grad-flyout::before{display:none}[data-tm-menu=structure].is-grad-open .tm-grad-flyout{display:block}[data-tm-menu=structure].is-grad-open .tm-submenu-arrow{color:var(--brand,#0f4c81);transform:translateX(2px)}.tm-drag-ghost{position:fixed;z-index:9999;pointer-events:none;padding:5px 10px;border-radius:8px;font:600 12.5px/1.3 var(--font-ui,"Segoe UI",sans-serif);background:var(--brand,#0f4c81);color:#ffffff;box-shadow:0 8px 20px rgba(15,30,46,.28);white-space:nowrap;transform:translate(10px,-50%)}.tm-grad-flyout-head{padding:4px 8px 8px;border-bottom:1px solid var(--border,#dbe6f2);margin-bottom:6px}.tm-grad-flyout-head b{display:block;font-size:13.5px;color:var(--ink-strong,#0f1e2e)}.tm-grad-flyout-head small{display:block;font-size:12px;color:var(--ink-muted,#4b6075);margin-top:2px}.tm-grad-subject-list{display:flex;flex-direction:column;gap:3px}.tm-grad-subject-btn{display:flex;align-items:flex-start;gap:8px;width:100%;padding:8px 9px;text-align:left;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink,#1a2b3c)}.tm-grad-subject-btn:hover{background:var(--bg-hover,#edf3fa);border-color:var(--brand-border,#b6d4f0)}.tm-grad-subject-btn[aria-pressed=true]{background:var(--brand-soft,#e8f2fc);border-color:var(--brand-border,#b6d4f0)}.tm-grad-subject-btn .tm-grad-sub-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}.tm-grad-subject-btn b{font-size:14px;font-weight:600;color:var(--ink-strong,#0f1e2e)}.tm-grad-subject-btn[aria-pressed=true] b{color:var(--brand,#0f4c81)}.tm-grad-subject-btn .tm-grad-sub-pts{font-size:12px;font-weight:600;color:var(--brand,#0f4c81);white-space:nowrap}.tm-grad-subject-btn small{display:block;font-size:11.5px;line-height:1.4;color:var(--ink-muted,#4b6075);margin-top:2px}.tm-structure-part.is-locked{opacity:.65}.tm-part-locked-badge{grid-column:2 / -1;font-size:12.5px;font-weight:600;color:var(--ink-muted,#4b6075);background:var(--bg-subtle,#edf3fa);border:1px dashed var(--border-strong,#c2d4e8);border-radius:7px;padding:6px 10px;text-align:center}.tm-pop hr{border:0;border-top:1px solid var(--border,#dbe6f2);margin:12px 0}.tm-menu-heading{font-size:13.5px;font-weight:600;color:var(--ink-muted,#4b6075);margin:10px 8px}.tm-structure-part{display:grid;grid-template-columns:minmax(0,1fr) 112px 14px 64px;gap:9px;align-items:center;margin:10px 8px;font-size:14.5px}.tm-structure-part>span:first-child{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tm-count-stepper{display:flex;align-items:center;border:1px solid var(--border-strong,#c2d4e8);border-radius:8px;height:36px;overflow:hidden;background:var(--bg-surface,#ffffff)}.tm-count-stepper button{border:0;background:transparent;padding:0;width:30px;height:34px;font-size:18px;color:var(--ink-muted,#4b6075)}.tm-count-stepper input{border:0;width:48px;min-width:0;text-align:center;font-weight:700;padding:4px;background:transparent}.tm-count-stepper input::-webkit-inner-spin-button,.tm-structure-part>input::-webkit-inner-spin-button{appearance:none}.tm-count-stepper input,.tm-structure-part>input{appearance:textfield;-moz-appearance:textfield}.tm-structure-part>input{width:64px;box-sizing:border-box;border-radius:6px;padding:5px 6px;text-align:center}.tm-times{text-align:center;color:var(--ink-muted,#4b6075)}.tm-structure-total{display:flex;justify-content:space-between;margin:12px 10px}.tm-structure-total strong{color:var(--brand,#0f4c81)}.tm-menu-note{font-size:13px;color:var(--ink-muted,#4b6075);margin:8px 6px;line-height:1.5}.tm-note-box{padding:10px;background:var(--bg-subtle,#edf3fa);border-radius:8px}
 .tm-table .tm-cell{position:relative;transition:box-shadow .12s,background .12s,opacity .12s}.tm-table .tm-cell.is-draggable{cursor:grab}.tm-table .tm-cell.is-draggable:active{cursor:grabbing}.tm-drag-grip{position:absolute;top:2px;right:3px;font-size:10px;line-height:1;letter-spacing:-1px;color:var(--ink-muted,#4b6075);opacity:.45;pointer-events:none;user-select:none}.tm-table .tm-cell.is-draggable:hover .tm-drag-grip{opacity:.95;color:var(--brand,#0f4c81)}.tm-table .tm-cell.is-dragging{opacity:.42;outline:2px dashed var(--brand,#0f4c81);outline-offset:-2px}.tm-table td.is-drop-allowed{outline:1.5px dashed rgba(29,100,200,.55);outline-offset:-2px}.tm-table td.tm-unused.tm-free-drop{cursor:copy}.tm-table td.tm-unused.tm-free-drop.is-drop-allowed{background:rgba(29,100,200,.10)}.tm-table td.is-drop-over{outline:2px solid var(--brand,#0f4c81);outline-offset:-2px;box-shadow:inset 0 0 0 2px rgba(29,100,200,.22);background:var(--brand-soft,#dbeafe)}.tm-table td.is-drop-forbidden{outline:2px solid #dc2626;outline-offset:-2px;background:rgba(220,38,38,.12);cursor:not-allowed}.tm-drag-hint-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--ink-muted,#4b6075)}.tm-drag-mode-pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--border-strong,#c2d4e8);background:var(--bg-surface,#ffffff);color:var(--ink,#1a2b3c)}.tm-drag-mode-pill.is-free{border-color:var(--brand-border,#b6d4f0);background:var(--brand-soft,#e8f2fc);color:var(--brand,#0f4c81)}
 html[data-theme="dark"] .tm-grad-flyout{background:#121e2d;border-color:#263b52;color:#e6eff9}html[data-theme="dark"] .tm-grad-subject-btn:hover{background:#1a2b40;border-color:#35567b}html[data-theme="dark"] .tm-grad-subject-btn[aria-pressed=true]{background:#173252;border-color:#2d68a8}html[data-theme="dark"] .tm-grad-subject-btn b{color:#eef5fc}html[data-theme="dark"] .tm-grad-subject-btn[aria-pressed=true] b,html[data-theme="dark"] .tm-grad-subject-btn .tm-grad-sub-pts,html[data-theme="dark"] .tm-grad-pill{color:#8cc4ff}html[data-theme="dark"] .tm-grad-pill{background:#162940;border-color:#2c4d73}html[data-theme="dark"] .tm-part-locked-badge{background:#132030;border-color:#283d54;color:#93adc8}html[data-theme="dark"] .tm-table td.is-drop-over{background:rgba(45,122,224,.28);outline-color:#6cb3ff}html[data-theme="dark"] .tm-table td.tm-unused.tm-free-drop.is-drop-allowed{background:rgba(77,156,255,.14)}
 @media(max-width:860px){.tm-grad-flyout{position:static;width:100%;max-height:none;margin:6px 0 8px;box-shadow:none}}
@@ -385,6 +385,18 @@ function defaultPointsForType(m, t) {
     const p = num(m?.parts?.[t]?.points);
     return p > 0 ? p : (DEFAULT_TYPE_POINTS[t] || .25);
 }
+function syncFreeModeParts(m) {
+    if (!m || m.structure !== 'free') return;
+    ensureParts(m);
+    const s = matrixSummary(m);
+    for (const [t] of types) {
+        m.parts[t] ||= { count: 0, points: DEFAULT_TYPE_POINTS[t] };
+        m.parts[t].count = s.counts[t] || 0;
+        const foundRow = m.rows.find(r => normalizeType(r.type) === t && r.targets.some(num));
+        if (foundRow) m.parts[t].points = point(foundRow);
+        else if (num(m.parts[t].points) <= 0) m.parts[t].points = DEFAULT_TYPE_POINTS[t];
+    }
+}
 export function canDropMatrixCell(m, from, to) {
     if (!m || !Array.isArray(m.rows) || !from || !to) return { ok: false, reason: 'Ô không hợp lệ.' };
     const srcRow = m.rows[from.row];
@@ -424,55 +436,94 @@ export function moveMatrixCell(m, from, to, options = {}) {
     const srcVal = num(srcRow.targets[from.level]);
     const single = Boolean(options.single);
     const merge = Boolean(options.merge);
+    const moveCount = single ? 1 : srcVal;
+    const srcOtherTotal = srcRow.targets.reduce((sum, n, idx) => sum + (idx === from.level ? 0 : num(n)), 0);
+    const srcWillBeEmpty = (srcVal - moveCount) === 0 && srcOtherTotal === 0;
 
     let dstRow = anchorDstRow;
     let createdRow = false;
+    let convertedInPlace = false;
+    let removedEmptyRow = false;
+    let action = 'move';
+
     if (check.crossType) {
         const targetKey = requirementKey(anchorDstRow);
         const targetGrp = normKey(rowGroup(anchorDstRow));
-        dstRow = m.rows.find(r => normalizeType(r.type) === check.dstType && requirementKey(r) === targetKey && normKey(rowGroup(r)) === targetGrp) || null;
-        if (!dstRow) {
-            dstRow = {
-                chapter: anchorDstRow.chapter || 'Chủ đề',
-                topic: anchorDstRow.topic || 'Nội dung mới',
-                type: check.dstType,
-                ...(rowGroup(anchorDstRow) ? { choiceGroup: rowGroup(anchorDstRow) } : {}),
-                points: defaultPointsForType(m, check.dstType),
-                targets: [0, 0, 0, 0],
-                requirements: clone(anchorDstRow.requirements || ['', '', '']),
-            };
-            m.rows.splice(to.row + 1, 0, dstRow);
-            createdRow = true;
-        }
-    }
+        const existingSameTopicType = m.rows.find(
+            r => r !== srcRow && normalizeType(r.type) === check.dstType && requirementKey(r) === targetKey && normKey(rowGroup(r)) === targetGrp
+        ) || null;
 
-    const dstVal = num(dstRow.targets[to.level]);
-    let action = 'move';
-    if (single) {
-        srcRow.targets[from.level] = srcVal - 1;
-        dstRow.targets[to.level] = dstVal + 1;
-        action = 'single';
-    } else if (merge || dstVal === 0) {
-        dstRow.targets[to.level] = dstVal + srcVal;
-        srcRow.targets[from.level] = 0;
-        action = dstVal > 0 ? 'merge' : 'move';
+        if (anchorDstRow === srcRow && srcWillBeEmpty && !existingSameTopicType) {
+            // Chuyển toàn bộ câu duy nhất của dòng sang dạng khác trên cùng dòng -> đổi dạng tại chỗ, không nhân bản dòng!
+            srcRow.type = check.dstType;
+            srcRow.points = defaultPointsForType(m, check.dstType);
+            srcRow.targets = [0, 0, 0, 0];
+            srcRow.targets[to.level] = moveCount;
+            dstRow = srcRow;
+            convertedInPlace = true;
+            action = 'convert';
+        } else {
+            if (existingSameTopicType) {
+                dstRow = existingSameTopicType;
+            } else if (anchorDstRow !== srcRow && anchorDstRow.targets.every(n => num(n) === 0)) {
+                // Dòng đích đang trống hoàn toàn -> đổi dạng tại chỗ thay vì sinh thêm dòng trùng
+                anchorDstRow.type = check.dstType;
+                anchorDstRow.points = defaultPointsForType(m, check.dstType);
+                dstRow = anchorDstRow;
+                convertedInPlace = true;
+            } else {
+                dstRow = {
+                    chapter: anchorDstRow.chapter || 'Chủ đề',
+                    topic: anchorDstRow.topic || 'Nội dung mới',
+                    type: check.dstType,
+                    ...(rowGroup(anchorDstRow) ? { choiceGroup: rowGroup(anchorDstRow) } : {}),
+                    points: defaultPointsForType(m, check.dstType),
+                    targets: [0, 0, 0, 0],
+                    requirements: clone(anchorDstRow.requirements || ['', '', '']),
+                };
+                m.rows.splice(to.row + 1, 0, dstRow);
+                createdRow = true;
+            }
+            // Kéo sang dạng khác luôn là CHUYỂN/CỘNG (không hoán đổi ngược số từ dòng khác về ô cũ!)
+            srcRow.targets[from.level] = srcVal - moveCount;
+            dstRow.targets[to.level] = num(dstRow.targets[to.level]) + moveCount;
+            action = single ? 'single' : 'move';
+
+            // Nếu dòng nguồn trống hẳn và chủ đề đó vẫn còn ở dòng khác -> dọn sạch dòng rỗng trùng
+            if (srcRow.targets.every(n => num(n) === 0)) {
+                const srcKey = requirementKey(srcRow);
+                const srcGrp = normKey(rowGroup(srcRow));
+                const topicStillPresent = m.rows.some(r => r !== srcRow && requirementKey(r) === srcKey && normKey(rowGroup(r)) === srcGrp);
+                if (topicStillPresent) {
+                    const rmIdx = m.rows.indexOf(srcRow);
+                    if (rmIdx >= 0) {
+                        m.rows.splice(rmIdx, 1);
+                        removedEmptyRow = true;
+                    }
+                }
+            }
+        }
     } else {
-        srcRow.targets[from.level] = dstVal;
-        dstRow.targets[to.level] = srcVal;
-        action = 'swap';
+        const dstVal = num(dstRow.targets[to.level]);
+        if (single) {
+            srcRow.targets[from.level] = srcVal - 1;
+            dstRow.targets[to.level] = dstVal + 1;
+            action = 'single';
+        } else if (merge || dstVal === 0) {
+            dstRow.targets[to.level] = dstVal + srcVal;
+            srcRow.targets[from.level] = 0;
+            action = dstVal > 0 ? 'merge' : 'move';
+        } else {
+            srcRow.targets[from.level] = dstVal;
+            dstRow.targets[to.level] = srcVal;
+            action = 'swap';
+        }
     }
 
     if (m.structure === 'free') {
-        ensureParts(m);
-        const s = matrixSummary(m);
-        for (const [t] of types) {
-            m.parts[t] ||= { count: 0, points: DEFAULT_TYPE_POINTS[t] };
-            m.parts[t].count = s.counts[t] || 0;
-            const foundRow = m.rows.find(r => normalizeType(r.type) === t && r.targets.some(num));
-            if (foundRow) m.parts[t].points = point(foundRow);
-        }
+        syncFreeModeParts(m);
     }
-    return { ok: true, action, createdRow, crossType: check.crossType, srcVal, dstVal };
+    return { ok: true, action, createdRow, convertedInPlace, removedEmptyRow, crossType: check.crossType, srcVal, dstVal: num(dstRow.targets[to.level]) };
 }
 const structureOptions = [
     ['mixed', 'Theo CV 7991: 3 - 2 - 2 - 3 điểm', 'Nhiều lựa chọn 3 điểm, Đúng - Sai 2 điểm, Trả lời ngắn 2 điểm, Tự luận 3 điểm; Biết 40% - Hiểu 30% - Vận dụng 30%. Số câu do thầy cô chọn.'],
@@ -652,7 +703,7 @@ function exams(m, state) { const list = state.exams.filter(e => e.teachingMatrix
 export function resetTeachingActiveMatrix() { activeId = null; tab = 'matrix'; }
 export function teachingPage(state) { styles(); const m = catalog(state).find(x => x.id === activeId); if (!m) return library(state); return `<section class="tm-page tm-editor-page" data-tm-active-id="${esc(m.id)}">${controls(m)}<nav class="tm-tabs" role="tablist">${[['matrix', 'Ma trận'], ['specs', 'Bản đặc tả'], ['exams', `Đề đã soạn (${state.exams.filter(e => e.teachingMatrixId === m.id).length})`]].map(([id, label]) => btn('tab', label, `data-tab="${id}" role="tab" aria-selected="${tab === id}"`)).join('')}</nav>${statusChips(m)}${tab === 'matrix' ? table(m) : tab === 'specs' ? specs(m) : exams(m, state)}<p class="tm-muted" role="alert" data-tm-error></p></section>`; }
 async function save(targetId = activeId) { const m = selected(targetId); if (m) m.updated = Date.now(); const label = document.querySelector('[data-tm-save]'); if (label) label.textContent = 'Đang lưu…'; try { await ctx.persist(); if (label?.isConnected) label.textContent = '✓ Đã lưu'; return true; } catch (e) { ctx.toast(e.message || 'Chưa lưu được ma trận.'); if (label?.isConnected) label.textContent = 'Chưa lưu được — thử lại'; return false; } }
-function refreshMatrixAfterInput(root, m) {
+function refreshMatrixAfterInput(root, m, { forceSyncInputs = false } = {}) {
     const scopeCount = root.querySelector('[data-tm-scope-count]');
     if (scopeCount) scopeCount.textContent = `Phạm vi: ${new Set(m.rows.map(requirementKey)).size} nội dung`;
     const status = root.querySelector('.tm-status');
@@ -683,11 +734,21 @@ function refreshMatrixAfterInput(root, m) {
     const nextBodyRows = Array.from(next.tBodies[0]?.rows || []);
     const curHeadCols = Array.from(allocation.tHead?.rows || []).map(r => r.cells.length);
     const nextHeadCols = Array.from(next.tHead?.rows || []).map(r => r.cells.length);
-    const layoutChanged = curBodyRows.length !== nextBodyRows.length
+    const cellTypesChanged = !forceSyncInputs && curBodyRows.some((r, idx) => {
+        const nextRow = nextBodyRows[idx];
+        if (!nextRow) return true;
+        return Array.from(r.cells).some((cell, ci) => {
+            const nc = nextRow.cells[ci];
+            return !nc || cell.dataset?.dropType !== nc.dataset?.dropType || cell.classList.contains('tm-cell') !== nc.classList.contains('tm-cell');
+        });
+    });
+    const layoutChanged = forceSyncInputs
+        || curBodyRows.length !== nextBodyRows.length
         || curHeadCols.length !== nextHeadCols.length
         || curHeadCols.some((c, idx) => c !== nextHeadCols[idx])
         || curBodyRows.some((r, idx) => r.cells.length !== nextBodyRows[idx]?.cells?.length)
-        || allocation.dataset.tmStructure !== next.dataset.tmStructure;
+        || allocation.dataset.tmStructure !== next.dataset.tmStructure
+        || cellTypesChanged;
     const curHintBar = root.querySelector('.tm-drag-hint-bar');
     const nextHintBar = template.content.querySelector('.tm-drag-hint-bar');
     if (curHintBar && nextHintBar) curHintBar.replaceWith(nextHintBar);
@@ -755,6 +816,32 @@ function refreshRatioUI(m) {
     menu.querySelector('.tm-ratio-bar').outerHTML = ratioBar(m.ratio);
     menu.querySelectorAll('[data-ratio]').forEach(n => n.setAttribute('aria-pressed', String(n.dataset.ratio.split(',').every((v, i) => Number(v) === Number(m.ratio[i])))));
 }
+function refreshScopeMenu(m) {
+    const scopeMenuEl = document.querySelector('[data-tm-menu="scope"]');
+    if (!scopeMenuEl) return;
+    const popEl = scopeMenuEl.querySelector('.tm-pop');
+    if (popEl) popEl.innerHTML = scopeMenu(m);
+    const scopeCount = scopeMenuEl.querySelector('[data-tm-scope-count]');
+    if (scopeCount) scopeCount.textContent = `Phạm vi: ${new Set(m.rows.map(requirementKey)).size} nội dung`;
+}
+function positionGradFlyout(menuEl) {
+    if (!menuEl || typeof window === 'undefined') return;
+    menuEl.classList.remove('is-flyout-left', 'is-flyout-inline');
+    const popEl = menuEl.querySelector('.tm-pop');
+    if (!popEl) return;
+    const rect = popEl.getBoundingClientRect();
+    const flyWidth = 320;
+    const gap = 6;
+    const margin = 12;
+    if (rect.right + gap + flyWidth <= window.innerWidth - margin) {
+        return;
+    }
+    if (rect.left - gap - flyWidth >= margin) {
+        menuEl.classList.add('is-flyout-left');
+        return;
+    }
+    menuEl.classList.add('is-flyout-inline');
+}
 function refreshStructureUI(m) {
     const status = document.querySelector('.tm-status'); if (status) status.outerHTML = statusChips(m);
     const menu = document.querySelector('[data-tm-menu="structure"]'); if (!menu) return;
@@ -780,10 +867,14 @@ export function mountTeachingPage(context) {
     if (structureDetails) {
         let closeFlyoutTimer = 0;
         const cancelClose = () => { if (closeFlyoutTimer) { clearTimeout(closeFlyoutTimer); closeFlyoutTimer = 0; } };
+        const openFlyout = () => {
+            cancelClose();
+            structureDetails.classList.add('is-grad-open');
+            positionGradFlyout(structureDetails);
+        };
         structureDetails.addEventListener('mouseover', event => {
             if (event.target?.closest?.('[data-structure="graduation"], [data-tm-grad-flyout]')) {
-                cancelClose();
-                structureDetails.classList.add('is-grad-open');
+                openFlyout();
             } else if (event.target?.closest?.('[data-structure]:not([data-structure="graduation"])')) {
                 cancelClose();
                 structureDetails.classList.remove('is-grad-open');
@@ -791,21 +882,138 @@ export function mountTeachingPage(context) {
         });
         structureDetails.addEventListener('mouseleave', () => {
             cancelClose();
-            closeFlyoutTimer = setTimeout(() => { structureDetails.classList.remove('is-grad-open'); }, 180);
+            closeFlyoutTimer = setTimeout(() => { structureDetails.classList.remove('is-grad-open'); }, 220);
         });
         structureDetails.addEventListener('toggle', () => {
             if (!structureDetails.open) structureDetails.classList.remove('is-grad-open');
         });
     }
 
-    // Kéo thả giữa các ô trong bảng Ma trận
+    // Kéo thả giữa các ô trong bảng Ma trận (hỗ trợ cả HTML5 dragTo lẫn kéo chuột trực tiếp từ ô số <input>)
     let dragSource = null;
+    let pointerDrag = null;
+    let dragGhost = null;
+    const removeDragGhost = () => {
+        if (dragGhost) { dragGhost.remove(); dragGhost = null; }
+    };
     const clearDragVisuals = () => {
         dragSource = null;
+        pointerDrag = null;
+        removeDragGhost();
         root?.querySelectorAll('.tm-allocation-table td.is-dragging, .tm-allocation-table td.is-drop-allowed, .tm-allocation-table td.is-drop-over, .tm-allocation-table td.is-drop-forbidden').forEach(td => {
             td.classList.remove('is-dragging', 'is-drop-allowed', 'is-drop-over', 'is-drop-forbidden');
         });
     };
+    const highlightAllowedTargets = (m, src, srcTd) => {
+        root.querySelectorAll('.tm-allocation-table td[data-drop-row]').forEach(targetTd => {
+            if (targetTd === srcTd) return;
+            const to = {
+                row: Number(targetTd.dataset.dropRow),
+                level: Number(targetTd.dataset.dropLevel),
+                type: targetTd.dataset.dropType,
+            };
+            if (canDropMatrixCell(m, src, to).ok) {
+                targetTd.classList.add('is-drop-allowed');
+            }
+        });
+    };
+    const finishMatrixDrop = async (m, src, td, { merge, single }) => {
+        const to = {
+            row: Number(td.dataset.dropRow),
+            level: Number(td.dataset.dropLevel),
+            type: td.dataset.dropType,
+        };
+        const res = moveMatrixCell(m, src, to, { merge, single });
+        if (!res.ok) {
+            if (res.reason && res.reason !== 'Cùng một ô.') ctx.toast(res.reason);
+            return;
+        }
+        const popEl = document.querySelector('[data-tm-menu="structure"] .tm-pop');
+        if (popEl && m.structure === 'free') popEl.innerHTML = structureMenu(m);
+        if (res.createdRow || res.convertedInPlace || res.removedEmptyRow) refreshScopeMenu(m);
+        refreshStructureUI(m);
+        refreshMatrixAfterInput(root, m, { forceSyncInputs: true });
+        await save(boundId);
+    };
+
+    // Kéo chuột trực tiếp kể cả khi đặt chuột ngay trên chữ số trong <input> (ngưỡng 6px để bấm thường vẫn sửa số)
+    root?.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.pointerType === 'touch') return;
+        const inp = event.target?.closest?.('td.tm-cell.is-draggable input[data-row][data-level]');
+        if (!inp) return;
+        const td = inp.closest('td.tm-cell.is-draggable');
+        const m = selected(boundId);
+        if (!td || !m) return;
+        const row = Number(td.dataset.dropRow);
+        const level = Number(td.dataset.dropLevel);
+        const type = td.dataset.dropType || m.rows[row]?.type;
+        if (!Number.isInteger(row) || !Number.isInteger(level) || num(m.rows[row]?.targets?.[level]) <= 0) return;
+
+        const startX = event.clientX, startY = event.clientY;
+        const pState = { row, level, type, td, active: false };
+        pointerDrag = pState;
+        const onMove = ev => {
+            if (!pointerDrag || pointerDrag !== pState) return;
+            const dx = ev.clientX - startX, dy = ev.clientY - startY;
+            if (!pState.active) {
+                if (Math.hypot(dx, dy) < 6) return;
+                pState.active = true;
+                dragSource = { row, level, type };
+                if (document.activeElement && root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') {
+                    document.activeElement.blur();
+                }
+                try { window.getSelection()?.removeAllRanges(); } catch { }
+                td.classList.add('is-dragging');
+                highlightAllowedTargets(m, dragSource, td);
+                dragGhost = document.createElement('div');
+                dragGhost.className = 'tm-drag-ghost';
+                const cnt = num(m.rows[row]?.targets?.[level]);
+                const typeLbl = types.find(([t]) => t === type)?.[1] || type;
+                dragGhost.textContent = `${cnt} câu · ${typeLbl}`;
+                document.body.append(dragGhost);
+            }
+            ev.preventDefault();
+            if (dragGhost) {
+                dragGhost.style.left = ev.clientX + 'px';
+                dragGhost.style.top = ev.clientY + 'px';
+            }
+            const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('td[data-drop-row]');
+            root.querySelectorAll('.tm-allocation-table td.is-drop-over, .tm-allocation-table td.is-drop-forbidden').forEach(el => {
+                if (el !== hit) el.classList.remove('is-drop-over', 'is-drop-forbidden');
+            });
+            if (hit && hit !== td) {
+                const to = { row: Number(hit.dataset.dropRow), level: Number(hit.dataset.dropLevel), type: hit.dataset.dropType };
+                const check = canDropMatrixCell(m, dragSource, to);
+                hit.classList.toggle('is-drop-over', check.ok);
+                hit.classList.toggle('is-drop-forbidden', !check.ok);
+            }
+        };
+        const onUp = async ev => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onCancel);
+            if (!pointerDrag || pointerDrag !== pState) return;
+            const wasActive = pState.active;
+            const src = dragSource;
+            clearDragVisuals();
+            if (!wasActive || !src) return;
+            const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('td[data-drop-row]');
+            if (!hit || hit === td) return;
+            const curM = selected(boundId);
+            if (!curM) return;
+            await finishMatrixDrop(curM, src, hit, { merge: ev.shiftKey, single: ev.altKey });
+        };
+        const onCancel = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onCancel);
+            if (pointerDrag === pState) clearDragVisuals();
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
+    });
+
     root?.addEventListener('dragstart', event => {
         const td = event.target?.closest?.('td.tm-cell[draggable="true"]');
         if (!td) return;
@@ -818,23 +1026,18 @@ export function mountTeachingPage(context) {
             event.preventDefault();
             return;
         }
+        pointerDrag = null;
+        removeDragGhost();
         dragSource = { row, level, type };
+        if (document.activeElement && root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') {
+            document.activeElement.blur();
+        }
         td.classList.add('is-dragging');
         if (event.dataTransfer) {
             event.dataTransfer.effectAllowed = 'move';
             try { event.dataTransfer.setData('text/plain', JSON.stringify(dragSource)); } catch { }
         }
-        root.querySelectorAll('.tm-allocation-table td[data-drop-row]').forEach(targetTd => {
-            if (targetTd === td) return;
-            const to = {
-                row: Number(targetTd.dataset.dropRow),
-                level: Number(targetTd.dataset.dropLevel),
-                type: targetTd.dataset.dropType,
-            };
-            if (canDropMatrixCell(m, dragSource, to).ok) {
-                targetTd.classList.add('is-drop-allowed');
-            }
-        });
+        highlightAllowedTargets(m, dragSource, td);
     });
     root?.addEventListener('dragover', event => {
         if (!dragSource) return;
@@ -880,21 +1083,7 @@ export function mountTeachingPage(context) {
         event.preventDefault();
         const m = selected(boundId);
         if (!m) return;
-        const to = {
-            row: Number(td.dataset.dropRow),
-            level: Number(td.dataset.dropLevel),
-            type: td.dataset.dropType,
-        };
-        const res = moveMatrixCell(m, src, to, { merge: event.shiftKey, single: event.altKey });
-        if (!res.ok) {
-            if (res.reason && res.reason !== 'Cùng một ô.') ctx.toast(res.reason);
-            return;
-        }
-        const popEl = document.querySelector('[data-tm-menu="structure"] .tm-pop');
-        if (popEl && m.structure === 'free') popEl.innerHTML = structureMenu(m);
-        refreshStructureUI(m);
-        refreshMatrixAfterInput(root, m);
-        await save(boundId);
+        await finishMatrixDrop(m, src, td, { merge: event.shiftKey, single: event.altKey });
     });
     root?.addEventListener('dragend', () => { clearDragVisuals(); });
 
@@ -912,6 +1101,10 @@ export function mountTeachingPage(context) {
         const row = m.rows[Number(n.dataset.row)];
         if (row && n.dataset.level != null) {
             row.targets[Number(n.dataset.level)] = Math.max(0, Math.min(100, Math.floor(num(n.value))));
+            if (m.structure === 'free') {
+                syncFreeModeParts(m);
+                refreshStructureUI(m);
+            }
             refreshMatrixAfterInput(root, m);
         } else if (row && ['topic', 'chapter'].includes(n.dataset.tmRowField)) {
             row[n.dataset.tmRowField] = n.value;
@@ -930,8 +1123,9 @@ export function mountTeachingPage(context) {
                 if (m.structure !== 'free') m.structure = 'custom';
                 refreshStructureUI(m);
             }
-            else if (n.dataset.row != null) { const r = m.rows[Number(n.dataset.row)]; if (!r) return; if (n.dataset.level != null) r.targets[Number(n.dataset.level)] = Math.max(0, Math.min(100, Math.floor(num(n.value)))); else if (n.dataset.requirement != null) { r.requirements ||= ['', '', '']; r.requirements[Number(n.dataset.requirement)] = n.value; } else if (n.dataset.tmRowField) r[n.dataset.tmRowField] = n.type === 'number' ? Math.max(.05, num(n.value)) : n.value; }
-            if (await save(boundId)) { if (n.tagName === 'TEXTAREA' || n.closest('.tm-pop') || n.dataset.tmField === 'title') return; ctx.render(); }
+            else if (n.dataset.row != null) { const r = m.rows[Number(n.dataset.row)]; if (!r) return; if (n.dataset.level != null) { r.targets[Number(n.dataset.level)] = Math.max(0, Math.min(100, Math.floor(num(n.value)))); if (m.structure === 'free') { syncFreeModeParts(m); refreshStructureUI(m); } refreshMatrixAfterInput(root, m); } else if (n.dataset.requirement != null) { r.requirements ||= ['', '', '']; r.requirements[Number(n.dataset.requirement)] = n.value; } else if (n.dataset.tmRowField) { r[n.dataset.tmRowField] = n.type === 'number' ? Math.max(.05, num(n.value)) : n.value; if (m.structure === 'free' && n.dataset.tmRowField === 'points') { syncFreeModeParts(m); refreshStructureUI(m); } refreshMatrixAfterInput(root, m); } }
+            const isInlineTableEdit = n.dataset.row != null && (n.dataset.level != null || n.dataset.tmRowField === 'points');
+            if (await save(boundId)) { if (dragSource || pointerDrag?.active || isInlineTableEdit || n.tagName === 'TEXTAREA' || n.closest('.tm-pop') || n.dataset.tmField === 'title') return; ctx.render(); }
         } catch (e) { ctx.toast(e.message); }
     });
 }
@@ -950,7 +1144,7 @@ export async function handleTeachingAction(action, n) {
             case 'tm-back': activeId = null; ctx.render(); break;
             case 'tm-tab': tab = n.dataset.tab; ctx.render(); break;
             case 'tm-add': m.rows.push({ chapter: 'Chủ đề mới', topic: 'Nội dung mới', type: 'mcq', points: .25, targets: [0, 0, 0, 0], requirements: ['', '', ''] }); ctx.render(); void save(); break;
-            case 'tm-remove': m.rows.splice(Number(n.dataset.row), 1); ctx.render(); void save(); break;
+            case 'tm-remove': m.rows.splice(Number(n.dataset.row), 1); if (m.structure === 'free') syncFreeModeParts(m); ctx.render(); void save(); break;
             case 'tm-ratio': m.ratio = n.dataset.ratio.split(',').map(Number); document.querySelectorAll('[data-tm-field^=ratio-]').forEach(input => input.value = m.ratio[Number(input.dataset.tmField.slice(-1))]); refreshRatioUI(m); void save(); break;
             case 'tm-structure': {
                 const nextStruct = n.dataset.structure;
@@ -958,27 +1152,35 @@ export async function handleTeachingAction(action, n) {
                 const rootEl = document.querySelector('.tm-page');
                 if (nextStruct === 'graduation') {
                     const sub = getGraduationSubject(m);
-                    m.structure = 'graduation';
-                    m.graduationSubject = sub.id;
-                    m.parts = presetParts('graduation', sub.id);
+                    const allowedSet = new Set(sub.allowedTypes);
+                    const hasDisallowedRows = Array.isArray(m.rows) && m.rows.some(r => !allowedSet.has(normalizeType(r.type)));
+                    if (hasDisallowedRows) {
+                        applyGraduationSubject(m, sub.id, { redistribute: true });
+                        refreshScopeMenu(m);
+                    } else {
+                        m.structure = 'graduation';
+                        m.graduationSubject = sub.id;
+                        m.parts = presetParts('graduation', sub.id);
+                    }
                     if (menuEl) {
                         menuEl.querySelector('.tm-pop').innerHTML = structureMenu(m);
                         menuEl.classList.add('is-grad-open');
+                        positionGradFlyout(menuEl);
                     }
                     refreshStructureUI(m);
-                    if (rootEl) refreshMatrixAfterInput(rootEl, m);
+                    if (rootEl) refreshMatrixAfterInput(rootEl, m, { forceSyncInputs: hasDisallowedRows });
                     void save();
                     break;
                 }
                 if (nextStruct === 'free') {
                     m.structure = 'free';
-                    ensureParts(m);
+                    syncFreeModeParts(m);
                     if (menuEl) {
                         menuEl.classList.remove('is-grad-open');
                         menuEl.querySelector('.tm-pop').innerHTML = structureMenu(m);
                     }
                     refreshStructureUI(m);
-                    if (rootEl) refreshMatrixAfterInput(rootEl, m);
+                    if (rootEl) refreshMatrixAfterInput(rootEl, m, { forceSyncInputs: true });
                     ctx.toast('Đã chuyển sang Cấu trúc tự do: kéo thả tự do giữa mọi ô và mọi dạng câu.');
                     void save();
                     break;
@@ -1003,8 +1205,9 @@ export async function handleTeachingAction(action, n) {
                     menuEl.querySelector('.tm-pop').innerHTML = structureMenu(m);
                     menuEl.classList.remove('is-grad-open');
                 }
+                refreshScopeMenu(m);
                 refreshStructureUI(m);
-                if (rootEl) refreshMatrixAfterInput(rootEl, m);
+                if (rootEl) refreshMatrixAfterInput(rootEl, m, { forceSyncInputs: true });
                 ctx.toast(`Đã áp dụng Tốt nghiệp THPT · ${sub.label} (${sub.summary}). Các phần khác khóa 0 điểm.`);
                 void save();
                 break;

@@ -1234,8 +1234,8 @@ export function buildAnswerKeyMatrix(originalExam, variants) {
   const variantPlans = variants.map(v => buildExamDisplayPlan(v.exam));
 
   for (let i = 0; i < srcQuestions.length; i++) {
-    const firstPlanItem = variantPlans[0]?.items?.[i] || origPlan.items[i];
-    const rowLabel = firstPlanItem?.fullLabel || `${normalizeQuestionType(srcQuestions[i]?.type) === 'essay' ? 'Bài' : 'Câu'} ${i + 1}`;
+    const sharedPlanItem = origPlan.items[i] || variantPlans[0]?.items?.[i];
+    const rowLabel = sharedPlanItem?.fullLabel || `${normalizeQuestionType(srcQuestions[i]?.type) === 'essay' ? 'Bài' : 'Câu'} ${i + 1}`;
     const cells = variants.map((v, vIdx) => {
       const mapping = v.questionMappings[i];
       const origIdx = Math.max(0, (mapping?.originalNumber ?? (i + 1)) - 1);

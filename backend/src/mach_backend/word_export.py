@@ -782,11 +782,10 @@ def image_bytes_transformed(
                     eff_w = fw
             if rot:
                 rgba = image.convert("RGBA")
-                resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", 3)
                 image = rgba.rotate(
                     -rot,
                     expand=True,
-                    resample=resample,
+                    resample=Image.Resampling.BICUBIC,
                     fillcolor=(255, 255, 255, 0),
                 )
             elif image.mode not in {"RGB", "RGBA"}:
@@ -860,7 +859,12 @@ def export_inputs(exam, teacher):
     for q in exam["questions"]:
         formulas.extend(f["latex"] for f in q.get("formulas", []))
     figures = [data_chart(exam)] if any(uses_table(q) for q in exam["questions"]) else []
-    figures.extend(q["figure"] for q in exam["questions"] if q.get("figure"))
+    for q in exam["questions"]:
+        if isinstance(q.get("figure"), dict):
+            figures.append(q["figure"])
+        raw_figs = q.get("figures")
+        if isinstance(raw_figs, list):
+            figures.extend(fig for fig in raw_figs if isinstance(fig, dict))
     return formulas, figures
 
 
@@ -2423,11 +2427,16 @@ class WordWriter:
                     image.get("align") or "center",
                     width_px=image.get("width"),
                 )
-            if q.get("figure"):
+            q_figs: list[dict[str, Any]] = []
+            if isinstance(q.get("figure"), dict):
+                q_figs.append(q["figure"])
+            if isinstance(q.get("figures"), list):
+                q_figs.extend(fig for fig in q["figures"] if isinstance(fig, dict))
+            for fig in q_figs:
                 self.picture(
                     self.assets["figures"][self.figure_at]["png"],
-                    q["figure"].get("caption", ""),
-                    q["figure"].get("align", "center"),
+                    fig.get("caption", ""),
+                    fig.get("align", "center"),
                 )
                 self.figure_at += 1
             options = q.get("options", [])

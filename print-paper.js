@@ -346,7 +346,12 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
     essay: 'Tự luận',
   };
   const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-  const perPartNum = l.partNumbering === 'per_part';
+  const preset = String(l.examPreset || e.examPreset || 'classic').trim().toLowerCase();
+  const perPartNum = l.partNumbering === 'per_part' || (!l.partNumbering && preset !== 'classic');
+  const qPointValue = item => {
+    const raw = item?.points != null && item?.points !== '' ? Number(item.points) : (item?.pointsQ4 != null ? Number(item.pointsQ4) / 4 : NaN);
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  };
   let prevPartType = null;
   let partIdx = 0;
   let localInPart = 0;
@@ -362,8 +367,7 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
       let blockPts = 0;
       for (let k = i; k < questions.length; k++) {
         if (normalizePrintType(questions[k]?.type) !== qType) break;
-        const pVal = Number(questions[k]?.points);
-        if (Number.isFinite(pVal) && pVal > 0) blockPts += pVal;
+        blockPts += qPointValue(questions[k]);
       }
       const ptsSuffix = blockPts > 0
         ? ` (${blockPts.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} điểm)`
@@ -388,7 +392,7 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
 
     const qPrefix = qType === 'essay' ? 'Bài' : 'Câu';
     const displayNum = (autoPartHeaders && perPartNum) ? localInPart : (i + 1);
-    const pts = formatViPoints(q?.points);
+    const pts = formatViPoints(qPointValue(q));
     const labelHTML = `<b class="print-q-num">${qPrefix} ${displayNum}${pts ? ` (${pts} điểm)` : ''}.</b>`;
     const plainStem = String(q?.stem || '').trim() || documentPlain(q?.richDoc).trim();
     const rawStemHTML = renderInlineOrRich(q?.stem || '', q?.richDoc || q?.stemDoc, q?.runs);

@@ -682,7 +682,7 @@ export function referenceSide(e, selected, tab) {
   }
   if (tab !== 'outline') return null;
   if (!e.questions.length) return '<p class="outline-empty">Các tiêu đề và câu hỏi trong tài liệu sẽ xuất hiện ở đây.</p>';
-  const outlinePlan = buildExamDisplayPlan(e, { partNumbering: resolveExamPartNumbering(e) });
+  const outlinePlan = buildExamDisplayPlan(e, { partNumbering: 'continuous' });
   const outlinePartsHTML = outlinePlan.parts.map(part => {
     const partDomIdx = part.partIndex - 1;
     const partItemsHTML = part.indices.map(i => {
