@@ -49,6 +49,10 @@ class FixtureProvider:
                 "options": ["A", "B", "C", "D"],
                 "answer": 0,
                 "explanation": "Phản hồi soạn sẵn cho test, không dùng trong demo AI thật.",
+                "solutionSteps": [
+                    "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                    "Đối chiếu dữ kiện, tính toán và kết luận.",
+                ],
                 "rubric": [{"text": "Chọn đáp án", "pointsQ4": slot.pointsQ4}],
                 "evidence": [
                     {
@@ -490,6 +494,10 @@ class AgentModelFixture:
                             "options": ["Mai", "Nam", "Lan", "Hà"],
                             "answer": 1 if self.attempts == 1 or self.always_wrong else 0,
                             "explanation": "Mai mở cửa thư viện.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "evidenceIds": [0],
                         }
                         for i in range(2)

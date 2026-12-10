@@ -241,7 +241,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     if (await page.locator('#matrix-confirm').isChecked()) {
       await page.locator('#matrix-confirm').uncheck();
     }
-    await page.click('#matrix-form button[type="submit"]');
+    await page.click('#matrix-form button[type="submit"]', {noWaitAfter:true});
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     const draftToast = (await page.locator('#toast').textContent()).trim();
     assert.ok(
@@ -250,6 +250,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     );
 
     // Kiểm tra q.points đã đồng bộ đúng 10,00 và giữ nguyên UUID
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
     const stateAfterSync = await (await fetch(`${base}/api/kv?key=state`)).json();
     const syncedExam = stateAfterSync.value.exams.find((x) => x.id === exam.id);
     assert.equal(syncedExam.matrixConfirmed, false);

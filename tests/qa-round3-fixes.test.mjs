@@ -202,10 +202,10 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       await page.waitForFunction(() => !document.querySelector('.workspace.chat-hidden'));
     }
 
-    // 1. 1280x720: nút pill "Dùng tài liệu ngoài thay SGK" không bị cắt mép phải panel 316px
+    // 1. Các nút nguồn cũ đã bỏ; hàng thao tác hiện tại không được tràn panel.
     const sgkPillCheck = await page.evaluate(() => {
       const aside = document.querySelector('aside.assistant');
-      const pills = [...document.querySelectorAll('.assistant-source-toggles .source-toggle-pill')];
+      const pills = [...document.querySelectorAll('.compose-bottom button, .compose-bottom select:not([hidden])')].filter(el => el.getBoundingClientRect().width > 0);
       const asideRect = aside?.getBoundingClientRect();
       return {
         hasAside: Boolean(asideRect && asideRect.width > 0),
@@ -219,6 +219,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
       };
     });
     assert.ok(sgkPillCheck.hasAside && sgkPillCheck.pillCount >= 1);
+    assert.equal(await page.locator('.assistant-source-toggles .source-toggle-pill').count(),0);
     assert.deepEqual(sgkPillCheck.overflows, [], 'Pill nguồn tài liệu ở 1280x720 không được tràn mép phải');
 
     // 2. Studio: tạo học liệu khi sourceSendConsent=false và chuyển tab khi request đang chạy -> KHÔNG tự mở viewer, cập nhật badge & toast
@@ -256,8 +257,9 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     }
     await page.locator('header.top .saved[data-save-state="saved"]').waitFor({timeout: 10000});
 
-    // Focus vào checkbox .source-toggle-pill input rồi bấm Ctrl+Z và Ctrl+Y
-    await page.locator('.assistant-source-toggles input[type="checkbox"]').first().focus();
+    // Focus vào checkbox nguồn hiện tại rồi bấm Ctrl+Z và Ctrl+Y.
+    await page.locator('.sidebar [data-notebook-tab]').click();
+    await page.locator('.notebook-source-list input[type="checkbox"]:not(:disabled)').first().focus();
     await page.keyboard.press('Control+z');
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 2, {timeout: 10000});
 

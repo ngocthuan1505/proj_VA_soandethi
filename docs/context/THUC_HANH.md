@@ -1,5 +1,33 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 11/12/2026 — Hoàn tất sửa các lỗi đã tái hiện sau gộp UI
+
+Mục này là kết quả mới nhất, thay thế các trạng thái đang chạy bên dưới. UI đã gộp ở 3300cb2 nên không gộp lại sua-ui.
+
+- Sửa focus Ma trận khi ẩn cột: chặn cập nhật bảng lồng nhau do change phát sinh lúc thay DOM. Thống nhất đổi trạng thái đề qua helper duyệt đã có, giữ câu bị từ chối, dấu duyệt cũ và hoàn tác cả dữ liệu/ID khối; có E2E mới kiểm chứng.
+- Gói Word dùng chung kết quả dựng công thức/hình giữa các mã đề. Nếu tổng tài nguyên vượt giới hạn một lượt dựng, riêng DOCX quay lại đường dựng từng tệp vốn có; từng tệp vẫn được kiểm giới hạn. Không nuốt lỗi dựng khác. Test kiểm công thức OMML, tách nội dung HS/GV, không đổi đề gốc và hai nhánh lỗi giới hạn.
+- Cập nhật test theo nhóm tùy chọn xuất đang thu gọn và preflight đã ẩn; chờ lưu xong trước khi đọc state. Bổ sung solutionSteps vào phản hồi AI giả lập cũ trong 11 file test, không sửa schema hay thêm tự điền lời giải vào sản phẩm. Các kiểm tra âm về thiếu bước/copy lời giải được giữ nguyên. Đây là dữ liệu giả lập kiểm cơ chế, không là bằng chứng chất lượng AI thật.
+- Khôi phục đúng hai tài liệu hướng dẫn bị xóa ở merge 7f84a34 dù có ở cả hai nhánh cha. Giữ nguyên thanh công cụ editing-bar, menu(), màu và phần UI đã gộp. Không chạy merge/cherry-pick/integrate-ui.py, không sửa nhánh dự phòng.
+- `npm test` toàn bộ: **666/666 đạt**, không skip, exit 0 (bugs-full-js.log, 837.44s). Python toàn bộ sau cập nhật fixture: **2176 passed, 5 skipped, 3 subtests passed**, exit 0 (bugs-python-final.log, 571.42s); một cảnh báo deprecation từ thư viện TestClient.
+- Sau lượt Python toàn bộ, bổ sung guard giới hạn tài nguyên gộp và chạy riêng test Word + hồi quy: **41/41 đạt** (word-limit-check.log). Không lặp lại toàn bộ Python cho riêng guard cuối; các nhánh thường và nhánh lỗi mới đã được kiểm trong nhóm này. Không cộng số test chạy lại thành số test độc lập.
+- Kiểm tra nhóm **14/14 + check-team đạt**; Ruff, format toàn backend (262 file), ty check src và git diff --check đạt. `uv sync --frozen --inexact --offline` xác nhận phụ thuộc khóa, giữ các gói công cụ đã có. Không đổi timeout hoặc xóa assertion để cho qua.
+- Log nằm ngoài repo ở thư mục OneDrive chứa log. Chỉ commit mã, kiểm thử và tài liệu dự án; không commit PDF, graph, log, script chẩn đoán hoặc BAN_GIAO_GOP_UI.md. Chưa push; AI thật và triển khai máy chủ không thuộc lượt kiểm này.
+
+### 11/12/2026 — Đang sửa các lỗi còn lại theo yêu cầu mở rộng, chưa hoàn tất
+
+- Tổng kết mới nhất: `npm test` toàn bộ đạt **666/666**, fail 0, skipped 0, exit 0; log bugs-full-js.log (837439 ms). Python toàn bộ đang chạy ở bugs-full-python.log và có ít nhất một lỗi; cần chờ traceback rồi sửa, chưa được ghi tất cả đã xanh. Các thay đổi sửa lỗi mới vẫn chưa commit/push.
+- Lượt Python đầu đã kết thúc: 47 failed, 2118 passed, 5 skipped, 11 lỗi setup, 3 subtests passed (609.58s). Traceback các luồng sinh câu cho thấy fixture cũ thiếu solutionSteps theo hợp đồng hiện tại. Đã bổ sung trường hai bước tách khỏi explanation trong các phản hồi mẫu của 11 file test, không thêm fallback sản phẩm, không xóa assertion hay nới schema. Kiểm thử sinh câu/Bio chạy riêng lại đạt 10/10; đang chạy --lf toàn bộ 58 lỗi tại python-failed-retry.log, sau đó cần chạy lại toàn pytest. Contract âm test_solution_content_contract.py (thiếu bước/copy nguyên lời giải bị từ chối) được giữ nguyên. Toàn bộ Ruff/format/ty vẫn đạt sau cập nhật fixture.
+
+- Gộp UI đã xong tại 3300cb2, không gộp lại sua-ui. Yêu cầu mới là sửa cả lỗi có sẵn. Working tree đang chứa các bản sửa chưa commit; chưa push. Không chép đè/reset nhánh dự phòng.
+- Các test mở đúng disclosure trước khi xuất HTML/LaTeX/backup; preflight lấy báo cáo API thay vì đòi khối UI đã được yêu cầu ẩn. Kiểm tra dữ liệu xuất và phân vai vẫn giữ. Cập nhật các assertion mã nguồn đã lỗi thời (tên variant-studio.css không đồng nghĩa tải studio.css, helper duyệt đề, panel loại câu). Round1 chờ lưu xong trước khi đọc state để tránh kiểm nhầm bản cũ.
+- Backend mới có tối ưu gói Word: gom tài nguyên công thức/hình cho các mã đề, truyền kết quả dựng có sẵn vào WordWriter thay vì dựng từng tệp. Đây là sửa lỗi hiệu năng sau gộp theo yêu cầu mới, không thuộc ba bước gộp UI ban đầu. Bộ test mới + test_word_export đạt 39/39, ruff các file sửa đạt. Chưa có số đo tốc độ sau sửa; không khẳng định đã giải quyết mọi timeout xuất.
+- Khôi phục DOC_REPO_TRONG_5_PHUT.md và HUONG_DAN_TEST_NHOM.md bị mất tại merge 7f84a34 dù tồn tại ở cả hai nhánh cha. check-team đã đạt sau khôi phục.
+- Có bản vá giữ focus sau khi ô VDC bị xóa khỏi bảng Ma trận; đang chờ ca Wave9 kiểm chứng, chưa kết luận đã đạt.
+- Log ngoài repo tại thư mục OneDrive chứa log: word-current.log (39 đạt), word-assets-test.log, bugcheck-progress.log và bugcheck-<tên file>.log. Lượt kiểm cũ bugs-round1.log bị gián đoạn trước tổng kết; không dùng làm số tổng. Lượt mới chạy từng file tuần tự bằng run-current-bugs.mjs (script phụ không commit).
+- Lượt mới đã xác nhận Round7 và Round1 đạt. Round2 đi tiếp rồi còn một waitFor khối preflight ẩn; Round3 còn focus checkbox cũ đã bỏ; hai chỗ này đã sửa tiếp sau lượt đỏ, cần chạy lại. Các file còn lại vẫn đang được kiểm; chưa tuyên bố toàn CI xanh. Round5 và t6 có lượt đạt trong log kiểm trước.
+- Cập nhật tiếp: các lượt chạy lại Round2, Round3, Wave9, t7, Wave14, Workshop2 và ui-selective đều đạt; các ca exam-shuffle/rich-image/t9/Wave7 cũng đạt. Wave9 được sửa bằng WeakSet chống cập nhật bảng lồng nhau do sự kiện change phát sinh khi thay DOM; bản thử requestAnimationFrame trước đó đã bỏ. Luồng duyệt đề dùng helper applyExamWorkflowApproval sẵn có; giữ cả hai assertion và thêm test trình duyệt kiểm câu bị từ chối, dấu duyệt cũ và Undo (đạt).
+- Toàn bộ Ruff, format (262 file), ty check src đạt. ai_sources.py dùng biến chuỗi đã được thu hẹp kiểu khi kiểm trang chương; không đổi quy tắc chọn chương. Đang chạy npm test toàn bộ rồi pytest toàn bộ tuần tự; log bugs-full-js.log / bugs-full-python.log và file .exit tương ứng ở OneDrive. Chưa có số tổng kết, không chạy chồng suite nặng. Lượt toàn JS đã qua các test Round1–Round3 mà chưa thấy lỗi mới.
+
 ### 10/12/2026 — Hoàn tất đối chiếu 17 file đỏ của đợt gộp UI
 
 Mục này thay thế các trạng thái dừng/chưa đối chiếu bên dưới; không phải xác nhận toàn bộ CI xanh.

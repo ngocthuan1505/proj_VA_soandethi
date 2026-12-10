@@ -541,6 +541,10 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                         "options": [f"Đúng {q_idx}", f"B{q_idx}", f"C{q_idx}", f"D{q_idx}"],
                         "answer": "0" if is_mixed else 0,
                         "explanation": f"Giải câu {q_idx}.",
+                        "solutionSteps": [
+                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                            "Đối chiếu dữ kiện, tính toán và kết luận.",
+                        ],
                         "evidenceIds": [0],
                     }
                     if is_mixed:
@@ -553,6 +557,10 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                             "options": [],
                             "answer": str(q_idx),
                             "explanation": f"Giải ngắn câu {q_idx}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng.", "points": slot["points"]}],
                             "evidenceIds": [0],
                         }
@@ -645,6 +653,10 @@ def test_chunked_22q_cuts_redundant_finish_exam_calls():
                                         "options": ["A", "B", "C", "D"],
                                         "answer": 0,
                                         "explanation": "Giải.",
+                                        "solutionSteps": [
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                        ],
                                         "evidenceIds": [0],
                                     }
                                 ]
@@ -802,6 +814,10 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                             "options": opts,
                             "answer": 0,
                             "explanation": f"Giải thích chi tiết câu {ord_num}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "evidenceIds": [0],
                         }
                     )
@@ -812,6 +828,10 @@ def test_auto_create_consent_gate_stale_revision_parallel_swarm_and_goal_repair(
                             "options": [],
                             "answer": None,
                             "explanation": f"Lời giải đầy đủ bài {ord_num}.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [
                                 {"text": "Biến đổi công thức.", "points": s["points"]},
                             ],
@@ -1022,6 +1042,10 @@ def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
             "options": ["A", "B", "C", "D"],
             "answer": 0,
             "explanation": "OK",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
         },
         {
             "type": "mcq",
@@ -1030,6 +1054,10 @@ def test_auto_create_helpers_and_deterministic_fallback_when_offline(tmp_path):
             "options": ["A", "A", "C", "D"],
             "answer": 9,
             "explanation": "",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
         },
     ]
     found_codes = {i["code"] for i in verify_auto_questions(bad_qs, bad_slots)}

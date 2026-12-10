@@ -1064,13 +1064,18 @@ class WordWriter:
         draft_warnings: list[dict[str, Any]] | None = None,
         *,
         header_config: dict[str, Any] | None = None,
+        rendered_assets: dict[str, Any] | None = None,
     ):
         self.teacher = bool(teacher)
         self.exam = exam if self.teacher else _sanitize_exam_for_student(exam)
         self.is_draft = bool(is_draft) if self.teacher else False
         self.draft_warnings = normalize_draft_warnings(draft_warnings) if self.teacher else []
         formulas, figures = export_inputs(self.exam, self.teacher)
-        self.assets = render_assets(formulas, figures, chrome)
+        self.assets = (
+            rendered_assets
+            if rendered_assets is not None
+            else render_assets(formulas, figures, chrome)
+        )
         self.figure_at = 0
         self.doc = Document()
         zoom = self.doc.settings.element.find(qn("w:zoom"))
@@ -2572,6 +2577,7 @@ def export_docx(
     draft_warnings: list[dict[str, Any]] | None = None,
     *,
     header_config: dict[str, Any] | None = None,
+    rendered_assets: dict[str, Any] | None = None,
 ):
     try:
         return WordWriter(
@@ -2581,6 +2587,7 @@ def export_docx(
             is_draft=is_draft,
             draft_warnings=draft_warnings,
             header_config=header_config,
+            rendered_assets=rendered_assets,
         ).write()
     except AIError:
         raise

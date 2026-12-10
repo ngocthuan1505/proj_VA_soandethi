@@ -500,6 +500,10 @@ def test_be02_auto_create_blind_solve_classifies_essay_unsure_short_and_wrong_mc
                             "options": ["3", "4", "5", "6"],
                             "answer": 0,  # cố ý lưu đáp án SAI (3)
                             "explanation": "Ghi nhầm đáp án A (3).",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Chọn đúng đáp án.", "points": pts}],
                         }
                     )
@@ -519,6 +523,10 @@ def test_be02_auto_create_blind_solve_classifies_essay_unsure_short_and_wrong_mc
                             ],
                             "truthValues": [True, False, True, False],
                             "explanation": "Thay tọa độ và xét hệ số góc dương.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Xác định đúng 4 mệnh đề.", "points": pts}],
                         }
                     )
@@ -534,6 +542,10 @@ def test_be02_auto_create_blind_solve_classifies_essay_unsure_short_and_wrong_mc
                             "answer": "0,5",
                             "answerText": "0,5",
                             "explanation": "Thực hiện phép chia 1 cho 2 thu được 0,5.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Tính đúng giá trị 0,5.", "points": pts}],
                         }
                     )
@@ -548,6 +560,10 @@ def test_be02_auto_create_blind_solve_classifies_essay_unsure_short_and_wrong_mc
                             "options": [],
                             "answer": None,
                             "explanation": "Ghi sai cố ý: chuyển vế sai nên ra x = 99.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [
                                 {
                                     "text": "Biến đổi đúng phương trình và kết luận tập nghiệm.",
@@ -816,6 +832,10 @@ def test_be02_matrix_agent_short_equiv_and_essay_inconclusive() -> None:
                                         "options": [],
                                         "answer": "0,5",
                                         "explanation": "1 chia 2 bằng 0,5.",
+                                        "solutionSteps": [
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                        ],
                                         "rubric": [{"text": "Đúng 0,5.", "pointsQ4": 20}],
                                         "evidenceIds": [],
                                     },
@@ -824,6 +844,10 @@ def test_be02_matrix_agent_short_equiv_and_essay_inconclusive() -> None:
                                         "options": [],
                                         "answer": "",
                                         "explanation": "Lời giải có thể cần rà lại: x = 3.",
+                                        "solutionSteps": [
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                        ],
                                         "rubric": [{"text": "Nêu đủ bước giải.", "pointsQ4": 20}],
                                         "evidenceIds": [],
                                     },

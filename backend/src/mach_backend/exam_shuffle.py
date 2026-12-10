@@ -41,6 +41,7 @@ from mach_backend.local_documents import (
     describe_variant_option_mapping,
     export_file,
 )
+from mach_backend.word_export import export_inputs as word_export_inputs
 from mach_backend.word_export import normalize_draft_warnings, uses_table
 
 OPTION_LABELS = ("A", "B", "C", "D", "E", "F")
@@ -1534,13 +1535,18 @@ def export_custom_variant_pack(
     teacher_figures_list: list[list[Any]] = []
     fig_by_key: dict[str, Any] = {}
 
-    if format_ != "docx":
+    def collect_inputs(exam, teacher):
+        if format_ == "docx":
+            return word_export_inputs(exam, teacher)
+        return _collect_exam_render_inputs(exam, teacher, format_)
+
+    if student_variants:
         all_formulas: list[str] = []
         unique_figures: list[Any] = []
         unique_fig_keys: list[str] = []
         seen_fig_keys: set[str] = set()
         for sv in student_variants:
-            v_f, v_fig = _collect_exam_render_inputs(sv, False, format_)
+            v_f, v_fig = collect_inputs(sv, False)
             all_formulas.extend(v_f)
             student_figures_list.append(v_fig)
             for spec in v_fig:
@@ -1551,7 +1557,7 @@ def export_custom_variant_pack(
                     unique_figures.append(spec)
         if include_teacher:
             for tv in teacher_variants:
-                v_f, v_fig = _collect_exam_render_inputs(tv, True, format_)
+                v_f, v_fig = collect_inputs(tv, True)
                 all_formulas.extend(v_f)
                 teacher_figures_list.append(v_fig)
                 for spec in v_fig:
@@ -1560,10 +1566,19 @@ def export_custom_variant_pack(
                         seen_fig_keys.add(key)
                         unique_fig_keys.append(key)
                         unique_figures.append(spec)
-        shared_rendered = render_assets(
-            list(dict.fromkeys(all_formulas)), unique_figures, chrome_path()
-        )
-        fig_by_key = dict(zip(unique_fig_keys, shared_rendered.get("figures") or [], strict=True))
+        try:
+            shared_rendered = render_assets(
+                list(dict.fromkeys(all_formulas)), unique_figures, chrome_path()
+            )
+        except AIError as error:
+            # Mỗi tệp Word vẫn có giới hạn riêng; gộp tài nguyên không được làm
+            # một gói hợp lệ trước đây bị chặn vì vượt giới hạn của một lượt dựng.
+            if format_ != "docx" or error.code != "export_limit":
+                raise
+        if shared_rendered is not None:
+            fig_by_key = dict(
+                zip(unique_fig_keys, shared_rendered.get("figures") or [], strict=True)
+            )
 
     directory.mkdir(parents=True, exist_ok=True)
     class_label = str(payload.get("classLabel") or payload.get("class_label") or "")

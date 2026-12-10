@@ -6,6 +6,7 @@ import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {revealExportControl} from './export-controls.mjs';
 import {fileURLToPath} from 'node:url';
 
 import {dependency, chromePath} from '../runtime.mjs';
@@ -383,7 +384,8 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     // W5 export .tex button calls POST /api/export/latex & downloads real .tex
     await page.locator('header.top [data-action="menu"][data-menu="file"]').click();
     await page.locator('.document-menu [data-action="export"]').click();
-    await page.locator('#dialog[open] [data-action="export-latex"]').first().waitFor({state: 'visible'});
+    await revealExportControl(page, '#dialog [data-action="export-latex"][data-teacher="true"]');
+    await page.locator('#dialog[open] [data-action="export-latex"][data-teacher="true"]').waitFor({state: 'visible'});
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.locator('#dialog [data-action="export-latex"][data-teacher="true"]').click(),
@@ -398,7 +400,8 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     const capabilities = await (await fetch(base + '/api/status')).json();
     assert.equal(await page.locator('#dialog .is-student [data-action="export-moodle"]').count(), 0);
     if (capabilities.moodleXml) {
-      await page.locator('#export-class-label').fill('9A');
+    await revealExportControl(page, '#export-class-label');
+    await page.locator('#export-class-label').fill('9A');
       const [xmlDownload] = await Promise.all([page.waitForEvent('download'), moodleButton.click()]);
       assert.match(xmlDownload.suggestedFilename(), /9A.*_GV\.xml$/);
       const xml = fs.readFileSync(await xmlDownload.path(), 'utf8');

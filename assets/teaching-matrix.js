@@ -703,7 +703,17 @@ function exams(m, state) { const list = state.exams.filter(e => e.teachingMatrix
 export function resetTeachingActiveMatrix() { activeId = null; tab = 'matrix'; }
 export function teachingPage(state) { styles(); const m = catalog(state).find(x => x.id === activeId); if (!m) return library(state); return `<section class="tm-page tm-editor-page" data-tm-active-id="${esc(m.id)}">${controls(m)}<nav class="tm-tabs" role="tablist">${[['matrix', 'Ma trận'], ['specs', 'Bản đặc tả'], ['exams', `Đề đã soạn (${state.exams.filter(e => e.teachingMatrixId === m.id).length})`]].map(([id, label]) => btn('tab', label, `data-tab="${id}" role="tab" aria-selected="${tab === id}"`)).join('')}</nav>${statusChips(m)}${tab === 'matrix' ? table(m) : tab === 'specs' ? specs(m) : exams(m, state)}<p class="tm-muted" role="alert" data-tm-error></p></section>`; }
 async function save(targetId = activeId) { const m = selected(targetId); if (m) m.updated = Date.now(); const label = document.querySelector('[data-tm-save]'); if (label) label.textContent = 'Đang lưu…'; try { await ctx.persist(); if (label?.isConnected) label.textContent = '✓ Đã lưu'; return true; } catch (e) { ctx.toast(e.message || 'Chưa lưu được ma trận.'); if (label?.isConnected) label.textContent = 'Chưa lưu được — thử lại'; return false; } }
-function refreshMatrixAfterInput(root, m, { forceSyncInputs = false } = {}) {
+const refreshingMatrixRoots = new WeakSet();
+function refreshMatrixAfterInput(root, m, options = {}) {
+    if (refreshingMatrixRoots.has(root)) return;
+    refreshingMatrixRoots.add(root);
+    try {
+        updateMatrixAfterInput(root, m, options);
+    } finally {
+        refreshingMatrixRoots.delete(root);
+    }
+}
+function updateMatrixAfterInput(root, m, { forceSyncInputs = false } = {}) {
     const scopeCount = root.querySelector('[data-tm-scope-count]');
     if (scopeCount) scopeCount.textContent = `Phạm vi: ${new Set(m.rows.map(requirementKey)).size} nội dung`;
     const status = root.querySelector('.tm-status');

@@ -3933,6 +3933,7 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                 is_draft=is_draft,
                 draft_warnings=draft_warnings,
                 header_config=export_hc or None,
+                **({"rendered_assets": _rendered_assets} if _rendered_assets is not None else {}),
             )
         )
     else:

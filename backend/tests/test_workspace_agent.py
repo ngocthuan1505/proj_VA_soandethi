@@ -53,6 +53,10 @@ def test_managed_generation_streams_failover_and_verifies_each_batch_once(tmp_pa
                                         "options": ["Niutơn", "Jun", "Oát", "Mét"],
                                         "answer": 0,
                                         "explanation": "Trong hệ SI, lực đo bằng niutơn.",
+                                        "solutionSteps": [
+                                            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                            "Đối chiếu dữ kiện, tính toán và kết luận.",
+                                        ],
                                         "evidenceIds": [],
                                     }
                                     for i in ordinals

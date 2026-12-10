@@ -93,11 +93,12 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
     const composer = await page.locator('.compose-bottom').evaluate(node => {
       const send = node.querySelector('#chat-send').getBoundingClientRect();
       const time = node.querySelector('#chat-time-preset').getBoundingClientRect();
-      return {send, time, height: node.getBoundingClientRect().height};
+      const buttons = [...node.querySelectorAll('button')].map(b => b.getBoundingClientRect()).filter(r => r.width > 0);
+      return {send, time, box: node.getBoundingClientRect(), buttons};
     });
     assert.ok(composer.time.width >= 112);
     assert.ok(Math.abs(composer.send.y - composer.time.y) < 2);
-    assert.ok(composer.height <= 48);
+    assert.ok(composer.buttons.every(r => r.left >= composer.box.left && r.right <= composer.box.right + 1 && r.bottom <= composer.box.bottom + 1),'Các nút có thể xuống hàng nhưng phải nằm gọn trong ô soạn');
     assert.equal(await page.locator('.ruler-toggle').count(), 0);
     await page.setViewportSize({width: 390, height: 844});
     await page.locator('#chat-input').focus();

@@ -92,6 +92,10 @@ def test_level_mismatch_is_repaired_and_checked_again_before_teacher_preview():
             "options": ["Lan", "Nam", "Cô Loan", "Bảo vệ"],
             "answer": 2,
             "explanation": "Mai báo với cô Loan.",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
             "evidenceIds": [],
         },
         {
@@ -99,6 +103,10 @@ def test_level_mismatch_is_repaired_and_checked_again_before_teacher_preview():
             "options": ["Búa", "Kéo", "Thước", "Bút"],
             "answer": 0,
             "explanation": "Nam dùng búa.",
+            "solutionSteps": [
+                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                "Đối chiếu dữ kiện, tính toán và kết luận.",
+            ],
             "evidenceIds": [],
         },
     ]

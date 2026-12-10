@@ -78,6 +78,10 @@ def _sample_mcq_question(idx: int, *, stem: str | None = None, answer: int = 0) 
         ],
         "answer": answer,
         "explanation": f"Căn cứ trực tiếp vào đoạn nguồn cho câu {idx + 1}.",
+        "solutionSteps": [
+            "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+            "Đối chiếu dữ kiện, tính toán và kết luận.",
+        ],
         "evidenceIds": [0],
     }
 
@@ -801,6 +805,10 @@ def test_chunked_28q_and_40q_checkpoint_surgical_repair_and_early_stop(tmp_path)
                             "options": [f"Mệnh đề {idx}.{k}" for k in range(4)],
                             "answer": "1010",
                             "explanation": "Giải thích từng mệnh đề.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Chấm 4 ý.", "points": pts}],
                             "evidenceIds": [0],
                         }
@@ -812,6 +820,10 @@ def test_chunked_28q_and_40q_checkpoint_surgical_repair_and_early_stop(tmp_path)
                             "options": [],
                             "answer": str(idx + 1),
                             "explanation": "Tính từ dữ kiện.",
+                            "solutionSteps": [
+                                "Xác định dữ kiện và yêu cầu trong đề bài mẫu.",
+                                "Đối chiếu dữ kiện, tính toán và kết luận.",
+                            ],
                             "rubric": [{"text": "Đúng đáp số.", "points": pts}],
                             "evidenceIds": [0],
                         }
