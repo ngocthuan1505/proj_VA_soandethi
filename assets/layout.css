@@ -776,6 +776,10 @@ header.top.home-top .mvp-document {
   white-space: normal;
 }
 
+.outline-item + .outline-section {
+  margin-top: 8px;
+}
+
 .outline-item {
   width: 100%;
   justify-content: flex-start;
@@ -11250,7 +11254,7 @@ header.top.document-header {
 .compact-formula.fp-chemistry-active .composer-preview-label,
 .compact-formula.fp-chemistry-active .composer-advanced,
 .compact-formula.fp-chemistry-active .fp-palette {
-  display: none !important;
+  display: none;
 }
 
 .compact-formula.fp-chemistry-active .composer-columns {

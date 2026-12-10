@@ -840,6 +840,21 @@ test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng 
     ]);
     assert.equal(packRes.status(), 200);
 
+    // 4. Đổi Câu 1 về Đề gốc sang Tự luận -> đóng Chia mã đề -> Mục lục (Cấu trúc tài liệu) và tờ đề phải khớp 100% PHẦN I. TỰ LUẬN + PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN
+    await dialog.locator('.vs-tab', { hasText: 'Mã 101' }).click();
+    await dialog.locator('.vs-q-card').first().locator('[data-vs-action="open-q-editor"][data-mode="full"]').click();
+    await dialog.locator('.vs-qe-panel input[name="vs-qe-scope"][value="original"]').check();
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-save"]').click();
+    await dialog.locator('[data-vs-action="close"]').click();
+
+    await page.locator('.paper-section[data-section-part="1"]').waitFor({ timeout: 5000 });
+    const paperSections = await page.locator('.paper-section[data-section-part]').allInnerTexts();
+    const outlineSections = await page.locator('.outline-section[data-section-part]').allInnerTexts();
+    assert.equal(outlineSections.length, paperSections.length, `Mục lục phải có đúng số phần như tờ đề: outline=${outlineSections.join(' | ')} vs paper=${paperSections.join(' | ')}`);
+    assert.match(outlineSections[0], /^PHẦN I\. TỰ LUẬN/, `Mục lục phần I phải khớp tờ đề: ${outlineSections[0]}`);
+    assert.match(outlineSections[1], /^PHẦN II\. TRẮC NGHIỆM NHIỀU LỰA CHỌN/, `Mục lục phần II phải khớp tờ đề: ${outlineSections[1]}`);
+    assert.deepEqual(outlineSections.map(s => s.trim()), paperSections.map(s => s.trim()));
+
     assert.deepEqual(pageErrors, []);
   } finally {
     await browser?.close().catch(() => {});

@@ -686,7 +686,7 @@ function ensurePaletteDOM() {
         <span class="cmd-palette-search-ico" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </span>
-        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm đề hoặc công cụ" placeholder="Tìm đề, môn, lớp hoặc công cụ (không dấu)…">
+        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm đề hoặc công cụ" placeholder="Tìm đề, môn, lớp hoặc công cụ…">
         <button type="button" class="cmd-palette-esc" data-cmd-close>Esc</button>
       </div>
       <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Kết quả tìm kiếm"></div>

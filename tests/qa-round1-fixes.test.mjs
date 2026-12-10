@@ -162,6 +162,10 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await q1Card.locator('.inserted-table img.cell-image').waitFor({state: 'visible'});
 
+    await page.waitForFunction(async id => {
+      const {value} = await (await fetch('/api/kv?key=state')).json();
+      return Boolean(value.exams.find(e => e.id === id)?.questions[0]?.tables?.[0]?.rows?.[1]?.[1]?.id);
+    }, exam.id);
     const stateAfterTable = await (await fetch(`${base}/api/kv?key=state`)).json();
     const savedExam1 = stateAfterTable.value.exams.find((x) => x.id === exam.id);
     const savedCell = savedExam1.questions[0].tables?.[0]?.rows?.[1]?.[1];
