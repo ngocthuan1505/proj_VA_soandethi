@@ -205,18 +205,10 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    // 5b. Kho đề: giữ collapsed mặc định và đổi nhãn <summary>
+    // 5b. Kho đề không còn vùng Sao lưu & khôi phục ở đáy.
     await page.locator('header.top [data-action="library"]').click();
-    await page.locator('#dialog .wb-library-backup').waitFor({state: 'visible'});
-    const backupState = await page.evaluate(() => {
-      const det = document.querySelector('#dialog .wb-library-backup');
-      return {
-        open: Boolean(det?.open),
-        summary: det?.querySelector('summary')?.textContent?.trim() || '',
-      };
-    });
-    assert.equal(backupState.open, false);
-    assert.equal(backupState.summary, 'Sao lưu & khôi phục (.json)');
+    await page.locator('#dialog .wb-library').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#dialog .wb-library-backup').count(), 0);
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     });
@@ -344,8 +336,8 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     const priorityLabels = await page.evaluate(() =>
       [...document.querySelectorAll('.priority-more-popover .priority-more-item-label')].map((el) => el.textContent.trim()),
     );
-    assert.ok(priorityLabels.includes('Giảm cỡ chữ'), `Thiếu nhãn Giảm cỡ chữ: ${JSON.stringify(priorityLabels)}`);
-    assert.ok(priorityLabels.includes('Tăng cỡ chữ'), `Thiếu nhãn Tăng cỡ chữ: ${JSON.stringify(priorityLabels)}`);
+    assert.ok(priorityLabels.includes('Giảm cỡ chữ') || await page.locator('.font-size-control [aria-label="Giảm cỡ chữ"]:visible').count(), `Thiếu nhãn Giảm cỡ chữ: ${JSON.stringify(priorityLabels)}`);
+    assert.ok(priorityLabels.includes('Tăng cỡ chữ') || await page.locator('.font-size-control [aria-label="Tăng cỡ chữ"]:visible').count(), `Thiếu nhãn Tăng cỡ chữ: ${JSON.stringify(priorityLabels)}`);
     assert.ok(priorityLabels.includes('Thêm công cụ'), `Thiếu nhãn Thêm công cụ: ${JSON.stringify(priorityLabels)}`);
     for (const lbl of priorityLabels) {
       assert.match(lbl, /[\p{L}\p{N}]/u, `Nhãn Priority+ chỉ toàn ký tự biểu tượng: ${lbl}`);

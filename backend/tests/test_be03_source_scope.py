@@ -104,6 +104,49 @@ def test_teacher_uploaded_document_page_remains_citable():
     validate_evidence(job, (evidence[0],))
 
 
+@pytest.mark.parametrize("flag", ["needsOCR", "needsReview"])
+def test_flagged_page_requires_review_even_when_text_exists(flag):
+    source_id = uuid4()
+    page = {"number": 1, "text": "OCR has text but may contain incorrect formulas.", flag: True}
+    exam = {"docs": [{"id": str(source_id), "version": 1, "pages": [page]}]}
+    keys = ((source_id, Locator(kind="page", index=1)),)
+    with pytest.raises(AIError) as error:
+        workspace_page_sources(exam, "teacher-1", keys, None)
+    assert error.value.code == "invalid_source"
+    page.update({flag: False, "method": "manual"})
+    assert workspace_page_sources(exam, "teacher-1", keys, None)[0].text == page["text"]
+
+
+def test_selected_chapters_reject_outside_pages_but_ignore_unread_other_chapters():
+    source_id = uuid4()
+    doc = {
+        "id": str(source_id),
+        "version": 1,
+        "selectedChapters": ["Chương 2", "Chương 3"],
+        "chapters": [
+            {"title": "Chương 2", "pageStart": 2, "pageEnd": 2},
+            {"title": "Chương 3", "pageStart": 3, "pageEnd": 3},
+        ],
+        "pages": [
+            {"number": 1, "text": "", "needsOCR": True},
+            {"number": 2, "text": "Nội dung chương hai đầy đủ."},
+            {"number": 3, "text": "Nội dung chương ba đầy đủ."},
+            {"number": 4, "text": "Nội dung chương ngoài phạm vi."},
+        ],
+    }
+    exam = {"docs": [doc]}
+
+    def keys(*numbers):
+        return tuple((source_id, Locator(kind="page", index=n)) for n in numbers)
+
+    assert len(workspace_page_sources(exam, "teacher-1", keys(2, 3), None)) == 2
+    with pytest.raises(AIError):
+        workspace_page_sources(exam, "teacher-1", keys(4), None)
+    doc["pages"][2]["needsReview"] = True
+    with pytest.raises(AIError):
+        workspace_page_sources(exam, "teacher-1", keys(2), None)
+
+
 def test_selected_page_scope_rejects_missing_page_and_stale_version():
     source_id = uuid4()
     exam = {

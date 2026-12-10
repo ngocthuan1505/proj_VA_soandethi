@@ -17,11 +17,8 @@ try{
  page.setDefaultTimeout(15000);await page.goto(base+'/#home');
  await page.locator('header.top [data-action="library"]').click();
  await page.locator('.wb-exam-preview').first().waitFor();
- assert.ok(await page.locator('.wb-exam-paper section').count()>0);
- assert.equal(await page.locator('#dialog [data-action="backup"]').isVisible(),false);
- await page.locator('#dialog .wb-library-backup summary').click();
- assert.equal(await page.locator('#dialog [data-action="backup"]').isVisible(),true);
- await page.locator('#dialog .wb-library-backup summary').click();
+ await page.locator('.wb-exam-paper section').first().waitFor();
+ assert.equal(await page.locator('#dialog .wb-library-backup').count(),0);
  await page.locator('[data-library-view="list"]').click();
  assert.equal(await page.locator('.wb-library').getAttribute('data-view'),'list');
  assert.equal(await page.locator('.wb-exam-preview').first().isVisible(),false);
@@ -30,7 +27,7 @@ try{
  assert.equal(await page.locator('.wb-exam-preview').first().isVisible(),true);
  await page.screenshot({path:path.join(data,'exam-library.png')});
  const title=await page.locator('.wb-library-info>b').first().innerText();
- await page.locator('#library-filter').fill('khongcotendenaonhuvay');await page.locator('#library-filter').dispatchEvent('input');await page.waitForTimeout(500);assert.equal(await page.locator('.wb-library-card').count(),0);
+ await page.locator('#library-filter').fill('khongcotendenaonhuvay');await page.locator('#library-filter').dispatchEvent('input');await page.waitForFunction(()=>document.querySelectorAll('.wb-library-card').length===0);
  await page.locator('#library-filter').fill('');await page.locator('.wb-library-card').first().waitFor();
  await page.locator('.wb-exam-preview').first().click();await page.locator('.paper').waitFor();
  assert.deepEqual(errors,[]);console.log('PASS bản xem trước, lọc và mở đề; ảnh '+data);

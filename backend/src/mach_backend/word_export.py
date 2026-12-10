@@ -698,13 +698,57 @@ def data_chart(exam):
     return {"dataChart": [{"label": r["label"], "value": r["value"]} for r in data]}
 
 
-def image_bytes(data):
+def normalize_image_transform(
+    attrs: dict[str, Any] | None,
+) -> tuple[float, float, float, float, int]:
+    """Chuẩn hóa thông số che hình (crop 0..85%) và góc xoay (0..359°) khớp trình duyệt."""
+    a = attrs if isinstance(attrs, dict) else {}
+
+    def _clamp_pct(val: Any) -> float:
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return 0.0
+        f = float(val)
+        if not math.isfinite(f):
+            return 0.0
+        return round(max(0.0, min(85.0, f)), 1)
+
+    ct = _clamp_pct(a.get("cropTop"))
+    cr = _clamp_pct(a.get("cropRight"))
+    cb = _clamp_pct(a.get("cropBottom"))
+    cl = _clamp_pct(a.get("cropLeft"))
+    if cl + cr > 85.0:
+        cr = max(0.0, round(85.0 - cl, 1))
+        if cl + cr > 85.0:
+            cl = max(0.0, round(85.0 - cr, 1))
+    if ct + cb > 85.0:
+        cb = max(0.0, round(85.0 - ct, 1))
+        if ct + cb > 85.0:
+            ct = max(0.0, round(85.0 - cb, 1))
+    raw_rot = a.get("rotate")
+    if (
+        isinstance(raw_rot, (int, float))
+        and not isinstance(raw_rot, bool)
+        and math.isfinite(float(raw_rot))
+    ):
+        rot = int(round(float(raw_rot))) % 360
+    else:
+        rot = 0
+    return ct, cr, cb, cl, rot
+
+
+def image_bytes_transformed(
+    data: Any,
+    attrs: dict[str, Any] | None = None,
+    width_px: Any = None,
+) -> tuple[bytes, int, int, float | None]:
+    """Giải mã ảnh nhúng và áp dụng cắt (che hình) + xoay bằng Pillow cho bản xuất Word/PDF."""
     if (
         not isinstance(data, str)
         or len(data) > 20 * 1024 * 1024
         or not re.fullmatch(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
     ):
         raise AIError("invalid_image", "Chỉ xuất ảnh PNG/JPEG/WebP nhúng trong đề, tối đa 15 MB.")
+    ct, cr, cb, cl, rot = normalize_image_transform(attrs)
     try:
         raw = base64.b64decode(data.split(",", 1)[1], validate=True)
         if len(raw) > 15 * 1024 * 1024:
@@ -714,15 +758,51 @@ def image_bytes(data):
                 raise ValueError
             image = ImageOps.exif_transpose(image)
             image.thumbnail((2560, 2560))
-            if image.mode not in {"RGB", "RGBA"}:
+            if ct or cr or cb or cl:
+                w0, h0 = image.size
+                x0 = int(round(w0 * cl / 100.0))
+                y0 = int(round(h0 * ct / 100.0))
+                x1 = max(x0 + 1, min(w0, int(round(w0 * (100.0 - cr) / 100.0))))
+                y1 = max(y0 + 1, min(h0, int(round(h0 * (100.0 - cb) / 100.0))))
+                image = image.crop((x0, y0, x1, y1))
+            pre_w, pre_h = image.size
+            eff_w: float | None = None
+            if (
+                isinstance(width_px, (int, float))
+                and not isinstance(width_px, bool)
+                and math.isfinite(float(width_px))
+                and 48 <= float(width_px) <= 680
+            ):
+                fw = float(width_px)
+                if rot:
+                    fh = fw * (pre_h / max(1, pre_w))
+                    rad = math.radians(rot)
+                    eff_w = min(680.0, fw * abs(math.cos(rad)) + fh * abs(math.sin(rad)))
+                else:
+                    eff_w = fw
+            if rot:
+                rgba = image.convert("RGBA")
+                resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", 3)
+                image = rgba.rotate(
+                    -rot,
+                    expand=True,
+                    resample=resample,
+                    fillcolor=(255, 255, 255, 0),
+                )
+            elif image.mode not in {"RGB", "RGBA"}:
                 image = image.convert("RGBA")
             out = io.BytesIO()
             image.save(out, format="PNG")
-            return out.getvalue(), image.width, image.height
+            return out.getvalue(), image.width, image.height, eff_w
     except (ValueError, OSError, binascii.Error, Image.DecompressionBombError):
         raise AIError(
             "invalid_image", "Ảnh hỏng, ảnh động hoặc vượt 20 triệu pixel; chưa xuất tệp."
         ) from None
+
+
+def image_bytes(data):
+    binary, width, height, _ = image_bytes_transformed(data)
+    return binary, width, height
 
 
 def watermark_image_bytes(data: Any, *, fade_alpha: float = 0.16) -> tuple[bytes, int, int]:
@@ -1164,7 +1244,9 @@ class WordWriter:
             attrs = node_attrs(node)
             src = attrs.get("src") or attrs.get("data")
             caption = str(attrs.get("alt") or attrs.get("caption") or "").strip()
-            binary, width, height = image_bytes(src)
+            binary, width, height, eff_w = image_bytes_transformed(
+                src, attrs=attrs, width_px=attrs.get("width")
+            )
             p_el = getattr(p, "_p", None)
             parent_el = p_el.getparent() if p_el is not None else None
             in_cell = parent_el is not None and parent_el.tag == qn("w:tc")
@@ -1177,7 +1259,11 @@ class WordWriter:
                 )
             else:
                 max_w = min(6.85, self.content_width_mm / 25.4)
-            scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
+            if eff_w is not None:
+                target_w = min(max_w, eff_w / 96.0)
+                scale = min(target_w / max(1, width), 4.5 / max(1, height))
+            else:
+                scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
             shape = p.add_run().add_picture(
                 io.BytesIO(binary),
                 width=Inches(max(0.05, width * scale)),
@@ -1335,7 +1421,14 @@ class WordWriter:
                 src = attrs.get("src") or attrs.get("data")
                 caption = attrs.get("alt") or attrs.get("caption") or ""
                 align = attrs.get("align") or "center"
-                self.picture(src, caption, align, container=container)
+                self.picture(
+                    src,
+                    caption,
+                    align,
+                    container=container,
+                    width_px=attrs.get("width"),
+                    attrs=attrs,
+                )
             elif kind == "horizontalRule":
                 p = container.add_paragraph()
                 borders = OxmlElement("w:pBdr")
@@ -1395,20 +1488,31 @@ class WordWriter:
             justify=justify,
         )
 
-    def picture(self, data, caption="", align="center", container=None):
-        binary, width, height = image_bytes(data)
-        max_w = 2.4 if container is not None and container is not self.doc else 6.85
-        scale = min(max_w / width, 3.2 / height, 1 / 96)
+    def picture(self, data, caption="", align="center", container=None, width_px=None, attrs=None):
+        binary, width, height, eff_w = image_bytes_transformed(data, attrs=attrs, width_px=width_px)
+        in_cell = container is not None and container is not self.doc
+        max_w = 2.4 if in_cell else min(6.85, self.content_width_mm / 25.4)
+        max_h = 3.2 if in_cell else 6.0
+        if eff_w is not None:
+            target_w = min(max_w, eff_w / 96.0)
+            scale = min(target_w / max(1, width), max_h / max(1, height))
+        else:
+            scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
         target = container if container is not None else self.doc
+        resolved_align = ALIGN.get(
+            align if isinstance(align, str) else "", WD_ALIGN_PARAGRAPH.CENTER
+        )
         p = target.add_paragraph()
-        p.alignment = ALIGN.get(align if isinstance(align, str) else "", WD_ALIGN_PARAGRAPH.CENTER)
+        p.alignment = resolved_align
         shape = p.add_run().add_picture(
-            io.BytesIO(binary), width=Inches(width * scale), height=Inches(height * scale)
+            io.BytesIO(binary),
+            width=Inches(max(0.05, width * scale)),
+            height=Inches(max(0.05, height * scale)),
         )
         shape._inline.docPr.set("descr", caption or "Hình câu hỏi")
         if caption:
             p = target.add_paragraph(caption)
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.alignment = resolved_align
             for run in p.runs:
                 run.italic = True
 
@@ -2175,7 +2279,7 @@ class WordWriter:
         rendered_elective_box = False
         current_track_key: str | None = None
         for i, q in enumerate(e["questions"], 1):
-            if q.get("pageBreak"):
+            if i > 1 and q.get("pageBreak"):
                 self.doc.add_page_break()
             if part_plan is not None and (i - 1) in part_plan["headers_by_index"]:
                 self._write_part_heading(part_plan["headers_by_index"][i - 1])
@@ -2313,7 +2417,12 @@ class WordWriter:
                 if table_rows_doc:
                     self.table(self.doc, table_rows_doc)
             for image in q.get("images", []):
-                self.picture(image["data"], image.get("caption", ""))
+                self.picture(
+                    image["data"],
+                    image.get("caption", ""),
+                    image.get("align") or "center",
+                    width_px=image.get("width"),
+                )
             if q.get("figure"):
                 self.picture(
                     self.assets["figures"][self.figure_at]["png"],
@@ -2323,6 +2432,7 @@ class WordWriter:
                 self.figure_at += 1
             options = q.get("options", [])
             docs = q.get("optionDocs") or []
+            q_type = normalize_question_type(q.get("type"))
             mcq_cols = (
                 self._choose_mcq_columns(options, docs)
                 if q_type == "mcq" and isinstance(options, list) and len(options) == 4

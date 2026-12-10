@@ -32,7 +32,7 @@ test('t6 · Kho SGK Kết nối tri thức hỗ trợ phím mũi tên tablist, r
 test('t6 · Neo điều hướng ngoài Soạn đề trong app.js và phản hồi tiếng Việt trong mvp.js', () => {
   const appSrc = read('app.js');
   const mvpSrc = read('mvp.js');
-  assert.match(appSrc, /import \{mountDesign,setActiveWorkspaceNav\} from '\.\/design\.js';/);
+  assert.match(appSrc, /import\s*\{\s*mountDesign\s*,\s*setActiveWorkspaceNav\s*\}\s*from\s*'\.\/design\.js';/);
   assert.match(appSrc, /function syncHomeUrl\(mode\)/);
   assert.match(mvpSrc, /role="alert"/);
   assert.match(mvpSrc, /Không thể kết nối máy chủ để xuất bản tổng hợp/);

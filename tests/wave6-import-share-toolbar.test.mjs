@@ -178,9 +178,6 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   await page.goto(base+'/#workspace',{waitUntil:'domcontentloaded'});
   await page.locator('.paper-scroll .paper').waitFor({state:'visible'});
 
-  const rulerToggle=page.locator('.ruler-toggle').first();
-  await rulerToggle.waitFor({state:'visible'});
-  await rulerToggle.click();
   await page.waitForFunction(()=>document.documentElement.classList.contains('hien-thuoc'));
   await page.locator('[data-ruler-handle="indentLeft"]').waitFor({state:'visible'});
 
@@ -235,7 +232,7 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   await page.locator('.assistant-head [aria-label="Đóng trợ lý"]').click();
   await page.locator('.assistant').waitFor({state:'hidden'});
 
-  // (b1) textbook-catalog.js + mvp.js: PDF pageCount=0 vẫn mở ô chọn trang + lỗi role="alert" khi trang rỗng/API lỗi + thành công
+  // (b1) textbook-catalog.js + app.js: PDF pageCount=0 mặc định đọc toàn bộ sách qua /api/notebook/textbook/index + lỗi role="alert" + thành công
   await page.route('**/assets/textbook-catalog.json',async route=>{
    await route.fulfill({
     status:200,
@@ -248,7 +245,7 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   });
   let textbookPosts=0;
   let textbookMockMode='400';
-  await page.route('**/api/notebook/textbook',async route=>{
+  await page.route('**/api/notebook/textbook/index',async route=>{
    textbookPosts+=1;
    if(textbookMockMode==='400'){
     await route.fulfill({status:400,contentType:'application/json; charset=utf-8',body:JSON.stringify({detail:'Trang cần nằm trong khoảng 1-120.'})});
@@ -261,44 +258,35 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
      title:'Toán 10 KNTT Tập 1',
      bookId:'sgk-toan-10-zero',
      fileUrl:'/assets/textbooks/toan-10-tap-1.pdf',
-     selectedPages:[1,2],
-     pages:[{number:1,text:'Chương 1. Mệnh đề và tập hợp.'},{number:2,text:'Bài tập mệnh đề.'}],
+     totalPages:120,
+     textPages:120,
+     chunkCount:2,
+     formulaChunkCount:0,
+     ocrPageNumbers:[],
+     chapters:[],
+     chunks:[{chunkId:'tb:sgk-toan-10-zero:p1:0',page:1,text:'Chương 1. Mệnh đề và tập hợp.'},{chunkId:'tb:sgk-toan-10-zero:p2:0',page:2,text:'Bài tập mệnh đề.'}],
     }),
    });
   });
   await page.locator('.menubar .menu-button[data-menu="file"]').click();
   await page.locator('.document-menu [data-action="import-doc"]').click();
-  await page.locator('#dialog [data-action="open-textbook-catalog"]').click();
+  await page.locator('#dialog [data-source-picker="book"], #dialog [data-action="open-textbook-catalog"]').first().click();
   await page.locator('[data-textbook-select="sgk-toan-10-zero"]').waitFor({state:'visible'});
   await page.locator('[data-textbook-select="sgk-toan-10-zero"]').click();
-  const pageRangeLabel=page.locator('[data-textbook-card="sgk-toan-10-zero"] .textbook-page-range');
-  const pageRangeInput=page.locator('[data-textbook-pages="sgk-toan-10-zero"]');
-  await pageRangeLabel.waitFor({state:'visible'});
-  assert.equal(await pageRangeInput.getAttribute('maxlength'),'200');
-  assert.equal(await pageRangeInput.inputValue(),'1-20');
-  await pageRangeInput.fill('');
-  await pageRangeInput.blur();
-  assert.equal(await pageRangeInput.inputValue(),'','Xóa rỗng ô trang không được tự ghi đè lại 1-20');
   await page.locator('[data-textbook-add]').click();
-  assert.equal(textbookPosts,0,'Trang rỗng không được gửi request tới /api/notebook/textbook');
   const inlineAlert=page.locator('.textbook-picker [role="alert"]');
   await inlineAlert.waitFor({state:'visible'});
-  assert.match(await inlineAlert.innerText(),/Nhập khoảng trang/);
-
-  await pageRangeInput.fill('999');
-  await page.locator('[data-textbook-add]').click();
-  await inlineAlert.waitFor({state:'visible'});
+  assert.equal(textbookPosts,1);
   assert.match(await inlineAlert.innerText(),/1-120/);
 
   textbookMockMode='200';
-  await pageRangeInput.fill('1-2');
   await page.locator('[data-textbook-add]').click();
   await page.locator('#dialog #source-text-form').waitFor({state:'visible'});
-  assert.match(await page.locator('#dialog h2').innerText(),/Toán 10 KNTT Tập 1 · Trang 1-2/);
+  assert.match(await page.locator('#dialog h2').innerText(),/Toán 10 KNTT Tập 1 · Toàn bộ \(120 trang\)/);
   await page.locator('#dialog [data-action="close"]').click();
   await page.waitForFunction(()=>!document.getElementById('dialog')?.open);
   await page.unroute('**/assets/textbook-catalog.json');
-  await page.unroute('**/api/notebook/textbook');
+  await page.unroute('**/api/notebook/textbook/index');
 
   // (b2) source-import.js: #doc-file change listener, stopPropagation, reset input.value, ẩn .source-picker-error
   const docFileAudit=await page.evaluate(async()=>{

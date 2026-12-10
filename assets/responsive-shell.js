@@ -113,9 +113,9 @@ function closePriorityPopover({ restoreFocus = false } = {}) {
   }
   if (trigger) {
     trigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus && trigger.isConnected) {
-      trigger.focus();
-    }
+  }
+  if (restoreFocus && trigger?.isConnected) {
+    trigger.focus();
   }
 }
 
@@ -250,6 +250,7 @@ function buildPopoverItemsForNode(node) {
       });
       mirror.addEventListener('change', () => {
         ctrl.value = mirror.value;
+        closePriorityPopover();
         ctrl.dispatchEvent(new Event('change', { bubbles: true }));
       });
       row.append(title, mirror);
@@ -521,12 +522,7 @@ function relayoutHeader(header) {
   const moreBtn = ensureHeaderMoreButton(header);
   if (!moreBtn) return;
 
-  // On mobile (<= 760px), CSS wraps header naturally; disable Priority+ hiding.
-  if ((window.innerWidth || 0) <= 760) {
-    moreBtn.hidden = true;
-    return;
-  }
-
+  // Header dùng các hàng cố định; Priority+ cũng giữ thanh điều hướng mobile vừa màn hình.
   moreBtn.hidden = true;
   if (!isHeaderOverflowing(header)) {
     return;
@@ -580,7 +576,7 @@ function ensureToolbarMoreButton(toolbar) {
     btn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      const hiddenNodes = [...toolbar.querySelectorAll('[data-priority-hidden="toolbar"]')].filter(
+      const hiddenNodes = [...toolbar.querySelectorAll(':scope > [data-priority-hidden="toolbar"]')].filter(
         (el) => !el.classList.contains('toolbar-divider'),
       );
       openPriorityPopover(btn, hiddenNodes, 'toolbar');
@@ -602,7 +598,7 @@ function getToolbarCandidates(toolbar) {
   const isMobile = (window.innerWidth || 0) <= 760;
   const protectedSel = isMobile
     ? '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, .mobile-nav'
-    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .mobile-nav';
+    : '.priority-more-btn, .toolbar-divider, .toolbar-spacer, .toolgroup, #doc-font, #doc-fontsize, .font-size-control, .mobile-nav';
   const children = [...toolbar.children].reverse();
   for (const el of children) {
     if (el.matches(protectedSel)) {
@@ -617,7 +613,7 @@ function getToolbarCandidates(toolbar) {
       formulaFallback.push(el);
     } else if (el.matches('[data-action="studio-table"], [data-action="insert-table"]')) {
       overflowFallback.push(el);
-    } else if (el.matches('[data-editor-indent], [data-editor-spacing]')) {
+    } else if (el.matches('[data-editor-indent], [data-editor-spacing], .font-size-control')) {
       midToHide.push(el);
     } else if (el.matches('[data-action="subject-library"], .design-library-open, [data-command="bold"], [data-command="italic"], [data-command="underline"], [data-action="bullet-list"], [data-action="number-list"], #doc-font, #doc-fontsize')) {
       lastToHide.push(el);
@@ -688,6 +684,9 @@ function relayoutToolbar(toolbar) {
   for (const el of candidates) {
     if (!isToolbarOverflowing(toolbar)) break;
     el.dataset.priorityHidden = 'toolbar';
+    if (el.classList.contains('font-size-control')) {
+      el.querySelectorAll('#doc-fontsize').forEach((sub) => { sub.dataset.priorityHidden = 'toolbar'; });
+    }
     hiddenCount += 1;
     setToolbarMoreCount(moreBtn, hiddenCount);
   }

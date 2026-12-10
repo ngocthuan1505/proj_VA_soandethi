@@ -238,7 +238,13 @@ test('Round 4 E2E (Chrome + FastAPI): Kho đề 390x844 nút >= 36px, Kết nố
     await page.setViewportSize({width: 390, height: 844});
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     await page.waitForTimeout(150);
-    await page.locator('header.top .design-rail [data-action="library"]').click();
+    const directLib = page.locator('header.top .design-rail [data-action="library"]');
+    if (await directLib.isVisible()) {
+      await directLib.click();
+    } else {
+      await page.locator('header.top [data-priority-more="header"]').click();
+      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
+    }
     await page.locator('.wb-library-card > .buttons button').first().waitFor();
     const libBtnBox = await page.evaluate(() => {
       const btn = document.querySelector('.wb-library-card > .buttons button');
@@ -513,7 +519,13 @@ test('Round 4.2 E2E (Chrome + FastAPI): Ctrl+Z 1 bước, Trang 1 Đáp án GV k
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // 5. Tab Thùng rác có preview thu gọn (<= 145px), checkbox không đè lên header .wb-exam-paper và nút Khôi phục nằm gọn trong 1280x720
-    await page.locator('header.top .design-rail [data-action="library"]').click();
+    const directLib = page.locator('header.top .design-rail [data-action="library"]');
+    if (await directLib.isVisible()) {
+      await directLib.click();
+    } else {
+      await page.locator('header.top [data-priority-more="header"]').click();
+      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: /kho đề/i}).first().click();
+    }
     await page.locator('#dialog[open] [data-action="library-tab"][data-tab="trash"]').click();
     await page.locator('.wb-library.is-trash .wb-exam-preview').first().waitFor();
     const trashCheck = await page.evaluate(() => {

@@ -1,3 +1,4 @@
+import {openWorkspaceFileMenu} from './open-workspace-file-menu.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -71,6 +72,21 @@ test('Các lần lưu chồng nhau phải tuần tự, dùng revision mới và 
   assert.deepEqual(h.writes.map(write=>write.headers['If-Match']),['1','2','3']);
   assert.equal(h.storage.hasPendingWrites(),false);
   assert.deepEqual(h.data.get('local:state'),{title:'Bản C'});
+ }finally{h.restore();}
+});
+
+test('Lưu kho dùng giới hạn state, giữ nháp khi 413 và đồng bộ lại sau khi máy chủ phục hồi',async()=>{
+ const h=await harness();try{
+  await h.storage.get('state');
+  h.responses.push(()=>({ok:false,status:413,json:async()=>({error:'Yêu cầu quá lớn.'})}));
+  await assert.rejects(h.storage.put('state',{title:'Bản cần giữ'}),error=>error.status===413);
+  assert.equal(h.writes[0].headers['X-Workspace-Write'],'state');
+  assert.equal(h.storage.hasPendingWrites(),true);
+  assert.equal(h.data.get(h.pendingKey()).value.title,'Bản cần giữ');
+  await h.storage.retryPendingWrites();
+  assert.equal(h.storage.hasPendingWrites(),false);
+  await h.storage.put('file:fixture','Dữ liệu thử');
+  assert.equal(h.writes.at(-1).headers['X-Workspace-Write'],undefined);
  }finally{h.restore();}
 });
 
@@ -832,8 +848,8 @@ test('t5 Kho đề · Chrome: xác nhận nhập JSON lô hiện Ghép đề và
 
   const openLibraryAndChooseBackup=async(fileName,payloadObj)=>{
    await page.locator('[data-action="library"]').first().click();
-   await page.locator('#dialog .wb-library-backup summary').click();
-   const importBtn=page.locator('#dialog [data-action="import-backup"]');
+   await openWorkspaceFileMenu(page);
+   const importBtn=page.locator('.floating-panel [data-action="import-backup"]');
    await importBtn.waitFor({state:'visible',timeout:10000});
    const chooserPromise=page.waitForEvent('filechooser');
    await importBtn.click();
@@ -981,4 +997,17 @@ test('Reload khi giá trị trên server khác với bản nháp đang chờ v�
  }finally{
   h.restore();
  }
+});
+
+
+test('Đồng bộ Kho đề không nhận revision mới khi thao tác cục bộ đổi trong lúc đọc cache',async()=>{
+ const h=await harness();try{
+  await h.storage.get('state');
+  const fetchBefore=globalThis.fetch;let calls=0;
+  globalThis.fetch=async(url,options)=>options?.body?fetchBefore(url,options):({ok:true,json:async()=>({revision:2,value:{exams:[]}})});
+  const result=await h.storage.syncLatestRemoteStateIfClean({canApply:()=>++calls<3});
+  assert.equal(result.updated,false);
+  await h.storage.put('state',{title:'Bản sửa cục bộ'});
+  assert.equal(h.writes[0].headers['If-Match'],'1');
+ }finally{h.restore();}
 });

@@ -136,7 +136,7 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
     // 2. Vào bàn soạn, bật chế độ Đáp án, chèn ảnh PNG vào ô bảng & kiểm tra quick-table mở lại đúng bảng
     await page.goto(`${base}/?view=workspace`, {waitUntil: 'networkidle'});
     await page.waitForSelector('.question');
-    await page.click('[data-action="view-teacher"]');
+    await page.locator('.view-tab[data-action="view-teacher"]:visible').click();
     await page.waitForSelector('.q-quick-btn[data-action="quick-table"]');
 
     const q1Card = page.locator('.paper .question').first();
@@ -267,7 +267,8 @@ test('QA-R1 Browser E2E (1280×720): #home gọn khoảng trắng, ảnh trong �
 
     // Hoàn tác 1 lần phải trả cả ma trận lẫn điểm các câu về ban đầu
     await page.click('[data-action="undo"]');
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(200);
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
     const stateAfterUndo = await (await fetch(`${base}/api/kv?key=state`)).json();
     const undoneExam = stateAfterUndo.value.exams.find((x) => x.id === exam.id);
     assert.equal(undoneExam.questions[0].points, 0.25);

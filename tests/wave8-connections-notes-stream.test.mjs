@@ -1,3 +1,4 @@
+import {openWorkspaceFileMenu} from './open-workspace-file-menu.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -616,7 +617,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
       return btn?.dataset.doc || '';
     });
     assert.ok(noteDocId);
-    assert.equal(await page.locator(`[data-note-source="${noteDocId}"]`).isDisabled(), true);
+    assert.equal(await page.locator(`[data-note-source="${noteDocId}"]`).isDisabled(), false);
 
     await page.locator('.notebook-note-title').fill('Ghi chú Wave 8');
     const noteEditorBody = page.locator('.notebook-note-body .ProseMirror, .notebook-note-body [contenteditable="true"]').first();
@@ -665,10 +666,10 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await noteEditorBody.click();
     await page.keyboard.type(' Lưu kịp trước khi backup.');
     await page.locator('button[data-action="library"]').first().click();
-    await page.locator('.wb-library-backup summary').waitFor({state: 'visible'});
-    await page.locator('.wb-library-backup summary').click();
+    
+    await openWorkspaceFileMenu(page);
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#dialog [data-action="backup"]').click();
+    await page.locator('.floating-panel [data-action="backup-local"]').click();
     const download = await downloadPromise;
     const dlPath = await download.path();
     const backupJson = JSON.parse(fs.readFileSync(dlPath, 'utf8'));

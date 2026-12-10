@@ -284,6 +284,10 @@ def test_max_matrix_questions_60_and_slot_schema_compatibility():
         options=("Mệnh đề A", "Mệnh đề B", "Mệnh đề C", "Mệnh đề D"),
         answer=(True, False, True, False),
         explanation="Giải thích chi tiết.",
+        solutionSteps=[
+            "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+            "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+        ],
         rubric=({"text": "Đúng đủ 4 ý", "pointsQ4": 4},),
         evidence=(),
     )

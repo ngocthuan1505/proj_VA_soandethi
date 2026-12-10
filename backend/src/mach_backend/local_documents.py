@@ -57,7 +57,7 @@ from mach_backend.word_export import (
     format_points_vi,
     header_font_sizes,
     heading_level,
-    image_bytes,
+    image_bytes_transformed,
     inline_code_parts,
     match_question_warnings,
     math_parts,
@@ -936,30 +936,48 @@ def inline_html(text):
     )
 
 
-def _image_html(data: Any, caption: Any = "", *, in_cell: bool = False) -> str:
+def _image_html(
+    data: Any,
+    caption: Any = "",
+    *,
+    in_cell: bool = False,
+    align: Any = "center",
+    width_px: Any = None,
+    attrs: dict[str, Any] | None = None,
+) -> str:
     if (
         not isinstance(data, str)
         or len(data) > MAX_DOCUMENT * 2
         or not re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+", data)
     ):
         raise AIError("invalid_image", "Hình trong câu chưa có dữ liệu hợp lệ để xuất.")
-    binary, _, _ = image_bytes(data)
+    binary, _, _, eff_w = image_bytes_transformed(data, attrs=attrs, width_px=width_px)
     encoded = "data:image/png;base64," + base64.b64encode(binary).decode()
     alt = html.escape(str(caption or "Hình câu hỏi"), quote=True)
+    safe_align = (
+        align if isinstance(align, str) and align in {"left", "center", "right"} else "center"
+    )
+    w_css = f"width:{int(round(eff_w))}px;" if eff_w is not None else ""
     if in_cell:
         caption_text = str(caption or "").strip()
         caption_html = (
             f'<small class="cell-caption">{plain(caption_text)}</small>' if caption_text else ""
         )
-        return f'<img src="{html.escape(encoded, quote=True)}" alt="{alt}">{caption_html}'
+        img_style = f' style="{w_css}max-width:100%;height:auto"' if w_css else ""
+        return (
+            f'<img{img_style} src="{html.escape(encoded, quote=True)}" alt="{alt}">{caption_html}'
+        )
+    cap_text = str(caption or "").strip()
+    cap_html = f"<figcaption>{plain(cap_text)}</figcaption>" if cap_text else ""
+    img_style = f"{w_css}max-width:100%;height:auto" if w_css else "max-width:100%;max-height:250px"
     return (
-        f'<figure><img style="max-width:100%;max-height:250px" '
+        f'<figure style="text-align:{safe_align}"><img style="{img_style}" '
         f'src="{html.escape(encoded, quote=True)}" alt="{alt}">'
-        f"<figcaption>{plain(caption)}</figcaption></figure>"
+        f"{cap_html}</figure>"
     )
 
 
-def rich(node, depth=0):
+def rich(node, depth=0, *, in_cell: bool = False):
     if not isinstance(node, dict) or depth > 64:
         return ""
     kind = node.get("type")
@@ -1016,7 +1034,10 @@ def rich(node, depth=0):
         return _image_html(
             attrs.get("src") or attrs.get("data"),
             attrs.get("alt") or attrs.get("caption") or "",
-            in_cell=True,
+            in_cell=in_cell,
+            align=attrs.get("align") or "center",
+            width_px=attrs.get("width"),
+            attrs=attrs,
         )
     if kind == "codeBlock":
         parts = [
@@ -1024,7 +1045,8 @@ def rich(node, depth=0):
             for child in node.get("content") or []
         ]
         return f'<pre class="code-block"><code>{"".join(parts)}</code></pre>'
-    children = "".join(rich(n, depth + 1) for n in node.get("content") or [])
+    child_in_cell = in_cell or kind in {"tableCell", "tableHeader"}
+    children = "".join(rich(n, depth + 1, in_cell=child_in_cell) for n in node.get("content") or [])
     tag = {
         "paragraph": "p",
         "heading": "h3",
@@ -1245,6 +1267,13 @@ def _exam_header_html(exam, teacher, header_config=None, *, paper_cfg=None):
         )
         if text
     )
+    if code and re.search(rf"\s*[·•\-–—]\s*Mã\s+đề\s+{re.escape(code)}\s*$", title, re.IGNORECASE):
+        title = re.sub(
+            rf"\s*[·•\-–—]\s*Mã\s+đề\s+{re.escape(code)}\s*$",
+            "",
+            title,
+            flags=re.IGNORECASE,
+        ).strip()
     details_parts: list[str] = []
     if is_school_preset and cfg["exam_period"]:
         details_parts.append(
@@ -1270,12 +1299,9 @@ def _exam_header_html(exam, teacher, header_config=None, *, paper_cfg=None):
         )
         details_parts.append(f'<p class="exam-time">{time_str}</p>')
     if code and f"Mã đề {code}" not in title:
-        code_cls = (
-            "exam-code exam-variant exam-code-boxed"
-            if is_school_preset
-            else "exam-code exam-variant"
+        details_parts.append(
+            f'<p class="exam-code exam-variant exam-code-boxed"><b>Mã đề {plain(code)}</b></p>'
         )
-        details_parts.append(f'<p class="{code_cls}"><b>Mã đề {plain(code)}</b></p>')
     details = "".join(details_parts)
 
     if official:
@@ -1593,7 +1619,7 @@ def exam_html(
         if q.get("figure") and not figures:
             raise AIError("unsupported_export", "Chưa có bản dựng hình để xuất; không bỏ hình.")
         q_type = _norm_qtype(q.get("type"))
-        has_page_break = bool(q.get("pageBreak"))
+        has_page_break = i > 0 and bool(q.get("pageBreak"))
         if part_plan is not None and i in part_plan["headers_by_index"]:
             p_info = part_plan["headers_by_index"][i]
             part_pb_cls = " page-break" if has_page_break else ""
@@ -1759,7 +1785,12 @@ def exam_html(
                 + "</tbody></table>"
             )
         for image in q.get("images", []):
-            body += _image_html(image.get("data", ""), image.get("caption", ""))
+            body += _image_html(
+                image.get("data", ""),
+                image.get("caption", ""),
+                align=image.get("align") or "center",
+                width_px=image.get("width"),
+            )
         if q.get("figure"):
             body += (
                 '<figure style="text-align:center">'
@@ -2179,7 +2210,20 @@ def exam_html(
         "margin:8pt 0;break-inside:avoid;"
         "break-after:avoid}.exam-teacher{text-align:center;font-weight:700}"
         ".exam-instructions{margin:8pt 0;line-height:1.35}"
-        "section>p:first-child{break-after:avoid}"
+        "p.exam-code-boxed{display:inline-block;border:1.5px solid #111;padding:2pt 10pt;"
+        "margin:4pt auto 0}"
+        ".exam-section-part{margin:10pt 0 4pt;break-inside:avoid;page-break-inside:avoid;"
+        "break-after:avoid;page-break-after:avoid}"
+        ".exam-part-title{font-size:1.05em;font-weight:700;margin:0 0 2pt;color:#111;"
+        "break-after:avoid;page-break-after:avoid}"
+        ".exam-part-instr{font-size:.95em;margin:0 0 4pt;color:#111;"
+        "break-after:avoid;page-break-after:avoid}"
+        ".write-answer-short{margin:4pt 0 6pt}"
+        ".write-blank-span{display:inline-block;width:62%;"
+        "border-bottom:1px dotted #333;height:1em}"
+        ".write-answer-essay{margin:4pt 0 8pt}.write-answer-essay p{margin:0 0 4pt}"
+        ".write-dotted-line{border-bottom:1px dotted #444;height:15pt;margin-bottom:3pt}"
+        "section>p:first-child:not(:last-child){break-after:avoid}"
         ".mcq-cols-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));"
         "gap:2pt 28px;padding-left:28px}"
         ".mcq-cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"

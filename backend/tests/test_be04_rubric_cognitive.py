@@ -296,6 +296,10 @@ def test_be04_open_essay_rubric_sum_alternative_reasoning_and_teacher_adjustment
         options=(),
         answer=None,
         explanation="Hướng dẫn chấm mở theo luận điểm.",
+        solutionSteps=[
+            "Xác định dữ kiện và phương pháp theo yêu cầu câu hỏi.",
+            "Áp dụng phương pháp, đối chiếu dữ kiện để kết luận.",
+        ],
         rubric=(
             RubricStep(text="Nêu quan điểm rõ ràng", points=0.5, teacherAdjusted=True),
             RubricStep(text="Lập luận và dẫn chứng phù hợp", points=1.5, teacherAdjusted=True),

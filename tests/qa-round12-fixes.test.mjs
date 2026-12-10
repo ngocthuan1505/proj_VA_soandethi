@@ -149,7 +149,10 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
       await page.locator('header.top [data-action="export"]:visible').first().click();
       await page.locator(`#dialog [data-action="export-file"][data-format="docx"][data-teacher="${isTeacher}"]`).waitFor({state: 'visible'});
       const [exportRes] = await Promise.all([
-        page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST'),
+        page.waitForResponse((res) => res.url().includes('/api/save-export') && res.request().method() === 'POST').catch(async error => {
+          error.message += '\nHộp thoại khi xuất: ' + await page.locator('#dialog').innerText();
+          throw error;
+        }),
         page.locator(`#dialog [data-action="export-file"][data-format="docx"][data-teacher="${isTeacher}"]`).click(),
       ]);
       const exportBody = exportRes.status() === 200 ? '' : await exportRes.text();
@@ -232,7 +235,7 @@ test('Round 12 Chrome + FastAPI: Ctrl+A formatWholeDocument giữ bảng 2x3/In 
         scrollWidth: document.documentElement.scrollWidth,
       };
     });
-    assert.equal(paletteAudit.placeholder, 'Tìm lệnh hoặc công cụ (không dấu)…');
+    assert.equal(paletteAudit.placeholder, 'Tìm đề, môn, lớp hoặc công cụ (không dấu)…');
     assert.ok(
       paletteAudit.inputClientWidth >= paletteAudit.neededPhWidth,
       `Placeholder Ctrl+K bị cắt ở 390px: ${JSON.stringify(paletteAudit)}`,
