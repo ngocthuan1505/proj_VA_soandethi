@@ -17,6 +17,7 @@ from mach_backend.ai_contract import AIError, BlockTarget
 from mach_backend.exam_shuffle import shuffle_exam_variants
 from mach_backend.local_workspace import create_app
 from mach_backend.rich_patch import project, update_rich
+from mach_backend.word_export import image_bytes_transformed, normalize_image_transform
 
 
 def _make_valid_png_b64() -> str:
@@ -200,3 +201,79 @@ def test_word_html_export_and_shuffle_preserve_rich_image_attrs_with_zero_studen
         ans_idx = q["answer"]
         assert q["optionDocs"][ans_idx]["content"][1]["attrs"]["id"] == "img-opt-a"
         assert base64.b64decode(TINY_PNG_B64)[:4] == b"\x89PNG"
+
+
+def test_image_crop_and_rotation_transform_word_and_html(tmp_path: Path) -> None:
+    # Tạo ảnh 200x100 để kiểm chứng tỷ lệ cắt (che hình) và xoay chính xác tới từng pixel
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 100), (15, 76, 129)).save(buf, format="PNG")
+    rect_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # 1. Chuẩn hóa giới hạn crop <= 85% mỗi trục & chuẩn hóa góc xoay 0..359
+    ct, cr, cb, cl, rot = normalize_image_transform(
+        {"cropTop": 50, "cropBottom": 60, "cropLeft": 70, "cropRight": 30, "rotate": -90}
+    )
+    assert ct + cb <= 85.0
+    assert cl + cr <= 85.0
+    assert rot == 270
+
+    # 2. Cắt 25% trái + 25% phải + 10% trên + 10% dưới trên ảnh 200x100 -> đúng 100x80
+    cropped_bin, cw, ch, eff_w = image_bytes_transformed(
+        rect_url,
+        attrs={"cropLeft": 25, "cropRight": 25, "cropTop": 10, "cropBottom": 10, "rotate": 0},
+        width_px=240,
+    )
+    assert (cw, ch) == (100, 80)
+    assert eff_w == 240.0
+    assert cropped_bin[:4] == b"\x89PNG"
+
+    # 3. Xoay 90 độ trên ảnh 200x100 (width_px=300 -> khung đứng 150x300)
+    rot90_bin, rw, rh, eff_w90 = image_bytes_transformed(
+        rect_url, attrs={"rotate": 90}, width_px=300
+    )
+    assert (rw, rh) == (100, 200)
+    assert eff_w90 is not None and abs(eff_w90 - 150.0) < 0.5
+    assert rot90_bin[:4] == b"\x89PNG"
+
+    # 4. Xoay góc lẻ 45 độ giữ góc nền trong suốt RGBA (alpha == 0 ở góc (0, 0))
+    rot45_bin, r45w, r45h, eff_w45 = image_bytes_transformed(
+        rect_url, attrs={"rotate": 45}, width_px=300
+    )
+    assert r45w > 200 and r45h > 100
+    assert eff_w45 is not None and eff_w45 > 300.0
+    with Image.open(io.BytesIO(rot45_bin)) as im45:
+        assert im45.mode == "RGBA"
+        px00 = im45.getpixel((0, 0))
+        assert isinstance(px00, tuple) and px00[3] == 0
+
+    # 5. Xuất .docx & HTML với ảnh vừa cắt vừa xoay 90° thành công 200 OK
+    exam = _exam_with_rich_images()
+    exam["questions"][0]["richDoc"]["content"][1]["attrs"].update(
+        {
+            "src": rect_url,
+            "width": 300,
+            "cropLeft": 20,
+            "cropRight": 10,
+            "cropTop": 10,
+            "cropBottom": 10,
+            "rotate": 90,
+        }
+    )
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    headers = {"Origin": "http://testserver"}
+    res_docx = client.post(
+        "/api/save-export",
+        json={"type": "exam", "exam": exam, "format": "docx", "teacher": False, "allowDraft": True},
+        headers=headers,
+    )
+    assert res_docx.status_code == 200
+    parsed = Document(io.BytesIO(client.get(res_docx.json()["url"]).content))
+    assert len(parsed.inline_shapes) >= 2
+    res_html = client.post(
+        "/api/save-export",
+        json={"type": "exam", "exam": exam, "format": "html", "teacher": False, "allowDraft": True},
+        headers=headers,
+    )
+    assert res_html.status_code == 200
+    assert "data:image/png;base64," in client.get(res_html.json()["url"]).text

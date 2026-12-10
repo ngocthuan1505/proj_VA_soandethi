@@ -490,3 +490,77 @@ def test_python_shuffle_all_question_types_truefalse_multi_essay_and_landscape_1
         ids = [q["id"] for q in v["exam"]["questions"]]
         idx = ids.index("p1")
         assert ids[idx : idx + 3] == ["p1", "p2", "p3"]
+
+
+def test_python_essay_first_uses_sequential_part_i_ii_and_exports_custom_variant_edits(
+    tmp_path: Path,
+) -> None:
+    exam = {
+        "id": "py-essay-first",
+        "title": "Kiểm tra Giải tích",
+        "subject": "Toán",
+        "grade": "12",
+        "minutes": 90,
+        "workflowStatus": "approved",
+        "questions": [
+            {
+                "id": "b1",
+                "type": "essay",
+                "points": 3,
+                "stem": "Tìm cực trị hàm số f(x,y) = x^3 + y^3 - 3xy.",
+                "rubric": [{"text": "Đạo hàm", "points": 3}],
+            },
+            {
+                "id": "b2",
+                "type": "essay",
+                "points": 3.5,
+                "stem": "Tính tích phân kép trên D.",
+                "rubric": [{"text": "Tính đúng", "points": 3.5}],
+            },
+            {
+                "id": "c3",
+                "type": "mcq",
+                "points": 0.25,
+                "stem": "Đơn vị SI của nhiệt nóng chảy riêng là:",
+                "options": ["J/kg", "J/K", "W/m", "N/m"],
+                "answer": 0,
+                "answerKnown": True,
+            },
+        ],
+    }
+
+    res = shuffle_exam_variants(exam, {"codes": ["101", "102"], "seed": "essay-first-py"})
+    assert res["sections"][0]["title"].startswith("PHẦN I. TỰ LUẬN")
+    assert res["sections"][1]["title"].startswith("PHẦN II. TRẮC NGHIỆM NHIỀU LỰA CHỌN")
+
+    # Sửa số liệu riêng cho Mã 102 rồi gửi lên /api/variants/export-pack
+    custom_variants = copy.deepcopy(res["variants"])
+    for q in custom_variants[1]["exam"]["questions"]:
+        if q["id"] == "b1":
+            q["stem"] = "Tìm cực trị hàm số f(x,y) = x^3 + y^3 - 6xy."
+            q["points"] = 4.0
+            q["rubric"] = [{"text": "Đạo hàm", "points": 4.0}]
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    pack_res = client.post(
+        "/api/variants/export-pack",
+        json={
+            "exam": exam,
+            "variants": custom_variants,
+            "format": "html",
+            "includeTeacherCopies": True,
+            "allowDraft": True,
+        },
+        headers={"Origin": "http://testserver"},
+    )
+    assert pack_res.status_code == 200
+    dl = client.get(pack_res.json()["url"])
+    assert dl.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(dl.content)) as zf:
+        html_101 = zf.read("HOC_SINH/Ma_101.html").decode("utf-8")
+        html_102 = zf.read("HOC_SINH/Ma_102.html").decode("utf-8")
+        key_html = zf.read("GIAO_VIEN/Bang_dap_an_tong_hop.html").decode("utf-8")
+        assert "3xy" in html_101
+        assert "6xy" in html_102
+        assert "Bài 1" in key_html
+        assert "4đ" in key_html
