@@ -1177,7 +1177,16 @@ class WordWriter:
                 )
             else:
                 max_w = min(6.85, self.content_width_mm / 25.4)
-            scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
+            req_w = attrs.get("width")
+            if (
+                isinstance(req_w, (int, float))
+                and not isinstance(req_w, bool)
+                and 80 <= req_w <= 680
+            ):
+                target_w = min(max_w, float(req_w) / 96.0)
+                scale = min(target_w / max(1, width), 4.5 / max(1, height))
+            else:
+                scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
             shape = p.add_run().add_picture(
                 io.BytesIO(binary),
                 width=Inches(max(0.05, width * scale)),
@@ -1335,7 +1344,13 @@ class WordWriter:
                 src = attrs.get("src") or attrs.get("data")
                 caption = attrs.get("alt") or attrs.get("caption") or ""
                 align = attrs.get("align") or "center"
-                self.picture(src, caption, align, container=container)
+                self.picture(
+                    src,
+                    caption,
+                    align,
+                    container=container,
+                    width_px=attrs.get("width"),
+                )
             elif kind == "horizontalRule":
                 p = container.add_paragraph()
                 borders = OxmlElement("w:pBdr")
@@ -1395,20 +1410,35 @@ class WordWriter:
             justify=justify,
         )
 
-    def picture(self, data, caption="", align="center", container=None):
+    def picture(self, data, caption="", align="center", container=None, width_px=None):
         binary, width, height = image_bytes(data)
-        max_w = 2.4 if container is not None and container is not self.doc else 6.85
-        scale = min(max_w / width, 3.2 / height, 1 / 96)
+        in_cell = container is not None and container is not self.doc
+        max_w = 2.4 if in_cell else min(6.85, self.content_width_mm / 25.4)
+        max_h = 3.2 if in_cell else 6.0
+        if (
+            isinstance(width_px, (int, float))
+            and not isinstance(width_px, bool)
+            and 80 <= float(width_px) <= 680
+        ):
+            target_w = min(max_w, float(width_px) / 96.0)
+            scale = min(target_w / max(1, width), max_h / max(1, height))
+        else:
+            scale = min(max_w / max(1, width), 3.2 / max(1, height), 1 / 96)
         target = container if container is not None else self.doc
+        resolved_align = ALIGN.get(
+            align if isinstance(align, str) else "", WD_ALIGN_PARAGRAPH.CENTER
+        )
         p = target.add_paragraph()
-        p.alignment = ALIGN.get(align if isinstance(align, str) else "", WD_ALIGN_PARAGRAPH.CENTER)
+        p.alignment = resolved_align
         shape = p.add_run().add_picture(
-            io.BytesIO(binary), width=Inches(width * scale), height=Inches(height * scale)
+            io.BytesIO(binary),
+            width=Inches(max(0.05, width * scale)),
+            height=Inches(max(0.05, height * scale)),
         )
         shape._inline.docPr.set("descr", caption or "Hình câu hỏi")
         if caption:
             p = target.add_paragraph(caption)
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.alignment = resolved_align
             for run in p.runs:
                 run.italic = True
 
@@ -2313,7 +2343,12 @@ class WordWriter:
                 if table_rows_doc:
                     self.table(self.doc, table_rows_doc)
             for image in q.get("images", []):
-                self.picture(image["data"], image.get("caption", ""))
+                self.picture(
+                    image["data"],
+                    image.get("caption", ""),
+                    image.get("align") or "center",
+                    width_px=image.get("width"),
+                )
             if q.get("figure"):
                 self.picture(
                     self.assets["figures"][self.figure_at]["png"],

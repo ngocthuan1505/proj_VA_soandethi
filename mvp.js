@@ -14,7 +14,7 @@ import { redactExamForStudent, auditExportOutputByRole } from './vip-tools.js';
 export { redactExamForStudent, auditExportOutputByRole };
 import { esc, uid, clone, touch, check, LEVELS, usesTable, commit, blank, isApproved,isApprovedForExam, isConfirmedPreference, extractApiErrorMessage, evaluateQuestionCheckComparison, buildIndependentCheckPayload, translateKatexError, formatTeacherError } from './core.js';
 import { EXAM_PAPER_PRESETS_UI, EXAM_PERIOD_SUGGESTIONS, normalizeExamPresetKey, getExamPresetMeta, applyExamPresetDefaults } from './exam-paper-preset.js';
-import { mountEditor, initEditor, flushEditor, hasPendingEditorChanges, format, equationHTML, newFormula, textToRich } from './editor.js';
+import { mountEditor, initEditor, flushEditor, hasPendingEditorChanges, format, equationHTML, newFormula, textToRich, captureEditorCursor, currentEditorKey, readImageFileAsDataUrl, insertRichImage, getRichImageInfo, updateRichImage, moveRichImageAcrossFields } from './editor.js';
 import katex from './assets/katex/katex.mjs';
 import * as db from './storage.js';
 import { selectedExamBackup } from './sharing.js';
@@ -336,7 +336,7 @@ function formatViPoints(points) {
   return Number.isFinite(num) ? num.toLocaleString('vi-VN') : String(points ?? '');
 }
 function renderQuestionAssets() {
-  document.querySelectorAll('.question').forEach(el => { const q = c.qget(el.dataset.q); el.classList.toggle('page-break', !!q.pageBreak); el.querySelector('.q-label').textContent = `${q.type === 'essay' ? 'Bài' : 'Câu'} ${current().questions.indexOf(q) + 1}${q.points ? ' (' + formatViPoints(q.points) + ' điểm)' : ''}.`; el.querySelector('.question-assets')?.remove(); const assets = document.createElement('div'); assets.className = 'question-assets'; assets.innerHTML = equationHTML(q, katex) + questionTablesHTML(q, btn) + (q.images || []).map(im => `<figure><img src="${esc(im.data)}" alt="${esc(im.caption || 'Hình câu hỏi')}"><figcaption>${esc(im.caption || '')} ${btn('edit-image', 'Sửa hình', 'tiny-btn', `data-id="${q.id}" data-image="${im.id}"`)}</figcaption></figure>`).join(''); const anchor = el.querySelector('.question-audio-card,.options,.essay-answer,.answer-area'); if (anchor) anchor.before(assets); else el.append(assets); });
+  document.querySelectorAll('.question').forEach(el => { const q = c.qget(el.dataset.q); el.classList.toggle('page-break', !!q.pageBreak); el.querySelector('.q-label').textContent = `${q.type === 'essay' ? 'Bài' : 'Câu'} ${current().questions.indexOf(q) + 1}${q.points ? ' (' + formatViPoints(q.points) + ' điểm)' : ''}.`; el.querySelector('.question-assets')?.remove(); const assets = document.createElement('div'); assets.className = 'question-assets'; assets.innerHTML = equationHTML(q, katex) + questionTablesHTML(q, btn) + (q.images || []).map(im => { const al = ['left', 'center', 'right'].includes(im.align) ? im.align : 'center'; const w = Number(im.width); const wStyle = Number.isFinite(w) && w >= 80 ? ` style="width:${Math.min(680, Math.round(w))}px;max-width:100%;height:auto"` : ''; return `<figure class="is-align-${al}"><img src="${esc(im.data)}" alt="${esc(im.caption || 'Hình câu hỏi')}"${wStyle}><figcaption>${esc(im.caption || '')} ${btn('edit-image', 'Sửa hình', 'tiny-btn', `data-id="${q.id}" data-image="${im.id}"`)}</figcaption></figure>`; }).join(''); const anchor = el.querySelector('.question-audio-card,.options,.essay-answer,.answer-area'); if (anchor) anchor.before(assets); else el.append(assets); });
 }
 export function refreshPaperAssets(context) {
   if (context) c = context;
@@ -1504,7 +1504,21 @@ export async function handleMVPAction(action, node) {
     case 'formula-delete': { const q = c.qget(prepared.id); c.change('Xóa công thức', () => { q.formulas = q.formulas.filter(f => f.id !== prepared.formulaId); touch(q); check(current(), q); }); $('#dialog').close(); return true; }
     case 'page-break': { const e = current(), q = c.qget(c.getSelected()); if (!q) throw Object.assign(Error('Chọn câu cần ngắt trang.'), { isValidation: true }); const idx = e.questions.indexOf(q); if (idx === 0 && !q.pageBreak) throw Object.assign(Error('Câu 1 đã ở trang đầu tiên. Chọn từ Câu 2 trở đi để chèn ngắt trang trước câu.'), { isValidation: true }); c.change('Đổi ngắt trang trước câu ' + (idx + 1), () => q.pageBreak = !q.pageBreak); c.toast(q.pageBreak ? `Đã chèn ngắt trang trước Câu ${idx + 1} · Ctrl + Z để hoàn tác.` : `Đã bỏ ngắt trang trước Câu ${idx + 1}.`); return true; }
     case 'layout': { const l = current().layout || {}; const curLH = Number(l.lineHeight) || 1.5; c.modal('Định dạng trang', `<form id = "layout-form" > ${field('Phông chữ', `<select name="font"><option ${l.font !== 'Arial' ? 'selected' : ''}>Times New Roman</option><option ${l.font === 'Arial' ? 'selected' : ''}>Arial</option></select>`)}${field('Cỡ chữ (pt)', `<input name="fontSize" type="number" min="10" max="22" value="${l.fontSize || 15}">`)}${field('Giãn dòng', `<select name="lineHeight">${[1.15, 1.35, 1.5, 1.75, 2].map(v => `<option value="${v}" ${Math.abs(curLH - v) < 0.05 ? 'selected' : ''}>${v}</option>`).join('')}</select>`)}${field('Đầu trang (Header)', `<input name="headerText" maxlength="140" placeholder="Ví dụ: Đề kiểm tra giữa kỳ" value="${esc(l.headerText || '')}">`)}${field('Chân trang (Footer)', `<input name="footerText" maxlength="140" placeholder="Ví dụ: Tổ Toán - Tin" value="${esc(l.footerText || '')}">`)}${field('Hình mờ (Watermark chữ)', `<input name="watermarkText" maxlength="60" placeholder="Ví dụ: BẢN NHÁP" value="${esc(l.watermarkText || '')}">`)}${field('Hình mờ ảnh (Watermark PNG/JPG)', `<input name="watermarkImageFile" type="file" accept=".png,.jpg,.jpeg,.webp">${l.watermarkImage ? `<label class="consent"><input type="checkbox" name="clearWatermarkImage"> Xóa hình mờ ảnh hiện tại</label>` : ''}`)}<label class="consent"><input name="mcqColumns" type="checkbox" ${Number(l.mcqColumns) === 2 ? 'checked' : ''}> Chia 2 cột câu trắc nghiệm (tiết kiệm giấy A4)</label><label class="consent"><input name="showPageNumbers" type="checkbox" ${l.showPageNumbers ? 'checked' : ''}> Hiện số trang (Trang X / Y) khi xuất Word</label><label class="consent"><input name="showAdminHeaderOnWeb" type="checkbox" ${l.showAdminHeaderOnWeb ? 'checked' : ''}> Hiện khối tiêu đề hành chính (Sở/Phòng/Trường) trên tờ đề web</label>${note('Bản in khổ A4, lề 18 mm. Cỡ chữ mặc định 15pt. Áp dụng cho trang soạn và bản xuất.')}${foot('<button class="primary" type="submit">Áp dụng</button>')}</form> `); return true; }
-    case 'image-from-device': case 'insert-image': case 'quick-image': { const q = c.qget(node.dataset.id || c.getSelected()); if (!q) throw Error('Chọn câu cần chèn hình.'); if (node.dataset.id && c.getSelected() !== q.id) c.setSelected(q.id); c.chooseFile('.png,.jpg,.jpeg,.webp', async file => { if (file.size > 3e6) throw Error('Hình tối đa 3 MB.'); const data = await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsDataURL(file); }); c.change('Chèn hình vào câu', () => { q.images ??= []; q.images.push({ id: uid(), data, caption: file.name }); touch(q); check(current(), q); }); }); return true; }
+    case 'image-from-device': case 'insert-image': case 'quick-image': {
+      const explicitId = node.dataset.id || null;
+      const q = c.qget(explicitId || c.getSelected());
+      if (!q) throw Error('Chọn câu cần chèn hình.');
+      if (explicitId && c.getSelected() !== q.id) c.setSelected(q.id);
+      const activeKey = !explicitId ? currentEditorKey() : null;
+      const targetKey = (activeKey && (activeKey === q.id || activeKey.startsWith(q.id + ':'))) ? activeKey : q.id;
+      const savedCursor = captureEditorCursor(targetKey);
+      c.chooseFile('.png,.jpg,.jpeg,.webp', async file => {
+        const data = await readImageFileAsDataUrl(file);
+        insertRichImage(q.id, { src: data, alt: '', align: 'center', width: null }, targetKey, savedCursor);
+        c.toast('Đã chèn hình ảnh — có thể kéo-thả, chỉnh cỡ hoặc căn lề trực tiếp.');
+      });
+      return true;
+    }
     case 'edit-table': case 'insert-table': case 'quick-table': {
       const q = c.qget(node.dataset.id || c.getSelected());
       if (!q) throw Error('Chọn câu để chèn bảng.');
@@ -1589,7 +1603,118 @@ export async function handleMVPAction(action, node) {
       syncVisualTableTextArea(form);
       return true;
     }
-    case 'edit-image': { const q = c.qget(node.dataset.id), im = q.images.find(im => im.id === node.dataset.image); prepared = { type: 'image', id: q.id, imageId: im.id }; c.modal('Hình của câu hỏi', `<form id = "image-form" > <img class="source-frame" src="${esc(im.data)}" alt="Hình câu hỏi">${field('Chú thích', `<input name="caption" value="${esc(im.caption || '')}">`)}${foot(btn('delete-image', 'Xóa hình', 'danger', 'type="button"') + '<button class="primary" type="submit">Lưu chú thích</button>')}</form>`); return true; }
+    case 'rich-image-edit': {
+      const info = getRichImageInfo(node.dataset.editorKey, node.dataset.pos);
+      if (!info) throw Error('Không tìm thấy hình ảnh này. Hãy bấm lại vào hình.');
+      prepared = { type: 'rich-image', ...info, nextSrc: null };
+      const curVal = `${info.qid}|${info.field}|${info.index}`;
+      const qs = current()?.questions || [];
+      const moveOptions = qs.map((item, qi) => {
+        const lbl = `${item.type === 'essay' ? 'Bài' : 'Câu'} ${qi + 1}`;
+        const list = [`<option value="${esc(item.id)}|stem|0" ${curVal === `${item.id}|stem|0` ? 'selected' : ''}>${lbl} — Đề bài</option>`];
+        if (['mcq', 'truefalse'].includes(item.type || 'mcq') && Array.isArray(item.options)) {
+          item.options.forEach((_, oi) => {
+            const optLbl = item.type === 'truefalse' ? `${String.fromCharCode(97 + oi)})` : String.fromCharCode(65 + oi);
+            const val = `${item.id}|option|${oi}`;
+            list.push(`<option value="${esc(val)}" ${curVal === val ? 'selected' : ''}>${lbl} — Phương án ${optLbl}</option>`);
+          });
+        }
+        const expVal = `${item.id}|explanation|0`;
+        list.push(`<option value="${esc(expVal)}" ${curVal === expVal ? 'selected' : ''}>${lbl} — Lời giải</option>`);
+        return list.join('');
+      }).join('');
+      const wVal = info.attrs.width || '';
+      const al = info.attrs.align || 'center';
+      c.modal('Sửa & di chuyển hình ảnh', `<form id="rich-image-form">
+        <div style="text-align:center;margin-bottom:10px"><img id="ri-modal-preview" class="source-frame" src="${esc(info.attrs.src)}" alt="Xem trước hình ảnh" style="max-height:220px;width:auto"></div>
+        <div style="display:flex;justify-content:flex-end;margin-bottom:10px">${btn('rich-image-replace', 'Thay ảnh khác từ máy', 'tiny-btn', 'type="button"')}</div>
+        ${field('Chú thích ảnh (tùy chọn)', `<input name="alt" value="${esc(info.attrs.alt || '')}" placeholder="VD: Hình 1. Sơ đồ minh họa">`)}
+        <div class="grid2">
+          ${field('Chiều rộng (px · để trống = tự động)', `<input name="width" id="ri-width-num" type="number" min="80" max="680" value="${esc(wVal)}" placeholder="Tự động">`)}
+          ${field('Căn lề', `<select name="align"><option value="left" ${al === 'left' ? 'selected' : ''}>Căn trái</option><option value="center" ${al === 'center' ? 'selected' : ''}>Căn giữa</option><option value="right" ${al === 'right' ? 'selected' : ''}>Căn phải</option></select>`)}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 10px">
+          ${btn('rich-image-width-preset', 'Nhỏ (220px)', 'tiny-btn', 'type="button" data-width="220"')}
+          ${btn('rich-image-width-preset', 'Vừa (380px)', 'tiny-btn', 'type="button" data-width="380"')}
+          ${btn('rich-image-width-preset', 'Rộng (560px)', 'tiny-btn', 'type="button" data-width="560"')}
+          ${btn('rich-image-width-preset', 'Tự động', 'tiny-btn', 'type="button" data-width=""')}
+        </div>
+        ${field('Vị trí trong đề (chuyển sang câu hoặc phương án khác)', `<select name="moveTarget">${moveOptions}</select>`)}
+        ${foot(btn('rich-image-delete', 'Xóa hình', 'danger', 'type="button"') + '<button class="primary" type="submit">Lưu thay đổi</button>')}
+      </form>`);
+      return true;
+    }
+    case 'rich-image-width-preset': {
+      const inp = $('#ri-width-num');
+      if (inp) inp.value = node.dataset.width ?? '';
+      return true;
+    }
+    case 'rich-image-replace': {
+      if (prepared?.type !== 'rich-image') return true;
+      c.chooseFile('.png,.jpg,.jpeg,.webp', async file => {
+        const data = await readImageFileAsDataUrl(file);
+        prepared.nextSrc = data;
+        const prev = $('#ri-modal-preview');
+        if (prev) prev.src = data;
+        c.toast('Đã chọn ảnh mới — bấm Lưu thay đổi để áp dụng.');
+      });
+      return true;
+    }
+    case 'rich-image-delete': {
+      if (prepared?.type !== 'rich-image') return true;
+      updateRichImage(prepared.editorKey, prepared.pos, {}, true);
+      $('#dialog').close();
+      c.toast('Đã xóa hình ảnh (bấm Ctrl+Z để hoàn tác).');
+      return true;
+    }
+    case 'edit-image': {
+      const q = c.qget(node.dataset.id), im = q.images.find(im => im.id === node.dataset.image);
+      prepared = { type: 'image', id: q.id, imageId: im.id, nextData: null };
+      const al = ['left', 'center', 'right'].includes(im.align) ? im.align : 'center';
+      const wVal = Number.isFinite(Number(im.width)) && Number(im.width) >= 80 ? Math.round(Number(im.width)) : '';
+      c.modal('Hình của câu hỏi', `<form id="image-form">
+        <div style="text-align:center;margin-bottom:8px"><img id="legacy-img-preview" class="source-frame" src="${esc(im.data)}" alt="Hình câu hỏi" style="max-height:220px;width:auto"></div>
+        <p class="hint">Hình đính kèm dạng cũ đang nằm cố định dưới đề bài. Bạn có thể chuyển vào nội dung để kéo-thả, chỉnh cỡ và di chuyển tự do.</p>
+        ${field('Chú thích', `<input name="caption" value="${esc(im.caption || '')}">`)}
+        <div class="grid2">
+          ${field('Chiều rộng (px)', `<input name="width" type="number" min="80" max="680" value="${esc(wVal)}" placeholder="Tự động">`)}
+          ${field('Căn lề', `<select name="align"><option value="left" ${al === 'left' ? 'selected' : ''}>Căn trái</option><option value="center" ${al === 'center' ? 'selected' : ''}>Căn giữa</option><option value="right" ${al === 'right' ? 'selected' : ''}>Căn phải</option></select>`)}
+        </div>
+        ${foot(btn('delete-image', 'Xóa hình', 'danger', 'type="button"') + btn('migrate-legacy-image', 'Chuyển vào nội dung (di chuyển tự do)', '', 'type="button"') + '<button class="primary" type="submit">Lưu hình</button>')}
+      </form>`);
+      return true;
+    }
+    case 'migrate-legacy-image': {
+      const q = c.qget(prepared?.id);
+      const im = q?.images?.find(item => item.id === prepared?.imageId);
+      if (!q || !im) throw Error('Không tìm thấy hình cần chuyển.');
+      c.change('Chuyển hình vào nội dung soạn thảo', () => {
+        q.images = q.images.filter(item => item.id !== im.id);
+        const base = q.richDoc && documentPlain(q.richDoc) === (q.stem || '') ? structuredClone(q.richDoc) : textToRich(q.stem || '');
+        const w = Number(im.width);
+        base.content = [
+          ...(base.content || []),
+          {
+            type: 'image',
+            attrs: {
+              id: uid(),
+              src: im.data,
+              alt: String(im.caption || '').trim(),
+              width: Number.isFinite(w) && w >= 80 ? Math.min(680, Math.round(w)) : null,
+              align: ['left', 'center', 'right'].includes(im.align) ? im.align : 'center',
+            },
+          },
+          { type: 'paragraph', attrs: { id: uid() } },
+        ];
+        q.richDoc = base;
+        q.stem = documentPlain(base);
+        touch(q);
+        check(current(), q);
+      });
+      $('#dialog').close();
+      c.toast('Đã chuyển hình vào nội dung — bạn có thể kéo-thả, chỉnh cỡ và căn lề tự do.');
+      return true;
+    }
     case 'delete-image': { const q = c.qget(prepared.id); c.change('Xóa hình của câu', () => { q.images = q.images.filter(im => im.id !== prepared.imageId); touch(q); check(current(), q); }); $('#dialog').close(); return true; }
     case 'delete-table': { const q = c.qget(prepared.id); c.change('Xóa bảng của câu', () => { q.tables = (q.tables || []).filter((t, idx) => prepared.tableId ? t.id !== prepared.tableId : idx !== prepared.tableIndex); touch(q); check(current(), q); }); $('#dialog').close(); return true; }
     case 'remove-doc': { const docId = node.dataset.doc; prepared = { type: 'remove-doc', docId }; c.modal('Gỡ tài liệu khỏi đề?', `<p class="hint" > Các câu gắn với tài liệu này sẽ cần rà soát nguồn.Có thể hoàn tác việc gỡ.</p> ${foot(btn('confirm-remove-doc', 'Gỡ tài liệu', 'danger'))} `); return true; }
@@ -1682,15 +1807,53 @@ export async function handleMVPAction(action, node) {
 }
 export async function handleMVPSubmit(f) {
   if (handleReferenceSubmit(f) || handleRubricSubmit(f)) return true; switch (f.id) {
+    case 'rich-image-form': {
+      if (prepared?.type !== 'rich-image') throw Error('Hình đã đổi. Hãy bấm lại vào hình để sửa.');
+      const fd = new FormData(f);
+      const alt = String(fd.get('alt') || '').trim();
+      const rawW = String(fd.get('width') || '').trim();
+      const width = rawW === '' ? null : Number(rawW);
+      const align = String(fd.get('align') || 'center');
+      const nextAttrs = {
+        alt,
+        width,
+        align,
+        ...(prepared.nextSrc ? { src: prepared.nextSrc } : {}),
+      };
+      updateRichImage(prepared.editorKey, prepared.pos, nextAttrs, false);
+      const targetStr = String(fd.get('moveTarget') || '');
+      const [targetQid, targetField, targetIdxStr] = targetStr.split('|');
+      const targetIdx = Number(targetIdxStr) || 0;
+      const moved = Boolean(
+        targetQid && targetField &&
+        (targetQid !== prepared.qid || targetField !== prepared.field || targetIdx !== prepared.index)
+      );
+      if (moved) {
+        moveRichImageAcrossFields(prepared.editorKey, prepared.pos, targetQid, targetField, targetIdx);
+        c.toast('Đã lưu và chuyển hình ảnh sang vị trí mới.');
+      } else {
+        c.toast('Đã cập nhật hình ảnh.');
+      }
+      $('#dialog').close();
+      return true;
+    }
     case 'image-form': {
       const q = c.qget(prepared.id), im = q?.images?.find(im => im.id === prepared.imageId);
       if (!im) throw Error('Hình đã đổi. Mở lại hình để sửa chú thích.');
-      const caption = new FormData(f).get('caption');
-      if (caption !== (im.caption || '')) c.change('Sửa chú thích hình', () => {
-        im.caption = caption;
-        touch(q);
-        check(current(), q);
-      });
+      const fd = new FormData(f);
+      const caption = String(fd.get('caption') || '');
+      const rawW = String(fd.get('width') || '').trim();
+      const wNum = rawW === '' ? null : Math.max(80, Math.min(680, Math.round(Number(rawW) || 0)));
+      const align = ['left', 'center', 'right'].includes(String(fd.get('align') || '')) ? String(fd.get('align')) : 'center';
+      if (caption !== (im.caption || '') || wNum !== (im.width ?? null) || align !== (im.align || 'center')) {
+        c.change('Sửa hình của câu', () => {
+          im.caption = caption;
+          if (wNum) im.width = wNum; else delete im.width;
+          im.align = align;
+          touch(q);
+          check(current(), q);
+        });
+      }
       $('#dialog').close();
       return true;
     }

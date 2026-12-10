@@ -1,6 +1,17 @@
 ## Bàn giao: xây app và kiểm thử
 
-<<<<<<< HEAD
+### 10/12/2026 — Nâng cấp Hình ảnh tương tác tự do (`RichImage`) trong đề thi trên `codex/tich-hop-notebooklm-main`
+
+- **Phạm vi triển khai (Phương án 2 — hình ảnh là khối nội dung chuẩn trong `richDoc` / `optionDocs` / `explanationDoc`, tương thích ngược 100% ảnh cũ `q.images[]`):**
+  - **Node TipTap `RichImage` & thao tác trực tiếp trên tờ đề ([editor.js](../../editor.js), [paper.css](../../assets/paper.css)):** đăng ký node `image` (`group: 'block'`, `atom: true`, `draggable: true`, `selectable: true`, `width` `80..680px`, `align` `left|center|right`, `alt` chú thích) với NodeView tương tác gồm thanh nổi `Lên | Xuống | Trái | Giữa | Phải | Sửa / Chuyển | Xóa`, tay kéo đổi cỡ mép phải kèm nhãn kích thước `px` trực tiếp, kéo thả vị trí, dán ảnh `Ctrl+V` hoặc kéo thả tệp ảnh vào ô soạn, nhấn `Enter` dưới ảnh tạo đoạn mới, `deleteImageNodeInEditor` xóa ảnh sạch không để dòng trắng thừa, giữ `0` `!important` mới trong `paper.css`. Bảo vệ ảnh trong `reconcileEditorRich` (chặn AI patch vô tình xóa khối `image` bằng mã lỗi `IMAGE_LOST`) và cho phép sửa/chuyển ảnh sang câu hỏi, phương án `A–D` hoặc lời giải khác (`moveRichImageAcrossFields`).
+  - **Nối luồng Đa phương tiện, kiểm định & chuyển đổi ảnh cũ ([mvp.js](../../mvp.js), [studio.js](../../studio.js), [core.js](../../core.js)):** nối **Đa phương tiện → Hình ảnh** (`insert-image`/`image-from-device`) chèn thẳng vào đúng vị trí con trỏ (`stem`, `option`, `explanation`, `rubric`, ô bảng); thêm hộp thoại **Sửa & di chuyển hình ảnh** (`#rich-image-form`) với xem trước, chú thích, chọn cỡ nhanh (`220`/`380`/`560`/`Tự động`), căn lề, thay tệp ảnh từ máy, chuyển câu/phương án và xóa; giữ nguyên ảnh đính kèm cũ `q.images[]` kèm nút 1 bấm **"Chuyển vào nội dung (di chuyển tự do)"**; cập nhật `check()` nhận diện câu hỏi/phương án chỉ có hình ảnh (`richDocHasImage`, `richDocImageSignature`) để không báo trống/trùng giả.
+  - **Đồng bộ Chia mã đề, In/PDF và Xuất Word (.docx) ([rich-document.js](../../rich-document.js), [print-paper.js](../../print-paper.js), [variant-studio.css](../../assets/variant-studio.css), [word_export.py](../../backend/src/mach_backend/word_export.py), [local_documents.py](../../backend/src/mach_backend/local_documents.py)):** giữ đúng `width`, `align` và chú thích (`<figcaption>`) từ tờ soạn qua xem trước Chia mã đề, bản in/PDF và tệp `.docx` (`picture(..., width_px=...)`, căn lề đoạn & chú thích khớp nhau); phương án có ảnh tự chuyển bố cục 1 cột tránh đè chữ khi trộn đề; ảnh nằm trong lời giải (`explanationDoc`) bị lọc tuyệt đối ở bản Học sinh.
+- **Bằng chứng kiểm thử thực chạy:**
+  - Python: `ruff check` (`0` lỗi), `ruff format --check` (`đạt`), `ty check src` (`All checks passed!`), `pytest` trên [test_rich_image_export.py](../../backend/tests/test_rich_image_export.py) cùng 5 bộ hồi quy trộn đề/xuất đề/chống lộ đáp án đạt **`49 passed`**.
+  - JS & Playwright E2E: [rich-image-editor.test.mjs](../../tests/rich-image-editor.test.mjs) (`2/2` gồm unit + E2E đầy đủ chèn ảnh, đẩy lên trên chữ, căn lề, đổi cỡ/chú thích, chuyển sang Phương án A câu 2, xem trước trong Chia mã đề và xuất gói `.zip` Word HTTP `200 OK`) cùng `exam-shuffle`, `t9`, `t10` (`!important < 30`), `qa-round13`, `command-exam-search` đạt xanh **`20/20 passed`**.
+  - Kiểm thử trực quan trên trình duyệt thực tế tại `http://127.0.0.1:4182/` (`1440×900`, `0` lỗi console/page): đã chụp và kiểm chứng trực tiếp ảnh nổi thanh công cụ trong Câu 1, modal **Sửa & di chuyển hình ảnh**, ảnh đã chuyển vào Phương án A câu 2 hiển thị chuẩn 1 cột kèm chú thích trong **Chia mã đề (`Mã 101`)**, và dọn ảnh về đề sạch.
+- **Việc còn mở / ghi chú:** Đã đưa nâng cấp hình ảnh tương tác tự do (`RichImage`) lên nhánh `codex/tich-hop-notebooklm-main` để đồng đội kiểm thử; giữ tách biệt với `main`.
+
 ### 10/12/2026 — Gộp conflict, giữ tạo mã đề và các sửa đổi trên nhánh
 
 - Đọc GRAPH_REPORT.md và truy vấn graph.json trước khi đối chiếu ba phía. Gộp sáu file conflict; giữ luồng showAddVariant/buildVariantPlan, chọn chương SGK, xuất/in đề gọn, chat và các tối ưu hiện có. Giữ cả hai phần lịch sử bàn giao.
@@ -22,7 +33,7 @@
 - Nhập nguồn chỉ render một lần; phân trang dùng lại kết quả đo chiều cao, lấy vị trí vùng cuộn một lần và gom yêu cầu vào một animation frame. Lưu dữ liệu dùng lại baseState bất biến thay vì clone toàn kho thêm lần nữa; giữ snapshot của bản sửa, IndexedDB và kiểm tra revision.
 - Kiểm tra storage/UI đạt 34/34; phân trang và bảo vệ focus đạt 4/4. Fixture 60 câu/30 tin nhắn: xử lý chọn câu 2–5 ms, tới hai khung hình 90–306 ms. Không có benchmark trước/sau cùng môi trường để khẳng định tỷ lệ tăng tốc. Syntax/diff check đạt.
 - Đây là tối ưu công việc lặp, chưa triển khai API lưu từng phần hoặc thuật toán phân trang tăng dần; chưa chạy toàn bộ CI, chưa commit/push.
-=======
+
 ### 09/12/2026 — Tính năng Chia mã đề (Trộn đề thi) 2 cột trên `codex/tich-hop-notebooklm-main`
 
 - **Phạm vi triển khai:**
@@ -33,7 +44,6 @@
   - Python: `ruff check` (`0` lỗi), `ruff format --check` (`đạt`), `ty check src` (`All checks passed!`), `pytest` trên [test_exam_shuffle.py](../../backend/tests/test_exam_shuffle.py) + 4 bộ hồi quy mã đề/xuất đề (`test_variant_passages`, `test_wave8_variant_export_fidelity`, `test_qa03_zero_student_leak`, `test_be01_pdf_variant_pack`) đạt **`47 passed`**.
   - JS & Playwright E2E: [exam-shuffle.test.mjs](../../tests/exam-shuffle.test.mjs) đạt **`8/8 passed`** (gồm hồi quy `Lỗi 21`–`Lỗi 24` ở `1024×900` với 10 mã đề và toàn bộ các dạng câu hỏi); hồi quy `t9-modules-variants-analytics` (`4/4`), `t10-reminders-layout` (`3/3`), `qa-round13-fixes` (`1/1`), `command-exam-search` (`2/2`) đạt xanh **`18/18 passed`**; kiểm chứng trực quan trên trình duyệt thật tại `http://127.0.0.1:4182/` (Sáng/Tối 10 mã, đề hỗn hợp 4 dạng, đề 100% Tự luận, Download `.zip` HTTP 200 OK, `0` lỗi console).
 - **Việc còn mở / ghi chú:** Đã đẩy đầy đủ tính năng Chia mã đề + bản sửa `Lỗi 21`–`Lỗi 24` và hỗ trợ đa dạng câu hỏi lên nhánh `codex/tich-hop-notebooklm-main` để đồng đội kiểm thử (đã ghi `Lỗi 21`–`Lỗi 24` kèm ảnh minh chứng lên tab `Tổng hợp lỗi (bản pc) lần 2` trước khi sửa và đã xác minh khắc phục xong toàn bộ). Giữ tách biệt với `main` do nhánh này đang chứa tệp PDF tham chiếu riêng của nhánh.
->>>>>>> d898905dd50733e8312f76f4c56d012624d01e27
 
 ### 08/12/2026 — Thu gọn trạng thái quyền nguồn trong chat
 
