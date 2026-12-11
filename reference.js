@@ -480,7 +480,7 @@ function renderInlineAnswerHTML(ans, qType = 'mcq') {
 }
 
 /** Render an toàn Markdown cơ bản (**đậm**, *nghiêng*, danh sách gạch đầu dòng, xuống dòng) kết hợp KaTeX; chống XSS bằng esc() trước khi chuyển thẻ. */
-export function renderMarkdownKatexHTML(raw) {
+export function renderMarkdownKatexHTML(raw, { explanationParagraphs = false } = {}) {
   const src = String(raw ?? '').replace(/\u0000/g, '');
   if (!src.trim()) return '';
   const codeBlocks = [], inlineCodes = [], mathTokens = [];
@@ -513,11 +513,15 @@ export function renderMarkdownKatexHTML(raw) {
   const withProtectedCode = src
     .replace(/```(?:([a-z0-9_+-]+)[ \t]*\r?\n)?([\s\S]*?)```/gi, (_, lang, body) => pushCodeBlock(lang, body))
     .replace(/(?<!`)`([^`\n]+?)`(?!`)/g, (_, body) => pushInlineCode(body));
-  const withTokens = withProtectedCode
+  let withTokens = withProtectedCode
     .replace(/(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g, (_, tex) => pushMath(tex, true))
     .replace(/(?<!\\)\\\[([\s\S]+?)(?<!\\)\\\]/g, (_, tex) => pushMath(tex, true))
     .replace(/(?<!\\)\\\(([\s\S]+?)(?<!\\)\\\)/g, (_, tex) => pushMath(tex, false))
     .replace(/(?<!\\)\$(?!\s)((?:\\.|[^$\n])+?)(?<!\s|\\)\$/g, (_, tex) => pushMath(tex, false));
+  if (explanationParagraphs) {
+    // Chỉ ngắt ở câu văn ngoài công thức/mã; không cắt số thập phân hay LaTeX.
+    withTokens = withTokens.replace(/([.!?])[ \t]+(?=(?:Suy ra|Tính|Tại|Vậy|Do đó|Kết luận|Như vậy|Ta có)(?:\s|$))/gu, '$1\n\n');
+  }
   const escaped = esc(withTokens);
   const renderInline = line => line
     .replace(/\*\*(?!\s)([^*\n][\s\S]*?\S|\S)\*\*/g, '<strong>$1</strong>')
