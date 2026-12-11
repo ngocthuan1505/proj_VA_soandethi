@@ -208,7 +208,9 @@ def test_fastapi_variant_shuffle_pack_and_answer_key_endpoints(tmp_path: Path) -
         .raise_for_status()
         .json()
     )
-    assert "'=9" in client.get(key_csv["url"]).raise_for_status().content.decode("utf-8-sig")
+    csv_text = client.get(key_csv["url"]).raise_for_status().content.decode("utf-8-sig")
+    assert "'=9" in csv_text
+    assert "\r\r\n" not in csv_text
 
     # 2. /api/variants/export-pack (HTML + teacher copies) -> verify 0 leak in HOC_SINH
     pack_res = client.post(

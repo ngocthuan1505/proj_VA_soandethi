@@ -1672,7 +1672,7 @@ def export_answer_key_file(payload: dict[str, Any], directory: Path) -> dict[str
     if format_ == "docx":
         target.write_bytes(build_answer_key_docx_bytes(exam, variants, matrix))
     elif format_ == "csv":
-        target.write_text(build_answer_key_csv(matrix), encoding="utf-8")
+        target.write_text(build_answer_key_csv(matrix), encoding="utf-8", newline="")
     else:
         target.write_text(build_answer_key_html(exam, variants, matrix), encoding="utf-8")
     return {

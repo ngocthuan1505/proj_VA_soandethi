@@ -38,7 +38,7 @@ reader = PdfReader(sys.argv[1])
 print(json.dumps({
  "pages": len(reader.pages),
  "text": "\\n".join((p.extract_text() or "") for p in reader.pages)
-}, ensure_ascii=False))
+}))
 `;
  const res=spawnSync(python,['-c',script,pdfPath],{cwd:root,encoding:'utf8',windowsHide:true});
  assert.equal(res.status,0,`pypdf đọc PDF thất bại: ${res.stderr||res.stdout}`);
