@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 11/12/2026 — Bản ghép vòng hai sau workshop
+
+Đã ghép giao diện `65d5c7f` với backend `41e6f42` tại `30b3cd8`. Với đề cũ thiếu phiên bản, lượt Chrome qua FastAPI duyệt ma trận thành công và vẫn phát hiện xung đột khi máy chủ có bản mới. Giáo viên có thể đọc câu đang kiểm, nối lại tiến trình và hủy mà giữ đề gốc.
+
+Lượt kiểm bằng dữ liệu mẫu cũng xác nhận mở đúng đoạn thứ hai của trang 7 và truy trang 28 qua FTS5. Mục YCCĐ 12 hiện đúng ở mức mục. Lời giải đã duyệt giữ nguồn trích. Mã 101 và 102 có đáp án tương ứng sau khi đảo, tải được CSV và ZIP. Hai phiếu OMR học sinh và giáo viên đã tải và đọc được trên một trang A4. Ở 1440 × 850, ô Kiểu văn bản tăng từ 83 px lên 112 px.
+
+Backend riêng đạt 2.201 ca pytest, 3 ca kiểm con và bỏ qua 5 ca Ollama cần bật model. Lượt hồi quy trên bản ghép đang chạy. Các bằng chứng trên dùng dữ liệu kiểm thử và AI giả lập. Nghiệm thu với giáo viên và hai đoạn ghi âm 1:32–1:35, 1:39–1:42 vẫn mở.
+
 ### 10/12/2026 — Hợp nhất nâng cấp của nhóm và đợt sửa workshop
 
 - Chrome với FastAPI và AI mô phỏng đạt đủ 12 bước MVP, gồm xuất Word/PDF, nhập nguồn, OCR, sinh đề theo ma trận, xác nhận sửa qua chat và bố cục điện thoại. Bộ kiểm chọn lọc sau cập nhật xoay/cắt ảnh đạt 39 ca Python. Ca sửa riêng mã đề và đồng bộ mục lục qua Chrome đạt trên bản ghép mới.
