@@ -16,7 +16,11 @@ function parseExpression(source){
   const name=source.slice(pos).match(/^[A-Za-z]+/);
   if(!name||name[0].length>1&&!functions.has(name[0]))fail();
   pos+=name[0].length;const word=name[0];
-  if((word==='C'||word==='A')&&peek()==='('){
+  // Một điểm A(0,0) không phải chỉnh hợp. Với cặp số, chỉ suy ra
+  // ký hiệu tổ hợp/chỉnh hợp khi nó nằm trong một đẳng thức rõ ràng.
+  const numericPair=source.slice(pos).match(/^\s*\(\s*[+-]?\d+(?:\.\d+)?\s*,\s*[+-]?\d+(?:\.\d+)?\s*\)/);
+  const choiceContext=!numericPair||/[=]/.test(source.slice(0,pos))||/^\s*=/.test(source.slice(pos+numericPair[0].length));
+  if((word==='C'||word==='A')&&peek()==='('&&choiceContext){
    pos++;const n=expr(0,true);if(peek()!==',')fail();pos++;const k=expr(0,true);if(peek()!==')')fail();pos++;operations++;
    return {kind:'choice',name:word,n,k};
   }
