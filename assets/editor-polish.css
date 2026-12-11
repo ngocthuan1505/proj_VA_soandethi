@@ -1184,6 +1184,7 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
   .priority-more-popover,
   .teaching-nav[open] > .teaching-nav-menu,
   .q-more-actions[open] > .q-more-menu,
+  .q-more-actions[open] > .q-more-actions-menu,
   .notebook-sort[open] > .notebook-sort-menu,
   .notebook-source-menu[open] > div {
     transform-origin: top center;
@@ -1228,6 +1229,7 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
   .priority-more-popover.is-closing,
   .teaching-nav.is-closing > .teaching-nav-menu,
   .q-more-actions.is-closing > .q-more-menu,
+  .q-more-actions.is-closing > .q-more-actions-menu,
   .notebook-sort.is-closing > .notebook-sort-menu,
   .notebook-source-menu.is-closing > div {
     animation: none;
@@ -1487,13 +1489,22 @@ html[data-theme="dark"] .mach dialog#dialog:has(.source-import-picker) { backgro
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    border: 1px solid rgba(96, 165, 250, 0.42);
-    background: rgba(59, 130, 246, 0.14);
-    color: #bfdbfe;
+    border: 1px solid var(--brand-border, rgba(37, 99, 235, 0.35));
+    background: var(--brand-soft, rgba(59, 130, 246, 0.1));
+    color: var(--brand, #1d4ed8);
     cursor: pointer;
     transition: background-color 140ms ease, border-color 140ms ease;
   }
   .workspace .solution-chat-task .ag-task-retry:hover {
+    background: var(--brand-glow, rgba(59, 130, 246, 0.18));
+    border-color: var(--brand, #2563eb);
+  }
+  html[data-theme="dark"] .workspace .solution-chat-task .ag-task-retry {
+    border-color: rgba(96, 165, 250, 0.42);
+    background: rgba(59, 130, 246, 0.14);
+    color: #bfdbfe;
+  }
+  html[data-theme="dark"] .workspace .solution-chat-task .ag-task-retry:hover {
     background: rgba(59, 130, 246, 0.24);
     border-color: rgba(96, 165, 250, 0.72);
   }
@@ -1515,6 +1526,7 @@ html[data-theme="dark"] dialog#dialog .tiny-btn.danger {
   html body.view-student .paper .q-actions,
   html body.view-student .paper .q-status,
   html body.view-student .paper .q-matrix-bar,
+  html body.view-student .paper .q-passage-edit-btn,
   html body.view-student .paper .answer-area,
   html body.view-student .paper .essay-answer,
   html body.view-student .paper .rubric-box,
@@ -1585,6 +1597,7 @@ html[data-theme="dark"] dialog#dialog .tiny-btn.danger {
     .priority-more-popover,
     .teaching-nav[open] > .teaching-nav-menu,
     .q-more-actions[open] > .q-more-menu,
+    .q-more-actions[open] > .q-more-actions-menu,
     .notebook-sort[open] > .notebook-sort-menu,
     .notebook-source-menu[open] > div,
     .teaching-nav > summary .teaching-nav-chevron,

@@ -17,6 +17,11 @@ import {
  createProposalTelemetryState,
  reduceProposalSseState,
  renderLiveTelemetryHTML,
+ renderLivePaperPreviewHTML,
+ normalizePreviewQuestion,
+ mergePreviewQuestions,
+ clearCheckingPreviewQuestions,
+ cancelMatrixJob,
  streamProposalEvents,
  sanitizeMatrixRowForBackend,
  validateProposalTargetStillCurrent,
@@ -42,6 +47,11 @@ export {
  createProposalTelemetryState,
  reduceProposalSseState,
  renderLiveTelemetryHTML,
+ renderLivePaperPreviewHTML,
+ normalizePreviewQuestion,
+ mergePreviewQuestions,
+ clearCheckingPreviewQuestions,
+ cancelMatrixJob,
  streamProposalEvents,
  sanitizeMatrixRowForBackend,
  validateProposalTargetStillCurrent,
@@ -161,6 +171,17 @@ function clearPendingPaper(flow){
  const scroll=flow.pendingPaper?.parentElement;flow.pendingPaper?.remove();flow.pendingPaper=null;
  if(!flow.paper)scroll?.classList.remove('matrix-preview-active');
 }
+function syncPendingPaperPreview(flow){
+ const paper=flow?.pendingPaper;
+ if(!paper)return;
+ const host=paper.querySelector('[data-paper-live-preview]');
+ const lines=paper.querySelector('.matrix-writing-lines');
+ if(!host)return;
+ const liveHtml=renderLivePaperPreviewHTML(flow.telemetry);
+ host.innerHTML=liveHtml;
+ host.hidden=!liveHtml;
+ if(lines)lines.hidden=Boolean(liveHtml)||paper.dataset.phase==='error';
+}
 function showPendingPaper(c,flow,phase){
  const scroll=document.querySelector('.paper-scroll');if(!scroll)return;
  ensureMatrixWorkbenchStyles();
@@ -168,9 +189,10 @@ function showPendingPaper(c,flow,phase){
 .matrix-quick-session .matrix-session-head,.matrix-quick-session #matrix-request-settings{display:none!important}.matrix-quick-session{border:0;background:transparent;padding:8px 0}.matrix-quick-session #matrix-result-details>summary{font-size:12px;color:var(--ink-muted,#52606d)}.matrix-quick-session #matrix-status{font-size:14px;line-height:1.55;color:var(--ink,#1f2933);background:transparent;border:0;padding:8px 0}.matrix-quick-session .matrix-live-steps{padding:0;list-style:none}.matrix-quick-session .matrix-step{font-size:14px;line-height:1.5;padding:6px 0;color:var(--ink,#1f2933)}.matrix-quick-session .matrix-step-num{font-size:0!important;border:0!important;background:transparent!important}.matrix-quick-session .is-done .matrix-step-num:after{content:'✓';font-size:16px;color:var(--ok,#078e80)}.matrix-quick-session .is-active .matrix-step-num:after{content:'';display:block;width:14px;height:14px;border:2px solid #c7daf0;border-top-color:#3986df;border-radius:50%;animation:matrix-writing-spin 1s linear infinite}.matrix-writing-paper{min-height:850px;box-sizing:border-box;max-width:100%;background:#ffffff;color:#1a2b3c}.matrix-writing-message{display:flex;align-items:center;gap:10px;color:#475569;font:16px/1.6 "Segoe UI",Arial,sans-serif;margin:30px 0}.matrix-writing-dot{height:8px;width:8px;border-radius:50%;background:var(--accent);animation:matrix-writing-pulse 1.6s ease-in-out infinite}.matrix-writing-lines{display:grid;gap:12px;max-width:70%;opacity:.4;margin-top:26px}.matrix-writing-lines i{height:8px;background:#cbd5e1;border-radius:6px;animation:matrix-writing-pulse 1.6s ease-in-out infinite}.matrix-writing-lines i:nth-child(2){width:85%}.matrix-writing-lines i:nth-child(3){width:62%}.matrix-writing-paper[data-phase=error] .matrix-writing-dot,.matrix-writing-paper[data-phase=error] .matrix-writing-lines{display:none}@keyframes matrix-writing-spin{to{transform:rotate(360deg)}}@keyframes matrix-writing-pulse{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.matrix-writing-dot,.matrix-writing-lines i,.matrix-quick-session .is-active .matrix-step-num:after{animation:none}}`;
  style.textContent+='.matrix-chat-session.matrix-quick-session{border:0!important;background:transparent!important;box-shadow:none;padding:8px 0!important}.matrix-chat-session.matrix-quick-session .matrix-step{border:0!important;background:transparent!important;box-shadow:none;padding:5px 0!important;margin:0}.matrix-quick-session .matrix-live-steps{gap:3px!important}.matrix-quick-session #matrix-status{margin:8px 0!important}';
  document.head.append(style);}
- if(!flow.pendingPaper){const paper=document.createElement('article');paper.className='matrix-document-preview matrix-writing-paper';paper.setAttribute('aria-label','Đề đang được soạn');paper.innerHTML='<p class="matrix-writing-message" role="status"><i class="matrix-writing-dot" aria-hidden="true"></i><span></span></p><div class="matrix-writing-lines" aria-hidden="true"><i></i><i></i><i></i></div>';flow.pendingPaper=paper;}
+ if(!flow.pendingPaper){const paper=document.createElement('article');paper.className='matrix-document-preview matrix-writing-paper';paper.setAttribute('aria-label','Đề đang được soạn');paper.innerHTML='<p class="matrix-writing-message" role="status"><i class="matrix-writing-dot" aria-hidden="true"></i><span></span></p><div class="matrix-writing-lines" aria-hidden="true"><i></i><i></i><i></i></div><div class="matrix-paper-live-host" data-paper-live-preview hidden></div>';flow.pendingPaper=paper;}
  if(flow.pendingPaper.dataset.phase!==phase)flow.pendingPaper.dataset.phase=phase;
  const message=phase==='error'?'Chưa soạn xong. Xem thông báo trong trợ lý.':phase==='running'?'Đang soạn đề theo ma trận…':'Bắt đầu soạn đề…',label=flow.pendingPaper.querySelector('.matrix-writing-message span');if(label.textContent!==message)label.textContent=message;
+ syncPendingPaperPreview(flow);
  scroll.classList.add('matrix-preview-active');if(!scroll.contains(flow.pendingPaper))scroll.append(flow.pendingPaper);
  fitPreviewPaper(flow,scroll);
 }
@@ -365,6 +387,7 @@ async function startSession(c,flow){
      slot.innerHTML=markup;
      slot.hidden=!markup;
     }
+    syncPendingPaperPreview(flow);
    }
   },
   preview:node=>presentPreview(c,flow,node),
@@ -1217,11 +1240,26 @@ export function ensureMatrixWorkbenchStyles(){
 .telemetry-live-head span{color:var(--ink-muted,#4b6075);font-weight:500}
 .telemetry-live-list{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;padding-right:4px}
 .telemetry-live-card{border:1px solid var(--line,#dbe6f2);border-left:3px solid var(--brand,#0f4c81);border-radius:8px;padding:8px 10px;background:var(--bg-elevated,#fafcff)}
+.telemetry-live-card.is-checking{border-style:dashed;border-left-style:solid;border-left-color:var(--warn,#b45309);background:var(--warn-bg,#fffbeb)}
 .telemetry-live-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px;font-size:11.5px;color:var(--ink-muted,#4b6075)}
 .telemetry-live-meta b{color:var(--brand,#0f4c81);font-size:12px}
+.telemetry-preview-badge{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;line-height:1.2;border:1px solid var(--border-strong,#cbd5e1);background:var(--bg-subtle,#f1f5f9);color:var(--ink-strong,#0f1e2e)}
+.telemetry-preview-badge.is-checking{background:var(--warn-bg,#fef3c7);border-color:var(--warn-border,#f59e0b);color:var(--warn,#92400e)}
 .telemetry-live-card p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-strong,#0f1e2e)}
 .telemetry-live-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin-top:6px;font-size:12px;color:var(--ink,#1a2b3c)}
 .telemetry-live-opts b{color:var(--brand,#0f4c81)}
+.matrix-paper-live-feed{margin-top:18px;border-top:1px solid #dbe6f2;padding-top:14px}
+.matrix-paper-live-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font:600 13px/1.3 var(--font-ui,"Segoe UI",sans-serif);color:#0f4c81}
+.matrix-paper-live-head span{font-weight:500;color:#475569;font-size:12px}
+.matrix-paper-live-list{display:flex;flex-direction:column;gap:10px}
+.matrix-paper-live-card{border:1px solid #dbe6f2;border-left:3px solid #0f4c81;border-radius:8px;padding:10px 12px;background:#fafcff;color:#1a2b3c}
+.matrix-paper-live-card.is-checking{border-style:dashed;border-left-style:solid;border-left-color:#b45309;background:#fffbeb}
+.matrix-paper-live-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px;font-size:12px;color:#475569}
+.matrix-paper-live-meta b{color:#0f4c81}
+.matrix-paper-live-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin-top:6px;font-size:12.5px;color:#1a2b3c}
+html[data-theme="dark"] .telemetry-live-card.is-checking{background:rgba(245,158,11,.12);border-color:rgba(251,191,36,.42);border-left-color:#fbbf24}
+html[data-theme="dark"] .telemetry-preview-badge.is-checking{background:#78350f;border-color:#d97706;color:#fef3c7}
+html[data-theme="dark"] .matrix-paper-live-card .telemetry-preview-badge.is-checking{background:#fef3c7;border-color:#f59e0b;color:#92400e}
 html[data-theme="dark"] .matrix-context-strip{background:#172540;border-color:#2d4a78;color:#e8eef7}
 html[data-theme="dark"] .matrix-context-step{background:var(--accent);color:#ffffff}
 html[data-theme="dark"] .matrix-context-slot{color:#e2e8f0}

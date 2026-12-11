@@ -2966,6 +2966,7 @@ export function redactExamForStudent(exam) {
         'solutionStepsDoc',
         'solutionDoc',
         'independentCheck',
+        'variantOptionNote',
         'evidence',
         'check',
         'approval',
@@ -2973,6 +2974,10 @@ export function redactExamForStudent(exam) {
         'generated',
         'notes',
         'aiNotes',
+        'aiDraft',
+        'aiSummary',
+        'solutionSummary',
+        'solutionBasis',
         'aiPendingPatch',
         'aiPlan',
         'aiClarification',
@@ -2981,8 +2986,11 @@ export function redactExamForStudent(exam) {
         'comments',
         'comment',
         'teacherNote',
+        'teacherComment',
         'reviewNotes',
         'graderNote',
+        'gradingNotes',
+        'rubricDoc',
         'draftWarnings',
         'isDraft',
         'answerKey',
@@ -3420,14 +3428,24 @@ export async function exportOmrSheet(c, {teacher = false, format = 'html'} = {})
   }
 
   if (format === 'pdf') {
+    if (result?.html) {
+      const audit = auditOmrOutputByRole(result.html, {teacher: isTeacher});
+      if (!audit.ok) {
+        throw new Error(`Kiểm tra đầu ra phiếu OMR thất bại: ${audit.violations[0]}`);
+      }
+    }
     if (!result?.downloadUrl) throw new Error('Máy chủ chưa trả đường dẫn tải phiếu OMR PDF.');
     const link = document.createElement('a');
     link.href = result.downloadUrl;
-    link.download = result.name || `Phieu-OMR-${variantCode}.pdf`;
+    link.download = result.name || (isTeacher ? `Phieu-OMR-Dap-An-GV-${variantCode}.pdf` : `Phieu-OMR-${variantCode}.pdf`);
     document.body.append(link);
     link.click();
     link.remove();
-    c.toast(`Đã tải phiếu tô OMR PDF (${result.name || 'Bộ GD&ĐT 2025'}).`);
+    c.toast(
+      isTeacher
+        ? `Đã tải Phiếu OMR đáp án giáo viên PDF (${result.name || 'Bộ GD&ĐT 2025'}).`
+        : `Đã tải phiếu tô OMR PDF (${result.name || 'Bộ GD&ĐT 2025'}).`,
+    );
     return result;
   }
 
@@ -3643,6 +3661,9 @@ export async function handleVipAction(action, node, c) {
       return true;
     case 'export-omr-pdf':
       await exportOmrSheet(c, {teacher: false, format: 'pdf'});
+      return true;
+    case 'export-omr-teacher-pdf':
+      await exportOmrSheet(c, {teacher: true, format: 'pdf'});
       return true;
     default:
       return false;
