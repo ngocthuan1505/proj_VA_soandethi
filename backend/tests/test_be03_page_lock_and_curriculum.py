@@ -114,13 +114,13 @@ def test_be03_collect_sources_enforces_selected_pages_in_both_branches(tmp_path)
             prompt="Soạn đề Toán 11",
             sources=[
                 {"docId": doc_a, "page": 1, "text": "TRANG_1_NGOAI_PHAM_VI"},
-                {"docId": doc_a, "page": 2, "text": "TRANG_2_HOP_LE"},
+                {"docId": doc_a, "page": 2, "text": "TRANG_2_NOI_DUNG_RIENG_222"},
                 {"docId": doc_a, "page": 5, "text": "TRANG_5_NGOAI_PHAM_VI"},
             ],
         )
         frags_body = _collect_sources_for_request(body, exam, db=db)
         assert [f["page"] for f in frags_body] == [2]
-        assert frags_body[0]["text"] == "TRANG_2_HOP_LE"
+        assert frags_body[0]["text"] == "TRANG_2_NOI_DUNG_RIENG_222"
 
 
 def test_be03_workspace_page_sources_and_evidence_reject_out_of_range_and_fake_quote() -> None:

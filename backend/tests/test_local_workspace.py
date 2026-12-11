@@ -736,7 +736,11 @@ def test_config_change_waits_for_active_task(workspace, tmp_path):
 
     started = Event()
 
-    async def slow(_purpose, _body):
+    fixture = AgentModelFixture()
+
+    async def slow(purpose, body):
+        if purpose == "agent":
+            return await fixture(purpose, body)
         started.set()
         await asyncio.sleep(10)
         return {}
@@ -770,8 +774,17 @@ def test_config_change_waits_for_active_task(workspace, tmp_path):
         assert client.get("/api/config").json() == config
         assert started.wait(1)
         base = prefix + submitted.json()["jobId"]
+        trace_now = client.get(base + "/trace").raise_for_status().json()
+        previews = [event for event in trace_now if event["event"] == "candidate_preview"]
+        assert previews[0]["previewQuestions"][0]["stem"] == "Câu giả lập 0?"
+        assert client.get(base + "/status").json()["status"] == "running"
         cancelled = client.post(base + "/cancel", json={}).raise_for_status().json()
         assert cancelled["status"] == "cancelled" and cancelled["errorCode"] is None
+        frames = client.get(base + "/events").raise_for_status().text.strip().split("\n\n")
+        cursor = next(f.splitlines()[0][4:] for f in frames if '"candidate_preview"' in f)
+        resumed = client.get(base + "/events", headers={"Last-Event-ID": cursor}).raise_for_status()
+        assert '"candidate_preview"' not in resumed.text and '"cancelled"' in resumed.text
+        assert client.get("/api/kv?key=state").json()["value"] == state
         for _ in range(50):
             trace = client.get(base + "/trace").json()
             if trace[-1]["event"] == "run_end":

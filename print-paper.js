@@ -1,10 +1,11 @@
-import { esc, clone, usesTable, linkedDataLabels, dataChartSVG } from './core.js';
+import { esc, clone, usesTable, linkedDataLabels, dataChartSVG, resolveIndependentVerdict, formatQuestionAnswerText } from './core.js';
 import { richTextHTML, mathParts } from './math-content.js';
 import { canonicalMathLatex } from './math-notation.js';
 import { runsHTML, notationRichDocument } from './editor.js';
 import { renderRichDocument, documentPlain } from './rich-document.js';
 import { renderFigure } from './geometry.js';
 import { tableCellHTML, renderMarkdownKatexHTML } from './reference.js';
+import { normalizeExamPresetKey } from './exam-paper-preset.js';
 import { redactExamForStudent } from './vip-tools.js';
 
 const SAFE_PRINT_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$/i;
@@ -248,7 +249,7 @@ function renderQuestionAssetsForPrint(q) {
   return parts.join('');
 }
 
-function renderTeacherAnswerForPrint(q) {
+function renderTeacherAnswerForPrint(q, layout = null) {
   const qType = normalizePrintType(q?.type);
   let ansText = '';
   if (qType === 'mcq') {
@@ -263,25 +264,47 @@ function renderTeacherAnswerForPrint(q) {
   } else {
     ansText = 'Hướng dẫn giải & thang điểm';
   }
+  const rawSolMode = String(layout?.solutionMode || 'both').trim().toLowerCase();
+  const solMode = ['short', 'steps', 'both'].includes(rawSolMode) ? rawSolMode : 'both';
   const explRaw = String(q?.explanation || '').trim() ? q.explanation : documentPlain(q?.explanationDoc);
   const steps = Array.isArray(q?.solutionSteps) ? q.solutionSteps.map(s => String(s || '').replace(/^Bước\s*\d+\s*[:.)-]\s*/i, '').trim()).filter(Boolean) : [];
+  const showShort = solMode !== 'steps' || !steps.length;
+  const showSteps = (solMode === 'both' || solMode === 'steps') && steps.length > 0;
   const rubric = Array.isArray(q?.rubric) ? q.rubric : [];
-  return `<div class="print-teacher-box"><div class="print-teacher-ans"><b>${esc(ansText)}</b></div>${explRaw ? `<div class="print-teacher-expl">${renderMarkdownKatexHTML(explRaw)}</div>` : ''}${steps.length ? `<ol class="print-teacher-steps">${steps.map((s, idx) => `<li><b>Bước ${idx + 1}:</b> ${renderMarkdownKatexHTML(s)}</li>`).join('')}</ol>` : ''}${rubric.length ? `<table class="print-table print-rubric-table"><thead><tr><th>Nội dung chấm</th><th class="num">Điểm</th></tr></thead><tbody>${rubric.map(r => `<tr><td>${renderMarkdownKatexHTML(String(r?.text ?? r?.step ?? ''))}</td><td class="num">${esc(formatViPoints(r?.points ?? (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : null)) || String(r?.points ?? ''))}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+  const optNoteHTML = q?.variantOptionNote ? `<div class="print-teacher-note"><i>${esc(q.variantOptionNote)}</i></div>` : '';
+  const cleanTeacher = Boolean(layout?.teacherCleanRubric);
+  let indHTML = '';
+  if (!cleanTeacher && q?.independentCheck && typeof q.independentCheck === 'object') {
+    const ic = q.independentCheck;
+    const verdict = resolveIndependentVerdict(ic);
+    const vLabel = verdict === 'matched' ? 'Khớp đáp án' : verdict === 'inconclusive' ? 'Chưa đủ căn cứ' : 'Lệch đối chiếu';
+    const rawIndAns = ic.answer ?? ic.answerIndex ?? ic.correctAnswer;
+    const indAns = rawIndAns !== undefined && rawIndAns !== null ? formatQuestionAnswerText(rawIndAns, qType) : '';
+    const indSol = String(ic.solution || ic.explanation || '').trim();
+    indHTML = `<div class="print-independent-box"><b>Đối chiếu giải độc lập (${esc(vLabel)})${indAns ? ` — Đáp án: ${esc(indAns)}` : ''}</b>${indSol ? `<div class="print-teacher-expl">${renderMarkdownKatexHTML(indSol)}</div>` : ''}</div>`;
+  }
+  return `<div class="print-teacher-box">${optNoteHTML}<div class="print-teacher-ans"><b>${esc(ansText)}</b></div>${showShort && explRaw ? `<div class="print-teacher-expl">${renderMarkdownKatexHTML(explRaw)}</div>` : ''}${showSteps ? `<ol class="print-teacher-steps">${steps.map((s, idx) => `<li><b>Bước ${idx + 1}:</b> ${renderMarkdownKatexHTML(s)}</li>`).join('')}</ol>` : ''}${rubric.length ? `<table class="print-table print-rubric-table"><thead><tr><th>Nội dung chấm</th><th class="num">Điểm</th></tr></thead><tbody>${rubric.map(r => `<tr><td>${renderMarkdownKatexHTML(String(r?.text ?? r?.step ?? ''))}</td><td class="num">${esc(formatViPoints(r?.points ?? (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : null)) || String(r?.points ?? ''))}</td></tr>`).join('')}</tbody></table>` : ''}${indHTML}</div>`;
 }
 
 function buildHeaderHTML(e, teacher) {
+  const l = e?.layout || {};
+  const presetKey = normalizeExamPresetKey(l.examPreset || e?.examPreset);
+  const isSchoolPreset = presetKey !== 'classic';
+  const explicitOfficial = typeof l.officialHeader === 'boolean'
+    ? l.officialHeader
+    : (typeof e?.officialHeader === 'boolean' ? e.officialHeader : null);
   const rawDept = String(e?.department || '').trim();
   const dept = rawDept && !/^đơn vị quản lý$/iu.test(rawDept) ? rawDept : '';
   const rawSchool = String(e?.school || '')
     .replace(/\s*[•·-]\s*BẢN\s*DEMO\b/iu, '')
     .trim();
-  const school = rawSchool && !/^(?:trường\s*học|tên\s*trường)$/iu.test(rawSchool) ? rawSchool : 'TRƯỜNG THPT';
+  const school = rawSchool && !/^(?:trường\s*học|tên\s*trường)$/iu.test(rawSchool) ? rawSchool : '';
   const team = String(e?.teacherTeam || '').trim();
   const variantCode = String(e?.variantCode || e?.examCode || '').trim();
   const wf = String(e?.workflowStatus || '').trim().toLowerCase();
   const boxLabel = variantCode
     ? (/^mã\s*đề/iu.test(variantCode) ? variantCode : `Mã đề ${variantCode}`)
-    : (e?.layout?.officialLabel
+    : (l.officialLabel
       || (e?.sample ? 'Đề tham khảo' : (wf === 'approved' || wf === 'printed' || e?.approvalStatus === 'approved') ? 'Đề chính thức' : 'Đề tham khảo'));
 
   const period = String(e?.examPeriod || '').trim();
@@ -295,11 +318,27 @@ function buildHeaderHTML(e, teacher) {
   const grade = String(e?.grade || '').trim();
   const subjectLine = grade ? `Môn: ${subject} – Lớp ${grade}` : `Môn: ${subject}`;
   const minutes = Number(e?.minutes) || 45;
+  const showAdminHeader = explicitOfficial === false
+    ? false
+    : (explicitOfficial === true || isSchoolPreset || Boolean(dept || variantCode || team || period || rawYear));
+
+  if (!showAdminHeader) {
+    return `<header class="print-exam-header is-compact">
+  <div class="print-header-right">
+    <h1 class="print-exam-title">${esc(mainTitle)}</h1>
+    ${yearLine ? `<div class="print-year-line">${esc(yearLine)}</div>` : ''}
+    <div class="print-subject-line">${esc(subjectLine)}</div>
+    <div class="print-time-line">Thời gian làm bài: ${esc(String(minutes))} phút</div>
+    ${variantCode ? `<div class="print-official-box">${esc(boxLabel)}</div>` : ''}
+    ${teacher ? '<div class="print-role-badge">BẢN GIÁO VIÊN — ĐÁP ÁN &amp; HƯỚNG DẪN CHẤM</div>' : ''}
+  </div>
+</header>`;
+  }
 
   return `<header class="print-exam-header">
   <div class="print-header-left">
     ${dept ? `<div class="print-org-line">${esc(dept.toLocaleUpperCase('vi-VN'))}</div>` : ''}
-    <div class="print-school-line">${esc(school.toLocaleUpperCase('vi-VN'))}</div>
+    <div class="print-school-line">${esc((school || 'TRƯỜNG THPT').toLocaleUpperCase('vi-VN'))}</div>
     ${team ? `<div class="print-team-line">${esc(team.toLocaleUpperCase('vi-VN'))}</div>` : ''}
     <div class="print-official-box">${esc(boxLabel)}</div>
   </div>
@@ -313,10 +352,117 @@ function buildHeaderHTML(e, teacher) {
 </header>`;
 }
 
-export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = '', katexCss = '' } = {}) {
+function readExportDialogPrintOverrides() {
+  if (typeof document === 'undefined') return null;
+  const dlg = document.querySelector('#dialog[open]');
+  if (!dlg) return null;
+  const presetSel = dlg.querySelector('#export-exam-preset');
+  const officialEl = dlg.querySelector('#export-official-header');
+  const solModeEl = dlg.querySelector('#export-solution-mode');
+  if (!presetSel && !officialEl && !solModeEl) return null;
+
+  const examPatch = {};
+  const layoutPatch = {};
+  if (presetSel?.value) layoutPatch.examPreset = normalizeExamPresetKey(presetSel.value);
+  if (officialEl) layoutPatch.officialHeader = Boolean(officialEl.checked);
+  if (solModeEl?.value) layoutPatch.solutionMode = solModeEl.value;
+
+  const strInputs = [
+    ['#export-header-department', 'department'],
+    ['#export-header-school', 'school'],
+    ['#export-header-team', 'teacherTeam'],
+    ['#export-exam-period', 'examPeriod'],
+    ['#export-academic-year', 'academicYear'],
+    ['#export-class-label', 'classLabel'],
+  ];
+  for (const [sel, key] of strInputs) {
+    const el = dlg.querySelector(sel);
+    if (el) examPatch[key] = String(el.value || '').trim();
+  }
+  const codeEl = dlg.querySelector('#export-exam-code');
+  if (codeEl) {
+    const codeVal = String(codeEl.value || '').trim();
+    examPatch.variantCode = codeVal;
+    examPatch.examCode = codeVal;
+  }
+  const boolInputs = [
+    ['#export-show-score-box', 'showScoreBox'],
+    ['#export-write-on-paper', 'writeOnPaper'],
+    ['#export-teacher-clean-rubric', 'teacherCleanRubric'],
+    ['#export-show-signature', 'showSignatureBlock'],
+    ['#export-show-page-numbers', 'showPageNumbers'],
+  ];
+  for (const [sel, key] of boolInputs) {
+    const el = dlg.querySelector(sel);
+    if (el) layoutPatch[key] = Boolean(el.checked);
+  }
+  const partGroupingEl = dlg.querySelector('#export-part-grouping');
+  if (partGroupingEl) layoutPatch.partGrouping = partGroupingEl.checked ? 'auto' : 'none';
+  return { examPatch, layoutPatch };
+}
+
+function applyPrintOptionsToExam(rawExam, options = {}) {
   const sourceExam = clone({ ...(rawExam || {}), undo: [], redo: [], history: [], chat: [], docs: [] });
-  const e = teacher ? sourceExam : redactExamForStudent(sourceExam);
+  sourceExam.layout = { ...(sourceExam.layout && typeof sourceExam.layout === 'object' ? sourceExam.layout : {}) };
+
+  const hc = options?.headerConfig && typeof options.headerConfig === 'object' ? options.headerConfig : null;
+  if (hc) {
+    for (const key of ['department', 'school', 'teacherTeam', 'examPeriod', 'academicYear', 'classLabel']) {
+      if (key in hc) sourceExam[key] = String(hc[key] || '').trim();
+    }
+    if ('variantCode' in hc) {
+      const vc = String(hc.variantCode || '').trim();
+      if (vc || !sourceExam.variantCode) {
+        sourceExam.variantCode = vc;
+        sourceExam.examCode = vc;
+      }
+    }
+    for (const lKey of ['examPreset', 'officialHeader', 'showScoreBox', 'writeOnPaper', 'partGrouping', 'partNumbering', 'teacherCleanRubric', 'showSignatureBlock', 'showPageNumbers', 'solutionMode']) {
+      if (lKey in hc && hc[lKey] !== undefined) sourceExam.layout[lKey] = hc[lKey];
+    }
+  }
+  if (options?.layout && typeof options.layout === 'object') {
+    Object.assign(sourceExam.layout, clone(options.layout));
+  }
+  if (typeof options?.examPreset === 'string' && options.examPreset.trim()) {
+    sourceExam.layout.examPreset = normalizeExamPresetKey(options.examPreset);
+  }
+  if (typeof options?.officialHeader === 'boolean') {
+    sourceExam.layout.officialHeader = options.officialHeader;
+  }
+  if (typeof options?.solutionMode === 'string' && ['short', 'steps', 'both'].includes(options.solutionMode.trim().toLowerCase())) {
+    sourceExam.layout.solutionMode = options.solutionMode.trim().toLowerCase();
+  }
+  if (typeof options?.classLabel === 'string') {
+    sourceExam.classLabel = options.classLabel.trim();
+  }
+  return sourceExam;
+}
+
+function enforceStudentPrintRedaction(exam) {
+  const redacted = redactExamForStudent(exam);
+  for (const key of ['aiNotes', 'notes', 'comments', 'comment', 'teacherNote', 'reviewNotes', 'graderNote', 'draftWarnings', 'markingGuidance', 'independentCheck', 'answerKey']) {
+    delete redacted[key];
+  }
+  if (Array.isArray(redacted.questions)) {
+    for (const q of redacted.questions) {
+      if (!q || typeof q !== 'object') continue;
+      q.answer = null;
+      q.answerKnown = false;
+      for (const k of ['answerText', 'truthValues', 'explanation', 'explanationDoc', 'rubric', 'rubricDoc', 'solution', 'solutionDoc', 'solutionSteps', 'solutionStepsDoc', 'solutionBasis', 'independentCheck', 'variantOptionNote', 'aiNotes', 'aiDraft', 'aiSummary', 'solutionSummary', 'notes', 'comments', 'comment', 'teacherNote', 'reviewNotes', 'graderNote', 'gradingNotes', 'teacherComment', 'draftWarnings', 'markingGuidance', 'check', 'approval', 'verification', 'evidence', 'answerKey', 'answerOriginal', 'answerReview']) {
+        delete q[k];
+      }
+    }
+  }
+  return redacted;
+}
+
+export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = '', katexCss = '', layout = null, headerConfig = null, officialHeader = null, solutionMode = null, examPreset = null, classLabel = null } = {}) {
+  const sourceExam = applyPrintOptionsToExam(rawExam, { layout, headerConfig, officialHeader, solutionMode, examPreset, classLabel });
+  const e = teacher ? sourceExam : enforceStudentPrintRedaction(sourceExam);
   const l = e.layout || {};
+  const presetKey = normalizeExamPresetKey(l.examPreset || e.examPreset);
+  const isSchoolPreset = presetKey !== 'classic';
   const pageSize = ['A4', 'A5', 'Letter', 'Legal'].includes(l.paperSize) ? l.paperSize : 'A4';
   const orient = l.orientation === 'landscape' ? ' landscape' : '';
   const sizeMm = { A4: [210, 297], A5: [148, 210], Letter: [215.9, 279.4], Legal: [215.9, 355.6] }[pageSize];
@@ -346,7 +492,7 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
     essay: 'Tự luận',
   };
   const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-  const perPartNum = l.partNumbering === 'per_part';
+  const perPartNum = l.partNumbering === 'per_part' || (!l.partNumbering && isSchoolPreset && l.partGrouping !== 'none');
   let prevPartType = null;
   let partIdx = 0;
   let localInPart = 0;
@@ -409,10 +555,16 @@ export function buildPrintableExamHTML(rawExam, { teacher = false, baseHref = ''
       optionsHTML = `<div class="print-options print-cols-${cols}">${items}</div>`;
     }
 
-    const teacherHTML = teacher ? renderTeacherAnswerForPrint(q) : '';
+    const writeLinesHTML = (!teacher && l.writeOnPaper && (qType === 'essay' || qType === 'short'))
+      ? (qType === 'short'
+        ? '<p class="print-short-line">Trả lời: ……………………………………………………………………</p>'
+        : '<div class="print-essay-lines" aria-hidden="true"><span></span><span></span><span></span><span></span></div>')
+      : '';
+
+    const teacherHTML = teacher ? renderTeacherAnswerForPrint(q, l) : '';
     const longQuestion = (plainStem.length + printOptions(q).join(' ').length + (teacher ? String(q.explanation || '').length + (q.solutionSteps || []).join(' ').length : 0)) > 1600;
     const pageBreakAttr = ` class="print-q${longQuestion ? ' is-long' : ''}${q?.pageBreak && i > 0 ? ' is-page-break' : ''}"`;
-    return `${partHeadingHTML}${passageHTML}<section${pageBreakAttr}>${stemBlockHTML}${assetsHTML}${optionsHTML}${teacherHTML}</section>`;
+    return `${partHeadingHTML}${passageHTML}<section${pageBreakAttr}>${stemBlockHTML}${assetsHTML}${optionsHTML}${writeLinesHTML}${teacherHTML}</section>`;
   }).join('');
 
   const instructionsRaw = String(e.instructions || '').trim();
@@ -449,6 +601,7 @@ body { font: ${fontPt}pt/${lh} "${fontFam}", "Times New Roman", Times, serif; wi
 @media print { html { background: #fff; } body { width: auto; min-height: 0; max-width: none; padding: ${pageMargin}; margin: 0; box-shadow: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; } }
 p { orphans: 3; widows: 3; }
 .print-exam-header { display: grid; grid-template-columns: minmax(0,42fr) minmax(0,58fr); column-gap: 10pt; align-items: start; text-align: center; margin-bottom: 10pt; line-height: 1.38; }
+.print-exam-header.is-compact { grid-template-columns: 1fr; }
 .print-org-line, .print-school-line, .print-team-line { font-weight: 700; font-size: 11pt; text-transform: uppercase; }
 .print-official-box { display: inline-block; border: 1px solid #000000; padding: 1.5pt 10pt; margin-top: 4pt; font-weight: 700; font-size: 10.5pt; }
 .print-exam-title { margin: 0 0 2pt; font-size: 12.5pt; font-weight: 700; text-transform: uppercase; line-height: 1.32; }
@@ -493,6 +646,11 @@ p { orphans: 3; widows: 3; }
 .rich-doc-figure .rich-doc-viewport.is-cropped img { max-width: none; max-height: none; }
 .print-formula { margin: 4pt 0; text-align: center; }
 .print-teacher-box { margin: 4pt 0 6pt; padding: 4pt 8pt; border-left: 2pt solid #222222; font-size: 0.96em; }
+.print-teacher-note { margin-bottom: 2pt; font-size: 0.92em; color: #333333; }
+.print-independent-box { margin-top: 4pt; padding: 3pt 6pt; border: 1px solid #888888; font-size: 0.94em; }
+.print-short-line { margin: 4pt 0 2pt; font-style: italic; }
+.print-essay-lines { display: flex; flex-direction: column; gap: 14pt; margin: 8pt 0 4pt; }
+.print-essay-lines span { display: block; border-bottom: 1px dotted #444444; height: 1px; }
 .print-teacher-expl p { margin: 2pt 0; }
 .print-teacher-steps { list-style: none; margin: 6pt 0; padding: 0; }
 .print-teacher-steps li { margin: 1.5pt 0; }
@@ -559,11 +717,29 @@ export function fitPrintOptions(doc) {
   }
 }
 
-async function prepareAndPrint(exam, { teacher = false } = {}) {
+async function prepareAndPrint(exam, options = {}) {
   if (typeof document === 'undefined') return false;
+  const teacher = Boolean(options?.teacher);
   const previousFocus = document.activeElement;
   const katexCss = await loadPrintKatexCss();
-  const html = buildPrintableExamHTML(exam, { teacher, baseHref: location.origin, katexCss });
+  const dialogOverrides = options?.useExportDialogOverrides !== false ? readExportDialogPrintOverrides() : null;
+  let effectiveOptions = options;
+  let effectiveExam = exam;
+  if (dialogOverrides) {
+    effectiveExam = clone(exam || {});
+    Object.assign(effectiveExam, dialogOverrides.examPatch);
+    effectiveExam.layout = {
+      ...(effectiveExam.layout && typeof effectiveExam.layout === 'object' ? effectiveExam.layout : {}),
+      ...dialogOverrides.layoutPatch,
+      ...(options?.layout && typeof options.layout === 'object' ? options.layout : {}),
+    };
+  }
+  const html = buildPrintableExamHTML(effectiveExam, {
+    ...effectiveOptions,
+    teacher,
+    baseHref: location.origin,
+    katexCss,
+  });
   let frame = document.getElementById('exam-print-frame');
   if (!frame) {
     frame = document.createElement('iframe');
@@ -579,6 +755,9 @@ async function prepareAndPrint(exam, { teacher = false } = {}) {
       try {
         const doc = frame.contentDocument;
         if (!doc) throw Error('Không mở được bản in.');
+        if (!teacher) {
+          doc.querySelectorAll('[data-dual-solution-grid], .dual-solution-grid, .q-matrix-bar, .answer-area, .essay-answer, .print-teacher-box, .print-independent-box, .print-rubric-table, .rubric-table, [data-ai-note], .ai-note, .teacher-note, .grader-note').forEach(el => el.remove());
+        }
         await doc.fonts?.ready;
         await Promise.all([...doc.images].map(async image => {
           if (!image.complete) await new Promise((yes, no) => {

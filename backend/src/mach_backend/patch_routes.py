@@ -113,7 +113,7 @@ def build_patch_job_router(
         exam_id: UUID,
         job_id: UUID,
         owner_id: Annotated[str, Depends(authenticated_owner)],
-        after: Annotated[int, Header(alias="Last-Event-ID", ge=0, le=2)] = 0,
+        after: Annotated[int, Header(alias="Last-Event-ID", ge=0)] = 0,
     ) -> StreamingResponse:
         try:
             frames = runner.stream_events(owner_id, exam_id, job_id, after=after)

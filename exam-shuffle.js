@@ -525,11 +525,15 @@ const OPTION_COMPOSITE_PATTERNS = [
     label: 'Phương án tham chiếu chữ cái (VD: "Cả A và B…")',
   },
   {
-    re: /(?:tất\s+cả|mọi)\s+(?:các\s+)?(?:đáp\s+án|phương\s+án|lựa\s+chọn|ý|câu|nhận\s+định)?\s*(?:trên|sau|dưới|đều\s+(?:đúng|sai)|là\s+(?:đúng|sai))/iu,
+    re: /(?:tất\s+cả|mọi)\s+(?:các\s+)?(?:đáp\s+án|phương\s+án|lựa\s+chọn|nhận\s+định)(?:\s+(?:trên|sau|dưới|đều\s+(?:đúng|sai)|là\s+(?:đúng|sai)))?/iu,
+    label: 'Phương án "Tất cả các phương án / đều đúng"',
+  },
+  {
+    re: /(?:tất\s+cả|mọi)\s+(?:các\s+)?(?:ý|câu)?\s*(?:trên|sau|dưới|đều\s+(?:đúng|sai)|là\s+(?:đúng|sai))/iu,
     label: 'Phương án "Tất cả đều đúng/sai"',
   },
   {
-    re: /(?:không\s+có|không\s+phải)\s+(?:đáp\s+án|phương\s+án|lựa\s+chọn|ý|câu)\s*(?:nào)?\s*(?:trên|dưới|đúng|phù\s+hợp)/iu,
+    re: /(?:không\s+có|không\s+phải)\s+(?:đáp\s+án|phương\s+án|lựa\s+chọn|ý|câu)\s*(?:nào)?\s*(?:ở\s+)?(?:trên|dưới|đúng|chính\s+xác|phù\s+hợp)/iu,
     label: 'Phương án "Không có phương án nào đúng"',
   },
   {
@@ -904,9 +908,176 @@ export function describeMappingPermutation(mapping) {
 }
 
 /**
+ * Remap a single MCQ answer representation (0-based int, digit string, option letter,
+ * multi-select array, or letter list string) according to `oldToNew`.
+ *
+ * @param {any} val
+ * @param {number[]} oldToNew
+ * @param {readonly string[]} labelSet
+ */
+function remapMcqCheckValue(val, oldToNew, labelSet) {
+  const size = oldToNew.length;
+  if (val === null || val === undefined) return val;
+  if (Number.isInteger(val)) {
+    return val >= 0 && val < size ? oldToNew[val] : val;
+  }
+  if (Array.isArray(val)) {
+    const mapped = val.map(item => remapMcqCheckValue(item, oldToNew, labelSet));
+    if (mapped.every(x => Number.isInteger(x))) return mapped.slice().sort((a, b) => a - b);
+    if (mapped.every(x => typeof x === 'string' && /^[A-Fa-f]$/.test(x))) {
+      return mapped.slice().sort((a, b) => a.toUpperCase().localeCompare(b.toUpperCase()));
+    }
+    return mapped;
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return val;
+    if (/^\d+$/.test(trimmed)) {
+      const idx = Number(trimmed);
+      return Number.isInteger(idx) && idx >= 0 && idx < size ? String(oldToNew[idx]) : val;
+    }
+    const singleMatch = trimmed.match(/^([A-Fa-f])([.)]?)$/);
+    if (singleMatch) {
+      const ch = singleMatch[1];
+      const oldIdx = ch.toUpperCase().charCodeAt(0) - 65;
+      if (oldIdx >= 0 && oldIdx < size) {
+        const mappedLetter = labelSet[oldToNew[oldIdx]] || OPTION_LABELS[oldToNew[oldIdx]];
+        const formatted = ch === ch.toLowerCase() ? mappedLetter.toLowerCase() : mappedLetter.toUpperCase();
+        return `${formatted}${singleMatch[2]}`;
+      }
+      return val;
+    }
+    if (/[,;/+&]|\bvà\b/iu.test(trimmed)) {
+      const tokens = trimmed.split(/[\s,;/+&]+|\bvà\b/iu).filter(Boolean);
+      const allLetters = tokens.length > 1 && tokens.every(tok => {
+        if (!/^[A-Fa-f]$/.test(tok)) return false;
+        const oldIdx = tok.toUpperCase().charCodeAt(0) - 65;
+        return oldIdx >= 0 && oldIdx < size;
+      });
+      if (allLetters) {
+        return tokens
+          .map(tok => labelSet[oldToNew[tok.toUpperCase().charCodeAt(0) - 65]])
+          .sort()
+          .join(', ');
+      }
+    }
+  }
+  return val;
+}
+
+/**
+ * Remap `independentCheck` fields (`answer`, `answerIndex`, `correctAnswer`, `optionVerdicts`)
+ * consistently with option/statement shuffle permutation `order` (`order[newIdx] = oldIdx`).
+ *
+ * @param {any} rawCheck
+ * @param {number[]} order
+ * @param {'mcq'|'truefalse'} qType
+ * @param {readonly string[]} labelSet
+ */
+function remapIndependentCheck(rawCheck, order, qType, labelSet) {
+  if (!rawCheck || typeof rawCheck !== 'object') return rawCheck;
+  const size = order.length;
+  const oldToNew = new Array(size);
+  order.forEach((oldIdx, newIdx) => {
+    oldToNew[oldIdx] = newIdx;
+  });
+
+  const nextCheck = clone(rawCheck);
+
+  if (qType === 'truefalse') {
+    for (const key of ['answer', 'correctAnswer']) {
+      if (Array.isArray(nextCheck[key]) && nextCheck[key].length) {
+        nextCheck[key] = order.map(oldIdx => (oldIdx < nextCheck[key].length ? nextCheck[key][oldIdx] : null));
+      }
+    }
+  } else {
+    for (const key of ['answer', 'answerIndex', 'correctAnswer']) {
+      if (Object.hasOwn(nextCheck, key) && nextCheck[key] !== null && nextCheck[key] !== undefined) {
+        nextCheck[key] = remapMcqCheckValue(nextCheck[key], oldToNew, labelSet);
+      }
+    }
+  }
+
+  const verdicts = nextCheck.optionVerdicts;
+  if (Array.isArray(verdicts) && verdicts.length) {
+    const moved = new Array(Math.max(size, verdicts.length)).fill(null);
+    verdicts.forEach((entry, arrIdx) => {
+      let oldIdx = arrIdx;
+      let item = entry;
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        item = clone(item);
+        for (const lblKey of ['option', 'label']) {
+          const rawLbl = typeof item[lblKey] === 'string' ? item[lblKey].trim() : '';
+          const m = rawLbl.match(/^([A-Fa-f])([.)]?)$/);
+          if (m) {
+            const parsedOld = m[1].toUpperCase().charCodeAt(0) - 65;
+            if (parsedOld >= 0 && parsedOld < size) {
+              oldIdx = parsedOld;
+              break;
+            }
+          }
+        }
+        if (oldIdx >= 0 && oldIdx < size) {
+          const newIdx = oldToNew[oldIdx];
+          for (const lblKey of ['option', 'label']) {
+            const rawLbl = typeof item[lblKey] === 'string' ? item[lblKey].trim() : '';
+            const m = rawLbl.match(/^([A-Fa-f])([.)]?)$/);
+            if (m) {
+              const target = labelSet[newIdx] || OPTION_LABELS[newIdx];
+              const isLower = m[1] === m[1].toLowerCase();
+              item[lblKey] = `${isLower ? target.toLowerCase() : target.toUpperCase()}${m[2]}`;
+            }
+          }
+          moved[newIdx] = item;
+        } else {
+          moved[arrIdx] = item;
+        }
+      } else if (oldIdx >= 0 && oldIdx < size) {
+        moved[oldToNew[oldIdx]] = item;
+      } else {
+        moved[arrIdx] = item;
+      }
+    });
+    nextCheck.optionVerdicts = verdicts.length <= size ? moved.slice(0, size) : moved;
+  } else if (verdicts && typeof verdicts === 'object' && !Array.isArray(verdicts)) {
+    const remappedObj = {};
+    const extras = [];
+    for (const [k, v] of Object.entries(verdicts)) {
+      const trimmedKey = String(k).trim();
+      const letterMatch = trimmedKey.match(/^([A-Fa-f])([.)]?)$/);
+      if (letterMatch) {
+        const ch = letterMatch[1];
+        const oldIdx = ch.toUpperCase().charCodeAt(0) - 65;
+        if (oldIdx >= 0 && oldIdx < size) {
+          const newIdx = oldToNew[oldIdx];
+          const target = labelSet[newIdx] || OPTION_LABELS[newIdx];
+          const formatted = ch === ch.toLowerCase() ? target.toLowerCase() : target.toUpperCase();
+          remappedObj[`${formatted}${letterMatch[2]}`] = clone(v);
+          continue;
+        }
+      } else if (/^\d+$/.test(trimmedKey)) {
+        const oldIdx = Number(trimmedKey);
+        if (Number.isInteger(oldIdx) && oldIdx >= 0 && oldIdx < size) {
+          remappedObj[String(oldToNew[oldIdx])] = clone(v);
+          continue;
+        }
+      }
+      extras.push([k, clone(v)]);
+    }
+    const orderedObj = {};
+    const keyOrder = Object.keys(remappedObj).sort((a, b) => a.toUpperCase().localeCompare(b.toUpperCase()));
+    for (const k of keyOrder) orderedObj[k] = remappedObj[k];
+    for (const [k, v] of extras) orderedObj[k] = v;
+    nextCheck.optionVerdicts = orderedObj;
+  }
+
+  return nextCheck;
+}
+
+/**
  * Shuffle options of an MCQ (single or multi-select) or statements a–d of a True/False
  * question using Fisher-Yates without mutating input. Updates answers, truthValues,
- * and optionDocs in lockstep and preserves all metadata.
+ * independentCheck, and optionDocs in lockstep and preserves all metadata.
  *
  * @param {any} question
  * @param {() => number} rng
@@ -914,6 +1085,7 @@ export function describeMappingPermutation(mapping) {
  */
 export function shuffleQuestionOptions(question, rng, opts = {}) {
   const qCopy = clone(question);
+  delete qCopy.variantOptionNote;
   const origAns = formatQuestionAnswer(question);
   const type = normalizeQuestionType(qCopy.type);
   const options = Array.isArray(qCopy.options) ? qCopy.options : [];
@@ -982,6 +1154,9 @@ export function shuffleQuestionOptions(question, rng, opts = {}) {
   if (opts.autoLockPositional !== false) {
     const guard = detectPositionDependentOptions(qCopy);
     if (guard.locked) {
+      qCopy.variantOptionNote = type === 'truefalse'
+        ? 'Giữ nguyên thứ tự các ý a–d vì có lựa chọn phụ thuộc vị trí.'
+        : 'Giữ nguyên thứ tự phương án vì có lựa chọn phụ thuộc vị trí.';
       return {
         question: qCopy,
         optionsShuffled: false,
@@ -1040,6 +1215,10 @@ export function shuffleQuestionOptions(question, rng, opts = {}) {
         qCopy.answer = mapped[0];
       }
     }
+  }
+
+  if (qCopy.independentCheck && typeof qCopy.independentCheck === 'object') {
+    qCopy.independentCheck = remapIndependentCheck(qCopy.independentCheck, order, type, labelSet);
   }
 
   // Build old-letter -> new-letter map (A..F for MCQ, a..f for True/False)

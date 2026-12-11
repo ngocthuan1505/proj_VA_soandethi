@@ -1,5 +1,6 @@
 import {esc,extractApiErrorMessage,formatTeacherError} from './core.js';
 import {validateMath} from './math-content.js';
+import {resolveAuthoritativeExamRevision} from './matrix-synthesis.js';
 import {renderMarkdownKatexHTML} from './reference.js';
 import {readSolutionResponse} from './solution-progress.js';
 
@@ -45,7 +46,7 @@ function getOrInitDraft(exam,question){
   const existingSteps=Array.isArray(question.solutionSteps)&&question.solutionSteps.length?question.solutionSteps:[];
   draft={
    teacherGuidance:'',
-   stepOrderText:existingSteps.join('\n'),
+   stepOrderText:existingSteps.map(s=>typeof s==='string'?s:String(s?.text??s?.content??'')).filter(Boolean).join('\n'),
    proposal:null,
    editedExplanation:'',
    editedStepsText:'',
@@ -254,6 +255,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
   session.abortController=controller;
   try{
    const fingerprint=await fetchLatestFingerprint();
+   const baseRevision=await resolveAuthoritativeExamRevision(exam,c);
    const headers={
     'Content-Type':'application/json',
     Accept:'text/event-stream, application/json',
@@ -262,7 +264,7 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
    if(fingerprint)headers['X-PoC-Config']=fingerprint;
    const body={
     examId:String(exam.id),
-    baseRevision:Math.max(1,Number(exam.revision)||1),
+    baseRevision,
     questionId:String(question.id),
     questionVersion:Math.max(1,Number(question.v)||1),
     consent:true,
@@ -389,7 +391,8 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
    draft.proposal=null;
    draft.conflictText='';
    draft.errorText='';
-   try{await c.reloadWorkspaceState?.();}catch{}
+   const {question}=resolveTargets();
+   try{await c.reloadWorkspaceState?.({focusQuestionId:question?.id||questionId,solutionMode:'steps',clearStaleSolutionBasis:true});}catch{}
    draft.approving=false;
    const dlg=document.getElementById('dialog');
    if(dlg?.open)dlg.close();
@@ -428,6 +431,9 @@ export async function openGuidedSolutionModal(c,questionId,opts={}){
    await c.reloadWorkspaceState?.();
    draft.conflictText='';
    draft.proposal=null;
+   const latestTargets=resolveTargets();
+   const stemEl=document.querySelector('#guided-solution-root .guided-stem-preview');
+   if(stemEl&&latestTargets.question)stemEl.innerHTML=renderMarkdownKatexHTML(latestTargets.question.stem||'');
    syncUiRegions(true);
    c.toast?.('Đã tải lại phiên bản đề mới nhất. Nội dung hướng dẫn bạn đang gõ vẫn được giữ.');
   }catch(err){

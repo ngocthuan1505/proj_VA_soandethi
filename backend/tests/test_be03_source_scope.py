@@ -413,7 +413,7 @@ def test_matrix_approve_auto_mode_keeps_wire_schema_and_distinguishes_catalog_no
     from mach_backend.local_workspace import create_app
 
     exam_id = str(uuid4())
-    teacher_doc_id = str(uuid4())
+    teacher_doc_id = f"exam-src-{uuid4()}"
     base_exam = {
         "id": exam_id,
         "revision": 1,
@@ -488,6 +488,49 @@ def test_matrix_approve_auto_mode_keeps_wire_schema_and_distinguishes_catalog_no
         assert doc_res.status_code == 200, doc_res.text
         doc_body = doc_res.json()
         assert "trang tài liệu thật" in doc_body["sourceNotice"]
+        personal = next(s for s in doc_body["sources"] if s["sourceId"] == teacher_doc_id)
+        request = {
+            "baseRevision": 1,
+            "sourceMode": "provided",
+            "sourceName": "Thư viện cá nhân",
+            "sourceText": "",
+            "sources": [personal],
+        }
+        attached = client.post(f"/api/exams/{exam_id}/matrix/approve", json=request)
+        assert attached.raise_for_status().json()["sources"] == [personal]
+        other = {**personal, "sourceId": f"exam-src-{uuid4()}"}
+        denied = client.post(
+            f"/api/exams/{exam_id}/matrix/approve", json={**request, "sources": [other]}
+        )
+        assert denied.json()["code"] == "source_not_found"
+        snap = client.get("/api/kv?key=state").json()
+        book_id = str(uuid4())
+        book = {
+            "id": book_id,
+            "version": 3,
+            "fullBookIndexed": True,
+            "pages": [
+                {"number": 7, "chunkId": "tb:fixture:p7:c1", "text": "Đoạn đầu trang bảy."},
+                {"number": 7, "chunkId": "tb:fixture:p7:c2", "text": "Đoạn sau trang bảy."},
+            ],
+        }
+        snap["value"]["exams"][0]["docs"].append(book)
+        client.put(
+            "/api/kv",
+            json={"key": "state", "value": snap["value"]},
+            headers={"If-Match": str(snap["revision"])},
+        ).raise_for_status()
+        selection = {
+            "sourceId": book_id,
+            "sourceVersion": 3,
+            "locator": {"kind": "page", "index": 7, "regionId": None},
+        }
+        selected_book = client.post(
+            f"/api/exams/{exam_id}/matrix/approve", json={**request, "sources": [selection]}
+        )
+        assert selected_book.raise_for_status().json()["sources"] == [selection]
+        stored = app.state.store.sources(exam_id)
+        assert len(stored) == 1 and all(p["text"] in stored[0].text for p in book["pages"])
         for item in doc_body["sources"]:
             assert "sourceKind" not in item
             SelectedSource.model_validate(item)

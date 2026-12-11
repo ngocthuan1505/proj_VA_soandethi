@@ -549,6 +549,22 @@ async def inspect_candidate(
         proposal = balance_mcq_answers(
             candidate_proposal(job, arguments, prior_stems=prior_stems), ordinal_start
         )
+        topic, level = format_batch_matrix_labels(job.slots, LEVEL_NAMES)
+        preview = {
+            "previewQuestions": [
+                {
+                    **q.model_dump(
+                        mode="json", include={"stem", "options", "topic", "level", "type"}
+                    ),
+                    "ordinal": i,
+                }
+                for i, q in enumerate(proposal.questions, ordinal_start + 1)
+            ],
+            "matrixTopic": topic,
+            "matrixLevelLabel": level,
+        }
+        emit("candidate_preview", **preview)
+        emit_patch_progress("candidate_preview", **preview)
         emit_patch_progress("blind_check", questionCount=len(proposal.questions))
     except (AIError, ValidationError) as error:
         code = error.code if isinstance(error, AIError) else "invalid_result"

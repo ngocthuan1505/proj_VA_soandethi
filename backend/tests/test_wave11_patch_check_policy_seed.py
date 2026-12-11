@@ -525,7 +525,7 @@ def test_patch_job_runner_stream_events_never_duplicates_progress() -> None:
         frames.append(await asyncio.wait_for(anext(stream), timeout=2.0))
         frames.append(await asyncio.wait_for(anext(stream), timeout=2.0))
         for sub in tuple(run_obj.subscribers):
-            sub.put_nowait(ev1)
+            sub.set()
         runner._record_progress(run_obj, {"phase": "finalizing", "step": 2})
         gate.set()
         async for frame in stream:
@@ -543,7 +543,7 @@ def test_patch_job_runner_stream_events_never_duplicates_progress() -> None:
 
     progress_steps, patch_ids = asyncio.run(run())
     assert progress_steps == [1, 2]
-    assert patch_ids == [1, 2]
+    assert patch_ids == [1, 5]
 
 
 def test_patch_job_runner_submit_raises_job_limit_instead_of_stop_iteration() -> None:

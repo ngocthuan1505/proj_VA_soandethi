@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import shutil
@@ -24,6 +25,31 @@ from mach_backend.omr_sheet import (
 )
 
 ORIGIN = {"Origin": "http://testserver"}
+
+
+def test_long_omr_code_printed_for_manual_matching(tmp_path):
+    code = "A123456789B123456789"
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        for teacher in (True, False):
+            payload = {"exam": _build_40_4_6_exam(), "variantCode": code, "teacher": teacher}
+            meta = (
+                client.post("/api/exports/omr-sheet", json={**payload, "format": "html"})
+                .raise_for_status()
+                .json()
+            )
+            html = client.get(meta["downloadUrl"]).raise_for_status().text
+            assert code in html and "Đối chiếu mã in ở đầu phiếu." in html
+            if chrome_path():
+                pdf = (
+                    client.post("/api/exports/omr-sheet", json={**payload, "format": "pdf"})
+                    .raise_for_status()
+                    .json()
+                )
+                reader = PdfReader(
+                    io.BytesIO(client.get(pdf["downloadUrl"]).raise_for_status().content)
+                )
+                assert len(reader.pages) == 1
+                assert code in reader.pages[0].extract_text()
 
 
 def _find_pdftoppm() -> str | None:

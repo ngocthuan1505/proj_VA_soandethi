@@ -350,7 +350,7 @@ class OmrSheetRequest(BaseModel):
 
     exam: dict[str, Any]
     teacher: bool = False
-    variantCode: str = Field(default="101", max_length=12)
+    variantCode: str = Field(default="101", max_length=20)
     format: Literal["html", "pdf"] = "html"
     variant: dict[str, Any] | None = None
 
@@ -835,11 +835,6 @@ def render_omr_sheet_html(
     ]
     meta_line = " · ".join(meta_parts)
 
-    variant_digits_raw = [ch for ch in resolved_code if ch.isdigit()][-3:]
-    while len(variant_digits_raw) < 3:
-        variant_digits_raw.insert(0, "0")
-    variant_grid_digits = variant_digits_raw if teacher else ["", "", ""]
-
     badge_html = (
         '<div class="omr-badge-slot">'
         '<span class="teacher-badge">Bản đáp án giáo viên · Đã tô sẵn đáp án đúng</span>'
@@ -849,7 +844,14 @@ def render_omr_sheet_html(
     )
 
     sbd_grid = _render_digit_grid("Số báo danh", 6, filled_digits=None)
-    code_grid = _render_digit_grid("Mã đề thi", 3, filled_digits=variant_grid_digits)
+    if re.fullmatch(r"[0-9]{1,3}", resolved_code):
+        digits = list(resolved_code.zfill(3)) if teacher else ["", "", ""]
+        code_grid = _render_digit_grid("Mã đề thi", 3, filled_digits=digits)
+    else:
+        code_grid = (
+            '<div class="digit-grid-box"><h3>Mã đề thi</h3>'
+            "<p>Đối chiếu mã in ở đầu phiếu.</p></div>"
+        )
 
     part1_html = _render_part1_mcq(mcq, teacher=teacher, track_labels=track_labels)
     part2_html = _render_part2_truefalse(truefalse, teacher=teacher, track_labels=track_labels)

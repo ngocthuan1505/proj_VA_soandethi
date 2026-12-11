@@ -505,12 +505,12 @@ def test_auto_create_collect_sources_and_local_single_turn_consent(tmp_path):
     # 3. body.sources đã có dữ liệu -> không tự chèn thêm trang/tài liệu khác từ exam.docs
     body_custom = AutoCreateRequest(
         prompt="Soạn đề",
-        sources=[{"docId": doc_a, "docName": "Tai_lieu_A.pdf", "page": 1, "text": "CHI_TRANG_1"}],
+        sources=[{"docId": doc_a, "docName": "Tai_lieu_A.pdf", "page": 1, "text": "TRANG_1"}],
     )
     frags_custom = _collect_sources_for_request(body_custom, exam, db=conn)
     assert len(frags_custom) == 1
     assert frags_custom[0]["page"] == 1
-    assert frags_custom[0]["text"] == "CHI_TRANG_1"
+    assert frags_custom[0]["text"] == "TRANG_1"
 
     # 4. body.sources chứa nguồn bị thu hồi -> bị chặn 403
     with pytest.raises(AIError) as exc_rev:

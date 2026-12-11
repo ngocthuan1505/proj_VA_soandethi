@@ -412,6 +412,30 @@ def test_w1_strict_teacher_only_rejects_missing_non_teacher_and_uncited_without_
         ),
     )
 
+    with TestClient(
+        create_app(tmp_path / "source-validation", agent_call=uncited_ai),
+        headers={"Origin": "http://testserver"},
+    ) as client:
+        client.app.state.store.put("state", store.get("state")["value"])
+        for version, expected in ((1, "invalid_source"), (2, "stale_snapshot")):
+            invalid = client.post(
+                f"/api/exams/{exam_id}/agent/auto-create",
+                json={
+                    "prompt": "Soạn đề Toán 12 về đạo hàm",
+                    "expectedRevision": 2,
+                    "sources": [
+                        {
+                            "docId": teacher_doc_id,
+                            "page": 1,
+                            "version": version,
+                            "text": "Nội dung không nằm trong trang đã lưu.",
+                        }
+                    ],
+                    "consentGiven": True,
+                },
+            )
+            assert invalid.json()["code"] == expected
+
     with TestClient(auto_app) as client:
         # 1. Chỉ có nguồn SGK/catalog khi strictTeacherOnly=True -> HTTP 400 missing_source
         no_teacher = client.post(

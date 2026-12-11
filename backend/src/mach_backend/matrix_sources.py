@@ -4,12 +4,13 @@ import sqlite3
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
-from uuid import UUID
 
 from mach_backend.ai_contract import AIError, Locator
 from mach_backend.ai_sources import (
     is_teacher_owned_source,
     rank_source_fragments,
+    source_id_adapter,
+    workspace_document_pages,
     workspace_page_sources,
 )
 from mach_backend.hybrid_retrieval import normalize_vi_search
@@ -144,7 +145,7 @@ def automatic_matrix_sources(exam, owner_id, db):
         allowed_pages = _allowed_matrix_doc_pages(doc, doc_id, raw_pages_map)
         if allowed_pages is not None and not allowed_pages:
             continue
-        for page in doc.get("pages") or [{"number": 1, "text": doc.get("text", "")}]:
+        for page in workspace_document_pages(doc):
             page_num = page.get("number")
             if allowed_pages is not None and (
                 not isinstance(page_num, int)
@@ -155,7 +156,10 @@ def automatic_matrix_sources(exam, owner_id, db):
             if page.get("needsOCR") or page.get("needsReview") or page.get("uncertain"):
                 continue
             try:
-                key = (UUID(doc["id"]), Locator(kind="page", index=page["number"]))
+                key = (
+                    source_id_adapter.validate_python(doc["id"]),
+                    Locator(kind="page", index=page["number"]),
+                )
                 resolved = workspace_page_sources(
                     {"docs": [doc]}, owner_id, (key,), db, teacher_files_only=strict
                 )

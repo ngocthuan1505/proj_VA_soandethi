@@ -74,3 +74,152 @@ html[data-theme="dark"] .server-ai-flow span {background:var(--bg-subtle);color:
 html[data-theme="dark"] .server-ai-facts>div {border-color:var(--border-strong);}
 html[data-theme="dark"] .server-ai-result[data-error=true] {color:var(--danger);}
 html[data-theme="dark"] .server-ai-result[data-error=false] {color:var(--ok);}
+
+/* Trang chủ (Dark mode) */
+html[data-theme="dark"] .home-view .home-recent-section .home-section-head > button.home-view-all-btn {
+  background:#1d64c8;
+  border-color:#2c78e4;
+  color:#ffffff;
+  box-shadow:none;
+}
+html[data-theme="dark"] .home-view .home-recent-section .home-section-head > button.home-view-all-btn:hover:not(:disabled) {
+  background:#1652a8;
+  border-color:#4d9cff;
+  color:#ffffff;
+}
+html[data-theme="dark"] .home-view :is(.home-recent-section,.home-bento-row) .home-section-head h2 {
+  color:var(--ink-strong);
+}
+html[data-theme="dark"] .home-view :is(.home-recent-section,.home-bento-row) .home-section-head p,
+html[data-theme="dark"] .home-view .home-subj-number,
+html[data-theme="dark"] .home-view .home-sample-eyebrow,
+html[data-theme="dark"] .home-view .home-subject-tools button {
+  color:var(--ink-muted);
+}
+html[data-theme="dark"] .home-view .home-subject-tools button:hover:not(:disabled) {
+  color:var(--brand);
+}
+html[data-theme="dark"] .home-view .home-workshop-card {
+  background:var(--bg-surface);
+  border:1px solid var(--border-strong);
+  color:var(--ink);
+}
+html[data-theme="dark"] .home-view .home-subj-btn {
+  color:var(--ink);
+  border-bottom-color:var(--line);
+}
+html[data-theme="dark"] .home-view .home-subj-btn:hover {
+  background:var(--brand-soft);
+  color:var(--ink-strong);
+}
+html[data-theme="dark"] .home-view .home-sample-link {
+  color:var(--brand);
+}
+
+/* Variant Studio — bảng đáp án, ô tùy chỉnh & thông báo trong Dark mode (giữ nguyên trang giấy .vs-paper) */
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-answer-sheet {
+  background:var(--bg-surface);
+  border-color:var(--border-strong);
+  color:var(--ink);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-answer-sheet-head h3 {
+  color:var(--ink-strong);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-key-table thead th {
+  background:var(--bg-subtle);
+  color:var(--ink-strong);
+  border-color:var(--border-strong);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-key-table tbody th {
+  background:var(--bg-elevated);
+  color:var(--ink-strong);
+  border-color:var(--border-strong);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-key-table tbody td {
+  background:var(--bg-surface);
+  color:var(--ink);
+  border-color:var(--border);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-key-table tbody tr:hover td {
+  background:var(--bg-hover);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-key-table td.is-customized-cell,
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-answer-sheet .vs-key-table td.is-customized-cell {
+  background:#2f2618;
+  color:#fef3c7;
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-key-table tbody tr:hover td.is-customized-cell {
+  background:#3b2f1d;
+  color:#fef3c7;
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-single-key-tile {
+  background:var(--bg-elevated);
+  border-color:var(--border-strong);
+  color:var(--ink);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-single-key-tile strong {
+  color:var(--ink-strong);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-single-key-tile.is-customized {
+  background:#2f2618;
+  border-color:var(--warn-border);
+  color:#fef3c7;
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-key-table td.is-customized-cell .vs-key-orig,
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-single-key-tile.is-customized .vs-key-orig {
+  color:#fde68a;
+}
+html[data-theme="dark"] dialog.variant-studio-dialog :is(.vs-key-orig,.vs-answer-sheet-meta,.vs-lock-meta-text,.vs-code-chip-label) {
+  color:var(--ink-muted);
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-notice-warn,
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-override-summary {
+  background:#2a2112;
+  border-color:var(--warn-border);
+  color:#fef3c7;
+}
+html[data-theme="dark"] dialog.variant-studio-dialog :is(.vs-notice-warn p,.vs-override-summary p,.vs-override-summary strong) {
+  color:#fde68a;
+}
+html[data-theme="dark"] dialog.variant-studio-dialog .vs-inline-error {
+  color:#fecaca;
+}
+html[data-theme="dark"] body dialog#variant-studio-dialog.variant-studio-dialog .vs-btn:is(.is-soft,.is-brand),
+html[data-theme="dark"] body dialog#variant-studio-dialog.variant-studio-dialog .vs-lock-auto-note {
+  background:#172a46;
+  border-color:var(--brand-border);
+  color:var(--brand-deep);
+}
+html[data-theme="dark"] body dialog#variant-studio-dialog.variant-studio-dialog .vs-btn:is(.is-soft,.is-brand):hover:not(:disabled) {
+  background:#185299;
+  border-color:#3b82f6;
+  color:#ffffff;
+}
+
+/* Ma trận & đặc tả, Xuất đề, Popover nguồn trong Dark mode */
+html[data-theme="dark"] .tm-page :is(.tm-requirement-empty,.tm-muted,.tm-specs-count>small) {
+  color:var(--ink-muted);
+}
+html[data-theme="dark"] .tm-page .tm-ratio-error {
+  color:#fca5a5;
+}
+html[data-theme="dark"] dialog#dialog :is(.export-choice-card,.export-preflight-panel,.export-a4-preview-bar) {
+  background:var(--bg-elevated);
+  border-color:var(--border-strong);
+  color:var(--ink);
+}
+html[data-theme="dark"] dialog#dialog .export-school-preset-panel {
+  background:var(--bg-subtle);
+  border-color:var(--border-strong);
+  color:var(--ink);
+}
+html[data-theme="dark"] dialog#dialog .export-omr-panel {
+  background:#15253d;
+  border-color:var(--brand-border);
+  color:var(--ink);
+}
+html[data-theme="dark"] .citation-popover {
+  background:#161e2e;
+  color:var(--ink);
+  border-color:var(--border-strong);
+}

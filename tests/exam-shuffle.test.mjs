@@ -4,8 +4,9 @@ import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import JSZip from 'jszip';
-import { chromium } from 'playwright-core';
+import { dependency, chromePath } from '../runtime.mjs';
+const JSZip = await dependency('jszip');
+const { chromium } = await dependency('playwright-core');
 
 import {
   generateVariantCodes,
@@ -28,7 +29,6 @@ import {
   fisherYatesShuffle,
   createSeededRng,
 } from '../exam-shuffle.js';
-import { chromePath } from '../runtime.mjs';
 import { startWorkspaceServer } from './qa-workspace-server.mjs';
 
 function makeRichSampleExam() {
@@ -865,4 +865,98 @@ test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng 
     await browser?.close().catch(() => {});
     stop();
   }
+});
+
+test('exam-shuffle: ánh xạ lại independentCheck khi đảo MCQ/Đúng-Sai và gắn variantOptionNote khi khóa phương án phụ thuộc vị trí', () => {
+  const exam = {
+    id: 'exam-ind-check',
+    title: 'Kiểm tra independentCheck và variantOptionNote',
+    subject: 'Toán',
+    grade: '12',
+    minutes: 45,
+    questions: [
+      {
+        id: 'q-mcq-ind',
+        type: 'mcq',
+        stem: 'Tìm nghiệm dương của $x^2 - 9 = 0$.',
+        options: ['x = 3', 'x = -3', 'x = 9', 'x = 0'],
+        answer: 0,
+        answerKnown: true,
+        points: 1,
+        topic: 'Đại số',
+        level: 0,
+        independentCheck: {
+          answer: 'A',
+          answerIndex: 0,
+          correctAnswer: 'A',
+          optionVerdicts: ['Nhận xét phương án góc A (đúng)', 'B sai', 'C sai', 'D sai'],
+        },
+      },
+      {
+        id: 'q-tf-ind',
+        type: 'truefalse',
+        stem: 'Xét các khẳng định sau về hàm số.',
+        options: ['Ý gốc a', 'Ý gốc b', 'Ý gốc c', 'Ý gốc d'],
+        truthValues: [true, false, true, false],
+        answer: [true, false, true, false],
+        answerKnown: true,
+        points: 1,
+        topic: 'Hàm số',
+        level: 1,
+        independentCheck: {
+          answer: 'a: Đúng, b: Sai, c: Đúng, d: Sai',
+          optionVerdicts: { a: 'Luận điểm a', b: 'Luận điểm b', c: 'Luận điểm c', d: 'Luận điểm d' },
+        },
+      },
+      {
+        id: 'q-pos-lock',
+        type: 'mcq',
+        stem: 'Chọn phát biểu đúng.',
+        options: ['Điều kiện 1 đúng', 'Điều kiện 2 đúng', 'Cả A và B đều đúng', 'Không có phương án nào đúng'],
+        answer: 2,
+        answerKnown: true,
+        points: 1,
+        topic: 'Tổng hợp',
+        level: 2,
+      },
+    ],
+  };
+
+  const res = generateShuffledVariants(exam, {
+    codes: ['101', '102', '103', '104'],
+    seed: 'ind-check-seed-2026',
+    shuffleMcqOptions: true,
+    shuffleTrueFalseStatements: true,
+    shuffleQuestions: false,
+    autoLockPositional: true,
+  });
+
+  assert.equal(res.variants.length, 4);
+  const movedMcqVariant = res.variants.find(v => {
+    const q = v.exam.questions.find(item => item.id === 'q-mcq-ind');
+    return q && q.answer !== 0;
+  });
+  assert.ok(movedMcqVariant, 'Phải có ít nhất một mã đề đảo vị trí đáp án MCQ');
+  const vMcq = movedMcqVariant.exam.questions.find(item => item.id === 'q-mcq-ind');
+  const expectedLetter = ['A', 'B', 'C', 'D'][vMcq.answer];
+  assert.equal(vMcq.options[vMcq.answer], 'x = 3');
+  assert.equal(vMcq.independentCheck.answer, expectedLetter);
+  assert.equal(vMcq.independentCheck.answerIndex, vMcq.answer);
+  assert.equal(vMcq.independentCheck.correctAnswer, expectedLetter);
+  assert.equal(vMcq.independentCheck.optionVerdicts[vMcq.answer], 'Nhận xét phương án góc A (đúng)');
+
+  const movedTfVariant = res.variants.find(v => {
+    const q = v.exam.questions.find(item => item.id === 'q-tf-ind');
+    return q && q.options[0] !== 'Ý gốc a';
+  });
+  assert.ok(movedTfVariant, 'Phải có ít nhất một mã đề đảo vị trí ý Đúng/Sai');
+  const vTf = movedTfVariant.exam.questions.find(item => item.id === 'q-tf-ind');
+  const aNewIdx = vTf.options.indexOf('Ý gốc a');
+  const newLabelForOrigA = ['a', 'b', 'c', 'd'][aNewIdx];
+  assert.equal(vTf.truthValues[aNewIdx], true);
+  assert.equal(vTf.independentCheck.optionVerdicts[newLabelForOrigA], 'Luận điểm a');
+
+  const vLocked = res.variants[0].exam.questions.find(item => item.id === 'q-pos-lock');
+  assert.deepEqual(vLocked.options, exam.questions[2].options);
+  assert.match(vLocked.variantOptionNote || '', /Giữ nguyên thứ tự phương án/i);
 });

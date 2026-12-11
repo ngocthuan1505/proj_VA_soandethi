@@ -260,3 +260,84 @@ test('UI05: cô lập quyền nguồn đề A -> đề B, hỏi quyền trước
  assert.match(composeBMissingLock, /data-action="import-doc"/);
  assert.match(composeBMissingLock, /data-action="continue-without-source-lock"/);
 });
+
+test('UI05: fullBookIndexed 2 đoạn cùng Trang 7 chọn đúng đoạn thứ hai và YCCĐ mục 12 thiếu số trang không bịa Trang 12 hay Trang 1', () => {
+ const fullBookDoc = {
+  id: 'doc-fullbook-p7',
+  name: 'SGK Toán 11 · Toàn tập',
+  version: 2,
+  fullBookIndexed: true,
+  pages: [
+   {number: 7, chunkIndex: 0, text: 'Đoạn mở đầu trang 7 nói về khái niệm góc lượng giác cơ bản.'},
+   {number: 7, chunkIndex: 1, text: 'Đoạn thứ hai trang 7: Công thức cộng cos(a - b) = cos a cos b + sin a sin b.'},
+  ],
+ };
+ const qPage7Chunk2 = {
+  id: 'q-p7-c2',
+  v: 1,
+  source: {
+   docId: fullBookDoc.id,
+   version: 2,
+   page: 7,
+   location: 'Trang 7 · Đoạn 2',
+   quote: 'Công thức cộng cos(a - b) = cos a cos b + sin a sin b.',
+  },
+ };
+ const itemsP7 = questionCitationItems({docs: [fullBookDoc]}, qPage7Chunk2);
+ assert.equal(itemsP7.length, 1);
+ assert.equal(itemsP7[0].page, 7);
+ assert.equal(itemsP7[0].resolutionStatus, 'matched');
+ assert.match(itemsP7[0].bodyHtml, /<mark>Công thức cộng cos\(a - b\) = cos a cos b \+ sin a sin b\.<\/mark>/);
+
+ const qYccd12NoPage = {
+  id: 'q-yccd-12',
+  v: 1,
+  source: {
+   docId: YCCD_DOC.id,
+   version: 1,
+   page: null,
+   catalog: true,
+   catalogKind: 'yccd',
+   chapter: 'Chương 2 · Tam giác',
+   lesson: 'Mục 12 · YCCĐ Định lí côsin',
+   location: 'YCCĐ 12',
+  },
+ };
+ const itemsYccd = questionCitationItems({docs: [YCCD_DOC]}, qYccd12NoPage);
+ assert.equal(itemsYccd.length, 1);
+ assert.equal(itemsYccd[0].locatorKind, 'catalog');
+ assert.ok(!/Trang\s*(1|12)\b|Tr\.\s*(1|12)\b|Bài\s*1\b/i.test(itemsYccd[0].locatorLabel), `Không được bịa số trang giả: ${itemsYccd[0].locatorLabel}`);
+ assert.ok(!/Trang\s*(1|12)\b|Tr\.\s*(1|12)\b|Bài\s*1\b/i.test(itemsYccd[0].pageTag), `Không được bịa số trang giả trong pageTag: ${itemsYccd[0].pageTag}`);
+ assert.match(itemsYccd[0].pageTag, /Chương 2|Mục 12|YCCĐ 12/);
+
+ // YCCĐ có quote hoặc evidence.locator.kind = 'catalog' vẫn phải matched, không báo quote_mismatch giả
+ const qYccdWithQuote = {
+  id: 'q-yccd-12-quote',
+  v: 1,
+  source: {
+   docId: YCCD_DOC.id,
+   version: 1,
+   page: null,
+   catalog: true,
+   catalogKind: 'yccd',
+   chapter: 'Chương 2 · Tam giác',
+   lesson: 'Mục 12 · YCCĐ Định lí côsin',
+   location: 'YCCĐ 12',
+   quote: 'Vận dụng định lí côsin và định lí sin.',
+  },
+  evidence: [{
+   sourceId: YCCD_DOC.id,
+   sourceVersion: 1,
+   catalog: true,
+   locator: {kind: 'catalog', index: 0},
+   location: 'YCCĐ 12',
+   quote: 'Vận dụng định lí côsin và định lí sin.',
+  }],
+ };
+ const itemsYccdQuoted = questionCitationItems({docs: [YCCD_DOC]}, qYccdWithQuote);
+ assert.equal(itemsYccdQuoted.length, 1);
+ assert.equal(itemsYccdQuoted[0].resolutionStatus, 'matched');
+ assert.equal(itemsYccdQuoted[0].locatorKind, 'catalog');
+ assert.equal(itemsYccdQuoted[0].notice, '');
+ assert.equal(itemsYccdQuoted[0].page, 0);
+});

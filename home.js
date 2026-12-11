@@ -776,7 +776,11 @@ function ensureHomeStyles() {
     .home-view .home-recent-section .home-section-head { align-items:center; gap:16px; margin-bottom:28px; }
     .home-view :is(.home-recent-section,.home-bento-row) .home-section-head h2 { font-size:28px; line-height:1.3; font-weight:500; }
     .home-view :is(.home-recent-section,.home-bento-row) .home-section-head p { margin:8px 0 0; font-size:14px; line-height:1.6; }
-    .home-view .home-recent-section .home-section-head > button { display:inline-flex; align-items:center; gap:12px; background:transparent; border:0; box-shadow:none; font-size:14px; font-weight:400; }
+    .home-view .home-recent-section .home-section-head > button:not(.primary):not(.home-view-all-btn) { display:inline-flex; align-items:center; gap:12px; background:transparent; border:0; box-shadow:none; font-size:14px; font-weight:400; }
+    .home-view .home-recent-section .home-section-head > button.home-view-all-btn { display:inline-flex; align-items:center; gap:8px; min-height:var(--ctl-md,40px); padding:0 18px; border:1px solid var(--brand,#0f4c81); border-radius:var(--radius-pill,999px); background:var(--brand,#0f4c81); color:#ffffff; font-size:14px; font-weight:600; box-shadow:0 6px 16px var(--brand-glow,rgba(15,76,129,.18)); }
+    .home-view .home-recent-section .home-section-head > button.home-view-all-btn:hover:not(:disabled) { background:var(--brand-hover,#0b3962); border-color:var(--brand-hover,#0b3962); color:#ffffff; }
+    html[data-theme="dark"] .home-view .home-recent-section .home-section-head > button.home-view-all-btn { background:#1d64c8; border-color:#2c78e4; color:#ffffff; box-shadow:none; }
+    html[data-theme="dark"] .home-view .home-recent-section .home-section-head > button.home-view-all-btn:hover:not(:disabled) { background:#1652a8; border-color:#4d9cff; color:#ffffff; }
     .home-view :is(.home-recent-bottom,.home-section-head,.home-sample-link) svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
     .home-view .home-recent-grid { gap:24px; }
     .home-view .home-recent-card { min-height:224px; padding:28px; gap:24px; align-items:stretch; border-radius:14px; box-shadow:none; transition:border-color 160ms ease,background-color 160ms ease; }
@@ -821,6 +825,12 @@ function ensureHomeStyles() {
       .home-view .home-recent-top { flex-wrap:wrap; gap:8px; }
       .home-view .home-kpi-card { padding:20px; gap:12px; }
       .home-view .home-bento-row { gap:24px; }
+    }
+    @media(max-width:960px) {
+      .home-view .home-recent-grid { gap:16px; }
+      .home-view .home-bento-row { grid-template-columns:1fr; gap:28px; }
+      .home-view .home-quick-subjects { grid-template-columns:repeat(3,minmax(0,1fr)); }
+      .home-view .home-workshop-card { min-height:240px; }
     }
     @media(max-width:760px) {
       .home-view .home-recent-section { margin-top:16px; }

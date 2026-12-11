@@ -111,6 +111,7 @@ export function compactWorkspace(root = document) {
   if (header) {
     const top = Math.ceil(header.getBoundingClientRect().bottom) + 'px';
     if (html.style.getPropertyValue('--workspace-top') !== top) html.style.setProperty('--workspace-top', top);
+    if (html.style.getPropertyValue('--header-actual-h') !== top) html.style.setProperty('--header-actual-h', top);
   }
 
   root.querySelectorAll('.ruler-toggle').forEach(button => button.remove());

@@ -512,6 +512,7 @@ def test_text_to_rich_doc_invariant_and_apply_quiz_bridge_and_docx_export(tmp_pa
                             "sourceVersion": 2,
                             "page": 4,
                             "topic": "Hàm số bậc hai",
+                            "quote": page_text.split(". ")[0],
                         },
                         {
                             "type": "mcq",

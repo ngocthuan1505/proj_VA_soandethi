@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from mach_backend.ai_contract import (
     AIError,
@@ -16,6 +16,7 @@ from mach_backend.ai_contract import (
     Locator,
     Revision,
     SourceFragment,
+    SourceId,
     validate_locator,
 )
 from mach_backend.curriculum_sources import (
@@ -31,11 +32,12 @@ from mach_backend.lesson_catalog import lesson_catalog
 from mach_backend.local_documents import parse_page_range
 
 type WireUUID = Annotated[UUID, Field(strict=False)]
-type SourceKey = tuple[UUID, Locator]
+source_id_adapter = TypeAdapter(SourceId)
+type SourceKey = tuple[SourceId, Locator]
 
 
 class SelectedSource(ContractModel):
-    sourceId: WireUUID
+    sourceId: SourceId
     sourceVersion: Revision
     locator: Locator
 
@@ -84,6 +86,30 @@ def read_selected_sources(
 def has_citable_sources(sources: Sequence[SourceFragment]) -> bool:
     """Trả về True khi danh sách có ít nhất một trang tài liệu thật được phép trích dẫn."""
     return any(source.sourceKind == "document_page" for source in sources)
+
+
+def workspace_document_pages(doc: Mapping[str, Any]) -> list[dict[str, Any]]:
+    pages = doc.get("pages")
+    if not isinstance(pages, list) or not pages:
+        return [
+            {"number": doc.get("page") or doc.get("pageNumber") or 1, "text": doc.get("text", "")}
+        ]
+    if not doc.get("fullBookIndexed"):
+        return pages
+    # Bàn soạn lưu từng chunk của sách thành một mục pages, cùng số trang PDF.
+    grouped: dict[int, dict[str, Any]] = {}
+    for chunk in pages:
+        if not isinstance(chunk, dict) or type(number := chunk.get("number")) is not int:
+            continue
+        if number not in grouped:
+            grouped[number] = dict(chunk)
+            continue
+        page = grouped[number]
+        page["text"] = "\n\n".join(filter(None, (page.get("text"), chunk.get("text"))))
+        for flag in ("needsOCR", "needsReview", "uncertain"):
+            if chunk.get(flag):
+                page[flag] = True
+    return list(grouped.values())
 
 
 _TOKEN_RE = re.compile(r"[0-9a-z]+")
@@ -411,7 +437,7 @@ def workspace_page_sources(
         elif edited_copy or collection is None:
             if not edited_copy and doc.get("catalog") is True:
                 raise AIError("source_not_found", "Học liệu đã chọn không còn trong thư viện.")
-            pages = saved_pages or [{"number": 1, "text": doc.get("text", "")}]
+            pages = workspace_document_pages(doc)
             version = doc.get("version", 1)
         else:
             if doc.get("version", 1) != collection["version"]:
@@ -500,7 +526,7 @@ def workspace_page_sources(
             if type(number) is not int or (doc_id, number) not in chosen:
                 continue
             text = page.get("text")
-            if page.get("needsOCR") or page.get("needsReview"):
+            if page.get("needsOCR") or page.get("needsReview") or page.get("uncertain"):
                 raise AIError(
                     "invalid_source",
                     f"Trang {number} của tài liệu {doc.get('name', doc_id)} chưa được "
@@ -520,7 +546,7 @@ def workspace_page_sources(
                 sources.append(
                     SourceFragment(
                         ownerId=owner_id,
-                        sourceId=UUID(doc_id),
+                        sourceId=source_id_adapter.validate_python(doc_id),
                         sourceVersion=version,
                         locator=Locator(kind="page", index=number),
                         text=text,

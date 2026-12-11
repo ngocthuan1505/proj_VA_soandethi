@@ -3021,16 +3021,28 @@ def shuffle_variant_question(question, offset):
     labels = {old: order.index(old) for old in range(size)}
     if type(answer) is int and answer in labels:
         result["answer"] = labels[answer]
-    check = question.get("independentCheck")
+    remap_variant_comparison(result, order, _OPTION_LABELS)
+    return result
+
+
+def remap_variant_comparison(result, order, letters):
+    size = len(order)
+    labels = {old: new for new, old in enumerate(order)}
+    positions = {letter.upper(): index for index, letter in enumerate(letters[:size])}
+    check = result.get("independentCheck")
     if isinstance(check, dict):
         check = dict(check)
         independent = check.get("answer")
         if type(independent) is int and independent in labels:
             check["answer"] = labels[independent]
-        elif isinstance(independent, str) and independent.strip().upper() in list(
-            _OPTION_LABELS[:size]
+        elif isinstance(independent, str) and independent.strip().upper() in positions:
+            check["answer"] = labels[positions[independent.strip().upper()]]
+        elif (
+            _norm_qtype(result.get("type")) == "truefalse"
+            and isinstance(independent, (list, tuple))
+            and len(independent) == size
         ):
-            check["answer"] = labels[_OPTION_LABELS.index(independent.strip().upper())]
+            check["answer"] = [independent[old] for old in order]
         verdicts = check.get("optionVerdicts")
         if isinstance(verdicts, (list, tuple)) and len(verdicts) <= size:
             moved = [None] * size
@@ -3039,20 +3051,17 @@ def shuffle_variant_question(question, offset):
                     verdict = dict(verdict)
                     for key in ("option", "label"):
                         label = str(verdict.get(key, "")).strip().upper()
-                        if label in list(_OPTION_LABELS[:size]):
-                            old = _OPTION_LABELS.index(label)
-                            verdict[key] = _OPTION_LABELS[labels[old]]
+                        if label in positions:
+                            old = positions[label]
+                            verdict[key] = letters[labels[old]]
                 moved[labels[old]] = verdict
             check["optionVerdicts"] = moved
         result["independentCheck"] = check
     if any(old != new for old, new in labels.items()):
-        pairs = ", ".join(
-            f"{_OPTION_LABELS[old]}→{_OPTION_LABELS[new]}" for old, new in labels.items()
-        )
+        pairs = ", ".join(f"{letters[old]}→{letters[new]}" for old, new in labels.items())
         result["variantOptionNote"] = f"Tra chữ cái trong lời giải gốc theo mã đang in: {pairs}."
     else:
         result.pop("variantOptionNote", None)
-    return result
 
 
 _VARIANT_TITLE_SUFFIX_RE = re.compile(

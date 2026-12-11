@@ -11,7 +11,10 @@ export function solutionInputKey(q = {}) {
   return `v1:${text.length}:${a >>> 0}:${b >>> 0}`;
 }
 export function hasDetailedSolution(q) {
-  return Array.isArray(q?.solutionSteps) && q.solutionSteps.some(s => String(s || '').trim());
+  return Array.isArray(q?.solutionSteps) && q.solutionSteps.some(s => {
+    const txt = typeof s === 'string' ? s : (s?.text ?? s?.content ?? '');
+    return Boolean(String(txt || '').trim());
+  });
 }
 export function solutionButtonState(q, {running = false, pending = false, busy = false} = {}) {
   const stale = hasDetailedSolution(q) && Boolean(q.solutionBasis) && q.solutionBasis !== solutionInputKey(q);
@@ -20,10 +23,12 @@ export function solutionButtonState(q, {running = false, pending = false, busy =
   return {label, stale, disabled: running || (busy && !pending),
     title: running ? 'AI đang xử lý câu này.' : busy && !pending ? 'Hãy chờ tác vụ đang chạy hoặc dừng trong chat AI.'
       : pending ? 'Mở lại bản xem trước, không gửi thêm yêu cầu tới AI.'
+      : stale ? 'Đề bài, phương án hoặc đáp án đã thay đổi — bấm để cập nhật lời giải (bản cũ được giữ tới khi bạn duyệt).'
       : 'Giữ lời giải hiện tại đến khi bạn duyệt và áp dụng bản mới.'};
 }
 export function pendingSolutionMatches(draft, exam, q) {
-  const before = draft?.changes?.find(item => item.before?.id === q?.id)?.before;
-  return Boolean(before && draft.examId === exam?.id && draft.baseRevision === exam.revision
+  if (!draft || !exam || !q || q.id == null) return false;
+  const before = draft?.changes?.find(item => item?.before?.id === q.id)?.before;
+  return Boolean(before && draft.examId === exam.id && draft.baseRevision === exam.revision
     && Number(before.v || 1) === Number(q.v || 1) && solutionInputKey(before) === solutionInputKey(q));
 }

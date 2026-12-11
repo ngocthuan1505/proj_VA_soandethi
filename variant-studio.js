@@ -14,6 +14,9 @@ import {
   dataChartSVG,
   extractApiErrorMessage,
   formatTeacherError,
+  resolveIndependentVerdict,
+  inferModelFamily,
+  formatQuestionAnswerText,
   LEVELS,
 } from './core.js';
 import {
@@ -51,7 +54,7 @@ import { richTextHTML, mathParts } from './math-content.js';
 import { canonicalMathLatex } from './math-notation.js';
 import { runsHTML, notationRichDocument } from './editor.js';
 import { renderFigure } from './geometry.js';
-import { tableCellHTML, renderMarkdownKatexHTML } from './reference.js';
+import { tableCellHTML, renderMarkdownKatexHTML, formatProviderName } from './reference.js';
 import { formatPrintOptionParts, choosePrintOptionColumns, printExamPaper } from './print-paper.js';
 import * as db from './storage.js';
 
@@ -95,9 +98,12 @@ function renderShortStemPreview(text, maxChars = 64) {
 function buildHeaderConfig(exam, variantCode) {
   const layout = exam?.layout || {};
   const resolvedNumbering = resolveExamPartNumbering(exam, st?.partNumbering || null);
+  const officialVal = layout.officialHeader !== undefined
+    ? Boolean(layout.officialHeader)
+    : (exam?.officialHeader !== undefined ? Boolean(exam.officialHeader) : true);
   return {
     examPreset: layout.examPreset || exam?.examPreset || 'classic',
-    officialHeader: layout.officialHeader !== undefined ? Boolean(layout.officialHeader) : true,
+    officialHeader: officialVal,
     department: String(exam?.department || '').trim(),
     school: String(exam?.school || '').trim(),
     teacherTeam: String(exam?.teacherTeam || '').trim(),
@@ -852,16 +858,150 @@ function renderInlineQuestionEditorHTML(ed) {
   </section>`;
 }
 
+function formatIndependentAnswerForPreview(ic, qType) {
+  const rawAns = ic.answer !== undefined && ic.answer !== null
+    ? ic.answer
+    : (ic.answerIndex !== undefined && ic.answerIndex !== null
+      ? ic.answerIndex
+      : ic.correctAnswer);
+  if (rawAns === null || rawAns === undefined || rawAns === '') return '';
+  if (qType === 'mcq') {
+    if (Array.isArray(rawAns)) {
+      return rawAns
+        .map(item => (Number.isInteger(item) && item >= 0 && item < OPTION_LABELS.length
+          ? OPTION_LABELS[item]
+          : String(item ?? '').trim()))
+        .filter(Boolean)
+        .join(', ');
+    }
+    if (Number.isInteger(rawAns) && rawAns >= 0 && rawAns < OPTION_LABELS.length) {
+      return OPTION_LABELS[rawAns];
+    }
+    if (typeof rawAns === 'string' && /^\d+$/.test(rawAns.trim())) {
+      const idx = Number(rawAns.trim());
+      if (idx >= 0 && idx < OPTION_LABELS.length) return OPTION_LABELS[idx];
+    }
+  }
+  return formatQuestionAnswerText(rawAns, qType);
+}
+
+function normalizeVerdictBadgeState(rawVerdict) {
+  if (rawVerdict === true || rawVerdict === 'correct' || rawVerdict === 'true') {
+    return { cls: 'is-correct', label: 'Đúng' };
+  }
+  if (rawVerdict === false || rawVerdict === 'incorrect' || rawVerdict === 'false') {
+    return { cls: 'is-incorrect', label: 'Sai' };
+  }
+  return { cls: 'is-unknown', label: 'Chưa rõ' };
+}
+
+function renderOptionVerdictsPreviewHTML(rawVerdicts, qType) {
+  const pills = [];
+  if (Array.isArray(rawVerdicts) && rawVerdicts.length) {
+    rawVerdicts.forEach((entry, idx) => {
+      if (entry === undefined) return;
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const lbl = String(entry.option || entry.label || (qType === 'truefalse'
+          ? `${STATEMENT_LABELS[idx] || String.fromCharCode(97 + idx)})`
+          : (OPTION_LABELS[idx] || String.fromCharCode(65 + idx)))).trim();
+        const state = normalizeVerdictBadgeState(entry.verdict ?? entry.status ?? entry.result);
+        pills.push(`<span class="vs-verdict-pill ${state.cls}">${esc(lbl)}: ${state.label}</span>`);
+      } else {
+        const lbl = qType === 'truefalse'
+          ? `${STATEMENT_LABELS[idx] || String.fromCharCode(97 + idx)})`
+          : (OPTION_LABELS[idx] || String.fromCharCode(65 + idx));
+        const state = normalizeVerdictBadgeState(entry);
+        pills.push(`<span class="vs-verdict-pill ${state.cls}">${esc(lbl)}: ${state.label}</span>`);
+      }
+    });
+  } else if (rawVerdicts && typeof rawVerdicts === 'object' && !Array.isArray(rawVerdicts)) {
+    for (const [key, val] of Object.entries(rawVerdicts)) {
+      const lbl = qType === 'truefalse' && /^[a-f]$/i.test(key.trim())
+        ? `${key.trim().toLowerCase()})`
+        : key.trim();
+      const rawStatus = val && typeof val === 'object' ? (val.verdict ?? val.status ?? val.result) : val;
+      const state = normalizeVerdictBadgeState(rawStatus);
+      pills.push(`<span class="vs-verdict-pill ${state.cls}">${esc(lbl)}: ${state.label}</span>`);
+    }
+  }
+  return pills.length ? `<div class="vs-dual-verdicts">${pills.join('')}</div>` : '';
+}
+
+function renderIndependentCheckPreviewHTML(q, qType) {
+  const ic = q?.independentCheck;
+  if (!ic || typeof ic !== 'object') return '';
+  const verdict = resolveIndependentVerdict(ic);
+  const statusCls = verdict === 'matched' ? 'is-matched' : verdict === 'inconclusive' ? 'is-inconclusive' : 'is-mismatch';
+  const statusLabel = verdict === 'matched' ? 'Khớp đáp án' : verdict === 'inconclusive' ? 'Chưa đủ căn cứ' : 'Lệch đối chiếu';
+
+  const rawProvider = String(ic.provider || '').trim();
+  const rawModel = String(ic.model || '').trim();
+  const cleanMeta = s => (/^(?:local_verifier|client_verifier|agy_orchestrator|agy-orchestrator|agy_cli|agy|fixture|mock|local)$/i.test(s) || s.includes('_'))
+    ? formatProviderName(s)
+    : s;
+  const checkProvider = cleanMeta(rawProvider);
+  const checkModel = cleanMeta(rawModel);
+  const checkFamily = cleanMeta(inferModelFamily(rawProvider, rawModel, ic.modelFamily));
+  const authorFamily = cleanMeta(inferModelFamily(q?.generated?.provider, q?.generated?.model, q?.generated?.modelFamily));
+  const hasExplicitCross = typeof ic.crossFamily === 'boolean'
+    ? ic.crossFamily
+    : (typeof ic.sameModelFamily === 'boolean' ? !ic.sameModelFamily : null);
+  const familyRelation = hasExplicitCross !== null
+    ? hasExplicitCross
+    : (authorFamily && checkFamily ? authorFamily !== checkFamily : null);
+  const familyBadgeHTML = familyRelation === true
+    ? '<span class="vs-dual-badge is-cross-family">Khác họ</span>'
+    : familyRelation === false
+      ? '<span class="vs-dual-badge is-same-family">Cùng họ</span>'
+      : '';
+  const metaParts = [
+    checkProvider,
+    checkModel && checkModel !== checkProvider ? checkModel : '',
+    checkFamily ? `Họ: ${checkFamily}` : '',
+  ].filter(Boolean);
+  const checkMeta = metaParts.join(' · ') || 'Kiểm tra độc lập';
+
+  const checkAnsText = formatIndependentAnswerForPreview(ic, qType);
+  const checkAnsHTML = checkAnsText
+    ? renderMarkdownKatexHTML(checkAnsText).trim().replace(/^<p>([\s\S]*)<\/p>$/i, '$1')
+    : '';
+  const reasonText = String(ic.reason || '').trim();
+  const reasonHTML = reasonText
+    ? `<div class="vs-dual-reason">${renderMarkdownKatexHTML(reasonText)}</div>`
+    : '';
+  const verdictsHTML = renderOptionVerdictsPreviewHTML(ic.optionVerdicts, qType);
+  const checkSol = String(ic.solution || ic.explanation || '').trim();
+  const checkBody = checkSol
+    ? renderMarkdownKatexHTML(checkSol)
+    : '<p class="vs-dual-empty">Không có diễn giải chi tiết từ lượt giải độc lập.</p>';
+
+  return `<section class="vs-independent-box vs-dual-col ${statusCls}" aria-label="Đối chiếu giải độc lập">
+    <div class="vs-dual-head">
+      <strong>Đối chiếu giải độc lập</strong>
+      <div class="vs-dual-badges">${familyBadgeHTML}<span class="vs-dual-badge ${statusCls}">${esc(statusLabel)}</span></div>
+    </div>
+    <div class="vs-dual-meta">${esc(checkMeta)}${checkAnsHTML ? ` · Đáp án: <b>${checkAnsHTML}</b>` : ''}</div>
+    ${reasonHTML}
+    ${verdictsHTML}
+    <div class="vs-dual-body">${checkBody}</div>
+  </section>`;
+}
+
 function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null } = {}) {
   const questions = Array.isArray(targetExam?.questions) ? targetExam.questions : [];
   const dept = String(targetExam?.department || '').trim();
   const school = String(targetExam?.school || 'TRƯỜNG HỌC').trim();
+  const teacherTeam = String(targetExam?.teacherTeam || '').trim();
+  const academicYear = String(targetExam?.academicYear || '').trim();
   const baseTitle = String(targetExam?.title || 'Đề thi').replace(/\s*·\s*Mã đề\s+\S+$/i, '').trim();
   const examPeriod = String(targetExam?.examPeriod || baseTitle).trim();
   const subject = String(targetExam?.subject || '').trim();
   const grade = String(targetExam?.grade || '').trim();
   const minutes = targetExam?.minutes || 45;
   const teacher = st.previewTeacher;
+  const presetKey = String(targetExam?.layout?.examPreset || targetExam?.examPreset || 'classic').trim().toLowerCase() || 'classic';
+  const officialOff = targetExam?.layout?.officialHeader === false || targetExam?.officialHeader === false;
+  const showSchoolHeader = presetKey !== 'classic' && !officialOff;
 
   let sharedDataHTML = '';
   if (Array.isArray(targetExam?.data) && targetExam.data.length && questions.some(usesTable)) {
@@ -955,13 +1095,16 @@ function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null }
         return `<li class="vs-option"><span class="vs-option-prefix">${esc(parts.prefix)}</span><span>${parts.bodyHTML}</span>${badge}</li>`;
       }).join('')}</ul>`;
     } else if (qType === 'short') {
-      const shortAns = extractShortAnswerText(q);
-      optionsHTML = teacher
-        ? `<div class="vs-solution-box"><b>Đáp án trả lời ngắn:</b> ${shortAns ? renderRichOrMath(shortAns) : 'Chưa nhập đáp án'}</div>`
-        : '<p class="vs-short-line">Trả lời: ……………………………………</p>';
+      if (!teacher) {
+        optionsHTML = '<p class="vs-short-line">Trả lời: ……………………………………</p>';
+      }
     } else if (qType === 'essay' && !teacher && targetExam?.layout?.writeOnPaper) {
       optionsHTML = '<div class="vs-essay-lines" aria-hidden="true"><span></span><span></span><span></span></div>';
     }
+
+    const variantOptionNoteHTML = q.variantOptionNote
+      ? `<p class="vs-variant-option-note" role="note">${esc(q.variantOptionNote)}</p>`
+      : '';
 
     let solutionHTML = '';
     if (teacher) {
@@ -969,6 +1112,15 @@ function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null }
       if (qType === 'mcq' && q.answerKnown !== false && mcqCorrectIndices.length) {
         const ansStr = mcqCorrectIndices.map(i => OPTION_LABELS[i]).join(', ');
         solParts.push(`<p><b>${mcqCorrectIndices.length > 1 ? 'Các đáp án đúng' : 'Đáp án đúng'}:</b> ${esc(ansStr)}</p>`);
+      } else if (qType === 'short') {
+        const shortAns = extractShortAnswerText(q);
+        solParts.push(`<p><b>Đáp án trả lời ngắn:</b> ${shortAns ? renderRichOrMath(shortAns) : 'Chưa nhập đáp án'}</p>`);
+      } else if (qType === 'truefalse' && q.independentCheck) {
+        const tfVals = extractTrueFalseValues(q);
+        if (tfVals.length) {
+          const tfStr = tfVals.map((v, i) => `${STATEMENT_LABELS[i] || String.fromCharCode(97 + i)}) ${v === true ? 'Đúng' : v === false ? 'Sai' : '?'}`).join(' · ');
+          solParts.push(`<p><b>Đáp án đúng:</b> ${esc(tfStr)}</p>`);
+        }
       }
       if (q.explanationDoc || (q.explanation && String(q.explanation).trim())) {
         const expHtml = q.explanationDoc
@@ -991,7 +1143,20 @@ function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null }
         }).join('');
         solParts.push(`<div><b>Hướng dẫn chấm:</b><ul style="margin:4px 0 0 18px;padding:0">${rRows}</ul></div>`);
       }
-      if (solParts.length) {
+      const independentHTML = renderIndependentCheckPreviewHTML(q, qType);
+      if (independentHTML) {
+        const verdictAttr = esc(resolveIndependentVerdict(q.independentCheck) || '');
+        const authorInner = solParts.length
+          ? solParts.join('')
+          : '<p class="vs-dual-empty">Chưa có lời giải chi tiết.</p>';
+        solutionHTML = `<div class="vs-dual-solution-grid" data-dual-solution-grid data-verdict="${verdictAttr}">
+          <section class="vs-solution-box vs-dual-col is-author" aria-label="Lời giải người ra đề">
+            <div class="vs-dual-head"><strong>Lời giải người ra đề</strong></div>
+            ${authorInner}
+          </section>
+          ${independentHTML}
+        </div>`;
+      } else if (solParts.length) {
         solutionHTML = `<div class="vs-solution-box">${solParts.join('')}</div>`;
       }
     }
@@ -1022,23 +1187,36 @@ function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null }
           ${editActionsHTML}
         </div>
       </div>
-      ${isEditingThis ? renderInlineQuestionEditorHTML(st.editingCard) : `<div class="vs-q-stem">${stemHTML}</div>${assetsHTML}${optionsHTML}${solutionHTML}`}
+      ${isEditingThis ? renderInlineQuestionEditorHTML(st.editingCard) : `<div class="vs-q-stem">${stemHTML}</div>${assetsHTML}${optionsHTML}${variantOptionNoteHTML}${solutionHTML}`}
     </article>`);
   });
 
-  return `<article class="vs-paper" aria-label="Xem trước ${code ? `Mã đề ${esc(code)}` : 'Đề gốc'}">
-    <div class="vs-paper-head">
+  const headHTML = showSchoolHeader
+    ? `<div class="vs-paper-head">
       <div class="vs-paper-school">
         ${dept ? `<div>${esc(dept)}</div>` : ''}
         <strong>${esc(school)}</strong>
+        ${teacherTeam ? `<div>${esc(teacherTeam)}</div>` : ''}
         <div>${teacher ? 'Bản giáo viên (có đáp án)' : 'Đề kiểm tra chính thức'}</div>
       </div>
       <div class="vs-paper-exam-meta">
         <h3>${esc(examPeriod)}</h3>
+        ${academicYear ? `<div>Năm học ${esc(academicYear.replace(/^năm\s*học\s*/iu, ''))}</div>` : ''}
         <div>${subject ? `Môn: <b>${esc(subject)}</b>` : ''}${grade ? ` · Lớp ${esc(grade)}` : ''} · Thời gian: ${esc(minutes)} phút</div>
         <div class="vs-paper-code-box">${code ? `Mã đề: ${esc(code)}` : 'Đề gốc'}</div>
       </div>
-    </div>
+    </div>`
+    : `<div class="vs-paper-head is-compact">
+      <div class="vs-paper-exam-meta">
+        <h3>${esc(baseTitle)}</h3>
+        <div>${subject ? `Môn: <b>${esc(subject)}</b>` : ''}${grade ? ` · Lớp ${esc(grade)}` : ''} · Thời gian: ${esc(minutes)} phút</div>
+        ${teacher ? '<div class="vs-paper-role-line">Bản giáo viên (có đáp án)</div>' : ''}
+        <div class="vs-paper-code-box">${code ? `Mã đề: ${esc(code)}` : 'Đề gốc'}</div>
+      </div>
+    </div>`;
+
+  return `<article class="vs-paper" aria-label="Xem trước ${code ? `Mã đề ${esc(code)}` : 'Đề gốc'}">
+    ${headHTML}
     ${targetExam?.instructions ? `<p class="vs-paper-instructions">${esc(targetExam.instructions)}</p>` : ''}
     ${sharedDataHTML}
     ${bodyChunks.join('')}

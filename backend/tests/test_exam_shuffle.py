@@ -172,6 +172,16 @@ def test_fastapi_variant_shuffle_pack_and_answer_key_endpoints(tmp_path: Path) -
     client = TestClient(app)
     headers = {"Origin": "http://testserver"}
     exam = _sample_exam()
+    exam["questions"][0]["independentCheck"] = {
+        "answer": "C",
+        "optionVerdicts": ["incorrect", "incorrect", "correct", "incorrect"],
+        "solution": "Đối chứng fixture: chọn C ở bản gốc.",
+        "matched": True,
+    }
+    exam["questions"][3]["independentCheck"] = {
+        "answer": [True, False, True, False],
+        "solution": "Đối chiếu từng nhận định.",
+    }
 
     # 1. /api/variants/shuffle
     shuf_res = client.post(
@@ -183,6 +193,24 @@ def test_fastapi_variant_shuffle_pack_and_answer_key_endpoints(tmp_path: Path) -
     shuf_data = shuf_res.json()
     assert len(shuf_data["variants"]) == 2
     assert shuf_data["variants"][1]["code"] == "205"
+    for variant in shuf_data["variants"]:
+        by_id = {q["id"]: q for q in variant["exam"]["questions"]}
+        q = by_id["q1"]
+        assert q["answer"] == q["independentCheck"]["answer"]
+        assert q["independentCheck"]["optionVerdicts"][q["answer"]] == "correct"
+        assert by_id["q4"]["independentCheck"]["answer"] == by_id["q4"]["truthValues"]
+    key_csv = (
+        client.post(
+            "/api/variants/export-answer-key",
+            json={"exam": exam, "variants": shuf_data["variants"], "format": "csv"},
+            headers=headers,
+        )
+        .raise_for_status()
+        .json()
+    )
+    csv_text = client.get(key_csv["url"]).raise_for_status().content.decode("utf-8-sig")
+    assert "'=9" in csv_text
+    assert "\r\r\n" not in csv_text
 
     # 2. /api/variants/export-pack (HTML + teacher copies) -> verify 0 leak in HOC_SINH
     pack_res = client.post(

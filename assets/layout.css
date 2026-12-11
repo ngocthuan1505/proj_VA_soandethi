@@ -8454,7 +8454,7 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
     display: flex;
     position: fixed;
     left: 0;
-    top: var(--header-h);
+    top: var(--workspace-top, var(--header-actual-h, var(--header-h)));
     bottom: 0;
     width: 260px;
     z-index: var(--z-drawer);
@@ -9517,6 +9517,16 @@ header.top.is-priority-compact .account-control .studio-account-text {
   font-size: 12px;
 }
 
+.priority-more-select-row > span {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.priority-more-select-row select {
+  min-width: 112px;
+  flex-shrink: 0;
+}
+
 .priority-more-select-row input[type="number"] {
   width: 72px;
 }
@@ -9895,7 +9905,7 @@ html[data-theme="dark"] .home-view {
     display: flex;
     position: fixed;
     left: 0;
-    top: var(--header-h);
+    top: var(--workspace-top, var(--header-actual-h, var(--header-h)));
     bottom: 0;
     width: min(260px, 80vw);
     z-index: var(--z-drawer);
@@ -9922,10 +9932,10 @@ html[data-theme="dark"] .home-view {
   .workspace>aside.assistant.open {
     display: flex;
     position: fixed;
-    inset: var(--header-h) 0 0 auto;
+    inset: var(--workspace-top, var(--header-actual-h, var(--header-h))) 0 0 auto;
     width: min(380px, 92vw);
     max-width: 92vw;
-    height: calc(100dvh - var(--header-h));
+    height: calc(100dvh - var(--workspace-top, var(--header-actual-h, var(--header-h))));
     max-height: none;
     z-index: var(--z-drawer);
     box-shadow: var(--shadow-md);
@@ -10130,7 +10140,9 @@ html[data-theme="dark"] .home-view {
 
 .assistant-head [data-action="toggle-chat"].mobile-nav {
   display: inline-flex;
+}
 
+@media (max-width: 600px) {
   .export-header-fields,
   .export-toggle-grid {
     grid-template-columns: 1fr;

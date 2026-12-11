@@ -109,18 +109,65 @@ export function formatFallbackReasonLabel(reason) {
   return map[String(reason || '').trim()] || String(reason || '').trim();
 }
 
-export function normalizePreviewQuestion(q, fallbackOrdinal = 1) {
+export function isCheckingPreviewQuestion(q) {
+  return Boolean(q && String(q.status || '').trim().toLowerCase() === 'checking');
+}
+
+function resolvePreviewJobId(data, fallbackJobId = '') {
+  return String(data?.jobId ?? data?.job_id ?? fallbackJobId ?? '').trim();
+}
+
+function extractPreviewList(data) {
+  if (!data || typeof data !== 'object') return [];
+  if (Array.isArray(data.previewQuestions) && data.previewQuestions.length) return data.previewQuestions;
+  if (Array.isArray(data.preview_questions) && data.preview_questions.length) return data.preview_questions;
+  if (Array.isArray(data.questions) && data.questions.length) return data.questions;
+  if (data.question && typeof data.question === 'object') return [data.question];
+  if (data.stem) return [data];
+  return [];
+}
+
+function countVerifiedPreviewQuestions(list) {
+  return (Array.isArray(list) ? list : []).filter(q => !isCheckingPreviewQuestion(q)).length;
+}
+
+export function clearCheckingPreviewQuestions(list = [], jobId = '') {
+  const targetJobId = String(jobId || '').trim();
+  return (Array.isArray(list) ? list : []).filter(q => {
+    if (!isCheckingPreviewQuestion(q)) return true;
+    if (targetJobId && q.jobId && q.jobId !== targetJobId) return true;
+    return false;
+  });
+}
+
+export function normalizePreviewQuestion(q, fallbackOrdinal = 1, defaults = {}) {
   if (!q || typeof q !== 'object') return null;
   const ord = Number(q.ordinal);
   const ordinal = Number.isInteger(ord) && ord > 0 ? ord : fallbackOrdinal;
+  const jobId = String(q.jobId ?? q.job_id ?? defaults.jobId ?? '').trim();
+  const matrixTopic = String(q.matrixTopic ?? q.matrix_topic ?? defaults.matrixTopic ?? '').trim();
+  const matrixLevelLabel = String(
+    q.matrixLevelLabel ?? q.matrix_level_label ?? defaults.matrixLevelLabel ?? q.levelLabel ?? q.level_label ?? ''
+  ).trim();
+  const rawStatus = defaults.forceStatus !== undefined
+    ? String(defaults.forceStatus || '').trim().toLowerCase()
+    : String(q.status || '').trim().toLowerCase();
+  const status = rawStatus === 'checking'
+    ? 'checking'
+    : (rawStatus && rawStatus !== 'verified' ? rawStatus : '');
+  const batchIdxRaw = q.batchIndex ?? q.batch_index ?? defaults.batchIndex;
+  const batchIndex = batchIdxRaw != null && Number.isFinite(Number(batchIdxRaw)) ? Number(batchIdxRaw) : undefined;
   const item = {
     ...(q.id ? { id: String(q.id) } : {}),
+    ...(jobId ? { jobId } : {}),
     ordinal,
     type: String(q.type || 'mcq'),
     stem: String(q.stem || ''),
     options: Array.isArray(q.options) ? q.options.slice(0, 6).map(String) : [],
-    topic: String(q.topic || ''),
+    topic: String(q.topic || matrixTopic || ''),
+    ...(matrixTopic ? { matrixTopic } : {}),
     level: q.level,
+    ...(matrixLevelLabel ? { matrixLevelLabel } : {}),
     points: q.points,
     ...(q.choiceGroup !== undefined ? { choiceGroup: q.choiceGroup } : {}),
     ...(q.answer !== undefined ? { answer: q.answer } : {}),
@@ -130,40 +177,75 @@ export function normalizePreviewQuestion(q, fallbackOrdinal = 1) {
     ...(Array.isArray(q.solutionSteps) ? { solutionSteps: q.solutionSteps } : {}),
     ...(Array.isArray(q.rubric) ? { rubric: q.rubric } : {}),
     ...(q.independentCheck && typeof q.independentCheck === 'object' ? { independentCheck: q.independentCheck } : {}),
-    ...(q.status ? { status: String(q.status) } : {}),
+    ...(status ? { status } : {}),
+    ...(status === 'checking' && batchIndex !== undefined ? { batchIndex } : {}),
   };
   return item;
 }
 
-export function mergePreviewQuestions(existingList = [], incomingList = []) {
+export function mergePreviewQuestions(existingList = [], incomingList = [], opts = {}) {
+  const defaultJobId = String(opts?.jobId || '').trim();
   const byKey = new Map();
-  const keyOf = item => item.id ? `id:${item.id}` : `ord:${item.ordinal}`;
-  const upsert = (raw, idx) => {
-    const norm = normalizePreviewQuestion(raw, idx + 1);
-    if (!norm) return;
-    let key = keyOf(norm);
-    let prev = byKey.get(key);
-    if (!prev && norm.id) {
-      const ordKey = `ord:${norm.ordinal}`;
-      if (byKey.has(ordKey)) {
-        prev = byKey.get(ordKey);
-        byKey.delete(ordKey);
-      }
-    }
-    if (!prev && !norm.id) {
+  const slotKeyOf = item => item.id
+    ? `id:${item.jobId || ''}:${item.id}`
+    : `${item.jobId ? `job:${item.jobId}:` : ''}ord:${item.ordinal}`;
+  const findExistingMatch = norm => {
+    const directKey = slotKeyOf(norm);
+    if (byKey.has(directKey)) return { key: directKey, prev: byKey.get(directKey) };
+    if (norm.id) {
       for (const [k, v] of byKey.entries()) {
-        if (v.ordinal === norm.ordinal) {
-          key = k;
-          prev = v;
-          break;
+        if (v.id === norm.id && (!v.jobId || !norm.jobId || v.jobId === norm.jobId)) {
+          return { key: k, prev: v };
         }
       }
     }
+    for (const [k, v] of byKey.entries()) {
+      if (v.ordinal !== norm.ordinal) continue;
+      if (v.jobId && norm.jobId && v.jobId !== norm.jobId) continue;
+      if (v.jobId && !norm.jobId && defaultJobId && v.jobId !== defaultJobId) continue;
+      return { key: k, prev: v };
+    }
+    return { key: directKey, prev: null };
+  };
+  const upsert = (raw, idx, isIncoming = false) => {
+    const norm = normalizePreviewQuestion(raw, idx + 1, {
+      ...(defaultJobId ? { jobId: defaultJobId } : {}),
+      ...(isIncoming && opts?.forceStatus !== undefined ? { forceStatus: opts.forceStatus } : {}),
+    });
+    if (!norm) return;
+    const { key: matchedKey, prev } = findExistingMatch(norm);
+    const targetKey = slotKeyOf(norm);
     if (!prev) {
-      byKey.set(key, norm);
+      byKey.set(targetKey, norm);
       return;
     }
-    byKey.set(key, {
+    const prevChecking = isCheckingPreviewQuestion(prev);
+    const normChecking = isCheckingPreviewQuestion(norm);
+    // Câu đã kiểm xong thì không bao giờ hạ cấp ngược về trạng thái Đang kiểm
+    if (!prevChecking && normChecking) return;
+    if (matchedKey !== targetKey) byKey.delete(matchedKey);
+    // Thử lại (checking -> checking) hoặc câu đã kiểm xong thay thế bản nháp (checking -> verified)
+    if (prevChecking || opts?.replace) {
+      const keepFullStem = prevChecking && !normChecking && prev.stem && norm.stem
+        && prev.stem.length > norm.stem.length && norm.stem.length >= 200
+        && prev.stem.startsWith(norm.stem);
+      const keepFullOptions = prevChecking && !normChecking && Array.isArray(prev.options) && Array.isArray(norm.options)
+        ? norm.options.map((opt, oi) => {
+          const prevOpt = prev.options[oi];
+          return prevOpt && opt && prevOpt.length > opt.length && opt.length >= 100 && prevOpt.startsWith(opt) ? prevOpt : opt;
+        })
+        : norm.options;
+      const merged = {
+        ...norm,
+        ...(keepFullStem ? { stem: prev.stem } : {}),
+        ...(keepFullOptions ? { options: keepFullOptions } : {}),
+        ...(!norm.id && !normChecking && prev.id ? { id: prev.id } : {}),
+      };
+      if (!normChecking) delete merged.status;
+      byKey.set(targetKey, merged);
+      return;
+    }
+    byKey.set(targetKey, {
       ...prev,
       ...norm,
       stem: norm.stem && norm.stem.length >= (prev.stem || '').length ? norm.stem : (prev.stem || norm.stem),
@@ -174,9 +256,13 @@ export function mergePreviewQuestions(existingList = [], incomingList = []) {
       ...(norm.independentCheck ? { independentCheck: norm.independentCheck } : prev.independentCheck ? { independentCheck: prev.independentCheck } : {}),
     });
   };
-  (Array.isArray(existingList) ? existingList : []).forEach((q, i) => upsert(q, i));
-  (Array.isArray(incomingList) ? incomingList : []).forEach((q, i) => upsert(q, i));
-  return [...byKey.values()].sort((a, b) => (Number(a.ordinal) || 0) - (Number(b.ordinal) || 0));
+  (Array.isArray(existingList) ? existingList : []).forEach((q, i) => upsert(q, i, false));
+  (Array.isArray(incomingList) ? incomingList : []).forEach((q, i) => upsert(q, i, true));
+  return [...byKey.values()].sort((a, b) => {
+    const ordDiff = (Number(a.ordinal) || 0) - (Number(b.ordinal) || 0);
+    if (ordDiff !== 0) return ordDiff;
+    return String(a.jobId || '').localeCompare(String(b.jobId || ''));
+  });
 }
 
 export function createProposalTelemetryState(initial = {}) {
@@ -211,6 +297,26 @@ export function createProposalTelemetryState(initial = {}) {
   };
 }
 
+export function buildTelemetryEventSignature(evType, data = {}, fallbackJobId = '') {
+  const jobId = resolvePreviewJobId(data, fallbackJobId);
+  const rawList = extractPreviewList(data);
+  const ordKey = rawList.length
+    ? rawList.map((q, idx) => `${Number(q?.ordinal) || idx + 1}:${String(q?.stem || '').slice(0, 80)}`).join('|')
+    : String(data?.ordinal ?? '');
+  return [
+    String(evType || ''),
+    jobId,
+    String(data?.traceId ?? data?.eventId ?? data?.seq ?? ''),
+    String(data?.batchIndex ?? ''),
+    String(data?.attempt ?? data?.generationAttempt ?? ''),
+    String(data?.passedCount ?? ''),
+    String(data?.providerFamily ?? ''),
+    String(data?.fromFamily ?? ''),
+    String(data?.toFamily ?? ''),
+    ordKey,
+  ].join('\x1f');
+}
+
 export function reduceProposalSseState(prevState, frame) {
   const base = prevState && typeof prevState === 'object' ? prevState : createProposalTelemetryState();
   const next = { ...base, events: [...(base.events || [])], previewQuestions: [...(base.previewQuestions || [])] };
@@ -218,17 +324,22 @@ export function reduceProposalSseState(prevState, frame) {
   if (frame.id != null && Number.isFinite(Number(frame.id))) {
     next.lastEventId = Math.max(Number(next.lastEventId || 0), Number(frame.id));
   }
-  const frameType = String(frame.type || frame.event || '');
+  const rawFrameType = String(frame.type || frame.event || '');
   const data = frame.data && typeof frame.data === 'object' ? frame.data : {};
+  const frameType = rawFrameType === 'patch' ? 'patch' : 'progress';
+  const evJobId = resolvePreviewJobId(data, next.jobId);
+  if (evJobId) next.jobId = evJobId;
 
   if (frameType === 'progress') {
-    const evType = String(data.type || data.event || '');
+    const evType = rawFrameType === 'progress'
+      ? String(data.type || data.event || '')
+      : (rawFrameType || String(data.type || data.event || ''));
     next.lastEventType = evType || next.lastEventType;
     if (evType === 'connection_lost' || evType === 'disconnected') {
       next.status = 'disconnected';
       next.disconnected = true;
       next.reconnecting = false;
-      const kept = next.previewQuestions.length;
+      const kept = countVerifiedPreviewQuestions(next.previewQuestions);
       next.statusText = String(data.message || `Mất kết nối tạm thời · Đã giữ nguyên ${kept} câu nháp đã xong.`).trim();
       next.events.push({ type: evType, lastEventId: next.lastEventId, kept });
       return next;
@@ -246,8 +357,75 @@ export function reduceProposalSseState(prevState, frame) {
       next.cancelled = true;
       next.reconnecting = false;
       next.disconnected = false;
+      next.previewQuestions = clearCheckingPreviewQuestions(next.previewQuestions, evJobId);
+      const kept = countVerifiedPreviewQuestions(next.previewQuestions);
+      next.passedCount = Math.max(Number(next.passedCount || 0), kept);
       next.statusText = String(data.message || 'Đã dừng giữa chừng · Đề chính được giữ nguyên; các câu nháp đã xong vẫn giữ để đọc lại.').trim();
-      next.events.push({ type: evType, kept: next.previewQuestions.length });
+      next.events.push({ type: evType, kept });
+      return next;
+    }
+    if (evType === 'error' || evType === 'failed' || evType === 'aborted' || evType === 'timeout' || evType === 'interrupted') {
+      next.status = 'error';
+      next.reconnecting = false;
+      next.disconnected = false;
+      next.previewQuestions = clearCheckingPreviewQuestions(next.previewQuestions, evJobId);
+      const kept = countVerifiedPreviewQuestions(next.previewQuestions);
+      next.passedCount = Math.max(Number(next.passedCount || 0), kept);
+      next.statusText = String(data.message || `Tác vụ chưa hoàn tất · Đã giữ nguyên ${kept} câu đã kiểm xong.`).trim();
+      next.events.push({ type: evType, kept });
+      return next;
+    }
+    if (evType === 'candidate_preview') {
+      next.status = 'running'; next.disconnected = false; next.reconnecting = false; next.cancelled = false;
+      if (data.batchIndex != null) next.batchIndex = Number(data.batchIndex) || next.batchIndex;
+      if (data.totalBatches != null) next.totalBatches = Number(data.totalBatches) || next.totalBatches;
+      if (data.totalSlots != null) next.totalSlots = Number(data.totalSlots) || next.totalSlots;
+      const evTopic = String(data.matrixTopic ?? data.matrix_topic ?? data.topic ?? '').trim();
+      const evLevel = String(data.matrixLevelLabel ?? data.matrix_level_label ?? data.levelLabel ?? data.level_label ?? '').trim();
+      if (evTopic) next.matrixTopic = evTopic;
+      if (evLevel) next.matrixLevelLabel = evLevel;
+      const rawItems = extractPreviewList(data);
+      const batchNum = data.batchIndex != null ? Number(data.batchIndex) : (next.batchIndex > 0 ? next.batchIndex : undefined);
+      const normalizedChecking = rawItems
+        .map((q, idx) => normalizePreviewQuestion(q, idx + 1, {
+          jobId: evJobId || next.jobId,
+          matrixTopic: evTopic || next.matrixTopic,
+          matrixLevelLabel: evLevel || next.matrixLevelLabel,
+          ...(batchNum !== undefined && Number.isFinite(batchNum) ? { batchIndex: batchNum } : {}),
+          forceStatus: 'checking',
+        }))
+        .filter(Boolean);
+      if (normalizedChecking.length) {
+        next.previewQuestions = mergePreviewQuestions(next.previewQuestions, normalizedChecking, {
+          jobId: evJobId || next.jobId,
+          forceStatus: 'checking',
+        });
+        const lastDraft = normalizedChecking[normalizedChecking.length - 1];
+        if (!evTopic && (lastDraft.matrixTopic || lastDraft.topic)) next.matrixTopic = lastDraft.matrixTopic || lastDraft.topic;
+        if (!evLevel && (lastDraft.matrixLevelLabel || (Number.isInteger(lastDraft.level) && LEVELS[lastDraft.level]))) {
+          next.matrixLevelLabel = lastDraft.matrixLevelLabel || LEVELS[lastDraft.level];
+        }
+      }
+      const matrixContext = [next.matrixTopic, next.matrixLevelLabel].filter(Boolean).join(' · ');
+      if (data.matrixSection || data.section || matrixContext) {
+        next.currentSection = String(data.matrixSection || data.section || matrixContext).trim();
+      }
+      const checkingCount = next.previewQuestions.filter(isCheckingPreviewQuestion).length;
+      const ords = normalizedChecking.map(q => q.ordinal).join(', ');
+      next.statusText = String(
+        data.message ||
+        `Đang kiểm câu nháp${ords ? ` ${ords}` : ''}${matrixContext ? ` (${matrixContext})` : ''} · Đạt ${next.passedCount}/${next.totalSlots || Math.max(next.passedCount, next.previewQuestions.length)}`
+      ).trim();
+      next.events.push({
+        type: evType,
+        jobId: evJobId || next.jobId,
+        ordinals: normalizedChecking.map(q => q.ordinal),
+        checkingCount,
+        passedCount: next.passedCount,
+        totalSlots: next.totalSlots,
+        matrixTopic: next.matrixTopic,
+        matrixLevelLabel: next.matrixLevelLabel,
+      });
       return next;
     }
     if (evType === 'router_fallback') {
@@ -294,27 +472,29 @@ export function reduceProposalSseState(prevState, frame) {
     }
     if (evType === 'question_done' || evType === 'question_ready' || evType === 'question_draft' || evType === 'item_done' || evType === 'block') {
       next.status = 'running'; next.disconnected = false; next.reconnecting = false;
-      const incoming = Array.isArray(data.previewQuestions)
-        ? data.previewQuestions
-        : Array.isArray(data.questions)
-          ? data.questions
-          : data.question && typeof data.question === 'object'
-            ? [data.question]
-            : (data.stem ? [data] : []);
-      if (incoming.length) {
-        next.previewQuestions = mergePreviewQuestions(next.previewQuestions, incoming);
+      const incoming = extractPreviewList(data);
+      const normalizedVerified = incoming
+        .map((q, idx) => normalizePreviewQuestion(q, idx + 1, { jobId: evJobId || next.jobId, forceStatus: 'verified' }))
+        .filter(Boolean);
+      if (normalizedVerified.length) {
+        next.previewQuestions = mergePreviewQuestions(next.previewQuestions, normalizedVerified, {
+          jobId: evJobId || next.jobId,
+          forceStatus: 'verified',
+        });
       }
       if (data.totalSlots != null) next.totalSlots = Number(data.totalSlots) || next.totalSlots;
       if (data.totalBatches != null) next.totalBatches = Number(data.totalBatches) || next.totalBatches;
-      next.passedCount = Math.max(next.passedCount, Number(data.passedCount || 0), next.previewQuestions.length);
-      const lastQ = incoming[incoming.length - 1] || null;
+      const verifiedCount = countVerifiedPreviewQuestions(next.previewQuestions);
+      next.passedCount = Math.max(next.passedCount, Number(data.passedCount || 0), verifiedCount);
+      const lastQ = normalizedVerified[normalizedVerified.length - 1] || null;
       if (data.matrixTopic != null) next.matrixTopic = String(data.matrixTopic || '').trim();
-      else if (lastQ?.topic) next.matrixTopic = String(lastQ.topic).trim();
+      else if (lastQ?.matrixTopic || lastQ?.topic) next.matrixTopic = String(lastQ.matrixTopic || lastQ.topic).trim();
       if (data.matrixLevelLabel != null) next.matrixLevelLabel = String(data.matrixLevelLabel || '').trim();
+      else if (lastQ?.matrixLevelLabel) next.matrixLevelLabel = String(lastQ.matrixLevelLabel).trim();
       else if (Number.isInteger(lastQ?.level) && LEVELS[lastQ.level]) next.matrixLevelLabel = LEVELS[lastQ.level];
       const matrixContext = [next.matrixTopic, next.matrixLevelLabel].filter(Boolean).join(' · ');
       if (data.matrixSection || data.section || matrixContext) next.currentSection = String(data.matrixSection || data.section || matrixContext).trim();
-      const ord = Number(lastQ?.ordinal) || next.previewQuestions.length;
+      const ord = Number(lastQ?.ordinal) || verifiedCount;
       next.statusText = `Đã xong câu ${ord}${next.totalSlots ? `/${next.totalSlots}` : ''}${next.currentSection ? ` (${next.currentSection})` : ''} · Đang hiện ở bản nháp`;
       next.events.push({ type: evType, ordinal: ord, passedCount: next.passedCount, totalSlots: next.totalSlots, matrixTopic: next.matrixTopic, matrixLevelLabel: next.matrixLevelLabel });
       return next;
@@ -333,14 +513,32 @@ export function reduceProposalSseState(prevState, frame) {
       else if (data.levelLabel != null) next.matrixLevelLabel = String(data.levelLabel || '').trim();
       const matrixContext = [next.matrixTopic, next.matrixLevelLabel].filter(Boolean).join(' · ');
       if (data.matrixSection || data.section || matrixContext) next.currentSection = String(data.matrixSection || data.section || matrixContext).trim();
-      const incoming = Array.isArray(data.previewQuestions) && data.previewQuestions.length
-        ? data.previewQuestions
-        : (Array.isArray(data.questions) && data.questions.length ? data.questions : []);
-      if (incoming.length) {
-        next.previewQuestions = mergePreviewQuestions(next.previewQuestions, incoming);
+      const incoming = extractPreviewList(data);
+      const normalizedVerified = incoming
+        .map((q, idx) => normalizePreviewQuestion(q, idx + 1, {
+          jobId: evJobId || next.jobId,
+          matrixTopic: next.matrixTopic,
+          matrixLevelLabel: next.matrixLevelLabel,
+          forceStatus: 'verified',
+        }))
+        .filter(Boolean);
+      if (normalizedVerified.length) {
+        next.previewQuestions = mergePreviewQuestions(next.previewQuestions, normalizedVerified, {
+          jobId: evJobId || next.jobId,
+          forceStatus: 'verified',
+          replace: true,
+        });
       }
-      if (data.passedCount != null) next.passedCount = Math.max(Number(data.passedCount) || 0, next.previewQuestions.length);
-      else next.passedCount = Math.max(next.passedCount, next.previewQuestions.length);
+      if (data.batchIndex != null) {
+        const completedBatchNum = Number(data.batchIndex);
+        next.previewQuestions = next.previewQuestions.filter(q => !(isCheckingPreviewQuestion(q) && q.batchIndex === completedBatchNum));
+      }
+      const verifiedCount = countVerifiedPreviewQuestions(next.previewQuestions);
+      if (data.passedCount != null) next.passedCount = Math.max(Number(data.passedCount) || 0, verifiedCount);
+      else next.passedCount = Math.max(next.passedCount, verifiedCount);
+      if ((next.totalSlots > 0 && next.passedCount >= next.totalSlots) || (next.totalBatches > 0 && next.batchIndex >= next.totalBatches)) {
+        next.previewQuestions = clearCheckingPreviewQuestions(next.previewQuestions, evJobId);
+      }
       next.statusText = `Đã xong lô ${next.batchIndex}/${next.totalBatches || next.batchIndex}${matrixContext ? ` (${matrixContext})` : ''} · Đạt ${next.passedCount}/${next.totalSlots || next.passedCount} câu`;
       next.events.push({ type: evType, batchIndex: next.batchIndex, totalBatches: next.totalBatches, passedCount: next.passedCount, totalSlots: next.totalSlots, matrixTopic: next.matrixTopic, matrixLevelLabel: next.matrixLevelLabel });
       return next;
@@ -358,7 +556,10 @@ export function reduceProposalSseState(prevState, frame) {
     }
     if (evType === 'early_stopped' || evType === 'complete') {
       next.disconnected = false; next.reconnecting = false;
-      if (data.passedCount != null) next.passedCount = Number(data.passedCount) || 0;
+      next.previewQuestions = clearCheckingPreviewQuestions(next.previewQuestions, evJobId);
+      const verifiedCount = countVerifiedPreviewQuestions(next.previewQuestions);
+      if (data.passedCount != null) next.passedCount = Math.max(Number(data.passedCount) || 0, verifiedCount);
+      else next.passedCount = Math.max(next.passedCount, verifiedCount);
       if (data.totalSlots != null) next.totalSlots = Number(data.totalSlots) || 0;
       if (evType === 'early_stopped') next.status = 'early_stopped';
       return next;
@@ -373,19 +574,69 @@ export function reduceProposalSseState(prevState, frame) {
     if (data.totalSlots != null) next.totalSlots = Number(data.totalSlots) || 0;
     if (data.status === 'cancelled') {
       next.cancelled = true;
+      next.previewQuestions = clearCheckingPreviewQuestions(next.previewQuestions, evJobId);
+      next.passedCount = Math.max(Number(next.passedCount || 0), countVerifiedPreviewQuestions(next.previewQuestions));
       next.statusText = 'Đã dừng giữa chừng · Đề chính được giữ nguyên.';
-    } else if (data.status === 'complete' && Array.isArray(data.proposal?.questions)) {
-      next.passedCount = data.proposal.questions.length;
-      if (!next.totalSlots) next.totalSlots = data.proposal.questions.length;
+    } else if ((data.status === 'complete' || data.status === 'early_stopped') && (Array.isArray(data.proposal?.questions) || Array.isArray(data.partialQuestions))) {
+      const finalQuestions = Array.isArray(data.proposal?.questions) ? data.proposal.questions : data.partialQuestions;
+      next.passedCount = finalQuestions.length;
+      if (!next.totalSlots) next.totalSlots = finalQuestions.length;
       if (next.totalBatches > 0) next.completedBatches = next.totalBatches;
-      next.previewQuestions = mergePreviewQuestions(next.previewQuestions, data.proposal.questions.map((q, idx) => ({
-        ...q,
-        ordinal: Number(q.ordinal) || idx + 1,
-      })));
-      next.statusText = `Hoàn tất ${next.passedCount}/${next.totalSlots || next.passedCount} câu · chờ duyệt`;
+      next.previewQuestions = mergePreviewQuestions(
+        clearCheckingPreviewQuestions(next.previewQuestions, evJobId),
+        finalQuestions.map((q, idx) => ({
+          ...q,
+          ordinal: Number(q.ordinal) || idx + 1,
+        })),
+        { jobId: evJobId || next.jobId, forceStatus: 'verified', replace: true },
+      );
+      next.statusText = data.status === 'complete'
+        ? `Hoàn tất ${next.passedCount}/${next.totalSlots || next.passedCount} câu · chờ duyệt`
+        : `Dừng sớm · giữ lại ${next.passedCount}/${next.totalSlots || next.passedCount} câu đã kiểm xong`;
+    } else if (data.status && data.status !== 'running') {
+      next.previewQuestions = clearCheckingPreviewQuestions(next.previewQuestions, evJobId);
+      const kept = countVerifiedPreviewQuestions(next.previewQuestions);
+      next.passedCount = Math.max(Number(next.passedCount || 0), kept);
+      if (!next.statusText || next.status === 'error') {
+        next.statusText = `Tác vụ chưa hoàn tất · Đã giữ lại ${kept} câu đã kiểm xong.`;
+      }
     }
   }
   return next;
+}
+
+export function renderPreviewCardsMarkup(telemetry, { teacher = true, cardClass = 'telemetry-live-card', optClass = 'telemetry-live-opts', metaClass = 'telemetry-live-meta' } = {}) {
+  const liveQs = Array.isArray(telemetry?.previewQuestions) ? telemetry.previewQuestions : [];
+  if (!liveQs.length) return '';
+  return liveQs.map((q, i) => {
+    const ord = Number(q.ordinal) || i + 1;
+    const isChecking = isCheckingPreviewQuestion(q);
+    const typeLbl = QUESTION_TYPES[q.type] || q.type || 'Trắc nghiệm';
+    const topicLbl = String(q.matrixTopic || q.topic || telemetry.matrixTopic || '').trim();
+    const lvlLbl = String(q.matrixLevelLabel || (Number.isInteger(q.level) ? (LEVELS[q.level] || '') : '') || telemetry.matrixLevelLabel || '').trim();
+    const isSel = Number(telemetry.selectedDraftOrdinal) === ord;
+    const badgeHTML = isChecking
+      ? '<span class="telemetry-preview-badge is-checking">Đang kiểm</span>'
+      : '';
+    const optsHTML = q.options?.length ? `<div class="${esc(optClass)}">${q.options.map((o, oi) => `<span><b>${String.fromCharCode(65 + oi)}.</b> <span class="read-formula">${renderMarkdownKatexHTML(String(o || ''))}</span></span>`).join('')}</div>` : '';
+    const dualHTML = teacher && !isChecking ? dualSolutionGridHTML(q, { teacher }) : '';
+    const explHTML = teacher && !isChecking && !dualHTML && (q.explanation || q.solutionSteps?.length) ? `<div class="telemetry-live-explanation read-formula">${renderMarkdownKatexHTML(q.explanation || q.solutionSteps.map((s, si) => `- Bước ${si + 1}: ${typeof s === 'string' ? s : String(s?.text ?? s?.content ?? '')}`).join('\n'))}</div>` : '';
+    const rubricHTML = teacher && !isChecking && Array.isArray(q.rubric) && q.rubric.length ? `<div class="telemetry-live-rubric">${q.rubric.map(r => `<div class="read-formula">• ${renderMarkdownKatexHTML(r.text || '')} <em>(${r.points ?? 0}đ)</em></div>`).join('')}</div>` : '';
+    return `<article class="${esc(cardClass)}${isChecking ? ' is-checking' : ''}${isSel ? ' is-selected-draft' : ''}" data-draft-question-ordinal="${ord}" data-preview-ordinal="${ord}" data-preview-status="${isChecking ? 'checking' : 'verified'}" data-draft-question-id="${esc(q.id || '')}" data-job-id="${esc(q.jobId || telemetry.jobId || '')}" tabindex="0"><div class="${esc(metaClass)}"><b>Câu ${ord}</b>${badgeHTML}<span>${esc([topicLbl, typeLbl, lvlLbl].filter(Boolean).join(' · '))}</span></div><div class="telemetry-live-stem read-formula">${renderMarkdownKatexHTML(q.stem || '')}</div>${optsHTML}${explHTML}${rubricHTML}${dualHTML}</article>`;
+  }).join('');
+}
+
+export function renderLivePaperPreviewHTML(telemetry, { teacher = true } = {}) {
+  const liveQs = Array.isArray(telemetry?.previewQuestions) ? telemetry.previewQuestions : [];
+  if (!liveQs.length) return '';
+  const totalSlots = Number(telemetry.totalSlots || 0);
+  const verifiedCount = countVerifiedPreviewQuestions(liveQs);
+  const checkingCount = liveQs.length - verifiedCount;
+  const passed = Math.max(Number(telemetry.passedCount || 0), verifiedCount);
+  const pct = totalSlots > 0 ? Math.min(100, Math.max(0, Math.round((passed / totalSlots) * 100))) : 0;
+  const summary = totalSlots > 0 ? `${passed}/${totalSlots} câu đạt (${pct}%)` : `${passed} câu đạt`;
+  const checkingNote = checkingCount > 0 ? ` · ${checkingCount} câu đang kiểm` : '';
+  return `<div class="matrix-paper-live-feed" data-live-paper-questions aria-live="polite"><div class="matrix-paper-live-head"><b>Xem trước câu hỏi vừa sinh</b><span>${esc(summary + checkingNote)}</span></div><div class="matrix-paper-live-list">${renderPreviewCardsMarkup(telemetry, { teacher, cardClass: 'matrix-paper-live-card', optClass: 'matrix-paper-live-opts', metaClass: 'matrix-paper-live-meta' })}</div></div>`;
 }
 
 export function renderLiveTelemetryHTML(telemetry, { teacher = true } = {}) {
@@ -395,7 +646,9 @@ export function renderLiveTelemetryHTML(telemetry, { teacher = true } = {}) {
   const reasonLabel = telemetry.fallbackReason ? formatFallbackReasonLabel(telemetry.fallbackReason) : '';
   const totalSlots = Number(telemetry.totalSlots || 0);
   const liveQs = Array.isArray(telemetry.previewQuestions) ? telemetry.previewQuestions : [];
-  const passed = Math.max(Number(telemetry.passedCount || 0), liveQs.length);
+  const verifiedCount = countVerifiedPreviewQuestions(liveQs);
+  const checkingCount = liveQs.length - verifiedCount;
+  const passed = Math.max(Number(telemetry.passedCount || 0), verifiedCount);
   const pct = totalSlots > 0 ? Math.min(100, Math.max(0, Math.round((passed / totalSlots) * 100))) : 0;
   const batchText = telemetry.totalBatches > 0
     ? `Lô ${telemetry.completedBatches || telemetry.batchIndex || 0}/${telemetry.totalBatches}`
@@ -404,26 +657,23 @@ export function renderLiveTelemetryHTML(telemetry, { teacher = true } = {}) {
   const topicMeta = telemetry.currentSection || [telemetry.matrixTopic, telemetry.matrixLevelLabel].filter(Boolean).join(' · ');
   const metaParts = [batchText, countText].filter(Boolean).join(' · ');
   const connBadge = telemetry.status === 'disconnected'
-    ? `<span class="matrix-fallback-chip" data-telemetry-connection="disconnected">Mất kết nối · giữ ${liveQs.length} câu đã xong</span><button type="button" class="tiny-btn" data-action="matrix-reconnect">Nối lại luồng</button>`
+    ? `<span class="matrix-fallback-chip" data-telemetry-connection="disconnected">Mất kết nối · giữ ${verifiedCount} câu đã xong</span><button type="button" class="tiny-btn" data-action="matrix-reconnect">Nối lại luồng</button>`
     : telemetry.status === 'reconnecting'
-      ? `<span class="matrix-fallback-chip" data-telemetry-connection="reconnecting">Đang nối lại… (giữ ${liveQs.length} câu)</span>`
+      ? `<span class="matrix-fallback-chip" data-telemetry-connection="reconnecting">Đang nối lại… (giữ ${verifiedCount} câu)</span>`
       : telemetry.status === 'cancelled'
         ? `<span class="matrix-fallback-chip" data-telemetry-connection="cancelled">Đã dừng giữa chừng · đề chính giữ nguyên</span>`
         : '';
+  const liveHeadSubtitle = telemetry.status === 'complete'
+    ? 'Đã xong · chưa ghi vào đề chính, chờ thầy cô duyệt'
+    : telemetry.status === 'cancelled'
+      ? 'Đã dừng · giữ nguyên đề chính'
+      : checkingCount > 0
+        ? `Có ${checkingCount} câu đang giải độc lập (chưa cộng đạt)`
+        : 'Câu nào xong hiện ngay ở bản nháp · chưa ghi vào đề chính';
   const liveFeedHTML = liveQs.length
     ? `<div class="telemetry-live-preview" data-live-questions-preview aria-live="polite">
-    <div class="telemetry-live-head"><strong>Bản nháp câu hỏi vừa sinh (${liveQs.length}${totalSlots ? '/' + totalSlots : ''})</strong><span>${telemetry.status === 'complete' ? 'Đã xong · chưa ghi vào đề chính, chờ thầy cô duyệt' : telemetry.status === 'cancelled' ? 'Đã dừng · giữ nguyên đề chính' : 'Câu nào xong hiện ngay ở bản nháp · chưa ghi vào đề chính'}</span></div>
-    <div class="telemetry-live-list">${liveQs.map((q, i) => {
-      const ord = Number(q.ordinal) || i + 1;
-      const typeLbl = QUESTION_TYPES[q.type] || q.type || 'Trắc nghiệm';
-      const lvlLbl = Number.isInteger(q.level) ? (LEVELS[q.level] || '') : '';
-      const isSel = Number(telemetry.selectedDraftOrdinal) === ord;
-      const optsHTML = q.options?.length ? `<div class="telemetry-live-opts">${q.options.map((o, oi) => `<span><b>${String.fromCharCode(65 + oi)}.</b> <span class="read-formula">${renderMarkdownKatexHTML(String(o || ''))}</span></span>`).join('')}</div>` : '';
-      const dualHTML = teacher ? dualSolutionGridHTML(q, { teacher }) : '';
-      const explHTML = teacher && !dualHTML && (q.explanation || q.solutionSteps?.length) ? `<div class="telemetry-live-explanation read-formula">${renderMarkdownKatexHTML(q.explanation || q.solutionSteps.map((s, si) => `- Bước ${si + 1}: ${s}`).join('\n'))}</div>` : '';
-      const rubricHTML = teacher && Array.isArray(q.rubric) && q.rubric.length ? `<div class="telemetry-live-rubric">${q.rubric.map(r => `<div class="read-formula">• ${renderMarkdownKatexHTML(r.text || '')} <em>(${r.points ?? 0}đ)</em></div>`).join('')}</div>` : '';
-      return `<article class="telemetry-live-card${isSel ? ' is-selected-draft' : ''}" data-draft-question-ordinal="${ord}" data-draft-question-id="${esc(q.id || '')}" tabindex="0"><div class="telemetry-live-meta"><b>Câu ${ord}</b><span>${esc([q.topic, typeLbl, lvlLbl].filter(Boolean).join(' · '))}</span></div><div class="telemetry-live-stem read-formula">${renderMarkdownKatexHTML(q.stem || '')}</div>${optsHTML}${explHTML}${rubricHTML}${dualHTML}</article>`;
-    }).join('')}</div>
+    <div class="telemetry-live-head"><strong>Bản nháp câu hỏi vừa sinh (${verifiedCount}${totalSlots ? '/' + totalSlots : ''}${checkingCount ? ` · +${checkingCount} đang kiểm` : ''})</strong><span>${liveHeadSubtitle}</span></div>
+    <div class="telemetry-live-list">${renderPreviewCardsMarkup(telemetry, { teacher })}</div>
    </div>`
     : '';
   return `<div class="matrix-telemetry-strip" data-telemetry-status="${esc(telemetry.status || 'idle')}">
@@ -438,6 +688,29 @@ export function renderLiveTelemetryHTML(telemetry, { teacher = true } = {}) {
   ${telemetry.statusText ? `<p class="matrix-telemetry-note">${esc(telemetry.statusText)}</p>` : ''}
   ${liveFeedHTML}
  </div>`;
+}
+
+export async function cancelMatrixJob(examId, jobId, { fetchImpl = globalThis.fetch, telemetry = null, onTelemetry } = {}) {
+  let job = null;
+  let cancelOk = !examId || !jobId || typeof fetchImpl !== 'function';
+  if (examId && jobId && typeof fetchImpl === 'function') {
+    const res = await fetchImpl(`/api/exams/${encodeURIComponent(examId)}/proposals/${encodeURIComponent(jobId)}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() },
+      body: '{}',
+    });
+    if (res.ok) {
+      job = await res.json().catch(() => null);
+      cancelOk = !job || !job.status || job.status === 'cancelled';
+    }
+  }
+  const nextTelemetry = telemetry
+    ? (cancelOk
+      ? reduceProposalSseState(telemetry, { type: 'progress', data: { type: 'cancelled', jobId: String(jobId || telemetry.jobId || '') } })
+      : (job && job.status ? reduceProposalSseState(telemetry, { type: 'patch', data: job }) : telemetry))
+    : null;
+  if (nextTelemetry) onTelemetry?.(nextTelemetry);
+  return { job, telemetry: nextTelemetry };
 }
 
 function isTerminalProposalFrame(rec) {
@@ -1086,6 +1359,27 @@ export async function matrixApi(url, body, headers = {}, fetchImpl = globalThis.
 }
 const api = matrixApi;
 
+export async function resolveAuthoritativeExamRevision(exam, c = null) {
+  if (Number.isInteger(exam?.revision) && exam.revision >= 1) return exam.revision;
+  const remoteState = await db.get('state', { requireRemote: true }).catch(() => null);
+  const remoteExam = remoteState?.exams?.find(ex => ex?.id === exam?.id);
+  if (Number.isInteger(remoteExam?.revision) && remoteExam.revision >= 1) {
+    throw Error('Đề đã có phiên bản mới trên máy chủ. Tải lại đề mới nhất rồi thử lại.');
+  }
+  if (typeof c?.persist === 'function') {
+    if (exam && typeof exam === 'object') exam.revision = 1;
+    await c.persist();
+    const confirmedState = await db.get('state', { requireRemote: true }).catch(() => null);
+    const confirmedExam = confirmedState?.exams?.find(ex => ex?.id === exam?.id);
+    if (Number.isInteger(confirmedExam?.revision) && confirmedExam.revision >= 1) {
+      if (exam && typeof exam === 'object') exam.revision = confirmedExam.revision;
+      return confirmedExam.revision;
+    }
+    return exam?.revision || 1;
+  }
+  throw Error('Đề hiện tại chưa có số phiên bản (revision). Lưu hoặc tải lại đề trước khi gửi yêu cầu AI.');
+}
+
 export async function openMatrixSynthesis(c, options = {}) {
   const inline = !!options.host;
   const examId = options.examId || c.exam().id;
@@ -1100,7 +1394,7 @@ export async function openMatrixSynthesis(c, options = {}) {
   if (!status.matrixPython) { if (options.compact) throw Error('Hãy mở ứng dụng xử lý tại máy để dùng luồng sinh theo ma trận.'); c.toast('Hãy mở ứng dụng xử lý tại máy để dùng luồng sinh theo ma trận.'); return; }
   await c.persist();
   if (c.exam().id !== examId) throw Error('Đã chuyển đề trong lúc mở tác vụ. Mở lại ở đúng đề cần soạn.');
-  const exam = c.exam(), baseRevision = exam.revision;
+  const exam = c.exam(), baseRevision = await resolveAuthoritativeExamRevision(exam, c);
   if (!exam.matrixConfirmed) { c.toast('Lưu và xác nhận ma trận trước khi sinh.'); return; }
   function countEffectiveMatrixSlots(list) {
     const rowsList = Array.isArray(list) ? list : [];
@@ -1229,7 +1523,7 @@ export async function openMatrixSynthesis(c, options = {}) {
     renderLiveSteps();
     options.phase?.({ phase, cancellable: !$('matrix-stop').disabled, decisions: dialog.querySelector('.matrix-decisions') || options.find?.('matrix-confirm-save')?.parentElement, stop: () => { $('matrix-stop').click(); } });
   }
-  const guard = fn => async event => { event?.preventDefault(); event?.stopPropagation(); try { await fn(); } catch (error) { preparing = false; $('matrix-status').dataset.error = 'true'; setStatus(matrixFailureMessage(error)); if (job?.status !== 'running') lockSources(false); $('matrix-start').disabled = job?.status === 'running'; syncPhase(); } };
+  const guard = fn => async event => { event?.preventDefault(); event?.stopPropagation(); try { await fn(); } catch (error) { preparing = false; $('matrix-status').dataset.error = 'true'; setStatus(matrixFailureMessage(error)); if (job?.status !== 'running') { lockSources(false); paintTelemetry(reduceProposalSseState(telemetryState, { type: 'progress', data: { type: 'error', jobId: job?.jobId || telemetryState.jobId, message: matrixFailureMessage(error) } })); } $('matrix-start').disabled = job?.status === 'running'; syncPhase(); } };
   const lockSources = locked => { for (const id of ['matrix-source-name', 'matrix-source-text', 'matrix-consent', 'matrix-source-mode', 'matrix-strict-teacher-only', 'matrix-curriculum-custom']) if ($(id)) $(id).disabled = locked; };
   const sourceInput = $('matrix-source-text');
   for (const id of ['matrix-source-name', 'matrix-source-text', 'matrix-source-mode']) $(id).addEventListener('input', () => { pendingSubmission = null; });
@@ -1246,6 +1540,7 @@ export async function openMatrixSynthesis(c, options = {}) {
   const discardCandidate = async () => { const candidate = job?.status === 'complete' ? job : lastCandidate; if (candidate) { await api('/api/exams/' + exam.id + '/proposals/' + candidate.jobId + '/discard', {}); lastCandidate = null; } };
   for (const id of ['matrix-source-name', 'matrix-source-text', 'matrix-source-mode']) $(id).addEventListener('input', () => { if (job?.status === 'running') return; job = null; reviews = {}; $('matrix-review-pack').disabled = true; $('matrix-audit').textContent = ''; $('matrix-download').disabled = true; options.clearPreview?.(); $('matrix-preview').innerHTML = ''; $('matrix-checks').innerHTML = ''; $('matrix-metrics').textContent = ''; $('matrix-final-check').checked = false; paintTelemetry(createProposalTelemetryState({ providerFamily: status.aiProvider || engine.destination, totalSlots: count, status: 'idle' })); updateConfirm(); setStatus('Nguồn đã đổi. Bấm sinh để tạo và kiểm bộ câu theo nguồn mới.'); });
   let streamController = null, cancelRequested = false;
+  let sseSigCounts = new Map(), processedTraceCount = 0, trackedTraceJobId = '';
   const cancel = async () => {
     cancelRequested = true;
     streamController?.abort();
@@ -1253,13 +1548,15 @@ export async function openMatrixSynthesis(c, options = {}) {
     if (job?.status === 'running') {
       job = requireMatrixJob(await api(base() + '/cancel', {}), job.jobId);
       if (job.status === 'cancelled') {
-        paintTelemetry(reduceProposalSseState(telemetryState, { type: 'progress', data: { type: 'cancelled' } }));
+        paintTelemetry(reduceProposalSseState(telemetryState, { type: 'progress', data: { type: 'cancelled', jobId: job.jobId } }));
         setStatus('Đã dừng. Bản đề đang lưu được giữ nguyên.');
         $('matrix-stop').disabled = true;
         lockSources(false); $('matrix-start').disabled = false; syncPhase();
       } else {
         setStatus('Tác vụ đã hoàn tất trước khi yêu cầu dừng tới nơi. Hãy xem kết quả trước khi lưu.');
       }
+    } else if (telemetryState.previewQuestions?.some(isCheckingPreviewQuestion)) {
+      paintTelemetry(reduceProposalSseState(telemetryState, { type: 'progress', data: { type: 'cancelled', jobId: job?.jobId || telemetryState.jobId } }));
     }
   };
   if (!inline) dialog.addEventListener('close', () => { closed = true; cancel().catch(() => { }); }, { once: true });
@@ -1338,6 +1635,7 @@ export async function openMatrixSynthesis(c, options = {}) {
     syncPhase();
     const sameJob = Boolean(job?.jobId && telemetryState.jobId === job.jobId);
     const hadDrafts = sameJob && Array.isArray(telemetryState.previewQuestions) && telemetryState.previewQuestions.length > 0;
+    const isStillRunning = !job?.status || job.status === 'running';
     paintTelemetry(createProposalTelemetryState({
       ...(sameJob ? telemetryState : {}),
       examId: exam.id,
@@ -1346,12 +1644,23 @@ export async function openMatrixSynthesis(c, options = {}) {
       totalSlots: (sameJob ? telemetryState.totalSlots : 0) || count,
       status: job?.status || 'running',
       disconnected: false,
-      reconnecting: hadDrafts,
-      statusText: hadDrafts ? `Đang nối lại luồng tiến độ (giữ ${telemetryState.previewQuestions.length} câu nháp)…` : 'Đang kết nối luồng tiến độ…',
+      reconnecting: hadDrafts && isStillRunning,
+      statusText: !isStillRunning ? (telemetryState.statusText || '') : (hadDrafts ? `Đang nối lại luồng tiến độ (giữ ${telemetryState.previewQuestions.length} câu nháp)…` : 'Đang kết nối luồng tiến độ…'),
     }));
     try {
       const savedReviews = job?.reviews;
       const jobId = requireMatrixJob(job).jobId;
+      if (trackedTraceJobId !== jobId) {
+        trackedTraceJobId = jobId;
+        sseSigCounts = new Map();
+        processedTraceCount = 0;
+      }
+      const TELEMETRY_TRACE_EVENTS = new Set([
+        'router_decision', 'router_fallback', 'batch_started', 'batch_completed',
+        'batch_done', 'model_start', 'candidate_preview', 'question_done',
+        'question_ready', 'question_draft', 'item_done', 'block',
+        'blind_check', 'repair', 'early_stopped', 'cancelled', 'error', 'complete',
+      ]);
       let sseHandledTerminal = false;
       if (job.status === 'running') {
         streamController = new AbortController();
@@ -1372,6 +1681,11 @@ export async function openMatrixSynthesis(c, options = {}) {
           },
           onFrame: rec => {
             if (closed) return;
+            const recEvType = rec.type === 'progress' ? String(rec.data?.type || rec.data?.event || '') : String(rec.type || '');
+            if (recEvType && rec.type !== 'patch') {
+              const sig = buildTelemetryEventSignature(recEvType, rec.data || {}, jobId);
+              sseSigCounts.set(sig, (sseSigCounts.get(sig) || 0) + 1);
+            }
             paintTelemetry(reduceProposalSseState(telemetryState, rec));
             if (rec.type === 'progress' && rec.data?.type) renderLiveSteps([...lastTrace, { ...rec.data, event: rec.data.type }]);
             if (telemetryState.statusText) $('matrix-status').textContent = telemetryState.statusText;
@@ -1396,25 +1710,30 @@ export async function openMatrixSynthesis(c, options = {}) {
       while (!closed && !cancelRequested && job.status === 'running') {
         const nextJob = requireMatrixJob(await api(base() + '/status'), jobId); job = nextJob; if (savedReviews) job.reviews = savedReviews;
         const trace = await api(base() + '/trace');
-        for (const ev of trace) {
-          if (ev?.event === 'router_decision' || ev?.event === 'router_fallback' || ev?.event === 'batch_started' || ev?.event === 'batch_completed' || ev?.event === 'batch_done' || ev?.event === 'model_start') {
-            telemetryState = reduceProposalSseState(telemetryState, { type: 'progress', data: { type: ev.event, ...ev } });
+        const safeTrace = Array.isArray(trace) ? trace : [];
+        for (let idx = processedTraceCount; idx < safeTrace.length; idx++) {
+          const ev = safeTrace[idx];
+          const evType = String(ev?.event || ev?.type || '');
+          if (!TELEMETRY_TRACE_EVENTS.has(evType)) continue;
+          const sig = buildTelemetryEventSignature(evType, ev, jobId);
+          const seenCount = sseSigCounts.get(sig) || 0;
+          if (seenCount > 0) {
+            sseSigCounts.set(sig, seenCount - 1);
+            continue;
           }
+          telemetryState = reduceProposalSseState(telemetryState, { type: 'progress', data: { jobId, type: evType, ...ev } });
         }
+        processedTraceCount = safeTrace.length;
         paintTelemetry(telemetryState);
-        renderLiveSteps(trace);
-        const latestCheck = trace.findLast(t => t.event === 'generation_result'); if (latestCheck) showChecks(latestCheck);
-        $('matrix-trace').innerHTML = trace.filter(t => t.event !== 'check_report').map(t => t.event ? '<p>' + esc({ run_start: 'Trợ lý bắt đầu', provider_model_switch: 'Hết quota: chuyển từ ' + (t.fromModel || '') + ' sang ' + (t.toModel || ''), provider_key_switch: 'Đổi sang key dự phòng (ẩn khóa)', provider_retry: 'Thử lại sau lỗi dịch vụ tạm thời', model_start: 'Đang gọi ' + (t.model || ''), model_end: (t.ok ? 'Đã nhận kết quả từ ' : 'Lượt gọi chưa đạt: ') + (t.model || ''), model_call_start: ({ agent: 'AI đang soạn hoặc sửa bộ câu', repair_stem: 'AI đang đặt lại thân câu', level_recheck: 'AI đang rà riêng câu có mức mâu thuẫn', blind_content_check: 'AI đang giải lại và rà mức', explanation_check: 'AI đang đối chiếu lời giải' }[t.purpose] || 'Đang gọi AI'), model_call_end: 'AI đã trả kết quả lượt xử lý', tool_call: 'Trợ lý gọi công cụ ' + (t.tool || ''), structure_check: 'Kiểm cấu trúc', blind_content_check: 'Giải lại, rà mức và căn cứ', level_recheck: 'Đã rà riêng mức của câu ' + (t.ordinal + 1), candidate_check: 'Tổng hợp kiểm nội dung', generation_result: 'Kết quả lần nộp ' + t.generationAttempt + (t.reusedFromAttempt ? ' · Trùng lần ' + t.reusedFromAttempt + ', chờ sửa bộ câu' : ''), run_end: 'Kết thúc: ' + t.status }[t.event] || matrixTraceEventLabel(t)) + (typeof t.ok === 'boolean' ? ' · ' + (t.ok ? 'Qua bộ kiểm' : 'Còn vấn đề') : '') + (t.errors?.length ? ' · ' + esc(t.errors.map(errorText).join(' · ')) : '') + (t.seconds !== undefined ? ' · ' + Number(t.seconds).toFixed(2) + ' giây' : '') + '</p>' : '<p>Câu ' + t.question + ' · lượt ' + t.attempt + ' · ' + esc(t.status) + (t.message ? ' · ' + esc(t.message) : '') + '</p>').join('');
-        const last = trace.at(-1); if (job.status === 'running' && last) setStatus('Đang ' + ({ model_call_start: ({ agent: 'soạn hoặc sửa bộ câu', repair_stem: 'đặt lại thân câu', level_recheck: 'rà riêng câu có mức mâu thuẫn', blind_content_check: 'giải độc lập và rà mức', explanation_check: 'đối chiếu lời giải' }[last.purpose] || 'gọi model'), model_call_end: 'đã nhận kết quả lượt AI', generation_result: last.reusedFromAttempt ? 'chờ AI sửa bộ câu bị nộp trùng' : 'xử lý kết quả lần nộp ' + last.generationAttempt }[last.event] || 'kiểm tra và chờ kết quả AI') + '…');
+        renderLiveSteps(safeTrace);
+        const latestCheck = safeTrace.findLast(t => t.event === 'generation_result'); if (latestCheck) showChecks(latestCheck);
+        $('matrix-trace').innerHTML = safeTrace.filter(t => t.event !== 'check_report').map(t => t.event ? '<p>' + esc({ run_start: 'Trợ lý bắt đầu', provider_model_switch: 'Hết quota: chuyển từ ' + (t.fromModel || '') + ' sang ' + (t.toModel || ''), provider_key_switch: 'Đổi sang key dự phòng (ẩn khóa)', provider_retry: 'Thử lại sau lỗi dịch vụ tạm thời', model_start: 'Đang gọi ' + (t.model || ''), model_end: (t.ok ? 'Đã nhận kết quả từ ' : 'Lượt gọi chưa đạt: ') + (t.model || ''), model_call_start: ({ agent: 'AI đang soạn hoặc sửa bộ câu', repair_stem: 'AI đang đặt lại thân câu', level_recheck: 'AI đang rà riêng câu có mức mâu thuẫn', blind_content_check: 'AI đang giải lại và rà mức', explanation_check: 'AI đang đối chiếu lời giải' }[t.purpose] || 'Đang gọi AI'), model_call_end: 'AI đã trả kết quả lượt xử lý', tool_call: 'Trợ lý gọi công cụ ' + (t.tool || ''), structure_check: 'Kiểm cấu trúc', blind_content_check: 'Giải lại, rà mức và căn cứ', level_recheck: 'Đã rà riêng mức của câu ' + (t.ordinal + 1), candidate_preview: 'Đã tạo câu nháp, đang giải độc lập', candidate_check: 'Tổng hợp kiểm nội dung', generation_result: 'Kết quả lần nộp ' + t.generationAttempt + (t.reusedFromAttempt ? ' · Trùng lần ' + t.reusedFromAttempt + ', chờ sửa bộ câu' : ''), run_end: 'Kết thúc: ' + t.status }[t.event] || matrixTraceEventLabel(t)) + (typeof t.ok === 'boolean' ? ' · ' + (t.ok ? 'Qua bộ kiểm' : 'Còn vấn đề') : '') + (t.errors?.length ? ' · ' + esc(t.errors.map(errorText).join(' · ')) : '') + (t.seconds !== undefined ? ' · ' + Number(t.seconds).toFixed(2) + ' giây' : '') + '</p>' : '<p>Câu ' + t.question + ' · lượt ' + t.attempt + ' · ' + esc(t.status) + (t.message ? ' · ' + esc(t.message) : '') + '</p>').join('');
+        const last = safeTrace.at(-1); if (job.status === 'running' && last) setStatus('Đang ' + ({ model_call_start: ({ agent: 'soạn hoặc sửa bộ câu', repair_stem: 'đặt lại thân câu', level_recheck: 'rà riêng câu có mức mâu thuẫn', blind_content_check: 'giải độc lập và rà mức', explanation_check: 'đối chiếu lời giải' }[last.purpose] || 'gọi model'), model_call_end: 'đã nhận kết quả lượt AI', candidate_preview: 'giải độc lập và kiểm câu nháp vừa sinh', generation_result: last.reusedFromAttempt ? 'chờ AI sửa bộ câu bị nộp trùng' : 'xử lý kết quả lần nộp ' + last.generationAttempt }[last.event] || 'kiểm tra và chờ kết quả AI') + '…');
         if (job.status !== 'running') break;
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
       if (closed) return;
-      if (job.status === 'complete') {
-        paintTelemetry(reduceProposalSseState(telemetryState, { type: 'patch', data: job }));
-      } else {
-        paintTelemetry({ ...telemetryState, status: job.status || 'error' });
-      }
+      paintTelemetry(reduceProposalSseState(telemetryState, { type: 'patch', data: job }));
       $('matrix-stop').disabled = true;
       if (status.matrixAgent) showChecks(await api(base() + '/report'));
       if (status.matrixAgent && canDownloadLog) { const audit = await api(base() + '/audit'); $('matrix-audit').textContent = audit.traceVerified ? 'Đã đối chiếu lời gọi công cụ với biên bản chi tiết' + (audit.successfulRepairObserved ? ' · có nhận lỗi, đổi nội dung và kiểm lại.' : '.') : 'Chưa xác minh đầy đủ biên bản chi tiết của lượt này.'; }
@@ -1467,7 +1786,7 @@ export async function openMatrixSynthesis(c, options = {}) {
     pendingSubmission = null;
     preparing = false; lockSources(true); $('matrix-inputs').open = false; $('matrix-stop').disabled = false; syncPhase(); await poll();
   });
-  $('matrix-stop').onclick = guard(async () => { await cancel(); await poll(); });
+  $('matrix-stop').onclick = guard(async () => { await cancel(); if (job?.status === 'running' || (job?.status === 'complete' && lastCandidate?.jobId !== job?.jobId)) await poll(); });
   $('matrix-confirm-save').onclick = decide(async () => {
     if (!sameExam()) throw Error('Đề đã thay đổi. Chưa chấp nhận đề xuất cũ.');
     const nodes = [document.querySelector('#app'), dialog], wasInert = nodes.map(n => n.inert), focus = document.activeElement;
@@ -1629,6 +1948,9 @@ async function runProposalActionViaEndpoints(exam, slot, question, request, opts
     }
     return data;
   }
+  const baseRevision = (Number.isInteger(exam?.revision) && exam.revision >= 1)
+    ? exam.revision
+    : await resolveAuthoritativeExamRevision(exam, opts?.context || null);
 if(request.action==='generate-solution'){
   const controller=new AbortController();
   const abort=()=>controller.abort();
@@ -1639,7 +1961,7 @@ if(request.action==='generate-solution'){
   try{
    response=await fetchImpl('/api/assistant/solution',{
     method:'POST',headers:{...apiHeaders,Accept:'text/event-stream'},signal:controller.signal,
-    body:JSON.stringify({examId:exam.id,baseRevision:exam.revision,questionId:question.id,questionVersion:Number(question.v||1),consent:true}),
+    body:JSON.stringify({examId:exam.id,baseRevision,questionId:question.id,questionVersion:Number(question.v||1),consent:true}),
    });
    job=response.ok?await readSolutionResponse(response,opts.onProgress):await response.json().catch(()=>({}));
   }catch(error){
@@ -1654,15 +1976,14 @@ if(request.action==='generate-solution'){
  }
 
   const approval = await postJson(`/api/exams/${encodeURIComponent(exam.id)}/matrix/approve`, {
-    baseRevision: exam.revision,
+    baseRevision,
     sourceText: opts.sourceText || '',
     sourceName: opts.sourceName || 'Ma trận GDPT 2018 · Bàn soạn',
     sourceMode: opts.sourceText?.trim() ? 'provided' : 'general',
-    ...(opts.miniPlan ? { plan: opts.miniPlan } : {}),
   });
   const submitBody = {
     requestId: opts.requestId || uid(),
-    baseRevision: exam.revision,
+    baseRevision,
     consent: true,
     requireEvidence: Boolean(opts.sourceText?.trim()),
     plan: approval.plan,
@@ -1676,11 +1997,42 @@ if(request.action==='generate-solution'){
     } : {}),
   };
   let job = await postJson(`/api/exams/${encodeURIComponent(exam.id)}/proposals/generate`, submitBody);
-  let telemetry = createProposalTelemetryState({ providerFamily: job?.providerFamily || '', totalSlots: approval?.plan?.slots?.length || 1, status: job?.status || 'running' });
+  let telemetry = createProposalTelemetryState({ jobId: job?.jobId || '', providerFamily: job?.providerFamily || '', totalSlots: approval?.plan?.slots?.length || 1, status: job?.status || 'running' });
   const emit = next => { telemetry = next; opts.onTelemetry?.(telemetry); };
+  const activeJobId = String(job?.jobId || '');
+  const sseSigCounts = new Map();
+  let processedTraceCount = 0;
+  const TRACE_TELEMETRY_EVENTS = new Set([
+    'router_decision', 'router_fallback', 'batch_started', 'batch_completed',
+    'batch_done', 'model_start', 'candidate_preview', 'question_done',
+    'question_ready', 'question_draft', 'item_done', 'block',
+    'blind_check', 'repair', 'early_stopped', 'cancelled', 'error', 'complete',
+  ]);
+  const applyTraceEvents = trace => {
+    const safeTrace = Array.isArray(trace) ? trace : [];
+    for (let idx = processedTraceCount; idx < safeTrace.length; idx++) {
+      const ev = safeTrace[idx];
+      const evType = String(ev?.event || ev?.type || '');
+      if (!TRACE_TELEMETRY_EVENTS.has(evType)) continue;
+      const sig = buildTelemetryEventSignature(evType, ev, activeJobId);
+      const seenCount = sseSigCounts.get(sig) || 0;
+      if (seenCount > 0) {
+        sseSigCounts.set(sig, seenCount - 1);
+        continue;
+      }
+      emit(reduceProposalSseState(telemetry, { type: 'progress', data: { jobId: activeJobId, type: evType, ...ev } }));
+    }
+    processedTraceCount = safeTrace.length;
+  };
   const sse = await streamProposalEvents(exam.id, job.jobId, {
     fetchImpl,
+    signal: opts.signal,
     onFrame: rec => {
+      const recEvType = rec.type === 'progress' ? String(rec.data?.type || rec.data?.event || '') : String(rec.type || '');
+      if (recEvType && rec.type !== 'patch') {
+        const sig = buildTelemetryEventSignature(recEvType, rec.data || {}, activeJobId);
+        sseSigCounts.set(sig, (sseSigCounts.get(sig) || 0) + 1);
+      }
       emit(reduceProposalSseState(telemetry, rec));
       if (rec.type === 'patch' && rec.data) job = { ...job, ...rec.data };
     },
@@ -1689,10 +2041,16 @@ if(request.action==='generate-solution'){
     job = await getJson(`/api/exams/${encodeURIComponent(exam.id)}/proposals/${encodeURIComponent(job.jobId)}/status`);
   }
   while (job.status === 'running') {
+    if (opts.signal?.aborted) {
+      await cancelMatrixJob(exam.id, activeJobId, { fetchImpl, telemetry, onTelemetry: emit });
+      throw Error('Đã dừng tác vụ tạo đề xuất.');
+    }
+    const trace = await getJson(`/api/exams/${encodeURIComponent(exam.id)}/proposals/${encodeURIComponent(job.jobId)}/trace`).catch(() => []);
+    applyTraceEvents(trace);
     await new Promise(r => setTimeout(r, 300));
     job = await getJson(`/api/exams/${encodeURIComponent(exam.id)}/proposals/${encodeURIComponent(job.jobId)}/status`);
   }
-  if (job.status === 'complete') emit(reduceProposalSseState(telemetry, { type: 'patch', data: job }));
+  emit(reduceProposalSseState(telemetry, { type: 'patch', data: job }));
   const serverConfirmUrl = request.confirmOnServer ? `/api/exams/${encodeURIComponent(exam.id)}/proposals/${encodeURIComponent(job.jobId)}/confirm` : null;
   return { job, telemetry, serverConfirmUrl };
 }
@@ -1742,7 +2100,13 @@ export async function buildMatrixActionDraft(c, request = {}, opts = {}) {
     'sync-cell-yccd': 'Đồng bộ YCCĐ / chương của ô',
   };
   const draftId = 'draft_' + uid();
-  const baseRevision = exam.revision;
+  const useProposals = opts.forceProposalRoute || (action === 'equivalent-question' || action === 'regenerate-question' || action === 'fill-cell' || action === 'change-level' || action === 'generate-solution');
+  const needsRemoteRevision = !['fix-cell-points', 'sync-cell-yccd'].includes(action) && !opts.sseText && !opts.proposalJob && useProposals;
+  const baseRevision = (Number.isInteger(exam?.revision) && exam.revision >= 1)
+    ? exam.revision
+    : needsRemoteRevision
+      ? await resolveAuthoritativeExamRevision(exam, c)
+      : exam?.revision;
   const targetLevel = request.targetLevel != null ? Number(request.targetLevel) : Number(slot.level ?? question?.level ?? 0);
   const slotPoints = normalizeQuestionPointsFields(slot, question);
 
@@ -1802,7 +2166,7 @@ export async function buildMatrixActionDraft(c, request = {}, opts = {}) {
     const useProposals = opts.forceProposalRoute || (action === 'equivalent-question' || action === 'regenerate-question' || action === 'fill-cell' || action === 'change-level' || action === 'generate-solution');
     if (useProposals) {
       try {
-        const res = await runProposalActionViaEndpoints(exam, slot, question, request, opts);
+        const res = await runProposalActionViaEndpoints(exam, slot, question, request, { ...opts, context: c });
         proposalJob = res.job; telemetry = res.telemetry; serverConfirmUrl = res.serverConfirmUrl;
       } catch (err) {
         if (err?.status === 409 || err?.code === 'stale_snapshot' || !question || action === 'fill-cell' || action === 'generate-solution') throw err;

@@ -26,12 +26,9 @@ def test_disconnect_cleans_wait_tasks_and_keeps_background_job():
         consumer = asyncio.create_task(anext(stream))
         children = set()
         try:
-            for _ in range(20):
-                await asyncio.sleep(0)
-                children = asyncio.all_tasks() - before - {consumer}
-                if len(children) == 2:
-                    break
-            assert len(children) == 2
+            await asyncio.sleep(0)
+            children = asyncio.all_tasks() - before - {consumer}
+            assert not children
             consumer.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await consumer

@@ -413,9 +413,9 @@ export function buildCommandList(ctx = paletteCtx) {
       group: 'Không gian làm việc',
       ico: '⌂',
       title: 'Trang chủ Cá Voi Xanh',
-      desc: 'Command Center Bento 2.0, KPI & chiến dịch',
+      desc: 'Tổng quan đề gần đây, tạo đề nhanh và nhắc việc',
       badge: 'Không gian',
-      keywords: 'trang chu home dashboard bento',
+      keywords: 'trang chu home dashboard tong quan',
       run: () => ctx?.act?.('design-home'),
     },
     {
@@ -440,6 +440,16 @@ export function buildCommandList(ctx = paletteCtx) {
         if (ctx?.getViewMode?.() === 'home') ctx?.setViewMode?.('workspace');
         await ctx?.act?.('matrix');
       },
+    },
+    {
+      id: 'nav-teaching-tools',
+      group: 'Không gian làm việc',
+      ico: '⊞',
+      title: 'Ma trận & đặc tả',
+      desc: 'Quản lý bảng ma trận đề kiểm tra, bản đặc tả và mẫu chuẩn GDPT 2018',
+      badge: 'Đặc tả',
+      keywords: 'ma tran dac ta cong cu giang day gdpt 2018 qd 764 matrix specification',
+      run: () => ctx?.act?.('design-teaching-tools'),
     },
     {
       id: 'nav-smart-ai',
@@ -488,13 +498,13 @@ export function buildCommandList(ctx = paletteCtx) {
       run: () => ctx?.act?.('exam-analytics'),
     },
 
-    // Giao diện & Dữ liệu Workshop
+    // Giao diện & Hệ thống
     {
       id: 'sys-theme',
       group: 'Giao diện & Hệ thống',
       ico: isDark ? '☀' : '☾',
       title: isDark ? 'Chuyển sang giao diện Sáng' : 'Đổi giao diện Sáng / Tối (Chế độ Tối)',
-      desc: 'Chuyển đổi tức thì Light / Dark Mode đạt chuẩn WCAG AA',
+      desc: 'Chuyển đổi tức thì giao diện Sáng / Tối dễ đọc dịu mắt',
       badge: isDark ? 'Đang: Tối' : 'Đang: Sáng',
       keywords: 'doi giao dien sang toi dark light mode theme',
       run: () => {
@@ -509,7 +519,7 @@ export function buildCommandList(ctx = paletteCtx) {
       title: 'Mở bộ đề mẫu các môn',
       desc: 'Mở 6+ đề mẫu, 30+ câu ngân hàng và ma trận minh họa',
       badge: 'Mẫu',
-      keywords: 'mo bo de mau workshop seed demo mau cac mon',
+      keywords: 'mo bo de mau seed demo mau cac mon',
       run: () => runWorkshopSeedDemo(ctx),
     },
 
@@ -537,7 +547,7 @@ export function buildCommandList(ctx = paletteCtx) {
       title: 'Tạo đề mới theo BGD 2025',
       desc: 'Chọn môn học hoặc cấu trúc đề kiểm tra mới',
       badge: 'Tạo mới',
-      keywords: 'tao de moi bgd 2025 mon hoc',
+      keywords: 'tao de moi bgd 2025 mon hoc create exam',
       run: () => ctx?.act?.('new'),
     },
     ...QUICK_SUBJECTS.map((subj) => ({
@@ -559,7 +569,7 @@ export function buildCommandList(ctx = paletteCtx) {
       title: 'Chia mã đề (Trộn đề thi)',
       desc: 'Trộn câu hỏi theo phần/mức độ, đảo đáp án A/B/C/D thông minh, xem trước & xuất gói .ZIP',
       badge: 'Mã đề',
-      keywords: 'chia ma de tron de thi shuffle variant 101 102 dap an zip',
+      keywords: 'chia ma de tron de thi shuffle variant studio 101 102 dap an zip',
       run: () => ctx?.act?.('open-variant-studio'),
     },
     {
@@ -609,7 +619,7 @@ export function buildCommandList(ctx = paletteCtx) {
       title: 'Xuất Word / PDF / In / Phiếu OMR',
       desc: 'Xuất bản học sinh, giáo viên, ma trận đặc tả & gói trộn mã đề',
       badge: 'Xuất bản',
-      keywords: 'xuat word pdf in docx html omr tnmaker',
+      keywords: 'xuat word pdf in docx html omr tnmaker export',
       run: () => ctx?.act?.('export'),
     },
     {
@@ -686,8 +696,8 @@ function ensurePaletteDOM() {
         <span class="cmd-palette-search-ico" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </span>
-        <input id="${INPUT_ID}" type="search" autocomplete="off" spellcheck="false" aria-label="Tìm đề hoặc công cụ" placeholder="Tìm đề, môn, lớp hoặc công cụ…">
-        <button type="button" class="cmd-palette-esc" data-cmd-close>Esc</button>
+        <input id="${INPUT_ID}" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mach-command-palette-list" autocomplete="off" spellcheck="false" aria-label="Tìm đề hoặc công cụ" placeholder="Tìm đề, môn, lớp hoặc công cụ…">
+        <button type="button" class="cmd-palette-esc" data-cmd-close aria-label="Đóng bảng tìm kiếm">Esc</button>
       </div>
       <div class="cmd-palette-body" id="mach-command-palette-list" role="listbox" aria-label="Kết quả tìm kiếm"></div>
       <div class="cmd-palette-foot">
@@ -712,6 +722,16 @@ function ensurePaletteDOM() {
     }
   });
 
+  el.addEventListener('focusin', (ev) => {
+    const itemBtn = ev.target?.closest?.('[data-cmd-item]');
+    if (!itemBtn) return;
+    const idx = Number(itemBtn.dataset?.cmdIndex);
+    if (Number.isInteger(idx) && idx >= 0 && idx < filteredList.length && idx !== activeIdx) {
+      activeIdx = idx;
+      syncActiveCommandHighlight();
+    }
+  });
+
   const input = document.getElementById(INPUT_ID);
   if (input) {
     input.addEventListener('input', () => {
@@ -725,6 +745,7 @@ function ensurePaletteDOM() {
 
 function renderCommandItems(query = '') {
   const listEl = document.getElementById('mach-command-palette-list');
+  const input = document.getElementById(INPUT_ID);
   if (!listEl) return;
   const all = buildCommandList(paletteCtx);
   const matches = filterCommands(all, query);
@@ -732,6 +753,7 @@ function renderCommandItems(query = '') {
   if (activeIdx >= filteredList.length) activeIdx = Math.max(0, filteredList.length - 1);
 
   if (!filteredList.length) {
+    input?.removeAttribute?.('aria-activedescendant');
     listEl.innerHTML = `<div class="cmd-empty">Không tìm thấy đề hoặc công cụ khớp “${esc(query)}”. Thử từ khóa ngắn hơn (ví dụ: <b>toi</b>, <b>ma tran</b>, <b>word</b>, <b>toan 12</b>).</div>`;
     return;
   }
@@ -745,7 +767,7 @@ function renderCommandItems(query = '') {
     }
     const isActive = idx === activeIdx;
     htmlParts.push(`
-      <button type="button" role="option" aria-selected="${isActive ? 'true' : 'false'}" class="${isActive ? 'is-active' : ''}" data-cmd-item data-cmd-id="${esc(cmd.id)}" data-cmd-index="${idx}">
+      <button type="button" id="mach-cmd-opt-${idx}" role="option" aria-selected="${isActive ? 'true' : 'false'}" class="${isActive ? 'is-active' : ''}" data-cmd-item data-cmd-id="${esc(cmd.id)}" data-cmd-index="${idx}">
         <span class="cmd-item-left">
           <span class="cmd-item-ico" aria-hidden="true">${esc(cmd.ico || '▸')}</span>
           <span class="cmd-item-text">
@@ -759,18 +781,31 @@ function renderCommandItems(query = '') {
   });
   if (matches.length > filteredList.length) htmlParts.push(`<p class="cmd-group-label" role="status">Hiển thị ${filteredList.length}/${matches.length} kết quả · Nhập thêm từ khóa để thu hẹp</p>`);
   listEl.innerHTML = htmlParts.join('');
+  syncActiveCommandHighlight();
 }
 
 function syncActiveCommandHighlight() {
   const listEl = document.getElementById('mach-command-palette-list');
+  const input = document.getElementById(INPUT_ID);
   if (!listEl) return;
-  const items = listEl.querySelectorAll('[data-cmd-item]');
+  const items = listEl.querySelectorAll?.('[data-cmd-item]') || [];
+  let activeId = '';
+  let activeBtn = null;
   items.forEach((btn, idx) => {
     const on = idx === activeIdx;
-    btn.classList.toggle('is-active', on);
-    btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    if (on) btn.scrollIntoView?.({ block: 'nearest' });
+    btn.classList?.toggle?.('is-active', on);
+    btn.setAttribute?.('aria-selected', on ? 'true' : 'false');
+    if (on) {
+      activeId = btn.id || `mach-cmd-opt-${idx}`;
+      activeBtn = btn;
+      btn.scrollIntoView?.({ block: 'nearest' });
+    }
   });
+  if (activeId) input?.setAttribute?.('aria-activedescendant', activeId);
+  else input?.removeAttribute?.('aria-activedescendant');
+  if (activeBtn && document.activeElement?.closest?.('#mach-command-palette-list [data-cmd-item]') && document.activeElement !== activeBtn) {
+    activeBtn.focus?.();
+  }
 }
 
 async function executeCommand(cmd) {
@@ -783,15 +818,19 @@ async function executeCommand(cmd) {
   }
 }
 
-export function openCommandPalette() {
+export function openCommandPalette(triggerEl = null) {
   const el = ensurePaletteDOM();
   if (!el) return;
-  if (document.activeElement instanceof HTMLElement && !el.contains(document.activeElement)) {
-    lastTriggerEl = document.activeElement;
-  }
+  const candidate = triggerEl instanceof HTMLElement
+    ? triggerEl
+    : (document.activeElement instanceof HTMLElement && !el.contains(document.activeElement) ? document.activeElement : null);
+  if (candidate) lastTriggerEl = candidate;
   activeIdx = 0;
   const input = document.getElementById(INPUT_ID);
-  if (input) input.value = '';
+  if (input) {
+    input.value = '';
+    input.setAttribute?.('aria-expanded', 'true');
+  }
   renderCommandItems('');
   el.hidden = false;
   input?.focus?.();
@@ -799,18 +838,22 @@ export function openCommandPalette() {
 
 export function closeCommandPalette({ restoreFocus = true } = {}) {
   const el = document.getElementById(PALETTE_ID);
+  const input = document.getElementById(INPUT_ID);
+  input?.setAttribute?.('aria-expanded', 'false');
+  input?.removeAttribute?.('aria-activedescendant');
   if (!el || el.hidden) return;
   el.hidden = true;
-  if (restoreFocus && lastTriggerEl?.isConnected) {
-    lastTriggerEl.focus?.();
-  }
+  const target = lastTriggerEl;
   lastTriggerEl = null;
+  if (restoreFocus && target?.isConnected) {
+    target.focus?.();
+  }
 }
 
-export function toggleCommandPalette() {
+export function toggleCommandPalette(triggerEl = null) {
   const el = document.getElementById(PALETTE_ID);
   if (el && !el.hidden) closeCommandPalette();
-  else openCommandPalette();
+  else openCommandPalette(triggerEl);
 }
 
 export function initCommandPalette(ctx) {
@@ -825,7 +868,7 @@ export function initCommandPalette(ctx) {
     if (!trigger) return;
     ev.preventDefault();
     ev.stopPropagation();
-    openCommandPalette();
+    openCommandPalette(trigger);
   });
 
   window.addEventListener(
@@ -881,11 +924,19 @@ export function initCommandPalette(ctx) {
         return;
       }
       if (ev.key === 'Enter' && !ev.isComposing) {
-        if (!filteredList.length) return;
+        if (document.activeElement?.closest?.('[data-cmd-close]')) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeCommandPalette();
+          return;
+        }
+        const focusedItem = document.activeElement?.closest?.('[data-cmd-item]');
+        const focusedIdx = focusedItem ? Number(focusedItem.dataset?.cmdIndex) : -1;
+        const chosen = (Number.isInteger(focusedIdx) && filteredList[focusedIdx]) || filteredList[activeIdx] || filteredList[0];
+        if (!chosen) return;
         ev.preventDefault();
         ev.stopPropagation();
-        const chosen = filteredList[activeIdx] || filteredList[0];
-        if (chosen) void executeCommand(chosen);
+        void executeCommand(chosen);
       }
     },
     { capture: true },
