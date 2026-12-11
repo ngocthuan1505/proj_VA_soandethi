@@ -1314,6 +1314,9 @@ html[data-theme="dark"] .paper .rubric-point-input {
 .document-page { width:var(--page-width,920px); min-height:var(--page-height,1301px); padding:var(--page-margin-top,78px) var(--page-margin-right,78px) calc(var(--page-margin-bottom,78px) + 30px) var(--page-margin-left,78px); background:var(--page-color,#fff); }
 
 /* Hộp 2 cột đối chiếu lời giải & Markdown+KaTeX sạch (W2, W3) */
+.dual-solution-grid[hidden] {
+  display: none;
+}
 .dual-solution-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1523,6 +1526,7 @@ html[data-theme="dark"] .paper .dual-solution-col.is-matched {
 .essay-explanation p:last-child { margin-bottom: 0; }
 .md-list { margin: 4px 0 6px 18px; padding: 0; }
 .md-list li { margin: 2px 0; }
+.md-heading { margin: 6px 0 4px; font-size: 13.5px; font-weight: 700; color: var(--ink-strong, #1a2b3c); }
 .md-katex-display { display: block; margin: 6px 0; overflow-x: auto; }
 .solution-short-preview {
   padding: 8px 10px;
@@ -1533,7 +1537,10 @@ html[data-theme="dark"] .paper .dual-solution-col.is-matched {
   font: 13pt/1.55 var(--font-paper);
 }
 @media (max-width: 720px) {
-  .dual-solution-grid { grid-template-columns: 1fr; }
+  .dual-solution-grid[hidden] {
+  display: none;
+}
+.dual-solution-grid { grid-template-columns: 1fr; }
 }
 
 /* UI03: đồng bộ trạng thái Mở rộng & gom thao tác phụ theo câu */

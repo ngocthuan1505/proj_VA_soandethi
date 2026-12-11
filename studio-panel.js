@@ -62,13 +62,13 @@ let selectedQuizIndices=new Set();
 let selectedCardIndices=new Set();
 let viewerBusyAction='';
 
-/** @type {Map<string, {loaded:boolean,loading:boolean,creatingKind:string,error:string,errorCode:string,lastKind:string,artifacts:Array<object>,fetchSeq:number,createSeq:number}>} */
+/** @type {Map<string, {loaded:boolean,loading:boolean,creatingKind:string,error:string,errorCode:string,lastKind:string,lastOp:string,artifacts:Array<object>,fetchSeq:number,createSeq:number}>} */
 const examStates=new Map();
 
 function getExamState(examId){
  const key=String(examId||'');
  if(!examStates.has(key)){
-  examStates.set(key,{loaded:false,loading:false,creatingKind:'',error:'',errorCode:'',lastKind:'',artifacts:[],fetchSeq:0,createSeq:0});
+  examStates.set(key,{loaded:false,loading:false,creatingKind:'',error:'',errorCode:'',lastKind:'',lastOp:'',artifacts:[],fetchSeq:0,createSeq:0});
  }
  return examStates.get(key);
 }
@@ -224,6 +224,36 @@ function friendlyStudioErrorMessage(raw,fallback){
  return text;
 }
 
+function isCatalogBackedStudioItem(item,artifact,exam){
+ if(!item&&!artifact)return false;
+ if(item?.catalog)return true;
+ const sid=String(item?.sourceId||item?.docId||'').trim();
+ const artSources=Array.isArray(artifact?.sources)?artifact.sources:[];
+ const artSrc=artSources.find(s=>(s?.sourceId||s?.id)===sid);
+ if(artSrc?.catalog)return true;
+ const docs=Array.isArray(exam?.docs)?exam.docs:[];
+ const doc=docs.find(d=>d&&d.id===sid);
+ if(doc&&(doc.catalog||doc.sourceOrigin==='lesson_catalog'))return true;
+ if(!sid&&artSources.length===1){
+  const only=artSources[0];
+  if(only?.catalog)return true;
+  const onlyDoc=docs.find(d=>d&&d.id===(only?.sourceId||only?.id));
+  if(onlyDoc&&(onlyDoc.catalog||onlyDoc.sourceOrigin==='lesson_catalog'))return true;
+ }
+ return false;
+}
+
+function formatStudioItemRef(item,artifact=null,exam=null){
+ const isCat=isCatalogBackedStudioItem(item,artifact,exam);
+ const pageNum=Number(item?.page);
+ if(!isCat&&Number.isInteger(pageNum)&&pageNum>0)return `Trang ${pageNum}`;
+ if(isCat){
+  const sec=String(item?.section||item?.topic||item?.heading||'').trim();
+  return sec?`Mục lục / YCCĐ · ${sec}`:'Mục lục / YCCĐ';
+ }
+ return '';
+}
+
 export function formatStudioArtifactPlainText(artifact){
  if(!artifact)return '';
  const kind=String(artifact.kind||'study_guide');
@@ -234,7 +264,8 @@ export function formatStudioArtifactPlainText(artifact){
   if(sections.length){
    sections.forEach((sec,idx)=>{
     const head=`${idx+1}. ${String(sec.heading||sec.title||'Trọng tâm').trim()}`;
-    lines.push(sec.page?`${head} (Trang ${sec.page})`:head);
+    const refLabel=formatStudioItemRef(sec,artifact,null);
+    lines.push(refLabel?`${head} (${refLabel})`:head);
     if(sec.summary)lines.push(String(sec.summary).trim());
     if(Array.isArray(sec.bullets)){
      for(const b of sec.bullets)lines.push(`- ${String(b||'').trim()}`);
@@ -247,7 +278,8 @@ export function formatStudioArtifactPlainText(artifact){
  }else if(kind==='flashcards'){
   const items=Array.isArray(artifact.items)?artifact.items:[];
   items.forEach((card,idx)=>{
-   const ref=card.page?` (Trang ${card.page})`:'';
+   const refLabel=formatStudioItemRef(card,artifact,null);
+   const ref=refLabel?` (${refLabel})`:'';
    lines.push(`Thẻ ${idx+1}${ref}: ${String(card.front||'').trim()}`);
    lines.push(`Đáp án / Gợi ý: ${String(card.back||'').trim()}`);
    lines.push('');
@@ -278,7 +310,8 @@ export function buildStudioPrintHTML(artifact,exam=null){
   if(sections.length){
    body=sections.map((sec,idx)=>{
     const bullets=Array.isArray(sec.bullets)&&sec.bullets.length?`<ul>${sec.bullets.map(b=>`<li>${studioRichHTML(b)}</li>`).join('')}</ul>`:'';
-    const ref=sec.page?`<div class="ref">Tham chiếu: Trang ${escape(sec.page)}</div>`:'';
+    const refLabel=formatStudioItemRef(sec,artifact,exam);
+    const ref=refLabel?`<div class="ref">Tham chiếu: ${escape(refLabel)}</div>`:'';
     return `<section class="card"><h2>${idx+1}. ${studioRichHTML(sec.heading||sec.title||'Trọng tâm')}</h2>${sec.summary?`<p>${studioRichHTML(sec.summary)}</p>`:''}${bullets}${ref}</section>`;
    }).join('');
   }else{
@@ -287,7 +320,7 @@ export function buildStudioPrintHTML(artifact,exam=null){
   }
  }else if(kind==='flashcards'){
   const items=Array.isArray(artifact.items)?artifact.items:[];
-  body=`<div class="cards">${items.map((card,idx)=>`<article class="card"><h2>Thẻ ${idx+1}${card.page?` · Trang ${escape(card.page)}`:''}</h2><p><b>Câu hỏi:</b> ${studioRichHTML(card.front||'')}</p><p><b>Gợi ý / Đáp án:</b> ${studioRichHTML(card.back||'')}</p></article>`).join('')}</div>`;
+  body=`<div class="cards">${items.map((card,idx)=>{const refLabel=formatStudioItemRef(card,artifact,exam);return `<article class="card"><h2>Thẻ ${idx+1}${refLabel?` · ${escape(refLabel)}`:''}</h2><p><b>Câu hỏi:</b> ${studioRichHTML(card.front||'')}</p><p><b>Gợi ý / Đáp án:</b> ${studioRichHTML(card.back||'')}</p></article>`;}).join('')}</div>`;
  }else{
   const qs=Array.isArray(artifact.questions)?artifact.questions:[];
   body=qs.map((q,idx)=>{
@@ -306,14 +339,20 @@ function resolveStudioQuestionSource(exam,artifact,item){
  if(!rawDocId)return null;
  const doc=docs.find(d=>d&&d.id===rawDocId)||null;
  const artSrc=artSources.find(s=>(s?.sourceId||s?.id)===rawDocId)||null;
- const pageNum=Number(item?.page)>0?Math.trunc(Number(item.page)):1;
+ const isCatalog=Boolean(item?.catalog||artSrc?.catalog||doc?.catalog||doc?.sourceOrigin==='lesson_catalog');
+ const rawPage=Number(item?.page);
+ const hasRealPage=!isCatalog&&Number.isInteger(rawPage)&&rawPage>0;
  const version=Number(item?.sourceVersion||artSrc?.version||doc?.version)||1;
  const docName=String(doc?.name||artSrc?.name||'Nguồn đã chọn').trim();
+ const sec=String(item?.section||item?.topic||item?.heading||'').trim();
+ const location=String(item?.location||'').trim()||(hasRealPage?`${docName} · Trang ${rawPage}`:sec?`${docName} · ${sec}`:`${docName} · Mục lục / YCCĐ`);
  return {
   docId:rawDocId,
   version,
-  page:pageNum,
-  location:`${docName} · Trang ${pageNum}`,
+  ...(isCatalog?{catalog:true}:{}),
+  ...(hasRealPage?{page:rawPage}:{}),
+  location,
+  ...(item?.quote&&hasRealPage?{quote:String(item.quote)}:{})
  };
 }
 
@@ -566,7 +605,8 @@ export function renderStudioViewerHTML(artifact,viewState={}){
   if(sections.length){
    bodyHTML=`${guideActions}<div class="studio-guide-sections" data-studio-study-guide>${sections.map((sec,idx)=>{
     const bullets=Array.isArray(sec.bullets)&&sec.bullets.length?`<ul>${sec.bullets.map(b=>`<li>${studioRichHTML(b)}</li>`).join('')}</ul>`:'';
-    const ref=sec.page?`<small class="studio-item-ref">Trang ${escape(sec.page)}</small>`:'';
+    const refLabel=formatStudioItemRef(sec,artifact,null);
+    const ref=refLabel?`<small class="studio-item-ref">${escape(refLabel)}</small>`:'';
     return `<section class="studio-guide-card"><h4>${idx+1}. ${studioRichHTML(sec.heading||sec.title||'Trọng tâm')}</h4>${sec.summary?`<p>${studioRichHTML(sec.summary)}</p>`:''}${bullets}${ref}</section>`;
    }).join('')}</div>`;
   }else{
@@ -581,7 +621,8 @@ export function renderStudioViewerHTML(artifact,viewState={}){
    const idx=Math.max(0,Math.min(Number(viewState.cardIndex)||0,items.length-1));
    const flipped=Boolean(viewState.flipped);
    const card=items[idx];
-   const ref=card.page?`<span class="studio-item-ref">Trang ${escape(card.page)}</span>`:'';
+   const refLabel=formatStudioItemRef(card,artifact,null);
+   const ref=refLabel?`<span class="studio-item-ref">${escape(refLabel)}</span>`:'';
    const selectedCardSet=viewState.selectedCardIndices instanceof Set
     ?viewState.selectedCardIndices
     :Array.isArray(viewState.selectedCardIndices)
@@ -629,7 +670,8 @@ export function renderStudioViewerHTML(artifact,viewState={}){
    const ansLabel=formatDraftQuizAnswer(q.answer);
    const ansHTML=showAnswers?`<div class="studio-draft-answer" data-studio-draft-answer><b>Đáp án gợi ý:</b> ${escape(ansLabel)}${q.explanation?`<p>${studioRichHTML(q.explanation)}</p>`:''}</div>`:'';
    const levelLabel=formatDraftQuizLevel(q.level);
-   const meta=[levelLabel,q.topic,q.page?`Trang ${q.page}`:''].filter(Boolean).join(' · ');
+   const refLabel=formatStudioItemRef(q,artifact,null);
+   const meta=[levelLabel,q.topic,refLabel].filter(Boolean).join(' · ');
    const isChecked=selectedSet.has(idx);
    return `<article class="studio-draft-q${isChecked?' is-selected':''}" data-studio-draft-q="${idx}">
     <div class="studio-draft-q-head">
@@ -711,8 +753,9 @@ async function copyStudioArtifact(c,artifact){
    area.style.opacity='0';
    document.body.append(area);
    area.select();
-   document.execCommand('copy');
+   const copied=document.execCommand('copy');
    area.remove();
+   if(!copied)throw Error('copy_failed');
   }
   c.toast?.('Đã sao chép nội dung học liệu.');
  }catch{
@@ -930,6 +973,7 @@ async function fetchStudioArtifacts(c,examId,{force=false}={}){
  if(state.loaded&&!force)return;
  const token=++state.fetchSeq;
  state.loading=true;
+ state.lastOp='fetch';
  state.error='';
  state.errorCode='';
  refreshPanelDom(c);
@@ -968,6 +1012,7 @@ async function createStudioArtifact(c,kind){
  const token=++state.createSeq;
  state.creatingKind=kind;
  state.lastKind=kind;
+ state.lastOp='create';
  state.error='';
  state.errorCode='';
  refreshPanelDom(c);
@@ -1040,6 +1085,7 @@ async function deleteStudioArtifact(c,artifactId){
   refreshPanelDom(c);
  }catch(error){
   if(c.exam?.()?.id!==examId)return;
+  state.lastOp='delete';
   state.error=friendlyStudioErrorMessage(error?.message,'Không xóa được học liệu Studio.');
   state.errorCode=String(error?.code||'');
   refreshPanelDom(c);
@@ -1110,7 +1156,7 @@ function refreshPanelDom(c){
   useAiMode=Boolean(event.target.checked);
  });
  panel.querySelector('[data-studio-retry]')?.addEventListener('click',()=>{
-  if(state.lastKind)createStudioArtifact(c,state.lastKind);
+  if(state.lastOp==='create'&&state.lastKind)createStudioArtifact(c,state.lastKind);
   else fetchStudioArtifacts(c,exam.id,{force:true});
  });
  const grantRetryBtn=panel.querySelector('[data-studio-grant-retry]');

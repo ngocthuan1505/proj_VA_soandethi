@@ -521,10 +521,11 @@ export function renderMarkdownKatexHTML(raw) {
   const escaped = esc(withTokens);
   const renderInline = line => line
     .replace(/\*\*(?!\s)([^*\n][\s\S]*?\S|\S)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(?!\s)([^_\n][\s\S]*?\S|\S)__/g, '<strong>$1</strong>')
     .replace(/\*(?!\s)([^*\n]*?\S|\S)\*(?!\*)/g, '<em>$1</em>');
   const lines = escaped.split(/\r?\n/);
   const blocks = [];
-  let listItems = [], paraLines = [];
+  let listItems = [], listTag = 'ul', paraLines = [];
   const flushPara = () => {
     if (!paraLines.length) return;
     blocks.push(`<p>${paraLines.map(renderInline).join('<br>')}</p>`);
@@ -532,7 +533,7 @@ export function renderMarkdownKatexHTML(raw) {
   };
   const flushList = () => {
     if (!listItems.length) return;
-    blocks.push(`<ul class="md-list">${listItems.map(item => `<li>${renderInline(item)}</li>`).join('')}</ul>`);
+    blocks.push(`<${listTag} class="md-list">${listItems.map(item => `<li>${renderInline(item)}</li>`).join('')}</${listTag}>`);
     listItems = [];
   };
   for (const line of lines) {
@@ -543,10 +544,27 @@ export function renderMarkdownKatexHTML(raw) {
       blocks.push(codeBlocks[Number(codeBlockMatch[1])] || '');
       continue;
     }
+    const heading = line.match(/^\s*#{1,6}\s+(.+)$/);
+    if (heading) {
+      flushList();
+      flushPara();
+      blocks.push(`<h4 class="md-heading">${renderInline(heading[1].trim())}</h4>`);
+      continue;
+    }
     const bullet = line.match(/^\s*(?:[-•]|\*(?!\*))\s+(.+)$/);
     if (bullet) {
       flushPara();
+      if (listItems.length && listTag !== 'ul') flushList();
+      listTag = 'ul';
       listItems.push(bullet[1]);
+      continue;
+    }
+    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (ordered) {
+      flushPara();
+      if (listItems.length && listTag !== 'ol') flushList();
+      listTag = 'ol';
+      listItems.push(ordered[1]);
     } else if (!line.trim()) {
       flushList();
       flushPara();
@@ -564,7 +582,7 @@ export function renderMarkdownKatexHTML(raw) {
 }
 
 /** Hộp 2 cột đối chiếu lời giải người ra đề và kết quả giải độc lập (chỉ hiện trong chế độ giáo viên). */
-export function dualSolutionGridHTML(q, { teacher = true } = {}) {
+export function dualSolutionGridHTML(q, { teacher = true, hidden = false } = {}) {
   if (!teacher) return '';
   const ic = q?.independentCheck;
   if (!ic || typeof ic !== 'object') return '';
@@ -623,9 +641,9 @@ export function dualSolutionGridHTML(q, { teacher = true } = {}) {
   const actionsHTML = needsAction && q?.id
     ? `<div class="dual-solution-actions" data-dual-actions="${esc(q.id)}">${applyBtnHTML}${b('q-inline-edit', 'Sửa câu', `class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-recheck', 'Kiểm lại độc lập', `class="tiny-btn" data-id="${esc(q.id)}"`)}${b('q-regenerate', 'Sinh lại câu này', `class="tiny-btn" data-id="${esc(q.id)}"`)}</div>`
     : '';
-  return `<div class="dual-solution-grid" data-dual-solution-grid data-verdict="${esc(verdict || '')}">
+  return `<div class="dual-solution-grid" data-dual-solution-grid data-verdict="${esc(verdict || '')}"${hidden ? ' hidden' : ''}>
   <section class="dual-solution-col is-author">
-   <header class="dual-solution-head"><strong>Lời giải người ra đề</strong><div class="dual-solution-badges">${authorFamilyBadgeHTML}${authorAnsHTML ? `<span class="dual-solution-badge">Đáp án: ${authorAnsHTML}</span>` : ''}${q?.id && qType !== 'essay' ? b('toggle-solution-edit', 'Sửa lời giải', `class="tiny-btn" data-id="${esc(q.id)}"`) : ''}</div></header>
+   <header class="dual-solution-head"><strong>Lời giải người ra đề</strong><div class="dual-solution-badges">${authorFamilyBadgeHTML}${authorAnsHTML ? `<span class="dual-solution-badge">Đáp án: ${authorAnsHTML}</span>` : ''}${q?.id ? b('toggle-solution-edit', 'Sửa lời giải', `class="tiny-btn" data-id="${esc(q.id)}"`) : ''}</div></header>
    <div class="dual-solution-body read-formula">${authorBody}</div>
   </section>
   <section class="dual-solution-col is-independent ${statusCls}">
@@ -677,8 +695,8 @@ export function referenceSide(e, selected, tab) {
     const extraSubjectCard = hasSubjectSample ? '' : `<button class="template-card reference-featured" data-action="create-sample" data-subject="${esc(curSubject)}"><div class="mini-sheet">${Array.from({ length: 5 }, () => '<i></i>').join('')}</div><strong>${esc(curSubject)} ${esc(curGrade)} · Mẫu khởi tạo</strong><small>Khởi tạo đề ${esc(curSubject)} lớp ${esc(curGrade)} theo cấu hình môn</small></button>`;
     const sampleHTML = sorted.map(item => `<button class="template-card${item.featured ? ' reference-featured' : ''}" data-action="${item.action}"${item.action === 'create-sample' || item.action === 'essay-sample' ? ` data-subject="${esc(item.subject)}"` : ''}>${item.mini ? `<div class="mini-sheet">${Array.from({ length: 5 }, () => '<i></i>').join('')}</div>` : ''}<strong>${esc(cleanTemplateCardText(item.title))}</strong><small>${esc(cleanTemplateCardText(item.desc))}</small></button>`).join('');
     return hasSubjectSample
-      ? `<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu minh họa bổ sung (${esc(curSubject)} ${esc(curGrade)})</div>${sampleHTML}<div class="template-intro">Tạo khung nhanh theo môn đang soạn</div>${frameHTML}`
-      : `<div class="template-intro">Khung &amp; mẫu cho ${esc(curSubject)} ${esc(curGrade)}</div>${extraSubjectCard}${frameHTML}<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu tham khảo khác</div>${sampleHTML}`;
+      ? `<div class="template-intro">Kho mẫu đề 9 môn chuẩn GDPT 2018 (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu minh họa bổ sung (${esc(curSubject)} ${esc(curGrade)})</div>${sampleHTML}<div class="template-intro">Tạo khung nhanh theo môn đang soạn</div>${frameHTML}`
+      : `<div class="template-intro">Khung &amp; mẫu cho ${esc(curSubject)} ${esc(curGrade)}</div>${extraSubjectCard}${frameHTML}<div class="template-intro">Kho mẫu đề 9 môn chuẩn GDPT 2018 (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu tham khảo khác</div>${sampleHTML}`;
   }
   if (tab !== 'outline') return null;
   if (!e.questions.length) return '<p class="outline-empty">Các tiêu đề và câu hỏi trong tài liệu sẽ xuất hiện ở đây.</p>';
@@ -771,7 +789,7 @@ export const PEDAGOGICAL_PROMPT_LIBRARY = [
 ];
 
 export function promptLibraryHTML() {
-  return `<div id="prompt-library-drawer" class="prompt-library-drawer" hidden aria-label="Thư viện mẫu lệnh sư phạm"><div class="row space" style="margin-bottom:8px"><b>Thư viện mẫu lệnh sư phạm</b>${b('toggle-prompt-library', '×', 'class="tiny-btn" aria-label="Đóng thư viện mẫu lệnh"')}</div>${PEDAGOGICAL_PROMPT_LIBRARY.map(g => `<div class="prompt-library-group"><h4>${esc(g.group)}</h4>${g.items.map(it => b('pick-prompt-template', `<b>${esc(it.title)}</b><small>${esc(it.hint)}</small>`, `class="prompt-library-item" data-prompt="${esc(it.prompt)}"`)).join('')}</div>`).join('')}</div>`;
+  return `<div id="prompt-library-drawer" class="prompt-library-drawer" hidden aria-label="Thư viện mẫu lệnh sư phạm"><div class="row space" style="margin-bottom:8px"><b>Thư viện mẫu lệnh sư phạm</b>${b('toggle-prompt-library', '×', 'class="tiny-btn" aria-label="Đóng thư viện mẫu lệnh"')}</div><div id="prompt-library-contextual" class="prompt-library-group" hidden></div>${PEDAGOGICAL_PROMPT_LIBRARY.map(g => `<div class="prompt-library-group"><h4>${esc(g.group)}</h4>${g.items.map(it => b('pick-prompt-template', `<b>${esc(it.title)}</b><small>${esc(it.hint)}</small>`, `class="prompt-library-item" data-prompt="${esc(it.prompt)}"`)).join('')}</div>`).join('')}</div>`;
 }
 
 export function computeAttachmentState(isSaved, isDraft) {
@@ -782,7 +800,7 @@ export function computeAttachmentState(isSaved, isDraft) {
 }
 
 function sourcePermissionBarHTML(e){const perm=getExamSourcePermissionState(e);const shieldAlertIcon='<svg class="source-perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9.8 4.5-1.3 8-4.8 8-9.8V7l-8-4Z"/><path d="M12 8v4.5"/><circle cx="12" cy="15.8" r=".95" fill="currentColor" stroke="none"/></svg>';const shieldCheckIcon='<svg class="source-perm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9.8 4.5-1.3 8-4.8 8-9.8V7l-8-4Z"/><path d="m8.8 12.2 2.2 2.2 4.4-4.5"/></svg>';return perm.attachedCount>0?(perm.sourceSendConsent?`<details class="source-permission-bar is-granted" data-source-permission-bar data-exam-id="${esc(perm.examId)}" data-consent="1"><summary>${shieldCheckIcon}<span>Đã cho phép gửi nguồn</span><span class="source-perm-chevron" aria-hidden="true"></span></summary><div class="source-perm-expanded"><span>Đang dùng ${perm.attachedCount} nguồn · riêng đề này</span>${b('revoke-source-consent','Thu hồi',`class="tiny-btn source-consent-revoke" data-exam-id="${esc(perm.examId)}"`)}</div></details>`:`<div class="source-permission-bar is-pending" data-source-permission-bar data-exam-id="${esc(perm.examId)}" data-consent="0" role="status">${shieldAlertIcon}<span class="source-perm-copy"><strong>Chưa cấp quyền gửi nguồn</strong><small>${perm.attachedCount} nguồn đã chọn chưa gửi tới AI</small></span><div class="source-perm-actions">${b('ask-source-consent','Cho phép gửi',`class="tiny-btn source-consent-btn" data-exam-id="${esc(perm.examId)}"`)}</div></div>`):perm.missingSourceWarning?`<div class="source-permission-bar is-missing" data-missing-source-guide data-exam-id="${esc(perm.examId)}" role="status">${shieldAlertIcon}<span class="source-perm-copy"><strong>Đang bật Khóa nguồn nhưng chưa có tài liệu</strong><small>Chọn nguồn hoặc tắt khóa để tiếp tục</small></span><div class="source-perm-actions">${b('lesson-sources','Chọn bài SGK','class="tiny-btn"')}${b('import-doc','Tải tệp','class="tiny-btn"')}${b('continue-without-source-lock','Tiếp tục không khóa nguồn',`class="tiny-btn" data-exam-id="${esc(perm.examId)}"`)}</div></div>`:`<div class="source-permission-bar is-empty" data-missing-source-hint data-exam-id="${esc(perm.examId)}"><span class="source-perm-dot" aria-hidden="true"></span><span>Chưa gắn nguồn — soạn tự do hoặc chọn SGK, tải tệp</span></div>`;}
-export function referenceCompose(e,scope){const ico=k=>c?.icon?.(k)||'';const attached=(e.assistantSources||[]).map(id=>e.docs.find(d=>d.id===id)).filter(isSelectableDoc);const currentPreset=CHAT_TIME_PRESETS.some(([id])=>id===e?.aiTimePreset)?e.aiTimePreset:'standard';const permBarHTML=sourcePermissionBarHTML(e);return `${promptLibraryHTML()}${permBarHTML}<div class="compose-box"><div class="compose-sources-summary" data-has-sources="${attached.length?'1':'0'}">${attached.length} nguồn đã chọn</div>${scope?`<div class="selection-chip" title="${esc(scope.text)}">${b('scope-details',`↳ Câu ${e.questions.findIndex(q=>q.id===scope.id)+1} · ${esc(scope.text.slice(0,64))}`)}</div>`:''}<textarea id="chat-input" aria-label="Nhắn với trợ lý" placeholder="Nhập yêu cầu tạo, sửa đề hoặc kéo thả tệp nguồn vào đây…" rows="2"></textarea><div class="compose-bottom">${b('lesson-sources','+','class="compose-lesson-picker" aria-label="Chọn chương, bài SGK" title="Chọn chương, bài SGK"')}${b('toggle-prompt-library',`${ico('book')}<span>Mẫu lệnh</span>`,'class="prompt-library-trigger" aria-label="Mẫu lệnh" title="Mở Thư viện mẫu lệnh sư phạm" aria-expanded="false" aria-controls="prompt-library-drawer"')}<select id="chat-time-preset" name="chat-time-preset" class="chat-time-select" aria-label="Thời gian chạy AI" title="${esc(({fast:'Thời gian: Nhanh (2 phút)',standard:'Thời gian: Chuẩn (5 phút)',deep:'Thời gian: Kỹ (20 phút)',extended:'Thời gian: Sâu (60 phút)'}[currentPreset])||'Thời gian: Chuẩn (5 phút)')}">${CHAT_TIME_PRESETS.map(([id,label])=>`<option value="${id}"${currentPreset===id?' selected':''}>${label}</option>`).join('')}</select><button id="chat-send" class="primary" type="submit" aria-label="Gửi yêu cầu">${ico('send')}</button></div></div><div class="chat-foot">Trợ lý AI có thể mắc sai sót · Hãy kiểm tra lại nội dung</div>`;}
+export function referenceCompose(e,scope){const ico=k=>c?.icon?.(k)||'';const attached=(e.assistantSources||[]).map(id=>e.docs.find(d=>d.id===id)).filter(isSelectableDoc);const currentPreset=CHAT_TIME_PRESETS.some(([id])=>id===e?.aiTimePreset)?e.aiTimePreset:'standard';const permBarHTML=sourcePermissionBarHTML(e);return `${promptLibraryHTML()}${permBarHTML}<div class="compose-box"><div class="compose-meta-row"><div class="compose-sources-summary" data-has-sources="${attached.length?'1':'0'}">${attached.length} nguồn đã chọn</div><span class="compose-active-q-badge" data-active-question-badge hidden></span></div>${scope?`<div class="selection-chip" title="${esc(scope.text)}">${b('scope-details',`↳ Câu ${e.questions.findIndex(q=>q.id===scope.id)+1} · ${esc(scope.text.slice(0,64))}`)}</div>`:''}<textarea id="chat-input" aria-label="Nhắn với trợ lý" placeholder="Nhập yêu cầu tạo, sửa đề hoặc kéo thả tệp nguồn vào đây…" rows="2"></textarea><div class="compose-bottom">${b('lesson-sources','+','class="compose-lesson-picker" aria-label="Chọn chương, bài SGK" title="Chọn chương, bài SGK"')}${b('toggle-prompt-library',`${ico('book')}<span>Mẫu lệnh</span>`,'class="prompt-library-trigger" aria-label="Mẫu lệnh" title="Mở Thư viện mẫu lệnh sư phạm" aria-expanded="false" aria-controls="prompt-library-drawer"')}<select id="chat-time-preset" name="chat-time-preset" class="chat-time-select" aria-label="Thời gian chạy AI" title="${esc(({fast:'Thời gian: Nhanh (2 phút)',standard:'Thời gian: Chuẩn (5 phút)',deep:'Thời gian: Kỹ (20 phút)',extended:'Thời gian: Sâu (60 phút)'}[currentPreset])||'Thời gian: Chuẩn (5 phút)')}">${CHAT_TIME_PRESETS.map(([id,label])=>`<option value="${id}"${currentPreset===id?' selected':''}>${label}</option>`).join('')}</select><button id="chat-send" class="primary" type="submit" aria-label="Gửi yêu cầu">${ico('send')}</button></div></div><div class="chat-foot">Trợ lý AI có thể mắc sai sót · Hãy kiểm tra lại nội dung</div>`;}
 export function syncComposeSourceSummary(exam, root = typeof document !== 'undefined' ? document : null) {
   if (!exam || !root || typeof document === 'undefined') return;
   const ids = new Set(exam.assistantSources || []);

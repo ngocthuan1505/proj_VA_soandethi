@@ -217,7 +217,7 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     shortTitle: 'Toán 12 · Cấu trúc BGD 2025',
     desc: '12 TNKQ · 4 Đúng/Sai (a-b-c-d) · 6 Trả lời ngắn · 1 Tự luận mở rộng (10,0 điểm)',
     badge: 'BGD 2025',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Đề gồm 4 phần: Phần I (12 câu TNKQ nhiều lựa chọn), Phần II (4 câu Đúng/Sai a–d), Phần III (6 câu Trả lời ngắn) và Phần IV (1 câu Tự luận mở rộng). Tổng 10,0 điểm.',
     fullExam: false,
     doc: {
@@ -297,7 +297,7 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     shortTitle: 'Tin học 12 · 2 hướng lựa chọn + A–E',
     desc: 'Phần chung (có câu 5 lựa chọn A–E) + Nhánh tự chọn KHMT & Ứng dụng (10,0 điểm hiệu lực)',
     badge: '2 hướng + A–E',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Thí sinh làm toàn bộ Phần chung và chọn ĐÚNG MỘT trong hai nhánh tự chọn: Nhánh KHMT (Khoa học máy tính) hoặc Nhánh Ứng dụng (Tin học ứng dụng). Lưu ý có câu hỏi 5 phương án lựa chọn A–E.',
     fullExam: false,
     doc: {
@@ -370,7 +370,7 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     shortTitle: 'Tiếng Anh 12 · Cấu trúc BGD 2025',
     desc: '10 câu chuẩn cấu trúc mới: Đọc điền thông báo, Sắp xếp hội thoại/đoạn văn, Đọc hiểu (10,0 điểm)',
     badge: 'BGD 2025',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Read the announcements, dialogues, and passage carefully. Choose the letter A, B, C, or D to indicate the best answer to each of the following questions.',
     fullExam: false,
     doc: {
@@ -408,9 +408,9 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     minutes: 50,
     title: 'Đề kiểm tra Vật lí 12 — Nhiệt học & Điện từ (kèm bảng số liệu thí nghiệm)',
     shortTitle: 'Vật lí 12 · Nhiệt học & Điện từ',
-    desc: 'TNKQ · Đúng/Sai từ bảng thí nghiệm chuẩn <thead>/<caption> · Trả lời ngắn (10,0 điểm)',
+    desc: 'TNKQ · Đúng/Sai từ bảng số liệu thí nghiệm · Trả lời ngắn (10,0 điểm)',
     badge: 'Có bảng TN',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Đề gồm 3 phần: TNKQ, Đúng/Sai dựa trên bảng số liệu thí nghiệm đo nhiệt dung riêng, và Trả lời ngắn. Lấy $R = 8{,}31\\text{ J/(mol}\\cdot\\text{K)}$.',
     fullExam: false,
     doc: {
@@ -462,7 +462,7 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     shortTitle: 'Hóa học 12 · Este, Lipit & Pin điện hóa',
     desc: 'Công thức KaTeX sạch chuẩn · TNKQ, Đúng/Sai và Trả lời ngắn tính $E^\\circ_{\\text{pin}}$ (10,0 điểm)',
     badge: 'KaTeX sạch',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Cho nguyên tử khối: $\\text{H}=1, \\text{C}=12, \\text{O}=16, \\text{Na}=23, \\text{Cu}=64, \\text{Zn}=65$. Làm đủ 3 phần: TNKQ, Đúng/Sai và Trả lời ngắn.',
     fullExam: false,
     doc: {
@@ -510,12 +510,12 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     shortTitle: 'Ngữ văn 12 · Đọc hiểu & Nghị luận',
     desc: 'Ngữ liệu mới · 4 câu Đọc hiểu (4,0đ) + Nghị luận xã hội (2,0đ) + Nghị luận văn học (4,0đ)',
     badge: 'Barem chi tiết',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Thí sinh làm đủ hai phần: Phần I. Đọc hiểu (4,0 điểm) và Phần II. Viết (6,0 điểm). Trình bày rõ ràng, mạch lạc.',
     fullExam: true,
     doc: {
-      name: 'Ngữ liệu Đọc hiểu & Nghị luận Ngữ văn 12 · Nhóm biên soạn Workshop',
-      text: 'NGỮ LIỆU ĐỌC HIỂU (Tự biên soạn minh họa cho Workshop 2026)\n\n"Có những chuyến tàu rời ga trong sương sớm mà người đi không mang theo gì ngoài một cuốn sổ nhỏ và niềm tin vào những chân trời chưa đặt tên. Tuổi trẻ đôi khi giống như khoảng lặng trước bình minh: vừa chênh vênh trước những ngã rẽ, vừa rực sáng bởi khát vọng tự mình viết nên hành trình. Điều làm nên bản lĩnh của một con người không phải là chưa từng vấp ngã, mà là sau mỗi lần đối diện với giới hạn của bản thân, họ biết lắng nghe, sửa sai và bước tiếp bằng sự tỉnh táo lẫn lòng nhân ái."',
+      name: 'Ngữ liệu Đọc hiểu & Nghị luận Ngữ văn 12 · Bộ đề mẫu',
+      text: 'NGỮ LIỆU ĐỌC HIỂU (Ngữ liệu mẫu biên soạn theo định hướng GDPT 2018)\n\n"Có những chuyến tàu rời ga trong sương sớm mà người đi không mang theo gì ngoài một cuốn sổ nhỏ và niềm tin vào những chân trời chưa đặt tên. Tuổi trẻ đôi khi giống như khoảng lặng trước bình minh: vừa chênh vênh trước những ngã rẽ, vừa rực sáng bởi khát vọng tự mình viết nên hành trình. Điều làm nên bản lĩnh của một con người không phải là chưa từng vấp ngã, mà là sau mỗi lần đối diện với giới hạn của bản thân, họ biết lắng nghe, sửa sai và bước tiếp bằng sự tỉnh táo lẫn lòng nhân ái."',
     },
     quote: {
       text: 'Có những chuyến tàu rời ga trong sương sớm mà người đi không mang theo gì ngoài một cuốn sổ nhỏ và niềm tin vào những chân trời chưa đặt tên. Tuổi trẻ đôi khi giống như khoảng lặng trước bình minh: vừa chênh vênh trước những ngã rẽ, vừa rực sáng bởi khát vọng tự mình viết nên hành trình. Điều làm nên bản lĩnh của một con người không phải là chưa từng vấp ngã, mà là sau mỗi lần đối diện với giới hạn của bản thân, họ biết lắng nghe, sửa sai và bước tiếp bằng sự tỉnh táo lẫn lòng nhân ái.',
@@ -571,7 +571,7 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     shortTitle: 'Sinh học 11 · Trao đổi chất & Năng lượng',
     desc: 'Quang hợp C3/C4/CAM · Hô hấp tế bào · Tuần hoàn & Miễn dịch (10,0 điểm)',
     badge: 'GDPT 2018',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Đề gồm 3 phần: TNKQ nhiều lựa chọn, Đúng/Sai và Trả lời ngắn về Trao đổi chất và chuyển hóa năng lượng ở sinh vật.',
     fullExam: false,
     doc: {
@@ -619,7 +619,7 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     shortTitle: 'Lịch sử 12 · VN 1945–1975 + Tư liệu',
     desc: 'Cách mạng tháng Tám · Điện Biên Phủ 1954 · Đại thắng mùa Xuân 1975 + 2 câu Đúng/Sai tư liệu (10,0đ)',
     badge: 'Đ/S tư liệu',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
     instructions: 'Đề gồm 2 phần theo cấu trúc thi tốt nghiệp THPT môn Lịch sử: Phần I (8 câu TNKQ nhiều lựa chọn) và Phần II (2 câu Đúng/Sai phân tích tư liệu lịch sử).',
     fullExam: false,
     doc: {
@@ -661,12 +661,12 @@ export const WORKSHOP_SUBJECT_TEMPLATES = [
     subject: 'Địa lí',
     grade: '12',
     minutes: 50,
-    title: 'Đề kiểm tra Địa lí 12 — Tự nhiên & Kinh tế vùng (bảng thống kê <thead>)',
+    title: 'Đề kiểm tra Địa lí 12 — Tự nhiên & Kinh tế vùng (kèm bảng số liệu)',
     shortTitle: 'Địa lí 12 · Tự nhiên & Kinh tế vùng',
-    desc: 'Địa lí tự nhiên VN · Chuyển dịch cơ cấu vùng kèm bảng thống kê chuẩn <thead> & biểu đồ (10,0 điểm)',
+    desc: 'Địa lí tự nhiên VN · Chuyển dịch cơ cấu vùng kèm bảng thống kê & biểu đồ (10,0 điểm)',
     badge: 'Bảng thống kê',
-    school: 'TRƯỜNG THPT · BẢN WORKSHOP 2026',
-    instructions: 'Đề gồm 3 phần: TNKQ, Đúng/Sai từ bảng thống kê GRDP các vùng kinh tế (bảng HTML chuẩn <thead>) và Trả lời ngắn tính toán địa lí.',
+    school: 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN',
+    instructions: 'Đề gồm 3 phần: TNKQ, Đúng/Sai từ bảng thống kê GRDP các vùng kinh tế và Trả lời ngắn tính toán địa lí.',
     fullExam: false,
     doc: {
       name: 'Tư liệu Địa lí 12 · Tự nhiên Việt Nam & Các vùng kinh tế',
@@ -777,7 +777,7 @@ export function buildWorkshopExam(templateOrId, prefs = [], profile = null) {
     quoteObj.chosen = verId;
     quoteObj.versions = [{
       id: verId,
-      label: 'Ngữ liệu chuẩn Workshop',
+      label: 'Ngữ liệu chuẩn trong bộ mẫu',
       text: quoteObj.text,
       docId,
       location: 'Ngữ liệu chính',
@@ -791,7 +791,7 @@ export function buildWorkshopExam(templateOrId, prefs = [], profile = null) {
     subject: tpl.subject,
     grade: String(tpl.grade || profile?.grade || '12'),
     minutes: Number(tpl.minutes) || 50,
-    school: String(profile?.school || tpl.school || 'TRƯỜNG THPT · BẢN WORKSHOP 2026'),
+    school: String(profile?.school || tpl.school || 'TRƯỜNG THPT · ĐỀ MẪU CHUẨN'),
     department: String(profile?.department || ''),
     ...(profile?.teacherTeam ? { teacherTeam: String(profile.teacherTeam) } : {}),
     ...(profile?.examPeriod ? { examPeriod: String(profile.examPeriod) } : {}),
@@ -810,7 +810,7 @@ export function buildWorkshopExam(templateOrId, prefs = [], profile = null) {
     appliedPrefs: deepClone(filterScopedPrefs(prefs, tpl.subject, String(tpl.grade || profile?.grade || '12'))),
     chat: [{
       role: 'assistant',
-      text: `Đã mở mẫu đề Workshop: ${tpl.title} (${questions.length} câu/bài). Thầy cô có thể chỉnh sửa trực tiếp trên giấy A4, xem ma trận, và xuất đề để sử dụng.`,
+      text: `Đã mở đề mẫu: ${tpl.title} (${questions.length} câu/bài). Thầy cô có thể chỉnh sửa trực tiếp trên giấy A4, xem ma trận, và xuất đề để sử dụng.`,
     }],
     history: [],
     undo: [],
