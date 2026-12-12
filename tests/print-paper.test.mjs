@@ -78,7 +78,7 @@ test('Chrome: In đề/Ctrl+P chỉ in bản giấy, chờ font, giữ dữ li�
    await paper.pdf({path:path.join(process.env.PRINT_PAPER_CAPTURE,'teacher-exam.pdf'),preferCSSPageSize:true});
   }
   await paper.close();
-  await page.locator('header [data-action="print-exam"]').click();
+  await page.locator('.editor-toolbar [data-action="print-exam"]').click();
   await page.waitForFunction(()=>document.querySelector('#exam-print-frame')?.contentWindow?.__paperPrintCalls===1);
   assert.equal(await page.locator('#dialog[open]').count(),0);
   await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();

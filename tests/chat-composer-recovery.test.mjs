@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -23,7 +24,7 @@ test('Chrome: ô chat mở mẫu lệnh, chọn SGK và giữ hàng nút gọn',
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base+'/#workspace');
-    await page.locator('header.top [data-action="toggle-chat"],header.top [data-action="toggle-ai"]').first().click();
+    await toggleWorkspaceAssistant(page);
     const prompt=page.locator('.compose-bottom .prompt-library-trigger');
     await prompt.waitFor({state:'visible'});
     await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();

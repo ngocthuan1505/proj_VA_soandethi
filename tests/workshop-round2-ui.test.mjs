@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
@@ -415,7 +416,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // W5 toggles & payload + W9 selected question sync (compact composer hides quick chips)
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('#chat-input').waitFor({state: 'visible'});
     await page.locator('#q-q-r2-2 .q-label').click();
     assert.equal(await page.locator('#workbench-quick-chips').isVisible(), false);

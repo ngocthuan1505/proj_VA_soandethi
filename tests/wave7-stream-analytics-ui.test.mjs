@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import {revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
@@ -163,7 +164,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     await page.locator('#q-q-w7-1 .stem-editor .tiptap').waitFor({state: 'visible', timeout: 10000});
 
     // (a) Mở trợ lý + tab Nguồn, lưu tham chiếu DOM của .paper và từng .question rồi bấm tích chọn nguồn
-    await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+    await toggleWorkspaceAssistant(page);
     assert.equal(await page.locator('aside.assistant [data-notebook-chat-count]').count(), 0);
     await page.locator('[data-notebook-tab]').click();
     await page.locator('[data-note-source="doc-w7-1"]').waitFor({state: 'visible'});
@@ -303,7 +304,7 @@ test('Wave 7 Chrome + FastAPI E2E: commitSelection giữ DOM .paper, exportHTML 
     await stemEd.click();
     await page.keyboard.press('End');
     await page.keyboard.type(' (da-flush-w7)');
-    await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+    await toggleWorkspaceAssistant(page);
     await page.waitForFunction(async () => {
       const res = await fetch('/api/kv?key=state');
       const data = await res.json();

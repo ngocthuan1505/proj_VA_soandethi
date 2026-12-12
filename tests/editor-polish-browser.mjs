@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm} from 'node:fs/promises';
 import os from 'node:os';
@@ -36,7 +37,7 @@ try {
   // Icon SVG ở nút Mẫu lệnh (bỏ emoji 📚) + hover giữ scale none.
   const assistantOpen = await page.locator('.assistant.open').count();
   if (!assistantOpen) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('.assistant.open').waitFor();
   }
   assert.equal(await page.locator('.prompt-library-trigger svg').count(), 1);
@@ -46,7 +47,7 @@ try {
   assert.equal(await promptBtn.evaluate((n) => getComputedStyle(n).scale), 'none');
 
   // Đóng trợ lý tạm để thao tác ghi chú thoáng trên 1440px, rồi kiểm 1 hàng công cụ ghi chú & Dark Mode WCAG AA.
-  await page.locator('header [data-action="toggle-ai"]').click();
+  await toggleWorkspaceAssistant(page);
   await page.getByRole('button', {name: '＋ Tạo ghi chú', exact: true}).click();
   const note = page.locator('.notebook-note');
   const editor = note.locator('.tiptap');
@@ -123,7 +124,7 @@ try {
   await page.setViewportSize({width: 768, height: 720});
   await page.waitForTimeout(160);
   if (!(await page.locator('.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('.assistant.open').waitFor();
   }
   const sourceDisclosure = page.locator('details.assistant-source-disclosure');
@@ -138,7 +139,7 @@ try {
   assert.equal(commFits, true, '768x720: nút Đề cộng đồng phải nằm gọn trong .assistant');
 
   // Kiểm Lỗi 20b: Chèn -> Hình minh họa SVG hiện đủ 4 nút mẫu hình học và đổi sang Đường tròn & tiếp tuyến
-  await page.locator('header [data-action="toggle-ai"]').click();
+  await toggleWorkspaceAssistant(page);
   await page.setViewportSize({width: 1440, height: 900});
   await page.waitForTimeout(200);
   await page.locator('[data-menu="insert"]').locator('visible=true').first().click();

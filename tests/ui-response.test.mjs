@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -25,7 +26,7 @@ test('Chrome: chọn câu, chuyển tab và chọn nguồn không dựng lại c
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base + '/#workspace');
     await page.locator('.paper .question').first().waitFor();
-    await page.locator('header.top [data-action="toggle-ai"],header.top [data-action="toggle-chat"]').first().click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('#chat-input').fill('Bản nháp phải được giữ nguyên');
     await page.evaluate(() => {
       window.responsePanels = ['header.top', '.paper', '.editor-toolbar', 'aside.assistant', '#chat-input'].map(s => document.querySelector(s));

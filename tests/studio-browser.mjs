@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 // Own-app FastAPI studio QA. AI calls use an explicit local fixture only.
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -81,7 +82,7 @@ try {
   await page.locator('.document-page').first().waitFor();
   await saved();
   if (!(await page.locator('aside.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor();
   }
 
@@ -145,7 +146,7 @@ try {
   pass('Dòng barem có công thức TipTap thật, sửa bằng popup đúng trường, giữ qua tải lại');
 
   if (!(await page.locator('aside.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor();
   }
   await rubric()
@@ -262,7 +263,7 @@ try {
 
   await page.setViewportSize({width: 390, height: 844});
   await page.reload({waitUntil: 'domcontentloaded'});
-  await page.locator('header [data-action=toggle-ai]').click();
+  await toggleWorkspaceAssistant(page);
   await page.locator('#chat-input').waitFor();
   assert.ok(await action('account').isVisible());
   if (keepOutput) await page.screenshot({path: path.join(output, 'Studio_Mobile.png')});

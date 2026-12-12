@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -205,7 +206,7 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   }
 
   await page.locator('.stem-editor .tiptap').first().click();
-  await page.locator('header [data-action="toggle-ai"]').click();
+  await toggleWorkspaceAssistant(page);
   await page.locator('.assistant').waitFor({state:'visible'});
   await page.waitForTimeout(200);
   const moreBtn=page.locator('.editor-toolbar [data-priority-more="toolbar"]:visible').first();

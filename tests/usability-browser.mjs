@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 // Disposable FastAPI usability UI checks. AI responses use an explicit local fixture only.
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -113,7 +114,7 @@ try {
   await page.goto(`${base}/#workspace`, {waitUntil: 'domcontentloaded'});
   await page.locator('.paper').waitFor();
   if (!(await page.locator('aside.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor();
   }
   await bottom();
@@ -228,22 +229,22 @@ try {
   await page.setViewportSize({width: 1920, height: 1080});
   await action('design-focus').click();
   assert.ok(!(await page.locator('.assistant').isVisible()));
-  await page.locator('.header-actions [data-action=toggle-ai]').click();
+  await toggleWorkspaceAssistant(page);
   assert.ok(await page.locator('.assistant').isVisible());
   assert.equal(await action('design-focus').getAttribute('aria-pressed'), 'false');
   pass('Mở trợ lý từ chế độ Tập trung thoát đúng chế độ và cập nhật nhãn nút');
 
   await page.setViewportSize({width: 900, height: 768});
-  await page.locator('.header-actions [data-action=toggle-ai]').click();
+  await toggleWorkspaceAssistant(page);
   assert.ok(!(await page.locator('.assistant').isVisible()));
-  await page.locator('.header-actions [data-action=toggle-ai]').click();
+  await toggleWorkspaceAssistant(page);
   assert.ok(await page.locator('.assistant').isVisible());
   pass('Nút ẩn/hiện chat hoạt động đúng ở màn hình trung gian 900 px');
 
   await page.setViewportSize({width: 390, height: 844});
   await page.waitForTimeout(150);
   if (!(await page.locator('.assistant').isVisible())) {
-    await page.locator('.header-actions [data-action=toggle-ai]').click();
+    await toggleWorkspaceAssistant(page);
   }
   await page.locator('.assistant').waitFor({state: 'visible'});
   await bottom();
@@ -259,7 +260,7 @@ try {
 
   await page.setViewportSize({width: 844, height: 390});
   if (!(await page.locator('.assistant').isVisible())) {
-    await page.locator('.header-actions [data-action=toggle-ai]').click();
+    await toggleWorkspaceAssistant(page);
   }
   await page.waitForTimeout(100);
   g = await geometry();
