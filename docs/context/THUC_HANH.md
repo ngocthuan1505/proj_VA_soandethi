@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Bỏ khối chọn chương/chỉnh sửa khỏi cửa sổ đọc
+
+- Bỏ toàn bộ disclosure công cụ (PDF gốc/Gỡ tài liệu/chương/chỉ mục/form chỉnh sửa) khỏi cửa sổ nguồn theo yêu cầu. Giữ nội dung, ảnh/PDF trong vùng đọc, tiến độ, điều hướng trang và nút dùng nguồn tạo đề. Chưa bổ sung vị trí chọn chương mới; các thiết lập chương đã lưu không bị thay đổi.
+- Đọc hoàn tất chỉ chèn văn bản vào vùng đọc đang mở, không gọi lại modal: sửa race có thể mở lại cửa sổ sau khi người dùng vừa đóng. Không thay backend hoặc trạng thái duyệt nguồn.
+- Browser fixture xác nhận không còn khối công cụ/form/chương, vẫn có nội dung/tiến độ. 3 test auto-source-read đạt; 2 ca local-ocr đạt ở các lượt riêng (ca hủy/tiếp/chỉ đọc chạy lại đạt sau sửa race, ca upload 101 trang đạt). Cập nhật assertion theo giao diện chỉ đọc, giữ kiểm tra không tự duyệt. node --check/git diff --check đạt. Chưa chạy toàn bộ suite, chưa push.
+
+
 ### 13/12/2026 — Tự đọc hết nguồn, bỏ lựa chọn OCR khỏi cửa sổ đọc
 
 - Bỏ nút đọc lại/đọc trên máy/OCR và khoảng trang OCR khỏi giao diện đọc; disclosure chỉ còn chọn chương/chỉnh sửa và thông tin chỉ mục. Nguồn PDF/ảnh cũ chưa đọc và SGK có trang thiếu tự được đưa vào luồng local-ocr; request hỗ trợ bookId và batchSize=0, tự nối paused+hasMore đến hết. Khôi phục job queued/processing/paused sau tải lại trang. Không tự gửi tài liệu ra AI trả phí.
@@ -1297,6 +1304,13 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Bỏ khối chọn chương/chỉnh sửa khỏi cửa sổ đọc
+
+- Bỏ toàn bộ disclosure công cụ (PDF gốc/Gỡ tài liệu/chương/chỉ mục/form chỉnh sửa) khỏi cửa sổ nguồn theo yêu cầu. Giữ nội dung, ảnh/PDF trong vùng đọc, tiến độ, điều hướng trang và nút dùng nguồn tạo đề. Chưa bổ sung vị trí chọn chương mới; các thiết lập chương đã lưu không bị thay đổi.
+- Đọc hoàn tất chỉ chèn văn bản vào vùng đọc đang mở, không gọi lại modal: sửa race có thể mở lại cửa sổ sau khi người dùng vừa đóng. Không thay backend hoặc trạng thái duyệt nguồn.
+- Browser fixture xác nhận không còn khối công cụ/form/chương, vẫn có nội dung/tiến độ. 3 test auto-source-read đạt; 2 ca local-ocr đạt ở các lượt riêng (ca hủy/tiếp/chỉ đọc chạy lại đạt sau sửa race, ca upload 101 trang đạt). Cập nhật assertion theo giao diện chỉ đọc, giữ kiểm tra không tự duyệt. node --check/git diff --check đạt. Chưa chạy toàn bộ suite, chưa push.
+
 
 ### 13/12/2026 — Tự đọc hết nguồn, bỏ lựa chọn OCR khỏi cửa sổ đọc
 

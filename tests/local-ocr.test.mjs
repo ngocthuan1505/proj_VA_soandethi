@@ -7,7 +7,7 @@ import {blank,uid} from '../core.js';
 import {dependency,chromePath} from '../runtime.mjs';
 import {startQaFixtureServer} from './qa-workspace-server.mjs';
 
-test('OCR local: hủy/đọc tiếp, sửa và xác nhận mới cập nhật nguồn, không mất chữ khi polling',async()=>{
+test('OCR local: hủy/đọc tiếp, cửa sổ chỉ đọc và không tự xác nhận nguồn',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'local-ocr-ui-'));
  const {base,stop}=await startQaFixtureServer(dir,{extraEnv:{MACH_QA_LOCAL_OCR:'1',MACH_TEAM_DATA_DIR:path.join(dir,'unused-team')}});let browser;
  try{
@@ -33,23 +33,14 @@ test('OCR local: hủy/đọc tiếp, sửa và xác nhận mới cập nhật n
   assert.ok((await page.request.post(base+`/api/local-ocr/${jobId}/retry`,{headers:{Origin:base},data:{batchSize:0,pageRange:''}})).ok());
   await page.waitForFunction(()=>document.querySelector('[data-source-read-state]')?.textContent==='Đã đọc');
   await page.keyboard.press('Escape');await page.locator('.notebook-source-open').first().click();
-  await page.locator('.source-reader-tools > summary').click();
-  const textarea=page.locator('#source-text-form textarea');
-  assert.ok(await textarea.inputValue());
-  const before=await snapshot();assert.equal(before.exams.find(e=>e.id===exam.id).docs[0].needsReview,true);
-  await textarea.fill('Câu 1. $2+3=5$. Đã đối chiếu đủ.');
-  const handle=await textarea.elementHandle();
-  await page.waitForTimeout(1100);
-  assert.equal(await handle.evaluate(el=>el===document.querySelector('#source-text-form textarea')),true);
-  assert.equal(await textarea.inputValue(),'Câu 1. $2+3=5$. Đã đối chiếu đủ.');
+  assert.equal(await page.locator('.source-reader-tools,#source-text-form,[data-chapter-scope]').count(),0);
+  assert.ok((await page.locator('.source-reader-content').textContent()).length>0);
   for(const width of [1600,1280,1100,390]){
    await page.setViewportSize({width,height:1000});
    assert.ok(await page.locator('.source-reader').evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1));
   }
-  await page.locator('#source-text-form button[type="submit"]').click();
-  await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
   const after=await snapshot(),doc=after.exams.find(e=>e.id===exam.id).docs[0];
-  assert.equal(doc.pages[0].text,'Câu 1. $2+3=5$. Đã đối chiếu đủ.');assert.equal(doc.needsReview,false);assert.equal(doc.version,2);
+  assert.equal(doc.needsReview,true);assert.equal(doc.version,1);
   await page.keyboard.press('Escape');assert.equal(await page.locator('#dialog[open]').count(),0);
   const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);
   assert.deepEqual(errors,[]);
@@ -119,7 +110,7 @@ test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-row]')].some(el=>el.textContent.includes('broken.pdf')&&el.getAttribute('aria-busy')==='false'));
   const broken=page.locator('[data-source-row]').filter({hasText:'broken.pdf'});
   assert.ok(!(await broken.getAttribute('class')).includes('is-reading-source'));
-  await broken.locator('.notebook-source-open').click();await page.locator('.source-reader-tools > summary').click();await page.locator('#source-text-form').waitFor();
+  await broken.locator('.notebook-source-open').click();await page.locator('.source-reader').waitFor();assert.equal(await page.locator('#source-text-form').count(),0);
   const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);assert.deepEqual(errors,[]);
  }finally{await browser?.close();await stop();}
 });
