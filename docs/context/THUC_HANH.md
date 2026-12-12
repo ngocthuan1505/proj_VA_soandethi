@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Căn menu ghi chú và hộp xác nhận xóa nguồn
+
+- Các mục menu nguồn/ghi chú dùng cùng padding, cột icon 18px và lề chữ; nút xóa không còn lệch do viền riêng. Hộp xác nhận giới hạn 520px theo viewport, nội dung giãn dòng, hàng Hủy/Xóa căn phải có khoảng cách và đường phân cách; Xóa dùng danger nền đỏ đặc. Giữ nguyên xử lý xóa và focus mặc định vào Hủy.
+- Chrome fixture kiểm tra hộp xác nhận thật và menu ở sáng/tối, hover/focus; tương phản nút đỏ đạt >=4,82:1, xác nhận >=6,15:1. Không bấm xác nhận xóa. node --check notebook-panel.js và git diff --check đạt; không chạy toàn bộ suite cho thay đổi trình bày nhỏ. Ảnh/script kiểm tra ngoài repo. Chưa push.
+
+
 ### 13/12/2026 — Làm nổi bật nút xóa
 
 - Dùng token danger của theme cho chữ/icon, nền đỏ nhạt và viền của nút xóa nguồn, ghi chú, Studio và các nút danger. Nút xác nhận xóa trong footer dùng nền đỏ đặc; hover và focus bàn phím rõ hơn. Không đổi handler, bố cục, backend hay dữ liệu.
@@ -1246,6 +1252,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Căn menu ghi chú và hộp xác nhận xóa nguồn
+
+- Các mục menu nguồn/ghi chú dùng cùng padding, cột icon 18px và lề chữ; nút xóa không còn lệch do viền riêng. Hộp xác nhận giới hạn 520px theo viewport, nội dung giãn dòng, hàng Hủy/Xóa căn phải có khoảng cách và đường phân cách; Xóa dùng danger nền đỏ đặc. Giữ nguyên xử lý xóa và focus mặc định vào Hủy.
+- Chrome fixture kiểm tra hộp xác nhận thật và menu ở sáng/tối, hover/focus; tương phản nút đỏ đạt >=4,82:1, xác nhận >=6,15:1. Không bấm xác nhận xóa. node --check notebook-panel.js và git diff --check đạt; không chạy toàn bộ suite cho thay đổi trình bày nhỏ. Ảnh/script kiểm tra ngoài repo. Chưa push.
+
 
 ### 13/12/2026 — Làm nổi bật nút xóa
 

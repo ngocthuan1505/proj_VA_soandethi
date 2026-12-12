@@ -617,3 +617,17 @@ html[data-theme] body :is(#app,#dialog,#dialog-layer2,.floating-panel,.priority-
 html[data-theme] body :is(#dialog,#dialog-layer2) .modal-foot button.danger:not(:disabled) {
   color: var(--bg-surface); background: var(--danger); border-color: var(--danger);
 }
+
+/* Menu nguồn: cùng lề icon/chữ; xác nhận xóa gọn và rõ thứ tự thao tác. */
+html[data-theme] body #app .notebook-source-menu > div { padding: 8px; }
+html[data-theme] body #app .notebook-source-menu > div > button {
+  display: flex; align-items: center; justify-content: flex-start; gap: 10px;
+  width: 100%; min-height: 42px; margin: 0; padding: 9px 12px;
+  border: 1px solid transparent; box-sizing: border-box; text-align: left;
+}
+html[data-theme] body #app .notebook-source-menu > div > button svg { flex: 0 0 18px; width: 18px; height: 18px; }
+html[data-theme] body #app .notebook-source-menu > div > button[data-source-delete] { border-color: color-mix(in srgb,var(--danger) 70%,transparent); }
+#dialog:has(.source-delete-confirm), #dialog-layer2:has(.source-delete-confirm) { width: min(520px,calc(100vw - 32px)); }
+:is(#dialog,#dialog-layer2) .source-delete-confirm > p { margin: 0; line-height: 1.65; color: var(--ink); }
+:is(#dialog,#dialog-layer2) .source-delete-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }
+:is(#dialog,#dialog-layer2) .source-delete-actions button { min-width: 80px; min-height: 40px; margin: 0; }
