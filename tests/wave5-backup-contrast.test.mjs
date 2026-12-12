@@ -315,8 +315,7 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
    await route.fulfill({status:200,contentType:'application/json; charset=utf-8',body:JSON.stringify(extrasFixture)});
   });
 
-  await page.locator('.exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
+    await page.locator('.design-rail [data-action="library"]').click();
   await openWorkspaceFileMenu(page);
   const [download200]=await Promise.all([
    page.waitForEvent('download'),
@@ -442,8 +441,7 @@ test('Chrome + FastAPI: Dark Mode tự kích hoạt trên team-login & online-lo
   await page.waitForFunction(()=>document.querySelector('[data-studio-tab-count]')?.textContent?.trim()==='2',{},{timeout:15000});
 
   await page.waitForTimeout(1400);
-  await page.locator('.exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
+    await page.locator('.design-rail [data-action="library"]').click();
   await openWorkspaceFileMenu(page);
   const [downloadReal]=await Promise.all([
    page.waitForEvent('download'),

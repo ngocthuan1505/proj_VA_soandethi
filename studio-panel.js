@@ -92,7 +92,7 @@ export function isStudioTabActive(){return studioTab;}
 export function setStudioTabActive(flag){studioTab=Boolean(flag);}
 
 export function formatStudioKindLabel(kind){
- return KIND_META.get(String(kind||''))?.label||'Học liệu Studio';
+ return KIND_META.get(String(kind||''))?.label||'Học liệu';
 }
 
 export function formatStudioSourceCount(artifact){
@@ -170,7 +170,7 @@ export function studioEndpoint(examId,artifactId=''){
 export function renderStudioArtifactListHTML(artifacts,activeId=''){
  const list=Array.isArray(artifacts)?artifacts:[];
  if(!list.length){
-  return '<div class="studio-empty" data-studio-empty><p>Đề này chưa có học liệu Studio nào.</p><small>Chọn 1 trong 3 loại ở trên để tạo từ các nguồn đã chọn mà không ảnh hưởng đề đang soạn.</small></div>';
+  return '<div class="studio-empty" data-studio-empty><p>Đề này chưa có học liệu nào.</p><small>Chọn 1 trong 3 loại ở trên để tạo từ các nguồn đã chọn mà không ảnh hưởng đề đang soạn.</small></div>';
  }
  return list.map(item=>{
   const id=String(item?.id||'');
@@ -405,7 +405,7 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
    :buildQuestionsFromStudioArtifact(targetOrigin,artifact,indices);
   if(!incoming.length)return 0;
   if(isOriginCurrent()&&typeof c.change==='function'){
-   c.change('Đưa câu hỏi từ Studio vào đề',target=>{
+   c.change('Đưa câu hỏi từ học liệu vào đề',target=>{
     target.questions=Array.isArray(target.questions)?target.questions:[];
     for(const rawQ of incoming){
      const nextQ={
@@ -449,7 +449,7 @@ export async function applyStudioArtifactToExam(c,artifact,selectedIndices,optio
  });
 
  if(!res.ok){
-  const err=await parseErrorResponse(res,'Chưa đưa được câu hỏi từ Studio vào đề.');
+  const err=await parseErrorResponse(res,'Chưa đưa được câu hỏi từ học liệu vào đề.');
   const legacyRoute=!err.code&&(err.routeNotFound||res.status===405||res.status===501);
   if(!legacyRoute)throw Object.assign(new Error(err.message),{code:err.code});
   const addedCount=applyLocally();
@@ -514,7 +514,7 @@ export async function saveStudioQuestionsToBank(c,artifact,selectedIndices,optio
   const grade=String(q.grade??exam.grade??'').trim();
   const topic=String(q.topic||'').trim();
   const points=Number(q.points)>0?Number(q.points):0.25;
-  const tags=[subject,grade?`Lớp ${grade}`:'',topic,'Studio'].filter(Boolean).map(t=>t.slice(0,60));
+  const tags=[subject,grade?`Lớp ${grade}`:'',topic,'Học liệu'].filter(Boolean).map(t=>t.slice(0,60));
   const questionCopy=structuredClone(q);
   if(subject&&!questionCopy.subject)questionCopy.subject=subject;
   if(grade&&!questionCopy.grade)questionCopy.grade=grade;
@@ -670,7 +670,7 @@ export function renderStudioViewerHTML(artifact,viewState={}){
    <span class="studio-kind-badge" data-studio-kind-badge="${escape(kind)}">${escape(kindLabel)}</span>
    <h3 class="studio-viewer-title">${escape(title)}</h3>
   </div>
-  <button type="button" class="studio-viewer-close" data-studio-viewer-close aria-label="Đóng cửa sổ Studio">×</button>
+  <button type="button" class="studio-viewer-close" data-studio-viewer-close aria-label="Đóng cửa sổ học liệu">×</button>
  </header>
  <div class="studio-viewer-body">${bodyHTML}</div>
  <footer class="studio-viewer-foot">${renderSourcesFootHTML(artifact)}</footer>`;
@@ -749,7 +749,7 @@ function renderViewer(c,examId,focusSelector=''){
  shell.dataset.artifactId=artifact.id;
  shell.dataset.artifactKind=artifact.kind||'study_guide';
  shell.setAttribute('role','dialog');
- shell.setAttribute('aria-label',`Studio: ${artifact.title||formatStudioKindLabel(artifact.kind)}`);
+ shell.setAttribute('aria-label',`Học liệu: ${artifact.title||formatStudioKindLabel(artifact.kind)}`);
  shell.innerHTML=renderStudioViewerHTML(artifact,{
   cardIndex:openCardIndex,
   flipped:openCardFlipped,
@@ -832,7 +832,7 @@ function renderViewer(c,examId,focusSelector=''){
   try{
    await applyStudioArtifactToExam(c,artifact,indices);
   }catch(error){
-   c.toast?.(friendlyStudioErrorMessage(error?.message,'Chưa đưa được câu hỏi từ Studio vào đề.'));
+   c.toast?.(friendlyStudioErrorMessage(error?.message,'Chưa đưa được câu hỏi từ học liệu vào đề.'));
   }finally{
    viewerBusyAction='';
    if(openArtifactId===artifact.id)renderViewer(c,examId);
@@ -936,7 +936,7 @@ async function fetchStudioArtifacts(c,examId,{force=false}={}){
  try{
   const res=await fetch(studioEndpoint(examId),{headers:{...workspaceHeaders()}});
   if(!res.ok){
-   const err=await parseErrorResponse(res,'Không tải được danh sách Studio.');
+   const err=await parseErrorResponse(res,'Không tải được danh sách học liệu.');
    throw Object.assign(new Error(err.message),{code:err.code});
   }
   const data=await res.json();
@@ -949,7 +949,7 @@ async function fetchStudioArtifacts(c,examId,{force=false}={}){
  }catch(error){
   if(token!==state.fetchSeq)return;
   if(c.exam?.()?.id!==examId)return;
-  state.error=friendlyStudioErrorMessage(error?.message,'Không tải được danh sách Studio.');
+  state.error=friendlyStudioErrorMessage(error?.message,'Không tải được danh sách học liệu.');
   state.errorCode=String(error?.code||'');
  }finally{
   if(token===state.fetchSeq){
@@ -994,11 +994,11 @@ async function createStudioArtifact(c,kind){
   targetState.errorCode='';
   const kindLabel=formatStudioKindLabel(artifact.kind);
   if(c.exam?.()?.id!==examId){
-   c.toast?.(`Đã tạo ${kindLabel} trong tab Studio.`);
+   c.toast?.(`Đã tạo ${kindLabel} trong tab Học liệu.`);
    return;
   }
   if(!studioTab){
-   c.toast?.(`Đã tạo ${kindLabel} trong tab Studio.`);
+   c.toast?.(`Đã tạo ${kindLabel} trong tab Học liệu.`);
    refreshPanelDom(c);
    return;
   }
@@ -1030,17 +1030,17 @@ async function deleteStudioArtifact(c,artifactId){
    headers:{...workspaceHeaders()},
   });
   if(!res.ok){
-   const err=await parseErrorResponse(res,'Không xóa được học liệu Studio.');
+   const err=await parseErrorResponse(res,'Không xóa được học liệu.');
    throw Object.assign(new Error(err.message),{code:err.code});
   }
   if(c.exam?.()?.id!==examId)return;
   state.artifacts=state.artifacts.filter(a=>a.id!==artifactId);
   if(openArtifactId===artifactId)closeStudioViewer();
-  c.toast?.('Đã xóa học liệu Studio.');
+  c.toast?.('Đã xóa học liệu.');
   refreshPanelDom(c);
  }catch(error){
   if(c.exam?.()?.id!==examId)return;
-  state.error=friendlyStudioErrorMessage(error?.message,'Không xóa được học liệu Studio.');
+  state.error=friendlyStudioErrorMessage(error?.message,'Không xóa được học liệu.');
   state.errorCode=String(error?.code||'');
   refreshPanelDom(c);
  }
@@ -1057,7 +1057,7 @@ function refreshPanelDom(c){
  if(tabBtn){
   const badge=tabBtn.querySelector('[data-studio-tab-count]');
   if(badge)badge.textContent=String(count);
-  tabBtn.setAttribute('aria-label',`Studio của đề, hiện có ${count} học liệu`);
+  tabBtn.setAttribute('aria-label',`Học liệu của đề, hiện có ${count}`);
  }
  if(!panel)return;
  const selected=selectedSourceSnapshot(exam);
@@ -1069,7 +1069,7 @@ function refreshPanelDom(c){
  const busy=Boolean(state.loading||state.creatingKind);
  const statusHTML=state.creatingKind
   ?`<div class="studio-status" role="status" aria-live="polite" data-studio-loading>Đang tạo ${escape(formatStudioKindLabel(state.creatingKind))}…</div>`
-  :(state.loading?'<div class="studio-status" role="status" aria-live="polite" data-studio-loading>Đang tải học liệu Studio…</div>':'');
+  :(state.loading?'<div class="studio-status" role="status" aria-live="polite" data-studio-loading>Đang tải học liệu…</div>':'');
  const errorHTML=state.error
   ?`<div class="studio-error" role="alert" data-studio-error data-error-code="${escape(state.errorCode)}">
    <p>${escape(state.error)}</p>
@@ -1085,7 +1085,7 @@ function refreshPanelDom(c){
   <span>${selected.length?`Đang bám <b>${selected.length}</b> nguồn đã chọn${hasPageFilter?' (đã lọc trang)':''}`:'Chưa chọn nguồn (dùng nội dung đề)'}</span>
   <button type="button" class="tiny-btn notebook-choose-btn" data-studio-choose-sources>Chọn nguồn</button>
  </div>
- <div class="studio-create-grid" role="group" aria-label="Tạo học liệu Studio">
+ <div class="studio-create-grid" role="group" aria-label="Tạo học liệu">
   ${STUDIO_KINDS.map(k=>`<button type="button" class="studio-create-btn" data-studio-create="${k.id}" ${busy?'disabled':''} title="${escape(k.desc)}">
    <b>＋ ${escape(k.label)}</b>
    <small>${escape(k.desc)}</small>
@@ -1155,13 +1155,13 @@ export function mountStudioPanel(c,{onActivateStudio,onChooseSources}={}){
  const tabBtn=document.createElement('button');
  tabBtn.type='button';
  tabBtn.dataset.studioTab='';
- tabBtn.innerHTML=`Studio <span class="notebook-tab-count" data-studio-tab-count>${state.artifacts.length}</span>`;
- tabBtn.setAttribute('aria-label',`Studio của đề, hiện có ${state.artifacts.length} học liệu`);
+ tabBtn.innerHTML=`Học liệu <span class="notebook-tab-count" data-studio-tab-count>${state.artifacts.length}</span>`;
+ tabBtn.setAttribute('aria-label',`Học liệu của đề, hiện có ${state.artifacts.length}`);
  tabs.append(tabBtn);
 
  const panel=document.createElement('section');
  panel.className='studio-panel';
- panel.setAttribute('aria-label','Studio của đề');
+ panel.setAttribute('aria-label','Học liệu của đề');
  panel.dataset.examId=exam.id;
  panel.hidden=!studioTab;
  content.before(panel);

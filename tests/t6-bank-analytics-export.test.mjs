@@ -754,10 +754,9 @@ test('t6 · Chrome E2E với FastAPI thật: chọn nhiều câu ngân hàng, nh
     await page.waitForFunction(() => document.querySelectorAll('.question[data-q]').length === 10, {timeout: 10000});
 
     // Mở lại từ Trang chủ -> xóa lô chỉ đúng bankIds[1] và giữ nguyên không thoát Trang chủ
-    await page.locator('.design-rail [data-action="design-home"]').first().click();
+    await page.locator('.mach-logo').first().click();
     await page.locator('.home-shell').waitFor({state: 'visible', timeout: 5000});
-    await page.locator('.design-rail .exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="question-bank"]').click();
+    await page.locator('.design-rail [data-action="question-bank"]').click();
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[1]}"]`).waitFor({state: 'visible'});
     await page.locator(`#qbank-list .qbank-select[data-bank-select="${bankIds[1]}"]`).check();
     await page.locator('#qbank-batch-delete').click();

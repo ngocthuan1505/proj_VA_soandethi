@@ -98,7 +98,7 @@ test('UI08: buildStudioCreatePayload chỉ gửi đúng nguồn đã chọn ở 
 test('UI08: danh sách Studio hiển thị trống, tên, loại và số nguồn', () => {
   const emptyHtml = renderStudioArtifactListHTML([]);
   assert.match(emptyHtml, /data-studio-empty/);
-  assert.match(emptyHtml, /chưa có học liệu Studio/);
+  assert.match(emptyHtml, /chưa có học liệu/);
 
   const items = [
     {id: 'a1', kind: 'study_guide', title: 'Đề cương chương 3', sources: [{sourceId: 'd1'}, {sourceId: 'd2'}]},
@@ -361,7 +361,7 @@ test('UI08 Final 150%: đưa câu từ draft_quiz và flashcards vào cuối đ�
   assert.equal(sentApplyPayload.expectedRevision, 3);
   assert.equal(sentApplyPayload.teacher, true);
   assert.equal(sentApplyPayload.audience, 'teacher');
-  assert.equal(changeLabels[0], 'Đưa câu hỏi từ Studio vào đề');
+  assert.equal(changeLabels[0], 'Đưa câu hỏi từ học liệu vào đề');
   assert.equal(exam.questions.length, 2);
   assert.equal(exam.questions[0].id, 'orig-q-1');
   assert.notEqual(exam.questions[1].id, 'dq-2');

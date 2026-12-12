@@ -1,5 +1,19 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Giao diện kiểu Word, giữ màu cũ (nhánh `codex/UI-giao-dien-kieu-word`, worktree `proj_VA_soandethi_word`, đã đẩy nhánh, chưa PR)
+
+- Theo file mẫu người dùng đưa, chỉ lấy khung bố cục. Bảng màu giữ nguyên như `main` (bản đổi màu 12/12 đã bỏ).
+- `assets/word-theme.css`: thanh tiêu đề màu thương hiệu trên mọi màn; thanh điều hướng dọc của bàn soạn chuyển thành hàng ngang trên thanh tiêu đề (từ 1101px). `assets/word-ribbon.js`: ribbon bàn soạn (từ 901px) gọi các `data-action` sẵn có, giữ nguyên trình đơn Tệp – Công cụ. Đã bỏ khỏi ribbon các nút lặp (Công thức, Trợ lý AI, Xuất, In). `app.js` đặt menu "Đề thi/Mở rộng" theo hướng thực tế của thanh điều hướng.
+- Từ 901px, trình đơn Tệp – Công cụ xổ thành dải ngang (chỉ CSS, giữ nguyên hành vi); "Đề thi" trong điều hướng tách thành hai nút "Kho đề", "Ngân hàng" (đã sửa 6 tệp test theo).
+- Màn soạn ma trận dùng chung thanh tiêu đề và điều hướng với trang chủ (`app.js` chèn nav vào thanh riêng của ma trận), nội dung canh giữa 1320px.
+- Nút bot nổi có trên mọi màn từ 901px (thay nút chữ "Hỏi AI"); tab "Studio" đổi thành "Học liệu" (sửa 2 tệp test theo).
+- Bỏ nút "Trang chủ" trên thanh điều hướng; logo là đường về trang chủ (sửa 3 tệp test theo).
+- Logo cùng cỡ 36px, cùng lề trái 16px và cùng màu trên trang chủ, bàn soạn, ma trận ở cả hai giao diện.
+- Đã bấm thử trên Edge ẩn (chặn ghi dữ liệu) các nút ribbon: mở đúng hộp/bảng hoặc thêm câu, không có lỗi trang; riêng "Hình ảnh" mở hộp chọn tệp nên chưa xác nhận bằng máy. `tests/word-ribbon.test.mjs` 2/2 đạt.
+- `npm test` 666/667 đạt; ca lỗi duy nhất "Đợt 4 E2E" cũng lỗi trên `main` b00f733. Round 22 lỗi thật (điều hướng đè logo màn ma trận ở 768px) đã sửa; FINAL04, QA-R1, Round 2A+2B chỉ lỗi khi máy tải nặng, chạy riêng đạt.
+- Nút ribbon "Từ tài liệu" vẫn mở trợ lý: form tạo đề từ tài liệu cũ gọi `/api/ai/generate` chỉ có ở máy chủ Node, FastAPI chưa có; chưa nối.
+- Chưa làm so với mẫu: trang "Đề của tôi" dạng bảng, cột thuộc tính câu/ma trận bên phải, màn duyệt đề; chưa có ribbon trên điện thoại.
+
 ### 10/12/2026 — Hợp nhất nâng cấp của nhóm và đợt sửa workshop
 
 - Chrome với FastAPI và AI mô phỏng đạt đủ 12 bước MVP, gồm xuất Word/PDF, nhập nguồn, OCR, sinh đề theo ma trận, xác nhận sửa qua chat và bố cục điện thoại. Bộ kiểm chọn lọc sau cập nhật xoay/cắt ảnh đạt 39 ca Python. Ca sửa riêng mã đề và đồng bộ mục lục qua Chrome đạt trên bản ghép mới.
