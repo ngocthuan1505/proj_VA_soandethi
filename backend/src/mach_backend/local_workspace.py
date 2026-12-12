@@ -105,6 +105,7 @@ from mach_backend.local_documents import (
     parse_page_range,
     preview_exam_variant,
 )
+from mach_backend.local_ocr_jobs import register_local_ocr
 from mach_backend.matrix_import import matrix_slots, read_matrix
 from mach_backend.matrix_sources import automatic_matrix_sources
 from mach_backend.matrix_templates import install_matrix_templates
@@ -774,6 +775,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     owner_id = account_info["user"]["id"] if account_info else OWNER
     store = WorkspaceStore(directory, owner=owner_id)
     app.state.store = store
+    app.state.local_ocr = register_local_ocr(app, store, directory, ROOT)
     agent_mode = provider is None
     model_name = os.environ.get("MACH_MODEL", "qwen2.5:3b")
     provider = (

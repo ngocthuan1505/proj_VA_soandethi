@@ -1,5 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 12/12/2026 — Marker local, bước backend
+
+- Chọn phương án A theo người dùng; đọc hướng dẫn Marker và QUY_TAC_UIUX.md ở Downloads. Giữ FastAPI/SQLite, thêm worker Python riêng tùy chọn Marker 2.2.1 CPU fast, model nạp một lần mỗi lượt; không thêm framework, Redis hay dịch vụ OCR trả phí.
+- Đã thêm adapter chuẩn hóa theo trang/bbox/công thức, job lưu tiến độ và kết quả vào SQLite riêng tài khoản, giới hạn chờ/chạy, hủy, đọc tiếp, cache hash; bản OCR phải được sửa/xác nhận từng trang trước confirm. Backend chưa tự gắn tài liệu vào đề.
+- Test nền trên b4351da, trước sửa code: npm test 678 ca, 665 đạt/13 lỗi trong 809,30 giây; log marker-baseline-npm.log và .exit ở thư mục OneDrive. Các lỗi nền nằm ở Chia mã đề, trình chiếu, xuất/xem trước và một số E2E; chưa coi là do Marker. Ảnh trước sửa màn đối chiếu nguồn: marker-before-light.png / marker-before-dark.png, không commit ảnh/log/PDF.
+- Backend OCR mới + tương thích đường đọc cũ: 23 pytest đạt; Ruff check và ty src đạt. Chạy Marker thật local trên PDF Vi tích phân 2B hai trang: 1.615/763 ký tự, job hoàn tất khoảng 9,67 giây khi model đã tải; confirm bị chặn 409 vì chưa duyệt trang. Chỉ là một lần chạy local, không phải benchmark hay chứng minh đọc đúng công thức. Đã quan sát sai dấu và công thức tích phân ở CPU fast, phải đối chiếu. Chưa kiểm toàn bộ SGK, GPU/VLM hoặc môi trường triển khai.
+- Hướng dẫn cài worker ở backend/README.md và requirements-marker.txt; không đổi uv.lock/phụ thuộc backend chính. Bước tiếp theo: nối giao diện local với bước sửa/xác nhận và chạy lại test so nền. Chưa push.
+
+
 ### 12/12/2026 — Tiếp tục ưu tiên 5–8: hoàn tất luồng xuất chính và kiểm chứng
 
 - Tiếp quản HEAD 11f746b, cây làm việc sạch; không làm lại các phần formatted-content.js, save-status.js, save_exports.py đã được đưa vào commit đó. Graph hiện có dựng từ f51ad27 dùng định vị, đối chiếu mã nguồn thực tế trước sửa.
