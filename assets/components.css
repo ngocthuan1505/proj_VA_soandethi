@@ -655,3 +655,20 @@ html body .menubar .document-variant-btn:focus-visible { outline: 2px solid var(
   html body .menubar .document-variant-btn { min-width: 32px; width: 32px; padding-inline: 8px; margin-inline-start: 0; }
   html body .menubar .document-variant-btn > span { display: none; }
 }
+
+/* Chế độ đọc nguồn: nội dung trước, công cụ xử lý theo yêu cầu. */
+#dialog:has(.source-reader) { width: min(1000px,calc(100vw - 24px)); }
+.source-reader-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.source-reader { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--bg-surface); }
+.source-reader > header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px 20px; color: var(--ink-muted); font-size: 12px; border-bottom: 1px solid var(--border); }
+.source-reader-content { padding: 24px; color: var(--ink); font-size: 17px; line-height: 1.85; overflow-wrap: anywhere; }
+.source-reader-content .katex-display { overflow-x: auto; overflow-y: hidden; padding-block: 8px; }
+.source-reader figure { margin: 0; padding: 16px 24px; }
+.source-reader figure img { max-width: 100%; height: auto; }
+.source-reader-original { display: block; width: 100%; min-height: 65vh; border: 0; background: white; }
+img.source-reader-original { min-height: 0; height: auto; }
+.source-reader-original-toggle > summary, .source-reader-tools > summary { padding: 16px; cursor: pointer; color: var(--ink); }
+.source-reader-tools { margin-top: 16px; border: 1px solid var(--border); border-radius: 12px; padding: 0 16px 16px; }
+.source-reader-tools:not([open]) { padding-bottom: 0; }
+.source-reader-tools > summary { margin-inline: -16px; }
+@media (max-width:600px) { .source-reader-content { padding: 16px; font-size: 16px; } }
