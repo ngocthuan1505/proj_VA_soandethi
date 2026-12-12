@@ -76,7 +76,7 @@ const server = http.createServer(async (req, res) => {
             'source-import.js', 'select-menu.js', 'textbook-catalog.js',
             'textbook-chapters.js', 'notebook-search.js', 'solution-progress.js',
             'bulk-solutions.js', 'solution-steps.js', 'solution-request-state.js',
-            'print-paper.js', 'exam-shuffle.js', 'variant-studio.js', 'source-icons.js',
+            'print-paper.js', 'formatted-content.js', 'save-status.js', 'exam-shuffle.js', 'variant-studio.js', 'source-icons.js',
             'source-pdf-preview.js', 'statement-index.js', 'studio-panel.js',
             'note-editor.js', 'formula-palette.js', 'math-notation.js', 'menu-icons.js',
             'paper-flow.js', 'exam-paper-preset.js', 'uuid.js'
