@@ -648,8 +648,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // Chuyển sang Đề B và chèn từ Ngân hàng -> phải cấp passageId mới và giữ nguyên Đề A
-    await page.locator('.exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
+    await page.locator('.design-rail [data-action="library"]').click();
     await page.locator(`#dialog [data-action="open-exam"][data-id="${examB.id}"]`).click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
     await page.locator('.menubar [data-menu="tools"]').click();

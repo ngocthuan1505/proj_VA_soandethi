@@ -335,8 +335,8 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: nhóm Đề thi giữ Kho đề và Ngân hàng, nhóm Mở rộng giữ Ma trận và Phân tích.
-    assert.deepEqual(await page.locator('.design-rail .exam-nav-menu [data-action]').evaluateAll(
+    // W5 top-rail: Kho đề và Ngân hàng là nút trực tiếp, nhóm Mở rộng giữ Ma trận và Phân tích.
+    assert.deepEqual(await page.locator('.design-rail > [data-action="library"], .design-rail > [data-action="question-bank"]').evaluateAll(
       buttons => buttons.map(button => button.dataset.action)), ['library', 'question-bank']);
     assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
     assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(

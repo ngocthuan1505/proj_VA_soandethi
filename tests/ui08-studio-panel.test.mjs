@@ -98,7 +98,7 @@ test('UI08: buildStudioCreatePayload chỉ gửi đúng nguồn đã chọn ở 
 test('UI08: danh sách Studio hiển thị trống, tên, loại và số nguồn', () => {
   const emptyHtml = renderStudioArtifactListHTML([]);
   assert.match(emptyHtml, /data-studio-empty/);
-  assert.match(emptyHtml, /chưa có học liệu Studio/);
+  assert.match(emptyHtml, /chưa có học liệu/);
 
   const items = [
     {id: 'a1', kind: 'study_guide', title: 'Đề cương chương 3', sources: [{sourceId: 'd1'}, {sourceId: 'd2'}]},

@@ -115,7 +115,7 @@ try {
       const paperRect = await page.locator('.paper-scroll').evaluate((n) => n.getBoundingClientRect());
       assert.ok(hdrRect.height <= 240, `${width}: header quá cao (${hdrRect.height})`);
       assert.ok(hdrRect.bottom <= paperRect.top + 1, `${width}: header đè .paper-scroll`);
-      assert.ok(await page.locator('header .design-rail [data-action="design-home"]').isVisible());
+      assert.ok(await page.locator('header .mach-logo').isVisible());
     }
   }
 

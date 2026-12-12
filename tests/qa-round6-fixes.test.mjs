@@ -206,8 +206,7 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // 5b. Kho đề không còn vùng Sao lưu & khôi phục ở đáy.
-    await page.locator('.design-rail .exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
+    await page.locator('.design-rail [data-action="library"]').click();
     await page.locator('#dialog .wb-library').waitFor({state: 'visible'});
     assert.equal(await page.locator('#dialog .wb-library-backup').count(), 0);
     await page.evaluate(() => {

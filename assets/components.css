@@ -834,8 +834,8 @@ html #matrix-form .matrix-full td:first-child button {
 /* ===== Bot Hỏi AI (08/12): nút tròn nổi góc phải dưới, nhún nhẹ khi rảnh, nảy + gợn sóng khi bấm.
  * Khi mở trợ lý, bot trượt sang trái khung trợ lý và đổi thành dấu × để đóng. ===== */
 header.top .ai-button .ai-bot { display: none; }
-@media (min-width: 1101px) {
-  html.bo-cuc-ban-soan header.top .header-actions .ai-button {
+@media (min-width: 901px) {
+  html :is(header.top, .tm-document-header) .ai-button.ai-button {
     position: fixed;
     right: 24px;
     bottom: 60px;
@@ -854,10 +854,10 @@ header.top .ai-button .ai-bot { display: none; }
     cursor: pointer;
     transition: right .45s var(--ease-out), transform .2s var(--ease-out), box-shadow .2s;
   }
-  html.bo-cuc-ban-soan header.top .ai-button > .ico,
-  html.bo-cuc-ban-soan header.top .ai-button > svg:not(.ai-bot) { display: none; }
+  html :is(header.top, .tm-document-header) .ai-button > .ico,
+  html :is(header.top, .tm-document-header) .ai-button > svg:not(.ai-bot) { display: none; }
   /* Chỉ mặt bot nhún; bản thân nút đứng yên để luôn bấm được (kể cả công cụ tự động). */
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot {
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot {
     animation: ai-bot-float 3.6s ease-in-out infinite;
     display: block;
     width: 40px;
@@ -869,19 +869,19 @@ header.top .ai-button .ai-bot { display: none; }
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-head { fill: #ffffff; stroke: none; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-ear { fill: #ffffff; stroke: none; opacity: .85; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-stick { stroke: #ffffff; stroke-width: 2; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-antenna { fill: var(--warn-border); stroke: #ffffff; stroke-width: 1.2; animation: ai-bot-glow 1.8s ease-in-out infinite; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-face { fill: var(--brand-deep); stroke: none; }
-  html[data-theme="dark"].bo-cuc-ban-soan header.top .ai-button .ai-bot-face { fill: var(--bg-surface); }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-eyes { fill: #ffffff; stroke: none; transform-box: fill-box; transform-origin: center; animation: ai-bot-blink 4.2s infinite; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-shine { fill: var(--brand-deep); stroke: none; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-cheeks { fill: rgba(255, 140, 170, .75); stroke: none; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-mouth { fill: none; stroke: #ffffff; stroke-width: 1.6; }
-  html.bo-cuc-ban-soan header.top .ai-button .ai-bot-close { opacity: 0; fill: none; stroke: #ffffff; stroke-width: 2.4; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-head { fill: #ffffff; stroke: none; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-ear { fill: #ffffff; stroke: none; opacity: .85; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-stick { stroke: #ffffff; stroke-width: 2; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-antenna { fill: var(--warn-border); stroke: #ffffff; stroke-width: 1.2; animation: ai-bot-glow 1.8s ease-in-out infinite; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-face { fill: var(--brand-deep); stroke: none; }
+  html[data-theme="dark"] :is(header.top, .tm-document-header) .ai-button .ai-bot-face { fill: var(--bg-surface); }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-eyes { fill: #ffffff; stroke: none; transform-box: fill-box; transform-origin: center; animation: ai-bot-blink 4.2s infinite; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-shine { fill: var(--brand-deep); stroke: none; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-cheeks { fill: rgba(255, 140, 170, .75); stroke: none; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-mouth { fill: none; stroke: #ffffff; stroke-width: 1.6; }
+  html :is(header.top, .tm-document-header) .ai-button .ai-bot-close { opacity: 0; fill: none; stroke: #ffffff; stroke-width: 2.4; }
   /* Nhãn "Hỏi AI" thành bong bóng bên trái khi rê chuột */
-  html.bo-cuc-ban-soan header.top .ai-button .ai-button-label {
+  html :is(header.top, .tm-document-header) .ai-button .ai-button-label {
     position: absolute;
     right: calc(100% + 10px);
     top: 50%;
@@ -897,16 +897,16 @@ header.top .ai-button .ai-bot { display: none; }
     pointer-events: none;
     transition: opacity .18s, transform .18s var(--ease-out);
   }
-  html.bo-cuc-ban-soan header.top .ai-button:hover {
+  html :is(header.top, .tm-document-header) .ai-button:hover {
     transform: translateY(-3px) scale(1.06);
     box-shadow: 0 14px 30px var(--brand-glow), var(--shadow-lg);
   }
-  html.bo-cuc-ban-soan header.top .ai-button:hover .ai-button-label,
-  html.bo-cuc-ban-soan header.top .ai-button:focus-visible .ai-button-label { opacity: 1; transform: translate(0, -50%); }
-  html.bo-cuc-ban-soan header.top .ai-button:hover .ai-bot-eyes { animation: none; transform: scale(1.12); }
-  html.bo-cuc-ban-soan header.top .ai-button:active { transform: scale(.92); }
+  html :is(header.top, .tm-document-header) .ai-button:hover .ai-button-label,
+  html :is(header.top, .tm-document-header) .ai-button:focus-visible .ai-button-label { opacity: 1; transform: translate(0, -50%); }
+  html :is(header.top, .tm-document-header) .ai-button:hover .ai-bot-eyes { animation: none; transform: scale(1.12); }
+  html :is(header.top, .tm-document-header) .ai-button:active { transform: scale(.92); }
   /* Gợn sóng khi bấm */
-  html.bo-cuc-ban-soan header.top .ai-button::after {
+  html :is(header.top, .tm-document-header) .ai-button::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -915,18 +915,18 @@ header.top .ai-button .ai-bot { display: none; }
     opacity: 0;
     pointer-events: none;
   }
-  html.bo-cuc-ban-soan header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
-  html.bo-cuc-ban-soan header.top .ai-button.is-tapped::after { animation: ai-bot-ripple .6s ease-out; }
-  html.bo-cuc-ban-soan header.top .ai-button.is-tapped .ai-bot { animation: ai-bot-wiggle .55s ease-in-out; }
+  html :is(header.top, .tm-document-header) .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
+  html :is(header.top, .tm-document-header) .ai-button.is-tapped::after { animation: ai-bot-ripple .6s ease-out; }
+  html :is(header.top, .tm-document-header) .ai-button.is-tapped .ai-bot { animation: ai-bot-wiggle .55s ease-in-out; }
   /* Đang mở trợ lý: trượt sang trái khung trợ lý, mặt bot đổi thành × */
-  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .header-actions .ai-button {
+  html:has(.workspace:not(.chat-hidden)) header.top .header-actions .ai-button {
     right: calc(var(--assistant-live-w, var(--assistant-w)) + 18px);
     animation: none;
   }
-  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
-  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button :is(.ai-bot-eyes, .ai-bot-shine, .ai-bot-cheeks, .ai-bot-mouth) { opacity: 0; }
-  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-bot-close { opacity: 1; }
-  html.bo-cuc-ban-soan:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-button-label { visibility: hidden; }
+  html:has(.workspace:not(.chat-hidden)) header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
+  html:has(.workspace:not(.chat-hidden)) header.top .ai-button :is(.ai-bot-eyes, .ai-bot-shine, .ai-bot-cheeks, .ai-bot-mouth) { opacity: 0; }
+  html:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-bot-close { opacity: 1; }
+  html:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-button-label { visibility: hidden; }
   /* Ghi chú nổi chừa chỗ cho bot */
   html.bo-cuc-ban-soan .workspace .notebook-note { right: 96px; }
 }

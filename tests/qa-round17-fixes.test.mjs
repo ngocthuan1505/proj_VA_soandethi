@@ -173,10 +173,10 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     assert.equal(openAudit.closeVisible, true);
     assert.equal(openAudit.overflowX, false);
     assert.ok(openAudit.sbRect.right <= 390 && openAudit.sbRect.top >= 56, JSON.stringify(openAudit.sbRect));
-    assert.ok(openAudit.tabs.some((t) => /Nguồn/i.test(t.text)) && openAudit.tabs.some((t) => /Studio/i.test(t.text)));
+    assert.ok(openAudit.tabs.some((t) => /Nguồn/i.test(t.text)) && openAudit.tabs.some((t) => /Học liệu/i.test(t.text)));
 
     // Bấm tab Nguồn & Studio trong .sidebar.open vẫn giữ drawer mở
-    await mobilePage.locator('.sidebar.open .tabs button').filter({hasText: 'Studio'}).click();
+    await mobilePage.locator('.sidebar.open .tabs button').filter({hasText: 'Học liệu'}).click();
     assert.equal(await mobilePage.locator('.sidebar.open').count(), 1);
     await mobilePage.locator('.sidebar.open .tabs button').filter({hasText: 'Nguồn'}).click();
     assert.equal(await mobilePage.locator('.sidebar.open').count(), 1);

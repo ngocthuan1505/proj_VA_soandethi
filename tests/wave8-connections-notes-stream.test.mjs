@@ -636,14 +636,14 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     // 3. Gõ nội dung mới chưa hết 350ms -> chuyển sang Home (unmountNotebookPanel) phải flush kịp vào Đề A
     await noteEditorBody.click();
     await page.keyboard.type(' Lưu kịp khi về Trang chủ.');
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo').click();
     await page.locator('.notebook-note').waitFor({state: 'hidden'});
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).waitFor({state: 'visible'});
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).click();
     await page.locator('[data-notebook-tab]').waitFor({state: 'visible'});
     assert.equal(await page.locator(`[data-note-source="${noteDocId}"]`).count(), 0);
 
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
     await page.locator(`[data-note-open][data-doc="${noteDocId}"]`).click();
     await page.locator('.notebook-note').waitFor({state: 'visible'});
@@ -656,7 +656,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('.teaching-nav summary').click();
     await page.locator('button[data-action="design-teaching-tools"]').click();
     await page.locator('.notebook-note').waitFor({state: 'hidden'});
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
     await page.locator(`[data-note-open][data-doc="${noteDocId}"]`).click();
     await page.locator('.notebook-note').waitFor({state: 'visible'});
@@ -665,8 +665,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     // 4. Gõ nội dung mới chưa hết 350ms -> mở backup() phải gọi unmountNotebookPanel() và đẩy vào file JSON tải xuống
     await noteEditorBody.click();
     await page.keyboard.type(' Lưu kịp trước khi backup.');
-    await page.locator('.exam-nav > summary').click();
-    await page.locator('.exam-nav[open] [data-action="library"]').click();
+    await page.locator('.design-rail [data-action="library"]').click();
 
     await openWorkspaceFileMenu(page);
     const downloadPromise = page.waitForEvent('download');
@@ -749,7 +748,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     // Chờ request tới /api/assistant/chat mở rồi chuyển sang Đề B
     await page.waitForFunction(() => Boolean(document.querySelector('.assistant .assistant-message.user')));
     await new Promise(r => setTimeout(r, 80));
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).click();
     if (await page.locator('.workspace.chat-hidden').count()) {
       await page.locator('header [data-action="toggle-ai"]:visible').first().click();
@@ -761,7 +760,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     assert.equal(await page.locator('.assistant .assistant-message').count(), 0, 'Đề B không được nhận tin nhắn chat từ Đề A');
 
     // Quay lại Đề A: đáp án đã lưu trong Đề A & mở preview KaTeX ở phương án
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
     if (await page.locator('.workspace.chat-hidden').count()) {
       await page.locator('header [data-action="toggle-ai"]:visible').first().click();
@@ -859,14 +858,14 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('[data-studio-create="flashcards"]').click();
     await page.waitForFunction(() => Boolean(document.querySelector('[data-studio-create="flashcards"]')?.disabled));
     // Mở Đề B song song kích hoạt fetchStudioArtifacts ở Đề B
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).click();
     await page.locator('[data-studio-tab]').click();
     await page.waitForFunction(() => true);
     resolveFetchB?.();
     await new Promise(r => setTimeout(r, 80));
     // Quay lại Đề A rồi cho request create của Đề A hoàn tất -> vẫn phải mở được viewer art-w8-a!
-    await page.locator('button[data-action="design-home"]').click();
+    await page.locator('.mach-logo').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
     await page.locator('[data-studio-tab]').click();
     releaseStudioCreateA?.();
