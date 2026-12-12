@@ -419,6 +419,9 @@ export function mountMVP(context) {
     if (saveWarn) saveWarn.insertAdjacentHTML('afterend', workflowStripHTML(e));
     else mainFooter.insertAdjacentHTML('beforeend', workflowStripHTML(e));
   }
+  if (mainFooter && !mainFooter.querySelector('[data-action="open-variant-studio"]')) {
+    mainFooter.insertAdjacentHTML('beforeend', btn('open-variant-studio', c.icon('grid') + '<span>Chia mã đề</span>', 'footer-variant-btn', 'title="Chia mã đề và trộn đề thi" aria-label="Chia mã đề"'));
+  }
   if (!unified) {
     $('.main .workflow-strip')?.remove();
     if ($('.document-bar') && !$('.document-bar .ruler')) $('.document-bar').innerHTML = `<div class="ruler"><i></i>${Array.from({ length: 17 }, (_, i) => `<span>${i + 1}</span>`).join('')}<i></i></div>`;

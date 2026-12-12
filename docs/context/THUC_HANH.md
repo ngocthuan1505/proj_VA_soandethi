@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Khôi phục Chia mã đề tại footer
+
+- Thêm nút footer dùng lại action open-variant-studio hiện có, không thay logic trộn/xuất. Căn padding footer và cụm chuyển trang; số trang trên document-page giữ trong lề với giới hạn chiều ngang. Footer điện thoại cho xuống hàng để không tràn.
+- Chrome fixture đạt ở 1600/1100/760/390px: nút hiện trong viewport, số trang không vượt mép giấy; bấm mở đúng variant-studio-dialog. node --check mvp.js và git diff --check đạt. Không chạy AI hoặc xuất dữ liệu thật; chưa chạy toàn bộ suite, chưa push.
+
+
 ### 13/12/2026 — Căn menu ghi chú và hộp xác nhận xóa nguồn
 
 - Các mục menu nguồn/ghi chú dùng cùng padding, cột icon 18px và lề chữ; nút xóa không còn lệch do viền riêng. Hộp xác nhận giới hạn 520px theo viewport, nội dung giãn dòng, hàng Hủy/Xóa căn phải có khoảng cách và đường phân cách; Xóa dùng danger nền đỏ đặc. Giữ nguyên xử lý xóa và focus mặc định vào Hủy.
@@ -1252,6 +1258,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Khôi phục Chia mã đề tại footer
+
+- Thêm nút footer dùng lại action open-variant-studio hiện có, không thay logic trộn/xuất. Căn padding footer và cụm chuyển trang; số trang trên document-page giữ trong lề với giới hạn chiều ngang. Footer điện thoại cho xuống hàng để không tràn.
+- Chrome fixture đạt ở 1600/1100/760/390px: nút hiện trong viewport, số trang không vượt mép giấy; bấm mở đúng variant-studio-dialog. node --check mvp.js và git diff --check đạt. Không chạy AI hoặc xuất dữ liệu thật; chưa chạy toàn bộ suite, chưa push.
+
 
 ### 13/12/2026 — Căn menu ghi chú và hộp xác nhận xóa nguồn
 
