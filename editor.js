@@ -288,19 +288,24 @@ const RichImage=Node.create({
    toolbar.className='rich-image-toolbar';
    toolbar.setAttribute('role','toolbar');
    toolbar.setAttribute('aria-label','Công cụ chỉnh hình ảnh');
+   const imageToolIcon = name => {
+    const paths = {
+     'move-up':'M12 20V4m-6 6 6-6 6 6', 'move-down':'M12 4v16m-6-6 6 6 6-6',
+     left:'M4 5h16M4 10h10M4 15h16M4 20h10', center:'M4 5h16M7 10h10M4 15h16M7 20h10', right:'M4 5h16M10 10h10M4 15h16M10 20h10',
+     edit:'M4 16 16 4l4 4L8 20H4zM13 7l4 4', delete:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7', reset:'M3 10V4m0 6h6M3 10a9 9 0 1 1 1 9'
+    };
+    return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+   };
    toolbar.innerHTML=`
-    <button type="button" class="ri-btn" data-ri-act="move-up" title="Đưa hình lên trên">Lên</button>
-    <button type="button" class="ri-btn" data-ri-act="move-down" title="Đưa hình xuống dưới">Xuống</button>
+    <button type="button" class="ri-btn" data-ri-act="move-up" title="Đưa hình lên trên" aria-label="Đưa hình lên trên">${imageToolIcon('move-up')}</button>
+    <button type="button" class="ri-btn" data-ri-act="move-down" title="Đưa hình xuống dưới" aria-label="Đưa hình xuống dưới">${imageToolIcon('move-down')}</button>
     <span class="ri-sep" aria-hidden="true"></span>
-    <button type="button" class="ri-btn" data-ri-act="align" data-val="left" title="Căn trái (đồng bộ thanh công cụ)">Trái</button>
-    <button type="button" class="ri-btn" data-ri-act="align" data-val="center" title="Căn giữa (đồng bộ thanh công cụ)">Giữa</button>
-    <button type="button" class="ri-btn" data-ri-act="align" data-val="right" title="Căn phải (đồng bộ thanh công cụ)">Phải</button>
+    ${[['left','trái'],['center','giữa'],['right','phải']].map(([value,label])=>`<button type="button" class="ri-btn" data-ri-act="align" data-val="${value}" title="Căn ${label}" aria-label="Căn ${label}">${imageToolIcon(value)}</button>`).join('')}
     <span class="ri-sep" aria-hidden="true"></span>
-    <button type="button" class="ri-btn" data-ri-act="reset-transform" title="Khôi phục nguyên hình chưa che và góc 0°" hidden>Đặt lại cắt/xoay</button>
-    <button type="button" class="ri-btn" data-ri-act="edit" title="Chỉnh kích thước, xoay, chú thích, thay ảnh hoặc chuyển sang câu khác">Sửa / Chuyển</button>
-    <button type="button" class="ri-btn is-danger" data-ri-act="delete" title="Xóa hình">Xóa</button>
+    <button type="button" class="ri-btn" data-ri-act="reset-transform" title="Khôi phục nguyên hình chưa che và góc 0°" aria-label="Đặt lại cắt và xoay" hidden>${imageToolIcon('reset')}</button>
+    <button type="button" class="ri-btn" data-ri-act="edit" title="Chỉnh kích thước, xoay, chú thích, thay ảnh hoặc chuyển sang câu khác" aria-label="Sửa hoặc chuyển hình">${imageToolIcon('edit')}</button>
+    <button type="button" class="ri-btn is-danger" data-ri-act="delete" title="Xóa hình" aria-label="Xóa hình">${imageToolIcon('delete')}</button>
    `;
-
    dom.append(stage,captionEl,toolbar);
 
    const syncMoveButtons=()=>{

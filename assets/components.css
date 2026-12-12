@@ -640,3 +640,8 @@ html .workspace .main-footer .studio-page-controls { padding-right: 4px; box-siz
   html .workspace .main-footer { gap: 8px; flex-wrap: wrap; }
   html .workspace .main-footer .workflow-strip.workflow-status { min-width: 0; flex-wrap: wrap; }
 }
+
+html .rich-image-toolbar .ri-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 6px; flex: 0 0 32px; }
+html .rich-image-toolbar .ri-btn[hidden] { display: none; }
+html .rich-image-toolbar .ri-btn svg { width: 18px; height: 18px; flex: 0 0 18px; }
+html .rich-image-toolbar .ri-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
