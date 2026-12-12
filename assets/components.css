@@ -631,3 +631,12 @@ html[data-theme] body #app .notebook-source-menu > div > button[data-source-dele
 :is(#dialog,#dialog-layer2) .source-delete-confirm > p { margin: 0; line-height: 1.65; color: var(--ink); }
 :is(#dialog,#dialog-layer2) .source-delete-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }
 :is(#dialog,#dialog-layer2) .source-delete-actions button { min-width: 80px; min-height: 40px; margin: 0; }
+
+html .workspace .main-footer { min-width: 0; padding-inline: 12px; gap: 12px; box-sizing: border-box; }
+html .workspace .main-footer .footer-variant-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; min-height: 28px; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
+html .workspace .main-footer .studio-page-controls { padding-right: 4px; box-sizing: border-box; }
+.workspace .document-page > .page-number { right: max(24px,var(--page-margin,76px)); max-width: calc(100% - 48px); box-sizing: border-box; white-space: nowrap; text-align: right; }
+@media (max-width:760px) {
+  html .workspace .main-footer { gap: 8px; flex-wrap: wrap; }
+  html .workspace .main-footer .workflow-strip.workflow-status { min-width: 0; flex-wrap: wrap; }
+}
