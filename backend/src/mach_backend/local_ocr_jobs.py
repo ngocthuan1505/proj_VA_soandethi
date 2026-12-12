@@ -235,6 +235,28 @@ class LocalOcrJobs:
             raise HTTPException(404, "Trang này chưa đọc xong. Chờ thêm hoặc thử lại.")
         return json.loads(row[0]) | {"reviewed": bool(row[1])}
 
+    def result(self, job_id):
+        status = self.status(job_id)
+        with self.store.connect() as db:
+            rows = db.execute(
+                "SELECT number,payload,reviewed FROM local_ocr_pages WHERE job_id=?", (job_id,)
+            ).fetchall()
+        found = {
+            r[0]: json.loads(r[1]) | {"needsReview": not bool(r[2]), "teacherReviewed": bool(r[2])}
+            for r in rows
+        }
+        pages = [
+            found.get(n, {"number": n, "text": "", "needsOCR": True, "needsReview": True})
+            for n in range(1, status["totalPages"] + 1)
+        ]
+        return {
+            "pages": pages,
+            "totalPages": status["totalPages"],
+            "method": "marker_local",
+            "needsReview": not pages
+            or any(p.get("needsReview") or p.get("needsOCR") for p in pages),
+        }
+
     def review(self, job_id, number, text):
         page = self.page(job_id, number)
         if not isinstance(text, str) or not text.strip() or len(text) > 100_000:
@@ -583,6 +605,10 @@ def register_local_ocr(
             )
         jobs.launch(job_id)
         return jobs.status(job_id)
+
+    @app.get(f"{prefix}/{{job_id}}/result", dependencies=dependencies)
+    def local_ocr_result(job_id: str):
+        return jobs.result(job_id)
 
     @app.get(f"{prefix}/{{job_id}}/pages/{{number}}", dependencies=dependencies)
     def local_ocr_page(job_id: str, number: int):

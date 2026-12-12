@@ -1,6 +1,17 @@
 ## Bàn giao: xây app và kiểm thử
 
 
+
+### 13/12/2026 — Tự đọc tệp tải lên, trạng thái viền tên tài liệu
+
+- Yêu cầu mới được áp dụng: PDF/ảnh đưa vào Nguồn tự đọc local, không mở bước hỏi OCR/số trang/Gemini. File được lưu riêng theo tài khoản rồi xuất hiện ngay trong danh sách. Worker đọc hết (batchSize=0); nguồn chưa duyệt không tự gắn cho AI. Word/văn bản vẫn trích chữ tự động bằng luồng hiện có, không đổi parser Word gốc ở app.js. Công cụ đọc/chia đợt thủ công vẫn chỉ xuất hiện nếu chủ động mở.
+- Hướng polish: sản phẩm dành cho giáo viên soạn đề; tính cách điềm tĩnh/chính xác/dễ đọc; chất liệu giấy và mực theo theme đang có; điểm nhấn là ô tài liệu đang đọc; dấu hiệu riêng là viền accent chuyển opacity chậm trong lúc xử lý. Giữ bố cục/font/màu, không thêm framework, neon hay hiệu ứng trang trí. Có credit unslop của Damir Sokolovsky trong CSS. prefers-reduced-motion dùng viền tĩnh, vẫn có nhãn trạng thái.
+- Tiến độ chỉ vá DOM của thẻ tài liệu, không reset header/paper/chat khi polling; các nút chọn nguồn được đồng bộ một lần khi kết thúc. Dừng viền sau khi nhận và lưu kết quả, không báo Đã đọc sớm. Lỗi/hủy dừng viền, giữ file và thông báo. Có phục hồi theo dõi sau reload, bảo vệ bản sửa tay, xử lý trạng thái đề bị thay thế do đồng bộ và job đã đọc đủ nhưng được xác nhận một phần.
+- Backend thêm GET /api/local-ocr/{id}/result trả văn bản thô theo trang và placeholder trang chưa đọc. Trạng thái cần duyệt dựa trên cột reviewed, giữ chặn confirm trước duyệt và cách ly kho khác; không gọi AI trả phí. Không tự dùng kết quả OCR để tạo đề. Filename/jobId lưu trong nguồn, tiến độ tạm không tạo undo hoặc persist mỗi giây.
+- Nghiệm thu: 7 ca JS/E2E (manual OCR, upload tự động, chọn chương, danh mục) đạt; thêm 2 unit về trạng thái hoàn tất/đồng bộ đạt. Ca upload tự động được chạy lại sau chốt bảo vệ state: đạt. Bao gồm ảnh, PDF 101 trang, PDF hỏng, reload giữa lúc đọc, giữ DOM, chưa tự duyệt/gắn nguồn, bật lại nút chọn nguồn, theme sáng/tối và 390px; ảnh kiểm chứng auto-source-ui ngoài repo. 38 pytest OCR/nguồn/phạm vi đạt; Ruff check/format đạt; ty còn 3 warning unused-ignore trong marker_worker cũ. Không chạy lại toàn bộ npm trong lượt này; lỗi hồi quy tổng của lượt trước không được coi là đã sửa.
+- Bổ sung tác vụ dữ liệu của lượt trước: OCR local cả 13 SGK đã kết thúc, 1.066/1.066 trang có văn bản lưu ở backend, tất cả còn chờ quản trị viên duyệt. Đây là bản nhận dạng, không phải cam kết đúng chữ/công thức. Chưa công bố vào chỉ mục dùng chung trước khi duyệt; chưa gửi tài liệu trả phí/GreenNode. Log sgk-ocr-preparation.json ngoài repo. Danh sách chương/citation cho giáo viên chỉ sử dụng phần đã đối chiếu và công bố.
+
+
 ### 12/12/2026 — SGK dùng chung, nội dung theo chương và OCR chia đợt
 
 - Đã triển khai (chưa push): `shared_textbooks.py` giữ chỉ mục SGK chuẩn trong `.data/textbook-library`, `shared_library_routes.py` cung cấp trạng thái/chuẩn bị và OCR chỉ cho quản trị viên; `prepare_textbooks.py` chuẩn bị danh mục bằng CLI. `MACH_TEXTBOOK_LIBRARY_DIR` đổi nơi lưu. Không chia sẻ file/KV riêng của giáo viên; cache kiểm phiên bản tệp, giữ bản OCR riêng đã duyệt trong workspace. Chỉ nhận bookId trong danh mục tin cậy, không nhận fileId cá nhân vào thư viện chung.

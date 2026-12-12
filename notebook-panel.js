@@ -1,3 +1,4 @@
+import { automaticReadLabel } from './local-ocr.js';
 let sortMode = "recent";
 export const isSelectableSource = doc => Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
 import { commit as commitExam } from './core.js';
@@ -343,7 +344,7 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
    <p class="notebook-page-error" data-source-page-error role="alert" hidden></p>
   </form>`
   :'';
- return `<div class="notebook-source-row" data-source-row="${escape(doc.id)}" data-source-version="${Number(doc.version)||1}" data-source-role="${escape(role.roleKey)}">
+ return `<div class="notebook-source-row${['queued','processing','paused'].includes(doc.autoRead?.status)?' is-reading-source':''}" aria-busy="${['queued','processing','paused'].includes(doc.autoRead?.status)}" data-source-row="${escape(doc.id)}" data-source-version="${Number(doc.version)||1}" data-source-role="${escape(role.roleKey)}">
   <div class="notebook-source-top">
    <label class="notebook-checkbox-hitbox"><input type="checkbox" data-note-source="${escape(doc.id)}" aria-label="Dùng làm nguồn cho trợ lý: ${escape(doc.name)}${escape(hint)}" ${selected.has(doc.id)?'checked':''} ${selectable?'':'disabled'}></label>
    ${open}
@@ -356,6 +357,7 @@ export function renderSourceRowHTML(doc,selected,exam=null,editingId=null){
     ${doc.notebookNote?`<button type="button" data-note-export="${escape(doc.id)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6v20h14V8zM14 2v6h6M9 13h8M9 17h8"/></svg><span>Xuất sang tài liệu</span></button>`:''}
    </div></details>
   </div>
+  ${doc.autoRead?`<p class="notebook-source-read-state" data-source-read-state role="status">${escape(automaticReadLabel(doc.autoRead))}</p>`:''}
   ${pagesChipHTML}
   ${pageEditorHTML}
  </div>`;
@@ -610,6 +612,7 @@ export function mountNotebookPanel(c) {
     }
   };
   syncActivePanel = syncSelection;
+  document.addEventListener('source-read-finished',syncSelection,{signal:menuController.signal});
   const commitSelection = (label, mutator) => { c.change(label, mutator, { renderPage: 'none', sourceSelectionOnly: true }); syncSelection(); document.dispatchEvent(new CustomEvent('studio-refreshed')); };
   panel.querySelectorAll('[data-note-source]').forEach(input => {
     input.onchange = () => commitSelection('Đổi nguồn học liệu', ex => {
