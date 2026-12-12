@@ -2469,7 +2469,7 @@ def register_auto_create_routes(
                         )
 
                         semaphore = asyncio.Semaphore(AUTO_CREATE_MAX_CONCURRENCY)
-                        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+                        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue(64)
                         collected_by_index: dict[int, dict[str, Any]] = {}
                         completed_count = 0
                         generation_by_slot: dict[int, dict[str, str]] = {}
@@ -2798,7 +2798,12 @@ def register_auto_create_routes(
                                 for i in pending_indices
                             ]
                             all_batches = asyncio.gather(*batch_tasks)
-                            all_batches.add_done_callback(lambda _: queue.put_nowait(None))
+
+                            async def signal_batch_end(done_batches):
+                                await asyncio.gather(done_batches, return_exceptions=True)
+                                await queue.put(None)
+
+                            signal_task = asyncio.create_task(signal_batch_end(all_batches))
                             try:
                                 while True:
                                     try:
@@ -2813,11 +2818,14 @@ def register_auto_create_routes(
                                 await all_batches
                             finally:
                                 with anyio.CancelScope(shield=True):
-                                    for task in batch_tasks:
+                                    for task in [*batch_tasks, signal_task]:
                                         if not task.done():
                                             task.cancel()
                                     await asyncio.gather(
-                                        all_batches, *batch_tasks, return_exceptions=True
+                                        all_batches,
+                                        *batch_tasks,
+                                        signal_task,
+                                        return_exceptions=True,
                                     )
                             if round_index:
                                 for timing in batch_timings:
@@ -2873,6 +2881,7 @@ def register_auto_create_routes(
                                 batch_timings, key=lambda item: item["batchIndex"]
                             )
                             partial_timings = {
+                                "budgetSeconds": budget.seconds,
                                 "planSeconds": plan_seconds,
                                 "swarmSeconds": swarm_seconds,
                                 "firstQuestionSeconds": first_question_seconds,
@@ -3345,6 +3354,7 @@ def register_auto_create_routes(
                             batch_timings, key=lambda item: item["batchIndex"]
                         )
                         timings_report = {
+                            "budgetSeconds": budget.seconds,
                             "planSeconds": plan_seconds,
                             "swarmSeconds": swarm_seconds,
                             "firstQuestionSeconds": first_question_seconds,

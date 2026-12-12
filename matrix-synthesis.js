@@ -613,6 +613,43 @@ export function renderThoughtsHTML(thoughts, { open = false, running = false, la
   return `<details class="ai-thoughts-panel ${running ? 'is-running' : ''}" ${open ? 'open' : ''}><summary class="ai-thoughts-summary"><span class="ai-thoughts-dot" aria-hidden="true"></span><span>${esc(label)}</span><span class="ai-thoughts-chevron" aria-hidden="true"></span></summary><ul class="ai-thoughts-list">${rows}</ul></details>`;
 }
 
+export function createProgressRenderer(render, {
+  schedule = cb => typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : setTimeout(cb, 16),
+  cancel = id => typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : clearTimeout(id),
+} = {}) {
+  let pending = null, disposed = false;
+  return {
+    request() {
+      if (disposed || pending !== null) return;
+      pending = schedule(() => { pending = null; if (!disposed) render(); });
+    },
+    flush() { if (disposed) return; if (pending !== null) cancel(pending); pending = null; render(); },
+    dispose() { if (pending !== null) cancel(pending); pending = null; disposed = true; },
+  };
+}
+
+const draftQuestionHTMLCache = new WeakMap();
+function draftQuestionHTML(q, i) {
+  const ord=Number(q.ordinal)||i+1;
+  const key=JSON.stringify([ord,q.topic,q.type,q.level,q.stem]);
+  const cached=draftQuestionHTMLCache.get(q);
+  if(cached?.key===key)return cached.html;
+  const typeLbl=QUESTION_TYPES[q.type]||q.type||'Trắc nghiệm';
+  const lvlLbl=Number.isInteger(q.level)?(LEVELS[q.level]||''):'';
+  const html=`<article class="telemetry-live-card" data-draft-question-ordinal="${ord}"><div class="telemetry-live-meta"><b>Câu ${ord}</b><span>${esc([q.topic,typeLbl,lvlLbl].filter(Boolean).join(' · '))}</span></div><div class="telemetry-live-stem read-formula">${renderMarkdownKatexHTML(q.stem||'')}</div></article>`;
+  draftQuestionHTMLCache.set(q,{key,html});
+  return html;
+}
+
+export function autoCreateTimingHTML(state) {
+  const seconds = value => Number.isFinite(Number(value)) && Number(value)>=0 ? `${Math.round(Number(value))} giây` : 'chưa có số liệu';
+  const timing=state?.timings||{};
+  const elapsed=timing.elapsedSeconds??state?.elapsedSeconds??0;
+  const budget=timing.budgetSeconds??state?.budgetSeconds;
+  const phases=[['planSeconds','Lập ma trận'],['swarmSeconds','Soạn câu'],['blindSolveSeconds','Giải kiểm chứng'],['applySeconds','Chuẩn bị bản đề']];
+  return `<div class="auto-create-timing" data-auto-create-timing><p data-auto-elapsed>Đã xử lý ${esc(seconds(elapsed))}${budget?` · Ngân sách AI ${esc(seconds(budget))}`:''}</p>${phases.some(([key])=>timing[key]!=null)?`<dl>${phases.filter(([key])=>timing[key]!=null).map(([key,label])=>`<dt>${label}</dt><dd>${esc(seconds(timing[key]))}</dd>`).join('')}</dl>`:''}<p class="hint">Hết ngân sách có thể trả bản nháp chưa đủ câu; đề chính chỉ thay đổi khi được xác nhận.</p></div>`;
+}
+
 export function renderAutoCreateCardHTML(state){
  const phases=state?.phases||{};
  const stepsHTML=AUTO_CREATE_STEPS.map((step,idx)=>{
@@ -629,12 +666,7 @@ export function renderAutoCreateCardHTML(state){
   :'';
  const draftQs=Array.isArray(state?.draftQuestions)?state.draftQuestions:[];
  const draftPreviewHTML=draftQs.length
-  ?`<div class="auto-create-draft-preview" data-auto-create-draft-preview aria-live="polite"><div class="telemetry-live-head"><strong>Bản nháp câu đã hoàn tất (${draftQs.length}${state?.totalSlots?'/'+state.totalSlots:''})</strong><span>${state?.applied?'Đã áp vào đề chính':'Bản nháp — chưa ghi đè đề chính'}</span></div><div class="telemetry-live-list">${draftQs.map((q,i)=>{
-   const ord=Number(q.ordinal)||i+1;
-   const typeLbl=QUESTION_TYPES[q.type]||q.type||'Trắc nghiệm';
-   const lvlLbl=Number.isInteger(q.level)?(LEVELS[q.level]||''):'';
-   return `<article class="telemetry-live-card" data-draft-question-ordinal="${ord}"><div class="telemetry-live-meta"><b>Câu ${ord}</b><span>${esc([q.topic,typeLbl,lvlLbl].filter(Boolean).join(' · '))}</span></div><div class="telemetry-live-stem read-formula">${renderMarkdownKatexHTML(q.stem||'')}</div></article>`;
-  }).join('')}</div></div>`
+  ?`<div class="auto-create-draft-preview" data-auto-create-draft-preview aria-live="polite"><div class="telemetry-live-head"><strong>Bản nháp câu đã hoàn tất (${draftQs.length}${state?.totalSlots?'/'+state.totalSlots:''})</strong><span>${state?.applied?'Đã áp vào đề chính':'Bản nháp — chưa ghi đè đề chính'}</span></div><div class="telemetry-live-list">${draftQs.map(draftQuestionHTML).join('')}</div></div>`
   :'';
  const doneCount=state?.complete?.questions?.length??state?.complete?.totalQuestions??state?.totalSlots??0;
  const donePts=state?.complete?.totalPoints??10;
@@ -661,7 +693,7 @@ export function renderAutoCreateCardHTML(state){
   ?'<button type="button" data-action="connections">⚙ Thiết lập kết nối AI</button>'
   :'';
  const controlsHTML=`<div class="auto-create-actions">${state?.running?'<button type="button" data-action="auto-create-cancel">Dừng</button>':''}${approvalBtns}${retryBtn}${connectBtn}<button type="button" class="ghost" data-action="open-manual-matrix">Mở bảng ma trận chi tiết</button></div>`;
- return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div>${processingDetailsHTML({key:state?.progressKey||"auto-create",label:state?.statusText||"Tiến độ soạn đề",running:Boolean(state?.running),meta:state?.totalSlots?`Đã tạo ${state.completedCount||0}/${state.totalSlots} câu`:"",content:`<ol class="auto-create-steps">${stepsHTML}</ol>${sectionHTML}${batchMeta}${thoughtsHTML}`})}${draftPreviewHTML}${summaryHTML}${consentHTML}${errHTML}${controlsHTML}</div>`;
+ return `<div class="auto-create-card" data-status="${esc(state?.status||'running')}" role="region" aria-label="Tự động soạn đề"><div class="auto-create-head"><b>Tự động soạn đề</b><div class="auto-create-head-right"><span class="auto-create-status">${esc(state?.statusText||'Đang khởi chạy…')}</span>${closeBtn}</div></div>${processingDetailsHTML({key:state?.progressKey||"auto-create",label:state?.statusText||"Tiến độ soạn đề",running:Boolean(state?.running),meta:state?.totalSlots?`Đã tạo ${state.completedCount||0}/${state.totalSlots} câu`:"",content:`<ol class="auto-create-steps">${stepsHTML}</ol>${sectionHTML}${batchMeta}${thoughtsHTML}`})}${draftPreviewHTML}${summaryHTML}${autoCreateTimingHTML(state)}${consentHTML}${errHTML}${controlsHTML}</div>`;
 }
 
 export async function streamAutoCreateExam(examId, payload, { fetchImpl = fetch, signal, headers = {}, onEvent } = {}) {
@@ -752,6 +784,9 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
   const state = {
     status: 'running',
     running: true,
+    budgetSeconds: ({fast:120,standard:300,deep:1200,extended:3600})[opts.timePreset??exam.aiTimePreset??'standard'],
+    elapsedSeconds: 0,
+    timings: {},
     statusText: 'Đang lập kế hoạch & ma trận…',
     phases: { plan: 'running', swarm: 'pending', goal: 'pending', apply: 'pending' },
     thoughts: [{ id: 'init', kind: 'thinking', title: 'Khởi động quy trình soạn đề', detail: 'Đang kết nối bộ điều phối AI phù hợp nhất trên hệ thống.' }],
@@ -777,12 +812,19 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
   };
 
   let commitComplete = null;
-  const paint = () => {
+  const paintNow = () => {
     if (!container) return;
     mountChatFeedback(doc?.querySelector('.assistant'),{busy:state.running});
     const liveHost = doc?.querySelector('.assistant-body');
+    const activeHost = liveHost || host;
+    const scrollTop = activeHost?.scrollTop;
+    const followEnd = !container.firstElementChild || !activeHost || activeHost.scrollHeight-activeHost.clientHeight-activeHost.scrollTop<48;
+    const detailsOpen = [...container.querySelectorAll('details')].map(node=>node.open);
+    const focusedAction = container.contains(doc?.activeElement) ? doc.activeElement.dataset?.action : null;
     if (liveHost && !liveHost.contains(container)) liveHost.append(container);
     container.innerHTML = renderAutoCreateCardHTML(state);
+    container.querySelectorAll('details').forEach((node,i)=>{if(detailsOpen[i]!==undefined)node.open=detailsOpen[i];});
+    if(focusedAction)container.querySelector(`[data-action="${focusedAction}"]`)?.focus({preventScroll:true});
     const cancelBtn = container.querySelector('[data-action="auto-create-cancel"]');
     if (cancelBtn) cancelBtn.onclick = () => { controller.abort(); };
     const manualBtn = container.querySelector('[data-action="open-manual-matrix"]');
@@ -822,10 +864,22 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
     };
     const dismissBtn = container.querySelector('[data-action="auto-create-dismiss"]');
     if (dismissBtn) dismissBtn.onclick = () => { container.remove(); };
-    const activeHost = liveHost || host;
-    if (activeHost && typeof activeHost.scrollTop === 'number') activeHost.scrollTop = activeHost.scrollHeight;
+    if (activeHost && typeof activeHost.scrollTop === 'number') activeHost.scrollTop = followEnd ? activeHost.scrollHeight : scrollTop;
   };
-  paint();
+  const progressRenderer = createProgressRenderer(paintNow);
+  const paint = () => {
+    if (state.running) progressRenderer.request();
+    else { progressRenderer.dispose(); paintNow(); }
+  };
+  paintNow();
+  const startedAt = Date.now();
+  const elapsedTimer = setInterval(() => {
+    if (!state.running) return;
+    state.elapsedSeconds = Math.max(0, Math.round((Date.now()-startedAt)/1000));
+    const label = container?.querySelector('[data-auto-elapsed]');
+    if (label) label.textContent = `Đã xử lý ${state.elapsedSeconds} giây${state.budgetSeconds?` · Ngân sách AI ${state.budgetSeconds} giây`:''}`;
+  }, 1000);
+  elapsedTimer.unref?.();
 
   const currentDocs = Array.isArray(exam.assistantSources)
     ? (exam.docs || []).filter(d => exam.assistantSources.includes(d.id))
@@ -866,6 +920,7 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
           upsertThought(data);
           paint();
         } else if (type === 'step' && data?.phase) {
+          if (Number.isFinite(data.seconds)) state.timings[`${data.phase}Seconds`] = data.seconds;
           state.phases[data.phase] = data.status || 'running';
           if (data.totalBatches) state.totalBatches = data.totalBatches;
           if (data.totalQuestions || data.totalSlots) state.totalSlots = data.totalQuestions || data.totalSlots;
@@ -920,6 +975,7 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
       },
     });
 
+    state.timings = complete?.timings || state.timings;
     if (ctx.exam()?.id !== examId) throw new Error('Đã chuyển sang đề khác trong lúc AI đang soạn.');
     if (complete.status === 'early_stopped') {
       state.running = false;
@@ -1057,6 +1113,8 @@ export async function runAutoCreateExam(ctx, promptText, opts = {}) {
     if (opts.rethrow) throw error;
     return { ok: false, code: error?.code || (aborted ? 'cancelled' : 'auto_create_error'), error: state.error };
   } finally {
+    clearInterval(elapsedTimer);
+    progressRenderer.dispose();
     opts.signal?.removeEventListener?.('abort', onAbort);
   }
 }

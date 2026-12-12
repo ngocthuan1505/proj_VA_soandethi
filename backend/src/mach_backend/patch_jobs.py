@@ -40,8 +40,25 @@ from mach_backend.patch_confirmation import (
 )
 
 MAX_EXTENDED_AI_SECONDS = 7200
+MAX_PROGRESS_HISTORY = 256
+MAX_SUBSCRIBER_PROGRESS = 64
 type TerminalStatus = Literal["complete", "cancelled", "failed", "early_stopped"]
 logger = logging.getLogger(__name__)
+
+
+def _offer_progress(queue: asyncio.Queue, event: dict[str, Any] | None) -> None:
+    """Giữ tiến độ mới nhất cho người xem chậm; trạng thái cuối nằm riêng trong run.state."""
+    if queue.full():
+        queue.get_nowait()
+    queue.put_nowait(event)
+
+
+def _remember_progress(run: Any, event: dict[str, Any]) -> None:
+    run.progress_history.append(event)
+    del run.progress_history[:-MAX_PROGRESS_HISTORY]
+    for queue in tuple(run.subscribers):
+        _offer_progress(queue, event)
+
 
 _PROGRESS_CB: contextvars.ContextVar[Callable[[dict[str, Any]], None] | None] = (
     contextvars.ContextVar("_patch_job_progress_cb", default=None)
@@ -238,9 +255,7 @@ class PatchJobRunner:
     def _record_progress(self, run: _Run, event: dict[str, Any]) -> None:
         if run.state.status != "running":
             return
-        run.progress_history.append(event)
-        for queue in tuple(run.subscribers):
-            queue.put_nowait(event)
+        _remember_progress(run, event)
 
     def events(
         self, owner_id: str, exam_id: UUID, job_id: UUID, *, after: int = 0
@@ -278,21 +293,18 @@ class PatchJobRunner:
                     )
                 return
 
-            queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+            queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(MAX_SUBSCRIBER_PROGRESS)
             prior_history = list(run.progress_history)
             run.subscribers.add(queue)
-            last_sent_id = len(prior_history) if after >= 1 else 0
-            sent_ids: set[int] = {id(ev) for ev in prior_history} if after >= 1 else set()
+            sent_events = {id(ev): ev for ev in prior_history} if after >= 1 else {}
 
             def _mark_new(ev: dict[str, Any]) -> bool:
-                nonlocal last_sent_id
                 ev_id = id(ev)
-                if ev_id in sent_ids or (
-                    last_sent_id > 0 and any(ev is prev for prev in prior_history[:last_sent_id])
-                ):
+                if ev_id in sent_events:
                     return False
-                sent_ids.add(ev_id)
-                last_sent_id += 1
+                sent_events[ev_id] = ev
+                if len(sent_events) > MAX_PROGRESS_HISTORY:
+                    del sent_events[next(iter(sent_events))]
                 return True
 
             try:
@@ -409,14 +421,12 @@ class PatchJobRunner:
                 else (len(run.job.generation_slots) if isinstance(run.job, GenerateJob) else None),
             }
             compact = {k: v for k, v in terminal_progress.items() if v is not None}
-            run.progress_history.append(compact)
-            for queue in tuple(run.subscribers):
-                queue.put_nowait(compact)
+            _remember_progress(run, compact)
         run.state = next_state
         if run.deadline is not None:
             run.deadline.cancel()
         for queue in tuple(run.subscribers):
-            queue.put_nowait(None)
+            _offer_progress(queue, None)
         run.finished.set()
 
     async def _run_extended_job(

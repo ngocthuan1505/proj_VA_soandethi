@@ -3575,6 +3575,18 @@ dialog#dialog:has(#matrix-form) #matrix-form .modal-foot {
   color: var(--ink);
 }
 
+.auto-create-timing {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.auto-create-timing p { margin: 4px 0; }
+.auto-create-timing dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; margin: 6px 0; }
+.auto-create-timing dt { color: var(--muted); }
+.auto-create-timing dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
 .auto-create-actions {
   display: flex;
   align-items: center;

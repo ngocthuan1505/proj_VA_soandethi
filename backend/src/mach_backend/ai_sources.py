@@ -450,10 +450,15 @@ def workspace_page_sources(
                 and not p.get("needsOCR")
                 and not p.get("needsReview")
             }
-            if selected_pages - readable:
+            missing_pages = sorted(selected_pages - readable)
+            if missing_pages:
+                missing_label = ", ".join(str(n) for n in missing_pages[:20])
+                if len(missing_pages) > 20:
+                    missing_label += f" và {len(missing_pages) - 20} trang khác"
                 raise AIError(
                     "invalid_source",
-                    "Chưa đọc đủ các chương đã chọn. Đọc hoặc đối chiếu các trang còn thiếu "
+                    f"Chưa đọc đủ các chương đã chọn: còn {len(missing_pages)} trang "
+                    f"({missing_label}). Đọc hoặc đối chiếu các trang còn thiếu "
                     "trước khi sinh đề; các chương khác không cần đọc.",
                 )
         if is_teacher_owned_source(doc):

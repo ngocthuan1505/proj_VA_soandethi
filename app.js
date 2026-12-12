@@ -1543,13 +1543,13 @@ async function showSource(docId, qid, targetPage = 0, targetQuote = '', opts = {
   const rawPages = Array.isArray(doc.pages) && doc.pages.length
     ? doc.pages.map((p, idx) => ({ number: Number(p.number) || idx + 1, text: String(p.text || '') }))
     : (doc.text ? [{ number: 1, text: String(doc.text) }] : []);
-  const totalPages = rawPages.length || Number(doc.pageCount) || 1;
+  const totalPages = Math.max(1, Number(doc.totalPages) || 0, Number(doc.pageCount) || 0, ...rawPages.map(p => p.number));
   const requestedPage = Number(targetPage) || Number(q?.source?.page) || (rawPages[0]?.number || 1);
   const activePage = Math.max(1, Math.min(Math.max(totalPages, requestedPage), requestedPage));
   const quoteToHighlight = String(targetQuote || q?.source?.quote || '').trim();
   activeSourceViewer = { docId: doc.id, qid: q?.id || '', page: activePage, totalPages, quote: quoteToHighlight };
   const original = doc.fileId ? await db.get('file:' + doc.fileId) : null;
-  const pageEntry = rawPages.find(p => p.number === activePage) || rawPages[activePage - 1] || rawPages[0] || null;
+  const pageEntry = rawPages.find(p => p.number === activePage) || null;
   const pdfSrc = doc.kind === 'pdf' && original ? `${dataUriToBlobUrl(original)}#page=${activePage}` : '';
   const pageOptions = Array.from({ length: Math.max(totalPages, activePage) }, (_, i) => i + 1)
     .map(pNum => `<option value="${pNum}" ${pNum === activePage ? 'selected' : ''}>Trang ${pNum}</option>`).join('');
@@ -1559,7 +1559,7 @@ async function showSource(docId, qid, targetPage = 0, targetQuote = '', opts = {
     : '';
   let bodyContent = '';
   if (doc.kind === 'text') {
-    bodyContent = textBlockHTML || `<div class="source-preview">${esc(doc.text || '')}</div>`;
+    bodyContent = textBlockHTML || '<p class="hint">Trang này chưa có văn bản. Cần đọc hoặc đối chiếu bản gốc.</p>';
   } else if (original) {
     bodyContent = `${doc.kind === 'image' ? `<img class="source-frame" src="${original}" alt="Bản gốc ${esc(doc.name)}">` : doc.kind === 'pdf' ? `<iframe class="source-frame" title="PDF gốc · Trang ${activePage}" src="${pdfSrc}"></iframe>` : '<p class="hint">Trình xem slide chưa kết nối. Tải tệp gốc để mở bằng phần mềm trình chiếu.</p>'}${textBlockHTML ? `<details open style="margin-top:10px"><summary>Nội dung trích xuất · Trang ${activePage}</summary>${textBlockHTML}</details>` : ''}`;
   } else if (textBlockHTML) {
