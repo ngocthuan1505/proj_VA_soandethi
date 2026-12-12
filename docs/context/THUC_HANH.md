@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Tự đọc hết nguồn, bỏ lựa chọn OCR khỏi cửa sổ đọc
+
+- Bỏ nút đọc lại/đọc trên máy/OCR và khoảng trang OCR khỏi giao diện đọc; disclosure chỉ còn chọn chương/chỉnh sửa và thông tin chỉ mục. Nguồn PDF/ảnh cũ chưa đọc và SGK có trang thiếu tự được đưa vào luồng local-ocr; request hỗ trợ bookId và batchSize=0, tự nối paused+hasMore đến hết. Khôi phục job queued/processing/paused sau tải lại trang. Không tự gửi tài liệu ra AI trả phí.
+- Tiến độ đồng bộ cả sidebar và cửa sổ đọc. Khi hoàn tất tự tải lại nội dung nếu phần sửa đang đóng; không thay nội dung đang gõ. Lỗi/hủy hiển thị trạng thái thật, không đánh dấu hoàn thành hay lặp vô hạn. Xác nhận giáo viên trước khi nguồn tin cậy giữ nguyên; không cam kết OCR đúng 100%.
+- 5/5 test auto-source-read/local-ocr đạt: SGK tự nối đợt, upload không hỏi OCR, 101 trang, lỗi file, hủy/tiếp qua API, giữ chữ đang sửa và lưu xác nhận. Test cũ cập nhật theo luồng tự động và mở disclosure trước khi sửa; chờ frame responsive, không tăng timeout. node --check/git diff --check đạt. Chưa OCR lại toàn bộ sách thật trong lượt này; chưa chạy toàn bộ suite, chưa push.
+
+
 ### 13/12/2026 — Chế độ đọc tài liệu nguồn
 
 - showSource giữ nguyên dữ liệu và handler, bổ sung vùng đọc trước công cụ: văn bản qua richTextHTML/KaTeX, ảnh data-image được trích xuất hiển thị dưới nội dung; trang chưa có chữ hiển thị ảnh/PDF gốc (gồm SGK sourceUrl). Có văn bản thì bản gốc nằm trong disclosure để đối chiếu. Giữ nhãn số trang và điều hướng bên ngoài.
@@ -1290,6 +1297,13 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Tự đọc hết nguồn, bỏ lựa chọn OCR khỏi cửa sổ đọc
+
+- Bỏ nút đọc lại/đọc trên máy/OCR và khoảng trang OCR khỏi giao diện đọc; disclosure chỉ còn chọn chương/chỉnh sửa và thông tin chỉ mục. Nguồn PDF/ảnh cũ chưa đọc và SGK có trang thiếu tự được đưa vào luồng local-ocr; request hỗ trợ bookId và batchSize=0, tự nối paused+hasMore đến hết. Khôi phục job queued/processing/paused sau tải lại trang. Không tự gửi tài liệu ra AI trả phí.
+- Tiến độ đồng bộ cả sidebar và cửa sổ đọc. Khi hoàn tất tự tải lại nội dung nếu phần sửa đang đóng; không thay nội dung đang gõ. Lỗi/hủy hiển thị trạng thái thật, không đánh dấu hoàn thành hay lặp vô hạn. Xác nhận giáo viên trước khi nguồn tin cậy giữ nguyên; không cam kết OCR đúng 100%.
+- 5/5 test auto-source-read/local-ocr đạt: SGK tự nối đợt, upload không hỏi OCR, 101 trang, lỗi file, hủy/tiếp qua API, giữ chữ đang sửa và lưu xác nhận. Test cũ cập nhật theo luồng tự động và mở disclosure trước khi sửa; chờ frame responsive, không tăng timeout. node --check/git diff --check đạt. Chưa OCR lại toàn bộ sách thật trong lượt này; chưa chạy toàn bộ suite, chưa push.
+
 
 ### 13/12/2026 — Chế độ đọc tài liệu nguồn
 
