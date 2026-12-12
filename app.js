@@ -900,7 +900,7 @@ function render() {
   </div>
   <nav class="design-rail" aria-label="Không gian làm việc">${railItems}</nav>
 
-  <div class="header-actions"><button type="button" class="ghost sm cmd-trigger-btn" id="btn-command-palette" data-command-palette-trigger title="Mở bảng lệnh nhanh (Ctrl+K)">Lệnh nhanh <kbd>Ctrl+K</kbd></button><button type="button" class="ghost sm theme-toggle-btn" id="btn-theme-toggle" data-theme-toggle aria-pressed="${isDark ? 'true' : 'false'}" title="Đổi giao diện Sáng / Tối">${isDark ? 'Sáng' : 'Tối'}</button>${button('open-proactive-center', icon('bell'), 'proactive-bell-btn', 'aria-label="Thông báo Trợ lý Chủ động" title="Trợ lý Chủ động · Chiến dịch & nhắc lịch"')}${viewMode === 'workspace' ? button('design-focus', icon('eye') + '<span>Tập trung</span>', 'ghost sm ux-desktop-focus', 'aria-pressed="false" title="Chế độ tập trung soạn đề"') + button('new', icon('plus') + '<span>Tạo đề mới</span>', 'header-new-btn', 'aria-label="Tạo đề mới"') : ''}</div>
+  <div class="header-actions"><button type="button" class="ghost sm cmd-trigger-btn" id="btn-command-palette" data-command-palette-trigger title="Mở bảng lệnh nhanh (Ctrl+K)">Lệnh nhanh <kbd>Ctrl+K</kbd></button><button type="button" class="ghost sm theme-toggle-btn" id="btn-theme-toggle" data-theme-toggle aria-pressed="${isDark ? 'true' : 'false'}" title="Đổi giao diện Sáng / Tối">${isDark ? 'Sáng' : 'Tối'}</button>${button('open-proactive-center', icon('bell'), 'proactive-bell-btn', 'aria-label="Thông báo Trợ lý Chủ động" title="Trợ lý Chủ động · Chiến dịch & nhắc lịch"')}${viewMode === 'workspace' ? button('design-focus', icon('eye') + '<span>Tập trung</span>', 'ghost sm ux-desktop-focus', 'aria-pressed="false" title="Chế độ tập trung soạn đề"') + button('new', icon('plus') + '<span>Tạo đề mới</span>', 'header-new-btn', 'aria-label="Tạo đề mới"') : ''}${viewMode === 'workspace' ? button('toggle-ai', icon('chat') + '<svg class="ai-bot" viewBox="0 0 40 40" aria-hidden="true"><path class="ai-bot-stick" d="M20 8.5V5"/><circle class="ai-bot-antenna" cx="20" cy="4" r="2.6"/><rect class="ai-bot-ear" x="2.5" y="17" width="5" height="9" rx="2.5"/><rect class="ai-bot-ear" x="32.5" y="17" width="5" height="9" rx="2.5"/><rect class="ai-bot-head" x="6" y="8.5" width="28" height="25" rx="11"/><rect class="ai-bot-face" x="10" y="13.5" width="20" height="15" rx="7.5"/><g class="ai-bot-eyes"><ellipse cx="15.6" cy="20" rx="2.5" ry="2.9"/><ellipse cx="24.4" cy="20" rx="2.5" ry="2.9"/></g><g class="ai-bot-shine"><circle cx="16.5" cy="18.9" r=".9"/><circle cx="25.3" cy="18.9" r=".9"/></g><g class="ai-bot-cheeks"><circle cx="12.6" cy="24.2" r="1.5"/><circle cx="27.4" cy="24.2" r="1.5"/></g><path class="ai-bot-mouth" d="M17.6 24.4q2.4 2.1 4.8 0"/><path class="ai-bot-close" d="M16 17l8 8M24 17l-8 8"/></svg><span class="ai-button-label">Hỏi AI</span>', 'ai-button', 'aria-label="Hỏi AI" title="Hỏi Trợ lý AI"') : ''}</div>
 
  </header>`;
   if (viewMode === 'home') {
@@ -982,9 +982,23 @@ function syncMobileWorkspaceTabs() {
   document.querySelectorAll('[data-action="toggle-ai"]').forEach(button => {
     button.setAttribute('aria-expanded', String(assistantOpen));
     button.classList.toggle('active', assistantOpen);
+    if (button.classList.contains('ai-button')) button.setAttribute('aria-label',assistantOpen?'Đóng Trợ lý AI':'Mở Trợ lý AI');
   });
   document.querySelector('[data-action="show-editor"]')?.classList.toggle('active', !assistantOpen && !sidebarOpen);
 }
+let workspaceResizeFrame = 0, workspaceResizeWidth = innerWidth;
+window.addEventListener('resize', () => {
+  if (workspaceResizeFrame) return;
+  workspaceResizeFrame = requestAnimationFrame(() => {
+    workspaceResizeFrame = requestAnimationFrame(() => {
+      workspaceResizeFrame = 0;
+      const enteredMobile = workspaceResizeWidth > 760 && innerWidth <= 760;
+      workspaceResizeWidth = innerWidth;
+      if (enteredMobile || (innerWidth <= 1270 && assistantOpen)) closeSidebarDrawer();
+      syncMobileWorkspaceTabs();
+    });
+  });
+});
 function closeSidebarDrawer() {
   if (!sidebarOpen && !$('.sidebar.open')) return false;
   sidebarOpen = false;
@@ -995,7 +1009,7 @@ function closeSidebarDrawer() {
 function setAssistantVisibility(open, { skipFocus = false } = {}) {
   const wasOpen = assistantOpen;
   assistantOpen = Boolean(open);
-  if (typeof innerWidth === 'number' && innerWidth <= 760 && (assistantOpen || !skipFocus)) closeSidebarDrawer();
+  if (typeof innerWidth === 'number' && innerWidth <= 1270 && (assistantOpen || !skipFocus)) closeSidebarDrawer();
   const workspace = $('.workspace');
   workspace?.classList.toggle('chat-hidden', !assistantOpen);
   workspace?.classList.remove('mobile-ai-view', 'focus-mode');
@@ -1912,7 +1926,7 @@ async function handleAction(a, n) {
       } else {
         outlineCollapsed = false;
         sidebarOpen = a !== 'collapse-outline' && !sidebar.classList.contains('open');
-        if (sidebarOpen && innerWidth <= 760 && assistantOpen) setAssistantVisibility(false, { skipFocus: true });
+        if (sidebarOpen && innerWidth <= 1270 && assistantOpen) setAssistantVisibility(false, { skipFocus: true });
       }
       workspace.classList.toggle('outline-collapsed', outlineCollapsed);
       sidebar.classList.toggle('open', sidebarOpen);

@@ -3,6 +3,15 @@
 
 
 
+
+### 13/12/2026 — Khôi phục nút AI và sửa tài liệu khi chia cửa sổ
+
+- Nút AI thiếu vì header-actions không còn render toggle-ai, nhưng CSS bot nổi vẫn còn. Khôi phục chọn lọc đúng fragment SVG bot từ c84f512, chỉ trên workspace; không thêm lại nút In/Xuất hoặc chép đè file. Desktop dùng bot nổi cũ, màn nhỏ dùng nút chat gọn; aria-expanded/nhãn mở-đóng cập nhật theo trạng thái. Khi chat/pane điện thoại đang mở, dùng nút đóng/tab sẵn có để tránh nút nổi che nội dung.
+- Nguyên nhân sidebar che giấy: JS dùng mốc 1270px, lớp ui-sua chỉ có từ 1101px và CSS drawer cũ dùng position:fixed. CSS mới theo viewport, không phụ thuộc ui-sua: 761–1270px tài liệu là cột relative 220–280px cạnh main; tài liệu và chat loại trừ nhau. <=760px chuyển Tài liệu/Bàn soạn thành các chế độ riêng toàn chiều ngang, ẩn vùng giấy khi đang xem tài liệu. Khi thu từ desktop qua mốc nhỏ thì tự thu tài liệu để thấy bàn soạn; chỉ đổi chiều cao/bàn phím không làm đóng panel. Resize gom hai frame để đo mép toolbar sau relayout.
+- Kiểm chứng 2 theme × 10 bề rộng 1600/1280/1270/1200/1100/960/768/760/640/390: mở/đóng AI, tài liệu không lấn rect main ở tablet, không tràn viewport, pane điện thoại bắt đầu dưới toolbar, resize đang mở cả hai pane vẫn giữ đúng chế độ. Xem ảnh thật desktop tối, 960px và 390px ngoài repo (panel-responsive). Không thay màu trang, toolbar, nội dung đề, backend/NotebookLM.
+- 6 ca hồi quy frontend đạt (2 theme panel, tick nguồn, 2 OCR, chọn chương), 14 test team và check-team đạt; node --check và git diff --check đạt. Không chạy lại toàn bộ npm/pytest vì thay đổi frontend có phạm vi nhỏ; các lỗi nền lượt trước chưa được coi đã sửa. Log panels-release/panels-team ngoài repo. Chưa push.
+
+
 ### 13/12/2026 — Giảm khựng khi tick nguồn
 
 - Đã đọc graphify-out/GRAPH_REPORT.md và truy vấn graph.json (built from 0809a4a, khớp HEAD trước sửa) để định vị mountNotebookPanel, app.change và reference.syncComposeSourceSummary; các closure syncSelection/commitSelection được đối chiếu trực tiếp mã nguồn. Không quét/chép toàn codebase.

@@ -565,3 +565,36 @@ html[data-theme="dark"].ui-sua .workspace .main-footer {background:var(--bg-canv
   .workspace .notebook-checkbox-hitbox input:checked { animation: none; }
   .workspace .notebook-source-row, .workspace .notebook-checkbox-hitbox { transition: none; }
 }
+
+/* Cửa sổ chia đôi: tài liệu chiếm một cột thật thay vì phủ lên giấy. */
+@media (min-width:761px) and (max-width:1270px) {
+  html .workspace:has(> .sidebar.open) { grid-template-columns: clamp(220px,26vw,280px) minmax(0,1fr) 0; }
+  html .workspace > .sidebar.open {
+    display: flex; position: relative; grid-column: 1; grid-row: 1;
+    inset: auto; width: auto; min-width: 0; max-width: none; height: auto;
+    margin: 8px 0 8px 8px; z-index: auto; box-shadow: none;
+  }
+}
+/* Màn hình nhỏ chuyển giữa Tài liệu / Bàn soạn, không để giấy bị che một phần. */
+@media (max-width:760px) {
+  html .workspace > .sidebar.open { width: 100%; max-width: 100%; left: 0; right: 0; margin: 0; box-shadow: none; }
+  html .workspace:has(> .sidebar.open) > .main :is(.paper-scroll,.document-bar,.main-footer) { visibility: hidden; pointer-events: none; }
+}
+@media (max-width:1100px) {
+  html header.top .header-actions > .ai-button {
+    position: fixed; display: grid; place-items: center;
+    right: 16px; bottom: 60px; width: 48px; height: 48px;
+    padding: 0; border-radius: 50%; z-index: var(--z-floating);
+    background: var(--accent); color: var(--bg-surface);
+  }
+  html header.top .header-actions > .ai-button > .ico { display: block; width: 24px; height: 24px; }
+  html header.top .header-actions > .ai-button > .ai-button-label { display: none; }
+  html:has(.workspace:not(.chat-hidden)) header.top .header-actions > .ai-button { display: none; }
+}
+@media (max-width:760px) {
+  html:has(.workspace > .sidebar.open) header.top .header-actions > .ai-button { display: none; }
+}
+
+@media (max-width:1270px) {
+  .workspace .sidebar-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+}
