@@ -598,3 +598,22 @@ html[data-theme="dark"].ui-sua .workspace .main-footer {background:var(--bg-canv
 @media (max-width:1270px) {
   .workspace .sidebar-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 }
+
+/* Hành động xóa: đỏ ngữ nghĩa, không thêm hiệu ứng trang trí.
+   Tinh chỉnh theo unslop — Damir Sokolovsky (@heydamir), CC BY 4.0. */
+html[data-theme] body :is(#app,#dialog,#dialog-layer2,.floating-panel,.priority-more-popover,.document-menu) :is(button.danger,button.is-danger,button.notebook-note-delete,button[data-source-delete],button[data-studio-delete],button[data-action^="delete-"],button[data-action$="-delete"],button[data-action^="confirm-delete-"],button[data-action="remove-doc"],button[data-action="confirm-remove-doc"]) {
+  color: var(--danger); background: var(--danger-bg);
+  border: 1px solid color-mix(in srgb,var(--danger) 70%,transparent);
+  font-weight: 600; box-shadow: none;
+  transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out;
+}
+html[data-theme] body :is(#app,#dialog,#dialog-layer2,.floating-panel,.priority-more-popover,.document-menu) :is(button.danger,button.is-danger,button.notebook-note-delete,button[data-source-delete],button[data-studio-delete],button[data-action^="delete-"],button[data-action$="-delete"],button[data-action^="confirm-delete-"],button[data-action="remove-doc"],button[data-action="confirm-remove-doc"]):hover:not(:disabled) {
+  color: var(--danger); border-color: var(--danger);
+  background: color-mix(in srgb,var(--danger) 6%,var(--danger-bg));
+}
+html[data-theme] body :is(#app,#dialog,#dialog-layer2,.floating-panel,.priority-more-popover,.document-menu) :is(button.danger,button.is-danger,button.notebook-note-delete,button[data-source-delete],button[data-studio-delete],button[data-action^="delete-"],button[data-action$="-delete"],button[data-action^="confirm-delete-"],button[data-action="remove-doc"],button[data-action="confirm-remove-doc"]):focus-visible {
+  outline: 2px solid var(--danger); outline-offset: 2px;
+}
+html[data-theme] body :is(#dialog,#dialog-layer2) .modal-foot button.danger:not(:disabled) {
+  color: var(--bg-surface); background: var(--danger); border-color: var(--danger);
+}
