@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Toolbar hình ảnh chỉ dùng icon
+
+- Đổi nhãn chữ Lên/Xuống/Trái/Giữa/Phải/Sửa/Xóa và đặt lại cắt-xoay thành SVG. Icon căn lề dùng đúng path, stroke và viewBox của assets/editor-tools.js; giữ data-ri-act, trạng thái active/disabled, title và thêm aria-label. Nút 32px, icon 18px; giữ màu đỏ xóa và focus bàn phím. Không thay logic chỉnh ảnh.
+- node --check editor.js, git diff --check đạt. tests/rich-image-editor.test.mjs đạt 2/2, gồm E2E Chrome kéo/cắt/xoay, đồng bộ căn lề, sửa ảnh và trộn mã đề. Không chạy lại toàn bộ suite; chưa push.
+
+
 ### 13/12/2026 — Khôi phục Chia mã đề tại footer
 
 - Thêm nút footer dùng lại action open-variant-studio hiện có, không thay logic trộn/xuất. Căn padding footer và cụm chuyển trang; số trang trên document-page giữ trong lề với giới hạn chiều ngang. Footer điện thoại cho xuống hàng để không tràn.
@@ -1258,6 +1264,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Toolbar hình ảnh chỉ dùng icon
+
+- Đổi nhãn chữ Lên/Xuống/Trái/Giữa/Phải/Sửa/Xóa và đặt lại cắt-xoay thành SVG. Icon căn lề dùng đúng path, stroke và viewBox của assets/editor-tools.js; giữ data-ri-act, trạng thái active/disabled, title và thêm aria-label. Nút 32px, icon 18px; giữ màu đỏ xóa và focus bàn phím. Không thay logic chỉnh ảnh.
+- node --check editor.js, git diff --check đạt. tests/rich-image-editor.test.mjs đạt 2/2, gồm E2E Chrome kéo/cắt/xoay, đồng bộ căn lề, sửa ảnh và trộn mã đề. Không chạy lại toàn bộ suite; chưa push.
+
 
 ### 13/12/2026 — Khôi phục Chia mã đề tại footer
 
