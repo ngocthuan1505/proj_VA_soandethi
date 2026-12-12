@@ -705,4 +705,6 @@ html body #app .notebook-source-list .notebook-notes-group > summary:is(:hover,:
 html body #app .notebook-source-list .notebook-source-row { border-radius: 8px; transition: background-color 120ms ease-out; }
 html body #app .notebook-source-list .notebook-source-open,
 html body #app .notebook-source-list .notebook-source-open:is(:hover,:focus,:active) { background: transparent; border-color: transparent; box-shadow: none; }
-@media (prefers-reduced-motion:reduce) { html body #app .notebook-source-list :is(.notebook-source-row,.notebook-notes-group > summary) { transition: none; } }
+@media (prefers-reduced-motion:reduce) { html body #app .notebook-source-list :is(.notebook-source-row,.notebook-notes-group > summary) { transition: none; } }.source-reader-transcript > summary { padding: 16px 24px; cursor: pointer; color: var(--ink-muted); border-top: 1px solid var(--border); }
+.source-reader-content { font-family: var(--font-paper); line-height: 1.65; }
+.source-reader-content sup, .source-reader-content sub { font-size: .75em; line-height: 0; }

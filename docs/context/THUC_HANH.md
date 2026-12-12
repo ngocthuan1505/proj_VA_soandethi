@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Render nội dung OCR không suy đoán công thức
+
+- Lỗi trình bày nguồn dùng bộ đoán toán của lời giải: chuyển sang sourceTextHTML chỉ render dấu phân cách LaTeX thật, giữ số liệu/năm/chữ nguyên văn, chuẩn hóa Unicode NFC và thu khoảng trắng dư; số mũ/chỉ số dạng ^{}/_{} hiển thị đúng cấp. Không tự đổi 1350 thành 135° hoặc đoán lại tiếng Việt.
+- Marker chuẩn hóa Unicode, giữ block Equation và tránh bọc lặp dấu toán. OCR chưa được đối chiếu ưu tiên ảnh/PDF gốc; bản chữ nằm trong disclosure ghi rõ có thể sai. Không khẳng định chính tả hay nội dung OCR đúng 100%; dữ liệu OCR cũ sai không được sửa âm thầm.
+- 13 test backend local_ocr và 3 test source-math-reading đạt, gồm số liệu không bị biến thành toán, Unicode, phân cách phương trình, số mũ và escape HTML. Chưa đối chiếu đầy đủ sách thật, chưa push.
+
+
 ### 13/12/2026 — Bỏ nền thường trực ở ghi chú và file
 
 - Gỡ nền/viền/bóng của details ghi chú và nút tên nguồn kể cả focus chuột; chỉ hàng hover hoặc focus bàn phím có nền mờ bo góc 8px. Summary ghi chú cũng chỉ nhấn nền khi tương tác. Không đổi chọn nguồn/OCR, giữ focus bàn phím và reduced-motion.
@@ -1324,6 +1331,13 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Render nội dung OCR không suy đoán công thức
+
+- Lỗi trình bày nguồn dùng bộ đoán toán của lời giải: chuyển sang sourceTextHTML chỉ render dấu phân cách LaTeX thật, giữ số liệu/năm/chữ nguyên văn, chuẩn hóa Unicode NFC và thu khoảng trắng dư; số mũ/chỉ số dạng ^{}/_{} hiển thị đúng cấp. Không tự đổi 1350 thành 135° hoặc đoán lại tiếng Việt.
+- Marker chuẩn hóa Unicode, giữ block Equation và tránh bọc lặp dấu toán. OCR chưa được đối chiếu ưu tiên ảnh/PDF gốc; bản chữ nằm trong disclosure ghi rõ có thể sai. Không khẳng định chính tả hay nội dung OCR đúng 100%; dữ liệu OCR cũ sai không được sửa âm thầm.
+- 13 test backend local_ocr và 3 test source-math-reading đạt, gồm số liệu không bị biến thành toán, Unicode, phân cách phương trình, số mũ và escape HTML. Chưa đối chiếu đầy đủ sách thật, chưa push.
+
 
 ### 13/12/2026 — Bỏ nền thường trực ở ghi chú và file
 

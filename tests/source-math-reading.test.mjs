@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sourceTextHTML} from '../math-content.js';
+
+test('Nguồn OCR không đoán số năm, số mũ hoặc sửa số liệu thành công thức',()=>{
+ const html=sourceTextHTML('Năm học 2023 – 2024. Số đo 1350, 2400, 4056. f(x; y) = x 4.');
+ assert.ok(!html.includes('class="katex"'));assert.ok(html.includes('1350, 2400, 4056'));assert.ok(html.includes('2023 – 2024'));
+});
+test('Nguồn render LaTeX tường minh, giữ số mũ/chỉ số HTML và Unicode tiếng Việt',()=>{
+ const html=sourceTextHTML('Gia\u0309i\n\n$x^2 + y^2 = 1$\n\n$$45^\\circ + m360^\\circ$$\nH_{2}O, x^{2}');
+ assert.ok(html.includes('Giải'));assert.equal((html.match(/class="katex"/g)||[]).length,2);assert.ok(html.includes('katex-display'));assert.ok(html.includes('H<sub>2</sub>O'));assert.ok(html.includes('x<sup>2</sup>'));
+});
+test('Nguồn không chạy HTML từ OCR và thu khoảng trắng dư mà không sửa chữ',()=>{
+ const html=sourceTextHTML('<img src=x onerror=alert(1)>\n\n\n\nđinh bơi');
+ assert.ok(!html.includes('<img'));assert.ok(html.includes('&lt;img'));assert.ok(!html.includes('<br><br><br>'));assert.ok(html.includes('đinh bơi'));
+});
