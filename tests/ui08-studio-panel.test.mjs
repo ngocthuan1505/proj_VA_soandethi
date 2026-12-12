@@ -361,7 +361,7 @@ test('UI08 Final 150%: đưa câu từ draft_quiz và flashcards vào cuối đ�
   assert.equal(sentApplyPayload.expectedRevision, 3);
   assert.equal(sentApplyPayload.teacher, true);
   assert.equal(sentApplyPayload.audience, 'teacher');
-  assert.equal(changeLabels[0], 'Đưa câu hỏi từ Studio vào đề');
+  assert.equal(changeLabels[0], 'Đưa câu hỏi từ học liệu vào đề');
   assert.equal(exam.questions.length, 2);
   assert.equal(exam.questions[0].id, 'orig-q-1');
   assert.notEqual(exam.questions[1].id, 'dq-2');

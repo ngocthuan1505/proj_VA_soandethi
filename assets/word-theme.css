@@ -313,3 +313,7 @@ html[data-theme="dark"] body .notebook-summary .notebook-choose-btn { background
 @media (min-width: 901px) {
   html.bo-cuc-ban-soan body header.top.document-header { padding-left: 16px; }
 }
+/* Màn hẹp: thanh của ma trận không đủ chỗ cho điều hướng (trước đây cũng không có), ẩn đi để không đè logo */
+@media (max-width: 900px) {
+  html body .tm-document-header .design-rail { display: none; }
+}

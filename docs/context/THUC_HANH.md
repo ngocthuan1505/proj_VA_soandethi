@@ -10,7 +10,7 @@
 - Bỏ nút "Trang chủ" trên thanh điều hướng; logo là đường về trang chủ (sửa 3 tệp test theo).
 - Logo cùng cỡ 36px, cùng lề trái 16px và cùng màu trên trang chủ, bàn soạn, ma trận ở cả hai giao diện.
 - Đã bấm thử trên Edge ẩn (chặn ghi dữ liệu) các nút ribbon: mở đúng hộp/bảng hoặc thêm câu, không có lỗi trang; riêng "Hình ảnh" mở hộp chọn tệp nên chưa xác nhận bằng máy. `tests/word-ribbon.test.mjs` 2/2 đạt.
-- `npm test` lượt cuối còn 5 ca trình duyệt lỗi: Đợt 4 (lỗi cả trên `main`), FINAL04, QA-R1, Round 2A+2B, Round 22. Chưa đối chiếu hết với `main`; cần xem trước khi mở PR.
+- `npm test` 666/667 đạt; ca lỗi duy nhất "Đợt 4 E2E" cũng lỗi trên `main` b00f733. Round 22 lỗi thật (điều hướng đè logo màn ma trận ở 768px) đã sửa; FINAL04, QA-R1, Round 2A+2B chỉ lỗi khi máy tải nặng, chạy riêng đạt.
 - Nút ribbon "Từ tài liệu" vẫn mở trợ lý: form tạo đề từ tài liệu cũ gọi `/api/ai/generate` chỉ có ở máy chủ Node, FastAPI chưa có; chưa nối.
 - Chưa làm so với mẫu: trang "Đề của tôi" dạng bảng, cột thuộc tính câu/ma trận bên phải, màn duyệt đề; chưa có ribbon trên điện thoại.
 
