@@ -30,6 +30,8 @@ class _Text(HTMLParser):
             delimiter = "$$" if dict(attrs).get("display") == "block" else "$"
             self.math.append(delimiter)
             self.parts.append(delimiter)
+        elif tag in {"sup", "sub"}:
+            self.parts.append("^{" if tag == "sup" else "_{")
         elif tag == "br":
             self.parts.append("\n")
         elif tag in {"td", "th"}:
@@ -43,6 +45,8 @@ class _Text(HTMLParser):
             return
         if tag == "math" and self.math:
             self.parts.append(self.math.pop())
+        elif tag in {"sup", "sub"}:
+            self.parts.append("}")
         elif tag in {"p", "div", "tr", "li", "h1", "h2", "h3", "table"}:
             self.parts.append("\n")
 

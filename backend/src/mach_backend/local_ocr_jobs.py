@@ -15,7 +15,13 @@ from pypdf import PdfReader, apply_configuration
 
 from mach_backend.marker_engine import MarkerError, marker_pages
 from mach_backend.matrix_import import decode_file
-from mach_backend.textbook_index import MAX_FULL_BOOK_BYTES, page_needs_ocr
+from mach_backend.textbook_index import (
+    MAX_FULL_BOOK_BYTES,
+    TextbookIndexRequest,
+    index_textbook_full,
+    page_needs_ocr,
+    update_textbook_pages_from_ocr,
+)
 from mach_backend.textbook_library import resolve_textbook_entry
 
 _SLOTS = WeakKeyDictionary()
@@ -51,6 +57,16 @@ def read_pdf_pages(source):
     return pages
 
 
+async def classify_pdf(source):
+    task = asyncio.create_task(asyncio.to_thread(read_pdf_pages, source))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        # Luồng trích chữ không thể bị ngắt cưỡng bức; giữ slot tới khi nó dừng.
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+
+
 class LocalOcrJobs:
     def __init__(self, store, directory, project):
         self.store, self.root, self.project = store, Path(directory) / "local-ocr", project
@@ -67,6 +83,9 @@ class LocalOcrJobs:
                     reviewed INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY(job_id, number));
             """)
+            columns = {r[1] for r in db.execute("PRAGMA table_info(local_ocr_jobs)")}
+            if "book_id" not in columns:
+                db.execute("ALTER TABLE local_ocr_jobs ADD COLUMN book_id TEXT NOT NULL DEFAULT ''")
 
     def _path(self, job_id):
         try:
@@ -100,7 +119,9 @@ class LocalOcrJobs:
             "pagesReady": ready,
             "pagesReviewed": reviewed,
             "error": row["error"],
-            "needsTeacherReview": True,
+            "needsTeacherReview": not (
+                row["total"] > 0 and ready == row["total"] and reviewed == row["total"]
+            ),
         }
 
     def _state(self, job_id, state, error=""):
@@ -138,7 +159,13 @@ class LocalOcrJobs:
         page = self.page(job_id, number)
         if not isinstance(text, str) or not text.strip() or len(text) > 100_000:
             raise HTTPException(400, "Nhập nội dung trang, tối đa 100.000 ký tự.")
-        page.update(text=text.strip(), needsReview=False, needsOCR=False, teacherReviewed=True)
+        page.update(
+            text=text.strip(),
+            needsReview=False,
+            needsOCR=False,
+            teacherReviewed=True,
+            reviewed=True,
+        )
         # Vùng chữ engine đã tạo không còn chắc khớp sau khi người dùng sửa.
         if page["text"] != self.page(job_id, number)["text"]:
             page["blocks"] = []
@@ -147,6 +174,9 @@ class LocalOcrJobs:
                 "UPDATE local_ocr_pages SET payload=?,reviewed=1 WHERE job_id=? AND number=?",
                 (json.dumps(page, ensure_ascii=False), job_id, number),
             )
+        status = self.status(job_id)
+        if status["status"] == "failed" and status["totalPages"] == status["pagesReady"]:
+            self._state(job_id, "done")
         return page
 
     def confirm(self, job_id):
@@ -159,8 +189,23 @@ class LocalOcrJobs:
         ):
             raise HTTPException(409, "Đọc và xác nhận từng trang trước khi thêm nguồn.")
         pages = [self.page(job_id, i) for i in range(1, status["totalPages"] + 1)]
+        summary = {}
+        book_id = self._job(job_id)["book_id"]
+        if book_id:
+            with self.store.connect() as db:
+                db.row_factory = sqlite3.Row
+                index_textbook_full(
+                    self.project, db, TextbookIndexRequest(bookId=book_id, consent=True)
+                )
+                summary = update_textbook_pages_from_ocr(db, book_id, pages)
         self._state(job_id, "confirmed")
-        return {"pages": pages, "method": "marker_local", "needsReview": False, "sentToAI": False}
+        return {
+            **summary,
+            "pages": pages,
+            "method": "marker_local",
+            "needsReview": False,
+            "sentToAI": False,
+        }
 
     async def start(self, body):
         async with self.start_lock:
@@ -188,10 +233,19 @@ class LocalOcrJobs:
             if not isinstance(file_id, str) or not file_id or len(file_id) > 100:
                 raise HTTPException(400, "Chọn tệp đã tải lên để đọc.")
             name = body.get("name")
-            _, _, document = await asyncio.to_thread(
-                decode_file, name, self.store.get("file:" + file_id)["value"]
-            )
+            if not isinstance(name, str) or not name.strip():
+                raise HTTPException(400, "Nhập tên tài liệu để đọc.")
+            data_url = (await asyncio.to_thread(self.store.get, "file:" + file_id))["value"]
             suffix = Path(name).suffix.lower()
+            allowed = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+            if suffix not in allowed and isinstance(data_url, str):
+                suffix = {
+                    "data:application/pdf": ".pdf",
+                    "data:image/png": ".png",
+                    "data:image/jpeg": ".jpg",
+                    "data:image/webp": ".webp",
+                }.get(data_url.split(";", 1)[0], "")
+            _, _, document = await asyncio.to_thread(decode_file, "source" + suffix, data_url)
             if document is None:
                 raise HTTPException(400, "Chọn PDF hoặc ảnh để đọc.")
             raw = base64.b64decode(document["data"], validate=True)
@@ -203,18 +257,12 @@ class LocalOcrJobs:
                 (directory / ("source" + suffix)).write_bytes(raw)
                 return hashlib.sha256(raw).hexdigest()
 
-        with self.store.connect() as db:
-            active = db.execute(
-                "SELECT count(*) FROM local_ocr_jobs WHERE status IN ('queued','processing')"
-            ).fetchone()[0]
-        if active >= 4:
-            raise HTTPException(429, "Đã có nhiều tài liệu chờ đọc. Chờ hoặc hủy một lượt.")
         sha = await asyncio.to_thread(prepare)
         with self.store.connect() as db:
             existing = db.execute(
-                "SELECT id FROM local_ocr_jobs WHERE sha=? AND suffix=? "
+                "SELECT id FROM local_ocr_jobs WHERE sha=? AND suffix=? AND book_id=? "
                 "ORDER BY rowid DESC LIMIT 1",
-                (sha, suffix),
+                (sha, suffix, body.get("bookId") or ""),
             ).fetchone()
         if existing:
             # Chỉ xóa bản sao vừa tạo, trong thư mục UUID đã kiểm soát.
@@ -224,9 +272,19 @@ class LocalOcrJobs:
                 directory.rmdir()
             return self.status(existing[0])
         with self.store.connect() as db:
+            active = db.execute(
+                "SELECT count(*) FROM local_ocr_jobs WHERE status IN ('queued','processing')"
+            ).fetchone()[0]
+        if active >= 4:
+            duplicate = directory / ("source" + suffix)
+            if duplicate.resolve().is_relative_to(self.root.resolve()):
+                duplicate.unlink()
+                directory.rmdir()
+            raise HTTPException(429, "Đã có nhiều tài liệu chờ đọc. Chờ hoặc hủy một lượt.")
+        with self.store.connect() as db:
             db.execute(
-                "INSERT INTO local_ocr_jobs(id,sha,name,suffix,status) VALUES(?,?,?,?,?)",
-                (job_id, sha, str(name), suffix, "queued"),
+                "INSERT INTO local_ocr_jobs(id,sha,name,suffix,status,book_id) VALUES(?,?,?,?,?,?)",
+                (job_id, sha, str(name), suffix, "queued", body.get("bookId") or ""),
             )
         self.launch(job_id)
         return self.status(job_id)
@@ -250,7 +308,7 @@ class LocalOcrJobs:
                 directory = self._path(job_id)
                 source = directory / ("source" + job["suffix"])
                 if job["suffix"] == ".pdf":
-                    pages = await asyncio.to_thread(read_pdf_pages, source)
+                    pages = await classify_pdf(source)
                 else:
                     pages = [{"number": 1, "text": "", "needsOCR": True}]
                 if not 1 <= len(pages) <= 2000:
@@ -323,7 +381,7 @@ def register_local_ocr(app, store, directory, project):
 
     @app.get("/api/local-ocr/{job_id}")
     async def local_ocr_status(job_id: str):
-        status = jobs.status(job_id)
+        status = await asyncio.to_thread(jobs.status, job_id)
         if status["status"] in {"queued", "processing"}:
             jobs.launch(job_id)
         return status

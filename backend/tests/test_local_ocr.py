@@ -1,12 +1,16 @@
 import asyncio
 import base64
+import json
+import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from pypdf import PdfWriter
 
 from mach_backend.local_ocr_jobs import LocalOcrJobs
 from mach_backend.marker_engine import MarkerError, marker_page, worker_environment
+from mach_backend.textbook_index import TextbookSearchRequest, search_textbook_chunks
 from mach_backend.workspace_store import WorkspaceStore
 
 
@@ -92,12 +96,22 @@ def test_ocr_draft_review_then_confirm_and_cache(tmp_path, monkeypatch):
         assert blocked.value.status_code == 409
         assert store.get("state")["value"] is None
         page = jobs.review(job_id, 1, "Câu 1. $2+3=5$. Đã đối chiếu.")
-        assert page["blocks"] == [] and page["teacherReviewed"]
+        assert page["blocks"] == [] and page["teacherReviewed"] and page["reviewed"]
         confirmed = jobs.confirm(job_id)
         assert confirmed["needsReview"] is False and confirmed["sentToAI"] is False
+        assert jobs.status(job_id)["needsTeacherReview"] is False
         assert confirmed["pages"][0]["text"] == page["text"]
         again = await jobs.start({"fileId": "fixture", "name": "fixture.png"})
         assert again["id"] == job_id
+        # Mở lại cache vẫn được phép dù bốn lượt khác đang chiếm hàng chờ.
+        with store.connect() as db:
+            for i in range(4):
+                db.execute(
+                    "INSERT INTO local_ocr_jobs(id,sha,name,suffix,status) VALUES(?,?,?,?,?)",
+                    (str(__import__("uuid").uuid4()), str(i), "queued fixture", ".png", "queued"),
+                )
+        cached = await jobs.start({"fileId": "fixture", "name": "fixture.png"})
+        assert cached["id"] == job_id
         other = LocalOcrJobs(WorkspaceStore(tmp_path / "other"), tmp_path / "other", tmp_path)
         with pytest.raises(HTTPException) as absent:
             other.status(job_id)
@@ -131,3 +145,158 @@ def test_cancel_keeps_completed_pages_and_restart_requires_review(tmp_path, monk
             jobs.confirm(job_id)
 
     asyncio.run(check())
+
+
+def test_full_book_over_100_pages_requires_review_and_updates_index(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    assets = project / "assets"
+    books = assets / "textbooks"
+    books.mkdir(parents=True)
+    writer = PdfWriter()
+    for _ in range(101):
+        writer.add_blank_page(width=200, height=200)
+    writer.write(books / "book.pdf")
+    (assets / "textbook-catalog.json").write_text(
+        json.dumps(
+            {
+                "books": [
+                    {"id": "book", "title": "SGK kiểm thử", "fileUrl": "/assets/textbooks/book.pdf"}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    text = "Nội dung chương kiểm thử: phép cộng các số tự nhiên, $2+3=5$, giữ đúng số trang gốc."
+
+    async def fake(source, numbers, workdir):
+        assert numbers == list(range(1, 102))
+        for number in numbers:
+            yield {
+                "number": number,
+                "text": text,
+                "needsOCR": False,
+                "needsReview": True,
+                "method": "marker_local",
+            }
+
+    monkeypatch.setattr("mach_backend.local_ocr_jobs.marker_pages", fake)
+
+    async def check():
+        store = WorkspaceStore(tmp_path / "data")
+        jobs = LocalOcrJobs(store, tmp_path / "data", project)
+        result = await jobs.start({"bookId": "book"})
+        job_id = result["id"]
+        await jobs.tasks[job_id]
+        assert jobs.status(job_id)["totalPages"] == 101
+        with pytest.raises(HTTPException):
+            jobs.confirm(job_id)
+        for number in range(1, 102):
+            jobs.review(job_id, number, text)
+        confirmed = await asyncio.to_thread(jobs.confirm, job_id)
+        assert len(confirmed["pages"]) == 101 and confirmed["fullBookIndexed"] is True
+        with store.connect() as db:
+            db.row_factory = sqlite3.Row
+            found = search_textbook_chunks(
+                db,
+                TextbookSearchRequest(bookId="book", query="phép cộng", excludeFrontMatter=False),
+            )
+        assert found["chunks"]
+
+    asyncio.run(check())
+
+
+def test_manual_review_can_finish_failed_page(tmp_path, monkeypatch):
+    async def fake(source, numbers, workdir):
+        yield {
+            "number": 1,
+            "text": "",
+            "needsOCR": True,
+            "needsReview": True,
+            "method": "marker_local",
+        }
+
+    monkeypatch.setattr("mach_backend.local_ocr_jobs.marker_pages", fake)
+
+    async def check():
+        jobs, _ = setup_jobs(tmp_path)
+        result = await jobs.start({"fileId": "fixture", "name": "Đã đổi tên"})
+        job_id = result["id"]
+        await jobs.tasks[job_id]
+        assert jobs.status(job_id)["status"] == "failed"
+        jobs.review(job_id, 1, "Nội dung đã gõ đối chiếu từ trang gốc.")
+        assert jobs.status(job_id)["status"] == "done"
+        assert jobs.confirm(job_id)["pages"][0]["text"] == "Nội dung đã gõ đối chiếu từ trang gốc."
+
+    asyncio.run(check())
+
+
+def test_html_sup_sub_are_not_lost():
+    page = marker_page(
+        {
+            "children": [
+                {
+                    "block_type": "Page",
+                    "children": [
+                        {"block_type": "Text", "html": "<p>x<sup>2</sup> và H<sub>2</sub>O</p>"}
+                    ],
+                }
+            ]
+        },
+        1,
+    )
+    assert "x^{2}" in page["text"] and "H_{2}O" in page["text"]
+
+
+def test_worker_continues_after_one_bad_page(monkeypatch, capsys):
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    from mach_backend import marker_worker
+
+    modules = [
+        "marker",
+        "marker.config",
+        "marker.config.parser",
+        "marker.converters",
+        "marker.converters.pdf",
+        "marker.models",
+    ]
+    for name in modules:
+        monkeypatch.setitem(sys.modules, name, ModuleType(name))
+
+    class Parser:
+        def __init__(self, config):
+            self.config = config
+
+        def generate_config_dict(self):
+            return self.config
+
+        def get_processors(self):
+            return []
+
+        def get_renderer(self):
+            return object()
+
+    class Converter:
+        def __init__(self, **kwargs):
+            self.config = kwargs["config"]
+
+        def __call__(self, source):
+            if self.config["page_range"] == "0":
+                raise ValueError("bad page")
+            return SimpleNamespace(
+                model_dump=lambda: {"children": [{"block_type": "Page", "html": "Trang hai"}]}
+            )
+
+    sys.modules["marker.config.parser"].ConfigParser = Parser
+    sys.modules["marker.converters.pdf"].PdfConverter = Converter
+    sys.modules["marker.models"].create_model_dict = lambda **kw: {}
+    released = []
+    sys.modules["marker.models"].shutdown_models = lambda models: released.append(True)
+    monkeypatch.setattr(marker_worker, "version", lambda package: "2.2.1")
+    monkeypatch.setattr(sys, "argv", ["worker", "fixture.pdf", "[1,2]"])
+    marker_worker.main()
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [e["page"] for e in events] == [1, 2]
+    assert events[0]["result"]["children"] == [] and events[1]["result"]["children"]
+    assert released == [True]

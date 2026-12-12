@@ -1576,7 +1576,8 @@ function showImport() {
     onBooks: showTextbookCatalog, onFiles: async files => {
       for (const file of files) {
         if (exam().id !== targetExamId) throw Error('Đề đang mở đã đổi. Hãy thêm tệp vào đúng đề.');
-        await importFile(file);
+        if (/\.(?:pdf|png|jpe?g|webp)$/i.test(file.name)) await mvpContext.importDroppedFile(file, { attachToAssistant: true });
+        else await importFile(file);
       }
     }, onError: error => toast(error.message)
   });

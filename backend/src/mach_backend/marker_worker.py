@@ -23,25 +23,34 @@ def main():
         models = create_model_dict(load_indra=True, no_server=True)
     try:
         for number in pages:
-            with contextlib.redirect_stdout(sys.stderr):
-                parser = ConfigParser(
-                    {
-                        "mode": "fast",
-                        "output_format": "json",
-                        "page_range": str(number - 1),
-                        "use_llm": False,
-                        "disable_image_extraction": True,
-                        "disable_tqdm": True,
-                    }
-                )
-                converter = PdfConverter(
-                    config=parser.generate_config_dict(),
-                    artifact_dict=models,
-                    processor_list=parser.get_processors(),
-                    renderer=parser.get_renderer(),
-                    llm_service=None,
-                )
-                result = converter(source).model_dump()
+            try:
+                with contextlib.redirect_stdout(sys.stderr):
+                    parser = ConfigParser(
+                        {
+                            "mode": "fast",
+                            "output_format": "json",
+                            "page_range": str(number - 1),
+                            "use_llm": False,
+                            "disable_image_extraction": True,
+                            "disable_tqdm": True,
+                        }
+                    )
+                    converter = PdfConverter(
+                        config=parser.generate_config_dict(),
+                        artifact_dict=models,
+                        processor_list=parser.get_processors(),
+                        renderer=parser.get_renderer(),
+                        llm_service=None,
+                    )
+                    result = converter(source).model_dump()
+            except MemoryError:
+                raise
+            except Exception:
+                # Một trang lỗi không làm mất các trang khác; log ở stderr riêng.
+                import traceback
+
+                traceback.print_exc(file=sys.stderr)
+                result = {"children": []}
             emit({"page": number, "result": result})
     finally:
         with contextlib.redirect_stdout(sys.stderr):
