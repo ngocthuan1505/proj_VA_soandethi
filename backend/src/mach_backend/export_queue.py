@@ -24,8 +24,8 @@ class ExportQueue:
         job = self.jobs.get(job_id)
         if job is None:
             raise HTTPException(404, "Không có lượt xuất này.")
-        return {k: v for k, v in job.items() if k != "cancel"} | {
-            "elapsedSeconds": round(time.monotonic() - job["started"], 1)
+        return {k: v for k, v in job.items() if k not in {"cancel", "started"}} | {
+            "elapsedSeconds": job.get("elapsedSeconds", round(time.monotonic() - job["started"], 1))
         }
 
     def cancel(self, job_id):
@@ -52,24 +52,26 @@ class ExportQueue:
                 break
             if self.jobs[key]["state"] not in active:
                 del self.jobs[key]
+        cancel_event = asyncio.Event()
+        started = time.monotonic()
         job = {
             "id": job_id,
             "state": "queued",
             "phase": "Chờ lượt xuất",
-            "started": time.monotonic(),
-            "cancel": asyncio.Event(),
+            "started": started,
+            "cancel": cancel_event,
         }
         self.jobs[job_id] = job
 
         def checkpoint(phase):
-            if job["cancel"].is_set():
+            if cancel_event.is_set():
                 raise ExportCancelled
             job["phase"] = phase
 
         async def execute():
             # Chờ semaphore và hủy cạnh tranh; luôn trả slot nếu cả hai cùng hoàn tất.
             acquire = asyncio.create_task(self.slot.acquire())
-            cancel = asyncio.create_task(job["cancel"].wait())
+            cancel = asyncio.create_task(cancel_event.wait())
             acquired = False
             try:
                 await asyncio.wait({acquire, cancel}, return_when=asyncio.FIRST_COMPLETED)
@@ -105,7 +107,7 @@ class ExportQueue:
                 await asyncio.gather(cancel, return_exceptions=True)
                 if acquired:
                     self.slot.release()
-                job["elapsedSeconds"] = round(time.monotonic() - job["started"], 1)
+                job["elapsedSeconds"] = round(time.monotonic() - started, 1)
 
         task = asyncio.create_task(execute())
         try:

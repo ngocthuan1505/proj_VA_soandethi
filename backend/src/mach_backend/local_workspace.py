@@ -20,9 +20,6 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from mach_backend.export_queue import ExportQueue
-from mach_backend.save_exports import save_export_payload
-
 import anyio
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -91,6 +88,7 @@ from mach_backend.exam_shuffle import (
 )
 from mach_backend.exam_spec_export import install_extended_exports
 from mach_backend.export_preflight import audit_export_preflight, install_export_preflight
+from mach_backend.export_queue import ExportQueue
 from mach_backend.gemini_model import GeminiModel, is_vertex_express_key
 from mach_backend.generation_submission import GenerationInputs
 from mach_backend.hybrid_retrieval import (
@@ -141,6 +139,7 @@ from mach_backend.poc_scoped_patch import install_scoped_patch
 from mach_backend.poc_trace import inspect_run
 from mach_backend.question_bank import register_question_bank_routes
 from mach_backend.question_parser import install_question_parser
+from mach_backend.save_exports import save_export_payload
 from mach_backend.solution_generation import install_solution_generation
 from mach_backend.source_ocr import read_source
 from mach_backend.source_policy import (

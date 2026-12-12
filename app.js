@@ -207,11 +207,12 @@ function showSaveWarning(active) {
   if (!node) return;
   node.hidden = !active;
   node.querySelector('[data-save-message]').textContent = saveWarningText();
-  for (const button of node.querySelectorAll('button')) button.hidden = button.dataset.action === 'retry-save' ? db.hasStateConflict() : !db.hasStateConflict() && !lastSaveError?.localSaveFailed;
+  for (const button of node.querySelectorAll('button')) button.hidden = button.dataset.action === 'retry-save' ? db.hasStateConflict() : button.dataset.action === 'backup' ? !db.hasStateConflict() && !lastSaveError?.localSaveFailed : !db.hasStateConflict();
 }
 function saveStatusLabel() {
   if (persistRunning || persistDebounceTimer) return 'Đang lưu…';
   if (db.hasStateConflict()) return 'Có bản mới ở cửa sổ khác';
+  if (lastSaveError?.localSaveFailed) return 'Chưa lưu được trên máy';
   return db.hasPendingWrites() ? 'Đã lưu tạm · chờ đồng bộ' : accountSaveLabel();
 }
 function saveStateKey() {
