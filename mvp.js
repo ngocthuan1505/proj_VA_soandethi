@@ -732,7 +732,13 @@ function renderTextbookChunkProofCards(chunks) {
 let sourceComparisonObserver = null;
 function alignSourceComparison() {
   const source = current()?.docs?.find(item => item.id === activeSourceDoc);
-  if (source) mountTextbookChapters(c, source, $('#dialog #textbook-index-panel'));
+  if (source) mountTextbookChapters({ ...c, showSource: (docId, qid, page) => {
+    if (pdfSourceUrl(source)) {
+      const backPage = activeSourcePage;
+      return openPdfSource(c, source, () => showSource(docId, backPage, ''), { page, backLabel: '← Quay lại chương đã chọn' });
+    }
+    return c.showSource(docId, qid, page);
+  } }, source, $('#dialog #textbook-index-panel'));
   sourceComparisonObserver?.disconnect();
   sourceComparisonObserver = null;
   const frame = $('#dialog .scan-layout iframe.source-frame');
