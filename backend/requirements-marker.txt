@@ -1,0 +1,2 @@
+# Worker local tùy chọn, cài trong môi trường Python riêng.
+marker-pdf==2.2.1
