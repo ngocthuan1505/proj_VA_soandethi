@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Danh sách nguồn theo hàng như mẫu
+
+- Hướng: công cụ giáo viên, rõ ràng/điềm tĩnh, hồ sơ và giấy, nội dung đề là điểm chính, icon loại tệp + checkbox cùng cột. Bỏ khối card cho từng nguồn; hàng 36–40px, tên một dòng có title, icon trái, menu và checkbox phải. Ghi chú gom trong details có chọn nhóm; menu hiện khi hover/focus hoặc thiết bị chạm. Giữ theme hiện có.
+- Phạm vi trang chuyển vào menu để danh sách không phát sinh khối cao; chọn nguồn/nhóm không render lại header/giấy/chat. Chrome fixture 1600/390px ở sáng/tối đạt, chọn nhóm/chọn tất cả/chọn trang đạt. 31 test nguồn/icon/latency đạt; phản hồi tick fixture ~0,2–0,3ms, không phải cam kết tốc độ mọi máy. Ảnh/script ngoài repo.
+
+
 ### 13/12/2026 — Bỏ khối chọn chương/chỉnh sửa khỏi cửa sổ đọc
 
 - Bỏ toàn bộ disclosure công cụ (PDF gốc/Gỡ tài liệu/chương/chỉ mục/form chỉnh sửa) khỏi cửa sổ nguồn theo yêu cầu. Giữ nội dung, ảnh/PDF trong vùng đọc, tiến độ, điều hướng trang và nút dùng nguồn tạo đề. Chưa bổ sung vị trí chọn chương mới; các thiết lập chương đã lưu không bị thay đổi.
@@ -1304,6 +1310,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Danh sách nguồn theo hàng như mẫu
+
+- Hướng: công cụ giáo viên, rõ ràng/điềm tĩnh, hồ sơ và giấy, nội dung đề là điểm chính, icon loại tệp + checkbox cùng cột. Bỏ khối card cho từng nguồn; hàng 36–40px, tên một dòng có title, icon trái, menu và checkbox phải. Ghi chú gom trong details có chọn nhóm; menu hiện khi hover/focus hoặc thiết bị chạm. Giữ theme hiện có.
+- Phạm vi trang chuyển vào menu để danh sách không phát sinh khối cao; chọn nguồn/nhóm không render lại header/giấy/chat. Chrome fixture 1600/390px ở sáng/tối đạt, chọn nhóm/chọn tất cả/chọn trang đạt. 31 test nguồn/icon/latency đạt; phản hồi tick fixture ~0,2–0,3ms, không phải cam kết tốc độ mọi máy. Ảnh/script ngoài repo.
+
 
 ### 13/12/2026 — Bỏ khối chọn chương/chỉnh sửa khỏi cửa sổ đọc
 

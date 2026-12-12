@@ -669,3 +669,30 @@ html body .menubar .document-variant-btn:focus-visible { outline: 2px solid var(
 img.source-reader-original { min-height: 0; height: auto; }
 .source-reader-original-toggle > summary { padding: 16px; cursor: pointer; color: var(--ink); }
 @media (max-width:600px) { .source-reader-content { padding: 16px; font-size: 16px; } }
+
+/* Danh sách nguồn theo hàng, gợi bố cục hồ sơ giáo viên.
+   Tinh chỉnh theo unslop — Damir Sokolovsky (@heydamir), CC BY 4.0. */
+html body #app .notebook-source-list { display: block; padding: 0; }
+html body #app .notebook-source-list .notebook-group { display: block; margin: 0; padding: 0; border: 0; }
+html body #app .notebook-source-list .notebook-source-row { position: relative; display: grid; grid-template-columns: minmax(0,1fr) 28px 28px; align-items: center; gap: 4px; min-height: 36px; padding: 0 8px; margin: 2px 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none; }
+html body #app .notebook-source-row .notebook-source-top { display: contents; }
+html body #app .notebook-source-row .notebook-source-open { grid-column: 1; grid-row: 1; min-width: 0; gap: 12px; padding: 8px 0; font: 400 14px/20px var(--font-ui); }
+html body #app .notebook-source-row .notebook-source-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body #app .notebook-source-row .notebook-source-open > svg { width: 18px; height: 18px; flex: 0 0 18px; }
+html body #app .notebook-source-row .notebook-checkbox-hitbox { grid-column: 3; grid-row: 1; padding: 4px; min-width: 28px; min-height: 28px; }
+html body #app .notebook-source-row .notebook-source-meta { display: contents; }
+html body #app .notebook-source-row .notebook-source-badge { display: none; }
+html body #app .notebook-source-row .notebook-source-menu { grid-column: 2; grid-row: 1; margin: 0; }
+html body #app .notebook-source-row .notebook-source-menu > summary { opacity: 0; }
+html body #app .notebook-source-row:is(:hover,:focus-within) .notebook-source-menu > summary, html body #app .notebook-source-menu[open] > summary { opacity: 1; }
+html body #app .notebook-source-row:is(:hover,:focus-within) { background: var(--bg-hover); }
+html body #app .notebook-source-row .notebook-source-read-state { grid-column: 1 / -1; margin: 0 0 4px 30px; font-size: 12px; }
+html body #app .notebook-source-row .notebook-page-editor { grid-column: 1 / -1; }
+html body #app .notebook-notes-group { border: 0; padding: 0; margin: 0 0 4px; }
+html body #app .notebook-notes-group > summary { padding: 8px; min-height: 36px; font-size: 14px; cursor: pointer; }
+html body #app .notebook-notes-group .notebook-source-open { padding-inline-start: 24px; }
+@media (hover:none) { html body #app .notebook-source-row .notebook-source-menu > summary { opacity: 1; } }
+html body #app .notebook-notes-group > summary { position: relative; padding-inline-end: 40px; }
+html body #app .notebook-notes-group > summary > input { position: absolute; right: 12px; top: 10px; margin: 0; }
+html body #app .notebook-source-list .notebook-group { background: transparent; }
+html body #app .notebook-notes-group > summary > input { width: 16px; height: 16px; accent-color: var(--brand); cursor: pointer; }
