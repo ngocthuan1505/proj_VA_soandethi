@@ -555,3 +555,13 @@ html[data-theme="dark"].ui-sua .workspace .main-footer {background:var(--bg-canv
 .notebook-source-read-state { margin: 8px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 @keyframes source-reading-border { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .notebook-source-row.is-reading-source::after { animation: none; opacity: 1; } }
+
+/* Phản hồi chọn nguồn: một nhịp ngắn, không dựng lại thẻ hoặc thay kích thước. */
+.workspace .notebook-checkbox-hitbox input { cursor: pointer; accent-color: var(--accent); }
+.workspace .notebook-checkbox-hitbox input:checked { animation: source-tick-in 120ms ease-out; }
+.workspace .notebook-source-row { transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+@keyframes source-tick-in { from { transform: scale(.88); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .workspace .notebook-checkbox-hitbox input:checked { animation: none; }
+  .workspace .notebook-source-row, .workspace .notebook-checkbox-hitbox { transition: none; }
+}

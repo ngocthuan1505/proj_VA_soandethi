@@ -2,6 +2,16 @@
 
 
 
+
+### 13/12/2026 — Giảm khựng khi tick nguồn
+
+- Đã đọc graphify-out/GRAPH_REPORT.md và truy vấn graph.json (built from 0809a4a, khớp HEAD trước sửa) để định vị mountNotebookPanel, app.change và reference.syncComposeSourceSummary; các closure syncSelection/commitSelection được đối chiếu trực tiếp mã nguồn. Không quét/chép toàn codebase.
+- Tick nguồn trước đây đồng bộ cả danh sách và phát studio-refreshed ngay trong onchange, thay workflow-strip mỗi lần và đi qua lượt kiểm tra duyệt câu không cần thiết. Nay nguồn cập nhật trạng thái thật ngay, gom đồng bộ vào một lần sau khung vẽ; hủy lịch khi đổi panel/đề. Phát sự kiện source-selection-changed riêng, chỉ vá số nguồn ở footer, không dựng lại workflow/header/paper/chat. Bỏ nhánh tạo cả referenceCompose để tìm disclosure cũ không còn được render. Nhánh sourceSelectionOnly/renderPage=none bỏ lượt kiểm duyệt câu không liên quan và gộp autosave 400ms; giữ revision và bảo vệ beforeunload.
+- Hiệu ứng checkbox chỉ một nhịp scale .88→1 trong 120ms; màu thẻ/border chuyển nhẹ, không đổi kích thước/bố cục. Giữ focus/Space, theme hiện có và prefers-reduced-motion. Không debounce trạng thái chọn thực tế, chỉ gom phần DOM phụ để không mất các lần bấm nhanh.
+- Đo Chrome headless, cùng bộ 60 tài liệu × 80 trang: handler click đầu khoảng 7,5ms trước/3,2ms sau, median khoảng 1,6/0,4ms; đây là thời gian handler trên fixture, không phải cam kết độ trễ mọi máy. 11 click liên tiếp giảm 11 lần thay footer còn một lần vá số; DOM header/paper/chat và chữ đang gõ giữ nguyên. Có kiểm thử bàn phím, giảm chuyển động, count 0/1/2 và lưu thật hai nguồn.
+- 12 test liên quan đạt (source-selection-latency, ui07-notebook-sources, priority-performance, auto-source-read). Script legacy notebook-panel-browser.mjs không chạy hết: dừng ở dòng 171 vì chọn phần tử toggle-ai đầu tiên đang ẩn, trước phần kiểm tick; script còn kỳ vọng quick chips đã bị chủ dự án bỏ. Không sửa UI để đưa tính năng đã bỏ trở lại, không xóa assertion để cho qua; ghi nhận giới hạn này riêng. Không chạy toàn bộ npm/pytest trong lượt tối ưu frontend này. Log tick-before/tick-after/tick-regression ngoài repo. Chưa push.
+
+
 ### 13/12/2026 — Tự đọc tệp tải lên, trạng thái viền tên tài liệu
 
 - Yêu cầu mới được áp dụng: PDF/ảnh đưa vào Nguồn tự đọc local, không mở bước hỏi OCR/số trang/Gemini. File được lưu riêng theo tài khoản rồi xuất hiện ngay trong danh sách. Worker đọc hết (batchSize=0); nguồn chưa duyệt không tự gắn cho AI. Word/văn bản vẫn trích chữ tự động bằng luồng hiện có, không đổi parser Word gốc ở app.js. Công cụ đọc/chia đợt thủ công vẫn chỉ xuất hiện nếu chủ động mở.

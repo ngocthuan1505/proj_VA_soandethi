@@ -9,7 +9,7 @@ import { citationItemFromEvidence } from './citation-popover.js';
 import { mountStudioPanel, isStudioTabActive, setStudioTabActive, closeStudioViewer } from './studio-panel.js';
 import { mountSourceSearch } from './notebook-search.js';
 import { sourceTypeIcon } from './source-icons.js';
-import { referenceCompose, syncComposeSourceSummary } from './reference.js';
+import { syncComposeSourceSummary } from './reference.js';
 
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -540,8 +540,10 @@ export function mountNotebookPanel(c) {
     panel.querySelectorAll('[data-note-source]').forEach(input => {
       const doc = docsById.get(input.dataset.noteSource);
       const readable = isReadableSource(doc);
-      input.checked = isSelectableSource(doc) && ids.has(input.dataset.noteSource);
-      input.disabled = !isSelectableSource(doc);
+      const checked = isSelectableSource(doc) && ids.has(input.dataset.noteSource);
+      if (input.checked !== checked) input.checked = checked;
+      const disabled = !isSelectableSource(doc);
+      if (input.disabled !== disabled) input.disabled = disabled;
       const rowEl = panel.querySelector(`[data-source-row="${CSS.escape(input.dataset.noteSource)}"]`);
       if (doc && rowEl) {
         rowEl.dataset.sourceVersion = String(Number(doc.version) || 1);
@@ -592,28 +594,31 @@ export function mountNotebookPanel(c) {
       const chooseBtn = counter.querySelector('[data-action="notebook-choose-source"]');
       if (chooseBtn) chooseBtn.textContent = snapshot.length ? 'Đổi nguồn' : 'Chọn nguồn';
     });
-    const disclosure = document.querySelector('details.assistant-source-disclosure');
-    if (disclosure && typeof document !== 'undefined') {
-      const host = document.createElement('div');
-      host.innerHTML = referenceCompose(current, c.currentScope?.());
-      const nextDisclosure = host.querySelector('details.assistant-source-disclosure');
-      if (nextDisclosure) {
-        disclosure.open = nextDisclosure.hasAttribute('open');
-        const curSummary = disclosure.querySelector('.assistant-source-summary');
-        const nextSummary = nextDisclosure.querySelector('.assistant-source-summary');
-        if (curSummary && nextSummary) curSummary.innerHTML = nextSummary.innerHTML;
-        const curSources = disclosure.querySelector('.assistant-sources');
-        const nextSources = nextDisclosure.querySelector('.assistant-sources');
-        if (curSources && nextSources) curSources.innerHTML = nextSources.innerHTML;
-        const curPerm = disclosure.querySelector('[data-source-permission-bar],[data-missing-source-guide],[data-missing-source-hint]');
-        const nextPerm = nextDisclosure.querySelector('[data-source-permission-bar],[data-missing-source-guide],[data-missing-source-hint]');
-        if (curPerm && nextPerm) curPerm.replaceWith(nextPerm);
-      }
-    }
+
   };
   syncActivePanel = syncSelection;
   document.addEventListener('source-read-finished',syncSelection,{signal:menuController.signal});
-  const commitSelection = (label, mutator) => { c.change(label, mutator, { renderPage: 'none', sourceSelectionOnly: true }); syncSelection(); document.dispatchEvent(new CustomEvent('studio-refreshed')); };
+  let selectionFrame = 0, selectionTimer = 0;
+  const selectionController = menuController;
+  const scheduleSelection = () => {
+    if (selectionFrame || selectionTimer) return;
+    selectionFrame = requestAnimationFrame(() => {
+      selectionFrame = 0;
+      selectionTimer = setTimeout(() => {
+        selectionTimer = 0;
+        if (selectionController.signal.aborted || c.exam()?.id !== e.id) return;
+        syncSelection();
+        document.dispatchEvent(new CustomEvent('source-selection-changed'));
+      }, 0);
+    });
+  };
+  selectionController.signal.addEventListener('abort', () => {
+    cancelAnimationFrame(selectionFrame); clearTimeout(selectionTimer);
+  }, {once:true});
+  const commitSelection = (label, mutator) => {
+    c.change(label, mutator, {renderPage:'none',sourceSelectionOnly:true});
+    scheduleSelection();
+  };
   panel.querySelectorAll('[data-note-source]').forEach(input => {
     input.onchange = () => commitSelection('Đổi nguồn học liệu', ex => {
       const set = new Set(ex.assistantSources || []);
