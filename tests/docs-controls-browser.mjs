@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
@@ -51,7 +52,7 @@ try {
  await page.locator('.stem-editor').first().click();
  const frameless=await page.locator('.stem-editor').first().evaluate(n=>{const s=getComputedStyle(n);return {border:s.borderTopWidth,outline:s.outlineStyle,background:s.backgroundColor};});
  assert.deepEqual(frameless,{border:'0px',outline:'none',background:'rgba(0, 0, 0, 0)'});
- await page.locator('header [data-action="toggle-ai"]').click();
+ await toggleWorkspaceAssistant(page);
  const chatSpacing=await page.locator('.workspace > aside.assistant').evaluate(n=>({top:parseFloat(getComputedStyle(n).marginTop),right:parseFloat(getComputedStyle(n).marginRight)}));
  assert.ok(chatSpacing.top<=2&&chatSpacing.right<=2);
  await page.locator('.assistant-head [aria-label="Đóng trợ lý"]').click();
@@ -75,7 +76,7 @@ try {
   assert.ok(g.paper.height>400,`${width}: paper hidden`);
   assert.ok(await page.locator('.document-page, .paper').first().isVisible(),`${width}: white page missing`);
   assert.ok(g.document<=width+1,`${width}: horizontal overflow ${g.document}`);
-  await page.locator(width<=760?'.ux-view-tabs [data-action="toggle-ai"]:visible':'header [data-action="toggle-ai"]:visible').first().click();
+  await toggleWorkspaceAssistant(page);
   await page.locator('.assistant').waitFor({state:'visible'});
   g=await geometry();
   if(width>760)assert.ok(g.paper.height>400,`${width}: opening AI hid the page`);
@@ -87,7 +88,7 @@ try {
   if(width===900){
    await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
    assert.equal(await page.locator('.assistant').isVisible(),false);
-   await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+   await toggleWorkspaceAssistant(page);
    await page.locator('.ux-view-tabs [data-action="view-student"]').evaluate(node=>node.click());
    assert.equal(await page.locator('.assistant').isVisible(),true);
    await close.click();

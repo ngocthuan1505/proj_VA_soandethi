@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 // End-to-end FastAPI QA. The AI service below is an explicit local fixture, not a live model.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -84,7 +85,7 @@ try {
   await page.locator('.stem-editor').first().waitFor();
   await saved();
   if (!(await page.locator('aside.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor();
   }
   const initial = (await state()).e;
@@ -207,7 +208,7 @@ try {
   log('OCR qua consent chạy thật trên fixture, tách câu và không tự bịa đáp án');
 
   if (!(await page.locator('aside.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor();
   }
   await qaControl({aiEnabled: false});

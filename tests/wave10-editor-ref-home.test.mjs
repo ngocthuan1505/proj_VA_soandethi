@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -602,7 +603,7 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
 
     // Kiểm tra Giải lại & đối chiếu chỉ hiển thị trang 2 trong vùng khóa trang
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header.top [data-action="toggle-ai"]').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('#q-22222222-2222-4222-8222-222222222222 .q-label').click();
     await page.locator('aside.assistant [data-action="ai-check"]').first().click();
@@ -620,6 +621,7 @@ test('Wave 10 Chrome + FastAPI E2E: rubric step=0.01 chia đều, pipeText dấu
     await page.locator('.menubar [data-menu="edit"]').click();
     await page.locator('.floating-panel [data-action="duplicate-question"]').click();
     await page.waitForFunction(() => document.querySelectorAll('.paper .question').length === 3);
+    await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
     const dupCheck = await page.evaluate(async () => {
       const rec = await (await fetch('/api/kv?key=state')).json();
       const ex = rec.value.exams.find((x) => x.id === 'exam-w10-e2e');

@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -198,7 +199,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
 
     // Đảm bảo mở panel Trợ lý bên phải (316px) ở 1280x720
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header.top [data-action="toggle-ai"]').click();
+      await toggleWorkspaceAssistant(page);
       await page.waitForFunction(() => !document.querySelector('.workspace.chat-hidden'));
     }
 
@@ -337,7 +338,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
         window.dispatchEvent(new Event('resize'));
       }, theme);
       if (withAi && (await page.locator('.workspace.chat-hidden').count())) {
-        await page.locator('header.top [data-action="toggle-ai"]').click();
+        await toggleWorkspaceAssistant(page);
       }
       await page.waitForTimeout(200);
 
@@ -392,7 +393,7 @@ test('Round 3 E2E (Chrome + FastAPI): Studio nền, Ctrl+Y bền vững, respons
     assert.ok(backDesktop.toolbarWidth >= 550, `Thanh công cụ 768px sau khi về từ mobile không bị ép (${backDesktop.toolbarWidth}px)`);
 
     // Bấm Hỏi AI 1 lần phải mở lại ngay (assistantOpen đồng bộ về false)
-    await page.locator('header.top [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     assert.equal(await page.locator('aside.assistant.open').count(), 1, 'Nút Hỏi AI phải mở lại ngay ở lần bấm đầu tiên');
 
     // 7. 390x844 (Sáng & Tối): ẩn document-bar/ruler, design-rail không cắt Mở rộng, Kho đề 7 thẻ không bị bẹp 13px

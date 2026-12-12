@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import {openWorkspaceFileMenu} from './open-workspace-file-menu.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -757,7 +758,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     });
 
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('#chat-input').waitFor({state: 'visible'});
     await page.locator('#chat-input').fill('Giải thích giúp tôi nghiệm phương trình $x^2 - 9 = 0$?');
@@ -768,7 +769,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('button[data-action="design-home"]').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examB.id}"]`).click();
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('#chat-input').waitFor({state: 'visible'});
 
@@ -780,7 +781,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('button[data-action="design-home"]').click();
     await page.locator(`[data-action="home-open-exam"][data-id="${examA.id}"]`).click();
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('.assistant .assistant-message.role-assistant').waitFor({state: 'visible', timeout: 5000}).catch(async err => {
       const diag = await page.evaluate(() => ({

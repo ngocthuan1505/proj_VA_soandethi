@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
@@ -20,7 +21,6 @@ try {
  if(!(await page.evaluate(()=>document.documentElement.classList.contains('hien-thuoc'))))await rulerToggle.click();
  await page.waitForFunction(()=>document.documentElement.classList.contains('hien-thuoc'));
  await page.locator('[data-ruler-handle="indentLeft"]').waitFor({state:'visible'});
- const ai=page.locator('header [data-action="toggle-ai"]');
  const close=page.locator('.assistant-head [aria-label="Đóng trợ lý"]');
  const geometry=()=>page.evaluate(()=>{
   const rect=s=>{const node=document.querySelector(s),r=node.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height};};
@@ -35,7 +35,7 @@ try {
  };
  for(const width of [1440,1260,900]){
   await page.setViewportSize({width,height:900});await check(width+'px fit');
-  await ai.click();await check(width+'px AI open');await close.click();
+  await toggleWorkspaceAssistant(page);await check(width+'px AI open');await close.click();
   await page.locator('#zoom').selectOption('100');await check(width+'px 100%');
   await page.locator('.paper-scroll').evaluate(n=>n.scrollLeft=120);await check(width+'px horizontal scroll');
   await page.locator('#zoom').selectOption('fit');await page.locator('.paper-scroll').evaluate(n=>n.scrollLeft=0);await check(width+'px fit restored');

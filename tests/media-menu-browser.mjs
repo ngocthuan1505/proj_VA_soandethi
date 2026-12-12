@@ -15,7 +15,6 @@ try {
  page.on('pageerror',error=>errors.push(error.message)); page.on('console',message=>{if(message.type()==='error')console.log('CONSOLE',message.text());}); page.on('requestfailed',request=>console.log('REQUEST',request.url(),request.failure()));
  await page.goto(base);
  await page.locator('.paper-scroll .paper').waitFor();
- const ai=page.locator('header [data-action="toggle-ai"]');
  const close=page.locator('.assistant-head [aria-label="Đóng trợ lý"]');
  const geometry=()=>page.evaluate(()=>{
   const rect=s=>{const node=document.querySelector(s),r=node.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width,height:r.height};};

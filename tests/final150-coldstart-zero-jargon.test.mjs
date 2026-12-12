@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
@@ -306,7 +307,7 @@ test('FINAL05 · Chrome E2E: Cold-start readiness=false, CTA lỗi kết nối A
     await page.goto(`${backend.base}/?view=workspace`, {waitUntil: 'domcontentloaded'});
     await page.locator('.paper-scroll .paper').waitFor({state: 'visible', timeout: 15000});
     if (!(await page.locator('#chat-input').isVisible())) {
-      await page.locator('header [data-action="toggle-ai"]').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('.assistant-onboarding-card').waitFor({state: 'visible', timeout: 15000});
 

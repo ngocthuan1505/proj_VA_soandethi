@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 // Selection/AI editing QA uses an explicit FastAPI local fixture and disposable documents.
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -104,7 +105,7 @@ try {
   await page.goto(`${base}/#workspace`, {waitUntil: 'domcontentloaded'});
   await page.locator('.paper').waitFor();
   if (!(await page.locator('aside.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor();
   }
 

@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 // Integration QA with an explicit FastAPI local AI fixture only.
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -89,7 +90,7 @@ try {
   await page.goto(`${base}/#workspace`, {waitUntil: 'domcontentloaded'});
   await page.locator('.paper').waitFor();
   if (!(await page.locator('aside.assistant.open').count())) {
-    await page.locator('header [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('aside.assistant.open').waitFor();
   }
 

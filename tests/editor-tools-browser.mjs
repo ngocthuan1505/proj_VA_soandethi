@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {startWorkspaceServer} from './qa-workspace-server.mjs';
 import {mkdtemp} from 'node:fs/promises';
@@ -48,7 +49,7 @@ try {
   assert.ok(g.paper.height>400,`${width}: paper hidden`);
   assert.ok(await page.locator('.document-page, .paper').first().isVisible(),`${width}: white page missing`);
   assert.ok(g.document<=width+1,`${width}: horizontal overflow ${g.document}`);
-  await page.locator(width<=760?'.ux-view-tabs [data-action="toggle-ai"]:visible':'header [data-action="toggle-ai"]:visible').first().click();
+  await toggleWorkspaceAssistant(page);
   await page.locator('.assistant').waitFor({state:'visible'});
   g=await geometry();
   if(width>760)assert.ok(g.paper.height>400,`${width}: opening AI hid the page`);
@@ -60,7 +61,7 @@ try {
   if(width===900){
    await page.locator('.ux-view-tabs [data-action="view-teacher"]').click();
    assert.equal(await page.locator('.assistant').isVisible(),false);
-   await page.locator('header [data-action="toggle-ai"]:visible').first().click();
+   await toggleWorkspaceAssistant(page);
    await page.locator('.ux-view-tabs [data-action="view-student"]').evaluate(node=>node.click());
    assert.equal(await page.locator('.assistant').isVisible(),true);
    await close.click();

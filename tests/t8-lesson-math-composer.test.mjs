@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -268,7 +269,7 @@ test('t8 · Chrome E2E: SGK Hóa/Lý/Địa, fallback lớp có bài, gộp Tậ
       await page.locator(`[data-action="open-exam"][data-id="${exam.id}"]`).click();
       await page.waitForFunction(() => !document.getElementById('dialog')?.open);
       if (!(await page.locator('[data-action="lesson-sources"]:visible').count())) {
-        await page.locator('header [data-action="toggle-ai"]').first().click();
+        await toggleWorkspaceAssistant(page);
       }
       await page.locator('[data-action="lesson-sources"]:visible').first().waitFor({state: 'visible', timeout: 10000});
       await page.locator('[data-action="lesson-sources"]:visible').first().click();

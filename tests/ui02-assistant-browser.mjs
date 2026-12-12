@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
@@ -147,7 +148,7 @@ try {
     });
   }),'Thông báo tạo đề che thanh công cụ');
   async function openAssistant() {
-    if(!await page.locator('#chat-input').isVisible()) await page.locator('header [data-action="toggle-ai"]').click();
+    if(!await page.locator('#chat-input').isVisible()) await toggleWorkspaceAssistant(page);
     await page.locator('#chat-input').waitFor();
   }
   await openAssistant();

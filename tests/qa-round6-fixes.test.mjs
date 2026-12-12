@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -225,7 +226,7 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
       if (await srcTab.count()) await srcTab.click();
     }
     if (!(await page.locator('[data-action="lesson-sources"]:visible').count())) {
-      await page.locator('header.top [data-action="toggle-ai"]:visible').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     const disclosureSummary = page.locator('details.assistant-source-disclosure:not([open]) > summary');
     if (!(await page.locator('[data-action="lesson-sources"]:visible').count()) && await disclosureSummary.count()) {
@@ -327,7 +328,7 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     // 3. Nhãn Priority+ trên màn hình hẹp ép tràn toolbar (900x720 mở AI)
     await page.setViewportSize({width: 900, height: 720});
     if (await page.locator('.workspace.chat-hidden').count()) {
-      await page.locator('header.top [data-action="toggle-ai"]:visible').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     await page.locator('[data-priority-more="toolbar"]:visible').first().waitFor({state: 'visible'});

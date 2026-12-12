@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -459,7 +460,7 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
 
       const assistant = page.locator('.assistant.open');
       if (!(await assistant.isVisible())) {
-        await page.locator('header [data-action="toggle-ai"]:visible').click();
+        await toggleWorkspaceAssistant(page);
       }
       await page.locator('.assistant.open').waitFor();
       await page.locator('.editor-toolbar .priority-more-btn:visible').waitFor();

@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -262,7 +263,7 @@ test('Round 4 E2E (Chrome + FastAPI): Kho đề 390x844 nút >= 36px, Kết nố
     await page.setViewportSize({width: 1280, height: 900});
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     if (!(await page.locator('[data-ux-action="options"]').isVisible())) {
-      await page.locator('header.top [data-action="toggle-ai"]').click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('[data-ux-action="options"]').click();
     await page.locator('[data-action="connections"]:visible').click();

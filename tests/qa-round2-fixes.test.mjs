@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import {openExportWithPreflight,revealExportControl} from './export-controls.mjs';
 import assert from 'node:assert/strict';
@@ -455,7 +456,7 @@ test('Round 2A+2B Browser E2E: Chrome 1280x720 Sáng/Tối thực tế trên Fas
 
     // 4. Trợ lý AI Auto-Create: mock SSE stream, icon <= 20px, không tràn ngang, Sáng/Tối >= 4.5:1, select không cắt chữ
     if (!(await page.locator('#chat-input').isVisible())) {
-      await page.locator('.editing-bar [data-action="toggle-ai"], header [data-action="toggle-ai"]').first().click();
+      await toggleWorkspaceAssistant(page);
     }
     await page.locator('#chat-time-preset').waitFor();
     const timePresetFit = await page.evaluate(() => {

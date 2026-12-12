@@ -1,3 +1,4 @@
+import {toggleWorkspaceAssistant} from './toggle-workspace-assistant.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp} from 'node:fs/promises';
@@ -88,7 +89,7 @@ test('Bàn soạn sau merge: ghi chú đối xứng, menu riêng hàng, chọn n
     await page.locator('[data-source-picker="paste"]').click();
     await page.locator('#source-picker-paste').waitFor({state:'visible'});
     await page.keyboard.press('Escape');
-    await page.locator('.header-actions [data-action="toggle-ai"]').click();
+    await toggleWorkspaceAssistant(page);
     await page.locator('#chat-time-preset').waitFor({state: 'visible'});
     const composer = await page.locator('.compose-bottom').evaluate(node => {
       const send = node.querySelector('#chat-send').getBoundingClientRect();
