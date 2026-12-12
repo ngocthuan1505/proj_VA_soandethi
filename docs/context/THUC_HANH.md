@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Format nguồn và bắt đầu đối chiếu 1.066 trang (chưa xong)
+
+- Hoàn tất sourcePageHTML theo cấu trúc OCR thật: heading, paragraph, equation, table/caption; tránh dùng block cũ sau chỉnh văn bản. 7 test định dạng/OCR/cache SGK đạt; đã render bản sửa trang 9, không lỗi KaTeX.
+- Đã kiểm kê đủ 1.066 trang/13 sách và đối chiếu SHA bản gốc. 1.108 công thức được kiểm tra cú pháp, 24 trang lỗi LaTeX; hợp nhất các dấu hiệu khác thành 82 trang cần ưu tiên. Quét không phải xác nhận đúng nội dung.
+- Đã nhìn và đối chiếu trang Toán 11 KNTT PDF 9 (số in 8), sửa các lỗi dấu độ/số đo và chữ trong bản nháp riêng. Còn 1.065 trang chưa đối chiếu bằng mắt. Không công bố/đánh dấu reviewed hàng loạt. Nội dung thật và bản sửa chỉ ở .data/textbook-library/review-2026-12-13/, không commit.
+- Bàn giao chính xác trong docs/reports/DOI_CHIEU_SGK_2026-12-13.md. Muốn xử lý thị giác hàng loạt qua AI trả phí cần người dùng cho phép và hạn mức theo AGENTS.md; chưa gửi dữ liệu ra dịch vụ ngoài. Chưa push.
+
+
 ### 13/12/2026 — SGK dùng dữ liệu backend, không OCR lại cho từng người
 
 - Chặn readSourceAutomatically với textbookId; mount không tạo/khôi phục OCR cá nhân cho SGK. Thêm API lấy trang SGK từ thư viện chung; cả thêm khoảng trang và xem nguồn dùng dữ liệu backend. Sách toàn bộ mở trang 1 và có đủ điều hướng theo totalPages, không còn giới hạn bởi tối đa 24 đoạn mẫu.
@@ -1339,6 +1347,14 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Format nguồn và bắt đầu đối chiếu 1.066 trang (chưa xong)
+
+- Hoàn tất sourcePageHTML theo cấu trúc OCR thật: heading, paragraph, equation, table/caption; tránh dùng block cũ sau chỉnh văn bản. 7 test định dạng/OCR/cache SGK đạt; đã render bản sửa trang 9, không lỗi KaTeX.
+- Đã kiểm kê đủ 1.066 trang/13 sách và đối chiếu SHA bản gốc. 1.108 công thức được kiểm tra cú pháp, 24 trang lỗi LaTeX; hợp nhất các dấu hiệu khác thành 82 trang cần ưu tiên. Quét không phải xác nhận đúng nội dung.
+- Đã nhìn và đối chiếu trang Toán 11 KNTT PDF 9 (số in 8), sửa các lỗi dấu độ/số đo và chữ trong bản nháp riêng. Còn 1.065 trang chưa đối chiếu bằng mắt. Không công bố/đánh dấu reviewed hàng loạt. Nội dung thật và bản sửa chỉ ở .data/textbook-library/review-2026-12-13/, không commit.
+- Bàn giao chính xác trong docs/reports/DOI_CHIEU_SGK_2026-12-13.md. Muốn xử lý thị giác hàng loạt qua AI trả phí cần người dùng cho phép và hạn mức theo AGENTS.md; chưa gửi dữ liệu ra dịch vụ ngoài. Chưa push.
+
 
 ### 13/12/2026 — SGK dùng dữ liệu backend, không OCR lại cho từng người
 

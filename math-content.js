@@ -74,3 +74,16 @@ export function sourceTextHTML(text) {
   return plainSegmentHTML(part.text.replace(/\n{3,}/g,'\n\n')).replace(/\^\{([^{}<>\n]{1,40})\}/g,'<sup>$1</sup>').replace(/_\{([^{}<>\n]{1,40})\}/g,'<sub>$1</sub>');
  }).join('');
 }
+export function sourcePageHTML(page) {
+ const blocks=Array.isArray(page?.blocks)?page.blocks:[];
+ const text=String(page?.text||'').normalize('NFC').trim();
+ // Bản đã sửa có thể không còn khớp tọa độ/các khối của OCR cũ.
+ if(!blocks.length || blocks.map(b=>String(b.text||'')).join('\n\n').normalize('NFC').trim()!==text)return sourceTextHTML(text);
+ return blocks.map(block=>{
+  const value=String(block.text||'');
+  if(block.type==='SectionHeader')return '<h3>'+sourceTextHTML(value)+'</h3>';
+  if(block.type==='Equation')return '<div class="source-equation">'+sourceTextHTML(mathParts(value).some(p=>p.latex)?value:'$$'+value+'$$')+'</div>';
+  if(block.type==='Table' && value.includes('\t'))return '<div class="source-table-scroll"><table><tbody>'+value.split('\n').filter(row=>row.trim()).map(row=>'<tr>'+row.split('\t').map(cell=>'<td>'+sourceTextHTML(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  return '<p'+(block.type==='Caption'?' class="source-caption"':'')+'>'+sourceTextHTML(value)+'</p>';
+ }).join('');
+}
