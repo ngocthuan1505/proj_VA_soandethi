@@ -4,7 +4,7 @@ import { runExportRequest } from './export-request.js';
 import { menuIcon } from './menu-icons.js';
 import { mountTextbookChapters } from './textbook-chapters.js';
 import { openQuestionCheck } from './question-check.js';
-import { richTextHTML as katexFragment, mathParts } from './math-content.js';
+import { richTextHTML as katexFragment, mathParts, sourceTextHTML } from './math-content.js';
 import { documentPlain } from './rich-document.js';
 import { mountReference, handleReferenceAction, handleReferenceSubmit, handleRubricSubmit, showDropdown, closeFloating, effortInstruction, questionTablesHTML, validateDroppedSourceFile } from './reference.js';
 import { AI_PROVIDERS, PROVIDER_INFO, aiRequestError } from './ai-providers.js';
@@ -852,10 +852,16 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   content.setAttribute('aria-label', 'Nội dung tài liệu');
   const text = String(page.text || '').trim();
   const pageImages = (Array.isArray(page.images) ? page.images : []).filter(im => /^data:image\/(png|jpeg|webp|gif);base64,/i.test(String(im.data || '')));
-  content.innerHTML = `<header><span>Trang ${Number(page.number) || 1}</span><span>${text ? 'Văn bản đọc từ nguồn · cần đối chiếu bản gốc' : 'Bản gốc · giữ nguyên công thức và hình ảnh'}</span></header>${text ? `<article class="source-reader-content">${katexFragment(text)}</article>${pageImages.map(im=>`<figure><img src="${esc(im.data)}" alt="${esc(im.caption || 'Hình trong tài liệu')}" loading="lazy"></figure>`).join('')}` : ''}`;
+  content.innerHTML = `<header><span>Trang ${Number(page.number) || 1}</span><span>${text ? 'Văn bản đọc từ nguồn · cần đối chiếu bản gốc' : 'Bản gốc · giữ nguyên công thức và hình ảnh'}</span></header>${text ? `<article class="source-reader-content">${sourceTextHTML(text)}</article>${pageImages.map(im=>`<figure><img src="${esc(im.data)}" alt="${esc(im.caption || 'Hình trong tài liệu')}" loading="lazy"></figure>`).join('')}` : ''}`;
+  const unreviewed = !doc.sample && !page.teacherReviewed && page.reviewed !== true && page.needsReview !== false;
   if (imageUrl || originalUrl) {
     const frame = imageUrl ? `<img class="source-reader-original" src="${esc(imageUrl)}" alt="Trang gốc ${Number(page.number) || 1}">` : `<iframe class="source-reader-original" title="Tài liệu gốc" src="${esc(originalUrl.split('#')[0] + '#page=' + (Number(page.number) || 1))}"></iframe>`;
-    content.insertAdjacentHTML('beforeend', text ? `<details class="source-reader-original-toggle"><summary>Xem trang gốc có hình ảnh</summary>${frame}</details>` : frame);
+    if (text && unreviewed) {
+      const extracted = document.createElement('details'); extracted.className = 'source-reader-transcript';
+      extracted.innerHTML = '<summary>Văn bản OCR · chưa đối chiếu, có thể sai chữ và công thức</summary>';
+      content.querySelectorAll('.source-reader-content,figure').forEach(el=>extracted.append(el));
+      content.insertAdjacentHTML('beforeend',frame); content.append(extracted);
+    } else content.insertAdjacentHTML('beforeend', text ? `<details class="source-reader-original-toggle"><summary>Xem trang gốc có hình ảnh</summary>${frame}</details>` : frame);
   } else if (!text) content.insertAdjacentHTML('beforeend','<p class="hint">Chưa có bản gốc hoặc văn bản để hiển thị. Tiến độ đọc tài liệu sẽ được cập nhật tự động.</p>');
   const generateFoot = body.querySelector('.modal-foot:has([data-action="generate-from-source"])');
   body.replaceChildren();
@@ -871,7 +877,12 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
           const updated = (doc.pages || []).find(p => Number(p.number) === Number(page.number));
           if (updated?.text && !content.querySelector('.source-reader-content')) {
             const article = document.createElement('article'); article.className = 'source-reader-content';
-            article.innerHTML = katexFragment(updated.text); content.querySelector('header')?.after(article);
+                        article.innerHTML = sourceTextHTML(updated.text);
+            if (unreviewed && (imageUrl || originalUrl)) {
+              const extracted = document.createElement('details'); extracted.className = 'source-reader-transcript';
+              extracted.innerHTML = '<summary>Văn bản OCR · chưa đối chiếu, có thể sai chữ và công thức</summary>';
+              extracted.append(article); content.append(extracted);
+            } else content.querySelector('header')?.after(article);
           }
         }
       }
@@ -879,7 +890,7 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
     document.addEventListener('source-read-finished', update);
     dialog.addEventListener('close', () => document.removeEventListener('source-read-finished', update), {once:true});
   }
-  if (quote) content.insertAdjacentHTML('afterbegin', '<blockquote class="matched-quote">' + katexFragment(quote) + '</blockquote>');
+  if (quote) content.insertAdjacentHTML('afterbegin', '<blockquote class="matched-quote">' + sourceTextHTML(quote) + '</blockquote>');
 }
 async function showSource(docId, page = 1, qid = null) {
   const e = current(), q = c.qget(qid || c.getSelected()), d = e.docs.find(d => d.id === (docId || q?.source?.docId)); if (!d) { c.showSource(docId, q?.id); return; } activeSourceDoc = d.id; activeSourcePage = Number(page); const pages = pagesOf(d), matchedPage = pages.find(p => p.number === activeSourcePage);

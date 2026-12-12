@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -28,7 +29,7 @@ class _Text(HTMLParser):
             return
         if tag == "math":
             delimiter = "$$" if dict(attrs).get("display") == "block" else "$"
-            self.math.append(delimiter)
+            self.math.append((delimiter, len(self.parts)))
             self.parts.append(delimiter)
         elif tag in {"sup", "sub"}:
             self.parts.append("^{" if tag == "sup" else "_{")
@@ -44,7 +45,13 @@ class _Text(HTMLParser):
         if self.hidden:
             return
         if tag == "math" and self.math:
-            self.parts.append(self.math.pop())
+            delimiter, start = self.math.pop()
+            content = "".join(self.parts[start + 1 :]).strip()
+            for opening, closing in (("$$", "$$"), ("$", "$"), (r"\(", r"\)"), (r"\[", r"\]")):
+                if content.startswith(opening) and content.endswith(closing):
+                    content = content[len(opening) : -len(closing)].strip()
+                    break
+            self.parts[start:] = [delimiter, content, delimiter]
         elif tag in {"sup", "sub"}:
             self.parts.append("}")
         elif tag in {"p", "div", "tr", "li", "h1", "h2", "h3", "table"}:
@@ -76,8 +83,12 @@ def marker_page(raw, number):
         if html:
             parser = _Text()
             parser.feed(html)
-            text = "".join(parser.parts).strip()
+            text = unicodedata.normalize("NFC", "".join(parser.parts).strip())
             if text:
+                if block.get("block_type") == "Equation" and not any(
+                    mark in text for mark in ("$", r"\(", r"\[")
+                ):
+                    text = "$$" + text + "$$"
                 blocks.append(
                     {"text": text, "bbox": block.get("bbox"), "type": block.get("block_type")}
                 )

@@ -378,3 +378,24 @@ def test_invalid_batch_does_not_create_job_or_copy(tmp_path):
         assert not jobs.root.exists()
 
     asyncio.run(check())
+
+
+def test_marker_preserves_explicit_equations_and_normalizes_vietnamese():
+    result = marker_page(
+        {
+            "children": [
+                {
+                    "block_type": "Page",
+                    "children": [
+                        {"block_type": "Text", "html": "<p>Gia\u0309i <math>$x^2$</math></p>"},
+                        {"block_type": "Equation", "html": "<p>45^{\\circ} + m360^{\\circ}</p>"},
+                    ],
+                }
+            ]
+        },
+        1,
+    )
+    assert "Giải $x^2$" in result["text"]
+    assert "$$x^2$$" not in result["text"]
+    assert "$$45^{\\circ} + m360^{\\circ}$$" in result["text"]
+    assert result["needsReview"] is True
