@@ -20,6 +20,9 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+from mach_backend.export_queue import ExportQueue
+from mach_backend.save_exports import save_export_payload
+
 import anyio
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -3226,79 +3229,34 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         async with export_slot:
             return await asyncio.to_thread(export_answer_key_file, payload, directory / "exports")
 
+    export_queue = ExportQueue(export_slot)
+
+    @app.get("/api/export-jobs/{job_id}")
+    async def export_job_status(job_id: str):
+        return export_queue.status(job_id)
+
+    @app.delete("/api/export-jobs/{job_id}")
+    async def cancel_export_job(job_id: str):
+        return export_queue.cancel(job_id)
+
     @app.post("/api/save-export")
     async def save_export(request: Request):
         payload = await request.json()
         if not isinstance(payload, dict):
             raise HTTPException(400, "Dữ liệu xuất không hợp lệ.")
-        kind = payload.get("type")
-        exam_payload = payload.get("exam")
-        export_payload = payload
-        is_draft_export: bool | None = None
-        draft_warnings: list[dict[str, Any]] = []
-        if kind in {"exam", "variant-pack"} and isinstance(exam_payload, dict):
-            async with export_slot:
-                preflight = await asyncio.to_thread(audit_export_preflight, exam_payload)
-            allow_draft = payload.get("allowDraft") is True
-            blocking_issues = [
-                w for w in (preflight.get("blockingIssues") or []) if isinstance(w, dict)
-            ]
-            stale_warnings = [
-                w
-                for w in (preflight.get("warnings") or [])
-                if isinstance(w, dict) and w.get("code") == "stale_quote_evidence"
-            ]
-            if not preflight.get("ready") and not allow_draft:
-                first_msg = (
-                    str(blocking_issues[0].get("message") or "").strip() if blocking_issues else ""
-                )
-                return JSONResponse(
-                    status_code=409,
-                    content={
-                        "code": "export_preflight_blocked",
-                        "error": first_msg
-                        or "Đề còn lỗi kiểm tra khổ in/đáp án. Xác nhận nếu vẫn muốn tải bản nháp.",
-                        "blockingIssues": blocking_issues,
-                        "warnings": list(preflight.get("warnings") or []),
-                        "requiresDraftConfirmation": True,
-                    },
-                )
-            is_draft_export = bool(
-                exam_payload.get("isDraft") is True
-                or exam_payload.get("saved") is False
-                or allow_draft
-                or not preflight.get("ready")
-                or stale_warnings
+
+        async def work(checkpoint):
+            return await save_export_payload(
+                payload,
+                directory,
+                str(request.base_url),
+                audit_export_preflight,
+                export_file,
+                _record_exam_export,
+                checkpoint,
             )
-            draft_warnings = [*blocking_issues, *stale_warnings]
-            export_payload = {
-                **payload,
-                "isDraft": is_draft_export,
-                "draftWarnings": draft_warnings,
-            }
-        async with export_slot:
-            result = await asyncio.to_thread(
-                export_file, export_payload, directory / "exports", str(request.base_url)
-            )
-        if kind in {"exam", "variant-pack"}:
-            _record_exam_export(
-                exam=exam_payload,
-                class_label=str(payload.get("classLabel") or payload.get("class_label") or ""),
-                audience="bundle"
-                if kind == "variant-pack"
-                else ("teacher" if payload.get("teacher") is True else "student"),
-                fmt="zip" if kind == "variant-pack" else str(payload.get("format") or "html"),
-                filename=str(result["filename"]),
-                download_url=str(result["url"]),
-                size_bytes=int(result.get("bytes", 0)),
-                is_draft_override=is_draft_export,
-            )
-            if isinstance(result, dict):
-                if is_draft_export is not None:
-                    result["isDraft"] = is_draft_export
-                if draft_warnings:
-                    result["preflightWarnings"] = draft_warnings
-        return result
+
+        return await export_queue.run(request.headers.get("X-Export-Request-ID"), work)
 
     register_latex_export_routes(app, store)
     register_moodle_export_routes(app, store)

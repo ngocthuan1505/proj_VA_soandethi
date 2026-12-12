@@ -117,7 +117,8 @@ export function workspaceHeaders(ctx=active){return ctx.id.startsWith('team:')?{
 function send(ctx,key,record,saved=Promise.resolve()){
  if(ctx.inflight.has(record))return ctx.inflight.get(record);
  const operation=ctx.remote.then(async()=>{
-  await saved;sameIdentity(ctx);
+  try { await saved; } catch (error) { throw Object.assign(error, { localSaveFailed: true }); }
+  sameIdentity(ctx);
   if(key==='state')record.base=ctx.revision;
   const response=await fetch('/api/kv',{method:'PUT',headers:{...workspaceHeaders(ctx),'Content-Type':'application/json',...(key==='state'?{'If-Match':String(record.base),'X-Workspace-Write':'state'}:{})},body:JSON.stringify({key,value:record.value})});
   let result;try{result=await response.json();}catch{throw Error('Máy chủ chưa trả kết quả lưu hợp lệ. Bản tạm vẫn được giữ.');}

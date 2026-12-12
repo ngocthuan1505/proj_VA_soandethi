@@ -1,3 +1,4 @@
+import { renderExplanationHTML } from './formatted-content.js';
 import { esc, clone, usesTable, linkedDataLabels, dataChartSVG } from './core.js';
 import { richTextHTML, mathParts } from './math-content.js';
 import { canonicalMathLatex } from './math-notation.js';
@@ -266,7 +267,7 @@ function renderTeacherAnswerForPrint(q) {
   const explRaw = String(q?.explanation || '').trim() ? q.explanation : documentPlain(q?.explanationDoc);
   const steps = Array.isArray(q?.solutionSteps) ? q.solutionSteps.map(s => String(s || '').replace(/^Bước\s*\d+\s*[:.)-]\s*/i, '').trim()).filter(Boolean) : [];
   const rubric = Array.isArray(q?.rubric) ? q.rubric : [];
-  return `<div class="print-teacher-box"><div class="print-teacher-ans"><b>${esc(ansText)}</b></div>${explRaw ? `<div class="print-teacher-expl">${renderMarkdownKatexHTML(explRaw)}</div>` : ''}${steps.length ? `<ol class="print-teacher-steps">${steps.map((s, idx) => `<li><b>Bước ${idx + 1}:</b> ${renderMarkdownKatexHTML(s)}</li>`).join('')}</ol>` : ''}${rubric.length ? `<table class="print-table print-rubric-table"><thead><tr><th>Nội dung chấm</th><th class="num">Điểm</th></tr></thead><tbody>${rubric.map(r => `<tr><td>${renderMarkdownKatexHTML(String(r?.text ?? r?.step ?? ''))}</td><td class="num">${esc(formatViPoints(r?.points ?? (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : null)) || String(r?.points ?? ''))}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+  return `<div class="print-teacher-box"><div class="print-teacher-ans"><b>${esc(ansText)}</b></div>${explRaw ? `<div class="print-teacher-expl">${renderExplanationHTML(explRaw)}</div>` : ''}${steps.length ? `<ol class="print-teacher-steps">${steps.map((s, idx) => `<li><b>Bước ${idx + 1}:</b> ${renderMarkdownKatexHTML(s)}</li>`).join('')}</ol>` : ''}${rubric.length ? `<table class="print-table print-rubric-table"><thead><tr><th>Nội dung chấm</th><th class="num">Điểm</th></tr></thead><tbody>${rubric.map(r => `<tr><td>${renderMarkdownKatexHTML(String(r?.text ?? r?.step ?? ''))}</td><td class="num">${esc(formatViPoints(r?.points ?? (r?.pointsQ4 != null ? Number(r.pointsQ4) / 4 : null)) || String(r?.points ?? ''))}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
 }
 
 function buildHeaderHTML(e, teacher) {
