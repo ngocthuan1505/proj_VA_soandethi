@@ -708,3 +708,11 @@ html body #app .notebook-source-list .notebook-source-open:is(:hover,:focus,:act
 @media (prefers-reduced-motion:reduce) { html body #app .notebook-source-list :is(.notebook-source-row,.notebook-notes-group > summary) { transition: none; } }.source-reader-transcript > summary { padding: 16px 24px; cursor: pointer; color: var(--ink-muted); border-top: 1px solid var(--border); }
 .source-reader-content { font-family: var(--font-paper); line-height: 1.65; }
 .source-reader-content sup, .source-reader-content sub { font-size: .75em; line-height: 0; }
+.source-reader-content > p { margin: 0 0 16px; }
+.source-reader-content > h3 { margin: 24px 0 12px; font: 600 19px/1.5 var(--font-paper); color: inherit; }
+.source-reader-content > :first-child { margin-top: 0; }
+.source-reader-content .source-equation { margin: 16px 0; }
+.source-reader-content .source-caption { font-size: 14px; color: var(--ink-muted); }
+.source-reader-content .source-table-scroll { overflow-x: auto; margin: 16px 0; }
+.source-reader-content table { border-collapse: collapse; width: 100%; }
+.source-reader-content td { padding: 8px 12px; border: 1px solid var(--border); vertical-align: top; }

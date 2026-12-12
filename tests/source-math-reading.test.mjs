@@ -14,3 +14,10 @@ test('Nguồn không chạy HTML từ OCR và thu khoảng trắng dư mà khôn
  const html=sourceTextHTML('<img src=x onerror=alert(1)>\n\n\n\nđinh bơi');
  assert.ok(!html.includes('<img'));assert.ok(html.includes('&lt;img'));assert.ok(!html.includes('<br><br><br>'));assert.ok(html.includes('đinh bơi'));
 });
+
+test('Trang nguồn giữ phân cấp tiêu đề, phương trình, bảng và bỏ khối OCR đã lỗi thời',async()=>{
+ const {sourcePageHTML}=await import('../math-content.js');
+ const blocks=[{type:'SectionHeader',text:'Đơn vị đo góc'},{type:'Equation',text:'45^\\circ + m360^\\circ'},{type:'Table',text:'A\tB\n1\t2'}];const page={blocks,text:blocks.map(b=>b.text).join('\n\n')};
+ const html=sourcePageHTML(page);assert.ok(html.includes('<h3>'));assert.ok(html.includes('katex-display'));assert.ok(html.includes('<table>'));assert.equal((html.match(/<td>/g)||[]).length,4);
+ const changed=sourcePageHTML({...page,text:'Bản giáo viên đã sửa'});assert.ok(!changed.includes('<table>'));assert.equal(changed,'Bản giáo viên đã sửa');
+});
