@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Giản lược mục Hình ảnh
+
+- Bỏ dòng mô tả nhỏ trong menu đa phương tiện. SVG hình ảnh trên toolbar và trong menu dùng khung rect bo góc rx=3, giữ nét currentColor; không đổi xử lý chèn ảnh.
+- node --check app.js/studio.js, git diff --check đạt; Chrome fixture mở menu vẫn có Hình ảnh và không có audio. Chưa chạy toàn bộ suite, chưa push.
+
+
 ### 13/12/2026 — Thu gọn menu đa phương tiện
 
 - Bỏ hai mục Audio nghe cho câu/đề khỏi mediaMenu; giữ Hình ảnh. Bỏ nét loa khỏi SVG trên nút toolbar và cập nhật title/aria-label thành Chèn hình ảnh. Không xóa tính năng audio hay dữ liệu đã gắn ở các luồng khác.
@@ -1277,6 +1283,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Giản lược mục Hình ảnh
+
+- Bỏ dòng mô tả nhỏ trong menu đa phương tiện. SVG hình ảnh trên toolbar và trong menu dùng khung rect bo góc rx=3, giữ nét currentColor; không đổi xử lý chèn ảnh.
+- node --check app.js/studio.js, git diff --check đạt; Chrome fixture mở menu vẫn có Hình ảnh và không có audio. Chưa chạy toàn bộ suite, chưa push.
+
 
 ### 13/12/2026 — Thu gọn menu đa phương tiện
 
