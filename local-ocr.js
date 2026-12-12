@@ -71,6 +71,7 @@ export function paintAutomaticRead(doc) {
     if (!label) { label = document.createElement('p'); label.dataset.sourceReadState = ''; label.className = 'notebook-source-read-state'; label.setAttribute('role','status'); row.append(label); }
     label.textContent = automaticReadLabel(doc.autoRead);
   });
+  document.querySelectorAll('[data-reader-progress]').forEach(el => { if (el.dataset.readerProgress === doc.id) el.textContent = automaticReadLabel(doc.autoRead); });
   if (!['queued','processing','paused'].includes(doc.autoRead?.status)) document.dispatchEvent?.(new CustomEvent('source-read-finished'));
 }
 export function applyAutomaticRead(doc, result) {
@@ -83,10 +84,10 @@ export function applyAutomaticRead(doc, result) {
 }
 export async function readSourceAutomatically({docId,getOwner,request,persist}) {
   const owner = getOwner(), initial = owner?.docs.find(d => d.id === docId);
-  const key = `${owner?.id}:${docId}:${initial?.fileId}`;
+  const key = `${owner?.id}:${docId}:${initial?.fileId || initial?.textbookId}`;
   if (!initial || automaticReads.has(key)) return;
   automaticReads.set(key,true);
-  const find = () => getOwner()?.docs.find(d => d.id === docId && d.fileId === initial.fileId);
+  const find = () => getOwner()?.docs.find(d => d.id === docId && d.fileId === initial.fileId && d.textbookId === initial.textbookId);
   let jobId = initial.autoRead?.jobId;
   const save = async () => { const e = getOwner(); if (e) { e.revision = (Number(e.revision)||0)+1; e.updated=Date.now(); await persist(); } };
   const fail = async error => {
@@ -119,7 +120,7 @@ export async function readSourceAutomatically({docId,getOwner,request,persist}) 
   };
   try {
     if (!jobId) {
-      const state = await request('/api/local-ocr',{fileId:initial.fileId,name:initial.name,batchSize:0});
+      const state = await request('/api/local-ocr',{fileId:initial.fileId,bookId:initial.textbookId,name:initial.name,batchSize:0});
       jobId = state.id;
       if (!find()) { automaticReads.delete(key); await request(`/api/local-ocr/${jobId}`,undefined,'DELETE'); return; }
       initial.autoRead = {...initial.autoRead,jobId}; await save();

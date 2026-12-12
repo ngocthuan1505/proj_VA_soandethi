@@ -21,41 +21,34 @@ test('OCR local: hủy/đọc tiếp, sửa và xác nhận mới cập nhật n
   const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
   await page.locator('[data-notebook-tab]').first().click();await page.locator('.notebook-source-open').first().click();
-  await page.locator('[data-action="local-ocr-source"]').click();
-  const host=page.locator('[data-local-ocr]');await host.waitFor();
-  const jobId=await host.getAttribute('data-local-ocr');
-  assert.equal((await page.request.post(base+`/api/local-ocr/${jobId}/confirm`,{headers:{Origin:base},data:{}})).status(),409);
-  await host.locator('[data-ocr-cancel]').click();
-  await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('Đã hủy'));
-  await writeFile(path.join(dir,'ocr-release'),'release');
-  await host.locator('[data-ocr-next]').click();
-  await host.locator('[data-ocr-text]:not([disabled])').waitFor();
-  await host.locator('img[data-ocr-original]').evaluate(img=>new Promise((resolve,reject)=>{if(img.complete){img.naturalWidth ? resolve() : reject(Error('Không tải được ảnh gốc'));}else{img.onload=resolve;img.onerror=reject;}}));
-  const textarea=host.locator('[data-ocr-text]');await textarea.fill('Câu 1. $2+3=5$. Đã đối chiếu đủ.');
-  // Một lượt polling phải không thay textarea hoặc nội dung đang gõ.
-  const handle=await textarea.elementHandle();
-  await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('Đã đọc xong'));
-  assert.equal(await handle.evaluate(el=>el===document.querySelector('[data-ocr-text]')),true);
-  assert.equal(await textarea.inputValue(),'Câu 1. $2+3=5$. Đã đối chiếu đủ.');
-  assert.equal(await host.locator('[data-ocr-confirm]').isDisabled(),true);
-  const before=(await(await page.request.get(base+'/api/kv?key=state')).json()).value;
-  assert.equal(before.exams.find(e=>e.id===exam.id).docs[0].pages[0].text,'');
-  await host.locator('[data-ocr-save]').click();
-  await host.locator('[data-ocr-confirm]:not([disabled])').waitFor();
-  for(const theme of ['light','dark'])for(const width of [1600,1280,1100,390]){
-   await page.setViewportSize({width,height:1000});
-   await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
-   const fits=await host.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1);
-   assert.ok(fits,`${theme} ${width}`);
-   assert.ok(await textarea.inputValue());
-   await host.evaluate(el=>el.scrollIntoView({block:'start'}));
-   if(process.env.MARKER_UI_CAPTURE){await mkdir(process.env.MARKER_UI_CAPTURE,{recursive:true});await page.screenshot({path:path.join(process.env.MARKER_UI_CAPTURE,`ocr-${theme}-${width}.png`)});}
-  }
-  await host.locator('[data-ocr-confirm]').click();
-  await page.locator('#source-text-form').waitFor();
+  assert.equal(await page.locator('[data-action="local-ocr-source"],[data-action="source-extract"],#textbook-ocr-run').count(),0);
+  await page.waitForFunction(()=>document.querySelector('[data-source-read-state]'));
   await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
-  const after=(await(await page.request.get(base+'/api/kv?key=state')).json()).value;
-  const doc=after.exams.find(e=>e.id===exam.id).docs[0];
+  const snapshot=async()=> (await(await page.request.get(base+'/api/kv?key=state')).json()).value;
+  const initial=await snapshot(),jobId=initial.exams.find(e=>e.id===exam.id).docs[0].autoRead.jobId;
+  assert.ok(jobId);
+  assert.equal((await page.request.post(base+`/api/local-ocr/${jobId}/confirm`,{headers:{Origin:base},data:{}})).status(),409);
+  assert.ok((await page.request.delete(base+`/api/local-ocr/${jobId}`,{headers:{Origin:base}})).ok());
+  await writeFile(path.join(dir,'ocr-release'),'release');
+  assert.ok((await page.request.post(base+`/api/local-ocr/${jobId}/retry`,{headers:{Origin:base},data:{batchSize:0,pageRange:''}})).ok());
+  await page.waitForFunction(()=>document.querySelector('[data-source-read-state]')?.textContent==='Đã đọc');
+  await page.keyboard.press('Escape');await page.locator('.notebook-source-open').first().click();
+  await page.locator('.source-reader-tools > summary').click();
+  const textarea=page.locator('#source-text-form textarea');
+  assert.ok(await textarea.inputValue());
+  const before=await snapshot();assert.equal(before.exams.find(e=>e.id===exam.id).docs[0].needsReview,true);
+  await textarea.fill('Câu 1. $2+3=5$. Đã đối chiếu đủ.');
+  const handle=await textarea.elementHandle();
+  await page.waitForTimeout(1100);
+  assert.equal(await handle.evaluate(el=>el===document.querySelector('#source-text-form textarea')),true);
+  assert.equal(await textarea.inputValue(),'Câu 1. $2+3=5$. Đã đối chiếu đủ.');
+  for(const width of [1600,1280,1100,390]){
+   await page.setViewportSize({width,height:1000});
+   assert.ok(await page.locator('.source-reader').evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1));
+  }
+  await page.locator('#source-text-form button[type="submit"]').click();
+  await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+  const after=await snapshot(),doc=after.exams.find(e=>e.id===exam.id).docs[0];
   assert.equal(doc.pages[0].text,'Câu 1. $2+3=5$. Đã đối chiếu đủ.');assert.equal(doc.needsReview,false);assert.equal(doc.version,2);
   await page.keyboard.press('Escape');assert.equal(await page.locator('#dialog[open]').count(),0);
   const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);
@@ -89,8 +82,9 @@ test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý
   assert.equal(await paper.evaluate(el=>el===document.querySelector('.paper')),true);
   for(const theme of ['light','dark'])for(const width of [1280,390]){
    await page.setViewportSize({width,height:1000});await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
    if (!(await row.isVisible())) await page.locator('[data-action="toggle-left"]:visible').first().click();
-   assert.equal(await row.isVisible(),true);
+   await row.waitFor({state:'visible'}); assert.equal(await row.isVisible(),true);
    const style=await row.evaluate(el=>getComputedStyle(el,'::after').animationName);assert.equal(style,'source-reading-border');
    if(process.env.MARKER_UI_CAPTURE){await mkdir(process.env.MARKER_UI_CAPTURE,{recursive:true});await page.screenshot({path:path.join(process.env.MARKER_UI_CAPTURE,`automatic-${theme}-${width}.png`)});}
   }
@@ -125,7 +119,7 @@ test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-row]')].some(el=>el.textContent.includes('broken.pdf')&&el.getAttribute('aria-busy')==='false'));
   const broken=page.locator('[data-source-row]').filter({hasText:'broken.pdf'});
   assert.ok(!(await broken.getAttribute('class')).includes('is-reading-source'));
-  await broken.locator('.notebook-source-open').click();await page.locator('#source-text-form').waitFor();
+  await broken.locator('.notebook-source-open').click();await page.locator('.source-reader-tools > summary').click();await page.locator('#source-text-form').waitFor();
   const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);assert.deepEqual(errors,[]);
  }finally{await browser?.close();await stop();}
 });
