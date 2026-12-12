@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Rà soát an toàn và tài nguyên OCR theo graph
+
+- Định vị bằng graph khớp HEAD đầu lượt; rà luồng import → tự đọc → LocalOcrJobs → pypdf/Marker subprocess → lưu SQLite → đối chiếu/citation. Chi tiết: docs/reports/RA_SOAT_OCR_2026-12-13.md.
+- Sửa chờ 429, retry polling tạm lỗi có giới hạn, giảm polling khi tab ẩn; merge kết quả từng phần giữ trang/bản giáo viên; gắn jobId vào state hiện tại. Backend chặn batch/range sai trước tạo file/job, tái dùng cache trước copy, offload decode, giảm truy vấn tiến độ và dùng set cho danh sách trang; validate cấu trúc Marker.
+- 58 test backend, 8 ca OCR frontend và 31 ca nguồn/icon/latency đạt qua các lượt; Ruff/ty/node --check/diff --check đạt. Test mới tái hiện dữ liệu worker hỏng, job đầu vào sai, cache không copy, kết quả từng phần, queue đầy và mạng tạm lỗi. Không tăng timeout hoặc bỏ assertion dữ liệu để cho qua.
+- Chưa chạy full suite hoặc OCR lại sách thật; không chứng minh độ chính xác/tốc độ Marker thực tế. Slot tài nguyên mỗi process, ảnh OCR chưa trích và state toàn sách còn lớn được ghi trong báo cáo; không thay schema/framework ngoài phạm vi. Chưa push.
+
+
 ### 13/12/2026 — Danh sách nguồn theo hàng như mẫu
 
 - Hướng: công cụ giáo viên, rõ ràng/điềm tĩnh, hồ sơ và giấy, nội dung đề là điểm chính, icon loại tệp + checkbox cùng cột. Bỏ khối card cho từng nguồn; hàng 36–40px, tên một dòng có title, icon trái, menu và checkbox phải. Ghi chú gom trong details có chọn nhóm; menu hiện khi hover/focus hoặc thiết bị chạm. Giữ theme hiện có.
@@ -1310,6 +1318,14 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Rà soát an toàn và tài nguyên OCR theo graph
+
+- Định vị bằng graph khớp HEAD đầu lượt; rà luồng import → tự đọc → LocalOcrJobs → pypdf/Marker subprocess → lưu SQLite → đối chiếu/citation. Chi tiết: docs/reports/RA_SOAT_OCR_2026-12-13.md.
+- Sửa chờ 429, retry polling tạm lỗi có giới hạn, giảm polling khi tab ẩn; merge kết quả từng phần giữ trang/bản giáo viên; gắn jobId vào state hiện tại. Backend chặn batch/range sai trước tạo file/job, tái dùng cache trước copy, offload decode, giảm truy vấn tiến độ và dùng set cho danh sách trang; validate cấu trúc Marker.
+- 58 test backend, 8 ca OCR frontend và 31 ca nguồn/icon/latency đạt qua các lượt; Ruff/ty/node --check/diff --check đạt. Test mới tái hiện dữ liệu worker hỏng, job đầu vào sai, cache không copy, kết quả từng phần, queue đầy và mạng tạm lỗi. Không tăng timeout hoặc bỏ assertion dữ liệu để cho qua.
+- Chưa chạy full suite hoặc OCR lại sách thật; không chứng minh độ chính xác/tốc độ Marker thực tế. Slot tài nguyên mỗi process, ảnh OCR chưa trích và state toàn sách còn lớn được ghi trong báo cáo; không thay schema/framework ngoài phạm vi. Chưa push.
+
 
 ### 13/12/2026 — Danh sách nguồn theo hàng như mẫu
 

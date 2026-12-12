@@ -36,3 +36,36 @@ test('SGK tự đọc toàn bộ và tự nối đợt tiếp, không tự duy�
   assert.equal(owner.docs[0].autoRead.status,'done');assert.equal(owner.docs[0].needsReview,true);
  }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;}
 });
+
+test('Kết quả đọc từng phần giữ trang cũ và bản đã giáo viên sửa',async()=>{
+ const {applyAutomaticRead}=await import('../local-ocr.js');
+ const doc={pages:[{number:1,text:'Bản giáo viên',teacherReviewed:true},{number:2,text:'Trang còn lại',needsReview:true}]};
+ applyAutomaticRead(doc,{pages:[{number:1,text:'OCR thay thế'}],totalPages:2,method:'marker_local'});
+ assert.deepEqual(doc.pages.map(p=>p.text),['Bản giáo viên','Trang còn lại']);
+});
+
+test('Hàng đợi đầy tự chờ thay vì làm thất bại nguồn',async()=>{
+ const previous=globalThis.document;globalThis.document={querySelectorAll:()=>[]};
+ const owner={id:'queued-exam',docs:[{id:'queued-doc',fileId:'queued-file',pages:[],autoRead:{status:'queued'}}]};let attempts=0;
+ try{
+  await readSourceAutomatically({docId:'queued-doc',getOwner:()=>owner,persist:async()=>{},request:async(path)=>{
+   if(path==='/api/local-ocr'){if(++attempts===1)throw Object.assign(Error('busy'),{status:429});return {id:'queued-job'};}
+   if(path.endsWith('/result'))return {pages:[{number:1,text:'Đã đọc',needsReview:true}],totalPages:1};
+   return {status:'done',percentRead:100};
+  }});
+  assert.equal(attempts,2);assert.equal(owner.docs[0].autoRead.status,'done');
+ }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;}
+});
+
+test('Mất kết nối tiến độ tạm thời không làm mất lượt đọc',async()=>{
+ const previous=globalThis.document;globalThis.document={querySelectorAll:()=>[]};
+ const owner={id:'retry-exam',docs:[{id:'retry-doc',fileId:'file',pages:[],autoRead:{status:'processing',jobId:'retry-job'}}]};let reads=0,finish;
+ const done=new Promise(resolve=>{finish=resolve;});
+ try{
+  await readSourceAutomatically({docId:'retry-doc',getOwner:()=>owner,persist:async()=>{setTimeout(finish,0);},request:async(path)=>{
+   if(path.endsWith('/result'))return {pages:[{number:1,text:'Đọc xong',needsReview:true}],totalPages:1};
+   if(++reads===1)throw Object.assign(Error('temporary'),{status:503});return {status:'done',percentRead:100};
+  }});
+  await done;assert.equal(reads,2);assert.equal(owner.docs[0].autoRead.status,'done');
+ }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;}
+});
