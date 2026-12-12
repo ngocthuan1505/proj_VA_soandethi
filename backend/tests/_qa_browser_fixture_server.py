@@ -674,6 +674,23 @@ def build_agent_call(state: FixtureState):
 
 
 def build_qa_app(mode: str, data_dir: Path) -> Any:
+    if os.environ.get("MACH_QA_LOCAL_OCR") == "1":
+        import mach_backend.local_ocr_jobs as local_ocr
+
+        async def fixture_marker_pages(source, numbers, workdir):
+            while not (data_dir / "ocr-release").exists():
+                await asyncio.sleep(0.05)
+            for number in numbers:
+                yield {
+                    "number": number,
+                    "text": "Câu 1. $2+3=5$",
+                    "needsReview": True,
+                    "needsOCR": False,
+                    "method": "marker_local",
+                    "blocks": [],
+                }
+
+        local_ocr.marker_pages = fixture_marker_pages
     state = FixtureState()
     agent_call = build_agent_call(state)
     if mode == "team":

@@ -79,3 +79,8 @@ API `/api/local-ocr` nhận fileId đã tải lên hoặc bookId trong danh mụ
 PDF có lớp chữ dùng đường nhanh trước; trang không đọc được dùng Marker. Giới hạn nguồn tải lên giữ 15 MB; sách trong danh mục dùng giới hạn riêng hiện có, tối đa 2.000 trang trong pipeline mới. OCR là bản chờ duyệt, không sửa đề hay tự gắn nguồn. Cần xác nhận từng trang trước khi API cho phép thêm nguồn.
 
 **Giới hạn đã quan sát:** CPU fast đọc được văn bản Việt nhưng có sai dấu và công thức tích phân trong PDF Vi tích phân 2B. Không coi `done` là xác nhận nội dung đúng. Chưa tích hợp/đo chế độ VLM/GPU, không cam kết độ chính xác hoặc thời gian cho toàn bộ SGK. Nhật ký worker nằm riêng trong thư mục dữ liệu lượt đọc, không trả lỗi thô hay đường dẫn máy chủ ra UI.
+
+
+Lối vào giao diện: **Nguồn → Thêm nguồn → tải ảnh/PDF scan → Đọc trên máy**. Với tài liệu hoặc SGK đã có, mở tài liệu rồi chọn **Đọc toàn bộ trên máy**. Chọn trang, đối chiếu bản gốc và bấm **Lưu và xác nhận trang**; xác nhận đủ mới bấm **Thêm vào nguồn của đề**. Trang đang xử lý vẫn có thể được xem/sửa khi đã đọc xong, nhưng chưa hỗ trợ thêm riêng một phần trang của lượt chưa hoàn tất. Bbox được giữ để dùng sau, viewer hiện tại trích dẫn theo trang/đoạn, chưa bổ sung highlight vùng.
+
+Bằng chứng kiểm thử và giới hạn chính xác của từng lượt được ghi trong `docs/context/THUC_HANH.md`. Không coi các lỗi hồi quy nền của xuất/chia mã đề đã được sửa nhờ tích hợp OCR.

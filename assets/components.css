@@ -530,3 +530,15 @@ html .workspace .main-footer .workflow-status .is-done small { color: var(--ok);
 html .mach .main-footer :is(.footer-legacy-meta,.studio-q-count,.studio-word-count),
 html .mach .main-footer .studio-page-controls > .footer-sep {display:none;}
 html[data-theme="dark"].ui-sua .workspace .main-footer {background:var(--bg-canvas);border-top-color:var(--line-soft);}
+
+
+/* Đối chiếu kết quả đọc local, dùng khung nguồn hiện có. */
+[data-local-ocr] progress { display: block; width: 100%; margin-block: 8px; }
+[data-local-ocr] [data-ocr-page] { width: 6rem; }
+[data-local-ocr] textarea { width: 100%; min-height: 360px; resize: vertical; }
+[data-local-ocr] .source-frame { width: 100%; }
+[data-local-ocr] iframe.source-frame { height: 360px; min-height: 360px; }
+[data-local-ocr] img.source-frame { height: auto; min-height: 0; object-position: top; }
+@media (max-width: 600px) {
+  [data-local-ocr] textarea, [data-local-ocr] iframe.source-frame { min-height: 260px; }
+}
