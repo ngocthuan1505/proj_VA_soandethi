@@ -124,6 +124,7 @@ def worker_environment():
 
 
 async def marker_pages(source, numbers, workdir, *, timeout=600):
+    source, workdir = Path(source).resolve(), Path(workdir).resolve()
     interpreter = os.environ.get("MACH_MARKER_PYTHON")
     if not interpreter:
         interpreter = sys.executable

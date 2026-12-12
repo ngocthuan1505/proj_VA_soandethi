@@ -81,6 +81,24 @@ PDF có lớp chữ dùng đường nhanh trước; trang không đọc được
 **Giới hạn đã quan sát:** CPU fast đọc được văn bản Việt nhưng có sai dấu và công thức tích phân trong PDF Vi tích phân 2B. Không coi `done` là xác nhận nội dung đúng. Chưa tích hợp/đo chế độ VLM/GPU, không cam kết độ chính xác hoặc thời gian cho toàn bộ SGK. Nhật ký worker nằm riêng trong thư mục dữ liệu lượt đọc, không trả lỗi thô hay đường dẫn máy chủ ra UI.
 
 
-Lối vào giao diện: **Nguồn → Thêm nguồn → tải ảnh/PDF scan → Đọc trên máy**. Với tài liệu hoặc SGK đã có, mở tài liệu rồi chọn **Đọc toàn bộ trên máy**. Chọn trang, đối chiếu bản gốc và bấm **Lưu và xác nhận trang**; xác nhận đủ mới bấm **Thêm vào nguồn của đề**. Trang đang xử lý vẫn có thể được xem/sửa khi đã đọc xong, nhưng chưa hỗ trợ thêm riêng một phần trang của lượt chưa hoàn tất. Bbox được giữ để dùng sau, viewer hiện tại trích dẫn theo trang/đoạn, chưa bổ sung highlight vùng.
+Lối vào giao diện: **Nguồn → Thêm nguồn → tải ảnh/PDF scan → Đọc trên máy**. Với tài liệu hoặc SGK đã có, mở tài liệu rồi chọn **Đọc trên máy · theo đợt**. Chọn trang, đối chiếu bản gốc và bấm **Lưu và xác nhận trang**; khi đợt đọc dừng, có thể **Thêm các trang đã đối chiếu vào nguồn**. Trang chưa duyệt không được gắn nguồn. Có thể xem/sửa trang đã đọc trong lúc các trang khác đang xử lý. Bbox được giữ để dùng sau, viewer hiện tại trích dẫn theo trang/đoạn, chưa bổ sung highlight vùng.
 
 Bằng chứng kiểm thử và giới hạn chính xác của từng lượt được ghi trong `docs/context/THUC_HANH.md`. Không coi các lỗi hồi quy nền của xuất/chia mã đề đã được sửa nhờ tích hợp OCR.
+
+
+## SGK dùng chung và đọc tài liệu theo đợt
+
+Thư viện chung chỉ nhận sách trong `assets/textbook-catalog.json`, lưu ở `.data/textbook-library` (đổi bằng `MACH_TEXTBOOK_LIBRARY_DIR`). Tài liệu tải lên và bản đối chiếu riêng vẫn nằm trong kho từng tài khoản, không được nhập vào thư viện chung. Khi chọn SGK, backend tái sử dụng chỉ mục; chọn chương lấy nội dung đầy đủ theo số trang PDF, không dùng vài đoạn mẫu thay cho cả chương. Các trang chưa đọc trong chương vẫn được đánh dấu thiếu. Bản OCR riêng đã duyệt của giáo viên được giữ riêng.
+
+Chuẩn bị trước từ gốc repo, trong môi trường Python backend:
+
+```powershell
+$env:PYTHONPATH = 'backend/src'
+backend/.venv/Scripts/python.exe -m mach_backend.prepare_textbooks --project .
+```
+
+Lệnh trên chỉ lấy lớp chữ có sẵn. Thêm `--ocr --batch-size 20` để đọc scan bằng Marker local; dùng `--book-id <id>` để giới hạn sách. Lần sau dùng lại cache. Có khóa hệ điều hành theo lượt để CLI/web không chạy trùng một job, tự nhả khi tiến trình chết. Vẫn tránh chạy nhiều tiến trình OCR đồng thời cho cùng thư viện để giữ ngân sách CPU/RAM. Chưa kiểm chứng vận hành nhiều tiến trình web cùng chạy worker.
+
+Quản trị viên có thể POST `/api/textbook-library/prepare` với `bookIds`, `ocr`, `batchSize`; GET `/api/textbook-library` xem trạng thái. Các route `/api/textbook-library/ocr` giống OCR riêng nhưng chỉ quản trị viên được đọc, sửa, hủy và xác nhận; không nhận fileId riêng. Chuẩn bị theo đợt sẽ tiếp tục các trang khác khi có trang lỗi, trả trạng thái partial và giữ bản cần đối chiếu; currentBookId/currentJobId cho biết sách đang đọc. OCR chung vẫn phải được quản trị viên đối chiếu từng trang rồi xác nhận một lần trước khi chia sẻ cho giáo viên. Không tự duyệt toàn bộ bằng máy. Chưa có màn quản lý chuẩn bị cả thư viện riêng; có CLI và API, duyệt từng sách qua màn nguồn của quản trị viên.
+
+Tài liệu cá nhân: UI khởi đầu 10 trang/đợt, có ô khoảng trang (ví dụ `21-25`) và số trang mỗi đợt (1–100). Để trống khoảng trang để đọc tiếp trang chưa có kết quả; kết quả cũ và bản sửa đã duyệt được giữ. Trạng thái trả `percentRead`, `pagesReady`, `totalPages`, `batchPages`, `reviewedPages`; phần trăm biểu thị trang đã có văn bản, không biểu thị độ chính xác hay tỷ lệ đã duyệt. Lượt có thể `paused` sau mỗi đợt, kể cả chưa đọc hết tài liệu. `/confirm` nhận `pageNumbers` đã duyệt để thêm một phần nguồn; không có danh sách thì vẫn yêu cầu duyệt toàn bộ như API cũ. Việc đọc tiếp không tự thêm trang mới vào nguồn của đề.

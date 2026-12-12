@@ -542,3 +542,8 @@ html[data-theme="dark"].ui-sua .workspace .main-footer {background:var(--bg-canv
 @media (max-width: 600px) {
   [data-local-ocr] textarea, [data-local-ocr] iframe.source-frame { min-height: 260px; }
 }
+
+[data-ocr-batches] { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+[data-ocr-batches] label { flex: 1 1 200px; min-width: 0; }
+[data-ocr-batches] input { width: 100%; }
+[data-ocr-batches] .hint { flex-basis: 100%; margin: 0; }

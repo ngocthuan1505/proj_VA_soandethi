@@ -39,22 +39,39 @@ export function mountTextbookChapters(context, doc, root) {
       status.textContent='Đã chọn tối đa 15 trang thiếu. Kiểm tra phạm vi rồi bấm OCR bằng AI để xác nhận đọc.';
     };
   };
-  box.querySelector('button').onclick = () => {
+  box.querySelector('button').onclick = async () => {
     const status = box.querySelector('[role=status]');
+    const button = box.querySelector('button');
+    if (button.disabled) return;
+    button.disabled = true;
+    const choices = [...box.querySelectorAll('input[type=checkbox]')];
+    choices.forEach(input => { input.disabled = true; });
+    const version = doc.version;
     try {
       const titles = [...box.querySelectorAll('input:checked')].map(el => el.value);
       const pages = chapterPages(doc, titles);
+      status.textContent = 'Đang lấy nội dung chương đã lưu ở backend…';
+      const cached = context.loadChapters ? await context.loadChapters(doc.textbookId, titles) : null;
       context.change('Chọn chương SGK', exam => {
         const target = exam.docs.find(item => item.id === doc.id);
-        if (!target) throw Error('Nguồn không còn trong đề.');
+        if (!target || target.version !== version) throw Error('Nguồn đã thay đổi. Mở lại sách trước khi chọn chương.');
+        if (cached) {
+          const incoming = new Set(cached.pages.map(p => p.number));
+          const own = new Set((target.pages || []).filter(p => p.method === 'manual' || p.teacherReviewed).map(p => p.number));
+          target.pages = [...(target.pages || []).filter(p => !incoming.has(p.number) || own.has(p.number)), ...cached.pages.filter(p => !own.has(p.number))].sort((a,b)=>a.number-b.number);
+          target.text = target.pages.map(p => p.text || '').join('\n\n');
+          target.chapters = cached.chapters;
+          target.sharedLibrary = cached.sharedLibrary;
+        }
         target.selectedChapters = titles;
-        target.selectedPages = pages;
+        target.selectedPages = cached?.selectedPages || pages;
         exam.assistantSourcePages ??= {};
-        exam.assistantSourcePages[doc.id] = pages;
+        exam.assistantSourcePages[doc.id] = target.selectedPages;
         exam.assistantSources = [...new Set([...(exam.assistantSources || []), doc.id])];
       }, {renderPage: 'none', sourceSelectionOnly: true});
       showReadiness(titles);
     } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; choices.forEach(input => { input.disabled = false; }); }
   };
   try { showReadiness(doc.selectedChapters || []); } catch(error) { box.querySelector('[role=status]').textContent=error.message; }
 }

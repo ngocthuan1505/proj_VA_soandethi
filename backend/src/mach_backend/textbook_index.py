@@ -554,6 +554,37 @@ def update_textbook_pages_from_ocr(
             )
             updated_nums.append(num)
 
+        # Kéo dài phạm vi chương qua cả trang chưa đọc, tránh coi chương mới đọc một phần là đủ.
+        chapter_context = ""
+        lesson_context = ""
+        for row in db.execute(
+            "SELECT page_number,text,chapter,lesson FROM textbook_pages WHERE book_id=? "
+            "ORDER BY page_number",
+            (book_id,),
+        ).fetchall():
+            next_chapter, next_lesson = _detect_headings(
+                row["text"], chapter_context, lesson_context
+            )
+            if next_chapter != chapter_context and not _LESSON_RE.search(row["text"] or ""):
+                next_lesson = ""
+            chapter_context, lesson_context = next_chapter, next_lesson
+            if row["chapter"] == chapter_context and row["lesson"] == lesson_context:
+                continue
+            db.execute(
+                "UPDATE textbook_pages SET chapter=?,lesson=? WHERE book_id=? AND page_number=?",
+                (chapter_context, lesson_context, book_id, row["page_number"]),
+            )
+            db.execute(
+                "UPDATE textbook_chunks SET chapter=?,lesson=? WHERE book_id=? AND page_start=?",
+                (chapter_context, lesson_context, book_id, row["page_number"]),
+            )
+            db.execute(
+                "UPDATE textbook_chunks_fts SET chapter=?,lesson=? WHERE book_id=? AND "
+                "chunk_id IN (SELECT chunk_id FROM textbook_chunks WHERE book_id=? AND "
+                "page_start=?)",
+                (chapter_context, lesson_context, book_id, book_id, row["page_number"]),
+            )
+
         all_pages = [
             dict(r)
             for r in db.execute(
