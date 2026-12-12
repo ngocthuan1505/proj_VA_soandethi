@@ -1,3 +1,4 @@
+import { runExportRequest } from './export-request.js';
 import { menuIcon } from './menu-icons.js';
 import { mountTextbookChapters } from './textbook-chapters.js';
 import { openQuestionCheck } from './question-check.js';
@@ -78,8 +79,8 @@ function renderPreflightIssueItemHTML(item, examSnapshot, fallbackMsg = 'Cần r
   const actionsHtml = actionsList ? `<span class="preflight-issue-actions">${actionsList}</span>` : '';
   return `<li>${copyHtml}${actionsHtml}</li>`;
 }
-async function api(path, data, signal) {
-  const response = await fetch(path, { signal, headers: { ...db.workspaceHeaders(), ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(data === undefined ? {} : { method: 'POST', body: JSON.stringify(data) }) });
+async function api(path, data, signal, extraHeaders = {}) {
+  const response = await fetch(path, { signal, headers: { ...db.workspaceHeaders(), ...extraHeaders, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(data === undefined ? {} : { method: 'POST', body: JSON.stringify(data) }) });
   let result = {};
   try { result = await response.json(); } catch { }
   if (!response.ok) {
@@ -1231,9 +1232,12 @@ async function exportExtended(node) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+let exportRequestBusy = false;
 async function exportFile(node, batch = false) {
+  if (exportRequestBusy) { c.toast('Một lượt xuất đang chạy. Chờ hoàn tất hoặc hủy lượt đó.'); return; }
   if (!flushEditor()) throw Error('Gõ xong chữ đang nhập rồi thử lại.');
   if (node?.dataset?.exportBusy === '1') return;
+  exportRequestBusy = true;
   if (node?.dataset) node.dataset.exportBusy = '1';
   try {
     const exam = clone(current()), format = node.dataset.format;
@@ -1264,14 +1268,14 @@ async function exportFile(node, batch = false) {
       return;
     }
     const variant = code ? { ...settings, offset: Number(code) } : null;
-    c.modal('Đang xuất tệp', `<div class="busy" ><span class="spinner"></span><span role="status">Đang tạo ${format.toUpperCase()} từ đề hiện tại…</span></div> `);
+    c.modal('Đang xuất tệp', `<div class="busy" ><span class="spinner"></span><span role="status">Đang gửi yêu cầu xuất ${format.toUpperCase()}…</span><button type="button" data-cancel-export>Hủy xuất</button></div> `);
     const pendingExport = document.querySelector('#dialog .busy');
     try {
       const allowDraft = confirmed ? { allowDraft: true } : {};
       const role = teacher ? 'teacher' : 'student';
-      const result = await api('/api/save-export', isBatch
+      const result = await runExportRequest(isBatch
         ? { type: 'variant-pack', exam, format, headerConfig, ...settings, ...(classLabel ? { classLabel } : {}), ...allowDraft }
-        : { type: 'exam', exam, format, teacher, headerConfig, ...(variant ? { variant } : {}), ...(classLabel ? { classLabel } : {}), ...allowDraft });
+        : { type: 'exam', exam, format, teacher, headerConfig, ...(variant ? { variant } : {}), ...(classLabel ? { classLabel } : {}), ...allowDraft }, { send: (payload, headers) => api('/api/save-export', payload, undefined, headers), headers: db.workspaceHeaders(), host: pendingExport });
       let roleAudit = null;
       if (!isBatch && format === 'html') {
         roleAudit = await verifySavedExportRole(result, exam, { role, kind: 'exam' });
@@ -1296,6 +1300,11 @@ async function exportFile(node, batch = false) {
         : '';
       c.modal('Tệp đã lưu tại máy', `<div class="alert success" > ${esc(result.filename)} <br>${formatFriendlyFileSize(result.bytes)} · ${esc(formatReadyLabel)}</div>${roleAuditNote} <a class="saved-export-link" href="${esc(result.url)}" target="_blank" rel="noopener" ${format === 'docx' ? 'download' : ''}>Mở / tải tệp vừa xuất</a>${note('Bản xuất: ' + esc(exam.title) + (variant ? ' · Mã đề ' + (101 + variant.offset) : '') + ' · bản ' + exam.revision)}${extraNote ? note(extraNote) : ''}${foot(btn('export', 'Xuất bản khác'))} `);
     } catch (error) {
+      if (error?.code === 'export_cancelled') {
+        if (pendingExport?.isConnected && $('#dialog')?.open) c.modal('Đã hủy xuất tệp', `<p>Nội dung đề được giữ nguyên.</p>${foot(btn('export', 'Quay lại phần xuất'))}`);
+        else c.toast('Đã hủy xuất tệp.');
+        return;
+      }
       if (error?.status === 409 && (error?.data?.requiresDraftConfirmation === true || Array.isArray(error?.data?.blockingIssues) || Array.isArray(error?.data?.preflight?.blockingIssues))) {
         const serverReport = error.data.preflight || null;
         if (serverReport) latestExportPreflight = { examId: exam.id, revision: exam.revision, report: serverReport };
@@ -1310,6 +1319,7 @@ async function exportFile(node, batch = false) {
       c.modal('Chưa xuất được tệp', `<p class="alert" role = "alert" > ${esc(cleanErr)}</p> ${note('Nội dung đề được giữ nguyên. Sửa nội dung được báo lỗi hoặc chọn định dạng khác rồi thử lại.')}${foot(btn('export', 'Quay lại phần xuất', 'primary'))} `);
     }
   } finally {
+    exportRequestBusy = false;
     if (node?.isConnected && node?.dataset) delete node.dataset.exportBusy;
   }
 }

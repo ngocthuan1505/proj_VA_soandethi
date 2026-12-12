@@ -1,5 +1,16 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 12/12/2026 — Tiếp tục ưu tiên 5–8: hoàn tất luồng xuất chính và kiểm chứng
+
+- Tiếp quản HEAD 11f746b, cây làm việc sạch; không làm lại các phần formatted-content.js, save-status.js, save_exports.py đã được đưa vào commit đó. Graph hiện có dựng từ f51ad27 dùng định vị, đối chiếu mã nguồn thực tế trước sửa.
+- Mục 5: bộ định dạng Markdown/KaTeX đã tách khỏi reference.js, giữ re-export tương thích; bản in giáo viên dùng cùng cách ngắt đoạn giải thích. Kiểm Chrome lời giải cực trị giữ A(0,0), đủ bước và nguyên dữ liệu lưu; kiểm in/Ctrl+P không lộ đáp án học sinh đạt.
+- Mục 6: thông báo phân biệt lỗi ghi bản tạm, đăng nhập/quyền, dung lượng 413, giới hạn 429 và lỗi máy chủ; thử lại dùng hàng chờ sẵn có, không ghi đè xung đột. Sửa nhãn khi lỗi ghi máy, không báo đã lưu tạm; nút giải quyết xung đột không xuất hiện nhầm khi chỉ lỗi ghi máy.
+- Mục 7: nối giao diện Xuất đề chính với hàng đợi /api/save-export: mã lượt duy nhất, polling pha/thời gian thực, nút hủy, chặn bấm xuất khác trong lúc còn xử lý. Backend giới hạn 8 lượt hoạt động, giữ tối đa 64 trạng thái, từ chối ID trùng và cách ly theo app tài khoản. Hủy khi chờ không chạy exporter; hủy đang chạy đợi pha hiện tại kết thúc rồi bỏ kết quả, không ghi lịch sử. Giữ semaphore cho tới khi worker dừng. Không thể ngắt cưỡng bức thread đang dựng tệp; tệp đã dựng có thể còn trong thư mục exports, không cung cấp link/lịch sử của lượt đã hủy. Không xóa tệp người dùng.
+- Mục 8: chỉ tách trách nhiệm các luồng liên quan (định dạng, lý do lỗi lưu, điều phối yêu cầu xuất, hàng đợi và nghiệp vụ xuất). Giữ API POST cũ và xác nhận bản nháp 409; chưa tách toàn bộ app.js/mvp.js/local_workspace.py, chưa đưa tất cả màn xuất chuyên dụng (Variant Studio/LaTeX/Moodle/OMR) sang giao diện tiến độ/hủy mới. Không coi bốn mục là tái cấu trúc toàn hệ thống đã hoàn tất.
+- Kiểm chứng lượt này: 78 pytest đạt (local_workspace, export_queue, export_preflight, export_headers, wave8_variant_export_fidelity); 14 JS đạt (4 explanation-format, 2 print-paper, 5 wave14-frontend-export-ux, 3 export-request). ty src, Ruff check/format 5 file Python thay đổi, node --check và check-team đạt. Fixture ASGI trực tiếp được bổ sung headers rỗng đúng hợp đồng Request, giữ assertion vòng lặp không bị chặn.
+- Lượt browser đầu trong môi trường quyền hạn chế đã lỗi/treo và được dừng, không tính là đạt; chạy lại riêng có quyền Chrome và tuần tự đã đạt các số trên. Không tăng timeout hay bỏ assertion. Chưa chạy lại toàn bộ pytest/npm test trong lượt này; chưa đo AI thật hay benchmark hiệu năng thực tế. Không push.
+
+
 ### 12/12/2026 — Hoàn tất định dạng giải thích đáp án và tọa độ A(0,0)
 
 - Đối chiếu graph.json/GRAPH_REPORT.md dựng từ d8035cd với mã hiện tại: sửa ban đầu đã có nhưng chỉ áp dụng ngắt đoạn ở hộp giải thích chính. Hoàn tất cùng cách ngắt ý ở bản xem trước, barem và hai cột lời giải/giải độc lập; công thức, mã và dấu thập phân được bảo vệ trước khi tách đoạn.

@@ -43,7 +43,9 @@ def test_save_export_preflight_does_not_block_event_loop(tmp_path, monkeypatch):
                 "body": json.dumps({"type": "exam", "exam": {"title": "Đề"}}).encode(),
             }
 
-        request = Request({"type": "http", "method": "POST", "path": "/api/save-export"}, receive)
+        request = Request(
+            {"type": "http", "method": "POST", "path": "/api/save-export", "headers": []}, receive
+        )
         task = asyncio.create_task(endpoint(request))
         try:
             assert await asyncio.to_thread(entered.wait, 1)
