@@ -405,7 +405,7 @@ export async function initMVP(context) { c = context; c.openSourceViewer = (docI
 export function mountMVP(context) {
   queueMicrotask(() => {
     for (const owner of context.getState?.()?.exams || []) for (const doc of owner.docs || []) {
-      if ((doc.fileId || doc.textbookId) && ['pdf','image'].includes(doc.kind) && (['queued','processing','paused'].includes(doc.autoRead?.status) || (!doc.autoRead && (!doc.pages?.length || doc.pages.some(p => p.needsOCR || !String(p.text || '').trim()))))) {
+      if (doc.fileId && !doc.textbookId && ['pdf','image'].includes(doc.kind) && (['queued','processing','paused'].includes(doc.autoRead?.status) || (!doc.autoRead && (!doc.pages?.length || doc.pages.some(p => p.needsOCR || !String(p.text || '').trim()))))) {
         doc.autoRead ??= {status:'queued',percentRead:0};
         readSourceAutomatically({docId:doc.id,getOwner:()=>context.getState().exams.find(e=>e.id===owner.id),request:sourceReadRequest,persist:()=>context.persist()});
       }
@@ -547,7 +547,7 @@ function showTextbookCatalog() {
             if (current().id !== targetExamId) throw Error('Đề đang mở đã đổi. Chưa thêm sách.');
             const chunks = Array.isArray(payload.chunks) ? payload.chunks : [];
             const pages = chunks.map(ch => ({ number: ch.page, text: ch.text || '', location: ch.location || `Trang ${ch.page}`, chunkId: ch.chunkId || '', chapter: ch.chapter || '', lesson: ch.lesson || '', formulaCount: Number(ch.formulaCount) || 0 }));
-            const doc = { id: uid(), name: `${payload.title} · Toàn bộ (${payload.totalPages} trang)`, kind: 'pdf', sourceType: 'textbook', sharedLibrary: !!payload.sharedLibrary, textbookId: book.id, fullBookIndexed: true, totalPages: Number(payload.totalPages) || 0, textPages: Number(payload.textPages) || 0, chunkCount: Number(payload.chunkCount) || 0, formulaChunkCount: Number(payload.formulaChunkCount) || 0, chapters: Array.isArray(payload.chapters) ? payload.chapters : [], ocrPageNumbers: Array.isArray(payload.ocrPageNumbers) ? payload.ocrPageNumbers : [], sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(p => p.text).filter(Boolean).join('\n\n'), sample: false, version: 1 };
+            const doc = { id: uid(), name: `${payload.title} · Toàn bộ (${payload.totalPages} trang)`, kind: 'pdf', sourceType: 'textbook', sharedLibrary: !!payload.sharedLibrary, libraryReady: !!payload.libraryReady, autoRead: {status: payload.libraryReady ? 'done' : 'library-pending',percentRead: payload.libraryReady ? 100 : 0}, textbookId: book.id, fullBookIndexed: true, totalPages: Number(payload.totalPages) || 0, textPages: Number(payload.textPages) || 0, chunkCount: Number(payload.chunkCount) || 0, formulaChunkCount: Number(payload.formulaChunkCount) || 0, chapters: Array.isArray(payload.chapters) ? payload.chapters : [], ocrPageNumbers: Array.isArray(payload.ocrPageNumbers) ? payload.ocrPageNumbers : [], sourceUrl: payload.fileUrl, contentType: 'application/pdf', pages, text: pages.map(p => p.text).filter(Boolean).join('\n\n'), sample: false, version: 1 };
             c.change('Thêm toàn bộ sách ' + payload.title, e => { e.docs.push(doc); });
             await showSource(doc.id, pages[0]?.number || 1);
             continue;
@@ -893,7 +893,23 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   if (quote) content.insertAdjacentHTML('afterbegin', '<blockquote class="matched-quote">' + sourceTextHTML(quote) + '</blockquote>');
 }
 async function showSource(docId, page = 1, qid = null) {
-  const e = current(), q = c.qget(qid || c.getSelected()), d = e.docs.find(d => d.id === (docId || q?.source?.docId)); if (!d) { c.showSource(docId, q?.id); return; } activeSourceDoc = d.id; activeSourcePage = Number(page); const pages = pagesOf(d), matchedPage = pages.find(p => p.number === activeSourcePage);
+  const e = current(), q = c.qget(qid || c.getSelected()), d = e.docs.find(d => d.id === (docId || q?.source?.docId)); if (!d) { c.showSource(docId, q?.id); return; } activeSourceDoc = d.id; activeSourcePage = Number(page);
+  if (d.textbookId) {
+    const ownerId = e.id;
+    try {
+      const cached = await api('/api/notebook/textbook/' + encodeURIComponent(d.textbookId) + '/pages/' + activeSourcePage);
+      if (current().id !== ownerId || activeSourceDoc !== d.id || activeSourcePage !== Number(page) || !current().docs.some(doc=>doc.id===d.id)) return;
+      const found = cached.pages?.find(item=>item.number===activeSourcePage);
+      d.libraryReady = !!cached.libraryReady; d.totalPages = cached.totalPages || d.totalPages;
+      d.autoRead = {status: cached.readComplete ? 'done' : 'library-pending',percentRead: d.totalPages ? Math.round(100 * (cached.readPages || 0) / d.totalPages) : 0};
+      if (found) {
+        const map = new Map((d.pages || []).map(item=>[item.number,item])); map.set(found.number,found);
+        d.pages = d.fullBookIndexed ? Array.from({length:d.totalPages},(_,i)=>map.get(i+1)||{number:i+1,text:''}) : [...map.values()].sort((a,b)=>a.number-b.number);
+      }
+      paintAutomaticRead(d);
+    } catch(error) { c.toast(error.message || 'Chưa lấy được nội dung SGK từ backend.'); }
+  }
+  const pages = pagesOf(d), matchedPage = pages.find(p => p.number === activeSourcePage);
   if (!matchedPage && (pages.length || activeSourcePage !== 1)) {
     c.modal(esc(d.name), `<p class="alert" role="alert">Trang ${esc(activeSourcePage)} không còn trong tài liệu. Hãy đối chiếu tệp nguồn và xác định lại trang của câu.</p>${pages.length ? foot(btn('open-source', 'Mở tài liệu từ đầu', '', 'data-doc="' + esc(d.id) + '"')) : ''}`);
     return;
@@ -1914,8 +1930,8 @@ export async function handleMVPAction(action, node) {
     case 'confirm-remove-doc': { const id = prepared.docId; c.change('Gỡ tài liệu khỏi đề', e => { e.docs = e.docs.filter(d => d.id !== id); e.questions.filter(q => q.source?.docId === id).forEach(q => { touch(q); check(e, q); }); }); $('#dialog').close(); return true; }
     case 'import-doc': showImport(); return true;
     case 'open-textbook-catalog': showTextbookCatalog(); return true;
-    case 'source': { const explicitId = node.dataset.id; const q = explicitId === '' ? null : c.qget(explicitId || c.getSelected()); const targetDocId = node.dataset.doc || q?.source?.docId; const targetDoc = (current()?.docs || []).find(d => d.id === targetDocId); const sameDocQuestion = Boolean(q && (!node.dataset.doc || q?.source?.docId === targetDocId)); const firstPage = pagesOf(targetDoc)[0]?.number || 1; const page = Number(node.dataset.page) || (sameDocQuestion ? q?.source?.page : 0) || firstPage; await showSource(targetDocId, page, sameDocQuestion ? q?.id : ''); return true; }
-    case 'open-source': { const targetDoc = (current()?.docs || []).find(d => d.id === node.dataset.doc); await showSource(node.dataset.doc, pagesOf(targetDoc)[0]?.number || 1, ''); return true; }
+    case 'source': { const explicitId = node.dataset.id; const q = explicitId === '' ? null : c.qget(explicitId || c.getSelected()); const targetDocId = node.dataset.doc || q?.source?.docId; const targetDoc = (current()?.docs || []).find(d => d.id === targetDocId); const sameDocQuestion = Boolean(q && (!node.dataset.doc || q?.source?.docId === targetDocId)); const firstPage = targetDoc?.fullBookIndexed ? 1 : pagesOf(targetDoc)[0]?.number || 1; const page = Number(node.dataset.page) || (sameDocQuestion ? q?.source?.page : 0) || firstPage; await showSource(targetDocId, page, sameDocQuestion ? q?.id : ''); return true; }
+    case 'open-source': { const targetDoc = (current()?.docs || []).find(d => d.id === node.dataset.doc); await showSource(node.dataset.doc, targetDoc?.fullBookIndexed ? 1 : pagesOf(targetDoc)[0]?.number || 1, ''); return true; }
     case 'generate-from-source': {
       const doc = current().docs.find(item => item.id === node.dataset.doc);
       if (!doc || !pagesOf(doc).some(p => p.text?.trim())) throw Error('Tài liệu chưa có văn bản để soạn đề.');
