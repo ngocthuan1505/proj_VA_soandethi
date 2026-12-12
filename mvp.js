@@ -842,14 +842,6 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   const dialog = $('#dialog'), body = dialog?.querySelector('.modal-body');
   if (!body) return;
   const controls = body.querySelector('.source-controls');
-  body.querySelectorAll('[data-action="local-ocr-source"],[data-action="source-extract"],#textbook-ocr-run,#textbook-ocr-range').forEach(el => el.remove());
-  const indexPanel = body.querySelector('#textbook-index-panel');
-  if (indexPanel) {
-    indexPanel.querySelectorAll(':scope > p.hint').forEach(el => el.remove());
-    if (!doc.chunkCount) { const results = indexPanel.querySelector('#textbook-chunk-results'); if (results) results.textContent = 'Các đoạn trích sẽ có sau khi tài liệu được đọc và đối chiếu.'; }
-  }
-  const tools = document.createElement('details'); tools.className = 'source-reader-tools';
-  tools.innerHTML = '<summary>Chọn chương và chỉnh sửa nguồn</summary>';
   const navigation = document.createElement('div'); navigation.className = 'source-reader-navigation';
   if (controls) {
     for (const node of [...controls.children]) {
@@ -864,24 +856,30 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   if (imageUrl || originalUrl) {
     const frame = imageUrl ? `<img class="source-reader-original" src="${esc(imageUrl)}" alt="Trang gốc ${Number(page.number) || 1}">` : `<iframe class="source-reader-original" title="Tài liệu gốc" src="${esc(originalUrl.split('#')[0] + '#page=' + (Number(page.number) || 1))}"></iframe>`;
     content.insertAdjacentHTML('beforeend', text ? `<details class="source-reader-original-toggle"><summary>Xem trang gốc có hình ảnh</summary>${frame}</details>` : frame);
-  } else if (!text) content.insertAdjacentHTML('beforeend','<p class="hint">Chưa có bản gốc hoặc văn bản để hiển thị. Mở phần công cụ bên dưới để đọc lại tài liệu.</p>');
+  } else if (!text) content.insertAdjacentHTML('beforeend','<p class="hint">Chưa có bản gốc hoặc văn bản để hiển thị. Tiến độ đọc tài liệu sẽ được cập nhật tự động.</p>');
   const generateFoot = body.querySelector('.modal-foot:has([data-action="generate-from-source"])');
-  for (const child of [...body.children]) tools.append(child);
+  body.replaceChildren();
   const progress = document.createElement('p'); progress.dataset.readerProgress = doc.id; progress.setAttribute('role','status'); progress.className = 'hint'; progress.textContent = doc.autoRead?.status === 'done' ? 'Đã đọc toàn bộ tài liệu' : doc.autoRead?.error || (doc.autoRead ? 'Đang đọc tài liệu · ' + (doc.autoRead.percentRead || 0) + '%' : '');
-  body.append(navigation, progress, content, tools);
+  body.append(navigation, progress, content);
   if (generateFoot) body.append(generateFoot);
   if (doc.autoRead && ['queued','processing','paused'].includes(doc.autoRead.status)) {
     const update = () => {
       if (!body.isConnected) { document.removeEventListener('source-read-finished', update); return; }
       if (doc.autoRead.status === 'done') {
         document.removeEventListener('source-read-finished', update);
-        if (dialog.open && !tools.open) showSource(doc.id, page.number, '');
+        if (dialog.open && content.isConnected) {
+          const updated = (doc.pages || []).find(p => Number(p.number) === Number(page.number));
+          if (updated?.text && !content.querySelector('.source-reader-content')) {
+            const article = document.createElement('article'); article.className = 'source-reader-content';
+            article.innerHTML = katexFragment(updated.text); content.querySelector('header')?.after(article);
+          }
+        }
       }
     };
     document.addEventListener('source-read-finished', update);
     dialog.addEventListener('close', () => document.removeEventListener('source-read-finished', update), {once:true});
   }
-  if (quote) { const details = tools.querySelector('.matched-quote'); if (details) { tools.open = true; } }
+  if (quote) content.insertAdjacentHTML('afterbegin', '<blockquote class="matched-quote">' + katexFragment(quote) + '</blockquote>');
 }
 async function showSource(docId, page = 1, qid = null) {
   const e = current(), q = c.qget(qid || c.getSelected()), d = e.docs.find(d => d.id === (docId || q?.source?.docId)); if (!d) { c.showSource(docId, q?.id); return; } activeSourceDoc = d.id; activeSourcePage = Number(page); const pages = pagesOf(d), matchedPage = pages.find(p => p.number === activeSourcePage);

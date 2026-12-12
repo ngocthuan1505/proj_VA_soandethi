@@ -667,8 +667,5 @@ html body .menubar .document-variant-btn:focus-visible { outline: 2px solid var(
 .source-reader figure img { max-width: 100%; height: auto; }
 .source-reader-original { display: block; width: 100%; min-height: 65vh; border: 0; background: white; }
 img.source-reader-original { min-height: 0; height: auto; }
-.source-reader-original-toggle > summary, .source-reader-tools > summary { padding: 16px; cursor: pointer; color: var(--ink); }
-.source-reader-tools { margin-top: 16px; border: 1px solid var(--border); border-radius: 12px; padding: 0 16px 16px; }
-.source-reader-tools:not([open]) { padding-bottom: 0; }
-.source-reader-tools > summary { margin-inline: -16px; }
+.source-reader-original-toggle > summary { padding: 16px; cursor: pointer; color: var(--ink); }
 @media (max-width:600px) { .source-reader-content { padding: 16px; font-size: 16px; } }
