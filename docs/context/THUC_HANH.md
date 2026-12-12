@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Thu gọn menu đa phương tiện
+
+- Bỏ hai mục Audio nghe cho câu/đề khỏi mediaMenu; giữ Hình ảnh. Bỏ nét loa khỏi SVG trên nút toolbar và cập nhật title/aria-label thành Chèn hình ảnh. Không xóa tính năng audio hay dữ liệu đã gắn ở các luồng khác.
+- Chrome fixture desktop xác nhận menu còn đúng mục Hình ảnh, không có hai action audio, SVG không có nhóm loa; node --check app.js/studio.js và git diff --check đạt. Chưa chạy toàn bộ suite; chưa push.
+
+
 ### 13/12/2026 — Chuyển Chia mã đề cạnh Công cụ
 
 - Bỏ nút khỏi footer, đặt ngay sau Công cụ trong menubar tài liệu; dùng action cũ và màu trung tính hiện có, vạch phân nhóm mảnh. Điện thoại <=480px chỉ dùng icon có aria-label/title để không tràn hàng. Giữ lối vào trong menu Công cụ, không sửa logic trộn/xuất.
@@ -1271,6 +1277,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Thu gọn menu đa phương tiện
+
+- Bỏ hai mục Audio nghe cho câu/đề khỏi mediaMenu; giữ Hình ảnh. Bỏ nét loa khỏi SVG trên nút toolbar và cập nhật title/aria-label thành Chèn hình ảnh. Không xóa tính năng audio hay dữ liệu đã gắn ở các luồng khác.
+- Chrome fixture desktop xác nhận menu còn đúng mục Hình ảnh, không có hai action audio, SVG không có nhóm loa; node --check app.js/studio.js và git diff --check đạt. Chưa chạy toàn bộ suite; chưa push.
+
 
 ### 13/12/2026 — Chuyển Chia mã đề cạnh Công cụ
 
