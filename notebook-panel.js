@@ -453,7 +453,7 @@ function watchChatTurns(c) {
 
 function confirmDeleteSource(c, doc) {
   const examId = c.exam().id;
-  c.modal(`Xóa ${escape(doc.name || 'nguồn này')}?`, `<div class="source-delete-confirm"><p>Nguồn này sẽ bị xóa khỏi danh sách nguồn của đề. Các câu hỏi và nội dung bạn đã tạo từ nguồn này vẫn được giữ lại.</p><div class="source-delete-actions"><button type="button" data-source-delete-cancel>Hủy</button><button type="button" data-source-delete-confirm>Xóa</button></div></div>`);
+  c.modal(`Xóa ${escape(doc.name || 'nguồn này')}?`, `<div class="source-delete-confirm"><p>Nguồn này sẽ bị xóa khỏi danh sách nguồn của đề. Các câu hỏi và nội dung bạn đã tạo từ nguồn này vẫn được giữ lại.</p><div class="source-delete-actions modal-foot"><button type="button" data-source-delete-cancel>Hủy</button><button type="button" class="danger" data-source-delete-confirm>Xóa</button></div></div>`);
   document.querySelector('[data-source-delete-cancel]').onclick = () => c.act('close');
   document.querySelector('[data-source-delete-confirm]').onclick = event => {
     event.currentTarget.disabled = true;
