@@ -419,8 +419,9 @@ export function mountMVP(context) {
     if (saveWarn) saveWarn.insertAdjacentHTML('afterend', workflowStripHTML(e));
     else mainFooter.insertAdjacentHTML('beforeend', workflowStripHTML(e));
   }
-  if (mainFooter && !mainFooter.querySelector('[data-action="open-variant-studio"]')) {
-    mainFooter.insertAdjacentHTML('beforeend', btn('open-variant-studio', c.icon('grid') + '<span>Chia mã đề</span>', 'footer-variant-btn', 'title="Chia mã đề và trộn đề thi" aria-label="Chia mã đề"'));
+  const documentMenu = document.querySelector('header.top .menubar, .menubar-row .menubar');
+  if (documentMenu && !documentMenu.querySelector('[data-action="open-variant-studio"]')) {
+    documentMenu.insertAdjacentHTML('beforeend', btn('open-variant-studio', c.icon('grid') + '<span>Chia mã đề</span>', 'menu-button document-variant-btn', 'title="Chia mã đề và trộn đề thi" aria-label="Chia mã đề"'));
   }
   if (!unified) {
     $('.main .workflow-strip')?.remove();

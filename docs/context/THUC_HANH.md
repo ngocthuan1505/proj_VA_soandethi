@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Chuyển Chia mã đề cạnh Công cụ
+
+- Bỏ nút khỏi footer, đặt ngay sau Công cụ trong menubar tài liệu; dùng action cũ và màu trung tính hiện có, vạch phân nhóm mảnh. Điện thoại <=480px chỉ dùng icon có aria-label/title để không tràn hàng. Giữ lối vào trong menu Công cụ, không sửa logic trộn/xuất.
+- Hướng tinh chỉnh: app cho giáo viên; rõ ràng, điềm tĩnh; giấy và mực; nội dung đề giữ vai trò chính; thao tác toàn đề gom trên menu. Phạm vi chỉ vị trí nút, không đổi màu hay toolbar soạn thảo.
+- Chrome fixture đạt 1600/1100/760/390px: nút trong viewport, số trang giữ trong giấy; bấm mở đúng variant-studio-dialog. Đã xem ảnh desktop; node --check và git diff --check đạt. Không chạy toàn bộ suite; chưa push.
+
+
 ### 13/12/2026 — Toolbar hình ảnh chỉ dùng icon
 
 - Đổi nhãn chữ Lên/Xuống/Trái/Giữa/Phải/Sửa/Xóa và đặt lại cắt-xoay thành SVG. Icon căn lề dùng đúng path, stroke và viewBox của assets/editor-tools.js; giữ data-ri-act, trạng thái active/disabled, title và thêm aria-label. Nút 32px, icon 18px; giữ màu đỏ xóa và focus bàn phím. Không thay logic chỉnh ảnh.
@@ -1264,6 +1271,13 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Chuyển Chia mã đề cạnh Công cụ
+
+- Bỏ nút khỏi footer, đặt ngay sau Công cụ trong menubar tài liệu; dùng action cũ và màu trung tính hiện có, vạch phân nhóm mảnh. Điện thoại <=480px chỉ dùng icon có aria-label/title để không tràn hàng. Giữ lối vào trong menu Công cụ, không sửa logic trộn/xuất.
+- Hướng tinh chỉnh: app cho giáo viên; rõ ràng, điềm tĩnh; giấy và mực; nội dung đề giữ vai trò chính; thao tác toàn đề gom trên menu. Phạm vi chỉ vị trí nút, không đổi màu hay toolbar soạn thảo.
+- Chrome fixture đạt 1600/1100/760/390px: nút trong viewport, số trang giữ trong giấy; bấm mở đúng variant-studio-dialog. Đã xem ảnh desktop; node --check và git diff --check đạt. Không chạy toàn bộ suite; chưa push.
+
 
 ### 13/12/2026 — Toolbar hình ảnh chỉ dùng icon
 
