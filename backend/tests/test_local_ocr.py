@@ -187,6 +187,14 @@ def test_full_book_over_100_pages_requires_review_and_updates_index(tmp_path, mo
         result = await jobs.start({"bookId": "book"})
         job_id = result["id"]
         await jobs.tasks[job_id]
+        with monkeypatch.context() as cached:
+
+            def no_copy(*args, **kwargs):
+                pytest.fail("Cached textbook must not be copied again")
+
+            cached.setattr("mach_backend.local_ocr_jobs.shutil.copyfile", no_copy)
+            assert (await jobs.start({"bookId": "book"}))["id"] == job_id
+
         assert jobs.status(job_id)["totalPages"] == 101
         with pytest.raises(HTTPException):
             jobs.confirm(job_id)
@@ -349,3 +357,24 @@ def test_raw_result_keeps_review_gate_and_unread_page_placeholders(tmp_path, mon
     register_local_ocr(other, WorkspaceStore(tmp_path / "other"), tmp_path / "other", tmp_path)
     with TestClient(other) as client:
         assert client.get(f"/api/local-ocr/{job_id}/result").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "raw", [{"children": [None]}, {"children": [{"block_type": "Page", "children": [None]}]}]
+)
+def test_marker_rejects_malformed_tree(raw):
+    with pytest.raises(MarkerError):
+        marker_page(raw, 1)
+
+
+def test_invalid_batch_does_not_create_job_or_copy(tmp_path):
+    async def check():
+        jobs, store = setup_jobs(tmp_path)
+        for body in ({"batchSize": -1}, {"pageRange": "invalid"}):
+            with pytest.raises(HTTPException):
+                await jobs.start({"fileId": "fixture", "name": "fixture.png", **body})
+        with store.connect() as db:
+            assert db.execute("SELECT count(*) FROM local_ocr_jobs").fetchone()[0] == 0
+        assert not jobs.root.exists()
+
+    asyncio.run(check())

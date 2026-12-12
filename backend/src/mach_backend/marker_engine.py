@@ -57,12 +57,19 @@ class _Text(HTMLParser):
 
 def marker_page(raw, number):
     pages = raw.get("children") if isinstance(raw, dict) else None
-    if not isinstance(pages, list) or len(pages) != 1 or pages[0].get("block_type") != "Page":
+    if (
+        not isinstance(pages, list)
+        or len(pages) != 1
+        or not isinstance(pages[0], dict)
+        or pages[0].get("block_type") != "Page"
+    ):
         raise MarkerError("Kết quả đọc không khớp trang gốc. Thử đọc lại trang này.")
     root = pages[0]
     blocks = []
 
     def walk(block):
+        if not isinstance(block, dict):
+            raise MarkerError("Cấu trúc trang đọc không hợp lệ.")
         if block.get("block_type") in {"PageHeader", "PageFooter"}:
             return
         html = block.get("html")
@@ -156,7 +163,7 @@ async def marker_pages(source, numbers, workdir, *, timeout=600):
                     )
                 try:
                     event = json.loads(line)
-                    if event.get("page") != number:
+                    if not isinstance(event, dict) or event.get("page") != number:
                         raise ValueError
                     try:
                         yield marker_page(event["result"], number)

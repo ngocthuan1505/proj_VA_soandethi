@@ -142,8 +142,8 @@ class LocalOcrJobs:
             raise HTTPException(400, "Chọn từ 1 đến 100 trang mỗi đợt, hoặc 0 để đọc tất cả.")
         if not isinstance(spec, str) or len(spec) > 2000:
             raise HTTPException(400, "Khoảng trang chưa hợp lệ.")
-        if spec:
-            parse_page_range(spec, max_page=self._job(job_id)["total"] or 2000)
+        if spec and not parse_page_range(spec, max_page=self._job(job_id)["total"] or 2000):
+            raise HTTPException(400, "Khoảng trang chưa hợp lệ.")
         with self.store.connect() as db:
             db.execute(
                 "UPDATE local_ocr_jobs SET batch_size=?,range_spec=? WHERE id=?",
@@ -168,12 +168,6 @@ class LocalOcrJobs:
 
     def status(self, job_id):
         row = self._job(job_id)
-        with self.store.connect() as db:
-            ready, reviewed = db.execute(
-                "SELECT coalesce(sum(coalesce(json_extract(payload,'$.needsOCR'),0)=0),0),"
-                "coalesce(sum(reviewed),0) FROM local_ocr_pages WHERE job_id=?",
-                (job_id,),
-            ).fetchone()
         batch = json.loads(row["batch_pages"])
         with self.store.connect() as db:
             ready_rows = db.execute(
@@ -181,6 +175,8 @@ class LocalOcrJobs:
                 "coalesce(json_extract(payload,'$.needsOCR'),0)=0",
                 (job_id,),
             ).fetchall()
+        ready = len(ready_rows)
+        reviewed = sum(r[1] for r in ready_rows)
         ready_numbers = {r[0] for r in ready_rows}
         reviewed_numbers = sorted(r[0] for r in ready_rows if r[1])
         return {
@@ -333,6 +329,13 @@ class LocalOcrJobs:
             return await self._start(body)
 
     async def _start(self, body):
+        size, spec = body.get("batchSize", 0), body.get("pageRange", "")
+        if type(size) is not int or not 0 <= size <= 100:
+            raise HTTPException(400, "Số trang mỗi đợt chưa hợp lệ.")
+        if not isinstance(spec, str) or len(spec) > 2000:
+            raise HTTPException(400, "Khoảng trang chưa hợp lệ.")
+        if spec and not parse_page_range(spec, max_page=2000):
+            raise HTTPException(400, "Khoảng trang chưa hợp lệ.")
         job_id = str(uuid4())
         directory = self._path(job_id)
         if body.get("bookId"):
@@ -343,10 +346,7 @@ class LocalOcrJobs:
             suffix = ".pdf"
 
             def prepare():
-                directory.mkdir(parents=True, exist_ok=True)
-                dest = directory / "source.pdf"
-                shutil.copyfile(source, dest)
-                with dest.open("rb") as stream:
+                with source.open("rb") as stream:
                     sha = hashlib.file_digest(stream, "sha256").hexdigest()
                 return sha
         else:
@@ -369,13 +369,11 @@ class LocalOcrJobs:
             _, _, document = await asyncio.to_thread(decode_file, "source" + suffix, data_url)
             if document is None:
                 raise HTTPException(400, "Chọn PDF hoặc ảnh để đọc.")
-            raw = base64.b64decode(document["data"], validate=True)
+            raw = await asyncio.to_thread(base64.b64decode, document["data"], validate=True)
             if suffix not in {".pdf", ".png", ".jpg", ".jpeg", ".webp"}:
                 raise HTTPException(400, "Đọc local hỗ trợ PDF và ảnh PNG/JPEG/WebP.")
 
             def prepare():
-                directory.mkdir(parents=True, exist_ok=True)
-                (directory / ("source" + suffix)).write_bytes(raw)
                 return hashlib.sha256(raw).hexdigest()
 
         sha = await asyncio.to_thread(prepare)
@@ -386,22 +384,22 @@ class LocalOcrJobs:
                 (sha, suffix, body.get("bookId") or ""),
             ).fetchone()
         if existing:
-            # Chỉ xóa bản sao vừa tạo, trong thư mục UUID đã kiểm soát.
-            duplicate = directory / ("source" + suffix)
-            if duplicate.resolve().is_relative_to(self.root.resolve()):
-                duplicate.unlink()
-                directory.rmdir()
             return self.status(existing[0])
         with self.store.connect() as db:
             active = db.execute(
                 "SELECT count(*) FROM local_ocr_jobs WHERE status IN ('queued','processing')"
             ).fetchone()[0]
         if active >= 4:
-            duplicate = directory / ("source" + suffix)
-            if duplicate.resolve().is_relative_to(self.root.resolve()):
-                duplicate.unlink()
-                directory.rmdir()
             raise HTTPException(429, "Đã có nhiều tài liệu chờ đọc. Chờ hoặc hủy một lượt.")
+
+        def copy_source():
+            directory.mkdir(parents=True, exist_ok=True)
+            if body.get("bookId"):
+                shutil.copyfile(source, directory / "source.pdf")
+            else:
+                (directory / ("source" + suffix)).write_bytes(raw)
+
+        await asyncio.to_thread(copy_source)
         with self.store.connect() as db:
             db.execute(
                 "INSERT INTO local_ocr_jobs(id,sha,name,suffix,status,book_id) VALUES(?,?,?,?,?,?)",
@@ -490,9 +488,10 @@ class LocalOcrJobs:
                         "UPDATE local_ocr_jobs SET batch_pages=? WHERE id=?",
                         (json.dumps(targets), job_id),
                     )
+                target_numbers = set(targets)
                 missing = []
                 for page in pages:
-                    if page["number"] not in targets:
+                    if page["number"] not in target_numbers:
                         continue
                     if self.cancelled(job_id):
                         return

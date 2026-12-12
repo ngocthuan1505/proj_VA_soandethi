@@ -76,7 +76,9 @@ export function paintAutomaticRead(doc) {
 }
 export function applyAutomaticRead(doc, result) {
   const own = new Map((doc.pages || []).filter(p => p.teacherReviewed || p.method === 'manual').map(p => [p.number,p]));
-  if (result.pages.length) doc.pages = result.pages.map(p => own.get(p.number) || p);
+  const pages = new Map((doc.pages || []).map(p => [p.number,p]));
+  for (const page of result.pages || []) pages.set(page.number, own.get(page.number) || page);
+  doc.pages = [...pages.values()].sort((a,b)=>a.number-b.number);
   doc.totalPages = result.totalPages || doc.pages.length;
   doc.text = doc.pages.map(p => p.text || '').join('\n\n');
   doc.needsReview = doc.pages.some(p => p.needsReview || p.needsOCR);
@@ -88,7 +90,7 @@ export async function readSourceAutomatically({docId,getOwner,request,persist}) 
   if (!initial || automaticReads.has(key)) return;
   automaticReads.set(key,true);
   const find = () => getOwner()?.docs.find(d => d.id === docId && d.fileId === initial.fileId && d.textbookId === initial.textbookId);
-  let jobId = initial.autoRead?.jobId;
+  let jobId = initial.autoRead?.jobId, transientFailures = 0;
   const save = async () => { const e = getOwner(); if (e) { e.revision = (Number(e.revision)||0)+1; e.updated=Date.now(); await persist(); } };
   const fail = async error => {
     const doc = find();
@@ -100,6 +102,7 @@ export async function readSourceAutomatically({docId,getOwner,request,persist}) 
     if (!doc) { automaticReads.delete(key); try { await request(`/api/local-ocr/${jobId}`,undefined,'DELETE'); } catch {} return; }
     try {
       let state = await request(`/api/local-ocr/${jobId}`);
+
       if (state.status === 'paused' && !state.hasMore) state = {...state,status:'done'};
       if (state.status === 'paused' && state.hasMore) {
         try { state = await request(`/api/local-ocr/${jobId}/retry`,{batchSize:0,pageRange:''}); }
@@ -115,15 +118,29 @@ export async function readSourceAutomatically({docId,getOwner,request,persist}) 
       }
       doc.autoRead = {...doc.autoRead,status:state.status,percentRead:state.percentRead};
       paintAutomaticRead(doc);
-      setTimeout(poll,1000);
-    } catch(error) { await fail(error); }
+      transientFailures = 0;
+      setTimeout(poll,document.hidden ? 5000 : 1500);
+    } catch(error) {
+      if ((!error.status || [429,502,503,504].includes(error.status)) && ++transientFailures <= 3 && find()) { setTimeout(poll,Math.min(1000 * 2 ** transientFailures,8000)); return; }
+      await fail(error);
+    }
   };
   try {
     if (!jobId) {
-      const state = await request('/api/local-ocr',{fileId:initial.fileId,bookId:initial.textbookId,name:initial.name,batchSize:0});
+      let state, waitMs = 1000;
+      for (;;) {
+        if (!find()) { automaticReads.delete(key); return; }
+        try { state = await request('/api/local-ocr',{fileId:initial.fileId,bookId:initial.textbookId,name:initial.name,batchSize:0}); break; }
+        catch(error) {
+          if (error.status !== 429) throw error;
+          const queued = find(); if (!queued) { automaticReads.delete(key); return; }
+          queued.autoRead = {...queued.autoRead,status:'queued'}; paintAutomaticRead(queued);
+          await new Promise(resolve=>setTimeout(resolve,waitMs)); waitMs = Math.min(waitMs * 2,30000);
+        }
+      }
       jobId = state.id;
       if (!find()) { automaticReads.delete(key); await request(`/api/local-ocr/${jobId}`,undefined,'DELETE'); return; }
-      initial.autoRead = {...initial.autoRead,jobId}; await save();
+      const attached = find(); attached.autoRead = {...attached.autoRead,jobId}; await save();
     }
     await poll();
   } catch(error) { await fail(error); }
