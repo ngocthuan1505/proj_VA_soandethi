@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 12/12/2026 — Hoàn tất định dạng giải thích đáp án và tọa độ A(0,0)
+
+- Đối chiếu graph.json/GRAPH_REPORT.md dựng từ d8035cd với mã hiện tại: sửa ban đầu đã có nhưng chỉ áp dụng ngắt đoạn ở hộp giải thích chính. Hoàn tất cùng cách ngắt ý ở bản xem trước, barem và hai cột lời giải/giải độc lập; công thức, mã và dấu thập phân được bảo vệ trước khi tách đoạn.
+- Bộ chuẩn hóa phân tích cặp/bộ ba tọa độ thành nhóm có dấu ngoặc, không biến A(0,0), A(x,y) hoặc P=A(0,0) thành chỉ số chỉnh hợp. Giữ quy ước tổ hợp/chỉnh hợp dùng n/m/k/r, đẳng thức số và LaTeX chỉ số viết rõ. Nhóm ngoặc chỉ được phân tích một lần, không thử lại nhánh gây phân tích lặp. Không sửa dữ liệu đề hoặc tự đổi công thức chỉ số đã lưu thành tọa độ.
+- Kiểm chứng: 24 kiểm thử hồi quy lời giải/Markdown/KaTeX/barem/xuất đề đạt; thêm 8 kiểm thử thư viện soạn công thức đạt. Chrome kiểm bài cực trị: 5 đoạn cách rõ, A(0,0) không có chỉ số sai, chuyển tab vẫn đủ 5 bước và nội dung lưu không thay đổi. Script answer-math-browser.mjs cũng đạt kiểm sửa/lưu/tải lại công thức và các dạng toán cũ. node --check và git diff --check đạt. Không sửa backend, không chạy lại toàn bộ pytest/npm test trong đợt sửa nhỏ này.
+- Ảnh kiểm chứng bằng fixture: explanation-format-final.png; log explanation-final-regression.log và explanation-math-browser.log ở thư mục OneDrive của phiên, không commit ảnh/log. Chưa push.
+
 ### 12/12/2026 — Cải thiện bốn phần ưu tiên theo graph
 
 - Định vị qua graph.json/GRAPH_REPORT.md ở c703d4a, đối chiếu mã nguồn trước sửa. Không sửa hoặc commit graph, không đổi nhánh và chưa push.
