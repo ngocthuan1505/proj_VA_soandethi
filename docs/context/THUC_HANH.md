@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Bỏ nền thường trực ở ghi chú và file
+
+- Gỡ nền/viền/bóng của details ghi chú và nút tên nguồn kể cả focus chuột; chỉ hàng hover hoặc focus bàn phím có nền mờ bo góc 8px. Summary ghi chú cũng chỉ nhấn nền khi tương tác. Không đổi chọn nguồn/OCR, giữ focus bàn phím và reduced-motion.
+- Chrome fixture sáng/tối xác nhận nền nhóm/summary/hàng/nút trong suốt khi không tương tác, hover có nền và radius 8px; đã xem ảnh thật. git diff --check đạt; không chạy full suite cho thay đổi CSS nhỏ. Chưa push.
+
+
 ### 13/12/2026 — Rà soát an toàn và tài nguyên OCR theo graph
 
 - Định vị bằng graph khớp HEAD đầu lượt; rà luồng import → tự đọc → LocalOcrJobs → pypdf/Marker subprocess → lưu SQLite → đối chiếu/citation. Chi tiết: docs/reports/RA_SOAT_OCR_2026-12-13.md.
@@ -1318,6 +1324,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Bỏ nền thường trực ở ghi chú và file
+
+- Gỡ nền/viền/bóng của details ghi chú và nút tên nguồn kể cả focus chuột; chỉ hàng hover hoặc focus bàn phím có nền mờ bo góc 8px. Summary ghi chú cũng chỉ nhấn nền khi tương tác. Không đổi chọn nguồn/OCR, giữ focus bàn phím và reduced-motion.
+- Chrome fixture sáng/tối xác nhận nền nhóm/summary/hàng/nút trong suốt khi không tương tác, hover có nền và radius 8px; đã xem ảnh thật. git diff --check đạt; không chạy full suite cho thay đổi CSS nhỏ. Chưa push.
+
 
 ### 13/12/2026 — Rà soát an toàn và tài nguyên OCR theo graph
 
