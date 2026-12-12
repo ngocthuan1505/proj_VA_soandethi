@@ -633,7 +633,6 @@ html[data-theme] body #app .notebook-source-menu > div > button[data-source-dele
 :is(#dialog,#dialog-layer2) .source-delete-actions button { min-width: 80px; min-height: 40px; margin: 0; }
 
 html .workspace .main-footer { min-width: 0; padding-inline: 12px; gap: 12px; box-sizing: border-box; }
-html .workspace .main-footer .footer-variant-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; min-height: 28px; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
 html .workspace .main-footer .studio-page-controls { padding-right: 4px; box-sizing: border-box; }
 .workspace .document-page > .page-number { right: max(24px,var(--page-margin,76px)); max-width: calc(100% - 48px); box-sizing: border-box; white-space: nowrap; text-align: right; }
 @media (max-width:760px) {
@@ -645,3 +644,14 @@ html .rich-image-toolbar .ri-btn { display: inline-flex; align-items: center; ju
 html .rich-image-toolbar .ri-btn[hidden] { display: none; }
 html .rich-image-toolbar .ri-btn svg { width: 18px; height: 18px; flex: 0 0 18px; }
 html .rich-image-toolbar .ri-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Thao tác toàn đề nằm cùng menu tài liệu, footer chỉ giữ trạng thái.
+   Tinh chỉnh theo unslop — Damir Sokolovsky (@heydamir), CC BY 4.0. */
+html body .menubar .document-variant-btn { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: 8px; padding-inline: 12px; border-inline-start: 1px solid var(--border); border-radius: 0; white-space: nowrap; }
+html body .menubar .document-variant-btn svg { width: 16px; height: 16px; flex: 0 0 16px; }
+html body .menubar .document-variant-btn:hover { background: var(--bg-hover); }
+html body .menubar .document-variant-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+@media (max-width:760px) { html body .menubar .document-variant-btn { margin-inline-start: 4px; padding-inline: 8px; } }@media (max-width:480px) {
+  html body .menubar .document-variant-btn { min-width: 32px; width: 32px; padding-inline: 8px; margin-inline-start: 0; }
+  html body .menubar .document-variant-btn > span { display: none; }
+}
