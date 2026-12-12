@@ -15,14 +15,21 @@ function parseExpression(source){
   if(number){pos+=number[0].length;return {kind:'atom',text:number[0].replace(',','{,}')};}
   const name=source.slice(pos).match(/^[A-Za-z]+/);
   if(!name||name[0].length>1&&!functions.has(name[0]))fail();
-  pos+=name[0].length;const word=name[0];
+  const nameStart=pos;pos+=name[0].length;const word=name[0];
   // Một điểm A(0,0) không phải chỉnh hợp. Với cặp số, chỉ suy ra
   // ký hiệu tổ hợp/chỉnh hợp khi nó nằm trong một đẳng thức rõ ràng.
-  const numericPair=source.slice(pos).match(/^\s*\(\s*[+-]?\d+(?:\.\d+)?\s*,\s*[+-]?\d+(?:\.\d+)?\s*\)/);
-  const choiceContext=!numericPair||/[=]/.test(source.slice(0,pos))||/^\s*=/.test(source.slice(pos+numericPair[0].length));
-  if((word==='C'||word==='A')&&peek()==='('&&choiceContext){
-   pos++;const n=expr(0,true);if(peek()!==',')fail();pos++;const k=expr(0,true);if(peek()!==')')fail();pos++;operations++;
-   return {kind:'choice',name:word,n,k};
+  if(/^[A-Z]$/.test(word)&&peek()==='('){
+   pos++;const argsStart=pos,values=[expr(0,true)];
+   while(peek()===','&&values.length<3){pos++;values.push(expr(0,true));}
+   if(peek()!==')')fail();
+   const args=source.slice(argsStart,pos);
+   pos++;operations++;
+   if(values.length===1)return {kind:'binary',op:'implicit',left:{kind:'atom',text:word},right:{kind:'group',value:values[0],brace:false}};
+   const symbolicChoice=/[nmkr]/.test(args)&&/^[\dnmkr+\-*/^_{}().,\s]+$/.test(args);
+   const numericPair=/^\s*[+-]?\d+(?:\.\d+)?\s*,\s*[+-]?\d+(?:\.\d+)?\s*$/.test(args);
+   const numericEquality=/^[\d\s+*/^().-]+=$/.test(source.slice(0,nameStart).trim());
+   if((word==='A'||word==='C')&&values.length===2&&(symbolicChoice||numericPair&&(numericEquality||/^\s*=/.test(source.slice(pos)))))return {kind:'choice',name:word,n:values[0],k:values[1]};
+   return {kind:'point',name:word,values};
   }
   if(functions.has(word)){if(peek()!=='(')fail();pos++;const value=expr(0);if(peek()!==')')fail();pos++;operations++;return {kind:'function',name:word,value};}
   return {kind:'atom',text:word};
@@ -50,6 +57,7 @@ function render(node){
  if(node.kind==='unary')return node.op+render(node.value);
  if(node.kind==='factorial')return render(node.value)+'!';
  if(node.kind==='choice')return `\\mathrm{${node.name}}_{${render(ungroup(node.n))}}^{${render(ungroup(node.k))}}`;
+ if(node.kind==='point')return node.name+'\\left('+node.values.map(render).join(',\\,')+'\\right)';
  if(node.kind==='function')return node.name==='sqrt'?`\\sqrt{${render(node.value)}}`:`\\${node.name}\\left(${render(node.value)}\\right)`;
  const a=render(node.left),b=render(node.right);
  if(node.op==='/'||node.op==='÷')return `\\frac{${render(ungroup(node.left))}}{${render(ungroup(node.right))}}`;
