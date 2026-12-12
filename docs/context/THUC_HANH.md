@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Làm nổi bật nút xóa
+
+- Dùng token danger của theme cho chữ/icon, nền đỏ nhạt và viền của nút xóa nguồn, ghi chú, Studio và các nút danger. Nút xác nhận xóa trong footer dùng nền đỏ đặc; hover và focus bàn phím rõ hơn. Không đổi handler, bố cục, backend hay dữ liệu.
+- Kiểm tra bằng Chrome thật trên fixture: sáng/tối, thường/hover, focus bằng Tab và nút xác nhận. Độ tương phản thấp nhất 4,82:1; nút xác nhận đạt 6,47:1 (sáng), 6,16:1 (tối). Xem ảnh menu nguồn; không thực hiện xóa dữ liệu. Không thêm test cố định cho thay đổi CSS nhỏ; script/ảnh/báo cáo nằm ngoài repo. Chưa chạy lại toàn bộ suite, chưa push.
+
+
 
 
 
@@ -1240,6 +1246,12 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Làm nổi bật nút xóa
+
+- Dùng token danger của theme cho chữ/icon, nền đỏ nhạt và viền của nút xóa nguồn, ghi chú, Studio và các nút danger. Nút xác nhận xóa trong footer dùng nền đỏ đặc; hover và focus bàn phím rõ hơn. Không đổi handler, bố cục, backend hay dữ liệu.
+- Kiểm tra bằng Chrome thật trên fixture: sáng/tối, thường/hover, focus bằng Tab và nút xác nhận. Độ tương phản thấp nhất 4,82:1; nút xác nhận đạt 6,47:1 (sáng), 6,16:1 (tối). Xem ảnh menu nguồn; không thực hiện xóa dữ liệu. Không thêm test cố định cho thay đổi CSS nhỏ; script/ảnh/báo cáo nằm ngoài repo. Chưa chạy lại toàn bộ suite, chưa push.
+
 
 ### 03/12/2026 · Vá Lỗi 7 (UI02), Lỗi 15 (UI07) và triển khai UI08 Studio của đề
 
