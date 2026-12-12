@@ -359,6 +359,15 @@ export function refreshPaperAssets(context) {
   renderQuestionAssets();
   mountEditor(c);
 }
+function syncWorkflowSourceCount() {
+  if (!c) return;
+  const e = current(), ids = new Set(e.docs.map(d => d.id));
+  const count = (e.assistantSources || []).filter(id => ids.has(id)).length;
+  document.querySelectorAll('.workflow-strip .wf-step:nth-child(2)').forEach(step => {
+    step.classList.toggle('is-done',Boolean(count));
+    const label = step.querySelector('small'); if (label) label.textContent = String(count || e.docs.length);
+  });
+}
 function syncWorkflowStrip() { if (!c) return; const strip = $('.main-footer .workflow-strip') || $('.workflow-strip'); if (!strip) return; strip.outerHTML = workflowStripHTML(current()); }
 function checkedLibraryExamIds(dialog) {
   const filters = [...dialog.querySelectorAll('#library-filter,#library-grade-filter,#library-subject-filter,#library-status-filter')].filter(input => input.value);
@@ -417,7 +426,7 @@ export function mountMVP(context) {
   }
   const zoomSel = $('#zoom'); if (zoomSel) zoomSel.value = String(zoom); const spacingSel = $('#doc-line-spacing'); if (spacingSel) spacingSel.value = String(Number(e.layout?.lineHeight) || 1.5);
   const wfSel = $('#workflow-status-select'); if (wfSel) { wfSel.value = wf; wfSel.dataset.wf = wf; }
-  if (!workflowBound) { workflowBound = true; document.addEventListener('studio-refreshed', syncWorkflowStrip); }
+  if (!workflowBound) { workflowBound = true; document.addEventListener('studio-refreshed', syncWorkflowStrip); document.addEventListener('source-selection-changed',syncWorkflowSourceCount); }
   const paper = $('.paper');
   if (paper) {
     paper.style.setProperty('--doc-font', e.layout?.font || 'Times New Roman'); paper.style.setProperty('--doc-size', (e.layout?.fontSize || 15) + 'pt'); paper.style.setProperty('--doc-line-height', String(Number(e.layout?.lineHeight) || 1.5)); paper.classList.toggle('mcq-two-col', Number(e.layout?.mcqColumns) === 2); paper.style.zoom = zoom / 100;
