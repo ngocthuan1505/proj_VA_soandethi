@@ -1,4 +1,5 @@
-import { openLocalOcr } from './local-ocr.js';
+import { mountNotebookPanel } from './notebook-panel.js';
+import { openLocalOcr, readSourceAutomatically, applyAutomaticRead, paintAutomaticRead } from './local-ocr.js';
 import { runExportRequest } from './export-request.js';
 import { menuIcon } from './menu-icons.js';
 import { mountTextbookChapters } from './textbook-chapters.js';
@@ -393,6 +394,13 @@ async function downloadLibraryBatch(event) {
 }
 export async function initMVP(context) { c = context; c.openSourceViewer = (docId, page = 1, qid = null) => showSource(docId, page, qid); c.applyExportDialogOverrides = targetExam => applyExportDialogToExam(targetExam); initEditor(c); $('#dialog').addEventListener('click', downloadLibraryBatch); try { await refreshStatus(); document.documentElement.toggleAttribute('data-member-account', status?.teamMode === true && status?.admin !== true); if (!db.hasRemoteState?.() || db.hasPendingWrites?.()) await c.persist(); } catch (error) { c.toast(formatTeacherError(error)); } }
 export function mountMVP(context) {
+  queueMicrotask(() => {
+    for (const owner of context.getState?.()?.exams || []) for (const doc of owner.docs || []) {
+      if (['queued','processing','paused'].includes(doc.autoRead?.status) && doc.fileId) {
+        readSourceAutomatically({docId:doc.id,getOwner:()=>context.getState().exams.find(e=>e.id===owner.id),request:sourceReadRequest,persist:()=>context.persist()});
+      }
+    }
+  });
   c = context; c.importDroppedFile = (file, opts) => importFile(file, opts); const e = current(); const wf = normalizeWorkflowStatus(e.workflowStatus); const header = $('header.top'); const unified = header?.dataset.unifiedHeader === '1'; if (!unified && header) { header.innerHTML = `<div class="mvp-document"><button class="doc-emblem" data-action="new" title="Đề mới">${c.icon('file')}</button><div><div class="document-title-line"><button class="header-title" data-action="metadata">${esc(e.title)}</button><span class="saved" data-action="history" role="button" tabindex="0" title="Đã lưu tự động · Bấm để xem lịch sử khôi phục"><span data-save-status>Đã lưu trên máy</span></span><select id="workflow-status-select" class="workflow-status-select" data-wf="${esc(wf)}" aria-label="Trạng thái quy trình đề">${Object.entries(WORKFLOW_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}" ${wf === k ? 'selected' : ''}>${lbl}</option>`).join('')}</select></div><div class="menubar">${[['file', 'Tệp'], ['edit', 'Chỉnh sửa'], ['view', 'Xem'], ['insert', 'Chèn'], ['format', 'Định dạng'], ['tools', 'Công cụ']].map(([id, name]) => btn('menu', name, 'menu-button', `data-menu="${id}"`)).join('')}</div></div></div><div class="header-actions">${btn('share', c.icon('globe') + 'Chia sẻ', 'quiet')}${btn('library', c.icon('folder') + 'Xem kho đề của tôi', 'quiet')}${btn('toggle-ai', c.icon('chat') + 'Hỏi AI', 'ai-button')}<span class="avatar" title="Nguyễn Hữu Ngọc Thuận">NT</span></div>`; }
   const mainFooter = $('.main-footer');
   if (mainFooter && !mainFooter.querySelector('.workflow-strip')) {
@@ -620,6 +628,12 @@ function showSourceConsent(origin) {
   const offlineHint = offlineScan ? '<p class="hint" data-ocr-offline-hint>Máy chưa kết nối khóa AI đọc chữ tự động — bấm <b>Lưu bản gốc và nhập chữ</b> để mở trang gốc và gõ đối chiếu ngay tại máy.</p>' : '';
   c.modal(origin.originalScan ? 'Tệp cần đọc chữ' : 'Đọc PDF / ảnh bằng Gemini', `<form id="source-ocr-form"><p><b>${esc(origin.name)}</b></p>${origin.originalScan ? '<p>Lưu bản gốc để tự nhập nội dung từng trang, hoặc nhờ Gemini đọc chữ rồi đối chiếu.</p>' : ''}${offlineHint}<label><input type="checkbox" id="source-ocr-consent" required> Cho phép gửi tệp này tới Gemini để đọc chữ.</label>${foot(`<button type="button" data-action="close">Hủy</button>${keepOriginal}${btn('local-ocr-import', 'Đọc trên máy', '', 'type="button"')}<button type="submit"${offlineScan ? '' : ' class="primary"'}>Đọc bằng Gemini</button>`)}</form>`);
 }
+async function sourceReadRequest(path, data, method = data === undefined ? 'GET' : 'POST') {
+  const response = await fetch(path, {method,signal:AbortSignal.timeout(30000),headers:{...db.workspaceHeaders(),...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(Error(extractApiErrorMessage(result,'Chưa đọc được tài liệu')),{status:response.status});
+  return result;
+}
 async function importFile(file, options = {}) {
   if (file && /\.xlsx?$/i.test(file.name || '')) {
     const err = Error('Tệp Excel (.xlsx) dùng để nhập Ma trận đề. Hãy mở mục Ma trận và chọn Đọc ma trận từ tệp.');
@@ -646,21 +660,29 @@ async function importFile(file, options = {}) {
   }
   const fileId = uid(), data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
   if (current().id !== examId) throw Error('Đã chuyển đề; chọn lại tệp ở đúng đề.');
-  const origin = { examId, fileId, name: file.name, ext, sha256, kind: checkFile.kind, attachToAssistant: Boolean(options.attachToAssistant) };
-  if (status?.localPoC) origin.data = data;
-  else await db.put('file:' + fileId, data);
-  c.modal('Đang đọc tài liệu', '<div class="busy" role="status"><span class="spinner"></span>Đang đọc nội dung tại máy…</div>');
-  const waiting = $('#dialog .busy');
+  await db.put('file:' + fileId, data);
+  if (current().id !== examId) throw Error('Đã chuyển đề; chọn lại tệp ở đúng đề.');
+  const doc = {id:uid(),fileId,name:file.name,sha256,kind:checkFile.kind,version:1,pages:[{number:1,text:'',needsOCR:true,needsReview:true}],text:'',needsReview:true,sample:false,uploaded:Date.now(),autoRead:{status:'queued'}};
+  c.change('Nhập tài liệu ' + doc.name, e => { e.docs.push(doc); }, {renderPage:'none'});
+  mountNotebookPanel(c);
+  $('#dialog')?.close();
+  const getOwner = () => c.getState().exams.find(e => e.id === examId);
+  if (ext === 'pdf' || checkFile.kind === 'image') {
+    await readSourceAutomatically({docId:doc.id,getOwner,request:sourceReadRequest,persist:()=>c.persist()});
+    return;
+  }
   try {
-    const result = await api('/api/extract', { name: file.name, ...(origin.data ? { data, keepScan: true } : { fileId }) });
-    if (!waiting.isConnected || !$('#dialog').open) return;
-    if (result.method === 'original_only') showSourceConsent({ ...origin, originalScan: result });
-    else await finishSourceImport(origin, result);
-  } catch (error) {
-    if (!waiting.isConnected || !$('#dialog').open) return;
-    if (error.code === 'document_limit' && /\.pdf$/i.test(file.name)) showSourceConsent({ ...origin, localOnly: true });
-    else if (error.code === 'document_ai_consent') showSourceConsent(origin);
-    else { showImport(); sourceImportError('.upload-zone', error); }
+    const result = await api('/api/extract',{name:file.name,...(status?.localPoC ? {data,keepScan:true} : {fileId})});
+    const live = getOwner()?.docs.find(d => d.id === doc.id);
+    if (!live) return;
+    if (result.method === 'original_only') throw Error('Tài liệu chưa có văn bản đọc được. Mở nguồn để đối chiếu bản gốc.');
+    applyAutomaticRead(live,{...result,totalPages:result.totalPages || result.pages.length});
+    live.autoRead = {status:'done',percentRead:100}; paintAutomaticRead(live); await c.persist();
+    if (current().id === examId) await showSource(live.id,1);
+  } catch(error) {
+    const live = getOwner()?.docs.find(d => d.id === doc.id);
+    if (live) { live.autoRead={status:'failed',error:error.message}; paintAutomaticRead(live); await c.persist(); }
+    c.toast?.(error.message);
   }
 }
 function sourceImportError(selector, error) {

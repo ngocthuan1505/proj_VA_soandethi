@@ -67,39 +67,65 @@ test('OCR local: hủy/đọc tiếp, sửa và xác nhận mới cập nhật n
 
 import {execFileSync} from 'node:child_process';
 
-test('Tải mới ảnh và PDF trên 100 trang đi được vào OCR local, chưa duyệt không gắn nguồn',async()=>{
- const dir=await mkdtemp(path.join(os.tmpdir(),'local-ocr-upload-'));
- await writeFile(path.join(dir,'ocr-release'),'release');
+test('Tài liệu tải lên tự đọc, viền chỉ chạy khi đang xử lý, không hỏi OCR và không tự duyệt',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'auto-ocr-upload-'));
  const {base,stop}=await startQaFixtureServer(dir,{extraEnv:{MACH_QA_LOCAL_OCR:'1',MACH_TEAM_DATA_DIR:path.join(dir,'unused-team')}});let browser;
  try{
   const exam=blank('Toán');
   assert.ok((await fetch(base+'/api/kv',{method:'PUT',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({key:'state',value:{version:1,current:exam.id,exams:[exam],prefs:[]}})})).ok);
-  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
+  const page=await browser.newPage({viewport:{width:1280,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();await page.locator('[data-notebook-tab]').first().click();
+  let header=await page.locator('header.top').elementHandle(),paper=await page.locator('.paper').elementHandle();
   await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();
-  await page.locator('#doc-file').setInputFiles({name:'scan-local.png',mimeType:'image/png',buffer:await readFile(new URL('./fixtures/ocr-de-toan-mau.png',import.meta.url))});
-  await page.locator('[data-action="local-ocr-import"]').click();
-  let host=page.locator('[data-local-ocr]');await host.locator('[data-ocr-text]:not([disabled])').waitFor();
-  await host.locator('[data-ocr-text]').fill('Nội dung ảnh đã được giáo viên đối chiếu: $2+3=5$.');
-  await host.locator('[data-ocr-save]').click();await host.locator('[data-ocr-confirm]:not([disabled])').waitFor();await host.locator('[data-ocr-confirm]').click();
-  await page.locator('#source-text-form').waitFor();await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+  await page.locator('#doc-file').setInputFiles({name:'scan-auto.png',mimeType:'image/png',buffer:await readFile(new URL('./fixtures/ocr-de-toan-mau.png',import.meta.url))});
+  const row=page.locator('[data-source-row]').filter({hasText:'scan-auto.png'});
+  await row.locator('[data-source-read-state]').waitFor();
+  assert.equal(await row.getAttribute('aria-busy'),'true');
+  assert.match(await row.getAttribute('class'),/is-reading-source/);
+  assert.equal(await page.locator('#source-ocr-form,[data-local-ocr]').count(),0);
+  assert.equal(await page.locator('#dialog[open]').count(),0);
+  assert.equal(await header.evaluate(el=>el===document.querySelector('header.top')),true);
+  assert.equal(await paper.evaluate(el=>el===document.querySelector('.paper')),true);
+  for(const theme of ['light','dark'])for(const width of [1280,390]){
+   await page.setViewportSize({width,height:1000});await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   if (!(await row.isVisible())) await page.locator('[data-action="toggle-left"]:visible').first().click();
+   assert.equal(await row.isVisible(),true);
+   const style=await row.evaluate(el=>getComputedStyle(el,'::after').animationName);assert.equal(style,'source-reading-border');
+   if(process.env.MARKER_UI_CAPTURE){await mkdir(process.env.MARKER_UI_CAPTURE,{recursive:true});await page.screenshot({path:path.join(process.env.MARKER_UI_CAPTURE,`automatic-${theme}-${width}.png`)});}
+  }
+  header=await page.locator('header.top').elementHandle();paper=await page.locator('.paper').elementHandle();
+  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await row.evaluate(el=>getComputedStyle(el,'::after').animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.setViewportSize({width:1280,height:1000});
+  await page.reload();await page.locator('.paper').waitFor();
+  if (!(await row.isVisible())) await page.locator('[data-notebook-tab]').first().click();
+  await row.locator('[data-source-read-state]').waitFor();assert.equal(await row.getAttribute('aria-busy'),'true');
+  header=await page.locator('header.top').elementHandle();paper=await page.locator('.paper').elementHandle();
+  await writeFile(path.join(dir,'ocr-release'),'release');
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-read-state]')].some(el=>el.textContent==='Đã đọc'));
+  assert.equal(await row.getAttribute('aria-busy'),'false');assert.ok(!(await row.getAttribute('class')).includes('is-reading-source'));
+  assert.equal(await header.evaluate(el=>el===document.querySelector('header.top')),true);
+  assert.equal(await paper.evaluate(el=>el===document.querySelector('.paper')),true);
+  await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
   let snapshot=await(await page.request.get(base+'/api/kv?key=state')).json();
-  assert.equal(snapshot.value.exams[0].docs.length,1);assert.equal(snapshot.value.exams[0].docs[0].pages[0].text,'Nội dung ảnh đã được giáo viên đối chiếu: $2+3=5$.');
-  await page.keyboard.press('Escape');
+  const doc=snapshot.value.exams[0].docs[0];assert.ok(doc.pages[0].text);assert.equal(doc.pages[0].needsReview,true);assert.equal(doc.needsReview,true);
+  assert.equal(snapshot.value.exams[0].assistantSources?.length||0,0);
+  await page.setViewportSize({width:1280,height:1000});
   const pdf=path.join(dir,'scan-101.pdf');
   execFileSync(process.env.QA_PYTHON||path.resolve('backend/.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python'),['-c','from pypdf import PdfWriter; import sys; w=PdfWriter(); [w.add_blank_page(width=200,height=200) for _ in range(101)]; w.write(sys.argv[1])',pdf],{windowsHide:true});
   await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();await page.locator('#doc-file').setInputFiles(pdf);
-  await page.locator('[data-action="local-ocr-import"]').click();host=page.locator('[data-local-ocr]');await host.waitFor();
-  await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('10/101'));
-  assert.match(await host.locator('[data-ocr-progress]').innerText(),/9.9%/);
-  await host.locator('[data-ocr-range]').fill('21-25');
-  await host.locator('[data-ocr-batch-size]').fill('5');
-  await host.locator('[data-ocr-next]:not([disabled])').click();
-  await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('15/101'));
-  assert.match(await host.locator('[data-ocr-progress]').innerText(),/14.9%/);
-  assert.equal(await host.locator('[data-ocr-confirm]').isDisabled(),true);
-  snapshot=await(await page.request.get(base+'/api/kv?key=state')).json();assert.equal(snapshot.value.exams[0].docs.length,1);
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-row]')].some(row=>row.textContent.includes('scan-101.pdf')&&row.querySelector('[data-source-read-state]')?.textContent==='Đã đọc'));
+  await page.locator('header.top .saved[data-save-state="saved"]').waitFor();
+  snapshot=await(await page.request.get(base+'/api/kv?key=state')).json();
+  const pdfDoc=snapshot.value.exams[0].docs.find(d=>d.name==='scan-101.pdf');assert.equal(pdfDoc.pages.length,101);assert.equal(pdfDoc.autoRead.status,'done');assert.equal(pdfDoc.needsReview,true);
+  assert.equal(await row.locator('[data-note-source]').isDisabled(),false);
+  assert.equal(await page.locator('[data-note-all]').isDisabled(),false);
+  await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();
+  await page.locator('#doc-file').setInputFiles({name:'broken.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nbroken')});
+  await page.waitForFunction(()=>[...document.querySelectorAll('[data-source-row]')].some(el=>el.textContent.includes('broken.pdf')&&el.getAttribute('aria-busy')==='false'));
+  const broken=page.locator('[data-source-row]').filter({hasText:'broken.pdf'});
+  assert.ok(!(await broken.getAttribute('class')).includes('is-reading-source'));
+  await broken.locator('.notebook-source-open').click();await page.locator('#source-text-form').waitFor();
   const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);assert.deepEqual(errors,[]);
  }finally{await browser?.close();await stop();}
 });
-

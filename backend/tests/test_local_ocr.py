@@ -300,3 +300,52 @@ def test_worker_continues_after_one_bad_page(monkeypatch, capsys):
     assert [e["page"] for e in events] == [1, 2]
     assert events[0]["result"]["children"] == [] and events[1]["result"]["children"]
     assert released == [True]
+
+
+def test_raw_result_keeps_review_gate_and_unread_page_placeholders(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from mach_backend.local_ocr_jobs import register_local_ocr
+
+    store = WorkspaceStore(tmp_path)
+    pdf = tmp_path / "source.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.add_blank_page(width=200, height=200)
+    writer.write(pdf)
+    store.put(
+        "file:raw", "data:application/pdf;base64," + base64.b64encode(pdf.read_bytes()).decode()
+    )
+    jobs = LocalOcrJobs(store, tmp_path, tmp_path)
+
+    async def fake(source, numbers, workdir):
+        yield {
+            "number": 1,
+            "text": "Nội dung tự đọc vẫn chờ giáo viên đối chiếu.",
+            "needsOCR": False,
+            "needsReview": True,
+        }
+
+    monkeypatch.setattr("mach_backend.local_ocr_jobs.marker_pages", fake)
+
+    async def read():
+        state = await jobs.start({"fileId": "raw", "name": "raw.pdf", "batchSize": 1})
+        await jobs.tasks[state["id"]]
+        return state["id"]
+
+    job_id = asyncio.run(read())
+    app = FastAPI()
+    register_local_ocr(app, store, tmp_path, tmp_path, jobs=jobs)
+    with TestClient(app) as client:
+        response = client.get(f"/api/local-ocr/{job_id}/result")
+        assert response.status_code == 200
+        result = response.json()
+        assert len(result["pages"]) == 2 and result["needsReview"] is True
+        assert result["pages"][0]["needsReview"] is True
+        assert result["pages"][1]["needsOCR"] is True
+        assert client.post(f"/api/local-ocr/{job_id}/confirm", json={}).status_code == 409
+    other = FastAPI()
+    register_local_ocr(other, WorkspaceStore(tmp_path / "other"), tmp_path / "other", tmp_path)
+    with TestClient(other) as client:
+        assert client.get(f"/api/local-ocr/{job_id}/result").status_code == 404

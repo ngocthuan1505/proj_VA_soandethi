@@ -49,3 +49,81 @@ export async function openLocalOcr({ origin, request, modal, onConfirm, original
   host.closest('dialog')?.addEventListener('close',()=>{stopped=true;clearTimeout(timer);},{once:true});
   showOriginal();await refresh();
 }
+
+
+const automaticReads = new Map();
+export function automaticReadLabel(read) {
+  if (!read) return '';
+  if (read.status === 'done') return 'Đã đọc';
+  if (read.status === 'cancelled') return 'Đã dừng đọc';
+  if (read.status === 'failed') return read.error || 'Chưa đọc xong · mở tài liệu để kiểm tra';
+  return read.status === 'queued' ? 'Đang chuẩn bị đọc' : `Đang đọc · ${read.percentRead || 0}%`;
+}
+export function paintAutomaticRead(doc) {
+  document.querySelectorAll('[data-source-row]').forEach(row => {
+    if (row.dataset.sourceRow !== doc.id) return;
+    const reading = ['queued','processing','paused'].includes(doc.autoRead?.status);
+    row.classList.toggle('is-reading-source', reading);
+    row.setAttribute('aria-busy', String(reading));
+    const checkbox = row.querySelector('[data-note-source]');
+    if (checkbox) { checkbox.disabled = !(doc.pages || []).some(p => String(p.text || '').trim()); checkbox.setAttribute('aria-label','Dùng làm nguồn cho trợ lý: '+doc.name); }
+    let label = row.querySelector('[data-source-read-state]');
+    if (!label) { label = document.createElement('p'); label.dataset.sourceReadState = ''; label.className = 'notebook-source-read-state'; label.setAttribute('role','status'); row.append(label); }
+    label.textContent = automaticReadLabel(doc.autoRead);
+  });
+  if (!['queued','processing','paused'].includes(doc.autoRead?.status)) document.dispatchEvent?.(new CustomEvent('source-read-finished'));
+}
+export function applyAutomaticRead(doc, result) {
+  const own = new Map((doc.pages || []).filter(p => p.teacherReviewed || p.method === 'manual').map(p => [p.number,p]));
+  if (result.pages.length) doc.pages = result.pages.map(p => own.get(p.number) || p);
+  doc.totalPages = result.totalPages || doc.pages.length;
+  doc.text = doc.pages.map(p => p.text || '').join('\n\n');
+  doc.needsReview = doc.pages.some(p => p.needsReview || p.needsOCR);
+  doc.method = result.method;
+}
+export async function readSourceAutomatically({docId,getOwner,request,persist}) {
+  const owner = getOwner(), initial = owner?.docs.find(d => d.id === docId);
+  const key = `${owner?.id}:${docId}:${initial?.fileId}`;
+  if (!initial || automaticReads.has(key)) return;
+  automaticReads.set(key,true);
+  const find = () => getOwner()?.docs.find(d => d.id === docId && d.fileId === initial.fileId);
+  let jobId = initial.autoRead?.jobId;
+  const save = async () => { const e = getOwner(); if (e) { e.revision = (Number(e.revision)||0)+1; e.updated=Date.now(); await persist(); } };
+  const fail = async error => {
+    const doc = find();
+    if (doc) { doc.autoRead = {...doc.autoRead,status:'failed',error:error.message || 'Chưa đọc được tài liệu'}; paintAutomaticRead(doc); try { await save(); } catch {} }
+    automaticReads.delete(key);
+  };
+  const poll = async () => {
+    const doc = find();
+    if (!doc) { automaticReads.delete(key); try { await request(`/api/local-ocr/${jobId}`,undefined,'DELETE'); } catch {} return; }
+    try {
+      let state = await request(`/api/local-ocr/${jobId}`);
+      if (state.status === 'paused' && !state.hasMore) state = {...state,status:'done'};
+      if (state.status === 'paused' && state.hasMore) {
+        try { state = await request(`/api/local-ocr/${jobId}/retry`,{batchSize:0,pageRange:''}); }
+        catch(error) { if (error.status !== 409) throw error; state = await request(`/api/local-ocr/${jobId}`); }
+      }
+      if (['done','confirmed','failed','cancelled'].includes(state.status)) {
+        const result = await request(`/api/local-ocr/${jobId}/result`);
+        if (find() !== doc) { automaticReads.delete(key); if (find()) await readSourceAutomatically({docId,getOwner,request,persist}); return; }
+        applyAutomaticRead(doc,result);
+        doc.autoRead = {...doc.autoRead,status:state.status === 'confirmed' ? 'done' : state.status,percentRead:state.percentRead};
+        doc.autoRead.error = state.error || '';
+        await save(); paintAutomaticRead(doc); automaticReads.delete(key); return;
+      }
+      doc.autoRead = {...doc.autoRead,status:state.status,percentRead:state.percentRead};
+      paintAutomaticRead(doc);
+      setTimeout(poll,1000);
+    } catch(error) { await fail(error); }
+  };
+  try {
+    if (!jobId) {
+      const state = await request('/api/local-ocr',{fileId:initial.fileId,name:initial.name,batchSize:0});
+      jobId = state.id;
+      if (!find()) { automaticReads.delete(key); await request(`/api/local-ocr/${jobId}`,undefined,'DELETE'); return; }
+      initial.autoRead = {...initial.autoRead,jobId}; await save();
+    }
+    await poll();
+  } catch(error) { await fail(error); }
+}
