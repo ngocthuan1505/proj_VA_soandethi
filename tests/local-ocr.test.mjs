@@ -28,7 +28,7 @@ test('OCR local: hủy/đọc tiếp, sửa và xác nhận mới cập nhật n
   await host.locator('[data-ocr-cancel]').click();
   await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('Đã hủy'));
   await writeFile(path.join(dir,'ocr-release'),'release');
-  await host.locator('[data-ocr-retry]').click();
+  await host.locator('[data-ocr-next]').click();
   await host.locator('[data-ocr-text]:not([disabled])').waitFor();
   await host.locator('img[data-ocr-original]').evaluate(img=>new Promise((resolve,reject)=>{if(img.complete){img.naturalWidth ? resolve() : reject(Error('Không tải được ảnh gốc'));}else{img.onload=resolve;img.onerror=reject;}}));
   const textarea=host.locator('[data-ocr-text]');await textarea.fill('Câu 1. $2+3=5$. Đã đối chiếu đủ.');
@@ -90,7 +90,13 @@ test('Tải mới ảnh và PDF trên 100 trang đi được vào OCR local, ch�
   execFileSync(process.env.QA_PYTHON||path.resolve('backend/.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python'),['-c','from pypdf import PdfWriter; import sys; w=PdfWriter(); [w.add_blank_page(width=200,height=200) for _ in range(101)]; w.write(sys.argv[1])',pdf],{windowsHide:true});
   await page.locator('.sidebar [data-action="import-notebook-source"]').first().click();await page.locator('#doc-file').setInputFiles(pdf);
   await page.locator('[data-action="local-ocr-import"]').click();host=page.locator('[data-local-ocr]');await host.waitFor();
-  await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('101/101'));
+  await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('10/101'));
+  assert.match(await host.locator('[data-ocr-progress]').innerText(),/9.9%/);
+  await host.locator('[data-ocr-range]').fill('21-25');
+  await host.locator('[data-ocr-batch-size]').fill('5');
+  await host.locator('[data-ocr-next]:not([disabled])').click();
+  await page.waitForFunction(()=>document.querySelector('[data-ocr-progress]')?.textContent.includes('15/101'));
+  assert.match(await host.locator('[data-ocr-progress]').innerText(),/14.9%/);
   assert.equal(await host.locator('[data-ocr-confirm]').isDisabled(),true);
   snapshot=await(await page.request.get(base+'/api/kv?key=state')).json();assert.equal(snapshot.value.exams[0].docs.length,1);
   const calls=await(await page.request.get(base+'/__qa/calls')).json();assert.equal(calls.count,0);assert.deepEqual(errors,[]);

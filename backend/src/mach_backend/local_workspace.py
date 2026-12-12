@@ -141,6 +141,7 @@ from mach_backend.poc_trace import inspect_run
 from mach_backend.question_bank import register_question_bank_routes
 from mach_backend.question_parser import install_question_parser
 from mach_backend.save_exports import save_export_payload
+from mach_backend.shared_textbooks import SharedTextbooks
 from mach_backend.solution_generation import install_solution_generation
 from mach_backend.source_ocr import read_source
 from mach_backend.source_policy import (
@@ -155,7 +156,6 @@ from mach_backend.textbook_index import (
     TextbookIndexRequest,
     TextbookOcrPagesRequest,
     TextbookSearchRequest,
-    index_textbook_full,
     search_textbook_chunks,
     update_textbook_pages_from_ocr,
 )
@@ -776,6 +776,13 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     store = WorkspaceStore(directory, owner=owner_id)
     app.state.store = store
     app.state.local_ocr = register_local_ocr(app, store, directory, ROOT)
+    shared_library = SharedTextbooks(ROOT)
+    app.state.shared_textbooks = shared_library
+    from mach_backend.shared_library_routes import install_shared_library
+
+    install_shared_library(
+        app, shared_library, lambda: account_info is None or bool(account_info.get("admin", False))
+    )
     agent_mode = provider is None
     model_name = os.environ.get("MACH_MODEL", "qwen2.5:3b")
     provider = (
@@ -3897,7 +3904,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     async def textbook_index_route(body: TextbookIndexRequest):
         def _run():
             with store.connect() as db:
-                summary = index_textbook_full(ROOT, db, body)
+                summary = shared_library.hydrate(db, body.bookId, body.forceReindex)
                 sample = search_textbook_chunks(
                     db,
                     TextbookSearchRequest(
@@ -3914,6 +3921,14 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             return await asyncio.to_thread(_run)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.post("/api/notebook/textbook/chapters")
+    async def textbook_chapters_route(body: dict):
+        def select():
+            with store.connect() as db:
+                return shared_library.select_chapters(db, body.get("bookId"), body.get("chapters"))
+
+        return await asyncio.to_thread(select)
 
     @app.post("/api/notebook/textbook/search")
     async def textbook_search_route(body: TextbookSearchRequest):

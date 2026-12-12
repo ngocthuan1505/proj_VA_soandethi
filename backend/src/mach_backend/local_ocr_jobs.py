@@ -4,15 +4,18 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 from weakref import WeakKeyDictionary
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from pypdf import PdfReader, apply_configuration
 
+from mach_backend.local_documents import parse_page_range
 from mach_backend.marker_engine import MarkerError, marker_pages
 from mach_backend.matrix_import import decode_file
 from mach_backend.textbook_index import (
@@ -25,7 +28,44 @@ from mach_backend.textbook_index import (
 from mach_backend.textbook_library import resolve_textbook_entry
 
 _SLOTS = WeakKeyDictionary()
-_TERMINAL = {"done", "cancelled", "failed", "confirmed"}
+_TERMINAL = {"done", "cancelled", "failed", "confirmed", "paused"}
+
+
+@contextmanager
+def worker_lock(directory):
+    """Khóa OS tự nhả khi process chết; CLI và web không chạy trùng cùng một lượt."""
+    with (directory / "worker.lock").open("a+b") as handle:
+        if handle.tell() == 0:
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            def acquire():
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+            def release():
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            def acquire():
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def release():
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+        try:
+            acquire()
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            handle.seek(0)
+            release()
 
 
 def read_pdf_pages(source):
@@ -87,6 +127,29 @@ class LocalOcrJobs:
             if "book_id" not in columns:
                 db.execute("ALTER TABLE local_ocr_jobs ADD COLUMN book_id TEXT NOT NULL DEFAULT ''")
 
+            for column, decl in [
+                ("batch_size", "INTEGER NOT NULL DEFAULT 0"),
+                ("range_spec", "TEXT NOT NULL DEFAULT ''"),
+                ("batch_pages", "TEXT NOT NULL DEFAULT '[]'"),
+            ]:
+                if column not in columns:
+                    db.execute(f"ALTER TABLE local_ocr_jobs ADD COLUMN {column} {decl}")
+
+    def configure_batch(self, job_id, body):
+        size = body.get("batchSize", 0)
+        spec = body.get("pageRange", "")
+        if type(size) is not int or not 0 <= size <= 100:
+            raise HTTPException(400, "Chọn từ 1 đến 100 trang mỗi đợt, hoặc 0 để đọc tất cả.")
+        if not isinstance(spec, str) or len(spec) > 2000:
+            raise HTTPException(400, "Khoảng trang chưa hợp lệ.")
+        if spec:
+            parse_page_range(spec, max_page=self._job(job_id)["total"] or 2000)
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE local_ocr_jobs SET batch_size=?,range_spec=? WHERE id=?",
+                (size, spec, job_id),
+            )
+
     def _path(self, job_id):
         try:
             job_id = str(UUID(job_id))
@@ -111,6 +174,15 @@ class LocalOcrJobs:
                 "coalesce(sum(reviewed),0) FROM local_ocr_pages WHERE job_id=?",
                 (job_id,),
             ).fetchone()
+        batch = json.loads(row["batch_pages"])
+        with self.store.connect() as db:
+            ready_rows = db.execute(
+                "SELECT number,reviewed FROM local_ocr_pages WHERE job_id=? AND "
+                "coalesce(json_extract(payload,'$.needsOCR'),0)=0",
+                (job_id,),
+            ).fetchall()
+        ready_numbers = {r[0] for r in ready_rows}
+        reviewed_numbers = sorted(r[0] for r in ready_rows if r[1])
         return {
             "id": job_id,
             "name": row["name"],
@@ -119,6 +191,14 @@ class LocalOcrJobs:
             "pagesReady": ready,
             "pagesReviewed": reviewed,
             "error": row["error"],
+            "percentRead": round(100 * ready / row["total"], 1) if row["total"] else 0,
+            "batchPages": batch,
+            "batchReady": sum(n in ready_numbers for n in batch),
+            "reviewedPages": reviewed_numbers,
+            "readyPages": sorted(ready_numbers),
+            "batchSize": row["batch_size"],
+            "pageRange": row["range_spec"],
+            "hasMore": ready < row["total"],
             "needsTeacherReview": not (
                 row["total"] > 0 and ready == row["total"] and reviewed == row["total"]
             ),
@@ -179,16 +259,26 @@ class LocalOcrJobs:
             self._state(job_id, "done")
         return page
 
-    def confirm(self, job_id):
+    def confirm(self, job_id, numbers=None):
         status = self.status(job_id)
+        if self.busy(job_id) or status["status"] in {"queued", "processing"}:
+            raise HTTPException(409, "Chờ đợt đọc dừng trước khi thêm các trang đã duyệt.")
+        if numbers is None:
+            if not status["totalPages"] or status["pagesReviewed"] != status["totalPages"]:
+                raise HTTPException(
+                    409, "Đối chiếu toàn bộ hoặc chọn các trang đã xác nhận để thêm nguồn."
+                )
+            numbers = list(range(1, status["totalPages"] + 1))
         if (
-            status["status"] not in {"done", "confirmed"}
-            or not status["totalPages"]
-            or status["pagesReady"] != status["totalPages"]
-            or status["pagesReviewed"] != status["totalPages"]
+            not isinstance(numbers, list)
+            or not numbers
+            or len(numbers) > 2000
+            or any(type(n) is not int or not 1 <= n <= status["totalPages"] for n in numbers)
         ):
-            raise HTTPException(409, "Đọc và xác nhận từng trang trước khi thêm nguồn.")
-        pages = [self.page(job_id, i) for i in range(1, status["totalPages"] + 1)]
+            raise HTTPException(400, "Chọn các trang đã đối chiếu để thêm nguồn.")
+        pages = [self.page(job_id, n) for n in sorted(set(numbers))]
+        if any(not p.get("reviewed") or p.get("needsOCR") for p in pages):
+            raise HTTPException(409, "Xác nhận nội dung từng trang được chọn trước khi thêm nguồn.")
         summary = {}
         book_id = self._job(job_id)["book_id"]
         if book_id:
@@ -197,11 +287,20 @@ class LocalOcrJobs:
                 index_textbook_full(
                     self.project, db, TextbookIndexRequest(bookId=book_id, consent=True)
                 )
+                indexed_sha = db.execute(
+                    "SELECT file_sha256 FROM textbook_books WHERE book_id=?", (book_id,)
+                ).fetchone()[0]
+                if indexed_sha != self._job(job_id)["sha"]:
+                    raise HTTPException(
+                        409, "Bản SGK gốc đã đổi. Đọc lại đúng phiên bản trước khi thêm nguồn."
+                    )
                 summary = update_textbook_pages_from_ocr(db, book_id, pages)
-        self._state(job_id, "confirmed")
+        self._state(job_id, "confirmed" if len(pages) == status["totalPages"] else "paused")
         return {
             **summary,
             "pages": pages,
+            "totalPages": status["totalPages"],
+            "selectedPages": [p["number"] for p in pages],
             "method": "marker_local",
             "needsReview": False,
             "sentToAI": False,
@@ -286,17 +385,36 @@ class LocalOcrJobs:
                 "INSERT INTO local_ocr_jobs(id,sha,name,suffix,status,book_id) VALUES(?,?,?,?,?,?)",
                 (job_id, sha, str(name), suffix, "queued", body.get("bookId") or ""),
             )
+        self.configure_batch(job_id, body)
         self.launch(job_id)
         return self.status(job_id)
 
     def launch(self, job_id):
-        if job_id in self.tasks:
+        # GET tiến độ có thể vừa đọc trạng thái cũ trước khi worker chuyển sang paused.
+        # Chỉ phục hồi lượt còn chạy; không tự khởi động đợt tiếp theo.
+        if job_id in self.tasks or self._job(job_id)["status"] not in {"queued", "processing"}:
             return
         task = asyncio.create_task(self.run(job_id))
         self.tasks[job_id] = task
         task.add_done_callback(lambda _: self.tasks.pop(job_id, None))
 
+    def busy(self, job_id):
+        if job_id in self.tasks:
+            return True
+        if not self._path(job_id).is_dir():
+            return False
+        with worker_lock(self._path(job_id)) as acquired:
+            return not acquired
+
     async def run(self, job_id):
+        try:
+            with worker_lock(self._path(job_id)) as acquired:
+                if acquired and self._job(job_id)["status"] in {"queued", "processing"}:
+                    await self._run_owned(job_id)
+        except OSError:
+            self._state(job_id, "failed", "Không mở được dữ liệu lượt đọc. Kiểm tra kho trên máy.")
+
+    async def _run_owned(self, job_id):
         loop = asyncio.get_running_loop()
         slot = _SLOTS.setdefault(loop, asyncio.Semaphore(1))
         try:
@@ -307,16 +425,53 @@ class LocalOcrJobs:
                 job = self._job(job_id)
                 directory = self._path(job_id)
                 source = directory / ("source" + job["suffix"])
-                if job["suffix"] == ".pdf":
-                    pages = await classify_pdf(source)
+                plan = directory / "page-plan.json"
+                if plan.is_file():
+                    pages = json.loads(await asyncio.to_thread(plan.read_text, encoding="utf-8"))
                 else:
-                    pages = [{"number": 1, "text": "", "needsOCR": True}]
+                    if job["suffix"] == ".pdf":
+                        pages = await classify_pdf(source)
+                    else:
+                        pages = [{"number": 1, "text": "", "needsOCR": True}]
+                    temporary = directory / "page-plan.tmp"
+                    await asyncio.to_thread(
+                        temporary.write_text,
+                        json.dumps(pages, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                    temporary.replace(plan)
                 if not 1 <= len(pages) <= 2000:
                     raise MarkerError("Tài liệu cần có từ 1 đến 2.000 trang.")
                 with self.store.connect() as db:
                     db.execute("UPDATE local_ocr_jobs SET total=? WHERE id=?", (len(pages), job_id))
+                with self.store.connect() as db:
+                    cached = {
+                        r[0]
+                        for r in db.execute(
+                            "SELECT number FROM local_ocr_pages WHERE job_id=? AND "
+                            "coalesce(json_extract(payload,'$.needsOCR'),0)=0",
+                            (job_id,),
+                        )
+                    }
+                if job["range_spec"]:
+                    targets = [
+                        n
+                        for n in parse_page_range(job["range_spec"], max_page=len(pages))
+                        if n not in cached
+                    ]
+                else:
+                    targets = [p["number"] for p in pages if p["number"] not in cached]
+                if job["batch_size"]:
+                    targets = targets[: job["batch_size"]]
+                with self.store.connect() as db:
+                    db.execute(
+                        "UPDATE local_ocr_jobs SET batch_pages=? WHERE id=?",
+                        (json.dumps(targets), job_id),
+                    )
                 missing = []
                 for page in pages:
+                    if page["number"] not in targets:
+                        continue
                     if self.cancelled(job_id):
                         return
                     try:
@@ -337,14 +492,14 @@ class LocalOcrJobs:
                             return
                         self.save_page(job_id, page)
                 summary = self.status(job_id)
-                if summary["pagesReady"] < summary["totalPages"]:
+                if summary["batchReady"] < len(targets):
                     self._state(
                         job_id,
                         "failed",
                         "Có trang chưa đọc rõ. Đối chiếu để nhập lại hoặc chọn thử đọc tiếp.",
                     )
                 else:
-                    self._state(job_id, "done")
+                    self._state(job_id, "done" if not summary["hasMore"] else "paused")
         except asyncio.CancelledError:
             self._state(job_id, "cancelled")
         except (TimeoutError, MarkerError, OSError) as exc:
@@ -372,30 +527,55 @@ class LocalOcrJobs:
             )
 
 
-def register_local_ocr(app, store, directory, project):
-    jobs = LocalOcrJobs(store, directory, project)
+def register_local_ocr(
+    app,
+    store,
+    directory,
+    project,
+    *,
+    prefix="/api/local-ocr",
+    guard=None,
+    books_only=False,
+    jobs=None,
+):
+    jobs = jobs or LocalOcrJobs(store, directory, project)
 
-    @app.post("/api/local-ocr")
+    async def authorized():
+        if guard is not None and not guard():
+            raise HTTPException(403, "Chỉ quản trị viên được chuẩn bị và duyệt thư viện SGK.")
+
+    dependencies = [Depends(authorized)] if guard else []
+
+    @app.post(f"{prefix}", dependencies=dependencies)
     async def start_local_ocr(body: dict):
+        if books_only and not body.get("bookId"):
+            raise HTTPException(400, "Thư viện chung chỉ nhận SGK trong danh mục.")
         return await jobs.start(body)
 
-    @app.get("/api/local-ocr/{job_id}")
+    @app.get(f"{prefix}/{{job_id}}", dependencies=dependencies)
     async def local_ocr_status(job_id: str):
         status = await asyncio.to_thread(jobs.status, job_id)
         if status["status"] in {"queued", "processing"}:
             jobs.launch(job_id)
         return status
 
-    @app.delete("/api/local-ocr/{job_id}")
+    @app.delete(f"{prefix}/{{job_id}}", dependencies=dependencies)
     async def cancel_local_ocr(job_id: str):
         return jobs.cancel(job_id)
 
-    @app.post("/api/local-ocr/{job_id}/retry")
-    async def retry_local_ocr(job_id: str):
-        if jobs._job(job_id)["status"] not in {"failed", "cancelled"}:
+    @app.post(f"{prefix}/{{job_id}}/retry", dependencies=dependencies)
+    async def retry_local_ocr(job_id: str, body: dict | None = None):
+        if jobs._job(job_id)["status"] not in {
+            "failed",
+            "cancelled",
+            "paused",
+            "confirmed",
+            "done",
+        }:
             raise HTTPException(409, "Lượt đọc chưa dừng. Chờ hoàn tất hoặc hủy trước.")
-        if job_id in jobs.tasks:
+        if jobs.busy(job_id):
             raise HTTPException(409, "Đang dừng bộ đọc. Chờ một lúc rồi thử lại.")
+        jobs.configure_batch(job_id, body or {})
         with store.connect() as db:
             db.execute(
                 "UPDATE local_ocr_jobs SET cancelled=0,status='queued',error='' WHERE id=?",
@@ -404,16 +584,16 @@ def register_local_ocr(app, store, directory, project):
         jobs.launch(job_id)
         return jobs.status(job_id)
 
-    @app.get("/api/local-ocr/{job_id}/pages/{number}")
+    @app.get(f"{prefix}/{{job_id}}/pages/{{number}}", dependencies=dependencies)
     def local_ocr_page(job_id: str, number: int):
         return jobs.page(job_id, number)
 
-    @app.put("/api/local-ocr/{job_id}/pages/{number}")
+    @app.put(f"{prefix}/{{job_id}}/pages/{{number}}", dependencies=dependencies)
     def review_local_ocr_page(job_id: str, number: int, body: dict):
         return jobs.review(job_id, number, body.get("text"))
 
-    @app.post("/api/local-ocr/{job_id}/confirm")
-    def confirm_local_ocr(job_id: str):
-        return jobs.confirm(job_id)
+    @app.post(f"{prefix}/{{job_id}}/confirm", dependencies=dependencies)
+    def confirm_local_ocr(job_id: str, body: dict | None = None):
+        return jobs.confirm(job_id, (body or {}).get("pageNumbers"))
 
     return jobs
