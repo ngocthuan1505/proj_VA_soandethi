@@ -132,6 +132,13 @@ def test_shared_sgk_keeps_unread_chapter_pages_and_is_reused(tmp_path, monkeypat
         job = await jobs.start({"bookId": "book"})
         job_id = job["id"]
         await jobs.tasks[job_id]
+        reader = WorkspaceStore(tmp_path / "reader-before-review")
+        with reader.connect() as db:
+            cached = library.read_pages(db, "book", "2")
+        assert cached["readComplete"] and cached["readPages"] == 4
+        assert not cached["libraryReady"]
+        assert cached["pages"][0]["text"] == text[2]
+        assert cached["pages"][0]["needsReview"] is True
         for number in [1, 3]:
             jobs.review(job_id, number, text[number])
         jobs.confirm(job_id, [1, 3])
@@ -300,3 +307,36 @@ def test_relative_library_paths_are_resolved_before_worker(tmp_path, monkeypatch
         assert jobs.status(job["id"])["pagesReady"] == 1
 
     asyncio.run(check())
+
+
+def test_reader_uses_stored_pages_without_starting_ocr(tmp_path, monkeypatch):
+    from mach_backend.textbook_index import update_textbook_pages_from_ocr
+
+    project, library = make_library(tmp_path)
+    library.ensure("book")
+    with library.store.connect() as db:
+        db.row_factory = __import__("sqlite3").Row
+        update_textbook_pages_from_ocr(
+            db,
+            "book",
+            [
+                {
+                    "number": n,
+                    "text": "Trang nguồn đã chuẩn bị với công thức $x^2$, đủ nội dung kiểm thử.",
+                    "reviewed": True,
+                }
+                for n in range(1, 5)
+            ],
+        )
+
+    def no_ocr(*args, **kwargs):
+        raise AssertionError("Không được OCR lại SGK khi mở nguồn")
+
+    monkeypatch.setattr(LocalOcrJobs, "start", no_ocr)
+    user = WorkspaceStore(tmp_path / "user")
+    with user.connect() as db:
+        result = library.read_pages(db, "book", "3-4")
+    assert result["libraryReady"] is True
+    assert [p["number"] for p in result["pages"]] == [3, 4]
+    assert all("$x^2$" in p["text"] for p in result["pages"])
+    assert all(not p["needsOCR"] and not p["needsReview"] for p in result["pages"])

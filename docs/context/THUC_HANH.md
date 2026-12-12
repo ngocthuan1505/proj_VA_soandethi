@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — SGK dùng dữ liệu backend, không OCR lại cho từng người
+
+- Chặn readSourceAutomatically với textbookId; mount không tạo/khôi phục OCR cá nhân cho SGK. Thêm API lấy trang SGK từ thư viện chung; cả thêm khoảng trang và xem nguồn dùng dữ liệu backend. Sách toàn bộ mở trang 1 và có đủ điều hướng theo totalPages, không còn giới hạn bởi tối đa 24 đoạn mẫu.
+- read_pages lấy bản đã chuẩn bị; nếu trang chưa được xuất bản nhưng có OCR thô cùng SHA trong cache quản trị thì phục vụ để đọc, giữ needsReview=true. readComplete/readPages phản ánh đã đọc, libraryReady vẫn phản ánh bản sẵn sàng tin cậy. Không trộn tài liệu riêng, không tự duyệt/citation hóa OCR chưa đối chiếu. Có guard chống phản hồi trang cũ ghi đè khi chuyển trang nhanh.
+- Kiểm tra dữ liệu thật chỉ đọc: 27 sách/7.305 trang trong chỉ mục, 1.159 trang chưa có lớp chữ chuẩn; cache quản trị có 13 job done/1.066 trang OCR, 0 trang đã duyệt. Không tuyên bố toàn bộ thư viện đã chính xác hoặc đủ; không chạy OCR thêm trong lượt này.
+- 43 test backend shared_textbooks/textbook_library/source_documents đạt; sau bổ sung dùng cache thô chạy lại shared_textbooks+textbook_library 26/26 đạt. Test Chrome SGK 1→133 và 0 request OCR đạt; 6 test auto-source-read đạt; hồi quy OCR/math trước đó 2 browser +3 render đạt. Ruff/ty cho file liên quan/node --check/diff --check đạt. Chưa full suite; chưa push.
+
+
 ### 13/12/2026 — Render nội dung OCR không suy đoán công thức
 
 - Lỗi trình bày nguồn dùng bộ đoán toán của lời giải: chuyển sang sourceTextHTML chỉ render dấu phân cách LaTeX thật, giữ số liệu/năm/chữ nguyên văn, chuẩn hóa Unicode NFC và thu khoảng trắng dư; số mũ/chỉ số dạng ^{}/_{} hiển thị đúng cấp. Không tự đổi 1350 thành 135° hoặc đoán lại tiếng Việt.
@@ -1331,6 +1339,14 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — SGK dùng dữ liệu backend, không OCR lại cho từng người
+
+- Chặn readSourceAutomatically với textbookId; mount không tạo/khôi phục OCR cá nhân cho SGK. Thêm API lấy trang SGK từ thư viện chung; cả thêm khoảng trang và xem nguồn dùng dữ liệu backend. Sách toàn bộ mở trang 1 và có đủ điều hướng theo totalPages, không còn giới hạn bởi tối đa 24 đoạn mẫu.
+- read_pages lấy bản đã chuẩn bị; nếu trang chưa được xuất bản nhưng có OCR thô cùng SHA trong cache quản trị thì phục vụ để đọc, giữ needsReview=true. readComplete/readPages phản ánh đã đọc, libraryReady vẫn phản ánh bản sẵn sàng tin cậy. Không trộn tài liệu riêng, không tự duyệt/citation hóa OCR chưa đối chiếu. Có guard chống phản hồi trang cũ ghi đè khi chuyển trang nhanh.
+- Kiểm tra dữ liệu thật chỉ đọc: 27 sách/7.305 trang trong chỉ mục, 1.159 trang chưa có lớp chữ chuẩn; cache quản trị có 13 job done/1.066 trang OCR, 0 trang đã duyệt. Không tuyên bố toàn bộ thư viện đã chính xác hoặc đủ; không chạy OCR thêm trong lượt này.
+- 43 test backend shared_textbooks/textbook_library/source_documents đạt; sau bổ sung dùng cache thô chạy lại shared_textbooks+textbook_library 26/26 đạt. Test Chrome SGK 1→133 và 0 request OCR đạt; 6 test auto-source-read đạt; hồi quy OCR/math trước đó 2 browser +3 render đạt. Ruff/ty cho file liên quan/node --check/diff --check đạt. Chưa full suite; chưa push.
+
 
 ### 13/12/2026 — Render nội dung OCR không suy đoán công thức
 

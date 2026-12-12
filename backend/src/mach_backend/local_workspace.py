@@ -161,7 +161,6 @@ from mach_backend.textbook_index import (
 )
 from mach_backend.textbook_library import (
     TextbookSourceRequest,
-    read_textbook_source,
     resolve_textbook_entry,
 )
 from mach_backend.tnmaker_export import export_tnmaker_pack
@@ -3896,9 +3895,21 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     @app.post("/api/notebook/textbook")
     async def textbook_source_route(body: TextbookSourceRequest):
         try:
-            return await asyncio.to_thread(read_textbook_source, ROOT, body)
+            if not body.consent:
+                raise HTTPException(400, "Xác nhận thêm sách vào nguồn trước khi đọc.")
+
+            def read_cached():
+                with store.connect() as db:
+                    return shared_library.read_pages(db, body.bookId, body.pages)
+
+            return await asyncio.to_thread(read_cached)
         except HTTPException as error:
             return JSONResponse({"error": error.detail}, error.status_code)
+
+    @app.get("/api/notebook/textbook/{book_id}/pages/{number}")
+    def textbook_cached_page(book_id: str, number: int):
+        with store.connect() as db:
+            return shared_library.read_pages(db, book_id, number)
 
     @app.post("/api/notebook/textbook/index")
     async def textbook_index_route(body: TextbookIndexRequest):

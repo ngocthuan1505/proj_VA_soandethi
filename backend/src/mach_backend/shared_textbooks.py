@@ -14,7 +14,7 @@ from mach_backend.textbook_index import (
     ensure_textbook_index_schema,
     index_textbook_full,
 )
-from mach_backend.textbook_library import resolve_textbook_entry
+from mach_backend.textbook_library import page_numbers, resolve_textbook_entry
 from mach_backend.workspace_store import WorkspaceStore
 
 
@@ -146,6 +146,64 @@ class SharedTextbooks:
                 (book_id, book["indexed_at"]),
             )
         return summary
+
+    def read_pages(self, target, book_id, selection):
+        summary = self.hydrate(target, book_id)
+        numbers = page_numbers(str(selection), summary["totalPages"])
+        marks = ",".join("?" for _ in numbers)
+        rows = target.execute(
+            f"SELECT * FROM textbook_pages WHERE book_id=? AND page_number IN ({marks}) "
+            "ORDER BY page_number",
+            [book_id, *numbers],
+        ).fetchall()
+        pages = [
+            {
+                "number": r["page_number"],
+                "text": r["text"],
+                "chapter": r["chapter"],
+                "lesson": r["lesson"],
+                "needsOCR": bool(r["needs_ocr"]),
+                "needsReview": bool(r["needs_ocr"] or summary.get("privateBookOverride")),
+                "method": "backend_textbook_library",
+            }
+            for r in rows
+        ]
+        with self.store.connect() as source:
+            source.row_factory = sqlite3.Row
+            ready = {
+                r[0]
+                for r in source.execute(
+                    "SELECT page_number FROM textbook_pages WHERE book_id=? AND needs_ocr=0",
+                    (book_id,),
+                )
+            }
+            raw_pages = {}
+            if source.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='local_ocr_pages'"
+            ).fetchone():
+                rows = source.execute(
+                    "SELECT p.number,p.payload FROM local_ocr_pages p JOIN local_ocr_jobs j "
+                    "ON p.job_id=j.id JOIN textbook_books b ON b.book_id=j.book_id "
+                    "WHERE j.book_id=? AND j.sha=b.file_sha256 "
+                    "AND coalesce(json_extract(p.payload,'$.needsOCR'),0)=0 ORDER BY j.rowid",
+                    (book_id,),
+                )
+                for row in rows:
+                    ready.add(row["number"])
+                    if row["number"] in numbers:
+                        raw_pages[row["number"]] = json.loads(row["payload"])
+        for i, page in enumerate(pages):
+            if page["needsOCR"] and page["number"] in raw_pages:
+                pages[i] = raw_pages[page["number"]] | {
+                    "needsReview": True,
+                    "teacherReviewed": False,
+                }
+        return summary | {
+            "selectedPages": numbers,
+            "pages": pages,
+            "readPages": len(ready),
+            "readComplete": len(ready) == summary["totalPages"],
+        }
 
     def select_chapters(self, target, book_id, titles):
         if (

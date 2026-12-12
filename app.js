@@ -1854,7 +1854,7 @@ async function handleAction(a, n) {
   }
   if (a === 'source' && n.closest?.('.notebook-source-row')) {
     const doc = exam().docs.find(item => item.id === n.dataset.doc);
-    const firstPage = Number(doc?.pages?.[0]?.number) || 1;
+    const firstPage = doc?.fullBookIndexed ? 1 : Number(doc?.pages?.[0]?.number) || 1;
     if (mvpContext?.openSourceViewer) await mvpContext.openSourceViewer(n.dataset.doc, Number(n.dataset.page) || firstPage, '');
     else await showSource(n.dataset.doc);
     return;

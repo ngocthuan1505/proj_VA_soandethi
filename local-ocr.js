@@ -54,6 +54,7 @@ export async function openLocalOcr({ origin, request, modal, onConfirm, original
 const automaticReads = new Map();
 export function automaticReadLabel(read) {
   if (!read) return '';
+  if (read.status === 'library-pending') return 'Thư viện backend chưa chuẩn bị đủ nội dung';
   if (read.status === 'done') return 'Đã đọc';
   if (read.status === 'cancelled') return 'Đã dừng đọc';
   if (read.status === 'failed') return read.error || 'Chưa đọc xong · mở tài liệu để kiểm tra';
@@ -87,7 +88,7 @@ export function applyAutomaticRead(doc, result) {
 export async function readSourceAutomatically({docId,getOwner,request,persist}) {
   const owner = getOwner(), initial = owner?.docs.find(d => d.id === docId);
   const key = `${owner?.id}:${docId}:${initial?.fileId || initial?.textbookId}`;
-  if (!initial || automaticReads.has(key)) return;
+  if (!initial || initial.textbookId || automaticReads.has(key)) return;
   automaticReads.set(key,true);
   const find = () => getOwner()?.docs.find(d => d.id === docId && d.fileId === initial.fileId && d.textbookId === initial.textbookId);
   let jobId = initial.autoRead?.jobId, transientFailures = 0;
