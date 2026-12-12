@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Chế độ đọc tài liệu nguồn
+
+- showSource giữ nguyên dữ liệu và handler, bổ sung vùng đọc trước công cụ: văn bản qua richTextHTML/KaTeX, ảnh data-image được trích xuất hiển thị dưới nội dung; trang chưa có chữ hiển thị ảnh/PDF gốc (gồm SGK sourceUrl). Có văn bản thì bản gốc nằm trong disclosure để đối chiếu. Giữ nhãn số trang và điều hướng bên ngoài.
+- Thu OCR, chọn chương, chỉ mục và form sửa vào details mặc định đóng; nút dùng nguồn tạo đề vẫn ở ngoài. Không tự tóm tắt AI, không công nhận OCR là nội dung đã giáo viên xác nhận, không thay citation hay backend. Ảnh từ OCR chỉ hiện nếu dữ liệu trang đã có; không tái dựng hình mất trong OCR.
+- Chrome fixture đạt: mở nguồn vào vùng đọc, công cụ mặc định đóng, mở lại textarea, lưu công thức và mở lại render KaTeX. node --check mvp.js/git diff --check đạt; ảnh/script ngoài repo. Chưa kiểm thực tế đủ 133 trang SGK hoặc ảnh trích xuất trên tài liệu thật, chưa chạy toàn bộ suite, chưa push.
+
+
 ### 13/12/2026 — Giản lược mục Hình ảnh
 
 - Bỏ dòng mô tả nhỏ trong menu đa phương tiện. SVG hình ảnh trên toolbar và trong menu dùng khung rect bo góc rx=3, giữ nét currentColor; không đổi xử lý chèn ảnh.
@@ -1283,6 +1290,13 @@ Người thực hiện và tích hợp BE05: @ngocthuan1505. Cổng đã cấu h
 - Kiểm mới: 27 pytest (team_workspace + agy_auto_create), 15 Node (server-ai + poc-connections), Ruff check, định dạng bốn tệp Python đã sửa và ty check src đạt. Dùng dữ liệu thử trong thư mục tạm; chưa gọi model thật, chưa kiểm toàn bộ repo và chưa triển khai máy chủ.
 
 ## Bàn giao: xây app và kiểm thử
+
+### 13/12/2026 — Chế độ đọc tài liệu nguồn
+
+- showSource giữ nguyên dữ liệu và handler, bổ sung vùng đọc trước công cụ: văn bản qua richTextHTML/KaTeX, ảnh data-image được trích xuất hiển thị dưới nội dung; trang chưa có chữ hiển thị ảnh/PDF gốc (gồm SGK sourceUrl). Có văn bản thì bản gốc nằm trong disclosure để đối chiếu. Giữ nhãn số trang và điều hướng bên ngoài.
+- Thu OCR, chọn chương, chỉ mục và form sửa vào details mặc định đóng; nút dùng nguồn tạo đề vẫn ở ngoài. Không tự tóm tắt AI, không công nhận OCR là nội dung đã giáo viên xác nhận, không thay citation hay backend. Ảnh từ OCR chỉ hiện nếu dữ liệu trang đã có; không tái dựng hình mất trong OCR.
+- Chrome fixture đạt: mở nguồn vào vùng đọc, công cụ mặc định đóng, mở lại textarea, lưu công thức và mở lại render KaTeX. node --check mvp.js/git diff --check đạt; ảnh/script ngoài repo. Chưa kiểm thực tế đủ 133 trang SGK hoặc ảnh trích xuất trên tài liệu thật, chưa chạy toàn bộ suite, chưa push.
+
 
 ### 13/12/2026 — Giản lược mục Hình ảnh
 
