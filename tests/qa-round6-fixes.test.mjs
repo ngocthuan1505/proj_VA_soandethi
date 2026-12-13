@@ -380,14 +380,8 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
     // 5a. Đổi phạm vi Câu/Đề ngay trong #audio-attach-form
-    const directMedia = page.locator('.editor-toolbar [data-action="studio-media"]:visible').first();
-    if (await directMedia.count()) {
-      await directMedia.click();
-    } else {
-      await page.locator('[data-priority-more="toolbar"]:visible').first().click();
-      await page.locator('.priority-more-popover .priority-more-item').filter({hasText: 'Đa phương tiện'}).first().click();
-    }
-    await page.locator('.media-menu [data-action="insert-audio"], .media-menu [data-action="exam-audio"]').first().click();
+    await page.locator('.menubar [data-menu="insert"]').click();
+    await page.locator('.document-menu [data-action="insert-audio"]').click();
     await page.locator('#audio-attach-form').waitFor({state: 'visible'});
     const targetSelect = page.locator('#audio-attach-form [data-audio-target-select]');
     await targetSelect.selectOption('exam');

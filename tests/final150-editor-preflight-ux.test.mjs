@@ -458,7 +458,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     const q1MoreActions = await page.locator(`[data-q="${q1Id}"] .q-more-actions-menu button`).evaluateAll(
       (els) => els.map((el) => el.dataset.action),
     );
-    assert.deepEqual(q1MoreActions, ['q-equivalent', 'q-change-level', 'q-generate-solution']);
+    assert.deepEqual(q1MoreActions, ['q-equivalent', 'q-change-level', 'q-generate-solution', 'q-guided-solution']);
 
     // Test không lộ chuỗi thô trên Q1 & có authorFamily bên cột trái
     const q1DualText = await page.locator(`[data-q="${q1Id}"] [data-dual-solution-grid]`).textContent();

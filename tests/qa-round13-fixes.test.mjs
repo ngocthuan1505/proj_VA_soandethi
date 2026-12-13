@@ -86,7 +86,7 @@ test('Round 13 Chrome + FastAPI: Lối vào Định dạng trang & 2 cột, kh�
     await page.locator('.paper .question').first().waitFor({state: 'visible'});
 
     // 1. Giữ nguyên đúng 5 menu chính và mở #layout-form qua Tệp, Thiết lập trang, và Ctrl+K
-    assert.equal(await page.locator('.menubar .menu-button').count(), 5);
+    assert.equal(await page.locator('.menubar .menu-button[data-menu]').count(), 5);
 
     await page.locator('.menubar .menu-button[data-menu="file"]').click();
     assert.equal(await page.locator('.document-menu [data-action="layout"]').count(), 0);

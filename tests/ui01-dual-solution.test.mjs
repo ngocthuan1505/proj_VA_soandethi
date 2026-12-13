@@ -387,7 +387,11 @@ test('UI01 Browser 1280x720: A1 giải sạch + toggle Tiptap, Lỗi 44-47, hàn
 
     const liveGrid = page.locator(`#q-${liveId} .dual-solution-grid`);
     assert.ok((await liveGrid.locator('.is-author').innerText()).includes(agy.solution));
-    assert.ok((await liveGrid.locator('.is-independent').innerText()).includes(deepseek.solution));
+    assert.equal(
+      (await liveGrid.locator('.is-independent .dual-solution-body').innerText()).replace(/\s/g,''),
+      deepseek.solution.replace(/\s/g,''),
+      'Lời giải độc lập phải giữ đầy đủ nội dung khi chia đoạn',
+    );
     assert.ok((await liveGrid.innerText()).includes(deepseek.model));
 
     // A1 trên câu 3 (không dual-grid): chỉ 1 khối Markdown+KaTeX sạch, không raw **Bước 1:**, click mở Tiptap -> Xong quay lại view

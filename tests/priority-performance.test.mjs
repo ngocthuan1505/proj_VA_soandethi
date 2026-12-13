@@ -78,9 +78,9 @@ test('Trình duyệt: chọn trang thiếu đúng phạm vi và gộp tiến đ�
     const saved=await page.request.put(base+'/api/kv',{headers:{Origin:base,'If-Match':String(snapshot.revision)},data:{key:'state',value:snapshot.value}});
     assert.ok(saved.ok());await page.reload();await page.locator('.paper').waitFor();
     await page.locator('[data-action="source"][data-doc="sparse-source"]').first().click();
-    await page.locator('#textbook-index-panel [data-review-page="5"]').click();
-    await page.locator('.source-pdf-frame').waitFor();
-    assert.match(await page.locator('.source-pdf-frame').getAttribute('src'),/#page=5$/);
+    await page.locator('#source-page').selectOption('5');
+    await page.locator('.source-reader-original').waitFor();
+    assert.match(await page.locator('.source-reader-original').getAttribute('src'),/#page=5$/);
     assert.ok(!(await page.locator('#dialog').innerText()).includes('TRANG_HAI_KHONG_DUOC_HIEN_O_TRANG_NAM'));
     await page.locator('#dialog [data-action="close"]').first().click();
     const sparseSnapshot=await (await page.request.get(base+'/api/kv?key=state')).json();
@@ -89,9 +89,9 @@ test('Trình duyệt: chọn trang thiếu đúng phạm vi và gộp tiến đ�
     assert.ok((await page.request.put(base+'/api/kv',{headers:{Origin:base,'If-Match':String(sparseSnapshot.revision)},data:{key:'state',value:sparseSnapshot.value}})).ok());
     await page.reload();await page.locator('.paper').waitFor();
     await page.locator('[data-action="source"][data-doc="sparse-source"]').first().click();
-    await page.locator('#textbook-index-panel [data-review-page="5"]').click();
-    await page.locator('[data-source-active-page="5"]').waitFor();
-    assert.equal(await page.locator('#source-page-select option').count(),6);
+    await page.locator('#source-page').selectOption('5');
+    await page.waitForFunction(()=>document.querySelector('#source-page')?.value==='5');
+    assert.equal(await page.locator('#source-page option').count(),6);
     assert.ok(!(await page.locator('#dialog').innerText()).includes('TRANG_HAI_KHONG_DUOC_HIEN_O_TRANG_NAM'));
     await page.locator('#dialog [data-action="close"]').first().click();
     const result=await page.evaluate(async()=>{

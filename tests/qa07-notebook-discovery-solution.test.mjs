@@ -220,11 +220,12 @@ test('QA07 Chrome + FastAPI: tìm nguồn LangSearch (cold-start + fixture nhậ
     // 5. Mở showSource từ nguồn đã nhập & kiểm tra nút Xem PDF gốc
     await page.locator('.notebook-source-row [data-source-type="pdf"]').waitFor({state: 'visible'});
     await page.locator('.notebook-source-open', {hasText: 'Chuyên đề Lượng giác 11.pdf'}).click();
-    await page.locator('[data-open-pdf-preview]').waitFor({state: 'visible'});
-    await page.locator('[data-open-pdf-preview]').click();
-    await page.locator('.source-pdf-view .source-pdf-frame').waitFor({state: 'visible'});
-    await page.locator('[data-pdf-back]').click();
-    await page.locator('#source-text-form').waitFor({state: 'visible'});
+    await page.locator('.source-reader').waitFor({state:'visible'});
+    const originalToggle=page.locator('.source-reader-original-toggle summary');
+    if(await originalToggle.count()) await originalToggle.click();
+    await page.locator('.source-reader-original').waitFor({state:'visible'});
+    assert.match(await page.locator('.source-reader-original').getAttribute('src'), /#page=1$/);
+    assert.equal(await page.locator('#source-text-form').count(),0);
     await page.keyboard.press('Escape');
 
     // 6. Tải lại trang kiểm tra bền vững trên SQLite & Xóa lượt tìm kiếm giữ nguyên nguồn

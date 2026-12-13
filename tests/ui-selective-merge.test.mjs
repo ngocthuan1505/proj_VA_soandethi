@@ -28,7 +28,8 @@ test('Gộp UI chọn lọc: header gọn, mục lục, footer và menu giữ ch
     assert.equal(await page.locator('#page-jump').isVisible(),true);
    }
    assert.equal(await page.locator('header.top .header-export-btn,header.top .header-variant-btn').count(),0);
-   assert.equal(await page.locator('header.top .header-print-btn,header.top .ai-button').count(),0);
+   assert.equal(await page.locator('header.top .header-print-btn').count(),0);
+   assert.equal(await page.locator('header.top .ai-button .ai-bot').count(),1);
    assert.equal(await page.locator('.editor-toolbar [data-action="print-exam"]').count(),1);
    if(process.env.EXAMAKER_CAPTURE_UI&&width===1600)await page.screenshot({path:path.join(process.env.EXAMAKER_CAPTURE_UI,`ui-merged-${theme}.png`)});
   }

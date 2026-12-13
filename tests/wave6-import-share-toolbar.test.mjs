@@ -282,7 +282,8 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
 
   textbookMockMode='200';
   await page.locator('[data-textbook-add]').click();
-  await page.locator('#dialog #source-text-form').waitFor({state:'visible'});
+  await page.locator('#dialog .source-reader').waitFor({state:'visible'});
+  assert.equal(await page.locator('#dialog #source-text-form').count(),0);
   assert.match(await page.locator('#dialog h2').innerText(),/Toán 10 KNTT Tập 1 · Toàn bộ \(120 trang\)/);
   await page.locator('#dialog [data-action="close"]').click();
   await page.waitForFunction(()=>!document.getElementById('dialog')?.open);
@@ -402,6 +403,17 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
    document.body.append(btn);
    btn.click();
    btn.remove();
+  });
+  await page.locator('#dialog .source-reader').waitFor({state:'visible'});
+  assert.equal(await page.locator('#source-text-form').count(),0,'Trình đọc hiện tại không đưa lại biểu mẫu chỉnh sửa cũ');
+  // Kiểm hợp đồng lưu của biểu mẫu cũ bằng fixture; giao diện người dùng vẫn chỉ đọc.
+  await page.evaluate(async()=>{
+   const state=(await(await fetch('/api/kv?key=state')).json()).value;
+   const exam=state.exams.find(e=>e.id===state.current),doc=exam.docs.find(d=>d.id==='doc-marks-1');
+   const form=document.createElement('form');form.id='source-text-form';
+   Object.assign(form.dataset,{doc:doc.id,exam:exam.id,page:'1',version:String(doc.version||1)});
+   form.innerHTML='<textarea name="text"></textarea><button type="submit">Lưu fixture</button>';
+   document.querySelector('#dialog .modal-body').append(form);
   });
   await page.locator('#source-text-form textarea[name="text"]').waitFor({state:'visible'});
   await page.locator('#source-text-form textarea[name="text"]').fill('Câu 1. Thủ đô của Việt Nam là thành phố nào?\nA. TP.HCM\nB. Hà Nội\nC. Đà Nẵng\nD. Huế');
