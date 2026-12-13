@@ -491,10 +491,28 @@ export function resolveCitationContext(evidence, docs = [], options = {}) {
   };
  }
 
+ const isExplicitCatalogOnly = Boolean(
+  (evidence?.catalog || options?.currentSource?.catalog || doc?.catalogKind === 'yccd' || doc?.sourceOrigin === 'lesson_catalog') &&
+  !hasExplicitLocatorValue(rawLocator.page) &&
+  !(hasExplicitLocatorValue(evidence?.page) && Number(evidence?.page) >= 1) &&
+  !(hasExplicitLocatorValue(options?.currentSource?.page) && Number(options?.currentSource?.page) >= 1) &&
+  !(kind === 'page' && hasExplicitLocatorValue(rawLocator.index) && !evidence?.catalog && !options?.currentSource?.catalog)
+ );
  const unit = kind === 'region' ? 'Vùng ' : 'Trang ';
  const docName = doc ? (String(doc.name ?? '').trim() || 'Tài liệu nguồn') : '';
- const locationLabel = doc ? (kind === 'page' ? sourcePageLabel(doc, index) : `Vùng ${index}`) : `${unit}${index}`;
- const label = doc ? `${docName} · ${locationLabel}` : `Nguồn của lượt sinh · ${unit}${index}`;
+ const catalogSection = String(
+  evidence?.section ||
+  options?.currentSource?.section ||
+  evidence?.location ||
+  options?.currentSource?.location ||
+  [evidence?.chapter || options?.currentSource?.chapter, evidence?.lesson || options?.currentSource?.lesson].filter(Boolean).join(' · ')
+ ).trim();
+ const locationLabel = isExplicitCatalogOnly
+  ? (catalogSection || 'Mục lục / YCCĐ')
+  : doc ? (kind === 'page' ? sourcePageLabel(doc, index) : `Vùng ${index}`) : `${unit}${index}`;
+ const label = doc
+  ? (locationLabel.startsWith(docName) ? locationLabel : `${docName} · ${locationLabel}`)
+  : isExplicitCatalogOnly ? locationLabel : `Nguồn của lượt sinh · ${unit}${index}`;
  const currentVersion = doc ? (parseCitationVersion(doc.version) ?? 1) : null;
  const missingEvVersionOnUpdatedDoc =
   doc !== null && explicitSourceVersion === null && currentVersion !== null && currentVersion > 1;
@@ -561,6 +579,23 @@ export function resolveCitationContext(evidence, docs = [], options = {}) {
   };
  }
 
+ if (isExplicitCatalogOnly) {
+  return {
+   status: 'matched',
+   canOpen: false,
+   hasSourceDoc: true,
+   sourceId,
+   sourceVersion,
+   currentVersion,
+   locator: {kind: 'catalog', index: 0},
+   quote,
+   label,
+   contextHtml: '',
+   notice: '',
+   sourceOriginStatus: classifySourceOrigin(doc, options?.currentSource || evidence, 'matched'),
+  };
+ }
+
  const isPageLikeKind = kind === 'page' || kind === 'section' || kind === 'exercise' || kind === 'paragraph';
  if (!isPageLikeKind) {
   return {
@@ -580,9 +615,29 @@ export function resolveCitationContext(evidence, docs = [], options = {}) {
  }
 
  const pageIndex = Number(hasExplicitLocatorValue(rawLocator.page) ? rawLocator.page : index) || defaultPage;
- const page = documentPages(doc).find(item => item && item.number === pageIndex) || null;
- const content = typeof page?.text === 'string' ? page.text : '';
- const range = page ? findQuoteRange(content, quote) : null;
+ const sameNumberRaw = Array.isArray(doc?.pages) ? doc.pages.filter(item => item && Number(item.number) === pageIndex) : [];
+ const page = documentPages(doc).find(item => item && Number(item.number) === pageIndex) || null;
+ let matchedContent = typeof page?.text === 'string' ? page.text : '';
+ let range = page ? findQuoteRange(matchedContent, quote) : null;
+ if (!range && sameNumberRaw.length > 1) {
+  const joinedRaw = sameNumberRaw.map(item => String(item.text || '').trim()).filter(Boolean).join('\n\n');
+  const joinedRange = findQuoteRange(joinedRaw, quote);
+  if (joinedRange) {
+   matchedContent = joinedRaw;
+   range = joinedRange;
+  } else {
+   for (const chunk of sameNumberRaw) {
+    const chunkText = String(chunk?.text || '');
+    const chunkRange = findQuoteRange(chunkText, quote);
+    if (chunkRange) {
+     matchedContent = chunkText;
+     range = chunkRange;
+     break;
+    }
+   }
+  }
+ }
+ const content = matchedContent;
  if (!range) {
   return {
    status: 'quote_mismatch',

@@ -23,6 +23,12 @@ from mach_backend.ai_contract import (
 )
 from mach_backend.ai_questions import resolve_independent_verdict, saved_answer_label
 from mach_backend.exam_analytics import _detect_multiple_valid_options, exam_choice_groups
+from mach_backend.exam_paper_format import (
+    build_exam_parts_plan,
+    build_teacher_answer_summary,
+    effective_page_geometry,
+    resolve_exam_paper_config,
+)
 from mach_backend.exam_spec_export import (
     _add_q4,
     _normalize_objective_question_for_label,
@@ -31,6 +37,7 @@ from mach_backend.exam_spec_export import (
 )
 from mach_backend.ocr_structured import structure_ocr_reading
 from mach_backend.page_geometry import SIZES, page_geometry
+from mach_backend.word_export import choose_mcq_columns, solution_step_fields
 
 type OwnerResolver = Callable[[Request], str | None]
 
@@ -395,14 +402,24 @@ def _question_stem_text(question: dict[str, Any]) -> str:
     return raw if isinstance(raw, str) else ""
 
 
-def _font_scale(exam: dict[str, Any]) -> float:
+def _font_scale(
+    exam: dict[str, Any],
+    paper_cfg: dict[str, Any] | None = None,
+) -> float:
     layout = exam.get("layout")
-    if not isinstance(layout, dict):
-        return 1.0
-    raw_size = layout.get("fontSize")
-    if isinstance(raw_size, bool) or not isinstance(raw_size, (int, float)):
-        return 1.0
-    if not math.isfinite(raw_size):
+    raw_size = layout.get("fontSize") if isinstance(layout, dict) else None
+    has_raw = (
+        isinstance(raw_size, (int, float))
+        and not isinstance(raw_size, bool)
+        and math.isfinite(raw_size)
+    )
+    if isinstance(paper_cfg, dict):
+        preset_key = str(paper_cfg.get("preset") or "classic").strip().lower()
+        cfg_fs = paper_cfg.get("font_size")
+        if preset_key != "classic" and isinstance(cfg_fs, (int, float)):
+            clamped_cfg = min(22.0, max(10.0, float(cfg_fs)))
+            return 0.88 if abs(clamped_cfg - 12.0) <= 0.05 else clamped_cfg / 13.0
+    if not has_raw:
         return 1.0
     clamped = min(22.0, max(10.0, float(raw_size)))
     return clamped / 13.0
@@ -486,12 +503,143 @@ def _estimate_header_height_mm(
     return height
 
 
+def _estimate_rich_doc_extra_mm(
+    doc: dict[str, Any],
+    *,
+    scale: float,
+) -> float:
+    extra = 0.0
+    _, maths, table_rows = _walk_rich_doc(doc)
+    if table_rows > 0:
+        extra += TABLE_BASE_HEIGHT_MM + table_rows * TABLE_ROW_MIN_HEIGHT_MM * scale
+    disp_count = sum(1 for _, is_disp in maths if is_disp)
+    if disp_count > 0:
+        extra += disp_count * 6.0 * scale
+    blk_imgs, inl_imgs = _rich_doc_image_counts(doc)
+    extra += blk_imgs * IMAGE_HEIGHT_MM + inl_imgs * INLINE_IMAGE_HEIGHT_MM
+    return extra
+
+
+def _estimate_option_section_height_mm(
+    question: dict[str, Any],
+    *,
+    scale: float,
+    width_ratio: float,
+    mcq_layout: str = "single",
+    mcq_columns: int = 1,
+) -> float:
+    raw_options = question.get("options")
+    options = raw_options if isinstance(raw_options, list) else []
+    raw_option_docs = question.get("optionDocs")
+    option_docs = raw_option_docs if isinstance(raw_option_docs, list) else []
+    opt_slots = max(len(options), len(option_docs))
+    if opt_slots <= 0:
+        return 0.0
+
+    cols = (
+        choose_mcq_columns(options, option_docs, mcq_layout=mcq_layout, mcq_columns=mcq_columns)
+        if mcq_layout in {"auto", "fixed"} and opt_slots == 4
+        else 1
+    )
+    per_slot_chars = max(14, int(OPTION_CHARS_PER_LINE / cols))
+    slot_heights: list[float] = []
+    for idx in range(opt_slots):
+        opt_val = options[idx] if idx < len(options) else ""
+        opt_doc = option_docs[idx] if idx < len(option_docs) else None
+        opt_text = str(opt_val or "")
+        if not opt_text.strip() and isinstance(opt_doc, dict):
+            doc_texts, _, _ = _walk_rich_doc(opt_doc)
+            opt_text = "".join(doc_texts).strip()
+        slot_h = _estimate_text_height_mm(
+            opt_text, chars_per_line=per_slot_chars, scale=scale, width_ratio=width_ratio
+        )
+        if isinstance(opt_doc, dict):
+            _, opt_maths, opt_rows = _walk_rich_doc(opt_doc)
+            if opt_rows > 0:
+                slot_h += TABLE_BASE_HEIGHT_MM + opt_rows * TABLE_ROW_MIN_HEIGHT_MM * scale
+            opt_disp = sum(1 for _, is_disp in opt_maths if is_disp)
+            if opt_disp > 0:
+                slot_h += opt_disp * 6.0 * scale
+            opt_blk, opt_inl = _rich_doc_image_counts(opt_doc)
+            slot_h += (opt_blk + opt_inl) * INLINE_IMAGE_HEIGHT_MM
+        slot_heights.append(slot_h + 1.6 * scale)
+
+    row_total = 0.0
+    for start in range(0, len(slot_heights), cols):
+        row_total += max(slot_heights[start : start + cols])
+    return 4.0 * scale + row_total
+
+
+def _estimate_teacher_extras_height_mm(
+    question: dict[str, Any],
+    *,
+    scale: float,
+    width_ratio: float,
+    solution_mode: str = "both",
+) -> float:
+    extra = 0.0
+    exp_doc = question.get("explanationDoc")
+    exp_text = str(question.get("explanation") or "").strip()
+    if isinstance(exp_doc, dict):
+        e_texts, _, _ = _walk_rich_doc(exp_doc)
+        extra += 4.5 * scale + _estimate_text_height_mm(
+            "".join(e_texts).strip() or exp_text, scale=scale, width_ratio=width_ratio
+        )
+        extra += _estimate_rich_doc_extra_mm(exp_doc, scale=scale)
+    elif exp_text:
+        extra += 4.5 * scale + _estimate_text_height_mm(
+            exp_text, scale=scale, width_ratio=width_ratio
+        )
+
+    steps = solution_step_fields(question) if solution_mode in {"both", "steps"} else []
+    if steps:
+        extra += 6.5 * scale
+        for step_text, step_doc in steps:
+            if isinstance(step_doc, dict):
+                s_texts, _, _ = _walk_rich_doc(step_doc)
+                txt = "".join(s_texts).strip() or str(step_text or "").strip()
+                extra += _estimate_text_height_mm(txt, scale=scale, width_ratio=width_ratio)
+                extra += _estimate_rich_doc_extra_mm(step_doc, scale=scale) + 2.4 * scale
+            elif str(step_text or "").strip():
+                extra += (
+                    _estimate_text_height_mm(str(step_text), scale=scale, width_ratio=width_ratio)
+                    + 2.4 * scale
+                )
+
+    indep = question.get("independentCheck")
+    if isinstance(indep, dict):
+        indep_parts = [
+            str(indep.get(k) or "").strip()
+            for k in ("status", "method", "result", "summary", "note", "reason")
+            if str(indep.get(k) or "").strip()
+        ]
+        if indep_parts:
+            extra += 6.0 * scale + _estimate_text_height_mm(
+                " ".join(indep_parts), scale=scale, width_ratio=width_ratio
+            )
+
+    evidence = question.get("evidence")
+    if isinstance(evidence, dict):
+        ev_quote = str(evidence.get("quote") or "").strip()
+        if ev_quote:
+            extra += 5.5 * scale + _estimate_text_height_mm(
+                ev_quote, scale=scale, width_ratio=width_ratio
+            )
+
+    return extra + (5.5 * scale if extra > 0 else 0.0)
+
+
 def _estimate_question_height_mm(
     question: dict[str, Any],
     q_type: str,
     *,
     scale: float,
     width_ratio: float,
+    include_teacher: bool = True,
+    solution_mode: str = "both",
+    mcq_layout: str = "single",
+    mcq_columns: int = 1,
+    write_on_paper: bool = False,
 ) -> float:
     height = QUESTION_BASE_HEIGHT_MM * scale
 
@@ -585,37 +733,17 @@ def _estimate_question_height_mm(
         height += FIGURE_HEIGHT_MM
 
     # Các phương án A/B/C/D hoặc mệnh đề Đúng/Sai (tính cả optionDocs chứa ảnh/công thức/bảng).
-    raw_options = question.get("options")
-    options = raw_options if isinstance(raw_options, list) else []
-    raw_option_docs = question.get("optionDocs")
-    option_docs = raw_option_docs if isinstance(raw_option_docs, list) else []
-    opt_slots = max(len(options), len(option_docs))
-    if opt_slots > 0:
-        height += 4.0 * scale
-        for idx in range(opt_slots):
-            opt_val = options[idx] if idx < len(options) else ""
-            opt_doc = option_docs[idx] if idx < len(option_docs) else None
-            opt_text = str(opt_val or "")
-            if not opt_text.strip() and isinstance(opt_doc, dict):
-                doc_texts, _, _ = _walk_rich_doc(opt_doc)
-                opt_text = "".join(doc_texts).strip()
-            height += _estimate_text_height_mm(
-                opt_text, chars_per_line=OPTION_CHARS_PER_LINE, scale=scale, width_ratio=width_ratio
-            )
-            if isinstance(opt_doc, dict):
-                _, opt_maths, opt_rows = _walk_rich_doc(opt_doc)
-                if opt_rows > 0:
-                    height += TABLE_BASE_HEIGHT_MM + opt_rows * TABLE_ROW_MIN_HEIGHT_MM * scale
-                opt_disp = sum(1 for _, is_disp in opt_maths if is_disp)
-                if opt_disp > 0:
-                    height += opt_disp * 6.0 * scale
-                opt_blk, opt_inl = _rich_doc_image_counts(opt_doc)
-                height += (opt_blk + opt_inl) * INLINE_IMAGE_HEIGHT_MM
-            height += 1.6 * scale
+    height += _estimate_option_section_height_mm(
+        question,
+        scale=scale,
+        width_ratio=width_ratio,
+        mcq_layout=mcq_layout,
+        mcq_columns=mcq_columns,
+    )
 
-    # Barem chấm điểm (ảnh hưởng trực tiếp độ dài bản giáo viên / hướng dẫn chấm A4).
+    # Barem chấm điểm và lời giải chi tiết (bản giáo viên / hướng dẫn chấm).
     rubric = question.get("rubric")
-    if isinstance(rubric, list) and rubric:
+    if include_teacher and isinstance(rubric, list) and rubric:
         height += 8.0 * scale
         for step in rubric:
             if not isinstance(step, dict):
@@ -637,7 +765,18 @@ def _estimate_question_height_mm(
                 + 2.5 * scale
             )
     elif q_type == "essay":
-        height += ESSAY_EMPTY_SPACE_MM * scale
+        if not include_teacher and write_on_paper:
+            height += ESSAY_EMPTY_SPACE_MM * 2.0 * scale
+        elif not include_teacher or not (isinstance(rubric, list) and rubric):
+            height += ESSAY_EMPTY_SPACE_MM * scale
+
+    if include_teacher:
+        height += _estimate_teacher_extras_height_mm(
+            question,
+            scale=scale,
+            width_ratio=width_ratio,
+            solution_mode=solution_mode,
+        )
 
     return round(height, 2)
 
@@ -2010,22 +2149,57 @@ def audit_export_preflight(
     # 2. Dùng cùng khổ giấy và lề với Word/PDF khi ước lượng phân trang.
     raw_layout = exam.get("layout")
     layout = raw_layout if isinstance(raw_layout, dict) else {}
+    paper_cfg = resolve_exam_paper_config(exam, header_config)
     paper_size = layout.get("paperSize")
     if not isinstance(paper_size, str) or paper_size not in SIZES:
         paper_size = "A4"
-    width, height, margins, _ = page_geometry({**layout, "paperSize": paper_size})
+    width, height, margins, _ = effective_page_geometry(
+        {**layout, "paperSize": paper_size},
+        paper_cfg,
+        page_geometry,
+    )
     top, right, bottom, left = margins
     content_height = height - top - bottom
     width_ratio = (width - left - right) / DEFAULT_CONTENT_WIDTH_MM
     orientation_label = "ngang" if width > height else "dọc"
     paper_label = f"{paper_size} {orientation_label}"
-    scale = _font_scale(exam)
+    scale = _font_scale(exam, paper_cfg)
+    raw_mcq_cols = layout.get("mcqColumns")
+    mcq_columns = 4 if raw_mcq_cols == 4 else (2 if raw_mcq_cols == 2 else 1)
+    raw_mcq_layout = str(layout.get("mcqLayout") or "").strip().lower()
+    if raw_mcq_layout in {"fixed", "auto", "single"}:
+        mcq_layout_print = raw_mcq_layout
+    elif raw_mcq_cols in {1, 2, 4}:
+        mcq_layout_print = "fixed"
+    else:
+        mcq_layout_print = "auto"
+    has_rich_teacher_details = any(
+        bool(
+            q.get("solutionSteps")
+            or q.get("solutionStepsDoc")
+            or q.get("independentCheck")
+            or (isinstance(q.get("rubric"), list) and q.get("rubric"))
+        )
+        for q in questions
+    )
+    mcq_layout_align = (
+        mcq_layout_print
+        if raw_mcq_layout in {"fixed", "auto", "single"}
+        or raw_mcq_cols in {1, 2, 4}
+        or has_rich_teacher_details
+        else "single"
+    )
+    solution_mode = str(layout.get("solutionMode") or "both").strip().lower()
+    if solution_mode not in {"both", "steps", "short", "none"}:
+        solution_mode = "both"
+
     explicit_official_header, merged_header_cfg = _resolve_preflight_header(exam, header_config)
     effective_official_header = (
         explicit_official_header
         if explicit_official_header is not None
         else bool(
-            str(merged_header_cfg.get("department") or exam.get("department") or "").strip()
+            paper_cfg.get("official")
+            or str(merged_header_cfg.get("department") or exam.get("department") or "").strip()
             or str(exam.get("variantCode") or "").strip()
         )
     )
@@ -2033,7 +2207,7 @@ def audit_export_preflight(
         exam,
         scale=scale,
         width_ratio=width_ratio,
-        official_header=explicit_official_header,
+        official_header=effective_official_header,
     )
     current_page = 1 if questions else 0
     used_height = header_height
@@ -2041,6 +2215,9 @@ def audit_export_preflight(
         current_page += 1
         used_height -= content_height
     page_has_questions = False
+    stu_page = current_page
+    stu_used_height = used_height
+    stu_page_has_questions = False
 
     explicit_page_break_ordinals: list[int] = []
     oversize_pages_set: set[int] = set(editor_oversize_pages)
@@ -2057,6 +2234,28 @@ def audit_export_preflight(
     track_counts: dict[str, int] = {}
 
     resolved_groups = exam_choice_groups(questions, exam.get("matrix"))
+    has_track_plan = any(
+        isinstance(g, str)
+        and unicodedata.normalize("NFC", g).strip().casefold()
+        not in {"", "chung", "phần chung", "phan chung"}
+        for g in resolved_groups
+    )
+    part_plan = build_exam_parts_plan(
+        questions,
+        part_grouping=paper_cfg["part_grouping"],
+        part_numbering=paper_cfg["part_numbering"],
+        write_on_paper=paper_cfg["write_on_paper"],
+        preset=paper_cfg["preset"],
+        has_track_plan=has_track_plan,
+    )
+    passages_by_id: dict[str, dict[str, Any]] = {}
+    for p_item in passage_items:
+        if isinstance(p_item, dict) and p_item.get("id") is not None:
+            passages_by_id[str(p_item["id"]).strip()] = p_item
+    seen_passage_ids: set[str] = set()
+    part_headers_by_idx = (
+        part_plan.get("headers_by_index") or {} if isinstance(part_plan, dict) else {}
+    )
 
     for ordinal, q in enumerate(questions, 1):
         raw_id = q.get("id")
@@ -2465,12 +2664,73 @@ def audit_export_preflight(
                 }
             )
 
-        # 2h. Ước lượng vị trí trang A4 và đối chiếu với editorPages.
+        # 2h. Ước lượng vị trí trang A4 (GV & HS) và đối chiếu với editorPages.
         explicit_break = q.get("pageBreak") is True
         if explicit_break:
             explicit_page_break_ordinals.append(ordinal)
 
-        q_height = _estimate_question_height_mm(q, q_type, scale=scale, width_ratio=width_ratio)
+        prefix_h = 0.0
+        if (ordinal - 1) in part_headers_by_idx:
+            prefix_h += 12.0 * scale
+
+        pid = str(q.get("passageId") or "").strip()
+        if pid and pid in passages_by_id and pid not in seen_passage_ids:
+            seen_passage_ids.add(pid)
+            p_item = passages_by_id[pid]
+            p_txt = str(
+                p_item.get("text") or p_item.get("content") or p_item.get("passageText") or ""
+            )
+            p_doc = p_item.get("richDoc") or p_item.get("passageRichDoc")
+            if isinstance(p_doc, dict):
+                d_txt, _, _ = _walk_rich_doc(p_doc)
+                p_txt = "".join(d_txt).strip() or p_txt
+                prefix_h += _estimate_rich_doc_extra_mm(p_doc, scale=scale)
+            if p_txt.strip():
+                prefix_h += 8.0 * scale + _estimate_text_height_mm(
+                    p_txt, scale=scale, width_ratio=width_ratio
+                )
+
+        q_height = prefix_h + _estimate_question_height_mm(
+            q,
+            q_type,
+            scale=scale,
+            width_ratio=width_ratio,
+            include_teacher=True,
+            solution_mode=solution_mode,
+            mcq_layout=mcq_layout_align,
+            mcq_columns=mcq_columns,
+        )
+        stu_q_height = prefix_h + _estimate_question_height_mm(
+            q,
+            q_type,
+            scale=scale,
+            width_ratio=width_ratio,
+            include_teacher=False,
+            mcq_layout=mcq_layout_print,
+            mcq_columns=mcq_columns,
+            write_on_paper=paper_cfg["write_on_paper"],
+        )
+
+        if explicit_break and (stu_page_has_questions or stu_used_height > 0.0):
+            stu_page += 1
+            stu_used_height = 0.0
+            stu_page_has_questions = False
+        elif stu_page_has_questions and stu_used_height + stu_q_height > content_height:
+            stu_page += 1
+            stu_used_height = 0.0
+            stu_page_has_questions = False
+        elif (
+            not stu_page_has_questions
+            and stu_used_height > 0.0
+            and stu_used_height + stu_q_height > content_height
+            and stu_q_height <= content_height
+        ):
+            stu_page += 1
+            stu_used_height = 0.0
+            stu_page_has_questions = False
+        stu_used_height += stu_q_height
+        stu_page_has_questions = True
+
         if explicit_break and (page_has_questions or used_height > 0.0):
             current_page += 1
             used_height = 0.0
@@ -2562,7 +2822,27 @@ def audit_export_preflight(
                 }
             )
 
+    if questions and paper_cfg.get("show_answer_summary"):
+        tea_summary = build_teacher_answer_summary(questions, part_plan=part_plan)
+        summary_h = 0.0
+        if tea_summary.get("mcq"):
+            summary_h += (12.0 + math.ceil(len(tea_summary["mcq"]) / 10) * 7.5 + 8.0) * scale
+        if tea_summary.get("truefalse"):
+            summary_h += (12.0 + len(tea_summary["truefalse"]) * 8.5 + 8.0) * scale
+        if tea_summary.get("short"):
+            summary_h += (12.0 + math.ceil(len(tea_summary["short"]) / 5) * 8.5 + 8.0) * scale
+        if summary_h > 0:
+            if page_has_questions and used_height + summary_h > content_height:
+                current_page += 1
+                used_height = 0.0
+            used_height += summary_h
+            while used_height > content_height:
+                current_page += 1
+                used_height -= content_height
+
     estimated_a4_page_count = current_page if questions else 0
+    estimated_student_page_count = stu_page if questions else 0
+    estimated_teacher_page_count = estimated_a4_page_count
     oversize_pages = sorted(oversize_pages_set)
 
     # Cảnh báo thêm nếu trang oversize không gắn câu hỏi nào vẫn tồn tại trong editorPages.
@@ -2601,6 +2881,9 @@ def audit_export_preflight(
         "paperLabel": paper_label,
         "officialHeader": effective_official_header,
         "estimatedPageCount": estimated_a4_page_count,
+        "estimatedStudentPageCount": estimated_student_page_count,
+        "estimatedTeacherPageCount": estimated_teacher_page_count,
+        "isEstimate": True,
         "editorPageCount": editor_page_count,
         "estimatedA4PageCount": estimated_a4_page_count,
         "explicitPageBreakOrdinals": explicit_page_break_ordinals,
@@ -2641,6 +2924,9 @@ def audit_export_preflight(
         "oversizePageCount": len(oversize_pages),
         "editorPageCount": editor_page_count,
         "estimatedA4PageCount": estimated_a4_page_count,
+        "estimatedStudentPageCount": estimated_student_page_count,
+        "estimatedTeacherPageCount": estimated_teacher_page_count,
+        "isEstimate": True,
     }
 
     return {

@@ -74,7 +74,7 @@ const server = http.createServer(async (req, res) => {
             'curriculum-catalog.js', 'notation-catalog.js', 'design.js', 'design.css',
             'ai-settings-guard.js', 'citation-popover.js', 'notebook-panel.js',
             'source-import.js', 'select-menu.js', 'textbook-catalog.js',
-            'textbook-chapters.js', 'notebook-search.js', 'solution-progress.js',
+            'textbook-chapters.js', 'notebook-search.js', 'solution-progress.js', 'guided-solution.js',
             'bulk-solutions.js', 'solution-steps.js', 'solution-request-state.js',
             'print-paper.js', 'formatted-content.js', 'export-request.js', 'local-ocr.js', 'save-status.js', 'exam-shuffle.js', 'variant-studio.js', 'source-icons.js',
             'source-pdf-preview.js', 'statement-index.js', 'studio-panel.js',

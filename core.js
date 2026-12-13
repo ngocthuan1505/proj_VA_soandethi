@@ -255,15 +255,81 @@ export function linkedDataLabels(exam) {
  const headers = ['Mục', 'Giá trị'].map((fallback,i) => Array.isArray(raw) && raw.length >= 2 ? String(raw[i] || '').trim() || fallback : fallback);
  return {title: title || 'Bảng 1. Bảng số liệu', chart: chart || (title ? 'Biểu đồ minh họa (' + title + ')' : 'Biểu đồ số liệu'), headers};
 }
+const _SVG_GREEK = {'\\alpha':'α','\\beta':'β','\\gamma':'γ','\\delta':'δ','\\Delta':'Δ','\\pi':'π','\\theta':'θ','\\lambda':'λ','\\sigma':'σ','\\Omega':'Ω','\\times':'×','\\cdot':'·','\\le':'≤','\\ge':'≥','\\neq':'≠','\\infty':'∞'};
+function _svgRenderMathExpr(expr){
+ let s=String(expr||'');
+ for(const [cmd,ch] of Object.entries(_SVG_GREEK))s=s.split(cmd).join(ch);
+ const parts=[];let i=0,shift=0;
+ while(i<s.length){
+  if((s[i]==='_'||s[i]==='^')&&i+1<s.length){
+   const target=s[i]==='_'?3:-4;let body='';
+   if(s[i+1]==='{'){const end=s.indexOf('}',i+2);if(end!==-1){body=s.slice(i+2,end);i=end+1;}else{body=s[i+1];i+=2;}}
+   else{body=s[i+1];i+=2;}
+   const dy=target-shift;shift=target;
+   parts.push('<tspan'+(dy?' dy="'+dy+'"':'')+' font-size="9">'+esc(body)+'</tspan>');
+  }else{
+   let j=i+1;while(j<s.length&&s[j]!=='_'&&s[j]!=='^')j++;
+   const dy=-shift;shift=0;
+   if(dy)parts.push('<tspan dy="'+dy+'">'+esc(s.slice(i,j))+'</tspan>');
+   else parts.push(esc(s.slice(i,j)));
+   i=j;
+  }
+ }
+ return {html:parts.join(''),shift};
+}
+function _svgChartMathText(raw){
+ const s=String(raw||'');const re=/\$\$([\s\S]*?)\$\$|\$([^$]+)\$/g;
+ let out='',last=0,shift=0,m;
+ while((m=re.exec(s))!==null){
+  if(m.index>last){
+   const seg=esc(s.slice(last,m.index));
+   out+=shift?'<tspan dy="'+(-shift)+'">'+seg+'</tspan>':seg;
+   shift=0;
+  }
+  const rendered=_svgRenderMathExpr(m[1]!==undefined?m[1]:m[2]);
+  if(shift&&rendered.html){
+   const firstShift=rendered.html.startsWith('<tspan');
+   out+=firstShift?rendered.html.replace(/^(<tspan(?:\s+dy="(-?\d+)")?)/,(_,pre,d)=>'<tspan dy="'+(Number(d||0)-shift)+'"'):'<tspan dy="'+(-shift)+'">'+rendered.html+'</tspan>';
+   shift=rendered.shift;
+  }else{
+   out+=rendered.html;shift=rendered.shift;
+  }
+  last=re.lastIndex;
+ }
+ if(last<s.length){
+  const tail=esc(s.slice(last));
+  out+=shift?'<tspan dy="'+(-shift)+'">'+tail+'</tspan>':tail;
+ }
+ return out;
+}
+function _wrapChartLabel(raw,maxChars=16){
+ const clean=String(raw||'').trim();
+ if(!clean)return [''];
+ const tokens=clean.match(/\$\$[\s\S]*?\$\$|\$[^$]+\$|\S+/g)||[clean];
+ const lines=[];let cur='';
+ for(const tok of tokens){
+  const cand=cur?cur+' '+tok:tok;
+  const visLen=cand.replace(/\$/g,'').length;
+  if(cur&&visLen>maxChars){lines.push(cur);cur=tok;}
+  else if(!cur&&tok.replace(/\$/g,'').length>maxChars&&!tok.startsWith('$')&&!tok.includes('<')){
+   let rest=tok;
+   while(rest.length>maxChars){lines.push(rest.slice(0,maxChars));rest=rest.slice(maxChars);}
+   cur=rest;
+  }else{cur=cand;}
+ }
+ if(cur)lines.push(cur);
+ return lines.length?lines:[''];
+}
 export function dataChartSVG(data,caption='Biểu đồ dữ kiện Bảng 1'){
  if(!Array.isArray(data)||!data.length||data.length>100||data.some(d=>typeof d.label!=='string'||typeof d.value!=='number'||!Number.isFinite(d.value)||d.value<0||d.value>1e12))throw Error('Dữ kiện biểu đồ chưa hợp lệ.');
- const width=Math.max(240,data.length*80+32),height=220,max=Math.max(...data.map(d=>d.value),1);
+ const colWidth=112,wrapped=data.map(d=>_wrapChartLabel(d.label,16)),maxLines=Math.max(1,...wrapped.map(w=>w.length));
+ const width=Math.max(280,data.length*colWidth+32),height=196+maxLines*16,max=Math.max(...data.map(d=>d.value),1);
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+esc(caption)+'"><path d="M12 178h'+(width-24)+'" stroke="#bccdc3"/>'+
  data.map((d,i)=>{
-  const h=d.value/max*130,x=36+i*80,label=d.label.replace('Khu vực ','KV ');
-  return '<g><title>'+esc(d.label)+': '+d.value+'</title><rect x="'+x+'" y="'+(178-h)+'" width="36" height="'+h+'" fill="#3b7860"/>'+
-  '<text x="'+(x+18)+'" y="'+(170-h)+'" text-anchor="middle" font-size="14">'+d.value+'</text>'+
-  '<text x="'+(x+18)+'" y="202" text-anchor="middle" font-size="13">'+esc(label.length>12?label.slice(0,11)+'…':label)+'</text></g>';
+  const h=d.value/max*130,cx=16+i*colWidth+colWidth/2,bx=cx-20;
+  const labelLines=wrapped[i].map((ln,li)=>'<text x="'+cx+'" y="'+(198+li*16)+'" text-anchor="middle" font-size="12">'+_svgChartMathText(ln)+'</text>').join('');
+  return '<g><title>'+esc(d.label)+': '+d.value+'</title><rect x="'+bx+'" y="'+(178-h)+'" width="40" height="'+h+'" fill="#3b7860"/>'+
+  '<text x="'+cx+'" y="'+(170-h)+'" text-anchor="middle" font-size="14">'+d.value+'</text>'+labelLines+'</g>';
  }).join('')+'</svg>';
 }
 export function duplicateExam(original){
