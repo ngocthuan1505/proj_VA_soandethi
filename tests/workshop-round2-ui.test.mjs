@@ -335,15 +335,11 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     await page.goto(base, {waitUntil: 'networkidle'});
     await page.locator('.paper-scroll .paper').waitFor();
 
-    // W5 top-rail: Kho đề và Ngân hàng là nút trực tiếp, nhóm Mở rộng giữ Ma trận và Phân tích.
-    assert.deepEqual(await page.locator('.design-rail > [data-action="library"], .design-rail > [data-action="question-bank"]').evaluateAll(
-      buttons => buttons.map(button => button.dataset.action)), ['library', 'question-bank']);
-    assert.equal(await page.locator('.design-rail .teaching-nav > summary').innerText().then((s) => s.trim()), 'Mở rộng');
-    assert.deepEqual(await page.locator('.design-rail .teaching-nav-menu button').evaluateAll(
-      buttons => buttons.map(button => button.dataset.action).sort()),
-      ['design-teaching-tools', 'exam-analytics']);
-    await page.locator('.design-rail .teaching-nav > summary').click();
-    await page.locator('.teaching-nav-menu [data-action="exam-analytics"]').click();
+    // W5 top-rail: Kho đề, Ngân hàng, Ma trận là nút trực tiếp; Phân tích đề nằm cạnh Ma trận trên ribbon.
+    assert.deepEqual(await page.locator('.design-rail > [data-action="library"], .design-rail > [data-action="question-bank"], .design-rail > [data-action="design-teaching-tools"]').evaluateAll(
+      buttons => buttons.map(button => button.dataset.action)), ['library', 'question-bank', 'design-teaching-tools']);
+    assert.equal(await page.locator('.design-rail .teaching-nav').count(), 0);
+    await page.locator('.word-ribbon [data-ribbon="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     await page.locator('#dialog [data-action="close"]').first().click();
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);

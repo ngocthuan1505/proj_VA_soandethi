@@ -621,8 +621,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     await page.locator('.citation-popover [data-action="close"], body').first().click({position: {x: 5, y: 5}}).catch(() => {});
 
     // 2. Mở Analytics trên Đề A (câu chỉ có richDoc) -> hiển thị .analytics-modal[data-exam-id="w9-exam-a"]
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.word-ribbon [data-ribbon="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     assert.equal(await page.locator('#dialog .analytics-modal').getAttribute('data-exam-id'), 'w9-exam-a');
     await page.locator('#dialog [data-action="close"]').first().click();

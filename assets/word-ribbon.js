@@ -27,8 +27,8 @@ export const RIBBON_GROUPS = [
   ['Thêm câu hỏi', [['add-question', 'mcq', 'Trắc nghiệm'], ['add-essay', 'essay', 'Tự luận'], ['studio-question', 'types', 'Dạng khác'], ['generate', 'generate', 'Từ tài liệu']]],
   ['Chèn', [['subject-library', 'library', 'Mẫu theo môn'], ['insert-image', 'image', 'Hình ảnh'], ['geometry', 'figure', 'Hình vẽ'], ['studio-table', 'table', 'Bảng']]],
   ['Trang đề', [['metadata', 'heading', 'Đầu đề'], ['studio-layout', 'page', 'Khổ giấy'], ['page-break', 'break', 'Ngắt trang']]],
-  ['Công cụ đề', [['open-variant-studio', 'shuffle', 'Trộn đề'], ['question-bank', 'bank', 'Ngân hàng câu'], ['matrix', 'matrix', 'Ma trận'], ['export-omr-student', 'omr', 'Phiếu OMR']]],
-  ['Xem lại', [['check-all', 'check', 'Kiểm phép tính'], ['exam-analytics', 'chart', 'Phân tích đề'], ['history', 'history', 'Lịch sử'], ['studio-replace', 'find', 'Tìm & thay']]],
+  ['Công cụ đề', [['open-variant-studio', 'shuffle', 'Trộn đề'], ['question-bank', 'bank', 'Ngân hàng câu'], ['matrix', 'matrix', 'Ma trận'], ['exam-analytics', 'chart', 'Phân tích đề'], ['export-omr-student', 'omr', 'Phiếu OMR']]],
+  ['Xem lại', [['check-all', 'check', 'Kiểm phép tính'], ['history', 'history', 'Lịch sử'], ['studio-replace', 'find', 'Tìm & thay']]],
 ];
 
 export function ribbonHTML() {

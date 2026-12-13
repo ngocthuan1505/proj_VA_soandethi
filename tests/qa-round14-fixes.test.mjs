@@ -114,7 +114,6 @@ test('Round 14 Chrome + FastAPI: Tin học 12 hiện nút 2 hướng & 10/10đ, 
     assert.equal(/Chỉ chọn một cách ghi điểm/i.test(multiStatusText), false, `Không được báo lỗi điểm kép: ${multiStatusText}`);
 
     // Quay lại Ma trận & đặc tả -> mở lại ma trận Tin học 12 -> bấm Soạn đề theo ma trận (tm-generate) -> POST /matrix/approve HTTP 200
-    await page.locator('header.top .teaching-nav summary').click();
     await page.locator('header.top [data-action="design-teaching-tools"]').click();
     if (await page.locator('.tm-library .tm-card').count()) {
       await page.locator('.tm-library .tm-card').first().click();
@@ -129,7 +128,6 @@ test('Round 14 Chrome + FastAPI: Tin học 12 hiện nút 2 hướng & 10/10đ, 
     assert.equal(await page.locator('#workbench-alignment-panel .alignment-table tbody tr').count(), 10);
 
     // Kiểm tra nút Soạn đề (gdpt-apply-workspace) từ danh sách Ma trận & đặc tả chạy sạch không lỗi
-    await page.locator('header.top .teaching-nav summary').click();
     await page.locator('header.top [data-action="design-teaching-tools"]').click();
     await page.locator('[data-action="tm-back"]').first().click();
     await page.locator('#gdpt-2018-presets [data-action="gdpt-apply-workspace"][data-preset-id="thpt-2025-tin-hoc-chung-ab"]').click();

@@ -228,9 +228,8 @@ test('Round 17 Chrome + FastAPI: Mobile 390x844 mở được Mục lục/Nguồ
     assert.equal(await deskPage.locator('.document-menu [data-action="toggle-left"]').count(), 0);
     await deskPage.keyboard.press('Escape');
 
-    // Mở Mở rộng -> Phân tích
-    await deskPage.locator('header.top .teaching-nav summary').click();
-    await deskPage.locator('header.top [data-action="exam-analytics"]').click();
+    // Phân tích đề trên ribbon (cạnh Ma trận)
+    await deskPage.locator('.word-ribbon [data-ribbon="exam-analytics"]').click();
     await deskPage.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
 
     const analyticsAudit = await deskPage.evaluate(() => {

@@ -688,7 +688,7 @@ function applyTemplateFilter(panel) {
   const empty = panel.querySelector('[data-template-empty]');
   if (empty) empty.hidden = visibleTotal > 0;
 }
-if (typeof document?.addEventListener === 'function') {
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('change', (event) => {
     const select = event.target?.closest?.('[data-template-filter]');
     if (!select) return;

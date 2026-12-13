@@ -376,8 +376,7 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
     assert.equal(stripApproval.trim(), '3/10');
     assert.match(footerText, /3 câu đã duyệt/);
 
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.word-ribbon [data-ribbon="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     const mixedAnalytics = await page.evaluate(() => {
       const modal = document.querySelector('#dialog .analytics-modal');
@@ -515,8 +514,7 @@ test('t9 · Chrome E2E (1280x720 & 1440x900): xuất nhiều phần với LaTeX/
     assert.equal(twoStripApproval.trim(), '2/4');
     assert.match(twoFooterText, /2 câu đã duyệt/);
 
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.word-ribbon [data-ribbon="exam-analytics"]').click();
     await page.locator('#dialog[open] .analytics-modal').waitFor({state: 'visible'});
     const twoAnalytics = await page.evaluate(() => {
       const modal = document.querySelector('#dialog .analytics-modal');

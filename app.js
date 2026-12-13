@@ -887,16 +887,13 @@ function render() {
   const saveLabel = saveStatusLabel();
   const wf = normalizeWorkflowStatus(e.workflowStatus);
   const menus = [['file', 'Tệp'], ['edit', 'Chỉnh sửa'], ['view', 'Xem'], ['insert', 'Chèn'], ['tools', 'Công cụ']].map(([id, name]) => button('menu', name, 'menu-button', `data-menu="${id}"`)).join('');
-  const analyticsMenuHTML = viewMode === 'workspace'
-    ? `<section><small>Kiểm định &amp; phân tích</small><button type="button" data-action="exam-analytics">${icon("spark")}<span><b>Phân tích</b><span>Phân tích chất lượng đề, phân bố đáp án và câu trùng.</span></span></button></section>`
-    : '';
   const isTeachingNavActive = activeRailNav === 'design-teaching-tools' || activeRailNav === 'exam-analytics';
   const railItems = [
     ['design-workspace', 'edit', 'Soạn đề', 'Bàn soạn đề'],
     ['library', 'folder', 'Kho đề', 'Mở kho đề'],
     ['question-bank', 'book', 'Ngân hàng', 'Ngân hàng câu hỏi'],
-    ['design-teaching-tools', 'grid', 'Mở rộng', 'Mở rộng và công cụ giảng dạy'],
-  ].map(([act, ic, lbl, aria]) => act === 'design-teaching-tools' && viewMode !== 'workspace' ? `<button type="button" data-action="design-teaching-tools" class="${isTeachingNavActive ? 'rail-active' : ''}" aria-label="Ma trận và đặc tả đề" title="Ma trận và đặc tả đề">${icon('grid')}<span class="rail-label">Ma trận</span></button>` : act === 'design-teaching-tools' ? `<details class="teaching-nav${isTeachingNavActive ? ' rail-active' : ''}"><summary class="${isTeachingNavActive ? 'rail-active' : ''}" aria-label="${esc(aria)}" title="${esc(aria)}">${icon("grid")}<span>Mở rộng</span><svg class="teaching-nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="teaching-nav-menu${analyticsMenuHTML ? '' : ' is-single-section'}"><section><small>Ra đề</small><button type="button" data-action="design-teaching-tools">${icon("grid")}<span><b>Ma trận &amp; đặc tả</b><span>Lập ma trận, bản đặc tả, xuất Word và soạn đề theo ma trận.</span></span></button></section>${analyticsMenuHTML}</div></details>` : `<button type="button" data-action="${act}" class="${activeRailNav === act ? 'rail-active' : ''}" aria-label="${esc(aria)}" title="${esc(aria)}">${icon(ic)}<span class="rail-label">${esc(lbl)}</span></button>`).join('')
+    ['design-teaching-tools', 'grid', 'Ma trận', 'Ma trận và đặc tả đề'],
+  ].map(([act, ic, lbl, aria]) => act === 'design-teaching-tools' ? `<button type="button" data-action="design-teaching-tools" class="${isTeachingNavActive ? 'rail-active' : ''}" aria-label="Ma trận và đặc tả đề" title="Ma trận và đặc tả đề">${icon('grid')}<span class="rail-label">Ma trận</span></button>` : `<button type="button" data-action="${act}" class="${activeRailNav === act ? 'rail-active' : ''}" aria-label="${esc(aria)}" title="${esc(aria)}">${icon(ic)}<span class="rail-label">${esc(lbl)}</span></button>`).join('')
     + `<button type="button" data-action="open-guide" aria-label="Hướng dẫn sử dụng" title="Hướng dẫn sử dụng"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><path d="M12 17.2h.01"/></svg><span class="rail-label">Hướng dẫn</span></button>`
     + `<button type="button" data-action="design-command" data-command-palette-trigger class="rail-icon-only" aria-label="Tìm nhanh công cụ (Ctrl+K)" title="Tìm nhanh công cụ (Ctrl+K)">${icon('search')}</button>`;
   const summaryText = examFooterSummaryText(e);

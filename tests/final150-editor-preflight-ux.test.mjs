@@ -544,9 +544,7 @@ test('FINAL04 Browser E2E: TipTap v1->v2, Duyệt nhanh Ctrl+Z, Áp dụng đáp
     await page.waitForFunction(() => !document.querySelector('#dialog')?.open);
 
     // Kiểm Analytics modal có Độ phủ nguồn & Cân đối ma trận + nút nhảy Câu 3
-    await page.click('.design-rail .teaching-nav > summary');
-    await page.waitForSelector('.teaching-nav[open] [data-action="exam-analytics"]', {state: 'visible'});
-    await page.click('.teaching-nav[open] [data-action="exam-analytics"]');
+    await page.click('.word-ribbon [data-ribbon="exam-analytics"]');
     await page.waitForSelector('#dialog[open] [data-analytics-source-coverage]');
     await page.waitForSelector('#dialog[open] [data-analytics-matrix-balance]');
     const analyticsJump = page.locator('#dialog [data-analytics-source-coverage] [data-action="jump-issue-question"]').first();

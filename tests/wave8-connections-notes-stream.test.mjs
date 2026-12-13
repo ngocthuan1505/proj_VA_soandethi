@@ -653,7 +653,6 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     // Chuyển sang Công cụ giảng dạy (unmountNotebookPanel) cũng phải flush ghi chú bẩn kịp thời
     await noteEditorBody.click();
     await page.keyboard.type(' Lưu kịp khi mở Công cụ.');
-    await page.locator('.teaching-nav summary').click();
     await page.locator('button[data-action="design-teaching-tools"]').click();
     await page.locator('.notebook-note').waitFor({state: 'hidden'});
     await page.locator('.mach-logo').click();

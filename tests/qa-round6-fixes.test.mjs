@@ -418,8 +418,7 @@ test('Round 6 Chrome + FastAPI: Escape đóng modal #home, SGK 1280x720/390x844,
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('dialog')?.open);
 
-    await page.locator('.design-rail .teaching-nav summary').click();
-    await page.locator('.design-rail .teaching-nav-menu [data-action="exam-analytics"]').click();
+    await page.locator('.word-ribbon [data-ribbon="exam-analytics"]').click();
     await page.locator('#dialog .analytics-modal').waitFor({state: 'visible'});
     const analyticsText = await page.locator('#dialog .analytics-modal').innerText();
     assert.ok(analyticsText.includes('26,1%'), `Phân tích đề chưa dùng dấu phẩy 26,1%: ${analyticsText}`);
