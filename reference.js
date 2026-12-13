@@ -651,13 +651,60 @@ function formatOutlinePoints(points) {
   const n = Number(points);
   return Number.isFinite(n) ? n.toLocaleString('vi-VN') : String(points ?? '');
 }
+// Lọc tab Mẫu đề thi theo môn và lớp; giữ lựa chọn khi thanh bên vẽ lại.
+const templateFilter = {subject: '', grade: ''};
+function templateFilterAttrs(subject, grade) {
+  const hidden = (templateFilter.subject && subjectScopeKey(subject) !== templateFilter.subject) || (templateFilter.grade && String(grade || '') !== templateFilter.grade);
+  return ` data-filter-subject="${esc(subjectScopeKey(subject))}" data-filter-grade="${esc(String(grade || ''))}"${hidden ? ' hidden' : ''}`;
+}
+function templateFilterPanelHTML(cards, listHTML) {
+  const subjects = new Map();
+  for (const c of cards) if (c.subject && !subjects.has(subjectScopeKey(c.subject))) subjects.set(subjectScopeKey(c.subject), c.subject);
+  const grades = [...new Set(cards.map(c => String(c.grade || '')).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
+  const subjectOptions = [...subjects].sort((a, b) => a[1].localeCompare(b[1], 'vi')).map(([key, label]) => `<option value="${esc(key)}"${templateFilter.subject === key ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  const gradeOptions = grades.map(g => `<option value="${esc(g)}"${templateFilter.grade === g ? ' selected' : ''}>Lớp ${esc(g)}</option>`).join('');
+  return `<div class="template-panel" data-template-panel><div class="template-filter" role="group" aria-label="Lọc mẫu đề"><label><span>Môn</span><select data-template-filter="subject"><option value="">Tất cả môn</option>${subjectOptions}</select></label><label><span>Lớp</span><select data-template-filter="grade"><option value="">Tất cả lớp</option>${gradeOptions}</select></label></div><div class="template-list" data-template-list>${markEmptyIntros(listHTML)}</div><p class="template-filter-empty" data-template-empty${hasVisibleCard(listHTML) ? ' hidden' : ''}>Không có mẫu cho môn và lớp đã chọn. Chọn "Tất cả" để xem lại.</p></div>`;
+}
+function hasVisibleCard(html) {
+  return [...html.matchAll(/<button[^>]*>/g)].some(m => m[0].includes('template-card') && !/\shidden(?=[\s>])/.test(m[0]));
+}
+// Ẩn tiêu đề nhóm khi mọi thẻ trong nhóm bị lọc.
+function markEmptyIntros(html) {
+  return html.split('<div class="template-intro">').map((part, i) => i === 0 ? part : (hasVisibleCard(part) ? '<div class="template-intro">' : '<div class="template-intro" hidden>') + part).join('');
+}
+function applyTemplateFilter(panel) {
+  const list = panel.querySelector('[data-template-list]');
+  if (!list) return;
+  let visibleTotal = 0, intro = null, introCount = 0;
+  const closeIntro = () => { if (intro) intro.hidden = introCount === 0; };
+  for (const el of list.children) {
+    if (el.classList.contains('template-intro')) { closeIntro(); intro = el; introCount = 0; continue; }
+    if (!el.matches('.template-card')) continue;
+    const hide = (templateFilter.subject && el.dataset.filterSubject !== templateFilter.subject) || (templateFilter.grade && el.dataset.filterGrade !== templateFilter.grade);
+    el.hidden = Boolean(hide);
+    if (!hide) { visibleTotal++; introCount++; }
+  }
+  closeIntro();
+  const empty = panel.querySelector('[data-template-empty]');
+  if (empty) empty.hidden = visibleTotal > 0;
+}
+if (typeof document?.addEventListener === 'function') {
+  document.addEventListener('change', (event) => {
+    const select = event.target?.closest?.('[data-template-filter]');
+    if (!select) return;
+    templateFilter[select.dataset.templateFilter] = select.value;
+    const panel = select.closest('[data-template-panel]');
+    if (panel) applyTemplateFilter(panel);
+  });
+}
+
 export function referenceSide(e, selected, tab) {
   if (tab === 'templates') {
     const curSubject = String(e?.subject || 'Toán').trim() || 'Toán';
     const curKey = subjectScopeKey(curSubject);
     const curGrade = String(e?.grade || (THPT_DEFAULT_SUBJECTS.has(curKey) ? '10' : '9')).trim();
     const framePeriods = curGrade === '9' ? [['Tuyển sinh vào lớp 10', 120], ['Giữa học kỳ', 90], ['Cuối học kỳ II', 90]] : [['Giữa học kỳ I', 45], ['Cuối học kỳ I', 90], ['Cuối học kỳ II', 90]];
-    const frameHTML = framePeriods.map(([period, minutes]) => `<button class="template-card reference-featured" data-action="template-frame" data-period="${esc(period)}" data-minutes="${minutes}" data-subject="${esc(curSubject)}" data-grade="${esc(curGrade)}"><strong>${esc(period)} · ${esc(curSubject)} ${esc(curGrade)}</strong><small>Khung 5 câu/bài, tổng 10 điểm, đáp án và barem</small></button>`).join('');
+    const frameHTML = framePeriods.map(([period, minutes]) => `<button class="template-card reference-featured"${templateFilterAttrs(curSubject, curGrade)} data-action="template-frame" data-period="${esc(period)}" data-minutes="${minutes}" data-subject="${esc(curSubject)}" data-grade="${esc(curGrade)}"><strong>${esc(period)} · ${esc(curSubject)} ${esc(curGrade)}</strong><small>Khung 5 câu/bài, tổng 10 điểm, đáp án và barem</small></button>`).join('');
     const samples = [
       { action: 'load-reference-exam', subject: 'Toán', grade: '9', title: 'Tuyển sinh 10 · Đề hoàn chỉnh', desc: '5 bài · 10 điểm · hình, tham số và barem chi tiết', featured: true },
       { action: 'load-ai-demo', subject: 'Toán', grade: '9', title: 'Đề minh họa AI · 5 bài + hình', desc: 'Trợ lý AI tạo sẵn · cần giáo viên rà soát' },
@@ -671,14 +718,16 @@ export function referenceSide(e, selected, tab) {
       return String(item.grade) === curGrade ? 2 : 1;
     };
     const workshopSorted = WORKSHOP_SUBJECT_TEMPLATES.map((tpl, idx) => ({ tpl, idx, r: rank(tpl) })).sort((a, b) => b.r - a.r || a.idx - b.idx).map(x => x.tpl);
-    const workshopHTML = workshopSorted.map(tpl => `<button class="template-card workshop-template-card${subjectScopeKey(tpl.subject) === curKey ? ' reference-featured' : ''}" data-action="load-workshop-sample" data-template-id="${esc(tpl.id)}" data-subject="${esc(tpl.subject)}" data-grade="${esc(tpl.grade)}"><strong>${esc(cleanTemplateCardText(tpl.shortTitle || tpl.title))}${tpl.badge ? ` <span class="pill">${esc(tpl.badge)}</span>` : ''}</strong><small>${esc(cleanTemplateCardText(tpl.desc))}</small></button>`).join('');
+    const workshopHTML = workshopSorted.map(tpl => `<button${templateFilterAttrs(tpl.subject, tpl.grade)} class="template-card workshop-template-card${subjectScopeKey(tpl.subject) === curKey ? ' reference-featured' : ''}" data-action="load-workshop-sample" data-template-id="${esc(tpl.id)}" data-subject="${esc(tpl.subject)}" data-grade="${esc(tpl.grade)}"><strong>${esc(cleanTemplateCardText(tpl.shortTitle || tpl.title))}${tpl.badge ? ` <span class="pill">${esc(tpl.badge)}</span>` : ''}</strong><small>${esc(cleanTemplateCardText(tpl.desc))}</small></button>`).join('');
     const sorted = samples.map((item, idx) => ({ item, idx, r: rank(item) })).sort((a, b) => b.r - a.r || a.idx - b.idx).map(x => x.item);
     const hasSubjectSample = sorted.some(item => subjectScopeKey(item.subject) === curKey) || workshopSorted.some(item => subjectScopeKey(item.subject) === curKey);
-    const extraSubjectCard = hasSubjectSample ? '' : `<button class="template-card reference-featured" data-action="create-sample" data-subject="${esc(curSubject)}"><div class="mini-sheet">${Array.from({ length: 5 }, () => '<i></i>').join('')}</div><strong>${esc(curSubject)} ${esc(curGrade)} · Mẫu khởi tạo</strong><small>Khởi tạo đề ${esc(curSubject)} lớp ${esc(curGrade)} theo cấu hình môn</small></button>`;
-    const sampleHTML = sorted.map(item => `<button class="template-card${item.featured ? ' reference-featured' : ''}" data-action="${item.action}"${item.action === 'create-sample' || item.action === 'essay-sample' ? ` data-subject="${esc(item.subject)}"` : ''}>${item.mini ? `<div class="mini-sheet">${Array.from({ length: 5 }, () => '<i></i>').join('')}</div>` : ''}<strong>${esc(cleanTemplateCardText(item.title))}</strong><small>${esc(cleanTemplateCardText(item.desc))}</small></button>`).join('');
-    return hasSubjectSample
+    const extraSubjectCard = hasSubjectSample ? '' : `<button class="template-card reference-featured"${templateFilterAttrs(curSubject, curGrade)} data-action="create-sample" data-subject="${esc(curSubject)}"><div class="mini-sheet">${Array.from({ length: 5 }, () => '<i></i>').join('')}</div><strong>${esc(curSubject)} ${esc(curGrade)} · Mẫu khởi tạo</strong><small>Khởi tạo đề ${esc(curSubject)} lớp ${esc(curGrade)} theo cấu hình môn</small></button>`;
+    const sampleHTML = sorted.map(item => `<button class="template-card${item.featured ? ' reference-featured' : ''}"${templateFilterAttrs(item.subject, item.grade)} data-action="${item.action}"${item.action === 'create-sample' || item.action === 'essay-sample' ? ` data-subject="${esc(item.subject)}"` : ''}>${item.mini ? `<div class="mini-sheet">${Array.from({ length: 5 }, () => '<i></i>').join('')}</div>` : ''}<strong>${esc(cleanTemplateCardText(item.title))}</strong><small>${esc(cleanTemplateCardText(item.desc))}</small></button>`).join('');
+    const listHTML = hasSubjectSample
       ? `<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu minh họa bổ sung (${esc(curSubject)} ${esc(curGrade)})</div>${sampleHTML}<div class="template-intro">Tạo khung nhanh theo môn đang soạn</div>${frameHTML}`
       : `<div class="template-intro">Khung &amp; mẫu cho ${esc(curSubject)} ${esc(curGrade)}</div>${extraSubjectCard}${frameHTML}<div class="template-intro">Kho mẫu đề 9 môn Workshop (BGD 2025)</div>${workshopHTML}<div class="template-intro">Mẫu tham khảo khác</div>${sampleHTML}`;
+    const allCards = [...WORKSHOP_SUBJECT_TEMPLATES, ...samples, {subject: curSubject, grade: curGrade}];
+    return templateFilterPanelHTML(allCards, listHTML);
   }
   if (tab !== 'outline') return null;
   if (!e.questions.length) return '<p class="outline-empty">Các tiêu đề và câu hỏi trong tài liệu sẽ xuất hiện ở đây.</p>';
