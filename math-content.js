@@ -79,11 +79,13 @@ export function sourcePageHTML(page) {
  const text=String(page?.text||'').normalize('NFC').trim();
  // Bản đã sửa có thể không còn khớp tọa độ/các khối của OCR cũ.
  if(!blocks.length || blocks.map(b=>String(b.text||'')).join('\n\n').normalize('NFC').trim()!==text)return sourceTextHTML(text);
+ const corrections=Array.isArray(page?.sourceCorrections)?page.sourceCorrections:[];
+ const notice=corrections.length?'<aside class="source-caption" role="note"><strong>Đã sửa lỗi trong bản gốc:</strong>'+corrections.map(c=>'<p>'+sourceTextHTML([c.location,c.original+' → '+c.corrected,c.reason].filter(Boolean).join(' — '))+'</p>').join('')+'</aside>':'';
  return blocks.map(block=>{
   const value=String(block.text||'');
   if(block.type==='SectionHeader')return '<h3>'+sourceTextHTML(value)+'</h3>';
   if(block.type==='Equation')return '<div class="source-equation">'+sourceTextHTML(mathParts(value).some(p=>p.latex)?value:'$$'+value+'$$')+'</div>';
   if(block.type==='Table' && value.includes('\t'))return '<div class="source-table-scroll"><table><tbody>'+value.split('\n').filter(row=>row.trim()).map(row=>'<tr>'+row.split('\t').map(cell=>'<td>'+sourceTextHTML(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
   return '<p'+(block.type==='Caption'?' class="source-caption"':'')+'>'+sourceTextHTML(value)+'</p>';
- }).join('');
+ }).join('')+notice;
 }

@@ -208,6 +208,7 @@ class SharedTextbooks:
                     "text": raw["text"],
                     "blocks": raw.get("blocks", []),
                     "reviewedBy": raw.get("reviewedBy", ""),
+                    "sourceCorrections": raw.get("sourceCorrections", []),
                 }
             if page["needsOCR"] and page["number"] in raw_pages:
                 pages[i] = raw_pages[page["number"]] | {

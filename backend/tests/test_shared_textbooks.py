@@ -366,6 +366,7 @@ def test_verified_layout_requires_matching_text_and_reviewed_column(tmp_path):
             "number": 1,
             "text": text,
             "blocks": [{"type": "Text", "text": text}],
+            "sourceCorrections": [{"original": "x+1", "corrected": "y+1"}],
             "reviewed": True,
             "needsOCR": False,
         }
@@ -381,6 +382,10 @@ def test_verified_layout_requires_matching_text_and_reviewed_column(tmp_path):
         db.execute("UPDATE local_ocr_pages SET reviewed=1 WHERE job_id=?", (job_id,))
     with user.connect() as db:
         assert library.read_pages(db, "book", 1)["pages"][0]["blocks"] == payload["blocks"]
+        assert (
+            library.read_pages(db, "book", 1)["pages"][0]["sourceCorrections"]
+            == payload["sourceCorrections"]
+        )
     with library.store.connect() as db:
         payload["text"] = "OCR cũ không còn khớp bản đã xác minh"
         db.execute(
