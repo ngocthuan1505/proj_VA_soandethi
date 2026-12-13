@@ -40,7 +40,7 @@ from mach_backend.exam_paper_format import (
     resolve_exam_paper_config,
     student_identity_lines,
 )
-from mach_backend.export_assets import chrome_render_slot, render_assets
+from mach_backend.export_assets import chrome_render_slot, headless_browser_args, render_assets
 from mach_backend.export_preflight import audit_export_preflight
 from mach_backend.matrix_import import validate_raster
 from mach_backend.page_geometry import page_geometry
@@ -4143,14 +4143,13 @@ def export_file(payload, directory, origin, *, _rendered_assets=None):
                     ]
                     args = (
                         [
-                            chrome,
-                            "--headless",
+                            *headless_browser_args(chrome),
                             "--no-sandbox",
                             "--disable-dev-shm-usage",
                             *tail_args,
                         ]
                         if use_no_sandbox
-                        else [chrome, "--headless", *tail_args]
+                        else [*headless_browser_args(chrome), *tail_args]
                     )
                     try:
                         with chrome_render_slot():

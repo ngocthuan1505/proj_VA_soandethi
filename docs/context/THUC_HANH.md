@@ -1,5 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Khắc phục4 lỗi xuất PDF/DOCX còn lại — 13/12/2026
+
+- Định vị bằng graphify-out/GRAPH_REPORT.md và graph.json dựng từ8c9a2bf3: export_file→WordWriter/render_assets và luồng in PDF; OMR dùng cùng trình duyệt. Mã nền sạch8c9a2bf chạy riêng4 nodeid đã nêu:4/4 lỗi (Final150 rich_doc→DOCX, public share bảng/ngữ liệu/nhánh chọn, gói GV ZIP/QR và xác nhận lời giải→gói mã đề).
+- Tái hiện tối thiểu bằng HTML cục bộ: Edge Windows trả exit0 nhưng stdout rỗng với cả --headless/--headless=new. Chỉ thêm --edge-skip-compat-layer-relaunch thì trả DOM đúng; các cờ tắt AutoDeElevate/update riêng không khắc phục. Nguyên nhân mất đầu ra nằm ở lớp khởi chạy lại của Edge, không phải OCR, citation hay thời hạn AI.
+- Thêm headless_browser_args dùng chung cho KaTeX/hình→DOCX, PDF đề và PDF OMR; chỉ Edge.exe trên Windows thêm cờ ngăn relaunch, Chrome/Linux giữ nguyên. Không thêm dependency, không tăng timeout, không tắt sandbox Windows; giữ cache, tối đa2 tiến trình, giới hạn dữ liệu và kiểm file PDF hợp lệ. Không đổi layout/thanh công cụ/OCR/thư viện SGK/sao chép ảnh.
+- Sau sửa4/4 ca đỏ đạt. Hồi quy9 file xuất gồm6 ca chống hồi quy mới:133/133 đạt; trọn3 suite chứa4 ca lỗi:87/87 đạt. Tổng220 test khác nhau đạt. Ruff check/format4 file Python, ty check3 module và git diff --check đạt. Không sửa/xóa assertion cũ. Có cảnh báo deprecation httpx/TestClient từ dependency; chưa chạy lại toàn bộ frontend/backend hoặc kiểm trên Linux/Chrome thật.
+- Log trước/sau và hồi quy lưu ngoài repo ở workspace phiên chat (export-four-before/after.log, export-regression-after.log, export-final-suites.log), không commit. Chưa push. Các số test đỏ toàn suite ở mục cũ là lịch sử, chưa được chạy lại đầy đủ sau bản sửa này.
+
+
 ### Sửa nhược điểm4→6→7 của phần gộp workshop — 13/12/2026
 
 - Nền3c54246, graph/GRAPH_REPORT cùng commit định vị solution_generation→commit_questions và _extract_source_facts→_generate_via_ai→_build_source_and_citation. Không đổi OCR, marker, shared_textbooks/shared_library_routes, local-ocr.js, textbook-catalog/chapters, editor/source-pdf-preview hay dependency; chưa push.
