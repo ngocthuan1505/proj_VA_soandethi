@@ -340,3 +340,51 @@ def test_reader_uses_stored_pages_without_starting_ocr(tmp_path, monkeypatch):
     assert [p["number"] for p in result["pages"]] == [3, 4]
     assert all("$x^2$" in p["text"] for p in result["pages"])
     assert all(not p["needsOCR"] and not p["needsReview"] for p in result["pages"])
+
+
+def test_verified_layout_requires_matching_text_and_reviewed_column(tmp_path):
+    import sqlite3
+    from uuid import uuid4
+
+    from mach_backend.textbook_index import update_textbook_pages_from_ocr
+
+    project, library = make_library(tmp_path)
+    library.ensure("book")
+    LocalOcrJobs(library.store, library.directory, project)
+    text = "Nội dung đã đối chiếu với bản gốc, công thức $x^2=1$, giữ bố cục."
+    job_id = str(uuid4())
+    with library.store.connect() as db:
+        db.row_factory = sqlite3.Row
+        sha = db.execute("SELECT file_sha256 FROM textbook_books WHERE book_id='book'").fetchone()[
+            0
+        ]
+        db.execute(
+            "INSERT INTO local_ocr_jobs(id,sha,name,suffix,status,book_id) VALUES(?,?,?,?,?,?)",
+            (job_id, sha, "SGK", ".pdf", "done", "book"),
+        )
+        payload = {
+            "number": 1,
+            "text": text,
+            "blocks": [{"type": "Text", "text": text}],
+            "reviewed": True,
+            "needsOCR": False,
+        }
+        db.execute(
+            "INSERT INTO local_ocr_pages(job_id,number,payload,reviewed) VALUES(?,?,?,?)",
+            (job_id, 1, json.dumps(payload), 0),
+        )
+        update_textbook_pages_from_ocr(db, "book", [payload])
+    user = WorkspaceStore(tmp_path / "reader")
+    with user.connect() as db:
+        assert "blocks" not in library.read_pages(db, "book", 1)["pages"][0]
+    with library.store.connect() as db:
+        db.execute("UPDATE local_ocr_pages SET reviewed=1 WHERE job_id=?", (job_id,))
+    with user.connect() as db:
+        assert library.read_pages(db, "book", 1)["pages"][0]["blocks"] == payload["blocks"]
+    with library.store.connect() as db:
+        payload["text"] = "OCR cũ không còn khớp bản đã xác minh"
+        db.execute(
+            "UPDATE local_ocr_pages SET payload=? WHERE job_id=?", (json.dumps(payload), job_id)
+        )
+    with user.connect() as db:
+        assert "blocks" not in library.read_pages(db, "book", 1)["pages"][0]

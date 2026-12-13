@@ -13,6 +13,7 @@ from mach_backend.textbook_index import (
     _book_summary_from_row,
     ensure_textbook_index_schema,
     index_textbook_full,
+    normalize_page_text,
 )
 from mach_backend.textbook_library import page_numbers, resolve_textbook_entry
 from mach_backend.workspace_store import WorkspaceStore
@@ -182,7 +183,8 @@ class SharedTextbooks:
                 "SELECT 1 FROM sqlite_master WHERE name='local_ocr_pages'"
             ).fetchone():
                 rows = source.execute(
-                    "SELECT p.number,p.payload FROM local_ocr_pages p JOIN local_ocr_jobs j "
+                    "SELECT p.number,p.payload,p.reviewed FROM local_ocr_pages p "
+                    "JOIN local_ocr_jobs j "
                     "ON p.job_id=j.id JOIN textbook_books b ON b.book_id=j.book_id "
                     "WHERE j.book_id=? AND j.sha=b.file_sha256 "
                     "AND coalesce(json_extract(p.payload,'$.needsOCR'),0)=0 ORDER BY j.rowid",
@@ -191,8 +193,22 @@ class SharedTextbooks:
                 for row in rows:
                     ready.add(row["number"])
                     if row["number"] in numbers:
-                        raw_pages[row["number"]] = json.loads(row["payload"])
+                        raw_pages[row["number"]] = json.loads(row["payload"]) | {
+                            "reviewed": bool(row["reviewed"])
+                        }
         for i, page in enumerate(pages):
+            raw = raw_pages.get(page["number"])
+            if (
+                raw
+                and raw.get("reviewed")
+                and normalize_page_text(raw.get("text", "")) == page["text"]
+            ):
+                # Chỉ dùng bố cục đã đối chiếu nếu nội dung vẫn khớp bản mặc định.
+                pages[i] = page | {
+                    "text": raw["text"],
+                    "blocks": raw.get("blocks", []),
+                    "reviewedBy": raw.get("reviewedBy", ""),
+                }
             if page["needsOCR"] and page["number"] in raw_pages:
                 pages[i] = raw_pages[page["number"]] | {
                     "needsReview": True,
