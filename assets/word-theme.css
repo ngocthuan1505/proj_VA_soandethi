@@ -240,7 +240,9 @@ html:not([data-theme="dark"]) body header.top:is(.document-header, .home-top) .a
   html:not([data-theme="dark"]) body .tm-document-header .tm-document-name input { color: #ffffff; }
   html:not([data-theme="dark"]) body .tm-document-header .tm-save-label { color: #ffffff; }
   html:not([data-theme="dark"]) body .tm-document-header .tm-folder { background: transparent; border-color: rgba(255, 255, 255, 0.45); color: #ffffff; }
-  html:not([data-theme="dark"]) body .tm-document-header .tm-download :is(.tm-download-main, summary) { background: #ffffff; border-color: #ffffff; color: var(--brand); }
+  html:not([data-theme="dark"]) body .tm-document-header .tm-download { background: #ffffff; border-color: #ffffff; color: var(--brand); overflow: visible; }
+  html:not([data-theme="dark"]) body .tm-document-header .tm-download :is(.tm-download-main, summary) { background: transparent; color: var(--brand); }
+  html body .tm-document-header .tm-download summary { border-radius: 0 999px 999px 0; cursor: pointer; }
   html:not([data-theme="dark"]) body .tm-document-header .account-button,
   html:not([data-theme="dark"]) body .tm-document-header .account-button > span:not(.account-avatar) { color: #ffffff; }
   html body .tm-document-header .design-rail { display: flex; flex: none; align-items: center; gap: 2px; margin: 0; padding: 0; background: transparent; border: 0; }

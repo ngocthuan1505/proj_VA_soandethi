@@ -1836,6 +1836,7 @@ async function handleAction(a, n) {
   if (['design-home', 'design-workspace', 'design-teaching-tools', 'library', 'question-bank', 'exam-analytics'].includes(a)) { activeRailNav = a; setActiveWorkspaceNav(a); }
   if (a === 'design-command') { openCommandPalette(); return; }
   if (a === 'design-home') { viewMode = 'home'; activeRailNav = 'design-home'; syncHomeUrl('home'); render(); return; }
+  if (a === 'design-teaching-tools' && viewMode === 'teaching-tools') resetTeachingActiveMatrix();
   if (a === 'design-teaching-tools') { viewMode = 'teaching-tools'; activeRailNav = 'design-teaching-tools'; syncHomeUrl('teaching-tools'); render(); return; }
   if (a === 'design-workspace') {
     flushEditor();

@@ -696,7 +696,7 @@ test('Wave 9 Chrome + FastAPI E2E: Trích dẫn cắt trang NFD, Analytics richD
     const titleInput = page.locator('.tm-document-header [data-tm-field="title"]');
     await titleInput.click();
     await titleInput.fill('Ma trận Vòng 9 Đã Đổi Tên');
-    await page.locator('[data-action="tm-back"]').first().click();
+    await page.locator('.design-rail [data-action="design-teaching-tools"]').first().click();
     await page.locator('.tm-library-page').waitFor({state: 'visible'});
 
     await page.locator(`[data-action="tm-open"][data-id="${tmItem.id}"]`).click();
