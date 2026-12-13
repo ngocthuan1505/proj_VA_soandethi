@@ -44,3 +44,21 @@ def test_asset_renderer_passes_edge_relaunch_guard_to_subprocess(monkeypatch):
     assert "--host-resolver-rules=MAP * ~NOTFOUND" in args
     assert kwargs["timeout"] == 90
     assert kwargs["check"] is True
+
+
+@pytest.mark.parametrize("payload", [b"[1]", b'"wrong"', b"42", b"true", b"null"])
+def test_renderer_rejects_non_object_result_without_attribute_error(monkeypatch, payload):
+    from mach_backend.ai_contract import AIError
+
+    monkeypatch.setattr(
+        export_assets.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            stdout=b'<pre id="result">' + payload + b"</pre>"
+        ),
+    )
+    with pytest.raises(AIError) as caught:
+        export_assets.render_assets(["x"], [], "fixture-browser")
+    assert caught.value.code == "export_render_failed"
+    assert caught.value.http_status == 502
+    assert caught.value.diagnostic["kind"] == "invalid_render_payload"

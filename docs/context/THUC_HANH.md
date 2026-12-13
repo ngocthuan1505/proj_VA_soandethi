@@ -1,5 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Tối ưu theo graph và bảo vệ rich document — 14/12/2026
+
+- Nền2bff2a8, graph cùng commit. Rà các hub render/lưu/gộp/nguồn/phân trang/hàng đợi xuất; chỉ sửa điểm có ca tái hiện hoặc đo được. Báo cáo [rà soát hiệu năng](../reports/RA_SOAT_HIEU_NANG_2026_12_14.md) ghi phạm vi, số đo và giới hạn; không tuyên bố đã xác minh mọi nhánh code/vendor.
+- storage.js: chữ ký gộp thêm richDoc/optionDocs/explanationDoc để không mất định dạng/công thức/hình khi chữ không đổi; cả hai tab sửa richDoc báo conflictQuestions. Cache WeakMap nội bộ1lượt,6→3 lần JSON.stringify/snapshot ở ca đại diện.300câu/4KB lời giải: trung vị15,04→13,00ms (synthetic), không phải tốc độ mọi thao tác web.
+- WorkspaceStore.put chỉ đọc rev ở ghi thường thay tải JSON cũ; skip_unchanged vẫn so value, giữ transaction/base/revision. Select workspace5MB synthetic5,916→0,040ms chỉ cho bước đọc revision, không tính ghi/fsync/mạng.
+- reference.js gắn1 listener scroll/root, gỡ root cũ,100 lần mount không tích lũy100callback. Giữ điều kiện menu/popover đã sửa. export_assets.py chặn .get trên JSON phản hồi sai kiểu;4ca AttributeError trên nền nay thành AIError502 đúng hợp đồng, không đổi timeout/sandbox/cache.
+- Kiểm thử:163 backend đạt/3 smoke AI skipped;76 frontend khác nhau đạt (52+32 trừ8trùng). Lượt này không chạy lại toàn709/2.282ca; full suite lượt trước ở mục bên dưới. Không đổi OCR/SGK/marker/editor/source-pdf-preview/copy hoặc dependency; không gọi AI thật. Log/benchmark helper ngoài repo, chưa push.
+
+
 ### Hoàn tất toàn bộ suite và sửa hồi quy giao diện — 14/12/2026
 
 - Nền9c0016e, graph cùng commit định vị showSource/mountSourceReader/parseOld (mvp.js), mountReference/showDropdown (reference.js) và exam_html. Nhánh codex/tich-hop-notebooklm-main; không push. Mã sản xuất backend/OCR/marker/shared library/SGK/editor/source-pdf-preview và dependency không có diff.

@@ -321,7 +321,11 @@ def render_assets(math, figures, chrome):
             or result.get("error")
             or set(result) != {"math", "figures"}
         ):
-            reason = str((result or {}).get("error", "không có kết quả"))[:350]
+            reason = (
+                str(result.get("error", "không có kết quả"))[:350]
+                if isinstance(result, dict)
+                else "Phản hồi dựng công thức/hình phải là một đối tượng."
+            )
             is_input_error = isinstance(result, dict) and bool(result.get("error"))
             err = _attach_diagnostic(
                 AIError(
