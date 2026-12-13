@@ -716,3 +716,5 @@ html body #app .notebook-source-list .notebook-source-open:is(:hover,:focus,:act
 .source-reader-content .source-table-scroll { overflow-x: auto; margin: 16px 0; }
 .source-reader-content table { border-collapse: collapse; width: 100%; }
 .source-reader-content td { padding: 8px 12px; border: 1px solid var(--border); vertical-align: top; }
+
+.source-copy{margin:12px 0}.source-copy-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.source-copy canvas{display:block;max-width:100%;height:auto;cursor:crosshair;touch-action:none;background:white}.source-copy canvas:focus-visible{outline:2px solid var(--accent,#3b82f6);outline-offset:2px}.source-copy [hidden]{display:none}

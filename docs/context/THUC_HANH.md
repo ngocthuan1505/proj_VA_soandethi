@@ -1,6 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
 
+### Sao chép vùng hình từ tài liệu — Ctrl+C / Sao chép
+
+- Trình đọc nguồn và Xem PDF gốc có Chọn vùng hình: dựng một trang bằng PDF.js cục bộ, kéo chọn rồi Ctrl+C/Cmd+C hoặc Sao chép, Ctrl+V vào bàn soạn. Không thêm thao tác chèn vào đề. Chọn chữ trong bản gốc vẫn dùng viewer cũ.
+- Clipboard PNG khi trình duyệt cho phép; HTTP nội bộ dùng copy HTML chứa PNG data URL để dán vào editor. Nếu bị chặn thì báo rõ, không báo thành công giả. PDF ngoài bị CORS chặn giữ đường mở bản gốc, không thêm proxy ngoài phạm vi. Giới hạn cạnh ảnh2400px, xóa vùng khi đổi trang/tải lỗi, thu hồi worker/listener khi đóng/thay modal. PDF.js là dependency đã có, kèm LICENSE và bước setup-assets.
+- Hai test Chrome mới đạt: vùng crop đúng kích thước/pixel, Ctrl+C PNG, fallback HTML, đổi trang xóa vùng; Ctrl+C→Ctrl+V vào editor thật khi không có Clipboard API. Test format và wave14 liên quan đạt. Node check/diff check đạt, chưa full suite.
+- priority-performance test chọn trang thiếu timeout ở nút #textbook-index-panel [data-review-page="5"]; tái hiện cùng lỗi khi route mvp.js về HEAD trước thay đổi. Không sửa assertion hay tăng timeout. Test unit PDF từng lỗi document không có đã sửa guard và chạy lại đạt. Chưa push.
+
+
 ### Tiến độ mới nhất — 36/1.066 trang đã xác minh
 
 Đã tiếp tục hai đợt liên tiếp, đối chiếu Toán10 KNTT PDF37–44 (số in36–43). Sửa góc bù/phụ, bảng lượng giác, số mũ, định lí sin/côsin/Heron, số liệu hình và chính tả. Kiểm lại chú thích, bỏ diễn giải không có trong bản gốc. Bản sửa chỉ xuất bản sau kiểm SHA/cú pháp và sao lưu SQLite, giữ ảnh/PDF gốc. Tổng36 trang, còn1.030 trang OCR chưa xác minh; số này thay tiến độ28 bên dưới. 11 test backend và5 test source reader đạt. Chưa hoàn tất toàn bộ; không có tiến trình AI nền đối chiếu phần còn lại, không gắn reviewed bằng quét tự động. Không push.
