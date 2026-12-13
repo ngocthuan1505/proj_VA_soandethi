@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {dependency,chromePath} from '../runtime.mjs';
+function fixturePdf(){const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>','<< /Length 27 >>\nstream\n1 0 0 rg 0 0 200 200 re f\nendstream','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>'];let s='%PDF-1.4\n',offsets=[0];for(const [i,o]of objects.entries()){offsets.push(s.length);s+=(i+1)+' 0 obj\n'+o+'\nendobj\n';}const x=s.length;s+='xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+x+'\n%%EOF';return s;}
+test('Chọn vùng PDF, Ctrl+C, sao chép PNG và fallback HTML; đổi trang xóa vùng chọn',async()=>{
+ const server=http.createServer(async(req,res)=>{try{if(req.url==='/'){res.setHeader('Content-Type','text/html');return res.end('<dialog open><section id="reader"></section></dialog><style>canvas{width:200px;height:200px} [hidden]{display:none}</style>');}if(req.url==='/fixture.pdf'){res.setHeader('Content-Type','application/pdf');return res.end(fixturePdf());}if(!/^\/(source-pdf-preview\.js|assets\/pdfjs\/(pdf|pdf.worker)\.mjs)$/.test(req.url)){res.writeHead(404);return res.end();}res.setHeader('Content-Type','text/javascript');res.end(await readFile(new URL('..'+req.url,import.meta.url)));}catch{res.writeHead(500);res.end();}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await dependency('playwright-core').chromium.launch({executablePath:chromePath(),headless:true});
+ try{const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});const page=await context.newPage();await page.goto('http://127.0.0.1:'+server.address().port);await page.evaluate(async()=>{const {mountSourceCopyControls}=await import('/source-pdf-preview.js');mountSourceCopyControls(document.querySelector('#reader'),{url:'/fixture.pdf'});});await page.getByRole('button',{name:'Chọn vùng hình'}).click();await page.waitForFunction(()=>document.querySelector('[data-page]').textContent==='Trang 1 / 2');const box=await page.locator('canvas').boundingBox();
+ const select=async()=>{await page.mouse.move(box.x+20,box.y+30);await page.mouse.down();await page.mouse.move(box.x+100,box.y+110);await page.mouse.up();};
+ await select();await page.keyboard.press('Control+c');await page.waitForFunction(()=>document.querySelector('[data-copy-status]').textContent.includes('Đã sao chép hình.'));
+ const copied=await page.evaluate(async()=>{const items=await navigator.clipboard.read();const blob=await items[0].getType('image/png');const image=await createImageBitmap(blob);const c=document.createElement('canvas');c.width=image.width;c.height=image.height;c.getContext('2d').drawImage(image,0,0);return {width:image.width,height:image.height,pixel:[...c.getContext('2d').getImageData(5,5,1,1).data]};});assert.equal(copied.width,160);assert.equal(copied.height,160);assert.deepEqual(copied.pixel,[255,0,0,255]);
+ await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true});document.addEventListener('copy',e=>{window.copiedHTML=e.clipboardData.getData('text/html');});});await page.getByRole('button',{name:'Sao chép',exact:true}).click();assert.match(await page.evaluate(()=>window.copiedHTML),/^<img src="data:image\/png;base64,/);
+ await page.getByRole('button',{name:'→',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[data-page]').textContent==='Trang 2 / 2');assert.equal(await page.getByRole('button',{name:'Sao chép',exact:true}).isDisabled(),true);
+ await context.close();}finally{await browser.close();await new Promise(r=>server.close(r));}
+});
+import {mkdtemp} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
+
+test('Dán ảnh sao chép dạng HTML vào bàn soạn thật khi Clipboard API không có',async()=>{
+ const data=await mkdtemp(path.join(os.tmpdir(),'source-copy-paste-'));const {base,stop}=await startWorkspaceServer(data);let browser;
+ try{browser=await dependency('playwright-core').chromium.launch({executablePath:chromePath(),headless:true});const page=await browser.newPage();await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
+ await page.evaluate(async()=>{Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true});const image=document.createElement('canvas');image.width=image.height=100;image.getContext('2d').fillStyle='red';image.getContext('2d').fillRect(0,0,100,100);const dialog=document.createElement('dialog');dialog.id='copy-test-dialog';document.body.append(dialog);dialog.showModal();const {mountSourceCopyControls}=await import('/source-pdf-preview.js');mountSourceCopyControls(dialog,{image:image.toDataURL()});});
+ await page.getByRole('button',{name:'Chọn vùng hình'}).click();await page.waitForFunction(()=>document.querySelector('[data-copy-status]')?.textContent.includes('Kéo chọn'));const canvas=page.locator('#copy-test-dialog canvas'),box=await canvas.boundingBox();await page.mouse.move(box.x+10,box.y+10);await page.mouse.down();await page.mouse.move(box.x+60,box.y+60);await page.mouse.up();await page.keyboard.press('Control+c');await page.evaluate(()=>{document.querySelector('#copy-test-dialog').close();document.querySelector('#copy-test-dialog').remove();});
+ const editor=page.locator('.paper [contenteditable="true"]').first();await editor.click();const before=await editor.locator('img').count();await page.keyboard.press('Control+v');await page.waitForFunction(()=>[...document.querySelectorAll('.paper [contenteditable="true"] img')].some(img=>img.src.startsWith('data:image/png;base64,')));assert.ok(await editor.locator('img').count()>before);
+ }finally{await browser?.close();await stop();}
+});

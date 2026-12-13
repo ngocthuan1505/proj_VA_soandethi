@@ -11,7 +11,7 @@ import { AI_PROVIDERS, PROVIDER_INFO, aiRequestError } from './ai-providers.js';
 import { managedAiSettings, mountManagedAiSettings, serverAiSummary } from './server-ai.js';
 import { markAiSettingsSaved } from './ai-settings-guard.js';
 import { connectionSettings, connectionFormData, refreshPocConnections, renderProvidersHealthHTML, renderRoleRoutingTableHTML, formatProviderTestResultHTML } from './connections.js';
-import { openPdfSource, pdfSourceUrl } from './source-pdf-preview.js';
+import { openPdfSource, pdfSourceUrl, mountSourceCopyControls } from './source-pdf-preview.js';
 import { textbookCatalogHTML, mountTextbookCatalog, textbookAssetUrl } from './textbook-catalog.js';
 import { redactExamForStudent, auditExportOutputByRole } from './vip-tools.js';
 export { redactExamForStudent, auditExportOutputByRole };
@@ -867,6 +867,7 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   body.replaceChildren();
   const progress = document.createElement('p'); progress.dataset.readerProgress = doc.id; progress.setAttribute('role','status'); progress.className = 'hint'; progress.textContent = doc.autoRead?.status === 'done' ? 'Đã đọc toàn bộ tài liệu' : doc.autoRead?.error || (doc.autoRead ? 'Đang đọc tài liệu · ' + (doc.autoRead.percentRead || 0) + '%' : '');
   body.append(navigation, progress, content);
+  mountSourceCopyControls(content,{url:originalUrl,image:imageUrl,page:page.number,notify:c.toast});
   if (generateFoot) body.append(generateFoot);
   if (doc.autoRead && ['queued','processing','paused'].includes(doc.autoRead.status)) {
     const update = () => {
