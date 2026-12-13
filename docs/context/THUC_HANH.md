@@ -1,6 +1,15 @@
 ## Bàn giao: xây app và kiểm thử
 
 
+### Tối ưu và bảo vệ luồng sao chép vùng PDF
+
+- Định vị bằng graphify-out/GRAPH_REPORT.md và graph.json dựng từ f142d295, khớp HEAD trước sửa: showSource → mountSourceReader → mountSourceCopyControls; openPdfSource dùng cùng luồng. Truy vấn graph JSON trực tiếp vì CLI query bị treo và đã hủy, không rebuild hoặc dùng dịch vụ ngoài.
+- Bỏ canvas nền sao chép cả trang và bỏ drawImage theo pointermove. Vùng chọn là overlay CSS, gộp cập nhật theo requestAnimationFrame. Ảnh trang giữ một canvas, giới hạn2400px. Mã hóa crop dùng toBlob + FileReader bất đồng bộ, không toDataURL đồng bộ trên thao tác chọn.
+- Dùng version để loại kết quả PNG/clipboard cũ; giữ yêu cầu Ctrl+C khi encode chưa xong. Hủy reader/frame và xóa canvas khi gỡ/đóng; theo dõi childList dọc đường cha thay subtree document.body, gỡ listener close/copy. Ảnh trả muộn sau đổi trang không bật lại copy; không bắt Ctrl+C khi đang chọn chữ.
+- Chrome fixture ảnh2400px:1000 pointermove khoảng14,6–17,4ms,0 lần drawImage; đây là đo synthetic handler, không phải thời gian mở PDF thực tế hoặc cam kết mọi máy. Test chặn toDataURL để bảo đảm encode không đồng bộ. Có kiểm PNG đúng pixel, HTTP fallback dán vào editor thật, yêu cầu Ctrl+C sớm, stale encode, hủy modal và sao chép chữ.
+- 12 test mục tiêu đạt, node --check và git diff --check đạt. Chưa kiểm đầy đủ PDF lớn qua mạng chậm/CORS; thời gian tải và render phụ thuộc tài liệu, không tuyên bố hết delay. Giữ nguyên lỗi priority-performance về panel chọn trang đã tái hiện trên nền lượt trước. Không full suite, không push.
+
+
 ### Sao chép vùng hình từ tài liệu — Ctrl+C / Sao chép
 
 - Trình đọc nguồn và Xem PDF gốc có Chọn vùng hình: dựng một trang bằng PDF.js cục bộ, kéo chọn rồi Ctrl+C/Cmd+C hoặc Sao chép, Ctrl+V vào bàn soạn. Không thêm thao tác chèn vào đề. Chọn chữ trong bản gốc vẫn dùng viewer cũ.
