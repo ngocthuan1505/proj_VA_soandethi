@@ -1,5 +1,9 @@
 # Đối chiếu SGK — công việc chưa hoàn tất
 
+
+### Cập nhật tiếp — 28 trang đã xác minh
+
+Đã đối chiếu thêm Toán10 KNTT PDF35/36 (số in34/35), sửa dấu độ/phút/giây, chỉ số và bảng lượng giác từng ô; đã kiểm cú pháp và sao lưu trước khi lưu backend. Tổng28/1.066 trang đã xuất bản, còn1.038 trang chưa xác minh. Tiến độ này thay số26 trong các mục cũ bên dưới. Không tuyên bố đã kiểm hết sách; chưa push.
 ## Cập nhật mới nhất — 26 trang đã lưu; nội dung toàn bộ PDF chưa hoàn tất
 
 - Kết xuất kỹ thuật đủ 29 PDF/7.914 trang:0 lỗi,0 PNG hỏng; ảnh64px chỉ dùng phát hiện lỗi mở trang, không dùng duyệt nội dung. Manifest assets-render-integrity.json giữ số trang/SHA/kết quả từng PDF.

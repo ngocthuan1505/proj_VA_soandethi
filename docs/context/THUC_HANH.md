@@ -1,5 +1,9 @@
 ## Bàn giao: xây app và kiểm thử
 
+
+### Cập nhật tiếp — 28 trang đã xác minh
+
+Đã đối chiếu thêm Toán10 KNTT PDF35/36 (số in34/35), sửa dấu độ/phút/giây, chỉ số và bảng lượng giác từng ô; đã kiểm cú pháp và sao lưu trước khi lưu backend. Tổng28/1.066 trang đã xuất bản, còn1.038 trang chưa xác minh. Tiến độ này thay số26 trong các mục cũ bên dưới. Không tuyên bố đã kiểm hết sách; chưa push.
 ### 13/12/2026 — Trạng thái mới nhất: kiểm kết xuất toàn bộ PDF, lưu 26 trang đã đối chiếu
 
 - Đã kết xuất kiểm tính toàn vẹn đủ 29 PDF/7.914 trang bằng Poppler ở kích thước nhỏ: 0 lỗi, SHA nguồn giữ nguyên. Chỉ chứng minh trang mở được, không xác nhận chữ/công thức đúng.
