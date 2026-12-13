@@ -357,7 +357,7 @@ html body .home-view.home-hub .home-ai-panel .home-demo-paper { height: 300px; }
 html body .home-view.home-portal .home-welcome {
   display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 40px; align-items: start;
   margin: -8px calc(50% - 50vw) 0; padding: 36px max(24px, calc(50vw - 50%)) 36px;
-  background: var(--bg-muted, #eef3f9);
+  background: var(--bg-subtle, #edf3fa);
 }
 html body .home-view.home-portal .home-welcome h1 { margin: 12px 0 10px; font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; }
 html body .home-view.home-portal .home-welcome .home-hero-lead { font-size: 15px; line-height: 1.6; max-width: 560px; }
@@ -456,3 +456,5 @@ html[data-theme="dark"] .word-ribbon-name { color: var(--ink-faint); }
   html .word-ribbon button > span { display: none; }
   html .word-ribbon svg { width: 20px; height: 20px; }
 }
+html[data-theme="dark"] body .home-view.home-portal .home-welcome h1 { color: var(--ink-strong, #f1f5fb); }
+html[data-theme="dark"] body .home-view.home-portal .home-welcome .home-hero-lead { color: var(--ink-muted); }
