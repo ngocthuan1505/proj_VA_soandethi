@@ -1,6 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
 
+### Tối ưu liên tục sao chép và thao tác ảnh trong editor
+
+- Crop PNG được xử lý tuần tự: tối đa1 đang encode, giữ duy nhất vùng mới nhất để xử lý tiếp. Kết quả cũ bị loại theo version; clear/đổi trang/đóng hủy hàng chờ. Giải phóng canvas crop khi encode kết thúc. Chặn PNG vượt3e6 byte trước base64, khớp giới hạn paste ảnh3MB của editor, không giảm chất lượng ngầm.
+- Trong editor, resize/crop/rotate gộp pointermove theo requestAnimationFrame, chốt vị trí cuối trước lưu1 transaction lúc thả. Pointercancel phục hồi hình gốc, bỏ pointer khác; nodeview destroy gỡ listener và frame chờ, không dispatch vào node đã bị xóa. Không thay nội dung ảnh khi chỉ resize/crop/rotate.
+- Stress fixture ảnh2400px:1000 sự kiện chọn vùng không drawImage;1000 resize tạo6 thay đổi DOM trong khoảng28–29ms gồm2 frame chờ. Đây là số đo synthetic ở máy hiện tại, không cam kết mọi tài liệu/máy, chưa đo heap dài hạn hoặc PDF lớn qua mạng chậm.
+- Kiểm thử mở rộng: chọn vùng liên tục chỉ1 PNG đang chạy, kết quả stale, ngưỡng3MB, Ctrl+C→Ctrl+V thật khi Clipboard API không có, resize1000 sự kiện, xóa ảnh giữa lúc kéo. Hồi quy4 góc/4 cạnh/xoay/căn lề/trộn đề đạt. 9 test mục tiêu đạt; node --check và diff --check đạt. Chưa full suite; không push.
+
+
 ### Tối ưu và bảo vệ luồng sao chép vùng PDF
 
 - Định vị bằng graphify-out/GRAPH_REPORT.md và graph.json dựng từ f142d295, khớp HEAD trước sửa: showSource → mountSourceReader → mountSourceCopyControls; openPdfSource dùng cùng luồng. Truy vấn graph JSON trực tiếp vì CLI query bị treo và đã hủy, không rebuild hoặc dùng dịch vụ ngoài.

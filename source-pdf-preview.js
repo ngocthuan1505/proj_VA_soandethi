@@ -42,9 +42,9 @@ export function mountSourceCopyControls(container,{url='',image='',page=1,notify
  host.innerHTML='<button type="button" data-region aria-expanded="false">Chọn vùng hình</button><div data-region-body hidden><div class="source-copy-tools"><button type="button" data-prev>←</button><span data-page></span><button type="button" data-next>→</button><button type="button" data-copy disabled>Sao chép</button><span data-copy-status role="status">Kéo chọn hình rồi nhấn Ctrl+C</span></div><div class="source-copy-page"><canvas tabindex="0" aria-label="Kéo chọn vùng hình để sao chép"></canvas><div class="source-copy-selection" hidden></div></div></div>';
  container.prepend(host);
  const toggle=host.querySelector('[data-region]'),body=host.querySelector('[data-region-body]'),canvas=host.querySelector('canvas'),selection=host.querySelector('.source-copy-selection'),copyBtn=host.querySelector('[data-copy]'),status=host.querySelector('[data-copy-status]'),prev=host.querySelector('[data-prev]'),next=host.querySelector('[data-next]');
- let pdf,loading,renderTask,disposed=false,busy=false,ready=false,copying=false,number=Math.max(1,Number(page)||1),total=1,anchor,rect,data='',blob,version=0,paintFrame=0,reader,observer,pendingCopy=false;
+ let pdf,loading,renderTask,disposed=false,busy=false,ready=false,copying=false,number=Math.max(1,Number(page)||1),total=1,anchor,rect,data='',blob,version=0,paintFrame=0,reader,observer,pendingCopy=false,encoding=false,queuedCrop=null;
  const say=text=>{if(disposed)return;status.textContent=text;notify(text);};
- const clear=()=>{pendingCopy=false;version++;reader?.abort();reader=null;rect=null;anchor=null;data='';blob=null;copyBtn.disabled=true;selection.hidden=true;if(paintFrame)cancelAnimationFrame(paintFrame);paintFrame=0;};
+ const clear=()=>{queuedCrop=null;pendingCopy=false;version++;reader?.abort();reader=null;rect=null;anchor=null;data='';blob=null;copyBtn.disabled=true;selection.hidden=true;if(paintFrame)cancelAnimationFrame(paintFrame);paintFrame=0;};
  const paint=()=>{if(paintFrame)return;paintFrame=requestAnimationFrame(()=>{paintFrame=0;if(disposed||!rect)return;selection.hidden=false;Object.assign(selection.style,{left:100*rect.x/canvas.width+'%',top:100*rect.y/canvas.height+'%',width:100*rect.width/canvas.width+'%',height:100*rect.height/canvas.height+'%'});});};
  const draw=async()=>{
   if(busy||disposed)return;busy=true;ready=false;clear();prev.disabled=next.disabled=true;canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);status.textContent='Đang mở trang gốc…';
@@ -62,18 +62,25 @@ export function mountSourceCopyControls(container,{url='',image='',page=1,notify
  const point=e=>{const r=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(canvas.width,(e.clientX-r.left)*canvas.width/r.width)),y:Math.max(0,Math.min(canvas.height,(e.clientY-r.top)*canvas.height/r.height))};};
  canvas.onpointerdown=e=>{if(e.button!==0||busy||!ready||anchor)return;e.preventDefault();e.stopPropagation();clear();anchor=point(e);canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});window.getSelection()?.removeAllRanges();};
  canvas.onpointermove=e=>{if(!anchor)return;const p=point(e);rect={x:Math.floor(Math.min(anchor.x,p.x)),y:Math.floor(Math.min(anchor.y,p.y)),width:Math.floor(Math.abs(p.x-anchor.x)),height:Math.floor(Math.abs(p.y-anchor.y))};paint();};
- canvas.onpointerup=async e=>{
-  if(!anchor)return;canvas.onpointermove(e);anchor=null;
-  if(!rect||rect.width<3||rect.height<3){clear();return;}
-  const current=version,crop=document.createElement('canvas');crop.width=rect.width;crop.height=rect.height;status.textContent='Đang chuẩn bị hình…';
+ const encodeSelection=async(selected,current)=>{
+  if(disposed||current!==version)return;
+  if(encoding){queuedCrop={rect:selected,version:current};return;}
+  encoding=true;
+  const crop=document.createElement('canvas');crop.width=selected.width;crop.height=selected.height;status.textContent='Đang chuẩn bị hình…';
   try{
-   crop.getContext('2d').drawImage(canvas,rect.x,rect.y,rect.width,rect.height,0,0,rect.width,rect.height);
+   crop.getContext('2d').drawImage(canvas,selected.x,selected.y,selected.width,selected.height,0,0,selected.width,selected.height);
    const result=await new Promise((resolve,reject)=>{try{crop.toBlob(b=>b?resolve(b):reject(Error('PNG trống')),'image/png');}catch(e){reject(e);}});
    if(disposed||current!==version)return;
+   if(result.size>3e6){clear();say('Vùng hình vượt 3 MB. Hãy chọn vùng nhỏ hơn để sao chép và dán nhanh hơn.');return;}
    const encoded=await new Promise((resolve,reject)=>{reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reader.onabort=()=>reject(Error('Đã hủy'));reader.readAsDataURL(result);});
    if(disposed||current!==version)return;reader=null;blob=result;data=encoded;copyBtn.disabled=false;status.textContent='Đã chọn vùng · Ctrl+C hoặc Sao chép';if(pendingCopy&&copyTarget()){pendingCopy=false;void copy();}
   }catch{if(!disposed&&current===version){clear();say('Trình duyệt không cho sao chép ảnh từ nguồn này.');}}
-  finally{crop.width=crop.height=0;}
+  finally{crop.width=crop.height=0;encoding=false;const next=queuedCrop;queuedCrop=null;if(next&&!disposed&&next.version===version)void encodeSelection(next.rect,next.version);}
+ };
+ canvas.onpointerup=e=>{
+  if(!anchor)return;canvas.onpointermove(e);anchor=null;
+  if(!rect||rect.width<3||rect.height<3){clear();return;}
+  status.textContent='Đang chuẩn bị hình…';void encodeSelection({...rect},version);
  };
  canvas.onpointercancel=()=>clear();
  const copyTarget=()=>{const text=window.getSelection();return (document.activeElement===canvas||document.activeElement===copyBtn)&&(!text||text.isCollapsed);};
