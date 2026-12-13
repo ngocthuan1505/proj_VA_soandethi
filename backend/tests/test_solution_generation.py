@@ -188,6 +188,7 @@ def test_solution_rejects_invalid_math_and_revision_change(tmp_path):
     async def changing_call(*_args):
         updated = deepcopy(state)
         updated["exams"][0]["revision"] = 2
+        updated["exams"][0]["questions"][0]["stem"] = "Câu hỏi đã thay đổi."
         client.app.state.store.put("state", updated)
         return {
             "content": json.dumps(

@@ -423,10 +423,17 @@ def test_studio_question_facts_option_limits_dedup_and_no_fake_exam_doc_id() -> 
     src_obj, cit_obj, _ = _build_source_and_citation(
         {"sourceId": "hallucinated-id", "page": 1},
         real_meta,
-        fallback_quote="Trích dẫn mẫu",
     )
-    assert src_obj["docId"] == "doc-real-1"
-    assert cit_obj["sourceId"] == "doc-real-1"
+    assert "docId" not in src_obj
+    assert cit_obj["sourceId"] == ""
+    assert "page" not in cit_obj
+    assert cit_obj["quote"] == ""
+    valid_src, valid_cit, _ = _build_source_and_citation(
+        {"sourceId": "doc-real-1", "page": 3, "quote": "Trích dẫn đã đối chiếu."}, real_meta
+    )
+    assert valid_src["docId"] == valid_cit["sourceId"] == "doc-real-1"
+    assert valid_cit["page"] == 3 and valid_cit["sourceVersion"] == 2
+    assert valid_cit["quote"] == "Trích dẫn đã đối chiếu."
 
 
 def test_chat_and_studio_page_lock_intersection_version_direct_text_iy_and_markers(
