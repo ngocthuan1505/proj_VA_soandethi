@@ -38,6 +38,7 @@ from mach_backend.poc_scoped_patch import (
     prune_scoped_receipts,
     wait_for_disconnect,
 )
+from mach_backend.solution_scope import solution_scope
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 
@@ -90,6 +91,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
             or question.get("v", 1) != submission.questionVersion
         ):
             raise AIError("stale_snapshot", "Câu hỏi đã đổi. Mở lại lời giải rồi thử lại.")
+        scope = solution_scope(exam, submission.questionId)
         kind = normalize_question_type(question.get("type", "mcq"))
         if kind not in {"mcq", "essay", "short", "truefalse"}:
             raise AIError("invalid_question", "Dạng câu hỏi đang lưu chưa hợp lệ.")
@@ -370,7 +372,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                     None,
                 )
                 if (
-                    latest.get("revision") != submission.baseRevision
+                    solution_scope(latest, submission.questionId) != scope
                     or latest_q is None
                     or latest_q.get("v", 1) != submission.questionVersion
                 ):
@@ -394,7 +396,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 with store.connect() as db:
                     db.execute("BEGIN IMMEDIATE")
                     _, current = store.exam(submission.examId, db)
-                    if current != exam:
+                    if solution_scope(current, submission.questionId, db=db) != scope:
                         raise AIError("stale_snapshot", "Đề đã đổi trong lúc AI giải.")
                     store.put(
                         "scoped-patch:" + job_id,
@@ -402,6 +404,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                             "examId": submission.examId,
                             "kind": "solution",
                             "snapshot": sha256_json(exam),
+                            "solutionScope": scope,
                             "message": "Duyệt lời giải từng bước",
                             "updates": {
                                 submission.questionId: {

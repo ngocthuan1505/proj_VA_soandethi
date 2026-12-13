@@ -1032,7 +1032,7 @@ def test_omr_sheet_choice_group_labels_zero_leak_and_grid_padding():
 
     teacher_html, _ = render_omr_sheet_html(exam, teacher=True, variant_code="204")
     assert 'data-filled="true"' in teacher_html
-    assert teacher_html.split('class="short-table"')[1].count('<td class="write-cell">') == 4
+    assert teacher_html.split('class="short-table"')[1].count('<td class="write-cell">') == 6
 
 
 def test_local_documents_variant_aliases_and_shuffle():

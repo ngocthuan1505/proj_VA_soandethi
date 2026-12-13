@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 import unicodedata
+from collections import deque
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from copy import deepcopy
@@ -377,6 +378,7 @@ def _extract_source_facts(
             metadata["catalog"] = True
         sources_meta.append(metadata)
         for pno, heading, text in pages_collected:
+            page_text = unicodedata.normalize("NFC", " ".join(text.split()))
             clean_heading = unicodedata.normalize("NFC", heading) if heading else name
             for sent in _SENTENCE_SPLIT_RE.split(text):
                 clean_sent = unicodedata.normalize("NFC", " ".join(sent.split()).strip())
@@ -389,7 +391,7 @@ def _extract_source_facts(
                             "page": None if catalog else pno,
                             "heading": clean_heading,
                             "text": clean_sent,
-                            "pageText": unicodedata.normalize("NFC", " ".join(text.split())),
+                            "pageText": page_text,
                         }
                     )
 
@@ -463,7 +465,7 @@ def _ground_generated_items(
             and (type(page) is int or page is None)
             and fact["page"] == page
             and quote
-            and quote in fact.get("pageText", fact["text"])
+            and quote in unicodedata.normalize("NFC", " ".join(str(fact["text"]).split()))
         ]
         if not matches:
             raise AIError(
@@ -761,6 +763,68 @@ def _extract_studio_json(raw_content: Any) -> Any:
     )
 
 
+STUDIO_MAX_FACTS = 80
+STUDIO_FACT_CHAR_BUDGET = 24000
+
+
+def _select_studio_facts(facts, title):
+    """Phân bổ theo nguồn/trang và chủ đề trong ngân sách; không cắt câu/công thức."""
+    terms = set(re.findall(r"\w{3,}", unicodedata.normalize("NFC", title).casefold()))
+
+    def score(fact):
+        text = unicodedata.normalize("NFC", str(fact.get("text", ""))).casefold()
+        return len(terms.intersection(re.findall(r"\w{3,}", text)))
+
+    sources = {}
+    for fact in facts:
+        source = sources.setdefault(str(fact.get("sourceId") or ""), {})
+        source.setdefault(fact.get("page"), []).append(fact)
+    queues = []
+    for pages in sources.values():
+        groups = list(pages.values())
+        # Trang đầu/cuối/giữa đều có cơ hội được chọn; không chỉ lấy đầu sách.
+        spread, ranges = [], deque([(0, len(groups) - 1)])
+        seen = set()
+        if groups:
+            spread.append(0)
+            seen.add(0)
+        if len(groups) > 1:
+            spread.append(len(groups) - 1)
+            seen.add(len(groups) - 1)
+        while ranges:
+            left, right = ranges.popleft()
+            mid = (left + right) // 2
+            if mid not in seen:
+                spread.append(mid)
+                seen.add(mid)
+            if left < mid:
+                ranges.append((left, mid - 1))
+            if mid < right:
+                ranges.append((mid + 1, right))
+        ordered = [sorted(groups[i], key=score, reverse=True) for i in spread]
+        ordered.sort(key=lambda group: max(map(score, group)), reverse=True)
+        queues.append(deque(deque(group) for group in ordered))
+    selected, used = [], 0
+    while any(queues) and len(selected) < STUDIO_MAX_FACTS:
+        for queue in queues:
+            if not queue or len(selected) >= STUDIO_MAX_FACTS:
+                continue
+            group = queue.popleft()
+            fact = group.popleft()
+            if group:
+                queue.append(group)
+            wire = {key: value for key, value in fact.items() if key != "pageText"}
+            cost = len(json.dumps(wire, ensure_ascii=False)) + 2
+            if used + cost <= STUDIO_FACT_CHAR_BUDGET:
+                selected.append(fact)
+                used += cost
+    if not selected:
+        raise AIError(
+            "source_limit", "Đoạn nguồn quá dài. Hãy chọn phạm vi hẹp hơn.", http_status=422
+        )
+    return selected
+
+
 async def _generate_via_ai(
     agent_call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
     *,
@@ -770,6 +834,11 @@ async def _generate_via_ai(
     facts: list[dict[str, Any]],
     count: int,
 ) -> dict[str, Any]:
+    selected = _select_studio_facts(facts, title)
+    for source in sources_meta:
+        sid = source.get("sourceId")
+        source["availableFactCount"] = sum(f.get("sourceId") == sid for f in facts)
+        source["includedFactCount"] = sum(f.get("sourceId") == sid for f in selected)
     body = {
         "messages": [
             {
@@ -782,7 +851,9 @@ async def _generate_via_ai(
                     "Với trắc nghiệm, answer là chỉ số nguyên tính từ 0 trong danh sách options. "
                     "Mỗi câu hỏi/thẻ phải có sourceId, page và quote là một đoạn nguyên văn "
                     "trong facts cùng nguồn và trang. Với YCCĐ có page=null, giữ page=null, "
-                    "chỉ dùng làm ngữ cảnh chương/bài, không nêu trang sách. Không dùng bìa sách, "
+                    "chỉ dùng làm ngữ cảnh chương/bài, không nêu trang sách. "
+                    "Nếu sourceCoverage.limited=true, không nói đã bao phủ toàn bộ tài liệu. "
+                    "Không dùng bìa sách, "
                     "mục lục hoặc lời nói đầu "
                     "làm kiến thức; không bịa dữ kiện ngoài nguồn."
                 ),
@@ -795,7 +866,14 @@ async def _generate_via_ai(
                         "title": title,
                         "count": count,
                         "sources": sources_meta,
-                        "facts": facts[:20],
+                        "facts": [
+                            {k: v for k, v in fact.items() if k != "pageText"} for fact in selected
+                        ],
+                        "sourceCoverage": {
+                            "totalFacts": len(facts),
+                            "includedFacts": len(selected),
+                            "limited": len(selected) < len(facts),
+                        },
                     },
                     ensure_ascii=False,
                 ),
@@ -812,7 +890,7 @@ async def _generate_via_ai(
         ) from None
     raw_content = resp.get("content") if isinstance(resp, dict) else None
     parsed = _extract_studio_json(raw_content)
-    return _ground_generated_items(kind, _validate_generated_payload(kind, parsed), facts[:20])
+    return _ground_generated_items(kind, _validate_generated_payload(kind, parsed), selected)
 
 
 def _row_to_artifact(row: Any) -> dict[str, Any]:

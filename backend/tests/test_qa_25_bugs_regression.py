@@ -736,7 +736,7 @@ def test_t5_omr_teacher_ef_and_short_grid(local_client, qa_export_fixture):
         assert card is not None
         assert re.findall(r'class="write-cell">(.*?)</td>', card[1]) == [
             *expected,
-            *([""] * max(0, 4 - len(expected))),
+            *([""] * max(0, 6 - len(expected))),
         ]
         filled = {}
         for row in re.findall(r"<tr>(.*?)</tr>", card[1])[1:]:

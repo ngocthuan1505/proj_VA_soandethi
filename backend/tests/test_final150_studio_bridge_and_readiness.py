@@ -512,6 +512,10 @@ def test_text_to_rich_doc_invariant_and_apply_quiz_bridge_and_docx_export(tmp_pa
                             "sourceVersion": 2,
                             "page": 4,
                             "topic": "Hàm số bậc hai",
+                            "quote": (
+                                "Hàm số bậc hai $y = x^2 - 2x + 1$ "
+                                "đạt giá trị nhỏ nhất tại $x = 1$."
+                            ),
                         },
                         {
                             "type": "mcq",

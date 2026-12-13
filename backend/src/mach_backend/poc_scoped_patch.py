@@ -54,6 +54,7 @@ from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import LocalModel, RunLog
 from mach_backend.poc_policy import CallBudget
 from mach_backend.rich_patch import update_rich
+from mach_backend.solution_scope import solution_scope
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 FIELDS = ("stem", "options", "answer", "answerText", "truthValues", "explanation", "rubric")
@@ -522,7 +523,11 @@ def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | N
         if entry.get("receipt"):
             return entry["receipt"]
         state, exam = store.exam(exam_id, db)
-        if sha256_json(exam) != entry["snapshot"]:
+        if entry.get("kind") == "solution" and entry.get("solutionScope"):
+            question_id = next(iter(entry["updates"]))
+            if solution_scope(exam, question_id, db=db) != entry["solutionScope"]:
+                raise AIError("stale_snapshot", "Câu hỏi hoặc nguồn liên quan đã đổi.")
+        elif sha256_json(exam) != entry["snapshot"]:
             raise AIError("stale_snapshot", "Đề đã đổi. Chưa áp dụng đề xuất sửa.")
         if reviewed is not None:
             if entry.get("kind") != "solution":
