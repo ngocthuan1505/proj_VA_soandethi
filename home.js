@@ -40,56 +40,54 @@ export const HOME_TOOLS = [
 ];
 
 export const HOME_GUIDES = [
-  {id: 'start', kind: 'Làm quen', title: 'Làm quen với màn hình', steps: [
-    'Thanh trên cùng: Soạn đề (bàn soạn), Kho đề, Ngân hàng, Ma trận/Mở rộng, Hướng dẫn và Tìm (Ctrl+K). Bấm logo cá voi để về trang chủ.',
-    'Góc phải: nút + tạo đề mới, nút tải xuống, chuông nhắc việc, đổi giao diện sáng/tối và tài khoản.',
-    'Nút bot tròn ở góc dưới bên phải mở Trợ lý AI ở mọi màn.',
-    'Đề tự lưu; dòng "Đã lưu" cạnh tên đề cho biết trạng thái, bấm vào để xem lịch sử phiên bản.',
-  ]},
-  {id: 'editor', kind: 'Bàn soạn', title: 'Bàn soạn đề kiểu Word', steps: [
-    'Menu Tệp, Chỉnh sửa, Xem, Chèn, Công cụ: bấm vào để mở dải lệnh ngang; bấm lại hoặc Esc để đóng.',
-    'Ribbon chia nhóm: Thêm câu hỏi, Chèn (mẫu theo môn, hình ảnh, hình vẽ, bảng), Trang đề (đầu đề, khổ giấy, ngắt trang), Công cụ đề (trộn đề, ngân hàng câu, ma trận, phiếu OMR), Xem lại (kiểm phép tính, phân tích đề, lịch sử, tìm & thay).',
-    'Thanh định dạng phía trên trang: hoàn tác/làm lại, thu phóng, phông và cỡ chữ, đậm/nghiêng/gạch chân, màu chữ, tô sáng, ∑ chèn công thức.',
-    'Gõ thẳng trên trang A4. Nút Đề / Đáp án chuyển giữa bản cho học sinh và bản có đáp án, lời giải.',
-    'Cạnh tên đề có trạng thái Dự thảo / Bản duyệt để đánh dấu đề đã duyệt.',
+  {id: 'start', kind: 'Bắt đầu', title: 'Soạn một đề trong 3 bước', steps: [
+    'Ở trang chủ, bấm nút xanh "Tạo đề mới".',
+    'Gõ câu hỏi thẳng vào trang giấy trắng, giống gõ trong Word.',
+    'Bấm nút mũi tên tải xuống ở góc phải trên cùng để lấy file Word hoặc PDF.',
+    'Không cần bấm lưu: đề tự lưu, dòng "Đã lưu" cạnh tên đề cho biết điều đó.',
   ]},
   {id: 'questions', kind: 'Câu hỏi', title: 'Thêm và sửa câu hỏi', steps: [
-    'Ribbon → Thêm câu hỏi: Trắc nghiệm, Tự luận, Dạng khác (Đúng–sai 4 nhận định, Trả lời ngắn).',
-    'Bấm vào câu để sửa nội dung, phương án; chọn đáp án đúng ở chế độ Đáp án.',
-    'Chèn công thức bằng nút ∑ hoặc gõ LaTeX; chèn hình, bảng từ nhóm Chèn.',
-    'Ngân hàng câu trên ribbon mở ngân hàng để chèn câu có sẵn vào đề.',
+    'Muốn thêm câu: ở hàng nút lớn phía trên trang đề, bấm "Trắc nghiệm" hoặc "Tự luận".',
+    'Muốn câu Đúng–sai hoặc Trả lời ngắn: bấm "Dạng khác" rồi chọn loại câu.',
+    'Muốn sửa: bấm vào chữ trong câu và gõ lại.',
+    'Muốn điền đáp án, lời giải: bấm "Đáp án" ở góc phải phía trên trang; bấm "Đề" để quay lại bản cho học sinh.',
   ]},
-  {id: 'sources', kind: 'Tài liệu', title: 'Cột Tài liệu và Trợ lý AI', steps: [
-    'Cột Tài liệu bên trái có bốn tab: Mục lục (đi tới từng câu), Mẫu đề thi, Nguồn và Học liệu.',
-    'Tab Nguồn: Thêm nguồn (tệp PDF, Word, ảnh…), Tạo ghi chú, Tìm nguồn trên web; bấm Quản lý nguồn để chọn nguồn trợ lý được dùng.',
-    'Tab Học liệu: tạo đề cương ôn tập, thẻ hỏi–đáp hoặc bài trắc nghiệm nháp từ các nguồn đã chọn, rồi đưa câu vào đề.',
-    'Trợ lý AI (nút bot) soạn hoặc sửa câu theo yêu cầu; mọi thay đổi chỉ vào đề sau khi thầy cô xác nhận và có thể hoàn tác.',
+  {id: 'insert', kind: 'Chèn', title: 'Chèn công thức, hình và bảng', steps: [
+    'Công thức toán: bấm nút ∑ trên thanh chữ (cạnh nút in đậm, nghiêng).',
+    'Ảnh có sẵn: bấm "Hình ảnh". Hình học tự vẽ: bấm "Hình vẽ". Bảng: bấm "Bảng".',
+    'Đổi phông, cỡ chữ, in đậm, tô màu: dùng thanh chữ ngay trên trang đề.',
   ]},
-  {id: 'matrix', kind: 'Ma trận', title: 'Ma trận và bản đặc tả', steps: [
-    'Thanh trên cùng → Ma trận: danh sách ma trận; bấm Tạo ma trận mới hoặc mẫu CV 7991 / THPT 2025.',
-    'Trong màn soạn ma trận: chọn phạm vi, kì, cấu trúc, tỉ lệ; kéo thả số câu giữa các ô Biết / Hiểu / Vận dụng.',
-    'Ba tab: Ma trận, Bản đặc tả, Đề đã soạn. Nút Soạn đề theo ma trận nhờ trợ lý soạn bản nháp đúng cấu trúc; Tải Word để xuất ma trận.',
+  {id: 'reuse', kind: 'Dùng lại', title: 'Dùng lại đề và câu hỏi cũ', steps: [
+    'Mở lại đề đã soạn: bấm "Kho đề" trên thanh trên cùng. Lỡ xóa thì vào Thùng rác trong Kho đề để lấy lại.',
+    'Lấy câu đã lưu: bấm "Ngân hàng", lọc theo môn, chủ đề, mức độ rồi chèn vào đề.',
+    'Có đề giấy hoặc file PDF cũ: ở trang chủ bấm "Nhập ảnh hoặc PDF" để chuyển thành câu hỏi sửa được.',
   ]},
-  {id: 'library', kind: 'Kho đề', title: 'Kho đề và Ngân hàng câu hỏi', steps: [
-    'Kho đề: mở, nhân bản, nhân bản cho lớp/năm mới, tải bản sao; đề xóa nằm trong Thùng rác và khôi phục được.',
-    'Ngân hàng câu hỏi: lọc theo môn, chủ đề, mức độ, dạng câu; chọn câu để chèn vào đề đang soạn.',
+  {id: 'ai', kind: 'Trợ lý AI', title: 'Nhờ trợ lý AI soạn giúp', steps: [
+    'Bấm nút robot tròn ở góc dưới bên phải màn hình.',
+    'Gõ yêu cầu bằng lời thường, ví dụ: "Soạn 5 câu trắc nghiệm Toán 10 về hàm số bậc hai".',
+    'AI chỉ đề xuất; câu chỉ vào đề khi bạn bấm đồng ý. Không ưng thì bấm Hoàn tác (Ctrl+Z).',
+    'Muốn AI bám theo sách hay tài liệu của bạn: ở cột "Tài liệu" bên trái, mở tab "Nguồn" và bấm "Thêm nguồn".',
   ]},
-  {id: 'export', kind: 'Xuất đề', title: 'Trộn đề, in và xuất file', steps: [
-    'Ribbon → Trộn đề: tạo nhiều mã đề kèm bảng đáp án.',
-    'Nút tải xuống ở góc phải hoặc Tệp → Xuất Word / PDF; Tệp → In đề (Ctrl+P).',
-    'Phiếu OMR trên ribbon tạo phiếu trả lời trắc nghiệm để chấm máy.',
-    'Kiểm phép tính và Phân tích đề (nhóm Xem lại) nên chạy trước khi xuất.',
+  {id: 'matrix', kind: 'Ma trận', title: 'Lập ma trận rồi soạn đề theo ma trận', steps: [
+    'Bấm "Ma trận" trên thanh trên cùng, rồi "Tạo ma trận mới".',
+    'Điền số câu cho từng chủ đề ở các mức Biết, Hiểu, Vận dụng; bảng tự cộng điểm.',
+    'Bấm "Soạn đề theo ma trận" để trợ lý soạn bản nháp đúng cấu trúc, bạn duyệt từng câu.',
   ]},
-  {id: 'keys', kind: 'Phím tắt', title: 'Phím tắt thường dùng', steps: [
-    'Ctrl+K: tìm nhanh đề hoặc công cụ.',
-    'Ctrl+Z / Ctrl+Y: hoàn tác / làm lại.',
-    'Ctrl+P: in đề. Ctrl+H: tìm và thay.',
-    'Chỉnh sửa → Phím tắt bàn soạn (hoặc lối tắt Phím tắt ở trang chủ) để xem đầy đủ.',
+  {id: 'export', kind: 'In ấn', title: 'Trộn mã đề, in và chấm', steps: [
+    'Nhiều mã đề: bấm "Trộn đề" ở hàng nút lớn, chọn số mã đề; đáp án từng mã có sẵn.',
+    'In ngay: bấm Ctrl+P. Lấy file: bấm nút tải xuống ở góc phải trên cùng.',
+    'Phiếu tô trắc nghiệm để chấm máy: bấm "Phiếu OMR".',
+    'Trước khi in nên bấm "Kiểm phép tính" để rà lỗi.',
+  ]},
+  {id: 'tips', kind: 'Mẹo', title: 'Không tìm thấy nút? Mẹo nhanh', steps: [
+    'Bấm Ctrl+K rồi gõ tên việc cần làm (ví dụ "trộn đề"), chọn trong danh sách.',
+    'Ctrl+Z: hoàn tác. Ctrl+Y: làm lại. Ctrl+H: tìm và thay chữ.',
+    'Mở lại hướng dẫn này bất cứ lúc nào bằng nút "Hướng dẫn" trên thanh trên cùng.',
   ]},
 ];
 
 export function renderGuideHTML(focusId = '') {
-  return `<div class="home-guide-modal">${HOME_GUIDES.map((g) => `<details class="home-guide-item"${!focusId || g.id === focusId ? ' open' : ''} data-guide-id="${esc(g.id)}"><summary><small>${esc(g.kind)}</small><b>${esc(g.title)}</b></summary><ul>${g.steps.map((st) => `<li>${esc(st)}</li>`).join('')}</ul></details>`).join('')}<p class="hint">Bấm Ctrl+K để tìm nhanh công cụ ở bất kỳ màn nào.</p></div>`;
+  return `<div class="home-guide-modal">${HOME_GUIDES.map((g) => `<details class="home-guide-item"${(focusId || 'start') === g.id ? ' open' : ''} data-guide-id="${esc(g.id)}"><summary><small>${esc(g.kind)}</small><b>${esc(g.title)}</b></summary><ol>${g.steps.map((st) => `<li>${esc(st)}</li>`).join('')}</ol></details>`).join('')}<p class="hint">Bấm vào tên một mục để mở các bước.</p></div>`;
 }
 
 const WF_LABELS = {
@@ -1171,15 +1169,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
         <section class="home-tools-section" aria-label="Các công cụ">
           <div class="home-section-head"><div><h2>Các công cụ</h2></div></div>
           <div class="home-tool-grid">${toolCards}</div>
-          <nav class="home-tools-strip" aria-label="Lối tắt công cụ">
-            <button type="button" data-action="open-gdpt-presets">Ma trận CV 7991 / THPT 2025</button>
-            <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
-            <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
-            <button type="button" data-action="shortcuts-help">Phím tắt</button>
-          </nav>
         </section>
-
-        ${recentSectionHTML}
 
         <section class="home-bento-row" aria-label="Thư viện mẫu đề">
           <div class="home-bento-card home-subject-panel">
@@ -1208,9 +1198,12 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </div>
         </section>
 
+        ${recentSectionHTML}
+
+
         <div class="home-main-grid">
           <section class="home-guide-panel" aria-label="Hướng dẫn sử dụng">
-            <div class="home-section-head"><div><h2>Hướng dẫn sử dụng</h2><p>Cách dùng từng khu của ứng dụng.</p></div><button type="button" class="home-guide-all" data-action="open-guide">Xem tất cả →</button></div>
+            <div class="home-section-head"><div><h2>Hướng dẫn sử dụng</h2><p>Mỗi mục là một việc, đọc theo từng bước là làm được.</p></div><button type="button" class="home-guide-all" data-action="open-guide">Xem tất cả →</button></div>
             <ul class="home-guide-list">${guideRows}
             </ul>
           </section>

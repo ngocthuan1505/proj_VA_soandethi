@@ -153,10 +153,10 @@ test('Round 22 Chrome + FastAPI: chặn file ma trận 0 byte/.exe, Dark Mode co
 
     // Kiểm tra nút "Ma trận GDPT 2018" và "Ma trận CV 7991 / THPT 2025" dùng open-gdpt-presets
     const homePresetActions = await page.evaluate(() => ({
-      heroBtn: document.querySelector('.home-tools-strip button:first-child')?.getAttribute('data-action'),
+      matrixTool: document.querySelector('.home-tool-card[data-action="design-teaching-tools"]')?.getAttribute('data-action'),
       bentoBtn: Array.from(document.querySelectorAll('.home-bento-card button')).find(b => /Ma trận GDPT 2018/.test(b.textContent || ''))?.getAttribute('data-action'),
     }));
-    assert.equal(homePresetActions.heroBtn, 'open-gdpt-presets');
+    assert.equal(homePresetActions.matrixTool, 'design-teaching-tools');
     assert.equal(homePresetActions.bentoBtn, 'open-gdpt-presets');
 
     // 3. Mở 1 ma trận trong editor -> quay về #home -> bấm "Ma trận GDPT 2018" mở thẳng thư viện & #gdpt-2018-presets (4 thẻ)
