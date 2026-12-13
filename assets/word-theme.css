@@ -531,3 +531,52 @@ html body .tm-assistant-actions small { flex: 1; }
   html body .tm-document-header .tm-download-main { padding-inline: 10px; font-size: 0; gap: 0; }
   html body .tm-document-header .tm-download-main svg { width: 20px; height: 20px; }
 }
+
+/* Thanh định dạng 2 hàng: biểu tượng cùng cỡ/nét, nhóm cách nhau đều, không vạch chia lạc đầu hàng */
+@media screen and (min-width: 901px) {
+  html body .editor-toolbar.toolbar-wrap { column-gap: 2px; row-gap: 6px; padding-inline: 10px; }
+  html body .editor-toolbar.toolbar-wrap > .toolbar-divider { display: none; }
+  html body .editor-toolbar.toolbar-wrap :is(.tool, .toolgroup button, .color-tools label, .font-size-control button) {
+    width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 8px;
+    display: inline-grid; place-items: center; color: var(--ink); font-size: 16px; line-height: 1;
+  }
+  html body .editor-toolbar.toolbar-wrap :is(.tool, .toolgroup button, .color-tools label) svg {
+    width: 18px; height: 18px; stroke-width: 1.75px;
+  }
+  html body .editor-toolbar.toolbar-wrap :is(.tool, .toolgroup button, .color-tools label):hover:not(:disabled) { background: var(--bg-hover, #eef3f9); }
+  /* Ranh giới nhóm: vạch mảnh bên trái, trừ nút đầu mỗi hàng */
+  html body .editor-toolbar.toolbar-wrap > :is(.reference-toolbar-extra, [aria-label="In đậm"], [aria-label="Chèn đa phương tiện"], [aria-label="Căn trái"], [aria-label="Giãn dòng và đoạn"], [aria-label="Danh sách dấu đầu dòng"], [aria-label="Chèn liên kết"]) {
+    margin-left: 7px; position: relative;
+  }
+  html body .editor-toolbar.toolbar-wrap > :is(.reference-toolbar-extra, [aria-label="In đậm"], [aria-label="Chèn đa phương tiện"], [aria-label="Căn trái"], [aria-label="Giãn dòng và đoạn"], [aria-label="Danh sách dấu đầu dòng"], [aria-label="Chèn liên kết"])::before {
+    content: ""; position: absolute; left: -5px; top: 7px; bottom: 7px; width: 1px; background: var(--line, #dfe5ee);
+  }
+  html body .editor-toolbar.toolbar-wrap :is(#paragraph-style, #doc-font) {
+    height: 32px; min-height: 32px; padding: 0 26px 0 10px; border-radius: 8px; font-size: 13.5px; border-color: transparent; background-color: transparent;
+  }
+  html body .editor-toolbar.toolbar-wrap :is(#paragraph-style, #doc-font):hover { background-color: var(--bg-hover, #eef3f9); }
+  html body .editor-toolbar.toolbar-wrap #paragraph-style { width: 108px; }
+  html body .editor-toolbar.toolbar-wrap #doc-font { width: 150px; }
+  html body .editor-toolbar.toolbar-wrap .font-size-control #doc-fontsize { height: 30px; min-height: 30px; width: 44px; font-size: 13.5px; }
+  html body .editor-toolbar.toolbar-wrap .color-tools { display: inline-flex; gap: 2px; }
+}
+@media screen and (min-width: 901px) {
+  html body .editor-toolbar.toolbar-wrap #paragraph-style { width: 96px; padding-right: 22px; }
+  html body .editor-toolbar.toolbar-wrap #doc-font { width: 162px; padding-right: 22px; font-size: 13px; }
+  html body .editor-toolbar.toolbar-wrap #paragraph-style { padding-left: 8px; }
+  html body .editor-toolbar.toolbar-wrap .toolgroup { gap: 0; }
+  html body .editor-toolbar.toolbar-wrap .font-size-control { gap: 0; }
+  html body .editor-toolbar.toolbar-wrap .font-size-control button { width: 26px; min-width: 26px; }
+}
+@media screen and (min-width: 901px) {
+  html body .mach .editor-toolbar.toolbar-wrap #doc-font, html body .editor-toolbar.toolbar-wrap #doc-font { max-width: none; min-width: 162px; }
+  html body .mach .editor-toolbar.toolbar-wrap .reference-toolbar-extra select, html body .editor-toolbar.toolbar-wrap #paragraph-style { max-width: none; text-align: left; text-align-last: left; }
+}
+@media screen and (min-width: 901px) {
+  html body .editing-bar .editor-toolbar.toolbar-wrap :is(.tool, .toolgroup button, .color-tools label) > svg { width: 18px !important; height: 18px !important; }
+  html body .editing-bar .editor-toolbar.toolbar-wrap select#doc-font { width: 162px !important; }
+}
+@media screen and (min-width: 901px) {
+  html body .editing-bar .editor-toolbar.toolbar-wrap :is(.tool, .toolgroup button, .color-tools label) > svg { flex: 0 0 18px !important; }
+  html body .editing-bar .editor-toolbar.toolbar-wrap select#doc-font { flex: 0 0 162px !important; }
+}
