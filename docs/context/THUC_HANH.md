@@ -1,6 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
 
+### Tiến độ mới nhất — 36/1.066 trang đã xác minh
+
+Đã tiếp tục hai đợt liên tiếp, đối chiếu Toán10 KNTT PDF37–44 (số in36–43). Sửa góc bù/phụ, bảng lượng giác, số mũ, định lí sin/côsin/Heron, số liệu hình và chính tả. Kiểm lại chú thích, bỏ diễn giải không có trong bản gốc. Bản sửa chỉ xuất bản sau kiểm SHA/cú pháp và sao lưu SQLite, giữ ảnh/PDF gốc. Tổng36 trang, còn1.030 trang OCR chưa xác minh; số này thay tiến độ28 bên dưới. 11 test backend và5 test source reader đạt. Chưa hoàn tất toàn bộ; không có tiến trình AI nền đối chiếu phần còn lại, không gắn reviewed bằng quét tự động. Không push.
+
+
 ### Cập nhật tiếp — 28 trang đã xác minh
 
 Đã đối chiếu thêm Toán10 KNTT PDF35/36 (số in34/35), sửa dấu độ/phút/giây, chỉ số và bảng lượng giác từng ô; đã kiểm cú pháp và sao lưu trước khi lưu backend. Tổng28/1.066 trang đã xuất bản, còn1.038 trang chưa xác minh. Tiến độ này thay số26 trong các mục cũ bên dưới. Không tuyên bố đã kiểm hết sách; chưa push.
