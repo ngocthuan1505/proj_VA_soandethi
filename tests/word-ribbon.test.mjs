@@ -17,3 +17,15 @@ test('index.html nạp giao diện và ribbon kiểu Word', () => {
   assert.ok(html.includes('assets/word-theme.css'));
   assert.ok(html.indexOf('assets/word-ribbon.js') < html.indexOf('src="bootstrap.js"'));
 });
+
+test('thẻ công cụ, hướng dẫn trang chủ và nút Hướng dẫn gọi hành động có thật', () => {
+  const home = readFileSync(new URL('../home.js', import.meta.url), 'utf8');
+  const all = handlers + '\n' + home;
+  const tools = home.slice(home.indexOf('export const HOME_TOOLS'), home.indexOf('export const HOME_GUIDES'));
+    const actions = [...tools.matchAll(/\[\s*'([a-z-]+)'/g)].map(m => m[1]);
+  assert.equal(actions.length, 6);
+  assert.ok((home.match(/kind: '/g) || []).length >= 6, 'có đủ các mục hướng dẫn');
+  for (const action of actions) assert.ok(all.includes(`'${action}'`), `thiếu bộ xử lý cho ${action}`);
+  assert.ok(home.includes("action === 'open-guide'"));
+  assert.ok(handlers.includes('data-action=\\"open-guide\\"') || handlers.includes('data-action="open-guide"'));
+});
