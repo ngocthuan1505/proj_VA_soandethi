@@ -6,7 +6,7 @@ import {
 } from './citation-context.js';
 import {documentPages, sourcePageLabel} from './assistant-sources.js';
 
-let popoverEl=null,activeChip=null,pinned=false,openTimer=0,closeTimer=0,bound=false,ctxRef=null,mountedExamId='';
+let popoverEl=null,activeChip=null,pinned=false,openTimer=0,closeTimer=0,bound=false,ctxRef=null,mountedExamId='',citationOpenSequence=0;
 
 function buildCitationOptions(e,q){
  return {
@@ -269,7 +269,7 @@ function buildItemFromSource(e,q,docs,opts){
 /** Dựng một mục trích dẫn (chip, popover, trình xem nguồn) từ một evidence; dùng cho câu hỏi và cho mốc [n] trong chat. */
 export function citationItemFromEvidence(e,ev,{q=null,index=0,opts={}}={}){
  const docs=Array.isArray(e?.docs)?e.docs:[];
- const evOpts=buildPassageOptions(e,ev,docs,opts);
+ const evOpts={...buildPassageOptions(e,ev,docs,opts)};
  // source is the primary citation; other evidence can legitimately cite another page/file.
  if(Array.isArray(q?.evidence)&&q.evidence.length>1&&q.evidence.some(item=>
   String(item.sourceId||item.docId||'')===q.source?.docId&&
@@ -326,7 +326,7 @@ export function citationItemFromEvidence(e,ev,{q=null,index=0,opts={}}={}){
  };
 }
 
-export function questionCitationItems(e,q){
+export function questionCitationItems(e,q,{index=null}={}){
  if(!q)return [];
  const docs=Array.isArray(e?.docs)?e.docs:[];
  const opts=buildCitationOptions(e,q);
@@ -336,7 +336,8 @@ export function questionCitationItems(e,q){
   if(!evidenceMatchesCurrentDoc){
    return [buildItemFromSource(e,q,docs,opts)];
   }
-  return q.evidence.map((ev,index)=>citationItemFromEvidence(e,ev,{q,index,opts}));
+  const entries=index===null?q.evidence.map((ev,index)=>({ev,index})):(q.evidence[index]?[{ev:q.evidence[index],index}]:[]);
+  return entries.map(({ev,index})=>citationItemFromEvidence(e,ev,{q,index,opts}));
  }
   if(q.source?.docId||q.source?.quote||q.source?.location||q.source?.chapter||q.source?.lesson){
   return [buildItemFromSource(e,q,docs,opts)];
@@ -456,7 +457,7 @@ export function openCitationItemPopover(chip,item,context,{pin=false,questionId=
  const pageTag=item.pageTag||`Trang ${item.page}${item.refHint?' · '+item.refHint:''}`;
  const hasDoc=Boolean(item.docId);
  const primaryAction=hasDoc
-  ?`<button type="button" class="citation-popover-action" data-action="citation-open-source" data-id="${esc(questionId)}" data-doc="${esc(item.docId)}" data-page="${item.page}" data-cit-index="${item.index}" data-version="${esc(item.sourceVersion)}" data-location="${esc(item.location||'')}" data-quote="${esc(String(item.quote||'').slice(0,320))}">Xem nguồn</button>`
+  ?`<button type="button" class="citation-popover-action" data-action="citation-open-source" data-id="${esc(questionId)}" data-doc="${esc(item.docId)}" data-page="${item.page}" data-cit-index="${item.index}" data-version="${esc(item.sourceVersion)}" data-location="${esc(item.location||'')}" data-quote="${esc(String(item.quote||''))}">Xem nguồn</button>`
   :(questionId?`<button type="button" class="citation-popover-action is-attach" data-action="citation-change-source" data-id="${esc(questionId)}" data-missing-doc="1">Gắn tài liệu nguồn</button>`:`<span class="citation-popover-hint">Chưa gắn tệp nguồn</span>`);
  const qActions=questionId
   ?(hasDoc
@@ -475,8 +476,7 @@ export function openCitationPopover(chip,context,{pin=false}={}){
  const q=context.qget?.(chip.dataset.id);
  const e=context.exam?.();
  if(!q||!e)return false;
- const items=questionCitationItems(e,q);
- const item=items[Number(chip.dataset.citIndex)||0];
+ const item=questionCitationItems(e,q,{index:Number(chip.dataset.citIndex)||0})[0];
  if(!item)return false;
  return openCitationItemPopover(chip,item,context,{pin,questionId:q.id});
 }
@@ -615,8 +615,14 @@ export function handleCitationAction(action,node,context){
   const citIndex=Number(node.dataset.citIndex)||0;
   closeCitationPopover(false);
   if(qid)context.setSelected?.(qid);
-  const items=e&&q?questionCitationItems(e,q):[];
-  const item=items[citIndex]||items[0]||(e&&docId?citationItemFromEvidence(e,{sourceId:docId,sourceVersion:version,locator:isCatalogNoPage?{kind:'catalog',index:0}:{kind:'page',index:page},location,quote},{index:citIndex}):null);
+  const candidate=q?.evidence?.[citIndex];
+  const identifies=ev=>String(ev?.sourceId||ev?.docId||'')===docId&&Number(ev?.locator?.index||ev?.locator?.page||ev?.page||1)===page&&Number(ev?.sourceVersion||ev?.version||1)===version&&String(ev?.quote||'')===quote;
+  const resolvedIndex=candidate&&identifies(candidate)?citIndex:(q?.evidence||[]).findIndex(identifies);
+  const selected=e&&q?questionCitationItems(e,q,{index:resolvedIndex>=0?resolvedIndex:citIndex})[0]:null;
+  if(q&&(!selected||selected.docId!==docId||Number(selected.page)!==page||Number(selected.sourceVersion)!==version||selected.quote!==quote)){
+   context.toast?.('Trích dẫn đã thay đổi. Hãy mở lại nhãn nguồn của câu hỏi.');return true;
+  }
+  const item=(selected&&selected.docId===docId&&Number(selected.page)===page&&Number(selected.sourceVersion)===version?selected:null)||(e&&docId?citationItemFromEvidence(e,{sourceId:docId,sourceVersion:version,locator:isCatalogNoPage?{kind:'catalog',index:0}:{kind:'page',index:page},location,quote},{index:citIndex}):null);
   if(item&&item.resolutionStatus==='source_missing'){
    context.modal('Nguồn trích dẫn không còn trong đề',`<div class="alert" role="alert" data-citation-status="source_missing">${esc(item.notice||'Tài liệu gốc đã bị gỡ hoặc thay thế.')}</div>${item.quote?`<blockquote class="matched-quote"><b>Đoạn trích đã lưu (Bản v${esc(item.sourceVersion)} · ${esc(item.pageTag||'Trang '+item.page)}):</b><br>${esc(item.quote)}</blockquote>`:''}<p class="hint">Chọn một nguồn khác trong đề, nạp tài liệu mới, hoặc bỏ gắn nguồn để tiếp tục soạn.</p><div class="modal-foot">${q?`<button type="button" class="primary" data-action="citation-change-source" data-id="${esc(q.id)}">Chọn / đổi nguồn khác</button>`:''}<button type="button" data-action="lesson-sources">Chọn bài SGK</button><button type="button" data-action="import-doc">Tải tệp mới</button>${q?`<button type="button" class="danger" data-action="citation-detach-source" data-id="${esc(q.id)}">Bỏ nguồn &amp; tiếp tục</button>`:''}</div>`);
    return true;
@@ -626,9 +632,10 @@ export function handleCitationAction(action,node,context){
   if(docId)proxy.dataset.doc=docId;
   if(page>=1)proxy.dataset.page=String(page);
   proxy.dataset.quote=item ? (item.resolutionStatus==='matched' ? item.quote : '') : quote;
+  const openSequence=++citationOpenSequence;
   Promise.resolve(context.act?.('source',proxy)).then(()=>{
-   if(item)enhanceOpenedSourceDialog(context.exam?.(),q,item);
-  });
+   if(openSequence===citationOpenSequence&&context.exam?.()?.id===e?.id&&item&&document.querySelector('#dialog .modal-body')?.dataset.sourceDoc===item.docId)enhanceOpenedSourceDialog(context.exam?.(),q,item);
+  }).catch(error=>{if(openSequence===citationOpenSequence)context.toast?.(error?.message||'Chưa mở được nguồn trích dẫn.');});
   return true;
  }
  if(action==='citation-change-source'){

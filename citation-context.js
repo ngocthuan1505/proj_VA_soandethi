@@ -192,7 +192,19 @@ export function normalizeCitationText(text) {
  return String(text ?? '').normalize('NFC').trim().replace(/\s+/g, ' ');
 }
 
-function findQuoteRange(content, quote, map = null) {
+const citationIndexCache = new Map();
+function citationIndex(text) {
+ if(citationIndexCache.has(text))return citationIndexCache.get(text);
+ const index=buildNfcCollapsedIndexMap(text);
+ // Bound retained text and its offset arrays; large pages are processed without retention.
+ if(text.length<=40000){
+  if(citationIndexCache.size>=3)citationIndexCache.delete(citationIndexCache.keys().next().value);
+  citationIndexCache.set(text,index);
+ }
+ return index;
+}
+
+function findQuoteRange(content, quote, map = null, ignoreCase = false) {
  const text = String(content ?? '');
  const rawQuote = String(quote ?? '');
  const normalizedQuote = normalizeCitationText(rawQuote);
@@ -225,9 +237,13 @@ function findQuoteRange(content, quote, map = null) {
   }
  }
 
- const indexMap = map || buildNfcCollapsedIndexMap(text);
+ const indexMap = map || citationIndex(text);
  const matchIndex = findClusterSafeIndex(indexMap.text, normalizedQuote, indexMap.clusterIds);
- return indexMap.mapRange(matchIndex, normalizedQuote.length, false);
+ const range=indexMap.mapRange(matchIndex, normalizedQuote.length, false);
+ if(range||!ignoreCase)return range;
+ const lowerNeedle=normalizedQuote.toLocaleLowerCase('vi-VN');
+ const lowerIndex=findClusterSafeIndex(indexMap.lowerText,lowerNeedle,indexMap.lowerClusterIds);
+ return indexMap.mapRange(lowerIndex,lowerNeedle.length,true);
 }
 
 function highlightContextHTML(content, range) {
@@ -237,19 +253,7 @@ function highlightContextHTML(content, range) {
 }
 
 export function findCitationQuoteRange(content, quote) {
- const text = String(content ?? '');
- const needle = normalizeCitationText(quote);
- if (!text || !needle) return null;
- const indexMap = buildNfcCollapsedIndexMap(text);
- const exactOrNorm = findQuoteRange(text, quote, indexMap);
- if (exactOrNorm) return exactOrNorm;
- const lowerNeedle = needle.toLocaleLowerCase('vi-VN');
- const ciIdx = findClusterSafeIndex(indexMap.lowerText, lowerNeedle, indexMap.lowerClusterIds);
- if (ciIdx >= 0) {
-  const mapped = indexMap.mapRange(ciIdx, lowerNeedle.length, true);
-  if (mapped) return mapped;
- }
- return null;
+ return findQuoteRange(String(content??''),quote,null,true);
 }
 
 export function highlightCitationPassageHTML(content, quote, {markId = 'citation-jump-target', markClass = 'citation-jump-mark'} = {}) {
