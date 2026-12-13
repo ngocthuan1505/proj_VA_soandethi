@@ -191,6 +191,9 @@ function questionContentKey(q){
  return JSON.stringify({
   type:q.type||'mcq',
   stem:q.stem||'',
+  richDoc:q.richDoc||null,
+  optionDocs:q.optionDocs||null,
+  explanationDoc:q.explanationDoc||null,
   options:q.options||[],
   answer:q.answer??null,
   answerKnown:q.answerKnown!==false,
@@ -216,6 +219,12 @@ function mergeQuestionFieldsAndLists(baseExam,savedExam,editedExam){
  const baseMap=new Map(baseList.filter(q=>q?.id).map(q=>[q.id,q]));
  const savedMap=new Map(savedList.filter(q=>q?.id).map(q=>[q.id,q]));
  const editedMap=new Map(editedList.filter(q=>q?.id).map(q=>[q.id,q]));
+ const contentKeys=new WeakMap();
+ const contentKey=q=>{
+  if(!q||typeof q!=='object')return '';
+  if(!contentKeys.has(q))contentKeys.set(q,questionContentKey(q));
+  return contentKeys.get(q);
+ };
  const conflicts=[];
  const mergedQuestions=[];
  const seenIds=new Set();
@@ -226,19 +235,19 @@ function mergeQuestionFieldsAndLists(baseExam,savedExam,editedExam){
   const b=baseExam?baseMap.get(s.id):null;
   const ed=editedMap.get(s.id);
   if(!ed){
-   const sChanged=b?questionContentKey(b)!==questionContentKey(s):true;
+   const sChanged=b?contentKey(b)!==contentKey(s):true;
    if(baseExam&&!sChanged)continue;
    mergedQuestions.push(structuredClone(s));
    continue;
   }
-  const sameContent=questionContentKey(s)===questionContentKey(ed);
+  const sameContent=contentKey(s)===contentKey(ed);
   if(sameContent){
    mergedQuestions.push(structuredClone(Number(ed.v||0)>Number(s.v||0)?ed:s));
    continue;
   }
   if(baseExam){
-   const sChanged=b?questionContentKey(b)!==questionContentKey(s):true;
-   const edChanged=b?questionContentKey(b)!==questionContentKey(ed):true;
+   const sChanged=b?contentKey(b)!==contentKey(s):true;
+   const edChanged=b?contentKey(b)!==contentKey(ed):true;
    if(sChanged&&edChanged){
     conflicts.push({ordinal:i+1,id:s.id});
    }else if(edChanged&&!sChanged){
@@ -265,7 +274,7 @@ function mergeQuestionFieldsAndLists(baseExam,savedExam,editedExam){
   if(!ed?.id||seenIds.has(ed.id))continue;
   const b=baseExam?baseMap.get(ed.id):null;
   if(!b){mergedQuestions.push(structuredClone(ed));continue;}
-  if(questionContentKey(b)!==questionContentKey(ed)){
+  if(contentKey(b)!==contentKey(ed)){
    conflicts.push({ordinal:editedList.indexOf(ed)+1,id:ed.id,deletedInOther:true});
   }
  }

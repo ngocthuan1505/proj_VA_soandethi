@@ -103,15 +103,17 @@ class WorkspaceStore:
             with self.connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 return self.put(key, value, base, connection, skip_unchanged=skip_unchanged)
-        current = db.execute("SELECT value,rev FROM kv WHERE key=?", (key,)).fetchone()
-        revision = current[1] if current else 0
+        # Bình thường chỉ cần revision; không kéo lại JSON workspace/ảnh lớn từ SQLite.
+        columns = "rev,value" if skip_unchanged else "rev"
+        current = db.execute(f"SELECT {columns} FROM kv WHERE key=?", (key,)).fetchone()
+        revision = current[0] if current else 0
         if base is not None and revision != base:
             raise AIError(
                 "stale_snapshot",
                 "Có bản mới ở cửa sổ khác. Hãy chọn bản đề để tiếp tục hoặc tải bản đang soạn.",
             )
         encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
-        if skip_unchanged and current and current[0] == encoded:
+        if skip_unchanged and current and current[1] == encoded:
             return revision
         revision += 1
         db.execute(
