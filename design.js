@@ -85,7 +85,7 @@ export function handleDesignAction(action,node){
  else if(action==='design-execute'){$('#dialog')?.close?.();ctx?.act?.(node?.dataset?.command)?.catch?.(e=>ctx?.toast?.(e.message));}
  else if(action==='design-new-subject'){
   const input=document.getElementById('new-subject');
-  if(input&&node?.dataset?.subject!=null)input.value=node.dataset.subject;
+  if(input&&node?.dataset?.subject!=null){input.value=node.dataset.subject;input.hidden=true;const sel=document.getElementById('new-subject-select');if(sel)sel.value=node.dataset.subject;}
   document.querySelectorAll('[data-action=design-new-subject]').forEach(n=>n.setAttribute('aria-pressed',String(n===node)));
  }else if(action==='design-templates'){
   ctx?.setTab?.('templates');ctx?.render?.();

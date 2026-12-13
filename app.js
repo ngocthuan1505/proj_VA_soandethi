@@ -1197,7 +1197,26 @@ function selectQ(id, scroll = true) {
 }
 function addChat(role, text) { exam().chat.push({ role, text, at: Date.now() }); persist(); }
 function currentScope() { const q = qget(selected); if (!q) return null; if (selection?.id === q.id) return clone(selection); return questionScope(q); }
-function showNew() { modal('Tạo đề mới', `<p class="hint" > Chọn môn học.Thầy cô có thể nhập nội dung, dùng mẫu hoặc nhờ trợ lý soạn sau đó.</p><div class="new-subject-grid">${[['Toán', 'ƒ', 'Biểu thức và hình học'], ['Vật lí', 'Ω', 'Công thức và đại lượng'], ['Hoá học', 'H₂', 'Chất và phản ứng'], ['Sinh học', 'Aa', 'Di truyền và tế bào'], ['Ngữ văn', '“', 'Ngữ liệu và câu hỏi'], ['Tiếng Anh', 'En', 'Reading và bài tập']].map(([name, symbol, hint]) => `<button type="button" data-action="design-new-subject" data-subject="${name}" aria-pressed="${exam().subject === name}"><span>${symbol}</span><b>${name}</b><small>${hint}</small></button>`).join('')}</div><label for="new-subject">Môn học (có thể nhập môn khác)</label><input id="new-subject" value="${esc(exam().subject)}" maxlength="80"><label for="new-grade">Khối lớp</label><select id="new-grade"><option value="">Theo mặc định của môn</option>${Array.from({ length: 12 }, (_, i) => i + 1).map(g => `<option value="${g}">Lớp ${g}</option>`).join('')}</select><p class="hint">Các yêu cầu soạn đề đã lưu sẽ được áp dụng cho đề mới.</p><details class="new-examples"><summary>Hoặc mở đề minh họa có sẵn</summary><div class="buttons">${button('essay-sample', 'Toán · 5 bài tự luận')}${button('create-sample', 'Địa lí · Bảng số liệu', '', 'data-subject="Địa lí"')}${button('create-sample', 'Ngữ văn · Đọc hiểu', '', 'data-subject="Ngữ văn"')}</div></details>${foot(button('create-blank', icon('plus') + 'Tạo đề mới', 'primary'))}`); }
+const NEW_EXAM_SUBJECTS = ['Toán', 'Ngữ văn', 'Tiếng Anh', 'Vật lí', 'Hoá học', 'Sinh học', 'Lịch sử', 'Địa lí', 'Giáo dục kinh tế và pháp luật', 'Tin học', 'Công nghệ', 'Khoa học tự nhiên', 'Lịch sử và Địa lí', 'Giáo dục công dân', 'Tiếng Việt'];
+// Môn học chọn từ danh sách; "Môn khác…" mới hiện ô gõ. Ô #new-subject vẫn là nơi đọc giá trị khi tạo đề.
+function newSubjectFieldHTML(current) {
+  const value = String(current || '').trim();
+  const known = NEW_EXAM_SUBJECTS.includes(value);
+  const options = NEW_EXAM_SUBJECTS.map(name => `<option value="${esc(name)}"${name === value ? ' selected' : ''}>${esc(name)}</option>`).join('');
+  return `<label for="new-subject-select">Môn học</label><select id="new-subject-select" data-new-subject-select><option value="" disabled${value ? '' : ' selected'}>Chọn môn học</option>${options}<option value="__other"${value && !known ? ' selected' : ''}>Môn khác…</option></select><input id="new-subject" value="${esc(value)}" maxlength="80" placeholder="Nhập tên môn" aria-label="Tên môn khác"${value && !known ? '' : ' hidden'}>`;
+}
+document.addEventListener('change', event => {
+  const select = event.target?.closest?.('[data-new-subject-select]');
+  if (!select) return;
+  const input = document.getElementById('new-subject');
+  if (!input) return;
+  const other = select.value === '__other';
+  input.hidden = !other;
+  input.value = other ? '' : select.value;
+  if (other) input.focus();
+  document.querySelectorAll('[data-action=design-new-subject]').forEach(n => n.setAttribute('aria-pressed', String(n.dataset.subject === input.value)));
+});
+function showNew() { modal('Tạo đề mới', `<p class="hint" > Chọn môn học.Thầy cô có thể nhập nội dung, dùng mẫu hoặc nhờ trợ lý soạn sau đó.</p><div class="new-subject-grid">${[['Toán', 'ƒ', 'Biểu thức và hình học'], ['Vật lí', 'Ω', 'Công thức và đại lượng'], ['Hoá học', 'H₂', 'Chất và phản ứng'], ['Sinh học', 'Aa', 'Di truyền và tế bào'], ['Ngữ văn', '“', 'Ngữ liệu và câu hỏi'], ['Tiếng Anh', 'En', 'Reading và bài tập']].map(([name, symbol, hint]) => `<button type="button" data-action="design-new-subject" data-subject="${name}" aria-pressed="${exam().subject === name}"><span>${symbol}</span><b>${name}</b><small>${hint}</small></button>`).join('')}</div>${newSubjectFieldHTML(exam().subject)}<label for="new-grade">Khối lớp</label><select id="new-grade"><option value="">Theo mặc định của môn</option>${Array.from({ length: 12 }, (_, i) => i + 1).map(g => `<option value="${g}">Lớp ${g}</option>`).join('')}</select><p class="hint">Các yêu cầu soạn đề đã lưu sẽ được áp dụng cho đề mới.</p><details class="new-examples"><summary>Hoặc mở đề minh họa có sẵn</summary><div class="buttons">${button('essay-sample', 'Toán · 5 bài tự luận')}${button('create-sample', 'Địa lí · Bảng số liệu', '', 'data-subject="Địa lí"')}${button('create-sample', 'Ngữ văn · Đọc hiểu', '', 'data-subject="Ngữ văn"')}</div></details>${foot(button('create-blank', icon('plus') + 'Tạo đề mới', 'primary'))}`); }
 
 function openInlineQuestionEditModal(q, idx) {
   const qType = q?.type || 'mcq';
@@ -1865,7 +1884,7 @@ async function handleAction(a, n) {
     case 'close-top-modal': if (allowAiSettingsClose(dialogLayer2)) closeTopModal(); break;
     case 'new': showNew(); break;
     case 'create-sample': createExam(n.dataset.subject, true); break;
-    case 'create-blank': { const s = $('#new-subject').value.trim(); if (!s) return toast('Nhập môn học.'); createExam(s, false, $('#new-grade').value || null); break; }
+    case 'create-blank': { const s = $('#new-subject').value.trim(); if (!s) return toast($('#new-subject-select')?.value === '__other' ? 'Nhập tên môn học.' : 'Chọn môn học.'); createExam(s, false, $('#new-grade').value || null); break; }
     case 'library': showLibrary(); break;
     case 'teaching-matrix-new': { const options = state.exams.map(target => `<div class="small-card library-meta"><div><b>${esc(target.title || 'Đề chưa đặt tên')}</b><p>${esc(target.subject || 'Môn học')} · Lớp ${esc(target.grade || '—')} · ${target.matrix?.length || 0} chủ đề</p></div>${button('teaching-matrix-open', 'Soạn ma trận', 'primary', `data-id="${esc(target.id)}"`)}</div>`).join(''); modal('Chọn đề để soạn ma trận', options || `<p class="hint">Chưa có đề để gắn ma trận. Tạo đề trước rồi quay lại đây.</p>${button('design-workspace', 'Bắt đầu soạn đề', 'primary')}`); break; }
     case 'teaching-matrix-open': { const target = state.exams.find(item => item.id === n.dataset.id); if (!target) { toast('Không tìm thấy đề này trong kho.'); break; } state.current = target.id; selected = null; selection = null; persist().catch(() => { }); dialog.close(); showMatrix(); break; }
