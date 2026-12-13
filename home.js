@@ -31,7 +31,7 @@ const QUICK_BGD_SUBJECTS = [
 
 
 export const HOME_TOOLS = [
-  ['design-workspace', 'Soạn đề', 'Trang A4 và ribbon như Word, dán đề cũ giữ công thức.'],
+  ['design-workspace', 'Soạn đề', 'Gõ câu hỏi trên trang A4, chèn công thức, hình và bảng.'],
   ['design-teaching-tools', 'Ma trận & đặc tả', 'Lập ma trận, kiểm tỉ lệ mức độ, soạn đề theo ma trận.'],
   ['question-bank', 'Ngân hàng câu hỏi', 'Lọc theo chủ đề, mức độ, dạng câu; chèn vào đề.'],
   ['open-variant-studio', 'Trộn đề', 'Nhiều mã đề kèm bảng đáp án.'],
@@ -42,7 +42,7 @@ export const HOME_TOOLS = [
 export const HOME_GUIDES = [
   {id: 'start', kind: 'Bắt đầu', title: 'Soạn một đề trong 3 bước', steps: [
     'Ở trang chủ, bấm nút xanh "Tạo đề mới".',
-    'Gõ câu hỏi thẳng vào trang giấy trắng, giống gõ trong Word.',
+    'Gõ câu hỏi thẳng vào trang giấy trắng.',
     'Bấm nút mũi tên tải xuống ở góc phải trên cùng để lấy file Word hoặc PDF.',
     'Không cần bấm lưu: đề tự lưu, dòng "Đã lưu" cạnh tên đề cho biết điều đó.',
   ]},
@@ -1132,7 +1132,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           <div class="home-welcome-text">
             <span class="home-whale-badge">${WHALE_BADGE_SVG}<span>Cá Voi Xanh · ${esc(digest.greeting || 'Chào thầy cô')}</span></span>
             <h1>Soạn đề kiểm tra cho giáo viên và nhà trường</h1>
-            <p class="home-hero-lead">Soạn đề như dùng Word, lập ma trận, dùng ngân hàng câu hỏi, trộn mã đề và xuất file theo cấu trúc đề của Bộ GD&amp;ĐT.</p>
+            <p class="home-hero-lead">Soạn đề trên trang A4, lập ma trận, dùng ngân hàng câu hỏi, trộn mã đề và xuất file theo cấu trúc đề của Bộ GD&amp;ĐT.</p>
             <form id="home-search-form" class="home-search" role="search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
               <input id="home-search-input" type="search" autocomplete="off" placeholder="Tìm đề, môn học, công cụ…" aria-label="Tìm đề, môn học hoặc công cụ">
