@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Mở rộng đối chiếu toàn bộ assets: 29 PDF/7.914 trang
+
+- Mục này thay tiến độ 12 trang bên dưới. Đã kiểm kê SHA/số trang 29 PDF; 27 có trong backend, 2 O’Reilly chưa có chỉ mục (609 trang). Không tự thêm sách hoặc ghi đè PDF.
+- Đã đối chiếu và lưu thêm 6 trang: Toán 12 PDF 84/88, sgk-cung-cap-10-07 PDF 18, sgk-cung-cap-11-16 PDF 6, sgk-cung-cap-12-25 PDF 23/26. Tổng 18/1.066 trang OCR được xác minh và xuất bản; còn 1.048 trong tập OCR, 7.896 trang trên toàn assets chưa xác minh trực quan.
+- 16 PDF O’Reilly đã đối chiếu lớp chữ: 5.243 trang khớp khi bỏ khoảng trắng; 1.507 khác/chưa có chỉ mục, 98 không có chữ. Đây không phải xác nhận chính tả/công thức, không gắn reviewed. PDF 29 của sgk-cung-cap-10-07 còn dấu toán mờ, giữ chưa duyệt.
+- Chạy lại đúng pypdf/normalize_page_text của backend trên đủ 14 PDF O’Reilly đã lập chỉ mục: 6.239/6.239 trang khớp tuyệt đối, không lỗi trích xuất. Khác biệt Poppler không chứng minh lỗi dữ liệu lưu. Hai PDF chưa có chỉ mục vẫn chưa được thêm vào backend. 11 test backend +4 test format đạt; không chạy lại Ruff vì không sửa mã trong lượt này.
+- 494 công thức trong 18 bản sửa đạt cú pháp. SQLite có sao lưu từng đợt, OCR cũ/SHA và sổ tiến độ ở .data/textbook-library/review-2026-12-13. Chi tiết docs/reports/DOI_CHIEU_SGK_2026-12-13.md. Chưa hoàn tất toàn bộ PDF; không dịch vụ ngoài, không push.
+
 ### 13/12/2026 — Trạng thái mới nhất: đối chiếu và lưu 12/1.066 trang
 
 - Thay thế tiến độ đối chiếu cũ bên dưới: đã mở ảnh gốc tại máy theo phép người dùng, sửa và xuất bản 12 trang vào cache/chỉ mục backend. Còn 1.054 trang chưa đối chiếu; không công bố hoàn thành toàn sách.
