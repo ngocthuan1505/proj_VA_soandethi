@@ -9,6 +9,7 @@
 - Nút bot nổi có trên mọi màn từ 901px (thay nút chữ "Hỏi AI"); tab "Studio" đổi thành "Học liệu" (sửa 2 tệp test theo).
 - Bỏ nút "Trang chủ" trên thanh điều hướng; logo là đường về trang chủ (sửa 3 tệp test theo).
 - Logo cùng cỡ 36px, cùng lề trái 16px và cùng màu trên trang chủ, bàn soạn, ma trận ở cả hai giao diện.
+- Trang chủ đổi từ kiểu landing page sang trung tâm: lời chào + 3 nút tạo đề, thẻ Kho đề/Ngân hàng/Nhắc việc, hàng lối tắt, Đề gần đây luôn hiện, Việc cần làm cạnh ô Nhờ AI soạn nháp, rồi Bắt đầu theo môn và Đề mẫu. Giữ nguyên id/data-action cũ. Mẫu minh họa AI giờ nằm dưới màn hình đầu, chỉ chạy khi cuộn tới (đã sửa test t10 cuộn tới trước khi chờ). npm test sau đổi: 664/667; ngoài Đợt 4, ca "W8 Ctrl+Z" trong workshop-round2-ui lỗi cả trên main khi chạy riêng.
 - Đã bấm thử trên Edge ẩn (chặn ghi dữ liệu) các nút ribbon: mở đúng hộp/bảng hoặc thêm câu, không có lỗi trang; riêng "Hình ảnh" mở hộp chọn tệp nên chưa xác nhận bằng máy. `tests/word-ribbon.test.mjs` 2/2 đạt.
 - `npm test` 666/667 đạt; ca lỗi duy nhất "Đợt 4 E2E" cũng lỗi trên `main` b00f733. Round 22 lỗi thật (điều hướng đè logo màn ma trận ở 768px) đã sửa; FINAL04, QA-R1, Round 2A+2B chỉ lỗi khi máy tải nặng, chạy riêng đạt.
 - Nút ribbon "Từ tài liệu" vẫn mở trợ lý: form tạo đề từ tài liệu cũ gọi `/api/ai/generate` chỉ có ở máy chủ Node, FastAPI chưa có; chưa nối.

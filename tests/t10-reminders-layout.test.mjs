@@ -362,6 +362,8 @@ test('t10 · Chrome 1280×720 & 1440×900: chuông có badge giữ Avatar M & B/
       await page.locator('#dialog').waitFor({state: 'hidden'});
 
       if (vp.width === 1280) {
+        // Mẫu minh họa chỉ chạy khi nằm trong màn hình; trang chủ mới đặt nó dưới phần Đề gần đây.
+        await page.locator('[data-home-demo]').scrollIntoViewIfNeeded();
         await page.locator('[data-home-demo][data-demo-cycle="1"][data-demo-phase="complete"]')
           .waitFor({timeout: 21000});
         const demoText = await page.locator('.home-demo-paper').innerText();

@@ -317,3 +317,38 @@ html[data-theme="dark"] body .notebook-summary .notebook-choose-btn { background
 @media (max-width: 900px) {
   html body .tm-document-header .design-rail { display: none; }
 }
+
+/* ===== Trang chủ dạng trung tâm (không phải landing page) ===== */
+html body .home-view.home-hub .home-shell { display: flex; flex-direction: column; gap: 20px; }
+html body .home-view.home-hub .home-welcome {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+  padding: 4px 0 4px;
+}
+html body .home-view.home-hub .home-welcome h1 { margin: 10px 0 4px; font-size: 26px; line-height: 1.3; font-weight: 600; }
+html body .home-view.home-hub .home-welcome .home-hero-lead { margin: 0; max-width: none; font-size: 14px; }
+html body .home-view.home-hub .home-cta-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+html body .home-view.home-hub .home-cta-row button { min-height: 38px; padding: 0 16px; font-size: 14px; }
+html body .home-view.home-hub .home-kpi-strip { margin: 0; }
+html body .home-view.home-hub .home-kpi-card { min-height: 0; padding: 16px 18px; gap: 6px; }
+html body .home-view.home-hub .home-kpi-val { font-size: 26px; }
+html body .home-view.home-hub .home-tools-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 0; padding: 0; border: 0; }
+html body .home-view.home-hub .home-tools-strip::before { content: "Lối tắt:"; font-size: 13px; font-weight: 600; color: var(--ink-muted); margin-right: 4px; }
+html body .home-view.home-hub .home-recent-section { margin-top: 4px; }
+html body .home-view.home-hub .home-recent-section .home-section-head { margin-bottom: 14px; }
+html body .home-view.home-hub :is(.home-recent-section, .home-main-grid, .home-bento-row) .home-section-head h2 { font-size: 20px; font-weight: 600; }
+html body .home-view.home-hub .home-recent-section .home-section-head > .home-view-all-btn {
+  color: var(--brand); background: transparent; border: 1px solid var(--line, #d7dde6); border-radius: 8px; min-height: 36px; padding: 0 14px;
+}
+html[data-theme="dark"] body .home-view.home-hub .home-recent-section .home-section-head > .home-view-all-btn { color: #9cc3ff; }
+html body .home-view.home-hub .home-main-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+html body .home-view.home-hub .home-main-grid > section {
+  margin: 0; padding: 20px; border: 1px solid var(--line, #d7dde6); border-radius: 14px; background: var(--bg-surface, #fff);
+}
+html body .home-view.home-hub .home-main-grid .home-section-head { margin-bottom: 14px; }
+html body .home-view.home-hub .home-main-grid .home-section-head p { margin: 4px 0 0; font-size: 13px; }
+html body .home-view.home-hub .home-ai-panel .home-prompt-card { width: 100%; max-width: none; margin: 0; }
+html body .home-view.home-hub .home-ai-panel .home-demo-paper { height: 300px; }
+@media (max-width: 1000px) {
+  html body .home-view.home-hub .home-main-grid { grid-template-columns: 1fr; }
+  html body .home-view.home-hub .home-welcome { align-items: flex-start; }
+}

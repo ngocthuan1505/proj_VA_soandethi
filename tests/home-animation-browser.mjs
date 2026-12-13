@@ -13,6 +13,7 @@ try {
  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()==='POST'&&/\/api\/(ai|assistant|exams)/.test(r.url()))aiRequests.push(r.url());});
  await page.goto(base+'/#home');
  await page.locator('[data-home-demo]').waitFor();
+ await page.locator('[data-home-demo]').scrollIntoViewIfNeeded();
  assert.equal(await page.locator('.home-demo-label,.home-demo-composer,.home-proactive-strip').count(),0);
  await page.waitForFunction(()=>document.querySelector('[data-demo-input-text]').textContent.length>8);
  assert.equal(await page.locator('#home-prompt-input').inputValue(),'');

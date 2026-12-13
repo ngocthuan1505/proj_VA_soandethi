@@ -1038,7 +1038,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           <div class="home-section-head">
             <div>
               <h2>Đề gần đây</h2>
-              <p>3 đề bạn sửa gần nhất. Bấm vào đề để mở.</p>
+              <p>3 đề sửa gần nhất. Bấm vào đề để tiếp tục soạn.</p>
             </div>
             <button type="button" class="primary home-view-all-btn" data-action="library">Xem toàn bộ kho đề${totalExams > 3 ? ` (${totalExams})` : ''} <span aria-hidden="true">→</span></button>
           </div>
@@ -1055,95 +1055,100 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
     `,
   ).join('');
 
+  const greeting = esc(digest.greeting || 'Chào thầy cô');
+  const arrow = '<span class="home-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span>';
   return `
-    <section id="home-view" class="home-view" aria-label="Trang chủ Trợ lý Soạn đề Cá Voi Xanh">
+    <section id="home-view" class="home-view home-hub" aria-label="Trang chủ Trợ lý Soạn đề Cá Voi Xanh">
       <div class="home-shell">
-        <div class="home-hero">
-          <div class="home-hero-left">
+        <header class="home-welcome">
+          <div class="home-welcome-text">
             <span class="home-whale-badge">${WHALE_BADGE_SVG}<span>Cá Voi Xanh</span></span>
-            <h1>Soạn đề kiểm tra</h1>
-            <p class="home-hero-lead">Bắt đầu với đề trống, tài liệu sẵn có hoặc mô tả đề để trợ lý soạn bản nháp.</p>
-            <div class="home-cta-row">
-              <button type="button" class="primary" data-action="new">Tạo đề mới</button>
-              <button type="button" data-action="home-school-resources">Tài liệu trường học</button>
-              <button type="button" data-action="home-go-extract">Nhập ảnh hoặc PDF</button>
-            </div>
-            <details><summary>Công cụ khác</summary>
-            <div class="home-tools-strip" aria-label="Lối tắt công cụ">
-              <button type="button" data-action="open-gdpt-presets">Ma trận CV 7991 / THPT 2025</button>
-              <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
-              <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
-              <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
-            </div></details>
+            <h1>${greeting}</h1>
+            <p class="home-hero-lead">Tiếp tục đề đang soạn, mở kho đề và ngân hàng câu hỏi, hoặc bắt đầu một đề mới.</p>
           </div>
-
-          <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
-            <div class="home-demo-shell" aria-hidden="true">
-              <div class="home-demo-paper">
-                <div class="home-demo-paper-head"><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
-                <div class="home-demo-placeholder" data-demo-placeholder>Đề trống. Nhờ trợ lý soạn giúp bạn…</div>
-                <div data-demo-question hidden></div>
-                <div class="home-demo-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
-              </div>
-            </div>
-            <form id="home-prompt-form" class="home-floating-composer">
-              <div class="home-demo-chat" aria-hidden="true">
-                <div class="home-demo-bubble" data-demo-bubble hidden><span data-demo-prompt></span></div>
-                <div class="home-demo-status"><span data-demo-status></span></div>
-              </div>
-              <label for="home-prompt-input" class="home-prompt-label">Nhờ AI soạn bản nháp</label>
-              <div class="home-composer-input">
-                <textarea id="home-prompt-input" rows="2" placeholder="Ví dụ: Soạn đề Toán lớp 5 cuối kỳ" aria-label="Mô tả đề thi cần tạo"></textarea>
-                <div class="home-demo-input-overlay" aria-hidden="true"><span data-demo-input-text></span><i class="home-demo-caret"></i></div>
-              </div>
-              <div class="home-prompt-bar">
-                <div class="home-prompt-left-actions">
-                  <button type="button" class="tiny-btn" data-action="home-go-sources" title="Đính kèm tài liệu nguồn" aria-label="Đính kèm tài liệu nguồn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2m-8 14 10-10"/></svg></button>
-                  <button type="button" class="tiny-btn" data-action="home-go-lessons" title="Chọn bài học SGK" aria-label="Chọn bài học SGK"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Z"/></svg></button>
-                </div>
-                <div class="home-prompt-right-actions" id="home-prompt-voice-slot">
-                  <button type="submit" id="home-prompt-submit" class="primary" aria-label="Tạo đề ngay" title="Tạo đề ngay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
-                </div>
-              </div>
-            </form>
-
+          <div class="home-cta-row" aria-label="Tạo đề">
+            <button type="button" class="primary" data-action="new">Tạo đề mới</button>
+            <button type="button" data-action="home-go-extract">Nhập ảnh hoặc PDF</button>
+            <button type="button" data-action="home-school-resources">Tài liệu trường học</button>
           </div>
-        </div>
+        </header>
 
-        <!-- Trợ lý Chủ động đặt ngay dưới phần tạo đề để thầy cô thấy việc cần làm trước. -->
-        <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
-          <div class="home-section-head">
-            <div>
-              <h2>${esc(digest.greeting || 'Chào thầy cô')} · Trợ lý Chủ động</h2>
-              <p>Theo dõi chiến dịch nhiều đề, nhắc rà soát đề hôm qua và hạn nộp sắp tới.</p>
-            </div>
-            <div class="buttons">
-              <button type="button" class="tiny-btn primary proactive-campaign-btn" data-action="open-new-campaign"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10l-1.5 3L14 10H4"/><path d="M4 4v17"/></svg>Chiến dịch mới</button>
-              <button type="button" class="tiny-btn primary proactive-remind-btn" data-action="open-new-reminder"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Nhắc lịch</button>
-            </div>
-          </div>
-          <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
-        </section>
-
-        ${exams.length ? recentSectionHTML : ''}
-
-        <section class="home-kpi-strip" aria-label="Tổng quan đề và công việc">
-          <button type="button" class="home-kpi-card" data-action="library" data-kpi-card="exams" aria-label="Đề thi hiện có — Mở kho đề của tôi">
-            <span class="home-kpi-head"><span class="home-kpi-label">Đề thi hiện có</span><span class="home-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></span>
+        <section class="home-kpi-strip" aria-label="Các khu làm việc">
+          <button type="button" class="home-kpi-card" data-action="library" data-kpi-card="exams" aria-label="Kho đề — Mở kho đề của tôi">
+            <span class="home-kpi-head"><span class="home-kpi-label">Kho đề</span>${arrow}</span>
             <strong class="home-kpi-val" data-home-kpi="exams">${kpi.examCount}</strong>
-            <span class="home-kpi-sub">Tiếp tục soạn hoặc mở đề đã lưu</span>
+            <span class="home-kpi-sub">đề đã lưu · mở, nhân bản hoặc khôi phục</span>
           </button>
-          <button type="button" class="home-kpi-card" data-action="question-bank" data-kpi-card="bank" aria-label="Câu hỏi ngân hàng — Mở ngân hàng câu hỏi">
-            <span class="home-kpi-head"><span class="home-kpi-label">Câu hỏi ngân hàng</span><span class="home-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></span>
+          <button type="button" class="home-kpi-card" data-action="question-bank" data-kpi-card="bank" aria-label="Ngân hàng câu hỏi — Mở ngân hàng câu hỏi">
+            <span class="home-kpi-head"><span class="home-kpi-label">Ngân hàng câu hỏi</span>${arrow}</span>
             <strong class="home-kpi-val" data-home-kpi="bank">${kpi.bankCount != null ? kpi.bankCount : '—'}</strong>
-            <span class="home-kpi-sub">Tìm và chèn câu hỏi vào đề</span>
+            <span class="home-kpi-sub">câu hỏi · tìm và chèn vào đề</span>
           </button>
-          <button type="button" class="home-kpi-card" data-action="open-proactive-center" data-kpi-card="reminders" aria-label="Nhắc việc sắp tới — Mở Trợ lý Chủ động">
-            <span class="home-kpi-head"><span class="home-kpi-label">Nhắc việc sắp tới</span><span class="home-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></span>
+          <button type="button" class="home-kpi-card" data-action="open-proactive-center" data-kpi-card="reminders" aria-label="Nhắc việc — Mở Trợ lý Chủ động">
+            <span class="home-kpi-head"><span class="home-kpi-label">Nhắc việc</span>${arrow}</span>
             <strong class="home-kpi-val" data-home-kpi="reminders">${kpi.reminderCount}</strong>
-            <span class="home-kpi-sub">Theo dõi rà soát và hạn nộp đề</span>
+            <span class="home-kpi-sub">việc sắp tới · rà soát và hạn nộp</span>
           </button>
         </section>
+
+        <nav class="home-tools-strip" aria-label="Lối tắt công cụ">
+          <button type="button" data-action="open-gdpt-presets">Ma trận CV 7991 / THPT 2025</button>
+          <button type="button" data-action="design-teaching-tools">Ma trận &amp; đặc tả</button>
+          <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
+          <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
+        </nav>
+
+        ${recentSectionHTML}
+
+        <div class="home-main-grid">
+          <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
+            <div class="home-section-head">
+              <div>
+                <h2>Việc cần làm</h2>
+                <p>Trợ lý Chủ động: chiến dịch nhiều đề, nhắc rà soát và hạn nộp.</p>
+              </div>
+              <div class="buttons">
+                <button type="button" class="tiny-btn primary proactive-campaign-btn" data-action="open-new-campaign"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h10l-1.5 3L14 10H4"/><path d="M4 4v17"/></svg>Chiến dịch mới</button>
+                <button type="button" class="tiny-btn primary proactive-remind-btn" data-action="open-new-reminder"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Nhắc lịch</button>
+              </div>
+            </div>
+            <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
+          </section>
+
+          <section class="home-ai-panel" aria-label="Nhờ AI soạn bản nháp">
+            <div class="home-section-head"><div><h2>Nhờ AI soạn nháp</h2><p>Mô tả đề cần tạo; bản nháp mở trong bàn soạn để thầy cô duyệt.</p></div></div>
+            <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
+              <div class="home-demo-shell" aria-hidden="true">
+                <div class="home-demo-paper">
+                  <div class="home-demo-paper-head"><div><b>ĐỀ KIỂM TRA</b><small data-demo-subject></small></div></div>
+                  <div class="home-demo-placeholder" data-demo-placeholder>Đề trống. Nhờ trợ lý soạn giúp bạn…</div>
+                  <div data-demo-question hidden></div>
+                  <div class="home-demo-skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
+                </div>
+              </div>
+              <form id="home-prompt-form" class="home-floating-composer">
+                <div class="home-demo-chat" aria-hidden="true">
+                  <div class="home-demo-bubble" data-demo-bubble hidden><span data-demo-prompt></span></div>
+                  <div class="home-demo-status"><span data-demo-status></span></div>
+                </div>
+                <label for="home-prompt-input" class="home-prompt-label">Nhờ AI soạn bản nháp</label>
+                <div class="home-composer-input">
+                  <textarea id="home-prompt-input" rows="2" placeholder="Ví dụ: Soạn đề Toán lớp 5 cuối kỳ" aria-label="Mô tả đề thi cần tạo"></textarea>
+                  <div class="home-demo-input-overlay" aria-hidden="true"><span data-demo-input-text></span><i class="home-demo-caret"></i></div>
+                </div>
+                <div class="home-prompt-bar">
+                  <div class="home-prompt-left-actions">
+                    <button type="button" class="tiny-btn" data-action="home-go-sources" title="Đính kèm tài liệu nguồn" aria-label="Đính kèm tài liệu nguồn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2m-8 14 10-10"/></svg></button>
+                    <button type="button" class="tiny-btn" data-action="home-go-lessons" title="Chọn bài học SGK" aria-label="Chọn bài học SGK"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Z"/></svg></button>
+                  </div>
+                  <div class="home-prompt-right-actions" id="home-prompt-voice-slot">
+                    <button type="submit" id="home-prompt-submit" class="primary" aria-label="Tạo đề ngay" title="Tạo đề ngay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </section>
+        </div>
 
         <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Bộ đề mẫu các môn">
           <div class="home-bento-card home-subject-panel">
@@ -1152,7 +1157,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
                 <h2>Bắt đầu theo môn học</h2>
                 <p>Chọn môn để xem cấu trúc đề và ma trận có sẵn</p>
               </div>
-
             </div>
             <div class="home-quick-subjects">${quickSubjectCards}</div><div class="home-subject-tools"><button type="button" class="tiny-btn" data-action="open-gdpt-presets">Ma trận GDPT 2018</button><button type="button" class="tiny-btn" data-action="new">Tùy chọn môn khác</button></div>
           </div>
@@ -1172,10 +1176,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             </div>
           </div>
         </section>
-
-
-
-        ${exams.length ? '' : recentSectionHTML}
       </div>
     </section>
   `;
