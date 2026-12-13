@@ -24,7 +24,7 @@
 - Màn Ma trận trên điện thoại: nút trợ lý và Tải Word chỉ còn biểu tượng để tên ma trận còn chỗ.
 - Lượt dò lỗi tự động (Edge ẩn, 4 độ rộng × sáng/tối): báo OMR lỗi và nút ribbon "không bấm được" là do kịch bản (giả lập API, thời gian chờ 3 giây; đề 25 câu vẽ lại ~2 giây), chạy thật đều đúng.
 - Đã bấm thử trên Edge ẩn (chặn ghi dữ liệu) các nút ribbon: mở đúng hộp/bảng hoặc thêm câu, không có lỗi trang; riêng "Hình ảnh" mở hộp chọn tệp nên chưa xác nhận bằng máy. `tests/word-ribbon.test.mjs` 2/2 đạt.
-- `npm test` 666/667 đạt; ca lỗi duy nhất "Đợt 4 E2E" cũng lỗi trên `main` b00f733. Round 22 lỗi thật (điều hướng đè logo màn ma trận ở 768px) đã sửa; FINAL04, QA-R1, Round 2A+2B chỉ lỗi khi máy tải nặng, chạy riêng đạt.
+- `npm test` đầy đủ (14/12, sau thanh định dạng 2 hàng): 668/670; "Đợt 4" lỗi cả trên main; "Wave 6" kiểm biểu tượng 15px theo quy định cũ, đã đổi sang 18px đồng nhất. 10 file test thanh công cụ chạy lại trên bản cuối đạt 23/23.
 - Nút "Từ tài liệu" (ribbon, Tệp → Tạo đề từ tài liệu) trên máy chủ Python mở form chọn trang nguồn, dạng câu, số câu, cách đưa vào đề; bấm Tạo gọi POST /api/exams/{id}/studio kind=draft_quiz (sinh nháp tại máy, hoặc AI mở rộng nếu đã cho phép gửi nguồn) rồi mở xem trước ở tab Học liệu để chọn câu đưa vào cuối đề. Chưa có: câu tự luận và chế độ thay toàn bộ câu (form ghi rõ). Bản Node cũ vẫn dùng form cũ.
 - Chưa làm so với mẫu: trang "Đề của tôi" dạng bảng, cột thuộc tính câu/ma trận bên phải, màn duyệt đề; chưa có ribbon trên điện thoại.
 

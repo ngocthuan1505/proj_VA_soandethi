@@ -197,7 +197,8 @@ test('Chrome + FastAPI Wave 6 E2E: toolbar/spacing/ruler, SGK pageCount=0 & #doc
   });
   assert.ok(iconAudit.toolIcons.length>=4,'Phải có icon .tool hiển thị trên toolbar');
   for(const icon of iconAudit.toolIcons){
-   assert.ok(Math.abs(icon.w-15)<=0.5&&Math.abs(icon.h-15)<=0.5,`Icon .tool phải vuông 15x15: ${JSON.stringify(icon)}`);
+   // Thanh định dạng 2 hàng (từ 901px): mọi biểu tượng cùng cỡ 18x18 với biểu tượng màu.
+   assert.ok(Math.abs(icon.w-18)<=0.5&&Math.abs(icon.h-18)<=0.5,`Icon .tool phải vuông 18x18 như icon màu: ${JSON.stringify(icon)}`);
   }
   assert.equal(iconAudit.colorIcons.length,2,'Hai icon màu chữ/nền phải hiển thị ở 1440px');
   for(const icon of iconAudit.colorIcons){
