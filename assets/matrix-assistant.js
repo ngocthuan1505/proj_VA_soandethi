@@ -22,10 +22,39 @@ export function matrixContextText(m) {
   return [head, 'Chương | Nội dung | Dạng | Số câu theo mức | Điểm', ...rows].join('\n').slice(0, 12000);
 }
 
+// Gợi ý câu hỏi theo nhóm; khi đã mở ma trận thì chèn tên môn, lớp cho cụ thể.
+export function matrixSuggestions(m) {
+  if (!m) return [
+    ['Bắt đầu', 'Nên lập ma trận đề kiểm tra giữa kì theo các bước nào?'],
+    ['Bắt đầu', 'Khác nhau giữa ma trận đề và bản đặc tả là gì?'],
+    ['Cấu trúc', 'Cấu trúc đề tốt nghiệp THPT 2025 gồm những phần nào, mỗi phần bao nhiêu điểm?'],
+    ['Cấu trúc', 'Tỉ lệ Biết/Hiểu/Vận dụng thường dùng cho đề giữa kì và cuối kì là bao nhiêu?'],
+    ['Mẫu', 'Gợi ý ma trận đề 45 phút cho một chương gồm 3 bài học.'],
+  ];
+  const subject = [m.subject, m.grade ? 'lớp ' + m.grade : ''].filter(Boolean).join(' ') || 'môn này';
+  return [
+    ['Kiểm tra', 'Ma trận này có bao nhiêu câu, tổng bao nhiêu điểm và tỉ lệ các mức thế nào?'],
+    ['Kiểm tra', 'Tỉ lệ Biết/Hiểu/Vận dụng hiện tại đã hợp lý với đề ' + (m.term || 'kiểm tra') + ' chưa? Nên điều chỉnh ở đâu?'],
+    ['Kiểm tra', 'Có chủ đề nào đang quá nhiều hoặc quá ít câu so với thời lượng ' + (m.minutes || '') + ' phút không?'],
+    ['Nội dung', 'Gợi ý nội dung, đơn vị kiến thức cho từng chương trong ma trận ' + subject + '.'],
+    ['Nội dung', 'Viết yêu cầu cần đạt cho các mức Biết, Hiểu, Vận dụng của từng nội dung trong ma trận.'],
+    ['Câu hỏi', 'Gợi ý 2 câu hỏi mẫu cho mỗi ô có số câu trong ma trận, ghi rõ mức độ.'],
+    ['Câu hỏi', 'Dạng câu Đúng/Sai và Trả lời ngắn nên phân bổ vào chủ đề nào của ma trận này?'],
+    ['Điều chỉnh', 'Nếu giảm thời gian làm bài còn 45 phút thì nên bớt câu ở đâu để giữ tỉ lệ mức độ?'],
+    ['Điều chỉnh', 'Đề xuất cách chia điểm để tổng đúng 10 điểm mà vẫn giữ cấu trúc hiện tại.'],
+  ];
+}
+
+function suggestionsHTML(m) {
+  const groups = new Map();
+  for (const [group, text] of matrixSuggestions(m)) { if (!groups.has(group)) groups.set(group, []); groups.get(group).push(text); }
+  return `<div class="tm-assistant-suggest" data-tm-assistant-suggest><p class="tm-assistant-empty">Chọn một gợi ý hoặc tự gõ câu hỏi${m ? ' về ma trận đang mở' : ''}:</p>${[...groups].map(([group, list]) => `<div class="tm-assistant-suggest-group"><small>${esc(group)}</small><div>${list.map(text => `<button type="button" class="tm-assistant-chip" data-tm-assistant-prompt="${esc(text)}">${esc(text)}</button>`).join('')}</div></div>`).join('')}</div>`;
+}
+
 function threadKey(m) { return m?.id || 'chung'; }
 
-function messagesHTML(list) {
-  if (!list.length) return '<p class="tm-assistant-empty">Hỏi về ma trận đang mở, ví dụ: "Tỉ lệ Biết/Hiểu/Vận dụng đã hợp lý chưa?" hoặc "Gợi ý nội dung cho chương II".</p>';
+function messagesHTML(list, m) {
+  if (!list.length) return suggestionsHTML(m);
   return list.map(msg => `<div class="tm-assistant-msg is-${msg.role}"><p>${esc(msg.text).replace(/\n/g, '<br>')}</p></div>`).join('');
 }
 
@@ -36,7 +65,7 @@ function paint() {
   const m = ctxRef.getMatrix();
   panel.querySelector('[data-tm-assistant-title]').textContent = m ? `Đang xem: ${m.title || 'Ma trận chưa đặt tên'}` : 'Chưa mở ma trận nào';
   const body = panel.querySelector('[data-tm-assistant-body]');
-  body.innerHTML = messagesHTML(threads.get(threadKey(m)) || []) + (busy ? '<div class="tm-assistant-msg is-assistant is-busy"><p>Đang trả lời…</p></div>' : '');
+  body.innerHTML = messagesHTML(threads.get(threadKey(m)) || [], m) + (busy ? '<div class="tm-assistant-msg is-assistant is-busy"><p>Đang trả lời…</p></div>' : '');
   body.scrollTop = body.scrollHeight;
   panel.querySelector('[data-tm-assistant-send]').disabled = busy;
 }
@@ -59,12 +88,25 @@ export function openMatrixAssistant(ctx) {
     <div class="tm-assistant-body" data-tm-assistant-body></div>
     <form class="tm-assistant-form" data-tm-assistant-form><textarea rows="3" data-tm-assistant-input placeholder="Hỏi về ma trận đang mở…" aria-label="Nhắn với trợ lý về ma trận"></textarea>
     <label class="tm-assistant-consent"><input type="checkbox" data-tm-assistant-consent ${consentGiven ? 'checked' : ''}> Cho phép gửi nội dung ma trận tới kết nối AI đã chọn</label>
-    <div class="tm-assistant-actions"><small>Trợ lý chỉ gợi ý; ma trận không tự thay đổi.</small><button type="submit" class="primary" data-tm-assistant-send>Gửi</button></div></form>`;
+    <div class="tm-assistant-actions"><button type="button" class="tm-assistant-more" data-tm-assistant-more>Gợi ý câu hỏi</button><small>Trợ lý chỉ gợi ý; ma trận không tự thay đổi.</small><button type="submit" class="primary" data-tm-assistant-send>Gửi</button></div></form>`;
   document.body.append(panel);
   document.documentElement.classList.add('tm-assistant-open');
   panel.querySelector('[data-tm-assistant-close]').addEventListener('click', closeMatrixAssistant);
+  panel.querySelector('[data-tm-assistant-more]').addEventListener('click', () => {
+    const body = panel.querySelector('[data-tm-assistant-body]');
+    body.querySelector('[data-tm-assistant-suggest]')?.remove();
+    body.insertAdjacentHTML('beforeend', suggestionsHTML(ctx.getMatrix()));
+    body.scrollTop = body.scrollHeight;
+  });
   panel.querySelector('[data-tm-assistant-consent]').addEventListener('change', ev => { consentGiven = ev.target.checked; });
   const input = panel.querySelector('[data-tm-assistant-input]');
+  panel.querySelector('[data-tm-assistant-body]').addEventListener('click', ev => {
+    const chip = ev.target.closest('[data-tm-assistant-prompt]');
+    if (!chip) return;
+    input.value = chip.dataset.tmAssistantPrompt;
+    if (consentGiven && !busy) panel.querySelector('[data-tm-assistant-form]').requestSubmit();
+    else input.focus();
+  });
   input.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); panel.querySelector('[data-tm-assistant-form]').requestSubmit(); } });
   panel.querySelector('[data-tm-assistant-form]').addEventListener('submit', async ev => {
     ev.preventDefault(); ev.stopPropagation();
