@@ -15,7 +15,8 @@ import { flushEditor, hasPendingEditorChanges, reconcileEditorRich, openRichEdit
 import { documentPlain } from './rich-document.js';
 import { schedulePages } from './pages.js';
 import { protectAiSettingsDialog, isAiSettingsDialog, allowAiSettingsClose } from './ai-settings-guard.js';
-import { teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows, resetTeachingActiveMatrix } from './assets/teaching-matrix.js';
+import { teachingPage, teachingHeader, mountTeachingPage, handleTeachingAction, generationRows, resetTeachingActiveMatrix, activeTeachingMatrix } from './assets/teaching-matrix.js';
+import { openMatrixAssistant, closeMatrixAssistant, refreshMatrixAssistant } from './assets/matrix-assistant.js';
 import { richTextHTML, validateMath } from './math-content.js';
 import { mountStudio, refreshStudio, refreshStudioPaper, handleStudioAction, handleStudioSubmit } from './studio.js';
 import { openMatrixChat as openMatrixSynthesis, mountMatrixChat, reverseMatrixWarningBannerHTML, rowFlagForReverseReport, getReverseMatrixReport, clearReverseMatrixReport, requestReverseMatrix, buildExamMatrixFromPreset, buildTeachingMatrixModelFromPreset, computeMatrixYccdAlignment, renderGdptPresetsSectionHTML, renderWorkbenchAlignmentPanelHTML, ensureMatrixWorkbenchStyles, buildMatrixActionDraft, applyApprovedMatrixAction, renderMatrixActionApprovalModalHTML } from './matrix-chat.js';
@@ -919,6 +920,7 @@ function render() {
     mountResponsiveShell();
     return;
   }
+  if (viewMode !== 'teaching-tools') closeMatrixAssistant(); else refreshMatrixAssistant();
   if (viewMode === 'teaching-tools') {
     unmountNotebookPanel();
     ensureMatrixWorkbenchStyles();
@@ -1852,11 +1854,9 @@ async function handleAction(a, n) {
     assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
     render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
   }
-  // Nút bot ở màn Ma trận: màn này không có khung trợ lý, nên mở bàn soạn kèm trợ lý.
+  // Nút bot ở màn Ma trận: mở khung trò chuyện ngay trên màn này, gửi kèm ma trận đang mở.
   if ((a === 'toggle-ai' || a === 'toggle-chat') && viewMode === 'teaching-tools') {
-    viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-    assistantOpen = true; render();
-    $('.workspace')?.classList.remove('chat-hidden', 'focus-mode');
+    openMatrixAssistant({ getMatrix: () => activeTeachingMatrix(state), toast });
     return;
   }
   if (a === 'menu') { if (n.dataset.menu === 'insert') await handleStudioAction(a, n); else await handleMVPAction(a, n); return; }

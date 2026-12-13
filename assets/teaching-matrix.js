@@ -1031,3 +1031,6 @@ export async function handleTeachingAction(action, n) {
         }return true;
     } catch (e) { ctx.toast(e.message || 'Chưa thực hiện được thao tác.'); return true; }
 }
+
+// Ma trận đang mở (để khung trợ lý ở màn Ma trận gửi kèm ngữ cảnh).
+export function activeTeachingMatrix(state) { return catalog(state).find(x => x.id === activeId) || null; }

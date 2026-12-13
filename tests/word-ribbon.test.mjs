@@ -40,3 +40,14 @@ test('"Từ tài liệu" trên máy chủ Python mở form chọn nguồn, khôn
   assert.ok(studio.includes('export async function createDraftQuizFromSources'));
   assert.ok(!mvp.slice(mvp.indexOf('async function generateLocalSubmit'), mvp.indexOf('function showGenerate()')).includes('/api/ai/generate'), 'không gọi đường chỉ có ở máy chủ Node');
 });
+
+test('Nút bot ở màn Ma trận mở khung trò chuyện tại chỗ, gửi kèm ma trận đang mở', () => {
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../assets/matrix-assistant.js', import.meta.url), 'utf8');
+  const branch = app.slice(app.indexOf("if ((a === 'toggle-ai' || a === 'toggle-chat') && viewMode === 'teaching-tools')"));
+  assert.ok(branch.startsWith("if ((a === 'toggle-ai'"), 'có nhánh riêng cho màn Ma trận');
+  assert.ok(branch.slice(0, 300).includes('openMatrixAssistant('), 'mở khung trò chuyện ma trận');
+  assert.ok(!branch.slice(0, 300).includes("viewMode = 'workspace'"), 'không chuyển sang bàn soạn');
+  assert.ok(panel.includes("streamAssistantChat(") && panel.includes("kind: 'exam-table'"), 'gửi qua đường chat chung kèm bảng ma trận');
+  assert.ok(panel.includes('if (!consentGiven)'), 'chỉ gửi khi đã cho phép');
+});
