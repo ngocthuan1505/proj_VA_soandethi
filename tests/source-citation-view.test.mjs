@@ -22,3 +22,16 @@ test('Đoạn trích không thực thi HTML và không làm vỡ công thức',(
  const html=sourceCitationPageHTML({text:'<img src=x onerror=alert(1)> $x^2+1$ kết thúc.'},'x^2');
  assert.doesNotMatch(html,/<img/);assert.match(html,/<mark[^>]*><span class="katex"/);
 });
+
+
+test('Trích nguyên văn dài không dựng chỉ mục grapheme toàn trang',()=>{
+ const old=Intl.Segmenter.prototype.segment;let calls=0;
+ Intl.Segmenter.prototype.segment=function(...args){calls++;return old.apply(this,args);};
+ try{
+  const text='Nội dung trước. '.repeat(4000)+'Câu căn cứ duy nhất.';
+  const started=performance.now();
+  for(let i=0;i<100;i++)assert.ok(findCitationQuoteRange(text,'Câu căn cứ duy nhất.'));
+  console.log('100 lần dò nguyên văn trang dài (ms):',Math.round(performance.now()-started));
+  assert.equal(calls,0);
+ }finally{Intl.Segmenter.prototype.segment=old;}
+});

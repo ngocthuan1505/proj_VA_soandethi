@@ -1,5 +1,15 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Tối ưu mở citation và nhiều nguồn — 13/12/2026
+
+- Graph dựng từ52809f6 định vị questionCitationItems/openCitationPopover/showSource/findCitationQuoteRange (68 cạnh liên quan), đối chiếu source hiện tại. Không thay backend/OCR/SGK/editor.
+- Mở một citation chỉ resolve đúng evidence đang chọn, không dựng context toàn bộ dẫn chứng; sao chép options riêng, tránh xóa currentSource của nguồn khác. Định danh theo file/trang/phiên bản/quote đầy đủ, tìm lại đúng dẫn chứng nếu thứ tự đổi; không fallback sang nguồn đầu khi nhãn đã cũ. Nguồn bị gỡ/đổi version được cảnh báo độc lập.
+- Khớp nguyên văn dùng indexOf trước, chỉ dựng grapheme/NFC/offset map khi cần; cache tối đa3 trang, mỗi trang<=40.000 ký tự, văn bản đổi là key khác. Trang lớn không giữ cache. Fixture100 lượt dò trên trang dài khoảng2ms và0 lượt Intl.Segmenter.segment, số đo synthetic, không phải thời gian mở tài liệu/mạng thực.
+- Citation có văn bản mở trình đọc gọn trực tiếp, bỏ dựng rồi xóa form đối chiếu cũ, không tải data URI/PDF đầy đủ; bản gốc mở theo yêu cầu. Giữ ảnh đã trích, công thức, cảnh báo OCR và đường xem bản gốc. Sequence guard bỏ kết quả cũ khi chuyển nguồn/đề, đóng dialog; chỉ một listener close đang hoạt động. Promise mở nguồn có catch; không gắn meta của request cũ vào modal mới.
+- Chạy cuối22/22 citation/Unicode/XSS/highlight/nhiều nguồn/Chrome đạt;2 test Chrome (câu dài/nguồn phụ và SGK trả muộn) đạt. Hồi quy nhiều nguồn/cache/copy6/6 đạt (có trùng test citation browser): nhiều file/nhiều trang, version/missing riêng lẻ, mở một nguồn không đọc text của nguồn khác; nguồn có fileId không bị đọc lại file đầy đủ. Đổi SGK chậm→nguồn mới giữ đúng highlight nguồn mới. Không full suite; không cam kết0ms hay hết delay mạng/tài liệu lớn. Chưa push.
+
+
+
 ### Citation đúng câu và tự gắn nguồn khi sinh — 13/12/2026
 
 - Định vị qua graph.json/GRAPH_REPORT.md tại0894937: validate_generation → generated_question_snapshot; questionCitationItems → citation-open-source → showSource/mountSourceReader. CLI query treo đã hủy, truy vấn JSON cục bộ theo symbol, đối chiếu mã thật.
