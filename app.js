@@ -1,3 +1,4 @@
+import {openGuidedSolutionModal} from './guided-solution.js';
 import { saveFailureMessage } from './save-status.js';
 import { printExamPaper } from './print-paper.js';
 import { openVariantStudio } from './variant-studio.js';
@@ -347,7 +348,38 @@ function modal(title, body, subtitle = '', opts = {}) {
 const foot = html => `<div class="modal-foot">${html}</div>`;
 const button = (action, label, cls = '', attrs = '') => `<button type="button" data-action="${action}" class="${cls}" ${attrs}>${label}</button>`;
 const empty = message => `<div class="empty">${message}</div>`;
-const mvpContext = {
+async function reloadWorkspaceState({ focusQuestionId = null, solutionMode = null, clearStaleSolutionBasis = false } = {}){
+ await saveChain.catch(()=>{});
+ const prevCurrent=state?.current;
+ const fresh=await db.get('state',{requireRemote:true});
+ if(!fresh||!Array.isArray(fresh.exams))throw Error('Chưa tải được bản đề mới nhất từ máy chủ.');
+ editingExplanationIds.clear();
+ editingStepsIds.clear();
+ state=normalizeLoadedState(fresh);
+ if(prevCurrent&&state.exams.some(ex=>ex?.id===prevCurrent))state.current=prevCurrent;
+ else if(!state.exams.some(ex=>ex?.id===state.current))state.current=state.exams[0]?.id||null;
+ const curAfter=exam();
+ const focusedQ=focusQuestionId&&curAfter?.questions?.find(q=>q?.id===focusQuestionId);
+ const hasFocus=Boolean(focusedQ);
+ if(hasFocus){
+  selected=focusQuestionId;
+  if(clearStaleSolutionBasis&&hasDetailedSolution(focusedQ)){
+   const nextBasis=solutionInputKey(focusedQ);
+   if(focusedQ.solutionBasis!==nextBasis){
+    const hadOldBasis=Boolean(focusedQ.solutionBasis);
+    focusedQ.solutionBasis=nextBasis;
+    if(hadOldBasis)persist({debounceMs:160}).catch(()=>{});
+   }
+  }
+  if(solutionMode==='short'||solutionMode==='steps')solutionModeById.set(focusQuestionId,solutionMode);
+ }
+ updateSaveBadges();
+ showSaveWarning(db.hasPendingWrites());
+ render();
+ if(hasFocus)selectQ(focusQuestionId,true);
+ return state;
+}
+const mvpContext = { reloadWorkspaceState,
   setAssistantOpen: setAssistantVisibility,
   flushEditor,
 
@@ -1093,7 +1125,7 @@ function solutionButtonFor(q) {
 }
 function solutionGenerateButtonHTML(q) {
   const info = solutionButtonFor(q);
-  return button('q-generate-solution', info.label, 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}" title="${esc(info.title)}" aria-busy="${info.label === 'Đang tạo…'}" ${info.disabled ? 'disabled' : ''}`);
+  return button('q-generate-solution', info.label, 'tiny-btn', `data-id="${esc(q.id)}" data-cell-id="${esc(q.cellId || '')}" title="${esc(info.title)}" aria-busy="${info.label === 'Đang tạo…'}" ${info.disabled ? 'disabled' : ''}`) + button('q-guided-solution', 'Dẫn hướng lời giải', 'tiny-btn', `data-id="${esc(q.id)}"`);
 }
 function syncSolutionButtons() {
   document.querySelectorAll('[data-action="q-generate-solution"]').forEach(el => {
@@ -1716,7 +1748,7 @@ function rerenderQuestionAnswerArea(qid) {
   return true;
 }
 // Only declarative data is restored from backups. No HTML or code is executed.
-const commitBeforeAction = new Set(['ai-check', 'approve-question', 'toggle-approve-question', 'approve-ready-questions', 'duplicate-question', 'quick-move-up', 'quick-move-down', 'quick-formula', 'quick-image', 'quick-table', 'quick-figure', 'quick-audio', 'exam-audio', 'insert-audio', 'set-mcq-answer', 'q-apply-independent', 'reverse-matrix', 'apply-block-patch', 'show-block-diff', 'undo', 'redo', 'view-student', 'view-teacher', 'export', 'export-html', 'print', 'print-exam', 'save-local', 'backup', 'backup-local', 'save-to-bank', 'save-all-to-bank', 'exam-analytics', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf', 'matrix-fill-cell', 'matrix-fix-cell-points', 'matrix-sync-cell-yccd', 'q-equivalent', 'q-change-level', 'q-change-level-pick', 'q-generate-solution', 'q-cognitive-rubric', 'confirm-matrix-action', 'toggle-solution-edit', 'close-solution-edit', 'toggle-steps-edit', 'close-steps-edit', 'q-inline-edit', 'q-recheck', 'q-regenerate']);
+const commitBeforeAction = new Set(['q-guided-solution','ai-check', 'approve-question', 'toggle-approve-question', 'approve-ready-questions', 'duplicate-question', 'quick-move-up', 'quick-move-down', 'quick-formula', 'quick-image', 'quick-table', 'quick-figure', 'quick-audio', 'exam-audio', 'insert-audio', 'set-mcq-answer', 'q-apply-independent', 'reverse-matrix', 'apply-block-patch', 'show-block-diff', 'undo', 'redo', 'view-student', 'view-teacher', 'export', 'export-html', 'print', 'print-exam', 'save-local', 'backup', 'backup-local', 'save-to-bank', 'save-all-to-bank', 'exam-analytics', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf', 'matrix-fill-cell', 'matrix-fix-cell-points', 'matrix-sync-cell-yccd', 'q-equivalent', 'q-change-level', 'q-change-level-pick', 'q-generate-solution', 'q-cognitive-rubric', 'confirm-matrix-action', 'toggle-solution-edit', 'close-solution-edit', 'toggle-steps-edit', 'close-steps-edit', 'q-inline-edit', 'q-recheck', 'q-regenerate']);
 async function openMatrixActionPreview(action, n, opts = {}) {
   const e = exam();
   const alignment = computeMatrixYccdAlignment(e);
@@ -1728,10 +1760,10 @@ async function openMatrixActionPreview(action, n, opts = {}) {
   if (!slot) throw validationError('Không xác định được ô ma trận cho thao tác này.');
   if (action === 'generate-solution') {
     if (!q) throw validationError('Chọn một câu hỏi để tạo lời giải.');
-    if (reopenPendingSolution(e, q)) return;
+    if (!opts.guided && reopenPendingSolution(e, q)) return;
     if (bulkSolutionController) { setAssistantVisibility(true); return toast('Đang tạo lời giải. Hãy chờ hoặc bấm dừng trong chat AI.'); }
     const hasFastConsent = Boolean(e.aiConsent || $('#ai-consent')?.checked || opts.consentConfirmed);
-    if (hasFastConsent) {
+    if (hasFastConsent && !opts.guided) {
       if (!e.aiConsent) {
         e.aiConsent = true;
         const aiChk = $('#ai-consent');
@@ -1765,7 +1797,8 @@ async function openMatrixActionPreview(action, n, opts = {}) {
     if (action === 'generate-solution') {
       if (!q) throw validationError('Chọn một câu hỏi để tạo lời giải.');
       dialog.close();
-      await openSingleSolution(e, q, slot, { configFingerprint, skipPersist: true });
+      if (opts.guided) await openGuidedSolutionModal(mvpContext, q.id, {statusData: stData});
+      else await openSingleSolution(e, q, slot, { configFingerprint, skipPersist: true });
       return;
     }
     modal('Đang tạo bản xem trước…', '<p class="busy" role="status">Đang đối chiếu ma trận, YCCĐ và kiểm công thức qua kênh AI (chưa sửa đề)…</p>');
@@ -2334,6 +2367,11 @@ async function handleAction(a, n) {
       if (!qid) break;
       editingStepsIds.delete(qid);
       if (!rerenderQuestionAnswerArea(qid)) render();
+      break;
+    }
+    case 'q-guided-solution': {
+      const qid = n.dataset.id || selected;
+      await openMatrixActionPreview('generate-solution', n, {questionId: qid, guided: true});
       break;
     }
     case 'q-generate-solution': {

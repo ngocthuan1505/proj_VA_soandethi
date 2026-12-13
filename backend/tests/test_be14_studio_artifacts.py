@@ -230,12 +230,25 @@ def test_be14_ai_channel_reuse_consent_guard_and_markdown_fenced_json(tmp_path: 
     async def ok_ai(purpose: str, body: dict[str, Any]) -> dict[str, Any]:
         called_purposes.append(purpose)
         assert "messages" in body
+        request = json.loads(body["messages"][1]["content"])
+        fact = request["facts"][0]
         fenced_reply = (
-            "Dưới đây là bộ thẻ hỏi–đáp bám sát nguồn:\n"
             "```json\n"
-            '{"items": [{"front": "Tại catot trong bình điện phân xảy ra quá trình nào?", '
-            '"back": "Quá trình khử cation (ví dụ $n = \\frac{1}{2}$ mol electron)."}]}\n'
-            "```\n"
+            + json.dumps(
+                {
+                    "items": [
+                        {
+                            "front": "Tại catot trong bình điện phân xảy ra quá trình nào?",
+                            "back": r"Quá trình khử cation (ví dụ $n = \frac{1}{2}$ mol electron).",
+                            "sourceId": fact["sourceId"],
+                            "page": fact["page"],
+                            "quote": fact["text"],
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            )
+            + "\n```"
         )
         return {"content": fenced_reply}
 

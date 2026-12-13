@@ -1,5 +1,17 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Gộp chọn lọc workshop-v2 vào nhánh NotebookLM — 13/12/2026
+
+- Nhánh đích `codex/tich-hop-notebooklm-main`, nền `b065ee5`, nguồn `thuan/hop-nhat-workshop-v2` tại `9e5f122`. Dùng graph dựng từ b065ee5 để định vị, mã nguồn/Git quyết định; không merge cả nhánh, không cherry-pick, chưa push.
+- Đã chọn: hướng dẫn/thứ tự bước lời giải, bản nháp xem–sửa–duyệt/hủy, nạp lại khi xung đột revision; hợp đồng nhận sourceId của nguồn đề; gom đoạn cùng trang, NFC và kiểm đúng nguồn/trang/phiên bản, YCCĐ không giả trang SGK; đồng bộ independentCheck khi đảo lựa chọn; CSV không nhân đôi newline trên Windows; định dạng lời giải/hình/công thức khi xuất, preflight/kích thước giấy và OMR 40/4/6.
+- Bổ sung bảo vệ: cache bản nháp tối đa50, mã xác nhận tối đa100 ở client; kiểm dấu công thức của bản giáo viên chỉnh trước khi duyệt; không lưu khi sai. Fixture Studio được bổ sung quote/sourceId/page đúng nguồn để đáp ứng kiểm trích dẫn nghiêm ngặt.
+- Giữ nguyên mã OCR, shared_textbooks/shared_library_routes, local-ocr.js, source-pdf-preview.js, editor.js và assets/pdfjs so với nền (git diff các đường dẫn này trống). Không nhập thay đổi chính sách AGENTS, không thay toàn bộ print-paper/variant-studio hoặc tiến độ SSE của workshop: giữ giới hạn hàng đợi/lịch sử hiện có. Không thêm dependency.
+- Bằng chứng: nền backend26 đạt và browser8 đạt trước sửa. Sau gộp: nhóm backend đầu47 đạt/1 lỗi fixture trích dẫn đã sửa; nhóm OCR/SGK/patch-cancel/Studio chạy lại34/34 đạt. Luồng hướng dẫn9/9 đạt (gồm duyệt lặp, xung đột, bảo toàn nguồn và xuất) trước khi Edge hỏng; test bổ sung công thức sai không ghi dữ liệu1/1 đạt; chú thích công thức và LaTeX header/footer/watermark1/1 đạt. Browser sao chép/chỉnh ảnh/trích dẫn8/8 đạt; hướng dẫn lời giải1/1 đạt; hồi quy sinh lại lời giải/chat AI3/3 đạt; frontend35 ca:34 đạt,1 ZIP timeout khi chạy chồng, chạy riêng ZIP1/1 đạt. Không tăng timeout hay bỏ assertion.
+- Kiểm định S1–S6 + OCR/nguồn ban đầu42 đạt/2 lỗi: chú thích raw LaTeX và header/footer LaTeX đã sửa; kiểm lại hai thay đổi bằng test trực tiếp đạt. Đợt chạy lại S1–S6 cuối10 lỗi render do Edge trả DOM/PDF rỗng; chạy render_assets từ mã nền b065ee5 cũng tái hiện AIError. Nhóm shuffle/lời giải cuối13 đạt/3 lỗi xuất cùng nguyên nhân (1 deselected). Chưa thể khẳng định PDF/DOCX toàn bộ đạt sau sửa cuối; cần chạy lại khi Edge CLI ổn định. Không sửa luồng xuất/giới hạn OCR chỉ để né lỗi môi trường.
+- Bộ E2E nguyên workshop phụ thuộc `.home-view-all-btn` và layout dual-solution riêng nhánh nguồn, không dùng nguyên bộ để ép thay giao diện đích; giữ bản tham khảo ngoài repo. Thay bằng test trình duyệt hướng dẫn phù hợp giao diện đích. Ruff check toàn backend và test mới đạt; node --check các JS thay đổi và diff --check đạt. Chưa full npm test/full pytest, chưa đo tải lớn hoặc gọi AI bằng tài liệu thật.
+
+
+
 
 ### Tối ưu liên tục sao chép và thao tác ảnh trong editor
 

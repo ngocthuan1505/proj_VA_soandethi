@@ -2114,3 +2114,24 @@ export function renderMatrixActionApprovalModalHTML(draft) {
   </div>
  </div>`;
 }
+
+export async function resolveAuthoritativeExamRevision(exam, c = null) {
+  if (Number.isInteger(exam?.revision) && exam.revision >= 1) return exam.revision;
+  const remoteState = await db.get('state', { requireRemote: true }).catch(() => null);
+  const remoteExam = remoteState?.exams?.find(ex => ex?.id === exam?.id);
+  if (Number.isInteger(remoteExam?.revision) && remoteExam.revision >= 1) {
+    throw Error('Đề đã có phiên bản mới trên máy chủ. Tải lại đề mới nhất rồi thử lại.');
+  }
+  if (typeof c?.persist === 'function') {
+    if (exam && typeof exam === 'object') exam.revision = 1;
+    await c.persist();
+    const confirmedState = await db.get('state', { requireRemote: true }).catch(() => null);
+    const confirmedExam = confirmedState?.exams?.find(ex => ex?.id === exam?.id);
+    if (Number.isInteger(confirmedExam?.revision) && confirmedExam.revision >= 1) {
+      if (exam && typeof exam === 'object') exam.revision = confirmedExam.revision;
+      return confirmedExam.revision;
+    }
+    return exam?.revision || 1;
+  }
+  throw Error('Đề hiện tại chưa có số phiên bản (revision). Lưu hoặc tải lại đề trước khi gửi yêu cầu AI.');
+}
