@@ -1852,6 +1852,13 @@ async function handleAction(a, n) {
     assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
     render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
   }
+  // Nút bot ở màn Ma trận: màn này không có khung trợ lý, nên mở bàn soạn kèm trợ lý.
+  if ((a === 'toggle-ai' || a === 'toggle-chat') && viewMode === 'teaching-tools') {
+    viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
+    assistantOpen = true; render();
+    $('.workspace')?.classList.remove('chat-hidden', 'focus-mode');
+    return;
+  }
   if (a === 'menu') { if (n.dataset.menu === 'insert') await handleStudioAction(a, n); else await handleMVPAction(a, n); return; }
   if (await handleHomeAction(a, n, mvpContext)) return;
   const stayHome = new Set(['close', 'close-top-modal', 'open-proactive-center', 'open-new-campaign', 'open-new-reminder', 'design-teaching-tools', 'open-gdpt-presets', 'teaching-matrix-new', 'teaching-matrix-open', 'library', 'library-tab', 'library-select-all', 'library-batch-duplicate', 'library-batch-export', 'library-batch-delete', 'library-batch-restore', 'library-batch-purge', 'delete-exam', 'confirm-delete-exam', 'restore-trashed-exam', 'purge-trashed-exam', 'duplicate-exam', 'clone-exam-target', 'question-bank', 'save-to-bank', 'save-all-to-bank', 'delete-bank-item', 'load-more-bank', 'reset-bank-filters', 'exam-analytics', 'design-command', 'design-execute', 'new', 'backup', 'backup-local', 'import-backup', 'confirm-backup', 'community-exams', 'community-clone', 'community-source', 'share', 'copy-share', 'revoke-share', 'connections', 'refresh-providers-health', 'test-single-provider', 'pick-ollama-model', 'print', 'print-exam', 'export', 'export-file', 'export-extended', 'export-tnmaker', 'export-pack', 'preview-variant', 'export-omr-student', 'export-omr-teacher', 'export-omr-pdf']);
