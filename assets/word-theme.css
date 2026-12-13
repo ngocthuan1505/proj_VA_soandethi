@@ -503,3 +503,31 @@ html body .tm-assistant-chip:hover { border-color: var(--brand); color: var(--br
 html[data-theme="dark"] body .tm-assistant-chip:hover { color: #9cc3ff; }
 html body .tm-assistant-more { min-height: 30px; padding: 0 10px; font-size: 12px; border: 1px solid var(--line, #d7dde6); border-radius: 8px; background: transparent; color: var(--brand); white-space: nowrap; }
 html body .tm-assistant-actions small { flex: 1; }
+
+/* Thanh định dạng hiện đủ lệnh như Word (từ 901px): xuống hàng khi thiếu chỗ, không giấu vào ⋮ */
+@media screen and (min-width: 901px) {
+  html body .editing-bar .editor-toolbar.toolbar-wrap { flex-wrap: wrap; overflow: visible; height: auto; min-height: 0; max-height: none; row-gap: 4px; align-content: center; }
+  html body .editing-bar .editor-toolbar.toolbar-wrap > .priority-more-btn { display: none; }
+  html body .editing-bar.has-toolbar-wrap { height: auto; min-height: 0; max-height: none; }
+}
+@media screen and (min-width: 901px) {
+  html body .workspace main.has-toolbar-wrap { grid-template-rows: auto 30px minmax(0, 1fr) 40px; }
+  html body .editing-bar .editor-toolbar.toolbar-wrap { height: auto !important; max-height: none !important; padding-block: 4px; }
+  html body .editing-bar.has-toolbar-wrap { height: auto !important; max-height: none !important; padding-block: 6px; }
+}
+@media screen and (min-width: 901px) {
+  /* Đa phương tiện chỉ còn biểu tượng như các nút khác (tên hiện khi rê chuột) */
+  html body .editing-bar .editor-toolbar.toolbar-wrap .media-tool { justify-content: center; overflow: hidden; }
+  html body .editing-bar .editor-toolbar.toolbar-wrap .media-tool > :not(.media-icon) { display: none !important; }
+  html body .editing-bar .editor-toolbar.toolbar-wrap .media-tool > .media-icon { transform: none; margin: 0; }
+}
+
+/* Màn Ma trận trên điện thoại: nút trợ lý chỉ còn biểu tượng để tên ma trận còn chỗ */
+@media (max-width: 900px) {
+  html body .tm-document-header .tm-document-name { flex: 1 1 auto; min-width: 96px; }
+  html body .tm-document-header .tm-document-name input { min-width: 0; width: 100%; }
+  html body .tm-document-header .ai-button { width: 40px; min-width: 40px; padding: 0; justify-content: center; }
+  html body .tm-document-header .ai-button > :not(svg:first-child) { display: none; }
+  html body .tm-document-header .tm-download-main { padding-inline: 10px; font-size: 0; gap: 0; }
+  html body .tm-document-header .tm-download-main svg { width: 20px; height: 20px; }
+}

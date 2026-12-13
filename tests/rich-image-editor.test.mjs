@@ -253,6 +253,8 @@ test('E2E Browser: 8 hướng (4 góc thu phóng, 4 cạnh che hình), ăng-ten 
     assert.equal(await imgNode.getAttribute('data-crop-bottom'), '0');
 
     // 3. KÉO 4 CẠNH TRÙNG HƯỚNG (e và s) -> Điều khiển che/cắt hình!
+    // Thanh định dạng có thể cao 2 hàng: cuộn tay nắm vào màn hình trước khi kéo.
+    await imgNode.locator('[data-ri-crop="e"]').scrollIntoViewIfNeeded();
     const edgeEBox = await imgNode.locator('[data-ri-crop="e"]').boundingBox();
     assert.ok(edgeEBox);
     await page.mouse.move(edgeEBox.x + edgeEBox.width / 2, edgeEBox.y + edgeEBox.height / 2);
@@ -262,6 +264,7 @@ test('E2E Browser: 8 hướng (4 góc thu phóng, 4 cạnh che hình), ăng-ten 
     const cropRight = Number(await imgNode.getAttribute('data-crop-right'));
     assert.ok(cropRight > 5, `Kéo cạnh phải vào trong phải che phần phải ảnh (cropRight=${cropRight})`);
 
+    await imgNode.locator('[data-ri-crop="s"]').scrollIntoViewIfNeeded();
     const edgeSBox = await imgNode.locator('[data-ri-crop="s"]').boundingBox();
     assert.ok(edgeSBox);
     await page.mouse.move(edgeSBox.x + edgeSBox.width / 2, edgeSBox.y + edgeSBox.height / 2);
@@ -272,6 +275,7 @@ test('E2E Browser: 8 hướng (4 góc thu phóng, 4 cạnh che hình), ăng-ten 
     assert.ok(cropBottom > 5, `Kéo cạnh dưới lên trên phải che phần dưới ảnh (cropBottom=${cropBottom})`);
 
     // 4. KÉO ĂNG-TEN XOAY KIỂU WORD trên đầu khung ảnh -> Xoay góc mượt!
+    await imgNode.locator('.rich-image-frame').evaluate(el => el.scrollIntoView({block: 'center'}));
     const frameBox = await imgNode.locator('.rich-image-frame').boundingBox();
     const rotBox = await imgNode.locator('[data-ri-rotate="1"]').boundingBox();
     assert.ok(frameBox && rotBox);

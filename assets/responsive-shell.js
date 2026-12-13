@@ -694,6 +694,14 @@ function relayoutToolbar(toolbar) {
   moreBtn.hidden = true;
   toolbar.classList.add('is-priority-active');
 
+  // Từ 901px: hiện đủ lệnh như Word, thanh tự xuống hàng (CSS .toolbar-wrap) thay vì giấu vào ⋮.
+  const wrapAll = (window.innerWidth || 0) > 900;
+  const setWrap = on => { toolbar.classList.toggle('toolbar-wrap', on); toolbar.parentElement?.classList.toggle('has-toolbar-wrap', on); toolbar.closest('main')?.classList.toggle('has-toolbar-wrap', on); };
+  setWrap(wrapAll);
+  // Tối đa 2 hàng; cột giữa quá hẹp (mở trợ lý) thì quay về giấu phần thừa vào ⋮.
+  if (wrapAll && toolbar.getBoundingClientRect().height <= 96) return;
+  setWrap(false);
+
   if (!isToolbarOverflowing(toolbar)) {
     return;
   }
