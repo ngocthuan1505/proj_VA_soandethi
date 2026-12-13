@@ -16,6 +16,7 @@
 - Hộp Tạo đề mới: ô Môn học thành danh sách chọn 15 môn GDPT + "Môn khác…" (mới hiện ô gõ); #new-subject vẫn là nơi đọc giá trị, ô môn nhanh đồng bộ với danh sách.
 - Bỏ nút "Lệnh nhanh Ctrl+K" ở thanh trên cùng mọi màn; bảng tìm nhanh vẫn mở bằng Ctrl+K hoặc nút kính lúp.
 - Tab Mẫu đề thi (cột Tài liệu): thêm 2 ô lọc Môn, Lớp ở đầu; thẻ không khớp và tiêu đề nhóm rỗng bị ẩn, báo khi không còn mẫu; lựa chọn giữ khi thanh bên vẽ lại (biến trong reference.js, chưa lưu qua phiên).
+- Ribbon: thêm nhóm Chia sẻ (nút Chia sẻ đề gọi data-action share sẵn có); luôn một hàng, thu nút ở 901–1440px, chỉ còn biểu tượng ở 901–1080px (có title/aria-label); giao diện tối dùng một màu cho biểu tượng và tên nhóm. Thanh trên cùng chỉ còn nút Ma trận (bỏ Mở rộng); Phân tích đề cạnh Ma trận trên ribbon.
 - Đã bấm thử trên Edge ẩn (chặn ghi dữ liệu) các nút ribbon: mở đúng hộp/bảng hoặc thêm câu, không có lỗi trang; riêng "Hình ảnh" mở hộp chọn tệp nên chưa xác nhận bằng máy. `tests/word-ribbon.test.mjs` 2/2 đạt.
 - `npm test` 666/667 đạt; ca lỗi duy nhất "Đợt 4 E2E" cũng lỗi trên `main` b00f733. Round 22 lỗi thật (điều hướng đè logo màn ma trận ở 768px) đã sửa; FINAL04, QA-R1, Round 2A+2B chỉ lỗi khi máy tải nặng, chạy riêng đạt.
 - Nút ribbon "Từ tài liệu" vẫn mở trợ lý: form tạo đề từ tài liệu cũ gọi `/api/ai/generate` chỉ có ở máy chủ Node, FastAPI chưa có; chưa nối.

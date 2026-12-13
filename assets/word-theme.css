@@ -428,3 +428,31 @@ html body .template-filter label { display: grid; gap: 3px; margin: 0; font-size
 html body .template-filter select { width: 100%; min-height: 34px; padding: 0 8px; font-size: 13px; }
 html body .template-list [hidden], html body .template-filter-empty[hidden] { display: none !important; }
 html body .template-filter-empty { margin: 8px 0; font-size: 13px; color: var(--ink-muted); }
+
+/* Ribbon luôn nằm gọn một hàng: màn vừa thu nút, không xuống dòng hay hiện thanh cuộn */
+@media screen and (min-width: 901px) {
+  html .word-ribbon { flex-wrap: nowrap; overflow: hidden; }
+}
+@media screen and (min-width: 901px) and (max-width: 1440px) {
+  html .word-ribbon-group { padding: 0 3px; }
+  html .word-ribbon-items { gap: 0; }
+  html .word-ribbon button { min-width: 0; padding-inline: 4px; font-size: 11px; }
+  html .word-ribbon svg { width: 18px; height: 18px; }
+}
+@media screen and (min-width: 901px) and (max-width: 1240px) {
+  html .word-ribbon button { padding-inline: 2px; font-size: 10.5px; letter-spacing: -0.01em; }
+  html .word-ribbon-name { font-size: 10px; }
+}
+@media screen and (min-width: 901px) and (max-width: 1080px) {
+  html .word-ribbon-name { display: none; }
+}
+/* Giao diện tối: tên nhóm và biểu tượng cùng một màu, nền thống nhất */
+html[data-theme="dark"] .word-ribbon { background: var(--bg-surface); border-color: var(--line); }
+html[data-theme="dark"] .word-ribbon svg { stroke: #9cc3ff; }
+html[data-theme="dark"] .word-ribbon button { color: var(--ink); }
+html[data-theme="dark"] .word-ribbon-name { color: var(--ink-faint); }
+@media screen and (min-width: 901px) and (max-width: 1080px) {
+  html .word-ribbon button { min-width: 36px; min-height: 40px; padding: 4px 6px; }
+  html .word-ribbon button > span { display: none; }
+  html .word-ribbon svg { width: 20px; height: 20px; }
+}

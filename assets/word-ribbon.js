@@ -20,6 +20,7 @@ const ICONS = {
   matrix: '<path d="M4 4h16v16H4zM4 9.5h16M4 15h16M9.5 4v16"/>',
   check: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6zM9 12l2 2 4-4"/>',
   chart: '<path d="M4 20h16M7 17v-6M12 17V6M17 17v-9"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
   history: '<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v5l3 2"/>',
 };
 
@@ -29,11 +30,12 @@ export const RIBBON_GROUPS = [
   ['Trang đề', [['metadata', 'heading', 'Đầu đề'], ['studio-layout', 'page', 'Khổ giấy'], ['page-break', 'break', 'Ngắt trang']]],
   ['Công cụ đề', [['open-variant-studio', 'shuffle', 'Trộn đề'], ['question-bank', 'bank', 'Ngân hàng câu'], ['matrix', 'matrix', 'Ma trận'], ['exam-analytics', 'chart', 'Phân tích đề'], ['export-omr-student', 'omr', 'Phiếu OMR']]],
   ['Xem lại', [['check-all', 'check', 'Kiểm phép tính'], ['history', 'history', 'Lịch sử'], ['studio-replace', 'find', 'Tìm & thay']]],
+  ['Chia sẻ', [['share', 'share', 'Chia sẻ đề']]],
 ];
 
 export function ribbonHTML() {
   return RIBBON_GROUPS.map(([name, items]) => `<div class="word-ribbon-group" role="group" aria-label="${name}"><div class="word-ribbon-items">${items
-    .map(([action, icon, label]) => `<button type="button" data-ribbon="${action}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${label}</span></button>`)
+    .map(([action, icon, label]) => `<button type="button" data-ribbon="${action}" title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${label}</span></button>`)
     .join('')}</div><span class="word-ribbon-name" aria-hidden="true">${name}</span></div>`).join('');
 }
 
