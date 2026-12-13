@@ -1,5 +1,15 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Citation đúng câu và tự gắn nguồn khi sinh — 13/12/2026
+
+- Định vị qua graph.json/GRAPH_REPORT.md tại0894937: validate_generation → generated_question_snapshot; questionCitationItems → citation-open-source → showSource/mountSourceReader. CLI query treo đã hủy, truy vấn JSON cục bộ theo symbol, đối chiếu mã thật.
+- Phát hiện: evidence có kiểm UUID/phiên bản/trang/nguyên văn nhưng chế độ không khóa nguồn vẫn cho thiếu evidence; snapshot chưa có source chính; trình đọc bỏ highlight khi dựng lại UI, cắt quote qua dataset320 ký tự; nhiều evidence bị so với source chính nên nguồn phụ bị đánh stale nhầm. Có đường tự lấy220 ký tự đầu trang làm quote hoặc khớp tiền tố gây highlight sai.
+- Đã sửa: có nguồn document_page thì mỗi câu phải có evidence hợp lệ (schema/agent/validator), snapshot tự gắn source chính từ evidence đầu và giữ toàn bộ evidence, không gán số trang PDF cho locator passage. Không tự đoán source từ tên file hoặc đoạn đầu. Prompt yêu cầu chọn câu căn cứ ngắn, không trích cả file. Nguồn chỉ là mục lục/YCCĐ vẫn không giả citation trang.
+- Khi mở citation: giữ nguyên quote đầy đủ; truyền đúng file/trang/quote kể cả dẫn chứng phụ; chỉ highlight khi resolver matched; không ghép tiền tố sai. Mark nằm trong nội dung trang, giữ KaTeX, chữ Unicode/khoảng trắng, ảnh/copy cũ; mở transcript OCR khi có citation để thấy đoạn đánh dấu, vẫn ghi chưa đối chiếu. Không thay dữ liệu OCR/SGK hay gọi dịch vụ AI thật.
+- Test:124 backend đạt/2 smoke skipped (AI questions, confirmation, Ollama/catalog, shared library); agent44/44 đạt;18 test frontend gồm Chrome hai nguồn/đúng trang/câu dài>320 ký tự và highlight công thức/XSS đạt. SGK cache/copy ảnh3/3 đạt,1000 sự kiện kéo vùng không drawImage; lint/node check/diff check đạt. Không full suite, không kiểm ngữ nghĩa AI với tài liệu thật: nguyên văn khớp đúng nguồn là điều kiện kỹ thuật, không chứng minh mọi dẫn chứng được AI chọn đều đủ để suy ra đáp án. Giáo viên vẫn xem trước/duyệt.
+
+
+
 ### Gộp chọn lọc workshop-v2 vào nhánh NotebookLM — 13/12/2026
 
 - Nhánh đích `codex/tich-hop-notebooklm-main`, nền `b065ee5`, nguồn `thuan/hop-nhat-workshop-v2` tại `9e5f122`. Dùng graph dựng từ b065ee5 để định vị, mã nguồn/Git quyết định; không merge cả nhánh, không cherry-pick, chưa push.

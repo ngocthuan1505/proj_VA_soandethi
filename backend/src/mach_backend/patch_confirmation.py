@@ -271,6 +271,14 @@ def generated_question_snapshot(question: GeneratedQuestion) -> ExamSnapshot:
         verificationStatus="unverified",
         approvalStatus="draft",
     )
+    if question.evidence:
+        citation = question.evidence[0]
+        data["source"] = {
+            "docId": str(citation.sourceId),
+            "version": citation.sourceVersion,
+            "quote": citation.quote,
+            **({"page": citation.locator.index} if citation.locator.kind == "page" else {}),
+        }
     return data
 
 
