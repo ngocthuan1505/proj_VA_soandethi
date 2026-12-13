@@ -215,6 +215,17 @@ const RichImage=Node.create({
  addNodeView(){
   return ({node,getPos,editor})=>{
    let curNode=node,lastSrc='',measuredW=0,measuredH=0;
+   let activeGesture=null,viewDestroyed=false;
+   const trackImageGesture=(move,end,pointerId)=>{
+    activeGesture?.();let frame=0,latest=null;
+    const flush=()=>{if(frame)cancelAnimationFrame(frame);frame=0;const event=latest;latest=null;if(event&&!viewDestroyed)move(event);};
+    const onMove=event=>{if(event.pointerId!==pointerId)return;latest={clientX:event.clientX,clientY:event.clientY,shiftKey:event.shiftKey};if(!frame)frame=requestAnimationFrame(flush);};
+    const cleanup=()=>{if(frame)cancelAnimationFrame(frame);frame=0;latest=null;window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',onEnd);window.removeEventListener('pointercancel',onCancel);if(activeGesture===cleanup)activeGesture=null;};
+    const finish=(event,cancelled)=>{if(event.pointerId!==pointerId)return;if(!cancelled)flush();cleanup();if(!viewDestroyed)end(cancelled);};
+    const onEnd=event=>finish(event,false),onCancel=event=>finish(event,true);
+    activeGesture=cleanup;window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onEnd);window.addEventListener('pointercancel',onCancel);
+   };
+
    const dom=document.createElement('figure');
    dom.contentEditable='false';
    dom.draggable=true;
@@ -477,7 +488,7 @@ const RichImage=Node.create({
    // 1. 4 CORNER HANDLES (nw/ne/sw/se) — Proportional Zoom/Scale ONLY (never crops!)
    for(const cornerEl of corners){
     cornerEl.addEventListener('pointerdown',ev=>{
-     if(!editor.isEditable||ev.button!==0)return;
+     if(!editor.isEditable||ev.button!==0||activeGesture)return;
      ev.preventDefault();
      ev.stopPropagation();
      selectSelf();
@@ -512,14 +523,12 @@ const RichImage=Node.create({
       const nextG=applyVisual({...curNode.attrs,width:latestW,natW,natH});
       badge.textContent=`${latestW} × ${nextG.frameH||Math.round(latestW/(nextG.aspect||1.5))} px`;
      };
-     const onEnd=()=>{
-      window.removeEventListener('pointermove',onMove);
-      window.removeEventListener('pointerup',onEnd);
-      window.removeEventListener('pointercancel',onEnd);
+     const onEnd=(cancelled=false)=>{
       dom.draggable=true;
       dom.classList.remove('is-resizing');
       badge.hidden=true;
-      const pos=typeof getPos==='function'?getPos():null;
+      if(cancelled){applyVisual(curNode.attrs);return;}
+     const pos=typeof getPos==='function'?getPos():null;
       if(Number.isInteger(pos)&&(latestW!==normalizeImageWidth(curNode.attrs.width)||!curNode.attrs.natW)){
        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos,undefined,{...curNode.attrs,width:latestW,natW,natH}));
        try{editor.commands.setNodeSelection(pos);}catch{}
@@ -528,16 +537,14 @@ const RichImage=Node.create({
        applyVisual(curNode.attrs);
       }
      };
-     window.addEventListener('pointermove',onMove);
-     window.addEventListener('pointerup',onEnd);
-     window.addEventListener('pointercancel',onEnd);
+     trackImageGesture(onMove,onEnd,ev.pointerId);
     });
    }
 
    // 2. 4 CARDINAL EDGE HANDLES (n/s/w/e) — Non-destructive Crop / Mask ONLY (scale locked!)
    for(const edgeEl of edges){
     edgeEl.addEventListener('pointerdown',ev=>{
-     if(!editor.isEditable||ev.button!==0)return;
+     if(!editor.isEditable||ev.button!==0||activeGesture)return;
      ev.preventDefault();
      ev.stopPropagation();
      selectSelf();
@@ -590,14 +597,12 @@ const RichImage=Node.create({
       const nextG=applyVisual({...curNode.attrs,...nextCrop,width:latestW,natW,natH});
       badge.textContent=`Che hình: ${latestW} × ${nextG.frameH||Math.round(latestW/(nextG.aspect||1.5))} px`;
      };
-     const onEnd=()=>{
-      window.removeEventListener('pointermove',onMove);
-      window.removeEventListener('pointerup',onEnd);
-      window.removeEventListener('pointercancel',onEnd);
+     const onEnd=(cancelled=false)=>{
       dom.draggable=true;
       dom.classList.remove('is-cropping');
       badge.hidden=true;
-      const pos=typeof getPos==='function'?getPos():null;
+      if(cancelled){applyVisual(curNode.attrs);return;}
+     const pos=typeof getPos==='function'?getPos():null;
       const changed=nextCrop.cropTop!==startCrop.cropTop||nextCrop.cropRight!==startCrop.cropRight||nextCrop.cropBottom!==startCrop.cropBottom||nextCrop.cropLeft!==startCrop.cropLeft||latestW!==normalizeImageWidth(curNode.attrs.width);
       if(Number.isInteger(pos)&&changed){
        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos,undefined,{...curNode.attrs,...nextCrop,width:latestW,natW,natH}));
@@ -607,9 +612,7 @@ const RichImage=Node.create({
        applyVisual(curNode.attrs);
       }
      };
-     window.addEventListener('pointermove',onMove);
-     window.addEventListener('pointerup',onEnd);
-     window.addEventListener('pointercancel',onEnd);
+     trackImageGesture(onMove,onEnd,ev.pointerId);
     });
    }
 
@@ -625,7 +628,7 @@ const RichImage=Node.create({
     focused=editor;saveCursor(editor);paintToolbar(editor);flush(editor);schedulePages();
    });
    rotateBtn.addEventListener('pointerdown',ev=>{
-    if(!editor.isEditable||ev.button!==0)return;
+    if(!editor.isEditable||ev.button!==0||activeGesture)return;
     ev.preventDefault();
     ev.stopPropagation();
     selectSelf();
@@ -659,13 +662,11 @@ const RichImage=Node.create({
      applyVisual({...curNode.attrs,width:concreteW,rotate:latestRot,natW,natH});
      badge.textContent=`Xoay: ${latestRot}°`;
     };
-    const onEnd=()=>{
-     window.removeEventListener('pointermove',onMove);
-     window.removeEventListener('pointerup',onEnd);
-     window.removeEventListener('pointercancel',onEnd);
+    const onEnd=(cancelled=false)=>{
      dom.draggable=true;
      dom.classList.remove('is-rotating');
      badge.hidden=true;
+     if(cancelled){applyVisual(curNode.attrs);return;}
      const pos=typeof getPos==='function'?getPos():null;
      if(moved&&Number.isInteger(pos)&&latestRot!==startRot){
       editor.view.dispatch(editor.state.tr.setNodeMarkup(pos,undefined,{...curNode.attrs,width:concreteW,rotate:latestRot,natW,natH}));
@@ -675,9 +676,7 @@ const RichImage=Node.create({
       applyVisual(curNode.attrs);
      }
     };
-    window.addEventListener('pointermove',onMove);
-    window.addEventListener('pointerup',onEnd);
-    window.addEventListener('pointercancel',onEnd);
+    trackImageGesture(onMove,onEnd,ev.pointerId);
    });
 
    paint(node);
@@ -700,6 +699,7 @@ const RichImage=Node.create({
      if(ev.type==='dragstart'||ev.type==='dragover'||ev.type==='drop')return false;
      return Boolean(ev.target?.closest?.('.rich-image-toolbar,.rich-image-corner,.rich-image-crop-edge,.rich-image-rotate-handle,.rich-image-caption'));
     },
+    destroy(){viewDestroyed=true;activeGesture?.();},
     ignoreMutation(){return true;},
    };
   };
