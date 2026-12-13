@@ -382,3 +382,31 @@ def test_generated_exam_requires_distinct_detailed_solution(generation, failure)
     with pytest.raises(AIError) as error:
         validate_generation(job, json.dumps(payload))
     assert error.value.code == "invalid_result"
+
+
+def test_selected_documents_require_citations_even_in_free_mode(generation):
+    from mach_backend.ai_questions import validate_generation
+
+    job, result = generation
+    job = job.model_copy(update={"requireEvidence": False})
+    result["questions"][0]["evidence"] = []
+    with pytest.raises(AIError) as error:
+        validate_generation(job, json.dumps(result))
+    assert error.value.code == "missing_evidence"
+
+
+def test_generated_question_automatically_attaches_exact_source(generation):
+    from mach_backend.ai_questions import validate_generation
+    from mach_backend.patch_confirmation import generated_question_snapshot
+
+    job, result = generation
+    proposal = validate_generation(job, json.dumps(result))
+    for question in proposal.questions:
+        saved = generated_question_snapshot(question)
+        assert saved["source"] == {
+            "docId": EVIDENCE["sourceId"],
+            "version": EVIDENCE["sourceVersion"],
+            "page": EVIDENCE["locator"]["index"],
+            "quote": EVIDENCE["quote"],
+        }
+        assert saved["evidence"][0]["quote"] == EVIDENCE["quote"]

@@ -1247,6 +1247,13 @@ def validate_generation(job: GenerateJob, raw: str) -> GenerateProposal:
             )
         for step in question.rubric:
             validate_ai_text(step.text)
+        if (
+            any(source.sourceKind == "document_page" for source in job.sources)
+            and not question.evidence
+        ):
+            raise AIError(
+                "missing_evidence", f"Câu {index}: chưa trích được câu trong tài liệu đã chọn."
+            )
         if job.strictTeacherOnly:
             if not question.evidence:
                 raise AIError(

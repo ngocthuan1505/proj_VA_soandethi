@@ -249,15 +249,6 @@ export function findCitationQuoteRange(content, quote) {
   const mapped = indexMap.mapRange(ciIdx, lowerNeedle.length, true);
   if (mapped) return mapped;
  }
- if (lowerNeedle.length > 24) {
-  for (const prefix of buildSafePrefixCandidates(lowerNeedle, 48)) {
-   const prefIdx = findClusterSafeIndex(indexMap.lowerText, prefix, indexMap.lowerClusterIds);
-   if (prefIdx >= 0) {
-    const mapped = indexMap.mapRange(prefIdx, prefix.length, true);
-    if (mapped) return preventMathSplitInRawRange(text, mapped);
-   }
-  }
- }
  return null;
 }
 

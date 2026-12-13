@@ -36,10 +36,7 @@ function buildFallbackQuote(doc,source){
  if(!hasPage&&(doc?.catalog||source?.catalog||source?.sourceOrigin==='lesson_catalog'||source?.catalogKind)){
   return source?.quote||source?.location||'';
  }
- const page=resolveSourcePageNumber(doc,source?.page);
- const pageText=doc?documentPages(doc).find(p=>Number(p.number)===page)?.text:'';
- const snippet=pageText||doc?.text||'';
- return source?.quote||snippet.slice(0,220)||source?.location||'';
+ return source?.quote||'';
 }
 
 export function compactRefTag(location){
@@ -273,6 +270,11 @@ function buildItemFromSource(e,q,docs,opts){
 export function citationItemFromEvidence(e,ev,{q=null,index=0,opts={}}={}){
  const docs=Array.isArray(e?.docs)?e.docs:[];
  const evOpts=buildPassageOptions(e,ev,docs,opts);
+ // source is the primary citation; other evidence can legitimately cite another page/file.
+ if(Array.isArray(q?.evidence)&&q.evidence.length>1&&q.evidence.some(item=>
+  String(item.sourceId||item.docId||'')===q.source?.docId&&
+  Number(item.locator?.index||item.locator?.page||item.page||1)===Number(q.source?.page||1)
+ ))delete evOpts.currentSource;
  const resolved=resolveCitationContext(ev,docs,evOpts);
  const doc=docs.find(d=>d.id===resolved.sourceId)||null;
  const resolvedLocKind=resolved.locator?.kind||'page';
@@ -495,8 +497,8 @@ export function enhanceOpenedSourceDialog(e,q,item,docRef=typeof document!=='und
  if(jumpBar)jumpBar.insertAdjacentHTML('afterend',metaHtml);
  else modalBody.insertAdjacentHTML('afterbegin',metaHtml);
 
- if(item.quote&&doc&&!modalBody.querySelector('#citation-jump-target')){
-  const pageObj=documentPages(doc).find(p=>Number(p.number)===Number(item.page))||documentPages(doc)[0];
+ if(item.resolutionStatus==='matched'&&item.quote&&doc&&!modalBody.querySelector('#citation-jump-target')){
+  const pageObj=documentPages(doc).find(p=>Number(p.number)===Number(item.page))||null;
   const pageText=String(pageObj?.text??doc.text??'');
   if(pageText){
    const highlighted=highlightCitationPassageHTML(pageText,item.quote);
@@ -623,7 +625,7 @@ export function handleCitationAction(action,node,context){
   proxy.dataset.id=qid;
   if(docId)proxy.dataset.doc=docId;
   if(page>=1)proxy.dataset.page=String(page);
-  if(quote)proxy.dataset.quote=quote;
+  proxy.dataset.quote=item ? (item.resolutionStatus==='matched' ? item.quote : '') : quote;
   Promise.resolve(context.act?.('source',proxy)).then(()=>{
    if(item)enhanceOpenedSourceDialog(context.exam?.(),q,item);
   });

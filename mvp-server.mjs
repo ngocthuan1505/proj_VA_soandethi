@@ -62,7 +62,7 @@ const server = http.createServer(async (req, res) => {
         const rel = p === '/' ? 'index.html' : p.slice(1);
         const allowed = [
             'index.html', 'bootstrap.js', 'app.js', 'assistant-sources.js',
-            'citation-context.js', 'exam-rooms.js', 'home.js', 'school-resources.js',
+            'citation-context.js', 'source-citation-view.js', 'exam-rooms.js', 'home.js', 'school-resources.js',
             'lesson-picker.js', 'server-ai.js', 'sketch-board.js', 'vip-tools.js',
             'voice-input.js', 'matrix-chat.js', 'matrix-chat.css', 'matrix-synthesis.js',
             'question-check.js', 'sharing.js', 'core.js', 'storage.js', 'style.css',
