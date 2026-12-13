@@ -1,5 +1,16 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Toàn bộ suite và đối chiếu nền citation — 13/12/2026
+
+- Nhánh đích tại33ce0f3 trước sửa. Tạo worktree detached sạch0894937 (trước cả hai commit citation), gắn vào chat, dùng cùng dependency/lockfile, không đổi nhánh hiện tại. npm.cmd không có trong PATH, chạy đúng lệnh Node của package.json. Frontend và backend chạy tuần tự để hạn chế tranh chấp Edge.
+- Full frontend:707 test,678 đạt/29 lỗi (934,68s). Full pytest:2259 ca,2197 đạt/57 lỗi/5 skipped,3 subtest đạt (511,65s); JUnit tính thêm subtest thành2262. check:team14/14 đạt; ruff check/format277 file/ty check src đạt. Đây là số trước sửa, không tuyên bố toàn suite xanh.
+- Nền chạy đúng29 tên frontend đỏ:3 đạt/27 lỗi (gồm lỗi cấp file UV64 do async sau test);26 ca đỏ cũ tái hiện. QA-R1 contrast đạt trên nền và chạy riêng bản hiện tại1/1 đạt (62,39s), phân loại chập chờn. Nền chạy riêng57 nodeid backend đỏ:57/57 vẫn đỏ; tập nodeid trùng hoàn toàn. Chủ yếu render_assets/PDF/HTTP502; còn hợp đồng Studio/OMR cũ. Không sửa các lỗi nền ngoài phạm vi.
+- Sửa đúng phần citation: sourceDialog add/removeEventListener được kiểm tra tồn tại, tránh TypeError trên dialog mock/không đầy đủ. Không sửa nhận dạng OCR. Test Wave9 cũ yêu cầu khớp tiền tố của đoạn có phần cuối đã đổi; cập nhật theo yêu cầu trích chính xác: phải từ chối đoạn sai, vẫn khớp đầy đủ nguyên văn và không xẻ công thức; không bớt assertion.
+- Sau sửa:22/22 test citation/nhiều nguồn/Chrome đạt;3/3 unit Wave9 đạt. UV64 phần OCR đạt, file vẫn lỗi async querySelectorAll sau test y hệt nền, giữ nguyên để báo trung thực. Không chạy lại toàn bộ frontend15 phút sau thay đổi nhỏ; đã đối chiếu mọi ca đỏ và chạy lại phần bị ảnh hưởng. Không tăng timeout hoặc bỏ assertion.
+- Báo cáo chi tiết BAO_CAO_TEST_CITATION.md và log/XML nằm ngoài repo trong workspace phiên chat; không commit log/script/helper. Backend, local_ocr_jobs/marker/shared_textbooks/shared_library_routes, local-ocr.js, catalog/chapter SGK, source-pdf-preview.js và editor.js không có diff lượt này. Chưa push.
+
+
+
 ### Tối ưu mở citation và nhiều nguồn — 13/12/2026
 
 - Graph dựng từ52809f6 định vị questionCitationItems/openCitationPopover/showSource/findCitationQuoteRange (68 cạnh liên quan), đối chiếu source hiện tại. Không thay backend/OCR/SGK/editor.

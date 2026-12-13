@@ -69,12 +69,14 @@ test('Wave 9 Unit (citation-context & citation-popover): NFC, buildNfcCollapsedI
   // Không khớp nửa cụm dấu NFD ("Ho" trong "Ho\u0300a")
   assert.equal(findCitationQuoteRange('Ho\u0300a bình', 'Ho'), null);
 
-  // Prefix fallback (> 48 ký tự) không được xẻ công thức $...$
+  // Không tô tiền tố của đoạn đã đổi nội dung; chỉ khớp toàn bộ câu nguyên văn.
   const mathPassage = 'Định lí Pythagore trong tam giác vuông khẳng định hệ thức $a^2 + b^2 = c^2$ đúng với mọi tam giác vuông.';
   const longDiffTailQuote = 'Định lí Pythagore trong tam giác vuông khẳng định hệ thức $a^2 + b^2 = c^2$ ở cuối đoạn này đã bị sửa khác hoàn toàn.';
-  const mathRange = findCitationQuoteRange(mathPassage, longDiffTailQuote);
-  assert.ok(mathRange, 'Phải khớp được tiền tố an toàn');
+  assert.equal(findCitationQuoteRange(mathPassage, longDiffTailQuote), null);
+  const mathRange = findCitationQuoteRange(mathPassage, mathPassage);
+  assert.ok(mathRange, 'Câu nguyên văn phải khớp đầy đủ');
   const markedSlice = mathPassage.slice(mathRange.start, mathRange.end);
+  assert.equal(markedSlice, mathPassage);
   const dollarCount = (markedSlice.match(/\$/g) || []).length;
   assert.equal(dollarCount % 2, 0, `Không được cắt lệch cặp $...$: "${markedSlice}"`);
 

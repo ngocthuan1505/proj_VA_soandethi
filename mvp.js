@@ -901,9 +901,9 @@ let sourceOpenSequence=0,sourceOpenCloseListener=null;
 async function showSource(docId, page = 1, qid = null, citationQuote = null) {
   const openSequence=++sourceOpenSequence;
   const sourceDialog=$('#dialog');
-  if(sourceOpenCloseListener)sourceDialog?.removeEventListener('close',sourceOpenCloseListener);
+  if(sourceOpenCloseListener)sourceDialog?.removeEventListener?.('close',sourceOpenCloseListener);
   sourceOpenCloseListener=()=>{sourceOpenSequence++;sourceOpenCloseListener=null;};
-  sourceDialog?.addEventListener('close',sourceOpenCloseListener,{once:true});
+  sourceDialog?.addEventListener?.('close',sourceOpenCloseListener,{once:true});
   const e = current(), q = (qid === '' ? null : c.qget(qid || c.getSelected())), d = e.docs.find(d => d.id === (docId || q?.source?.docId)); if (!d) { c.showSource(docId, q?.id); return; } activeSourceDoc = d.id; activeSourcePage = Number(page);
   if (d.textbookId) {
     const ownerId = e.id;
