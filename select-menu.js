@@ -120,6 +120,10 @@ document.addEventListener('scroll', event => { if (popup && !popup.contains(even
 
 // Mở khi chuột dừng trên các mục có mũi tên/menu, giữ nguyên focus của editor và có hiệu ứng mượt.
 let hoverTimer, leaveTimer, hoverTarget = null, hoverPanel = null;
+// Chỉ mở theo hover khi chuột thật sự di chuyển: hộp thoại/thanh lệnh hiện ra dưới con trỏ đứng yên
+// cũng phát pointerover, không được tự bung danh sách đè lên nút khác.
+let lastMoveTarget = null;
+document.addEventListener('pointermove', event => { if (event.pointerType === 'mouse') lastMoveTarget = event.target; }, { passive: true, capture: true });
 const menuTriggers = 'select,button[aria-haspopup="menu"],[data-action="menu"],[data-action="studio-media"],[data-action="studio-table"],[data-action="studio-question"],[data-action="effort-menu"],summary';
 
 function hoverTrigger(target) {
@@ -180,7 +184,7 @@ document.addEventListener('pointerover', event => {
   clearTimeout(hoverTimer);
   const delay = hoverPanel?.isConnected ? 45 : 90;
   hoverTimer = setTimeout(() => {
-    if (!node.isConnected || !node.matches(':hover')) return;
+    if (!node.isConnected || !node.matches(':hover') || !(lastMoveTarget && node.contains(lastMoveTarget))) return;
     if (hoverPanel?.contains(node)) {
       clearTimeout(leaveTimer);
       hoverTarget = null; hoverPanel = null;

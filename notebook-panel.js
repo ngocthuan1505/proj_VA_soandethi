@@ -1,4 +1,6 @@
 let sortMode = "recent";
+/** Cùng một cách đếm ở tab Nguồn và thanh trạng thái dưới tờ đề: tổng số nguồn, hoặc đang dùng/tổng khi đã chọn. */
+export const sourceCountText = (used, total) => used ? `${used}/${total}` : String(total);
 export const isSelectableSource = doc => Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
 import { commit as commitExam } from './core.js';
 import { createNoteEditor, noteContentFromText } from './note-editor.js';
@@ -13,7 +15,8 @@ import { referenceCompose, syncComposeSourceSummary } from './reference.js';
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Mặc định vào bàn soạn vẫn mở Mục lục; chỉ sang tab Nguồn khi giáo viên bấm tab hoặc "Chọn nguồn".
-let sourceTab = true, noteId = null, noteExam = null, noteEditor = null, noteSaveTimer = 0, pendingFocus = '', editingPagesDocId = null;
+// Vào bàn soạn mở Mục lục trước; tab Nguồn chỉ mở khi giáo viên bấm hoặc khi luồng chọn nguồn gọi openNotebookSourceTab.
+let sourceTab = false, noteId = null, noteExam = null, noteEditor = null, noteSaveTimer = 0, pendingFocus = '', editingPagesDocId = null;
 let menuController = null, stampController = null, chatObserver = null, flushActiveNote = null, syncActivePanel = null;
 
 const SUPPLEMENTARY_ORIGINS = new Set(['community', 'teacher_exam', 'matrix_template', 'yccd_index', 'note_export', 'web', 'youtube']);
@@ -497,8 +500,8 @@ export function mountNotebookPanel(c) {
 
   const toggle = document.createElement('button');
   toggle.type = 'button'; toggle.dataset.notebookTab = '';
-  toggle.innerHTML = `Nguồn <span class="notebook-tab-count" data-notebook-tab-count>${usedCount}</span>`;
-  toggle.setAttribute('aria-label', `Nguồn học liệu, đang dùng ${usedCount} nguồn`);
+  toggle.innerHTML = `Nguồn <span class="notebook-tab-count" data-notebook-tab-count>${sourceCountText(usedCount, docs.length)}</span>`;
+  toggle.setAttribute('aria-label', `Nguồn học liệu: ${docs.length} nguồn, đang dùng ${usedCount}`);
   tabs.append(toggle);
 
   const panel = document.createElement('section');
@@ -577,8 +580,8 @@ export function mountNotebookPanel(c) {
       if (choose) choose.hidden = Boolean(picked) || !currentDocs.length;
     }
     const tabCount = toggle.querySelector('[data-notebook-tab-count]');
-    if (tabCount) tabCount.textContent = String(picked);
-    toggle.setAttribute('aria-label', `Nguồn học liệu, đang dùng ${picked} nguồn`);
+    if (tabCount) tabCount.textContent = sourceCountText(picked, currentDocs.length);
+    toggle.setAttribute('aria-label', `Nguồn học liệu: ${currentDocs.length} nguồn, đang dùng ${picked}`);
     const snapshot = selectedSourceSnapshot(current);
     syncComposeSourceSummary(current);
     document.querySelectorAll('[data-notebook-chat-count], .notebook-chat-count, .notebook-chat-counter').forEach(counter => {

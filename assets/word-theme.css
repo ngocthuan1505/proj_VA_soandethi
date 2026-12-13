@@ -4,11 +4,15 @@
 @media (min-width: 901px) {
   /* Bàn soạn: hàng trên xanh (tên đề, thao tác), hàng dưới trắng (Tệp…Công cụ) */
   html.bo-cuc-ban-soan:not([data-theme="dark"]) header.top.document-header {
-    background: linear-gradient(var(--brand) 0 50px, var(--bg-surface) 50px);
+    background: linear-gradient(var(--brand) 0 48px, var(--bg-surface) 48px);
     align-items: flex-start;
-    padding-top: 8px;
+    padding-top: 6px;
+    padding-bottom: 2px;
+    min-height: 0;
   }
-  html.bo-cuc-ban-soan:not([data-theme="dark"]) header.top.document-header .mvp-document { row-gap: 9px; }
+  html.bo-cuc-ban-soan:not([data-theme="dark"]) header.top.document-header .mvp-document { row-gap: 5px; }
+  /* Gọn khung: hàng Tệp…Công cụ thấp như hàng trình đơn của Word, header giữ khoảng 76px */
+  html.bo-cuc-ban-soan body header.top.document-header .header-document-menu .menu-button { min-height: 26px; padding: 2px 10px; }
   html.bo-cuc-ban-soan:not([data-theme="dark"]) header.top.document-header .header-title {
     color: #ffffff;
     background: transparent;
@@ -77,12 +81,12 @@ html:not([data-theme="dark"]) header.top.home-top .mach-logo svg { color: var(--
     flex: none;
     gap: 0;
     overflow-x: auto;
-    padding: 4px 12px 2px;
+    padding: 3px 12px;
     background: var(--bg-surface);
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
   }
-  html .word-ribbon-group { display: flex; flex: none; flex-direction: column; justify-content: space-between; padding: 0 8px; }
+  html .word-ribbon-group { display: flex; flex: none; flex-direction: column; justify-content: center; padding: 0 8px; }
   html .word-ribbon-group + .word-ribbon-group { border-left: 1px solid var(--line); }
   html .word-ribbon-items { display: flex; gap: 2px; }
   html .word-ribbon button {
@@ -90,10 +94,10 @@ html:not([data-theme="dark"]) header.top.home-top .mach-logo svg { color: var(--
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     min-width: 58px;
-    min-height: 46px;
-    padding: 4px 6px;
+    min-height: 40px;
+    padding: 3px 6px;
     border: 1px solid transparent;
     border-radius: var(--radius-xs);
     background: transparent;
@@ -104,8 +108,10 @@ html:not([data-theme="dark"]) header.top.home-top .mach-logo svg { color: var(--
   }
   html .word-ribbon button:hover { background: var(--bg-hover); border-color: var(--brand-border); }
   html .word-ribbon button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-  html .word-ribbon svg { width: 20px; height: 20px; fill: none; stroke: var(--brand); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-  html .word-ribbon-name { text-align: center; font-size: 10.5px; color: var(--ink-faint); }
+  html .word-ribbon svg { width: 18px; height: 18px; fill: none; stroke: var(--brand); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  /* Gọn khung: bỏ dòng tên nhóm (chữ 10,5px, aria-hidden) để ribbon còn một hàng nút; nhóm vẫn có
+     vạch ngăn và aria-label cho trình đọc màn hình. */
+  html .word-ribbon-name { display: none; }
 }
 @media print { .word-ribbon { display: none !important; } }
 
@@ -284,8 +290,8 @@ html[data-theme="dark"] body .notebook-summary .notebook-choose-btn { background
 
 /* Bố cục thanh tiêu đề dùng chung cho cả giao diện tối (chỉ màu là khác) */
 @media (min-width: 901px) {
-  html.bo-cuc-ban-soan[data-theme="dark"] header.top.document-header { align-items: flex-start; padding-top: 8px; }
-  html.bo-cuc-ban-soan[data-theme="dark"] header.top.document-header .mvp-document { row-gap: 9px; }
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top.document-header { align-items: flex-start; padding-top: 6px; padding-bottom: 2px; min-height: 0; }
+  html.bo-cuc-ban-soan[data-theme="dark"] header.top.document-header .mvp-document { row-gap: 5px; }
   html.bo-cuc-ban-soan[data-theme="dark"] header.top.document-header .header-actions { align-self: flex-start; }
 }
 
@@ -579,4 +585,47 @@ html body .tm-assistant-actions small { flex: 1; }
 @media screen and (min-width: 901px) {
   html body .editing-bar .editor-toolbar.toolbar-wrap :is(.tool, .toolgroup button, .color-tools label) > svg { flex: 0 0 18px !important; }
   html body .editing-bar .editor-toolbar.toolbar-wrap select#doc-font { flex: 0 0 162px !important; }
+}
+
+/* Thanh điều hướng trên cùng giống hệt nhau ở mọi trang (Trang chủ, Soạn đề, Ma trận…):
+   cùng cao, cùng đệm, cùng cỡ chữ và cùng khoảng cách giữa các nút. Trước đây Trang chủ 32px/đệm 7px/cách 1px,
+   Soạn đề 34px/đệm 9px/cách 2px, lúc mới tải còn chữ 11,5px. */
+@media (min-width: 1101px) {
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail { gap: 2px; }
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail > button,
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail > details > summary {
+    flex-direction: row;
+    gap: 5px;
+    min-height: 34px;
+    height: 34px;
+    padding: 4px 9px;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail > .rail-icon-only { width: 34px; min-width: 34px; padding: 0; justify-content: center; margin-top: 0; }
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail svg { width: 17px; height: 17px; }
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail .rail-label { font-size: inherit; }
+  /* Nút ở Trang chủ có viền 1px; thêm viền trong suốt ở Soạn đề để hai bên rộng bằng nhau */
+  html body :is(header.top.document-header, header.tm-document-header) .design-rail > button { border: 1px solid transparent; }
+  /* Cùng lề phải và cùng khoảng từ thanh điều hướng tới cụm nút bên phải */
+  html body header.top:is(.document-header, .home-top) { column-gap: 5px; padding-right: 8px; }
+  html.bo-cuc-ban-soan body header.top.document-header { column-gap: 5px; padding-right: 8px; }
+  /* Dải màu trên cùng cao 48px ở mọi trang: Trang chủ/Ma trận cả header là 48px; Soạn đề 48px màu + hàng Tệp…Công cụ */
+  html body header.top.home-top { height: 48px; min-height: 48px; }
+  html body .tm-document-header { box-sizing: border-box; height: 48px; min-height: 48px; padding-block: 0; padding-right: 8px; }
+  /* Ở Soạn đề, điều hướng và cụm nút phải nằm trong ô cao 36px như logo, để cùng vị trí với Trang chủ */
+  html body header.top.document-header > :is(.design-rail, .header-actions) { height: 36px; align-items: center; align-self: flex-start; }
+  /* Tên đề dài không đẩy chip "Đã lưu" xuống hàng Tệp…Công cụ (header phải giữ 76px): chừa chỗ cho logo và chip */
+  html.bo-cuc-ban-soan body header.top.document-header .mvp-document > .header-title { max-width: min(546px, calc(100% - 170px)); }
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .header-actions { gap: 4px; }
+}
+@media (min-width: 1101px) and (max-width: 1320px) {
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail > button,
+  html body :is(header.top.document-header, header.top.home-top, header.tm-document-header) .design-rail > details > summary { padding: 4px 6px; }
+}
+
+/* Tên đề dài tự rút gọn để trạng thái Dự thảo/Bản duyệt ở cùng hàng, không đẩy xuống dòng riêng */
+@media screen and (min-width: 901px) {
+  html body header.top .mvp-document > .header-title { flex: 1 1 120px; width: auto; min-width: 80px; max-width: 460px; text-overflow: ellipsis; }
+  html body header.top .mvp-document > :is(.saved, .workflow-status-select) { flex: 0 0 auto; }
 }

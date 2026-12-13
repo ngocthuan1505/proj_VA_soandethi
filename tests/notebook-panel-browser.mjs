@@ -164,7 +164,7 @@ try {
     notebookHidden: Boolean(document.querySelector('.sidebar .notebook-sources')?.hidden),
     tabPressed: document.querySelector('[data-notebook-tab]')?.getAttribute('aria-pressed'),
   }));
-  assert.deepEqual(initialTabs, {outlineVisible: false, notebookHidden: false, tabPressed: 'true'}, 'Mặc định phải mở Nguồn');
+  assert.deepEqual(initialTabs, {outlineVisible: true, notebookHidden: true, tabPressed: 'false'}, 'Mặc định phải mở Mục lục');
 
   // Mở trợ lý -> kiểm 0 nguồn + giữ nguyên .quick-chip-btn + nút Chọn nguồn rõ ràng
   if (!(await page.locator('aside.assistant.open').count())) {

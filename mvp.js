@@ -327,10 +327,9 @@ async function loadProvidersHealth() {
 let workflowBound=false;
 function workflowStripHTML(e){
  const attached=(e.assistantSources||[]).filter(id=>e.docs.some(d=>d.id===id)).length;
- const srcCount=attached||e.docs.length;
  const qCount=e.questions.length,approved=e.questions.filter(isApproved).length;
  // Chân trang chỉ còn dòng tiến độ (chữ, không nút): các thao tác đã có ở cột trái, menu Xem và nút Xuất đề.
- return `<div class="workflow-strip workflow-status" role="status" aria-label="Tiến độ đề">${qCount?`<span class="wf-step wf-step-edit">Đã duyệt <small>${approved}/${qCount}</small></span>`:'<span class="wf-step wf-step-edit">Đề trống</span>'}<span class="wf-step${attached?' is-done':''}">Nguồn <small>${attached||srcCount}</small></span><span class="wf-step${e.matrixConfirmed?' is-done':''}">Ma trận <small>${e.matrixConfirmed?'✓':'chưa chốt'}</small></span></div>`;
+ return `<div class="workflow-strip workflow-status" role="status" aria-label="Tiến độ đề">${qCount?`<span class="wf-step wf-step-edit">Đã duyệt <small>${approved}/${qCount}</small></span>`:'<span class="wf-step wf-step-edit">Đề trống</span>'}<span class="wf-step${attached?' is-done':''}">Nguồn <small>${attached?`${attached}/${e.docs.length}`:e.docs.length}</small></span><span class="wf-step${e.matrixConfirmed?' is-done':''}">Ma trận <small>${e.matrixConfirmed?'✓':'chưa chốt'}</small></span></div>`;
 }
 function formatViPoints(points) {
   const num = Number(points);

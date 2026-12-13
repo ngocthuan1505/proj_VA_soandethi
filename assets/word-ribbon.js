@@ -1,6 +1,6 @@
 /* Thanh lệnh kiểu Word cho bàn soạn: nhóm các chức năng sẵn có, gọi qua data-action
    nên dùng chung bộ xử lý của app.js, không có nghiệp vụ riêng. Không lặp nút đã hiện sẵn:
-   công thức (thanh định dạng), xuất đề (thanh tiêu đề), trợ lý AI (nút nổi). */
+   công thức (thanh định dạng), xuất đề và Ngân hàng câu (thanh tiêu đề), trợ lý AI (nút nổi). */
 const ICONS = {
   generate: '<path d="M14 3H6v18h12V7zM14 3v4h4M12 10v7M8.5 13.5h7"/>',
   heading: '<path d="M4 5h16M7 9h10M4 14h16v6H4z"/>',
@@ -28,7 +28,7 @@ export const RIBBON_GROUPS = [
   ['Thêm câu hỏi', [['add-question', 'mcq', 'Trắc nghiệm'], ['add-essay', 'essay', 'Tự luận'], ['studio-question', 'types', 'Dạng khác'], ['generate', 'generate', 'Từ tài liệu']]],
   ['Chèn', [['subject-library', 'library', 'Mẫu theo môn'], ['insert-image', 'image', 'Hình ảnh'], ['geometry', 'figure', 'Hình vẽ'], ['studio-table', 'table', 'Bảng']]],
   ['Trang đề', [['metadata', 'heading', 'Đầu đề'], ['studio-layout', 'page', 'Khổ giấy'], ['page-break', 'break', 'Ngắt trang']]],
-  ['Công cụ đề', [['open-variant-studio', 'shuffle', 'Trộn đề'], ['question-bank', 'bank', 'Ngân hàng câu'], ['matrix', 'matrix', 'Ma trận'], ['exam-analytics', 'chart', 'Phân tích đề'], ['export-omr-student', 'omr', 'Phiếu OMR']]],
+  ['Công cụ đề', [['open-variant-studio', 'shuffle', 'Trộn đề'], ['matrix', 'matrix', 'Ma trận đề'], ['exam-analytics', 'chart', 'Phân tích đề'], ['export-omr-student', 'omr', 'Phiếu OMR']]],
   ['Xem lại', [['check-all', 'check', 'Kiểm phép tính'], ['history', 'history', 'Lịch sử'], ['studio-replace', 'find', 'Tìm & thay']]],
   ['Chia sẻ', [['share', 'share', 'Chia sẻ đề']]],
 ];
