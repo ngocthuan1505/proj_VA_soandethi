@@ -21,3 +21,11 @@ test('Trang nguồn giữ phân cấp tiêu đề, phương trình, bảng và b
  const html=sourcePageHTML(page);assert.ok(html.includes('<h3>'));assert.ok(html.includes('katex-display'));assert.ok(html.includes('<table>'));assert.equal((html.match(/<td>/g)||[]).length,4);
  const changed=sourcePageHTML({...page,text:'Bản giáo viên đã sửa'});assert.ok(!changed.includes('<table>'));assert.equal(changed,'Bản giáo viên đã sửa');
 });
+
+
+test('Hiển thị rõ sửa lỗi bản gốc, escape nội dung và bỏ ghi chú khi bố cục đã cũ',async()=>{
+ const {sourcePageHTML}=await import('../math-content.js');
+ const page={text:'Nội dung đã đối chiếu',blocks:[{type:'Text',text:'Nội dung đã đối chiếu'}],sourceCorrections:[{location:'Bài 5.15',original:'x+1',corrected:'y+1',reason:'<img src=x onerror=alert(1)>'}]};
+ const html=sourcePageHTML(page);assert.ok(html.includes('Đã sửa lỗi trong bản gốc'));assert.ok(html.includes('x+1 → y+1'));assert.ok(!html.includes('<img'));assert.ok(html.includes('&lt;img'));
+ assert.ok(!sourcePageHTML({...page,text:'Giáo viên đã sửa nội dung khác'}).includes('Đã sửa lỗi trong bản gốc'));
+});

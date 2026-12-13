@@ -1,5 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Trạng thái mới nhất: kiểm kết xuất toàn bộ PDF, lưu 26 trang đã đối chiếu
+
+- Đã kết xuất kiểm tính toàn vẹn đủ 29 PDF/7.914 trang bằng Poppler ở kích thước nhỏ: 0 lỗi, SHA nguồn giữ nguyên. Chỉ chứng minh trang mở được, không xác nhận chữ/công thức đúng.
+- Tổng 26 trang đã đối chiếu và xuất bản trong tập 1.066 OCR; còn 1.040 trang OCR chưa xác minh. Thêm sgk-cung-cap-12-25 PDF32/39/47/48/50 và Toán10 KNTT PDF3/25/30. Bản gốc/ảnh/OCR cũ/manifest/sao lưu ở .data, không commit.
+- PDF50 bài5.15 có lỗi x+1 ở tọa độ thứ hai ngay trong bản gốc: sửa y+1 với kiểm chứng vectơ, lưu sourceCorrections. Reader hiển thị ghi chú sửa bản gốc, chỉ khi reviewed DB thật và văn bản/bố cục khớp. Không mạo nhận giáo viên duyệt.
+- PDF27 sgk-cung-cap-12-25 còn hệ số 1 723 trong bản in bài Lorenz: giữ bản sửa ở needs_source_clarification, chưa xuất bản, không tự đổi thành1,723. sgk-cung-cap-10-07 PDF29 vẫn có dấu toán mờ. Toán10 PDF32 đã mở nhưng hình đáp án chưa được chuyển sang bố cục đọc mới, chưa xuất bản.
+- Quét dữ liệu hiện tại: 1.066 trang/1.835 công thức; 826 công thức trong26 trang đã xuất bản hợp lệ cú pháp. Còn2 trang lỗi KaTeX (hai trang chờ nêu trên). Số liệu này thay quét cũ1.108 công thức/24 trang lỗi; không chứng minh các trang không báo lỗi đúng nội dung.
+- 11 test backend +5 test source reader đạt, Ruff đạt; chưa full suite, chưa hoàn tất đối chiếu nội dung toàn bộ PDF. Không dịch vụ ngoài, chưa push. Bằng chứng chi tiết trong docs/reports/DOI_CHIEU_SGK_2026-12-13.md.
+
 ### 13/12/2026 — Mở rộng đối chiếu toàn bộ assets: 29 PDF/7.914 trang
 
 - Mục này thay tiến độ 12 trang bên dưới. Đã kiểm kê SHA/số trang 29 PDF; 27 có trong backend, 2 O’Reilly chưa có chỉ mục (609 trang). Không tự thêm sách hoặc ghi đè PDF.

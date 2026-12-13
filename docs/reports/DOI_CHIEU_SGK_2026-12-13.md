@@ -1,5 +1,13 @@
 # Đối chiếu SGK — công việc chưa hoàn tất
 
+## Cập nhật mới nhất — 26 trang đã lưu; nội dung toàn bộ PDF chưa hoàn tất
+
+- Kết xuất kỹ thuật đủ 29 PDF/7.914 trang:0 lỗi,0 PNG hỏng; ảnh64px chỉ dùng phát hiện lỗi mở trang, không dùng duyệt nội dung. Manifest assets-render-integrity.json giữ số trang/SHA/kết quả từng PDF.
+- Thêm8 trang đã đối chiếu: sgk-cung-cap-12-25 PDF32/39/47/48/50 và Toán10 KNTT PDF3/25/30. Tổng26 trang đã lưu; còn1.040/1.066 trang OCR chưa xác minh,7.888 trang trên toàn assets chưa đối chiếu trực quan. Không coi các bước kiểm kỹ thuật là duyệt nội dung.
+- Sửa công thức/định thức/vectơ/hệ tham số/dấu bất phương trình và chính tả; bài5.15 PDF50 bản in x+1 ở vị trí y+1 được đính chính có lý do đại số, giữ bản gốc và lịch sử sourceCorrections, hiển thị ghi chú trong reader. PDF27 bài Lorenz có hệ số1 723 trong bản gốc: bản nháp giữ nguyên số, chờ làm rõ, chưa xuất bản; không tự đổi sang1,723. PDF29 sgk-cung-cap-10-07 vẫn giữ chưa xác minh. Toán10 PDF32 cần chuyển đủ hình đáp án, chưa xuất bản.
+- Quét hiện tại:1.066 trang,1.835 công thức;826 công thức thuộc26 trang đã lưu hợp lệ. Còn2 trang lỗi cú pháp KaTeX ở hai trang chờ xác minh. current-math-validation.json là số liệu hiện tại, math-validation.json là nền cũ. Cú pháp hợp lệ không chứng minh đúng nghĩa toán.
+- 11 test backend +5 test source reader đạt; Ruff check/format đạt. Chưa full suite. Mọi tài liệu thật/bản sửa nằm tại máy, không dịch vụ ngoài, không push.
+
 ## Phạm vi mở rộng: toàn bộ PDF trong assets
 
 - Kiểm kê đủ 29 PDF/7.914 trang; pdfinfo mở được tất cả, không sửa PDF gốc. 27 PDF/7.305 trang có SHA khớp thư viện backend; 2 PDF O’Reilly (535 và 74 trang) chưa có chỉ mục. Chưa tự thêm chúng vào danh mục người dùng.
