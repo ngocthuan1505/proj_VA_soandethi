@@ -943,8 +943,8 @@ function remapMcqCheckValue(val, oldToNew, labelSet) {
       }
       return val;
     }
-    if (/[,;/+&]|\bvà\b/iu.test(trimmed)) {
-      const tokens = trimmed.split(/[\s,;/+&]+|\bvà\b/iu).filter(Boolean);
+    if (/[,;/+&]|(?<!\p{L})và(?!\p{L})/iu.test(trimmed)) {
+      const tokens = trimmed.split(/[\s,;/+&]+|(?<!\p{L})và(?!\p{L})/iu).filter(Boolean);
       const allLetters = tokens.length > 1 && tokens.every(tok => {
         if (!/^[A-Fa-f]$/.test(tok)) return false;
         const oldIdx = tok.toUpperCase().charCodeAt(0) - 65;

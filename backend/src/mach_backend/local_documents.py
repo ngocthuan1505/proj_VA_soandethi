@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import unicodedata
 import zipfile
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 from uuid import uuid4
@@ -3035,37 +3036,89 @@ def shuffle_variant_question(question, offset):
     return result
 
 
+def _is_check_integer(value):
+    return type(value) is int or (type(value) is float and value.is_integer())
+
+
+def _remap_check_answer(value, mapping, letters):
+    if _is_check_integer(value):
+        return mapping.get(value, value)
+    if isinstance(value, (list, tuple)):
+        moved = [_remap_check_answer(item, mapping, letters) for item in value]
+        if all(_is_check_integer(item) for item in moved):
+            return sorted(moved)
+        if all(isinstance(item, str) and re.fullmatch(r"[A-Fa-f]", item) for item in moved):
+            return sorted(moved, key=str.upper)
+        return moved
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if re.fullmatch(r"[0-9]+", text):
+        return str(mapping[int(text)]) if int(text) in mapping else value
+    match = re.fullmatch(r"([A-Fa-f])([.)]?)", text)
+    if match and (old := ord(match[1].upper()) - 65) in mapping:
+        letter = letters[mapping[old]]
+        return (letter.lower() if match[1].islower() else letter.upper()) + match[2]
+    if re.search(r"[,;/+&]|\bvà\b", text, re.I):
+        tokens = re.split(r"[\s,;/+&]+|\bvà\b", text, flags=re.I)
+        tokens = [token for token in tokens if token]
+        if len(tokens) > 1 and all(
+            re.fullmatch(r"[A-Fa-f]", token) and ord(token.upper()) - 65 in mapping
+            for token in tokens
+        ):
+            return ", ".join(sorted(letters[mapping[ord(token.upper()) - 65]] for token in tokens))
+    return value
+
+
 def remap_variant_comparison(result, order, letters):
     size = len(order)
     labels = {old: new for new, old in enumerate(order)}
-    positions = {letter.upper(): index for index, letter in enumerate(letters[:size])}
-    check = result.get("independentCheck")
-    if isinstance(check, dict):
-        check = dict(check)
-        independent = check.get("answer")
-        if type(independent) is int and independent in labels:
-            check["answer"] = labels[independent]
-        elif isinstance(independent, str) and independent.strip().upper() in positions:
-            check["answer"] = labels[positions[independent.strip().upper()]]
-        elif (
-            _norm_qtype(result.get("type")) == "truefalse"
-            and isinstance(independent, (list, tuple))
-            and len(independent) == size
-        ):
-            check["answer"] = [independent[old] for old in order]
+    raw_check = result.get("independentCheck")
+    if isinstance(raw_check, dict):
+        check = deepcopy(raw_check)
+        if _norm_qtype(result.get("type")) == "truefalse":
+            for key in ("answer", "correctAnswer"):
+                values = check.get(key)
+                if isinstance(values, (list, tuple)) and values:
+                    check[key] = [values[old] if old < len(values) else None for old in order]
+        else:
+            for key in ("answer", "answerIndex", "correctAnswer"):
+                if key in check:
+                    check[key] = _remap_check_answer(check[key], labels, letters)
         verdicts = check.get("optionVerdicts")
-        if isinstance(verdicts, (list, tuple)) and len(verdicts) <= size:
-            moved = [None] * size
-            for old, verdict in enumerate(verdicts):
+        if isinstance(verdicts, (list, tuple)) and verdicts:
+            moved = [None] * max(size, len(verdicts))
+            for index, verdict in enumerate(verdicts):
+                old = index
                 if isinstance(verdict, dict):
-                    verdict = dict(verdict)
                     for key in ("option", "label"):
-                        label = str(verdict.get(key, "")).strip().upper()
-                        if label in positions:
-                            old = positions[label]
-                            verdict[key] = letters[labels[old]]
-                moved[labels[old]] = verdict
+                        match = re.fullmatch(
+                            r"([A-Fa-f])([.)]?)", str(verdict.get(key, "")).strip()
+                        )
+                        if match and ord(match[1].upper()) - 65 in labels:
+                            old = ord(match[1].upper()) - 65
+                            break
+                    if old in labels:
+                        for key in ("option", "label"):
+                            match = re.fullmatch(
+                                r"([A-Fa-f])([.)]?)", str(verdict.get(key, "")).strip()
+                            )
+                            if match:
+                                letter = letters[labels[old]]
+                                verdict[key] = (
+                                    letter.lower() if match[1].islower() else letter.upper()
+                                ) + match[2]
+                moved[labels.get(old, index)] = verdict
             check["optionVerdicts"] = moved
+        elif isinstance(verdicts, dict):
+            moved, extras = {}, {}
+            for key, verdict in verdicts.items():
+                mapped = _remap_check_answer(str(key), labels, letters)
+                if mapped != key or re.fullmatch(r"[A-Fa-f][.)]?|[0-9]+", str(key).strip()):
+                    moved[mapped] = verdict
+                else:
+                    extras[key] = verdict
+            check["optionVerdicts"] = {**moved, **extras}
         result["independentCheck"] = check
     if any(old != new for old, new in labels.items()):
         pairs = ", ".join(f"{letters[old]}→{letters[new]}" for old, new in labels.items())

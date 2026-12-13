@@ -502,6 +502,16 @@ ConfirmSolutionBody = Annotated[
 ]
 
 
+def prune_scoped_receipts(db):
+    """Chỉ dọn biên nhận đã hoàn tất sau 30 ngày; không xóa đề xuất đang chờ."""
+    cutoff = int(time.time() * 1000) - 30 * 24 * 60 * 60 * 1000
+    db.execute(
+        "DELETE FROM kv WHERE key LIKE 'scoped-patch:%' AND updated < ? "
+        "AND json_type(value, '$.receipt') = 'object'",
+        (cutoff,),
+    )
+
+
 def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | None = None):
     key = "scoped-patch:" + str(proposal_id)
     with store.connect() as db:
@@ -560,6 +570,7 @@ def commit_questions(store, exam_id, proposal_id, reviewed: ReviewedSolution | N
         store.put("state", state, db=db)
         receipt = {"examId": str(exam_id), "revision": revision}
         store.put(key, {"examId": str(exam_id), "receipt": receipt}, db=db)
+        prune_scoped_receipts(db)
         return receipt
 
 
@@ -1292,11 +1303,7 @@ def install_scoped_patch(
                     },
                     db=db,
                 )
-                db.execute(
-                    "DELETE FROM kv WHERE key IN (SELECT key FROM kv "
-                    "WHERE key LIKE 'scoped-patch:%' "
-                    "ORDER BY rowid DESC LIMIT -1 OFFSET 50)"
-                )
+                prune_scoped_receipts(db)
         return {
             **draft.model_dump(mode="json"),
             "confirmationId": str(proposal_id) if proposal_id else None,
