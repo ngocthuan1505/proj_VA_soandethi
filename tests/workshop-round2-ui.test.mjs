@@ -369,7 +369,7 @@ test('E2E Chrome thật: kiểm chứng W2, W3, W4, W5 (.tex + nav + toggles), W
     assert.ok((await page.locator('.paper .q-more-actions').count()) >= 1);
     assert.deepEqual(
       await page.locator('#q-q-r2-1 .q-more-actions-menu button').evaluateAll(btns => btns.map(b => b.dataset.action)),
-      ['q-equivalent', 'q-change-level', 'q-generate-solution'],
+      ['q-equivalent', 'q-change-level', 'q-generate-solution', 'q-guided-solution'],
     );
     assert.equal(await page.locator('.paper .dual-solution-grid').count(), 2);
     assert.equal(await page.locator('.paper .solution-short-preview').count(), 0);

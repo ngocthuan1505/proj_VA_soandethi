@@ -36,6 +36,11 @@ test('Chrome: popover Chèn bảng 5x10 (1 × 1, Tùy chọn khác) và hộp th
     await page.locator('.editor-toolbar [data-action="studio-table"]').click();
     const picker = page.locator('.floating-panel.table-picker-panel');
     await picker.waitFor({state: 'visible'});
+    await page.locator('.paper-scroll').evaluate(async el=>{
+      el.scrollTop=el.scrollTop ? 0 : 1;
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    assert.equal(await picker.isVisible(),true,'Cuộn bản giấy không được đóng popover neo vào thanh công cụ cố định');
 
     assert.equal(await picker.locator('.table-grid button[data-action="studio-table-size"]').count(), 50);
     assert.equal(await picker.locator('.table-grid .hover-cell').count(), 1);

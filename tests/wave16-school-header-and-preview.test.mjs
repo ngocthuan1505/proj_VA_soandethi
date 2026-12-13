@@ -177,6 +177,8 @@ test('Wave 16 Chrome E2E: đầu đề 2 cột WYSIWYG, hồ sơ trường mặc
 
     // Bấm Xem trước A4 Học sinh trong hộp thoại -> dựng iframe A4 và 0% rò đáp án
     await page.locator('#dialog [data-action="preview-export-a4"][data-teacher="false"]').click();
+    await page.waitForFunction(()=>document.querySelector('#export-a4-preview-box iframe')||document.querySelector('#export-a4-preview-box [role="alert"]'));
+    assert.equal(await page.locator('#export-a4-preview-box [role="alert"]').count(),0, 'Xem trước A4: '+await page.locator('#export-a4-preview-box').textContent());
     await page.locator('#export-a4-preview-box iframe.export-a4-preview-frame').waitFor({state: 'visible'});
     const studentPreviewSrc = await page.locator('#export-a4-preview-box iframe.export-a4-preview-frame').getAttribute('srcdoc');
     assert.ok(studentPreviewSrc && studentPreviewSrc.includes('TRƯỜNG THPT NGUYỄN THƯỢNG HIỀN'));

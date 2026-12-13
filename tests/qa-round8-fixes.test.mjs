@@ -156,7 +156,7 @@ test('Round 8 Chrome + FastAPI: NFD diffText không tách dấu, xóa trắng ti
     await page.waitForFunction(() => Boolean(document.activeElement?.closest?.('#q-r8-q1 [data-rich-field="explanation"] .tiptap')));
     await q1Area.locator('[data-action="close-solution-edit"]').click();
 
-    // 4. Upload ảnh scan khi không có AI key -> hiện [data-ocr-offline-hint] & [data-action="save-source-original"].primary
+    // 4. Ảnh scan tự đọc, vẫn giữ bản gốc và chờ giáo viên đối chiếu; không hiện hộp OCR thủ công.
     await page.locator('.menubar [data-menu="file"]').click();
     await page.locator('.floating-panel [data-action="import-doc"]').click();
     await page.locator('#mvp-file').waitFor({state: 'visible'});
@@ -169,15 +169,18 @@ test('Round 8 Chrome + FastAPI: NFD diffText không tách dấu, xóa trắng ti
       mimeType: 'image/png',
       buffer: pngBytes,
     });
-    await page.locator('#source-ocr-form').waitFor({state: 'visible'});
-    const ocrAudit = await page.evaluate(() => ({
-      hintText: document.querySelector('#source-ocr-form [data-ocr-offline-hint]')?.textContent?.trim() || '',
-      saveOrigPrimary: Boolean(document.querySelector('#source-ocr-form [data-action="save-source-original"].primary')),
-      geminiPrimary: Boolean(document.querySelector('#source-ocr-form button[type="submit"].primary')),
-    }));
-    assert.ok(ocrAudit.hintText.includes('Lưu bản gốc và nhập chữ'), `Thiếu [data-ocr-offline-hint]: ${ocrAudit.hintText}`);
-    assert.equal(ocrAudit.saveOrigPrimary, true, 'Nút Lưu bản gốc phải có class primary khi chưa nối AI');
-    assert.equal(ocrAudit.geminiPrimary, false, 'Nút Đọc bằng Gemini không được mang class primary khi chưa nối AI');
+    await page.locator('[data-notebook-tab]').first().click();
+    await page.locator('.notebook-source-open').filter({hasText:'scan-r8.png'}).click();
+    await page.locator('.source-reader-original').waitFor({state:'visible'});
+    assert.equal(await page.locator('#source-ocr-form,[data-action="source-extract"],[data-action="local-ocr-source"]').count(),0);
+    const uploaded = await page.evaluate(async()=>{
+      const state=(await(await fetch('/api/kv?key=state')).json()).value;
+      return state.exams.find(e=>e.id===state.current).docs.find(d=>d.name==='scan-r8.png');
+    });
+    assert.ok(uploaded.fileId);
+    assert.ok(uploaded.autoRead);
+    assert.equal(uploaded.needsReview,true);
+    assert.ok(!uploaded.pages.some(p=>p.teacherReviewed));
 
     assert.deepEqual(pageErrors, []);
   } finally {

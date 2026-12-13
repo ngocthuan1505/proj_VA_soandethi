@@ -600,15 +600,10 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
     await page.locator('[data-action="source"][data-doc="doc-sgk-slice"]').waitFor({state: 'visible'});
     await page.locator('#q-q-w8-1').click();
     await page.locator('[data-action="source"][data-doc="doc-sgk-slice"]').click();
-    await page.locator('.source-jump-bar[data-source-active-page="15"]').waitFor({state: 'visible'});
-    const sgkActivePage = await page.locator('.source-jump-bar').getAttribute('data-source-active-page');
-    assert.equal(sgkActivePage, '15', 'SGK cắt trang phải mở đúng trang đầu thực tế 15');
-
-    await page.locator('#dialog [data-open-pdf-preview="doc-sgk-slice"]').click();
-    await page.locator('#dialog [data-pdf-back]').waitFor({state: 'visible'});
-    assert.equal((await page.locator('#dialog [data-pdf-back]').textContent()).trim(), '← Quay lại nguồn');
-    await page.locator('#dialog [data-pdf-back]').click();
-    await page.locator('.source-jump-bar[data-source-active-page="15"]').waitFor({state: 'visible'});
+    await page.waitForFunction(()=>document.querySelector('#source-page')?.value==='15');
+    assert.equal(await page.locator('#source-page').inputValue(), '15', 'SGK cắt trang phải mở đúng trang đầu thực tế 15');
+    assert.match(await page.locator('.source-reader-original').getAttribute('src'), /#page=15$/);
+    assert.equal(await page.locator('#source-text-form').count(),0);
     await page.keyboard.press('Escape');
     await page.locator('#dialog').waitFor({state: 'hidden'});
 
@@ -623,7 +618,7 @@ test('Wave 8 Chrome + FastAPI E2E: ghi chú tự lưu/flush, SGK cắt trang & b
       document.body.append(btn);
       btn.click();
     });
-    await page.locator('.source-jump-bar[data-source-active-page="1"]').waitFor({state: 'visible'});
+    await page.waitForFunction(()=>document.querySelector('#source-page')?.value==='1');
     await page.keyboard.press('Escape');
     await page.locator('#dialog').waitFor({state: 'hidden'});
 
