@@ -374,3 +374,52 @@ def test_reviewed_solution_rejects_unclosed_math_without_mutating_exam(tmp_path)
         )
         assert response.json()["code"] == "invalid_math"
         assert client.app.state.store.get("state")["value"] == original
+
+
+def test_pending_solution_and_receipt_survive_more_than_fifty_new_proposals(tmp_path):
+    async def call(_purpose, _payload):
+        return {
+            "content": json.dumps(
+                {"explanation": "Cộng hai số.", "solutionSteps": ["Tính tổng.", "Kết luận bằng 5."]}
+            )
+        }
+
+    client, body, _ = setup_client(tmp_path, call)
+    with client:
+
+        def propose():
+            response = client.post("/api/assistant/solution", json=body)
+            assert response.status_code == 200, response.text
+            return response.json()["confirmationId"]
+
+        first = propose()
+        for _ in range(52):
+            propose()
+        url = f"/api/exams/{body['examId']}/edits/{first}/confirm"
+        saved = client.post(url)
+        assert saved.status_code == 200, saved.text
+        body.update(baseRevision=2, questionVersion=2)
+        for _ in range(52):
+            propose()
+        assert client.post(url).json() == saved.json()
+
+
+def test_proposal_cleanup_only_removes_expired_receipts(tmp_path):
+    from mach_backend.poc_scoped_patch import prune_scoped_receipts
+    from mach_backend.workspace_store import WorkspaceStore
+
+    store = WorkspaceStore(tmp_path)
+    for key, value in [
+        ("pending", {"updates": {"q": {}}}),
+        ("old", {"receipt": {"revision": 1}}),
+        ("recent", {"receipt": {"revision": 2}}),
+    ]:
+        store.put("scoped-patch:" + key, value)
+    with store.connect() as db:
+        db.execute(
+            "UPDATE kv SET updated=0 WHERE key IN ('scoped-patch:pending','scoped-patch:old')"
+        )
+        prune_scoped_receipts(db)
+    assert store.get("scoped-patch:pending")["value"] is not None
+    assert store.get("scoped-patch:old")["value"] is None
+    assert store.get("scoped-patch:recent")["value"]["receipt"]["revision"] == 2

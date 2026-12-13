@@ -33,7 +33,11 @@ from mach_backend.matrix_agent import sha256_json
 from mach_backend.matrix_sources import _allowed_matrix_doc_pages
 from mach_backend.poc_matrix import RunLog
 from mach_backend.poc_policy import CallBudget
-from mach_backend.poc_scoped_patch import _build_default_patch_router, wait_for_disconnect
+from mach_backend.poc_scoped_patch import (
+    _build_default_patch_router,
+    prune_scoped_receipts,
+    wait_for_disconnect,
+)
 from mach_backend.source_policy import collect_status_map, require_citable_source
 
 
@@ -408,10 +412,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         },
                         db=db,
                     )
-                    db.execute(
-                        "DELETE FROM kv WHERE key IN (SELECT key FROM kv "
-                        "WHERE key LIKE 'scoped-patch:%' ORDER BY rowid DESC LIMIT -1 OFFSET 50)"
-                    )
+                    prune_scoped_receipts(db)
                 log.write("result.json", result.model_dump())
                 log.emit("run_end", status="complete", saved=False)
                 notify("ready", "Lời giải đã sẵn sàng để thầy cô xem và duyệt.")

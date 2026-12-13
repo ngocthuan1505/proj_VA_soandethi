@@ -1,5 +1,17 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Sửa workshop theo ưu tiên1→2→3→5 — 13/12/2026
+
+- Nền f4af1bf, graph/GRAPH_REPORT cùng commit: remap_variant_comparison→shuffle, openGuidedSolutionModal→confirm/reload, commit_questions và solution_generation→scoped-patch. Test nền trước sửa:14 đạt/4 lỗi xuất PDF/DOCX trong shuffle/solution/variant. Không đổi OCR, thư viện SGK, source-pdf-preview/editor hay dependency. Chưa push.
+- Ưu tiên1: Python ánh xạ answer/answerIndex/correctAnswer, mảng nhiều đáp án, ký hiệu chữ có dấu câu, numeric string/float nguyên, optionVerdicts dạng list/dict; giữ bool của Đúng–Sai và không mutate nguồn. Test thực thi JavaScript làm đối chiếu cho7 dạng dữ liệu trên cùng hoán vị, trước sửa sai answerIndex/correctAnswer, sau sửa đạt. Sửa regex JS nhận đúng từ tiếng Việt “và” trong danh sách đáp án.
+- Ưu tiên2: xác nhận server thành công nhưng reload lỗi thì giữ modal/bản nháp, hiện đã lưu nhưng chưa tải được, khóa sửa/duyệt lại; retry chỉ tải lại, không POST confirm nữa. Chặn Hủy khi đang duyệt/đã lưu. Không nuốt lỗi reload để báo thành công giả. Test Chrome lỗi reload đầu→retry đạt, chỉ1 POST confirm; trước sửa không có cảnh báo và đóng modal.
+- Ưu tiên3: bỏ FIFO50 trên cả sinh lời giải và scoped patch. Đề xuất chờ được giữ đến khi duyệt/hủy, không tự xóa theo số lượng; chỉ dọn receipt hoàn tất cũ hơn30 ngày. Test105 đề xuất giữ bản đầu/receipt replay; dọn receipt cũ không xóa pending cũ hoặc receipt mới. Pending chưa xử lý có thể tích lũy trong SQLite; đây là dữ liệu người dùng, không tự đẩy ra khỏi kho để đạt giới hạn cache.
+- Ưu tiên5: draft nhập lưu ngay, preview gộp1 requestAnimationFrame; chỉ render phần đổi, bỏ render lại phần kia; giới hạn render nội dung quá12.000 ký tự/bước hoặc quá12 bước bằng thông báo, không cắt bản nhập. Hủy frame khi đóng/đổi root. Chrome100 sự kiện input:0 thay DOM đồng bộ,1 lần cập nhật giải thích,0 lần cập nhật bước; ký tự cuối giữ khi đóng/mở lại. Trước sửa100 lần thay DOM đồng bộ.
+- Hồi quy sau sửa:119 backend đạt/4 lỗi/2 skip.4 nodeid lỗi khớp hoàn toàn log nền f4af1bf, cùng HTTP502/empty_render_result; không tăng timeout hay bỏ assertion.16 frontend đạt/2 lỗi xuất ZIP HTTP502 giống lỗi full suite trước đã đối chiếu nền. Hai Chrome guided đạt, gồm retry reload và batching/close; parity/retention test mới đạt. Ruff check toàn backend và ty check src đạt, format5 file Python và node --check/diff --check đạt. Chốt lại13 test backend trọng tâm đạt (1 ca xuất dài deselected, vẫn giữ trong hồi quy119/4 ở trên),2 Chrome guided đạt; assertion parity có đáp án mong đợi cụ thể. Chưa chạy lại full suite2.259/707 ca ở lượt này.
+- Log ngoài repo: workshop-fixes-baseline.log, workshop-fixes-after.log/xml, workshop-fixes-ui.log, guided-reload-before/after.log, guided-render-before/after.log, proposal-retention-before/after.log. Test lỗi mới được tái hiện trên mã trước bước sửa; không commit log/script helper.
+
+
+
 ### Toàn bộ suite và đối chiếu nền citation — 13/12/2026
 
 - Nhánh đích tại33ce0f3 trước sửa. Tạo worktree detached sạch0894937 (trước cả hai commit citation), gắn vào chat, dùng cùng dependency/lockfile, không đổi nhánh hiện tại. npm.cmd không có trong PATH, chạy đúng lệnh Node của package.json. Frontend và backend chạy tuần tự để hạn chế tranh chấp Edge.
