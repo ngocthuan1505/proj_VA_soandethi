@@ -1,5 +1,12 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 13/12/2026 — Trạng thái mới nhất: đối chiếu và lưu 12/1.066 trang
+
+- Thay thế tiến độ đối chiếu cũ bên dưới: đã mở ảnh gốc tại máy theo phép người dùng, sửa và xuất bản 12 trang vào cache/chỉ mục backend. Còn 1.054 trang chưa đối chiếu; không công bố hoàn thành toàn sách.
+- Toán 11 KNTT PDF 9/32/48/51/113/118/121, Toán 10 KNTT PDF 64, Toán 12 KNTT PDF 13/20/25/40. Sửa chính tả/công thức/hướng giới hạn/bảng; giữ PDF, OCR cũ, SHA và sao lưu SQLite. Dữ liệu thật chỉ trong .data, không commit.
+- read_pages giữ cấu trúc trang đã xác minh khi cột reviewed trong DB là thật và văn bản khớp bản chuẩn; không dùng cờ tự khai trong payload. Không mạo nhận giáo viên duyệt: teacherReviewed=false, reviewedBy=assistant-local-source-comparison.
+- 11 test backend + 4 test định dạng nguồn đạt; Ruff đạt. 389 công thức trong 12 bản sửa hợp lệ cú pháp. Chưa full suite; chưa rà toàn bộ nội dung; chưa push. Chi tiết và việc tiếp theo: docs/reports/DOI_CHIEU_SGK_2026-12-13.md.
+
 ### 13/12/2026 — Format nguồn và bắt đầu đối chiếu 1.066 trang (chưa xong)
 
 - Hoàn tất sourcePageHTML theo cấu trúc OCR thật: heading, paragraph, equation, table/caption; tránh dùng block cũ sau chỉnh văn bản. 7 test định dạng/OCR/cache SGK đạt; đã render bản sửa trang 9, không lỗi KaTeX.
