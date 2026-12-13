@@ -2159,14 +2159,16 @@ function populateQuestionBankFilterOptions(e) {
     subjectSel.innerHTML = `<option value="">Tất cả môn</option>${subjects.map((s) => `<option value="${esc(s)}" ${bankFilters.subject === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}`;
   }
   if (gradeSel) {
+    // Luôn đủ Lớp 1–12; thêm giá trị khác nếu dữ liệu có.
     const grades = [
       ...new Set([
+        ...Array.from({length: 12}, (_, i) => String(i + 1)),
         ...(facetGrades.length ? facetGrades : []),
         ...(bankFilters.grade ? [bankFilters.grade] : []),
         ...(!facetGrades.length && e?.grade ? [String(e.grade)] : []),
         ...(!facetGrades.length ? bankCache.map((it) => String(it.grade ?? it.question?.grade ?? '').trim()) : []),
       ].filter(Boolean)),
-    ].sort((a, b) => Number(a) - Number(b));
+    ].sort((a, b) => (Number(a) || 99) - (Number(b) || 99));
     gradeSel.innerHTML = `<option value="">Tất cả lớp</option>${grades.map((g) => `<option value="${esc(g)}" ${bankFilters.grade === g ? 'selected' : ''}>Lớp ${esc(g)}</option>`).join('')}`;
   }
   if (topicSel) {
