@@ -23,7 +23,7 @@ from mach_backend.ai_contract import AIError, normalize_question_type
 from mach_backend.ai_questions import short_answer_options
 from mach_backend.exam_analytics import exam_choice_groups
 from mach_backend.exam_spec_export import redact_exam_for_student
-from mach_backend.export_assets import chrome_render_slot
+from mach_backend.export_assets import chrome_render_slot, headless_browser_args
 from mach_backend.local_documents import chrome_path, exam_variant
 
 OMR_CSS = """
@@ -905,8 +905,7 @@ def _render_html_to_pdf(html_content: str, target_pdf: Path) -> None:
         source = Path(temp) / "omr.html"
         source.write_text(html_content, encoding="utf-8")
         base_args = [
-            chrome,
-            "--headless",
+            *headless_browser_args(chrome),
             "--disable-gpu",
             "--allow-file-access-from-files",
             "--host-resolver-rules=MAP * ~NOTFOUND",

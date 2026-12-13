@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 from collections import OrderedDict
@@ -35,6 +36,14 @@ def normalize_latex_for_katex(latex: str) -> str:
     if _KATEX_EQUATION_TAG_RE.search(text):
         text = _KATEX_EQUATION_TAG_RE.sub("", text).strip()
     return text
+
+
+def headless_browser_args(chrome: str) -> list[str]:
+    """Giữ stdout và tiến trình xuất khi Edge Windows có lớp tương thích khởi chạy lại."""
+    args = [chrome, "--headless"]
+    if sys.platform == "win32" and Path(chrome).name.lower() == "msedge.exe":
+        args.append("--edge-skip-compat-layer-relaunch")
+    return args
 
 
 def chrome_render_slot() -> threading.BoundedSemaphore:
@@ -208,9 +217,14 @@ def render_assets(math, figures, chrome):
                 source.as_uri(),
             ]
             args = (
-                [chrome, "--headless", "--no-sandbox", "--disable-dev-shm-usage", *tail_args]
+                [
+                    *headless_browser_args(chrome),
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    *tail_args,
+                ]
                 if use_no_sandbox
-                else [chrome, "--headless", *tail_args]
+                else [*headless_browser_args(chrome), *tail_args]
             )
             with _CHROME_RENDER_SEMAPHORE:
                 return subprocess.run(
