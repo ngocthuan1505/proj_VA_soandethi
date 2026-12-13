@@ -29,3 +29,14 @@ test('thẻ công cụ, hướng dẫn trang chủ và nút Hướng dẫn gọi
   assert.ok(home.includes("action === 'open-guide'"));
   assert.ok(handlers.includes('data-action=\\"open-guide\\"') || handlers.includes('data-action="open-guide"'));
 });
+
+test('"Từ tài liệu" trên máy chủ Python mở form chọn nguồn, không chuyển sang Trợ lý AI', () => {
+  const mvp = readFileSync(new URL('../mvp.js', import.meta.url), 'utf8');
+  const workbench = readFileSync(new URL('../workbench.js', import.meta.url), 'utf8');
+  const studio = readFileSync(new URL('../studio-panel.js', import.meta.url), 'utf8');
+  assert.ok(mvp.includes("case 'generate': if (status?.localPoC) showGenerateLocal();"));
+  assert.ok(mvp.includes("case 'generate-local-form': await generateLocalSubmit(f);"));
+  assert.ok(workbench.includes("case 'generate':if(accountInfo?.localPoC)return false;"));
+  assert.ok(studio.includes('export async function createDraftQuizFromSources'));
+  assert.ok(!mvp.slice(mvp.indexOf('async function generateLocalSubmit'), mvp.indexOf('function showGenerate()')).includes('/api/ai/generate'), 'không gọi đường chỉ có ở máy chủ Node');
+});

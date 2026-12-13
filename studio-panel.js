@@ -959,7 +959,7 @@ async function fetchStudioArtifacts(c,examId,{force=false}={}){
  }
 }
 
-async function createStudioArtifact(c,kind){
+async function createStudioArtifact(c,kind,options={}){
  const exam=c.exam?.();
  if(!exam)return;
  const examId=exam.id;
@@ -972,7 +972,7 @@ async function createStudioArtifact(c,kind){
  state.errorCode='';
  refreshPanelDom(c);
  try{
-  const payload=buildStudioCreatePayload(exam,kind,{useAi:useAiMode});
+  const payload=buildStudioCreatePayload(exam,kind,{useAi:useAiMode,count:options.count});
   const res=await fetch(`/api/exams/${encodeURIComponent(examId)}/studio`,{
    method:'POST',
    headers:{'Content-Type':'application/json',...workspaceHeaders()},
@@ -1198,6 +1198,14 @@ export function mountStudioPanel(c,{onActivateStudio,onChooseSources}={}){
   renderViewer(ctx,exam.id);
  }
  return {panel,tabBtn,sync};
+}
+
+// Form "Tạo đề từ tài liệu" (máy chủ Python): sinh bài trắc nghiệm nháp từ trang nguồn đã chọn,
+// mở xem trước để thầy cô chọn câu rồi đưa vào đề bằng luồng Học liệu sẵn có.
+export async function createDraftQuizFromSources(c,{count=5,useAi=false}={}){
+ useAiMode=Boolean(useAi);
+ openStudioTab(c);
+ await createStudioArtifact(c,'draft_quiz',{count:Math.max(1,Math.min(20,Number(count)||5))});
 }
 
 export function openStudioTab(c){

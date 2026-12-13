@@ -20,7 +20,7 @@
 - Sửa lỗi có sẵn trên main: chọn một mục trong ô chọn tự vẽ (.app-select-menu, gắn vào body) ở hộp Chèn nội dung theo môn bị coi là bấm ra ngoài nên hộp đóng; bộ đóng khi bấm ngoài trong reference.js giờ bỏ qua .app-select-menu.
 - Đã bấm thử trên Edge ẩn (chặn ghi dữ liệu) các nút ribbon: mở đúng hộp/bảng hoặc thêm câu, không có lỗi trang; riêng "Hình ảnh" mở hộp chọn tệp nên chưa xác nhận bằng máy. `tests/word-ribbon.test.mjs` 2/2 đạt.
 - `npm test` 666/667 đạt; ca lỗi duy nhất "Đợt 4 E2E" cũng lỗi trên `main` b00f733. Round 22 lỗi thật (điều hướng đè logo màn ma trận ở 768px) đã sửa; FINAL04, QA-R1, Round 2A+2B chỉ lỗi khi máy tải nặng, chạy riêng đạt.
-- Nút ribbon "Từ tài liệu" vẫn mở trợ lý: form tạo đề từ tài liệu cũ gọi `/api/ai/generate` chỉ có ở máy chủ Node, FastAPI chưa có; chưa nối.
+- Nút "Từ tài liệu" (ribbon, Tệp → Tạo đề từ tài liệu) trên máy chủ Python mở form chọn trang nguồn, dạng câu, số câu, cách đưa vào đề; bấm Tạo gọi POST /api/exams/{id}/studio kind=draft_quiz (sinh nháp tại máy, hoặc AI mở rộng nếu đã cho phép gửi nguồn) rồi mở xem trước ở tab Học liệu để chọn câu đưa vào cuối đề. Chưa có: câu tự luận và chế độ thay toàn bộ câu (form ghi rõ). Bản Node cũ vẫn dùng form cũ.
 - Chưa làm so với mẫu: trang "Đề của tôi" dạng bảng, cột thuộc tính câu/ma trận bên phải, màn duyệt đề; chưa có ribbon trên điện thoại.
 
 ### 10/12/2026 — Hợp nhất nâng cấp của nhóm và đợt sửa workshop
