@@ -3764,3 +3764,8 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 ### 09/12/2026 — Căn PDF gốc bằng ô gõ đối chiếu
 - `mvp.js`: sau khi mở nguồn, lấy chiều cao thực tế textarea để đặt cho iframe PDF, ghi đè min-height riêng của khung. ResizeObserver đồng bộ khi người dùng kéo giãn ô gõ hoặc viewport thay đổi; ngắt observer cũ khi đổi nguồn và khi đóng dialog. Giữ nguyên kích thước/khả năng resize của ô nhập, file PDF, văn bản nguồn và thao tác lưu.
 - Kiểm tra Chrome bằng PDF giả lập qua luồng nguồn thật: desktop 1440x900 PDF và textarea cùng 318,25px, mép trên trùng nhau; kéo textarea lên 520px thì PDF lên 520px; mobile 390x900 hai vùng vẫn cùng 520px (xếp dọc). Node syntax/diff check đạt. Không thêm test mô phỏng CSS, chưa chạy toàn bộ CI, chưa commit/push/deploy.
+
+### 15/12/2026 — Gọn bàn soạn theo yêu cầu
+- Mục lục/cấu trúc tài liệu ẩn mặc định; khung trợ lý rộng clamp(380px,36vw,580px); màn >760px đưa nút Đề/Đáp án xuống thanh chân (`placeViewTabs` trong `app.js`); menu kiểu văn bản hiện cỡ lớn đến nhỏ, giữ đủ 6 cấp. Sửa nút mục lục đè thước, thanh chân bị cắt, thanh cuộn thừa trên thanh công cụ.
+- Bằng chứng: xem trên trình duyệt 1440x900 với máy chủ local, và 375px không đổi thanh trên. Chạy 14 file test từng đỏ trên bản đã gộp (trước commit menu kiểu văn bản) còn 8 test đỏ; hai test tĩnh (biến màu components.css, cấm thêm !important) cũng đỏ trên nhánh đích b88c89f.
+- Còn thiếu: chưa đối chiếu 6 test Chrome đỏ còn lại với nhánh đích; chưa chạy toàn bộ CI; chưa deploy.
