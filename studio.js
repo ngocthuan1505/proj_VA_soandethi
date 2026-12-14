@@ -315,17 +315,18 @@ function parseChartItemsTextarea(raw) {
     .filter(Boolean)
     .slice(0, 12);
 }
-function normalizeYaw(deg) {
+function normalizeAngle360(deg, fallback = 0) {
   const n = Number(deg);
-  if (!Number.isFinite(n)) return 36;
+  if (!Number.isFinite(n)) return fallback;
   let w = ((Math.round(n) + 180) % 360 + 360) % 360 - 180;
   if (w === -180 && n > 0) w = 180;
   return w;
 }
-function clampPitch(deg) {
-  const n = Number(deg);
-  if (!Number.isFinite(n)) return 26;
-  return Math.max(5, Math.min(85, Math.round(n)));
+function normalizeYaw(deg) {
+  return normalizeAngle360(deg, 36);
+}
+function normalizePitch(deg) {
+  return normalizeAngle360(deg, 26);
 }
 function isInteractive3D(spec) {
   return Boolean(spec && spec.kind === 'graph3d' && spec.style !== 'contour');
@@ -338,7 +339,7 @@ function syncGraph3DControls() {
   if (hud) hud.hidden = !active3D;
   if (!figureState || figureState.kind !== 'graph3d') return;
   const yaw = normalizeYaw(figureState.yaw ?? 36);
-  const pitch = clampPitch(figureState.pitch ?? 26);
+  const pitch = normalizePitch(figureState.pitch ?? 26);
   const yawReadout = document.querySelector('[data-graph-readout="yaw"]');
   const pitchReadout = document.querySelector('[data-graph-readout="pitch"]');
   if (yawReadout) yawReadout.textContent = `${yaw}°`;
@@ -352,7 +353,7 @@ function syncGraph3DControls() {
   const hintEl = $('#figure-preview-hint');
   if (hintEl) {
     hintEl.textContent = active3D
-      ? 'Kéo trực tiếp trên đồ thị để xoay 3D tự do · Nhấp đúp để đặt lại góc'
+      ? 'Kéo tự do 360° mọi hướng trên đồ thị · Nhấp đúp để đặt lại góc'
       : 'Đường đồng mức f(x, y) = c kèm đánh dấu điểm dừng';
   }
   const presets = { default: [36, 26], top: [38, 68], front: [0, 16] };
@@ -367,7 +368,7 @@ function setGraph3DView(yaw, pitch) {
   if (!figureState || figureState.kind !== 'graph3d') return;
   const next = clone(figureState);
   next.yaw = normalizeYaw(yaw);
-  next.pitch = clampPitch(pitch);
+  next.pitch = normalizePitch(pitch);
   previewFigure(next);
 }
 function applyGraphControlChange(target) {
@@ -391,7 +392,7 @@ function applyGraphControlChange(target) {
     const val = Number(target.value);
     if (Number.isFinite(val)) {
       if (field === 'yaw') next.yaw = normalizeYaw(val);
-      else if (field === 'pitch') next.pitch = clampPitch(val);
+      else if (field === 'pitch') next.pitch = normalizePitch(val);
       else next[field] = val;
     }
   } else if (field === 'style' && next.kind === 'graph3d') {
@@ -690,8 +691,8 @@ export function figureEditor(q, activePreset = '', opts = {}) {
   } else if (isGraph3D) {
     const isContour = figureState.style === 'contour';
     const curYaw = normalizeYaw(figureState.yaw ?? 36);
-    const curPitch = clampPitch(figureState.pitch ?? 26);
-    previewHint = isContour ? 'Đường đồng mức f(x, y) = c kèm đánh dấu điểm dừng' : 'Kéo trực tiếp trên đồ thị để xoay 3D tự do · Nhấp đúp để đặt lại góc';
+    const curPitch = normalizePitch(figureState.pitch ?? 26);
+    previewHint = isContour ? 'Đường đồng mức f(x, y) = c kèm đánh dấu điểm dừng' : 'Kéo tự do 360° mọi hướng trên đồ thị · Nhấp đúp để đặt lại góc';
     footerHint = 'Tự phát hiện điểm dừng/cực trị số học và dựng SVG sắc nét khi in hoặc xuất Word/PDF.';
     asideControlsHTML = `<h3>Hàm hai biến f(x, y)</h3>
       <label>Biểu thức f(x, y)
@@ -714,7 +715,7 @@ export function figureEditor(q, activePreset = '', opts = {}) {
       <div class="graph-orbit-panel" data-graph-angles ${isContour ? 'hidden' : ''}>
         <div class="graph-orbit-head">
           <span class="graph-orbit-title">Góc nhìn 3D</span>
-          <span class="graph-orbit-hint">Kéo trên hình để xoay</span>
+          <span class="graph-orbit-hint">Xoay tự do 360°</span>
         </div>
         <div class="graph-angle-presets" role="group" aria-label="Góc nhìn 3D nhanh">
           <button type="button" class="tiny-btn graph-view-btn" data-graph-view-preset="default">Mặc định</button>
@@ -723,7 +724,7 @@ export function figureEditor(q, activePreset = '', opts = {}) {
         </div>
         <div class="graph-angle-compact">
           <label><span>Xoay <b data-graph-readout="yaw">${curYaw}°</b></span><input type="number" min="-180" max="180" step="1" value="${esc(curYaw)}" data-graph-field="yaw" aria-label="Góc xoay ngang"></label>
-          <label><span>Nghiêng <b data-graph-readout="pitch">${curPitch}°</b></span><input type="number" min="5" max="85" step="1" value="${esc(curPitch)}" data-graph-field="pitch" aria-label="Góc nghiêng"></label>
+          <label><span>Nghiêng <b data-graph-readout="pitch">${curPitch}°</b></span><input type="number" min="-180" max="180" step="1" value="${esc(curPitch)}" data-graph-field="pitch" aria-label="Góc nghiêng"></label>
         </div>
       </div>
       <label class="source-choice"><input type="checkbox" data-graph-field="showCritical" ${figureState.showCritical !== false ? 'checked' : ''}> Đánh dấu điểm dừng / cực trị</label>`;
@@ -756,7 +757,7 @@ export function figureEditor(q, activePreset = '', opts = {}) {
   const deleteBtnHTML = realQ?.figure ? `<button type="button" class="danger" data-action="studio-delete-figure" data-id="${esc(q.id)}">Xóa hình</button>` : '';
   const modalTitle = isChart ? 'Chèn & chỉnh biểu đồ số liệu' : (isGraph ? 'Chèn & chỉnh đồ thị hàm số' : 'Sửa hình minh họa');
   const active3D = isInteractive3D(figureState);
-  const orbitHudHTML = isGraph3D ? `<div class="figure-orbit-hud" ${active3D ? '' : 'hidden'}><span class="figure-orbit-hud-tip">Kéo để xoay 3D</span><span class="figure-orbit-hud-sep" aria-hidden="true">·</span><span class="figure-orbit-hud-angles" data-graph-hud-angles>${normalizeYaw(figureState.yaw ?? 36)}° / ${clampPitch(figureState.pitch ?? 26)}°</span><button type="button" class="figure-orbit-hud-reset" data-graph-view-preset="default" title="Đặt lại góc nhìn mặc định (hoặc nhấp đúp)">Đặt lại</button></div>` : '';
+  const orbitHudHTML = isGraph3D ? `<div class="figure-orbit-hud" ${active3D ? '' : 'hidden'}><span class="figure-orbit-hud-tip">Kéo tự do 360°</span><span class="figure-orbit-hud-sep" aria-hidden="true">·</span><span class="figure-orbit-hud-angles" data-graph-hud-angles>${normalizeYaw(figureState.yaw ?? 36)}° / ${normalizePitch(figureState.pitch ?? 26)}°</span><button type="button" class="figure-orbit-hud-reset" data-graph-view-preset="default" title="Đặt lại góc nhìn mặc định (hoặc nhấp đúp)">Đặt lại</button></div>` : '';
   c.modal(modalTitle, `<form id="figure-form" class="visual-figure-form" data-id="${esc(q.id)}" data-version="${esc(q.v)}">${suggestionsBarHTML}<div class="figure-presets-bar" role="group" aria-label="Mẫu hình học nhanh">${presetButtons}</div><div class="visual-figure-layout"><div><div class="figure-preview-toolbar"><span id="figure-preview-hint">${esc(previewHint)}</span>${b('studio-reset-figure', 'Đặt lại')}</div><div class="figure-preview-stage"><div id="figure-preview" class="${active3D ? 'is-orbit-3d' : ''}">${renderFigure(figureState)}</div>${orbitHudHTML}</div><p id="figure-error" role="alert"></p></div><aside>${asideControlsHTML}<label>Chú thích</label><input id="figure-caption" value="${esc(figureState.caption || '')}"><label>Độ rộng hình (px)</label><input name="width" type="number" min="180" max="700" value="${esc(figureState.width || 480)}"></aside></div><details class="figure-advanced"><summary>Chỉnh thông số tọa độ nâng cao</summary>${pointsHTML}<textarea id="figure-spec" name="spec" rows="9" spellcheck="false">${esc(JSON.stringify(figureState, null, 2))}</textarea></details><div class="modal-foot"><span>${esc(footerHint)}</span>${deleteBtnHTML}<button type="button" data-action="studio-cancel-figure">Hủy</button><button class="primary" type="submit">Lưu hình</button></div></form>`);
   decoratePoints();
   syncGraph3DControls();
@@ -766,25 +767,25 @@ function syncFigure() { if (!figureState) return; $('#figure-spec').value = JSON
 function decoratePoints() { const svg = $('#figure-preview svg'); if (!svg || !figureState || !figureState.points) return; const names = Object.keys(solveFigure(figureState).points), circles = [...svg.querySelectorAll('circle')].filter(n => Number(n.getAttribute('r')) < 3); circles.forEach((n, i) => { const name = names[i]; if (name in figureState.points) { n.dataset.dragPoint = name; n.setAttribute('r', '5'); n.setAttribute('fill', '#4b86c4'); n.style.cursor = 'grab'; } }); }
 function drag3DOrbit(ev) {
   if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === 'mouse') return;
-  if (ev.target.closest?.('.figure-orbit-hud')) return;
+  if (ev.target.closest?.('.figure-orbit-hud-reset')) return;
   const preview = ev.target.closest?.('#figure-preview.is-orbit-3d');
   if (!preview || !isInteractive3D(figureState)) return;
   ev.preventDefault();
   preview.classList.add('is-dragging');
-  const startX = ev.clientX;
-  const startY = ev.clientY;
-  const startYaw = normalizeYaw(figureState.yaw ?? 36);
-  const startPitch = clampPitch(figureState.pitch ?? 26);
+  try { preview.setPointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+  let lastX = ev.clientX;
+  let lastY = ev.clientY;
+  let curYaw = normalizeYaw(figureState.yaw ?? 36);
+  let curPitch = normalizePitch(figureState.pitch ?? 26);
   let rafId = 0;
-  let pendingYaw = startYaw;
-  let pendingPitch = startPitch;
   let moved = false;
+  let totalDist = 0;
 
   const paintFrame = () => {
     rafId = 0;
     if (!preview.isConnected || !isInteractive3D(figureState)) return;
-    figureState.yaw = pendingYaw;
-    figureState.pitch = pendingPitch;
+    figureState.yaw = normalizeYaw(curYaw);
+    figureState.pitch = normalizePitch(curPitch);
     try {
       preview.innerHTML = renderFigure(figureState, { interactive: true });
       syncGraph3DControls();
@@ -793,12 +794,16 @@ function drag3DOrbit(ev) {
 
   const move = e => {
     if (!preview.isConnected) { end(); return; }
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-    if (!moved && Math.hypot(dx, dy) < 2) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    totalDist += Math.hypot(dx, dy);
+    if (!moved && totalDist < 2) return;
     moved = true;
-    pendingYaw = normalizeYaw(startYaw + dx * 0.65);
-    pendingPitch = clampPitch(startPitch + dy * 0.48);
+    const yawSign = Math.cos((curPitch * Math.PI) / 180) >= 0 ? 1 : -1;
+    curYaw += dx * 0.65 * yawSign;
+    curPitch += dy * 0.62;
     if (!rafId) rafId = requestAnimationFrame(paintFrame);
   };
 
@@ -807,11 +812,12 @@ function drag3DOrbit(ev) {
     window.removeEventListener('pointerup', end);
     window.removeEventListener('pointercancel', end);
     window.removeEventListener('blur', end);
+    try { preview.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     preview.classList.remove('is-dragging');
     if (moved && preview.isConnected && isInteractive3D(figureState)) {
-      figureState.yaw = pendingYaw;
-      figureState.pitch = pendingPitch;
+      figureState.yaw = normalizeYaw(curYaw);
+      figureState.pitch = normalizePitch(curPitch);
       syncFigure();
     }
   };

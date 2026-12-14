@@ -1579,7 +1579,7 @@ export function renderGraph3DSVG(spec, opts = {}) {
     const rx = nx * cosY - ny * sinY;
     const ry = nx * sinY + ny * cosY;
     const px = rx;
-    const py = -(nz * cosP - ry * sinP) * 0.88;
+    const py = -(nz * cosP - ry * sinP);
     const camZ = -(ry * cosP + nz * sinP);
     return { px, py, rx, ry, nz, depth: -camZ, camZ };
   }
@@ -1596,7 +1596,7 @@ export function renderGraph3DSVG(spec, opts = {}) {
       }
     }
   }
-  const padL = 56, padR = 46, padT = 36, padB = 38;
+  const padL = 56, padR = 46, padT = 38, padB = 40;
   const availW = W - padL - padR;
   const availH = H - padT - padB;
   const scale = Math.min(availW / (maxPx - minPx || 1), availH / (maxPy - minPy || 1));
@@ -1631,8 +1631,8 @@ export function renderGraph3DSVG(spec, opts = {}) {
   ];
   const [fc00, fc10, fc11, fc01] = floorCorners;
 
-  // Đáy hộp tọa độ + lưới đáy mảnh
-  parts.push(`<polygon points="${f(fc00.p.x)},${f(fc00.p.y)} ${f(fc10.p.x)},${f(fc10.p.y)} ${f(fc11.p.x)},${f(fc11.p.y)} ${f(fc01.p.x)},${f(fc01.p.y)}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.9"/>`);
+  // Đáy hộp tọa độ bán trong suốt + lưới đáy mảnh (nhìn từ dưới lên vẫn thấy rõ mặt dưới)
+  parts.push(`<polygon points="${f(fc00.p.x)},${f(fc00.p.y)} ${f(fc10.p.x)},${f(fc10.p.y)} ${f(fc11.p.x)},${f(fc11.p.y)} ${f(fc01.p.x)},${f(fc01.p.y)}" fill="#f8fafc" fill-opacity="0.48" stroke="#cbd5e1" stroke-width="0.9"/>`);
   const floorGrid = [];
   for (let k = 1; k < 4; k++) {
     const xv = xMin + ((xMax - xMin) * k) / 4;
@@ -1688,7 +1688,9 @@ export function renderGraph3DSVG(spec, opts = {}) {
     const anchor = ox < -14 ? 'end' : ox > 14 ? 'start' : 'middle';
     axisOverlay.push(`<text x="${f(lx)}" y="${f(ly)}" text-anchor="${anchor}" font-family="Times New Roman,serif" font-style="italic" font-size="13" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round">${esc(labelText)}</text>`);
   }
-  axisOverlay.push(`<text x="${f(zAxisCorner.top.x)}" y="${f(Math.max(20, zAxisCorner.top.y - 9))}" text-anchor="middle" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round">z</text>`);
+  const zTipDir = zAxisCorner.top.y <= zAxisCorner.p.y ? -1 : 1;
+  const zLabelY = Math.max(20, Math.min(H - 10, zAxisCorner.top.y + zTipDir * 11));
+  axisOverlay.push(`<text x="${f(zAxisCorner.top.x)}" y="${f(zLabelY)}" text-anchor="middle" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round">z</text>`);
   axisOverlay.push(`<text x="${f(zAxisCorner.top.x - 8)}" y="${f(zAxisCorner.top.y + 4)}" text-anchor="end" font-family="Times New Roman,serif" font-size="10" fill="#475569" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(fmtTick(zMax))}</text>`);
   axisOverlay.push(`<text x="${f(zAxisCorner.p.x - 8)}" y="${f(zAxisCorner.p.y + 4)}" text-anchor="end" font-family="Times New Roman,serif" font-size="10" fill="#475569" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(fmtTick(zMin))}</text>`);
 

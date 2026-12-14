@@ -200,6 +200,14 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     const draggedPitch = Number(await form.locator('input[data-graph-field="pitch"]').inputValue());
     assert.ok(draggedYaw > 50, `Kéo chuột sang phải phải tăng góc xoay (yaw=${draggedYaw})`);
     assert.ok(draggedPitch > 32, `Kéo chuột xuống dưới phải tăng góc nghiêng (pitch=${draggedPitch})`);
+    // Kéo mạnh lên trên: phải vượt qua 0° xuống góc âm (nhìn từ dưới lên, không bị chặn ở 5°)
+    await page.mouse.move(startCx, startCy);
+    await page.mouse.down();
+    await page.mouse.move(startCx, startCy - 180, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    const underPitch = Number(await form.locator('input[data-graph-field="pitch"]').inputValue());
+    assert.ok(underPitch < 0, `Kéo lên phải cho phép nhìn từ mặt dưới góc âm không bị chặn (pitch=${underPitch})`);
     // Nhấp đúp đặt lại góc mặc định 36° / 26°
     await page.mouse.dblclick(startCx, startCy);
     await page.waitForTimeout(60);

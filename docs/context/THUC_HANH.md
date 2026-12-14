@@ -4,12 +4,12 @@
   - Bổ sung cắt biên đa giác chính xác theo `[zMin, zMax]` (`clipPolyByZ`, Sutherland–Hodgman 3D) để mép cắt cong mịn thay vì mái phẳng bậc thang răng cưa.
   - Tự động đóng khung 8 đỉnh hộp tọa độ, chọn cạnh trục `x`/`y`/`z` linh hoạt theo góc xoay và vẽ nổi nhãn trục kèm viền trắng chống chìm/chồng chữ ở mọi góc `360°`.
 - **Xoay 3D tự do trực tiếp ([studio.js](../../studio.js), [assets/layout.css](../../assets/layout.css)):**
-  - Gỡ 2 thanh trượt range `Xoay ngang` / `Góc nghiêng` cũ; cho phép người dùng **kéo chuột/chạm trực tiếp trên khung đồ thị** (`#figure-preview.is-orbit-3d`, gộp khung bằng `requestAnimationFrame`, xoay ngang 360° và nghiêng `5°..85°`, nhấp đúp đặt lại `36°/26°`).
-  - Bổ sung HUD nổi gọn ở góc khung (`Kéo để xoay 3D · yaw / pitch | Đặt lại`), 3 nút góc nhanh 1 hàng (`Mặc định`, `Từ trên`, `Ngang`) và 2 ô số độ gọn cho tinh chỉnh chính xác.
+  - Gỡ bỏ 2 thanh trượt range `Xoay ngang` / `Góc nghiêng` cũ; cho phép người dùng **kéo chuột/chạm trực tiếp tự do 360° mọi hướng** trên khung đồ thị (`#figure-preview.is-orbit-3d`, `setPointerCapture`, gộp khung bằng `requestAnimationFrame`, gỡ hoàn toàn giới hạn `5°..85°` để xoay cả ngang `±180°` lẫn dọc `±180°` nhìn từ mặt dưới/lộn ngược tự nhiên, nhấp đúp đặt lại `36°/26°`).
+  - Bổ sung HUD nổi gọn ở góc khung (`pointer-events: none` phần chữ để không cản kéo xoay, chỉ giữ tương tác cho nút `Đặt lại`), 3 nút góc nhanh 1 hàng (`Mặc định`, `Từ trên`, `Ngang`) và 2 ô số độ `[-180..180]`.
 - **Bằng chứng kiểm thử:**
   - `node --check` trên `function-graph.js`, `geometry.js`, `studio.js` + `git diff --check` đạt `0` lỗi.
-  - `node --test tests/function-graph.test.mjs tests/studio.test.mjs tests/workbench.test.mjs`: **48/48 đạt** (gồm test E2E mới kéo chuột xoay trực tiếp trên `#figure-preview.is-orbit-3d`, nhấp đúp đặt lại góc, chọn góc nhanh `Từ trên` và xuất DOCX).
-  - Đã chụp ảnh trực tiếp trên trình duyệt cho `z = x^4 + 8y^2 - 4(x + y)^2` ở cả góc mặc định `36°/26°` lẫn góc cực đoan `-154°/63°`: mặt mượt không còn răng cưa/mái phẳng, nhãn trục `x/y/z` và điểm yên ngựa rõ nét không đè chữ. Chưa push.
+  - `node --test tests/function-graph.test.mjs tests/studio.test.mjs tests/workbench.test.mjs`: **48/48 đạt**; chạy lại `tests/function-graph.test.mjs` (**4/4 đạt**) kèm kiểm thử kéo vượt xuống góc âm (`pitch < 0°`, nhìn từ dưới lên), nhấp đúp đặt lại góc, chọn góc nhanh `Từ trên` và xuất DOCX.
+  - Đã chụp ảnh trực tiếp trên trình duyệt cho `z = x^4 + 8y^2 - 4(x + y)^2` ở góc mặc định `36°/26°`, góc xoay mạnh `-154°/63°` và góc nhìn từ dưới lên `40°/-35°`: mặt cong mịn, đáy bán trong suốt, nhãn trục `x/y/z` rõ nét không đè chữ. Chờ xác nhận push bản gỡ chặn góc dọc.
 
 ## 14/12/2026 — Tự cân lại tỉ lệ điểm toàn đề về 10 khi thêm/bớt câu hỏi (`codex/tich-hop-notebooklm-main` trên nền `b9e83c9`)
 - **Nguyên nhân:** Khi đề đang đạt chuẩn tổng 10 điểm (ví dụ 4 câu × 2,5 điểm), mọi luồng thêm câu (`+ Thêm câu hỏi`, `+ Thêm câu theo dạng`, `Nhân bản`, `Thêm bài tự luận`, xác nhận `propose_questions` từ Trợ lý AI chat, `Đưa câu AI vào đề`) hoặc xóa câu (`confirm-delete-question`) chỉ push/filter `exam.questions` mà không tính lại `points`, khiến đề vọt lên 12,5 điểm hoặc tụt xuống 7,5 điểm.
