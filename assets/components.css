@@ -493,7 +493,7 @@ html .mach .workspace .outline-item.active .outline-num { color: var(--brand) !i
     display: flex;
     align-items: center;
     min-height: 40px;
-    padding: 0 0 0 var(--paper-x, 10px);
+    padding: 0 12px 0 var(--paper-x, 10px);
     border-top: 1px solid var(--line);
     background: var(--bg-canvas);
   }
@@ -1085,3 +1085,13 @@ html body .solution-short-view .katex-display{margin:0;text-align:left}
 .source-reader>.source-copy{padding:12px 20px;border-bottom:1px solid var(--line);box-sizing:border-box}
 .source-reader>.source-copy>[data-region]{display:inline-flex;align-items:center;justify-content:center;min-height:34px;margin:0;padding:6px 12px;font-size:14px;line-height:20px;border-radius:8px}
 .source-copy-tools{align-items:center;flex-wrap:wrap;gap:8px}
+
+/* Nút Đề/Đáp án ở thanh chân, nằm sát cụm số trang. */
+html .workspace .main-footer > .ux-view-tabs { flex: none; margin-inline-start: auto; }
+
+/* Khoảng cách bàn soạn: hàng chân đủ cao cho nút Đề/Đáp án, thanh công cụ không sinh thanh cuộn dọc, nút mục lục không đè thước. */
+@media (min-width: 1101px) {
+  html.ui-sua .workspace > .main { grid-template-rows: 44px 34px minmax(0, 1fr) auto; }
+}
+html .workspace .editor-toolbar { overflow-y: hidden; }
+html body .document-outline-toggle { min-width: 44px; padding: 4px 6px; gap: 4px; }

@@ -402,7 +402,7 @@
     --workspace-panel-width: clamp(280px, 22vw, 360px);
     --workspace-panel-gap: 8px;
     --sidebar-w: var(--workspace-panel-width);
-    --assistant-w: var(--workspace-panel-width);
+    --assistant-w: clamp(380px, 36vw, 580px);
   }
   .workspace > :is(.sidebar, .assistant, .notebook-note) {
     min-width: 0;

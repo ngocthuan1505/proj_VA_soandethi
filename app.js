@@ -53,7 +53,7 @@ let bulkSolutionController = null;
 let activeSolutionQuestion = null;
 const solutionDrafts = new Map();
 const solutionDraftKey = (examId, qid) => `${examId}:${qid}`;
-let state, tab = 'outline', selected = null, selection = null, teacher = false, assistantOpen = false, sidebarOpen = false, outlineCollapsed = false, saveChain = Promise.resolve(), pending = null, toastTimer, activeRailNav = 'design-workspace', viewMode = 'workspace', lastDigestFetchAt = 0, alignmentCollapsed = true, alignmentForcedOpen = false, pendingMatrixDraft = null, pendingMatrixAiConsent = null, activeMatrixTelemetry = null;
+let state, tab = 'outline', selected = null, selection = null, teacher = false, assistantOpen = false, sidebarOpen = false, outlineCollapsed = true, saveChain = Promise.resolve(), pending = null, toastTimer, activeRailNav = 'design-workspace', viewMode = 'workspace', lastDigestFetchAt = 0, alignmentCollapsed = true, alignmentForcedOpen = false, pendingMatrixDraft = null, pendingMatrixAiConsent = null, activeMatrixTelemetry = null;
 const validationError = message => Object.assign(Error(message), { isValidation: true });
 const solutionModeById = new Map(), editingExplanationIds = new Set(), editingStepsIds = new Set();
 function normalizeLoadedState(next) {
@@ -1023,7 +1023,7 @@ function render() {
   <div class="main-footer"><span class="footer-legacy-meta">${esc(summaryText)}</span><span data-save-warning role="status" ${saveWarning ? '' : 'hidden'}><span data-save-message>${saveWarningText()}</span> <button type="button" data-action="retry-save" ${db.hasStateConflict() ? 'hidden' : ''}>Thử đồng bộ lại</button> <button type="button" data-action="save-conflict" ${db.hasStateConflict() ? '' : 'hidden'}>Chọn bản để tiếp tục</button> <button type="button" data-action="backup" ${db.hasStateConflict() ? '' : 'hidden'}>Tải bản đang soạn</button></span></div>
  </main>
  <aside class="assistant ${assistantOpen ? 'open' : ''}"><div class="assistant-head"><div class="assistant-title"><span class="ai-symbol">${icon('spark')}</span><div>Trợ lý AI soạn đề<small>Chỉnh đúng câu · có nguồn để đối chiếu</small></div></div><div class="row">${button('connections', icon('settings'), 'icon ghost', 'aria-label="Kết nối AI & tìm nguồn"')}${button('toggle-chat', icon('close'), 'icon ghost mobile-nav', 'aria-label="Đóng trợ lý"')}</div></div><div class="mode-notice">Chưa kết nối AI · Đang dùng công cụ tại máy<br>Gợi ý mẫu luôn được ghi rõ trước khi áp dụng.</div><div class="assistant-body" id="assistant-body">${rightHTML()}</div><form id="chat-form" class="chat-compose"><div class="compose-box"><textarea id="chat-input" aria-label="Nhắn với trợ lý" placeholder="Nhập yêu cầu tạo, sửa hoặc kiểm tra đề…" rows="2"></textarea><div class="compose-bottom"><small>${selected ? 'Đang chọn câu ' + (e.questions.findIndex(q => q.id === selected) + 1) : 'Chưa chọn câu'}</small><button id="chat-send" class="primary" type="submit" aria-label="Gửi yêu cầu">${icon('send')}</button></div></div><div class="chat-foot">Thầy cô xem và xác nhận mọi đề xuất sửa.</div></form></aside></div> `;
-  autosize(); mountMVP(mvpContext); mountWorkbench(mvpContext); syncAnswerControls(e); mountStudio(mvpContext); mountCitationPopovers(mvpContext); syncDocumentSummary(e); mountMatrixChat(mvpContext); mountVipTools(mvpContext);
+  autosize(); mountMVP(mvpContext); mountWorkbench(mvpContext); syncAnswerControls(e); mountStudio(mvpContext); placeViewTabs(); mountCitationPopovers(mvpContext); syncDocumentSummary(e); mountMatrixChat(mvpContext); mountVipTools(mvpContext);
   ensureWorkspaceVoiceButton();
   setActiveWorkspaceNav(activeRailNav);
   void hydratePaperAudioPlayers();
@@ -1040,6 +1040,11 @@ function render() {
   }
 }
 
+// Màn rộng: nút Đề/Đáp án nằm ở thanh chân; màn hẹp: giữ trên thanh soạn cùng các tab di động.
+function placeViewTabs() {
+  const tabs = $('.ux-view-tabs'), host = $(innerWidth > 760 ? '.main-footer' : '.editing-bar');
+  if (tabs && host && tabs.parentElement !== host) host.insertBefore(tabs, host.querySelector(':scope > .studio-page-controls'));
+}
 function syncMobileWorkspaceTabs() {
   const workspace = $('.workspace');
   if ((sidebarOpen || assistantOpen) && typeof innerWidth === 'number' && innerWidth <= 760) {
@@ -1069,6 +1074,7 @@ window.addEventListener('resize', () => {
       workspaceResizeFrame = 0;
       const enteredMobile = workspaceResizeWidth > 760 && innerWidth <= 760;
       workspaceResizeWidth = innerWidth;
+      placeViewTabs();
       if (enteredMobile || (innerWidth <= 1270 && assistantOpen)) closeSidebarDrawer();
       syncMobileWorkspaceTabs();
     });
@@ -1925,11 +1931,11 @@ async function handleAction(a, n) {
       state.exams.push(fresh); state.current = fresh.id; selected = null; selection = null; teacher = false; pending = null;
       tab = 'outline'; alignmentCollapsed = true; alignmentForcedOpen = false;
       viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-      assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
+      assistantOpen = false; outlineCollapsed = true; sidebarOpen = false;
       persist().catch(() => { }); render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
     }
     viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-    assistantOpen = false; outlineCollapsed = false; sidebarOpen = false;
+    assistantOpen = false; outlineCollapsed = true; sidebarOpen = false;
     render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
   }
   if (a === 'menu') { if (n.dataset.menu === 'insert') await handleStudioAction(a, n); else await handleMVPAction(a, n); return; }
