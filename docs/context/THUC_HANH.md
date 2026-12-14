@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Kiểm chứng lại toàn bộ sau ad1bb35 — 14/12/2026
+
+- Full backend: **2.284 đạt / 0 lỗi / 5 skipped**, thêm 3 subtest đạt, 798,87s. Năm smoke cần mô hình Ollama thật chưa chạy; không gọi AI trả phí hoặc dùng dữ liệu thật.
+- Full frontend: **137 file / 720 test đều đạt**, không lỗi/skip/cancelled. Chạy 14 nhóm tuần tự, concurrency2 mỗi nhóm; kiểm đủ 137 file duy nhất. Các ca UV64 OCR và QA-R1 đỏ trước đây đều qua ngay trong fullrun mới.
+- Không có lỗi mới cần đối chiếu nền04b9720 hoặc sửa code. Giữ bằng chứng nền lịch sử ở [báo cáo](../reports/KIEM_THU_SAU_TOI_UU_2026_12_14.md). Ruff check/format282file/tysrc và team14/14+DAG đều đạt; không cộng lặp team vào720test.
+- Log riêng ngoài repo tại workspace chat/final-suite-ad1bb35. Không đổi OCR/SGK/citation/editor/copyảnh hay dependency; fixture không chứng minh OCR đúng mọi tài liệu thật. Kết quả mục này thay giới hạn “chưa fullrun sau sửa” của mục cũ bên dưới. Chưa push.
+
+
 ### Full suite sau tối ưu, đối chiếu nền và sửa hồi quy — 14/12/2026
 
 - Chạy đủ trên04b9720:backend2.284đạt/0lỗi/5smoke bỏqua (+3subtestđạt,810,63s); frontend136file/717test,715đạt/2lỗi, chia14nhóm concurrency2. Đã đọc graph cùngHEAD; nền2bff2a8 detached sạch trong worktreepostspeed-baseline, cùngdependency, gắnchat. [Báo cáo chi tiết](../reports/KIEM_THU_SAU_TOI_UU_2026_12_14.md) ghi rõ fullrun, rerun, lỗi cũ/mới; chưa push.
