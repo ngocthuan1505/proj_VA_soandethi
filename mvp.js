@@ -1,3 +1,4 @@
+import {generatedSourceFields} from './generated-source.js';
 import {sourceCitationPageHTML} from './source-citation-view.js';
 import { mountNotebookPanel } from './notebook-panel.js';
 import { openLocalOcr, readSourceAutomatically, applyAutomaticRead, paintAutomaticRead } from './local-ocr.js';
@@ -921,12 +922,7 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
     page:page.number,
     notify:c.toast,
     onPageChange: nextPage => {
-      const sel = $('#dialog #source-page');
-      if (sel && sel.querySelector(`option[value="${nextPage}"]`)) sel.value = String(nextPage);
-      activeSourcePage = nextPage;
-      body.dataset.sourcePage = String(nextPage);
-      const headerPage = content.querySelector(':scope > header > span:first-child');
-      if (headerPage) headerPage.textContent = `Trang ${nextPage}`;
+      void showSource(doc.id, nextPage, '', null);
     }
   });
   if (generateFoot) body.append(generateFoot);
@@ -936,7 +932,7 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
       if (doc.autoRead.status === 'done') {
         document.removeEventListener('source-read-finished', update);
         if (dialog.open && content.isConnected) {
-          const updated = (doc.pages || []).find(p => Number(p.number) === Number(page.number));
+          const updated = (doc.pages || []).find(p => Number(p.number) === Number(body.dataset.sourcePage || page.number));
           if (updated?.text && !content.querySelector('.source-reader-content')) {
             const article = document.createElement('article'); article.className = 'source-reader-content';
                         article.innerHTML = sourcePageHTML(updated);
@@ -991,7 +987,7 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
   }
   const p = matchedPage || pages[0] || { number: 1, text: '' }; activeSourcePage = p.number;
   if(citationQuote!==null&&String(p.text||'').trim()){
-    c.modal(esc(d.name),`<div class="source-controls"><select id="source-page" aria-label="Trang / slide">${pages.map(item=>`<option value="${item.number}" ${item.number===p.number?'selected':''}>Trang ${item.number}</option>`).join('')}</select></div>`+foot(btn('generate-from-source','Dùng tài liệu để tạo đề','primary',`data-doc="${esc(d.id)}"`)));
+    c.modal(esc(d.name),`<div class="source-controls"><select id="source-page" aria-label="Trang / slide">${pages.map(item=>`<option value="${item.number}" ${item.number===p.number?'selected':''}>Trang ${item.number}</option>`).join('')}</select></div>`);
     mountSourceReader(d,p,'',null,String(citationQuote));
     const body=$('#dialog .modal-body');body.dataset.sourceDoc=d.id;
     if(d.fileId||pdfSourceUrl(d)){
@@ -1000,6 +996,44 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
       body.querySelector('.source-reader-navigation')?.append(originalButton);
     }
     body.querySelector('#citation-jump-target')?.scrollIntoView?.({block:'center'});
+    return;
+  }
+  // Chuyển trang OCR tại chỗ: giữ nguyên iframe/PDF và canvas chọn hình.
+  const existingBody = $('#dialog[open] .modal-body');
+  const existingReader = existingBody?.querySelector('.source-reader');
+  if (citationQuote === null && existingReader && existingBody.dataset.sourceDoc === d.id) {
+    const quote = q?.source?.docId === d.id && Number(q.source.page || 1) === p.number ? String(q.source.quote || '') : '';
+    existingBody.dataset.sourcePage = String(p.number);
+    existingReader.querySelector(':scope > header > span:first-child').textContent = `Trang ${p.number}`;
+    let transcript = existingReader.querySelector('.source-reader-transcript');
+    let article = existingReader.querySelector('.source-reader-content');
+    if (!article) {
+      article = document.createElement('article'); article.className = 'source-reader-content';
+      if (existingReader.querySelector('.source-reader-original')) {
+        if (!transcript) { transcript = document.createElement('details'); transcript.className = 'source-reader-transcript'; transcript.innerHTML = '<summary>Văn bản OCR · cần đối chiếu bản gốc</summary>'; existingReader.append(transcript); }
+        transcript.append(article);
+      } else existingReader.querySelector('header').after(article);
+    }
+    article.innerHTML = String(p.text || '').trim() ? sourceCitationPageHTML(p, quote) : '<p class="hint">Trang này chưa có văn bản OCR. Tiến độ đọc sẽ được cập nhật tự động.</p>';
+    existingReader.querySelectorAll('figure').forEach(node => node.remove());
+    const manual = existingReader.querySelector('.source-reader-manual-edit');
+    if (manual) { manual.hidden = Boolean(String(p.text || '').trim()); const form = manual.querySelector('form'); if (form) { form.dataset.page = String(p.number); form.dataset.version = String(d.version || 1); form.querySelector('textarea').value = ''; } const summary = manual.querySelector('summary'); if (summary) summary.textContent = `Nhập / đối chiếu văn bản thủ công cho trang ${p.number}`; }
+    for (const im of (Array.isArray(p.images) ? p.images : []).filter(im => /^data:image\/(png|jpeg|webp|gif);base64,/i.test(String(im.data || '')))) {
+      article.insertAdjacentHTML('beforeend', `<figure><img src="${esc(im.data)}" alt="${esc(im.caption || 'Hình trong tài liệu')}" loading="lazy"></figure>`);
+    }
+    if (transcript) transcript.open = true;
+    const nav = existingBody.querySelector('.source-reader-navigation'), select = nav?.querySelector('#source-page');
+    if (select) select.value = String(p.number);
+    const headerState = existingReader.querySelector(':scope > header > span:last-child');
+    if (headerState) headerState.textContent = String(p.text || '').trim() ? 'Văn bản đọc từ nguồn · cần đối chiếu bản gốc' : 'Trang chưa có văn bản OCR';
+    const index = pages.findIndex(item => item.number === p.number);
+    nav?.querySelectorAll('[data-action="source"]').forEach(node => node.remove());
+    for (const [number, label] of [[pages[index-1]?.number,'← Trang trước'],[pages[index+1]?.number,'Trang sau →']]) {
+      if (number) select?.insertAdjacentHTML('afterend', btn('source', label, 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${number}" data-id="${esc(q?.id || '')}"`));
+    }
+    const link = nav?.querySelector('.source-reader-open-tab');
+    if (link) link.href = link.href.split('#')[0] + '#page=' + p.number;
+    article.scrollIntoView({block:'nearest'});
     return;
   }
   const original = d.fileId ? await db.get('file:' + d.fileId) : null;
@@ -1016,7 +1050,7 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
   const pageIdx = pages.findIndex(x => x.number === p.number);
   const prevPage = pageIdx > 0 ? pages[pageIdx - 1].number : null;
   const nextPage = pageIdx >= 0 && pageIdx + 1 < pages.length ? pages[pageIdx + 1].number : null;
-  c.modal(esc(d.name), `<div class="source-controls source-jump-bar" data-source-active-page="${p.number}"><span class="pill">${pageStatusPill}</span>${pages.length > 1 ? `${prevPage ? btn('source', '← Trang trước', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${prevPage}" data-id="${esc(q?.id || '')}"`) : ''}<select id="source-page" aria-label="Trang / slide">${pages.map(x => `<option value="${x.number}" ${x.number === p.number ? 'selected' : ''}>${d.kind === 'slides' ? 'Slide' : 'Trang'} ${x.number}${pages.length > 1 ? ' / ' + pages.length : ''}</option>`).join('')}</select>${nextPage ? btn('source', 'Trang sau →', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${nextPage}" data-id="${esc(q?.id || '')}"`) : ''}` : ''}</div>${pages.some(item => item.text?.trim()) ? foot(btn('generate-from-source', 'Dùng tài liệu để tạo đề', 'primary', 'data-doc="' + esc(d.id) + '"')) : ''}`);
+  c.modal(esc(d.name), `<div class="source-controls source-jump-bar" data-source-active-page="${p.number}"><span class="pill">${pageStatusPill}</span>${pages.length > 1 ? `${prevPage ? btn('source', '← Trang trước', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${prevPage}" data-id="${esc(q?.id || '')}"`) : ''}<select id="source-page" aria-label="Trang / slide">${pages.map(x => `<option value="${x.number}" ${x.number === p.number ? 'selected' : ''}>${d.kind === 'slides' ? 'Slide' : 'Trang'} ${x.number}${pages.length > 1 ? ' / ' + pages.length : ''}</option>`).join('')}</select>${nextPage ? btn('source', 'Trang sau →', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${nextPage}" data-id="${esc(q?.id || '')}"`) : ''}` : ''}</div>`);
   mountSourceReader(d, p, pdfEmbedUrl || remotePdfUrl, image, matchedQuote);
   if (matchedQuote && p.text) setTimeout(() => { if (typeof document !== 'undefined') document.getElementById('citation-jump-target')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, 40);
 }
@@ -1043,6 +1077,7 @@ function oldQuestionCardHTML(q, i) {
   }).filter(Boolean).join('');
   const badges = [
     q.type === 'truefalse' ? '<span class="pill">Đúng–Sai</span>' : '',
+    q.type === 'essay' ? '<span class="pill">Tự luận</span>' : '',
     q.answerKnown && Number.isInteger(q.answer) && (!q.type || q.type === 'mcq') && q.answer >= 0 && q.answer < 26 ? `<span class="pill">Đáp án ${String.fromCharCode(65 + q.answer)}</span>` : '',
     q.sourcePage ? `<span class="pill">Trang ${q.sourcePage}</span>` : '',
     q.incomplete ? '<span class="pill warn">Cần bổ sung phương án</span>' : '',
@@ -1760,7 +1795,7 @@ export async function handleMVPAction(action, node) {
     case 'generate': if (status?.localPoC) await c.act('matrix'); else showGenerate(); return true;
     case 'matrix-from-source': { const d = current().docs.find(d => d.id === node.dataset.doc); prepared = { type: 'matrix-source', docId: d.id, page: activeSourcePage }; c.modal('Đọc ma trận từ tài liệu', `<form id = "matrix-source-form" > ${field('Văn bản chứa ma trận', `<textarea name="text" rows="12" required>${esc(pagesOf(d).find(p => p.number === activeSourcePage)?.text || d.text || '')}</textarea>`)}${note('Cơ cấu AI đề xuất cần được xem và xác nhận; không tự coi mọi ô là đúng.')}${consent('matrix-source-consent')}${foot('<button type="submit" class="primary">Đọc & xem cơ cấu</button>')}</form> `); return true; }
     case 'apply-read-matrix': { const p = prepared; if (p.type !== 'read-matrix' || current().id !== p.examId || current().revision !== p.revision) throw Error('Đề đã đổi. Đọc lại ma trận.'); c.change('Nhập cơ cấu đọc từ tài liệu — chưa xác nhận', e => { e.matrix = p.result.matrix; e.matrixConfirmed = false; }); c.showMatrix(); return true; }
-    case 'apply-generated': { const p = prepared; if (p?.type !== 'generated' || p.examId !== current().id || p.revision !== current().revision) throw Error('Đề đã thay đổi; cần tạo hoặc xem lại đề xuất.'); let generatedIds = []; c.change('Đưa câu AI vào đề', e => { const qs = p.questions.map(q => { const nextSource = q.source?.docId ? { ...q.source, version: q.source.version || (e.docs.find(d => d.id === q.source.docId)?.version || 1) } : q.source; return { ...q, id: uid(), v: 1, source: nextSource, check: null, generated: { provider: p.provider, model: p.model, at: Date.now() } }; }); if (p.mode === 'replace') e.questions = qs; else e.questions.push(...qs); generatedIds = qs.map(q => q.id); qs.forEach(q => check(e, q)); }); $('#dialog').close(); if (p.autoCheck) void autoCheckQuestions(generatedIds, current().id, p.consent).catch(error => c.toast(error.message)); return true; }
+    case 'apply-generated': { const p = prepared; if (p?.type !== 'generated' || p.examId !== current().id || p.revision !== current().revision) throw Error('Đề đã thay đổi; cần tạo hoặc xem lại đề xuất.'); let generatedIds = []; c.change('Đưa câu AI vào đề', e => { const qs = p.questions.map(q => { const nextSource = q.source?.docId ? { ...q.source, version: q.source.version || (e.docs.find(d => d.id === q.source.docId)?.version || 1) } : q.source; return { ...q, id: uid(), v: 1, ...generatedSourceFields({...q,source:nextSource},e), check: null, generated: { provider: p.provider, model: p.model, at: Date.now() } }; }); if (p.mode === 'replace') e.questions = qs; else e.questions.push(...qs); generatedIds = qs.map(q => q.id); qs.forEach(q => check(e, q)); }); $('#dialog').close(); if (p.autoCheck) void autoCheckQuestions(generatedIds, current().id, p.consent).catch(error => c.toast(error.message)); return true; }
     case 'request-patch': await requestPatch(); return true;
     case 'apply-ai-patch': { const p = prepared, q = c.qget(p?.scope?.id); if (p?.type !== 'ai-patch' || p.examId !== current().id || q?.v !== p.scope.version) throw Error('Đề xuất đã cũ. Chọn lại câu để sửa.'); c.change('Sửa vùng chọn và phần phụ thuộc qua AI', () => { q.stem = p.stem; q.runs = null; q.options = p.result.options; q.answer = p.result.answer; q.explanation = p.result.explanation; if (q.type === 'essay') q.rubric = []; if (q.rule && !q.rule.startsWith('math-')) { q.dataLinked = true; q.rule = null; } touch(q); check(current(), q); }); $('#dialog').close(); void autoCheckQuestions([q.id], current().id, p.consent).catch(error => c.toast(error.message)); return true; }
     case 'ai-check': if (status?.localPoC) await openQuestionCheck(c, db.workspaceHeaders()); else showAICheck(); return true;

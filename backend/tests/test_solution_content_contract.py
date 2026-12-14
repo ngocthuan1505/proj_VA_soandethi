@@ -50,3 +50,20 @@ def test_math_work_can_share_conclusion_without_copying_summary():
 
 def test_content_key_preserves_decimal_at_start_of_math_line():
     assert solution_content_key("2.5 là kết quả.") != solution_content_key("5 là kết quả.")
+
+
+def test_reordered_summary_sentences_do_not_count_as_detailed_work():
+    with pytest.raises(AIError):
+        validate_solution_content(
+            "Chuyển vế được 2x=4. Chia hai vế được x=2.",
+            ["Chia hai vế được x=2.", "Chuyển vế được 2x=4."],
+        )
+
+
+def test_shared_prompt_requests_worked_reasoning_instead_of_more_summary():
+    from mach_backend.ai_questions import SOLUTION_GUIDANCE
+
+    assert "không phải tóm tắt dài hơn" in SOLUTION_GUIDANCE
+    assert "biến đổi trung gian" in SOLUTION_GUIDANCE
+    assert "điều kiện áp dụng" in SOLUTION_GUIDANCE
+    assert "không thêm bước rỗng" in SOLUTION_GUIDANCE
