@@ -143,7 +143,22 @@ def render_assets(math, figures, chrome):
         raise AIError("export_limit", "Dữ liệu công thức/hình quá lớn; tách đề trước khi xuất.")
     module_path = ROOT / "assets/export-render.mjs"
     use_cache = subprocess.run is _DEFAULT_SUBPROCESS_RUN and Path(chrome).is_file()
-    render_mtime = module_path.stat().st_mtime_ns if use_cache and module_path.is_file() else 0
+    render_mtime = (
+        max(
+            (
+                p.stat().st_mtime_ns
+                for p in (
+                    module_path,
+                    ROOT / "geometry.js",
+                    ROOT / "function-graph.js",
+                )
+                if p.is_file()
+            ),
+            default=0,
+        )
+        if use_cache
+        else 0
+    )
     cached_math: dict[str, str] = {}
     missing_math = norm_math
     fig_keys: list[str] = []
