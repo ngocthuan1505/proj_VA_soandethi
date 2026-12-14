@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Bàn soạn đề — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+.rb:hover,.tb:hover{background:#1e2c43}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6; background: #0b1320">
+<dc-import name="AppBar" theme="dark" page="Main" active="soan" doc="Đề kiểm tra giữa học kì I — Toán 10" hint-size="100%,56px"></dc-import>
+
+<div style="background: #131e30; border-bottom: 1px solid #2a374c">
+<div role="tablist" aria-label="Thanh lệnh" style="display: flex; align-items: center; gap: 4px; padding: 4px 16px 0; overflow-x: auto">
+<sc-for list="{{rtabsTop}}" as="t" hint-placeholder-count="7"><button role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+<span style="flex: 1"></span>
+<button onClick="{{toggleRibbon}}" aria-label="{{ribbonToggleLabel}}" aria-expanded="{{ribbonOpen}}" style="width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; color: #c3cdda; font-size: 14px">{{ribbonArrow}}</button>
+</div>
+<sc-if value="{{showRibbon}}" hint-placeholder-val="{{ true }}">
+<div role="toolbar" aria-label="{{curTabName}}" style="display: flex; align-items: stretch; padding: 8px 8px 4px; border-top: 1px solid #2a374c; overflow-x: auto; min-height: 104px; box-sizing: border-box">
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Bảng nhớ tạm" style="display: flex; flex-direction: column; padding: 0 14px; border-right: 1px solid #2a374c; flex: 0 0 auto">
+<div style="flex: 1; display: flex; gap: 8px; align-items: center">
+<button onClick="{{doPaste}}" class="rb" style="display: flex; flex-direction: column; align-items: center; gap: 4px; width: 56px; min-height: 64px; border: 0; border-radius: 6px; background: transparent; font-size: 12px"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v3H8z M6 6H5v15h14V6h-1"></path></svg>Dán</button>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<button onClick="{{doCut}}" class="rb" style="display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; font-size: 13px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.7" stroke-linecap="round"><path d="M6 4a3 3 0 1 0 0 6a3 3 0 0 0 0-6z M6 14a3 3 0 1 0 0 6a3 3 0 0 0 0-6z M8.5 8.5L20 18 M8.5 15.5L20 6"></path></svg>Cắt</button>
+<button onClick="{{doCopy}}" class="rb" style="display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; font-size: 13px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h11v11H9z M5 15V4h11"></path></svg>Sao chép</button>
+</div>
+</div>
+<span style="text-align: center; font-size: 11px; color: #a2afc1; padding-top: 4px">Bảng nhớ tạm</span>
+</div>
+
+<div role="group" aria-label="Phông chữ" style="display: flex; flex-direction: column; padding: 0 14px; border-right: 1px solid #2a374c; flex: 0 0 auto">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; justify-content: center">
+<div style="display: flex; gap: 6px">
+<label style="display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Phông chữ</span><select value="{{fontVal}}" onChange="{{setFont}}" style="width: 172px; min-height: 32px; padding: 0 6px; border: 1px solid #3a4a63; border-radius: 6px; background: #131e30; font: inherit; font-size: 13px; color: #e9eef6"><sc-for list="{{fontOpts}}" as="o" hint-placeholder-count="4"><option value="{{o}}">{{o}}</option></sc-for></select></label>
+<label style="display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Cỡ chữ</span><select value="{{sizeVal}}" onChange="{{setSize}}" style="width: 64px; min-height: 32px; padding: 0 6px; border: 1px solid #3a4a63; border-radius: 6px; background: #131e30; font: inherit; font-size: 13px; color: #e9eef6"><sc-for list="{{sizeOpts}}" as="o" hint-placeholder-count="4"><option value="{{o}}">{{o}}</option></sc-for></select></label>
+</div>
+<div style="display: flex; gap: 2px">
+<sc-for list="{{fontBtns}}" as="f" hint-placeholder-count="6"><button onClick="{{f.act}}" aria-pressed="{{f.on}}" class="rb" aria-label="{{f.label}}" style="{{f.style}}">{{f.text}}</button></sc-for>
+</div>
+</div>
+<span style="text-align: center; font-size: 11px; color: #a2afc1; padding-top: 4px">Phông chữ</span>
+</div>
+
+<div role="group" aria-label="Đoạn văn" style="display: flex; flex-direction: column; padding: 0 14px; border-right: 1px solid #2a374c; flex: 0 0 auto">
+<div style="flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; align-content: center">
+<sc-for list="{{paraBtns}}" as="p" hint-placeholder-count="7"><button onClick="{{p.act}}" aria-pressed="{{p.on}}" class="rb" aria-label="{{p.label}}" style="{{p.style}} display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e9eef6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{{p.icon}}"></path></svg></button></sc-for>
+</div>
+<span style="text-align: center; font-size: 11px; color: #a2afc1; padding-top: 4px">Đoạn văn</span>
+</div>
+
+<div role="group" aria-label="Kiểu văn bản" style="display: flex; flex-direction: column; padding: 0 14px; border-right: 1px solid #2a374c; flex: 0 0 auto">
+<div style="flex: 1; display: flex; gap: 6px; align-items: center">
+<sc-for list="{{styles}}" as="st" hint-placeholder-count="3"><button onClick="{{st.pick}}" aria-pressed="{{st.on}}" style="{{st.box}}"><span style="{{st.sample}}">{{st.sampleText}}</span><span style="font-size: 11px; color: #a2afc1">{{st.name}}</span></button></sc-for>
+</div>
+<span style="text-align: center; font-size: 11px; color: #a2afc1; padding-top: 4px">Kiểu văn bản</span>
+</div>
+
+<div role="group" aria-label="Chỉnh sửa" style="display: flex; flex-direction: column; padding: 0 14px; flex: 0 0 auto">
+<div style="flex: 1; display: flex; align-items: stretch; gap: 2px">
+<button onClick="{{toggleFind}}" aria-pressed="{{findOn}}" class="rb" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 76px; min-height: 64px; padding: 6px; box-sizing: border-box; border: 0; border-radius: 6px; background: transparent; font-size: 12px; line-height: 1.3; color: #e9eef6; text-decoration: none"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.7" stroke-linecap="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M21 21l-5-5"></path></svg>Tìm &amp; thay</button>
+<a href="PhanTichToi.dc.html" class="rb" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 76px; min-height: 64px; padding: 6px; box-sizing: border-box; border: 0; border-radius: 6px; background: transparent; font-size: 12px; line-height: 1.3; color: #e9eef6; text-decoration: none"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.7" stroke-linecap="round"><path d="M5 20V10M10 20V4M15 20v-7M20 20v-4"></path></svg>Phân tích đề</a>
+</div>
+<span style="text-align: center; font-size: 11px; color: #a2afc1; padding-top: 4px">Chỉnh sửa</span>
+</div>
+</sc-if>
+
+<sc-if value="{{notHome}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<div role="group" aria-label="{{g.name}}" style="display: flex; flex-direction: column; padding: 0 10px; border-right: 1px solid #2a374c; flex: 0 0 auto">
+<div style="flex: 1; display: flex; gap: 2px; align-items: center">
+<sc-for list="{{g.items}}" as="it" hint-placeholder-count="3">
+<sc-if value="{{it.isLink}}" hint-placeholder-val="{{ false }}"><a href="{{it.href}}" class="rb" style="display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 66px; min-height: 64px; padding: 6px; border-radius: 6px; font-size: 12px; color: #e9eef6; text-decoration: none; box-sizing: border-box"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{it.icon}}"></path></svg><span style="white-space: nowrap">{{it.label}}</span></a></sc-if>
+<sc-if value="{{it.notLink}}" hint-placeholder-val="{{ true }}"><button onClick="{{it.act}}" aria-pressed="{{it.on}}" class="rb" style="{{it.style}}"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{it.icon}}"></path></svg><span style="white-space: nowrap">{{it.label}}</span></button></sc-if>
+</sc-for>
+</div>
+<span style="text-align: center; font-size: 11px; color: #a2afc1; padding-top: 4px">{{g.name}}</span>
+</div>
+</sc-for>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{showFind}}" hint-placeholder-val="{{ false }}">
+<div role="search" aria-label="Tìm và thay" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid #2a374c; background: #0c1422">
+<label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #c3cdda">Tìm<input value="{{find}}" onInput="{{setFind}}" onChange="{{setFind}}" placeholder="Ví dụ: tập hợp" style="width: 200px; min-height: 34px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 6px; font: inherit; font-size: 14px; color: #e9eef6; background: #131e30"></label>
+<label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #c3cdda">Thay bằng<input value="{{repl}}" onInput="{{setRepl}}" onChange="{{setRepl}}" style="width: 180px; min-height: 34px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 6px; font: inherit; font-size: 14px; color: #e9eef6; background: #131e30"></label>
+<span style="font-size: 13px; color: #a2afc1; min-width: 140px">{{findText}}</span>
+<button onClick="{{findNext}}" style="min-height: 34px; padding: 0 12px; border: 1px solid #3a4a63; border-radius: 6px; background: #131e30">Câu tiếp theo</button>
+<button onClick="{{replaceAll}}" style="min-height: 34px; padding: 0 12px; border: 0; border-radius: 6px; background: #275fa8; color: #ffffff; font-weight: 600">Thay tất cả</button>
+<button onClick="{{toggleFind}}" aria-label="Đóng tìm và thay" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; font-size: 18px; color: #c3cdda">×</button>
+</div>
+</sc-if>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 0">
+<button onClick="{{toggleDocs}}" aria-pressed="{{docsOn}}" style="{{docsStyle}}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h3M4 12h3M4 18h3M10 6h10M10 12h10M10 18h10"></path></svg>Tài liệu</button>
+<span style="flex: 1"></span>
+<div role="group" aria-label="Chế độ xem" style="display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: #0c1422">
+<sc-for list="{{viewBtns}}" as="v" hint-placeholder-count="3"><button onClick="{{v.pick}}" aria-pressed="{{v.on}}" style="{{v.style}}">{{v.label}}</button></sc-for>
+</div>
+</div>
+
+<main style="flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; padding: 12px">
+
+<sc-if value="{{docsOpen}}" hint-placeholder-val="{{ true }}">
+<aside aria-label="Tài liệu" style="flex: 1 1 240px; max-width: 300px; background: #131e30; border: 1px solid #2a374c; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<b style="font-size: 16px">Cấu trúc tài liệu</b>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px"><span style="padding: 2px 10px; border-radius: 10px; background: #1e2c43; color: #cfe2ff; font-weight: 600">Toán 10</span><span style="padding: 2px 10px; border-radius: 10px; background: #1e2c43; color: #cfe2ff; font-weight: 600">{{qCount}} câu</span><span style="padding: 2px 10px; border-radius: 10px; background: #1e2c43; color: #cfe2ff; font-weight: 600">90 phút</span></div>
+<div role="tablist" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 8px; background: #0c1422">
+<sc-for list="{{ltabs}}" as="t" hint-placeholder-count="4"><button role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+</div>
+
+<sc-if value="{{isMuc}}" hint-placeholder-val="{{ true }}">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 600; color: #c3cdda">{{s.title}}</span>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{s.qs}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" aria-label="{{c.aria}}" style="{{c.chip}}">{{c.n}}</button></sc-for>
+<button onClick="{{s.add}}" aria-label="Thêm câu vào phần này" style="height: 36px; border: 1px dashed #4a5a73; border-radius: 6px; background: transparent; color: #a2afc1; font-size: 18px">+</button>
+</div>
+</div>
+</sc-for>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 10px; border-top: 1px solid #2a374c; font-size: 12px; color: #c3cdda">
+<span style="display: flex; align-items: center; gap: 6px"><i style="width: 12px; height: 12px; border-radius: 3px; border: 2px solid #b45309; background: #3a2412"></i>Thiếu đáp án</span>
+<span style="display: flex; align-items: center; gap: 6px"><i style="width: 12px; height: 12px; border-radius: 3px; border: 1px solid #4a5a73; box-shadow: inset 0 -3px 0 #80b7ff"></i>Đã duyệt</span>
+</div>
+</sc-if>
+<sc-if value="{{isMau}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{presets}}" as="p" hint-placeholder-count="4">
+<button onClick="{{p.pick}}" aria-pressed="{{p.on}}" style="{{p.style}}"><b>{{p.name}}</b><span style="font-size: 12px; color: #a2afc1; line-height: 1.45">{{p.desc}}</span></button>
+</sc-for>
+</sc-if>
+<sc-if value="{{isNguon}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #0c1422; font-size: 12px"><span>{{srcSummary}}</span><button onClick="{{manageSources}}" style="min-height: 30px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 6px; background: #131e30; font-size: 12px">Quản lý nguồn</button></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+<button onClick="{{openAdd}}" style="min-height: 38px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">＋ Thêm nguồn</button>
+<button onClick="{{openNote}}" style="min-height: 38px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">＋ Tạo ghi chú</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid #2a374c; border-radius: 8px">
+<b style="font-size: 12px">Tìm nguồn trên web</b>
+<div style="display: flex; gap: 6px"><label style="flex: 1; display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Tìm nguồn trên web</span><input value="{{web}}" onInput="{{setWeb}}" onChange="{{setWeb}}" placeholder="Tìm sách, bài học, tài liệu…" style="width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 8px; font: inherit; font-size: 13px; color: #e9eef6; background: #131e30"></label><button onClick="{{searchWeb}}" aria-label="Tìm nguồn" style="width: 40px; min-height: 36px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-size: 16px">→</button></div>
+<sc-for list="{{webResults}}" as="w" hint-placeholder-count="0"><div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; background: #0c1422; font-size: 12px"><span style="line-height: 1.4">{{w.title}}</span><button onClick="{{w.add}}" style="min-height: 30px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 6px; background: #131e30; font-size: 12px; white-space: nowrap">{{w.btn}}</button></div></sc-for>
+</div>
+<div style="display: flex; align-items: center; gap: 8px"><button onClick="{{toggleSort}}" aria-label="{{sortLabel}}" title="{{sortLabel}}" style="width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c3cdda" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h11M4 18h6"></path></svg></button><label style="flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 13px; color: #c3cdda; padding: 0 2px">Chọn tất cả<input type="checkbox" checked="{{allOn}}" onChange="{{toggleAll}}" style="width: 18px; height: 18px; accent-color: #80b7ff"></label></div>
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="2">
+<label style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid #2a374c; border-radius: 8px; cursor: pointer"><input type="checkbox" checked="{{s.on}}" onChange="{{s.toggle}}" style="width: 18px; height: 18px; margin-top: 2px; accent-color: #80b7ff"><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-size: 11px; font-weight: 700; color: #80b7ff">{{s.kind}}</span><b style="line-height: 1.35">{{s.name}}</b></span></label>
+</sc-for>
+<sc-for list="{{lessons}}" as="h" hint-placeholder-count="0"><div style="display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid #2a374c; border-radius: 8px"><span style="font-size: 11px; font-weight: 700; color: #80b7ff">SGK</span><b style="line-height: 1.35">{{h}}</b></div></sc-for>
+<button onClick="{{addLesson}}" style="min-height: 38px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">{{lessonBtn}}</button>
+<span style="font-size: 12px; color: #a2afc1; line-height: 1.5">Chỉ nguồn được tick mới gửi cho trợ lý. Câu sinh ra từ nguồn mang nhãn trích dẫn.</span>
+</sc-if>
+<sc-if value="{{isStudio}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #0c1422; font-size: 12px"><span>{{studioSrc}}</span><button onClick="{{studioPickSrc}}" style="min-height: 30px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 6px; background: #131e30; font-size: 12px">Chọn nguồn</button></div>
+<sc-for list="{{studioKinds}}" as="k" hint-placeholder-count="3"><button onClick="{{k.make}}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid #2a374c; border-radius: 8px; background: #131e30"><b style="color: #80b7ff">＋ {{k.title}}</b><span style="font-size: 12px; color: #a2afc1; line-height: 1.45">{{k.desc}}</span></button></sc-for>
+<span style="font-size: 12px; color: #a2afc1; line-height: 1.5">Tạo ngay trên máy từ các trang nguồn đã chọn, không cần khóa AI.</span>
+<label style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #c3cdda"><input type="checkbox" checked="{{studioAi}}" onChange="{{toggleStudioAi}}" style="width: 16px; height: 16px; accent-color: #80b7ff">Dùng AI mở rộng (cần cho phép gửi nguồn)</label>
+<b style="font-size: 13px">Học liệu đã tạo ({{studioCount}})</b>
+<sc-if value="{{noStudio}}" hint-placeholder-val="{{ true }}"><span style="font-size: 12px; color: #a2afc1; line-height: 1.5">Đề này chưa có học liệu Studio. Chọn 1 trong 3 loại ở trên; đề đang soạn không bị đổi.</span></sc-if>
+<sc-for list="{{studioItems}}" as="m" hint-placeholder-count="0"><div style="{{m.box}}"><button onClick="{{m.open}}" style="flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer"><b style="line-height: 1.35">{{m.title}}</b><span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #a2afc1"><span style="{{m.chip}}">{{m.kind}}</span>{{m.srcText}}</span></button><button onClick="{{m.remove}}" aria-label="Xóa học liệu {{m.title}}" style="width: 34px; height: 34px; border: 1px solid #f3c4b4; border-radius: 8px; background: #131e30; color: #fdba74; cursor: pointer">×</button></div></sc-for>
+</sc-if>
+<button onClick="{{toggleRules}}" aria-expanded="{{rulesExp}}" style="margin-top: 4px; display: flex; justify-content: space-between; align-items: center; min-height: 38px; border: 1px solid #2a374c; border-radius: 8px; background: #0c1422; text-align: left; padding: 0 12px; color: #c3cdda">{{rulesLabel}}<span aria-hidden="true">{{rulesArrow}}</span></button>
+<sc-if value="{{rulesOpen}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+<span style="color: #a2afc1; line-height: 1.5">Yêu cầu ra đề được nhớ và áp dụng cho đề sau.</span>
+<sc-for list="{{rules}}" as="r" hint-placeholder-count="0"><span style="padding: 6px 10px; border-radius: 8px; background: #0c1422; line-height: 1.45">{{r}}</span></sc-for>
+<button onClick="{{addRule}}" style="min-height: 36px; border: 1px dashed #4a5a73; border-radius: 8px; background: transparent; color: #c3cdda">{{ruleBtn}}</button>
+</div>
+</sc-if>
+</aside>
+</sc-if>
+
+<section aria-label="Trang đề" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px">
+<sc-if value="{{showRuler}}" hint-placeholder-val="{{ true }}">
+<div aria-hidden="true" style="position: relative; width: 100%; max-width: 794px; height: 28px; box-sizing: border-box; background: #131e30; border: 1px solid #2a374c; border-radius: 6px; overflow: hidden; font-family: 'Segoe UI', sans-serif; font-size: 10px; color: #a2afc1">
+<div style="position: absolute; left: 0; top: 0; bottom: 0; width: 7.14%; background: #0c1422"></div>
+<div style="position: absolute; right: 0; top: 0; bottom: 0; width: 7.14%; background: #0c1422"></div>
+<sc-for list="{{rulerMarks}}" as="m" hint-placeholder-count="36"><span style="{{m.style}}"></span></sc-for>
+<sc-for list="{{rulerNums}}" as="m" hint-placeholder-count="18"><span style="{{m.style}}">{{m.n}}</span></sc-for>
+<span style="position: absolute; left: 7.14%; top: 0; transform: translateX(-50%); width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid #80b7ff"></span><span style="position: absolute; left: 7.14%; bottom: 0; transform: translateX(-50%); width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 7px solid #80b7ff"></span><span style="position: absolute; left: 92.86%; bottom: 0; transform: translateX(-50%); width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 7px solid #80b7ff"></span>
+</div>
+</sc-if>
+<article style="width: 100%; max-width: 794px; box-sizing: border-box; background: #ffffff; border: 1px solid #dfe6ed; box-shadow: 0 2px 10px rgba(27, 41, 53, 0.08); padding: 40px 56px 56px; font-family: 'Times New Roman', Times, serif; font-size: 16px; line-height: 1.5; color: #111111">
+<div style="{{paperFont}}">
+<div style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px dashed #dfe6ed; font-family: 'Segoe UI', sans-serif; font-size: 12px">
+<sc-for list="{{presetChips}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="{{c.style}}">{{c.name}}</button></sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; text-align: center; font-size: 15px">
+<div><b>[TÊN TRƯỜNG]</b><br>TỔ TOÁN — TIN</div>
+<div><b>ĐỀ KIỂM TRA GIỮA HỌC KÌ I</b><br>Môn: Toán 10 · Thời gian: 90 phút<br><span style="display: inline-block; margin-top: 4px; padding: 0 10px; border: 1px solid #111111">Mã đề 101</span></div>
+</div>
+<p style="margin: 16px 0 6px">Họ và tên: ......................................................... Số báo danh: ..................</p>
+<h2 style="font-size: 16px; margin: 16px 0 8px">PHẦN I. Câu trắc nghiệm nhiều phương án lựa chọn</h2>
+<sc-for list="{{p1}}" as="q" hint-placeholder-count="4">
+<div onClick="{{q.pick}}" style="{{q.box}}">
+<p style="{{q.stemStyle}}"><b>Câu {{q.n}}.</b> {{q.stem}}</p>
+<sc-for list="{{q.ins}}" as="x" hint-placeholder-count="0"><div style="{{x.style}}">{{x.label}}</div></sc-for>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px">
+<sc-for list="{{q.opts}}" as="o" hint-placeholder-count="4"><span style="display: flex; gap: 6px; align-items: baseline"><b style="{{o.mark}}">{{o.k}}.</b><span>{{o.t}}</span></span></sc-for>
+</div>
+<sc-if value="{{q.hasCite}}" hint-placeholder-val="{{ false }}"><button onClick="{{q.openCite}}" aria-label="{{q.citeAria}}" aria-expanded="{{q.citeExp}}" style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px 3px 3px; border: 0; border-radius: 14px; background: #1f2229; color: #fefefe; font: 700 12px 'Segoe UI', sans-serif; cursor: pointer"><span style="padding: 1px 8px; border-radius: 10px; background: #3a3f4a; color: #e6e8ec">{{q.citeShort}}</span>Tr. {{q.citePage}}</button></sc-if>
+<sc-if value="{{q.citeOpen}}" hint-placeholder-val="{{ false }}"><div role="dialog" aria-label="Trích dẫn" style="margin: 6px 0 4px; max-width: 470px; padding: 14px 16px; border-radius: 16px; background: #1f2229; color: #f1f3f6; font-family: 'Segoe UI', sans-serif; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); cursor: default">
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px"><span style="padding: 2px 10px; border-radius: 12px; background: #26375a; border: 1px solid #4a6aa8; color: #c9dbff; font-weight: 600; font-size: 12px">{{q.citeKind}}</span><span style="padding: 2px 10px; border-radius: 12px; background: #1f3b2c; border: 1px solid #3f8a5f; color: #b9ecc9; font-weight: 600; font-size: 12px">Học liệu</span><span style="padding: 2px 10px; border-radius: 12px; background: #2c2f36; border: 1px solid #4b505b; color: #d5d9e0; font-weight: 600; font-size: 12px">Bản v1</span></div>
+<b style="display: block; font-size: 16px; line-height: 1.35; margin-bottom: 6px">{{q.citeTitle}} · Trang {{q.citePage}}</b>
+<span style="display: block; color: #c4c9d2; line-height: 1.5">{{q.citeQuote}}</span>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px"><span style="padding: 2px 10px; border-radius: 12px; background: #26375a; border: 1px solid #4a6aa8; color: #c9dbff; font-size: 12px; font-weight: 600">Trang {{q.citePage}}</span><span style="flex: 1"></span><a href="XemNguonToi.dc.html" style="color: #f1f3f6; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 4px">Xem nguồn</a><button onClick="{{q.changeCite}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #5b616d; border-radius: 16px; background: transparent; color: #f1f3f6; font-weight: 600">Đổi nguồn</button><button onClick="{{q.dropCite}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #a35a5a; border-radius: 16px; background: transparent; color: #f3b4b4; font-weight: 600">Bỏ nguồn</button></div>
+</div></sc-if>
+<sc-if value="{{showKey}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 6px; font-family: 'Segoe UI', sans-serif">
+<button onClick="{{q.toggleSol}}" aria-expanded="{{q.solExp}}" style="padding: 1px 8px; border: 1px solid #c9d2db; border-radius: 10px; background: transparent; font-size: 11px; font-weight: 600; color: #2a4f80; cursor: pointer">{{q.solBtn}}</button>
+<sc-if value="{{q.solOpen}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 8px; padding: 10px 12px; border: 1px solid #e3e8ee; border-radius: 12px; background: #fbfcfe; cursor: default">
+<div role="tablist" aria-label="Kiểu lời giải" style="display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 10px; background: #eef2f7"><button role="tab" onClick="{{q.solShort}}" aria-selected="{{q.shortOn}}" style="{{q.shortTab}}">1. Giải ngắn gọn</button><button role="tab" onClick="{{q.solLong}}" aria-selected="{{q.longOn}}" style="{{q.longTab}}">2. Lời giải chi tiết từng bước ({{q.stepCount}} bước)</button></div>
+<sc-if value="{{q.isShort}}" hint-placeholder-val="{{ true }}"><div style="margin-top: 8px; padding: 10px 14px; border: 1px solid #e3e8ee; border-radius: 10px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 16px">{{q.shortSol}}</div></sc-if>
+<sc-if value="{{q.isLong}}" hint-placeholder-val="{{ false }}"><ol style="margin: 8px 0 0; padding: 10px 14px 10px 32px; border: 1px solid #e3e8ee; border-radius: 10px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 15px; line-height: 1.6"><sc-for list="{{q.stepRows}}" as="st" hint-placeholder-count="2"><li>{{st.text}} <b style="font-family: 'Segoe UI', sans-serif; font-size: 12px; color: #2a4f80">({{st.pts}})</b></li></sc-for></ol></sc-if>
+<div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e3e8ee"><button onClick="{{q.editSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Sửa lời giải</button><button onClick="{{q.genSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Sinh lời giải chi tiết</button><button onClick="{{q.hintSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Dẫn hướng lời giải</button></div>
+</div></sc-if>
+</div></sc-if>
+</div>
+</sc-for>
+<h2 style="font-size: 16px; margin: 16px 0 8px">PHẦN II. Câu trắc nghiệm đúng sai</h2>
+<sc-for list="{{p2}}" as="q" hint-placeholder-count="1">
+<div onClick="{{q.pick}}" style="{{q.box}}">
+<p style="{{q.stemStyle}}"><b>Câu {{q.n}}.</b> {{q.stem}}</p>
+<sc-for list="{{q.ins}}" as="x" hint-placeholder-count="0"><div style="{{x.style}}">{{x.label}}</div></sc-for>
+<sc-for list="{{q.items}}" as="o" hint-placeholder-count="4"><p style="margin: 0; display: flex; justify-content: space-between; gap: 12px"><span>{{o.k}}) {{o.t}}</span><sc-if value="{{showKey}}" hint-placeholder-val="{{ false }}"><span style="font-family: 'Segoe UI', sans-serif; font-size: 12px; font-weight: 700; color: #234b7d">{{o.v}}</span></sc-if></p></sc-for>
+<sc-if value="{{q.hasCite}}" hint-placeholder-val="{{ false }}"><button onClick="{{q.openCite}}" aria-label="{{q.citeAria}}" aria-expanded="{{q.citeExp}}" style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px 3px 3px; border: 0; border-radius: 14px; background: #1f2229; color: #fefefe; font: 700 12px 'Segoe UI', sans-serif; cursor: pointer"><span style="padding: 1px 8px; border-radius: 10px; background: #3a3f4a; color: #e6e8ec">{{q.citeShort}}</span>Tr. {{q.citePage}}</button></sc-if>
+<sc-if value="{{q.citeOpen}}" hint-placeholder-val="{{ false }}"><div role="dialog" aria-label="Trích dẫn" style="margin: 6px 0 4px; max-width: 470px; padding: 14px 16px; border-radius: 16px; background: #1f2229; color: #f1f3f6; font-family: 'Segoe UI', sans-serif; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); cursor: default">
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px"><span style="padding: 2px 10px; border-radius: 12px; background: #26375a; border: 1px solid #4a6aa8; color: #c9dbff; font-weight: 600; font-size: 12px">{{q.citeKind}}</span><span style="padding: 2px 10px; border-radius: 12px; background: #1f3b2c; border: 1px solid #3f8a5f; color: #b9ecc9; font-weight: 600; font-size: 12px">Học liệu</span><span style="padding: 2px 10px; border-radius: 12px; background: #2c2f36; border: 1px solid #4b505b; color: #d5d9e0; font-weight: 600; font-size: 12px">Bản v1</span></div>
+<b style="display: block; font-size: 16px; line-height: 1.35; margin-bottom: 6px">{{q.citeTitle}} · Trang {{q.citePage}}</b>
+<span style="display: block; color: #c4c9d2; line-height: 1.5">{{q.citeQuote}}</span>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px"><span style="padding: 2px 10px; border-radius: 12px; background: #26375a; border: 1px solid #4a6aa8; color: #c9dbff; font-size: 12px; font-weight: 600">Trang {{q.citePage}}</span><span style="flex: 1"></span><a href="XemNguonToi.dc.html" style="color: #f1f3f6; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 4px">Xem nguồn</a><button onClick="{{q.changeCite}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #5b616d; border-radius: 16px; background: transparent; color: #f1f3f6; font-weight: 600">Đổi nguồn</button><button onClick="{{q.dropCite}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #a35a5a; border-radius: 16px; background: transparent; color: #f3b4b4; font-weight: 600">Bỏ nguồn</button></div>
+</div></sc-if>
+<sc-if value="{{showKey}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 6px; font-family: 'Segoe UI', sans-serif">
+<button onClick="{{q.toggleSol}}" aria-expanded="{{q.solExp}}" style="padding: 1px 8px; border: 1px solid #c9d2db; border-radius: 10px; background: transparent; font-size: 11px; font-weight: 600; color: #2a4f80; cursor: pointer">{{q.solBtn}}</button>
+<sc-if value="{{q.solOpen}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 8px; padding: 10px 12px; border: 1px solid #e3e8ee; border-radius: 12px; background: #fbfcfe; cursor: default">
+<div role="tablist" aria-label="Kiểu lời giải" style="display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 10px; background: #eef2f7"><button role="tab" onClick="{{q.solShort}}" aria-selected="{{q.shortOn}}" style="{{q.shortTab}}">1. Giải ngắn gọn</button><button role="tab" onClick="{{q.solLong}}" aria-selected="{{q.longOn}}" style="{{q.longTab}}">2. Lời giải chi tiết từng bước ({{q.stepCount}} bước)</button></div>
+<sc-if value="{{q.isShort}}" hint-placeholder-val="{{ true }}"><div style="margin-top: 8px; padding: 10px 14px; border: 1px solid #e3e8ee; border-radius: 10px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 16px">{{q.shortSol}}</div></sc-if>
+<sc-if value="{{q.isLong}}" hint-placeholder-val="{{ false }}"><ol style="margin: 8px 0 0; padding: 10px 14px 10px 32px; border: 1px solid #e3e8ee; border-radius: 10px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 15px; line-height: 1.6"><sc-for list="{{q.stepRows}}" as="st" hint-placeholder-count="2"><li>{{st.text}} <b style="font-family: 'Segoe UI', sans-serif; font-size: 12px; color: #2a4f80">({{st.pts}})</b></li></sc-for></ol></sc-if>
+<div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e3e8ee"><button onClick="{{q.editSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Sửa lời giải</button><button onClick="{{q.genSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Sinh lời giải chi tiết</button><button onClick="{{q.hintSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Dẫn hướng lời giải</button></div>
+</div></sc-if>
+</div></sc-if>
+</div>
+</sc-for>
+<h2 style="font-size: 16px; margin: 16px 0 8px">PHẦN III. Câu trắc nghiệm trả lời ngắn</h2>
+<sc-for list="{{p3}}" as="q" hint-placeholder-count="1">
+<div onClick="{{q.pick}}" style="{{q.box}}">
+<p style="{{q.stemStyle}}"><b>Câu {{q.n}}.</b> {{q.stem}}</p>
+<sc-for list="{{q.ins}}" as="x" hint-placeholder-count="0"><div style="{{x.style}}">{{x.label}}</div></sc-for>
+<sc-if value="{{showKey}}" hint-placeholder-val="{{ false }}"><span style="font-family: 'Segoe UI', sans-serif; font-size: 12px; padding: 2px 8px; border-radius: 4px; background: #e4eefa; color: #1f3f66">Đáp số: {{q.key}}</span></sc-if>
+<sc-if value="{{q.hasCite}}" hint-placeholder-val="{{ false }}"><button onClick="{{q.openCite}}" aria-label="{{q.citeAria}}" aria-expanded="{{q.citeExp}}" style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px 3px 3px; border: 0; border-radius: 14px; background: #1f2229; color: #fefefe; font: 700 12px 'Segoe UI', sans-serif; cursor: pointer"><span style="padding: 1px 8px; border-radius: 10px; background: #3a3f4a; color: #e6e8ec">{{q.citeShort}}</span>Tr. {{q.citePage}}</button></sc-if>
+<sc-if value="{{q.citeOpen}}" hint-placeholder-val="{{ false }}"><div role="dialog" aria-label="Trích dẫn" style="margin: 6px 0 4px; max-width: 470px; padding: 14px 16px; border-radius: 16px; background: #1f2229; color: #f1f3f6; font-family: 'Segoe UI', sans-serif; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); cursor: default">
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px"><span style="padding: 2px 10px; border-radius: 12px; background: #26375a; border: 1px solid #4a6aa8; color: #c9dbff; font-weight: 600; font-size: 12px">{{q.citeKind}}</span><span style="padding: 2px 10px; border-radius: 12px; background: #1f3b2c; border: 1px solid #3f8a5f; color: #b9ecc9; font-weight: 600; font-size: 12px">Học liệu</span><span style="padding: 2px 10px; border-radius: 12px; background: #2c2f36; border: 1px solid #4b505b; color: #d5d9e0; font-weight: 600; font-size: 12px">Bản v1</span></div>
+<b style="display: block; font-size: 16px; line-height: 1.35; margin-bottom: 6px">{{q.citeTitle}} · Trang {{q.citePage}}</b>
+<span style="display: block; color: #c4c9d2; line-height: 1.5">{{q.citeQuote}}</span>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px"><span style="padding: 2px 10px; border-radius: 12px; background: #26375a; border: 1px solid #4a6aa8; color: #c9dbff; font-size: 12px; font-weight: 600">Trang {{q.citePage}}</span><span style="flex: 1"></span><a href="XemNguonToi.dc.html" style="color: #f1f3f6; font-weight: 600; text-decoration: underline dotted; text-underline-offset: 4px">Xem nguồn</a><button onClick="{{q.changeCite}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #5b616d; border-radius: 16px; background: transparent; color: #f1f3f6; font-weight: 600">Đổi nguồn</button><button onClick="{{q.dropCite}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #a35a5a; border-radius: 16px; background: transparent; color: #f3b4b4; font-weight: 600">Bỏ nguồn</button></div>
+</div></sc-if>
+<sc-if value="{{showKey}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 6px; font-family: 'Segoe UI', sans-serif">
+<button onClick="{{q.toggleSol}}" aria-expanded="{{q.solExp}}" style="padding: 1px 8px; border: 1px solid #c9d2db; border-radius: 10px; background: transparent; font-size: 11px; font-weight: 600; color: #2a4f80; cursor: pointer">{{q.solBtn}}</button>
+<sc-if value="{{q.solOpen}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 8px; padding: 10px 12px; border: 1px solid #e3e8ee; border-radius: 12px; background: #fbfcfe; cursor: default">
+<div role="tablist" aria-label="Kiểu lời giải" style="display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 10px; background: #eef2f7"><button role="tab" onClick="{{q.solShort}}" aria-selected="{{q.shortOn}}" style="{{q.shortTab}}">1. Giải ngắn gọn</button><button role="tab" onClick="{{q.solLong}}" aria-selected="{{q.longOn}}" style="{{q.longTab}}">2. Lời giải chi tiết từng bước ({{q.stepCount}} bước)</button></div>
+<sc-if value="{{q.isShort}}" hint-placeholder-val="{{ true }}"><div style="margin-top: 8px; padding: 10px 14px; border: 1px solid #e3e8ee; border-radius: 10px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 16px">{{q.shortSol}}</div></sc-if>
+<sc-if value="{{q.isLong}}" hint-placeholder-val="{{ false }}"><ol style="margin: 8px 0 0; padding: 10px 14px 10px 32px; border: 1px solid #e3e8ee; border-radius: 10px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 15px; line-height: 1.6"><sc-for list="{{q.stepRows}}" as="st" hint-placeholder-count="2"><li>{{st.text}} <b style="font-family: 'Segoe UI', sans-serif; font-size: 12px; color: #2a4f80">({{st.pts}})</b></li></sc-for></ol></sc-if>
+<div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e3e8ee"><button onClick="{{q.editSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Sửa lời giải</button><button onClick="{{q.genSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Sinh lời giải chi tiết</button><button onClick="{{q.hintSol}}" style="min-height: 32px; padding: 0 12px; border: 1px solid #c9d2db; border-radius: 8px; background: #fefefe; font-family: 'Times New Roman', serif; font-size: 14px; color: #111111; cursor: pointer">Dẫn hướng lời giải</button></div>
+</div></sc-if>
+</div></sc-if>
+</div>
+</sc-for>
+<p style="margin: 20px 0 0; text-align: center; font-style: italic">— HẾT —</p>
+</div>
+</article>
+</section>
+
+<aside aria-label="Bảng bên phải" style="flex: 1 1 300px; max-width: 360px; background: #131e30; border: 1px solid #2a374c; border-radius: 10px; display: flex; flex-direction: column">
+<sc-if value="{{noteOpen}}" hint-placeholder-val="{{ false }}">
+<div role="region" aria-label="Ghi chú" style="display: flex; flex-direction: column; min-height: 560px">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #2a374c"><b>Ghi chú</b><button onClick="{{closeNote}}" aria-label="Đóng ghi chú" style="width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; font-size: 18px; color: #c3cdda">×</button></div>
+<div style="padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1">
+<div style="display: flex; gap: 8px; align-items: center"><label style="flex: 1; display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Tên ghi chú</span><input value="{{noteTitle}}" onInput="{{setNoteTitle}}" onChange="{{setNoteTitle}}" style="width: 100%; min-height: 40px; padding: 0 12px; border: 2px solid #3b5f8f; border-radius: 8px; font: inherit; font-size: 15px; font-weight: 600; color: #e9eef6; background: #131e30"></label><button onClick="{{deleteNote}}" aria-label="Xóa ghi chú" style="width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c3cdda" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path></svg></button></div>
+<div role="toolbar" aria-label="Định dạng ghi chú" style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 8px; background: #0c1422">
+<sc-for list="{{noteTools}}" as="t" hint-placeholder-count="10"><button onClick="{{t.act}}" aria-label="{{t.label}}" title="{{t.label}}" style="min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; color: #e9eef6">{{t.text}}</button></sc-for>
+</div>
+<label style="flex: 1; display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Nội dung ghi chú</span><textarea onInput="{{setNoteBody}}" onChange="{{setNoteBody}}" placeholder="Gõ ghi chú, ví dụ: các dạng bài cần ra trong đề…" style="width: 100%; min-height: 300px; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 1px solid #2a374c; border-radius: 8px; font: inherit; font-size: 14px; line-height: 1.6; color: #e9eef6; background: #131e30">{{noteBody}}</textarea></label>
+</div>
+<span style="padding: 10px 14px; border-top: 1px solid #2a374c; font-size: 12px; color: #a2afc1">Ghi chú có nội dung có thể được chọn làm nguồn.</span>
+</div>
+</sc-if>
+<sc-if value="{{noteClosed}}" hint-placeholder-val="{{ true }}">
+<div role="tablist" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid #2a374c">
+<sc-for list="{{rtabs}}" as="t" hint-placeholder-count="3"><button role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+</div>
+<sc-if value="{{isCau}}" hint-placeholder-val="{{ true }}">
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; color: #a2afc1">Dạng câu</span><b>{{sel.typeLabel}}</b></div>
+<sc-if value="{{sel.isMcq}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 12px; color: #a2afc1">Đáp án đúng</span>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px"><sc-for list="{{sel.choices}}" as="o" hint-placeholder-count="4"><button onClick="{{o.pick}}" aria-pressed="{{o.on}}" style="{{o.style}}">{{o.k}}</button></sc-for></div></div>
+</sc-if>
+<sc-if value="{{sel.isDs}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 12px; color: #a2afc1">Đáp án từng ý</span><sc-for list="{{sel.dsRows}}" as="r" hint-placeholder-count="4"><div style="display: flex; align-items: center; gap: 6px"><span style="flex: 1; font-size: 13px; line-height: 1.4">{{r.k}}) {{r.t}}</span><button onClick="{{r.setD}}" aria-pressed="{{r.dOn}}" aria-label="Ý {{r.k}} đúng" style="{{r.dStyle}}">Đúng</button><button onClick="{{r.setS}}" aria-pressed="{{r.sOn}}" aria-label="Ý {{r.k}} sai" style="{{r.sStyle}}">Sai</button></div></sc-for></div></sc-if>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="font-size: 12px; color: #a2afc1">Mức độ</span>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{levelBtns}}" as="l" hint-placeholder-count="4"><button onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="{{l.style}}">{{l.label}}</button></sc-for></div></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a2afc1">Điểm<input value="{{sel.pts}}" readonly style="min-height: 36px; padding: 0 8px; border: 1px solid #3a4a63; border-radius: 8px; font: inherit; font-size: 14px; color: #e9eef6"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a2afc1">Chủ đề<input value="{{sel.topic}}" readonly style="min-height: 36px; padding: 0 8px; border: 1px solid #3a4a63; border-radius: 8px; font: inherit; font-size: 14px; color: #e9eef6"></label>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 8px; background: #0c1422">
+<b style="font-size: 13px">Hệ thống kiểm tra</b>
+<span style="{{sel.ansStyle}}">{{sel.ansText}}</span>
+<span style="font-size: 13px; color: #cfe2ff">✓ Không có phương án trùng nhau</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #2a374c; border-radius: 8px">
+<b style="font-size: 13px">Lời giải &amp; thang điểm</b>
+<sc-for list="{{steps}}" as="st" hint-placeholder-count="2"><div style="display: flex; gap: 8px; align-items: flex-start; font-size: 13px"><span style="flex: 1; line-height: 1.45">{{st.text}}</span><b style="white-space: nowrap">{{st.pts}}</b><button onClick="{{st.remove}}" aria-label="Xóa bước" style="width: 24px; height: 24px; border: 0; border-radius: 4px; background: transparent; color: #a2afc1">×</button></div></sc-for>
+<span style="{{stepSumStyle}}">{{stepSum}}</span>
+<div style="display: flex; gap: 6px"><button onClick="{{addStep}}" style="flex: 1; min-height: 34px; border: 1px dashed #4a5a73; border-radius: 8px; background: transparent; font-size: 13px">＋ Thêm bước</button><button onClick="{{splitSteps}}" style="flex: 1; min-height: 34px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; font-size: 13px">Chia đều điểm</button></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px"><b style="font-size: 13px">Giáo viên duyệt</b><button onClick="{{toggleOk}}" style="{{okStyle}}">{{okText}}</button></div>
+</div>
+</sc-if>
+<sc-if value="{{isMt}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 12px; color: #a2afc1">Số câu thực tế đếm theo mức độ đã gắn, so với ma trận mẫu.</span>
+<sc-for list="{{matrix}}" as="m" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><b>{{m.label}}</b><span>{{m.actual}} / {{m.target}} câu</span></div>
+<div style="height: 8px; border-radius: 4px; background: #2a374c"><div style="{{m.bar}}"></div></div>
+<span style="{{m.noteStyle}}">{{m.note}}</span>
+</div>
+</sc-for>
+<a href="MaTranToi.dc.html" style="font-weight: 600">Mở ma trận đầy đủ →</a>
+</div>
+</sc-if>
+<sc-if value="{{isAi}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px"><span style="padding: 2px 8px; border-radius: 10px; background: #1e2c43; color: #cfe2ff">Đề: Toán 10 · 6 câu</span><span style="padding: 2px 8px; border-radius: 10px; background: #1e2c43; color: #cfe2ff">{{srcCount}} nguồn đã chọn</span></div>
+<div style="align-self: flex-end; max-width: 88%; padding: 8px 12px; border-radius: 10px 10px 2px 10px; background: #275fa8; color: #ffffff; line-height: 1.45">Thêm 1 câu thông hiểu về giao hai khoảng.</div>
+<div style="border: 1px solid #3a4a63; border-radius: 8px; overflow: hidden">
+<div style="padding: 8px 12px; background: #0c1422; font-size: 12px"><b>Đề xuất · thêm câu mới</b></div>
+<div style="padding: 10px 12px; font-family: 'Times New Roman', Times, serif; font-size: 15px; line-height: 1.5">Cho A = (−2; 4] và B = [1; 6). Tập A ∩ B là<br>A. [1; 4] &nbsp; B. (−2; 6) &nbsp; C. (1; 4) &nbsp; D. [1; 4)<br><span style="font-family: 'Segoe UI', sans-serif; font-size: 12px; color: #cfe2ff">Đáp án đề xuất: A · giải lại độc lập: khớp</span></div>
+<sc-if value="{{aiPending}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid #2a374c"><button onClick="{{aiOk}}" style="flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Đưa vào đề</button><button onClick="{{aiNo}}" style="min-height: 40px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Bỏ qua</button></div></sc-if>
+<sc-if value="{{aiDone}}" hint-placeholder-val="{{ false }}"><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid #2a374c; font-size: 13px"><span>{{aiText}}</span><button onClick="{{aiUndo}}" style="min-height: 36px; padding: 0 12px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Hoàn tác</button></div></sc-if>
+</div>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a2afc1">Hỏi hoặc yêu cầu sửa<textarea rows="2" placeholder="Ví dụ: kiểm lại đáp án câu 4" style="resize: vertical; padding: 8px 10px; border: 1px solid #3a4a63; border-radius: 8px; font: inherit; font-size: 14px; color: #e9eef6"></textarea></label>
+<div style="display: flex; gap: 6px"><select aria-label="Mức kỹ" style="flex: 1; min-height: 40px; border: 1px solid #3a4a63; border-radius: 8px; font: inherit; background: #131e30"><option>Nhanh · 2 phút</option><option selected>Chuẩn · 5 phút</option><option>Kỹ · 20 phút</option></select><button style="min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Gửi</button></div>
+<span style="font-size: 12px; color: #a2afc1">Trợ lý có thể sai. Câu chỉ vào đề khi thầy cô bấm "Đưa vào đề".</span>
+</div>
+</sc-if>
+</sc-if>
+</aside>
+</main>
+
+<sc-if value="{{botVisible}}" hint-placeholder-val="{{ true }}"><button onClick="{{toggleBot}}" aria-label="{{botLabel}}" aria-pressed="{{botOn}}" title="Hỏi AI" style="position: fixed; right: 24px; bottom: 52px; z-index: 30; width: 68px; height: 68px; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #3f7fca, #2a5d9e 60%, #80b7ff); box-shadow: 0 8px 22px rgba(35, 75, 125, 0.45); display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg aria-hidden="true" width="46" height="46" viewBox="0 0 48 48">
+<line x1="24" y1="6" x2="24" y2="11" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"></line>
+<circle cx="24" cy="5" r="3" fill="#ffffff"></circle><circle cx="24" cy="5" r="1.4" fill="#f2a8b6"></circle>
+<rect x="5" y="20" width="5" height="10" rx="2.5" fill="#ffffff"></rect><rect x="38" y="20" width="5" height="10" rx="2.5" fill="#ffffff"></rect>
+<rect x="8" y="11" width="32" height="27" rx="11" fill="#ffffff"></rect>
+<rect x="12" y="15" width="24" height="19" rx="8" fill="#16263f"></rect>
+<circle cx="19" cy="23" r="3.4" fill="#ffffff"></circle><circle cx="29" cy="23" r="3.4" fill="#ffffff"></circle>
+<circle cx="19.8" cy="23.6" r="1.6" fill="#16263f"></circle><circle cx="29.8" cy="23.6" r="1.6" fill="#16263f"></circle>
+<circle cx="15.5" cy="28.5" r="1.8" fill="#f2a8b6"></circle><circle cx="32.5" cy="28.5" r="1.8" fill="#f2a8b6"></circle>
+<path d="M20.5 28.5 Q24 31.8 27.5 28.5" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"></path>
+</svg></button></sc-if>
+<sc-if value="{{aiOpen}}" hint-placeholder-val="{{ false }}">
+<section role="dialog" aria-label="Trợ lý AI soạn đề" style="{{aiBox}}">
+<header style="display: flex; align-items: center; gap: 6px; padding: 12px 12px 10px 16px; border-bottom: 1px solid #2a374c">
+<b style="flex: 1; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Trợ lý AI soạn đề</b>
+<button onClick="{{aiMemory}}" style="min-height: 30px; padding: 0 10px; border: 1px solid #3b5f8f; border-radius: 8px; background: #131e30; color: #cfe2ff; font-size: 12px; font-weight: 600; cursor: pointer">· Trí nhớ</button>
+<button onClick="{{aiExpand}}" aria-label="{{aiExpandLabel}}" title="{{aiExpandLabel}}" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #c3cdda; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#c3cdda" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6 M20 4l-7 7 M10 20H4v-6 M4 20l7-7"></path></svg></button>
+<button onClick="{{aiMore}}" aria-label="Tùy chọn trợ lý" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #c3cdda; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; font-weight: 700">⋯</button>
+<button onClick="{{toggleBot}}" aria-label="Đóng trợ lý AI" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #c3cdda; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 20px">×</button>
+</header>
+<div style="flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px">
+<sc-for list="{{chat}}" as="m" hint-placeholder-count="2">
+<sc-if value="{{m.isBot}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 10px; align-items: flex-start"><span aria-hidden="true" style="width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #3f7fca, #80b7ff); color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 13px">✦</span><div style="flex: 1; display: flex; flex-direction: column; gap: 4px"><span style="line-height: 1.6; font-size: 14px">{{m.text}}</span><button onClick="{{m.copy}}" style="align-self: flex-start; padding: 0; border: 0; background: transparent; color: #a2afc1; font-size: 12px; cursor: pointer">Sao chép</button></div></div></sc-if>
+<sc-if value="{{m.isUser}}" hint-placeholder-val="{{ false }}"><div style="align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 12px 12px 2px 12px; background: #275fa8; color: #ffffff; line-height: 1.5; font-size: 14px">{{m.text}}</div></sc-if>
+<sc-if value="{{m.isCard}}" hint-placeholder-val="{{ false }}"><div style="margin-left: 38px; border: 1px solid #3a4a63; border-radius: 10px; overflow: hidden">
+<div style="padding: 8px 12px; background: #0c1422; font-size: 12px"><b>Đề xuất · thêm câu mới</b></div>
+<div style="padding: 10px 12px; font-family: 'Times New Roman', Times, serif; font-size: 15px; line-height: 1.5">Cho A = (−2; 4] và B = [1; 6). Tập A ∩ B là<br>A. [1; 4] &nbsp; B. (−2; 6) &nbsp; C. (1; 4) &nbsp; D. [1; 4)<br><span style="font-family: 'Segoe UI', sans-serif; font-size: 12px; color: #cfe2ff">Đáp án đề xuất: A · giải lại độc lập: khớp</span></div>
+<sc-if value="{{aiPending}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid #2a374c"><button onClick="{{aiOk}}" style="flex: 1; min-height: 38px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Đưa vào đề</button><button onClick="{{aiNo}}" style="min-height: 38px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Bỏ qua</button></div></sc-if>
+<sc-if value="{{aiDone}}" hint-placeholder-val="{{ false }}"><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid #2a374c; font-size: 13px"><span>{{aiText}}</span><button onClick="{{aiUndo}}" style="min-height: 34px; padding: 0 12px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Hoàn tác</button></div></sc-if>
+</div></sc-if>
+</sc-for>
+</div>
+<div style="position: relative; padding: 10px 14px 14px; border-top: 1px solid #2a374c; display: flex; flex-direction: column; gap: 8px">
+<sc-if value="{{showTemplates}}" hint-placeholder-val="{{ false }}">
+<div role="dialog" aria-label="Thư viện mẫu lệnh sư phạm" style="position: absolute; left: 10px; right: 10px; bottom: calc(100% - 6px); z-index: 2; max-height: min(460px, 55vh); overflow-y: auto; padding: 12px 14px 14px; border: 1px solid #3a4a63; border-radius: 16px; background: #131e30; box-shadow: 0 -8px 28px rgba(27, 41, 53, 0.16); display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><b style="font-size: 15px">Thư viện mẫu lệnh sư phạm</b><button onClick="{{toggleTemplates}}" aria-label="Đóng thư viện mẫu lệnh" style="width: 32px; height: 32px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; font-size: 16px; cursor: pointer">×</button></div>
+<sc-for list="{{templateGroups}}" as="g" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: #a2afc1; margin-top: 4px">{{g.name}}</span>
+<sc-for list="{{g.items}}" as="t" hint-placeholder-count="2"><button onClick="{{t.use}}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 14px; border: 1px solid #3a4a63; border-radius: 12px; background: #131e30; cursor: pointer"><b style="font-size: 13px; line-height: 1.4">{{t.title}}</b><span style="font-size: 12px; color: #a2afc1; line-height: 1.45">{{t.hint}}</span></button></sc-for>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<button onClick="{{aiSrcPill}}" style="display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px dashed #3a4a63; border-radius: 10px; background: transparent; color: #c3cdda; font-size: 13px; text-align: left; cursor: pointer"><i style="width: 7px; height: 7px; border-radius: 50%; background: {{aiDot}}"></i><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{aiSrcText}}</span></button>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #2a374c; border-radius: 14px; background: #0c1422">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #c3cdda"><i style="width: 7px; height: 7px; border-radius: 50%; background: {{aiDot}}"></i>{{srcCount}} nguồn đã chọn</span>
+<label style="display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Yêu cầu cho trợ lý</span><textarea onInput="{{setAiInput}}" onChange="{{setAiInput}}" rows="2" placeholder="Nhập yêu cầu tạo, sửa đề hoặc kéo thả tệp nguồn vào đây..." style="width: 100%; box-sizing: border-box; resize: none; padding: 4px 0 10px; border: 0; border-bottom: 1px solid #2a374c; background: transparent; font: inherit; font-size: 14px; color: #e9eef6; outline: none">{{aiInput}}</textarea></label>
+<div style="display: flex; flex-wrap: wrap; gap: 6px"><button onClick="{{toggleTemplates}}" aria-expanded="{{tplExp}}" style="min-height: 36px; padding: 0 12px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; font-size: 13px; font-weight: 600; cursor: pointer">Mẫu lệnh</button>
+</div>
+<div style="display: flex; gap: 6px; align-items: center">
+<button onClick="{{openAdd}}" aria-label="Thêm nguồn" style="width: 38px; height: 38px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; font-size: 18px; cursor: pointer">+</button>
+<label style="flex: 1; display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Mức xử lý</span><select style="width: 100%; min-height: 38px; padding: 0 8px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; font: inherit; font-size: 13px; color: #e9eef6"><option>Nhanh · 2 phút</option><option selected>Chuẩn · 5 phút</option><option>Kỹ · 20 phút</option><option>Sâu · 60 phút</option></select></label>
+<button onClick="{{aiMic}}" aria-label="Nói yêu cầu" style="width: 38px; height: 38px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c3cdda" stroke-width="1.8" stroke-linecap="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3"></path></svg></button>
+<button onClick="{{aiSend}}" aria-label="Gửi yêu cầu" style="width: 42px; height: 38px; border: 0; border-radius: 10px; background: #275fa8; color: #ffffff; font-size: 18px; cursor: pointer">↑</button>
+</div>
+</div>
+<span style="font-size: 11px; color: #a2afc1; text-align: center">Trợ lý có thể sai. Câu chỉ vào đề khi thầy cô bấm "Đưa vào đề".</span>
+</div>
+</section>
+</sc-if>
+<sc-if value="{{showBotTag}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="position: fixed; right: 100px; bottom: 74px; z-index: 30; padding: 4px 10px; border-radius: 12px; background: #1a2433; color: #ffffff; font-size: 12px; font-weight: 600; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2)">Hỏi AI</span></sc-if>
+<sc-if value="{{addOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; background: rgba(27, 41, 53, 0.45); overflow-y: auto">
+<section role="dialog" aria-modal="true" aria-label="Thêm nguồn cho đề của bạn" style="position: relative; width: 100%; max-width: 760px; background: #131e30; border-radius: 24px; box-shadow: 0 20px 50px rgba(27, 41, 53, 0.25); padding: 32px 28px 28px; display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center">
+<button onClick="{{closeAdd}}" aria-label="Đóng" style="position: absolute; top: 16px; right: 16px; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; font-size: 22px; color: #c3cdda">×</button>
+<h2 style="margin: 0; font-size: 26px">Thêm nguồn cho đề của bạn</h2>
+<p style="margin: -8px 0 0; color: #a2afc1; font-size: 15px">Chọn tài liệu, trang web hoặc văn bản đã sao chép.</p>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; max-width: 560px">
+<label style="display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; border: 1px solid #3a4a63; border-radius: 26px; background: #131e30; font-size: 16px; color: #e9eef6; cursor: pointer"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e9eef6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4 M7 9l5-5 5 5 M5 20h14"></path></svg>Tải tệp lên<input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,image/*" multiple onChange="{{onUploadFiles}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label>
+<button onClick="{{pickWeb}}" style="display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; border: 1px solid #3a4a63; border-radius: 26px; background: #131e30; font-size: 16px; color: #e9eef6"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e9eef6" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path></svg><svg aria-hidden="true" width="22" height="16" viewBox="0 0 22 16"><rect width="22" height="16" rx="4" fill="#e5484d"></rect><path d="M9 4.5v7l6-3.5z" fill="#ffffff"></path></svg>Trang web</button>
+<button onClick="{{pickBook}}" style="display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; border: 1px solid #3a4a63; border-radius: 26px; background: #131e30; font-size: 16px; color: #e9eef6"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3a9e6a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h7v15H3z M14 5h7v15h-7z M5 9h3M5 12h3M16 9h3M16 12h3"></path></svg>Sách giáo khoa</button>
+<button onClick="{{pickPaste}}" style="display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; border: 1px solid #3a4a63; border-radius: 26px; background: #131e30; font-size: 16px; color: #e9eef6"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e9eef6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v3H8z M6 5H5v16h14V5h-1 M9 11h6M9 15h6"></path></svg>Văn bản đã sao chép</button>
+</div>
+<sc-if value="{{addIsDrop}}" hint-placeholder-val="{{ true }}">
+<label style="width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 16px; border: 2px dashed #3a4a63; border-radius: 16px; background: transparent; color: #e9eef6; cursor: pointer"><svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#e9eef6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4 M7 9l5-5 5 5 M5 20h14"></path></svg><span style="font-size: 17px">Kéo và thả tệp để tải lên.</span><span style="color: #a2afc1">PDF, Word, PowerPoint, văn bản và hình ảnh.<br>Tối đa 15 MB/tệp.</span><input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,image/*" multiple onChange="{{onUploadFiles}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label>
+</sc-if>
+<sc-if value="{{addIsWeb}}" hint-placeholder-val="{{ false }}">
+<div style="width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left"><label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #c3cdda">Địa chỉ trang web hoặc video YouTube<input value="{{addUrl}}" onInput="{{setAddUrl}}" onChange="{{setAddUrl}}" placeholder="https://…" style="min-height: 44px; padding: 0 12px; border: 1px solid #3a4a63; border-radius: 10px; font: inherit; font-size: 15px; color: #e9eef6; background: #131e30"></label><button onClick="{{confirmWeb}}" style="align-self: flex-end; min-height: 42px; padding: 0 18px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Thêm trang web</button></div>
+</sc-if>
+<sc-if value="{{addIsPaste}}" hint-placeholder-val="{{ false }}">
+<div style="width: 100%; display: flex; flex-direction: column; gap: 8px; text-align: left"><label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #c3cdda">Dán văn bản<textarea onInput="{{setAddText}}" onChange="{{setAddText}}" rows="6" placeholder="Dán nội dung đã sao chép vào đây" style="padding: 10px 12px; border: 1px solid #3a4a63; border-radius: 10px; font: inherit; font-size: 14px; color: #e9eef6; background: #131e30; resize: vertical">{{addText}}</textarea></label><button onClick="{{confirmPaste}}" style="align-self: flex-end; min-height: 42px; padding: 0 18px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Thêm văn bản</button></div>
+</sc-if>
+</section>
+</div>
+</sc-if>
+<sc-if value="{{viewOpen}}" hint-placeholder-val="{{ false }}">
+<section role="dialog" aria-label="{{viewTitle}}" style="position: fixed; right: 16px; top: 72px; bottom: 16px; z-index: 44; width: min(540px, calc(100vw - 32px)); display: flex; flex-direction: column; background: #131e30; color: #e9eef6; border: 1px solid #2a374c; border-radius: 16px; box-shadow: 0 16px 40px rgba(27, 41, 53, 0.22); overflow: hidden">
+<header style="display: flex; align-items: flex-start; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid #2a374c">
+<div style="flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px"><span style="{{viewChip}}">{{viewKind}}</span><h2 style="margin: 0; font-size: 18px">{{viewTitle}}</h2></div>
+<button onClick="{{closeView}}" aria-label="Đóng học liệu" style="width: 40px; height: 40px; border: 0; border-radius: 10px; background: #0c1422; font-size: 20px; cursor: pointer">×</button>
+</header>
+<div style="flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px">
+
+<sc-if value="{{viewIsOutline}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button onClick="{{copyView}}" style="min-height: 36px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; cursor: pointer">Sao chép nội dung</button><button onClick="{{printView}}" style="min-height: 36px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; cursor: pointer">In phiếu ôn tập A4</button></div>
+<div style="padding: 16px 18px; border: 1px solid #2a374c; border-radius: 12px; background: #0c1422">
+<b style="display: block; margin-bottom: 8px; color: #80b7ff; font-size: 15px">1. Đề kiểm tra giữa học kì I — Toán 10</b>
+<ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.55"><sc-for list="{{outline}}" as="o" hint-placeholder-count="6"><li>{{o}}</li></sc-for></ul>
+</div>
+</sc-if>
+
+<sc-if value="{{viewIsCards}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px"><span>Thẻ <b>{{cardNo}}</b> / {{cardTotal}}</span><label style="display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer"><input type="checkbox" checked="{{cardPicked}}" onChange="{{togglePick}}" style="width: 18px; height: 18px; accent-color: #80b7ff">Chọn đưa vào đề ({{pickCount}}/{{cardTotal}})</label><span style="color: #a2afc1">{{cardPage}}</span></div>
+<button onClick="{{flip}}" onKeyDown="{{cardKey}}" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 240px; padding: 24px; border: 2px solid #3b5f8f; border-radius: 16px; background: #1a2a44; text-align: center; cursor: pointer"><span style="font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: #80b7ff">{{cardSide}}</span><b style="font-size: 17px; line-height: 1.5">{{cardText}}</b><span style="font-size: 12px; color: #a2afc1">Bấm vào thẻ hoặc dùng phím Space lật thẻ · ← / → chuyển thẻ</span></button>
+<div style="display: flex; justify-content: space-between; gap: 8px"><button onClick="{{prevCard}}" style="{{prevStyle}}">← Thẻ trước</button><button onClick="{{flip}}" style="min-height: 40px; padding: 0 18px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600; cursor: pointer">{{flipLabel}}</button><button onClick="{{nextCard}}" style="{{nextStyle}}">Thẻ sau →</button></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid #2a374c"><button onClick="{{copyView}}" style="min-height: 36px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; cursor: pointer">Sao chép nội dung</button><button onClick="{{printView}}" style="min-height: 36px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; cursor: pointer">In phiếu ôn tập A4</button></div>
+<button onClick="{{cardsToExam}}" style="min-height: 42px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600; cursor: pointer">＋ Chuyển thành câu hỏi ngắn vào đề</button>
+</sc-if>
+
+<sc-if value="{{viewIsDraft}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 13px; color: #a2afc1">Câu nháp chỉ xem trước, không ghi đè đề đang soạn. Bấm "Đưa vào đề" để thêm từng câu.</span>
+<sc-for list="{{drafts}}" as="d" hint-placeholder-count="3"><div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid #2a374c; border-radius: 12px"><b style="line-height: 1.45">{{d.stem}}</b><span style="font-size: 13px; line-height: 1.6">{{d.opts}}</span><span style="font-size: 12px; color: #cfe2ff">Đáp án đề xuất: {{d.key}}</span><button onClick="{{d.add}}" style="{{d.style}}">{{d.label}}</button></div></sc-for>
+</sc-if>
+
+<div style="margin-top: auto; padding-top: 10px; border-top: 1px solid #2a374c; font-size: 12px; color: #a2afc1">Nguồn tham chiếu ({{viewSrcCount}}): {{viewSrcNames}}</div>
+</div>
+</section>
+</sc-if>
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div role="status" style="position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 40; max-width: min(680px, 90vw); display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 12px; background: #1a2433; color: #ffffff; font-size: 14px; line-height: 1.45; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3); border-left: 4px solid #80b7ff"><span aria-hidden="true" style="width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; background: #2f6db5; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700">✓</span>{{toast}}</div></sc-if>
+<footer style="display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 6px 16px; background: #131e30; border-top: 1px solid #2a374c; font-size: 12px; color: #c3cdda">
+<span>Trang 1 / 1</span>
+<span>{{qCount}} câu · 3 phần</span>
+<span>{{srcCount}} nguồn đã chọn</span>
+<span>Ma trận: {{mtText}}</span>
+<span style="{{missStyle}}">{{missText}}</span>
+<span>{{okCount}} câu đã duyệt</span>
+<span style="margin-left: auto">Giấy trắng</span>
+<label style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true">−</span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Thu phóng</span><input type="range" min="50" max="200" value="100" style="width: 110px; accent-color: #80b7ff"><span aria-hidden="true">+</span></label>
+<span>{{zoomText}}</span>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1480}}'>
+class Component extends DCLogic {
+  state = { tab: 'home', ribbon: true, docs: true, style: 'body', sel: 'q3', ltab: 'muc', rtab: 'cau', view: 'de', ai: 'pending',
+    ans: { q1: 'B', q2: 'B', q3: 'A', q4: null }, lv: { q1: 'NB', q2: 'NB', q3: 'TH', q4: 'TH', q5: 'TH', q6: 'VD' },
+    ok: { q1: true, q2: true, q5: true }, src: { s1: true, s2: true },
+    preset: 'thpt', extra: [], srcList: [], lessons: [], rules: [], rulesOpen: false,
+    font: 'Times New Roman', size: '14', fmtq: {}, align: {}, clip: null, hidden: {}, ins: {}, find: '', repl: '', reps: [], showFind: false, ruler: true, zoom: '100%', toast: '',
+    web: '', webDone: false, webAdded: {}, studio: [], studioAi: false, citeOpen: null, viewId: null, card: 0, flipped: false, unpicked: {}, drafted: {}, aiOpen: false, aiWide: false, aiInput: '', tplOpen: false, chat: [['bot', 'Đã mở đề Đề kiểm tra giữa học kì I — Toán 10 (6 câu). Thầy cô có thể sửa trực tiếp trên giấy A4, xem ma trận và xuất đề.'], ['user', 'Thêm 1 câu thông hiểu về giao hai khoảng.'], ['card', '']], addOpen: false, addMode: 'drop', addUrl: '', addText: '', noteOpen: false, noteTitle: 'Ghi chú mới', noteBody: '', sortAz: false, cite: { q1: ['s1', 12], q2: ['s1', 13], q3: ['s1', 12], q4: ['s1', 14], q5: ['s2', 3] }, steps: {}, sol: {}, solMode: {}, ds: {} };
+  renderVals() {
+    const s = this.state, set = (o) => this.setState(o), B = '#275fa8', A = '#80b7ff';
+    const I = { tn: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z M8 12l3 3 5-6', tl: 'M5 6h14M5 10h14M5 14h14M5 18h9', dk: 'M5 5h14v14H5z M12 9v6M9 12h6', tai: 'M6 3h9l4 4v14H6z M12 11v6M9 14h6', mau: 'M5 4h5v16H5z M14 4l5 1-3 15-5-1z', anh: 'M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4', hinh: 'M12 4l9 16H3z', bang: 'M4 5h16v14H4z M4 10h16M4 15h16M10 5v14', dau: 'M4 5h16M7 10h10M4 15h16M7 20h10', kho: 'M6 3h12v18H6z M9 7h6', ngat: 'M4 12h4M10 12h4M16 12h4 M8 4v4h8V4 M8 20v-4h8v4', tron: 'M4 7h4l8 10h4 M4 17h4l3-4 M13 11l3-4h4', mt: 'M4 4h16v16H4z M4 10h16 M4 15h16 M10 4v16', pt: 'M5 20V10M10 20V4M15 20v-7M20 20v-4', omr: 'M5 3h14v18H5z M9 8h.01M9 12h.01M9 16h.01M13 8h3M13 12h3M13 16h3', kpt: 'M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z', ls: 'M4 12a8 8 0 1 0 3-6 M4 4v4h4 M12 8v4l3 2', tim: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M21 21l-5-5', cs: 'M18 5a2 2 0 1 0 0 .1 M6 12a2 2 0 1 0 0 .1 M18 19a2 2 0 1 0 0 .1 M8 11l8-5M8 13l8 5' };
+    const g = (name, list) => ({ name, items: list.map(([label, k]) => ({ label, icon: I[k] })) });
+    I.sig = 'M18 5H6l6 7-6 7h12';
+    const TABS = [['tep', 'Tệp'], ['home', 'Trang đầu'], ['chen', 'Chèn'], ['botri', 'Bố trí'], ['dethi', 'Đề thi'], ['rasoat', 'Rà soát'], ['xem', 'Xem']];
+    const RIB = {
+      tep: [g('Tệp', [['Đề mới', 'tai'], ['Mở từ kho', 'kho'], ['Lưu bản sao', 'dau']]), g('Xuất', [['Xuất đề', 'omr'], ['In đề', 'kho']]), g('Thông tin', [['Lịch sử', 'ls'], ['Chia sẻ đề', 'cs']])],
+      chen: [g('Câu hỏi', [['Trắc nghiệm', 'tn'], ['Tự luận', 'tl'], ['Dạng khác', 'dk'], ['Từ tài liệu', 'tai'], ['Mẫu theo môn', 'mau']]), g('Minh họa', [['Hình ảnh', 'anh'], ['Hình vẽ', 'hinh'], ['Bảng', 'bang']]), g('Ký hiệu', [['Công thức', 'sig']])],
+      botri: [g('Trang', [['Đầu đề', 'dau'], ['Khổ giấy', 'kho'], ['Ngắt trang', 'ngat']]), g('Thể thức', [['Mẫu đề thi', 'mau']])],
+      dethi: [g('Đề thi', [['Trộn đề', 'tron'], ['Ma trận đề', 'mt'], ['Phân tích đề', 'pt'], ['Phân tích ma trận', 'mt'], ['Phiếu OMR', 'omr']])],
+      rasoat: [g('Kiểm tra', [['Kiểm phép tính', 'kpt'], ['Tìm & thay', 'tim']]), g('Phiên bản', [['Lịch sử', 'ls']]), g('Chia sẻ', [['Chia sẻ đề', 'cs']])],
+      xem: [g('Hiển thị', [['Thước kẻ', 'ngat'], ['Mục lục', 'tl']]), g('Thu phóng', [['Vừa trang', 'kho'], ['Một trang', 'dau']])],
+      home: []
+    };
+    const groups = RIB[s.tab];
+    const fb = 'min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font-size: 14px; color: #e9eef6; ';
+    const FB = [['In đậm', 'B', 'font-weight: 800', 'b'], ['In nghiêng', 'I', "font-style: italic; font-family: 'Times New Roman', serif", 'i'], ['Gạch chân', 'U', 'text-decoration: underline', 'u'], ['Chỉ số dưới', 'x₂', '', ''], ['Chỉ số trên', 'x²', '', ''], ['Màu chữ', 'A', 'text-decoration: underline; text-decoration-color: #c2410c; text-decoration-thickness: 3px', 'c']];
+    const PB = [['Danh sách dấu đầu dòng', 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01', 'list'], ['Danh sách đánh số', 'M10 6h10M10 12h10M10 18h10M4 5h1v3 M4 11h2l-2 3h2', 'num'], ['Giãn dòng', 'M12 4v16 M9 7l3-3 3 3 M9 17l3 3 3-3', 'lh'], ['Tăng thụt lề', 'M4 6h16M10 12h10M4 18h16M4 10l3 2-3 2', 'indent'], ['Căn trái', 'M4 6h16M4 10h10M4 14h16M4 18h10', 'left'], ['Căn giữa', 'M4 6h16M7 10h10M4 14h16M7 18h10', 'center'], ['Căn phải', 'M4 6h16M10 10h10M4 14h16M10 18h10', 'right'], ['Căn đều', 'M4 6h16M4 10h16M4 14h16M4 18h16', 'justify']];
+    const styles = [['body', 'AaBb', 'Văn bản', "font-family: 'Times New Roman', serif; font-size: 18px"], ['h', 'Tiêu đề', 'Tiêu đề phần', "font-family: 'Times New Roman', serif; font-size: 18px; font-weight: 700"], ['q', 'Câu 1.', 'Đề bài', "font-family: 'Times New Roman', serif; font-size: 16px; font-weight: 700"]].map(([id, sampleText, name, sample]) => ({ sampleText, name, sample, on: s.style === id ? 'true' : 'false', pick: () => { set({ style: id, fmtq: { ...s.fmtq, [s.sel]: { ...(s.fmtq[s.sel] || {}), kieu: id } } }); this.setState({ toast: 'Kiểu "' + name + '" cho câu đang chọn.' }); clearTimeout(this._tt); this._tt = setTimeout(() => this.setState({ toast: '' }), 2600); },
+      box: 'display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100px; min-height: 64px; border-radius: 6px; ' + (s.style === id ? 'border: 2px solid ' + B + '; background: #1a2a44' : 'border: 1px solid #2a374c; background: #131e30') }));
+    const topTab = (on) => 'min-height: 40px; padding: 0 14px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; ' + (on ? 'color: ' + A + '; font-weight: 600; box-shadow: inset 0 -3px 0 ' + A : 'color: #c3cdda');
+    const seg = (on) => 'min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; font-size: 13px; ' + (on ? 'background: #1e2c43; color: #e9eef6; font-weight: 600; box-shadow: 0 0 0 1px #3a4a63' : 'background: transparent; color: #c3cdda');
+    const SRC = [['s1', 'PDF', 'Chương I — Mệnh đề và tập hợp'], ['s2', 'WORD', 'Đề cương ôn tập giữa kì I.docx']].concat(s.srcList);
+    const LT = [['muc', 'Mục lục'], ['mau', 'Mẫu đề thi'], ['nguon', 'Nguồn ' + SRC.length], ['studio', 'Studio ' + s.studio.length]];
+    const ltabs = LT.map(([id, label]) => ({ label, on: s.ltab === id ? 'true' : 'false', pick: () => set({ ltab: id }), style: seg(s.ltab === id) }));
+    const BASE = [
+      { id: 'q1', part: 1, type: 'mcq', topic: 'Mệnh đề', pts: '0,25', stem: 'Câu nào sau đây là mệnh đề?', opts: ['Hôm nay trời đẹp quá!', 'Số 7 là số nguyên tố.', 'Bạn có đi học không?', 'x + 2 > 5.'] },
+      { id: 'q2', part: 1, type: 'mcq', topic: 'Tập hợp', pts: '0,25', stem: 'Cho tập hợp A = {x ∈ ℕ | x < 4}. Số phần tử của A là', opts: ['3.', '4.', '5.', '2.'] },
+      { id: 'q3', part: 1, type: 'mcq', topic: 'Mệnh đề', pts: '0,25', stem: 'Mệnh đề phủ định của mệnh đề “∀x ∈ ℝ, x² ≥ 0” là', opts: ['∃x ∈ ℝ, x² < 0.', '∀x ∈ ℝ, x² < 0.', '∃x ∈ ℝ, x² ≥ 0.', '∀x ∈ ℝ, x² ≤ 0.'] },
+      { id: 'q4', part: 1, type: 'mcq', topic: 'Tập hợp', pts: '0,25', stem: 'Cho A = [−1; 3) và B = (2; 5]. Tập hợp A ∩ B là', opts: ['(2; 3).', '[−1; 5].', '(2; 3].', '[−1; 2].'] },
+      { id: 'q5', part: 2, type: 'ds', topic: 'Tập hợp', pts: '1,0', stem: 'Cho A = {1; 2; 3; 4} và B = {2; 4; 6}.', items: [['A ∩ B = {2; 4}.', 'Đ'], ['A ∪ B có 6 phần tử.', 'S'], ['A \\ B = {1; 3}.', 'Đ'], ['{2} ⊂ A.', 'Đ']] },
+      { id: 'q6', part: 3, type: 'short', topic: 'Tập hợp', pts: '0,5', stem: 'Có bao nhiêu số nguyên x thỏa mãn −2 ≤ x < 3?', key: '5' }
+    ];
+    const rp = (t) => s.reps.reduce((acc, [a, b]) => (a ? acc.split(a).join(b) : acc), t);
+    const Q = BASE.concat(s.extra).sort((a, b) => a.part - b.part).filter((q) => !s.hidden[q.id])
+      .map((q) => ({ ...q, stem: rp(q.stem), opts: q.opts && q.opts.map(rp), items: q.items && q.items.map(([t, v]) => [rp(t), v]) }));
+    const addQ = (p) => () => { const id = 'x' + (s.extra.length + 1); const type = p === 1 ? 'mcq' : (p === 2 ? 'ds' : 'short');
+      const q = { id, part: p, type, topic: 'Chưa gắn chủ đề', pts: p === 1 ? '0,25' : (p === 2 ? '1,0' : '0,5'), stem: 'Câu hỏi mới — gõ nội dung vào đây.' };
+      if (type === 'mcq') q.opts = ['Phương án A.', 'Phương án B.', 'Phương án C.', 'Phương án D.'];
+      if (type === 'ds') q.items = [['Ý a.', 'Đ'], ['Ý b.', 'Đ'], ['Ý c.', 'Đ'], ['Ý d.', 'Đ']];
+      if (type === 'short') q.key = '(chưa có)';
+      set({ extra: s.extra.concat([q]), sel: id, rtab: 'cau', ltab: 'muc', lv: { ...s.lv, [id]: 'NB' } }); };
+    const K = ['A', 'B', 'C', 'D'], showKey = s.view === 'da';
+    const hasAns = (q) => q.type !== 'mcq' || !!s.ans[q.id];
+    const box = (q) => 'margin: 0 -10px 10px; padding: 6px 10px; border-radius: 6px; cursor: pointer; ' + (s.sel === q.id ? 'outline: 2px solid ' + B + '; background: #f5f9fe' : (hasAns(q) ? 'outline: 1px solid transparent' : 'outline: 1px dashed #d97706; background: #fffaf2'));
+    const stemStyle = (q) => { const z = s.fmtq[q.id] || {}; return 'margin: 0 0 4px; ' + (z.b ? 'font-weight: 700; ' : '') + (z.i ? 'font-style: italic; ' : '') + (z.u ? 'text-decoration: underline; ' : '') + (z.c ? 'color: #b91c1c; ' : '') + (z.lh ? 'line-height: 2; ' : '') + (z.kieu === 'h' ? 'font-size: 18px; font-weight: 700; text-transform: uppercase; ' : '') + (z.kieu === 'q' ? 'font-weight: 700; ' : '') + (s.align[q.id] ? 'text-align: ' + s.align[q.id] + '; ' : ''); };
+    const insStyle = (label) => label === 'Ngắt trang' ? 'margin: 10px 0; padding-top: 2px; border-top: 2px dashed #8a94a0; text-align: center; font-family: Segoe UI, sans-serif; font-size: 11px; color: #5d6873' : 'margin: 6px 0; padding: 14px; border: 1px dashed #8a94a0; border-radius: 6px; background: #f3f5f7; text-align: center; font-family: Segoe UI, sans-serif; font-size: 12px; color: #4a5560';
+    const QUOTE = { s1: 'Phủ định của mệnh đề “∀x ∈ X, P(x)” là mệnh đề “∃x ∈ X, P(x) sai”.', s2: 'Giao của hai tập hợp gồm các phần tử vừa thuộc A vừa thuộc B.' };
+    const QUOTEQ = { q1: ['s1', 'Mệnh đề là một câu khẳng định đúng hoặc sai.'], q2: ['s1', 'Tập hợp có thể cho bằng cách liệt kê các phần tử của nó.'], q3: ['s1', QUOTE.s1], q4: ['s1', 'Giao của hai tập hợp gồm các phần tử vừa thuộc A vừa thuộc B.'], q5: ['s2', QUOTE.s2] };
+    const SRCNAME = Object.fromEntries(SRC.map(([id, kind, name]) => [id, [kind, name]]));
+    const fmtP = (x) => (Math.round(x * 100) / 100).toString().replace('.', ',');
+    const SHORT = { q1: 'Câu B là câu khẳng định có tính đúng sai nên là mệnh đề.', q2: 'A = {0; 1; 2; 3} nên A có 4 phần tử.', q3: 'Phủ định ∀ thành ∃ và x² ≥ 0 thành x² < 0. Chọn A.', q4: 'A ∩ B = (2; 3).', q5: 'A ∪ B = {1; 2; 3; 4; 6} có 5 phần tử nên ý b) sai.', q6: 'x ∈ {−2; −1; 0; 1; 2} nên có 5 số nguyên.' };
+    const HINT = { q1: 'Mệnh đề phải là câu khẳng định, không phải câu hỏi hay câu cảm thán.', q2: 'Liệt kê các số tự nhiên nhỏ hơn 4, nhớ tính cả số 0.', q3: 'Đổi lượng từ và phủ định vế điều kiện.', q4: 'Vẽ hai khoảng trên trục số rồi lấy phần chung.', q5: 'Tính từng phép toán rồi so với mỗi ý.', q6: 'Đếm số nguyên trong nửa khoảng [−2; 3).' };
+    const ptsOf = (q) => Number(String(q.pts).replace(',', '.'));
+    const SOLSTEPS = { q3: [['Phủ định lượng từ ∀ thành ∃.', 0.1], ['Phủ định x² ≥ 0 thành x² < 0.', 0.1], ['Đối chiếu, chọn đáp án A.', 0.05]] };
+    const stepsFor = (q) => s.steps[q.id] || SOLSTEPS[q.id] || [['Bước 1: Xác định yêu cầu của câu.', ptsOf(q) / 2], ['Bước 2: Tính toán và kết luận.', ptsOf(q) / 2]];
+    const fmtS = (x) => (Math.round(x * 100) / 100).toString().replace('.', ',');
+    const solTab = (on) => "min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font-size: 13px; font-family: 'Segoe UI', sans-serif; cursor: pointer; " + (on ? 'background: #2a4f80; color: #fefefe; font-weight: 600' : 'background: #fefefe; color: #2a4f80');
+    const view = Q.map((q, i) => ({ ...q, n: i + 1,
+      solOpen: s.view === 'da' && (s.sol[q.id] !== undefined ? s.sol[q.id] : true), solExp: (s.sol[q.id] !== undefined ? s.sol[q.id] : true) ? 'true' : 'false',
+      solBtn: (s.sol[q.id] !== undefined ? s.sol[q.id] : true) ? 'Ẩn lời giải ▴' : 'Lời giải & thang điểm ▾',
+      toggleSol: () => set({ sol: { ...s.sol, [q.id]: !(s.sol[q.id] !== undefined ? s.sol[q.id] : true) } }),
+      isShort: (s.solMode[q.id] || 'short') === 'short', isLong: s.solMode[q.id] === 'long', shortOn: (s.solMode[q.id] || 'short') === 'short' ? 'true' : 'false', longOn: s.solMode[q.id] === 'long' ? 'true' : 'false',
+      shortTab: solTab((s.solMode[q.id] || 'short') === 'short'), longTab: solTab(s.solMode[q.id] === 'long'),
+      solShort: () => set({ solMode: { ...s.solMode, [q.id]: 'short' } }), solLong: () => set({ solMode: { ...s.solMode, [q.id]: 'long' } }),
+      shortSol: SHORT[q.id] || 'Chưa có lời giải ngắn. Bấm "Sinh lời giải chi tiết" hoặc gõ ở khung bên phải.',
+      stepCount: stepsFor(q).length, stepRows: stepsFor(q).map(([text, p]) => ({ text, pts: fmtS(p) + 'đ' })),
+      editSol: () => { set({ sel: q.id, rtab: 'cau' }); toast('Sửa lời giải ở khung bên phải, mục Lời giải & thang điểm.'); },
+      genSol: () => { const p = ptsOf(q); set({ view: 'da', steps: { ...s.steps, [q.id]: (p <= 0.25 ? [0.05, 0.15, 0.05] : [p / 4, p / 2, p / 4]).map((x, k) => [['Đọc dữ kiện, xác định yêu cầu.', 'Áp dụng định nghĩa hoặc công thức phù hợp.', 'Kết luận và đối chiếu đáp án.'][k], x]) }, solMode: { ...s.solMode, [q.id]: 'long' }, sol: { ...s.sol, [q.id]: true } }); toast('Đã sinh lời giải chi tiết cho Câu ' + (i + 1) + ' (đề xuất, cần giáo viên duyệt).'); },
+      hintSol: () => toast('Dẫn hướng Câu ' + (i + 1) + ': ' + (HINT[q.id] || 'Xác định dữ kiện và yêu cầu trước khi tính.')),
+      hasCite: !!s.cite[q.id] && s.view === 'de', citeOpen: s.citeOpen === q.id && !!s.cite[q.id] && s.view === 'de', citeExp: s.citeOpen === q.id ? 'true' : 'false',
+      citeShort: s.cite[q.id] ? 'Nguồn ' + (SRC.findIndex((x) => x[0] === s.cite[q.id][0]) + 1) : '',
+      citeLabel: s.cite[q.id] ? 'Nguồn ' + (SRC.findIndex((x) => x[0] === s.cite[q.id][0]) + 1) + ' · Tr.' + s.cite[q.id][1] : '',
+      citeAria: s.cite[q.id] ? 'Trích dẫn: ' + (SRCNAME[s.cite[q.id][0]] || ['', ''])[1] + ', trang ' + s.cite[q.id][1] : '',
+      citeKind: s.cite[q.id] ? (SRCNAME[s.cite[q.id][0]] || ['NGUỒN'])[0] : '', citePage: s.cite[q.id] ? s.cite[q.id][1] : '',
+      citeTitle: s.cite[q.id] ? (SRCNAME[s.cite[q.id][0]] || ['', 'Nguồn đã xóa'])[1] : '', citeQuote: s.cite[q.id] ? ((QUOTEQ[q.id] && QUOTEQ[q.id][0] === s.cite[q.id][0]) ? QUOTEQ[q.id][1] : 'Đoạn trích ở trang ' + s.cite[q.id][1] + ' của nguồn này.') : '',
+      openCite: () => set({ citeOpen: s.citeOpen === q.id ? null : q.id }), closeCite: () => set({ citeOpen: null }),
+      changeCite: () => { const cur2 = s.cite[q.id][0]; const other = SRC.find((x) => x[0] !== cur2); if (!other) return; set({ cite: { ...s.cite, [q.id]: [other[0], 1] } }); toast('Đã đổi nguồn của Câu ' + (i + 1) + ' sang ' + other[2] + '.'); },
+      dropCite: () => { const c = { ...s.cite }; delete c[q.id]; set({ cite: c, citeOpen: null }); toast('Đã bỏ nguồn của Câu ' + (i + 1) + '.'); }, pick: () => set({ sel: q.id, rtab: 'cau' }), box: box(q), stemStyle: stemStyle(q),
+      ins: (s.ins[q.id] || []).map((label) => ({ label: ({ 'Ngắt trang': '— Ngắt trang —', 'Hình ảnh': '[Hình ảnh — bấm để chọn tệp ảnh]', 'Hình vẽ': '[Hình vẽ — bấm để vẽ]', 'Bảng': '[Bảng 2 × 3 — bấm để gõ]', 'Công thức': '[Công thức — bấm để gõ]' })[label] || '[' + label + ']', style: insStyle(label) })),
+      opts: (q.opts || []).map((t, j) => ({ k: K[j], t, mark: showKey && s.ans[q.id] === K[j] ? 'color: #ffffff; background: ' + B + '; border-radius: 50%; padding: 0 5px' : 'padding: 0 5px' })),
+      items: (q.items || []).map(([t, v], j) => { const vv = (s.ds[q.id] || [])[j] || v; return { k: 'abcd'[j], t, v: vv === 'Đ' ? 'Đúng' : 'Sai' }; }) }));
+    const chip = (q) => {
+      let c = 'height: 36px; border-radius: 6px; font-weight: 600; ';
+      if (s.sel === q.id) c += 'border: 1px solid ' + B + '; background: ' + B + '; color: #ffffff';
+      else if (!hasAns(q)) c += 'border: 2px solid #b45309; background: #3a2412; color: #fdba74';
+      else c += 'border: 1px solid #4a5a73; background: #131e30; color: #e9eef6';
+      if (s.ok[q.id]) c += '; box-shadow: inset 0 -3px 0 ' + (s.sel === q.id ? '#3b5f8f' : B);
+      return c;
+    };
+    const nav = [[1, 'Phần I · Nhiều phương án'], [2, 'Phần II · Đúng/Sai'], [3, 'Phần III · Trả lời ngắn']].map(([p, title]) => ({ title, add: addQ(p),
+      qs: view.filter((q) => q.part === p).map((q) => ({ n: q.n, pick: q.pick, chip: chip(q), aria: 'Câu ' + q.n + (hasAns(q) ? '' : ', thiếu đáp án') + (s.ok[q.id] ? ', đã duyệt' : '') })) }));
+    const cur = view.find((q) => q.id === s.sel) || view[0];
+    const toast = (m) => { set({ toast: m }); clearTimeout(this._tt); this._tt = setTimeout(() => this.setState({ toast: '' }), 2600); };
+    const curF = s.fmtq[cur.id] || {};
+    const fmtToggle = (k, name) => () => { const z = { ...curF, [k]: !curF[k] }; set({ fmtq: { ...s.fmtq, [cur.id]: z } }); toast(name + (z[k] ? ' — bật' : ' — tắt') + ' cho Câu ' + cur.n); };
+    const addIns = (label) => () => { set({ ins: { ...s.ins, [cur.id]: (s.ins[cur.id] || []).concat([label]) } }); toast('Đã chèn ' + label.toLowerCase() + ' vào Câu ' + cur.n); };
+    const setAlign = (a, name) => () => { set({ align: { ...s.align, [cur.id]: a } }); toast(name + ' cho Câu ' + cur.n); };
+    const low = (t) => String(t).toLowerCase();
+    const hitIds = s.find ? view.filter((q) => [q.stem].concat(q.opts || [], (q.items || []).map((x) => x[0])).some((t) => low(t).includes(low(s.find)))).map((q) => q.id) : [];
+    const hitCount = s.find ? view.reduce((n, q) => n + [q.stem].concat(q.opts || [], (q.items || []).map((x) => x[0])).reduce((m, t) => m + (low(t).split(low(s.find)).length - 1), 0), 0) : 0;
+    const TL = { mcq: 'Trắc nghiệm nhiều phương án', ds: 'Trắc nghiệm đúng sai', short: 'Trả lời ngắn' };
+    const dsCur = cur.type === 'ds' ? (Q.find((q) => q.id === cur.id).items || []).map(([t, v], j) => [t, (s.ds[cur.id] || [])[j] || v]) : [];
+    const dsBtn = (on, good) => 'min-width: 52px; min-height: 32px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; ' + (on ? (good ? 'border: 1px solid #1d6b3a; background: #e7f4ec; color: #1d6b3a' : 'border: 1px solid #fdba74; background: #3a2412; color: #fdba74') : 'border: 1px solid #3a4a63; background: #131e30; color: #c3cdda');
+    const setDs = (j, val) => () => { const arr = dsCur.map((x) => x[1]); arr[j] = val; set({ ds: { ...s.ds, [cur.id]: arr } }); };
+    const sel = { n: cur.n, typeLabel: TL[cur.type], isMcq: cur.type === 'mcq', isDs: cur.type === 'ds',
+      dsRows: dsCur.map(([t, v], j) => ({ k: 'abcd'[j], t, dOn: v === 'Đ' ? 'true' : 'false', sOn: v === 'S' ? 'true' : 'false', dStyle: dsBtn(v === 'Đ', true), sStyle: dsBtn(v === 'S', false), setD: setDs(j, 'Đ'), setS: setDs(j, 'S') })), pts: cur.pts, topic: cur.topic,
+      choices: K.map((k) => { const on = s.ans[cur.id] === k; return { k, on: on ? 'true' : 'false', pick: () => set({ ans: { ...s.ans, [cur.id]: k } }), style: 'min-height: 40px; border-radius: 8px; font-weight: 700; ' + (on ? 'border: 1px solid ' + B + '; background: ' + B + '; color: #ffffff' : 'border: 1px solid #3a4a63; background: #131e30') }; }),
+      ansText: hasAns(cur) ? '✓ Đã có đáp án' : '! Chưa chọn đáp án đúng', ansStyle: 'font-size: 13px; ' + (hasAns(cur) ? 'color: #cfe2ff' : 'color: #fdba74; font-weight: 600') };
+    const ptsNum = Number(String(cur.pts).replace(',', '.'));
+    const DEF_STEPS = { q3: [['Phủ định lượng từ ∀ thành ∃.', 0.1], ['Phủ định x² ≥ 0 thành x² < 0.', 0.1], ['Đối chiếu, chọn đáp án A.', 0.05]] };
+    const stepList = s.steps[cur.id] || DEF_STEPS[cur.id] || [['Bước 1: Xác định yêu cầu của câu.', ptsNum / 2], ['Bước 2: Tính toán và kết luận.', ptsNum / 2]];
+    const stepTotal = stepList.reduce((t, x) => t + x[1], 0);
+    const stepOk = Math.abs(stepTotal - ptsNum) < 0.001;
+    const LV = [['NB', 'Nhận biết', 2], ['TH', 'Thông hiểu', 3], ['VD', 'Vận dụng', 1], ['VDC', 'Vận dụng cao', 0]];
+    const levelBtns = LV.map(([id, label]) => { const on = s.lv[cur.id] === id; return { label, on: on ? 'true' : 'false', pick: () => set({ lv: { ...s.lv, [cur.id]: id } }), style: 'min-height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; ' + (on ? 'border: 1px solid ' + B + '; background: #1e2c43; color: #cfe2ff; font-weight: 600' : 'border: 1px solid #3a4a63; background: #131e30') }; });
+    let off = 0;
+    const matrix = LV.map(([id, label, target]) => { const actual = Q.filter((q) => s.lv[q.id] === id).length, d = actual - target; if (d) off++;
+      const pct = target ? Math.min(100, Math.round(actual / target * 100)) : (actual ? 100 : 0);
+      return { label, target, actual, bar: 'height: 8px; border-radius: 4px; width: ' + pct + '%; background: ' + (d ? '#d97706' : B), note: d === 0 ? 'Khớp ma trận' : (d < 0 ? 'Thiếu ' + (-d) + ' câu' : 'Thừa ' + d + ' câu'), noteStyle: 'font-size: 12px; ' + (d ? 'color: #fdba74; font-weight: 600' : 'color: #cfe2ff') }; });
+    const RT = [['cau', 'Câu ' + cur.n], ['mt', 'Ma trận']];
+    const rt = (on) => 'min-height: 44px; border: 0; background: transparent; font-weight: 600; ' + (on ? 'color: ' + A + '; box-shadow: inset 0 -3px 0 ' + A : 'color: #a2afc1');
+    const miss = Q.filter((q) => !hasAns(q)).length, isOk = !!s.ok[cur.id];
+    const srcCount = SRC.filter(([id]) => s.src[id]).length;
+    const F = [['Hoàn tác', '↶'], ['Làm lại', '↷'], ['In đậm', 'B'], ['In nghiêng', 'I'], ['Gạch chân', 'U'], ['Chèn công thức', '∑'], ['Căn trái', '≡'], ['Danh sách', '•'], ['Chèn bảng', '▦'], ['Thêm công cụ', '⋯']];
+    const ACT = {
+      'Đề mới': 'TaoDeToi.dc.html', 'Mở từ kho': 'KhoToi.dc.html', 'Xuất đề': 'XuatDeToi.dc.html', 'In đề': 'XuatDeToi.dc.html', 'Trộn đề': 'TronDeToi.dc.html', 'Phiếu OMR': 'XuatDeToi.dc.html',
+      'Lưu bản sao': () => toast('Đã lưu bản sao "Đề kiểm tra giữa học kì I — Toán 10 — Bản sao" vào Kho đề.'),
+      'Lịch sử': () => toast('Phiên bản 14 · lưu lúc 09:42. Danh sách phiên bản chưa có trong bản mẫu.'),
+      'Chia sẻ đề': () => toast('Đã tạo liên kết chỉ xem (bản mẫu, chưa gửi cho ai).'),
+      'Trắc nghiệm': () => { addQ(1)(); toast('Đã thêm câu trắc nghiệm vào Phần I.'); }, 'Dạng khác': () => { addQ(2)(); toast('Đã thêm câu Đúng/Sai vào Phần II.'); }, 'Tự luận': () => { addQ(3)(); toast('Đã thêm câu vào Phần III.'); },
+      'Từ tài liệu': () => set({ aiOpen: true, ltab: 'nguon', docs: true }), 'Mẫu theo môn': () => set({ ltab: 'mau', docs: true }), 'Mẫu đề thi': () => set({ ltab: 'mau', docs: true }),
+      'Hình ảnh': addIns('Hình ảnh'), 'Hình vẽ': addIns('Hình vẽ'), 'Bảng': addIns('Bảng'), 'Công thức': addIns('Công thức'), 'Ngắt trang': addIns('Ngắt trang'),
+      'Đầu đề': () => toast('Đầu đề lấy theo mẫu trình bày đang chọn ở tab Mẫu đề thi.'), 'Khổ giấy': () => toast('Khổ A4 dọc, lề 2 cm (bản mẫu).'),
+      'Ma trận đề': () => set({ rtab: 'mt' }), 'Phân tích đề': 'PhanTichToi.dc.html', 'Phân tích ma trận': 'PhanTichMTToi.dc.html',
+      'Kiểm phép tính': () => toast('Đã kiểm ' + Q.length + ' câu: ' + (miss ? miss + ' câu thiếu đáp án.' : 'không thấy lỗi.')), 'Tìm & thay': () => set({ showFind: !s.showFind }),
+      'Thước kẻ': () => set({ ruler: !s.ruler }), 'Mục lục': () => set({ docs: !s.docs, ltab: 'muc' }),
+      'Vừa trang': () => { set({ zoom: 'Vừa trang' }); toast('Thu phóng: vừa trang'); }, 'Một trang': () => { set({ zoom: '100%' }); toast('Thu phóng: 100%'); }
+    };
+    const PRESSED = { 'Thước kẻ': s.ruler, 'Mục lục': s.docs, 'Tìm & thay': s.showFind, 'Vừa trang': s.zoom === 'Vừa trang', 'Một trang': s.zoom === '100%' };
+    const chipOf = (kind) => 'padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; ' + (kind === 'Thẻ hỏi–đáp' ? 'background: #3a2412; border: 1px solid #fdba74; color: #fdba74' : 'background: #1e2c43; border: 1px solid #3b5f8f; color: #cfe2ff');
+    const navBtn = (off) => 'min-height: 40px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; cursor: pointer; ' + (off ? 'opacity: 0.45' : '');
+    const item = s.studio.find((x) => x[2] === s.viewId);
+    const OUTLINE = ['Mệnh đề là câu khẳng định có tính đúng hoặc sai.', 'Phủ định của "∀x, P(x)" là "∃x, P(x) sai".', 'Tập hợp cho bằng cách liệt kê phần tử hoặc nêu tính chất đặc trưng.', 'A ∩ B gồm phần tử vừa thuộc A vừa thuộc B; A ∪ B gồm phần tử thuộc A hoặc B.', 'Giao của hai khoảng: biểu diễn trên trục số rồi lấy phần chung.', 'A ∩ B với A = [−1; 3), B = (2; 5] là (2; 3).'];
+    const CARDS = [['Mệnh đề là gì?', 'Câu khẳng định đúng hoặc sai, không vừa đúng vừa sai.', 12], ['Phủ định của mệnh đề "∀x ∈ X, P(x)" là gì?', '"∃x ∈ X, P(x) sai".', 12], ['Cho A = {x ∈ ℕ | x < 4}. A có mấy phần tử?', '4 phần tử: 0, 1, 2, 3.', 13], ['A ∩ B gồm những phần tử nào?', 'Các phần tử vừa thuộc A vừa thuộc B.', 14]];
+    const ci = Math.min(s.card, CARDS.length - 1);
+    const DRAFTS = [['Cho A = (1; 5] và B = [3; 7). Tập A ∪ B là', ['(1; 7).', '[3; 5].', '(1; 3).', '[1; 7].'], 'A'], ['Mệnh đề nào sau đây đúng?', ['∀x ∈ ℝ, x² > 0.', '∃x ∈ ℝ, x² < 0.', '∀x ∈ ℕ, x ≥ 0.', '∃x ∈ ℚ, x² = 2.'], 'C'], ['Số tập con của tập {1; 2; 3} là', ['3.', '6.', '7.', '8.'], 'D']];
+    return {
+      ltabs, styles,
+      isStudio: s.ltab === 'studio',
+      addOpen: s.addOpen, openAdd: () => set({ addOpen: true, addMode: 'drop' }), closeAdd: () => set({ addOpen: false }),
+      addIsDrop: s.addMode === 'drop', addIsWeb: s.addMode === 'web', addIsPaste: s.addMode === 'paste',
+      pickUpload: () => { const n = s.srcList.length + 1; set({ addOpen: false, ltab: 'nguon', srcList: s.srcList.concat([['f' + n, 'PDF', 'Tài liệu tải lên ' + n + '.pdf']]), src: { ...s.src, ['f' + n]: true } }); toast('Đã thêm tệp làm nguồn (bản mẫu, chưa đọc tệp thật).'); },
+      onUploadFiles: (e) => { const list = Array.from(e.target.files || []); if (!list.length) return; const add = list.map((f, k) => ['up' + (s.srcList.length + k + 1), (f.name.split('.').pop() || 'TỆP').toUpperCase(), f.name]); const on = { ...s.src }; add.forEach((x) => { on[x[0]] = true; }); set({ addOpen: false, ltab: 'nguon', srcList: s.srcList.concat(add), src: on }); toast('Đã thêm ' + list.length + ' tệp từ máy làm nguồn (bản mẫu, chưa đọc nội dung).'); },
+      pickWeb: () => set({ addMode: 'web' }), pickPaste: () => set({ addMode: 'paste' }),
+      pickBook: () => { if (s.lessons.length < 3) { const L = ['Toán 10 — Bài 1. Mệnh đề', 'Toán 10 — Bài 2. Tập hợp và các phép toán', 'Toán 10 — Bài 3. Bất phương trình bậc nhất hai ẩn']; set({ lessons: s.lessons.concat([L[s.lessons.length]]) }); } set({ addOpen: false, ltab: 'nguon' }); toast('Đã thêm bài sách giáo khoa vào nguồn.'); },
+      addUrl: s.addUrl, setAddUrl: (e) => set({ addUrl: e.target.value }),
+      confirmWeb: () => { if (!s.addUrl.trim()) { toast('Dán địa chỉ trang web trước.'); return; } const n = s.srcList.length + 1; set({ addOpen: false, addUrl: '', ltab: 'nguon', srcList: s.srcList.concat([['u' + n, /youtu/.test(s.addUrl) ? 'YOUTUBE' : 'WEB', s.addUrl.trim()]]), src: { ...s.src, ['u' + n]: true } }); toast('Đã thêm trang web làm nguồn.'); },
+      addText: s.addText, setAddText: (e) => set({ addText: e.target.value }),
+      confirmPaste: () => { if (!s.addText.trim()) { toast('Dán văn bản trước.'); return; } const n = s.srcList.length + 1; set({ addOpen: false, addText: '', ltab: 'nguon', srcList: s.srcList.concat([['t' + n, 'VĂN BẢN', s.addText.trim().slice(0, 40) + (s.addText.trim().length > 40 ? '…' : '')]]), src: { ...s.src, ['t' + n]: true } }); toast('Đã thêm văn bản làm nguồn.'); },
+      toggleSort: () => { set({ sortAz: !s.sortAz }); toast(s.sortAz ? 'Sắp xếp nguồn: gần đây' : 'Sắp xếp nguồn: tên A–Z'); }, sortLabel: s.sortAz ? 'Sắp xếp: tên A–Z' : 'Sắp xếp: gần đây',
+      noteOpen: s.noteOpen, noteClosed: !s.noteOpen, openNote: () => set({ noteOpen: true, noteTitle: 'Ghi chú mới', noteBody: '' }),
+      noteTitle: s.noteTitle, noteBody: s.noteBody, setNoteTitle: (e) => set({ noteTitle: e.target.value }), setNoteBody: (e) => set({ noteBody: e.target.value }),
+      closeNote: () => { if (s.noteBody.trim()) { const n = s.srcList.length + 1; set({ noteOpen: false, ltab: 'nguon', srcList: s.srcList.concat([['n' + n, 'GHI CHÚ', s.noteTitle || 'Ghi chú']]), src: { ...s.src, ['n' + n]: true } }); toast('Đã lưu ghi chú và thêm vào nguồn.'); } else { set({ noteOpen: false }); toast('Ghi chú trống nên không lưu.'); } },
+      deleteNote: () => { set({ noteOpen: false, noteBody: '' }); toast('Đã xóa ghi chú.'); },
+      noteTools: [['Hoàn tác', '↶'], ['Làm lại', '↷'], ['Kiểu đoạn: Bình thường', 'Bình thường ▾'], ['In đậm', 'B'], ['In nghiêng', 'I'], ['Mã', '<>'], ['Khối mã', '{ }'], ['Danh sách dấu đầu dòng', '•≡'], ['Danh sách đánh số', '1≡'], ['Trích dẫn', '❞'], ['Đường kẻ', '—']].map(([label, text]) => ({ label, text, act: () => toast(label + ' (bản mẫu)') })),
+      srcSummary: srcCount ? srcCount + ' nguồn đang dùng cho trợ lý' : 'Chưa chọn nguồn nào',
+      manageSources: () => toast('Quản lý nguồn: sắp xếp, đổi tên, chọn phạm vi trang (bản mẫu).'),
+      web: s.web, setWeb: (e) => set({ web: e.target.value, webDone: false }),
+      searchWeb: () => { if (!s.web.trim()) { toast('Gõ từ khóa để tìm nguồn trên web.'); return; } set({ webDone: true }); },
+      webResults: s.webDone ? [1, 2].map((k) => { const id = 'w' + k; const title = (k === 1 ? 'Bài giảng: ' : 'Đề cương: ') + s.web.trim() + ' — trang web ' + k; const done = !!s.webAdded[id];
+        return { title, btn: done ? '✓ Đã thêm' : 'Thêm', add: () => { if (done) return; set({ webAdded: { ...s.webAdded, [id]: true }, srcList: s.srcList.concat([[id + '-' + s.srcList.length, 'WEB', title]]) }); toast('Đã thêm nguồn web. Kiểm lại nội dung trước khi dùng.'); } }; }) : [],
+      allOn: SRC.every(([id]) => s.src[id]), toggleAll: () => { const all = SRC.every(([id]) => s.src[id]); set({ src: Object.fromEntries(SRC.map(([id]) => [id, !all])) }); },
+      studioSrc: srcCount ? 'Dùng ' + srcCount + ' nguồn đã chọn' : 'Chưa chọn nguồn (dùng nội dung đề)',
+      studioPickSrc: () => set({ ltab: 'nguon' }),
+      studioKinds: [['Đề cương ôn tập', 'Tóm tắt trọng tâm, hệ thống ý chính từ nguồn đã chọn.'], ['Thẻ hỏi–đáp', 'Bộ thẻ hai mặt để ôn luyện nhanh.'], ['Bài trắc nghiệm nháp', 'Xem trước câu hỏi nháp, không ghi đè đề đang soạn.']].map(([title, desc]) => ({ title, desc,
+        make: () => { const id = 'h' + Date.now(); set({ studio: s.studio.concat([[title, title === 'Thẻ hỏi–đáp' ? 'Bộ thẻ hỏi–đáp từ bộ nguồn' : (title === 'Đề cương ôn tập' ? 'Đề cương ôn tập từ bộ nguồn' : 'Bài trắc nghiệm nháp từ bộ nguồn'), id]]), viewId: id, card: 0, flipped: false, aiOpen: false }); toast('Đã tạo ' + title.toLowerCase() + '.'); } })),
+      studioAi: s.studioAi, toggleStudioAi: () => set({ studioAi: !s.studioAi }),
+      studioCount: s.studio.length, noStudio: s.studio.length === 0,
+      studioItems: s.studio.map(([kind, title, id], i) => ({ kind, title, srcText: srcCount + ' nguồn', chip: chipOf(kind), box: 'display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; ' + (s.viewId === id ? 'border: 2px solid #3b5f8f; background: #1a2a44' : 'border: 1px solid #2a374c; background: #131e30'),
+        open: () => set({ viewId: id, card: 0, flipped: false, aiOpen: false }), remove: () => set({ studio: s.studio.filter((_, j) => j !== i), viewId: s.viewId === id ? null : s.viewId }) })),
+      viewOpen: !!item, viewTitle: item ? item[1] : '', viewKind: item ? item[0] : '', viewChip: item ? chipOf(item[0]) : '', closeView: () => set({ viewId: null }),
+      viewIsOutline: !!item && item[0] === 'Đề cương ôn tập', viewIsCards: !!item && item[0] === 'Thẻ hỏi–đáp', viewIsDraft: !!item && item[0] === 'Bài trắc nghiệm nháp',
+      outline: OUTLINE, viewSrcCount: srcCount, viewSrcNames: SRC.filter(([id]) => s.src[id]).map((x) => x[2]).join(' · ') || 'nội dung đề đang soạn',
+      copyView: () => { const txt = item[0] === 'Thẻ hỏi–đáp' ? CARDS.map((c) => c[0] + ' — ' + c[1]).join('\n') : OUTLINE.join('\n'); if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {}); toast('Đã sao chép nội dung.'); },
+      printView: () => toast('In phiếu ôn tập A4 (bản mẫu, chưa mở hộp in).'),
+      cardNo: ci + 1, cardTotal: CARDS.length, cardPage: 'Trang ' + CARDS[ci][2], cardSide: s.flipped ? 'MẶT SAU · ĐÁP ÁN' : 'MẶT TRƯỚC · CÂU HỎI', cardText: s.flipped ? CARDS[ci][1] : CARDS[ci][0],
+      flipLabel: s.flipped ? 'Lật lại câu hỏi' : 'Lật thẻ xem đáp án', flip: () => set({ flipped: !s.flipped }),
+      cardKey: (e) => { if (e.key === 'ArrowRight' && ci < CARDS.length - 1) set({ card: ci + 1, flipped: false }); if (e.key === 'ArrowLeft' && ci > 0) set({ card: ci - 1, flipped: false }); },
+      prevCard: () => { if (ci > 0) set({ card: ci - 1, flipped: false }); }, nextCard: () => { if (ci < CARDS.length - 1) set({ card: ci + 1, flipped: false }); },
+      prevStyle: navBtn(ci === 0), nextStyle: navBtn(ci === CARDS.length - 1),
+      cardPicked: !s.unpicked[ci], togglePick: () => set({ unpicked: { ...s.unpicked, [ci]: !s.unpicked[ci] } }), pickCount: CARDS.filter((_, j) => !s.unpicked[j]).length,
+      cardsToExam: () => { const add = CARDS.map((c, j) => ({ c, j })).filter((x) => !s.unpicked[x.j] && !s.extra.some((q) => q.id === 'card' + x.j)).map((x) => ({ id: 'card' + x.j, part: 3, type: 'short', topic: 'Tập hợp', pts: '0,5', stem: x.c[0], key: x.c[1] })); if (!add.length) { toast('Không có thẻ nào mới để thêm.'); return; } set({ extra: s.extra.concat(add), lv: { ...s.lv, ...Object.fromEntries(add.map((q) => [q.id, 'TH'])) } }); toast('Đã thêm ' + add.length + ' câu trả lời ngắn vào Phần III.'); },
+      drafts: DRAFTS.map(([stem, opts, key], j) => { const done = s.extra.some((q) => q.id === 'dr' + j); return { stem, key, opts: opts.map((o, k) => 'ABCD'[k] + '. ' + o).join('     '), label: done ? '✓ Đã đưa vào đề' : 'Đưa vào đề', style: 'align-self: flex-start; min-height: 34px; padding: 0 14px; border-radius: 8px; font-weight: 600; cursor: pointer; ' + (done ? 'border: 1px solid #80b7ff; background: #1e2c43; color: #cfe2ff' : 'border: 0; background: #275fa8; color: #ffffff'),
+        add: () => { if (done) return; set({ extra: s.extra.concat([{ id: 'dr' + j, part: 1, type: 'mcq', topic: 'Tập hợp', pts: '0,25', stem, opts }]), ans: { ...s.ans, ['dr' + j]: key }, lv: { ...s.lv, ['dr' + j]: 'TH' } }); toast('Đã thêm câu nháp vào Phần I, chờ giáo viên duyệt.'); } }; }),
+      steps: stepList.map(([text, p], i) => ({ text, pts: fmtP(p) + 'đ', remove: () => set({ steps: { ...s.steps, [cur.id]: stepList.filter((_, j) => j !== i) } }) })),
+      stepSum: 'Tổng các bước: ' + fmtP(stepTotal) + ' / ' + fmtP(ptsNum) + ' điểm' + (stepOk ? ' (khớp ✓)' : ' — chưa khớp'),
+      stepSumStyle: 'font-size: 12px; font-weight: 600; ' + (stepOk ? 'color: #cfe2ff' : 'color: #fdba74'),
+      addStep: () => set({ steps: { ...s.steps, [cur.id]: stepList.concat([['Bước ' + (stepList.length + 1) + ': (gõ nội dung)', 0]]) } }),
+      splitSteps: () => { const n = stepList.length || 1; set({ steps: { ...s.steps, [cur.id]: stepList.map(([t]) => [t, ptsNum / n]) } }); },
+      groups: groups.map((g) => ({ name: g.name, items: g.items.map((it) => { const a = ACT[it.label]; const isLink = typeof a === 'string'; const on = !!(PRESSED[it.label]);
+        return { ...it, isLink, notLink: !isLink, href: isLink ? a : '', act: isLink ? null : (a || (() => toast(it.label + ' — chưa có trong bản mẫu'))), on: on ? 'true' : 'false',
+          style: 'display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 66px; min-height: 64px; padding: 6px; border: 0; border-radius: 6px; font-size: 12px; color: #e9eef6; ' + (on ? 'background: #1e2c43' : 'background: transparent') }; }) })),
+      fontBtns: FB.map(([label, text, st, k]) => { const on = !!(k && curF[k]); return { label, text, on: on ? 'true' : 'false', style: fb.replace('background: transparent', on ? 'background: #1e2c43' : 'background: transparent') + st,
+        act: k ? fmtToggle(k, label) : () => toast('Bôi đen chữ trong câu rồi bấm ' + label.toLowerCase()) }; }),
+      paraBtns: PB.map(([label, icon, k]) => { const isAlign = ['left', 'center', 'right', 'justify'].includes(k); const on = isAlign ? (s.align[cur.id] || 'left') === k : (k === 'lh' && !!curF.lh);
+        return { label, icon, on: on ? 'true' : 'false', style: 'width: 34px; height: 32px; border: 0; border-radius: 6px; display: flex; align-items: center; justify-content: center; ' + (on ? 'background: #1e2c43' : 'background: transparent'),
+          act: isAlign ? setAlign(k, label) : (k === 'lh' ? fmtToggle('lh', 'Giãn dòng') : () => toast(label + ' cho Câu ' + cur.n + ' (bản mẫu)')) }; }),
+      fontOpts: ['Times New Roman', 'Arial', 'Calibri', 'Cambria'], sizeOpts: ['12', '13', '14', '15'], fontVal: s.font, sizeVal: s.size,
+      setFont: (e) => { set({ font: e.target.value }); toast('Phông chữ trang đề: ' + e.target.value); },
+      setSize: (e) => { set({ size: e.target.value }); toast('Cỡ chữ trang đề: ' + e.target.value); },
+      paperFont: "font-family: '" + s.font + "', Times, serif; font-size: " + (Number(s.size) + 2) + 'px',
+      doCopy: () => { set({ clip: { mode: 'copy', q: Q.find((q) => q.id === cur.id) } }); toast('Đã sao chép Câu ' + cur.n + '. Bấm Dán để thêm bản sao.'); },
+      doCut: () => { const next = view.find((q) => q.id !== cur.id); set({ clip: { mode: 'cut', id: cur.id }, hidden: { ...s.hidden, [cur.id]: true }, sel: next ? next.id : cur.id }); toast('Đã cắt Câu ' + cur.n + '. Bấm Dán để đặt lại.'); },
+      doPaste: () => { const c = s.clip; if (!c) { toast('Bảng nhớ tạm đang trống.'); return; }
+        if (c.mode === 'cut') { set({ hidden: { ...s.hidden, [c.id]: false }, sel: c.id, clip: null }); toast('Đã dán lại câu vừa cắt.'); return; }
+        const id = 'c' + (s.extra.length + 1); const q = { ...c.q, id };
+        set({ extra: s.extra.concat([q]), sel: id, ans: { ...s.ans, [id]: s.ans[c.q.id] || null }, lv: { ...s.lv, [id]: s.lv[c.q.id] || 'NB' } }); toast('Đã dán bản sao thành câu mới.'); },
+      showFind: s.showFind, findOn: s.showFind ? 'true' : 'false', toggleFind: () => set({ showFind: !s.showFind }),
+      find: s.find, repl: s.repl, setFind: (e) => set({ find: e.target.value }), setRepl: (e) => set({ repl: e.target.value }),
+      findText: s.find ? (hitCount ? hitCount + ' chỗ trong ' + hitIds.length + ' câu' : 'Không thấy') : 'Gõ chữ cần tìm',
+      findNext: () => { if (!hitIds.length) { toast('Không có câu nào chứa "' + s.find + '".'); return; } const i = hitIds.indexOf(cur.id); set({ sel: hitIds[(i + 1) % hitIds.length], rtab: 'cau' }); },
+      replaceAll: () => { if (!s.find || !hitCount) { toast('Chưa có chữ cần thay.'); return; } set({ reps: s.reps.concat([[s.find, s.repl]]), find: s.repl }); toast('Đã thay ' + hitCount + ' chỗ.'); },
+      rulerMarks: Array.from({ length: 36 }, (_, i) => { const cm = (i + 1) / 2; const left = ((1.5 + cm) / 21 * 100).toFixed(2); return { style: 'position: absolute; bottom: 0; width: 1px; background: #4a5a73; left: ' + left + '%; height: ' + (cm % 1 === 0 ? 8 : 4) + 'px' }; }),
+      rulerNums: Array.from({ length: 17 }, (_, i) => ({ n: i + 1, style: 'position: absolute; top: 2px; transform: translateX(-50%); left: ' + ((2.5 + i) / 21 * 100).toFixed(2) + '%' })),
+      toggleBot: () => set({ aiOpen: !s.aiOpen, rtab: s.rtab === 'ai' ? 'cau' : s.rtab }), showBotTag: !s.aiOpen, botVisible: !s.aiOpen, botOn: s.aiOpen ? 'true' : 'false', botLabel: 'Hỏi trợ lý AI',
+      aiOpen: s.aiOpen, aiBox: 'position: fixed; right: 16px; top: 72px; bottom: 16px; z-index: 45; width: ' + (s.aiWide ? 'min(720px, calc(100vw - 32px))' : 'min(400px, calc(100vw - 32px))') + '; display: flex; flex-direction: column; background: #131e30; color: #e9eef6; border: 1px solid #2a374c; border-radius: 16px; box-shadow: 0 16px 40px rgba(27, 41, 53, 0.22); overflow: hidden',
+      aiExpand: () => set({ aiWide: !s.aiWide }), aiExpandLabel: s.aiWide ? 'Thu nhỏ ô trợ lý' : 'Mở rộng ô trợ lý',
+      aiMore: () => toast('Tùy chọn: xóa hội thoại, xuất hội thoại (bản mẫu).'), aiMemory: () => toast('Trí nhớ: trợ lý dùng các yêu cầu ở mục "Cách ra đề" cho đề này.'),
+      chat: s.chat.map((m, i) => ({ text: m[1], isBot: m[0] === 'bot', isUser: m[0] === 'user', isCard: m[0] === 'card', copy: () => toast('Đã sao chép tin nhắn.') })),
+      aiSrcText: srcCount ? 'Dùng ' + srcCount + ' nguồn đã chọn — bấm để đổi nguồn' : 'Chưa gắn nguồn — soạn tự do hoặc chọn SGK, tải tệp', aiDot: srcCount ? '#3aa76d' : '#4a5a73',
+      aiSrcPill: () => set({ docs: true, ltab: 'nguon' }),
+      aiInput: s.aiInput, setAiInput: (e) => set({ aiInput: e.target.value }),
+      aiSend: () => { const t = s.aiInput.trim(); if (!t) { toast('Gõ yêu cầu trước khi gửi.'); return; } set({ aiInput: '', chat: s.chat.concat([['user', t], ['bot', 'Mình đã nhận yêu cầu "' + t.slice(0, 60) + '". Bản mẫu chưa gọi AI thật; khi có kết quả, câu đề xuất sẽ hiện ở đây để thầy cô duyệt.']]) }); },
+      aiMic: () => toast('Nhập bằng giọng nói (bản mẫu).'),
+      showTemplates: s.tplOpen, tplExp: s.tplOpen ? 'true' : 'false', toggleTemplates: () => set({ tplOpen: !s.tplOpen }),
+      templateGroups: ([
+  {
+    group: 'Tạo đề & ma trận', items: [
+      { title: 'Lập ma trận đề 45 phút (GDPT 2018)', hint: 'Cân đối 4 mức độ NB–TH–VD–VDC, tổng 10 điểm', prompt: 'Hãy lập ma trận đề kiểm tra 45 phút bám sát Chương trình GDPT 2018 cho môn và lớp hiện tại, đủ 4 mức nhận thức và đúng 10 điểm.' },
+      { title: 'Tạo 5 câu trắc nghiệm từ nguồn đang gắn', hint: 'Kèm 4 phương án, đáp án đúng & giải thích ngắn', prompt: 'Từ các tài liệu nguồn đang gắn, hãy đề xuất 5 câu trắc nghiệm 4 lựa chọn phân hóa từ Nhận biết đến Vận dụng kèm lời giải ngắn gọn.' },
+    ]
+  },
+  {
+    group: 'Biên tập & chuẩn hóa', items: [
+      { title: 'Chuẩn hóa văn phong sư phạm câu đang chọn', hint: 'Diễn đạt mạch lạc, giữ nguyên dữ kiện & đáp án', prompt: 'Hãy viết lại câu đang chọn cho rõ ràng, chuẩn xác và phù hợp lứa tuổi học sinh hơn, giữ nguyên đáp án đúng.' },
+      { title: 'Chuyển sang trắc nghiệm Đúng–Sai (4 ý)', hint: 'Cấu trúc đề thi mới của Bộ GD&ĐT', prompt: 'Hãy chuyển nội dung câu đang chọn thành dạng trắc nghiệm Đúng–Sai gồm 4 nhận định a, b, c, d phân hóa tăng dần.' },
+    ]
+  },
+  {
+    group: 'Kiểm tra & hướng dẫn chấm', items: [
+      { title: 'Soát lại đáp án & điểm dễ nhầm lẫn', hint: 'Chỉ ra bẫy thường gặp của học sinh', prompt: 'Hãy giải độc lập câu đang chọn, kiểm tra tính hợp lý của các phương án nhiễu và nêu lỗi sai học sinh dễ mắc phải.' },
+      { title: 'Chi tiết hóa biểu điểm tự luận', hint: 'Tách thang điểm theo từng bước 0,25–0,5 điểm', prompt: 'Hãy lập hướng dẫn chấm và phân bổ thang điểm chi tiết từng bước (bước 0,25–0,5 điểm) cho bài đang chọn.' },
+    ]
+  },
+]).map((g) => ({ name: g.group.toUpperCase(), items: g.items.map((t) => ({ title: t.title, hint: t.hint, use: () => set({ aiInput: t.prompt, tplOpen: false }) })) })),
+      showRuler: s.ruler, zoomText: s.zoom, hasToast: !!s.toast, toast: s.toast,
+      rtabsTop: TABS.map(([id, label]) => ({ label, on: s.tab === id ? 'true' : 'false', pick: () => set({ tab: id, ribbon: true }), style: topTab(s.tab === id) })),
+      curTabName: TABS.find((t) => t[0] === s.tab)[1], isHome: s.tab === 'home', notHome: s.tab !== 'home',
+      showRibbon: s.ribbon, ribbonOpen: s.ribbon ? 'true' : 'false', ribbonArrow: s.ribbon ? '▴' : '▾', ribbonToggleLabel: s.ribbon ? 'Thu gọn thanh lệnh' : 'Mở thanh lệnh', toggleRibbon: () => set({ ribbon: !s.ribbon }),
+      docsOpen: s.docs, docsOn: s.docs ? 'true' : 'false', toggleDocs: () => set({ docs: !s.docs }),
+      docsStyle: 'display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; ' + (s.docs ? 'border: 1px solid #3b5f8f; background: #1e2c43; color: #cfe2ff; font-weight: 600' : 'border: 1px solid #3a4a63; background: #131e30; color: #c3cdda'),
+      viewBtns: [['Đề', s.view === 'de', () => set({ view: 'de' })], ['Đáp án', s.view === 'da', () => set({ view: 'da' })]].map(([label, on, pick]) => ({ label, pick, on: on ? 'true' : 'false', style: seg(on) })),
+      isMuc: s.ltab === 'muc', isMau: s.ltab === 'mau', isNguon: s.ltab === 'nguon', isHoc: s.ltab === 'hoc',
+      presets: [['thpt', 'Chuẩn THPT 2025', 'Times New Roman 12pt, Quốc hiệu/Trường 2 cột, ô Mã đề, PHẦN I–IV.'], ['md', 'Mặc định', 'Khổ bàn soạn 15pt, trình bày cổ điển.'], ['dk', 'Định kỳ THCS/THPT', '12pt, Tổ chuyên môn, khung Điểm – Lời phê.'], ['th', 'Tiểu học TT27', '13pt thoáng, khung Nhận xét GV, ô Đúng/Sai.']].map(([id, name, desc]) => ({ name, desc, on: s.preset === id ? 'true' : 'false', pick: () => set({ preset: id }),
+        style: 'display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 8px; ' + (s.preset === id ? 'border: 2px solid ' + B + '; background: #1a2a44' : 'border: 1px solid #2a374c; background: #131e30') })),
+      presetChips: [['thpt', 'Chuẩn THPT 2025', 'Times New Roman 12pt, Quốc hiệu/Trường 2 cột, ô Mã đề, PHẦN I–IV.'], ['md', 'Mặc định', 'Khổ bàn soạn 15pt, trình bày cổ điển.'], ['dk', 'Định kỳ THCS/THPT', '12pt, Tổ chuyên môn, khung Điểm – Lời phê.'], ['th', 'Tiểu học TT27', '13pt thoáng, khung Nhận xét GV, ô Đúng/Sai.']].map(([id, name]) => ({ name, on: s.preset === id ? 'true' : 'false', pick: () => set({ preset: id }),
+        style: 'padding: 4px 12px; border-radius: 14px; font: inherit; font-size: 12px; cursor: pointer; ' + (s.preset === id ? 'border: 1px solid #2a4f80; background: #e6effb; color: #1d3c62; font-weight: 600' : 'border: 1px solid #c9d2db; background: transparent; color: #333333') })),
+      addSource: () => { const id = 'u' + (s.srcList.length + 1); set({ srcList: s.srcList.concat([[id, 'WORD', 'Tài liệu tải lên ' + (s.srcList.length + 1) + '.docx']]), src: { ...s.src, [id]: true } }); },
+      addNote: () => { const id = 'n' + (s.srcList.length + 1); set({ srcList: s.srcList.concat([[id, 'GHI CHÚ', 'Ghi chú mới ' + (s.srcList.length + 1)]]), src: { ...s.src, [id]: true } }); },
+      lessons: s.lessons, noLessons: s.lessons.length === 0,
+      lessonBtn: s.lessons.length >= 3 ? 'Đã chọn hết bài mẫu' : 'Chọn bài SGK',
+      addLesson: () => { const L = ['Toán 10 — Bài 1. Mệnh đề', 'Toán 10 — Bài 2. Tập hợp và các phép toán', 'Toán 10 — Bài 3. Bất phương trình bậc nhất hai ẩn']; if (s.lessons.length < 3) set({ lessons: s.lessons.concat([L[s.lessons.length]]) }); },
+      rules: s.rules, rulesOpen: s.rulesOpen, rulesExp: s.rulesOpen ? 'true' : 'false', rulesArrow: s.rulesOpen ? '▴' : '▾',
+      rulesLabel: 'Cách ra đề (' + s.rules.length + ')', toggleRules: () => set({ rulesOpen: !s.rulesOpen }),
+      ruleBtn: s.rules.length >= 3 ? 'Đã thêm hết gợi ý mẫu' : '＋ Thêm yêu cầu ra đề',
+      addRule: () => { const R = ['Mỗi phần có ít nhất 1 câu vận dụng.', 'Câu trả lời ngắn ghi rõ đơn vị.', 'Không lặp câu đã ra ở đề trước.']; if (s.rules.length < 3) set({ rules: s.rules.concat([R[s.rules.length]]) }); },
+      sources: (s.sortAz ? SRC.slice().sort((x, y) => x[2].localeCompare(y[2], 'vi')) : SRC).map(([id, kind, name]) => ({ kind, name, on: !!s.src[id], toggle: () => set({ src: { ...s.src, [id]: !s.src[id] } }) })),
+      nav, fmt: F.map(([label, text]) => ({ label, text })),
+      deOn: s.view === 'de' ? 'true' : 'false', daOn: s.view === 'da' ? 'true' : 'false', deStyle: seg(s.view === 'de'), daStyle: seg(s.view === 'da'),
+      showDe: () => set({ view: 'de' }), showDa: () => set({ view: 'da' }), showKey,
+      p1: view.filter((q) => q.part === 1), p2: view.filter((q) => q.part === 2), p3: view.filter((q) => q.part === 3),
+      rtabs: RT.map(([id, label]) => ({ label, on: s.rtab === id ? 'true' : 'false', pick: () => set({ rtab: id }), style: rt(s.rtab === id) })),
+      isCau: s.rtab === 'cau', isMt: s.rtab === 'mt', isAi: s.rtab === 'ai',
+      sel, levelBtns, matrix,
+      toggleOk: () => set({ ok: { ...s.ok, [cur.id]: !isOk } }),
+      okText: isOk ? '✓ Đã duyệt — bấm để bỏ duyệt' : 'Đánh dấu đã duyệt',
+      okStyle: 'min-height: 40px; border-radius: 8px; font-weight: 600; ' + (isOk ? 'border: 1px solid ' + B + '; background: #1e2c43; color: #cfe2ff' : 'border: 0; background: ' + B + '; color: #ffffff'),
+      aiPending: s.ai === 'pending', aiDone: s.ai !== 'pending', aiText: s.ai === 'ok' ? '✓ Đã thêm vào Phần I của đề' : 'Đã bỏ qua, đề không đổi',
+      aiOk: () => { if (s.extra.some((q) => q.id === 'ai1')) return; set({ ai: 'ok', extra: s.extra.concat([{ id: 'ai1', part: 1, type: 'mcq', topic: 'Tập hợp', pts: '0,25', stem: 'Cho A = (−2; 4] và B = [1; 6). Tập hợp A ∩ B là', opts: ['[1; 4].', '(−2; 6).', '(1; 4).', '[1; 4).'] }]), ans: { ...s.ans, ai1: 'A' }, lv: { ...s.lv, ai1: 'TH' }, sel: 'ai1' }); toast('Đã thêm câu vào Phần I. Câu mới chưa được giáo viên duyệt.'); },
+      aiNo: () => set({ ai: 'no' }), aiUndo: () => set({ ai: 'pending', extra: s.extra.filter((q) => q.id !== 'ai1'), sel: s.sel === 'ai1' ? 'q3' : s.sel }),
+      srcCount, qCount: Q.length, okCount: Object.values(s.ok).filter(Boolean).length,
+      missText: miss ? miss + ' câu thiếu đáp án' : 'Đủ đáp án', missStyle: miss ? 'color: #fdba74; font-weight: 600' : 'color: #cfe2ff',
+      mtText: off ? off + ' mức chưa khớp' : 'khớp'
+    };
+  }
+}
+</script>
+</body>
+</html>

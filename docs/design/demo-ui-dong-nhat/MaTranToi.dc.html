@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Sửa ma trận — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+.mt{border-collapse:separate;border-spacing:0;overflow:clip}
+.mt th,.mt td{border-bottom:1px solid #2a374c;border-right:1px solid #2a374c;padding:8px 6px;text-align:center;vertical-align:middle}
+.mt th:last-child,.mt td:last-child{border-right:0}
+.mt tfoot tr:last-child td,.mt tfoot tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0b1320; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6">
+<dc-import name="AppBar" page="MaTran" theme="dark" active="mt" doc="Ma trận mới — Vật lí 11" hint-size="100%,56px"></dc-import>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; background: #131e30; border-bottom: 1px solid #2a374c">
+<b style="margin-right: 6px">Vật lí · Lớp 11</b>
+<sc-for list="{{chips}}" as="c" hint-placeholder-count="5"><button style="min-height: 36px; padding: 0 12px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; font-size: 13px">{{c}} ▾</button></sc-for>
+<span style="flex: 1"></span>
+<button style="min-height: 38px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">↻ Phân bổ lại</button>
+<button style="min-height: 38px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Tải Word</button>
+<a href="MainToi.dc.html" style="display: flex; align-items: center; min-height: 38px; padding: 0 16px; border-radius: 8px; background: #275fa8; color: #ffffff; text-decoration: none; font-weight: 600">Soạn đề theo ma trận</a>
+</div>
+
+<main style="max-width: 1320px; margin: 0 auto; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 14px">
+<div role="tablist" style="display: flex; gap: 4px; border-bottom: 1px solid #2a374c">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button></sc-for>
+</div>
+
+<div style="{{bannerStyle}}">
+<span style="flex: 1 1 320px">{{bannerText}}</span>
+<button onClick="{{toggle}}" style="{{bannerBtn}}">{{bannerAction}}</button>
+</div>
+
+<sc-if value="{{isMt}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<div aria-hidden="true" style="display: flex; width: 220px; height: 10px; border-radius: 5px; overflow: hidden"><i style="width: 42.86%; background: #4f86da"></i><i style="width: 21.43%; background: #3aa76d"></i><i style="width: 35.71%; background: #e0a43a"></i></div>
+<span style="font-size: 13px">Biết 42,86% · Hiểu 21,43% · Vận dụng 35,71% <span style="color: #a2afc1">(mục tiêu 40/30/30)</span></span>
+<span style="font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: #0c1422">Tổng 8,4 / 10 điểm</span>
+<span style="font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: #3a2412; color: #fdba74; border: 1px solid #fdba74">⚠ Cần chỉnh tổng điểm</span>
+</div>
+<section style="background: #131e30; border: 1px solid #2a374c; border-radius: 10px; overflow-x: auto">
+<table class="mt" style="width: 100%; min-width: 1100px; font-size: 13px; border-radius: 10px">
+<thead>
+<tr style="background: #0c1422; font-size: 12px; color: #c3cdda">
+<th scope="col" style="width: 10%; text-align: left; padding-left: 12px">Chương / chủ đề</th>
+<th scope="col" style="width: 14%; text-align: left">Nội dung / đơn vị kiến thức</th>
+<th scope="col" style="width: 6%; background: #1c2c47">Nhiều lựa chọn · Biết</th>
+<th scope="col" style="width: 6%; background: #173a2a">Nhiều lựa chọn · Hiểu</th>
+<th scope="col" style="width: 7%; background: #3a2f17">Nhiều lựa chọn · Vận dụng</th>
+<th scope="col" style="width: 6%; background: #1c2c47">Đúng/Sai · Biết</th>
+<th scope="col" style="width: 6%; background: #173a2a">Đúng/Sai · Hiểu</th>
+<th scope="col" style="width: 7%; background: #3a2f17">Đúng/Sai · Vận dụng</th>
+<th scope="col" style="width: 6%; background: #1c2c47">Trả lời ngắn · Biết</th>
+<th scope="col" style="width: 6%; background: #173a2a">Trả lời ngắn · Hiểu</th>
+<th scope="col" style="width: 7%; background: #3a2f17">Trả lời ngắn · Vận dụng</th>
+<th scope="col" style="width: 7%">Điểm / câu</th>
+<th scope="col" style="width: 5%">Điểm</th>
+<th scope="col" style="width: 7%">%</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row" style="text-align: left; padding-left: 12px">Chương I</th>
+<td style="text-align: left">Nội dung mới<br><span style="font-size: 11px; color: #a2afc1">Nhiều lựa chọn</span></td>
+<td>0</td><td>0</td>
+<td style="background: #33291a"><b>12</b><br><span style="font-size: 11px; color: #a2afc1">C1–C12</span></td>
+<td><br></td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td>
+<td>0,25</td><td>3</td><td>35,71</td>
+</tr>
+<tr>
+<th scope="row" style="text-align: left; padding-left: 12px">Chương I</th>
+<td style="text-align: left">Nội dung mới<br><span style="font-size: 11px; color: #a2afc1">Đúng / Sai (4 ý)</span></td>
+<td><br></td><td><br></td><td><br></td>
+<td style="background: #1a2a44"><b>1</b><br><span style="font-size: 11px; color: #a2afc1">C1</span></td>
+<td style="background: #173326"><b>3</b><br><span style="font-size: 11px; color: #a2afc1">C2–C4</span></td>
+<td>0</td><td><br></td><td><br></td><td><br></td>
+<td>0,6</td><td>2,4</td><td>28,57</td>
+</tr>
+<tr>
+<th scope="row" style="text-align: left; padding-left: 12px">Chương I</th>
+<td style="text-align: left">Nội dung mới<br><span style="font-size: 11px; color: #a2afc1">Trả lời ngắn</span></td>
+<td><br></td><td><br></td><td><br></td><td><br></td><td><br></td><td><br></td>
+<td style="background: #1a2a44"><b>6</b><br><span style="font-size: 11px; color: #a2afc1">C1–C6</span></td>
+<td>0</td><td>0</td>
+<td>0,5</td><td>3</td><td>35,71</td>
+</tr>
+</tbody>
+<tfoot>
+<tr style="background: #0c1422; font-weight: 700">
+<th scope="row" style="text-align: left; padding-left: 12px">Tổng</th>
+<td style="text-align: left">22 câu</td>
+<td>0</td><td>0</td><td>12</td><td>1</td><td>3</td><td>0</td><td>6</td><td>0</td><td>0</td>
+<td><br></td><td style="color: #fdba74">8,4</td><td>100</td>
+</tr>
+<tr style="font-size: 12px; color: #c3cdda">
+<th scope="row" style="text-align: left; padding-left: 12px">Theo cấu trúc</th>
+<td><br></td>
+<td><br></td><td><br></td><td>12/12 · 3đ</td><td><br></td><td><br></td><td>4/4 · 2,4đ</td><td><br></td><td><br></td><td>6/6 · 3đ</td>
+<td><br></td><td>22 câu</td><td><br></td>
+</tr>
+</tfoot>
+</table>
+</section>
+<span style="font-size: 12px; color: #a2afc1">Kéo thả số câu giữa các ô cùng dạng để giữ nguyên cấu trúc điểm · giữ Shift để dồn, giữ Alt để chuyển 1 câu.</span>
+</sc-if>
+
+<sc-if value="{{isDt}}" hint-placeholder-val="{{ false }}">
+<section style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{spec}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 14px 16px; background: #131e30; border: 1px solid #2a374c; border-radius: 10px">
+<b style="flex: 0 0 180px">{{r.topic}}</b>
+<span style="flex: 1 1 400px; line-height: 1.55">{{r.req}}</span>
+<span style="font-size: 12px; font-weight: 600; color: #cfe2ff">{{r.count}}</span>
+</div>
+</sc-for>
+</section>
+</sc-if>
+
+<sc-if value="{{isDe}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 48px 24px; background: #131e30; border: 1px solid #2a374c; border-radius: 10px; text-align: center">
+<b style="font-size: 17px">Chưa có đề nào soạn từ ma trận này</b>
+<span style="color: #a2afc1">Chỉnh tổng điểm về 10 rồi bấm "Soạn đề theo ma trận".</span>
+</div>
+</sc-if>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":860}}'>
+class Component extends DCLogic {
+  state = { tab: 'mt', confirmed: false };
+  renderVals() {
+    const s = this.state, B = '#275fa8', A = '#80b7ff', set = (o) => this.setState(o);
+    const tab = (on) => 'min-height: 44px; padding: 0 16px; border: 0; background: transparent; font-weight: 600; ' + (on ? 'color: ' + A + '; box-shadow: inset 0 -3px 0 ' + A : 'color: #a2afc1');
+    return {
+      chips: ['Phạm vi: 1 nội dung', 'Kì: Giữa học kì I', 'Cấu trúc: Tốt nghiệp THPT (3–4–3)', 'Tỉ lệ 40/30/30', 'In trên Word · 90 phút'],
+      tabs: [['mt', 'Ma trận'], ['dt', 'Bản đặc tả'], ['de', 'Đề đã soạn (0)']].map(([id, label]) => ({ label, on: s.tab === id ? 'true' : 'false', pick: () => set({ tab: id }), style: tab(s.tab === id) })),
+      isMt: s.tab === 'mt', isDt: s.tab === 'dt', isDe: s.tab === 'de',
+      spec: [
+        { topic: 'Chương I · Nhiều lựa chọn', req: '[Yêu cầu cần đạt — điền theo chương trình môn Vật lí 11]', count: '12 câu · Vận dụng' },
+        { topic: 'Chương I · Đúng/Sai', req: '[Yêu cầu cần đạt — điền theo chương trình môn Vật lí 11]', count: '1 Biết · 3 Hiểu' },
+        { topic: 'Chương I · Trả lời ngắn', req: '[Yêu cầu cần đạt — điền theo chương trình môn Vật lí 11]', count: '6 câu · Biết' }
+      ],
+      bannerText: s.confirmed ? '✓ Ma trận đã xác nhận. Trợ lý chỉ gợi ý câu cho các ô còn thiếu.' : 'Ma trận chưa xác nhận. Kiểm lại số câu và tổng điểm trước khi dùng để soạn đề.',
+      bannerAction: s.confirmed ? 'Mở khóa để sửa' : 'Xác nhận ma trận',
+      bannerStyle: 'display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; ' + (s.confirmed ? 'background: #1e2c43; border: 1px solid #3b5f8f; color: #cfe2ff' : 'background: #3a2412; border: 1px solid #fdba74; color: #fdba74'),
+      bannerBtn: 'min-height: 38px; padding: 0 14px; border-radius: 8px; font-weight: 600; ' + (s.confirmed ? 'border: 1px solid #3a4a63; background: #131e30' : 'border: 0; background: ' + B + '; color: #ffffff'),
+      toggle: () => set({ confirmed: !s.confirmed })
+    };
+  }
+}
+</script>
+</body>
+</html>

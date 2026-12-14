@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Logo Soạn đề thi — cá voi, nền trắng">
+  <rect width="1024" height="1024" rx="225" fill="#FFFFFF"/>
+  <g transform="translate(512 512) scale(1.12) translate(-477 -300)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#2D4A79" stroke-width="30">
+    <path d="M688 232 C620 256 545 252 470 238 C380 222 245 214 138 228 C110 232 100 256 112 282 C150 368 240 440 360 456"/>
+    <path d="M370 332 C382 398 436 446 524 458 C640 452 722 378 728 292 C732 236 696 204 656 174 C620 146 594 114 578 80 C640 74 698 92 712 136 C744 96 800 80 852 80 C836 146 786 192 724 218"/>
+    <path d="M154 312 C250 306 316 326 348 388 C382 452 462 494 548 520"/>
+    <path d="M370 332 C462 348 532 420 548 520"/>
+  </g>
+</svg>

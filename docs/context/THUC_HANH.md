@@ -1202,6 +1202,8 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+- **14/12/2026 (đề xuất giao diện đồng nhất, bản mẫu chạy trên trình duyệt):** [docs/design/demo-ui-dong-nhat](../design/demo-ui-dong-nhat/README.md) (`node docs/design/demo-ui-dong-nhat/serve.mjs`, cổng 4198) gồm trang chủ, bàn soạn với thanh lệnh kiểu Word, kho đề, ngân hàng, ma trận, phân tích, xuất đề, trộn mã đề, đăng nhập; sáng và tối; logo cá voi của nhóm. Có vẽ thêm chức năng của nhánh `codex/tich-hop-notebooklm-main` (nguồn, Studio, trích dẫn, lời giải, ô trợ lý, mẫu lệnh). Dữ liệu giả, không gọi API/AI; đã bấm thử từng phần trên demo, chưa thử với giáo viên, chưa đưa vào code app. Cần UI-2, UI-3, BE-2 review trước khi áp dụng.
+
 ### 30/11/2026 · t7 · Phổ điểm khi thiếu danh sách bài
 
 - SVG giữ nguyên nhãn, thứ tự và số bài của bảy khoảng API khi danh sách bài thiếu hoặc chưa đủ. Với đầy đủ chi tiết, fixture WS2025 vẫn cho năm cột `[1,1,1,1,2]`.

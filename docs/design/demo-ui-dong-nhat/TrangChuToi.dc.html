@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Trang chủ — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0b1320; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6">
+<dc-import name="AppBar" theme="dark" page="TrangChu" active="home" hint-size="100%,56px"></dc-import>
+<main style="max-width: 1280px; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 28px">
+
+<section style="display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch">
+<div style="flex: 999 1 560px; display: flex; flex-direction: column; gap: 14px">
+<span style="align-self: flex-start; font-size: 12px; padding: 4px 12px; border-radius: 14px; background: #1e2c43; color: #cfe2ff; font-weight: 600">Chào buổi chiều thầy cô</span>
+<h1 style="margin: 0; font-size: 34px; line-height: 1.2; max-width: 22ch">Soạn đề kiểm tra cho giáo viên và nhà trường</h1>
+<p style="margin: 0; color: #a2afc1; font-size: 15px; line-height: 1.6; max-width: 60ch">Soạn đề trên trang A4, lập ma trận, dùng ngân hàng câu hỏi, trộn mã đề và xuất file theo cấu trúc đề của Bộ GD&amp;ĐT.</p>
+<label style="display: flex; align-items: center; gap: 8px; max-width: 560px; min-height: 48px; padding: 0 6px 0 14px; border: 1px solid #3a4a63; border-radius: 10px; background: #131e30">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a2afc1" stroke-width="1.8" stroke-linecap="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M21 21l-5-5"></path></svg>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Tìm đề, môn học, công cụ</span>
+<input value="{{q}}" onInput="{{setQ}}" onChange="{{setQ}}" placeholder="Tìm đề, môn học, công cụ…" style="flex: 1; border: 0; outline: 0; font: inherit; font-size: 15px; background: transparent">
+<button onClick="{{search}}" style="min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Tìm</button>
+</label>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<a href="TaoDeToi.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600; text-decoration: none">Tạo đề mới</a>
+<label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4 M7 9l5-5 5 5 M5 20h14"></path></svg>Nhập ảnh hoặc PDF<input type="file" accept="image/*,.pdf" multiple onChange="{{onFiles}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label>
+<button onClick="{{openSchool}}" style="min-height: 44px; padding: 0 16px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Tài liệu trường học</button>
+</div>
+<sc-if value="{{hasFiles}}" hint-placeholder-val="{{ false }}"><div style="max-width: 560px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid #3b5f8f; border-radius: 10px; background: #131e30">
+<b style="font-size: 13px">Đã chọn {{fileCount}} tệp từ máy</b>
+<sc-for list="{{files}}" as="f" hint-placeholder-count="2"><span style="display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; background: #0c1422; font-size: 13px"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{f.name}}</span><span style="color: #a2afc1; white-space: nowrap">{{f.size}}</span></span></sc-for>
+<span style="font-size: 12px; color: #a2afc1">Bản mẫu: tệp chưa được gửi đi hay đọc chữ. Trong app thật, tệp được đọc (OCR) và tách câu để thầy cô kiểm.</span>
+<div style="display: flex; gap: 8px"><a href="MainToi.dc.html" style="display: flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: 8px; background: #275fa8; color: #ffffff; text-decoration: none; font-weight: 600">Mở trong bàn soạn</a><button onClick="{{clearFiles}}" style="min-height: 38px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Bỏ chọn</button></div>
+</div></sc-if>
+<sc-if value="{{hasResult}}" hint-placeholder-val="{{ false }}"><div style="max-width: 560px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30"><b style="font-size: 13px">{{resultTitle}}</b><sc-for list="{{results}}" as="r" hint-placeholder-count="2"><a href="{{r.href}}" style="display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 6px; background: #0c1422; color: #e9eef6; text-decoration: none; font-size: 13px"><span>{{r.title}}</span><span style="color: #a2afc1">{{r.kind}}</span></a></sc-for></div></sc-if>
+</div>
+<div style="flex: 1 1 300px; max-width: 380px; display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 12px; font-weight: 700; color: #a2afc1; letter-spacing: .04em">ĐI TỚI</span>
+<sc-for list="{{goto}}" as="g" hint-placeholder-count="3">
+<a href="{{g.href}}" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; text-decoration: none; color: #e9eef6">
+<span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">{{g.title}}</b><span style="font-size: 12px; color: #a2afc1">{{g.desc}}</span></span>
+<b style="font-size: 26px; color: #80b7ff">{{g.n}}</b>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 18px">Các công cụ</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px">
+<sc-for list="{{tools}}" as="t" hint-placeholder-count="6">
+<a href="{{t.href}}" style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; text-decoration: none; color: #e9eef6; min-height: 128px">
+<span style="width: 36px; height: 36px; border-radius: 8px; background: #1e2c43; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#80b7ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{t.icon}}"></path></svg></span>
+<b style="font-size: 15px">{{t.title}}</b>
+<span style="font-size: 13px; color: #a2afc1; line-height: 1.45">{{t.desc}}</span>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+<div style="flex: 999 1 560px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px"><h2 style="margin: 0; font-size: 18px">Đề gần đây</h2><a href="KhoToi.dc.html" style="font-weight: 600">Xem toàn bộ kho đề (25) →</a></div>
+<sc-for list="{{recent}}" as="r" hint-placeholder-count="3">
+<a href="MainToi.dc.html" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; text-decoration: none; color: #e9eef6">
+<span style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; color: #a2afc1">{{r.subject}}</span><b style="line-height: 1.4">{{r.title}}</b></span>
+<span style="{{r.badgeStyle}}">{{r.badge}}</span>
+<span style="font-size: 12px; color: #a2afc1; min-width: 150px; text-align: right">{{r.meta}}</span>
+</a>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 18px">Thư viện mẫu đề</h2>
+<span style="color: #a2afc1">Chọn môn để xem cấu trúc đề và ma trận có sẵn</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{subjects}}" as="s" hint-placeholder-count="10">
+<button onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="{{s.style}}">{{s.name}}</button>
+</sc-for>
+</div>
+<sc-if value="{{hasSubject}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; font-size: 13px"><span style="flex: 1 1 260px"><b>{{subjectName}}</b>: {{subjectNote}}</span><a href="MaTranDSToi.dc.html" style="font-weight: 600">Xem ma trận mẫu →</a><a href="TaoDeToi.dc.html" style="font-weight: 600">Tạo đề {{subjectName}} →</a></div></sc-if>
+</div>
+</div>
+
+<aside style="flex: 1 1 320px; max-width: 420px; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #131e30; border: 1px solid #2a374c; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 style="margin: 0; font-size: 16px">Việc cần làm</h2><a href="ThongBaoToi.dc.html" style="font-size: 13px; font-weight: 600">Mở tất cả</a></div>
+<sc-for list="{{todo}}" as="t" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; background: #0c1422; border: 1px solid #2a374c">
+<div style="display: flex; justify-content: space-between; gap: 8px"><b style="line-height: 1.4">{{t.title}}</b><span style="{{t.tagStyle}}">{{t.tag}}</span></div>
+<span style="font-size: 13px; color: #a2afc1">{{t.desc}}</span>
+</div>
+</sc-for>
+</div>
+<div style="background: #131e30; border: 1px solid #2a374c; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 16px">Nhờ trợ lý soạn bản nháp</h2>
+<span style="font-size: 13px; color: #a2afc1; line-height: 1.5">Mô tả đề cần tạo. Bản nháp mở trong bàn soạn để thầy cô duyệt từng câu.</span>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #a2afc1">Mô tả đề<textarea onInput="{{setDraft}}" onChange="{{setDraft}}" rows="3" placeholder="Ví dụ: đề 15 phút Toán 12, nguyên hàm, 10 câu trắc nghiệm" style="resize: vertical; padding: 8px 10px; border: 1px solid #3a4a63; border-radius: 8px; font: inherit; font-size: 14px; color: #e9eef6"></textarea></label>
+<button onClick="{{makeDraft}}" style="min-height: 42px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Soạn bản nháp</button>
+<sc-if value="{{hasDraftMsg}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; line-height: 1.5; color: #cfe2ff">{{draftMsg}} <a href="MainToi.dc.html" style="font-weight: 600">Mở bàn soạn →</a></span></sc-if>
+</div>
+</aside>
+</section>
+</main>
+<sc-if value="{{importOpen}}" hint-placeholder-val="{{ false }}"><div style="position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 64px 16px; background: rgba(0, 0, 0, 0.6)"><section role="dialog" aria-modal="true" aria-label="Nhập đề từ ảnh hoặc PDF" style="width: 100%; max-width: 640px; background: #131e30; border-radius: 14px; box-shadow: 0 20px 50px rgba(27, 41, 53, 0.25); display: flex; flex-direction: column"><header style="display: flex; align-items: flex-start; gap: 12px; padding: 18px 22px 12px; border-bottom: 1px solid #2a374c"><h2 style="flex: 1; margin: 0; font-size: 19px">Nhập đề từ ảnh hoặc PDF</h2><button onClick="{{closeImport}}" aria-label="Đóng" style="width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; font-size: 20px; color: #c3cdda">×</button></header><div style="padding: 16px 22px 22px; display: flex; flex-direction: column; gap: 12px"><p style="margin: 0; color: #a2afc1; line-height: 1.5">Hệ thống đọc chữ (OCR), tách câu và công thức. Chỗ đọc chưa chắc được đánh dấu để thầy cô kiểm trước khi dùng.</p>
+<button onClick="{{pickFile}}" style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px; border: 2px dashed #3a4a63; border-radius: 14px; background: transparent; color: #e9eef6"><svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#e9eef6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4 M7 9l5-5 5 5 M5 20h14"></path></svg><span style="font-size: 16px">Kéo thả hoặc bấm để chọn ảnh, PDF</span><span style="color: #a2afc1; font-size: 13px">JPG, PNG, PDF · tối đa 15 MB/tệp</span></button>
+<sc-if value="{{hasImported}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px; background: #0c1422"><b>✓ Đã nhận De_kiem_tra_cu.pdf (tệp mẫu)</b><span style="font-size: 13px; color: #c3cdda">Đọc được 3 trang · tách được 12 câu · 2 chỗ cần kiểm lại (bản mẫu, chưa đọc tệp thật).</span><a href="MainToi.dc.html" style="align-self: flex-start; display: flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: 8px; background: #275fa8; color: #ffffff; text-decoration: none; font-weight: 600">Mở trong bàn soạn để kiểm</a></div></sc-if></div></section></div></sc-if>
+<sc-if value="{{schoolOpen}}" hint-placeholder-val="{{ false }}"><div style="position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: rgba(0, 0, 0, 0.6)">
+<section role="dialog" aria-modal="true" aria-label="Tài liệu trường học" style="width: 100%; max-width: 900px; max-height: calc(100vh - 48px); background: #131e30; border-radius: 16px; box-shadow: 0 20px 50px rgba(27, 41, 53, 0.25); display: flex; flex-direction: column; overflow: hidden">
+<header style="display: flex; align-items: center; gap: 12px; padding: 20px 24px; border-bottom: 1px solid #2a374c"><h2 style="flex: 1; margin: 0; font-size: 22px">Tài liệu trường học</h2><button onClick="{{closeSchool}}" aria-label="Đóng" style="width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; font-size: 22px; color: #c3cdda">×</button></header>
+<div style="flex: 1; overflow-y: auto; padding: 16px 24px; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{schoolDocs}}" as="d" hint-placeholder-count="5">
+<div onClick="{{d.pick}}" style="{{d.box}}">
+<b style="font-size: 17px; line-height: 1.35">{{d.title}}</b>
+<span style="color: #c3cdda">{{d.meta}}</span>
+<button onClick="{{d.open}}" style="align-self: flex-start; padding: 0; border: 0; background: transparent; color: #80b7ff; font-weight: 600; cursor: pointer">Mở nguồn gốc ↗</button>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{hasSchoolMsg}}" hint-placeholder-val="{{ false }}"><span style="padding: 8px 24px; font-size: 13px; color: #cfe2ff; background: #0c1422">{{schoolMsg}}</span></sc-if>
+<footer style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid #2a374c">
+<label style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; cursor: pointer">Nhập tệp ma trận vào đề mới<input type="file" accept=".xlsx,.xls,.docx,.pdf" onChange="{{onMatrixFile}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label>
+<button onClick="{{importSchool}}" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Nhập tài liệu vào đề mới</button>
+</footer>
+</section></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+  state = { files: [], schoolPick: 'n4', schoolMsg: '', q: '', searched: '', subject: '', importOpen: false, imported: false, schoolOpen: false, used: {}, draft: '', draftMsg: '' };
+  renderVals() {
+    const st = this.state, set = (o) => this.setState(o);
+    const badge = (k) => 'font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; white-space: nowrap; ' + ({ draft: 'background: #0c1422; color: #c3cdda', ok: 'background: #173a2a; color: #7fd8a4' })[k];
+    return {
+      goto: [
+        { title: 'Kho đề', desc: 'Đề đã lưu · mở, nhân bản hoặc khôi phục', n: 25, href: 'Kho.dc.html' },
+        { title: 'Ngân hàng câu hỏi', desc: 'Câu hỏi · tìm và chèn vào đề', n: 32, href: 'NganHang.dc.html' },
+        { title: 'Nhắc việc', desc: 'Việc sắp tới · rà soát và hạn nộp', n: 3, href: 'ThongBao.dc.html' }
+      ],
+      tools: [
+        { title: 'Soạn đề', desc: 'Gõ câu hỏi trên trang A4, chèn công thức, hình và bảng.', href: 'Main.dc.html', icon: 'M4 20h4L19 9l-4-4L4 16z' },
+        { title: 'Ma trận & đặc tả', desc: 'Lập ma trận, kiểm tỉ lệ mức độ, soạn đề theo ma trận.', href: 'MaTranDS.dc.html', icon: 'M4 4h16v16H4z M4 10h16 M4 15h16 M10 4v16' },
+        { title: 'Ngân hàng câu hỏi', desc: 'Lọc theo chủ đề, mức độ, dạng câu; chèn vào đề.', href: 'NganHang.dc.html', icon: 'M4 5h6v14H4z M14 5h6v14h-6z' },
+        { title: 'Trộn đề', desc: 'Nhiều mã đề kèm bảng đáp án.', href: 'TronDe.dc.html', icon: 'M4 7h4l8 10h4 M4 17h4l3-4 M13 11l3-4h4' },
+        { title: 'Định dạng theo mẫu', desc: 'Khổ giấy, lề, phông chữ và tiêu đề theo mẫu của trường.', href: 'Main.dc.html', icon: 'M6 3h9l4 4v14H6z M14 3v5h5' },
+        { title: 'Duyệt đề', desc: 'Rà lỗi toàn đề, kiểm đáp án, xem lịch sử phiên bản.', href: 'XuatDe.dc.html', icon: 'M5 12l4 4 10-10' }
+      ],
+      recent: [
+        { subject: 'Tin học · Lớp 12', title: 'Đề kiểm tra Tin học 12 — 2 hướng KHMT & Ứng dụng', badge: 'Dự thảo', badgeStyle: badge('draft'), meta: '14 câu · 50 phút · 01:24' },
+        { subject: 'Toán · Lớp 12', title: 'Đề minh họa BGD 2025 — Toán 12 (4 phần)', badge: 'Bản duyệt', badgeStyle: badge('ok'), meta: '25 câu · 90 phút · hôm qua' },
+        { subject: 'Sinh học · Lớp 11', title: 'Đề kiểm tra Sinh học 11 — Trao đổi chất', badge: 'Dự thảo', badgeStyle: badge('draft'), meta: '10 câu · 45 phút · hôm qua' }
+      ],
+      subjects: ['Toán', 'Ngữ văn', 'Tiếng Anh', 'Vật lí', 'Hoá học', 'Sinh học', 'Lịch sử', 'Địa lí', 'Tin học', 'Môn khác…'].map((name) => ({ name, on: st.subject === name ? 'true' : 'false', pick: () => set({ subject: st.subject === name ? '' : name }),
+        style: 'min-height: 38px; padding: 0 16px; border-radius: 19px; ' + (st.subject === name ? 'border: 1px solid #80b7ff; background: #1e2c43; color: #cfe2ff; font-weight: 600' : 'border: 1px solid #3a4a63; background: #131e30') })),
+      hasSubject: !!st.subject, subjectName: st.subject,
+      subjectNote: ({ 'Toán': 'mẫu tốt nghiệp THPT 2025 gồm 12 câu trắc nghiệm, 4 câu đúng/sai, 6 câu trả lời ngắn.', 'Tiếng Anh': 'mẫu THPT 2025 gồm 40 câu trắc nghiệm.', 'Tin học': 'mẫu THPT 2025 gồm phần chung và một nhánh tự chọn A hoặc B.', 'Ngữ văn': 'đề thường gồm phần Đọc hiểu và phần Viết (tự luận).' })[st.subject] || 'xem các mẫu đề và ma trận có sẵn của môn này.',
+      q: st.q, setQ: (e) => set({ q: e.target.value }), search: () => set({ searched: st.q.trim() }),
+      hasResult: !!st.searched, resultTitle: 'Kết quả cho "' + st.searched + '"',
+      results: (() => { const all = [['Đề kiểm tra Tin học 12 — 2 hướng KHMT & Ứng dụng', 'Đề', 'Main.dc.html'], ['Đề minh họa BGD 2025 — Toán 12 (4 phần)', 'Đề', 'Main.dc.html'], ['Đề kiểm tra Sinh học 11 — Trao đổi chất', 'Đề', 'Main.dc.html'], ['Ma trận & đặc tả', 'Công cụ', 'MaTranDS.dc.html'], ['Ngân hàng câu hỏi', 'Công cụ', 'NganHang.dc.html'], ['Trộn đề', 'Công cụ', 'TronDe.dc.html']]; const k = st.searched.toLowerCase(); const hit = all.filter(([t]) => t.toLowerCase().includes(k)); return (hit.length ? hit : [['Không thấy kết quả. Thử "Toán", "ma trận" hoặc "trộn".', '', 'TrangChu.dc.html']]).map(([title, kind, href]) => ({ title, kind, href })); })(),
+      openImport: () => set({ importOpen: true }), closeImport: () => set({ importOpen: false }), importOpen: st.importOpen, pickFile: () => set({ imported: true }), hasImported: st.imported,
+      openSchool: () => set({ schoolOpen: true }), closeSchool: () => set({ schoolOpen: false }), schoolOpen: st.schoolOpen,
+      schoolDocs: [['p', 'Nhiều môn · Cuối kỳ I 2024–2025 · Ba mức độ đánh giá', 'Hướng dẫn ra đề · Lớp 1, 2, 3, 4, 5 · Tiểu học Phan Đăng Lưu'], ['d1', 'Toán · Cuối năm 2025–2026', 'Đề kiểm tra · Lớp 1 · Tiểu học Đồng Hòa'], ['d2', 'Toán · Cuối năm 2025–2026', 'Đề kiểm tra · Lớp 2 · Tiểu học Đồng Hòa'], ['n4', 'Toán · Cuối kỳ I 2024–2025 · Có Word', 'Đề kiểm tra · Lớp 4 · Tiểu học Nguyễn Văn Trỗi'], ['vl', 'Vật lí · Cuối kỳ I 2025–2026', 'Đề kiểm tra · Lớp 10 · Trường THPT (mẫu)']].map(([id, title, meta]) => ({ title, meta,
+        pick: () => set({ schoolPick: id }), open: () => set({ schoolMsg: 'Bản mẫu: trong app, "Mở nguồn gốc" mở trang gốc của tài liệu "' + title + '" ở thẻ mới.' }),
+        box: 'display: flex; flex-direction: column; gap: 10px; padding: 22px 28px; border-radius: 14px; cursor: pointer; ' + (st.schoolPick === id ? 'border: 2px solid #80b7ff; background: #1a2a44' : 'border: 1px solid #2a374c; background: #131e30') })),
+      hasSchoolMsg: !!st.schoolMsg, schoolMsg: st.schoolMsg,
+      importSchool: () => set({ schoolMsg: 'Đã tạo đề mới từ tài liệu đang chọn (bản mẫu). Mở Bàn soạn để xem và sửa.' }),
+      onMatrixFile: (e) => { const f = e.target.files && e.target.files[0]; if (f) set({ schoolMsg: 'Đã chọn tệp ma trận "' + f.name + '" (bản mẫu, chưa đọc tệp).' }); },
+      onFiles: (e) => { const list = Array.from(e.target.files || []); if (list.length) set({ files: list.map((f) => ({ name: f.name, size: f.size >= 1048576 ? (f.size / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB' })) }); },
+      hasFiles: st.files.length > 0, files: st.files, fileCount: st.files.length, clearFiles: () => set({ files: [] }),
+      setDraft: (e) => set({ draft: e.target.value }), hasDraftMsg: !!st.draftMsg, draftMsg: st.draftMsg,
+      makeDraft: () => set({ draftMsg: st.draft.trim() ? 'Đã tạo bản nháp: "' + st.draft.trim().slice(0, 60) + '". Câu do trợ lý soạn chờ thầy cô duyệt từng câu.' : 'Gõ mô tả đề trước, ví dụ môn, lớp, số câu và chủ đề.' }),
+      todo: [
+        { title: 'Bộ đề Kiểm tra Cuối kì I', tag: '2/4 đề', tagStyle: 'font-size: 12px; font-weight: 600; color: #cfe2ff; white-space: nowrap', desc: 'Toán 12 · hạn 19/12 · soạn tiếp đề 3' },
+        { title: 'Rà soát: Đề thi mới', tag: '4 câu chưa duyệt', tagStyle: 'font-size: 12px; font-weight: 600; color: #fdba74; white-space: nowrap', desc: 'Kiểm đáp án và duyệt từng câu' },
+        { title: 'Duyệt ma trận và xuất đề Toán 12', tag: 'Sắp đến hạn', tagStyle: 'font-size: 12px; font-weight: 600; color: #fdba74; white-space: nowrap', desc: 'Hạn 15/12 · đề minh họa BGD 2025' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

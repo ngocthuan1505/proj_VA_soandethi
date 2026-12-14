@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Phân tích chất lượng và ma trận đề — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+.mtk{border-collapse:separate;border-spacing:0;overflow:clip}
+.mtk th,.mtk td{padding:8px 12px;border-bottom:1px solid #2a374c;text-align:left}
+.mtk tbody tr:last-child td,.mtk tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #0b1320; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6">
+<dc-import name="AppBar" theme="dark" page="PhanTichMT" active="soan" doc="Đề kiểm tra giữa học kì I — Toán 10" hint-size="100%,56px"></dc-import>
+<div style="flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; background: rgba(0, 0, 0, 0.6)">
+<section role="dialog" aria-modal="true" aria-labelledby="pm-title" style="width: 100%; max-width: 760px; background: #131e30; border-radius: 14px; box-shadow: 0 20px 50px rgba(27, 41, 53, 0.25); display: flex; flex-direction: column">
+<header style="display: flex; align-items: flex-start; gap: 12px; padding: 20px 24px 14px; border-bottom: 1px solid #2a374c">
+<div style="flex: 1"><h2 id="pm-title" style="margin: 0; font-size: 20px">Phân tích chất lượng &amp; ma trận đề</h2><p style="margin: 4px 0 0; color: #a2afc1">Đề kiểm tra giữa học kì I — Toán 10 · 6 câu</p></div>
+<a href="MainToi.dc.html" aria-label="Đóng" style="width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #c3cdda; text-decoration: none; font-size: 20px">×</a>
+</header>
+<div style="padding: 18px 24px 24px; display: flex; flex-direction: column; gap: 16px">
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{kpis}}" as="k" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 12px; background: #eef4fc; border: 1px solid #c9daf2">
+<span style="font-size: 13px; color: #c3cdda">{{k.label}}</span>
+<span><b style="font-size: 26px; color: #cfe2ff">{{k.value}}</b><span style="color: #a2afc1"> {{k.of}}</span></span>
+<span style="font-size: 12px; color: #a2afc1">{{k.note}}</span>
+</div>
+</sc-for>
+</div>
+
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid #2a374c; border-radius: 12px">
+<b style="font-size: 15px">Phân bố 4 mức độ nhận thức (NB / TH / VD / VDC)</b>
+<div aria-hidden="true" style="display: flex; height: 18px; border-radius: 9px; overflow: hidden; background: #0c1422"><sc-for list="{{levels}}" as="l" hint-placeholder-count="4"><i style="{{l.seg}}"></i></sc-for></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{levels}}" as="l" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid #2a374c; border-radius: 10px">
+<span style="display: flex; align-items: center; gap: 6px; font-weight: 600"><i style="{{l.dot}}"></i>{{l.name}}</span>
+<b style="font-size: 16px">{{l.count}}</b>
+<span style="font-size: 12px; color: #a2afc1">{{l.pts}}</span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{types}}" as="t" hint-placeholder-count="3"><span style="padding: 3px 10px; border-radius: 12px; border: 1px solid #2a374c; font-size: 12px">{{t.label}}: <b>{{t.n}}</b> câu · {{t.pts}}</span></sc-for>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #2a374c; border-radius: 12px">
+<b style="font-size: 15px">Phân bố đáp án trắc nghiệm (A / B / C / D)</b>
+<span style="font-size: 13px; color: #a2afc1">4 câu trắc nghiệm · chuỗi trùng dài nhất: 2 · 1 câu chưa có đáp án</span>
+<sc-for list="{{answers}}" as="a" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 13px"><b style="width: 18px">{{a.key}}</b><div style="flex: 1; height: 10px; border-radius: 5px; background: #0c1422"><div style="{{a.bar}}"></div></div><span style="width: 70px; text-align: right">{{a.text}}</span></div>
+</sc-for>
+<span style="font-size: 12px; padding: 8px 10px; border-radius: 8px; background: #3a2412; color: #fdba74">Đáp án tập trung ở B và chưa có câu đáp án C, D. Cân nhắc đảo phương án khi chia mã đề.</span>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid #2a374c; border-radius: 12px">
+<b style="font-size: 15px">Độ phủ nguồn trích dẫn</b>
+<span>5/6 câu có trích nguồn (83%)</span>
+<div style="height: 10px; border-radius: 5px; background: #0c1422"><div style="width: 83%; height: 10px; border-radius: 5px; background: #275fa8"></div></div>
+<span style="font-size: 13px; color: #a2afc1">Chương I — Mệnh đề và tập hợp: <b>4 câu</b> · Đề cương ôn tập giữa kì I: <b>1 câu</b></span>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid #2a374c; border-radius: 12px">
+<b style="font-size: 15px">Cân đối ma trận nhận thức</b>
+<table class="mtk" style="width: 100%; font-size: 13px; border: 1px solid #2a374c; border-radius: 8px">
+<thead><tr style="background: #0c1422"><th scope="col" style="width: 40%">Mức nhận thức</th><th scope="col" style="width: 20%">Hiện có</th><th scope="col" style="width: 20%">Ma trận</th><th scope="col" style="width: 20%">Chênh</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight: 400">Nhận biết</th><td>2</td><td>2</td><td style="color: #7fd8a4; font-weight: 600">Khớp</td></tr>
+<tr><th scope="row" style="font-weight: 400">Thông hiểu</th><td>3</td><td>3</td><td style="color: #7fd8a4; font-weight: 600">Khớp</td></tr>
+<tr><th scope="row" style="font-weight: 400">Vận dụng</th><td>1</td><td>1</td><td style="color: #7fd8a4; font-weight: 600">Khớp</td></tr>
+<tr><th scope="row" style="font-weight: 400">Vận dụng cao</th><td>0</td><td>0</td><td style="color: #7fd8a4; font-weight: 600">Khớp</td></tr>
+</tbody>
+</table>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid #2a374c; border-radius: 12px">
+<b style="font-size: 15px">Cảnh báo &amp; gợi ý ({{warnCount}})</b>
+<sc-for list="{{warns}}" as="w" hint-placeholder-count="3">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 8px; background: #3a2412; border: 1px solid #fdba74">
+<span style="font-size: 11px; font-weight: 700; color: #fdba74">CẢNH BÁO</span>
+<span style="flex: 1 1 300px; color: #fdba74; line-height: 1.45">{{w.text}}</span>
+<a href="MainToi.dc.html" style="font-weight: 600; color: #fdba74">{{w.go}} →</a>
+</div>
+</sc-for>
+</section>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const C = { NB: '#80b7ff', TH: '#4f86da', VD: '#c97a2b', VDC: '#c0392b' };
+    const L = [['NB', 'NB · Nhận biết', 2, '0,5 điểm'], ['TH', 'TH · Thông hiểu', 3, '1,5 điểm'], ['VD', 'VD · Vận dụng', 1, '0,5 điểm'], ['VDC', 'VDC · Vận dụng cao', 0, '0 điểm']];
+    const pct = (n) => (Math.round(n / 6 * 1000) / 10).toString().replace('.', ',');
+    const W = [['Câu 4 (trắc nghiệm) chưa có đáp án đúng.', 'Đến Câu 4'], ['Tổng điểm mới 2,5/10 — đề còn thiếu câu so với khung 22 câu.', 'Thêm câu'], ['Câu 6 (trả lời ngắn) chưa gắn nguồn trích dẫn.', 'Đến Câu 6']];
+    return {
+      kpis: [
+        { label: 'Tiêu chí sẵn sàng', value: '1', of: '/ 5', note: 'Đủ đáp án, đủ điểm, khớp ma trận, đã duyệt, đáp án đều' },
+        { label: 'Tổng điểm', value: '2,5', of: '/ 10đ', note: 'Theo điểm từng câu' },
+        { label: 'Thời lượng ước tính', value: '11', of: '/ 90p', note: 'Trắc nghiệm 1,5p · Đúng/Sai 3p · Trả lời ngắn 2p mỗi câu' },
+        { label: 'Câu đã duyệt', value: '3', of: '/ 6', note: 'Giáo viên bấm duyệt từng câu' }
+      ],
+      levels: L.map(([id, name, n, pts]) => ({ name, count: n + ' câu (' + pct(n) + '%)', pts, seg: 'display: block; height: 18px; width: ' + (n / 6 * 100) + '%; background: ' + C[id], dot: 'width: 10px; height: 10px; border-radius: 50%; background: ' + C[id] })),
+      types: [{ label: 'Trắc nghiệm', n: 4, pts: '1đ' }, { label: 'Đúng / Sai', n: 1, pts: '1đ' }, { label: 'Trả lời ngắn', n: 1, pts: '0,5đ' }],
+      answers: [['A', 1], ['B', 2], ['C', 0], ['D', 0]].map(([key, n]) => ({ key, text: n + ' (' + Math.round(n / 3 * 100) + '%)', bar: 'height: 10px; border-radius: 5px; background: #275fa8; width: ' + Math.round(n / 3 * 100) + '%' })),
+      warns: W.map(([text, go]) => ({ text, go })), warnCount: W.length
+    };
+  }
+}
+</script>
+</body>
+</html>

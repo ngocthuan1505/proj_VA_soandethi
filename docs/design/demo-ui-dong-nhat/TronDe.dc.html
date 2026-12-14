@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hộp chia mã đề</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f4f8fb}
+a{color:#234b7d}a:hover{color:#1f3f66}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #234b7d;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #f4f8fb; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #1b2935">
+<dc-import name="AppBar" page="TronDe" active="soan" doc="Đề kiểm tra giữa học kì I — Toán 10" hint-size="100%,56px"></dc-import>
+<div style="flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; background: rgba(27, 41, 53, 0.45)">
+<section role="dialog" aria-modal="true" aria-labelledby="tr-title" style="width: 100%; max-width: 1160px; background: #ffffff; border-radius: 12px; box-shadow: 0 20px 50px rgba(27, 41, 53, 0.25); display: flex; flex-direction: column">
+<header style="display: flex; align-items: flex-start; gap: 12px; padding: 20px 24px 14px; border-bottom: 1px solid #e8eef4">
+<div style="flex: 1"><h2 id="tr-title" style="margin: 0; font-size: 20px">Chia mã đề</h2><p style="margin: 4px 0 0; color: #545c65">Đề kiểm tra giữa học kì I — Toán 10 · 6 câu · <span style="font-weight: 600; color: #3a4757">{{stateText}}</span></p></div>
+<a href="XuatDe.dc.html" aria-label="Đóng" style="width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #3a4757; text-decoration: none; font-size: 20px">×</a>
+</header>
+<div style="padding: 18px 24px; display: flex; flex-wrap: wrap; gap: 24px">
+<div style="flex: 1 1 340px; display: flex; flex-direction: column; gap: 18px">
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<b style="font-size: 12px; letter-spacing: .04em; color: #3a4757">SỐ LƯỢNG VÀ ĐÁNH MÃ</b>
+<div role="group" aria-label="Số mã đề" style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{counts}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="{{c.style}}">{{c.n}} mã</button></sc-for>
+</div>
+<div role="group" aria-label="Kiểu đánh mã" style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="3"><button onClick="{{k.pick}}" aria-pressed="{{k.on}}" style="{{k.style}}">{{k.label}}</button></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{codes}}" as="c" hint-placeholder-count="4"><label style="display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Mã đề thứ {{c.i}}</span><input value="{{c.code}}" style="width: 72px; min-height: 38px; text-align: center; border: 1px solid #c8d2dc; border-radius: 8px; font: inherit; font-weight: 600"></label></sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<b style="font-size: 12px; letter-spacing: .04em; color: #3a4757">TRỘN THỨ TỰ CÂU HỎI</b>
+<label style="display: flex; align-items: flex-start; gap: 10px"><input type="checkbox" checked="{{true}}" style="width: 18px; height: 18px; margin-top: 2px; accent-color: #234b7d"><span><b>Đảo thứ tự câu hỏi</b><br><span style="font-size: 13px; color: #545c65">Giữ nguyên khối ngữ liệu đọc hiểu, không đổi đề gốc.</span></span></label>
+<label style="display: flex; align-items: flex-start; gap: 10px; padding-left: 28px"><input type="radio" name="pham-vi" checked="{{true}}" style="width: 18px; height: 18px; margin-top: 2px; accent-color: #234b7d"><span>Trong từng Phần (I, II, III) <span style="font-size: 13px; color: #545c65">— không trộn lẫn giữa các dạng câu</span></span></label>
+<label style="display: flex; align-items: flex-start; gap: 10px; padding-left: 28px"><input type="radio" name="pham-vi" style="width: 18px; height: 18px; margin-top: 2px; accent-color: #234b7d"><span>Theo mức độ trong từng Phần <span style="font-size: 13px; color: #545c65">— giữ nhịp Nhận biết → Vận dụng cao</span></span></label>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<b style="font-size: 12px; letter-spacing: .04em; color: #3a4757">ĐẢO PHƯƠNG ÁN VÀ MỆNH ĐỀ</b>
+<label style="display: flex; align-items: center; gap: 10px"><input type="checkbox" checked="{{true}}" style="width: 18px; height: 18px; accent-color: #234b7d">Đảo phương án A, B, C, D (tự cập nhật đáp án)</label>
+<label style="display: flex; align-items: center; gap: 10px"><input type="checkbox" style="width: 18px; height: 18px; accent-color: #234b7d">Đảo thứ tự ý a–d ở câu Đúng/Sai</label>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<b style="font-size: 12px; letter-spacing: .04em; color: #3a4757">ĐÁNH SỐ CÂU</b>
+<label style="display: flex; align-items: center; gap: 10px"><input type="radio" name="danh-so" checked="{{true}}" style="width: 18px; height: 18px; accent-color: #234b7d">Liên tục toàn đề (khớp bàn soạn)</label>
+<label style="display: flex; align-items: center; gap: 10px"><input type="radio" name="danh-so" style="width: 18px; height: 18px; accent-color: #234b7d">Đánh lại từ 1 ở mỗi Phần</label>
+</div>
+</div>
+<div aria-label="Xem trước mã đề và bảng đáp án" style="flex: 1 1 420px; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 10px; background: #edf3f8">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<div role="tablist" aria-label="Chế độ xem" style="display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: #ffffff">
+<sc-for list="{{modes}}" as="m" hint-placeholder-count="3"><button role="tab" aria-selected="{{m.on}}" onClick="{{m.pick}}" style="{{m.style}}">{{m.label}}</button></sc-for>
+</div>
+<span style="flex: 1"></span>
+<div role="group" aria-label="Chọn mã đề" style="display: flex; flex-wrap: wrap; gap: 4px">
+<sc-for list="{{codeChips}}" as="c" hint-placeholder-count="4"><button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="{{c.style}}">{{c.code}}</button></sc-for>
+</div>
+</div>
+<sc-if value="{{isPaper}}" hint-placeholder-val="{{ true }}">
+<div style="background: #ffffff; border: 1px solid #c9d2db; padding: 18px 22px; font-family: 'Times New Roman', Times, serif; font-size: 14px; line-height: 1.55; color: #111111">
+<div style="display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 8px"><span>ĐỀ KIỂM TRA GIỮA HỌC KÌ I — TOÁN 10</span><span style="border: 1px solid #111111; padding: 0 8px">Mã đề {{curCode}}</span></div>
+<sc-for list="{{paperQs}}" as="q" hint-placeholder-count="4"><div style="margin-bottom: 8px"><b>Câu {{q.n}}.</b> {{q.stem}}<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px"><sc-for list="{{q.opts}}" as="o" hint-placeholder-count="4"><span>{{o}}</span></sc-for></div></div></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{isKey}}" hint-placeholder-val="{{ false }}">
+<div style="background: #ffffff; border: 1px solid #dfe6ed; border-radius: 8px; overflow-x: auto">
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); font-size: 13px">
+<b style="padding: 8px 10px; background: #f7fafc; border-bottom: 1px solid #e8eef4">Mã đề</b><b style="padding: 8px 10px; background: #f7fafc; border-bottom: 1px solid #e8eef4">Câu 1</b><b style="padding: 8px 10px; background: #f7fafc; border-bottom: 1px solid #e8eef4">Câu 2</b><b style="padding: 8px 10px; background: #f7fafc; border-bottom: 1px solid #e8eef4">Câu 3</b><b style="padding: 8px 10px; background: #f7fafc; border-bottom: 1px solid #e8eef4">Câu 4</b>
+<sc-for list="{{keyCells}}" as="k" hint-placeholder-count="20"><span style="{{k.style}}">{{k.t}}</span></sc-for>
+</div>
+</div>
+<span style="font-size: 12px; color: #545c65">Ô "trống" là vị trí của câu chưa có đáp án sau khi trộn.</span>
+</sc-if>
+<sc-if value="{{isEdit}}" hint-placeholder-val="{{ false }}">
+<label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #3a4757">Sửa áp dụng cho<select value="{{scopeVal}}" onChange="{{setScope}}" style="min-height: 36px; padding: 0 8px; border: 1px solid #c8d2dc; border-radius: 8px; background: #ffffff; font: inherit; color: #1b2935"><option value="all">Tất cả mã đề</option><option value="one">Chỉ mã {{curCode}}</option></select></label>
+<sc-for list="{{editQs}}" as="q" hint-placeholder-count="4"><div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #ffffff; font-size: 13px"><span style="line-height: 1.45"><b>Câu {{q.n}}.</b> {{q.stem}}</span><button onClick="{{q.edit}}" style="min-height: 32px; padding: 0 10px; border: 1px solid #c8d2dc; border-radius: 6px; background: #ffffff">Sửa</button></div></sc-for>
+<sc-if value="{{hasNote}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #1f3f66; font-weight: 600">{{note}}</span></sc-if>
+</sc-if>
+</div>
+</div>
+<footer style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 24px; border-top: 1px solid #e8eef4">
+<a href="XuatDe.dc.html" style="display: flex; align-items: center; min-height: 42px; padding: 0 16px; border-radius: 8px; border: 1px solid #c8d2dc; color: #1b2935; text-decoration: none">Xuất nâng cao</a>
+<button onClick="{{run}}" style="min-height: 42px; padding: 0 18px; border: 0; border-radius: 8px; background: #234b7d; color: #ffffff; font-weight: 600">Trộn {{n}} mã đề</button>
+</footer>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  state = { n: 4, kind: 'thpt', done: false, mode: 'paper', code: 0, scope: 'all', note: '' };
+  renderVals() {
+    const s = this.state, B = '#234b7d', set = (o) => this.setState(o);
+    const on = 'border: 1px solid ' + B + '; background: #e4eefa; color: #1f3f66; font-weight: 600; ';
+    const off = 'border: 1px solid #c8d2dc; background: #ffffff; ';
+    const K = [['thpt', '101, 102… (Chuẩn THPT)', 101], ['khong', '001, 002…', 1], ['hai', '201, 202…', 201]];
+    const start = K.find((k) => k[0] === s.kind)[2];
+    const codes = []; for (let i = 0; i < s.n; i++) codes.push({ i: i + 1, code: String(start + i).padStart(3, '0') });
+    const QS = [['Câu nào sau đây là mệnh đề?', ['Hôm nay trời đẹp quá!', 'Số 7 là số nguyên tố.', 'Bạn có đi học không?', 'x + 2 > 5.'], 1], ['Cho A = {x ∈ ℕ | x < 4}. Số phần tử của A là', ['3.', '4.', '5.', '2.'], 1], ['Mệnh đề phủ định của “∀x ∈ ℝ, x² ≥ 0” là', ['∃x ∈ ℝ, x² < 0.', '∀x ∈ ℝ, x² < 0.', '∃x ∈ ℝ, x² ≥ 0.', '∀x ∈ ℝ, x² ≤ 0.'], 0], ['Cho A = [−1; 3) và B = (2; 5]. Tập A ∩ B là', ['(2; 3).', '[−1; 5].', '(2; 3].', '[−1; 2].'], -1]];
+    const ORDERS = [[0, 1, 2, 3], [2, 0, 3, 1], [3, 2, 1, 0], [1, 3, 0, 2], [0, 2, 1, 3], [2, 3, 0, 1], [3, 1, 2, 0], [1, 0, 3, 2]];
+    const ROT = [0, 1, 2, 3, 1, 2, 3, 0];
+    const variant = (ci) => ORDERS[ci % 8].map((qi) => { const [stem, opts, ans] = QS[qi]; const r = ROT[(ci + qi) % 8]; const o2 = opts.map((_, j) => opts[(j + r) % 4]); return { stem, opts: o2.map((t, j) => 'ABCD'[j] + '. ' + t), key: ans < 0 ? 'trống' : 'ABCD'[(ans - r + 4) % 4] }; });
+    const ci = Math.min(s.code, codes.length - 1);
+    const seg = (on) => 'min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; font-size: 13px; ' + (on ? 'background: #234b7d; color: #ffffff; font-weight: 600' : 'background: transparent; color: #3a4757');
+    const cell = 'padding: 8px 10px; border-bottom: 1px solid #e8eef4; ';
+    return {
+      modes: [['paper', 'Xem đề'], ['key', 'Bảng đáp án'], ['edit', 'Sửa câu']].map(([id, label]) => ({ label, on: s.mode === id ? 'true' : 'false', pick: () => set({ mode: id }), style: seg(s.mode === id) })),
+      codeChips: codes.map((c, i) => ({ code: c.code, on: i === ci ? 'true' : 'false', pick: () => set({ code: i }), style: 'min-height: 32px; padding: 0 10px; border-radius: 6px; font-weight: 600; ' + (i === ci ? 'border: 1px solid ' + B + '; background: #e4eefa; color: #1f3f66' : 'border: 1px solid #c8d2dc; background: #ffffff') })),
+      curCode: codes[ci].code, isPaper: s.mode === 'paper', isKey: s.mode === 'key', isEdit: s.mode === 'edit',
+      paperQs: variant(ci).map((q, i) => ({ n: i + 1, stem: q.stem, opts: q.opts })),
+      keyCells: codes.flatMap((c, i) => [{ t: c.code, style: cell + 'font-weight: 700' + (i === ci ? '; background: #f5f9fe' : '') }].concat(variant(i).map((q) => ({ t: q.key, style: cell + (q.key === 'trống' ? 'color: #9a3412; font-weight: 700' : '') + (i === ci ? '; background: #f5f9fe' : '') })))),
+      scopeVal: s.scope, setScope: (e) => set({ scope: e.target.value }),
+      editQs: variant(ci).map((q, i) => ({ n: i + 1, stem: q.stem, edit: () => set({ note: 'Đang sửa Câu ' + (i + 1) + ' — áp dụng cho ' + (s.scope === 'all' ? 'tất cả mã đề.' : 'chỉ mã ' + codes[ci].code + '.') }) })),
+      hasNote: !!s.note, note: s.note,
+      counts: [2, 4, 6, 8].map((n) => ({ n, on: s.n === n ? 'true' : 'false', pick: () => set({ n, done: false }), style: 'min-height: 38px; padding: 0 16px; border-radius: 8px; ' + (s.n === n ? on : off) })),
+      kinds: K.map(([id, label]) => ({ label, on: s.kind === id ? 'true' : 'false', pick: () => set({ kind: id, done: false }), style: 'min-height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; ' + (s.kind === id ? on : off) })),
+      codes, n: s.n,
+      stateText: s.done ? '✓ Đã trộn ' + s.n + ' mã đề' : 'Chưa trộn',
+      run: () => set({ done: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

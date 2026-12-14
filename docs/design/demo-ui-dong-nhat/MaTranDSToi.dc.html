@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Ma trận và đặc tả — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0b1320; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6">
+<dc-import name="AppBar" page="MaTranDS" theme="dark" active="mt" hint-size="100%,56px"></dc-import>
+<main style="max-width: 1280px; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 24px">
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div>
+<h1 style="margin: 0; font-size: 26px; line-height: 1.2">Ma trận &amp; đặc tả</h1>
+<p style="margin: 4px 0 0; color: #a2afc1">Lập ma trận và bản đặc tả theo môn, phạm vi và cấu trúc tùy chỉnh.</p>
+</div>
+<a href="MaTranToi.dc.html" style="display: flex; align-items: center; min-height: 42px; padding: 0 18px; border-radius: 8px; background: #275fa8; color: #ffffff; text-decoration: none; font-weight: 600">＋ Tạo ma trận mới</a>
+</div>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 18px">Ma trận đã lưu</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px">
+<sc-for list="{{saved}}" as="m" hint-placeholder-count="2">
+<a href="MaTranToi.dc.html" style="display: flex; flex-direction: column; background: #131e30; border: 1px solid #2a374c; border-radius: 10px; overflow: hidden; color: #e9eef6; text-decoration: none">
+<div aria-hidden="true" style="height: 140px; background: #0c1422; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px">
+<div style="height: 6px; width: 50%; margin: 0 auto 6px; background: #4a5a73; border-radius: 3px"></div>
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px">
+<i style="height: 12px; background: #3a4a63"></i><i style="height: 12px; background: #3a4a63"></i><i style="height: 12px; background: #3a4a63"></i><i style="height: 12px; background: #3a4a63"></i><i style="height: 12px; background: #3a4a63"></i><i style="height: 12px; background: #3a4a63"></i>
+<i style="height: 12px; background: #131e30"></i><i style="height: 12px; background: #1c2c47"></i><i style="height: 12px; background: #173a2a"></i><i style="height: 12px; background: #3a2f17"></i><i style="height: 12px; background: #131e30"></i><i style="height: 12px; background: #131e30"></i>
+<i style="height: 12px; background: #131e30"></i><i style="height: 12px; background: #1c2c47"></i><i style="height: 12px; background: #173a2a"></i><i style="height: 12px; background: #3a2f17"></i><i style="height: 12px; background: #131e30"></i><i style="height: 12px; background: #131e30"></i>
+<i style="height: 12px; background: #131e30"></i><i style="height: 12px; background: #1c2c47"></i><i style="height: 12px; background: #173a2a"></i><i style="height: 12px; background: #3a2f17"></i><i style="height: 12px; background: #131e30"></i><i style="height: 12px; background: #131e30"></i>
+</div>
+</div>
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 4px">
+<b style="font-size: 15px">{{m.title}}</b>
+<span style="font-size: 13px; color: #a2afc1">{{m.meta}}</span>
+<span style="{{m.noteStyle}}">{{m.note}}</span>
+</div>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 20px; background: #131e30; border: 1px solid #2a374c; border-radius: 12px">
+<span style="font-size: 12px; font-weight: 700; color: #80b7ff; letter-spacing: .04em">BỘ MẪU CHUẨN GDPT 2018</span>
+<h2 style="margin: 0; font-size: 20px">4 mẫu ma trận dùng ngay</h2>
+<p style="margin: 0; color: #a2afc1">Kèm chương, chủ đề, yêu cầu cần đạt và thang điểm 10.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 6px">
+<sc-for list="{{tpl}}" as="t" hint-placeholder-count="4">
+<article style="display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid #2a374c; border-radius: 10px; background: #0c1422">
+<div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center"><span style="font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #1e2c43; color: #cfe2ff">{{t.tag}}</span><span style="font-size: 12px; color: #a2afc1">{{t.sub}}</span></div>
+<b style="font-size: 15px; line-height: 1.35">{{t.title}}</b>
+<span style="font-size: 13px; color: #a2afc1; line-height: 1.5; flex: 1">{{t.desc}}</span>
+<span style="font-size: 12px; font-weight: 600; color: #c3cdda">{{t.stat}}</span>
+<div style="display: flex; gap: 6px">
+<a href="MainToi.dc.html" style="flex: 1; display: flex; align-items: center; justify-content: center; min-height: 38px; border-radius: 8px; background: #275fa8; color: #ffffff; text-decoration: none; font-weight: 600">Soạn đề</a>
+<a href="MaTranToi.dc.html" style="flex: 1; display: flex; align-items: center; justify-content: center; min-height: 38px; border-radius: 8px; border: 1px solid #3a4a63; background: #131e30; color: #e9eef6; text-decoration: none">Xem và sửa</a>
+</div>
+</article>
+</sc-for>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const warn = 'font-size: 12px; font-weight: 600; color: #fdba74';
+    const ok = 'font-size: 12px; font-weight: 600; color: #7fd8a4';
+    return {
+      saved: [
+        { title: 'Ma trận mới', meta: 'Vật lí · Lớp 11 · Giữa học kì I · 0 đề đã soạn · 13/12/2026', note: 'Tổng 8,4 / 10 điểm — cần chỉnh', noteStyle: warn },
+        { title: 'Ma trận mới', meta: 'Toán · Lớp 11 · Giữa học kì I · 1 đề đã soạn · 13/12/2026', note: 'Đủ 10 điểm', noteStyle: ok }
+      ],
+      tpl: [
+        { tag: 'CV 7991 · Định kỳ 21 câu', sub: 'Toán · Lớp 12 · 90 phút', title: 'Toán 12 · Kiểm tra định kỳ theo CV 7991', desc: 'Cơ cấu điểm 3–2–2–3, Biết/Hiểu/Vận dụng 40/30/30.', stat: '21 câu · 10,00đ · 7 ô ma trận' },
+        { tag: 'QĐ 764 · THPT 2025', sub: 'Toán · Lớp 12 · 90 phút', title: 'Toán 12 · Tốt nghiệp THPT 2025', desc: '12 nhiều lựa chọn + 4 đúng/sai + 6 trả lời ngắn.', stat: '22 câu · 10,00đ · 7 ô ma trận' },
+        { tag: 'QĐ 764 · 40 × 0,25đ', sub: 'Tiếng Anh · Lớp 12 · 50 phút', title: 'Tiếng Anh 12 · 40 câu', desc: '40 câu nhiều lựa chọn theo cấu trúc Ngoại ngữ THPT 2025.', stat: '40 câu · 10,00đ · 5 ô ma trận' },
+        { tag: 'QĐ 764 · Chung + A/B', sub: 'Tin học · Lớp 12 · 50 phút', title: 'Tin học 12 · Chung + A hoặc Chung + B', desc: 'Phần chung 26 câu, nhánh A hoặc B mỗi nhánh 2 câu.', stat: '30 ô ma trận · 10,00đ' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hộp xuất đề — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #0b1320; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6">
+<dc-import name="AppBar" page="XuatDe" theme="dark" active="soan" doc="Đề kiểm tra giữa học kì I — Toán 10" hint-size="100%,56px"></dc-import>
+<div style="flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; background: rgba(0, 0, 0, 0.6)">
+<section role="dialog" aria-modal="true" aria-labelledby="xd-title" style="width: 100%; max-width: 820px; background: #131e30; border-radius: 12px; box-shadow: 0 20px 50px rgba(27, 41, 53, 0.25); display: flex; flex-direction: column">
+<header style="display: flex; align-items: flex-start; gap: 12px; padding: 20px 24px 14px; border-bottom: 1px solid #2a374c">
+<div style="flex: 1"><h2 id="xd-title" style="margin: 0; font-size: 20px">Xuất đề</h2><p style="margin: 4px 0 0; color: #a2afc1">Word, PDF, HTML hoặc LaTeX. Bản Word giữ công thức sửa được; hình học nhúng dạng ảnh.</p></div>
+<a href="MainToi.dc.html" aria-label="Đóng" style="width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #c3cdda; text-decoration: none; font-size: 20px">×</a>
+</header>
+<div style="padding: 16px 24px; display: flex; flex-direction: column; gap: 12px">
+
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px; background: #3a2412; border: 1px solid #fdba74; color: #fdba74">
+<b>1. Đối chiếu bản in và kiểm đáp án · 1 lỗi cần sửa trước khi in</b>
+<span style="font-size: 13px">Câu 4 chưa có đáp án. <a href="MainToi.dc.html" style="color: #fdba74; font-weight: 600">Sửa câu 4</a></span>
+<span style="font-size: 13px">Số trang ước tính của từng bản hiện ở đây; số trang in thật xem ở "Xem trước A4".</span>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<b>2. Chọn bản xuất</b>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{versions}}" as="v" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid #2a374c; border-radius: 10px">
+<b style="font-size: 15px">{{v.title}}</b>
+<span style="font-size: 13px; color: #a2afc1">{{v.desc}}</span>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+<button style="min-height: 40px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Word (.docx)</button>
+<button style="min-height: 40px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">PDF</button>
+<button style="min-height: 38px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Xem trước A4</button>
+<button style="min-height: 38px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">In đề</button>
+</div>
+<button style="align-self: flex-start; min-height: 32px; border: 0; background: transparent; color: #80b7ff; font-weight: 600; padding: 0">Định dạng khác ▾</button>
+</div>
+</sc-for>
+</div>
+</div>
+
+<sc-for list="{{more}}" as="m" hint-placeholder-count="4">
+<div style="border: 1px solid #2a374c; border-radius: 10px">
+<button onClick="{{m.toggle}}" aria-expanded="{{m.exp}}" style="width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 46px; padding: 0 14px; border: 0; background: transparent; text-align: left; font-weight: 600">{{m.title}}<span aria-hidden="true">{{m.arrow}}</span></button>
+<sc-if value="{{m.open}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 14px 14px; color: #c3cdda; line-height: 1.55">{{m.body}}</p></sc-if>
+</div>
+</sc-for>
+</div>
+<footer style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid #2a374c">
+<span style="flex: 1; font-size: 13px; color: #fdba74; font-weight: 600">3 câu chưa được giáo viên duyệt</span>
+<button style="min-height: 42px; padding: 0 16px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Tải bản sao tất cả đề</button>
+<a href="TronDeToi.dc.html" style="display: flex; align-items: center; min-height: 42px; padding: 0 16px; border-radius: 8px; background: #1e2c43; color: #cfe2ff; text-decoration: none; font-weight: 600">Chia mã đề…</a>
+</footer>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  state = { open: 'tt' };
+  renderVals() {
+    const s = this.state;
+    const M = [
+      ['tt', '3. Thể thức đề thi và hồ sơ trường', 'Chọn mẫu: Chuẩn THPT 2025, Kiểm tra định kỳ THCS/THPT, Tiểu học TT27 hoặc Mặc định bàn soạn. Lưu làm mặc định của trường để lần sau không phải chọn lại.'],
+      ['da', '4. Đáp án, barem, ma trận và đặc tả A4', 'Xuất kèm bảng đáp án theo mã đề, barem chấm và bản ma trận/đặc tả khổ A4.'],
+      ['omr', '5. Phiếu trả lời trắc nghiệm (OMR)', 'Tạo phiếu tô theo mẫu Bộ GD&ĐT 2025, khớp số câu từng phần và mã đề.'],
+      ['ls', '6. Lịch sử bản đã xuất', 'Chưa có bản xuất nào cho đề này.']
+    ];
+    return {
+      versions: [{ title: 'Bản học sinh', desc: 'Chỉ có câu hỏi và ngữ liệu, không kèm đáp án hay ghi chú.' }, { title: 'Bản giáo viên', desc: 'Kèm đáp án, lời giải và thang điểm.' }],
+      more: M.map(([id, title, body]) => ({ title, body, open: s.open === id, exp: s.open === id ? 'true' : 'false', arrow: s.open === id ? '▴' : '▾', toggle: () => this.setState({ open: s.open === id ? '' : id }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

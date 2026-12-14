@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hướng dẫn sử dụng</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f4f8fb}
+a{color:#234b7d}a:hover{color:#1f3f66}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #234b7d;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #f4f8fb; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #1b2935">
+<dc-import name="AppBar" page="HuongDan" active="hd" hint-size="100%,56px"></dc-import>
+<main style="max-width: 880px; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 16px">
+<div>
+<h1 style="margin: 0; font-size: 26px; line-height: 1.2">Hướng dẫn sử dụng</h1>
+<p style="margin: 4px 0 0; color: #545c65">Mỗi mục là một việc. Bấm vào tên mục để mở các bước.</p>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid #c8d2dc; border-radius: 10px; background: #ffffff">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#545c65" stroke-width="1.8" stroke-linecap="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M21 21l-5-5"></path></svg>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Tìm trong hướng dẫn</span>
+<input placeholder="Tìm việc cần làm, ví dụ: trộn mã đề" style="flex: 1; border: 0; outline: 0; font: inherit; background: transparent">
+</label>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{items}}" as="h" hint-placeholder-count="8">
+<div style="background: #ffffff; border: 1px solid #dfe6ed; border-radius: 10px">
+<button onClick="{{h.toggle}}" aria-expanded="{{h.exp}}" style="width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; border: 0; background: transparent; text-align: left">
+<span style="font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #e4eefa; color: #1f3f66; min-width: 64px; text-align: center">{{h.tag}}</span>
+<b style="flex: 1; font-size: 15px">{{h.title}}</b>
+<span aria-hidden="true" style="color: #545c65">{{h.arrow}}</span>
+</button>
+<sc-if value="{{h.open}}" hint-placeholder-val="{{ false }}">
+<ol style="margin: 0; padding: 0 20px 16px 104px; display: flex; flex-direction: column; gap: 6px; line-height: 1.55">
+<sc-for list="{{h.steps}}" as="st" hint-placeholder-count="3"><li>{{st}}</li></sc-for>
+</ol>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  state = { open: 'bd' };
+  renderVals() {
+    const s = this.state;
+    const H = [
+      ['bd', 'Bắt đầu', 'Soạn một đề trong 3 bước', ['Ở trang chủ, bấm nút xanh "Tạo đề mới".', 'Gõ câu hỏi thẳng vào trang giấy trắng.', 'Bấm nút tải xuống ở góc phải trên cùng để lấy file Word hoặc PDF.', 'Không cần bấm lưu: đề tự lưu, dòng "Đã lưu" cạnh tên đề cho biết điều đó.']],
+      ['ch', 'Câu hỏi', 'Thêm và sửa câu hỏi', ['Bấm "Trắc nghiệm", "Tự luận" hoặc "Dạng khác" trên thanh công cụ.', 'Chọn câu ở khung Mục lục để sửa đáp án, mức độ và điểm.']],
+      ['chen', 'Chèn', 'Chèn công thức, hình và bảng', ['Dùng nhóm "Chèn" trên thanh công cụ.']],
+      ['dl', 'Dùng lại', 'Dùng lại đề và câu hỏi cũ', ['Mở Kho đề để nhân bản đề cũ, hoặc Ngân hàng để chèn từng câu.']],
+      ['ai', 'Trợ lý AI', 'Nhờ trợ lý soạn giúp', ['Mở tab "Trợ lý AI" ở khung phải.', 'Câu trợ lý đề xuất chỉ vào đề khi thầy cô bấm "Đưa vào đề".']],
+      ['mt', 'Ma trận', 'Lập ma trận rồi soạn đề theo ma trận', ['Vào mục Ma trận, chọn mẫu hoặc tạo mới.', 'Xác nhận ma trận rồi bấm "Soạn đề theo ma trận".']],
+      ['in', 'In ấn', 'Trộn mã đề, in và chấm', ['Mở Xuất đề, chọn "Chia mã đề…", rồi tải bản học sinh và bản giáo viên.']],
+      ['meo', 'Mẹo', 'Không tìm thấy nút? Mẹo nhanh', ['Nhấn Ctrl+K để tìm nhanh mọi công cụ theo tên.']]
+    ];
+    return { items: H.map(([id, tag, title, steps]) => ({ tag, title, steps, open: s.open === id, exp: s.open === id ? 'true' : 'false', arrow: s.open === id ? '▴' : '▾', toggle: () => this.setState({ open: s.open === id ? '' : id }) })) };
+  }
+}
+</script>
+</body>
+</html>

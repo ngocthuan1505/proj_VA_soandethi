@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hộp tạo đề mới — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #0b1320; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6">
+<dc-import name="AppBar" page="TaoDe" theme="dark" active="soan" hint-size="100%,56px"></dc-import>
+<div style="flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; background: rgba(0, 0, 0, 0.6)">
+<section role="dialog" aria-modal="true" aria-labelledby="td-title" style="width: 100%; max-width: 720px; background: #131e30; border-radius: 12px; box-shadow: 0 20px 50px rgba(27, 41, 53, 0.25); display: flex; flex-direction: column">
+<header style="display: flex; align-items: flex-start; gap: 12px; padding: 20px 24px 14px; border-bottom: 1px solid #2a374c">
+<div style="flex: 1"><h2 id="td-title" style="margin: 0; font-size: 20px">Tạo đề mới</h2><p style="margin: 4px 0 0; color: #a2afc1">Chọn môn học. Có thể gõ nội dung, dùng mẫu hoặc nhờ trợ lý soạn sau.</p></div>
+<a href="MainToi.dc.html" aria-label="Đóng" style="width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #c3cdda; text-decoration: none; font-size: 20px">×</a>
+</header>
+<div style="padding: 20px 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="6">
+<button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="{{t.style}}"><span style="font-family: 'Times New Roman', serif; font-size: 22px; color: #80b7ff; width: 32px">{{t.sym}}</span><span style="display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left"><b>{{t.name}}</b><span style="font-size: 12px; color: #a2afc1">{{t.desc}}</span></span></button>
+</sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #c3cdda">Môn học<select style="min-height: 42px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; font: inherit; font-size: 14px; color: #e9eef6"><option>{{subjectName}}</option><option>Lịch sử</option><option>Địa lí</option><option>Tin học</option><option>Giáo dục kinh tế và pháp luật</option><option>Công nghệ</option><option>Khoa học tự nhiên</option><option>Tiếng Việt</option><option>Môn khác…</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #c3cdda">Khối lớp<select style="min-height: 42px; padding: 0 10px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30; font: inherit; font-size: 14px; color: #e9eef6"><option>Theo mặc định của môn</option><option>Lớp 10</option><option>Lớp 11</option><option>Lớp 12</option></select></label>
+</div>
+<p style="margin: 0; padding: 10px 12px; border-radius: 8px; background: #0c1422; color: #c3cdda; font-size: 13px">Các yêu cầu soạn đề đã lưu sẽ được áp dụng cho đề mới.</p>
+<a href="KhoToi.dc.html" style="font-weight: 600">Hoặc mở đề minh họa có sẵn →</a>
+</div>
+<footer style="display: flex; justify-content: flex-end; gap: 8px; padding: 14px 24px; border-top: 1px solid #2a374c">
+<a href="MainToi.dc.html" style="display: flex; align-items: center; min-height: 42px; padding: 0 16px; border-radius: 8px; border: 1px solid #3a4a63; color: #e9eef6; text-decoration: none">Hủy</a>
+<a href="MainToi.dc.html" style="display: flex; align-items: center; min-height: 42px; padding: 0 18px; border-radius: 8px; background: #275fa8; color: #ffffff; text-decoration: none; font-weight: 600">Tạo đề {{subjectName}}</a>
+</footer>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { sub: 'toan' };
+  renderVals() {
+    const s = this.state, B = '#275fa8', A = '#80b7ff';
+    const T = [['toan', 'ƒ', 'Toán', 'Biểu thức và hình học'], ['ly', 'Ω', 'Vật lí', 'Công thức và đại lượng'], ['hoa', 'H₂', 'Hoá học', 'Chất và phản ứng'], ['sinh', 'Aa', 'Sinh học', 'Di truyền và tế bào'], ['van', '“', 'Ngữ văn', 'Ngữ liệu và câu hỏi'], ['anh', 'En', 'Tiếng Anh', 'Reading và bài tập']];
+    return {
+      tiles: T.map(([id, sym, name, desc]) => ({ sym, name, desc, on: s.sub === id ? 'true' : 'false', pick: () => this.setState({ sub: id }),
+        style: 'display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 12px; border-radius: 10px; ' + (s.sub === id ? 'border: 2px solid ' + B + '; background: #1a2a44' : 'border: 1px solid #2a374c; background: #131e30') })),
+      subjectName: T.find((x) => x[0] === s.sub)[2]
+    };
+  }
+}
+</script>
+</body>
+</html>

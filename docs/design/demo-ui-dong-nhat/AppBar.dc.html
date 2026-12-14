@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Thanh điều hướng chung</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<header style="{{headerStyle}}">
+<a href="{{hTrangChu}}" aria-label="Cá Voi Xanh, về trang chủ" style="display: flex; align-items: center; gap: 10px; color: #ffffff; text-decoration: none; min-height: 44px; flex: 0 0 auto">
+<span style="width: 36px; height: 36px; border-radius: 9px; background: #ffffff; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="31" height="20" viewBox="80 50 800 500" fill="none" stroke="#2D4A79" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"><path d="M688 232 C620 256 545 252 470 238 C380 222 245 214 138 228 C110 232 100 256 112 282 C150 368 240 440 360 456"></path><path d="M370 332 C382 398 436 446 524 458 C640 452 722 378 728 292 C732 236 696 204 656 174 C620 146 594 114 578 80 C640 74 698 92 712 136 C744 96 800 80 852 80 C836 146 786 192 724 218"></path><path d="M154 312 C250 306 316 326 348 388 C382 452 462 494 548 520"></path><path d="M370 332 C462 348 532 420 548 520"></path></svg></span>
+<sc-if value="{{noDoc}}" hint-placeholder-val="{{ true }}"><b style="font-size: 16px; white-space: nowrap">Cá Voi Xanh</b></sc-if>
+</a>
+<sc-if value="{{showDoc}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto">
+<b title="{{doc}}" style="font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px">{{doc}}</b>
+<button onClick="{{toggleHist}}" aria-expanded="{{histExp}}" title="Đã lưu tự động · Bấm để xem lịch sử khôi phục" style="min-height: 32px; padding: 0 12px; border-radius: 16px; border: 2px solid #b4cbe8; background: #e4eefa; color: #1f3f66; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer">✓ Đã lưu trên máy</button>
+<sc-if value="{{histOpen}}" hint-placeholder-val="{{ false }}"><div role="dialog" aria-label="Lịch sử khôi phục" style="{{histBox}}"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px"><b style="font-size: 14px">Lịch sử khôi phục</b><button onClick="{{toggleHist}}" aria-label="Đóng lịch sử" style="width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 16px; cursor: pointer">×</button></div><span style="display: block; font-size: 12px; opacity: 0.8; margin-bottom: 8px">Đề tự lưu sau mỗi thay đổi. Khôi phục tạo bản mới, không xóa bản hiện tại.</span><sc-for list="{{versions}}" as="v" hint-placeholder-count="3"><div style="{{v.row}}"><span style="display: flex; flex-direction: column"><b style="font-size: 13px">{{v.name}}</b><span style="font-size: 12px; opacity: 0.8">{{v.meta}}</span></span><button onClick="{{v.restore}}" style="{{v.btn}}">{{v.label}}</button></div></sc-for></div></sc-if>
+<label style="display: flex"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Trạng thái đề</span><select style="min-height: 32px; padding: 0 8px; border-radius: 16px; border: 0; background: #ffffff; color: #1b2935; font: inherit; font-size: 13px"><option>Dự thảo</option><option>Đã rà soát</option><option>Bản duyệt</option><option>Bản đã in</option></select></label>
+</div>
+</sc-if>
+<nav aria-label="Trang chính" style="display: flex; flex-wrap: nowrap; gap: 2px; margin-left: auto; flex: 0 0 auto">
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="5">
+<a href="{{n.href}}" aria-current="{{n.current}}" style="{{n.style}}"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{n.icon}}"></path></svg>{{n.label}}</a>
+</sc-for>
+</nav>
+<div style="display: flex; align-items: center; gap: 6px; flex: 0 0 auto">
+<button aria-label="Tìm nhanh công cụ (Ctrl+K)" style="width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M21 21l-5-5"></path></svg></button>
+<a href="{{hTaoDe}}" aria-label="Tạo đề mới" style="width: 40px; height: 40px; border-radius: 8px; border: 1px solid #6f8db3; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></a>
+<a href="{{hXuatDe}}" aria-label="Xuất đề" style="width: 40px; height: 40px; border-radius: 8px; background: #ffffff; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#234b7d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11 M7 10l5 5 5-5 M5 20h14"></path></svg></a>
+<a href="{{hThongBao}}" aria-label="Thông báo, 4 mục cần chú ý" style="position: relative; width: 40px; height: 40px; border-radius: 8px; border: 1px solid #6f8db3; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 20h4"></path></svg><span style="position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; border-radius: 9px; background: #c2410c; color: #ffffff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">4</span></a>
+<a href="{{themeHref}}" aria-label="{{themeLabel}}" title="{{themeLabel}}" style="width: 40px; height: 40px; border-radius: 8px; border: 1px solid #6f8db3; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{themeIcon}}"></path></svg></a>
+<a href="{{hDangNhap}}" style="display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 4px; border-radius: 8px; color: #ffffff; text-decoration: none"><span style="width: 30px; height: 30px; border-radius: 50%; background: #e4eefa; color: #234b7d; font-weight: 700; display: flex; align-items: center; justify-content: center">M</span><span style="white-space: nowrap">Máy này</span></a>
+</div>
+</header>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["home","soan","kho","nh","mt","hd"],"default":"home"},"doc":{"editor":"text","default":""},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"page":{"editor":"text","default":"TrangChu"},"$preview":{"width":1440,"height":56}}'>
+class Component extends DCLogic {
+  state = { hist: false, restored: null };
+  renderVals() {
+    const active = this.props.active ?? 'home';
+    const doc = this.props.doc ?? '';
+    const dark = (this.props.theme ?? 'light') === 'dark';
+    const f = (p) => p + (dark ? 'Toi' : '') + '.dc.html';
+    const N = [
+      ['soan', 'Soạn đề', 'Main.dc.html', 'M4 20h4L19 9l-4-4L4 16z'],
+      ['kho', 'Kho đề', 'Kho.dc.html', 'M3 7h7l2 2h9v10H3z'],
+      ['nh', 'Ngân hàng', 'NganHang.dc.html', 'M4 5h6v14H4z M14 5h6v14h-6z'],
+      ['mt', 'Ma trận', 'MaTranDS.dc.html', 'M4 4h16v16H4z M4 10h16 M4 15h16 M10 4v16'],
+      ['hd', 'Hướng dẫn', 'HuongDan.dc.html', 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6 M12 17h.01']
+    ];
+    const base = 'display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 8px; text-decoration: none; white-space: nowrap; font-weight: 600; ';
+    return {
+      doc, showDoc: !!doc, noDoc: !doc,
+      histOpen: this.state.hist, histExp: this.state.hist ? 'true' : 'false', toggleHist: () => this.setState({ hist: !this.state.hist }),
+      histBox: 'position: fixed; top: 60px; left: 230px; z-index: 60; width: 320px; padding: 12px 14px; border-radius: 12px; font-size: 13px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25); ' + (dark ? 'background: #131e30; color: #e9eef6; border: 1px solid #2a374c' : 'background: #ffffff; color: #1b2935; border: 1px solid #dfe6ed'),
+      versions: [[14, 'Phiên bản 14 · hiện tại', 'Lưu lúc 09:42 hôm nay'], [13, 'Phiên bản 13', 'Lưu lúc 09:30 hôm nay'], [12, 'Phiên bản 12', 'Lưu hôm qua, 16:05']].map(([id, name, meta]) => { const done = this.state.restored === id; const cur = id === 14; return { name, meta, label: cur ? 'Đang dùng' : (done ? '✓ Đã khôi phục' : 'Khôi phục'), restore: () => { if (!cur) this.setState({ restored: id }); }, row: 'display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid ' + (dark ? '#2a374c' : '#e8eef4'), btn: 'min-height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12px; cursor: pointer; ' + (cur ? 'border: 0; background: transparent; color: inherit; opacity: 0.7' : (dark ? 'border: 1px solid #3a4a63; background: #0c1422; color: #e9eef6' : 'border: 1px solid #c8d2dc; background: #ffffff; color: #1b2935')) }; }),
+      themeHref: (this.props.page ?? 'TrangChu') + (dark ? '' : 'Toi') + '.dc.html',
+      themeLabel: dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối',
+      themeIcon: dark ? 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6L4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4 M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z' : 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+      hTrangChu: f('TrangChu'), hTaoDe: f('TaoDe'), hXuatDe: f('XuatDe'), hThongBao: f('ThongBao'), hDangNhap: f('DangNhap'),
+      nav: N.map(([id, label, href, icon]) => ({ label, href: dark ? href.replace('.dc.html', 'Toi.dc.html') : href, icon, current: id === active ? 'page' : 'false',
+        style: base + (id === active ? (dark ? 'background: #1e2c43; color: #e9eef6; box-shadow: inset 0 -3px 0 #80b7ff' : 'background: #ffffff; color: #234b7d') : (dark ? 'color: #c3cdda' : 'color: #ffffff')) })),
+      headerStyle: 'display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 6px 16px; overflow-x: auto; color: #ffffff; font-family: \'Segoe UI\', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; ' + (dark ? 'background: #0c1422; border-bottom: 1px solid #2a374c' : 'background: #234b7d')
+    };
+  }
+}
+</script>
+</body>
+</html>

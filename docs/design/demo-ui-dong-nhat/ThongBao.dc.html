@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Thông báo trợ lý</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#f4f8fb}
+a{color:#234b7d}a:hover{color:#1f3f66}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid #234b7d;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #f4f8fb; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #1b2935">
+<dc-import name="AppBar" page="ThongBao" active="home" hint-size="100%,56px"></dc-import>
+<div style="flex: 1; display: flex; justify-content: flex-end; background: rgba(27, 41, 53, 0.35)">
+<section role="dialog" aria-modal="true" aria-labelledby="tb-title" style="width: 100%; max-width: 440px; background: #ffffff; box-shadow: -10px 0 30px rgba(27, 41, 53, 0.2); display: flex; flex-direction: column">
+<header style="display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid #e8eef4">
+<div style="flex: 1"><h2 id="tb-title" style="margin: 0; font-size: 18px">Việc cần làm</h2><p style="margin: 4px 0 0; color: #545c65; font-size: 13px">Chiến dịch nhiều đề, nhắc rà soát và hạn nộp · {{count}} mục cần chú ý</p></div>
+<a href="TrangChu.dc.html" aria-label="Đóng" style="width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #3a4757; text-decoration: none; font-size: 20px">×</a>
+</header>
+<div style="display: flex; gap: 8px; padding: 12px 20px">
+<button style="flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: #234b7d; color: #ffffff; font-weight: 600">＋ Chiến dịch mới</button>
+<button style="flex: 1; min-height: 40px; border: 1px solid #c8d2dc; border-radius: 8px; background: #ffffff">Nhắc lịch</button>
+</div>
+<div style="padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{items}}" as="t" hint-placeholder-count="3">
+<article style="{{t.box}}">
+<div style="display: flex; justify-content: space-between; gap: 8px; align-items: flex-start"><b style="line-height: 1.4">{{t.title}}</b><span style="{{t.tagStyle}}">{{t.tag}}</span></div>
+<span style="font-size: 13px; color: #545c65; line-height: 1.5">{{t.desc}}</span>
+<sc-if value="{{t.hasBar}}" hint-placeholder-val="{{ false }}"><div style="height: 6px; border-radius: 3px; background: #e8eef4"><div style="width: 50%; height: 6px; border-radius: 3px; background: #234b7d"></div></div></sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<a href="{{t.href}}" style="display: flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 8px; background: #234b7d; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 13px">{{t.action}}</a>
+<button onClick="{{t.done}}" style="min-height: 36px; padding: 0 12px; border: 1px solid #c8d2dc; border-radius: 8px; background: #ffffff; font-size: 13px">Đã xong</button>
+<button style="min-height: 36px; padding: 0 12px; border: 1px solid #c8d2dc; border-radius: 8px; background: #ffffff; font-size: 13px">Hoãn 4 giờ</button>
+</div>
+</article>
+</sc-for>
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 24px; text-align: center; color: #545c65">Không còn việc nào cần chú ý.</p></sc-if>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { gone: {} };
+  renderVals() {
+    const s = this.state;
+    const T = [
+      ['c', 'Bộ đề Kiểm tra Cuối kì I', '2/4 đề', '#1f3f66', 'Toán 12 · hạn 23:19 19/12/2026 · đã xong 2/4 đề.', 'Soạn tiếp đề 3', 'Main.dc.html', true],
+      ['r', 'Rà soát: Đề thi mới', '4 câu chưa duyệt', '#9a3412', 'Còn 4/4 câu chưa duyệt — nhắc rà soát và kiểm đáp án.', 'Mở rà soát', 'Main.dc.html', false],
+      ['h', 'Duyệt ma trận và xuất đề Toán 12', 'Sắp đến hạn', '#9a3412', 'Hạn 23:19 15/12/2026 · đề gắn kèm: Đề minh họa BGD 2025 — Toán 12.', 'Mở đề', 'MaTran.dc.html', false]
+    ].filter((t) => !s.gone[t[0]]);
+    return {
+      count: T.length, empty: T.length === 0,
+      items: T.map(([id, title, tag, color, desc, action, href, hasBar]) => ({ title, tag, desc, action, href, hasBar,
+        tagStyle: 'font-size: 12px; font-weight: 600; white-space: nowrap; color: ' + color,
+        box: 'display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 10px; border: 1px solid ' + (color === '#9a3412' ? '#fdba74; background: #fffaf2' : '#dfe6ed; background: #ffffff'),
+        done: () => this.setState({ gone: { ...s.gone, [id]: true } }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>
