@@ -1,5 +1,17 @@
 ## Bàn giao: xây app và kiểm thử
 
+### 14/12/2026 — Nâng cấp Chia mã đề: Sửa trực tiếp Markdown/LaTeX trên đề & AI tạo câu dạng mới giữ đúng mức độ khó (`codex/tich-hop-notebooklm-main` trên nền `1732023`)
+
+- **Phạm vi triển khai:**
+  - **Tab `Sửa số liệu` cho phép sửa trực tiếp ngay trên nội dung đề bài (Markdown & LaTeX) ([variant-studio.js](../../variant-studio.js), [variant-studio.css](../../assets/variant-studio.css)):** bỏ cụm ô tách số rời `.vs-qe-num-grid` (vốn chỉ cho sửa từng con số trong công thức); thay bằng trình soạn trực tiếp đề bài hỗ trợ văn bản, Markdown (`**in đậm**`, `*in nghiêng*`, `` `mã` ``) và công thức LaTeX (`$…$`/`$$…$$`) kèm xem trước tức thì qua `renderMarkdownKatexHTML`, chuyển đổi khứ hồi `richDocToMarkdown` / `markdownTextToRichDoc` bảo toàn nguyên vẹn hình ảnh `RichImage` và định dạng in đậm/in nghiêng ra tờ soạn/In/PDF/Word; vẫn giữ nút **`Gợi ý đổi số cho Mã <X>`** (tự đổi số ngay trong ô đề bài mỗi lần bấm) và **`Khôi phục đề gốc`**.
+  - **Tab `Sửa câu & Đổi dạng` tích hợp AI tạo câu dạng mới giữ đúng mức độ nhận thức ([variant_ai.py](../../backend/src/mach_backend/variant_ai.py), [local_workspace.py](../../backend/src/mach_backend/local_workspace.py), [variant-studio.js](../../variant-studio.js), [variant-studio.css](../../assets/variant-studio.css)):**
+    - Bổ sung endpoint Python `POST /api/variants/ai-transform-question` dùng đúng `FixedTaskRouter` (tôn trọng `enabledProviders`, consent người dùng, `chat_lock`, `gdpt2018_prompt_guard`, `validate_ai_text`, `validate_options`/`validate_answer` và `M05_GEN_HARD` cho `Vận dụng`/`Vận dụng cao`, `M04_GEN_STANDARD` cho `Nhận biết`/`Thông hiểu`).
+    - Ràng buộc cứng `targetLevel` (`Nhận biết`, `Thông hiểu`, `Vận dụng`, `Vận dụng cao`) và sinh trọn vẹn câu hỏi mới theo đủ 5 dạng (`mcq`, `multi`, `truefalse`, `short`, `essay`), bảo toàn điểm số, tự bỏ tiền tố `A./B./C./D.` thừa và kiểm tra cân bằng công thức LaTeX.
+    - Giao diện trong `Sửa câu & Đổi dạng` hiển thị rõ nhãn **`Giữ đúng mức độ: <mức độ>`**, ô ghi chú yêu cầu thêm (tùy chọn), xác nhận đồng ý gửi AI nội tuyến khi chưa cấp quyền, nút **`AI tạo câu <dạng>`** và **`Hoàn tác bản AI`** trước khi thầy cô duyệt bấm **`Áp dụng thay đổi`** (giữ `0 !important`, `0` emoji/icon SVG trang trí).
+- **Bằng chứng kiểm thử thực chạy (trên nền `1732023`):**
+  - Python: `ruff check`, `ruff format --check`, `ty check` đạt `0` lỗi; `pytest` ([test_variant_ai.py](../../backend/tests/test_variant_ai.py), `test_exam_shuffle.py`, `test_rich_image_export.py`, `test_be01_pdf_variant_pack.py`, `test_qa03_zero_student_leak.py`) đạt xanh.
+  - JS & Playwright E2E: `exam-shuffle.test.mjs`, `rich-image-editor.test.mjs`, `teaching-matrix.test.mjs` đạt xanh trên nền `1732023` (kèm lối vào menu Chia mã đề sau cập nhật UI).
+
 ### Kiểm chứng lại toàn bộ sau ad1bb35 — 14/12/2026
 
 - Full backend: **2.284 đạt / 0 lỗi / 5 skipped**, thêm 3 subtest đạt, 798,87s. Năm smoke cần mô hình Ollama thật chưa chạy; không gọi AI trả phí hoặc dùng dữ liệu thật.
