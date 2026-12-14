@@ -57,7 +57,14 @@ export function getCachedProactiveDigest() {
   return cachedDigest || emptyDigest();
 }
 
-export async function fetchProactiveDigest(headers = {}) {
+const digestRequests=new Map();
+export function fetchProactiveDigest(headers = {}) {
+  const key=JSON.stringify([...new Headers(headers).entries()].sort());
+  if(digestRequests.has(key))return digestRequests.get(key);
+  const pending=loadProactiveDigest(headers).finally(()=>{if(digestRequests.get(key)===pending)digestRequests.delete(key);});
+  digestRequests.set(key,pending);return pending;
+}
+async function loadProactiveDigest(headers) {
   try {
     const res = await fetch('/api/proactive/digest', {headers});
     if (!res.ok) {
@@ -1141,35 +1148,9 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <div class="home-quick-subjects">${quickSubjectCards}</div><div class="home-subject-tools"><button type="button" class="tiny-btn" data-action="open-gdpt-presets">Ma trận GDPT 2018</button><button type="button" class="tiny-btn" data-action="new">Tùy chọn môn khác</button></div>
           </div>
 
-          <div class="home-bento-card home-workshop-card">
-            <span class="home-sample-eyebrow">ExaMaker / Thư viện mẫu</span>
-            <div>
-              <div class="home-section-head" style="margin-bottom:6px">
-                <div>
-                  <h2>Có một bộ đề<br>để bắt đầu ngay</h2>
-                  <p>Xem đề mẫu, cấu trúc câu hỏi và ma trận trước khi tự soạn.</p>
-                </div>
-              </div>
-            </div>
-            <div class="home-workshop-actions">
-              <button type="button" id="btn-seed-workshop" class="primary home-sample-link" data-seed-workshop data-action="home-seed-workshop">Khám phá đề mẫu <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></button>
-            </div>
-          </div>
         </section>
 
-        <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
-          <div class="home-section-head">
-            <div>
-              <h2>${esc(digest.greeting || 'Chào thầy cô')} · Trợ lý Chủ động</h2>
-              <p>Theo dõi chiến dịch nhiều đề, nhắc rà soát đề hôm qua và hạn nộp sắp tới.</p>
-            </div>
-            <div class="buttons">
-              <button type="button" class="tiny-btn" data-action="open-new-campaign">+ Chiến dịch mới</button>
-              <button type="button" class="tiny-btn" data-action="open-new-reminder">+ Nhắc lịch</button>
-            </div>
-          </div>
-          <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
-        </section>
+
 
         ${exams.length ? '' : recentSectionHTML}
       </div>
@@ -1320,9 +1301,11 @@ export async function refreshProactiveUI(ctx) {
   return digest;
 }
 
+let proactiveModalGeneration=0;
 export async function openProactiveCenterModal(ctx) {
   ensureHomeStyles();
-  const digest = await refreshProactiveUI(ctx);
+  const generation=++proactiveModalGeneration;
+  const digest = getCachedProactiveDigest();
   ctx.modal(
     'Trợ lý Chủ động · Lịch & Tiến độ',
     `<div style="display:flex;flex-direction:column;gap:12px">
@@ -1337,6 +1320,16 @@ export async function openProactiveCenterModal(ctx) {
     </div>`,
     'Chiến dịch nhiều đề, nhắc rà soát đề hôm sau và hạn nộp sắp tới',
   );
+  const head=document.querySelector('.proactive-center-head');
+  if(!head)return;
+  const content=head.parentElement;
+  const loading=document.createElement('p');loading.className='hint';loading.setAttribute('role','status');loading.textContent='Đang cập nhật nhắc việc…';content.append(loading);
+  await refreshProactiveUI(ctx);
+  if(generation!==proactiveModalGeneration||!head.isConnected)return;
+  const latest=getCachedProactiveDigest();
+  head.querySelector('.hint').textContent=`${latest.greeting} · ${latest.badgeCount} mục cần chú ý`;
+  while(head.nextSibling)head.nextSibling.remove();
+  head.insertAdjacentHTML('afterend',renderProactiveCardsHTML(latest,ctx?.getState?.()));
 }
 
 function openNewCampaignModal(ctx) {

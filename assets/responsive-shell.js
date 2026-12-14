@@ -583,7 +583,7 @@ function ensureToolbarMoreButton(toolbar) {
     });
   }
   const table = toolbar.querySelector(':scope > [data-action="studio-table"], :scope > [data-action="insert-table"]');
-  if (table) { if (table.nextElementSibling !== btn) table.after(btn); }
+  if (table) { if (toolbar.lastElementChild !== btn) toolbar.append(btn); }
   else if (btn.parentElement !== toolbar) toolbar.append(btn);
   return btn;
 }

@@ -1,3 +1,4 @@
+import {applyExamPresetDefaults} from './exam-paper-preset.js';
 import {randomUUID} from './uuid.js';
 import {renderRichDocument,documentPlain} from './rich-document.js';
 import {richTextHTML,mathParts} from './math-content.js';
@@ -503,6 +504,12 @@ export function blank(subject,prefs=[],profile=null,grade=null){
  if(profile?.defaultExamPreset&&profile.defaultExamPreset!=='classic'){
   e.layout={...(e.layout||{}),examPreset:e.layout?.examPreset||profile.defaultExamPreset};
   if(e.layout.showAdminHeaderOnWeb===undefined)e.layout.showAdminHeaderOnWeb=true;
+ }
+ if(Number.isInteger(level)&&level>=1&&level<=12){
+  const preset=level<=5?'primary_tt27':level<=9?'school_periodic':'bgd_thpt_2025';
+  e.layout=applyExamPresetDefaults(e.layout,preset);
+  const schoolLabel=level<=5?'TRƯỜNG TIỂU HỌC':level<=9?'TRƯỜNG THCS':'TRƯỜNG THPT';
+  if(!profile?.school||/^TRƯỜNG (THPT|THCS|TIỂU HỌC)$/iu.test(String(profile.school).trim()))e.school=schoolLabel;
  }
  e.workflowStatus='draft';
  e.appliedPrefs=clone(filterPrefsForExam(prefs,subject,e.grade));

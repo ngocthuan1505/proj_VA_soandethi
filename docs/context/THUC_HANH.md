@@ -1,3 +1,15 @@
+## 14/12/2026 — Kho đề thành trang riêng
+- Đề của tôi và Đề cộng đồng dùng tuyến #library / #community-exams, giữ thanh điều hướng; không mở dialog.
+- Dùng lại thẻ, danh sách, bộ lọc và menu; chỉnh điều kiện tìm kiếm/làm mới để hỗ trợ trang.
+- Kiểm tra trình duyệt: menu đóng khi bấm lần nữa, mở cả hai trang, tải lại trực tiếp, Back; bổ sung tests/library-pages.test.mjs.
+- Chưa push. Chưa chạy lại toàn bộ suite cho thay đổi này.
+
+### Rà độ trễ nhắc việc và kho — 14/12/2026
+
+- Graph f0975c7 định vị fetchProactiveDigest/openProactiveCenterModal và mã sharing.js hiện tại. Nhắc việc mở modal ngay với cache rồi cập nhật nền, kiểm generation và DOM trước cập nhật; gộp request đang chạy theo toàn bộ header, không cache kết quả mạng lâu dài. Hai lời gọi cùng phiên còn1fetch; phiên khác tách riêng.
+- Kho cộng đồng bỏ roundtrip account không dùng và tải catalog PDF đã ẩn; chia sẻ tải account và danh sách liên kết song song. Không thay dữ liệu OCR/SGK. Đây là rà các luồng dùng chung, chưa chứng minh mọi màn hình/nhánh code toàn web đều nhanh.
+- Kiểm thử storage+uv64-rooms-proactive48/48đạt; test gộp request mới1/1đạt. Ca chấm lại phòng thi từng đỏ đã qua ở lượt này; chưa có đối chiếu baseline xác định, không quy lỗi cho mã nền. Log ngoài repo latency-current.log. Chưa chạy fullsuite; chưa push. Các thay đổi UI dở khác giữ nguyên.
+
 ## Bàn giao: xây app và kiểm thử
 
 ### 09/12/2026 — Tính năng Chia mã đề (Trộn đề thi) 2 cột trên `codex/tich-hop-notebooklm-main`

@@ -1138,6 +1138,10 @@ function refreshPanelDom(c){
 }
 
 export function mountStudioPanel(c,{onActivateStudio,onChooseSources}={}){
+ studioTab=false;
+ if(typeof document!=='undefined'){document.querySelector('.sidebar .studio-panel')?.remove();document.querySelector('[data-studio-tab]')?.remove();}
+ return null;
+ /* Studio đã ngừng hiển thị; giữ dữ liệu cũ để không mất nội dung. */
  if(typeof document==='undefined')return null;
  const side=document.querySelector('.sidebar'),tabs=side?.querySelector('.tabs'),content=side?.querySelector('.side-content');
  if(!tabs||!content)return null;
