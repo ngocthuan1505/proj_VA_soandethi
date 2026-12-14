@@ -1,5 +1,21 @@
 import { automaticReadLabel } from './local-ocr.js';
-let sortMode = "recent";
+const SORT_STORAGE_KEY = 'examaker:source-sort';
+const getSortStorage = () => (typeof window !== 'undefined' ? window.localStorage : null);
+let sortMode = (() => {
+  try {
+    const saved = getSortStorage()?.getItem?.(SORT_STORAGE_KEY);
+    return ['recent', 'title', 'type'].includes(saved) ? saved : 'recent';
+  } catch { return 'recent'; }
+})();
+function compareDocsBySortMode(a, b, mode) {
+  if (mode === 'title') return String(a.doc.name || '').localeCompare(String(b.doc.name || ''), 'vi');
+  if (mode === 'type') return String(a.doc.kind || '').localeCompare(String(b.doc.kind || ''), 'vi') || String(a.doc.name || '').localeCompare(String(b.doc.name || ''), 'vi');
+  return (Number(b.doc.updatedAt) || b.index) - (Number(a.doc.updatedAt) || a.index);
+}
+function sortDocsList(list, mode) {
+  if (!Array.isArray(list) || list.length <= 1 || mode === 'recent') return list;
+  return list.map((doc, index) => ({ doc, index })).sort((a, b) => compareDocsBySortMode(a, b, mode)).map(item => item.doc);
+}
 export const isSelectableSource = doc => Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
 import { commit as commitExam } from './core.js';
 import { createNoteEditor, noteContentFromText } from './note-editor.js';
@@ -500,8 +516,8 @@ export function mountNotebookPanel(c) {
   const docs = Array.isArray(e.docs) ? e.docs : [];
   const eligible = docs.filter(isSelectableSource);
   const usedCount = eligible.filter(doc => selected.has(doc.id)).length;
-  const primary = docs.filter(doc => !doc.notebookNote);
-  const supplementary = docs.filter(doc => doc.notebookNote);
+  const primary = sortDocsList(docs.filter(doc => !doc.notebookNote), sortMode);
+  const supplementary = sortDocsList(docs.filter(doc => doc.notebookNote), sortMode);
 
   const toggle = document.createElement('button');
   toggle.type = 'button'; toggle.dataset.notebookTab = '';
@@ -672,18 +688,25 @@ export function mountNotebookPanel(c) {
  panel.querySelectorAll('[data-note-export]').forEach(button=>button.onclick=()=>{const doc=c.exam().docs.find(d=>d.id===button.dataset.noteExport);if(!doc)return;c.change('Xuất ghi chú sang tài liệu',ex=>{const text=String(doc.text||'');ex.docs.push({...structuredClone(doc),id:newId('note-export'),name:doc.name+' — Tài liệu',notebookNote:false,kind:'text',sourceOrigin:'note_export',text,pages:[{number:1,text}],version:1});});});
  panel.querySelectorAll('[data-note-sort]').forEach(button=>button.onclick=()=>{
   sortMode=button.dataset.noteSort;
+  try { getSortStorage()?.setItem?.(SORT_STORAGE_KEY, sortMode); } catch {}
   const list=panel.querySelector('.notebook-source-list');
-  const rows=new Map([...list.querySelectorAll('[data-source-row]')].map(row=>[row.dataset.sourceRow,row]));
-  const ordered=[...(c.exam().docs||[])].map((doc,index)=>({doc,index})).sort((a,b)=>
-   sortMode==='title'?a.doc.name.localeCompare(b.doc.name,'vi'):
-   sortMode==='type'?String(a.doc.kind||'').localeCompare(String(b.doc.kind||''),'vi')||a.doc.name.localeCompare(b.doc.name,'vi'):
-   (Number(b.doc.updatedAt)||b.index)-(Number(a.doc.updatedAt)||a.index));
-  for(const {doc} of ordered){const row=rows.get(doc.id);if(row)list.append(row);}
+  const docsById=new Map((c.exam().docs||[]).map((doc,index)=>[doc.id,{doc,index}]));
+  list.querySelectorAll('.notebook-group').forEach(group=>{
+   const rows=[...group.querySelectorAll(':scope > [data-source-row]')];
+   rows.sort((ra,rb)=>{
+    const a=docsById.get(ra.dataset.sourceRow), b=docsById.get(rb.dataset.sourceRow);
+    if(!a||!b)return 0;
+    return compareDocsBySortMode(a,b,sortMode);
+   });
+   for(const row of rows)group.append(row);
+  });
   panel.querySelectorAll('[data-note-sort]').forEach(option=>{
    const active=option.dataset.noteSort===sortMode;
    option.setAttribute('aria-pressed',String(active));
    option.lastElementChild.textContent=active?'✓':'';
   });
+  const sortMenu=button.closest('details.notebook-sort');
+  if(sortMenu)sortMenu.open=false;
  });
  const all=panel.querySelector('[data-note-all]');if(all){all.indeterminate=usedCount>0&&usedCount<eligible.length;all.onchange=()=>commitSelection('Đổi lựa chọn toàn bộ nguồn',ex=>{ex.assistantSources=all.checked?ex.docs.filter(isSelectableSource).map(d=>d.id):[];if(!all.checked){ex.assistantSourcePages={};ex.sourceSendConsent=false;}});}
 

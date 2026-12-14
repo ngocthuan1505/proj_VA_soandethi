@@ -668,6 +668,11 @@ html body .menubar .document-variant-btn:focus-visible { outline: 2px solid var(
 .source-reader-original { display: block; width: 100%; min-height: 65vh; border: 0; background: white; }
 img.source-reader-original { min-height: 0; height: auto; }
 .source-reader-original-toggle > summary { padding: 16px; cursor: pointer; color: var(--ink); }
+.source-reader-manual-edit { border-top: 1px solid var(--border); }
+.source-reader-manual-edit > summary { padding: 14px 20px; cursor: pointer; color: var(--ink-muted); font-size: 13px; }
+.source-reader-manual-edit > form { padding: 0 20px 18px; display: flex; flex-direction: column; gap: 10px; }
+.source-reader-manual-edit textarea { width: 100%; box-sizing: border-box; }
+.source-reader-open-tab { display: inline-flex; align-items: center; text-decoration: none; }
 @media (max-width:600px) { .source-reader-content { padding: 16px; font-size: 16px; } }
 
 /* Danh sách nguồn theo hàng, gợi bố cục hồ sơ giáo viên.
@@ -872,8 +877,8 @@ html body .home-view .home-kpi-val{font-size:26px;line-height:1.15;margin:2px 0}
 html body .home-view .home-kpi-sub{font-size:12px;line-height:1.4}
 
 /* Kho đề là trang độc lập, dùng lại bộ lọc và thẻ hiện có. */
-.library-page{height:calc(100dvh - 64px);overflow:auto;padding:24px clamp(16px,4vw,64px);box-sizing:border-box;background:var(--bg,#0d1728)}
-.library-page-heading h1{font-size:24px;margin:0 0 20px}
+.library-page{height:calc(100dvh - 64px);overflow:auto;padding:24px clamp(16px,4vw,64px);box-sizing:border-box;background:var(--bg-canvas);color:var(--ink)}
+.library-page-heading h1{font-size:24px;margin:0 0 20px;color:var(--ink)}
 .library-page>.modal-body{padding:0;max-height:none;overflow:visible;width:100%}
 .library-page .wb-library{max-height:none;height:auto;overflow:visible}
 .library-page .community-results{max-height:70vh;overflow:auto}

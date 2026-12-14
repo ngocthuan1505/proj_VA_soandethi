@@ -964,9 +964,14 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         if account_info is not None:
             return account_info
         current_user = None
+        csrf_token = ""
+        cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
         if auth_store is not None:
-            current_user, _ = auth_store.session_user(request.cookies.get(DEFAULT_SESSION_COOKIE))
-        return {
+            session_token = request.cookies.get(DEFAULT_SESSION_COOKIE)
+            current_user, _ = auth_store.session_user(session_token)
+            if current_user is not None:
+                csrf_token = auth_store.ensure_session_csrf(session_token, cookie_csrf)
+        payload = {
             "user": current_user,
             "workspace": owner_id,
             "credits": {"balance": 1000},
@@ -979,8 +984,25 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             "online": False,
             "admin": True if current_user is None else current_user["rbacRole"] == "ADMIN",
             "rbacRole": current_user["rbacRole"] if current_user else None,
-            "csrfToken": request.cookies.get(CSRF_COOKIE) or "" if current_user else "",
+            "csrfToken": csrf_token,
         }
+        if current_user is not None and csrf_token and csrf_token != cookie_csrf:
+            response = JSONResponse(payload)
+            response.set_cookie(
+                CSRF_COOKIE,
+                csrf_token,
+                httponly=False,
+                samesite="strict",
+                secure=(
+                    os.environ.get("MACH_HTTPS") == "1"
+                    or request.url.scheme == "https"
+                    or request.headers.get("x-forwarded-proto", "").strip().lower() == "https"
+                ),
+                max_age=7 * 24 * 3600,
+                path="/",
+            )
+            return response
+        return payload
 
     @app.post("/api/ai/cache/clear")
     def clear_ai_cache():
