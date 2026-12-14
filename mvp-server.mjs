@@ -68,7 +68,7 @@ const server = http.createServer(async (req, res) => {
             'question-check.js', 'sharing.js', 'core.js', 'storage.js', 'style.css',
             'mvp.css', 'mvp.js', 'editor.js', 'ai-providers.js', 'connections.js',
             'client-services.js', 'reference.js', 'reference.css', 'workbench.js',
-            'workbench.css', 'geometry.js', 'blocks.js', 'math-content.js',
+            'workbench.css', 'geometry.js', 'function-graph.js', 'blocks.js', 'math-content.js',
             'subject-profiles.js', 'rich-document.js', 'studio.js', 'studio.css',
             'pages.js', 'composer.js', 'composer.css', 'authoring-catalog.js',
             'curriculum-catalog.js', 'notation-catalog.js', 'design.js', 'design.css',

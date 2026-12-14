@@ -15193,3 +15193,77 @@ dialog:has(#export-header-disclosure) .export-backup-action { margin-top:12px; }
 @media(max-width:640px) {
   .scan-layout iframe.source-frame { height:60dvh; min-height:320px; }
 }
+
+.figure-suggestions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  margin: 0 0 8px;
+  border-radius: var(--radius-sm, 7px);
+  border: 1px solid var(--border-strong, #cbd5e1);
+  background: var(--bg-subtle, #f8fafc);
+}
+
+.figure-suggestions-bar.has-detected {
+  border-color: var(--brand-border, #93c5fd);
+  background: var(--brand-soft, #eef6ff);
+}
+
+.figure-suggestions-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand, #0f4c81);
+  margin-right: 2px;
+}
+
+.figure-suggestion-btn,
+.figure-graph-btn {
+  border: 1px solid var(--brand-border, #93c5fd);
+  background: var(--bg-surface, #ffffff);
+  color: var(--brand, #0f4c81);
+  border-radius: var(--radius-sm, 7px);
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.figure-suggestion-btn:hover:not(:disabled),
+.figure-suggestion-btn.is-active,
+.figure-graph-btn:hover:not(:disabled),
+.figure-graph-btn.is-active {
+  background: var(--brand, #0f4c81);
+  border-color: var(--brand, #0f4c81);
+  color: #ffffff;
+}
+
+.graph-bounds-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.graph-bounds-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  margin: 0;
+}
+
+.graph-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.graph-slider-row span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
