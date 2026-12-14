@@ -545,6 +545,12 @@ function showTextbookCatalog() {
         if (!fileUrl) throw Error('Đường dẫn sách chưa hợp lệ.');
         if (/\.pdf$/i.test(fileUrl)) {
           const wantFull = Boolean(book.fullBook) || String(book.pages || '').trim().toLowerCase() === 'all';
+          const existing = current().docs.find(item => item.textbookId === book.id && (wantFull ? Boolean(item.fullBookIndexed) : String(item.name || '').endsWith(`· Trang ${book.pages}`)));
+          if (existing) {
+            await showSource(existing.id, pagesOf(existing)[0]?.number || 1);
+            c.toast?.(`Sách "${book.title}" đã có trong nguồn của đề. Đang mở lại.`);
+            continue;
+          }
           if (wantFull) {
             const response = await fetch('/api/notebook/textbook/index', { method: 'POST', headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() }, body: JSON.stringify({ bookId: book.id, consent: true }) });
             const payload = await response.json().catch(() => ({}));
@@ -721,17 +727,37 @@ function highlightQuoteInPageText(text, quote) {
   return `${esc(body.slice(0, idx))}<mark class="citation-jump-mark" id="citation-jump-target">${esc(body.slice(idx, idx + len))}</mark>${esc(body.slice(idx + len))}`;
 }
 let mvpSourceBlobUrl = null;
-function mvpDataUriToBlobUrl(dataUri) {
+let mvpSourceBlobCache = { key: '', blob: null };
+function revokeMvpSourceBlob() {
+  if (mvpSourceBlobUrl) {
+    try { URL.revokeObjectURL(mvpSourceBlobUrl); } catch { }
+    mvpSourceBlobUrl = null;
+  }
+}
+function mvpDataUriToBlobUrl(dataUri, cacheKey = '') {
   if (!dataUri || typeof dataUri !== 'string' || !dataUri.startsWith('data:')) return dataUri || '';
   try {
-    const comma = dataUri.indexOf(','); if (comma < 0) return dataUri;
-    const meta = dataUri.slice(5, comma), mime = (meta.split(';')[0] || 'application/pdf').trim();
-    const bin = atob(dataUri.slice(comma + 1).replace(/\s+/g, ''));
-    const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++)bytes[i] = bin.charCodeAt(i);
-    if (mvpSourceBlobUrl) { try { URL.revokeObjectURL(mvpSourceBlobUrl); } catch { } }
-    mvpSourceBlobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    let blob = cacheKey && mvpSourceBlobCache.key === cacheKey ? mvpSourceBlobCache.blob : null;
+    if (!blob) {
+      const comma = dataUri.indexOf(','); if (comma < 0) return dataUri;
+      const meta = dataUri.slice(5, comma), mime = (meta.split(';')[0] || 'application/pdf').trim();
+      const bin = atob(dataUri.slice(comma + 1).replace(/\s+/g, ''));
+      const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++)bytes[i] = bin.charCodeAt(i);
+      blob = new Blob([bytes], { type: mime });
+      mvpSourceBlobCache = { key: cacheKey, blob };
+    }
+    revokeMvpSourceBlob();
+    mvpSourceBlobUrl = URL.createObjectURL(blob);
     return mvpSourceBlobUrl;
   } catch { return dataUri; }
+}
+function pdfFrameUrlForPage(baseUrl, pageNumber) {
+  const clean = String(baseUrl || '').split('#')[0];
+  const n = Math.max(1, Number(pageNumber) || 1);
+  if (!clean) return '';
+  if (clean.startsWith('blob:') || clean.startsWith('data:')) return `${clean}#page=${n}&view=FitH`;
+  const sep = clean.includes('?') ? '&' : '?';
+  return `${clean}${sep}_p=${n}#page=${n}&view=FitH`;
 }
 function parseTextbookPageRange(spec, maxPage = 1000, maxCount = 15) {
   const raw = String(spec || '').trim();
@@ -855,15 +881,23 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
       if (node.matches('.pill,#source-page,[data-action="source"]')) navigation.append(node);
     }
   }
-  if (String(page.text || '').trim()) navigation.insertAdjacentHTML('beforeend', btn('parse-old', 'Tách câu có sẵn', 'tiny-btn', `data-doc="${esc(doc.id)}"`));
+  const allDocPages = pagesOf(doc);
+  const hasAnyText = allDocPages.some(item => String(item?.text || '').trim());
+  const text = String(page.text || '').trim();
+  if (originalUrl) {
+    const tabUrl = originalUrl.split('#')[0] + '#page=' + (Number(page.number) || 1);
+    navigation.insertAdjacentHTML('beforeend', `<a class="tiny-btn source-reader-open-tab" href="${esc(tabUrl)}" target="_blank" rel="noopener noreferrer">Mở PDF ở tab mới ↗</a>`);
+  }
+  if (text) navigation.insertAdjacentHTML('beforeend', btn('parse-old', 'Tách câu có sẵn', 'tiny-btn', `data-doc="${esc(doc.id)}"`));
+  if (allDocPages.length > 1 && hasAnyText) navigation.insertAdjacentHTML('beforeend', btn('parse-old-all', 'Tách câu toàn bộ', 'tiny-btn', `data-doc="${esc(doc.id)}"`));
   const content = document.createElement('section'); content.className = 'source-reader';
   content.setAttribute('aria-label', 'Nội dung tài liệu');
-  const text = String(page.text || '').trim();
   const pageImages = (Array.isArray(page.images) ? page.images : []).filter(im => /^data:image\/(png|jpeg|webp|gif);base64,/i.test(String(im.data || '')));
   content.innerHTML = `<header><span>Trang ${Number(page.number) || 1}</span><span>${text ? 'Văn bản đọc từ nguồn · cần đối chiếu bản gốc' : 'Bản gốc · giữ nguyên công thức và hình ảnh'}</span></header>${text ? `<article class="source-reader-content">${sourceCitationPageHTML(page,quote)}</article>${pageImages.map(im=>`<figure><img src="${esc(im.data)}" alt="${esc(im.caption || 'Hình trong tài liệu')}" loading="lazy"></figure>`).join('')}` : ''}`;
   const unreviewed = !doc.sample && !page.teacherReviewed && page.reviewed !== true && page.needsReview !== false;
   if (imageUrl || originalUrl) {
-    const frame = imageUrl ? `<img class="source-reader-original" src="${esc(imageUrl)}" alt="Trang gốc ${Number(page.number) || 1}">` : `<iframe class="source-reader-original" title="Tài liệu gốc" src="${esc(originalUrl.split('#')[0] + '#page=' + (Number(page.number) || 1))}"></iframe>`;
+    const frameSrc = originalUrl ? pdfFrameUrlForPage(originalUrl, page.number) : '';
+    const frame = imageUrl ? `<img class="source-reader-original" src="${esc(imageUrl)}" alt="Trang gốc ${Number(page.number) || 1}">` : `<iframe class="source-reader-original" title="Tài liệu gốc · Trang ${Number(page.number) || 1}" src="${esc(frameSrc)}"></iframe>`;
     if (text && unreviewed) {
       const extracted = document.createElement('details'); extracted.className = 'source-reader-transcript';
       extracted.open = Boolean(quote);
@@ -872,11 +906,29 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
       content.insertAdjacentHTML('beforeend',frame); content.append(extracted);
     } else content.insertAdjacentHTML('beforeend', text ? `<details class="source-reader-original-toggle"><summary>Xem trang gốc có hình ảnh</summary>${frame}</details>` : frame);
   } else if (!text) content.insertAdjacentHTML('beforeend','<p class="hint">Chưa có bản gốc hoặc văn bản để hiển thị. Tiến độ đọc tài liệu sẽ được cập nhật tự động.</p>');
+  if (!text && !doc.personalLesson) {
+    const curExamId = current()?.id || '';
+    content.insertAdjacentHTML('beforeend', `<details class="source-reader-manual-edit"><summary>Nhập / đối chiếu văn bản thủ công cho trang ${Number(page.number) || 1}</summary><form id="source-text-form" data-exam="${esc(curExamId)}" data-doc="${esc(doc.id)}" data-page="${Number(page.number) || 1}" data-version="${doc.version || 1}"><textarea name="text" rows="8" aria-label="Nội dung nguồn trang ${Number(page.number) || 1}" placeholder="Gõ hoặc dán nội dung trang này để dùng làm nguồn cho AI và tách câu…"></textarea><div class="toolbar-row"><button type="submit" class="primary tiny-btn">Lưu bản đối chiếu</button></div></form></details>`);
+  }
   const generateFoot = body.querySelector('.modal-foot:has([data-action="generate-from-source"])');
+  body.querySelectorAll('iframe').forEach(frame => { try { frame.src = 'about:blank'; } catch { } frame.remove(); });
   body.replaceChildren();
   const progress = document.createElement('p'); progress.dataset.readerProgress = doc.id; progress.setAttribute('role','status'); progress.className = 'hint'; progress.textContent = doc.autoRead?.status === 'done' ? 'Đã đọc toàn bộ tài liệu' : doc.autoRead?.error || (doc.autoRead ? 'Đang đọc tài liệu · ' + (doc.autoRead.percentRead || 0) + '%' : '');
   body.append(navigation, progress, content);
-  mountSourceCopyControls(content,{url:originalUrl,image:imageUrl,page:page.number,notify:c.toast});
+  mountSourceCopyControls(content,{
+    url:originalUrl ? originalUrl.split('#')[0] : '',
+    image:imageUrl,
+    page:page.number,
+    notify:c.toast,
+    onPageChange: nextPage => {
+      const sel = $('#dialog #source-page');
+      if (sel && sel.querySelector(`option[value="${nextPage}"]`)) sel.value = String(nextPage);
+      activeSourcePage = nextPage;
+      body.dataset.sourcePage = String(nextPage);
+      const headerPage = content.querySelector(':scope > header > span:first-child');
+      if (headerPage) headerPage.textContent = `Trang ${nextPage}`;
+    }
+  });
   if (generateFoot) body.append(generateFoot);
   if (doc.autoRead && ['queued','processing','paused'].includes(doc.autoRead.status)) {
     const update = () => {
@@ -949,7 +1001,24 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
     }
     body.querySelector('#citation-jump-target')?.scrollIntoView?.({block:'center'});
     return;
-  } const original = d.fileId ? await db.get('file:' + d.fileId) : null; if(openSequence!==sourceOpenSequence||current()!==e)return; const pdfEmbedUrl = d.kind === 'pdf' && original && status?.localPoC ? `${mvpDataUriToBlobUrl(original)}#page=${p.number}` : ''; const image = d.kind === 'pdf' && d.fileId&& !status?.localPoC?`/api/page-image?file=${d.fileId}&page=${p.number}`:d.kind==='image'?original:null;const remotePdfUrl=!pdfEmbedUrl? pdfSourceUrl(d) : ''; const warningsHtml = (d.warnings || []).length ? `<div class="alert">${d.warnings.map(w => esc(w.message)).join('<br>')}</div>` : ''; const isIndexedTextbook = Boolean(d.textbookId && (d.fullBookIndexed || d.sourceType === 'textbook')); const ocrNeedCount = Array.isArray(d.ocrPageNumbers) ? d.ocrPageNumbers.length : 0; const indexedTextPages = Number.isFinite(Number(d.textPages)) ? Number(d.textPages) : Math.max(0, (Number(d.totalPages) || 0) - ocrNeedCount); const pageUnreadable = Boolean(p.needsOCR || !String(p.text || '').trim()); const pageMethod = p.method || d.method; const pageStatusPill = d.sample ? 'Tài liệu mẫu tự soạn' : (isIndexedTextbook && pageUnreadable && ocrNeedCount > 0) ? `PDF scan · ${ocrNeedCount} trang cần OCR AI` : (isIndexedTextbook && Number(d.chunkCount) > 0) ? `Đã lập chỉ mục (${d.chunkCount} đoạn trích)` : pageUnreadable ? 'Chưa đọc được' : pageMethod === 'gemini_document_ocr' ? 'AI đã đọc' : pageMethod === 'manual' ? 'Văn bản đã đối chiếu' : p.method === 'tesseract-local' ? 'Đã rút trích tại máy' : 'Nội dung đọc từ tệp'; const defaultOcrSpec = formatDefaultOcrSpec(d.ocrPageNumbers, 5) || '1-5'; const textbookPanelHtml = isIndexedTextbook ? `<div id="textbook-index-panel" class="small-card" style="margin:10px 0;padding:12px 14px;border:1px solid rgba(96,165,250,.28)"><div class="row space" style="gap:8px;flex-wrap:wrap"><b>Trạng thái lập chỉ mục toàn bộ sách</b><span class="pill">${Number(d.totalPages) || 0} trang · ${indexedTextPages} trang chữ · ${Number(d.chunkCount) || 0} đoạn trích${Number(d.formulaChunkCount) ? ' · ' + Number(d.formulaChunkCount) + ' đoạn công thức' : ''}</span></div>${ocrNeedCount > 0 ? `<p class="hint" style="margin:8px 0">Tệp PDF này có <b>${ocrNeedCount}/${Number(d.totalPages) || ocrNeedCount} trang scan ảnh</b> (không có lớp chữ nhúng sẵn nên ô văn bản đang trống). Nhập khoảng trang cần AI đọc (tối đa 15 trang/lượt, ví dụ <code>${esc(defaultOcrSpec)}</code>) để trích xuất văn bản &amp; công thức LaTeX:</p><div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><input id="textbook-ocr-range" type="text" value="${esc(defaultOcrSpec)}" placeholder="VD: 5-10 hoặc 6, 8, 12" style="width:180px;padding:6px 10px" aria-label="Khoảng trang cần OCR"><button type="button" id="textbook-ocr-run" class="primary tiny-btn">OCR bằng AI</button></div>` : `<p class="hint" style="margin:6px 0 8px">Đã đọc toàn bộ văn bản &amp; công thức của sách vào chỉ mục FTS5. Bạn có thể gõ từ khóa bên dưới để kiểm chứng ngay các đoạn trích đã tách.</p>`}<div class="row" style="gap:8px;flex-wrap:wrap"><input id="textbook-chunk-search-input" type="search" placeholder="Gõ từ khóa để kiểm tra đoạn trích trong sách (để trống = xem mẫu)…" style="flex:1;min-width:220px;padding:6px 10px" aria-label="Tra cứu đoạn trích SGK"><button type="button" id="textbook-chunk-search-btn" class="tiny-btn">Kiểm tra đoạn trích</button></div><div id="textbook-chunk-results" style="margin-top:8px;max-height:260px;overflow:auto">${Number(d.chunkCount) > 0 ? '<p class="hint">Đang tải danh sách đoạn trích đã lập chỉ mục…</p>' : renderTextbookChunkProofCards([])}</div></div>` : ''; const matchedQuote = citationQuote !== null ? String(citationQuote) : q?.source?.docId === d.id && Number(q.source.page || 1) === p.number ? String(q.source.quote || '') : ''; const pageIdx = pages.findIndex(x => x.number === p.number); const prevPage = pageIdx > 0 ? pages[pageIdx - 1].number : null; const nextPage = pageIdx >= 0 && pageIdx + 1 < pages.length ? pages[pageIdx + 1].number : null; c.modal(esc(d.name), `<div class="source-controls source-jump-bar" data-source-active-page="${p.number}"><span class="pill">${pageStatusPill}</span>${pages.length > 1 ? `${prevPage ? btn('source', '← Trang trước', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${prevPage}" data-id="${esc(q?.id || '')}"`) : ''}<select id="source-page" aria-label="Trang / slide">${pages.map(x => `<option value="${x.number}" ${x.number === p.number ? 'selected' : ''}>${d.kind === 'slides' ? 'Slide' : 'Trang'} ${x.number}${pages.length > 1 ? ' / ' + pages.length : ''}</option>`).join('')}</select>${nextPage ? btn('source', 'Trang sau →', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${nextPage}" data-id="${esc(q?.id || '')}"`) : ''}` : ''}${sourceOriginalLinkHTML(d, p.number, status)}${remotePdfUrl ? `<button type="button" class="tiny-btn" data-open-pdf-preview="${esc(d.id)}">Xem PDF gốc</button>` : ''}${btn('remove-doc', 'Gỡ tài liệu', 'danger tiny-btn', `data-doc="${d.id}"`)}${(d.fileId || d.textbookId) && !d.personalLesson ? btn('local-ocr-source', 'Đọc trên máy · theo đợt', 'tiny-btn', `data-doc="${esc(d.id)}"`) : ''}${btn('source-extract', isIndexedTextbook && ocrNeedCount > 0 ? 'OCR bằng AI' : status?.localPoC ? 'Đọc lại tài liệu' : 'Rút trích trang này', '', `data-doc="${d.id}"`)}${!pageUnreadable ? btn('parse-old', 'Tách câu trang này', '', `data-doc="${d.id}"`) : ''}${pages.length > 1 && pages.some(item => item.text?.trim()) ? btn('parse-old-range', 'Chọn khoảng trang để tách câu', '', `data-doc="${d.id}"`) + btn('parse-old-all', 'Tách câu toàn bộ tài liệu', '', `data-doc="${d.id}"`) : ''}${!pageUnreadable ? btn('matrix-from-source', 'Đọc ma trận', '', `data-doc="${d.id}"`) : ''}</div>${warningsHtml}${textbookPanelHtml}${sourcePageNeedsReview(d, p) ? note('Trang này cần đối chiếu bản gốc trước khi dùng làm nguồn.' + (d.notes ? ' ' + esc(d.notes) : '')) : p.needsReview === false ? note('Trang này đã được đối chiếu.') : ''}${matchedQuote ? `<blockquote class="matched-quote"><b>Đoạn căn cứ (${esc(q?.source?.location || 'Trang ' + p.number)}):</b><br>${esc(matchedQuote)}</blockquote>` : ''}${matchedQuote && p.text ? `<div class="source-preview source-page-viewer" data-active-page="${p.number}" style="margin-bottom:10px">${highlightQuoteInPageText(p.text, matchedQuote)}</div>` : ''}<div class="${image || pdfEmbedUrl ? 'scan-layout' : 'source-text-layout'}">${image ? `<div><h3>Bản gốc · trang ${p.number}</h3><img class="source-frame source-page-image" src="${esc(image)}" alt="Bản gốc trang ${p.number}"></div>` : pdfEmbedUrl ? `<div><h3>PDF gốc · Trang ${p.number}</h3><iframe class="source-frame" title="PDF gốc trang ${p.number}" src="${esc(pdfEmbedUrl)}"></iframe></div>` : ''}<div><h3>${d.kind === 'slides' ? 'Văn bản slide' : 'Văn bản chỉnh sửa được'}</h3><form id="source-text-form" data-exam="${esc(e.id)}" data-doc="${esc(d.id)}" data-page="${p.number}" data-version="${d.version || 1}"><textarea name="text" rows="12" aria-label="Nội dung nguồn trang ${p.number}" ${d.personalLesson ? 'readonly' : ''}>${esc(p.text || '')}</textarea>${p.uncertain?.length ? `<div class="uncertain-words">Chỗ cần đối chiếu: ${p.uncertain.slice(0, 40).map(w => `<mark title="Độ tin cậy máy: ${Math.round(w.confidence)}%">${esc(w.text)}</mark>`).join(' ')}</div>` : ''}${note(p.needsOCR ? 'Tài liệu đang được đọc tự động. Bạn có thể đối chiếu bản gốc và lưu nội dung trang này.' : 'Sửa văn bản nguồn sẽ làm các câu đang gắn nguồn này cần rà soát lại. Chỉ vị trí/đoạn trích có thật mới được dùng khi sinh đề.')}${d.personalLesson ? note('Sửa nội dung này trong Học liệu theo bài, mục Kho cá nhân.') : '<button type="submit">Lưu bản đối chiếu</button>'}</form></div></div>${pages.some(item => item.text?.trim()) ? foot(btn('generate-from-source', 'Dùng tài liệu để tạo đề', 'primary', 'data-doc="' + esc(d.id) + '"')) : ''}`); alignSourceComparison(); mountSourceReader(d, p, pdfEmbedUrl || remotePdfUrl, image, matchedQuote); const pdfPreviewBtn = $('#dialog [data-open-pdf-preview]'); if (pdfPreviewBtn) pdfPreviewBtn.onclick = () => openPdfSource(c, d, () => showSource(d.id, p.number, qid === '' ? '' : q?.id), { backLabel: '← Quay lại nguồn' }); if (isIndexedTextbook) { const ocrBtn = $('#dialog #textbook-ocr-run'), ocrInput = $('#dialog #textbook-ocr-range'), searchBtn = $('#dialog #textbook-chunk-search-btn'), searchInput = $('#dialog #textbook-chunk-search-input'), resultsEl = $('#dialog #textbook-chunk-results'); const runChunkSearch = async () => { if (!resultsEl) return; resultsEl.innerHTML = '<p class="hint">Đang tra cứu chỉ mục FTS5…</p>'; try { const res = await api('/api/notebook/textbook/search', { bookId: d.textbookId, query: String(searchInput?.value || '').trim(), chapters: d.selectedChapters || [], limit: 12, excludeFrontMatter: true }); resultsEl.innerHTML = `<p class="hint" style="margin:0 0 6px">Tìm thấy <b>${(res.chunks || []).length}</b> đoạn trích (tổng chỉ mục: <b>${res.chunkCount || 0}</b> đoạn / ${res.totalPages || 0} trang).</p>${renderTextbookChunkProofCards(res.chunks || [])}`; } catch (err) { resultsEl.innerHTML = `<div class="alert" role="alert">${esc(err?.message || 'Chưa tra cứu được chỉ mục sách.')}</div>`; } }; if (ocrBtn) ocrBtn.onclick = () => { try { const nums = parseTextbookPageRange(ocrInput?.value || defaultOcrSpec, d.totalPages || 1000, 15); runTextbookOcr(d.id, nums); } catch (err) { c.toast?.(err.message); } }; if (searchBtn) searchBtn.onclick = () => { runChunkSearch(); }; if (searchInput) searchInput.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); runChunkSearch(); } }; if (Number(d.chunkCount) > 0) runChunkSearch(); } if (matchedQuote && p.text) setTimeout(() => { if (typeof document !== 'undefined') document.getElementById('citation-jump-target')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, 40);
+  }
+  const original = d.fileId ? await db.get('file:' + d.fileId) : null;
+  if (openSequence !== sourceOpenSequence || current() !== e) return;
+  const pdfEmbedUrl = d.kind === 'pdf' && original && status?.localPoC ? `${mvpDataUriToBlobUrl(original, String(d.fileId || d.id))}#page=${p.number}` : '';
+  const image = d.kind === 'pdf' && d.fileId && !status?.localPoC ? `/api/page-image?file=${d.fileId}&page=${p.number}` : d.kind === 'image' ? original : null;
+  const remotePdfUrl = !pdfEmbedUrl ? pdfSourceUrl(d) : '';
+  const isIndexedTextbook = Boolean(d.textbookId && (d.fullBookIndexed || d.sourceType === 'textbook'));
+  const ocrNeedCount = Array.isArray(d.ocrPageNumbers) ? d.ocrPageNumbers.length : 0;
+  const pageUnreadable = Boolean(p.needsOCR || !String(p.text || '').trim());
+  const pageMethod = p.method || d.method;
+  const pageStatusPill = d.sample ? 'Tài liệu mẫu tự soạn' : (isIndexedTextbook && pageUnreadable && ocrNeedCount > 0) ? `PDF scan · ${ocrNeedCount} trang cần OCR AI` : (isIndexedTextbook && Number(d.chunkCount) > 0) ? `Đã lập chỉ mục (${d.chunkCount} đoạn trích)` : pageUnreadable ? 'Chưa đọc được' : pageMethod === 'gemini_document_ocr' ? 'AI đã đọc' : pageMethod === 'manual' ? 'Văn bản đã đối chiếu' : p.method === 'tesseract-local' ? 'Đã rút trích tại máy' : 'Nội dung đọc từ tệp';
+  const matchedQuote = citationQuote !== null ? String(citationQuote) : q?.source?.docId === d.id && Number(q.source.page || 1) === p.number ? String(q.source.quote || '') : '';
+  const pageIdx = pages.findIndex(x => x.number === p.number);
+  const prevPage = pageIdx > 0 ? pages[pageIdx - 1].number : null;
+  const nextPage = pageIdx >= 0 && pageIdx + 1 < pages.length ? pages[pageIdx + 1].number : null;
+  c.modal(esc(d.name), `<div class="source-controls source-jump-bar" data-source-active-page="${p.number}"><span class="pill">${pageStatusPill}</span>${pages.length > 1 ? `${prevPage ? btn('source', '← Trang trước', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${prevPage}" data-id="${esc(q?.id || '')}"`) : ''}<select id="source-page" aria-label="Trang / slide">${pages.map(x => `<option value="${x.number}" ${x.number === p.number ? 'selected' : ''}>${d.kind === 'slides' ? 'Slide' : 'Trang'} ${x.number}${pages.length > 1 ? ' / ' + pages.length : ''}</option>`).join('')}</select>${nextPage ? btn('source', 'Trang sau →', 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${nextPage}" data-id="${esc(q?.id || '')}"`) : ''}` : ''}</div>${pages.some(item => item.text?.trim()) ? foot(btn('generate-from-source', 'Dùng tài liệu để tạo đề', 'primary', 'data-doc="' + esc(d.id) + '"')) : ''}`);
+  mountSourceReader(d, p, pdfEmbedUrl || remotePdfUrl, image, matchedQuote);
+  if (matchedQuote && p.text) setTimeout(() => { if (typeof document !== 'undefined') document.getElementById('citation-jump-target')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, 40);
 }
 async function runOCR(docId) { const d = current().docs.find(d => d.id === docId); if (d?.textbookId && !d?.fileId) { const rangeEl = typeof document !== 'undefined' ? document.querySelector('#dialog #textbook-ocr-range') : null; const spec = rangeEl?.value || formatDefaultOcrSpec(d.ocrPageNumbers, 5) || String(activeSourcePage || 1); const nums = parseTextbookPageRange(spec, d.totalPages || 1000, 15); await runTextbookOcr(docId, nums); return; } if (status?.localPoC) { if (!d?.fileId) throw Error('Chưa có tệp gốc.'); const pages = pagesOf(d); const needOcrPages = d.kind === 'pdf' ? pages.filter(p => p.needsOCR || !String(p.text || '').trim()).map(p => p.number) : []; const pageNumbers = d.kind === 'pdf' ? (needOcrPages.length ? needOcrPages : [activeSourcePage]) : null; showSourceConsent({ examId: current().id, fileId: d.fileId, name: d.name, ext: d.name.split('.').pop().toLowerCase(), docId: d.id, page: activeSourcePage, onlyNeedsOcr: needOcrPages.length > 0, pageNumbers }); return; } if (!d?.fileId) throw Error('Tài liệu này không có ảnh/PDF gốc.'); if (!['image', 'pdf'].includes(d.kind)) throw Error('Tệp này đã đọc văn bản trực tiếp; không cần nhận dạng ảnh.'); await db.get('file:' + d.fileId); const page = activeSourcePage; ocrAbortController?.abort(); ocrAbortController = new AbortController(); const signal = ocrAbortController.signal; c.modal('Rút trích đề thi', `<div class="busy"><span class="spinner"></span>Đang nhận dạng tiếng Việt và tiếng Anh tại máy…<p>Đối chiếu công thức, ký hiệu và các từ bị đánh dấu sau khi xong.</p></div>${foot(btn('cancel-ocr', 'Hủy nhận dạng', 'danger'))}`); try { const result = await api('/api/ocr', { fileId: d.fileId, name: d.name, page }, signal); const hasText = Boolean(String(result?.text || '').trim()); c.change('Rút trích trang ' + page + ' của ' + d.name, e => { d.pages ??= [{ number: 1, text: '' }]; const p = d.pages.find(p => p.number === page); Object.assign(p, { ...result, needsOCR: !hasText }); d.text = d.pages.map(p => p.text).join('\n\n'); e.questions.filter(q => q.source?.docId === d.id).forEach(q => { touch(q); check(e, q); }); }); await showSource(d.id, page); } catch (error) { if (error?.name === 'AbortError') { c.toast('Đã hủy quá trình nhận dạng OCR.'); return; } c.modal('Chưa rút trích được tài liệu', `<div class="alert" role="alert">${esc(error?.message || 'Không thể nhận dạng trang này lúc này.')}</div><p class="hint">Thầy cô có thể quay lại tài liệu để nhập tay phần nội dung đã đối chiếu hoặc thử nhận dạng lại.</p>${foot(btn('open-source', 'Quay lại tài liệu', '', `data-doc="${esc(d.id)}"`) + btn('source-extract', 'Thử lại', 'primary', `data-doc="${esc(d.id)}"`))}`); c.toast?.(error?.message || 'Chưa rút trích được tài liệu.'); } finally { ocrAbortController = null; } }
 function showExtract() { const docs = current().docs.filter(d => ['image', 'pdf'].includes(d.kind)); c.modal('Rút trích đề thi', `${note('Nhận dạng tại máy bằng dữ liệu tiếng Việt/Anh. Văn bản và vị trí chưa chắc được giữ để thầy cô đối chiếu; ký hiệu Toán cần kiểm tra lại.')}<div class="small-card">${docs.length ? docs.map(d => `<div class="row space"><span>${esc(d.name)}</span>${btn('open-source', 'Mở & rút trích', '', `data-doc="${d.id}"`)}</div>`).join('') : note('Chưa có ảnh hoặc PDF trong đề này.')}</div>${foot(btn('import-doc', 'Thêm ảnh / PDF gốc', 'primary'))}`); }
@@ -2163,9 +2232,12 @@ export async function handleMVPSubmit(f) {
           let p = targetDoc.pages.find(item => Number(item.number) === number);
           if (!p) { p = { number, text: '' }; targetDoc.pages.push(p); }
           const changed = String(p.text ?? '') !== text;
-          Object.assign(p, { text, method: 'manual', needsOCR: false, needsReview: false });
+          Object.assign(p, { text, method: 'manual', needsOCR: false, needsReview: false, teacherReviewed: true });
           delete p.uncertain;
           targetDoc.needsReview = targetDoc.pages.some(item => sourcePageNeedsReview(targetDoc, item));
+          if (text.trim() && targetDoc.autoRead?.status === 'failed') {
+            targetDoc.autoRead = { status: 'done', percentRead: 100 };
+          }
           if (changed) {
             delete p.optionMarks;
             targetDoc.version = (Number(targetDoc.version) || 1) + 1;
@@ -2173,6 +2245,7 @@ export async function handleMVPSubmit(f) {
             targetExam.questions.filter(q => q.source?.docId === targetDoc.id).forEach(q => { touch(q); check(targetExam, q); });
           }
         });
+        mountNotebookPanel(c);
         await c.persist?.();
       }
       await showSource(f.dataset.doc, number);
@@ -2187,6 +2260,7 @@ export async function handleMVPSubmit(f) {
   }
 }
 if (typeof document !== 'undefined') {
+  document.addEventListener('mach:dialog-closed', () => { revokeMvpSourceBlob(); });
   document.addEventListener('focusin', event => { const tForm = event.target.closest?.('#table-form'); const wrap = event.target.closest?.('td[data-tcell-wrap]'); if (tForm && wrap) { tForm.dataset.activeCell = wrap.dataset.tcellWrap || '0:0'; tForm.querySelectorAll('td[data-tcell-wrap]').forEach(td => td.classList.toggle('is-active', td === wrap)); } });
   document.addEventListener('input', event => { if (event.target.id === 'formula-input') previewFormula(); if (event.target.id === 'ri-rotate-num') { const prev = $('#ri-modal-preview'); if (prev) prev.style.transform = `rotate(${((Math.round(Number(event.target.value) || 0) % 360) + 360) % 360}deg)`; } const tForm = event.target.closest?.('#table-form'); if (tForm) { if (event.target.matches?.('[data-tcell]')) syncVisualTableTextArea(tForm); else if (event.target.matches?.('[data-tcell-caption]') && prepared?.type === 'table') { const wrap = event.target.closest('td[data-tcell-wrap]'); const inp = wrap?.querySelector('input[data-tcell]'); const obj = inp ? prepared.cellTokens?.get(String(inp.value ?? '').trim()) : null; if (obj && obj.data) { obj.caption = String(event.target.value ?? '').trim(); const thumb = wrap.querySelector('.visual-table-cell-thumb'); if (thumb) thumb.alt = obj.caption || 'Ảnh trong ô bảng'; } } else if (event.target.name === 'text') tForm.dataset.tableMode = 'text'; } });
   document.addEventListener('change', event => { const n = event.target, form = n.closest?.('#connections-form'); if (form && n.name === 'fixed-time-preset') { const secs = { fast: 120, standard: 300, deep: 1200, extended: 3600 }[n.value] || 300; const tInput = form.elements.namedItem('fixed-timeout-seconds'); if (tInput) tInput.value = String(secs); form.querySelectorAll('.time-preset-card').forEach(card => card.classList.toggle('is-active', card.contains(n))); } refreshPocConnections(form); Promise.resolve().then(async () => { if (n.id === 'mvp-file' && n.files[0]) { const pickedFile = n.files[0]; n.value = ''; await importFile(pickedFile); } if (n.id === 'source-page') await showSource(activeSourceDoc, Number(n.value)); if (n.id === 'paragraph-style') { format(/^h[1-6]$/.test(n.value) ? 'heading' : 'normal', Number(n.value.slice(1)) || 2); } if (n.id === 'text-color' || n.id === 'highlight-color') { n.parentElement?.style.setProperty('--selected-color', n.value); format(n.id === 'text-color' ? 'foreColor' : 'hiliteColor', n.value); } if (n.id === 'doc-line-spacing') { const lineHeight = Number(n.value); c.change('Đổi giãn dòng', e => e.layout = { ...e.layout, lineHeight }); } if (n.id === 'zoom') { zoom = Number(n.value); $('.paper').style.zoom = zoom / 100; } if (['doc-font', 'doc-fontsize'].includes(n.id)) { const font = $('#doc-font').value, fontSize = Number($('#doc-fontsize').value); if (fontSize < 10 || fontSize > 22) throw Error('Cỡ chữ từ 10 đến 22.'); c.change('Đổi phông chữ trang đề', e => e.layout = { ...e.layout, font, fontSize }); } }).catch(error => c?.toast(formatTeacherError(error))); });

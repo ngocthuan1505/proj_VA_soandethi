@@ -269,7 +269,21 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         if not current:
             raise HTTPException(401, "Đăng nhập trước khi mở kho đề.")
         info = account_info(current)
-        info["csrfToken"] = request.cookies.get(CSRF_COOKIE) or ""
+        cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
+        csrf_token = rbac_store.ensure_session_csrf(request.cookies.get(COOKIE), cookie_csrf)
+        info["csrfToken"] = csrf_token
+        if csrf_token and csrf_token != cookie_csrf:
+            response = JSONResponse(info)
+            response.set_cookie(
+                CSRF_COOKIE,
+                csrf_token,
+                httponly=False,
+                samesite="strict",
+                secure=os.environ.get("MACH_TEAM_HTTPS", "0") == "1",
+                max_age=SESSION_SECONDS,
+                path="/",
+            )
+            return response
         return info
 
     def signed_in(result):

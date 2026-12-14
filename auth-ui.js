@@ -59,7 +59,7 @@ function formatEpoch(ts) {
 async function authApi(path, { method = 'GET', body = undefined, csrfToken = '' } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const token = csrfToken || readCsrfCookie();
+  const token = readCsrfCookie() || csrfToken;
   if (method !== 'GET' && method !== 'HEAD' && token) {
     headers['X-CSRF-Token'] = token;
   }
@@ -191,6 +191,7 @@ function openAccountConsoleModal(ctx, { accountInfo, onAuthChange } = {}) {
     try {
       const res = await authApi('/api/account/profile');
       if (res.user) currentUser = res.user;
+      if (res.csrfToken) csrfToken = res.csrfToken;
     } catch {}
     panel.innerHTML = `
       <div class="auth-card">
