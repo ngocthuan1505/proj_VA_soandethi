@@ -164,6 +164,7 @@ from mach_backend.textbook_library import (
     resolve_textbook_entry,
 )
 from mach_backend.tnmaker_export import export_tnmaker_pack
+from mach_backend.variant_ai import install_variant_ai
 from mach_backend.web_sources import DEFAULT_SEARCH, read_web, search_web
 from mach_backend.workshop_seed import (
     WORKSHOP_SEEDED_KEY,
@@ -1301,6 +1302,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             router_factory=_build_fixed_router_call,
         )
         install_solution_generation(app, store, provider, agent_call, directory, chat_lock)
+        install_variant_ai(app, store, provider, agent_call, directory, chat_lock)
         install_workspace_check(app, store, provider, agent_call, directory, owner_id=owner_id)
 
     _VISION_MODEL_RE = re.compile(r"(vl|vision|gemma3|llava|minicpm)", re.IGNORECASE)
