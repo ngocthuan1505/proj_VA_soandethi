@@ -1071,16 +1071,9 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
             <p class="home-hero-lead">Bắt đầu với đề trống, tài liệu sẵn có hoặc mô tả đề để trợ lý soạn bản nháp.</p>
             <div class="home-cta-row">
               <button type="button" class="primary" data-action="new">Tạo đề mới</button>
-              <button type="button" data-action="home-school-resources">Tài liệu trường học</button>
-              <button type="button" data-action="home-go-extract">Nhập ảnh hoặc PDF</button>
+              <button type="button" data-action="home-new-matrix">Tạo ma trận mới</button>
             </div>
-            <details><summary>Công cụ khác</summary>
-            <div class="home-tools-strip" aria-label="Lối tắt công cụ">
-              <button type="button" data-action="open-gdpt-presets">Ma trận CV 7991 / THPT 2025</button>
-              <button type="button" data-action="home-go-lessons">SGK Kết nối tri thức</button>
-              <button type="button" data-action="question-bank">Ngân hàng câu hỏi</button>
-              <button type="button" data-action="open-new-campaign">Chiến dịch nhiều đề</button>
-            </div></details>
+
           </div>
 
           <div class="home-prompt-card" data-home-demo aria-label="Minh họa nhập yêu cầu và soạn đề">
@@ -1506,6 +1499,7 @@ async function patchReminderAction(rid, payload, successMessage, ctx) {
 }
 
 export async function handleHomeAction(action, node, ctx) {
+  if (action === 'home-new-matrix') { ctx.setViewMode('teaching-tools'); await ctx.act('teaching-matrix-new'); return true; }
   if (action === 'open-proactive-center') {
     await openProactiveCenterModal(ctx);
     return true;

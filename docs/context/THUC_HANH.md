@@ -1,3 +1,18 @@
+## 14/12/2026 — Cuộn Ngân hàng câu hỏi
+- Chỉ modal-body cuộn; bỏ giới hạn 52dvh/overflow danh sách.
+- Tải thêm chuyển tới câu mới đầu tiên; bỏ phản hồi của cửa sổ đã đóng/thay thế.
+- Kiểm thử trình duyệt dữ liệu giả: tải từ 50 lên 60 câu, ẩn tải thêm khi hết, vùng cuộn duy nhất đạt. Chưa kiểm tra toàn suite; chưa push.
+
+## 14/12/2026 — Menu Kho đề trên màn hình nhỏ
+- Menu dùng popover manual ở top layer, tránh bị vùng cuộn navigation cắt; vị trí bám nút và giới hạn viewport.
+- Dùng lại vòng relayout, không thêm window listener hay observer theo mỗi lần render.
+- Kiểm tra menu hiển thị/bấm được tại 390, 760, 1000px; kiểm thử chuyển trang kho đề đạt. Chưa push.
+
+## 14/12/2026 — Ẩn menu công cụ khi đủ chỗ
+- Bỏ nút insert cũ trên toolbar sau khi tạo đủ icon; dùng duy nhất Priority+ cho công cụ không vừa.
+- Kiểm thử trình duyệt đạt: rộng 3200px ẩn menu; hẹp 1100px hiện menu có nội dung; mở rộng lại tự ẩn.
+- Không push.
+
 ## 14/12/2026 — Kho đề thành trang riêng
 - Đề của tôi và Đề cộng đồng dùng tuyến #library / #community-exams, giữ thanh điều hướng; không mở dialog.
 - Dùng lại thẻ, danh sách, bộ lọc và menu; chỉnh điều kiện tìm kiếm/làm mới để hỗ trợ trang.
