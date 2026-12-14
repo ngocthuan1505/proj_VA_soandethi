@@ -244,7 +244,7 @@
 }
 
 /* ===== Bot Hỏi AI (08/12): nút tròn nổi góc phải dưới, nhún nhẹ khi rảnh, nảy + gợn sóng khi bấm.
- * Khi mở trợ lý, bot trượt sang trái khung trợ lý và đổi thành dấu × để đóng. ===== */
+ * Khi mở trợ lý thì bot ẩn đi. ===== */
 header.top .ai-button .ai-bot { display: none; }
 @media (min-width: 1101px) {
   html.ui-sua header.top .header-actions .ai-button {
@@ -330,15 +330,8 @@ header.top .ai-button .ai-bot { display: none; }
   html.ui-sua header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
   html.ui-sua header.top .ai-button.is-tapped::after { animation: ai-bot-ripple .6s ease-out; }
   html.ui-sua header.top .ai-button.is-tapped .ai-bot { animation: ai-bot-wiggle .55s ease-in-out; }
-  /* Đang mở trợ lý: trượt sang trái khung trợ lý, mặt bot đổi thành × */
-  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .header-actions .ai-button {
-    right: calc(var(--assistant-live-w, var(--assistant-w)) + 18px);
-    animation: none;
-  }
-  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button.is-tapped { animation: ai-bot-tap .55s var(--ease-out); }
-  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button :is(.ai-bot-eyes, .ai-bot-shine, .ai-bot-cheeks, .ai-bot-mouth) { opacity: 0; }
-  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-bot-close { opacity: 1; }
-  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .ai-button .ai-button-label { visibility: hidden; }
+  /* Đang mở trợ lý thì ẩn bot (đóng bằng nút × trên khung); tắt khung là bot hiện lại. */
+  html.ui-sua:has(.workspace:not(.chat-hidden)) header.top .header-actions .ai-button { display: none; }
   /* Ghi chú nổi chừa chỗ cho bot */
   html.ui-sua .workspace .notebook-note { right: 96px; }
 }

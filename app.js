@@ -931,6 +931,8 @@ function render() {
   if (viewMode !== 'library' && viewMode !== 'community-exams') libraryReturnMode = viewMode;
   ensureFinalEditorStyles(); const e = ensureBlocks(exam()); if (!['outline', 'templates'].includes(tab)) tab = 'outline'; if (!e.questions.some(q => q.id === selected)) { selected = e.questions[0]?.id || null; selection = null; }
   const prevWorkspace = document.querySelector('.workspace');
+  // Mỗi lần vào trang soạn đề: ẩn cột cấu trúc; màn rộng thì mở sẵn trợ lý (màn hẹp không tự phủ lên đề).
+  if (viewMode === 'workspace' && !prevWorkspace?.dataset?.examId) { outlineCollapsed = true; sidebarOpen = false; assistantOpen ||= innerWidth > 1100; }
   const sameWorkspaceExam = viewMode === 'workspace' && prevWorkspace?.dataset?.examId === e.id;
   const prevPaperScroll = sameWorkspaceExam ? ($('.paper-scroll')?.scrollTop || 0) : 0;
   const prevAnchor = sameWorkspaceExam ? capturePaperScrollAnchor($('.paper-scroll')) : null;
@@ -1931,12 +1933,12 @@ async function handleAction(a, n) {
       state.exams.push(fresh); state.current = fresh.id; selected = null; selection = null; teacher = false; pending = null;
       tab = 'outline'; alignmentCollapsed = true; alignmentForcedOpen = false;
       viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-      assistantOpen = false; outlineCollapsed = true; sidebarOpen = false;
-      persist().catch(() => { }); render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
+      assistantOpen = innerWidth > 1100; outlineCollapsed = true; sidebarOpen = false;
+      persist().catch(() => { }); render(); $('.workspace')?.classList.remove('focus-mode', 'mobile-ai-view'); $('aside.assistant')?.classList.toggle('open', assistantOpen); return;
     }
     viewMode = 'workspace'; activeRailNav = 'design-workspace'; syncHomeUrl('workspace');
-    assistantOpen = false; outlineCollapsed = true; sidebarOpen = false;
-    render(); $('.workspace')?.classList.remove('focus-mode', 'outline-collapsed', 'mobile-ai-view'); $('aside.assistant')?.classList.remove('open'); return;
+    assistantOpen = innerWidth > 1100; outlineCollapsed = true; sidebarOpen = false;
+    render(); $('.workspace')?.classList.remove('focus-mode', 'mobile-ai-view'); $('aside.assistant')?.classList.toggle('open', assistantOpen); return;
   }
   if (a === 'menu') { if (n.dataset.menu === 'insert') await handleStudioAction(a, n); else await handleMVPAction(a, n); return; }
   if (await handleHomeAction(a, n, mvpContext)) return;
