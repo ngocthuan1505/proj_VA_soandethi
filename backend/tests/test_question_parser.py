@@ -174,3 +174,24 @@ def test_parse_questions_supports_unaccented_cau_and_bai():
     assert len(result["questions"][0]["options"]) == 4
     assert result["questions"][1]["type"] == "essay"
     assert result["questions"][1]["points"] == 2.0
+
+
+def test_numbered_university_essay_tasks_are_not_missing_mcq_options():
+    text = (
+        "Câu 1. (1đ) Lập phép xấp xỉ tuyến tính cho hàm số đã cho.\n"
+        "Câu 2 (1,5 điểm). Cho hàm số $f(x,y)=x^4+2y^2-(x+y)^2$.\n"
+        "a) (0,5đ) Tìm điểm dừng.\nb) (1đ) Khảo sát cực trị.\n"
+        "Câu 3. (1,5đ) Cho hàm số với miền $D=\\frac{1}{2$.\n"
+        "Câu 4. Hãy thực hiện các câu sau.\na) Tính tích phân.\nb) Dùng định lý Green."
+    )
+    result = parse_questions_with_diagnostics(text)
+    assert len(result["questions"]) == 4
+    assert all(q["type"] == "essay" and q["options"] == [] for q in result["questions"])
+    assert not any(issue["code"] == "missing_options" for issue in result["issues"])
+    assert any(issue["code"] == "unbalanced_math" for issue in result["issues"])
+
+
+def test_incomplete_mcq_with_calculation_verb_still_needs_review():
+    result = parse_questions_with_diagnostics("Câu 1. (1 điểm) Tính $1+1$.\nA. 2")
+    assert result["questions"][0]["type"] == "mcq"
+    assert result["questions"][0]["incomplete"] is True

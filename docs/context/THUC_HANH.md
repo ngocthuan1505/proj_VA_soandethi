@@ -1,3 +1,35 @@
+## 14/12/2026 — Tự gắn nguồn câu AI và nhận diện tự luận khi tách câu
+- Luồng nhận đề xuất chat trước đây bỏ evidence/solutionSteps; đã giữ lại và chuẩn hóa nguồn chính từ evidence đúng doc/page/version và quote tồn tại. Luồng áp dụng câu sinh cũ cũng dùng generated-source.js.
+- Khi thiếu evidence, chỉ dò nguyên văn thân câu dài >=24 ký tự trong trang thuộc nguồn đã tick; quote là đúng khoảng văn bản khớp, không lấy cả file/trang. Không gắn ngẫu nhiên nếu không có căn cứ; không hồi tố câu cũ.
+- 3 unit test nguồn, 2 test citation và tích hợp xác nhận chat/lưu nguồn/evidence/steps đạt. Tích hợp gọi sự kiện DOM của panel chat, không đánh giá bố cục panel AI.
+- Parser: nhãn Câu có điểm >=1 và yêu cầu Lập/Tính/Tìm/Giải/Cho/Khảo sát… không có dấu phương án được nhận tự luận; Hãy thực hiện/chứng minh/giải thích cũng được nhận. MCQ thiếu phương án vẫn cảnh báo. Preview thêm nhãn Tự luận.
+- 7 test parser và ruff đạt; giữ cảnh báo LaTeX/OCR sai, không tự sửa giá trị/công thức. Chưa đối chiếu PDF thật hay gọi AI thật; chưa chạy toàn suite, chưa push.
+
+## 14/12/2026 — Xem nguồn OCR không dựng lại PDF
+- Tick nguồn cập nhật assistantSources; selectedSourceSnapshot lấy các nguồn readable đã chọn cho trợ lý, không tự chạy sinh đề. Bỏ nút generate-from-source trong hai biến thể cửa sổ xem nguồn.
+- Đổi trang cùng tài liệu cập nhật transcript, số trang và điều hướng tại chỗ; giữ nguyên iframe/img gốc, src và canvas copy. SGK vẫn lấy trang backend trước khi cập nhật; citation vẫn mở đúng trang/quote.
+- Căn nút Chọn vùng hình bằng hàng công cụ padding 12/20px, cao tối thiểu 34px. Vùng chọn hình có điều hướng trang riêng; OCR không điều khiển lại PDF gốc.
+- 3 test: chuyển OCR 1↔2 giữ DOM/src PDF/crop, citation nguồn thứ hai và race SGK đạt. Cú pháp mvp.js/diff whitespace đạt. Chưa thử lại PDF thật của người dùng, chưa chạy toàn suite, chưa push.
+
+## 14/12/2026 — Tách độ sâu lời giải và trình bày bản ngắn
+- SOLUTION_GUIDANCE dùng chung các luồng AI: bản ngắn 1–2 câu mỗi ý với công thức quyết định/kết luận; bản chi tiết đầy đủ phương pháp, điều kiện, thay số, biến đổi trung gian, kiểm tra; thường 5–10 bước cho bài phức tạp, không ép số bước bài đơn giản.
+- Validator chặn thêm bản chi tiết chỉ đảo thứ tự câu đã nằm trong tóm tắt. Giữ giới hạn 2–12 bước và luồng giáo viên duyệt.
+- compactSummary ở formatted-content.js chỉ áp dụng bản ngắn nhóm Toán/Lý/Hóa/Sinh/Tin/KHTN; tách đoạn và thay suy ra/do đó bằng ⇒ chỉ giữa hai công thức đã token hóa. Không thay dữ liệu gốc, LaTeX, mã hoặc câu văn môn xã hội; Văn/Sử/Địa giữ diễn giải đầy đủ.
+- 2 test định dạng frontend và 28 test contract/generation backend đạt; ruff đạt. Không gọi AI thật hoặc gửi tài liệu ra dịch vụ; chưa xác minh chất lượng nhà cung cấp thật, chưa chạy toàn suite. Prompt chỉ tác động lượt sinh mới/sinh lại. Chưa push.
+
+## 14/12/2026 — Nâng cấp đồ thị mặt 3D mượt Blinn-Phong & xoay 3D trực tiếp bằng chuột/cảm ứng (`codex/tich-hop-notebooklm-main` trên nền `29ce644`)
+- **Nâng cấp render 3D mượt ([function-graph.js](../../function-graph.js), [geometry.js](../../geometry.js)):**
+  - Nâng độ phân giải mặt 3D lên `48×48` khi dừng/xuất (`26×26` khi đang kéo xoay để giữ mượt ~60fps), dùng bảng màu 7 điểm liên tục kết hợp đổ bóng **Blinn-Phong hai mặt** theo pháp tuyến bề mặt thực chưa bị kẹp (bỏ lưới ô đen dày cũ, thay bằng đường đồng lưới thưa tôn trọng che khuất chiều sâu).
+  - Bổ sung cắt biên đa giác chính xác theo `[zMin, zMax]` (`clipPolyByZ`, Sutherland–Hodgman 3D) để mép cắt cong mịn thay vì mái phẳng bậc thang răng cưa.
+  - Tự động đóng khung 8 đỉnh hộp tọa độ, chọn cạnh trục `x`/`y`/`z` linh hoạt theo góc xoay và vẽ nổi nhãn trục kèm viền trắng chống chìm/chồng chữ ở mọi góc `360°`.
+- **Xoay 3D tự do trực tiếp ([studio.js](../../studio.js), [assets/layout.css](../../assets/layout.css)):**
+  - Gỡ bỏ 2 thanh trượt range `Xoay ngang` / `Góc nghiêng` cũ; cho phép người dùng **kéo chuột/chạm trực tiếp tự do 360° mọi hướng** trên khung đồ thị (`#figure-preview.is-orbit-3d`, `setPointerCapture`, gộp khung bằng `requestAnimationFrame`, gỡ hoàn toàn giới hạn `5°..85°` để xoay cả ngang `±180°` lẫn dọc `±180°` nhìn từ mặt dưới/lộn ngược tự nhiên, nhấp đúp đặt lại `36°/26°`).
+  - Bổ sung HUD nổi gọn ở góc khung (`pointer-events: none` phần chữ để không cản kéo xoay, chỉ giữ tương tác cho nút `Đặt lại`), 3 nút góc nhanh 1 hàng (`Mặc định`, `Từ trên`, `Ngang`) và 2 ô số độ `[-180..180]`.
+- **Bằng chứng kiểm thử:**
+  - `node --check` trên `function-graph.js`, `geometry.js`, `studio.js` + `git diff --check` đạt `0` lỗi.
+  - `node --test tests/function-graph.test.mjs tests/studio.test.mjs tests/workbench.test.mjs`: **48/48 đạt**; chạy lại `tests/function-graph.test.mjs` (**4/4 đạt**) kèm kiểm thử kéo vượt xuống góc âm (`pitch < 0°`, nhìn từ dưới lên), nhấp đúp đặt lại góc, chọn góc nhanh `Từ trên` và xuất DOCX.
+  - Đã chụp ảnh trực tiếp trên trình duyệt cho `z = x^4 + 8y^2 - 4(x + y)^2` ở góc mặc định `36°/26°`, góc xoay mạnh `-154°/63°` và góc nhìn từ dưới lên `40°/-35°`: mặt cong mịn, đáy bán trong suốt, nhãn trục `x/y/z` rõ nét không đè chữ. Chờ xác nhận push bản gỡ chặn góc dọc.
+
 ## 14/12/2026 — Tự cân lại tỉ lệ điểm toàn đề về 10 khi thêm/bớt câu hỏi (`codex/tich-hop-notebooklm-main` trên nền `b9e83c9`)
 - **Nguyên nhân:** Khi đề đang đạt chuẩn tổng 10 điểm (ví dụ 4 câu × 2,5 điểm), mọi luồng thêm câu (`+ Thêm câu hỏi`, `+ Thêm câu theo dạng`, `Nhân bản`, `Thêm bài tự luận`, xác nhận `propose_questions` từ Trợ lý AI chat, `Đưa câu AI vào đề`) hoặc xóa câu (`confirm-delete-question`) chỉ push/filter `exam.questions` mà không tính lại `points`, khiến đề vọt lên 12,5 điểm hoặc tụt xuống 7,5 điểm.
 - **Triển khai ([core.js](../../core.js), [app.js](../../app.js), [studio.js](../../studio.js), [workbench.js](../../workbench.js), [mvp.js](../../mvp.js), [reference.js](../../reference.js), [local_workspace.py](../../backend/src/mach_backend/local_workspace.py)):**

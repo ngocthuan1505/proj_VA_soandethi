@@ -29,8 +29,25 @@ from mach_backend.ai_contract import (
 
 MAX_MATRIX_QUESTIONS = 60
 SOLUTION_GUIDANCE = (
-    " Trả hai mức lời giải khác nhau: explanation tóm tắt ý chính và kết quả trong 1–2 câu; "
-    "solutionSteps là 3–6 bước hướng dẫn học sinh (bài đơn giản ít nhất 2, tối đa 12). "
+    " Trả hai mức lời giải khác nhau: explanation chỉ nêu phương pháp, công thức quyết định "
+    "và kết quả, 1–2 câu mỗi ý; không chép toàn bộ phép tính từ solutionSteps. "
+    "Nếu có a/b/c/d, mỗi ý thành đoạn riêng; tách kết luận khỏi công thức bằng dòng trống. "
+    "Trong chuỗi công thức toán dùng \u21d2 (LaTeX \\Rightarrow) thay cụm suy ra; "
+    "Áp dụng cách trình bày công thức/ký hiệu cho Toán, Vật lí, Hóa học, Sinh học, "
+    "Tin học và Khoa học tự nhiên khi phù hợp nội dung. Văn, Sử, Địa và môn xã hội/"
+    "ngôn ngữ giữ câu văn đầy đủ, chỉ chia đoạn; không thay lập luận bằng mũi tên. "
+    "solutionSteps là bản hướng dẫn đầy đủ để học sinh tự làm lại, không phải tóm tắt dài hơn. "
+    "Bài nhiều phép biến đổi thường cần 5–10 bước; bài đơn giản dùng ít bước hơn, "
+    "ít nhất 2, tối đa 12; không thêm bước rỗng để đủ số lượng. "
+    "Mỗi bước có tiêu đề ngắn rồi giải thích bằng các câu hoàn chỉnh và phép tính cụ thể. "
+    "Nêu rõ vì sao chọn phương pháp, điều kiện áp dụng định lý/công thức, "
+    "thay từng dữ kiện vào công thức trước khi tính; viết các biến đổi trung gian "
+    "và lý do chuyển từ dòng trước sang dòng sau, không bỏ qua phép biến đổi quyết định. "
+    "Khi có nhiều ý, giải đủ từng ý; với trắc nghiệm, tìm kết quả rồi đối chiếu phương án, "
+    "phân tích phương án sai khi cần để phân biệt; không chỉ viết Chọn A/B/C/D. "
+    "Kiểm tra điều kiện nghiệm, dấu, đơn vị hoặc thay ngược khi phù hợp và nêu kết quả kiểm tra. "
+    "Bài đọc hiểu/ngôn ngữ phải chỉ ra câu hoặc chi tiết làm căn cứ, giải thích liên hệ "
+    "giữa căn cứ và kết luận; không bịa trích dẫn. Mức độ giải thích phù hợp lớp học. "
     "Mỗi bước nêu việc làm, công thức/kiến thức áp dụng, lý do và kết quả trung gian cụ thể. "
     "Bắt đầu bằng xác định dữ kiện, điều kiện hoặc phương pháp; tiếp theo trình bày phép "
     "biến đổi/lập luận không nhảy bước; cuối cùng đối chiếu điều kiện và kết luận. "
@@ -62,7 +79,7 @@ def validate_solution_content(explanation: str, steps: Sequence[str] | None) -> 
     if any(not key for key in keys) or len(set(keys)) != len(keys):
         raise AIError("invalid_result", "Các bước lời giải phải có nội dung riêng, không lặp lại.")
     summary = solution_content_key(explanation)
-    if summary == solution_content_key("\n".join(steps)):
+    if summary == solution_content_key("\n".join(steps)) or all(key in summary for key in keys):
         raise AIError(
             "invalid_result",
             "Giải thích đáp án đang trùng lời giải chi tiết. Cần tóm tắt căn cứ chọn đáp án "

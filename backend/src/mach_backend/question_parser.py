@@ -566,6 +566,19 @@ def _parse_single_text(
             is_truefalse = "".join(match[1] for match in statements) == "abcd"
             if is_truefalse:
                 option_matches = statements
+        # Đề đại học thường dùng nhãn "Câu" cho bài tự luận. Chỉ nhận khi
+        # không có dấu phương án và có yêu cầu giải cụ thể, tránh che MCQ bị mất đáp án.
+        if not essay and not option_matches and not is_truefalse:
+            open_task = re.search(
+                r"^(?:Lập|Tính|Tìm|Giải|Chứng minh|Khảo sát|Cho\b|Hãy\b)", body, re.IGNORECASE
+            )
+            essay = bool(
+                open_task
+                and (
+                    (points is not None and points >= 1)
+                    or re.match(r"^Hãy\s+(?:thực hiện|chứng minh|giải thích)", body, re.IGNORECASE)
+                )
+            )
         item: dict[str, Any]
         if not (is_mcq or is_truefalse):
             stem = body

@@ -2,7 +2,7 @@ import { esc } from './core.js';
 import { canonicalMathLatex } from './math-notation.js';
 import katex from './assets/katex/katex.mjs';
 
-export function renderMarkdownKatexHTML(raw, { explanationParagraphs = false } = {}) {
+export function renderMarkdownKatexHTML(raw, { explanationParagraphs = false, compactSummary = false } = {}) {
   const src = String(raw ?? '').replace(/\u0000/g, '');
   if (!src.trim()) return '';
   const codeBlocks = [], inlineCodes = [], mathTokens = [];
@@ -43,6 +43,14 @@ export function renderMarkdownKatexHTML(raw, { explanationParagraphs = false } =
   if (explanationParagraphs) {
     // Chỉ ngắt ở câu văn ngoài công thức/mã; không cắt số thập phân hay LaTeX.
     withTokens = withTokens.replace(/([.!?])[ \t]+(?=(?:Suy ra|Tính|Tại|Vậy|Do đó|Kết luận|Như vậy|Ta có)(?:\s|$))/gu, '$1\n\n');
+  }
+  if (compactSummary) {
+    // Chỉ đổi quan hệ suy ra giữa hai công thức đã bảo vệ, không sửa LaTeX/dữ liệu.
+    withTokens = withTokens
+      .replace(/(\u0000KMATH_\d+\u0000)[,;]?[ \t]+(?:suy ra|Suy ra|do đó|Do đó)[ \t]+(?=\u0000KMATH_\d+\u0000)/gu, '$1 ⇒ ')
+      .replace(/([.!?])[ \t]+(?=(?:Với|Thay|Vì|So sánh|Trong|Áp dụng|Trên|Ở)(?:\s|$))/gu, '$1\n\n')
+      .replace(/\n(?=[a-d][).][ \t])/gu, '\n\n')
+      .replace(/;[ \t]+(?=(?:Với|Thay|Tại|Khi)(?:\s|$))/gu, ';\n\n');
   }
   const escaped = esc(withTokens);
   const renderInline = line => line
