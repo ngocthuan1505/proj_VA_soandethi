@@ -185,7 +185,31 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     assert.match(await form.locator('#figure-preview').innerHTML(), /graph-3d-mesh/);
     assert.equal((await form.locator('#figure-error').innerText()).trim(), '');
 
-    // Đổi góc xoay ngang + độ rộng -> lưu vào Câu 1
+    // Kéo chuột trực tiếp trên đồ thị 3D để xoay tự do (thay thế thanh trượt)
+    const previewBox = await form.locator('#figure-preview.is-orbit-3d').boundingBox();
+    assert.ok(previewBox && previewBox.width > 100, 'Khung xem trước 3D phải bật chế độ kéo xoay trực tiếp');
+    assert.equal(await form.locator('input[type="range"][data-graph-field="yaw"]').count(), 0, 'Không còn dùng thanh trượt range cũ');
+    const startCx = previewBox.x + previewBox.width * 0.5;
+    const startCy = previewBox.y + previewBox.height * 0.45;
+    await page.mouse.move(startCx, startCy);
+    await page.mouse.down();
+    await page.mouse.move(startCx + 64, startCy + 36, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    const draggedYaw = Number(await form.locator('input[data-graph-field="yaw"]').inputValue());
+    const draggedPitch = Number(await form.locator('input[data-graph-field="pitch"]').inputValue());
+    assert.ok(draggedYaw > 50, `Kéo chuột sang phải phải tăng góc xoay (yaw=${draggedYaw})`);
+    assert.ok(draggedPitch > 32, `Kéo chuột xuống dưới phải tăng góc nghiêng (pitch=${draggedPitch})`);
+    // Nhấp đúp đặt lại góc mặc định 36° / 26°
+    await page.mouse.dblclick(startCx, startCy);
+    await page.waitForTimeout(60);
+    assert.equal(await form.locator('[data-graph-readout="yaw"]').innerText(), '36°');
+    assert.equal(await form.locator('[data-graph-readout="pitch"]').innerText(), '26°');
+    // Chuyển góc nhanh "Từ trên"
+    await form.locator('.graph-view-btn[data-graph-view-preset="top"]').click();
+    assert.equal(await form.locator('[data-graph-readout="pitch"]').innerText(), '68°');
+
+    // Đổi góc xoay ngang chính xác qua ô số -> lưu vào Câu 1
     await form.locator('input[data-graph-field="yaw"]').fill('60');
     await form.locator('input[data-graph-field="yaw"]').dispatchEvent('input');
     assert.equal(await form.locator('[data-graph-readout="yaw"]').innerText(), '60°');

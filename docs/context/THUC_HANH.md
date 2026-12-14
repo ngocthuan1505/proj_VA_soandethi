@@ -1,3 +1,16 @@
+## 14/12/2026 — Nâng cấp đồ thị mặt 3D mượt Blinn-Phong & xoay 3D trực tiếp bằng chuột/cảm ứng (`codex/tich-hop-notebooklm-main` trên nền `29ce644`)
+- **Nâng cấp render 3D mượt ([function-graph.js](../../function-graph.js), [geometry.js](../../geometry.js)):**
+  - Nâng độ phân giải mặt 3D lên `48×48` khi dừng/xuất (`26×26` khi đang kéo xoay để giữ mượt ~60fps), dùng bảng màu 7 điểm liên tục kết hợp đổ bóng **Blinn-Phong hai mặt** theo pháp tuyến bề mặt thực chưa bị kẹp (bỏ lưới ô đen dày cũ, thay bằng đường đồng lưới thưa tôn trọng che khuất chiều sâu).
+  - Bổ sung cắt biên đa giác chính xác theo `[zMin, zMax]` (`clipPolyByZ`, Sutherland–Hodgman 3D) để mép cắt cong mịn thay vì mái phẳng bậc thang răng cưa.
+  - Tự động đóng khung 8 đỉnh hộp tọa độ, chọn cạnh trục `x`/`y`/`z` linh hoạt theo góc xoay và vẽ nổi nhãn trục kèm viền trắng chống chìm/chồng chữ ở mọi góc `360°`.
+- **Xoay 3D tự do trực tiếp ([studio.js](../../studio.js), [assets/layout.css](../../assets/layout.css)):**
+  - Gỡ 2 thanh trượt range `Xoay ngang` / `Góc nghiêng` cũ; cho phép người dùng **kéo chuột/chạm trực tiếp trên khung đồ thị** (`#figure-preview.is-orbit-3d`, gộp khung bằng `requestAnimationFrame`, xoay ngang 360° và nghiêng `5°..85°`, nhấp đúp đặt lại `36°/26°`).
+  - Bổ sung HUD nổi gọn ở góc khung (`Kéo để xoay 3D · yaw / pitch | Đặt lại`), 3 nút góc nhanh 1 hàng (`Mặc định`, `Từ trên`, `Ngang`) và 2 ô số độ gọn cho tinh chỉnh chính xác.
+- **Bằng chứng kiểm thử:**
+  - `node --check` trên `function-graph.js`, `geometry.js`, `studio.js` + `git diff --check` đạt `0` lỗi.
+  - `node --test tests/function-graph.test.mjs tests/studio.test.mjs tests/workbench.test.mjs`: **48/48 đạt** (gồm test E2E mới kéo chuột xoay trực tiếp trên `#figure-preview.is-orbit-3d`, nhấp đúp đặt lại góc, chọn góc nhanh `Từ trên` và xuất DOCX).
+  - Đã chụp ảnh trực tiếp trên trình duyệt cho `z = x^4 + 8y^2 - 4(x + y)^2` ở cả góc mặc định `36°/26°` lẫn góc cực đoan `-154°/63°`: mặt mượt không còn răng cưa/mái phẳng, nhãn trục `x/y/z` và điểm yên ngựa rõ nét không đè chữ. Chưa push.
+
 ## 14/12/2026 — Tự cân lại tỉ lệ điểm toàn đề về 10 khi thêm/bớt câu hỏi (`codex/tich-hop-notebooklm-main` trên nền `b9e83c9`)
 - **Nguyên nhân:** Khi đề đang đạt chuẩn tổng 10 điểm (ví dụ 4 câu × 2,5 điểm), mọi luồng thêm câu (`+ Thêm câu hỏi`, `+ Thêm câu theo dạng`, `Nhân bản`, `Thêm bài tự luận`, xác nhận `propose_questions` từ Trợ lý AI chat, `Đưa câu AI vào đề`) hoặc xóa câu (`confirm-delete-question`) chỉ push/filter `exam.questions` mà không tính lại `points`, khiến đề vọt lên 12,5 điểm hoặc tụt xuống 7,5 điểm.
 - **Triển khai ([core.js](../../core.js), [app.js](../../app.js), [studio.js](../../studio.js), [workbench.js](../../workbench.js), [mvp.js](../../mvp.js), [reference.js](../../reference.js), [local_workspace.py](../../backend/src/mach_backend/local_workspace.py)):**

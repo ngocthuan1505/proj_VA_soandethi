@@ -1402,23 +1402,48 @@ export function renderGraph2DSVG(spec) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(spec.caption || `Đồ thị ${lhsName} = ${exprs[0]}`)}">${parts.join('')}</svg>`;
 }
 
-function heightColor(t) {
+function heightColorRGB(t) {
   const u = Math.max(0, Math.min(1, t));
   const stops = [
-    [15, 76, 129],
-    [30, 136, 179],
-    [96, 179, 209],
-    [226, 184, 98],
-    [203, 98, 54],
+    [16, 68, 124],
+    [25, 118, 168],
+    [56, 166, 198],
+    [142, 202, 206],
+    [232, 212, 138],
+    [229, 152, 86],
+    [198, 86, 48],
   ];
   const scaled = u * (stops.length - 1);
   const idx = Math.min(stops.length - 2, Math.floor(scaled));
   const frac = scaled - idx;
   const a = stops[idx], b = stops[idx + 1];
-  const r = Math.round(a[0] + (b[0] - a[0]) * frac);
-  const g = Math.round(a[1] + (b[1] - a[1]) * frac);
-  const bl = Math.round(a[2] + (b[2] - a[2]) * frac);
-  return `rgb(${r},${g},${bl})`;
+  return [
+    a[0] + (b[0] - a[0]) * frac,
+    a[1] + (b[1] - a[1]) * frac,
+    a[2] + (b[2] - a[2]) * frac,
+  ];
+}
+
+function heightColor(t) {
+  const [r, g, b] = heightColorRGB(t);
+  return `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
+}
+
+function shadedHeightColor(t, nx, ny, nz) {
+  const [r0, g0, b0] = heightColorRGB(t);
+  // Chiếu sáng Blinn-Phong hai mặt cho bề mặt 3D mềm mịn và có chiều sâu
+  const flip = nz < 0 ? -1 : 1;
+  const cx = nx * flip, cy = ny * flip, cz = nz * flip;
+  // Đèn chính trên-trái-trước & đèn viền nhẹ
+  const dotKey = Math.max(0, cx * -0.44 + cy * -0.36 + cz * 0.82);
+  const dotRim = Math.max(0, cx * 0.58 + cy * 0.34 + cz * 0.32);
+  // Half-vector cho ánh sáng phản chiếu dịu
+  const hx = -0.24, hy = -0.20, hz = 0.95;
+  const spec = Math.pow(Math.max(0, cx * hx + cy * hy + cz * hz), 16);
+  const shade = 0.64 + 0.38 * dotKey + 0.10 * dotRim;
+  const sheen = 28 * spec;
+  const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+  return `rgb(${clamp(r0 * shade + sheen)},${clamp(g0 * shade + sheen)},${clamp(b0 * shade + sheen)})`;
 }
 
 function renderGraph3DContourSVG(spec, fn) {
@@ -1532,48 +1557,82 @@ function renderGraph3DContourSVG(spec, fn) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(spec.caption || `Đường đồng mức f(x, y) = ${spec.expression}`)}">${parts.join('')}</svg>`;
 }
 
-export function renderGraph3DSVG(spec) {
+export function renderGraph3DSVG(spec, opts = {}) {
   const { expr, fn } = validateGraphSpec(spec);
   if (spec.style === 'contour') return renderGraph3DContourSVG(spec, fn);
 
   const xMin = Number(spec.xMin), xMax = Number(spec.xMax);
   const yMin = Number(spec.yMin), yMax = Number(spec.yMax);
   const zMin = Number(spec.zMin), zMax = Number(spec.zMax);
-  const yaw = ((Number(spec.yaw) || 36) * Math.PI) / 180;
-  const pitch = ((Number(spec.pitch) || 26) * Math.PI) / 180;
-  const W = 480, H = 360;
-  const cx = W * 0.5, cy = H * 0.54;
-  const scale = 112;
+  const yawDeg = Number.isFinite(Number(spec.yaw)) ? Number(spec.yaw) : 36;
+  const pitchDeg = Number.isFinite(Number(spec.pitch)) ? Number(spec.pitch) : 26;
+  const yaw = (yawDeg * Math.PI) / 180;
+  const pitch = (pitchDeg * Math.PI) / 180;
+  const W = 500, H = 370;
   const f = n => Number(n.toFixed(2));
 
   const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
   const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+  // Tự động đóng khung 8 đỉnh hộp tọa độ để không bao giờ bị cắt nhãn ở mọi góc xoay 360°
+  function rawProject(nx, ny, nz) {
+    const rx = nx * cosY - ny * sinY;
+    const ry = nx * sinY + ny * cosY;
+    const px = rx;
+    const py = -(nz * cosP - ry * sinP) * 0.88;
+    const camZ = -(ry * cosP + nz * sinP);
+    return { px, py, rx, ry, nz, depth: -camZ, camZ };
+  }
+
+  let minPx = Infinity, maxPx = -Infinity, minPy = Infinity, maxPy = -Infinity;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const rp = rawProject(sx, sy, sz);
+        if (rp.px < minPx) minPx = rp.px;
+        if (rp.px > maxPx) maxPx = rp.px;
+        if (rp.py < minPy) minPy = rp.py;
+        if (rp.py > maxPy) maxPy = rp.py;
+      }
+    }
+  }
+  const padL = 56, padR = 46, padT = 36, padB = 38;
+  const availW = W - padL - padR;
+  const availH = H - padT - padB;
+  const scale = Math.min(availW / (maxPx - minPx || 1), availH / (maxPy - minPy || 1));
+  const cx = padL + availW / 2 - ((minPx + maxPx) / 2) * scale;
+  const cy = padT + availH / 2 - ((minPy + maxPy) / 2) * scale;
 
   function project(x, y, z) {
     const nx = ((x - xMin) / (xMax - xMin)) * 2 - 1;
     const ny = ((y - yMin) / (yMax - yMin)) * 2 - 1;
     const clampedZ = Math.max(zMin, Math.min(zMax, z));
     const nz = ((clampedZ - zMin) / (zMax - zMin)) * 2 - 1;
-    const rx = nx * cosY - ny * sinY;
-    const ry = nx * sinY + ny * cosY;
-    const sx = cx + rx * scale;
-    const sy = cy - (nz * cosP - ry * sinP) * scale * 0.88;
-    const depth = ry * cosP + nz * sinP;
-    return { x: sx, y: sy, depth, t: (clampedZ - zMin) / (zMax - zMin || 1) };
+    const rp = rawProject(nx, ny, nz);
+    return {
+      x: cx + rp.px * scale,
+      y: cy + rp.py * scale,
+      cx3: rp.px,
+      cy3: rp.py,
+      cz3: rp.camZ,
+      depth: rp.depth,
+      t: (clampedZ - zMin) / (zMax - zMin || 1),
+    };
   }
 
   const parts = [];
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`);
 
-  const c000 = project(xMin, yMin, zMin);
-  const c100 = project(xMax, yMin, zMin);
-  const c110 = project(xMax, yMax, zMin);
-  const c010 = project(xMin, yMax, zMin);
-  const c011 = project(xMin, yMax, zMax);
-  const c111 = project(xMax, yMax, zMax);
-  const c001 = project(xMin, yMin, zMax);
+  const floorCorners = [
+    { key: '00', x: xMin, y: yMin, p: project(xMin, yMin, zMin), top: project(xMin, yMin, zMax) },
+    { key: '10', x: xMax, y: yMin, p: project(xMax, yMin, zMin), top: project(xMax, yMin, zMax) },
+    { key: '11', x: xMax, y: yMax, p: project(xMax, yMax, zMin), top: project(xMax, yMax, zMax) },
+    { key: '01', x: xMin, y: yMax, p: project(xMin, yMax, zMin), top: project(xMin, yMax, zMax) },
+  ];
+  const [fc00, fc10, fc11, fc01] = floorCorners;
 
-  parts.push(`<polygon points="${f(c000.x)},${f(c000.y)} ${f(c100.x)},${f(c100.y)} ${f(c110.x)},${f(c110.y)} ${f(c010.x)},${f(c010.y)}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.9"/>`);
+  // Đáy hộp tọa độ + lưới đáy mảnh
+  parts.push(`<polygon points="${f(fc00.p.x)},${f(fc00.p.y)} ${f(fc10.p.x)},${f(fc10.p.y)} ${f(fc11.p.x)},${f(fc11.p.y)} ${f(fc01.p.x)},${f(fc01.p.y)}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.9"/>`);
   const floorGrid = [];
   for (let k = 1; k < 4; k++) {
     const xv = xMin + ((xMax - xMin) * k) / 4;
@@ -1585,57 +1644,180 @@ export function renderGraph3DSVG(spec) {
   }
   parts.push(`<g>${floorGrid.join('')}</g>`);
 
-  parts.push(`<line x1="${f(c010.x)}" y1="${f(c010.y)}" x2="${f(c011.x)}" y2="${f(c011.y)}" stroke="#cbd5e1" stroke-width="0.9" stroke-dasharray="3 3"/>`);
-  parts.push(`<line x1="${f(c110.x)}" y1="${f(c110.y)}" x2="${f(c111.x)}" y2="${f(c111.y)}" stroke="#cbd5e1" stroke-width="0.9" stroke-dasharray="3 3"/>`);
-  parts.push(`<line x1="${f(c000.x)}" y1="${f(c000.y)}" x2="${f(c001.x)}" y2="${f(c001.y)}" stroke="#94a3b8" stroke-width="1.1"/>`);
+  // Chọn 3 cạnh đứng phía sau để vẽ nét đứt và cạnh đứng ngoài cùng bên trái cho trục z
+  const byDepthDesc = [...floorCorners].sort((a, b) => b.p.depth - a.p.depth);
+  const backCorner = byDepthDesc[0];
+  const zAxisCorner = [...floorCorners].sort((a, b) => a.p.x - b.p.x)[0];
+  for (const fc of byDepthDesc.slice(0, 3)) {
+    const isZ = fc === zAxisCorner;
+    parts.push(`<line x1="${f(fc.p.x)}" y1="${f(fc.p.y)}" x2="${f(fc.top.x)}" y2="${f(fc.top.y)}" stroke="${isZ ? '#475569' : '#cbd5e1'}" stroke-width="${isZ ? '1.15' : '0.85'}"${isZ ? '' : ' stroke-dasharray="3 3"'}/>`);
+  }
+  if (!byDepthDesc.slice(0, 3).includes(zAxisCorner)) {
+    parts.push(`<line x1="${f(zAxisCorner.p.x)}" y1="${f(zAxisCorner.p.y)}" x2="${f(zAxisCorner.top.x)}" y2="${f(zAxisCorner.top.y)}" stroke="#475569" stroke-width="1.15"/>`);
+  }
+  // Nét trên nối từ góc sau cùng tới 2 góc kề sau (tạo khung hộp không gian rõ ràng)
+  const backIdx = floorCorners.indexOf(backCorner);
+  const backPrev = floorCorners[(backIdx + 3) % 4];
+  const backNext = floorCorners[(backIdx + 1) % 4];
+  parts.push(`<line x1="${f(backCorner.top.x)}" y1="${f(backCorner.top.y)}" x2="${f(backPrev.top.x)}" y2="${f(backPrev.top.y)}" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="3 3"/>`);
+  parts.push(`<line x1="${f(backCorner.top.x)}" y1="${f(backCorner.top.y)}" x2="${f(backNext.top.x)}" y2="${f(backNext.top.y)}" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="3 3"/>`);
 
-  parts.push(`<line x1="${f(c000.x)}" y1="${f(c000.y)}" x2="${f(c100.x)}" y2="${f(c100.y)}" stroke="#1e293b" stroke-width="1.25"/>`);
-  parts.push(`<line x1="${f(c100.x)}" y1="${f(c100.y)}" x2="${f(c110.x)}" y2="${f(c110.y)}" stroke="#1e293b" stroke-width="1.25"/>`);
-  parts.push(`<text x="${f((c000.x + c100.x) / 2)}" y="${f((c000.y + c100.y) / 2 + 18)}" text-anchor="middle" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f172a">x (${fmtTick(xMin)}..${fmtTick(xMax)})</text>`);
-  parts.push(`<text x="${f((c100.x + c110.x) / 2 + 24)}" y="${f((c100.y + c110.y) / 2 + 12)}" text-anchor="middle" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f172a">y (${fmtTick(yMin)}..${fmtTick(yMax)})</text>`);
-  parts.push(`<text x="${f(c001.x - 10)}" y="${f(c001.y - 6)}" text-anchor="end" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f172a">z</text>`);
-  parts.push(`<text x="${f(c001.x - 8)}" y="${f(c001.y + 8)}" text-anchor="end" font-family="Times New Roman,serif" font-size="10" fill="#475569">${esc(fmtTick(zMax))}</text>`);
-  parts.push(`<text x="${f(c000.x - 8)}" y="${f(c000.y + 4)}" text-anchor="end" font-family="Times New Roman,serif" font-size="10" fill="#475569">${esc(fmtTick(zMin))}</text>`);
+  // Chọn 2 cạnh đáy phía trước (lưu nhãn để vẽ nổi sau bề mặt, có viền trắng chống chìm)
+  const frontCorner = byDepthDesc[3];
+  const frontIdx = floorCorners.indexOf(frontCorner);
+  const frontNeighbors = [floorCorners[(frontIdx + 3) % 4], floorCorners[(frontIdx + 1) % 4]];
+  const floorCenterX = (fc00.p.x + fc10.p.x + fc11.p.x + fc01.p.x) / 4;
+  const floorCenterY = (fc00.p.y + fc10.p.y + fc11.p.y + fc01.p.y) / 4;
+  const axisOverlay = [];
+  for (const nb of frontNeighbors) {
+    const isXEdge = Math.abs(nb.x - frontCorner.x) > Math.abs(nb.y - frontCorner.y);
+    const labelText = isXEdge ? `x (${fmtTick(xMin)}..${fmtTick(xMax)})` : `y (${fmtTick(yMin)}..${fmtTick(yMax)})`;
+    parts.push(`<line x1="${f(frontCorner.p.x)}" y1="${f(frontCorner.p.y)}" x2="${f(nb.p.x)}" y2="${f(nb.p.y)}" stroke="#1e293b" stroke-width="1.25"/>`);
+    const mx = (frontCorner.p.x + nb.p.x) / 2;
+    const my = (frontCorner.p.y + nb.p.y) / 2;
+    const ox = mx - floorCenterX, oy = my - floorCenterY;
+    const olen = Math.hypot(ox, oy) || 1;
+    let lx = mx + (ox / olen) * 20;
+    let ly = my + (oy / olen) * 16 + 5;
+    // Tránh chồng lên cụm nhãn trục z ở góc trái nhất
+    if (Math.abs(lx - zAxisCorner.top.x) < 58 && Math.abs(ly - zAxisCorner.top.y) < 28) {
+      ly = Math.max(ly, zAxisCorner.p.y + 18);
+    }
+    lx = Math.max(36, Math.min(W - 36, lx));
+    ly = Math.max(26, Math.min(H - 8, ly));
+    const anchor = ox < -14 ? 'end' : ox > 14 ? 'start' : 'middle';
+    axisOverlay.push(`<text x="${f(lx)}" y="${f(ly)}" text-anchor="${anchor}" font-family="Times New Roman,serif" font-style="italic" font-size="13" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round">${esc(labelText)}</text>`);
+  }
+  axisOverlay.push(`<text x="${f(zAxisCorner.top.x)}" y="${f(Math.max(20, zAxisCorner.top.y - 9))}" text-anchor="middle" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round">z</text>`);
+  axisOverlay.push(`<text x="${f(zAxisCorner.top.x - 8)}" y="${f(zAxisCorner.top.y + 4)}" text-anchor="end" font-family="Times New Roman,serif" font-size="10" fill="#475569" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(fmtTick(zMax))}</text>`);
+  axisOverlay.push(`<text x="${f(zAxisCorner.p.x - 8)}" y="${f(zAxisCorner.p.y + 4)}" text-anchor="end" font-family="Times New Roman,serif" font-size="10" fill="#475569" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-linejoin="round">${esc(fmtTick(zMin))}</text>`);
 
-  const N = 24;
-  const pts = Array.from({ length: N + 1 }, (_, i) => {
+  // Lưới bề mặt độ phân giải cao & cắt biên z mượt theo giao tuyến thực (không còn bậc thang răng cưa)
+  const interactive = Boolean(opts?.interactive);
+  const N = interactive ? 26 : 48;
+  const gridStride = interactive ? 5 : 8;
+  const rawGrid = Array.from({ length: N + 1 }, (_, i) => {
     const x = xMin + ((xMax - xMin) * i) / N;
     return Array.from({ length: N + 1 }, (__, j) => {
       const y = yMin + ((yMax - yMin) * j) / N;
       const z = fn({ x, y });
-      return Number.isFinite(z) ? project(x, y, z) : null;
+      return Number.isFinite(z) ? { x, y, z } : null;
     });
   });
+
+  function clipPolyByZ(poly, bound, keepAbove) {
+    if (!poly.length) return [];
+    const inside = v => (keepAbove ? v.z >= bound : v.z <= bound);
+    const out = [];
+    for (let k = 0; k < poly.length; k++) {
+      const a = poly[k];
+      const b = poly[(k + 1) % poly.length];
+      const inA = inside(a), inB = inside(b);
+      if (inA && inB) {
+        out.push(b);
+      } else if (inA && !inB) {
+        const ratio = (bound - a.z) / (b.z - a.z || 1e-12);
+        out.push({ x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio, z: bound });
+      } else if (!inA && inB) {
+        const ratio = (bound - a.z) / (b.z - a.z || 1e-12);
+        out.push({ x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio, z: bound });
+        out.push(b);
+      }
+    }
+    return out;
+  }
+
+  function projectRaw(v) {
+    const nx = ((v.x - xMin) / (xMax - xMin)) * 2 - 1;
+    const ny = ((v.y - yMin) / (yMax - yMin)) * 2 - 1;
+    const nz = ((v.z - zMin) / (zMax - zMin)) * 2 - 1;
+    const rp = rawProject(nx, ny, nz);
+    return {
+      x: cx + rp.px * scale,
+      y: cy + rp.py * scale,
+      cx3: rp.px,
+      cy3: rp.py,
+      cz3: rp.camZ,
+      depth: rp.depth,
+      t: (v.z - zMin) / (zMax - zMin || 1),
+    };
+  }
 
   const quads = [];
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < N; j++) {
-      const p00 = pts[i][j], p10 = pts[i + 1][j], p11 = pts[i + 1][j + 1], p01 = pts[i][j + 1];
-      if (!p00 || !p10 || !p11 || !p01) continue;
-      const depth = (p00.depth + p10.depth + p11.depth + p01.depth) / 4;
-      const avgT = (p00.t + p10.t + p11.t + p01.t) / 4;
-      quads.push({ p00, p10, p11, p01, depth, avgT });
+      const r00 = rawGrid[i][j], r10 = rawGrid[i + 1][j], r11 = rawGrid[i + 1][j + 1], r01 = rawGrid[i][j + 1];
+      if (!r00 || !r10 || !r11 || !r01) continue;
+      // Bỏ qua các ô nằm hoàn toàn ngoài hộp [zMin, zMax] để không tạo mảng phẳng giả
+      if (Math.min(r00.z, r10.z, r11.z, r01.z) > zMax || Math.max(r00.z, r10.z, r11.z, r01.z) < zMin) continue;
+      let poly = clipPolyByZ([r00, r10, r11, r01], zMin, true);
+      poly = clipPolyByZ(poly, zMax, false);
+      if (poly.length < 3) continue;
+
+      const projVerts = poly.map(projectRaw);
+      let sumDepth = 0, sumT = 0;
+      for (const pv of projVerts) { sumDepth += pv.depth; sumT += pv.t; }
+      const depth = sumDepth / projVerts.length;
+      const avgT = sumT / projVerts.length;
+
+      // Pháp tuyến mượt tính trực tiếp từ bề mặt thực chưa bị kẹp (smooth analytic-like shading)
+      const u0 = projectRaw(r00), u1 = projectRaw(r10), u2 = projectRaw(r01);
+      const ux = u1.cx3 - u0.cx3, uy = u1.cy3 - u0.cy3, uz = u1.cz3 - u0.cz3;
+      const vx = u2.cx3 - u0.cx3, vy = u2.cy3 - u0.cy3, vz = u2.cz3 - u0.cz3;
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const nlen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nlen; ny /= nlen; nz /= nlen;
+
+      const fill = shadedHeightColor(avgT, nx, ny, nz);
+      const fullInside = poly.length === 4
+        && r00.z >= zMin && r00.z <= zMax
+        && r10.z >= zMin && r10.z <= zMax
+        && r11.z >= zMin && r11.z <= zMax
+        && r01.z >= zMin && r01.z <= zMax;
+      quads.push({
+        verts: projVerts,
+        depth,
+        fill,
+        fullInside,
+        lineI: fullInside && i % gridStride === 0,
+        lineIEnd: fullInside && i === N - 1,
+        lineJ: fullInside && j % gridStride === 0,
+        lineJEnd: fullInside && j === N - 1,
+      });
     }
   }
   quads.sort((a, b) => b.depth - a.depth);
 
-  const meshHtml = quads.map(q =>
-    `<polygon points="${f(q.p00.x)},${f(q.p00.y)} ${f(q.p10.x)},${f(q.p10.y)} ${f(q.p11.x)},${f(q.p11.y)} ${f(q.p01.x)},${f(q.p01.y)}" fill="${heightColor(q.avgT)}" fill-opacity="0.86" stroke="#1e293b" stroke-opacity="0.28" stroke-width="0.55"/>`
-  );
+  // Vẽ mặt liền khối siêu mịn + đường lưới đồng mức thưa tôn trọng chiều sâu
+  const meshHtml = quads.map(q => {
+    const ptsStr = q.verts.map(v => `${f(v.x)},${f(v.y)}`).join(' ');
+    let out = `<polygon points="${ptsStr}" fill="${q.fill}" stroke="${q.fill}" stroke-width="0.55" stroke-linejoin="round"/>`;
+    if (q.fullInside) {
+      const [p00, p10, p11, p01] = q.verts;
+      if (q.lineI) out += `<line x1="${f(p00.x)}" y1="${f(p00.y)}" x2="${f(p01.x)}" y2="${f(p01.y)}" stroke="#0f172a" stroke-opacity="0.11" stroke-width="0.55"/>`;
+      if (q.lineIEnd) out += `<line x1="${f(p10.x)}" y1="${f(p10.y)}" x2="${f(p11.x)}" y2="${f(p11.y)}" stroke="#0f172a" stroke-opacity="0.14" stroke-width="0.6"/>`;
+      if (q.lineJ) out += `<line x1="${f(p00.x)}" y1="${f(p00.y)}" x2="${f(p10.x)}" y2="${f(p10.y)}" stroke="#0f172a" stroke-opacity="0.11" stroke-width="0.55"/>`;
+      if (q.lineJEnd) out += `<line x1="${f(p01.x)}" y1="${f(p01.y)}" x2="${f(p11.x)}" y2="${f(p11.y)}" stroke="#0f172a" stroke-opacity="0.14" stroke-width="0.6"/>`;
+    }
+    return out;
+  });
   parts.push(`<g class="graph-3d-mesh">${meshHtml.join('')}</g>`);
+  parts.push(`<g class="graph-3d-axis-labels">${axisOverlay.join('')}</g>`);
 
   const critList = spec.showCritical !== false ? findCriticalPoints3D(fn, xMin, xMax, yMin, yMax) : [];
   for (const cp of critList) {
     if (cp.z < zMin - 0.5 || cp.z > zMax + 0.5) continue;
     const pt = project(cp.x, cp.y, cp.z);
     const fl = project(cp.x, cp.y, zMin);
-    parts.push(`<line x1="${f(fl.x)}" y1="${f(fl.y)}" x2="${f(pt.x)}" y2="${f(pt.y)}" stroke="#dc2626" stroke-width="1" stroke-dasharray="2.5 2.5" stroke-opacity="0.75"/>`);
-    parts.push(`<circle cx="${f(pt.x)}" cy="${f(pt.y)}" r="4.2" fill="#dc2626" stroke="#ffffff" stroke-width="1.3"/>`);
-    parts.push(`<text x="${f(pt.x + 7)}" y="${f(pt.y - 6)}" font-family="Segoe UI,sans-serif" font-size="10.5" font-weight="700" fill="#991b1b">(${fmtTick(cp.x)}; ${fmtTick(cp.y)}; ${fmtTick(cp.z)}) ${cp.kind}</text>`);
+    parts.push(`<line x1="${f(fl.x)}" y1="${f(fl.y)}" x2="${f(pt.x)}" y2="${f(pt.y)}" stroke="#dc2626" stroke-width="1" stroke-dasharray="2.5 2.5" stroke-opacity="0.78"/>`);
+    parts.push(`<circle cx="${f(pt.x)}" cy="${f(pt.y)}" r="4.3" fill="#dc2626" stroke="#ffffff" stroke-width="1.5"/>`);
+    parts.push(`<text x="${f(pt.x + 8)}" y="${f(pt.y - 6)}" font-family="Segoe UI,sans-serif" font-size="10.8" font-weight="700" fill="#991b1b" paint-order="stroke" stroke="#ffffff" stroke-width="3.2" stroke-linejoin="round">(${fmtTick(cp.x)}; ${fmtTick(cp.y)}; ${fmtTick(cp.z)}) ${cp.kind}</text>`);
   }
 
   const titleTxt = `z = ${expr.length > 34 ? expr.slice(0, 33) + '…' : expr}`;
-  parts.push(`<text x="16" y="22" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f4c81">${formatMathSVGMarkup(titleTxt)}</text>`);
+  parts.push(`<text x="16" y="23" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f4c81">${formatMathSVGMarkup(titleTxt)}</text>`);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(spec.caption || `Đồ thị mặt z = ${expr}`)}">${parts.join('')}</svg>`;
 }
