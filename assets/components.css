@@ -971,3 +971,31 @@ html body .tm-page .tm-control-actions>button{width:auto}
 @media(max-width:1100px){html body .tm-page .tm-control-actions{border-left:0;border-top:1px solid var(--line-strong,var(--border));padding:10px 0 0;justify-content:flex-end;flex:1 1 100%;width:100%}}
 
 html body .tm-page .matrix-return-bar{padding-top:10px}
+
+/* Hướng dẫn theo mục lục công việc. Unslop: Damir Sokolovsky (@heydamir), CC BY 4.0. */
+.home-view .home-guide-panel{margin:32px 0;padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--bg-surface);font-family:var(--font-ui,system-ui,sans-serif)}
+.home-guide-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.home-view .home-guide-head h2{margin:0;font-size:22px;line-height:1.4;font-weight:600}
+.home-view .home-guide-head p{margin:4px 0 0;font-size:14px;color:var(--ink-muted)}
+.home-view .home-guide-all{display:inline-flex;align-items:center;gap:4px;background:transparent;border:0;padding:8px;color:var(--brand);font-size:14px;white-space:nowrap}
+.home-guide-panel svg,.home-guide-item svg{width:16px;height:16px;flex:none}
+.home-view .home-guide-list{list-style:none;margin:0;padding:0}
+.home-view .home-guide-row{display:grid;grid-template-columns:24px minmax(0,1fr) 96px 16px;align-items:center;gap:12px;width:100%;min-height:48px;padding:12px 8px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);text-align:left;font:400 15px/1.5 var(--font-ui,system-ui,sans-serif);transition:background 140ms ease,color 140ms ease}
+.home-view .home-guide-list li:last-child .home-guide-row{border-bottom:0}
+.home-guide-number{font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink-muted)}
+.home-guide-row small{font-size:12px;color:var(--ink-muted);text-align:right}
+.home-guide-row>svg{color:var(--ink-muted)}
+.home-view .home-guide-row:hover{background:var(--bg-hover);color:var(--brand)}
+.home-guide-row:focus-visible,.home-guide-all:focus-visible,.home-guide-item summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
+.home-guide-modal{display:grid;gap:8px;font-family:var(--font-ui,system-ui,sans-serif)}
+.home-guide-item{border:1px solid var(--line);border-radius:8px;padding:0;background:var(--bg-surface)}
+.home-guide-item summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;cursor:pointer;list-style:none}
+.home-guide-item summary::-webkit-details-marker{display:none}
+.home-guide-item summary span{display:flex;flex-direction:column;gap:4px}
+.home-guide-item summary small{font-size:12px;color:var(--ink-muted)}
+.home-guide-item summary b{font-size:16px;font-weight:500}
+.home-guide-item[open]>summary{color:var(--brand)}
+.home-guide-item[open]>summary>svg{transform:rotate(90deg)}
+.home-guide-item ol{margin:0;padding:0 24px 16px 40px;font-size:15px;line-height:1.7}
+.home-guide-item li+li{margin-top:8px}
+@media(max-width:600px){.home-view .home-guide-panel{padding:16px}.home-guide-head{gap:8px}.home-view .home-guide-head h2{font-size:20px}.home-view .home-guide-row{grid-template-columns:24px minmax(0,1fr) 16px;gap:8px}.home-guide-row small{display:none}}
