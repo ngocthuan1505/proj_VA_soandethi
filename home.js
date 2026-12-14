@@ -1,3 +1,4 @@
+import {renderHomeGuidesHTML, renderGuideHTML} from './home-guides.js';
 /**
  * Trang chủ Cá Voi Xanh + Trợ lý Chủ động (Chiến dịch nhiều đề, nhắc rà soát hôm sau, hạn nộp).
  */
@@ -1129,6 +1130,8 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </button>
         </section>
 
+        ${renderHomeGuidesHTML()}
+
         <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Bộ đề mẫu các môn">
           <div class="home-bento-card home-subject-panel">
             <div class="home-section-head">
@@ -1499,6 +1502,7 @@ async function patchReminderAction(rid, payload, successMessage, ctx) {
 }
 
 export async function handleHomeAction(action, node, ctx) {
+  if (action === 'open-guide') { ctx.modal('Hướng dẫn sử dụng', renderGuideHTML(node?.dataset?.guide || '')); return true; }
   if (action === 'home-new-matrix') { ctx.setViewMode('teaching-tools'); await ctx.act('teaching-matrix-new'); return true; }
   if (action === 'open-proactive-center') {
     await openProactiveCenterModal(ctx);

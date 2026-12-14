@@ -1,3 +1,11 @@
+## 14/12/2026 — Gộp chọn lọc Hướng dẫn sử dụng từ nhánh UI Word
+- Nhánh nguồn `codex/UI-giao-dien-kieu-word` tại f1c8bdd; nhánh đích `codex/tich-hop-notebooklm-main` nền ea136b1. Worktree riêng `merge-home-guide/proj_VA_soandethi`; thay đổi auth chưa commit ở nhánh nguồn giữ nguyên.
+- Graph nguồn f1c8bdd: home_home_guides → home_renderguidehtml → home_handlehomeaction, chỉ gọi core_esc. Chuyển 8 chủ đề và luồng open-guide sang home-guides.js; home.js chỉ thêm render và action, không mang ribbon/theme Word.
+- Unslop polish (Damir Sokolovsky, @heydamir, CC BY 4.0): giữ bảng màu, hàng 48px, số thứ tự tabular, nhãn/meta và chevron căn cột, focus bàn phím; mobile ẩn nhãn phụ, nội dung không tràn. Sửa chỉ dẫn nút cho khớp nhánh đích (Thêm câu hỏi, Thêm câu theo dạng, Chia mã đề, Tệp → Xuất).
+- Kiểm tra thực tế 8 chủ đề + Xem tất cả, không đổi #home, viewport 390px không tràn, không JS error; ảnh desktop sáng/tối/mobile đã xem. tests/home-guides.test.mjs và proactive-request-latency: 2 đạt. git diff --check đạt.
+- tests/home-sections-layout.test.mjs lỗi yêu cầu recent-card.height >= 220 cả trước/sau trên nền ea136b1; không thay đổi thẻ gần đây để né lỗi. Chưa chạy toàn suite.
+- Không thay OCR, SGK, sao chép/chỉnh ảnh hay backend. Chưa push.
+
 ## 14/12/2026 — Đồng bộ xác nhận xóa
 - delete-confirm.js định dạng chung các modal có tiêu đề Xóa/Chuyển vào thùng rác; bổ sung Hủy nếu thiếu, mặc định focus Hủy, nút danger nền đỏ. Ma trận dùng cùng định dạng.
 - Giữ hành động/nội dung từng luồng; không thay xác nhận bỏ thay đổi chưa lưu.
