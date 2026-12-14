@@ -373,3 +373,51 @@ def test_team_mode_4185_shares_rbac_profile_and_audit_log(tmp_path, monkeypatch)
         assert client.get("/api/account/profile").status_code == 200
         assert client.get("/api/admin/users").status_code == 200
         assert client.get("/api/admin/audit-logs").status_code == 200
+
+
+def test_legacy_admin_session_without_csrf_auto_heals_on_account_and_profile(tmp_path):
+    """Phiên Admin cũ tạo trước khi có CSRF (csrf_token_hash rỗng, không có cookie soande_csrf)
+    phải tự được cấp bù mã CSRF khi tải /api/account hoặc /api/account/profile để lưu hồ sơ.
+    """
+    app = create_app(tmp_path)
+    with TestClient(app, headers=ORIGIN) as client:
+        reg = _register(client, "admin_legacy@truonghoc.edu.vn", PW_STRONG, "Quản trị viên")
+        assert reg.status_code == 201
+
+        # Giả lập phiên cũ trước migration: xóa csrf_token_hash trong DB và xóa cookie soande_csrf
+        with app.state.auth_store.connect() as db:
+            db.execute("UPDATE sessions SET csrf_token_hash = ''")
+        client.cookies.delete("soande_csrf")
+
+        # Tải /api/account tự cấp bù mã CSRF hợp lệ và gắn lại cookie soande_csrf
+        acc = client.get("/api/account")
+        assert acc.status_code == 200
+        healed_csrf = acc.json()["csrfToken"]
+        assert healed_csrf
+        assert client.cookies.get("soande_csrf") == healed_csrf
+
+        # Lưu hồ sơ với mã CSRF vừa cấp bù phải thành công 200
+        upd = client.patch(
+            "/api/account/profile",
+            json={"name": "Quản trị viên", "school": "THPT Chuyên", "subject": "Toán học"},
+            headers={"X-CSRF-Token": healed_csrf},
+        )
+        assert upd.status_code == 200, upd.text
+        assert upd.json()["user"]["school"] == "THPT Chuyên"
+
+        # Giả lập mất/lệch cookie do chuyển cổng 4182 <-> 4185:
+        # GET /api/account/profile cũng tự đồng bộ lại mã CSRF
+        client.cookies.delete("soande_csrf")
+        prof = client.get("/api/account/profile", cookies={"soande_csrf": "stale-from-other-port"})
+        assert prof.status_code == 200
+        fresh_csrf = prof.json()["csrfToken"]
+        assert fresh_csrf and fresh_csrf != "stale-from-other-port"
+        assert prof.cookies.get("soande_csrf") == fresh_csrf
+
+        upd2 = client.patch(
+            "/api/account/profile",
+            json={"bio": "Tổ trưởng chuyên môn"},
+            headers={"X-CSRF-Token": fresh_csrf},
+        )
+        assert upd2.status_code == 200, upd2.text
+        assert upd2.json()["user"]["bio"] == "Tổ trưởng chuyên môn"
