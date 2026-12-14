@@ -1130,8 +1130,6 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </button>
         </section>
 
-        ${renderHomeGuidesHTML()}
-
         <section class="home-bento-row" aria-label="Tạo đề nhanh theo BGD 2025 và Bộ đề mẫu các môn">
           <div class="home-bento-card home-subject-panel">
             <div class="home-section-head">
@@ -1149,6 +1147,7 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
 
 
         ${exams.length ? '' : recentSectionHTML}
+        ${renderHomeGuidesHTML()}
       </div>
     </section>
   `;

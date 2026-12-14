@@ -1004,3 +1004,19 @@ html body .tm-page .matrix-return-bar{padding-top:10px}
 .home-guide-item ol{margin:0;padding:0 24px 16px 40px;font-size:15px;line-height:1.7}
 .home-guide-item li+li{margin-top:8px}
 @media(max-width:600px){.home-view .home-guide-panel{padding:16px}.home-guide-head{gap:8px}.home-view .home-guide-head h2{font-size:20px}.home-view .home-guide-row{grid-template-columns:24px minmax(0,1fr) 16px;gap:8px}.home-guide-row small{display:none}}
+
+/* Tài liệu đang đọc: viền nhấp nháy và tia sáng chạy quanh khung. */
+@property --source-reading-angle{syntax:"<angle>";initial-value:0deg;inherits:false}
+.notebook-source-row.is-reading-source::before{content:"";position:absolute;inset:0;box-sizing:border-box;padding:2px;border-radius:inherit;pointer-events:none;background:conic-gradient(from var(--source-reading-angle),transparent 0deg 270deg,#60a5fa 320deg,#e0f2fe 350deg,transparent 360deg);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:source-reading-ray 2.4s linear infinite}
+@keyframes source-reading-ray{to{--source-reading-angle:360deg}}
+@media(prefers-reduced-motion:reduce){.notebook-source-row.is-reading-source::before{animation:none;--source-reading-angle:45deg}.notebook-source-row.is-reading-source::after{animation:none;opacity:.7}}
+
+html body .solution-short-view{padding:16px;line-height:1.7}
+html body .solution-short-view>p+p{margin-top:12px!important}
+html body .solution-short-view .md-katex-display{display:block;margin:12px 0;overflow-x:auto;overflow-y:hidden}
+html body .solution-short-view .katex-display{margin:0;text-align:left}
+
+/* Vùng chọn ảnh có hàng công cụ riêng, căn cùng lề tiêu đề trang. */
+.source-reader>.source-copy{padding:12px 20px;border-bottom:1px solid var(--line);box-sizing:border-box}
+.source-reader>.source-copy>[data-region]{display:inline-flex;align-items:center;justify-content:center;min-height:34px;margin:0;padding:6px 12px;font-size:14px;line-height:20px;border-radius:8px}
+.source-copy-tools{align-items:center;flex-wrap:wrap;gap:8px}

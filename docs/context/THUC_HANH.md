@@ -1,3 +1,22 @@
+## 14/12/2026 — Tự gắn nguồn câu AI và nhận diện tự luận khi tách câu
+- Luồng nhận đề xuất chat trước đây bỏ evidence/solutionSteps; đã giữ lại và chuẩn hóa nguồn chính từ evidence đúng doc/page/version và quote tồn tại. Luồng áp dụng câu sinh cũ cũng dùng generated-source.js.
+- Khi thiếu evidence, chỉ dò nguyên văn thân câu dài >=24 ký tự trong trang thuộc nguồn đã tick; quote là đúng khoảng văn bản khớp, không lấy cả file/trang. Không gắn ngẫu nhiên nếu không có căn cứ; không hồi tố câu cũ.
+- 3 unit test nguồn, 2 test citation và tích hợp xác nhận chat/lưu nguồn/evidence/steps đạt. Tích hợp gọi sự kiện DOM của panel chat, không đánh giá bố cục panel AI.
+- Parser: nhãn Câu có điểm >=1 và yêu cầu Lập/Tính/Tìm/Giải/Cho/Khảo sát… không có dấu phương án được nhận tự luận; Hãy thực hiện/chứng minh/giải thích cũng được nhận. MCQ thiếu phương án vẫn cảnh báo. Preview thêm nhãn Tự luận.
+- 7 test parser và ruff đạt; giữ cảnh báo LaTeX/OCR sai, không tự sửa giá trị/công thức. Chưa đối chiếu PDF thật hay gọi AI thật; chưa chạy toàn suite, chưa push.
+
+## 14/12/2026 — Xem nguồn OCR không dựng lại PDF
+- Tick nguồn cập nhật assistantSources; selectedSourceSnapshot lấy các nguồn readable đã chọn cho trợ lý, không tự chạy sinh đề. Bỏ nút generate-from-source trong hai biến thể cửa sổ xem nguồn.
+- Đổi trang cùng tài liệu cập nhật transcript, số trang và điều hướng tại chỗ; giữ nguyên iframe/img gốc, src và canvas copy. SGK vẫn lấy trang backend trước khi cập nhật; citation vẫn mở đúng trang/quote.
+- Căn nút Chọn vùng hình bằng hàng công cụ padding 12/20px, cao tối thiểu 34px. Vùng chọn hình có điều hướng trang riêng; OCR không điều khiển lại PDF gốc.
+- 3 test: chuyển OCR 1↔2 giữ DOM/src PDF/crop, citation nguồn thứ hai và race SGK đạt. Cú pháp mvp.js/diff whitespace đạt. Chưa thử lại PDF thật của người dùng, chưa chạy toàn suite, chưa push.
+
+## 14/12/2026 — Tách độ sâu lời giải và trình bày bản ngắn
+- SOLUTION_GUIDANCE dùng chung các luồng AI: bản ngắn 1–2 câu mỗi ý với công thức quyết định/kết luận; bản chi tiết đầy đủ phương pháp, điều kiện, thay số, biến đổi trung gian, kiểm tra; thường 5–10 bước cho bài phức tạp, không ép số bước bài đơn giản.
+- Validator chặn thêm bản chi tiết chỉ đảo thứ tự câu đã nằm trong tóm tắt. Giữ giới hạn 2–12 bước và luồng giáo viên duyệt.
+- compactSummary ở formatted-content.js chỉ áp dụng bản ngắn nhóm Toán/Lý/Hóa/Sinh/Tin/KHTN; tách đoạn và thay suy ra/do đó bằng ⇒ chỉ giữa hai công thức đã token hóa. Không thay dữ liệu gốc, LaTeX, mã hoặc câu văn môn xã hội; Văn/Sử/Địa giữ diễn giải đầy đủ.
+- 2 test định dạng frontend và 28 test contract/generation backend đạt; ruff đạt. Không gọi AI thật hoặc gửi tài liệu ra dịch vụ; chưa xác minh chất lượng nhà cung cấp thật, chưa chạy toàn suite. Prompt chỉ tác động lượt sinh mới/sinh lại. Chưa push.
+
 <<<<<<< HEAD
 ## 14/12/2026 — Gộp chọn lọc Hướng dẫn sử dụng từ nhánh UI Word
 - Nhánh nguồn `codex/UI-giao-dien-kieu-word` tại f1c8bdd; nhánh đích `codex/tich-hop-notebooklm-main` nền ea136b1. Worktree riêng `merge-home-guide/proj_VA_soandethi`; thay đổi auth chưa commit ở nhánh nguồn giữ nguyên.
