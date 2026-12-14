@@ -40,3 +40,16 @@ test('Dựng lại100 lần chỉ giữ1 listener cuộn; đổi vùng thì gỡ
  } finally {bindReferenceScroll(null);}
  assert.equal(second.removes,1);
 });
+
+test('Thay root DOM không đầy đủ không làm lỗi luồng mở nguồn/OCR',async()=>{
+ const {bindReferenceScroll}=await import('../reference.js');
+ const fake={addEventListener(){}};
+ const calls=[];
+ const next={addEventListener(type){calls.push(type);},removeEventListener(){}};
+ try {
+  assert.doesNotThrow(()=>bindReferenceScroll(fake));
+  assert.doesNotThrow(()=>bindReferenceScroll(next));
+  assert.doesNotThrow(()=>bindReferenceScroll({}));
+  assert.deepEqual(calls,['scroll']);
+ } finally {bindReferenceScroll(null);}
+});

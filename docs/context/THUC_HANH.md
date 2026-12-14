@@ -1,5 +1,14 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Full suite sau tối ưu, đối chiếu nền và sửa hồi quy — 14/12/2026
+
+- Chạy đủ trên04b9720:backend2.284đạt/0lỗi/5smoke bỏqua (+3subtestđạt,810,63s); frontend136file/717test,715đạt/2lỗi, chia14nhóm concurrency2. Đã đọc graph cùngHEAD; nền2bff2a8 detached sạch trong worktreepostspeed-baseline, cùngdependency, gắnchat. [Báo cáo chi tiết](../reports/KIEM_THU_SAU_TOI_UU_2026_12_14.md) ghi rõ fullrun, rerun, lỗi cũ/mới; chưa push.
+- Sửa lỗi mới bindReferenceScroll gọi removeEventListener trên DOMgiả thiếuAPI, khiến UV64 OCR đỏ (nền8/8, mới7/8). Optionalcall add/remove và thêm1test đổi rootkhôngđủAPI; không sửa thuật toán OCR.22test mục tiêu và nhóm11 chạy lại125/125đạt.
+- Lưu ma trận timeout cả nền và mới khi chạy nhóm, riêngđềuđạt. Phát hiệnrender2lần:change rồi render cuối. Giữ1commit/persist/undo, dùng renderPage:'none' và chỉ render sau đóngdialog. Regression đo2→1lượt, giữUUID/mộtbướcundo/nháp và đồngbộđiểm. QA-R1 vượt chỗ lưu và lộ lỗi contrast ở summaryxuấtđề do transitionmàuchữ!important chung; bỏ áp dụng riêng summary, giữhiệuứngkhác/khôngthêm!important hayđổipalette. Test đổi theme ngay failtrướcsửa, sautestmới+QA-R1 đạt6/6.
+- Hồi quy browser OCR/table/reference/UIresponse18/18, ma trận/QA-R1/QA-R5 9/9, chốt31/31gồmQA-R1/OCR/citation/editor/CSSđạt. Không tăngtimeout/xóaassertion. Sau các sửa nhỏkhôngfull717/2.289chạylại nữa; khônggọi fullrun banđầu làxanh. Mãbackend/OCR/SGK/editor/copyảnh giữnguyên; khôngdùngtài liệuthật hay AItrảphí.
+- Ruff/format282file/tysrcđạt; team14/14+DAG,cúphápJS/diffcheckđạt. LogXML/JSON vàhelperngoàirepo trongpostspeed-suite, khôngcommit. Không có bằng chứng lỗi nhận dạngOCR trongfixture, khôngcamkết đúngtoànbộtàiliệuthật.
+
+
 ### Tối ưu theo graph và bảo vệ rich document — 14/12/2026
 
 - Nền2bff2a8, graph cùng commit. Rà các hub render/lưu/gộp/nguồn/phân trang/hàng đợi xuất; chỉ sửa điểm có ca tái hiện hoặc đo được. Báo cáo [rà soát hiệu năng](../reports/RA_SOAT_HIEU_NANG_2026_12_14.md) ghi phạm vi, số đo và giới hạn; không tuyên bố đã xác minh mọi nhánh code/vendor.

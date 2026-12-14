@@ -729,9 +729,9 @@ function handleReferenceScroll() {
 }
 export function bindReferenceScroll(root) {
   if (root === referenceScrollRoot) return;
-  referenceScrollRoot?.removeEventListener('scroll', handleReferenceScroll);
+  referenceScrollRoot?.removeEventListener?.('scroll', handleReferenceScroll);
   referenceScrollRoot = root;
-  root?.addEventListener('scroll', handleReferenceScroll, {passive:true});
+  root?.addEventListener?.('scroll', handleReferenceScroll, {passive:true});
 }
 export function mountReference(context) {
   c = context; resetReferenceExamTransientState(c.exam()?.id); const sideTop = $('.sidebar-top'); if (sideTop) {const e=c.exam()||{},n=e.questions?.length||0;const chips=[e.subject?`${e.subject}${e.grade?' '+e.grade:''}`:'',`${n} câu`,e.minutes?`${e.minutes} phút`:''].filter(Boolean).map(t=>`<span class="sidebar-chip">${esc(t)}</span>`).join('');sideTop.innerHTML=`<div class="sidebar-title">Cấu trúc tài liệu ${b('collapse-outline','◧','title="Thu gọn mục lục" aria-label="Thu gọn mục lục"')}</div><div class="sidebar-chips">${chips}</div>`;} $('.chat-compose').innerHTML = referenceCompose(c.exam(), c.currentScope()); const headTitle = $('.assistant-head .assistant-title'); if (headTitle && !headTitle.querySelector('.assistant-memory-btn')) { headTitle.innerHTML = `<span>Trợ lý AI soạn đề</span>${b('memory', '· Trí nhớ', 'class="assistant-memory-btn" title="Cách ra đề của thầy cô (Trí nhớ trợ lý)" aria-label="Mở Trí nhớ trợ lý"')}`; } const headRow = $('.assistant-head .row'); if (headRow && !headRow.querySelector('[data-action="reset-chat"]')) { headRow.innerHTML = b('reset-chat', '↶', 'title="Xóa lịch sử trò chuyện" aria-label="Xóa lịch sử trò chuyện"') + b('connections', c.icon('settings'), 'title="Kết nối AI" aria-label="Xem kết nối"') + b('toggle-ai', '×', 'title="Đóng trợ lý" aria-label="Đóng trợ lý"'); }
