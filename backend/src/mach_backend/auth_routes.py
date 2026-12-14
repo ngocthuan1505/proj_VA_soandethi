@@ -233,7 +233,21 @@ def install_auth_rbac_routes(
     @app.get("/api/account/profile")
     def get_my_profile(request: Request):
         current, _ = require_user(request)
-        return {"user": store.get_profile(current["id"])}
+        session_token = request.cookies.get(session_cookie_name)
+        cookie_csrf = request.cookies.get(CSRF_COOKIE) or ""
+        csrf_token = store.ensure_session_csrf(session_token, cookie_csrf)
+        response = JSONResponse({"user": store.get_profile(current["id"]), "csrfToken": csrf_token})
+        if csrf_token and csrf_token != cookie_csrf:
+            response.set_cookie(
+                CSRF_COOKIE,
+                csrf_token,
+                httponly=False,
+                samesite="strict",
+                secure=_is_secure_cookie(request),
+                max_age=SESSION_SECONDS,
+                path="/",
+            )
+        return response
 
     @app.patch("/api/account/profile")
     def update_my_profile(body: ProfileUpdatePayload, request: Request):

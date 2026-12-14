@@ -627,6 +627,31 @@ class AuthRBACStore:
             return False
         return hmac.compare_digest(session_csrf_hash, digest(provided_csrf.strip()))
 
+    def ensure_session_csrf(self, token: str | None, provided_csrf: str | None = None) -> str:
+        """Đảm bảo phiên hợp lệ luôn có mã CSRF đồng bộ (tự cấp bù cho phiên cũ trước migration)."""
+        if not isinstance(token, str) or not token or len(token) > 128:
+            return ""
+        token_hash = digest(token)
+        now = int(self.clock())
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT csrf_token_hash FROM sessions "
+                "WHERE token = ? AND expires > ? AND revoked = 0",
+                (token_hash, now),
+            ).fetchone()
+            if not row:
+                return ""
+            existing_hash = str(row["csrf_token_hash"] or "")
+            cleaned = provided_csrf.strip() if isinstance(provided_csrf, str) else ""
+            if existing_hash and cleaned and hmac.compare_digest(existing_hash, digest(cleaned)):
+                return cleaned
+            fresh_csrf = secrets.token_urlsafe(32)
+            db.execute(
+                "UPDATE sessions SET csrf_token_hash = ? WHERE token = ?",
+                (digest(fresh_csrf), token_hash),
+            )
+            return fresh_csrf
+
     def logout(self, token: str | None) -> None:
         if isinstance(token, str) and token:
             with self.connect() as db:

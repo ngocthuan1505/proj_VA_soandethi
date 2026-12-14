@@ -157,3 +157,20 @@ def test_parse_questions_http_local_and_team_auth(tmp_path: Path):
         body = authed.json()
         assert body["questions"][0]["incomplete"] is True
         assert body["issues"][0]["code"] == "missing_options"
+
+
+def test_parse_questions_supports_unaccented_cau_and_bai():
+    result = parse_questions_with_diagnostics(
+        "Cau 1. Tim cuc tri cua ham so y = x^3 - 3x + 2.\n"
+        "A. x = 1 va x = -1\n"
+        "B. x = 0 va x = 2\n"
+        "C. x = -2 va x = 2\n"
+        "D. Khong co cuc tri\n\n"
+        "Bai 2 (2 điểm). Giai phuong trinh x^2 - 4 = 0.",
+        page=1,
+    )
+    assert len(result["questions"]) == 2
+    assert result["questions"][0]["type"] == "mcq"
+    assert len(result["questions"][0]["options"]) == 4
+    assert result["questions"][1]["type"] == "essay"
+    assert result["questions"][1]["points"] == 2.0

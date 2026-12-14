@@ -36,7 +36,7 @@ export function openPdfSource(c,source,onBack,opts={}){
 
 
 // Chỉ dựng một trang khi người dùng chọn vùng; giữ trình xem gốc để chọn chữ.
-export function mountSourceCopyControls(container,{url='',image='',page=1,notify=()=>{}}={}) {
+export function mountSourceCopyControls(container,{url='',image='',page=1,notify=()=>{},onPageChange=null}={}) {
  if(typeof container?.prepend!=='function'||(!url&&!image))return;
  const host=document.createElement('div');host.className='source-copy';
  host.innerHTML='<button type="button" data-region aria-expanded="false">Chọn vùng hình</button><div data-region-body hidden><div class="source-copy-tools"><button type="button" data-prev>←</button><span data-page></span><button type="button" data-next>→</button><button type="button" data-copy disabled>Sao chép</button><span data-copy-status role="status">Kéo chọn hình rồi nhấn Ctrl+C</span></div><div class="source-copy-page"><canvas tabindex="0" aria-label="Kéo chọn vùng hình để sao chép"></canvas><div class="source-copy-selection" hidden></div></div></div>';
@@ -97,8 +97,8 @@ export function mountSourceCopyControls(container,{url='',image='',page=1,notify
  };
  copyBtn.onclick=()=>{window.getSelection()?.removeAllRanges();void copy();};
  host.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&rect&&copyTarget()){e.preventDefault();e.stopPropagation();if(data)void copy();else {pendingCopy=true;status.textContent='Đang chuẩn bị và sao chép hình…';}}if(e.key==='Escape'&&copyTarget()){e.stopPropagation();clear();}};
- prev.onclick=()=>{if(!busy&&number>1){number--;void draw();}};
- next.onclick=()=>{if(!busy&&number<total){number++;void draw();}};
+ prev.onclick=()=>{if(!busy&&number>1){number--;void draw().then(()=>{if(!disposed&&ready)onPageChange?.(number);});}};
+ next.onclick=()=>{if(!busy&&number<total){number++;void draw().then(()=>{if(!disposed&&ready)onPageChange?.(number);});}};
  toggle.onclick=()=>{body.hidden=!body.hidden;toggle.setAttribute('aria-expanded',String(!body.hidden));if(body.hidden)clear();else if(!ready)void draw();};
  const dialog=container.closest('dialog');
  const dispose=()=>{if(disposed)return;disposed=true;clear();observer?.disconnect();document.removeEventListener('copy',onCopy);dialog?.removeEventListener('close',dispose);renderTask?.cancel();loading?.destroy()?.catch(()=>{});canvas.width=canvas.height=0;};
