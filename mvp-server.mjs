@@ -79,7 +79,7 @@ const server = http.createServer(async (req, res) => {
             'print-paper.js', 'formatted-content.js', 'export-request.js', 'local-ocr.js', 'save-status.js', 'exam-shuffle.js', 'variant-studio.js', 'source-icons.js',
             'source-pdf-preview.js', 'statement-index.js', 'studio-panel.js',
             'note-editor.js', 'formula-palette.js', 'math-notation.js', 'menu-icons.js',
-            'paper-flow.js', 'exam-paper-preset.js', 'uuid.js'
+            'paper-flow.js', 'exam-paper-preset.js', 'uuid.js', 'auth-ui.js'
         ];
         if (!allowed.includes(rel) && !rel.startsWith('assets/') && !rel.startsWith('exports/')) {
             return send(res, { error: 'Không tìm thấy tài nguyên.' }, 404);

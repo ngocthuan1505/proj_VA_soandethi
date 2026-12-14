@@ -10,6 +10,7 @@ import {
   detectGraphSuggestionsFromText,
   getSubjectQuickTemplates,
   classifySubjectFamily,
+  formatFigureCaptionForKatex,
 } from './function-graph.js';
 export {
   buildGraph2DSpec,
@@ -18,6 +19,7 @@ export {
   detectGraphSuggestionsFromText,
   getSubjectQuickTemplates,
   classifySubjectFamily,
+  formatFigureCaptionForKatex,
 };
 const EPS=1e-8,validName=n=>/^[A-Z][A-Za-z0-9_]{0,8}$/.test(n),add=(a,b)=>({x:a.x+b.x,y:a.y+b.y}),sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y}),mul=(a,t)=>({x:a.x*t,y:a.y*t}),dot=(a,b)=>a.x*b.x+a.y*b.y,cross=(a,b)=>a.x*b.y-a.y*b.x;
 export const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -41,10 +43,10 @@ export const FIGURE_PRESET_ITEMS=[
 export function buildFigurePresetSpec(presetId,width=480){
  const safeWidth=Math.min(700,Math.max(180,Number(width)||480));
  if(presetId==='function_2d'){
-  return buildGraph2DSpec(['x^2 - 2x - 3'],{width:safeWidth,caption:'Đồ thị hàm số y = x^2 - 2x - 3'});
+  return buildGraph2DSpec(['x^2 - 2x - 3'],{width:safeWidth,caption:'Đồ thị hàm số $y = x^2 - 2x - 3$'});
  }
  if(presetId==='function_3d'){
-  return buildGraph3DSpec('x^3 + y^3 - 3xy',{width:safeWidth,caption:'Đồ thị mặt z = x^3 + y^3 - 3xy'});
+  return buildGraph3DSpec('x^3 + y^3 - 3xy',{width:safeWidth,caption:'Đồ thị mặt $z = x^3 + y^3 - 3xy$'});
  }
  if(presetId==='chart_bar'||presetId==='chart_line'||presetId==='chart_pie'){
   const ct=presetId.replace('chart_','');

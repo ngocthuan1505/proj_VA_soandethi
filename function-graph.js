@@ -664,7 +664,9 @@ export function buildGraph2DSpec(expressions, opts = {}) {
     shadeBetween: Boolean(opts.shadeBetween && exprList.length >= 2),
     caption: String(
       opts.caption ||
-      (exprList.length === 1 ? `Đồ thị ${lhs} = ${exprList[0]}` : `Đồ thị ${exprList.map(e => `${lhs} = ${e}`).join(' và ')}`)
+      (exprList.length === 1
+        ? `Đồ thị $${lhs} = ${exprList[0]}$`
+        : `Đồ thị ${exprList.map(e => `$${lhs} = ${e}$`).join(' và ')}`)
     ).trim(),
     width: Math.min(700, Math.max(180, Number(opts.width) || 480)),
     align: opts.align || 'center',
@@ -692,8 +694,8 @@ export function buildGraph3DSpec(expression, opts = {}) {
     caption: String(
       opts.caption ||
       (opts.style === 'contour'
-        ? `Đường đồng mức của hàm số f(x, y) = ${expr}`
-        : `Đồ thị mặt z = ${expr}`)
+        ? `Đường đồng mức của hàm số $f(x, y) = ${expr}$`
+        : `Đồ thị mặt $z = ${expr}$`)
     ).trim(),
     width: Math.min(700, Math.max(180, Number(opts.width) || 480)),
     align: opts.align || 'center',
@@ -858,14 +860,14 @@ export function detectGraphSuggestionsFromText(rawText, context = {}) {
         label: `Mặt 3D: z = ${norm}`,
         shortLabel: `Đồ thị 3D: f(x,y) = ${norm}`,
         kind: 'graph3d',
-        spec: buildGraph3DSpec(norm, { style: 'surface', caption: `Đồ thị mặt z = ${norm}` }),
+        spec: buildGraph3DSpec(norm, { style: 'surface', caption: `Đồ thị mặt $z = ${norm}$` }),
       });
       suggestions.push({
         id: `suggest-3d-contour-${suggestions.length}`,
         label: `Đường đồng mức: f(x, y) = ${norm}`,
         shortLabel: `Đường đồng mức f(x,y)`,
         kind: 'graph3d',
-        spec: buildGraph3DSpec(norm, { style: 'contour', caption: `Đường đồng mức hàm số f(x, y) = ${norm}` }),
+        spec: buildGraph3DSpec(norm, { style: 'contour', caption: `Đường đồng mức hàm số $f(x, y) = ${norm}$` }),
       });
     }
 
@@ -908,7 +910,7 @@ export function detectGraphSuggestionsFromText(rawText, context = {}) {
           xLabel: meta.xLabel,
           yLabel: meta.yLabel,
           positiveDomain: true,
-          caption: `Đồ thị ${lhsVar}(t) = ${norm}`,
+          caption: `Đồ thị $${lhsVar}(t) = ${norm}$`,
         }),
       });
     }
@@ -1010,7 +1012,7 @@ export function detectGraphSuggestionsFromText(rawText, context = {}) {
         label: `Đồ thị 2D: y = ${expr}`,
         shortLabel: `y = ${expr}`,
         kind: 'graph2d',
-        spec: buildGraph2DSpec([expr], { caption: `Đồ thị hàm số y = ${expr}` }),
+        spec: buildGraph2DSpec([expr], { caption: `Đồ thị hàm số $y = ${expr}$` }),
       });
     }
   }
@@ -1122,6 +1124,81 @@ function fmtTick(v) {
   return String(r).replace('.', ',');
 }
 
+function cleanExprForMathDisplay(raw) {
+  return String(raw || '')
+    .replace(/\\pi\b|\bpi\b/gi, 'π')
+    .replace(/\\sqrt\s*\{([^}]+)\}/g, '√($1)')
+    .replace(/\bsqrt\s*\(([^)]+)\)/gi, '√($1)')
+    .replace(/\\cdot/g, '·')
+    .replace(/\s*\*\s*(?=[a-zA-Zπ(])/g, '')
+    .replace(/\s*\*\s*/g, '·')
+    .replace(/\\le\b/g, '≤')
+    .replace(/\\ge\b/g, '≥')
+    .replace(/\s*-\s*/g, ' − ')
+    .replace(/^\s*−\s*/, '−')
+    .replace(/\(\s*−\s*/g, '(−')
+    .replace(/=\s*−\s*/g, '= −')
+    .replace(/\s*\+\s*/g, ' + ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function formatMathSVGMarkup(raw) {
+  const s = cleanExprForMathDisplay(raw);
+  let out = '';
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] === '^') {
+      let sup = '';
+      if (s[i + 1] === '{') {
+        const close = s.indexOf('}', i + 2);
+        if (close > i + 2) {
+          sup = s.slice(i + 2, close);
+          i = close + 1;
+        } else {
+          out += '^';
+          i += 1;
+          continue;
+        }
+      } else {
+        const m = s.slice(i + 1).match(/^[−\-+]?[0-9a-zA-Zπ]+/);
+        if (m) {
+          sup = m[0];
+          i += 1 + sup.length;
+        } else {
+          out += '^';
+          i += 1;
+          continue;
+        }
+      }
+      out += `<tspan baseline-shift="super" font-size="74%" font-style="normal">${esc(sup.trim())}</tspan>`;
+      continue;
+    }
+    out += esc(s[i]);
+    i += 1;
+  }
+  return out;
+}
+
+export function formatFigureCaptionForKatex(caption) {
+  const text = String(caption || '').trim();
+  if (!text || text.includes('$')) return text;
+  // Tự bọc các phương trình hàm số thuần (VD: "Đồ thị hàm số y = x^2 - 2x - 3") trong $...$ để KaTeX dựng đẹp
+  return text.replace(
+    /(?:^|(?<=[\s:(]))((?:[fghFGH]\s*\(\s*x(?:\s*[,;]\s*y)?\s*\)|[xuiavsqNpz]\s*\(\s*[txV]\s*\)|[yzxuip])\s*=\s*[^,.;\n]+?)(?=(?:\s+(?:và|trong|trên|với|tại|theo)\b|[.;,\n]|$))/g,
+    (match, eq) => {
+      const trimmed = eq.trim();
+      if (!/[0-9^/\\*+\-()]/.test(trimmed)) return match;
+      const latex = trimmed
+        .replace(/π/g, '\\pi ')
+        .replace(/√(\d+)/g, '\\sqrt{$1}')
+        .replace(/√\(([^)]+)\)/g, '\\sqrt{$1}')
+        .replace(/\*/g, ' ');
+      return `$${latex}$`;
+    }
+  );
+}
+
 export function renderGraph2DSVG(spec) {
   const { variable, exprs, fns } = validateGraphSpec(spec);
   const evalAt = (fn, v) => fn({ [variable]: v });
@@ -1130,8 +1207,8 @@ export function renderGraph2DSVG(spec) {
   const xLabel = String(spec.xLabel || variable || 'x');
   const yLabel = String(spec.yLabel || 'y');
   const lhsName = yLabel.split(/\s|\(/)[0] || 'y';
-  const W = 480, H = 340;
-  const padL = 48, padR = 32, padT = 28, padB = 42;
+  const W = 520, H = 340;
+  const padL = 46, padR = 26, padT = 28, padB = 26;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const clipId = `g2d-clip-${Math.abs(exprs.join('').split('').reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 7)) % 99991}`;
@@ -1144,6 +1221,7 @@ export function renderGraph2DSVG(spec) {
   const yStep = niceStep(yMax - yMin, 6);
   const parts = [];
 
+  parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`);
   parts.push(`<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>`);
 
   if (spec.grid !== false) {
@@ -1270,13 +1348,56 @@ export function renderGraph2DSVG(spec) {
   }
   parts.push(`<g class="graph-ticks">${ticks.join('')}</g>`);
 
-  const legendItems = exprs.map((e, ci) => {
-    const color = CURVE_COLORS[ci % CURVE_COLORS.length];
-    const lx = padL + ci * Math.floor(plotW / Math.max(1, exprs.length));
-    const lbl = `${lhsName} = ${e.length > 26 ? e.slice(0, 25) + '…' : e}`;
-    return `<line x1="${lx}" y1="${H - 12}" x2="${lx + 14}" y2="${H - 12}" stroke="${color}" stroke-width="2.2"/><text x="${lx + 18}" y="${H - 8}" font-family="Times New Roman,serif" font-style="italic" font-size="11.5" fill="#1e293b">${esc(lbl)}</text>`;
+  // Đặt khung chú thích (gạch màu + công thức định dạng toán) gọn BÊN TRONG vùng đồ thị, tự chọn góc ít đè đường cong nhất
+  const legendEntries = exprs.map((e, ci) => {
+    const rawShort = e.length > 28 ? e.slice(0, 27) + '…' : e;
+    const plainLen = cleanExprForMathDisplay(`${lhsName} = ${rawShort}`).length;
+    return {
+      color: CURVE_COLORS[ci % CURVE_COLORS.length],
+      markup: formatMathSVGMarkup(`${lhsName} = ${rawShort}`),
+      estW: Math.min(plotW - 24, Math.max(96, 36 + plainLen * 6.5)),
+    };
   });
-  parts.push(`<g class="graph-legend">${legendItems.join('')}</g>`);
+  const legW = Math.min(plotW - 18, Math.max(...legendEntries.map(it => it.estW)));
+  const rowH = 19;
+  const legH = 12 + legendEntries.length * rowH;
+  const cornerCandidates = [
+    { x: padL + plotW - legW - 10, y: padT + 10 },
+    { x: padL + 10, y: padT + 10 },
+    { x: padL + plotW - legW - 10, y: padT + plotH - legH - 10 },
+    { x: padL + 10, y: padT + plotH - legH - 10 },
+  ];
+  let bestCorner = cornerCandidates[0];
+  let bestScore = Infinity;
+  for (const cand of cornerCandidates) {
+    let score = 0;
+    // Phạt nhẹ nếu đè lên trục tung/hoành
+    if (axisY >= cand.x - 4 && axisY <= cand.x + legW + 4) score += 6;
+    if (axisX >= cand.y - 4 && axisX <= cand.y + legH + 4) score += 6;
+    for (const fn of fns) {
+      for (let i = 0; i <= 80; i++) {
+        const xv = xMin + ((xMax - xMin) * i) / 80;
+        const yv = evalAt(fn, xv);
+        if (!Number.isFinite(yv)) continue;
+        const px = sx(xv), py = sy(yv);
+        if (px >= cand.x - 6 && px <= cand.x + legW + 6 && py >= cand.y - 6 && py <= cand.y + legH + 6) {
+          score += 2;
+        }
+      }
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      bestCorner = cand;
+    }
+  }
+  const lx0 = f(bestCorner.x), ly0 = f(bestCorner.y);
+  const legendRows = legendEntries.map((item, idx) => {
+    const ry = f(ly0 + 16 + idx * rowH);
+    return `<line x1="${f(lx0 + 10)}" y1="${f(ry - 4)}" x2="${f(lx0 + 25)}" y2="${f(ry - 4)}" stroke="${item.color}" stroke-width="2.3" stroke-linecap="round"/><text x="${f(lx0 + 31)}" y="${ry}" font-family="Times New Roman,serif" font-style="italic" font-size="12.5" fill="#0f172a">${item.markup}</text>`;
+  });
+  parts.push(
+    `<g class="graph-legend"><rect x="${lx0}" y="${ly0}" width="${f(legW)}" height="${f(legH)}" rx="6" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.9"/>${legendRows.join('')}</g>`
+  );
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(spec.caption || `Đồ thị ${lhsName} = ${exprs[0]}`)}">${parts.join('')}</svg>`;
 }
@@ -1322,7 +1443,7 @@ function renderGraph3DContourSVG(spec, fn) {
     });
   });
 
-  const parts = [];
+  const parts = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`];
   parts.push(`<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>`);
 
   const cellW = plotW / G;
@@ -1514,7 +1635,7 @@ export function renderGraph3DSVG(spec) {
   }
 
   const titleTxt = `z = ${expr.length > 34 ? expr.slice(0, 33) + '…' : expr}`;
-  parts.push(`<text x="16" y="22" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f4c81">${esc(titleTxt)}</text>`);
+  parts.push(`<text x="16" y="22" font-family="Times New Roman,serif" font-style="italic" font-size="13.5" fill="#0f4c81">${formatMathSVGMarkup(titleTxt)}</text>`);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(spec.caption || `Đồ thị mặt z = ${expr}`)}">${parts.join('')}</svg>`;
 }

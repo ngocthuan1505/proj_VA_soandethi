@@ -13,6 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
+from mach_backend.auth_rbac import AuthRBACStore, is_production_env
+from mach_backend.auth_routes import CSRF_COOKIE, install_auth_rbac_routes
 from mach_backend.exam_rooms import install_exam_rooms, is_public_room_path, retired_room_response
 from mach_backend.local_credentials import LocalConnectionStore
 from mach_backend.local_workspace import (
@@ -52,7 +54,14 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     app = FastAPI(title="Soạn đề thi · Chế độ nhóm tại máy")
     accounts = TeamAccounts(directory, **({"clock": clock} if clock else {}))
     accounts.provision_developer(os.environ.get("MACH_TEAM_ADMIN_PASSWORD") or None)
+    rbac_store = AuthRBACStore(
+        directory,
+        **({"clock": clock} if clock else {}),
+        legacy_team_role=True,
+        seed_env_admin=True,
+    )
     app.state.accounts = accounts
+    app.state.auth_store = rbac_store
     if os.environ.get("MACH_TEAM_BOOTSTRAP_ADMIN") == "1":
         with accounts.connect() as db:
             empty = db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
@@ -102,10 +111,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
             "workspace": "team:" + current["id"],
             "localPoC": True,
             "teamMode": True,
+            "authEnabled": True,
+            "openRegistration": False,
             "sharedSnapshots": True,
             "localOnly": True,
             "online": True,
-            "admin": current["role"] == "admin",
+            "admin": current["role"] == "admin" or current.get("rbacRole") == "ADMIN",
+            "rbacRole": current.get("rbacRole", "ADMIN" if current["role"] == "admin" else "USER"),
             "credits": {"balance": 1000},
         }
 
@@ -234,7 +246,13 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 ).fetchone()
                 is not None
             )
-        return {"needsAdminSetup": not has_users, "adminInviteAvailable": invitation}
+        return {
+            "needsAdminSetup": not has_users,
+            "adminInviteAvailable": invitation,
+            "openRegistration": False,
+            "teamMode": True,
+            "productionMode": is_production_env(),
+        }
 
     @app.get("/api/team/health")
     def health():
@@ -250,18 +268,31 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         current = user(request)
         if not current:
             raise HTTPException(401, "Đăng nhập trước khi mở kho đề.")
-        return account_info(current)
+        info = account_info(current)
+        info["csrfToken"] = request.cookies.get(CSRF_COOKIE) or ""
+        return info
 
     def signed_in(result):
-        current, token = result
-        response = JSONResponse({"user": current})
+        current, token, csrf_token = result
+        secure = os.environ.get("MACH_TEAM_HTTPS", "0") == "1"
+        response = JSONResponse({"user": current, "csrfToken": csrf_token})
         response.set_cookie(
             COOKIE,
             token,
             httponly=True,
             samesite="strict",
-            secure=os.environ.get("MACH_TEAM_HTTPS", "0") == "1",
+            secure=secure,
             max_age=SESSION_SECONDS,
+            path="/",
+        )
+        response.set_cookie(
+            CSRF_COOKIE,
+            csrf_token,
+            httponly=False,
+            samesite="strict",
+            secure=secure,
+            max_age=SESSION_SECONDS,
+            path="/",
         )
         return response
 
@@ -273,6 +304,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
                 body.password,
                 request.client.host if request.client else "unknown",
                 with_session=True,
+                with_csrf=True,
             )
         )
 
@@ -280,7 +312,12 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     def register(body: Register):
         return signed_in(
             accounts.create(
-                body.email, body.password, body.name, body.inviteCode, with_session=True
+                body.email,
+                body.password,
+                body.name,
+                body.inviteCode,
+                with_session=True,
+                with_csrf=True,
             )
         )
 
@@ -288,8 +325,16 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
     def logout(request: Request):
         accounts.logout(request.cookies.get(COOKIE))
         response = JSONResponse({"ok": True})
-        response.delete_cookie(COOKIE, httponly=True, samesite="strict")
+        response.delete_cookie(COOKIE, httponly=True, samesite="strict", path="/")
+        response.delete_cookie(CSRF_COOKIE, httponly=False, samesite="strict", path="/")
         return response
+
+    install_auth_rbac_routes(
+        app,
+        rbac_store,
+        session_cookie_name=COOKIE,
+        install_login_routes=False,
+    )
 
     @app.post("/api/account/invitations")
     def invitation(body: Invitation, request: Request):
