@@ -15287,6 +15287,160 @@ dialog:has(#export-header-disclosure) .export-backup-action { margin-top:12px; }
   align-items: center;
 }
 
+.figure-preview-stage {
+  position: relative;
+}
+
+#figure-preview.is-orbit-3d {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+#figure-preview.is-orbit-3d.is-dragging {
+  cursor: grabbing;
+}
+
+.figure-orbit-hud {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+}
+
+.figure-orbit-hud[hidden] {
+  display: none;
+}
+
+.figure-orbit-hud-tip {
+  opacity: 0.86;
+}
+
+.figure-orbit-hud-sep {
+  opacity: 0.45;
+}
+
+.figure-orbit-hud-angles {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.figure-orbit-hud-reset {
+  pointer-events: auto;
+  margin-left: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.figure-orbit-hud-reset:hover {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.graph-orbit-panel {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #dbe6f2);
+  background: color-mix(in srgb, var(--surface-muted, #f8fafc) 70%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.graph-orbit-panel[hidden] {
+  display: none;
+}
+
+.graph-orbit-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.graph-orbit-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.graph-orbit-hint {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.graph-angle-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.graph-view-btn {
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  padding: 4px 4px;
+  font-size: 11px;
+}
+
+.graph-view-btn.is-active {
+  background: var(--brand, #0f4c81);
+  border-color: var(--brand, #0f4c81);
+  color: #ffffff;
+}
+
+.graph-angle-compact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.graph-angle-compact label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.graph-angle-compact label span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.graph-angle-compact label b {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.graph-angle-compact input[type="number"] {
+  padding: 4px 7px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 /* Logo cá voi của nhóm: ảnh lấp đầy ô logo ở mọi giao diện. */
 html body .mach-logo{background:#fff;overflow:hidden;padding:0}
 html body .mach-logo>img{display:block;width:100%;height:100%;border-radius:inherit}

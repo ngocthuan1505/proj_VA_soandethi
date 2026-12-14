@@ -1070,3 +1070,18 @@ html body .home-view .proactive-card>.buttons button{position:relative;z-index:2
 html body .proactive-card.is-urgent{border-color:var(--danger);border-left-width:5px}
 html body .proactive-card.is-urgent:hover{border-color:var(--danger)}
 html body .proactive-card .pill.is-danger{color:var(--danger);border-color:var(--danger);background:transparent;font-weight:700}
+/* Tài liệu đang đọc: viền nhấp nháy và tia sáng chạy quanh khung. */
+@property --source-reading-angle{syntax:"<angle>";initial-value:0deg;inherits:false}
+.notebook-source-row.is-reading-source::before{content:"";position:absolute;inset:0;box-sizing:border-box;padding:2px;border-radius:inherit;pointer-events:none;background:conic-gradient(from var(--source-reading-angle),transparent 0deg 270deg,#60a5fa 320deg,#e0f2fe 350deg,transparent 360deg);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:source-reading-ray 2.4s linear infinite}
+@keyframes source-reading-ray{to{--source-reading-angle:360deg}}
+@media(prefers-reduced-motion:reduce){.notebook-source-row.is-reading-source::before{animation:none;--source-reading-angle:45deg}.notebook-source-row.is-reading-source::after{animation:none;opacity:.7}}
+
+html body .solution-short-view{padding:16px;line-height:1.7}
+html body .solution-short-view>p+p{margin-top:12px!important}
+html body .solution-short-view .md-katex-display{display:block;margin:12px 0;overflow-x:auto;overflow-y:hidden}
+html body .solution-short-view .katex-display{margin:0;text-align:left}
+
+/* Vùng chọn ảnh có hàng công cụ riêng, căn cùng lề tiêu đề trang. */
+.source-reader>.source-copy{padding:12px 20px;border-bottom:1px solid var(--line);box-sizing:border-box}
+.source-reader>.source-copy>[data-region]{display:inline-flex;align-items:center;justify-content:center;min-height:34px;margin:0;padding:6px 12px;font-size:14px;line-height:20px;border-radius:8px}
+.source-copy-tools{align-items:center;flex-wrap:wrap;gap:8px}

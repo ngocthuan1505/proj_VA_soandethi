@@ -244,7 +244,15 @@ export function mountStudio(context) {
   toolbar?.querySelector('[data-action="menu"][data-menu="insert"]')?.remove();
 
   c = context; document.body.classList.add('studio'); prepareHeading(); prepareSections(); inlineAnswers(); compactCompose(); const footer = $('.main-footer'); if (footer && !$('.studio-page-controls')) footer.insertAdjacentHTML('beforeend', `<div class="studio-page-controls"><span class="studio-page-status" hidden>Trang 1</span><div class="page-navigation"><label for="page-jump">Trang</label><input id="page-jump" type="number" min="1" value="1" aria-label="Đến trang"><span id="page-total"></span></div><span class="footer-sep" aria-hidden="true">·</span><span class="studio-q-count"></span><span class="footer-sep" aria-hidden="true">·</span><span class="studio-word-count"></span></div>`); mountPaperText(c); mountPages(c); mountDesign(c); mountUsability(c); decorateOutline(); paintWords(); if (document.querySelector('.paper.ai-writing')) document.querySelectorAll('.paper input,.paper textarea').forEach(n => n.disabled = true);
-  if (!initialized) { initialized = true; document.addEventListener('editor-content-changed', () => { paintWords(); decorateOutline(); }); document.addEventListener('change', handleChange); document.addEventListener('change', ev => { if (ev.target.id === 'doc-font' && selectedTypography('fontFamily', ev.target.value) || ev.target.id === 'doc-fontsize' && selectedTypography('fontSize', Number(ev.target.value))) ev.stopImmediatePropagation(); }, true); document.addEventListener('input', handleInput); document.addEventListener('pointerdown', dragPoint); document.addEventListener('click', ev => {
+  if (!initialized) { initialized = true; document.addEventListener('editor-content-changed', () => { paintWords(); decorateOutline(); }); document.addEventListener('change', handleChange); document.addEventListener('change', ev => { if (ev.target.id === 'doc-font' && selectedTypography('fontFamily', ev.target.value) || ev.target.id === 'doc-fontsize' && selectedTypography('fontSize', Number(ev.target.value))) ev.stopImmediatePropagation(); }, true); document.addEventListener('input', handleInput); document.addEventListener('pointerdown', dragPoint); document.addEventListener('pointerdown', drag3DOrbit); document.addEventListener('dblclick', ev => { if (ev.target.closest?.('#figure-preview.is-orbit-3d') && !ev.target.closest?.('.figure-orbit-hud')) setGraph3DView(36, 26); }); document.addEventListener('click', ev => {
+  const viewPresetBtn = ev.target.closest?.('[data-graph-view-preset]');
+  if (viewPresetBtn && figureState?.kind === 'graph3d') {
+    const preset = viewPresetBtn.dataset.graphViewPreset;
+    if (preset === 'top') setGraph3DView(38, 68);
+    else if (preset === 'front') setGraph3DView(0, 16);
+    else setGraph3DView(36, 26);
+    return;
+  }
   const suggestBtn = ev.target.closest?.('.figure-suggestion-btn[data-figure-suggestion]');
   if (suggestBtn) {
     const form = suggestBtn.closest('#figure-form.visual-figure-form');
@@ -307,6 +315,62 @@ function parseChartItemsTextarea(raw) {
     .filter(Boolean)
     .slice(0, 12);
 }
+function normalizeAngle360(deg, fallback = 0) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return fallback;
+  let w = ((Math.round(n) + 180) % 360 + 360) % 360 - 180;
+  if (w === -180 && n > 0) w = 180;
+  return w;
+}
+function normalizeYaw(deg) {
+  return normalizeAngle360(deg, 36);
+}
+function normalizePitch(deg) {
+  return normalizeAngle360(deg, 26);
+}
+function isInteractive3D(spec) {
+  return Boolean(spec && spec.kind === 'graph3d' && spec.style !== 'contour');
+}
+function syncGraph3DControls() {
+  const previewEl = $('#figure-preview');
+  const active3D = isInteractive3D(figureState);
+  if (previewEl) previewEl.classList.toggle('is-orbit-3d', active3D);
+  const hud = $('.figure-orbit-hud');
+  if (hud) hud.hidden = !active3D;
+  if (!figureState || figureState.kind !== 'graph3d') return;
+  const yaw = normalizeYaw(figureState.yaw ?? 36);
+  const pitch = normalizePitch(figureState.pitch ?? 26);
+  const yawReadout = document.querySelector('[data-graph-readout="yaw"]');
+  const pitchReadout = document.querySelector('[data-graph-readout="pitch"]');
+  if (yawReadout) yawReadout.textContent = `${yaw}°`;
+  if (pitchReadout) pitchReadout.textContent = `${pitch}°`;
+  const yawInput = document.querySelector('input[data-graph-field="yaw"]');
+  const pitchInput = document.querySelector('input[data-graph-field="pitch"]');
+  if (yawInput && yawInput !== document.activeElement) yawInput.value = String(yaw);
+  if (pitchInput && pitchInput !== document.activeElement) pitchInput.value = String(pitch);
+  const hudAngles = document.querySelector('[data-graph-hud-angles]');
+  if (hudAngles) hudAngles.textContent = `${yaw}° / ${pitch}°`;
+  const hintEl = $('#figure-preview-hint');
+  if (hintEl) {
+    hintEl.textContent = active3D
+      ? 'Kéo tự do 360° mọi hướng trên đồ thị · Nhấp đúp để đặt lại góc'
+      : 'Đường đồng mức f(x, y) = c kèm đánh dấu điểm dừng';
+  }
+  const presets = { default: [36, 26], top: [38, 68], front: [0, 16] };
+  document.querySelectorAll('.graph-view-btn[data-graph-view-preset]').forEach(btn => {
+    const target = presets[btn.dataset.graphViewPreset];
+    const match = Boolean(target && Math.abs(yaw - target[0]) <= 2 && Math.abs(pitch - target[1]) <= 2);
+    btn.classList.toggle('is-active', match);
+    btn.setAttribute('aria-pressed', match ? 'true' : 'false');
+  });
+}
+function setGraph3DView(yaw, pitch) {
+  if (!figureState || figureState.kind !== 'graph3d') return;
+  const next = clone(figureState);
+  next.yaw = normalizeYaw(yaw);
+  next.pitch = normalizePitch(pitch);
+  previewFigure(next);
+}
 function applyGraphControlChange(target) {
   if (!figureState || !['graph2d', 'graph3d', 'chart'].includes(figureState.kind)) return false;
   const field = target?.dataset?.graphField;
@@ -326,9 +390,11 @@ function applyGraphControlChange(target) {
     next.unit = String(target.value || '').trim();
   } else if (['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'yaw', 'pitch'].includes(field)) {
     const val = Number(target.value);
-    if (Number.isFinite(val)) next[field] = val;
-    const readout = document.querySelector(`[data-graph-readout="${field}"]`);
-    if (readout) readout.textContent = `${Math.round(val)}°`;
+    if (Number.isFinite(val)) {
+      if (field === 'yaw') next.yaw = normalizeYaw(val);
+      else if (field === 'pitch') next.pitch = normalizePitch(val);
+      else next[field] = val;
+    }
   } else if (field === 'style' && next.kind === 'graph3d') {
     next.style = target.value === 'contour' ? 'contour' : 'surface';
     const angleWrap = document.querySelector('[data-graph-angles]');
@@ -624,7 +690,9 @@ export function figureEditor(q, activePreset = '', opts = {}) {
       <label class="source-choice"><input type="checkbox" data-graph-field="shadeBetween" ${figureState.shadeBetween ? 'checked' : ''}> Tô miền giữa 2 đồ thị</label>`;
   } else if (isGraph3D) {
     const isContour = figureState.style === 'contour';
-    previewHint = isContour ? 'Đường đồng mức f(x, y) = c kèm đánh dấu điểm dừng' : 'Đồ thị mặt 3D z = f(x, y) — kéo thanh góc xoay bên phải để đổi góc nhìn';
+    const curYaw = normalizeYaw(figureState.yaw ?? 36);
+    const curPitch = normalizePitch(figureState.pitch ?? 26);
+    previewHint = isContour ? 'Đường đồng mức f(x, y) = c kèm đánh dấu điểm dừng' : 'Kéo tự do 360° mọi hướng trên đồ thị · Nhấp đúp để đặt lại góc';
     footerHint = 'Tự phát hiện điểm dừng/cực trị số học và dựng SVG sắc nét khi in hoặc xuất Word/PDF.';
     asideControlsHTML = `<h3>Hàm hai biến f(x, y)</h3>
       <label>Biểu thức f(x, y)
@@ -644,9 +712,20 @@ export function figureEditor(q, activePreset = '', opts = {}) {
         <label>z từ <input type="number" step="0.5" value="${esc(figureState.zMin)}" data-graph-field="zMin"></label>
         <label>đến <input type="number" step="0.5" value="${esc(figureState.zMax)}" data-graph-field="zMax"></label>
       </div>
-      <div data-graph-angles ${isContour ? 'hidden' : ''}>
-        <label class="graph-slider-row"><span>Xoay ngang <b data-graph-readout="yaw">${Math.round(Number(figureState.yaw) || 36)}°</b></span><input type="range" min="-180" max="180" step="2" value="${esc(figureState.yaw ?? 36)}" data-graph-field="yaw"></label>
-        <label class="graph-slider-row"><span>Góc nghiêng <b data-graph-readout="pitch">${Math.round(Number(figureState.pitch) || 26)}°</b></span><input type="range" min="5" max="75" step="2" value="${esc(figureState.pitch ?? 26)}" data-graph-field="pitch"></label>
+      <div class="graph-orbit-panel" data-graph-angles ${isContour ? 'hidden' : ''}>
+        <div class="graph-orbit-head">
+          <span class="graph-orbit-title">Góc nhìn 3D</span>
+          <span class="graph-orbit-hint">Xoay tự do 360°</span>
+        </div>
+        <div class="graph-angle-presets" role="group" aria-label="Góc nhìn 3D nhanh">
+          <button type="button" class="tiny-btn graph-view-btn" data-graph-view-preset="default">Mặc định</button>
+          <button type="button" class="tiny-btn graph-view-btn" data-graph-view-preset="top">Từ trên</button>
+          <button type="button" class="tiny-btn graph-view-btn" data-graph-view-preset="front">Ngang</button>
+        </div>
+        <div class="graph-angle-compact">
+          <label><span>Xoay <b data-graph-readout="yaw">${curYaw}°</b></span><input type="number" min="-180" max="180" step="1" value="${esc(curYaw)}" data-graph-field="yaw" aria-label="Góc xoay ngang"></label>
+          <label><span>Nghiêng <b data-graph-readout="pitch">${curPitch}°</b></span><input type="number" min="-180" max="180" step="1" value="${esc(curPitch)}" data-graph-field="pitch" aria-label="Góc nghiêng"></label>
+        </div>
       </div>
       <label class="source-choice"><input type="checkbox" data-graph-field="showCritical" ${figureState.showCritical !== false ? 'checked' : ''}> Đánh dấu điểm dừng / cực trị</label>`;
   } else if (isChart) {
@@ -677,12 +756,77 @@ export function figureEditor(q, activePreset = '', opts = {}) {
 
   const deleteBtnHTML = realQ?.figure ? `<button type="button" class="danger" data-action="studio-delete-figure" data-id="${esc(q.id)}">Xóa hình</button>` : '';
   const modalTitle = isChart ? 'Chèn & chỉnh biểu đồ số liệu' : (isGraph ? 'Chèn & chỉnh đồ thị hàm số' : 'Sửa hình minh họa');
-  c.modal(modalTitle, `<form id="figure-form" class="visual-figure-form" data-id="${esc(q.id)}" data-version="${esc(q.v)}">${suggestionsBarHTML}<div class="figure-presets-bar" role="group" aria-label="Mẫu hình học nhanh">${presetButtons}</div><div class="visual-figure-layout"><div><div class="figure-preview-toolbar"><span>${esc(previewHint)}</span>${b('studio-reset-figure', 'Đặt lại')}</div><div id="figure-preview">${renderFigure(figureState)}</div><p id="figure-error" role="alert"></p></div><aside>${asideControlsHTML}<label>Chú thích</label><input id="figure-caption" value="${esc(figureState.caption || '')}"><label>Độ rộng hình (px)</label><input name="width" type="number" min="180" max="700" value="${esc(figureState.width || 480)}"></aside></div><details class="figure-advanced"><summary>Chỉnh thông số tọa độ nâng cao</summary>${pointsHTML}<textarea id="figure-spec" name="spec" rows="9" spellcheck="false">${esc(JSON.stringify(figureState, null, 2))}</textarea></details><div class="modal-foot"><span>${esc(footerHint)}</span>${deleteBtnHTML}<button type="button" data-action="studio-cancel-figure">Hủy</button><button class="primary" type="submit">Lưu hình</button></div></form>`);
+  const active3D = isInteractive3D(figureState);
+  const orbitHudHTML = isGraph3D ? `<div class="figure-orbit-hud" ${active3D ? '' : 'hidden'}><span class="figure-orbit-hud-tip">Kéo tự do 360°</span><span class="figure-orbit-hud-sep" aria-hidden="true">·</span><span class="figure-orbit-hud-angles" data-graph-hud-angles>${normalizeYaw(figureState.yaw ?? 36)}° / ${normalizePitch(figureState.pitch ?? 26)}°</span><button type="button" class="figure-orbit-hud-reset" data-graph-view-preset="default" title="Đặt lại góc nhìn mặc định (hoặc nhấp đúp)">Đặt lại</button></div>` : '';
+  c.modal(modalTitle, `<form id="figure-form" class="visual-figure-form" data-id="${esc(q.id)}" data-version="${esc(q.v)}">${suggestionsBarHTML}<div class="figure-presets-bar" role="group" aria-label="Mẫu hình học nhanh">${presetButtons}</div><div class="visual-figure-layout"><div><div class="figure-preview-toolbar"><span id="figure-preview-hint">${esc(previewHint)}</span>${b('studio-reset-figure', 'Đặt lại')}</div><div class="figure-preview-stage"><div id="figure-preview" class="${active3D ? 'is-orbit-3d' : ''}">${renderFigure(figureState)}</div>${orbitHudHTML}</div><p id="figure-error" role="alert"></p></div><aside>${asideControlsHTML}<label>Chú thích</label><input id="figure-caption" value="${esc(figureState.caption || '')}"><label>Độ rộng hình (px)</label><input name="width" type="number" min="180" max="700" value="${esc(figureState.width || 480)}"></aside></div><details class="figure-advanced"><summary>Chỉnh thông số tọa độ nâng cao</summary>${pointsHTML}<textarea id="figure-spec" name="spec" rows="9" spellcheck="false">${esc(JSON.stringify(figureState, null, 2))}</textarea></details><div class="modal-foot"><span>${esc(footerHint)}</span>${deleteBtnHTML}<button type="button" data-action="studio-cancel-figure">Hủy</button><button class="primary" type="submit">Lưu hình</button></div></form>`);
   decoratePoints();
+  syncGraph3DControls();
 }
 function previewFigure(next) { try { solveFigure(next); figureState = next; syncFigure(); const err = $('#figure-error'); if (err) err.textContent = ''; } catch (e) { const err = $('#figure-error'); if (err) err.textContent = e.message; } }
-function syncFigure() { if (!figureState) return; $('#figure-spec').value = JSON.stringify(figureState, null, 2); $('#figure-preview').innerHTML = renderFigure(figureState); decoratePoints(); if (figureState.points) { for (const n of document.querySelectorAll('[data-point-axis]')) if (n !== document.activeElement && figureState.points[n.dataset.pointName]) n.value = Number(figureState.points[n.dataset.pointName][n.dataset.pointAxis].toFixed(2)); } const err = $('#figure-error'); if (err) err.textContent = ''; }
+function syncFigure() { if (!figureState) return; $('#figure-spec').value = JSON.stringify(figureState, null, 2); $('#figure-preview').innerHTML = renderFigure(figureState); decoratePoints(); syncGraph3DControls(); if (figureState.points) { for (const n of document.querySelectorAll('[data-point-axis]')) if (n !== document.activeElement && figureState.points[n.dataset.pointName]) n.value = Number(figureState.points[n.dataset.pointName][n.dataset.pointAxis].toFixed(2)); } const err = $('#figure-error'); if (err) err.textContent = ''; }
 function decoratePoints() { const svg = $('#figure-preview svg'); if (!svg || !figureState || !figureState.points) return; const names = Object.keys(solveFigure(figureState).points), circles = [...svg.querySelectorAll('circle')].filter(n => Number(n.getAttribute('r')) < 3); circles.forEach((n, i) => { const name = names[i]; if (name in figureState.points) { n.dataset.dragPoint = name; n.setAttribute('r', '5'); n.setAttribute('fill', '#4b86c4'); n.style.cursor = 'grab'; } }); }
+function drag3DOrbit(ev) {
+  if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === 'mouse') return;
+  if (ev.target.closest?.('.figure-orbit-hud-reset')) return;
+  const preview = ev.target.closest?.('#figure-preview.is-orbit-3d');
+  if (!preview || !isInteractive3D(figureState)) return;
+  ev.preventDefault();
+  preview.classList.add('is-dragging');
+  try { preview.setPointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+  let lastX = ev.clientX;
+  let lastY = ev.clientY;
+  let curYaw = normalizeYaw(figureState.yaw ?? 36);
+  let curPitch = normalizePitch(figureState.pitch ?? 26);
+  let rafId = 0;
+  let moved = false;
+  let totalDist = 0;
+
+  const paintFrame = () => {
+    rafId = 0;
+    if (!preview.isConnected || !isInteractive3D(figureState)) return;
+    figureState.yaw = normalizeYaw(curYaw);
+    figureState.pitch = normalizePitch(curPitch);
+    try {
+      preview.innerHTML = renderFigure(figureState, { interactive: true });
+      syncGraph3DControls();
+    } catch { /* ignore transient error */ }
+  };
+
+  const move = e => {
+    if (!preview.isConnected) { end(); return; }
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    totalDist += Math.hypot(dx, dy);
+    if (!moved && totalDist < 2) return;
+    moved = true;
+    const yawSign = Math.cos((curPitch * Math.PI) / 180) >= 0 ? 1 : -1;
+    curYaw += dx * 0.65 * yawSign;
+    curPitch += dy * 0.62;
+    if (!rafId) rafId = requestAnimationFrame(paintFrame);
+  };
+
+  const end = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    window.removeEventListener('blur', end);
+    try { preview.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    preview.classList.remove('is-dragging');
+    if (moved && preview.isConnected && isInteractive3D(figureState)) {
+      figureState.yaw = normalizeYaw(curYaw);
+      figureState.pitch = normalizePitch(curPitch);
+      syncFigure();
+    }
+  };
+
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end, { once: true });
+  window.addEventListener('pointercancel', end, { once: true });
+  window.addEventListener('blur', end, { once: true });
+}
 function dragPoint(ev) { const point = ev.target.closest?.('[data-drag-point]'); if (!point || !figureState) return; ev.preventDefault(); const svg = point.ownerSVGElement; if (!svg) return; const name = point.dataset.dragPoint, p = figureState.points?.[name], rect = svg.getBoundingClientRect(), view = svg.viewBox?.baseVal; if (!p || !rect?.width || !view?.width) return; const start = { x: ev.clientX, y: ev.clientY }, points = solveFigure(figureState).points; const coords = [...svg.querySelectorAll('circle')].filter(n => Number(n.getAttribute('r')) < 6); const names = Object.keys(points); const p2 = names.find(n => n !== name && Math.abs(points[n].x - p.x) > .1); let scale = 40; if (p2) { const a = coords[names.indexOf(name)], b = coords[names.indexOf(p2)]; if (a && b) { const computedScale = Math.abs((Number(a.getAttribute('cx')) - Number(b.getAttribute('cx'))) / (p.x - points[p2].x)); if (Number.isFinite(computedScale) && computedScale > 0) scale = computedScale; } } const startSpec = clone(figureState), worldPerPixel = view.width / (rect.width * scale); const end = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', end); }; const move = e => { if (svg.isConnected === false) { end(); return; } const next = clone(startSpec); next.points[name] = { x: p.x + (e.clientX - start.x) * worldPerPixel, y: p.y - (e.clientY - start.y) * worldPerPixel }; previewFigure(next); }; window.addEventListener('pointermove', move); window.addEventListener('pointerup', end, { once: true }); window.addEventListener('pointercancel', end, { once: true }); window.addEventListener('blur', end, { once: true }); }
 export async function handleStudioAction(action, node) { if (handleDesignAction(action, node)) return true; if ($('.paper.ai-writing') && (['geometry', 'edit-figure', 'quick-figure'].includes(action) || action.startsWith('studio-') && !['studio-find', 'studio-find-close', 'studio-find-result'].includes(action))) { c.toast('Chờ AI viết xong hoặc bấm Dừng trước khi sửa.'); return true; } switch (action) { case 'insert-image': case 'quick-image': c.act('image-from-device', node); return true; case 'studio-media': mediaMenu(node); return true; case 'menu': if (node.dataset.menu === 'insert') { insertMenu(node); return true; } return false; case 'studio-table': tablePicker(node); return true; case 'studio-table-custom': showCustomTableModal(); return true; case 'studio-table-size': { const target = pendingTableTarget; pendingTableTarget = null; format('insertTable', { rows: Number(node.dataset.rows), cols: Number(node.dataset.cols), withHeaderRow: true, editorKey: target?.editorKey, cursor: target?.cursor }); closeFloating(); schedulePages(); return true; } case 'studio-paragraph': format('paragraph'); closeFloating(); return true; case 'studio-rule': format('horizontalRule'); closeFloating(); schedulePages(); return true; case 'studio-link': c.modal('Chèn liên kết', `<form id="studio-link-form"><label>Địa chỉ liên kết</label><input name="url" type="url" placeholder="https://…" required><div class="modal-foot"><button type="submit" class="primary">Chèn liên kết</button></div></form>`); return true; case 'studio-question': showQuestion(node); return true; case 'studio-add-question': closeFloating(); addQuestion(node.dataset.type); return true; case 'studio-find': showFind(); return true; case 'studio-replace': showFind(true); return true; case 'studio-find-prev': stepFind(-1); return true; case 'studio-find-next': stepFind(1); return true; case 'studio-find-close': closeFind(true); return true; case 'studio-find-result': if (node.dataset.matchIdx != null) { findIndex = Number(node.dataset.matchIdx); renderFindMatches(); } else { c.setSelected(node.dataset.id); document.getElementById('q-' + node.dataset.id)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } return true; case 'studio-replace-one': replaceOne(); return true; case 'studio-replace-all': replaceAll(); return true; case 'studio-layout': showLayout(); return true; case 'studio-prompt': { const input = $('#chat-input'); input.value = node.dataset.prompt; input.dispatchEvent(new Event('input', { bubbles: true })); $('#chat-form').requestSubmit(); return true; } case 'geometry': case 'edit-figure': case 'quick-figure': { closeFloating(); flushEditor(); const q = c.qget(node.dataset.id || c.getSelected()); if (q) { if (node.dataset.id && c.getSelected() !== q.id) c.setSelected(q.id); figureEditor(q); } else c.toast('Thêm hoặc chọn một bài để chèn hình.'); return true; } case 'delete-figure': case 'studio-delete-figure': { closeFloating(); flushEditor(); const q = c.qget(node.dataset.id || $('#figure-form')?.dataset?.id || c.getSelected()); if (!q || !q.figure) { $('#dialog')?.close?.(); return true; } c.change('Xóa hình minh họa / đồ thị', () => { q.figure = null; touch(q); check(c.exam(), q); }); $('#dialog')?.close?.(); c.toast('Đã xóa hình minh họa / đồ thị (có thể bấm Ctrl+Z để hoàn tác).'); return true; } case 'studio-sketch': { closeFloating(); if (flushEditor()) openSketchBoard(c); return true; } case 'studio-reset-figure': { const form = $('#figure-form'); const widthEl = $('#figure-form input[name="width"]'); const w = widthEl ? Math.min(700, Math.max(180, Number(widthEl.value) || 480)) : 480; const matchedSuggestion = activeFigureSuggestions.find(s => s.id === activeFigurePreset); const matchedTemplate = activeSubjectTemplates.find(t => t.id === activeFigurePreset); if (matchedSuggestion?.spec) { const nextSpec = clone(matchedSuggestion.spec); nextSpec.width = w; figureEditor({ id: form?.dataset?.id || '', v: Number(form?.dataset?.version) || 1, figure: nextSpec }, matchedSuggestion.id, { explicitSpec: true }); return true; } if (matchedTemplate?.spec) { const nextSpec = clone(matchedTemplate.spec); nextSpec.width = w; figureEditor({ id: form?.dataset?.id || '', v: Number(form?.dataset?.version) || 1, figure: nextSpec }, matchedTemplate.id, { explicitSpec: true }); return true; } figureState = activeFigurePreset ? buildFigurePresetSpec(activeFigurePreset, w) : (initialFigureSnapshot ? clone(initialFigureSnapshot) : triangleFigure()); if (['graph2d', 'graph3d', 'chart'].includes(figureState.kind)) { figureState.width = w; figureEditor({ id: form?.dataset?.id || '', v: Number(form?.dataset?.version) || 1, figure: figureState }, activeFigurePreset, { explicitSpec: true }); return true; } const solved = solveFigure(figureState); for (const name of Object.keys(figureState.points)) figureState.points[name] = solved.points[name]; if ($('#figure-caption')) $('#figure-caption').value = figureState.caption || ''; if (widthEl) widthEl.value = figureState.width || 480; for (const cb of document.querySelectorAll('#figure-form [data-figure-object]')) { const raw = cb.dataset.figureObject; cb.checked = figureState.objects.some(v => JSON.stringify(v) === raw); } syncFigure(); return true; } case 'studio-cancel-figure': $('#dialog')?.close?.(); return true; default: return false; } }
 export function handleStudioSubmit(form) { if (form.id === 'studio-table-form') { const fd = new FormData(form); const rawRows = Number(fd.get('rows')), rawCols = Number(fd.get('cols')); if (!Number.isFinite(rawRows) || rawRows < 1 || rawRows > 50 || !Number.isFinite(rawCols) || rawCols < 1 || rawCols > 20) throw Object.assign(Error('Số hàng (1–50) và số cột (1–20) phải là số nguyên dương hợp lệ.'), { isValidation: true }); const rows = Math.trunc(rawRows), cols = Math.trunc(rawCols), withHeaderRow = fd.get('withHeaderRow') !== null; const target = pendingTableTarget; pendingTableTarget = null; $('#dialog')?.close?.(); format('insertTable', { rows, cols, withHeaderRow, editorKey: target?.editorKey, cursor: target?.cursor }); schedulePages(); return true; } if (form.id === 'studio-layout-form') { const fd = new FormData(form); const rawPaper = String(fd.get('paperSize') || ''), rawOrient = String(fd.get('orientation') || ''), rawColor = String(fd.get('pageColor') || ''); c.change('Thiết lập trang', e => { const cur = e.layout || {}; e.layout = { ...cur, paperSize: ['A4', 'A5', 'Letter', 'Legal'].includes(rawPaper) ? rawPaper : (cur.paperSize || 'A4'), orientation: ['portrait', 'landscape'].includes(rawOrient) ? rawOrient : (cur.orientation || 'portrait'), pageColor: /^#[0-9a-f]{6}$/i.test(rawColor) ? rawColor : (cur.pageColor || '#ffffff') }; for (const key of ['Top', 'Bottom', 'Left', 'Right']) { const raw = fd.get('margin' + key), num = Number(raw); e.layout['margin' + key] = Math.max(5, Math.min(50, raw !== null && String(raw).trim() !== '' && Number.isFinite(num) ? num : 18)); } }); $('#dialog')?.close?.(); return true; } if (form.id === 'studio-link-form') { const url = String(new FormData(form).get('url') || ''); if (!/^https?:\/\//i.test(url)) throw Object.assign(Error('Dùng địa chỉ bắt đầu bằng https:// hoặc http://.'), { isValidation: true }); format('link', url); $('#dialog')?.close?.(); return true; } return false; }
