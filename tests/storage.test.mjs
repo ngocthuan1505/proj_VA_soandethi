@@ -844,9 +844,11 @@ test('t5 Kho đề · Chrome: xác nhận nhập JSON lô hiện Ghép đề và
   page.on('pageerror',err=>pageErrors.push(err.message));
 
   await page.goto(`${baseUrl}/#home`,{waitUntil:'domcontentloaded'});
-  await page.locator('[data-action="library"]').first().waitFor({state:'visible',timeout:15000});
+  await page.locator('.library-nav > summary').click();
+   await page.locator('[data-action="library"]').first().waitFor({state:'visible',timeout:15000});
 
   const openLibraryAndChooseBackup=async(fileName,payloadObj)=>{
+   if(!await page.locator('[data-action="library"]').first().isVisible())await page.locator('.library-nav > summary').click();
    await page.locator('[data-action="library"]').first().click();
    await openWorkspaceFileMenu(page);
    const importBtn=page.locator('.floating-panel [data-action="import-backup"]');

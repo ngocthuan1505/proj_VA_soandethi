@@ -720,3 +720,62 @@ html body #app .notebook-source-list .notebook-source-open:is(:hover,:focus,:act
 .source-copy{margin:12px 0}.source-copy-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.source-copy canvas{display:block;max-width:100%;height:auto;cursor:crosshair;touch-action:none;background:white}.source-copy canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.source-copy [hidden]{display:none}
 
 .source-copy-page{position:relative;width:fit-content;max-width:100%}.source-copy-selection{position:absolute;pointer-events:none;box-sizing:border-box;border:2px solid var(--accent);background:var(--brand-glow)}
+
+/* Kho đề: menu gọn; bộ lọc không đẩy kết quả khỏi màn hình. */
+html body .design-rail .library-nav>.teaching-nav-menu{width:min(288px,calc(100vw - 24px));grid-template-columns:1fr;padding:4px}
+html body .design-rail .library-nav>.teaching-nav-menu>section{padding:4px}
+html body .design-rail .library-nav .teaching-nav-menu button{display:flex;align-items:center;justify-content:flex-start;min-height:0;height:60px;padding:8px 12px;gap:12px;text-align:left;margin:0;width:100%;border:0;border-radius:8px}
+html body .library-nav .teaching-nav-menu button>.ico{width:18px;height:18px;margin:0;flex:0 0 18px}
+html body .library-nav .teaching-nav-menu button>span{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+html body .library-nav .teaching-nav-menu b{font-size:14px;line-height:20px}
+html body .library-nav .teaching-nav-menu button span span{font-size:12px;line-height:16px;font-weight:400}
+.community-intro{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}.community-intro p{margin:0;color:var(--ink-muted);font-size:13px}
+#community-filter{display:grid;grid-template-columns:minmax(0,2fr) minmax(140px,1fr);gap:12px;align-items:end}
+#community-filter>label{margin:0;font-size:13px}
+#community-filter input,#community-filter select{min-height:36px;height:36px;margin:4px 0 0}
+#community-filter>.source-choice{display:flex;align-items:center;gap:8px;grid-column:1/-1;padding:0;background:transparent}
+#community-filter>.source-choice input{height:16px;min-height:16px;width:16px;margin:0}
+#community-filter>.grid2{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#community-filter .grid2 label{margin:0;font-size:13px}
+.community-controls{grid-column:1/-1;display:flex;gap:12px;align-items:end}.community-controls label{flex:1;margin:0}
+.community-view-controls{display:flex;justify-content:flex-end;gap:4px}
+#community-filter>[data-community-status],#community-filter>[data-community-results],#community-filter>.row{grid-column:1/-1;margin:0}
+.community-results.wb-library{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px;max-height:50dvh;overflow:auto}
+.community-card .community-exam-preview{background:#e8edf4;padding:16px}.community-preview-paper{display:flex;flex-direction:column;gap:12px;background:white;color:#19283c;min-height:160px;padding:20px}.community-card-meta{font-size:12px;color:var(--ink-muted)}
+.community-results.wb-library.is-list{display:flex;flex-direction:column;gap:0}.community-results.is-list .community-card{display:grid;grid-template-columns:minmax(0,1fr) auto;border-radius:0}.community-results.is-list .community-exam-preview{display:none}
+@media(max-width:700px){#community-filter{grid-template-columns:1fr}#community-filter>.grid2{grid-template-columns:1fr 1fr}.community-intro{flex-direction:column;align-items:stretch}.community-controls{flex-wrap:wrap}.community-results.is-list .community-card{grid-template-columns:1fr}}
+
+#community-filter>.grid2{grid-template-columns:repeat(4,minmax(100px,180px));gap:8px}#community-filter .community-controls{justify-content:flex-start;gap:8px}#community-filter .community-controls label{flex:0 1 200px}#community-filter{gap:8px}#community-filter input,#community-filter select{height:36px;min-height:36px}#community-filter [data-community-page]{display:none}.community-view-controls button{width:36px;height:36px;padding:4px;font-size:22px}.community-results.wb-library{min-height:200px;max-height:52dvh}.community-intro{justify-content:flex-end;margin-bottom:8px}@media(max-width:700px){#community-filter>.grid2{grid-template-columns:1fr 1fr}}
+
+/* Hàng tìm kiếm kho cộng đồng: bố cục sát tiêu đề, căn cùng đường đáy. */
+.community-intro{position:absolute;right:24px;top:20px;margin:0}
+dialog:has(#community-filter) .modal-body{padding-top:16px}
+#community-filter{grid-template-columns:minmax(220px,1fr) auto;align-items:end}
+#community-filter>.grid2{grid-template-columns:repeat(4,minmax(80px,140px));gap:8px}
+#community-filter .community-controls label{flex:0 0 160px}
+#community-filter .community-controls{align-items:flex-end;margin:0}
+#community-filter .community-controls>button{height:36px;min-height:36px;margin:0;padding:6px 16px}
+#community-filter .grid2 label,#community-filter .community-controls label{display:flex;flex-direction:column;gap:4px}
+#community-filter .grid2 input,#community-filter .grid2 select,#community-filter .community-controls select{margin:0;height:36px;min-height:36px}
+@media(max-width:700px){.community-intro{position:static;margin-bottom:8px}#community-filter{grid-template-columns:1fr}#community-filter>.grid2{grid-template-columns:1fr 1fr}}
+
+#community-filter.community-library-form{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.community-library-form .wb-library-toolbar{margin:0;display:flex;gap:8px;align-items:center}
+.community-library-form .wb-library-toolbar input{flex:1;width:auto;height:48px!important}
+.community-library-form .community-view-controls{align-self:flex-end;margin:0}
+.community-library-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#community-filter .community-library-filters select{height:44px;min-height:44px;margin:0;width:100%}
+.community-library-form .community-card{padding:0}
+.community-library-form .community-results{max-height:52dvh;min-height:200px}
+.community-library-form .wb-exam-preview{display:block;text-decoration:none}
+@media(max-width:700px){.community-library-filters{grid-template-columns:1fr 1fr}.community-library-form .wb-library-toolbar{flex-wrap:wrap}}
+
+/* Dùng chung cấu tạo nút chuyển chế độ với kho cá nhân. */
+#community-filter .community-view-controls.wb-library-view{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--bg-soft);width:max-content;align-self:flex-end}
+#community-filter .community-view-controls.wb-library-view button{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:8px;border:0;border-radius:8px;background:transparent;color:var(--ink-muted)}
+#community-filter .community-view-controls.wb-library-view button[aria-pressed=true]{background:var(--brand-soft);color:var(--brand)}
+#community-filter .community-view-controls.wb-library-view svg{width:22px;height:22px}
+
+#community-filter .community-view-controls.wb-library-view{padding:3px;gap:2px;border-radius:10px;margin-top:0}
+#community-filter .community-view-controls.wb-library-view button{width:32px;height:32px;padding:6px;border-radius:6px}
+#community-filter .community-view-controls.wb-library-view svg{width:18px;height:18px}
