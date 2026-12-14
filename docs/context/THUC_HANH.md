@@ -17,7 +17,28 @@
 - compactSummary ở formatted-content.js chỉ áp dụng bản ngắn nhóm Toán/Lý/Hóa/Sinh/Tin/KHTN; tách đoạn và thay suy ra/do đó bằng ⇒ chỉ giữa hai công thức đã token hóa. Không thay dữ liệu gốc, LaTeX, mã hoặc câu văn môn xã hội; Văn/Sử/Địa giữ diễn giải đầy đủ.
 - 2 test định dạng frontend và 28 test contract/generation backend đạt; ruff đạt. Không gọi AI thật hoặc gửi tài liệu ra dịch vụ; chưa xác minh chất lượng nhà cung cấp thật, chưa chạy toàn suite. Prompt chỉ tác động lượt sinh mới/sinh lại. Chưa push.
 
-<<<<<<< HEAD
+## 14/12/2026 — Nâng cấp đồ thị mặt 3D mượt Blinn-Phong & xoay 3D trực tiếp bằng chuột/cảm ứng (`codex/tich-hop-notebooklm-main` trên nền `29ce644`)
+- **Nâng cấp render 3D mượt ([function-graph.js](../../function-graph.js), [geometry.js](../../geometry.js)):**
+  - Nâng độ phân giải mặt 3D lên `48×48` khi dừng/xuất (`26×26` khi đang kéo xoay để giữ mượt ~60fps), dùng bảng màu 7 điểm liên tục kết hợp đổ bóng **Blinn-Phong hai mặt** theo pháp tuyến bề mặt thực chưa bị kẹp (bỏ lưới ô đen dày cũ, thay bằng đường đồng lưới thưa tôn trọng che khuất chiều sâu).
+  - Bổ sung cắt biên đa giác chính xác theo `[zMin, zMax]` (`clipPolyByZ`, Sutherland–Hodgman 3D) để mép cắt cong mịn thay vì mái phẳng bậc thang răng cưa.
+  - Tự động đóng khung 8 đỉnh hộp tọa độ, chọn cạnh trục `x`/`y`/`z` linh hoạt theo góc xoay và vẽ nổi nhãn trục kèm viền trắng chống chìm/chồng chữ ở mọi góc `360°`.
+- **Xoay 3D tự do trực tiếp ([studio.js](../../studio.js), [assets/layout.css](../../assets/layout.css)):**
+  - Gỡ bỏ 2 thanh trượt range `Xoay ngang` / `Góc nghiêng` cũ; cho phép người dùng **kéo chuột/chạm trực tiếp tự do 360° mọi hướng** trên khung đồ thị (`#figure-preview.is-orbit-3d`, `setPointerCapture`, gộp khung bằng `requestAnimationFrame`, gỡ hoàn toàn giới hạn `5°..85°` để xoay cả ngang `±180°` lẫn dọc `±180°` nhìn từ mặt dưới/lộn ngược tự nhiên, nhấp đúp đặt lại `36°/26°`).
+  - Bổ sung HUD nổi gọn ở góc khung (`pointer-events: none` phần chữ để không cản kéo xoay, chỉ giữ tương tác cho nút `Đặt lại`), 3 nút góc nhanh 1 hàng (`Mặc định`, `Từ trên`, `Ngang`) và 2 ô số độ `[-180..180]`.
+- **Bằng chứng kiểm thử:**
+  - `node --check` trên `function-graph.js`, `geometry.js`, `studio.js` + `git diff --check` đạt `0` lỗi.
+  - `node --test tests/function-graph.test.mjs tests/studio.test.mjs tests/workbench.test.mjs`: **48/48 đạt**; chạy lại `tests/function-graph.test.mjs` (**4/4 đạt**) kèm kiểm thử kéo vượt xuống góc âm (`pitch < 0°`, nhìn từ dưới lên), nhấp đúp đặt lại góc, chọn góc nhanh `Từ trên` và xuất DOCX.
+  - Đã chụp ảnh trực tiếp trên trình duyệt cho `z = x^4 + 8y^2 - 4(x + y)^2` ở góc mặc định `36°/26°`, góc xoay mạnh `-154°/63°` và góc nhìn từ dưới lên `40°/-35°`: mặt cong mịn, đáy bán trong suốt, nhãn trục `x/y/z` rõ nét không đè chữ. Chờ xác nhận push bản gỡ chặn góc dọc.
+
+## 14/12/2026 — Tự cân lại tỉ lệ điểm toàn đề về 10 khi thêm/bớt câu hỏi (`codex/tich-hop-notebooklm-main` trên nền `b9e83c9`)
+- **Nguyên nhân:** Khi đề đang đạt chuẩn tổng 10 điểm (ví dụ 4 câu × 2,5 điểm), mọi luồng thêm câu (`+ Thêm câu hỏi`, `+ Thêm câu theo dạng`, `Nhân bản`, `Thêm bài tự luận`, xác nhận `propose_questions` từ Trợ lý AI chat, `Đưa câu AI vào đề`) hoặc xóa câu (`confirm-delete-question`) chỉ push/filter `exam.questions` mà không tính lại `points`, khiến đề vọt lên 12,5 điểm hoặc tụt xuống 7,5 điểm.
+- **Triển khai ([core.js](../../core.js), [app.js](../../app.js), [studio.js](../../studio.js), [workbench.js](../../workbench.js), [mvp.js](../../mvp.js), [reference.js](../../reference.js), [local_workspace.py](../../backend/src/mach_backend/local_workspace.py)):**
+  - Bổ sung `examPointsTotalP100()` và `rebalanceExamPointsToTen()` trong `core.js`: khi trước thao tác thêm/bớt đề đang cân tổng 10 điểm (và không có `choiceGroup` nhiều hướng), tự động phân bổ lại điểm theo tỉ lệ (ưu tiên bước `0,25` điểm, ví dụ 4 × 2,5đ → thêm câu 5 thành 5 × 2đ; bớt 1 câu thành 4 × 2,5đ hoặc 3 câu `3,25/3,25/3,5` = 10đ), đồng thời tự co tỉ lệ barem tự luận (`rubric`) khớp đúng điểm câu và gộp trong cùng 1 bước `change()` để Hoàn tác (`Ctrl+Z`) khôi phục nguyên trạng.
+  - Không ép điểm với đề nháp chưa đủ 10 điểm hoặc đề phân luồng `choiceGroup`; cập nhật chỉ dẫn prompt chat AI (`local_workspace.py`) và giữ đuôi `#page=<n>` trong `pdfFrameUrlForPage()` để xanh toàn bộ test Wave 8.
+- **Bằng chứng kiểm thử:**
+  - [question-point-rebalance.test.mjs](../../tests/question-point-rebalance.test.mjs) (**4/4**, gồm E2E trình duyệt: 4×2,5đ → +câu 5 → 5×2đ → Hoàn tác → 4×2,5đ), `uv61-frontend.test.mjs`, `studio.test.mjs`, `workbench.test.mjs`, `teaching-matrix.test.mjs` đạt xanh toàn bộ (**79/80** trên cụm 6 file; ca lẻ `wave8-connections-notes-stream.test.mjs:652` vượt qua mốc `#page=15$` nhưng lỗi sẵn do selector cũ `button[data-action="design-home"]`); `npm run check:team` đạt 14/14 + DAG; Python `ruff`/`ty` trên `local_workspace.py` đạt 0 lỗi.
+
+>>>>>>> 63dab3ec355d3b7ba8821c9202967904023e14af
 ## 14/12/2026 — Gộp chọn lọc Hướng dẫn sử dụng từ nhánh UI Word
 - Nhánh nguồn `codex/UI-giao-dien-kieu-word` tại f1c8bdd; nhánh đích `codex/tich-hop-notebooklm-main` nền ea136b1. Worktree riêng `merge-home-guide/proj_VA_soandethi`; thay đổi auth chưa commit ở nhánh nguồn giữ nguyên.
 - Graph nguồn f1c8bdd: home_home_guides → home_renderguidehtml → home_handlehomeaction, chỉ gọi core_esc. Chuyển 8 chủ đề và luồng open-guide sang home-guides.js; home.js chỉ thêm render và action, không mang ribbon/theme Word.
@@ -25,8 +46,7 @@
 - Kiểm tra thực tế 8 chủ đề + Xem tất cả, không đổi #home, viewport 390px không tràn, không JS error; ảnh desktop sáng/tối/mobile đã xem. tests/home-guides.test.mjs và proactive-request-latency: 2 đạt. git diff --check đạt.
 - tests/home-sections-layout.test.mjs lỗi yêu cầu recent-card.height >= 220 cả trước/sau trên nền ea136b1; không thay đổi thẻ gần đây để né lỗi. Chưa chạy toàn suite.
 - Không thay OCR, SGK, sao chép/chỉnh ảnh hay backend. Chưa push.
-||||||| ea136b1
-=======
+
 ## 14/12/2026 — Rà soát QA & sửa trọn bộ lỗi Tài liệu nguồn, PDF Reader, tương phản Kho đề và tự đồng bộ CSRF (`codex/tich-hop-notebooklm-main` trên nền `ea136b1`)
 - **Phạm vi kiểm thử & sửa lỗi:**
   - **Dọn iframe PDF & thu hồi Blob URL khi đóng hộp thoại ([app.js](../../app.js), [mvp.js](../../mvp.js)):** gỡ sạch `<iframe>` (`about:blank` + `remove()`) và thu hồi `mvpSourceBlobUrl` qua sự kiện `mach:dialog-closed`, đồng thời loại bỏ việc render thừa `<iframe class="source-frame">` ngay trước `mountSourceReader()` — chấm dứt lỗi bóng ma PDF che màn hình, lỗi `chrome-extension:` chặn gõ ghi chú và loạt request PDF `net::ERR_ABORTED`.
@@ -39,7 +59,6 @@
   - Python: `ruff check`, `ruff format --check`, `ty check` đạt `0` lỗi; `pytest` (`test_question_parser.py` + `test_wave4_parser_ocr_tex.py` + `test_local_ocr.py`) đạt **`41/41 passed`** (gồm ca mới tách câu không dấu); Auth/RBAC (`test_auth_rbac`, `test_team_workspace`, `test_team_login_identity`) đạt **`34/34 passed`**.
   - JS & Playwright E2E (`source-local-render`, `source-copy-browser`, `citation-reader-browser`, `textbook-cached-reader`, `library-pages`, `auto-source-read`, `textbook-catalog`, `ui07-notebook-sources`, `auth-rbac-browser`): **`23/23 passed`**; `node --check` & `git diff --check` đạt `0` lỗi.
   - Kiểm thử trực tiếp trình duyệt trên `http://127.0.0.1:4182/` (sau sửa): đạt **6/6 hạng mục** (Kho đề Light Mode sáng rõ, đóng PDF sạch `iframe=0` và gõ ghi chú bình thường, nhảy trang PDF + đồng bộ `Chọn vùng hình`, `Tách câu toàn bộ` nhận 2/2 câu không dấu, upload TXT vào Reader mới, nhập tay mở khóa ảnh scan, sắp xếp giữ nhóm Ghi chú bền qua F5, chống trùng SGK Toán 10).
->>>>>>> 42f3c03cd8e8da1a0a34f58ce5c27fcea310e1c8
 
 ## 14/12/2026 — Đồng bộ xác nhận xóa
 - delete-confirm.js định dạng chung các modal có tiêu đề Xóa/Chuyển vào thùng rác; bổ sung Hủy nếu thiếu, mặc định focus Hủy, nút danger nền đỏ. Ma trận dùng cùng định dạng.
