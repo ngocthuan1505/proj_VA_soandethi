@@ -1,3 +1,13 @@
+## 14/12/2026 — Đồng bộ xác nhận xóa
+- delete-confirm.js định dạng chung các modal có tiêu đề Xóa/Chuyển vào thùng rác; bổ sung Hủy nếu thiếu, mặc định focus Hủy, nút danger nền đỏ. Ma trận dùng cùng định dạng.
+- Giữ hành động/nội dung từng luồng; không thay xác nhận bỏ thay đổi chưa lưu.
+- Kiểm thử xác nhận xóa đề và ma trận đạt; chưa chạy toàn suite, chưa push.
+
+## 14/12/2026 — Xác nhận và độ trễ xóa ma trận
+- Thay window.confirm bằng dialog trong web, Hủy và Xóa ma trận đỏ; chặn submit lan tới bộ xử lý toàn cục.
+- Gỡ thẻ ngay sau xác nhận, không đợi persist hay dựng lại toàn bộ thumbnail; khôi phục khi save thất bại, chống bấm trùng.
+- Kiểm tra Hủy giữ thẻ, Xóa gỡ thẻ, màu đỏ đạt; cập nhật thẻ 58ms trong môi trường thử. Chưa kiểm tra toàn suite; chưa push.
+
 ## 14/12/2026 — Cuộn Ngân hàng câu hỏi
 - Chỉ modal-body cuộn; bỏ giới hạn 52dvh/overflow danh sách.
 - Tải thêm chuyển tới câu mới đầu tiên; bỏ phản hồi của cửa sổ đã đóng/thay thế.

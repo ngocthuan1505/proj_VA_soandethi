@@ -1,3 +1,4 @@
+import {bindInlineTitles} from './inline-title.js';
 import {menuIcon as libraryMenuIcon} from './menu-icons.js';
 import {mountProcessingDetails,processingDetailsHTML,processingLogHTML} from './assets/processing-details.js';
 import {openAuthModal,formatRoleLabel,readCsrfCookie} from './auth-ui.js';
@@ -1022,7 +1023,7 @@ function renderLibraryCards() {
         return `<article class="wb-library-card ${libraryTab === 'trash' ? 'is-trash' : ''} ${e.id === curId && libraryTab !== 'trash' ? 'is-current' : ''}" data-exam-id="${esc(e.id)}">
    ${libraryTab === 'trash' ? `<div class="wb-exam-preview" aria-label="Bản xem trước ${esc(e.title)}">${preview}</div>` : `<button type="button" class="wb-exam-preview" data-action="library-open-preview" data-id="${esc(e.id)}" aria-label="Mở bản xem trước ${esc(e.title)}">${preview}</button>`}
    <label class="wb-library-check"><input type="checkbox" class="wb-library-select" data-id="${esc(e.id)}" aria-label="Chọn đề ${esc(e.title)}" ${librarySelectedIds.has(e.id) ? 'checked' : ''}></label>
-   <div class="wb-library-info"><b>${esc(e.title)}${e.id === curId && libraryTab !== 'trash' ? ' <span class="pill wb-current-pill">Đang mở</span>' : ''} <span class="pill wb-wf-pill" data-wf="${esc(wf)}">${esc(wfLabel)}</span></b><small>${esc(e.subject)} ${esc(e.grade)} · ${e.questions.length} bài · ${dateLabel}</small></div>
+   <div class="wb-library-info"><b><span data-inline-title="${esc(e.id)}" contenteditable="plaintext-only" role="textbox" tabindex="0" aria-label="Đổi tên đề" title="Bấm để đổi tên">${esc(e.title)}</span>${e.id === curId && libraryTab !== 'trash' ? ' <span class="pill wb-current-pill">Đang mở</span>' : ''} <span class="pill wb-wf-pill" data-wf="${esc(wf)}">${esc(wfLabel)}</span></b><small>${esc(e.subject)} ${esc(e.grade)} · ${e.questions.length} bài · ${dateLabel}</small></div>
    <span class="wb-list-subject">${esc(e.subject)}</span><span class="wb-list-grade">Lớp ${esc(e.grade)}</span><div class="buttons">${actionButtons}</div>
   </article>`;
     }).join('');
@@ -1048,6 +1049,7 @@ function renderLibraryCards() {
       popup.addEventListener('click',event=>{if(event.target.closest('[data-action]'))popup.hidePopover();});
     });
     updateLibraryBatchBar();
+    bindInlineTitles(container, id => sourceList.find(e => e.id === id), () => c.persist(), c.toast);
     observeLibraryPreviews(container, shown);
 }
 function filterLibrary() { clearTimeout(libraryFilterTimer); libraryFilterTimer = setTimeout(() => { if (($('.wb-library')?.closest('#library-page') || $('.wb-library')?.closest('dialog')?.open)) renderLibraryCards(); }, 120); }

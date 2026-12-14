@@ -1,3 +1,4 @@
+import {formatDeleteConfirmation} from './delete-confirm.js';
 import {menuIcon as toolbarMenuIcon} from './menu-icons.js';
 import {openGuidedSolutionModal} from './guided-solution.js';
 import { saveFailureMessage } from './save-status.js';
@@ -131,6 +132,16 @@ function highlightSourceTextHTML(text, quote) {
   if (idx < 0) return esc(body);
   return `${esc(body.slice(0, idx))}<mark class="citation-jump-mark" id="citation-jump-target">${esc(body.slice(idx, idx + matchLen))}</mark>${esc(body.slice(idx + matchLen))}`;
 }
+let matrixReturnTarget = null;
+try { const origin = JSON.parse(sessionStorage.getItem('matrix-return-origin')); if (origin && ['home','workspace','library','community-exams'].includes(origin.mode)) matrixReturnTarget = origin; } catch {}
+function captureMatrixOrigin() {
+  if (viewMode === 'teaching-tools') return;
+  if (viewMode === 'workspace') flushEditor();
+  const scroller = document.querySelector('.paper-scroll,#library-page,.home-view');
+  matrixReturnTarget = { mode:viewMode, id:state.current, scrollTop:scroller?.scrollTop || 0 };
+  try { sessionStorage.setItem('matrix-return-origin', JSON.stringify(matrixReturnTarget)); } catch {}
+}
+
 function detectInitialViewMode() {
   if (['#library', '#community-exams'].includes(location.hash)) return location.hash.slice(1);
   if (location.hash === '#teaching-tools') return 'teaching-tools';
@@ -352,6 +363,7 @@ function modal(title, body, subtitle = '', opts = {}) {
   target.querySelectorAll('[data-dialog-feedback]').forEach(el => el.remove());
   $('#toast')?.classList.remove('show'); clearTimeout(toastTimer);
   target.innerHTML = `<div class="modal-head"><div><h2 id="${titleId}">${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ''}</div><button type="button" class="icon ghost" data-action="${useLayer2 ? 'close-top-modal' : 'close'}" aria-label="Đóng">${icon('close')}</button></div><div class="modal-body">${body}</div>`;
+  formatDeleteConfirmation(target, title);
   protectAiSettingsDialog(target);
   if (!target.open) target.showModal();
   if (wasOpen || !target.contains(document.activeElement)) {
@@ -446,6 +458,7 @@ const mvpContext = { reloadWorkspaceState,
   getViewMode: () => viewMode,
 
   setViewMode: mode => {
+    if (mode === 'teaching-tools') captureMatrixOrigin();
     viewMode = ['home', 'teaching-tools'].includes(mode)
       ? mode
       : 'workspace';
@@ -949,6 +962,7 @@ function render() {
     unmountNotebookPanel();
     app.innerHTML = headerHTML + '<main id="library-page" class="library-page" aria-label="Kho đề"></main>';
     mountDesign(mvpContext);
+    setActiveWorkspaceNav(viewMode);
     mountAccountControl(mvpContext);
     mountResponsiveShell();
     const page = document.getElementById('library-page'), mode = viewMode;
@@ -973,6 +987,10 @@ function render() {
     ensureMatrixWorkbenchStyles();
     app.innerHTML = (teachingHeader(state, headerHTML.match(/<a class="mach-logo"[\s\S]*?<\/a>/)?.[0] || '') || headerHTML) + teachingPage(state);
     mountDesign(mvpContext);
+    {
+      const page = app.querySelector('.tm-page');
+      page?.insertAdjacentHTML('afterbegin', '<div class="matrix-return-bar"><button type="button" data-action="matrix-return-exam" title="Quay lại trang trước" aria-label="Quay lại trang trước"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg></button></div>');
+    }
     mountTeachingToolsView();
     mountTeachingPage({ state, persist, render, toast, generate: model => generateExamFromTeachingModel(model, { startAuto: true }), openExam: id => mvpContext.openExamInWorkspace(id) });
     const tmLib = document.querySelector('.tm-library');
@@ -1867,12 +1885,24 @@ async function handleAction(a, n) {
     }
     return toast('Chưa có tác vụ giải chi tiết gần đây để chạy lại.');
   }
+  if (a === 'matrix-return-exam') {
+    const target = matrixReturnTarget;
+    if (!target) { viewMode = 'home'; activeRailNav = 'design-home'; syncHomeUrl(viewMode); render(); return; }
+    if (state.exams.some(e => e.id === target.id)) state.current = target.id;
+    viewMode = target.mode;
+    activeRailNav = viewMode === 'home' ? 'design-home' : viewMode === 'workspace' ? 'design-workspace' : 'library';
+    syncHomeUrl(viewMode);
+    render();
+    const scroll = document.querySelector('.paper-scroll,#library-page,.home-view');
+    if (scroll) scroll.scrollTop = target.scrollTop;
+    return;
+  }
   if (viewMode === 'teaching-tools' && await handleTeachingAction(a, n)) return;
   if (commitBeforeAction.has(a) && !flushEditor()) { toast('Gõ xong chữ đang nhập rồi thử lại.'); return; }
   if (['design-home', 'design-workspace', 'design-teaching-tools', 'library', 'question-bank', 'exam-analytics'].includes(a)) { activeRailNav = a; setActiveWorkspaceNav(a); }
   if (a === 'design-command') { openCommandPalette(); return; }
   if (a === 'design-home') { viewMode = 'home'; activeRailNav = 'design-home'; syncHomeUrl('home'); render(); return; }
-  if (a === 'design-teaching-tools') { viewMode = 'teaching-tools'; activeRailNav = 'design-teaching-tools'; syncHomeUrl('teaching-tools'); render(); return; }
+  if (a === 'design-teaching-tools') { captureMatrixOrigin(); resetTeachingActiveMatrix(); viewMode = 'teaching-tools'; activeRailNav = 'design-teaching-tools'; syncHomeUrl('teaching-tools'); render(); return; }
   if (a === 'design-workspace') {
     flushEditor();
     editingExplanationIds.clear(); editingStepsIds.clear();
