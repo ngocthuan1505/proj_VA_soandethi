@@ -82,7 +82,7 @@ test('UV64 Editor cursor & smart math spacing: lưu {key, from, to}, khôi phụ
   assert.match(referenceJs, /insertRichContent\(target\.id,\s*content,\s*targetKey,\s*targetCursor\)/);
   assert.match(studioJs, /function showQuestion\(anchor\)[\s\S]*adjacentInsertPanel\(anchor, html, 'studio-question-menu'\)/);
   assert.match(referenceJs, /bindReferenceScroll\(\$\('\.paper-scroll'\)\)/);
-  assert.match(referenceJs, /root\?\.addEventListener\('scroll', handleReferenceScroll/);
+  assert.match(referenceJs, /root\?\.addEventListener\?\.\('scroll', handleReferenceScroll/);
   assert.match(referenceJs, /floatingAnchor\?\.isConnected && floatingAnchor\.closest\?\.\('\.editor-toolbar'\)/);
   assert.match(referenceJs, /!document\.querySelector\('\.inline-math-panel,\.document-menu,\.studio-question-menu'\)/);
 });
