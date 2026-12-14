@@ -240,7 +240,7 @@ export async function openSharing(c,api,{localPoC=false,sharedSnapshots=false}={
   form.elements.answers.disabled=publish;
   if(publish)form.elements.answers.checked=false;
   if(communityFields)communityFields.hidden=!publish;
-  if(form.elements.consentPublic)form.elements.consentPublic.checked=publish;
+  if(form.elements.consentPublic)form.elements.consentPublic.checked=false;
   form.querySelector('[type=submit]').textContent=publish?'Công bố bản học sinh':'Tạo liên kết chỉ xem';
  });
 }
@@ -279,11 +279,11 @@ export async function openCommunity(c,api){
  const layer1=document.querySelector('#dialog');
  const useLayer2=Boolean(layer1?.open&&layer1.querySelector('#assistant-source-form')&&document.querySelector('#dialog-layer2'));
  const dlg=useLayer2?document.querySelector('#dialog-layer2'):layer1;
- c.modal('Kho đề cộng đồng',`<form id="community-filter" data-layer2="${useLayer2?'1':'0'}"><label>Tìm kiếm (không dấu · tiêu đề &amp; thân câu)<input name="q" type="search" maxlength="120" placeholder="Ví dụ: giua hoc ki, phan so..."></label><label class="source-choice"><input name="scope" type="checkbox" value="content" checked> Tìm cả trong nội dung câu hỏi &amp; phương án</label><div class="grid2"><label>Môn<input name="subject" maxlength="80" placeholder="Ví dụ: Toán"></label><label>Lớp<select name="grade"><option value="">Tất cả</option>${Array.from({length:12},(_,i)=>`<option>${i+1}</option>`).join('')}</select></label><label>Bộ sách<input name="series" maxlength="150" placeholder="Kết nối tri thức"></label><label>Chương<input name="chapter" maxlength="200"></label></div><button type="submit">Tìm đề</button><p data-community-status role="status"></p><div data-community-results></div><div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" data-community-page="prev">Trang trước</button><button type="button" data-community-page="next">Trang sau</button></div></form>`,'',{layer:useLayer2?2:1});
+ c.modal('Kho đề cộng đồng',`<div class="community-intro"><p>Tìm đề do giáo viên chia sẻ, xem bản học sinh và lưu bản sao riêng để chỉnh sửa.</p><button type="button" class="primary" data-action="share">Chia sẻ đề đang soạn</button></div><form id="community-filter" data-layer2="${useLayer2?'1':'0'}"><label>Tìm đề (có hoặc không dấu)<input name="q" type="search" maxlength="120" placeholder="Ví dụ: giua hoc ki, phan so..."></label><label class="source-choice"><input name="scope" type="checkbox" value="content" checked> Tìm cả trong nội dung câu hỏi &amp; phương án</label><div class="grid2"><label>Môn<input name="subject" maxlength="80" placeholder="Ví dụ: Toán"></label><label>Lớp<select name="grade"><option value="">Tất cả</option>${Array.from({length:12},(_,i)=>`<option>${i+1}</option>`).join('')}</select></label><label>Bộ sách<input name="series" maxlength="150" placeholder="Kết nối tri thức"></label><label>Chương<input name="chapter" maxlength="200"></label></div><div class="community-controls"><label>Hiển thị<select name="mine"><option value="false">Tất cả đề</option><option value="true">Đề tôi đã đăng</option></select></label><label>Sắp xếp<select name="sort"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="questions">Nhiều câu hỏi nhất</option></select></label><button class="primary" type="submit">Tìm đề</button></div><p data-community-status role="status"></p><div class="community-results" data-community-results></div><div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" data-community-page="prev">Trang trước</button><button type="button" data-community-page="next">Trang sau</button></div></form>`,'',{layer:useLayer2?2:1});
  const form=dlg.querySelector('#community-filter'),results=form.querySelector('[data-community-results]');
  if(teamMode){
   dlg.querySelector('h2,h3')?.replaceChildren(document.createTextNode('Kho đề chung và cộng đồng'));
-  form.insertAdjacentHTML('afterbegin','<label>Kho đề<select name="library"><option value="team">Kho chung của nhóm</option><option value="community">Kho cộng đồng</option></select></label><label class="source-choice"><input name="mine" type="checkbox" value="true"> Chỉ đề tôi chia sẻ trong nhóm</label>');
+  form.insertAdjacentHTML('afterbegin','<label>Kho đề<select name="library"><option value="community">Kho cộng đồng</option><option value="team">Kho chung của nhóm</option></select></label>');
  }
  const status=form.querySelector('[data-community-status]');
  const prev=form.querySelector('[data-community-page=prev]'),next=form.querySelector('[data-community-page=next]');
@@ -305,8 +305,8 @@ export async function openCommunity(c,api){
    results.innerHTML=exams.map(item=>{
     const rawToken=String(item.token||''),urlToken=encodeURIComponent(rawToken),dataToken=esc(rawToken);
     const meta=[item.subject,item.grade?'Lớp '+item.grade:'',item.series,item.chapter,(item.questions??0)+' câu'].filter(Boolean).join(' · ');
-    return `<article class="small-card"><h3>${esc(item.title)}</h3><p>${esc(meta)}${item.answers?' · Có đáp án':''}</p><div class="row" style="flex-wrap:wrap;gap:8px">${linkButton('/s/'+urlToken,'Xem đề')}${item.allowCopy?`<button type="button" data-action="community-clone" data-token="${dataToken}">Sao về kho của tôi</button><button type="button" data-action="community-source" data-token="${dataToken}">Dùng làm nguồn</button>`:''}${item.mine?`<button type="button" class="danger" data-team-revoke="${dataToken}">Thu hồi</button>`:''}</div></article>`;
-   }).join('');
+    return `<article class="small-card community-card"><div class="community-card-meta">${item.mine?'Đề của bạn':'Bản chia sẻ'}${Number.isFinite(Number(item.created))?' · '+esc(new Date(Number(item.created)).toLocaleDateString('vi-VN')):''}</div><h3>${esc(item.title)}</h3><p>${esc(meta)}${item.answers?' · Có đáp án':''}</p><div class="row" style="flex-wrap:wrap;gap:8px">${linkButton('/s/'+urlToken,'Xem đề')}${item.allowCopy?`<button type="button" data-action="community-clone" data-token="${dataToken}">Sao về kho của tôi</button><button type="button" data-action="community-source" data-token="${dataToken}">Dùng làm nguồn</button>`:''}${item.mine?`<button type="button" class="danger" data-team-revoke="${dataToken}">Thu hồi</button>`:''}</div></article>`;
+   }).join('')||'<div class="community-empty"><h3>Chưa tìm thấy đề</h3><p>Thử từ khóa khác hoặc bỏ bớt bộ lọc. Bạn cũng có thể chia sẻ đề đang soạn.</p></div>';
    prev.disabled=page<=1;next.disabled=!data?.hasMore;
   }catch(error){
    if(sequence===request&&form.isConnected){
@@ -321,7 +321,14 @@ export async function openCommunity(c,api){
   filters=new URLSearchParams(new FormData(form));void load(1);
  });
  prev.onclick=()=>load(page-1);next.onclick=()=>load(page+1);
- form.elements.library?.addEventListener('change',()=>{filters=new URLSearchParams(new FormData(form));void load(1);});
+ for(const name of ['library','mine','sort'])form.elements[name]?.addEventListener('change',()=>{
+  if(name==='library'&&form.elements.sort){
+   const team=form.elements.library.value==='team';
+   form.elements.sort.disabled=team;
+   if(team)form.elements.sort.value='newest';
+  }
+  filters=new URLSearchParams(new FormData(form));void load(1);
+ });
  results.addEventListener('click',async event=>{
   const button=event.target.closest('[data-team-revoke]');if(!button)return;
   button.disabled=true;

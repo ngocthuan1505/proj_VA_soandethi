@@ -1,5 +1,13 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Hoàn thiện kho đề cộng đồng — 14/12/2026
+
+- Kế thừa snapshot/chia sẻ/sao chép hiện có, bổ sung mục Đề tôi đã đăng, sắp xếp mới/cũ/nhiều câu, ngày đăng và nhãn đề của bạn, nút chia sẻ đề hiện tại, trạng thái rỗng và bố cục kết quả responsive. Kho cộng đồng là mặc định; kho nhóm vẫn chọn riêng, không hiển thị bộ sắp xếp chưa hỗ trợ cho kho nhóm.
+- API Python /api/community-exams thêm mine và sort có kiểm kiểu; trả mine theo phiên đăng nhập, không lộ owner. Chỉ liệt kê bản học sinh chưa thu hồi, loại kho nhóm. Chủ bài có thể thu hồi qua API có quyền sẵn có. Tìm nội dung đọc cursor từng dòng và dừng khi đủ trang+1 thay fetchall và parse toàn bộ snapshot; không có truy vấn nội dung khi chỉ xem danh sách.
+- Không tự tick đồng ý công bố: người dùng phải tự xác nhận, bản cộng đồng không kèm đáp án. Giữ luồng xem đề/sao về kho riêng/dùng làm nguồn và liên kết cố định hiện có. Không đổi OCR/SGK/editor hay bản sửa ghi chú06f1434. Kho dùng chung trên cùng backend; chưa triển khai liên thông giữa nhiều máy chủ, không thêm hệ thống duyệt/rating.
+- Kiểm thử:84 backend chia sẻ/backup/xuất đạt; thêm1ca phân trang và chạy lại file chia sẻ24/24đạt (85ca backend khác nhau tổng cộng). Frontend community-library+storage34/34đạt, gồm luồng công bố không đồng ý→bị chặn→đồng ý→thành công, tìm không dấu, lọc/sắp xếp/thu hồi và không tràn390px. Ruff/format/ty và JSsyntax đạt. Không chạy lại toàn bộ suite trong lượt này, không gọi AI thật; chưa push.
+
+
 ### Sửa thêm ghi chú tự cuộn và xóa nguồn dựng lại UI — 14/12/2026
 
 - Graph17320235 định vị mountNotebookPanel → openNote/confirmDeleteSource; đối chiếu mã thực tế. Luồng commit ghi chú/phạm vi trang và xóa nguồn trước đây gọi change() render toàn workspace. Probe ghi nhận thêm ghi chú làm vùng giấy nhảy; đổi sang renderPage:'none', refreshInline và mount lại riêng panel nguồn, giữ scrollTop panel và focus preventScroll. Không đổi OCR/SGK hoặc kiểu dữ liệu nguồn.

@@ -574,3 +574,95 @@ def test_share_view_only_link_succeeds_when_exam_has_empty_question_or_empty_tex
         page = client.get("/s/" + token)
         assert page.status_code == 200
         assert "Đề kiểm tra có câu trống" in page.text
+
+
+def test_community_library_owner_filters_sort_and_revoke(tmp_path, monkeypatch, exam):
+    from mach_backend import workspace_shares
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    monkeypatch.setenv("MACH_TEAM_ADMIN_PASSWORD", PASSWORD)
+    app = create_team_app(tmp_path)
+    accounts = app.state.accounts
+    member = accounts.create("community@example.test", PASSWORD, "Giáo viên", accounts.invite())
+    with TestClient(app, headers=ORIGIN) as author, TestClient(app, headers=ORIGIN) as reader:
+        author.post(
+            "/api/account/login", json={"email": "dev_test", "password": PASSWORD}
+        ).raise_for_status()
+        reader.post(
+            "/api/account/login", json={"email": member["email"], "password": PASSWORD}
+        ).raise_for_status()
+        tokens = []
+        for client, count in ((author, 1), (reader, 3)):
+            item = deepcopy(exam)
+            item["id"] = str(uuid4())
+            item["title"] = f"Cộng đồng thử {count}"
+            item["questions"] = [
+                dict(deepcopy(exam["questions"][0]), id=str(uuid4())) for _ in range(count)
+            ]
+            seed(client, item)
+            response = create(client, item, community=True, consentPublic=True, allowCopy=True)
+            response.raise_for_status()
+            tokens.append(response.json()["token"])
+        mine = author.get("/api/community-exams?mine=true").raise_for_status().json()["exams"]
+        assert [row["token"] for row in mine] == [tokens[0]]
+        assert mine[0]["mine"] is True and "owner" not in mine[0]
+        ordered = (
+            author.get("/api/community-exams?sort=questions").raise_for_status().json()["exams"]
+        )
+        assert [row["questions"] for row in ordered] == [3, 1]
+        assert ordered[0]["mine"] is False
+        found = (
+            author.get(
+                "/api/community-exams", params={"scope": "content", "q": "van toc", "mine": "true"}
+            )
+            .raise_for_status()
+            .json()["exams"]
+        )
+        assert [row["token"] for row in found] == [tokens[0]]
+        assert reader.post("/api/share/revoke", json={"token": tokens[0]}).status_code in (403, 404)
+        author.post("/api/share/revoke", json={"token": tokens[0]}).raise_for_status()
+        assert author.get("/api/community-exams?mine=true").json()["exams"] == []
+        assert author.get("/api/community-exams?sort=invalid").status_code == 422
+
+
+def test_community_content_search_stops_after_page_and_lookahead(tmp_path, monkeypatch, exam):
+    from mach_backend import workspace_shares
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+    monkeypatch.setattr(workspace_shares, "PAGE_SIZE", 1)
+    original_search = workspace_shares._snapshot_search_blob
+    calls = []
+
+    def count_search(raw):
+        calls.append(1)
+        return original_search(raw)
+
+    monkeypatch.setattr(workspace_shares, "_snapshot_search_blob", count_search)
+    with TestClient(create_app(tmp_path), headers=ORIGIN) as client:
+        seed(client, exam)
+        for _ in range(4):
+            create(client, exam, community=True, consentPublic=True).raise_for_status()
+        result = (
+            client.get("/api/community-exams", params={"q": "van toc", "scope": "content"})
+            .raise_for_status()
+            .json()
+        )
+        assert len(result["exams"]) == 1 and result["hasMore"] is True
+        assert len(calls) == 2
+        second = (
+            client.get(
+                "/api/community-exams", params={"q": "van toc", "scope": "content", "page": 2}
+            )
+            .raise_for_status()
+            .json()
+        )
+        assert second["exams"][0]["token"] != result["exams"][0]["token"]
+        assert second["hasMore"] is True
