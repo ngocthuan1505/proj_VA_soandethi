@@ -823,14 +823,71 @@ test('E2E Browser: Chia mã đề sửa số liệu & đổi dạng câu riêng 
     assert.match(partHeadings[0], /^PHẦN I\. TỰ LUẬN/, `Phần đầu phải là PHẦN I. TỰ LUẬN, không được là PHẦN IV: ${partHeadings[0]}`);
     assert.match(partHeadings[1], /^PHẦN II\. TRẮC NGHIỆM NHIỀU LỰA CHỌN/, `Phần hai phải là PHẦN II: ${partHeadings[1]}`);
 
-    // 2. Mở Sửa số liệu ngay trên bài Tự luận vừa sửa -> đổi hệ số 3 -> 7 riêng cho Mã 101
+    // 2. Mở Sửa số liệu ngay trên bài Tự luận vừa sửa -> KHÔNG còn cụm ô số rời, sửa trực tiếp Markdown & LaTeX trên đề + Gợi ý đổi số
     await dialog.locator('.vs-q-card').first().locator('[data-vs-action="open-q-editor"][data-mode="numbers"]').click();
-    const numInputs = dialog.locator('.vs-qe-panel input[data-vs-qe-num]');
-    assert.ok((await numInputs.count()) >= 3, 'Phải trích xuất được các số liệu 2, 3, 4, 0');
-    await numInputs.nth(1).fill('7');
+    assert.equal(await dialog.locator('.vs-qe-panel input[data-vs-qe-num]').count(), 0, 'Không còn cụm ô tách số rời màu đỏ');
+    const mdTextarea = dialog.locator('.vs-qe-panel textarea[data-vs-qe-field="stem"]');
+    await mdTextarea.waitFor({ timeout: 3000 });
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-suggest-numbers"]').click();
+    const afterSuggest = await mdTextarea.inputValue();
+    assert.notEqual(afterSuggest, 'Giải phương trình $x^2 + 3x - 4 = 0$.', 'Gợi ý đổi số phải cập nhật trực tiếp vào ô đề bài');
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-reset-numbers"]').click();
+    assert.equal(await mdTextarea.inputValue(), 'Giải phương trình $x^2 + 3x - 4 = 0$.', 'Khôi phục đề gốc phải trả về nguyên bản');
+    await mdTextarea.fill('Giải **phương trình bậc hai** $x^2 + 7x - 4 = 0$.');
+    const livePreviewHtml = await dialog.locator('#vs-qe-live-preview').innerHTML();
+    assert.match(livePreviewHtml, /<strong>phương trình bậc hai<\/strong>/, 'Xem trước phải render được Markdown in đậm');
     await dialog.locator('.vs-qe-panel [data-vs-action="qe-save"]').click();
+    assert.match(await dialog.locator('.vs-q-card').first().innerHTML(), /<strong>phương trình bậc hai<\/strong>/);
     assert.match(await dialog.locator('.vs-q-card').first().innerText(), /7/);
     assert.match(await dialog.locator('.vs-q-card').first().innerText(), /Đã sửa riêng Mã 101/);
+
+    // 2b. Mở Sửa câu & Đổi dạng -> thử AI tạo câu dạng mới (Trắc nghiệm 1 đáp án) giữ nguyên mức độ khó (Vận dụng)
+    let capturedAiReq = null;
+    await page.route('**/api/variants/ai-transform-question', async route => {
+      capturedAiReq = JSON.parse(route.request().postData() || '{}');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          targetCategory: capturedAiReq.targetCategory,
+          keptLevel: capturedAiReq.targetLevel,
+          keptLevelLabel: 'Vận dụng',
+          provider: 'mock',
+          model: 'mock-ai',
+          question: {
+            ...capturedAiReq.question,
+            type: 'mcq',
+            stem: 'Phương trình $x^2 - 5x + 6 = 0$ có tổng hai nghiệm bằng bao nhiêu?',
+            options: ['$5$', '$-5$', '$6$', '$-6$'],
+            answer: 0,
+            answerKnown: true,
+            level: capturedAiReq.targetLevel,
+            explanation: 'Theo định lí Viète, $x_1 + x_2 = 5$.',
+            rubric: [],
+          },
+        }),
+      });
+    });
+    await dialog.locator('.vs-q-card').first().locator('[data-vs-action="open-q-editor"][data-mode="full"]').click();
+    await dialog.locator('.vs-qe-panel [data-vs-qe-field="level"]').selectOption('2');
+    await dialog.locator('.vs-qe-panel [data-vs-qe-field="category"]').selectOption('mcq');
+    assert.match(await dialog.locator('.vs-qe-ai-level-pill').innerText(), /Giữ đúng mức độ: Vận dụng/);
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-ai-transform"]').click();
+    // Nếu chưa có consent thì xác nhận ngay trong hộp thoại nội tuyến
+    const confirmConsentBtn = dialog.locator('.vs-qe-panel [data-vs-action="qe-ai-confirm-consent"]');
+    if (await confirmConsentBtn.isVisible().catch(() => false)) {
+      await confirmConsentBtn.click();
+    }
+    await dialog.locator('.vs-qe-ai-ok').waitFor({ timeout: 5000 });
+    assert.equal(capturedAiReq?.targetCategory, 'mcq');
+    assert.equal(capturedAiReq?.targetLevel, 2);
+    assert.equal(capturedAiReq?.consent, true);
+    assert.match(await dialog.locator('.vs-qe-panel textarea[data-vs-qe-field="stem"]').inputValue(), /x\^2 - 5x \+ 6 = 0/);
+    // Thử hoàn tác bản AI rồi quay lại hủy để giữ bản Tự luận cho kiểm tra Mã 102 & ZIP
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-ai-undo"]').click();
+    assert.match(await dialog.locator('.vs-qe-panel textarea[data-vs-qe-field="stem"]').inputValue(), /phương trình bậc hai/);
+    await dialog.locator('.vs-qe-panel [data-vs-action="qe-cancel"]').first().click();
+    await page.unroute('**/api/variants/ai-transform-question');
 
     // Kiểm tra Mã 102 vẫn giữ nguyên đề gốc (không bị ảnh hưởng bởi bản sửa riêng Mã 101)
     await dialog.locator('.vs-tab', { hasText: 'Mã 102' }).click();
