@@ -134,6 +134,8 @@ function highlightSourceTextHTML(text, quote) {
 }
 let matrixReturnTarget = null;
 try { const origin = JSON.parse(sessionStorage.getItem('matrix-return-origin')); if (origin && ['home','workspace','library','community-exams'].includes(origin.mode)) matrixReturnTarget = origin; } catch {}
+// Trang đứng trước Kho đề, để nút ← đưa về đúng chỗ.
+let libraryReturnMode = 'home';
 function captureMatrixOrigin() {
   if (viewMode === 'teaching-tools') return;
   if (viewMode === 'workspace') flushEditor();
@@ -338,7 +340,7 @@ function modal(title, body, subtitle = '', opts = {}) {
       render();
     }
     const page = document.getElementById('library-page');
-    page.innerHTML = `<div class="library-page-heading"><h1>${title}</h1></div><div class="modal-body">${body}</div>`;
+    page.innerHTML = `<div class="matrix-return-bar"><button type="button" data-action="library-return" title="Quay lại trang trước" aria-label="Quay lại trang trước"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg></button></div><div class="library-page-heading"><h1>${title}</h1></div><div class="modal-body">${body}</div>`;
     return page;
   }
   const useLayer2 = (opts?.layer === 2 || (!opts?.layer && opts?.nested)) && dialogLayer2;
@@ -926,6 +928,7 @@ function switchTeacherView(nextTeacher) {
   schedulePages();
 }
 function render() {
+  if (viewMode !== 'library' && viewMode !== 'community-exams') libraryReturnMode = viewMode;
   ensureFinalEditorStyles(); const e = ensureBlocks(exam()); if (!['outline', 'templates'].includes(tab)) tab = 'outline'; if (!e.questions.some(q => q.id === selected)) { selected = e.questions[0]?.id || null; selection = null; }
   const prevWorkspace = document.querySelector('.workspace');
   const sameWorkspaceExam = viewMode === 'workspace' && prevWorkspace?.dataset?.examId === e.id;
@@ -941,14 +944,14 @@ function render() {
     ['design-workspace', 'edit', 'Soạn đề', 'Bàn soạn đề'],
     ['library', 'folder', 'Kho đề', 'Mở kho đề'],
     ['question-bank', 'book', 'Ngân hàng', 'Ngân hàng câu hỏi'],
-    ['design-teaching-tools', 'grid', 'Ma trận & đặc tả', 'Ma trận & đặc tả'],
+    ['design-teaching-tools', 'grid', 'Ma trận', 'Ma trận'],
   ].map(([act, ic, lbl, aria]) => act === 'library' ? `<details class="teaching-nav library-nav"><summary aria-label="Kho đề">${icon('folder')}<span>Kho đề</span><svg class="teaching-nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="teaching-nav-menu is-single-section"><section><button type="button" data-action="library">${icon('folder')}<span><b>Đề của tôi</b><span>Đề bạn soạn và lưu trong tài khoản</span></span></button><button type="button" data-action="community-exams">${icon('book')}<span><b>Đề cộng đồng</b><span>Đề được giáo viên chia sẻ</span></span></button></section></div></details>` : `<button type="button" data-action="${act}" class="${activeRailNav === act ? 'rail-active' : ''}" aria-label="${esc(aria)}" title="${esc(aria)}">${icon(ic)}<span class="rail-label">${esc(lbl)}</span></button>`).join('')
     + `<button type="button" data-action="design-command" data-command-palette-trigger class="rail-icon-only" aria-label="Tìm đề và công cụ (Ctrl+K)" title="Tìm đề và công cụ (Ctrl+K)">${icon('search')}</button>`;
   const summaryText = examFooterSummaryText(e);
   const isDark = getTheme() === 'dark';
   const headerHTML = `<header class="top${viewMode !== 'workspace' ? ' home-top' : ''}" data-unified-header="1" data-page="${viewMode}">
   <div class="mvp-document">
-   <a class="mach-logo" href="#home" data-action="design-home" aria-label="Soạn đề thi · Bàn soạn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13c0-4.2 3.8-7 8.8-7 3.6 0 6.2 1.8 6.8 4.4l2.9-1.7c.3-.2.7.1.6.4-.5 2-1.4 3.4-2.8 4.2-.8 2.4-3.7 3.7-7.7 3.7C6.6 17 3 15.6 3 13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11.8" r="1" fill="currentColor"/><path d="M4 19.2c2.2 1.1 4.4 1.1 6.6 0s4.4-1.1 6.6 0c1.1.5 2 .7 2.8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></a>
+   <a class="mach-logo" href="#home" data-action="design-home" aria-label="Soạn đề thi · Bàn soạn"><img src="/assets/exam-icon.svg" width="32" height="32" alt=""></a>
    ${viewMode !== 'workspace' ? '<span class="home-brand-label">Cá Voi Xanh · Soạn đề</span>' : `<input class="header-title" maxLength="180" value="${esc(e.title)}" data-exam-field="title" aria-label="Tên tài liệu">
    <span class="saved" data-save-state="${esc(saveStateKey())}" data-action="history" role="button" tabindex="0" title="${saveStateKey() === 'conflict' ? 'Có bản mới ở cửa sổ khác · Bấm để chọn bản tiếp tục hoặc gộp sửa đổi' : 'Đã lưu tự động · Bấm để xem lịch sử khôi phục'}"><span data-save-status>${esc(saveLabel)}</span></span>
    <select id="workflow-status-select" class="workflow-status-select" data-wf="${esc(wf)}" aria-label="Trạng thái quy trình đề">${Object.entries(WORKFLOW_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}" ${wf === k ? 'selected' : ''}>${lbl}</option>`).join('')}</select>`}
@@ -985,7 +988,7 @@ function render() {
   if (viewMode === 'teaching-tools') {
     unmountNotebookPanel();
     ensureMatrixWorkbenchStyles();
-    app.innerHTML = (teachingHeader(state, headerHTML.match(/<a class="mach-logo"[\s\S]*?<\/a>/)?.[0] || '') || headerHTML) + teachingPage(state);
+    app.innerHTML = (teachingHeader(state, headerHTML.match(/<a class="mach-logo"[\s\S]*?<\/a>/)?.[0] || '', headerHTML.match(/<nav class="design-rail"[\s\S]*?<\/nav>/)?.[0] || '') || headerHTML) + teachingPage(state);
     mountDesign(mvpContext);
     {
       const page = app.querySelector('.tm-page');
@@ -1885,7 +1888,16 @@ async function handleAction(a, n) {
     }
     return toast('Chưa có tác vụ giải chi tiết gần đây để chạy lại.');
   }
+  if (a === 'library-return') {
+    viewMode = libraryReturnMode;
+    activeRailNav = viewMode === 'workspace' ? 'design-workspace' : viewMode === 'teaching-tools' ? 'design-teaching-tools' : 'design-home';
+    syncHomeUrl(viewMode);
+    render();
+    return;
+  }
   if (a === 'matrix-return-exam') {
+    // Đang mở một ma trận thì quay về danh sách Ma trận, không nhảy ra trang chủ.
+    if (document.querySelector('.tm-editor-page')) { resetTeachingActiveMatrix(); render(); return; }
     const target = matrixReturnTarget;
     if (!target) { viewMode = 'home'; activeRailNav = 'design-home'; syncHomeUrl(viewMode); render(); return; }
     if (state.exams.some(e => e.id === target.id)) state.current = target.id;

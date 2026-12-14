@@ -1788,6 +1788,15 @@ Cập nhật: 29/11/2026.
 
 ## Hiện trạng đã kiểm
 
+- **14/12/2026 (nhánh `codex/UI-tich-hop-logo-ma-tran`, tách từ `29ce644` của `codex/tich-hop-notebooklm-main`, worktree `proj_VA_soandethi_nblm`, chưa có PR/review):** sửa thẻ đề ở Kho đề cộng đồng (lưới: hàng nút bị ghim tuyệt đối đè lên chữ; danh sách: chữ bị ép vào cột 24px); đổi nhãn "Ma trận & đặc tả" thành "Ma trận"; thay logo bằng cá voi (`assets/exam-icon.svg`, `mach.ico`, header, huy hiệu Cá Voi Xanh, hình đề trống). Đã xem trên trình duyệt cổng 4201; `test_exam_rooms` và `test_qa_loop_round18_fixes` 19/19; đối chiếu toàn bộ `npm test` với bản gốc chưa xong lúc commit. Tên loại tài liệu nguồn và nội dung bản xuất vẫn giữ chữ "đặc tả".
+  - Cùng ngày, cùng nhánh: chọn "CV 7991, môn không có trả lời ngắn" nay chuyển hết câu trả lời ngắn và phân bổ lại (hàm `applyPresetStructure`, có test; ô đã chỉnh tay ở dạng khác cũng được chia lại); trang soạn ma trận có thanh điều hướng, nút ← quay về danh sách Ma trận; trình đơn Tệp…Công cụ từ 761px là dải nút ngang (biểu tượng trên, chữ dưới); ô chọn nguồn và nút "Thêm nguồn" được làm nổi. Một số test đã hỏng sẵn trên bản gốc `29ce644` (đang đối chiếu). Nhánh gốc trên GitHub đã có thêm `9935359` (đồ thị 3D), chưa gộp.
+  - Tiếp theo: trang chủ có ô tìm kiếm (mở bảng lệnh với từ đã gõ) và mục "Các công cụ" sáu thẻ, chuyển từ nhánh giao diện kiểu Word. Đã bấm thử trên 4201. Test `home-sections-layout` hỏng cùng một dòng trên cả bản gốc và bản sửa.
+  - Tiếp theo: hàng trình đơn chỉ còn chữ (bỏ biểu tượng "Chia mã đề", "Phân tích"); trang chủ xếp "Các công cụ" → "Việc cần làm" (một hàng ngang, có nút Chiến dịch mới/Nhắc lịch) → "Tiếp tục bàn soạn", thêm chân trang. Đối chiếu 13 file test hỏng: bản gốc và bản sửa giống hệt (24 đạt, 12 hỏng), trước các sửa trang chủ sau cùng.
+  - Thẻ "Việc cần làm" bấm được cả thẻ (nút bên trong chạy riêng); việc sắp đến hạn/quá hạn viền và nhãn đỏ.
+  - Chân trang ghi "Nhóm 2"; nút ma trận mẫu đổi thành "Soạn đề"/"Chỉnh ma trận"; Kho đề (của tôi, cộng đồng) có nút ← về trang trước.
+  - Trang đăng nhập/đăng ký: liên kết quay lại và chuyển hướng sau khi đăng nhập về Trang chủ (`/#home`); phần chuyển hướng sau đăng nhập chưa thử tay.
+  - Bỏ ô tìm kiếm ở trang chủ (biểu tượng kính lúp trên thanh đầu vẫn còn).
+
 ### 30/11/2026 · t7 · Phổ điểm khi thiếu danh sách bài
 
 - SVG giữ nguyên nhãn, thứ tự và số bài của bảy khoảng API khi danh sách bài thiếu hoặc chưa đủ. Với đầy đủ chi tiết, fixture WS2025 vẫn cho năm cột `[1,1,1,1,2]`.

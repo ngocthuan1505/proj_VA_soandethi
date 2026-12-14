@@ -222,7 +222,7 @@ form.addEventListener('submit',async event=>{
   if(!response.ok)throw Error(result.error||result.detail||'Chưa đăng nhập được, vui lòng kiểm tra lại thông tin');
   form.reset();
   const copy=new URLSearchParams(location.search).get('copy');
-  location.replace(copy&&/^[A-Za-z0-9_-]{43}$/.test(copy)?'/?copy='+encodeURIComponent(copy):'/');
+  location.replace(copy&&/^[A-Za-z0-9_-]{43}$/.test(copy)?'/?copy='+encodeURIComponent(copy):'/#home');
  }catch(error){
   feedback.textContent=error.message||'Không kết nối được máy chủ, vui lòng thử lại sau';
  }finally{
