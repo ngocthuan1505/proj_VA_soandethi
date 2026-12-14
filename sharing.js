@@ -275,24 +275,23 @@ export async function createSharing(c,api,form){
 }
 
 export async function openCommunity(c,api){
- const teamMode=(await api('/api/account'))?.teamMode===true;
+ await api('/api/account');
  const layer1=document.querySelector('#dialog');
  const useLayer2=Boolean(layer1?.open&&layer1.querySelector('#assistant-source-form')&&document.querySelector('#dialog-layer2'));
  const dlg=useLayer2?document.querySelector('#dialog-layer2'):layer1;
- c.modal('Kho đề cộng đồng',`<div class="community-intro"><p>Tìm đề do giáo viên chia sẻ, xem bản học sinh và lưu bản sao riêng để chỉnh sửa.</p><button type="button" class="primary" data-action="share">Chia sẻ đề đang soạn</button></div><form id="community-filter" data-layer2="${useLayer2?'1':'0'}"><label>Tìm đề (có hoặc không dấu)<input name="q" type="search" maxlength="120" placeholder="Ví dụ: giua hoc ki, phan so..."></label><label class="source-choice"><input name="scope" type="checkbox" value="content" checked> Tìm cả trong nội dung câu hỏi &amp; phương án</label><div class="grid2"><label>Môn<input name="subject" maxlength="80" placeholder="Ví dụ: Toán"></label><label>Lớp<select name="grade"><option value="">Tất cả</option>${Array.from({length:12},(_,i)=>`<option>${i+1}</option>`).join('')}</select></label><label>Bộ sách<input name="series" maxlength="150" placeholder="Kết nối tri thức"></label><label>Chương<input name="chapter" maxlength="200"></label></div><div class="community-controls"><label>Hiển thị<select name="mine"><option value="false">Tất cả đề</option><option value="true">Đề tôi đã đăng</option></select></label><label>Sắp xếp<select name="sort"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="questions">Nhiều câu hỏi nhất</option></select></label><button class="primary" type="submit">Tìm đề</button></div><p data-community-status role="status"></p><div class="community-results" data-community-results></div><div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" data-community-page="prev">Trang trước</button><button type="button" data-community-page="next">Trang sau</button></div></form>`,'',{layer:useLayer2?2:1});
+ c.modal('Kho đề cộng đồng',`<form id="community-filter" class="community-library-form" data-layer2="${useLayer2?'1':'0'}"><div class="wb-library-toolbar"><input name="q" type="search" maxlength="120" aria-label="Tìm đề" placeholder="Tìm tên đề, môn, lớp, câu hỏi (không dấu)…"><button type="button" data-action="share">Chia sẻ đề đang soạn</button></div><input name="scope" type="hidden" value="content"><div class="community-library-filters"><select name="subject" aria-label="Môn"><option value="">Tất cả môn</option>${['Toán','Ngữ văn','Tiếng Anh','Vật lí','Hoá học','Sinh học','Lịch sử','Địa lí','Tin học'].map(x=>`<option>${x}</option>`).join('')}</select><select name="grade" aria-label="Lớp"><option value="">Tất cả lớp</option>${Array.from({length:12},(_,i)=>`<option>${i+1}</option>`).join('')}</select><select name="mine" aria-label="Người đăng"><option value="false">Tất cả người đăng</option><option value="true">Đề tôi đã đăng</option></select><select name="sort" aria-label="Sắp xếp"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="questions">Nhiều câu hỏi nhất</option></select></div><p data-community-status role="status"></p><div class="community-view-controls wb-library-view" role="group" aria-label="Kiểu hiển thị"><button type="button" data-community-view="grid" aria-label="Dạng thẻ" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></button><button type="button" data-community-view="list" aria-label="Danh sách" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg></button></div><div class="community-results wb-library" data-view="grid" data-community-results></div><button type="submit" hidden>Tìm đề</button><button type="button" data-community-page="prev" hidden></button><button type="button" data-community-page="next" hidden></button></form>`,'',{layer:useLayer2?2:1});
  const form=dlg.querySelector('#community-filter'),results=form.querySelector('[data-community-results]');
- if(teamMode){
-  dlg.querySelector('h2,h3')?.replaceChildren(document.createTextNode('Kho đề chung và cộng đồng'));
-  form.insertAdjacentHTML('afterbegin','<label>Kho đề<select name="library"><option value="community">Kho cộng đồng</option><option value="team">Kho chung của nhóm</option></select></label>');
- }
+ form.querySelectorAll?.('[data-community-view]')?.forEach(button=>button.addEventListener('click',()=>{results.classList.toggle('is-list',button.dataset.communityView==='list');results.dataset.view=button.dataset.communityView;form.querySelectorAll('[data-community-view]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));}));
  const status=form.querySelector('[data-community-status]');
  const prev=form.querySelector('[data-community-page=prev]'),next=form.querySelector('[data-community-page=next]');
+ let hasMore=false, loading=false;
  let page=1, request=0, filters=new URLSearchParams(new FormData(form));
- async function load(number){
+ async function load(number,append=false){
+  loading=true;
   const sequence=++request;
   prev.disabled=next.disabled=true;
   status.textContent='Đang tìm đề…';
-  results.textContent='';
+  if(!append)results.textContent='';
   try{
    const query=new URLSearchParams(filters);
    if(!query.get('scope'))query.set('scope','title');
@@ -300,28 +299,33 @@ export async function openCommunity(c,api){
    const data=await api((query.get('library')==='team'?'/api/team-exams?':'/api/community-exams?')+query);
    if(sequence!==request||!form.isConnected)return;
    page=Number(data?.page)||1;
-   const exams=Array.isArray(data?.exams)?data.exams:[];
+   let exams=Array.isArray(data?.exams)?data.exams:[];
+   if(number===1&&query.get('mine')!=='true'){const files=await api('/api/community-files').catch(()=>({exams:[]}));if(sequence!==request||!form.isConnected)return;const q=(query.get('q')||'').toLocaleLowerCase('vi');exams=[...files.exams.filter(item=>(!q||item.title.toLocaleLowerCase('vi').includes(q))&&(!query.get('subject')||item.subject===query.get('subject'))&&(!query.get('grade')||String(item.grade)===query.get('grade'))),...exams];}
    status.textContent=exams.length?`Trang ${page} · ${exams.length} đề`:'Chưa có đề phù hợp.';
-   results.innerHTML=exams.map(item=>{
+   const markup=exams.map(item=>{
     const rawToken=String(item.token||''),urlToken=encodeURIComponent(rawToken),dataToken=esc(rawToken);
     const meta=[item.subject,item.grade?'Lớp '+item.grade:'',item.series,item.chapter,(item.questions??0)+' câu'].filter(Boolean).join(' · ');
-    return `<article class="small-card community-card"><div class="community-card-meta">${item.mine?'Đề của bạn':'Bản chia sẻ'}${Number.isFinite(Number(item.created))?' · '+esc(new Date(Number(item.created)).toLocaleDateString('vi-VN')):''}</div><h3>${esc(item.title)}</h3><p>${esc(meta)}${item.answers?' · Có đáp án':''}</p><div class="row" style="flex-wrap:wrap;gap:8px">${linkButton('/s/'+urlToken,'Xem đề')}${item.allowCopy?`<button type="button" data-action="community-clone" data-token="${dataToken}">Sao về kho của tôi</button><button type="button" data-action="community-source" data-token="${dataToken}">Dùng làm nguồn</button>`:''}${item.mine?`<button type="button" class="danger" data-team-revoke="${dataToken}">Thu hồi</button>`:''}</div></article>`;
+    return `<article class="wb-library-card community-card"><a class="wb-exam-preview" href="/s/${urlToken}" target="_blank" rel="noopener"><span data-community-preview="${dataToken}" aria-hidden="true">Đang tải bản xem trước…</span></a><div class="wb-library-info"><div class="community-card-meta">${esc(item.author || (item.mine?'Bạn':'Giáo viên'))}${Number.isFinite(Number(item.created))?' · '+esc(new Date(Number(item.created)).toLocaleDateString('vi-VN')):''}</div><h3>${esc(item.title)}</h3><p>${esc(meta)}${item.answers?' · Có đáp án':''}</p></div><div class="buttons row" style="flex-wrap:wrap;gap:8px">${linkButton(item.file ? '/api/community-files/'+urlToken : '/s/'+urlToken,'Xem đề')}${item.allowCopy?`<button type="button" data-action="community-clone" data-token="${dataToken}">Sao về kho của tôi</button><button type="button" data-action="community-source" data-token="${dataToken}">Dùng làm nguồn</button>`:''}${item.mine?`<button type="button" class="danger" data-team-revoke="${dataToken}">Thu hồi</button>`:''}</div></article>`;
    }).join('')||'<div class="community-empty"><h3>Chưa tìm thấy đề</h3><p>Thử từ khóa khác hoặc bỏ bớt bộ lọc. Bạn cũng có thể chia sẻ đề đang soạn.</p></div>';
-   prev.disabled=page<=1;next.disabled=!data?.hasMore;
+   if(append)results.insertAdjacentHTML('beforeend',markup);else results.innerHTML=markup;
+   if(typeof IntersectionObserver!=='undefined'){const observer=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;observer.unobserve(entry.target);const token=entry.target.dataset.communityPreview;void api('/api/share/read/'+encodeURIComponent(token)).then(async data=>{if(!entry.target.isConnected)return;const {libraryPreviewHTML}=await import('./workbench.js');entry.target.innerHTML=libraryPreviewHTML(data.exam);}).catch(()=>{entry.target.textContent='Chưa tải được bản xem trước';});}},{root:results});results.querySelectorAll('[data-community-preview]:not([data-observed])').forEach(node=>{node.dataset.observed='1';observer.observe(node);});}
+   hasMore=Boolean(data?.hasMore);prev.disabled=page<=1;next.disabled=!hasMore;
   }catch(error){
    if(sequence===request&&form.isConnected){
     status.textContent=error.message;
     prev.disabled=page<=1;
     next.disabled=true;
    }
-  }
+  }finally{loading=false;}
  }
+ results.addEventListener('scroll',()=>{if(hasMore&&!loading&&results.scrollTop+results.clientHeight>=results.scrollHeight-160)void load(page+1,true);});
+ let searchTimer;form.elements.q?.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(form.isConnected){filters=new URLSearchParams(new FormData(form));void load(1);}},250);});
  form.addEventListener('submit',event=>{
   event.preventDefault();event.stopPropagation();
   filters=new URLSearchParams(new FormData(form));void load(1);
  });
  prev.onclick=()=>load(page-1);next.onclick=()=>load(page+1);
- for(const name of ['library','mine','sort'])form.elements[name]?.addEventListener('change',()=>{
+ for(const name of ['library','mine','sort','subject','grade'])form.elements[name]?.addEventListener('change',()=>{
   if(name==='library'&&form.elements.sort){
    const team=form.elements.library.value==='team';
    form.elements.sort.disabled=team;

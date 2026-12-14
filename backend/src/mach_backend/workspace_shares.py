@@ -16,7 +16,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from mach_backend.ai_contract import AIError
@@ -519,6 +519,31 @@ def install_shares(
             ]
         }
 
+    def file_catalog():
+        root = Path(__file__).resolve().parents[3] / ".data" / "community-files"
+        manifest = root / "catalog.json"
+        return root, json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else []
+
+    @app.get("/api/community-files")
+    def community_files(request: Request):
+        owner(request)
+        _, items = file_catalog()
+        return {"exams": items}
+
+    @app.get("/api/community-files/{file_id}")
+    def community_file(file_id: str, request: Request):
+        owner(request)
+        root, items = file_catalog()
+        item = next((item for item in items if item["token"] == file_id), None)
+        if not item:
+            raise HTTPException(404, "Không tìm thấy tài liệu.")
+        path = root / item["filename"]
+        if path.resolve().parent != root.resolve() or not path.is_file():
+            raise HTTPException(404, "Không tìm thấy tài liệu.")
+        return FileResponse(
+            path, media_type=item["mime"], headers={"Cache-Control": "private, max-age=3600"}
+        )
+
     @app.get("/api/community-exams")
     def community_exams(
         request: Request,
@@ -545,9 +570,15 @@ def install_shares(
             # Không tải snapshot khi chỉ xem danh sách; tìm nội dung đọc từng dòng,
             # dừng ngay khi đủ trang và một dòng kiểm tra hasMore.
             extra = ",s.snapshot" if content_search else ""
+            author_sql = (
+                "COALESCE((SELECT name FROM users WHERE id=s.owner), 'Tài khoản đã xóa')"
+                if team_enabled
+                else "'Người dùng tại máy'"
+            )
             sql = (
                 "SELECT c.token,c.title,c.subject,c.grade,c.question_count,"
-                "s.created,s.allow_copy,c.series,c.chapter,s.owner,c.search_title"
+                "s.created,s.allow_copy,c.series,c.chapter,s.owner,c.search_title,"
+                + author_sql
                 + extra
                 + " FROM community_listings c JOIN shared_snapshots s ON c.token=s.token "
                 "WHERE s.revoked=0 AND s.answers=0 AND s.team_only=0 "
@@ -574,7 +605,7 @@ def install_shares(
                 rows = []
                 matched = 0
                 for row in db.execute(sql, params):
-                    if needle not in row[10] and needle not in _snapshot_search_blob(row[11]):
+                    if needle not in row[10] and needle not in _snapshot_search_blob(row[12]):
                         continue
                     if matched >= offset:
                         rows.append(row)
@@ -599,6 +630,7 @@ def install_shares(
                         "created": r[5],
                         "allowCopy": bool(r[6]),
                         "mine": r[9] == viewer,
+                        "author": r[11],
                     }
                     for r in rows[:PAGE_SIZE]
                 ],
