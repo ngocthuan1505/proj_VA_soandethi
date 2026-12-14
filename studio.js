@@ -240,6 +240,9 @@ export function mountStudio(context) {
     }
   }
 
+  // Priority+ owns overflow; the legacy insert trigger can otherwise open an empty menu.
+  toolbar?.querySelector('[data-action="menu"][data-menu="insert"]')?.remove();
+
   c = context; document.body.classList.add('studio'); prepareHeading(); prepareSections(); inlineAnswers(); compactCompose(); const footer = $('.main-footer'); if (footer && !$('.studio-page-controls')) footer.insertAdjacentHTML('beforeend', `<div class="studio-page-controls"><span class="studio-page-status" hidden>Trang 1</span><div class="page-navigation"><label for="page-jump">Trang</label><input id="page-jump" type="number" min="1" value="1" aria-label="Đến trang"><span id="page-total"></span></div><span class="footer-sep" aria-hidden="true">·</span><span class="studio-q-count"></span><span class="footer-sep" aria-hidden="true">·</span><span class="studio-word-count"></span></div>`); mountPaperText(c); mountPages(c); mountDesign(c); mountUsability(c); decorateOutline(); paintWords(); if (document.querySelector('.paper.ai-writing')) document.querySelectorAll('.paper input,.paper textarea').forEach(n => n.disabled = true);
   if (!initialized) { initialized = true; document.addEventListener('editor-content-changed', () => { paintWords(); decorateOutline(); }); document.addEventListener('change', handleChange); document.addEventListener('change', ev => { if (ev.target.id === 'doc-font' && selectedTypography('fontFamily', ev.target.value) || ev.target.id === 'doc-fontsize' && selectedTypography('fontSize', Number(ev.target.value))) ev.stopImmediatePropagation(); }, true); document.addEventListener('input', handleInput); document.addEventListener('pointerdown', dragPoint); document.addEventListener('click', ev => {
   const suggestBtn = ev.target.closest?.('.figure-suggestion-btn[data-figure-suggestion]');
