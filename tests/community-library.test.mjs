@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {dependency,chromePath} from '../runtime.mjs';
+import {startWorkspaceServer} from './qa-workspace-server.mjs';
+
+test('Kho cộng đồng: hiển thị, lọc đề của tôi, tìm không dấu và thu hồi',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'community-library-'));
+ const {base,stop}=await startWorkspaceServer(dir);let browser;
+ try{
+  browser=await dependency('playwright-core').chromium.launch({headless:true,executablePath:chromePath()});
+  const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/#workspace');await page.locator('.paper').waitFor();
+  const {value}=await(await page.request.get(base+'/api/kv?key=state')).json();
+  const exam=value.exams.find(e=>e.id===value.current);
+  const published=await page.request.post(base+'/api/share',{data:{examId:exam.id,baseRevision:exam.revision,community:true,consentPublic:true,allowCopy:true},headers:{Origin:base}});
+  assert.ok(published.ok(),await published.text());
+  const {token}=await published.json();
+  await page.locator('.menubar [data-menu="file"]').click();
+  await page.locator('.document-menu [data-action="library"]').click();
+  await page.locator('#dialog [data-action="community-exams"]').click();
+  await page.locator('#community-filter').waitFor();
+  await page.locator('[data-community-results] .community-card').first().waitFor();
+  await page.selectOption('#community-filter [name="mine"]','true');
+  await page.waitForFunction(()=>document.querySelector('[data-community-status]')?.textContent.includes('Trang 1'));
+  await page.selectOption('#community-filter [name="sort"]','questions');
+  await page.locator('#community-filter [name="q"]').fill(exam.title.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D'));
+  await page.locator('#community-filter button[type="submit"]').click();
+  await page.locator(`[data-team-revoke="${token}"]`).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.locator('#community-filter').evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+  await page.setViewportSize({width:1280,height:800});
+  await page.locator('#community-filter [name="q"]').fill('khongtimthay-de-xyz');
+  await page.locator('#community-filter button[type="submit"]').click();
+  await page.locator('.community-empty').waitFor();
+  await page.locator('#community-filter [name="q"]').fill('');
+  await page.locator('#community-filter button[type="submit"]').click();
+  await page.locator(`[data-team-revoke="${token}"]`).waitFor();
+  assert.ok(await page.locator(`[data-action="community-clone"][data-token="${token}"]`).isVisible());
+  assert.ok(await page.locator(`[data-action="community-source"][data-token="${token}"]`).isVisible());
+  await page.locator(`[data-team-revoke="${token}"]`).click();
+  await page.locator('.community-empty').waitFor();
+  await page.locator('.community-intro [data-action="share"]').click();
+  await page.locator('#share-form').waitFor();
+  await page.locator('#share-form [name="community"]').check();
+  assert.equal(await page.locator('#share-form [name="consentPublic"]').isChecked(),false);
+  assert.equal(await page.locator('#share-form [name="answers"]').isDisabled(),true);
+  await page.locator('#share-form button[type="submit"]').click();
+  await page.getByText('Cần xác nhận đồng ý công bố công khai trước khi đăng lên kho cộng đồng.').first().waitFor();
+  await page.locator('#share-form [name="consentPublic"]').check();
+  await page.locator('#share-form button[type="submit"]').click();
+  await page.locator('#share-url').waitFor();
+  assert.deepEqual(errors,[]);
+ }finally{await browser?.close();await stop();}
+});

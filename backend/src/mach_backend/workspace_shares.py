@@ -529,63 +529,61 @@ def install_shares(
         chapter: str = Query("", max_length=200),
         scope: Literal["title", "content"] = Query("title"),
         page: int = Query(1, ge=1, le=10000),
+        mine: bool = False,
+        sort: Literal["newest", "oldest", "questions"] = Query("newest"),
     ):
-        owner(request)
+        viewer = owner(request)
         needle = search_text(q)
         offset = (page - 1) * PAGE_SIZE
+        content_search = scope == "content" and bool(needle)
+        ordering = {
+            "newest": "s.created DESC,c.token",
+            "oldest": "s.created ASC,c.token",
+            "questions": "c.question_count DESC,s.created DESC,c.token",
+        }[sort]
         with connect() as db:
-            if scope == "content" and needle:
-                # Bản công khai đã strip answers=0 ở snapshot(), tìm thân đề vẫn giữ 0 rò đáp án.
-                candidates = db.execute(
-                    "SELECT c.token,c.title,c.subject,c.grade,c.question_count,"
-                    "s.created,s.allow_copy,c.series,c.chapter,c.search_title,s.snapshot "
-                    "FROM community_listings c JOIN shared_snapshots s ON c.token=s.token "
-                    "WHERE s.revoked=0 AND s.answers=0 "
-                    "AND (? = '' OR c.search_subject = ?) AND (? = '' OR c.grade = ?) "
-                    "AND (? = '' OR instr(c.search_series, ?) > 0) "
-                    "AND (? = '' OR instr(c.search_chapter, ?) > 0) "
-                    "ORDER BY s.created DESC,c.token",
-                    (
-                        subject.strip(),
-                        search_text(subject),
-                        grade.strip(),
-                        grade.strip(),
-                        series.strip(),
-                        search_text(series),
-                        chapter.strip(),
-                        search_text(chapter),
-                    ),
-                ).fetchall()
-                matched = [
-                    r[:9]
-                    for r in candidates
-                    if needle in r[9] or needle in _snapshot_search_blob(r[10])
-                ]
-                rows = matched[offset : offset + PAGE_SIZE + 1]
+            # Không tải snapshot khi chỉ xem danh sách; tìm nội dung đọc từng dòng,
+            # dừng ngay khi đủ trang và một dòng kiểm tra hasMore.
+            extra = ",s.snapshot" if content_search else ""
+            sql = (
+                "SELECT c.token,c.title,c.subject,c.grade,c.question_count,"
+                "s.created,s.allow_copy,c.series,c.chapter,s.owner,c.search_title"
+                + extra
+                + " FROM community_listings c JOIN shared_snapshots s ON c.token=s.token "
+                "WHERE s.revoked=0 AND s.answers=0 AND s.team_only=0 "
+                "AND (? = 0 OR s.owner = ?) "
+                "AND (? = '' OR c.search_subject = ?) AND (? = '' OR c.grade = ?) "
+                "AND (? = '' OR instr(c.search_series, ?) > 0) "
+                "AND (? = '' OR instr(c.search_chapter, ?) > 0) "
+                "AND instr(c.search_title, ?) > 0 ORDER BY " + ordering
+            )
+            params = (
+                mine,
+                viewer,
+                subject.strip(),
+                search_text(subject),
+                grade.strip(),
+                grade.strip(),
+                series.strip(),
+                search_text(series),
+                chapter.strip(),
+                search_text(chapter),
+                "" if content_search else needle,
+            )
+            if content_search:
+                rows = []
+                matched = 0
+                for row in db.execute(sql, params):
+                    if needle not in row[10] and needle not in _snapshot_search_blob(row[11]):
+                        continue
+                    if matched >= offset:
+                        rows.append(row)
+                    matched += 1
+                    if len(rows) > PAGE_SIZE:
+                        break
             else:
                 rows = db.execute(
-                    "SELECT c.token,c.title,c.subject,c.grade,c.question_count,"
-                    "s.created,s.allow_copy,c.series,c.chapter "
-                    "FROM community_listings c JOIN shared_snapshots s ON c.token=s.token "
-                    "WHERE s.revoked=0 AND s.answers=0 "
-                    "AND instr(c.search_title, ?) > 0 "
-                    "AND (? = '' OR c.search_subject = ?) AND (? = '' OR c.grade = ?) "
-                    "AND (? = '' OR instr(c.search_series, ?) > 0) "
-                    "AND (? = '' OR instr(c.search_chapter, ?) > 0) "
-                    "ORDER BY s.created DESC,c.token LIMIT ? OFFSET ?",
-                    (
-                        needle,
-                        subject.strip(),
-                        search_text(subject),
-                        grade.strip(),
-                        grade.strip(),
-                        series.strip(),
-                        search_text(series),
-                        chapter.strip(),
-                        search_text(chapter),
-                        PAGE_SIZE + 1,
-                        offset,
-                    ),
+                    sql + " LIMIT ? OFFSET ?", (*params, PAGE_SIZE + 1, offset)
                 ).fetchall()
         return JSONResponse(
             {
@@ -600,6 +598,7 @@ def install_shares(
                         "questions": r[4],
                         "created": r[5],
                         "allowCopy": bool(r[6]),
+                        "mine": r[9] == viewer,
                     }
                     for r in rows[:PAGE_SIZE]
                 ],
