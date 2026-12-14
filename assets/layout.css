@@ -7007,20 +7007,22 @@ math-field#visual-math-input:focus-within {
 
 .visual-figure-form #figure-preview,
 #figure-preview {
-  background: var(--bg-canvas);
+  background: #ffffff;
+  color: #0f172a;
   border: 1px solid var(--line);
   border-radius: 10px;
-  min-height: 320px;
-  display: grid;
-  place-items: center;
-  padding: 12px;
+  min-height: 300px;
+  display: block;
+  padding: 0;
+  overflow: hidden;
 }
 
 .visual-figure-form #figure-preview svg,
 #figure-preview svg {
   width: 100%;
   max-width: 100%;
-  height: 320px;
+  height: auto;
+  display: block;
   touch-action: none;
 }
 
@@ -9201,7 +9203,8 @@ body:has(.main-footer > [data-save-warning]:not([hidden])) #toast {
 
   .visual-figure-form #figure-preview svg,
   #figure-preview svg {
-    height: 240px;
+    width: 100%;
+    height: auto;
   }
 
   .modal-body button,
@@ -13183,8 +13186,16 @@ html[data-theme="dark"] .ai-progress-meta {
   color: #111111;
   border: 1px solid var(--line, #dbe6f2);
   border-radius: var(--radius-sm, 7px);
-  padding: 8px;
+  padding: 0;
   margin: 8px 0;
+  overflow: hidden;
+}
+
+#figure-preview svg {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 #export-preflight-panel .preflight-list {
@@ -14149,8 +14160,16 @@ html[data-theme="dark"] header.top .saved[data-action="history"]:focus-visible {
   color: #111111;
   border: 1px solid var(--line, #dbe6f2);
   border-radius: var(--radius-sm, 7px);
-  padding: 8px;
+  padding: 0;
   margin: 8px 0;
+  overflow: hidden;
+}
+
+#figure-preview svg {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 #export-preflight-panel .preflight-list {

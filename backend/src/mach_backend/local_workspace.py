@@ -68,6 +68,12 @@ from mach_backend.ai_sources import (
     selected_source_keys,
     workspace_page_sources,
 )
+from mach_backend.auth_rbac import AuthRBACStore
+from mach_backend.auth_routes import (
+    CSRF_COOKIE,
+    DEFAULT_SESSION_COOKIE,
+    install_auth_rbac_routes,
+)
 from mach_backend.auto_create import register_auto_create_routes
 from mach_backend.campaigns import install_campaign_routes
 from mach_backend.curriculum_sources import install_curriculum_sources
@@ -903,7 +909,12 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         response = await call_next(request)
         if response.headers.get("cache-control") != PUBLIC_REVALIDATE:
             response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
         return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_request, exc: HTTPException):
+        return JSONResponse({"error": exc.detail, "detail": exc.detail}, exc.status_code)
 
     @app.exception_handler(AIError)
     async def ai_error(_request, error):
@@ -936,19 +947,39 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
             status_code=422,
         )
 
+    auth_store: AuthRBACStore | None = None
+    if account_info is None:
+        auth_store = AuthRBACStore(directory, legacy_team_role=False, seed_env_admin=True)
+        app.state.auth_store = auth_store
+        install_auth_rbac_routes(
+            app,
+            auth_store,
+            session_cookie_name=DEFAULT_SESSION_COOKIE,
+            install_login_routes=True,
+            root_dir=ROOT,
+        )
+
     @app.get("/api/account")
-    def account():
+    def account(request: Request):
         if account_info is not None:
             return account_info
+        current_user = None
+        if auth_store is not None:
+            current_user, _ = auth_store.session_user(request.cookies.get(DEFAULT_SESSION_COOKIE))
         return {
-            "user": None,
+            "user": current_user,
             "workspace": owner_id,
             "credits": {"balance": 1000},
             "localOnly": True,
             "localPoC": True,
+            "authEnabled": True,
+            "openRegistration": True,
+            "teamMode": False,
             "sharedSnapshots": True,
             "online": False,
-            "admin": True,
+            "admin": True if current_user is None else current_user["rbacRole"] == "ADMIN",
+            "rbacRole": current_user["rbacRole"] if current_user else None,
+            "csrfToken": request.cookies.get(CSRF_COOKIE) or "" if current_user else "",
         }
 
     @app.post("/api/ai/cache/clear")
