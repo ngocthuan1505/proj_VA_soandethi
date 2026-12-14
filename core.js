@@ -1001,3 +1001,100 @@ export function isQuestionReadyForBatchApproval(exam,q){
  if(verdict==='mismatch'||verdict==='inconclusive')return false;
  return true;
 }
+
+function _questionPointP100(q){
+ if(!q||typeof q!=='object')return 0;
+ if(q.points!=null&&q.points!==''&&typeof q.points!=='boolean'){
+  const n=Number(q.points);
+  if(Number.isFinite(n)&&n>0)return Math.round(n*100);
+ }
+ if(q.pointsQ4!=null&&q.pointsQ4!==''&&typeof q.pointsQ4!=='boolean'){
+  const q4=Number(q.pointsQ4);
+  if(Number.isFinite(q4)&&q4>0)return Math.round(q4*25);
+ }
+ return 0;
+}
+
+function _allocateUnitsByWeights(weights,totalUnits){
+ const n=weights.length;
+ if(!n||totalUnits<n)return weights.map(()=>0);
+ const safeWeights=weights.map(w=>(Number.isFinite(w)&&w>0?w:1));
+ const sumW=safeWeights.reduce((s,w)=>s+w,0);
+ const remainingUnits=totalUnits-n;
+ const raw=safeWeights.map(w=>(w/sumW)*remainingUnits);
+ const floors=raw.map(v=>Math.floor(v));
+ const left=remainingUnits-floors.reduce((s,v)=>s+v,0);
+ const order=raw.map((v,i)=>({i,frac:v-floors[i],weight:safeWeights[i]}))
+  .sort((a,b)=>(b.frac-a.frac)||(b.weight-a.weight)||(b.i-a.i));
+ for(let k=0;k<left;k++)floors[order[k%n].i]++;
+ return floors.map(v=>v+1);
+}
+
+function _rescaleRubricToP100(rubric,targetP100){
+ if(!Array.isArray(rubric)||!rubric.length||targetP100<=0)return;
+ const stepP100=targetP100%25===0&&targetP100/25>=rubric.length&&rubric.every(r=>{const p=_questionPointP100(r);return p===0||p%25===0;})
+  ?25
+  :targetP100%5===0&&targetP100/5>=rubric.length?5:1;
+ const totalUnits=Math.round(targetP100/stepP100);
+ const weights=rubric.map(r=>_questionPointP100(r)||1);
+ const units=_allocateUnitsByWeights(weights,totalUnits);
+ rubric.forEach((step,idx)=>{
+  const p100=units[idx]*stepP100;
+  step.points=Number((p100/100).toFixed(2));
+  if(p100%25===0){if('pointsQ4' in step)step.pointsQ4=p100/25;}
+  else if('pointsQ4' in step)delete step.pointsQ4;
+ });
+}
+
+export function examPointsTotalP100(exam){
+ const qs=Array.isArray(exam?.questions)?exam.questions:[];
+ if(!qs.length)return 0;
+ return qs.reduce((sum,q)=>sum+_questionPointP100(q),0);
+}
+
+export function rebalanceExamPointsToTen(exam,{beforeTotalP100=0,addedIds=[]}={}){
+ const qs=Array.isArray(exam?.questions)?exam.questions:[];
+ if(!qs.length)return false;
+ if(Math.abs(Number(beforeTotalP100)-1000)>1)return false;
+ const hasChoiceGroup=qs.some(q=>String(q?.choiceGroup||'').trim())||(Array.isArray(exam?.matrix)&&exam.matrix.some(r=>String(r?.choiceGroup||'').trim()));
+ if(hasChoiceGroup)return false;
+ const afterTotal=examPointsTotalP100(exam);
+ if(Math.abs(afterTotal-1000)<=1&&qs.every(q=>_questionPointP100(q)>0))return false;
+ const addedSet=new Set(Array.isArray(addedIds)?addedIds:[]);
+ const existing=qs.filter(q=>!addedSet.has(q.id));
+ const existingPts=existing.map(q=>_questionPointP100(q)).filter(p=>p>0);
+ const allExistingUniform=existingPts.length>0&&existingPts.every(p=>p===existingPts[0]);
+ const avgAll=existingPts.length?existingPts.reduce((s,p)=>s+p,0)/existingPts.length:100;
+ const weights=qs.map(q=>{
+  if(!addedSet.has(q.id))return _questionPointP100(q)||avgAll;
+  if(allExistingUniform)return existingPts[0];
+  const qType=q.type||'mcq';
+  const sameTypePts=existing.filter(item=>(item.type||'mcq')===qType).map(item=>_questionPointP100(item)).filter(p=>p>0);
+  if(sameTypePts.length)return sameTypePts.reduce((s,p)=>s+p,0)/sameTypePts.length;
+  return _questionPointP100(q)||avgAll;
+ });
+ const n=qs.length;
+ const equalWeights=weights.every(w=>Math.abs(w-weights[0])<1e-6);
+ const stepP100=equalWeights&&1000%(n*25)===0
+  ?25
+  :equalWeights&&1000%(n*5)===0
+  ?5
+  :n<=40&&weights.every(w=>Math.abs(w%25)<1e-6)
+  ?25
+  :n<=200?5:1;
+ const totalUnits=Math.round(1000/stepP100);
+ const allocated=_allocateUnitsByWeights(weights,totalUnits);
+ let changed=false;
+ qs.forEach((q,idx)=>{
+  const nextP100=allocated[idx]*stepP100;
+  const prevP100=_questionPointP100(q);
+  if(nextP100!==prevP100||q.points==null){
+   q.points=Number((nextP100/100).toFixed(2));
+   if(nextP100%25===0){if('pointsQ4' in q)q.pointsQ4=nextP100/25;}
+   else if('pointsQ4' in q)delete q.pointsQ4;
+   _rescaleRubricToP100(q.rubric,nextP100);
+   changed=true;
+  }
+ });
+ return changed;
+}
