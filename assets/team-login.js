@@ -83,6 +83,9 @@ function acceptInvite(){
  if(invite){openRegistration=false;select('register');if(form.elements.inviteCode)form.elements.inviteCode.value=invite;history.replaceState(null,'',location.pathname+location.search);}
 }
 
+const requestedMode=new URLSearchParams(location.search).get('mode');
+if(requestedMode==='register')mode='register';
+
 (async()=>{
  if(location.pathname!=='/login')return;
  try{
@@ -102,7 +105,9 @@ function acceptInvite(){
  }catch{}
 })();
 
-syncIdentity();acceptInvite();window.addEventListener('hashchange',acceptInvite);
+if(mode==='register')select('register');
+else syncIdentity();
+acceptInvite();window.addEventListener('hashchange',acceptInvite);
 
 /* Đặt ngẫu nhiên 4 thẻ kính nổi trong vùng thoáng quanh thẻ đăng nhập (chống đè 100%) */
 function scatterBlueprintChips(){
