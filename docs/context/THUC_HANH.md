@@ -3769,3 +3769,8 @@ Thuận thực hiện lượt đo và sửa lỗi khi review. Ca Toán lớp 5 t
 - Mục lục/cấu trúc tài liệu ẩn mặc định; khung trợ lý rộng clamp(380px,36vw,580px); màn >760px đưa nút Đề/Đáp án xuống thanh chân (`placeViewTabs` trong `app.js`); menu kiểu văn bản hiện cỡ lớn đến nhỏ, giữ đủ 6 cấp. Sửa nút mục lục đè thước, thanh chân bị cắt, thanh cuộn thừa trên thanh công cụ.
 - Bằng chứng: xem trên trình duyệt 1440x900 với máy chủ local, và 375px không đổi thanh trên. Chạy 14 file test từng đỏ trên bản đã gộp (trước commit menu kiểu văn bản) còn 8 test đỏ; hai test tĩnh (biến màu components.css, cấm thêm !important) cũng đỏ trên nhánh đích b88c89f.
 - Còn thiếu: chưa đối chiếu 6 test Chrome đỏ còn lại với nhánh đích; chưa chạy toàn bộ CI; chưa deploy.
+
+### 15/12/2026 — Vào trang soạn đề mở sẵn trợ lý
+- Màn >1100px mở sẵn trợ lý, bot chỉ hiện khi đã tắt; mục lục ẩn ở mọi lần vào và khi bấm Soạn đề (bỏ đoạn gỡ class `outline-collapsed` sau render).
+- Sửa test cho khớp: `openWorkspaceAssistant`, mở mục lục trước khi thao tác trong cột trái. `chat-composer-recovery` và `qa-round10-fixes` đạt; `function-graph` đạt khi chạy riêng.
+- Còn thiếu: lúc đẩy, `npm test` toàn bộ chưa chạy xong; chưa đối chiếu lỗi mới với nhánh đích, chưa deploy.
