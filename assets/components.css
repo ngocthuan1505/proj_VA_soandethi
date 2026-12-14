@@ -918,10 +918,56 @@ html body dialog#dialog:has(.qbank-modal)>.modal-body{flex:1 1 auto;min-height:0
 html body #dialog .qbank-list{max-height:none;height:auto;overflow:visible;padding-right:0}
 html body #dialog :is(.qbank-modal,.qbank-workspace,.qbank-main-col){max-height:none;overflow:visible}
 
-html body header.top[data-page="home"]>.design-rail{justify-content:center}
+html body header.top.home-top>.design-rail{justify-content:center}
 @media(min-width:1100px){
- html body header.top[data-page="home"]{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
- html body header.top[data-page="home"]>.mvp-document{min-width:0;justify-self:start;max-width:100%}
- html body header.top[data-page="home"]>.design-rail{margin:0;justify-self:center}
- html body header.top[data-page="home"]>.header-actions{justify-self:end;min-width:0}
+ html body header.top.home-top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+ html body header.top.home-top>.mvp-document{min-width:0;justify-self:start;max-width:100%}
+ html body header.top.home-top>.design-rail{margin:0;justify-self:center}
+ html body header.top.home-top>.header-actions{justify-self:end;min-width:0}
 }
+
+[data-inline-title]{cursor:text;border-radius:4px;min-width:40px}[data-inline-title]:focus{outline:2px solid var(--brand);outline-offset:3px;white-space:normal!important;overflow:visible!important}
+
+.matrix-delete-confirm{width:min(440px,calc(100vw - 32px));box-sizing:border-box;padding:24px;border:1px solid var(--line);border-radius:14px;background:var(--bg-surface,#142033);color:var(--ink);box-shadow:0 20px 70px #0006}
+.matrix-delete-confirm::backdrop{background:#0008}
+.matrix-delete-confirm h2{margin:0 0 16px;font-size:22px}
+.matrix-delete-confirm p{overflow-wrap:anywhere}
+.matrix-delete-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}
+html body .matrix-delete-confirm .matrix-delete-danger{background:#dc2626;color:white;border:1px solid #ef4444;font-weight:700;padding:10px 18px}
+html body .matrix-delete-confirm .matrix-delete-danger:hover{background:#b91c1c}
+
+html body dialog.delete-confirm-dialog{width:min(460px,calc(100vw - 32px));height:auto;max-height:calc(100dvh - 32px);box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--bg-surface);color:var(--ink);box-shadow:0 20px 70px #0006}
+html body dialog.delete-confirm-dialog::backdrop{background:#0008}
+html body dialog.delete-confirm-dialog .delete-confirm-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:12px}
+html body dialog.delete-confirm-dialog .delete-confirm-actions button{box-sizing:border-box;min-height:38px;padding:8px 16px;border-radius:8px;font-size:14px;line-height:20px}
+html body dialog.delete-confirm-dialog .delete-confirm-danger{background:#dc2626!important;border:1px solid #ef4444!important;color:#fff!important;font-weight:700}
+html body dialog.delete-confirm-dialog .delete-confirm-danger:hover{background:#b91c1c!important}
+
+.matrix-return-bar{display:flex;align-items:center;margin:0 0 16px}.matrix-return-bar button{padding:7px 12px;min-height:34px;font-size:14px;border-radius:8px}
+
+.matrix-return-bar button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:7px}.matrix-return-bar svg{width:20px;height:20px}
+
+html body .tm-page .tm-controls{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+html body .tm-page .tm-control-fields{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:1 1 700px;min-width:0}
+html body .tm-page .tm-control-actions{display:flex;align-items:center;align-self:flex-start;flex-wrap:wrap;gap:8px;margin:0 0 0 auto;padding:0}
+html body .tm-page .tm-controls details>summary,html body .tm-page .tm-control-actions>button{box-sizing:border-box;height:40px;min-height:40px;margin:0;padding:7px 12px;font-size:14px;line-height:24px;white-space:nowrap}
+html body .tm-page .tm-controls details{margin:0;max-width:100%}
+@media(min-width:1500px){html body .tm-page .tm-control-fields{flex-basis:auto}}
+@media(max-width:700px){html body .tm-page .tm-control-actions{margin-left:0}.tm-page .tm-control-fields>details{flex:1 1 180px}}
+
+html body .tm-page .tm-control-actions{flex-direction:column;align-items:stretch;gap:6px}
+html body .tm-page .tm-control-actions>button,html body .tm-page .tm-controls details>summary{height:36px;min-height:36px;padding:5px 10px;font-size:13px}
+html body .tm-page .tm-control-fields{gap:6px;flex:1 1 0}
+html body .tm-page .tm-control-fields>details{flex:0 1 auto;min-width:0}
+html body .tm-page .tm-controls [data-tm-menu=structure] .tm-summary-content{max-width:220px}
+html body .tm-page .tm-controls [data-tm-menu=term] .tm-summary-content{max-width:175px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+html body .tm-page .matrix-return-bar{display:flex;min-height:34px;margin:0 0 8px;position:relative;z-index:1}
+@media(min-width:1400px){html body .tm-page .tm-control-fields{flex-wrap:nowrap}}
+@media(max-width:700px){html body .tm-page .tm-control-fields{flex-basis:100%}html body .tm-page .tm-control-actions{width:100%}}
+
+/* Nhóm thao tác ma trận tách khỏi các ô cấu hình. */
+html body .tm-page .tm-control-actions{flex-direction:row;align-items:center;gap:8px;padding-left:16px;margin-left:auto;border-left:1px solid var(--line-strong,var(--border));flex:0 0 auto}
+html body .tm-page .tm-control-actions>button{width:auto}
+@media(max-width:1100px){html body .tm-page .tm-control-actions{border-left:0;border-top:1px solid var(--line-strong,var(--border));padding:10px 0 0;justify-content:flex-end;flex:1 1 100%;width:100%}}
+
+html body .tm-page .matrix-return-bar{padding-top:10px}

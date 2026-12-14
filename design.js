@@ -66,9 +66,10 @@ export function setActiveWorkspaceNav(action='design-workspace'){
  });
  const teachingActive=action==='design-teaching-tools'||action==='exam-analytics';
  document.querySelectorAll('.design-rail .teaching-nav').forEach(nav=>{
-  nav.classList.toggle('rail-active',teachingActive);
+  const navActive = nav.classList.contains('library-nav') ? ['library','community-exams'].includes(action) : teachingActive;
+  nav.classList.toggle('rail-active',navActive);
   const summary=nav.querySelector(':scope > summary');
-  if(summary)summary.classList.toggle('rail-active',teachingActive);
+  if(summary)summary.classList.toggle('rail-active',navActive);
  });
 }
 

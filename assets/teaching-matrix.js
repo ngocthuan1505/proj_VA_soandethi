@@ -1,3 +1,5 @@
+import {formatDeleteConfirmation} from '../delete-confirm.js';
+import {bindInlineTitles} from '../inline-title.js';
 import { randomUUID } from '../uuid.js';
 import { esc, clone, LEVELS, validateMatrixRows } from '../core.js';
 import { workspaceHeaders } from '../storage.js';
@@ -289,7 +291,7 @@ function matrixThumbnail(m) {
 }
 function library(state) {
     const list = catalog(state);
-    return `<section class="tm-page tm-library-page"><div class="tm-library"><header class="tm-head"><div><h1>Ma trận &amp; đặc tả</h1><p class="tm-muted">Lập ma trận và bản đặc tả đề kiểm tra theo môn học, phạm vi và cấu trúc tùy chỉnh.</p></div>${btn('new', '<span aria-hidden="true">＋</span> Tạo ma trận mới', 'class="tm-library-create"')}</header><div class="tm-cards">${list.map(m => { const date = m.updated ? new Date(m.updated).toLocaleDateString('vi-VN') : ''; const meta = `${m.subject} · Lớp ${m.grade}${m.term ? ' · ' + m.term : ''} · ${state.exams.filter(e => e.teachingMatrixId === m.id).length} đề đã soạn${date ? ' · ' + date : ''}`; return `<div class="tm-card-wrap"><button type="button" class="tm-card" data-action="tm-open" data-id="${esc(m.id)}" aria-label="Mở ${esc(m.title)}"><span class="tm-card-preview">${matrixThumbnail(m)}</span><span class="tm-card-caption"><span class="tm-card-title" title="${esc(m.title)}">${esc(m.title)}</span><span class="tm-card-meta" title="${esc(meta)}">${esc(meta)}</span></span></button>${btn('delete', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>', `title="Xóa ma trận" class="tm-delete" data-id="${esc(m.id)}" aria-label="Xóa ${esc(m.title)}"`)}</div>`; }).join('') || '<p class="tm-empty">Chưa có ma trận. Bấm Tạo ma trận mới để bắt đầu.</p>'}</div></div></section>`;
+    return `<section class="tm-page tm-library-page"><div class="tm-library"><header class="tm-head"><div><h1>Ma trận &amp; đặc tả</h1><p class="tm-muted">Lập ma trận và bản đặc tả đề kiểm tra theo môn học, phạm vi và cấu trúc tùy chỉnh.</p></div>${btn('new', '<span aria-hidden="true">＋</span> Tạo ma trận mới', 'class="tm-library-create"')}</header><div class="tm-cards">${list.map(m => { const date = m.updated ? new Date(m.updated).toLocaleDateString('vi-VN') : ''; const meta = `${m.subject} · Lớp ${m.grade}${m.term ? ' · ' + m.term : ''} · ${state.exams.filter(e => e.teachingMatrixId === m.id).length} đề đã soạn${date ? ' · ' + date : ''}`; return `<div class="tm-card-wrap"><button type="button" class="tm-card" data-action="tm-open" data-id="${esc(m.id)}" aria-label="Mở ${esc(m.title)}"><span class="tm-card-preview">${matrixThumbnail(m)}</span><span class="tm-card-caption"><span class="tm-card-title" data-inline-title="${esc(m.id)}" contenteditable="plaintext-only" role="textbox" tabindex="0" aria-label="Đổi tên ma trận" title="Bấm để đổi tên">${esc(m.title)}</span><span class="tm-card-meta" title="${esc(meta)}">${esc(meta)}</span></span></button>${btn('delete', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>', `title="Xóa ma trận" class="tm-delete" data-id="${esc(m.id)}" aria-label="Xóa ${esc(m.title)}"`)}</div>`; }).join('') || '<p class="tm-empty">Chưa có ma trận. Bấm Tạo ma trận mới để bắt đầu.</p>'}</div></div></section>`;
 }
 const pop = (label, html, key = '') => `<details data-tm-menu="${key}"><summary><span class="tm-summary-content">${label}</span>${glyph('chevron')}</summary><div class="tm-pop">${html}</div></details>`;
 const bookIcon = () => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Z"/></svg>';
@@ -681,7 +683,7 @@ function table(m) {
 }
 function controls(m) {
     ensureParts(m); const topics = new Set(m.rows.map(requirementKey));
-    return `<div class="tm-controls"><div class="tm-control-fields"><b>${esc(m.subject)} · Lớp ${esc(m.grade)}</b>${pop(bookIcon() + `<span data-tm-scope-count>Phạm vi: ${topics.size} nội dung</span>`, scopeMenu(m), 'scope')}${pop(`Kì: ${esc(m.term)}`, `<select data-tm-field="term">${terms.map(t => `<option ${t === m.term ? 'selected' : ''}>${t}</option>`).join('')}</select><p class="tm-muted">Đổi kì không tự thay đổi phạm vi kiến thức.</p>`, 'term')}${pop(`<span class="tm-summary-muted">Cấu trúc</span> <span data-structure-name>${esc(structureName(m))}</span>`, structureMenu(m), 'structure')}${pop(`<span class="tm-summary-muted">Tỉ lệ</span> <span class="tm-ratio-summary" data-ratio-summary>${ratioLabel(m.ratio)}</span>`, ratioMenu(m), 'ratio')}${pop(`In trên Word <b>${m.minutes} phút</b>`, `${field('Thời gian (phút)', 'minutes', m.minutes, 'number', 'min="5" max="300"')}${field('Sở / Phòng GDĐT', 'department', m.department)}${field('Trường', 'school', m.school)}`, 'print')}</div><div class="tm-control-actions">${btn('distribute', '↻ Phân bổ lại')}${btn('generate', 'Soạn đề theo ma trận', 'class="tm-primary"')}</div></div>`;
+    return `<div class="tm-controls"><div class="tm-control-fields">${pop(bookIcon() + `<span data-tm-scope-count>Phạm vi: ${topics.size} nội dung</span>`, scopeMenu(m), 'scope')}${pop(`Kì: ${esc(m.term)}`, `<select data-tm-field="term">${terms.map(t => `<option ${t === m.term ? 'selected' : ''}>${t}</option>`).join('')}</select><p class="tm-muted">Đổi kì không tự thay đổi phạm vi kiến thức.</p>`, 'term')}${pop(`<span class="tm-summary-muted">Cấu trúc</span> <span data-structure-name>${esc(structureName(m))}</span>`, structureMenu(m), 'structure')}${pop(`<span class="tm-summary-muted">Tỉ lệ</span> <span class="tm-ratio-summary" data-ratio-summary>${ratioLabel(m.ratio)}</span>`, ratioMenu(m), 'ratio')}${pop(`In trên Word <b>${m.minutes} phút</b>`, `${field('Thời gian (phút)', 'minutes', m.minutes, 'number', 'min="5" max="300"')}${field('Sở / Phòng GDĐT', 'department', m.department)}${field('Trường', 'school', m.school)}`, 'print')}</div><div class="tm-control-actions">${btn('distribute', '↻ Phân bổ lại')}${btn('generate', 'Soạn đề theo ma trận', 'class="tm-primary"')}</div></div>`;
 }
 const requirementKey = r => JSON.stringify([r.chapter || 'Chủ đề', r.topic]);
 function requirementText(m, key, level) { return [...new Set(m.rows.filter(r => requirementKey(r) === key).map(r => r.requirements?.[level] || '').filter(Boolean))].join('\n'); }
@@ -864,6 +866,7 @@ function refreshStructureUI(m) {
 let menuDismissBound = false;
 export function mountTeachingPage(context) {
     ctx = context;
+    bindInlineTitles(document.querySelector('.tm-library'), id => catalog(ctx.state).find(m => m.id === id), () => ctx.persist(), ctx.toast);
     const boundId = activeId;
     if (!menuDismissBound) { document.addEventListener('click', event => { document.querySelectorAll('.tm-controls details[open],.tm-download details[open]').forEach(menu => { if (!menu.contains(event.target)) { menu.open = false; menu.classList.remove('is-grad-open'); } }); }, true); document.addEventListener('keydown', event => { if (event.key === 'Escape') document.querySelectorAll('.tm-controls details[open],.tm-download details[open]').forEach(menu => { menu.open = false; menu.classList.remove('is-grad-open'); menu.querySelector('summary')?.focus(); }); }); menuDismissBound = true; }
     const title = document.querySelector('.tm-document-header [data-tm-field=title]');
@@ -1139,6 +1142,23 @@ export function mountTeachingPage(context) {
         } catch (e) { ctx.toast(e.message); }
     });
 }
+function confirmMatrixDeletion(title) {
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'matrix-delete-confirm';
+        dialog.setAttribute('aria-labelledby', 'matrix-delete-title');
+        dialog.innerHTML = `<form method="dialog"><h2 id="matrix-delete-title">Xóa ma trận?</h2><p>Bạn có muốn xóa ma trận “${esc(title)}”?</p><p class="hint">Các đề đã soạn vẫn được giữ lại.</p><div class="matrix-delete-actions"><button value="cancel" autofocus>Hủy</button><button value="delete" class="matrix-delete-danger">Xóa ma trận</button></div></form>`;
+        dialog.addEventListener('close', () => { const confirmed = dialog.returnValue === 'delete'; dialog.remove(); resolve(confirmed); }, {once:true});
+        dialog.querySelector('form').addEventListener('submit', event => {
+            event.preventDefault(); event.stopPropagation();
+            dialog.close(event.submitter?.value || 'cancel');
+        });
+        formatDeleteConfirmation(dialog, 'Xóa ma trận?');
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+}
+const deletingMatrices = new Set();
 export async function handleTeachingAction(action, n) {
     if (!action.startsWith('tm-') && !['teaching-matrix-new', 'teaching-matrix-open'].includes(action)) return false;
     try {
@@ -1149,7 +1169,27 @@ export async function handleTeachingAction(action, n) {
             case 'tm-requirement-cancel': { const cell = n.closest('[data-requirement-cell]'), level = Number(cell.dataset.level); cell.innerHTML = requirementView(requirementText(m, cell.dataset.group, level), level); cell.querySelector('button').focus({ preventScroll: true }); break; }
             case 'teaching-matrix-new': case 'tm-new': m = { id: randomUUID(), title: 'Ma trận mới', subject: 'Toán', grade: '11', term: terms[0], minutes: 90, ratio: [40, 30, 30], structure: 'graduation', graduationSubject: 'toan', rows: [{ chapter: 'Chương I', topic: 'Nội dung mới', type: 'mcq', points: .25, targets: [1, 0, 0, 0], requirements: ['', '', ''] }] }; ensureParts(m); m.parts = presetParts('graduation', 'toan'); distribute(m); list.push(m); activeId = m.id; tab = 'matrix'; ctx.render(); void save(); break;
             case 'teaching-matrix-open': case 'tm-import': { const source = ctx.state.exams.find(e => e.id === n.dataset.id); if (!source) throw Error('Không tìm thấy đề nguồn.'); m = fromExam(source); list.push(m); activeId = m.id; tab = 'matrix'; ctx.render(); void save(); break; }
-            case 'tm-delete': { const target = selected(n.dataset.id); if (!target) break; if (!window.confirm('Xóa ma trận “' + target.title + '”? Các đề đã soạn vẫn được giữ lại.')) break; const index = list.indexOf(target); list.splice(index, 1); if (activeId === target.id) activeId = null; if (!await save()) { list.splice(index, 0, target); break; } ctx.render(); break; }
+            case 'tm-delete': {
+                const id = n.dataset.id, target = selected(id);
+                if (!target || deletingMatrices.has(id)) break;
+                deletingMatrices.add(id);
+                try {
+                    if (!await confirmMatrixDeletion(target.title)) break;
+                    const index = list.indexOf(target);
+                    if (index < 0) break;
+                    const previousActive = activeId;
+                    list.splice(index, 1);
+                    if (activeId === id) activeId = null;
+                    const card = n.closest('.tm-card-wrap');
+                    if (card && list.length) card.remove(); else ctx.render();
+                    if (!await save()) {
+                        list.splice(Math.min(index, list.length), 0, target);
+                        if (previousActive === id && activeId === null) activeId = id;
+                        ctx.render();
+                    }
+                } finally { deletingMatrices.delete(id); }
+                break;
+            }
             case 'tm-open': activeId = n.dataset.id; tab = 'matrix'; ctx.render(); break;
             case 'tm-back': activeId = null; ctx.render(); break;
             case 'tm-tab': tab = n.dataset.tab; ctx.render(); break;
