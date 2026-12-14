@@ -4,7 +4,7 @@ import { richTextHTML, mathParts } from './math-content.js';
 import { canonicalMathLatex } from './math-notation.js';
 import { runsHTML, notationRichDocument } from './editor.js';
 import { renderRichDocument, documentPlain } from './rich-document.js';
-import { renderFigure } from './geometry.js';
+import { renderFigure, formatFigureCaptionForKatex } from './geometry.js';
 import { tableCellHTML, renderMarkdownKatexHTML } from './reference.js';
 import { redactExamForStudent } from './vip-tools.js';
 
@@ -242,7 +242,7 @@ function renderQuestionAssetsForPrint(q) {
     try {
       const width = Math.min(640, Math.max(180, Number(fig.width) || 420));
       parts.push(
-        `<figure class="print-figure" style="max-width:${width}px">${renderFigure(fig)}${fig.caption ? `<figcaption>${esc(fig.caption)}</figcaption>` : ''}</figure>`,
+        `<figure class="print-figure" style="max-width:${width}px">${renderFigure(fig)}${fig.caption ? `<figcaption>${richTextHTML(formatFigureCaptionForKatex(fig.caption))}</figcaption>` : ''}</figure>`,
       );
     } catch { }
   }
