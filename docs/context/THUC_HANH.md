@@ -1,5 +1,11 @@
 ## Bàn giao: xây app và kiểm thử
 
+### Sửa thêm ghi chú tự cuộn và xóa nguồn dựng lại UI — 14/12/2026
+
+- Graph17320235 định vị mountNotebookPanel → openNote/confirmDeleteSource; đối chiếu mã thực tế. Luồng commit ghi chú/phạm vi trang và xóa nguồn trước đây gọi change() render toàn workspace. Probe ghi nhận thêm ghi chú làm vùng giấy nhảy; đổi sang renderPage:'none', refreshInline và mount lại riêng panel nguồn, giữ scrollTop panel và focus preventScroll. Không đổi OCR/SGK hoặc kiểu dữ liệu nguồn.
+- Kiểm thử liên quan: **13/13 đạt**, gồm browser lưu/flush ghi chú, chọn nguồn, SGK và kết nối; chưa chạy lại toàn bộ suite trong lượt sửa này. Regression browser mới source-local-render.test.mjs kiểm ở1600/1100px: giấy giữ240px khi thêm và xóa, workspace cùng DOM, side-content cũ vẫn hidden, nguồn vẫn grid/border0. Các sửa kho cộng đồng đang dở giữ nguyên ngoài phạm vi commit này; chưa push.
+
+
 ### Kiểm chứng lại toàn bộ sau ad1bb35 — 14/12/2026
 
 - Full backend: **2.284 đạt / 0 lỗi / 5 skipped**, thêm 3 subtest đạt, 798,87s. Năm smoke cần mô hình Ollama thật chưa chạy; không gọi AI trả phí hoặc dùng dữ liệu thật.

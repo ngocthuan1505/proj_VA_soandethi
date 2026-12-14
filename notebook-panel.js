@@ -470,14 +470,19 @@ function confirmDeleteSource(c, doc) {
       el?.focus?.({ preventScroll: true });
     }, { once: true });
     c.act('close');
+    const sourceScroll = document.querySelector('.notebook-sources')?.scrollTop || 0;
     c.change(doc.notebookNote ? 'Xóa ghi chú' : 'Xóa nguồn học liệu', ex => {
       ex.docs = ex.docs.filter(d => d.id !== doc.id);
       ex.assistantSources = (ex.assistantSources || []).filter(id => id !== doc.id);
       if (!ex.assistantSources.length) ex.sourceSendConsent = false;
       if (ex.assistantSourcePages) delete ex.assistantSourcePages[doc.id];
-    });
+    }, {renderPage:'none'});
+    c.refreshInline?.();
+    mountNotebookPanel(c);
+    const sourcePanel = document.querySelector('.notebook-sources');
+    if (sourcePanel) sourcePanel.scrollTop = sourceScroll;
   };
-  document.querySelector('[data-source-delete-cancel]').focus();
+  document.querySelector('[data-source-delete-cancel]').focus({preventScroll:true});
 }
 
 export function mountNotebookPanel(c) {
@@ -530,7 +535,15 @@ export function mountNotebookPanel(c) {
   toggle.onclick = () => { sourceTab = true; setStudioTabActive(false); closeStudioViewer(); studioMount?.sync(); sync(); };
   tabs.addEventListener('click', event => { if (event.target.closest('[data-action="tab"]')) { sourceTab = false; setStudioTabActive(false); closeStudioViewer(); studioMount?.sync(); sync(); } }, { signal: menuController.signal });
 
-  const commit = (label, mutator, focusId = '') => { pendingFocus = focusId; c.change(label, mutator); };
+  const commit = (label, mutator, focusId = '') => {
+    const scroll = panel.scrollTop;
+    pendingFocus = focusId;
+    c.change(label, mutator, {renderPage:'none'});
+    c.refreshInline?.();
+    mountNotebookPanel(c);
+    const nextPanel = document.querySelector('.notebook-sources');
+    if (nextPanel) nextPanel.scrollTop = scroll;
+  };
   const syncSelection = () => {
     const current = c.exam();
     const currentDocs = Array.isArray(current?.docs) ? current.docs : [];
