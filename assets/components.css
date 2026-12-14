@@ -1095,3 +1095,11 @@ html .workspace .main-footer > .ux-view-tabs { flex: none; margin-inline-start: 
 }
 html .workspace .editor-toolbar { overflow-y: hidden; }
 html body .document-outline-toggle { min-width: 44px; padding: 4px 6px; gap: 4px; }
+
+/* Menu kiểu văn bản: tiêu đề hiện lớn dần xuống nhỏ đúng theo cấp. */
+html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h1"] { font-size: 24px; font-weight: 700; line-height: 1.3; }
+html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h2"] { font-size: 21px; font-weight: 700; line-height: 1.3; }
+html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h3"] { font-size: 18px; font-weight: 700; line-height: 1.3; }
+html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h4"] { font-size: 16px; font-weight: 600; line-height: 1.3; }
+html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h5"] { font-size: 14px; font-weight: 600; line-height: 1.3; }
+html body .app-select-menu[aria-label="Kiểu văn bản"] button[data-value="h6"] { font-size: 13px; font-weight: 600; line-height: 1.3; }
