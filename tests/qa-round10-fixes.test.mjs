@@ -78,6 +78,7 @@ test('Round 10 Chrome + FastAPI: ma trận không NaN/lặp cảnh báo, Priorit
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto(`${base}/#workspace`, {waitUntil: 'domcontentloaded'});
+    await page.locator('.document-outline-toggle').click();
     await page.locator('.sidebar [data-tab="outline"]').click();
     await page.locator('.sidebar .outline-item .outline-title').first().waitFor({state: 'visible'});
 
