@@ -1160,7 +1160,7 @@ function showLibrary(tab = libraryTab || 'active') {
         else if (['library-subject-filter', 'library-grade-filter', 'library-status-filter', 'library-sort'].includes(ev.target.id)) renderLibraryCards();
     });
 }
-function showAccount(initialMode='login'){if(accountInfo?.authEnabled||accountInfo?.teamMode||accountInfo?.user){openAuthModal(c,{accountInfo,initialMode,onAuthChange:async()=>{await refreshAccount();}});return;}if(accountInfo?.localPoC&&!accountInfo?.user){c.modal('Dữ liệu trên máy',`<p>Các đề và tài liệu của thầy cô được lưu trực tiếp trên máy đang chạy ứng dụng.</p><p>Chọn Xuất đề → Sao lưu toàn bộ để giữ bản sao dự phòng.</p>`);return;}openAuthModal(c,{accountInfo,initialMode,onAuthChange:async()=>{await refreshAccount();}});}
+function showAccount(initialMode='login'){if(!accountInfo?.user&&(accountInfo?.authEnabled||accountInfo?.teamMode)){const target=initialMode==='register'?'/login?mode=register':'/login';location.assign(target);return;}if(accountInfo?.user){openAuthModal(c,{accountInfo,onAuthChange:async()=>{await refreshAccount();}});return;}if(accountInfo?.localPoC&&!accountInfo?.user){c.modal('Dữ liệu trên máy',`<p>Các đề và tài liệu của thầy cô được lưu trực tiếp trên máy đang chạy ứng dụng.</p><p>Chọn Xuất đề → Sao lưu toàn bộ để giữ bản sao dự phòng.</p>`);return;}location.assign(initialMode==='register'?'/login?mode=register':'/login');}
 export function confirmSuggestedActionModalHTML(act,e){
  const preview=buildSuggestedActionPreview(act,e);
  if(preview.kind==='propose_questions'){
