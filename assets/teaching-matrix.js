@@ -24,9 +24,9 @@ function catalog(state) {
     return state.teachingMatrices;
 }
 const glyph = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${({ folder: 'M3 7V5h6l2 2h10v3M3 7h18l-3 12H3z', download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', chevron: 'm6 9 6 6 6-6', file: 'M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6', grid: 'M3 3h18v18H3zM3 9h18M9 3v18M15 3v18M3 15h18', specs: 'M8 4H5v17h14V4h-3M8 2h8v5H8zM8 11h8M8 15h8', print: 'M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v7H6z' })[name] || ''}"/></svg>`;
-export function teachingHeader(state, logo) {
+export function teachingHeader(state, logo, nav = '') {
     const m = catalog(state).find(x => x.id === activeId); if (!m) return '';
-    return `<header class="tm-document-header"><div class="tm-document-name">${logo}<input data-tm-field="title" value="${esc(m.title)}" aria-label="Tên ma trận"><span class="tm-save-label" data-tm-save>Đã lưu</span></div><div class="tm-header-actions">${btn('back', glyph('folder'), 'class="tm-folder" aria-label="Ma trận của tôi" title="Quay về Ma trận của tôi"')}<div class="tm-download">${btn('export', glyph('download') + 'Tải Word', 'data-format="docx" data-section="all" class="tm-download-main"')}<details><summary aria-label="Các định dạng tải ma trận">${glyph('chevron')}</summary><div class="tm-download-menu"><small>Tải ma trận về máy</small>${[['all', 'Word', 'Khung ma trận và bản đặc tả, khổ ngang', 'file'], ['matrix', 'Chỉ khung ma trận', 'Một bảng ma trận, khổ ngang', 'grid'], ['specs', 'Chỉ bản đặc tả', 'Yêu cầu cần đạt theo mức và vị trí câu', 'specs']].map(([section, label, desc, ic]) => btn('export', glyph(ic) + `<span><b>${label}</b><small>${desc}</small></span><small>.docx</small>`, `data-format="docx" data-section="${section}"`)).join('')}<hr>${btn('export', glyph('file') + '<span><b>PDF</b><small>Khổ ngang · lưu PDF từ cửa sổ in</small></span><small>.pdf</small>', 'data-format="pdf" data-section="all"')}<hr>${btn('export', glyph('print') + '<span>In</span><small>Ctrl+P</small>', 'data-format="print" data-section="all"')}</div></details></div></div></header>`;
+    return `<header class="tm-document-header"><div class="tm-document-name">${logo}<input data-tm-field="title" value="${esc(m.title)}" aria-label="Tên ma trận"><span class="tm-save-label" data-tm-save>Đã lưu</span></div>${nav}<div class="tm-header-actions">${btn('back', glyph('folder'), 'class="tm-folder" aria-label="Ma trận của tôi" title="Quay về Ma trận của tôi"')}<div class="tm-download">${btn('export', glyph('download') + 'Tải Word', 'data-format="docx" data-section="all" class="tm-download-main"')}<details><summary aria-label="Các định dạng tải ma trận">${glyph('chevron')}</summary><div class="tm-download-menu"><small>Tải ma trận về máy</small>${[['all', 'Word', 'Khung ma trận và bản đặc tả, khổ ngang', 'file'], ['matrix', 'Chỉ khung ma trận', 'Một bảng ma trận, khổ ngang', 'grid'], ['specs', 'Chỉ bản đặc tả', 'Yêu cầu cần đạt theo mức và vị trí câu', 'specs']].map(([section, label, desc, ic]) => btn('export', glyph(ic) + `<span><b>${label}</b><small>${desc}</small></span><small>.docx</small>`, `data-format="docx" data-section="${section}"`)).join('')}<hr>${btn('export', glyph('file') + '<span><b>PDF</b><small>Khổ ngang · lưu PDF từ cửa sổ in</small></span><small>.pdf</small>', 'data-format="pdf" data-section="all"')}<hr>${btn('export', glyph('print') + '<span>In</span><small>Ctrl+P</small>', 'data-format="print" data-section="all"')}</div></details></div></div></header>`;
 }
 async function downloadMatrix(m, format, section) {
     const printWindow = format === 'docx' ? null : window.open('', '_blank');
@@ -291,7 +291,7 @@ function matrixThumbnail(m) {
 }
 function library(state) {
     const list = catalog(state);
-    return `<section class="tm-page tm-library-page"><div class="tm-library"><header class="tm-head"><div><h1>Ma trận &amp; đặc tả</h1><p class="tm-muted">Lập ma trận và bản đặc tả đề kiểm tra theo môn học, phạm vi và cấu trúc tùy chỉnh.</p></div>${btn('new', '<span aria-hidden="true">＋</span> Tạo ma trận mới', 'class="tm-library-create"')}</header><div class="tm-cards">${list.map(m => { const date = m.updated ? new Date(m.updated).toLocaleDateString('vi-VN') : ''; const meta = `${m.subject} · Lớp ${m.grade}${m.term ? ' · ' + m.term : ''} · ${state.exams.filter(e => e.teachingMatrixId === m.id).length} đề đã soạn${date ? ' · ' + date : ''}`; return `<div class="tm-card-wrap"><button type="button" class="tm-card" data-action="tm-open" data-id="${esc(m.id)}" aria-label="Mở ${esc(m.title)}"><span class="tm-card-preview">${matrixThumbnail(m)}</span><span class="tm-card-caption"><span class="tm-card-title" data-inline-title="${esc(m.id)}" contenteditable="plaintext-only" role="textbox" tabindex="0" aria-label="Đổi tên ma trận" title="Bấm để đổi tên">${esc(m.title)}</span><span class="tm-card-meta" title="${esc(meta)}">${esc(meta)}</span></span></button>${btn('delete', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>', `title="Xóa ma trận" class="tm-delete" data-id="${esc(m.id)}" aria-label="Xóa ${esc(m.title)}"`)}</div>`; }).join('') || '<p class="tm-empty">Chưa có ma trận. Bấm Tạo ma trận mới để bắt đầu.</p>'}</div></div></section>`;
+    return `<section class="tm-page tm-library-page"><div class="tm-library"><header class="tm-head"><div><h1>Ma trận</h1><p class="tm-muted">Lập ma trận và bản đặc tả đề kiểm tra theo môn học, phạm vi và cấu trúc tùy chỉnh.</p></div>${btn('new', '<span aria-hidden="true">＋</span> Tạo ma trận mới', 'class="tm-library-create"')}</header><div class="tm-cards">${list.map(m => { const date = m.updated ? new Date(m.updated).toLocaleDateString('vi-VN') : ''; const meta = `${m.subject} · Lớp ${m.grade}${m.term ? ' · ' + m.term : ''} · ${state.exams.filter(e => e.teachingMatrixId === m.id).length} đề đã soạn${date ? ' · ' + date : ''}`; return `<div class="tm-card-wrap"><button type="button" class="tm-card" data-action="tm-open" data-id="${esc(m.id)}" aria-label="Mở ${esc(m.title)}"><span class="tm-card-preview">${matrixThumbnail(m)}</span><span class="tm-card-caption"><span class="tm-card-title" data-inline-title="${esc(m.id)}" contenteditable="plaintext-only" role="textbox" tabindex="0" aria-label="Đổi tên ma trận" title="Bấm để đổi tên">${esc(m.title)}</span><span class="tm-card-meta" title="${esc(meta)}">${esc(meta)}</span></span></button>${btn('delete', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>', `title="Xóa ma trận" class="tm-delete" data-id="${esc(m.id)}" aria-label="Xóa ${esc(m.title)}"`)}</div>`; }).join('') || '<p class="tm-empty">Chưa có ma trận. Bấm Tạo ma trận mới để bắt đầu.</p>'}</div></div></section>`;
 }
 const pop = (label, html, key = '') => `<details data-tm-menu="${key}"><summary><span class="tm-summary-content">${label}</span>${glyph('chevron')}</summary><div class="tm-pop">${html}</div></details>`;
 const bookIcon = () => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Z"/></svg>';
@@ -546,6 +546,20 @@ export function presetParts(key, gradSubjectId = 'toan') {
     if (key === 'mixed') return { mcq: { count: 12, points: .25 }, truefalse: { count: 2, points: 1 }, short: { count: 4, points: .5 }, essay: { count: 3, points: 1 } };
     if (key === 'free') return { mcq: { count: 12, points: .25 }, truefalse: { count: 2, points: 1 }, short: { count: 4, points: .5 }, essay: { count: 3, points: 1 } };
     return { mcq: { count: 12, points: .25 }, truefalse: { count: 4, points: 1 }, short: { count: 0, points: .5 }, essay: { count: 3, points: 1 } };
+}
+// Chọn cấu trúc mẫu. Môn không có trả lời ngắn thì các câu trả lời ngắn đang có phải được chuyển đi,
+// nếu không bảng vẫn còn 6/0.
+export function applyPresetStructure(m, key) {
+    m.structure = key;
+    m.parts = presetParts(key);
+    const hasShort = key === 'no-short' && (m.rows || []).some(r => normalizeType(r.type) === 'short' && r.targets.some(num));
+    if (!hasShort) return { redistributed: false, notice: '' };
+    try {
+        const result = distribute(m);
+        return { redistributed: true, notice: ['Đã chuyển phần trả lời ngắn sang Đúng - Sai và phân bổ lại câu hỏi theo tỉ lệ.', result.notice].filter(Boolean).join(' ') };
+    } catch (error) {
+        return { redistributed: false, notice: error.message };
+    }
 }
 export function applyGraduationSubject(m, subId, { redistribute = true } = {}) {
     const sub = getGraduationSubject(subId);
@@ -1235,14 +1249,15 @@ export async function handleTeachingAction(action, n) {
                     void save();
                     break;
                 }
-                m.structure = nextStruct;
-                m.parts = presetParts(m.structure);
+                const applied = applyPresetStructure(m, nextStruct);
+                if (applied.redistributed) refreshScopeMenu(m);
                 if (menuEl) {
                     menuEl.classList.remove('is-grad-open');
                     menuEl.querySelector('.tm-pop').innerHTML = structureMenu(m);
                 }
                 refreshStructureUI(m);
-                if (rootEl) refreshMatrixAfterInput(rootEl, m);
+                if (rootEl) refreshMatrixAfterInput(rootEl, m, { forceSyncInputs: applied.redistributed });
+                if (applied.notice) ctx.toast(applied.notice);
                 void save();
                 break;
             }
