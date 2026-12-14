@@ -49,7 +49,7 @@ import { renderRichDocument, documentPlain } from './rich-document.js';
 import { richTextHTML, mathParts } from './math-content.js';
 import { canonicalMathLatex } from './math-notation.js';
 import { runsHTML, notationRichDocument } from './editor.js';
-import { renderFigure } from './geometry.js';
+import { renderFigure, formatFigureCaptionForKatex } from './geometry.js';
 import { tableCellHTML, renderMarkdownKatexHTML } from './reference.js';
 import { formatPrintOptionParts, choosePrintOptionColumns, printExamPaper } from './print-paper.js';
 import * as db from './storage.js';
@@ -709,7 +709,7 @@ function renderQuestionAssetsPreview(q) {
       try {
         const svg = renderFigure(fig);
         const width = Math.min(540, Math.max(180, Number(fig.width) || 440));
-        return `<figure style="max-width:${width}px;margin:8px auto;text-align:center">${svg}${fig.caption ? `<figcaption>${esc(fig.caption)}</figcaption>` : ''}</figure>`;
+        return `<figure style="max-width:${width}px;margin:8px auto;text-align:center">${svg}${fig.caption ? `<figcaption>${richTextHTML(formatFigureCaptionForKatex(fig.caption))}</figcaption>` : ''}</figure>`;
       } catch {
         return '';
       }
