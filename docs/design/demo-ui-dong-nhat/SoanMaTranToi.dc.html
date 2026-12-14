@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Soạn đề theo ma trận — nền tối</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b1320}
+a{color:#80b7ff}a:hover{color:#cfe2ff}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #80b7ff;outline-offset:2px}
+.yc{border-collapse:separate;border-spacing:0}
+.yc th,.yc td{border-bottom:1px solid #2a374c;padding:12px;text-align:left;vertical-align:top}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #0b1320; font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; font-size: 14px; color: #e9eef6">
+<dc-import name="AppBar" theme="dark" page="SoanMaTran" active="soan" doc="Toán 12 · Kiểm tra định kỳ theo phụ lục CV 7991" hint-size="100%,56px"></dc-import>
+<div style="display: flex; gap: 2px; padding: 2px 12px; background: #131e30; border-bottom: 1px solid #2a374c; overflow-x: auto">
+<sc-for list="{{menus}}" as="m" hint-placeholder-count="5"><button onClick="{{m.act}}" style="min-height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent; font-size: 15px">{{m.name}}</button></sc-for>
+</div>
+
+<main style="flex: 1; display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; padding: 12px">
+
+<aside aria-label="Tài liệu" style="flex: 1 1 230px; max-width: 290px; display: flex; flex-direction: column; gap: 12px; padding: 14px; background: #131e30; border: 1px solid #2a374c; border-radius: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><b style="font-size: 17px">Tài liệu</b><a href="MaTranToi.dc.html" aria-label="Quay lại ma trận" style="font-size: 18px; text-decoration: none">←</a></div>
+<div role="tablist" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 10px; background: #0c1422"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"><button role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button></sc-for></div>
+<div style="padding: 10px 12px; border-radius: 10px; border: 1px solid #3b5f8f; background: #1e2c43">{{srcLabel}}</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<label style="display: flex; align-items: center; justify-content: center; text-align: center; min-height: 54px; border: 1px solid #3a4a63; border-radius: 10px; cursor: pointer">＋ Thêm nguồn<input type="file" multiple onChange="{{onFiles}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label>
+<button onClick="{{addNote}}" style="min-height: 54px; border: 1px solid #3a4a63; border-radius: 10px; background: #131e30">＋ Tạo ghi chú</button>
+</div>
+<label style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px; border: 1px dashed #3a4a63; border-radius: 10px; text-align: center; cursor: pointer">Kéo và thả tài liệu vào đây<span style="font-size: 12px; color: #a2afc1">PDF, Word, PowerPoint, TXT, ảnh</span><input type="file" multiple onChange="{{onFiles}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #2a374c; border-radius: 10px"><b style="font-size: 13px">Tìm nguồn trên web</b><div style="display: flex; gap: 6px"><input value="{{web}}" onChange="{{setWeb}}" aria-label="Tìm nguồn trên web" placeholder="Tìm sách, bài học, tài liệu" style="flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: #e9eef6"><button onClick="{{searchWeb}}" aria-label="Tìm nguồn" style="width: 34px; height: 34px; border: 0; border-radius: 8px; background: transparent; font-size: 18px">→</button></div></div>
+<sc-if value="{{noSrc}}" hint-placeholder-val="{{ true }}"><span style="text-align: center; color: #a2afc1">Đề này chưa có nguồn nào.</span></sc-if>
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="0"><span style="padding: 8px 10px; border: 1px solid #2a374c; border-radius: 8px; font-size: 13px; overflow-wrap: anywhere">{{s}}</span></sc-for>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px"><button onClick="{{addBook}}" style="min-height: 38px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Chọn bài SGK</button><label style="display: flex; align-items: center; min-height: 38px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; cursor: pointer">Tải tài liệu<input type="file" multiple onChange="{{onFiles}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label></div>
+<button onClick="{{toggleRules}}" style="margin-top: auto; min-height: 40px; padding: 0 12px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; text-align: left">Cách ra đề (0)</button>
+<sc-if value="{{rulesOpen}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #a2afc1">Chưa có yêu cầu ra đề. Thêm ở bàn soạn, mục Cách ra đề.</span></sc-if>
+</aside>
+
+<section aria-label="Khớp ma trận" style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid #2a374c; border-radius: 12px; background: #131e30">
+<button onClick="{{noUndo}}" aria-label="Hoàn tác" style="width: 34px; height: 34px; border: 0; background: transparent">↶</button><button onClick="{{noUndo}}" aria-label="Làm lại" style="width: 34px; height: 34px; border: 0; background: transparent">↷</button>
+<select aria-label="Thu phóng" style="min-height: 34px; border: 0; background: transparent; font: inherit; color: #e9eef6"><option>53%</option><option>75%</option><option>100%</option></select>
+<select aria-label="Phông chữ" style="min-height: 34px; border: 0; background: transparent; font: inherit; color: #e9eef6"><option>Times New Roman</option><option>Arial</option></select>
+<button onClick="{{smaller}}" aria-label="Giảm cỡ chữ" style="width: 30px; height: 34px; border: 0; background: transparent">−</button><span style="min-width: 40px; text-align: center; padding: 4px 8px; border: 1px solid #3a4a63; border-radius: 16px">{{size}}</span><button onClick="{{bigger}}" aria-label="Tăng cỡ chữ" style="width: 30px; height: 34px; border: 0; background: transparent">+</button>
+</div>
+<div role="group" aria-label="Chế độ xem" style="display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: #0c1422"><sc-for list="{{views}}" as="v" hint-placeholder-count="2"><button onClick="{{v.pick}}" aria-pressed="{{v.on}}" style="{{v.style}}">{{v.label}}</button></sc-for></div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; background: #131e30; border: 1px solid #2a374c; border-radius: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><h1 style="margin: 0; font-size: 18px">Khớp ma trận &amp; YCCĐ</h1><span style="{{badgeStyle}}">{{badge}}</span></div>
+<span style="align-self: flex-start; padding: 4px 12px; border: 1px solid #3a4a63; border-radius: 14px; background: #0c1422; font-weight: 600; font-size: 13px">{{progressPts}}</span>
+<span style="color: #a2afc1">Mỗi thay đổi từ AI đều mở bản xem trước để thầy cô duyệt trước khi lưu vào đề.</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button onClick="{{toggleTable}}" style="min-height: 38px; padding: 0 16px; border: 1px solid #3a4a63; border-radius: 8px; background: #0c1422">{{collapseLabel}}</button><a href="MaTranDSToi.dc.html" style="display: flex; align-items: center; min-height: 38px; padding: 0 16px; border: 1px solid #3a4a63; border-radius: 8px; background: #0c1422; color: #e9eef6; text-decoration: none">Đổi mẫu ma trận</a></div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid #3b5f8f; border-radius: 12px; background: #1e2c43">
+<span style="align-self: flex-start; padding: 4px 14px; border-radius: 16px; background: #275fa8; color: #ffffff; font-weight: 700; font-size: 13px">{{step}}</span>
+<span style="font-weight: 600">{{nextText}}</span>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><span>Mục đạt: <b>{{doneCells}}</b> ({{donePct}}%)</span><span aria-hidden="true" style="flex: 1 1 120px; max-width: 180px; height: 10px; border-radius: 5px; background: #3a4a63"><i style="{{bar}}"></i></span><sc-if value="{{hasMissing}}" hint-placeholder-val="{{ true }}"><button onClick="{{fillNext}}" style="min-height: 42px; padding: 0 16px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 700">{{fillLabel}}</button></sc-if><sc-if value="{{allDone}}" hint-placeholder-val="{{ false }}"><a href="MainToi.dc.html" style="display: flex; align-items: center; min-height: 42px; padding: 0 16px; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 700; text-decoration: none">Mở bàn soạn để duyệt →</a></sc-if></div>
+</div>
+
+<sc-if value="{{showTable}}" hint-placeholder-val="{{ true }}">
+<div style="max-height: 380px; overflow: auto; border: 1px solid #2a374c; border-radius: 10px">
+<table class="yc" style="width: 100%; min-width: 640px; font-size: 13px">
+<thead><tr style="background: #0c1422"><th scope="col" style="width: 32%">Chủ đề / Chương</th><th scope="col" style="width: 16%">Dạng · Mức</th><th scope="col" style="width: 34%">YCCĐ chuẩn</th><th scope="col" style="width: 18%">Số câu</th></tr></thead>
+<tbody>
+<sc-for list="{{cells}}" as="c" hint-placeholder-count="7">
+<tr><td><b>{{c.topic}}</b><br><span style="color: #a2afc1">{{c.chapter}}</span></td><td>{{c.type}}<br><span style="color: #a2afc1">{{c.level}}</span></td><td style="line-height: 1.5">{{c.req}}</td><td><span style="display: inline-flex; align-items: center; gap: 8px; white-space: nowrap">{{c.have}}<span style="{{c.tagStyle}}">{{c.tag}}</span></span></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; color: #a2afc1; font-size: 13px"><span>{{examState}}</span><span>Nguồn {{srcCount}}</span><span>Ma trận ✓</span><span style="margin-left: auto">Trang 1 / 1</span></div>
+</section>
+
+<sc-if value="{{aiOpen}}" hint-placeholder-val="{{ true }}">
+<section aria-label="Trợ lý AI soạn đề" style="flex: 1 1 360px; max-width: 460px; display: flex; flex-direction: column; min-height: 640px; background: #131e30; border: 1px solid #2a374c; border-radius: 14px">
+<header style="display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #2a374c"><b style="font-size: 16px">Trợ lý AI soạn đề</b><button onClick="{{memory}}" style="min-height: 30px; padding: 0 10px; border: 1px solid #3b5f8f; border-radius: 8px; background: #131e30; font-size: 12px; font-weight: 600">· Trí nhớ</button><span style="flex: 1"></span><button onClick="{{toggleAi}}" aria-label="Đóng trợ lý" style="width: 34px; height: 34px; border: 0; background: transparent; font-size: 20px">×</button></header>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 18px 16px; overflow-y: auto">
+<div style="align-self: flex-end; max-width: 92%; padding: 12px 16px; border-radius: 14px; background: #1e2c43; line-height: 1.6">Soạn đề theo ma trận “Toán 12 · Kiểm tra định kỳ theo phụ lục CV 7991”, kèm đáp án và hướng dẫn chấm.</div>
+<sc-if value="{{showFail}}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; gap: 10px"><b style="font-size: 16px; color: #80b7ff">Chưa bắt đầu được lượt soạn</b><span>Hãy mở ứng dụng xử lý tại máy để dùng luồng sinh theo ma trận.</span><div style="display: flex; gap: 8px"><button onClick="{{retry}}" style="min-height: 40px; padding: 0 18px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 700">Thử lại</button><button onClick="{{dismiss}}" style="min-height: 40px; padding: 0 16px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Đóng</button></div></div></sc-if>
+<sc-if value="{{preview}}" hint-placeholder-val="{{ false }}"><div style="border: 1px solid #3a4a63; border-radius: 10px; overflow: hidden"><div style="padding: 10px 12px; background: #0c1422"><b>Xem trước · {{previewTitle}}</b></div><div style="padding: 10px 12px; font-size: 13px; line-height: 1.6">{{previewText}}</div><div style="display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #2a374c"><button onClick="{{accept}}" style="flex: 1; min-height: 38px; border: 0; border-radius: 8px; background: #275fa8; color: #ffffff; font-weight: 600">Đưa vào đề</button><button onClick="{{reject}}" style="min-height: 38px; padding: 0 14px; border: 1px solid #3a4a63; border-radius: 8px; background: #131e30">Bỏ qua</button></div></div></sc-if>
+<sc-for list="{{notes}}" as="n" hint-placeholder-count="0"><span style="padding: 10px 12px; border-radius: 10px; background: #0c1422; line-height: 1.5">{{n}}</span></sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-top: 1px solid #2a374c">
+<div style="padding: 8px 12px; border: 1px dashed #3a4a63; border-radius: 10px; color: #a2afc1; font-size: 13px">{{srcHint}}</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #2a374c; border-radius: 14px; background: #0c1422">
+<span style="font-size: 13px; font-weight: 600">{{srcCount}} nguồn đã chọn</span>
+<textarea onChange="{{setInput}}" rows="3" aria-label="Yêu cầu cho trợ lý" placeholder="Nhập yêu cầu tạo, sửa đề hoặc kéo thả tệp nguồn vào đây..." style="resize: none; border: 0; border-bottom: 1px solid #2a374c; background: transparent; font: inherit; color: #e9eef6">{{input}}</textarea>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center"><label style="display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; font-size: 18px; cursor: pointer" title="Thêm tệp">+<input type="file" multiple onChange="{{onFiles}}" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label><button onClick="{{template}}" style="min-height: 38px; padding: 0 12px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; font-weight: 600">Mẫu lệnh</button><span style="flex: 1"></span><select aria-label="Mức xử lý" style="min-height: 38px; border: 1px solid #2a374c; border-radius: 10px; background: #131e30; font: inherit; color: #e9eef6"><option>Chuẩn · 5 phút</option><option>Nhanh · 2 phút</option><option>Kỹ · 20 phút</option></select><button onClick="{{send}}" aria-label="Gửi yêu cầu" style="width: 42px; height: 38px; border: 0; border-radius: 10px; background: #275fa8; color: #ffffff; font-size: 18px">↑</button></div>
+</div>
+</div>
+</section>
+</sc-if>
+</main>
+
+<button onClick="{{toggleAi}}" aria-label="{{botLabel}}" title="{{botLabel}}" style="position: fixed; right: {{botRight}}; bottom: 40px; z-index: 30; width: 64px; height: 64px; border: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #3f7fca, #80b7ff); box-shadow: 0 8px 22px rgba(35, 75, 125, 0.45); color: #ffffff; font-size: 26px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{botIcon}}</button>
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div role="status" style="position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 40; padding: 12px 18px; border-radius: 12px; background: #1a2433; color: #ffffff">{{toast}}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { tab: 'nguon', view: 'de', size: 15, sources: [], filled: {}, preview: null, showFail: true, aiOpen: true, showTable: true, rules: false, notes: [], input: '', web: '', toast: '' };
+
+  // Ma trận đang chỉnh ở màn Ma trận (nếu có), nếu không dùng mẫu CV 7991 21 câu
+  matrix() {
+    try {
+      const saved = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('maTran');
+      if (saved) return JSON.parse(saved);
+    } catch (e) { /* trình duyệt chặn lưu trữ: dùng mẫu */ }
+    return [
+      { id: 1, ch: 'Hàm số và đồ thị', tp: 'Tính đơn điệu', type: 0, n: [8, 0, 0], pts: 0.25 },
+      { id: 2, ch: 'Hàm số và đồ thị', tp: 'Cực trị', type: 0, n: [0, 4, 0], pts: 0.25 },
+      { id: 3, ch: 'Phương pháp tọa độ trong không gian', tp: 'Tọa độ vectơ', type: 1, n: [1, 0, 0], pts: 1 },
+      { id: 4, ch: 'Phương pháp tọa độ trong không gian', tp: 'Tích vô hướng', type: 1, n: [0, 1, 0], pts: 1 },
+      { id: 5, ch: 'Hàm số và đồ thị', tp: 'Đạo hàm', type: 2, n: [2, 0, 0], pts: 0.5 },
+      { id: 6, ch: 'Hàm số và đồ thị', tp: 'Ứng dụng đạo hàm', type: 2, n: [0, 2, 0], pts: 0.5 },
+      { id: 7, ch: 'Hàm số và đồ thị', tp: 'Bài toán tối ưu', type: 3, n: [0, 0, 3], pts: 1 }
+    ];
+  }
+
+  renderVals() {
+    const s = this.state, set = (o) => this.setState(o), B = '#275fa8', A = '#80b7ff';
+    const toast = (m) => { set({ toast: m }); clearTimeout(this._t); this._t = setTimeout(() => this.setState({ toast: '' }), 2600); };
+    const fmt = (x) => x.toFixed(2).replace('.', ',');
+    const TY = ['Nhiều lựa chọn', 'Đúng–sai', 'Trả lời ngắn', 'Tự luận'];
+    const LV = ['Nhận biết', 'Thông hiểu', 'Vận dụng'];
+    const REQ = { 1: 'Đọc được khoảng đồng biến hoặc nghịch biến từ bảng biến thiên.', 2: 'Giải thích điều kiện đổi dấu đạo hàm tại một điểm cực trị.', 3: 'Xác định được tọa độ vectơ từ tọa độ hai điểm.', 4: 'Dùng tích vô hướng để xét quan hệ vuông góc.', 5: 'Tính được đạo hàm của hàm đa thức và hàm hợp đơn giản.', 6: 'Tìm được giá trị lớn nhất, nhỏ nhất trên một đoạn.', 7: 'Giải bài toán thực tế bằng đạo hàm và trình bày lời giải.' };
+    const list = [];
+    this.matrix().forEach((r) => r.n.forEach((need, l) => { if (need > 0) list.push({ key: r.id + '-' + l, id: r.id, topic: r.tp, chapter: r.ch, type: TY[r.type], level: LV[l], need, pts: r.pts, req: REQ[r.id] || '[Điền yêu cầu cần đạt]' }); }));
+    const have = (c) => Math.min(c.need, s.filled[c.key] || 0);
+    const total = list.reduce((t, c) => t + c.need, 0);
+    const got = list.reduce((t, c) => t + have(c), 0);
+    const totalPts = list.reduce((t, c) => t + c.need * c.pts, 0);
+    const gotPts = list.reduce((t, c) => t + have(c) * c.pts, 0);
+    const missing = list.filter((c) => have(c) < c.need);
+    const next = missing[0];
+    const done = list.length - missing.length;
+    const seg = (on) => 'min-height: 34px; padding: 0 16px; border: 0; border-radius: 8px; font-size: 13px; ' + (on ? 'background: #131e30; color: #cfe2ff; font-weight: 700' : 'background: transparent; color: #a2afc1');
+    const addSources = (names) => set({ sources: s.sources.concat(names) });
+    const pending = list.find((c) => c.key === s.preview);
+
+    return {
+      menus: ['Tệp', 'Chỉnh sửa', 'Xem', 'Chèn', 'Công cụ'].map((name) => ({ name, act: () => toast('Menu ' + name + ' đầy đủ ở bàn soạn.') })),
+      tabs: [['muc', 'Mục lục'], ['mau', 'Mẫu đề thi'], ['nguon', 'Nguồn ' + s.sources.length], ['studio', 'Studio 0']].map(([id, label]) => ({ label, on: s.tab === id ? 'true' : 'false', style: seg(s.tab === id), pick: () => { set({ tab: id }); if (id !== 'nguon') toast('Mở mục này ở bàn soạn.'); } })),
+      srcLabel: s.sources.length ? s.sources.length + ' nguồn đang dùng' : 'Chưa chọn nguồn nào',
+      srcCount: s.sources.length, noSrc: s.sources.length === 0, sources: s.sources,
+      srcHint: s.sources.length ? 'Dùng ' + s.sources.length + ' nguồn đã chọn' : 'Chưa gắn nguồn — soạn tự do hoặc chọn SGK, tải tệp',
+      onFiles: (e) => { const names = Array.from(e.target.files || []).map((f) => f.name); if (names.length) addSources(names); },
+      addNote: () => addSources(['Ghi chú ' + (s.sources.length + 1)]), addBook: () => addSources(['SGK Toán 12 — bài mẫu ' + (s.sources.length + 1)]),
+      web: s.web, setWeb: (e) => set({ web: e.target.value }), searchWeb: () => toast(s.web.trim() ? 'Tìm "' + s.web.trim() + '" trên web (bản mẫu, chưa gọi mạng).' : 'Gõ từ khóa trước.'),
+      rulesOpen: s.rules, toggleRules: () => set({ rules: !s.rules }),
+      noUndo: () => toast('Chưa có thay đổi để hoàn tác.'), size: s.size, smaller: () => set({ size: Math.max(10, s.size - 1) }), bigger: () => set({ size: Math.min(24, s.size + 1) }),
+      views: [['de', 'Đề'], ['da', 'Đáp án']].map(([id, label]) => ({ label, on: s.view === id ? 'true' : 'false', style: seg(s.view === id), pick: () => set({ view: id }) })),
+      badge: missing.length ? 'Cần rà: ' + (total - got) + ' câu thiếu · ' + missing.length + ' ô lệch YCCĐ' : '✓ Đủ câu theo ma trận',
+      badgeStyle: 'padding: 4px 14px; border-radius: 16px; font-size: 13px; font-weight: 600; ' + (missing.length ? 'background: #3a2412; border: 1px solid #fdba74; color: #fdba74' : 'background: #173a2a; border: 1px solid #3b5f8f; color: #7fd8a4'),
+      progressPts: got + '/' + total + ' câu · ' + fmt(gotPts) + 'đ/' + fmt(totalPts) + 'đ',
+      collapseLabel: s.showTable ? 'Thu gọn' : 'Mở bảng', toggleTable: () => set({ showTable: !s.showTable }), showTable: s.showTable,
+      step: missing.length ? 'Bước 2/3 · Đang soạn theo ma trận' : 'Bước 3/3 · Giáo viên duyệt',
+      nextText: next ? (got ? 'Đã có ' + got + ' câu' : 'Chưa có câu nào') + ' · ' + (got ? 'Mục tiếp theo' : 'Mục đầu tiên') + ': [' + next.topic + ' · ' + next.type + ' · ' + next.level + ']' : 'Đã đủ ' + total + ' câu. Mở bàn soạn để rà và duyệt từng câu.',
+      doneCells: done + '/' + list.length, donePct: list.length ? Math.round(done / list.length * 100) : 0,
+      bar: 'display: block; height: 10px; border-radius: 5px; background: ' + B + '; width: ' + (list.length ? done / list.length * 100 : 0) + '%',
+      hasMissing: !!next, allDone: !next,
+      fillLabel: next ? 'Bù mục thiếu: ' + next.topic + ' (+' + (next.need - have(next)) + ') →' : '',
+      fillNext: () => set({ preview: next.key, aiOpen: true }),
+      cells: list.map((c) => { const h = have(c), lack = c.need - h; return { topic: c.topic, chapter: c.chapter, type: c.type, level: c.level, req: c.req, have: h + '/' + c.need,
+        tag: lack ? 'Thiếu ' + lack : 'Đủ', tagStyle: 'padding: 2px 10px; border-radius: 12px; font-weight: 600; ' + (lack ? 'background: #3b1d1d; border: 1px solid #fca5a5; color: #fdba74' : 'background: #173a2a; border: 1px solid #3b5f8f; color: #7fd8a4') }; }),
+      examState: got ? got + ' câu nháp chờ duyệt' : 'Đề trống',
+      aiOpen: s.aiOpen, toggleAi: () => set({ aiOpen: !s.aiOpen }), botIcon: s.aiOpen ? '✕' : 'AI', botRight: s.aiOpen ? 'max(20px, min(488px, calc(33vw + 12px)))' : '20px', botLabel: s.aiOpen ? 'Đóng trợ lý AI' : 'Mở trợ lý AI',
+      memory: () => toast('Trí nhớ: trợ lý dùng các yêu cầu ở mục Cách ra đề.'),
+      showFail: s.showFail, retry: () => { set({ showFail: false }); setTimeout(() => this.setState({ showFail: true }), 700); toast('Đang thử lại…'); }, dismiss: () => set({ showFail: false }),
+      preview: !!pending && have(pending) < pending.need,
+      previewTitle: pending ? pending.topic + ' · ' + (pending.need - have(pending)) + ' câu' : '',
+      previewText: pending ? 'Câu giữ chỗ cho "' + pending.req + '" (' + pending.type + ', ' + pending.level + '). Bản mẫu chưa sinh nội dung thật; đưa vào đề để giữ chỗ và soạn tiếp.' : '',
+      accept: () => { set({ filled: { ...s.filled, [pending.key]: pending.need }, preview: null }); toast('Đã đưa ' + pending.need + ' câu giữ chỗ vào đề, chờ giáo viên duyệt.'); },
+      reject: () => set({ preview: null }),
+      notes: s.notes, input: s.input, setInput: (e) => set({ input: e.target.value }),
+      template: () => set({ input: 'Soạn đề theo ma trận đang mở, kèm đáp án và hướng dẫn chấm.' }),
+      send: () => { if (!s.input.trim()) { toast('Gõ yêu cầu trước khi gửi.'); return; } set({ input: '', notes: s.notes.concat(['Đã nhận: "' + s.input.trim().slice(0, 80) + '". Bản mẫu chưa gọi AI thật.']) }); },
+      hasToast: !!s.toast, toast: s.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -31,7 +31,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <span style="flex: 1"></span>
 <button onClick="{{reset}}" style="min-height: 38px; padding: 0 14px; border: 1px solid #c8d2dc; border-radius: 8px; background: #ffffff">↻ Phân bổ lại</button>
 <button onClick="{{word}}" style="min-height: 38px; padding: 0 14px; border: 1px solid #c8d2dc; border-radius: 8px; background: #ffffff">Tải Word</button>
-<a href="Main.dc.html" style="display: flex; align-items: center; min-height: 38px; padding: 0 16px; border-radius: 8px; background: #234b7d; color: #ffffff; text-decoration: none; font-weight: 600">Soạn đề theo ma trận</a>
+<a href="SoanMaTran.dc.html" onClick="{{toExam}}" style="display: flex; align-items: center; min-height: 38px; padding: 0 16px; border-radius: 8px; background: #234b7d; color: #ffffff; text-decoration: none; font-weight: 600">Soạn đề theo ma trận</a>
 </div>
 
 <main style="max-width: 1440px; margin: 0 auto; padding: 16px 20px 40px; display: flex; flex-direction: column; gap: 12px">
@@ -129,7 +129,7 @@ class Component extends DCLogic {
       { id: 4, ch: 'Phương pháp tọa độ trong không gian', tp: 'Tích vô hướng', type: 1, n: [0, 1, 0], pts: 1 },
       { id: 5, ch: 'Hàm số và đồ thị', tp: 'Đạo hàm', type: 2, n: [2, 0, 0], pts: 0.5 },
       { id: 6, ch: 'Hàm số và đồ thị', tp: 'Ứng dụng đạo hàm', type: 2, n: [0, 2, 0], pts: 0.5 },
-      { id: 7, ch: 'Hàm số và đồ thị', tp: 'Bài toán tối ưu', type: 3, n: [0, 0, 1], pts: 3 }
+      { id: 7, ch: 'Hàm số và đồ thị', tp: 'Bài toán tối ưu', type: 3, n: [0, 0, 3], pts: 1 }
     ];
   }
   state = { tab: 'mt', rows: null, target: '40-30-30', minutes: '90', next: 8, toast: '' };
@@ -186,6 +186,7 @@ class Component extends DCLogic {
       target: s.target, setTarget: (e) => set({ target: e.target.value }), minutes: s.minutes, setMinutes: (e) => set({ minutes: e.target.value }),
       reset: () => { set({ rows: null }); toast('Đã đưa về ma trận mẫu CV 7991.'); }, word: () => toast('Tải Word ma trận và bản đặc tả (bản mẫu, chưa tạo tệp).'),
       addRow: () => set({ rows: rows.concat([{ id: s.next, ch: 'Chương mới', tp: 'Nội dung mới', type: 0, n: [1, 0, 0], pts: 0.25 }]), next: s.next + 1 }),
+      toExam: () => { try { sessionStorage.setItem('maTran', JSON.stringify(rows)); } catch (e) { /* bị chặn thì màn sau dùng mẫu */ } },
       rows: viewRows, colSums, totalQ,
       segB: seg(0, B), segH: seg(1, '#3aa76d'), segV: seg(2, '#c97a2b'),
       ratioText: 'B ' + fmt(pct[0]) + '% · H ' + fmt(pct[1]) + '% · VD ' + fmt(pct[2]) + '%',

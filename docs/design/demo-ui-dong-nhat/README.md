@@ -1,6 +1,6 @@
 # Demo giao diện đồng nhất (bản chạy thử trên trình duyệt)
 
-Bản thiết kế giao diện mới (15 màn, nền sáng và nền tối) chạy như web thật để bấm thử. Đây là **bản mẫu với dữ liệu giả**, không nối API và không lưu gì.
+Bản thiết kế giao diện mới (16 màn, nền sáng và nền tối) chạy như web thật để bấm thử. Đây là **bản mẫu với dữ liệu giả**, không nối API và không lưu gì.
 
 ## Chạy
 
