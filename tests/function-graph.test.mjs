@@ -137,8 +137,13 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     await page.goto(`${base}/#workspace`);
     await page.locator('.paper').waitFor({ timeout: 10000 });
 
-    // 1. Đề mặc định là Địa lí 10 có bảng số liệu -> mở Chèn hình phải tự gợi ý Biểu đồ cột/đường/tròn!
+    // 1. Đề mặc định là Địa lí 10 có bảng số liệu -> mở Chèn phải hiện đầy đủ dải nút (không bị rỗng trên màn hình rộng), bỏ Rút trích đề thi và không có mũi tên/submenu trên Hình minh họa SVG
     await page.locator('[data-menu="insert"]:visible').first().click();
+    await page.locator('.studio-insert-menu').waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal(await page.locator('.studio-insert-menu [data-action="extract"]').count(), 0);
+    assert.equal(await page.locator('.studio-insert-menu [data-action="geometry"] .menu-chevron').count(), 0);
+    await page.locator('.studio-insert-menu [data-action="geometry"]').hover();
+    assert.equal(await page.locator('.insert-submenu.figure-menu-panel').count(), 0);
     await page.locator('.studio-insert-menu [data-action="geometry"]').click();
     const form = page.locator('#figure-form');
     await form.waitFor({ timeout: 5000 });
@@ -234,8 +239,17 @@ test('E2E Browser: kiểm đủ luồng & mọi nút (Biểu đồ Địa lí, �
     await form.locator('[data-action="studio-cancel-figure"]').click();
     await form.waitFor({ state: 'hidden', timeout: 5000 });
 
-    // Kiểm tra Chia mã đề + xuất Word (.docx) chứa đồ thị 3D -> HTTP 200 OK
-    await page.locator('[data-action="open-variant-studio"]:visible').first().click();
+    // Kiểm tra thanh menu trên gọn (không lặp Chia mã đề / Phân tích) & Công cụ chỉ giữ đúng 6 nút gọn
+    assert.equal(await page.locator('header.top .header-document-menu [data-action="open-variant-studio"]').count(), 0);
+    assert.equal(await page.locator('header.top .header-document-menu [data-action="exam-analytics"]').count(), 0);
+    await page.locator('header.top [data-action="menu"][data-menu="tools"]').click();
+    const variantItem = page.locator('.document-menu [data-action="open-variant-studio"]');
+    assert.equal((await variantItem.innerText()).trim(), 'Chia mã đề');
+    assert.equal(await variantItem.locator('svg').getAttribute('data-menu-icon'), 'grid');
+    for (const removed of ['quotes', 'extract', 'memory', 'connections']) {
+      assert.equal(await page.locator(`.document-menu [data-action="${removed}"]`).count(), 0);
+    }
+    await variantItem.click();
     const vsDialog = page.locator('#variant-studio-dialog[open]');
     await vsDialog.waitFor({ timeout: 5000 });
     assert.match(await vsDialog.locator('.vs-paper').innerHTML(), /graph-3d-mesh/);
