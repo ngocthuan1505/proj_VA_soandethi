@@ -1,5 +1,6 @@
 """Khôi phục state và tệp cùng một transaction; không phục hồi khóa hay tác vụ AI cũ."""
 
+import asyncio
 import base64
 import binascii
 import io
@@ -1100,97 +1101,132 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
     @app.post("/api/workspace/restore/preview")
     async def preview(request: Request):
         backup = await payload(request)
-        state, files, records = validate_backup(backup)
-        is_batch = backup.get("format") == "tro-ly-soan-de-batch"
-        with store.connect() as db:
-            db.execute("BEGIN")
-            current_entry = store.get("state", db)
-            revision = current_entry["revision"]
-            current_state = current_entry["value"]
-            insert_curriculum_records(db, store.owner, records, dry_run=True)
-            template_count = apply_matrix_template_records(db, store.owner, backup, dry_run=True)
-            if is_batch:
-                file_remap, _ = _resolve_batch_files(store, db, files, apply_writes=False)
-                bank_count = apply_question_bank_records(
-                    db,
-                    store.owner,
-                    backup,
-                    file_remap=file_remap,
-                    dry_run=True,
+
+        def _preview_sync():
+            state, files, records = validate_backup(backup)
+            is_batch = backup.get("format") == "tro-ly-soan-de-batch"
+            with store.connect() as db:
+                db.execute("BEGIN")
+                current_entry = store.get("state", db)
+                revision = current_entry["revision"]
+                current_state = current_entry["value"]
+                insert_curriculum_records(db, store.owner, records, dry_run=True)
+                template_count = apply_matrix_template_records(
+                    db, store.owner, backup, dry_run=True
                 )
-                (
-                    _,
-                    exam_id_remap,
-                    skipped_exam_ids,
-                    valid_batch_exam_ids,
-                    _,
-                    _,
-                ) = _prepare_batch_exams(
-                    current_state,
-                    state["exams"],
-                    skip_colliding=_is_batch_skip_colliding(backup),
-                    file_remap=file_remap,
-                )
-                campaign_count = apply_campaign_records(
-                    db,
-                    store.owner,
-                    backup,
-                    exam_id_remap=exam_id_remap,
-                    skipped_exam_ids=skipped_exam_ids,
-                    dry_run=True,
-                )
-                reminder_count = apply_reminder_records(
-                    db,
-                    store.owner,
-                    backup,
-                    exam_id_remap=exam_id_remap,
-                    skipped_exam_ids=skipped_exam_ids,
-                    dry_run=True,
-                )
-                studio_count = apply_studio_artifact_records(
-                    db,
-                    store.owner,
-                    backup,
-                    valid_exam_ids=valid_batch_exam_ids,
-                    exam_id_remap=exam_id_remap,
-                    file_remap=file_remap,
-                    skipped_exam_ids=skipped_exam_ids,
-                    replace_owner=False,
-                    dry_run=True,
-                )
-                turns_count = apply_notebook_chat_turn_records(
-                    db,
-                    store.owner,
-                    backup,
-                    valid_exam_ids=valid_batch_exam_ids,
-                    exam_id_remap=exam_id_remap,
-                    file_remap=file_remap,
-                    skipped_exam_ids=skipped_exam_ids,
-                    replace_owner=False,
-                    dry_run=True,
-                )
-            else:
-                bank_count = apply_question_bank_records(db, store.owner, backup, dry_run=True)
-                campaign_count = apply_campaign_records(db, store.owner, backup, dry_run=True)
-                reminder_count = apply_reminder_records(db, store.owner, backup, dry_run=True)
-                valid_full_exam_ids = _collect_state_exam_ids(state)
-                studio_count = apply_studio_artifact_records(
-                    db,
-                    store.owner,
-                    backup,
-                    valid_exam_ids=valid_full_exam_ids,
-                    replace_owner=True,
-                    dry_run=True,
-                )
-                turns_count = apply_notebook_chat_turn_records(
-                    db,
-                    store.owner,
-                    backup,
-                    valid_exam_ids=valid_full_exam_ids,
-                    replace_owner=True,
-                    dry_run=True,
-                )
-            local_exports_count = _count_owner_exam_exports(db, store.owner)
+                if is_batch:
+                    file_remap, _ = _resolve_batch_files(store, db, files, apply_writes=False)
+                    bank_count = apply_question_bank_records(
+                        db,
+                        store.owner,
+                        backup,
+                        file_remap=file_remap,
+                        dry_run=True,
+                    )
+                    (
+                        _,
+                        exam_id_remap,
+                        skipped_exam_ids,
+                        valid_batch_exam_ids,
+                        _,
+                        _,
+                    ) = _prepare_batch_exams(
+                        current_state,
+                        state["exams"],
+                        skip_colliding=_is_batch_skip_colliding(backup),
+                        file_remap=file_remap,
+                    )
+                    campaign_count = apply_campaign_records(
+                        db,
+                        store.owner,
+                        backup,
+                        exam_id_remap=exam_id_remap,
+                        skipped_exam_ids=skipped_exam_ids,
+                        dry_run=True,
+                    )
+                    reminder_count = apply_reminder_records(
+                        db,
+                        store.owner,
+                        backup,
+                        exam_id_remap=exam_id_remap,
+                        skipped_exam_ids=skipped_exam_ids,
+                        dry_run=True,
+                    )
+                    studio_count = apply_studio_artifact_records(
+                        db,
+                        store.owner,
+                        backup,
+                        valid_exam_ids=valid_batch_exam_ids,
+                        exam_id_remap=exam_id_remap,
+                        file_remap=file_remap,
+                        skipped_exam_ids=skipped_exam_ids,
+                        replace_owner=False,
+                        dry_run=True,
+                    )
+                    turns_count = apply_notebook_chat_turn_records(
+                        db,
+                        store.owner,
+                        backup,
+                        valid_exam_ids=valid_batch_exam_ids,
+                        exam_id_remap=exam_id_remap,
+                        file_remap=file_remap,
+                        skipped_exam_ids=skipped_exam_ids,
+                        replace_owner=False,
+                        dry_run=True,
+                    )
+                else:
+                    bank_count = apply_question_bank_records(db, store.owner, backup, dry_run=True)
+                    campaign_count = apply_campaign_records(db, store.owner, backup, dry_run=True)
+                    reminder_count = apply_reminder_records(db, store.owner, backup, dry_run=True)
+                    valid_full_exam_ids = _collect_state_exam_ids(state)
+                    studio_count = apply_studio_artifact_records(
+                        db,
+                        store.owner,
+                        backup,
+                        valid_exam_ids=valid_full_exam_ids,
+                        replace_owner=True,
+                        dry_run=True,
+                    )
+                    turns_count = apply_notebook_chat_turn_records(
+                        db,
+                        store.owner,
+                        backup,
+                        valid_exam_ids=valid_full_exam_ids,
+                        replace_owner=True,
+                        dry_run=True,
+                    )
+                local_exports_count = _count_owner_exam_exports(db, store.owner)
+            return (
+                state,
+                files,
+                records,
+                is_batch,
+                revision,
+                current_state,
+                template_count,
+                bank_count,
+                campaign_count,
+                reminder_count,
+                studio_count,
+                turns_count,
+                local_exports_count,
+            )
+
+        (
+            state,
+            files,
+            records,
+            is_batch,
+            revision,
+            current_state,
+            template_count,
+            bank_count,
+            campaign_count,
+            reminder_count,
+            studio_count,
+            turns_count,
+            local_exports_count,
+        ) = await asyncio.to_thread(_preview_sync)
         raw_backup_exports_count = backup.get("examExportsCount")
         backup_exports_list = backup.get("examExports")
         backup_exports_count = (
@@ -1274,4 +1310,4 @@ def install_backup(app, store, runner, chat_lock, connection_lock):
         async with connection_lock:
             if runner.active or chat_lock.locked():
                 raise AIError("job_limit", "Chờ tác vụ AI hoàn tất trước khi khôi phục.")
-            return restore(store, backup, int(base))
+            return await asyncio.to_thread(restore, store, backup, int(base))

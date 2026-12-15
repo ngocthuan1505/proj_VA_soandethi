@@ -113,6 +113,21 @@ async function updatePending(ctx,key,record,next){
 function disk(ctx,work){const operation=ctx.disk.then(work);ctx.disk=operation.catch(()=>{});return operation;}
 function sameIdentity(ctx){if(ctx!==active)throw Error('Tài khoản đã đổi. Bản nháp được giữ riêng; đăng nhập lại đúng tài khoản để đồng bộ.');}
 export function workspaceHeaders(ctx=active){return ctx.id.startsWith('team:')?{'X-Workspace-Context':ctx.id}:{};}
+function slimBaseState(value){
+ if(!value||typeof value!=='object')return structuredClone(value);
+ const copy={...value};
+ if(Array.isArray(value.exams)){
+  copy.exams=value.exams.map(exam=>{
+   if(!exam||typeof exam!=='object')return structuredClone(exam);
+   const {history:_h,undo:_u,redo:_r,chat:_c,...rest}=exam;
+   return structuredClone(rest);
+  });
+ }
+ const {exams,...topRest}=copy;
+ const clonedTop=structuredClone(topRest);
+ if(exams!==undefined)clonedTop.exams=exams;
+ return clonedTop;
+}
 function send(ctx,key,record,saved=Promise.resolve()){
  if(ctx.inflight.has(record))return ctx.inflight.get(record);
  const operation=ctx.remote.then(async()=>{
@@ -132,7 +147,7 @@ function send(ctx,key,record,saved=Promise.resolve()){
    }
    throw Object.assign(Error(extractApiErrorMessage(result,'Không lưu được dữ liệu trên máy chủ. Bản tạm vẫn được giữ.')),{status:response.status});
   }
-  if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;ctx.baseState=structuredClone(record.value);}
+  if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;ctx.baseState=slimBaseState(record.value);}
   await disk(ctx,async()=>{
    await localPut(ctx,key,record.value,result.revision);
    const latest=ctx.pending.get(key);
@@ -168,7 +183,7 @@ export async function syncLatestRemoteStateIfClean({canApply=()=>true}={}){
   await disk(ctx,()=>localPut(ctx,'state',result.value,result.revision));
   if(ctx!==active||ctx.pending.has('state')||ctx.stateConflict||!canApply())return {updated:false};
   ctx.revision=result.revision;
-  ctx.baseState=structuredClone(result.value);
+  ctx.baseState=slimBaseState(result.value);
   return {updated:true,value:result.value};
  }catch{
   return {updated:false};
@@ -382,7 +397,7 @@ export async function resolveStateConflict(mode, examId) {
    sameIdentity(ctx);
    ctx.pending.delete('state');
    ctx.revision=workspaceRevision;
-   ctx.baseState=structuredClone(workspace);
+   ctx.baseState=slimBaseState(workspace);
    ctx.stateConflict=false;
   }
  }finally{ctx.restoring=false;}
@@ -447,7 +462,7 @@ export async function get(key,{requireRemote=false}={}){
      sameIdentity(ctx);
      ctx.pending.delete('state');
      ctx.revision=result.revision;
-     ctx.baseState=structuredClone(result.value);
+     ctx.baseState=slimBaseState(result.value);
      ctx.stateConflict=false;
      return result.value;
     }
@@ -462,7 +477,7 @@ export async function get(key,{requireRemote=false}={}){
   }
   if(key==='state'&&result.revision<ctx.revision)return localGet(ctx,key);
   if(key==='state'){ctx.revision=result.revision;ctx.stateConflict=false;}
-  if(result.value!==null){if(key==='state')ctx.baseState=structuredClone(result.value);await disk(ctx,()=>localPut(ctx,key,result.value,result.revision));return result.value;}
+  if(result.value!==null){if(key==='state')ctx.baseState=slimBaseState(result.value);await disk(ctx,()=>localPut(ctx,key,result.value,result.revision));return result.value;}
   const legacy=await localGet(ctx,key);
   if(legacy!==undefined&&key.startsWith('file:')){sameIdentity(ctx);await put(key,legacy);}
   return legacy;

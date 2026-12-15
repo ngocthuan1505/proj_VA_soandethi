@@ -1116,7 +1116,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         if not exam_id or not str(exam_id).strip():
             return None
         try:
-            _, exam_obj = store.exam(str(exam_id).strip())
+            exam_obj = store.read_single_exam(str(exam_id).strip())
             return exam_obj if isinstance(exam_obj, dict) else None
         except AIError:
             return None
@@ -1650,8 +1650,9 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         target_pages = (
             [number] if (not has_explicit_pages and type(number) is int and number >= 1) else None
         )
+        file_value = await asyncio.to_thread(lambda: store.get("file:" + file_id)["value"])
         result = await recognize_source(
-            request, store.get("file:" + file_id)["value"], page_numbers=target_pages
+            request, file_value, page_numbers=target_pages
         )
         page = next((p for p in result["pages"] if p["number"] == number), None)
         if page is None:
@@ -3625,7 +3626,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         exam_id: UUID, body: ReverseMatrixBody | None = None
     ) -> dict[str, Any]:
         with store.connect() as db:
-            _, stored = store.exam(exam_id, db)
+            stored = store.read_single_exam(exam_id, db)
         payload = body or ReverseMatrixBody()
         if payload.baseRevision is not None and stored["revision"] != payload.baseRevision:
             raise AIError("stale_snapshot", "Đề đã đổi. Mở lại bảng ma trận để lập ngược.")
@@ -3641,12 +3642,15 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
         return owner_id
 
     async def read_generation(owner_id, exam_id, _keys):
-        with store.connect() as db:
-            db.execute("BEGIN")
-            _, exam = store.exam(exam_id, db)
-            return GenerationInputs(
-                owner_id, exam, store.plan(exam_id, db), store.current_sources(exam, db)
-            )
+        def _load():
+            with store.connect() as db:
+                db.execute("BEGIN")
+                exam = store.read_single_exam(exam_id, db)
+                return GenerationInputs(
+                    owner_id, exam, store.plan(exam_id, db), store.current_sources(exam, db)
+                )
+
+        return await asyncio.to_thread(_load)
 
     async def no_patch(*_args):
         return None
@@ -3689,7 +3693,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.get("/api/exams/{exam_id}/proposals/latest")
     def latest_job(exam_id: UUID):
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         latest = store.get("matrix-latest:" + str(exam_id))["value"]
         if not latest:
             return None
@@ -3872,7 +3876,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
     install_campaign_routes(
         app,
         store.connect,
-        lambda _req=None: (store.get("state") or {}).get("value"),
+        lambda _req=None: store.state_for_campaigns(),
         owner_resolver=lambda _request: owner_id,
     )
 
@@ -3937,7 +3941,7 @@ def create_app(directory: Path, provider=None, *, agent_call=None, account_info=
 
     @app.get("/api/exams/{exam_id}/chat/history")
     def exam_chat_history(exam_id: UUID):
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         with store.connect() as db:
             turns = list_chat_turns(db, owner_id=owner_id, exam_id=str(exam_id))
         return {"examId": str(exam_id), "turns": turns}
