@@ -666,3 +666,53 @@ def test_community_content_search_stops_after_page_and_lookahead(tmp_path, monke
         )
         assert second["exams"][0]["token"] != result["exams"][0]["token"]
         assert second["hasMore"] is True
+
+
+def test_share_reads_single_exam_without_deserializing_full_workspace_state(
+    tmp_path, monkeypatch, exam
+):
+    from mach_backend import workspace_shares
+    from mach_backend.ai_contract import AIError
+    from mach_backend.workspace_store import WorkspaceStore
+
+    def export_stub(body, directory, base):
+        (directory / "view.html").write_text("<body>Đề thử</body>", encoding="utf-8")
+        return {"filename": "view.html"}
+
+    monkeypatch.setattr(workspace_shares, "export_file", export_stub)
+
+    empty_store = WorkspaceStore(tmp_path / "empty")
+    with pytest.raises(AIError) as empty_err:
+        empty_store.read_single_exam(exam["id"])
+    assert empty_err.value.code == "exam_not_found"
+
+    app = create_app(tmp_path)
+    other_exam = deepcopy(exam)
+    other_exam["id"] = str(uuid4())
+    other_exam["title"] = "Đề lớn kèm lịch sử"
+    other_exam["history"] = [{"blob": "X" * 200_000}]
+
+    with TestClient(app, headers=ORIGIN) as client:
+        client.put(
+            "/api/kv",
+            json={
+                "key": "state",
+                "value": {"exams": [other_exam, exam], "prefs": [], "current": other_exam["id"]},
+            },
+        ).raise_for_status()
+
+        original_get = app.state.store.get
+
+        def forbid_full_state_get(key, db=None):
+            if key == "state":
+                raise AssertionError("POST /api/share không được giải mã toàn bộ kv['state']")
+            return original_get(key, db)
+
+        monkeypatch.setattr(app.state.store, "get", forbid_full_state_get)
+        res = create(client, exam, community=True, consentPublic=True, allowCopy=True)
+        assert res.status_code == 200, res.text
+        assert res.json()["community"] is True
+
+        with pytest.raises(AIError) as missing_err:
+            app.state.store.read_single_exam(str(uuid4()))
+        assert missing_err.value.code == "exam_not_found"

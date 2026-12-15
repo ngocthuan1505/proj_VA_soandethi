@@ -1180,6 +1180,31 @@ export function formatMathSVGMarkup(raw) {
   return out;
 }
 
+// Bố cục công thức SVG gốc: không dùng foreignObject nên giữ được khi xuất ảnh/PDF.
+function graphFormulaLayout(expression, fontSize = 13) {
+  let text = String(expression).trim();
+  const encloses = value => {
+    if (!value.startsWith('(') || !value.endsWith(')')) return false;
+    let depth = 0;
+    for (let i=0;i<value.length;i++) { if(value[i]==='(')depth++; if(value[i]===')')depth--; if(!depth&&i<value.length-1)return false; }
+    return depth===0;
+  };
+  while (encloses(text)) text = text.slice(1,-1).trim();
+  let depth=0, division=-1, sum=false;
+  for(let i=0;i<text.length;i++) {
+    if(text[i]==='('||text[i]==='{')depth++;
+    else if(text[i]===')'||text[i]==='}')depth--;
+    else if(!depth) { if(text[i]==='/')division=i; if(i>0&&/[+−-]/.test(text[i])&&!/[eE^*/(+−-]/.test(text[i-1]))sum=true; }
+  }
+  if (division>0&&!sum) {
+    const numerator=graphFormulaLayout(text.slice(0,division),fontSize*.9), denominator=graphFormulaLayout(text.slice(division+1),fontSize*.9);
+    const width=Math.max(numerator.width,denominator.width)+10, height=numerator.height+denominator.height+8;
+    return {width,height,markup:`<g class="graph-math-fraction"><g transform="translate(${(width-numerator.width)/2},0)">${numerator.markup}</g><line x1="1" y1="${numerator.height+4}" x2="${width-1}" y2="${numerator.height+4}" stroke="#0f172a" stroke-width=".8"/><g transform="translate(${(width-denominator.width)/2},${numerator.height+8})">${denominator.markup}</g></g>`};
+  }
+  const display=cleanExprForMathDisplay(text),width=Math.max(fontSize,display.length*fontSize*.56),height=fontSize*1.5;
+  return {width,height,markup:`<text y="${fontSize*1.15}" font-family="Times New Roman,serif" font-style="italic" font-size="${fontSize}" fill="#0f172a">${formatMathSVGMarkup(text)}</text>`};
+}
+
 export function formatFigureCaptionForKatex(caption) {
   const text = String(caption || '').trim();
   if (!text || text.includes('$')) return text;
@@ -1350,16 +1375,15 @@ export function renderGraph2DSVG(spec) {
 
   // Đặt khung chú thích (gạch màu + công thức định dạng toán) gọn BÊN TRONG vùng đồ thị, tự chọn góc ít đè đường cong nhất
   const legendEntries = exprs.map((e, ci) => {
-    const rawShort = e.length > 28 ? e.slice(0, 27) + '…' : e;
-    const plainLen = cleanExprForMathDisplay(`${lhsName} = ${rawShort}`).length;
+    const layout = graphFormulaLayout(normalizeLatexExpression(e));
     return {
       color: CURVE_COLORS[ci % CURVE_COLORS.length],
-      markup: formatMathSVGMarkup(`${lhsName} = ${rawShort}`),
-      estW: Math.min(plotW - 24, Math.max(96, 36 + plainLen * 6.5)),
+      layout,
+      estW: Math.min(plotW - 24, Math.max(96, 68 + layout.width)),
     };
   });
   const legW = Math.min(plotW - 18, Math.max(...legendEntries.map(it => it.estW)));
-  const rowH = 19;
+  const rowH = Math.max(24, ...legendEntries.map(item => item.layout.height + 8));
   const legH = 12 + legendEntries.length * rowH;
   const cornerCandidates = [
     { x: padL + plotW - legW - 10, y: padT + 10 },
@@ -1392,8 +1416,9 @@ export function renderGraph2DSVG(spec) {
   }
   const lx0 = f(bestCorner.x), ly0 = f(bestCorner.y);
   const legendRows = legendEntries.map((item, idx) => {
-    const ry = f(ly0 + 16 + idx * rowH);
-    return `<line x1="${f(lx0 + 10)}" y1="${f(ry - 4)}" x2="${f(lx0 + 25)}" y2="${f(ry - 4)}" stroke="${item.color}" stroke-width="2.3" stroke-linecap="round"/><text x="${f(lx0 + 31)}" y="${ry}" font-family="Times New Roman,serif" font-style="italic" font-size="12.5" fill="#0f172a">${item.markup}</text>`;
+    const ry = f(ly0 + 6 + idx * rowH + rowH/2);
+    const scale = Math.min(1, (legW-68)/item.layout.width);
+    return `<line x1="${f(lx0 + 10)}" y1="${ry}" x2="${f(lx0 + 25)}" y2="${ry}" stroke="${item.color}" stroke-width="2.3" stroke-linecap="round"/><text x="${f(lx0 + 31)}" y="${f(ry+4)}" font-family="Times New Roman,serif" font-style="italic" font-size="13" fill="#0f172a">${esc(lhsName)} =</text><g transform="translate(${f(lx0+58)},${f(ry-item.layout.height*scale/2)}) scale(${scale})">${item.layout.markup}</g>`;
   });
   parts.push(
     `<g class="graph-legend"><rect x="${lx0}" y="${ly0}" width="${f(legW)}" height="${f(legH)}" rx="6" fill="#ffffff" fill-opacity="0.93" stroke="#cbd5e1" stroke-width="0.9"/>${legendRows.join('')}</g>`

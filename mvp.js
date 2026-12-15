@@ -870,6 +870,24 @@ function alignSourceComparison() {
   }, { once: true });
 }
 
+function syncSourcePagination(body, docId, pageNumber, questionId = '') {
+  const select = body.querySelector('#source-page');
+  if (!select) return;
+  const pages = [...select.options].map(option => Number(option.value));
+  const index = pages.indexOf(Number(pageNumber));
+  let pager = body.querySelector('.source-reader-pagination');
+  if (!pager) { pager = document.createElement('nav'); pager.className = 'source-reader-pagination'; pager.setAttribute('aria-label', 'Chuyển trang văn bản OCR'); body.append(pager); }
+  const makeButton = (number, label) => {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'tiny-btn';
+    button.dataset.action = 'source'; button.dataset.doc = docId; button.dataset.id = questionId;
+    button.dataset.page = String(number || pageNumber); button.disabled = !number; button.textContent = label;
+    return button;
+  };
+  body.querySelectorAll('.source-reader-navigation [data-action="source"]').forEach(node => node.remove());
+  select.value = String(pageNumber);
+  pager.replaceChildren(makeButton(pages[index-1], '← Trang trước'), select, makeButton(pages[index+1], 'Trang sau →'));
+}
+
 function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   const dialog = $('#dialog'), body = dialog?.querySelector('.modal-body');
   if (!body) return;
@@ -889,7 +907,6 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
     const tabUrl = originalUrl.split('#')[0] + '#page=' + (Number(page.number) || 1);
     navigation.insertAdjacentHTML('beforeend', `<a class="tiny-btn source-reader-open-tab" href="${esc(tabUrl)}" target="_blank" rel="noopener noreferrer">Mở PDF ở tab mới ↗</a>`);
   }
-  if (text) navigation.insertAdjacentHTML('beforeend', btn('parse-old', 'Tách câu có sẵn', 'tiny-btn', `data-doc="${esc(doc.id)}"`));
   if (allDocPages.length > 1 && hasAnyText) navigation.insertAdjacentHTML('beforeend', btn('parse-old-all', 'Tách câu toàn bộ', 'tiny-btn', `data-doc="${esc(doc.id)}"`));
   const content = document.createElement('section'); content.className = 'source-reader';
   content.setAttribute('aria-label', 'Nội dung tài liệu');
@@ -916,6 +933,7 @@ function mountSourceReader(doc, page, originalUrl, imageUrl, quote) {
   body.replaceChildren();
   const progress = document.createElement('p'); progress.dataset.readerProgress = doc.id; progress.setAttribute('role','status'); progress.className = 'hint'; progress.textContent = doc.autoRead?.status === 'done' ? 'Đã đọc toàn bộ tài liệu' : doc.autoRead?.error || (doc.autoRead ? 'Đang đọc tài liệu · ' + (doc.autoRead.percentRead || 0) + '%' : '');
   body.append(navigation, progress, content);
+  syncSourcePagination(body, doc.id, page.number);
   mountSourceCopyControls(content,{
     url:originalUrl ? originalUrl.split('#')[0] : '',
     image:imageUrl,
@@ -1022,15 +1040,11 @@ async function showSource(docId, page = 1, qid = null, citationQuote = null) {
       article.insertAdjacentHTML('beforeend', `<figure><img src="${esc(im.data)}" alt="${esc(im.caption || 'Hình trong tài liệu')}" loading="lazy"></figure>`);
     }
     if (transcript) transcript.open = true;
-    const nav = existingBody.querySelector('.source-reader-navigation'), select = nav?.querySelector('#source-page');
+    const nav = existingBody.querySelector('.source-reader-navigation'), select = existingBody.querySelector('#source-page');
     if (select) select.value = String(p.number);
     const headerState = existingReader.querySelector(':scope > header > span:last-child');
     if (headerState) headerState.textContent = String(p.text || '').trim() ? 'Văn bản đọc từ nguồn · cần đối chiếu bản gốc' : 'Trang chưa có văn bản OCR';
-    const index = pages.findIndex(item => item.number === p.number);
-    nav?.querySelectorAll('[data-action="source"]').forEach(node => node.remove());
-    for (const [number, label] of [[pages[index-1]?.number,'← Trang trước'],[pages[index+1]?.number,'Trang sau →']]) {
-      if (number) select?.insertAdjacentHTML('afterend', btn('source', label, 'tiny-btn', `data-doc="${esc(d.id)}" data-page="${number}" data-id="${esc(q?.id || '')}"`));
-    }
+    syncSourcePagination(existingBody, d.id, p.number, q?.id || '');
     const link = nav?.querySelector('.source-reader-open-tab');
     if (link) link.href = link.href.split('#')[0] + '#page=' + p.number;
     article.scrollIntoView({block:'nearest'});

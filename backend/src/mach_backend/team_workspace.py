@@ -367,7 +367,7 @@ def create_team_app(directory: Path, *, agent_call=None, clock=None):
         current = user(request)
         if current is None:
             raise HTTPException(401, "Đăng nhập trước khi chia sẻ.")
-        return workspace(current).state.store.exam(exam_id)
+        return None, workspace(current).state.store.read_single_exam(exam_id)
 
     def _team_read_file_bytes(req_owner: str, fid: str):
         clean_fid = str(fid or "").strip()

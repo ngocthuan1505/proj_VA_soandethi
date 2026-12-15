@@ -96,16 +96,15 @@ async function readPending(ctx,key){
  });
 }
 async function updatePending(ctx,key,record,next){
+ if(ctx.pending.get(key)?.id!==record.id)return;
  const name=ctx.id+':'+await pendingKey(key);
+ if(ctx.pending.get(key)?.id!==record.id)return;
  const db=await requireDb();
+ if(ctx.pending.get(key)?.id!==record.id)return;
  return new Promise((resolve,reject)=>{
   const tx=db.transaction('kv','readwrite'),store=tx.objectStore('kv');
-  const request=store.get(name);
-  request.onsuccess=()=>{
-   if(request.result?.id!==record.id)return;
-   if(next)store.put(next,name);
-   else store.delete(name);
-  };
+  if(next)store.put(next,name);
+  else store.delete(name);
   tx.oncomplete=()=>resolve();
   tx.onerror=()=>reject(tx.error);
   tx.onabort=()=>reject(tx.error||Error('Không lưu được bản tạm.'));

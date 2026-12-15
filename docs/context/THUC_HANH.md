@@ -1,3 +1,8 @@
+## 15/12/2026 — Chú giải toán và thao tác đồ thị
+- Graph function_graph_renderfunctiongraphsvg/formatmathsvgmarkup định vị legend; thêm bố cục phân số SVG gốc (tử/mẫu + thanh phân số), không foreignObject, tự tăng khung chú giải thay vì cắt biểu thức. Đã xem ảnh chú giải phân số (2x−1)/(x+3).
+- Kéo caption geometry-figure lên 10px so với trước (margin 6→−4). Nút sửa/xóa chỉ hiện khi figure được chọn bằng chuột/bàn phím; bỏ chọn khi tương tác chỗ khác/Escape. CSS print luôn ẩn thao tác, giữ caption.
+- 4 test đồ thị tính toán/legend đạt; E2E đồ thị xuất DOCX đạt trước sửa trạng thái chọn. Test mới figure-controls-print đạt: chọn/bỏ chọn, caption và print. Chưa chạy toàn suite; chưa push.
+
 ## 14/12/2026 — Tự gắn nguồn câu AI và nhận diện tự luận khi tách câu
 - Luồng nhận đề xuất chat trước đây bỏ evidence/solutionSteps; đã giữ lại và chuẩn hóa nguồn chính từ evidence đúng doc/page/version và quote tồn tại. Luồng áp dụng câu sinh cũ cũng dùng generated-source.js.
 - Khi thiếu evidence, chỉ dò nguyên văn thân câu dài >=24 ký tự trong trang thuộc nguồn đã tick; quote là đúng khoảng văn bản khớp, không lấy cả file/trang. Không gắn ngẫu nhiên nếu không có căn cứ; không hồi tố câu cũ.
