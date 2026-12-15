@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {distribute,matrixSummary,generationRows,compareMatrix,teachingHeader,validateRatio,structureMatches,specificationData,GRADUATION_SUBJECTS,applyGraduationSubject,moveMatrixCell,canDropMatrixCell,allowedTypesForMatrix,presetParts,structureName} from '../assets/teaching-matrix.js';
+import {distribute,matrixSummary,generationRows,compareMatrix,teachingHeader,validateRatio,structureMatches,specificationData,GRADUATION_SUBJECTS,applyPresetStructure,applyGraduationSubject,moveMatrixCell,canDropMatrixCell,allowedTypesForMatrix,presetParts,structureName} from '../assets/teaching-matrix.js';
 const model=()=>({ratio:[40,30,30],rows:[{chapter:'I',topic:'Hàm số',type:'mcq',points:.25,targets:[1,0,0,0],requirements:['Biết','Hiểu','Vận dụng']},{chapter:'II',topic:'Xác suất',type:'mcq',points:.25,targets:[0,0,0,0]}],parts:{mcq:{count:12,points:.25},truefalse:{count:4,points:1},short:{count:6,points:.5},essay:{count:0,points:1}}});
 test('phân bổ giữ số câu từng dạng, đủ 10 điểm và các yêu cầu',()=>{const m=model();distribute(m);const s=matrixSummary(m);assert.deepEqual(s.counts,{mcq:12,truefalse:4,short:6,essay:0});assert.equal(s.total,10);assert(m.rows.every(r=>r.targets.every(Number.isInteger)));assert.equal(m.rows.find(r=>r.topic==='Hàm số').requirements[0],'Biết');assert(generationRows(m).every(r=>r.targets.length===4));});
 test('đối chiếu dùng mức dạng số, phát hiện thiếu câu và đổi điểm dù tổng điểm giữ nguyên',()=>{const m=model();distribute(m);const questions=generationRows(m).flatMap(r=>r.targets.flatMap((n,level)=>Array.from({length:n},()=>({topic:r.topic,type:r.type,level,points:r.points}))));assert.equal(compareMatrix(m,{questions}).ok,true);assert.equal(compareMatrix(m,{questions:questions.slice(1)}).ok,false);const changed=structuredClone(questions);changed[0].points+=.1;changed[1].points-=.1;assert.equal(compareMatrix(m,{questions:changed}).ok,false);});
@@ -179,4 +179,16 @@ test('ca biên: tỉ lệ sai khi chọn môn THPT vẫn lọc sạch dạng c�
   distribute(freeBal);
   assert.equal(freeBal.structure,'free');
   assert(Math.abs(matrixSummary(freeBal).total-10)<1e-6);
+});
+
+test('chọn cấu trúc không có trả lời ngắn thì chuyển hết câu trả lời ngắn đi', () => {
+  const m={ratio:[40,30,30],structure:'graduation',parts:presetParts('graduation'),rows:[
+    {chapter:'C1',topic:'T1',type:'mcq',points:.25,targets:[12,0,0,0],requirements:['','','']},
+    {chapter:'C1',topic:'T2',type:'short',points:.5,targets:[6,0,0,0],requirements:['','','']},
+  ]};
+  const result=applyPresetStructure(m,'no-short');
+  assert.equal(result.redistributed,true);
+  assert.equal(m.rows.some(r=>r.type==='short'),false);
+  const count=type=>m.rows.filter(r=>r.type===type).reduce((n,r)=>n+r.targets.reduce((a,b)=>a+b,0),0);
+  assert.deepEqual([count('mcq'),count('truefalse'),count('essay')],[12,4,3]);
 });

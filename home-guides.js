@@ -30,7 +30,7 @@ export const HOME_GUIDES = [
     'Muốn AI bám theo sách hay tài liệu của bạn: ở cột "Tài liệu" bên trái, mở tab "Nguồn" và bấm "Thêm nguồn".',
   ]},
   {id: 'matrix', kind: 'Ma trận', title: 'Lập ma trận rồi soạn đề theo ma trận', steps: [
-    'Bấm "Ma trận & đặc tả" trên thanh trên cùng, rồi "Tạo ma trận mới".',
+    'Bấm "Ma trận" trên thanh trên cùng, rồi "Tạo ma trận mới".',
     'Điền số câu cho từng chủ đề ở các mức Biết, Hiểu, Vận dụng; bảng tự cộng điểm.',
     'Bấm "Soạn đề theo ma trận" để trợ lý soạn bản nháp đúng cấu trúc, bạn duyệt từng câu.',
   ]},

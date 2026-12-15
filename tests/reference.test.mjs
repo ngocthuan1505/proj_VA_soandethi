@@ -330,7 +330,7 @@ test('Blue Whale additions: chatMetaBadgeText modelUsed, emptyCanvasHTML, lesson
  const emptyHtml=emptyCanvasHTML({subject:'Toán',grade:'9'});
  assert.ok(emptyHtml.includes('class="empty-paper-canvas'));
  assert.ok(emptyHtml.includes('class="empty-whale-art"'));
- assert.ok(emptyHtml.includes('<svg'));
+ assert.ok(emptyHtml.includes('/assets/exam-icon.svg'));
 
  assert.equal(normalizeLessonSearch('Tỉ số lượng giác'), 'ti so luong giac');
  assert.ok(expandLessonSearchVariants('ty so').includes('ti so'));

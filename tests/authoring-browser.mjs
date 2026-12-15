@@ -91,7 +91,7 @@ try {
   await page.locator('.paper-scroll .paper').waitFor({state: 'visible'});
   assert.equal(await page.title(), 'Soạn đề thi · Bàn soạn thông minh');
   assert.equal(await page.locator('.mach-logo').getAttribute('aria-label'), 'Soạn đề thi · Bàn soạn');
-  assert.equal(await page.locator('.mach-logo svg').count(), 1);
+  assert.equal(await page.locator('.mach-logo img').count(), 1);
 
   const loading = await page.evaluate(() => ({
     workspaceReadyObservedMs: Math.round(performance.now()),

@@ -15441,3 +15441,6 @@ dialog:has(#export-header-disclosure) .export-backup-action { margin-top:12px; }
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+/* Logo cá voi của nhóm: ảnh lấp đầy ô logo ở mọi giao diện. */
+html body .mach-logo{background:#fff;overflow:hidden;padding:0}
+html body .mach-logo>img{display:block;width:100%;height:100%;border-radius:inherit}
