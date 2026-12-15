@@ -3542,13 +3542,28 @@ def get_workshop_seed_status(conn_or_store: Any, owner_id: str = "local") -> dic
             except (sqlite3.OperationalError, ValueError, TypeError):
                 return None
 
+        def _state_exams_count() -> int:
+            if not _has_table("kv"):
+                return 0
+            try:
+                row = db.execute(
+                    "SELECT CASE "
+                    "WHEN json_valid(value) AND json_type(value) = 'object' "
+                    "     AND json_type(value, '$.exams') = 'array' "
+                    "THEN json_array_length(value, '$.exams') ELSE 0 END "
+                    "FROM kv WHERE key = 'state'"
+                ).fetchone()
+                return int(row[0]) if row and row[0] is not None else 0
+            except sqlite3.OperationalError:
+                state_val = _safe_kv_get("state")
+                return (
+                    len(state_val.get("exams") or [])
+                    if isinstance(state_val, dict) and isinstance(state_val.get("exams"), list)
+                    else 0
+                )
+
         marker = _safe_kv_get(_workshop_seeded_key(owner_id))
-        state_val = _safe_kv_get("state")
-        exams_count = (
-            len(state_val.get("exams") or [])
-            if isinstance(state_val, dict) and isinstance(state_val.get("exams"), list)
-            else 0
-        )
+        exams_count = _state_exams_count()
 
         def _table_count(table: str, where_sql: str = "", params: tuple[Any, ...] = ()) -> int:
             if not _has_table(table):

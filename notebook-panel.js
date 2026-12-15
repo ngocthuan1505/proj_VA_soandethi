@@ -1,4 +1,14 @@
 import { automaticReadLabel } from './local-ocr.js';
+import { commit as commitExam } from './core.js';
+import { createNoteEditor, noteContentFromText } from './note-editor.js';
+import { documentPages, selectedDocumentPages } from './assistant-sources.js';
+import { classifySourceOrigin } from './citation-context.js';
+import { citationItemFromEvidence } from './citation-popover.js';
+import { mountStudioPanel, isStudioTabActive, setStudioTabActive, closeStudioViewer } from './studio-panel.js';
+import { mountSourceSearch } from './notebook-search.js';
+import { sourceTypeIcon } from './source-icons.js';
+import { syncComposeSourceSummary } from './reference.js';
+
 const SORT_STORAGE_KEY = 'examaker:source-sort';
 const getSortStorage = () => (typeof window !== 'undefined' ? window.localStorage : null);
 let sortMode = (() => {
@@ -16,16 +26,9 @@ function sortDocsList(list, mode) {
   if (!Array.isArray(list) || list.length <= 1 || mode === 'recent') return list;
   return list.map((doc, index) => ({ doc, index })).sort((a, b) => compareDocsBySortMode(a, b, mode)).map(item => item.doc);
 }
-export const isSelectableSource = doc => Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
-import { commit as commitExam } from './core.js';
-import { createNoteEditor, noteContentFromText } from './note-editor.js';
-import { documentPages, selectedDocumentPages } from './assistant-sources.js';
-import { classifySourceOrigin } from './citation-context.js';
-import { citationItemFromEvidence } from './citation-popover.js';
-import { mountStudioPanel, isStudioTabActive, setStudioTabActive, closeStudioViewer } from './studio-panel.js';
-import { mountSourceSearch } from './notebook-search.js';
-import { sourceTypeIcon } from './source-icons.js';
-import { syncComposeSourceSummary } from './reference.js';
+export function isSelectableSource(doc) {
+  return Boolean(doc?.notebookNote || doc?.textbookId || doc?.fullBookIndexed) || isReadableSource(doc);
+}
 
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
