@@ -1012,13 +1012,54 @@ a:focus-visible {
   }
 }
 
-@media (max-height: 740px) {
+@media (max-height: 760px) {
+  .auth-stage {
+    padding: 14px clamp(20px, 3vw, 40px) 12px;
+  }
+  .auth-frame {
+    min-height: 0;
+  }
+  .auth-aside {
+    padding: 24px 32px;
+    gap: 16px;
+  }
+  .aside-main {
+    gap: 16px;
+  }
+  .aside-copy h2 {
+    font-size: clamp(24px, 2.2vw, 30px);
+    margin-bottom: 8px;
+  }
+  .auth-panel {
+    padding: 24px 36px;
+  }
+  .card-head {
+    margin-bottom: 14px;
+  }
+  .tabs {
+    margin-bottom: 16px;
+  }
+  .form-fields {
+    gap: 12px;
+  }
+  .primary {
+    height: 42px;
+    margin-top: 16px;
+  }
+  .secondary-action {
+    height: 38px;
+    margin-top: 8px;
+  }
+  .switch-prompt {
+    margin-top: 14px;
+  }
+  .note {
+    margin-top: 14px;
+    padding-top: 10px;
+  }
   .page-footer {
     position: static;
     transform: none;
-    margin-top: 22px;
-  }
-  .auth-stage {
-    padding-bottom: 24px;
+    margin-top: 10px;
   }
 }

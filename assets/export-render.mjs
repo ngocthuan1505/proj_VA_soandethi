@@ -19,8 +19,9 @@ export async function renderExportAssets(input){
   try{
    const image=new Image();image.src=url;await image.decode();
    if(!image.width||!image.height)throw Error('Kích thước hình chưa hợp lệ.');
-   const canvas=document.createElement('canvas');canvas.width=960;canvas.height=Math.ceil(960*image.height/image.width);
-   if(!canvas.height||canvas.height>1600)throw Error('Kích thước hình chưa hợp lệ.');
+   const scale=Math.min(960/image.width,1600/image.height);
+   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+   if(!canvas.width||!canvas.height||canvas.width>960||canvas.height>1600)throw Error('Kích thước hình chưa hợp lệ.');
    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Không khởi tạo được ngữ cảnh vẽ.');
    ctx.drawImage(image,0,0,canvas.width,canvas.height);figures.push({svg,png:canvas.toDataURL('image/png')});
   }finally{URL.revokeObjectURL(url);}

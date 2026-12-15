@@ -28,7 +28,7 @@ export function refreshDesign(){
 }
 
 const commands=[
- ['design-home','Trang chủ Cá Voi Xanh','Tạo đề nhanh, chiến dịch nhiều đề và đề gần đây','⌂'],
+ ['design-home','Trang chủ ExaMaker','Tạo đề nhanh, chiến dịch nhiều đề và đề gần đây','⌂'],
  ['design-teaching-tools','Công cụ giảng dạy','4 mẫu ma trận GDPT 2018, soạn ma trận và công cụ giáo viên','▦'],
  ['design-alignment','Khớp ma trận & YCCĐ','Đối chiếu ô thiếu, lệch điểm, bù ô và sinh lời giải trên Bàn soạn','▥'],
  ['question-bank','Ngân hàng câu hỏi','Tìm không dấu, lọc, lưu và chèn lại câu hỏi','★'],
