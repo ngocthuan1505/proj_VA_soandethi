@@ -56,7 +56,7 @@ class AccessRequestCreatePayload(BaseModel):
 
 class AccessRequestReviewPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    durationHours: int | None = Field(default=24, ge=1, le=720)
+    durationHours: int = Field(default=24, ge=1, le=168)
     note: str = Field(default="", max_length=300)
 
 

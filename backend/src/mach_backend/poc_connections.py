@@ -266,7 +266,9 @@ def connection_config(provider: AgentGeneration, *, mask_gateway_url: bool = Fal
     }
 
 
-def install_poc_connections(app: FastAPI, provider: AgentGeneration):
+def install_poc_connections(
+    app: FastAPI, provider: AgentGeneration, *, mask_gateway_url: bool = False
+):
     store = LocalConnectionStore(provider.directory.parent)
     provider.persistence_available = store.available
     provider.persist_locally = store.available
@@ -325,7 +327,7 @@ def install_poc_connections(app: FastAPI, provider: AgentGeneration):
 
     @app.get("/api/config")
     def config():
-        return connection_config(provider)
+        return connection_config(provider, mask_gateway_url=mask_gateway_url)
 
     @app.post("/api/config")
     async def update_config(request: Request):

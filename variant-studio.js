@@ -425,6 +425,7 @@ function createInitialState(exam) {
 }
 
 function reshuffleWithFreshSeed() {
+  if (st.busyAction) return;
   const exam = getSourceExam();
   if (!exam?.questions?.length) {
     st.errorMessage = 'Đề thi hiện chưa có câu hỏi nào. Hãy thêm ít nhất 1 câu trước khi chia mã đề.';
@@ -442,9 +443,15 @@ function reshuffleWithFreshSeed() {
   renderStudio();
 
   const run = () => {
-    const ok = syncLiveVariants({ freshSeed: true });
-    st.busyAction = '';
-    renderStudio();
+    let ok = false;
+    try {
+      ok = syncLiveVariants({ freshSeed: true });
+    } catch (err) {
+      st.errorMessage = formatTeacherError(err, 'Chưa trộn lại được mã đề. Vui lòng thử lại.');
+    } finally {
+      st.busyAction = '';
+      renderStudio();
+    }
     if (ok && st.result) {
       studioCtx?.toast?.(
         `Đã trộn sang phương án mới (lần #${st.shuffleRound}) cho ${st.result.variants.length} mã đề (${st.result.variants.map(v => v.code).join(', ')}).`
@@ -1104,6 +1111,9 @@ function renderExamPaperPreviewHTML(targetExam, { code = null, mappings = null }
           : renderMarkdownKatexHTML(String(q.explanation));
         solParts.push(`<div><b>Giải thích:</b> ${expHtml}</div>`);
       }
+      if (q.variantOptionNote && String(q.variantOptionNote).trim()) {
+        solParts.push(`<p style="font-size:12px;opacity:.82;margin:4px 0 0"><i>${esc(String(q.variantOptionNote))}</i></p>`);
+      }
       if (Array.isArray(q.solutionSteps) && q.solutionSteps.length) {
         const steps = q.solutionSteps.map(step => `<li>${renderMarkdownKatexHTML(typeof step === 'string' ? step : (step?.text || step?.content || ''))}</li>`).join('');
         solParts.push(`<div><b>Các bước giải:</b><ol style="margin:4px 0 0 18px;padding:0">${steps}</ol></div>`);
@@ -1471,6 +1481,7 @@ function updateLiveAfterCodeInput() {
 }
 
 async function handleExportSingle(format) {
+  if (st.busyAction) return;
   const exam = getSourceExam();
   if (!exam?.questions?.length) return;
   const variants = st.result?.variants || [];
@@ -1507,7 +1518,7 @@ async function handleExportSingle(format) {
 }
 
 async function handleExportZipPack() {
-  if (!st.result) return;
+  if (!st.result || st.busyAction) return;
   st.busyAction = 'export-zip';
   st.errorMessage = '';
   renderStudio();
@@ -1535,7 +1546,7 @@ async function handleExportZipPack() {
 }
 
 async function handleExportAnswerKeyDocx() {
-  if (!st.result) return;
+  if (!st.result || st.busyAction) return;
   st.busyAction = 'export-key-docx';
   st.errorMessage = '';
   renderStudio();

@@ -274,3 +274,23 @@ test('graph legend stacks rational numerator and denominator without foreignObje
  assert.doesNotMatch(svg,/foreignObject/);
  assert.doesNotMatch(svg.slice(svg.indexOf('class="graph-legend"')),/y = \(\(2x/);
 });
+
+test('function-graph Đợt 1-2: (-8)^(2/3), \\sin^{2}(x), |x^2 - 2|x| - 3|, chặn biên 1e16 và cực 3D không NaN', () => {
+  const fRat = compileMathExpr('x^(2/3)', ['x']);
+  assert.ok(Math.abs(fRat({ x: -8 }) - 4) < 1e-6, `(-8)^(2/3) phải bằng +4, nhận ${fRat({ x: -8 })}`);
+  const fCube = compileMathExpr('x^(1/3)', ['x']);
+  assert.ok(Math.abs(fCube({ x: -8 }) - (-2)) < 1e-6, `(-8)^(1/3) phải bằng -2`);
+  const fTrig2 = compileMathExpr('\\sin^{2}(x) + \\cos^{2}(x)', ['x']);
+  assert.ok(Math.abs(fTrig2({ x: 1.23 }) - 1) < 1e-6, '\\sin^{2}(x) + \\cos^{2}(x) phải bằng 1');
+  const fNestedAbs = compileMathExpr('|x^2 - 2|x| - 3|', ['x']);
+  for (const xv of [-3, -1, 0, 1, 2.5]) {
+    const expected = Math.abs(xv * xv - 2 * Math.abs(xv) - 3);
+    assert.ok(Math.abs(fNestedAbs({ x: xv }) - expected) < 1e-6, `|x^2-2|x|-3| tại x=${xv}`);
+  }
+  assert.throws(
+    () => renderFigure(buildGraph2DSpec(['x^2'], { xMin: 1e16, xMax: 1e16 + 10 })),
+    /Miền tọa độ/,
+  );
+  const pole3d = renderFigure(buildGraph3DSpec('1/(x^2 + y^2 - 1)', { xMin: -2, xMax: 2, yMin: -2, yMax: 2, zMin: -5, zMax: 5 }));
+  assert.doesNotMatch(pole3d, /NaN/);
+});

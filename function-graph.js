@@ -145,23 +145,61 @@ export function normalizeLatexExpression(raw) {
     .replace(/¹/g, '^1')
     .replace(/(\d),(\d)/g, '$1.$2');
 
+function replaceAbsBars(expr) {
+  if (!expr.includes('|')) return expr;
+  let out = '';
+  let depth = 0;
+  const prevNonSpace = idx => {
+    for (let k = idx - 1; k >= 0; k--) {
+      if (!/\s/.test(expr[k])) return expr[k];
+    }
+    return '';
+  };
+  const nextNonSpace = idx => {
+    for (let k = idx + 1; k < expr.length; k++) {
+      if (!/\s/.test(expr[k])) return expr[k];
+    }
+    return '';
+  };
+  for (let i = 0; i < expr.length; i++) {
+    if (expr[i] !== '|') {
+      out += expr[i];
+      continue;
+    }
+    const prev = prevNonSpace(i);
+    const next = nextNonSpace(i);
+    const prevIsOp = !prev || /[+\-*/^(,=]/.test(prev);
+    const nextIsClose = !next || /[+\-*/^),=]/.test(next);
+    const openNow = depth === 0 || prevIsOp || (!nextIsClose && /[0-9a-zA-Z(]/.test(next) && /[0-9a-zA-Z)]/.test(prev));
+    if (openNow) {
+      if (prev && /[0-9a-zA-Z)]/.test(prev)) out += '*';
+      out += 'abs(';
+      depth += 1;
+    } else {
+      out += ')';
+      depth -= 1;
+    }
+  }
+  while (depth > 0) {
+    out += ')';
+    depth -= 1;
+  }
+  return out;
+}
+
   s = replaceLatexFracs(s);
   s = replaceLatexSqrt(s);
   s = replaceBracedPowers(s);
 
-  // Convert trig powers like sin^2(x) or sin^2 x -> (sin(x))^2
-  s = s.replace(/\b(sin|cos|tan|cot)\^(\d+)\s*\(([^()]+)\)/g, '($1($3))^$2');
-  s = s.replace(/\b(sin|cos|tan|cot)\^(\d+)\s*([a-zA-Z])\b/g, '($1($3))^$2');
+  // Convert trig powers like sin^2(x), sin^(2)(x), or sin^2 x -> (sin(x))^2
+  s = s.replace(/\b(sin|cos|tan|cot)\^\(?(\d+)\)?\s*\(([^()]+)\)/g, '($1($3))^$2');
+  s = s.replace(/\b(sin|cos|tan|cot)\^\(?(\d+)\)?\s*([a-zA-Z])\b/g, '($1($3))^$2');
 
   // Convert function calls without parens like sin x, cos 2x, ln x -> sin(x), cos(2*x), ln(x)
   s = s.replace(/\b(sin|cos|tan|cot|ln|lg|log|exp|sqrt|abs)\s+([0-9.]*[a-zA-Z](?:\^[0-9]+)?)/g, '$1($2)');
 
-  // Convert simple |expr| -> abs(expr)
-  for (let guard = 0; guard < 12; guard++) {
-    const next = s.replace(/\|([^|]+)\|/g, 'abs($1)');
-    if (next === s) break;
-    s = next;
-  }
+  // Convert simple and nested |expr| -> abs(expr), e.g. |x^2 - 2|x| - 3|
+  s = replaceAbsBars(s);
 
   s = s.replace(/[{}]/g, m => (m === '{' ? '(' : ')'));
   s = s.replace(/[.,;:\s]+$/g, '').trim();
@@ -310,8 +348,12 @@ export function compileMathExpr(expr, vars = ['x']) {
         const e = exp(env);
         if (!Number.isFinite(b) || !Number.isFinite(e)) return NaN;
         if (b < 0 && !Number.isInteger(e)) {
-          if (Math.abs(e * 3 - Math.round(e * 3)) < 1e-9) {
-            return -Math.pow(-b, e);
+          for (const q of [3, 5, 7]) {
+            const p = Math.round(e * q);
+            if (Math.abs(e * q - p) < 1e-9) {
+              const mag = Math.pow(-b, e);
+              return Math.abs(p) % 2 === 1 ? -mag : mag;
+            }
           }
           return NaN;
         }
@@ -1065,18 +1107,21 @@ export function validateGraphSpec(spec) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
     throw Error('Mô tả đồ thị không hợp lệ.');
   }
+  const MAX_COORD = 1e6;
+  const checkRange = (lo, hi, label) => {
+    const a = Number(lo), b = Number(hi);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) throw Error(`Miền tọa độ ${label} phải là số hữu hạn.`);
+    if (Math.abs(a) > MAX_COORD || Math.abs(b) > MAX_COORD) throw Error(`Miền tọa độ ${label} phải nằm trong khoảng [-1.000.000, 1.000.000].`);
+    if (a >= b || !Number.isFinite(b - a) || (b - a) < 1e-6) throw Error(`Cần có cận dưới nhỏ hơn cận trên hợp lệ cho ${label}.`);
+  };
   if (spec.kind === 'graph2d') {
     const vKey = String(spec.variable || 'x').toLowerCase() || 'x';
     const exprs = Array.isArray(spec.expressions) ? spec.expressions.map(e => String(e || '').trim()).filter(Boolean) : [];
     if (!exprs.length || exprs.length > 4) throw Error('Đồ thị 2D cần từ 1 đến 4 biểu thức hàm số.');
     const fns = exprs.map(e => compileMathExpr(e, [vKey]));
     const { xMin, xMax, yMin, yMax } = spec;
-    if (![xMin, xMax, yMin, yMax].every(v => Number.isFinite(Number(v)))) {
-      throw Error('Miền tọa độ xMin, xMax, yMin, yMax phải là số hữu hạn.');
-    }
-    if (Number(xMin) >= Number(xMax) || Number(yMin) >= Number(yMax)) {
-      throw Error('Cần có xMin < xMax và yMin < yMax.');
-    }
+    checkRange(xMin, xMax, 'x');
+    checkRange(yMin, yMax, 'y');
     return { kind: 'graph2d', variable: vKey, exprs, fns };
   }
   if (spec.kind === 'graph3d') {
@@ -1084,12 +1129,9 @@ export function validateGraphSpec(spec) {
     if (!expr) throw Error('Đồ thị 3D cần biểu thức hàm hai biến f(x, y).');
     const fn = compileMathExpr(expr, ['x', 'y']);
     const { xMin, xMax, yMin, yMax, zMin, zMax } = spec;
-    if (![xMin, xMax, yMin, yMax, zMin, zMax].every(v => Number.isFinite(Number(v)))) {
-      throw Error('Miền tọa độ 3D phải là các số hữu hạn.');
-    }
-    if (Number(xMin) >= Number(xMax) || Number(yMin) >= Number(yMax) || Number(zMin) >= Number(zMax)) {
-      throw Error('Cần có xMin < xMax, yMin < yMax và zMin < zMax.');
-    }
+    checkRange(xMin, xMax, 'x');
+    checkRange(yMin, yMax, 'y');
+    checkRange(zMin, zMax, 'z');
     return { kind: 'graph3d', expr, fn };
   }
   if (spec.kind === 'chart') {
@@ -1251,11 +1293,11 @@ export function renderGraph2DSVG(spec) {
 
   if (spec.grid !== false) {
     const gridLines = [];
-    for (let x = Math.ceil(xMin / xStep) * xStep; x <= xMax + xStep * 1e-6; x += xStep) {
+    for (let x = Math.ceil(xMin / xStep) * xStep, guard = 0; x <= xMax + xStep * 1e-6 && guard < 120; x += xStep, guard++) {
       const px = f(sx(x));
       gridLines.push(`<line x1="${px}" y1="${padT}" x2="${px}" y2="${padT + plotH}" stroke="#e2e8f0" stroke-width="0.75"/>`);
     }
-    for (let y = Math.ceil(yMin / yStep) * yStep; y <= yMax + yStep * 1e-6; y += yStep) {
+    for (let y = Math.ceil(yMin / yStep) * yStep, guard = 0; y <= yMax + yStep * 1e-6 && guard < 120; y += yStep, guard++) {
       const py = f(sy(y));
       gridLines.push(`<line x1="${padL}" y1="${py}" x2="${padL + plotW}" y2="${py}" stroke="#e2e8f0" stroke-width="0.75"/>`);
     }
@@ -1354,14 +1396,14 @@ export function renderGraph2DSVG(spec) {
   parts.push(`<text x="${f(axisY + 6)}" y="${padT - 7}" font-family="Times New Roman,serif" font-style="italic" font-size="12.5" fill="#0f172a">${esc(yLabel)}</text>`);
 
   const ticks = [];
-  for (let x = Math.ceil(xMin / xStep) * xStep; x <= xMax + xStep * 1e-6; x += xStep) {
+  for (let x = Math.ceil(xMin / xStep) * xStep, guard = 0; x <= xMax + xStep * 1e-6 && guard < 120; x += xStep, guard++) {
     if (Math.abs(x) < xStep * 1e-6 && xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0) continue;
     const px = f(sx(x));
     const ty = Math.min(padT + plotH + 14, Math.max(padT + 14, axisX + 14));
     ticks.push(`<line x1="${px}" y1="${f(axisX - 3)}" x2="${px}" y2="${f(axisX + 3)}" stroke="#334155" stroke-width="1"/>`);
     ticks.push(`<text x="${px}" y="${f(ty)}" text-anchor="middle" font-family="Times New Roman,serif" font-size="10.5" fill="#334155">${esc(fmtTick(x))}</text>`);
   }
-  for (let y = Math.ceil(yMin / yStep) * yStep; y <= yMax + yStep * 1e-6; y += yStep) {
+  for (let y = Math.ceil(yMin / yStep) * yStep, guard = 0; y <= yMax + yStep * 1e-6 && guard < 120; y += yStep, guard++) {
     if (Math.abs(y) < yStep * 1e-6 && xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0) continue;
     const py = f(sy(y));
     const tx = Math.max(padL - 5, axisY - 6);
@@ -1455,10 +1497,14 @@ function heightColor(t) {
 }
 
 function shadedHeightColor(t, nx, ny, nz) {
-  const [r0, g0, b0] = heightColorRGB(t);
+  const safeT = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0.5;
+  const [r0, g0, b0] = heightColorRGB(safeT);
+  const snx = Number.isFinite(nx) ? nx : 0;
+  const sny = Number.isFinite(ny) ? ny : 0;
+  const snz = Number.isFinite(nz) ? nz : 1;
   // Chiếu sáng Blinn-Phong hai mặt cho bề mặt 3D mềm mịn và có chiều sâu
-  const flip = nz < 0 ? -1 : 1;
-  const cx = nx * flip, cy = ny * flip, cz = nz * flip;
+  const flip = snz < 0 ? -1 : 1;
+  const cx = snx * flip, cy = sny * flip, cz = snz * flip;
   // Đèn chính trên-trái-trước & đèn viền nhẹ
   const dotKey = Math.max(0, cx * -0.44 + cy * -0.36 + cz * 0.82);
   const dotRim = Math.max(0, cx * 0.58 + cy * 0.34 + cz * 0.32);
@@ -1467,7 +1513,7 @@ function shadedHeightColor(t, nx, ny, nz) {
   const spec = Math.pow(Math.max(0, cx * hx + cy * hy + cz * hz), 16);
   const shade = 0.64 + 0.38 * dotKey + 0.10 * dotRim;
   const sheen = 28 * spec;
-  const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+  const clamp = v => (Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v))) : 128);
   return `rgb(${clamp(r0 * shade + sheen)},${clamp(g0 * shade + sheen)},${clamp(b0 * shade + sheen)})`;
 }
 
@@ -1551,10 +1597,10 @@ function renderGraph3DContourSVG(spec, fn) {
 
   const xStep = niceStep(xMax - xMin, 5);
   const yStep = niceStep(yMax - yMin, 5);
-  for (let x = Math.ceil(xMin / xStep) * xStep; x <= xMax + 1e-9; x += xStep) {
+  for (let x = Math.ceil(xMin / xStep) * xStep, guard = 0; x <= xMax + 1e-9 && guard < 120; x += xStep, guard++) {
     parts.push(`<text x="${f(sx(x))}" y="${padT + plotH + 15}" text-anchor="middle" font-family="Times New Roman,serif" font-size="11" fill="#334155">${esc(fmtTick(x))}</text>`);
   }
-  for (let y = Math.ceil(yMin / yStep) * yStep; y <= yMax + 1e-9; y += yStep) {
+  for (let y = Math.ceil(yMin / yStep) * yStep, guard = 0; y <= yMax + 1e-9 && guard < 120; y += yStep, guard++) {
     parts.push(`<text x="${padL - 6}" y="${f(sy(y) + 3.5)}" text-anchor="end" font-family="Times New Roman,serif" font-size="11" fill="#334155">${esc(fmtTick(y))}</text>`);
   }
   parts.push(`<text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" font-family="Times New Roman,serif" font-style="italic" font-size="13" fill="#0f172a">x</text>`);
@@ -1794,8 +1840,12 @@ export function renderGraph3DSVG(spec, opts = {}) {
       let nx = uy * vz - uz * vy;
       let ny = uz * vx - ux * vz;
       let nz = ux * vy - uy * vx;
-      const nlen = Math.hypot(nx, ny, nz) || 1;
-      nx /= nlen; ny /= nlen; nz /= nlen;
+      const nlen = Math.hypot(nx, ny, nz);
+      if (Number.isFinite(nlen) && nlen > 1e-12) {
+        nx /= nlen; ny /= nlen; nz /= nlen;
+      } else {
+        nx = 0; ny = 0; nz = 1;
+      }
 
       const fill = shadedHeightColor(avgT, nx, ny, nz);
       const fullInside = poly.length === 4
@@ -1899,7 +1949,7 @@ export function renderChartSVG(spec) {
   const zeroY = sy(0);
 
   const parts = [`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`];
-  for (let y = yLo; y <= yHi + yStep * 1e-6; y += yStep) {
+  for (let y = yLo, guard = 0; y <= yHi + yStep * 1e-6 && guard < 120; y += yStep, guard++) {
     const py = f(sy(y));
     parts.push(`<line x1="${padL}" y1="${py}" x2="${padL + plotW}" y2="${py}" stroke="#e2e8f0" stroke-width="0.8"/>`);
     parts.push(`<text x="${padL - 7}" y="${f(py + 3.5)}" text-anchor="end" font-family="Times New Roman,serif" font-size="11" fill="#334155">${esc(fmtTick(y))}</text>`);

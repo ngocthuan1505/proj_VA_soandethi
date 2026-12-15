@@ -675,7 +675,28 @@ def format_option_verdict_text(idx: int, verdict: Any, *, q_type: str = "mcq") -
 
 
 def field_inputs(exam, teacher):
-    yield from ((exam.get(k, ""), None, None) for k in ("title", "school", "instructions"))
+    header_keys = (
+        "title",
+        "school",
+        "instructions",
+        "subject",
+        "grade",
+        "department",
+        "teacherTeam",
+        "teacher_team",
+        "examPeriod",
+        "exam_period",
+        "academicYear",
+        "academic_year",
+        "officialLabel",
+        "official_label",
+    )
+    yield from ((str(exam.get(k) or ""), None, None) for k in header_keys if exam.get(k))
+    layout = exam.get("layout")
+    if isinstance(layout, dict):
+        for lk in ("officialLabel", "official_label", "headerText", "footerText"):
+            if layout.get(lk):
+                yield str(layout.get(lk)), None, None
     yield exam.get("quote", {}).get("text", ""), None, None
     if any(uses_table(q) for q in exam["questions"]):
         table_title, chart_caption, col_headers = resolve_linked_data_labels(exam)
@@ -1701,17 +1722,23 @@ class WordWriter:
             fmt.left_indent = fmt.right_indent = Mm(self.content_width_mm * 0.10)
         fmt.keep_with_next = True
         fmt.keep_together = True
-        run = p.add_run(str(text))
-        run.font.name = self.font_name
-        run.font.size = Pt(
+        font_pt = (
             self.header_title_size
             if title
             else self.header_role_size
             if role
             else self.header_meta_size
         )
-        run.bold = title or bold
-        run.italic = False
+        math_assets = self.assets.get("math") if isinstance(self.assets, dict) else None
+        for is_math, value in math_parts(str(text)):
+            if is_math and isinstance(math_assets, dict) and value in math_assets:
+                p._p.append(parse_xml(ET.tostring(omml(math_assets[value]))))
+                continue
+            run = p.add_run(value)
+            run.font.name = self.font_name
+            run.font.size = Pt(font_pt)
+            run.bold = title or bold
+            run.italic = False
         return p
 
     def _write_official_header(self, e: dict[str, Any]) -> None:

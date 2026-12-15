@@ -669,3 +669,110 @@ def test_pdf_export_does_not_leave_page1_blank_before_essay_questions(tmp_path: 
         assert "Bài 1" in page1_text, f"Trang 1 không được trống trước Bài 1:\n{page1_text}"
         assert "Bài 2" in page1_text
         assert "Mã đề 101" in page1_text
+
+
+def test_wave1_to_wave3_multi_tf_csv_zip_slug_and_per_part(tmp_path: Path) -> None:
+    """Xác minh vá Đợt 1-2: multi-select, truefalse 3 ý, CSV 200, ZIP không trùng slug, per_part."""
+    from mach_backend.ai_questions import saved_answer, saved_answer_label
+    from mach_backend.exam_shuffle import _safe_code_slug
+
+    # 1. saved_answer & saved_answer_label hỗ trợ multi-select và truefalse 3 ý
+    q_multi = {
+        "id": "m1",
+        "type": "mcq",
+        "multiSelect": True,
+        "options": ["1", "2", "3", "4"],
+        "answers": [0, 2],
+        "answer": 0,
+        "answerKnown": True,
+    }
+    assert saved_answer(q_multi) == (0, 2)
+    assert saved_answer_label(q_multi) == "A, C"
+
+    q_tf3 = {
+        "id": "tf3",
+        "type": "truefalse",
+        "options": ["Ý 1", "Ý 2", "Ý 3"],
+        "truthValues": [True, False, True],
+        "answer": "ĐSĐ",
+        "answerKnown": True,
+    }
+    assert saved_answer(q_tf3) == (True, False, True)
+
+    # 2. _safe_code_slug giữ đúng Đ/đ và ZIP chống trùng slug + CSV trả 200
+    assert _safe_code_slug("Đề 1") == "De_1"
+    exam = {
+        "id": "wave123",
+        "title": "Kiểm tra $y=x^2$",
+        "subject": "Toán",
+        "grade": "12",
+        "layout": {"partNumbering": "per_part"},
+        "questions": [
+            q_multi,
+            q_tf3,
+            {
+                "id": "s1",
+                "type": "mcq",
+                "stem": "Chất nào sau đây cần cho thị giác?",
+                "options": ["Vitamin A và C", "Tinh bột", "Xenlulozơ", "Chất béo"],
+                "answer": 0,
+                "answerKnown": True,
+            },
+            {
+                "id": "s2",
+                "type": "mcq",
+                "stem": "Khẳng định đúng:",
+                "options": ["Ý 1", "Ý 2", "Ý 3", "Cả (A) và (B) đều đúng"],
+                "answer": 3,
+                "answerKnown": True,
+            },
+        ],
+    }
+    assert detect_position_dependent_options(exam["questions"][2])[0] is False
+    assert detect_position_dependent_options(exam["questions"][3])[0] is True
+
+    res = shuffle_exam_variants(
+        exam, {"codes": ["Đề 1", "De 1"], "shuffleOptions": True, "seed": "slug-check"}
+    )
+    assert res["answerKeyMatrix"]["perPart"] is True
+    assert res["answerKeyMatrix"]["rows"][1]["displayLabel"].startswith("P.II")
+
+    # Chuỗi answer Đ/S luôn khớp truthValues sau trộn
+    for v in res["variants"]:
+        v_tf = next(q for q in v["exam"]["questions"] if q["id"] == "tf3")
+        expected_str = "".join("Đ" if x else "S" for x in v_tf["truthValues"])
+        assert v_tf["answer"] == expected_str
+
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    pack = client.post(
+        "/api/variants/export-pack",
+        json={
+            "exam": exam,
+            "variants": res["variants"],
+            "format": "html",
+            "includeTeacherCopies": True,
+            "includeAnswerKey": True,
+            "allowDraft": True,
+        },
+        headers={"Origin": "http://testserver"},
+    )
+    assert pack.status_code == 200
+    z_dl = client.get(pack.json()["url"])
+    assert z_dl.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(z_dl.content)) as zf:
+        names = zf.namelist()
+        assert len(names) == len(set(names)), f"ZIP bị trùng tên file: {names}"
+        assert "HOC_SINH/Ma_De_1.html" in names
+        assert "HOC_SINH/Ma_De_1_2.html" in names
+
+    # CSV answer key download phải trả 200 (không còn 404)
+    csv_res = client.post(
+        "/api/variants/export-answer-key",
+        json={"exam": exam, "variants": res["variants"], "format": "csv"},
+        headers={"Origin": "http://testserver"},
+    )
+    assert csv_res.status_code == 200
+    csv_dl = client.get(csv_res.json()["url"])
+    assert csv_dl.status_code == 200
+    assert "P.II" in csv_dl.content.decode("utf-8-sig")

@@ -521,12 +521,12 @@ const OPTION_COMPOSITE_PATTERNS = [
     label: 'Phương án gộp (VD: "Cả hai phương án…")',
   },
   {
-    re: /(?:cả\s+)?\b[A-F]\b\s*(?:và|&|,|hay|hoặc)\s*\b[A-F]\b(?:\s*(?:và|&|,)\s*\b[A-F]\b)?(?:\s*(?:đều|cùng|là|đúng|sai|trên))?/u,
+    re: /(?:(?:cả|đáp\s+án|phương\s+án|ý|chọn)\s+\(?[A-Fa-f]\)?\s*(?:và|&|,|hay|hoặc)\s*\(?[A-Fa-f]\)?(?:\s*(?:và|&|,)\s*\(?[A-Fa-f]\)?)?|(?:^|\s)\(?[A-F]\)?\s*(?:và|&|,|hay|hoặc)\s*\(?[A-F]\)?(?:\s*(?:và|&|,)\s*\(?[A-F]\)?)?\s*(?:đều|cùng|là|đúng|sai|trên))/iu,
     label: 'Phương án tham chiếu chữ cái (VD: "Cả A và B…")',
   },
   {
-    re: /(?:tất\s+cả|mọi)\s+(?:các\s+)?(?:đáp\s+án|phương\s+án|lựa\s+chọn|ý|câu|nhận\s+định)?\s*(?:trên|sau|dưới|đều\s+(?:đúng|sai)|là\s+(?:đúng|sai))/iu,
-    label: 'Phương án "Tất cả đều đúng/sai"',
+    re: /(?:tất\s+cả|mọi)\s+(?:các\s+)?(?:đáp\s+án|phương\s+án|lựa\s+chọn|ý|câu|nhận\s+định)?\s*(?:trên|sau|dưới|(?:đều|là)?\s*(?:đúng|sai))|(?:đáp\s+án|phương\s+án|ý\s+kiến)\s+khác\b/iu,
+    label: 'Phương án "Tất cả đều đúng/sai" hoặc "Đáp án khác"',
   },
   {
     re: /(?:không\s+có|không\s+phải)\s+(?:đáp\s+án|phương\s+án|lựa\s+chọn|ý|câu)\s*(?:nào)?\s*(?:trên|dưới|đúng|phù\s+hợp)/iu,
@@ -766,7 +766,28 @@ function updateRangeInRichDoc(doc, startNum, endNum, depth = 0) {
   return changed ? { ...doc, content: nextContent } : doc;
 }
 
-function updateMovedPassageRanges(reordered, rawPassages) {
+function computePerPartDisplayNumbers(questions, layout) {
+  const perPart = layout?.partNumbering === 'per_part';
+  if (!perPart) return questions.map((_, idx) => idx + 1);
+  const nums = [];
+  let prevKey = null;
+  let inPart = 0;
+  for (const q of questions) {
+    const cat = resolveQuestionCategory(q);
+    const grp = String(q?.choiceGroup || '').trim().toLocaleLowerCase('vi-VN');
+    const key = `${grp}\0${cat}`;
+    if (key !== prevKey) {
+      prevKey = key;
+      inPart = 0;
+    }
+    inPart += 1;
+    nums.push(inPart);
+  }
+  return nums;
+}
+
+function updateMovedPassageRanges(reordered, rawPassages, layout = null) {
+  const displayNums = computePerPartDisplayNumbers(reordered, layout);
   const blockMap = new Map();
   reordered.forEach((q, idx) => {
     const key = blockIdentityKey(q);
@@ -777,8 +798,8 @@ function updateMovedPassageRanges(reordered, rawPassages) {
 
   for (const indices of blockMap.values()) {
     if (!indices.length) continue;
-    const startNum = indices[0] + 1;
-    const endNum = indices[indices.length - 1] + 1;
+    const startNum = displayNums[indices[0]];
+    const endNum = displayNums[indices[indices.length - 1]];
     for (const qIdx of indices) {
       const q = reordered[qIdx];
       for (const field of ['passageTitle', 'passageText', 'passageLead', 'lead', 'groupLead', 'groupTitle']) {
@@ -799,7 +820,7 @@ function updateMovedPassageRanges(reordered, rawPassages) {
       const pid = q?.passageId == null ? '' : String(q.passageId).trim();
       if (pid && pidCandidates.includes(pid)) matched.push(idx);
     });
-    return matched.length ? [matched[0] + 1, matched[matched.length - 1] + 1] : null;
+    return matched.length ? [displayNums[matched[0]], displayNums[matched[matched.length - 1]]] : null;
   };
   const fields = ['title', 'text', 'lead', 'description', 'passageTitle', 'passageText', 'passageLead', 'groupTitle', 'groupLead'];
 
@@ -1179,6 +1200,8 @@ export function shuffleQuestionOptions(question, rng, opts = {}) {
     }
     if (Array.isArray(question.answer) && question.answer.length) {
       qCopy.answer = order.map(oldIdx => (oldIdx < question.answer.length ? question.answer[oldIdx] : null));
+    } else if (typeof question.answer === 'string' && question.answer.trim() && Array.isArray(qCopy.truthValues)) {
+      qCopy.answer = qCopy.truthValues.map(v => (v === true ? 'Đ' : v === false ? 'S' : '?')).join('');
     }
   } else {
     // MCQ: support both single-select and multi-select answer storage formats
@@ -1219,6 +1242,12 @@ export function shuffleQuestionOptions(question, rng, opts = {}) {
     optionMapping[labelSet[oldIdx]] = labelSet[newIdx];
   });
   const optionsShuffled = order.some((oldIdx, newIdx) => oldIdx !== newIdx);
+  if (optionsShuffled) {
+    const pairs = order.map((oldIdx, newIdx) => `${labelSet[newIdx]} ← ${labelSet[oldIdx]} gốc`).join(', ');
+    qCopy.variantOptionNote = `Thứ tự phương án trong mã đề này đã đảo so với đề gốc (${pairs}).`;
+  } else {
+    delete qCopy.variantOptionNote;
+  }
   const variantAnswer = formatQuestionAnswer(qCopy);
 
   return {
@@ -1366,7 +1395,7 @@ function buildSingleVariant(sourceExam, code, rng, options) {
     });
   }
 
-  const updatedPassages = updateMovedPassageRanges(nextQuestions, clonedExam.passages);
+  const updatedPassages = updateMovedPassageRanges(nextQuestions, clonedExam.passages, clonedExam.layout);
   clonedExam.questions = nextQuestions;
   if (updatedPassages !== undefined) clonedExam.passages = updatedPassages;
   clonedExam.variantCode = code;

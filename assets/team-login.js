@@ -101,6 +101,9 @@ if(requestedMode==='register')mode='register';
    const guestLink=document.getElementById('guest-continue-link');
    if(guestLink)guestLink.hidden=false;
    select(mode);
+  }else if(info&&info.openRegistration===false){
+   document.querySelectorAll('#aside-back-link, .mobile-back').forEach(el=>{el.hidden=true;});
+   document.querySelectorAll('.aside-brand, .auth-card .brand').forEach(el=>el.removeAttribute('href'));
   }
  }catch{}
 })();
@@ -218,13 +221,15 @@ form.addEventListener('submit',async event=>{
   const bodyObj={...Object.fromEntries(new FormData(form)),email:value.toLowerCase()};
   if(openRegistration)delete bodyObj.inviteCode;
   const response=await fetch('/api/account/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(bodyObj)});
-  const result=await response.json();
-  if(!response.ok)throw Error(result.error||result.detail||'Chưa đăng nhập được, vui lòng kiểm tra lại thông tin');
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(result.error||(typeof result.detail==='string'?result.detail:'')||'Chưa đăng nhập được, vui lòng kiểm tra lại thông tin');
   form.reset();
   const copy=new URLSearchParams(location.search).get('copy');
   location.replace(copy&&/^[A-Za-z0-9_-]{43}$/.test(copy)?'/?copy='+encodeURIComponent(copy):'/#home');
  }catch(error){
-  feedback.textContent=error.message||'Không kết nối được máy chủ, vui lòng thử lại sau';
+  const raw=String(error?.message||'').trim();
+  const friendly=!raw||/failed to fetch|networkerror|unexpected token|json/i.test(raw)?'Không kết nối được máy chủ, vui lòng thử lại sau':raw;
+  feedback.textContent=friendly;
  }finally{
   submit.disabled=false;submit.textContent=prevLabel;
   form.removeAttribute('aria-busy');

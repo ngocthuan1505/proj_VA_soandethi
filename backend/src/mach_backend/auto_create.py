@@ -68,6 +68,7 @@ from mach_backend.ai_safety import (
 from mach_backend.ai_sources import is_teacher_owned_source
 from mach_backend.check_arithmetic import check_substitution
 from mach_backend.deepseek_model import DeepSeekModel, deepseek_routes
+from mach_backend.errors import sanitize_teacher_error_message
 from mach_backend.exam_planning import (
     PlanRequest,
     deterministic_exam_blueprint,
@@ -3424,11 +3425,15 @@ def register_auto_create_routes(
                         {"code": err.code, "error": str(redact_secrets(str(err)))},
                     )
                 except Exception as exc:
+                    safe_msg = sanitize_teacher_error_message(
+                        "auto_create_failed",
+                        str(redact_secrets(str(exc))),
+                    )
                     yield _sse_frame(
                         "error",
                         {
                             "code": "auto_create_failed",
-                            "error": str(redact_secrets(f"Lỗi tự động soạn đề: {exc}"))[:300],
+                            "error": safe_msg[:300],
                         },
                     )
                 finally:
