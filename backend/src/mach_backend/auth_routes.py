@@ -65,6 +65,12 @@ class RoleUpdatePayload(BaseModel):
     role: str = Field(min_length=3, max_length=10)
 
 
+class UserStatusUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    isActive: bool
+    reason: str = Field(default="", max_length=300)
+
+
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client and request.client.host else "unknown"
 
@@ -297,9 +303,23 @@ def install_auth_rbac_routes(
     # ---------- Khu vực quản trị ADMIN (Người dùng, Duyệt DEV, Audit Log) ----------
 
     @app.get("/api/admin/users")
-    def admin_list_users(request: Request):
+    def admin_list_users(
+        request: Request,
+        q: str = "",
+        role: str = "",
+        status: str = "",
+        page: int = 1,
+        pageSize: int = 10,
+    ):
         current, _ = require_role(request, {"ADMIN"})
-        return {"users": store.list_users_for_admin(current)}
+        return store.list_users_for_admin_paginated(
+            current, q=q, role=role, status=status, page=page, page_size=pageSize
+        )
+
+    @app.get("/api/admin/users/{user_id}")
+    def admin_get_user_detail(user_id: str, request: Request):
+        current, _ = require_role(request, {"ADMIN"})
+        return store.get_user_detail_for_admin(current, user_id)
 
     @app.patch("/api/admin/users/{user_id}/role")
     def admin_update_user_role(user_id: str, body: RoleUpdatePayload, request: Request):
@@ -307,6 +327,31 @@ def install_auth_rbac_routes(
         require_csrf(request, csrf_hash)
         updated = store.update_user_role(current, user_id, body.role, _client_ip(request))
         return {"user": updated}
+
+    @app.patch("/api/admin/users/{user_id}/status")
+    def admin_update_user_status(user_id: str, body: UserStatusUpdatePayload, request: Request):
+        current, csrf_hash = require_role(request, {"ADMIN"})
+        require_csrf(request, csrf_hash)
+        updated = store.set_user_status(
+            current,
+            user_id,
+            is_active=body.isActive,
+            reason=body.reason,
+            ip_address=_client_ip(request),
+        )
+        return {"user": updated}
+
+    @app.post("/api/admin/users/{user_id}/revoke-sessions")
+    def admin_revoke_user_sessions(user_id: str, request: Request):
+        current, csrf_hash = require_role(request, {"ADMIN"})
+        require_csrf(request, csrf_hash)
+        return store.revoke_user_sessions(current, user_id, ip_address=_client_ip(request))
+
+    @app.post("/api/admin/users/{user_id}/reset-password")
+    def admin_reset_user_password(user_id: str, request: Request):
+        current, csrf_hash = require_role(request, {"ADMIN"})
+        require_csrf(request, csrf_hash)
+        return store.reset_user_password_by_admin(current, user_id, ip_address=_client_ip(request))
 
     @app.get("/api/admin/access-requests")
     def admin_list_access_requests(request: Request, status: str | None = None):

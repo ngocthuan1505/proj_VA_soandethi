@@ -11,6 +11,7 @@ const ACTION_LABELS = {
   ADMIN_SEEDED: 'Khởi tạo quản trị viên hệ thống',
   PASSWORD_AUTO_REHASHED: 'Nâng cấp bảo mật mật khẩu',
   PASSWORD_CHANGED: 'Đổi mật khẩu',
+  LOGIN_FAILED_ALERT: 'Cảnh báo nhập sai mật khẩu nhiều lần',
   DEV_REQUEST_ACCESS: 'DEV gửi yêu cầu xem',
   ADMIN_APPROVE_ACCESS: 'ADMIN duyệt yêu cầu DEV',
   ADMIN_REJECT_ACCESS: 'ADMIN từ chối yêu cầu DEV',
@@ -18,13 +19,23 @@ const ACTION_LABELS = {
   DEV_VIEW_USERS: 'DEV xem danh sách tài khoản',
   DEV_VIEW_USERS_DENIED: 'DEV bị chặn xem (chưa có quyền hiệu lực)',
   ADMIN_CHANGE_ROLE: 'ADMIN thay đổi vai trò',
+  ADMIN_DISABLE_USER: 'ADMIN khóa tài khoản',
+  ADMIN_ENABLE_USER: 'ADMIN mở khóa tài khoản',
+  ADMIN_REVOKE_SESSIONS: 'ADMIN thu hồi mọi phiên đăng nhập',
+  ADMIN_RESET_PASSWORD: 'ADMIN cấp mật khẩu tạm',
 };
 
 function formatAuditMetadata(log) {
   const meta = log?.metadata && typeof log.metadata === 'object' ? log.metadata : {};
   const parts = [];
+  if (meta.targetEmail) parts.push(`Tài khoản: ${meta.targetEmail}`);
   if (meta.oldRole && meta.newRole) parts.push(`Vai trò: ${meta.oldRole} → ${meta.newRole}`);
+  else if (meta.fromRole && meta.toRole) parts.push(`Vai trò: ${meta.fromRole} → ${meta.toRole}`);
   else if (meta.role) parts.push(`Vai trò: ${meta.role}`);
+  if (typeof meta.failedCount === 'number') parts.push(`Sai liên tiếp: ${meta.failedCount} lần`);
+  if (typeof meta.revokedSessions === 'number' && meta.revokedSessions > 0) {
+    parts.push(`Thu hồi ${meta.revokedSessions} phiên`);
+  }
   if (meta.durationHours) parts.push(`Thời hạn: ${meta.durationHours} giờ`);
   if (meta.expiresAt) parts.push(`Hết hạn: ${formatEpoch(meta.expiresAt)}`);
   if (typeof meta.resultCount === 'number') parts.push(`Đã xem ${meta.resultCount} tài khoản`);
@@ -33,6 +44,19 @@ function formatAuditMetadata(log) {
   else if (meta.reason === 'no_active_grant') parts.push('Chưa có quyền xem đang hiệu lực');
   if (meta.email) parts.push(`Email: ${meta.email}`);
   return parts.length ? parts.join(' · ') : '—';
+}
+
+function userHealthBadgeHTML(u) {
+  if (u?.isActive === false) {
+    const tip = u.disabledReason ? ` title="Lý do khóa: ${esc(u.disabledReason)}"` : '';
+    return `<span class="auth-status-pill" data-status="DISABLED"${tip}>Đã khóa</span>`;
+  }
+  if (u?.riskLevel === 'warning' || Number(u?.failedLoginCount || 0) >= 3) {
+    const fails = Number(u?.failedLoginCount || 0);
+    const label = fails >= 3 ? `Cảnh báo · ${fails} lần sai MK` : `Cảnh báo · ${u.activeSessions} phiên`;
+    return `<span class="auth-status-pill" data-status="WARNING">${esc(label)}</span>`;
+  }
+  return '<span class="auth-status-pill" data-status="ACTIVE">Hoạt động</span>';
 }
 
 const STATUS_LABELS = {
@@ -358,11 +382,11 @@ function openAccountConsoleModal(ctx, { accountInfo, onAuthChange } = {}) {
                    <button type="button" class="auth-btn auth-btn--primary" id="dev-load-directory">Tải danh sách tài khoản (Chỉ đọc)</button>
                  </div>
                  <div id="dev-directory-container"></div>`
-              : `<p class="auth-modal-lead">Mặc định tài khoản <b>DEV</b> không có quyền xem danh sách tài khoản người dùng. Hãy gửi yêu cầu kèm lý do cụ thể để <b>ADMIN</b> xem xét phê duyệt.</p>
+              : `<p class="auth-modal-lead">Tài khoản <b>DEV</b> hỗ trợ xử lý sự cố kỹ thuật nhưng mặc định <b>không được xem</b> dữ liệu tài khoản người dùng (nguyên tắc quyền tối thiểu). Hãy gửi yêu cầu kèm lý do cụ thể để <b>ADMIN</b> cấp quyền chỉ đọc có thời hạn.</p>
                  <form id="dev-request-form" class="auth-form">
                    <div class="auth-field">
                      <label for="dev-reason">Lý do cần xem dữ liệu tài khoản</label>
-                     <textarea id="dev-reason" name="reason" rows="3" minlength="10" maxlength="500" required placeholder="Ví dụ: Kiểm tra lỗi đồng bộ vai trò giáo viên cho bản phát hành tuần này (tối thiểu 10 ký tự)…"></textarea>
+                     <textarea id="dev-reason" name="reason" rows="3" minlength="10" maxlength="500" required placeholder="Ví dụ: Đối chiếu lỗi giáo viên bị khóa tài khoản hoặc đồng bộ hồ sơ trường học (tối thiểu 10 ký tự)…"></textarea>
                    </div>
                    <p id="dev-req-feedback" class="auth-feedback" role="alert" aria-live="polite"></p>
                    <div class="auth-actions-row">
@@ -420,22 +444,38 @@ function openAccountConsoleModal(ctx, { accountInfo, onAuthChange } = {}) {
         btn.textContent = 'Đang tải…';
         try {
           const dir = await authApi('/api/directory/users');
-          const rows = dir.users || [];
-          box.innerHTML = `<p class="auth-hint">Chế độ chỉ đọc — chỉ hiển thị thông tin hồ sơ cơ bản. Lượt truy cập đã được hệ thống ghi nhận.</p>
+          const allRows = dir.users || [];
+          const renderDevRows = filterText => {
+            const q = String(filterText || '').trim().toLowerCase();
+            const rows = q
+              ? allRows.filter(u => `${u.name} ${u.email} ${u.school || ''} ${u.subject || ''}`.toLowerCase().includes(q))
+              : allRows;
+            const tbody = box.querySelector('#dev-dir-tbody');
+            if (!tbody) return;
+            tbody.innerHTML = rows.length
+              ? rows
+                  .map(
+                    u => `<tr>
+                      <td><b>${esc(u.name)}</b><div class="auth-user-email">${esc(u.email)}</div></td>
+                      <td><span class="auth-role-badge" data-role="${esc(formatRoleLabel(u.rbacRole || u.role))}">${esc(formatRoleLabel(u.rbacRole || u.role))}</span></td>
+                      <td>${userHealthBadgeHTML(u)}<div class="auth-user-email">${u.activeSessions || 0} phiên · ${u.failedLoginCount || 0} sai MK</div></td>
+                      <td>${esc(u.school || '—')}${u.subject ? `<div class="auth-user-email">${esc(u.subject)}</div>` : ''}</td>
+                      <td>${esc(formatEpoch(u.lastLoginAt))}</td>
+                    </tr>`
+                  )
+                  .join('')
+              : '<tr><td colspan="5"><span class="auth-hint">Không có tài khoản nào khớp từ khóa.</span></td></tr>';
+          };
+          box.innerHTML = `<div class="auth-toolbar">
+              <p class="auth-hint">Chế độ <b>Chỉ đọc</b> để chẩn đoán lỗi (ẩn mật khẩu/token, không có quyền sửa/khóa). Lượt truy cập đã ghi Audit Log.</p>
+              <input type="search" id="dev-dir-search" class="auth-search-input" placeholder="Lọc nhanh theo tên, email, trường…" aria-label="Lọc danh sách tài khoản">
+            </div>
             <div class="auth-table-wrap"><table class="auth-table">
-              <thead><tr><th>Họ tên</th><th>Email</th><th>Vai trò</th><th>Đơn vị</th><th>Bộ môn</th></tr></thead>
-              <tbody>${rows
-                .map(
-                  u => `<tr>
-                    <td>${esc(u.name)}</td>
-                    <td>${esc(u.email)}</td>
-                    <td><span class="auth-role-badge" data-role="${esc(formatRoleLabel(u.rbacRole || u.role))}">${esc(formatRoleLabel(u.rbacRole || u.role))}</span></td>
-                    <td>${esc(u.school || '—')}</td>
-                    <td>${esc(u.subject || '—')}</td>
-                  </tr>`
-                )
-                .join('')}</tbody>
+              <thead><tr><th>Tài khoản</th><th>Vai trò</th><th>Tình trạng kỹ thuật</th><th>Đơn vị / Bộ môn</th><th>Đăng nhập gần nhất</th></tr></thead>
+              <tbody id="dev-dir-tbody"></tbody>
             </table></div>`;
+          renderDevRows('');
+          box.querySelector('#dev-dir-search')?.addEventListener('input', e => renderDevRows(e.target.value));
         } catch (err) {
           box.innerHTML = `<p class="auth-feedback" data-kind="error">${esc(err.message)}</p>`;
         } finally {
@@ -448,44 +488,390 @@ function openAccountConsoleModal(ctx, { accountInfo, onAuthChange } = {}) {
     }
   };
 
+  const adminState = {
+    q: '',
+    role: '',
+    status: '',
+    page: 1,
+    pageSize: 10,
+    selectedUserId: '',
+    tempPasswordNotice: null,
+  };
+
+  const renderUserDetailPanel = async (host, targetUserId, fb) => {
+    if (!host) return;
+    if (!targetUserId) {
+      host.innerHTML = '';
+      return;
+    }
+    host.innerHTML = '<div class="auth-detail-panel"><p class="auth-modal-lead">Đang tải chi tiết tài khoản…</p></div>';
+    try {
+      const detail = await authApi(`/api/admin/users/${encodeURIComponent(targetUserId)}`);
+      const u = detail.user;
+      const logs = detail.recentLogs || [];
+      const isSelf = u.id === currentUser.id;
+      const role = formatRoleLabel(u.rbacRole || u.role);
+      const tempNotice =
+        adminState.tempPasswordNotice && adminState.tempPasswordNotice.userId === u.id
+          ? `<div class="auth-temp-pw-box" role="status">
+              <div>
+                <b>Mật khẩu tạm cấp 1 lần cho ${esc(u.email)}:</b>
+                <code id="admin-temp-pw-code">${esc(adminState.tempPasswordNotice.password)}</code>
+                <div class="auth-hint">Gửi cho giáo viên đăng nhập và yêu cầu đổi mật khẩu ngay. Toàn bộ phiên cũ (${adminState.tempPasswordNotice.revokedSessions}) đã bị thu hồi.</div>
+              </div>
+              <button type="button" class="auth-btn" id="admin-copy-temp-pw">Sao chép</button>
+            </div>`
+          : '';
+
+      host.innerHTML = `
+        <div class="auth-detail-panel" data-detail-user="${esc(u.id)}">
+          <div class="auth-card-head">
+            <div>
+              <h4 class="auth-card-title">Hồ sơ giám sát: ${esc(u.name)} ${isSelf ? '<span class="auth-self-tag">Tài khoản của bạn</span>' : ''}</h4>
+              <div class="auth-user-email">${esc(u.email)} · ${esc(role)} · ${u.isActive ? 'Đang hoạt động' : 'Đang bị khóa'}</div>
+            </div>
+            <button type="button" class="auth-btn" id="admin-close-detail">Đóng chi tiết</button>
+          </div>
+          ${tempNotice}
+          <div class="auth-detail-grid">
+            <div class="auth-detail-item"><span>Đơn vị / Trường</span><b>${esc(u.school || 'Chưa cập nhật')}</b></div>
+            <div class="auth-detail-item"><span>Bộ môn</span><b>${esc(u.subject || 'Chưa cập nhật')}</b></div>
+            <div class="auth-detail-item"><span>Đăng nhập gần nhất</span><b>${esc(formatEpoch(u.lastLoginAt))}${u.lastLoginIp ? ` (${esc(u.lastLoginIp)})` : ''}</b></div>
+            <div class="auth-detail-item"><span>Phiên đang mở</span><b>${Number(u.activeSessions || 0)} thiết bị</b></div>
+            <div class="auth-detail-item"><span>Nhập sai mật khẩu liên tiếp</span><b>${Number(u.failedLoginCount || 0)} lần${u.lastFailedLoginAt ? ` · ${esc(formatEpoch(u.lastFailedLoginAt))}` : ''}</b></div>
+            <div class="auth-detail-item"><span>Ngày tạo tài khoản</span><b>${esc(formatEpoch(u.createdAt))}</b></div>
+          </div>
+          ${
+            !u.isActive
+              ? `<p class="auth-feedback" data-kind="error"><b>Tài khoản đang bị khóa</b> (${esc(formatEpoch(u.disabledAt))}) — Lý do: ${esc(u.disabledReason || 'Không ghi rõ')}</p>`
+              : Number(u.failedLoginCount || 0) >= 3
+                ? `<p class="auth-feedback" data-kind="info">Phát hiện <b>${Number(u.failedLoginCount)} lần nhập sai mật khẩu liên tiếp</b>. Bạn có thể kiểm tra nhật ký bên dưới để quyết định cấp mật khẩu tạm hoặc tạm khóa tài khoản.</p>`
+                : ''
+          }
+          ${
+            isSelf
+              ? '<p class="auth-hint">Để chống mất quyền quản trị, hệ thống khóa các thao tác tự đổi vai trò, tự khóa hoặc đặt lại mật khẩu trên chính tài khoản của bạn. Hãy dùng tab <b>Hồ sơ cá nhân</b> để đổi mật khẩu.</p>'
+              : `<div class="auth-governance-actions">
+                  ${
+                    u.isActive
+                      ? `<div class="auth-lock-row">
+                          <input type="text" id="admin-lock-reason" class="auth-search-input" maxlength="300" placeholder="Nhập lý do khóa (VD: Giáo viên báo nghi lộ mật khẩu / chuyển công tác)…">
+                          <button type="button" class="auth-btn auth-btn--danger" id="admin-lock-btn">Khóa tài khoản</button>
+                        </div>`
+                      : `<div class="auth-actions-row">
+                          <button type="button" class="auth-btn auth-btn--primary" id="admin-unlock-btn">Mở khóa tài khoản</button>
+                        </div>`
+                  }
+                  <div class="auth-actions-row">
+                    <button type="button" class="auth-btn" id="admin-revoke-sessions-btn">Buộc đăng xuất mọi thiết bị (${Number(u.activeSessions || 0)})</button>
+                    <button type="button" class="auth-btn" id="admin-reset-pw-btn">Cấp mật khẩu tạm 1 lần</button>
+                  </div>
+                </div>`
+          }
+          <div>
+            <h5 class="auth-subhead">Hoạt động kiểm toán gần nhất của tài khoản này (${logs.length})</h5>
+            ${
+              logs.length
+                ? `<div class="auth-table-wrap"><table class="auth-table">
+                    <thead><tr><th>Thời gian</th><th>Hành động</th><th>Thực hiện bởi</th><th>Chi tiết</th></tr></thead>
+                    <tbody>${logs
+                      .map(
+                        lg => `<tr>
+                          <td>${esc(formatEpoch(lg.createdAt))}</td>
+                          <td><b>${esc(ACTION_LABELS[lg.action] || lg.action)}</b></td>
+                          <td>${esc(lg.actorEmail || lg.actorRole || 'Hệ thống')}</td>
+                          <td><small>${esc(formatAuditMetadata(lg))}</small></td>
+                        </tr>`
+                      )
+                      .join('')}</tbody>
+                  </table></div>`
+                : '<p class="auth-hint">Chưa có sự kiện bất thường hoặc thao tác quản trị nào trên tài khoản này.</p>'
+            }
+          </div>
+        </div>`;
+
+      host.querySelector('#admin-close-detail')?.addEventListener('click', () => {
+        adminState.selectedUserId = '';
+        adminState.tempPasswordNotice = null;
+        host.innerHTML = '';
+      });
+      host.querySelector('#admin-copy-temp-pw')?.addEventListener('click', async () => {
+        const txt = host.querySelector('#admin-temp-pw-code')?.textContent || '';
+        try {
+          await navigator.clipboard?.writeText?.(txt);
+          ctx.toast('Đã sao chép mật khẩu tạm.');
+        } catch {
+          ctx.toast('Hãy bôi đen và sao chép mật khẩu tạm.');
+        }
+      });
+      host.querySelector('#admin-lock-btn')?.addEventListener('click', async ev => {
+        const reason = String(host.querySelector('#admin-lock-reason')?.value || '').trim();
+        if (reason.length < 5) {
+          setFeedback(fb, 'Vui lòng nhập lý do khóa tối thiểu 5 ký tự để lưu vết kiểm toán.', 'error');
+          host.querySelector('#admin-lock-reason')?.focus();
+          return;
+        }
+        ev.currentTarget.disabled = true;
+        setFeedback(fb, '');
+        try {
+          await authApi(`/api/admin/users/${encodeURIComponent(u.id)}/status`, {
+            method: 'PATCH',
+            csrfToken,
+            body: { isActive: false, reason },
+          });
+          setFeedback(fb, `Đã khóa tài khoản ${u.email} và thu hồi mọi phiên đang mở.`, 'ok');
+          await renderAdminUsersTab();
+        } catch (err) {
+          setFeedback(fb, err.message, 'error');
+          ev.currentTarget.disabled = false;
+        }
+      });
+      host.querySelector('#admin-unlock-btn')?.addEventListener('click', async ev => {
+        ev.currentTarget.disabled = true;
+        setFeedback(fb, '');
+        try {
+          await authApi(`/api/admin/users/${encodeURIComponent(u.id)}/status`, {
+            method: 'PATCH',
+            csrfToken,
+            body: { isActive: true, reason: 'Quản trị viên mở khóa lại tài khoản' },
+          });
+          setFeedback(fb, `Đã mở khóa tài khoản ${u.email}.`, 'ok');
+          await renderAdminUsersTab();
+        } catch (err) {
+          setFeedback(fb, err.message, 'error');
+          ev.currentTarget.disabled = false;
+        }
+      });
+      host.querySelector('#admin-revoke-sessions-btn')?.addEventListener('click', async ev => {
+        ev.currentTarget.disabled = true;
+        setFeedback(fb, '');
+        try {
+          const res = await authApi(`/api/admin/users/${encodeURIComponent(u.id)}/revoke-sessions`, {
+            method: 'POST',
+            csrfToken,
+          });
+          setFeedback(fb, `Đã buộc đăng xuất ${res.revokedSessions || 0} phiên của ${u.email}.`, 'ok');
+          await renderAdminUsersTab();
+        } catch (err) {
+          setFeedback(fb, err.message, 'error');
+          ev.currentTarget.disabled = false;
+        }
+      });
+      host.querySelector('#admin-reset-pw-btn')?.addEventListener('click', async ev => {
+        ev.currentTarget.disabled = true;
+        setFeedback(fb, '');
+        try {
+          const res = await authApi(`/api/admin/users/${encodeURIComponent(u.id)}/reset-password`, {
+            method: 'POST',
+            csrfToken,
+          });
+          adminState.tempPasswordNotice = {
+            userId: u.id,
+            password: res.temporaryPassword,
+            revokedSessions: res.revokedSessions || 0,
+          };
+          setFeedback(fb, `Đã cấp mật khẩu tạm mới cho ${u.email}.`, 'ok');
+          await renderAdminUsersTab();
+        } catch (err) {
+          setFeedback(fb, err.message, 'error');
+          ev.currentTarget.disabled = false;
+        }
+      });
+    } catch (err) {
+      host.innerHTML = `<p class="auth-feedback" data-kind="error">${esc(err.message)}</p>`;
+    }
+  };
+
   const renderAdminUsersTab = async () => {
     panel.innerHTML = '<p class="auth-modal-lead">Đang tải danh sách tài khoản…</p>';
     try {
-      const data = await authApi('/api/admin/users');
+      const qs = new URLSearchParams({
+        q: adminState.q,
+        role: adminState.role,
+        status: adminState.status,
+        page: String(adminState.page),
+        pageSize: String(adminState.pageSize),
+      });
+      const data = await authApi(`/api/admin/users?${qs.toString()}`);
       const users = data.users || [];
+      const pg = data.pagination || { page: 1, pageSize: 10, total: users.length, totalPages: 1 };
+      const sum = data.summary || {
+        total: users.length,
+        active: users.length,
+        disabled: 0,
+        admins: 0,
+        devs: 0,
+        users: 0,
+        atRisk: 0,
+        activeSessions: 0,
+        pendingDevRequests: 0,
+      };
+      adminState.page = pg.page;
+
+      const startIdx = pg.total === 0 ? 0 : (pg.page - 1) * pg.pageSize + 1;
+      const endIdx = Math.min(pg.total, pg.page * pg.pageSize);
+
       panel.innerHTML = `
+        <div class="auth-kpi-grid" aria-label="Tổng quan tài khoản hệ thống">
+          <button type="button" class="auth-kpi-card ${!adminState.status && !adminState.role ? 'is-active' : ''}" data-kpi-filter="all">
+            <span>Tổng tài khoản</span>
+            <strong>${sum.total}</strong>
+            <small>${sum.admins} ADMIN · ${sum.devs} DEV · ${sum.users} USER</small>
+          </button>
+          <button type="button" class="auth-kpi-card ${adminState.status === 'active' ? 'is-active' : ''}" data-kpi-filter="active">
+            <span>Đang hoạt động</span>
+            <strong>${sum.active}</strong>
+            <small>${sum.activeSessions} phiên đang mở</small>
+          </button>
+          <button type="button" class="auth-kpi-card ${sum.atRisk > 0 ? 'is-warn' : ''} ${adminState.status === 'warning' ? 'is-active' : ''}" data-kpi-filter="warning">
+            <span>Cảnh báo đăng nhập</span>
+            <strong>${sum.atRisk}</strong>
+            <small>Sai MK ≥ 3 lần hoặc ≥ 4 phiên</small>
+          </button>
+          <button type="button" class="auth-kpi-card ${sum.disabled > 0 ? 'is-danger' : ''} ${adminState.status === 'disabled' ? 'is-active' : ''}" data-kpi-filter="disabled">
+            <span>Đã tạm khóa</span>
+            <strong>${sum.disabled}</strong>
+            <small>Giữ nguyên dữ liệu đề thi</small>
+          </button>
+        </div>
         <div class="auth-card">
           <div class="auth-card-head">
-            <h4 class="auth-card-title">Danh sách tài khoản (${users.length})</h4>
-            <p class="auth-hint">Chỉ ADMIN mới được nâng/hạ vai trò giữa USER, DEV và ADMIN.</p>
+            <div>
+              <h4 class="auth-card-title">Quản trị tài khoản (${pg.total} khớp lọc)</h4>
+              <p class="auth-hint">Theo dõi số lần sai mật khẩu, phiên đang mở và lý do khóa để quyết định cấp mật khẩu tạm, thu hồi phiên hoặc khóa/mở khóa. Hệ thống khóa thao tác tự đổi quyền/tự khóa chính bạn.</p>
+            </div>
           </div>
+          <form id="admin-users-filter-form" class="auth-toolbar">
+            <input type="search" id="admin-user-search" class="auth-search-input" value="${esc(adminState.q)}" placeholder="Tìm theo tên, email, trường, bộ môn…" aria-label="Tìm kiếm tài khoản">
+            <select id="admin-user-role-filter" class="auth-inline-select" aria-label="Lọc theo vai trò">
+              <option value="">Tất cả vai trò</option>
+              <option value="ADMIN" ${adminState.role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
+              <option value="DEV" ${adminState.role === 'DEV' ? 'selected' : ''}>DEV</option>
+              <option value="USER" ${adminState.role === 'USER' ? 'selected' : ''}>USER</option>
+            </select>
+            <select id="admin-user-status-filter" class="auth-inline-select" aria-label="Lọc theo trạng thái">
+              <option value="">Tất cả trạng thái</option>
+              <option value="active" ${adminState.status === 'active' ? 'selected' : ''}>Đang hoạt động</option>
+              <option value="warning" ${adminState.status === 'warning' ? 'selected' : ''}>Cảnh báo đăng nhập</option>
+              <option value="disabled" ${adminState.status === 'disabled' ? 'selected' : ''}>Đã tạm khóa</option>
+            </select>
+            <button type="submit" class="auth-btn auth-btn--primary">Lọc</button>
+          </form>
           <p id="admin-users-feedback" class="auth-feedback" role="status" aria-live="polite"></p>
           <div class="auth-table-wrap"><table class="auth-table">
-            <thead><tr><th>Họ tên</th><th>Email</th><th>Vai trò hiện tại</th><th>Phân quyền</th></tr></thead>
-            <tbody>${users
-              .map(u => {
-                const role = formatRoleLabel(u.rbacRole || u.role);
-                return `<tr data-user-row="${esc(u.id)}">
-                  <td><b>${esc(u.name)}</b>${u.school ? `<div class="auth-user-email">${esc(u.school)}</div>` : ''}</td>
-                  <td>${esc(u.email)}</td>
-                  <td><span class="auth-role-badge" data-role="${esc(role)}">${esc(role)}</span></td>
-                  <td>
-                    <div class="auth-actions-row">
-                      <select class="auth-inline-select" data-role-select="${esc(u.id)}" aria-label="Chọn vai trò cho ${esc(u.email)}">
-                        <option value="USER" ${role === 'USER' ? 'selected' : ''}>USER</option>
-                        <option value="DEV" ${role === 'DEV' ? 'selected' : ''}>DEV</option>
-                        <option value="ADMIN" ${role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
-                      </select>
-                      <button type="button" class="auth-btn" data-save-role="${esc(u.id)}">Lưu</button>
-                    </div>
-                  </td>
-                </tr>`;
-              })
-              .join('')}</tbody>
+            <thead><tr><th>Tài khoản</th><th>Vai trò</th><th>Tình trạng &amp; Hoạt động</th><th>Phân quyền &amp; Tác vụ</th></tr></thead>
+            <tbody>${
+              users.length
+                ? users
+                    .map(u => {
+                      const role = formatRoleLabel(u.rbacRole || u.role);
+                      const isSelf = u.id === currentUser.id;
+                      const loginMeta = u.lastLoginAt
+                        ? `ĐN: ${formatEpoch(u.lastLoginAt)}`
+                        : 'Chưa đăng nhập lại';
+                      const subMeta = u.isActive === false && u.disabledReason
+                        ? `Lý do: ${u.disabledReason}`
+                        : `${loginMeta} · ${Number(u.activeSessions || 0)} phiên`;
+                      const controls = isSelf
+                        ? `<div class="auth-actions-row">
+                            <span class="auth-self-tag" title="Không thể tự đổi vai trò hoặc tự khóa chính mình">Tài khoản của bạn</span>
+                            <button type="button" class="auth-btn" data-inspect-user="${esc(u.id)}">Chi tiết</button>
+                          </div>`
+                        : `<div class="auth-actions-row">
+                            <select class="auth-inline-select" data-role-select="${esc(u.id)}" aria-label="Chọn vai trò cho ${esc(u.email)}">
+                              <option value="USER" ${role === 'USER' ? 'selected' : ''}>USER</option>
+                              <option value="DEV" ${role === 'DEV' ? 'selected' : ''}>DEV</option>
+                              <option value="ADMIN" ${role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
+                            </select>
+                            <button type="button" class="auth-btn" data-save-role="${esc(u.id)}">Lưu</button>
+                            <button type="button" class="auth-btn" data-inspect-user="${esc(u.id)}">Chi tiết</button>
+                          </div>`;
+                      return `<tr data-user-row="${esc(u.id)}" class="${adminState.selectedUserId === u.id ? 'is-selected' : ''}">
+                        <td>
+                          <b>${esc(u.name)}</b> ${isSelf ? '<span class="auth-self-tag">Bạn</span>' : ''}
+                          <div class="auth-user-email">${esc(u.email)}${u.school ? ` · ${esc(u.school)}` : ''}</div>
+                        </td>
+                        <td><span class="auth-role-badge" data-role="${esc(role)}">${esc(role)}</span></td>
+                        <td>
+                          ${userHealthBadgeHTML(u)}
+                          <div class="auth-user-email">${esc(subMeta)}</div>
+                        </td>
+                        <td>${controls}</td>
+                      </tr>`;
+                    })
+                    .join('')
+                : '<tr><td colspan="4"><span class="auth-hint">Không tìm thấy tài khoản nào khớp điều kiện lọc.</span></td></tr>'
+            }</tbody>
           </table></div>
-        </div>`;
+          <div class="auth-pagination">
+            <span class="auth-hint">Hiển thị ${startIdx}–${endIdx} / ${pg.total} tài khoản · Trang ${pg.page} / ${pg.totalPages}</span>
+            <div class="auth-actions-row">
+              <button type="button" class="auth-btn" id="admin-page-prev" ${pg.page <= 1 ? 'disabled' : ''}>Trang trước</button>
+              <button type="button" class="auth-btn" id="admin-page-next" ${pg.page >= pg.totalPages ? 'disabled' : ''}>Trang sau</button>
+            </div>
+          </div>
+        </div>
+        <div id="admin-user-detail-box"></div>`;
 
       const fb = panel.querySelector('#admin-users-feedback');
+      const detailBox = panel.querySelector('#admin-user-detail-box');
+
+      panel.querySelectorAll('[data-kpi-filter]').forEach(card => {
+        card.addEventListener('click', () => {
+          const kind = card.dataset.kpiFilter;
+          adminState.status = kind === 'all' ? '' : kind;
+          if (kind === 'all') adminState.role = '';
+          adminState.page = 1;
+          void renderAdminUsersTab();
+        });
+      });
+
+      panel.querySelector('#admin-users-filter-form')?.addEventListener('submit', ev => {
+        ev.preventDefault();
+        adminState.q = String(panel.querySelector('#admin-user-search')?.value || '').trim();
+        adminState.role = String(panel.querySelector('#admin-user-role-filter')?.value || '');
+        adminState.status = String(panel.querySelector('#admin-user-status-filter')?.value || '');
+        adminState.page = 1;
+        void renderAdminUsersTab();
+      });
+
+      panel.querySelector('#admin-user-role-filter')?.addEventListener('change', ev => {
+        adminState.role = ev.target.value;
+        adminState.page = 1;
+        void renderAdminUsersTab();
+      });
+
+      panel.querySelector('#admin-user-status-filter')?.addEventListener('change', ev => {
+        adminState.status = ev.target.value;
+        adminState.page = 1;
+        void renderAdminUsersTab();
+      });
+
+      panel.querySelector('#admin-page-prev')?.addEventListener('click', () => {
+        if (adminState.page > 1) {
+          adminState.page -= 1;
+          void renderAdminUsersTab();
+        }
+      });
+
+      panel.querySelector('#admin-page-next')?.addEventListener('click', () => {
+        if (adminState.page < pg.totalPages) {
+          adminState.page += 1;
+          void renderAdminUsersTab();
+        }
+      });
+
+      panel.querySelectorAll('[data-inspect-user]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const uid = btn.dataset.inspectUser;
+          adminState.selectedUserId = uid;
+          panel.querySelectorAll('tr[data-user-row]').forEach(tr => {
+            tr.classList.toggle('is-selected', tr.dataset.userRow === uid);
+          });
+          void renderUserDetailPanel(detailBox, uid, fb);
+        });
+      });
+
       panel.querySelectorAll('[data-save-role]').forEach(btn => {
         btn.addEventListener('click', async () => {
           const uid = btn.dataset.saveRole;
@@ -507,6 +893,10 @@ function openAccountConsoleModal(ctx, { accountInfo, onAuthChange } = {}) {
           }
         });
       });
+
+      if (adminState.selectedUserId) {
+        await renderUserDetailPanel(detailBox, adminState.selectedUserId, fb);
+      }
     } catch (err) {
       panel.innerHTML = `<p class="auth-feedback" data-kind="error">${esc(err.message)}</p>`;
     }

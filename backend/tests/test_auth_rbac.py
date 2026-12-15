@@ -485,3 +485,191 @@ def test_wave3_validation_422_strips_password_and_dev_denial_audited(tmp_path, m
 
         logs = client.get("/api/admin/audit-logs").json()["logs"]
         assert any(item["action"] == "DEV_VIEW_USERS_DENIED" for item in logs)
+
+
+def test_admin_governance_self_protection_search_lock_revoke_reset(tmp_path, monkeypatch):
+    """Kiểm thử quản trị thực tế: chống tự hủy ADMIN, cảnh báo sai MK, lọc/phân trang, khóa/mở,
+    thu hồi phiên và cấp mật khẩu tạm 1 lần."""
+    monkeypatch.setenv("MACH_ENV", "development")
+    monkeypatch.delenv("MACH_ADMIN_EMAIL", raising=False)
+    monkeypatch.delenv("MACH_ADMIN_PASSWORD", raising=False)
+    app = create_app(tmp_path)
+
+    with (
+        TestClient(app, headers=ORIGIN) as admin_c,
+        TestClient(app, headers=ORIGIN) as admin2_c,
+        TestClient(app, headers=ORIGIN) as teacher_c,
+        TestClient(app, headers=ORIGIN) as probe_c,
+    ):
+        r_admin = _register(admin_c, "admin-gov@example.test", "Quản trị Chính")
+        assert r_admin.status_code == 201
+        admin_id = r_admin.json()["user"]["id"]
+
+        r_admin2 = _register(admin2_c, "admin-sub@example.test", "Quản trị Phụ")
+        assert r_admin2.status_code == 201
+        admin2_id = r_admin2.json()["user"]["id"]
+
+        r_teacher = _register(teacher_c, "gv-toan@example.test", "Cô Lan Toán")
+        assert r_teacher.status_code == 201
+        teacher_id = r_teacher.json()["user"]["id"]
+
+        # Nâng admin2 lên ADMIN để xác minh self-protection vẫn chặn ngay cả khi có 2 ADMIN
+        assert (
+            admin_c.patch(
+                f"/api/admin/users/{admin2_id}/role",
+                headers=_csrf_headers(admin_c),
+                json={"role": "ADMIN"},
+            ).status_code
+            == 200
+        )
+
+        # 1) Chống tự hủy trên chính tài khoản ADMIN đang đăng nhập (kể cả khi có 2 ADMIN)
+        assert (
+            admin_c.patch(
+                f"/api/admin/users/{admin_id}/role",
+                headers=_csrf_headers(admin_c),
+                json={"role": "USER"},
+            ).status_code
+            == 409
+        )
+        assert (
+            admin_c.patch(
+                f"/api/admin/users/{admin_id}/status",
+                headers=_csrf_headers(admin_c),
+                json={"isActive": False, "reason": "Thử tự khóa chính mình"},
+            ).status_code
+            == 409
+        )
+        assert (
+            admin_c.post(
+                f"/api/admin/users/{admin_id}/revoke-sessions",
+                headers=_csrf_headers(admin_c),
+            ).status_code
+            == 409
+        )
+        assert (
+            admin_c.post(
+                f"/api/admin/users/{admin_id}/reset-password",
+                headers=_csrf_headers(admin_c),
+            ).status_code
+            == 409
+        )
+
+        # 2) Giả lập 3 lần nhập sai mật khẩu vào tài khoản giáo viên -> lên cảnh báo riskLevel
+        for _ in range(3):
+            bad = probe_c.post(
+                "/api/account/login",
+                json={"email": "gv-toan@example.test", "password": "SaiMatKhau#999999"},
+            )
+            assert bad.status_code == 401
+
+        # Tìm kiếm, lọc status=warning và phân trang
+        warn_page = admin_c.get("/api/admin/users?status=warning&page=1&pageSize=2")
+        assert warn_page.status_code == 200
+        warn_body = warn_page.json()
+        assert warn_body["summary"]["total"] == 3
+        assert warn_body["summary"]["atRisk"] == 1
+        assert len(warn_body["users"]) == 1
+        assert warn_body["users"][0]["email"] == "gv-toan@example.test"
+        assert warn_body["users"][0]["failedLoginCount"] == 3
+        assert warn_body["users"][0]["riskLevel"] == "warning"
+
+        # Phân trang pageSize=2 trên 3 tài khoản -> totalPages=2
+        p1 = admin_c.get("/api/admin/users?page=1&pageSize=2").json()
+        p2 = admin_c.get("/api/admin/users?page=2&pageSize=2").json()
+        assert p1["pagination"]["totalPages"] == 2
+        assert len(p1["users"]) == 2
+        assert len(p2["users"]) == 1
+
+        # Xem chi tiết user kèm recentLogs (có LOGIN_FAILED_ALERT)
+        detail = admin_c.get(f"/api/admin/users/{teacher_id}")
+        assert detail.status_code == 200
+        d_json = detail.json()
+        assert d_json["user"]["failedLoginCount"] == 3
+        assert any(lg["action"] == "LOGIN_FAILED_ALERT" for lg in d_json["recentLogs"])
+
+        # USER thường không vào được các endpoint quản trị mới
+        assert teacher_c.get(f"/api/admin/users/{teacher_id}").status_code == 403
+        assert (
+            teacher_c.patch(
+                f"/api/admin/users/{admin2_id}/status",
+                headers=_csrf_headers(teacher_c),
+                json={"isActive": False, "reason": "Thử lạm quyền"},
+            ).status_code
+            == 403
+        )
+
+        # 3) Khóa tài khoản bắt buộc có lý do >= 5 ký tự
+        no_reason = admin_c.patch(
+            f"/api/admin/users/{teacher_id}/status",
+            headers=_csrf_headers(admin_c),
+            json={"isActive": False, "reason": "ngắn"},
+        )
+        assert no_reason.status_code == 400
+
+        lock_res = admin_c.patch(
+            f"/api/admin/users/{teacher_id}/status",
+            headers=_csrf_headers(admin_c),
+            json={"isActive": False, "reason": "Phát hiện đăng nhập sai liên tiếp nghi lộ MK"},
+        )
+        assert lock_res.status_code == 200
+        assert lock_res.json()["user"]["isActive"] is False
+        # Phiên đang mở của giáo viên bị vô hiệu hóa ngay lập tức
+        assert teacher_c.get("/api/account/profile").status_code == 401
+        # Đăng nhập lại bằng mật khẩu đúng cũng bị chặn 403 khi đang khóa
+        blocked_login = probe_c.post(
+            "/api/account/login",
+            json={"email": "gv-toan@example.test", "password": PW_STRONG},
+        )
+        assert blocked_login.status_code == 403
+
+        # 4) Mở khóa -> reset failedLoginCount về 0 và cho đăng nhập lại
+        unlock_res = admin_c.patch(
+            f"/api/admin/users/{teacher_id}/status",
+            headers=_csrf_headers(admin_c),
+            json={"isActive": True, "reason": "Đã xác minh với giáo viên"},
+        )
+        assert unlock_res.status_code == 200
+        assert unlock_res.json()["user"]["isActive"] is True
+        assert unlock_res.json()["user"]["failedLoginCount"] == 0
+
+        relogin = teacher_c.post(
+            "/api/account/login",
+            json={"email": "gv-toan@example.test", "password": PW_STRONG},
+        )
+        assert relogin.status_code == 200
+        assert teacher_c.get("/api/account/profile").status_code == 200
+
+        # 5) Thu hồi mọi phiên đang mở của giáo viên (không khóa tài khoản)
+        rev = admin_c.post(
+            f"/api/admin/users/{teacher_id}/revoke-sessions",
+            headers=_csrf_headers(admin_c),
+        )
+        assert rev.status_code == 200
+        assert rev.json()["revokedSessions"] >= 1
+        assert teacher_c.get("/api/account/profile").status_code == 401
+
+        # 6) Cấp mật khẩu tạm 1 lần -> đăng nhập được bằng mật khẩu tạm, không lộ vào audit log
+        reset = admin_c.post(
+            f"/api/admin/users/{teacher_id}/reset-password",
+            headers=_csrf_headers(admin_c),
+        )
+        assert reset.status_code == 200
+        temp_pw = reset.json()["temporaryPassword"]
+        assert len(temp_pw) >= 12
+        assert (
+            teacher_c.post(
+                "/api/account/login",
+                json={"email": "gv-toan@example.test", "password": temp_pw},
+            ).status_code
+            == 200
+        )
+        all_logs = admin_c.get("/api/admin/audit-logs").json()["logs"]
+        actions = {lg["action"] for lg in all_logs}
+        assert {
+            "ADMIN_DISABLE_USER",
+            "ADMIN_ENABLE_USER",
+            "ADMIN_REVOKE_SESSIONS",
+            "ADMIN_RESET_PASSWORD",
+        } <= actions
+        assert temp_pw not in str(all_logs)
