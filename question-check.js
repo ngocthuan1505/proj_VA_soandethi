@@ -86,7 +86,7 @@ export async function openQuestionCheck(c,workspaceHeaders){
  const qType=normalizeCheckQuestionType(q.type);
  const stemDisplay=q.stem||documentPlain(q.richDoc);
  const identity={examId:exam.id,questionId:q.id,version:q.v,revision:exam.revision};
- await c.persist();const response=await fetch('/api/status',{headers:workspaceHeaders}),status=await response.json();if(!response.ok)throw Error(errorMessage(status));
+ await (c.ensureSaved?c.ensureSaved():c.persist());const response=await fetch('/api/status',{headers:workspaceHeaders}),status=await response.json();if(!response.ok)throw Error(errorMessage(status));
  const current=()=>c.exam().id===identity.examId&&c.qget(identity.questionId)?.v===identity.version;
  if(!current()||c.exam().revision!==identity.revision)throw Error('Đề đã đổi; mở lại câu cần kiểm.');
  const sources=selectedCheckSources(exam,q),reviewer=status.reviewer||{provider:status.aiProvider,model:status.model};

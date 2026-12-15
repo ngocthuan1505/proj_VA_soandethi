@@ -162,17 +162,23 @@ def search_text(value: str) -> str:
     return " ".join("".join(c for c in normalized if not unicodedata.combining(c)).split())
 
 
-def _snapshot_search_blob(snapshot_json: str) -> str:
-    try:
-        exam = json.loads(snapshot_json)
-    except ValueError:
-        return ""
+def _exam_search_blob(exam: dict[str, Any]) -> str:
     parts = [str(exam.get("title") or ""), str((exam.get("quote") or {}).get("text") or "")]
     for question in exam.get("questions") or []:
         if isinstance(question, dict):
             parts.append(str(question.get("stem") or ""))
             parts.extend(str(opt or "") for opt in (question.get("options") or []))
     return search_text(" ".join(parts))
+
+
+def _snapshot_search_blob(snapshot_json: str) -> str:
+    try:
+        exam = json.loads(snapshot_json)
+    except ValueError:
+        return ""
+    if not isinstance(exam, dict):
+        return ""
+    return _exam_search_blob(exam)
 
 
 class ShareRequest(BaseModel):
@@ -463,17 +469,22 @@ def install_shares(
                 "SELECT token,owner,snapshot,created,allow_copy,answers FROM shared_snapshots "
                 "WHERE team_only=1 AND revoked=0 ORDER BY created DESC,token"
             ).fetchall()
+        needle = search_text(q)
+        subject_needle = search_text(subject) if subject else ""
+        grade_clean = grade.strip()
+        offset = (page - 1) * PAGE_SIZE
+        limit_needed = offset + PAGE_SIZE + 1
         exams = []
         for token, author, raw, created, allow_copy, answers in rows:
-            exam = json.loads(raw)
             if mine and author != current:
                 continue
-            if subject and search_text(subject) != search_text(str(exam.get("subject") or "")):
+            exam = json.loads(raw)
+            if subject_needle and subject_needle != search_text(str(exam.get("subject") or "")):
                 continue
             exam_grade = str(exam.get("grade") or "").strip()
-            if grade and exam_grade != grade.strip():
+            if grade_clean and exam_grade != grade_clean:
                 continue
-            if search_text(q) not in _snapshot_search_blob(raw):
+            if needle and needle not in _exam_search_blob(exam):
                 continue
             exams.append(
                 {
@@ -488,7 +499,8 @@ def install_shares(
                     "mine": author == current,
                 }
             )
-        offset = (page - 1) * PAGE_SIZE
+            if len(exams) >= limit_needed:
+                break
         return {
             "exams": exams[offset : offset + PAGE_SIZE],
             "page": page,
