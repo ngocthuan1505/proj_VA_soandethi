@@ -1292,6 +1292,10 @@ def export_exam_moodle_xml(
 def _load_exam_from_store(store: Any, exam_id: str) -> dict[str, Any] | None:
     if store is None or not exam_id:
         return None
+    if hasattr(store, "read_single_exam") and callable(store.read_single_exam):
+        res = store.read_single_exam(exam_id)
+        if isinstance(res, dict):
+            return res
     if hasattr(store, "exam") and callable(store.exam):
         res = store.exam(exam_id)
         if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], dict):

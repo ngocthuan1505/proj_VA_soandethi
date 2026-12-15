@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
@@ -1505,7 +1506,7 @@ def register_studio_artifact_routes(
     ) -> JSONResponse:
         _ = request
         _require_teacher_channel(teacher=teacher, audience=audience)
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         with store.connect() as db:
             artifacts = list_studio_artifacts(db, owner_id=owner_id, exam_id=str(exam_id))
         return JSONResponse(
@@ -1525,16 +1526,21 @@ def register_studio_artifact_routes(
                 "Cần xác nhận quyền gửi tài liệu nguồn trước khi tạo học liệu Studio.",
                 http_status=403,
             )
-        _, exam = store.exam(exam_id)
-        with store.connect() as db:
-            ensure_studio_schema(db)
-            sources_meta, facts = _extract_source_facts(
-                exam,
-                body.selectedSources,
-                body.sourceIds,
-                db=db,
-                strict_teacher=body.strictTeacherOnly or bool(exam.get("strictTeacherOnly")),
-            )
+        def _load_exam_and_facts():
+            loaded_exam = store.read_single_exam(exam_id)
+            with store.connect() as db:
+                ensure_studio_schema(db)
+                meta, extracted_facts = _extract_source_facts(
+                    loaded_exam,
+                    body.selectedSources,
+                    body.sourceIds,
+                    db=db,
+                    strict_teacher=body.strictTeacherOnly
+                    or bool(loaded_exam.get("strictTeacherOnly")),
+                )
+            return loaded_exam, meta, extracted_facts
+
+        _, sources_meta, facts = await asyncio.to_thread(_load_exam_and_facts)
 
         title = (body.title or "").strip() or _DEFAULT_TITLES[body.kind]
         if body.useAi:
@@ -1562,35 +1568,39 @@ def register_studio_artifact_routes(
         validated_payload = _validate_generated_payload(body.kind, payload)
         artifact_id = str(uuid4())
         now = time.time()
-        with store.connect() as db:
-            ensure_studio_schema(db)
-            db.execute(
-                """
-                INSERT INTO studio_artifacts (
-                    id, owner_id, exam_id, kind, title,
-                    payload_json, sources_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    artifact_id,
-                    owner_id,
-                    str(exam_id),
-                    body.kind,
-                    title,
-                    json.dumps(validated_payload, ensure_ascii=False),
-                    json.dumps(sources_meta, ensure_ascii=False),
-                    now,
-                    now,
-                ),
-            )
-            saved_row = db.execute(
-                """
-                SELECT id, exam_id, kind, title, payload_json, sources_json, created_at, updated_at
-                FROM studio_artifacts
-                WHERE id = ? AND owner_id = ?
-                """,
-                (artifact_id, owner_id),
-            ).fetchone()
+        def _save_artifact():
+            with store.connect() as db:
+                ensure_studio_schema(db)
+                db.execute(
+                    """
+                    INSERT INTO studio_artifacts (
+                        id, owner_id, exam_id, kind, title,
+                        payload_json, sources_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        artifact_id,
+                        owner_id,
+                        str(exam_id),
+                        body.kind,
+                        title,
+                        json.dumps(validated_payload, ensure_ascii=False),
+                        json.dumps(sources_meta, ensure_ascii=False),
+                        now,
+                        now,
+                    ),
+                )
+                return db.execute(
+                    """
+                    SELECT id, exam_id, kind, title, payload_json, sources_json,
+                           created_at, updated_at
+                    FROM studio_artifacts
+                    WHERE id = ? AND owner_id = ?
+                    """,
+                    (artifact_id, owner_id),
+                ).fetchone()
+
+        saved_row = await asyncio.to_thread(_save_artifact)
         artifact = _row_to_artifact(saved_row)
         return JSONResponse(
             artifact,
@@ -1606,7 +1616,7 @@ def register_studio_artifact_routes(
         audience: str = Query(default="teacher"),
     ) -> JSONResponse:
         _require_teacher_channel(teacher=teacher, audience=audience)
-        store.exam(exam_id)
+        store.read_single_exam(exam_id)
         with store.connect() as db:
             ensure_studio_schema(db)
             cursor = db.execute(

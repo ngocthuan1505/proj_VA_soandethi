@@ -789,3 +789,62 @@ def test_shared_student_teacher_modes_and_student_cache(tmp_path, monkeypatch, e
         assert "TEACHER_CONTENT" not in client.get(f"/s/{plain}?mode=teacher").text
         client.post("/api/share/revoke", json={"token": token}).raise_for_status()
         assert client.get(f"/s/{token}?mode=student").status_code == 404
+
+
+def test_state_for_campaigns_caches_by_revision_and_seed_status_uses_sql_count(
+    tmp_path, monkeypatch, exam
+):
+    from mach_backend import workshop_seed
+    from mach_backend.workspace_store import WorkspaceStore
+
+    store = WorkspaceStore(tmp_path)
+    heavy_exam = deepcopy(exam)
+    heavy_exam["history"] = [{"id": "h1", "snapshot": "X" * 50_000}]
+    heavy_exam["undo"] = [{"id": "u1", "snapshot": "Y" * 50_000}]
+    rev1 = store.put(
+        "state",
+        {
+            "version": 1,
+            "current": heavy_exam["id"],
+            "exams": [heavy_exam],
+            "trash": [{"id": "trashed-1", "title": "Old"}],
+        },
+    )
+    assert rev1 == 1
+
+    first = store.state_for_campaigns()
+    assert len(first["exams"]) == 1
+    assert "history" not in first["exams"][0]
+    assert "undo" not in first["exams"][0]
+    assert first["trash"] == [{"id": "trashed-1"}]
+
+    def fail_get(*_args, **_kwargs):
+        raise AssertionError("state_for_campaigns must hit revision cache when rev is unchanged")
+
+    orig_get = store.get
+    monkeypatch.setattr(store, "get", fail_get)
+    cached = store.state_for_campaigns()
+    assert cached == first
+    monkeypatch.setattr(store, "get", orig_get)
+
+    second_exam = deepcopy(exam)
+    second_exam["id"] = str(uuid4())
+    store.put(
+        "state",
+        {"version": 1, "current": heavy_exam["id"], "exams": [heavy_exam, second_exam]},
+        base=rev1,
+    )
+    updated = store.state_for_campaigns()
+    assert len(updated["exams"]) == 2
+
+    orig_kv_get = workshop_seed._kv_get
+
+    def guard_kv_get(db, key):
+        if key == "state":
+            raise AssertionError("get_workshop_seed_status must not load full kv['state']")
+        return orig_kv_get(db, key)
+
+    monkeypatch.setattr(workshop_seed, "_kv_get", guard_kv_get)
+    status = workshop_seed.get_workshop_seed_status(store, "local")
+    assert status["counts"]["exams"] == 2
+

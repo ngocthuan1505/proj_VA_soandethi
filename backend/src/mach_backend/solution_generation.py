@@ -76,7 +76,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
             raise AIError("consent_required", "Cần cho phép gửi câu hỏi tới AI.")
         if lock.locked() or app.state.runner.active:
             raise AIError("job_limit", "Chờ tác vụ AI hiện tại hoàn tất rồi thử lại.")
-        _, exam = store.exam(submission.examId)
+        exam = store.read_single_exam(submission.examId)
         question = next(
             (
                 q
@@ -362,7 +362,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                         )
                 notify("validating", "Đã nhận phản hồi. Đang kiểm tra các bước giải và công thức.")
                 result = validate_result(response)
-                _, latest = store.exam(submission.examId)
+                latest = store.read_single_exam(submission.examId)
                 latest_q = next(
                     (
                         q
@@ -395,7 +395,7 @@ def install_solution_generation(app, store, provider, fixture_call, directory: P
                 candidate.pop("explanationDoc", None)
                 with store.connect() as db:
                     db.execute("BEGIN IMMEDIATE")
-                    _, current = store.exam(submission.examId, db)
+                    current = store.read_single_exam(submission.examId, db)
                     if solution_scope(current, submission.questionId, db=db) != scope:
                         raise AIError("stale_snapshot", "Đề đã đổi trong lúc AI giải.")
                     store.put(

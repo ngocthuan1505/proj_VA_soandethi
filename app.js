@@ -1829,19 +1829,21 @@ async function openMatrixActionPreview(action, n, opts = {}) {
     if (bulkSolutionController) { setAssistantVisibility(true); return toast('Đang tạo lời giải. Hãy chờ hoặc bấm dừng trong chat AI.'); }
     const hasFastConsent = Boolean(e.aiConsent || $('#ai-consent')?.checked || opts.consentConfirmed);
     if (hasFastConsent && !opts.guided) {
+      let consentMutated = false;
       if (!e.aiConsent) {
         e.aiConsent = true;
+        consentMutated = true;
         const aiChk = $('#ai-consent');
         if (aiChk && !aiChk.checked) aiChk.checked = true;
       }
       if (dialog?.open) dialog.close();
-      await openSingleSolution(e, q, slot, { checkReadiness: true, forceStatus: Boolean(opts.consentConfirmed) });
+      await openSingleSolution(e, q, slot, { checkReadiness: true, forceStatus: Boolean(opts.consentConfirmed), forcePersist: consentMutated });
       return;
     }
   }
   let configFingerprint = '';
   if (!['fix-cell-points', 'sync-cell-yccd'].includes(action)) {
-    const [, stData] = await Promise.all([persist(), getQuickStatus(Boolean(opts.consentConfirmed))]);
+    const [, stData] = await Promise.all([ensureSaved(), getQuickStatus(Boolean(opts.consentConfirmed))]);
     configFingerprint = stData?.config?.fingerprint || '';
     if (stData && stData.aiReadiness === false) {
       modal('Chưa có kết nối AI sẵn sàng', '<p>Hệ thống chưa có khóa hoặc kênh AI khả dụng để tạo bản xem trước. Thầy cô có thể mở Cài đặt AI để cấu hình hoặc tự nhập lời giải trên trang.</p>' + foot('<button type="button" data-action="close">Đóng</button><button type="button" class="primary" data-action="connections">Mở Cài đặt AI</button>'));
@@ -2098,7 +2100,7 @@ async function handleAction(a, n) {
     case 'reverse-matrix': {
       n.disabled = true;
       try {
-        await persist();
+        await ensureSaved();
         const res = await requestReverseMatrix(e);
         const host = $('#matrix-reverse-warnings-host'), tbody = $('#matrix-rows'), mForm = $('#matrix-form');
         if (!tbody || !mForm) break;
@@ -2646,7 +2648,7 @@ async function handleAction(a, n) {
       if (!q) throw Error('Chọn một câu hỏi để đối chiếu mức nhận thức.');
       const idx = e.questions.indexOf(q) + 1;
       modal(`Đối chiếu mức nhận thức · Câu ${idx}`, '<div class="busy"><span class="spinner"></span><p>Đang đối chiếu mức nhận thức theo Rubric môn học…</p></div>');
-      await persist().catch(() => { });
+      await ensureSaved().catch(() => { });
       const res = await fetch(`/api/exams/${encodeURIComponent(e.id)}/questions/${encodeURIComponent(q.id)}/cognitive-check`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...db.workspaceHeaders() },
@@ -2974,7 +2976,8 @@ async function openSingleSolution(e, q, slot, opts = {}) {
   try {
     let configFingerprint = opts.configFingerprint || '';
     if (opts.checkReadiness) {
-      const [, stData] = await Promise.all([opts.skipPersist ? Promise.resolve() : persist(), getQuickStatus(Boolean(opts.forceStatus))]);
+      const saveTask = opts.skipPersist ? Promise.resolve() : (opts.forcePersist ? persist() : ensureSaved());
+      const [, stData] = await Promise.all([saveTask, getQuickStatus(Boolean(opts.forceStatus))]);
       configFingerprint = stData?.config?.fingerprint || configFingerprint;
       if (stData && stData.aiReadiness === false) {
         publishSolutionProgress(e.id, { running: false, ready: false, stage: 'error', message: 'Chưa có kết nối AI sẵn sàng. Hãy kiểm tra Cài đặt AI.' });
@@ -2982,7 +2985,7 @@ async function openSingleSolution(e, q, slot, opts = {}) {
         return;
       }
     } else if (!opts.skipPersist) {
-      await persist();
+      await (opts.forcePersist ? persist() : ensureSaved());
     }
     const draft = await buildMatrixActionDraft(mvpContext, { action: 'generate-solution', exam: e, questionId: q.id, slot }, { signal: controller.signal, configFingerprint, onProgress: event => publishSolutionProgress(e.id, { ...event, questionNumber: e.questions.indexOf(q) + 1 }) });
     pendingMatrixDraft = draft;
