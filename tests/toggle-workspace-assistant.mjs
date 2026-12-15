@@ -14,3 +14,9 @@ export async function toggleWorkspaceAssistant(page) {
   }
   await page.waitForFunction(hidden=>document.querySelector('.workspace').classList.contains('chat-hidden')!==hidden,wasHidden);
 }
+
+// Màn rộng mở sẵn trợ lý khi vào trang soạn đề: chỉ bấm khi khung đang đóng.
+export async function openWorkspaceAssistant(page) {
+  await page.locator('.paper').first().waitFor();
+  if (await page.locator('.workspace.chat-hidden').count()) await toggleWorkspaceAssistant(page);
+}

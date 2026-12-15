@@ -9,7 +9,7 @@ import {mountVoiceButton} from './voice-input.js';
 import {openSchoolResources} from './school-resources.js';
 import {SCHOOL_MATRIX_PRESETS} from './assets/school-resources.js';
 
-const WHALE_BADGE_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 13c0-4.2 3.8-7 8.8-7 3.6 0 6.2 1.8 6.8 4.4l2.9-1.7c.3-.2.7.1.6.4-.5 2-1.4 3.4-2.8 4.2-.8 2.4-3.7 3.7-7.7 3.7C6.6 17 3 15.6 3 13z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11.8" r="1" fill="currentColor"/><path d="M4 19.2c2.2 1.1 4.4 1.1 6.6 0s4.4-1.1 6.6 0c1.1.5 2 .7 2.8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const WHALE_BADGE_SVG = `<img src="/assets/exam-icon.svg" width="16" height="16" alt="">`;
 
 const EXAMPLE_PROMPTS = [
   'Đề Toán 11 CK1 chuẩn GDPT 2018',
@@ -885,7 +885,7 @@ export function renderProactiveCardsHTML(digest, state = null) {
     cards.push(`
       <article class="proactive-card" data-campaign-id="${esc(camp.id)}">
         <div class="proactive-card-head">
-          <h3 class="proactive-card-title">${esc(camp.title)}</h3>
+          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="home-open-campaign" data-id="${esc(camp.id)}">${esc(camp.title)}</button></h3>
           <span class="pill">${camp.completedCount}/${camp.targetCount} đề</span>
         </div>
         ${metaParts.length ? `<p class="proactive-card-msg">${esc(metaParts.join(' · '))}</p>` : ''}
@@ -904,7 +904,7 @@ export function renderProactiveCardsHTML(digest, state = null) {
     cards.push(`
       <article class="proactive-card is-warn" data-review-exam="${esc(nudge.examId)}">
         <div class="proactive-card-head">
-          <h3 class="proactive-card-title">Rà soát: ${esc(nudge.title)}</h3>
+          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="home-open-exam" data-id="${esc(nudge.examId)}">Rà soát: ${esc(nudge.title)}</button></h3>
           <span class="pill warn">${nudge.draftQuestionCount} câu chưa duyệt</span>
         </div>
         <p class="proactive-card-msg">${esc(nudge.message)}</p>
@@ -930,10 +930,10 @@ export function renderProactiveCardsHTML(digest, state = null) {
         : null;
     const attachedExamTitle = String(dl.targetTitle || dl.examTitle || localExam?.title || '').trim();
     cards.push(`
-      <article class="proactive-card ${dl.overdue ? 'is-warn' : ''}" data-deadline-id="${esc(dl.id)}">
+      <article class="proactive-card is-urgent" data-deadline-id="${esc(dl.id)}">
         <div class="proactive-card-head">
-          <h3 class="proactive-card-title">${esc(dl.title)}</h3>
-          <span class="pill ${dl.overdue ? 'warn' : ''}">${dl.overdue ? 'Quá hạn' : 'Sắp đến hạn'}</span>
+          <h3 class="proactive-card-title"><button type="button" class="proactive-card-link" data-action="${attachedExamId ? 'home-open-exam' : campaignId ? 'home-open-campaign' : 'open-proactive-center'}" data-id="${esc(attachedExamId || campaignId || dl.id)}">${esc(dl.title)}</button></h3>
+          <span class="pill is-danger">${dl.overdue ? 'Quá hạn' : 'Sắp đến hạn'}</span>
         </div>
         <p class="proactive-card-msg">${esc(dl.message)}${dl.dueAt ? ` · ${esc(formatDateShort(dl.dueAt))}` : ''}</p>
         ${
@@ -1012,6 +1012,15 @@ function updateHomeKpiDom(state, digest, seedStatus, rooms = cachedRooms) {
   const remEl = document.querySelector('[data-home-kpi="reminders"]');
   if (remEl) remEl.textContent = String(kpi.reminderCount);
 }
+
+const HOME_TOOLS = [
+  ['design-workspace', 'Soạn đề', 'Gõ câu hỏi trên trang A4, chèn công thức, hình và bảng.'],
+  ['design-teaching-tools', 'Ma trận', 'Lập ma trận, kiểm tỉ lệ mức độ, soạn đề theo ma trận.'],
+  ['question-bank', 'Ngân hàng câu hỏi', 'Lọc theo chủ đề, mức độ, dạng câu; chèn vào đề.'],
+  ['open-variant-studio', 'Trộn đề', 'Nhiều mã đề kèm bảng đáp án.'],
+  ['studio-layout', 'Định dạng theo mẫu', 'Khổ giấy, lề, phông chữ và tiêu đề theo mẫu của trường.'],
+  ['check-all', 'Duyệt đề', 'Rà lỗi toàn đề, kiểm đáp án, xem lịch sử phiên bản.'],
+];
 
 export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
   const exams = [...(state?.exams || [])]
@@ -1110,6 +1119,25 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
           </div>
         </div>
 
+        <section class="home-tools-section" aria-label="Các công cụ">
+          <div class="home-section-head"><div><h2>Các công cụ</h2></div></div>
+          <div class="home-tool-grid">${HOME_TOOLS.map(([action, title, desc]) => `<button type="button" class="home-tool-card" data-action="${action}"><b>${title}</b><span>${desc}</span><em>Mở →</em></button>`).join('')}</div>
+        </section>
+
+        <section class="home-proactive-panel${proactiveEmpty ? ' is-empty' : ''}" aria-label="Trợ lý Chủ động">
+          <div class="home-section-head">
+            <div>
+              <h2>Việc cần làm</h2>
+              <p>Trợ lý Chủ động: chiến dịch nhiều đề, nhắc rà soát và hạn nộp.</p>
+            </div>
+            <div class="buttons">
+              <button type="button" class="tiny-btn primary" data-action="open-new-campaign">Chiến dịch mới</button>
+              <button type="button" class="tiny-btn primary" data-action="open-new-reminder">Nhắc lịch</button>
+            </div>
+          </div>
+          <div class="home-proactive-body" data-home-proactive-body>${proactiveHTML}</div>
+        </section>
+
         ${exams.length ? recentSectionHTML : ''}
 
         <section class="home-kpi-strip" aria-label="Tổng quan đề và công việc">
@@ -1148,6 +1176,20 @@ export function renderHomeViewHTML(state, digest = getCachedProactiveDigest()) {
 
         ${exams.length ? '' : recentSectionHTML}
         ${renderHomeGuidesHTML()}
+
+        <footer class="home-footer">
+          <div class="home-footer-brand">
+            <img src="/assets/exam-icon.svg" width="36" height="36" alt="">
+            <div><b>Cá Voi Xanh · Soạn đề</b><span>Soạn đề kiểm tra, lập ma trận và quản lý ngân hàng câu hỏi.</span></div>
+          </div>
+          <nav class="home-footer-links" aria-label="Liên kết cuối trang">
+            <a href="#workspace">Soạn đề</a>
+            <a href="#library">Kho đề</a>
+            <a href="#community-exams">Đề cộng đồng</a>
+            <a href="#teaching-tools">Ma trận</a>
+          </nav>
+          <small><b>Nhóm 2</b> · Đề tài môn học · Nội dung do trợ lý gợi ý cần giáo viên kiểm tra trước khi dùng.</small>
+        </footer>
       </div>
     </section>
   `;
@@ -1164,7 +1206,7 @@ export function renderTeachingToolsHTML(state) {
     const requested = rows.reduce((sum,row)=>sum+(Array.isArray(row.targets)?row.targets.reduce((a,n)=>a+(Number(n)||0),0):0),0);
     return `<button type="button" class="teaching-matrix-card" data-action="teaching-matrix-open" data-id="${esc(exam.id)}" aria-label="Mở ma trận ${esc(exam.title||'đề chưa đặt tên')}"><span class="teaching-matrix-preview"><b>MA TRẬN ĐỀ KIỂM TRA</b>${previewRows||'<span>Chưa có chủ đề trong ma trận</span>'}</span><span class="teaching-matrix-card-title">${esc(exam.matrixTitle||`Ma trận ${exam.subject||'đề'}${exam.grade?` ${exam.grade}`:''} · ${exam.title||''}`)}</span><span class="teaching-matrix-card-meta">${esc(exam.subject||'Môn học')} · Lớp ${esc(exam.grade||'—')} · ${rows.length} chủ đề · ${requested} câu</span></button>`;
   }).join('');
-  return `<section class="teaching-tools-view" aria-label="Công cụ giảng dạy"><div class="teaching-tools-shell"><div class="teaching-tools-tabs" role="tablist" aria-label="Công cụ giảng dạy"><button type="button" role="tab" aria-selected="true">Soạn ma trận</button></div><header class="teaching-matrix-heading"><div><h1>Ma trận &amp; đặc tả</h1><p>Lập ma trận và bản đặc tả đề kiểm tra theo chương trình học.</p></div><button type="button" class="teaching-matrix-create" data-action="teaching-matrix-new">＋ Tạo ma trận mới</button></header><div class="teaching-matrix-grid">${cards||'<div class="teaching-matrix-empty">Chưa có đề để hiển thị ma trận. Tạo đề trước hoặc bắt đầu soạn đề mới.</div>'}</div></div></section>`;
+  return `<section class="teaching-tools-view" aria-label="Công cụ giảng dạy"><div class="teaching-tools-shell"><div class="teaching-tools-tabs" role="tablist" aria-label="Công cụ giảng dạy"><button type="button" role="tab" aria-selected="true">Soạn ma trận</button></div><header class="teaching-matrix-heading"><div><h1>Ma trận</h1><p>Lập ma trận và bản đặc tả đề kiểm tra theo chương trình học.</p></div><button type="button" class="teaching-matrix-create" data-action="teaching-matrix-new">＋ Tạo ma trận mới</button></header><div class="teaching-matrix-grid">${cards||'<div class="teaching-matrix-empty">Chưa có đề để hiển thị ma trận. Tạo đề trước hoặc bắt đầu soạn đề mới.</div>'}</div></div></section>`;
 }
 
 export function mountTeachingToolsView() {
